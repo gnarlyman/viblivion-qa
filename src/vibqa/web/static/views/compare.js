@@ -514,7 +514,15 @@ function renderSemanticState(stateCmp) {
 export async function renderCompare(root) {
   clearListeners();
   const { params } = parseHash();
-  const payload = await apiGet("/api/comparisons?limit=150");
+  const qBase = Number(params.get("baseline")) || 0;
+  const qCand = Number(params.get("candidate")) || 0;
+  const qFrame = Number(params.get("frame")) || 0;
+  const cmpQs = new URLSearchParams({ limit: "150" });
+  if (qBase && qCand) {
+    cmpQs.set("include_baseline", String(qBase));
+    cmpQs.set("include_candidate", String(qCand));
+  }
+  const payload = await apiGet(`/api/comparisons?${cmpQs.toString()}`);
   const running = payload.running || [];
   const comparisons = payload.comparisons || [];
   viewState.running = running;
@@ -565,6 +573,13 @@ export async function renderCompare(root) {
   }
   viewState.cmpData = cmp;
   const shots = cmp?.shots || [];
+  if (qFrame) {
+    const fIdx = shots.findIndex((s) => Number(s.frame) === qFrame);
+    if (fIdx >= 0) {
+      viewState.shotIndex = fIdx;
+      viewState.boxIndex = -1;
+    }
+  }
   if (viewState.shotIndex >= shots.length) viewState.shotIndex = 0;
 
   const modes = [

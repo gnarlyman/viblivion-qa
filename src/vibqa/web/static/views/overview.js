@@ -55,12 +55,15 @@ export function patchOverviewProgress(p) {
 export async function renderOverview(root) {
   const data = await apiGet("/api/overview");
   const sc = data.scenario_counts || {};
-  const led = data.ledger_counts || {};
+  const led = data.latest_ledger_counts || data.ledger_counts || {};
   const jobs = data.job_counts || {};
   const confirmed = data.confirmed_total || 0;
   const golden = data.retail_golden_covered || 0;
   const vib = data.viblivion_covered || 0;
   const activeRuns = data.active_runs || [];
+  const triageCmps = data.triage_comparisons || [];
+  const runningCmps = data.running_comparisons || [];
+  const recentCmps = data.recent_comparisons || [];
 
   const totalLed =
     (led.MATCH || 0) +
@@ -85,65 +88,83 @@ export async function renderOverview(root) {
        </section>`
     : "";
 
-  const inboxRows = (data.triage_inbox || [])
+  const triageRows = triageCmps
     .map(
-      (item) => `
+      (c) => `
       <tr>
-        <td class="mono">${esc(item.scenario_name)}</td>
-        <td class="mono">${esc(item.layer)}.${esc(item.metric)}</td>
-        <td class="mono">${esc(item.region_key)}</td>
-        <td class="mono">${
-          typeof item.latest_value === "number"
-            ? item.latest_value.toFixed(2)
-            : esc(item.latest_value ?? "—")
-        }</td>
-        <td>${badge(item.status)}</td>
-        <td><a class="btn btn-sm btn-ghost" href="#ledger?scenario=${encodeURIComponent(item.scenario_name)}">Triage</a></td>
+        <td class="mono">
+          <strong>${esc(c.scenario_name)}</strong>
+          <div><span class="badge cmp-badge-latest">LATEST</span></div>
+        </td>
+        <td class="mono" style="font-size:12px;">
+          Retail #${c.retail_run_id} vs viblivion #${c.viblivion_run_id}
+          <div class="muted">${esc(c.viblivion_run?.build_label || "")}</div>
+        </td>
+        <td class="mono" style="font-size:12px;">
+          <span style="color:var(--emerald);">${c.matched_count} matched</span> ·
+          <span style="color:var(--coral);">${c.unmatched_count} diff</span>
+          <div class="muted">SSIM ${c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—"}</div>
+        </td>
+        <td>${badge(c.overall_status)}</td>
+        <td style="white-space:nowrap;">
+          <div class="toolbar" style="gap:6px;flex-wrap:nowrap;">
+            <a class="btn btn-sm btn-ghost" href="#compare?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Inspect</a>
+            <a class="btn btn-sm btn-ghost" href="#ledger?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Ledger</a>
+          </div>
+        </td>
       </tr>`
     )
     .join("");
 
-  const recentRuns = data.recent_runs || [];
-  const bestPartner = (run) => {
-    const wantEngine = run.engine_kind === "retail" ? "viblivion" : "retail";
-    return (
-      recentRuns.find(
-        (x) =>
-          x.id !== run.id &&
-          x.scenario_name === run.scenario_name &&
-          x.engine_kind === wantEngine &&
-          x.status === "ok"
-      ) ||
-      recentRuns.find(
-        (x) =>
-          x.id !== run.id && x.scenario_name === run.scenario_name && x.engine_kind === wantEngine
-      )
-    );
-  };
-
-  const recentRows = recentRuns
-    .map((r) => {
-      const shots = r.summary?.shots_captured ?? 0;
-      const diag = r.summary?.diagnostic ? ` title="${esc(r.summary.diagnostic)}"` : "";
-      const partner = bestPartner(r);
-      let inspectBtn = `<span class="badge badge-muted">Needs pair</span>`;
-      if (partner) {
-        const href =
-          r.engine_kind === "retail"
-            ? `#compare?baseline=${r.id}&candidate=${partner.id}`
-            : `#compare?baseline=${partner.id}&candidate=${r.id}`;
-        inspectBtn = `<a class="btn btn-sm btn-ghost" href="${href}">Inspect</a>`;
-      }
-      return `
-      <tr${diag}>
-        <td class="mono">#${r.id}</td>
-        <td>${badge(r.engine_kind === "retail" ? "intentional" : "ok", r.engine_kind)}</td>
-        <td class="mono">${esc(r.scenario_name)}</td>
-        <td>${badge(r.status)}</td>
-        <td class="mono">${r.frames_run} (${shots} shots)</td>
-        <td>${r.host_clean ? badge("ok", "clean") : badge("fail", "dirty")}</td>
+  const liveCmpRows = runningCmps
+    .map(
+      (r) => `
+      <tr>
+        <td class="mono">
+          <strong>${esc(r.scenario_name)}</strong>
+          <div>${badge(r.status === "running" ? "running" : "queued", r.status.toUpperCase())}</div>
+        </td>
+        <td class="mono" style="font-size:12px;">Retail vs viblivion <div class="muted">${esc(r.phase)}</div></td>
+        <td class="mono muted" style="font-size:12px;">${r.frames_run || 0}/${r.target_exit_frame || "?"}f</td>
+        <td class="mono muted">—</td>
         <td class="muted">${fmtTime(r.started_at)}</td>
-        <td>${inspectBtn}</td>
+        <td><a class="btn btn-sm btn-ghost" href="#live">Watch</a></td>
+      </tr>`
+    )
+    .join("");
+
+  const recentCmpRows = recentCmps
+    .map((c) => {
+      const rank = Number(c.age_rank || 0) + 1;
+      const totalSc = Number(c.scenario_total_comparisons || 1);
+      const ageBadge = c.is_latest_for_scenario
+        ? `<span class="badge cmp-badge-latest">LATEST</span>`
+        : `<span class="badge cmp-badge-older">OLDER #${rank}/${totalSc}</span>`;
+      const staleTag = c.retail_oracle_stale
+        ? ` <span class="badge badge-warn">STALE</span>`
+        : "";
+      const summaryTxt = c.undiffed
+        ? `<span class="muted">undiffed</span>`
+        : `<span style="color:var(--emerald);">${c.matched_count} ok</span> · <span style="color:${c.unmatched_count ? "var(--coral)" : "var(--muted)"};">${c.unmatched_count} diff</span>`;
+      return `
+      <tr>
+        <td class="mono">
+          <strong>${esc(c.scenario_name)}</strong>
+          <div style="margin-top:2px;">${ageBadge}${staleTag}</div>
+        </td>
+        <td class="mono" style="font-size:12px;">
+          Retail #${c.retail_run_id} vs viblivion #${c.viblivion_run_id}
+          <div class="muted">${esc(c.viblivion_run?.build_label || "")}</div>
+        </td>
+        <td class="mono" style="font-size:12px;">${summaryTxt}</td>
+        <td class="mono">${c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—"}</td>
+        <td class="muted">${fmtTime(c.compared_at)}</td>
+        <td style="white-space:nowrap;">
+          <div class="toolbar" style="gap:6px;flex-wrap:nowrap;">
+            <a class="btn btn-sm btn-ghost" href="#compare?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Inspect</a>
+            <a class="btn btn-sm btn-ghost" href="#ledger?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Ledger</a>
+          </div>
+        </td>
       </tr>`;
     })
     .join("");
@@ -166,9 +187,9 @@ export async function renderOverview(root) {
         <div class="kpi-sub">Active PR / main coverage</div>
       </div>
       <div class="card">
-        <div class="kpi-label">Triage Inbox</div>
-        <div class="kpi-value">${(led.NEW_DIFF || 0) + (led.REGRESSION || 0)}</div>
-        <div class="kpi-sub">REGRESSION: ${led.REGRESSION || 0} · NEW_DIFF: ${led.NEW_DIFF || 0}</div>
+        <div class="kpi-label">Scenarios Needing Triage</div>
+        <div class="kpi-value">${triageCmps.length}</div>
+        <div class="kpi-sub">${(led.NEW_DIFF || 0) + (led.REGRESSION || 0)} checks unresolved (${led.REGRESSION || 0} reg · ${led.NEW_DIFF || 0} new diff)</div>
       </div>
     </section>
 
@@ -177,9 +198,9 @@ export async function renderOverview(root) {
     <section class="card">
       <div class="card-header">
         <div>
-          <div class="card-title">Retail vs. viblivion Difference Ledger</div>
+          <div class="card-title">Retail vs. viblivion Difference Ledger (Latest Scenario Comparisons)</div>
           <div class="muted" style="font-size:12px;">
-            MATCH ${led.MATCH || 0} · INTENTIONAL ${led.INTENTIONAL || 0} · KNOWN_BUG ${led.KNOWN_BUG || 0} · NEW_DIFF ${led.NEW_DIFF || 0} · REGRESSION ${led.REGRESSION || 0}
+            ${led.total_latest_comparisons ?? 0} latest scenario comparison(s) (${led.matched_comparisons ?? 0} all-matched) · MATCH ${led.MATCH || 0} · INTENTIONAL ${led.INTENTIONAL || 0} · KNOWN_BUG ${led.KNOWN_BUG || 0} · NEW_DIFF ${led.NEW_DIFF || 0} · REGRESSION ${led.REGRESSION || 0}
           </div>
         </div>
         <div class="toolbar">
@@ -202,25 +223,25 @@ export async function renderOverview(root) {
     <section class="grid-2">
       <div class="card">
         <div class="card-header">
-          <div class="card-title">Triage Inbox (Unclassified &amp; Regressions)</div>
+          <div class="card-title">Triage by Scenario Comparison</div>
           <a class="btn btn-sm btn-ghost" href="#ledger">Full Ledger</a>
         </div>
         ${
-          inboxRows
-            ? `<div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Metric</th><th>Region</th><th>Observed</th><th>Status</th><th></th></tr></thead><tbody>${inboxRows}</tbody></table></div>`
-            : `<div class="empty-state">Inbox clear — no unclassified discrepancies or regressions.</div>`
+          triageRows
+            ? `<div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Comparison</th><th>Matched / Diff</th><th>Status</th><th></th></tr></thead><tbody>${triageRows}</tbody></table></div>`
+            : `<div class="empty-state">Inbox clear — no scenario comparisons have unclassified differences.</div>`
         }
       </div>
 
       <div class="card">
         <div class="card-header">
-          <div class="card-title">Recent Runs</div>
+          <div class="card-title">Recent Scenario Comparisons</div>
           <button class="btn btn-sm btn-ghost" id="ov-goto-scenarios">Browse 50 Scenarios</button>
         </div>
         ${
-          recentRows
-            ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Engine</th><th>Scenario</th><th>Status</th><th>Frames</th><th>Host</th><th>Started</th><th></th></tr></thead><tbody>${recentRows}</tbody></table></div>`
-            : `<div class="empty-state">No test runs yet. Go to <strong>Scenarios</strong> or <strong>Live Queue</strong> to run your first scenario.</div>`
+          liveCmpRows || recentCmpRows
+            ? `<div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Comparison</th><th>Matched / Diff</th><th>SSIM</th><th>Compared</th><th></th></tr></thead><tbody>${liveCmpRows}${recentCmpRows}</tbody></table></div>`
+            : `<div class="empty-state">No scenario comparisons yet. Go to <strong>Scenarios</strong> or <strong>Live Queue</strong> to run your first test.</div>`
         }
       </div>
     </section>

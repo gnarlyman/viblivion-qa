@@ -1,4 +1,4 @@
-import { apiGet, apiPost, badge, esc, showToast } from "../api.js";
+import { apiGet, apiPost, badge, esc, fmtTime, showToast } from "../api.js";
 
 const state = {
   subsystem: "",
@@ -70,6 +70,14 @@ export async function renderScenarios(root) {
       const staleBadge = sc.retail_oracle_stale
         ? `<span class="badge badge-warn" title="Retail Golden capture predates unfiltered FFDUP=0 / per-frame state.log. Run A/B Test will auto-refresh Retail first.">Stale Golden</span>`
         : "";
+      const lc = sc.latest_comparison;
+      const cmpBadge = lc
+        ? lc.undiffed
+          ? `<span class="badge badge-queued">Comparison: Undiffed</span>`
+          : lc.unmatched_count === 0
+            ? `<span class="badge badge-match">All ${lc.total_checks} matched · SSIM ${lc.mean_ssim ?? "—"}</span>`
+            : `<span class="badge ${lc.needs_triage_count ? "badge-new_diff" : "badge-intentional"}">${lc.matched_count}/${lc.total_checks} matched · ${lc.unmatched_count} diff · SSIM ${lc.mean_ssim ?? "—"}</span>`
+        : "";
       const hasFreshRetail = Boolean(rOk && !sc.retail_oracle_stale);
       const isOpen = state.expanded === sc.name;
 
@@ -83,6 +91,7 @@ export async function renderScenarios(root) {
                 <span class="badge badge-muted">${esc(sc.subsystem)}</span>
                 ${rBadge}
                 ${vBadge}
+                ${cmpBadge}
                 ${staleBadge}
               </div>
               <div class="muted" style="margin-top:4px;font-size:13px;">${esc(sc.intent || "No intent line")}</div>
@@ -98,9 +107,12 @@ export async function renderScenarios(root) {
                   : ""
               }
               ${
-                rOk && vOk
-                  ? `<a class="btn btn-sm btn-ghost" href="#compare?baseline=${rOk.id}&candidate=${vOk.id}" title="Inspect saved captures (#${rOk.id} vs #${vOk.id})">Inspect Diff</a>`
-                  : ""
+                lc
+                  ? `<a class="btn btn-sm btn-ghost" href="#compare?baseline=${lc.retail_run_id}&candidate=${lc.viblivion_run_id}" title="Inspect saved captures (#${lc.retail_run_id} vs #${lc.viblivion_run_id})">Inspect Diff</a>
+                     <a class="btn btn-sm btn-ghost" href="#ledger?baseline=${lc.retail_run_id}&candidate=${lc.viblivion_run_id}" title="Open matched/unmatched check breakdown in Ledger">Ledger</a>`
+                  : rOk && vOk
+                    ? `<a class="btn btn-sm btn-ghost" href="#compare?baseline=${rOk.id}&candidate=${vOk.id}" title="Inspect saved captures (#${rOk.id} vs #${vOk.id})">Inspect Diff</a>`
+                    : ""
               }
               <button class="btn btn-sm btn-expand" data-name="${esc(sc.name)}">${isOpen ? "Hide" : "Details"}</button>
             </div>
@@ -204,7 +216,37 @@ async function loadScenarioDetail(root, name) {
   try {
     const det = await apiGet(`/api/scenarios/${encodeURIComponent(name)}`);
     const sc = det.scenario;
+    const cmps = det.comparisons || [];
     const shots = (sc.shot_frames || []).map((f) => `@${f}`).join(", ");
+    const cmpHistoryHtml = cmps.length
+      ? `<div class="table-wrap">
+           <table class="led-table">
+             <thead><tr><th>Recency</th><th>Left · Retail / Right · viblivion</th><th>Matched / Diff</th><th>SSIM</th><th>Compared</th><th></th></tr></thead>
+             <tbody>
+               ${cmps
+                 .map((c) => {
+                   const rank = Number(c.age_rank || 0) + 1;
+                   const total = Number(c.scenario_total_comparisons || 1);
+                   return `
+                     <tr>
+                       <td>${c.is_latest_for_scenario ? `<span class="badge cmp-badge-latest">LATEST</span>` : `<span class="badge cmp-badge-older">OLDER #${rank}/${total}</span>`}</td>
+                       <td class="mono">Retail #${c.retail_run_id} vs viblivion #${c.viblivion_run_id} <span class="muted">(${esc(c.viblivion_run?.build_label || "")})</span></td>
+                       <td class="mono">${c.matched_count}/${c.total_checks} ok · ${c.unmatched_count} diff</td>
+                       <td class="mono">${c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—"}</td>
+                       <td class="muted">${fmtTime(c.compared_at)}</td>
+                       <td>
+                         <div class="toolbar" style="gap:6px;flex-wrap:nowrap;">
+                           <a class="btn btn-sm btn-ghost" href="#compare?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Inspect</a>
+                           <a class="btn btn-sm btn-ghost" href="#ledger?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Ledger</a>
+                         </div>
+                       </td>
+                     </tr>`;
+                 })
+                 .join("")}
+             </tbody>
+           </table>
+         </div>`
+      : "";
     el.innerHTML = `
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
         <div style="display:flex;gap:12px;flex-wrap:wrap;">
@@ -223,6 +265,7 @@ async function loadScenarioDetail(root, name) {
         <button class="btn btn-sm sc-set-status" data-status="needs_work">Needs Work</button>
         <button class="btn btn-sm sc-set-status" data-status="invalid">Invalid</button>
       </div>
+      ${cmpHistoryHtml}
       <pre class="code-pre">${esc(det.script_text)}</pre>
     `;
     el.querySelector(".sc-run-vib-only")?.addEventListener("click", async (ev) => {

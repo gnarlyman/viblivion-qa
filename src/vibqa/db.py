@@ -1114,12 +1114,34 @@ class Database:
             "latest_doctor": self.latest_doctor_snapshot(),
         }
 
+    @staticmethod
+    def _live_effective_status(
+        recorded_status: str,
+        observed_value: float,
+        cls_status: str | None,
+        cls_max_delta: float | None,
+    ) -> str:
+        """Mirror evaluate_observation using the latest classification row."""
+        if recorded_status == "MATCH":
+            return "MATCH"
+        if cls_status is None:
+            return "NEW_DIFF"
+        if cls_status in ("INTENTIONAL", "KNOWN_BUG"):
+            if cls_max_delta is not None and observed_value > float(cls_max_delta):
+                return "REGRESSION"
+            return cls_status
+        if cls_status == "REGRESSION":
+            return "REGRESSION"
+        return "NEW_DIFF"
+
     def list_comparisons(
         self,
         *,
         scenario_name: str | None = None,
         limit: int = 100,
         expected_oracle_fp: dict[str, Any] | None = None,
+        include_observations: bool = False,
+        include_pair: tuple[int, int] | None = None,
     ) -> dict[str, Any]:
         """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs."""
         builds = self.list_builds(limit=500)
@@ -1141,7 +1163,7 @@ class Database:
                 ORDER BY
                     CASE status WHEN 'running' THEN 0 ELSE 1 END,
                     priority DESC,
-                    id DESC
+                    id ASC
                 """
             ).fetchall()
 
@@ -1230,15 +1252,23 @@ class Database:
                 ro.baseline_run_id AS base_id,
                 ro.run_id AS cand_id,
                 ro.signature_id,
+                ro.observed_value,
                 ro.effective_status,
                 ro.detail_json,
                 ro.created_at,
                 fs.layer,
+                fs.metric,
+                fs.region_key,
+                cls.status AS cls_status,
+                cls.max_delta AS cls_max_delta,
+                COALESCE(cls.note, '') AS cls_note,
+                COALESCE(cls.pr_url, '') AS cls_pr_url,
                 cand.scenario_name AS scenario_name
             FROM run_observations ro
             JOIN runs base ON base.id = ro.baseline_run_id
             JOIN runs cand ON cand.id = ro.run_id
             JOIN finding_signatures fs ON fs.id = ro.signature_id
+            LEFT JOIN classifications cls ON cls.signature_id = ro.signature_id
             WHERE base.engine_kind = 'retail'
               AND cand.engine_kind = 'viblivion'
               AND base.scenario_name = cand.scenario_name
@@ -1262,9 +1292,22 @@ class Database:
             ts = str(row["created_at"] or "")
             if ts > bucket["compared_at"]:
                 bucket["compared_at"] = ts
+            obs_val = float(row["observed_value"] or 0.0)
+            rec_st = str(row["effective_status"])
+            cls_st = str(row["cls_status"]) if row["cls_status"] is not None else None
+            cls_delta = float(row["cls_max_delta"]) if row["cls_max_delta"] is not None else None
+            eff_st = self._live_effective_status(rec_st, obs_val, cls_st, cls_delta)
             bucket["sigs"][int(row["signature_id"])] = {
-                "effective_status": str(row["effective_status"]),
+                "signature_id": int(row["signature_id"]),
+                "effective_status": eff_st,
+                "classification_status": cls_st,
+                "max_delta": cls_delta,
+                "note": str(row["cls_note"] or ""),
+                "pr_url": str(row["cls_pr_url"] or ""),
+                "observed_value": obs_val,
                 "layer": str(row["layer"]),
+                "metric": str(row["metric"]),
+                "region_key": str(row["region_key"]),
                 "detail": json.loads(row["detail_json"] or "{}"),
             }
 
@@ -1301,7 +1344,7 @@ class Database:
                 ret = latest_retail_ok_by_sc.get(str(r["scenario_name"]))
                 if ret is not None:
                     undiffed_pairs.append(
-                        (int(ret["id"]), cid, str(r.get("finished_at") or r["started_at"]))
+                        (int(ret["id"]), cid, str(r.get("finished_at") or r.get("started_at") or ""))
                     )
 
         referenced_run_ids = sorted(
@@ -1359,6 +1402,7 @@ class Database:
             ssim_vals: list[float] = []
             visual_count = 0
             overall = "UNDIFFED" if undiffed else "MATCH"
+            obs_items: list[dict[str, Any]] = []
 
             if sigs:
                 best_sev = 0
@@ -1369,16 +1413,63 @@ class Database:
                     if sev_rank.get(st, 0) > best_sev:
                         best_sev = sev_rank.get(st, 0)
                         overall = st
+                    detail = sig["detail"]
+                    sv = detail.get("ssim")
                     if sig["layer"] == "visual":
                         visual_count += 1
-                        sv = sig["detail"].get("ssim")
                         if isinstance(sv, (int, float)):
                             ssim_vals.append(float(sv))
+                    if include_observations:
+                        raw_fr = detail.get("frame")
+                        frame_num = int(raw_fr) if isinstance(raw_fr, (int, float)) else None
+                        if frame_num is None:
+                            rk = sig["region_key"]
+                            if rk.startswith("f") and rk[1:].isdigit():
+                                frame_num = int(rk[1:])
+                        raw_boxes = detail.get("boxes")
+                        obs_items.append(
+                            {
+                                "signature_id": sig["signature_id"],
+                                "layer": sig["layer"],
+                                "metric": sig["metric"],
+                                "region_key": sig["region_key"],
+                                "frame": frame_num,
+                                "observed_value": round(float(sig["observed_value"]), 4),
+                                "ssim": round(float(sv), 4) if isinstance(sv, (int, float)) else None,
+                                "boxes": int(raw_boxes) if isinstance(raw_boxes, (int, float)) else None,
+                                "effective_status": st,
+                                "classification_status": sig["classification_status"],
+                                "max_delta": sig["max_delta"],
+                                "note": sig["note"],
+                                "pr_url": sig["pr_url"],
+                                "matched": st == "MATCH",
+                            }
+                        )
+
+            if include_observations and obs_items:
+                obs_items.sort(
+                    key=lambda o: (
+                        0 if (o["layer"] == "visual" and o["frame"] is not None) else 1,
+                        o["frame"] if o["frame"] is not None else 0,
+                        o["layer"],
+                        o["metric"],
+                        o["region_key"],
+                    )
+                )
 
             mean_ssim = round(sum(ssim_vals) / len(ssim_vals), 4) if ssim_vals else None
+            matched_count = status_counts["MATCH"]
+            unmatched_count = (
+                status_counts["INTENTIONAL"]
+                + status_counts["KNOWN_BUG"]
+                + status_counts["NEW_DIFF"]
+                + status_counts["REGRESSION"]
+            )
+            needs_triage_count = status_counts["NEW_DIFF"] + status_counts["REGRESSION"]
+            total_checks = matched_count + unmatched_count
             thumb = first_shot_sha.get(cand_id) or first_shot_sha.get(base_id)
 
-            return {
+            item_dict: dict[str, Any] = {
                 "id": f"{base_id}_{cand_id}",
                 "scenario_name": sc,
                 "subsystem": sc_row["subsystem"] if sc_row else "",
@@ -1389,6 +1480,10 @@ class Database:
                 "undiffed": undiffed,
                 "mean_ssim": mean_ssim,
                 "visual_count": visual_count,
+                "matched_count": matched_count,
+                "unmatched_count": unmatched_count,
+                "needs_triage_count": needs_triage_count,
+                "total_checks": total_checks,
                 "status_counts": status_counts,
                 "thumb_sha": thumb,
                 "retail_oracle_stale": r_stale,
@@ -1414,6 +1509,9 @@ class Database:
                     ),
                 },
             }
+            if include_observations:
+                item_dict["observations"] = obs_items
+            return item_dict
 
         raw_comparisons: list[dict[str, Any]] = []
         for (base_id, cand_id), info in pairs_obs.items():
@@ -1433,7 +1531,7 @@ class Database:
                 raw_comparisons.append(entry)
 
         raw_comparisons.sort(
-            key=lambda x: (x["compared_at"], x["viblivion_run_id"], x["retail_run_id"]),
+            key=lambda x: (str(x.get("compared_at") or ""), x["viblivion_run_id"], x["retail_run_id"]),
             reverse=True,
         )
 
@@ -1442,9 +1540,8 @@ class Database:
             sc = item["scenario_name"]
             total_per_sc[sc] = total_per_sc.get(sc, 0) + 1
 
-        comparisons = raw_comparisons[:limit]
         seen_per_sc: dict[str, int] = {}
-        for idx, item in enumerate(comparisons):
+        for idx, item in enumerate(raw_comparisons):
             sc = item["scenario_name"]
             rank = seen_per_sc.get(sc, 0)
             seen_per_sc[sc] = rank + 1
@@ -1452,5 +1549,24 @@ class Database:
             item["is_latest_for_scenario"] = rank == 0
             item["is_global_latest"] = idx == 0
             item["scenario_total_comparisons"] = total_per_sc.get(sc, 1)
+
+        comparisons = list(raw_comparisons[:limit])
+        if include_pair is not None:
+            want_b, want_c = int(include_pair[0]), int(include_pair[1])
+            already = any(
+                c["retail_run_id"] == want_b and c["viblivion_run_id"] == want_c
+                for c in comparisons
+            )
+            if not already:
+                extra = next(
+                    (
+                        c
+                        for c in raw_comparisons
+                        if c["retail_run_id"] == want_b and c["viblivion_run_id"] == want_c
+                    ),
+                    None,
+                )
+                if extra is not None:
+                    comparisons.append(extra)
 
         return {"running": running_items, "comparisons": comparisons, "worker": worker_status}

@@ -71,6 +71,15 @@ def create_app(cfg: AppConfig) -> FastAPI:
     app.state.cfg = cfg
     app.state.db = db
 
+    def _expected_oracle_fp() -> dict[str, Any]:
+        return compute_retail_oracle_fingerprint(
+            cfg.sandbox_config_dir,
+            width=640,
+            height=480,
+            ffdup=0,
+            state_every=1,
+        )
+
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
         return {
@@ -86,6 +95,27 @@ def create_app(cfg: AppConfig) -> FastAPI:
         summary = db.overview_summary()
         summary["builds"] = db.list_builds(limit=8)
         summary["worker"] = db.get_worker_status()
+        cmps = db.list_comparisons(limit=200, expected_oracle_fp=_expected_oracle_fp())
+        latest_cmps = [c for c in cmps["comparisons"] if c["is_latest_for_scenario"]]
+        latest_counts: dict[str, int] = {
+            "MATCH": 0,
+            "INTENTIONAL": 0,
+            "KNOWN_BUG": 0,
+            "NEW_DIFF": 0,
+            "REGRESSION": 0,
+            "matched_comparisons": 0,
+            "total_latest_comparisons": len(latest_cmps),
+        }
+        for c in latest_cmps:
+            sc_counts = c.get("status_counts") or {}
+            for k in ("MATCH", "INTENTIONAL", "KNOWN_BUG", "NEW_DIFF", "REGRESSION"):
+                latest_counts[k] += int(sc_counts.get(k, 0))
+            if not c["undiffed"] and c["total_checks"] > 0 and c["unmatched_count"] == 0:
+                latest_counts["matched_comparisons"] += 1
+        summary["running_comparisons"] = cmps["running"]
+        summary["recent_comparisons"] = cmps["comparisons"][:12]
+        summary["triage_comparisons"] = [c for c in latest_cmps if c["needs_triage_count"] > 0]
+        summary["latest_ledger_counts"] = latest_counts
         return summary
 
     @app.get("/api/doctor")
@@ -110,13 +140,12 @@ def create_app(cfg: AppConfig) -> FastAPI:
         q: str | None = None,
     ) -> dict[str, Any]:
         items = db.list_scenarios(status=status, subsystem=subsystem)
-        expected_fp = compute_retail_oracle_fingerprint(
-            cfg.sandbox_config_dir,
-            width=640,
-            height=480,
-            ffdup=0,
-            state_every=1,
-        )
+        expected_fp = _expected_oracle_fp()
+        latest_cmp_by_sc = {
+            c["scenario_name"]: c
+            for c in db.list_comparisons(limit=500, expected_oracle_fp=expected_fp)["comparisons"]
+            if c["is_latest_for_scenario"]
+        }
         latest_retail: dict[str, dict[str, Any]] = {}
         latest_vib: dict[str, dict[str, Any]] = {}
         latest_retail_ok: dict[str, dict[str, Any]] = {}
@@ -143,6 +172,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             sc_copy["retail_oracle_stale"] = bool(
                 r_ok is not None and r_ok.get("summary", {}).get("oracle_fingerprint") != expected_fp
             )
+            sc_copy["latest_comparison"] = latest_cmp_by_sc.get(sc["name"])
             enriched.append(sc_copy)
 
         subsystems = sorted({s["subsystem"] for s in db.list_scenarios()})
@@ -156,7 +186,10 @@ def create_app(cfg: AppConfig) -> FastAPI:
         script_path = cfg.scenarios_dir / "scripts" / f"{name}.txt"
         script_text = script_path.read_text(encoding="utf-8") if script_path.is_file() else ""
         runs = db.list_runs(scenario_name=name, limit=25)
-        return {"scenario": sc, "script_text": script_text, "runs": runs}
+        cmps = db.list_comparisons(
+            scenario_name=name, limit=25, expected_oracle_fp=_expected_oracle_fp()
+        )["comparisons"]
+        return {"scenario": sc, "script_text": script_text, "runs": runs, "comparisons": cmps}
 
     @app.post("/api/scenarios/{name}/status")
     def api_scenario_status(name: str, body: ScenarioStatusUpdate) -> dict[str, Any]:
@@ -191,18 +224,21 @@ def create_app(cfg: AppConfig) -> FastAPI:
     def api_comparisons(
         scenario: str | None = None,
         limit: int = Query(default=100, ge=1, le=500),
+        include_observations: bool = False,
+        include_baseline: int | None = None,
+        include_candidate: int | None = None,
     ) -> dict[str, Any]:
-        expected_fp = compute_retail_oracle_fingerprint(
-            cfg.sandbox_config_dir,
-            width=640,
-            height=480,
-            ffdup=0,
-            state_every=1,
+        pair = (
+            (include_baseline, include_candidate)
+            if (include_baseline is not None and include_candidate is not None)
+            else None
         )
         return db.list_comparisons(
             scenario_name=scenario,
             limit=limit,
-            expected_oracle_fp=expected_fp,
+            expected_oracle_fp=_expected_oracle_fp(),
+            include_observations=include_observations,
+            include_pair=pair,
         )
 
     @app.get("/api/compare")

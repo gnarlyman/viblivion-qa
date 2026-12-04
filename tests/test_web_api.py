@@ -271,3 +271,50 @@ def test_comparisons_api_and_strict_compare_validation(tmp_path: Path) -> None:
         client.get(f"/api/compare?baseline_run_id={r_fight}&candidate_run_id={v_2}").status_code
         == 422
     )
+
+    # include_observations=true + live classification propagation across comparisons
+    cl_vis = client.post(
+        f"/api/ledger/{sig_vis}/classify",
+        json={"status": "KNOWN_BUG", "max_delta": 50.0, "note": "known HUD diff"},
+    )
+    assert cl_vis.status_code == 200
+
+    obs_res = client.get("/api/comparisons?include_observations=true").json()["comparisons"]
+    assert obs_res[0]["matched_count"] == 1
+    assert obs_res[0]["unmatched_count"] == 0
+    assert obs_res[0]["observations"][0]["matched"] is True
+    assert obs_res[0]["observations"][0]["effective_status"] == "MATCH"
+
+    assert obs_res[1]["matched_count"] == 0
+    assert obs_res[1]["unmatched_count"] == 2
+    assert obs_res[1]["needs_triage_count"] == 1  # sig_state still NEW_DIFF, sig_vis -> KNOWN_BUG
+    assert obs_res[1]["status_counts"]["KNOWN_BUG"] == 1
+    assert obs_res[1]["observations"][0]["frame"] == 805
+    assert obs_res[1]["observations"][0]["effective_status"] == "KNOWN_BUG"
+    assert obs_res[1]["observations"][0]["matched"] is False
+    assert obs_res[1]["observations"][1]["effective_status"] == "NEW_DIFF"
+
+    # include_baseline + include_candidate preserves requested pair even when limit=1
+    deep_res = client.get(
+        f"/api/comparisons?limit=1&include_baseline={r_old}&include_candidate={v_1}"
+    ).json()["comparisons"]
+    assert [(c["retail_run_id"], c["viblivion_run_id"]) for c in deep_res] == [
+        (r_fresh, v_2),
+        (r_old, v_1),
+    ]
+    assert deep_res[1]["age_rank"] == 1 and deep_res[1]["is_latest_for_scenario"] is False
+
+    # Overview, scenarios list, and scenario detail expose scenario-comparison summaries
+    ov = client.get("/api/overview").json()
+    assert ov["latest_ledger_counts"]["total_latest_comparisons"] == 1
+    assert ov["latest_ledger_counts"]["matched_comparisons"] == 1
+    assert ov["latest_ledger_counts"]["MATCH"] == 1
+    assert len(ov["recent_comparisons"]) == 2
+    assert ov["triage_comparisons"] == []  # latest comparison (r_fresh, v_2) is MATCH
+
+    sc_list = client.get("/api/scenarios?q=s_look_around").json()["scenarios"]
+    assert len(sc_list) == 1
+    assert sc_list[0]["latest_comparison"]["viblivion_run_id"] == v_2
+
+    sc_det = client.get("/api/scenarios/s_look_around").json()
+    assert len(sc_det["comparisons"]) == 2

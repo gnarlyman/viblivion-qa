@@ -1292,5 +1292,93 @@ canvas.shot-canvas.zoomed.dragging {
   border-color: rgba(56, 189, 248, 0.45);
 }
 
+/* Scenario-Comparison-Grouped Ledger & Summary Cards */
+.led-comp-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.led-comp-card.is-older {
+  opacity: 0.88;
+  background: rgba(15, 23, 42, 0.82);
+}
+
+.led-comp-card.is-older:hover {
+  opacity: 1;
+}
+
+.led-comp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.led-comp-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.led-bar-wrap {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+
+.led-comp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.led-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.led-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.led-section-head.is-diff {
+  color: var(--coral);
+  background: var(--coral-bg);
+}
+
+.led-section-head.is-match {
+  color: var(--emerald);
+  background: var(--emerald-bg);
+}
+
+.led-table th,
+.led-table td {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+
 
 

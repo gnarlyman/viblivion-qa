@@ -94,11 +94,15 @@ export async function renderLive(root) {
   }
   const retailRuns = runs.filter((r) => r.engine_kind === "retail");
   const vibRuns = runs.filter((r) => r.engine_kind === "viblivion");
-  if (!liveState.rediffBaseId && (retailRuns[0] || runs[1] || runs[0])) {
-    liveState.rediffBaseId = String((retailRuns[0] || runs[1] || runs[0]).id);
+  if (!liveState.rediffBaseId && retailRuns[0]) {
+    liveState.rediffBaseId = String(retailRuns[0].id);
+  } else if (liveState.rediffBaseId && !retailRuns.some((r) => String(r.id) === String(liveState.rediffBaseId))) {
+    liveState.rediffBaseId = retailRuns[0] ? String(retailRuns[0].id) : "";
   }
-  if (!liveState.rediffCandId && (vibRuns[0] || runs[0])) {
-    liveState.rediffCandId = String((vibRuns[0] || runs[0]).id);
+  if (!liveState.rediffCandId && vibRuns[0]) {
+    liveState.rediffCandId = String(vibRuns[0].id);
+  } else if (liveState.rediffCandId && !vibRuns.some((r) => String(r.id) === String(liveState.rediffCandId))) {
+    liveState.rediffCandId = vibRuns[0] ? String(vibRuns[0].id) : "";
   }
 
   const scOpts = scenarios
@@ -120,13 +124,13 @@ export async function renderLive(root) {
     ),
   ].join("");
 
-  const runOpts = (selectedId) =>
-    runs
+  const engineRunOpts = (list, selectedId) =>
+    list
       .map(
         (r) =>
           `<option value="${r.id}" ${String(r.id) === String(selectedId) ? "selected" : ""}>#${
             r.id
-          } · ${esc(r.engine_kind)} · ${esc(r.scenario_name)} (${esc(r.status)})</option>`
+          } · ${esc(r.scenario_name)} (${esc(r.status)})</option>`
       )
       .join("");
 
@@ -226,15 +230,15 @@ export async function renderLive(root) {
           </div>
           <div class="launcher-grid">
             <div class="field-col">
-              <label class="field-label" for="rediff-base">Baseline Run (Stored)</label>
-              <select id="rediff-base" class="select mono">${runOpts(liveState.rediffBaseId) || `<option value="">No runs</option>`}</select>
+              <label class="field-label" for="rediff-base">Left · Retail 32-bit Run (Stored)</label>
+              <select id="rediff-base" class="select mono">${engineRunOpts(retailRuns, liveState.rediffBaseId) || `<option value="">No retail runs</option>`}</select>
             </div>
             <div class="field-col">
-              <label class="field-label" for="rediff-cand">Candidate Run (Stored)</label>
-              <select id="rediff-cand" class="select mono">${runOpts(liveState.rediffCandId) || `<option value="">No runs</option>`}</select>
+              <label class="field-label" for="rediff-cand">Right · viblivion 64-bit Run (Stored)</label>
+              <select id="rediff-cand" class="select mono">${engineRunOpts(vibRuns, liveState.rediffCandId) || `<option value="">No viblivion runs</option>`}</select>
             </div>
             <div class="field-col">
-              <button id="rediff-submit" class="btn" ${runs.length ? "" : "disabled"}>Compute Diff Only</button>
+              <button id="rediff-submit" class="btn" ${retailRuns.length && vibRuns.length ? "" : "disabled"}>Compute Diff Only</button>
             </div>
           </div>
         </div>
