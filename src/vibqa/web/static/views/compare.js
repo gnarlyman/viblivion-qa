@@ -4,6 +4,7 @@ import {
   badge,
   closeModal,
   esc,
+  fmtTime,
   openModal,
   parseHash,
   setHash,
@@ -11,7 +12,7 @@ import {
 } from "../api.js";
 
 const viewState = {
-  mode: 1, // 1: A|B, 2: A, 3: B, 4: DIFF x4, 5: BLINK, 6: WIPE, 7: OVERLAY
+  mode: 1, // 1: Retail|viblivion, 2: Retail, 3: viblivion, 4: DIFF x4, 5: BLINK, 6: WIPE, 7: OVERLAY
   shotIndex: 0,
   boxIndex: -1,
   zoom: 1.0,
@@ -22,13 +23,19 @@ const viewState = {
   wipePct: 50,
   overlayAlpha: 0.5,
   blinkTimer: null,
+  liveRefreshTimer: null,
   imgA: null,
   imgB: null,
   imgDiff: null,
   readCtxA: null,
   readCtxB: null,
   cmpData: null,
-  runs: [],
+  comparisons: [],
+  running: [],
+  activeItem: null,
+  pickerOpen: false,
+  pickerQuery: "",
+  pickerScenario: "",
   baseId: 0,
   candId: 0,
   keyHandler: null,
@@ -39,6 +46,10 @@ function clearListeners() {
   if (viewState.blinkTimer) {
     clearInterval(viewState.blinkTimer);
     viewState.blinkTimer = null;
+  }
+  if (viewState.liveRefreshTimer) {
+    clearTimeout(viewState.liveRefreshTimer);
+    viewState.liveRefreshTimer = null;
   }
   if (viewState.keyHandler) {
     window.removeEventListener("keydown", viewState.keyHandler);
@@ -76,49 +87,329 @@ function readPixel(sampler, x, y) {
   return [d[0], d[1], d[2]];
 }
 
-function resolveDefaultPair(runs, qBase, qCand) {
-  const byId = new Map(runs.map((r) => [r.id, r]));
-  const findPartner = (run, wantEngine) => {
-    if (!run) return null;
-    return (
-      runs.find(
-        (x) =>
-          x.id !== run.id &&
-          x.scenario_name === run.scenario_name &&
-          x.engine_kind === wantEngine &&
-          x.status === "ok"
-      ) ||
-      runs.find(
-        (x) => x.id !== run.id && x.scenario_name === run.scenario_name && x.engine_kind === wantEngine
-      )
+function resolveComparisonSelection(comparisons, params) {
+  if (!comparisons.length) return { item: null, fellBack: false };
+  const qBase = Number(params.get("baseline")) || 0;
+  const qCand = Number(params.get("candidate")) || 0;
+  const qScenario = (params.get("scenario") || "").trim();
+
+  if (qBase && qCand) {
+    const hit = comparisons.find(
+      (c) => c.retail_run_id === qBase && c.viblivion_run_id === qCand
     );
+    if (hit) return { item: hit, fellBack: false };
+  }
+  if (!qBase && qCand) {
+    const hit = comparisons.find((c) => c.viblivion_run_id === qCand);
+    if (hit) return { item: hit, fellBack: false };
+  }
+  if (qScenario) {
+    const hit = comparisons.find((c) => c.scenario_name === qScenario);
+    if (hit) return { item: hit, fellBack: false };
+  }
+
+  return {
+    item: comparisons[0],
+    fellBack: Boolean(qBase || qCand || qScenario),
+  };
+}
+
+function renderLiveBannerHtml(running) {
+  if (!running || !running.length) return "";
+  return running
+    .map((item) => {
+      const isQueued = item.status === "queued";
+      const target = Number(item.target_exit_frame || 0);
+      const pct = target > 0 ? Math.min(100, Math.round((item.frames_run * 100) / target)) : 0;
+      const engineTxt = item.active_engine ? ` · ${item.active_engine}` : "";
+      const progTxt =
+        item.active_run_id !== null && item.active_run_id !== undefined
+          ? `${item.frames_run} / ${target || "?"} f · ${item.shots_captured} / ${item.expected_shots || "?"} shots (${pct}%)`
+          : "Waiting for worker slot";
+      return `
+        <div class="cmp-live-row ${isQueued ? "is-queued" : ""}">
+          <div class="toolbar" style="gap:8px;">
+            <span class="cmp-pulse-dot" aria-hidden="true"></span>
+            ${badge(isQueued ? "queued" : "running", isQueued ? "QUEUED" : "RUNNING")}
+            <strong class="mono">${esc(item.scenario_name)}</strong>
+            <span class="badge cmp-badge-live">${esc(item.phase)}${esc(engineTxt)}</span>
+            ${item.viblivion_build_label ? `<span class="badge badge-muted">${esc(item.viblivion_build_label)}</span>` : ""}
+          </div>
+          <div class="toolbar" style="gap:10px;margin-left:auto;">
+            <span class="mono muted" style="font-size:12px;">${esc(progTxt)}</span>
+            <a class="btn btn-sm btn-ghost" href="#live">Watch Live &rarr;</a>
+          </div>
+        </div>`;
+    })
+    .join("");
+}
+
+function renderOlderNoticeHtml(activeItem, comparisons) {
+  if (!activeItem || activeItem.is_latest_for_scenario) return "";
+  const latest =
+    comparisons.find((c) => c.scenario_name === activeItem.scenario_name && c.is_latest_for_scenario) ||
+    comparisons[0];
+  if (!latest) return "";
+  const rank = Number(activeItem.age_rank || 0) + 1;
+  const total = Number(activeItem.scenario_total_comparisons || comparisons.length);
+  return `
+    <div class="cmp-older-notice">
+      <span>
+        Viewing an <strong>older comparison</strong> for
+        <span class="mono">${esc(activeItem.scenario_name)}</span>
+        (#${rank} of ${total} runs).
+      </span>
+      <button
+        type="button"
+        id="cmp-jump-latest"
+        class="btn btn-sm btn-primary"
+        data-base="${latest.retail_run_id}"
+        data-cand="${latest.viblivion_run_id}"
+      >
+        Jump to Latest (#${latest.retail_run_id} vs #${latest.viblivion_run_id}) &rarr;
+      </button>
+    </div>`;
+}
+
+function renderCompletedCardHtml(c, activeItem) {
+  const isActive =
+    activeItem &&
+    c.retail_run_id === activeItem.retail_run_id &&
+    c.viblivion_run_id === activeItem.viblivion_run_id;
+  const isLatest = Boolean(c.is_latest_for_scenario);
+  const rank = Number(c.age_rank || 0) + 1;
+  const total = Number(c.scenario_total_comparisons || 1);
+  const ssimTxt = c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—";
+  const thumbHtml = c.thumb_sha
+    ? `<img class="cmp-card-thumb" src="/api/artifacts/${esc(c.thumb_sha)}" alt="${esc(c.scenario_name)}" loading="lazy">`
+    : `<div class="cmp-card-thumb mono">no img</div>`;
+
+  return `
+    <button
+      type="button"
+      class="cmp-card ${isActive ? "active" : ""} ${isLatest ? "" : "is-older"}"
+      data-pick-base="${c.retail_run_id}"
+      data-pick-cand="${c.viblivion_run_id}"
+    >
+      ${thumbHtml}
+      <div class="cmp-card-body">
+        <div class="cmp-card-top">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+            <strong class="mono" style="font-size:13px;">${esc(c.scenario_name)}</strong>
+            ${
+              isLatest
+                ? `<span class="badge cmp-badge-latest">LATEST</span>`
+                : `<span class="badge cmp-badge-older">OLDER #${rank}/${total}</span>`
+            }
+            ${c.retail_oracle_stale ? `<span class="badge badge-warn" title="Retail baseline captured before latest oracle parity settings">STALE RETAIL</span>` : ""}
+          </div>
+          ${isActive ? `<span class="badge badge-intentional">Viewing</span>` : ""}
+        </div>
+        <div class="cmp-card-mid">
+          <span>Retail #${c.retail_run_id} vs viblivion #${c.viblivion_run_id}</span>
+          <span class="muted">${esc(c.viblivion_run?.build_label || "viblivion")}</span>
+        </div>
+        <div class="cmp-card-foot">
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            ${badge(c.undiffed ? "queued" : c.overall_status, c.undiffed ? "UNDIFFED" : c.overall_status)}
+            <span class="mono">SSIM ${ssimTxt}</span>
+          </span>
+          <span class="mono">${esc(fmtTime(c.compared_at))}</span>
+        </div>
+      </div>
+    </button>`;
+}
+
+function renderRunningCardHtml(item) {
+  const isQueued = item.status === "queued";
+  const target = Number(item.target_exit_frame || 0);
+  const pct = target > 0 ? Math.min(100, Math.round((item.frames_run * 100) / target)) : 0;
+  const thumbHtml = item.latest_shot_sha
+    ? `<img class="cmp-card-thumb" src="/api/artifacts/${esc(item.latest_shot_sha)}" alt="${esc(item.scenario_name)}">`
+    : `<div class="cmp-card-thumb mono">${isQueued ? "queued" : "live"}</div>`;
+  return `
+    <div class="cmp-card is-live">
+      ${thumbHtml}
+      <div class="cmp-card-body">
+        <div class="cmp-card-top">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong class="mono" style="font-size:13px;">${esc(item.scenario_name)}</strong>
+            ${badge(isQueued ? "queued" : "running", isQueued ? "QUEUED" : "RUNNING")}
+          </div>
+          <span class="badge cmp-badge-live">${esc(item.phase)}</span>
+        </div>
+        <div class="cmp-card-mid">
+          <span>Retail vs viblivion</span>
+          ${item.viblivion_build_label ? `<span class="muted">${esc(item.viblivion_build_label)}</span>` : ""}
+        </div>
+        <div class="progress-track" style="height:6px;margin-top:2px;">
+          <div class="progress-fill" style="width:${pct}%;"></div>
+        </div>
+        <div class="cmp-card-foot">
+          <span class="mono">${item.frames_run}/${target || "?"}f · ${item.shots_captured}/${item.expected_shots || "?"} shots</span>
+          <a class="mono" href="#live">Watch Live &rarr;</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderPickerGroupsHtml() {
+  const host = document.getElementById("cmp-picker-groups");
+  if (!host) return;
+
+  const q = viewState.pickerQuery.trim().toLowerCase();
+  const scFilter = viewState.pickerScenario;
+  const matchesFilter = (item) => {
+    if (scFilter && item.scenario_name !== scFilter) return false;
+    if (!q) return true;
+    const hay = [
+      item.scenario_name,
+      item.subsystem,
+      item.viblivion_build_label || item.viblivion_run?.build_label,
+      item.retail_run_id ? `retail #${item.retail_run_id}` : "",
+      item.viblivion_run_id ? `viblivion #${item.viblivion_run_id}` : "",
+      item.phase,
+    ]
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(q);
   };
 
-  if (qBase && qCand && byId.has(qBase) && byId.has(qCand)) {
-    return [qBase, qCand];
-  }
-  if (qCand && byId.has(qCand)) {
-    const cand = byId.get(qCand);
-    if (cand.engine_kind === "retail") {
-      const vib = findPartner(cand, "viblivion");
-      return [cand.id, vib ? vib.id : cand.id];
-    }
-    const ret = findPartner(cand, "retail");
-    return [ret ? ret.id : cand.id, cand.id];
-  }
-  if (qBase && byId.has(qBase)) {
-    const base = byId.get(qBase);
-    const vib = findPartner(base, base.engine_kind === "retail" ? "viblivion" : "retail");
-    return [base.id, vib ? vib.id : base.id];
+  const liveFiltered = viewState.running.filter(matchesFilter);
+  const compFiltered = viewState.comparisons.filter(matchesFilter);
+  const latestFiltered = compFiltered.filter((c) => c.is_latest_for_scenario);
+  const olderFiltered = compFiltered.filter((c) => !c.is_latest_for_scenario);
+
+  const sections = [];
+  if (liveFiltered.length) {
+    sections.push(`
+      <div class="cmp-picker-group">
+        <div class="cmp-picker-group-head">
+          <span>Running &amp; Queued (${liveFiltered.length})</span>
+          <span class="muted">Live execution updates automatically</span>
+        </div>
+        <div class="cmp-picker-grid">
+          ${liveFiltered.map((r) => renderRunningCardHtml(r)).join("")}
+        </div>
+      </div>`);
   }
 
-  for (const r of runs) {
-    if (r.engine_kind === "viblivion" && r.status === "ok") {
-      const ret = findPartner(r, "retail");
-      if (ret) return [ret.id, r.id];
-    }
+  if (latestFiltered.length) {
+    sections.push(`
+      <div class="cmp-picker-group">
+        <div class="cmp-picker-group-head">
+          <span>Latest Comparisons (${latestFiltered.length})</span>
+          <span class="muted">Most recent Retail vs viblivion run per scenario</span>
+        </div>
+        <div class="cmp-picker-grid">
+          ${latestFiltered.map((c) => renderCompletedCardHtml(c, viewState.activeItem)).join("")}
+        </div>
+      </div>`);
   }
-  return [runs[1]?.id || runs[0]?.id || 0, runs[0]?.id || 0];
+
+  if (olderFiltered.length) {
+    sections.push(`
+      <div class="cmp-picker-group">
+        <div class="cmp-picker-group-head">
+          <span>Older Comparisons (${olderFiltered.length})</span>
+          <span class="muted">Historical baselines &amp; prior builds</span>
+        </div>
+        <div class="cmp-picker-grid">
+          ${olderFiltered.map((c) => renderCompletedCardHtml(c, viewState.activeItem)).join("")}
+        </div>
+      </div>`);
+  }
+
+  host.innerHTML =
+    sections.join("") ||
+    `<div class="empty-state" style="padding:20px;">No comparisons match the current filter.</div>`;
+
+  host.querySelectorAll("[data-pick-base][data-pick-cand]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const b = Number(btn.dataset.pickBase);
+      const c = Number(btn.dataset.pickCand);
+      viewState.pickerOpen = false;
+      setHash("compare", { baseline: b, candidate: c });
+    });
+  });
+}
+
+function wireOlderJumpHandler() {
+  document.getElementById("cmp-jump-latest")?.addEventListener("click", (e) => {
+    const b = Number(e.currentTarget.dataset.base);
+    const c = Number(e.currentTarget.dataset.cand);
+    viewState.pickerOpen = false;
+    setHash("compare", { baseline: b, candidate: c });
+  });
+}
+
+function updateTriggerSummary() {
+  const trig = document.getElementById("cmp-picker-toggle");
+  if (!trig || !viewState.activeItem) return;
+  const active = viewState.activeItem;
+  const isLatest = Boolean(active.is_latest_for_scenario);
+  const rank = Number(active.age_rank || 0) + 1;
+  const total = Number(active.scenario_total_comparisons || 1);
+  const ssimTxt =
+    active.mean_ssim !== null && active.mean_ssim !== undefined ? active.mean_ssim.toFixed(4) : "—";
+
+  trig.setAttribute("aria-expanded", viewState.pickerOpen ? "true" : "false");
+  trig.innerHTML = `
+    <strong class="mono">${esc(active.scenario_name)}</strong>
+    ${
+      isLatest
+        ? `<span class="badge cmp-badge-latest">LATEST</span>`
+        : `<span class="badge badge-warn">OLDER #${rank}/${total}</span>`
+    }
+    <span class="mono muted">SSIM ${ssimTxt}</span>
+    <span class="mono" style="color:var(--accent);font-size:12px;">
+      Switch Comparison ${viewState.pickerOpen ? "&#9652;" : "&#9662;"} (${viewState.comparisons.length})
+    </span>`;
+}
+
+export function patchCompareLive(topic, payload = {}) {
+  if (topic === "compare_finished" && payload.baseline_run_id && payload.candidate_run_id) {
+    showToast(
+      `New comparison ready (#${payload.baseline_run_id} Retail vs #${payload.candidate_run_id} viblivion)`,
+      "ok",
+      {
+        label: "View Latest \u2192",
+        href: `#compare?baseline=${payload.baseline_run_id}&candidate=${payload.candidate_run_id}`,
+      }
+    );
+  }
+
+  if (viewState.liveRefreshTimer) return;
+  viewState.liveRefreshTimer = setTimeout(async () => {
+    viewState.liveRefreshTimer = null;
+    if (!document.getElementById("cmp-stage")) return;
+    try {
+      const data = await apiGet("/api/comparisons?limit=150");
+      viewState.running = data.running || [];
+      viewState.comparisons = data.comparisons || [];
+      if (viewState.activeItem) {
+        const refreshed = viewState.comparisons.find(
+          (c) =>
+            c.retail_run_id === viewState.activeItem.retail_run_id &&
+            c.viblivion_run_id === viewState.activeItem.viblivion_run_id
+        );
+        if (refreshed) viewState.activeItem = refreshed;
+      }
+      const bannerEl = document.getElementById("cmp-live-banner");
+      if (bannerEl) bannerEl.innerHTML = renderLiveBannerHtml(viewState.running);
+      const olderSlot = document.getElementById("cmp-older-slot");
+      if (olderSlot) {
+        olderSlot.innerHTML = renderOlderNoticeHtml(viewState.activeItem, viewState.comparisons);
+        wireOlderJumpHandler();
+      }
+      updateTriggerSummary();
+      if (viewState.pickerOpen) {
+        renderPickerGroupsHtml();
+      }
+    } catch {
+      // Transient poll failure; next SSE event will refresh cleanly.
+    }
+  }, 300);
 }
 
 function renderSemanticState(stateCmp) {
@@ -128,7 +419,7 @@ function renderSemanticState(stateCmp) {
     return `
       <div class="empty-state" style="padding:20px;">
         Semantic state alignment unavailable for this pair
-        <span class="mono">(ref samples: ${refN}, candidate samples: ${candN})</span>.
+        <span class="mono">(Retail samples: ${refN}, viblivion samples: ${candN})</span>.
       </div>`;
   }
 
@@ -143,12 +434,12 @@ function renderSemanticState(stateCmp) {
            <thead>
              <tr>
                <th>World Frame</th>
-               <th>Ref / Cand Frame</th>
-               <th>Cells (Ref / Cand)</th>
-               <th>Ref Pos (X, Y, Z)</th>
-               <th>Cand Pos (X, Y, Z)</th>
+               <th>Retail / viblivion Frame</th>
+               <th>Cells (Retail / viblivion)</th>
+               <th>Retail Pos (X, Y, Z)</th>
+               <th>viblivion Pos (X, Y, Z)</th>
                <th>Pos Δ</th>
-               <th>Yaw Ref / Cand</th>
+               <th>Yaw Retail / viblivion</th>
                <th>Yaw Δ</th>
              </tr>
            </thead>
@@ -157,8 +448,12 @@ function renderSemanticState(stateCmp) {
                .map((row) => {
                  const rp = row.ref_pos.map((v) => v.toFixed(1)).join(", ");
                  const cp = row.cand_pos.map((v) => v.toFixed(1)).join(", ");
-                 const gapStr = row.frame_gap === 0 ? "0" : `${row.frame_gap > 0 ? "+" : ""}${row.frame_gap}`;
-                 const posCls = row.pos_drift > 1.0 ? "style='color:var(--amber)'" : "style='color:var(--emerald)'";
+                 const gapStr =
+                   row.frame_gap === 0 ? "0" : `${row.frame_gap > 0 ? "+" : ""}${row.frame_gap}`;
+                 const posCls =
+                   row.pos_drift > 1.0
+                     ? "style='color:var(--amber)'"
+                     : "style='color:var(--emerald)'";
                  return `
                    <tr>
                      <td class="mono">wf=${row.key} <span class="muted">(Δ${gapStr})</span></td>
@@ -199,7 +494,7 @@ function renderSemanticState(stateCmp) {
       <div class="state-stat">
         <div class="state-stat-k">Start / Max Pos Drift</div>
         <div class="state-stat-v">${m.start_pos_drift ?? "—"} / ${m.max_pos_drift} u</div>
-        <div class="muted" style="font-size:11px;">world entry ref f${stateCmp.ref_world_entry ?? "?"} · cand f${stateCmp.cand_world_entry ?? "?"}</div>
+        <div class="muted" style="font-size:11px;">world entry Retail f${stateCmp.ref_world_entry ?? "?"} · viblivion f${stateCmp.cand_world_entry ?? "?"}</div>
       </div>
       <div class="state-stat">
         <div class="state-stat-k">Cell / Mode Mismatches</div>
@@ -219,66 +514,97 @@ function renderSemanticState(stateCmp) {
 export async function renderCompare(root) {
   clearListeners();
   const { params } = parseHash();
-  const runsResp = await apiGet("/api/runs?limit=200");
-  const runs = runsResp.runs || [];
-  viewState.runs = runs;
+  const payload = await apiGet("/api/comparisons?limit=150");
+  const running = payload.running || [];
+  const comparisons = payload.comparisons || [];
+  viewState.running = running;
+  viewState.comparisons = comparisons;
 
-  if (runs.length === 0) {
+  if (!comparisons.length) {
+    viewState.activeItem = null;
     root.innerHTML = `
-      <div class="card">
-        <div class="card-header"><div class="card-title">Visual &amp; State Differential Inspector</div></div>
-        <div class="empty-state">
-          <p><strong>No captured runs available yet.</strong></p>
-          <p>Queue a Retail Golden capture in <strong>Scenarios</strong> or <strong>Live Queue</strong>, then pick any two runs here.</p>
+      <div class="compare-shell">
+        ${
+          running.length
+            ? `<section class="card compare-controls">
+                 <div class="card-header">
+                   <div class="card-title">Running &amp; Queued Scenario Comparisons</div>
+                   <a class="btn btn-sm btn-primary" href="#live">Open Live Queue &rarr;</a>
+                 </div>
+                 <div class="cmp-live-banner">${renderLiveBannerHtml(running)}</div>
+               </section>`
+            : ""
+        }
+        <div class="card">
+          <div class="card-header"><div class="card-title">Retail vs viblivion Comparison Inspector</div></div>
+          <div class="empty-state">
+            <p><strong>No completed Retail vs viblivion scenario comparisons yet.</strong></p>
+            <p>Launch a live A/B test in <a href="#scenarios">Scenarios</a> or <a href="#live">Live Queue</a> to generate paired captures.</p>
+          </div>
         </div>
       </div>`;
     return;
   }
 
-  const [baseId, candId] = resolveDefaultPair(
-    runs,
-    Number(params.get("baseline")),
-    Number(params.get("candidate"))
-  );
-  viewState.baseId = baseId;
-  viewState.candId = candId;
+  const { item: activeItem, fellBack } = resolveComparisonSelection(comparisons, params);
+  viewState.activeItem = activeItem;
+  viewState.baseId = activeItem.retail_run_id;
+  viewState.candId = activeItem.viblivion_run_id;
+  if (fellBack) {
+    showToast("Requested comparison unavailable; showing latest comparison.", "info");
+  }
 
   let cmp = null;
-  if (baseId && candId) {
-    try {
-      cmp = await apiGet(`/api/compare?baseline_run_id=${baseId}&candidate_run_id=${candId}`);
-    } catch {
-      cmp = null;
-    }
+  try {
+    cmp = await apiGet(
+      `/api/compare?baseline_run_id=${viewState.baseId}&candidate_run_id=${viewState.candId}`
+    );
+  } catch (err) {
+    showToast(err.message || "Failed to load comparison details", "fail");
+    cmp = null;
   }
   viewState.cmpData = cmp;
   const shots = cmp?.shots || [];
   if (viewState.shotIndex >= shots.length) viewState.shotIndex = 0;
 
-  const runOptions = (selectedId) =>
-    runs
-      .map(
-        (r) =>
-          `<option value="${r.id}" ${r.id === selectedId ? "selected" : ""}>#${r.id} · ${esc(
-            r.engine_kind
-          )} · ${esc(r.scenario_name)} (${esc(r.status)})</option>`
-      )
-      .join("");
-
   const modes = [
-    [1, "1: A | B"],
-    [2, "2: A (Ref)"],
-    [3, "3: B (Cand)"],
+    [1, "1: Retail | viblivion"],
+    [2, "2: Retail"],
+    [3, "3: viblivion"],
     [4, "4: DIFF ×4"],
     [5, "5: BLINK"],
     [6, "6: WIPE"],
     [7, "7: OVERLAY"],
   ];
 
+  const distinctScenarios = Array.from(
+    new Set([
+      ...running.map((r) => r.scenario_name),
+      ...comparisons.map((c) => c.scenario_name),
+    ])
+  ).sort();
+
+  const scenarioChipsHtml =
+    distinctScenarios.length > 1
+      ? `<div class="chip-row" id="cmp-scenario-chips">
+           <button type="button" class="chip ${viewState.pickerScenario === "" ? "active" : ""}" data-sc="">
+             All Scenarios (${comparisons.length})
+           </button>
+           ${distinctScenarios
+             .map(
+               (sc) =>
+                 `<button type="button" class="chip ${viewState.pickerScenario === sc ? "active" : ""}" data-sc="${esc(sc)}">${esc(sc)}</button>`
+             )
+             .join("")}
+         </div>`
+      : "";
+
   const shotSelectOptions = shots
     .map((s, idx) => {
       const m = s.metrics;
-      const summary = m ? `SSIM ${m.ssim.toFixed(3)} · tile ${m.tile_max_rmse.toFixed(1)}` : "missing side";
+      const summary = m
+        ? `SSIM ${m.ssim.toFixed(3)} · tile ${m.tile_max_rmse.toFixed(1)}`
+        : "missing side";
       return `<option value="${idx}" ${idx === viewState.shotIndex ? "selected" : ""}>f${String(
         s.frame
       ).padStart(5, "0")} — ${summary} · ${s.effective_status}</option>`;
@@ -306,27 +632,63 @@ export async function renderCompare(root) {
     })
     .join("");
 
-  const pairTag = cmp
-    ? `${badge(cmp.is_cross_engine ? "intentional" : "ok", cmp.is_cross_engine ? "CROSS-ENGINE" : "SAME-ENGINE")}
-       <span class="pill-info" title="Inspects saved captures on disk; changing dropdowns never launches a game.">Saved Captures (Offline Inspector)</span>
-       <span class="mono muted">${esc(cmp.candidate_run?.scenario_name || "")}</span>
-       ${cmp.candidate_run?.scenario_name ? `<button id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Launch real engines to re-run and re-diff this scenario">&#9654; Re-run Scenario Live</button>` : ""}`
-    : "";
+  const buildLbl = activeItem.viblivion_run?.build_label || "viblivion";
 
   root.innerHTML = `
     <div class="compare-shell">
       <section class="card compare-controls">
-        <div class="run-pair-bar">
-          <div class="field-col" style="flex:1 1 280px;">
-            <label class="field-label" for="cmp-base">A · Baseline (Reference)</label>
-            <select id="cmp-base" class="select mono">${runOptions(baseId)}</select>
+        <div class="cmp-header-bar">
+          <div class="toolbar" style="gap:10px;">
+            <button
+              type="button"
+              id="cmp-picker-toggle"
+              class="cmp-picker-trigger"
+              aria-expanded="${viewState.pickerOpen ? "true" : "false"}"
+              aria-controls="cmp-picker-panel"
+            ></button>
+
+            <div class="cmp-engine-pair" title="Locked side assignment: Retail is always Left and viblivion is always Right">
+              <span class="cmp-engine-chip cmp-engine-left">
+                <span class="cmp-side-tag">LEFT</span>
+                Retail 32-bit #${activeItem.retail_run_id}
+              </span>
+              ${
+                activeItem.retail_oracle_stale
+                  ? `<span class="badge badge-warn" title="Retail baseline captured before latest oracle settings">Stale Oracle</span>`
+                  : ""
+              }
+              <span class="cmp-vs">vs</span>
+              <span class="cmp-engine-chip cmp-engine-right">
+                <span class="cmp-side-tag">RIGHT</span>
+                viblivion 64-bit #${activeItem.viblivion_run_id} (${esc(buildLbl)})
+              </span>
+            </div>
           </div>
-          <button id="cmp-swap" class="btn btn-sm" title="Swap Baseline & Candidate" style="margin-bottom:2px;">A ↔ B</button>
-          <div class="field-col" style="flex:1 1 280px;">
-            <label class="field-label" for="cmp-cand">B · Candidate (Test)</label>
-            <select id="cmp-cand" class="select mono">${runOptions(candId)}</select>
+
+          <div class="toolbar" style="margin-left:auto;">
+            ${badge(activeItem.undiffed ? "queued" : activeItem.overall_status, activeItem.undiffed ? "UNDIFFED" : activeItem.overall_status)}
+            <button id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Launch real Retail &amp; viblivion binaries for this scenario">
+              &#9654; Re-run Scenario Live
+            </button>
           </div>
-          <div class="toolbar" style="margin-left:auto;margin-bottom:4px;">${pairTag}</div>
+        </div>
+
+        <div id="cmp-older-slot">${renderOlderNoticeHtml(activeItem, comparisons)}</div>
+        <div id="cmp-live-banner" class="cmp-live-banner">${renderLiveBannerHtml(running)}</div>
+
+        <div id="cmp-picker-panel" class="cmp-picker-panel ${viewState.pickerOpen ? "" : "hidden"}">
+          <div class="cmp-picker-toolbar">
+            <input
+              id="cmp-picker-search"
+              class="input"
+              type="search"
+              placeholder="Filter comparisons by scenario, build, or run #..."
+              value="${esc(viewState.pickerQuery)}"
+              style="min-width:260px;flex:1 1 260px;max-width:440px;"
+            >
+            ${scenarioChipsHtml}
+          </div>
+          <div id="cmp-picker-groups"></div>
         </div>
 
         <div class="compare-action-bar">
@@ -346,8 +708,8 @@ export async function renderCompare(root) {
 
             <button id="cmp-next-box" class="btn btn-sm" title="Highlight next diff box (N)">Next Box (N)</button>
             <div class="segmented" aria-label="Zoom controls">
-              <button type="button" id="zoom-out" title="Zoom out (Ctrl+Wheel down)">−</button>
-              <button type="button" id="zoom-fit" title="Reset zoom & pan (0)"><span id="zoom-readout" class="mono">Fit (100%)</span></button>
+              <button type="button" id="zoom-out" title="Zoom out (Ctrl+Wheel down)">&minus;</button>
+              <button type="button" id="zoom-fit" title="Reset zoom &amp; pan (0)"><span id="zoom-readout" class="mono">Fit (100%)</span></button>
               <button type="button" id="zoom-in" title="Zoom in (Ctrl+Wheel up)">+</button>
             </div>
           </div>
@@ -357,11 +719,11 @@ export async function renderCompare(root) {
       <section class="card compare-controls">
         <div class="shot-nav-bar">
           <div class="shot-nav-group">
-            <button id="shot-prev" class="btn btn-sm" ${shots.length <= 1 ? "disabled" : ""}>◀ Prev</button>
+            <button id="shot-prev" class="btn btn-sm" ${shots.length <= 1 ? "disabled" : ""}>&#9664; Prev</button>
             <select id="shot-select" class="select mono" aria-label="Select capture frame">
               ${shotSelectOptions || `<option>No shots</option>`}
             </select>
-            <button id="shot-next" class="btn btn-sm" ${shots.length <= 1 ? "disabled" : ""}>Next ▶</button>
+            <button id="shot-next" class="btn btn-sm" ${shots.length <= 1 ? "disabled" : ""}>Next &#9654;</button>
             <span id="shot-pos" class="mono muted" style="font-size:12px;">${
               shots.length ? `${viewState.shotIndex + 1} / ${shots.length}` : "0 / 0"
             }</span>
@@ -383,7 +745,7 @@ export async function renderCompare(root) {
           <div class="compare-stage ${viewState.mode === 1 ? "side-by-side" : "single-pane"}" id="cmp-stage">
             <div class="pane" id="pane-primary">
               <div class="pane-label">
-                <span id="label-primary">A · BASELINE</span>
+                <span id="label-primary">LEFT &middot; RETAIL 32-BIT</span>
                 <span id="res-primary"></span>
               </div>
               <div class="pane-canvas-box">
@@ -392,7 +754,7 @@ export async function renderCompare(root) {
             </div>
             <div class="pane ${viewState.mode === 1 ? "" : "hidden"}" id="pane-secondary">
               <div class="pane-label">
-                <span id="label-secondary">B · CANDIDATE</span>
+                <span id="label-secondary">RIGHT &middot; VIBLIVION 64-BIT</span>
                 <span id="res-secondary"></span>
               </div>
               <div class="pane-canvas-box">
@@ -403,8 +765,8 @@ export async function renderCompare(root) {
         </div>
 
         <div class="pixel-hud" id="pixel-hud">
-          <span>Hover image for dual A/B RGB telemetry</span>
-          <span class="muted" style="margin-left:auto;">Scroll page normally · Ctrl+Wheel to zoom · ←/→ frames · 1-7 modes</span>
+          <span>Hover image for dual Retail / viblivion RGB telemetry</span>
+          <span class="muted" style="margin-left:auto;">Scroll page normally &middot; Ctrl+Wheel to zoom &middot; &larr;/&rarr; frames &middot; 1-7 modes</span>
         </div>
       </section>
 
@@ -419,18 +781,36 @@ export async function renderCompare(root) {
       </section>
     </div>`;
 
-  // Wire run selectors
-  document.getElementById("cmp-base")?.addEventListener("change", (e) => {
-    setHash("compare", { baseline: e.target.value, candidate: candId });
+  updateTriggerSummary();
+  renderPickerGroupsHtml();
+  wireOlderJumpHandler();
+
+  document.getElementById("cmp-picker-toggle")?.addEventListener("click", () => {
+    viewState.pickerOpen = !viewState.pickerOpen;
+    document.getElementById("cmp-picker-panel")?.classList.toggle("hidden", !viewState.pickerOpen);
+    updateTriggerSummary();
+    if (viewState.pickerOpen) {
+      renderPickerGroupsHtml();
+    }
   });
-  document.getElementById("cmp-cand")?.addEventListener("change", (e) => {
-    setHash("compare", { baseline: baseId, candidate: e.target.value });
+
+  document.getElementById("cmp-picker-search")?.addEventListener("input", (e) => {
+    viewState.pickerQuery = e.target.value;
+    renderPickerGroupsHtml();
   });
-  document.getElementById("cmp-swap")?.addEventListener("click", () => {
-    setHash("compare", { baseline: candId, candidate: baseId });
+
+  document.querySelectorAll("#cmp-scenario-chips .chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      viewState.pickerScenario = chip.dataset.sc || "";
+      document.querySelectorAll("#cmp-scenario-chips .chip").forEach((c) => {
+        c.classList.toggle("active", (c.dataset.sc || "") === viewState.pickerScenario);
+      });
+      renderPickerGroupsHtml();
+    });
   });
+
   document.getElementById("cmp-rerun-live")?.addEventListener("click", async (e) => {
-    const scenarioName = cmp?.candidate_run?.scenario_name;
+    const scenarioName = activeItem.scenario_name;
     if (!scenarioName) return;
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -441,9 +821,10 @@ export async function renderCompare(root) {
         priority: 75,
       });
       showToast(`Started live A/B test #${res.job_id} for ${scenarioName}`, "ok", {
-        label: "Watch Live →",
+        label: "Watch Live \u2192",
         href: "#live",
       });
+      patchCompareLive("job_queued", { job_id: res.job_id, scenario: scenarioName });
     } finally {
       setTimeout(() => {
         btn.disabled = false;
@@ -451,12 +832,10 @@ export async function renderCompare(root) {
     }
   });
 
-  // In-place mode switching without scroll reset
   root.querySelectorAll(".cmp-mode").forEach((b) =>
     b.addEventListener("click", () => setMode(Number(b.dataset.mode)))
   );
 
-  // In-place capture switching
   const selectEl = document.getElementById("shot-select");
   selectEl?.addEventListener("change", (e) => switchShot(Number(e.target.value)));
   document.getElementById("shot-prev")?.addEventListener("click", () => {
@@ -469,7 +848,6 @@ export async function renderCompare(root) {
     b.addEventListener("click", () => switchShot(Number(b.dataset.sidx)))
   );
 
-  // Zoom / Pan / Sliders
   document.getElementById("zoom-out")?.addEventListener("click", () => applyZoom(viewState.zoom / 1.25));
   document.getElementById("zoom-in")?.addEventListener("click", () => applyZoom(viewState.zoom * 1.25));
   document.getElementById("zoom-fit")?.addEventListener("click", () => resetZoom());
@@ -697,25 +1075,28 @@ function jumpNextBox() {
 function updatePaneLabels(w, h) {
   const base = viewState.cmpData?.baseline_run;
   const cand = viewState.cmpData?.candidate_run;
-  const baseLbl = base ? `${base.engine_kind} #${base.id}` : "A";
-  const candLbl = cand ? `${cand.engine_kind} #${cand.id}` : "B";
+  const baseId = base?.id ?? viewState.baseId;
+  const candId = cand?.id ?? viewState.candId;
+  const buildLbl = viewState.activeItem?.viblivion_run?.build_label || "viblivion";
   const lbl1 = document.getElementById("label-primary");
   const lbl2 = document.getElementById("label-secondary");
   const res1 = document.getElementById("res-primary");
   const res2 = document.getElementById("res-secondary");
 
+  const retailHeader = `LEFT \u00b7 RETAIL 32-BIT (#${baseId})`;
+  const vibHeader = `RIGHT \u00b7 VIBLIVION 64-BIT (#${candId} \u00b7 ${buildLbl})`;
   const modeNames = {
-    1: `A · BASELINE (${baseLbl})`,
-    2: `A · BASELINE (${baseLbl})`,
-    3: `B · CANDIDATE (${candLbl})`,
-    4: `DIFF ×4 AMPLIFIED (${baseLbl} vs ${candLbl})`,
-    5: viewState.blinkOnA ? `BLINK · A (${baseLbl})` : `BLINK · B (${candLbl})`,
-    6: `WIPE · ${viewState.wipePct}% (${baseLbl} | ${candLbl})`,
-    7: `OVERLAY · ${Math.round(viewState.overlayAlpha * 100)}%`,
+    1: retailHeader,
+    2: retailHeader,
+    3: vibHeader,
+    4: `DIFF \u00d74 AMPLIFIED (Retail #${baseId} vs viblivion #${candId})`,
+    5: viewState.blinkOnA ? `BLINK \u00b7 RETAIL (#${baseId})` : `BLINK \u00b7 VIBLIVION (#${candId})`,
+    6: `WIPE \u00b7 ${viewState.wipePct}% (Retail #${baseId} | viblivion #${candId})`,
+    7: `OVERLAY \u00b7 ${Math.round(viewState.overlayAlpha * 100)}%`,
   };
   if (lbl1) lbl1.textContent = modeNames[viewState.mode] || "VIEW";
-  if (lbl2) lbl2.textContent = `B · CANDIDATE (${candLbl})`;
-  const resText = `${w}×${h}`;
+  if (lbl2) lbl2.textContent = vibHeader;
+  const resText = `${w}\u00d7${h}`;
   if (res1) res1.textContent = resText;
   if (res2) res2.textContent = resText;
 
@@ -867,8 +1248,14 @@ function bindCanvasEvents() {
 
       const canvasX = ((e.clientX - rect.left) * canvas.width) / rect.width;
       const canvasY = ((e.clientY - rect.top) * canvas.height) / rect.height;
-      const imgX = Math.max(0, Math.min(canvas.width - 1, Math.floor((canvasX - viewState.panX) / viewState.zoom)));
-      const imgY = Math.max(0, Math.min(canvas.height - 1, Math.floor((canvasY - viewState.panY) / viewState.zoom)));
+      const imgX = Math.max(
+        0,
+        Math.min(canvas.width - 1, Math.floor((canvasX - viewState.panX) / viewState.zoom))
+      );
+      const imgY = Math.max(
+        0,
+        Math.min(canvas.height - 1, Math.floor((canvasY - viewState.panY) / viewState.zoom))
+      );
 
       const rgbA = readPixel(viewState.readCtxA, imgX, imgY);
       const rgbB = readPixel(viewState.readCtxB, imgX, imgY);
@@ -876,14 +1263,14 @@ function bindCanvasEvents() {
       const m = shot?.metrics;
 
       const swatchA = rgbA
-        ? `<span class="rgb-swatch" style="background:rgb(${rgbA.join(",")});"></span>A=(${rgbA.join(",")})`
-        : "A=—";
+        ? `<span class="rgb-swatch" style="background:rgb(${rgbA.join(",")});"></span>Retail=(${rgbA.join(",")})`
+        : "Retail=\u2014";
       const swatchB = rgbB
-        ? `<span class="rgb-swatch" style="background:rgb(${rgbB.join(",")});"></span>B=(${rgbB.join(",")})`
-        : "B=—";
+        ? `<span class="rgb-swatch" style="background:rgb(${rgbB.join(",")});"></span>viblivion=(${rgbB.join(",")})`
+        : "viblivion=\u2014";
       const deltaStr =
         rgbA && rgbB
-          ? `ΔRGB=(${Math.abs(rgbA[0] - rgbB[0])},${Math.abs(rgbA[1] - rgbB[1])},${Math.abs(rgbA[2] - rgbB[2])})`
+          ? `\u0394RGB=(${Math.abs(rgbA[0] - rgbB[0])},${Math.abs(rgbA[1] - rgbB[1])},${Math.abs(rgbA[2] - rgbB[2])})`
           : "";
 
       hud.innerHTML = `
@@ -893,7 +1280,7 @@ function bindCanvasEvents() {
         ${deltaStr ? `<span>${deltaStr}</span>` : ""}
         <span>Zoom=${Math.round(viewState.zoom * 100)}%</span>
         ${m ? `<span>SSIM=${m.ssim.toFixed(4)}</span>` : ""}
-        <span class="muted" style="margin-left:auto;">Scroll page normally · Ctrl+Wheel to zoom</span>
+        <span class="muted" style="margin-left:auto;">Scroll page normally \u00b7 Ctrl+Wheel to zoom</span>
       `;
     };
 
@@ -923,7 +1310,7 @@ function openClassifyModal(root) {
   const statuses = ["INTENTIONAL", "KNOWN_BUG", "MATCH", "NEW_DIFF", "REGRESSION"];
   openModal(`
     <div class="card-header">
-      <div class="card-title">Classify Visual Finding — Frame f${shot.frame}</div>
+      <div class="card-title">Classify Visual Finding \u2014 Frame f${shot.frame}</div>
       <button type="button" class="btn btn-sm btn-ghost" id="mdl-cancel-top">Close</button>
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;">
@@ -941,7 +1328,7 @@ function openClassifyModal(root) {
       </div>
       <div class="field-col">
         <label class="field-label" for="mdl-note">Note (cause / PR details)</label>
-        <textarea id="mdl-note" class="textarea" rows="3" placeholder="e.g., HairShader tint discrepancy or expected shader fix"></textarea>
+        <textarea id="mdl-note" class="textarea" rows="3" placeholder="e.g., 1-px HUD health/magicka/fatigue bar top-edge clip"></textarea>
       </div>
       <div class="field-col">
         <label class="field-label" for="mdl-pr">PR / Issue URL (optional)</label>

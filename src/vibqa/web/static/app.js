@@ -1,6 +1,6 @@
 import { apiGet, esc, openModal, closeModal, parseHash, startSse } from "./api.js";
 import { renderBuilds } from "./views/builds.js";
-import { renderCompare } from "./views/compare.js";
+import { renderCompare, patchCompareLive } from "./views/compare.js";
 import { renderDoctor } from "./views/doctor.js";
 import { renderLedger } from "./views/ledger.js";
 import { renderLive, patchLiveProgress } from "./views/live.js";
@@ -53,7 +53,7 @@ document.getElementById("help-btn")?.addEventListener("click", () => {
     <h3 style="margin-top:0;">Compare View Shortcuts</h3>
     <table>
       <tbody>
-        <tr><td class="mono">1 – 7</td><td>Switch view mode (A|B, A, B, DIFF x4, BLINK, WIPE, OVERLAY)</td></tr>
+        <tr><td class="mono">1 – 7</td><td>Switch view mode (Retail|viblivion, Retail, viblivion, DIFF x4, BLINK, WIPE, OVERLAY)</td></tr>
         <tr><td class="mono">← / →</td><td>Previous / next shot frame</td></tr>
         <tr><td class="mono">N</td><td>Jump &amp; highlight next diff bounding box</td></tr>
         <tr><td class="mono">0</td><td>Reset zoom and pan</td></tr>
@@ -111,6 +111,22 @@ startSse(
 
     if (["job_started", "job_stage", "job_finished", "job_cancelled", "worker_started"].includes(topic)) {
       refreshWorkerPill();
+    }
+
+    if (
+      activeTab === "compare" &&
+      [
+        "job_queued",
+        "job_started",
+        "job_stage",
+        "run_progress",
+        "run_finished",
+        "job_finished",
+        "job_cancelled",
+        "compare_finished",
+      ].includes(topic)
+    ) {
+      patchCompareLive(topic, envelope?.payload || envelope || {});
     }
 
     if (topic === "run_progress") {

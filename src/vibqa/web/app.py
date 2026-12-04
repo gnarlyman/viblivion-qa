@@ -187,8 +187,44 @@ def create_app(cfg: AppConfig) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
         return run
 
+    @app.get("/api/comparisons")
+    def api_comparisons(
+        scenario: str | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        expected_fp = compute_retail_oracle_fingerprint(
+            cfg.sandbox_config_dir,
+            width=640,
+            height=480,
+            ffdup=0,
+            state_every=1,
+        )
+        return db.list_comparisons(
+            scenario_name=scenario,
+            limit=limit,
+            expected_oracle_fp=expected_fp,
+        )
+
     @app.get("/api/compare")
     async def api_compare(baseline_run_id: int, candidate_run_id: int) -> dict[str, Any]:
+        base = db.get_run(baseline_run_id)
+        cand = db.get_run(candidate_run_id)
+        if base is None:
+            raise HTTPException(status_code=404, detail=f"Run not found: {baseline_run_id}")
+        if cand is None:
+            raise HTTPException(status_code=404, detail=f"Run not found: {candidate_run_id}")
+        if (
+            base["engine_kind"] != "retail"
+            or cand["engine_kind"] != "viblivion"
+            or base["scenario_name"] != cand["scenario_name"]
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Comparisons must pair a Retail baseline (left) with a viblivion "
+                    "candidate (right) for the same scenario."
+                ),
+            )
         try:
             return await run_in_threadpool(
                 compare_runs,

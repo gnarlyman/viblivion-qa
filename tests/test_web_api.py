@@ -109,3 +109,165 @@ def test_web_api_endpoints(tmp_path: Path) -> None:
     sse = client.get("/api/events?since_id=0&max_polls=1")
     assert sse.status_code == 200
     assert "event: ready" in sse.text
+
+
+def test_comparisons_api_and_strict_compare_validation(tmp_path: Path) -> None:
+    from vibqa.sandbox import compute_retail_oracle_fingerprint
+
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+    db = app.state.db
+
+    r_bid = db.create_build(engine_kind="retail", label="retail-1.2.0416")
+    v_bid = db.create_build(engine_kind="viblivion", label="release-v0.0.2", branch="v0.0.2")
+
+    fp_fresh = compute_retail_oracle_fingerprint(
+        cfg.sandbox_config_dir, width=640, height=480, ffdup=0, state_every=1
+    )
+
+    r_old = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name="s_look_around")
+    r_fresh = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name="s_look_around")
+    r_fight = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name="s_fight")
+    v_1 = db.create_run(build_id=v_bid, engine_kind="viblivion", scenario_name="s_look_around")
+    v_2 = db.create_run(build_id=v_bid, engine_kind="viblivion", scenario_name="s_look_around")
+
+    for idx, (rid, val) in enumerate(
+        [(r_old, 10), (r_fresh, 20), (r_fight, 30), (v_1, 40), (v_2, 50)], start=1
+    ):
+        arr = np.full((16, 16, 3), val, dtype=np.uint8)
+        shot_p = cfg.artifacts_dir / f"run_{idx}_f805.png"
+        sha, w, h = save_opaque_png(arr, shot_p)
+        db.add_artifact(
+            run_id=rid,
+            kind="shot_png",
+            frame=805,
+            rel_path=str(shot_p.relative_to(cfg.artifacts_root)),
+            sha256=sha,
+            width=w,
+            height=h,
+        )
+
+    db.finish_run(r_old, status="ok", frames_run=1728, summary={"ffdup": 1})
+    db.finish_run(
+        r_fresh,
+        status="ok",
+        frames_run=1728,
+        summary={"oracle_fingerprint": fp_fresh},
+    )
+    db.finish_run(r_fight, status="ok", frames_run=900, summary={"oracle_fingerprint": fp_fresh})
+    db.finish_run(v_1, status="ok", frames_run=2000, summary={"shots_captured": 1})
+    db.finish_run(v_2, status="ok", frames_run=2100, summary={"shots_captured": 1})
+
+    sig_vis = db.get_or_create_signature(
+        scenario_name="s_look_around",
+        layer="visual",
+        metric="tile_max_rmse",
+        region_key="f805",
+    )
+    sig_state = db.get_or_create_signature(
+        scenario_name="s_look_around",
+        layer="state",
+        metric="max_yaw_drift",
+        region_key="global",
+    )
+
+    # Pair (r_old, v_1) with a state diff + older visual obs, plus duplicate re-diff visual obs
+    db.record_observation(
+        run_id=v_1,
+        baseline_run_id=r_old,
+        signature_id=sig_vis,
+        observed_value=30.0,
+        default_threshold=18.0,
+        detail={"frame": 805, "ssim": 0.5},
+    )
+    db.record_observation(
+        run_id=v_1,
+        baseline_run_id=r_old,
+        signature_id=sig_vis,
+        observed_value=28.0,
+        default_threshold=18.0,
+        detail={"frame": 805, "ssim": 0.65},
+    )
+    db.record_observation(
+        run_id=v_1,
+        baseline_run_id=r_old,
+        signature_id=sig_state,
+        observed_value=0.5,
+        default_threshold=0.02,
+    )
+    # Pair (r_fresh, v_2) matching cleanly
+    db.record_observation(
+        run_id=v_2,
+        baseline_run_id=r_fresh,
+        signature_id=sig_vis,
+        observed_value=12.0,
+        default_threshold=18.0,
+        detail={"frame": 805, "ssim": 0.9812},
+    )
+
+    # Seed one running job + one queued job
+    j_run = db.enqueue_job(
+        "scenario_ab_test",
+        {"scenario": "s_look_around", "build_id": v_bid},
+        priority=60,
+    )
+    claimed = db.claim_next_job(1234)
+    assert claimed is not None and claimed["id"] == j_run
+    j_q = db.enqueue_job("scenario_ab_test", {"scenario": "s_fight"}, priority=50)
+
+    cmps = client.get("/api/comparisons")
+    assert cmps.status_code == 200
+    body = cmps.json()
+
+    assert [j["job_id"] for j in body["running"]] == [j_run, j_q]
+    assert body["running"][0]["status"] == "running"
+    assert body["running"][1]["status"] == "queued"
+
+    pairs = body["comparisons"]
+    assert len(pairs) == 2
+
+    newest, older = pairs[0], pairs[1]
+    assert newest["retail_run_id"] == r_fresh
+    assert newest["viblivion_run_id"] == v_2
+    assert newest["is_global_latest"] is True
+    assert newest["is_latest_for_scenario"] is True
+    assert newest["age_rank"] == 0
+    assert newest["scenario_total_comparisons"] == 2
+    assert newest["retail_oracle_stale"] is False
+    assert newest["overall_status"] == "MATCH"
+    assert newest["mean_ssim"] == 0.9812
+    assert newest["visual_count"] == 1
+
+    assert older["retail_run_id"] == r_old
+    assert older["viblivion_run_id"] == v_1
+    assert older["is_global_latest"] is False
+    assert older["is_latest_for_scenario"] is False
+    assert older["age_rank"] == 1
+    assert older["retail_oracle_stale"] is True
+    assert older["overall_status"] == "NEW_DIFF"
+    # Deduplicated to the second visual observation (0.65), not averaged with 0.5!
+    assert older["visual_count"] == 1
+    assert older["mean_ssim"] == 0.65
+
+    # Strict validation on GET /api/compare
+    ok_res = client.get(f"/api/compare?baseline_run_id={r_fresh}&candidate_run_id={v_2}")
+    assert ok_res.status_code == 200
+    assert ok_res.json()["baseline_run"]["engine_kind"] == "retail"
+    assert ok_res.json()["candidate_run"]["engine_kind"] == "viblivion"
+
+    # Swapped (viblivion left vs retail right) -> 422
+    assert (
+        client.get(f"/api/compare?baseline_run_id={v_2}&candidate_run_id={r_fresh}").status_code
+        == 422
+    )
+    # Same-engine (retail vs retail) -> 422
+    assert (
+        client.get(f"/api/compare?baseline_run_id={r_old}&candidate_run_id={r_fresh}").status_code
+        == 422
+    )
+    # Cross-scenario (retail s_fight vs viblivion s_look_around) -> 422
+    assert (
+        client.get(f"/api/compare?baseline_run_id={r_fight}&candidate_run_id={v_2}").status_code
+        == 422
+    )

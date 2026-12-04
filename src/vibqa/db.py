@@ -1113,3 +1113,344 @@ class Database:
             )[:25],
             "latest_doctor": self.latest_doctor_snapshot(),
         }
+
+    def list_comparisons(
+        self,
+        *,
+        scenario_name: str | None = None,
+        limit: int = 100,
+        expected_oracle_fp: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs."""
+        builds = self.list_builds(limit=500)
+        builds_by_id = {int(b["id"]): b for b in builds}
+        default_vib_build = next(
+            (b for b in builds if b["engine_kind"] == "viblivion" and b["status"] == "ready"),
+            None,
+        )
+        scenarios_by_name = {s["name"]: s for s in self.list_scenarios()}
+        worker_status = self.get_worker_status()
+        active_runs = self.active_runs()
+
+        with self.connect() as conn:
+            job_rows = conn.execute(
+                """
+                SELECT * FROM jobs
+                WHERE status IN ('running', 'queued')
+                  AND kind IN ('scenario_ab_test', 'viblivion_run', 'retail_capture')
+                ORDER BY
+                    CASE status WHEN 'running' THEN 0 ELSE 1 END,
+                    priority DESC,
+                    id DESC
+                """
+            ).fetchall()
+
+        running_items: list[dict[str, Any]] = []
+        covered_run_ids: set[int] = set()
+        for row in job_rows:
+            job = self._row_to_job(row)
+            payload = job["payload"]
+            sc = str(payload.get("scenario", "") or "")
+            if not sc or (scenario_name and sc != scenario_name):
+                continue
+            sc_row = scenarios_by_name.get(sc)
+            act = next(
+                (a for a in active_runs if a["scenario_name"] == sc and int(a["id"]) not in covered_run_ids),
+                None,
+            )
+            if act is not None:
+                covered_run_ids.add(int(act["id"]))
+            req_build_id = payload.get("build_id")
+            b_obj = builds_by_id.get(int(req_build_id)) if req_build_id is not None else default_vib_build
+            if job["status"] == "running" and worker_status.get("current_job_id") == job["id"]:
+                phase = worker_status.get("phase") or job["kind"]
+            elif job["status"] == "queued":
+                phase = "Queued"
+            else:
+                phase = job["kind"]
+            target_exit = (
+                int(act["target_exit_frame"])
+                if (act and act.get("target_exit_frame"))
+                else (int(sc_row["exit_frame"]) if sc_row else 0)
+            )
+            running_items.append(
+                {
+                    "id": f"live-job-{job['id']}",
+                    "job_id": int(job["id"]),
+                    "kind": job["kind"],
+                    "status": job["status"],
+                    "scenario_name": sc,
+                    "subsystem": sc_row["subsystem"] if sc_row else "",
+                    "phase": phase,
+                    "active_engine": act["engine_kind"] if act else "",
+                    "active_run_id": int(act["id"]) if act else None,
+                    "frames_run": int(act["frames_run"]) if act else 0,
+                    "target_exit_frame": target_exit,
+                    "shots_captured": int(act["shots_captured"]) if act else 0,
+                    "expected_shots": len(sc_row["shot_frames"]) if sc_row else 0,
+                    "latest_shot_sha": act.get("latest_shot_sha") if act else None,
+                    "viblivion_build_label": b_obj["label"] if b_obj else "",
+                    "started_at": job["started_at"] or job["created_at"],
+                }
+            )
+
+        for act in active_runs:
+            aid = int(act["id"])
+            if aid in covered_run_ids:
+                continue
+            sc = str(act["scenario_name"])
+            if scenario_name and sc != scenario_name:
+                continue
+            sc_row = scenarios_by_name.get(sc)
+            b_obj = builds_by_id.get(int(act["build_id"])) if act.get("build_id") else default_vib_build
+            running_items.append(
+                {
+                    "id": f"live-run-{aid}",
+                    "job_id": None,
+                    "kind": "retail_capture" if act["engine_kind"] == "retail" else "viblivion_run",
+                    "status": "running",
+                    "scenario_name": sc,
+                    "subsystem": sc_row["subsystem"] if sc_row else "",
+                    "phase": "Retail Golden" if act["engine_kind"] == "retail" else "viblivion",
+                    "active_engine": act["engine_kind"],
+                    "active_run_id": aid,
+                    "frames_run": int(act["frames_run"]),
+                    "target_exit_frame": int(act.get("target_exit_frame") or 0),
+                    "shots_captured": int(act.get("shots_captured") or 0),
+                    "expected_shots": len(sc_row["shot_frames"]) if sc_row else 0,
+                    "latest_shot_sha": act.get("latest_shot_sha"),
+                    "viblivion_build_label": b_obj["label"] if b_obj else "",
+                    "started_at": act["started_at"],
+                }
+            )
+
+        obs_sql = """
+            SELECT
+                ro.id AS obs_id,
+                ro.baseline_run_id AS base_id,
+                ro.run_id AS cand_id,
+                ro.signature_id,
+                ro.effective_status,
+                ro.detail_json,
+                ro.created_at,
+                fs.layer,
+                cand.scenario_name AS scenario_name
+            FROM run_observations ro
+            JOIN runs base ON base.id = ro.baseline_run_id
+            JOIN runs cand ON cand.id = ro.run_id
+            JOIN finding_signatures fs ON fs.id = ro.signature_id
+            WHERE base.engine_kind = 'retail'
+              AND cand.engine_kind = 'viblivion'
+              AND base.scenario_name = cand.scenario_name
+        """
+        obs_params: list[Any] = []
+        if scenario_name:
+            obs_sql += " AND cand.scenario_name = ?"
+            obs_params.append(scenario_name)
+        obs_sql += " ORDER BY ro.id ASC"
+
+        with self.connect() as conn:
+            obs_rows = conn.execute(obs_sql, obs_params).fetchall()
+
+        pairs_obs: dict[tuple[int, int], dict[str, Any]] = {}
+        for row in obs_rows:
+            key = (int(row["base_id"]), int(row["cand_id"]))
+            bucket = pairs_obs.setdefault(
+                key,
+                {"scenario_name": str(row["scenario_name"]), "compared_at": "", "sigs": {}},
+            )
+            ts = str(row["created_at"] or "")
+            if ts > bucket["compared_at"]:
+                bucket["compared_at"] = ts
+            bucket["sigs"][int(row["signature_id"])] = {
+                "effective_status": str(row["effective_status"]),
+                "layer": str(row["layer"]),
+                "detail": json.loads(row["detail_json"] or "{}"),
+            }
+
+        all_runs = self.list_runs(scenario_name=scenario_name, limit=1000)
+        runs_by_id = {int(r["id"]): r for r in all_runs}
+        missing_ids = {
+            rid
+            for base_id, cand_id in pairs_obs
+            for rid in (base_id, cand_id)
+            if rid not in runs_by_id
+        }
+        if missing_ids:
+            placeholders = ",".join("?" for _ in missing_ids)
+            with self.connect() as conn:
+                extra_rows = conn.execute(
+                    f"SELECT * FROM runs WHERE id IN ({placeholders})",
+                    tuple(missing_ids),
+                ).fetchall()
+            for r in extra_rows:
+                runs_by_id[int(r["id"])] = self._row_to_run(r)
+
+        latest_retail_ok_by_sc: dict[str, dict[str, Any]] = {}
+        for r in all_runs:
+            if r["engine_kind"] == "retail" and r["status"] == "ok":
+                latest_retail_ok_by_sc.setdefault(str(r["scenario_name"]), r)
+
+        seen_cands = {cand_id for _, cand_id in pairs_obs}
+        undiffed_pairs: list[tuple[int, int, str]] = []
+        for r in all_runs:
+            if r["engine_kind"] == "viblivion" and r["status"] == "ok":
+                cid = int(r["id"])
+                if cid in seen_cands:
+                    continue
+                ret = latest_retail_ok_by_sc.get(str(r["scenario_name"]))
+                if ret is not None:
+                    undiffed_pairs.append(
+                        (int(ret["id"]), cid, str(r.get("finished_at") or r["started_at"]))
+                    )
+
+        referenced_run_ids = sorted(
+            {rid for b_id, c_id in pairs_obs for rid in (b_id, c_id)}
+            | {rid for b_id, c_id, _ in undiffed_pairs for rid in (b_id, c_id)}
+        )
+        first_shot_sha: dict[int, str] = {}
+        shot_counts: dict[int, int] = {}
+        if referenced_run_ids:
+            placeholders = ",".join("?" for _ in referenced_run_ids)
+            with self.connect() as conn:
+                art_rows = conn.execute(
+                    f"""
+                    SELECT run_id, sha256 FROM artifacts
+                    WHERE kind = 'shot_png' AND run_id IN ({placeholders})
+                    ORDER BY frame ASC, id ASC
+                    """,
+                    tuple(referenced_run_ids),
+                ).fetchall()
+            for ar in art_rows:
+                rid = int(ar["run_id"])
+                shot_counts[rid] = shot_counts.get(rid, 0) + 1
+                first_shot_sha.setdefault(rid, str(ar["sha256"]))
+
+        sev_rank = {"REGRESSION": 5, "NEW_DIFF": 4, "KNOWN_BUG": 3, "INTENTIONAL": 2, "MATCH": 1}
+
+        def _build_entry(
+            base_id: int,
+            cand_id: int,
+            compared_at: str,
+            sigs: list[dict[str, Any]] | None,
+            *,
+            undiffed: bool,
+        ) -> dict[str, Any] | None:
+            base = runs_by_id.get(base_id)
+            cand = runs_by_id.get(cand_id)
+            if not base or not cand:
+                return None
+            sc = str(cand["scenario_name"])
+            sc_row = scenarios_by_name.get(sc)
+            r_build = builds_by_id.get(int(base["build_id"])) if base.get("build_id") else None
+            v_build = builds_by_id.get(int(cand["build_id"])) if cand.get("build_id") else None
+            r_stale = bool(
+                expected_oracle_fp is not None
+                and base.get("summary", {}).get("oracle_fingerprint") != expected_oracle_fp
+            )
+
+            status_counts = {
+                "MATCH": 0,
+                "INTENTIONAL": 0,
+                "KNOWN_BUG": 0,
+                "NEW_DIFF": 0,
+                "REGRESSION": 0,
+            }
+            ssim_vals: list[float] = []
+            visual_count = 0
+            overall = "UNDIFFED" if undiffed else "MATCH"
+
+            if sigs:
+                best_sev = 0
+                for sig in sigs:
+                    st = sig["effective_status"]
+                    if st in status_counts:
+                        status_counts[st] += 1
+                    if sev_rank.get(st, 0) > best_sev:
+                        best_sev = sev_rank.get(st, 0)
+                        overall = st
+                    if sig["layer"] == "visual":
+                        visual_count += 1
+                        sv = sig["detail"].get("ssim")
+                        if isinstance(sv, (int, float)):
+                            ssim_vals.append(float(sv))
+
+            mean_ssim = round(sum(ssim_vals) / len(ssim_vals), 4) if ssim_vals else None
+            thumb = first_shot_sha.get(cand_id) or first_shot_sha.get(base_id)
+
+            return {
+                "id": f"{base_id}_{cand_id}",
+                "scenario_name": sc,
+                "subsystem": sc_row["subsystem"] if sc_row else "",
+                "retail_run_id": base_id,
+                "viblivion_run_id": cand_id,
+                "compared_at": compared_at,
+                "overall_status": overall,
+                "undiffed": undiffed,
+                "mean_ssim": mean_ssim,
+                "visual_count": visual_count,
+                "status_counts": status_counts,
+                "thumb_sha": thumb,
+                "retail_oracle_stale": r_stale,
+                "retail_run": {
+                    "id": base_id,
+                    "status": base["status"],
+                    "frames_run": int(base["frames_run"]),
+                    "started_at": base["started_at"],
+                    "finished_at": base["finished_at"],
+                    "build_label": r_build["label"] if r_build else "retail-1.2.0416",
+                    "oracle_stale": r_stale,
+                },
+                "viblivion_run": {
+                    "id": cand_id,
+                    "status": cand["status"],
+                    "frames_run": int(cand["frames_run"]),
+                    "started_at": cand["started_at"],
+                    "finished_at": cand["finished_at"],
+                    "build_label": v_build["label"] if v_build else "viblivion",
+                    "git_sha": v_build["git_sha"] if v_build else "",
+                    "shots_captured": shot_counts.get(
+                        cand_id, int(cand.get("summary", {}).get("shots_captured", 0) or 0)
+                    ),
+                },
+            }
+
+        raw_comparisons: list[dict[str, Any]] = []
+        for (base_id, cand_id), info in pairs_obs.items():
+            entry = _build_entry(
+                base_id,
+                cand_id,
+                info["compared_at"],
+                list(info["sigs"].values()),
+                undiffed=False,
+            )
+            if entry is not None:
+                raw_comparisons.append(entry)
+
+        for base_id, cand_id, ts in undiffed_pairs:
+            entry = _build_entry(base_id, cand_id, ts, None, undiffed=True)
+            if entry is not None:
+                raw_comparisons.append(entry)
+
+        raw_comparisons.sort(
+            key=lambda x: (x["compared_at"], x["viblivion_run_id"], x["retail_run_id"]),
+            reverse=True,
+        )
+
+        total_per_sc: dict[str, int] = {}
+        for item in raw_comparisons:
+            sc = item["scenario_name"]
+            total_per_sc[sc] = total_per_sc.get(sc, 0) + 1
+
+        comparisons = raw_comparisons[:limit]
+        seen_per_sc: dict[str, int] = {}
+        for idx, item in enumerate(comparisons):
+            sc = item["scenario_name"]
+            rank = seen_per_sc.get(sc, 0)
+            seen_per_sc[sc] = rank + 1
+            item["age_rank"] = rank
+            item["is_latest_for_scenario"] = rank == 0
+            item["is_global_latest"] = idx == 0
+            item["scenario_total_comparisons"] = total_per_sc.get(sc, 1)
+
+        return {"running": running_items, "comparisons": comparisons, "worker": worker_status}

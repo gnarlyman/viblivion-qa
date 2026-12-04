@@ -126,13 +126,13 @@ export async function renderOverview(root) {
       const shots = r.summary?.shots_captured ?? 0;
       const diag = r.summary?.diagnostic ? ` title="${esc(r.summary.diagnostic)}"` : "";
       const partner = bestPartner(r);
-      let inspectHref = `#compare?candidate=${r.id}`;
-      if (r.engine_kind === "retail") {
-        inspectHref = partner
-          ? `#compare?baseline=${r.id}&candidate=${partner.id}`
-          : `#compare?baseline=${r.id}&candidate=${r.id}`;
-      } else if (partner) {
-        inspectHref = `#compare?baseline=${partner.id}&candidate=${r.id}`;
+      let inspectBtn = `<span class="badge badge-muted">Needs pair</span>`;
+      if (partner) {
+        const href =
+          r.engine_kind === "retail"
+            ? `#compare?baseline=${r.id}&candidate=${partner.id}`
+            : `#compare?baseline=${partner.id}&candidate=${r.id}`;
+        inspectBtn = `<a class="btn btn-sm btn-ghost" href="${href}">Inspect</a>`;
       }
       return `
       <tr${diag}>
@@ -143,7 +143,7 @@ export async function renderOverview(root) {
         <td class="mono">${r.frames_run} (${shots} shots)</td>
         <td>${r.host_clean ? badge("ok", "clean") : badge("fail", "dirty")}</td>
         <td class="muted">${fmtTime(r.started_at)}</td>
-        <td><a class="btn btn-sm btn-ghost" href="${inspectHref}">Inspect</a></td>
+        <td>${inspectBtn}</td>
       </tr>`;
     })
     .join("");
