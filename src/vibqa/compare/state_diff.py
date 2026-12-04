@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import math
 import re
 import struct
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -147,9 +149,163 @@ def parse_viblivion_state_jsonl(path: Path) -> list[StateSample]:
     return samples
 
 
+def parse_viblivion_harness_log(
+    path: Path,
+    fps_frames_path: Path | None = None,
+) -> list[StateSample]:
+    """Parse Tier-0 viblivion Harness.log (+ optional FPSFrames.csv) into StateSamples."""
+    if not path.is_file():
+        return []
+
+    fps_t_ms: list[float] = []
+    fps_world_idx: int | None = None
+    fps_world_t_ms: float | None = None
+    if fps_frames_path is not None and fps_frames_path.is_file():
+        try:
+            with fps_frames_path.open(encoding="utf-8", errors="replace") as fh:
+                for idx, row in enumerate(csv.DictReader(fh), start=1):
+                    t_val = row.get("t_ms")
+                    if t_val is None:
+                        continue
+                    t_ms = float(t_val)
+                    fps_t_ms.append(t_ms)
+                    in_w = row.get("in_world", "0")
+                    if fps_world_idx is None and in_w not in ("0", "", None):
+                        fps_world_idx = idx
+                        fps_world_t_ms = t_ms
+        except (OSError, ValueError):
+            fps_t_ms = []
+            fps_world_idx = None
+            fps_world_t_ms = None
+
+    def _render_frame(ts: float, ts_start: float, ts_world: float | None) -> int:
+        if fps_t_ms:
+            if ts_world is not None and fps_world_t_ms is not None:
+                target_ms = fps_world_t_ms + max(0.0, ts - ts_world) * 1000.0
+            else:
+                target_ms = max(0.0, ts - ts_start) * 1000.0
+            pos = bisect_left(fps_t_ms, target_ms)
+            if pos <= 0:
+                return 1
+            if pos >= len(fps_t_ms):
+                return len(fps_t_ms)
+            if abs(fps_t_ms[pos] - target_ms) < abs(fps_t_ms[pos - 1] - target_ms):
+                return pos + 1
+            return pos
+        return max(1, round((ts - ts_start) * 60.0) + 1)
+
+    ts_re = re.compile(r"^(\d+(?:\.\d+)?)\s+(.*)$")
+    player_re = re.compile(
+        r"^player at\s+([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)"
+        r"\s+\(([^)]+)\)\s+heading\s+([+-]?\d+(?:\.\d+)?)"
+    )
+
+    samples: list[StateSample] = []
+    ts_start: float | None = None
+    ts_world: float | None = None
+    world_samples_by_wf: dict[int, StateSample] = {}
+    pre_world_samples: list[StateSample] = []
+
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m_ts = ts_re.match(line.strip())
+        if not m_ts:
+            continue
+        ts = float(m_ts.group(1))
+        msg = m_ts.group(2).strip()
+        if ts_start is None:
+            ts_start = ts
+
+        if msg == "main menu up" and ts_world is None:
+            pre_world_samples.append(
+                StateSample(
+                    frame=_render_frame(ts, ts_start, None),
+                    world_frame=None,
+                    mode=3,
+                    cell_id="00000000",
+                    cflags=0,
+                    pos=(0.0, 0.0, 0.0),
+                    rot=(0.0, 0.0),
+                    extra={"source": "harness_log", "event": "main_menu"},
+                )
+            )
+            continue
+
+        if msg == "in world" and ts_world is None:
+            ts_world = ts
+            continue
+
+        m_pl = player_re.match(msg)
+        if not m_pl:
+            continue
+
+        px, py, pz = float(m_pl.group(1)), float(m_pl.group(2)), float(m_pl.group(3))
+        raw_cell = m_pl.group(4).strip()
+        if raw_cell.lower().startswith("cell "):
+            coord = raw_cell[5:].strip().replace(" ", "")
+            if re.fullmatch(r"(?:0[xX])?[0-9a-fA-F]{6,8}", coord):
+                cell_id = coord.lower().removeprefix("0x").upper().zfill(8)
+            else:
+                cell_id = f"cell:{coord}"
+        elif raw_cell.lower().startswith("interior "):
+            cell_id = f"interior:{raw_cell[9:].strip()}"
+        else:
+            cell_id = raw_cell or "00000000"
+
+        heading_deg = float(m_pl.group(5))
+        yaw_rad = math.radians(heading_deg % 360.0)
+        if ts_world is None:
+            ts_world = ts
+        dt_world = max(0.0, ts - ts_world)
+        world_frame = round(dt_world * 60.0)
+        sample = StateSample(
+            frame=_render_frame(ts, ts_start, ts_world),
+            world_frame=world_frame,
+            mode=1,
+            cell_id=cell_id,
+            cflags=0,
+            pos=(px, py, pz),
+            rot=(0.0, yaw_rad),
+            extra={
+                "source": "harness_log",
+                "has_pitch": False,
+                "heading_deg": heading_deg,
+                "t_sec": round(dt_world, 3),
+            },
+        )
+        world_samples_by_wf[world_frame] = sample
+
+    samples.extend(pre_world_samples)
+    samples.extend(world_samples_by_wf[k] for k in sorted(world_samples_by_wf))
+    return samples
+
+
 def _angle_diff(a: float, b: float) -> float:
     d = (a - b + math.pi) % (2.0 * math.pi) - math.pi
     return abs(d)
+
+
+def _cell_populated(cid: str) -> bool:
+    return bool(cid) and cid != "00000000"
+
+
+def _is_hex_cell(cid: str) -> bool:
+    return bool(re.fullmatch(r"[0-9A-F]{8}", cid))
+
+
+def _cells_match(rc: str, cc: str) -> bool | None:
+    """Compare two cell identifiers, tolerating Retail FormID hex vs Harness grid."""
+    if not rc or not cc:
+        return None
+    r_pop = _cell_populated(rc)
+    c_pop = _cell_populated(cc)
+    if r_pop != c_pop:
+        return False
+    if not r_pop and not c_pop:
+        return True
+    if _is_hex_cell(rc) == _is_hex_cell(cc):
+        return rc == cc
+    # One engine reports FormID hex (e.g. 000313B2) and the other grid coords (cell:-1,-1)
+    return True
 
 
 def compare_state_tracks(
@@ -158,6 +314,7 @@ def compare_state_tracks(
     *,
     pos_eps: float = 1.0,
     angle_eps: float = 0.02,
+    max_frame_gap: int = 15,
 ) -> dict[str, Any]:
     """Compare two StateSample tracks aligned by world_frame (falling back to frame)."""
     if not ref_samples or not cand_samples:
@@ -167,6 +324,7 @@ def compare_state_tracks(
             "ref_count": len(ref_samples),
             "cand_count": len(cand_samples),
             "metrics": {},
+            "matched_samples": [],
             "findings": [],
         }
 
@@ -175,9 +333,31 @@ def compare_state_tracks(
     )
     key_fn = (lambda s: s.world_frame) if use_world else (lambda s: s.frame)
 
-    ref_map = {key_fn(s): s for s in ref_samples if key_fn(s) is not None}
-    cand_map = {key_fn(s): s for s in cand_samples if key_fn(s) is not None}
-    shared_keys = sorted(set(ref_map) & set(cand_map))
+    ref_map = {int(k): s for s in ref_samples if (k := key_fn(s)) is not None}
+    cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
+    ref_keys = sorted(ref_map)
+    cand_keys = sorted(cand_map)
+
+    paired: list[tuple[int, int, StateSample, StateSample]] = []
+    if ref_keys and cand_keys:
+        for ck in cand_keys:
+            if ck in ref_map:
+                paired.append((ck, ck, ref_map[ck], cand_map[ck]))
+                continue
+            if max_frame_gap <= 0:
+                continue
+            pos = bisect_left(ref_keys, ck)
+            best_rk: int | None = None
+            best_gap = max_frame_gap + 1
+            for idx in (pos - 1, pos):
+                if 0 <= idx < len(ref_keys):
+                    rk = ref_keys[idx]
+                    gap = abs(rk - ck)
+                    if gap < best_gap:
+                        best_gap = gap
+                        best_rk = rk
+            if best_rk is not None and best_gap <= max_frame_gap:
+                paired.append((best_rk, ck, ref_map[best_rk], cand_map[ck]))
 
     ref_world_entry = next((s.frame for s in ref_samples if s.world_frame == 0), None)
     cand_world_entry = next((s.frame for s in cand_samples if s.world_frame == 0), None)
@@ -185,30 +365,66 @@ def compare_state_tracks(
     cell_mismatches = 0
     mode_mismatches = 0
     max_pos_drift = 0.0
+    start_pos_drift: float | None = None
     max_yaw_drift = 0.0
     max_pitch_drift = 0.0
     first_cell_mismatch: int | None = None
     first_pos_drift_frame: int | None = None
+    max_gap_used = 0
+    all_rows: list[dict[str, Any]] = []
 
-    for k in shared_keys:
-        r = ref_map[k]
-        c = cand_map[k]
-        if r.cell_id != c.cell_id:
+    for rk, ck, r, c in paired:
+        gap = abs(ck - rk)
+        if gap > max_gap_used:
+            max_gap_used = gap
+        c_match = _cells_match(r.cell_id, c.cell_id)
+        if c_match is False:
             cell_mismatches += 1
             if first_cell_mismatch is None:
-                first_cell_mismatch = int(k)
+                first_cell_mismatch = int(ck)
         if r.mode != c.mode:
             mode_mismatches += 1
         dx = r.pos[0] - c.pos[0]
         dy = r.pos[1] - c.pos[1]
         dz = r.pos[2] - c.pos[2]
         dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if start_pos_drift is None:
+            start_pos_drift = dist
         if dist > max_pos_drift:
             max_pos_drift = dist
         if dist > pos_eps and first_pos_drift_frame is None:
-            first_pos_drift_frame = int(k)
-        max_pitch_drift = max(max_pitch_drift, _angle_diff(r.rot[0], c.rot[0]))
-        max_yaw_drift = max(max_yaw_drift, _angle_diff(r.rot[1], c.rot[1]))
+            first_pos_drift_frame = int(ck)
+        yaw_d = _angle_diff(r.rot[1], c.rot[1])
+        pitch_d = _angle_diff(r.rot[0], c.rot[0])
+        if c.extra.get("has_pitch", True):
+            max_pitch_drift = max(max_pitch_drift, pitch_d)
+        max_yaw_drift = max(max_yaw_drift, yaw_d)
+        all_rows.append(
+            {
+                "key": int(ck),
+                "ref_key": int(rk),
+                "frame_gap": int(ck - rk),
+                "ref_frame": r.frame,
+                "cand_frame": c.frame,
+                "ref_cell": r.cell_id,
+                "cand_cell": c.cell_id,
+                "cell_ok": c_match,
+                "ref_mode": r.mode,
+                "cand_mode": c.mode,
+                "ref_pos": [round(v, 3) for v in r.pos],
+                "cand_pos": [round(v, 3) for v in c.pos],
+                "pos_drift": round(dist, 4),
+                "ref_yaw_deg": round(math.degrees(r.rot[1]) % 360.0, 2),
+                "cand_yaw_deg": round(math.degrees(c.rot[1]) % 360.0, 2),
+                "yaw_drift_deg": round(math.degrees(yaw_d), 2),
+            }
+        )
+
+    if len(all_rows) <= 20:
+        matched_samples = all_rows
+    else:
+        idxs = {round(i * (len(all_rows) - 1) / 19) for i in range(20)}
+        matched_samples = [all_rows[i] for i in sorted(idxs)]
 
     findings: list[dict[str, Any]] = []
     if cell_mismatches > 0:
@@ -252,20 +468,27 @@ def compare_state_tracks(
             }
         )
 
+    cand_sources = {str(s.extra.get("source")) for s in cand_samples if s.extra.get("source")}
     return {
-        "comparable": len(shared_keys) > 0,
+        "comparable": len(paired) > 0,
         "aligned_by": "world_frame" if use_world else "frame",
-        "shared_samples": len(shared_keys),
+        "cand_source": next(iter(cand_sources), "state_jsonl"),
+        "shared_samples": len(paired),
+        "ref_count": len(ref_samples),
+        "cand_count": len(cand_samples),
         "ref_world_entry": ref_world_entry,
         "cand_world_entry": cand_world_entry,
         "metrics": {
             "cell_mismatches": cell_mismatches,
             "mode_mismatches": mode_mismatches,
+            "start_pos_drift": round(start_pos_drift, 4) if start_pos_drift is not None else None,
             "max_pos_drift": round(max_pos_drift, 4),
             "max_yaw_drift": round(max_yaw_drift, 5),
             "max_pitch_drift": round(max_pitch_drift, 5),
+            "max_frame_gap_used": max_gap_used,
             "first_cell_mismatch": first_cell_mismatch,
             "first_pos_drift_frame": first_pos_drift_frame,
         },
+        "matched_samples": matched_samples,
         "findings": findings,
     }

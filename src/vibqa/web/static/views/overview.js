@@ -92,17 +92,48 @@ export async function renderOverview(root) {
         <td class="mono">${esc(item.scenario_name)}</td>
         <td class="mono">${esc(item.layer)}.${esc(item.metric)}</td>
         <td class="mono">${esc(item.region_key)}</td>
-        <td class="mono">${item.latest_value ?? "—"}</td>
+        <td class="mono">${
+          typeof item.latest_value === "number"
+            ? item.latest_value.toFixed(2)
+            : esc(item.latest_value ?? "—")
+        }</td>
         <td>${badge(item.status)}</td>
         <td><a class="btn btn-sm btn-ghost" href="#ledger?scenario=${encodeURIComponent(item.scenario_name)}">Triage</a></td>
       </tr>`
     )
     .join("");
 
-  const recentRows = (data.recent_runs || [])
+  const recentRuns = data.recent_runs || [];
+  const bestPartner = (run) => {
+    const wantEngine = run.engine_kind === "retail" ? "viblivion" : "retail";
+    return (
+      recentRuns.find(
+        (x) =>
+          x.id !== run.id &&
+          x.scenario_name === run.scenario_name &&
+          x.engine_kind === wantEngine &&
+          x.status === "ok"
+      ) ||
+      recentRuns.find(
+        (x) =>
+          x.id !== run.id && x.scenario_name === run.scenario_name && x.engine_kind === wantEngine
+      )
+    );
+  };
+
+  const recentRows = recentRuns
     .map((r) => {
       const shots = r.summary?.shots_captured ?? 0;
       const diag = r.summary?.diagnostic ? ` title="${esc(r.summary.diagnostic)}"` : "";
+      const partner = bestPartner(r);
+      let inspectHref = `#compare?candidate=${r.id}`;
+      if (r.engine_kind === "retail") {
+        inspectHref = partner
+          ? `#compare?baseline=${r.id}&candidate=${partner.id}`
+          : `#compare?baseline=${r.id}&candidate=${r.id}`;
+      } else if (partner) {
+        inspectHref = `#compare?baseline=${partner.id}&candidate=${r.id}`;
+      }
       return `
       <tr${diag}>
         <td class="mono">#${r.id}</td>
@@ -112,7 +143,7 @@ export async function renderOverview(root) {
         <td class="mono">${r.frames_run} (${shots} shots)</td>
         <td>${r.host_clean ? badge("ok", "clean") : badge("fail", "dirty")}</td>
         <td class="muted">${fmtTime(r.started_at)}</td>
-        <td><a class="btn btn-sm btn-ghost" href="#compare?candidate=${r.id}">Inspect</a></td>
+        <td><a class="btn btn-sm btn-ghost" href="${inspectHref}">Inspect</a></td>
       </tr>`;
     })
     .join("");

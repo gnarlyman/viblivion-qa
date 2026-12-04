@@ -57,7 +57,7 @@ document.getElementById("help-btn")?.addEventListener("click", () => {
         <tr><td class="mono">← / →</td><td>Previous / next shot frame</td></tr>
         <tr><td class="mono">N</td><td>Jump &amp; highlight next diff bounding box</td></tr>
         <tr><td class="mono">0</td><td>Reset zoom and pan</td></tr>
-        <tr><td class="mono">Wheel / Drag</td><td>Synchronized zoom and pan</td></tr>
+        <tr><td class="mono">Ctrl+Wheel / Drag</td><td>Zoom &amp; pan (plain wheel scrolls page)</td></tr>
       </tbody>
     </table>
     <div style="text-align:right;margin-top:14px;"><button id="close-help" class="btn btn-primary">Close</button></div>

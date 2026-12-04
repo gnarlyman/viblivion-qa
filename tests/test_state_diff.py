@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import struct
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from vibqa.compare.state_diff import (
     compare_state_tracks,
     parse_retail_input_log,
     parse_retail_state_log,
+    parse_viblivion_harness_log,
     parse_viblivion_state_jsonl,
 )
 
@@ -68,3 +70,74 @@ def test_parse_retail_and_compare_viblivion(tmp_path: Path) -> None:
     assert cmp_res["metrics"]["cell_mismatches"] == 0
     assert cmp_res["metrics"]["max_pos_drift"] == 7.0
     assert any(f["metric"] == "max_pos_drift" for f in cmp_res["findings"])
+
+
+def test_parse_viblivion_harness_log_and_align_with_retail(tmp_path: Path) -> None:
+    st_path = tmp_path / "state.log"
+    st_path.write_text(
+        "\n".join(
+            [
+                f"ST frame=700 mode=2 cellid=00000000 cflags=0 f24={_fhex(0.0)} "
+                f"f28={_fhex(0.0)} f2c={_fhex(0.0)} f30={_fhex(0.0)} f34={_fhex(0.0)}",
+                f"ST frame=750 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(-0.0416)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+                f"ST frame=1290 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(math.pi / 2)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+                f"ST frame=1300 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(math.pi / 2)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    fps_path = tmp_path / "FPSFrames.csv"
+    fps_path.write_text(
+        "\n".join(
+            [
+                "t_ms,frame_ms,in_world",
+                "10.0,10.0,0",
+                "1000.0,990.0,0",
+                "2152.0,1152.0,1",
+                "11152.0,16.0,1",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    harness_path = tmp_path / "Harness.log"
+    harness_path.write_text(
+        "\n".join(
+            [
+                "100.000 main menu up",
+                "102.000 load 'weye': started",
+                "102.150 in world",
+                "102.150 player at -2 -147 -79 (cell -1,-1) heading 358",
+                "111.200 player at -2 -147 -79 (cell -1,-1) heading 90",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    retail = parse_retail_state_log(st_path)
+    harness = parse_viblivion_harness_log(harness_path, fps_frames_path=fps_path)
+    world_harness = [s for s in harness if s.world_frame is not None]
+    assert len(world_harness) == 2
+    assert world_harness[0].world_frame == 0
+    assert world_harness[0].frame == 3
+    assert world_harness[0].cell_id == "cell:-1,-1"
+    # +9.05s = +543 world_frame -> aligns within 3 frames of Retail wf=540 (frame=1290)
+    assert world_harness[1].world_frame == 543
+
+    cmp_res = compare_state_tracks(retail, harness, pos_eps=1.0, max_frame_gap=15)
+    assert cmp_res["comparable"] is True
+    assert cmp_res["aligned_by"] == "world_frame"
+    assert cmp_res["cand_source"] == "harness_log"
+    assert cmp_res["ref_world_entry"] == 750
+    assert cmp_res["cand_world_entry"] == 3
+    assert cmp_res["shared_samples"] == 2
+    assert cmp_res["metrics"]["cell_mismatches"] == 0
+    assert cmp_res["metrics"]["mode_mismatches"] == 0
+    assert cmp_res["metrics"]["start_pos_drift"] < 1.0
+    assert cmp_res["metrics"]["max_pos_drift"] < 1.0
+    assert cmp_res["metrics"]["max_yaw_drift"] < 0.02
+    assert len(cmp_res["matched_samples"]) == 2

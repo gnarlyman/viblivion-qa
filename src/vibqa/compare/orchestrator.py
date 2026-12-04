@@ -9,6 +9,7 @@ from vibqa.compare.image_diff import build_archive_sheet, compare_images
 from vibqa.compare.state_diff import (
     compare_state_tracks,
     parse_retail_state_log,
+    parse_viblivion_harness_log,
     parse_viblivion_state_jsonl,
 )
 from vibqa.config import AppConfig
@@ -16,12 +17,25 @@ from vibqa.db import Database
 
 
 def _load_run_state(cfg: AppConfig, run: dict[str, Any]) -> list[Any]:
+    by_kind: dict[str, Path] = {}
     for art in run.get("artifacts", []):
         p = cfg.artifacts_root / art["rel_path"]
-        if art["kind"] == "state_log" and p.is_file():
-            return parse_retail_state_log(p)
-        if art["kind"] == "state_jsonl" and p.is_file():
-            return parse_viblivion_state_jsonl(p)
+        if p.is_file() and art["kind"] not in by_kind:
+            by_kind[art["kind"]] = p
+
+    if "state_jsonl" in by_kind:
+        samples = parse_viblivion_state_jsonl(by_kind["state_jsonl"])
+        if samples:
+            return samples
+    if "state_log" in by_kind:
+        samples = parse_retail_state_log(by_kind["state_log"])
+        if samples:
+            return samples
+    if "harness_log" in by_kind:
+        return parse_viblivion_harness_log(
+            by_kind["harness_log"],
+            fps_frames_path=by_kind.get("fps_frames"),
+        )
     return []
 
 
