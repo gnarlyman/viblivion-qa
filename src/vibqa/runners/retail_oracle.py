@@ -120,16 +120,18 @@ def run_retail_capture(
 
     cfg.ensure_runtime_dirs()
     build_id = _ensure_retail_build(db, cfg)
-    golden_dir = cfg.golden_dir / scenario_name
-    golden_dir.mkdir(parents=True, exist_ok=True)
     run_id = db.create_run(
         build_id=build_id,
         engine_kind="retail",
         scenario_name=scenario_name,
         mode="render",
         status="running",
-        artifact_dir=str(golden_dir),
+        artifact_dir="",
     )
+    golden_dir = cfg.golden_dir / scenario_name / f"run_{run_id}"
+    golden_dir.mkdir(parents=True, exist_ok=True)
+    with db.connect() as conn:
+        conn.execute("UPDATE runs SET artifact_dir = ? WHERE id = ?", (str(golden_dir), run_id))
 
     sandbox_dir = cfg.sandboxes_dir / f"retail_run_{run_id}"
     shots_raw_dir = sandbox_dir / "shots_raw"

@@ -26,6 +26,11 @@ BASE_INI_SETTINGS: tuple[tuple[str, str, str], ...] = (
     ("General", "SMainMenuMovieIntro", ""),
     ("General", "SMainMenuMovie", ""),
     ("General", "bAllowConsole", "1"),
+    # Oblivion 1.2.0416 compiled out the legacy FaceGen worker thread (#if < 1.2), so
+    # bUseMultiThreadedFaceGen=1 spawns zero extra threads; setting it to 0 trips
+    # TESNPC::InitParts -> LinearFaceGenHeadLoad -> CreateHead(..., abPrepareObjects=false),
+    # attaching a duplicate unshaded FF head with raw 0xFF14FFFF teal hair vertex colors.
+    ("BackgroundLoad", "bUseMultiThreadedFaceGen", "1"),
 )
 
 DETERMINISM_INI_SETTINGS: tuple[tuple[str, str, str], ...] = (
@@ -34,7 +39,6 @@ DETERMINISM_INI_SETTINGS: tuple[tuple[str, str, str], ...] = (
     ("BackgroundLoad", "bLoadBackgroundFaceGen", "0"),
     ("BackgroundLoad", "bBackgroundLoadLipFiles", "0"),
     ("BackgroundLoad", "bLoadHelmetsInBackground", "0"),
-    ("BackgroundLoad", "bUseMultiThreadedFaceGen", "0"),
     ("General", "bUseThreadedMorpher", "0"),
     ("General", "bUseThreadedParticleSystem", "0"),
     ("General", "bUseThreadedTempEffects", "0"),
@@ -172,9 +176,10 @@ def compute_retail_oracle_fingerprint(
     ini_path = sandbox_config_dir / "Oblivion_default.ini"
     ini_sha = file_sha256(ini_path)[:16] if ini_path.is_file() else ""
     return {
-        "version": 2,
+        "version": 3,
         "ffdup": int(ffdup),
         "state_every": int(state_every),
+        "multithreaded_facegen": 1,
         "width": int(width),
         "height": int(height),
         "ini_sha256": ini_sha,

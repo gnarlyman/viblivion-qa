@@ -27,11 +27,14 @@ def test_pinned_sandbox_config_hashes() -> None:
 def test_build_ini_retail_and_viblivion_parity() -> None:
     base_ini = DEFAULT_REPO_ROOT / "sandbox_config" / "Oblivion_default.ini"
 
-    retail_text = "\n".join(build_ini_lines(base_ini, width=800, height=600, engine="retail"))
+    retail_lines = build_ini_lines(base_ini, width=800, height=600, engine="retail")
+    retail_text = "\n".join(retail_lines)
     assert "bUseMyGamesDirectory=0" in retail_text
     assert "iSize W=800" in retail_text
     assert "iSize H=600" in retail_text
     assert "bUseBackgroundFileLoader=0" in retail_text
+    assert get_ini_key(retail_lines, "BackgroundLoad", "bUseMultiThreadedFaceGen") == "1"
+    assert "bUseMultiThreadedFaceGen=0" not in retail_text
 
     vib_lines = build_ini_lines(base_ini, width=640, height=480, engine="viblivion")
     vib_text = "\n".join(vib_lines)
@@ -41,6 +44,8 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
     assert "iUIScale=100" in vib_text
     assert "bShowStats=0" in vib_text
     assert "bHarnessAlwaysActive=1" in vib_text
+    assert get_ini_key(vib_lines, "BackgroundLoad", "bUseMultiThreadedFaceGen") == "1"
+    assert "bUseMultiThreadedFaceGen=0" not in vib_text
     # Under HDR, Retail forces Bloom off, so viblivion parity turns bUseBlurShader=0
     assert get_ini_key(vib_lines, "BlurShaderHDR", "bDoHighDynamicRange") == "1"
     assert get_ini_key(vib_lines, "BlurShader", "bUseBlurShader") == "0"
@@ -67,8 +72,10 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
     assert get_ini_key(explicit_lines, "BlurShader", "bUseBlurShader") == "1"
 
     fp = compute_retail_oracle_fingerprint(DEFAULT_REPO_ROOT / "sandbox_config")
+    assert fp["version"] == 3
     assert fp["ffdup"] == 0
     assert fp["state_every"] == 1
+    assert fp["multithreaded_facegen"] == 1
     assert len(fp["ini_sha256"]) == 16
 
 
