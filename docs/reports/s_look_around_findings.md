@@ -8,7 +8,7 @@
 
 When we first ran `s_look_around` comparing Retail 32-bit `Oblivion.exe` (`Run #2`) against 64-bit Vulkan `viblivion` (`Run #1`), the screenshots looked dramatically different across 10 of 11 frames (`SSIM 0.33–0.49`, `121.74°` yaw drift). Systematic isolation showed that **most of those differences were test-rig and configuration mismatches** rather than broken rendering in `viblivion`:
 
-1. **Test clock mismatch (`1/60s` vs `0.016s`), coarse `45°` turns, and 1-frame chase-camera lead (Fixed in `viblivion-qa`):** Retail runs under `OBLIVION_FRAME_MS=16` (`62.5 Hz`), executes two `17.19°` mouse turns before each screenshot, and integrates `PlayerCharacter::UpdateChaseCamera` for 1 frame before capturing. Replaying Retail's exact `0.016 s/frame` clock, exact 16 yaw transitions, and `0.016 s` `heading_lead_sec` (plus post-`Heading` `+1` `world_frame` alignment) collapsed semantic state drift to `0` findings (`max_yaw_drift 121.74° -> 0.50°`, `shared_samples 9 -> 17`, `max_frame_gap_used = 0`) and raised static start/end `SSIM` to `0.9812` / `0.9850`.
+1. **Test clock mismatch (`1/60s` vs `0.016s`), coarse `45°` turns, and 1-frame-duration chase-camera lead (Fixed in `viblivion-qa`):** Retail runs under `OBLIVION_FRAME_MS=16` (`62.5 Hz`), executes two `17.19°` mouse turns before each screenshot, and integrates `PlayerCharacter::UpdateChaseCamera` for 1 frame (`16 ms`) before capturing. Replaying Retail's exact `0.016 s/frame` clock, exact 16 yaw transitions, and `0.016 s` `heading_lead_sec` (16 ms of unlocked wall-clock `UpdateChaseCamera` steps — matching Retail's single-frame duration — plus post-`Heading` `+1` `world_frame` alignment under the Release `>200 FPS` / `<= 5 ms` log heuristic) collapsed semantic state drift to `0` findings (`max_yaw_drift 121.74° -> 0.50°`, `shared_samples 9 -> 17`, `max_frame_gap_used = 0`) and raised static start/end `SSIM` to `0.9812` / `0.9850`.
 2. **Simultaneous HDR + Bloom (`bUseBlurShader` vs `!bHDR`) (Fixed in `viblivion-qa`):** Vanilla Retail disables Bloom whenever HDR is enabled (`Renderer.cpp:1400`, `RendererInfo.txt` shows `Bloom lighting: no`), whereas `viblivion` under `TES4_FPS_UNLOCK` intentionally allows both at once (`Renderer.cpp:1398`). Setting `BlurShader:bUseBlurShader=0` for `viblivion` when HDR is enabled removed the extra candle glow halo (`RendererInfo.txt` now matches 100%).
 3. **Unfiltered Retail Golden Oracle (`OBLIVION_D3D_FFDUP=0`) (Fixed in `viblivion-qa`):** `oblivion-host` previously enabled `OBLIVION_D3D_FFDUP=1` by default, stripping a duplicate Fixed-Function pass on Retail so the player's hair looked warm brown on Retail while unmodified Retail actually renders dark teal (`f00805` Retail RGB `(4.5, 19.6, 18.8)` == `viblivion` RGB `(4.5, 19.6, 18.8)`). Setting `OBLIVION_D3D_FFDUP=0` and `OBLIVION_STATE_EVERY=1` made Retail a truthful oracle and surfaced when Retail and `viblivion` genuinely match.
 
@@ -71,26 +71,29 @@ With those test-harness discrepancies resolved (`Run #3` Retail vs `Run #6` `vib
 - **Classification:** Confirmed `viblivion` regression vs Retail 32-bit `Oblivion.exe` (`1.2.0416`)
 - **Affected Build:** `viblivion v0.0.2` (`dev-904f7c3`, `Oblivion64.exe` SHA256 `B7543628DBF17B13BCD0DC4E9DC3180296B2E2E08CB26D064C9EFBC3CA5305CF`)
 - **Observed Symptom:**
-  At `640x480` in-world HUD rendering, all three HUD status bars (9 px vertical spacing: Health `y=431`, Magicka `y=440`, Fatigue `y=449`) lose their topmost 1-pixel scanline compared to Retail D3D9, while every row below remains unshifted and matches Retail within `0..5` RGB:
-  - End-cap top border (`x=46`, `f00805`):
+  At a true unscaled `640x480` render target (no OS DPI virtualization or swapchain scaling), **every independent HUD status-bar primitive** (9 px vertical spacing: Health `y=431`, Magicka `y=440`, Fatigue `y=449`, plus the nested Health inner fill quad at `y=432`) loses its own topmost 1-pixel scanline compared to Retail D3D9, while every texel row immediately below remains unshifted and matches Retail within `0..5` RGB:
+  - Outer **bar bracket quad** top border (`x=46`, `f00805`):
     - Health `y=431`: Retail `(199, 195, 160)` vs `viblivion` `(45, 35, 21)` (`max_d = 160`; `x=47` `max_d = 166`)
     - Magicka `y=440`: Retail `(201, 196, 161)` vs `viblivion` `(59, 45, 27)` (`max_d = 151`; `x=47` `max_d = 164`)
     - Fatigue `y=449`: Retail `(195, 192, 159)` vs `viblivion` `(18, 17, 12)` (`max_d = 177`; `x=47` `max_d = 191`)
-    - Rows immediately below (`y=432..437`, `y=441..446`, `y=450..455`) match at identical Y coordinates (`max_d = 0..5`).
-  - Health bar interior fill (`x=75`):
-    - `y=432`: Retail `(216, 113, 105)` (bright red fill) vs `viblivion` `(122, 109, 79)` (dark top frame border, `max_d = 94` on `f00805`; `max_d = 101` on `f01689`)
+    - Bracket rows immediately below (`y=432..437`, `y=441..446`, `y=450..455`) match at identical Y coordinates (`max_d = 0..5`).
+  - Nested **inner Health fill quad** (`x=75`, inset 1 px inside the bracket):
+    - `y=432` (top scanline of fill quad): Retail `(216, 113, 105)` (bright red fill) vs `viblivion` `(122, 109, 79)` (dark top frame border underneath, `max_d = 94` on `f00805`; `max_d = 101` on `f01689`)
     - `y=433..437`: match Retail within `0..2` RGB (`(226,110,101)` .. `(146,85,74)`).
     - Magicka fill (`y=441..445`) & Fatigue fill (`y=450..454`) match within `0..1` RGB (minor `max_d = 18` at `y=446`).
-- **Standalone Minimal Reproduction Steps:**
-  1. Place an unmodded Oblivion `Data/` directory (`Oblivion.esm` only) and `Oblivion64.exe` (`v0.0.2`) side by side, with `weye.ess` in `Saves\weye.ess` (or any save standing inside Weynon Priory with the HUD visible).
-  2. Create a clean `Oblivion.ini` (or isolate via `TES4_USER_DIR`) with:
+- **Standalone Minimal Reproduction Steps (No Save File Required):**
+  1. Place an unmodded Oblivion `Data/` directory (`Oblivion.esm` only) and `Oblivion64.exe` (`v0.0.2`) side by side. Load **any** vanilla gameplay save with full Health/Magicka/Fatigue, or boot directly into the world via `[General] SStartingCell=Weye` (or console `coc Weye` from the main menu). The harness run used `weye.ess` (Weynon Priory, cell `000313B2`).
+  2. Use a clean `Oblivion.ini` (isolated via `TES4_USER_DIR`, 100% OS DPI / true `640x480` backbuffer) with:
      ```ini
      [General]
+     ; Option A: automated screenshot with any save named 'weye.ess'
      sHarnessLoadSave=weye
      fHarnessLoadDelay=1.5
      fHarnessQuitAfter=2.5
      iHarnessShotMethod=1
      sHarnessShots=1.0
+     ; Option B (no save file): uncomment instead of sHarnessLoadSave:
+     ; SStartingCell=Weye
      bDoHighDynamicRange=1
      [Display]
      bFull Screen=0
@@ -101,7 +104,7 @@ With those test-harness discrepancies resolved (`Run #3` Retail vs `Run #6` `vib
      [BlurShaderHDR]
      bDoHighDynamicRange=1
      ```
-  3. Run `Oblivion64.exe` once and compare `HarnessShot_1.png` against Retail 32-bit `Oblivion.exe` (`640x480` windowed, HDR on, same save) at `(46..47, 431/440/449)` and `(75, 432..437)`.
+  3. Run `Oblivion64.exe` once and compare `HarnessShot_1.png` against Retail 32-bit `Oblivion.exe` (`640x480` windowed, HDR on, same cell/save) at `(46..47, 431/440/449)` and `(75, 432..437)`.
 - **Suspected Root Cause & Source Pointers in `viblivion`:**
   - `src/RHI/Vulkan/VkDraw.cpp:847-850`: negative-height viewport flip with D3D9 half-pixel convention adds `+0.5f` to `(X)` and `(Y + H)`:
     ```cpp
@@ -112,10 +115,10 @@ With those test-harness discrepancies resolved (`Run #3` Retail vs `Run #6` `vib
     ```
   - Combined with pre-transformed (`XYZRHW`) vertex clip-space transform in `src/RHI/Vulkan/VkFixedFunction.cpp:589-596`:
     `b.viewportInvScale[1] = -2.0f / h; b.viewportInvOffset[1] = 1.0f + 2.0f * float(in.viewport.Y) / h;`
-    Because rows `432..437`, `441..446`, `450..455` stay at the exact same pixel `y` while only the topmost edge row (`431`, `440`, `449`, plus Health top fill `432`) is dropped, the Vulkan Y-flip + `+0.5f` viewport/D3D9 half-pixel math lands the top horizontal quad edge on a tie-breaking pixel boundary where Vulkan's top-left coverage test rejects the top scanline (or shifts the top quad coordinate past the `.5` pixel center) without shifting texture-sampled rows below.
+    Because **each independent HUD quad** (outer bracket `y=431/440/449` and nested inner fill `y=432`) loses its own topmost 1-px row while leaving rows immediately below unshifted (`432..437`), global viewport Y-translation or UI scaling error is ruled out. Instead, per-primitive top-edge rasterization (D3D9 `-0.5f` pixel-center convention vs. Vulkan top-left tie-breaking, or per-element `VkRect2D` scissor top-edge rounding) drops the topmost horizontal scanline of each quad.
 - **Verification / Acceptance Criteria for Fix:**
-  1. Re-capture `HarnessShot_1.png` on `weye` (`640x480`) after the RHI fix.
-  2. Assert top border pixels `(46, 431)`, `(46, 440)`, `(46, 449)` match Retail's bright gold frame (`max_d <= 8`) and `(75, 432)` shows bright red Health fill (`R > 200`, `max_d <= 8` vs Retail) without shifting rows `y=432..455` downward or clipping bottom scanlines (`y=437`, `446`, `455`).
+  1. Re-capture at true unscaled `640x480` (`HarnessShot_1.png`) after the RHI fix: assert outer-bracket top pixels `(46, 431)`, `(46, 440)`, `(46, 449)` match Retail's bright gold frame (`max_d <= 8`) and `(75, 432)` shows bright red Health fill (`R > 200`, `max_d <= 8` vs Retail) **without** shifting rows `y=432..455` downward or clipping bottom scanlines (`y=437`, `446`, `455`, and adjacent bottom edges).
+  2. Multi-resolution non-regression check: re-verify HUD bar brackets & fills at `1280x720` and `1920x1080` against Retail so any `VkDraw.cpp` / `VkFixedFunction.cpp` subpixel adjustment preserves integer-scaled UI edges cleanly across resolutions.
   3. Confirm `s_look_around` `f00805` has zero HUD diff boxes (`box (0,400,144,80)` max_diff drops below threshold).
 
 ---
