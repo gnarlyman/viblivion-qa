@@ -1,4 +1,4 @@
-import { esc, openModal, closeModal, parseHash, startSse } from "./api.js";
+import { apiGet, esc, openModal, closeModal, parseHash, startSse } from "./api.js";
 import { renderBuilds } from "./views/builds.js";
 import { renderCompare } from "./views/compare.js";
 import { renderDoctor } from "./views/doctor.js";
@@ -66,6 +66,38 @@ document.getElementById("help-btn")?.addEventListener("click", () => {
 });
 
 const ssePill = document.getElementById("sse-pill");
+const workerPill = document.getElementById("worker-pill");
+
+function applyWorkerPill(worker) {
+  if (!workerPill) return;
+  const lbl = workerPill.querySelector(".worker-label");
+  if (!worker || !worker.online) {
+    workerPill.className = "sse-pill offline";
+    if (lbl) lbl.textContent = "Worker: Offline";
+    return;
+  }
+  if (worker.state === "running") {
+    workerPill.className = "sse-pill busy";
+    const phase = worker.phase ? ` (${worker.phase})` : "";
+    if (lbl) lbl.textContent = `Worker: Running #${worker.current_job_id || "?"}${phase}`;
+    return;
+  }
+  workerPill.className = "sse-pill live";
+  if (lbl) lbl.textContent = "Worker: Idle";
+}
+
+async function refreshWorkerPill() {
+  try {
+    const h = await apiGet("/api/health");
+    applyWorkerPill(h.worker);
+  } catch {
+    applyWorkerPill(null);
+  }
+}
+
+refreshWorkerPill();
+setInterval(refreshWorkerPill, 10000);
+
 startSse(
   (topic, envelope) => {
     if (topic === "ready") return;
@@ -76,6 +108,10 @@ startSse(
       at: new Date().toLocaleTimeString(),
     });
     if (window.__vibqaEvents.length > 40) window.__vibqaEvents.length = 40;
+
+    if (["job_started", "job_stage", "job_finished", "job_cancelled", "worker_started"].includes(topic)) {
+      refreshWorkerPill();
+    }
 
     if (topic === "run_progress") {
       const p = envelope?.payload || envelope || {};

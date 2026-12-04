@@ -307,7 +307,10 @@ export async function renderCompare(root) {
     .join("");
 
   const pairTag = cmp
-    ? `${badge(cmp.is_cross_engine ? "intentional" : "ok", cmp.is_cross_engine ? "CROSS-ENGINE" : "SAME-ENGINE")} <span class="mono muted">${esc(cmp.candidate_run?.scenario_name || "")}</span>`
+    ? `${badge(cmp.is_cross_engine ? "intentional" : "ok", cmp.is_cross_engine ? "CROSS-ENGINE" : "SAME-ENGINE")}
+       <span class="pill-info" title="Inspects saved captures on disk; changing dropdowns never launches a game.">Saved Captures (Offline Inspector)</span>
+       <span class="mono muted">${esc(cmp.candidate_run?.scenario_name || "")}</span>
+       ${cmp.candidate_run?.scenario_name ? `<button id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Launch real engines to re-run and re-diff this scenario">&#9654; Re-run Scenario Live</button>` : ""}`
     : "";
 
   root.innerHTML = `
@@ -425,6 +428,27 @@ export async function renderCompare(root) {
   });
   document.getElementById("cmp-swap")?.addEventListener("click", () => {
     setHash("compare", { baseline: candId, candidate: baseId });
+  });
+  document.getElementById("cmp-rerun-live")?.addEventListener("click", async (e) => {
+    const scenarioName = cmp?.candidate_run?.scenario_name;
+    if (!scenarioName) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await apiPost("/api/jobs", {
+        kind: "scenario_ab_test",
+        payload: { scenario: scenarioName, refresh_retail: false },
+        priority: 75,
+      });
+      showToast(`Started live A/B test #${res.job_id} for ${scenarioName}`, "ok", {
+        label: "Watch Live →",
+        href: "#live",
+      });
+    } finally {
+      setTimeout(() => {
+        btn.disabled = false;
+      }, 1500);
+    }
   });
 
   // In-place mode switching without scroll reset

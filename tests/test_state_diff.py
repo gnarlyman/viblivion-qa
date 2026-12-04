@@ -141,3 +141,52 @@ def test_parse_viblivion_harness_log_and_align_with_retail(tmp_path: Path) -> No
     assert cmp_res["metrics"]["max_pos_drift"] < 1.0
     assert cmp_res["metrics"]["max_yaw_drift"] < 0.02
     assert len(cmp_res["matched_samples"]) == 2
+
+
+def test_parse_viblivion_harness_log_post_heading_offset(tmp_path: Path) -> None:
+    st_path = tmp_path / "state.log"
+    st_path.write_text(
+        "\n".join(
+            [
+                f"ST frame=742 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(6.2416)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+                f"ST frame=1260 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(6.2416)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+                f"ST frame=1261 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(0.2584)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+                f"ST frame=1728 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(0.2584)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    harness_path = tmp_path / "Harness.log"
+    harness_path.write_text(
+        "\n".join(
+            [
+                "100.000 main menu up",
+                "102.000 in world",
+                "102.000 player at -2 -147 -79 (cell -1,-1) heading 358",
+                "102.000 god mode on",
+                # Scheduled at (1261 - 742) * 0.016 - 0.016 = 8.288s (dt=518 -> +1 => wf=519)
+                "110.288 player at -2 -147 -79 (cell -1,-1) heading 15",
+                "110.288 console: Heading 14.806",
+                # Trailing quit sample has no console: Heading after it -> stays unshifted (wf=986)
+                "117.776 player at -2 -147 -79 (cell -1,-1) heading 15",
+                "117.776 quit",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    retail = parse_retail_state_log(st_path)
+    harness = parse_viblivion_harness_log(harness_path, frame_sec=0.016)
+    world_harness = [s for s in harness if s.world_frame is not None]
+    assert [s.world_frame for s in world_harness] == [0, 519, 986]
+
+    cmp_res = compare_state_tracks(retail, harness, pos_eps=1.0, max_frame_gap=0)
+    assert cmp_res["comparable"] is True
+    assert cmp_res["shared_samples"] == 3
+    assert cmp_res["metrics"]["max_frame_gap_used"] == 0
+    assert cmp_res["metrics"]["max_yaw_drift"] < 0.01

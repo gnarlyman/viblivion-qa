@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import signal
+import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from vibqa.compare.orchestrator import compare_runs
@@ -14,27 +16,50 @@ from vibqa.doctor import run_doctor
 from vibqa.runners.retail_oracle import run_retail_capture
 from vibqa.runners.viblivion_builder import build_viblivion_ref
 from vibqa.runners.viblivion_runner import fetch_viblivion_release, run_viblivion_scenario
+from vibqa.sandbox import compute_retail_oracle_fingerprint
 
 
-def execute_job(cfg: AppConfig, db: Database, job: dict[str, Any]) -> None:
+def execute_job(
+    cfg: AppConfig,
+    db: Database,
+    job: dict[str, Any],
+    *,
+    phase_cb: Callable[[str], None] | None = None,
+) -> None:
     """Execute one claimed job payload cleanly."""
     kind = job["kind"]
     payload = job["payload"]
     job_id = int(job["id"])
     cancel_check = lambda: db.is_job_cancelled(job_id)  # noqa: E731
 
+    def _set_phase(phase: str) -> None:
+        if phase_cb:
+            phase_cb(phase)
+        db.emit_event(
+            "job_stage",
+            {
+                "job_id": job_id,
+                "kind": kind,
+                "phase": phase,
+                "scenario": payload.get("scenario", ""),
+            },
+        )
+
     if kind == "doctor":
+        _set_phase("Preflight checks")
         rep = run_doctor(cfg)
         db.save_doctor_snapshot(rep["ok"], rep["checks"])
     elif kind == "retail_capture":
         scenario = str(payload["scenario"])
         timeout_s = int(payload.get("timeout_s", 240))
+        _set_phase("Retail Golden")
         run_retail_capture(cfg, db, scenario, timeout_s=timeout_s, cancel_check=cancel_check)
     elif kind == "viblivion_run":
         scenario = str(payload["scenario"])
         timeout_s = int(payload.get("timeout_s", 180))
         build_id = int(payload["build_id"]) if payload.get("build_id") is not None else None
         validation = str(payload.get("validation_mode", ""))
+        _set_phase("viblivion")
         run = run_viblivion_scenario(
             cfg,
             db,
@@ -44,13 +69,14 @@ def execute_job(cfg: AppConfig, db: Database, job: dict[str, Any]) -> None:
             validation_mode=validation,
             cancel_check=cancel_check,
         )
-        if payload.get("auto_compare", True) and run.get("status") == "ok":
+        if payload.get("auto_compare", True) and run.get("status") == "ok" and not cancel_check():
             retail_runs = [
                 r
                 for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=10)
                 if r["status"] == "ok"
             ]
             if retail_runs:
+                _set_phase("Diffing")
                 base_id = int(retail_runs[0]["id"])
                 cand_id = int(run["id"])
                 compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
@@ -60,9 +86,89 @@ def execute_job(cfg: AppConfig, db: Database, job: dict[str, Any]) -> None:
                         "baseline_run_id": base_id,
                         "candidate_run_id": cand_id,
                         "scenario": scenario,
+                        "job_id": job_id,
                     },
                 )
+    elif kind == "scenario_ab_test":
+        scenario = str(payload["scenario"])
+        build_id = int(payload["build_id"]) if payload.get("build_id") is not None else None
+        refresh_retail = bool(payload.get("refresh_retail", False))
+        width = int(payload.get("width", 640))
+        height = int(payload.get("height", 480))
+        retail_timeout = int(payload.get("retail_timeout_s", 240))
+        vib_timeout = int(payload.get("vib_timeout_s", 180))
+        validation = str(payload.get("validation_mode", ""))
+
+        expected_fp = compute_retail_oracle_fingerprint(
+            cfg.sandbox_config_dir,
+            width=width,
+            height=height,
+            ffdup=0,
+            state_every=1,
+        )
+        retail_runs = [
+            r
+            for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=10)
+            if r["status"] == "ok"
+        ]
+        retail_run = retail_runs[0] if retail_runs else None
+        need_retail = (
+            refresh_retail
+            or retail_run is None
+            or retail_run.get("summary", {}).get("oracle_fingerprint") != expected_fp
+        )
+
+        if need_retail:
+            _set_phase("1/3 Retail Golden")
+            retail_run = run_retail_capture(
+                cfg,
+                db,
+                scenario,
+                timeout_s=retail_timeout,
+                width=width,
+                height=height,
+                cancel_check=cancel_check,
+            )
+            if cancel_check():
+                return
+            if retail_run.get("status") != "ok":
+                raise RuntimeError(f"Retail capture ended with status={retail_run.get('status')}")
+
+        if cancel_check():
+            return
+        _set_phase("2/3 viblivion")
+        vib_run = run_viblivion_scenario(
+            cfg,
+            db,
+            scenario,
+            build_id=build_id,
+            timeout_s=vib_timeout,
+            width=width,
+            height=height,
+            validation_mode=validation,
+            cancel_check=cancel_check,
+        )
+        if cancel_check():
+            return
+        if vib_run.get("status") != "ok":
+            raise RuntimeError(f"viblivion run ended with status={vib_run.get('status')}")
+
+        _set_phase("3/3 Diffing")
+        assert retail_run is not None
+        base_id = int(retail_run["id"])
+        cand_id = int(vib_run["id"])
+        compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
+        db.emit_event(
+            "compare_finished",
+            {
+                "baseline_run_id": base_id,
+                "candidate_run_id": cand_id,
+                "scenario": scenario,
+                "job_id": job_id,
+            },
+        )
     elif kind == "compare_runs":
+        _set_phase("Re-diffing")
         base_id = int(payload["baseline_run_id"])
         cand_id = int(payload["candidate_run_id"])
         cmp_res = compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
@@ -72,9 +178,11 @@ def execute_job(cfg: AppConfig, db: Database, job: dict[str, Any]) -> None:
                 "baseline_run_id": base_id,
                 "candidate_run_id": cand_id,
                 "scenario": cmp_res["candidate_run"]["scenario_name"],
+                "job_id": job_id,
             },
         )
     elif kind == "viblivion_build":
+        _set_phase("Building viblivion")
         build_viblivion_ref(
             cfg,
             db,
@@ -83,6 +191,7 @@ def execute_job(cfg: AppConfig, db: Database, job: dict[str, Any]) -> None:
             clean=bool(payload.get("clean", False)),
         )
     elif kind == "fetch_release":
+        _set_phase("Fetching release")
         fetch_viblivion_release(cfg, db, tag=str(payload.get("tag", "v0.0.2")))
     else:
         raise ValueError(f"Unsupported job kind: {kind}")
@@ -94,7 +203,7 @@ def run_worker_loop(
     once: bool = False,
     poll_interval: float = 1.0,
 ) -> int:
-    """Run the background job worker loop until stopped (or one iteration with --once)."""
+    """Run the background job worker loop with a non-blocking heartbeat thread."""
     cfg.ensure_runtime_dirs()
     db = Database(cfg.db_path)
     db.init_schema()
@@ -113,25 +222,66 @@ def run_worker_loop(
         signal.signal(signal.SIGTERM, _handle_sig)
 
     pid = os.getpid()
+    hb_lock = threading.Lock()
+    hb_state: dict[str, Any] = {"state": "idle", "current_job_id": None, "phase": ""}
+    stop_hb = threading.Event()
+
+    def _set_hb(state: str, current_job_id: int | None = None, phase: str = "") -> None:
+        with hb_lock:
+            hb_state["state"] = state
+            hb_state["current_job_id"] = current_job_id
+            hb_state["phase"] = phase
+        try:
+            db.upsert_worker_heartbeat(pid, state=state, current_job_id=current_job_id, phase=phase)
+        except Exception:
+            pass
+
+    def _hb_loop() -> None:
+        while not stop_hb.wait(5.0):
+            with hb_lock:
+                snap = dict(hb_state)
+            try:
+                db.upsert_worker_heartbeat(pid, **snap)
+            except Exception:
+                pass
+
+    _set_hb("idle")
+    hb_thread = threading.Thread(target=_hb_loop, name="vibqa-heartbeat", daemon=True)
+    hb_thread.start()
     db.emit_event("worker_started", {"pid": pid})
 
-    while not stop_requested:
-        job = db.claim_next_job(pid)
-        if job is None:
+    try:
+        while not stop_requested:
+            job = db.claim_next_job(pid)
+            if job is None:
+                if once:
+                    return 0
+                time.sleep(poll_interval)
+                continue
+
+            jid = int(job["id"])
+            _set_hb("running", jid, str(job["kind"]))
+            try:
+                execute_job(
+                    cfg,
+                    db,
+                    job,
+                    phase_cb=lambda p, _jid=jid: _set_hb("running", _jid, p),
+                )
+                if not db.is_job_cancelled(jid):
+                    db.finish_job(jid, status="done")
+            except Exception as exc:
+                db.finish_job(jid, status="failed", error=f"{type(exc).__name__}: {exc}")
+            finally:
+                _set_hb("idle")
+
             if once:
                 return 0
-            time.sleep(poll_interval)
-            continue
-
+        return 0
+    finally:
+        stop_hb.set()
+        hb_thread.join(timeout=2.0)
         try:
-            execute_job(cfg, db, job)
-            if db.is_job_cancelled(job["id"]):
-                pass
-            else:
-                db.finish_job(job["id"], status="done")
-        except Exception as exc:
-            db.finish_job(job["id"], status="failed", error=f"{type(exc).__name__}: {exc}")
-
-        if once:
-            return 0
-    return 0
+            db.upsert_worker_heartbeat(pid, state="stopped")
+        except Exception:
+            pass

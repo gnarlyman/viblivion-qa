@@ -16,7 +16,12 @@ from vibqa.config import AppConfig
 from vibqa.db import Database
 
 
-def _load_run_state(cfg: AppConfig, run: dict[str, Any]) -> list[Any]:
+def _load_run_state(
+    cfg: AppConfig,
+    run: dict[str, Any],
+    *,
+    harness_frame_sec: float = 1.0 / 60.0,
+) -> list[Any]:
     by_kind: dict[str, Path] = {}
     for art in run.get("artifacts", []):
         p = cfg.artifacts_root / art["rel_path"]
@@ -35,6 +40,7 @@ def _load_run_state(cfg: AppConfig, run: dict[str, Any]) -> list[Any]:
         return parse_viblivion_harness_log(
             by_kind["harness_log"],
             fps_frames_path=by_kind.get("fps_frames"),
+            frame_sec=harness_frame_sec,
         )
     return []
 
@@ -137,8 +143,14 @@ def compare_runs(
         sheet_p = cfg.archive_dir / f"cmp_{baseline_run_id}_{candidate_run_id}_sheet.png"
         build_archive_sheet(sheet_inputs, sheet_p)
 
-    ref_state = _load_run_state(cfg, base)
-    cand_state = _load_run_state(cfg, cand)
+    harness_frame_sec = 1.0 / 60.0
+    if base["engine_kind"] == "retail":
+        fp_ver = base.get("summary", {}).get("oracle_fingerprint", {}).get("version", 0)
+        if fp_ver >= 2:
+            harness_frame_sec = 0.016
+
+    ref_state = _load_run_state(cfg, base, harness_frame_sec=harness_frame_sec)
+    cand_state = _load_run_state(cfg, cand, harness_frame_sec=harness_frame_sec)
     state_cmp = compare_state_tracks(ref_state, cand_state)
     for finding in state_cmp.get("findings", []):
         sig_id = db.get_or_create_signature(

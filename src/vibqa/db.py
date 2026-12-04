@@ -142,6 +142,14 @@ CREATE TABLE IF NOT EXISTS doctor_snapshots (
     checks_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS worker_heartbeats (
+    worker_pid INTEGER PRIMARY KEY,
+    state TEXT NOT NULL DEFAULT 'idle',
+    current_job_id INTEGER,
+    phase TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -989,6 +997,74 @@ class Database:
             "ok": bool(row["ok"]),
             "checks": json.loads(row["checks_json"]),
             "created_at": row["created_at"],
+        }
+
+    def upsert_worker_heartbeat(
+        self,
+        worker_pid: int,
+        *,
+        state: str = "idle",
+        current_job_id: int | None = None,
+        phase: str = "",
+    ) -> None:
+        """Persist current worker state without emitting SSE event noise."""
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO worker_heartbeats(worker_pid, state, current_job_id, phase, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(worker_pid) DO UPDATE SET
+                        state = excluded.state,
+                        current_job_id = excluded.current_job_id,
+                        phase = excluded.phase,
+                        updated_at = excluded.updated_at
+                    """,
+                    (int(worker_pid), state, current_job_id, phase, now),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def get_worker_status(self, stale_after_s: int = 15) -> dict[str, Any]:
+        """Compute live worker liveness server-side in UTC."""
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM worker_heartbeats ORDER BY updated_at DESC LIMIT 1"
+            ).fetchone()
+        if not row:
+            return {
+                "online": False,
+                "pid": None,
+                "state": "offline",
+                "current_job_id": None,
+                "phase": "",
+                "updated_at": None,
+                "age_s": None,
+            }
+        raw_ts = str(row["updated_at"])
+        try:
+            ts = datetime.fromisoformat(raw_ts)
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=UTC)
+            age_s = max(0.0, (datetime.now(UTC) - ts).total_seconds())
+        except ValueError:
+            age_s = float(stale_after_s + 1)
+        state = str(row["state"])
+        online = state != "stopped" and age_s <= stale_after_s
+        job_val = row["current_job_id"]
+        current_job_id = int(job_val) if (online and job_val is not None) else None
+        return {
+            "online": online,
+            "pid": int(row["worker_pid"]),
+            "state": state if online else "offline",
+            "current_job_id": current_job_id,
+            "phase": str(row["phase"]) if online else "",
+            "updated_at": raw_ts,
+            "age_s": round(age_s, 1),
         }
 
     def overview_summary(self) -> dict[str, Any]:

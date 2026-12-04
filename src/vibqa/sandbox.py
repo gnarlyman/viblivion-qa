@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 PINNED_FILES = (
     "Oblivion_default.ini",
@@ -140,6 +140,47 @@ def set_ini_key(lines: list[str], section: str, key: str, value: str) -> list[st
     return out
 
 
+def get_ini_key(lines: list[str], section: str, key: str) -> str | None:
+    """Case-insensitive, section-aware INI key lookup."""
+    cur_section = ""
+    pat = re.compile(rf"^{re.escape(key)}\s*=(.*)$", re.IGNORECASE)
+    sec_pat = re.compile(r"^\[(.+)\]\s*$")
+    for line in lines:
+        m_sec = sec_pat.match(line)
+        if m_sec:
+            cur_section = m_sec.group(1).strip()
+            continue
+        if cur_section.lower() == section.lower():
+            m_kv = pat.match(line)
+            if m_kv:
+                raw = m_kv.group(1).strip()
+                # Strip inline comment if present after whitespace? Oblivion INI values rarely use ';',
+                # preserve raw stripped value safely.
+                return raw
+    return None
+
+
+def compute_retail_oracle_fingerprint(
+    sandbox_config_dir: Path,
+    *,
+    width: int = 640,
+    height: int = 480,
+    ffdup: int = 0,
+    state_every: int = 1,
+) -> dict[str, Any]:
+    """Compute a comparability fingerprint for Retail Golden reference captures."""
+    ini_path = sandbox_config_dir / "Oblivion_default.ini"
+    ini_sha = file_sha256(ini_path)[:16] if ini_path.is_file() else ""
+    return {
+        "version": 2,
+        "ffdup": int(ffdup),
+        "state_every": int(state_every),
+        "width": int(width),
+        "height": int(height),
+        "ini_sha256": ini_sha,
+    }
+
+
 def build_ini_lines(
     base_ini_path: Path,
     *,
@@ -161,11 +202,25 @@ def build_ini_lines(
         settings.extend(DETERMINISM_INI_SETTINGS)
     if engine == "viblivion":
         settings.extend(VIBLIVION_PARITY_SETTINGS)
-    if extra_overrides:
-        settings.extend(extra_overrides)
 
     for sec, key, val in settings:
         lines = set_ini_key(lines, sec, key, val)
+
+    explicit_blur = False
+    if extra_overrides:
+        for sec, key, val in extra_overrides:
+            if sec.lower() == "blurshader" and key.lower() == "buseblurshader":
+                explicit_blur = True
+            lines = set_ini_key(lines, sec, key, val)
+
+    if engine == "viblivion" and not explicit_blur:
+        # Retail Oblivion disables Bloom whenever HDR is active (!BSShaderManager::bHDR),
+        # whereas viblivion's TES4_FPS_UNLOCK allows both simultaneously (Renderer.cpp:1398).
+        # Only disable Bloom when HDR is enabled so LDR+Bloom tests remain valid.
+        hdr_val = get_ini_key(lines, "BlurShaderHDR", "bDoHighDynamicRange")
+        if hdr_val is not None and hdr_val.strip() not in ("0", ""):
+            lines = set_ini_key(lines, "BlurShader", "bUseBlurShader", "0")
+
     return lines
 
 

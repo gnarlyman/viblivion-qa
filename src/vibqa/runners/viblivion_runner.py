@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import os
 import shutil
 import statistics
@@ -18,6 +19,7 @@ from typing import Any
 
 from vibqa.compare.image_diff import build_archive_sheet
 from vibqa.compare.pe_audit import audit_viblivion_exe
+from vibqa.compare.state_diff import StateSample, parse_retail_state_log
 from vibqa.config import AppConfig
 from vibqa.db import Database
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
@@ -31,6 +33,7 @@ from vibqa.sandbox import (
 )
 
 GITHUB_REPO = "new-coke/viblivion"
+RETAIL_FRAME_SEC = 0.016  # Matches retail_oracle.py OBLIVION_FRAME_MS=16 (62.5 Hz)
 
 
 def _find_release_exe(root: Path) -> Path | None:
@@ -132,50 +135,135 @@ def _quantize_quarter(sec: float) -> float:
     return round(sec * 4.0) / 4.0
 
 
+def _fmt_sec(sec: float) -> float:
+    """Format seconds to match MSVC snprintf('%g') 6-significant-digit precision."""
+    return float(f"{round(sec, 4):.6g}")
+
+
+def _extract_yaw_transitions(
+    samples: list[StateSample],
+    *,
+    min_delta_rad: float = 0.005,
+    render_latch_frames: int = 0,
+) -> tuple[int | None, list[tuple[int, float]]]:
+    """Extract Retail world-start frame and discrete heading transitions (frame, deg)."""
+    world_start = next((s.frame for s in samples if s.world_frame == 0), None)
+    if world_start is None:
+        return None, []
+    in_world = [s for s in samples if s.world_frame is not None and s.mode == 1]
+    if not in_world:
+        return world_start, []
+
+    transitions: list[tuple[int, float]] = []
+    prev_yaw = in_world[0].rot[1]
+    for s in in_world[1:]:
+        cur_yaw = s.rot[1]
+        diff = abs((cur_yaw - prev_yaw + math.pi) % (2.0 * math.pi) - math.pi)
+        if diff >= min_delta_rad:
+            deg = math.degrees(cur_yaw) % 360.0
+            transitions.append((s.frame + render_latch_frames, round(deg, 3)))
+            prev_yaw = cur_yaw
+    return world_start, transitions
+
+
+def _load_retail_state_for_scenario(
+    cfg: AppConfig,
+    db: Database,
+    scenario_name: str,
+) -> list[StateSample]:
+    """Load Retail reference StateSamples for scenario timing/yaw alignment if captured."""
+    for r in db.list_runs(scenario_name=scenario_name, engine_kind="retail", limit=10):
+        if r.get("status") != "ok":
+            continue
+        full = db.get_run(int(r["id"]))
+        if not full:
+            continue
+        for art in full.get("artifacts", []):
+            if art.get("kind") == "state_log":
+                p = cfg.artifacts_root / art["rel_path"]
+                if p.is_file():
+                    samples = parse_retail_state_log(p)
+                    if samples:
+                        return samples
+    fallback = cfg.golden_dir / scenario_name / "state.log"
+    if fallback.is_file():
+        return parse_retail_state_log(fallback)
+    return []
+
+
 def build_tier0_harness_overrides(
     scenario: dict[str, Any],
+    *,
+    retail_state_samples: list[StateSample] | None = None,
+    render_latch_frames: int = 0,
+    frame_sec: float = RETAIL_FRAME_SEC,
+    heading_lead_sec: float = RETAIL_FRAME_SEC,
 ) -> tuple[list[tuple[str, str, str]], dict[str, int]]:
-    """Map scenario shot_frames/exit_frame into viblivion Tier-0 FpsUnlock INI keys."""
+    """Map scenario shot_frames/exit_frame + optional Retail state into viblivion Tier-0 INI keys."""
     name = str(scenario["name"])
     anchor = int(scenario.get("world_anchor_frame") or 0)
     exit_frame = int(scenario.get("exit_frame") or 1800)
     raw_shots = [int(f) for f in (scenario.get("shot_frames") or [])]
 
+    retail_world_start: int | None = None
+    yaw_transitions: list[tuple[int, float]] = []
+    if retail_state_samples:
+        retail_world_start, yaw_transitions = _extract_yaw_transitions(
+            retail_state_samples,
+            render_latch_frames=render_latch_frames,
+        )
+        if retail_world_start is not None:
+            anchor = retail_world_start
+
+    exact_timing = retail_world_start is not None
+    dt_step = frame_sec if exact_timing else (1.0 / 60.0)
     shot_secs: list[float] = []
     shot_map: dict[str, int] = {}
     prev_sec = 0.0
     for fr in raw_shots:
-        raw_sec = max(0.5, (fr - anchor) / 60.0)
-        sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
+        if exact_timing:
+            raw_sec = max(0.25, (fr - anchor) * frame_sec)
+            sec = _fmt_sec(max(prev_sec + 0.05, raw_sec))
+        else:
+            raw_sec = max(0.5, (fr - anchor) / 60.0)
+            sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
         prev_sec = sec
         shot_secs.append(sec)
-        shot_map[f"HarnessShot_{sec:g}.png"] = fr
+        shot_map[f"HarnessShot_{sec:.6g}.png"] = fr
 
     if not shot_secs:
         shot_secs = [1.0]
         shot_map["HarnessShot_1.png"] = anchor + 60
 
-    quit_after = max(shot_secs[-1] + 1.5, round(max(10.0, (exit_frame - anchor) / 60.0), 2))
-    quit_after = min(quit_after, 90.0)
+    quit_after = max(shot_secs[-1] + 1.5, round(max(10.0, (exit_frame - anchor) * dt_step), 2))
+    quit_after = min(max(shot_secs[-1] + 1.5, quit_after), 180.0)
 
     overrides: list[tuple[str, str, str]] = [
         ("General", "sHarnessLoadSave", "weye"),
         ("General", "fHarnessLoadDelay", "1.5"),
-        ("General", "fHarnessQuitAfter", f"{quit_after:g}"),
+        ("General", "fHarnessQuitAfter", f"{quit_after:.6g}"),
         ("General", "iHarnessShotMethod", "1"),
         ("General", "bHarnessConsoleLog", "1"),
         ("General", "bHarnessGodMode", "1"),
         ("General", "fHarnessGameHour", "12"),
-        ("General", "sHarnessShots", ",".join(f"{s:g}" for s in shot_secs)),
+        ("General", "sHarnessShots", ",".join(f"{s:.6g}" for s in shot_secs)),
     ]
 
     if name == "s_look_around":
         cmds: list[str] = []
-        # Turn 45 deg before shots 2..9 (index 1..8)
-        for idx in range(1, min(9, len(shot_secs))):
-            turn_at = max(0.5, _quantize_quarter(shot_secs[idx] - 0.25))
-            deg = idx * 45
-            cmds.append(f"{turn_at:g}:Heading {deg}")
+        if yaw_transitions:
+            prev_t = 0.0
+            for turn_fr, deg in yaw_transitions:
+                raw_t = max(0.05, (turn_fr - anchor) * frame_sec - heading_lead_sec)
+                turn_t = _fmt_sec(max(prev_t + 0.01, raw_t))
+                prev_t = turn_t
+                cmds.append(f"{turn_t:.6g}:Heading {deg:.3f}")
+        else:
+            # Fallback when Retail state.log is not yet available
+            for idx in range(1, min(9, len(shot_secs))):
+                turn_at = max(0.5, _quantize_quarter(shot_secs[idx] - 0.25))
+                deg = idx * 45
+                cmds.append(f"{turn_at:g}:Heading {deg}")
         if cmds:
             overrides.append(("General", "sHarnessConsole", ";".join(cmds)))
     elif name == "s_walk":
@@ -242,11 +330,22 @@ def _scan_viblivion_shots(
             continue
         frame_num = shot_map.get(raw_p.name)
         if frame_num is None:
-            # Fallback if float formatting differed slightly
+            # Tolerant timestamp match if C %g rounding differs subtly from shot_map key
             suffix = raw_p.stem.removeprefix("HarnessShot_")
             try:
                 sec = float(suffix)
-                frame_num = int(round(sec * 60.0))
+                best_fr: int | None = None
+                best_err = 0.025
+                for expected_name, expected_fr in shot_map.items():
+                    exp_s = expected_name.removeprefix("HarnessShot_").removesuffix(".png")
+                    try:
+                        err = abs(sec - float(exp_s))
+                    except ValueError:
+                        continue
+                    if err < best_err:
+                        best_err = err
+                        best_fr = expected_fr
+                frame_num = best_fr if best_fr is not None else int(round(sec * 60.0))
             except ValueError:
                 frame_num = None
         dest_name = f"vib_f{frame_num:05d}.png" if frame_num is not None else raw_p.name
@@ -345,7 +444,11 @@ def run_viblivion_scenario(
             shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
         shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
 
-        overrides, shot_map = build_tier0_harness_overrides(scenario)
+        retail_samples = _load_retail_state_for_scenario(cfg, db, scenario_name)
+        overrides, shot_map = build_tier0_harness_overrides(
+            scenario,
+            retail_state_samples=retail_samples,
+        )
         write_instance_ini(
             cfg.sandbox_config_dir,
             sandbox_dir,
@@ -462,6 +565,7 @@ def run_viblivion_scenario(
             ("FPSPhases.csv", "fps_phases"),
             ("RHI.log", "rhi_log"),
             ("VkValidation.log", "vk_validation"),
+            ("RendererInfo.txt", "renderer_info"),
         )
         for log_name, kind in log_specs:
             src_log = sandbox_dir / log_name
@@ -513,6 +617,7 @@ def run_viblivion_scenario(
             "clean_quit": clean_quit,
             "shots_captured": len(captured_pairs),
             "shots_expected": expected_shots,
+            "harness_overrides": {f"{s}:{k}": v for s, k, v in overrides},
             "perf": perf,
             "host_changed": host_changed,
             "diagnostic": diag_note,

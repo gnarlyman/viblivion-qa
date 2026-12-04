@@ -1,4 +1,15 @@
-import { apiGet, apiPost, badge, esc, fmtTime, showToast } from "../api.js";
+import { apiGet, apiPost, badge, esc, fmtTime, showToast, workerBadge } from "../api.js";
+
+const liveState = {
+  scenario: "s_look_around",
+  buildId: "",
+  mode: "ab_smart",
+  advOpen: false,
+  releaseTag: "v0.0.2",
+  gitRef: "HEAD",
+  rediffBaseId: "",
+  rediffCandId: "",
+};
 
 function renderLiveRunCard(r) {
   const target = r.target_exit_frame || 1;
@@ -60,17 +71,77 @@ export function patchLiveProgress(p) {
 }
 
 export async function renderLive(root) {
-  const [activeResp, scResp] = await Promise.all([
+  const [activeResp, scResp, buildsResp, runsResp] = await Promise.all([
     apiGet("/api/active"),
     apiGet("/api/scenarios?status=confirmed"),
+    apiGet("/api/builds?limit=50"),
+    apiGet("/api/runs?limit=80"),
   ]);
   const activeRuns = activeResp.active_runs || [];
   const jobs = activeResp.jobs || [];
+  const worker = activeResp.worker || null;
   const scenarios = scResp.scenarios || [];
+  const readyBuilds = (buildsResp.builds || []).filter(
+    (b) => b.engine_kind === "viblivion" && b.status === "ready"
+  );
+  const runs = runsResp.runs || [];
+
+  if (scenarios.length && !scenarios.some((s) => s.name === liveState.scenario)) {
+    liveState.scenario = scenarios[0].name;
+  }
+  if (liveState.buildId && !readyBuilds.some((b) => String(b.id) === String(liveState.buildId))) {
+    liveState.buildId = "";
+  }
+  const retailRuns = runs.filter((r) => r.engine_kind === "retail");
+  const vibRuns = runs.filter((r) => r.engine_kind === "viblivion");
+  if (!liveState.rediffBaseId && (retailRuns[0] || runs[1] || runs[0])) {
+    liveState.rediffBaseId = String((retailRuns[0] || runs[1] || runs[0]).id);
+  }
+  if (!liveState.rediffCandId && (vibRuns[0] || runs[0])) {
+    liveState.rediffCandId = String((vibRuns[0] || runs[0]).id);
+  }
 
   const scOpts = scenarios
-    .map((s) => `<option value="${esc(s.name)}">${esc(s.name)} (${esc(s.subsystem)})</option>`)
+    .map(
+      (s) =>
+        `<option value="${esc(s.name)}" ${s.name === liveState.scenario ? "selected" : ""}>${esc(
+          s.name
+        )} (${esc(s.subsystem)})</option>`
+    )
     .join("");
+
+  const buildOpts = [
+    `<option value="">Auto (Latest Ready${readyBuilds[0] ? ` · #${readyBuilds[0].id} ${esc(readyBuilds[0].label)}` : ""})</option>`,
+    ...readyBuilds.map(
+      (b) =>
+        `<option value="${b.id}" ${String(liveState.buildId) === String(b.id) ? "selected" : ""}>#${
+          b.id
+        } · ${esc(b.label || b.branch || "viblivion")}</option>`
+    ),
+  ].join("");
+
+  const runOpts = (selectedId) =>
+    runs
+      .map(
+        (r) =>
+          `<option value="${r.id}" ${String(r.id) === String(selectedId) ? "selected" : ""}>#${
+            r.id
+          } · ${esc(r.engine_kind)} · ${esc(r.scenario_name)} (${esc(r.status)})</option>`
+      )
+      .join("");
+
+  const runningJob = jobs.find((j) => j.status === "running");
+  const stageBanner = runningJob
+    ? `<div class="stage-banner">
+         <div>
+           ${badge("running", runningJob.kind)}
+           <strong class="mono" style="margin-left:6px;">Job #${runningJob.id}</strong>
+           ${runningJob.payload?.scenario ? `<span class="mono" style="margin-left:6px;">(${esc(runningJob.payload.scenario)})</span>` : ""}
+           ${worker?.phase ? `<span class="badge badge-intentional" style="margin-left:8px;">Stage: ${esc(worker.phase)}</span>` : ""}
+         </div>
+         <button class="btn btn-sm btn-cancel" data-id="${runningJob.id}">Cancel Running Job</button>
+       </div>`
+    : "";
 
   const rows = jobs
     .map((j) => {
@@ -96,41 +167,89 @@ export async function renderLive(root) {
   root.innerHTML = `
     <div class="card">
       <div class="card-header">
-        <div class="card-title">Live Active Runs (${activeRuns.length})</div>
+        <div class="toolbar">
+          <div class="card-title">Live Active Runs (${activeRuns.length})</div>
+          ${workerBadge(worker)}
+        </div>
         <span class="muted" style="font-size:12px;">Streams frame progress and PNG screenshots via SSE in real time</span>
       </div>
+      ${stageBanner}
       ${
         activeRuns.length
           ? `<div class="live-grid">${activeRuns.map(renderLiveRunCard).join("")}</div>`
-          : `<div class="empty-state">No game instances currently running. Enqueue a scenario below to watch live activity.</div>`
+          : `<div class="empty-state">No game instances currently running. Use <strong>Run Live Test</strong> below to launch Retail and/or viblivion.</div>`
       }
     </div>
 
-    <div class="card">
+    <div class="card launcher-card">
       <div class="card-header">
-        <div class="card-title">Enqueue Background Job</div>
-        <span class="muted" style="font-size:12px;">Claimed atomically by <code>vibqa worker</code></span>
+        <div>
+          <div class="card-title">Run Live Test (Launches Real Game Binaries)</div>
+          <div class="muted" style="font-size:12px;">Serialized safely through the background worker so GPU runs never collide</div>
+        </div>
+        <span class="pill-info">Real Engine Execution</span>
       </div>
-      <div class="toolbar">
-        <select id="job-kind" class="select">
-          <option value="viblivion_run">viblivion_run (Run Scenario on 64-bit Vulkan)</option>
-          <option value="retail_capture">retail_capture (Capture Golden Reference)</option>
-          <option value="compare_runs">compare_runs (Diff Baseline vs Candidate)</option>
-          <option value="fetch_release">fetch_release (Download Official Release)</option>
-          <option value="doctor">doctor (Preflight Checks)</option>
-          <option value="viblivion_build">viblivion_build (Isolated Worktree Build)</option>
-        </select>
-        <select id="job-scenario" class="select">${scOpts}</select>
-        <label id="job-autocompare-wrap" class="muted" style="display:inline-flex;align-items:center;gap:5px;">
-          <input id="job-autocompare" type="checkbox" checked> Auto-compare vs Retail
-        </label>
-        <span id="job-compare-wrap" class="toolbar hidden">
-          <input id="job-base-id" class="input" type="number" placeholder="Baseline run ID" style="width:140px;">
-          <input id="job-cand-id" class="input" type="number" placeholder="Candidate run ID" style="width:140px;">
-        </span>
-        <button id="job-submit" class="btn btn-primary">Enqueue Job</button>
+      <div class="launcher-grid">
+        <div class="field-col">
+          <label class="field-label" for="live-sc">Scenario</label>
+          <select id="live-sc" class="select mono">${scOpts}</select>
+        </div>
+        <div class="field-col">
+          <label class="field-label" for="live-build">Target viblivion Build</label>
+          <select id="live-build" class="select mono">${buildOpts}</select>
+        </div>
+        <div class="field-col">
+          <label class="field-label" for="live-mode">Test Execution Mode</label>
+          <select id="live-mode" class="select">
+            <option value="ab_smart" ${liveState.mode === "ab_smart" ? "selected" : ""}>Full A/B Test (Auto Retail if missing/stale + viblivion + diff)</option>
+            <option value="ab_fresh" ${liveState.mode === "ab_fresh" ? "selected" : ""}>Fresh Both Engines (Re-capture Retail + run viblivion + diff)</option>
+            <option value="vib_only" ${liveState.mode === "vib_only" ? "selected" : ""}>viblivion 64-bit Only (+ auto-diff vs latest Retail)</option>
+            <option value="retail_only" ${liveState.mode === "retail_only" ? "selected" : ""}>Capture Retail 32-bit Golden Only</option>
+          </select>
+        </div>
+        <div class="field-col">
+          <button id="live-start-btn" class="btn btn-primary" style="height:36px;">&#9654; Start Live Test</button>
+        </div>
       </div>
     </div>
+
+    <details class="card details-box" id="live-adv-details" ${liveState.advOpen ? "open" : ""}>
+      <summary>
+        <span>Maintenance &amp; Re-Diff Tools (Advanced)</span>
+        <span class="badge badge-muted">Re-diff stored captures · Build/Fetch binaries · Doctor</span>
+      </summary>
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div style="padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);">
+          <div class="toolbar" style="justify-content:space-between;margin-bottom:10px;">
+            <strong>Re-diff Stored Captures</strong>
+            <span class="badge badge-muted">No game launch</span>
+          </div>
+          <div class="launcher-grid">
+            <div class="field-col">
+              <label class="field-label" for="rediff-base">Baseline Run (Stored)</label>
+              <select id="rediff-base" class="select mono">${runOpts(liveState.rediffBaseId) || `<option value="">No runs</option>`}</select>
+            </div>
+            <div class="field-col">
+              <label class="field-label" for="rediff-cand">Candidate Run (Stored)</label>
+              <select id="rediff-cand" class="select mono">${runOpts(liveState.rediffCandId) || `<option value="">No runs</option>`}</select>
+            </div>
+            <div class="field-col">
+              <button id="rediff-submit" class="btn" ${runs.length ? "" : "disabled"}>Compute Diff Only</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar" style="justify-content:space-between;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);">
+          <div class="toolbar">
+            <input id="maint-tag" class="input mono" style="width:120px;" value="${esc(liveState.releaseTag)}" placeholder="v0.0.2">
+            <button id="maint-fetch-btn" class="btn btn-sm">Fetch Release</button>
+            <input id="maint-ref" class="input mono" style="width:140px;" value="${esc(liveState.gitRef)}" placeholder="HEAD / branch">
+            <button id="maint-build-btn" class="btn btn-sm">Build Local Git Ref</button>
+          </div>
+          <button id="maint-doctor-btn" class="btn btn-sm btn-ghost">Enqueue Doctor Preflight</button>
+        </div>
+      </div>
+    </details>
 
     <div class="grid-2">
       <div class="card">
@@ -149,38 +268,87 @@ export async function renderLive(root) {
     </div>
   `;
 
-  const kindSel = document.getElementById("job-kind");
-  const scSel = document.getElementById("job-scenario");
-  const autoWrap = document.getElementById("job-autocompare-wrap");
-  const cmpWrap = document.getElementById("job-compare-wrap");
+  document.getElementById("live-sc")?.addEventListener("change", (e) => {
+    liveState.scenario = e.target.value;
+  });
+  document.getElementById("live-build")?.addEventListener("change", (e) => {
+    liveState.buildId = e.target.value;
+  });
+  document.getElementById("live-mode")?.addEventListener("change", (e) => {
+    liveState.mode = e.target.value;
+  });
+  document.getElementById("live-adv-details")?.addEventListener("toggle", (e) => {
+    liveState.advOpen = Boolean(e.currentTarget.open);
+  });
+  document.getElementById("rediff-base")?.addEventListener("change", (e) => {
+    liveState.rediffBaseId = e.target.value;
+  });
+  document.getElementById("rediff-cand")?.addEventListener("change", (e) => {
+    liveState.rediffCandId = e.target.value;
+  });
+  document.getElementById("maint-tag")?.addEventListener("input", (e) => {
+    liveState.releaseTag = e.target.value;
+  });
+  document.getElementById("maint-ref")?.addEventListener("input", (e) => {
+    liveState.gitRef = e.target.value;
+  });
 
-  const syncKindControls = () => {
-    const k = kindSel.value;
-    scSel.classList.toggle("hidden", !["viblivion_run", "retail_capture"].includes(k));
-    autoWrap.classList.toggle("hidden", k !== "viblivion_run");
-    cmpWrap.classList.toggle("hidden", k !== "compare_runs");
-  };
-  kindSel?.addEventListener("change", syncKindControls);
-  syncKindControls();
-
-  document.getElementById("job-submit")?.addEventListener("click", async () => {
-    const kind = kindSel.value;
-    let payload = {};
-    if (kind === "retail_capture") {
-      payload = { scenario: scSel.value };
-    } else if (kind === "viblivion_run") {
-      payload = {
-        scenario: scSel.value,
-        auto_compare: Boolean(document.getElementById("job-autocompare")?.checked),
-      };
-    } else if (kind === "compare_runs") {
-      payload = {
-        baseline_run_id: Number(document.getElementById("job-base-id")?.value),
-        candidate_run_id: Number(document.getElementById("job-cand-id")?.value),
-      };
+  document.getElementById("live-start-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const scName = liveState.scenario;
+    const buildId = liveState.buildId ? Number(liveState.buildId) : null;
+    let kind = "scenario_ab_test";
+    let payload = { scenario: scName, build_id: buildId, refresh_retail: false };
+    if (liveState.mode === "ab_fresh") {
+      kind = "scenario_ab_test";
+      payload = { scenario: scName, build_id: buildId, refresh_retail: true };
+    } else if (liveState.mode === "vib_only") {
+      kind = "viblivion_run";
+      payload = { scenario: scName, build_id: buildId, auto_compare: true };
+    } else if (liveState.mode === "retail_only") {
+      kind = "retail_capture";
+      payload = { scenario: scName };
     }
-    const res = await apiPost("/api/jobs", { kind, payload, priority: 60 });
-    showToast(`Queued job #${res.job_id} (${kind})`, "ok");
+    try {
+      const res = await apiPost("/api/jobs", { kind, payload, priority: 75 });
+      showToast(`Queued live test #${res.job_id} (${kind}: ${scName})`, "ok");
+      renderLive(root);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("rediff-submit")?.addEventListener("click", async () => {
+    const res = await apiPost("/api/jobs", {
+      kind: "compare_runs",
+      payload: {
+        baseline_run_id: Number(liveState.rediffBaseId),
+        candidate_run_id: Number(liveState.rediffCandId),
+      },
+      priority: 50,
+    });
+    showToast(`Queued stored-capture diff #${res.job_id} (no game launched)`, "info");
+    renderLive(root);
+  });
+
+  document.getElementById("maint-fetch-btn")?.addEventListener("click", async () => {
+    const tag = (liveState.releaseTag || "v0.0.2").trim();
+    const res = await apiPost("/api/jobs", { kind: "fetch_release", payload: { tag }, priority: 60 });
+    showToast(`Queued release fetch #${res.job_id} (${tag})`, "ok");
+    renderLive(root);
+  });
+
+  document.getElementById("maint-build-btn")?.addEventListener("click", async () => {
+    const ref = (liveState.gitRef || "HEAD").trim();
+    const res = await apiPost("/api/jobs", { kind: "viblivion_build", payload: { ref }, priority: 60 });
+    showToast(`Queued local worktree build #${res.job_id} (${ref})`, "ok");
+    renderLive(root);
+  });
+
+  document.getElementById("maint-doctor-btn")?.addEventListener("click", async () => {
+    const res = await apiPost("/api/jobs", { kind: "doctor", payload: {}, priority: 50 });
+    showToast(`Queued Doctor preflight #${res.job_id}`, "info");
     renderLive(root);
   });
 

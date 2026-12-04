@@ -1,4 +1,4 @@
-import { apiGet, badge, esc, fmtTime, setHash } from "../api.js";
+import { apiGet, badge, esc, fmtTime, setHash, workerBadge } from "../api.js";
 
 function renderActiveCard(r) {
   const target = r.target_exit_frame || 1;
@@ -183,9 +183,10 @@ export async function renderOverview(root) {
           </div>
         </div>
         <div class="toolbar">
+          ${workerBadge(data.worker)}
           ${docBadge}
           <span class="badge badge-muted">Queue: ${jobs.queued || 0} queued / ${jobs.running || 0} running</span>
-          <a class="btn btn-sm btn-primary" href="#live">Open Runner</a>
+          <a class="btn btn-sm btn-primary" href="#live">&#9654; Run Live Tests</a>
         </div>
       </div>
       <div class="stacked-bar" title="Difference Ledger distribution">

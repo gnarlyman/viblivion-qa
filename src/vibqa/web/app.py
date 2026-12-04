@@ -24,6 +24,7 @@ from vibqa.db import (
     Database,
 )
 from vibqa.doctor import run_doctor
+from vibqa.sandbox import compute_retail_oracle_fingerprint
 from vibqa.scenarios import load_scenario_index
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -32,6 +33,7 @@ VALID_JOB_KINDS = (
     "doctor",
     "retail_capture",
     "viblivion_run",
+    "scenario_ab_test",
     "compare_runs",
     "viblivion_build",
     "fetch_release",
@@ -76,12 +78,14 @@ def create_app(cfg: AppConfig) -> FastAPI:
             "version": __version__,
             "artifacts_root": str(cfg.artifacts_root),
             "web_port": cfg.web_port,
+            "worker": db.get_worker_status(),
         }
 
     @app.get("/api/overview")
     def api_overview() -> dict[str, Any]:
         summary = db.overview_summary()
         summary["builds"] = db.list_builds(limit=8)
+        summary["worker"] = db.get_worker_status()
         return summary
 
     @app.get("/api/doctor")
@@ -106,11 +110,23 @@ def create_app(cfg: AppConfig) -> FastAPI:
         q: str | None = None,
     ) -> dict[str, Any]:
         items = db.list_scenarios(status=status, subsystem=subsystem)
+        expected_fp = compute_retail_oracle_fingerprint(
+            cfg.sandbox_config_dir,
+            width=640,
+            height=480,
+            ffdup=0,
+            state_every=1,
+        )
         latest_retail: dict[str, dict[str, Any]] = {}
         latest_vib: dict[str, dict[str, Any]] = {}
+        latest_retail_ok: dict[str, dict[str, Any]] = {}
+        latest_vib_ok: dict[str, dict[str, Any]] = {}
         for r in db.list_runs(limit=1000):
             target = latest_retail if r["engine_kind"] == "retail" else latest_vib
             target.setdefault(r["scenario_name"], r)
+            if r["status"] == "ok":
+                ok_target = latest_retail_ok if r["engine_kind"] == "retail" else latest_vib_ok
+                ok_target.setdefault(r["scenario_name"], r)
 
         needle = (q or "").strip().lower()
         enriched: list[dict[str, Any]] = []
@@ -118,8 +134,15 @@ def create_app(cfg: AppConfig) -> FastAPI:
             if needle and needle not in sc["name"].lower() and needle not in sc["intent"].lower():
                 continue
             sc_copy = dict(sc)
+            r_ok = latest_retail_ok.get(sc["name"])
+            v_ok = latest_vib_ok.get(sc["name"])
             sc_copy["latest_retail_run"] = latest_retail.get(sc["name"])
             sc_copy["latest_viblivion_run"] = latest_vib.get(sc["name"])
+            sc_copy["latest_retail_ok_run"] = r_ok
+            sc_copy["latest_viblivion_ok_run"] = v_ok
+            sc_copy["retail_oracle_stale"] = bool(
+                r_ok is not None and r_ok.get("summary", {}).get("oracle_fingerprint") != expected_fp
+            )
             enriched.append(sc_copy)
 
         subsystems = sorted({s["subsystem"] for s in db.list_scenarios()})
@@ -206,13 +229,17 @@ def create_app(cfg: AppConfig) -> FastAPI:
 
     @app.get("/api/active")
     def api_active() -> dict[str, Any]:
-        return {"active_runs": db.active_runs(), "jobs": db.list_jobs(limit=30)}
+        return {
+            "active_runs": db.active_runs(),
+            "jobs": db.list_jobs(limit=30),
+            "worker": db.get_worker_status(),
+        }
 
     @app.post("/api/jobs")
     def api_enqueue_job(body: EnqueueJobRequest) -> dict[str, Any]:
         if body.kind not in VALID_JOB_KINDS:
             raise HTTPException(status_code=422, detail=f"Unsupported job kind: {body.kind}")
-        if body.kind in ("retail_capture", "viblivion_run"):
+        if body.kind in ("retail_capture", "viblivion_run", "scenario_ab_test"):
             sc_name = str(body.payload.get("scenario", ""))
             if not db.get_scenario(sc_name):
                 raise HTTPException(status_code=404, detail=f"Scenario not found: {sc_name}")

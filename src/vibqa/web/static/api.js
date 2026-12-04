@@ -45,14 +45,29 @@ export function fmtTime(iso) {
   return d.toLocaleString();
 }
 
-export function showToast(message, kind = "info") {
+export function workerBadge(worker) {
+  if (!worker || !worker.online) {
+    return badge("fail", "Worker: Offline");
+  }
+  if (worker.state === "running") {
+    const phase = worker.phase ? ` · ${worker.phase}` : "";
+    const job = worker.current_job_id ? ` #${worker.current_job_id}` : "";
+    return badge("running", `Worker: Running${job}${phase}`);
+  }
+  return badge("ok", "Worker: Idle");
+}
+
+export function showToast(message, kind = "info", action = null) {
   const root = document.getElementById("toast-root");
   if (!root) return;
   const el = document.createElement("div");
   el.className = "toast";
-  el.innerHTML = `${badge(kind, kind.toUpperCase())} <span>${esc(message)}</span>`;
+  const actionHtml = action?.href
+    ? ` <a class="mono" style="margin-left:8px;font-weight:600;" href="${esc(action.href)}">${esc(action.label || "Open")}</a>`
+    : "";
+  el.innerHTML = `${badge(kind, kind.toUpperCase())} <span>${esc(message)}</span>${actionHtml}`;
   root.appendChild(el);
-  setTimeout(() => el.remove(), 3800);
+  setTimeout(() => el.remove(), action?.href ? 6500 : 3800);
 }
 
 export function openModal(html) {
@@ -117,6 +132,7 @@ export function startSse(onEvent, onStatus) {
       "ledger_classified",
       "job_queued",
       "job_started",
+      "job_stage",
       "job_finished",
       "job_cancelled",
       "run_progress",

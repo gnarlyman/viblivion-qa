@@ -18,6 +18,7 @@ from vibqa.config import AppConfig
 from vibqa.db import Database
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.sandbox import (
+    compute_retail_oracle_fingerprint,
     create_junction,
     diff_host_snapshots,
     host_watch_roots,
@@ -173,8 +174,9 @@ def run_retail_capture(
                 "OBLIVION_INPUT_SCRIPT": str(sandbox_dir / "input.txt"),
                 "OBLIVION_INPUT_LOG": str(sandbox_dir / "input.log"),
                 "OBLIVION_STATE_LOG": str(sandbox_dir / "state.log"),
-                "OBLIVION_STATE_EVERY": "10",
+                "OBLIVION_STATE_EVERY": "1",
                 "OBLIVION_D3D_LOG_LEVEL": "1",
+                "OBLIVION_D3D_FFDUP": "0",
                 "OBLIVION_D3D_FRAMEHASH": str(sandbox_dir / "fh.txt"),
                 "OBLIVION_D3D_RENDER": "1",
                 "OBLIVION_D3D_RENDER_WINDOW": "1",
@@ -283,6 +285,7 @@ def run_retail_capture(
             ("state.log", "state_log"),
             ("input.log", "input_log"),
             ("fh.txt", "frame_hash"),
+            ("RendererInfo.txt", "renderer_info"),
         )
         for log_name, kind in log_specs:
             src_log = sandbox_dir / log_name
@@ -338,6 +341,13 @@ def run_retail_capture(
             "shots_captured": len(captured_pairs),
             "shots_expected": len(shot_frames),
             "face_checks": [{"frame": f.frame, "ok": f.ok, "dist": f.dist} for f in face_checks],
+            "oracle_fingerprint": compute_retail_oracle_fingerprint(
+                cfg.sandbox_config_dir,
+                width=width,
+                height=height,
+                ffdup=0,
+                state_every=1,
+            ),
             "host_changed": host_changed,
             "diagnostic": diag_note,
         }

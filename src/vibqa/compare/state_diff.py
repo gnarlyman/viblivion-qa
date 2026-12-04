@@ -152,6 +152,8 @@ def parse_viblivion_state_jsonl(path: Path) -> list[StateSample]:
 def parse_viblivion_harness_log(
     path: Path,
     fps_frames_path: Path | None = None,
+    *,
+    frame_sec: float = 1.0 / 60.0,
 ) -> list[StateSample]:
     """Parse Tier-0 viblivion Harness.log (+ optional FPSFrames.csv) into StateSamples."""
     if not path.is_file():
@@ -206,12 +208,13 @@ def parse_viblivion_harness_log(
     world_samples_by_wf: dict[int, StateSample] = {}
     pre_world_samples: list[StateSample] = []
 
+    parsed_lines: list[tuple[float, str]] = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         m_ts = ts_re.match(line.strip())
-        if not m_ts:
-            continue
-        ts = float(m_ts.group(1))
-        msg = m_ts.group(2).strip()
+        if m_ts:
+            parsed_lines.append((float(m_ts.group(1)), m_ts.group(2).strip()))
+
+    for idx, (ts, msg) in enumerate(parsed_lines):
         if ts_start is None:
             ts_start = ts
 
@@ -256,7 +259,14 @@ def parse_viblivion_harness_log(
         if ts_world is None:
             ts_world = ts
         dt_world = max(0.0, ts - ts_world)
-        world_frame = round(dt_world * 60.0)
+        # Harness.log emits player state immediately before `console: Heading ...` at (turn_fr - 1),
+        # while Retail state.log logs pre-input and first reflects the new yaw at `turn_fr`.
+        post_heading_turn = (
+            idx + 1 < len(parsed_lines)
+            and parsed_lines[idx + 1][1].startswith("console: Heading ")
+            and abs(parsed_lines[idx + 1][0] - ts) <= 0.005
+        )
+        world_frame = round(dt_world / frame_sec) + (1 if post_heading_turn else 0)
         sample = StateSample(
             frame=_render_frame(ts, ts_start, ts_world),
             world_frame=world_frame,

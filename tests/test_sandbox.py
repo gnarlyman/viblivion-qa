@@ -8,8 +8,10 @@ from pathlib import Path
 from vibqa.config import DEFAULT_REPO_ROOT
 from vibqa.sandbox import (
     build_ini_lines,
+    compute_retail_oracle_fingerprint,
     create_junction,
     diff_host_snapshots,
+    get_ini_key,
     safe_remove_sandbox,
     snapshot_host_dirs,
     verify_sandbox_config,
@@ -31,13 +33,43 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
     assert "iSize H=600" in retail_text
     assert "bUseBackgroundFileLoader=0" in retail_text
 
-    vib_text = "\n".join(build_ini_lines(base_ini, width=640, height=480, engine="viblivion"))
+    vib_lines = build_ini_lines(base_ini, width=640, height=480, engine="viblivion")
+    vib_text = "\n".join(vib_lines)
     assert "bPhysicsInterpolation=0" in vib_text
     assert "bNativeResolution=0" in vib_text
     assert "iSceneScale=100" in vib_text
     assert "iUIScale=100" in vib_text
     assert "bShowStats=0" in vib_text
     assert "bHarnessAlwaysActive=1" in vib_text
+    # Under HDR, Retail forces Bloom off, so viblivion parity turns bUseBlurShader=0
+    assert get_ini_key(vib_lines, "BlurShaderHDR", "bDoHighDynamicRange") == "1"
+    assert get_ini_key(vib_lines, "BlurShader", "bUseBlurShader") == "0"
+
+    # When HDR is disabled in extra_overrides, bUseBlurShader is NOT forced to 0 (remains default/unset)
+    ldr_lines = build_ini_lines(
+        base_ini,
+        width=640,
+        height=480,
+        engine="viblivion",
+        extra_overrides=[("BlurShaderHDR", "bDoHighDynamicRange", "0")],
+    )
+    assert get_ini_key(ldr_lines, "BlurShaderHDR", "bDoHighDynamicRange") == "0"
+    assert get_ini_key(ldr_lines, "BlurShader", "bUseBlurShader") is None
+
+    # Explicit bUseBlurShader override always wins even when HDR is active
+    explicit_lines = build_ini_lines(
+        base_ini,
+        width=640,
+        height=480,
+        engine="viblivion",
+        extra_overrides=[("BlurShader", "bUseBlurShader", "1")],
+    )
+    assert get_ini_key(explicit_lines, "BlurShader", "bUseBlurShader") == "1"
+
+    fp = compute_retail_oracle_fingerprint(DEFAULT_REPO_ROOT / "sandbox_config")
+    assert fp["ffdup"] == 0
+    assert fp["state_every"] == 1
+    assert len(fp["ini_sha256"]) == 16
 
 
 def test_host_snapshot_and_safe_junction_removal(tmp_path: Path) -> None:

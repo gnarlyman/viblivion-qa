@@ -4,8 +4,20 @@ const state = {
   subsystem: "",
   status: "",
   q: "",
+  buildId: "",
   expanded: null,
 };
+
+function briefLock(btn, label) {
+  if (!btn) return;
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = label;
+  setTimeout(() => {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }, 1500);
+}
 
 export async function renderScenarios(root) {
   const qs = new URLSearchParams();
@@ -13,9 +25,30 @@ export async function renderScenarios(root) {
   if (state.subsystem) qs.set("subsystem", state.subsystem);
   if (state.q) qs.set("q", state.q);
 
-  const data = await apiGet(`/api/scenarios?${qs.toString()}`);
+  const [data, buildsResp] = await Promise.all([
+    apiGet(`/api/scenarios?${qs.toString()}`),
+    apiGet("/api/builds?limit=50"),
+  ]);
   const subsystems = data.subsystems || [];
   const list = data.scenarios || [];
+  const readyBuilds = (buildsResp.builds || []).filter(
+    (b) => b.engine_kind === "viblivion" && b.status === "ready"
+  );
+  if (state.buildId && !readyBuilds.some((b) => String(b.id) === String(state.buildId))) {
+    state.buildId = "";
+  }
+
+  const buildOpts = [
+    `<option value="">Latest Ready viblivion Build${
+      readyBuilds[0] ? ` (#${readyBuilds[0].id} · ${esc(readyBuilds[0].label)})` : ""
+    }</option>`,
+    ...readyBuilds.map(
+      (b) =>
+        `<option value="${b.id}" ${String(state.buildId) === String(b.id) ? "selected" : ""}>#${
+          b.id
+        } · ${esc(b.label || b.branch || "viblivion")}</option>`
+    ),
+  ].join("");
 
   const subChips = ["", ...subsystems]
     .map(
@@ -30,8 +63,14 @@ export async function renderScenarios(root) {
     .map((sc) => {
       const rRun = sc.latest_retail_run;
       const vRun = sc.latest_viblivion_run;
+      const rOk = sc.latest_retail_ok_run;
+      const vOk = sc.latest_viblivion_ok_run;
       const rBadge = rRun ? badge(rRun.status, `Retail: ${rRun.status}`) : badge("muted", "Retail: none");
       const vBadge = vRun ? badge(vRun.status, `viblivion: ${vRun.status}`) : badge("muted", "viblivion: none");
+      const staleBadge = sc.retail_oracle_stale
+        ? `<span class="badge badge-warn" title="Retail Golden capture predates unfiltered FFDUP=0 / per-frame state.log. Run A/B Test will auto-refresh Retail first.">Stale Golden</span>`
+        : "";
+      const hasFreshRetail = Boolean(rOk && !sc.retail_oracle_stale);
       const isOpen = state.expanded === sc.name;
 
       return `
@@ -44,13 +83,25 @@ export async function renderScenarios(root) {
                 <span class="badge badge-muted">${esc(sc.subsystem)}</span>
                 ${rBadge}
                 ${vBadge}
+                ${staleBadge}
               </div>
               <div class="muted" style="margin-top:4px;font-size:13px;">${esc(sc.intent || "No intent line")}</div>
             </div>
             <div class="toolbar">
               <span class="mono muted" style="font-size:12px;">exit@${sc.exit_frame} · ${(sc.shot_frames || []).length} shots</span>
-              <button class="btn btn-sm btn-primary btn-run-vib" data-name="${esc(sc.name)}">Queue viblivion Run</button>
-              <button class="btn btn-sm btn-ghost btn-capture" data-name="${esc(sc.name)}">Queue Retail Capture</button>
+              <button class="btn btn-sm btn-primary btn-run-ab" data-name="${esc(sc.name)}" title="Runs Retail Golden (if missing or stale) + viblivion 64-bit + updates Visual/State Diff">${
+                hasFreshRetail ? "&#9654; Run A/B Test" : "&#9654; Run Full A/B Test"
+              }</button>
+              ${
+                hasFreshRetail
+                  ? `<button class="btn btn-sm btn-ghost btn-fresh-both" data-name="${esc(sc.name)}" title="Force fresh Retail 32-bit + viblivion 64-bit runs before diffing">&#8635; Fresh Both</button>`
+                  : ""
+              }
+              ${
+                rOk && vOk
+                  ? `<a class="btn btn-sm btn-ghost" href="#compare?baseline=${rOk.id}&candidate=${vOk.id}" title="Inspect saved captures (#${rOk.id} vs #${vOk.id})">Inspect Diff</a>`
+                  : ""
+              }
               <button class="btn btn-sm btn-expand" data-name="${esc(sc.name)}">${isOpen ? "Hide" : "Details"}</button>
             </div>
           </div>
@@ -63,7 +114,7 @@ export async function renderScenarios(root) {
     <div class="card">
       <div class="toolbar" style="justify-content:space-between;">
         <div class="toolbar">
-          <input id="sc-search" class="input" type="search" placeholder="Search scenarios or intent..." value="${esc(state.q)}" style="min-width:260px;">
+          <input id="sc-search" class="input" type="search" placeholder="Search scenarios or intent..." value="${esc(state.q)}" style="min-width:240px;">
           <select id="sc-status" class="select">
             <option value="">All Statuses</option>
             <option value="confirmed" ${state.status === "confirmed" ? "selected" : ""}>Confirmed</option>
@@ -71,8 +122,9 @@ export async function renderScenarios(root) {
             <option value="needs_work" ${state.status === "needs_work" ? "selected" : ""}>Needs Work</option>
             <option value="invalid" ${state.status === "invalid" ? "selected" : ""}>Invalid</option>
           </select>
+          <select id="sc-build" class="select mono" title="Target viblivion build for Run A/B Test">${buildOpts}</select>
         </div>
-        <span class="mono muted">${list.length} scenarios</span>
+        <span class="mono muted">${list.length} scenarios · <code>Run A/B Test</code> executes real engines</span>
       </div>
       <div class="chip-row" style="margin-top:10px;">${subChips}</div>
     </div>
@@ -90,6 +142,9 @@ export async function renderScenarios(root) {
     state.status = e.target.value;
     renderScenarios(root);
   });
+  document.getElementById("sc-build")?.addEventListener("change", (e) => {
+    state.buildId = e.target.value;
+  });
   root.querySelectorAll("[data-sub]").forEach((btn) =>
     btn.addEventListener("click", () => {
       state.subsystem = btn.dataset.sub || "";
@@ -103,22 +158,38 @@ export async function renderScenarios(root) {
       renderScenarios(root);
     })
   );
-  root.querySelectorAll(".btn-run-vib").forEach((btn) =>
+
+  const selectedBuildId = () => (state.buildId ? Number(state.buildId) : null);
+
+  root.querySelectorAll(".btn-run-ab").forEach((btn) =>
     btn.addEventListener("click", async () => {
       const name = btn.dataset.name;
-      await apiPost("/api/jobs", {
-        kind: "viblivion_run",
-        payload: { scenario: name, auto_compare: true },
-        priority: 70,
+      briefLock(btn, "Queued...");
+      const res = await apiPost("/api/jobs", {
+        kind: "scenario_ab_test",
+        payload: { scenario: name, build_id: selectedBuildId(), refresh_retail: false },
+        priority: 75,
       });
-      showToast(`Queued viblivion run for ${name}`, "ok");
+      showToast(`Started live A/B test #${res.job_id} for ${name}`, "ok", {
+        label: "Watch Live →",
+        href: "#live",
+      });
     })
   );
-  root.querySelectorAll(".btn-capture").forEach((btn) =>
+
+  root.querySelectorAll(".btn-fresh-both").forEach((btn) =>
     btn.addEventListener("click", async () => {
       const name = btn.dataset.name;
-      await apiPost("/api/jobs", { kind: "retail_capture", payload: { scenario: name }, priority: 60 });
-      showToast(`Queued Retail Golden capture for ${name}`, "ok");
+      briefLock(btn, "Queued...");
+      const res = await apiPost("/api/jobs", {
+        kind: "scenario_ab_test",
+        payload: { scenario: name, build_id: selectedBuildId(), refresh_retail: true },
+        priority: 75,
+      });
+      showToast(`Started fresh Retail + viblivion A/B test #${res.job_id} for ${name}`, "ok", {
+        label: "Watch Live →",
+        href: "#live",
+      });
     })
   );
 
@@ -135,9 +206,16 @@ async function loadScenarioDetail(root, name) {
     const sc = det.scenario;
     const shots = (sc.shot_frames || []).map((f) => `@${f}`).join(", ");
     el.innerHTML = `
-      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
-        <span class="mono muted">Shots: ${esc(shots || "none")}</span>
-        <span class="mono muted">World Anchor: frame ${sc.world_anchor_frame}</span>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+          <span class="mono muted">Shots: ${esc(shots || "none")}</span>
+          <span class="mono muted">World Anchor: frame ${sc.world_anchor_frame}</span>
+        </div>
+        <div class="toolbar">
+          <span class="muted" style="font-size:12px;">Single-engine overrides:</span>
+          <button class="btn btn-sm btn-ghost sc-run-vib-only">Run viblivion Only</button>
+          <button class="btn btn-sm btn-ghost sc-run-retail-only">Capture Retail Golden Only</button>
+        </div>
       </div>
       <div class="toolbar">
         <input id="note-${esc(name)}" class="input" style="flex:1;min-width:240px;" placeholder="Owner review note..." value="${esc(sc.owner_note || "")}">
@@ -147,6 +225,34 @@ async function loadScenarioDetail(root, name) {
       </div>
       <pre class="code-pre">${esc(det.script_text)}</pre>
     `;
+    el.querySelector(".sc-run-vib-only")?.addEventListener("click", async (ev) => {
+      briefLock(ev.currentTarget, "Queued...");
+      const res = await apiPost("/api/jobs", {
+        kind: "viblivion_run",
+        payload: {
+          scenario: name,
+          build_id: state.buildId ? Number(state.buildId) : null,
+          auto_compare: true,
+        },
+        priority: 70,
+      });
+      showToast(`Queued viblivion-only run #${res.job_id} for ${name}`, "ok", {
+        label: "Watch Live →",
+        href: "#live",
+      });
+    });
+    el.querySelector(".sc-run-retail-only")?.addEventListener("click", async (ev) => {
+      briefLock(ev.currentTarget, "Queued...");
+      const res = await apiPost("/api/jobs", {
+        kind: "retail_capture",
+        payload: { scenario: name },
+        priority: 65,
+      });
+      showToast(`Queued Retail-only capture #${res.job_id} for ${name}`, "ok", {
+        label: "Watch Live →",
+        href: "#live",
+      });
+    });
     el.querySelectorAll(".sc-set-status").forEach((b) =>
       b.addEventListener("click", async () => {
         const note = document.getElementById(`note-${name}`)?.value ?? "";

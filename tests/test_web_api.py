@@ -37,10 +37,16 @@ def test_web_api_endpoints(tmp_path: Path) -> None:
     client = TestClient(app)
 
     assert client.get("/").status_code == 200
-    assert client.get("/api/health").json()["ok"] is True
+    health = client.get("/api/health").json()
+    assert health["ok"] is True
+    assert health["worker"]["online"] is False
+
+    app.state.db.upsert_worker_heartbeat(999, state="idle")
+    assert client.get("/api/health").json()["worker"]["online"] is True
 
     ov = client.get("/api/overview").json()
     assert ov["confirmed_total"] == 50
+    assert ov["worker"]["online"] is True
 
     sc = client.get("/api/scenarios").json()
     assert sc["total"] == 50
@@ -52,7 +58,19 @@ def test_web_api_endpoints(tmp_path: Path) -> None:
     assert upd.status_code == 200
     assert upd.json()["scenario"]["status"] == "needs_work"
 
-    # Enqueue and cancel job
+    # Enqueue scenario_ab_test and cancel job; unknown scenario returns 404
+    jq_ab = client.post(
+        "/api/jobs",
+        json={"kind": "scenario_ab_test", "payload": {"scenario": "s_look_around"}},
+    )
+    assert jq_ab.status_code == 200
+    assert (
+        client.post(
+            "/api/jobs",
+            json={"kind": "scenario_ab_test", "payload": {"scenario": "no_such_scenario"}},
+        ).status_code
+        == 404
+    )
     jq = client.post("/api/jobs", json={"kind": "doctor", "payload": {}, "priority": 70})
     assert jq.status_code == 200
     jid = jq.json()["job_id"]
