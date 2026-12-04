@@ -1,0 +1,98 @@
+{
+ "DLCBattlehornCastle.bsa": {
+  "mtime": 1791779770,
+  "size": 9162178
+ },
+ "DLCBattlehornCastle.esp": {
+  "mtime": 1791779770,
+  "size": 676894
+ },
+ "DLCFrostcrag.bsa": {
+  "mtime": 1791779770,
+  "size": 17212790
+ },
+ "DLCFrostcrag.esp": {
+  "mtime": 1791779858,
+  "size": 191358
+ },
+ "DLCHorseArmor.bsa": {
+  "mtime": 1791779770,
+  "size": 4018605
+ },
+ "DLCHorseArmor.esp": {
+  "mtime": 1791779857,
+  "size": 97179
+ },
+ "DLCMehrunesRazor.esp": {
+  "mtime": 1791779770,
+  "size": 728780
+ },
+ "DLCOrrery.bsa": {
+  "mtime": 1791779770,
+  "size": 16545273
+ },
+ "DLCOrrery.esp": {
+  "mtime": 1791779858,
+  "size": 47424
+ },
+ "DLCShiveringIsles.esp": {
+  "mtime": 1791779784,
+  "size": 85
+ },
+ "DLCSpellTomes.esp": {
+  "mtime": 1791779770,
+  "size": 625246
+ },
+ "DLCThievesDen.bsa": {
+  "mtime": 1791779770,
+  "size": 2126264
+ },
+ "DLCThievesDen.esp": {
+  "mtime": 1791779857,
+  "size": 233735
+ },
+ "DLCVileLair.bsa": {
+  "mtime": 1791779770,
+  "size": 4145181
+ },
+ "DLCVileLair.esp": {
+  "mtime": 1791779858,
+  "size": 257153
+ },
+ "Knights.bsa": {
+  "mtime": 1791779770,
+  "size": 171018415
+ },
+ "Knights.esp": {
+  "mtime": 1791779770,
+  "size": 2211935
+ },
+ "Oblivion - Meshes.bsa": {
+  "mtime": 1791779770,
+  "size": 671405897
+ },
+ "Oblivion - Misc.bsa": {
+  "mtime": 1791779770,
+  "size": 7229551
+ },
+ "Oblivion - Sounds.bsa": {
+  "mtime": 1791779770,
+  "size": 330432865
+ },
+ "Oblivion - Textures - Compressed.bsa": {
+  "mtime": 1791779770,
+  "size": 1217817848
+ },
+ "Oblivion - Voices1.bsa": {
+  "mtime": 1791779770,
+  "size": 787373673
+ },
+ "Oblivion - Voices2.bsa": {
+  "mtime": 1791779770,
+  "size": 1005007382
+ },
+ "Oblivion.esm": {
+  "mtime": 1791779770,
+  "size": 277504985
+ }
+}

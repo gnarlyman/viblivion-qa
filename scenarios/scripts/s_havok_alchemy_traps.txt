@@ -1,0 +1,223 @@
+# Havok, Alchemy & Traps scenario: god mode, coc TestTraps (walk traps/activators), coc TestAlchemyInterior -> moveto/face TestIngredientsOblivion (0009fde6) + Space ContainerMenu, equip Mortar & Pestle + combine Aloe Vera Leaves & Sweetcake to create potion in AlchemyMenu, coc WarehouseMisc -> drop clutter + cast projectile/area spells + Grab (Z) fling + Jump (E) + Iron Shield block, ending cleanly in mode=1.
+# shot: before_traps_alchemy @800
+# shot: testtraps_corridor @1653
+# shot: container_menu_open @2634
+# shot: alchemy_menu_open @3477
+# shot: alchemy_after_create @3782
+# shot: warehousemisc_clutter_spells @5393
+# shot: end @5737
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+834 text tgm
+850 key_down 0x1C
+853 key_up 0x1C
+863 text coc TestTraps
+899 key_down 0x1C
+902 key_up 0x1C
+1286 key_down 0x29
+1290 key_up 0x29
+1310 text tlb
+1326 key_down 0x1C
+1329 key_up 0x1C
+1339 key_down 0x29
+1343 key_up 0x29
+1383 key_down 0x29
+1387 key_up 0x29
+1407 text player.moveto 0006ee27
+1461 key_down 0x1C
+1464 key_up 0x1C
+1508 key_down 0x11
+1618 key_up 0x11
+1638 mouse_move -180 0
+1653 key_down 0x29
+1657 key_up 0x29
+1677 text player.moveto 00053258
+1731 key_down 0x1C
+1734 key_up 0x1C
+1773 key_down 0x11
+1838 key_up 0x11
+1858 key_down 0x29
+1862 key_up 0x29
+1882 text coc TestAlchemyInterior
+1938 key_down 0x1C
+1941 key_up 0x1C
+2325 key_down 0x29
+2329 key_up 0x29
+2349 text player.moveto 0009fde6
+2403 key_down 0x1C
+2406 key_up 0x1C
+2435 key_down 0x29
+2439 key_up 0x29
+2459 text prid 0009fde6
+2495 key_down 0x1C
+2498 key_up 0x1C
+2506 text Activate player 1
+2550 key_down 0x1C
+2553 key_up 0x1C
+2565 key_down 0x29
+2569 key_up 0x29
+2634 key_down 0x0F
+2638 key_up 0x0F
+2677 key_down 0x29
+2681 key_up 0x29
+2701 text player.additem 000c7968 1
+2761 key_down 0x1C
+2764 key_up 0x1C
+2772 text player.additem 0006ee6a 1
+2832 key_down 0x1C
+2835 key_up 0x1C
+2843 text player.additem 0006ee66 1
+2903 key_down 0x1C
+2906 key_up 0x1C
+2914 text player.additem 0006ee64 1
+2974 key_down 0x1C
+2977 key_up 0x1C
+2985 text player.additem 000a7924 4
+3045 key_down 0x1C
+3048 key_up 0x1C
+3056 text player.additem 0003369a 4
+3116 key_down 0x1C
+3119 key_up 0x1C
+3127 text player.additem 0007588e 4
+3187 key_down 0x1C
+3190 key_up 0x1C
+3198 text player.additem 0003365d 4
+3258 key_down 0x1C
+3261 key_up 0x1C
+3269 text player.additem 00023d89 4
+3329 key_down 0x1C
+3332 key_up 0x1C
+3340 text player.equipitem 000c7968
+3400 key_down 0x1C
+3403 key_up 0x1C
+3413 key_down 0x29
+3417 key_up 0x29
+3477 mouse_move -400 400
+3480 mouse_move -400 400
+3483 mouse_move -400 400
+3489 mouse_move 220 -258
+3499 mouse_button 0 down
+3503 mouse_button 0 up
+3537 mouse_move -400 400
+3540 mouse_move -400 400
+3543 mouse_move -400 400
+3549 mouse_move 195 -240
+3559 mouse_button 0 down
+3563 mouse_button 0 up
+3597 mouse_move -400 400
+3600 mouse_move -400 400
+3603 mouse_move -400 400
+3609 mouse_move 220 -220
+3619 mouse_button 0 down
+3623 mouse_button 0 up
+3657 mouse_move -400 400
+3660 mouse_move -400 400
+3663 mouse_move -400 400
+3669 mouse_move 195 -210
+3679 mouse_button 0 down
+3683 mouse_button 0 up
+3717 mouse_move -400 400
+3720 mouse_move -400 400
+3723 mouse_move -400 400
+3729 mouse_move 220 -100
+3739 mouse_button 0 down
+3743 mouse_button 0 up
+3782 mouse_move -400 400
+3785 mouse_move -400 400
+3788 mouse_move -400 400
+3794 mouse_move 418 -104
+3804 mouse_button 0 down
+3808 mouse_button 0 up
+3857 mouse_move -400 400
+3860 mouse_move -400 400
+3863 mouse_move -400 400
+3869 mouse_move 320 -170
+3879 mouse_button 0 down
+3883 mouse_button 0 up
+3932 mouse_move -400 400
+3935 mouse_move -400 400
+3938 mouse_move -400 400
+3944 mouse_move 320 -148
+3954 mouse_button 0 down
+3958 mouse_button 0 up
+4007 key_down 0x29
+4011 key_up 0x29
+4031 text coc WarehouseMisc
+4075 key_down 0x1C
+4078 key_up 0x1C
+4462 mouse_move -400 400
+4465 mouse_move -400 400
+4468 mouse_move -400 400
+4474 mouse_move 320 -173
+4484 mouse_button 0 down
+4488 mouse_button 0 up
+4537 key_down 0x29
+4541 key_up 0x29
+4561 text player.additem 0003365d 3
+4621 key_down 0x1C
+4624 key_up 0x1C
+4632 text player.additem 00023d89 2
+4692 key_down 0x1C
+4695 key_up 0x1C
+4703 text player.drop 0003365d 3
+4757 key_down 0x1C
+4760 key_up 0x1C
+4770 text player.drop 00023d89 2
+4824 key_down 0x1C
+4827 key_up 0x1C
+4837 text player.addspell 000a97df
+4895 key_down 0x1C
+4898 key_up 0x1C
+4906 text player.addspell 000a97ea
+4964 key_down 0x1C
+4967 key_up 0x1C
+4975 text player.additem 000352c1 1
+5035 key_down 0x1C
+5038 key_up 0x1C
+5046 text player.equipitem 000352c1
+5106 key_down 0x1C
+5109 key_up 0x1C
+5117 key_down 0x29
+5121 key_up 0x29
+5156 mouse_move 0 110
+5166 key_down 0x29
+5170 key_up 0x29
+5190 text player.cast 000a97df player
+5254 key_down 0x1C
+5257 key_up 0x1C
+5267 text player.cast 000a97ea player
+5331 key_down 0x1C
+5334 key_up 0x1C
+5344 key_down 0x29
+5348 key_up 0x29
+5393 key_down 0x2C
+5408 mouse_move 90 -50
+5433 key_up 0x2C
+5448 key_down 0x12
+5453 key_up 0x12
+5492 mouse_button 1 down
+5517 mouse_button 1 up
+5532 key_down 0x11
+5612 key_up 0x11
+5627 mouse_move 90 -90
+5627 key_down 0x29
+5631 key_up 0x29
+5651 text tlb
+5667 key_down 0x1C
+5670 key_up 0x1C
+5678 key_down 0x29
+5682 key_up 0x29

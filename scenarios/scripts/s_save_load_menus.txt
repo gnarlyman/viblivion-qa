@@ -1,0 +1,347 @@
+# Save/Load & Menus scenario: DebugText (tdt + sdt 0..19), ShowClassMenu, ShowBirthSignMenu, Pause -> SaveMenu, ToggleMenus, RunMemoryPass/PurgeCellBuffers, coc WarehouseCreatures + creature spawns + decal punches + F5 quicksave + player.kill + F9 quickload, ending in mode=1.
+# shot: before_menus_and_save @800
+# shot: debug_text_page1 @1038
+# shot: class_menu_tutorial @2053
+# shot: class_menu_main @2121
+# shot: birthsign_menu @2452
+# shot: pause_menu @2914
+# shot: pause_submenu_probe @2987
+# shot: warehouse_creatures_combat @4423
+# shot: after_f5_quicksave @5476
+# shot: player_killed_death @5789
+# shot: after_quickload_world @6726
+# shot: end @6856
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+834 text tgm
+850 key_down 0x1C
+853 key_up 0x1C
+863 text tdt
+879 key_down 0x1C
+882 key_up 0x1C
+892 text sdt 0
+912 key_down 0x1C
+915 key_up 0x1C
+923 key_down 0x29
+927 key_up 0x29
+953 key_down 0x29
+957 key_up 0x29
+977 text sdt 1
+997 key_down 0x1C
+1000 key_up 0x1C
+1008 key_down 0x29
+1012 key_up 0x29
+1038 key_down 0x29
+1042 key_up 0x29
+1062 text sdt 2
+1082 key_down 0x1C
+1085 key_up 0x1C
+1093 text sdt 3
+1113 key_down 0x1C
+1116 key_up 0x1C
+1124 text sdt 4
+1144 key_down 0x1C
+1147 key_up 0x1C
+1155 text sdt 5
+1175 key_down 0x1C
+1178 key_up 0x1C
+1186 key_down 0x29
+1190 key_up 0x29
+1216 key_down 0x29
+1220 key_up 0x29
+1240 text sdt 6
+1260 key_down 0x1C
+1263 key_up 0x1C
+1271 text sdt 7
+1291 key_down 0x1C
+1294 key_up 0x1C
+1302 text sdt 8
+1322 key_down 0x1C
+1325 key_up 0x1C
+1333 text sdt 9
+1353 key_down 0x1C
+1356 key_up 0x1C
+1364 text sdt 10
+1386 key_down 0x1C
+1389 key_up 0x1C
+1397 key_down 0x29
+1401 key_up 0x29
+1427 key_down 0x29
+1431 key_up 0x29
+1451 text sdt 11
+1473 key_down 0x1C
+1476 key_up 0x1C
+1484 text sdt 12
+1506 key_down 0x1C
+1509 key_up 0x1C
+1517 text sdt 13
+1539 key_down 0x1C
+1542 key_up 0x1C
+1550 text sdt 14
+1572 key_down 0x1C
+1575 key_up 0x1C
+1583 text sdt 15
+1605 key_down 0x1C
+1608 key_up 0x1C
+1616 key_down 0x29
+1620 key_up 0x29
+1646 key_down 0x29
+1650 key_up 0x29
+1670 text sdt 16
+1692 key_down 0x1C
+1695 key_up 0x1C
+1703 text sdt 17
+1725 key_down 0x1C
+1728 key_up 0x1C
+1736 text sdt 18
+1758 key_down 0x1C
+1761 key_up 0x1C
+1769 text sdt 19
+1791 key_down 0x1C
+1794 key_up 0x1C
+1802 key_down 0x29
+1806 key_up 0x29
+1832 key_down 0x29
+1836 key_up 0x29
+1856 text tdt
+1872 key_down 0x1C
+1875 key_up 0x1C
+1885 key_down 0x29
+1889 key_up 0x29
+1919 key_down 0x29
+1923 key_up 0x29
+1943 text ShowClassMenu
+1979 key_down 0x1C
+1982 key_up 0x1C
+1994 key_down 0x29
+1998 key_up 0x29
+2053 mouse_move -400 400
+2056 mouse_move -400 400
+2059 mouse_move -400 400
+2065 mouse_move 320 -170
+2075 mouse_button 0 down
+2079 mouse_button 0 up
+2121 mouse_move -400 400
+2124 mouse_move -400 400
+2127 mouse_move -400 400
+2133 mouse_move 130 -119
+2143 mouse_button 0 down
+2147 mouse_button 0 up
+2174 mouse_move -400 400
+2177 mouse_move -400 400
+2180 mouse_move -400 400
+2186 mouse_move 505 -86
+2196 mouse_button 0 down
+2200 mouse_button 0 up
+2237 mouse_move -400 400
+2240 mouse_move -400 400
+2243 mouse_move -400 400
+2249 mouse_move 320 -214
+2259 mouse_button 0 down
+2263 mouse_button 0 up
+2310 key_down 0x29
+2314 key_up 0x29
+2334 text ShowBirthSignMenu
+2378 key_down 0x1C
+2381 key_up 0x1C
+2393 key_down 0x29
+2397 key_up 0x29
+2452 mouse_move -400 400
+2455 mouse_move -400 400
+2458 mouse_move -400 400
+2464 mouse_move 150 -280
+2474 mouse_button 0 down
+2478 mouse_button 0 up
+2505 mouse_move -400 400
+2508 mouse_move -400 400
+2511 mouse_move -400 400
+2517 mouse_move 510 -86
+2527 mouse_button 0 down
+2531 mouse_button 0 up
+2568 mouse_move -400 400
+2571 mouse_move -400 400
+2574 mouse_move -400 400
+2580 mouse_move 320 -214
+2590 mouse_button 0 down
+2594 mouse_button 0 up
+2641 key_down 0x29
+2645 key_up 0x29
+2665 text tm
+2679 key_down 0x1C
+2682 key_up 0x1C
+2700 text tm
+2714 key_down 0x1C
+2717 key_up 0x1C
+2725 text RunMemoryPass 1
+2765 key_down 0x1C
+2768 key_up 0x1C
+2780 text PurgeCellBuffers
+2822 key_down 0x1C
+2825 key_up 0x1C
+2837 key_down 0x29
+2841 key_up 0x29
+2871 key_down 0x01
+2875 key_up 0x01
+2914 mouse_move -400 400
+2917 mouse_move -400 400
+2920 mouse_move -400 400
+2926 mouse_move 320 -260
+2936 mouse_button 0 down
+2940 mouse_button 0 up
+2987 key_down 0x01
+2991 key_up 0x01
+3015 key_down 0x01
+3019 key_up 0x01
+3043 key_down 0x29
+3047 key_up 0x29
+3067 text coc WarehouseCreatures
+3121 key_down 0x1C
+3124 key_up 0x1C
+3528 key_down 0x29
+3532 key_up 0x29
+3552 text tlb
+3568 key_down 0x1C
+3571 key_up 0x1C
+3581 key_down 0x29
+3585 key_up 0x29
+3615 key_down 0x29
+3619 key_up 0x29
+3639 text player.placeatme 00069ad1 1 90 0
+3713 key_down 0x1C
+3716 key_up 0x1C
+3726 key_down 0x29
+3730 key_up 0x29
+3765 mouse_button 0 down
+3769 mouse_button 0 up
+3791 mouse_button 0 down
+3795 mouse_button 0 up
+3817 key_down 0x29
+3821 key_up 0x29
+3841 text player.placeatme 00069ad8 1 90 0
+3915 key_down 0x1C
+3918 key_up 0x1C
+3928 key_down 0x29
+3932 key_up 0x29
+3967 mouse_button 0 down
+3971 mouse_button 0 up
+3993 mouse_button 0 down
+3997 mouse_button 0 up
+4019 key_down 0x29
+4023 key_up 0x29
+4043 text player.placeatme 00069ad4 1 90 0
+4117 key_down 0x1C
+4120 key_up 0x1C
+4130 key_down 0x29
+4134 key_up 0x29
+4169 mouse_button 0 down
+4173 mouse_button 0 up
+4195 mouse_button 0 down
+4199 mouse_button 0 up
+4221 key_down 0x29
+4225 key_up 0x29
+4245 text player.placeatme 00069ad3 1 90 0
+4319 key_down 0x1C
+4322 key_up 0x1C
+4332 key_down 0x29
+4336 key_up 0x29
+4371 mouse_button 0 down
+4375 mouse_button 0 up
+4397 mouse_button 0 down
+4401 mouse_button 0 up
+4423 key_down 0x29
+4427 key_up 0x29
+4447 text player.placeatme 000bb9db 1 90 0
+4521 key_down 0x1C
+4524 key_up 0x1C
+4534 key_down 0x29
+4538 key_up 0x29
+4573 mouse_button 0 down
+4577 mouse_button 0 up
+4599 mouse_button 0 down
+4603 mouse_button 0 up
+4625 key_down 0x29
+4629 key_up 0x29
+4649 text player.placeatme 0009db09 1 90 0
+4723 key_down 0x1C
+4726 key_up 0x1C
+4736 key_down 0x29
+4740 key_up 0x29
+4775 mouse_button 0 down
+4779 mouse_button 0 up
+4801 mouse_button 0 down
+4805 mouse_button 0 up
+4827 key_down 0x29
+4831 key_up 0x29
+4851 text player.placeatme 00065d65 1 90 0
+4925 key_down 0x1C
+4928 key_up 0x1C
+4938 key_down 0x29
+4942 key_up 0x29
+4977 mouse_button 0 down
+4981 mouse_button 0 up
+5003 mouse_button 0 down
+5007 mouse_button 0 up
+5029 key_down 0x29
+5033 key_up 0x29
+5053 text player.placeatme 000c8bcc 1 90 0
+5127 key_down 0x1C
+5130 key_up 0x1C
+5140 key_down 0x29
+5144 key_up 0x29
+5179 mouse_button 0 down
+5183 mouse_button 0 up
+5205 mouse_button 0 down
+5209 mouse_button 0 up
+5231 key_down 0x29
+5235 key_up 0x29
+5255 text player.placeatme 000c8924 1 90 0
+5329 key_down 0x1C
+5332 key_up 0x1C
+5342 key_down 0x29
+5346 key_up 0x29
+5381 mouse_button 0 down
+5385 mouse_button 0 up
+5407 mouse_button 0 down
+5411 mouse_button 0 up
+5433 key_down 0x3F
+5437 key_up 0x3F
+5616 key_down 0x29
+5620 key_up 0x29
+5640 text player.kill
+5672 key_down 0x1C
+5675 key_up 0x1C
+5685 key_down 0x29
+5689 key_up 0x29
+6009 mouse_move -400 -400
+6012 mouse_move -400 -400
+6015 mouse_move -400 -400
+6039 mouse_move 170 132
+6079 mouse_button 0 down
+6083 mouse_button 0 up
+6104 mouse_move 144 106
+6134 mouse_button 0 down
+6138 mouse_button 0 up
+6634 key_down 0x29
+6638 key_up 0x29
+6658 text tlb
+6674 key_down 0x1C
+6677 key_up 0x1C
+6687 key_down 0x29
+6691 key_up 0x29
+6726 key_down 0x11
+6816 key_up 0x11
+6831 mouse_move 110 0

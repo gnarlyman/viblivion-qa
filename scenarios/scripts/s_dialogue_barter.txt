@@ -1,0 +1,137 @@
+# Dialogue and Barter: god mode, give gold and trade items, coc ICMarketDistrictThreeBrothersTradeGoods, moveto merchant Tertullian Verus (0001D20A), face him and activate Space (0x39) Dialogue, complete Persuasion (Bribe + Tutorial dismiss + 4-wedge round), open Barter, buy Burgundy Linens, exit Barter and Dialogue cleanly back to mode=1.
+# shot: before_coc @800
+# shot: facing_merchant @1943
+# shot: dialogue_menu @2093
+# shot: persuasion_ui @2157
+# shot: persuasion_round_done @2520
+# shot: barter_ui @2648
+# shot: barter_buy_confirm @2707
+# shot: barter_bought @2761
+# shot: after_dialogue_exit @3029
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+838 text tgm
+859 key_down 0x1C
+863 key_up 0x1C
+877 text player.additem 0000000f 500
+970 key_down 0x1C
+974 key_up 0x1C
+988 text player.additem 0000000c 2
+1075 key_down 0x1C
+1079 key_up 0x1C
+1093 text player.additem 00079c0d 1
+1180 key_down 0x1C
+1184 key_up 0x1C
+1198 text coc ICMarketDistrictThreeBrothersTradeGoods
+1339 key_down 0x1C
+1343 key_up 0x1C
+1369 key_down 0x29
+1373 key_up 0x29
+1717 key_down 0x29
+1721 key_up 0x29
+1745 text player.moveto 0001D20A
+1823 key_down 0x1C
+1827 key_up 0x1C
+1913 face 0001D20A
+1943 key_down 0x39
+1947 key_up 0x39
+2043 mouse_button 0 down
+2047 mouse_button 0 up
+2093 mouse_move -400 400
+2096 mouse_move -400 400
+2099 mouse_move -400 400
+2102 mouse_move 70 -34
+2112 mouse_button 0 down
+2116 mouse_button 0 up
+2157 mouse_move -400 400
+2160 mouse_move -400 400
+2163 mouse_move -400 400
+2166 mouse_move 55 -246
+2176 mouse_button 0 down
+2180 mouse_button 0 up
+2211 mouse_move -400 400
+2214 mouse_move -400 400
+2217 mouse_move -400 400
+2220 mouse_move 58 -215
+2230 mouse_button 0 down
+2234 mouse_button 0 up
+2275 mouse_move -400 400
+2278 mouse_move -400 400
+2281 mouse_move -400 400
+2284 mouse_move 320 -170
+2294 mouse_button 0 down
+2298 mouse_button 0 up
+2329 mouse_move -400 400
+2332 mouse_move -400 400
+2335 mouse_move -400 400
+2338 mouse_move 105 -401
+2348 mouse_button 0 down
+2352 mouse_button 0 up
+2373 mouse_move -400 400
+2376 mouse_move -400 400
+2379 mouse_move -400 400
+2382 mouse_move 150 -356
+2392 mouse_button 0 down
+2396 mouse_button 0 up
+2417 mouse_move -400 400
+2420 mouse_move -400 400
+2423 mouse_move -400 400
+2426 mouse_move 105 -311
+2436 mouse_button 0 down
+2440 mouse_button 0 up
+2461 mouse_move -400 400
+2464 mouse_move -400 400
+2467 mouse_move -400 400
+2470 mouse_move 60 -356
+2480 mouse_button 0 down
+2484 mouse_button 0 up
+2520 mouse_move -400 400
+2523 mouse_move -400 400
+2526 mouse_move -400 400
+2529 mouse_move 157 -215
+2539 mouse_button 0 down
+2543 mouse_button 0 up
+2574 mouse_move -400 400
+2577 mouse_move -400 400
+2580 mouse_move -400 400
+2583 mouse_move 106 -36
+2593 mouse_button 0 down
+2597 mouse_button 0 up
+2648 mouse_move -400 400
+2651 mouse_move -400 400
+2654 mouse_move -400 400
+2657 mouse_move 130 -268
+2667 mouse_button 0 down
+2671 mouse_button 0 up
+2707 mouse_move -400 400
+2710 mouse_move -400 400
+2713 mouse_move -400 400
+2716 mouse_move 321 -244
+2726 mouse_button 0 down
+2730 mouse_button 0 up
+2761 mouse_move -400 400
+2764 mouse_move -400 400
+2767 mouse_move -400 400
+2770 mouse_move 372 -70
+2780 mouse_button 0 down
+2784 mouse_button 0 up
+2940 mouse_move -400 400
+2943 mouse_move -400 400
+2946 mouse_move -400 400
+2949 mouse_move 145 -35
+2959 mouse_button 0 down
+2963 mouse_button 0 up

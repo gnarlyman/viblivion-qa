@@ -1,0 +1,14 @@
+# This file is used by Oblivion to keep track of your downloaded content.
+# Please do not modify this file.
+
+DLCBattlehornCastle.esp
+DLCFrostcrag.esp
+DLCHorseArmor.esp
+DLCMehrunesRazor.esp
+DLCOrrery.esp
+DLCShiveringIsles.esp
+DLCSpellTomes.esp
+DLCThievesDen.esp
+DLCVileLair.esp
+Knights.esp
+

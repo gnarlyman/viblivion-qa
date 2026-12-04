@@ -1,0 +1,18 @@
+{
+ "DLCList.txt": {
+  "sha256": "2e9b67e4f76449ad78a4fa48272a9bf831c3a1dbdfbb9b4b15d42b93742011a2",
+  "size": 304
+ },
+ "Oblivion_default.ini": {
+  "sha256": "1111363369502f4d3546435878b61b7744512b5e817c120796d4c8c8fd4a5f1a",
+  "size": 12766
+ },
+ "Plugins.txt": {
+  "sha256": "1c5ee52659e15268ff2655d4cbf05ce115ecce1a9044a012aac94965c330f1a5",
+  "size": 205
+ },
+ "Saves/weye.ess": {
+  "sha256": "4310669a8834650e27451a4db572131d183375e9f3e7d976cb1528e7b2e9e4ca",
+  "size": 977850
+ }
+}

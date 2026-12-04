@@ -1,0 +1,379 @@
+# Render and debug commands: god mode, coc WeyeExterior; cycles ToggleWireframe, ToggleCollisionGeometry/MaterialGeometry, TogglePathGrid/PathLine + CalcPathToPoint, Borders/SafeZone/Detection/AI/Stats/DebugText overlays, Sky/Leaves/LODLand/Grass/Occlusion, ToggleLiteBrite, Lighting/HDR/WaterShader/Refraction/Show inspection commands, and cleanly restores toggles before exterior walk in mode=1.
+# shot: before_first_action @800
+# shot: weye_scene_normal @1399
+# shot: wireframe_on @1504
+# shot: collision_material_geom_on @1727
+# shot: pathgrid_pathline_on @2136
+# shot: debug_overlays_on @2735
+# shot: sky_leaves_lod_grass_off @3364
+# shot: litebrite_on @3671
+# shot: hdr_lighting_restored @4467
+# shot: end @7074
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+826 text tgm
+840 key_down 0x1C
+842 key_up 0x1C
+850 text coc WeyeExterior
+890 key_down 0x1C
+892 key_up 0x1C
+1334 key_down 0x11
+1384 key_up 0x11
+1399 key_down 0x29
+1403 key_up 0x29
+1417 text ToggleWireframe
+1455 key_down 0x1C
+1457 key_up 0x1C
+1461 key_down 0x29
+1465 key_up 0x29
+1504 key_down 0x29
+1508 key_up 0x29
+1522 text ToggleWireframe
+1560 key_down 0x1C
+1562 key_up 0x1C
+1566 text ToggleCollisionGeometry
+1620 key_down 0x1C
+1622 key_up 0x1C
+1626 text ToggleMaterialGeometry
+1678 key_down 0x1C
+1680 key_up 0x1C
+1684 key_down 0x29
+1688 key_up 0x29
+1727 key_down 0x29
+1731 key_up 0x29
+1745 text ToggleCollisionGeometry
+1799 key_down 0x1C
+1801 key_up 0x1C
+1805 text ToggleMaterialGeometry
+1857 key_down 0x1C
+1859 key_up 0x1C
+1863 text TogglePathGrid
+1899 key_down 0x1C
+1901 key_up 0x1C
+1905 text TogglePathLine
+1941 key_down 0x1C
+1943 key_up 0x1C
+1947 text player.CalcPathToPoint 0 0 0
+2011 key_down 0x1C
+2013 key_up 0x1C
+2017 text player.CalcLowPathToPoint 0 0 0
+2087 key_down 0x1C
+2089 key_up 0x1C
+2093 key_down 0x29
+2097 key_up 0x29
+2136 key_down 0x29
+2140 key_up 0x29
+2154 text TogglePathGrid
+2190 key_down 0x1C
+2192 key_up 0x1C
+2196 text TogglePathLine
+2232 key_down 0x1C
+2234 key_up 0x1C
+2238 text ToggleBorders
+2272 key_down 0x1C
+2274 key_up 0x1C
+2278 text ToggleSafeZone
+2314 key_down 0x1C
+2316 key_up 0x1C
+2320 text ToggleDetection
+2358 key_down 0x1C
+2360 key_up 0x1C
+2364 text ToggleDetectionStats
+2412 key_down 0x1C
+2414 key_up 0x1C
+2418 text ToggleAiSchedules
+2460 key_down 0x1C
+2462 key_up 0x1C
+2466 text ToggleCombatStats
+2508 key_down 0x1C
+2510 key_up 0x1C
+2514 text ToggleMagicStats
+2554 key_down 0x1C
+2556 key_up 0x1C
+2560 text ToggleDebugText
+2598 key_down 0x1C
+2600 key_up 0x1C
+2604 text SetDebugText 0
+2640 key_down 0x1C
+2642 key_up 0x1C
+2646 text ToggleCellNode 1
+2686 key_down 0x1C
+2688 key_up 0x1C
+2692 key_down 0x29
+2696 key_up 0x29
+2735 key_down 0x29
+2739 key_up 0x29
+2753 text ToggleBorders
+2787 key_down 0x1C
+2789 key_up 0x1C
+2793 text ToggleSafeZone
+2829 key_down 0x1C
+2831 key_up 0x1C
+2835 text ToggleDetection
+2873 key_down 0x1C
+2875 key_up 0x1C
+2879 text ToggleDetectionStats
+2927 key_down 0x1C
+2929 key_up 0x1C
+2933 text ToggleAiSchedules
+2975 key_down 0x1C
+2977 key_up 0x1C
+2981 text ToggleCombatStats
+3023 key_down 0x1C
+3025 key_up 0x1C
+3029 text ToggleMagicStats
+3069 key_down 0x1C
+3071 key_up 0x1C
+3075 text ToggleDebugText
+3113 key_down 0x1C
+3115 key_up 0x1C
+3119 text ToggleSky
+3145 key_down 0x1C
+3147 key_up 0x1C
+3151 text ToggleLeaves
+3183 key_down 0x1C
+3185 key_up 0x1C
+3189 text ToggleLODLand
+3223 key_down 0x1C
+3225 key_up 0x1C
+3229 text ToggleGrassUpdate
+3271 key_down 0x1C
+3273 key_up 0x1C
+3277 text ToggleOcclusion
+3315 key_down 0x1C
+3317 key_up 0x1C
+3321 key_down 0x29
+3325 key_up 0x29
+3364 key_down 0x29
+3368 key_up 0x29
+3382 text ToggleSky
+3408 key_down 0x1C
+3410 key_up 0x1C
+3414 text ToggleLeaves
+3446 key_down 0x1C
+3448 key_up 0x1C
+3452 text ToggleLODLand
+3486 key_down 0x1C
+3488 key_up 0x1C
+3492 text ToggleGrassUpdate
+3534 key_down 0x1C
+3536 key_up 0x1C
+3540 text ToggleOcclusion
+3578 key_down 0x1C
+3580 key_up 0x1C
+3584 text ToggleLiteBrite
+3622 key_down 0x1C
+3624 key_up 0x1C
+3628 key_down 0x29
+3632 key_up 0x29
+3671 key_down 0x29
+3675 key_up 0x29
+3689 text ToggleLiteBrite
+3727 key_down 0x1C
+3729 key_up 0x1C
+3733 text SetLightingPasses 1111
+3785 key_down 0x1C
+3787 key_up 0x1C
+3791 text SetImageSpaceGlow 1 1 1 1
+3849 key_down 0x1C
+3851 key_up 0x1C
+3855 text SetSkyParam 0 1
+3893 key_down 0x1C
+3895 key_up 0x1C
+3899 text SetHDRParam 1 1 1 1 1 1
+3953 key_down 0x1C
+3955 key_up 0x1C
+3959 text PrintHDRParam
+3993 key_down 0x1C
+3995 key_up 0x1C
+3999 text ToggleHDRDebug
+4035 key_down 0x1C
+4037 key_up 0x1C
+4041 text ToggleHDRDebug
+4077 key_down 0x1C
+4079 key_up 0x1C
+4083 text ClearAdaptedLight
+4125 key_down 0x1C
+4127 key_up 0x1C
+4131 text SetGamma 1.0
+4163 key_down 0x1C
+4165 key_up 0x1C
+4169 text SetTreeMipmapBias 0 0
+4219 key_down 0x1C
+4221 key_up 0x1C
+4225 text SetSTBBColorConstants 1 1 1 1
+4291 key_down 0x1C
+4293 key_up 0x1C
+4297 text ToggleCastShadows 1
+4343 key_down 0x1C
+4345 key_up 0x1C
+4349 text ShowSubSpaces
+4383 key_down 0x1C
+4385 key_up 0x1C
+4389 text ShowSubSpaces
+4423 key_down 0x1C
+4425 key_up 0x1C
+4429 key_down 0x29
+4433 key_up 0x29
+4467 key_down 0x29
+4471 key_up 0x29
+4485 text ModWaterShader 0 1
+4529 key_down 0x1C
+4531 key_up 0x1C
+4535 text WaterShallowColor 10 20 30
+4595 key_down 0x1C
+4597 key_up 0x1C
+4601 text WaterDeepColor 10 20 30
+4655 key_down 0x1C
+4657 key_up 0x1C
+4661 text WaterReflectionColor 10 20 30
+4727 key_down 0x1C
+4729 key_up 0x1C
+4733 text ToggleWaterRadius
+4775 key_down 0x1C
+4777 key_up 0x1C
+4781 text ToggleWaterRadius
+4823 key_down 0x1C
+4825 key_up 0x1C
+4829 text ToggleWaterSystem
+4871 key_down 0x1C
+4873 key_up 0x1C
+4877 text ToggleWaterSystem
+4919 key_down 0x1C
+4921 key_up 0x1C
+4925 text SetTargetRefraction 0.5
+4979 key_down 0x1C
+4981 key_up 0x1C
+4985 text SetTargetRefractionFire 0.5 0.5
+5055 key_down 0x1C
+5057 key_up 0x1C
+5061 text ToggleRefractionDebug
+5111 key_down 0x1C
+5113 key_up 0x1C
+5117 text ToggleRefractionDebug
+5167 key_down 0x1C
+5169 key_up 0x1C
+5173 text ToggleCharControllerShape
+5231 key_down 0x1C
+5233 key_up 0x1C
+5237 text ToggleCharControllerShape
+5295 key_down 0x1C
+5297 key_up 0x1C
+5301 text SetGameSetting fJumpHeightMin 64
+5373 key_down 0x1C
+5375 key_up 0x1C
+5379 text SetINISetting "bShowQuestMarkers:Gameplay" 1
+5475 key_down 0x1C
+5477 key_up 0x1C
+5481 text GetINISetting "bShowQuestMarkers:Gameplay"
+5573 key_down 0x1C
+5575 key_up 0x1C
+5579 text Show
+5595 key_down 0x1C
+5597 key_up 0x1C
+5601 text player.ShowVars
+5639 key_down 0x1C
+5641 key_up 0x1C
+5645 text ShowQuestVars MQ01
+5689 key_down 0x1C
+5691 key_up 0x1C
+5695 text ShowQuests
+5723 key_down 0x1C
+5725 key_up 0x1C
+5729 text ShowQuestLog
+5761 key_down 0x1C
+5763 key_up 0x1C
+5767 text ShowFullQuestLog
+5807 key_down 0x1C
+5809 key_up 0x1C
+5813 text ShowQuestTargets
+5853 key_down 0x1C
+5855 key_up 0x1C
+5859 text player.ShowAnim
+5897 key_down 0x1C
+5899 key_up 0x1C
+5903 text player.ShowPivot
+5943 key_down 0x1C
+5945 key_up 0x1C
+5949 text player.ShowHeadTrackTarget
+6009 key_down 0x1C
+6011 key_up 0x1C
+6015 text player.ShowViewerStrings
+6071 key_down 0x1C
+6073 key_up 0x1C
+6077 text ShowWhoDetectsPlayer
+6125 key_down 0x1C
+6127 key_up 0x1C
+6131 text PrintAiList
+6161 key_down 0x1C
+6163 key_up 0x1C
+6167 text Show1stPerson
+6201 key_down 0x1C
+6203 key_up 0x1C
+6207 text PickRefByID 00000014
+6255 key_down 0x1C
+6257 key_up 0x1C
+6261 text PlaySound3D 0017D406
+6309 key_down 0x1C
+6311 key_up 0x1C
+6315 text player.SpeakSound UIMenuOK
+6375 key_down 0x1C
+6377 key_up 0x1C
+6381 text TestSeenData
+6413 key_down 0x1C
+6415 key_up 0x1C
+6419 text ToggleCollision
+6457 key_down 0x1C
+6459 key_up 0x1C
+6463 text ToggleCollision
+6501 key_down 0x1C
+6503 key_up 0x1C
+6507 text ToggleEmotions
+6543 key_down 0x1C
+6545 key_up 0x1C
+6549 text ToggleEmotions
+6585 key_down 0x1C
+6587 key_up 0x1C
+6591 text ToggleConversations
+6637 key_down 0x1C
+6639 key_up 0x1C
+6643 text ToggleConversations
+6689 key_down 0x1C
+6691 key_up 0x1C
+6695 text ToggleCombatAI
+6731 key_down 0x1C
+6733 key_up 0x1C
+6737 text ToggleCombatAI
+6773 key_down 0x1C
+6775 key_up 0x1C
+6779 text Verbose
+6801 key_down 0x1C
+6803 key_up 0x1C
+6807 text Verbose
+6829 key_down 0x1C
+6831 key_up 0x1C
+6835 text ToggleFullHelp
+6871 key_down 0x1C
+6873 key_up 0x1C
+6877 text ToggleFullHelp
+6913 key_down 0x1C
+6915 key_up 0x1C
+6919 key_down 0x29
+6923 key_up 0x29
+6957 key_down 0x11
+7017 key_up 0x11
+7029 mouse_move 140 0

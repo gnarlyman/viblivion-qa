@@ -1,0 +1,445 @@
+# World & weather commands: god mode, coc WeyeExterior, Rain/Snow/Fog/OblivionStormTamriel/Clear weathers + IsRaining/IsSnowing/GetWindSpeed/GetCurrentWeatherPercent/ReloadCurrentClimate, ToggleFlyCam, ToggleGlobalCollision, ToggleGrass, tmm/ToggleFogOfWar/TestLocalMap, safe AI/process/script toggles, shader/gamma/decal/tree/subtitle/music/memory commands, coe 0 0 & cow Tamriel -10 5, no crash-prone commands (no ReloadCurrentWeather/ShowRenderPasses/OutputLocalMapPictures), end mode=1.
+# shot: before_world_weather @800
+# shot: weye_exterior @1332
+# shot: weather_rain @1656
+# shot: weather_snow @1862
+# shot: weather_oblivion_storm @2190
+# shot: flycam_aerial @2983
+# shot: toggle_grass_off @3384
+# shot: after_world_renderer_cmds @8438
+# shot: camoran_paradise @8890
+# shot: coe_0_0 @9305
+# shot: cow_tamriel_m10_5 @9740
+# shot: end @10343
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+834 text tgm
+850 key_down 0x1C
+853 key_up 0x1C
+863 text coc WeyeExterior
+905 key_down 0x1C
+908 key_up 0x1C
+1332 key_down 0x29
+1336 key_up 0x29
+1356 text SetWeather 00038ef2 1
+1408 key_down 0x1C
+1411 key_up 0x1C
+1423 text IsRaining
+1451 key_down 0x1C
+1454 key_up 0x1C
+1464 text GetWindSpeed
+1498 key_down 0x1C
+1501 key_up 0x1C
+1511 text GetCurrentWeatherPercent
+1569 key_down 0x1C
+1572 key_up 0x1C
+1582 key_down 0x29
+1586 key_up 0x29
+1656 key_down 0x29
+1660 key_up 0x29
+1680 text SetWeather 00038eed 1
+1732 key_down 0x1C
+1735 key_up 0x1C
+1747 text IsSnowing
+1775 key_down 0x1C
+1778 key_up 0x1C
+1788 key_down 0x29
+1792 key_up 0x29
+1862 key_down 0x29
+1866 key_up 0x29
+1886 text ForceWeather 00038eef 1
+1942 key_down 0x1C
+1945 key_up 0x1C
+1957 key_down 0x29
+1961 key_up 0x29
+2016 key_down 0x29
+2020 key_up 0x29
+2040 text ForceWeather 000836d5 1
+2096 key_down 0x1C
+2099 key_up 0x1C
+2111 key_down 0x29
+2115 key_up 0x29
+2190 key_down 0x29
+2194 key_up 0x29
+2214 text ReleaseWeatherOverride
+2268 key_down 0x1C
+2271 key_up 0x1C
+2281 text ReloadCurrentClimate
+2331 key_down 0x1C
+2334 key_up 0x1C
+2346 text ForceWeather 00038eee 1
+2402 key_down 0x1C
+2405 key_up 0x1C
+2417 key_down 0x29
+2421 key_up 0x29
+2476 key_down 0x29
+2480 key_up 0x29
+2500 text player.addspell 00016090
+2558 key_down 0x1C
+2561 key_up 0x1C
+2569 text player.cast 00016090 player
+2633 key_down 0x1C
+2636 key_up 0x1C
+2644 key_down 0x29
+2648 key_up 0x29
+2693 key_down 0x29
+2697 key_up 0x29
+2717 text player.DispelAllSpells
+2771 key_down 0x1C
+2774 key_up 0x1C
+2782 key_down 0x29
+2786 key_up 0x29
+2816 key_down 0x29
+2820 key_up 0x29
+2840 text tfc
+2856 key_down 0x1C
+2859 key_up 0x1C
+2871 key_down 0x29
+2875 key_up 0x29
+2910 key_down 0x11
+2960 key_up 0x11
+2968 mouse_move 70 -65
+2983 key_down 0x29
+2987 key_up 0x29
+3007 text tfc
+3023 key_down 0x1C
+3026 key_up 0x1C
+3038 key_down 0x29
+3042 key_up 0x29
+3077 key_down 0x29
+3081 key_up 0x29
+3101 text tcl
+3117 key_down 0x1C
+3120 key_up 0x1C
+3130 key_down 0x29
+3134 key_up 0x29
+3164 key_down 0x11
+3184 key_up 0x11
+3192 key_down 0x29
+3196 key_up 0x29
+3216 text tcl
+3232 key_down 0x1C
+3235 key_up 0x1C
+3245 key_down 0x29
+3249 key_up 0x29
+3284 key_down 0x29
+3288 key_up 0x29
+3308 text tg
+3322 key_down 0x1C
+3325 key_up 0x1C
+3335 key_down 0x29
+3339 key_up 0x29
+3384 key_down 0x29
+3388 key_up 0x29
+3408 text tg
+3422 key_down 0x1C
+3425 key_up 0x1C
+3435 text tmm 1
+3455 key_down 0x1C
+3458 key_up 0x1C
+3465 text ShowMap 0018d896
+3507 key_down 0x1C
+3510 key_up 0x1C
+3517 text ToggleFogOfWar
+3555 key_down 0x1C
+3558 key_up 0x1C
+3565 text TestLocalMap 1
+3603 key_down 0x1C
+3606 key_up 0x1C
+3613 text tai
+3629 key_down 0x1C
+3632 key_up 0x1C
+3639 text tai
+3655 key_down 0x1C
+3658 key_up 0x1C
+3665 text ToggleHighProcess
+3709 key_down 0x1C
+3712 key_up 0x1C
+3719 text ToggleHighProcess
+3763 key_down 0x1C
+3766 key_up 0x1C
+3773 text ToggleLowProcess
+3815 key_down 0x1C
+3818 key_up 0x1C
+3825 text ToggleLowProcess
+3867 key_down 0x1C
+3870 key_up 0x1C
+3877 text ToggleMiddleLowProcess
+3931 key_down 0x1C
+3934 key_up 0x1C
+3941 text ToggleMiddleLowProcess
+3995 key_down 0x1C
+3998 key_up 0x1C
+4005 text ToggleMiddleHighProcess
+4061 key_down 0x1C
+4064 key_up 0x1C
+4071 text ToggleMiddleHighProcess
+4127 key_down 0x1C
+4130 key_up 0x1C
+4137 text tscr
+4155 key_down 0x1C
+4158 key_up 0x1C
+4165 text tscr
+4183 key_down 0x1C
+4186 key_up 0x1C
+4193 text FreezeRenderAccumulation
+4251 key_down 0x1C
+4254 key_up 0x1C
+4261 text FreezeRenderAccumulation
+4319 key_down 0x1C
+4322 key_up 0x1C
+4329 text SetTreeMipmapBias 0 0
+4381 key_down 0x1C
+4384 key_up 0x1C
+4391 text ClearFaceGenModelData
+4443 key_down 0x1C
+4446 key_up 0x1C
+4453 text ShowDialogSubtitles 1
+4505 key_down 0x1C
+4508 key_up 0x1C
+4515 text PrintNPCDialog
+4553 key_down 0x1C
+4556 key_up 0x1C
+4563 text Help
+4581 key_down 0x1C
+4584 key_up 0x1C
+4591 text StreamMusic "special\tes4title.mp3"
+4671 key_down 0x1C
+4674 key_up 0x1C
+4681 text EnableFastTravel 1
+4727 key_down 0x1C
+4730 key_up 0x1C
+4737 text ForceCloseOblivionGate 0
+4795 key_down 0x1C
+4798 key_up 0x1C
+4805 text SetAllReachable 0
+4849 key_down 0x1C
+4852 key_up 0x1C
+4859 text SetAllVisible 0
+4899 key_down 0x1C
+4902 key_up 0x1C
+4909 text SetNoAvoidance 0
+4951 key_down 0x1C
+4954 key_up 0x1C
+4961 text SetSceneIsComplex 0
+5009 key_down 0x1C
+5012 key_up 0x1C
+5019 text SetShowQuestItems 1
+5067 key_down 0x1C
+5070 key_up 0x1C
+5077 text SetPlayerInSEWorld 0
+5127 key_down 0x1C
+5130 key_up 0x1C
+5137 text OutputMemContexts x
+5185 key_down 0x1C
+5188 key_up 0x1C
+5195 text OutputMemStats x
+5237 key_down 0x1C
+5240 key_up 0x1C
+5247 text OutputArchiveProfile x
+5301 key_down 0x1C
+5304 key_up 0x1C
+5311 text ResetMemContexts
+5353 key_down 0x1C
+5356 key_up 0x1C
+5363 text SaveIniFiles
+5397 key_down 0x1C
+5400 key_up 0x1C
+5407 text ToggleCollision
+5447 key_down 0x1C
+5450 key_up 0x1C
+5457 text ToggleCollision
+5497 key_down 0x1C
+5500 key_up 0x1C
+5507 text ToggleCollisionGeometry
+5563 key_down 0x1C
+5566 key_up 0x1C
+5573 text ToggleCollisionGeometry
+5629 key_down 0x1C
+5632 key_up 0x1C
+5639 text ToggleMaterialGeometry
+5693 key_down 0x1C
+5696 key_up 0x1C
+5703 text ToggleMaterialGeometry
+5757 key_down 0x1C
+5760 key_up 0x1C
+5767 text ToggleBorders
+5803 key_down 0x1C
+5806 key_up 0x1C
+5813 text ToggleBorders
+5849 key_down 0x1C
+5852 key_up 0x1C
+5859 text ToggleSky
+5887 key_down 0x1C
+5890 key_up 0x1C
+5897 text ToggleSky
+5925 key_down 0x1C
+5928 key_up 0x1C
+5935 text ToggleLeaves
+5969 key_down 0x1C
+5972 key_up 0x1C
+5979 text ToggleLeaves
+6013 key_down 0x1C
+6016 key_up 0x1C
+6023 text ToggleWireframe
+6063 key_down 0x1C
+6066 key_up 0x1C
+6073 text ToggleWireframe
+6113 key_down 0x1C
+6116 key_up 0x1C
+6123 text ToggleLODLand
+6159 key_down 0x1C
+6162 key_up 0x1C
+6169 text ToggleLODLand
+6205 key_down 0x1C
+6208 key_up 0x1C
+6215 text ToggleGrassUpdate
+6259 key_down 0x1C
+6262 key_up 0x1C
+6269 text ToggleGrassUpdate
+6313 key_down 0x1C
+6316 key_up 0x1C
+6323 text TogglePathGrid
+6361 key_down 0x1C
+6364 key_up 0x1C
+6371 text TogglePathGrid
+6409 key_down 0x1C
+6412 key_up 0x1C
+6419 text TogglePathLine
+6457 key_down 0x1C
+6460 key_up 0x1C
+6467 text TogglePathLine
+6505 key_down 0x1C
+6508 key_up 0x1C
+6515 text ToggleOcclusion
+6555 key_down 0x1C
+6558 key_up 0x1C
+6565 text ToggleOcclusion
+6605 key_down 0x1C
+6608 key_up 0x1C
+6615 text ToggleDetectionStats
+6665 key_down 0x1C
+6668 key_up 0x1C
+6675 text ToggleDetectionStats
+6725 key_down 0x1C
+6728 key_up 0x1C
+6735 text ToggleRefractionDebug
+6787 key_down 0x1C
+6790 key_up 0x1C
+6797 text ToggleRefractionDebug
+6849 key_down 0x1C
+6852 key_up 0x1C
+6859 text ToggleCharControllerShape
+6919 key_down 0x1C
+6922 key_up 0x1C
+6929 text ToggleCharControllerShape
+6989 key_down 0x1C
+6992 key_up 0x1C
+6999 text ToggleHDRDebug
+7037 key_down 0x1C
+7040 key_up 0x1C
+7047 text ToggleHDRDebug
+7085 key_down 0x1C
+7088 key_up 0x1C
+7095 text ToggleWaterSystem
+7139 key_down 0x1C
+7142 key_up 0x1C
+7149 text ToggleWaterSystem
+7193 key_down 0x1C
+7196 key_up 0x1C
+7203 text ToggleCombatAI
+7241 key_down 0x1C
+7244 key_up 0x1C
+7251 text ToggleCombatAI
+7289 key_down 0x1C
+7292 key_up 0x1C
+7299 text ModWaterShader 0 1
+7345 key_down 0x1C
+7348 key_up 0x1C
+7355 text WaterShallowColor 10 20 30
+7417 key_down 0x1C
+7420 key_up 0x1C
+7427 text ShowWhoDetectsPlayer
+7477 key_down 0x1C
+7480 key_up 0x1C
+7487 text player.ShowHeadTrackTarget
+7549 key_down 0x1C
+7552 key_up 0x1C
+7559 text player.ShowPivot
+7601 key_down 0x1C
+7604 key_up 0x1C
+7611 text player.ShowVars
+7651 key_down 0x1C
+7654 key_up 0x1C
+7661 text ShowQuestVars MQ01
+7707 key_down 0x1C
+7710 key_up 0x1C
+7717 text ShowQuests
+7747 key_down 0x1C
+7750 key_up 0x1C
+7757 text Show1stPerson
+7793 key_down 0x1C
+7796 key_up 0x1C
+7803 text Show
+7821 key_down 0x1C
+7824 key_up 0x1C
+7831 text PickRefByID 00000014
+7881 key_down 0x1C
+7884 key_up 0x1C
+7891 text BetaComment "test"
+7937 key_down 0x1C
+7940 key_up 0x1C
+7947 text SetGameSetting fJumpHeightMin 64
+8021 key_down 0x1C
+8024 key_up 0x1C
+8031 text SetINISetting "bShowQuestMarkers:Gameplay" 1
+8129 key_down 0x1C
+8132 key_up 0x1C
+8139 text GetINISetting "bShowQuestMarkers:Gameplay"
+8233 key_down 0x1C
+8236 key_up 0x1C
+8243 text player.CalcPathToPoint
+8297 key_down 0x1C
+8300 key_up 0x1C
+8307 text player.CalcLowPathToPoint 0 0 0
+8379 key_down 0x1C
+8382 key_up 0x1C
+8389 key_down 0x29
+8393 key_up 0x29
+8438 key_down 0x29
+8442 key_up 0x29
+8462 text cow CamoranParadise 0 0
+8518 key_down 0x1C
+8521 key_up 0x1C
+8890 key_down 0x29
+8894 key_up 0x29
+8914 text coe 0 0
+8938 key_down 0x1C
+8941 key_up 0x1C
+9305 key_down 0x29
+9309 key_up 0x29
+9329 text cow Tamriel -10 5
+9373 key_down 0x1C
+9376 key_up 0x1C
+9740 key_down 0x29
+9744 key_up 0x29
+9764 text coc WeyeExterior
+9806 key_down 0x1C
+9809 key_up 0x1C
+10213 key_down 0x11
+10303 key_up 0x11
+10318 mouse_move 110 0

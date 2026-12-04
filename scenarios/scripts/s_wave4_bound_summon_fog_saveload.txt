@@ -1,0 +1,274 @@
+# Wave 4 Bound Items, Summons, Fog/Ball/Bolt Projectiles, Reanimate & Save/Load: first-person (R 0x13) in god mode; equips Bound Helmet/Cuirass/Shield/Sword/Bow in open WeyeExterior road, summons Lich/Spider Daedra/Clannfear (NiPSysBombModifier/NiFlipController/bhkMalleableConstraint), fires Bound Arrow + Ice Storm (MagicFogProjectile) + Fire Storm (MagicBallProjectile) + Spark (MagicBoltProjectile) across F5/F9 quicksave/quickload, then slays Skeleton (00024ddb) in WarehouseCreatures and casts TestReanimate (0004a98b) across F5/F9 before cleanly dispelling; ends in mode=1.
+# shot: before_wave4_bound_summon @800
+# r phase1_bound_summon_projectiles_saveload @2195
+# shot: bound_armor_and_sword_active @3734
+# shot: bound_bow_equipped @3889
+# shot: summon_lich_conjuration @4050
+# shot: summon_clannfear_active @4364
+# shot: quicksave_bound_summon_fog @5013
+# shot: after_quickload_bound_summon_fog @5411
+# r phase2_reanimate_corpse_saveload @5534
+# shot: corpse_before_reanimate @6296
+# shot: reanimate_active @6457
+# shot: after_reanimate_quickload @6956
+# shot: end_wave4_bound_summon_fog @7217
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+830 text tgm
+844 key_down 0x1C
+847 key_up 0x1C
+855 text set gamehour to 14
+899 key_down 0x1C
+902 key_up 0x1C
+910 text player.setcrimegold 0
+960 key_down 0x1C
+963 key_up 0x1C
+971 text player.setav magicka 8000
+1029 key_down 0x1C
+1032 key_up 0x1C
+1040 text player.setav intelligence 100
+1106 key_down 0x1C
+1109 key_up 0x1C
+1117 text player.setav conjuration 100
+1181 key_down 0x1C
+1184 key_up 0x1C
+1192 text player.setav destruction 100
+1256 key_down 0x1C
+1259 key_up 0x1C
+1267 text player.setav marksman 75
+1323 key_down 0x1C
+1326 key_up 0x1C
+1334 text player.ResetMagicka
+1380 key_down 0x1C
+1383 key_up 0x1C
+1391 text player.addspell 000a97ba
+1447 key_down 0x1C
+1450 key_up 0x1C
+1458 text player.addspell 000a97b6
+1514 key_down 0x1C
+1517 key_up 0x1C
+1525 text player.addspell 000a97bc
+1581 key_down 0x1C
+1584 key_up 0x1C
+1592 text player.addspell 000a97bd
+1648 key_down 0x1C
+1651 key_up 0x1C
+1659 text player.addspell 000a97b5
+1715 key_down 0x1C
+1718 key_up 0x1C
+1726 text player.addspell 000aa05d
+1782 key_down 0x1C
+1785 key_up 0x1C
+1793 text player.addspell 0003c418
+1849 key_down 0x1C
+1852 key_up 0x1C
+1860 text player.addspell 000aa057
+1916 key_down 0x1C
+1919 key_up 0x1C
+1927 text player.addspell 0003c3d7
+1983 key_down 0x1C
+1986 key_up 0x1C
+1994 text player.addspell 000a97e8
+2050 key_down 0x1C
+2053 key_up 0x1C
+2061 text player.addspell 000a97f3
+2117 key_down 0x1C
+2120 key_up 0x1C
+2128 text player.addspell 0004a98b
+2184 key_down 0x1C
+2187 key_up 0x1C
+2195 text coc WeyeExterior
+2235 key_down 0x1C
+2238 key_up 0x1C
+2662 key_down 0x29
+2666 key_up 0x29
+2684 text player.moveto 00031571
+2736 key_down 0x1C
+2739 key_up 0x1C
+2763 key_down 0x29
+2767 key_up 0x29
+2785 text player.SetPos X 700
+2831 key_down 0x1C
+2834 key_up 0x1C
+2842 text player.SetPos Y 62960
+2892 key_down 0x1C
+2895 key_up 0x1C
+2903 text player.SetPos Z 1080
+2951 key_down 0x1C
+2954 key_up 0x1C
+2962 text player.SetAngle Z 45
+3010 key_down 0x1C
+3013 key_up 0x1C
+3021 key_down 0x29
+3025 key_up 0x29
+3323 mouse_move -400 400
+3326 mouse_move -400 400
+3329 mouse_move -400 400
+3335 mouse_move 320 -172
+3345 mouse_button 0 down
+3349 mouse_button 0 up
+3370 key_down 0x29
+3374 key_up 0x29
+3392 text player.cast 000a97ba player
+3454 key_down 0x1C
+3457 key_up 0x1C
+3467 text player.cast 000a97b6 player
+3529 key_down 0x1C
+3532 key_up 0x1C
+3542 text player.cast 000a97bc player
+3604 key_down 0x1C
+3607 key_up 0x1C
+3617 text player.cast 000a97bd player
+3679 key_down 0x1C
+3682 key_up 0x1C
+3692 key_down 0x29
+3696 key_up 0x29
+3734 key_down 0x29
+3738 key_up 0x29
+3756 text SelectPlayerSpell 000a97b5
+3816 key_down 0x1C
+3819 key_up 0x1C
+3827 key_down 0x29
+3831 key_up 0x29
+3855 key_down 0x2E
+3861 key_up 0x2E
+3889 key_down 0x29
+3893 key_up 0x29
+3911 text SelectPlayerSpell 000aa05d
+3971 key_down 0x1C
+3974 key_up 0x1C
+3982 key_down 0x29
+3986 key_up 0x29
+4010 key_down 0x2E
+4016 key_up 0x2E
+4050 key_down 0x29
+4054 key_up 0x29
+4072 text SelectPlayerSpell 0003c418
+4132 key_down 0x1C
+4135 key_up 0x1C
+4143 key_down 0x29
+4147 key_up 0x29
+4171 key_down 0x2E
+4177 key_up 0x2E
+4205 key_down 0x29
+4209 key_up 0x29
+4227 text SelectPlayerSpell 000aa057
+4287 key_down 0x1C
+4290 key_up 0x1C
+4298 key_down 0x29
+4302 key_up 0x29
+4326 key_down 0x2E
+4332 key_up 0x2E
+4364 mouse_move 0 -85
+4372 key_down 0x21
+4376 key_up 0x21
+4380 mouse_button 0 down
+4425 mouse_button 0 up
+4435 key_down 0x29
+4439 key_up 0x29
+4457 text SelectPlayerSpell 0003c3d7
+4517 key_down 0x1C
+4520 key_up 0x1C
+4528 key_down 0x29
+4532 key_up 0x29
+4556 key_down 0x2E
+4562 key_up 0x2E
+4574 key_down 0x29
+4578 key_up 0x29
+4596 text SelectPlayerSpell 000a97e8
+4656 key_down 0x1C
+4659 key_up 0x1C
+4667 key_down 0x29
+4671 key_up 0x29
+4695 key_down 0x2E
+4701 key_up 0x2E
+4713 key_down 0x29
+4717 key_up 0x29
+4735 text SelectPlayerSpell 000a97f3
+4795 key_down 0x1C
+4798 key_up 0x1C
+4806 key_down 0x29
+4810 key_up 0x29
+4832 key_down 0x2E
+4838 key_up 0x2E
+4850 key_down 0x3F
+4854 key_up 0x3F
+5013 key_down 0x43
+5017 key_up 0x43
+5361 mouse_move -400 400
+5364 mouse_move -400 400
+5367 mouse_move -400 400
+5373 mouse_move 320 -172
+5383 mouse_button 0 down
+5387 mouse_button 0 up
+5403 mouse_move 0 85
+5411 key_down 0x29
+5415 key_up 0x29
+5433 text player.DispelAllSpells
+5485 key_down 0x1C
+5488 key_up 0x1C
+5498 key_down 0x29
+5502 key_up 0x29
+5534 key_down 0x29
+5538 key_up 0x29
+5556 text coc WarehouseCreatures
+5608 key_down 0x1C
+5611 key_up 0x1C
+5975 key_down 0x29
+5979 key_up 0x29
+5997 text player.placeatme 00024ddb 1 95 0
+6069 key_down 0x1C
+6072 key_up 0x1C
+6084 key_down 0x29
+6088 key_up 0x29
+6122 mouse_move 0 28
+6130 key_down 0x29
+6134 key_up 0x29
+6152 text SelectPlayerSpell 000a97e8
+6212 key_down 0x1C
+6215 key_up 0x1C
+6223 key_down 0x29
+6227 key_up 0x29
+6251 key_down 0x2E
+6257 key_up 0x2E
+6296 key_down 0x29
+6300 key_up 0x29
+6318 text SelectPlayerSpell 0004a98b
+6378 key_down 0x1C
+6381 key_up 0x1C
+6389 key_down 0x29
+6393 key_up 0x29
+6417 key_down 0x2E
+6423 key_up 0x2E
+6457 key_down 0x3F
+6461 key_up 0x3F
+6610 key_down 0x43
+6614 key_up 0x43
+6948 mouse_move 0 -28
+6956 key_down 0x29
+6960 key_up 0x29
+6978 text player.DispelAllSpells
+7030 key_down 0x1C
+7033 key_up 0x1C
+7043 text player.scaonactor
+7085 key_down 0x1C
+7088 key_up 0x1C
+7098 text player.setcrimegold 0
+7148 key_down 0x1C
+7151 key_up 0x1C
+7161 key_down 0x29
+7165 key_up 0x29

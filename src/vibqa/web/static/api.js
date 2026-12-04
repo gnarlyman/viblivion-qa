@@ -1,0 +1,141 @@
+/** Shared HTTP, SSE, formatting, and DOM helpers for viblivion-qa WebUI. */
+
+export function esc(value) {
+  const s = value === null || value === undefined ? "" : String(value);
+  return s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+export async function apiGet(url) {
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) {
+    const msg = await res.text();
+    throw new Error(`${res.status} ${res.statusText}: ${msg}`);
+  }
+  return res.json();
+}
+
+export async function apiPost(url, body = {}) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const msg = await res.text();
+    throw new Error(`${res.status} ${res.statusText}: ${msg}`);
+  }
+  return res.json();
+}
+
+export function badge(status, label = null) {
+  const norm = String(status || "muted").toLowerCase();
+  const text = label || String(status || "—");
+  return `<span class="badge badge-${esc(norm)}">${esc(text)}</span>`;
+}
+
+export function fmtTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return esc(iso);
+  return d.toLocaleString();
+}
+
+export function showToast(message, kind = "info") {
+  const root = document.getElementById("toast-root");
+  if (!root) return;
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = `${badge(kind, kind.toUpperCase())} <span>${esc(message)}</span>`;
+  root.appendChild(el);
+  setTimeout(() => el.remove(), 3800);
+}
+
+export function openModal(html) {
+  const root = document.getElementById("modal-root");
+  if (!root) return;
+  root.innerHTML = `<div class="modal-card">${html}</div>`;
+  root.classList.remove("hidden");
+  root.onclick = (e) => {
+    if (e.target === root) closeModal();
+  };
+}
+
+export function closeModal() {
+  const root = document.getElementById("modal-root");
+  if (!root) return;
+  root.classList.add("hidden");
+  root.innerHTML = "";
+}
+
+export function parseHash() {
+  const raw = (location.hash || "#overview").slice(1);
+  const [routePart, queryPart] = raw.split("?", 2);
+  const tab = (routePart || "overview").split("/")[0] || "overview";
+  const params = new URLSearchParams(queryPart || "");
+  return { tab, params };
+}
+
+export function setHash(tab, paramsObj = null) {
+  if (!paramsObj) {
+    location.hash = `#${tab}`;
+    return;
+  }
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(paramsObj)) {
+    if (v !== null && v !== undefined && v !== "") sp.set(k, String(v));
+  }
+  const q = sp.toString();
+  location.hash = q ? `#${tab}?${q}` : `#${tab}`;
+}
+
+export function startSse(onEvent, onStatus) {
+  let es = null;
+  let retryMs = 1000;
+  let closed = false;
+
+  const connect = () => {
+    if (closed) return;
+    es = new EventSource("/api/events");
+    es.onopen = () => {
+      retryMs = 1000;
+      onStatus("live", "Live SSE");
+    };
+    es.onerror = () => {
+      onStatus("offline", "Reconnecting...");
+      es.close();
+      setTimeout(connect, retryMs);
+      retryMs = Math.min(15000, retryMs * 1.8);
+    };
+    for (const topic of [
+      "ready",
+      "scenario_status",
+      "ledger_classified",
+      "job_queued",
+      "job_started",
+      "job_finished",
+      "job_cancelled",
+      "run_finished",
+      "build_finished",
+      "doctor_refreshed",
+    ]) {
+      es.addEventListener(topic, (ev) => {
+        try {
+          onEvent(topic, JSON.parse(ev.data));
+        } catch {
+          onEvent(topic, {});
+        }
+      });
+    }
+  };
+
+  connect();
+  return () => {
+    closed = true;
+    if (es) es.close();
+  };
+}

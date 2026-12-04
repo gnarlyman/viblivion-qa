@@ -1,0 +1,966 @@
+"""SQLite (WAL) data access layer for viblivion-qa."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+VALID_SCENARIO_STATUSES = ("confirmed", "unconfirmed", "needs_work", "invalid")
+VALID_CLASSIFICATION_STATUSES = ("MATCH", "INTENTIONAL", "KNOWN_BUG", "NEW_DIFF", "REGRESSION")
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS builds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    engine_kind TEXT NOT NULL CHECK (engine_kind IN ('retail', 'viblivion')),
+    git_sha TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '',
+    pr_number INTEGER,
+    label TEXT NOT NULL DEFAULT '',
+    exe_path TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ready',
+    pe_audit_json TEXT NOT NULL DEFAULT '{}',
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scenarios (
+    name TEXT PRIMARY KEY,
+    subsystem TEXT NOT NULL,
+    intent TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK (status IN ('confirmed', 'unconfirmed', 'needs_work', 'invalid')),
+    exit_frame INTEGER NOT NULL,
+    shot_frames_json TEXT NOT NULL DEFAULT '[]',
+    world_anchor_frame INTEGER NOT NULL DEFAULT 0,
+    owner_note TEXT NOT NULL DEFAULT '',
+    script_sha256 TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    build_id INTEGER REFERENCES builds(id),
+    engine_kind TEXT NOT NULL CHECK (engine_kind IN ('retail', 'viblivion')),
+    scenario_name TEXT NOT NULL REFERENCES scenarios(name),
+    mode TEXT NOT NULL DEFAULT 'render',
+    status TEXT NOT NULL DEFAULT 'pending',
+    exit_code INTEGER,
+    frames_run INTEGER NOT NULL DEFAULT 0,
+    world_entered_frame INTEGER,
+    premise_ok INTEGER NOT NULL DEFAULT 0,
+    stuck_warning TEXT NOT NULL DEFAULT '',
+    host_clean INTEGER NOT NULL DEFAULT 1,
+    summary_json TEXT NOT NULL DEFAULT '{}',
+    artifact_dir TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_runs_scenario_engine ON runs(scenario_name, engine_kind, id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_build ON runs(build_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS artifacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    frame INTEGER,
+    rel_path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    width INTEGER,
+    height INTEGER,
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_artifacts_sha ON artifacts(sha256);
+CREATE INDEX IF NOT EXISTS idx_artifacts_run_kind ON artifacts(run_id, kind, frame);
+
+CREATE TABLE IF NOT EXISTS finding_signatures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scenario_name TEXT NOT NULL,
+    layer TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    region_key TEXT NOT NULL DEFAULT 'global',
+    UNIQUE(scenario_name, layer, metric, region_key)
+);
+
+CREATE TABLE IF NOT EXISTS classifications (
+    signature_id INTEGER PRIMARY KEY REFERENCES finding_signatures(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('MATCH', 'INTENTIONAL', 'KNOWN_BUG', 'NEW_DIFF', 'REGRESSION')),
+    max_delta REAL,
+    note TEXT NOT NULL DEFAULT '',
+    pr_url TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS run_observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    baseline_run_id INTEGER REFERENCES runs(id),
+    signature_id INTEGER NOT NULL REFERENCES finding_signatures(id) ON DELETE CASCADE,
+    observed_value REAL NOT NULL,
+    effective_status TEXT NOT NULL CHECK (
+        effective_status IN ('MATCH', 'INTENTIONAL', 'KNOWN_BUG', 'NEW_DIFF', 'REGRESSION')
+    ),
+    detail_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_observations_run ON run_observations(run_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (
+        status IN ('queued', 'running', 'done', 'failed', 'cancelled')
+    ),
+    priority INTEGER NOT NULL DEFAULT 50,
+    worker_pid INTEGER,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    error TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_jobs_queue ON jobs(status, priority DESC, id ASC);
+
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS doctor_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ok INTEGER NOT NULL,
+    checks_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def utc_now() -> str:
+    """Return an ISO-8601 UTC timestamp."""
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def _configure_conn(conn: sqlite3.Connection) -> sqlite3.Connection:
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+class Database:
+    """Thread- and multi-process-safe SQLite DAL using WAL and BEGIN IMMEDIATE."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = Path(db_path)
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = _configure_conn(sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None))
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def init_schema(self) -> None:
+        with self.connect() as conn:
+            conn.executescript(SCHEMA_SQL)
+
+    def emit_event(self, topic: str, payload: dict[str, Any]) -> int:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    "INSERT INTO events(topic, payload_json, created_at) VALUES (?, ?, ?)",
+                    (topic, json.dumps(payload), now),
+                )
+                conn.execute("COMMIT")
+                return int(cur.lastrowid or 0)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def fetch_events_since(self, last_id: int, limit: int = 100) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, topic, payload_json, created_at FROM events WHERE id > ? ORDER BY id ASC LIMIT ?",
+                (last_id, limit),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            out.append(
+                {
+                    "id": r["id"],
+                    "topic": r["topic"],
+                    "payload": json.loads(r["payload_json"]),
+                    "created_at": r["created_at"],
+                }
+            )
+        return out
+
+    def max_event_id(self) -> int:
+        with self.connect() as conn:
+            row = conn.execute("SELECT COALESCE(MAX(id), 0) AS m FROM events").fetchone()
+        return int(row["m"]) if row else 0
+
+    def sync_scenarios_from_index(self, entries: list[dict[str, Any]]) -> int:
+        """Upsert scenarios from index.json without overwriting existing WebUI review statuses."""
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for entry in entries:
+                    conn.execute(
+                        """
+                        INSERT INTO scenarios(
+                            name, subsystem, intent, status, exit_frame,
+                            shot_frames_json, world_anchor_frame, owner_note,
+                            script_sha256, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(name) DO UPDATE SET
+                            subsystem = excluded.subsystem,
+                            intent = excluded.intent,
+                            exit_frame = excluded.exit_frame,
+                            shot_frames_json = excluded.shot_frames_json,
+                            world_anchor_frame = excluded.world_anchor_frame,
+                            script_sha256 = excluded.script_sha256,
+                            updated_at = excluded.updated_at
+                        """,
+                        (
+                            entry["name"],
+                            entry["subsystem"],
+                            entry.get("intent", ""),
+                            entry.get("status", "confirmed"),
+                            int(entry["exit_frame"]),
+                            json.dumps(entry.get("shot_frames", [])),
+                            int(entry.get("world_anchor_frame", 0)),
+                            entry.get("owner_note", ""),
+                            entry.get("source_sha256", ""),
+                            now,
+                        ),
+                    )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return len(entries)
+
+    def list_scenarios(self, status: str | None = None, subsystem: str | None = None) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM scenarios WHERE 1=1"
+        params: list[Any] = []
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        if subsystem:
+            sql += " AND subsystem = ?"
+            params.append(subsystem)
+        sql += " ORDER BY name ASC"
+        with self.connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [self._row_to_scenario(r) for r in rows]
+
+    def get_scenario(self, name: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM scenarios WHERE name = ?", (name,)).fetchone()
+        return self._row_to_scenario(row) if row else None
+
+    def update_scenario_status(self, name: str, status: str, owner_note: str | None = None) -> dict[str, Any]:
+        if status not in VALID_SCENARIO_STATUSES:
+            raise ValueError(f"Invalid scenario status: {status}")
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if owner_note is None:
+                    cur = conn.execute(
+                        "UPDATE scenarios SET status = ?, updated_at = ? WHERE name = ?",
+                        (status, now, name),
+                    )
+                else:
+                    cur = conn.execute(
+                        "UPDATE scenarios SET status = ?, owner_note = ?, updated_at = ? WHERE name = ?",
+                        (status, owner_note, now, name),
+                    )
+                if cur.rowcount == 0:
+                    raise KeyError(f"Scenario not found: {name}")
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        self.emit_event("scenario_status", {"name": name, "status": status})
+        updated = self.get_scenario(name)
+        assert updated is not None
+        return updated
+
+    @staticmethod
+    def _row_to_scenario(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "name": row["name"],
+            "subsystem": row["subsystem"],
+            "intent": row["intent"],
+            "status": row["status"],
+            "exit_frame": row["exit_frame"],
+            "shot_frames": json.loads(row["shot_frames_json"]),
+            "world_anchor_frame": row["world_anchor_frame"],
+            "owner_note": row["owner_note"],
+            "script_sha256": row["script_sha256"],
+            "updated_at": row["updated_at"],
+        }
+
+    def create_build(
+        self,
+        *,
+        engine_kind: str,
+        git_sha: str = "",
+        branch: str = "",
+        pr_number: int | None = None,
+        label: str = "",
+        exe_path: str = "",
+        status: str = "ready",
+        pe_audit: dict[str, Any] | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> int:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO builds(
+                        engine_kind, git_sha, branch, pr_number, label, exe_path,
+                        status, pe_audit_json, meta_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        engine_kind,
+                        git_sha,
+                        branch,
+                        pr_number,
+                        label,
+                        exe_path,
+                        status,
+                        json.dumps(pe_audit or {}),
+                        json.dumps(meta or {}),
+                        now,
+                    ),
+                )
+                conn.execute("COMMIT")
+                return int(cur.lastrowid or 0)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def list_builds(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM builds ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "engine_kind": r["engine_kind"],
+                "git_sha": r["git_sha"],
+                "branch": r["branch"],
+                "pr_number": r["pr_number"],
+                "label": r["label"],
+                "exe_path": r["exe_path"],
+                "status": r["status"],
+                "pe_audit": json.loads(r["pe_audit_json"]),
+                "meta": json.loads(r["meta_json"]),
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
+    def create_run(
+        self,
+        *,
+        build_id: int | None,
+        engine_kind: str,
+        scenario_name: str,
+        mode: str = "render",
+        status: str = "running",
+        artifact_dir: str = "",
+    ) -> int:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO runs(
+                        build_id, engine_kind, scenario_name, mode, status, artifact_dir, started_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (build_id, engine_kind, scenario_name, mode, status, artifact_dir, now),
+                )
+                conn.execute("COMMIT")
+                return int(cur.lastrowid or 0)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def finish_run(
+        self,
+        run_id: int,
+        *,
+        status: str,
+        exit_code: int | None = None,
+        frames_run: int = 0,
+        world_entered_frame: int | None = None,
+        premise_ok: bool = False,
+        stuck_warning: str = "",
+        host_clean: bool = True,
+        summary: dict[str, Any] | None = None,
+        artifact_dir: str | None = None,
+    ) -> None:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    """
+                    UPDATE runs SET
+                        status = ?, exit_code = ?, frames_run = ?, world_entered_frame = ?,
+                        premise_ok = ?, stuck_warning = ?, host_clean = ?, summary_json = ?,
+                        artifact_dir = COALESCE(?, artifact_dir), finished_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        status,
+                        exit_code,
+                        frames_run,
+                        world_entered_frame,
+                        int(premise_ok),
+                        stuck_warning,
+                        int(host_clean),
+                        json.dumps(summary or {}),
+                        artifact_dir,
+                        now,
+                        run_id,
+                    ),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def add_artifact(
+        self,
+        *,
+        run_id: int,
+        kind: str,
+        rel_path: str,
+        sha256: str,
+        frame: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> int:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO artifacts(
+                        run_id, kind, frame, rel_path, sha256, width, height, meta_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (run_id, kind, frame, rel_path, sha256, width, height, json.dumps(meta or {}), now),
+                )
+                conn.execute("COMMIT")
+                return int(cur.lastrowid or 0)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def get_artifact_by_sha(self, sha256: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM artifacts WHERE sha256 = ? ORDER BY id DESC LIMIT 1",
+                (sha256,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": row["id"],
+            "run_id": row["run_id"],
+            "kind": row["kind"],
+            "frame": row["frame"],
+            "rel_path": row["rel_path"],
+            "sha256": row["sha256"],
+            "width": row["width"],
+            "height": row["height"],
+            "meta": json.loads(row["meta_json"]),
+            "created_at": row["created_at"],
+        }
+
+    def list_runs(
+        self,
+        *,
+        scenario_name: str | None = None,
+        engine_kind: str | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM runs WHERE 1=1"
+        params: list[Any] = []
+        if scenario_name:
+            sql += " AND scenario_name = ?"
+            params.append(scenario_name)
+        if engine_kind:
+            sql += " AND engine_kind = ?"
+            params.append(engine_kind)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(limit)
+        with self.connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [self._row_to_run(r) for r in rows]
+
+    def get_run(self, run_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if not row:
+                return None
+            arts = conn.execute(
+                "SELECT * FROM artifacts WHERE run_id = ? ORDER BY frame ASC, id ASC",
+                (run_id,),
+            ).fetchall()
+        data = self._row_to_run(row)
+        data["artifacts"] = [
+            {
+                "id": a["id"],
+                "kind": a["kind"],
+                "frame": a["frame"],
+                "rel_path": a["rel_path"],
+                "sha256": a["sha256"],
+                "width": a["width"],
+                "height": a["height"],
+                "meta": json.loads(a["meta_json"]),
+            }
+            for a in arts
+        ]
+        return data
+
+    @staticmethod
+    def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "build_id": row["build_id"],
+            "engine_kind": row["engine_kind"],
+            "scenario_name": row["scenario_name"],
+            "mode": row["mode"],
+            "status": row["status"],
+            "exit_code": row["exit_code"],
+            "frames_run": row["frames_run"],
+            "world_entered_frame": row["world_entered_frame"],
+            "premise_ok": bool(row["premise_ok"]),
+            "stuck_warning": row["stuck_warning"],
+            "host_clean": bool(row["host_clean"]),
+            "summary": json.loads(row["summary_json"]),
+            "artifact_dir": row["artifact_dir"],
+            "started_at": row["started_at"],
+            "finished_at": row["finished_at"],
+        }
+
+    def get_or_create_signature(
+        self,
+        *,
+        scenario_name: str,
+        layer: str,
+        metric: str,
+        region_key: str = "global",
+    ) -> int:
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO finding_signatures(scenario_name, layer, metric, region_key)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(scenario_name, layer, metric, region_key) DO NOTHING
+                    """,
+                    (scenario_name, layer, metric, region_key),
+                )
+                row = conn.execute(
+                    """
+                    SELECT id FROM finding_signatures
+                    WHERE scenario_name = ? AND layer = ? AND metric = ? AND region_key = ?
+                    """,
+                    (scenario_name, layer, metric, region_key),
+                ).fetchone()
+                conn.execute("COMMIT")
+                assert row is not None
+                return int(row["id"])
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def classify_signature(
+        self,
+        signature_id: int,
+        *,
+        status: str,
+        max_delta: float | None = None,
+        note: str = "",
+        pr_url: str = "",
+    ) -> dict[str, Any]:
+        if status not in VALID_CLASSIFICATION_STATUSES:
+            raise ValueError(f"Invalid classification status: {status}")
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                sig = conn.execute(
+                    "SELECT * FROM finding_signatures WHERE id = ?",
+                    (signature_id,),
+                ).fetchone()
+                if not sig:
+                    raise KeyError(f"Signature not found: {signature_id}")
+                conn.execute(
+                    """
+                    INSERT INTO classifications(signature_id, status, max_delta, note, pr_url, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(signature_id) DO UPDATE SET
+                        status = excluded.status,
+                        max_delta = excluded.max_delta,
+                        note = excluded.note,
+                        pr_url = excluded.pr_url,
+                        updated_at = excluded.updated_at
+                    """,
+                    (signature_id, status, max_delta, note, pr_url, now),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        self.emit_event("ledger_classified", {"signature_id": signature_id, "status": status})
+        rows = self.list_ledger(signature_id=signature_id)
+        return rows[0]
+
+    def evaluate_observation(
+        self,
+        signature_id: int,
+        observed_value: float,
+        default_threshold: float,
+    ) -> str:
+        """Apply scoped waiver thresholds for MATCH/INTENTIONAL/KNOWN_BUG/NEW_DIFF/REGRESSION."""
+        if observed_value <= default_threshold:
+            return "MATCH"
+        with self.connect() as conn:
+            cls_row = conn.execute(
+                "SELECT status, max_delta FROM classifications WHERE signature_id = ?",
+                (signature_id,),
+            ).fetchone()
+        if cls_row is None:
+            return "NEW_DIFF"
+        status = str(cls_row["status"])
+        max_delta = cls_row["max_delta"]
+        if status == "INTENTIONAL":
+            if max_delta is not None and observed_value > float(max_delta):
+                return "REGRESSION"
+            return "INTENTIONAL"
+        if status == "KNOWN_BUG":
+            if max_delta is not None and observed_value > float(max_delta):
+                return "REGRESSION"
+            return "KNOWN_BUG"
+        if status == "REGRESSION":
+            return "REGRESSION"
+        return "NEW_DIFF"
+
+    def record_observation(
+        self,
+        *,
+        run_id: int,
+        baseline_run_id: int | None,
+        signature_id: int,
+        observed_value: float,
+        default_threshold: float,
+        detail: dict[str, Any] | None = None,
+    ) -> str:
+        effective = self.evaluate_observation(signature_id, observed_value, default_threshold)
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO run_observations(
+                        run_id, baseline_run_id, signature_id, observed_value,
+                        effective_status, detail_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        run_id,
+                        baseline_run_id,
+                        signature_id,
+                        observed_value,
+                        effective,
+                        json.dumps(detail or {}),
+                        now,
+                    ),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return effective
+
+    def list_ledger(
+        self,
+        *,
+        status: str | None = None,
+        scenario_name: str | None = None,
+        signature_id: int | None = None,
+    ) -> list[dict[str, Any]]:
+        sql = """
+            SELECT
+                fs.id AS signature_id,
+                fs.scenario_name,
+                fs.layer,
+                fs.metric,
+                fs.region_key,
+                COALESCE(c.status, 'NEW_DIFF') AS status,
+                c.max_delta,
+                COALESCE(c.note, '') AS note,
+                COALESCE(c.pr_url, '') AS pr_url,
+                c.updated_at,
+                (
+                    SELECT ro.observed_value FROM run_observations ro
+                    WHERE ro.signature_id = fs.id ORDER BY ro.id DESC LIMIT 1
+                ) AS latest_value,
+                (
+                    SELECT ro.effective_status FROM run_observations ro
+                    WHERE ro.signature_id = fs.id ORDER BY ro.id DESC LIMIT 1
+                ) AS latest_effective_status
+            FROM finding_signatures fs
+            LEFT JOIN classifications c ON c.signature_id = fs.id
+            WHERE 1=1
+        """
+        params: list[Any] = []
+        if signature_id is not None:
+            sql += " AND fs.id = ?"
+            params.append(signature_id)
+        if scenario_name:
+            sql += " AND fs.scenario_name = ?"
+            params.append(scenario_name)
+        if status:
+            sql += " AND COALESCE(c.status, 'NEW_DIFF') = ?"
+            params.append(status)
+        sql += " ORDER BY fs.id DESC"
+        with self.connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def enqueue_job(self, kind: str, payload: dict[str, Any] | None = None, priority: int = 50) -> int:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO jobs(kind, payload_json, status, priority, created_at)
+                    VALUES (?, ?, 'queued', ?, ?)
+                    """,
+                    (kind, json.dumps(payload or {}), priority, now),
+                )
+                job_id = int(cur.lastrowid or 0)
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        self.emit_event("job_queued", {"job_id": job_id, "kind": kind})
+        return job_id
+
+    def claim_next_job(self, worker_pid: int) -> dict[str, Any] | None:
+        """Atomically claim the highest-priority queued job inside BEGIN IMMEDIATE."""
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    """
+                    SELECT * FROM jobs
+                    WHERE status = 'queued'
+                    ORDER BY priority DESC, id ASC
+                    LIMIT 1
+                    """
+                ).fetchone()
+                if row is None:
+                    conn.execute("COMMIT")
+                    return None
+                conn.execute(
+                    "UPDATE jobs SET status = 'running', worker_pid = ?, started_at = ? WHERE id = ?",
+                    (worker_pid, now, row["id"]),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        job = self._row_to_job(row)
+        job["status"] = "running"
+        job["worker_pid"] = worker_pid
+        job["started_at"] = now
+        self.emit_event("job_started", {"job_id": job["id"], "kind": job["kind"], "pid": worker_pid})
+        return job
+
+    def finish_job(self, job_id: int, *, status: str, error: str = "") -> None:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    "UPDATE jobs SET status = ?, finished_at = ?, error = ? WHERE id = ?",
+                    (status, now, error, job_id),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        self.emit_event("job_finished", {"job_id": job_id, "status": status, "error": error})
+
+    def cancel_job(self, job_id: int) -> bool:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    """
+                    UPDATE jobs SET status = 'cancelled', finished_at = ?
+                    WHERE id = ? AND status IN ('queued', 'running')
+                    """,
+                    (now, job_id),
+                )
+                conn.execute("COMMIT")
+                changed = cur.rowcount > 0
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        if changed:
+            self.emit_event("job_cancelled", {"job_id": job_id})
+        return changed
+
+    def recover_orphaned_jobs(self) -> int:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    """
+                    UPDATE jobs
+                    SET status = 'failed', finished_at = ?, error = 'orphaned by worker restart'
+                    WHERE status = 'running'
+                    """,
+                    (now,),
+                )
+                conn.execute("COMMIT")
+                return int(cur.rowcount)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def list_jobs(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [self._row_to_job(r) for r in rows]
+
+    @staticmethod
+    def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "kind": row["kind"],
+            "payload": json.loads(row["payload_json"]),
+            "status": row["status"],
+            "priority": row["priority"],
+            "worker_pid": row["worker_pid"],
+            "created_at": row["created_at"],
+            "started_at": row["started_at"],
+            "finished_at": row["finished_at"],
+            "error": row["error"],
+        }
+
+    def save_doctor_snapshot(self, ok: bool, checks: list[dict[str, Any]]) -> int:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    "INSERT INTO doctor_snapshots(ok, checks_json, created_at) VALUES (?, ?, ?)",
+                    (int(ok), json.dumps(checks), now),
+                )
+                conn.execute("COMMIT")
+                snap_id = int(cur.lastrowid or 0)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        self.emit_event("doctor_refreshed", {"id": snap_id, "ok": ok})
+        return snap_id
+
+    def latest_doctor_snapshot(self) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM doctor_snapshots ORDER BY id DESC LIMIT 1").fetchone()
+        if not row:
+            return None
+        return {
+            "id": row["id"],
+            "ok": bool(row["ok"]),
+            "checks": json.loads(row["checks_json"]),
+            "created_at": row["created_at"],
+        }
+
+    def overview_summary(self) -> dict[str, Any]:
+        with self.connect() as conn:
+            sc_rows = conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM scenarios GROUP BY status"
+            ).fetchall()
+            scenario_counts = {r["status"]: int(r["cnt"]) for r in sc_rows}
+            golden_count = conn.execute(
+                """
+                SELECT COUNT(DISTINCT scenario_name) AS cnt
+                FROM runs WHERE engine_kind = 'retail' AND status = 'ok'
+                """
+            ).fetchone()["cnt"]
+            vib_count = conn.execute(
+                """
+                SELECT COUNT(DISTINCT scenario_name) AS cnt
+                FROM runs WHERE engine_kind = 'viblivion' AND status = 'ok'
+                """
+            ).fetchone()["cnt"]
+            led_rows = conn.execute(
+                """
+                SELECT COALESCE(c.status, 'NEW_DIFF') AS eff, COUNT(*) AS cnt
+                FROM finding_signatures fs
+                LEFT JOIN classifications c ON c.signature_id = fs.id
+                GROUP BY eff
+                """
+            ).fetchall()
+            ledger_counts = {r["eff"]: int(r["cnt"]) for r in led_rows}
+            job_rows = conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM jobs GROUP BY status"
+            ).fetchall()
+            job_counts = {r["status"]: int(r["cnt"]) for r in job_rows}
+
+        return {
+            "scenario_counts": scenario_counts,
+            "confirmed_total": scenario_counts.get("confirmed", 0),
+            "retail_golden_covered": int(golden_count),
+            "viblivion_covered": int(vib_count),
+            "ledger_counts": ledger_counts,
+            "job_counts": job_counts,
+            "recent_runs": self.list_runs(limit=12),
+            "triage_inbox": (
+                self.list_ledger(status="REGRESSION") + self.list_ledger(status="NEW_DIFF")
+            )[:25],
+            "latest_doctor": self.latest_doctor_snapshot(),
+        }

@@ -1,0 +1,328 @@
+# Wave 3 Underwater, Stealth Archery, Shader & Mounted Transition: first-person (R 0x13) in TestRangedDungeon (StandardLight5Master 000a9829 wall/NPC hair close-ups, 3P orbit, Sneak 0x1D WeapElvenBow 000229bf + Arrow5Elven 000229c0 / EncArrow8DaedricFireDamage 0004bf0d sneak attacks & bow zoom), ICTalosBridge03 (midday ICBridge01 stonework, WeapGlassBow 00035e7a water arrows, deep dive over bed Z=-768 with tgm OFF for breath depletion & drowning ticks + full resurface), and WeyeExterior shoreline HorsePCBayBravil (0004e28f) beach-to-lake swim, turn, jump, 3P orbit & dismount.
+# shot: before_wave3_underwater_stealth_mounted @800
+# r phase1_test_ranged_dungeon @810
+# shot: shader_ayleid_stonework_lit @2012
+# shot: shader_npc_hair_closeup @2056
+# shot: camera_third_person_view @2078
+# shot: shader_3p_orbit_hair @2120
+# shot: sneak_bow_ready @2518
+# shot: sneak_bow_zoom_drawn @2580
+# shot: sneak_attack_elven_hit @2608
+# shot: sneak_attack_quiver_switched @2886
+# r phase2_talos_bridge_and_drowning @2926
+# shot: shader_imperial_bridge_stonework @3955
+# shot: arrow_flight_over_lake @4095
+# shot: arrow_water_impact @4296
+# shot: water_surface_before_dive @4767
+# shot: underwater_dive_depth @4852
+# shot: underwater_breath_depleting @5077
+# shot: underwater_drowning_damage @5259
+# shot: water_surfaced_recovery @5492
+# r phase3_shore_horse_transition @5663
+# shot: before_horse_mount @6369
+# shot: horse_shoreline_mounted @6449
+# shot: horse_water_edge_wade @6524
+# shot: horse_swimming_lake @6599
+# shot: horse_shore_emerged @6786
+# shot: horse_shore_jump @6802
+# shot: horse_third_person_view @6852
+# shot: horse_3p_orbit @6894
+# shot: end_wave3_underwater_stealth_mounted @7012
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+832 text coc TestRangedDungeon
+882 key_down 0x1C
+885 key_up 0x1C
+1095 key_down 0x29
+1099 key_up 0x29
+1117 text tgm
+1131 key_down 0x1C
+1134 key_up 0x1C
+1142 text player.setav sneak 100
+1194 key_down 0x1C
+1197 key_up 0x1C
+1205 text player.setav marksman 75
+1261 key_down 0x1C
+1264 key_up 0x1C
+1272 text player.cast 000a9829 player
+1334 key_down 0x1C
+1337 key_up 0x1C
+1345 text player.additem 000229bf 1
+1403 key_down 0x1C
+1406 key_up 0x1C
+1414 text player.additem 000229c0 30
+1474 key_down 0x1C
+1477 key_up 0x1C
+1485 text player.additem 0004bf0d 20
+1545 key_down 0x1C
+1548 key_up 0x1C
+1556 text player.equipitem 000229bf 1
+1618 key_down 0x1C
+1621 key_up 0x1C
+1629 text player.equipitem 000229c0 1
+1691 key_down 0x1C
+1694 key_up 0x1C
+1702 text player.SetPos X -7740
+1752 key_down 0x1C
+1755 key_up 0x1C
+1763 text player.SetPos Y 5360
+1811 key_down 0x1C
+1814 key_up 0x1C
+1822 text player.SetPos Z 20800
+1872 key_down 0x1C
+1875 key_up 0x1C
+1883 text player.SetAngle Z 90
+1931 key_down 0x1C
+1934 key_up 0x1C
+1942 key_down 0x29
+1946 key_up 0x29
+1972 key_down 0x11
+1998 key_up 0x11
+2012 face 0002706b
+2020 key_down 0x11
+2030 key_up 0x11
+2034 face 0002706b
+2056 key_down 0x13
+2060 key_up 0x13
+2078 key_down 0x13
+2084 mouse_move 200 10
+2092 mouse_move 200 10
+2100 mouse_move 200 10
+2120 key_up 0x13
+2132 key_down 0x13
+2136 key_up 0x13
+2152 key_down 0x29
+2156 key_up 0x29
+2174 text player.DispelAllSpells
+2226 key_down 0x1C
+2229 key_up 0x1C
+2237 text player.cast 000a97cd player
+2299 key_down 0x1C
+2302 key_up 0x1C
+2310 text player.SetPos X -7720
+2360 key_down 0x1C
+2363 key_up 0x1C
+2371 text player.SetPos Y 4860
+2419 key_down 0x1C
+2422 key_up 0x1C
+2430 key_down 0x29
+2434 key_up 0x29
+2460 key_down 0x1D
+2464 key_up 0x1D
+2468 key_down 0x21
+2472 key_up 0x21
+2506 face 0002706b
+2512 mouse_move 0 8
+2518 mouse_button 0 down
+2554 mouse_button 1 down
+2580 mouse_button 1 up
+2584 mouse_button 0 up
+2608 key_down 0x29
+2612 key_up 0x29
+2630 text player.equipitem 0004bf0d 1
+2692 key_down 0x1C
+2695 key_up 0x1C
+2703 text player.SetPos X -8600
+2753 key_down 0x1C
+2756 key_up 0x1C
+2764 key_down 0x29
+2768 key_up 0x29
+2794 face 0002706a
+2802 mouse_button 0 down
+2860 mouse_button 0 up
+2886 mouse_move 0 -8
+2892 key_down 0x21
+2896 key_up 0x21
+2900 key_down 0x1D
+2904 key_up 0x1D
+2926 key_down 0x29
+2930 key_up 0x29
+2948 text coc ICTalosBridge03
+2994 key_down 0x1C
+2997 key_up 0x1C
+3227 key_down 0x29
+3231 key_up 0x29
+3249 text set gamehour to 13
+3293 key_down 0x1C
+3296 key_up 0x1C
+3304 text player.DispelAllSpells
+3356 key_down 0x1C
+3359 key_up 0x1C
+3367 text player.additem 00035e7a 1
+3425 key_down 0x1C
+3428 key_up 0x1C
+3436 text player.additem 00022be1 20
+3496 key_down 0x1C
+3499 key_up 0x1C
+3507 text player.additem 0004bf11 10
+3567 key_down 0x1C
+3570 key_up 0x1C
+3578 text player.equipitem 00035e7a 1
+3640 key_down 0x1C
+3643 key_up 0x1C
+3651 text player.equipitem 00022be1 1
+3713 key_down 0x1C
+3716 key_up 0x1C
+3724 text player.SetPos X 4580
+3772 key_down 0x1C
+3775 key_up 0x1C
+3783 text player.SetPos Y 63265
+3833 key_down 0x1C
+3836 key_up 0x1C
+3844 text player.SetPos Z 1032
+3892 key_down 0x1C
+3895 key_up 0x1C
+3903 key_down 0x29
+3907 key_up 0x29
+3933 face 0006857b
+3955 mouse_move -150 0
+3961 mouse_move -150 0
+3967 mouse_move -150 0
+3973 mouse_move -150 0
+3979 mouse_move -150 0
+3985 mouse_move 0 110
+3991 key_down 0x21
+3995 key_up 0x21
+4027 mouse_button 0 down
+4081 mouse_button 0 up
+4095 key_down 0x29
+4099 key_up 0x29
+4117 text player.equipitem 0004bf11 1
+4179 key_down 0x1C
+4182 key_up 0x1C
+4190 key_down 0x29
+4194 key_up 0x29
+4218 mouse_move 0 130
+4224 mouse_button 0 down
+4278 mouse_button 0 up
+4296 key_down 0x21
+4300 key_up 0x21
+4304 mouse_move 0 -240
+4312 key_down 0x29
+4316 key_up 0x29
+4334 text player.setav endurance 10
+4392 key_down 0x1C
+4395 key_up 0x1C
+4403 text player.setav health 2000
+4459 key_down 0x1C
+4462 key_up 0x1C
+4470 text player.ResetHealth
+4514 key_down 0x1C
+4517 key_up 0x1C
+4525 text tgm
+4539 key_down 0x1C
+4542 key_up 0x1C
+4550 text player.SetPos X 5120
+4598 key_down 0x1C
+4601 key_up 0x1C
+4609 text player.SetPos Y 62200
+4659 key_down 0x1C
+4662 key_up 0x1C
+4670 text player.SetPos Z -20
+4716 key_down 0x1C
+4719 key_up 0x1C
+4727 key_down 0x29
+4731 key_up 0x29
+4767 mouse_move 0 180
+4772 mouse_move 0 180
+4777 key_down 0x11
+4852 key_down 0x2A
+4887 key_up 0x2A
+4887 key_up 0x11
+5057 mouse_move 110 0
+5237 mouse_move -110 0
+5259 mouse_move 0 -240
+5264 mouse_move 0 -240
+5269 key_down 0x11
+5269 key_down 0x12
+5464 key_up 0x12
+5464 key_up 0x11
+5464 mouse_move 0 140
+5492 key_down 0x29
+5496 key_up 0x29
+5514 text tgm
+5528 key_down 0x1C
+5531 key_up 0x1C
+5539 text player.setav endurance 50
+5597 key_down 0x1C
+5600 key_up 0x1C
+5608 text player.ResetHealth
+5652 key_down 0x1C
+5655 key_up 0x1C
+5663 text coc WeyeExterior
+5703 key_down 0x1C
+5706 key_up 0x1C
+5916 key_down 0x29
+5920 key_up 0x29
+5938 text player.SetPos X 3456
+5986 key_down 0x1C
+5989 key_up 0x1C
+5997 text player.SetPos Y 62850
+6047 key_down 0x1C
+6050 key_up 0x1C
+6058 text player.SetPos Z 220
+6104 key_down 0x1C
+6107 key_up 0x1C
+6115 text prid 0004e28f
+6149 key_down 0x1C
+6152 key_up 0x1C
+6160 text enable
+6180 key_down 0x1C
+6183 key_up 0x1C
+6191 text moveto player 110 0 0
+6241 key_down 0x1C
+6244 key_up 0x1C
+6252 text SetAngle Z 90
+6286 key_down 0x1C
+6289 key_up 0x1C
+6297 key_down 0x29
+6301 key_up 0x29
+6341 face 0004e28f
+6349 key_down 0x11
+6359 key_up 0x11
+6363 face 0004e28f
+6369 key_down 0x39
+6373 key_up 0x39
+6449 key_down 0x11
+6599 key_up 0x11
+6607 mouse_move -120 0
+6611 mouse_move -120 0
+6615 mouse_move -120 0
+6619 mouse_move -120 0
+6623 mouse_move -120 0
+6627 mouse_move -120 0
+6631 mouse_move -120 0
+6635 mouse_move -120 0
+6639 mouse_move -120 0
+6643 mouse_move -120 0
+6647 mouse_move -120 0
+6651 mouse_move -120 0
+6661 key_down 0x11
+6786 key_down 0x12
+6790 key_up 0x12
+6816 key_up 0x11
+6830 key_down 0x13
+6834 key_up 0x13
+6852 key_down 0x13
+6858 mouse_move 200 10
+6866 mouse_move 200 10
+6874 mouse_move 200 10
+6894 key_up 0x13
+6906 key_down 0x13
+6910 key_up 0x13
+6926 key_down 0x39
+6930 key_up 0x39

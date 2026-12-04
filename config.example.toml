@@ -1,0 +1,13 @@
+# Example configuration for viblivion-qa.
+# Copy to config.toml (git-ignored) and adjust paths for your machine.
+# Environment variables VIBQA_CONFIG (config path) and VIBQA_HOME (artifacts root) override these.
+
+viblivion_repo = "C:\\Users\\mschon\\repos\\viblivion"
+oblivion_host_repo = "C:\\Users\\mschon\\repos\\oblivion-host"
+game_dir = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Oblivion"
+retail_exe = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Oblivion\\Oblivion.exe"
+standins_dir = "C:\\Users\\mschon\\repos\\oblivion-host\\tools\\standins\\out"
+artifacts_root = "E:\\ViblivionQA"
+
+web_host = "0.0.0.0"
+web_port = 8770

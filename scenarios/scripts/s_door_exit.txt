@@ -1,0 +1,30 @@
+# s_door_exit: the player starts in the Weye house; first person (R), turn 5 x -300 toward the door ("Door to Weye" under the crosshair at frame ~1000), F lowers the fists, Space activates the door = a loading-door cell change (Weye 000313B2 -> WeyeExterior 00007BC4, gameplay again from frame 1150); walk W through the gate outside the house (frames 1200-1270), turn LEFT (2 x -375, about 86 degrees), walk W down the road for 200 frames (1350-1550), stop. Tests that a door area transition and walking through the world work. Shots: inside, the door in the crosshair, the loading, the arrival, past the gate, after the turn, along the road, stopped.
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 mouse_move -300 0
+840 mouse_move -300 0
+880 mouse_move -300 0
+920 mouse_move -300 0
+960 mouse_move -300 0
+1000 key_down 0x21
+1004 key_up 0x21
+1040 key_down 0x39
+1044 key_up 0x39
+1200 key_down 0x11
+1270 key_up 0x11
+1290 mouse_move -375 0
+1310 mouse_move -375 0
+1350 key_down 0x11
+1550 key_up 0x11

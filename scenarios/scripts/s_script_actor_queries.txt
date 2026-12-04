@@ -1,0 +1,727 @@
+# Script & actor queries scenario: coc WeyeExterior, spell-failure check, 25+ unhit spells, Bandit/MudCrab/SpiderDaedra spawns, unhit enchanted staves (Unholy Terror/Legion/Banishment/Vulnerability/Submission/Pacification/Discord) & Steel Bow/elemental arrows, Torch & Iron Shield, and disjoint unhit script/actor query & state commands (no GetAlarmed/SetOpenState), end mode=1.
+# shot: before_script_actor_queries @800
+# shot: targets_spawned_weye @2036
+# shot: chameleon_detect_starlight @3774
+# shot: staff_unholy_terror @6822
+# shot: after_elemental_arrows @9500
+# shot: torch_and_shield_equipped @9852
+# shot: end @16258
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+834 text coc WeyeExterior
+876 key_down 0x1C
+879 key_up 0x1C
+1303 key_down 0x29
+1307 key_up 0x29
+1327 text player.addspell 000a97c0
+1385 key_down 0x1C
+1388 key_up 0x1C
+1396 text player.cast 000a97c0 player
+1460 key_down 0x1C
+1463 key_up 0x1C
+1471 text SelectPlayerSpell 000a97c0
+1533 key_down 0x1C
+1536 key_up 0x1C
+1544 key_down 0x29
+1548 key_up 0x29
+1568 key_down 0x2E
+1572 key_up 0x2E
+1596 key_down 0x29
+1600 key_up 0x29
+1620 text tgm
+1636 key_down 0x1C
+1639 key_up 0x1C
+1649 text player.modav strength 500
+1709 key_down 0x1C
+1712 key_up 0x1C
+1720 text player.placeatme 00069ad1 1 240 0
+1796 key_down 0x1C
+1799 key_up 0x1C
+1809 text player.placeatme 000bb9db 1 160 0
+1885 key_down 0x1C
+1888 key_up 0x1C
+1898 text player.placeatme 0009db09 1 300 0
+1974 key_down 0x1C
+1977 key_up 0x1C
+1987 key_down 0x29
+1991 key_up 0x29
+2036 key_down 0x29
+2040 key_up 0x29
+2060 text player.addspell 000a97dc
+2118 key_down 0x1C
+2121 key_up 0x1C
+2129 text player.cast 000a97dc player
+2193 key_down 0x1C
+2196 key_up 0x1C
+2206 text player.addspell 000a9825
+2264 key_down 0x1C
+2267 key_up 0x1C
+2275 text player.cast 000a9825 player
+2339 key_down 0x1C
+2342 key_up 0x1C
+2352 key_down 0x29
+2356 key_up 0x29
+2394 key_down 0x29
+2398 key_up 0x29
+2418 text player.addspell 000a9819
+2476 key_down 0x1C
+2479 key_up 0x1C
+2487 text player.cast 000a9819 player
+2551 key_down 0x1C
+2554 key_up 0x1C
+2564 text player.addspell 000a97ba
+2622 key_down 0x1C
+2625 key_up 0x1C
+2633 text player.cast 000a97ba player
+2697 key_down 0x1C
+2700 key_up 0x1C
+2710 text player.addspell 000aa068
+2768 key_down 0x1C
+2771 key_up 0x1C
+2779 text player.cast 000aa068 player
+2843 key_down 0x1C
+2846 key_up 0x1C
+2856 text player.addspell 00027442
+2914 key_down 0x1C
+2917 key_up 0x1C
+2925 text player.cast 00027442 player
+2989 key_down 0x1C
+2992 key_up 0x1C
+3002 text player.addspell 000a97c1
+3060 key_down 0x1C
+3063 key_up 0x1C
+3071 text player.cast 000a97c1 player
+3135 key_down 0x1C
+3138 key_up 0x1C
+3148 text player.addspell 0003c3ef
+3206 key_down 0x1C
+3209 key_up 0x1C
+3217 text player.cast 0003c3ef player
+3281 key_down 0x1C
+3284 key_up 0x1C
+3294 text player.addspell 000a97fe
+3352 key_down 0x1C
+3355 key_up 0x1C
+3363 text player.cast 000a97fe player
+3427 key_down 0x1C
+3430 key_up 0x1C
+3440 text player.addspell 000a97be
+3498 key_down 0x1C
+3501 key_up 0x1C
+3509 text player.cast 000a97be player
+3573 key_down 0x1C
+3576 key_up 0x1C
+3586 text player.addspell 000a97cb
+3644 key_down 0x1C
+3647 key_up 0x1C
+3655 text player.cast 000a97cb player
+3719 key_down 0x1C
+3722 key_up 0x1C
+3732 key_down 0x29
+3736 key_up 0x29
+3774 key_down 0x29
+3778 key_up 0x29
+3798 text player.addspell 000a982f
+3856 key_down 0x1C
+3859 key_up 0x1C
+3867 text player.cast 000a982f player
+3931 key_down 0x1C
+3934 key_up 0x1C
+3944 text player.addspell 000aa071
+4002 key_down 0x1C
+4005 key_up 0x1C
+4013 text player.cast 000aa071 player
+4077 key_down 0x1C
+4080 key_up 0x1C
+4090 text player.addspell 000aa064
+4148 key_down 0x1C
+4151 key_up 0x1C
+4159 text player.cast 000aa064 player
+4223 key_down 0x1C
+4226 key_up 0x1C
+4236 text player.addspell 000aa04f
+4294 key_down 0x1C
+4297 key_up 0x1C
+4305 text player.cast 000aa04f player
+4369 key_down 0x1C
+4372 key_up 0x1C
+4382 text player.addspell 000aa039
+4440 key_down 0x1C
+4443 key_up 0x1C
+4451 text player.cast 000aa039 player
+4515 key_down 0x1C
+4518 key_up 0x1C
+4528 text player.addspell 000a9367
+4586 key_down 0x1C
+4589 key_up 0x1C
+4597 text player.cast 000a9367 player
+4661 key_down 0x1C
+4664 key_up 0x1C
+4674 text player.addspell 000a9838
+4732 key_down 0x1C
+4735 key_up 0x1C
+4743 text player.cast 000a9838 player
+4807 key_down 0x1C
+4810 key_up 0x1C
+4820 text player.addspell 0008d1e9
+4878 key_down 0x1C
+4881 key_up 0x1C
+4889 text player.cast 0008d1e9 player
+4953 key_down 0x1C
+4956 key_up 0x1C
+4966 text player.addspell 0003c3f5
+5024 key_down 0x1C
+5027 key_up 0x1C
+5035 text player.cast 0003c3f5 player
+5099 key_down 0x1C
+5102 key_up 0x1C
+5112 text player.addspell 000a97cf
+5170 key_down 0x1C
+5173 key_up 0x1C
+5181 text player.cast 000a97cf player
+5245 key_down 0x1C
+5248 key_up 0x1C
+5258 text player.addspell 000a97ff
+5316 key_down 0x1C
+5319 key_up 0x1C
+5327 text player.cast 000a97ff player
+5391 key_down 0x1C
+5394 key_up 0x1C
+5404 key_down 0x29
+5408 key_up 0x29
+5446 key_down 0x29
+5450 key_up 0x29
+5470 text player.addspell 000a97c7
+5528 key_down 0x1C
+5531 key_up 0x1C
+5539 text player.cast 000a97c7 player
+5603 key_down 0x1C
+5606 key_up 0x1C
+5616 text player.addspell 0005dcc6
+5674 key_down 0x1C
+5677 key_up 0x1C
+5685 text player.cast 0005dcc6 player
+5749 key_down 0x1C
+5752 key_up 0x1C
+5762 text player.addspell 0003c403
+5820 key_down 0x1C
+5823 key_up 0x1C
+5831 text player.cast 0003c403 player
+5895 key_down 0x1C
+5898 key_up 0x1C
+5908 text player.addspell 000a981f
+5966 key_down 0x1C
+5969 key_up 0x1C
+5977 text player.cast 000a981f player
+6041 key_down 0x1C
+6044 key_up 0x1C
+6054 text player.addspell 0005dcc5
+6112 key_down 0x1C
+6115 key_up 0x1C
+6123 text player.cast 0005dcc5 player
+6187 key_down 0x1C
+6190 key_up 0x1C
+6200 text player.addspell 000a982a
+6258 key_down 0x1C
+6261 key_up 0x1C
+6269 text player.cast 000a982a player
+6333 key_down 0x1C
+6336 key_up 0x1C
+6346 text player.addspell 0004a98b
+6404 key_down 0x1C
+6407 key_up 0x1C
+6415 text player.cast 0004a98b player
+6479 key_down 0x1C
+6482 key_up 0x1C
+6492 text player.DispelAllSpells
+6546 key_down 0x1C
+6549 key_up 0x1C
+6559 key_down 0x29
+6563 key_up 0x29
+6598 key_down 0x29
+6602 key_up 0x29
+6622 text player.additem 00056e50 1
+6682 key_down 0x1C
+6685 key_up 0x1C
+6693 text player.equipitem 00056e50
+6753 key_down 0x1C
+6756 key_up 0x1C
+6766 key_down 0x29
+6770 key_up 0x29
+6800 mouse_button 0 down
+6806 mouse_button 0 up
+6822 key_down 0x29
+6826 key_up 0x29
+6846 text player.additem 000914d2 1
+6906 key_down 0x1C
+6909 key_up 0x1C
+6917 text player.equipitem 000914d2
+6977 key_down 0x1C
+6980 key_up 0x1C
+6990 key_down 0x29
+6994 key_up 0x29
+7024 mouse_button 0 down
+7030 mouse_button 0 up
+7046 key_down 0x29
+7050 key_up 0x29
+7070 text player.additem 000914cf 1
+7130 key_down 0x1C
+7133 key_up 0x1C
+7141 text player.equipitem 000914cf
+7201 key_down 0x1C
+7204 key_up 0x1C
+7214 key_down 0x29
+7218 key_up 0x29
+7248 mouse_button 0 down
+7254 mouse_button 0 up
+7270 key_down 0x29
+7274 key_up 0x29
+7294 text player.additem 000914cc 1
+7354 key_down 0x1C
+7357 key_up 0x1C
+7365 text player.equipitem 000914cc
+7425 key_down 0x1C
+7428 key_up 0x1C
+7438 key_down 0x29
+7442 key_up 0x29
+7472 mouse_button 0 down
+7478 mouse_button 0 up
+7494 key_down 0x29
+7498 key_up 0x29
+7518 text player.additem 000914cb 1
+7578 key_down 0x1C
+7581 key_up 0x1C
+7589 text player.equipitem 000914cb
+7649 key_down 0x1C
+7652 key_up 0x1C
+7662 key_down 0x29
+7666 key_up 0x29
+7696 mouse_button 0 down
+7702 mouse_button 0 up
+7718 key_down 0x29
+7722 key_up 0x29
+7742 text player.additem 000914c9 1
+7802 key_down 0x1C
+7805 key_up 0x1C
+7813 text player.equipitem 000914c9
+7873 key_down 0x1C
+7876 key_up 0x1C
+7886 key_down 0x29
+7890 key_up 0x29
+7920 mouse_button 0 down
+7926 mouse_button 0 up
+7942 key_down 0x29
+7946 key_up 0x29
+7966 text player.additem 000914cd 1
+8026 key_down 0x1C
+8029 key_up 0x1C
+8037 text player.equipitem 000914cd
+8097 key_down 0x1C
+8100 key_up 0x1C
+8110 key_down 0x29
+8114 key_up 0x29
+8144 mouse_button 0 down
+8150 mouse_button 0 up
+8166 key_down 0x29
+8170 key_up 0x29
+8190 text player.additem 0004a24e 1
+8250 key_down 0x1C
+8253 key_up 0x1C
+8261 text player.equipitem 0004a24e
+8321 key_down 0x1C
+8324 key_up 0x1C
+8334 key_down 0x29
+8338 key_up 0x29
+8368 mouse_button 0 down
+8374 mouse_button 0 up
+8390 key_down 0x29
+8394 key_up 0x29
+8414 text player.additem 000228f0 1
+8474 key_down 0x1C
+8477 key_up 0x1C
+8485 text player.equipitem 000228f0
+8545 key_down 0x1C
+8548 key_up 0x1C
+8558 key_down 0x29
+8562 key_up 0x29
+8592 mouse_button 0 down
+8598 mouse_button 0 up
+8614 key_down 0x29
+8618 key_up 0x29
+8638 text player.additem 000733d9 1
+8698 key_down 0x1C
+8701 key_up 0x1C
+8709 text player.equipitem 000733d9
+8769 key_down 0x1C
+8772 key_up 0x1C
+8780 text player.additem 000cd542 20
+8842 key_down 0x1C
+8845 key_up 0x1C
+8853 text player.equipitem 000cd542
+8913 key_down 0x1C
+8916 key_up 0x1C
+8924 key_down 0x29
+8928 key_up 0x29
+8956 mouse_button 0 down
+8984 mouse_button 0 up
+9004 key_down 0x29
+9008 key_up 0x29
+9028 text player.additem 000cd545 20
+9090 key_down 0x1C
+9093 key_up 0x1C
+9101 text player.equipitem 000cd545
+9161 key_down 0x1C
+9164 key_up 0x1C
+9172 key_down 0x29
+9176 key_up 0x29
+9204 mouse_button 0 down
+9232 mouse_button 0 up
+9252 key_down 0x29
+9256 key_up 0x29
+9276 text player.additem 00008a4e 20
+9338 key_down 0x1C
+9341 key_up 0x1C
+9349 text player.equipitem 00008a4e
+9409 key_down 0x1C
+9412 key_up 0x1C
+9420 key_down 0x29
+9424 key_up 0x29
+9452 mouse_button 0 down
+9480 mouse_button 0 up
+9500 key_down 0x29
+9504 key_up 0x29
+9524 text player.additem 0002cf9f 1
+9584 key_down 0x1C
+9587 key_up 0x1C
+9595 text player.equipitem 0002cf9f
+9655 key_down 0x1C
+9658 key_up 0x1C
+9666 text player.additem 000352c1 1
+9726 key_down 0x1C
+9729 key_up 0x1C
+9737 text player.equipitem 000352c1
+9797 key_down 0x1C
+9800 key_up 0x1C
+9808 key_down 0x29
+9812 key_up 0x29
+9852 key_down 0x29
+9856 key_up 0x29
+9876 text player.GetPos x
+9916 key_down 0x1C
+9919 key_up 0x1C
+9927 text player.GetAngle z
+9971 key_down 0x1C
+9974 key_up 0x1C
+9982 text player.SetAngle z 45
+10032 key_down 0x1C
+10035 key_up 0x1C
+10043 text player.GetStartingPos x
+10099 key_down 0x1C
+10102 key_up 0x1C
+10110 text player.GetStartingAngle z
+10170 key_down 0x1C
+10173 key_up 0x1C
+10181 text player.SetAtStart
+10225 key_down 0x1C
+10228 key_up 0x1C
+10236 text player.LoopGroup idle 1 0
+10296 key_down 0x1C
+10299 key_up 0x1C
+10307 text player.SkipAnim
+10347 key_down 0x1C
+10350 key_up 0x1C
+10358 text player.StartCombat
+10404 key_down 0x1C
+10407 key_up 0x1C
+10415 text player.StopCombat
+10459 key_down 0x1C
+10462 key_up 0x1C
+10470 text player.GetScale
+10510 key_down 0x1C
+10513 key_up 0x1C
+10521 text player.GetLineOfSight player
+10587 key_down 0x1C
+10590 key_up 0x1C
+10598 text player.GetDisease
+10642 key_down 0x1C
+10645 key_up 0x1C
+10653 text player.GetVampire
+10697 key_down 0x1C
+10700 key_up 0x1C
+10708 text player.GetClothingValue
+10764 key_down 0x1C
+10767 key_up 0x1C
+10775 text player.SameFaction player
+10835 key_down 0x1C
+10838 key_up 0x1C
+10846 text player.SameFactionAsPC
+10900 key_down 0x1C
+10903 key_up 0x1C
+10911 text player.SameRaceAsPC
+10959 key_down 0x1C
+10962 key_up 0x1C
+10970 text player.SameSexAsPC
+11016 key_down 0x1C
+11019 key_up 0x1C
+11027 text GetPCIsSex Male
+11067 key_down 0x1C
+11070 key_up 0x1C
+11078 text player.GetIsSex Male
+11128 key_down 0x1C
+11131 key_up 0x1C
+11139 text player.GetIsID 00000007
+11195 key_down 0x1C
+11198 key_up 0x1C
+11206 text player.GetIsCreature
+11256 key_down 0x1C
+11259 key_up 0x1C
+11267 text player.GetGold
+11305 key_down 0x1C
+11308 key_up 0x1C
+11316 text player.GetLockLevel
+11364 key_down 0x1C
+11367 key_up 0x1C
+11375 text GetGlobalValue GameYear
+11431 key_down 0x1C
+11434 key_up 0x1C
+11442 text player.GetDisposition player
+11508 key_down 0x1C
+11511 key_up 0x1C
+11519 text player.ModDisposition player 1
+11589 key_down 0x1C
+11592 key_up 0x1C
+11600 text GetRandomPercent
+11642 key_down 0x1C
+11645 key_up 0x1C
+11653 text AddTopic GREETING
+11697 key_down 0x1C
+11700 key_up 0x1C
+11708 text player.Look player
+11754 key_down 0x1C
+11757 key_up 0x1C
+11765 text player.StopLook
+11805 key_down 0x1C
+11808 key_up 0x1C
+11816 text player.Yield
+11850 key_down 0x1C
+11853 key_up 0x1C
+11861 text DisablePlayerControls
+11913 key_down 0x1C
+11916 key_up 0x1C
+11924 text GetPlayerControlsDisabled
+11984 key_down 0x1C
+11987 key_up 0x1C
+11995 text EnablePlayerControls
+12045 key_down 0x1C
+12048 key_up 0x1C
+12056 text player.PickIdle
+12096 key_down 0x1C
+12099 key_up 0x1C
+12107 text player.IsWeaponOut
+12153 key_down 0x1C
+12156 key_up 0x1C
+12164 text player.IsTorchOut
+12208 key_down 0x1C
+12211 key_up 0x1C
+12219 text player.IsShieldOut
+12265 key_down 0x1C
+12268 key_up 0x1C
+12276 text player.IsYielding
+12320 key_down 0x1C
+12323 key_up 0x1C
+12331 text player.IsActionRef player
+12391 key_down 0x1C
+12394 key_up 0x1C
+12402 text player.IsFacingUp
+12446 key_down 0x1C
+12449 key_up 0x1C
+12457 text player.IsWaiting
+12499 key_down 0x1C
+12502 key_up 0x1C
+12510 text player.IsIdlePlaying
+12560 key_down 0x1C
+12563 key_up 0x1C
+12571 text player.IsTalking
+12613 key_down 0x1C
+12616 key_up 0x1C
+12624 text player.IsRunning
+12666 key_down 0x1C
+12669 key_up 0x1C
+12677 text player.IsLeftUp
+12717 key_down 0x1C
+12720 key_up 0x1C
+12728 text player.IsSwimming
+12772 key_down 0x1C
+12775 key_up 0x1C
+12783 text player.IsActorUsingATorch
+12843 key_down 0x1C
+12846 key_up 0x1C
+12854 text player.UnLock
+12890 key_down 0x1C
+12893 key_up 0x1C
+12901 text player.PayFine
+12939 key_down 0x1C
+12942 key_up 0x1C
+12950 text player.PayFineThief
+12998 key_down 0x1C
+13001 key_up 0x1C
+13009 text player.RemoveScriptPackage
+13071 key_down 0x1C
+13074 key_up 0x1C
+13082 text player.SetSize 1.0
+13128 key_down 0x1C
+13131 key_up 0x1C
+13139 text WakeUpPC 0
+13169 key_down 0x1C
+13172 key_up 0x1C
+13180 text GetPCSleepHours
+13220 key_down 0x1C
+13223 key_up 0x1C
+13231 text SetPCSleepHours 0
+13275 key_down 0x1C
+13278 key_up 0x1C
+13286 text GetAmountSoldStolen
+13334 key_down 0x1C
+13337 key_up 0x1C
+13345 text ModAmountSoldStolen 0
+13397 key_down 0x1C
+13400 key_up 0x1C
+13408 text player.GetActionRef
+13456 key_down 0x1C
+13459 key_up 0x1C
+13467 text player.GetContainer
+13515 key_down 0x1C
+13518 key_up 0x1C
+13526 text player.GetForceRun
+13572 key_down 0x1C
+13575 key_up 0x1C
+13583 text player.GetForceSneak
+13633 key_down 0x1C
+13636 key_up 0x1C
+13644 text GetPersuasionNumber
+13692 key_down 0x1C
+13695 key_up 0x1C
+13703 text GetTotalPersuasionNumber
+13761 key_down 0x1C
+13764 key_up 0x1C
+13772 text player.VampireFeed player
+13832 key_down 0x1C
+13835 key_up 0x1C
+13843 text player.SetClass Acrobat
+13899 key_down 0x1C
+13902 key_up 0x1C
+13910 text player.ForceFlee player 0
+13970 key_down 0x1C
+13973 key_up 0x1C
+13981 text player.ForceTakeCover player 5
+14051 key_down 0x1C
+14054 key_up 0x1C
+14062 text player.StopCombatAlarmOnActor
+14130 key_down 0x1C
+14133 key_up 0x1C
+14141 text GetUsedItemLevel
+14183 key_down 0x1C
+14186 key_up 0x1C
+14194 text GetUsedItemActivate
+14242 key_down 0x1C
+14245 key_up 0x1C
+14253 text player.SetActorFullName "Probe"
+14325 key_down 0x1C
+14328 key_up 0x1C
+14336 text player.ToggleActorsAI
+14388 key_down 0x1C
+14391 key_up 0x1C
+14399 text player.ToggleActorsAI
+14451 key_down 0x1C
+14454 key_up 0x1C
+14462 text IsXBox
+14484 key_down 0x1C
+14487 key_up 0x1C
+14495 text GetIdleDoneOnce
+14535 key_down 0x1C
+14538 key_up 0x1C
+14546 text WhichServiceMenu
+14588 key_down 0x1C
+14591 key_up 0x1C
+14599 text RefreshTopicList
+14641 key_down 0x1C
+14644 key_up 0x1C
+14652 text IsTurnArrest
+14686 key_down 0x1C
+14689 key_up 0x1C
+14697 text player.DuplicateAllItems player 0
+14773 key_down 0x1C
+14776 key_up 0x1C
+14784 text player.DuplicateNPCStats player
+14856 key_down 0x1C
+14859 key_up 0x1C
+14867 text player.CreateFullActorCopy
+14929 key_down 0x1C
+14932 key_up 0x1C
+14940 text player.DeleteFullActorCopy
+15002 key_down 0x1C
+15005 key_up 0x1C
+15013 text player.SendTrespassAlarm player
+15085 key_down 0x1C
+15088 key_up 0x1C
+15096 text IsPlayerMovingIntoNewSpace
+15158 key_down 0x1C
+15161 key_up 0x1C
+15169 text GetPlayerHasLastRiddenHorse
+15233 key_down 0x1C
+15236 key_up 0x1C
+15244 text player.PushActorAway player 10
+15314 key_down 0x1C
+15317 key_up 0x1C
+15325 text player.ClearOwnership
+15377 key_down 0x1C
+15380 key_up 0x1C
+15388 text psb
+15404 key_down 0x1C
+15407 key_up 0x1C
+15415 text HairTint 200 100 50
+15463 key_down 0x1C
+15466 key_up 0x1C
+15474 text player.Say GREETING
+15522 key_down 0x1C
+15525 key_up 0x1C
+15533 text player.SayTo player GREETING
+15599 key_down 0x1C
+15602 key_up 0x1C
+15610 text ModPCFame 1
+15642 key_down 0x1C
+15645 key_up 0x1C
+15653 text GetPCFame
+15681 key_down 0x1C
+15684 key_up 0x1C
+15692 text player.setav strength 255
+15752 key_down 0x1C
+15755 key_up 0x1C
+15763 text player.modav strength 500
+15823 key_down 0x1C
+15826 key_up 0x1C
+15834 text player.UnequipItem 0002cf9f
+15898 key_down 0x1C
+15901 key_up 0x1C
+15909 text player.UnequipItem 000352c1
+15973 key_down 0x1C
+15976 key_up 0x1C
+15984 key_down 0x29
+15988 key_up 0x29
+16128 key_down 0x11
+16218 key_up 0x11
+16233 mouse_move 110 0

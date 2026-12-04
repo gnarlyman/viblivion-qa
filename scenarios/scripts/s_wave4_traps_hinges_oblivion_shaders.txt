@@ -1,0 +1,256 @@
+# Wave 4 Traps, Hinges, Oblivion Citadel, Combat Actions & Shaders: first-person (R 0x13) with god mode; drops hinged Blades/Chainmail armor (000ca117/000738d7/000733e0 -> bhkHingeConstraint), visits OblivionMqKvatchCitadelLord (TriggerAreaFireColumn, OblivionMajickaFountain01, KvatchSigilStone), traverses TestTraps pressure plates/tripwires/rotten plank/gas/cave-in traps, battles Goblin Warlord/Black Bear/Minotaur (NiGeomMorpherController + Actor_ProcessAction power attacks & block recoil) with active ImageSpaceGlow/TargetRefractionFire/HitShader passes; ends cleanly in mode=1.
+# shot: before_wave4_traps_hinges @800
+# r phase1_hinged_armor_drops @1696
+# shot: hinged_armor_dropped_weye @2433
+# r phase2_oblivion_citadel @2433
+# shot: oblivion_fire_column @3082
+# shot: oblivion_magicka_fountain @3361
+# shot: oblivion_sigil_stone_room @3503
+# r phase3_testtraps_triggers @3503
+# shot: testtraps_cavein_triggered @4727
+# r phase4_morpher_combat_shaders @4776
+# shot: morpher_creatures_combat_shaders @5883
+# shot: combat_claymore_power_attack @6299
+# shot: end_wave4_traps_hinges @6661
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+830 text tgm
+844 key_down 0x1C
+847 key_up 0x1C
+855 text set gamehour to 14
+899 key_down 0x1C
+902 key_up 0x1C
+910 text player.setcrimegold 0
+960 key_down 0x1C
+963 key_up 0x1C
+971 text player.setav blade 100
+1023 key_down 0x1C
+1026 key_up 0x1C
+1034 text player.setav blunt 100
+1086 key_down 0x1C
+1089 key_up 0x1C
+1097 text player.setav block 100
+1149 key_down 0x1C
+1152 key_up 0x1C
+1160 text player.setav strength 100
+1218 key_down 0x1C
+1221 key_up 0x1C
+1229 text player.setav health 2000
+1285 key_down 0x1C
+1288 key_up 0x1C
+1296 text player.ResetHealth
+1340 key_down 0x1C
+1343 key_up 0x1C
+1351 text player.additem 000ca117 2
+1409 key_down 0x1C
+1412 key_up 0x1C
+1420 text player.additem 000738d7 2
+1478 key_down 0x1C
+1481 key_up 0x1C
+1489 text player.additem 000733e0 2
+1547 key_down 0x1C
+1550 key_up 0x1C
+1558 text player.additem 00045e48 1
+1616 key_down 0x1C
+1619 key_up 0x1C
+1627 text player.additem 00019171 1
+1685 key_down 0x1C
+1688 key_up 0x1C
+1696 text coc WeyeExterior
+1736 key_down 0x1C
+1739 key_up 0x1C
+2143 key_down 0x29
+2147 key_up 0x29
+2165 text player.drop 000ca117 1
+2217 key_down 0x1C
+2220 key_up 0x1C
+2232 text player.drop 000738d7 1
+2284 key_down 0x1C
+2287 key_up 0x1C
+2299 text player.drop 000733e0 1
+2351 key_down 0x1C
+2354 key_up 0x1C
+2366 key_down 0x29
+2370 key_up 0x29
+2433 key_down 0x29
+2437 key_up 0x29
+2455 text coc OblivionMqKvatchCitadelLord
+2525 key_down 0x1C
+2528 key_up 0x1C
+2912 key_down 0x29
+2916 key_up 0x29
+2934 text player.moveto 000cbf90
+2986 key_down 0x1C
+2989 key_up 0x1C
+3053 key_down 0x11
+3078 key_up 0x11
+3082 key_down 0x29
+3086 key_up 0x29
+3104 text player.moveto 00154d01
+3156 key_down 0x1C
+3159 key_up 0x1C
+3188 key_down 0x29
+3192 key_up 0x29
+3210 text prid 00154d01
+3244 key_down 0x1C
+3247 key_up 0x1C
+3255 text Activate player 1
+3297 key_down 0x1C
+3300 key_up 0x1C
+3314 key_down 0x29
+3318 key_up 0x29
+3361 key_down 0x29
+3365 key_up 0x29
+3383 text player.moveto 000554a1
+3435 key_down 0x1C
+3438 key_up 0x1C
+3483 face 00032d44
+3503 key_down 0x29
+3507 key_up 0x29
+3525 text coc TestTraps
+3559 key_down 0x1C
+3562 key_up 0x1C
+3926 key_down 0x29
+3930 key_up 0x29
+3948 text tlb
+3962 key_down 0x1C
+3965 key_up 0x1C
+3975 text player.moveto 000863ae
+4027 key_down 0x1C
+4030 key_up 0x1C
+4052 key_down 0x11
+4066 key_up 0x11
+4082 key_down 0x29
+4086 key_up 0x29
+4104 text player.moveto 0005325e
+4156 key_down 0x1C
+4159 key_up 0x1C
+4181 key_down 0x11
+4195 key_up 0x11
+4211 key_down 0x29
+4215 key_up 0x29
+4233 text player.moveto 00051ac5
+4285 key_down 0x1C
+4288 key_up 0x1C
+4310 key_down 0x11
+4324 key_up 0x11
+4340 key_down 0x29
+4344 key_up 0x29
+4362 text player.moveto 000be41a
+4414 key_down 0x1C
+4417 key_up 0x1C
+4439 key_down 0x11
+4453 key_up 0x11
+4469 key_down 0x29
+4473 key_up 0x29
+4491 text player.moveto 00053260
+4543 key_down 0x1C
+4546 key_up 0x1C
+4568 key_down 0x11
+4582 key_up 0x11
+4598 key_down 0x29
+4602 key_up 0x29
+4620 text player.moveto 00060339
+4672 key_down 0x1C
+4675 key_up 0x1C
+4697 key_down 0x11
+4711 key_up 0x11
+4727 key_down 0x29
+4731 key_up 0x29
+4749 text tlb
+4763 key_down 0x1C
+4766 key_up 0x1C
+4776 text coc WarehouseCreatures
+4828 key_down 0x1C
+4831 key_up 0x1C
+5185 key_down 0x29
+5189 key_up 0x29
+5207 text player.equipitem 00019171
+5265 key_down 0x1C
+5268 key_up 0x1C
+5276 text player.equipitem 000738d7
+5334 key_down 0x1C
+5337 key_up 0x1C
+5345 text SetImageSpaceGlow 1 0.8 0.2 0.2
+5415 key_down 0x1C
+5418 key_up 0x1C
+5426 text SetTargetRefractionFire 0.4 0.3
+5496 key_down 0x1C
+5499 key_up 0x1C
+5507 text TriggerHitShader 0
+5551 key_down 0x1C
+5554 key_up 0x1C
+5562 text player.placeatme 0000ab71 1 95 0
+5634 key_down 0x1C
+5637 key_up 0x1C
+5647 text player.placeatme 000ca002 1 125 0
+5721 key_down 0x1C
+5724 key_up 0x1C
+5734 text player.placeatme 00009d6f 1 155 0
+5808 key_down 0x1C
+5811 key_up 0x1C
+5821 key_down 0x29
+5825 key_up 0x29
+5859 key_down 0x21
+5863 key_up 0x21
+5883 mouse_button 1 down
+5938 mouse_button 1 up
+5948 key_down 0x11
+5950 mouse_button 0 down
+5976 mouse_button 0 up
+5978 key_up 0x11
+5992 key_down 0x1E
+5994 mouse_button 0 down
+6020 mouse_button 0 up
+6022 key_up 0x1E
+6036 key_down 0x20
+6038 mouse_button 0 down
+6064 mouse_button 0 up
+6066 key_up 0x20
+6080 key_down 0x1F
+6082 mouse_button 0 down
+6108 mouse_button 0 up
+6110 key_up 0x1F
+6124 key_down 0x29
+6128 key_up 0x29
+6146 text player.equipitem 00045e48
+6204 key_down 0x1C
+6207 key_up 0x1C
+6217 key_down 0x29
+6221 key_up 0x29
+6255 key_down 0x11
+6257 mouse_button 0 down
+6283 mouse_button 0 up
+6285 key_up 0x11
+6299 key_down 0x29
+6303 key_up 0x29
+6321 text SetImageSpaceGlow 0 0 0 0
+6379 key_down 0x1C
+6382 key_up 0x1C
+6390 text SetTargetRefractionFire 0 0
+6452 key_down 0x1C
+6455 key_up 0x1C
+6463 text player.scaonactor
+6505 key_down 0x1C
+6508 key_up 0x1C
+6518 text player.setcrimegold 0
+6568 key_down 0x1C
+6571 key_up 0x1C
+6581 key_down 0x29
+6585 key_up 0x29
+6619 key_down 0x21
+6623 key_up 0x21

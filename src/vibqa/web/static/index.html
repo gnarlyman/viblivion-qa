@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>viblivion-qa — Differential QA Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <span class="brand-mark">VQ</span>
+        <div>
+          <div class="brand-title">viblivion-qa</div>
+          <div class="brand-sub">Retail 32-bit vs 64-bit Vulkan Oracle</div>
+        </div>
+      </div>
+
+      <nav id="nav" class="nav-tabs" aria-label="Primary">
+        <a href="#overview" data-tab="overview">Overview</a>
+        <a href="#scenarios" data-tab="scenarios">Scenarios</a>
+        <a href="#compare" data-tab="compare">Compare</a>
+        <a href="#ledger" data-tab="ledger">Ledger</a>
+        <a href="#builds" data-tab="builds">Builds</a>
+        <a href="#live" data-tab="live">Live Queue</a>
+        <a href="#doctor" data-tab="doctor">Doctor</a>
+      </nav>
+
+      <div class="topbar-status">
+        <span id="sse-pill" class="sse-pill" title="Live SSE connection status">
+          <span class="dot"></span>
+          <span class="sse-label">Connecting</span>
+        </span>
+        <button id="help-btn" class="btn btn-ghost btn-sm" title="Keyboard shortcuts">? Shortcuts</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="app" class="main-shell">
+    <div class="empty-state">Loading viblivion-qa dashboard...</div>
+  </main>
+
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  <div id="modal-root" class="modal-backdrop hidden" role="dialog" aria-modal="true"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

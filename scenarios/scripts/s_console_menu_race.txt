@@ -1,0 +1,38 @@
+# Owner rules: the menu opens as early as frame 800, the console is CLOSED as soon as the menu is open (the console freezes time), and the scenario does something in the menu. Race menu: console showracemenu, the console is closed, the eye colour is changed with the arrow, Done, confirmation "Are you sure you want to be a Breton?" -> Yes; the menu closes and gameplay resumes.
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+804 key_up 0x29
+840 text showracemenu
+896 key_down 0x1C
+900 key_up 0x1C
+956 key_down 0x29
+960 key_up 0x29
+1056 mouse_move -400 400
+1059 mouse_move -400 400
+1062 mouse_move -400 400
+1068 mouse_move 270 -216
+1096 mouse_button 0 down
+1100 mouse_button 0 up
+1176 mouse_move -400 400
+1179 mouse_move -400 400
+1182 mouse_move -400 400
+1188 mouse_move 255 -76
+1216 mouse_button 0 down
+1220 mouse_button 0 up
+1296 mouse_move -400 400
+1299 mouse_move -400 400
+1302 mouse_move -400 400
+1308 mouse_move 320 -214
+1336 mouse_button 0 down
+1340 mouse_button 0 up

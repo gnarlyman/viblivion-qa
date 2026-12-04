@@ -1,0 +1,294 @@
+# Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr); ends cleanly in mode=1.
+# shot: before_wave3_magic_particles @800
+# shot: rain_nighteye_active @2216
+# shot: thunderstorm_all_self_buffs @2795
+# shot: quicksave_bolt_and_effects @2976
+# shot: after_quickload_bolt_and_effects @3332
+# shot: calm_active_on_hostiles @3988
+# shot: mental_and_absorb_active @4725
+# shot: after_test_dispel_area @4888
+# shot: max_area_fireball @5041
+# shot: detect_life_wraith_wisp @5439
+# shot: spell_absorption_vfx @5895
+# shot: spell_reflection_vfx @6269
+# shot: blackwood_pumps_nipsys @6938
+# shot: end_wave3_particles_magic @7121
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+830 text tgm
+844 key_down 0x1C
+847 key_up 0x1C
+855 text player.setcrimegold 0
+905 key_down 0x1C
+908 key_up 0x1C
+916 text player.setav magicka 6000
+974 key_down 0x1C
+977 key_up 0x1C
+985 text player.setav destruction 100
+1049 key_down 0x1C
+1052 key_up 0x1C
+1060 text player.setav illusion 100
+1118 key_down 0x1C
+1121 key_up 0x1C
+1129 text player.setav mysticism 100
+1189 key_down 0x1C
+1192 key_up 0x1C
+1200 text player.additem 00098481 1
+1258 key_down 0x1C
+1261 key_up 0x1C
+1269 text player.additem 000984a6 1
+1327 key_down 0x1C
+1330 key_up 0x1C
+1338 text player.addspell 000a9830
+1394 key_down 0x1C
+1397 key_up 0x1C
+1405 text player.addspell 000a97f3
+1461 key_down 0x1C
+1464 key_up 0x1C
+1472 text player.addspell 000a97c7
+1528 key_down 0x1C
+1531 key_up 0x1C
+1539 text player.addspell 000a981a
+1595 key_down 0x1C
+1598 key_up 0x1C
+1606 text player.addspell 000a97d9
+1662 key_down 0x1C
+1665 key_up 0x1C
+1673 text player.addspell 0003c3f8
+1729 key_down 0x1C
+1732 key_up 0x1C
+1740 text player.addspell 000aa069
+1796 key_down 0x1C
+1799 key_up 0x1C
+1807 text player.addspell 000340c2
+1863 key_down 0x1C
+1866 key_up 0x1C
+1874 text player.addspell 00053da4
+1930 key_down 0x1C
+1933 key_up 0x1C
+1941 text player.addspell 0000c152
+1997 key_down 0x1C
+2000 key_up 0x1C
+2008 text ForceWeather 00038ef2 1
+2062 key_down 0x1C
+2065 key_up 0x1C
+2075 text SelectPlayerSpell 000a9830
+2135 key_down 0x1C
+2138 key_up 0x1C
+2146 key_down 0x29
+2150 key_up 0x29
+2174 key_down 0x2E
+2180 key_up 0x2E
+2216 key_down 0x29
+2220 key_up 0x29
+2238 text ForceWeather 00038ef1 1
+2292 key_down 0x1C
+2295 key_up 0x1C
+2305 text player.cast 000a97da player
+2367 key_down 0x1C
+2370 key_up 0x1C
+2378 text player.cast 000a9826 player
+2440 key_down 0x1C
+2443 key_up 0x1C
+2451 text player.cast 000a97cc player
+2513 key_down 0x1C
+2516 key_up 0x1C
+2524 text player.cast 000a97a8 player
+2586 key_down 0x1C
+2589 key_up 0x1C
+2597 text player.cast 000a9807 player
+2659 key_down 0x1C
+2662 key_up 0x1C
+2670 text SelectPlayerSpell 000a97f3
+2730 key_down 0x1C
+2733 key_up 0x1C
+2741 key_down 0x29
+2745 key_up 0x29
+2795 mouse_move 0 -90
+2803 key_down 0x2E
+2809 key_up 0x2E
+2823 key_down 0x3F
+2827 key_up 0x3F
+2976 key_down 0x43
+2980 key_up 0x43
+3324 mouse_move 0 90
+3332 key_down 0x29
+3336 key_up 0x29
+3354 text ForceWeather 00038eee 1
+3408 key_down 0x1C
+3411 key_up 0x1C
+3419 text player.DispelAllSpells
+3471 key_down 0x1C
+3474 key_up 0x1C
+3482 key_down 0x29
+3486 key_up 0x29
+3518 key_down 0x29
+3522 key_up 0x29
+3540 text player.placeatme 00069ad1 1 95 0
+3612 key_down 0x1C
+3615 key_up 0x1C
+3625 text player.placeatme 0006e912 1 130 0
+3699 key_down 0x1C
+3702 key_up 0x1C
+3712 text player.placeatme 00024ddb 1 150 0
+3786 key_down 0x1C
+3789 key_up 0x1C
+3799 key_down 0x29
+3803 key_up 0x29
+3837 key_down 0x29
+3841 key_up 0x29
+3859 text SelectPlayerSpell 000a97c7
+3919 key_down 0x1C
+3922 key_up 0x1C
+3930 key_down 0x29
+3934 key_up 0x29
+3958 key_down 0x2E
+3964 key_up 0x2E
+3988 key_down 0x29
+3992 key_up 0x29
+4010 text SelectPlayerSpell 000a981a
+4070 key_down 0x1C
+4073 key_up 0x1C
+4081 key_down 0x29
+4085 key_up 0x29
+4109 key_down 0x2E
+4115 key_up 0x2E
+4135 key_down 0x29
+4139 key_up 0x29
+4157 text SelectPlayerSpell 000a97d9
+4217 key_down 0x1C
+4220 key_up 0x1C
+4228 key_down 0x29
+4232 key_up 0x29
+4256 key_down 0x2E
+4262 key_up 0x2E
+4282 key_down 0x29
+4286 key_up 0x29
+4304 text SelectPlayerSpell 0003c3f8
+4364 key_down 0x1C
+4367 key_up 0x1C
+4375 key_down 0x29
+4379 key_up 0x29
+4403 key_down 0x2E
+4409 key_up 0x2E
+4429 key_down 0x29
+4433 key_up 0x29
+4451 text SelectPlayerSpell 000aa069
+4511 key_down 0x1C
+4514 key_up 0x1C
+4522 key_down 0x29
+4526 key_up 0x29
+4550 key_down 0x2E
+4556 key_up 0x2E
+4576 key_down 0x29
+4580 key_up 0x29
+4598 text SelectPlayerSpell 000340c2
+4658 key_down 0x1C
+4661 key_up 0x1C
+4669 key_down 0x29
+4673 key_up 0x29
+4697 key_down 0x2E
+4703 key_up 0x2E
+4725 mouse_move 0 25
+4731 key_down 0x29
+4735 key_up 0x29
+4753 text SelectPlayerSpell 00053da4
+4813 key_down 0x1C
+4816 key_up 0x1C
+4824 key_down 0x29
+4828 key_up 0x29
+4852 key_down 0x2E
+4858 key_up 0x2E
+4888 key_down 0x29
+4892 key_up 0x29
+4910 text SelectPlayerSpell 0000c152
+4970 key_down 0x1C
+4973 key_up 0x1C
+4981 key_down 0x29
+4985 key_up 0x29
+5009 key_down 0x2E
+5015 key_up 0x2E
+5041 mouse_move 0 -25
+5047 key_down 0x29
+5051 key_up 0x29
+5069 text player.equipitem 00098481
+5127 key_down 0x1C
+5130 key_up 0x1C
+5138 text player.equipitem 000984a6
+5196 key_down 0x1C
+5199 key_up 0x1C
+5207 text player.placeatme 0001e5f3 1 220 0
+5281 key_down 0x1C
+5284 key_up 0x1C
+5294 text player.placeatme 0001e64a 1 260 0
+5368 key_down 0x1C
+5371 key_up 0x1C
+5381 key_down 0x29
+5385 key_up 0x29
+5439 key_down 0x29
+5443 key_up 0x29
+5461 text player.DispelAllSpells
+5513 key_down 0x1C
+5516 key_up 0x1C
+5524 text player.cast 000336f3 player
+5586 key_down 0x1C
+5589 key_up 0x1C
+5599 text player.placeatme 0001e5ef 1 280 0
+5673 key_down 0x1C
+5676 key_up 0x1C
+5686 text player.placeatme 0001ff23 1 310 0
+5760 key_down 0x1C
+5763 key_up 0x1C
+5773 key_down 0x29
+5777 key_up 0x29
+5895 key_down 0x29
+5899 key_up 0x29
+5917 text player.DispelAllSpells
+5969 key_down 0x1C
+5972 key_up 0x1C
+5980 text player.cast 000336ef player
+6042 key_down 0x1C
+6045 key_up 0x1C
+6055 text player.placeatme 0001ff22 1 290 0
+6129 key_down 0x1C
+6132 key_up 0x1C
+6142 key_down 0x29
+6146 key_up 0x29
+6269 key_down 0x29
+6273 key_up 0x29
+6291 text player.DispelAllSpells
+6343 key_down 0x1C
+6346 key_up 0x1C
+6354 text coc LeyawiinBlackwoodTreeRoom
+6420 key_down 0x1C
+6423 key_up 0x1C
+6777 key_down 0x29
+6781 key_up 0x29
+6799 text player.moveto 0005e0b0
+6851 key_down 0x1C
+6854 key_up 0x1C
+6885 face 0008978d
+6938 key_down 0x11
+6968 key_up 0x11
+6978 mouse_move 90 0
+6978 key_down 0x29
+6982 key_up 0x29
+7000 text player.setcrimegold 0
+7050 key_down 0x1C
+7053 key_up 0x1C
+7063 key_down 0x29
+7067 key_up 0x29

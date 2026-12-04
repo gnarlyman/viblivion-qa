@@ -1,0 +1,148 @@
+# Bow and staves: god mode in Weye, first person (R), two creatures are spawned straight ahead and the crosshair is on them (no console selection); a bow shoots three enchanted arrow types, then four staves are fired at the creatures; shots are author-chosen: before the first action, after each arrow type, and 15/40 frames and a second fire after each staff (equipped 70 frames before firing).
+# shot: before_first_action @800
+# shot: creatures_spawned_ahead @1263
+# shot: arrow_fire_area_in_flight @1797
+# shot: arrow_fire_area_after_hit @1832
+# shot: arrow_frost_area_in_flight @2275
+# shot: arrow_frost_area_after_hit @2310
+# shot: arrow_arrow3_in_flight @2753
+# shot: arrow_arrow3_after_hit @2788
+# shot: staff_banishment_fired @3474
+# shot: staff_banishment_effect_later @3499
+# shot: staff_staff2_fired @3861
+# shot: staff_staff2_effect_later @3886
+# shot: staff_staff3_fired @4248
+# shot: staff_staff3_effect_later @4273
+# shot: staff_staff4_fired @4635
+# shot: staff_staff4_effect_later @4660
+# shot: end @4720
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+836 text tgm
+857 key_down 0x1C
+861 key_up 0x1C
+893 text player.placeatme 000bb9db 1 160 0
+1004 key_down 0x1C
+1008 key_up 0x1C
+1040 text player.placeatme 0009db09 1 260 0
+1151 key_down 0x1C
+1155 key_up 0x1C
+1167 key_down 0x29
+1171 key_up 0x29
+1263 key_down 0x29
+1267 key_up 0x29
+1289 text player.additem 000733d9 1
+1376 key_down 0x1C
+1380 key_up 0x1C
+1387 text player.equipitem 000733d9
+1474 key_down 0x1C
+1478 key_up 0x1C
+1485 text player.additem 000cd542 20
+1575 key_down 0x1C
+1579 key_up 0x1C
+1586 text player.equipitem 000cd542
+1673 key_down 0x1C
+1677 key_up 0x1C
+1684 key_down 0x29
+1688 key_up 0x29
+1710 mouse_button 0 down
+1780 mouse_button 0 up
+1832 mouse_button 0 down
+1902 mouse_button 0 up
+1937 key_down 0x29
+1941 key_up 0x29
+1963 text player.additem 000cd545 20
+2053 key_down 0x1C
+2057 key_up 0x1C
+2064 text player.equipitem 000cd545
+2151 key_down 0x1C
+2155 key_up 0x1C
+2162 key_down 0x29
+2166 key_up 0x29
+2188 mouse_button 0 down
+2258 mouse_button 0 up
+2310 mouse_button 0 down
+2380 mouse_button 0 up
+2415 key_down 0x29
+2419 key_up 0x29
+2441 text player.additem 000cd543 20
+2531 key_down 0x1C
+2535 key_up 0x1C
+2542 text player.equipitem 000cd543
+2629 key_down 0x1C
+2633 key_up 0x1C
+2640 key_down 0x29
+2644 key_up 0x29
+2666 mouse_button 0 down
+2736 mouse_button 0 up
+2788 mouse_button 0 down
+2858 mouse_button 0 up
+2893 key_down 0x29
+2897 key_up 0x29
+2919 text player.placeatme 0009db09 1 220 0
+3030 key_down 0x1C
+3034 key_up 0x1C
+3046 key_down 0x29
+3050 key_up 0x29
+3132 key_down 0x29
+3136 key_up 0x29
+3158 text player.additem 00056e50 1
+3245 key_down 0x1C
+3249 key_up 0x1C
+3256 text player.equipitem 00056e50
+3343 key_down 0x1C
+3347 key_up 0x1C
+3354 key_down 0x29
+3358 key_up 0x29
+3440 mouse_button 0 down
+3452 mouse_button 0 up
+3519 key_down 0x29
+3523 key_up 0x29
+3545 text player.additem 000914d2 1
+3632 key_down 0x1C
+3636 key_up 0x1C
+3643 text player.equipitem 000914d2
+3730 key_down 0x1C
+3734 key_up 0x1C
+3741 key_down 0x29
+3745 key_up 0x29
+3827 mouse_button 0 down
+3839 mouse_button 0 up
+3906 key_down 0x29
+3910 key_up 0x29
+3932 text player.additem 000914cf 1
+4019 key_down 0x1C
+4023 key_up 0x1C
+4030 text player.equipitem 000914cf
+4117 key_down 0x1C
+4121 key_up 0x1C
+4128 key_down 0x29
+4132 key_up 0x29
+4214 mouse_button 0 down
+4226 mouse_button 0 up
+4293 key_down 0x29
+4297 key_up 0x29
+4319 text player.additem 000914cc 1
+4406 key_down 0x1C
+4410 key_up 0x1C
+4417 text player.equipitem 000914cc
+4504 key_down 0x1C
+4508 key_up 0x1C
+4515 key_down 0x29
+4519 key_up 0x29
+4601 mouse_button 0 down
+4613 mouse_button 0 up

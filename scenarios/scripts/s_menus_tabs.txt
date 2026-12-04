@@ -1,0 +1,45 @@
+# scenario menus_tabs (stage3): Tab menu (Map section): click the 5 page tabs along the bottom (cursor re-clamped to the bottom-left corner first, then moved in pixels), Right/Left arrows, Tab closes [timeline shifted 276 frames earlier 2026-11-16: starts at ~800]
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x0F
+804 key_up 0x0F
+924 mouse_move -400 400
+927 mouse_move -400 400
+930 mouse_move -400 400
+934 mouse_move 80 -75
+944 mouse_button 0 down
+948 mouse_button 0 up
+1024 mouse_move 70 0
+1034 mouse_button 0 down
+1038 mouse_button 0 up
+1124 mouse_move 65 0
+1134 mouse_button 0 down
+1138 mouse_button 0 up
+1224 mouse_move 70 0
+1234 mouse_button 0 down
+1238 mouse_button 0 up
+1324 mouse_move 65 0
+1334 mouse_button 0 down
+1338 mouse_button 0 up
+1424 key_down 0xCD
+1427 key_up 0xCD
+1464 key_down 0xCD
+1467 key_up 0xCD
+1504 key_down 0xCD
+1507 key_up 0xCD
+1544 key_down 0xCB
+1547 key_up 0xCB
+1584 key_down 0xCB
+1587 key_up 0xCB
+1624 key_down 0x0F
+1628 key_up 0x0F

@@ -1,0 +1,253 @@
+# Wave 4 Prison Sentence, Ingredients, Load Doors, Stats/ActiveEffects & Manual Lockpick: first-person (R 0x13) in Weye; eats raw ingredients (Apple/Breadloaf/DaedraHeart via Actor_EquipIngredient), cycles StatsMenu (F1) all 5 tabs and MagicMenu (F3) Active Effects tab, exercises manual LockPickMenu tumbler push + Exit on locked door (0002b60e in WarehouseLock), traverses linked load doors Weye (00031412) <-> WeyeExterior (00031571), triggers Guard Arrest -> Go to Jail -> activates Bastion prison bedroll (0000a947) -> confirms ServeSentence (00670700) to serve time cleanly back in mode=1.
+# shot: before_wave4_prison_menus @800
+# r phase1_ingredients_stats_active_effects @1174
+# shot: stats_menu_tab1 @1886
+# shot: stats_menu_tab5_misc @2062
+# shot: magic_active_effects_tab @2266
+# r phase2_manual_lockpick_warehouse @2304
+# shot: manual_lockpick_open @3068
+# shot: manual_lockpick_after_tumblers @3170
+# r phase3_linkdoors_weye_traversal @3281
+# shot: exited_weye_load_door @4216
+# shot: reentered_weye_load_door @4598
+# r phase4_guard_jail_serve_sentence @4598
+# shot: inside_bastion_prison_cell @5447
+# shot: serve_sentence_prompt @5729
+# shot: after_serve_sentence_release @6278
+# shot: end_wave4_prison_menus @6419
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+830 text tgm
+844 key_down 0x1C
+847 key_up 0x1C
+855 text set gamehour to 14
+899 key_down 0x1C
+902 key_up 0x1C
+910 text player.setcrimegold 0
+960 key_down 0x1C
+963 key_up 0x1C
+971 text player.setav alchemy 100
+1027 key_down 0x1C
+1030 key_up 0x1C
+1038 text player.setav security 35
+1094 key_down 0x1C
+1097 key_up 0x1C
+1105 text player.setav magicka 2000
+1163 key_down 0x1C
+1166 key_up 0x1C
+1174 text player.additem 0003365d 2
+1232 key_down 0x1C
+1235 key_up 0x1C
+1243 text player.equipitem 0003365d
+1301 key_down 0x1C
+1304 key_up 0x1C
+1312 text player.additem 00023d89 2
+1370 key_down 0x1C
+1373 key_up 0x1C
+1381 text player.equipitem 00023d89
+1439 key_down 0x1C
+1442 key_up 0x1C
+1450 text player.additem 0001ec8f 2
+1508 key_down 0x1C
+1511 key_up 0x1C
+1519 text player.equipitem 0001ec8f
+1577 key_down 0x1C
+1580 key_up 0x1C
+1588 text player.addspell 000a9807
+1644 key_down 0x1C
+1647 key_up 0x1C
+1655 text player.cast 000a9807 player
+1717 key_down 0x1C
+1720 key_up 0x1C
+1730 text player.cast 000a97da player
+1792 key_down 0x1C
+1795 key_up 0x1C
+1805 key_down 0x29
+1809 key_up 0x29
+1843 key_down 0x3B
+1847 key_up 0x3B
+1886 mouse_move -400 400
+1889 mouse_move -400 400
+1892 mouse_move -400 400
+1898 mouse_move 150 -75
+1908 mouse_button 0 down
+1912 mouse_button 0 up
+1930 mouse_move -400 400
+1933 mouse_move -400 400
+1936 mouse_move -400 400
+1942 mouse_move 215 -75
+1952 mouse_button 0 down
+1956 mouse_button 0 up
+1974 mouse_move -400 400
+1977 mouse_move -400 400
+1980 mouse_move -400 400
+1986 mouse_move 285 -75
+1996 mouse_button 0 down
+2000 mouse_button 0 up
+2018 mouse_move -400 400
+2021 mouse_move -400 400
+2024 mouse_move -400 400
+2030 mouse_move 350 -75
+2040 mouse_button 0 down
+2044 mouse_button 0 up
+2062 mouse_move -400 400
+2065 mouse_move -400 400
+2068 mouse_move -400 400
+2074 mouse_move 80 -75
+2084 mouse_button 0 down
+2088 mouse_button 0 up
+2104 key_down 0x0F
+2108 key_up 0x0F
+2142 key_down 0x3D
+2146 key_up 0x3D
+2185 mouse_move -400 400
+2188 mouse_move -400 400
+2191 mouse_move -400 400
+2197 mouse_move 350 -75
+2207 mouse_button 0 down
+2211 mouse_button 0 up
+2232 mouse_move -400 400
+2235 mouse_move -400 400
+2238 mouse_move -400 400
+2244 mouse_move 200 -350
+2266 key_down 0x0F
+2270 key_up 0x0F
+2304 key_down 0x29
+2308 key_up 0x29
+2326 text coc WarehouseLock
+2368 key_down 0x1C
+2371 key_up 0x1C
+2725 key_down 0x29
+2729 key_up 0x29
+2747 text tlb
+2761 key_down 0x1C
+2764 key_up 0x1C
+2774 text player.additem 0000000a 25
+2834 key_down 0x1C
+2837 key_up 0x1C
+2845 text player.moveto 0002b60e
+2897 key_down 0x1C
+2900 key_up 0x1C
+2949 face 0002b60e
+2963 key_down 0x39
+2967 key_up 0x39
+3016 mouse_move -400 400
+3019 mouse_move -400 400
+3022 mouse_move -400 400
+3028 mouse_move 320 -157
+3038 mouse_button 0 down
+3042 mouse_button 0 up
+3068 key_down 0xC8
+3074 key_up 0xC8
+3082 mouse_button 0 down
+3086 mouse_button 0 up
+3104 key_down 0xCD
+3109 key_up 0xCD
+3119 key_down 0xC8
+3125 key_up 0xC8
+3133 mouse_button 0 down
+3137 mouse_button 0 up
+3155 key_down 0xCD
+3160 key_up 0xCD
+3170 mouse_move -400 400
+3173 mouse_move -400 400
+3176 mouse_move -400 400
+3182 mouse_move 474 -65
+3192 mouse_button 0 down
+3196 mouse_button 0 up
+3232 key_down 0x29
+3236 key_up 0x29
+3254 text tlb
+3268 key_down 0x1C
+3271 key_up 0x1C
+3281 text coc Weye
+3305 key_down 0x1C
+3308 key_up 0x1C
+3652 key_down 0x29
+3656 key_up 0x29
+3674 text player.moveto 00031412
+3726 key_down 0x1C
+3729 key_up 0x1C
+3774 face 00031412
+3788 key_down 0x39
+3792 key_up 0x39
+4216 face 00031571
+4230 key_down 0x39
+4234 key_up 0x39
+4598 key_down 0x29
+4602 key_up 0x29
+4620 text player.placeatme 0002937e 1 90 0
+4692 key_down 0x1C
+4695 key_up 0x1C
+4711 key_down 0x29
+4715 key_up 0x29
+4753 mouse_button 0 down
+4757 mouse_button 0 up
+4795 mouse_button 0 down
+4799 mouse_button 0 up
+4837 mouse_button 0 down
+4841 mouse_button 0 up
+4879 mouse_button 0 down
+4883 mouse_button 0 up
+4921 mouse_button 0 down
+4925 mouse_button 0 up
+4988 mouse_move -400 400
+4991 mouse_move -400 400
+4994 mouse_move -400 400
+5000 mouse_move 100 -154
+5010 mouse_button 0 down
+5014 mouse_button 0 up
+5390 mouse_move -400 400
+5393 mouse_move -400 400
+5396 mouse_move -400 400
+5402 mouse_move 320 -170
+5412 mouse_button 0 down
+5416 mouse_button 0 up
+5447 key_down 0x29
+5451 key_up 0x29
+5469 text player.moveto 0000a947
+5521 key_down 0x1C
+5524 key_up 0x1C
+5548 key_down 0x29
+5552 key_up 0x29
+5570 text prid 0000a947
+5604 key_down 0x1C
+5607 key_up 0x1C
+5615 text Activate player 1
+5657 key_down 0x1C
+5660 key_up 0x1C
+5672 key_down 0x29
+5676 key_up 0x29
+5729 mouse_move -400 400
+5732 mouse_move -400 400
+5735 mouse_move -400 400
+5741 mouse_move 320 -238
+5751 mouse_button 0 down
+5755 mouse_button 0 up
+6201 mouse_move -400 400
+6204 mouse_move -400 400
+6207 mouse_move -400 400
+6213 mouse_move 320 -210
+6223 mouse_button 0 down
+6227 mouse_button 0 up
+6278 key_down 0x29
+6282 key_up 0x29
+6300 text player.setcrimegold 0
+6350 key_down 0x1C
+6353 key_up 0x1C
+6363 key_down 0x29
+6367 key_up 0x29

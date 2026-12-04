@@ -1,0 +1,291 @@
+"""FastAPI backend + SSE live stream + static asset server for viblivion-qa."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from vibqa import __version__
+from vibqa.compare.orchestrator import compare_runs
+from vibqa.config import AppConfig
+from vibqa.db import (
+    VALID_CLASSIFICATION_STATUSES,
+    VALID_SCENARIO_STATUSES,
+    Database,
+)
+from vibqa.doctor import run_doctor
+from vibqa.scenarios import load_scenario_index
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+VALID_JOB_KINDS = ("doctor", "retail_capture", "compare_runs", "viblivion_build")
+
+
+class ScenarioStatusUpdate(BaseModel):
+    status: str
+    owner_note: str | None = None
+
+
+class ClassifySignatureRequest(BaseModel):
+    status: str
+    max_delta: float | None = None
+    note: str = ""
+    pr_url: str = ""
+
+
+class EnqueueJobRequest(BaseModel):
+    kind: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    priority: int = 50
+
+
+def create_app(cfg: AppConfig) -> FastAPI:
+    """Construct the FastAPI application wired to cfg and its SQLite database."""
+    cfg.ensure_runtime_dirs()
+    db = Database(cfg.db_path)
+    db.init_schema()
+    entries = load_scenario_index(cfg.scenarios_dir)
+    if entries:
+        db.sync_scenarios_from_index(entries)
+
+    app = FastAPI(title="viblivion-qa", version=__version__)
+    app.state.cfg = cfg
+    app.state.db = db
+
+    @app.get("/api/health")
+    def api_health() -> dict[str, Any]:
+        return {
+            "ok": True,
+            "version": __version__,
+            "artifacts_root": str(cfg.artifacts_root),
+            "web_port": cfg.web_port,
+        }
+
+    @app.get("/api/overview")
+    def api_overview() -> dict[str, Any]:
+        summary = db.overview_summary()
+        summary["builds"] = db.list_builds(limit=8)
+        return summary
+
+    @app.get("/api/doctor")
+    def api_doctor() -> dict[str, Any]:
+        snap = db.latest_doctor_snapshot()
+        if snap is not None:
+            return snap
+        rep = run_doctor(cfg)
+        db.save_doctor_snapshot(rep["ok"], rep["checks"])
+        return db.latest_doctor_snapshot() or rep
+
+    @app.post("/api/doctor/refresh")
+    async def api_doctor_refresh() -> dict[str, Any]:
+        rep = await run_in_threadpool(run_doctor, cfg)
+        await run_in_threadpool(db.save_doctor_snapshot, rep["ok"], rep["checks"])
+        return db.latest_doctor_snapshot() or rep
+
+    @app.get("/api/scenarios")
+    def api_scenarios(
+        status: str | None = None,
+        subsystem: str | None = None,
+        q: str | None = None,
+    ) -> dict[str, Any]:
+        items = db.list_scenarios(status=status, subsystem=subsystem)
+        latest_retail: dict[str, dict[str, Any]] = {}
+        latest_vib: dict[str, dict[str, Any]] = {}
+        for r in db.list_runs(limit=1000):
+            target = latest_retail if r["engine_kind"] == "retail" else latest_vib
+            target.setdefault(r["scenario_name"], r)
+
+        needle = (q or "").strip().lower()
+        enriched: list[dict[str, Any]] = []
+        for sc in items:
+            if needle and needle not in sc["name"].lower() and needle not in sc["intent"].lower():
+                continue
+            sc_copy = dict(sc)
+            sc_copy["latest_retail_run"] = latest_retail.get(sc["name"])
+            sc_copy["latest_viblivion_run"] = latest_vib.get(sc["name"])
+            enriched.append(sc_copy)
+
+        subsystems = sorted({s["subsystem"] for s in db.list_scenarios()})
+        return {"scenarios": enriched, "subsystems": subsystems, "total": len(enriched)}
+
+    @app.get("/api/scenarios/{name}")
+    def api_scenario_detail(name: str) -> dict[str, Any]:
+        sc = db.get_scenario(name)
+        if sc is None:
+            raise HTTPException(status_code=404, detail=f"Scenario not found: {name}")
+        script_path = cfg.scenarios_dir / "scripts" / f"{name}.txt"
+        script_text = script_path.read_text(encoding="utf-8") if script_path.is_file() else ""
+        runs = db.list_runs(scenario_name=name, limit=25)
+        return {"scenario": sc, "script_text": script_text, "runs": runs}
+
+    @app.post("/api/scenarios/{name}/status")
+    def api_scenario_status(name: str, body: ScenarioStatusUpdate) -> dict[str, Any]:
+        if body.status not in VALID_SCENARIO_STATUSES:
+            raise HTTPException(status_code=422, detail=f"Invalid status: {body.status}")
+        try:
+            updated = db.update_scenario_status(name, body.status, body.owner_note)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"scenario": updated}
+
+    @app.get("/api/builds")
+    def api_builds(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
+        return {"builds": db.list_builds(limit=limit)}
+
+    @app.get("/api/runs")
+    def api_runs(
+        scenario: str | None = None,
+        engine_kind: str | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        return {"runs": db.list_runs(scenario_name=scenario, engine_kind=engine_kind, limit=limit)}
+
+    @app.get("/api/runs/{run_id}")
+    def api_run_detail(run_id: int) -> dict[str, Any]:
+        run = db.get_run(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
+        return run
+
+    @app.get("/api/compare")
+    async def api_compare(baseline_run_id: int, candidate_run_id: int) -> dict[str, Any]:
+        try:
+            return await run_in_threadpool(
+                compare_runs,
+                cfg,
+                db,
+                baseline_run_id,
+                candidate_run_id,
+                persist_observations=False,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/ledger")
+    def api_ledger(status: str | None = None, scenario: str | None = None) -> dict[str, Any]:
+        if status and status not in VALID_CLASSIFICATION_STATUSES:
+            raise HTTPException(status_code=422, detail=f"Invalid classification status: {status}")
+        return {"entries": db.list_ledger(status=status, scenario_name=scenario)}
+
+    @app.post("/api/ledger/{signature_id}/classify")
+    def api_classify(signature_id: int, body: ClassifySignatureRequest) -> dict[str, Any]:
+        if body.status not in VALID_CLASSIFICATION_STATUSES:
+            raise HTTPException(status_code=422, detail=f"Invalid classification status: {body.status}")
+        try:
+            entry = db.classify_signature(
+                signature_id,
+                status=body.status,
+                max_delta=body.max_delta,
+                note=body.note,
+                pr_url=body.pr_url,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"entry": entry}
+
+    @app.get("/api/jobs")
+    def api_jobs(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
+        return {"jobs": db.list_jobs(limit=limit)}
+
+    @app.post("/api/jobs")
+    def api_enqueue_job(body: EnqueueJobRequest) -> dict[str, Any]:
+        if body.kind not in VALID_JOB_KINDS:
+            raise HTTPException(status_code=422, detail=f"Unsupported job kind: {body.kind}")
+        if body.kind == "retail_capture":
+            sc_name = str(body.payload.get("scenario", ""))
+            if not db.get_scenario(sc_name):
+                raise HTTPException(status_code=404, detail=f"Scenario not found: {sc_name}")
+        job_id = db.enqueue_job(body.kind, body.payload, priority=body.priority)
+        return {"job_id": job_id, "status": "queued"}
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def api_cancel_job(job_id: int) -> dict[str, Any]:
+        ok = db.cancel_job(job_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail=f"Job not cancellable or missing: {job_id}")
+        return {"job_id": job_id, "status": "cancelled"}
+
+    @app.get("/api/events")
+    async def api_events(
+        since_id: int | None = None,
+        max_polls: int | None = Query(default=None, ge=1, le=1000),
+    ) -> StreamingResponse:
+        async def _stream() -> AsyncIterator[str]:
+            last_id = (
+                since_id
+                if since_id is not None
+                else await run_in_threadpool(db.max_event_id)
+            )
+            yield f"event: ready\ndata: {json.dumps({'last_id': last_id})}\n\n"
+            polls = 0
+            ticks_since_ping = 0
+            while max_polls is None or polls < max_polls:
+                polls += 1
+                rows = await run_in_threadpool(db.fetch_events_since, last_id, 50)
+                if rows:
+                    for ev in rows:
+                        last_id = int(ev["id"])
+                        payload = json.dumps(ev)
+                        yield f"id: {last_id}\nevent: {ev['topic']}\ndata: {payload}\n\n"
+                    ticks_since_ping = 0
+                else:
+                    ticks_since_ping += 1
+                    if ticks_since_ping >= 30:
+                        yield ": keepalive\n\n"
+                        ticks_since_ping = 0
+                if max_polls is not None and polls >= max_polls:
+                    break
+                await asyncio.sleep(0.5)
+
+        return StreamingResponse(
+            _stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.get("/api/artifacts/{sha256}")
+    def api_artifact(sha256: str) -> FileResponse:
+        low = sha256.lower()
+        if not SHA256_RE.fullmatch(low):
+            raise HTTPException(status_code=400, detail="Invalid artifact sha256")
+        art = db.get_artifact_by_sha(low)
+        if art is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+
+        root_resolved = cfg.artifacts_root.resolve()
+        file_resolved = (root_resolved / art["rel_path"]).resolve()
+        try:
+            file_resolved.relative_to(root_resolved)
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail="Artifact path outside artifacts_root") from exc
+        if not file_resolved.is_file():
+            raise HTTPException(status_code=404, detail="Artifact file missing on disk")
+
+        return FileResponse(
+            file_resolved,
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+
+    @app.get("/")
+    def serve_index() -> HTMLResponse:
+        index_html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(index_html, headers={"Cache-Control": "no-store"})
+
+    class NoStoreStaticFiles(StaticFiles):
+        async def get_response(self, path: str, scope: Any) -> Any:
+            resp = await super().get_response(path, scope)
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+
+    app.mount("/static", NoStoreStaticFiles(directory=str(STATIC_DIR)), name="static")
+    return app

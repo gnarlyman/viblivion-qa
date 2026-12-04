@@ -1,0 +1,11 @@
+DLCHorseArmor.esp
+DLCMehrunesRazor.esp
+Knights.esp
+DLCShiveringIsles.esp
+DLCVileLair.esp
+DLCFrostcrag.esp
+DLCBattlehornCastle.esp
+DLCSpellTomes.esp
+DLCThievesDen.esp
+DLCOrrery.esp
+DLCOrrery.esp

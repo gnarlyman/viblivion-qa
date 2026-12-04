@@ -1,0 +1,172 @@
+# Exotic creatures and weapons: god mode in WarehouseCreatures; spawns Bandit/Marauder melee, missile, and wizard NPCs plus exotic creatures (Goblin, Hunger/Skeleton, Wolf, Spook Zombie, Spider Daedra, Troll) and fires unexercised bow/arrow and enchanted staves (Discord, Submission, Shock Damage, Pacification, Weakness, Thunderbolts, Healer).
+# shot: before_first_action @800
+# shot: warehouse_creatures_arrived @1454
+# shot: bandit_marauder_bow_drawn @2072
+# shot: arrow_fired_at_npcs @2170
+# shot: staff_discord_fired @2721
+# shot: staff_submission_fired @3039
+# shot: staff_shock_goblin_hunger @3565
+# shot: staff_pacification_wolf_zombie @4091
+# shot: staff_thunderbolts_fired @4730
+# shot: staff_healer_spider @5152
+# shot: end @5242
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+836 text tgm
+860 key_down 0x1C
+864 key_up 0x1C
+884 text coc WarehouseCreatures
+946 key_down 0x1C
+950 key_up 0x1C
+1314 key_down 0x29
+1318 key_up 0x29
+1340 text ToggleLiteBrite
+1388 key_down 0x1C
+1392 key_up 0x1C
+1408 key_down 0x29
+1412 key_up 0x29
+1454 key_down 0x29
+1458 key_up 0x29
+1480 text player.placeatme 00069ad1 1 260 0
+1564 key_down 0x1C
+1568 key_up 0x1C
+1584 text player.placeatme 00069ad8 1 320 0
+1668 key_down 0x1C
+1672 key_up 0x1C
+1688 text player.additem 000733d9 1
+1756 key_down 0x1C
+1760 key_up 0x1C
+1772 text player.additem 00008a4e 20
+1842 key_down 0x1C
+1846 key_up 0x1C
+1858 text player.equipitem 000733d9
+1926 key_down 0x1C
+1930 key_up 0x1C
+1942 text player.equipitem 00008a4e
+2010 key_down 0x1C
+2014 key_up 0x1C
+2026 key_down 0x29
+2030 key_up 0x29
+2072 mouse_button 0 down
+2142 mouse_button 0 up
+2195 key_down 0x29
+2199 key_up 0x29
+2221 text player.placeatme 00069ad4 1 180 0
+2305 key_down 0x1C
+2309 key_up 0x1C
+2325 text player.placeatme 00069ad3 1 220 0
+2409 key_down 0x1C
+2413 key_up 0x1C
+2429 text player.additem 000914cd 1
+2497 key_down 0x1C
+2501 key_up 0x1C
+2513 text player.equipitem 000914cd
+2581 key_down 0x1C
+2585 key_up 0x1C
+2597 key_down 0x29
+2601 key_up 0x29
+2683 mouse_button 0 down
+2695 mouse_button 0 up
+2721 key_down 0x29
+2725 key_up 0x29
+2747 text player.additem 000914cb 1
+2815 key_down 0x1C
+2819 key_up 0x1C
+2831 text player.equipitem 000914cb
+2899 key_down 0x1C
+2903 key_up 0x1C
+2915 key_down 0x29
+2919 key_up 0x29
+3001 mouse_button 0 down
+3013 mouse_button 0 up
+3039 key_down 0x29
+3043 key_up 0x29
+3065 text player.placeatme 0000cb67 1 160 0
+3149 key_down 0x1C
+3153 key_up 0x1C
+3169 text player.placeatme 00019303 1 200 0
+3253 key_down 0x1C
+3257 key_up 0x1C
+3273 text player.additem 000914ca 1
+3341 key_down 0x1C
+3345 key_up 0x1C
+3357 text player.equipitem 000914ca
+3425 key_down 0x1C
+3429 key_up 0x1C
+3441 key_down 0x29
+3445 key_up 0x29
+3527 mouse_button 0 down
+3539 mouse_button 0 up
+3565 key_down 0x29
+3569 key_up 0x29
+3591 text player.placeatme 0006e912 1 160 0
+3675 key_down 0x1C
+3679 key_up 0x1C
+3695 text player.placeatme 0004375d 1 200 0
+3779 key_down 0x1C
+3783 key_up 0x1C
+3799 text player.additem 000914c9 1
+3867 key_down 0x1C
+3871 key_up 0x1C
+3883 text player.equipitem 000914c9
+3951 key_down 0x1C
+3955 key_up 0x1C
+3967 key_down 0x29
+3971 key_up 0x29
+4053 mouse_button 0 down
+4065 mouse_button 0 up
+4091 key_down 0x29
+4095 key_up 0x29
+4117 text player.additem 000914c8 1
+4185 key_down 0x1C
+4189 key_up 0x1C
+4201 text player.equipitem 000914c8
+4269 key_down 0x1C
+4273 key_up 0x1C
+4285 key_down 0x29
+4289 key_up 0x29
+4371 mouse_button 0 down
+4383 mouse_button 0 up
+4412 key_down 0x29
+4416 key_up 0x29
+4438 text player.additem 000914c7 1
+4506 key_down 0x1C
+4510 key_up 0x1C
+4522 text player.equipitem 000914c7
+4590 key_down 0x1C
+4594 key_up 0x1C
+4606 key_down 0x29
+4610 key_up 0x29
+4692 mouse_button 0 down
+4704 mouse_button 0 up
+4730 key_down 0x29
+4734 key_up 0x29
+4756 text player.placeatme 0009db09 1 180 0
+4840 key_down 0x1C
+4844 key_up 0x1C
+4860 text player.additem 000914d1 1
+4928 key_down 0x1C
+4932 key_up 0x1C
+4944 text player.equipitem 000914d1
+5012 key_down 0x1C
+5016 key_up 0x1C
+5028 key_down 0x29
+5032 key_up 0x29
+5114 mouse_button 0 down
+5126 mouse_button 0 up
+5152 key_down 0x11
+5182 key_up 0x11
