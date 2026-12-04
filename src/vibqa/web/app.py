@@ -28,7 +28,14 @@ from vibqa.scenarios import load_scenario_index
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-VALID_JOB_KINDS = ("doctor", "retail_capture", "compare_runs", "viblivion_build")
+VALID_JOB_KINDS = (
+    "doctor",
+    "retail_capture",
+    "viblivion_run",
+    "compare_runs",
+    "viblivion_build",
+    "fetch_release",
+)
 
 
 class ScenarioStatusUpdate(BaseModel):
@@ -197,11 +204,15 @@ def create_app(cfg: AppConfig) -> FastAPI:
     def api_jobs(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
         return {"jobs": db.list_jobs(limit=limit)}
 
+    @app.get("/api/active")
+    def api_active() -> dict[str, Any]:
+        return {"active_runs": db.active_runs(), "jobs": db.list_jobs(limit=30)}
+
     @app.post("/api/jobs")
     def api_enqueue_job(body: EnqueueJobRequest) -> dict[str, Any]:
         if body.kind not in VALID_JOB_KINDS:
             raise HTTPException(status_code=422, detail=f"Unsupported job kind: {body.kind}")
-        if body.kind == "retail_capture":
+        if body.kind in ("retail_capture", "viblivion_run"):
             sc_name = str(body.payload.get("scenario", ""))
             if not db.get_scenario(sc_name):
                 raise HTTPException(status_code=404, detail=f"Scenario not found: {sc_name}")

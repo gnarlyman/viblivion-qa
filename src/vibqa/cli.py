@@ -15,6 +15,7 @@ from vibqa.config import AppConfig, load_config
 from vibqa.db import Database
 from vibqa.doctor import run_doctor
 from vibqa.runners.retail_oracle import run_retail_capture
+from vibqa.runners.viblivion_runner import fetch_viblivion_release, run_viblivion_scenario
 from vibqa.scenarios import import_confirmed_scenarios, load_scenario_index
 from vibqa.web.app import create_app
 from vibqa.worker import run_worker_loop
@@ -32,6 +33,16 @@ def init_workspace(cfg: AppConfig) -> int:
     db.save_doctor_snapshot(rep["ok"], rep["checks"])
     print(f"Initialized database at {cfg.db_path} ({len(entries)} scenarios synced)")
     return 0
+
+
+def _sync_db(cfg: AppConfig) -> Database:
+    cfg.ensure_runtime_dirs()
+    db = Database(cfg.db_path)
+    db.init_schema()
+    entries = load_scenario_index(cfg.scenarios_dir)
+    if entries:
+        db.sync_scenarios_from_index(entries)
+    return db
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,10 +65,20 @@ def main(argv: list[str] | None = None) -> int:
     di.add_argument("cand", help="Candidate screenshot path")
     di.add_argument("--out", help="Optional output directory for diff_x4.png and heatmap.png", default=None)
 
+    fr = sub.add_parser("fetch-release", help="Download and audit an official viblivion Windows release")
+    fr.add_argument("--tag", default="v0.0.2")
+
     cap = sub.add_parser("capture-retail", help="Capture a confirmed scenario on Retail 32-bit Oblivion")
     cap.add_argument("scenario", help="Scenario name (e.g. s_fight)")
-    cap.add_argument("--timeout", type=int, default=300)
+    cap.add_argument("--timeout", type=int, default=240)
     cap.add_argument("--keep-sandbox", action="store_true")
+
+    rv = sub.add_parser("run-viblivion", help="Run a confirmed scenario on 64-bit viblivion")
+    rv.add_argument("scenario", help="Scenario name (e.g. s_look_around)")
+    rv.add_argument("--build-id", type=int, default=None)
+    rv.add_argument("--timeout", type=int, default=180)
+    rv.add_argument("--validation", default="", help="VK_RHI_VALIDATION mode (core|sync|gpuav|bp)")
+    rv.add_argument("--keep-sandbox", action="store_true")
 
     srv = sub.add_parser("serve", help="Run the background WebUI HTTP + SSE server")
     srv.add_argument("--host", default=None)
@@ -114,12 +135,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res.to_dict(), indent=2))
         return 0
 
+    if args.cmd == "fetch-release":
+        db = _sync_db(cfg)
+        res = fetch_viblivion_release(cfg, db, tag=args.tag)
+        print(json.dumps(res, indent=2))
+        return 0 if res["pe_audit"]["ok"] else 1
+
     if args.cmd == "capture-retail":
-        db = Database(cfg.db_path)
-        db.init_schema()
-        entries = load_scenario_index(cfg.scenarios_dir)
-        if entries:
-            db.sync_scenarios_from_index(entries)
+        db = _sync_db(cfg)
         run = run_retail_capture(
             cfg,
             db,
@@ -130,13 +153,22 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(run, indent=2))
         return 0 if run.get("status") == "ok" else 1
 
+    if args.cmd == "run-viblivion":
+        db = _sync_db(cfg)
+        run = run_viblivion_scenario(
+            cfg,
+            db,
+            args.scenario,
+            build_id=args.build_id,
+            timeout_s=args.timeout,
+            validation_mode=args.validation,
+            keep_sandbox=args.keep_sandbox,
+        )
+        print(json.dumps(run, indent=2))
+        return 0 if run.get("status") == "ok" else 1
+
     if args.cmd == "serve":
-        cfg.ensure_runtime_dirs()
-        db = Database(cfg.db_path)
-        db.init_schema()
-        entries = load_scenario_index(cfg.scenarios_dir)
-        if entries:
-            db.sync_scenarios_from_index(entries)
+        _sync_db(cfg)
         app = create_app(cfg)
         uvicorn.run(
             app,

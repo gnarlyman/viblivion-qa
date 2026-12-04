@@ -59,6 +59,8 @@ if (-not $NoStart) {
   & $startWeb -Restart
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   if ($WithWorker) {
+    Stop-ScheduledTask -TaskName $WorkerTask -ErrorAction SilentlyContinue
+    & $startWorker -Stop | Out-Null
     Start-ScheduledTask -TaskName $WorkerTask
   }
 }

@@ -1,5 +1,57 @@
 import { apiGet, badge, esc, fmtTime, setHash } from "../api.js";
 
+function renderActiveCard(r) {
+  const target = r.target_exit_frame || 1;
+  const pct = Math.min(99.0, Math.round((1000 * (r.frames_run || 0)) / Math.max(1, target)) / 10);
+  const shotsExp = r.summary?.shots_expected ?? "?";
+  const shotsCap = r.shots_captured ?? r.summary?.shots_captured ?? 0;
+  const elapsed = r.summary?.elapsed_s ?? "—";
+  const thumbHtml = r.latest_shot_sha
+    ? `<img id="ov-run-img-${r.id}" class="live-thumb" src="/api/artifacts/${esc(r.latest_shot_sha)}" alt="Latest captured shot">`
+    : `<div id="ov-run-img-wrap-${r.id}" class="empty-state" style="padding:16px;">Waiting for first screenshot...</div>`;
+
+  return `
+    <div class="live-run-card" id="ov-run-card-${r.id}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          ${badge(r.engine_kind === "retail" ? "intentional" : "ok", r.engine_kind)}
+          <strong class="mono">${esc(r.scenario_name)}</strong>
+        </div>
+        <span class="mono muted" id="ov-run-meta-${r.id}">run #${r.id} · ${elapsed}s</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="ov-run-bar-${r.id}" style="width:${pct}%;"></div></div>
+      <div class="mono muted" style="font-size:12px;" id="ov-run-stats-${r.id}">
+        frame ${r.frames_run || 0} / ${target} (${pct}%) · shots ${shotsCap}/${shotsExp}
+      </div>
+      <div id="ov-run-media-${r.id}">${thumbHtml}</div>
+    </div>`;
+}
+
+export function patchOverviewProgress(p) {
+  if (!p?.run_id) return false;
+  const card = document.getElementById(`ov-run-card-${p.run_id}`);
+  if (!card) return false;
+  const bar = document.getElementById(`ov-run-bar-${p.run_id}`);
+  const meta = document.getElementById(`ov-run-meta-${p.run_id}`);
+  const stats = document.getElementById(`ov-run-stats-${p.run_id}`);
+  const media = document.getElementById(`ov-run-media-${p.run_id}`);
+  if (bar) bar.style.width = `${p.pct ?? 0}%`;
+  if (meta) meta.textContent = `run #${p.run_id} · ${p.elapsed_s ?? 0}s`;
+  if (stats) {
+    stats.textContent = `frame ${p.frame ?? 0} / ${p.exit_frame ?? "?"} (${p.pct ?? 0}%) · shots ${p.shots_captured ?? 0}/${p.shots_expected ?? "?"}`;
+  }
+  if (media && p.latest_shot_sha) {
+    let img = document.getElementById(`ov-run-img-${p.run_id}`);
+    const nextSrc = `/api/artifacts/${p.latest_shot_sha}`;
+    if (!img) {
+      media.innerHTML = `<img id="ov-run-img-${p.run_id}" class="live-thumb" src="${esc(nextSrc)}" alt="Latest captured shot">`;
+    } else if (!img.src.endsWith(nextSrc)) {
+      img.src = nextSrc;
+    }
+  }
+  return true;
+}
+
 export async function renderOverview(root) {
   const data = await apiGet("/api/overview");
   const sc = data.scenario_counts || {};
@@ -8,6 +60,7 @@ export async function renderOverview(root) {
   const confirmed = data.confirmed_total || 0;
   const golden = data.retail_golden_covered || 0;
   const vib = data.viblivion_covered || 0;
+  const activeRuns = data.active_runs || [];
 
   const totalLed =
     (led.MATCH || 0) +
@@ -21,6 +74,16 @@ export async function renderOverview(root) {
   const docBadge = doctor
     ? badge(doctor.ok ? "ok" : "warn", doctor.ok ? "DOCTOR PASS" : "DOCTOR WARN/FAIL")
     : badge("muted", "NOT RUN");
+
+  const activeSection = activeRuns.length
+    ? `<section class="card">
+         <div class="card-header">
+           <div class="card-title">Live Active Runs (${activeRuns.length})</div>
+           <a class="btn btn-sm btn-ghost" href="#live">Live Queue &amp; Log</a>
+         </div>
+         <div class="live-grid">${activeRuns.map(renderActiveCard).join("")}</div>
+       </section>`
+    : "";
 
   const inboxRows = (data.triage_inbox || [])
     .map(
@@ -37,19 +100,21 @@ export async function renderOverview(root) {
     .join("");
 
   const recentRows = (data.recent_runs || [])
-    .map(
-      (r) => `
-      <tr>
+    .map((r) => {
+      const shots = r.summary?.shots_captured ?? 0;
+      const diag = r.summary?.diagnostic ? ` title="${esc(r.summary.diagnostic)}"` : "";
+      return `
+      <tr${diag}>
         <td class="mono">#${r.id}</td>
         <td>${badge(r.engine_kind === "retail" ? "intentional" : "ok", r.engine_kind)}</td>
         <td class="mono">${esc(r.scenario_name)}</td>
         <td>${badge(r.status)}</td>
-        <td class="mono">${r.frames_run}</td>
+        <td class="mono">${r.frames_run} (${shots} shots)</td>
         <td>${r.host_clean ? badge("ok", "clean") : badge("fail", "dirty")}</td>
         <td class="muted">${fmtTime(r.started_at)}</td>
         <td><a class="btn btn-sm btn-ghost" href="#compare?candidate=${r.id}">Inspect</a></td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join("");
 
   root.innerHTML = `
@@ -75,6 +140,8 @@ export async function renderOverview(root) {
         <div class="kpi-sub">REGRESSION: ${led.REGRESSION || 0} · NEW_DIFF: ${led.NEW_DIFF || 0}</div>
       </div>
     </section>
+
+    ${activeSection}
 
     <section class="card">
       <div class="card-header">
@@ -121,7 +188,7 @@ export async function renderOverview(root) {
         ${
           recentRows
             ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Engine</th><th>Scenario</th><th>Status</th><th>Frames</th><th>Host</th><th>Started</th><th></th></tr></thead><tbody>${recentRows}</tbody></table></div>`
-            : `<div class="empty-state">No test runs yet. Go to <strong>Scenarios</strong> or <strong>Live Queue</strong> to capture your first Retail Golden baseline.</div>`
+            : `<div class="empty-state">No test runs yet. Go to <strong>Scenarios</strong> or <strong>Live Queue</strong> to run your first scenario.</div>`
         }
       </div>
     </section>

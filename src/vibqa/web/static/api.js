@@ -119,7 +119,9 @@ export function startSse(onEvent, onStatus) {
       "job_started",
       "job_finished",
       "job_cancelled",
+      "run_progress",
       "run_finished",
+      "compare_finished",
       "build_finished",
       "doctor_refreshed",
     ]) {

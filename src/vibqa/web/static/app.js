@@ -3,8 +3,8 @@ import { renderBuilds } from "./views/builds.js";
 import { renderCompare } from "./views/compare.js";
 import { renderDoctor } from "./views/doctor.js";
 import { renderLedger } from "./views/ledger.js";
-import { renderLive } from "./views/live.js";
-import { renderOverview } from "./views/overview.js";
+import { renderLive, patchLiveProgress } from "./views/live.js";
+import { renderOverview, patchOverviewProgress } from "./views/overview.js";
 import { renderScenarios } from "./views/scenarios.js";
 
 const ROUTES = {
@@ -18,6 +18,16 @@ const ROUTES = {
 };
 
 let activeTab = "overview";
+let rerenderTimer = null;
+window.__vibqaEvents = [];
+
+function scheduleRenderCurrent() {
+  if (rerenderTimer) return;
+  rerenderTimer = setTimeout(() => {
+    rerenderTimer = null;
+    renderCurrent();
+  }, 150);
+}
 
 async function renderCurrent() {
   const { tab } = parseHash();
@@ -57,10 +67,29 @@ document.getElementById("help-btn")?.addEventListener("click", () => {
 
 const ssePill = document.getElementById("sse-pill");
 startSse(
-  (topic) => {
+  (topic, envelope) => {
     if (topic === "ready") return;
+    window.__vibqaEvents.unshift({
+      id: envelope?.id || "",
+      topic,
+      payload: envelope?.payload || envelope || {},
+      at: new Date().toLocaleTimeString(),
+    });
+    if (window.__vibqaEvents.length > 40) window.__vibqaEvents.length = 40;
+
+    if (topic === "run_progress") {
+      const p = envelope?.payload || envelope || {};
+      const patchedOverview = activeTab === "overview" && patchOverviewProgress(p);
+      const patchedLive = activeTab === "live" && patchLiveProgress(p);
+      if (patchedOverview || patchedLive) return;
+      if (activeTab === "overview" || activeTab === "live") {
+        scheduleRenderCurrent();
+      }
+      return;
+    }
+
     if (["overview", "live", "doctor", "scenarios", "ledger", "builds"].includes(activeTab)) {
-      renderCurrent();
+      scheduleRenderCurrent();
     }
   },
   (status, label) => {

@@ -49,6 +49,7 @@ export async function renderScenarios(root) {
             </div>
             <div class="toolbar">
               <span class="mono muted" style="font-size:12px;">exit@${sc.exit_frame} · ${(sc.shot_frames || []).length} shots</span>
+              <button class="btn btn-sm btn-primary btn-run-vib" data-name="${esc(sc.name)}">Queue viblivion Run</button>
               <button class="btn btn-sm btn-ghost btn-capture" data-name="${esc(sc.name)}">Queue Retail Capture</button>
               <button class="btn btn-sm btn-expand" data-name="${esc(sc.name)}">${isOpen ? "Hide" : "Details"}</button>
             </div>
@@ -100,6 +101,17 @@ export async function renderScenarios(root) {
       const name = btn.dataset.name;
       state.expanded = state.expanded === name ? null : name;
       renderScenarios(root);
+    })
+  );
+  root.querySelectorAll(".btn-run-vib").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.name;
+      await apiPost("/api/jobs", {
+        kind: "viblivion_run",
+        payload: { scenario: name, auto_compare: true },
+        priority: 70,
+      });
+      showToast(`Queued viblivion run for ${name}`, "ok");
     })
   );
   root.querySelectorAll(".btn-capture").forEach((btn) =>

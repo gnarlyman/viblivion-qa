@@ -1,4 +1,4 @@
-"""Retail 32-bit Oblivion Golden Reference Pack runner."""
+"""Retail 32-bit Oblivion Golden Reference Pack runner with live progress streaming."""
 
 from __future__ import annotations
 
@@ -8,13 +8,15 @@ import os
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from vibqa.compare.image_diff import build_archive_sheet, save_opaque_png
+from vibqa.compare.image_diff import build_archive_sheet
 from vibqa.compare.state_diff import parse_retail_input_log, parse_retail_state_log
 from vibqa.config import AppConfig
 from vibqa.db import Database
+from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.sandbox import (
     create_junction,
     diff_host_snapshots,
@@ -25,6 +27,7 @@ from vibqa.sandbox import (
 )
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
+OBLIVION_STEAM_APPID = "22330"
 
 
 def _ensure_retail_build(db: Database, cfg: AppConfig) -> int:
@@ -39,15 +42,66 @@ def _ensure_retail_build(db: Database, cfg: AppConfig) -> int:
     )
 
 
+def _count_fh_frames(fh_path: Path) -> int:
+    if not fh_path.is_file():
+        return 0
+    try:
+        with fh_path.open("rb") as fh:
+            return fh.read().count(b"\n")
+    except OSError:
+        return 0
+
+
+def _scan_retail_shots(
+    *,
+    shots_raw_dir: Path,
+    golden_dir: Path,
+    cfg: AppConfig,
+    db: Database,
+    run_id: int,
+    seen_shots: set[str],
+    captured_pairs: list[tuple[int, Path | None, Path | None]],
+) -> str | None:
+    latest_sha: str | None = None
+    if not shots_raw_dir.is_dir():
+        return None
+    for raw_p in sorted(shots_raw_dir.glob("*")):
+        if raw_p.name in seen_shots:
+            continue
+        digits = "".join(ch for ch in raw_p.stem.split("_f")[-1] if ch.isdigit())
+        frame_num = int(digits) if digits else None
+        dest_name = f"retail_f{frame_num:05d}.png" if frame_num is not None else f"{raw_p.stem}.png"
+        dest_p = golden_dir / dest_name
+        ingested = try_ingest_shot(raw_p, dest_p)
+        if ingested is None:
+            continue
+        sha, sw, sh = ingested
+        seen_shots.add(raw_p.name)
+        db.add_artifact(
+            run_id=run_id,
+            kind="shot_png",
+            frame=frame_num,
+            rel_path=str(dest_p.relative_to(cfg.artifacts_root)),
+            sha256=sha,
+            width=sw,
+            height=sh,
+        )
+        latest_sha = sha
+        if frame_num is not None:
+            captured_pairs.append((frame_num, dest_p, None))
+    return latest_sha
+
+
 def run_retail_capture(
     cfg: AppConfig,
     db: Database,
     scenario_name: str,
     *,
-    timeout_s: int = 300,
+    timeout_s: int = 240,
     width: int = 640,
     height: int = 480,
     keep_sandbox: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Run a single confirmed scenario on Retail 32-bit Oblivion in an isolated sandbox."""
     scenario = db.get_scenario(scenario_name)
@@ -87,7 +141,12 @@ def run_retail_capture(
 
     exit_code: int | None = None
     timed_out = False
+    cancelled = False
     host_changed: list[str] = []
+    seen_shots: set[str] = set()
+    captured_pairs: list[tuple[int, Path | None, Path | None]] = []
+    latest_shot_sha: str | None = None
+
     try:
         shutil.copy2(cfg.retail_exe, sandbox_dir / "Oblivion.exe")
         for dll in STANDIN_DLLS:
@@ -96,6 +155,7 @@ def run_retail_capture(
             shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
         shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
         shutil.copy2(script_path, sandbox_dir / "input.txt")
+        (sandbox_dir / "steam_appid.txt").write_text(f"{OBLIVION_STEAM_APPID}\n", encoding="ascii")
         write_instance_ini(cfg.sandbox_config_dir, sandbox_dir, width=width, height=height, engine="retail")
         create_junction(sandbox_dir / "Data", cfg.game_dir / "Data")
 
@@ -117,54 +177,107 @@ def run_retail_capture(
                 "OBLIVION_D3D_LOG_LEVEL": "1",
                 "OBLIVION_D3D_FRAMEHASH": str(sandbox_dir / "fh.txt"),
                 "OBLIVION_D3D_RENDER": "1",
+                "OBLIVION_D3D_RENDER_WINDOW": "1",
                 "OBLIVION_SHOT_DIR": str(shots_raw_dir),
                 "OBLIVION_SHOT_FRAMES": shots_csv,
                 "OBLIVION_SHOT_TAG": "retail",
             }
         )
 
+        stdout_log = sandbox_dir / "retail_stdout.log"
         t0 = time.monotonic()
-        try:
-            proc = subprocess.run(
+        with stdout_log.open("wb") as out_fh:
+            proc = subprocess.Popen(
                 [str(sandbox_dir / "Oblivion.exe")],
                 cwd=str(sandbox_dir),
                 env=env,
-                capture_output=True,
-                timeout=timeout_s,
+                stdout=out_fh,
+                stderr=subprocess.STDOUT,
             )
-            exit_code = proc.returncode
-        except subprocess.TimeoutExpired:
-            timed_out = True
-        wall_s = round(time.monotonic() - t0, 2)
 
+            while proc.poll() is None:
+                if cancel_check and cancel_check():
+                    cancelled = True
+                    kill_process_tree(proc)
+                    break
+                elapsed = time.monotonic() - t0
+                if elapsed > timeout_s:
+                    timed_out = True
+                    kill_process_tree(proc)
+                    break
+
+                live_states = parse_retail_state_log(sandbox_dir / "state.log")
+                live_frames = max(
+                    live_states[-1].frame if live_states else 0,
+                    _count_fh_frames(sandbox_dir / "fh.txt"),
+                )
+                live_world = next((s.frame for s in live_states if s.world_frame == 0), None)
+                new_sha = _scan_retail_shots(
+                    shots_raw_dir=shots_raw_dir,
+                    golden_dir=golden_dir,
+                    cfg=cfg,
+                    db=db,
+                    run_id=run_id,
+                    seen_shots=seen_shots,
+                    captured_pairs=captured_pairs,
+                )
+                if new_sha:
+                    latest_shot_sha = new_sha
+
+                pct = min(99.0, round(100.0 * live_frames / max(1, exit_frame), 1))
+                db.update_run_progress(
+                    run_id,
+                    frames_run=live_frames,
+                    world_entered_frame=live_world,
+                    summary={
+                        "elapsed_s": round(elapsed, 1),
+                        "shots_captured": len(captured_pairs),
+                        "shots_expected": len(shot_frames),
+                    },
+                )
+                db.emit_event(
+                    "run_progress",
+                    {
+                        "run_id": run_id,
+                        "scenario": scenario_name,
+                        "engine": "retail",
+                        "frame": live_frames,
+                        "exit_frame": exit_frame,
+                        "pct": pct,
+                        "shots_captured": len(captured_pairs),
+                        "shots_expected": len(shot_frames),
+                        "latest_shot_sha": latest_shot_sha,
+                        "elapsed_s": round(elapsed, 1),
+                    },
+                )
+                time.sleep(1.0)
+
+            exit_code = proc.returncode
+
+        wall_s = round(time.monotonic() - t0, 2)
         after_snap = snapshot_host_dirs(watch_roots)
         host_changed = diff_host_snapshots(before_snap, after_snap)
 
+        # Final sweep of shots and logs after exit
+        new_sha = _scan_retail_shots(
+            shots_raw_dir=shots_raw_dir,
+            golden_dir=golden_dir,
+            cfg=cfg,
+            db=db,
+            run_id=run_id,
+            seen_shots=seen_shots,
+            captured_pairs=captured_pairs,
+        )
+        if new_sha:
+            latest_shot_sha = new_sha
+
         state_samples = parse_retail_state_log(sandbox_dir / "state.log")
         face_checks = parse_retail_input_log(sandbox_dir / "input.log")
-        frames_run = state_samples[-1].frame if state_samples else 0
+        frames_run = max(
+            state_samples[-1].frame if state_samples else 0,
+            _count_fh_frames(sandbox_dir / "fh.txt"),
+        )
         world_entered = next((s.frame for s in state_samples if s.world_frame == 0), None)
-
-        # Normalize captured shots to opaque RGB PNGs (forcing A=0xFF) in content-addressed storage
-        captured_pairs: list[tuple[int, Path | None, Path | None]] = []
-        raw_shots = sorted(shots_raw_dir.glob("*"))
-        for raw_p in raw_shots:
-            digits = "".join(ch for ch in raw_p.stem.split("_f")[-1] if ch.isdigit())
-            frame_num = int(digits) if digits else None
-            dest_name = f"retail_f{frame_num:05d}.png" if frame_num is not None else f"{raw_p.stem}.png"
-            dest_p = golden_dir / dest_name
-            sha, sw, sh = save_opaque_png(raw_p, dest_p)
-            db.add_artifact(
-                run_id=run_id,
-                kind="shot_png",
-                frame=frame_num,
-                rel_path=str(dest_p.relative_to(cfg.artifacts_root)),
-                sha256=sha,
-                width=sw,
-                height=sh,
-            )
-            if frame_num is not None:
-                captured_pairs.append((frame_num, dest_p, None))
 
         log_specs = (
             ("state.log", "state_log"),
@@ -185,6 +298,7 @@ def run_retail_capture(
                 )
 
         if captured_pairs:
+            captured_pairs.sort(key=lambda item: item[0])
             sheet_path = cfg.archive_dir / f"run_{run_id}_sheet.png"
             sheet_meta = build_archive_sheet(captured_pairs, sheet_path)
             db.add_artifact(
@@ -197,15 +311,27 @@ def run_retail_capture(
                 meta=sheet_meta,
             )
 
-        premise_ok = (len(captured_pairs) > 0) and (
-            world_entered is not None or "menu" in scenario_name
-        ) and all(fc.ok == 1 for fc in face_checks)
-        if timed_out:
+        premise_ok = (
+            (len(captured_pairs) > 0)
+            and (world_entered is not None or "menu" in scenario_name)
+            and all(fc.ok == 1 for fc in face_checks)
+        )
+        diag_note = ""
+        if cancelled:
+            status = "cancelled"
+        elif timed_out:
             status = "timeout"
         elif exit_code == 0 and len(captured_pairs) > 0:
             status = "ok"
         else:
             status = "failed"
+            if stdout_log.is_file():
+                diag_note = stdout_log.read_text(encoding="utf-8", errors="replace").strip()[-1000:]
+            if not diag_note and frames_run == 0:
+                diag_note = (
+                    f"Retail process exited early with code {exit_code} before frame 1 "
+                    "(check Steam DRM/SteamStub or stand-in initialization)."
+                )
 
         summary = {
             "wall_seconds": wall_s,
@@ -213,6 +339,7 @@ def run_retail_capture(
             "shots_expected": len(shot_frames),
             "face_checks": [{"frame": f.frame, "ok": f.ok, "dist": f.dist} for f in face_checks],
             "host_changed": host_changed,
+            "diagnostic": diag_note,
         }
         (golden_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 

@@ -411,6 +411,73 @@ class Database:
                 conn.execute("ROLLBACK")
                 raise
 
+    def update_run_progress(
+        self,
+        run_id: int,
+        *,
+        frames_run: int,
+        world_entered_frame: int | None = None,
+        summary: dict[str, Any] | None = None,
+    ) -> None:
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if summary is None:
+                    conn.execute(
+                        """
+                        UPDATE runs SET
+                            frames_run = ?,
+                            world_entered_frame = COALESCE(?, world_entered_frame)
+                        WHERE id = ?
+                        """,
+                        (frames_run, world_entered_frame, run_id),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        UPDATE runs SET
+                            frames_run = ?,
+                            world_entered_frame = COALESCE(?, world_entered_frame),
+                            summary_json = ?
+                        WHERE id = ?
+                        """,
+                        (frames_run, world_entered_frame, json.dumps(summary), run_id),
+                    )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def active_runs(self) -> list[dict[str, Any]]:
+        """Return currently running runs enriched with latest shot sha and target exit_frame."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.*, s.exit_frame AS target_exit_frame,
+                    (
+                        SELECT a.sha256 FROM artifacts a
+                        WHERE a.run_id = r.id AND a.kind = 'shot_png'
+                        ORDER BY a.id DESC LIMIT 1
+                    ) AS latest_shot_sha,
+                    (
+                        SELECT COUNT(*) FROM artifacts a
+                        WHERE a.run_id = r.id AND a.kind = 'shot_png'
+                    ) AS shots_captured
+                FROM runs r
+                LEFT JOIN scenarios s ON s.name = r.scenario_name
+                WHERE r.status = 'running'
+                ORDER BY r.id DESC
+                """
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = self._row_to_run(r)
+            item["target_exit_frame"] = r["target_exit_frame"]
+            item["latest_shot_sha"] = r["latest_shot_sha"]
+            item["shots_captured"] = int(r["shots_captured"] or 0)
+            out.append(item)
+        return out
+
     def finish_run(
         self,
         run_id: int,
@@ -851,6 +918,11 @@ class Database:
             self.emit_event("job_cancelled", {"job_id": job_id})
         return changed
 
+    def is_job_cancelled(self, job_id: int) -> bool:
+        with self.connect() as conn:
+            row = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return row is not None and str(row["status"]) == "cancelled"
+
     def recover_orphaned_jobs(self) -> int:
         now = utc_now()
         with self.connect() as conn:
@@ -958,6 +1030,7 @@ class Database:
             "viblivion_covered": int(vib_count),
             "ledger_counts": ledger_counts,
             "job_counts": job_counts,
+            "active_runs": self.active_runs(),
             "recent_runs": self.list_runs(limit=12),
             "triage_inbox": (
                 self.list_ledger(status="REGRESSION") + self.list_ledger(status="NEW_DIFF")
