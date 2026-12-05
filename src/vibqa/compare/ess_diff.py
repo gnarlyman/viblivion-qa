@@ -36,6 +36,7 @@ TIME_ADVANCING_GLOBALS: set[int] = {0x00000038, 0x00000039}
 PLAYER_FORM_IDS: set[int] = {0x00000007, 0x00000014, 0xFEFFFFFF}
 CHANGE_QUEST_SCRIPT_ONLY = 0x08000000
 CHANGE_REFR_INVENTORY_ONLY = 0x08000000
+CHANGE_ACTOR_EXTRA_TRESPASS_PACKAGE = 0x00040000
 EXTRA_LEVELITEM_TAG = 0x36
 UNLOADED_PROCESS_LEVELS = frozenset({0xFF, 0x03})
 _SEED_ESS_CACHE: dict[str, tuple[int, int, EssSaveData]] = {}
@@ -66,6 +67,27 @@ EXCLUDED_ESS_METADATA: list[dict[str, str]] = [
         "reason": (
             "Unvisited dungeon ACREs absent from seed save roll LVLI loot via srand(time(0)) on "
             "save load (frozen in Retail fixed-clock vs live epoch in viblivion)."
+        ),
+    },
+    {
+        "id": "ess_lvlc_dynamic_acre",
+        "category": "STOCHASTIC_SIM",
+        "label": "Exterior dynamic LVLC ACRE spawn count (+/- 1-2 when combat matches)",
+        "reason": (
+            "Exterior leveled-creature spawners (0xFFxxxxxx ACRE, flags & 0x12 == 0x12) roll "
+            "ChanceNone/count via rand(); small +/-1-2 deltas with identical pc_combat_count and "
+            "identical non-LVLC dynamic refs are stochastic."
+        ),
+    },
+    {
+        "id": "ess_player_transient_sublists",
+        "category": "STOCHASTIC_SIM",
+        "label": "Player ACHR (0x14) transient HitEffect / Animation / overheard listTopics size deltas",
+        "reason": (
+            "When Player ACHR flags, known effects, listQuestLog, active quest, skill levels, and "
+            "level-up state all match 100%, byte-length deltas fully explained by transient "
+            "SpecialIdle_HitEffect timers, active Animation groups (+/-37B/74B), or overheard "
+            "stochastic listTopics (+/-4B per topic) do not indicate player state divergence."
         ),
     },
 ]
@@ -371,6 +393,159 @@ def _is_unloaded_lvli_acre_roll(rec: ChangeRecord) -> bool:
     return True
 
 
+def _is_dynamic_lvlc_acre(rec: ChangeRecord) -> bool:
+    """Detect dynamically spawned exterior leveled-creature ACREs (0xFFxxxxxx, flags & 0x12 == 0x12)."""
+    return rec.is_dynamic and rec.form_type == 51 and (rec.flags & 0x00000012) == 0x00000012
+
+
+def _parse_player_achr_tail(rec: ChangeRecord, ess: EssSaveData) -> dict[str, Any] | None:
+    """Decode the deterministic tail of PlayerCharacter::SaveGame (0x00000014).
+
+    Extracts known effects, listQuestLog, listTopics, pActiveQuest, bReadyToLevelUp,
+    iSkillAdvanceCount, fSkillLevels, and iSpecializationCount.
+    """
+    d = rec.data
+    if len(d) < 700:
+        return None
+    name_bytes = ess.pc_name.encode("latin-1", errors="replace") + b"\x00"
+    needle = bytes([len(name_bytes)]) + name_bytes
+    name_off = d.rfind(needle, max(0, len(d) - 128))
+    if name_off < 550:
+        return None
+
+    # TESNPC::SaveFaceGen is a fixed 541 bytes immediately before fullname
+    facegen_off = name_off - 541
+    known_eff: tuple[int, tuple[str, ...]] | None = None
+    for cnt in range(0, 256):
+        off = facegen_off - 4 - cnt * 4
+        if off < 0:
+            break
+        if struct.unpack_from("<I", d, off)[0] == cnt:
+            tags = d[off + 4 : facegen_off]
+            if all(32 <= b < 127 for b in tags):
+                known_eff = (off, tuple(tags[i : i + 4].decode("ascii") for i in range(0, len(tags), 4)))
+                break
+    if known_eff is None:
+        return None
+    ke_off, eff_tags = known_eff
+
+    # Immediately before SaveKnownEffects is listQuestLog: u16 count + count * (u32 iref, u8 stage, u8 item)
+    qlog: tuple[int, tuple[tuple[int, int, int], ...]] | None = None
+    for qcnt in range(0, 512):
+        qoff = ke_off - 2 - qcnt * 6
+        if qoff < 0:
+            break
+        if struct.unpack_from("<H", d, qoff)[0] == qcnt:
+            entries: list[tuple[int, int, int]] = []
+            ok = True
+            for i in range(qcnt):
+                ir, st, it = struct.unpack_from("<IBB", d, qoff + 2 + i * 6)
+                fid = resolve_iref(ir, ess.form_ids)
+                if fid == 0 and ir != 0:
+                    ok = False
+                    break
+                entries.append((fid, int(st), int(it)))
+            if ok:
+                qlog = (qoff, tuple(entries))
+                break
+    if qlog is None:
+        return None
+    qoff, qentries = qlog
+
+    # Immediately before listQuestLog is listTopics: u16 count + count * u32 iref.
+    topics: tuple[int, int] | None = None
+    max_tcnt = min(2048, (qoff - 98) // 4)
+    for tcnt in range(max_tcnt, -1, -1):
+        toff = qoff - 2 - tcnt * 4
+        if toff < 96:
+            continue
+        if struct.unpack_from("<H", d, toff)[0] != tcnt:
+            continue
+        ready_lvl = d[toff - 5]
+        if ready_lvl not in (0, 1):
+            continue
+        ok = True
+        for i in range(tcnt):
+            ir = struct.unpack_from("<I", d, toff + 2 + i * 4)[0]
+            if ir != 0 and resolve_iref(ir, ess.form_ids) == 0:
+                ok = False
+                break
+        if ok:
+            topics = (toff, tcnt)
+            break
+    if topics is None:
+        return None
+    toff, tcnt = topics
+
+    active_q_iref = struct.unpack_from("<I", d, toff - 4)[0]
+    active_q = resolve_iref(active_q_iref, ess.form_ids)
+    ready_lvl = int(d[toff - 5])
+    skill_adv = int(struct.unpack_from("<I", d, toff - 9)[0])
+    skill_levels = d[toff - 93 : toff - 9]
+    spec_cnt = tuple(d[toff - 96 : toff - 93])
+    return {
+        "known_effects": eff_tags,
+        "quest_log": qentries,
+        "topics_count": tcnt,
+        "active_quest": active_q,
+        "ready_to_level_up": ready_lvl,
+        "skill_advance_count": skill_adv,
+        "skill_levels": skill_levels,
+        "spec_counts": spec_cnt,
+    }
+
+
+def _check_player_achr_semantic_size(
+    r_rec: ChangeRecord,
+    c_rec: ChangeRecord,
+    ref: EssSaveData,
+    cand: EssSaveData,
+) -> tuple[bool, str | None]:
+    """Verify whether a Player ACHR (0x14) byte-size delta is purely transient/stochastic.
+
+    Returns (size_ok, semantic_note). Fails strictly if quest log, active quest,
+    known effects, skill levels, level-up state, or unexplained bytes differ.
+    """
+    if r_rec.data_size == c_rec.data_size:
+        return True, None
+    rt = _parse_player_achr_tail(r_rec, ref)
+    ct = _parse_player_achr_tail(c_rec, cand)
+    if rt is None or ct is None:
+        return False, None
+
+    if (
+        rt["known_effects"] != ct["known_effects"]
+        or rt["quest_log"] != ct["quest_log"]
+        or rt["active_quest"] != ct["active_quest"]
+        or rt["ready_to_level_up"] != ct["ready_to_level_up"]
+        or rt["skill_advance_count"] != ct["skill_advance_count"]
+        or rt["spec_counts"] != ct["spec_counts"]
+    ):
+        return False, "player_tail_semantic_mismatch"
+
+    total_delta = c_rec.data_size - r_rec.data_size
+    topic_delta = ct["topics_count"] - rt["topics_count"]
+    rem_delta = total_delta - (4 * topic_delta)
+    notes: list[str] = []
+    if topic_delta != 0:
+        notes.append(f"listTopics({topic_delta:+d})")
+
+    if rem_delta == 0:
+        return True, "+".join(notes)
+
+    r_he_cnt = r_rec.data.count(b"HitEffect")
+    c_he_cnt = c_rec.data.count(b"HitEffect")
+    if abs(rem_delta) <= 128 and r_he_cnt != c_he_cnt:
+        notes.append(f"transient_HitEffect({rem_delta:+d}B)")
+        return True, "+".join(notes)
+
+    if abs(rem_delta) in (37, 74):
+        notes.append(f"transient_Animation({rem_delta:+d}B)")
+        return True, "+".join(notes)
+
+    return False, f"unexplained_delta({rem_delta:+d}B)"
+
+
 def _load_seed_ess(seed_path: Path | None) -> EssSaveData | None:
     if seed_path is None:
         return None
@@ -501,7 +676,12 @@ def _compute_delta_summary(
             bytes_identical = False
         else:
             type_ok = r_rec.form_type == c_rec.form_type
-            flags_ok = r_rec.flags == c_rec.flags
+            flags_xor = r_rec.flags ^ c_rec.flags
+            flags_ok = (flags_xor == 0) or (
+                fid in (0x00000014, 0xFEFFFFFF)
+                and flags_xor == CHANGE_ACTOR_EXTRA_TRESPASS_PACKAGE
+                and r_rec.data_size == c_rec.data_size
+            )
             script_only_quest = (
                 cat == "Quest"
                 and r_rec.flags == CHANGE_QUEST_SCRIPT_ONLY
@@ -509,11 +689,14 @@ def _compute_delta_summary(
                 and _valid_quest_script_locals(r_rec.data)
                 and _valid_quest_script_locals(c_rec.data)
             )
-            size_ok = (
-                (r_rec.data_size == c_rec.data_size)
-                if (is_critical and not script_only_quest)
-                else True
-            )
+            if fid == 0x00000014 and type_ok and flags_ok and r_rec.data_size != c_rec.data_size:
+                size_ok, _p_note = _check_player_achr_semantic_size(r_rec, c_rec, ref, cand)
+            else:
+                size_ok = (
+                    (r_rec.data_size == c_rec.data_size)
+                    if (is_critical and not script_only_quest)
+                    else True
+                )
             bytes_identical = r_rec.data == c_rec.data
             ok = type_ok and flags_ok and size_ok
             sc = 1.0 if ok else (0.5 if (type_ok and not flags_ok and size_ok) else 0.0)
@@ -779,14 +962,20 @@ def compare_ess_files(
     cand_static: dict[int, ChangeRecord] = {}
     ref_dyn = 0
     cand_dyn = 0
+    ref_lvlc_dyn = 0
+    cand_lvlc_dyn = 0
     for rec in ref.change_records:
         if rec.is_dynamic:
             ref_dyn += 1
+            if _is_dynamic_lvlc_acre(rec):
+                ref_lvlc_dyn += 1
         else:
             ref_static[rec.form_id] = rec
     for rec in cand.change_records:
         if rec.is_dynamic:
             cand_dyn += 1
+            if _is_dynamic_lvlc_acre(rec):
+                cand_lvlc_dyn += 1
         else:
             cand_static[rec.form_id] = rec
 
@@ -857,7 +1046,12 @@ def compare_ess_files(
             continue
 
         type_ok = r_rec.form_type == c_rec.form_type
-        flags_ok = r_rec.flags == c_rec.flags
+        flags_xor = r_rec.flags ^ c_rec.flags
+        flags_ok = (flags_xor == 0) or (
+            fid in (0x00000014, 0xFEFFFFFF)
+            and flags_xor == CHANGE_ACTOR_EXTRA_TRESPASS_PACKAGE
+            and r_rec.data_size == c_rec.data_size
+        )
         script_only_quest = (
             cat == "Quest"
             and r_rec.flags == CHANGE_QUEST_SCRIPT_ONLY
@@ -865,7 +1059,17 @@ def compare_ess_files(
             and _valid_quest_script_locals(r_rec.data)
             and _valid_quest_script_locals(c_rec.data)
         )
-        size_ok = (r_rec.data_size == c_rec.data_size) if (is_critical and not script_only_quest) else True
+        player_semantic_note: str | None = None
+        if fid == 0x00000014 and type_ok and flags_ok and r_rec.data_size != c_rec.data_size:
+            size_ok, player_semantic_note = _check_player_achr_semantic_size(r_rec, c_rec, ref, cand)
+        else:
+            size_ok = (
+                (r_rec.data_size == c_rec.data_size)
+                if (is_critical and not script_only_quest)
+                else True
+            )
+        if flags_xor == CHANGE_ACTOR_EXTRA_TRESPASS_PACKAGE and flags_ok and player_semantic_note is None:
+            player_semantic_note = "transient_trespass_flag_only"
         bytes_identical = r_rec.data == c_rec.data
 
         if not flags_ok:
@@ -882,18 +1086,19 @@ def compare_ess_files(
             rec_scores.append(0.5 if (type_ok and not flags_ok and size_ok) else 0.0)
 
         if cat == "Player":
-            player_checks.append(
-                {
-                    "form_id": _fmt_hex(fid),
-                    "type": tname,
-                    "matched": ok,
-                    "ref_flags": f"0x{r_rec.flags:08X}",
-                    "cand_flags": f"0x{c_rec.flags:08X}",
-                    "ref_size": r_rec.data_size,
-                    "cand_size": c_rec.data_size,
-                    "bytes_identical": bytes_identical,
-                }
-            )
+            p_entry: dict[str, Any] = {
+                "form_id": _fmt_hex(fid),
+                "type": tname,
+                "matched": ok,
+                "ref_flags": f"0x{r_rec.flags:08X}",
+                "cand_flags": f"0x{c_rec.flags:08X}",
+                "ref_size": r_rec.data_size,
+                "cand_size": c_rec.data_size,
+                "bytes_identical": bytes_identical,
+            }
+            if player_semantic_note:
+                p_entry["semantic_note"] = player_semantic_note
+            player_checks.append(p_entry)
         if not ok:
             diff_item = {
                 "form_id": _fmt_hex(fid),
@@ -915,7 +1120,15 @@ def compare_ess_files(
             if len(sample_diffs) < 30:
                 sample_diffs.append(diff_item)
 
-    dyn_ok = ref_dyn == cand_dyn
+    ref_other_dyn = ref_dyn - ref_lvlc_dyn
+    cand_other_dyn = cand_dyn - cand_lvlc_dyn
+    lvlc_dyn_stochastic_exempt = (
+        ref_dyn != cand_dyn
+        and ref_other_dyn == cand_other_dyn
+        and abs(ref_lvlc_dyn - cand_lvlc_dyn) <= 2
+        and ref.pc_combat_count == cand.pc_combat_count
+    )
+    dyn_ok = (ref_dyn == cand_dyn) or lvlc_dyn_stochastic_exempt
     if not dyn_ok:
         discrete_failures += 1
     rec_scores.append(1.0 if dyn_ok else 0.0)
@@ -952,7 +1165,14 @@ def compare_ess_files(
             "extra_in_cand": extra_in_cand,
             "flag_diffs": flag_diffs,
             "lvli_rng_excluded": lvli_rng_excluded,
-            "dynamic_ref_count": {"ref": ref_dyn, "cand": cand_dyn, "matched": dyn_ok},
+            "dynamic_ref_count": {
+                "ref": ref_dyn,
+                "cand": cand_dyn,
+                "matched": dyn_ok,
+                "ref_lvlc_acre": ref_lvlc_dyn,
+                "cand_lvlc_acre": cand_lvlc_dyn,
+                "lvlc_stochastic_exempt": lvlc_dyn_stochastic_exempt,
+            },
             "by_category": by_category,
             "player_checks": player_checks,
             "quest_diffs": quest_diffs,

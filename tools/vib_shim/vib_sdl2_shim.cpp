@@ -149,10 +149,80 @@ static PFN_vkQueuePresentKHR     g_realVkQueuePresentKHR = nullptr;
 typedef BOOL  (WINAPI *PFN_QPC)(LARGE_INTEGER*);
 typedef DWORD (WINAPI *PFN_GetTickCount)(void);
 typedef ULONGLONG (WINAPI *PFN_GetTickCount64)(void);
+typedef VOID  (WINAPI *PFN_GetSystemTimeAsFileTime)(LPFILETIME);
+typedef VOID  (WINAPI *PFN_GetSystemTime)(LPSYSTEMTIME);
+typedef VOID  (WINAPI *PFN_GetLocalTime)(LPSYSTEMTIME);
+typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE, LPCSTR);
 
-static PFN_QPC            g_realQPC = nullptr;
-static PFN_GetTickCount   g_realGetTickCount = nullptr;
-static PFN_GetTickCount64 g_realGetTickCount64 = nullptr;
+static PFN_QPC                     g_realQPC = nullptr;
+static PFN_GetTickCount            g_realGetTickCount = nullptr;
+static PFN_GetTickCount64          g_realGetTickCount64 = nullptr;
+static PFN_GetSystemTimeAsFileTime g_realGetSysTimeFT = nullptr;
+static PFN_GetSystemTime           g_realGetSysTime = nullptr;
+static PFN_GetLocalTime            g_realGetLocalTime = nullptr;
+static PFN_GetProcAddress          g_realGetProcAddress = nullptr;
+
+// ---- Minimal OpenAL ABI definitions for virtual-clock callback audio ----
+typedef int32_t  ALint;
+typedef uint32_t ALuint;
+typedef int32_t  ALsizei;
+typedef int32_t  ALenum;
+typedef void     ALvoid;
+typedef ALsizei (*PFN_ALBufferCallbackSOFT)(ALvoid* userptr, ALvoid* sampledata, ALsizei numbytes);
+typedef void    (*PFN_alBufferCallbackSOFT)(ALuint buffer, ALenum format, ALsizei freq, PFN_ALBufferCallbackSOFT callback, ALvoid* userptr);
+typedef void*   (*PFN_alGetProcAddress)(const char* fname);
+typedef void    (*PFN_alDeleteBuffers)(ALsizei n, const ALuint* buffers);
+typedef void    (*PFN_alDeleteSources)(ALsizei n, const ALuint* sources);
+typedef void    (*PFN_alSourcei)(ALuint source, ALenum param, ALint value);
+typedef void    (*PFN_alSourcePlay)(ALuint source);
+typedef void    (*PFN_alSourceStop)(ALuint source);
+typedef void    (*PFN_alSourcePause)(ALuint source);
+typedef void    (*PFN_alGetSourcei)(ALuint source, ALenum param, ALint* value);
+
+enum {
+    SHIM_AL_BUFFER           = 0x1009,
+    SHIM_AL_SOURCE_STATE     = 0x1010,
+    SHIM_AL_INITIAL          = 0x1011,
+    SHIM_AL_PLAYING          = 0x1012,
+    SHIM_AL_PAUSED           = 0x1013,
+    SHIM_AL_STOPPED          = 0x1014,
+    SHIM_AL_FORMAT_MONO8     = 0x1100,
+    SHIM_AL_FORMAT_MONO16    = 0x1101,
+    SHIM_AL_FORMAT_STEREO8   = 0x1102,
+    SHIM_AL_FORMAT_STEREO16  = 0x1103,
+};
+
+static HMODULE              g_hRealOpenAL = nullptr;
+static PFN_alGetProcAddress g_realAlGetProcAddress = nullptr;
+static PFN_alDeleteBuffers  g_realAlDeleteBuffers = nullptr;
+static PFN_alDeleteSources  g_realAlDeleteSources = nullptr;
+static PFN_alSourcei        g_realAlSourcei = nullptr;
+static PFN_alSourcePlay     g_realAlSourcePlay = nullptr;
+static PFN_alSourceStop     g_realAlSourceStop = nullptr;
+static PFN_alSourcePause    g_realAlSourcePause = nullptr;
+static PFN_alGetSourcei     g_realAlGetSourcei = nullptr;
+
+struct VirtualAlBuffer {
+    ALuint buffer;
+    uint32_t freq;
+    uint32_t blockAlign;
+    PFN_ALBufferCallbackSOFT callback;
+    ALvoid* userptr;
+    bool inUse;
+};
+
+struct VirtualAlSource {
+    ALuint source;
+    ALuint buffer;
+    ALint state;
+    uint64_t sampleRem;
+    bool inUse;
+};
+
+static const int kMaxVirtualAlSlots = 512;
+static CRITICAL_SECTION g_alCs;
+static VirtualAlBuffer g_alBufs[kMaxVirtualAlSlots];
+static VirtualAlSource g_alSrcs[kMaxVirtualAlSlots];
 
 // ---- Shim state ----
 static bool   g_enabled = false;
@@ -480,6 +550,304 @@ static ULONGLONG WINAPI HkGetTickCount64(void) {
     return ms;
 }
 
+// Fixed wall-clock matching Retail standin binkw32.cpp (OBLIVION_FIXED_CLOCK=1):
+// FILETIME = 127900000000000000ULL + (100s + frame * 1/fps) * 10_000_000.
+// Gives srand((UInt32)time(0)) in GlobalFunc.cpp a deterministic epoch matching Retail.
+static ULONGLONG VirtualFileTimeForFrame(LONG64 frame) {
+    ULONGLONG fps = (ULONGLONG)(g_virtualFps > 0 ? g_virtualFps : 60);
+    ULONGLONG us = 100000000ULL + ((ULONGLONG)frame * 1000000ULL) / fps;
+    return 127900000000000000ULL + us * 10ULL;
+}
+
+static VOID WINAPI HkGetSystemTimeAsFileTime(LPFILETIME lpSystemTimeAsFileTime) {
+    if (!g_enabled || !lpSystemTimeAsFileTime) {
+        if (g_realGetSysTimeFT)
+            g_realGetSysTimeFT(lpSystemTimeAsFileTime);
+        return;
+    }
+    ULONGLONG v = VirtualFileTimeForFrame(g_frame);
+    lpSystemTimeAsFileTime->dwLowDateTime  = (DWORD)(v & 0xFFFFFFFFULL);
+    lpSystemTimeAsFileTime->dwHighDateTime = (DWORD)(v >> 32);
+}
+
+static VOID WINAPI HkGetSystemTime(LPSYSTEMTIME lpSystemTime) {
+    if (!g_enabled || !lpSystemTime) {
+        if (g_realGetSysTime)
+            g_realGetSysTime(lpSystemTime);
+        return;
+    }
+    FILETIME ft;
+    HkGetSystemTimeAsFileTime(&ft);
+    FileTimeToSystemTime(&ft, lpSystemTime);
+}
+
+static VOID WINAPI HkGetLocalTime(LPSYSTEMTIME lpSystemTime) {
+    if (!g_enabled || !lpSystemTime) {
+        if (g_realGetLocalTime)
+            g_realGetLocalTime(lpSystemTime);
+        return;
+    }
+    HkGetSystemTime(lpSystemTime);
+}
+
+// MSVC 2022 /MT UCRT time(0) resolves GetSystemTimePreciseAsFileTime dynamically via GetProcAddress.
+// Intercept it so srand((UInt32)time(0)) in GlobalFunc.cpp gets the deterministic virtual epoch.
+static FARPROC WINAPI HkGetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
+    if (g_enabled && lpProcName && ((uintptr_t)lpProcName > 0xFFFF)) {
+        if (strcmp(lpProcName, "GetSystemTimePreciseAsFileTime") == 0 ||
+            strcmp(lpProcName, "GetSystemTimeAsFileTime") == 0) {
+            return (FARPROC)&HkGetSystemTimeAsFileTime;
+        }
+    }
+    return g_realGetProcAddress ? g_realGetProcAddress(hModule, lpProcName)
+                                : GetProcAddress(hModule, lpProcName);
+}
+
+// ---- Virtual-clock OpenAL callback audio (matches Retail dsound.cpp 1/fps per frame) ----
+static bool EnsureRealOpenAL() {
+    if (g_hRealOpenAL)
+        return true;
+    wchar_t path[MAX_PATH + 32] = {};
+    DWORD n = GetModuleFileNameW(g_hSelf, path, MAX_PATH);
+    while (n > 0 && path[n - 1] != L'\\' && path[n - 1] != L'/')
+        --n;
+    wcscpy_s(path + n, (sizeof(path) / sizeof(path[0])) - n, L"OpenAL32.dll");
+    g_hRealOpenAL = LoadLibraryW(path);
+    if (!g_hRealOpenAL)
+        g_hRealOpenAL = LoadLibraryW(L"OpenAL32.dll");
+    if (!g_hRealOpenAL)
+        return false;
+    g_realAlGetProcAddress = (PFN_alGetProcAddress)GetProcAddress(g_hRealOpenAL, "alGetProcAddress");
+    g_realAlDeleteBuffers  = (PFN_alDeleteBuffers)GetProcAddress(g_hRealOpenAL, "alDeleteBuffers");
+    g_realAlDeleteSources  = (PFN_alDeleteSources)GetProcAddress(g_hRealOpenAL, "alDeleteSources");
+    g_realAlSourcei        = (PFN_alSourcei)GetProcAddress(g_hRealOpenAL, "alSourcei");
+    g_realAlSourcePlay     = (PFN_alSourcePlay)GetProcAddress(g_hRealOpenAL, "alSourcePlay");
+    g_realAlSourceStop     = (PFN_alSourceStop)GetProcAddress(g_hRealOpenAL, "alSourceStop");
+    g_realAlSourcePause    = (PFN_alSourcePause)GetProcAddress(g_hRealOpenAL, "alSourcePause");
+    g_realAlGetSourcei     = (PFN_alGetSourcei)GetProcAddress(g_hRealOpenAL, "alGetSourcei");
+    return true;
+}
+
+static uint32_t AlFormatBlockAlign(ALenum fmt) {
+    switch (fmt) {
+        case SHIM_AL_FORMAT_MONO8:    return 1;
+        case SHIM_AL_FORMAT_MONO16:   return 2;
+        case SHIM_AL_FORMAT_STEREO8:  return 2;
+        case SHIM_AL_FORMAT_STEREO16: return 4;
+        default:                      return 2;
+    }
+}
+
+static VirtualAlBuffer* FindAlBuffer(ALuint buf, bool create) {
+    if (!buf) return nullptr;
+    VirtualAlBuffer* freeSlot = nullptr;
+    for (int i = 0; i < kMaxVirtualAlSlots; ++i) {
+        if (g_alBufs[i].inUse && g_alBufs[i].buffer == buf)
+            return &g_alBufs[i];
+        if (!g_alBufs[i].inUse && !freeSlot)
+            freeSlot = &g_alBufs[i];
+    }
+    if (create && freeSlot) {
+        memset(freeSlot, 0, sizeof(*freeSlot));
+        freeSlot->buffer = buf;
+        freeSlot->inUse = true;
+        return freeSlot;
+    }
+    return nullptr;
+}
+
+static VirtualAlSource* FindAlSource(ALuint src, bool create) {
+    if (!src) return nullptr;
+    VirtualAlSource* freeSlot = nullptr;
+    for (int i = 0; i < kMaxVirtualAlSlots; ++i) {
+        if (g_alSrcs[i].inUse && g_alSrcs[i].source == src)
+            return &g_alSrcs[i];
+        if (!g_alSrcs[i].inUse && !freeSlot)
+            freeSlot = &g_alSrcs[i];
+    }
+    if (create && freeSlot) {
+        memset(freeSlot, 0, sizeof(*freeSlot));
+        freeSlot->source = src;
+        freeSlot->state = SHIM_AL_INITIAL;
+        freeSlot->inUse = true;
+        return freeSlot;
+    }
+    return nullptr;
+}
+
+static void HkAlBufferCallbackSOFT(ALuint buffer, ALenum format, ALsizei freq, PFN_ALBufferCallbackSOFT callback, ALvoid* userptr) {
+    EnterCriticalSection(&g_alCs);
+    VirtualAlBuffer* b = FindAlBuffer(buffer, true);
+    if (b) {
+        b->freq = freq > 0 ? (uint32_t)freq : 44100u;
+        b->blockAlign = AlFormatBlockAlign(format);
+        b->callback = callback;
+        b->userptr = userptr;
+    }
+    LeaveCriticalSection(&g_alCs);
+}
+
+static void* HkAlGetProcAddress(const char* fname) {
+    if (g_enabled && fname && strcmp(fname, "alBufferCallbackSOFT") == 0) {
+        return (void*)HkAlBufferCallbackSOFT;
+    }
+    EnsureRealOpenAL();
+    return g_realAlGetProcAddress ? g_realAlGetProcAddress(fname) : nullptr;
+}
+
+static void HkAlSourcei(ALuint source, ALenum param, ALint value) {
+    if (g_enabled && param == SHIM_AL_BUFFER) {
+        EnterCriticalSection(&g_alCs);
+        if (value == 0) {
+            VirtualAlSource* s = FindAlSource(source, false);
+            if (s) {
+                s->buffer = 0;
+                s->state = SHIM_AL_STOPPED;
+                s->inUse = false;
+            }
+            LeaveCriticalSection(&g_alCs);
+            EnsureRealOpenAL();
+            if (g_realAlSourcei) g_realAlSourcei(source, param, value);
+            return;
+        }
+        VirtualAlBuffer* b = FindAlBuffer((ALuint)value, false);
+        if (b && b->callback) {
+            VirtualAlSource* s = FindAlSource(source, true);
+            if (s) {
+                s->buffer = (ALuint)value;
+                s->state = SHIM_AL_INITIAL;
+                s->sampleRem = 0;
+            }
+            LeaveCriticalSection(&g_alCs);
+            return; // Keep callback buffer off real OpenAL mixer thread
+        }
+        LeaveCriticalSection(&g_alCs);
+    }
+    EnsureRealOpenAL();
+    if (g_realAlSourcei) g_realAlSourcei(source, param, value);
+}
+
+static void HkAlSourcePlay(ALuint source) {
+    if (g_enabled) {
+        EnterCriticalSection(&g_alCs);
+        VirtualAlSource* s = FindAlSource(source, false);
+        if (s && s->buffer) {
+            s->state = SHIM_AL_PLAYING;
+            s->sampleRem = 0;
+            LeaveCriticalSection(&g_alCs);
+            return;
+        }
+        LeaveCriticalSection(&g_alCs);
+    }
+    EnsureRealOpenAL();
+    if (g_realAlSourcePlay) g_realAlSourcePlay(source);
+}
+
+static void HkAlSourceStop(ALuint source) {
+    if (g_enabled) {
+        EnterCriticalSection(&g_alCs);
+        VirtualAlSource* s = FindAlSource(source, false);
+        if (s && s->buffer) {
+            s->state = SHIM_AL_STOPPED;
+            s->sampleRem = 0;
+            LeaveCriticalSection(&g_alCs);
+            return;
+        }
+        LeaveCriticalSection(&g_alCs);
+    }
+    EnsureRealOpenAL();
+    if (g_realAlSourceStop) g_realAlSourceStop(source);
+}
+
+static void HkAlSourcePause(ALuint source) {
+    if (g_enabled) {
+        EnterCriticalSection(&g_alCs);
+        VirtualAlSource* s = FindAlSource(source, false);
+        if (s && s->buffer) {
+            if (s->state == SHIM_AL_PLAYING)
+                s->state = SHIM_AL_PAUSED;
+            LeaveCriticalSection(&g_alCs);
+            return;
+        }
+        LeaveCriticalSection(&g_alCs);
+    }
+    EnsureRealOpenAL();
+    if (g_realAlSourcePause) g_realAlSourcePause(source);
+}
+
+static void HkAlGetSourcei(ALuint source, ALenum param, ALint* value) {
+    if (g_enabled && param == SHIM_AL_SOURCE_STATE && value) {
+        EnterCriticalSection(&g_alCs);
+        VirtualAlSource* s = FindAlSource(source, false);
+        if (s && s->buffer) {
+            *value = s->state;
+            LeaveCriticalSection(&g_alCs);
+            return;
+        }
+        LeaveCriticalSection(&g_alCs);
+    }
+    EnsureRealOpenAL();
+    if (g_realAlGetSourcei) g_realAlGetSourcei(source, param, value);
+}
+
+static void HkAlDeleteSources(ALsizei n, const ALuint* sources) {
+    if (g_enabled && sources && n > 0) {
+        EnterCriticalSection(&g_alCs);
+        for (ALsizei i = 0; i < n; ++i) {
+            VirtualAlSource* s = FindAlSource(sources[i], false);
+            if (s) s->inUse = false;
+        }
+        LeaveCriticalSection(&g_alCs);
+    }
+    EnsureRealOpenAL();
+    if (g_realAlDeleteSources) g_realAlDeleteSources(n, sources);
+}
+
+static void HkAlDeleteBuffers(ALsizei n, const ALuint* buffers) {
+    if (g_enabled && buffers && n > 0) {
+        EnterCriticalSection(&g_alCs);
+        for (ALsizei i = 0; i < n; ++i) {
+            VirtualAlBuffer* b = FindAlBuffer(buffers[i], false);
+            if (b) b->inUse = false;
+        }
+        LeaveCriticalSection(&g_alCs);
+    }
+    EnsureRealOpenAL();
+    if (g_realAlDeleteBuffers) g_realAlDeleteBuffers(n, buffers);
+}
+
+static void StepVirtualAudio() {
+    uint64_t fps = (uint64_t)(g_virtualFps > 0 ? g_virtualFps : 60);
+    uint8_t scratch[4096];
+    EnterCriticalSection(&g_alCs);
+    for (int i = 0; i < kMaxVirtualAlSlots; ++i) {
+        VirtualAlSource* s = &g_alSrcs[i];
+        if (!s->inUse || s->state != SHIM_AL_PLAYING || !s->buffer)
+            continue;
+        VirtualAlBuffer* b = FindAlBuffer(s->buffer, false);
+        if (!b || !b->callback) {
+            s->state = SHIM_AL_STOPPED;
+            continue;
+        }
+        uint64_t num = (uint64_t)b->freq + s->sampleRem;
+        uint64_t samples = num / fps;
+        s->sampleRem = num % fps;
+        uint32_t bytesLeft = (uint32_t)(samples * b->blockAlign);
+        while (bytesLeft > 0) {
+            uint32_t chunk = bytesLeft > sizeof(scratch) ? (uint32_t)sizeof(scratch) : bytesLeft;
+            chunk -= chunk % b->blockAlign;
+            if (chunk == 0) break;
+            ALsizei got = b->callback(b->userptr, scratch, (ALsizei)chunk);
+            if (got < (ALsizei)chunk) {
+                s->state = SHIM_AL_STOPPED;
+                break;
+            }
+            bytesLeft -= chunk;
+        }
+    }
+    LeaveCriticalSection(&g_alCs);
+}
+
 // ---- World anchor detection (watches Harness.log for "in world") ----
 static void CheckWorldAnchor() {
     if (!g_enabled || g_worldAnchored)
@@ -596,6 +964,7 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
     int32_t r = g_realVkQueuePresentKHR(queue, pPresentInfo);
     if (g_enabled) {
         CheckWorldAnchor();
+        StepVirtualAudio();
         LONG64 nextFrame = InterlockedIncrement64(&g_frame);
         if (g_worldAnchored && g_exitFrame >= 0 && !g_exitSent) {
             LONG64 rel = nextFrame - g_worldAnchorFrame;
@@ -676,6 +1045,44 @@ static bool PatchExeIat(const char* dllName, const char* funcName, void* hookFn,
                         *outOrig = (void*)(uintptr_t)ft->u1.Function;
                     ft->u1.Function = (ULONGLONG)(uintptr_t)hookFn;
                     VirtualProtect(&ft->u1.Function, sizeof(ULONGLONG), oldProt, &oldProt);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// ---- 64-bit Delay-Load IAT patching (Oblivion64.exe main image only) ----
+static bool PatchExeDelayIat(const char* dllName, const char* funcName, void* hookFn) {
+    uint8_t* base = (uint8_t*)GetModuleHandleA(nullptr);
+    if (!base)
+        return false;
+    IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+        return false;
+    IMAGE_NT_HEADERS64* nt = (IMAGE_NT_HEADERS64*)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE)
+        return false;
+    IMAGE_DATA_DIRECTORY dd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
+    if (!dd.VirtualAddress)
+        return false;
+
+    for (IMAGE_DELAYLOAD_DESCRIPTOR* d = (IMAGE_DELAYLOAD_DESCRIPTOR*)(base + dd.VirtualAddress); d->DllNameRVA; ++d) {
+        const char* curDll = (const char*)(base + d->DllNameRVA);
+        if (_stricmp(curDll, dllName) != 0)
+            continue;
+        IMAGE_THUNK_DATA64* intT = (IMAGE_THUNK_DATA64*)(base + d->ImportNameTableRVA);
+        IMAGE_THUNK_DATA64* iatT = (IMAGE_THUNK_DATA64*)(base + d->ImportAddressTableRVA);
+        for (; intT->u1.AddressOfData; ++intT, ++iatT) {
+            if (IMAGE_SNAP_BY_ORDINAL64(intT->u1.Ordinal))
+                continue;
+            IMAGE_IMPORT_BY_NAME* imp = (IMAGE_IMPORT_BY_NAME*)(base + intT->u1.AddressOfData);
+            if (strcmp((const char*)imp->Name, funcName) == 0) {
+                DWORD oldProt = 0;
+                if (VirtualProtect(&iatT->u1.Function, sizeof(ULONGLONG), PAGE_READWRITE, &oldProt)) {
+                    iatT->u1.Function = (ULONGLONG)(uintptr_t)hookFn;
+                    VirtualProtect(&iatT->u1.Function, sizeof(ULONGLONG), oldProt, &oldProt);
                     return true;
                 }
             }
@@ -840,6 +1247,7 @@ Uint32 Shim_SDL_GetWindowFlags(void* window) {
 // ---- DllMain ----
 static void InitShim() {
     InitializeCriticalSection(&g_logCs);
+    InitializeCriticalSection(&g_alCs);
     EnsureRealSdl();
 
     char en[16] = {};
@@ -889,17 +1297,36 @@ static void InitShim() {
     g_baseQpc = now.QuadPart;
     g_baseTick = GetTickCount64();
 
-    // Patch only Oblivion64.exe's IAT for main-thread virtual clock
+    // Patch only Oblivion64.exe's IAT for main-thread virtual clock & deterministic system time
     bool okQpc = PatchExeIat("KERNEL32.dll", "QueryPerformanceCounter", (void*)HkQPC, (void**)&g_realQPC);
     bool okGtc = PatchExeIat("KERNEL32.dll", "GetTickCount", (void*)HkGetTickCount, (void**)&g_realGetTickCount);
     bool okGtc64 = PatchExeIat("KERNEL32.dll", "GetTickCount64", (void*)HkGetTickCount64, (void**)&g_realGetTickCount64);
+    bool okFt  = PatchExeIat("KERNEL32.dll", "GetSystemTimeAsFileTime", (void*)HkGetSystemTimeAsFileTime, (void**)&g_realGetSysTimeFT);
+    bool okSt  = PatchExeIat("KERNEL32.dll", "GetSystemTime", (void*)HkGetSystemTime, (void**)&g_realGetSysTime);
+    bool okLt  = PatchExeIat("KERNEL32.dll", "GetLocalTime", (void*)HkGetLocalTime, (void**)&g_realGetLocalTime);
+    bool okGpa = PatchExeIat("KERNEL32.dll", "GetProcAddress", (void*)HkGetProcAddress, (void**)&g_realGetProcAddress);
     if (!g_realQPC) g_realQPC = QueryPerformanceCounter;
     if (!g_realGetTickCount) g_realGetTickCount = GetTickCount;
     if (!g_realGetTickCount64) g_realGetTickCount64 = GetTickCount64;
+    if (!g_realGetSysTimeFT) g_realGetSysTimeFT = GetSystemTimeAsFileTime;
+    if (!g_realGetSysTime) g_realGetSysTime = GetSystemTime;
+    if (!g_realGetLocalTime) g_realGetLocalTime = GetLocalTime;
+    if (!g_realGetProcAddress) g_realGetProcAddress = GetProcAddress;
 
-    ShimLog("init: enabled=1 fps=%lld mainTid=%lu qpf=%lld baseQpc=%lld iat(QPC=%d GTC=%d GTC64=%d)",
+    // Patch Oblivion64.exe's delay-load IAT for OpenAL32.dll so callback audio advances at 1/fps per virtual frame
+    int alHooks = 0;
+    alHooks += PatchExeDelayIat("OpenAL32.dll", "alGetProcAddress", (void*)HkAlGetProcAddress) ? 1 : 0;
+    alHooks += PatchExeDelayIat("OpenAL32.dll", "alDeleteBuffers",  (void*)HkAlDeleteBuffers)  ? 1 : 0;
+    alHooks += PatchExeDelayIat("OpenAL32.dll", "alDeleteSources",  (void*)HkAlDeleteSources)  ? 1 : 0;
+    alHooks += PatchExeDelayIat("OpenAL32.dll", "alSourcei",        (void*)HkAlSourcei)        ? 1 : 0;
+    alHooks += PatchExeDelayIat("OpenAL32.dll", "alSourcePlay",     (void*)HkAlSourcePlay)     ? 1 : 0;
+    alHooks += PatchExeDelayIat("OpenAL32.dll", "alSourceStop",     (void*)HkAlSourceStop)     ? 1 : 0;
+    alHooks += PatchExeDelayIat("OpenAL32.dll", "alSourcePause",    (void*)HkAlSourcePause)    ? 1 : 0;
+    alHooks += PatchExeDelayIat("OpenAL32.dll", "alGetSourcei",     (void*)HkAlGetSourcei)     ? 1 : 0;
+
+    ShimLog("init: enabled=1 fps=%lld mainTid=%lu qpf=%lld baseQpc=%lld iat(QPC=%d GTC=%d GTC64=%d FT=%d ST=%d LT=%d GPA=%d) openal=%d/8",
             (long long)g_virtualFps, (unsigned long)g_mainTid, (long long)g_realQpf, (long long)g_baseQpc,
-            (int)okQpc, (int)okGtc, (int)okGtc64);
+            (int)okQpc, (int)okGtc, (int)okGtc64, (int)okFt, (int)okSt, (int)okLt, (int)okGpa, alHooks);
 
     LoadInputScript();
 }

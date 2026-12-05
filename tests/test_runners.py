@@ -872,3 +872,120 @@ def test_shim_frame_lookup_menu_vs_console_and_face_heading() -> None:
     assert shim_chk is not None
     assert shim_chk["required"] is False
     assert shim_chk["status"] == "ok"
+
+
+def test_extract_retail_extra_render_frames() -> None:
+    from vibqa.runners.retail_oracle import extract_retail_extra_render_frames
+
+    tabs_txt = (DEFAULT_REPO_ROOT / "scenarios" / "scripts" / "s_menus_tabs.txt").read_text(
+        encoding="utf-8"
+    )
+    extra = extract_retail_extra_render_frames(tabs_txt)
+    # Tab open (800 key_down 0x0F -> 801, 802), Local Map click (948 mouse_button 0 up -> 949),
+    # Left arrow back to Local Map (1584 key_down 0xCB -> 1585), Tab close (1624 -> 1625, 1626)
+    assert 801 in extra
+    assert 802 in extra
+    assert 949 in extra
+    assert 1585 in extra
+    assert extra == sorted(set(extra))
+
+
+def test_sweep_reuse_any_retail_flag_and_resume_helper(tmp_path: Path, monkeypatch) -> None:
+    from vibqa.cli import _find_resumable_comparison, main
+
+    captured: list[object] = []
+
+    def _fake_sweep(cfg, args) -> int:
+        captured.append(args)
+        return 0
+
+    monkeypatch.setattr("vibqa.cli._run_sweep_cmd", _fake_sweep)
+    assert main(["sweep", "--build-id", "8", "--shim", "--reuse-any-retail"]) == 0
+    ns = captured[0]
+    assert ns.reuse_any_retail is True
+    assert ns.build_id == 8
+    assert ns.shim is True
+
+    db_path = tmp_path / "vibqa.sqlite"
+    db = Database(db_path)
+    db.init_schema()
+    db.sync_scenarios_from_index(
+        [
+            {
+                "name": "s_walk",
+                "subsystem": "World & Cells",
+                "intent": "walk test",
+                "status": "confirmed",
+                "exit_frame": 900,
+                "shot_frames": [800],
+                "world_anchor_frame": 750,
+            }
+        ]
+    )
+    ret_b = db.create_build(engine_kind="retail", label="retail")
+    vib_b = db.create_build(engine_kind="viblivion", label="vib")
+    v4_fp = {
+        "version": 4,
+        "ffdup": 0,
+        "state_every": 1,
+        "width": 640,
+        "height": 480,
+        "ini_sha256": "abc123",
+    }
+    v5_fp = {**v4_fp, "version": 5, "render_offscreen_triggers": 1}
+
+    r_ret = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name="s_walk")
+    db.finish_run(r_ret, status="ok", summary={"oracle_fingerprint": v4_fp})
+    r_vib = db.create_run(build_id=vib_b, engine_kind="viblivion", scenario_name="s_walk")
+    db.finish_run(
+        r_vib,
+        status="ok",
+        summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}},
+    )
+    db.upsert_comparison_summary(
+        baseline_run_id=r_ret,
+        candidate_run_id=r_vib,
+        scenario_name="s_walk",
+        scorecard={
+            "headline_pct": 97.5,
+            "verdict_label": "NEAR_MATCH",
+            "hard_gate_failed": False,
+            "tracks": {
+                "visual": {"pct": 95.0},
+                "state_memory": {"pct": 100.0},
+                "audio_config": {"pct": 100.0},
+                "stability_rhi": {"pct": 100.0},
+            },
+        },
+    )
+
+    assert (
+        _find_resumable_comparison(
+            db,
+            "s_walk",
+            build_id=vib_b,
+            harness_mode="shim",
+            shim_fps=60,
+            parity_fps=0,
+            ini_ov_dict={},
+            expected_fp=v5_fp,
+            refresh_retail=False,
+            reuse_any_retail=False,
+        )
+        is None
+    )
+    hit = _find_resumable_comparison(
+        db,
+        "s_walk",
+        build_id=vib_b,
+        harness_mode="shim",
+        shim_fps=60,
+        parity_fps=0,
+        ini_ov_dict={},
+        expected_fp=v5_fp,
+        refresh_retail=False,
+        reuse_any_retail=True,
+    )
+    assert hit is not None
+    assert hit["baseline_run_id"] == r_ret
+    assert hit["candidate_run_id"] == r_vib

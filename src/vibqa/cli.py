@@ -61,6 +61,28 @@ def _write_json_atomic(path: Path, payload: dict[str, object]) -> None:
     tmp.replace(path)
 
 
+def _retail_oracle_matches(
+    retail_run: dict[str, object],
+    expected_fp: dict[str, object],
+    *,
+    reuse_any_retail: bool = False,
+) -> bool:
+    if retail_run.get("status") != "ok":
+        return False
+    summary = retail_run.get("summary")
+    base_fp = summary.get("oracle_fingerprint") if isinstance(summary, dict) else None
+    if not isinstance(base_fp, dict):
+        return False
+    if not reuse_any_retail:
+        return base_fp == expected_fp
+    return (
+        base_fp.get("width") == expected_fp.get("width")
+        and base_fp.get("height") == expected_fp.get("height")
+        and base_fp.get("ini_sha256") == expected_fp.get("ini_sha256")
+        and base_fp.get("ini_overrides_sha256") == expected_fp.get("ini_overrides_sha256")
+    )
+
+
 def _find_resumable_comparison(
     db: Database,
     scenario_name: str,
@@ -72,6 +94,7 @@ def _find_resumable_comparison(
     ini_ov_dict: dict[str, str],
     expected_fp: dict[str, object],
     refresh_retail: bool,
+    reuse_any_retail: bool = False,
 ) -> dict[str, object] | None:
     if refresh_retail:
         return None
@@ -105,7 +128,7 @@ def _find_resumable_comparison(
             continue
         if dict(cs.get("ini_overrides") or {}) != ini_ov_dict:
             continue
-        if (base.get("summary") or {}).get("oracle_fingerprint") != expected_fp:
+        if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail):
             continue
         return {
             "baseline_run_id": int(row["baseline_run_id"]),
@@ -191,21 +214,23 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 ini_ov_dict=ini_ov_dict,
                 expected_fp=expected_fp,
                 refresh_retail=bool(args.refresh_retail),
+                reuse_any_retail=bool(args.reuse_any_retail),
             )
             if resumed is not None:
                 results[sc_name] = {"scenario": sc_name, "status": "resumed", **resumed}
                 continue
         active_list.append(sc)
         if not args.refresh_retail:
+            retail_runs = db.list_runs(scenario_name=sc_name, engine_kind="retail", limit=25)
             r_match = next(
-                (
-                    r
-                    for r in db.list_runs(scenario_name=sc_name, engine_kind="retail", limit=25)
-                    if r.get("status") == "ok"
-                    and (r.get("summary") or {}).get("oracle_fingerprint") == expected_fp
-                ),
+                (r for r in retail_runs if _retail_oracle_matches(r, expected_fp, reuse_any_retail=False)),
                 None,
             )
+            if r_match is None and bool(args.reuse_any_retail):
+                r_match = next(
+                    (r for r in retail_runs if _retail_oracle_matches(r, expected_fp, reuse_any_retail=True)),
+                    None,
+                )
             if r_match is not None:
                 retail_cache[sc_name] = r_match
                 continue
@@ -483,6 +508,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     swp.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
     swp.add_argument("--refresh-retail", action="store_true")
+    swp.add_argument(
+        "--reuse-any-retail",
+        action="store_true",
+        help=(
+            "Reuse latest OK Retail Golden (preferring current oracle_fingerprint, "
+            "else matching resolution/INI) instead of recapturing stale v4/v5 oracles"
+        ),
+    )
     swp.add_argument(
         "--scenarios",
         default="",

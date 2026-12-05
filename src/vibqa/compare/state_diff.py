@@ -174,25 +174,32 @@ def build_shim_frame_lookup(
     cur_start: int | None = None
     cell_changes: list[int] = []
     prev_pop = ""
+    last_mode1_cell_change: int | None = None
     for s in ordered:
         if s.frame <= world_start:
             if _cell_populated(s.cell_id):
                 prev_pop = s.cell_id
             continue
         is_pop = _cell_populated(s.cell_id)
+        cell_changed = is_pop and _cell_populated(prev_pop) and s.cell_id != prev_pop
         if cur_start is None:
             if s.mode != 1:
                 cur_start = s.frame
                 cell_changes = []
-                if is_pop and _cell_populated(prev_pop) and s.cell_id != prev_pop:
+                if cell_changed:
                     cell_changes.append(s.frame)
+                elif last_mode1_cell_change is not None and (s.frame - last_mode1_cell_change) <= 3:
+                    cell_changes.append(s.frame)
+            elif cell_changed:
+                last_mode1_cell_change = s.frame
         else:
-            if is_pop and _cell_populated(prev_pop) and s.cell_id != prev_pop:
+            if cell_changed:
                 cell_changes.append(s.frame)
             if s.mode == 1:
                 non1_runs.append((cur_start, s.frame, cell_changes))
                 cur_start = None
                 cell_changes = []
+                last_mode1_cell_change = None
         if is_pop:
             prev_pop = s.cell_id
     if cur_start is not None:

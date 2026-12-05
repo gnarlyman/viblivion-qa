@@ -295,3 +295,57 @@ def test_unloaded_lvli_acre_roll_filter() -> None:
         )
         is False
     )
+
+
+def test_player_achr_semantic_size_and_lvlc_dynamic_helpers() -> None:
+    from vibqa.compare.ess_diff import (
+        ChangeRecord,
+        _check_player_achr_semantic_size,
+        _is_dynamic_lvlc_acre,
+        _parse_player_achr_tail,
+    )
+
+    weye = DEFAULT_REPO_ROOT / "sandbox_config" / "Saves" / "weye.ess"
+    ess = parse_ess(weye)
+    rec14 = next(r for r in ess.change_records if r.form_id == 0x00000014)
+    tail = _parse_player_achr_tail(rec14, ess)
+    assert tail is not None
+    assert len(tail["known_effects"]) >= 1
+    assert len(tail["quest_log"]) >= 1
+    assert tail["ready_to_level_up"] in (0, 1)
+
+    # 1. Transient SpecialIdle_HitEffect (+56B) before the tail -> semantically matched
+    he_blob = b"\x05" + b"\x00" * 14 + b"SpecialIdle_HitEffect" + b"\x00" * 20
+    assert len(he_blob) == 56
+    rec_he = ChangeRecord(
+        form_id=rec14.form_id,
+        form_type=rec14.form_type,
+        flags=rec14.flags,
+        version=rec14.version,
+        data_size=rec14.data_size + len(he_blob),
+        data=rec14.data[:1000] + he_blob + rec14.data[1000:],
+    )
+    ok_he, note_he = _check_player_achr_semantic_size(rec14, rec_he, ess, ess)
+    assert ok_he is True
+    assert note_he == "transient_HitEffect(+56B)"
+
+    # 2. Unexplained +56B without HitEffect or Animation -> MUST FAIL
+    rec_bad = ChangeRecord(
+        form_id=rec14.form_id,
+        form_type=rec14.form_type,
+        flags=rec14.flags,
+        version=rec14.version,
+        data_size=rec14.data_size + 56,
+        data=rec14.data[:1000] + (b"\xAA" * 56) + rec14.data[1000:],
+    )
+    ok_bad, note_bad = _check_player_achr_semantic_size(rec14, rec_bad, ess, ess)
+    assert ok_bad is False
+    assert note_bad == "unexplained_delta(+56B)"
+
+    # 3. Dynamic LVLC ACRE classifier
+    lvlc_rec = ChangeRecord(0xFF0008FD, 51, 0x1A000012, 125, 733, b"")
+    static_acre = ChangeRecord(0x00044EC2, 51, 0x1A000012, 125, 733, b"")
+    dyn_refr = ChangeRecord(0xFF0008FE, 49, 0x0000000A, 125, 321, b"")
+    assert _is_dynamic_lvlc_acre(lvlc_rec) is True
+    assert _is_dynamic_lvlc_acre(static_acre) is False
+    assert _is_dynamic_lvlc_acre(dyn_refr) is False

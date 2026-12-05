@@ -155,6 +155,47 @@ def build_retail_input_with_saves(
     return "\n".join(out_lines) + "\n", effective_exit, cp_frames, cp_kinds
 
 
+_MENU_OPEN_DIK_CODES = frozenset({"0x0F", "0x01", "0x3B", "0x3C", "0x3D", "0x3E", "0x14"})
+_UI_TAB_DIK_CODES = frozenset({"0xCB", "0xCD"})
+
+
+def extract_retail_extra_render_frames(script_text: str, *, max_frames: int = 512) -> list[int]:
+    """Identify non-shot frames where menu/UI inputs can trigger persistent offscreen RTs.
+
+    Under ``OBLIVION_D3D_RENDER_WINDOW=1``, non-shot frames drop Clear/Draw* calls.
+    Oblivion renders persistent offscreen targets (``Main::spMenuBGTexture`` on menu open,
+    ``TESObjectCELL::TakeLocalMapPicture`` on Local Map tab switch) once on the triggering
+    frame. Returning those trigger frames for ``OBLIVION_D3D_RENDER_FRAMES`` ensures pooled
+    offscreen targets are rendered even when ``CreateTexture`` is not called again.
+    """
+    frames: set[int] = set()
+    for raw_line in script_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        try:
+            fr = int(parts[0])
+        except ValueError:
+            continue
+        if fr <= 0:
+            continue
+        kind = parts[1].lower()
+        if kind == "key_down":
+            code = parts[2].upper().replace("0X", "0x")
+            if code in _MENU_OPEN_DIK_CODES:
+                frames.add(fr + 1)
+                frames.add(fr + 2)
+            elif code in _UI_TAB_DIK_CODES:
+                frames.add(fr + 1)
+        elif kind == "mouse_button" and len(parts) >= 4 and parts[2] == "0" and parts[3].lower() == "up":
+            frames.add(fr + 1)
+    ordered = sorted(frames)
+    return ordered[:max_frames]
+
+
 def _scan_retail_shots(
     *,
     shots_raw_dir: Path,
@@ -308,6 +349,7 @@ def run_retail_capture(
 
         effective_thread_mode = _resolve_retail_thread_mode(cfg, scenario_name, thread_mode)
 
+        extra_render_frames = extract_retail_extra_render_frames(raw_script_txt)
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OBLIVION_")}
         env.update(
             {
@@ -323,11 +365,14 @@ def run_retail_capture(
                 "OBLIVION_D3D_FRAMEHASH": str(sandbox_dir / "fh.txt"),
                 "OBLIVION_D3D_RENDER": "1",
                 "OBLIVION_D3D_RENDER_WINDOW": "1",
+                "OBLIVION_D3D_RENDER_RT_CREATE": "1",
                 "OBLIVION_SHOT_DIR": str(shots_raw_dir),
                 "OBLIVION_SHOT_FRAMES": shots_csv,
                 "OBLIVION_SHOT_TAG": "retail",
             }
         )
+        if extra_render_frames:
+            env["OBLIVION_D3D_RENDER_FRAMES"] = ",".join(str(f) for f in extra_render_frames)
         if effective_thread_mode != "free":
             env["OBLIVION_THREAD_MODE"] = "sched"
 
