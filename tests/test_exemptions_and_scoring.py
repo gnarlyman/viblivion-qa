@@ -38,6 +38,11 @@ def test_exemption_manifest_and_hud_overlap_protection(tmp_path: Path) -> None:
     assert ex2x[0]["x"] == 176 and ex2x[0]["y"] == 520
 
     # HUD overlap guard: an exemption over the HUD bar (y=420..460, x=20..80) must be blocked by default
+    hud_regs = default_hud_regions(640, 480)
+    assert len(hud_regs) == 6
+    assert any(r["id"] == "hud_active_effects" for r in hud_regs)
+    assert any(r["id"] == "hud_crosshair" for r in hud_regs)
+
     h, w = 480, 640
     base = np.full((h, w, 3), 90, dtype=np.uint8)
     cand = base.copy()

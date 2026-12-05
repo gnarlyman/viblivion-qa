@@ -19,7 +19,11 @@ from typing import Any
 
 from vibqa.compare.image_diff import build_archive_sheet
 from vibqa.compare.pe_audit import audit_viblivion_exe
-from vibqa.compare.state_diff import StateSample, parse_retail_state_log
+from vibqa.compare.state_diff import (
+    StateSample,
+    build_unpaused_frame_lookup,
+    parse_retail_state_log,
+)
 from vibqa.config import AppConfig
 from vibqa.db import Database
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
@@ -35,7 +39,7 @@ from vibqa.sandbox import (
 from vibqa.scenarios import resolve_save_checkpoints
 
 GITHUB_REPO = "new-coke/viblivion"
-RETAIL_FRAME_SEC = 0.016  # Matches retail_oracle.py OBLIVION_FRAME_MS=16 (62.5 Hz)
+RETAIL_FRAME_SEC = 1.0 / 60.0  # Matches stand-in binkw32.cpp OBLIVION_FIXED_CLOCK=1 (60.0 Hz)
 
 
 def _find_release_exe(root: Path) -> Path | None:
@@ -168,29 +172,48 @@ def _extract_yaw_transitions(
     return world_start, transitions
 
 
-def _load_retail_state_for_scenario(
+def _load_retail_reference_for_scenario(
     cfg: AppConfig,
     db: Database,
     scenario_name: str,
-) -> list[StateSample]:
-    """Load Retail reference StateSamples for scenario timing/yaw alignment if captured."""
+) -> tuple[list[StateSample], dict[str, int]]:
+    """Load Retail StateSamples and capture save checkpoint frames for scenario alignment."""
     for r in db.list_runs(scenario_name=scenario_name, engine_kind="retail", limit=10):
         if r.get("status") != "ok":
             continue
         full = db.get_run(int(r["id"]))
         if not full:
             continue
+        save_frames: dict[str, int] = {}
+        for cp in (full.get("summary") or {}).get("save_checkpoints") or []:
+            if isinstance(cp, dict) and cp.get("name") and cp.get("frame") is not None:
+                save_frames[str(cp["name"])] = int(cp["frame"])
+        for art in full.get("artifacts", []):
+            if art.get("kind") == "save_ess" and art.get("frame") is not None:
+                meta = art.get("meta") or {}
+                cp_name = str(meta.get("checkpoint") or Path(art["rel_path"]).stem)
+                save_frames[cp_name] = int(art["frame"])
         for art in full.get("artifacts", []):
             if art.get("kind") == "state_log":
                 p = cfg.artifacts_root / art["rel_path"]
                 if p.is_file():
                     samples = parse_retail_state_log(p)
                     if samples:
-                        return samples
+                        return samples, save_frames
     fallback = cfg.golden_dir / scenario_name / "state.log"
     if fallback.is_file():
-        return parse_retail_state_log(fallback)
-    return []
+        return parse_retail_state_log(fallback), {}
+    return [], {}
+
+
+def _load_retail_state_for_scenario(
+    cfg: AppConfig,
+    db: Database,
+    scenario_name: str,
+) -> list[StateSample]:
+    """Load Retail reference StateSamples for scenario timing/yaw alignment if captured."""
+    samples, _ = _load_retail_reference_for_scenario(cfg, db, scenario_name)
+    return samples
 
 
 def extract_tier0_actions_from_retail_script(script_text: str) -> dict[str, Any]:
@@ -277,6 +300,7 @@ def build_tier0_harness_overrides(
     scenario: dict[str, Any],
     *,
     retail_state_samples: list[StateSample] | None = None,
+    retail_save_frames: dict[str, int] | None = None,
     script_text: str | None = None,
     render_latch_frames: int = 0,
     frame_sec: float = RETAIL_FRAME_SEC,
@@ -290,35 +314,54 @@ def build_tier0_harness_overrides(
     exit_frame = int(scenario.get("exit_frame") or 1800)
     raw_shots = [int(f) for f in (scenario.get("shot_frames") or [])]
 
+    unpaused_ws: int | None = None
+    unpaused_at: Callable[[int], int] | None = None
     retail_world_start: int | None = None
     yaw_transitions: list[tuple[int, float]] = []
     if retail_state_samples:
+        unpaused_ws, unpaused_at = build_unpaused_frame_lookup(retail_state_samples)
         retail_world_start, yaw_transitions = _extract_yaw_transitions(
             retail_state_samples,
             render_latch_frames=render_latch_frames,
         )
+        if retail_world_start is None and unpaused_ws is not None:
+            retail_world_start = unpaused_ws
         if retail_world_start is not None:
             anchor = retail_world_start
 
-    exact_timing = retail_world_start is not None
+    exact_timing = retail_world_start is not None and unpaused_at is not None
     dt_step = frame_sec if exact_timing else (1.0 / 60.0)
+
+    def _frame_to_sec(fr: int) -> float:
+        if exact_timing and unpaused_at is not None:
+            return unpaused_at(int(fr)) * frame_sec
+        return max(0, int(fr) - anchor) * dt_step
+
     shot_secs: list[float] = []
+    shot_frame_times: list[tuple[int, float]] = []
     shot_map: dict[str, int] = {}
     prev_sec = 0.0
     for fr in raw_shots:
         if exact_timing:
-            raw_sec = max(0.25, (fr - anchor) * frame_sec)
+            raw_sec = max(0.25, _frame_to_sec(fr))
             sec = _fmt_sec(max(prev_sec + 0.05, raw_sec))
         else:
-            raw_sec = max(0.5, (fr - anchor) / 60.0)
+            raw_sec = max(0.5, _frame_to_sec(fr))
             sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
         prev_sec = sec
         shot_secs.append(sec)
+        shot_frame_times.append((fr, sec))
         shot_map[f"HarnessShot_{sec:.6g}.png"] = fr
 
     if not shot_secs:
         shot_secs = [1.0]
         shot_map["HarnessShot_1.png"] = anchor + 60
+
+    def _apply_pause_guard(src_fr: int, t_val: float) -> float:
+        for sh_fr, sh_sec in shot_frame_times:
+            if src_fr > sh_fr and t_val <= sh_sec + 0.005:
+                t_val = _fmt_sec(max(t_val, sh_sec + 0.02))
+        return t_val
 
     cmd_items: list[tuple[float, str]] = []
     wants_first_person = False
@@ -326,7 +369,7 @@ def build_tier0_harness_overrides(
         if yaw_transitions:
             prev_t = 0.0
             for turn_fr, deg in yaw_transitions:
-                raw_t = max(0.05, (turn_fr - anchor) * frame_sec - heading_lead_sec)
+                raw_t = max(0.05, _frame_to_sec(turn_fr) - heading_lead_sec)
                 turn_t = _fmt_sec(max(prev_t + 0.01, raw_t))
                 prev_t = turn_t
                 cmd_items.append((turn_t, f"Heading {deg:.3f}"))
@@ -340,10 +383,10 @@ def build_tier0_harness_overrides(
         parsed_script = extract_tier0_actions_from_retail_script(script_text)
         wants_first_person = bool(parsed_script["wants_first_person"])
         for cmd_fr, cmd_str in parsed_script["console_commands"]:
-            t_cmd = _fmt_sec(max(0.25, (int(cmd_fr) - anchor) * dt_step))
+            t_cmd = _apply_pause_guard(int(cmd_fr), _fmt_sec(max(0.25, _frame_to_sec(int(cmd_fr)))))
             cmd_items.append((t_cmd, cmd_str))
         for dis_fr in parsed_script["popup_dismiss_frames"]:
-            t_dis = _fmt_sec(max(0.25, (int(dis_fr) - anchor) * dt_step))
+            t_dis = _apply_pause_guard(int(dis_fr), _fmt_sec(max(0.25, _frame_to_sec(int(dis_fr)))))
             cmd_items.append((t_dis, "CloseMenus"))
     elif name == "s_fight":
         cmd_items.append((1.0, "tgm"))
@@ -354,13 +397,21 @@ def build_tier0_harness_overrides(
         if save_checkpoints is not None
         else [{"name": "qa_end", "frame": None, "kind": "end", "label": "End of scenario"}]
     )
-    next_end_sec = _fmt_sec(max(shot_secs[-1] + 0.50, (exit_frame - anchor) * dt_step))
+    next_end_sec = _fmt_sec(max(shot_secs[-1] + 0.50, _frame_to_sec(exit_frame)))
     end_logged = False
     for cp in checkpoints:
         cp_name = str(cp["name"])
         raw_fr = cp.get("frame")
         if raw_fr is not None:
-            t_cp = _fmt_sec(max(0.25, (int(raw_fr) - anchor) * dt_step))
+            t_cp = _apply_pause_guard(int(raw_fr), _fmt_sec(max(0.25, _frame_to_sec(int(raw_fr)))))
+        elif retail_save_frames and cp_name in retail_save_frames:
+            t_cp = _fmt_sec(
+                max(
+                    shot_secs[-1] + 0.25,
+                    _frame_to_sec(int(retail_save_frames[cp_name])),
+                )
+            )
+            next_end_sec = _fmt_sec(max(next_end_sec, t_cp + 0.50))
         else:
             t_cp = next_end_sec
             next_end_sec = _fmt_sec(t_cp + 0.50)
@@ -381,7 +432,7 @@ def build_tier0_harness_overrides(
         max_cmd_t = max(max_cmd_t, t_clean)
         sorted_cmds.append(f"{t_clean:.6g}:{cmd_str}")
 
-    quit_after = max(shot_secs[-1] + 1.5, round(max(10.0, (exit_frame - anchor) * dt_step), 2))
+    quit_after = max(shot_secs[-1] + 1.5, round(max(10.0, _frame_to_sec(exit_frame)), 2))
     if max_cmd_t > 0.0:
         quit_after = max(quit_after, round(max_cmd_t + 2.5, 3))
     quit_after = min(max(shot_secs[-1] + 1.5, quit_after), 300.0)
@@ -578,7 +629,9 @@ def run_viblivion_scenario(
             shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
         shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
 
-        retail_samples = _load_retail_state_for_scenario(cfg, db, scenario_name)
+        retail_samples, retail_save_frames = _load_retail_reference_for_scenario(
+            cfg, db, scenario_name
+        )
         script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
         script_txt = (
             script_path.read_text(encoding="utf-8", errors="replace")
@@ -594,6 +647,7 @@ def run_viblivion_scenario(
         overrides, shot_map = build_tier0_harness_overrides(
             scenario,
             retail_state_samples=retail_samples,
+            retail_save_frames=retail_save_frames,
             script_text=script_txt,
             save_checkpoints=save_checkpoints,
             parity_fps=parity_fps,
@@ -786,9 +840,13 @@ def run_viblivion_scenario(
 
         parity_fps_i = int(parity_fps)
         parity_profile = (
-            "62hz_parity"
-            if parity_fps_i == 62
-            else ("unlocked" if parity_fps_i == 0 else f"{parity_fps_i}hz")
+            "60hz_parity"
+            if parity_fps_i == 60
+            else (
+                "62hz_parity"
+                if parity_fps_i == 62
+                else ("unlocked" if parity_fps_i == 0 else f"{parity_fps_i}hz")
+            )
         )
         summary: dict[str, Any] = {
             "wall_seconds": wall_s,
@@ -800,6 +858,7 @@ def run_viblivion_scenario(
             "save_checkpoints": saves_captured,
             "parity_fps": int(parity_fps),
             "parity_profile": parity_profile,
+            "timing_mode": "unpaused_60hz",
             "harness_overrides": {f"{s}:{k}": v for s, k, v in overrides},
             "perf": perf,
             "host_changed": host_changed,

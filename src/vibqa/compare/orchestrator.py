@@ -107,12 +107,13 @@ def compare_runs(
 
     scenario_name = cand["scenario_name"]
     cand_summary = cand.get("summary") or {}
+    max_fps_ov = cand_summary.get("harness_overrides", {}).get("Display:iMaxFPS")
     parity_profile = str(
         cand_summary.get("parity_profile")
         or (
-            "62hz_parity"
-            if cand_summary.get("harness_overrides", {}).get("Display:iMaxFPS") == "62"
-            else "unlocked"
+            "60hz_parity"
+            if max_fps_ov == "60"
+            else ("62hz_parity" if max_fps_ov == "62" else "unlocked")
         )
     )
     manifest = load_exemptions_manifest(cfg.scenarios_dir / "exemptions.json")
@@ -286,15 +287,16 @@ def compare_runs(
         build_archive_sheet(sheet_inputs, sheet_p)
 
     # Track 2A: Continuous Semantic Game-State Track
+    is_unpaused_60hz = cand_summary.get("timing_mode") == "unpaused_60hz"
     harness_frame_sec = 1.0 / 60.0
-    if base["engine_kind"] == "retail":
+    if not is_unpaused_60hz and base["engine_kind"] == "retail":
         fp_ver = base.get("summary", {}).get("oracle_fingerprint", {}).get("version", 0)
         if fp_ver >= 2:
             harness_frame_sec = 0.016
 
     ref_state = _load_run_state(cfg, base, harness_frame_sec=harness_frame_sec)
     cand_state = _load_run_state(cfg, cand, harness_frame_sec=harness_frame_sec)
-    state_cmp = compare_state_tracks(ref_state, cand_state)
+    state_cmp = compare_state_tracks(ref_state, cand_state, align_unpaused=is_unpaused_60hz)
     state_track_pct: float | None = None
     state_discrete_failures = 0
 

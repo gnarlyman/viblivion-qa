@@ -44,10 +44,14 @@ def _scale_rect(
 
 
 def default_hud_regions(width: int, height: int) -> list[dict[str, Any]]:
-    """Return standard Oblivion HUD regions scaled from 640x480."""
+    """Return tight opaque Oblivion HUD widget regions scaled from 640x480."""
     base_regions = [
-        ("hud_status_bars", "Health/Magicka/Fatigue Bars", {"x": 0, "y": 412, "w": 220, "h": 68}),
-        ("hud_compass_strip", "Compass & Quick-Status Strip", {"x": 220, "y": 424, "w": 140, "h": 56}),
+        ("hud_status_bars", "Health/Magicka/Fatigue Bars", {"x": 42, "y": 430, "w": 98, "h": 29}),
+        ("hud_weapon_icon", "Equipped Weapon Icon", {"x": 156, "y": 427, "w": 35, "h": 34}),
+        ("hud_magic_icon", "Equipped Spell Icon", {"x": 204, "y": 427, "w": 34, "h": 34}),
+        ("hud_compass", "Compass", {"x": 240, "y": 423, "w": 110, "h": 42}),
+        ("hud_active_effects", "Active Spell Effect Icons", {"x": 574, "y": 21, "w": 38, "h": 42}),
+        ("hud_crosshair", "Center Crosshair", {"x": 314, "y": 234, "w": 12, "h": 12}),
     ]
     out: list[dict[str, Any]] = []
     for rid, label, rect in base_regions:
@@ -116,11 +120,11 @@ def list_structural_exclusions(
                 "category": "CLOCK_MODE_DRIFT",
                 "label": (
                     "Tier-0 wall-clock timer & unlocked chase-camera damping vs "
-                    "Retail 62.5 Hz frame clock"
+                    "Retail 60.0 Hz frame clock"
                 ),
                 "reason": (
                     "Tier-0 harness schedules sHarnessShots/sHarnessConsole on wall-clock seconds "
-                    "while Retail runs on a deterministic 16 ms (62.5 Hz) frame clock; unlocked FPS "
+                    "while Retail runs on a deterministic 16.667 ms (60.0 Hz) frame clock; unlocked FPS "
                     "tracks Retail timing within 1-4 px (avoiding 8-10 px frame-quantization jumps "
                     "seen under iMaxFPS=62) until a Tier-2 virtual clock exists in viblivion, and is "
                     "reported transparently via Shift-Compensated %."

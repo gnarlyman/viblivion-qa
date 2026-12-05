@@ -214,3 +214,84 @@ def test_script_locals_framing_validator() -> None:
     # Wrong declared variable count (says 5 vars inside a 2-var 27B buffer)
     corrupt_hdr = _st.pack("<H", 5) + (b"\x01" * 24) + b"\x00"
     assert _valid_quest_script_locals(corrupt_hdr) is False
+
+
+def test_unloaded_lvli_acre_roll_filter() -> None:
+    from vibqa.compare.ess_diff import (
+        CHANGE_REFR_INVENTORY_ONLY,
+        EXTRA_LEVELITEM_TAG,
+        ChangeRecord,
+        _is_unloaded_lvli_acre_roll,
+    )
+
+    def _item(iref: int, extra_tag: int = EXTRA_LEVELITEM_TAG) -> bytes:
+        return (
+            struct.pack("<IIIHB", iref, 1, 1, 1, extra_tag)
+            + struct.pack("<I", 0)
+            + b"\x00"
+        )
+
+    rec_76 = ChangeRecord(
+        form_id=0x00044EC2,
+        form_type=51,
+        flags=CHANGE_REFR_INVENTORY_ONLY,
+        version=125,
+        data_size=76,
+        data=bytes([0xFF]) + struct.pack("<H", 1) + _item(0x0815) + b"\x00" * 53,
+    )
+    assert len(rec_76.data) == 76
+    assert _is_unloaded_lvli_acre_roll(rec_76) is True
+
+    rec_low_2 = ChangeRecord(
+        form_id=0x0100159F,
+        form_type=51,
+        flags=CHANGE_REFR_INVENTORY_ONLY,
+        version=125,
+        data_size=150,
+        data=bytes([0x03]) + struct.pack("<H", 2) + _item(0x059F) + _item(0x0816) + b"\x00" * 107,
+    )
+    assert _is_unloaded_lvli_acre_roll(rec_low_2) is True
+
+    # Active actor (proc=0x00), extra change flags, or non-LEVELITEM entry must NOT match
+    assert (
+        _is_unloaded_lvli_acre_roll(
+            ChangeRecord(
+                form_id=0x00044EC2,
+                form_type=51,
+                flags=CHANGE_REFR_INVENTORY_ONLY,
+                version=125,
+                data_size=76,
+                data=bytes([0x00]) + rec_76.data[1:],
+            )
+        )
+        is False
+    )
+    assert (
+        _is_unloaded_lvli_acre_roll(
+            ChangeRecord(
+                form_id=0x00044EC2,
+                form_type=51,
+                flags=0x08000004,
+                version=125,
+                data_size=76,
+                data=rec_76.data,
+            )
+        )
+        is False
+    )
+    assert (
+        _is_unloaded_lvli_acre_roll(
+            ChangeRecord(
+                form_id=0x00044EC2,
+                form_type=51,
+                flags=CHANGE_REFR_INVENTORY_ONLY,
+                version=125,
+                data_size=76,
+                data=bytes([0xFF])
+                + struct.pack("<H", 1)
+                + _item(0x0815, extra_tag=0x4F)
+                + b"\x00" * 53,
+            )
+        )
+        is False
+    )

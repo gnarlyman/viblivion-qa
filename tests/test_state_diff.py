@@ -190,3 +190,50 @@ def test_parse_viblivion_harness_log_post_heading_offset(tmp_path: Path) -> None
     assert cmp_res["shared_samples"] == 3
     assert cmp_res["metrics"]["max_frame_gap_used"] == 0
     assert cmp_res["metrics"]["max_yaw_drift"] < 0.01
+
+
+def test_compare_state_tracks_align_unpaused_skips_console_pauses(tmp_path: Path) -> None:
+    st_path = tmp_path / "state.log"
+    st_path.write_text(
+        "\n".join(
+            [
+                f"ST frame=742 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(6.2416)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+                # 200 frames paused in console (mode=2) from 802..1001
+                f"ST frame=802 mode=2 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(6.2416)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+                f"ST frame=1002 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(6.2416)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+                # Turn occurs at frame 1062 => active_world_frame = 60 + 60 = 120 (2.0s @ 60Hz)
+                f"ST frame=1062 mode=1 cellid=000313B2 cflags=60011 f24={_fhex(0.0)} "
+                f"f28={_fhex(1.5708)} f2c={_fhex(-2.229)} f30={_fhex(-147.048)} f34={_fhex(-79.315)}",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    harness_path = tmp_path / "Harness.log"
+    harness_path.write_text(
+        "\n".join(
+            [
+                "10.000 in world",
+                "10.000 player at -2 -147 -79 (cell -1,-1) heading 358",
+                "12.000 player at -2 -147 -79 (cell -1,-1) heading 90",
+                "12.000 quit",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    retail = parse_retail_state_log(st_path)
+    harness = parse_viblivion_harness_log(harness_path, frame_sec=1.0 / 60.0)
+
+    cmp_res = compare_state_tracks(
+        retail, harness, pos_eps=1.0, max_frame_gap=0, align_unpaused=True
+    )
+    assert cmp_res["comparable"] is True
+    assert cmp_res["aligned_by"] == "unpaused_world_frame"
+    assert cmp_res["shared_samples"] == 2
+    assert cmp_res["metrics"]["mode_mismatches"] == 0
+    assert cmp_res["metrics"]["max_frame_gap_used"] == 0
+    assert cmp_res["metrics"]["max_yaw_drift"] < 0.01

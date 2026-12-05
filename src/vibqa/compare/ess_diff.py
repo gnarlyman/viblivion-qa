@@ -35,6 +35,9 @@ KNOWN_GLOBAL_NAMES: dict[int, str] = {
 TIME_ADVANCING_GLOBALS: set[int] = {0x00000038, 0x00000039}
 PLAYER_FORM_IDS: set[int] = {0x00000007, 0x00000014, 0xFEFFFFFF}
 CHANGE_QUEST_SCRIPT_ONLY = 0x08000000
+CHANGE_REFR_INVENTORY_ONLY = 0x08000000
+EXTRA_LEVELITEM_TAG = 0x36
+UNLOADED_PROCESS_LEVELS = frozenset({0xFF, 0x03})
 _SEED_ESS_CACHE: dict[str, tuple[int, int, EssSaveData]] = {}
 
 EXCLUDED_ESS_METADATA: list[dict[str, str]] = [
@@ -55,6 +58,15 @@ EXCLUDED_ESS_METADATA: list[dict[str, str]] = [
         "category": "ARCH_ABI",
         "label": "Internal formIDs table index ordering",
         "reason": "All iref table indices are resolved to canonical 32-bit FormIDs before comparing.",
+    },
+    {
+        "id": "ess_unloaded_lvli_acre",
+        "category": "STOCHASTIC_SIM",
+        "label": "Unloaded-cell ACRE LVLI startup rolls (0x08000000 + EXTRA_LEVELITEM)",
+        "reason": (
+            "Unvisited dungeon ACREs absent from seed save roll LVLI loot via srand(time(0)) on "
+            "save load (frozen in Retail fixed-clock vs live epoch in viblivion)."
+        ),
     },
 ]
 
@@ -337,6 +349,28 @@ def _valid_quest_script_locals(data: bytes) -> bool:
     return var_count == (len(data) - 3) // 12
 
 
+def _is_unloaded_lvli_acre_roll(rec: ChangeRecord) -> bool:
+    """Detect unloaded-cell ACRE leveled-loot startup rolls (0x08000000 + EXTRA_LEVELITEM 0x36)."""
+    if rec.form_type != 51 or rec.is_dynamic or rec.flags != CHANGE_REFR_INVENTORY_ONLY:
+        return False
+    data = rec.data
+    if len(data) < 23 or data[0] not in UNLOADED_PROCESS_LEVELS:
+        return False
+    (inv_count,) = struct.unpack_from("<H", data, 1)
+    if not (1 <= inv_count <= 16):
+        return False
+    off = 3
+    for _ in range(inv_count):
+        if off + 20 > len(data):
+            return False
+        (xlist_array_cnt,) = struct.unpack_from("<I", data, off + 8)
+        (xlist_entry_cnt,) = struct.unpack_from("<H", data, off + 12)
+        if xlist_array_cnt != 1 or xlist_entry_cnt != 1 or data[off + 14] != EXTRA_LEVELITEM_TAG:
+            return False
+        off += 20
+    return True
+
+
 def _load_seed_ess(seed_path: Path | None) -> EssSaveData | None:
     if seed_path is None:
         return None
@@ -439,6 +473,7 @@ def _compute_delta_summary(
     mutated_quests: list[dict[str, Any]] = []
     priority_entries: list[dict[str, Any]] = []
     other_entries: list[dict[str, Any]] = []
+    lvli_rng_excluded = 0
 
     for fid in sorted(set(seed_static) | set(ref_static) | set(cand_static)):
         s_rec = seed_static.get(fid)
@@ -446,6 +481,11 @@ def _compute_delta_summary(
         c_rec = cand_static.get(fid)
         if not (_rec_mutated(r_rec, s_rec) or _rec_mutated(c_rec, s_rec)):
             continue
+        if s_rec is None and (r_rec is None) != (c_rec is None):
+            present = r_rec or c_rec
+            if present is not None and _is_unloaded_lvli_acre_roll(present):
+                lvli_rng_excluded += 1
+                continue
 
         rep_rec = r_rec or c_rec or s_rec
         assert rep_rec is not None
@@ -538,6 +578,7 @@ def _compute_delta_summary(
                 if delta_rec_scores
                 else 100.0
             ),
+            "lvli_rng_excluded": lvli_rng_excluded,
             "by_category": by_category,
             "mutated_quests": mutated_quests,
             "mutated_records_sample": sample_records,
@@ -749,12 +790,20 @@ def compare_ess_files(
         else:
             cand_static[rec.form_id] = rec
 
+    seed_obj = _load_seed_ess(seed_path)
+    seed_static_fids = (
+        {rec.form_id for rec in seed_obj.change_records if not rec.is_dynamic}
+        if seed_obj is not None
+        else None
+    )
+
     all_static_fids = sorted(set(ref_static) | set(cand_static))
     rec_scores: list[float] = []
     missing_in_cand = 0
     extra_in_cand = 0
     flag_diffs = 0
     matched_records = 0
+    lvli_rng_excluded = 0
     by_category: dict[str, dict[str, int]] = {
         "Player": {"matched": 0, "total": 0},
         "Quest": {"matched": 0, "total": 0},
@@ -769,6 +818,12 @@ def compare_ess_files(
     for fid in all_static_fids:
         r_rec = ref_static.get(fid)
         c_rec = cand_static.get(fid)
+        if (r_rec is None) != (c_rec is None):
+            present = r_rec or c_rec
+            absent_from_seed = (seed_static_fids is None) or (fid not in seed_static_fids)
+            if present is not None and absent_from_seed and _is_unloaded_lvli_acre_roll(present):
+                lvli_rng_excluded += 1
+                continue
         ftype = (r_rec or c_rec).form_type  # type: ignore[union-attr]
         tname = FORM_TYPE_NAMES.get(ftype, f"T{ftype}")
         cat = _rec_category(fid, ftype)
@@ -868,8 +923,8 @@ def compare_ess_files(
     records_mean = (sum(rec_scores) / len(rec_scores)) if rec_scores else 1.0
     save_match_pct = round(100.0 * (0.30 * core_mean + 0.35 * globals_mean + 0.35 * records_mean), 2)
 
-    seed_obj = _load_seed_ess(seed_path)
     delta_summary = _compute_delta_summary(seed_obj, ref, cand) if seed_obj is not None else None
+    compared_static_total = len(all_static_fids) - lvli_rng_excluded
 
     return {
         "checkpoint": checkpoint,
@@ -891,11 +946,12 @@ def compare_ess_files(
             "ref_static_count": len(ref_static),
             "cand_static_count": len(cand_static),
             "matched": matched_records,
-            "total": len(all_static_fids),
+            "total": compared_static_total,
             "score_pct": round(records_mean * 100.0, 2),
             "missing_in_cand": missing_in_cand,
             "extra_in_cand": extra_in_cand,
             "flag_diffs": flag_diffs,
+            "lvli_rng_excluded": lvli_rng_excluded,
             "dynamic_ref_count": {"ref": ref_dyn, "cand": cand_dyn, "matched": dyn_ok},
             "by_category": by_category,
             "player_checks": player_checks,

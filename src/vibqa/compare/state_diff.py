@@ -7,7 +7,8 @@ import json
 import math
 import re
 import struct
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,9 @@ def parse_retail_state_log(path: Path) -> list[StateSample]:
         return samples
 
     world_start: int | None = None
+    prev_frame: int | None = None
+    prev_mode = 1
+    active_wf = 0
     kv_re = re.compile(r"(\w+)=([^\s]+)")
     for line in path.read_text(encoding="latin-1", errors="replace").splitlines():
         if not line.startswith("ST "):
@@ -68,7 +72,19 @@ def parse_retail_state_log(path: Path) -> list[StateSample]:
         in_world = mode == 1 and int(cell_id, 16) != 0
         if in_world and world_start is None:
             world_start = frame
+            prev_frame = frame
+            prev_mode = mode
+            active_wf = 0
+        elif world_start is not None and prev_frame is not None:
+            if frame > prev_frame:
+                if prev_mode == 1:
+                    active_wf += frame - prev_frame
+                prev_frame = frame
+                prev_mode = mode
+            elif frame == prev_frame:
+                prev_mode = mode
         world_frame = (frame - world_start) if world_start is not None else None
+        extra = {"active_world_frame": active_wf} if world_start is not None else {}
 
         samples.append(
             StateSample(
@@ -79,9 +95,52 @@ def parse_retail_state_log(path: Path) -> list[StateSample]:
                 cflags=cflags,
                 pos=(px, py, pz),
                 rot=(pitch, yaw),
+                extra=extra,
             )
         )
     return samples
+
+
+def build_unpaused_frame_lookup(
+    samples: list[StateSample],
+) -> tuple[int | None, Callable[[int], int]]:
+    """Return (world_start, fn(frame) -> cumulative unpaused mode==1 frames since world_start)."""
+    if not samples:
+        return None, lambda _fr: 0
+    by_f: dict[int, StateSample] = {s.frame: s for s in samples}
+    ordered = [by_f[k] for k in sorted(by_f)]
+    world_start = next((s.frame for s in ordered if s.world_frame == 0), None)
+    if world_start is None:
+        world_start = next(
+            (s.frame for s in ordered if s.mode == 1 and _cell_populated(s.cell_id)),
+            None,
+        )
+    if world_start is None:
+        return None, lambda _fr: 0
+
+    cum: dict[int, int] = {world_start: 0}
+    acc = 0
+    prev_f = world_start
+    prev_m = 1
+    for s in ordered:
+        if s.frame <= world_start:
+            continue
+        if prev_m == 1:
+            acc += s.frame - prev_f
+        cum[s.frame] = acc
+        prev_f, prev_m = s.frame, s.mode
+    keys = sorted(cum)
+
+    def _unpaused_at(fr: int) -> int:
+        if fr <= world_start:
+            return 0
+        if fr in cum:
+            return cum[fr]
+        pos = bisect_right(keys, fr) - 1
+        k = keys[max(0, pos)]
+        return cum[k] + ((fr - k) if by_f[k].mode == 1 else 0)
+
+    return world_start, _unpaused_at
 
 
 def parse_retail_input_log(path: Path) -> list[FaceCheck]:
@@ -325,6 +384,7 @@ def compare_state_tracks(
     pos_eps: float = 1.0,
     angle_eps: float = 0.02,
     max_frame_gap: int = 15,
+    align_unpaused: bool = False,
 ) -> dict[str, Any]:
     """Compare two StateSample tracks aligned by world_frame (falling back to frame)."""
     if not ref_samples or not cand_samples:
@@ -343,7 +403,19 @@ def compare_state_tracks(
     )
     key_fn = (lambda s: s.world_frame) if use_world else (lambda s: s.frame)
 
-    ref_map = {int(k): s for s in ref_samples if (k := key_fn(s)) is not None}
+    if align_unpaused and use_world:
+        _ws, unpaused_at = build_unpaused_frame_lookup(ref_samples)
+        ref_map = {
+            (
+                int(s.extra["active_world_frame"])
+                if "active_world_frame" in s.extra
+                else unpaused_at(s.frame)
+            ): s
+            for s in ref_samples
+            if s.world_frame is not None and s.mode == 1
+        }
+    else:
+        ref_map = {int(k): s for s in ref_samples if (k := key_fn(s)) is not None}
     cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
     ref_keys = sorted(ref_map)
     cand_keys = sorted(cand_map)
@@ -479,9 +551,14 @@ def compare_state_tracks(
         )
 
     cand_sources = {str(s.extra.get("source")) for s in cand_samples if s.extra.get("source")}
+    aligned_by = (
+        "unpaused_world_frame"
+        if (align_unpaused and use_world)
+        else ("world_frame" if use_world else "frame")
+    )
     return {
         "comparable": len(paired) > 0,
-        "aligned_by": "world_frame" if use_world else "frame",
+        "aligned_by": aligned_by,
         "cand_source": next(iter(cand_sources), "state_jsonl"),
         "shared_samples": len(paired),
         "ref_count": len(ref_samples),

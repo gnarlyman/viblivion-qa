@@ -24,6 +24,18 @@
       "category": "SAVE_METADATA",
       "label": ".ess wall-clock timestamps, save counter, thumbnail & FormID table order",
       "reason": "System clock, embedded JPEG/RGB save preview, and internal iref array numbering are non-semantic; all irefs are resolved to canonical FormIDs before diffing."
+    },
+    {
+      "id": "hud_subpixel_y_edge",
+      "category": "ARCH_ABI",
+      "label": "1px D3D9 vs Vulkan vertical HUD quad boundary",
+      "reason": "At 640x480, hud_main_menu.xml integer-aligned quads project +0.011-0.013 px past integer Y (MenuRoot depth +6), causing a 1px top/bottom border rasterization flip on status bars (y=431..457) and compass/weapon bottom edge (y=459) while HUD interiors match."
+    },
+    {
+      "id": "unloaded_lvli_acre_rng",
+      "category": "STOCHASTIC_SIM",
+      "label": "Unvisited-dungeon ACRE leveled loot startup rolls (0x08000000)",
+      "reason": "Oblivion double-rolls LVLI drops on 38 unloaded ACREs absent from weye.ess using srand(time(0)); Retail freezes time(0) via OBLIVION_FIXED_CLOCK=1 while viblivion uses wall-clock time. Filtered surgically in ess_diff when flags==0x08000000, proc in {0xFF,0x03}, and every item carries EXTRA_LEVELITEM (0x36)."
     }
   ],
   "visual_regions": [
@@ -36,7 +48,7 @@
       "reason": "Unseeded real-time flame animation phase differs between fixed-16ms Retail and real-time viblivion.",
       "ref_size": [640, 480],
       "rect": {"x": 88, "y": 260, "w": 40, "h": 48},
-      "applies_profiles": ["62hz_parity", "unlocked"]
+      "applies_profiles": ["60hz_parity", "62hz_parity", "unlocked"]
     },
     {
       "id": "weye_table_candle_f01689",
@@ -47,7 +59,7 @@
       "reason": "Unseeded real-time flame animation phase differs between fixed-16ms Retail and real-time viblivion.",
       "ref_size": [640, 480],
       "rect": {"x": 264, "y": 236, "w": 32, "h": 52},
-      "applies_profiles": ["62hz_parity", "unlocked"]
+      "applies_profiles": ["60hz_parity", "62hz_parity", "unlocked"]
     },
     {
       "id": "weye_hearth_candle_f01689",
@@ -58,7 +70,7 @@
       "reason": "Unseeded real-time flame animation phase differs between fixed-16ms Retail and real-time viblivion.",
       "ref_size": [640, 480],
       "rect": {"x": 428, "y": 284, "w": 44, "h": 42},
-      "applies_profiles": ["62hz_parity", "unlocked"]
+      "applies_profiles": ["60hz_parity", "62hz_parity", "unlocked"]
     }
   ]
 }

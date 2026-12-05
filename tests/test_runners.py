@@ -88,19 +88,90 @@ def test_tier0_harness_overrides_replay_retail_state() -> None:
     overrides, shot_map = build_tier0_harness_overrides(sc, retail_state_samples=samples)
     ov_dict = {f"{s}:{k}": v for s, k, v in overrides}
 
-    # Exact 0.016 s/frame timestamps preserved (55*0.016=0.88, 511*0.016=8.176, 557*0.016=8.912)
-    assert ov_dict["General:sHarnessShots"] == "0.88,8.176,8.912"
-    assert shot_map["HarnessShot_0.88.png"] == 805
-    assert shot_map["HarnessShot_8.176.png"] == 1261
-    # Replay exact Retail mouse step transitions with 16ms (1 frame) heading lead: 510*0.016-0.016 = 8.144
+    # Exact 60.0 Hz (1/60 s/frame) timestamps preserved (55/60=0.9167, 511/60=8.5167, 557/60=9.2833)
+    assert ov_dict["General:sHarnessShots"] == "0.9167,8.5167,9.2833"
+    assert shot_map["HarnessShot_0.9167.png"] == 805
+    assert shot_map["HarnessShot_8.5167.png"] == 1261
+    # Replay exact Retail mouse step transitions with 1 frame (1/60 s) heading lead: (510-1)/60 = 8.4833
     deg0 = math.degrees(0.2584) % 360.0
     deg1 = math.degrees(0.5584) % 360.0
-    assert f"8.144:Heading {deg0:.3f}" in ov_dict["General:sHarnessConsole"]
-    assert f"8.24:Heading {deg1:.3f}" in ov_dict["General:sHarnessConsole"]
+    assert f"8.4833:Heading {deg0:.3f}" in ov_dict["General:sHarnessConsole"]
+    assert f"8.5833:Heading {deg1:.3f}" in ov_dict["General:sHarnessConsole"]
     assert ":LogPlayerStats" in ov_dict["General:sHarnessConsole"]
     assert ":save qa_end" in ov_dict["General:sHarnessConsole"]
     times = [float(part.split(":", 1)[0]) for part in ov_dict["General:sHarnessConsole"].split(";")]
     assert times == sorted(times) and len(times) == len(set(times))
+
+
+def test_tier0_unpaused_mode1_timing_excludes_console_pauses() -> None:
+    sc = {
+        "name": "s_cell_tour",
+        "exit_frame": 1410,
+        "world_anchor_frame": 742,
+        "shot_frames": [997, 1100, 1250, 1354],
+    }
+    samples = [
+        StateSample(
+            frame=742, world_frame=0, mode=1, cell_id="000313B2",
+            cflags=0, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        ),
+        StateSample(
+            frame=997, world_frame=255, mode=1, cell_id="000313B2",
+            cflags=0, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        ),
+        # Console paused across 998..1328 (331 frames)
+        StateSample(
+            frame=998, world_frame=256, mode=2, cell_id="000313B2",
+            cflags=0, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        ),
+        StateSample(
+            frame=1328, world_frame=586, mode=2, cell_id="000313B2",
+            cflags=0, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        ),
+        # Unpaused again at 1329..1400
+        StateSample(
+            frame=1329, world_frame=587, mode=1, cell_id="000313B2",
+            cflags=0, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        ),
+        StateSample(
+            frame=1400, world_frame=658, mode=1, cell_id="000313B2",
+            cflags=0, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        ),
+    ]
+    script_txt = "\n".join(
+        [
+            "1190 text coc ICMarketDistrictThreeBrothersTradeGoods",
+            "1194 key_down 0x1c",
+            "1220 key_down 0x29",
+        ]
+    )
+    overrides, _shot_map = build_tier0_harness_overrides(
+        sc,
+        retail_state_samples=samples,
+        retail_save_frames={"qa_end": 1400},
+        script_text=script_txt,
+        parity_fps=60,
+    )
+    ov = {f"{s}:{k}": v for s, k, v in overrides}
+    assert ov["Display:iMaxFPS"] == "60"
+
+    shot_vals = [float(x) for x in ov["General:sHarnessShots"].split(",")]
+    # f997 = 255/60 = 4.25s; f1100 paused at same 255f -> 4.30s; f1250 -> 4.35s; f1354 = 281/60 = 4.6833s
+    assert shot_vals[0] == 4.25
+    assert shot_vals[1] == 4.3
+    assert shot_vals[2] == 4.35
+    assert shot_vals[3] == 4.6833
+
+    cmds = [
+        (float(p.split(":", 1)[0]), p.split(":", 1)[1])
+        for p in ov["General:sHarnessConsole"].split(";")
+    ]
+    coc_t = next(t for t, c in cmds if c.startswith("coc "))
+    save_t = next(t for t, c in cmds if c == "save qa_end")
+    # Pause-ordering guard ensures coc (f1194) executes strictly after f1100 shot (4.30s)
+    assert shot_vals[1] < coc_t < shot_vals[3]
+    # qa_end save (f1400 = 327 unpaused frames = 5.45s) stays aligned to unpaused time
+    assert abs(save_t - 5.45) < 0.05
 
 
 def test_extract_tier0_actions_and_scenario_scripts() -> None:
