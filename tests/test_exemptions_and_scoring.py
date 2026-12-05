@@ -169,7 +169,7 @@ def test_save_checkpoint_guardrail_and_retail_injection() -> None:
         shot_frames=[805, 1689],
         save_checkpoints=cps,
     )
-    assert "916 text save qa_start" in out_txt
+    assert "924 text save qa_start" in out_txt
     assert "text save qa_end" in out_txt
     assert eff_exit > 1728
     # Verify chronological frame order

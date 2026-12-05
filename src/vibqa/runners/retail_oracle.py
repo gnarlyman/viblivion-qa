@@ -133,14 +133,19 @@ def build_retail_input_with_saves(
         cp_kinds[cp_name] = cp_kind
 
         save_cmd = f"save {cp_name}"
-        enter_f = base_f + 16 + max(28, len(save_cmd) + 12)
+        # Wait 24 frames after opening console (`0x29`): Oblivion's InterfaceManager keeps
+        # bLockMenuModeForFade=1 in mode=3 for 16 frames after equip/item HUD messages and
+        # calls ClearKeystrokes() on frame 17, which truncated `save qa_end` at +16 (H-06).
+        settle_frames = 24
+        type_f = base_f + settle_frames
+        enter_f = type_f + max(28, len(save_cmd) + 12)
         close_f = enter_f + 20
         max_close_frame = max(max_close_frame, close_f + 4)
 
         for ev_fr, ev_txt in (
             (base_f, f"{base_f} key_down 0x29"),
             (base_f + 4, f"{base_f + 4} key_up 0x29"),
-            (base_f + 16, f"{base_f + 16} text {save_cmd}"),
+            (type_f, f"{type_f} text {save_cmd}"),
             (enter_f, f"{enter_f} key_down 0x1C"),
             (enter_f + 3, f"{enter_f + 3} key_up 0x1C"),
             (close_f, f"{close_f} key_down 0x29"),

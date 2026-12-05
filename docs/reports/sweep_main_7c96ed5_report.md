@@ -34,7 +34,7 @@ Across all **51 scenarios**, total `viblivion` sweep wall time was **267.15s (4.
 2. **[PR #22](https://github.com/new-coke/viblivion/pull/22)** (`049b183`, **G-02**, [Session `efc743a0`](conversation://efc743a0-6c14-444c-9d4f-fff3d1410ece)): Fixes `SetGameSetting`/`GetINISetting` pointer truncation (`0xC0000005` in `s_render_debug_cmds`), `g_aucSavedBipObjects[0x100]` `.bss` overflow, and `NiGetViewerString` `%p` buffer size.
 3. **[PR #23](https://github.com/new-coke/viblivion/pull/23)** (`d8e6b77`, **G-03**, [Session `943db922`](conversation://943db922-4c83-47a7-82d1-ec45139233f5)): Fixes static ESM `TESPackage` double-free in `PlayerCharacter::Update` / `Actor::IsFleeing` (`0xC0000374` teardown crash in `s_actor_script_cmds`).
 4. **[PR #24](https://github.com/new-coke/viblivion/pull/24)** (**G-04**): Fixes persuasion wheel mouse & controller selection.
-5. **Local Fix Ready (Needs PR — G-05, [Session `aa167282`](conversation://aa167282-5ed2-4ab6-a5b0-f3092a78873c)):** Restores vanilla `0x00545830` `Sun::Update` vertex alpha (`spSunBase->a = fFade`, `spSunGlare->a = fAlpha`) in `src/TESShared/Sky/Sun.cpp`.
+5. **[PR #25](https://github.com/new-coke/viblivion/pull/25) (Open — G-05, `d822ee5`, [Session `aa167282`](conversation://aa167282-5ed2-4ab6-a5b0-f3092a78873c)):** Restores vanilla `0x00545830` `Sun::Update` vertex alpha (`spSunBase->a = fFade`, `spSunGlare->a = fAlpha`) in `src/TESShared/Sky/Sun.cpp`.
 
 ---
 

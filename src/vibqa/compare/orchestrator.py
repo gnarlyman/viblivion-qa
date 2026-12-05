@@ -32,7 +32,7 @@ from vibqa.compare.subsystem_diff import (
 from vibqa.config import AppConfig
 from vibqa.db import Database
 
-COMPARE_REPORT_CACHE_VERSION = 2
+COMPARE_REPORT_CACHE_VERSION = 3
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -585,6 +585,21 @@ def compare_runs(
             gl = scmp.get("globals_summary") or {}
             rc = scmp.get("records_summary") or {}
             ds = scmp.get("delta_summary") or {}
+            dyn_cnt = rc.get("dynamic_ref_count") or {}
+            sky_w = scmp.get("sky_weather") or {}
+            sky_status = sky_w.get("status")
+            lvlc_exempt = bool(dyn_cnt.get("lvlc_stochastic_exempt"))
+            extra_notes: list[str] = []
+            if lvlc_exempt:
+                r_l = dyn_cnt.get("ref_lvlc_acre", 0)
+                c_l = dyn_cnt.get("cand_lvlc_acre", 0)
+                extra_notes.append(f"LVLC {r_l}v{c_l} exempt (tol={dyn_cnt.get('lvlc_tolerance')})")
+            if sky_status == "stochastic_coc_weather":
+                r_cw = (sky_w.get("ref") or {}).get("cur_weather", "")
+                c_cw = (sky_w.get("cand") or {}).get("cur_weather", "")
+                extra_notes.append(f"stochastic coc weather ({r_cw} vs {c_cw})")
+            elif sky_status == "weather_mismatch":
+                extra_notes.append("sky_weather mismatch")
             delta_pct = ds.get("delta_match_pct")
             delta_mut = ds.get("total_mutated")
             _emit_obs(
@@ -601,12 +616,15 @@ def compare_runs(
                     "discrete_failures": scmp.get("discrete_failures", 0),
                     "globals_matched": f"{gl.get('matched', 0)}/{gl.get('total', 0)}",
                     "records_matched": f"{rc.get('matched', 0)}/{rc.get('total', 0)}",
+                    "lvlc_stochastic_exempt": lvlc_exempt,
+                    "sky_weather_status": sky_status,
                     "summary_text": (
                         f"Save '{cp_name}': {scmp['save_match_pct']:.1f}% "
                         + (f"(Delta {delta_pct:.1f}%/{delta_mut} mut) · " if delta_pct is not None else "")
                         + f"({gl.get('matched', 0)}/{gl.get('total', 0)} globals · "
                         f"{rc.get('matched', 0)}/{rc.get('total', 0)} records · "
                         f"{scmp.get('discrete_failures', 0)} discrete fail)"
+                        + (f" · [{'; '.join(extra_notes)}]" if extra_notes else "")
                     ),
                 },
             )

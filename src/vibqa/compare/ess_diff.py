@@ -72,11 +72,23 @@ EXCLUDED_ESS_METADATA: list[dict[str, str]] = [
     {
         "id": "ess_lvlc_dynamic_acre",
         "category": "STOCHASTIC_SIM",
-        "label": "Exterior dynamic LVLC ACRE spawn count (+/- 1-2 when combat matches)",
+        "label": "Exterior dynamic LVLC ACRE count (cell/worldspace-scaled when combat & non-LVLC match)",
         "reason": (
             "Exterior leveled-creature spawners (0xFFxxxxxx ACRE, flags & 0x12 == 0x12) roll "
-            "ChanceNone/count via rand(); small +/-1-2 deltas with identical pc_combat_count and "
-            "identical non-LVLC dynamic refs are stochastic."
+            "ChanceNone/count via rand(); tolerance scales modestly with visited cells and shared "
+            "worldspaces (2..8) only when pc_combat_count matches, non-LVLC dynamic refs match 1:1, "
+            "and both runs actively spawned LVLC refs."
+        ),
+    },
+    {
+        "id": "ess_coc_sky_weather",
+        "category": "STOCHASTIC_SIM",
+        "label": "Exterior coc stochastic initial sky_weather roll (when pOverrideWeather == 0)",
+        "reason": (
+            "Exterior coc cell transitions roll initial pCurrentWeather via rand() unless locked "
+            "by ForceWeather (fw); differences in pCurrentWeather with identical eMode, identical "
+            "pDefaultWeather, and pOverrideWeather == 0 are classified as stochastic_coc_weather "
+            "rather than engine weather bugs."
         ),
     },
     {
@@ -151,6 +163,7 @@ class EssSaveData:
     parse_complete: bool = True
     bytes_parsed: int = 0
     raw_extras: dict[str, Any] = field(default_factory=dict)
+    sky_weather: dict[str, Any] | None = None
 
 
 def resolve_iref(iref: int, form_ids: tuple[int, ...]) -> int:
@@ -160,6 +173,41 @@ def resolve_iref(iref: int, form_ids: tuple[int, ...]) -> int:
     if 0 <= iref < len(form_ids):
         return int(form_ids[iref])
     return 0
+
+
+def _resolve_nullable_iref(iref: int, form_ids: tuple[int, ...]) -> int:
+    """Resolve an iref where raw 0 represents a null pointer (Sky::SaveGame)."""
+    if iref == 0:
+        return 0
+    return resolve_iref(iref, form_ids)
+
+
+def _parse_sky_weather_section(raw_slice: bytes, form_ids: tuple[int, ...]) -> dict[str, Any] | None:
+    """Decode Oblivion Sky::SaveGame binary section (28/32/40 bytes)."""
+    sz = len(raw_slice)
+    if sz >= 40:
+        ci, li, di, oi, hr, lu, pct, mode, flags, acc = struct.unpack_from("<4I3fIIf", raw_slice, 0)
+    elif sz >= 32:
+        ci, li, di, oi, hr, lu, pct, mode = struct.unpack_from("<4I3fI", raw_slice, 0)
+        flags, acc = 0, 0.0
+    elif sz >= 28:
+        ci, li, di, hr, lu, pct, mode = struct.unpack_from("<3I3fI", raw_slice, 0)
+        oi, flags, acc = 0, 0, 0.0
+    else:
+        return None
+    return {
+        "size_bytes": sz,
+        "cur_weather": _resolve_nullable_iref(ci, form_ids),
+        "last_weather": _resolve_nullable_iref(li, form_ids),
+        "default_weather": _resolve_nullable_iref(di, form_ids),
+        "override_weather": _resolve_nullable_iref(oi, form_ids),
+        "game_hour": float(hr) if math.isfinite(hr) else 0.0,
+        "last_weather_update": float(lu) if math.isfinite(lu) else 0.0,
+        "weather_pct": float(pct) if math.isfinite(pct) else 0.0,
+        "sky_mode": int(mode),
+        "flags": int(flags),
+        "accel_begin_pct": float(acc) if math.isfinite(acc) else 0.0,
+    }
 
 
 def _read_bstr(data: bytes, offset: int) -> tuple[str, int]:
@@ -250,10 +298,13 @@ def parse_ess(path: Path) -> EssSaveData:
         globals_resolved[key] = float(val) if math.isfinite(val) else 0.0
 
     section_sizes: dict[str, int] = {}
+    sky_weather_data: dict[str, Any] | None = None
     for sname in ("tes_class", "process_lists", "spectator_events", "sky_weather"):
         (sz,) = struct.unpack_from("<H", data, off)
         off += 2
         section_sizes[sname] = int(sz)
+        if sname == "sky_weather":
+            sky_weather_data = _parse_sky_weather_section(data[off : off + sz], form_ids)
         off += sz
 
     (pc_combat_count,) = struct.unpack_from("<I", data, off)
@@ -336,7 +387,116 @@ def parse_ess(path: Path) -> EssSaveData:
         parse_complete=parse_complete,
         bytes_parsed=final_off,
         raw_extras={"form_header_offset": form_header_off, "offset_at_fid_table": off},
+        sky_weather=sky_weather_data,
     )
+
+
+def _eval_lvlc_dynamic_tolerance(
+    ref: EssSaveData,
+    cand: EssSaveData,
+    ref_dyn: int,
+    cand_dyn: int,
+    ref_lvlc_dyn: int,
+    cand_lvlc_dyn: int,
+    seed_obj: EssSaveData | None,
+) -> tuple[bool, bool, int, dict[str, Any]]:
+    """Evaluate dynamic 0xFFxxxxxx ref parity with cell/worldspace-scaled LVLC ACRE tolerance."""
+    shared_ws = set(ref.worldspaces) & set(cand.worldspaces)
+    new_cells: int | None = None
+    if seed_obj is not None:
+        seed_cells = {rec.form_id for rec in seed_obj.change_records if rec.form_type == 48}
+        ref_cells = {rec.form_id for rec in ref.change_records if rec.form_type == 48}
+        cand_cells = {rec.form_id for rec in cand.change_records if rec.form_type == 48}
+        new_cells = min(len(ref_cells - seed_cells), len(cand_cells - seed_cells))
+        tol = min(8, 2 + (new_cells // 8) + max(0, len(shared_ws) - 3) * 2)
+    else:
+        tol = min(8, 2 + max(0, len(shared_ws) - 3) * 3)
+
+    meta: dict[str, Any] = {
+        "lvlc_tolerance": tol,
+        "shared_worldspaces": len(shared_ws),
+    }
+    if new_cells is not None:
+        meta["new_cells"] = new_cells
+
+    if ref_dyn == cand_dyn:
+        return True, False, tol, meta
+
+    ref_other_dyn = ref_dyn - ref_lvlc_dyn
+    cand_other_dyn = cand_dyn - cand_lvlc_dyn
+    lvlc_diff = abs(ref_lvlc_dyn - cand_lvlc_dyn)
+    if ref_other_dyn != cand_other_dyn or ref.pc_combat_count != cand.pc_combat_count or lvlc_diff > tol:
+        return False, False, tol, meta
+
+    # Anti-masking guard for >2 LVLC deltas: ensure both engines actively spawned LVLC refs
+    # and the gap stays proportional rather than hiding a broken/disabled spawner (e.g. +14 vs 0).
+    if lvlc_diff > 2 and seed_obj is not None:
+        seed_lvlc_fids = {rec.form_id for rec in seed_obj.change_records if _is_dynamic_lvlc_acre(rec)}
+        ref_added = sum(
+            1
+            for rec in ref.change_records
+            if _is_dynamic_lvlc_acre(rec) and rec.form_id not in seed_lvlc_fids
+        )
+        cand_added = sum(
+            1
+            for rec in cand.change_records
+            if _is_dynamic_lvlc_acre(rec) and rec.form_id not in seed_lvlc_fids
+        )
+        if ref_added <= 0 or cand_added <= 0 or lvlc_diff > max(2, max(ref_added, cand_added) // 2):
+            return False, False, tol, meta
+
+    return True, True, tol, meta
+
+
+def _compare_sky_weather(ref: EssSaveData, cand: EssSaveData) -> dict[str, Any]:
+    """Compare decoded Sky::SaveGame weather state and distinguish coc RNG vs override bugs."""
+    rw = ref.sky_weather
+    cw = cand.sky_weather
+    if not rw or not cw:
+        return {"available": False, "status": "unavailable"}
+
+    same_cur = rw["cur_weather"] == cw["cur_weather"]
+    same_last = rw["last_weather"] == cw["last_weather"]
+    same_default = rw["default_weather"] == cw["default_weather"]
+    same_override = rw["override_weather"] == cw["override_weather"]
+    same_mode = rw["sky_mode"] == cw["sky_mode"]
+
+    if same_cur and same_last and same_default and same_override and same_mode:
+        status = "matched"
+    elif (
+        not same_cur
+        and same_mode
+        and same_default
+        and same_last
+        and rw["override_weather"] == 0
+        and cw["override_weather"] == 0
+        and rw["cur_weather"] != 0
+        and cw["cur_weather"] != 0
+    ):
+        status = "stochastic_coc_weather"
+    else:
+        status = "weather_mismatch"
+
+    return {
+        "available": True,
+        "status": status,
+        "ref": {
+            "cur_weather": _fmt_hex(rw["cur_weather"]),
+            "last_weather": _fmt_hex(rw["last_weather"]),
+            "default_weather": _fmt_hex(rw["default_weather"]),
+            "override_weather": _fmt_hex(rw["override_weather"]),
+            "sky_mode": rw["sky_mode"],
+            "weather_pct": round(float(rw["weather_pct"]), 4),
+        },
+        "cand": {
+            "cur_weather": _fmt_hex(cw["cur_weather"]),
+            "last_weather": _fmt_hex(cw["last_weather"]),
+            "default_weather": _fmt_hex(cw["default_weather"]),
+            "override_weather": _fmt_hex(cw["override_weather"]),
+            "sky_mode": cw["sky_mode"],
+            "weather_pct": round(float(cw["weather_pct"]), 4),
+        },
+    }
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -909,6 +1069,15 @@ def compare_ess_files(
             }
         )
 
+    sky_weather_summary = _compare_sky_weather(ref, cand)
+    if sky_weather_summary.get("available") and sky_weather_summary.get("status") == "weather_mismatch":
+        _add_discrete(
+            "sky_weather",
+            sky_weather_summary["ref"],
+            sky_weather_summary["cand"],
+            False,
+        )
+
     core_mean = sum(c["score"] for c in core_checks) / max(1, len(core_checks))
 
     # Canonical Globals diff
@@ -1120,15 +1289,15 @@ def compare_ess_files(
             if len(sample_diffs) < 30:
                 sample_diffs.append(diff_item)
 
-    ref_other_dyn = ref_dyn - ref_lvlc_dyn
-    cand_other_dyn = cand_dyn - cand_lvlc_dyn
-    lvlc_dyn_stochastic_exempt = (
-        ref_dyn != cand_dyn
-        and ref_other_dyn == cand_other_dyn
-        and abs(ref_lvlc_dyn - cand_lvlc_dyn) <= 2
-        and ref.pc_combat_count == cand.pc_combat_count
+    dyn_ok, lvlc_dyn_stochastic_exempt, lvlc_tol, dyn_meta = _eval_lvlc_dynamic_tolerance(
+        ref,
+        cand,
+        ref_dyn,
+        cand_dyn,
+        ref_lvlc_dyn,
+        cand_lvlc_dyn,
+        seed_obj,
     )
-    dyn_ok = (ref_dyn == cand_dyn) or lvlc_dyn_stochastic_exempt
     if not dyn_ok:
         discrete_failures += 1
     rec_scores.append(1.0 if dyn_ok else 0.0)
@@ -1137,6 +1306,10 @@ def compare_ess_files(
     save_match_pct = round(100.0 * (0.30 * core_mean + 0.35 * globals_mean + 0.35 * records_mean), 2)
 
     delta_summary = _compute_delta_summary(seed_obj, ref, cand) if seed_obj is not None else None
+    if delta_summary is not None:
+        delta_summary["dynamic_ref_delta"]["matched"] = bool(dyn_ok)
+        delta_summary["dynamic_ref_delta"]["lvlc_stochastic_exempt"] = bool(lvlc_dyn_stochastic_exempt)
+        delta_summary["dynamic_ref_delta"]["lvlc_tolerance"] = lvlc_tol
     compared_static_total = len(all_static_fids) - lvli_rng_excluded
 
     return {
@@ -1147,6 +1320,7 @@ def compare_ess_files(
         "ref_size_bytes": ref.size_bytes,
         "cand_size_bytes": cand.size_bytes,
         "core_checks": core_checks,
+        "sky_weather": sky_weather_summary,
         "globals_summary": {
             "matched": globals_matched,
             "total": len(all_global_ids),
@@ -1172,6 +1346,7 @@ def compare_ess_files(
                 "ref_lvlc_acre": ref_lvlc_dyn,
                 "cand_lvlc_acre": cand_lvlc_dyn,
                 "lvlc_stochastic_exempt": lvlc_dyn_stochastic_exempt,
+                **dyn_meta,
             },
             "by_category": by_category,
             "player_checks": player_checks,

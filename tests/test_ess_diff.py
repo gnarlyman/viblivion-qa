@@ -42,6 +42,17 @@ def _mutate_ess_form_ids_order(src_bytes: bytes) -> bytes:
             new_iref = (fid_count - 1) - iref
             struct.pack_into("<If", buf, pos, new_iref, val)
         pos += 8
+
+    # Also remap non-zero irefs inside sky_weather (4th section after globals)
+    for sec_idx in range(4):
+        (sec_sz,) = struct.unpack_from("<H", buf, pos)
+        pos += 2
+        if sec_idx == 3 and sec_sz >= 16:
+            for field_i in range(4):
+                (w_iref,) = struct.unpack_from("<I", buf, pos + 4 * field_i)
+                if 0 < w_iref < 0xFF000000 and w_iref < fid_count:
+                    struct.pack_into("<I", buf, pos + 4 * field_i, (fid_count - 1) - w_iref)
+        pos += sec_sz
     return bytes(buf)
 
 
@@ -349,3 +360,197 @@ def test_player_achr_semantic_size_and_lvlc_dynamic_helpers() -> None:
     assert _is_dynamic_lvlc_acre(lvlc_rec) is True
     assert _is_dynamic_lvlc_acre(static_acre) is False
     assert _is_dynamic_lvlc_acre(dyn_refr) is False
+
+
+def _locate_ess_sections(raw: bytes) -> dict[str, int]:
+    """Return byte offsets of key ESS binary regions for clean synthetic save mutations."""
+    off = 12 + 2 + 16 + 12
+    off += 1 + raw[off] + 2
+    off += 1 + raw[off] + 8 + 16
+    ss_size, ss_w, ss_h = struct.unpack_from("<III", raw, off)
+    off += 12 + (ss_size - 8 if ss_size >= 8 and ss_size == 8 + (3 * ss_w * ss_h) else ss_size)
+    plugins_n = raw[off]
+    off += 1
+    for _ in range(plugins_n):
+        off += 1 + raw[off]
+    form_header_off = off
+    fid_off, records_num = struct.unpack_from("<II", raw, form_header_off)
+    off += 40
+    (gn,) = struct.unpack_from("<H", raw, off)
+    off += 2 + gn * 8
+    sec_offs: dict[str, int] = {}
+    for sname in ("tes_class", "process_lists", "spectator_events", "sky_weather"):
+        (sz,) = struct.unpack_from("<H", raw, off)
+        sec_offs[sname] = off + 2
+        off += 2 + sz
+    pc_combat_off = off
+    off += 4
+    (created_n,) = struct.unpack_from("<I", raw, off)
+    off += 4
+    for _ in range(created_n):
+        dsize = struct.unpack_from("<I", raw, off + 4)[0]
+        off += 20 + dsize
+    for _ in range(4):
+        (sz,) = struct.unpack_from("<H", raw, off)
+        off += 2 + sz
+    for _ in range(records_num):
+        rsize = struct.unpack_from("<H", raw, off + 10)[0]
+        off += 12 + rsize
+    change_records_end = off
+    (fid_count,) = struct.unpack_from("<I", raw, fid_off)
+    ws_count_off = fid_off + 4 + 4 * fid_count
+    return {
+        "form_header_off": form_header_off,
+        "fid_off": fid_off,
+        "records_num": records_num,
+        "sky_weather_off": sec_offs["sky_weather"],
+        "pc_combat_off": pc_combat_off,
+        "change_records_end": change_records_end,
+        "ws_count_off": ws_count_off,
+    }
+
+
+def _append_records_and_worldspaces(
+    raw: bytes,
+    extra_records: list[tuple[int, int, int, int, bytes]],
+    *,
+    extra_worldspaces: tuple[int, ...] = (),
+    pc_combat_delta: int = 0,
+) -> bytes:
+    """Insert synthetic ChangeRecords and worldspaces into a real .ess blob."""
+    loc = _locate_ess_sections(raw)
+    chunk = b"".join(
+        struct.pack("<IBIBH", fid, ftype, flags, ver, len(body)) + body
+        for fid, ftype, flags, ver, body in extra_records
+    )
+    buf = bytearray(raw[: loc["change_records_end"]] + chunk + raw[loc["change_records_end"] :])
+    struct.pack_into("<I", buf, loc["form_header_off"], loc["fid_off"] + len(chunk))
+    struct.pack_into("<I", buf, loc["form_header_off"] + 4, loc["records_num"] + len(extra_records))
+    if pc_combat_delta:
+        (cur_c,) = struct.unpack_from("<I", buf, loc["pc_combat_off"])
+        struct.pack_into("<I", buf, loc["pc_combat_off"], cur_c + pc_combat_delta)
+    if extra_worldspaces:
+        ws_off = loc["ws_count_off"] + len(chunk)
+        (ws_count,) = struct.unpack_from("<I", buf, ws_off)
+        struct.pack_into("<I", buf, ws_off, ws_count + len(extra_worldspaces))
+        buf.extend(struct.pack(f"<{len(extra_worldspaces)}I", *extra_worldspaces))
+    return bytes(buf)
+
+
+def test_lvlc_multi_worldspace_tolerance_and_anti_masking(tmp_path: Path) -> None:
+    weye = DEFAULT_REPO_ROOT / "sandbox_config" / "Saves" / "weye.ess"
+    raw = weye.read_bytes()
+
+    # 24 new exterior CELLs + 1 extra shared worldspace (4 total) -> tol = min(8, 2 + 24//8 + 2) = 7
+    shared_cells = [(0x00090000 + i, 48, 0x00000001, 125, b"") for i in range(24)]
+    shared_ws = (0x00028EEF,)
+
+    def _lvlc_rec(idx: int) -> tuple[int, int, int, int, bytes]:
+        return (0xFF010000 + idx, 51, 0x1A000012, 125, b"\x00" * 8)
+
+    # 1. Valid multi-worldspace LVLC stochastic delta (+14 vs +9 -> diff=5 <= tol=7, other_dyn matches)
+    ref_bytes = _append_records_and_worldspaces(
+        raw,
+        [*shared_cells, *(_lvlc_rec(i) for i in range(14))],
+        extra_worldspaces=shared_ws,
+    )
+    cand_ok_bytes = _append_records_and_worldspaces(
+        raw,
+        [*shared_cells, *(_lvlc_rec(i) for i in range(9))],
+        extra_worldspaces=shared_ws,
+    )
+    p_ref = tmp_path / "ref_ws.ess"
+    p_cand_ok = tmp_path / "cand_ws_ok.ess"
+    p_ref.write_bytes(ref_bytes)
+    p_cand_ok.write_bytes(cand_ok_bytes)
+
+    res_ok = compare_ess_files(p_ref, p_cand_ok, checkpoint="qa_end", seed_path=weye)
+    dyn_ok = res_ok["records_summary"]["dynamic_ref_count"]
+    assert res_ok["discrete_failures"] == 0
+    assert dyn_ok["matched"] is True
+    assert dyn_ok["lvlc_stochastic_exempt"] is True
+    assert dyn_ok["lvlc_tolerance"] == 7
+    assert dyn_ok["new_cells"] == 24
+    assert dyn_ok["shared_worldspaces"] == 4
+    assert res_ok["delta_summary"]["dynamic_ref_delta"]["matched"] is True
+    assert res_ok["delta_summary"]["dynamic_ref_delta"]["lvlc_stochastic_exempt"] is True
+
+    # 2. Broken spawner (+14 vs +0 LVLC) MUST NOT be masked even though cells/worldspaces give tol=7
+    cand_zero_bytes = _append_records_and_worldspaces(
+        raw,
+        shared_cells,
+        extra_worldspaces=shared_ws,
+    )
+    p_cand_zero = tmp_path / "cand_ws_zero.ess"
+    p_cand_zero.write_bytes(cand_zero_bytes)
+    res_zero = compare_ess_files(p_ref, p_cand_zero, checkpoint="qa_end", seed_path=weye)
+    assert res_zero["records_summary"]["dynamic_ref_count"]["matched"] is False
+    assert res_zero["records_summary"]["dynamic_ref_count"]["lvlc_stochastic_exempt"] is False
+    assert res_zero["discrete_failures"] >= 1
+    assert res_zero["delta_summary"]["dynamic_ref_delta"]["matched"] is False
+
+    # 3. Non-LVLC dynamic REFR mismatch (+3 non-LVLC, within tol=7) MUST still fail
+    cand_other_bytes = _append_records_and_worldspaces(
+        raw,
+        [
+            *shared_cells,
+            *(_lvlc_rec(i) for i in range(14)),
+            *((0xFF020000 + i, 49, 0x0000000A, 125, b"\x00" * 4) for i in range(3)),
+        ],
+        extra_worldspaces=shared_ws,
+    )
+    p_cand_other = tmp_path / "cand_ws_other.ess"
+    p_cand_other.write_bytes(cand_other_bytes)
+    res_other = compare_ess_files(p_ref, p_cand_other, checkpoint="qa_end", seed_path=weye)
+    assert res_other["records_summary"]["dynamic_ref_count"]["matched"] is False
+    assert res_other["discrete_failures"] >= 1
+
+    # 4. Combat divergence MUST still fail even when LVLC diff is inside tol
+    cand_combat_bytes = _append_records_and_worldspaces(
+        raw,
+        [*shared_cells, *(_lvlc_rec(i) for i in range(9))],
+        extra_worldspaces=shared_ws,
+        pc_combat_delta=1,
+    )
+    p_cand_combat = tmp_path / "cand_ws_combat.ess"
+    p_cand_combat.write_bytes(cand_combat_bytes)
+    res_combat = compare_ess_files(p_ref, p_cand_combat, checkpoint="qa_end", seed_path=weye)
+    assert res_combat["records_summary"]["dynamic_ref_count"]["matched"] is False
+    assert res_combat["discrete_failures"] >= 2
+
+
+def test_sky_weather_decoding_and_coc_vs_override_classification(tmp_path: Path) -> None:
+    weye = DEFAULT_REPO_ROOT / "sandbox_config" / "Saves" / "weye.ess"
+    raw = weye.read_bytes()
+    parsed = parse_ess(weye)
+    assert parsed.sky_weather is not None
+    assert parsed.sky_weather["cur_weather"] == 0x00038EEE
+    assert parsed.sky_weather["default_weather"] == 0x00038EEE
+    assert parsed.sky_weather["override_weather"] == 0
+    assert parsed.sky_weather["sky_mode"] == 1
+
+    loc = _locate_ess_sections(raw)
+    sky_off = loc["sky_weather_off"]
+    iref_overcast = parsed.form_ids.index(0x00038EF0)
+
+    # 1. Exterior/coc stochastic weather roll (pOverrideWeather == 0, default & sky_mode match)
+    buf_coc = bytearray(raw)
+    struct.pack_into("<I", buf_coc, sky_off + 0, iref_overcast)  # cur_weather = Overcast
+    p_coc = tmp_path / "coc_weather.ess"
+    p_coc.write_bytes(bytes(buf_coc))
+    res_coc = compare_ess_files(weye, p_coc, checkpoint="qa_end")
+    assert res_coc["discrete_failures"] == 0
+    assert res_coc["save_match_pct"] == 100.0
+    assert res_coc["sky_weather"]["status"] == "stochastic_coc_weather"
+    assert res_coc["sky_weather"]["ref"]["cur_weather"] == "0x00038EEE"
+    assert res_coc["sky_weather"]["cand"]["cur_weather"] == "0x00038EF0"
+
+    # 2. ForceWeather / override weather mismatch MUST fail discrete gate
+    buf_fw = bytearray(raw)
+    struct.pack_into("<I", buf_fw, sky_off + 12, iref_overcast)  # override_weather != 0
+    p_fw = tmp_path / "fw_weather.ess"
+    p_fw.write_bytes(bytes(buf_fw))
+    res_fw = compare_ess_files(weye, p_fw, checkpoint="qa_end")
+    assert res_fw["sky_weather"]["status"] == "weather_mismatch"
+    assert res_fw["discrete_failures"] >= 1
+    assert any(c["name"] == "sky_weather" and not c["passed"] for c in res_fw["core_checks"])

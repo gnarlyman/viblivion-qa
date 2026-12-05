@@ -385,7 +385,7 @@
 6705 mouse_move -400 400
 6708 mouse_move -400 400
 6711 mouse_move -400 400
-6717 mouse_move 183 -36
+6717 mouse_move 145 -36
 6727 mouse_button 0 down
 6731 mouse_button 0 up
 6772 mouse_move -400 400
@@ -479,7 +479,7 @@
 8022 mouse_move -400 400
 8025 mouse_move -400 400
 8028 mouse_move -400 400
-8034 mouse_move 296 -36
+8034 mouse_move 258 -36
 8044 mouse_button 0 down
 8048 mouse_button 0 up
 8109 key_down 0x29
@@ -534,6 +534,8 @@
 8973 mouse_move 320 -238
 8983 mouse_button 0 down
 8987 mouse_button 0 up
+9020 key_down 0x0F
+9024 key_up 0x0F
 9243 key_down 0x29
 9247 key_up 0x29
 9265 text player.setcrimegold 0

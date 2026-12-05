@@ -989,3 +989,34 @@ def test_sweep_reuse_any_retail_flag_and_resume_helper(tmp_path: Path, monkeypat
     assert hit is not None
     assert hit["baseline_run_id"] == r_ret
     assert hit["candidate_run_id"] == r_vib
+
+
+def test_build_retail_input_with_saves_clears_fade_lock_and_wave3_script_closes_map() -> None:
+    from vibqa.runners.viblivion_runner import extract_shim_script_from_retail_script
+
+    # Ensure build_retail_input_with_saves waits >= 24 frames after console open (clearing
+    # Oblivion's 16-frame bLockMenuModeForFade=1 / ClearKeystrokes() truncation race).
+    out_txt, eff_exit, cp_frames, _ = build_retail_input_with_saves(
+        "# test\n400 mouse_move -400 400\n5300 key_down 0x11\n",
+        exit_frame=5380,
+        shot_frames=[800, 5242],
+        save_checkpoints=[{"name": "qa_end", "frame": None, "kind": "end"}],
+    )
+    end_f = cp_frames["qa_end"]
+    assert end_f is not None
+    save_line = next(ln for ln in out_txt.splitlines() if "text save qa_end" in ln)
+    type_f = int(save_line.split()[0])
+    assert type_f - end_f >= 24
+    assert eff_exit >= type_f + 48
+
+    # Verify fixed s_wave3_persuasion_alchemy_crafting.txt uses 6-icon Denyiir coords and closes MapMenu
+    w3_path = DEFAULT_REPO_ROOT / "scenarios" / "scripts" / "s_wave3_persuasion_alchemy_crafting.txt"
+    w3_txt = w3_path.read_text(encoding="utf-8")
+    assert "6717 mouse_move 145 -36" in w3_txt
+    assert "8034 mouse_move 258 -36" in w3_txt
+    shim_txt = extract_shim_script_from_retail_script(w3_txt)
+    # Tab (0x0F) must close MapMenu after the final 8987 mouse release and before 9243 console cmd
+    lines = [ln.strip() for ln in shim_txt.splitlines() if ln.strip() and not ln.startswith("#")]
+    close_idx = next(i for i, ln in enumerate(lines) if "key_down 0x0F" in ln and int(ln.split()[0]) > 7500)
+    assert close_idx == len(lines) - 2
+    assert "key_up 0x0F" in lines[-1]
