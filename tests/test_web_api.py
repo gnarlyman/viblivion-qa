@@ -44,12 +44,17 @@ def test_web_api_endpoints(tmp_path: Path) -> None:
     app.state.db.upsert_worker_heartbeat(999, state="idle")
     assert client.get("/api/health").json()["worker"]["online"] is True
 
+    from vibqa.scenarios import load_scenario_index
+
+    expected_total = len(load_scenario_index(DEFAULT_REPO_ROOT / "scenarios"))
+    assert expected_total >= 51
+
     ov = client.get("/api/overview").json()
-    assert ov["confirmed_total"] == 50
+    assert ov["confirmed_total"] == expected_total
     assert ov["worker"]["online"] is True
 
     sc = client.get("/api/scenarios").json()
-    assert sc["total"] == 50
+    assert sc["total"] == expected_total
 
     upd = client.post(
         "/api/scenarios/s_fight/status",
@@ -386,9 +391,12 @@ def test_compare_cache_live_classification_and_thumbs(tmp_path: Path) -> None:
     assert th_res.headers["content-type"] == "image/jpeg"
     assert len(th_res.content) > 50
 
-    # include_scenarios=true bundles all 50 scenarios in one round-trip
+    # include_scenarios=true bundles all scenarios in one round-trip
+    from vibqa.scenarios import load_scenario_index
+
+    expected_total = len(load_scenario_index(DEFAULT_REPO_ROOT / "scenarios"))
     cmps_sc = client.get("/api/comparisons?include_scenarios=true").json()
-    assert len(cmps_sc["scenarios"]) == 50
+    assert len(cmps_sc["scenarios"]) == expected_total
     assert cmps_sc["comparisons"][0]["scenario_intent"] != ""
 
     # First /api/compare computes & caches; shot differs -> NEW_DIFF

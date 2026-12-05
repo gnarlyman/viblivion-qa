@@ -51,6 +51,26 @@
       "source_sha256": "5529d8e47efb9930ac26bd85ffe7edcc2712f69442f6c1f8da74a29a7df7122a"
     },
     {
+      "name": "s_broadphase_transition_crash",
+      "subsystem": "Physics & Traps",
+      "intent": "Regression test for Issue #12 / PR #21 (Havok hkp3AxisSweep::removeDuplicates 64-bit broadphase handle truncation): god mode, moveto sewer exit door (000270e2), spawn 360 static crates (00005169) and settle ~3s in physics, then three clean cell transitions (moveto 000666b7 -> moveto 0000a395 -> coc ICImperialLegionHQExit01) and a short forward walk in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3100,
+      "shot_frames": [
+        800,
+        1560,
+        2020,
+        2470,
+        2930,
+        3050
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Regression scenario for Issue #12 / PR #21 cell transition crash after spawning 360 crates at sewer exit",
+      "source": "viblivion-qa",
+      "retail_thread_mode": "free",
+      "source_sha256": "123f4f777714aa88a941e17718a80aebea800bb5ae0d5da0e4b6d4e45f323d06"
+    },
+    {
       "name": "s_cave_crackedwood",
       "subsystem": "World & Cells",
       "intent": "Cave: Cracked Wood Cave interior (22 creatures, 47 lights), walk forward and look around.",

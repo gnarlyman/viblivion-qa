@@ -14,7 +14,7 @@ from vibqa.compare.image_diff import save_opaque_png
 from vibqa.compare.state_diff import StateSample
 from vibqa.config import DEFAULT_REPO_ROOT, AppConfig
 from vibqa.db import Database
-from vibqa.runners.retail_oracle import build_retail_input_with_saves
+from vibqa.runners.retail_oracle import _resolve_retail_thread_mode, build_retail_input_with_saves
 from vibqa.runners.viblivion_runner import (
     build_tier0_harness_overrides,
     extract_tier0_actions_from_retail_script,
@@ -594,13 +594,14 @@ def test_shim_script_extraction_and_overrides() -> None:
     assert "save qa_end" in sp_dict["General:sHarnessConsole"]
 
 
-def test_shim_script_extraction_all_50_scenarios() -> None:
+def test_shim_script_extraction_all_scenarios() -> None:
     from vibqa.runners.viblivion_runner import extract_shim_script_from_retail_script
     from vibqa.scenarios import load_scenario_index
 
     scripts_dir = DEFAULT_REPO_ROOT / "scenarios" / "scripts"
     idx = {e["name"]: e for e in load_scenario_index(DEFAULT_REPO_ROOT / "scenarios")}
-    assert len(idx) == 50
+    assert len(idx) >= 51
+    assert "s_broadphase_transition_crash" in idx
 
     for name, entry in idx.items():
         script_p = scripts_dir / f"{name}.txt"
@@ -664,6 +665,85 @@ def test_shim_script_extraction_all_50_scenarios() -> None:
         if ln and not ln.startswith("#")
     ]
     assert qs_lines == []
+
+    bt_txt = (scripts_dir / "s_broadphase_transition_crash.txt").read_text(encoding="utf-8")
+    bt_cmds = [cmd for _, cmd in extract_tier0_actions_from_retail_script(bt_txt)["console_commands"]]
+    assert bt_cmds == [
+        "tgm",
+        "player.moveto 000270e2",
+        "player.placeatme 00005169 360",
+        "player.moveto 000666b7",
+        "player.moveto 0000a395",
+        "coc ICImperialLegionHQExit01",
+    ]
+    bt_lines = [
+        ln
+        for ln in extract_shim_script_from_retail_script(bt_txt, world_anchor_frame=750).splitlines()
+        if ln and not ln.startswith("#")
+    ]
+    assert any("key_down 0x11" in ln for ln in bt_lines)
+    assert any("key_up 0x11" in ln for ln in bt_lines)
+
+
+def test_import_confirmed_scenarios_preserves_native_viblivion_qa(tmp_path) -> None:
+    import hashlib
+    import json
+
+    from vibqa.scenarios import import_confirmed_scenarios
+
+    host_repo = tmp_path / "host"
+    (host_repo / "data" / "scenarios").mkdir(parents=True)
+    (host_repo / "data" / "scenarios_status.json").write_text(
+        json.dumps({"s_host_one": {"status": "confirmed", "note": "from host"}}),
+        encoding="utf-8",
+    )
+    (host_repo / "data" / "scenarios" / "s_host_one.txt").write_bytes(
+        b"400 mouse_move -400 400\n800 key_down 0x11\n"
+    )
+
+    scenarios_dir = tmp_path / "scenarios"
+    (scenarios_dir / "scripts").mkdir(parents=True)
+    native_bytes = b"# native test\n800 key_down 0x11\n820 key_up 0x11\n"
+    (scenarios_dir / "scripts" / "s_broadphase_transition_crash.txt").write_bytes(native_bytes)
+    native_entry = {
+        "name": "s_broadphase_transition_crash",
+        "subsystem": "Physics & Traps",
+        "intent": "native test",
+        "status": "confirmed",
+        "exit_frame": 900,
+        "shot_frames": [800],
+        "world_anchor_frame": 750,
+        "owner_note": "native",
+        "source": "viblivion-qa",
+        "source_sha256": "stale_hash",
+    }
+    (scenarios_dir / "index.json").write_text(
+        json.dumps({"scenarios": [native_entry]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    entries = import_confirmed_scenarios(host_repo, scenarios_dir)
+    by_name = {e["name"]: e for e in entries}
+    assert sorted(by_name) == ["s_broadphase_transition_crash", "s_host_one"]
+    assert by_name["s_broadphase_transition_crash"]["source"] == "viblivion-qa"
+    expected_sha = hashlib.sha256(native_bytes).hexdigest()
+    assert by_name["s_broadphase_transition_crash"]["source_sha256"] == expected_sha
+
+
+def test_resolve_retail_thread_mode(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        repo_root=DEFAULT_REPO_ROOT,
+        viblivion_repo=tmp_path,
+        oblivion_host_repo=tmp_path,
+        game_dir=tmp_path,
+        retail_exe=tmp_path / "Oblivion.exe",
+        standins_dir=tmp_path,
+        artifacts_root=tmp_path,
+    )
+    assert _resolve_retail_thread_mode(cfg, "s_broadphase_transition_crash") == "free"
+    assert _resolve_retail_thread_mode(cfg, "s_cell_tour") == "sched"
+    assert _resolve_retail_thread_mode(cfg, "s_broadphase_transition_crash", "sched") == "sched"
+    assert _resolve_retail_thread_mode(cfg, "s_cell_tour", "free") == "free"
 
 
 def test_shim_frame_lookup_menu_vs_console_and_face_heading() -> None:

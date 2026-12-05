@@ -52,6 +52,7 @@ SUBSYSTEM_MAP: dict[str, str] = {
     "s_water_swim_horse": "Water & Weather",
     "s_world_weather_cmds": "Water & Weather",
     "s_havok_alchemy_traps": "Physics & Traps",
+    "s_broadphase_transition_crash": "Physics & Traps",
     "s_wave3_underwater_stealth_mounted": "Physics & Traps",
     "s_wave4_traps_hinges_oblivion_shaders": "Physics & Traps",
     "s_dialogue_barter": "Dialogue & Services",
@@ -162,6 +163,26 @@ def import_confirmed_scenarios(oblivion_host_repo: Path, scenarios_dir: Path) ->
         )
 
     index_path = scenarios_dir / "index.json"
+    imported_names = {str(e["name"]) for e in entries}
+    if index_path.is_file():
+        existing_data = json.loads(index_path.read_text(encoding="utf-8"))
+        for old_entry in existing_data.get("scenarios", []):
+            if not isinstance(old_entry, dict):
+                continue
+            if old_entry.get("source") != "viblivion-qa":
+                continue
+            old_name = str(old_entry.get("name", ""))
+            if not old_name or old_name in imported_names:
+                continue
+            old_script = dst_scripts_dir / f"{old_name}.txt"
+            if not old_script.is_file():
+                continue
+            preserved = dict(old_entry)
+            preserved["source_sha256"] = hashlib.sha256(old_script.read_bytes()).hexdigest()
+            entries.append(preserved)
+            imported_names.add(old_name)
+
+    entries.sort(key=lambda e: str(e["name"]))
     index_path.write_text(json.dumps({"scenarios": entries}, indent=2) + "\n", encoding="utf-8")
     return entries
 

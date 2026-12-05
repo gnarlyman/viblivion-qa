@@ -30,7 +30,7 @@ from vibqa.sandbox import (
     snapshot_host_dirs,
     write_instance_ini,
 )
-from vibqa.scenarios import resolve_save_checkpoints
+from vibqa.scenarios import load_scenario_index, resolve_save_checkpoints
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
 OBLIVION_STEAM_APPID = "22330"
@@ -195,6 +195,21 @@ def _scan_retail_shots(
     return latest_sha
 
 
+def _resolve_retail_thread_mode(
+    cfg: AppConfig, scenario_name: str, override: str | None = None
+) -> str:
+    if override is not None:
+        mode = str(override).strip().lower()
+        return "free" if mode == "free" else "sched"
+    index_path = cfg.scenarios_dir / "index.json"
+    if index_path.is_file():
+        for entry in load_scenario_index(cfg.scenarios_dir):
+            if str(entry.get("name", "")) == scenario_name:
+                mode = str(entry.get("retail_thread_mode") or "sched").strip().lower()
+                return "free" if mode == "free" else "sched"
+    return "sched"
+
+
 def run_retail_capture(
     cfg: AppConfig,
     db: Database,
@@ -204,6 +219,7 @@ def run_retail_capture(
     width: int = 640,
     height: int = 480,
     ini_overrides: Any = None,
+    thread_mode: str | None = None,
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
@@ -290,12 +306,13 @@ def run_retail_capture(
         )
         (sandbox_dir / "input.txt").write_text(injected_script_txt, encoding="utf-8")
 
+        effective_thread_mode = _resolve_retail_thread_mode(cfg, scenario_name, thread_mode)
+
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OBLIVION_")}
         env.update(
             {
                 "OBLIVION_FRAME_MS": "16",
                 "OBLIVION_FIXED_CLOCK": "1",
-                "OBLIVION_THREAD_MODE": "sched",
                 "OBLIVION_STANDIN_EXIT_FRAME": str(effective_exit_frame),
                 "OBLIVION_INPUT_SCRIPT": str(sandbox_dir / "input.txt"),
                 "OBLIVION_INPUT_LOG": str(sandbox_dir / "input.log"),
@@ -311,6 +328,8 @@ def run_retail_capture(
                 "OBLIVION_SHOT_TAG": "retail",
             }
         )
+        if effective_thread_mode != "free":
+            env["OBLIVION_THREAD_MODE"] = "sched"
 
         stdout_log = sandbox_dir / "retail_stdout.log"
         t0 = time.monotonic()
@@ -493,6 +512,7 @@ def run_retail_capture(
             "save_checkpoints": saves_captured,
             "face_checks": [{"frame": f.frame, "ok": f.ok, "dist": f.dist} for f in face_checks],
             "ini_overrides": ini_overrides_dict(retail_overrides),
+            "thread_mode": effective_thread_mode,
             "oracle_fingerprint": compute_retail_oracle_fingerprint(
                 cfg.sandbox_config_dir,
                 width=width,
