@@ -97,7 +97,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
         summary["worker"] = db.get_worker_status()
         cmps = db.list_comparisons(limit=200, expected_oracle_fp=_expected_oracle_fp())
         latest_cmps = [c for c in cmps["comparisons"] if c["is_latest_for_scenario"]]
-        latest_counts: dict[str, int] = {
+        latest_counts: dict[str, Any] = {
             "MATCH": 0,
             "INTENTIONAL": 0,
             "KNOWN_BUG": 0,
@@ -105,13 +105,19 @@ def create_app(cfg: AppConfig) -> FastAPI:
             "REGRESSION": 0,
             "matched_comparisons": 0,
             "total_latest_comparisons": len(latest_cmps),
+            "mean_headline_pct": None,
         }
+        headline_vals: list[float] = []
         for c in latest_cmps:
             sc_counts = c.get("status_counts") or {}
             for k in ("MATCH", "INTENTIONAL", "KNOWN_BUG", "NEW_DIFF", "REGRESSION"):
                 latest_counts[k] += int(sc_counts.get(k, 0))
             if not c["undiffed"] and c["total_checks"] > 0 and c["unmatched_count"] == 0:
                 latest_counts["matched_comparisons"] += 1
+            if c.get("headline_pct") is not None:
+                headline_vals.append(float(c["headline_pct"]))
+        if headline_vals:
+            latest_counts["mean_headline_pct"] = round(sum(headline_vals) / len(headline_vals), 1)
         summary["running_comparisons"] = cmps["running"]
         summary["recent_comparisons"] = cmps["comparisons"][:12]
         summary["triage_comparisons"] = [c for c in latest_cmps if c["needs_triage_count"] > 0]
@@ -272,6 +278,35 @@ def create_app(cfg: AppConfig) -> FastAPI:
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/comparisons/{baseline_run_id}/{candidate_run_id}/recompute")
+    async def api_recompute_comparison(baseline_run_id: int, candidate_run_id: int) -> dict[str, Any]:
+        base = db.get_run(baseline_run_id)
+        cand = db.get_run(candidate_run_id)
+        if base is None:
+            raise HTTPException(status_code=404, detail=f"Run not found: {baseline_run_id}")
+        if cand is None:
+            raise HTTPException(status_code=404, detail=f"Run not found: {candidate_run_id}")
+        if (
+            base["engine_kind"] != "retail"
+            or cand["engine_kind"] != "viblivion"
+            or base["scenario_name"] != cand["scenario_name"]
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Recompute requires Retail baseline (left) vs viblivion candidate (right) "
+                    "for the same scenario."
+                ),
+            )
+        return await run_in_threadpool(
+            compare_runs,
+            cfg,
+            db,
+            baseline_run_id,
+            candidate_run_id,
+            persist_observations=True,
+        )
 
     @app.get("/api/ledger")
     def api_ledger(status: str | None = None, scenario: str | None = None) -> dict[str, Any]:

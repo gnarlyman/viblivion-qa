@@ -150,6 +150,23 @@ CREATE TABLE IF NOT EXISTS worker_heartbeats (
     phase TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS comparison_summaries (
+    baseline_run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    candidate_run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    scenario_name TEXT NOT NULL,
+    headline_pct REAL,
+    visual_pct REAL,
+    state_memory_pct REAL,
+    audio_config_pct REAL,
+    stability_rhi_pct REAL,
+    comparable_coverage_pct REAL,
+    hard_gate_failed INTEGER NOT NULL DEFAULT 0,
+    verdict_label TEXT NOT NULL DEFAULT '',
+    scorecard_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (baseline_run_id, candidate_run_id)
+);
 """
 
 
@@ -792,6 +809,82 @@ class Database:
                 raise
         return effective
 
+    def upsert_comparison_summary(
+        self,
+        *,
+        baseline_run_id: int,
+        candidate_run_id: int,
+        scenario_name: str,
+        scorecard: dict[str, Any],
+    ) -> None:
+        """Persist computed multi-track scorecard for a Retail vs viblivion pair."""
+        now = utc_now()
+        tracks = scorecard.get("tracks") or {}
+        visual_pct = tracks.get("visual", {}).get("pct")
+        state_pct = tracks.get("state_memory", {}).get("pct")
+        audio_pct = tracks.get("audio_config", {}).get("pct")
+        stab_pct = tracks.get("stability_rhi", {}).get("pct")
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO comparison_summaries(
+                        baseline_run_id, candidate_run_id, scenario_name,
+                        headline_pct, visual_pct, state_memory_pct,
+                        audio_config_pct, stability_rhi_pct, comparable_coverage_pct,
+                        hard_gate_failed, verdict_label, scorecard_json, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(baseline_run_id, candidate_run_id) DO UPDATE SET
+                        scenario_name = excluded.scenario_name,
+                        headline_pct = excluded.headline_pct,
+                        visual_pct = excluded.visual_pct,
+                        state_memory_pct = excluded.state_memory_pct,
+                        audio_config_pct = excluded.audio_config_pct,
+                        stability_rhi_pct = excluded.stability_rhi_pct,
+                        comparable_coverage_pct = excluded.comparable_coverage_pct,
+                        hard_gate_failed = excluded.hard_gate_failed,
+                        verdict_label = excluded.verdict_label,
+                        scorecard_json = excluded.scorecard_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        int(baseline_run_id),
+                        int(candidate_run_id),
+                        scenario_name,
+                        scorecard.get("headline_pct"),
+                        visual_pct,
+                        state_pct,
+                        audio_pct,
+                        stab_pct,
+                        scorecard.get("comparable_coverage_pct"),
+                        1 if scorecard.get("hard_gate_failed") else 0,
+                        str(scorecard.get("verdict_label") or ""),
+                        json.dumps(scorecard),
+                        now,
+                    ),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def get_comparison_summary(
+        self, baseline_run_id: int, candidate_run_id: int
+    ) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM comparison_summaries
+                WHERE baseline_run_id = ? AND candidate_run_id = ?
+                """,
+                (int(baseline_run_id), int(candidate_run_id)),
+            ).fetchone()
+        if not row:
+            return None
+        sc = json.loads(row["scorecard_json"] or "{}")
+        return sc if isinstance(sc, dict) else {}
+
     def list_ledger(
         self,
         *,
@@ -1369,6 +1462,24 @@ class Database:
                 shot_counts[rid] = shot_counts.get(rid, 0) + 1
                 first_shot_sha.setdefault(rid, str(ar["sha256"]))
 
+        summaries_by_pair: dict[tuple[int, int], dict[str, Any]] = {}
+        pair_cand_ids = sorted({c_id for _, c_id in pairs_obs} | {c_id for _, c_id, _ in undiffed_pairs})
+        if pair_cand_ids:
+            placeholders = ",".join("?" for _ in pair_cand_ids)
+            with self.connect() as conn:
+                sum_rows = conn.execute(
+                    f"""
+                    SELECT * FROM comparison_summaries
+                    WHERE candidate_run_id IN ({placeholders})
+                    """,
+                    tuple(pair_cand_ids),
+                ).fetchall()
+            for sr in sum_rows:
+                key = (int(sr["baseline_run_id"]), int(sr["candidate_run_id"]))
+                sc_data = json.loads(sr["scorecard_json"] or "{}")
+                if isinstance(sc_data, dict):
+                    summaries_by_pair[key] = sc_data
+
         sev_rank = {"REGRESSION": 5, "NEW_DIFF": 4, "KNOWN_BUG": 3, "INTENTIONAL": 2, "MATCH": 1}
 
         def _build_entry(
@@ -1427,6 +1538,9 @@ class Database:
                             if rk.startswith("f") and rk[1:].isdigit():
                                 frame_num = int(rk[1:])
                         raw_boxes = detail.get("boxes")
+                        match_pct = detail.get("match_pct")
+                        if match_pct is None:
+                            match_pct = detail.get("comparable_visual_match_pct")
                         obs_items.append(
                             {
                                 "signature_id": sig["signature_id"],
@@ -1437,6 +1551,13 @@ class Database:
                                 "observed_value": round(float(sig["observed_value"]), 4),
                                 "ssim": round(float(sv), 4) if isinstance(sv, (int, float)) else None,
                                 "boxes": int(raw_boxes) if isinstance(raw_boxes, (int, float)) else None,
+                                "comparable_visual_match_pct": detail.get("comparable_visual_match_pct"),
+                                "scene_match_pct": detail.get("scene_match_pct"),
+                                "hud_match_pct": detail.get("hud_match_pct"),
+                                "shift_compensated_match_pct": detail.get("shift_compensated_match_pct"),
+                                "frame_verdict": detail.get("frame_verdict"),
+                                "match_pct": match_pct,
+                                "summary_text": detail.get("summary_text", ""),
                                 "effective_status": st,
                                 "classification_status": sig["classification_status"],
                                 "max_delta": sig["max_delta"],
@@ -1447,11 +1568,11 @@ class Database:
                         )
 
             if include_observations and obs_items:
+                layer_order = {"visual": 0, "save": 1, "state": 2, "config": 3, "audio": 4, "stability": 5}
                 obs_items.sort(
                     key=lambda o: (
-                        0 if (o["layer"] == "visual" and o["frame"] is not None) else 1,
+                        layer_order.get(o["layer"], 9),
                         o["frame"] if o["frame"] is not None else 0,
-                        o["layer"],
                         o["metric"],
                         o["region_key"],
                     )
@@ -1469,6 +1590,36 @@ class Database:
             total_checks = matched_count + unmatched_count
             thumb = first_shot_sha.get(cand_id) or first_shot_sha.get(base_id)
 
+            stored_sc = summaries_by_pair.get((base_id, cand_id))
+            if stored_sc:
+                tracks = stored_sc.get("tracks") or {}
+                headline_pct = stored_sc.get("headline_pct")
+                visual_pct = tracks.get("visual", {}).get("pct")
+                state_memory_pct = tracks.get("state_memory", {}).get("pct")
+                audio_config_pct = tracks.get("audio_config", {}).get("pct")
+                stability_rhi_pct = tracks.get("stability_rhi", {}).get("pct")
+                comparable_coverage_pct = stored_sc.get("comparable_coverage_pct")
+                hard_gate_failed = bool(stored_sc.get("hard_gate_failed", False))
+                hard_gate_reasons = list(stored_sc.get("hard_gate_reasons") or [])
+                verdict_label = str(stored_sc.get("verdict_label") or overall)
+                verdict_counts = stored_sc.get("verdict_counts") or {}
+                save_count = int(stored_sc.get("save_count") or 0)
+                parity_profile = str(stored_sc.get("parity_profile") or "")
+            else:
+                tracks = {}
+                visual_pct = round(mean_ssim * 100.0, 2) if mean_ssim is not None else None
+                headline_pct = visual_pct
+                state_memory_pct = None
+                audio_config_pct = None
+                stability_rhi_pct = None
+                comparable_coverage_pct = 100.0 if visual_pct is not None else None
+                hard_gate_failed = False
+                hard_gate_reasons = []
+                verdict_label = "UNDIFFED" if undiffed else ("MATCH" if overall == "MATCH" else "LEGACY")
+                verdict_counts = {}
+                save_count = int(cand.get("summary", {}).get("saves_captured", 0) or 0)
+                parity_profile = str(cand.get("summary", {}).get("parity_profile") or "")
+
             item_dict: dict[str, Any] = {
                 "id": f"{base_id}_{cand_id}",
                 "scenario_name": sc,
@@ -1477,6 +1628,19 @@ class Database:
                 "viblivion_run_id": cand_id,
                 "compared_at": compared_at,
                 "overall_status": overall,
+                "verdict_label": verdict_label,
+                "headline_pct": headline_pct,
+                "visual_pct": visual_pct,
+                "state_memory_pct": state_memory_pct,
+                "audio_config_pct": audio_config_pct,
+                "stability_rhi_pct": stability_rhi_pct,
+                "comparable_coverage_pct": comparable_coverage_pct,
+                "hard_gate_failed": hard_gate_failed,
+                "hard_gate_reasons": hard_gate_reasons,
+                "verdict_counts": verdict_counts,
+                "save_count": save_count,
+                "parity_profile": parity_profile,
+                "tracks": tracks,
                 "undiffed": undiffed,
                 "mean_ssim": mean_ssim,
                 "visual_count": visual_count,

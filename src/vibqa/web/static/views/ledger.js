@@ -4,9 +4,11 @@ import {
   badge,
   closeModal,
   esc,
+  fmtPct,
   fmtTime,
   openModal,
   parseHash,
+  pctColorVar,
   showToast,
 } from "../api.js";
 
@@ -84,15 +86,37 @@ function openClassifySignatureModal(obs, scenarioName, onSaved) {
 }
 
 function renderObservationRows(rows, cmpItem) {
+  const layerNames = {
+    visual: "Visual",
+    save: "Save .ess",
+    state: "State Track",
+    config: "Config",
+    audio: "Audio",
+    stability: "Stability/RHI",
+  };
   return rows
     .map((o) => {
+      const layerLbl = layerNames[o.layer] || o.layer;
       const checkLabel =
         o.layer === "visual" && o.frame !== null
-          ? `f${String(o.frame).padStart(5, "0")}`
-          : `${o.layer}.${o.metric} (${o.region_key})`;
-      const obsLabel =
-        o.layer === "visual" ? `tile RMSE ${o.observed_value}` : `${o.metric} ${o.observed_value}`;
-      const ssimLabel = o.ssim !== null && o.ssim !== undefined ? o.ssim.toFixed(4) : "—";
+          ? `Visual · f${String(o.frame).padStart(5, "0")}`
+          : `${layerLbl} · ${o.metric} (${o.region_key})`;
+      const pctVal = o.match_pct ?? o.comparable_visual_match_pct;
+      const pctCell =
+        pctVal !== null && pctVal !== undefined
+          ? `<span class="mono" style="color:${pctColorVar(pctVal)};font-weight:700;">${Number(pctVal).toFixed(1)}%</span>`
+          : o.ssim !== null && o.ssim !== undefined
+            ? `${(o.ssim * 100).toFixed(1)}%`
+            : "—";
+      const detailText =
+        o.summary_text ||
+        (o.layer === "visual"
+          ? `tile RMSE ${o.observed_value}${o.hud_match_pct !== null && o.hud_match_pct !== undefined ? ` · HUD ${Number(o.hud_match_pct).toFixed(1)}%` : ""}`
+          : `${o.metric}=${o.observed_value}`);
+      const statusBadge =
+        o.frame_verdict && o.layer === "visual"
+          ? `${badge(o.effective_status)} <div style="margin-top:3px;">${badge(o.frame_verdict)}</div>`
+          : badge(o.effective_status);
       const inspectBtn =
         o.frame !== null && o.frame !== undefined
           ? `<a class="btn btn-sm btn-ghost" href="#compare?baseline=${cmpItem.retail_run_id}&candidate=${cmpItem.viblivion_run_id}&frame=${o.frame}" title="Open this exact frame in Compare">Inspect Frame</a>`
@@ -103,9 +127,9 @@ function renderObservationRows(rows, cmpItem) {
       return `
         <tr>
           <td class="mono"><strong>${esc(checkLabel)}</strong></td>
-          <td>${badge(o.effective_status)}</td>
-          <td class="mono">${ssimLabel}</td>
-          <td class="mono">${esc(obsLabel)}</td>
+          <td>${statusBadge}</td>
+          <td class="mono">${pctCell}</td>
+          <td class="mono">${esc(detailText)}</td>
           <td class="mono">${o.max_delta ?? "—"}</td>
           <td class="muted">${prLink}${esc(o.note)}</td>
           <td style="white-space:nowrap;">
@@ -124,10 +148,10 @@ function renderComparisonCard(c) {
   const rank = Number(c.age_rank || 0) + 1;
   const totalSc = Number(c.scenario_total_comparisons || 1);
   const isExpanded = ledState.expandedKeys.has(c.id);
-  const ssimTxt = c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—";
   const scCounts = c.status_counts || {};
   const totalChecks = c.total_checks || 0;
   const waivedCount = (scCounts.INTENTIONAL || 0) + (scCounts.KNOWN_BUG || 0);
+  const vBadge = c.undiffed ? "UNDIFFED" : c.verdict_label || c.overall_status;
 
   const allObs = c.observations || [];
   const filteredObs = allObs.filter((o) => matchesStatusFilter(o, ledState.status));
@@ -144,12 +168,12 @@ function renderComparisonCard(c) {
       const diffBlock = unmatchedShown.length
         ? `<div class="led-section-block">
              <div class="led-section-head is-diff">
-               <span>Did Not Match (${unmatchedShown.length})</span>
+               <span>Did Not Match / Localized Diffs (${unmatchedShown.length})</span>
                <span class="mono">REGRESSION ${scCounts.REGRESSION || 0} · NEW_DIFF ${scCounts.NEW_DIFF || 0} · WAIVED ${waivedCount}</span>
              </div>
              <div class="table-wrap">
                <table class="led-table">
-                 <thead><tr><th>Frame / Check</th><th>Status</th><th>SSIM</th><th>Observed</th><th>Max Δ</th><th>Note / PR</th><th>Actions</th></tr></thead>
+                 <thead><tr><th>Layer / Check</th><th>Status / Verdict</th><th>Match %</th><th>Breakdown</th><th>Max Δ</th><th>Note / PR</th><th>Actions</th></tr></thead>
                  <tbody>${renderObservationRows(unmatchedShown, c)}</tbody>
                </table>
              </div>
@@ -162,11 +186,11 @@ function renderComparisonCard(c) {
         ? `<div class="led-section-block">
              <div class="led-section-head is-match">
                <span>Matched (${matchedShown.length})</span>
-               <span class="mono">Within threshold</span>
+               <span class="mono">All assertions within comparable parity threshold</span>
              </div>
              <div class="table-wrap">
                <table class="led-table">
-                 <thead><tr><th>Frame / Check</th><th>Status</th><th>SSIM</th><th>Observed</th><th>Max Δ</th><th>Note / PR</th><th>Actions</th></tr></thead>
+                 <thead><tr><th>Layer / Check</th><th>Status / Verdict</th><th>Match %</th><th>Breakdown</th><th>Max Δ</th><th>Note / PR</th><th>Actions</th></tr></thead>
                  <tbody>${renderObservationRows(matchedShown, c)}</tbody>
                </table>
              </div>
@@ -193,12 +217,16 @@ function renderComparisonCard(c) {
             <span class="cmp-vs">vs</span>
             <span class="cmp-engine-chip cmp-engine-right"><span class="cmp-side-tag">RIGHT</span>viblivion #${c.viblivion_run_id} (${esc(buildLbl)})</span>
           </span>
-          <span class="mono muted" style="font-size:12px;">Mean SSIM ${ssimTxt}</span>
           <span class="mono muted" style="font-size:12px;">${esc(fmtTime(c.compared_at))}</span>
         </div>
 
         <div class="toolbar" style="margin-left:auto;gap:8px;">
-          ${badge(c.undiffed ? "queued" : c.overall_status, c.undiffed ? "UNDIFFED" : c.overall_status)}
+          ${
+            c.headline_pct !== null && c.headline_pct !== undefined
+              ? `<span class="mono" style="font-size:15px;font-weight:800;color:${pctColorVar(c.headline_pct)};">${Number(c.headline_pct).toFixed(1)}% Parity</span>`
+              : ""
+          }
+          ${badge(c.undiffed ? "queued" : vBadge, vBadge)}
           <a class="btn btn-sm btn-ghost" href="#compare?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Inspect in Compare &rarr;</a>
           <button type="button" class="btn btn-sm led-toggle-btn" data-cid="${esc(c.id)}">
             ${isExpanded ? "Hide Breakdown" : `Breakdown (${c.matched_count} matched · ${c.unmatched_count} diff)`}
@@ -207,6 +235,12 @@ function renderComparisonCard(c) {
       </div>
 
       <div class="led-comp-summary">
+        <div class="mini-track-row">
+          <span class="mini-track-pill">Visual <strong style="color:${pctColorVar(c.visual_pct)};">${fmtPct(c.visual_pct)}</strong></span>
+          <span class="mini-track-pill">State+Save <strong style="color:${pctColorVar(c.state_memory_pct)};">${fmtPct(c.state_memory_pct)}</strong></span>
+          <span class="mini-track-pill">Audio+Cfg <strong style="color:${pctColorVar(c.audio_config_pct)};">${fmtPct(c.audio_config_pct)}</strong></span>
+          <span class="mini-track-pill">Stability/RHI <strong style="color:${pctColorVar(c.stability_rhi_pct)};">${fmtPct(c.stability_rhi_pct)}</strong></span>
+        </div>
         <div class="led-bar-wrap">
           <div class="stacked-bar" title="Matched vs Unmatched breakdown for ${esc(c.scenario_name)}">
             <span style="width:${pct(scCounts.MATCH || 0, totalChecks)}; background:var(--emerald);"></span>
@@ -217,7 +251,7 @@ function renderComparisonCard(c) {
           </div>
         </div>
         <span class="badge badge-match">Matched: ${c.matched_count} / ${totalChecks}</span>
-        <span class="badge ${c.unmatched_count ? "badge-new_diff" : "badge-muted"}">Did Not Match: ${c.unmatched_count}</span>
+        <span class="badge ${c.unmatched_count ? "badge-new_diff" : "badge-muted"}">Diffs: ${c.unmatched_count}</span>
         ${waivedCount ? `<span class="badge badge-intentional">Waived: ${waivedCount}</span>` : ""}
       </div>
 

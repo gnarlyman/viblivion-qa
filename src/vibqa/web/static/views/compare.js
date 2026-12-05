@@ -4,9 +4,11 @@ import {
   badge,
   closeModal,
   esc,
+  fmtPct,
   fmtTime,
   openModal,
   parseHash,
+  pctColorVar,
   setHash,
   showToast,
 } from "../api.js";
@@ -15,6 +17,7 @@ const viewState = {
   mode: 1, // 1: Retail|viblivion, 2: Retail, 3: viblivion, 4: DIFF x4, 5: BLINK, 6: WIPE, 7: OVERLAY
   shotIndex: 0,
   boxIndex: -1,
+  showExempt: true,
   zoom: 1.0,
   panX: 0,
   panY: 0,
@@ -179,7 +182,11 @@ function renderCompletedCardHtml(c, activeItem) {
   const isLatest = Boolean(c.is_latest_for_scenario);
   const rank = Number(c.age_rank || 0) + 1;
   const total = Number(c.scenario_total_comparisons || 1);
-  const ssimTxt = c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—";
+  const headlineTxt =
+    c.headline_pct !== null && c.headline_pct !== undefined
+      ? `${Number(c.headline_pct).toFixed(1)}% Parity`
+      : `SSIM ${c.mean_ssim !== null && c.mean_ssim !== undefined ? Number(c.mean_ssim).toFixed(3) : "—"}`;
+  const vBadge = c.undiffed ? "UNDIFFED" : c.verdict_label || c.overall_status;
   const thumbHtml = c.thumb_sha
     ? `<img class="cmp-card-thumb" src="/api/artifacts/${esc(c.thumb_sha)}" alt="${esc(c.scenario_name)}" loading="lazy">`
     : `<div class="cmp-card-thumb mono">no img</div>`;
@@ -211,8 +218,8 @@ function renderCompletedCardHtml(c, activeItem) {
         </div>
         <div class="cmp-card-foot">
           <span style="display:inline-flex;align-items:center;gap:6px;">
-            ${badge(c.undiffed ? "queued" : c.overall_status, c.undiffed ? "UNDIFFED" : c.overall_status)}
-            <span class="mono">SSIM ${ssimTxt}</span>
+            ${badge(c.undiffed ? "queued" : vBadge, vBadge)}
+            <span class="mono" style="color:${pctColorVar(c.headline_pct)};font-weight:700;">${esc(headlineTxt)}</span>
           </span>
           <span class="mono">${esc(fmtTime(c.compared_at))}</span>
         </div>
@@ -350,8 +357,11 @@ function updateTriggerSummary() {
   const isLatest = Boolean(active.is_latest_for_scenario);
   const rank = Number(active.age_rank || 0) + 1;
   const total = Number(active.scenario_total_comparisons || 1);
-  const ssimTxt =
-    active.mean_ssim !== null && active.mean_ssim !== undefined ? active.mean_ssim.toFixed(4) : "—";
+  const scPct = viewState.cmpData?.scorecard?.headline_pct ?? active.headline_pct;
+  const pctTxt =
+    scPct !== null && scPct !== undefined
+      ? `${Number(scPct).toFixed(1)}% Parity`
+      : `SSIM ${active.mean_ssim !== null && active.mean_ssim !== undefined ? Number(active.mean_ssim).toFixed(4) : "—"}`;
 
   trig.setAttribute("aria-expanded", viewState.pickerOpen ? "true" : "false");
   trig.innerHTML = `
@@ -361,7 +371,7 @@ function updateTriggerSummary() {
         ? `<span class="badge cmp-badge-latest">LATEST</span>`
         : `<span class="badge badge-warn">OLDER #${rank}/${total}</span>`
     }
-    <span class="mono muted">SSIM ${ssimTxt}</span>
+    <span class="mono" style="color:${pctColorVar(scPct)};font-weight:700;">${esc(pctTxt)}</span>
     <span class="mono" style="color:var(--accent);font-size:12px;">
       Switch Comparison ${viewState.pickerOpen ? "&#9652;" : "&#9662;"} (${viewState.comparisons.length})
     </span>`;
@@ -482,7 +492,7 @@ function renderSemanticState(stateCmp) {
            )
            .join("")}
        </div>`
-    : `<div style="margin-top:8px;">${badge("match", "NO STATE FINDINGS")}</div>`;
+    : `<div style="margin-top:8px;">${badge("match", `NO STATE FINDINGS (${stateCmp.track_match_pct !== undefined ? `${stateCmp.track_match_pct}%` : "100%"})`)}</div>`;
 
   return `
     <div class="state-grid">
@@ -509,6 +519,352 @@ function renderSemanticState(stateCmp) {
     </div>
     ${findingsHtml}
     ${tableHtml}`;
+}
+
+function renderTrackCard(title, pct, subHtml) {
+  const pctText = pct === null || pct === undefined ? "—" : `${Number(pct).toFixed(1)}%`;
+  const barWidth = pct === null || pct === undefined ? 0 : Math.max(0, Math.min(100, Number(pct)));
+  const color = pctColorVar(pct);
+  return `
+    <div class="track-card">
+      <div class="track-card-top">
+        <span class="track-card-title">${esc(title)}</span>
+        <span class="track-card-pct" style="color:${color};">${esc(pctText)}</span>
+      </div>
+      <div class="track-bar">
+        <div class="track-bar-fill" style="width:${barWidth}%;background:${color};"></div>
+      </div>
+      <div class="track-card-sub">${subHtml}</div>
+    </div>`;
+}
+
+function renderScorecardSectionHtml(cmp) {
+  const sc = cmp?.scorecard;
+  if (!sc) return "";
+  const tracks = sc.tracks || {};
+  const vis = tracks.visual || {};
+  const sm = tracks.state_memory || {};
+  const ac = tracks.audio_config || {};
+  const sr = tracks.stability_rhi || {};
+
+  const visSub =
+    vis.pct !== null && vis.pct !== undefined
+      ? `Scene ${fmtPct(vis.scene_pct)} &middot; HUD ${fmtPct(vis.hud_pct)} &middot; Worst ${fmtPct(vis.worst_pct)} (${vis.shots || 0} shots)`
+      : "No paired screenshots";
+  const smSub =
+    sm.pct !== null && sm.pct !== undefined
+      ? `Track ${fmtPct(sm.track_pct)} (${sm.shared_samples || 0} pts) &middot; Saves ${fmtPct(sm.save_pct)} (${sm.save_checkpoints || 0})`
+      : "No paired telemetry or save files";
+  const acSub =
+    ac.pct !== null && ac.pct !== undefined
+      ? `RendererInfo ${fmtPct(ac.renderer_pct)} &middot; Audio ${fmtPct(ac.audio_pct)} (${ac.audio_errors || 0} err)`
+      : "Logs unavailable";
+  const srSub = `RHI ${sr.rhi_errors || 0} err &middot; Vk ${sr.vk_errors || 0} err &middot; ${sr.hard_gate_ok ? "Clean host/exit" : "Gate failed"}`;
+
+  const whatItems = (cmp.what_was_compared || [])
+    .map(
+      (item) => `
+      <div class="scope-row">
+        <div>
+          <strong>${esc(item.label)}</strong>
+          <div class="muted" style="font-size:11px;">${esc(item.detail)}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          ${item.pct !== null && item.pct !== undefined ? `<span class="mono" style="color:${pctColorVar(item.pct)};font-weight:700;">${Number(item.pct).toFixed(1)}%</span>` : ""}
+          ${badge(item.status)}
+        </div>
+      </div>`
+    )
+    .join("");
+
+  const excl = cmp.excluded_non_comparable || {};
+  const structItems = (excl.structural || [])
+    .map(
+      (x) => `
+      <div class="scope-row">
+        <div>
+          <strong>${esc(x.label)}</strong>
+          <div class="muted" style="font-size:11px;">${esc(x.reason)}</div>
+        </div>
+        ${badge("muted", x.category || "EXCLUDED")}
+      </div>`
+    )
+    .join("");
+
+  const visExItems = (excl.visual_exemptions || [])
+    .map(
+      (x) => `
+      <div class="scope-row">
+        <div>
+          <strong class="mono">f${x.frame}: ${esc(x.label)}</strong>
+          <div class="muted" style="font-size:11px;">Rect (${x.x},${x.y} ${x.w}x${x.h}) &middot; ${esc(x.reason)}</div>
+        </div>
+        ${badge("intentional", x.category || "STOCHASTIC_VFX")}
+      </div>`
+    )
+    .join("");
+
+  const gateHtml = sc.hard_gate_failed
+    ? `<div class="hard-gate-banner">
+         <strong>HARD GATE TRIGGERED:</strong> ${esc((sc.hard_gate_reasons || []).join(" · "))}.
+         Overall verdict capped at <strong>STATE/SYSTEM FAILURE</strong> even if visuals look close.
+       </div>`
+    : "";
+
+  const profLabel = sc.parity_profile === "62hz_parity" ? "62 Hz Parity Profile" : sc.parity_profile || "Standard";
+
+  return `
+    <section class="card">
+      <div class="scorecard-hero">
+        <div class="scorecard-headline-group">
+          <div class="scorecard-pct-pill" style="color:${pctColorVar(sc.headline_pct)};">
+            ${fmtPct(sc.headline_pct)}
+          </div>
+          <div class="scorecard-meta-col">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${badge(sc.verdict_label)}
+              <span class="badge badge-muted">${esc(profLabel)}</span>
+              ${
+                sc.comparable_coverage_pct !== null && sc.comparable_coverage_pct !== undefined
+                  ? `<span class="badge badge-intentional">Comparable Pixels: ${Number(sc.comparable_coverage_pct).toFixed(2)}%</span>`
+                  : ""
+              }
+            </div>
+            <div class="muted" style="font-size:12px;">
+              Composite Parity = 50% Visual + 35% State &amp; Save Memory + 15% Audio/Config (gated by Stability &amp; Discrete Invariants)
+            </div>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button type="button" id="cmp-recompute-btn" class="btn btn-sm btn-ghost" title="Re-run scorecard & save diffs and persist to Ledger">
+            &#8635; Recompute Scorecard
+          </button>
+        </div>
+      </div>
+
+      ${gateHtml}
+
+      <div class="track-grid">
+        ${renderTrackCard("Visual Parity", vis.pct, visSub)}
+        ${renderTrackCard("State & Save Memory", sm.pct, smSub)}
+        ${renderTrackCard("Audio & Config", ac.pct, acSub)}
+        ${renderTrackCard("Stability & Vulkan RHI", sr.pct, srSub)}
+      </div>
+
+      <div class="scope-grid">
+        <div class="scope-box">
+          <div class="scope-box-title">
+            <span>What Was Compared (Passes Included)</span>
+            <span class="mono">${(cmp.what_was_compared || []).length} dimensions</span>
+          </div>
+          <div class="scope-list">${whatItems}</div>
+        </div>
+        <div class="scope-box">
+          <div class="scope-box-title">
+            <span>Excluded (Non-Comparable Engine Differences)</span>
+            <span class="mono">${(excl.visual_exemptions || []).length} masked ROI(s)</span>
+          </div>
+          <div class="scope-list">
+            ${visExItems}
+            ${structItems}
+          </div>
+        </div>
+      </div>
+    </section>`;
+}
+
+function renderSaveComparisonsHtml(saveCmps) {
+  if (!saveCmps || !saveCmps.length) {
+    return `
+      <div class="empty-state" style="padding:20px;">
+        No `.ess` save checkpoints captured in one or both runs yet (re-run the scenario to capture <code>qa_start.ess</code> / <code>qa_end.ess</code> and diff invisible memory state).
+      </div>`;
+  }
+
+  return saveCmps
+    .map((sc) => {
+      if (!sc.comparable) {
+        return `
+          <div class="save-cp-card">
+            <div class="toolbar" style="justify-content:space-between;">
+              <strong class="mono">Checkpoint: ${esc(sc.checkpoint)}</strong>
+              ${badge("fail", sc.reason || "UNCOMPARABLE")}
+            </div>
+          </div>`;
+      }
+      const gl = sc.globals_summary || {};
+      const rc = sc.records_summary || {};
+      const dyn = rc.dynamic_ref_count || {};
+      const catEntries = Object.entries(rc.by_category || {})
+        .map(([k, v]) => `${k}: ${v.matched}/${v.total}`)
+        .join(" · ");
+
+      const coreRows = (sc.core_checks || [])
+        .map(
+          (c) => `
+          <tr>
+            <td class="mono">${esc(c.name)}</td>
+            <td class="mono muted">${esc(typeof c.ref === "object" ? JSON.stringify(c.ref) : String(c.ref))}</td>
+            <td class="mono">${esc(typeof c.cand === "object" ? JSON.stringify(c.cand) : String(c.cand))}</td>
+            <td class="mono">${c.delta !== undefined ? esc(c.delta) : "—"}</td>
+            <td>${badge(c.passed ? "pass" : "fail", c.passed ? "MATCH" : "DIFF")}</td>
+          </tr>`
+        )
+        .join("");
+
+      const globalDiffRows = (gl.diffs || [])
+        .map(
+          (g) => `
+          <tr>
+            <td class="mono">${esc(g.form_id)} (${esc(g.name)})</td>
+            <td class="mono muted">${esc(g.ref)}</td>
+            <td class="mono">${esc(g.cand)}</td>
+            <td class="mono">${esc(g.delta ?? "—")}</td>
+            <td>${badge(g.reason === "time_phase" ? "warn" : "new_diff", g.reason)}</td>
+          </tr>`
+        )
+        .join("");
+
+      const playerRows = (rc.player_checks || [])
+        .map(
+          (p) => `
+          <tr>
+            <td class="mono">${esc(p.form_id)} (${esc(p.type)})</td>
+            <td class="mono">${esc(p.ref_flags)} / ${esc(p.cand_flags)}</td>
+            <td class="mono">${esc(p.ref_size)}B / ${esc(p.cand_size)}B</td>
+            <td>${badge(p.matched ? "pass" : "fail", p.matched ? "MATCH" : "DIFF")}</td>
+          </tr>`
+        )
+        .join("");
+
+      return `
+        <div class="save-cp-card">
+          <div class="toolbar" style="justify-content:space-between;">
+            <div class="toolbar" style="gap:8px;">
+              <strong class="mono" style="font-size:14px;">Save Checkpoint: ${esc(sc.checkpoint)}.ess</strong>
+              <span class="mono" style="font-size:15px;font-weight:700;color:${pctColorVar(sc.save_match_pct)};">${Number(sc.save_match_pct).toFixed(2)}%</span>
+              ${badge(sc.discrete_failures === 0 ? "pass" : "fail", sc.discrete_failures === 0 ? "0 Discrete Failures" : `${sc.discrete_failures} Discrete Fail(s)`)}
+            </div>
+            <span class="mono muted" style="font-size:11.5px;">Retail ${(sc.ref_size_bytes / 1024).toFixed(1)} KB · viblivion ${(sc.cand_size_bytes / 1024).toFixed(1)} KB</span>
+          </div>
+
+          <div class="state-grid" style="margin-bottom:4px;">
+            <div class="state-stat">
+              <div class="state-stat-k">Canonical Globals</div>
+              <div class="state-stat-v">${gl.matched}/${gl.total} (${gl.score_pct}%)</div>
+              <div class="muted" style="font-size:11px;">FormID-resolved (iref order excluded)</div>
+            </div>
+            <div class="state-stat">
+              <div class="state-stat-k">Static Change Records</div>
+              <div class="state-stat-v">${rc.matched}/${rc.total} (${rc.score_pct}%)</div>
+              <div class="muted" style="font-size:11px;">missing ${rc.missing_in_cand || 0} · extra ${rc.extra_in_cand || 0} · flag diffs ${rc.flag_diffs || 0}</div>
+            </div>
+            <div class="state-stat">
+              <div class="state-stat-k">Dynamic Refs (0xFF…)</div>
+              <div class="state-stat-v">${dyn.ref ?? 0} vs ${dyn.cand ?? 0}</div>
+              <div class="muted" style="font-size:11px;">${dyn.matched ? "Exact count match" : "Count mismatch"}</div>
+            </div>
+            <div class="state-stat">
+              <div class="state-stat-k">Categories</div>
+              <div class="state-stat-v" style="font-size:12px;">${esc(catEntries || "—")}</div>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="state-table">
+              <thead><tr><th>Core Save Invariant</th><th>Retail</th><th>viblivion</th><th>Delta</th><th>Status</th></tr></thead>
+              <tbody>${coreRows}</tbody>
+            </table>
+          </div>
+
+          ${
+            playerRows
+              ? `<div class="table-wrap">
+                   <table class="state-table">
+                     <thead><tr><th>Player Record</th><th>Change Flags (Retail / viblivion)</th><th>Payload Size</th><th>Status</th></tr></thead>
+                     <tbody>${playerRows}</tbody>
+                   </table>
+                 </div>`
+              : ""
+          }
+
+          ${
+            globalDiffRows
+              ? `<div class="table-wrap">
+                   <table class="state-table">
+                     <thead><tr><th>Global Diffs</th><th>Retail</th><th>viblivion</th><th>Delta</th><th>Class</th></tr></thead>
+                     <tbody>${globalDiffRows}</tbody>
+                   </table>
+                 </div>`
+              : ""
+          }
+        </div>`;
+    })
+    .join("<div style='height:10px;'></div>");
+}
+
+function renderSubsystemSectionHtml(subsys) {
+  if (!subsys) return "";
+  const ri = subsys.renderer_info || {};
+  const au = subsys.audio_and_stats || {};
+  const sr = subsys.stability_rhi || {};
+
+  const srRows = (sr.checks || [])
+    .map(
+      (c) => `
+      <tr>
+        <td class="mono">${esc(c.name)}</td>
+        <td class="mono muted">${esc(c.detail)}</td>
+        <td>${badge(c.passed ? "pass" : "fail", c.passed ? "PASS" : "FAIL")}</td>
+      </tr>`
+    )
+    .join("");
+
+  const auCnt = au.counters || {};
+  const auText = au.available
+    ? `created ${auCnt.created} · loadfail ${auCnt.loadfail} · played ${auCnt.played} · playfail ${auCnt.playfail} · voices ${auCnt.voices} · music ${auCnt.music} · musicfail ${auCnt.musicfail} · backenderr ${auCnt.backenderr}`
+    : "No audio summary line in Harness.log";
+
+  const statsText = (au.player_stats || []).length
+    ? (au.player_stats || [])
+        .map((ps) => `run=${ps.run_speed}, walk=${ps.walk_speed}, magicEff=${ps.magic_effectiveness}`)
+        .join(" | ")
+    : "None recorded";
+
+  return `
+    <div class="grid-2">
+      <div class="scope-box">
+        <div class="scope-box-title">
+          <span>Stability &amp; Vulkan RHI Health</span>
+          <span class="mono" style="color:${pctColorVar(sr.match_pct)};font-weight:700;">${fmtPct(sr.match_pct)}</span>
+        </div>
+        <div class="table-wrap">
+          <table class="state-table">
+            <thead><tr><th>Check</th><th>Detail</th><th>Status</th></tr></thead>
+            <tbody>${srRows}</tbody>
+          </table>
+        </div>
+        ${
+          sr.rhi_summary?.gpu
+            ? `<div class="mono muted" style="font-size:11px;">${esc(sr.rhi_summary.gpu)} · ${esc(sr.rhi_summary.swapchain || "")}</div>`
+            : ""
+        }
+      </div>
+
+      <div class="scope-box">
+        <div class="scope-box-title">
+          <span>RendererInfo &amp; Audio Subsystems</span>
+          <span class="mono">${ri.comparable ? `Caps ${ri.matched_keys}/${ri.total_keys}` : "No RendererInfo"}</span>
+        </div>
+        <div class="mono" style="font-size:12px;"><strong>Audio:</strong> ${esc(auText)}</div>
+        <div class="mono muted" style="font-size:12px;"><strong>LogPlayerStats:</strong> ${esc(statsText)}</div>
+        ${
+          (ri.diffs || []).length
+            ? `<div class="mono" style="color:var(--coral);font-size:12px;">RendererInfo diffs: ${esc(JSON.stringify(ri.diffs))}</div>`
+            : `<div class="mono" style="color:var(--emerald);font-size:12px;">All ${ri.total_keys || 0} comparable shader/render capabilities match Retail (${esc((ri.excluded_keys || []).join(", "))} excluded).</div>`
+        }
+      </div>
+    </div>`;
 }
 
 export async function renderCompare(root) {
@@ -618,11 +974,11 @@ export async function renderCompare(root) {
     .map((s, idx) => {
       const m = s.metrics;
       const summary = m
-        ? `SSIM ${m.ssim.toFixed(3)} · tile ${m.tile_max_rmse.toFixed(1)}`
-        : "missing side";
+        ? `${Number(m.comparable_visual_match_pct ?? m.ssim * 100).toFixed(1)}% (Scene ${Number(m.scene_match_pct ?? 0).toFixed(1)}% · HUD ${Number(m.hud_match_pct ?? 100).toFixed(1)}%) · ${m.frame_verdict || s.effective_status}`
+        : `missing side · ${s.effective_status}`;
       return `<option value="${idx}" ${idx === viewState.shotIndex ? "selected" : ""}>f${String(
         s.frame
-      ).padStart(5, "0")} — ${summary} · ${s.effective_status}</option>`;
+      ).padStart(5, "0")} — ${summary}</option>`;
     })
     .join("");
 
@@ -630,9 +986,11 @@ export async function renderCompare(root) {
     .map((s, idx) => {
       const m = s.metrics;
       const thumbSha = s.cand_sha256 || s.ref_sha256;
-      const normStatus = String(s.effective_status || "muted").toLowerCase();
+      const fv = m?.frame_verdict || s.effective_status || "muted";
+      const normStatus = String(fv).toLowerCase();
+      const pctStr = m ? `${Number(m.comparable_visual_match_pct ?? m.ssim * 100).toFixed(1)}%` : "—";
       return `
-        <button class="shot-card ${idx === viewState.shotIndex ? "active" : ""}" data-sidx="${idx}" title="Frame ${s.frame} (${s.effective_status})">
+        <button class="shot-card ${idx === viewState.shotIndex ? "active" : ""}" data-sidx="${idx}" title="Frame ${s.frame} · ${pctStr} (${fv})">
           ${
             thumbSha
               ? `<img class="shot-card-thumb" src="/api/artifacts/${esc(thumbSha)}" alt="f${s.frame}" loading="lazy">`
@@ -640,7 +998,7 @@ export async function renderCompare(root) {
           }
           <div class="shot-card-meta">
             <span class="shot-card-frame">f${s.frame}</span>
-            <span class="shot-card-ssim">${m ? m.ssim.toFixed(3) : "—"}</span>
+            <span class="shot-card-ssim" style="color:${pctColorVar(m?.comparable_visual_match_pct)};font-weight:700;">${pctStr}</span>
           </div>
           <div class="shot-card-bar status-${esc(normStatus)}"></div>
         </button>`;
@@ -648,6 +1006,8 @@ export async function renderCompare(root) {
     .join("");
 
   const buildLbl = activeItem.viblivion_run?.build_label || "viblivion";
+  const topHeadline = cmp?.scorecard?.headline_pct ?? activeItem.headline_pct;
+  const topVerdict = cmp?.scorecard?.verdict_label || activeItem.verdict_label || activeItem.overall_status;
 
   root.innerHTML = `
     <div class="compare-shell">
@@ -681,7 +1041,12 @@ export async function renderCompare(root) {
           </div>
 
           <div class="toolbar" style="margin-left:auto;">
-            ${badge(activeItem.undiffed ? "queued" : activeItem.overall_status, activeItem.undiffed ? "UNDIFFED" : activeItem.overall_status)}
+            ${
+              topHeadline !== null && topHeadline !== undefined
+                ? `<span class="mono" style="font-size:15px;font-weight:800;color:${pctColorVar(topHeadline)};">${Number(topHeadline).toFixed(1)}%</span>`
+                : ""
+            }
+            ${badge(activeItem.undiffed ? "queued" : topVerdict, activeItem.undiffed ? "UNDIFFED" : topVerdict)}
             <button id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Launch real Retail &amp; viblivion binaries for this scenario">
               &#9654; Re-run Scenario Live
             </button>
@@ -721,6 +1086,10 @@ export async function renderCompare(root) {
             <label class="muted ${viewState.mode === 6 ? "" : "hidden"}" id="wipe-ctl">Wipe <input id="wipe-pct" type="range" min="0" max="100" value="${viewState.wipePct}"> <span id="wipe-pct-val" class="mono">${viewState.wipePct}%</span></label>
             <label class="muted ${viewState.mode === 7 ? "" : "hidden"}" id="overlay-ctl">Alpha <input id="overlay-alpha" type="range" min="0" max="100" value="${Math.round(viewState.overlayAlpha * 100)}"> <span id="overlay-alpha-val" class="mono">${Math.round(viewState.overlayAlpha * 100)}%</span></label>
 
+            <label class="exempt-toggle" title="Toggle dashed cyan overlays showing audited non-comparable regions">
+              <input type="checkbox" id="cmp-show-exempt" ${viewState.showExempt ? "checked" : ""}>
+              Show Exempt Regions
+            </label>
             <button id="cmp-next-box" class="btn btn-sm" title="Highlight next diff box (N)">Next Box (N)</button>
             <div class="segmented" aria-label="Zoom controls">
               <button type="button" id="zoom-out" title="Zoom out (Ctrl+Wheel down)">&minus;</button>
@@ -730,6 +1099,8 @@ export async function renderCompare(root) {
           </div>
         </div>
       </section>
+
+      ${renderScorecardSectionHtml(cmp)}
 
       <section class="card compare-controls">
         <div class="shot-nav-bar">
@@ -794,11 +1165,48 @@ export async function renderCompare(root) {
         </div>
         ${renderSemanticState(cmp?.state_comparison)}
       </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">Save-State (.ess) Memory Comparison</div>
+          <span class="mono muted" style="font-size:12px;">
+            ${(cmp?.save_comparisons || []).length} checkpoint(s)
+          </span>
+        </div>
+        ${renderSaveComparisonsHtml(cmp?.save_comparisons)}
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">Config, Audio &amp; Vulkan RHI Subsystems</div>
+        </div>
+        ${renderSubsystemSectionHtml(cmp?.subsystem_checks)}
+      </section>
     </div>`;
 
   updateTriggerSummary();
   renderPickerGroupsHtml();
   wireOlderJumpHandler();
+
+  document.getElementById("cmp-recompute-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Recomputing...";
+    try {
+      await apiPost(`/api/comparisons/${viewState.baseId}/${viewState.candId}/recompute`, {});
+      showToast("Scorecard recomputed and persisted to Ledger", "ok");
+      await renderCompare(root);
+    } catch (err) {
+      showToast(err.message || "Recompute failed", "fail");
+      btn.disabled = false;
+      btn.textContent = "\u21BB Recompute Scorecard";
+    }
+  });
+
+  document.getElementById("cmp-show-exempt")?.addEventListener("change", (e) => {
+    viewState.showExempt = Boolean(e.target.checked);
+    drawActiveShot();
+  });
 
   document.getElementById("cmp-picker-toggle")?.addEventListener("click", () => {
     viewState.pickerOpen = !viewState.pickerOpen;
@@ -974,12 +1382,26 @@ function updateShotChrome() {
       strip.innerHTML = `${badge(shot.effective_status)} <span class="metric-pill"><span class="metric-pill-k">Frame</span>f${shot.frame} (single side)</span>`;
     } else {
       const m = shot.metrics;
+      const verdict = m.frame_verdict || shot.effective_status;
+      const compPct = m.comparable_visual_match_pct ?? m.ssim * 100;
+      const shiftHtml =
+        m.shift_compensated_match_pct !== null && m.shift_compensated_match_pct !== undefined
+          ? `<span class="metric-pill" title="Best match after camera/timing offset dx=${m.shift_best_dx} dy=${m.shift_best_dy}"><span class="metric-pill-k">Shift (${m.shift_best_dx >= 0 ? "+" : ""}${m.shift_best_dx}px)</span>${Number(m.shift_compensated_match_pct).toFixed(1)}%</span>`
+          : "";
+      const exHtml =
+        Number(m.exempt_area_pct || 0) > 0
+          ? `<span class="metric-pill" style="border-color:rgba(56,189,248,0.4);"><span class="metric-pill-k">Exempt</span>${Number(m.exempt_area_pct).toFixed(2)}%</span>`
+          : "";
       strip.innerHTML = `
-        ${badge(shot.effective_status)}
-        <span class="metric-pill"><span class="metric-pill-k">SSIM</span>${Number(m.ssim ?? 0).toFixed(4)}</span>
-        <span class="metric-pill"><span class="metric-pill-k">MAE</span>${Number(m.mean_abs_diff ?? 0).toFixed(2)}</span>
+        ${badge(verdict)}
+        <span class="metric-pill"><span class="metric-pill-k">Match</span><strong style="color:${pctColorVar(compPct)};">${Number(compPct).toFixed(1)}%</strong></span>
+        <span class="metric-pill"><span class="metric-pill-k">Scene</span>${Number(m.scene_match_pct ?? 0).toFixed(1)}%</span>
+        <span class="metric-pill"><span class="metric-pill-k">HUD</span><span style="color:${pctColorVar(m.hud_match_pct)};">${Number(m.hud_match_pct ?? 100).toFixed(1)}%</span></span>
+        ${shiftHtml}
         <span class="metric-pill"><span class="metric-pill-k">Tile RMSE</span>${Number(m.tile_max_rmse ?? 0).toFixed(2)}</span>
         <span class="metric-pill"><span class="metric-pill-k">Boxes</span>${(m.diff_boxes || []).length}</span>
+        ${exHtml}
+        <span class="metric-pill"><span class="metric-pill-k">Ledger</span>${badge(shot.effective_status)}</span>
       `;
     }
   }
@@ -1208,7 +1630,26 @@ function drawActiveShot() {
   ctx1.restore();
 }
 
+function drawExemptBoxes(ctx) {
+  if (!viewState.showExempt) return;
+  const shot = viewState.cmpData?.shots?.[viewState.shotIndex];
+  const exList = shot?.metrics?.applied_exemptions || [];
+  if (!exList.length) return;
+  ctx.save();
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = Math.max(1.25, 1.5 / viewState.zoom);
+  ctx.setLineDash([4, 3]);
+  ctx.font = "10px monospace";
+  ctx.fillStyle = "rgba(56, 189, 248, 0.9)";
+  for (const ex of exList) {
+    ctx.strokeRect(ex.x, ex.y, ex.w, ex.h);
+    ctx.fillText("EXEMPT", ex.x + 2, Math.max(10, ex.y - 3));
+  }
+  ctx.restore();
+}
+
 function drawHighlightBox(ctx) {
+  drawExemptBoxes(ctx);
   const shot = viewState.cmpData?.shots?.[viewState.shotIndex];
   const boxes = shot?.metrics?.diff_boxes || [];
   if (viewState.boxIndex < 0 || viewState.boxIndex >= boxes.length) return;

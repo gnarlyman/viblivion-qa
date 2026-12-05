@@ -32,9 +32,17 @@ def test_tier0_harness_overrides_and_shot_mapping() -> None:
 
     assert ov_dict["General:sHarnessLoadSave"] == "weye"
     assert ov_dict["General:iHarnessShotMethod"] == "1"
+    assert ov_dict["Display:iMaxFPS"] == "0"
+    assert ov_dict["General:fHarnessGameHour"] == "-1"
+    assert ov_dict["General:bHarnessGodMode"] == "0"
     assert "Heading 45" in ov_dict["General:sHarnessConsole"]
     assert "Heading 360" in ov_dict["General:sHarnessConsole"]
+    assert "save qa_end" in ov_dict["General:sHarnessConsole"]
     assert float(ov_dict["General:fHarnessQuitAfter"]) > 15.0
+
+    # Configurable parity_fps override remains supported
+    ov62, _ = build_tier0_harness_overrides(sc, parity_fps=62)
+    assert dict(((f"{s}:{k}", v) for s, k, v in ov62))["Display:iMaxFPS"] == "62"
 
     # Verify shot_map preserves 1:1 count and valid HarnessShot_<sec>.png keys
     assert len(shot_map) == len(sc["shot_frames"])
@@ -84,6 +92,10 @@ def test_tier0_harness_overrides_replay_retail_state() -> None:
     deg1 = math.degrees(0.5584) % 360.0
     assert f"8.144:Heading {deg0:.3f}" in ov_dict["General:sHarnessConsole"]
     assert f"8.24:Heading {deg1:.3f}" in ov_dict["General:sHarnessConsole"]
+    assert ":LogPlayerStats" in ov_dict["General:sHarnessConsole"]
+    assert ":save qa_end" in ov_dict["General:sHarnessConsole"]
+    times = [float(part.split(":", 1)[0]) for part in ov_dict["General:sHarnessConsole"].split(";")]
+    assert times == sorted(times) and len(times) == len(set(times))
 
 
 def test_worker_heartbeats_and_scenario_ab_test(tmp_path: Path, monkeypatch) -> None:

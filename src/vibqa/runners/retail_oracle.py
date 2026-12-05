@@ -21,11 +21,13 @@ from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
     create_junction,
     diff_host_snapshots,
+    file_sha256,
     host_watch_roots,
     safe_remove_sandbox,
     snapshot_host_dirs,
     write_instance_ini,
 )
+from vibqa.scenarios import resolve_save_checkpoints
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
 OBLIVION_STEAM_APPID = "22330"
@@ -51,6 +53,80 @@ def _count_fh_frames(fh_path: Path) -> int:
             return fh.read().count(b"\n")
     except OSError:
         return 0
+
+
+def build_retail_input_with_saves(
+    script_text: str,
+    *,
+    exit_frame: int,
+    shot_frames: list[int],
+    save_checkpoints: list[dict[str, Any]],
+) -> tuple[str, int, dict[str, int | None], dict[str, str]]:
+    """Inject chronological console save blocks into a Retail stand-in input script."""
+    header_comments: list[str] = []
+    events: list[tuple[int, int, str]] = []
+    seq = 0
+    saw_event = False
+    last_frame = 0
+
+    for raw_line in script_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            if not saw_event:
+                header_comments.append(line)
+            continue
+        parts = line.split(None, 1)
+        try:
+            fr = int(parts[0])
+        except ValueError:
+            continue
+        saw_event = True
+        last_frame = fr
+        events.append((fr, seq, line))
+        seq += 1
+
+    last_shot = max(shot_frames) if shot_frames else 0
+    next_end_frame = max(exit_frame, last_shot + 20, last_frame + 10) + 10
+    cp_frames: dict[str, int | None] = {}
+    cp_kinds: dict[str, str] = {}
+    max_close_frame = exit_frame
+
+    for cp in save_checkpoints:
+        cp_name = str(cp["name"])
+        cp_kind = str(cp.get("kind") or "end")
+        raw_f = cp.get("frame")
+        if raw_f is not None:
+            base_f = int(raw_f)
+            cp_frames[cp_name] = base_f
+        else:
+            base_f = next_end_frame
+            cp_frames[cp_name] = base_f
+            next_end_frame = base_f + 95
+        cp_kinds[cp_name] = cp_kind
+
+        save_cmd = f"save {cp_name}"
+        enter_f = base_f + 16 + max(28, len(save_cmd) + 12)
+        close_f = enter_f + 20
+        max_close_frame = max(max_close_frame, close_f + 4)
+
+        for ev_fr, ev_txt in (
+            (base_f, f"{base_f} key_down 0x29"),
+            (base_f + 4, f"{base_f + 4} key_up 0x29"),
+            (base_f + 16, f"{base_f + 16} text {save_cmd}"),
+            (enter_f, f"{enter_f} key_down 0x1C"),
+            (enter_f + 3, f"{enter_f + 3} key_up 0x1C"),
+            (close_f, f"{close_f} key_down 0x29"),
+            (close_f + 4, f"{close_f + 4} key_up 0x29"),
+        ):
+            events.append((ev_fr, seq, ev_txt))
+            seq += 1
+
+    events.sort(key=lambda item: (item[0], item[1]))
+    effective_exit = max(exit_frame, max_close_frame + 60) if save_checkpoints else exit_frame
+    out_lines = [*header_comments, *(item[2] for item in events)]
+    return "\n".join(out_lines) + "\n", effective_exit, cp_frames, cp_kinds
 
 
 def _scan_retail_shots(
@@ -157,7 +233,6 @@ def run_retail_capture(
         for name in ("Plugins.txt", "DLCList.txt"):
             shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
         shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
-        shutil.copy2(script_path, sandbox_dir / "input.txt")
         (sandbox_dir / "steam_appid.txt").write_text(f"{OBLIVION_STEAM_APPID}\n", encoding="ascii")
         write_instance_ini(cfg.sandbox_config_dir, sandbox_dir, width=width, height=height, engine="retail")
         create_junction(sandbox_dir / "Data", cfg.game_dir / "Data")
@@ -166,13 +241,26 @@ def run_retail_capture(
         shots_csv = ",".join(str(f) for f in shot_frames)
         exit_frame = int(scenario["exit_frame"])
 
+        save_checkpoints = resolve_save_checkpoints(
+            scenario,
+            config_path=cfg.scenarios_dir / "save_checkpoints.json",
+        )
+        raw_script_txt = script_path.read_text(encoding="utf-8")
+        injected_script_txt, effective_exit_frame, cp_frames, cp_kinds = build_retail_input_with_saves(
+            raw_script_txt,
+            exit_frame=exit_frame,
+            shot_frames=shot_frames,
+            save_checkpoints=save_checkpoints,
+        )
+        (sandbox_dir / "input.txt").write_text(injected_script_txt, encoding="utf-8")
+
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OBLIVION_")}
         env.update(
             {
                 "OBLIVION_FRAME_MS": "16",
                 "OBLIVION_FIXED_CLOCK": "1",
                 "OBLIVION_THREAD_MODE": "sched",
-                "OBLIVION_STANDIN_EXIT_FRAME": str(exit_frame),
+                "OBLIVION_STANDIN_EXIT_FRAME": str(effective_exit_frame),
                 "OBLIVION_INPUT_SCRIPT": str(sandbox_dir / "input.txt"),
                 "OBLIVION_INPUT_LOG": str(sandbox_dir / "input.log"),
                 "OBLIVION_STATE_LOG": str(sandbox_dir / "state.log"),
@@ -228,7 +316,7 @@ def run_retail_capture(
                 if new_sha:
                     latest_shot_sha = new_sha
 
-                pct = min(99.0, round(100.0 * live_frames / max(1, exit_frame), 1))
+                pct = min(99.0, round(100.0 * live_frames / max(1, effective_exit_frame), 1))
                 db.update_run_progress(
                     run_id,
                     frames_run=live_frames,
@@ -246,7 +334,7 @@ def run_retail_capture(
                         "scenario": scenario_name,
                         "engine": "retail",
                         "frame": live_frames,
-                        "exit_frame": exit_frame,
+                        "exit_frame": effective_exit_frame,
                         "pct": pct,
                         "shots_captured": len(captured_pairs),
                         "shots_expected": len(shot_frames),
@@ -302,6 +390,29 @@ def run_retail_capture(
                     sha256=sha,
                 )
 
+        saves_captured: list[dict[str, Any]] = []
+        saves_out_dir = golden_dir / "saves"
+        for src_save in sorted(sandbox_saves.glob("qa_*.ess")):
+            saves_out_dir.mkdir(parents=True, exist_ok=True)
+            dst_save = saves_out_dir / src_save.name
+            shutil.copy2(src_save, dst_save)
+            sha_save = file_sha256(dst_save)
+            cp_name = src_save.stem
+            cp_fr = cp_frames.get(cp_name)
+            cp_kind = cp_kinds.get(cp_name, "end")
+            size_b = int(dst_save.stat().st_size)
+            db.add_artifact(
+                run_id=run_id,
+                kind="save_ess",
+                frame=cp_fr,
+                rel_path=str(dst_save.relative_to(cfg.artifacts_root)),
+                sha256=sha_save,
+                meta={"checkpoint": cp_name, "kind": cp_kind, "size_bytes": size_b},
+            )
+            saves_captured.append(
+                {"checkpoint": cp_name, "kind": cp_kind, "frame": cp_fr, "size_bytes": size_b}
+            )
+
         if captured_pairs:
             captured_pairs.sort(key=lambda item: item[0])
             sheet_path = cfg.archive_dir / f"run_{run_id}_sheet.png"
@@ -342,6 +453,8 @@ def run_retail_capture(
             "wall_seconds": wall_s,
             "shots_captured": len(captured_pairs),
             "shots_expected": len(shot_frames),
+            "saves_captured": len(saves_captured),
+            "save_checkpoints": saves_captured,
             "face_checks": [{"frame": f.frame, "ok": f.ok, "dist": f.dist} for f in face_checks],
             "oracle_fingerprint": compute_retail_oracle_fingerprint(
                 cfg.sandbox_config_dir,

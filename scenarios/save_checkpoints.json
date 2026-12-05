@@ -1,0 +1,13 @@
+{
+  "default_end_save": true,
+  "scenarios": {
+    "s_look_around": [
+      {
+        "name": "qa_start",
+        "frame": 900,
+        "kind": "situational",
+        "label": "Post-settle before 360 turn"
+      }
+    ]
+  }
+}

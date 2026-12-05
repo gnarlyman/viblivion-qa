@@ -1,4 +1,4 @@
-import { apiGet, badge, esc, fmtTime, setHash, workerBadge } from "../api.js";
+import { apiGet, badge, esc, fmtPct, fmtTime, pctColorVar, setHash, workerBadge } from "../api.js";
 
 function renderActiveCard(r) {
   const target = r.target_exit_frame || 1;
@@ -90,7 +90,9 @@ export async function renderOverview(root) {
 
   const triageRows = triageCmps
     .map(
-      (c) => `
+      (c) => {
+        const vLbl = c.verdict_label || c.overall_status;
+        return `
       <tr>
         <td class="mono">
           <strong>${esc(c.scenario_name)}</strong>
@@ -101,18 +103,18 @@ export async function renderOverview(root) {
           <div class="muted">${esc(c.viblivion_run?.build_label || "")}</div>
         </td>
         <td class="mono" style="font-size:12px;">
-          <span style="color:var(--emerald);">${c.matched_count} matched</span> ·
-          <span style="color:var(--coral);">${c.unmatched_count} diff</span>
-          <div class="muted">SSIM ${c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—"}</div>
+          <strong style="color:${pctColorVar(c.headline_pct)};">${fmtPct(c.headline_pct)} Parity</strong>
+          <div class="muted">Vis ${fmtPct(c.visual_pct)} · State/Save ${fmtPct(c.state_memory_pct)}</div>
         </td>
-        <td>${badge(c.overall_status)}</td>
+        <td>${badge(vLbl)}</td>
         <td style="white-space:nowrap;">
           <div class="toolbar" style="gap:6px;flex-wrap:nowrap;">
             <a class="btn btn-sm btn-ghost" href="#compare?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Inspect</a>
             <a class="btn btn-sm btn-ghost" href="#ledger?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}">Ledger</a>
           </div>
         </td>
-      </tr>`
+      </tr>`;
+      }
     )
     .join("");
 
@@ -145,7 +147,14 @@ export async function renderOverview(root) {
         : "";
       const summaryTxt = c.undiffed
         ? `<span class="muted">undiffed</span>`
-        : `<span style="color:var(--emerald);">${c.matched_count} ok</span> · <span style="color:${c.unmatched_count ? "var(--coral)" : "var(--muted)"};">${c.unmatched_count} diff</span>`;
+        : `<span style="color:var(--emerald);">${c.matched_count} ok</span> · <span style="color:${c.unmatched_count ? "var(--coral)" : "var(--muted)"};">${c.unmatched_count} diff</span>
+           <div class="muted">Vis ${fmtPct(c.visual_pct)} · State/Save ${fmtPct(c.state_memory_pct)}</div>`;
+      const parityCell =
+        c.headline_pct !== null && c.headline_pct !== undefined
+          ? `<strong style="color:${pctColorVar(c.headline_pct)};">${Number(c.headline_pct).toFixed(1)}%</strong><div>${badge(c.verdict_label || c.overall_status)}</div>`
+          : c.mean_ssim !== null && c.mean_ssim !== undefined
+            ? `SSIM ${c.mean_ssim.toFixed(4)}`
+            : "—";
       return `
       <tr>
         <td class="mono">
@@ -157,7 +166,7 @@ export async function renderOverview(root) {
           <div class="muted">${esc(c.viblivion_run?.build_label || "")}</div>
         </td>
         <td class="mono" style="font-size:12px;">${summaryTxt}</td>
-        <td class="mono">${c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—"}</td>
+        <td class="mono">${parityCell}</td>
         <td class="muted">${fmtTime(c.compared_at)}</td>
         <td style="white-space:nowrap;">
           <div class="toolbar" style="gap:6px;flex-wrap:nowrap;">
@@ -240,7 +249,7 @@ export async function renderOverview(root) {
         </div>
         ${
           liveCmpRows || recentCmpRows
-            ? `<div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Comparison</th><th>Matched / Diff</th><th>SSIM</th><th>Compared</th><th></th></tr></thead><tbody>${liveCmpRows}${recentCmpRows}</tbody></table></div>`
+            ? `<div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Comparison</th><th>Checks &amp; Tracks</th><th>Parity</th><th>Compared</th><th></th></tr></thead><tbody>${liveCmpRows}${recentCmpRows}</tbody></table></div>`
             : `<div class="empty-state">No scenario comparisons yet. Go to <strong>Scenarios</strong> or <strong>Live Queue</strong> to run your first test.</div>`
         }
       </div>

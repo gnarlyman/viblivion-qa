@@ -174,3 +174,76 @@ def load_scenario_index(scenarios_dir: Path) -> list[dict[str, object]]:
     data = json.loads(index_path.read_text(encoding="utf-8"))
     items = data.get("scenarios", [])
     return items if isinstance(items, list) else []
+
+
+def load_save_checkpoints_config(config_path: Path) -> dict[str, object]:
+    """Read scenarios/save_checkpoints.json if present."""
+    if not config_path.is_file():
+        return {"default_end_save": True, "scenarios": {}}
+    data = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return {"default_end_save": True, "scenarios": {}}
+    return {
+        "default_end_save": bool(data.get("default_end_save", True)),
+        "scenarios": dict(data.get("scenarios") or {}),
+    }
+
+
+def resolve_save_checkpoints(
+    scenario: dict[str, object],
+    *,
+    checkpoints_cfg: dict[str, object] | None = None,
+    config_path: Path | None = None,
+) -> list[dict[str, object]]:
+    """Resolve situational + mandatory end-of-run save checkpoints without colliding with shots."""
+    if checkpoints_cfg is None and config_path is not None:
+        checkpoints_cfg = load_save_checkpoints_config(config_path)
+    cfg_dict = checkpoints_cfg or {"default_end_save": True, "scenarios": {}}
+    per_sc = cfg_dict.get("scenarios") or {}
+    name = str(scenario.get("name", ""))
+    raw_list = scenario.get("save_checkpoints")
+    if raw_list is None and isinstance(per_sc, dict):
+        raw_list = per_sc.get(name, [])
+
+    shot_frames = [int(f) for f in (scenario.get("shot_frames") or [])]  # type: ignore[union-attr]
+    out: list[dict[str, object]] = []
+    seen_names: set[str] = set()
+
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            cp_name = str(item.get("name", "")).strip()
+            if not cp_name or cp_name in seen_names:
+                continue
+            cp_frame_raw = item.get("frame")
+            cp_frame = int(cp_frame_raw) if cp_frame_raw is not None else None
+            if cp_frame is not None:
+                for sf in shot_frames:
+                    if (cp_frame - 10) <= sf <= (cp_frame + 80):
+                        raise ValueError(
+                            f"Save checkpoint '{cp_name}' at frame {cp_frame} overlaps shot @{sf}"
+                        )
+            seen_names.add(cp_name)
+            out.append(
+                {
+                    "name": cp_name,
+                    "frame": cp_frame,
+                    "kind": str(item.get("kind", "situational" if cp_frame is not None else "end")),
+                    "label": str(item.get("label", cp_name)),
+                }
+            )
+
+    default_end = bool(cfg_dict.get("default_end_save", True)) and not bool(
+        scenario.get("disable_end_save", False)
+    )
+    if default_end and not any(cp["kind"] == "end" for cp in out) and "qa_end" not in seen_names:
+        out.append(
+            {
+                "name": "qa_end",
+                "frame": None,
+                "kind": "end",
+                "label": "End of scenario",
+            }
+        )
+    return out

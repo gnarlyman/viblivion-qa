@@ -33,9 +33,26 @@ export async function apiPost(url, body = {}) {
 }
 
 export function badge(status, label = null) {
-  const norm = String(status || "muted").toLowerCase();
+  const norm = String(status || "muted")
+    .toLowerCase()
+    .replaceAll("/", "_")
+    .replaceAll(" ", "_");
   const text = label || String(status || "—");
   return `<span class="badge badge-${esc(norm)}">${esc(text)}</span>`;
+}
+
+export function fmtPct(val, digits = 1) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  return `${Number(val).toFixed(digits)}%`;
+}
+
+export function pctColorVar(val) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "var(--muted)";
+  const n = Number(val);
+  if (n >= 98.0) return "var(--emerald)";
+  if (n >= 92.0) return "var(--cyan)";
+  if (n >= 80.0) return "var(--amber)";
+  return "var(--coral)";
 }
 
 export function fmtTime(iso) {

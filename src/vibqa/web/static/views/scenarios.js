@@ -1,4 +1,4 @@
-import { apiGet, apiPost, badge, esc, fmtTime, showToast } from "../api.js";
+import { apiGet, apiPost, badge, esc, fmtPct, fmtTime, pctColorVar, showToast } from "../api.js";
 
 const state = {
   subsystem: "",
@@ -74,9 +74,11 @@ export async function renderScenarios(root) {
       const cmpBadge = lc
         ? lc.undiffed
           ? `<span class="badge badge-queued">Comparison: Undiffed</span>`
-          : lc.unmatched_count === 0
-            ? `<span class="badge badge-match">All ${lc.total_checks} matched · SSIM ${lc.mean_ssim ?? "—"}</span>`
-            : `<span class="badge ${lc.needs_triage_count ? "badge-new_diff" : "badge-intentional"}">${lc.matched_count}/${lc.total_checks} matched · ${lc.unmatched_count} diff · SSIM ${lc.mean_ssim ?? "—"}</span>`
+          : lc.headline_pct !== null && lc.headline_pct !== undefined
+            ? `${badge(lc.verdict_label || lc.overall_status, `${Number(lc.headline_pct).toFixed(1)}% ${lc.verdict_label || lc.overall_status}`)} <span class="badge badge-muted">Vis ${fmtPct(lc.visual_pct)} · State/Save ${fmtPct(lc.state_memory_pct)}</span>`
+            : lc.unmatched_count === 0
+              ? `<span class="badge badge-match">All ${lc.total_checks} matched · SSIM ${lc.mean_ssim ?? "—"}</span>`
+              : `<span class="badge ${lc.needs_triage_count ? "badge-new_diff" : "badge-intentional"}">${lc.matched_count}/${lc.total_checks} matched · ${lc.unmatched_count} diff · SSIM ${lc.mean_ssim ?? "—"}</span>`
         : "";
       const hasFreshRetail = Boolean(rOk && !sc.retail_oracle_stale);
       const isOpen = state.expanded === sc.name;
@@ -221,18 +223,24 @@ async function loadScenarioDetail(root, name) {
     const cmpHistoryHtml = cmps.length
       ? `<div class="table-wrap">
            <table class="led-table">
-             <thead><tr><th>Recency</th><th>Left · Retail / Right · viblivion</th><th>Matched / Diff</th><th>SSIM</th><th>Compared</th><th></th></tr></thead>
+             <thead><tr><th>Recency</th><th>Left · Retail / Right · viblivion</th><th>Checks / Tracks</th><th>Parity</th><th>Compared</th><th></th></tr></thead>
              <tbody>
                ${cmps
                  .map((c) => {
                    const rank = Number(c.age_rank || 0) + 1;
                    const total = Number(c.scenario_total_comparisons || 1);
+                   const parityCell =
+                     c.headline_pct !== null && c.headline_pct !== undefined
+                       ? `<strong style="color:${pctColorVar(c.headline_pct)};">${Number(c.headline_pct).toFixed(1)}%</strong> ${badge(c.verdict_label || c.overall_status)}`
+                       : c.mean_ssim !== null && c.mean_ssim !== undefined
+                         ? `SSIM ${c.mean_ssim.toFixed(4)}`
+                         : "—";
                    return `
                      <tr>
                        <td>${c.is_latest_for_scenario ? `<span class="badge cmp-badge-latest">LATEST</span>` : `<span class="badge cmp-badge-older">OLDER #${rank}/${total}</span>`}</td>
                        <td class="mono">Retail #${c.retail_run_id} vs viblivion #${c.viblivion_run_id} <span class="muted">(${esc(c.viblivion_run?.build_label || "")})</span></td>
-                       <td class="mono">${c.matched_count}/${c.total_checks} ok · ${c.unmatched_count} diff</td>
-                       <td class="mono">${c.mean_ssim !== null && c.mean_ssim !== undefined ? c.mean_ssim.toFixed(4) : "—"}</td>
+                       <td class="mono">${c.matched_count}/${c.total_checks} ok · Vis ${fmtPct(c.visual_pct)} · Save/St ${fmtPct(c.state_memory_pct)}</td>
+                       <td class="mono">${parityCell}</td>
                        <td class="muted">${fmtTime(c.compared_at)}</td>
                        <td>
                          <div class="toolbar" style="gap:6px;flex-wrap:nowrap;">

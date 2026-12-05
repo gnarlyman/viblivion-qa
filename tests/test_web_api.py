@@ -255,6 +255,7 @@ def test_comparisons_api_and_strict_compare_validation(tmp_path: Path) -> None:
     assert ok_res.status_code == 200
     assert ok_res.json()["baseline_run"]["engine_kind"] == "retail"
     assert ok_res.json()["candidate_run"]["engine_kind"] == "viblivion"
+    assert "scorecard" in ok_res.json()
 
     # Swapped (viblivion left vs retail right) -> 422
     assert (
@@ -318,3 +319,7 @@ def test_comparisons_api_and_strict_compare_validation(tmp_path: Path) -> None:
 
     sc_det = client.get("/api/scenarios/s_look_around").json()
     assert len(sc_det["comparisons"]) == 2
+
+    rec_res = client.post(f"/api/comparisons/{r_fresh}/{v_2}/recompute")
+    assert rec_res.status_code == 200
+    assert rec_res.json()["scorecard"]["headline_pct"] >= 0.0

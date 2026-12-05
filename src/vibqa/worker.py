@@ -59,6 +59,7 @@ def execute_job(
         timeout_s = int(payload.get("timeout_s", 180))
         build_id = int(payload["build_id"]) if payload.get("build_id") is not None else None
         validation = str(payload.get("validation_mode", ""))
+        parity_fps = int(payload.get("parity_fps", 0))
         _set_phase("viblivion")
         run = run_viblivion_scenario(
             cfg,
@@ -66,6 +67,7 @@ def execute_job(
             scenario,
             build_id=build_id,
             timeout_s=timeout_s,
+            parity_fps=parity_fps,
             validation_mode=validation,
             cancel_check=cancel_check,
         )
@@ -98,6 +100,7 @@ def execute_job(
         retail_timeout = int(payload.get("retail_timeout_s", 240))
         vib_timeout = int(payload.get("vib_timeout_s", 180))
         validation = str(payload.get("validation_mode", ""))
+        parity_fps = int(payload.get("parity_fps", 0))
 
         expected_fp = compute_retail_oracle_fingerprint(
             cfg.sandbox_config_dir,
@@ -145,6 +148,7 @@ def execute_job(
             timeout_s=vib_timeout,
             width=width,
             height=height,
+            parity_fps=parity_fps,
             validation_mode=validation,
             cancel_check=cancel_check,
         )

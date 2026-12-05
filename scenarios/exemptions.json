@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "structural_exclusions": [
+    {
+      "id": "arch_pointers",
+      "category": "ARCH_ABI",
+      "label": "32-bit vs 64-bit pointers & heap layouts",
+      "reason": "Address width, ASLR, and C++ struct padding differ fundamentally between x86 Retail and x64 viblivion."
+    },
+    {
+      "id": "arch_fpu",
+      "category": "ARCH_ABI",
+      "label": "1-ULP x87 vs SSE2 float rounding",
+      "reason": "Handled via banded float tolerances rather than raw bit equality."
+    },
+    {
+      "id": "arch_rhi_stream",
+      "category": "ARCH_ABI",
+      "label": "D3D9 vs Vulkan API call-stream hashes & driver DLLs",
+      "reason": "Different graphics APIs and driver modules (nvldumd.dll vs nvldumdx.dll)."
+    },
+    {
+      "id": "save_metadata",
+      "category": "SAVE_METADATA",
+      "label": ".ess wall-clock timestamps, save counter, thumbnail & FormID table order",
+      "reason": "System clock, embedded JPEG/RGB save preview, and internal iref array numbering are non-semantic; all irefs are resolved to canonical FormIDs before diffing."
+    }
+  ],
+  "visual_regions": [
+    {
+      "id": "weye_bedside_candle_f00805",
+      "scenario": "s_look_around",
+      "frame": 805,
+      "category": "STOCHASTIC_VFX",
+      "label": "Bedside candle flame flicker",
+      "reason": "Unseeded real-time flame animation phase differs between fixed-16ms Retail and real-time viblivion.",
+      "ref_size": [640, 480],
+      "rect": {"x": 88, "y": 260, "w": 40, "h": 48},
+      "applies_profiles": ["62hz_parity", "unlocked"]
+    },
+    {
+      "id": "weye_table_candle_f01689",
+      "scenario": "s_look_around",
+      "frame": 1689,
+      "category": "STOCHASTIC_VFX",
+      "label": "Table candle flame flicker",
+      "reason": "Unseeded real-time flame animation phase differs between fixed-16ms Retail and real-time viblivion.",
+      "ref_size": [640, 480],
+      "rect": {"x": 264, "y": 236, "w": 32, "h": 52},
+      "applies_profiles": ["62hz_parity", "unlocked"]
+    },
+    {
+      "id": "weye_hearth_candle_f01689",
+      "scenario": "s_look_around",
+      "frame": 1689,
+      "category": "STOCHASTIC_VFX",
+      "label": "Bedside/hearth candle flame flicker",
+      "reason": "Unseeded real-time flame animation phase differs between fixed-16ms Retail and real-time viblivion.",
+      "ref_size": [640, 480],
+      "rect": {"x": 428, "y": 284, "w": 44, "h": 42},
+      "applies_profiles": ["62hz_parity", "unlocked"]
+    }
+  ]
+}

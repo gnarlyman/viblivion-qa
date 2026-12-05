@@ -176,10 +176,11 @@ def compute_retail_oracle_fingerprint(
     ini_path = sandbox_config_dir / "Oblivion_default.ini"
     ini_sha = file_sha256(ini_path)[:16] if ini_path.is_file() else ""
     return {
-        "version": 3,
+        "version": 4,
         "ffdup": int(ffdup),
         "state_every": int(state_every),
         "multithreaded_facegen": 1,
+        "end_save": 1,
         "width": int(width),
         "height": int(height),
         "ini_sha256": ini_sha,

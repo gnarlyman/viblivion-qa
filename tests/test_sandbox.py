@@ -72,10 +72,11 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
     assert get_ini_key(explicit_lines, "BlurShader", "bUseBlurShader") == "1"
 
     fp = compute_retail_oracle_fingerprint(DEFAULT_REPO_ROOT / "sandbox_config")
-    assert fp["version"] == 3
+    assert fp["version"] == 4
     assert fp["ffdup"] == 0
     assert fp["state_every"] == 1
     assert fp["multithreaded_facegen"] == 1
+    assert fp["end_save"] == 1
     assert len(fp["ini_sha256"]) == 16
 
 
