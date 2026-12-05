@@ -40,6 +40,7 @@ PLAYER_STATS_RE = re.compile(
     r"player:\s+run speed ([+-]?\d+(?:\.\d+)?)\s+walk ([+-]?\d+(?:\.\d+)?)\s+"
     r"magic effectiveness ([+-]?\d+(?:\.\d+)?)"
 )
+CONSOLE_OUT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s+con:\s*(.+)$")
 NONZERO_FAILED_RE = re.compile(r"\b([1-9]\d*)\s+failed\b", re.IGNORECASE)
 
 
@@ -111,6 +112,7 @@ def parse_harness_audio_and_stats(harness_log_path: Path | None) -> dict[str, An
             "error_count": 0,
             "counters": {},
             "player_stats": [],
+            "console_output": [],
             "checks": [],
         }
 
@@ -129,6 +131,7 @@ def parse_harness_audio_and_stats(harness_log_path: Path | None) -> dict[str, An
         }
 
     player_stats: list[dict[str, Any]] = []
+    console_output: list[str] = []
     for raw in text.splitlines():
         m_ps = PLAYER_STATS_RE.search(raw)
         if m_ps:
@@ -141,6 +144,12 @@ def parse_harness_audio_and_stats(harness_log_path: Path | None) -> dict[str, An
                     "magic_effectiveness": float(m_ps.group(3)),
                 }
             )
+            continue
+        m_con = CONSOLE_OUT_RE.match(raw.strip())
+        if m_con:
+            msg = m_con.group(2).strip()
+            if msg and msg.lower() != "game saved" and len(console_output) < 50:
+                console_output.append(f"{m_con.group(1)}s: {msg}")
 
     if not counters:
         return {
@@ -149,6 +158,7 @@ def parse_harness_audio_and_stats(harness_log_path: Path | None) -> dict[str, An
             "error_count": 0,
             "counters": {},
             "player_stats": player_stats,
+            "console_output": console_output,
             "checks": [],
         }
 
@@ -166,6 +176,7 @@ def parse_harness_audio_and_stats(harness_log_path: Path | None) -> dict[str, An
         "error_count": error_count,
         "counters": counters,
         "player_stats": player_stats,
+        "console_output": console_output,
         "checks": checks,
     }
 

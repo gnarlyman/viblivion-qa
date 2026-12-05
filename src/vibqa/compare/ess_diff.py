@@ -18,8 +18,9 @@ FORM_TYPE_NAMES: dict[int, str] = {
     49: "REFR",
     50: "ACHR",
     51: "ACRE",
-    58: "QUST",
-    59: "INFO",
+    57: "DIAL",
+    58: "INFO",
+    59: "QUST",
 }
 
 KNOWN_GLOBAL_NAMES: dict[int, str] = {
@@ -33,6 +34,8 @@ KNOWN_GLOBAL_NAMES: dict[int, str] = {
 
 TIME_ADVANCING_GLOBALS: set[int] = {0x00000038, 0x00000039}
 PLAYER_FORM_IDS: set[int] = {0x00000007, 0x00000014, 0xFEFFFFFF}
+CHANGE_QUEST_SCRIPT_ONLY = 0x08000000
+_SEED_ESS_CACHE: dict[str, tuple[int, int, EssSaveData]] = {}
 
 EXCLUDED_ESS_METADATA: list[dict[str, str]] = [
     {
@@ -314,11 +317,248 @@ def _fmt_hex(fid: int) -> str:
     return f"0x{fid:08X}"
 
 
+def _rec_category(fid: int, ftype: int) -> str:
+    if fid in PLAYER_FORM_IDS:
+        return "Player"
+    if ftype == 59:
+        return "Quest"
+    if ftype == 48:
+        return "Cell"
+    if ftype in (35, 36, 50, 51):
+        return "Actor"
+    return "Other"
+
+
+def _valid_quest_script_locals(data: bytes) -> bool:
+    """Validate Oblivion CHANGE_QUEST_SCRIPT payload framing: u16 var_count + 12B slots + tail byte."""
+    if len(data) < 3 or (len(data) - 3) % 12 != 0:
+        return False
+    (var_count,) = struct.unpack_from("<H", data, 0)
+    return var_count == (len(data) - 3) // 12
+
+
+def _load_seed_ess(seed_path: Path | None) -> EssSaveData | None:
+    if seed_path is None:
+        return None
+    try:
+        st = seed_path.stat()
+    except OSError:
+        return None
+    cache_key = str(seed_path.resolve())
+    cached = _SEED_ESS_CACHE.get(cache_key)
+    if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+    try:
+        parsed = parse_ess(seed_path)
+    except Exception:
+        return None
+    if not parsed.parse_complete:
+        return None
+    _SEED_ESS_CACHE[cache_key] = (st.st_mtime_ns, st.st_size, parsed)
+    return parsed
+
+
+def _compute_delta_summary(
+    seed: EssSaveData,
+    ref: EssSaveData,
+    cand: EssSaveData,
+) -> dict[str, Any]:
+    """Compare only globals and records that mutated vs seed in Retail or viblivion."""
+    all_gids = sorted(set(seed.globals) | set(ref.globals) | set(cand.globals))
+    delta_global_scores: list[float] = []
+    delta_global_items: list[dict[str, Any]] = []
+    dg_matched = 0
+
+    for gid in all_gids:
+        s_v = seed.globals.get(gid)
+        r_v = ref.globals.get(gid)
+        c_v = cand.globals.get(gid)
+        mutated_vs_seed = (
+            (r_v is None) != (s_v is None)
+            or (c_v is None) != (s_v is None)
+            or (s_v is not None and r_v is not None and abs(r_v - s_v) > 1e-4)
+            or (s_v is not None and c_v is not None and abs(c_v - s_v) > 1e-4)
+        )
+        if not mutated_vs_seed:
+            continue
+
+        is_time = gid in TIME_ADVANCING_GLOBALS
+        p_tol, f_tol = (0.02, 0.25) if is_time else (1e-3, 1.0)
+        if r_v is None or c_v is None:
+            sc = 0.0
+            delta = None
+            ok = False
+        else:
+            delta = abs(r_v - c_v)
+            sc = _banded_score(delta, p_tol, f_tol)
+            ok = delta <= p_tol
+        if ok:
+            dg_matched += 1
+        delta_global_scores.append(sc)
+        delta_global_items.append(
+            {
+                "form_id": _fmt_hex(gid),
+                "name": KNOWN_GLOBAL_NAMES.get(gid, f"Global_{gid:08X}"),
+                "seed": round(s_v, 4) if s_v is not None else None,
+                "ref": round(r_v, 4) if r_v is not None else None,
+                "cand": round(c_v, 4) if c_v is not None else None,
+                "delta": round(delta, 4) if delta is not None else None,
+                "matched": ok,
+            }
+        )
+
+    seed_static = {rec.form_id: rec for rec in seed.change_records if not rec.is_dynamic}
+    ref_static = {rec.form_id: rec for rec in ref.change_records if not rec.is_dynamic}
+    cand_static = {rec.form_id: rec for rec in cand.change_records if not rec.is_dynamic}
+
+    seed_dyn = sum(1 for rec in seed.change_records if rec.is_dynamic)
+    ref_dyn = sum(1 for rec in ref.change_records if rec.is_dynamic)
+    cand_dyn = sum(1 for rec in cand.change_records if rec.is_dynamic)
+
+    def _rec_mutated(cur: ChangeRecord | None, base_r: ChangeRecord | None) -> bool:
+        if (cur is None) != (base_r is None):
+            return True
+        if cur is None or base_r is None:
+            return False
+        return (
+            cur.form_type != base_r.form_type
+            or cur.flags != base_r.flags
+            or cur.data_size != base_r.data_size
+            or cur.data != base_r.data
+        )
+
+    delta_rec_scores: list[float] = []
+    dr_matched = 0
+    by_category: dict[str, dict[str, int]] = {
+        "Player": {"matched": 0, "total": 0},
+        "Quest": {"matched": 0, "total": 0},
+        "Cell": {"matched": 0, "total": 0},
+        "Actor": {"matched": 0, "total": 0},
+        "Other": {"matched": 0, "total": 0},
+    }
+    mutated_quests: list[dict[str, Any]] = []
+    priority_entries: list[dict[str, Any]] = []
+    other_entries: list[dict[str, Any]] = []
+
+    for fid in sorted(set(seed_static) | set(ref_static) | set(cand_static)):
+        s_rec = seed_static.get(fid)
+        r_rec = ref_static.get(fid)
+        c_rec = cand_static.get(fid)
+        if not (_rec_mutated(r_rec, s_rec) or _rec_mutated(c_rec, s_rec)):
+            continue
+
+        rep_rec = r_rec or c_rec or s_rec
+        assert rep_rec is not None
+        cat = _rec_category(fid, rep_rec.form_type)
+        tname = FORM_TYPE_NAMES.get(rep_rec.form_type, f"T{rep_rec.form_type}")
+        by_category[cat]["total"] += 1
+        is_critical = cat in ("Player", "Quest")
+
+        if r_rec is None or c_rec is None:
+            sc = 0.0
+            ok = False
+            reason = "missing_in_cand" if c_rec is None else "extra_in_cand"
+            bytes_identical = False
+        else:
+            type_ok = r_rec.form_type == c_rec.form_type
+            flags_ok = r_rec.flags == c_rec.flags
+            script_only_quest = (
+                cat == "Quest"
+                and r_rec.flags == CHANGE_QUEST_SCRIPT_ONLY
+                and c_rec.flags == CHANGE_QUEST_SCRIPT_ONLY
+                and _valid_quest_script_locals(r_rec.data)
+                and _valid_quest_script_locals(c_rec.data)
+            )
+            size_ok = (
+                (r_rec.data_size == c_rec.data_size)
+                if (is_critical and not script_only_quest)
+                else True
+            )
+            bytes_identical = r_rec.data == c_rec.data
+            ok = type_ok and flags_ok and size_ok
+            sc = 1.0 if ok else (0.5 if (type_ok and not flags_ok and size_ok) else 0.0)
+            reason = (
+                "matched"
+                if ok
+                else (
+                    "type_mismatch"
+                    if not type_ok
+                    else ("size_mismatch" if not size_ok else "flag_mismatch")
+                )
+            )
+
+        if ok:
+            dr_matched += 1
+            by_category[cat]["matched"] += 1
+        delta_rec_scores.append(sc)
+
+        entry = {
+            "form_id": _fmt_hex(fid),
+            "type": tname,
+            "category": cat,
+            "matched": ok,
+            "reason": reason,
+            "ref_flags": f"0x{r_rec.flags:08X}" if r_rec else None,
+            "cand_flags": f"0x{c_rec.flags:08X}" if c_rec else None,
+            "ref_size": r_rec.data_size if r_rec else None,
+            "cand_size": c_rec.data_size if c_rec else None,
+            "bytes_identical": bytes_identical,
+        }
+        if cat == "Quest":
+            mutated_quests.append(entry)
+        if not ok or cat in ("Quest", "Player"):
+            priority_entries.append(entry)
+        elif len(other_entries) < 40:
+            other_entries.append(entry)
+
+    all_scores = delta_global_scores + delta_rec_scores
+    delta_match_pct = (
+        round(100.0 * sum(all_scores) / len(all_scores), 2) if all_scores else 100.0
+    )
+    sample_records = (priority_entries + other_entries)[:40]
+    return {
+        "seed_name": Path(seed.path).name,
+        "delta_match_pct": delta_match_pct,
+        "total_mutated": len(all_scores),
+        "delta_globals": {
+            "matched": dg_matched,
+            "total": len(delta_global_scores),
+            "score_pct": (
+                round(100.0 * sum(delta_global_scores) / len(delta_global_scores), 2)
+                if delta_global_scores
+                else 100.0
+            ),
+            "items": delta_global_items[:30],
+        },
+        "delta_records": {
+            "matched": dr_matched,
+            "total": len(delta_rec_scores),
+            "score_pct": (
+                round(100.0 * sum(delta_rec_scores) / len(delta_rec_scores), 2)
+                if delta_rec_scores
+                else 100.0
+            ),
+            "by_category": by_category,
+            "mutated_quests": mutated_quests,
+            "mutated_records_sample": sample_records,
+        },
+        "dynamic_ref_delta": {
+            "seed": seed_dyn,
+            "ref": ref_dyn,
+            "cand": cand_dyn,
+            "ref_added": ref_dyn - seed_dyn,
+            "cand_added": cand_dyn - seed_dyn,
+            "matched": (ref_dyn - seed_dyn) == (cand_dyn - seed_dyn),
+        },
+    }
+
+
 def compare_ess_files(
     ref_path: Path,
     cand_path: Path,
     *,
     checkpoint: str = "qa_end",
+    seed_path: Path | None = None,
 ) -> dict[str, Any]:
     """Semantically diff two Oblivion .ess saves across core, globals, and records."""
     if not ref_path.is_file() or not cand_path.is_file():
@@ -526,17 +766,6 @@ def compare_ess_files(
     quest_diffs: list[dict[str, Any]] = []
     sample_diffs: list[dict[str, Any]] = []
 
-    def _rec_category(fid: int, ftype: int) -> str:
-        if fid in PLAYER_FORM_IDS:
-            return "Player"
-        if ftype == 58:
-            return "Quest"
-        if ftype == 48:
-            return "Cell"
-        if ftype in (35, 36, 50, 51):
-            return "Actor"
-        return "Other"
-
     for fid in all_static_fids:
         r_rec = ref_static.get(fid)
         c_rec = cand_static.get(fid)
@@ -574,7 +803,14 @@ def compare_ess_files(
 
         type_ok = r_rec.form_type == c_rec.form_type
         flags_ok = r_rec.flags == c_rec.flags
-        size_ok = (r_rec.data_size == c_rec.data_size) if is_critical else True
+        script_only_quest = (
+            cat == "Quest"
+            and r_rec.flags == CHANGE_QUEST_SCRIPT_ONLY
+            and c_rec.flags == CHANGE_QUEST_SCRIPT_ONLY
+            and _valid_quest_script_locals(r_rec.data)
+            and _valid_quest_script_locals(c_rec.data)
+        )
+        size_ok = (r_rec.data_size == c_rec.data_size) if (is_critical and not script_only_quest) else True
         bytes_identical = r_rec.data == c_rec.data
 
         if not flags_ok:
@@ -617,6 +853,7 @@ def compare_ess_files(
                 "cand_flags": f"0x{c_rec.flags:08X}",
                 "ref_size": r_rec.data_size,
                 "cand_size": c_rec.data_size,
+                "bytes_identical": bytes_identical,
             }
             if cat == "Quest" and len(quest_diffs) < 30:
                 quest_diffs.append(diff_item)
@@ -630,6 +867,9 @@ def compare_ess_files(
 
     records_mean = (sum(rec_scores) / len(rec_scores)) if rec_scores else 1.0
     save_match_pct = round(100.0 * (0.30 * core_mean + 0.35 * globals_mean + 0.35 * records_mean), 2)
+
+    seed_obj = _load_seed_ess(seed_path)
+    delta_summary = _compute_delta_summary(seed_obj, ref, cand) if seed_obj is not None else None
 
     return {
         "checkpoint": checkpoint,
@@ -662,5 +902,6 @@ def compare_ess_files(
             "quest_diffs": quest_diffs,
             "sample_diffs": sample_diffs,
         },
+        "delta_summary": delta_summary,
         "excluded_metadata": EXCLUDED_ESS_METADATA,
     }

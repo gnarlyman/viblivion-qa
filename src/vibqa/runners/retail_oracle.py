@@ -101,7 +101,30 @@ def build_retail_input_with_saves(
             base_f = int(raw_f)
             cp_frames[cp_name] = base_f
         else:
-            base_f = next_end_frame
+            clear_f = next_end_frame
+            if cp.get("dismiss_modal"):
+                modal_events: list[tuple[int, str]] = []
+                for round_idx in range(4):
+                    r_f = clear_f + (round_idx * 38)
+                    modal_events.extend(
+                        [
+                            (r_f, f"{r_f} mouse_move -400 400"),
+                            (r_f + 2, f"{r_f + 2} mouse_move -400 400"),
+                            (r_f + 4, f"{r_f + 4} mouse_move -400 400"),
+                            (r_f + 7, f"{r_f + 7} mouse_move 320 -167"),
+                            (r_f + 10, f"{r_f + 10} mouse_button 0 down"),
+                            (r_f + 13, f"{r_f + 13} mouse_button 0 up"),
+                            (r_f + 16, f"{r_f + 16} mouse_move 0 -20"),
+                            (r_f + 19, f"{r_f + 19} mouse_button 0 down"),
+                            (r_f + 22, f"{r_f + 22} mouse_button 0 up"),
+                        ]
+                    )
+                for ev_fr, ev_txt in modal_events:
+                    events.append((ev_fr, seq, ev_txt))
+                    seq += 1
+                base_f = clear_f + (4 * 38) + 20
+            else:
+                base_f = clear_f
             cp_frames[cp_name] = base_f
             next_end_frame = base_f + 95
         cp_kinds[cp_name] = cp_kind

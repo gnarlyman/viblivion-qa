@@ -231,6 +231,7 @@ def resolve_save_checkpoints(
                     "frame": cp_frame,
                     "kind": str(item.get("kind", "situational" if cp_frame is not None else "end")),
                     "label": str(item.get("label", cp_name)),
+                    "dismiss_modal": bool(item.get("dismiss_modal", False)),
                 }
             )
 

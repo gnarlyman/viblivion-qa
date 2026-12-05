@@ -51,12 +51,16 @@ def execute_job(
         db.save_doctor_snapshot(rep["ok"], rep["checks"])
     elif kind == "retail_capture":
         scenario = str(payload["scenario"])
-        timeout_s = int(payload.get("timeout_s", 240))
+        sc_row = db.get_scenario(scenario) or {}
+        exit_f = int(sc_row.get("exit_frame") or 1800)
+        timeout_s = int(payload.get("timeout_s") or max(240, int(exit_f * 0.12) + 120))
         _set_phase("Retail Golden")
         run_retail_capture(cfg, db, scenario, timeout_s=timeout_s, cancel_check=cancel_check)
     elif kind == "viblivion_run":
         scenario = str(payload["scenario"])
-        timeout_s = int(payload.get("timeout_s", 180))
+        sc_row = db.get_scenario(scenario) or {}
+        exit_f = int(sc_row.get("exit_frame") or 1800)
+        timeout_s = int(payload.get("timeout_s") or max(180, int(exit_f * 0.04) + 120))
         build_id = int(payload["build_id"]) if payload.get("build_id") is not None else None
         validation = str(payload.get("validation_mode", ""))
         parity_fps = int(payload.get("parity_fps", 0))
@@ -93,12 +97,18 @@ def execute_job(
                 )
     elif kind == "scenario_ab_test":
         scenario = str(payload["scenario"])
+        sc_row = db.get_scenario(scenario) or {}
+        exit_f = int(sc_row.get("exit_frame") or 1800)
         build_id = int(payload["build_id"]) if payload.get("build_id") is not None else None
         refresh_retail = bool(payload.get("refresh_retail", False))
         width = int(payload.get("width", 640))
         height = int(payload.get("height", 480))
-        retail_timeout = int(payload.get("retail_timeout_s", 240))
-        vib_timeout = int(payload.get("vib_timeout_s", 180))
+        retail_timeout = int(
+            payload.get("retail_timeout_s") or max(240, int(exit_f * 0.12) + 120)
+        )
+        vib_timeout = int(
+            payload.get("vib_timeout_s") or max(180, int(exit_f * 0.04) + 120)
+        )
         validation = str(payload.get("validation_mode", ""))
         parity_fps = int(payload.get("parity_fps", 0))
 

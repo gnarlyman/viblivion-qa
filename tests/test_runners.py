@@ -14,8 +14,13 @@ from vibqa.compare.image_diff import save_opaque_png
 from vibqa.compare.state_diff import StateSample
 from vibqa.config import DEFAULT_REPO_ROOT, AppConfig
 from vibqa.db import Database
-from vibqa.runners.viblivion_runner import build_tier0_harness_overrides
+from vibqa.runners.retail_oracle import build_retail_input_with_saves
+from vibqa.runners.viblivion_runner import (
+    build_tier0_harness_overrides,
+    extract_tier0_actions_from_retail_script,
+)
 from vibqa.sandbox import compute_retail_oracle_fingerprint
+from vibqa.scenarios import resolve_save_checkpoints
 from vibqa.web.app import create_app
 from vibqa.worker import execute_job
 
@@ -96,6 +101,96 @@ def test_tier0_harness_overrides_replay_retail_state() -> None:
     assert ":save qa_end" in ov_dict["General:sHarnessConsole"]
     times = [float(part.split(":", 1)[0]) for part in ov_dict["General:sHarnessConsole"].split(";")]
     assert times == sorted(times) and len(times) == len(set(times))
+
+
+def test_extract_tier0_actions_and_scenario_scripts() -> None:
+    scripts_dir = DEFAULT_REPO_ROOT / "scenarios" / "scripts"
+    cp_cfg_path = DEFAULT_REPO_ROOT / "scenarios" / "save_checkpoints.json"
+    import json
+
+    idx = {
+        s["name"]: s
+        for s in json.loads(
+            (DEFAULT_REPO_ROOT / "scenarios" / "index.json").read_text(encoding="utf-8")
+        )["scenarios"]
+    }
+
+    # 1. s_quest_stages: translates quests, sqt, CloseMenus dismissals, and qa_end
+    qs_txt = (scripts_dir / "s_quest_stages.txt").read_text(encoding="utf-8")
+    qs_parsed = extract_tier0_actions_from_retail_script(qs_txt)
+    assert qs_parsed["wants_first_person"] is False
+    assert len(qs_parsed["console_commands"]) == 13
+    assert len(qs_parsed["popup_dismiss_frames"]) == 8
+    qs_ov, _ = build_tier0_harness_overrides(
+        idx["s_quest_stages"],
+        script_text=qs_txt,
+        save_checkpoints=resolve_save_checkpoints(idx["s_quest_stages"], config_path=cp_cfg_path),
+    )
+    qs_dict = {f"{s}:{k}": v for s, k, v in qs_ov}
+    assert "General:sHarnessPadScript" not in qs_dict
+    qs_con = qs_dict["General:sHarnessConsole"]
+    for token in ("tgm", "startquest MQ01", "setstage MS13 10", "sqt", "CloseMenus", "save qa_end"):
+        assert token in qs_con
+    qs_times = [float(p.split(":", 1)[0]) for p in qs_con.split(";")]
+    assert qs_times == sorted(qs_times) and len(qs_times) == len(set(qs_times))
+
+    # 2. s_spell_cast: 1st person key:13 + 7 spells + casts
+    sp_txt = (scripts_dir / "s_spell_cast.txt").read_text(encoding="utf-8")
+    sp_ov, _ = build_tier0_harness_overrides(
+        idx["s_spell_cast"],
+        script_text=sp_txt,
+        save_checkpoints=resolve_save_checkpoints(idx["s_spell_cast"], config_path=cp_cfg_path),
+    )
+    sp_dict = {f"{s}:{k}": v for s, k, v in sp_ov}
+    assert sp_dict["General:sHarnessPadScript"] == "key:13"
+    assert "player.addspell 000a97a7" in sp_dict["General:sHarnessConsole"]
+    assert "player.cast 000a97ac player" in sp_dict["General:sHarnessConsole"]
+    assert "save qa_end" in sp_dict["General:sHarnessConsole"]
+
+    # 3. s_cell_tour: 4 coc transitions + 5 non-colliding save checkpoints
+    ct_txt = (scripts_dir / "s_cell_tour.txt").read_text(encoding="utf-8")
+    ct_cps = resolve_save_checkpoints(idx["s_cell_tour"], config_path=cp_cfg_path)
+    assert [c["name"] for c in ct_cps] == ["qa_shop1", "qa_bridge", "qa_shop2", "qa_wild", "qa_end"]
+    ct_ov, _ = build_tier0_harness_overrides(
+        idx["s_cell_tour"],
+        script_text=ct_txt,
+        save_checkpoints=ct_cps,
+    )
+    ct_dict = {f"{s}:{k}": v for s, k, v in ct_ov}
+    for token in (
+        "coc ICMarketDistrictThreeBrothersTradeGoods",
+        "coc OldBridgeExterior",
+        "coc ICMarketDistrictDivineElegance",
+        "coc Wilderness02",
+        "save qa_shop1",
+        "save qa_bridge",
+        "save qa_shop2",
+        "save qa_wild",
+        "save qa_end",
+    ):
+        assert token in ct_dict["General:sHarnessConsole"]
+
+
+def test_retail_dismiss_modal_post_shot_save() -> None:
+    out_txt, eff_exit, cp_frames, _ = build_retail_input_with_saves(
+        "750 key_down 0x11\n800 key_up 0x11\n",
+        exit_frame=3241,
+        shot_frames=[800, 3181],
+        save_checkpoints=[
+            {"name": "qa_end", "frame": None, "kind": "end", "dismiss_modal": True}
+        ],
+    )
+    lines = [ln.strip() for ln in out_txt.splitlines() if ln.strip()]
+    move_lines = [ln for ln in lines if "mouse_move 320 -167" in ln]
+    save_line = next(ln for ln in lines if "text save qa_end" in ln)
+    assert len(move_lines) == 4
+    first_move_fr = int(move_lines[0].split()[0])
+    last_move_fr = int(move_lines[-1].split()[0])
+    save_fr = int(save_line.split()[0])
+    assert first_move_fr > 3181
+    assert save_fr > last_move_fr
+    assert cp_frames["qa_end"] is not None and cp_frames["qa_end"] > last_move_fr
+    assert eff_exit > save_fr
 
 
 def test_worker_heartbeats_and_scenario_ab_test(tmp_path: Path, monkeypatch) -> None:

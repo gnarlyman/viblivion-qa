@@ -59,6 +59,7 @@ def _save_artifacts_by_checkpoint(
         if not p.is_file():
             continue
         meta = dict(art.get("meta") or {})
+        meta.setdefault("frame", art.get("frame"))
         cp_name = str(meta.get("checkpoint") or p.stem)
         saves[cp_name] = (p, meta)
     return saves
@@ -347,22 +348,34 @@ def compare_runs(
     # Track 2B: End-of-Run & Situational .ess Save-State Diffs
     base_saves = _save_artifacts_by_checkpoint(cfg, base)
     cand_saves = _save_artifacts_by_checkpoint(cfg, cand)
+    seed_cand = cfg.sandbox_config_dir / "Saves" / "weye.ess"
+    seed_path = seed_cand if seed_cand.is_file() else None
     save_comparisons: list[dict[str, Any]] = []
     save_discrete_failures = 0
 
-    all_checkpoints = sorted(
-        set(base_saves) | set(cand_saves),
-        key=lambda k: (0 if k == "qa_start" else (2 if k == "qa_end" else 1), k),
-    )
+    def _cp_sort_key(k: str) -> tuple[int, int, str]:
+        if k == "qa_start":
+            return (0, 0, k)
+        if k == "qa_end":
+            return (2, 10**9, k)
+        b_fr = base_saves.get(k, (None, {}))[1].get("frame")
+        c_fr = cand_saves.get(k, (None, {}))[1].get("frame")
+        fr_val = int(b_fr) if b_fr is not None else (int(c_fr) if c_fr is not None else 10**8)
+        return (1, fr_val, k)
+
+    all_checkpoints = sorted(set(base_saves) | set(cand_saves), key=_cp_sort_key)
     for cp_name in all_checkpoints:
         b_item = base_saves.get(cp_name)
         c_item = cand_saves.get(cp_name)
         if b_item and c_item:
-            scmp = compare_ess_files(b_item[0], c_item[0], checkpoint=cp_name)
+            scmp = compare_ess_files(b_item[0], c_item[0], checkpoint=cp_name, seed_path=seed_path)
             save_comparisons.append(scmp)
             save_discrete_failures += int(scmp.get("discrete_failures", 0))
             gl = scmp.get("globals_summary") or {}
             rc = scmp.get("records_summary") or {}
+            ds = scmp.get("delta_summary") or {}
+            delta_pct = ds.get("delta_match_pct")
+            delta_mut = ds.get("total_mutated")
             _emit_obs(
                 layer="save",
                 metric="ess_parity",
@@ -372,12 +385,15 @@ def compare_runs(
                 detail={
                     "checkpoint": cp_name,
                     "match_pct": scmp["save_match_pct"],
+                    "delta_match_pct": delta_pct,
+                    "delta_mutated_count": delta_mut,
                     "discrete_failures": scmp.get("discrete_failures", 0),
                     "globals_matched": f"{gl.get('matched', 0)}/{gl.get('total', 0)}",
                     "records_matched": f"{rc.get('matched', 0)}/{rc.get('total', 0)}",
                     "summary_text": (
                         f"Save '{cp_name}': {scmp['save_match_pct']:.1f}% "
-                        f"({gl.get('matched', 0)}/{gl.get('total', 0)} globals · "
+                        + (f"(Delta {delta_pct:.1f}%/{delta_mut} mut) · " if delta_pct is not None else "")
+                        + f"({gl.get('matched', 0)}/{gl.get('total', 0)} globals · "
                         f"{rc.get('matched', 0)}/{rc.get('total', 0)} records · "
                         f"{scmp.get('discrete_failures', 0)} discrete fail)"
                     ),
@@ -596,9 +612,17 @@ def compare_runs(
         if state_cmp.get("comparable")
         else "No aligned telemetry"
     )
+    delta_vals = [
+        float(s["delta_summary"]["delta_match_pct"])
+        for s in save_comparisons
+        if isinstance(s.get("delta_summary"), dict)
+        and s["delta_summary"].get("delta_match_pct") is not None
+    ]
+    delta_suffix = f" · Delta {sum(delta_vals) / len(delta_vals):.1f}%" if delta_vals else ""
     save_detail = (
         f"{len(save_comparisons)} checkpoint(s): "
         f"{', '.join(s['checkpoint'] for s in save_comparisons)}"
+        f"{delta_suffix}"
         if save_comparisons
         else "Legacy runs prior to save capture"
     )

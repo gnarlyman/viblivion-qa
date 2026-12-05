@@ -193,10 +193,91 @@ def _load_retail_state_for_scenario(
     return []
 
 
+def extract_tier0_actions_from_retail_script(script_text: str) -> dict[str, Any]:
+    """Translate a Retail stand-in input script into Tier-0 console commands & options."""
+    events: list[tuple[int, str, str]] = []
+    for raw in script_text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 2)
+        if len(parts) < 2:
+            continue
+        try:
+            fr = int(parts[0])
+        except ValueError:
+            continue
+        if fr <= 700:
+            continue
+        op = parts[1].lower()
+        arg = parts[2].strip() if len(parts) >= 3 else ""
+        events.append((fr, op, arg))
+
+    wants_first_person = any(
+        op == "key_down" and arg.lower() == "0x13" for _, op, arg in events
+    )
+
+    text_indices = [i for i, (_, op, _) in enumerate(events) if op == "text"]
+    console_commands: list[tuple[int, str]] = []
+    popup_dismiss_frames: list[int] = []
+    seen_dismiss: set[int] = set()
+
+    for pos_idx, t_idx in enumerate(text_indices):
+        fr, _, cmd = events[t_idx]
+        if not cmd:
+            continue
+        next_t_idx = text_indices[pos_idx + 1] if pos_idx + 1 < len(text_indices) else len(events)
+        window = events[t_idx + 1 : next_t_idx]
+
+        enter_f: int | None = None
+        close_f: int | None = None
+        for ev_fr, ev_op, ev_arg in window:
+            ev_arg_l = ev_arg.lower()
+            if enter_f is None and ev_op == "key_down" and ev_arg_l == "0x1c":
+                enter_f = ev_fr
+            elif (
+                close_f is None
+                and ev_op == "key_down"
+                and ev_arg_l == "0x29"
+                and (enter_f is None or ev_fr >= enter_f)
+            ):
+                close_f = ev_fr
+
+        low_cmd = cmd.lower()
+        is_deferred = low_cmd.startswith(("startquest ", "setstage ", "player.cast "))
+        if is_deferred and close_f is not None:
+            sched_f = close_f
+        elif enter_f is not None:
+            sched_f = enter_f
+        else:
+            sched_f = fr
+        console_commands.append((sched_f, cmd))
+
+        if low_cmd.startswith(("startquest ", "setstage ")):
+            min_f = close_f if close_f is not None else (enter_f if enter_f is not None else fr)
+            for ev_fr, ev_op, ev_arg in window:
+                if (
+                    ev_op == "mouse_button"
+                    and ev_arg.lower().startswith("0 down")
+                    and min_f < ev_fr <= min_f + 120
+                    and ev_fr not in seen_dismiss
+                ):
+                    seen_dismiss.add(ev_fr)
+                    popup_dismiss_frames.append(ev_fr)
+                    break
+
+    return {
+        "console_commands": console_commands,
+        "popup_dismiss_frames": popup_dismiss_frames,
+        "wants_first_person": wants_first_person,
+    }
+
+
 def build_tier0_harness_overrides(
     scenario: dict[str, Any],
     *,
     retail_state_samples: list[StateSample] | None = None,
+    script_text: str | None = None,
     render_latch_frames: int = 0,
     frame_sec: float = RETAIL_FRAME_SEC,
     heading_lead_sec: float = RETAIL_FRAME_SEC,
@@ -240,6 +321,7 @@ def build_tier0_harness_overrides(
         shot_map["HarnessShot_1.png"] = anchor + 60
 
     cmd_items: list[tuple[float, str]] = []
+    wants_first_person = False
     if name == "s_look_around":
         if yaw_transitions:
             prev_t = 0.0
@@ -254,6 +336,15 @@ def build_tier0_harness_overrides(
                 turn_at = max(0.5, _quantize_quarter(shot_secs[idx] - 0.25))
                 deg = idx * 45
                 cmd_items.append((turn_at, f"Heading {deg}"))
+    elif script_text is not None:
+        parsed_script = extract_tier0_actions_from_retail_script(script_text)
+        wants_first_person = bool(parsed_script["wants_first_person"])
+        for cmd_fr, cmd_str in parsed_script["console_commands"]:
+            t_cmd = _fmt_sec(max(0.25, (int(cmd_fr) - anchor) * dt_step))
+            cmd_items.append((t_cmd, cmd_str))
+        for dis_fr in parsed_script["popup_dismiss_frames"]:
+            t_dis = _fmt_sec(max(0.25, (int(dis_fr) - anchor) * dt_step))
+            cmd_items.append((t_dis, "CloseMenus"))
     elif name == "s_fight":
         cmd_items.append((1.0, "tgm"))
         cmd_items.append((1.5, "player.placeatme 0006E912 1 90 0"))
@@ -293,7 +384,7 @@ def build_tier0_harness_overrides(
     quit_after = max(shot_secs[-1] + 1.5, round(max(10.0, (exit_frame - anchor) * dt_step), 2))
     if max_cmd_t > 0.0:
         quit_after = max(quit_after, round(max_cmd_t + 2.5, 3))
-    quit_after = min(max(shot_secs[-1] + 1.5, quit_after), 180.0)
+    quit_after = min(max(shot_secs[-1] + 1.5, quit_after), 300.0)
 
     overrides: list[tuple[str, str, str]] = [
         ("General", "sHarnessLoadSave", "weye"),
@@ -308,6 +399,8 @@ def build_tier0_harness_overrides(
     ]
     if sorted_cmds:
         overrides.append(("General", "sHarnessConsole", ";".join(sorted_cmds)))
+    if wants_first_person:
+        overrides.append(("General", "sHarnessPadScript", "key:13"))
     if name == "s_walk":
         overrides.append(("General", "fHarnessMoveSpeed", "180"))
 
@@ -486,6 +579,12 @@ def run_viblivion_scenario(
         shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
 
         retail_samples = _load_retail_state_for_scenario(cfg, db, scenario_name)
+        script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
+        script_txt = (
+            script_path.read_text(encoding="utf-8", errors="replace")
+            if script_path.is_file()
+            else None
+        )
         save_checkpoints = resolve_save_checkpoints(
             scenario,
             config_path=cfg.scenarios_dir / "save_checkpoints.json",
@@ -495,6 +594,7 @@ def run_viblivion_scenario(
         overrides, shot_map = build_tier0_harness_overrides(
             scenario,
             retail_state_samples=retail_samples,
+            script_text=script_txt,
             save_checkpoints=save_checkpoints,
             parity_fps=parity_fps,
         )

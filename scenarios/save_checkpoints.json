@@ -8,6 +8,41 @@
         "kind": "situational",
         "label": "Post-settle before 360 turn"
       }
+    ],
+    "s_quest_stages": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of scenario (after 4 quests)",
+        "dismiss_modal": true
+      }
+    ],
+    "s_cell_tour": [
+      {
+        "name": "qa_shop1",
+        "frame": 1400,
+        "kind": "situational",
+        "label": "In Three Brothers Trade Goods (pre-walk)"
+      },
+      {
+        "name": "qa_bridge",
+        "frame": 2050,
+        "kind": "situational",
+        "label": "At Old Bridge Exterior (pre-walk)"
+      },
+      {
+        "name": "qa_shop2",
+        "frame": 2700,
+        "kind": "situational",
+        "label": "In Divine Elegance (pre-walk)"
+      },
+      {
+        "name": "qa_wild",
+        "frame": 3465,
+        "kind": "situational",
+        "label": "In Wilderness02 (pre-walk)"
+      }
     ]
   }
 }

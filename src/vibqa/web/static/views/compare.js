@@ -737,16 +737,63 @@ function renderSaveComparisonsHtml(saveCmps) {
         )
         .join("");
 
+      const ds = sc.delta_summary || null;
+      const dg = ds ? (ds.delta_globals || {}) : {};
+      const dr = ds ? (ds.delta_records || {}) : {};
+      const ddyn = ds ? (ds.dynamic_ref_delta || {}) : {};
+      const deltaBadgeHtml = ds
+        ? `<span class="badge ${ds.delta_match_pct >= 98 ? "badge-pass" : ds.delta_match_pct >= 80 ? "badge-warn" : "badge-fail"}" title="Mutated state vs ${esc(ds.seed_name || "weye.ess")}">Delta ${Number(ds.delta_match_pct).toFixed(2)}% (${ds.total_mutated} mut)</span>`
+        : "";
+      const deltaRows = ds
+        ? (dr.mutated_records_sample || [])
+            .map(
+              (r) => `
+              <tr>
+                <td class="mono">${esc(r.form_id)} (${esc(r.type)})</td>
+                <td>${esc(r.category)}</td>
+                <td class="mono muted">${esc(r.ref_flags || "—")} / ${esc(r.cand_flags || "—")}</td>
+                <td class="mono">${r.ref_size ?? "—"}B / ${r.cand_size ?? "—"}B${r.bytes_identical ? " · exact" : ""}</td>
+                <td>${badge(r.matched ? "pass" : "fail", r.reason || (r.matched ? "matched" : "diff"))}</td>
+              </tr>`
+            )
+            .join("")
+        : "";
+      const deltaBlockHtml = ds
+        ? `<div class="scope-box" style="margin:6px 0;">
+             <div class="scope-box-title">
+               <span>Scenario Delta vs ${esc(ds.seed_name || "weye.ess")}</span>
+               <span class="mono" style="color:${pctColorVar(ds.delta_match_pct)};font-weight:700;">
+                 ${Number(ds.delta_match_pct).toFixed(2)}% · Globals ${dg.matched ?? 0}/${dg.total ?? 0} · Records ${dr.matched ?? 0}/${dr.total ?? 0} · Dyn ${ddyn.ref_added >= 0 ? "+" : ""}${ddyn.ref_added ?? 0} vs ${ddyn.cand_added >= 0 ? "+" : ""}${ddyn.cand_added ?? 0}${
+                   (dr.mutated_quests || []).length ? ` · Quests ${dr.mutated_quests.length}` : ""
+                 }
+               </span>
+             </div>
+             ${
+               deltaRows
+                 ? `<div class="table-wrap" style="max-height:220px;overflow:auto;">
+                      <table class="state-table">
+                        <thead><tr><th>Mutated Record</th><th>Cat</th><th>Flags (Retail / vib)</th><th>Size</th><th>Status</th></tr></thead>
+                        <tbody>${deltaRows}</tbody>
+                      </table>
+                    </div>`
+                 : `<div class="muted" style="font-size:11.5px;">No static record mutations vs seed save.</div>`
+             }
+           </div>`
+        : "";
+
       return `
         <div class="save-cp-card">
           <div class="toolbar" style="justify-content:space-between;">
-            <div class="toolbar" style="gap:8px;">
+            <div class="toolbar" style="gap:8px;flex-wrap:wrap;">
               <strong class="mono" style="font-size:14px;">Save Checkpoint: ${esc(sc.checkpoint)}.ess</strong>
               <span class="mono" style="font-size:15px;font-weight:700;color:${pctColorVar(sc.save_match_pct)};">${Number(sc.save_match_pct).toFixed(2)}%</span>
+              ${deltaBadgeHtml}
               ${badge(sc.discrete_failures === 0 ? "pass" : "fail", sc.discrete_failures === 0 ? "0 Discrete Failures" : `${sc.discrete_failures} Discrete Fail(s)`)}
             </div>
             <span class="mono muted" style="font-size:11.5px;">Retail ${(sc.ref_size_bytes / 1024).toFixed(1)} KB · viblivion ${(sc.cand_size_bytes / 1024).toFixed(1)} KB</span>
           </div>
+
+          ${deltaBlockHtml}
 
           <div class="state-grid" style="margin-bottom:4px;">
             <div class="state-stat">
@@ -831,6 +878,14 @@ function renderSubsystemSectionHtml(subsys) {
         .join(" | ")
     : "None recorded";
 
+  const conLines = au.console_output || [];
+  const conHtml = conLines.length
+    ? `<details style="margin-top:6px;">
+         <summary class="mono muted" style="font-size:11.5px;cursor:pointer;">Console Output (${conLines.length} lines)</summary>
+         <pre class="mono" style="font-size:11px;max-height:160px;overflow:auto;margin:6px 0 0;white-space:pre-wrap;">${esc(conLines.join("\n"))}</pre>
+       </details>`
+    : "";
+
   return `
     <div class="grid-2">
       <div class="scope-box">
@@ -863,6 +918,7 @@ function renderSubsystemSectionHtml(subsys) {
             ? `<div class="mono" style="color:var(--coral);font-size:12px;">RendererInfo diffs: ${esc(JSON.stringify(ri.diffs))}</div>`
             : `<div class="mono" style="color:var(--emerald);font-size:12px;">All ${ri.total_keys || 0} comparable shader/render capabilities match Retail (${esc((ri.excluded_keys || []).join(", "))} excluded).</div>`
         }
+        ${conHtml}
       </div>
     </div>`;
 }
