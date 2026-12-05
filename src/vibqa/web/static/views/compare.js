@@ -52,6 +52,7 @@ const viewState = {
   sidebarFilter: "compared", // "compared" | "review" | "all"
   sidebarQuery: "",
   rerunLock60: false,
+  rerunShim: false,
   baseId: 0,
   candId: 0,
   loadSeq: 0,
@@ -1176,8 +1177,12 @@ function renderUnrunScenarioWorkspaceHtml(grp) {
             ? `<a class="btn btn-primary" href="#live">Watch Live Progress &rarr;</a>`
             : `<div style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;">
                  <label class="toggle-pill" title="Cap viblivion Display:iMaxFPS to 60 (unchecked = default unlocked FPS)">
-                   <input type="checkbox" id="cmp-unrun-lock60" ${viewState.rerunLock60 ? "checked" : ""}>
+                   <input type="checkbox" id="cmp-unrun-lock60" ${viewState.rerunLock60 ? "checked" : ""} ${viewState.rerunShim ? "disabled" : ""}>
                    <span>Lock 60 FPS</span>
+                 </label>
+                 <label class="toggle-pill" title="Tier-2 SDL2 proxy shim: virtual fixed 60 Hz clock + raw input replay">
+                   <input type="checkbox" id="cmp-unrun-shim" ${viewState.rerunShim ? "checked" : ""}>
+                   <span>Shim 60Hz</span>
                  </label>
                  <button type="button" id="cmp-run-unrun-btn" class="btn btn-primary" data-sc="${esc(grp.name)}">&#9654; Run Retail vs viblivion A/B Test</button>
                </div>`
@@ -1234,7 +1239,8 @@ function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
   const candSummary = cmp?.candidate_run?.summary || {};
   const profile =
     candSummary.parity_profile || activeItem.parity_profile || "";
-  const is60Fps = profile === "60hz_parity" || candSummary.parity_fps === 60 || activeItem.viblivion_run?.parity_fps === 60;
+  const isShim = profile === "shim_60hz" || candSummary.harness_mode === "shim" || activeItem.viblivion_run?.harness_mode === "shim";
+  const is60Fps = !isShim && (profile === "60hz_parity" || candSummary.parity_fps === 60 || activeItem.viblivion_run?.parity_fps === 60);
   const customIniObj = candSummary.ini_overrides || activeItem.viblivion_run?.ini_overrides || {};
   const customIniCount = Object.keys(customIniObj).length;
 
@@ -1254,6 +1260,7 @@ function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
             </div>
             <h2 class="cmp-sc-heading mono">${esc(activeItem.scenario_name)}</h2>
             ${activeItem.subsystem ? `<span class="badge badge-muted">${esc(activeItem.subsystem)}</span>` : ""}
+            ${isShim ? `<span class="badge badge-match" title="Tier-2 SDL2 proxy shim (virtual 60 Hz clock + raw input replay)">Shim 60Hz</span>` : ""}
             ${is60Fps ? `<span class="badge badge-intentional" title="viblivion Display:iMaxFPS=60">60 FPS</span>` : ""}
             ${customIniCount > 0 ? `<span class="badge badge-muted" title="${esc(JSON.stringify(customIniObj))}">Custom INI (${customIniCount})</span>` : ""}
             ${
@@ -1280,8 +1287,12 @@ function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
             ${badge(activeItem.undiffed ? "queued" : topVerdict)}
           </div>
           <label class="toggle-pill" title="Cap viblivion Display:iMaxFPS to 60 on Re-run (unchecked = default unlocked FPS)">
-            <input type="checkbox" id="cmp-lock60" ${viewState.rerunLock60 ? "checked" : ""}>
+            <input type="checkbox" id="cmp-lock60" ${viewState.rerunLock60 ? "checked" : ""} ${viewState.rerunShim ? "disabled" : ""}>
             <span>60 FPS</span>
+          </label>
+          <label class="toggle-pill" title="Tier-2 SDL2 proxy shim: virtual fixed 60 Hz clock + raw input replay">
+            <input type="checkbox" id="cmp-shim" ${viewState.rerunShim ? "checked" : ""}>
+            <span>Shim</span>
           </label>
           <button type="button" id="cmp-recompute-btn" class="btn btn-sm btn-ghost" title="Re-evaluate scorecard &amp; save diffs from disk">&#8635; Recompute</button>
           <button type="button" id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Queue a new live Retail vs viblivion run for this scenario">&#9654; Re-run</button>
@@ -1611,6 +1622,17 @@ function bindUnrunWorkspaceEvents() {
   document.getElementById("cmp-unrun-lock60")?.addEventListener("change", (e) => {
     viewState.rerunLock60 = Boolean(e.target.checked);
   });
+  document.getElementById("cmp-unrun-shim")?.addEventListener("change", (e) => {
+    viewState.rerunShim = Boolean(e.target.checked);
+    const cb = document.getElementById("cmp-unrun-lock60");
+    if (cb) {
+      if (viewState.rerunShim) {
+        viewState.rerunLock60 = false;
+        cb.checked = false;
+      }
+      cb.disabled = viewState.rerunShim;
+    }
+  });
   document.getElementById("cmp-run-unrun-btn")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const scName = btn.dataset.sc;
@@ -1619,13 +1641,14 @@ function bindUnrunWorkspaceEvents() {
     btn.textContent = "Queuing A/B Test...";
     try {
       const payload = { scenario: scName, refresh_retail: false };
-      if (viewState.rerunLock60) payload.parity_fps = 60;
+      if (viewState.rerunShim) payload.harness_mode = "shim";
+      else if (viewState.rerunLock60) payload.parity_fps = 60;
       const res = await apiPost("/api/jobs", {
         kind: "scenario_ab_test",
         payload,
         priority: 75,
       });
-      showToast(`Queued live A/B test #${res.job_id} for ${scName}${viewState.rerunLock60 ? " (60 FPS)" : ""}`, "ok", {
+      showToast(`Queued live A/B test #${res.job_id} for ${scName}${viewState.rerunShim ? " (Shim 60Hz)" : viewState.rerunLock60 ? " (60 FPS)" : ""}`, "ok", {
         label: "Run & Queue \u2192",
         href: "#live",
       });
@@ -1696,6 +1719,17 @@ function wireHeaderEvents() {
   document.getElementById("cmp-lock60")?.addEventListener("change", (e) => {
     viewState.rerunLock60 = Boolean(e.target.checked);
   });
+  document.getElementById("cmp-shim")?.addEventListener("change", (e) => {
+    viewState.rerunShim = Boolean(e.target.checked);
+    const cb = document.getElementById("cmp-lock60");
+    if (cb) {
+      if (viewState.rerunShim) {
+        viewState.rerunLock60 = false;
+        cb.checked = false;
+      }
+      cb.disabled = viewState.rerunShim;
+    }
+  });
 
   document.getElementById("cmp-rerun-live")?.addEventListener("click", async (e) => {
     const scenarioName = viewState.activeItem?.scenario_name;
@@ -1704,13 +1738,14 @@ function wireHeaderEvents() {
     btn.disabled = true;
     try {
       const payload = { scenario: scenarioName, refresh_retail: false };
-      if (viewState.rerunLock60) payload.parity_fps = 60;
+      if (viewState.rerunShim) payload.harness_mode = "shim";
+      else if (viewState.rerunLock60) payload.parity_fps = 60;
       const res = await apiPost("/api/jobs", {
         kind: "scenario_ab_test",
         payload,
         priority: 75,
       });
-      showToast(`Started live A/B test #${res.job_id} for ${scenarioName}${viewState.rerunLock60 ? " (60 FPS)" : ""}`, "ok", {
+      showToast(`Started live A/B test #${res.job_id} for ${scenarioName}${viewState.rerunShim ? " (Shim 60Hz)" : viewState.rerunLock60 ? " (60 FPS)" : ""}`, "ok", {
         label: "Run & Queue \u2192",
         href: "#live",
       });

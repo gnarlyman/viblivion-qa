@@ -507,6 +507,35 @@ def create_app(cfg: AppConfig) -> FastAPI:
             if not db.get_scenario(sc_name):
                 raise HTTPException(status_code=404, detail=f"Scenario not found: {sc_name}")
 
+        if "harness_mode" in payload and payload["harness_mode"] is not None:
+            hm = str(payload["harness_mode"]).strip().lower()
+            if hm not in ("tier0", "shim"):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"harness_mode must be 'tier0' or 'shim', got {payload['harness_mode']!r}",
+                )
+            if hm == "tier0":
+                payload.pop("harness_mode", None)
+                payload.pop("shim_fps", None)
+            else:
+                payload["harness_mode"] = hm
+                payload.pop("parity_fps", None)
+
+        if "shim_fps" in payload and payload["shim_fps"] is not None:
+            raw_sfps = payload["shim_fps"]
+            if isinstance(raw_sfps, bool):
+                raise HTTPException(status_code=422, detail="shim_fps must be an integer 1..1000")
+            try:
+                sfps_val = int(raw_sfps)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid shim_fps: {raw_sfps!r}") from exc
+            if sfps_val < 1 or sfps_val > 1000:
+                raise HTTPException(status_code=422, detail=f"shim_fps must be 1..1000, got {sfps_val}")
+            if sfps_val == 60:
+                payload.pop("shim_fps", None)
+            else:
+                payload["shim_fps"] = sfps_val
+
         if "parity_fps" in payload and payload["parity_fps"] is not None:
             raw_fps = payload["parity_fps"]
             if isinstance(raw_fps, bool):

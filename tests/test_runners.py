@@ -545,3 +545,250 @@ def test_worker_forwards_parity_fps_and_ini_overrides(tmp_path: Path, monkeypatc
         ("BlurShaderHDR", "bDoHighDynamicRange", "0"),
         ("Display", "iMaxFPS", "60"),
     ]
+
+
+def test_shim_script_extraction_and_overrides() -> None:
+    from vibqa.runners.viblivion_runner import extract_shim_script_from_retail_script
+    from vibqa.scenarios import load_scenario_index
+
+    scripts_dir = DEFAULT_REPO_ROOT / "scenarios" / "scripts"
+    idx = {e["name"]: e for e in load_scenario_index(DEFAULT_REPO_ROOT / "scenarios")}
+    cp_cfg_path = DEFAULT_REPO_ROOT / "scenarios" / "save_checkpoints.json"
+
+    # 1. s_look_around in shim mode: raw mouse_move events preserved, no Heading console hack, iMaxFPS=0
+    la_txt = (scripts_dir / "s_look_around.txt").read_text(encoding="utf-8")
+    la_shim = extract_shim_script_from_retail_script(la_txt, world_anchor_frame=742)
+    la_lines = [ln for ln in la_shim.splitlines() if ln and not ln.startswith("#")]
+    assert len(la_lines) == 16
+    assert all("mouse_move 150 0" in ln for ln in la_lines)
+    assert la_lines[0] == "518 mouse_move 150 0"  # 1260 - 742
+
+    la_ov, _ = build_tier0_harness_overrides(
+        idx["s_look_around"],
+        script_text=la_txt,
+        save_checkpoints=resolve_save_checkpoints(idx["s_look_around"], config_path=cp_cfg_path),
+        parity_fps=60,
+        harness_mode="shim",
+    )
+    la_dict = {f"{s}:{k}": v for s, k, v in la_ov}
+    assert la_dict["Display:iMaxFPS"] == "0"
+    assert "Heading " not in la_dict.get("General:sHarnessConsole", "")
+    assert "save qa_start" in la_dict["General:sHarnessConsole"]
+    assert "save qa_end" in la_dict["General:sHarnessConsole"]
+
+    # 2. s_spell_cast in shim mode: 0x13 key stays in shim script, console blocks excluded from shim script
+    sp_txt = (scripts_dir / "s_spell_cast.txt").read_text(encoding="utf-8")
+    sp_shim = extract_shim_script_from_retail_script(sp_txt, world_anchor_frame=742)
+    sp_lines = [ln for ln in sp_shim.splitlines() if ln and not ln.startswith("#")]
+    assert sp_lines == ["28 key_down 0x13", "32 key_up 0x13"]
+
+    sp_ov, _ = build_tier0_harness_overrides(
+        idx["s_spell_cast"],
+        script_text=sp_txt,
+        save_checkpoints=resolve_save_checkpoints(idx["s_spell_cast"], config_path=cp_cfg_path),
+        harness_mode="shim",
+    )
+    sp_dict = {f"{s}:{k}": v for s, k, v in sp_ov}
+    assert "General:sHarnessPadScript" not in sp_dict
+    assert "player.addspell 000a97a7" in sp_dict["General:sHarnessConsole"]
+    assert "save qa_end" in sp_dict["General:sHarnessConsole"]
+
+
+def test_shim_script_extraction_all_50_scenarios() -> None:
+    from vibqa.runners.viblivion_runner import extract_shim_script_from_retail_script
+    from vibqa.scenarios import load_scenario_index
+
+    scripts_dir = DEFAULT_REPO_ROOT / "scenarios" / "scripts"
+    idx = {e["name"]: e for e in load_scenario_index(DEFAULT_REPO_ROOT / "scenarios")}
+    assert len(idx) == 50
+
+    for name, entry in idx.items():
+        script_p = scripts_dir / f"{name}.txt"
+        assert script_p.is_file(), f"Missing script {script_p}"
+        txt = script_p.read_text(encoding="utf-8", errors="replace")
+        shim_txt = extract_shim_script_from_retail_script(
+            txt, world_anchor_frame=int(entry.get("world_anchor_frame") or 750)
+        )
+        lines = [ln for ln in shim_txt.splitlines() if ln and not ln.startswith("#")]
+        for ln in lines:
+            assert "0x29" not in ln.lower(), f"Leaked console key 0x29 in {name}: {ln}"
+            assert "0x1c" not in ln.lower(), f"Leaked console enter 0x1c in {name}: {ln}"
+            assert " face " not in f" {ln} ", f"Leaked face op in {name}: {ln}"
+            if " text " in f" {ln} ":
+                assert any(
+                    tok in ln for tok in ("SigilBlade", "ToxicVial", "SparkBlade")
+                ), f"Unexpected console text in {name}: {ln}"
+        parsed = extract_tier0_actions_from_retail_script(txt)
+        con_cmds = [cmd for _, cmd in parsed["console_commands"]]
+        assert not any(c in ("SigilBlade", "ToxicVial", "SparkBlade") for c in con_cmds)
+
+    ct_lines = [
+        ln
+        for ln in extract_shim_script_from_retail_script(
+            (scripts_dir / "s_cell_tour.txt").read_text(encoding="utf-8"),
+            world_anchor_frame=742,
+        ).splitlines()
+        if ln and not ln.startswith("#")
+    ]
+    assert sum("key_down 0x11" in ln for ln in ct_lines) == 4
+    assert sum("key_up 0x11" in ln for ln in ct_lines) == 4
+
+    sw_lines = [
+        ln
+        for ln in extract_shim_script_from_retail_script(
+            (scripts_dir / "s_shop_wait.txt").read_text(encoding="utf-8"),
+            world_anchor_frame=742,
+        ).splitlines()
+        if ln and not ln.startswith("#")
+    ]
+    assert any("key_down 0x14" in ln for ln in sw_lines)
+    assert sum("mouse_button 0 down" in ln for ln in sw_lines) >= 8
+
+    db_lines = [
+        ln
+        for ln in extract_shim_script_from_retail_script(
+            (scripts_dir / "s_dialogue_barter.txt").read_text(encoding="utf-8"),
+            world_anchor_frame=742,
+        ).splitlines()
+        if ln and not ln.startswith("#")
+    ]
+    assert any("key_down 0x39" in ln for ln in db_lines)
+    assert any("mouse_button 0 down" in ln for ln in db_lines)
+
+    qs_lines = [
+        ln
+        for ln in extract_shim_script_from_retail_script(
+            (scripts_dir / "s_quest_stages.txt").read_text(encoding="utf-8"),
+            world_anchor_frame=742,
+        ).splitlines()
+        if ln and not ln.startswith("#")
+    ]
+    assert qs_lines == []
+
+
+def test_shim_frame_lookup_menu_vs_console_and_face_heading() -> None:
+    import math
+
+    from vibqa.compare.state_diff import FaceCheck, build_shim_frame_lookup
+    from vibqa.doctor import run_doctor
+    from vibqa.scenarios import load_scenario_index
+
+    samples: list[StateSample] = []
+    for f in range(750, 1400):
+        mode = 1
+        cell = "000313B2"
+        if 800 <= f < 850:  # console pause
+            mode = 3
+        elif 900 <= f < 1000:  # interactive menu (must advance 1:1)
+            mode = 3
+        elif 1100 <= f < 1200:  # cell-changing load screen (must exclude)
+            mode = 2
+            cell = "00007BC4"
+        elif f >= 1200:
+            cell = "00007BC4"
+        if 1300 <= f < 1365:  # save qa_end pause (must exclude)
+            mode = 3
+        samples.append(
+            StateSample(
+                frame=f,
+                world_frame=f - 750,
+                mode=mode,
+                cell_id=cell,
+                cflags=0,
+                pos=(0.0, 0.0, 0.0),
+                rot=(0.0, 0.0),
+            )
+        )
+
+    ws, shim_at = build_shim_frame_lookup(
+        samples,
+        console_intervals=[(799, 845)],
+        save_frames={"qa_end": 1299},
+    )
+    assert ws == 750
+    assert shim_at(850) == 50  # 100 - 50 console excluded
+    assert shim_at(1000) == 200  # 150 + 50 gameplay + 100 interactive menu = 200
+    assert shim_at(1200) == 300  # 200 + 100 gameplay, 100 cell-load excluded
+    assert shim_at(1365) == 400  # 300 + 100 gameplay, 65 save excluded
+
+    # Console command opening an interactive menu must exclude only console typing, not the menu
+    menu_open_samples = [
+        StateSample(
+            frame=f,
+            world_frame=f - 750,
+            mode=1 if (f < 801 or f >= 1370) else (3 if f == 801 else 2),
+            cell_id="000313B2",
+            cflags=0,
+            pos=(0.0, 0.0, 0.0),
+            rot=(0.0, 0.0),
+        )
+        for f in range(750, 1500)
+    ]
+    _, menu_at = build_shim_frame_lookup(menu_open_samples, console_intervals=[(800, 960)])
+    assert menu_at(961) == 51  # 51 gameplay frames (750..801); 801..961 console excluded
+    assert menu_at(1176) == 266  # 51 + (1176 - 961)
+    assert menu_at(1216) == 306  # 40 frames later, not collapsed onto 51
+    assert menu_at(1336) == 426
+    assert menu_at(1370) == 460
+
+    # Cell change inside a long interactive menu preserves menu timing before and after load
+    long_cell_menu = [
+        StateSample(
+            frame=f,
+            world_frame=f - 750,
+            mode=1 if f < 800 else 2,
+            cell_id="00023D30" if f < 880 else "00007BC4",
+            cflags=0,
+            pos=(0.0, 0.0, 0.0),
+            rot=(0.0, 0.0),
+        )
+        for f in range(750, 1200)
+    ]
+    _, lcm_at = build_shim_frame_lookup(long_cell_menu, console_intervals=[(870, 882)])
+    assert lcm_at(850) == 100
+    assert lcm_at(870) == 120
+    # 870..883 console excluded (13f) + 880..1000 load excluded (merged: 870..1000 = 130f)
+    assert lcm_at(1000) == 120
+    assert lcm_at(1150) == 270  # interactive menu advances 1:1 after load
+
+    # Face translation + shim_fps validation
+    idx = {e["name"]: e for e in load_scenario_index(DEFAULT_REPO_ROOT / "scenarios")}
+    db_txt = (DEFAULT_REPO_ROOT / "scenarios" / "scripts" / "s_dialogue_barter.txt").read_text(
+        encoding="utf-8"
+    )
+    db_ov, _ = build_tier0_harness_overrides(
+        idx["s_dialogue_barter"],
+        script_text=db_txt,
+        retail_state_samples=[
+            StateSample(
+                frame=742, world_frame=0, mode=1, cell_id="000313B2",
+                cflags=0, pos=(0, 0, 0), rot=(0, 0),
+            ),
+            StateSample(
+                frame=3089, world_frame=2347, mode=1, cell_id="0002C165",
+                cflags=0, pos=(0, 0, 0), rot=(0, 0),
+            ),
+        ],
+        retail_face_checks=[
+            FaceCheck(frame=1913, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
+        ],
+        harness_mode="shim",
+    )
+    ov_map = {f"{s}:{k}": v for s, k, v in db_ov}
+    assert "Heading 135.000" in ov_map["General:sHarnessConsole"]
+
+    # Doctor reports optional sdl2_proxy_shim check
+    doc_cfg = AppConfig(
+        repo_root=DEFAULT_REPO_ROOT,
+        viblivion_repo=DEFAULT_REPO_ROOT,
+        oblivion_host_repo=DEFAULT_REPO_ROOT,
+        game_dir=DEFAULT_REPO_ROOT,
+        retail_exe=DEFAULT_REPO_ROOT / "Oblivion.exe",
+        standins_dir=DEFAULT_REPO_ROOT,
+        artifacts_root=DEFAULT_REPO_ROOT,
+    )
+    doc = run_doctor(doc_cfg)
+    shim_chk = next((c for c in doc["checks"] if c["name"] == "sdl2_proxy_shim"), None)
+    assert shim_chk is not None
+    assert shim_chk["required"] is False
+    assert shim_chk["status"] == "ok"

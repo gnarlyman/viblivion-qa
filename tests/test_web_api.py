@@ -445,11 +445,15 @@ def test_job_settings_validation_and_ui_controls(tmp_path: Path) -> None:
     assert jobs[0]["payload"]["parity_fps"] == 60
     assert jobs[0]["payload"]["ini_overrides"] == {"BlurShaderHDR:bDoHighDynamicRange": "0"}
 
-    # Invalid parity_fps or forbidden/malformed ini_overrides return HTTP 422
+    # Invalid parity_fps, harness_mode, or forbidden/malformed ini_overrides return HTTP 422
     for bad_payload in (
         {"scenario": "s_look_around", "parity_fps": -1},
         {"scenario": "s_look_around", "parity_fps": 5000},
         {"scenario": "s_look_around", "parity_fps": True},
+        {"scenario": "s_look_around", "harness_mode": "invalid_mode"},
+        {"scenario": "s_look_around", "harness_mode": "shim", "shim_fps": 0},
+        {"scenario": "s_look_around", "harness_mode": "shim", "shim_fps": 2000},
+        {"scenario": "s_look_around", "harness_mode": "shim", "shim_fps": True},
         {"scenario": "s_look_around", "ini_overrides": "General:bUseMyGamesDirectory=1"},
         {"scenario": "s_look_around", "ini_overrides": "NotAnIniLine"},
     ):
@@ -459,14 +463,27 @@ def test_job_settings_validation_and_ui_controls(tmp_path: Path) -> None:
         )
         assert bad.status_code == 422
 
-    # Static UI assets include Lock 60 FPS and INI override controls
+    # Valid harness_mode="shim" accepted and clears parity_fps
+    shim_res = client.post(
+        "/api/jobs",
+        json={
+            "kind": "scenario_ab_test",
+            "payload": {"scenario": "s_look_around", "harness_mode": "shim", "parity_fps": 60},
+        },
+    )
+    assert shim_res.status_code == 200
+    shim_job = client.get("/api/jobs").json()["jobs"][0]
+    assert shim_job["payload"]["harness_mode"] == "shim"
+    assert "parity_fps" not in shim_job["payload"]
+
+    # Static UI assets include Lock 60 FPS, Shim 60Hz, and INI override controls
     api_js = client.get("/static/api.js").text
     sc_js = client.get("/static/views/scenarios.js").text
     live_js = client.get("/static/views/live.js").text
     cmp_js = client.get("/static/views/compare.js").text
     css = client.get("/static/styles.css").text
     assert "buildRunSettingsPayload" in api_js
-    assert "sc-lock60" in sc_js and "sc-ini-text" in sc_js
-    assert "live-lock60" in live_js and "live-ini-text" in live_js
-    assert "cmp-lock60" in cmp_js and "cmp-unrun-lock60" in cmp_js
+    assert "sc-lock60" in sc_js and "sc-shim" in sc_js and "sc-ini-text" in sc_js
+    assert "live-lock60" in live_js and "live-shim" in live_js and "live-ini-text" in live_js
+    assert "cmp-lock60" in cmp_js and "cmp-shim" in cmp_js and "cmp-unrun-lock60" in cmp_js
     assert ".toggle-pill" in css and ".ini-override-panel" in css

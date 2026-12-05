@@ -21,6 +21,7 @@ const state = {
   q: "",
   buildId: "",
   lock60Fps: false,
+  useShim: false,
   iniOverridesText: "",
   settingsOpen: false,
   expanded: null,
@@ -113,7 +114,8 @@ function renderScenarioCard(sc) {
   let paritySummaryHtml;
   if (lc) {
     const vLbl = lc.undiffed ? "UNDIFFED" : lc.verdict_label || lc.overall_status;
-    const is60 = lc.parity_profile === "60hz_parity" || lc.viblivion_run?.parity_fps === 60;
+    const isShim = lc.parity_profile === "shim_60hz" || lc.viblivion_run?.harness_mode === "shim";
+    const is60 = !isShim && (lc.parity_profile === "60hz_parity" || lc.viblivion_run?.parity_fps === 60);
     const iniCnt = Object.keys(lc.viblivion_run?.ini_overrides || {}).length;
     paritySummaryHtml = `
       <div class="sc-card-score">
@@ -123,6 +125,7 @@ function renderScenarioCard(sc) {
             : ""
         }
         ${badge(lc.undiffed ? "queued" : vLbl)}
+        ${isShim ? `<span class="badge badge-match" title="Tier-2 SDL2 proxy shim (virtual 60 Hz clock + raw input replay)">Shim 60Hz</span>` : ""}
         ${is60 ? `<span class="badge badge-intentional" title="viblivion Display:iMaxFPS=60">60 FPS</span>` : ""}
         ${iniCnt > 0 ? `<span class="badge badge-muted" title="Custom INI overrides">${iniCnt} INI</span>` : ""}
         <span class="mono muted" style="font-size:11px;" title="${esc(fmtTime(lc.compared_at))}">
@@ -243,6 +246,7 @@ function renderListAndPills(root) {
   const readSettingsPatch = (includeFps = true) => {
     const built = buildRunSettingsPayload({
       lock60: state.lock60Fps,
+      useShim: state.useShim,
       iniText: state.iniOverridesText,
       includeFps,
     });
@@ -272,7 +276,7 @@ function renderListAndPills(root) {
         payload: { scenario: name, build_id: selectedBuildId(), refresh_retail: false, ...patch },
         priority: 75,
       });
-      showToast(`Started live A/B test #${res.job_id} for ${name}${patch.parity_fps === 60 ? " (60 FPS)" : ""}`, "ok", {
+      showToast(`Started live A/B test #${res.job_id} for ${name}${patch.harness_mode === "shim" ? " (Shim 60Hz)" : patch.parity_fps === 60 ? " (60 FPS)" : ""}`, "ok", {
         label: "Run & Queue \u2192",
         href: "#live",
       });
@@ -290,7 +294,7 @@ function renderListAndPills(root) {
         payload: { scenario: name, build_id: selectedBuildId(), refresh_retail: true, ...patch },
         priority: 75,
       });
-      showToast(`Started fresh Retail + viblivion A/B test #${res.job_id} for ${name}${patch.parity_fps === 60 ? " (60 FPS)" : ""}`, "ok", {
+      showToast(`Started fresh Retail + viblivion A/B test #${res.job_id} for ${name}${patch.harness_mode === "shim" ? " (Shim 60Hz)" : patch.parity_fps === 60 ? " (60 FPS)" : ""}`, "ok", {
         label: "Run & Queue \u2192",
         href: "#live",
       });
@@ -368,8 +372,12 @@ export async function renderScenarios(root) {
           </select>
           <select id="sc-build" class="select mono" title="Target viblivion build for Run A/B Test">${buildOpts}</select>
           <label class="toggle-pill" title="Cap viblivion Display:iMaxFPS to 60 (unchecked = default unlocked FPS)">
-            <input id="sc-lock60" type="checkbox" ${state.lock60Fps ? "checked" : ""}>
+            <input id="sc-lock60" type="checkbox" ${state.lock60Fps ? "checked" : ""} ${state.useShim ? "disabled" : ""}>
             <span>Lock 60 FPS</span>
+          </label>
+          <label class="toggle-pill" title="Tier-2 SDL2 proxy shim: virtual fixed 60 Hz clock + raw input replay">
+            <input id="sc-shim" type="checkbox" ${state.useShim ? "checked" : ""}>
+            <span>Shim 60Hz</span>
           </label>
           <button id="sc-ini-toggle" type="button" class="btn btn-sm ${parsedIni.count > 0 ? "" : "btn-ghost"}" title="Optional per-run INI overrides (empty = default settings)">${esc(iniBtnLabel)}</button>
         </div>
@@ -441,6 +449,17 @@ export async function renderScenarios(root) {
   document.getElementById("sc-lock60")?.addEventListener("change", (e) => {
     state.lock60Fps = Boolean(e.target.checked);
   });
+  document.getElementById("sc-shim")?.addEventListener("change", (e) => {
+    state.useShim = Boolean(e.target.checked);
+    const cb60 = document.getElementById("sc-lock60");
+    if (cb60) {
+      if (state.useShim) {
+        state.lock60Fps = false;
+        cb60.checked = false;
+      }
+      cb60.disabled = state.useShim;
+    }
+  });
   document.getElementById("sc-ini-toggle")?.addEventListener("click", () => {
     state.settingsOpen = !state.settingsOpen;
     document.getElementById("sc-ini-panel")?.classList.toggle("hidden", !state.settingsOpen);
@@ -451,9 +470,15 @@ export async function renderScenarios(root) {
   });
   document.getElementById("sc-ini-reset")?.addEventListener("click", () => {
     state.lock60Fps = false;
+    state.useShim = false;
     state.iniOverridesText = "";
     const cb = document.getElementById("sc-lock60");
-    if (cb) cb.checked = false;
+    if (cb) {
+      cb.checked = false;
+      cb.disabled = false;
+    }
+    const cbShim = document.getElementById("sc-shim");
+    if (cbShim) cbShim.checked = false;
     const ta = document.getElementById("sc-ini-text");
     if (ta) ta.value = "";
     syncScIniUi();
@@ -486,9 +511,11 @@ async function loadScenarioDetail(root, name) {
                          ? `SSIM ${c.mean_ssim.toFixed(4)}`
                          : "—";
                    const fpsBadge =
-                     c.parity_profile === "60hz_parity" || c.viblivion_run?.parity_fps === 60
-                       ? ` <span class="badge badge-intentional">60 FPS</span>`
-                       : "";
+                     c.parity_profile === "shim_60hz" || c.viblivion_run?.harness_mode === "shim"
+                       ? ` <span class="badge badge-match">Shim 60Hz</span>`
+                       : c.parity_profile === "60hz_parity" || c.viblivion_run?.parity_fps === 60
+                         ? ` <span class="badge badge-intentional">60 FPS</span>`
+                         : "";
                    return `
                      <tr>
                        <td>${c.is_latest_for_scenario ? `<span class="badge cmp-badge-latest">Latest</span>` : `<span class="badge cmp-badge-older">#${rank}/${total}</span>`}</td>
@@ -533,6 +560,7 @@ async function loadScenarioDetail(root, name) {
     el.querySelector(".sc-run-vib-only")?.addEventListener("click", async (ev) => {
       const built = buildRunSettingsPayload({
         lock60: state.lock60Fps,
+        useShim: state.useShim,
         iniText: state.iniOverridesText,
         includeFps: true,
       });

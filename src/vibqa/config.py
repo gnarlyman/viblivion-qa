@@ -66,6 +66,10 @@ class AppConfig:
     def logs_dir(self) -> Path:
         return self.artifacts_root / "logs"
 
+    @property
+    def shim_dll(self) -> Path:
+        return self.repo_root / "tools" / "vib_shim" / "out" / "vib_sdl2_shim.dll"
+
     def ensure_runtime_dirs(self) -> None:
         for p in (
             self.artifacts_root,

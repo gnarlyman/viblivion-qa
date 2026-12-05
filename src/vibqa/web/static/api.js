@@ -280,13 +280,15 @@ export function parseIniOverridesText(text) {
   return { overrides, count: Object.keys(overrides).length, error: null };
 }
 
-export function buildRunSettingsPayload({ lock60 = false, iniText = "", includeFps = true } = {}) {
+export function buildRunSettingsPayload({ lock60 = false, useShim = false, iniText = "", includeFps = true } = {}) {
   const parsed = parseIniOverridesText(iniText);
   if (parsed.error) {
     return { patch: null, error: parsed.error, count: 0 };
   }
   const patch = {};
-  if (includeFps && lock60) {
+  if (includeFps && useShim) {
+    patch.harness_mode = "shim";
+  } else if (includeFps && lock60) {
     patch.parity_fps = 60;
   }
   if (parsed.count > 0) {

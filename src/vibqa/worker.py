@@ -76,6 +76,8 @@ def execute_job(
         build_id = int(payload["build_id"]) if payload.get("build_id") is not None else None
         validation = str(payload.get("validation_mode", ""))
         parity_fps = int(payload.get("parity_fps", 0))
+        harness_mode = str(payload.get("harness_mode", "tier0") or "tier0")
+        shim_fps = int(payload.get("shim_fps", 60) or 60)
         ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
         retail_ini = filter_retail_ini_overrides(ini_overrides)
         _set_phase("viblivion")
@@ -86,6 +88,8 @@ def execute_job(
             build_id=build_id,
             timeout_s=timeout_s,
             parity_fps=parity_fps,
+            harness_mode=harness_mode,
+            shim_fps=shim_fps,
             ini_overrides=ini_overrides or None,
             validation_mode=validation,
             cancel_check=cancel_check,
@@ -142,6 +146,8 @@ def execute_job(
         )
         validation = str(payload.get("validation_mode", ""))
         parity_fps = int(payload.get("parity_fps", 0))
+        harness_mode = str(payload.get("harness_mode", "tier0") or "tier0")
+        shim_fps = int(payload.get("shim_fps", 60) or 60)
         ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
         retail_ini = filter_retail_ini_overrides(ini_overrides)
 
@@ -193,6 +199,8 @@ def execute_job(
             width=width,
             height=height,
             parity_fps=parity_fps,
+            harness_mode=harness_mode,
+            shim_fps=shim_fps,
             ini_overrides=ini_overrides or None,
             validation_mode=validation,
             cancel_check=cancel_check,

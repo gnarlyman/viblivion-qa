@@ -20,8 +20,11 @@ from typing import Any
 from vibqa.compare.image_diff import build_archive_sheet
 from vibqa.compare.pe_audit import audit_viblivion_exe
 from vibqa.compare.state_diff import (
+    FaceCheck,
     StateSample,
+    build_shim_frame_lookup,
     build_unpaused_frame_lookup,
+    parse_retail_input_log,
     parse_retail_state_log,
 )
 from vibqa.config import AppConfig
@@ -148,6 +151,183 @@ def _fmt_sec(sec: float) -> float:
     return float(f"{round(sec, 4):.6g}")
 
 
+def _fmt_sec_floor(sec: float) -> float:
+    """Floor seconds to 4 decimals so virtual 60 Hz frames fire on exact frame N (never N+1)."""
+    return float(f"{math.floor(sec * 10000.0) / 10000.0:.6g}")
+
+
+VALID_HARNESS_MODES = ("tier0", "shim")
+
+
+def _parse_raw_script_events(
+    script_text: str, *, min_frame: int = 701
+) -> list[tuple[int, str, str]]:
+    """Parse `<frame> <op> [arg]` script lines at or above `min_frame`."""
+    events: list[tuple[int, str, str]] = []
+    for raw in script_text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 2)
+        if len(parts) < 2:
+            continue
+        try:
+            fr = int(parts[0])
+        except ValueError:
+            continue
+        if fr < min_frame:
+            continue
+        op = parts[1].lower()
+        arg = parts[2].strip() if len(parts) >= 3 else ""
+        events.append((fr, op, arg))
+    return events
+
+
+def _find_console_block_indices(
+    events: list[tuple[int, str, str]],
+) -> tuple[set[int], list[tuple[int, int]]]:
+    """Identify console open/type/enter/close spans in post-world Retail events.
+
+    Handles both toggle-closed blocks (`0x29 ... text ... 0x1C ... 0x29`) and auto-closing
+    commands (`coc` / `player.moveto`) where `0x1C` closes the console without a trailing `0x29`.
+    Returns `(console_event_indices, console_frame_intervals)`.
+    """
+    n = len(events)
+    console_indices: set[int] = set()
+    intervals: list[tuple[int, int]] = []
+    i = 0
+    while i < n:
+        fr, op, arg = events[i]
+        if op == "key_down" and arg.lower() == "0x29":
+            open_fr = fr
+            after_open = i + 1
+            if (
+                after_open < n
+                and events[after_open][1] == "key_up"
+                and events[after_open][2].lower() == "0x29"
+            ):
+                after_open += 1
+            k = after_open
+            if k < n and events[k][1] == "text":
+                for idx in range(i, after_open):
+                    console_indices.add(idx)
+                last_fr = events[after_open - 1][0]
+                while k < n:
+                    k_fr, k_op, k_arg = events[k]
+                    if k_op == "text" or (
+                        k_op in ("key_down", "key_up") and k_arg.lower() == "0x1c"
+                    ):
+                        console_indices.add(k)
+                        last_fr = k_fr
+                        k += 1
+                    else:
+                        break
+                if k < n and events[k][1] == "key_down" and events[k][2].lower() == "0x29":
+                    after_close = k + 1
+                    if (
+                        after_close < n
+                        and events[after_close][1] == "key_up"
+                        and events[after_close][2].lower() == "0x29"
+                    ):
+                        after_close += 1
+                    if after_close >= n or events[after_close][1] != "text":
+                        for idx in range(k, after_close):
+                            console_indices.add(idx)
+                        last_fr = events[after_close - 1][0]
+                        k = after_close
+                intervals.append((open_fr, last_fr))
+                i = k
+                continue
+            # Orphan closing/stray 0x29 not opening a text block
+            for idx in range(i, after_open):
+                console_indices.add(idx)
+            i = after_open
+            continue
+        if op == "text":
+            # Synthetic or snippet console line without leading 0x29: console iff paired with 0x1C Enter
+            k = i + 1
+            saw_enter = False
+            while k < n:
+                _, k_op, k_arg = events[k]
+                if k_op == "text" or (k_op in ("key_down", "key_up") and k_arg.lower() == "0x1c"):
+                    if k_op in ("key_down", "key_up") and k_arg.lower() == "0x1c":
+                        saw_enter = True
+                    k += 1
+                else:
+                    break
+            if saw_enter:
+                open_fr = fr
+                last_fr = events[k - 1][0]
+                for idx in range(i, k):
+                    console_indices.add(idx)
+                if k < n and events[k][1] == "key_down" and events[k][2].lower() == "0x29":
+                    after_close = k + 1
+                    if (
+                        after_close < n
+                        and events[after_close][1] == "key_up"
+                        and events[after_close][2].lower() == "0x29"
+                    ):
+                        after_close += 1
+                    for idx in range(k, after_close):
+                        console_indices.add(idx)
+                    last_fr = events[after_close - 1][0]
+                    k = after_close
+                intervals.append((open_fr, last_fr))
+                i = k
+                continue
+        i += 1
+    return console_indices, intervals
+
+
+def extract_shim_script_from_retail_script(
+    script_text: str,
+    *,
+    world_anchor_frame: int = 750,
+    retail_state_samples: list[StateSample] | None = None,
+    retail_save_frames: dict[str, int] | None = None,
+    shim_fps: int = 60,
+) -> str:
+    """Extract post-world raw gameplay input from a Retail script, mapped to 0-based shim frames.
+
+    Excludes pre-world main-menu clicks (handled by sHarnessLoadSave) and console typing
+    blocks (handled by sHarnessConsole without pausing the world), while keeping all raw
+    mouse_move, mouse_button, non-console UI text, and gameplay key_down/key_up events.
+    """
+    raw_events = _parse_raw_script_events(script_text, min_frame=701)
+    console_indices, console_intervals = _find_console_block_indices(raw_events)
+
+    shim_ws: int | None = None
+    shim_at: Callable[[int], int] | None = None
+    if retail_state_samples:
+        shim_ws, shim_at = build_shim_frame_lookup(
+            retail_state_samples,
+            console_intervals=console_intervals,
+            save_frames=retail_save_frames,
+        )
+    anchor = shim_ws if shim_ws is not None else int(world_anchor_frame)
+    min_world_frame = max(701, anchor)
+
+    parsed_tier0 = extract_tier0_actions_from_retail_script(script_text)
+    dismiss_frames = [int(df) for df in parsed_tier0["popup_dismiss_frames"]]
+    fps_val = max(1, int(shim_fps))
+
+    out_lines = ["# Auto-generated 0-based in-world shim input script"]
+    for idx, (fr, op, arg) in enumerate(raw_events):
+        if fr < min_world_frame or idx in console_indices:
+            continue
+        if op == "face":
+            continue
+        if op in ("mouse_button", "mouse_move") and any(
+            (df - 10) <= fr <= (df + 6) for df in dismiss_frames
+        ):
+            continue
+        base_fr = shim_at(fr) if shim_at is not None else max(0, fr - anchor)
+        rel_fr = base_fr if fps_val == 60 else int(round(base_fr * fps_val / 60.0))
+        out_lines.append(f"{rel_fr} {op} {arg}".rstrip())
+
+    return "\n".join(out_lines) + "\n"
+
+
 def _extract_yaw_transitions(
     samples: list[StateSample],
     *,
@@ -178,8 +358,8 @@ def _load_retail_reference_for_scenario(
     cfg: AppConfig,
     db: Database,
     scenario_name: str,
-) -> tuple[list[StateSample], dict[str, int]]:
-    """Load Retail StateSamples and capture save checkpoint frames for scenario alignment."""
+) -> tuple[list[StateSample], dict[str, int], list[FaceCheck]]:
+    """Load Retail StateSamples, save checkpoints, and FaceChecks for scenario alignment."""
     for r in db.list_runs(scenario_name=scenario_name, engine_kind="retail", limit=10):
         if r.get("status") != "ok":
             continue
@@ -190,22 +370,30 @@ def _load_retail_reference_for_scenario(
         for cp in (full.get("summary") or {}).get("save_checkpoints") or []:
             if isinstance(cp, dict) and cp.get("name") and cp.get("frame") is not None:
                 save_frames[str(cp["name"])] = int(cp["frame"])
+        samples: list[StateSample] = []
+        face_checks: list[FaceCheck] = []
         for art in full.get("artifacts", []):
-            if art.get("kind") == "save_ess" and art.get("frame") is not None:
+            kind = art.get("kind")
+            p = cfg.artifacts_root / art["rel_path"]
+            if kind == "save_ess" and art.get("frame") is not None:
                 meta = art.get("meta") or {}
                 cp_name = str(meta.get("checkpoint") or Path(art["rel_path"]).stem)
                 save_frames[cp_name] = int(art["frame"])
-        for art in full.get("artifacts", []):
-            if art.get("kind") == "state_log":
-                p = cfg.artifacts_root / art["rel_path"]
-                if p.is_file():
-                    samples = parse_retail_state_log(p)
-                    if samples:
-                        return samples, save_frames
+            elif kind == "state_log" and p.is_file() and not samples:
+                samples = parse_retail_state_log(p)
+            elif kind == "input_log" and p.is_file() and not face_checks:
+                face_checks = parse_retail_input_log(p)
+        if samples:
+            return samples, save_frames, face_checks
     fallback = cfg.golden_dir / scenario_name / "state.log"
+    fallback_in = cfg.golden_dir / scenario_name / "input.log"
     if fallback.is_file():
-        return parse_retail_state_log(fallback), {}
-    return [], {}
+        return (
+            parse_retail_state_log(fallback),
+            {},
+            parse_retail_input_log(fallback_in) if fallback_in.is_file() else [],
+        )
+    return [], {}, []
 
 
 def _load_retail_state_for_scenario(
@@ -214,35 +402,23 @@ def _load_retail_state_for_scenario(
     scenario_name: str,
 ) -> list[StateSample]:
     """Load Retail reference StateSamples for scenario timing/yaw alignment if captured."""
-    samples, _ = _load_retail_reference_for_scenario(cfg, db, scenario_name)
+    samples, _, _ = _load_retail_reference_for_scenario(cfg, db, scenario_name)
     return samples
 
 
 def extract_tier0_actions_from_retail_script(script_text: str) -> dict[str, Any]:
     """Translate a Retail stand-in input script into Tier-0 console commands & options."""
-    events: list[tuple[int, str, str]] = []
-    for raw in script_text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split(None, 2)
-        if len(parts) < 2:
-            continue
-        try:
-            fr = int(parts[0])
-        except ValueError:
-            continue
-        if fr <= 700:
-            continue
-        op = parts[1].lower()
-        arg = parts[2].strip() if len(parts) >= 3 else ""
-        events.append((fr, op, arg))
+    events = _parse_raw_script_events(script_text, min_frame=701)
+    console_indices, _ = _find_console_block_indices(events)
 
     wants_first_person = any(
         op == "key_down" and arg.lower() == "0x13" for _, op, arg in events
     )
+    face_events = [(fr, arg) for fr, op, arg in events if op == "face" and arg]
 
-    text_indices = [i for i, (_, op, _) in enumerate(events) if op == "text"]
+    text_indices = [
+        i for i, (_, op, _) in enumerate(events) if op == "text" and i in console_indices
+    ]
     console_commands: list[tuple[int, str]] = []
     popup_dismiss_frames: list[int] = []
     seen_dismiss: set[int] = set()
@@ -295,7 +471,31 @@ def extract_tier0_actions_from_retail_script(script_text: str) -> dict[str, Any]
         "console_commands": console_commands,
         "popup_dismiss_frames": popup_dismiss_frames,
         "wants_first_person": wants_first_person,
+        "face_events": face_events,
     }
+
+
+def _resolve_face_heading_deg(
+    face_fr: int,
+    retail_face_checks: list[FaceCheck] | None,
+    retail_state_samples: list[StateSample] | None,
+) -> float | None:
+    if retail_face_checks:
+        best_fc: FaceCheck | None = None
+        best_dist = 999
+        for fc in retail_face_checks:
+            if fc.ok == 1:
+                d = abs(int(fc.frame) - int(face_fr))
+                if d <= 5 and d < best_dist:
+                    best_dist = d
+                    best_fc = fc
+        if best_fc is not None:
+            return round(math.degrees(best_fc.yaw) % 360.0, 3)
+    if retail_state_samples:
+        for s in retail_state_samples:
+            if s.frame >= face_fr and s.mode == 1:
+                return round(math.degrees(s.rot[1]) % 360.0, 3)
+    return None
 
 
 def build_tier0_harness_overrides(
@@ -303,14 +503,23 @@ def build_tier0_harness_overrides(
     *,
     retail_state_samples: list[StateSample] | None = None,
     retail_save_frames: dict[str, int] | None = None,
+    retail_face_checks: list[FaceCheck] | None = None,
     script_text: str | None = None,
     render_latch_frames: int = 0,
     frame_sec: float = RETAIL_FRAME_SEC,
     heading_lead_sec: float = RETAIL_FRAME_SEC,
     save_checkpoints: list[dict[str, Any]] | None = None,
     parity_fps: int = 0,
+    harness_mode: str = "tier0",
+    shim_fps: int = 60,
 ) -> tuple[list[tuple[str, str, str]], dict[str, int]]:
-    """Map scenario shot_frames/exit_frame + optional Retail state into viblivion Tier-0 INI keys."""
+    """Map scenario shot_frames/exit_frame + optional Retail state into viblivion harness INI keys."""
+    if harness_mode not in VALID_HARNESS_MODES:
+        raise ValueError(f"Unsupported harness_mode: {harness_mode!r}")
+    is_shim = harness_mode == "shim"
+    if is_shim and (int(shim_fps) < 1 or int(shim_fps) > 1000):
+        raise ValueError(f"shim_fps must be 1..1000, got {shim_fps!r}")
+    fmt_t = _fmt_sec_floor if is_shim else _fmt_sec
     name = str(scenario["name"])
     anchor = int(scenario.get("world_anchor_frame") or 0)
     exit_frame = int(scenario.get("exit_frame") or 1800)
@@ -321,7 +530,19 @@ def build_tier0_harness_overrides(
     retail_world_start: int | None = None
     yaw_transitions: list[tuple[int, float]] = []
     if retail_state_samples:
-        unpaused_ws, unpaused_at = build_unpaused_frame_lookup(retail_state_samples)
+        if is_shim:
+            con_ivs: list[tuple[int, int]] = []
+            if script_text is not None:
+                _, con_ivs = _find_console_block_indices(
+                    _parse_raw_script_events(script_text, min_frame=701)
+                )
+            unpaused_ws, unpaused_at = build_shim_frame_lookup(
+                retail_state_samples,
+                console_intervals=con_ivs,
+                save_frames=retail_save_frames,
+            )
+        else:
+            unpaused_ws, unpaused_at = build_unpaused_frame_lookup(retail_state_samples)
         retail_world_start, yaw_transitions = _extract_yaw_transitions(
             retail_state_samples,
             render_latch_frames=render_latch_frames,
@@ -346,7 +567,7 @@ def build_tier0_harness_overrides(
     for fr in raw_shots:
         if exact_timing:
             raw_sec = max(0.25, _frame_to_sec(fr))
-            sec = _fmt_sec(max(prev_sec + 0.05, raw_sec))
+            sec = fmt_t(max(prev_sec + 0.05, raw_sec))
         else:
             raw_sec = max(0.5, _frame_to_sec(fr))
             sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
@@ -362,17 +583,17 @@ def build_tier0_harness_overrides(
     def _apply_pause_guard(src_fr: int, t_val: float) -> float:
         for sh_fr, sh_sec in shot_frame_times:
             if src_fr > sh_fr and t_val <= sh_sec + 0.005:
-                t_val = _fmt_sec(max(t_val, sh_sec + 0.02))
+                t_val = fmt_t(max(t_val, sh_sec + 0.02))
         return t_val
 
     cmd_items: list[tuple[float, str]] = []
     wants_first_person = False
-    if name == "s_look_around":
+    if name == "s_look_around" and not is_shim:
         if yaw_transitions:
             prev_t = 0.0
             for turn_fr, deg in yaw_transitions:
                 raw_t = max(0.05, _frame_to_sec(turn_fr) - heading_lead_sec)
-                turn_t = _fmt_sec(max(prev_t + 0.01, raw_t))
+                turn_t = fmt_t(max(prev_t + 0.01, raw_t))
                 prev_t = turn_t
                 cmd_items.append((turn_t, f"Heading {deg:.3f}"))
         else:
@@ -383,13 +604,22 @@ def build_tier0_harness_overrides(
                 cmd_items.append((turn_at, f"Heading {deg}"))
     elif script_text is not None:
         parsed_script = extract_tier0_actions_from_retail_script(script_text)
-        wants_first_person = bool(parsed_script["wants_first_person"])
+        wants_first_person = (not is_shim) and bool(parsed_script["wants_first_person"])
         for cmd_fr, cmd_str in parsed_script["console_commands"]:
-            t_cmd = _apply_pause_guard(int(cmd_fr), _fmt_sec(max(0.25, _frame_to_sec(int(cmd_fr)))))
+            t_cmd = _apply_pause_guard(int(cmd_fr), fmt_t(max(0.25, _frame_to_sec(int(cmd_fr)))))
             cmd_items.append((t_cmd, cmd_str))
         for dis_fr in parsed_script["popup_dismiss_frames"]:
-            t_dis = _apply_pause_guard(int(dis_fr), _fmt_sec(max(0.25, _frame_to_sec(int(dis_fr)))))
+            t_dis = _apply_pause_guard(int(dis_fr), fmt_t(max(0.25, _frame_to_sec(int(dis_fr)))))
             cmd_items.append((t_dis, "CloseMenus"))
+        for face_fr, _fid in parsed_script["face_events"]:
+            deg = _resolve_face_heading_deg(
+                int(face_fr), retail_face_checks, retail_state_samples
+            )
+            if deg is not None:
+                t_face = _apply_pause_guard(
+                    int(face_fr), fmt_t(max(0.25, _frame_to_sec(int(face_fr))))
+                )
+                cmd_items.append((t_face, f"Heading {deg:.3f}"))
     elif name == "s_fight":
         cmd_items.append((1.0, "tgm"))
         cmd_items.append((1.5, "player.placeatme 0006E912 1 90 0"))
@@ -399,26 +629,26 @@ def build_tier0_harness_overrides(
         if save_checkpoints is not None
         else [{"name": "qa_end", "frame": None, "kind": "end", "label": "End of scenario"}]
     )
-    next_end_sec = _fmt_sec(max(shot_secs[-1] + 0.50, _frame_to_sec(exit_frame)))
+    next_end_sec = fmt_t(max(shot_secs[-1] + 0.50, _frame_to_sec(exit_frame)))
     end_logged = False
     for cp in checkpoints:
         cp_name = str(cp["name"])
         raw_fr = cp.get("frame")
         if raw_fr is not None:
-            t_cp = _apply_pause_guard(int(raw_fr), _fmt_sec(max(0.25, _frame_to_sec(int(raw_fr)))))
+            t_cp = _apply_pause_guard(int(raw_fr), fmt_t(max(0.25, _frame_to_sec(int(raw_fr)))))
         elif retail_save_frames and cp_name in retail_save_frames:
-            t_cp = _fmt_sec(
+            t_cp = fmt_t(
                 max(
                     shot_secs[-1] + 0.25,
                     _frame_to_sec(int(retail_save_frames[cp_name])),
                 )
             )
-            next_end_sec = _fmt_sec(max(next_end_sec, t_cp + 0.50))
+            next_end_sec = fmt_t(max(next_end_sec, t_cp + 0.50))
         else:
             t_cp = next_end_sec
-            next_end_sec = _fmt_sec(t_cp + 0.50)
+            next_end_sec = fmt_t(t_cp + 0.50)
         if raw_fr is None and not end_logged:
-            cmd_items.append((_fmt_sec(max(0.25, t_cp - 0.10)), "LogPlayerStats"))
+            cmd_items.append((fmt_t(max(0.25, t_cp - 0.10)), "LogPlayerStats"))
             end_logged = True
         cmd_items.append((t_cp, f"save {cp_name}"))
 
@@ -427,9 +657,9 @@ def build_tier0_harness_overrides(
     last_t = 0.0
     max_cmd_t = 0.0
     for t_val, cmd_str in cmd_items:
-        t_clean = _fmt_sec(t_val)
+        t_clean = fmt_t(t_val)
         if sorted_cmds and t_clean <= last_t:
-            t_clean = _fmt_sec(last_t + 0.01)
+            t_clean = fmt_t(last_t + 0.01)
         last_t = t_clean
         max_cmd_t = max(max_cmd_t, t_clean)
         sorted_cmds.append(f"{t_clean:.6g}:{cmd_str}")
@@ -437,7 +667,7 @@ def build_tier0_harness_overrides(
     quit_after = max(shot_secs[-1] + 1.5, round(max(10.0, _frame_to_sec(exit_frame)), 2))
     if max_cmd_t > 0.0:
         quit_after = max(quit_after, round(max_cmd_t + 2.5, 3))
-    quit_after = min(max(shot_secs[-1] + 1.5, quit_after), 300.0)
+    quit_after = min(max(shot_secs[-1] + 1.5, quit_after), 600.0)
 
     overrides: list[tuple[str, str, str]] = [
         ("General", "sHarnessLoadSave", "weye"),
@@ -448,13 +678,13 @@ def build_tier0_harness_overrides(
         ("General", "bHarnessGodMode", "0"),
         ("General", "fHarnessGameHour", "-1"),
         ("General", "sHarnessShots", ",".join(f"{s:.6g}" for s in shot_secs)),
-        ("Display", "iMaxFPS", str(int(parity_fps))),
+        ("Display", "iMaxFPS", "0" if is_shim else str(int(parity_fps))),
     ]
     if sorted_cmds:
         overrides.append(("General", "sHarnessConsole", ";".join(sorted_cmds)))
     if wants_first_person:
         overrides.append(("General", "sHarnessPadScript", "key:13"))
-    if name == "s_walk":
+    if name == "s_walk" and not is_shim:
         overrides.append(("General", "fHarnessMoveSpeed", "180"))
 
     return overrides, shot_map
@@ -580,28 +810,50 @@ def run_viblivion_scenario(
     width: int = 640,
     height: int = 480,
     parity_fps: int = 0,
+    harness_mode: str = "tier0",
+    shim_fps: int = 60,
     ini_overrides: Any = None,
     validation_mode: str = "",
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """Run a confirmed scenario on 64-bit viblivion using Tier-0 FpsUnlock hooks."""
+    """Run a confirmed scenario on 64-bit viblivion using Tier-0 or Tier-2 SDL2 shim hooks."""
     scenario = db.get_scenario(scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
 
+    mode_norm = str(harness_mode or "tier0").strip().lower()
+    if mode_norm not in VALID_HARNESS_MODES:
+        raise ValueError(f"Unsupported harness_mode: {harness_mode!r}")
+    is_shim = mode_norm == "shim"
+    shim_fps_i = int(shim_fps)
+    if is_shim and (shim_fps_i < 1 or shim_fps_i > 1000):
+        raise ValueError(f"shim_fps must be 1..1000, got {shim_fps!r}")
+    if is_shim and not cfg.shim_dll.is_file():
+        raise FileNotFoundError(
+            f"SDL2 proxy shim DLL missing: {cfg.shim_dll}. "
+            "Build it with `python tools/vib_shim/build_shim.py`."
+        )
+
     user_overrides = normalize_ini_overrides(ini_overrides)
-    effective_parity_fps = int(parity_fps)
+    effective_parity_fps = 0 if is_shim else int(parity_fps)
     if effective_parity_fps < 0:
         raise ValueError(f"parity_fps must be >= 0, got {effective_parity_fps}")
-    for sec, key, val in user_overrides:
-        if (sec.lower(), key.lower()) == ("display", "imaxfps"):
-            try:
-                effective_parity_fps = int(val)
-            except ValueError as exc:
-                raise ValueError(f"Display:iMaxFPS must be an integer, got {val!r}") from exc
-            if effective_parity_fps < 0:
-                raise ValueError(f"Display:iMaxFPS must be >= 0, got {val!r}")
+    if is_shim:
+        user_overrides = [
+            (sec, key, val)
+            for sec, key, val in user_overrides
+            if (sec.lower(), key.lower()) != ("display", "imaxfps")
+        ]
+    else:
+        for sec, key, val in user_overrides:
+            if (sec.lower(), key.lower()) == ("display", "imaxfps"):
+                try:
+                    effective_parity_fps = int(val)
+                except ValueError as exc:
+                    raise ValueError(f"Display:iMaxFPS must be an integer, got {val!r}") from exc
+                if effective_parity_fps < 0:
+                    raise ValueError(f"Display:iMaxFPS must be >= 0, got {val!r}")
 
     build = _pick_viblivion_build(db, build_id)
     exe_src = Path(str(build["exe_path"]))
@@ -641,11 +893,19 @@ def run_viblivion_scenario(
             if src_sub.is_dir():
                 shutil.copytree(src_sub, sandbox_dir / sub_name, dirs_exist_ok=True)
 
+        if is_shim:
+            sdl_dst = sandbox_dir / "viblivion" / "SDL2.dll"
+            sdl_real_dst = sandbox_dir / "viblivion" / "SDL2_real.dll"
+            if not sdl_dst.is_file():
+                raise FileNotFoundError(f"Expected viblivion runtime SDL2.dll missing: {sdl_dst}")
+            sdl_dst.replace(sdl_real_dst)
+            shutil.copy2(cfg.shim_dll, sdl_dst)
+
         for name in ("Plugins.txt", "DLCList.txt"):
             shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
         shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
 
-        retail_samples, retail_save_frames = _load_retail_reference_for_scenario(
+        retail_samples, retail_save_frames, retail_face_checks = _load_retail_reference_for_scenario(
             cfg, db, scenario_name
         )
         script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
@@ -664,9 +924,12 @@ def run_viblivion_scenario(
             scenario,
             retail_state_samples=retail_samples,
             retail_save_frames=retail_save_frames,
+            retail_face_checks=retail_face_checks,
             script_text=script_txt,
             save_checkpoints=save_checkpoints,
             parity_fps=effective_parity_fps,
+            harness_mode=mode_norm,
+            shim_fps=shim_fps_i,
         )
         if user_overrides:
             overrides = [*overrides, *user_overrides]
@@ -680,10 +943,42 @@ def run_viblivion_scenario(
         )
         create_junction(sandbox_dir / "Data", cfg.game_dir / "Data")
 
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith("VK_RHI_")}
+        strip_prefixes = (
+            "VK_RHI_",
+            "VIBQA_SHIM_",
+            "VIBQA_INPUT_",
+            "VIBQA_ANCHOR_",
+            "VIBQA_EXIT_",
+            "VIBQA_RETAIL_WORLD_",
+        )
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(strip_prefixes)}
         env["TES4_USER_DIR"] = str(sandbox_dir)
         if validation_mode:
             env["VK_RHI_VALIDATION"] = validation_mode
+        if is_shim:
+            shim_script_path = sandbox_dir / "shim_input.txt"
+            if script_txt is not None:
+                shim_script_txt = extract_shim_script_from_retail_script(
+                    script_txt,
+                    world_anchor_frame=int(scenario.get("world_anchor_frame") or 750),
+                    retail_state_samples=retail_samples,
+                    retail_save_frames=retail_save_frames,
+                    shim_fps=shim_fps_i,
+                )
+            else:
+                shim_script_txt = "# empty shim input script\n"
+            shim_script_path.write_text(shim_script_txt, encoding="utf-8")
+            quit_str = next(
+                (v for s, k, v in overrides if s == "General" and k == "fHarnessQuitAfter"),
+                "300",
+            )
+            safety_exit_frames = int(math.ceil(float(quit_str) * shim_fps_i)) + 600
+            env["VIBQA_SHIM_ENABLED"] = "1"
+            env["VIBQA_SHIM_FPS"] = str(shim_fps_i)
+            env["VIBQA_ANCHOR_MODE"] = "world"
+            env["VIBQA_INPUT_SCRIPT"] = str(shim_script_path)
+            env["VIBQA_EXIT_FRAME"] = str(safety_exit_frames)
+            env["VIBQA_SHIM_LOG"] = str(sandbox_dir / "shim.log")
 
         expected_shots = len(shot_map)
         exit_frame = int(scenario["exit_frame"])
@@ -782,6 +1077,7 @@ def run_viblivion_scenario(
 
         log_specs = (
             ("Harness.log", "harness_log"),
+            ("shim.log", "shim_log"),
             ("FPSFrames.csv", "fps_frames"),
             ("FPSPhases.csv", "fps_phases"),
             ("RHI.log", "rhi_log"),
@@ -858,12 +1154,16 @@ def run_viblivion_scenario(
 
         parity_fps_i = int(effective_parity_fps)
         parity_profile = (
-            "60hz_parity"
-            if parity_fps_i == 60
+            f"shim_{shim_fps_i}hz"
+            if is_shim
             else (
-                "62hz_parity"
-                if parity_fps_i == 62
-                else ("unlocked" if parity_fps_i == 0 else f"{parity_fps_i}hz")
+                "60hz_parity"
+                if parity_fps_i == 60
+                else (
+                    "62hz_parity"
+                    if parity_fps_i == 62
+                    else ("unlocked" if parity_fps_i == 0 else f"{parity_fps_i}hz")
+                )
             )
         )
         summary: dict[str, Any] = {
@@ -874,9 +1174,11 @@ def run_viblivion_scenario(
             "shots_expected": expected_shots,
             "saves_captured": len(saves_captured),
             "save_checkpoints": saves_captured,
+            "harness_mode": mode_norm,
+            "shim_fps": shim_fps_i if is_shim else None,
             "parity_fps": parity_fps_i,
             "parity_profile": parity_profile,
-            "timing_mode": "unpaused_60hz",
+            "timing_mode": f"shim_virtual_{shim_fps_i}hz" if is_shim else "unpaused_60hz",
             "ini_overrides": ini_overrides_dict(user_overrides),
             "harness_overrides": {f"{s}:{k}": v for s, k, v in overrides},
             "perf": perf,

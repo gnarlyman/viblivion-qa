@@ -280,7 +280,23 @@ def run_doctor(cfg: AppConfig) -> dict[str, Any]:
         required=False,
     )
 
-    # 10. Web service port
+    # 10. Optional Tier-2 SDL2 proxy shim DLL
+    shim_ok = cfg.shim_dll.is_file()
+    shim_summary = (
+        f"{cfg.shim_dll} ({cfg.shim_dll.stat().st_size:,} bytes)"
+        if shim_ok
+        else f"Not built ({cfg.shim_dll})"
+    )
+    add(
+        "sdl2_proxy_shim",
+        "ok" if shim_ok else "warn",
+        shim_summary,
+        required=False,
+        detail={"path": str(cfg.shim_dll), "exists": shim_ok},
+        fix_hint="Run python tools/vib_shim/build_shim.py to build optional Tier-2 SDL2 proxy shim.",
+    )
+
+    # 11. Web service port
     listening = _port_listening(cfg.web_port)
     add(
         f"service_port_{cfg.web_port}",

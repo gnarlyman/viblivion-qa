@@ -143,6 +143,133 @@ def build_unpaused_frame_lookup(
     return world_start, _unpaused_at
 
 
+def build_shim_frame_lookup(
+    samples: list[StateSample],
+    console_intervals: list[tuple[int, int]] | None = None,
+    save_frames: dict[str, int] | None = None,
+) -> tuple[int | None, Callable[[int], int]]:
+    """Map Retail frames to 0-based Tier-2 shim frames, preserving interactive menu duration.
+
+    Excludes only:
+      1. Console typing spans (and any immediately trailing coc/moveto loading screen),
+      2. Injected Retail `save qa_*` console blocks, and
+      3. Cell-changing loading screens (where `cell_id` changes during `mode != 1`).
+    Interactive gameplay menus (`mode != 1` within the same cell, e.g. Inventory, Dialogue,
+    Persuasion, Barter, Lockpick, Wait) advance 1:1 alongside rendered shim frames.
+    """
+    if not samples:
+        return None, lambda _fr: 0
+    by_f: dict[int, StateSample] = {s.frame: s for s in samples}
+    ordered = [by_f[k] for k in sorted(by_f)]
+    world_start = next((s.frame for s in ordered if s.world_frame == 0), None)
+    if world_start is None:
+        world_start = next(
+            (s.frame for s in ordered if s.mode == 1 and _cell_populated(s.cell_id)),
+            None,
+        )
+    if world_start is None:
+        return None, lambda _fr: 0
+
+    non1_runs: list[tuple[int, int, list[int]]] = []
+    cur_start: int | None = None
+    cell_changes: list[int] = []
+    prev_pop = ""
+    for s in ordered:
+        if s.frame <= world_start:
+            if _cell_populated(s.cell_id):
+                prev_pop = s.cell_id
+            continue
+        is_pop = _cell_populated(s.cell_id)
+        if cur_start is None:
+            if s.mode != 1:
+                cur_start = s.frame
+                cell_changes = []
+                if is_pop and _cell_populated(prev_pop) and s.cell_id != prev_pop:
+                    cell_changes.append(s.frame)
+        else:
+            if is_pop and _cell_populated(prev_pop) and s.cell_id != prev_pop:
+                cell_changes.append(s.frame)
+            if s.mode == 1:
+                non1_runs.append((cur_start, s.frame, cell_changes))
+                cur_start = None
+                cell_changes = []
+        if is_pop:
+            prev_pop = s.cell_id
+    if cur_start is not None:
+        non1_runs.append((cur_start, ordered[-1].frame + 1, cell_changes))
+
+    con_ivs = list(console_intervals or [])
+    sv_vals = [int(v) for v in (save_frames or {}).values() if v is not None]
+    raw_excluded: list[tuple[int, int]] = []
+    for r_start, r_end, run_cell_changes in non1_runs:
+        for cs, ce in con_ivs:
+            if cs <= r_end + 2 and ce >= r_start - 2:
+                ex_s = r_start if (cs - r_start) <= 8 else max(r_start, cs)
+                has_later_cell_change = any(fc > ce for fc in run_cell_changes)
+                ex_e = (
+                    r_end
+                    if ((r_end - ce) <= 16 and not has_later_cell_change)
+                    else min(r_end, ce + 1)
+                )
+                if ex_e > ex_s:
+                    raw_excluded.append((ex_s, ex_e))
+
+        for sf in sv_vals:
+            if (r_start - 5) <= sf <= r_end:
+                if (r_end - r_start) <= 120 and sf <= (r_start + 15):
+                    ex_s, ex_e = r_start, r_end
+                else:
+                    ex_s = max(r_start, sf - 2)
+                    ex_e = min(r_end, sf + 68)
+                if ex_e > ex_s:
+                    raw_excluded.append((ex_s, ex_e))
+
+        for idx, fc in enumerate(run_cell_changes):
+            ld_s = r_start if (fc - r_start) <= 30 else fc
+            next_fc = run_cell_changes[idx + 1] if (idx + 1) < len(run_cell_changes) else r_end
+            if (r_end - fc) <= 160 and (idx + 1) == len(run_cell_changes):
+                ld_e = r_end
+            else:
+                ld_e = min(next_fc, fc + 120)
+            if ld_e > ld_s:
+                raw_excluded.append((ld_s, ld_e))
+
+    excluded_runs: list[tuple[int, int]] = []
+    for ex_rs, ex_re in sorted(raw_excluded):
+        if excluded_runs and ex_rs <= excluded_runs[-1][1]:
+            excluded_runs[-1] = (excluded_runs[-1][0], max(excluded_runs[-1][1], ex_re))
+        else:
+            excluded_runs.append((ex_rs, ex_re))
+
+    def _is_excluded(fr: int) -> bool:
+        return any(rs <= fr < re for rs, re in excluded_runs)
+
+    cum: dict[int, int] = {world_start: 0}
+    acc = 0
+    prev_f = world_start
+    prev_m = 1
+    for s in ordered:
+        if s.frame <= world_start:
+            continue
+        if prev_m == 1 or not _is_excluded(prev_f):
+            acc += s.frame - prev_f
+        cum[s.frame] = acc
+        prev_f, prev_m = s.frame, s.mode
+    keys = sorted(cum)
+
+    def _shim_at(fr: int) -> int:
+        if fr <= world_start:
+            return 0
+        if fr in cum:
+            return cum[fr]
+        pos = bisect_right(keys, fr) - 1
+        k = keys[max(0, pos)]
+        in_tail = by_f[k].mode == 1 or not _is_excluded(k)
+        return cum[k] + ((fr - k) if in_tail else 0)
+
+    return world_start, _shim_at
+
+
 def parse_retail_input_log(path: Path) -> list[FaceCheck]:
     """Parse FACE lines from stand-in dinput8 input.log."""
     if not path.is_file():

@@ -15,6 +15,7 @@ const liveState = {
   buildId: "",
   mode: "ab_smart",
   lock60Fps: false,
+  useShim: false,
   iniOverridesText: "",
   settingsOpen: false,
   advOpen: false,
@@ -231,10 +232,14 @@ export async function renderLive(root) {
             <option value="retail_only" ${liveState.mode === "retail_only" ? "selected" : ""}>Capture Retail 32-bit Golden Only</option>
           </select>
         </div>
-        <div class="field-col" style="align-self:end;">
+        <div class="field-col" style="align-self:end;display:flex;flex-direction:row;gap:8px;flex-wrap:wrap;">
           <label class="toggle-pill" title="Cap viblivion Display:iMaxFPS to 60 (unchecked = default unlocked FPS)">
-            <input id="live-lock60" type="checkbox" ${liveState.lock60Fps ? "checked" : ""} ${liveState.mode === "retail_only" ? "disabled" : ""}>
+            <input id="live-lock60" type="checkbox" ${liveState.lock60Fps ? "checked" : ""} ${liveState.mode === "retail_only" || liveState.useShim ? "disabled" : ""}>
             <span>Lock 60 FPS</span>
+          </label>
+          <label class="toggle-pill" title="Tier-2 SDL2 proxy shim: virtual fixed 60 Hz clock + raw input replay">
+            <input id="live-shim" type="checkbox" ${liveState.useShim ? "checked" : ""} ${liveState.mode === "retail_only" ? "disabled" : ""}>
+            <span>Shim 60Hz</span>
           </label>
         </div>
         <div class="field-col">
@@ -344,11 +349,25 @@ export async function renderLive(root) {
   });
   document.getElementById("live-mode")?.addEventListener("change", (e) => {
     liveState.mode = e.target.value;
+    const isRetail = liveState.mode === "retail_only";
     const cb = document.getElementById("live-lock60");
-    if (cb) cb.disabled = liveState.mode === "retail_only";
+    if (cb) cb.disabled = isRetail || liveState.useShim;
+    const cbShim = document.getElementById("live-shim");
+    if (cbShim) cbShim.disabled = isRetail;
   });
   document.getElementById("live-lock60")?.addEventListener("change", (e) => {
     liveState.lock60Fps = Boolean(e.target.checked);
+  });
+  document.getElementById("live-shim")?.addEventListener("change", (e) => {
+    liveState.useShim = Boolean(e.target.checked);
+    const cb = document.getElementById("live-lock60");
+    if (cb) {
+      if (liveState.useShim) {
+        liveState.lock60Fps = false;
+        cb.checked = false;
+      }
+      cb.disabled = liveState.mode === "retail_only" || liveState.useShim;
+    }
   });
   document.getElementById("live-ini-details")?.addEventListener("toggle", (e) => {
     liveState.settingsOpen = Boolean(e.currentTarget.open);
@@ -359,9 +378,15 @@ export async function renderLive(root) {
   });
   document.getElementById("live-ini-reset")?.addEventListener("click", () => {
     liveState.lock60Fps = false;
+    liveState.useShim = false;
     liveState.iniOverridesText = "";
     const cb = document.getElementById("live-lock60");
-    if (cb) cb.checked = false;
+    if (cb) {
+      cb.checked = false;
+      cb.disabled = liveState.mode === "retail_only";
+    }
+    const cbShim = document.getElementById("live-shim");
+    if (cbShim) cbShim.checked = false;
     const ta = document.getElementById("live-ini-text");
     if (ta) ta.value = "";
     syncLiveIniUi();
@@ -386,6 +411,7 @@ export async function renderLive(root) {
     const isRetailOnly = liveState.mode === "retail_only";
     const built = buildRunSettingsPayload({
       lock60: liveState.lock60Fps,
+      useShim: liveState.useShim,
       iniText: liveState.iniOverridesText,
       includeFps: !isRetailOnly,
     });
@@ -411,7 +437,7 @@ export async function renderLive(root) {
     }
     try {
       const res = await apiPost("/api/jobs", { kind, payload, priority: 75 });
-      showToast(`Queued live test #${res.job_id} (${kind}: ${scName}${built.patch.parity_fps === 60 ? " · 60 FPS" : ""})`, "ok");
+      showToast(`Queued live test #${res.job_id} (${kind}: ${scName}${built.patch.harness_mode === "shim" ? " · Shim 60Hz" : built.patch.parity_fps === 60 ? " · 60 FPS" : ""})`, "ok");
       renderLive(root);
     } finally {
       btn.disabled = false;

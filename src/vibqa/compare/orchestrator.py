@@ -495,7 +495,8 @@ def compare_runs(
         build_archive_sheet(sheet_inputs, sheet_p)
 
     # Track 2A: Continuous Semantic Game-State Track
-    is_unpaused_60hz = cand_summary.get("timing_mode") == "unpaused_60hz"
+    t_mode = str(cand_summary.get("timing_mode") or "")
+    is_unpaused_60hz = t_mode == "unpaused_60hz" or t_mode.startswith("shim_virtual_")
     harness_frame_sec = 1.0 / 60.0
     if not is_unpaused_60hz and base["engine_kind"] == "retail":
         fp_ver = base.get("summary", {}).get("oracle_fingerprint", {}).get("version", 0)

@@ -1703,6 +1703,7 @@ class Database:
                     ),
                     "parity_fps": int(cand.get("summary", {}).get("parity_fps", 0) or 0),
                     "parity_profile": parity_profile,
+                    "harness_mode": str(cand.get("summary", {}).get("harness_mode") or "tier0"),
                     "ini_overrides": dict(cand.get("summary", {}).get("ini_overrides") or {}),
                 },
             }
