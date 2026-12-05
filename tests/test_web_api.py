@@ -323,3 +323,19 @@ def test_comparisons_api_and_strict_compare_validation(tmp_path: Path) -> None:
     rec_res = client.post(f"/api/comparisons/{r_fresh}/{v_2}/recompute")
     assert rec_res.status_code == 200
     assert rec_res.json()["scorecard"]["headline_pct"] >= 0.0
+
+
+def test_compare_plugins_static_assets_present(tmp_path: Path) -> None:
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    js_res = client.get("/static/views/compare.js")
+    assert js_res.status_code == 200
+    assert "renderPluginsCoreRows" in js_res.text
+    assert "plugins-disclosure" in js_res.text
+
+    css_res = client.get("/static/styles.css")
+    assert css_res.status_code == 200
+    assert ".plugins-disclosure" in css_res.text
+    assert ".plugins-grid" in css_res.text

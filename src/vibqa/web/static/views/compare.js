@@ -673,11 +673,116 @@ function renderScorecardSectionHtml(cmp) {
     </section>`;
 }
 
+function formatCoreCheckValue(val) {
+  if (Array.isArray(val)) return val.join(", ");
+  if (val && typeof val === "object") return JSON.stringify(val);
+  return String(val);
+}
+
+function renderPluginsCoreRows(c) {
+  const refList = Array.isArray(c.ref) ? c.ref : [];
+  const candList = Array.isArray(c.cand) ? c.cand : [];
+  const refSet = new Set(refList);
+  const candSet = new Set(candList);
+  const missing = refList.filter((p) => !candSet.has(p));
+  const extra = candList.filter((p) => !refSet.has(p));
+  const maxLen = Math.max(refList.length, candList.length);
+  let slotDiffs = 0;
+  for (let i = 0; i < maxLen; i += 1) {
+    if (refList[i] !== candList[i]) slotDiffs += 1;
+  }
+
+  let deltaText;
+  if (c.passed) {
+    deltaText = "Count & order match";
+  } else if (missing.length === 0 && extra.length === 0 && refList.length === candList.length) {
+    deltaText = `Order differs (${slotDiffs} slot${slotDiffs === 1 ? "" : "s"})`;
+  } else {
+    const parts = [];
+    if (missing.length) parts.push(`-${missing.length} missing`);
+    if (extra.length) parts.push(`+${extra.length} extra`);
+    if (slotDiffs) parts.push(`${slotDiffs} slot(s) differ`);
+    deltaText = parts.join(", ") || "Differs";
+  }
+
+  let detailBodyHtml;
+  if (c.passed) {
+    const chips = refList
+      .map((p, idx) => {
+        const slotHex = idx.toString(16).toUpperCase().padStart(2, "0");
+        return `<span class="plugin-chip"><span class="muted">${slotHex}</span> ${esc(p)}</span>`;
+      })
+      .join("");
+    detailBodyHtml = chips
+      ? `<div class="plugins-grid">${chips}</div>`
+      : `<div class="muted" style="margin-top:6px;font-size:11.5px;">No active plugins recorded.</div>`;
+  } else {
+    const pills = [
+      ...missing.map((p) => `<span class="badge badge-fail">- ${esc(p)}</span>`),
+      ...extra.map((p) => `<span class="badge badge-warn">+ ${esc(p)}</span>`),
+    ].join("");
+    const pillsHtml = pills ? `<div class="plugins-diff-pills">${pills}</div>` : "";
+    const diffRows = [];
+    for (let i = 0; i < maxLen; i += 1) {
+      const rName = refList[i];
+      const cName = candList[i];
+      const slotHex = i.toString(16).toUpperCase().padStart(2, "0");
+      const same = rName === cName && rName !== undefined;
+      let stBadge;
+      if (same) {
+        stBadge = badge("pass", "MATCH");
+      } else if (rName === undefined) {
+        stBadge = badge("warn", "EXTRA");
+      } else if (cName === undefined) {
+        stBadge = badge("fail", "MISSING");
+      } else if (candSet.has(rName) || refSet.has(cName)) {
+        stBadge = badge("warn", "MOVED");
+      } else {
+        stBadge = badge("fail", "DIFF");
+      }
+      diffRows.push(`
+        <tr class="${same ? "" : "is-diff"}">
+          <td class="mono muted">${slotHex}</td>
+          <td class="mono">${rName !== undefined ? esc(rName) : `<span class="muted">—</span>`}</td>
+          <td class="mono">${cName !== undefined ? esc(cName) : `<span class="muted">—</span>`}</td>
+          <td>${stBadge}</td>
+        </tr>`);
+    }
+    detailBodyHtml = `
+      ${pillsHtml}
+      <table class="plugins-diff-table">
+        <thead><tr><th>#</th><th>Retail</th><th>viblivion</th><th>Status</th></tr></thead>
+        <tbody>${diffRows.join("")}</tbody>
+      </table>`;
+  }
+
+  const summaryText = c.passed
+    ? `Show load order (${refList.length} plugins — count & order match)`
+    : `Inspect plugin differences (${deltaText})`;
+
+  return `
+    <tr>
+      <td class="mono">${esc(c.name)}</td>
+      <td class="mono muted">${refList.length} plugins</td>
+      <td class="mono">${candList.length} plugins</td>
+      <td class="mono">${esc(deltaText)}</td>
+      <td>${badge(c.passed ? "pass" : "fail", c.passed ? "MATCH" : "DIFF")}</td>
+    </tr>
+    <tr class="plugins-detail-row">
+      <td colspan="5">
+        <details class="plugins-disclosure"${c.passed ? "" : " open"}>
+          <summary>${esc(summaryText)}</summary>
+          ${detailBodyHtml}
+        </details>
+      </td>
+    </tr>`;
+}
+
 function renderSaveComparisonsHtml(saveCmps) {
   if (!saveCmps || !saveCmps.length) {
     return `
       <div class="empty-state" style="padding:20px;">
-        No `.ess` save checkpoints captured in one or both runs yet (re-run the scenario to capture <code>qa_start.ess</code> / <code>qa_end.ess</code> and diff invisible memory state).
+        No \`.ess\` save checkpoints captured in one or both runs yet (re-run the scenario to capture <code>qa_start.ess</code> / <code>qa_end.ess</code> and diff invisible memory state).
       </div>`;
   }
 
@@ -700,16 +805,17 @@ function renderSaveComparisonsHtml(saveCmps) {
         .join(" · ");
 
       const coreRows = (sc.core_checks || [])
-        .map(
-          (c) => `
+        .map((c) => {
+          if (c.name === "plugins") return renderPluginsCoreRows(c);
+          return `
           <tr>
             <td class="mono">${esc(c.name)}</td>
-            <td class="mono muted">${esc(typeof c.ref === "object" ? JSON.stringify(c.ref) : String(c.ref))}</td>
-            <td class="mono">${esc(typeof c.cand === "object" ? JSON.stringify(c.cand) : String(c.cand))}</td>
+            <td class="mono muted wrap-cell">${esc(formatCoreCheckValue(c.ref))}</td>
+            <td class="mono wrap-cell">${esc(formatCoreCheckValue(c.cand))}</td>
             <td class="mono">${c.delta !== undefined ? esc(c.delta) : "—"}</td>
             <td>${badge(c.passed ? "pass" : "fail", c.passed ? "MATCH" : "DIFF")}</td>
-          </tr>`
-        )
+          </tr>`;
+        })
         .join("");
 
       const globalDiffRows = (gl.diffs || [])
