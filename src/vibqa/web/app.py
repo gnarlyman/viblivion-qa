@@ -5,18 +5,27 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from vibqa import __version__
-from vibqa.compare.orchestrator import compare_runs
+from vibqa.compare.orchestrator import (
+    compute_compare_cache_key,
+    get_cached_or_compare_runs,
+    refresh_report_classifications,
+)
 from vibqa.config import AppConfig
 from vibqa.db import (
     VALID_CLASSIFICATION_STATUSES,
@@ -24,7 +33,12 @@ from vibqa.db import (
     Database,
 )
 from vibqa.doctor import run_doctor
-from vibqa.sandbox import compute_retail_oracle_fingerprint
+from vibqa.sandbox import (
+    PINNED_FILES,
+    compute_retail_oracle_fingerprint,
+    ini_overrides_dict,
+    normalize_ini_overrides,
+)
 from vibqa.scenarios import load_scenario_index
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -67,18 +81,144 @@ def create_app(cfg: AppConfig) -> FastAPI:
     if entries:
         db.sync_scenarios_from_index(entries)
 
-    app = FastAPI(title="viblivion-qa", version=__version__)
-    app.state.cfg = cfg
-    app.state.db = db
+    oracle_fp_lock = threading.Lock()
+    oracle_fp_cache: dict[str, Any] = {"sig": None, "val": None}
+    cmp_cache_lock = threading.Lock()
+    cmp_mem_cache: OrderedDict[tuple[int, int], tuple[dict[str, Any], dict[str, Any]]] = OrderedDict()
+    art_cache_lock = threading.Lock()
+    art_path_cache: dict[str, Path] = {}
 
     def _expected_oracle_fp() -> dict[str, Any]:
-        return compute_retail_oracle_fingerprint(
+        sig_parts: list[tuple[str, int, int] | tuple[str, None, None]] = []
+        for rel in PINNED_FILES:
+            p = cfg.sandbox_config_dir.joinpath(*rel.split("/"))
+            try:
+                st = p.stat()
+                sig_parts.append((rel, st.st_mtime_ns, st.st_size))
+            except OSError:
+                sig_parts.append((rel, None, None))
+        sig = tuple(sig_parts)
+        with oracle_fp_lock:
+            if oracle_fp_cache["sig"] == sig and oracle_fp_cache["val"] is not None:
+                return dict(oracle_fp_cache["val"])
+        fp = compute_retail_oracle_fingerprint(
             cfg.sandbox_config_dir,
             width=640,
             height=480,
             ffdup=0,
             state_every=1,
         )
+        with oracle_fp_lock:
+            oracle_fp_cache["sig"] = sig
+            oracle_fp_cache["val"] = fp
+        return dict(fp)
+
+    def _store_cmp_mem(pair: tuple[int, int], key: dict[str, Any], report: dict[str, Any]) -> None:
+        with cmp_cache_lock:
+            cmp_mem_cache[pair] = (key, report)
+            cmp_mem_cache.move_to_end(pair)
+            while len(cmp_mem_cache) > 48:
+                cmp_mem_cache.popitem(last=False)
+
+    def _resolve_artifact_path(sha256: str) -> Path:
+        low = sha256.lower()
+        if not SHA256_RE.fullmatch(low):
+            raise HTTPException(status_code=400, detail="Invalid artifact sha256")
+        with art_cache_lock:
+            cached_path = art_path_cache.get(low)
+        if cached_path is not None and cached_path.is_file():
+            return cached_path
+
+        art = db.get_artifact_by_sha(low)
+        if art is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+
+        root_resolved = cfg.artifacts_root.resolve()
+        file_resolved = (root_resolved / art["rel_path"]).resolve()
+        try:
+            file_resolved.relative_to(root_resolved)
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail="Artifact path outside artifacts_root") from exc
+        if not file_resolved.is_file():
+            raise HTTPException(status_code=404, detail="Artifact file missing on disk")
+
+        with art_cache_lock:
+            if len(art_path_cache) > 2048:
+                art_path_cache.clear()
+            art_path_cache[low] = file_resolved
+        return file_resolved
+
+    def _ensure_thumb(sha256: str, src_path: Path) -> Path:
+        low = sha256.lower()
+        thumb_dir = cfg.artifacts_dir / "_thumbs"
+        thumb_path = thumb_dir / f"{low}.jpg"
+        if thumb_path.is_file():
+            return thumb_path
+        thumb_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path = thumb_dir / f"{low}.{threading.get_ident()}.tmp.jpg"
+        with Image.open(src_path) as im:
+            rgb = im.convert("RGB")
+            rgb.thumbnail((240, 180), Image.Resampling.LANCZOS)
+            rgb.save(tmp_path, format="JPEG", quality=84, optimize=True)
+        tmp_path.replace(thumb_path)
+        return thumb_path
+
+    warmup_stop = threading.Event()
+    warmup_thread: threading.Thread | None = None
+
+    def _warmup_worker(pairs: list[tuple[int, int]]) -> None:
+        for base_id, cand_id in pairs:
+            if warmup_stop.is_set():
+                return
+            try:
+                report, key = get_cached_or_compare_runs(
+                    cfg, db, base_id, cand_id, persist_observations=False
+                )
+                _store_cmp_mem((base_id, cand_id), key, report)
+                for s in report.get("shots", []):
+                    if warmup_stop.is_set():
+                        return
+                    for k in ("cand_sha256", "ref_sha256"):
+                        sha = s.get(k)
+                        if sha and SHA256_RE.fullmatch(str(sha).lower()):
+                            try:
+                                src = _resolve_artifact_path(str(sha))
+                                _ensure_thumb(str(sha), src)
+                            except Exception:
+                                pass
+            except Exception:
+                continue
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        nonlocal warmup_thread
+        try:
+            cmps = db.list_comparisons(limit=40)["comparisons"]
+            # Warm latest-per-scenario pairs first, then remaining historical pairs
+            ordered = sorted(cmps, key=lambda c: (0 if c.get("is_latest_for_scenario") else 1))
+            pairs = [
+                (int(c["retail_run_id"]), int(c["viblivion_run_id"]))
+                for c in ordered
+                if not c.get("undiffed")
+            ]
+            if pairs:
+                warmup_thread = threading.Thread(
+                    target=_warmup_worker, args=(pairs,), name="vibqa-cmp-warmup", daemon=True
+                )
+                warmup_thread.start()
+        except Exception:
+            pass
+        try:
+            yield
+        finally:
+            warmup_stop.set()
+            if warmup_thread is not None and warmup_thread.is_alive():
+                warmup_thread.join(timeout=1.5)
+
+    app = FastAPI(title="viblivion-qa", version=__version__, lifespan=_lifespan)
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.state.cfg = cfg
+    app.state.db = db
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
@@ -231,6 +371,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
         scenario: str | None = None,
         limit: int = Query(default=100, ge=1, le=500),
         include_observations: bool = False,
+        include_scenarios: bool = False,
         include_baseline: int | None = None,
         include_candidate: int | None = None,
     ) -> dict[str, Any]:
@@ -245,6 +386,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             expected_oracle_fp=_expected_oracle_fp(),
             include_observations=include_observations,
             include_pair=pair,
+            include_scenarios=include_scenarios,
         )
 
     @app.get("/api/compare")
@@ -267,15 +409,25 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     "candidate (right) for the same scenario."
                 ),
             )
+        pair = (baseline_run_id, candidate_run_id)
+        expected_key = compute_compare_cache_key(cfg, base, cand)
+        with cmp_cache_lock:
+            mem_hit = cmp_mem_cache.get(pair)
+            if mem_hit is not None and mem_hit[0] == expected_key:
+                cmp_mem_cache.move_to_end(pair)
+                return refresh_report_classifications(db, mem_hit[1])
+
         try:
-            return await run_in_threadpool(
-                compare_runs,
+            report, fresh_key = await run_in_threadpool(
+                get_cached_or_compare_runs,
                 cfg,
                 db,
                 baseline_run_id,
                 candidate_run_id,
                 persist_observations=False,
             )
+            _store_cmp_mem(pair, fresh_key, report)
+            return report
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -299,14 +451,17 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     "for the same scenario."
                 ),
             )
-        return await run_in_threadpool(
-            compare_runs,
+        report, fresh_key = await run_in_threadpool(
+            get_cached_or_compare_runs,
             cfg,
             db,
             baseline_run_id,
             candidate_run_id,
+            force_recompute=True,
             persist_observations=True,
         )
+        _store_cmp_mem((baseline_run_id, candidate_run_id), fresh_key, report)
+        return report
 
     @app.get("/api/ledger")
     def api_ledger(status: str | None = None, scenario: str | None = None) -> dict[str, Any]:
@@ -346,11 +501,38 @@ def create_app(cfg: AppConfig) -> FastAPI:
     def api_enqueue_job(body: EnqueueJobRequest) -> dict[str, Any]:
         if body.kind not in VALID_JOB_KINDS:
             raise HTTPException(status_code=422, detail=f"Unsupported job kind: {body.kind}")
+        payload = dict(body.payload or {})
         if body.kind in ("retail_capture", "viblivion_run", "scenario_ab_test"):
-            sc_name = str(body.payload.get("scenario", ""))
+            sc_name = str(payload.get("scenario", ""))
             if not db.get_scenario(sc_name):
                 raise HTTPException(status_code=404, detail=f"Scenario not found: {sc_name}")
-        job_id = db.enqueue_job(body.kind, body.payload, priority=body.priority)
+
+        if "parity_fps" in payload and payload["parity_fps"] is not None:
+            raw_fps = payload["parity_fps"]
+            if isinstance(raw_fps, bool):
+                raise HTTPException(status_code=422, detail="parity_fps must be an integer 0..1000")
+            try:
+                fps_val = int(raw_fps)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid parity_fps: {raw_fps!r}") from exc
+            if fps_val < 0 or fps_val > 1000:
+                raise HTTPException(status_code=422, detail=f"parity_fps must be 0..1000, got {fps_val}")
+            if fps_val == 0:
+                payload.pop("parity_fps", None)
+            else:
+                payload["parity_fps"] = fps_val
+
+        if "ini_overrides" in payload:
+            try:
+                norm_ov = normalize_ini_overrides(payload["ini_overrides"])
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            if norm_ov:
+                payload["ini_overrides"] = ini_overrides_dict(norm_ov)
+            else:
+                payload.pop("ini_overrides", None)
+
+        job_id = db.enqueue_job(body.kind, payload, priority=body.priority)
         return {"job_id": job_id, "status": "queued"}
 
     @app.post("/api/jobs/{job_id}/cancel")
@@ -398,24 +580,25 @@ def create_app(cfg: AppConfig) -> FastAPI:
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    @app.get("/api/artifacts/{sha256}/thumb")
+    async def api_artifact_thumb(sha256: str) -> FileResponse:
+        file_resolved = _resolve_artifact_path(sha256)
+        try:
+            thumb_path = await run_in_threadpool(_ensure_thumb, sha256, file_resolved)
+            return FileResponse(
+                thumb_path,
+                media_type="image/jpeg",
+                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+            )
+        except Exception:
+            return FileResponse(
+                file_resolved,
+                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+            )
+
     @app.get("/api/artifacts/{sha256}")
     def api_artifact(sha256: str) -> FileResponse:
-        low = sha256.lower()
-        if not SHA256_RE.fullmatch(low):
-            raise HTTPException(status_code=400, detail="Invalid artifact sha256")
-        art = db.get_artifact_by_sha(low)
-        if art is None:
-            raise HTTPException(status_code=404, detail="Artifact not found")
-
-        root_resolved = cfg.artifacts_root.resolve()
-        file_resolved = (root_resolved / art["rel_path"]).resolve()
-        try:
-            file_resolved.relative_to(root_resolved)
-        except ValueError as exc:
-            raise HTTPException(status_code=403, detail="Artifact path outside artifacts_root") from exc
-        if not file_resolved.is_file():
-            raise HTTPException(status_code=404, detail="Artifact file missing on disk")
-
+        file_resolved = _resolve_artifact_path(sha256)
         return FileResponse(
             file_resolved,
             headers={"Cache-Control": "public, max-age=31536000, immutable"},

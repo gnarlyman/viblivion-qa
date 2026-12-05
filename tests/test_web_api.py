@@ -339,3 +339,134 @@ def test_compare_plugins_static_assets_present(tmp_path: Path) -> None:
     assert css_res.status_code == 200
     assert ".plugins-disclosure" in css_res.text
     assert ".plugins-grid" in css_res.text
+    assert ".cmp-layout" in css_res.text
+
+
+def test_compare_cache_live_classification_and_thumbs(tmp_path: Path) -> None:
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+    db = app.state.db
+
+    r_bid = db.create_build(engine_kind="retail", label="retail-1.2.0416")
+    v_bid = db.create_build(engine_kind="viblivion", label="release-v0.0.2", branch="v0.0.2")
+    r_run = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name="s_look_around")
+    v_run = db.create_run(build_id=v_bid, engine_kind="viblivion", scenario_name="s_look_around")
+
+    arr_a = np.zeros((32, 32, 3), dtype=np.uint8)
+    arr_b = np.full((32, 32, 3), 120, dtype=np.uint8)
+    p_a = cfg.artifacts_dir / "ret_f805.png"
+    p_b = cfg.artifacts_dir / "vib_f805.png"
+    sha_a, w_a, h_a = save_opaque_png(arr_a, p_a)
+    sha_b, w_b, h_b = save_opaque_png(arr_b, p_b)
+    db.add_artifact(
+        run_id=r_run,
+        kind="shot_png",
+        frame=805,
+        rel_path=str(p_a.relative_to(cfg.artifacts_root)),
+        sha256=sha_a,
+        width=w_a,
+        height=h_a,
+    )
+    db.add_artifact(
+        run_id=v_run,
+        kind="shot_png",
+        frame=805,
+        rel_path=str(p_b.relative_to(cfg.artifacts_root)),
+        sha256=sha_b,
+        width=w_b,
+        height=h_b,
+    )
+    db.finish_run(r_run, status="ok", frames_run=1728)
+    db.finish_run(v_run, status="ok", frames_run=1728)
+
+    # Thumbnail endpoint generates and caches a compact JPEG
+    th_res = client.get(f"/api/artifacts/{sha_a}/thumb")
+    assert th_res.status_code == 200
+    assert th_res.headers["content-type"] == "image/jpeg"
+    assert len(th_res.content) > 50
+
+    # include_scenarios=true bundles all 50 scenarios in one round-trip
+    cmps_sc = client.get("/api/comparisons?include_scenarios=true").json()
+    assert len(cmps_sc["scenarios"]) == 50
+    assert cmps_sc["comparisons"][0]["scenario_intent"] != ""
+
+    # First /api/compare computes & caches; shot differs -> NEW_DIFF
+    c1 = client.get(f"/api/compare?baseline_run_id={r_run}&candidate_run_id={v_run}").json()
+    assert c1["shots"][0]["effective_status"] == "NEW_DIFF"
+    sig_id = c1["shots"][0]["signature_id"]
+    cache_file = cfg.artifacts_dir / f"cmp_{r_run}_{v_run}" / "compare_report_cache.json"
+    assert cache_file.is_file()
+
+    # Classify signature -> cached /api/compare reflects INTENTIONAL immediately without recompute
+    cl = client.post(
+        f"/api/ledger/{sig_id}/classify",
+        json={"status": "INTENTIONAL", "note": "audited test diff"},
+    )
+    assert cl.status_code == 200
+
+    c2 = client.get(f"/api/compare?baseline_run_id={r_run}&candidate_run_id={v_run}").json()
+    assert c2["shots"][0]["effective_status"] == "INTENTIONAL"
+    assert c2["shots"][0]["classification_note"] == "audited test diff"
+
+
+def test_job_settings_validation_and_ui_controls(tmp_path: Path) -> None:
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    # Defaults omit parity_fps and ini_overrides cleanly
+    r_def = client.post(
+        "/api/jobs",
+        json={
+            "kind": "scenario_ab_test",
+            "payload": {"scenario": "s_look_around", "parity_fps": 0, "ini_overrides": ""},
+        },
+    )
+    assert r_def.status_code == 200
+    jobs = client.get("/api/jobs").json()["jobs"]
+    assert "parity_fps" not in jobs[0]["payload"]
+    assert "ini_overrides" not in jobs[0]["payload"]
+
+    # Valid 60 FPS lock + INI overrides normalize cleanly
+    r_ok = client.post(
+        "/api/jobs",
+        json={
+            "kind": "scenario_ab_test",
+            "payload": {
+                "scenario": "s_look_around",
+                "parity_fps": 60,
+                "ini_overrides": "BlurShaderHDR:bDoHighDynamicRange=0",
+            },
+        },
+    )
+    assert r_ok.status_code == 200
+    jobs = client.get("/api/jobs").json()["jobs"]
+    assert jobs[0]["payload"]["parity_fps"] == 60
+    assert jobs[0]["payload"]["ini_overrides"] == {"BlurShaderHDR:bDoHighDynamicRange": "0"}
+
+    # Invalid parity_fps or forbidden/malformed ini_overrides return HTTP 422
+    for bad_payload in (
+        {"scenario": "s_look_around", "parity_fps": -1},
+        {"scenario": "s_look_around", "parity_fps": 5000},
+        {"scenario": "s_look_around", "parity_fps": True},
+        {"scenario": "s_look_around", "ini_overrides": "General:bUseMyGamesDirectory=1"},
+        {"scenario": "s_look_around", "ini_overrides": "NotAnIniLine"},
+    ):
+        bad = client.post(
+            "/api/jobs",
+            json={"kind": "scenario_ab_test", "payload": bad_payload},
+        )
+        assert bad.status_code == 422
+
+    # Static UI assets include Lock 60 FPS and INI override controls
+    api_js = client.get("/static/api.js").text
+    sc_js = client.get("/static/views/scenarios.js").text
+    live_js = client.get("/static/views/live.js").text
+    cmp_js = client.get("/static/views/compare.js").text
+    css = client.get("/static/styles.css").text
+    assert "buildRunSettingsPayload" in api_js
+    assert "sc-lock60" in sc_js and "sc-ini-text" in sc_js
+    assert "live-lock60" in live_js and "live-ini-text" in live_js
+    assert "cmp-lock60" in cmp_js and "cmp-unrun-lock60" in cmp_js
+    assert ".toggle-pill" in css and ".ini-override-panel" in css

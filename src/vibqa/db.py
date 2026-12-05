@@ -741,6 +741,32 @@ class Database:
         rows = self.list_ledger(signature_id=signature_id)
         return rows[0]
 
+    def get_classifications_map(self, signature_ids: list[int] | set[int]) -> dict[int, dict[str, Any]]:
+        """Fetch current classification rows for a batch of signature IDs in one query."""
+        ids = sorted({int(x) for x in signature_ids if x is not None})
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT signature_id, status, max_delta, note, pr_url, updated_at
+                FROM classifications
+                WHERE signature_id IN ({placeholders})
+                """,
+                tuple(ids),
+            ).fetchall()
+        return {
+            int(r["signature_id"]): {
+                "status": str(r["status"]),
+                "max_delta": float(r["max_delta"]) if r["max_delta"] is not None else None,
+                "note": str(r["note"] or ""),
+                "pr_url": str(r["pr_url"] or ""),
+                "updated_at": str(r["updated_at"] or ""),
+            }
+            for r in rows
+        }
+
     def evaluate_observation(
         self,
         signature_id: int,
@@ -1235,6 +1261,7 @@ class Database:
         expected_oracle_fp: dict[str, Any] | None = None,
         include_observations: bool = False,
         include_pair: tuple[int, int] | None = None,
+        include_scenarios: bool = False,
     ) -> dict[str, Any]:
         """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs."""
         builds = self.list_builds(limit=500)
@@ -1243,7 +1270,8 @@ class Database:
             (b for b in builds if b["engine_kind"] == "viblivion" and b["status"] == "ready"),
             None,
         )
-        scenarios_by_name = {s["name"]: s for s in self.list_scenarios()}
+        scenarios_list = self.list_scenarios()
+        scenarios_by_name = {s["name"]: s for s in scenarios_list}
         worker_status = self.get_worker_status()
         active_runs = self.active_runs()
 
@@ -1624,6 +1652,8 @@ class Database:
                 "id": f"{base_id}_{cand_id}",
                 "scenario_name": sc,
                 "subsystem": sc_row["subsystem"] if sc_row else "",
+                "scenario_intent": sc_row["intent"] if sc_row else "",
+                "scenario_status": sc_row["status"] if sc_row else "confirmed",
                 "retail_run_id": base_id,
                 "viblivion_run_id": cand_id,
                 "compared_at": compared_at,
@@ -1671,6 +1701,9 @@ class Database:
                     "shots_captured": shot_counts.get(
                         cand_id, int(cand.get("summary", {}).get("shots_captured", 0) or 0)
                     ),
+                    "parity_fps": int(cand.get("summary", {}).get("parity_fps", 0) or 0),
+                    "parity_profile": parity_profile,
+                    "ini_overrides": dict(cand.get("summary", {}).get("ini_overrides") or {}),
                 },
             }
             if include_observations:
@@ -1733,4 +1766,11 @@ class Database:
                 if extra is not None:
                     comparisons.append(extra)
 
-        return {"running": running_items, "comparisons": comparisons, "worker": worker_status}
+        result: dict[str, Any] = {
+            "running": running_items,
+            "comparisons": comparisons,
+            "worker": worker_status,
+        }
+        if include_scenarios:
+            result["scenarios"] = scenarios_list
+        return result

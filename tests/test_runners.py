@@ -434,3 +434,114 @@ def test_web_api_viblivion_run_job_and_active(tmp_path: Path) -> None:
     assert "active_runs" in body
     assert len(body["jobs"]) == 1
     assert body["jobs"][0]["kind"] == "viblivion_run"
+
+
+def test_worker_forwards_parity_fps_and_ini_overrides(tmp_path: Path, monkeypatch) -> None:
+    shutil.copytree(DEFAULT_REPO_ROOT / "sandbox_config", tmp_path / "sandbox_config")
+    shutil.copytree(DEFAULT_REPO_ROOT / "scenarios", tmp_path / "scenarios")
+    cfg = AppConfig(
+        repo_root=tmp_path,
+        viblivion_repo=DEFAULT_REPO_ROOT,
+        oblivion_host_repo=DEFAULT_REPO_ROOT,
+        game_dir=tmp_path / "MissingGame",
+        retail_exe=tmp_path / "FakeRetail.exe",
+        standins_dir=tmp_path / "FakeStandins",
+        artifacts_root=tmp_path / "qa_data",
+    )
+    cfg.ensure_runtime_dirs()
+    db = Database(cfg.db_path)
+    db.init_schema()
+    db.sync_scenarios_from_index(
+        [
+            {
+                "name": "s_look_around",
+                "subsystem": "World & Cells",
+                "intent": "Turn full circle",
+                "status": "confirmed",
+                "exit_frame": 1728,
+                "shot_frames": [805],
+                "world_anchor_frame": 750,
+                "owner_note": "",
+                "source_sha256": "abc",
+            }
+        ]
+    )
+
+    r_build = db.create_build(engine_kind="retail", label="retail-1.2.0416")
+    v_build = db.create_build(engine_kind="viblivion", label="v0.0.2")
+    # Default fresh retail golden already exists
+    default_rid = db.create_run(build_id=r_build, engine_kind="retail", scenario_name="s_look_around")
+    db.finish_run(
+        default_rid,
+        status="ok",
+        summary={"oracle_fingerprint": compute_retail_oracle_fingerprint(cfg.sandbox_config_dir)},
+    )
+
+    recorded: list[tuple[str, dict[str, object]]] = []
+
+    def _fake_retail(cfg_arg, db_arg, sc_name, **kwargs):
+        recorded.append(("retail", dict(kwargs)))
+        rid = db_arg.create_run(build_id=r_build, engine_kind="retail", scenario_name=sc_name)
+        db_arg.finish_run(
+            rid,
+            status="ok",
+            summary={
+                "oracle_fingerprint": compute_retail_oracle_fingerprint(
+                    cfg_arg.sandbox_config_dir, ini_overrides=kwargs.get("ini_overrides")
+                )
+            },
+        )
+        return db_arg.get_run(rid)
+
+    def _fake_vib(cfg_arg, db_arg, sc_name, **kwargs):
+        recorded.append(("viblivion", dict(kwargs)))
+        vid = db_arg.create_run(build_id=v_build, engine_kind="viblivion", scenario_name=sc_name)
+        db_arg.finish_run(vid, status="ok", summary={"parity_fps": kwargs.get("parity_fps", 0)})
+        return db_arg.get_run(vid)
+
+    def _fake_cmp(cfg_arg, db_arg, base_id, cand_id, **kwargs):
+        recorded.append(("compare", {"base_id": base_id, "cand_id": cand_id}))
+        return {
+            "baseline_run": {"id": base_id},
+            "candidate_run": {"id": cand_id, "scenario_name": "s_look_around"},
+        }
+
+    import vibqa.worker as worker_mod
+
+    monkeypatch.setattr(worker_mod, "run_retail_capture", _fake_retail)
+    monkeypatch.setattr(worker_mod, "run_viblivion_scenario", _fake_vib)
+    monkeypatch.setattr(worker_mod, "compare_runs", _fake_cmp)
+
+    # 1. Toggling parity_fps=60 alone reuses default Retail golden and passes parity_fps=60 to viblivion
+    db.enqueue_job(
+        "scenario_ab_test",
+        {"scenario": "s_look_around", "build_id": v_build, "parity_fps": 60},
+    )
+    j1 = db.claim_next_job(1)
+    assert j1 is not None
+    execute_job(cfg, db, j1)
+    assert [c[0] for c in recorded] == ["viblivion", "compare"]
+    assert recorded[0][1]["parity_fps"] == 60
+    assert recorded[1][1]["base_id"] == default_rid
+
+    # 2. Adding a shared INI override triggers a matching Retail capture with only Retail-applicable keys
+    recorded.clear()
+    db.enqueue_job(
+        "scenario_ab_test",
+        {
+            "scenario": "s_look_around",
+            "build_id": v_build,
+            "parity_fps": 60,
+            "ini_overrides": {"BlurShaderHDR:bDoHighDynamicRange": "0", "Display:iMaxFPS": "60"},
+        },
+    )
+    j2 = db.claim_next_job(1)
+    assert j2 is not None
+    execute_job(cfg, db, j2)
+    assert [c[0] for c in recorded] == ["retail", "viblivion", "compare"]
+    assert recorded[0][1]["ini_overrides"] == [("BlurShaderHDR", "bDoHighDynamicRange", "0")]
+    assert recorded[1][1]["parity_fps"] == 60
+    assert recorded[1][1]["ini_overrides"] == [
+        ("BlurShaderHDR", "bDoHighDynamicRange", "0"),
+        ("Display", "iMaxFPS", "60"),
+    ]

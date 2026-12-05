@@ -32,13 +32,46 @@ export async function apiPost(url, body = {}) {
   return res.json();
 }
 
+const HUMAN_LABELS = {
+  CLEAN_MATCH: "Clean Match",
+  NEAR_MATCH: "Near Match",
+  PARTIAL_MATCH: "Partial Match",
+  DIVERGED: "Diverged",
+  "STATE/SYSTEM FAILURE": "System / State Fail",
+  LOCALIZED_DIFF: "Localized Diff",
+  TIMING_DRIFT: "Timing Drift",
+  VISUAL_REGRESSION: "Visual Regression",
+  MATCH: "Match",
+  INTENTIONAL: "Intentional",
+  KNOWN_BUG: "Known Bug",
+  NEW_DIFF: "Needs Review",
+  REGRESSION: "Regression",
+  UNDIFFED: "Pending Diff",
+  LEGACY: "Legacy Diff",
+  confirmed: "Confirmed",
+  unconfirmed: "Unconfirmed",
+  needs_work: "Needs Work",
+  invalid: "Invalid",
+};
+
+export function humanizeStatus(status) {
+  if (!status) return "—";
+  const s = String(status);
+  return HUMAN_LABELS[s] || s.replaceAll("_", " ");
+}
+
 export function badge(status, label = null) {
   const norm = String(status || "muted")
     .toLowerCase()
     .replaceAll("/", "_")
     .replaceAll(" ", "_");
-  const text = label || String(status || "—");
+  const text = label !== null && label !== undefined ? String(label) : humanizeStatus(status);
   return `<span class="badge badge-${esc(norm)}">${esc(text)}</span>`;
+}
+
+export function thumbUrl(sha) {
+  if (!sha) return "";
+  return `/api/artifacts/${ encodeURIComponent(sha) }/thumb`;
 }
 
 export function fmtPct(val, digits = 1) {
@@ -60,6 +93,22 @@ export function fmtTime(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return esc(iso);
   return d.toLocaleString();
+}
+
+export function fmtRelative(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return esc(iso);
+  const diffSec = Math.round((Date.now() - d.getTime()) / 1000);
+  if (diffSec < 10) return "just now";
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 14) return `${diffDay}d ago`;
+  return d.toLocaleDateString();
 }
 
 export function workerBadge(worker) {
@@ -125,6 +174,21 @@ export function setHash(tab, paramsObj = null) {
   location.hash = q ? `#${tab}?${q}` : `#${tab}`;
 }
 
+export function replaceHashQuiet(tab, paramsObj = null) {
+  let next = `#${tab}`;
+  if (paramsObj) {
+    const sp = new URLSearchParams();
+    for (const [k, v] of Object.entries(paramsObj)) {
+      if (v !== null && v !== undefined && v !== "") sp.set(k, String(v));
+    }
+    const q = sp.toString();
+    if (q) next = `#${tab}?${q}`;
+  }
+  if (location.hash !== next) {
+    history.replaceState(null, "", next);
+  }
+}
+
 export function startSse(onEvent, onStatus) {
   let es = null;
   let retryMs = 1000;
@@ -173,4 +237,60 @@ export function startSse(onEvent, onStatus) {
     closed = true;
     if (es) es.close();
   };
+}
+
+export function parseIniOverridesText(text) {
+  const raw = String(text || "");
+  if (!raw.trim()) {
+    return { overrides: {}, count: 0, error: null };
+  }
+  const byKey = new Map();
+  const lines = raw.split(/\r?\n/);
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx].trim();
+    if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+    const eqPos = line.indexOf("=");
+    if (eqPos <= 0) {
+      return { overrides: {}, count: 0, error: `Line ${idx + 1}: expected Section:Key=Value` };
+    }
+    const lhs = line.slice(0, eqPos).trim();
+    const val = line.slice(eqPos + 1).trim();
+    const colonPos = lhs.indexOf(":");
+    if (colonPos <= 0 || colonPos === lhs.length - 1) {
+      return { overrides: {}, count: 0, error: `Line ${idx + 1}: expected Section:Key=Value` };
+    }
+    const sec = lhs.slice(0, colonPos).trim();
+    const key = lhs.slice(colonPos + 1).trim();
+    if (!sec || !key || sec.includes("[") || sec.includes("]") || key.includes(":")) {
+      return { overrides: {}, count: 0, error: `Line ${idx + 1}: malformed section/key` };
+    }
+    if (sec.toLowerCase() === "general" && key.toLowerCase() === "busemygamesdirectory") {
+      return {
+        overrides: {},
+        count: 0,
+        error: `Line ${idx + 1}: General:bUseMyGamesDirectory is not allowed`,
+      };
+    }
+    byKey.set(`${sec.toLowerCase()}:${key.toLowerCase()}`, [`${sec}:${key}`, val]);
+  }
+  const overrides = {};
+  for (const [k, v] of byKey.values()) {
+    overrides[k] = v;
+  }
+  return { overrides, count: Object.keys(overrides).length, error: null };
+}
+
+export function buildRunSettingsPayload({ lock60 = false, iniText = "", includeFps = true } = {}) {
+  const parsed = parseIniOverridesText(iniText);
+  if (parsed.error) {
+    return { patch: null, error: parsed.error, count: 0 };
+  }
+  const patch = {};
+  if (includeFps && lock60) {
+    patch.parity_fps = 60;
+  }
+  if (parsed.count > 0) {
+    patch.ini_overrides = parsed.overrides;
+  }
+  return { patch, error: null, count: parsed.count };
 }

@@ -32,6 +32,8 @@ from vibqa.sandbox import (
     diff_host_snapshots,
     file_sha256,
     host_watch_roots,
+    ini_overrides_dict,
+    normalize_ini_overrides,
     safe_remove_sandbox,
     snapshot_host_dirs,
     write_instance_ini,
@@ -578,6 +580,7 @@ def run_viblivion_scenario(
     width: int = 640,
     height: int = 480,
     parity_fps: int = 0,
+    ini_overrides: Any = None,
     validation_mode: str = "",
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
@@ -586,6 +589,19 @@ def run_viblivion_scenario(
     scenario = db.get_scenario(scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
+
+    user_overrides = normalize_ini_overrides(ini_overrides)
+    effective_parity_fps = int(parity_fps)
+    if effective_parity_fps < 0:
+        raise ValueError(f"parity_fps must be >= 0, got {effective_parity_fps}")
+    for sec, key, val in user_overrides:
+        if (sec.lower(), key.lower()) == ("display", "imaxfps"):
+            try:
+                effective_parity_fps = int(val)
+            except ValueError as exc:
+                raise ValueError(f"Display:iMaxFPS must be an integer, got {val!r}") from exc
+            if effective_parity_fps < 0:
+                raise ValueError(f"Display:iMaxFPS must be >= 0, got {val!r}")
 
     build = _pick_viblivion_build(db, build_id)
     exe_src = Path(str(build["exe_path"]))
@@ -650,8 +666,10 @@ def run_viblivion_scenario(
             retail_save_frames=retail_save_frames,
             script_text=script_txt,
             save_checkpoints=save_checkpoints,
-            parity_fps=parity_fps,
+            parity_fps=effective_parity_fps,
         )
+        if user_overrides:
+            overrides = [*overrides, *user_overrides]
         write_instance_ini(
             cfg.sandbox_config_dir,
             sandbox_dir,
@@ -838,7 +856,7 @@ def run_viblivion_scenario(
         if status != "ok" and stdout_log.is_file():
             diag_note = stdout_log.read_text(encoding="utf-8", errors="replace").strip()[-1000:]
 
-        parity_fps_i = int(parity_fps)
+        parity_fps_i = int(effective_parity_fps)
         parity_profile = (
             "60hz_parity"
             if parity_fps_i == 60
@@ -856,9 +874,10 @@ def run_viblivion_scenario(
             "shots_expected": expected_shots,
             "saves_captured": len(saves_captured),
             "save_checkpoints": saves_captured,
-            "parity_fps": int(parity_fps),
+            "parity_fps": parity_fps_i,
             "parity_profile": parity_profile,
             "timing_mode": "unpaused_60hz",
+            "ini_overrides": ini_overrides_dict(user_overrides),
             "harness_overrides": {f"{s}:{k}": v for s, k, v in overrides},
             "perf": perf,
             "host_changed": host_changed,

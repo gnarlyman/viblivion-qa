@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,8 @@ from vibqa.compare.subsystem_diff import (
 )
 from vibqa.config import AppConfig
 from vibqa.db import Database
+
+COMPARE_REPORT_CACHE_VERSION = 2
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -87,6 +91,193 @@ def _load_run_state(
             frame_sec=harness_frame_sec,
         )
     return []
+
+
+def _file_sig(path: Path) -> tuple[int, int] | None:
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def compute_compare_cache_key(
+    cfg: AppConfig,
+    base: dict[str, Any],
+    cand: dict[str, Any],
+) -> dict[str, Any]:
+    """Build a deterministic cache fingerprint from run metadata, artifacts, and exemptions."""
+    ex_path = cfg.scenarios_dir / "exemptions.json"
+    seed_path = cfg.sandbox_config_dir / "Saves" / "weye.ess"
+    return {
+        "v": COMPARE_REPORT_CACHE_VERSION,
+        "base": {
+            "id": int(base["id"]),
+            "status": base.get("status"),
+            "frames_run": base.get("frames_run"),
+            "finished_at": base.get("finished_at"),
+            "artifacts": [
+                (a.get("id"), a.get("kind"), a.get("frame"), a.get("sha256"))
+                for a in base.get("artifacts", [])
+            ],
+        },
+        "cand": {
+            "id": int(cand["id"]),
+            "status": cand.get("status"),
+            "frames_run": cand.get("frames_run"),
+            "finished_at": cand.get("finished_at"),
+            "artifacts": [
+                (a.get("id"), a.get("kind"), a.get("frame"), a.get("sha256"))
+                for a in cand.get("artifacts", [])
+            ],
+        },
+        "exemptions_sig": _file_sig(ex_path),
+        "seed_sig": _file_sig(seed_path),
+    }
+
+
+def _eval_with_cls_map(
+    observed_value: float,
+    default_threshold: float,
+    cls_row: dict[str, Any] | None,
+) -> str:
+    if observed_value <= default_threshold:
+        return "MATCH"
+    if cls_row is None:
+        return "NEW_DIFF"
+    status = str(cls_row["status"])
+    max_delta = cls_row.get("max_delta")
+    if status in ("INTENTIONAL", "KNOWN_BUG"):
+        if max_delta is not None and observed_value > float(max_delta):
+            return "REGRESSION"
+        return status
+    if status == "REGRESSION":
+        return "REGRESSION"
+    return "NEW_DIFF"
+
+
+def refresh_report_classifications(db: Database, report: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of report with live Ledger classifications applied in one DB query."""
+    out = copy.deepcopy(report)
+    sig_ids: set[int] = set()
+    for s in out.get("shots", []):
+        if s.get("signature_id") is not None:
+            sig_ids.add(int(s["signature_id"]))
+    for obs in out.get("observations", []):
+        if obs.get("signature_id") is not None:
+            sig_ids.add(int(obs["signature_id"]))
+    if not sig_ids:
+        return out
+
+    cls_map = db.get_classifications_map(sig_ids)
+    for s in out.get("shots", []):
+        sid = s.get("signature_id")
+        if sid is None:
+            continue
+        cls_row = cls_map.get(int(sid))
+        if s.get("observed_value") is not None and s.get("default_threshold") is not None:
+            s["effective_status"] = _eval_with_cls_map(
+                float(s["observed_value"]),
+                float(s["default_threshold"]),
+                cls_row,
+            )
+        if cls_row:
+            s["classification_status"] = cls_row["status"]
+            s["classification_note"] = cls_row["note"]
+            s["classification_pr_url"] = cls_row["pr_url"]
+            s["classification_max_delta"] = cls_row["max_delta"]
+        else:
+            s["classification_status"] = None
+            s["classification_note"] = ""
+            s["classification_pr_url"] = ""
+            s["classification_max_delta"] = None
+
+    for obs in out.get("observations", []):
+        sid = obs.get("signature_id")
+        if sid is None:
+            continue
+        cls_row = cls_map.get(int(sid))
+        if obs.get("observed_value") is not None and obs.get("default_threshold") is not None:
+            eff = _eval_with_cls_map(
+                float(obs["observed_value"]),
+                float(obs["default_threshold"]),
+                cls_row,
+            )
+            obs["status"] = eff
+            obs["effective_status"] = eff
+        if cls_row:
+            obs["classification_status"] = cls_row["status"]
+            obs["note"] = cls_row["note"]
+            obs["pr_url"] = cls_row["pr_url"]
+            obs["max_delta"] = cls_row["max_delta"]
+        else:
+            obs["classification_status"] = None
+            obs["note"] = ""
+            obs["pr_url"] = ""
+            obs["max_delta"] = None
+    return out
+
+
+def _report_cache_path(cfg: AppConfig, baseline_run_id: int, candidate_run_id: int) -> Path:
+    return (
+        cfg.artifacts_dir
+        / f"cmp_{baseline_run_id}_{candidate_run_id}"
+        / "compare_report_cache.json"
+    )
+
+
+def _write_report_cache(path: Path, key: dict[str, Any], report: dict[str, Any]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(
+            json.dumps({"cache_key": key, "report": report}, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def get_cached_or_compare_runs(
+    cfg: AppConfig,
+    db: Database,
+    baseline_run_id: int,
+    candidate_run_id: int,
+    *,
+    force_recompute: bool = False,
+    persist_observations: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Load cached comparison report if inputs match, else compute and cache it."""
+    base = db.get_run(baseline_run_id)
+    cand = db.get_run(candidate_run_id)
+    if base is None:
+        raise KeyError(f"Baseline run not found: {baseline_run_id}")
+    if cand is None:
+        raise KeyError(f"Candidate run not found: {candidate_run_id}")
+
+    key = compute_compare_cache_key(cfg, base, cand)
+    cache_path = _report_cache_path(cfg, baseline_run_id, candidate_run_id)
+    if not force_recompute and not persist_observations and cache_path.is_file():
+        try:
+            payload = json.loads(cache_path.read_text(encoding="utf-8"))
+            if payload.get("cache_key") == key and isinstance(payload.get("report"), dict):
+                return refresh_report_classifications(db, payload["report"]), key
+        except (OSError, ValueError, TypeError):
+            pass
+
+    report = compare_runs(
+        cfg,
+        db,
+        baseline_run_id,
+        candidate_run_id,
+        persist_observations=persist_observations,
+    )
+    refreshed_base = db.get_run(baseline_run_id) or base
+    refreshed_cand = db.get_run(candidate_run_id) or cand
+    fresh_key = compute_compare_cache_key(cfg, refreshed_base, refreshed_cand)
+    _write_report_cache(cache_path, fresh_key, report)
+    return refresh_report_classifications(db, report), fresh_key
 
 
 def compare_runs(
@@ -179,7 +370,18 @@ def compare_runs(
         else:
             eff = db.evaluate_observation(sig_id, observed_value, default_threshold)
         observations.append(
-            {"signature_id": sig_id, "metric": f"{layer}.{metric}@{region_key}", "status": eff}
+            {
+                "signature_id": sig_id,
+                "metric": f"{layer}.{metric}@{region_key}",
+                "layer": layer,
+                "metric_name": metric,
+                "region_key": region_key,
+                "observed_value": round(float(observed_value), 4),
+                "default_threshold": round(float(default_threshold), 4),
+                "status": eff,
+                "effective_status": eff,
+                "detail": detail or {},
+            }
         )
         return sig_id, eff
 
@@ -266,19 +468,25 @@ def compare_runs(
                 },
             )
             entry["signature_id"] = sig_id
+            entry["observed_value"] = round(float(res.tile_max_rmse), 4)
+            entry["default_threshold"] = round(float(obs_thr), 4)
             entry["effective_status"] = eff
 
             if diff_p.is_file():
                 from vibqa.sandbox import file_sha256
 
-                entry["diff_sha256"] = file_sha256(diff_p)
-                if persist_observations:
+                diff_sha = file_sha256(diff_p)
+                entry["diff_sha256"] = diff_sha
+                has_diff_art = any(
+                    a.get("sha256") == diff_sha for a in cand.get("artifacts", [])
+                )
+                if persist_observations or not has_diff_art:
                     db.add_artifact(
                         run_id=candidate_run_id,
                         kind="diff_png",
                         frame=fr,
                         rel_path=str(diff_p.relative_to(cfg.artifacts_root)),
-                        sha256=str(entry["diff_sha256"]),
+                        sha256=diff_sha,
                     )
         shot_comparisons.append(entry)
 
@@ -742,7 +950,7 @@ def compare_runs(
             scorecard=scorecard,
         )
 
-    return {
+    report_out = {
         "baseline_run": base,
         "candidate_run": cand,
         "is_cross_engine": is_cross_engine,
@@ -759,3 +967,13 @@ def compare_runs(
         "excluded_non_comparable": excluded_non_comparable,
         "observations": observations,
     }
+    if persist_observations:
+        refreshed_cand = db.get_run(candidate_run_id) or cand
+        report_out["candidate_run"] = refreshed_cand
+        cache_key = compute_compare_cache_key(cfg, base, refreshed_cand)
+        _write_report_cache(
+            _report_cache_path(cfg, baseline_run_id, candidate_run_id),
+            cache_key,
+            report_out,
+        )
+    return report_out

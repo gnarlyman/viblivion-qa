@@ -10,12 +10,19 @@ from pathlib import Path
 import uvicorn
 
 from vibqa.compare.image_diff import compare_images
+from vibqa.compare.orchestrator import compare_runs
 from vibqa.compare.pe_audit import audit_viblivion_exe
 from vibqa.config import AppConfig, load_config
 from vibqa.db import Database
 from vibqa.doctor import run_doctor
 from vibqa.runners.retail_oracle import run_retail_capture
 from vibqa.runners.viblivion_runner import fetch_viblivion_release, run_viblivion_scenario
+from vibqa.sandbox import (
+    compute_retail_oracle_fingerprint,
+    filter_retail_ini_overrides,
+    ini_overrides_dict,
+    normalize_ini_overrides,
+)
 from vibqa.scenarios import import_confirmed_scenarios, load_scenario_index
 from vibqa.web.app import create_app
 from vibqa.worker import run_worker_loop
@@ -71,14 +78,33 @@ def main(argv: list[str] | None = None) -> int:
     cap = sub.add_parser("capture-retail", help="Capture a confirmed scenario on Retail 32-bit Oblivion")
     cap.add_argument("scenario", help="Scenario name (e.g. s_fight)")
     cap.add_argument("--timeout", type=int, default=240)
+    cap.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
     cap.add_argument("--keep-sandbox", action="store_true")
 
     rv = sub.add_parser("run-viblivion", help="Run a confirmed scenario on 64-bit viblivion")
     rv.add_argument("scenario", help="Scenario name (e.g. s_look_around)")
     rv.add_argument("--build-id", type=int, default=None)
     rv.add_argument("--timeout", type=int, default=180)
+    rv.add_argument("--fps", type=int, default=0, help="Frame cap for Display:iMaxFPS (0 = unlocked default)")
+    rv.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
     rv.add_argument("--validation", default="", help="VK_RHI_VALIDATION mode (core|sync|gpuav|bp)")
     rv.add_argument("--keep-sandbox", action="store_true")
+
+    rab = sub.add_parser(
+        "run-ab",
+        help="Run or reuse Retail Golden + run viblivion + persist differential scorecard JSON",
+    )
+    rab.add_argument("scenario", help="Scenario name (e.g. s_look_around)")
+    rab.add_argument("--build-id", type=int, default=None)
+    rab.add_argument(
+        "--fps", type=int, default=0, help="Frame cap for Display:iMaxFPS (0 = unlocked default)"
+    )
+    rab.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
+    rab.add_argument("--refresh-retail", action="store_true")
+    rab.add_argument("--validation", default="", help="VK_RHI_VALIDATION mode (core|sync|gpuav|bp)")
+    rab.add_argument("--timeout", type=int, default=180)
+    rab.add_argument("--retail-timeout", type=int, default=240)
+    rab.add_argument("--keep-sandbox", action="store_true")
 
     srv = sub.add_parser("serve", help="Run the background WebUI HTTP + SSE server")
     srv.add_argument("--host", default=None)
@@ -143,11 +169,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "capture-retail":
         db = _sync_db(cfg)
+        retail_ov = filter_retail_ini_overrides(normalize_ini_overrides(args.ini))
         run = run_retail_capture(
             cfg,
             db,
             args.scenario,
             timeout_s=args.timeout,
+            ini_overrides=retail_ov or None,
             keep_sandbox=args.keep_sandbox,
         )
         print(json.dumps(run, indent=2))
@@ -155,17 +183,94 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "run-viblivion":
         db = _sync_db(cfg)
+        ini_ov = normalize_ini_overrides(args.ini)
         run = run_viblivion_scenario(
             cfg,
             db,
             args.scenario,
             build_id=args.build_id,
             timeout_s=args.timeout,
+            parity_fps=args.fps,
+            ini_overrides=ini_ov or None,
             validation_mode=args.validation,
             keep_sandbox=args.keep_sandbox,
         )
         print(json.dumps(run, indent=2))
         return 0 if run.get("status") == "ok" else 1
+
+    if args.cmd == "run-ab":
+        db = _sync_db(cfg)
+        ini_ov = normalize_ini_overrides(args.ini)
+        retail_ov = filter_retail_ini_overrides(ini_ov)
+        expected_fp = compute_retail_oracle_fingerprint(
+            cfg.sandbox_config_dir,
+            width=640,
+            height=480,
+            ffdup=0,
+            state_every=1,
+            ini_overrides=retail_ov or None,
+        )
+        retail_runs = [
+            r
+            for r in db.list_runs(scenario_name=args.scenario, engine_kind="retail", limit=25)
+            if r["status"] == "ok"
+        ]
+        retail_run = next(
+            (r for r in retail_runs if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
+            None,
+        )
+        reused_retail = False
+        if args.refresh_retail or retail_run is None:
+            retail_run = run_retail_capture(
+                cfg,
+                db,
+                args.scenario,
+                timeout_s=args.retail_timeout,
+                ini_overrides=retail_ov or None,
+                keep_sandbox=args.keep_sandbox,
+            )
+            if retail_run.get("status") != "ok":
+                print(json.dumps({"error": "Retail capture failed", "retail_run": retail_run}, indent=2))
+                return 1
+        else:
+            reused_retail = True
+
+        vib_run = run_viblivion_scenario(
+            cfg,
+            db,
+            args.scenario,
+            build_id=args.build_id,
+            timeout_s=args.timeout,
+            parity_fps=args.fps,
+            ini_overrides=ini_ov or None,
+            validation_mode=args.validation,
+            keep_sandbox=args.keep_sandbox,
+        )
+        if vib_run.get("status") != "ok":
+            print(
+                json.dumps(
+                    {"error": "viblivion run failed", "retail_run": retail_run, "viblivion_run": vib_run},
+                    indent=2,
+                )
+            )
+            return 1
+
+        cmp_res = compare_runs(
+            cfg, db, int(retail_run["id"]), int(vib_run["id"]), persist_observations=True
+        )
+        out = {
+            "scenario": args.scenario,
+            "retail_run_id": int(retail_run["id"]),
+            "reused_retail": reused_retail,
+            "viblivion_run_id": int(vib_run["id"]),
+            "parity_fps": vib_run.get("summary", {}).get("parity_fps", args.fps),
+            "parity_profile": vib_run.get("summary", {}).get("parity_profile"),
+            "ini_overrides": ini_overrides_dict(ini_ov),
+            "perf": vib_run.get("summary", {}).get("perf", {}),
+            "scorecard": cmp_res.get("scorecard"),
+        }
+        print(json.dumps(out, indent=2, default=str))
+        return 0
 
     if args.cmd == "serve":
         _sync_db(cfg)

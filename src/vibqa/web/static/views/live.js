@@ -1,9 +1,22 @@
-import { apiGet, apiPost, badge, esc, fmtTime, showToast, workerBadge } from "../api.js";
+import {
+  apiGet,
+  apiPost,
+  badge,
+  buildRunSettingsPayload,
+  esc,
+  fmtTime,
+  parseIniOverridesText,
+  showToast,
+  workerBadge,
+} from "../api.js";
 
 const liveState = {
   scenario: "s_look_around",
   buildId: "",
   mode: "ab_smart",
+  lock60Fps: false,
+  iniOverridesText: "",
+  settingsOpen: false,
   advOpen: false,
   releaseTag: "v0.0.2",
   gitRef: "HEAD",
@@ -168,6 +181,13 @@ export async function renderLive(root) {
     .map((ev) => `<div><span class="muted">${esc(ev.at)}</span> <strong>${esc(ev.topic)}</strong> ${esc(JSON.stringify(ev.payload))}</div>`)
     .join("");
 
+  const parsedLiveIni = parseIniOverridesText(liveState.iniOverridesText);
+  const liveIniSummaryBadge = parsedLiveIni.error
+    ? "Invalid syntax"
+    : parsedLiveIni.count > 0
+      ? `${parsedLiveIni.count} custom override(s)`
+      : "Defaults";
+
   root.innerHTML = `
     <div class="card">
       <div class="card-header">
@@ -211,10 +231,37 @@ export async function renderLive(root) {
             <option value="retail_only" ${liveState.mode === "retail_only" ? "selected" : ""}>Capture Retail 32-bit Golden Only</option>
           </select>
         </div>
+        <div class="field-col" style="align-self:end;">
+          <label class="toggle-pill" title="Cap viblivion Display:iMaxFPS to 60 (unchecked = default unlocked FPS)">
+            <input id="live-lock60" type="checkbox" ${liveState.lock60Fps ? "checked" : ""} ${liveState.mode === "retail_only" ? "disabled" : ""}>
+            <span>Lock 60 FPS</span>
+          </label>
+        </div>
         <div class="field-col">
           <button id="live-start-btn" class="btn btn-primary" style="height:36px;">&#9654; Start Live Test</button>
         </div>
       </div>
+
+      <details id="live-ini-details" class="ini-override-details" ${liveState.settingsOpen ? "open" : ""}>
+        <summary>
+          <span>INI Overrides (Defaults unless set)</span>
+          <span id="live-ini-badge" class="badge badge-muted">${esc(liveIniSummaryBadge)}</span>
+        </summary>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+          <textarea
+            id="live-ini-text"
+            class="textarea ini-textarea"
+            rows="3"
+            placeholder="Optional Section:Key=Value overrides (one per line, e.g. BlurShaderHDR:bDoHighDynamicRange=0). Leave blank for defaults."
+          >${esc(liveState.iniOverridesText)}</textarea>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span id="live-ini-status" class="mono muted" style="font-size:11.5px;">${esc(
+              parsedLiveIni.error || (parsedLiveIni.count > 0 ? `${parsedLiveIni.count} override(s) active` : "Using pinned sandbox defaults")
+            )}</span>
+            <button id="live-ini-reset" type="button" class="btn btn-sm btn-ghost">Reset to Defaults</button>
+          </div>
+        </div>
+      </details>
     </div>
 
     <details class="card details-box" id="live-adv-details" ${liveState.advOpen ? "open" : ""}>
@@ -272,6 +319,23 @@ export async function renderLive(root) {
     </div>
   `;
 
+  const syncLiveIniUi = () => {
+    const p = parseIniOverridesText(liveState.iniOverridesText);
+    const bdg = document.getElementById("live-ini-badge");
+    const st = document.getElementById("live-ini-status");
+    if (bdg) {
+      bdg.textContent = p.error
+        ? "Invalid syntax"
+        : p.count > 0
+          ? `${p.count} custom override(s)`
+          : "Defaults";
+    }
+    if (st) {
+      st.textContent = p.error || (p.count > 0 ? `${p.count} override(s) active` : "Using pinned sandbox defaults");
+      st.style.color = p.error ? "var(--coral)" : "";
+    }
+  };
+
   document.getElementById("live-sc")?.addEventListener("change", (e) => {
     liveState.scenario = e.target.value;
   });
@@ -280,6 +344,27 @@ export async function renderLive(root) {
   });
   document.getElementById("live-mode")?.addEventListener("change", (e) => {
     liveState.mode = e.target.value;
+    const cb = document.getElementById("live-lock60");
+    if (cb) cb.disabled = liveState.mode === "retail_only";
+  });
+  document.getElementById("live-lock60")?.addEventListener("change", (e) => {
+    liveState.lock60Fps = Boolean(e.target.checked);
+  });
+  document.getElementById("live-ini-details")?.addEventListener("toggle", (e) => {
+    liveState.settingsOpen = Boolean(e.currentTarget.open);
+  });
+  document.getElementById("live-ini-text")?.addEventListener("input", (e) => {
+    liveState.iniOverridesText = e.target.value;
+    syncLiveIniUi();
+  });
+  document.getElementById("live-ini-reset")?.addEventListener("click", () => {
+    liveState.lock60Fps = false;
+    liveState.iniOverridesText = "";
+    const cb = document.getElementById("live-lock60");
+    if (cb) cb.checked = false;
+    const ta = document.getElementById("live-ini-text");
+    if (ta) ta.value = "";
+    syncLiveIniUi();
   });
   document.getElementById("live-adv-details")?.addEventListener("toggle", (e) => {
     liveState.advOpen = Boolean(e.currentTarget.open);
@@ -298,25 +383,35 @@ export async function renderLive(root) {
   });
 
   document.getElementById("live-start-btn")?.addEventListener("click", async (e) => {
+    const isRetailOnly = liveState.mode === "retail_only";
+    const built = buildRunSettingsPayload({
+      lock60: liveState.lock60Fps,
+      iniText: liveState.iniOverridesText,
+      includeFps: !isRetailOnly,
+    });
+    if (built.error) {
+      showToast(`Invalid INI override: ${built.error}`, "fail");
+      return;
+    }
     const btn = e.currentTarget;
     btn.disabled = true;
     const scName = liveState.scenario;
     const buildId = liveState.buildId ? Number(liveState.buildId) : null;
     let kind = "scenario_ab_test";
-    let payload = { scenario: scName, build_id: buildId, refresh_retail: false };
+    let payload = { scenario: scName, build_id: buildId, refresh_retail: false, ...built.patch };
     if (liveState.mode === "ab_fresh") {
       kind = "scenario_ab_test";
-      payload = { scenario: scName, build_id: buildId, refresh_retail: true };
+      payload = { scenario: scName, build_id: buildId, refresh_retail: true, ...built.patch };
     } else if (liveState.mode === "vib_only") {
       kind = "viblivion_run";
-      payload = { scenario: scName, build_id: buildId, auto_compare: true };
-    } else if (liveState.mode === "retail_only") {
+      payload = { scenario: scName, build_id: buildId, auto_compare: true, ...built.patch };
+    } else if (isRetailOnly) {
       kind = "retail_capture";
-      payload = { scenario: scName };
+      payload = { scenario: scName, ...built.patch };
     }
     try {
       const res = await apiPost("/api/jobs", { kind, payload, priority: 75 });
-      showToast(`Queued live test #${res.job_id} (${kind}: ${scName})`, "ok");
+      showToast(`Queued live test #${res.job_id} (${kind}: ${scName}${built.patch.parity_fps === 60 ? " · 60 FPS" : ""})`, "ok");
       renderLive(root);
     } finally {
       btn.disabled = false;

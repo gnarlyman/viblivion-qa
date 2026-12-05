@@ -16,7 +16,11 @@ from vibqa.doctor import run_doctor
 from vibqa.runners.retail_oracle import run_retail_capture
 from vibqa.runners.viblivion_builder import build_viblivion_ref
 from vibqa.runners.viblivion_runner import fetch_viblivion_release, run_viblivion_scenario
-from vibqa.sandbox import compute_retail_oracle_fingerprint
+from vibqa.sandbox import (
+    compute_retail_oracle_fingerprint,
+    filter_retail_ini_overrides,
+    normalize_ini_overrides,
+)
 
 
 def execute_job(
@@ -54,8 +58,16 @@ def execute_job(
         sc_row = db.get_scenario(scenario) or {}
         exit_f = int(sc_row.get("exit_frame") or 1800)
         timeout_s = int(payload.get("timeout_s") or max(240, int(exit_f * 0.12) + 120))
+        ini_overrides = filter_retail_ini_overrides(normalize_ini_overrides(payload.get("ini_overrides")))
         _set_phase("Retail Golden")
-        run_retail_capture(cfg, db, scenario, timeout_s=timeout_s, cancel_check=cancel_check)
+        run_retail_capture(
+            cfg,
+            db,
+            scenario,
+            timeout_s=timeout_s,
+            ini_overrides=ini_overrides or None,
+            cancel_check=cancel_check,
+        )
     elif kind == "viblivion_run":
         scenario = str(payload["scenario"])
         sc_row = db.get_scenario(scenario) or {}
@@ -64,6 +76,8 @@ def execute_job(
         build_id = int(payload["build_id"]) if payload.get("build_id") is not None else None
         validation = str(payload.get("validation_mode", ""))
         parity_fps = int(payload.get("parity_fps", 0))
+        ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
+        retail_ini = filter_retail_ini_overrides(ini_overrides)
         _set_phase("viblivion")
         run = run_viblivion_scenario(
             cfg,
@@ -72,18 +86,35 @@ def execute_job(
             build_id=build_id,
             timeout_s=timeout_s,
             parity_fps=parity_fps,
+            ini_overrides=ini_overrides or None,
             validation_mode=validation,
             cancel_check=cancel_check,
         )
         if payload.get("auto_compare", True) and run.get("status") == "ok" and not cancel_check():
             retail_runs = [
                 r
-                for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=10)
+                for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=25)
                 if r["status"] == "ok"
             ]
             if retail_runs:
+                expected_fp = compute_retail_oracle_fingerprint(
+                    cfg.sandbox_config_dir,
+                    width=640,
+                    height=480,
+                    ffdup=0,
+                    state_every=1,
+                    ini_overrides=retail_ini or None,
+                )
+                matched = next(
+                    (
+                        r
+                        for r in retail_runs
+                        if r.get("summary", {}).get("oracle_fingerprint") == expected_fp
+                    ),
+                    retail_runs[0],
+                )
                 _set_phase("Diffing")
-                base_id = int(retail_runs[0]["id"])
+                base_id = int(matched["id"])
                 cand_id = int(run["id"])
                 compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
                 db.emit_event(
@@ -111,6 +142,8 @@ def execute_job(
         )
         validation = str(payload.get("validation_mode", ""))
         parity_fps = int(payload.get("parity_fps", 0))
+        ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
+        retail_ini = filter_retail_ini_overrides(ini_overrides)
 
         expected_fp = compute_retail_oracle_fingerprint(
             cfg.sandbox_config_dir,
@@ -118,18 +151,18 @@ def execute_job(
             height=height,
             ffdup=0,
             state_every=1,
+            ini_overrides=retail_ini or None,
         )
         retail_runs = [
             r
-            for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=10)
+            for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=25)
             if r["status"] == "ok"
         ]
-        retail_run = retail_runs[0] if retail_runs else None
-        need_retail = (
-            refresh_retail
-            or retail_run is None
-            or retail_run.get("summary", {}).get("oracle_fingerprint") != expected_fp
+        retail_run = next(
+            (r for r in retail_runs if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
+            None,
         )
+        need_retail = refresh_retail or retail_run is None
 
         if need_retail:
             _set_phase("1/3 Retail Golden")
@@ -140,6 +173,7 @@ def execute_job(
                 timeout_s=retail_timeout,
                 width=width,
                 height=height,
+                ini_overrides=retail_ini or None,
                 cancel_check=cancel_check,
             )
             if cancel_check():
@@ -159,6 +193,7 @@ def execute_job(
             width=width,
             height=height,
             parity_fps=parity_fps,
+            ini_overrides=ini_overrides or None,
             validation_mode=validation,
             cancel_check=cancel_check,
         )

@@ -22,7 +22,10 @@ from vibqa.sandbox import (
     create_junction,
     diff_host_snapshots,
     file_sha256,
+    filter_retail_ini_overrides,
     host_watch_roots,
+    ini_overrides_dict,
+    normalize_ini_overrides,
     safe_remove_sandbox,
     snapshot_host_dirs,
     write_instance_ini,
@@ -200,6 +203,7 @@ def run_retail_capture(
     timeout_s: int = 240,
     width: int = 640,
     height: int = 480,
+    ini_overrides: Any = None,
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
@@ -216,6 +220,8 @@ def run_retail_capture(
     script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
     if not script_path.is_file():
         raise FileNotFoundError(f"Scenario script missing: {script_path}")
+
+    retail_overrides = filter_retail_ini_overrides(normalize_ini_overrides(ini_overrides))
 
     cfg.ensure_runtime_dirs()
     build_id = _ensure_retail_build(db, cfg)
@@ -257,7 +263,14 @@ def run_retail_capture(
             shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
         shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
         (sandbox_dir / "steam_appid.txt").write_text(f"{OBLIVION_STEAM_APPID}\n", encoding="ascii")
-        write_instance_ini(cfg.sandbox_config_dir, sandbox_dir, width=width, height=height, engine="retail")
+        write_instance_ini(
+            cfg.sandbox_config_dir,
+            sandbox_dir,
+            width=width,
+            height=height,
+            engine="retail",
+            extra_overrides=retail_overrides or None,
+        )
         create_junction(sandbox_dir / "Data", cfg.game_dir / "Data")
 
         shot_frames = [int(f) for f in scenario["shot_frames"]]
@@ -479,12 +492,14 @@ def run_retail_capture(
             "saves_captured": len(saves_captured),
             "save_checkpoints": saves_captured,
             "face_checks": [{"frame": f.frame, "ok": f.ok, "dist": f.dist} for f in face_checks],
+            "ini_overrides": ini_overrides_dict(retail_overrides),
             "oracle_fingerprint": compute_retail_oracle_fingerprint(
                 cfg.sandbox_config_dir,
                 width=width,
                 height=height,
                 ffdup=0,
                 state_every=1,
+                ini_overrides=retail_overrides,
             ),
             "host_changed": host_changed,
             "diagnostic": diag_note,

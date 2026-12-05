@@ -59,6 +59,116 @@ VIBLIVION_PARITY_SETTINGS: tuple[tuple[str, str, str], ...] = (
     ("General", "bProfilePhases", "1"),
 )
 
+FORBIDDEN_USER_INI_KEYS: frozenset[tuple[str, str]] = frozenset(
+    {("general", "busemygamesdirectory")}
+)
+
+VIBLIVION_ONLY_INI_KEYS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("display", "imaxfps"),
+        ("display", "bshowfps"),
+        ("display", "irefreshrate"),
+        ("display", "bnativeresolution"),
+        ("display", "iscenescale"),
+        ("display", "iuiscale"),
+        ("display", "badaptiveresolution"),
+        ("havok", "bphysicsinterpolation"),
+    }
+)
+
+
+def _validate_ini_triple(sec_raw: Any, key_raw: Any, val_raw: Any) -> tuple[str, str, str]:
+    if not isinstance(sec_raw, str) or not isinstance(key_raw, str):
+        raise ValueError("INI section and key must be strings")
+    sec = sec_raw.strip()
+    key = key_raw.strip()
+    val = "" if val_raw is None else str(val_raw).strip()
+    if not sec or not key:
+        raise ValueError("INI override must have non-empty Section and Key")
+    for ch in ("\r", "\n"):
+        if ch in sec or ch in key or ch in val:
+            raise ValueError("INI override values cannot contain newlines")
+    if "[" in sec or "]" in sec or ":" in key or "=" in key:
+        raise ValueError(f"Malformed INI key specification: {sec}:{key}")
+    if (sec.lower(), key.lower()) in FORBIDDEN_USER_INI_KEYS:
+        raise ValueError(f"INI override not allowed for sandbox safety: {sec}:{key}")
+    return sec, key, val
+
+
+def _parse_section_key(spec: str) -> tuple[str, str]:
+    if ":" not in spec:
+        raise ValueError(f"INI override must be 'Section:Key=Value', got: {spec!r}")
+    sec, key = spec.split(":", 1)
+    return sec, key
+
+
+def normalize_ini_overrides(raw: Any) -> list[tuple[str, str, str]]:
+    """Parse dict / list-of-triples / 'Section:Key=Value' lines into deduplicated triples."""
+    if raw is None or raw == "" or raw == {} or raw == []:
+        return []
+
+    parsed: list[tuple[str, str, str]] = []
+    if isinstance(raw, dict):
+        for spec, val in raw.items():
+            if not isinstance(spec, str):
+                raise ValueError("INI override dict keys must be 'Section:Key' strings")
+            sec, key = _parse_section_key(spec)
+            parsed.append(_validate_ini_triple(sec, key, val))
+    elif isinstance(raw, str):
+        for raw_line in raw.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or line.startswith(";"):
+                continue
+            if "=" not in line:
+                raise ValueError(f"INI override line missing '=': {line!r}")
+            lhs, val = line.split("=", 1)
+            sec, key = _parse_section_key(lhs)
+            parsed.append(_validate_ini_triple(sec, key, val))
+    elif isinstance(raw, (list, tuple)):
+        for item in raw:
+            if isinstance(item, str):
+                line = item.strip()
+                if not line or line.startswith("#") or line.startswith(";"):
+                    continue
+                if "=" not in line:
+                    raise ValueError(f"INI override entry missing '=': {line!r}")
+                lhs, val = line.split("=", 1)
+                sec, key = _parse_section_key(lhs)
+                parsed.append(_validate_ini_triple(sec, key, val))
+            elif isinstance(item, (list, tuple)) and len(item) == 3:
+                parsed.append(_validate_ini_triple(item[0], item[1], item[2]))
+            else:
+                raise ValueError(
+                    "INI override list items must be 'Section:Key=Value' strings "
+                    "or [Section, Key, Value] triples"
+                )
+    else:
+        raise ValueError("ini_overrides must be a dict, list, or multiline string")
+
+    dedup: dict[tuple[str, str], tuple[str, str, str]] = {}
+    for sec, key, val in parsed:
+        k_norm = (sec.lower(), key.lower())
+        if k_norm in dedup:
+            del dedup[k_norm]
+        dedup[k_norm] = (sec, key, val)
+    return list(dedup.values())
+
+
+def ini_overrides_dict(overrides: list[tuple[str, str, str]]) -> dict[str, str]:
+    """Serialize normalized INI triples into a flat Section:Key -> Value dictionary."""
+    return {f"{sec}:{key}": val for sec, key, val in overrides}
+
+
+def filter_retail_ini_overrides(
+    overrides: list[tuple[str, str, str]],
+) -> list[tuple[str, str, str]]:
+    """Strip viblivion-specific INI keys so shared settings only propagate cleanly to Retail."""
+    return [
+        (sec, key, val)
+        for sec, key, val in overrides
+        if (sec.lower(), key.lower()) not in VIBLIVION_ONLY_INI_KEYS
+    ]
+
 
 def file_sha256(path: Path) -> str:
     h = hashlib.sha256()
@@ -171,11 +281,12 @@ def compute_retail_oracle_fingerprint(
     height: int = 480,
     ffdup: int = 0,
     state_every: int = 1,
+    ini_overrides: Any = None,
 ) -> dict[str, Any]:
     """Compute a comparability fingerprint for Retail Golden reference captures."""
     ini_path = sandbox_config_dir / "Oblivion_default.ini"
     ini_sha = file_sha256(ini_path)[:16] if ini_path.is_file() else ""
-    return {
+    fp: dict[str, Any] = {
         "version": 4,
         "ffdup": int(ffdup),
         "state_every": int(state_every),
@@ -185,6 +296,12 @@ def compute_retail_oracle_fingerprint(
         "height": int(height),
         "ini_sha256": ini_sha,
     }
+    retail_ov = filter_retail_ini_overrides(normalize_ini_overrides(ini_overrides))
+    if retail_ov:
+        canon = sorted([sec.lower(), key.lower(), val] for sec, key, val in retail_ov)
+        ov_sha = hashlib.sha256(json.dumps(canon, separators=(",", ":")).encode("utf-8")).hexdigest()
+        fp["ini_overrides_sha256"] = ov_sha[:16]
+    return fp
 
 
 def build_ini_lines(

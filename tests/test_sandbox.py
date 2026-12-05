@@ -5,13 +5,18 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
 from vibqa.config import DEFAULT_REPO_ROOT
 from vibqa.sandbox import (
     build_ini_lines,
     compute_retail_oracle_fingerprint,
     create_junction,
     diff_host_snapshots,
+    filter_retail_ini_overrides,
     get_ini_key,
+    ini_overrides_dict,
+    normalize_ini_overrides,
     safe_remove_sandbox,
     snapshot_host_dirs,
     verify_sandbox_config,
@@ -111,3 +116,56 @@ def test_host_snapshot_and_safe_junction_removal(tmp_path: Path) -> None:
     safe_remove_sandbox(sb)
     assert not sb.exists()
     assert esm.is_file()
+
+
+def test_normalize_and_filter_ini_overrides() -> None:
+    cfg_dir = DEFAULT_REPO_ROOT / "sandbox_config"
+    assert normalize_ini_overrides(None) == []
+    assert normalize_ini_overrides("") == []
+    assert normalize_ini_overrides({}) == []
+
+    # Multiline string with comments and case-insensitive last-wins deduplication
+    ov = normalize_ini_overrides(
+        """
+        # Disable HDR cleanly
+        BlurShaderHDR:bDoHighDynamicRange = 1
+        Display:iMaxFPS = 60
+        blurshaderhdr:bdohighdynamicrange = 0
+        """
+    )
+    assert ov == [("Display", "iMaxFPS", "60"), ("blurshaderhdr", "bdohighdynamicrange", "0")]
+    assert ini_overrides_dict(ov) == {"Display:iMaxFPS": "60", "blurshaderhdr:bdohighdynamicrange": "0"}
+
+    # Dict and triple inputs work equivalently
+    assert normalize_ini_overrides({"Display:iMaxFPS": 60}) == [("Display", "iMaxFPS", "60")]
+    assert normalize_ini_overrides([["Audio", "bDSoundHWAcceleration", "0"]]) == [
+        ("Audio", "bDSoundHWAcceleration", "0")
+    ]
+
+    # Viblivion-only keys (like Display:iMaxFPS) are excluded for Retail
+    retail_ov = filter_retail_ini_overrides(ov)
+    assert retail_ov == [("blurshaderhdr", "bdohighdynamicrange", "0")]
+
+    # Default fingerprint has NO ini_overrides_sha256 (backward compat with goldens),
+    # and viblivion-only overrides keep the exact default fingerprint.
+    fp_default = compute_retail_oracle_fingerprint(cfg_dir)
+    assert "ini_overrides_sha256" not in fp_default
+    assert (
+        compute_retail_oracle_fingerprint(cfg_dir, ini_overrides=[("Display", "iMaxFPS", "60")])
+        == fp_default
+    )
+
+    # Shared overrides alter the fingerprint deterministically
+    fp_ldr = compute_retail_oracle_fingerprint(cfg_dir, ini_overrides=ov)
+    assert len(fp_ldr["ini_overrides_sha256"]) == 16
+    assert fp_ldr["ini_overrides_sha256"] == compute_retail_oracle_fingerprint(
+        cfg_dir, ini_overrides={"BlurShaderHDR:bDoHighDynamicRange": "0"}
+    )["ini_overrides_sha256"]
+
+    # Reject forbidden and malformed entries
+    with pytest.raises(ValueError, match="not allowed"):
+        normalize_ini_overrides({"General:bUseMyGamesDirectory": "1"})
+    with pytest.raises(ValueError):
+        normalize_ini_overrides("InvalidLineWithoutEquals")
+    with pytest.raises(ValueError):
+        normalize_ini_overrides({"NoSectionKey": "1"})

@@ -298,29 +298,36 @@ export async function renderLedger(root) {
   root.innerHTML = `
     <div class="compare-shell">
       <section class="card">
-        <div class="card-header" style="margin-bottom:0;flex-wrap:wrap;">
+        <div class="card-header" style="margin-bottom:8px;flex-wrap:wrap;">
           <div>
-            <div class="card-title">Difference Classification Ledger (By Scenario Comparison)</div>
+            <div class="card-title">Findings &amp; Difference Classifications</div>
             <div class="muted" style="font-size:12px;">
-              Grouped per Retail vs viblivion scenario comparison showing matched checks vs differences
+              Review unmatched checks per scenario and classify expected differences as <strong>Intentional</strong> or track defects as <strong>Known Bug</strong>
             </div>
           </div>
           <div class="toolbar">
             <input id="led-scenario" class="input" type="search" placeholder="Filter scenario or build..." value="${esc(ledState.scenario)}">
             <select id="led-status" class="select">
-              <option value="" ${ledState.status === "" ? "selected" : ""}>All Checks</option>
-              <option value="NEEDS_TRIAGE" ${ledState.status === "NEEDS_TRIAGE" ? "selected" : ""}>Needs Triage (Diff / Reg)</option>
-              <option value="REGRESSION" ${ledState.status === "REGRESSION" ? "selected" : ""}>REGRESSION</option>
-              <option value="NEW_DIFF" ${ledState.status === "NEW_DIFF" ? "selected" : ""}>NEW_DIFF</option>
-              <option value="KNOWN_BUG" ${ledState.status === "KNOWN_BUG" ? "selected" : ""}>KNOWN_BUG</option>
-              <option value="INTENTIONAL" ${ledState.status === "INTENTIONAL" ? "selected" : ""}>INTENTIONAL</option>
-              <option value="MATCH" ${ledState.status === "MATCH" ? "selected" : ""}>MATCH</option>
+              <option value="" ${ledState.status === "" ? "selected" : ""}>All Check Statuses</option>
+              <option value="NEEDS_TRIAGE" ${ledState.status === "NEEDS_TRIAGE" ? "selected" : ""}>Needs Review (Unclassified / Reg)</option>
+              <option value="REGRESSION" ${ledState.status === "REGRESSION" ? "selected" : ""}>Regression</option>
+              <option value="NEW_DIFF" ${ledState.status === "NEW_DIFF" ? "selected" : ""}>Needs Review (NEW_DIFF)</option>
+              <option value="KNOWN_BUG" ${ledState.status === "KNOWN_BUG" ? "selected" : ""}>Known Bug</option>
+              <option value="INTENTIONAL" ${ledState.status === "INTENTIONAL" ? "selected" : ""}>Intentional Waiver</option>
+              <option value="MATCH" ${ledState.status === "MATCH" ? "selected" : ""}>Matched</option>
             </select>
             <div class="segmented" id="led-recency" role="group" aria-label="Comparison history filter">
               <button type="button" class="${ledState.recency === "latest" ? "active" : ""}" data-recency="latest">Latest per Scenario</button>
               <button type="button" class="${ledState.recency === "all" ? "active" : ""}" data-recency="all">All History</button>
             </div>
           </div>
+        </div>
+        <div class="chip-row" id="led-quick-pills">
+          <button type="button" class="chip ${ledState.status === "" ? "active" : ""}" data-lquick="">All Checks</button>
+          <button type="button" class="chip ${ledState.status === "NEEDS_TRIAGE" ? "active" : ""}" data-lquick="NEEDS_TRIAGE">Needs Review</button>
+          <button type="button" class="chip ${ledState.status === "KNOWN_BUG" ? "active" : ""}" data-lquick="KNOWN_BUG">Known Bugs</button>
+          <button type="button" class="chip ${ledState.status === "INTENTIONAL" ? "active" : ""}" data-lquick="INTENTIONAL">Intentional</button>
+          <button type="button" class="chip ${ledState.status === "MATCH" ? "active" : ""}" data-lquick="MATCH">Matched</button>
         </div>
       </section>
 
@@ -415,7 +422,21 @@ export async function renderLedger(root) {
   });
   document.getElementById("led-status")?.addEventListener("change", (e) => {
     ledState.status = e.target.value;
+    document.querySelectorAll("#led-quick-pills [data-lquick]").forEach((p) => {
+      p.classList.toggle("active", (p.dataset.lquick || "") === ledState.status);
+    });
     drawCards();
+  });
+  document.querySelectorAll("#led-quick-pills [data-lquick]").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      ledState.status = pill.dataset.lquick || "";
+      const sel = document.getElementById("led-status");
+      if (sel) sel.value = ledState.status;
+      document.querySelectorAll("#led-quick-pills [data-lquick]").forEach((p) => {
+        p.classList.toggle("active", (p.dataset.lquick || "") === ledState.status);
+      });
+      drawCards();
+    });
   });
   document.querySelectorAll("#led-recency button").forEach((btn) => {
     btn.addEventListener("click", () => {
