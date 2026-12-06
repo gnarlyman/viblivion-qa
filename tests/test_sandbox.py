@@ -40,6 +40,7 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
     assert "bUseBackgroundFileLoader=0" in retail_text
     assert get_ini_key(retail_lines, "BackgroundLoad", "bUseMultiThreadedFaceGen") == "1"
     assert "bUseMultiThreadedFaceGen=0" not in retail_text
+    assert get_ini_key(retail_lines, "HAVOK", "fMaxTime") == "0.0166667"
 
     vib_lines = build_ini_lines(base_ini, width=640, height=480, engine="viblivion")
     vib_text = "\n".join(vib_lines)
@@ -51,6 +52,7 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
     assert "bHarnessAlwaysActive=1" in vib_text
     assert get_ini_key(vib_lines, "BackgroundLoad", "bUseMultiThreadedFaceGen") == "1"
     assert "bUseMultiThreadedFaceGen=0" not in vib_text
+    assert get_ini_key(vib_lines, "HAVOK", "fMaxTime") == "0.0166667"
     # Under HDR, Retail forces Bloom off, so viblivion parity turns bUseBlurShader=0
     assert get_ini_key(vib_lines, "BlurShaderHDR", "bDoHighDynamicRange") == "1"
     assert get_ini_key(vib_lines, "BlurShader", "bUseBlurShader") == "0"
@@ -77,9 +79,11 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
     assert get_ini_key(explicit_lines, "BlurShader", "bUseBlurShader") == "1"
 
     fp = compute_retail_oracle_fingerprint(DEFAULT_REPO_ROOT / "sandbox_config")
-    assert fp["version"] == 6
+    assert fp["version"] == 7
+    assert fp["render_window"] == 0
     assert fp["render_offscreen_triggers"] == 1
     assert fp["render_occlusion_window"] == 18
+    assert fp["havok_max_time"] == "0.0166667"
     assert fp["ffdup"] == 0
     assert fp["state_every"] == 1
     assert fp["multithreaded_facegen"] == 1
@@ -152,10 +156,13 @@ def test_normalize_and_filter_ini_overrides() -> None:
     # and viblivion-only overrides keep the exact default fingerprint.
     fp_default = compute_retail_oracle_fingerprint(cfg_dir)
     assert "ini_overrides_sha256" not in fp_default
+    assert "weather_sync" not in fp_default
     assert (
         compute_retail_oracle_fingerprint(cfg_dir, ini_overrides=[("Display", "iMaxFPS", "60")])
         == fp_default
     )
+    fp_ws = compute_retail_oracle_fingerprint(cfg_dir, weather_sync=True)
+    assert fp_ws["weather_sync"] == 1
 
     # Shared overrides alter the fingerprint deterministically
     fp_ldr = compute_retail_oracle_fingerprint(cfg_dir, ini_overrides=ov)

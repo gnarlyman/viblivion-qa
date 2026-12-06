@@ -1,19 +1,56 @@
 import {
   apiGet,
   apiPost,
+  artifactUrl,
   badge,
-  closeModal,
+  bindRunSettings,
+  cmpHref,
+  enginePair,
+  engineTag,
   esc,
+  fmtDuration,
+  fmtNum,
   fmtPct,
   fmtRelative,
+  fmtSigned,
   fmtTime,
-  openModal,
+  isAttention,
+  launchAbTest,
+  openCommentModal,
   parseHash,
   pctColorVar,
+  pctSpan,
+  profileTags,
+  reconcileRunBuild,
   replaceHashQuiet,
+  runSettingsHtml,
   showToast,
+  statusDotClass,
+  tag,
   thumbUrl,
+  toneFor,
 } from "../api.js";
+
+const RS_HEADER_IDS = {
+  build: "cmp-build",
+  lock60: "cmp-lock60",
+  shim: "cmp-shim",
+  iniToggle: "cmp-ini-toggle",
+  iniPanel: "cmp-ini-panel",
+  iniText: "cmp-ini-text",
+  iniStatus: "cmp-ini-status",
+  iniReset: "cmp-ini-reset",
+};
+const RS_UNRUN_IDS = {
+  build: "cmp-unrun-build",
+  lock60: "cmp-unrun-lock60",
+  shim: "cmp-unrun-shim",
+  iniToggle: "cmp-unrun-ini-toggle",
+  iniPanel: "cmp-unrun-ini-panel",
+  iniText: "cmp-unrun-ini-text",
+  iniStatus: "cmp-unrun-ini-status",
+  iniReset: "cmp-unrun-ini-reset",
+};
 
 const cmpReportCache = new Map(); // "base_cand" -> report JSON
 const inflightReports = new Map(); // "base_cand" -> Promise
@@ -44,6 +81,10 @@ const viewState = {
   cmpData: null,
   comparisons: [],
   running: [],
+  allRuns: [], // every run (incl. Retail-only, failed, not-yet-compared) from /api/runs
+  runDetailCache: new Map(), // run id -> /api/runs/{id} payload (artifacts)
+  openRunShots: new Set(), // run ids whose screenshot strip is expanded
+  readyBuilds: [],
   scenarios: [],
   scenarioGroups: [],
   activeScenario: "",
@@ -51,8 +92,6 @@ const viewState = {
   sidebarCollapsed: false,
   sidebarFilter: "compared", // "compared" | "review" | "all"
   sidebarQuery: "",
-  rerunLock60: false,
-  rerunShim: false,
   baseId: 0,
   candId: 0,
   loadSeq: 0,
@@ -175,7 +214,13 @@ function readPixel(sampler, x, y) {
   return [d[0], d[1], d[2]];
 }
 
-function buildScenarioGroups(scenarios, comparisons, running) {
+function buildScenarioGroups(scenarios, comparisons, running, allRuns = viewState.allRuns) {
+  const allRunsBySc = new Map();
+  for (const r of allRuns || []) {
+    const list = allRunsBySc.get(r.scenario_name) || [];
+    list.push(r);
+    allRunsBySc.set(r.scenario_name, list);
+  }
   const runsBySc = new Map();
   for (const c of comparisons) {
     const list = runsBySc.get(c.scenario_name) || [];
@@ -203,6 +248,11 @@ function buildScenarioGroups(scenarios, comparisons, running) {
       });
     }
   }
+  for (const [name, list] of allRunsBySc.entries()) {
+    if (!scMap.has(name)) {
+      scMap.set(name, { name, subsystem: "misc", intent: "", status: "confirmed", exit_frame: list[0]?.frames_run || 0, shot_frames: [] });
+    }
+  }
   for (const r of running) {
     if (!scMap.has(r.scenario_name)) {
       scMap.set(r.scenario_name, {
@@ -221,16 +271,20 @@ function buildScenarioGroups(scenarios, comparisons, running) {
     const runs = runsBySc.get(name) || [];
     const latest = runs[0] || null;
     const live = liveBySc.get(name) || null;
-    const needsReview = Boolean(
-      latest &&
-        (latest.needs_triage_count > 0 ||
-          latest.hard_gate_failed ||
-          latest.undiffed ||
-          (latest.headline_pct !== null &&
-            latest.headline_pct !== undefined &&
-            Number(latest.headline_pct) < 95.0))
-    );
+    const needsReview = isAttention(latest);
+    const scRuns = (allRunsBySc.get(name) || []).slice().sort((a, b) => Number(b.id) - Number(a.id));
+    const referenced = new Set(runs.flatMap((c) => [Number(c.retail_run_id), Number(c.viblivion_run_id)]));
+    const newestReferenced = referenced.size ? Math.max(...referenced) : 0;
+    // Runs no comparison uses that are newer than everything compared: the ones that would otherwise vanish.
+    const newer = scRuns.filter((r) => !referenced.has(Number(r.id)) && Number(r.id) > newestReferenced && r.status !== "running");
+    // Only successful runs can still be compared; failed ones are reported as failures.
+    const pendingRuns = newer.filter((r) => r.status === "ok");
+    const failedRuns = newer.filter((r) => r.status !== "ok");
     groups.push({
+      allRuns: scRuns,
+      pendingRuns,
+      failedRuns,
+      hasRuns: scRuns.length > 0,
       name,
       subsystem: sc.subsystem || latest?.subsystem || "",
       intent: sc.intent || latest?.scenario_intent || "",
@@ -248,11 +302,13 @@ function buildScenarioGroups(scenarios, comparisons, running) {
 
   groups.sort((a, b) => {
     if (Boolean(a.live) !== Boolean(b.live)) return a.live ? -1 : 1;
-    if (a.hasComparison !== b.hasComparison) return a.hasComparison ? -1 : 1;
-    if (a.hasComparison && b.hasComparison) {
-      return String(b.comparedAt).localeCompare(String(a.comparedAt)) || a.name.localeCompare(b.name);
-    }
-    return a.name.localeCompare(b.name);
+    const actA = a.hasComparison || a.hasRuns;
+    const actB = b.hasComparison || b.hasRuns;
+    if (actA !== actB) return actA ? -1 : 1;
+    // Most recent activity first: a new uncompared run counts as activity too.
+    const lastA = Math.max(Number(a.allRuns[0]?.id || 0), Number(a.latest?.viblivion_run_id || 0));
+    const lastB = Math.max(Number(b.allRuns[0]?.id || 0), Number(b.latest?.viblivion_run_id || 0));
+    return lastB - lastA || a.name.localeCompare(b.name);
   });
   return groups;
 }
@@ -260,19 +316,67 @@ function buildScenarioGroups(scenarios, comparisons, running) {
 function getFilteredScenarioGroups() {
   const q = viewState.sidebarQuery.trim().toLowerCase();
   let mode = viewState.sidebarFilter;
-  const comparedCount = viewState.scenarioGroups.filter((g) => g.hasComparison || g.live).length;
+  const comparedCount = viewState.scenarioGroups.filter((g) => g.hasComparison || g.hasRuns || g.live).length;
   if (mode === "compared" && comparedCount === 0) {
     mode = "all";
   }
 
   return viewState.scenarioGroups.filter((g) => {
-    if (mode === "compared" && !g.hasComparison && !g.live) return false;
-    if (mode === "review" && !g.needsReview && !g.live) return false;
+    if (mode === "compared" && !g.hasComparison && !g.hasRuns && !g.live) return false;
+    if (mode === "review" && !g.live && !g.pendingRuns.length) return false;
     if (!q) return true;
     const buildStr = g.runs.map((r) => `${r.retail_run_id} ${r.viblivion_run_id} ${r.viblivion_run?.build_label || ""}`).join(" ");
     const hay = `${g.name} ${g.subsystem} ${g.intent} ${buildStr}`.toLowerCase();
     return hay.includes(q);
   });
+}
+
+// Display names of the two sides: Retail vs viblivion, or Build A vs Build B for two viblivion runs.
+const L = { a: "Retail", b: "viblivion", buildPair: false };
+function setPairLabels(item) {
+  if (item?.is_build_pair) Object.assign(L, { a: "Build A", b: "Build B", buildPair: true });
+  else Object.assign(L, { a: "Retail", b: "viblivion", buildPair: false });
+}
+
+let buildsCache = null;
+async function buildsById() {
+  if (!buildsCache) buildsCache = apiGet("/api/builds?limit=500").then((j) => new Map((j.builds || []).map((b) => [Number(b.id), b])));
+  return buildsCache;
+}
+function buildLabelOf(builds, id) {
+  const b = builds.get(Number(id));
+  return b ? b.label || b.git_ref || `build ${id}` : `build ${id}`;
+}
+
+/** A viblivion-vs-viblivion pair (e.g. build A vs build B) as a workspace item; null unless both runs are viblivion of one scenario. */
+async function buildPairItem(baseId, candId) {
+  const [a, b, builds] = await Promise.all([apiGet(`/api/runs/${baseId}`), apiGet(`/api/runs/${candId}`), buildsById()]);
+  if (a.engine_kind !== "viblivion" || b.engine_kind !== "viblivion" || a.scenario_name !== b.scenario_name) return null;
+  const side = (r) => ({
+    ...(r.summary || {}),
+    id: Number(r.id),
+    status: r.status,
+    frames_run: r.frames_run,
+    started_at: r.started_at,
+    finished_at: r.finished_at,
+    build_id: r.build_id,
+    build_label: buildLabelOf(builds, r.build_id),
+  });
+  const grp = viewState.scenarioGroups.find((g) => g.name === a.scenario_name);
+  return {
+    scenario_name: a.scenario_name,
+    subsystem: grp?.subsystem || "",
+    scenario_intent: grp?.intent || "",
+    retail_run_id: Number(a.id),
+    viblivion_run_id: Number(b.id),
+    retail_run: side(a),
+    viblivion_run: side(b),
+    compared_at: "",
+    headline_pct: null,
+    verdict_label: "",
+    is_build_pair: true,
+    is_latest_for_scenario: true,
+  };
 }
 
 function resolveInitialSelection(comparisons, scenarioGroups, params) {
@@ -307,33 +411,87 @@ function resolveInitialSelection(comparisons, scenarioGroups, params) {
   return { scenario: "", item: null, fellBack: false };
 }
 
+/**
+ * Live banners for the workspace:
+ *  - a prominent notice when the SELECTED scenario is running/queued (with job + run ids and progress),
+ *    making clear that the frames shown are from the previous comparison;
+ *  - a compact strip listing other running/queued scenarios.
+ */
 function renderLiveBannerHtml(running) {
-  if (!running || !running.length) return "";
-  return running
-    .map((item) => {
-      const isQueued = item.status === "queued";
-      const target = Number(item.target_exit_frame || 0);
-      const pct = target > 0 ? Math.min(100, Math.round((item.frames_run * 100) / target)) : 0;
-      const engineTxt = item.active_engine ? ` · ${item.active_engine}` : "";
-      const progTxt =
-        item.active_run_id !== null && item.active_run_id !== undefined
-          ? `${item.frames_run} / ${target || "?"}f · ${item.shots_captured}/${item.expected_shots || "?"} shots (${pct}%)`
-          : "Waiting for worker slot";
-      return `
-        <div class="cmp-live-row ${isQueued ? "is-queued" : ""}">
-          <div class="toolbar" style="gap:8px;">
-            <span class="cmp-pulse-dot" aria-hidden="true"></span>
-            ${badge(isQueued ? "queued" : "running", isQueued ? "Queued" : "Running")}
-            <strong class="mono">${esc(item.scenario_name)}</strong>
-            <span class="badge cmp-badge-live">${esc(item.phase)}${esc(engineTxt)}</span>
-          </div>
-          <div class="toolbar" style="gap:10px;margin-left:auto;">
-            <span class="mono muted" style="font-size:12px;">${esc(progTxt)}</span>
-            <a class="btn btn-sm btn-ghost" href="#live">Queue &rarr;</a>
-          </div>
-        </div>`;
-    })
-    .join("");
+  const grp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
+  const all = running || [];
+  const active = all.filter((r) => r.scenario_name === viewState.activeScenario);
+  const others = all.filter((r) => r.scenario_name !== viewState.activeScenario);
+  const notice = active.length ? renderActiveLiveNoticeHtml(active[0], viewState.activeItem, grp) : "";
+  const strip = others.length
+    ? `<div class="cmp-live-strip">
+         <span class="pulse-dot"></span>
+         <span class="muted">Also in progress:</span>
+         ${others
+           .slice(0, 3)
+           .map(
+             (r) =>
+               `<button type="button" class="cmp-live-chip" data-live-sc="${esc(r.scenario_name)}"><span class="mono">${esc(
+                 r.scenario_name
+               )}</span><span class="muted">${esc(r.status === "queued" ? "queued" : r.phase || "running")}</span></button>`
+           )
+           .join("")}
+         ${others.length > 3 ? `<span class="muted">+${others.length - 3} more</span>` : ""}
+         <a class="btn btn-sm btn-ghost" href="#live">Queue →</a>
+       </div>`
+    : "";
+  return `${notice}${strip}`;
+}
+
+function renderActiveLiveNoticeHtml(live, activeItem, grp) {
+  const isQueued = live.status === "queued";
+  const target = Number(live.target_exit_frame || 0);
+  const pct = target > 0 ? Math.min(100, Math.round((Number(live.frames_run || 0) * 100) / target)) : 0;
+  const prevCompared = activeItem
+    ? `Frames and numbers below are from the <strong>previous comparison</strong> ${enginePair(
+        activeItem.retail_run_id,
+        activeItem.viblivion_run_id,
+        activeItem.viblivion_run?.build_label || ""
+      )} <span class="muted">compared ${esc(fmtRelative(activeItem.compared_at))}</span>. This view switches to the new comparison when the run finishes.`
+    : `Results will appear here when the run finishes.`;
+  const runningCount = (grp?.runs || []).length;
+  return `
+    <section class="live-notice ${isQueued ? "is-queued" : ""}" id="cmp-live-notice">
+      ${
+        live.latest_shot_sha
+          ? `<img class="live-notice-frame" src="${esc(artifactUrl(live.latest_shot_sha))}" alt="Latest live frame" title="Latest frame captured by the running engine">`
+          : ""
+      }
+      <div class="live-notice-body">
+        <div class="live-notice-title">
+          <span class="pulse-dot"></span>
+          <strong>${isQueued ? "Queued" : "Running now"}</strong>
+          <span class="mono">job #${esc(live.job_id ?? "—")}</span>
+          ${live.phase && !isQueued ? badge("running", live.phase) : ""}
+          ${live.active_run_id ? engineTag(live.active_engine, live.active_run_id) : ""}
+          ${live.viblivion_build_label ? tag(live.viblivion_build_label, { title: "viblivion build for this job" }) : ""}
+          ${live.started_at && !isQueued ? `<span class="muted mono">${esc(fmtDuration(live.started_at))}</span>` : ""}
+        </div>
+        ${
+          isQueued
+            ? `<div class="muted">Waiting for a worker slot.</div>`
+            : live.active_run_id
+              ? `<div class="live-notice-progress">
+                   <div class="progress-track is-live"><div class="progress-fill" style="width:${pct}%;"></div></div>
+                   <span class="mono">frame ${live.frames_run}/${target || "?"} · ${pct}% · shots ${live.shots_captured}/${live.expected_shots || "?"}</span>
+                 </div>`
+              : `<div class="muted">Between engine runs (${esc(live.phase || "working")}).</div>`
+        }
+        <div class="live-notice-stale">${prevCompared}${runningCount > 1 ? ` <span class="muted">${runningCount} earlier comparisons exist.</span>` : ""}</div>
+      </div>
+      <a class="btn btn-sm" href="#live">Queue →</a>
+    </section>`;
+}
+
+function wireLiveBanner() {
+  document.querySelectorAll("#cmp-live-banner [data-live-sc]").forEach((b) =>
+    b.addEventListener("click", () => selectScenario(b.dataset.liveSc, null, true))
+  );
 }
 
 function renderSidebarListHtml() {
@@ -341,8 +499,8 @@ function renderSidebarListHtml() {
   const countsEl = document.getElementById("cmp-sc-filter-bar");
   if (!listEl) return;
 
-  const comparedCount = viewState.scenarioGroups.filter((g) => g.hasComparison || g.live).length;
-  const reviewCount = viewState.scenarioGroups.filter((g) => g.needsReview || g.live).length;
+  const comparedCount = viewState.scenarioGroups.filter((g) => g.hasComparison || g.hasRuns || g.live).length;
+  const reviewCount = viewState.scenarioGroups.filter((g) => g.live || g.pendingRuns.length).length;
   const allCount = viewState.scenarioGroups.length;
   const effFilter =
     viewState.sidebarFilter === "compared" && comparedCount === 0 ? "all" : viewState.sidebarFilter;
@@ -350,10 +508,10 @@ function renderSidebarListHtml() {
   if (countsEl) {
     countsEl.innerHTML = `
       <button type="button" class="cmp-filter-pill ${effFilter === "compared" ? "active" : ""}" data-sfilt="compared">
-        Compared <span>${comparedCount}</span>
+        Has runs <span>${comparedCount}</span>
       </button>
-      <button type="button" class="cmp-filter-pill ${effFilter === "review" ? "active" : ""}" data-sfilt="review">
-        Review <span>${reviewCount}</span>
+      <button type="button" class="cmp-filter-pill ${effFilter === "review" ? "active" : ""}" data-sfilt="review" title="Scenarios running now or with runs not compared yet">
+        New runs <span>${reviewCount}</span>
       </button>
       <button type="button" class="cmp-filter-pill ${effFilter === "all" ? "active" : ""}" data-sfilt="all">
         All <span>${allCount}</span>
@@ -389,23 +547,35 @@ function renderSidebarListHtml() {
     .map((g) => {
       const isSelected = g.name === viewState.activeScenario;
       const latest = g.latest;
-      const thumbSha = g.live?.latest_shot_sha || latest?.thumb_sha;
-      const thumbHtml = thumbSha
-        ? `<img class="cmp-sc-thumb" src="${esc(thumbUrl(thumbSha))}" alt="" loading="lazy" decoding="async">`
-        : `<div class="cmp-sc-thumb is-empty mono">${g.live ? "LIVE" : "—"}</div>`;
 
       let rightHtml = `<span class="cmp-sc-unrun">Not run</span>`;
       let statusDotCls = "is-none";
+      const pend = g.pendingRuns || [];
+      const fails = g.failedRuns || [];
+      const pendNote = !pend.length && fails.length
+        ? `<span class="cmp-sc-subnote is-fail" title="${esc(fails.map((r) => `${r.engine_kind} #${r.id} (${r.status})`).join(", "))}">${fails.length} failed run${fails.length === 1 ? "" : "s"}</span>`
+        : pend.length
+        ? `<span class="cmp-sc-subnote is-new" title="${esc(pend.map((r) => `${r.engine_kind} #${r.id} (${r.status})`).join(", "))}">+${pend.length} new run${pend.length === 1 ? "" : "s"}</span>`
+        : "";
+      if (!latest && !g.live && g.hasRuns) {
+        const r0 = g.allRuns[0];
+        statusDotCls = r0.status === "ok" ? "is-warn" : "is-fail";
+        rightHtml = `<span class="cmp-sc-pct mono muted">—</span><span class="cmp-sc-subnote" title="${esc(
+          g.allRuns.map((r) => `${r.engine_kind} #${r.id} (${r.status})`).join(", ")
+        )}">${esc(shortCaptureState(g.allRuns))}</span>`;
+      }
       if (g.live) {
         statusDotCls = "is-live";
-        rightHtml = `<span class="badge cmp-badge-live" style="font-size:10px;padding:1px 6px;">${
+        rightHtml = `<span class="live-chip is-inline ${g.live.status === "queued" ? "is-queued" : ""}"><span class="pulse-dot"></span>${
           g.live.status === "queued" ? "Queued" : "Live"
-        }</span>`;
+        }</span>${
+          latest && latest.headline_pct !== null && latest.headline_pct !== undefined
+            ? `<span class="cmp-sc-subnote" title="Previous comparison">prev ${Number(latest.headline_pct).toFixed(1)}%</span>`
+            : ""
+        }`;
       } else if (latest) {
         const pct = latest.headline_pct;
-        if (latest.hard_gate_failed || (pct !== null && pct < 80)) statusDotCls = "is-fail";
-        else if (latest.needs_triage_count > 0 || (pct !== null && pct < 95)) statusDotCls = "is-warn";
-        else statusDotCls = "is-ok";
+        statusDotCls = statusDotClass(latest);
 
         const pctStr =
           pct !== null && pct !== undefined
@@ -413,28 +583,24 @@ function renderSidebarListHtml() {
             : latest.mean_ssim !== null && latest.mean_ssim !== undefined
               ? `${(Number(latest.mean_ssim) * 100).toFixed(1)}%`
               : "Diff";
-        const runsNote =
-          g.runs.length > 1
-            ? `<span class="cmp-sc-subnote">${g.runs.length} runs</span>`
-            : `<span class="cmp-sc-subnote" title="${esc(fmtTime(latest.compared_at))}">${esc(
-                fmtRelative(latest.compared_at)
-              )}</span>`;
+        const newestRun = (g.allRuns || []).reduce((a, r) => (!a || Number(r.id) > Number(a.id) ? r : a), null);
+        const lastT = newestRun?.finished_at || newestRun?.started_at || latest.viblivion_run?.finished_at || latest.compared_at;
+        const runsNote = `<span class="cmp-sc-subnote" title="Last run ${esc(fmtTime(lastT))}">${esc(fmtRelative(lastT))}</span>`;
         rightHtml = `
           <span class="cmp-sc-pct mono" style="color:${pctColorVar(pct)};">${esc(pctStr)}</span>
-          ${runsNote}
+          ${pendNote || runsNote}
         `;
       }
 
       return `
         <button
           type="button"
-          class="cmp-sc-item ${isSelected ? "active" : ""} ${!g.hasComparison && !g.live ? "is-unrun" : ""}"
+          class="cmp-sc-item ${isSelected ? "active" : ""} ${!g.hasComparison && !g.hasRuns && !g.live ? "is-unrun" : ""}"
           data-sc-name="${esc(g.name)}"
           data-pref-base="${latest?.retail_run_id || ""}"
           data-pref-cand="${latest?.viblivion_run_id || ""}"
           title="${esc(g.intent || g.name)}"
         >
-          ${thumbHtml}
           <div class="cmp-sc-main">
             <div class="cmp-sc-title-row">
               <span class="cmp-sc-dot ${statusDotCls}"></span>
@@ -576,8 +742,8 @@ function renderPluginsCoreRows(c) {
       : `<div class="muted" style="margin-top:6px;font-size:11.5px;">No active plugins recorded.</div>`;
   } else {
     const pills = [
-      ...missing.map((p) => `<span class="badge badge-fail">- ${esc(p)}</span>`),
-      ...extra.map((p) => `<span class="badge badge-warn">+ ${esc(p)}</span>`),
+      ...missing.map((p) => badge("fail", `− ${p}`)),
+      ...extra.map((p) => badge("warn", `+ ${p}`)),
     ].join("");
     const pillsHtml = pills ? `<div class="plugins-diff-pills">${pills}</div>` : "";
     const diffRows = [];
@@ -603,7 +769,7 @@ function renderPluginsCoreRows(c) {
     detailBodyHtml = `
       ${pillsHtml}
       <table class="plugins-diff-table">
-        <thead><tr><th>#</th><th>Retail</th><th>viblivion</th><th>Status</th></tr></thead>
+        <thead><tr><th>#</th><th>${L.a}</th><th>${L.b}</th><th>Status</th></tr></thead>
         <tbody>${diffRows.join("")}</tbody>
       </table>`;
   }
@@ -630,6 +796,271 @@ function renderPluginsCoreRows(c) {
     </tr>`;
 }
 
+// ---------------------------------------------------------------------------
+// v4 report fields: environment drift, skill / created-form value diffs, console errors,
+// and the full per-frame metric set (photometric fit, edge IoU, HUD max |Δ|, ...).
+// ---------------------------------------------------------------------------
+
+// Same thresholds the orchestrator uses to emit environment_drift observations.
+const HOUR_DRIFT_THRESH = 0.02;
+const TICK_DRIFT_THRESH_MS = 500;
+
+function isFiniteNum(v) {
+  return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+}
+
+function envDriftCount(env) {
+  if (!env) return 0;
+  return (
+    (env.weather_mismatch ? 1 : 0) +
+    (isFiniteNum(env.game_hour_delta) && Math.abs(Number(env.game_hour_delta)) > HOUR_DRIFT_THRESH ? 1 : 0) +
+    (isFiniteNum(env.game_ticks_delta_ms) && Math.abs(Number(env.game_ticks_delta_ms)) > TICK_DRIFT_THRESH_MS ? 1 : 0)
+  );
+}
+
+function consoleErrorsOf(cmp) {
+  return cmp?.console_errors || cmp?.subsystem_checks?.audio_and_stats?.console_errors || [];
+}
+
+function hourDeltaHtml(v) {
+  if (!isFiniteNum(v)) return `<span class="muted">—</span>`;
+  const n = Number(v);
+  const bad = Math.abs(n) > HOUR_DRIFT_THRESH;
+  return `<span class="${bad ? "val-bad" : "val-ok"}" title="${fmtSigned(n * 60, 2)} game minutes">${fmtSigned(n, 4)} h</span>`;
+}
+
+function ticksDeltaHtml(v) {
+  if (!isFiniteNum(v)) return `<span class="muted">—</span>`;
+  const n = Number(v);
+  const bad = Math.abs(n) > TICK_DRIFT_THRESH_MS;
+  return `<span class="${bad ? "val-bad" : "val-ok"}">${fmtSigned(n, 0)} ms</span>`;
+}
+
+function weatherHtml(ref, cand, mismatch) {
+  if (ref === null && cand === null) return `<span class="muted">—</span>`;
+  return `<span class="mono">${esc(ref ?? "—")}</span> <span class="muted">→</span> <span class="mono ${
+    mismatch ? "val-bad" : "val-ok"
+  }">${esc(cand ?? "—")}</span>`;
+}
+
+/** Report-level environment drift + per-checkpoint drift + skill / created-form value diffs. */
+function renderEnvironmentAndValuesHtml(cmp) {
+  const env = cmp?.environment_drift;
+  if (!env) {
+    return `<div class="notice">This report predates environment / skill diffs. Use <strong>Recompute</strong> to regenerate it.</div>`;
+  }
+  const checkpoints = env.checkpoints || [];
+  const usage = env.skill_usage_diffs || [];
+  const levels = env.skill_level_diffs || [];
+  const forms = env.created_form_diffs || [];
+  const truncated = (shown, total) =>
+    total > shown.length ? `<div class="muted small">Showing ${shown.length} of ${total}.</div>` : "";
+
+  const cpTable = checkpoints.length
+    ? `<div class="table-wrap"><table class="data-table">
+         <thead><tr><th>Checkpoint</th><th>Weather (${L.a} → ${L.b})</th><th class="num">GameHour Δ</th><th class="num">Game ticks Δ</th><th>Status</th></tr></thead>
+         <tbody>${checkpoints
+           .map((c) => {
+             const n = envDriftCount(c);
+             return `<tr class="${n ? "is-bad" : ""}">
+               <td class="mono">${esc(c.checkpoint)}.ess</td>
+               <td>${weatherHtml(c.ref_weather, c.cand_weather, c.weather_mismatch)}</td>
+               <td class="mono num">${hourDeltaHtml(c.game_hour_delta)}</td>
+               <td class="mono num">${ticksDeltaHtml(c.game_ticks_delta_ms)}</td>
+               <td>${n ? badge("warn", `${n} drift`) : badge("pass", "In sync")}</td>
+             </tr>`;
+           })
+           .join("")}</tbody></table></div>`
+    : "";
+
+  const levelTable = levels.length
+    ? `<h3 class="sub-title">Skill level diffs <span class="count">${env.skill_level_diff_count ?? levels.length}</span></h3>
+       <div class="table-wrap"><table class="data-table">
+         <thead><tr><th>Checkpoint</th><th>Skill</th><th class="num">${L.a}</th><th class="num">${L.b}</th><th class="num">Δ</th></tr></thead>
+         <tbody>${levels
+           .map(
+             (d) => `<tr>
+               <td class="mono">${esc(d.checkpoint || "")}</td>
+               <td>${esc(d.skill_name ?? `#${d.skill_index}`)}</td>
+               <td class="mono num">${esc(d.ref_levels ?? "—")}</td>
+               <td class="mono num">${esc(d.cand_levels ?? "—")}</td>
+               <td class="mono num val-bad">${
+                 isFiniteNum(d.ref_levels) && isFiniteNum(d.cand_levels) ? fmtSigned(Number(d.cand_levels) - Number(d.ref_levels), 0) : "—"
+               }</td>
+             </tr>`
+           )
+           .join("")}</tbody></table></div>${truncated(levels, env.skill_level_diff_count || 0)}`
+    : "";
+
+  const usageTable = usage.length
+    ? `<h3 class="sub-title">Skill usage (XP) diffs <span class="count">${env.skill_usage_diff_count ?? usage.length}</span></h3>
+       <div class="table-wrap"><table class="data-table">
+         <thead><tr><th>Checkpoint</th><th>Skill</th><th class="num">${L.a} usage</th><th class="num">${L.b} usage</th><th class="num">Δ</th></tr></thead>
+         <tbody>${usage
+           .map(
+             (d) => `<tr>
+               <td class="mono">${esc(d.checkpoint || "")}</td>
+               <td>${esc(d.skill_name ?? `#${d.skill_index}`)}</td>
+               <td class="mono num">${fmtNum(d.ref_usage, 4)}</td>
+               <td class="mono num">${fmtNum(d.cand_usage, 4)}</td>
+               <td class="mono num val-bad">${fmtSigned(d.delta, 4)}</td>
+             </tr>`
+           )
+           .join("")}</tbody></table></div>${truncated(usage, env.skill_usage_diff_count || 0)}`
+    : "";
+
+  const formTable = forms.length
+    ? `<h3 class="sub-title">Created form diffs <span class="count">${env.created_form_diff_count ?? forms.length}</span></h3>
+       <div class="table-wrap"><table class="data-table">
+         <thead><tr><th>Checkpoint</th><th>Form ID</th><th>Type</th><th>Reason</th><th>Subrecord differences</th></tr></thead>
+         <tbody>${forms
+           .map(
+             (d) => `<tr>
+               <td class="mono">${esc(d.checkpoint || "")}</td>
+               <td class="mono">${esc(d.form_id ?? d.value ?? "—")}</td>
+               <td class="mono">${esc(d.rec_type ?? "—")}</td>
+               <td>${badge(d.reason === "extra_in_cand" ? "extra" : d.reason === "missing_in_cand" ? "missing" : "diff", (d.reason || "diff").replaceAll("_", " "))}</td>
+               <td class="mono small wrap-cell">${(d.subrecord_diffs || []).map((s) => `<div>${esc(s)}</div>`).join("") || `<span class="muted">—</span>`}</td>
+             </tr>`
+           )
+           .join("")}</tbody></table></div>${truncated(forms, env.created_form_diff_count || 0)}`
+    : "";
+
+  const nothing = !levels.length && !usage.length && !forms.length;
+  return `
+    <div class="metric-grid">
+      <div class="metric"><div class="metric-k">Weather</div><div class="metric-v">${weatherHtml(env.ref_weather, env.cand_weather, env.weather_mismatch)}</div><div class="metric-h">${
+        env.weather_mismatch ? "mismatch" : `${L.a} → ${L.b}`
+      }</div></div>
+      <div class="metric"><div class="metric-k">Max GameHour Δ</div><div class="metric-v mono">${hourDeltaHtml(env.game_hour_delta)}</div><div class="metric-h">threshold ±${HOUR_DRIFT_THRESH} h</div></div>
+      <div class="metric"><div class="metric-k">Max game ticks Δ</div><div class="metric-v mono">${ticksDeltaHtml(env.game_ticks_delta_ms)}</div><div class="metric-h">threshold ±${TICK_DRIFT_THRESH_MS} ms</div></div>
+      <div class="metric"><div class="metric-k">Skill level diffs</div><div class="metric-v mono ${env.skill_level_diff_count ? "val-bad" : "val-ok"}">${env.skill_level_diff_count ?? 0}</div></div>
+      <div class="metric"><div class="metric-k">Skill usage diffs</div><div class="metric-v mono ${env.skill_usage_diff_count ? "val-bad" : "val-ok"}">${env.skill_usage_diff_count ?? 0}</div></div>
+      <div class="metric"><div class="metric-k">Created form diffs</div><div class="metric-v mono ${env.created_form_diff_count ? "val-bad" : "val-ok"}">${env.created_form_diff_count ?? 0}</div></div>
+    </div>
+    ${cpTable}
+    ${levelTable}
+    ${usageTable}
+    ${formTable}
+    ${nothing ? `<div class="muted small" style="margin-top:8px;">Skill levels, skill usage and created forms match in every checkpoint.</div>` : ""}`;
+}
+
+function renderConsoleErrorsHtml(cmp) {
+  const errs = consoleErrorsOf(cmp);
+  if (!errs.length) return "";
+  return `
+    <div class="notice is-bad">
+      <strong>${errs.length} console error${errs.length === 1 ? "" : "s"}</strong> in the viblivion Harness.log
+      <pre class="code-pre is-compact">${esc(errs.join("\n"))}</pre>
+    </div>`;
+}
+
+function biasSwatch(bias) {
+  if (!Array.isArray(bias) || bias.length < 3) return `<span class="muted">—</span>`;
+  const chan = ["R", "G", "B"];
+  return `<span class="bias-row">${bias
+    .map((v, i) => {
+      const n = Number(v);
+      const cls = Math.abs(n) >= 4 ? "val-bad" : Math.abs(n) >= 1.5 ? "val-warn" : "val-ok";
+      return `<span class="bias-chan"><span class="bias-k chan-${chan[i].toLowerCase()}">${chan[i]}</span><span class="${cls}">${fmtSigned(n, 2)}</span></span>`;
+    })
+    .join("")}</span>`;
+}
+
+function ratioHtml(v, digits = 4, tol = 0.02) {
+  if (!isFiniteNum(v)) return `<span class="muted">—</span>`;
+  const n = Number(v);
+  const off = Math.abs(n - 1);
+  return `<span class="${off > tol * 2.5 ? "val-bad" : off > tol ? "val-warn" : "val-ok"}">${n.toFixed(digits)}</span>`;
+}
+
+/** Every numeric metric for the active frame, grouped. Updated on frame switch. */
+function renderFrameMetricsHtml(shot) {
+  if (!shot) return "";
+  const m = shot.metrics;
+  if (!m) {
+    return `<div class="muted small">Only one engine captured frame f${esc(shot.frame)}; no pixel metrics.</div>`;
+  }
+  const pct = (v) => pctSpan(v, { digits: 2 });
+  const num = (v, d = 4) => `<span class="mono">${fmtNum(v, d)}</span>`;
+  const cell = (k, v, h = "") =>
+    `<div class="metric"><div class="metric-k">${k}</div><div class="metric-v mono">${v}</div>${h ? `<div class="metric-h">${h}</div>` : ""}</div>`;
+  const boxes = (m.diff_boxes || []).length;
+  const photoGain =
+    isFiniteNum(m.photometric_compensated_match_pct) && isFiniteNum(m.comparable_visual_match_pct)
+      ? Number(m.photometric_compensated_match_pct) - Number(m.comparable_visual_match_pct)
+      : null;
+
+  return `
+    <div class="metric-groups">
+      <div class="metric-group">
+        <div class="metric-group-title">Match</div>
+        <div class="metric-grid">
+          ${cell("Comparable match", pct(m.comparable_visual_match_pct), "headline")}
+          ${cell("Raw match", pct(m.raw_visual_match_pct))}
+          ${cell("Scene", pct(m.scene_match_pct))}
+          ${cell("HUD", pct(m.hud_match_pct))}
+          ${cell("SSIM", num(m.ssim))}
+          ${cell("Comparable SSIM", num(m.comparable_ssim))}
+          ${cell("Coverage", pct(m.comparable_coverage_pct), "compared area")}
+          ${cell("Inliers", pct(m.comparable_inlier_pct), `raw ${fmtPct(m.raw_inlier_pct, 2)}`)}
+        </div>
+      </div>
+      <div class="metric-group">
+        <div class="metric-group-title">Error magnitude</div>
+        <div class="metric-grid">
+          ${cell("Tile max RMSE", num(m.tile_max_rmse, 3), `raw ${fmtNum(m.raw_tile_max_rmse, 3)}`)}
+          ${cell("HUD tile max RMSE", num(m.hud_tile_max_rmse, 3))}
+          ${cell("Mean |Δ|", num(m.mean_abs_diff, 3), "0–255")}
+          ${cell("Max |Δ|", num(m.max_abs_diff, 0), "0–255")}
+          ${cell(
+            "HUD max |Δ|",
+            isFiniteNum(m.hud_max_abs_diff)
+              ? `<span class="${Number(m.hud_max_abs_diff) > 48 ? "val-bad" : Number(m.hud_max_abs_diff) > 16 ? "val-warn" : "val-ok"}">${m.hud_max_abs_diff}</span>`
+              : `<span class="muted">—</span>`,
+            "worst HUD channel, 0–255"
+          )}
+          ${cell("Diff pixels", `<span>${fmtNum(m.pct_diff_pixels, 3)}%</span>`, "of frame")}
+          ${cell("Diff boxes", `<span>${boxes}</span>`, `${fmtNum(m.diff_box_area_pct, 2)}% of area`)}
+          ${cell("Exempt area", `<span>${fmtNum(m.exempt_area_pct, 2)}%</span>`, `${(m.applied_exemptions || []).length} ROI(s)`)}
+        </div>
+      </div>
+      <div class="metric-group">
+        <div class="metric-group-title">Alignment &amp; photometric</div>
+        <div class="metric-grid">
+          ${cell(
+            "Shift-compensated",
+            pct(m.shift_compensated_match_pct),
+            isFiniteNum(m.shift_best_dx) ? `dx ${fmtSigned(m.shift_best_dx, 0)} · dy ${fmtSigned(m.shift_best_dy, 0)} px` : ""
+          )}
+          ${cell(
+            "Photometric-compensated",
+            pct(m.photometric_compensated_match_pct),
+            photoGain !== null ? `${fmtSigned(photoGain, 2)} pts vs raw` : "no aligned fit"
+          )}
+          ${cell("Luma gain", ratioHtml(m.photometric_gain, 4, 0.02), "vib = gain·retail + offset")}
+          ${cell(
+            "Luma offset",
+            isFiniteNum(m.photometric_offset)
+              ? `<span class="${Math.abs(Number(m.photometric_offset)) > 6 ? "val-bad" : Math.abs(Number(m.photometric_offset)) > 2 ? "val-warn" : "val-ok"}">${fmtSigned(m.photometric_offset, 2)}</span>`
+              : `<span class="muted">—</span>`,
+            "0–255"
+          )}
+          ${cell("Gamma ratio", ratioHtml(m.photometric_gamma_ratio, 4, 0.03), "1.0 = same curve")}
+          ${cell("Color bias (vib − retail)", biasSwatch(m.color_bias_rgb), "mean per channel, 0–255")}
+          ${cell(
+            "Edge IoU",
+            isFiniteNum(m.edge_iou)
+              ? `<span class="${Number(m.edge_iou) < 0.6 ? "val-bad" : Number(m.edge_iou) < 0.85 ? "val-warn" : "val-ok"}">${Number(m.edge_iou).toFixed(4)}</span>`
+              : `<span class="muted">—</span>`,
+            "geometry agreement"
+          )}
+          ${m.size_mismatch ? cell("Size", `<span class="val-bad">${esc(m.ref_size)} vs ${esc(m.cand_size)}</span>`) : ""}
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderSemanticState(stateCmp) {
   if (!stateCmp?.comparable) {
     const refN = stateCmp?.ref_count ?? 0;
@@ -637,7 +1068,7 @@ function renderSemanticState(stateCmp) {
     return `
       <div class="empty-state" style="padding:20px;">
         Semantic state alignment unavailable for this pair
-        <span class="mono">(Retail samples: ${refN}, viblivion samples: ${candN})</span>.
+        <span class="mono">(${L.a} samples: ${refN}, ${L.b} samples: ${candN})</span>.
       </div>`;
   }
 
@@ -653,12 +1084,12 @@ function renderSemanticState(stateCmp) {
            <thead>
              <tr>
                <th>World Frame</th>
-               <th>Retail / viblivion Frame</th>
-               <th>Cells (Retail / viblivion)</th>
-               <th>Retail Pos (X, Y, Z)</th>
-               <th>viblivion Pos (X, Y, Z)</th>
+               <th>${L.a} / ${L.b} Frame</th>
+               <th>Cells (${L.a} / ${L.b})</th>
+               <th>${L.a} Pos (X, Y, Z)</th>
+               <th>${L.b} Pos (X, Y, Z)</th>
                <th>Pos Δ</th>
-               <th>Yaw Retail / viblivion</th>
+               <th>Yaw ${L.a} / ${L.b}</th>
                <th>Yaw Δ</th>
              </tr>
            </thead>
@@ -705,7 +1136,7 @@ function renderSemanticState(stateCmp) {
          ${(stateCmp.findings || [])
            .map(
              (f) =>
-               `<span class="badge badge-known_bug">${esc(f.metric)}=${esc(f.value)} (thresh ${esc(f.threshold)})</span>`
+               badge("known_bug", `${f.metric}=${f.value} (thresh ${f.threshold})`)
            )
            .join("")}
        </div>`
@@ -724,7 +1155,7 @@ function renderSemanticState(stateCmp) {
       <div class="state-stat">
         <div class="state-stat-k">Start / Max Pos Drift</div>
         <div class="state-stat-v">${m.start_pos_drift ?? "—"} / ${m.max_pos_drift} u</div>
-        <div class="muted" style="font-size:11px;">world entry Retail f${stateCmp.ref_world_entry ?? "?"} · viblivion f${stateCmp.cand_world_entry ?? "?"}</div>
+        <div class="muted" style="font-size:11px;">world entry ${L.a} f${stateCmp.ref_world_entry ?? "?"} · ${L.b} f${stateCmp.cand_world_entry ?? "?"}</div>
       </div>
       <div class="state-stat">
         <div class="state-stat-k">Cell / Mode Mismatches</div>
@@ -811,11 +1242,10 @@ function renderSaveComparisonsHtml(saveCmps) {
       const dr = ds ? ds.delta_records || {} : {};
       const ddyn = ds ? ds.dynamic_ref_delta || {} : {};
       const deltaBadgeHtml = ds
-        ? `<span class="badge ${
-            ds.delta_match_pct >= 98 ? "badge-pass" : ds.delta_match_pct >= 80 ? "badge-warn" : "badge-fail"
-          }" title="Mutated state vs ${esc(ds.seed_name || "weye.ess")}">Delta ${Number(
-            ds.delta_match_pct
-          ).toFixed(2)}% (${ds.total_mutated} mut)</span>`
+        ? `<span title="Mutated state vs ${esc(ds.seed_name || "weye.ess")}">${badge(
+            ds.delta_match_pct >= 98 ? "pass" : ds.delta_match_pct >= 80 ? "warn" : "fail",
+            `Delta ${Number(ds.delta_match_pct).toFixed(2)}% (${ds.total_mutated} mutated)`
+          )}</span>`
         : "";
       const deltaRows = ds
         ? (dr.mutated_records_sample || [])
@@ -845,7 +1275,7 @@ function renderSaveComparisonsHtml(saveCmps) {
                deltaRows
                  ? `<div class="table-wrap" style="max-height:220px;overflow:auto;">
                       <table class="state-table">
-                        <thead><tr><th>Mutated Record</th><th>Cat</th><th>Flags (Retail / vib)</th><th>Size</th><th>Status</th></tr></thead>
+                        <thead><tr><th>Mutated Record</th><th>Cat</th><th>Flags (${L.a} / ${L.b})</th><th>Size</th><th>Status</th></tr></thead>
                         <tbody>${deltaRows}</tbody>
                       </table>
                     </div>`
@@ -866,10 +1296,23 @@ function renderSaveComparisonsHtml(saveCmps) {
                 sc.discrete_failures === 0 ? "0 Discrete Failures" : `${sc.discrete_failures} Discrete Fail(s)`
               )}
             </div>
-            <span class="mono muted" style="font-size:11.5px;">Retail ${(sc.ref_size_bytes / 1024).toFixed(1)} KB · viblivion ${(sc.cand_size_bytes / 1024).toFixed(1)} KB</span>
+            <span class="mono muted" style="font-size:11.5px;">${L.a} ${(sc.ref_size_bytes / 1024).toFixed(1)} KB · ${L.b} ${(sc.cand_size_bytes / 1024).toFixed(1)} KB</span>
           </div>
 
           ${deltaBlockHtml}
+
+          ${
+            sc.environment_drift
+              ? `<div class="save-env-line mono">
+                   <span><span class="muted">weather</span> ${weatherHtml(sc.environment_drift.ref_weather, sc.environment_drift.cand_weather, sc.environment_drift.weather_mismatch)}</span>
+                   <span><span class="muted">GameHour Δ</span> ${hourDeltaHtml(sc.environment_drift.game_hour_delta)}</span>
+                   <span><span class="muted">ticks Δ</span> ${ticksDeltaHtml(sc.environment_drift.game_ticks_delta_ms)}</span>
+                   <span><span class="muted">skill lvl</span> <span class="${(sc.skill_level_diffs || []).length ? "val-bad" : "val-ok"}">${(sc.skill_level_diffs || []).length}</span></span>
+                   <span><span class="muted">skill XP</span> <span class="${(sc.skill_usage_diffs || []).length ? "val-bad" : "val-ok"}">${(sc.skill_usage_diffs || []).length}</span></span>
+                   <span><span class="muted">created forms</span> <span class="${(sc.created_form_diffs || []).length ? "val-bad" : "val-ok"}">${(sc.created_form_diffs || []).length}</span></span>
+                 </div>`
+              : ""
+          }
 
           <div class="state-grid" style="margin-bottom:4px;">
             <div class="state-stat">
@@ -895,7 +1338,7 @@ function renderSaveComparisonsHtml(saveCmps) {
 
           <div class="table-wrap">
             <table class="state-table">
-              <thead><tr><th>Core Save Invariant</th><th>Retail</th><th>viblivion</th><th>Delta</th><th>Status</th></tr></thead>
+              <thead><tr><th>Core Save Invariant</th><th>${L.a}</th><th>${L.b}</th><th>Delta</th><th>Status</th></tr></thead>
               <tbody>${coreRows}</tbody>
             </table>
           </div>
@@ -904,7 +1347,7 @@ function renderSaveComparisonsHtml(saveCmps) {
             playerRows
               ? `<div class="table-wrap">
                    <table class="state-table">
-                     <thead><tr><th>Player Record</th><th>Change Flags (Retail / viblivion)</th><th>Payload Size</th><th>Status</th></tr></thead>
+                     <thead><tr><th>Player Record</th><th>Change Flags (${L.a} / ${L.b})</th><th>Payload Size</th><th>Status</th></tr></thead>
                      <tbody>${playerRows}</tbody>
                    </table>
                  </div>`
@@ -915,7 +1358,7 @@ function renderSaveComparisonsHtml(saveCmps) {
             globalDiffRows
               ? `<div class="table-wrap">
                    <table class="state-table">
-                     <thead><tr><th>Global Diffs</th><th>Retail</th><th>viblivion</th><th>Delta</th><th>Class</th></tr></thead>
+                     <thead><tr><th>Global Diffs</th><th>${L.a}</th><th>${L.b}</th><th>Delta</th><th>Class</th></tr></thead>
                      <tbody>${globalDiffRows}</tbody>
                    </table>
                  </div>`
@@ -939,7 +1382,7 @@ function renderSubsystemSectionHtml(subsys) {
       (c) => `
       <tr>
         <td class="mono">${esc(c.name)}</td>
-        <td class="mono muted">${esc(c.detail)}</td>
+        <td class="mono muted wrap-cell">${esc(c.detail)}</td>
         <td>${badge(c.passed ? "pass" : "fail", c.passed ? "PASS" : "FAIL")}</td>
       </tr>`
     )
@@ -994,7 +1437,7 @@ function renderSubsystemSectionHtml(subsys) {
         ${
           (ri.diffs || []).length
             ? `<div class="mono" style="color:var(--coral);font-size:12px;">RendererInfo diffs: ${esc(JSON.stringify(ri.diffs))}</div>`
-            : `<div class="mono" style="color:var(--emerald);font-size:12px;">All ${ri.total_keys || 0} comparable shader/render capabilities match Retail (${esc((ri.excluded_keys || []).join(", "))} excluded).</div>`
+            : `<div class="mono" style="color:var(--emerald);font-size:12px;">All ${ri.total_keys || 0} comparable shader/render capabilities match ${L.a} (${esc((ri.excluded_keys || []).join(", "))} excluded).</div>`
         }
         ${conHtml}
       </div>
@@ -1030,21 +1473,21 @@ function renderChecksAndScopeHtml(cmp) {
           <td class="mono"><strong>${esc(o.metric)}</strong></td>
           <td>${badge(st)}</td>
           <td class="mono" style="color:${pctColorVar(pctVal)};font-weight:700;">${esc(pctStr)}</td>
-          <td class="mono muted">${esc(summary)}</td>
-          <td class="muted">${esc(o.note || "")}</td>
+          <td class="mono muted wrap-cell">${esc(summary)}</td>
+          <td class="muted wrap-cell">${esc(o.note || "")}</td>
           <td style="white-space:nowrap;">
             <div class="toolbar" style="gap:6px;flex-wrap:nowrap;">
               ${jumpBtn}
               <button
                 type="button"
-                class="btn btn-sm cmp-classify-sig"
+                class="btn btn-sm btn-ghost cmp-classify-sig"
                 data-sig="${o.signature_id}"
                 data-label="${esc(o.metric)}"
                 data-status="${esc(o.classification_status || st)}"
                 data-delta="${o.max_delta ?? ""}"
                 data-note="${esc(o.note || "")}"
                 data-pr="${esc(o.pr_url || "")}"
-              >Classify</button>
+              >Comment</button>
             </div>
           </td>
         </tr>`;
@@ -1100,20 +1543,20 @@ function renderChecksAndScopeHtml(cmp) {
 
   return `
     <div style="display:flex;flex-direction:column;gap:12px;">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">All Parity Checks (${obs.length} total &middot; ${unmatched.length} non-matching)</div>
-            <div class="muted" style="font-size:12px;">Classify expected engine differences as Intentional or Known Bug right here without leaving Compare</div>
+      <section class="card">
+        <div class="card-head">
+          <div class="card-head-text">
+            <h2 class="card-title">All checks <span class="count">${obs.length}</span></h2>
+            <div class="card-sub">${unmatched.length} differing · differing checks listed first</div>
           </div>
-          <a class="btn btn-sm btn-ghost" href="#ledger?baseline=${viewState.baseId}&candidate=${viewState.candId}">Open in Findings &rarr;</a>
+          <div class="card-actions"><a class="btn btn-sm btn-ghost" href="#ledger?baseline=${viewState.baseId}&candidate=${viewState.candId}">Annotations →</a></div>
         </div>
         ${
           obsRowsHtml
-            ? `<div class="table-wrap"><table class="led-table"><thead><tr><th>Check</th><th>Status</th><th>Parity</th><th>Summary</th><th>Note</th><th></th></tr></thead><tbody>${obsRowsHtml}</tbody></table></div>`
-            : `<div class="empty-state" style="padding:18px;">No check observations recorded for this run pair.</div>`
+            ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Check</th><th>Status</th><th class="num">Match</th><th>Value / summary</th><th>Note</th><th></th></tr></thead><tbody>${obsRowsHtml}</tbody></table></div>`
+            : `<div class="empty-state"><div class="empty-title">No checks recorded for this pair</div></div>`
         }
-      </div>
+      </section>
 
       <div class="scope-grid" style="margin-top:0;">
         <div class="scope-box">
@@ -1137,58 +1580,226 @@ function renderChecksAndScopeHtml(cmp) {
     </div>`;
 }
 
+
+// ---------------------------------------------------------------------------
+// Runs card: EVERY run of the scenario (Retail-only, failed, not yet compared),
+// so nothing disappears just because it has no Retail+viblivion comparison.
+// ---------------------------------------------------------------------------
+const scenarioRunsCache = new Map(); // scenario -> { at, runs }
+
+async function fetchScenarioRuns(name, { force = false } = {}) {
+  const hit = scenarioRunsCache.get(name);
+  if (hit && !force && Date.now() - hit.at < 15000) return hit.runs;
+  const res = await apiGet(`/api/runs?scenario=${encodeURIComponent(name)}&limit=500`);
+  const runs = (res.runs || []).slice().sort((a, b) => Number(b.id) - Number(a.id));
+  scenarioRunsCache.set(name, { at: Date.now(), runs });
+  return runs;
+}
+
+function runsCardShellHtml(grp) {
+  if (!grp || (!grp.hasRuns && !grp.hasComparison)) return "";
+  const pend = grp.pendingRuns || [];
+  const open = !grp.hasComparison;
+  return `
+    <section class="card runs-card" id="cmp-runs-card">
+      <details class="runs-disclosure" id="cmp-runs-details" ${open ? "open" : ""}>
+        <summary class="card-head">
+          <div class="card-head-text">
+            <h2 class="card-title">Runs <span class="count" id="cmp-runs-count">${grp.allRuns.length || ""}</span></h2>
+            <div class="card-sub">Every Retail and viblivion run of this scenario, including ones not compared yet</div>
+          </div>
+        </summary>
+        <div id="cmp-runs-body"><div class="muted small">Loading runs…</div></div>
+      </details>
+    </section>`;
+}
+
+function partnerFor(run, runs) {
+  const okOf = (kind) => runs.filter((r) => r.engine_kind === kind && r.status === "ok");
+  if (run.engine_kind === "retail") {
+    const vibs = okOf("viblivion");
+    return vibs.find((v) => Number(v.id) > Number(run.id)) ? vibs.filter((v) => Number(v.id) > Number(run.id)).pop() : vibs[0] || null;
+  }
+  const rets = okOf("retail");
+  return rets.find((r) => Number(r.id) < Number(run.id)) || rets[0] || null;
+}
+
+function runsTableHtml(runs) {
+  const usedIn = new Map();
+  for (const c of viewState.comparisons.filter((x) => x.scenario_name === viewState.activeScenario)) {
+    for (const id of [c.retail_run_id, c.viblivion_run_id]) {
+      const list = usedIn.get(Number(id)) || [];
+      list.push(c);
+      usedIn.set(Number(id), list);
+    }
+  }
+  const active = viewState.activeItem;
+  const rows = runs
+    .map((r) => {
+      const sm = r.summary || {};
+      const cmps = usedIn.get(Number(r.id)) || [];
+      const isActive = active && (Number(active.retail_run_id) === Number(r.id) || Number(active.viblivion_run_id) === Number(r.id));
+      let cmpCell;
+      if (cmps.length) {
+        const c = cmps[0];
+        cmpCell = `<a href="${cmpHref(c.retail_run_id, c.viblivion_run_id)}">${pctSpan(c.headline_pct)} <span class="muted small">vs #${
+          r.engine_kind === "retail" ? c.viblivion_run_id : c.retail_run_id
+        }</span></a>${cmps.length > 1 ? ` <span class="muted small">+${cmps.length - 1}</span>` : ""}`;
+      } else if (r.status === "ok") {
+        const p = partnerFor(r, runs);
+        cmpCell = p
+          ? `<a class="btn btn-sm" href="${
+              r.engine_kind === "retail" ? cmpHref(r.id, p.id) : cmpHref(p.id, r.id)
+            }" title="Diff this run against ${esc(p.engine_kind)} #${p.id}">Compare with ${p.engine_kind === "retail" ? "Retail" : "viblivion"} #${p.id}</a>`
+          : `<span class="muted small">no ${r.engine_kind === "retail" ? "viblivion" : "Retail"} run to pair</span>`;
+      } else {
+        cmpCell = `<span class="muted small">—</span>`;
+      }
+      const shotsTxt = sm.shots_expected ? `${sm.shots_captured ?? 0}/${sm.shots_expected}` : sm.shots_captured ?? "";
+      const open = viewState.openRunShots.has(Number(r.id));
+      const bad = !["ok", "running"].includes(r.status);
+      return `
+        <tr class="${bad ? "is-bad" : ""} ${isActive ? "is-current" : ""}">
+          <td>${engineTag(r.engine_kind, r.id)}</td>
+          <td>${badge(r.status === "ok" ? "done" : r.status, r.status)}</td>
+          <td class="mono num">${r.frames_run ?? ""}</td>
+          <td class="mono num">${esc(String(shotsTxt))}</td>
+          <td class="mono">${esc(fmtDuration(r.started_at, r.finished_at))}</td>
+          <td class="muted" title="${esc(fmtTime(r.started_at))}">${esc(fmtRelative(r.started_at))}</td>
+          <td class="small">${[
+            sm.render_devtype ? tag(sm.render_devtype) : "",
+            sm.ini_overrides && Object.keys(sm.ini_overrides).length ? tag("INI", { title: JSON.stringify(sm.ini_overrides) }) : "",
+            r.stuck_warning ? `<span class="text-danger" title="${esc(r.stuck_warning)}">stuck</span>` : "",
+          ].join(" ")}</td>
+          <td>${cmpCell}</td>
+          <td class="row-actions">${
+            sm.shots_captured || r.status === "ok"
+              ? `<button type="button" class="btn btn-sm btn-ghost btn-run-shots" data-run="${r.id}">${open ? "Hide shots" : "Shots"}</button>`
+              : ""
+          }</td>
+        </tr>
+        ${open ? `<tr class="run-shots-row"><td colspan="9"><div class="run-shots" data-run-shots="${r.id}"><span class="muted small">Loading screenshots…</span></div></td></tr>` : ""}`;
+    })
+    .join("");
+  return `<div class="table-wrap is-scroll"><table class="data-table runs-table">
+    <thead><tr><th>Run</th><th>Status</th><th class="num">Frames</th><th class="num">Shots</th><th>Duration</th><th>Started</th><th>Profile</th><th>Comparison</th><th></th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+
+async function fillRunShots(runId) {
+  const host = document.querySelector(`[data-run-shots="${runId}"]`);
+  if (!host) return;
+  try {
+    let det = viewState.runDetailCache.get(runId);
+    if (!det) {
+      det = await apiGet(`/api/runs/${runId}`);
+      viewState.runDetailCache.set(runId, det);
+    }
+    const shots = (det.artifacts || []).filter((a) => a.kind === "shot_png").sort((a, b) => Number(a.frame) - Number(b.frame));
+    host.innerHTML = shots.length
+      ? shots
+          .map(
+            (a) => `<a class="run-shot" href="${esc(artifactUrl(a.sha256))}" target="_blank" rel="noreferrer" title="Open full-size f${a.frame}">
+                <img src="${esc(thumbUrl(a.sha256))}" alt="f${a.frame}" loading="lazy" decoding="async"><span class="mono">f${a.frame}</span></a>`
+          )
+          .join("")
+      : `<span class="muted small">This run captured no screenshots.</span>`;
+  } catch (err) {
+    host.innerHTML = `<span class="text-danger small">Failed to load: ${esc(err.message)}</span>`;
+  }
+}
+
+async function loadRunsCard({ force = false } = {}) {
+  const body = document.getElementById("cmp-runs-body");
+  if (!body) return;
+  const name = viewState.activeScenario;
+  let runs;
+  try {
+    runs = await fetchScenarioRuns(name, { force });
+  } catch (err) {
+    body.innerHTML = `<div class="text-danger small">Failed to load runs: ${esc(err.message)}</div>`;
+    return;
+  }
+  if (name !== viewState.activeScenario || !document.getElementById("cmp-runs-body")) return;
+  const countEl = document.getElementById("cmp-runs-count");
+  if (countEl) countEl.textContent = String(runs.length);
+  body.innerHTML = runs.length ? runsTableHtml(runs) : `<div class="muted small">No runs recorded for this scenario.</div>`;
+  body.querySelectorAll(".btn-run-shots").forEach((b) =>
+    b.addEventListener("click", () => {
+      const id = Number(b.dataset.run);
+      if (viewState.openRunShots.has(id)) viewState.openRunShots.delete(id);
+      else viewState.openRunShots.add(id);
+      loadRunsCard();
+    })
+  );
+  for (const id of viewState.openRunShots) fillRunShots(id);
+}
+
+/** "Retail captured ×3 · viblivion not run yet" — what exists for a scenario without a comparison. */
+function captureStateText(runs) {
+  const ok = (k) => runs.filter((r) => r.engine_kind === k && r.status === "ok").length;
+  const bad = (k) => runs.filter((r) => r.engine_kind === k && !["ok", "running"].includes(r.status)).length;
+  const side = (k, label) => {
+    const n = ok(k);
+    const f = bad(k);
+    if (n) return `${label} captured${n > 1 ? ` ×${n}` : ""}`;
+    if (f) return `${label} failed${f > 1 ? ` ×${f}` : ""}`;
+    return `${label} not run yet`;
+  };
+  return `${side("retail", "Retail")} · ${side("viblivion", "viblivion")}`;
+}
+
+/** Sidebar-sized version: "Retail ×4 · no vib". */
+function shortCaptureState(runs) {
+  const ok = (k) => runs.filter((r) => r.engine_kind === k && r.status === "ok").length;
+  const r = ok("retail");
+  const v = ok("viblivion");
+  if (r && !v) return "Retail only";
+  if (v && !r) return "vib only";
+  if (!r && !v) return "runs failed";
+  return "not compared";
+}
+
+
 function renderUnrunScenarioWorkspaceHtml(grp) {
   const shotsTxt = (grp.shot_frames || []).length
     ? `${grp.shot_frames.length} screenshots (${grp.shot_frames.map((f) => `f${f}`).join(", ")})`
     : "No screenshot frames configured";
   return `
     <div id="cmp-live-banner" class="cmp-live-banner">${renderLiveBannerHtml(viewState.running)}</div>
-    <section class="card" style="padding:28px 24px;">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-        <div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            ${
-              viewState.sidebarCollapsed
-                ? `<button type="button" id="cmp-expand-sidebar" class="btn btn-sm">&#9776; Scenarios</button>`
-                : ""
-            }
-            <h2 class="mono" style="margin:0;font-size:20px;">${esc(grp.name)}</h2>
-            <span class="badge badge-muted">${esc(grp.subsystem || "scenario")}</span>
-            ${badge(grp.status)}
-          </div>
-          <p style="margin:8px 0 0;font-size:14px;color:var(--text);max-width:740px;">
-            ${esc(grp.intent || "No scenario intent description recorded.")}
-          </p>
-          <div class="mono muted" style="margin-top:8px;font-size:12px;">
-            Target length: ${grp.exit_frame} frames &middot; ${esc(shotsTxt)}
-          </div>
-        </div>
+    <section class="card cmp-top-card">
+      <div class="cmp-title-row">
+        ${
+          viewState.sidebarCollapsed
+            ? `<button type="button" id="cmp-expand-sidebar" class="icon-btn" title="Show scenario list">☰</button>`
+            : ""
+        }
+        <h1 class="cmp-sc-heading mono">${esc(grp.name)}</h1>
+        ${tag(grp.subsystem || "scenario")}
+        ${grp.status && grp.status !== "confirmed" ? badge(grp.status) : ""}
       </div>
-
-      <div class="empty-state" style="margin-top:20px;padding:32px 20px;">
-        <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:6px;">
-          ${grp.live ? "This scenario is currently running in the worker queue." : "No Retail vs viblivion comparison captured yet for this scenario."}
-        </div>
-        <div class="muted" style="max-width:540px;margin:0 auto 16px;font-size:13px;">
-          Launching an A/B test runs 32-bit Retail Oblivion (if no Golden baseline exists yet) and 64-bit viblivion on the exact same save &amp; input script, then diffs screenshots, game state, and <code>.ess</code> saves automatically.
+      ${grp.intent ? `<div class="cmp-intent-line">${esc(grp.intent)}</div>` : ""}
+      <div class="detail-facts mono"><span><span class="muted">exit</span> f${grp.exit_frame}</span><span>${esc(shotsTxt)}</span></div>
+    </section>
+    <section class="card">
+      <div class="empty-state">
+        <div class="empty-title">${grp.hasRuns ? esc(captureStateText(grp.allRuns)) : grp.live ? "First run in progress" : "No runs yet"}</div>
+        ${grp.hasRuns ? `<div class="muted small">A comparison appears once both a Retail and a viblivion run have finished.${grp.live ? " A run is in progress now." : ""}</div>` : ""}
+        <div class="empty-body">
+          An A/B test runs Retail (if no current golden exists) and viblivion with the same save and input script,
+          then diffs screenshots, game state and <code>.ess</code> saves.
         </div>
         ${
           grp.live
-            ? `<a class="btn btn-primary" href="#live">Watch Live Progress &rarr;</a>`
-            : `<div style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;">
-                 <label class="toggle-pill" title="Cap viblivion Display:iMaxFPS to 60 (unchecked = default unlocked FPS)">
-                   <input type="checkbox" id="cmp-unrun-lock60" ${viewState.rerunLock60 ? "checked" : ""} ${viewState.rerunShim ? "disabled" : ""}>
-                   <span>Lock 60 FPS</span>
-                 </label>
-                 <label class="toggle-pill" title="Tier-2 SDL2 proxy shim: virtual fixed 60 Hz clock + raw input replay">
-                   <input type="checkbox" id="cmp-unrun-shim" ${viewState.rerunShim ? "checked" : ""}>
-                   <span>Shim 60Hz</span>
-                 </label>
-                 <button type="button" id="cmp-run-unrun-btn" class="btn btn-primary" data-sc="${esc(grp.name)}">&#9654; Run Retail vs viblivion A/B Test</button>
+            ? `<div class="empty-action"><a class="btn" href="#live">Open queue →</a></div>`
+            : `<div class="empty-action">
+                 ${runSettingsHtml(RS_UNRUN_IDS, { builds: viewState.readyBuilds, compact: true })}
+                 <button type="button" id="cmp-run-unrun-btn" class="btn btn-primary" data-sc="${esc(grp.name)}">▶ Run A/B test</button>
                </div>`
         }
       </div>
-    </section>`;
+    </section>
+    ${runsCardShellHtml(grp)}`;
 }
 
 function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
@@ -1199,115 +1810,86 @@ function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
   const runs = grp?.runs || [activeItem];
   const isLatest = Boolean(activeItem.is_latest_for_scenario);
 
+  const runAge = (run) => {
+    const t = run?.finished_at || run?.started_at;
+    return t ? `<span class="run-age" title="Run finished ${esc(fmtTime(t))}">${esc(fmtRelative(t))}</span>` : "";
+  };
+  const bp = Boolean(activeItem.is_build_pair);
+  const pairWithAges = `<span class="engine-pair">${bp ? '<span class="pair-side-k">A</span>' : ""}${engineTag(
+    bp ? "viblivion" : "retail",
+    activeItem.retail_run_id,
+    bp ? activeItem.retail_run?.build_label || "" : ""
+  )}${runAge(activeItem.retail_run)}<span class="engine-vs">vs</span>${bp ? '<span class="pair-side-k">B</span>' : ""}${engineTag(
+    "viblivion",
+    activeItem.viblivion_run_id,
+    buildLbl
+  )}${runAge(activeItem.viblivion_run)}</span>`;
+  const againstSlot = `<span id="cmp-against-slot" class="cmp-against-slot"></span>`;
   let runSelectorHtml;
-  if (runs.length > 1) {
+  if (bp) {
+    runSelectorHtml = `${pairWithAges}${againstSlot}`;
+  } else if (runs.length > 1) {
     const opts = runs
       .map((r, idx) => {
         const sel =
-          r.retail_run_id === activeItem.retail_run_id &&
-          r.viblivion_run_id === activeItem.viblivion_run_id
+          r.retail_run_id === activeItem.retail_run_id && r.viblivion_run_id === activeItem.viblivion_run_id
             ? "selected"
             : "";
-        const tag = idx === 0 ? "Latest" : `Run #${idx + 1}/${runs.length}`;
-        const p =
-          r.headline_pct !== null && r.headline_pct !== undefined
-            ? ` · ${Number(r.headline_pct).toFixed(1)}%`
-            : "";
-        const bLbl = r.viblivion_run?.build_label || "viblivion";
-        return `<option value="${r.retail_run_id}_${r.viblivion_run_id}" ${sel}>${tag}: Retail #${r.retail_run_id} vs vib #${r.viblivion_run_id} (${esc(bLbl)})${p} · ${esc(fmtRelative(r.compared_at))}</option>`;
+        const p = r.headline_pct !== null && r.headline_pct !== undefined ? ` · ${Number(r.headline_pct).toFixed(1)}%` : "";
+        return `<option value="${r.retail_run_id}_${r.viblivion_run_id}" ${sel}>${idx === 0 ? "Latest" : `${idx + 1}/${runs.length}`} · Retail #${r.retail_run_id} vs vib #${r.viblivion_run_id} (${esc(
+          r.viblivion_run?.build_label || "viblivion"
+        )})${p} · ${esc(fmtRelative(r.compared_at))}</option>`;
       })
       .join("");
     runSelectorHtml = `
-      <label class="cmp-run-picker-wrap" title="Switch between latest and historical runs for this scenario">
-        <span class="cmp-side-tag">RUN</span>
-        <select id="cmp-run-select" class="cmp-run-select mono">${opts}</select>
-      </label>
+      ${pairWithAges}${againstSlot}
+      <select id="cmp-run-select" class="select select-sm mono" title="Switch to another comparison of this scenario">${opts}</select>
       ${
         !isLatest && runs[0]
-          ? `<button type="button" id="cmp-jump-latest" class="btn btn-sm btn-primary" data-base="${runs[0].retail_run_id}" data-cand="${runs[0].viblivion_run_id}">Latest &rarr;</button>`
+          ? `<button type="button" id="cmp-jump-latest" class="btn btn-sm btn-primary" data-base="${runs[0].retail_run_id}" data-cand="${runs[0].viblivion_run_id}">Jump to latest</button>`
           : ""
       }`;
   } else {
-    runSelectorHtml = `
-      <div class="cmp-engine-pair" title="Retail 32-bit is always Left; viblivion 64-bit is always Right">
-        <span class="cmp-engine-chip cmp-engine-left"><span class="cmp-side-tag">LEFT</span>Retail #${activeItem.retail_run_id}</span>
-        <span class="cmp-vs">vs</span>
-        <span class="cmp-engine-chip cmp-engine-right"><span class="cmp-side-tag">RIGHT</span>viblivion #${activeItem.viblivion_run_id} (${esc(buildLbl)})</span>
-      </div>`;
+    runSelectorHtml = `${pairWithAges}${againstSlot}`;
   }
-
-  const candSummary = cmp?.candidate_run?.summary || {};
-  const profile =
-    candSummary.parity_profile || activeItem.parity_profile || "";
-  const isShim = profile === "shim_60hz" || candSummary.harness_mode === "shim" || activeItem.viblivion_run?.harness_mode === "shim";
-  const is60Fps = !isShim && (profile === "60hz_parity" || candSummary.parity_fps === 60 || activeItem.viblivion_run?.parity_fps === 60);
-  const customIniObj = candSummary.ini_overrides || activeItem.viblivion_run?.ini_overrides || {};
-  const customIniCount = Object.keys(customIniObj).length;
 
   return `
     <div class="cmp-top-card card">
       <div class="cmp-top-row">
-        <div class="cmp-top-title-block">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            ${
-              viewState.sidebarCollapsed
-                ? `<button type="button" id="cmp-expand-sidebar" class="btn btn-sm" title="Show Scenario Picker">&#9776; Scenarios</button>`
-                : ""
-            }
-            <div class="segmented" style="padding:2px;" title="Previous / next scenario ([ / ])">
-              <button type="button" id="cmp-prev-sc" style="padding:3px 7px;">&lsaquo;</button>
-              <button type="button" id="cmp-next-sc" style="padding:3px 7px;">&rsaquo;</button>
-            </div>
-            <h2 class="cmp-sc-heading mono">${esc(activeItem.scenario_name)}</h2>
-            ${activeItem.subsystem ? `<span class="badge badge-muted">${esc(activeItem.subsystem)}</span>` : ""}
-            ${isShim ? `<span class="badge badge-match" title="Tier-2 SDL2 proxy shim (virtual 60 Hz clock + raw input replay)">Shim 60Hz</span>` : ""}
-            ${is60Fps ? `<span class="badge badge-intentional" title="viblivion Display:iMaxFPS=60">60 FPS</span>` : ""}
-            ${customIniCount > 0 ? `<span class="badge badge-muted" title="${esc(JSON.stringify(customIniObj))}">Custom INI (${customIniCount})</span>` : ""}
-            ${
-              activeItem.retail_oracle_stale
-                ? `<span class="badge badge-warn" title="Retail baseline predates latest oracle settings">Stale Retail</span>`
-                : ""
-            }
-          </div>
+        <div class="cmp-title-row">
           ${
-            grp?.intent
-              ? `<div class="cmp-intent-line">${esc(grp.intent)}</div>`
+            viewState.sidebarCollapsed
+              ? `<button type="button" id="cmp-expand-sidebar" class="icon-btn" title="Show scenario list">☰</button>`
               : ""
           }
-        </div>
-
-        <div class="cmp-top-actions">
-          ${runSelectorHtml}
-          <div class="cmp-headline-box">
-            ${
-              topHeadline !== null && topHeadline !== undefined
-                ? `<span class="cmp-headline-num mono" style="color:${pctColorVar(topHeadline)};">${Number(topHeadline).toFixed(1)}%</span>`
-                : ""
-            }
-            ${badge(activeItem.undiffed ? "queued" : topVerdict)}
+          <div class="segmented is-tight" title="Previous / next scenario ([ / ])">
+            <button type="button" id="cmp-prev-sc" aria-label="Previous scenario">‹</button>
+            <button type="button" id="cmp-next-sc" aria-label="Next scenario">›</button>
           </div>
-          <label class="toggle-pill" title="Cap viblivion Display:iMaxFPS to 60 on Re-run (unchecked = default unlocked FPS)">
-            <input type="checkbox" id="cmp-lock60" ${viewState.rerunLock60 ? "checked" : ""} ${viewState.rerunShim ? "disabled" : ""}>
-            <span>60 FPS</span>
-          </label>
-          <label class="toggle-pill" title="Tier-2 SDL2 proxy shim: virtual fixed 60 Hz clock + raw input replay">
-            <input type="checkbox" id="cmp-shim" ${viewState.rerunShim ? "checked" : ""}>
-            <span>Shim</span>
-          </label>
-          <button type="button" id="cmp-recompute-btn" class="btn btn-sm btn-ghost" title="Re-evaluate scorecard &amp; save diffs from disk">&#8635; Recompute</button>
-          <button type="button" id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Queue a new live Retail vs viblivion run for this scenario">&#9654; Re-run</button>
+          <h1 class="cmp-sc-heading mono">${esc(activeItem.scenario_name)}</h1>
+          ${activeItem.subsystem ? tag(activeItem.subsystem) : ""}
+          ${profileTags(cmp?.candidate_run?.summary ? { ...activeItem, viblivion_run: { ...activeItem.viblivion_run, ...cmp.candidate_run.summary } } : activeItem)}
+          ${activeItem.retail_oracle_stale ? tag("Stale Retail", { tone: "warning", title: "Retail golden predates current oracle settings" }) : ""}
+        </div>
+        <div class="cmp-headline-box">
+          ${pctSpan(topHeadline, { cls: "cmp-headline-num" })}
+          ${badge(activeItem.undiffed ? "UNDIFFED" : topVerdict)}
         </div>
       </div>
-
+      ${grp?.intent ? `<div class="cmp-intent-line">${esc(grp.intent)}</div>` : ""}
+      <div class="cmp-pair-row">
+        <div class="cmp-pair">${runSelectorHtml}</div>
+        <div class="cmp-top-actions">
+          ${runSettingsHtml(RS_HEADER_IDS, { builds: viewState.readyBuilds, compact: true })}
+          <button type="button" id="cmp-recompute-btn" class="btn btn-sm btn-ghost" title="Re-evaluate scorecard and save diffs from stored artifacts">↻ Recompute</button>
+          <button type="button" id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Queue a new Retail vs viblivion run for this scenario">▶ Re-run</button>
+        </div>
+      </div>
       ${
         sc?.hard_gate_failed
-          ? `<div class="hard-gate-banner">
-               <strong>HARD GATE TRIGGERED:</strong> ${esc((sc.hard_gate_reasons || []).join(" · "))}.
-               Overall verdict capped at <strong>System / State Fail</strong> even if visuals look close.
-             </div>`
+          ? `<div class="hard-gate-banner"><strong>Hard gate failed:</strong> ${esc((sc.hard_gate_reasons || []).join(" · "))}. Verdict capped at State / system fail regardless of visual parity.</div>`
           : ""
       }
-
       ${renderSubTabsBarHtml(cmp, activeItem)}
     </div>`;
 }
@@ -1337,7 +1919,7 @@ function renderSubTabsBarHtml(cmp, activeItem) {
         <div class="cmp-subtab-bar"><span style="width:${w}%;background:${col};"></span></div>
         <div class="cmp-subtab-sub">
           <span>${esc(subText)}</span>
-          ${alertCount > 0 ? `<span class="cmp-subtab-alert">${alertCount} diff</span>` : ""}
+          ${alertCount > 0 ? `<span class="cmp-subtab-alert">${alertCount}</span>` : ""}
         </div>
       </button>`;
   };
@@ -1354,33 +1936,31 @@ function renderSubTabsBarHtml(cmp, activeItem) {
   const visSub = shotsCount
     ? `${shotsCount} frames${vis.worst_pct != null ? ` · worst ${Number(vis.worst_pct).toFixed(1)}%` : ""}`
     : "No screenshots";
-  const smSub = `${sm.shared_samples || 0} state pts · ${sm.save_checkpoints || (cmp?.save_comparisons || []).length} .ess`;
-  const sysSub = `${sr.rhi_errors || 0} RHI · ${ac.audio_errors || 0} audio err`;
+  const env = cmp?.environment_drift || {};
+  const envDrift = envDriftCount(env);
+  const v4ValueDiffs =
+    Number(env.skill_usage_diff_count || 0) + Number(env.skill_level_diff_count || 0) + Number(env.created_form_diff_count || 0);
+  const consoleErrs = consoleErrorsOf(cmp).length;
+  const smSub = `${sm.shared_samples || 0} state pts · ${sm.save_checkpoints || (cmp?.save_comparisons || []).length} .ess${
+    envDrift ? ` · ${envDrift} env drift` : ""
+  }`;
+  const sysSub = `${sr.rhi_errors || 0} RHI · ${ac.audio_errors || 0} audio · ${consoleErrs} console err`;
   const chkPct = obs.length
     ? ((obs.length - nonMatchCount) * 100) / obs.length
     : activeItem.headline_pct;
-  const chkSub = `${obs.length - nonMatchCount}/${obs.length} matched · exclusions`;
+  const chkSub = `${obs.length - nonMatchCount}/${obs.length} matched`;
 
   return `
     <div class="cmp-subtabs" role="tablist" aria-label="Inspection tracks">
-      ${mkTab("visual", "1. Visual Frames", visPct, visSub)}
-      ${mkTab("state", "2. State & .ess Saves", smPct, smSub, sm.discrete_failures || 0)}
-      ${mkTab("subsys", "3. Audio, Config & RHI", combinedSysPct, sysSub, (sr.rhi_errors || 0) + (ac.audio_errors || 0))}
-      ${mkTab("checks", "4. Checks & Exclusions", chkPct, chkSub, nonMatchCount)}
+      ${mkTab("visual", "Frames", visPct, visSub)}
+      ${mkTab("state", "State & saves", smPct, smSub, (sm.discrete_failures || 0) + envDrift + v4ValueDiffs)}
+      ${mkTab("subsys", "Audio & RHI", combinedSysPct, sysSub, (sr.rhi_errors || 0) + (ac.audio_errors || 0) + consoleErrs)}
+      ${mkTab("checks", "All checks", chkPct, chkSub, nonMatchCount)}
     </div>`;
 }
 
 function renderVisualPanelHtml(cmp) {
   const shots = cmp?.shots || [];
-  const modes = [
-    [1, "Side-by-Side", "1"],
-    [2, "Retail", "2"],
-    [3, "viblivion", "3"],
-    [4, "Diff ×4", "4"],
-    [5, "Blink", "5"],
-    [6, "Split Wipe", "6"],
-    [7, "Overlay", "7"],
-  ];
 
   const shotSelectOptions = shots
     .map((s, idx) => {
@@ -1388,7 +1968,7 @@ function renderVisualPanelHtml(cmp) {
       const summary = m
         ? `${Number(m.comparable_visual_match_pct ?? m.ssim * 100).toFixed(1)}% · ${m.frame_verdict || s.effective_status}`
         : s.effective_status;
-      return `<option value="${idx}" ${idx === viewState.shotIndex ? "selected" : ""}>Frame f${s.frame} — ${summary}</option>`;
+      return `<option value="${idx}" ${idx === viewState.shotIndex ? "selected" : ""} title="${esc(summary)}">f${s.frame} · ${m ? `${Number(m.comparable_visual_match_pct ?? m.ssim * 100).toFixed(1)}%` : esc(s.effective_status)}</option>`;
     })
     .join("");
 
@@ -1411,106 +1991,115 @@ function renderVisualPanelHtml(cmp) {
             <span class="shot-card-frame">f${s.frame}</span>
             <span class="shot-card-ssim" style="color:${pctColorVar(pctVal)};font-weight:700;">${pctStr}</span>
           </div>
-          <div class="shot-card-bar status-${esc(normStatus)}"></div>
+          <div class="shot-card-bar tone-${toneFor(normStatus)}"></div>
         </button>`;
     })
     .join("");
+  const modes = [
+    [1, "Both", "Side by side"],
+    [2, L.a, `${L.a} only`],
+    [3, L.b, `${L.b} only`],
+    [4, "Diff ×4", "Amplified difference"],
+    [5, "Blink", `Alternate ${L.a} / ${L.b}`],
+    [6, "Wipe", "Split wipe (drag on image)"],
+    [7, "Overlay", `${L.b} blended over ${L.a}`],
+  ];
+  const curBoxes = shots[viewState.shotIndex]?.metrics?.diff_boxes || [];
 
   return `
-    <section class="card compare-controls" style="gap:10px;">
-      <div class="cmp-stage-toolbar">
-        <div class="segmented" role="tablist" aria-label="Comparison view mode">
-          ${modes
-            .map(
-              ([id, lbl, key]) =>
-                `<button type="button" class="cmp-mode ${viewState.mode === id ? "active" : ""}" data-mode="${id}" title="Shortcut: ${key}"><span class="cmp-keycap">${key}</span>${lbl}</button>`
-            )
-            .join("")}
-        </div>
+    <section class="card compare-controls">
+      <div class="frame-nav">
+        <button type="button" id="shot-prev" class="icon-btn" ${shots.length <= 1 ? "disabled" : ""} title="Previous frame (←)">‹</button>
+        <select id="shot-select" class="select select-sm mono" aria-label="Captured frame">
+          ${shotSelectOptions || `<option>No shots</option>`}
+        </select>
+        <button type="button" id="shot-next" class="icon-btn" ${shots.length <= 1 ? "disabled" : ""} title="Next frame (→)">›</button>
+        <span id="shot-pos" class="mono muted small">${shots.length ? `${viewState.shotIndex + 1}/${shots.length}` : "0/0"}</span>
+        <div id="cmp-metrics-strip" class="compare-metrics-strip"></div>
+        <button type="button" id="cmp-classify-btn" class="btn btn-sm btn-ghost" title="Add a note to this frame's check" ${
+          shots[viewState.shotIndex]?.signature_id ? "" : "disabled"
+        }>Comment</button>
+      </div>
 
-        <div class="toolbar" style="gap:8px;margin-left:auto;">
-          <label class="cmp-slider-ctl ${viewState.mode === 5 ? "" : "hidden"}" id="blink-ctl">
-            <span>Speed</span>
+      ${shots.length > 1 ? `<div class="shot-rail" id="shot-rail">${railHtml}</div>` : ""}
+
+      <div class="viewer">
+        <div class="viewer-bar">
+          <div class="segmented" role="tablist" aria-label="View mode">
+            ${modes
+              .map(
+                ([id, lbl, desc]) =>
+                  `<button type="button" class="cmp-mode ${viewState.mode === id ? "active" : ""}" data-mode="${id}" title="${esc(desc)} (${id})"><span class="cmp-keycap">${id}</span><span class="mode-lbl">${lbl}</span></button>`
+              )
+              .join("")}
+          </div>
+
+          <label class="cmp-slider-ctl ${viewState.mode === 5 ? "" : "hidden"}" id="blink-ctl" title="Blink interval">
             <input id="blink-ms" type="range" min="120" max="1200" step="40" value="${viewState.blinkMs}">
             <span id="blink-ms-val" class="mono">${viewState.blinkMs}ms</span>
           </label>
-          <label class="cmp-slider-ctl ${viewState.mode === 6 ? "" : "hidden"}" id="wipe-ctl" title="Or drag directly across the image!">
-            <span>Split</span>
+          <label class="cmp-slider-ctl ${viewState.mode === 6 ? "" : "hidden"}" id="wipe-ctl" title="Split position (or drag on the image)">
             <input id="wipe-pct" type="range" min="0" max="100" value="${viewState.wipePct}">
             <span id="wipe-pct-val" class="mono">${viewState.wipePct}%</span>
           </label>
-          <label class="cmp-slider-ctl ${viewState.mode === 7 ? "" : "hidden"}" id="overlay-ctl">
-            <span>Blend</span>
+          <label class="cmp-slider-ctl ${viewState.mode === 7 ? "" : "hidden"}" id="overlay-ctl" title="viblivion opacity">
             <input id="overlay-alpha" type="range" min="0" max="100" value="${Math.round(viewState.overlayAlpha * 100)}">
             <span id="overlay-alpha-val" class="mono">${Math.round(viewState.overlayAlpha * 100)}%</span>
           </label>
 
-          <label class="exempt-toggle" title="Show dashed cyan boxes for audited non-comparable regions">
-            <input type="checkbox" id="cmp-show-exempt" ${viewState.showExempt ? "checked" : ""}>
-            Exempt ROIs
+          <span class="spacer"></span>
+
+          <div class="viewer-group" title="Step through differing regions (N / Shift+N)">
+            <span class="viewer-group-k">Diff regions</span>
+            <button type="button" id="cmp-prev-box" class="icon-btn" aria-label="Previous diff region" ${curBoxes.length ? "" : "disabled"}>‹</button>
+            <span id="cmp-box-pos" class="mono viewer-box-pos">${curBoxes.length ? `–/${curBoxes.length}` : "0"}</span>
+            <button type="button" id="cmp-next-box" class="icon-btn" aria-label="Next diff region" ${curBoxes.length ? "" : "disabled"}>›</button>
+          </div>
+          <label class="exempt-toggle" title="Outline audited non-comparable regions (exempt ROIs)">
+            <input type="checkbox" id="cmp-show-exempt" ${viewState.showExempt ? "checked" : ""}>ROIs
           </label>
-          <button type="button" id="cmp-next-box" class="btn btn-sm" title="Highlight next differing bounding box (N)">Diff Box (N)</button>
-          <div class="segmented" aria-label="Zoom controls">
-            <button type="button" id="zoom-out" title="Zoom out (-)">&minus;</button>
-            <button type="button" id="zoom-fit" title="Reset zoom &amp; pan (0)"><span id="zoom-readout" class="mono">Fit</span></button>
+          <div class="segmented is-tight" aria-label="Zoom">
+            <button type="button" id="zoom-out" title="Zoom out (−)">−</button>
+            <button type="button" id="zoom-fit" title="Fit (0)"><span id="zoom-readout" class="mono">Fit</span></button>
             <button type="button" id="zoom-in" title="Zoom in (+)">+</button>
           </div>
         </div>
-      </div>
 
-      <div class="shot-nav-bar">
-        <div class="shot-nav-group">
-          <button type="button" id="shot-prev" class="btn btn-sm" ${shots.length <= 1 ? "disabled" : ""} title="Previous frame (Left Arrow)">&#9664;</button>
-          <select id="shot-select" class="select mono" aria-label="Select capture frame">
-            ${shotSelectOptions || `<option>No shots</option>`}
-          </select>
-          <button type="button" id="shot-next" class="btn btn-sm" ${shots.length <= 1 ? "disabled" : ""} title="Next frame (Right Arrow)">&#9654;</button>
-          <span id="shot-pos" class="mono muted" style="font-size:12px;">${
-            shots.length ? `${viewState.shotIndex + 1} / ${shots.length}` : "0 / 0"
-          }</span>
-        </div>
-
-        <div class="shot-nav-group">
-          <div id="cmp-metrics-strip" class="compare-metrics-strip"></div>
-          <button type="button" id="cmp-classify-btn" class="btn btn-sm btn-primary" ${
-            shots[viewState.shotIndex]?.signature_id ? "" : "disabled"
-          }>Classify Frame</button>
-        </div>
-      </div>
-
-      ${
-        shots.length > 1
-          ? `<div class="shot-rail" id="shot-rail">${railHtml}</div>`
-          : ""
-      }
-
-      <div class="compare-stage-wrap" id="cmp-stage-wrap">
-        <div class="compare-stage ${viewState.mode === 1 ? "side-by-side" : "single-pane"}" id="cmp-stage">
-          <div class="pane" id="pane-primary">
-            <div class="pane-label">
-              <span id="label-primary">LEFT &middot; RETAIL 32-BIT</span>
-              <span id="res-primary"></span>
+        <div class="compare-stage-wrap" id="cmp-stage-wrap">
+          <div class="compare-stage ${viewState.mode === 1 ? "side-by-side" : "single-pane"}" id="cmp-stage">
+            <div class="pane" id="pane-primary">
+              <div class="pane-label">
+                <span id="label-primary">RETAIL 32-BIT</span>
+                <span id="res-primary"></span>
+              </div>
+              <div class="pane-canvas-box">
+                <canvas id="canvas-primary" class="shot-canvas"></canvas>
+              </div>
             </div>
-            <div class="pane-canvas-box">
-              <canvas id="canvas-primary" class="shot-canvas"></canvas>
-            </div>
-          </div>
-          <div class="pane ${viewState.mode === 1 ? "" : "hidden"}" id="pane-secondary">
-            <div class="pane-label">
-              <span id="label-secondary">RIGHT &middot; VIBLIVION 64-BIT</span>
-              <span id="res-secondary"></span>
-            </div>
-            <div class="pane-canvas-box">
-              <canvas id="canvas-secondary" class="shot-canvas"></canvas>
+            <div class="pane ${viewState.mode === 1 ? "" : "hidden"}" id="pane-secondary">
+              <div class="pane-label">
+                <span id="label-secondary">VIBLIVION 64-BIT</span>
+                <span id="res-secondary"></span>
+              </div>
+              <div class="pane-canvas-box">
+                <canvas id="canvas-secondary" class="shot-canvas"></canvas>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <div class="pixel-hud" id="pixel-hud">
-        <span>Hover image to inspect Retail vs viblivion RGB values</span>
-        <span class="muted" style="margin-left:auto;">Hold <code>Space</code> to peek Retail &middot; Drag image in Wipe mode &middot; Ctrl+Wheel zoom</span>
+        <div class="pixel-hud" id="pixel-hud">
+          <span>Hover the image to read ${L.a} vs ${L.b} RGB values</span>
+          <span class="muted" style="margin-left:auto;">Hold <kbd>Space</kbd> to peek ${L.a} · Ctrl+wheel zoom</span>
+        </div>
       </div>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <div class="card-head-text"><h2 class="card-title">Frame metrics</h2></div>
+        <div class="card-meta mono" id="cmp-frame-metrics-label"></div>
+      </div>
+      <div id="cmp-frame-metrics">${renderFrameMetricsHtml(shots[viewState.shotIndex])}</div>
     </section>`;
 }
 
@@ -1518,18 +2107,23 @@ function renderActiveSubPanelHtml(cmp) {
   if (viewState.subTab === "state") {
     return `
       <section class="card">
-        <div class="card-header">
-          <div class="card-title">Moment-by-Moment Semantic Game State</div>
-          <span class="mono muted" style="font-size:12px;">
-            ${cmp?.state_comparison?.comparable ? `Aligned on ${esc(cmp.state_comparison.aligned_by)}` : ""}
-          </span>
+        <div class="card-head">
+          <div class="card-head-text"><h2 class="card-title">Environment drift &amp; value diffs</h2>
+          <div class="card-sub">Weather, game clock, skills and created forms from the .ess checkpoints</div></div>
+        </div>
+        ${renderEnvironmentAndValuesHtml(cmp)}
+      </section>
+      <section class="card">
+        <div class="card-head">
+          <div class="card-head-text"><h2 class="card-title">Game state over time</h2></div>
+          <div class="card-meta mono">${cmp?.state_comparison?.comparable ? `aligned on ${esc(cmp.state_comparison.aligned_by)}` : ""}</div>
         </div>
         ${renderSemanticState(cmp?.state_comparison)}
       </section>
       <section class="card">
-        <div class="card-header">
-          <div class="card-title">Save-State (.ess) Memory Checkpoints</div>
-          <span class="mono muted" style="font-size:12px;">${(cmp?.save_comparisons || []).length} checkpoint(s)</span>
+        <div class="card-head">
+          <div class="card-head-text"><h2 class="card-title">Save checkpoints (.ess)</h2></div>
+          <div class="card-meta mono">${(cmp?.save_comparisons || []).length} checkpoint(s)</div>
         </div>
         ${renderSaveComparisonsHtml(cmp?.save_comparisons)}
       </section>`;
@@ -1537,9 +2131,10 @@ function renderActiveSubPanelHtml(cmp) {
   if (viewState.subTab === "subsys") {
     return `
       <section class="card">
-        <div class="card-header">
-          <div class="card-title">Process Stability, Vulkan RHI, RendererInfo &amp; Audio</div>
+        <div class="card-head">
+          <div class="card-head-text"><h2 class="card-title">Stability, Vulkan RHI, RendererInfo &amp; audio</h2></div>
         </div>
+        ${renderConsoleErrorsHtml(cmp)}
         ${renderSubsystemSectionHtml(cmp?.subsystem_checks)}
       </section>`;
   }
@@ -1555,12 +2150,14 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
 
   const grp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
   const activeItem = viewState.activeItem;
+  setPairLabels(activeItem);
 
   if (!activeItem) {
     viewState.cmpData = null;
     if (grp) {
       ws.innerHTML = renderUnrunScenarioWorkspaceHtml(grp);
       bindUnrunWorkspaceEvents();
+      loadRunsCard();
     } else {
       ws.innerHTML = `
         <div id="cmp-live-banner" class="cmp-live-banner">${renderLiveBannerHtml(viewState.running)}</div>
@@ -1585,7 +2182,7 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
       <div class="card" style="padding:36px 20px;text-align:center;">
         <div class="cmp-spinner" aria-hidden="true"></div>
         <div style="margin-top:10px;font-weight:600;">Loading ${esc(activeItem.scenario_name)} comparison&hellip;</div>
-        <div class="muted" style="font-size:12px;margin-top:4px;">Retail #${activeItem.retail_run_id} vs viblivion #${activeItem.viblivion_run_id}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">${L.a} #${activeItem.retail_run_id} vs ${L.b} #${activeItem.viblivion_run_id}</div>
       </div>`;
     wireHeaderEvents();
     try {
@@ -1611,52 +2208,129 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
     ${renderWorkspaceHeaderHtml(grp, activeItem, cmp)}
     <div id="cmp-subpanel-host" style="display:flex;flex-direction:column;gap:12px;">
       ${renderActiveSubPanelHtml(cmp)}
-    </div>`;
+    </div>
+    ${runsCardShellHtml(grp)}`;
 
   wireHeaderEvents();
+  fillAgainstPicker();
+  loadRunsCard();
   await wireActiveSubPanelEvents();
+}
+
+/**
+ * "Compare against" picker next to the run pair: the candidate viblivion run is diffed against
+ * Retail (default) or against the newest successful run of any other viblivion build of this scenario.
+ */
+const runFramesCache = new Map(); // run id -> Promise<frame numbers of its screenshots>
+function runFrames(id) {
+  const k = Number(id);
+  if (!runFramesCache.has(k)) {
+    runFramesCache.set(
+      k,
+      apiGet(`/api/runs/${k}`)
+        .then((d) => (d.artifacts || []).filter((a) => a.kind === "shot_png").map((a) => Number(a.frame)))
+        .catch(() => [])
+    );
+  }
+  return runFramesCache.get(k);
+}
+
+async function fillAgainstPicker() {
+  const item = viewState.activeItem;
+  if (!item) return;
+  let runs;
+  let builds;
+  try {
+    [runs, builds] = await Promise.all([fetchScenarioRuns(item.scenario_name), buildsById()]);
+  } catch {
+    return;
+  }
+  const slot = document.getElementById("cmp-against-slot");
+  if (!slot || viewState.activeItem !== item) return;
+  const candId = Number(item.viblivion_run_id);
+  const baseId = Number(item.retail_run_id);
+  const cand = runs.find((r) => Number(r.id) === candId);
+  const candBuild = Number(cand?.build_id ?? item.viblivion_run?.build_id);
+  // Per other build: the newest successful run whose screenshots line up with this run's frames
+  // (older runs often used a different capture schedule, which leaves nothing to diff visually).
+  const byBuild = new Map();
+  for (const r of runs) {
+    if (r.engine_kind !== "viblivion" || r.status !== "ok" || Number(r.id) === candId || Number(r.build_id) === candBuild) continue;
+    const list = byBuild.get(Number(r.build_id)) || [];
+    list.push(r);
+    byBuild.set(Number(r.build_id), list);
+  }
+  const candFrames = new Set(await runFrames(candId));
+  const overlapOf = async (r) => (await runFrames(r.id)).filter((f) => candFrames.has(f)).length;
+  const perBuild = new Map();
+  await Promise.all(
+    [...byBuild.entries()].map(async ([k, list]) => {
+      list.sort((a, b) => Number(b.id) - Number(a.id));
+      let pick = null;
+      for (const r of list.slice(0, 4)) {
+        const ov = await overlapOf(r);
+        if (!pick || ov > pick.ov) pick = { r, ov };
+        if (ov >= candFrames.size && ov > 0) break;
+      }
+      perBuild.set(k, pick);
+    })
+  );
+  const base = runs.find((r) => Number(r.id) === baseId);
+  if (item.is_build_pair && base) perBuild.set(Number(base.build_id), { r: base, ov: await overlapOf(base) });
+  if (viewState.activeItem !== item || !document.getElementById("cmp-against-slot")) return;
+  if (!perBuild.size) {
+    slot.innerHTML = "";
+    return;
+  }
+  const n = candFrames.size;
+  const opts = [...perBuild.values()]
+    .sort((a, b) => (b.ov > 0) - (a.ov > 0) || Number(b.r.id) - Number(a.r.id))
+    .map(({ r, ov }) => {
+      const sel = item.is_build_pair && Number(r.id) === baseId ? "selected" : "";
+      const match = ov > 0 ? `${ov}/${n} frames` : "no shared frames";
+      return `<option value="${r.id}" ${sel}>${esc(buildLabelOf(builds, r.build_id))} · #${r.id} · ${match}</option>`;
+    })
+    .join("");
+  slot.innerHTML = `<label class="cmp-against" title="Diff this viblivion run against Retail or against another viblivion build">
+      <span class="muted small">against</span>
+      <select id="cmp-against" class="select select-sm mono">
+        <option value="retail" ${item.is_build_pair ? "" : "selected"}>Retail</option>
+        <optgroup label="Other viblivion builds (newest run with matching frames)">${opts}</optgroup>
+      </select>
+    </label>`;
+  document.getElementById("cmp-against")?.addEventListener("change", async (e) => {
+    const v = e.target.value;
+    if (v === "retail") {
+      const grp = viewState.scenarioGroups.find((g) => g.name === item.scenario_name);
+      const hit = viewState.comparisons.find((c) => c.viblivion_run_id === candId) || grp?.latest;
+      if (hit) {
+        history.replaceState(null, "", cmpHref(hit.retail_run_id, hit.viblivion_run_id));
+        selectScenario(hit.scenario_name, hit);
+      }
+      return;
+    }
+    const bp = await buildPairItem(Number(v), candId).catch(() => null);
+    if (!bp) return;
+    history.replaceState(null, "", cmpHref(bp.retail_run_id, bp.viblivion_run_id));
+    selectScenario(bp.scenario_name, bp);
+  });
 }
 
 function bindUnrunWorkspaceEvents() {
   document.getElementById("cmp-expand-sidebar")?.addEventListener("click", () => toggleSidebar(false));
-  document.getElementById("cmp-unrun-lock60")?.addEventListener("change", (e) => {
-    viewState.rerunLock60 = Boolean(e.target.checked);
-  });
-  document.getElementById("cmp-unrun-shim")?.addEventListener("change", (e) => {
-    viewState.rerunShim = Boolean(e.target.checked);
-    const cb = document.getElementById("cmp-unrun-lock60");
-    if (cb) {
-      if (viewState.rerunShim) {
-        viewState.rerunLock60 = false;
-        cb.checked = false;
-      }
-      cb.disabled = viewState.rerunShim;
-    }
-  });
+  bindRunSettings(RS_UNRUN_IDS);
+  wireLiveBanner();
   document.getElementById("cmp-run-unrun-btn")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     const scName = btn.dataset.sc;
     if (!scName) return;
     btn.disabled = true;
-    btn.textContent = "Queuing A/B Test...";
-    try {
-      const payload = { scenario: scName, refresh_retail: false };
-      if (viewState.rerunShim) payload.harness_mode = "shim";
-      else if (viewState.rerunLock60) payload.parity_fps = 60;
-      const res = await apiPost("/api/jobs", {
-        kind: "scenario_ab_test",
-        payload,
-        priority: 75,
-      });
-      showToast(`Queued live A/B test #${res.job_id} for ${scName}${viewState.rerunShim ? " (Shim 60Hz)" : viewState.rerunLock60 ? " (60 FPS)" : ""}`, "ok", {
-        label: "Run & Queue \u2192",
-        href: "#live",
-      });
+    const res = await launchAbTest(scName);
+    if (res) {
+      btn.textContent = "Queued";
       patchCompareLive("job_queued", { job_id: res.job_id, scenario: scName });
-    } catch (err) {
-      showToast(err.message || "Failed to enqueue test", "fail");
+    } else {
       btn.disabled = false;
-      btn.textContent = "\u25B6 Run Retail vs viblivion A/B Test";
     }
   });
 }
@@ -1716,45 +2390,19 @@ function wireHeaderEvents() {
     }
   });
 
-  document.getElementById("cmp-lock60")?.addEventListener("change", (e) => {
-    viewState.rerunLock60 = Boolean(e.target.checked);
-  });
-  document.getElementById("cmp-shim")?.addEventListener("change", (e) => {
-    viewState.rerunShim = Boolean(e.target.checked);
-    const cb = document.getElementById("cmp-lock60");
-    if (cb) {
-      if (viewState.rerunShim) {
-        viewState.rerunLock60 = false;
-        cb.checked = false;
-      }
-      cb.disabled = viewState.rerunShim;
-    }
-  });
+  bindRunSettings(RS_HEADER_IDS);
+  wireLiveBanner();
 
   document.getElementById("cmp-rerun-live")?.addEventListener("click", async (e) => {
     const scenarioName = viewState.activeItem?.scenario_name;
     if (!scenarioName) return;
     const btn = e.currentTarget;
     btn.disabled = true;
-    try {
-      const payload = { scenario: scenarioName, refresh_retail: false };
-      if (viewState.rerunShim) payload.harness_mode = "shim";
-      else if (viewState.rerunLock60) payload.parity_fps = 60;
-      const res = await apiPost("/api/jobs", {
-        kind: "scenario_ab_test",
-        payload,
-        priority: 75,
-      });
-      showToast(`Started live A/B test #${res.job_id} for ${scenarioName}${viewState.rerunShim ? " (Shim 60Hz)" : viewState.rerunLock60 ? " (60 FPS)" : ""}`, "ok", {
-        label: "Run & Queue \u2192",
-        href: "#live",
-      });
-      patchCompareLive("job_queued", { job_id: res.job_id, scenario: scenarioName });
-    } finally {
-      setTimeout(() => {
-        btn.disabled = false;
-      }, 1500);
-    }
+    const res = await launchAbTest(scenarioName);
+    if (res) patchCompareLive("job_queued", { job_id: res.job_id, scenario: scenarioName });
+    setTimeout(() => {
+      btn.disabled = false;
+    }, 1500);
   });
 
   document.querySelectorAll(".cmp-subtab").forEach((tabBtn) => {
@@ -1793,7 +2441,7 @@ async function wireActiveSubPanelEvents() {
         openClassifyModal({
           signatureId: Number(btn.dataset.sig),
           label: btn.dataset.label || "Check",
-          initialStatus: btn.dataset.status || "INTENTIONAL",
+          initialStatus: btn.dataset.status || "",
           initialDelta: btn.dataset.delta || "",
           initialNote: btn.dataset.note || "",
           initialPr: btn.dataset.pr || "",
@@ -1831,7 +2479,8 @@ async function wireActiveSubPanelEvents() {
   document.getElementById("zoom-out")?.addEventListener("click", () => applyZoom(viewState.zoom / 1.25));
   document.getElementById("zoom-in")?.addEventListener("click", () => applyZoom(viewState.zoom * 1.25));
   document.getElementById("zoom-fit")?.addEventListener("click", () => resetZoom());
-  document.getElementById("cmp-next-box")?.addEventListener("click", () => jumpNextBox());
+  document.getElementById("cmp-next-box")?.addEventListener("click", () => jumpNextBox(1));
+  document.getElementById("cmp-prev-box")?.addEventListener("click", () => jumpNextBox(-1));
   document.getElementById("blink-ms")?.addEventListener("input", (e) => {
     viewState.blinkMs = Number(e.target.value);
     const v = document.getElementById("blink-ms-val");
@@ -1856,7 +2505,7 @@ async function wireActiveSubPanelEvents() {
     openClassifyModal({
       signatureId: shot.signature_id,
       label: `Frame f${shot.frame}`,
-      initialStatus: shot.classification_status || "INTENTIONAL",
+      initialStatus: shot.classification_status || shot.effective_status || "",
       initialDelta: shot.classification_max_delta ?? "",
       initialNote: shot.classification_note || "",
       initialPr: shot.classification_pr_url || "",
@@ -1870,14 +2519,19 @@ async function wireActiveSubPanelEvents() {
 }
 
 async function refreshComparisonsIndexQuiet() {
-  const cmpQs = new URLSearchParams({ limit: "200", include_scenarios: "true" });
+  const cmpQs = new URLSearchParams({ limit: "500", include_scenarios: "true" });
   if (viewState.baseId && viewState.candId) {
     cmpQs.set("include_baseline", String(viewState.baseId));
     cmpQs.set("include_candidate", String(viewState.candId));
   }
-  const payload = await apiGet(`/api/comparisons?${cmpQs.toString()}`);
+  const [payload, runsPayload] = await Promise.all([
+    apiGet(`/api/comparisons?${cmpQs.toString()}`),
+    apiGet("/api/runs?limit=500").catch(() => null),
+  ]);
   viewState.running = payload.running || [];
   viewState.comparisons = payload.comparisons || [];
+  if (runsPayload) viewState.allRuns = runsPayload.runs || [];
+  scenarioRunsCache.delete(viewState.activeScenario);
   if (payload.scenarios) viewState.scenarios = payload.scenarios;
   viewState.scenarioGroups = buildScenarioGroups(
     viewState.scenarios,
@@ -1895,17 +2549,18 @@ async function refreshComparisonsIndexQuiet() {
   renderSidebarListHtml();
 }
 
+let pendingFollow = null; // { base, cand } of a just-finished comparison for the active scenario
+
 export function patchCompareLive(topic, payload = {}) {
   if (topic === "compare_finished" && payload.baseline_run_id && payload.candidate_run_id) {
     cmpReportCache.delete(cacheKey(payload.baseline_run_id, payload.candidate_run_id));
-    showToast(
-      `New comparison ready (#${payload.baseline_run_id} Retail vs #${payload.candidate_run_id} viblivion)`,
-      "ok",
-      {
-        label: "View Latest \u2192",
-        href: `#compare?baseline=${payload.baseline_run_id}&candidate=${payload.candidate_run_id}`,
-      }
-    );
+    // Follow automatically when the user is looking at the latest comparison of the scenario that just finished.
+    const viewingLatest = !viewState.activeItem || Boolean(viewState.activeItem.is_latest_for_scenario);
+    if (viewingLatest) pendingFollow = { base: Number(payload.baseline_run_id), cand: Number(payload.candidate_run_id) };
+    showToast(`New comparison ready \u00b7 Retail #${payload.baseline_run_id} vs viblivion #${payload.candidate_run_id}`, "ok", {
+      label: "View \u2192",
+      href: `#compare?baseline=${payload.baseline_run_id}&candidate=${payload.candidate_run_id}`,
+    });
   }
 
   if (viewState.liveRefreshTimer) return;
@@ -1914,8 +2569,27 @@ export function patchCompareLive(topic, payload = {}) {
     if (!document.getElementById("cmp-layout")) return;
     try {
       await refreshComparisonsIndexQuiet();
+      if (pendingFollow) {
+        const hit = viewState.comparisons.find(
+          (c) => c.retail_run_id === pendingFollow.base && c.viblivion_run_id === pendingFollow.cand
+        );
+        pendingFollow = null;
+        if (hit && hit.scenario_name === viewState.activeScenario) {
+          await selectScenario(hit.scenario_name, hit);
+          return;
+        }
+      }
+      if (!viewState.activeItem && (topic === "run_finished" || topic === "job_finished")) {
+        // Unpaired scenario: a finished run changes what the workspace shows (runs list, wording).
+        await renderWorkspaceForCurrentSelection();
+        return;
+      }
       const bannerEl = document.getElementById("cmp-live-banner");
-      if (bannerEl) bannerEl.innerHTML = renderLiveBannerHtml(viewState.running);
+      if (bannerEl) {
+        bannerEl.innerHTML = renderLiveBannerHtml(viewState.running);
+        wireLiveBanner();
+      }
+      if (topic === "run_finished" || topic === "job_finished") loadRunsCard({ force: true });
     } catch {
       // Transient SSE refresh error; next event retries cleanly.
     }
@@ -1971,7 +2645,7 @@ export async function renderCompare(root) {
     });
   }
 
-  const cmpQs = new URLSearchParams({ limit: "200", include_scenarios: "true" });
+  const cmpQs = new URLSearchParams({ limit: "500", include_scenarios: "true" });
   if (qBase && qCand) {
     cmpQs.set("include_baseline", String(qBase));
     cmpQs.set("include_candidate", String(qCand));
@@ -1981,9 +2655,19 @@ export async function renderCompare(root) {
   const parallelReportPromise =
     qBase && qCand ? fetchComparisonReport(qBase, qCand).catch(() => null) : null;
 
-  const payload = await apiGet(`/api/comparisons?${cmpQs.toString()}`);
+  const [payload, runsPayload, buildsMap] = await Promise.all([
+    apiGet(`/api/comparisons?${cmpQs.toString()}`),
+    apiGet("/api/runs?limit=500").catch(() => ({ runs: [] })),
+    buildsById().catch(() => new Map()),
+  ]);
   if (parallelReportPromise) await parallelReportPromise;
 
+  viewState.readyBuilds = [...buildsMap.values()]
+    .filter((b) => b.engine_kind === "viblivion" && b.status === "ready")
+    .sort((a, b) => Number(b.id) - Number(a.id));
+  reconcileRunBuild(viewState.readyBuilds);
+
+  viewState.allRuns = runsPayload.runs || [];
   viewState.running = payload.running || [];
   viewState.comparisons = payload.comparisons || [];
   viewState.scenarios = payload.scenarios || [];
@@ -1993,7 +2677,11 @@ export async function renderCompare(root) {
     viewState.running
   );
 
-  const sel = resolveInitialSelection(viewState.comparisons, viewState.scenarioGroups, params);
+  let sel = resolveInitialSelection(viewState.comparisons, viewState.scenarioGroups, params);
+  if (qBase && qCand && !(sel.item && sel.item.retail_run_id === qBase && sel.item.viblivion_run_id === qCand)) {
+    const bp = await buildPairItem(qBase, qCand).catch(() => null);
+    if (bp) sel = { scenario: bp.scenario_name, item: bp, fellBack: false };
+  }
   viewState.activeScenario = sel.scenario;
   viewState.activeItem = sel.item;
   viewState.baseId = sel.item ? sel.item.retail_run_id : 0;
@@ -2063,7 +2751,7 @@ function bindGlobalCompareKeys() {
     } else if (ev.key >= "1" && ev.key <= "7") {
       setMode(Number(ev.key));
     } else if (ev.key.toLowerCase() === "n") {
-      jumpNextBox();
+      jumpNextBox(ev.shiftKey ? -1 : 1);
     } else if (ev.key === "ArrowRight" && viewState.shotIndex < shots.length - 1) {
       ev.preventDefault();
       switchShot(viewState.shotIndex + 1);
@@ -2133,18 +2821,13 @@ function updateShotChrome() {
   const sel = document.getElementById("shot-select");
   if (sel) sel.value = String(viewState.shotIndex);
   const posEl = document.getElementById("shot-pos");
-  if (posEl) posEl.textContent = shots.length ? `${viewState.shotIndex + 1} / ${shots.length}` : "0 / 0";
+  if (posEl) posEl.textContent = shots.length ? `${viewState.shotIndex + 1}/${shots.length}` : "0/0";
   const prevBtn = document.getElementById("shot-prev");
   const nextBtn = document.getElementById("shot-next");
   if (prevBtn) prevBtn.disabled = viewState.shotIndex <= 0;
   if (nextBtn) nextBtn.disabled = viewState.shotIndex >= shots.length - 1;
 
-  const boxBtn = document.getElementById("cmp-next-box");
-  const boxCount = shot?.metrics?.diff_boxes?.length || 0;
-  if (boxBtn) {
-    boxBtn.textContent = boxCount > 0 ? `Diff Boxes (${boxCount})` : "0 Diff Boxes";
-    boxBtn.disabled = boxCount === 0;
-  }
+  updateBoxNav();
 
   const strip = document.getElementById("cmp-metrics-strip");
   if (strip) {
@@ -2160,21 +2843,34 @@ function updateShotChrome() {
         m.shift_compensated_match_pct !== null && m.shift_compensated_match_pct !== undefined
           ? `<span class="metric-pill" title="Best match after camera/timing offset dx=${m.shift_best_dx} dy=${m.shift_best_dy}"><span class="metric-pill-k">Shift (${m.shift_best_dx >= 0 ? "+" : ""}${m.shift_best_dx}px)</span>${Number(m.shift_compensated_match_pct).toFixed(1)}%</span>`
           : "";
-      const exHtml =
-        Number(m.exempt_area_pct || 0) > 0
-          ? `<span class="metric-pill" style="border-color:rgba(56,189,248,0.4);"><span class="metric-pill-k">Exempt</span>${Number(m.exempt_area_pct).toFixed(2)}%</span>`
+      const photoHtml =
+        m.photometric_compensated_match_pct !== null && m.photometric_compensated_match_pct !== undefined
+          ? `<span class="metric-pill" title="Match after fitting luma gain ${fmtNum(m.photometric_gain, 3)} / offset ${fmtSigned(
+              m.photometric_offset,
+              1
+            )}"><span class="metric-pill-k">Photometric</span>${Number(m.photometric_compensated_match_pct).toFixed(1)}%</span>`
+          : "";
+      const hudMaxHtml =
+        m.hud_max_abs_diff !== null && m.hud_max_abs_diff !== undefined
+          ? `<span class="metric-pill"><span class="metric-pill-k">HUD max Δ</span>${m.hud_max_abs_diff}</span>`
           : "";
       strip.innerHTML = `
         ${badge(verdict)}
         <span class="metric-pill"><span class="metric-pill-k">Match</span><strong style="color:${pctColorVar(compPct)};">${Number(compPct).toFixed(1)}%</strong></span>
         <span class="metric-pill"><span class="metric-pill-k">Scene</span>${Number(m.scene_match_pct ?? 0).toFixed(1)}%</span>
         <span class="metric-pill"><span class="metric-pill-k">HUD</span><span style="color:${pctColorVar(m.hud_match_pct)};">${Number(m.hud_match_pct ?? 100).toFixed(1)}%</span></span>
+        ${hudMaxHtml}
         ${shiftHtml}
-        ${exHtml}
-        ${badge(shot.effective_status)}
+        ${photoHtml}
+        ${shot.effective_status && shot.effective_status !== "MATCH" ? badge(shot.effective_status) : ""}
       `;
     }
   }
+
+  const fm = document.getElementById("cmp-frame-metrics");
+  if (fm) fm.innerHTML = renderFrameMetricsHtml(shot);
+  const fmLbl = document.getElementById("cmp-frame-metrics-label");
+  if (fmLbl) fmLbl.textContent = shot ? `f${shot.frame} · ${viewState.shotIndex + 1}/${shots.length}` : "";
 
   const clsBtn = document.getElementById("cmp-classify-btn");
   if (clsBtn) clsBtn.disabled = !shot?.signature_id;
@@ -2268,15 +2964,28 @@ function restartBlink() {
   }
 }
 
-function jumpNextBox() {
+function jumpNextBox(step = 1) {
   const shot = viewState.cmpData?.shots?.[viewState.shotIndex];
   const boxes = shot?.metrics?.diff_boxes || [];
   if (!boxes.length) {
-    showToast("No differing bounding boxes in this shot.", "info");
+    showToast("No differing regions in this frame.", "info");
     return;
   }
-  viewState.boxIndex = (viewState.boxIndex + 1) % boxes.length;
+  const cur = viewState.boxIndex < 0 ? (step > 0 ? -1 : 0) : viewState.boxIndex;
+  viewState.boxIndex = (cur + step + boxes.length) % boxes.length;
+  updateBoxNav();
   drawActiveShot();
+}
+
+function updateBoxNav() {
+  const shot = viewState.cmpData?.shots?.[viewState.shotIndex];
+  const n = shot?.metrics?.diff_boxes?.length || 0;
+  const pos = document.getElementById("cmp-box-pos");
+  if (pos) pos.textContent = n ? `${viewState.boxIndex >= 0 ? viewState.boxIndex + 1 : "–"}/${n}` : "0";
+  for (const id of ["cmp-prev-box", "cmp-next-box"]) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = n === 0;
+  }
 }
 
 function updatePaneLabels(w, h) {
@@ -2290,24 +2999,31 @@ function updatePaneLabels(w, h) {
   const res1 = document.getElementById("res-primary");
   const res2 = document.getElementById("res-secondary");
 
-  const retailHeader = `LEFT \u00b7 RETAIL 32-BIT (#${baseId})`;
-  const vibHeader = `RIGHT \u00b7 VIBLIVION 64-BIT (#${candId} \u00b7 ${buildLbl})`;
+  // Short labels; the CSS keeps them on one line so side-by-side canvases stay vertically aligned.
+  const retailHeader = L.buildPair
+    ? `A · VIBLIVION #${baseId} · ${viewState.activeItem?.retail_run?.build_label || ""}`
+    : `RETAIL 32-BIT #${baseId}`;
+  const vibHeader = `${L.buildPair ? "B · " : ""}VIBLIVION${L.buildPair ? "" : " 64-BIT"} #${candId} · ${buildLbl}`;
   const modeNames = {
     1: retailHeader,
     2: retailHeader,
     3: vibHeader,
-    4: `DIFF \u00d74 AMPLIFIED (Retail #${baseId} vs viblivion #${candId})`,
-    5: viewState.blinkOnA ? `BLINK \u00b7 RETAIL (#${baseId})` : `BLINK \u00b7 VIBLIVION (#${candId})`,
-    6: `SPLIT WIPE \u00b7 ${viewState.wipePct}% (Drag across image to move split: Retail left | viblivion right)`,
-    7: `OVERLAY \u00b7 ${Math.round(viewState.overlayAlpha * 100)}%`,
+    4: `DIFF ×4 · ${L.a} #${baseId} vs ${L.b} #${candId}`,
+    5: viewState.blinkOnA ? `BLINK · ${L.a.toUpperCase()} #${baseId}` : `BLINK · ${L.b.toUpperCase()} #${candId}`,
+    6: `SPLIT ${viewState.wipePct}% · ${L.a} | ${L.b}`,
+    7: `OVERLAY ${Math.round(viewState.overlayAlpha * 100)}% · ${L.b} over ${L.a}`,
   };
   if (lbl1) {
     lbl1.textContent =
       viewState.spacePeekRetail && viewState.mode !== 1
-        ? `PEEKING RETAIL 32-BIT (#${baseId}) — release Space to return`
+        ? `PEEK · ${retailHeader}`
         : modeNames[viewState.mode] || "VIEW";
+    lbl1.title = lbl1.textContent;
   }
-  if (lbl2) lbl2.textContent = vibHeader;
+  if (lbl2) {
+    lbl2.textContent = vibHeader;
+    lbl2.title = vibHeader;
+  }
   const resText = `${w}\u00d7${h}`;
   if (res1) res1.textContent = resText;
   if (res2) res2.textContent = resText;
@@ -2522,11 +3238,11 @@ function bindCanvasEvents() {
       const m = shot?.metrics;
 
       const swatchA = rgbA
-        ? `<span class="rgb-swatch" style="background:rgb(${rgbA.join(",")});"></span>Retail=(${rgbA.join(",")})`
-        : "Retail=\u2014";
+        ? `<span class="rgb-swatch" style="background:rgb(${rgbA.join(",")});"></span>${L.a}=(${rgbA.join(",")})`
+        : `${L.a}=\u2014`;
       const swatchB = rgbB
-        ? `<span class="rgb-swatch" style="background:rgb(${rgbB.join(",")});"></span>viblivion=(${rgbB.join(",")})`
-        : "viblivion=\u2014";
+        ? `<span class="rgb-swatch" style="background:rgb(${rgbB.join(",")});"></span>${L.b}=(${rgbB.join(",")})`
+        : `${L.b}=\u2014`;
       const deltaStr =
         rgbA && rgbB
           ? `\u0394RGB=(${Math.abs(rgbA[0] - rgbB[0])},${Math.abs(rgbA[1] - rgbB[1])},${Math.abs(rgbA[2] - rgbB[2])})`
@@ -2539,7 +3255,7 @@ function bindCanvasEvents() {
         ${deltaStr ? `<span>${deltaStr}</span>` : ""}
         <span>Zoom=${Math.round(viewState.zoom * 100)}%</span>
         ${m ? `<span>SSIM=${m.ssim.toFixed(4)}</span>` : ""}
-        <span class="muted" style="margin-left:auto;">Hold Space to peek Retail \u00b7 Ctrl+Wheel zoom</span>
+        <span class="muted" style="margin-left:auto;">Hold Space to peek ${L.a} \u00b7 Ctrl+Wheel zoom</span>
       `;
     };
 
@@ -2563,78 +3279,17 @@ function bindCanvasEvents() {
   wireCanvas(c2, false);
 }
 
-function openClassifyModal({
-  signatureId,
-  label,
-  initialStatus = "INTENTIONAL",
-  initialDelta = "",
-  initialNote = "",
-  initialPr = "",
-}) {
-  if (!signatureId) return;
-  const statuses = [
-    ["INTENTIONAL", "INTENTIONAL — Expected engine difference (waived)"],
-    ["KNOWN_BUG", "KNOWN_BUG — Tracked viblivion bug"],
-    ["MATCH", "MATCH — Within acceptable parity"],
-    ["NEW_DIFF", "NEW_DIFF — Unreviewed difference"],
-    ["REGRESSION", "REGRESSION — Confirmed regression"],
-  ];
-  openModal(`
-    <div class="card-header">
-      <div class="card-title">Classify Finding &mdash; ${esc(label)}</div>
-      <button type="button" class="btn btn-sm btn-ghost" id="mdl-cancel-top">Close</button>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      <div class="field-col">
-        <label class="field-label" for="mdl-status">Classification</label>
-        <select id="mdl-status" class="select">
-          ${statuses
-            .map(
-              ([val, desc]) =>
-                `<option value="${val}" ${val === initialStatus ? "selected" : ""}>${esc(desc)}</option>`
-            )
-            .join("")}
-        </select>
-      </div>
-      <div class="field-col">
-        <label class="field-label" for="mdl-delta">Scoped Waiver Threshold (max_delta, optional)</label>
-        <input id="mdl-delta" class="input mono" type="number" step="0.1" value="${esc(initialDelta)}" placeholder="Leave blank for none">
-      </div>
-      <div class="field-col">
-        <label class="field-label" for="mdl-note">Note (cause / PR details)</label>
-        <textarea id="mdl-note" class="textarea" rows="3" placeholder="e.g., 1-px HUD bar top-edge clip">${esc(initialNote)}</textarea>
-      </div>
-      <div class="field-col">
-        <label class="field-label" for="mdl-pr">PR / Issue URL (optional)</label>
-        <input id="mdl-pr" class="input mono" type="url" value="${esc(initialPr)}" placeholder="https://github.com/...">
-      </div>
-      <div class="toolbar" style="justify-content:flex-end;margin-top:6px;">
-        <button type="button" class="btn btn-ghost" id="mdl-cancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="mdl-save">Save Classification</button>
-      </div>
-    </div>
-  `);
-
-  document.getElementById("mdl-cancel-top")?.addEventListener("click", closeModal);
-  document.getElementById("mdl-cancel")?.addEventListener("click", closeModal);
-  document.getElementById("mdl-save")?.addEventListener("click", async () => {
-    const status = document.getElementById("mdl-status")?.value || "INTENTIONAL";
-    const maxDeltaStr = document.getElementById("mdl-delta")?.value?.trim() || "";
-    const note = document.getElementById("mdl-note")?.value?.trim() || "";
-    const prUrl = document.getElementById("mdl-pr")?.value?.trim() || "";
-    try {
-      await apiPost(`/api/ledger/${signatureId}/classify`, {
-        status,
-        max_delta: maxDeltaStr ? Number(maxDeltaStr) : null,
-        note,
-        pr_url: prUrl,
-      });
-      closeModal();
-      showToast("Finding classification saved", "ok");
+function openClassifyModal({ signatureId, label, initialStatus = "", initialDelta = "", initialNote = "", initialPr = "" }) {
+  openCommentModal({
+    signatureId,
+    label,
+    status: initialStatus,
+    maxDelta: initialDelta,
+    note: initialNote,
+    prUrl: initialPr,
+    onSaved: async () => {
       await refreshComparisonsIndexQuiet();
       await renderWorkspaceForCurrentSelection({ forceFetch: true });
-    } catch (err) {
-      showToast(err.message || "Failed to save classification", "fail");
-    }
+    },
   });
 }

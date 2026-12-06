@@ -2,12 +2,12 @@
 
 - **Date:** 2026-12-05
 - **Tested Target:** `new-coke/viblivion` `origin/main` commit `7c96ed594bcafcca26f187b817a1fa4b8a510f4a` (`build_id = 8`, label `main-7c96ed5`, 64-bit Vulkan build; includes merged PRs `#15`, `#18`, `#19`, `#20`, `#21`)
-- **Scenario Count:** **51 confirmed scenarios** (`50` original + [s_broadphase_transition_crash.txt](file:///C:/Users/mschon/repos/viblivion-qa/scenarios/scripts/s_broadphase_transition_crash.txt))
+- **Scenario Count:** **51 confirmed scenarios** (`50` original + [s_broadphase_transition_crash.txt](../../scenarios/scripts/s_broadphase_transition_crash.txt))
 - **Harness Mode:** `vib_sdl2_shim.dll` (`216,576 B`, `845` exports, `60 Hz` virtual FPS with `time(0)`, `GetSystemTimePreciseAsFileTime`, and virtual-clock OpenAL audio stepping) + `ess_diff.py` semantic player parser
 - **Baseline Oracles:** 9 UI/menu scenarios on Retail Oracle `v5` (`s_menus_tabs` `#200` + the 8 refreshed UI/menu scenarios `#229..#236`); 42 scenarios (`41` non-menu + `s_broadphase_transition_crash` `#163`) reused at Retail Oracle `v4` via `--reuse-any-retail`
-- **Sweep JSONs:** [sweep_latest_main_full51.json](file:///E:/ViblivionQA/logs/sweep_latest_main_full51.json), [sweep_latest_menus_v5.json](file:///E:/ViblivionQA/logs/sweep_latest_menus_v5.json)
-- **Maintainable Issue Backlog:** [docs/ISSUE_TRACKER.md](file:///C:/Users/mschon/repos/viblivion-qa/docs/ISSUE_TRACKER.md) *(classification, standalone repros, PRs `#9`/`#22`/`#23`/`#24`, session links, and crossed-out resolved/non-issue records)*
-- **Previous Superseded Baseline:** [full_sweep_shim_report.md](file:///C:/Users/mschon/repos/viblivion-qa/docs/reports/full_sweep_shim_report.md) (`main` @ `decd1bf`, `build_id = 4`)
+- **Sweep JSONs:** [sweep_latest_main_full51.json](<artifacts_root>/logs/sweep_latest_main_full51.json), [sweep_latest_menus_v5.json](<artifacts_root>/logs/sweep_latest_menus_v5.json)
+- **Maintainable Issue Backlog:** [docs/ISSUE_TRACKER.md](../ISSUE_TRACKER.md) *(classification, standalone repros, PRs `#9`/`#22`/`#23`/`#24`, session links, and crossed-out resolved/non-issue records)*
+- **Previous Superseded Baseline:** [full_sweep_shim_report.md](../reports/full_sweep_shim_report.md) (`main` @ `decd1bf`, `build_id = 4`)
 
 ---
 

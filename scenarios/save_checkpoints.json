@@ -1,5 +1,8 @@
 {
   "default_end_save": true,
+  "disable_end_save_scenarios": [
+    "s_alt_f4_quit_flash"
+  ],
   "scenarios": {
     "s_look_around": [
       {
@@ -42,6 +45,123 @@
         "frame": 3465,
         "kind": "situational",
         "label": "In Wilderness02 (pre-walk)"
+      }
+    ],
+    "s_progression_21skills_levelup": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of 21-skill progression & level-up scenario"
+      }
+    ],
+    "s_combat_formulas_deterministic": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of deterministic melee combat formula scenario"
+      }
+    ],
+    "s_render_material_decal_zoo_locked": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of locked weather/time render & decal zoo scenario"
+      }
+    ],
+    "s_economy_barter_haggle_services": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "Post-scenario steady state before exit"
+      }
+    ],
+    "s_facegen_racemenu_chargen": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "Post-scenario steady state before exit"
+      }
+    ],
+    "s_books_scrolls_keybind_tags": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "Post-scenario steady state before exit"
+      }
+    ],
+    "s_crime_bounty_jail_stolen_confiscation": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "Post-scenario steady state before exit"
+      }
+    ],
+    "s_magic_resist_reflect_chameleon_dispel": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "Post-scenario steady state before exit"
+      }
+    ],
+    "s_crafting_spellmaking_enchant_sigil": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "Post-scenario steady state before exit"
+      }
+    ],
+    "s_display_widescreen_msaa_bloom_matrix": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of s_display_widescreen_msaa_bloom_matrix (mode==1, resolved default exit_frame=2908)",
+        "default_frame": 2908
+      }
+    ],
+    "s_unlocked_fps_240hz_simulation_parity": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of s_unlocked_fps_240hz_simulation_parity (mode==1, resolved default exit_frame=5302)",
+        "default_frame": 5302
+      }
+    ],
+    "s_weather_dawn_cloudy_overcast_audio": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of s_weather_dawn_cloudy_overcast_audio (mode==1, resolved default exit_frame=3810)",
+        "default_frame": 3810
+      }
+    ],
+    "s_obse_core_runtime": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of s_obse_core_runtime (mode==1, resolved default exit_frame=4194)",
+        "default_frame": 4194
+      }
+    ],
+    "s_triangle_pick_distance_scaling": [
+      {
+        "name": "qa_end",
+        "frame": null,
+        "kind": "end",
+        "label": "End of s_triangle_pick_distance_scaling (mode==1, resolved default exit_frame=5440)",
+        "default_frame": 5440
       }
     ]
   }

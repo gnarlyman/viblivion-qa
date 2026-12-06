@@ -1,0 +1,412 @@
+"""Tests for deterministic weather/time sync, H-12 s_quest_stages fix, and new draft scenarios."""
+
+from __future__ import annotations
+
+import hashlib
+
+from vibqa.config import DEFAULT_REPO_ROOT
+from vibqa.runners.viblivion_runner import (
+    build_tier0_harness_overrides,
+    extract_shim_script_from_retail_script,
+    extract_tier0_actions_from_retail_script,
+)
+from vibqa.scenarios import (
+    load_save_checkpoints_config,
+    load_scenario_index,
+    resolve_save_checkpoints,
+)
+from vibqa.weather_sync import (
+    CLEAR_WEATHER_ID,
+    DEFAULT_GAME_HOUR,
+    DEFAULT_SETTLE_FRAMES,
+    OBLIVION_PLANE_SCENARIOS,
+    OBLIVION_WEATHER_ID,
+    WEATHER_PIN_OPTOUT_SCENARIOS,
+    apply_weather_pin_shifts,
+    build_weather_pin_commands,
+    inject_weather_pins_into_script,
+    resolve_weather_policy,
+)
+
+
+def test_weather_policy_optouts_oblivion_and_gamehour_detection() -> None:
+    assert CLEAR_WEATHER_ID == "00038EEE"
+    assert OBLIVION_WEATHER_ID == "00032E15"
+    assert DEFAULT_GAME_HOUR == 12.0
+    assert DEFAULT_SETTLE_FRAMES == 45
+
+    for opt_name in sorted(WEATHER_PIN_OPTOUT_SCENARIOS):
+        pol = resolve_weather_policy(opt_name, "800 key_down 0x11\n")
+        assert pol["pin_weather"] is False
+        assert pol["weather_id"] is None
+        assert pol["pin_game_hour"] is False
+        assert pol["game_hour"] is None
+        assert build_weather_pin_commands(opt_name, "800 key_down 0x11\n") == []
+        sample = "# test\n800 key_down 0x11\n850 key_up 0x11\n"
+        out_txt, pins = inject_weather_pins_into_script(sample, scenario_name=opt_name)
+        assert out_txt == sample
+        assert pins == []
+
+    for obl_name in sorted(OBLIVION_PLANE_SCENARIOS):
+        pol_default = resolve_weather_policy(obl_name, "800 key_down 0x11\n")
+        assert pol_default["pin_weather"] is True
+        assert pol_default["weather_id"] == OBLIVION_WEATHER_ID
+        assert pol_default["pin_game_hour"] is True
+        assert pol_default["game_hour"] == 12.0
+        assert build_weather_pin_commands(obl_name, "800 key_down 0x11\n") == [
+            "fw 00032E15 1",
+            "set gamehour to 12",
+        ]
+
+    # Explicit `set gamehour` preserves time-of-day (e.g., night stealth), while comments do not
+    night_script = "855 key_down 0x29\n982 text set gamehour to 23\n1030 key_down 0x1C\n"
+    pol_night = resolve_weather_policy("s_wave2_crime_combat_havok", night_script)
+    assert pol_night["pin_weather"] is True
+    assert pol_night["weather_id"] == CLEAR_WEATHER_ID
+    assert pol_night["pin_game_hour"] is False
+    assert pol_night["game_hour"] is None
+    assert build_weather_pin_commands("s_wave2_crime_combat_havok", night_script) == [
+        "fw 00038EEE 1"
+    ]
+
+    comment_only = "# mentions set gamehour to 23 in comment\n800 key_down 0x11\n"
+    pol_comment = resolve_weather_policy("s_walk", comment_only)
+    assert pol_comment["pin_game_hour"] is True
+    assert pol_comment["game_hour"] == 12.0
+
+
+def test_inject_weather_pins_boot_teleports_settle_and_never_forbidden() -> None:
+    # Tight script with boot + coc (no trailing 0x29) + cow + coe + moveto
+    script = (
+        "# shot: post_boot @800\n"
+        "# shot: after_coc @950\n"
+        "400 mouse_move -400 400\n"
+        "770 key_down 0x13\n"
+        "774 key_up 0x13\n"
+        "790 key_down 0x11\n"
+        "840 key_up 0x11\n"
+        "860 key_down 0x29\n"
+        "880 text coc WeyeExterior\n"
+        "920 key_down 0x1C\n"
+        "923 key_up 0x1C\n"
+        "950 key_down 0x11\n"
+        "990 key_up 0x11\n"
+        "1020 key_down 0x29\n"
+        "1040 text coe 0 0\n"
+        "1070 key_down 0x1C\n"
+        "1073 key_up 0x1C\n"
+        "1115 key_down 0x29\n"
+        "1119 key_up 0x29\n"
+        "1140 key_down 0x29\n"
+        "1160 text cow Tamriel -10 5\n"
+        "1200 key_down 0x1C\n"
+        "1203 key_up 0x1C\n"
+        "1240 key_down 0x29\n"
+        "1260 text player.moveto 0001D20A\n"
+        "1305 key_down 0x1C\n"
+        "1308 key_up 0x1C\n"
+        "1340 key_down 0x11\n"
+    )
+    updated, pins = inject_weather_pins_into_script(
+        script, scenario_name="s_custom_tour", world_anchor_frame=750, settle_frames=45
+    )
+
+    assert "0000015E" not in updated.upper()
+    assert "timescale 0" not in updated.lower()
+    assert len(pins) == 5  # 1 world_entry + 4 teleports (coc, coe, cow, player.moveto)
+    assert pins[0]["kind"] == "world_entry"
+    assert pins[0]["commands"] == ["fw 00038EEE 1", "set gamehour to 12"]
+    for tp_pin in pins[1:]:
+        assert tp_pin["kind"] == "teleport"
+        assert tp_pin["commands"] == ["fw 00038EEE 1"]
+        assert tp_pin["ready_frame"] - tp_pin["end_frame"] == 45
+
+    # Ensure strictly monotonic event frames and >=45 settle frames after each injected pin
+    event_frames = []
+    for ln in updated.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        event_frames.append(int(s.split()[0]))
+    assert event_frames == sorted(event_frames)
+
+    # Verify the shifted walk after coc occurs at or after coc-pin ready_frame
+    coc_pin = pins[1]
+    assert "coc WeyeExterior" in coc_pin["trigger"]
+    walk_after_coc = [
+        int(ln.split()[0])
+        for ln in updated.splitlines()
+        if "key_down 0x11" in ln and int(ln.split()[0]) > coc_pin["start_frame"]
+    ]
+    assert walk_after_coc and walk_after_coc[0] >= coc_pin["end_frame"] + 45
+
+    # Idempotency check: running again produces no duplicate pins
+    updated_again, pins_again = inject_weather_pins_into_script(
+        updated, scenario_name="s_custom_tour", world_anchor_frame=750, settle_frames=45
+    )
+    assert pins_again == []
+    assert updated_again == updated
+
+
+def test_inject_weather_pins_preserves_explicit_gamehour_and_existing_scripts() -> None:
+    scripts_dir = DEFAULT_REPO_ROOT / "scenarios" / "scripts"
+    # Night script keeps explicit gamehour while getting fw 00038EEE 1
+    w2_crime = (scripts_dir / "s_wave2_crime_combat_havok.txt").read_text(encoding="utf-8")
+    out_crime, pins_crime = inject_weather_pins_into_script(
+        w2_crime, scenario_name="s_wave2_crime_combat_havok"
+    )
+    assert len(pins_crime) >= 1
+    assert "text set gamehour to 12" not in out_crime
+    assert "text fw 00038EEE 1" in out_crime
+    assert "0000015E" not in out_crime.upper()
+    assert "timescale 0" not in out_crime.lower()
+
+    # Oblivion plane gets 00032E15 and preserves gamehour=12.0 at world entry
+    obl_txt = (scripts_dir / "s_oblivion_plane.txt").read_text(encoding="utf-8")
+    out_obl, pins_obl = inject_weather_pins_into_script(obl_txt, scenario_name="s_oblivion_plane")
+    assert len(pins_obl) == 2
+    assert "text fw 00032E15 1" in out_obl
+    assert "text set gamehour to 12" in out_obl
+    assert "00038EEE" not in out_obl
+
+    # Out-of-order `face` lines (s_fight.txt) sort cleanly without frame inversion
+    fight_txt = (scripts_dir / "s_fight.txt").read_text(encoding="utf-8")
+    out_fight, pins_fight = inject_weather_pins_into_script(fight_txt, scenario_name="s_fight")
+    assert len(pins_fight) == 1
+    fight_frames = [
+        int(ln.split()[0])
+        for ln in out_fight.splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
+    assert fight_frames == sorted(fight_frames)
+
+
+def test_scenarios_index_checkpoints_quest_stages_fix_and_draft_scenarios() -> None:
+    scenarios_dir = DEFAULT_REPO_ROOT / "scenarios"
+    scripts_dir = scenarios_dir / "scripts"
+    cp_cfg_path = scenarios_dir / "save_checkpoints.json"
+
+    index_entries = load_scenario_index(scenarios_dir)
+    by_name = {str(e["name"]): e for e in index_entries}
+    cp_cfg = load_save_checkpoints_config(cp_cfg_path)
+
+    # Strict preservation of s_alt_f4_quit_flash
+    assert "s_alt_f4_quit_flash" in by_name
+    assert by_name["s_alt_f4_quit_flash"]["status"] == "confirmed"
+    assert "s_alt_f4_quit_flash" in cp_cfg["disable_end_save_scenarios"]
+    assert resolve_save_checkpoints(by_name["s_alt_f4_quit_flash"], checkpoints_cfg=cp_cfg) == []
+
+    # Verify all index entries have scripts, matching SHA-256s, and valid non-colliding checkpoints
+    for name, entry in by_name.items():
+        script_p = scripts_dir / f"{name}.txt"
+        assert script_p.is_file(), f"Missing script {script_p}"
+        raw = script_p.read_bytes()
+        assert b"\r\n" not in raw, f"Expected LF line endings in {script_p}"
+        expected_sha = hashlib.sha256(raw).hexdigest()
+        assert entry["source_sha256"] == expected_sha, f"SHA mismatch for {name}"
+        cps = resolve_save_checkpoints(entry, checkpoints_cfg=cp_cfg)
+        if name != "s_alt_f4_quit_flash":
+            assert any(cp["name"] == "qa_end" for cp in cps), f"Missing qa_end for {name}"
+
+    # Verify H-12 s_quest_stages fix keeps confirmed status & adds post-3181 Continue modal dismissal
+    qs = by_name["s_quest_stages"]
+    assert qs["status"] == "confirmed"
+    assert int(qs["exit_frame"]) == 3380
+    qs_txt = (scripts_dir / "s_quest_stages.txt").read_text(encoding="utf-8")
+    qs_parsed = extract_tier0_actions_from_retail_script(qs_txt)
+    assert len(qs_parsed["console_commands"]) == 13
+    assert len(qs_parsed["popup_dismiss_frames"]) == 8
+    post_shot_moves = [
+        ln
+        for ln in qs_txt.splitlines()
+        if ln.strip() and not ln.strip().startswith("#") and int(ln.split()[0]) > 3181
+    ]
+    assert any("mouse_move 320 -171" in ln for ln in post_shot_moves)
+    assert any("mouse_move 320 -167" in ln for ln in post_shot_moves)
+    assert any("mouse_move 320 -174" in ln for ln in post_shot_moves)
+
+    # Verify all 3 new high-yield scenarios (2 promoted to confirmed;
+    # 1 kept unconfirmed pending WeyeExterior wolf placement)
+    expected_statuses = {
+        "s_progression_21skills_levelup": "confirmed",
+        "s_combat_formulas_deterministic": "confirmed",
+        "s_render_material_decal_zoo_locked": "unconfirmed",
+    }
+    for dname, expected_status in expected_statuses.items():
+        assert dname in by_name
+        entry = by_name[dname]
+        assert entry["status"] == expected_status
+        assert entry["source"] == "viblivion-qa"
+        assert int(entry["world_anchor_frame"]) == 750
+        txt = (scripts_dir / f"{dname}.txt").read_text(encoding="utf-8")
+        assert "text fw 00038EEE 1" in txt
+        assert "text set gamehour to 12" in txt
+        assert "0000015E" not in txt.upper()
+        assert "timescale 0" not in txt.lower()
+        assert dname in cp_cfg["scenarios"]
+        shim_txt = extract_shim_script_from_retail_script(
+            txt, world_anchor_frame=750, scenario_name=dname
+        )
+        assert "text fw 00038EEE 1" in shim_txt
+        # Idempotent under weather_sync
+        _, extra_pins = inject_weather_pins_into_script(
+            txt, scenario_name=dname, world_anchor_frame=750
+        )
+        assert extra_pins == []
+
+    # Scenario-specific content assertions
+    prog_txt = (scripts_dir / "s_progression_21skills_levelup.txt").read_text(encoding="utf-8")
+    all_21_skills = (
+        "Armorer",
+        "Athletics",
+        "Blade",
+        "Block",
+        "Blunt",
+        "HandToHand",
+        "HeavyArmor",
+        "Alchemy",
+        "Alteration",
+        "Conjuration",
+        "Destruction",
+        "Illusion",
+        "Mysticism",
+        "Restoration",
+        "Acrobatics",
+        "LightArmor",
+        "Marksman",
+        "Mercantile",
+        "Security",
+        "Sneak",
+        "Speechcraft",
+    )
+    for skill in all_21_skills:
+        assert f"AdvSkill {skill} 1" in prog_txt
+    assert "player.GetAV" in prog_txt
+    assert "LogPlayerStats" in prog_txt
+    prog_ov, _ = build_tier0_harness_overrides(
+        by_name["s_progression_21skills_levelup"],
+        script_text=prog_txt,
+        save_checkpoints=resolve_save_checkpoints(
+            by_name["s_progression_21skills_levelup"], checkpoints_cfg=cp_cfg
+        ),
+        harness_mode="shim",
+    )
+    prog_con = dict((f"{s}:{k}", v) for s, k, v in prog_ov)["General:sHarnessConsole"]
+    assert "LogPlayerStats" in prog_con
+    assert "save qa_end" in prog_con
+
+    combat_txt = (scripts_dir / "s_combat_formulas_deterministic.txt").read_text(encoding="utf-8")
+    assert "prid 00185fe1" in combat_txt and "text disable" in combat_txt
+    assert "player.placeatme 0006E912 1 85 0" in combat_txt
+    assert "text tai" in combat_txt
+    assert "text GetAV Health" in combat_txt
+
+    zoo_txt = (scripts_dir / "s_render_material_decal_zoo_locked.txt").read_text(encoding="utf-8")
+    coc_line = next(ln for ln in zoo_txt.splitlines() if "text coc WeyeExterior" in ln)
+    coc_fr = int(coc_line.split()[0])
+    post_coc_fw = next(
+        ln
+        for ln in zoo_txt.splitlines()
+        if "text fw 00038EEE 1" in ln and int(ln.split()[0]) > coc_fr
+    )
+    post_coc_tai = next(
+        ln
+        for ln in zoo_txt.splitlines()
+        if "text tai" in ln and int(ln.split()[0]) > int(post_coc_fw.split()[0])
+    )
+    close_after_tai = next(
+        ln
+        for ln in zoo_txt.splitlines()
+        if "key_up 0x29" in ln and int(ln.split()[0]) > int(post_coc_tai.split()[0])
+    )
+    ext_shot = int(by_name["s_render_material_decal_zoo_locked"]["shot_frames"][3])
+    assert ext_shot - int(close_after_tai.split()[0]) >= 60
+
+
+def test_apply_weather_pin_shifts_keeps_early_shots_and_teleports_clear() -> None:
+    scenarios_dir = DEFAULT_REPO_ROOT / "scenarios"
+    by_name = {str(e["name"]): e for e in load_scenario_index(scenarios_dir)}
+
+    # 1. s_fight has early shot 775 before tgm@790 -> must shift >= ready_frame (968)
+    fight_sc = by_name["s_fight"]
+    fight_txt = (scenarios_dir / "scripts" / "s_fight.txt").read_text(encoding="utf-8")
+    ws_fight = apply_weather_pin_shifts(
+        fight_txt,
+        scenario_name="s_fight",
+        world_anchor_frame=int(fight_sc["world_anchor_frame"]),
+        shot_frames=[int(f) for f in fight_sc["shot_frames"]],
+        exit_frame=int(fight_sc["exit_frame"]),
+        save_checkpoints=[{"name": "qa_mid", "frame": 1150, "kind": "situational"}],
+    )
+    assert len(ws_fight["pin_events"]) == 1
+    assert ws_fight["shot_frames"][0] >= ws_fight["pin_events"][0]["ready_frame"]
+    assert ws_fight["save_checkpoints"][0]["frame"] > 1150
+    assert ws_fight["exit_frame"] > int(fight_sc["exit_frame"])
+
+    # 2. s_city_chorrol shifts post-coc shots, events, and exit_frame synchronously
+    ch_sc = by_name["s_city_chorrol"]
+    ch_txt = (scenarios_dir / "scripts" / "s_city_chorrol.txt").read_text(encoding="utf-8")
+    ws_ch = apply_weather_pin_shifts(
+        ch_txt,
+        scenario_name="s_city_chorrol",
+        world_anchor_frame=int(ch_sc["world_anchor_frame"]),
+        shot_frames=[int(f) for f in ch_sc["shot_frames"]],
+        exit_frame=int(ch_sc["exit_frame"]),
+        save_checkpoints=[{"name": "qa_end", "frame": None, "kind": "end"}],
+    )
+    assert len(ws_ch["pin_events"]) == 2
+    tp_pin = ws_ch["pin_events"][1]
+    assert tp_pin["kind"] == "teleport"
+    assert ws_ch["shot_frames"][0] >= tp_pin["ready_frame"]
+    assert ws_ch["save_checkpoints"][0]["frame"] is None
+    assert ws_ch["exit_frame"] >= ws_ch["shot_frames"][-1] + 60
+
+
+def test_weather_dawn_cloudy_overcast_audio_policy_opts_out() -> None:
+    assert "s_weather_dawn_cloudy_overcast_audio" in WEATHER_PIN_OPTOUT_SCENARIOS
+    assert "s_menus_tour" in WEATHER_PIN_OPTOUT_SCENARIOS
+    assert resolve_weather_policy("s_menus_tour", "800 key_down 0x11\n")["pin_weather"] is False
+
+    scenarios_dir = DEFAULT_REPO_ROOT / "scenarios"
+    by_name = {str(e["name"]): e for e in load_scenario_index(scenarios_dir)}
+    entry = by_name["s_weather_dawn_cloudy_overcast_audio"]
+    assert entry["status"] == "confirmed"
+    assert entry.get("weather_sync_opt_out") is True
+
+    script_txt = (
+        scenarios_dir / "scripts" / "s_weather_dawn_cloudy_overcast_audio.txt"
+    ).read_text(encoding="utf-8")
+
+    for sample in ("800 key_down 0x11\n", script_txt):
+        policy = resolve_weather_policy("s_weather_dawn_cloudy_overcast_audio", sample)
+        assert policy == {
+            "pin_weather": False,
+            "weather_id": None,
+            "pin_game_hour": False,
+            "game_hour": None,
+            "reason": "opt_out:s_weather_dawn_cloudy_overcast_audio",
+        }
+        assert build_weather_pin_commands("s_weather_dawn_cloudy_overcast_audio", sample) == []
+
+    cps = resolve_save_checkpoints(
+        entry, config_path=scenarios_dir / "save_checkpoints.json"
+    )
+    res = apply_weather_pin_shifts(
+        script_txt,
+        scenario_name="s_weather_dawn_cloudy_overcast_audio",
+        world_anchor_frame=int(entry["world_anchor_frame"]),
+        shot_frames=[int(f) for f in entry["shot_frames"]],
+        exit_frame=int(entry["exit_frame"]),
+        save_checkpoints=cps,
+    )
+    assert res["pin_events"] == []
+    assert res["shifts"] == []
+    assert res["script_text"] == script_txt
+    assert res["shot_frames"] == [int(f) for f in entry["shot_frames"]]
+    assert res["exit_frame"] == int(entry["exit_frame"])
+    assert res["save_checkpoints"] == cps
+    assert "text fw 00038EEE 1" not in res["script_text"]
+    assert "text set gamehour to 12" not in res["script_text"]
+    assert "text fw 00038EF0 1" in res["script_text"]
+    assert "text fw 00038EEC 1" in res["script_text"]
+

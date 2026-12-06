@@ -9,7 +9,7 @@ import re
 import struct
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,11 @@ class StateSample:
     rot: tuple[float, float]
     menus: list[str] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)
+    hp: float | None = None
+    mp: float | None = None
+    fatigue: float | None = None
+    weather_id: str | None = None
+    game_hour: float | None = None
 
 
 @dataclass(slots=True)
@@ -42,8 +47,78 @@ def _hex_dword_to_float(hex_str: str) -> float:
     return float(val) if math.isfinite(val) else 0.0
 
 
+def _normalize_cell_id(cid: str) -> str:
+    """Normalize hex cell IDs to 8 uppercase hex chars while preserving grid tags."""
+    s = cid.strip()
+    if not s:
+        return ""
+    up = s.upper()
+    if up.startswith("0X"):
+        raw = up[2:]
+        if raw and re.fullmatch(r"[0-9A-F]{1,8}", raw):
+            return raw.zfill(8)
+        return s
+    if re.fullmatch(r"[0-9A-F]{8}", up):
+        return up
+    return s
+
+
+def _normalize_optional_hex_id(val: Any) -> str | None:
+    """Normalize an optional hex string or integer FormID to 8 uppercase hex chars."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return f"{val & 0xFFFFFFFF:08X}"
+    s = str(val).strip()
+    if not s:
+        return None
+    up = s.upper()
+    if up.startswith("0X"):
+        raw = up[2:]
+        if raw and re.fullmatch(r"[0-9A-F]{1,8}", raw):
+            return raw.zfill(8)
+    elif re.fullmatch(r"[0-9A-F]{1,8}", up):
+        return up.zfill(8)
+    return s
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return default
+    return f if math.isfinite(f) else default
+
+
+def _opt_float(val: Any) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _parse_int_or_hex(val: Any, default: int = 0) -> int:
+    if val is None or isinstance(val, bool):
+        return default
+    if isinstance(val, int):
+        return val
+    s = str(val).strip()
+    if not s:
+        return default
+    try:
+        return int(s, 0)
+    except ValueError:
+        try:
+            return int(s, 16)
+        except ValueError:
+            return default
+
+
 def parse_retail_state_log(path: Path) -> list[StateSample]:
-    """Parse oblivion-host style ST lines from retail stand-in state.log."""
+    """Parse frame-telemetry ST lines from retail stand-in state.log."""
     samples: list[StateSample] = []
     if not path.is_file():
         return samples
@@ -147,6 +222,8 @@ def build_shim_frame_lookup(
     samples: list[StateSample],
     console_intervals: list[tuple[int, int]] | None = None,
     save_frames: dict[str, int] | None = None,
+    *,
+    loading_fade_frames: int = 0,
 ) -> tuple[int | None, Callable[[int], int]]:
     """Map Retail frames to 0-based Tier-2 shim frames, preserving interactive menu duration.
 
@@ -156,6 +233,10 @@ def build_shim_frame_lookup(
       3. Cell-changing loading screens (where `cell_id` changes during `mode != 1`).
     Interactive gameplay menus (`mode != 1` within the same cell, e.g. Inventory, Dialogue,
     Persuasion, Barter, Lockpick, Wait) advance 1:1 alongside rendered shim frames.
+
+    If `loading_fade_frames > 0`, retain up to that many frames at the end of each
+    cell-changing load span so post-`coc` Retail timestamps track Viblivion's rendered
+    `LoadingMenu` + `FADER_TO_BLACK` interval (default `0` preserves full exclusion).
     """
     if not samples:
         return None, lambda _fr: 0
@@ -205,14 +286,19 @@ def build_shim_frame_lookup(
     if cur_start is not None:
         non1_runs.append((cur_start, ordered[-1].frame + 1, cell_changes))
 
-    con_ivs = list(console_intervals or [])
-    sv_vals = [int(v) for v in (save_frames or {}).values() if v is not None]
+    con_ivs = sorted(
+        (min(int(cs), int(ce)), max(int(cs), int(ce))) for cs, ce in (console_intervals or [])
+    )
+    sv_vals = sorted(int(v) for v in (save_frames or {}).values() if v is not None)
+    fade_keep = max(0, int(loading_fade_frames))
     raw_excluded: list[tuple[int, int]] = []
     for r_start, r_end, run_cell_changes in non1_runs:
         for cs, ce in con_ivs:
             if cs <= r_end + 2 and ce >= r_start - 2:
                 ex_s = r_start if (cs - r_start) <= 8 else max(r_start, cs)
-                has_later_cell_change = any(fc > ce for fc in run_cell_changes)
+                has_later_cell_change = any(
+                    (fc > ce) or (fade_keep > 0 and fc >= cs) for fc in run_cell_changes
+                )
                 ex_e = (
                     r_end
                     if ((r_end - ce) <= 16 and not has_later_cell_change)
@@ -238,6 +324,8 @@ def build_shim_frame_lookup(
                 ld_e = r_end
             else:
                 ld_e = min(next_fc, fc + 120)
+            if fade_keep > 0:
+                ld_e = max(ld_s, ld_e - fade_keep)
             if ld_e > ld_s:
                 raw_excluded.append((ld_s, ld_e))
 
@@ -249,20 +337,36 @@ def build_shim_frame_lookup(
             excluded_runs.append((ex_rs, ex_re))
 
     def _is_excluded(fr: int) -> bool:
-        return any(rs <= fr < re for rs, re in excluded_runs)
+        return any(ex_s <= fr < ex_e for ex_s, ex_e in excluded_runs)
+
+    def _excluded_overlap(a: int, b: int) -> int:
+        if b <= a or not excluded_runs:
+            return 0
+        ov = 0
+        for ex_s, ex_e in excluded_runs:
+            if ex_e <= a:
+                continue
+            if ex_s >= b:
+                break
+            ov += min(b, ex_e) - max(a, ex_s)
+        return ov
 
     cum: dict[int, int] = {world_start: 0}
     acc = 0
     prev_f = world_start
-    prev_m = 1
+    prev_m = by_f[world_start].mode
     for s in ordered:
         if s.frame <= world_start:
             continue
-        if prev_m == 1 or not _is_excluded(prev_f):
-            acc += s.frame - prev_f
+        span = s.frame - prev_f
+        if prev_m == 1:
+            acc += span
+        else:
+            acc += span - _excluded_overlap(prev_f, s.frame)
         cum[s.frame] = acc
         prev_f, prev_m = s.frame, s.mode
     keys = sorted(cum)
+    last_f = ordered[-1].frame
 
     def _shim_at(fr: int) -> int:
         if fr <= world_start:
@@ -271,8 +375,11 @@ def build_shim_frame_lookup(
             return cum[fr]
         pos = bisect_right(keys, fr) - 1
         k = keys[max(0, pos)]
-        in_tail = by_f[k].mode == 1 or not _is_excluded(k)
-        return cum[k] + ((fr - k) if in_tail else 0)
+        if by_f[k].mode == 1:
+            return cum[k] + (fr - k)
+        if k == last_f and _is_excluded(k):
+            return cum[k]
+        return cum[k] + (fr - k) - _excluded_overlap(k, fr)
 
     return world_start, _shim_at
 
@@ -303,6 +410,125 @@ def parse_retail_input_log(path: Path) -> list[FaceCheck]:
         )
         for v in sorted(checks.values(), key=lambda x: x["frame"])
     ]
+
+
+def parse_shim_state_jsonl(path: Path) -> list[StateSample]:
+    """Parse per-frame PDB telemetry JSONL emitted by vib_sdl2_shim (VIBQA_STATE_LOG)."""
+    samples: list[StateSample] = []
+    if not path.is_file():
+        return samples
+
+    world_start: int | None = None
+    prev_frame: int | None = None
+    prev_mode = 1
+    active_wf = 0
+
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict) or "frame" not in obj:
+            continue
+        try:
+            frame = int(obj["frame"])
+        except (TypeError, ValueError):
+            continue
+
+        mode = _parse_int_or_hex(obj.get("mode"), 0)
+        raw_cid = obj.get("cell_id", "00000000")
+        if isinstance(raw_cid, int) and not isinstance(raw_cid, bool):
+            cell_id = f"{raw_cid & 0xFFFFFFFF:08X}"
+        else:
+            cell_id = _normalize_cell_id(str(raw_cid or "00000000")) or "00000000"
+        cflags = _parse_int_or_hex(obj.get("cflags"), 0)
+
+        raw_pos = obj.get("pos") or (0.0, 0.0, 0.0)
+        pos_list = list(raw_pos) if isinstance(raw_pos, (list, tuple)) else [0.0, 0.0, 0.0]
+        while len(pos_list) < 3:
+            pos_list.append(0.0)
+        pos = (
+            _safe_float(pos_list[0]),
+            _safe_float(pos_list[1]),
+            _safe_float(pos_list[2]),
+        )
+
+        raw_rot = obj.get("rot")
+        if isinstance(raw_rot, (list, tuple)):
+            rot_list = list(raw_rot)
+            has_pitch = len(rot_list) >= 2
+            pitch = _safe_float(rot_list[0]) if len(rot_list) >= 1 else 0.0
+            yaw = _safe_float(rot_list[1]) if len(rot_list) >= 2 else pitch
+            if len(rot_list) == 1 and "pitch" not in obj:
+                pitch = 0.0
+                has_pitch = False
+        else:
+            has_pitch = "pitch" in obj and obj["pitch"] is not None
+            pitch = _safe_float(obj.get("pitch"), 0.0)
+            yaw = _safe_float(obj.get("yaw"), 0.0)
+
+        wf_raw = obj.get("world_frame")
+        explicit_wf = int(wf_raw) if wf_raw is not None else None
+        in_world = (explicit_wf == 0) or (mode == 1 and _cell_populated(cell_id))
+
+        if in_world and world_start is None:
+            world_start = (frame - explicit_wf) if explicit_wf is not None else frame
+            prev_frame = frame
+            prev_mode = mode
+            active_wf = explicit_wf if explicit_wf is not None else 0
+        elif world_start is not None and prev_frame is not None:
+            if frame > prev_frame:
+                if prev_mode == 1:
+                    active_wf += frame - prev_frame
+                prev_frame = frame
+                prev_mode = mode
+            elif frame == prev_frame:
+                prev_mode = mode
+
+        wf = (
+            explicit_wf
+            if explicit_wf is not None
+            else ((frame - world_start) if world_start is not None else None)
+        )
+
+        hp = _opt_float(obj.get("hp"))
+        mp = _opt_float(obj.get("mp"))
+        fatigue = _opt_float(obj.get("fatigue"))
+        weather_id = _normalize_optional_hex_id(obj.get("weather_id"))
+        game_hour = _opt_float(obj.get("game_hour"))
+
+        extra = dict(obj.get("extra", {})) if isinstance(obj.get("extra"), dict) else {}
+        extra["source"] = "shim_state_jsonl"
+        extra.setdefault("has_pitch", has_pitch)
+        if world_start is not None:
+            extra.setdefault("active_world_frame", active_wf)
+
+        raw_menus = obj.get("menus", [])
+        menus = [str(m) for m in raw_menus] if isinstance(raw_menus, list) else []
+
+        samples.append(
+            StateSample(
+                frame=frame,
+                world_frame=wf,
+                mode=mode,
+                cell_id=cell_id,
+                cflags=cflags,
+                pos=pos,
+                rot=(pitch, yaw),
+                menus=menus,
+                extra=extra,
+                hp=hp,
+                mp=mp,
+                fatigue=fatigue,
+                weather_id=weather_id,
+                game_hour=game_hour,
+            )
+        )
+
+    return samples
 
 
 def parse_viblivion_state_jsonl(path: Path) -> list[StateSample]:
@@ -337,6 +563,11 @@ def parse_viblivion_state_jsonl(path: Path) -> list[StateSample]:
                 rot=(rot[0], rot[1]),
                 menus=[str(m) for m in obj.get("menus", [])],
                 extra=dict(obj.get("extra", {})),
+                hp=_opt_float(obj.get("hp")),
+                mp=_opt_float(obj.get("mp")),
+                fatigue=_opt_float(obj.get("fatigue")),
+                weather_id=_normalize_optional_hex_id(obj.get("weather_id")),
+                game_hour=_opt_float(obj.get("game_hour")),
             )
         )
     return samples
@@ -488,27 +719,50 @@ def _angle_diff(a: float, b: float) -> float:
 
 
 def _cell_populated(cid: str) -> bool:
-    return bool(cid) and cid != "00000000"
+    norm = _normalize_cell_id(cid)
+    return bool(norm) and norm != "00000000"
 
 
 def _is_hex_cell(cid: str) -> bool:
-    return bool(re.fullmatch(r"[0-9A-F]{8}", cid))
+    s = cid.strip().upper()
+    if not s:
+        return False
+    if s.startswith("0X"):
+        raw = s[2:]
+        return bool(raw) and bool(re.fullmatch(r"[0-9A-F]{1,8}", raw))
+    return bool(re.fullmatch(r"[0-9A-F]{8}", s))
 
 
-def _cells_match(rc: str, cc: str) -> bool | None:
-    """Compare two cell identifiers, tolerating Retail FormID hex vs Harness grid."""
-    if not rc or not cc:
+def _cells_compatible(ref_cell: str, cand_cell: str) -> bool | None:
+    """Compare two cell identifiers.
+
+    When both sides have hex cell IDs (with or without ``0x`` prefix), enforce
+    strict equality (never wildcard). Retain coarse ``cell:...`` fallback only
+    when ``cand_cell`` is a ``cell:`` coordinate tag without a hex cell ID
+    while ``ref_cell`` is populated (e.g. Retail FormID vs Tier-0 Harness.log).
+    """
+    r_raw = (ref_cell or "").strip()
+    c_raw = (cand_cell or "").strip()
+    if not r_raw or not c_raw:
         return None
-    r_pop = _cell_populated(rc)
-    c_pop = _cell_populated(cc)
+    r_norm = _normalize_cell_id(r_raw)
+    c_norm = _normalize_cell_id(c_raw)
+    r_pop = _cell_populated(r_norm)
+    c_pop = _cell_populated(c_norm)
     if r_pop != c_pop:
         return False
     if not r_pop and not c_pop:
         return True
-    if _is_hex_cell(rc) == _is_hex_cell(cc):
-        return rc == cc
-    # One engine reports FormID hex (e.g. 000313B2) and the other grid coords (cell:-1,-1)
-    return True
+    r_hex = _is_hex_cell(r_raw)
+    c_hex = _is_hex_cell(c_raw)
+    if r_hex and c_hex:
+        return r_norm == c_norm
+    if r_hex and not c_hex and c_norm.lower().startswith("cell:") and len(c_norm) > 5:
+        return True
+    return r_norm == c_norm
+
+
+_cells_match = _cells_compatible
 
 
 def compare_state_tracks(
@@ -548,9 +802,26 @@ def compare_state_tracks(
             for s in ref_samples
             if s.world_frame is not None and s.mode == 1
         }
+        has_cand_pause_meta = any(
+            "active_world_frame" in s.extra or (s.world_frame is not None and s.mode != 1)
+            for s in cand_samples
+        )
+        if has_cand_pause_meta:
+            _cws, cand_unpaused_at = build_unpaused_frame_lookup(cand_samples)
+            cand_map = {
+                (
+                    int(s.extra["active_world_frame"])
+                    if "active_world_frame" in s.extra
+                    else cand_unpaused_at(s.frame)
+                ): s
+                for s in cand_samples
+                if s.world_frame is not None and s.mode == 1
+            }
+        else:
+            cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
     else:
         ref_map = {int(k): s for s in ref_samples if (k := key_fn(s)) is not None}
-    cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
+        cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
     ref_keys = sorted(ref_map)
     cand_keys = sorted(cand_map)
 
@@ -587,19 +858,45 @@ def compare_state_tracks(
     first_cell_mismatch: int | None = None
     first_pos_drift_frame: int | None = None
     max_gap_used = 0
+    max_hp_drift: float | None = None
+    max_mp_drift: float | None = None
+    max_fatigue_drift: float | None = None
+    max_game_hour_drift: float | None = None
+    weather_mismatches = 0
+    weather_pairs = 0
     all_rows: list[dict[str, Any]] = []
 
     for rk, ck, r, c in paired:
         gap = abs(ck - rk)
         if gap > max_gap_used:
             max_gap_used = gap
-        c_match = _cells_match(r.cell_id, c.cell_id)
+        c_match = _cells_compatible(r.cell_id, c.cell_id)
         if c_match is False:
             cell_mismatches += 1
             if first_cell_mismatch is None:
                 first_cell_mismatch = int(ck)
         if r.mode != c.mode:
             mode_mismatches += 1
+        if r.hp is not None and c.hp is not None:
+            d_hp = abs(r.hp - c.hp)
+            max_hp_drift = d_hp if max_hp_drift is None else max(max_hp_drift, d_hp)
+        if r.mp is not None and c.mp is not None:
+            d_mp = abs(r.mp - c.mp)
+            max_mp_drift = d_mp if max_mp_drift is None else max(max_mp_drift, d_mp)
+        if r.fatigue is not None and c.fatigue is not None:
+            d_fat = abs(r.fatigue - c.fatigue)
+            max_fatigue_drift = d_fat if max_fatigue_drift is None else max(max_fatigue_drift, d_fat)
+        if r.game_hour is not None and c.game_hour is not None:
+            d_hr = abs(r.game_hour - c.game_hour)
+            if d_hr > 12.0:
+                d_hr = abs(24.0 - d_hr)
+            max_game_hour_drift = d_hr if max_game_hour_drift is None else max(max_game_hour_drift, d_hr)
+        if r.weather_id is not None and c.weather_id is not None:
+            weather_pairs += 1
+            rw = _normalize_optional_hex_id(r.weather_id)
+            cw = _normalize_optional_hex_id(c.weather_id)
+            if rw != cw:
+                weather_mismatches += 1
         dx = r.pos[0] - c.pos[0]
         dy = r.pos[1] - c.pos[1]
         dz = r.pos[2] - c.pos[2]
@@ -690,6 +987,28 @@ def compare_state_tracks(
         if (align_unpaused and use_world)
         else ("world_frame" if use_world else "frame")
     )
+    metrics: dict[str, Any] = {
+        "cell_mismatches": cell_mismatches,
+        "mode_mismatches": mode_mismatches,
+        "start_pos_drift": round(start_pos_drift, 4) if start_pos_drift is not None else None,
+        "max_pos_drift": round(max_pos_drift, 4),
+        "max_yaw_drift": round(max_yaw_drift, 5),
+        "max_pitch_drift": round(max_pitch_drift, 5),
+        "max_frame_gap_used": max_gap_used,
+        "first_cell_mismatch": first_cell_mismatch,
+        "first_pos_drift_frame": first_pos_drift_frame,
+    }
+    if max_hp_drift is not None:
+        metrics["max_hp_drift"] = round(max_hp_drift, 4)
+    if max_mp_drift is not None:
+        metrics["max_mp_drift"] = round(max_mp_drift, 4)
+    if max_fatigue_drift is not None:
+        metrics["max_fatigue_drift"] = round(max_fatigue_drift, 4)
+    if max_game_hour_drift is not None:
+        metrics["max_game_hour_drift"] = round(max_game_hour_drift, 5)
+    if weather_pairs > 0:
+        metrics["weather_mismatches"] = weather_mismatches
+
     return {
         "comparable": len(paired) > 0,
         "aligned_by": aligned_by,
@@ -699,17 +1018,102 @@ def compare_state_tracks(
         "cand_count": len(cand_samples),
         "ref_world_entry": ref_world_entry,
         "cand_world_entry": cand_world_entry,
-        "metrics": {
-            "cell_mismatches": cell_mismatches,
-            "mode_mismatches": mode_mismatches,
-            "start_pos_drift": round(start_pos_drift, 4) if start_pos_drift is not None else None,
-            "max_pos_drift": round(max_pos_drift, 4),
-            "max_yaw_drift": round(max_yaw_drift, 5),
-            "max_pitch_drift": round(max_pitch_drift, 5),
-            "max_frame_gap_used": max_gap_used,
-            "first_cell_mismatch": first_cell_mismatch,
-            "first_pos_drift_frame": first_pos_drift_frame,
-        },
+        "metrics": metrics,
         "matched_samples": matched_samples,
         "findings": findings,
     }
+
+
+def compare_run_state(
+    retail_state_path: Path | None = None,
+    shim_state_path: Path | None = None,
+    harness_log_path: Path | None = None,
+    state_jsonl_path: Path | None = None,
+    fps_frames_path: Path | None = None,
+    *,
+    ref_samples: list[StateSample] | None = None,
+    cand_samples: list[StateSample] | None = None,
+    harness_frame_sec: float = 1.0 / 60.0,
+    pos_eps: float = 1.0,
+    angle_eps: float = 0.02,
+    max_frame_gap: int = 15,
+    align_unpaused: bool = False,
+    console_intervals: list[tuple[int, int]] | None = None,
+    save_frames: dict[str, int] | None = None,
+    align_shim: bool = False,
+    loading_fade_frames: int = 0,
+) -> dict[str, Any]:
+    """Compare a Retail run against a Viblivion run using best available candidate telemetry.
+
+    Candidate telemetry priority:
+      1. ``shim_state_path`` (VIBQA_STATE_LOG JSONL) when present, non-empty, and non-empty parse
+      2. ``state_jsonl_path`` (native state.jsonl) when present and non-empty
+      3. ``harness_log_path`` (+ optional ``fps_frames_path``) as seamless Tier-0 fallback
+    """
+    if ref_samples is None:
+        ref = parse_retail_state_log(Path(retail_state_path)) if retail_state_path is not None else []
+    else:
+        ref = list(ref_samples)
+
+    cand: list[StateSample] = []
+    selected_source: str | None = None
+    if cand_samples is not None:
+        cand = list(cand_samples)
+    else:
+        if shim_state_path is not None:
+            sp = Path(shim_state_path)
+            if sp.is_file() and sp.stat().st_size > 0:
+                parsed_shim = parse_shim_state_jsonl(sp)
+                if parsed_shim:
+                    cand = parsed_shim
+                    selected_source = "shim_state_jsonl"
+        if not cand and state_jsonl_path is not None:
+            sjp = Path(state_jsonl_path)
+            if sjp.is_file() and sjp.stat().st_size > 0:
+                parsed_jsonl = parse_viblivion_state_jsonl(sjp)
+                if parsed_jsonl:
+                    cand = parsed_jsonl
+                    selected_source = "state_jsonl"
+        if not cand and harness_log_path is not None:
+            cand = parse_viblivion_harness_log(
+                Path(harness_log_path),
+                fps_frames_path=Path(fps_frames_path) if fps_frames_path is not None else None,
+                frame_sec=harness_frame_sec,
+            )
+            if cand:
+                selected_source = "harness_log"
+
+    used_shim_align = False
+    if (
+        ref
+        and not align_unpaused
+        and (align_shim or console_intervals is not None or save_frames is not None)
+    ):
+        ws, shim_at = build_shim_frame_lookup(
+            ref,
+            console_intervals=console_intervals,
+            save_frames=save_frames,
+            loading_fade_frames=loading_fade_frames,
+        )
+        if ws is not None:
+            ref = [
+                replace(s, world_frame=shim_at(s.frame)) if s.frame >= ws else s
+                for s in ref
+            ]
+            used_shim_align = True
+
+    res = compare_state_tracks(
+        ref,
+        cand,
+        pos_eps=pos_eps,
+        angle_eps=angle_eps,
+        max_frame_gap=max_frame_gap,
+        align_unpaused=align_unpaused,
+    )
+    if selected_source is not None:
+        res["cand_source"] = selected_source
+    else:
+        res.setdefault("cand_source", None)
+    if used_shim_align and res.get("comparable") and res.get("aligned_by") == "world_frame":
+        res["aligned_by"] = "shim_world_frame"
+    return res

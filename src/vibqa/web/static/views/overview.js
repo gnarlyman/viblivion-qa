@@ -1,276 +1,405 @@
+/** Board: every scenario's latest Retail-vs-viblivion diff at a glance, plus live queue progress. */
 import {
   apiGet,
   badge,
+  cmpHref,
+  deltaSpan,
+  emptyState,
   esc,
-  fmtPct,
+  fmtDuration,
   fmtRelative,
   fmtTime,
+  jobKindLabel,
+  jobSummary,
+  liveRunCardHtml,
+  pageHeader,
+  patchLiveRunCard,
   pctColorVar,
-  setHash,
+  statTile,
+  statusDotClass,
   thumbUrl,
-  workerBadge,
+  trackNumbers,
+  verdictOf,
 } from "../api.js";
 
-function renderActiveCard(r) {
-  const target = r.target_exit_frame || 1;
-  const pct = Math.min(99.0, Math.round((1000 * (r.frames_run || 0)) / Math.max(1, target)) / 10);
-  const shotsExp = r.summary?.shots_expected ?? "?";
-  const shotsCap = r.shots_captured ?? r.summary?.shots_captured ?? 0;
-  const elapsed = r.summary?.elapsed_s ?? "—";
-  const thumbHtml = r.latest_shot_sha
-    ? `<img id="ov-run-img-${r.id}" class="live-thumb" src="${esc(thumbUrl(r.latest_shot_sha))}" alt="Latest captured shot">`
-    : `<div id="ov-run-img-wrap-${r.id}" class="empty-state" style="padding:16px;">Waiting for first screenshot...</div>`;
-
-  return `
-    <div class="live-run-card" id="ov-run-card-${r.id}">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          ${badge(r.engine_kind === "retail" ? "intentional" : "ok", r.engine_kind)}
-          <strong class="mono">${esc(r.scenario_name)}</strong>
-        </div>
-        <span class="mono muted" id="ov-run-meta-${r.id}">run #${r.id} · ${elapsed}s</span>
-      </div>
-      <div class="progress-track"><div class="progress-fill" id="ov-run-bar-${r.id}" style="width:${pct}%;"></div></div>
-      <div class="mono muted" style="font-size:12px;" id="ov-run-stats-${r.id}">
-        frame ${r.frames_run || 0} / ${target} (${pct}%) · shots ${shotsCap}/${shotsExp}
-      </div>
-      <div id="ov-run-media-${r.id}">${thumbHtml}</div>
-    </div>`;
-}
+const boardState = {
+  q: "",
+  subsystem: "",
+  filter: "all", // all | below | changed | live
+  sort: "recent", // recent | worst | change | name
+};
 
 export function patchOverviewProgress(p) {
-  if (!p?.run_id) return false;
-  const card = document.getElementById(`ov-run-card-${p.run_id}`);
-  if (!card) return false;
-  const bar = document.getElementById(`ov-run-bar-${p.run_id}`);
-  const meta = document.getElementById(`ov-run-meta-${p.run_id}`);
-  const stats = document.getElementById(`ov-run-stats-${p.run_id}`);
-  const media = document.getElementById(`ov-run-media-${p.run_id}`);
-  if (bar) bar.style.width = `${p.pct ?? 0}%`;
-  if (meta) meta.textContent = `run #${p.run_id} · ${p.elapsed_s ?? 0}s`;
-  if (stats) {
-    stats.textContent = `frame ${p.frame ?? 0} / ${p.exit_frame ?? "?"} (${p.pct ?? 0}%) · shots ${p.shots_captured ?? 0}/${p.shots_expected ?? "?"}`;
-  }
-  if (media && p.latest_shot_sha) {
-    const img = document.getElementById(`ov-run-img-${p.run_id}`);
-    const nextSrc = `/api/artifacts/${p.latest_shot_sha}`;
-    if (!img) {
-      media.innerHTML = `<img id="ov-run-img-${p.run_id}" class="live-thumb" src="${esc(nextSrc)}" alt="Latest captured shot">`;
-    } else if (!img.src.endsWith(nextSrc)) {
-      img.src = nextSrc;
-    }
-  }
-  return true;
+  return patchLiveRunCard("ov", p);
 }
 
-function renderComparisonOverviewRow(c, { showAge = true } = {}) {
-  const rank = Number(c.age_rank || 0) + 1;
-  const totalSc = Number(c.scenario_total_comparisons || 1);
-  const vLbl = c.undiffed ? "UNDIFFED" : c.verdict_label || c.overall_status;
-  const href = `#compare?baseline=${c.retail_run_id}&candidate=${c.viblivion_run_id}`;
-  const thumbHtml = c.thumb_sha
-    ? `<img class="ov-cmp-thumb" src="${esc(thumbUrl(c.thumb_sha))}" alt="" loading="lazy" decoding="async">`
-    : `<div class="ov-cmp-thumb is-empty mono">—</div>`;
+const runThumbCache = new Map(); // run id -> last shot sha ("" when none)
 
+function buildRows(comparisons, running, allRuns = []) {
+  const runsBySc = new Map();
+  for (const r of allRuns) {
+    const list = runsBySc.get(r.scenario_name) || [];
+    list.push(r);
+    runsBySc.set(r.scenario_name, list);
+  }
+  const pendingFor = (name, list) => {
+    const ids = new Set(list.flatMap((c) => [Number(c.retail_run_id), Number(c.viblivion_run_id)]));
+    const newest = ids.size ? Math.max(...ids) : 0;
+    return (runsBySc.get(name) || []).filter((r) => !ids.has(Number(r.id)) && Number(r.id) > newest && r.status === "ok");
+  };
+  // Tile image: the last screenshot of the scenario's newest finished viblivion run.
+  const lastVibOf = (name) =>
+    (runsBySc.get(name) || [])
+      .filter((r) => r.engine_kind === "viblivion" && r.status === "ok")
+      .reduce((a, r) => (!a || Number(r.id) > Number(a.id) ? r : a), null);
+  const bySc = new Map();
+  for (const c of comparisons) {
+    const list = bySc.get(c.scenario_name) || [];
+    list.push(c);
+    bySc.set(c.scenario_name, list);
+  }
+  const liveBySc = new Map();
+  for (const r of running) if (!liveBySc.has(r.scenario_name)) liveBySc.set(r.scenario_name, r);
+
+  const rows = [];
+  for (const [name, list] of bySc.entries()) {
+    list.sort((a, b) => Number(a.age_rank || 0) - Number(b.age_rank || 0));
+    const latest = list.find((c) => c.is_latest_for_scenario) || list[0];
+    const prev = list.find((c) => c !== latest && c.headline_pct !== null && c.headline_pct !== undefined) || null;
+    const change =
+      prev && latest.headline_pct !== null && latest.headline_pct !== undefined
+        ? Number(latest.headline_pct) - Number(prev.headline_pct)
+        : null;
+    const lastRun = (runsBySc.get(name) || []).reduce((a, r) => (!a || Number(r.id) > Number(a.id) ? r : a), null);
+    rows.push({ name, latest, prev, change, live: liveBySc.get(name) || null, runs: list.length, pending: pendingFor(name, list), lastRun, lastVib: lastVibOf(name) });
+  }
+  // Scenarios with runs but no Retail+viblivion comparison (Retail-only captures, failed viblivion runs).
+  for (const [name, list] of runsBySc.entries()) {
+    if (bySc.has(name)) continue;
+    const sorted = list.slice().sort((a, b) => Number(b.id) - Number(a.id));
+    rows.push({ name, latest: null, prev: null, change: null, live: liveBySc.get(name) || null, runs: 0, runOnly: sorted[0], pending: sorted, lastRun: sorted[0], lastVib: lastVibOf(name) });
+  }
+  // Running scenarios that were never compared still deserve a tile.
+  for (const [name, live] of liveBySc.entries()) {
+    if (!bySc.has(name) && !runsBySc.has(name)) rows.push({ name, latest: null, prev: null, change: null, live, runs: 0, pending: [] });
+  }
+  return rows;
+}
+
+function filteredRows(rows) {
+  const q = boardState.q.trim().toLowerCase();
+  const out = rows.filter((r) => {
+    const c = r.latest;
+    if (boardState.subsystem && (c?.subsystem || r.live?.subsystem) !== boardState.subsystem) return false;
+    if (boardState.filter === "below" && !(c && c.headline_pct !== null && Number(c.headline_pct) < 95)) return false;
+    if (boardState.filter === "changed" && !(r.change !== null && Math.abs(r.change) >= 0.05)) return false;
+    if (boardState.filter === "live" && !r.live) return false;
+    if (boardState.filter === "uncompared" && !(r.pending || []).length) return false;
+    if (q) {
+      const hay = `${r.name} ${c?.subsystem || ""} ${c?.scenario_intent || ""} ${c?.viblivion_run?.build_label || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const pct = (r) => (r.latest?.headline_pct ?? 999);
+  out.sort((a, b) => {
+    if (Boolean(a.live) !== Boolean(b.live)) return a.live ? -1 : 1;
+    if (boardState.sort === "name") return a.name.localeCompare(b.name);
+    if (boardState.sort === "recent") {
+      const last = (r) => Math.max(Number(r.latest?.viblivion_run_id || 0), Number(r.runOnly?.id || 0), ...(r.pending || []).map((x) => Number(x.id)));
+      return last(b) - last(a) || a.name.localeCompare(b.name);
+    }
+    if (boardState.sort === "change") {
+      return Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0) || a.name.localeCompare(b.name);
+    }
+    return Number(pct(a)) - Number(pct(b)) || a.name.localeCompare(b.name);
+  });
+  return out;
+}
+
+function tileHtml(r) {
+  const c = r.latest;
+  const live = r.live;
+  const ro = r.runOnly;
+  const pend = r.pending || [];
+  // Image: a running viblivion run's live frame, else the last screenshot of the newest finished viblivion run.
+  const fresh = pend.length ? pend.reduce((a, x) => (Number(x.id) > Number(a.id) ? x : a)) : null;
+  const vib = r.lastVib;
+  const liveVibShot = live && live.active_engine === "viblivion" ? live.latest_shot_sha : "";
+  const matchedCmpThumb = vib && c && Number(vib.id) === Number(c.viblivion_run_id) ? c.thumb_sha || "" : "";
+  const vibThumb = matchedCmpThumb || (vib ? runThumbCache.get(Number(vib.id)) : "");
+  const thumb = liveVibShot || vibThumb || (!vib ? c?.thumb_sha : "") || "";
+  const waitFresh = !liveVibShot && vib && !matchedCmpThumb && !runThumbCache.has(Number(vib.id));
+  const showVibChip = Boolean(!liveVibShot && vib);
+  const href = c ? cmpHref(c.retail_run_id, c.viblivion_run_id) : `#compare?scenario=${encodeURIComponent(r.name)}`;
+  const pctVal = c?.headline_pct;
+  const pctHtml =
+    pctVal !== null && pctVal !== undefined
+      ? `<span class="diff-tile-pct mono" style="color:${pctColorVar(pctVal)};" title="Parity from the last comparison (${esc(fmtRelative(c.compared_at))})">${fresh || live ? `<span class="diff-tile-pct-k">last cmp</span>` : ""}${Number(pctVal).toFixed(1)}%</span>`
+      : "";
+  const liveChip = live
+    ? `<span class="live-chip ${live.status === "queued" ? "is-queued" : ""}"><span class="pulse-dot"></span>${
+        live.status === "queued" ? "QUEUED" : "RUNNING"
+      }</span>`
+    : "";
+  const verdict = c ? verdictOf(c) : "";
   return `
-    <a class="ov-cmp-row" href="${href}">
-      ${thumbHtml}
-      <div class="ov-cmp-main">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <strong class="mono" style="font-size:13.5px;color:var(--text);">${esc(c.scenario_name)}</strong>
-          ${c.subsystem ? `<span class="badge badge-muted">${esc(c.subsystem)}</span>` : ""}
+    <a class="diff-tile ${live ? "is-live" : ""}" href="${href}" title="${esc(c?.scenario_intent || r.name)}">
+      <div class="diff-tile-media">
+        ${
+          waitFresh
+            ? `<div class="diff-tile-noimg mono" data-run-thumb="${vib.id}">viblivion #${vib.id}</div>`
+            : thumb
+            ? `<img src="${esc(thumbUrl(thumb))}" alt="" loading="lazy" decoding="async">`
+            : ro
+              ? `<div class="diff-tile-noimg mono" data-run-thumb="${ro.id}">${esc(ro.engine_kind)} #${ro.id}</div>`
+              : `<div class="diff-tile-noimg mono">no frames</div>`
+        }
+        ${pctHtml}
+        ${liveChip}
+        ${showVibChip ? `<span class="fresh-chip is-vib" title="Last screenshot of viblivion run #${vib.id}">vib #${vib.id} · ${esc(fmtRelative(vib.finished_at || vib.started_at))}</span>` : ""}
+      </div>
+      <div class="diff-tile-body">
+        <div class="diff-tile-title">
+          <span class="status-dot ${statusDotClass(c)}"></span>
+          <strong class="mono">${esc(r.name)}</strong>
+          ${r.change !== null ? deltaSpan(c.headline_pct, r.prev.headline_pct) : ""}
+        </div>
+        ${
+          c
+            ? trackNumbers(c, { compact: true })
+            : ro
+              ? `<div class="small tile-runonly">${badge(ro.status === "ok" ? "done" : ro.status, ro.status)} <span class="mono">${esc(
+                  ro.engine_kind === "retail" ? "Retail" : "viblivion"
+                )} #${ro.id}</span> <span class="muted">· ${esc(
+                  (() => {
+                    const has = (k) => (r.pending || []).some((x) => x.engine_kind === k && x.status === "ok");
+                    return has("retail") && !has("viblivion") ? "viblivion not run yet" : !has("retail") ? "Retail not captured yet" : "not compared yet";
+                  })()
+                )}</span></div>`
+              : `<div class="muted small">Running for the first time</div>`
+        }
+        <div class="diff-tile-meta">
+          ${c?.subsystem || live?.subsystem ? `<span>${esc(c?.subsystem || live?.subsystem)}</span>` : ""}
+          ${verdict ? `<span>${esc(verdict === "UNDIFFED" ? "pending diff" : verdict.replaceAll("_", " ").toLowerCase())}</span>` : ""}
           ${
-            showAge
-              ? c.is_latest_for_scenario
-                ? `<span class="badge cmp-badge-latest">Latest</span>`
-                : `<span class="badge cmp-badge-older">Run #${rank}/${totalSc}</span>`
+            r.lastRun && (!showVibChip || Number(r.lastRun.id) !== Number(vib?.id))
+              ? `<span class="${pend.length ? "tile-fresh" : ""}" title="Latest run: ${esc(r.lastRun.engine_kind)} #${r.lastRun.id} (${esc(r.lastRun.status)}) ${esc(fmtTime(r.lastRun.started_at))}">${esc(
+                  r.lastRun.engine_kind === "retail" ? "Retail" : "vib"
+                )} #${r.lastRun.id} ${esc(fmtRelative(r.lastRun.finished_at || r.lastRun.started_at))}</span>`
               : ""
           }
-          ${c.retail_oracle_stale ? `<span class="badge badge-warn">Stale Retail</span>` : ""}
+          ${c ? `<span title="${esc(fmtTime(c.compared_at))}">compared ${esc(fmtRelative(c.compared_at))}</span>` : ""}
         </div>
-        <div class="ov-cmp-sub">
-          ${esc(c.scenario_intent || `Retail #${c.retail_run_id} vs viblivion #${c.viblivion_run_id}`)}
-        </div>
-        <div class="ov-cmp-tracks mono">
-          <span>Visual <strong style="color:${pctColorVar(c.visual_pct)};">${fmtPct(c.visual_pct)}</strong></span>
-          <span>&middot;</span>
-          <span>State/Save <strong style="color:${pctColorVar(c.state_memory_pct)};">${fmtPct(c.state_memory_pct)}</strong></span>
-          <span>&middot;</span>
-          <span class="muted">#${c.retail_run_id} vs #${c.viblivion_run_id} (${esc(c.viblivion_run?.build_label || "viblivion")})</span>
-        </div>
-      </div>
-      <div class="ov-cmp-right">
-        ${
-          c.headline_pct !== null && c.headline_pct !== undefined
-            ? `<div class="ov-cmp-pct mono" style="color:${pctColorVar(c.headline_pct)};">${Number(c.headline_pct).toFixed(1)}%</div>`
-            : ""
-        }
-        ${badge(c.undiffed ? "queued" : vLbl)}
-        <span class="muted mono" style="font-size:11px;" title="${esc(fmtTime(c.compared_at))}">${esc(
-          fmtRelative(c.compared_at)
-        )}</span>
       </div>
     </a>`;
 }
 
-export async function renderOverview(root) {
-  const data = await apiGet("/api/overview");
-  const sc = data.scenario_counts || {};
-  const led = data.latest_ledger_counts || data.ledger_counts || {};
-  const jobs = data.job_counts || {};
-  const confirmed = data.confirmed_total || 0;
-  const activeRuns = data.active_runs || [];
-  const triageCmps = data.triage_comparisons || [];
-  const runningCmps = data.running_comparisons || [];
-  const recentCmps = data.recent_comparisons || [];
-  const latestCount = led.total_latest_comparisons ?? 0;
-  const meanHeadline = led.mean_headline_pct;
+function queueSection(activeRuns, running, jobs) {
+  const queued = jobs
+    .filter((j) => j.status === "queued")
+    .sort((a, b) => Number(b.priority) - Number(a.priority) || Number(a.id) - Number(b.id));
+  const runningJobs = jobs.filter((j) => j.status === "running");
 
-  const totalLed =
-    (led.MATCH || 0) +
-    (led.INTENTIONAL || 0) +
-    (led.KNOWN_BUG || 0) +
-    (led.NEW_DIFF || 0) +
-    (led.REGRESSION || 0);
-  const pct = (n) => (totalLed ? `${((100 * n) / totalLed).toFixed(1)}%` : "0%");
-  const unresolvedCount = (led.NEW_DIFF || 0) + (led.REGRESSION || 0);
+  if (!activeRuns.length && !runningJobs.length && !queued.length) return "";
 
-  const doctor = data.latest_doctor;
-  const docBadge = doctor
-    ? badge(doctor.ok ? "ok" : "warn", doctor.ok ? "System Healthy" : "System Check Warn")
-    : badge("muted", "Doctor Not Run");
-
-  const activeSection = activeRuns.length
-    ? `<section class="card">
-         <div class="card-header">
-           <div class="card-title">Live Active Runs (${activeRuns.length})</div>
-           <a class="btn btn-sm btn-ghost" href="#live">Open Run &amp; Queue &rarr;</a>
-         </div>
-         <div class="live-grid">${activeRuns.map(renderActiveCard).join("")}</div>
-       </section>`
+  const phaseLine = runningJobs.length
+    ? runningJobs
+        .map((j) => {
+          const item = running.find((r) => r.job_id === j.id);
+          return `<div class="queue-now">
+            <span class="pulse-dot"></span>
+            <strong>${esc(jobKindLabel(j.kind))}</strong>
+            <span class="mono">#${j.id}</span>
+            <span class="mono">${esc(j.payload?.scenario || jobSummary(j))}</span>
+            ${item?.phase ? badge("running", item.phase) : ""}
+            ${item?.active_run_id ? `<span class="muted mono">run #${item.active_run_id}</span>` : ""}
+            <span class="muted">running ${esc(fmtDuration(j.started_at))}</span>
+          </div>`;
+        })
+        .join("")
     : "";
 
-  const latestScenariosShown = recentCmps.filter((c) => c.is_latest_for_scenario);
-  const recentToShow = latestScenariosShown.length >= 3 ? latestScenariosShown : recentCmps.slice(0, 8);
+  const cards = activeRuns.length
+    ? `<div class="live-grid">${activeRuns.map((r) => liveRunCardHtml(r, "ov")).join("")}</div>`
+    : "";
 
-  const runningBannerRows = runningCmps
-    .map(
-      (r) => `
-      <a class="ov-cmp-row" href="#live">
-        <div class="ov-cmp-thumb is-empty mono">LIVE</div>
-        <div class="ov-cmp-main">
-          <div style="display:flex;align-items:center;gap:6px;">
-            <strong class="mono" style="color:var(--text);">${esc(r.scenario_name)}</strong>
-            ${badge(r.status === "running" ? "running" : "queued", r.status.toUpperCase())}
-          </div>
-          <div class="ov-cmp-sub">Phase: ${esc(r.phase)} &middot; ${r.frames_run || 0}/${r.target_exit_frame || "?"} frames</div>
-        </div>
-        <div class="ov-cmp-right">
-          <span class="badge cmp-badge-live">Watch &rarr;</span>
-        </div>
-      </a>`
-    )
-    .join("");
+  const nextUp = queued.length
+    ? `<div class="queue-col">
+         <div class="queue-col-head">Next up <span class="muted">(${queued.length} queued)</span></div>
+         <ol class="queue-list">
+           ${queued
+             .slice(0, 6)
+             .map(
+               (j) =>
+                 `<li><span class="mono muted">#${j.id}</span> <span>${esc(jobKindLabel(j.kind))}</span> <span class="mono">${esc(
+                   jobSummary(j)
+                 )}</span></li>`
+             )
+             .join("")}
+           ${queued.length > 6 ? `<li class="muted">+${queued.length - 6} more</li>` : ""}
+         </ol>
+       </div>`
+    : "";
+
+  return `
+    <section class="card queue-strip">
+      <div class="card-head">
+        <div class="card-head-text"><h2 class="card-title">Active Queue</h2></div>
+        <div class="card-meta mono">${Math.max(runningJobs.length, activeRuns.length)} running · ${queued.length} queued</div>
+        <div class="card-actions"><a class="btn btn-sm btn-ghost" href="#live">Open queue →</a></div>
+      </div>
+      ${phaseLine}
+      ${cards}
+      ${nextUp}
+    </section>`;
+}
+
+/** Tiles for run-only scenarios have no comparison thumbnail; fetch the run's first screenshot. */
+async function fillRunThumbs() {
+  const slots = [...document.querySelectorAll("[data-run-thumb]")];
+  await Promise.all(
+    slots.map(async (el) => {
+      const id = Number(el.dataset.runThumb);
+      try {
+        if (!runThumbCache.has(id)) {
+          const det = await apiGet(`/api/runs/${id}`);
+          const shot = (det.artifacts || []).filter((a) => a.kind === "shot_png").sort((a, b) => Number(a.frame) - Number(b.frame)).pop();
+          runThumbCache.set(id, shot ? shot.sha256 : "");
+        }
+        const sha = runThumbCache.get(id);
+        if (sha && el.isConnected) el.outerHTML = `<img src="${esc(thumbUrl(sha))}" alt="" loading="lazy" decoding="async">`;
+      } catch {
+        // leave the placeholder
+      }
+    })
+  );
+}
+
+export async function renderOverview(root) {
+  const [cmpPayload, active, runsPayload] = await Promise.all([
+    apiGet("/api/comparisons?limit=500"),
+    apiGet("/api/active"),
+    apiGet("/api/runs?limit=500").catch(() => ({ runs: [] })),
+  ]);
+  const comparisons = cmpPayload.comparisons || [];
+  const running = cmpPayload.running || [];
+  const activeRuns = active.active_runs || [];
+  const jobs = active.jobs || [];
+
+  const rows = buildRows(comparisons, running, runsPayload.runs || []);
+  const compared = rows.filter((r) => r.latest);
+  const pcts = compared.map((r) => r.latest.headline_pct).filter((v) => v !== null && v !== undefined).map(Number);
+  const mean = pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
+  const below = compared.filter((r) => r.latest.headline_pct !== null && Number(r.latest.headline_pct) < 95).length;
+  const up = rows.filter((r) => r.change !== null && r.change >= 0.05).length;
+  const down = rows.filter((r) => r.change !== null && r.change <= -0.05).length;
+  const lastCmp = compared.map((r) => r.latest.compared_at).sort().pop();
+  const newRunCount = rows.reduce((n, r) => n + (r.pending || []).length, 0);
+  const newRunScenarios = rows.filter((r) => (r.pending || []).length).length;
+  const lastRunAt = (runsPayload.runs || []).map((r) => r.finished_at || r.started_at).filter(Boolean).sort().pop();
+  const subsystems = [...new Set(rows.map((r) => r.latest?.subsystem || r.live?.subsystem).filter(Boolean))].sort();
 
   root.innerHTML = `
-    <section class="card ov-workflow-banner">
-      <div class="ov-workflow-left">
-        <div class="ov-workflow-title">Retail 32-bit vs viblivion 64-bit Differential QA</div>
-        <div class="muted" style="font-size:13px;">
-          Run deterministic scenario scripts on both engines, inspect visual/state/save parity in <strong>Compare</strong>, and classify expected differences in <strong>Findings</strong>.
-        </div>
-      </div>
-      <div class="toolbar">
-        ${workerBadge(data.worker)}
-        ${docBadge}
-        <a class="btn btn-sm btn-primary" href="#compare">Inspect Comparisons &rarr;</a>
-        <a class="btn btn-sm" href="#scenarios">&#9654; Run Scenarios</a>
-      </div>
+    ${pageHeader({
+      title: "Board",
+      subtitle: "Latest Retail 32-bit vs viblivion 64-bit diff for every scenario, plus scenarios with runs not compared yet. Click a tile to inspect frames, values and every run.",
+    })}
+
+    ${queueSection(activeRuns, running, jobs)}
+
+    <section class="stat-row">
+      ${statTile("Mean parity", mean === null ? "—" : `${mean.toFixed(1)}%`, `across ${compared.length} scenarios`, {
+        color: pctColorVar(mean),
+      })}
+      ${statTile("Below 95%", String(below), `${compared.length - below} at or above 95%`, {
+        color: below ? "var(--amber)" : "var(--emerald)",
+      })}
+      ${statTile(
+        "Change vs previous run",
+        `<span class="delta is-up">▲${up}</span> <span class="delta is-down">▼${down}</span>`,
+        "scenarios whose parity moved"
+      )}
+      ${statTile(
+        "New runs not compared",
+        String(newRunCount),
+        `in ${newRunScenarios} scenario${newRunScenarios === 1 ? "" : "s"}${lastRunAt ? ` · last run ${esc(fmtRelative(lastRunAt))}` : ""} · last comparison ${lastCmp ? esc(fmtRelative(lastCmp)) : "—"}`,
+        { color: newRunCount ? "var(--amber)" : "" }
+      )}
     </section>
 
-    <section class="grid-4">
-      <div class="card kpi-card-link" data-nav="compare">
-        <div class="kpi-label">Mean Scenario Parity</div>
-        <div class="kpi-value" style="color:${pctColorVar(meanHeadline)};">${
-          meanHeadline !== null && meanHeadline !== undefined ? `${Number(meanHeadline).toFixed(1)}%` : "—"
-        }</div>
-        <div class="kpi-sub">Across ${latestCount} compared scenario(s)</div>
+    <section class="board-toolbar">
+      <input id="bd-search" class="input" type="search" placeholder="Filter scenarios, subsystems, builds…" value="${esc(
+        boardState.q
+      )}" autocomplete="off">
+      <div class="segmented" id="bd-filter">
+        ${[
+          ["all", `All ${rows.length}`],
+          ["below", `Below 95% ${below}`],
+          ["changed", `Changed ${up + down}`],
+          ["live", `Live ${rows.filter((r) => r.live).length}`],
+          ["uncompared", `Not compared ${rows.filter((r) => (r.pending || []).length).length}`],
+        ]
+          .map(([k, l]) => `<button type="button" data-f="${k}" class="${boardState.filter === k ? "active" : ""}">${esc(l)}</button>`)
+          .join("")}
       </div>
-      <div class="card kpi-card-link" data-nav="scenarios">
-        <div class="kpi-label">Scenarios Tested</div>
-        <div class="kpi-value">${latestCount} <span class="muted" style="font-size:18px;font-weight:500;">/ ${confirmed}</span></div>
-        <div class="kpi-sub">${(sc.confirmed || 0) + (sc.unconfirmed || 0) + (sc.needs_work || 0) + (sc.invalid || 0)} total scenarios registered</div>
-      </div>
-      <div class="card kpi-card-link" data-nav="ledger">
-        <div class="kpi-label">Findings Needing Review</div>
-        <div class="kpi-value" style="color:${unresolvedCount ? "var(--coral)" : "var(--emerald)"};">${unresolvedCount}</div>
-        <div class="kpi-sub">${triageCmps.length} scenario(s) with unreviewed diffs</div>
-      </div>
-      <div class="card kpi-card-link" data-nav="live">
-        <div class="kpi-label">Test Worker Queue</div>
-        <div class="kpi-value">${(jobs.running || 0) + (jobs.queued || 0)}</div>
-        <div class="kpi-sub">${jobs.running || 0} running &middot; ${jobs.queued || 0} queued &middot; ${jobs.done || 0} completed</div>
-      </div>
+      <select id="bd-sub" class="select">
+        <option value="">All subsystems</option>
+        ${subsystems.map((s) => `<option value="${esc(s)}" ${boardState.subsystem === s ? "selected" : ""}>${esc(s)}</option>`).join("")}
+      </select>
+      <select id="bd-sort" class="select">
+        <option value="worst" ${boardState.sort === "worst" ? "selected" : ""}>Sort: lowest parity</option>
+        <option value="change" ${boardState.sort === "change" ? "selected" : ""}>Sort: biggest change</option>
+        <option value="recent" ${boardState.sort === "recent" ? "selected" : ""}>Sort: most recent</option>
+        <option value="name" ${boardState.sort === "name" ? "selected" : ""}>Sort: name</option>
+      </select>
+      <span id="bd-count" class="muted small"></span>
     </section>
 
-    ${activeSection}
-
-    <section class="card">
-      <div class="card-header" style="margin-bottom:8px;">
-        <div>
-          <div class="card-title">Check Classification Breakdown (Latest Per Scenario)</div>
-          <div class="muted" style="font-size:12px;">
-            Matched ${led.MATCH || 0} &middot; Intentional ${led.INTENTIONAL || 0} &middot; Known Bug ${led.KNOWN_BUG || 0} &middot; Needs Review ${led.NEW_DIFF || 0} &middot; Regression ${led.REGRESSION || 0}
-          </div>
-        </div>
-        <a class="btn btn-sm btn-ghost" href="#ledger">Open Findings &rarr;</a>
-      </div>
-      <div class="stacked-bar" title="Check distribution across latest scenario comparisons">
-        <span style="width:${pct(led.MATCH || 0)}; background:var(--emerald);"></span>
-        <span style="width:${pct(led.INTENTIONAL || 0)}; background:var(--cyan);"></span>
-        <span style="width:${pct(led.KNOWN_BUG || 0)}; background:var(--amber);"></span>
-        <span style="width:${pct(led.NEW_DIFF || 0)}; background:var(--coral);"></span>
-        <span style="width:${pct(led.REGRESSION || 0)}; background:var(--crimson);"></span>
-      </div>
-    </section>
-
-    <section class="grid-2">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">Compared Scenarios</div>
-            <div class="muted" style="font-size:12px;">Click any scenario to inspect side-by-side in Compare</div>
-          </div>
-          <a class="btn btn-sm btn-ghost" href="#compare">Open Compare &rarr;</a>
-        </div>
-        ${
-          runningBannerRows || recentToShow.length
-            ? `<div class="ov-cmp-list">${runningBannerRows}${recentToShow.map((c) => renderComparisonOverviewRow(c)).join("")}</div>`
-            : `<div class="empty-state">No scenario comparisons yet. Go to <a href="#scenarios">Scenarios</a> to run your first A/B test.</div>`
-        }
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">Needs Review (${triageCmps.length})</div>
-            <div class="muted" style="font-size:12px;">Scenarios with unclassified visual, state, or save differences</div>
-          </div>
-          <button class="btn btn-sm btn-ghost" id="ov-goto-scenarios">All ${confirmed} Scenarios &rarr;</button>
-        </div>
-        ${
-          triageCmps.length
-            ? `<div class="ov-cmp-list">${triageCmps.map((c) => renderComparisonOverviewRow(c, { showAge: false })).join("")}</div>`
-            : `<div class="empty-state">All compared scenarios are either matching or classified &mdash; zero unreviewed diffs.</div>`
-        }
-      </div>
-    </section>
+    <section id="bd-grid" class="diff-grid"></section>
   `;
 
-  document.getElementById("ov-goto-scenarios")?.addEventListener("click", () => setHash("scenarios"));
-  root.querySelectorAll(".kpi-card-link").forEach((card) => {
-    card.addEventListener("click", () => {
-      if (card.dataset.nav) setHash(card.dataset.nav);
-    });
+  const drawGrid = () => {
+    const list = filteredRows(rows);
+    const grid = document.getElementById("bd-grid");
+    const count = document.getElementById("bd-count");
+    if (count) count.textContent = `${list.length} shown`;
+    if (!grid) return;
+    setTimeout(fillRunThumbs, 0);
+    grid.innerHTML = list.length
+      ? list.map(tileHtml).join("")
+      : rows.length
+        ? emptyState("No scenarios match these filters.")
+        : emptyState(
+            "No comparisons yet",
+            `Get started in three steps:
+             <div class="onboard-steps">
+               <div class="onboard-step"><strong>1. Verify environment</strong><span class="muted">Confirm Oblivion Data, Retail exe, and stand-in DLLs are ready.</span></div>
+               <div class="onboard-step"><strong>2. Add a viblivion build</strong><span class="muted">Fetch the latest GitHub release or register a local <code>Oblivion64.exe</code>.</span></div>
+               <div class="onboard-step"><strong>3. Launch an A/B test</strong><span class="muted">Pick any scenario to capture Retail + viblivion and diff frames, state &amp; saves.</span></div>
+             </div>`,
+            `<a class="btn" href="#doctor">1. System Checks</a><a class="btn" href="#builds">2. Builds</a><a class="btn btn-primary" href="#scenarios">3. Go to Scenarios</a>`
+          );
+  };
+  drawGrid();
+
+  document.getElementById("bd-search")?.addEventListener("input", (e) => {
+    boardState.q = e.target.value;
+    drawGrid();
   });
+  document.getElementById("bd-sub")?.addEventListener("change", (e) => {
+    boardState.subsystem = e.target.value;
+    drawGrid();
+  });
+  document.getElementById("bd-sort")?.addEventListener("change", (e) => {
+    boardState.sort = e.target.value;
+    drawGrid();
+  });
+  document.querySelectorAll("#bd-filter [data-f]").forEach((b) =>
+    b.addEventListener("click", () => {
+      boardState.filter = b.dataset.f;
+      document.querySelectorAll("#bd-filter [data-f]").forEach((x) => x.classList.toggle("active", x === b));
+      drawGrid();
+    })
+  );
 }

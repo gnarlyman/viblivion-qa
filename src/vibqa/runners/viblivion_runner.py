@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import ctypes
 import hashlib
 import json
 import math
@@ -10,6 +11,7 @@ import os
 import shutil
 import statistics
 import subprocess
+import threading
 import time
 import urllib.request
 import zipfile
@@ -17,6 +19,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from vibqa.compare.gpu_profiles import (
+    VALID_GPU_PROFILES,
+    VulkanLayerUnavailableError,
+    build_gpu_profile_env,
+)
 from vibqa.compare.image_diff import build_archive_sheet
 from vibqa.compare.pe_audit import audit_viblivion_exe
 from vibqa.compare.state_diff import (
@@ -41,7 +48,8 @@ from vibqa.sandbox import (
     snapshot_host_dirs,
     write_instance_ini,
 )
-from vibqa.scenarios import resolve_save_checkpoints
+from vibqa.scenarios import load_scenario_index, resolve_save_checkpoints
+from vibqa.weather_sync import apply_weather_pin_shifts
 
 GITHUB_REPO = "new-coke/viblivion"
 RETAIL_FRAME_SEC = 1.0 / 60.0  # Matches stand-in binkw32.cpp OBLIVION_FIXED_CLOCK=1 (60.0 Hz)
@@ -55,17 +63,86 @@ def _find_release_exe(root: Path) -> Path | None:
     return None
 
 
+def _resolve_latest_release_tag() -> str:
+    """Resolve the latest GitHub release tag for viblivion via gh CLI or GitHub REST API."""
+    gh_res = subprocess.run(
+        ["gh", "release", "view", "-R", GITHUB_REPO, "--json", "tagName", "-q", ".tagName"],
+        capture_output=True,
+        text=True,
+    )
+    if gh_res.returncode == 0 and gh_res.stdout.strip():
+        return gh_res.stdout.strip()
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "viblivion-qa"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    resolved = str(payload.get("tag_name") or "").strip()
+    if not resolved:
+        raise RuntimeError(f"Could not resolve latest release tag from {GITHUB_REPO}")
+    return resolved
+
+
+def register_viblivion_exe(
+    cfg: AppConfig,
+    db: Database,
+    exe_path: Path,
+    *,
+    label: str = "",
+) -> dict[str, Any]:
+    """Audit and register an existing local viblivion executable (Oblivion64.exe / Oblivion.exe)."""
+    cfg.ensure_runtime_dirs()
+    resolved_exe = Path(exe_path).expanduser().resolve()
+    if not resolved_exe.is_file():
+        raise FileNotFoundError(f"viblivion executable not found: {resolved_exe}")
+
+    pe = audit_viblivion_exe(resolved_exe, runtime_dir=resolved_exe.parent / "viblivion")
+    eff_label = (label or "").strip() or f"local-{resolved_exe.parent.name}"
+
+    for b in db.list_builds(limit=100):
+        if b["engine_kind"] == "viblivion" and Path(b["exe_path"]).resolve() == resolved_exe:
+            return {
+                "build_id": int(b["id"]),
+                "label": str(b["label"] or eff_label),
+                "exe_path": str(resolved_exe),
+                "pe_audit": pe,
+                "reused": True,
+            }
+
+    build_id = db.create_build(
+        engine_kind="viblivion",
+        branch="local",
+        label=eff_label,
+        exe_path=str(resolved_exe),
+        status="ready" if pe["ok"] else "pe_audit_failed",
+        pe_audit=pe,
+        meta={"source": "local_exe"},
+    )
+    db.emit_event("build_finished", {"build_id": build_id, "label": eff_label, "pe_ok": pe["ok"]})
+    return {
+        "build_id": build_id,
+        "label": eff_label,
+        "exe_path": str(resolved_exe),
+        "pe_audit": pe,
+        "reused": False,
+    }
+
+
 def fetch_viblivion_release(
     cfg: AppConfig,
     db: Database,
     *,
-    tag: str = "v0.0.2",
+    tag: str = "latest",
 ) -> dict[str, Any]:
     """Download, extract, and PE-audit an official viblivion Windows x64 release."""
     cfg.ensure_runtime_dirs()
-    rel_dir = cfg.builds_dir / f"release-{tag}"
+    eff_tag = str(tag or "latest").strip()
+    if eff_tag.lower() == "latest":
+        eff_tag = _resolve_latest_release_tag()
+    rel_dir = cfg.builds_dir / f"release-{eff_tag}"
     rel_dir.mkdir(parents=True, exist_ok=True)
-    zip_name = f"viblivion-{tag}-windows-x64.zip"
+    zip_name = f"viblivion-{eff_tag}-windows-x64.zip"
     zip_path = rel_dir / zip_name
 
     exe_path = _find_release_exe(rel_dir)
@@ -76,7 +153,7 @@ def fetch_viblivion_release(
                     "gh",
                     "release",
                     "download",
-                    tag,
+                    eff_tag,
                     "-R",
                     GITHUB_REPO,
                     "-p",
@@ -91,7 +168,7 @@ def fetch_viblivion_release(
             if zips:
                 zip_path = zips[0]
             elif gh_res.returncode != 0:
-                url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/{zip_name}"
+                url = f"https://github.com/{GITHUB_REPO}/releases/download/{eff_tag}/{zip_name}"
                 urllib.request.urlretrieve(url, zip_path)
 
         for _ in range(3):
@@ -108,7 +185,7 @@ def fetch_viblivion_release(
             raise FileNotFoundError(f"No Oblivion64.exe or Oblivion.exe found in {rel_dir}")
 
     pe = audit_viblivion_exe(exe_path, runtime_dir=exe_path.parent / "viblivion")
-    label = f"release-{tag}"
+    label = f"release-{eff_tag}"
     for b in db.list_builds(limit=50):
         if (
             b["engine_kind"] == "viblivion"
@@ -125,12 +202,12 @@ def fetch_viblivion_release(
 
     build_id = db.create_build(
         engine_kind="viblivion",
-        branch=tag,
+        branch=eff_tag,
         label=label,
         exe_path=str(exe_path),
         status="ready" if pe["ok"] else "pe_audit_failed",
         pe_audit=pe,
-        meta={"source": f"github:{GITHUB_REPO}:{tag}"},
+        meta={"source": f"github:{GITHUB_REPO}:{eff_tag}"},
     )
     db.emit_event("build_finished", {"build_id": build_id, "label": label, "pe_ok": pe["ok"]})
     return {
@@ -362,12 +439,14 @@ def extract_shim_script_from_retail_script(
     retail_save_frames: dict[str, int] | None = None,
     shim_fps: int = 60,
     scenario_name: str | None = None,
+    emit_shim_face: bool = False,
 ) -> str:
     """Extract post-world raw gameplay & console input from a Retail script, mapped to 0-based shim frames.
 
     Excludes pre-world main-menu clicks (handled by sHarnessLoadSave), harness-only
-    `face` meta-commands (handled by `Heading` in `sHarnessConsole`), and redundant
-    trailing `0x29` closes after auto-closing teleports (`coc`/`coe`/`cow`/`player.moveto`),
+    `face` meta-commands (handled by `Heading` in `sHarnessConsole` unless
+    `emit_shim_face=True` forwards `face <FormID>` directly to the shim), and
+    redundant trailing `0x29` closes after auto-closing teleports (`coc`/`coe`/`cow`/`player.moveto`),
     while keeping all console typing (`0x29`/`text`/`0x1C`), popup-dismiss clicks,
     non-console UI text, and gameplay key/mouse events so `MenuConsole` executes
     blocks paused and preserves `prid` / `pPickRef`.
@@ -393,10 +472,11 @@ def extract_shim_script_from_retail_script(
     for idx, (fr, op, arg) in enumerate(raw_events):
         if fr < min_world_frame or idx in redundant_tildes:
             continue
-        if op == "face":
+        if op == "face" and (not emit_shim_face or not arg):
             continue
-        if rewrite_controls_return and op == "mouse_move" and arg == "416 -120" and 3645 <= fr <= 3670:
+        if rewrite_controls_return and op == "mouse_move" and arg == "416 -120" and fr >= 3645:
             # ControlsMenu Page 1 Return button center is (530, 405) in 640x480 from (0, 480).
+            # Use fr >= 3645 (shift-safe) so upstream frame shifts cannot bypass the rewrite.
             arg = "530 -75"
         base_fr = shim_at(fr) if shim_at is not None else max(0, fr - anchor)
         rel_fr = base_fr if fps_val == 60 else int(round(base_fr * fps_val / 60.0))
@@ -431,56 +511,75 @@ def _extract_yaw_transitions(
     return world_start, transitions
 
 
+def _extract_retail_run_reference(
+    cfg: AppConfig,
+    full: dict[str, Any],
+) -> tuple[list[StateSample], dict[str, int], list[FaceCheck]]:
+    save_frames: dict[str, int] = {}
+    for cp in (full.get("summary") or {}).get("save_checkpoints") or []:
+        if isinstance(cp, dict) and cp.get("name") and cp.get("frame") is not None:
+            save_frames[str(cp["name"])] = int(cp["frame"])
+    samples: list[StateSample] = []
+    face_checks: list[FaceCheck] = []
+    for art in full.get("artifacts", []):
+        kind = art.get("kind")
+        p = cfg.artifacts_root / art["rel_path"]
+        if kind == "save_ess" and art.get("frame") is not None:
+            meta = art.get("meta") or {}
+            cp_name = str(meta.get("checkpoint") or Path(art["rel_path"]).stem)
+            save_frames[cp_name] = int(art["frame"])
+        elif kind == "state_log" and p.is_file() and not samples:
+            samples = parse_retail_state_log(p)
+        elif kind == "input_log" and p.is_file() and not face_checks:
+            face_checks = parse_retail_input_log(p)
+    return samples, save_frames, face_checks
+
+
 def _load_retail_reference_for_scenario(
     cfg: AppConfig,
     db: Database,
     scenario_name: str,
+    *,
+    retail_run_id: int | None = None,
+    weather_sync: bool = False,
 ) -> tuple[list[StateSample], dict[str, int], list[FaceCheck]]:
     """Load Retail StateSamples, save checkpoints, and FaceChecks for scenario alignment."""
-    for r in db.list_runs(scenario_name=scenario_name, engine_kind="retail", limit=10):
-        if r.get("status") != "ok":
-            continue
+    if retail_run_id is not None:
+        full = db.get_run(int(retail_run_id))
+        if full and full.get("status") == "ok":
+            samples, save_frames, face_checks = _extract_retail_run_reference(cfg, full)
+            if samples:
+                return samples, save_frames, face_checks
+
+    ok_runs = [
+        r
+        for r in db.list_runs(scenario_name=scenario_name, engine_kind="retail", limit=20)
+        if r.get("status") == "ok"
+    ]
+    preferred = [
+        r
+        for r in ok_runs
+        if bool((r.get("summary") or {}).get("weather_sync", False)) == bool(weather_sync)
+    ]
+    candidates = preferred if weather_sync else (preferred or ok_runs)
+    for r in candidates:
         full = db.get_run(int(r["id"]))
         if not full:
             continue
-        save_frames: dict[str, int] = {}
-        for cp in (full.get("summary") or {}).get("save_checkpoints") or []:
-            if isinstance(cp, dict) and cp.get("name") and cp.get("frame") is not None:
-                save_frames[str(cp["name"])] = int(cp["frame"])
-        samples: list[StateSample] = []
-        face_checks: list[FaceCheck] = []
-        for art in full.get("artifacts", []):
-            kind = art.get("kind")
-            p = cfg.artifacts_root / art["rel_path"]
-            if kind == "save_ess" and art.get("frame") is not None:
-                meta = art.get("meta") or {}
-                cp_name = str(meta.get("checkpoint") or Path(art["rel_path"]).stem)
-                save_frames[cp_name] = int(art["frame"])
-            elif kind == "state_log" and p.is_file() and not samples:
-                samples = parse_retail_state_log(p)
-            elif kind == "input_log" and p.is_file() and not face_checks:
-                face_checks = parse_retail_input_log(p)
+        samples, save_frames, face_checks = _extract_retail_run_reference(cfg, full)
         if samples:
             return samples, save_frames, face_checks
-    fallback = cfg.golden_dir / scenario_name / "state.log"
-    fallback_in = cfg.golden_dir / scenario_name / "input.log"
-    if fallback.is_file():
-        return (
-            parse_retail_state_log(fallback),
-            {},
-            parse_retail_input_log(fallback_in) if fallback_in.is_file() else [],
-        )
+
+    if not weather_sync:
+        fallback = cfg.golden_dir / scenario_name / "state.log"
+        fallback_in = cfg.golden_dir / scenario_name / "input.log"
+        if fallback.is_file():
+            return (
+                parse_retail_state_log(fallback),
+                {},
+                parse_retail_input_log(fallback_in) if fallback_in.is_file() else [],
+            )
     return [], {}, []
-
-
-def _load_retail_state_for_scenario(
-    cfg: AppConfig,
-    db: Database,
-    scenario_name: str,
-) -> list[StateSample]:
-    """Load Retail reference StateSamples for scenario timing/yaw alignment if captured."""
-    samples, _, _ = _load_retail_reference_for_scenario(cfg, db, scenario_name)
-    return samples
 
 
 def extract_tier0_actions_from_retail_script(script_text: str) -> dict[str, Any]:
@@ -589,6 +688,7 @@ def build_tier0_harness_overrides(
     parity_fps: int = 0,
     harness_mode: str = "tier0",
     shim_fps: int = 60,
+    emit_shim_face: bool = False,
 ) -> tuple[list[tuple[str, str, str]], dict[str, int]]:
     """Map scenario shot_frames/exit_frame + optional Retail state into viblivion harness INI keys."""
     if harness_mode not in VALID_HARNESS_MODES:
@@ -688,15 +788,16 @@ def build_tier0_harness_overrides(
                     int(dis_fr), fmt_t(max(0.25, _frame_to_sec(int(dis_fr))))
                 )
                 cmd_items.append((t_dis, "CloseMenus"))
-        for face_fr, _fid in parsed_script["face_events"]:
-            deg = _resolve_face_heading_deg(
-                int(face_fr), retail_face_checks, retail_state_samples
-            )
-            if deg is not None:
-                t_face = _apply_pause_guard(
-                    int(face_fr), fmt_t(max(0.25, _frame_to_sec(int(face_fr))))
+        if not (is_shim and emit_shim_face):
+            for face_fr, _fid in parsed_script["face_events"]:
+                deg = _resolve_face_heading_deg(
+                    int(face_fr), retail_face_checks, retail_state_samples
                 )
-                cmd_items.append((t_face, f"Heading {deg:.3f}"))
+                if deg is not None:
+                    t_face = _apply_pause_guard(
+                        int(face_fr), fmt_t(max(0.25, _frame_to_sec(int(face_fr))))
+                    )
+                    cmd_items.append((t_face, f"Heading {deg:.3f}"))
     elif name == "s_fight":
         cmd_items.append((1.0, "tgm"))
         cmd_items.append((1.5, "player.placeatme 0006E912 1 90 0"))
@@ -864,6 +965,17 @@ def _scan_viblivion_shots(
     return latest_sha
 
 
+def _resolve_scenario_viblivion_ini_overrides(
+    cfg: AppConfig, scenario_name: str
+) -> list[tuple[str, str, str]]:
+    """Return scenario-specific viblivion INI overrides declared in scenarios/index.json."""
+    for entry in load_scenario_index(cfg.scenarios_dir):
+        if str(entry.get("name", "")) == scenario_name:
+            raw = entry.get("viblivion_ini_overrides")
+            return normalize_ini_overrides(raw) if raw else []
+    return []
+
+
 def _pick_viblivion_build(db: Database, build_id: int | None) -> dict[str, Any]:
     builds = db.list_builds(limit=100)
     if build_id is not None:
@@ -875,6 +987,127 @@ def _pick_viblivion_build(db: Database, build_id: int | None) -> dict[str, Any]:
         if b["engine_kind"] == "viblivion" and b["status"] == "ready":
             return b
     raise RuntimeError("No ready viblivion build registered. Run `vibqa fetch-release` first.")
+
+
+_DBGHELP_LOCK = threading.Lock()
+_DBGHELP_HANDLE_SEQ = 0x51B00000
+
+_PDB_SYMBOL_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("pPlayer", ("pPlayer", "PlayerCharacter::pPlayer")),
+    ("im", ("InterfaceManager::pInstance",)),
+    ("sky", ("Sky::pInstance",)),
+    ("get_form", ("TESForm::GetFormByNumericID",)),
+)
+
+
+def _resolve_pdb_rvas_for_exe(exe_path: Path) -> dict[str, int]:
+    """Resolve opt-in PDB RVAs via dbghelp.dll only when a sibling .pdb exists."""
+    if os.name != "nt":
+        return {}
+    exe_p = Path(exe_path)
+    if not exe_p.is_file():
+        return {}
+
+    pdb_candidates = [exe_p.with_suffix(".pdb")]
+    if exe_p.stem.lower() != "oblivion":
+        pdb_candidates.append(exe_p.parent / "Oblivion.pdb")
+    pdb_path = next((p for p in pdb_candidates if p.is_file()), None)
+    if pdb_path is None:
+        return {}
+
+    try:
+        from ctypes import wintypes
+
+        dbghelp = ctypes.WinDLL("dbghelp")
+        max_sym_name = 2000
+
+        def _sym_fields(name_len: int) -> list[tuple[str, Any]]:
+            return [
+                ("SizeOfStruct", wintypes.ULONG),
+                ("TypeIndex", wintypes.ULONG),
+                ("Reserved", ctypes.c_uint64 * 2),
+                ("Index", wintypes.ULONG),
+                ("Size", wintypes.ULONG),
+                ("ModBase", ctypes.c_uint64),
+                ("Flags", wintypes.ULONG),
+                ("Value", ctypes.c_uint64),
+                ("Address", ctypes.c_uint64),
+                ("Register", wintypes.ULONG),
+                ("Scope", wintypes.ULONG),
+                ("Tag", wintypes.ULONG),
+                ("NameLen", wintypes.ULONG),
+                ("MaxNameLen", wintypes.ULONG),
+                ("Name", ctypes.c_wchar * name_len),
+            ]
+
+        class _SymbolInfoW(ctypes.Structure):
+            _fields_ = _sym_fields(max_sym_name)
+
+        class _SymbolInfoWHeader(ctypes.Structure):
+            _fields_ = _sym_fields(1)
+
+        sym_info_size = ctypes.sizeof(_SymbolInfoWHeader)
+
+        dbghelp.SymInitializeW.argtypes = [wintypes.HANDLE, wintypes.LPCWSTR, wintypes.BOOL]
+        dbghelp.SymInitializeW.restype = wintypes.BOOL
+        dbghelp.SymLoadModuleExW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.HANDLE,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            ctypes.c_uint64,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        dbghelp.SymLoadModuleExW.restype = ctypes.c_uint64
+        dbghelp.SymFromNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.LPCWSTR,
+            ctypes.POINTER(_SymbolInfoW),
+        ]
+        dbghelp.SymFromNameW.restype = wintypes.BOOL
+        dbghelp.SymCleanup.argtypes = [wintypes.HANDLE]
+        dbghelp.SymCleanup.restype = wintypes.BOOL
+
+        global _DBGHELP_HANDLE_SEQ
+        with _DBGHELP_LOCK:
+            _DBGHELP_HANDLE_SEQ += 1
+            h_proc = wintypes.HANDLE(_DBGHELP_HANDLE_SEQ)
+            if not dbghelp.SymInitializeW(h_proc, str(pdb_path.parent), False):
+                return {}
+            try:
+                base_addr = 0x140000000
+                mod_base = int(
+                    dbghelp.SymLoadModuleExW(
+                        h_proc,
+                        None,
+                        str(pdb_path),
+                        None,
+                        base_addr,
+                        0,
+                        None,
+                        0,
+                    )
+                )
+                if not mod_base:
+                    return {}
+                resolved: dict[str, int] = {}
+                for out_key, sym_names in _PDB_SYMBOL_SPECS:
+                    for sym_name in sym_names:
+                        info = _SymbolInfoW()
+                        info.SizeOfStruct = sym_info_size
+                        info.MaxNameLen = max_sym_name
+                        if dbghelp.SymFromNameW(h_proc, sym_name, ctypes.byref(info)):
+                            rva = int(info.Address) - mod_base
+                            if rva > 0:
+                                resolved[out_key] = rva
+                                break
+                return resolved
+            finally:
+                dbghelp.SymCleanup(h_proc)
+    except Exception:
+        return {}
 
 
 def run_viblivion_scenario(
@@ -891,6 +1124,11 @@ def run_viblivion_scenario(
     shim_fps: int = 60,
     ini_overrides: Any = None,
     validation_mode: str = "",
+    weather_sync: bool = False,
+    force_high_va: bool = False,
+    guard_heap: int = 0,
+    gpu_profile: str = "default",
+    retail_run_id: int | None = None,
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
@@ -902,6 +1140,11 @@ def run_viblivion_scenario(
     mode_norm = str(harness_mode or "tier0").strip().lower()
     if mode_norm not in VALID_HARNESS_MODES:
         raise ValueError(f"Unsupported harness_mode: {harness_mode!r}")
+    gpu_profile_norm = str(gpu_profile or "default").strip().lower() or "default"
+    if gpu_profile_norm not in VALID_GPU_PROFILES:
+        raise ValueError(
+            f"Unsupported gpu_profile {gpu_profile!r}; expected one of {VALID_GPU_PROFILES}"
+        )
     is_shim = mode_norm == "shim"
     shim_fps_i = int(shim_fps)
     if is_shim and (shim_fps_i < 1 or shim_fps_i > 1000):
@@ -983,7 +1226,11 @@ def run_viblivion_scenario(
         shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
 
         retail_samples, retail_save_frames, retail_face_checks = _load_retail_reference_for_scenario(
-            cfg, db, scenario_name
+            cfg,
+            db,
+            scenario_name,
+            retail_run_id=retail_run_id,
+            weather_sync=weather_sync,
         )
         script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
         script_txt = (
@@ -995,10 +1242,29 @@ def run_viblivion_scenario(
             scenario,
             config_path=cfg.scenarios_dir / "save_checkpoints.json",
         )
+        scenario_eff: dict[str, Any] = dict(scenario)
+        pin_events: list[dict[str, Any]] = []
+        if weather_sync and script_txt is not None:
+            ws = apply_weather_pin_shifts(
+                script_txt,
+                scenario_name=scenario_name,
+                world_anchor_frame=int(scenario.get("world_anchor_frame") or 750),
+                shot_frames=[int(f) for f in (scenario.get("shot_frames") or [])],
+                exit_frame=int(scenario.get("exit_frame") or 1800),
+                save_checkpoints=save_checkpoints,
+            )
+            script_txt = str(ws["script_text"])
+            scenario_eff["shot_frames"] = list(ws["shot_frames"])
+            scenario_eff["exit_frame"] = int(ws["exit_frame"])
+            save_checkpoints = list(ws["save_checkpoints"])
+            pin_events = list(ws["pin_events"])
+
         cp_frames = {str(cp["name"]): cp.get("frame") for cp in save_checkpoints}
         cp_kinds = {str(cp["name"]): str(cp.get("kind") or "end") for cp in save_checkpoints}
+        pdb_rvas = _resolve_pdb_rvas_for_exe(exe_src) if is_shim else {}
+        use_shim_face = bool(is_shim and "pPlayer" in pdb_rvas and "get_form" in pdb_rvas)
         overrides, shot_map = build_tier0_harness_overrides(
-            scenario,
+            scenario_eff,
             retail_state_samples=retail_samples,
             retail_save_frames=retail_save_frames,
             retail_face_checks=retail_face_checks,
@@ -1007,9 +1273,11 @@ def run_viblivion_scenario(
             parity_fps=effective_parity_fps,
             harness_mode=mode_norm,
             shim_fps=shim_fps_i,
+            emit_shim_face=use_shim_face,
         )
-        if user_overrides:
-            overrides = [*overrides, *user_overrides]
+        scenario_ini_overrides = _resolve_scenario_viblivion_ini_overrides(cfg, scenario_name)
+        if scenario_ini_overrides or user_overrides:
+            overrides = [*overrides, *scenario_ini_overrides, *user_overrides]
         write_instance_ini(
             cfg.sandbox_config_dir,
             sandbox_dir,
@@ -1027,21 +1295,41 @@ def run_viblivion_scenario(
             "VIBQA_ANCHOR_",
             "VIBQA_EXIT_",
             "VIBQA_RETAIL_WORLD_",
+            "VIBQA_FORCE_HIGH_VA",
+            "VIBQA_FILETIME_FRAME_OFFSET",
+            "VIBQA_FILETIME_WORLD_FRAME",
+            "VIBQA_STATE_LOG",
+            "VIBQA_PDB_RVAS",
+            "TES4_GUARD_HEAP",
+            "TES4_ALLOW_MULTI",
         )
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(strip_prefixes)}
         env["TES4_USER_DIR"] = str(sandbox_dir)
+        env["TES4_ALLOW_MULTI"] = "1"
         if validation_mode:
             env["VK_RHI_VALIDATION"] = validation_mode
+        if gpu_profile_norm != "default":
+            env = build_gpu_profile_env(
+                gpu_profile_norm,
+                sandbox_dir,
+                base_env=env,
+                validation_mode=validation_mode or "core",
+            )
+            if validation_mode:
+                env["VK_RHI_VALIDATION"] = validation_mode
+        if int(guard_heap) in (1, 2):
+            env["TES4_GUARD_HEAP"] = str(int(guard_heap))
         if is_shim:
             shim_script_path = sandbox_dir / "shim_input.txt"
             if script_txt is not None:
                 shim_script_txt = extract_shim_script_from_retail_script(
                     script_txt,
-                    world_anchor_frame=int(scenario.get("world_anchor_frame") or 750),
+                    world_anchor_frame=int(scenario_eff.get("world_anchor_frame") or 750),
                     retail_state_samples=retail_samples,
                     retail_save_frames=retail_save_frames,
                     shim_fps=shim_fps_i,
                     scenario_name=scenario_name,
+                    emit_shim_face=use_shim_face,
                 )
             else:
                 shim_script_txt = "# empty shim input script\n"
@@ -1051,15 +1339,30 @@ def run_viblivion_scenario(
                 "300",
             )
             safety_exit_frames = int(math.ceil(float(quit_str) * shim_fps_i)) + 600
+            retail_world_frame = next(
+                (s.frame for s in retail_samples if s.world_frame == 0), None
+            )
+            if retail_world_frame is None:
+                retail_world_frame = int(scenario_eff.get("world_anchor_frame") or 750)
             env["VIBQA_SHIM_ENABLED"] = "1"
             env["VIBQA_SHIM_FPS"] = str(shim_fps_i)
             env["VIBQA_ANCHOR_MODE"] = "world"
+            env["VIBQA_FILETIME_WORLD_FRAME"] = str(int(retail_world_frame))
+            env["VIBQA_FILETIME_FRAME_OFFSET"] = str(max(0, int(retail_world_frame) - 113))
             env["VIBQA_INPUT_SCRIPT"] = str(shim_script_path)
             env["VIBQA_EXIT_FRAME"] = str(safety_exit_frames)
             env["VIBQA_SHIM_LOG"] = str(sandbox_dir / "shim.log")
+            if pdb_rvas:
+                env["VIBQA_PDB_RVAS"] = json.dumps(
+                    {k: hex(v) for k, v in pdb_rvas.items()},
+                    separators=(",", ":"),
+                )
+                env["VIBQA_STATE_LOG"] = str(sandbox_dir / "shim_state.jsonl")
+            if force_high_va:
+                env["VIBQA_FORCE_HIGH_VA"] = "1"
 
         expected_shots = len(shot_map)
-        exit_frame = int(scenario["exit_frame"])
+        exit_frame = int(scenario_eff["exit_frame"])
         stdout_log = sandbox_dir / "vib_stdout.log"
         t0 = time.monotonic()
 
@@ -1156,24 +1459,31 @@ def run_viblivion_scenario(
         log_specs = (
             ("Harness.log", "harness_log"),
             ("shim.log", "shim_log"),
+            ("shim_state.jsonl", "shim_state_jsonl"),
             ("FPSFrames.csv", "fps_frames"),
             ("FPSPhases.csv", "fps_phases"),
             ("RHI.log", "rhi_log"),
             ("VkValidation.log", "vk_validation"),
             ("RendererInfo.txt", "renderer_info"),
+            ("GuardHeap.log", "guard_heap_log"),
         )
         for log_name, kind in log_specs:
             src_log = sandbox_dir / log_name
-            if src_log.is_file():
-                dst_log = art_out_dir / log_name
-                shutil.copy2(src_log, dst_log)
-                sha = hashlib.sha256(dst_log.read_bytes()).hexdigest()
-                db.add_artifact(
-                    run_id=run_id,
-                    kind=kind,
-                    rel_path=str(dst_log.relative_to(cfg.artifacts_root)),
-                    sha256=sha,
-                )
+            if not src_log.is_file():
+                continue
+            if kind == "shim_state_jsonl" and (
+                src_log.stat().st_size == 0 or not src_log.read_bytes().strip()
+            ):
+                continue
+            dst_log = art_out_dir / log_name
+            shutil.copy2(src_log, dst_log)
+            sha = hashlib.sha256(dst_log.read_bytes()).hexdigest()
+            db.add_artifact(
+                run_id=run_id,
+                kind=kind,
+                rel_path=str(dst_log.relative_to(cfg.artifacts_root)),
+                sha256=sha,
+            )
 
         saves_captured: list[dict[str, Any]] = []
         saves_out_dir = art_out_dir / "saves"
@@ -1258,6 +1568,11 @@ def run_viblivion_scenario(
             "parity_fps": parity_fps_i,
             "parity_profile": parity_profile,
             "timing_mode": f"shim_virtual_{shim_fps_i}hz" if is_shim else "unpaused_60hz",
+            "weather_sync": bool(weather_sync),
+            "weather_pin_events": pin_events,
+            "force_high_va": bool(force_high_va and is_shim),
+            "guard_heap": int(guard_heap),
+            "gpu_profile": gpu_profile_norm,
             "ini_overrides": ini_overrides_dict(user_overrides),
             "harness_overrides": {f"{s}:{k}": v for s, k, v in overrides},
             "perf": perf,
@@ -1279,6 +1594,27 @@ def run_viblivion_scenario(
         )
         db.emit_event("run_finished", {"run_id": run_id, "scenario": scenario_name, "status": status})
         return db.get_run(run_id) or {"id": run_id, "status": status}
+    except (VulkanLayerUnavailableError, ValueError, FileNotFoundError, OSError) as exc:
+        err_summary = {
+            "scenario_name": scenario_name,
+            "harness_mode": mode_norm,
+            "gpu_profile": gpu_profile_norm,
+            "diagnostic": f"{type(exc).__name__}: {exc}",
+        }
+        (art_out_dir / "manifest.json").write_text(json.dumps(err_summary, indent=2), encoding="utf-8")
+        db.finish_run(
+            run_id,
+            status="failed",
+            exit_code=exit_code,
+            premise_ok=False,
+            host_clean=True,
+            summary=err_summary,
+            artifact_dir=str(art_out_dir),
+        )
+        db.emit_event(
+            "run_finished", {"run_id": run_id, "scenario": scenario_name, "status": "failed"}
+        )
+        raise
     finally:
         if not keep_sandbox:
             safe_remove_sandbox(sandbox_dir)

@@ -6,6 +6,7 @@ param(
   [switch]$Restart,
   [switch]$Wait,
   [switch]$Direct,
+  [switch]$WithWorker,
   [string]$TaskName = 'viblivion-qa-web'
 )
 $ErrorActionPreference = 'Stop'
@@ -13,20 +14,16 @@ $root = Split-Path -Parent $PSScriptRoot
 $py = Join-Path $root '.venv\Scripts\python.exe'
 if (-not (Test-Path $py)) { throw "Python venv not found at $py. Run 'uv sync' first." }
 
-$port = if ($env:VIBQA_PORT) { [int]$env:VIBQA_PORT } else { 8770 }
-$artRoot = if ($env:VIBQA_HOME) { $env:VIBQA_HOME } else { 'E:\ViblivionQA' }
-$cfgFile = Join-Path $root 'config.toml'
-if (Test-Path $cfgFile) {
-  $lines = Get-Content $cfgFile
-  foreach ($ln in $lines) {
-    if ($ln -match '^\s*artifacts_root\s*=\s*"([^"]+)"' -and -not $env:VIBQA_HOME) {
-      $artRoot = $matches[1].Replace('\\', '\')
-    }
-    if ($ln -match '^\s*web_port\s*=\s*(\d+)' -and -not $env:VIBQA_PORT) {
-      $port = [int]$matches[1]
-    }
-  }
-}
+$cfgJson = @'
+import json
+from vibqa.config import load_config
+cfg = load_config()
+print(json.dumps({"artifacts_root": str(cfg.artifacts_root), "web_port": cfg.web_port}))
+'@ | & $py -
+$cfgObj = $cfgJson | ConvertFrom-Json
+
+$port = if ($env:VIBQA_PORT) { [int]$env:VIBQA_PORT } else { [int]$cfgObj.web_port }
+$artRoot = if ($env:VIBQA_HOME) { $env:VIBQA_HOME } else { [string]$cfgObj.artifacts_root }
 
 $logDir = Join-Path $artRoot 'logs'
 New-Item -ItemType Directory -Force $logDir | Out-Null
@@ -40,7 +37,12 @@ function Get-WebPid {
 }
 
 function Start-WebProcess {
-  $p = Start-Process -FilePath $py -ArgumentList '-m', 'vibqa', 'serve', '--port', "$port" `
+  $workerTask = Get-ScheduledTask -TaskName 'viblivion-qa-worker' -ErrorAction SilentlyContinue
+  $argsList = @('-m', 'vibqa', 'serve', '--port', "$port")
+  if (-not $WithWorker -and $workerTask) {
+    $argsList += '--no-worker'
+  }
+  $p = Start-Process -FilePath $py -ArgumentList $argsList `
     -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput $logOut -RedirectStandardError $logErr
   $sp = 0
   for ($i = 0; $i -lt 20; $i++) {

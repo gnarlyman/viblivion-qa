@@ -46,11 +46,15 @@ def test_web_api_endpoints(tmp_path: Path) -> None:
 
     from vibqa.scenarios import load_scenario_index
 
-    expected_total = len(load_scenario_index(DEFAULT_REPO_ROOT / "scenarios"))
-    assert expected_total >= 51
+    index_entries = load_scenario_index(DEFAULT_REPO_ROOT / "scenarios")
+    expected_total = len(index_entries)
+    expected_confirmed = sum(1 for e in index_entries if e.get("status", "confirmed") == "confirmed")
+    expected_unconfirmed = sum(1 for e in index_entries if e.get("status") == "unconfirmed")
+    assert expected_confirmed >= 51
 
     ov = client.get("/api/overview").json()
-    assert ov["confirmed_total"] == expected_total
+    assert ov["confirmed_total"] == expected_confirmed
+    assert ov["scenario_counts"].get("unconfirmed", 0) == expected_unconfirmed
     assert ov["worker"]["online"] is True
 
     sc = client.get("/api/scenarios").json()
@@ -495,3 +499,404 @@ def test_job_settings_validation_and_ui_controls(tmp_path: Path) -> None:
     assert "live-lock60" in live_js and "live-shim" in live_js and "live-ini-text" in live_js
     assert "cmp-lock60" in cmp_js and "cmp-shim" in cmp_js and "cmp-unrun-lock60" in cmp_js
     assert ".toggle-pill" in css and ".ini-override-panel" in css
+
+
+def test_same_engine_compare_recompute_and_builds_compare_api(tmp_path: Path) -> None:
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+    db = app.state.db
+
+    r_bid = db.create_build(engine_kind="retail", label="retail-1.2.0416")
+    v_a_bid = db.create_build(engine_kind="viblivion", label="build-a", branch="main")
+    v_b_bid = db.create_build(engine_kind="viblivion", label="build-b", branch="pr-10")
+
+    r_look = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name="s_look_around")
+    r_look2 = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name="s_look_around")
+    v_a_look = db.create_run(build_id=v_a_bid, engine_kind="viblivion", scenario_name="s_look_around")
+    v_b_look = db.create_run(build_id=v_b_bid, engine_kind="viblivion", scenario_name="s_look_around")
+    v_a_walk = db.create_run(build_id=v_a_bid, engine_kind="viblivion", scenario_name="s_walk")
+    v_b_walk = db.create_run(build_id=v_b_bid, engine_kind="viblivion", scenario_name="s_walk")
+    v_a_fight = db.create_run(build_id=v_a_bid, engine_kind="viblivion", scenario_name="s_fight")
+    v_b_fight = db.create_run(build_id=v_b_bid, engine_kind="viblivion", scenario_name="s_fight")
+
+    for rid, px in (
+        (r_look, 20),
+        (r_look2, 20),
+        (v_a_look, 25),
+        (v_b_look, 130),
+        (v_a_walk, 60),
+        (v_b_walk, 60),
+    ):
+        shot_p = cfg.artifacts_dir / f"shot_{rid}_f805.png"
+        sha, w, h = save_opaque_png(np.full((32, 32, 3), px, dtype=np.uint8), shot_p)
+        db.add_artifact(
+            run_id=rid,
+            kind="shot_png",
+            frame=805,
+            rel_path=str(shot_p.relative_to(cfg.artifacts_root)),
+            sha256=sha,
+            width=w,
+            height=h,
+        )
+
+    # Seed a save_ess on v_a_look (qa_shop1) and v_b_look (qa_shop2) + r_look (qa_shop1)
+    ess_src = cfg.sandbox_config_dir / "Saves" / "weye.ess"
+    ess_a = cfg.artifacts_dir / "v_a_look_qa_shop1.ess"
+    ess_b = cfg.artifacts_dir / "v_b_look_qa_shop2.ess"
+    shutil.copy2(ess_src, ess_a)
+    shutil.copy2(ess_src, ess_b)
+    db.add_artifact(
+        run_id=v_a_look,
+        kind="save_ess",
+        frame=900,
+        rel_path=str(ess_a.relative_to(cfg.artifacts_root)),
+        sha256="ess_a_sha",
+        meta={"checkpoint": "qa_shop1"},
+    )
+    db.add_artifact(
+        run_id=v_b_look,
+        kind="save_ess",
+        frame=950,
+        rel_path=str(ess_b.relative_to(cfg.artifacts_root)),
+        sha256="ess_b_sha",
+        meta={"checkpoint": "qa_shop2"},
+    )
+    db.add_artifact(
+        run_id=r_look,
+        kind="save_ess",
+        frame=900,
+        rel_path=str(ess_a.relative_to(cfg.artifacts_root)),
+        sha256="ess_r_sha",
+        meta={"checkpoint": "qa_shop1"},
+    )
+
+    db.finish_run(r_look, status="ok", frames_run=1728, premise_ok=True, host_clean=True)
+    db.finish_run(r_look2, status="ok", frames_run=1728, premise_ok=True, host_clean=True)
+    db.finish_run(
+        v_a_look,
+        status="ok",
+        frames_run=1728,
+        premise_ok=True,
+        host_clean=True,
+        summary={"harness_mode": "shim", "shim_fps": 60},
+    )
+    db.finish_run(
+        v_b_look,
+        status="ok",
+        frames_run=1728,
+        premise_ok=True,
+        host_clean=True,
+        summary={"harness_mode": "shim", "shim_fps": 60},
+    )
+    db.finish_run(
+        v_a_walk,
+        status="ok",
+        frames_run=900,
+        premise_ok=True,
+        host_clean=True,
+        summary={"harness_mode": "shim", "shim_fps": 60},
+    )
+    db.finish_run(
+        v_b_walk,
+        status="ok",
+        frames_run=900,
+        premise_ok=True,
+        host_clean=True,
+        summary={"harness_mode": "shim", "shim_fps": 60},
+    )
+    db.finish_run(
+        v_a_fight,
+        status="failed",
+        exit_code=-1,
+        frames_run=50,
+        summary={"harness_mode": "shim", "shim_fps": 60},
+    )
+    db.finish_run(
+        v_b_fight,
+        status="ok",
+        frames_run=900,
+        premise_ok=True,
+        host_clean=True,
+        summary={"harness_mode": "shim", "shim_fps": 60},
+    )
+
+    # Seed Retail comparisons for s_look_around on Build A and Build B
+    db.upsert_comparison_summary(
+        baseline_run_id=r_look,
+        candidate_run_id=v_a_look,
+        scenario_name="s_look_around",
+        scorecard={
+            "headline_pct": 89.0,
+            "verdict_label": "PARTIAL_MATCH",
+            "hard_gate_failed": False,
+            "tracks": {
+                "visual": {"pct": 84.0},
+                "state_memory": {"pct": 94.0},
+                "audio_config": {"pct": 100.0},
+                "stability_rhi": {"pct": 100.0},
+            },
+        },
+    )
+    db.upsert_comparison_summary(
+        baseline_run_id=r_look2,
+        candidate_run_id=v_b_look,
+        scenario_name="s_look_around",
+        scorecard={
+            "headline_pct": 94.5,
+            "verdict_label": "NEAR_MATCH",
+            "hard_gate_failed": False,
+            "tracks": {
+                "visual": {"pct": 92.0},
+                "state_memory": {"pct": 97.0},
+                "audio_config": {"pct": 100.0},
+                "stability_rhi": {"pct": 100.0},
+            },
+        },
+    )
+
+    # GET /api/builds/compare before direct diff runs:
+    # cached=False, UNDIFFED for walk, CRASH_FIXED for fight
+    assert (
+        client.get(
+            f"/api/builds/compare?baseline_build_id=9999&candidate_build_id={v_b_bid}"
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            f"/api/builds/compare?baseline_build_id={r_bid}&candidate_build_id={v_b_bid}"
+        ).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            f"/api/builds/compare?baseline_build_id={v_a_bid}"
+            f"&candidate_build_id={v_b_bid}&scenarios=no_such"
+        ).status_code
+        == 404
+    )
+
+    bc_pre = client.get(
+        f"/api/builds/compare?baseline_build_id={v_a_bid}"
+        f"&candidate_build_id={v_b_bid}&scenarios=s_look_around,s_walk,s_fight"
+    )
+    assert bc_pre.status_code == 200
+    pre_rows = {r["scenario_name"]: r for r in bc_pre.json()["scenarios"]}
+    assert pre_rows["s_look_around"]["direct_compare_cached"] is False
+    assert pre_rows["s_look_around"]["status"] == "UNDIFFED"
+    assert pre_rows["s_look_around"]["retail_delta"]["headline_delta_pp"] == 5.5
+    assert pre_rows["s_walk"]["status"] == "UNDIFFED"
+    assert pre_rows["s_fight"]["status"] == "CRASH_FIXED"
+
+    # Same-engine GET /api/compare succeeds, writes diff PNG + cache,
+    # uses missing_in_candidate/baseline, and writes ZERO DB ledger rows
+    cmp_same = client.get(f"/api/compare?baseline_run_id={v_a_look}&candidate_run_id={v_b_look}")
+    assert cmp_same.status_code == 200
+    same_body = cmp_same.json()
+    assert same_body["is_cross_engine"] is False
+    assert same_body["baseline_run"]["id"] == v_a_look
+    assert same_body["candidate_run"]["id"] == v_b_look
+    same_saves = {s["checkpoint"]: s["reason"] for s in same_body["save_comparisons"]}
+    assert same_saves == {"qa_shop1": "missing_in_candidate", "qa_shop2": "missing_in_baseline"}
+    diff_dir = cfg.artifacts_dir / f"cmp_{v_a_look}_{v_b_look}"
+    assert (diff_dir / "diff_f00805.png").is_file()
+    assert (diff_dir / "compare_report_cache.json").is_file()
+
+    # Cross-engine missing save still uses missing_in_viblivion / missing_in_retail
+    cmp_cross = client.get(f"/api/compare?baseline_run_id={r_look}&candidate_run_id={v_b_look}")
+    assert cmp_cross.status_code == 200
+    assert cmp_cross.json()["is_cross_engine"] is True
+    cross_saves = {s["checkpoint"]: s["reason"] for s in cmp_cross.json()["save_comparisons"]}
+    assert cross_saves == {"qa_shop1": "missing_in_viblivion", "qa_shop2": "missing_in_retail"}
+
+    # Kept-strict 422 cases on both /api/compare and /recompute
+    for bad_base, bad_cand in (
+        (v_a_look, v_a_look),  # same run ID
+        (v_a_walk, v_b_look),  # cross-scenario same-engine
+        (v_a_look, r_look),  # viblivion left vs retail right
+        (r_look, r_look2),  # retail vs retail
+    ):
+        assert (
+            client.get(
+                f"/api/compare?baseline_run_id={bad_base}&candidate_run_id={bad_cand}"
+            ).status_code
+            == 422
+        )
+        assert (
+            client.post(f"/api/comparisons/{bad_base}/{bad_cand}/recompute").status_code == 422
+        )
+
+    # Same-engine POST /recompute returns 200 with is_cross_engine=False
+    # and does NOT persist to comparison_summaries / run_observations
+    rec_same = client.post(f"/api/comparisons/{v_a_look}/{v_b_look}/recompute")
+    assert rec_same.status_code == 200
+    assert rec_same.json()["is_cross_engine"] is False
+    assert db.get_comparison_summary(v_a_look, v_b_look) is None
+    with db.connect() as conn:
+        obs_same_cnt = conn.execute(
+            "SELECT COUNT(*) FROM run_observations WHERE baseline_run_id = ? AND run_id = ?",
+            (v_a_look, v_b_look),
+        ).fetchone()[0]
+    assert obs_same_cnt == 0
+
+    # GET /api/builds/compare now sees direct cached scorecard + IMPROVED_VS_RETAIL for s_look_around
+    bc_post = client.get(
+        f"/api/builds/compare?baseline_build_id={v_a_bid}"
+        f"&candidate_build_id={v_b_bid}&scenarios=s_look_around,s_walk,s_fight"
+    )
+    assert bc_post.status_code == 200
+    post_body = bc_post.json()
+    post_rows = {r["scenario_name"]: r for r in post_body["scenarios"]}
+    look_row = post_rows["s_look_around"]
+    assert look_row["direct_compare_cached"] is True
+    assert look_row["direct_diff_dir"] == str(diff_dir)
+    assert look_row["direct_scorecard"] is not None
+    assert look_row["status"] == "IMPROVED_VS_RETAIL"
+    assert look_row["retail_delta"]["verdict_change"] == "PARTIAL_MATCH -> NEAR_MATCH"
+    assert post_body["counts"]["IMPROVED_VS_RETAIL"] == 1
+    assert post_body["counts"]["UNDIFFED"] == 1
+    assert post_body["counts"]["CRASH_FIXED"] == 1
+
+    # Cross-engine POST /recompute STILL persists observations + comparison_summaries
+    rec_cross = client.post(f"/api/comparisons/{r_look}/{v_b_look}/recompute")
+    assert rec_cross.status_code == 200
+    assert rec_cross.json()["is_cross_engine"] is True
+    assert db.get_comparison_summary(r_look, v_b_look) is not None
+
+
+def test_weather_sync_oracle_freshness_last_thumb_and_register_build(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import struct
+
+    import vibqa.config as cfg_mod
+    from vibqa.config import load_config, write_default_config
+    from vibqa.sandbox import compute_retail_oracle_fingerprint, is_retail_oracle_stale
+
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+    db = app.state.db
+
+    base_fp = compute_retail_oracle_fingerprint(cfg.sandbox_config_dir)
+    ws_fp = compute_retail_oracle_fingerprint(cfg.sandbox_config_dir, weather_sync=True)
+    assert is_retail_oracle_stale(ws_fp, base_fp) is False
+    assert is_retail_oracle_stale({**base_fp, "version": 1}, base_fp) is True
+
+    r_bid = db.create_build(engine_kind="retail", label="retail-1.2.0416")
+    v_bid = db.create_build(engine_kind="viblivion", label="release-v0.0.3", branch="v0.0.3")
+    r_run = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name="s_look_around")
+    v_run = db.create_run(build_id=v_bid, engine_kind="viblivion", scenario_name="s_look_around")
+
+    arr1 = np.zeros((16, 16, 3), dtype=np.uint8)
+    arr2 = np.full((16, 16, 3), 200, dtype=np.uint8)
+    sha1, w1, h1 = save_opaque_png(arr1, cfg.artifacts_dir / "f800.png")
+    sha2, w2, h2 = save_opaque_png(arr2, cfg.artifacts_dir / "f1200.png")
+    for rid in (r_run, v_run):
+        db.add_artifact(
+            run_id=rid,
+            kind="shot_png",
+            frame=800,
+            rel_path="artifacts/f800.png",
+            sha256=sha1,
+            width=w1,
+            height=h1,
+        )
+        db.add_artifact(
+            run_id=rid,
+            kind="shot_png",
+            frame=1200,
+            rel_path="artifacts/f1200.png",
+            sha256=sha2,
+            width=w2,
+            height=h2,
+        )
+    db.finish_run(
+        r_run, status="ok", frames_run=1728, summary={"oracle_fingerprint": ws_fp, "weather_sync": True}
+    )
+    db.finish_run(v_run, status="ok", frames_run=1728, summary={"weather_sync": True})
+
+    cmps = client.get("/api/comparisons").json()["comparisons"]
+    assert len(cmps) == 1
+    assert cmps[0]["retail_oracle_stale"] is False
+    assert cmps[0]["thumb_sha"] == sha2
+    assert cmps[0]["viblivion_run"]["weather_sync"] is True
+
+    scs = client.get("/api/scenarios?q=s_look_around").json()["scenarios"]
+    assert scs[0]["retail_oracle_stale"] is False
+
+    # Job options: weather_sync, force_high_va, guard_heap, gpu_profile
+    j_ok = client.post(
+        "/api/jobs",
+        json={
+            "kind": "scenario_ab_test",
+            "payload": {
+                "scenario": "s_look_around",
+                "weather_sync": True,
+                "force_high_va": True,
+                "guard_heap": 1,
+                "gpu_profile": "amd_d32fs8",
+            },
+        },
+    )
+    assert j_ok.status_code == 200
+    saved_payload = client.get("/api/jobs").json()["jobs"][0]["payload"]
+    assert saved_payload["weather_sync"] is True
+    assert saved_payload["force_high_va"] is True
+    assert saved_payload["guard_heap"] == 1
+    assert saved_payload["gpu_profile"] == "amd_d32fs8"
+
+    assert (
+        client.post(
+            "/api/jobs",
+            json={"kind": "viblivion_run", "payload": {"scenario": "s_look_around", "guard_heap": 9}},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/jobs",
+            json={"kind": "viblivion_run", "payload": {"scenario": "s_look_around", "gpu_profile": "bogus"}},
+        ).status_code
+        == 422
+    )
+
+    # POST /api/builds/register with minimal synthetic x64 PE stub
+    pe_dir = tmp_path / "local_vib"
+    pe_dir.mkdir()
+    pe_exe = pe_dir / "Oblivion64.exe"
+    dos = bytearray(0x80)
+    dos[0:2] = b"MZ"
+    struct.pack_into("<I", dos, 0x3C, 0x80)
+    pe_hdr = b"PE\x00\x00" + struct.pack("<HHIIIHH", 0x8664, 0, 0, 0, 0, 0xF0, 0x22)
+    opt_hdr = struct.pack("<H", 0x20B) + bytes(0xEE)
+    pe_exe.write_bytes(bytes(dos) + pe_hdr + opt_hdr)
+    (pe_dir / "SDL2.dll").write_bytes(b"MZ")
+
+    reg_missing = client.post("/api/builds/register", json={"exe_path": str(pe_dir / "missing.exe")})
+    assert reg_missing.status_code == 404
+
+    reg_ok = client.post(
+        "/api/builds/register", json={"exe_path": str(pe_exe), "label": "my-local-x64"}
+    )
+    assert reg_ok.status_code == 200
+    assert reg_ok.json()["label"] == "my-local-x64"
+
+    # Config portability without config.toml
+    clean_ws = tmp_path / "fresh_ws"
+    clean_ws.mkdir()
+    (clean_ws / "config.example.toml").write_text(
+        'artifacts_root = "Z:\\\\NonExistent"\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(cfg_mod, "DEFAULT_REPO_ROOT", clean_ws)
+    monkeypatch.delenv("VIBQA_CONFIG", raising=False)
+    monkeypatch.setenv("VIBQA_HOME", str(clean_ws / "home"))
+    monkeypatch.chdir(clean_ws)
+    loaded = load_config()
+    assert loaded.artifacts_root == (clean_ws / "home").resolve()
+    out_cfg = clean_ws / "config.toml"
+    write_default_config(out_cfg)
+    assert out_cfg.is_file()
+
+

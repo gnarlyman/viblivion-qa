@@ -1,25 +1,121 @@
-"""Configuration loading and path helpers for viblivion-qa."""
+"""Configuration loading, Oblivion install auto-detection, and path helpers for viblivion-qa."""
 
 from __future__ import annotations
 
 import os
+import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+if os.name == "nt":
+    import winreg
+else:
+    winreg = None  # type: ignore[assignment]
+
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+_COMMON_OBLIVION_DIRS: tuple[Path, ...] = (
+    Path(r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion"),
+    Path(r"C:\Program Files\Steam\steamapps\common\Oblivion"),
+    Path(r"C:\GOG Games\Oblivion"),
+    Path(r"C:\Program Files (x86)\GOG Galaxy\Games\Oblivion"),
+    Path(r"D:\SteamLibrary\steamapps\common\Oblivion"),
+    Path(r"E:\SteamLibrary\steamapps\common\Oblivion"),
+)
+
+
+def _is_valid_oblivion_dir(path: Path) -> bool:
+    return (path / "Data" / "Oblivion.esm").is_file() or (path / "Oblivion.exe").is_file()
+
+
+def _read_reg_str(root: int, subkey: str, value_name: str) -> str:
+    if winreg is None:
+        return ""
+    try:
+        with winreg.OpenKey(root, subkey) as key:
+            val, _ = winreg.QueryValueEx(key, value_name)
+            return str(val).strip() if val else ""
+    except OSError:
+        return ""
+
+
+def detect_oblivion_game_dir() -> Path:
+    """Auto-detect an installed 2006 Oblivion directory on Windows (Registry, Steam VDF, GOG)."""
+    env_dir = os.environ.get("OBLIVION_DIR", "").strip()
+    if env_dir:
+        cand = Path(env_dir)
+        if _is_valid_oblivion_dir(cand):
+            return cand
+
+    if winreg is not None:
+        reg_probes = (
+            (
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\WOW6432Node\Bethesda Softworks\Oblivion",
+                "Installed Path",
+            ),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Bethesda Softworks\Oblivion", "Installed Path"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\GOG.com\Games\1458058109", "path"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\GOG.com\Games\1458058109", "path"),
+        )
+        for hkey, sub, val_name in reg_probes:
+            raw = _read_reg_str(hkey, sub, val_name)
+            if raw:
+                cand = Path(raw.rstrip("\\/"))
+                if _is_valid_oblivion_dir(cand):
+                    return cand
+
+        steam_root_raw = _read_reg_str(
+            winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"
+        ) or _read_reg_str(
+            winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"
+        )
+        if steam_root_raw:
+            steam_root = Path(steam_root_raw)
+            direct = steam_root / "steamapps" / "common" / "Oblivion"
+            if _is_valid_oblivion_dir(direct):
+                return direct
+            vdf = steam_root / "steamapps" / "libraryfolders.vdf"
+            if vdf.is_file():
+                try:
+                    txt = vdf.read_text(encoding="utf-8", errors="replace")
+                    for m in re.finditer(r'"path"\s+"([^"]+)"', txt):
+                        lib = Path(m.group(1).replace("\\\\", "\\"))
+                        cand = lib / "steamapps" / "common" / "Oblivion"
+                        if _is_valid_oblivion_dir(cand):
+                            return cand
+                except OSError:
+                    pass
+
+    for cand in _COMMON_OBLIVION_DIRS:
+        if _is_valid_oblivion_dir(cand):
+            return cand
+
+    return _COMMON_OBLIVION_DIRS[0]
+
+
+def _resolve_cfg_path(raw_val: object, base_dir: Path) -> Path:
+    p = Path(str(raw_val))
+    if not p.is_absolute():
+        return (base_dir / p).resolve()
+    return p
+
+
+def _toml_escape(path_or_str: Path | str) -> str:
+    return str(path_or_str).replace("\\", "\\\\")
 
 
 @dataclass(slots=True)
 class AppConfig:
     repo_root: Path
     viblivion_repo: Path
-    oblivion_host_repo: Path
     game_dir: Path
     retail_exe: Path
     standins_dir: Path
     artifacts_root: Path
-    web_host: str = "0.0.0.0"
+    oblivion_host_repo: Path = field(default_factory=lambda: DEFAULT_REPO_ROOT / "scenarios")
+    web_host: str = "127.0.0.1"
     web_port: int = 8770
 
     @property
@@ -85,7 +181,8 @@ class AppConfig:
             p.mkdir(parents=True, exist_ok=True)
 
 
-def _find_config_file(config_path: str | Path | None = None) -> Path | None:
+def find_config_file(config_path: str | Path | None = None) -> Path | None:
+    """Locate an explicit or local config.toml (never falling back to config.example.toml)."""
     if config_path is not None:
         p = Path(config_path)
         return p if p.is_file() else None
@@ -95,46 +192,93 @@ def _find_config_file(config_path: str | Path | None = None) -> Path | None:
         if p.is_file():
             return p
     for base in (Path.cwd(), DEFAULT_REPO_ROOT):
-        for name in ("config.toml", "config.example.toml"):
-            p = base / name
-            if p.is_file():
-                return p
+        p = base / "config.toml"
+        if p.is_file():
+            return p
     return None
 
 
+def write_default_config(target_path: Path | None = None) -> Path:
+    """Generate a local git-ignored config.toml with auto-detected Oblivion paths if missing."""
+    dest = Path(target_path) if target_path is not None else (DEFAULT_REPO_ROOT / "config.toml")
+    if dest.is_file():
+        return dest
+    game_dir = detect_oblivion_game_dir()
+    unpacked_cand = game_dir / "Oblivion.unpacked.exe"
+    retail_exe = unpacked_cand if unpacked_cand.is_file() else (game_dir / "Oblivion.exe")
+    content = (
+        "# Local machine configuration (auto-generated by `vibqa init`, git-ignored).\n"
+        f'game_dir = "{_toml_escape(game_dir)}"\n'
+        f'retail_exe = "{_toml_escape(retail_exe)}"\n'
+        'viblivion_repo = "..\\\\viblivion"\n'
+        'artifacts_root = ".\\\\var"\n'
+        'standins_dir = ".\\\\tools\\\\retail_standins\\\\out"\n'
+        "\n"
+        'web_host = "127.0.0.1"\n'
+        "web_port = 8770\n"
+    )
+    dest.write_text(content, encoding="utf-8")
+    return dest
+
+
 def load_config(config_path: str | Path | None = None) -> AppConfig:
-    """Load configuration from config.toml (or fallback) with VIBQA_HOME override."""
-    cfg_file = _find_config_file(config_path)
+    """Load configuration from config.toml (or portable auto-detected defaults) with VIBQA_HOME override."""
+    cfg_file = find_config_file(config_path)
     raw: dict[str, object] = {}
+    base_dir = DEFAULT_REPO_ROOT
     if cfg_file is not None:
+        base_dir = cfg_file.resolve().parent
         with cfg_file.open("rb") as fh:
             raw = tomllib.load(fh)
 
-    repo_root = Path(str(raw.get("repo_root", DEFAULT_REPO_ROOT))).resolve()
+    repo_root = (
+        _resolve_cfg_path(raw["repo_root"], base_dir)
+        if "repo_root" in raw
+        else DEFAULT_REPO_ROOT
+    )
     artifacts_override = os.environ.get("VIBQA_HOME")
-    artifacts_root = Path(
-        artifacts_override if artifacts_override else str(raw.get("artifacts_root", r"E:\ViblivionQA"))
+    if artifacts_override:
+        artifacts_root = Path(artifacts_override)
+    elif "artifacts_root" in raw:
+        artifacts_root = _resolve_cfg_path(raw["artifacts_root"], base_dir)
+    else:
+        artifacts_root = repo_root / "var"
+
+    game_dir = (
+        _resolve_cfg_path(raw["game_dir"], base_dir)
+        if "game_dir" in raw
+        else detect_oblivion_game_dir()
+    )
+    if "retail_exe" in raw:
+        retail_exe = _resolve_cfg_path(raw["retail_exe"], base_dir)
+    else:
+        unpacked = game_dir / "Oblivion.unpacked.exe"
+        retail_exe = unpacked if unpacked.is_file() else (game_dir / "Oblivion.exe")
+
+    viblivion_repo = (
+        _resolve_cfg_path(raw["viblivion_repo"], base_dir)
+        if "viblivion_repo" in raw
+        else (repo_root.parent / "viblivion")
+    )
+    standins_dir = (
+        _resolve_cfg_path(raw["standins_dir"], base_dir)
+        if "standins_dir" in raw
+        else (repo_root / "tools" / "retail_standins" / "out")
+    )
+    oblivion_host_repo = (
+        _resolve_cfg_path(raw["oblivion_host_repo"], base_dir)
+        if "oblivion_host_repo" in raw
+        else (repo_root / "scenarios")
     )
 
     return AppConfig(
         repo_root=repo_root,
-        viblivion_repo=Path(str(raw.get("viblivion_repo", r"C:\Users\mschon\repos\viblivion"))),
-        oblivion_host_repo=Path(str(raw.get("oblivion_host_repo", r"C:\Users\mschon\repos\oblivion-host"))),
-        game_dir=Path(
-            str(raw.get("game_dir", r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion"))
-        ),
-        retail_exe=Path(
-            str(
-                raw.get(
-                    "retail_exe",
-                    r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion\Oblivion.exe",
-                )
-            )
-        ),
-        standins_dir=Path(
-            str(raw.get("standins_dir", r"C:\Users\mschon\repos\oblivion-host\tools\standins\out"))
-        ),
+        viblivion_repo=viblivion_repo,
+        oblivion_host_repo=oblivion_host_repo,
+        game_dir=game_dir,
+        retail_exe=retail_exe,
+        standins_dir=standins_dir,
         artifacts_root=artifacts_root,
-        web_host=str(raw.get("web_host", "0.0.0.0")),
+        web_host=str(raw.get("web_host", "127.0.0.1")),
         web_port=int(raw.get("web_port", 8770)),
     )

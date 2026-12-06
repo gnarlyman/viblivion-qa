@@ -83,8 +83,13 @@ def resolve_visual_exemptions(
         if fr is not None and int(fr) != int(frame):
             continue
         profiles = item.get("applies_profiles")
-        if profiles and profile not in profiles:
-            continue
+        if profiles:
+            profile_matches = (profile in profiles) or (
+                profile.startswith("shim_")
+                and ("60hz_parity" in profiles or "shim_60hz" in profiles)
+            )
+            if not profile_matches:
+                continue
         ref_sz_raw = item.get("ref_size") or [640, 480]
         ref_sz = (int(ref_sz_raw[0]), int(ref_sz_raw[1]))
         x, y, w, h = _scale_rect(item.get("rect") or {}, ref_sz, (width, height))

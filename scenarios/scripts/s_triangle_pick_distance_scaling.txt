@@ -1,0 +1,257 @@
+# s_triangle_pick_distance_scaling: Regression test for new-coke/viblivion PR #34 (NiCollisionTraversals triangle pick hit-distance scaling without extra * kWorld.m_fScale): first-person (R 0x13) in god mode with pinned Clear weather and noon GameHour, stopquest Tutorials, coc WarehouseAI, spawn overlapping scaled Chest (000086C1 -> FF0008FD, SetScale 2.0, Iron Dagger 00019171) in front of Test Sack (0002903D -> FF0008FE, SetScale 0.6, Iron Cuirass 0001C6D1) along +Y eye ray with Disable/Enable Havok rebuild to verify ViewCaster/PickDistance selects the front Chest and transfers Iron Dagger instead of the back Test Sack; then open PersuasionMenu on TestDenyiir (000281b2) and exercise Rotate + 4-wedge clicks + Done + Goodbye via InterfaceManager::PickMenus back to mode=1 with GetDisposition probe.
+# shot: baseline_weye @780
+# shot: crosshair_overlapping_containers @3608
+# shot: container_menu_opened @3672
+# shot: persuasion_wheel_ready @4638
+# shot: persuasion_after_wedges @4998
+# shot: after_persuasion_exit @5175
+# shot: end_triangle_pick_scaling @5380
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+836 text tgm
+860 key_down 0x1C
+863 key_up 0x1C
+875 text fw 00038EEE 1
+913 key_down 0x1C
+916 key_up 0x1C
+928 text set gamehour to 12
+976 key_down 0x1C
+979 key_up 0x1C
+991 text stopquest Tutorials
+1041 key_down 0x1C
+1044 key_up 0x1C
+1056 text player.setcrimegold 0
+1110 key_down 0x1C
+1113 key_up 0x1C
+1125 text player.setav speechcraft 50
+1191 key_down 0x1C
+1194 key_up 0x1C
+1206 text player.additem 0000000f 500
+1272 key_down 0x1C
+1275 key_up 0x1C
+1287 text coc WarehouseAI
+1329 key_down 0x1C
+1332 key_up 0x1C
+1752 key_down 0x29
+1756 key_up 0x29
+1780 text fw 00038EEE 1
+1818 key_down 0x1C
+1821 key_up 0x1C
+1833 text set gamehour to 12
+1881 key_down 0x1C
+1884 key_up 0x1C
+1896 text player.SetPos X 2155
+1948 key_down 0x1C
+1951 key_up 0x1C
+1963 text player.SetPos Y 2120
+2015 key_down 0x1C
+2018 key_up 0x1C
+2030 text player.SetPos Z 6995.53
+2088 key_down 0x1C
+2091 key_up 0x1C
+2103 text player.SetAngle Z 0
+2153 key_down 0x1C
+2156 key_up 0x1C
+2168 text player.SetAngle X 0
+2218 key_down 0x1C
+2221 key_up 0x1C
+2233 text player.placeatme 000086C1 1 80 0
+2309 key_down 0x1C
+2312 key_up 0x1C
+2324 text player.placeatme 0002903D 1 120 0
+2402 key_down 0x1C
+2405 key_up 0x1C
+2417 key_down 0x29
+2421 key_up 0x29
+2439 key_down 0x29
+2443 key_up 0x29
+2467 text prid FF0008FD
+2505 key_down 0x1C
+2508 key_up 0x1C
+2520 text SetPos X 2155
+2558 key_down 0x1C
+2561 key_up 0x1C
+2573 text SetPos Y 2200
+2611 key_down 0x1C
+2614 key_up 0x1C
+2626 text SetPos Z 7105
+2664 key_down 0x1C
+2667 key_up 0x1C
+2679 text SetScale 2.0
+2715 key_down 0x1C
+2718 key_up 0x1C
+2730 text AddItem 00019171 1
+2778 key_down 0x1C
+2781 key_up 0x1C
+2793 text Disable
+2819 key_down 0x1C
+2822 key_up 0x1C
+2834 text prid FF0008FE
+2872 key_down 0x1C
+2875 key_up 0x1C
+2887 text SetPos X 2155
+2925 key_down 0x1C
+2928 key_up 0x1C
+2940 text SetPos Y 2240
+2978 key_down 0x1C
+2981 key_up 0x1C
+2993 text SetPos Z 7105
+3031 key_down 0x1C
+3034 key_up 0x1C
+3046 text SetScale 0.6
+3082 key_down 0x1C
+3085 key_up 0x1C
+3097 text AddItem 0001C6D1 1
+3145 key_down 0x1C
+3148 key_up 0x1C
+3160 text Disable
+3186 key_down 0x1C
+3189 key_up 0x1C
+3201 key_down 0x29
+3205 key_up 0x29
+3217 key_down 0x29
+3221 key_up 0x29
+3245 text prid FF0008FD
+3283 key_down 0x1C
+3286 key_up 0x1C
+3298 text Enable
+3322 key_down 0x1C
+3325 key_up 0x1C
+3337 text prid FF0008FE
+3375 key_down 0x1C
+3378 key_up 0x1C
+3390 text Enable
+3414 key_down 0x1C
+3417 key_up 0x1C
+3429 text player.SetAngle X 0
+3479 key_down 0x1C
+3482 key_up 0x1C
+3494 text player.SetAngle Z 0
+3544 key_down 0x1C
+3547 key_up 0x1C
+3559 key_down 0x29
+3563 key_up 0x29
+3618 key_down 0x39
+3622 key_up 0x39
+3682 mouse_move -400 400
+3685 mouse_move -400 400
+3688 mouse_move -400 400
+3694 mouse_move 130 -385
+3704 mouse_button 0 down
+3708 mouse_button 0 up
+3738 key_down 0x0F
+3742 key_up 0x0F
+3772 key_down 0x29
+3776 key_up 0x29
+3800 text player.GetItemCount 00019171
+3868 key_down 0x1C
+3871 key_up 0x1C
+3883 text player.GetItemCount 0001C6D1
+3951 key_down 0x1C
+3954 key_up 0x1C
+3966 text prid 000281b2
+4004 key_down 0x1C
+4007 key_up 0x1C
+4019 text SetRestrained 1
+4061 key_down 0x1C
+4064 key_up 0x1C
+4076 text GetDisposition player
+4130 key_down 0x1C
+4133 key_up 0x1C
+4145 text player.moveto 000281b2 0 -55 0
+4217 key_down 0x1C
+4220 key_up 0x1C
+4235 key_down 0x29
+4239 key_up 0x29
+4263 text fw 00038EEE 1
+4301 key_down 0x1C
+4304 key_up 0x1C
+4316 key_down 0x29
+4320 key_up 0x29
+4335 face 000281b2
+4355 key_down 0x39
+4359 key_up 0x39
+4448 mouse_button 0 down
+4452 mouse_button 0 up
+4503 mouse_move -400 400
+4506 mouse_move -400 400
+4509 mouse_move -400 400
+4515 mouse_move 70 -34
+4525 mouse_button 0 down
+4529 mouse_button 0 up
+4570 mouse_move -400 400
+4573 mouse_move -400 400
+4576 mouse_move -400 400
+4582 mouse_move 54 -216
+4592 mouse_button 0 down
+4596 mouse_button 0 up
+4638 mouse_move -400 400
+4641 mouse_move -400 400
+4644 mouse_move -400 400
+4650 mouse_move 156 -240
+4660 mouse_button 0 down
+4664 mouse_button 0 up
+4690 mouse_move -400 400
+4693 mouse_move -400 400
+4696 mouse_move -400 400
+4702 mouse_move 106 -400
+4738 mouse_move -400 400
+4741 mouse_move -400 400
+4744 mouse_move -400 400
+4750 mouse_move 106 -400
+4760 mouse_button 0 down
+4764 mouse_button 0 up
+4800 mouse_move -400 400
+4803 mouse_move -400 400
+4806 mouse_move -400 400
+4812 mouse_move 142 -366
+4822 mouse_button 0 down
+4826 mouse_button 0 up
+4862 mouse_move -400 400
+4865 mouse_move -400 400
+4868 mouse_move -400 400
+4874 mouse_move 106 -328
+4884 mouse_button 0 down
+4888 mouse_button 0 up
+4924 mouse_move -400 400
+4927 mouse_move -400 400
+4930 mouse_move -400 400
+4936 mouse_move 70 -366
+4946 mouse_button 0 down
+4950 mouse_button 0 up
+5013 mouse_move -400 400
+5016 mouse_move -400 400
+5019 mouse_move -400 400
+5025 mouse_move 156 -216
+5035 mouse_button 0 down
+5039 mouse_button 0 up
+5088 mouse_move -400 400
+5091 mouse_move -400 400
+5094 mouse_move -400 400
+5100 mouse_move 298 -29
+5110 mouse_button 0 down
+5114 mouse_button 0 up
+5191 key_down 0x29
+5195 key_up 0x29
+5219 text prid 000281b2
+5257 key_down 0x1C
+5260 key_up 0x1C
+5272 text GetDisposition player
+5326 key_down 0x1C
+5329 key_up 0x1C
+5341 key_down 0x29
+5345 key_up 0x29

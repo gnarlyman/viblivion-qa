@@ -21,10 +21,13 @@ from vibqa.compare.image_diff import build_archive_sheet, compare_images
 from vibqa.compare.state_diff import (
     compare_state_tracks,
     parse_retail_state_log,
+    parse_shim_state_jsonl,
     parse_viblivion_harness_log,
     parse_viblivion_state_jsonl,
 )
 from vibqa.compare.subsystem_diff import (
+    compare_console_assertions,
+    compare_player_stats,
     compare_renderer_info,
     evaluate_stability_and_rhi,
     parse_harness_audio_and_stats,
@@ -32,7 +35,7 @@ from vibqa.compare.subsystem_diff import (
 from vibqa.config import AppConfig
 from vibqa.db import Database
 
-COMPARE_REPORT_CACHE_VERSION = 3
+COMPARE_REPORT_CACHE_VERSION = 5
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -76,6 +79,10 @@ def _load_run_state(
     harness_frame_sec: float = 1.0 / 60.0,
 ) -> list[Any]:
     by_kind = _artifact_by_kind(cfg, run)
+    if "shim_state_jsonl" in by_kind:
+        samples = parse_shim_state_jsonl(by_kind["shim_state_jsonl"])
+        if samples:
+            return samples
     if "state_jsonl" in by_kind:
         samples = parse_viblivion_state_jsonl(by_kind["state_jsonl"])
         if samples:
@@ -275,6 +282,8 @@ def get_cached_or_compare_runs(
     )
     refreshed_base = db.get_run(baseline_run_id) or base
     refreshed_cand = db.get_run(candidate_run_id) or cand
+    report["baseline_run"] = refreshed_base
+    report["candidate_run"] = refreshed_cand
     fresh_key = compute_compare_cache_key(cfg, refreshed_base, refreshed_cand)
     _write_report_cache(cache_path, fresh_key, report)
     return refresh_report_classifications(db, report), fresh_key
@@ -341,6 +350,8 @@ def compare_runs(
         "TIMING_DRIFT": 0,
         "VISUAL_REGRESSION": 0,
     }
+    hud_pixel_gate_checked_shots = 0
+    hud_pixel_gate_failed_shots = 0
     all_applied_exemptions: list[dict[str, Any]] = []
 
     def _emit_obs(
@@ -428,6 +439,10 @@ def compare_runs(
             if res.shift_compensated_match_pct is not None:
                 shift_scores.append(res.shift_compensated_match_pct)
             verdict_counts[res.frame_verdict] = verdict_counts.get(res.frame_verdict, 0) + 1
+            if res.hud_pixel_gate_passed is not None:
+                hud_pixel_gate_checked_shots += 1
+                if not res.hud_pixel_gate_passed:
+                    hud_pixel_gate_failed_shots += 1
             for ex in res.applied_exemptions:
                 all_applied_exemptions.append({"frame": fr, **ex})
 
@@ -464,6 +479,37 @@ def compare_runs(
                     "shift_best_dx": res.shift_best_dx,
                     "frame_verdict": res.frame_verdict,
                     "match_pct": round(res.comparable_visual_match_pct, 2),
+                    "color_bias_rgb": (
+                        [round(float(c), 4) for c in res.color_bias_rgb]
+                        if res.color_bias_rgb is not None
+                        else None
+                    ),
+                    "photometric_gain": (
+                        round(float(res.photometric_gain), 6)
+                        if res.photometric_gain is not None
+                        else None
+                    ),
+                    "photometric_offset": (
+                        round(float(res.photometric_offset), 4)
+                        if res.photometric_offset is not None
+                        else None
+                    ),
+                    "photometric_gamma_ratio": (
+                        round(float(res.photometric_gamma_ratio), 6)
+                        if res.photometric_gamma_ratio is not None
+                        else None
+                    ),
+                    "photometric_compensated_match_pct": (
+                        round(float(res.photometric_compensated_match_pct), 2)
+                        if res.photometric_compensated_match_pct is not None
+                        else None
+                    ),
+                    "edge_iou": round(float(res.edge_iou), 6) if res.edge_iou is not None else None,
+                    "hud_max_abs_diff": (
+                        int(res.hud_max_abs_diff) if res.hud_max_abs_diff is not None else None
+                    ),
+                    "hud_pixel_gate_passed": res.hud_pixel_gate_passed,
+                    "region_scores": res.region_scores,
                     "summary_text": summary_txt,
                 },
             )
@@ -563,6 +609,18 @@ def compare_runs(
     seed_path = seed_cand if seed_cand.is_file() else None
     save_comparisons: list[dict[str, Any]] = []
     save_discrete_failures = 0
+    env_checkpoints: list[dict[str, Any]] = []
+    any_weather_mismatch = False
+    hour_deltas: list[float] = []
+    tick_deltas: list[int] = []
+    last_ref_weather: str | None = None
+    last_cand_weather: str | None = None
+    all_skill_usage_diffs: list[dict[str, Any]] = []
+    all_skill_level_diffs: list[dict[str, Any]] = []
+    all_attribute_bonus_diffs: list[dict[str, Any]] = []
+    all_active_effect_diffs: list[dict[str, Any]] = []
+    all_world_record_payload_diffs: list[dict[str, Any]] = []
+    all_created_form_diffs: list[dict[str, Any]] = []
 
     def _cp_sort_key(k: str) -> tuple[int, int, str]:
         if k == "qa_start":
@@ -628,9 +686,113 @@ def compare_runs(
                     ),
                 },
             )
+            env_raw = scmp.get("environment_drift")
+            if isinstance(env_raw, dict):
+                wm = bool(env_raw.get("weather_mismatch"))
+                if wm:
+                    any_weather_mismatch = True
+                rw = env_raw.get("ref_weather")
+                cw = env_raw.get("cand_weather")
+                if rw is not None:
+                    last_ref_weather = str(rw)
+                if cw is not None:
+                    last_cand_weather = str(cw)
+                gh_raw = env_raw.get("game_hour_delta")
+                gh_num = (
+                    float(gh_raw)
+                    if isinstance(gh_raw, (int, float))
+                    and not isinstance(gh_raw, bool)
+                    and math.isfinite(float(gh_raw))
+                    else None
+                )
+                if gh_num is not None:
+                    hour_deltas.append(gh_num)
+                gt_raw = env_raw.get("game_ticks_delta_ms")
+                gt_num = (
+                    int(gt_raw)
+                    if isinstance(gt_raw, (int, float)) and not isinstance(gt_raw, bool)
+                    else None
+                )
+                if gt_num is not None:
+                    tick_deltas.append(gt_num)
+                env_checkpoints.append({"checkpoint": cp_name, **env_raw})
+                hour_drift = gh_num is not None and abs(gh_num) > 0.02
+                tick_drift = gt_num is not None and abs(gt_num) > 500
+                drift_count = (1 if wm else 0) + (1 if hour_drift else 0) + (1 if tick_drift else 0)
+                if drift_count > 0:
+                    drift_parts: list[str] = []
+                    if wm:
+                        drift_parts.append(f"weather {rw} vs {cw}")
+                    if hour_drift and gh_num is not None:
+                        drift_parts.append(f"GameHour delta={gh_num:+.3f}")
+                    if tick_drift and gt_num is not None:
+                        drift_parts.append(f"ticks delta={gt_num:+d}ms")
+                    _emit_obs(
+                        layer="save",
+                        metric="environment_drift",
+                        region_key=cp_name,
+                        observed_value=float(drift_count),
+                        default_threshold=0.0,
+                        detail={
+                            "checkpoint": cp_name,
+                            **env_raw,
+                            "summary_text": f"Save '{cp_name}' drift: {', '.join(drift_parts)}",
+                        },
+                    )
+
+            for diff_key, metric_name, bucket, label, emit_obs in (
+                ("skill_usage_diffs", "skill_usage_diffs", all_skill_usage_diffs, "skill usage", True),
+                ("skill_level_diffs", "skill_level_diffs", all_skill_level_diffs, "skill level", True),
+                (
+                    "attribute_bonus_diffs",
+                    "attribute_bonus_diffs",
+                    all_attribute_bonus_diffs,
+                    "attribute bonus",
+                    True,
+                ),
+                (
+                    "active_effect_diffs",
+                    "active_effect_diffs",
+                    all_active_effect_diffs,
+                    "active effect",
+                    True,
+                ),
+                (
+                    "world_record_payload_diffs",
+                    "world_record_payload_diffs",
+                    all_world_record_payload_diffs,
+                    "world record payload",
+                    False,
+                ),
+                ("created_form_diffs", "created_form_diffs", all_created_form_diffs, "created form", True),
+            ):
+                diffs_raw = scmp.get(diff_key)
+                if isinstance(diffs_raw, list) and diffs_raw:
+                    for item in diffs_raw:
+                        if isinstance(item, dict):
+                            bucket.append({"checkpoint": cp_name, **item})
+                        else:
+                            bucket.append({"checkpoint": cp_name, "value": item})
+                    if emit_obs:
+                        _emit_obs(
+                            layer="save",
+                            metric=metric_name,
+                            region_key=cp_name,
+                            observed_value=float(len(diffs_raw)),
+                            default_threshold=0.0,
+                            detail={
+                                "checkpoint": cp_name,
+                                "count": len(diffs_raw),
+                                "diffs": diffs_raw[:20],
+                                "summary_text": f"Save '{cp_name}': {len(diffs_raw)} {label} diff(s)",
+                            },
+                        )
         else:
             save_discrete_failures += 1
-            miss_side = "viblivion" if c_item is None else "Retail"
+            if is_cross_engine:
+                miss_side = "viblivion" if c_item is None else "Retail"
+            else:
+                miss_side = "candidate" if c_item is None else "baseline"
             save_comparisons.append(
                 {
                     "checkpoint": cp_name,
@@ -678,7 +840,21 @@ def compare_runs(
     renderer_cmp = compare_renderer_info(
         base_arts.get("renderer_info"), cand_arts.get("renderer_info")
     )
-    audio_cmp = parse_harness_audio_and_stats(cand_arts.get("harness_log"))
+    base_hlog = base_arts.get("harness_log")
+    cand_hlog = cand_arts.get("harness_log")
+    audio_cmp = parse_harness_audio_and_stats(
+        cand_hlog,
+        scenario_name=scenario_name,
+    )
+    if base_hlog is not None and cand_hlog is not None:
+        player_stats_diff: dict[str, Any] | None = compare_player_stats(base_hlog, cand_hlog)
+        console_assertions_diff: dict[str, Any] | None = compare_console_assertions(
+            base_hlog, cand_hlog
+        )
+    else:
+        player_stats_diff = None
+        console_assertions_diff = None
+    console_errors: list[str] = [str(e) for e in (audio_cmp.get("console_errors") or [])]
 
     if renderer_cmp["comparable"]:
         ri_matched = renderer_cmp["matched_keys"]
@@ -710,6 +886,19 @@ def compare_runs(
                     f"(created={cnt.get('created', 0)}, played={cnt.get('played', 0)}, "
                     f"music={cnt.get('music', 0)})"
                 ),
+            },
+        )
+    if console_errors:
+        _emit_obs(
+            layer="audio",
+            metric="console_errors",
+            region_key="global",
+            observed_value=float(len(console_errors)),
+            default_threshold=0.0,
+            detail={
+                "count": len(console_errors),
+                "errors": console_errors[:20],
+                "summary_text": f"{len(console_errors)} console error(s): {console_errors[0]}",
             },
         )
 
@@ -936,6 +1125,8 @@ def compare_runs(
                 "worst_pct": worst_visual_pct,
                 "shots": len(visual_scores),
                 "shift_pct": round(sum(shift_scores) / len(shift_scores), 2) if shift_scores else None,
+                "hud_pixel_gate_checked_shots": hud_pixel_gate_checked_shots,
+                "hud_pixel_gate_failed_shots": hud_pixel_gate_failed_shots,
             },
             "state_memory": {
                 "pct": state_memory_pct,
@@ -969,6 +1160,29 @@ def compare_runs(
             scorecard=scorecard,
         )
 
+    max_hour_delta = round(max(hour_deltas, key=abs), 5) if hour_deltas else None
+    max_ticks_delta_ms = max(tick_deltas, key=abs) if tick_deltas else None
+    environment_drift_summary: dict[str, Any] = {
+        "weather_mismatch": any_weather_mismatch,
+        "ref_weather": last_ref_weather,
+        "cand_weather": last_cand_weather,
+        "game_hour_delta": max_hour_delta,
+        "game_ticks_delta_ms": max_ticks_delta_ms,
+        "checkpoints": env_checkpoints,
+        "skill_usage_diff_count": len(all_skill_usage_diffs),
+        "skill_level_diff_count": len(all_skill_level_diffs),
+        "attribute_bonus_diff_count": len(all_attribute_bonus_diffs),
+        "active_effect_diff_count": len(all_active_effect_diffs),
+        "world_record_payload_diff_count": len(all_world_record_payload_diffs),
+        "created_form_diff_count": len(all_created_form_diffs),
+        "skill_usage_diffs": all_skill_usage_diffs[:50],
+        "skill_level_diffs": all_skill_level_diffs[:50],
+        "attribute_bonus_diffs": all_attribute_bonus_diffs[:50],
+        "active_effect_diffs": all_active_effect_diffs[:50],
+        "world_record_payload_diffs": all_world_record_payload_diffs[:50],
+        "created_form_diffs": all_created_form_diffs[:50],
+    }
+
     report_out = {
         "baseline_run": base,
         "candidate_run": cand,
@@ -976,9 +1190,13 @@ def compare_runs(
         "shots": shot_comparisons,
         "state_comparison": state_cmp,
         "save_comparisons": save_comparisons,
+        "environment_drift": environment_drift_summary,
+        "console_errors": console_errors,
         "subsystem_checks": {
             "renderer_info": renderer_cmp,
             "audio_and_stats": audio_cmp,
+            "player_stats_diff": player_stats_diff,
+            "console_assertions_diff": console_assertions_diff,
             "stability_rhi": stability_cmp,
         },
         "scorecard": scorecard,
@@ -996,3 +1214,355 @@ def compare_runs(
             report_out,
         )
     return report_out
+
+
+_VERDICT_RANK: dict[str, int] = {
+    "STATE/SYSTEM FAILURE": 0,
+    "DIVERGED": 1,
+    "PARTIAL_MATCH": 2,
+    "LEGACY": 2,
+    "NEAR_MATCH": 3,
+    "CLEAN_MATCH": 4,
+    "MATCH": 4,
+    "EXACT_MATCH": 5,
+}
+
+
+def get_build_by_id(db: Database, build_id: int) -> dict[str, Any] | None:
+    """Return a single build record from SQLite by primary key, or None."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM builds WHERE id = ?", (int(build_id),)).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": int(row["id"]),
+        "engine_kind": str(row["engine_kind"]),
+        "git_sha": str(row["git_sha"] or ""),
+        "branch": str(row["branch"] or ""),
+        "pr_number": row["pr_number"],
+        "label": str(row["label"] or ""),
+        "exe_path": str(row["exe_path"] or ""),
+        "status": str(row["status"] or ""),
+        "pe_audit": json.loads(row["pe_audit_json"] or "{}"),
+        "meta": json.loads(row["meta_json"] or "{}"),
+        "created_at": str(row["created_at"] or ""),
+    }
+
+
+def _vib_run_matches_config(
+    summary: dict[str, Any],
+    *,
+    harness_mode: str | None = "tier0",
+    shim_fps: int | None = 60,
+    parity_fps: int | None = 0,
+    ini_ov_dict: dict[str, str] | None = None,
+    weather_sync: bool | None = False,
+    force_high_va: bool | None = False,
+    guard_heap: int | None = 0,
+    gpu_profile: str | None = "default",
+) -> bool:
+    if harness_mode is not None:
+        if str(summary.get("harness_mode") or "tier0") != harness_mode:
+            return False
+        if harness_mode == "shim":
+            if shim_fps is not None and int(summary.get("shim_fps") or 60) != int(shim_fps):
+                return False
+        elif parity_fps is not None and int(summary.get("parity_fps") or 0) != int(parity_fps):
+            return False
+    if ini_ov_dict is not None and dict(summary.get("ini_overrides") or {}) != ini_ov_dict:
+        return False
+    if weather_sync is not None and bool(summary.get("weather_sync", False)) != bool(weather_sync):
+        return False
+    if force_high_va is not None:
+        eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
+        if bool(summary.get("force_high_va", False)) != bool(force_high_va and eff_mode == "shim"):
+            return False
+    if guard_heap is not None and int(summary.get("guard_heap") or 0) != int(guard_heap):
+        return False
+    if gpu_profile is not None:
+        if str(summary.get("gpu_profile") or "default").lower() != str(gpu_profile or "default").lower():
+            return False
+    return True
+
+
+def find_matching_vib_run(
+    db: Database,
+    scenario_name: str,
+    *,
+    build_id: int,
+    harness_mode: str | None = "tier0",
+    shim_fps: int | None = 60,
+    parity_fps: int | None = 0,
+    ini_ov_dict: dict[str, str] | None = None,
+    weather_sync: bool | None = False,
+    force_high_va: bool | None = False,
+    guard_heap: int | None = 0,
+    gpu_profile: str | None = "default",
+    include_failed: bool = False,
+) -> dict[str, Any] | None:
+    """Find newest matching viblivion run for (build_id, scenario_name, config), preferring ok runs."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM runs
+            WHERE build_id = ? AND scenario_name = ? AND engine_kind = 'viblivion'
+            ORDER BY id DESC
+            """,
+            (int(build_id), scenario_name),
+        ).fetchall()
+
+    first_finished_non_ok: int | None = None
+    for row in rows:
+        status = str(row["status"] or "")
+        if status in ("running", "pending"):
+            continue
+        summary = json.loads(row["summary_json"] or "{}")
+        if not _vib_run_matches_config(
+            summary,
+            harness_mode=harness_mode,
+            shim_fps=shim_fps,
+            parity_fps=parity_fps,
+            ini_ov_dict=ini_ov_dict,
+            weather_sync=weather_sync,
+            force_high_va=force_high_va,
+            guard_heap=guard_heap,
+            gpu_profile=gpu_profile,
+        ):
+            continue
+        if status == "ok":
+            return db.get_run(int(row["id"]))
+        if include_failed and first_finished_non_ok is None:
+            first_finished_non_ok = int(row["id"])
+
+    if include_failed and first_finished_non_ok is not None:
+        return db.get_run(first_finished_non_ok)
+    return None
+
+
+def _summary_row_to_dict(row: Any) -> dict[str, Any]:
+    return {
+        "baseline_run_id": int(row["baseline_run_id"]),
+        "candidate_run_id": int(row["candidate_run_id"]),
+        "headline_pct": float(row["headline_pct"]) if row["headline_pct"] is not None else None,
+        "visual_pct": float(row["visual_pct"]) if row["visual_pct"] is not None else None,
+        "state_memory_pct": (
+            float(row["state_memory_pct"]) if row["state_memory_pct"] is not None else None
+        ),
+        "audio_config_pct": (
+            float(row["audio_config_pct"]) if row["audio_config_pct"] is not None else None
+        ),
+        "stability_rhi_pct": (
+            float(row["stability_rhi_pct"]) if row["stability_rhi_pct"] is not None else None
+        ),
+        "hard_gate_failed": bool(row["hard_gate_failed"]),
+        "verdict_label": str(row["verdict_label"] or ""),
+        "updated_at": str(row["updated_at"] or ""),
+    }
+
+
+def find_retail_comparison_summary(
+    db: Database,
+    scenario_name: str,
+    *,
+    build_id: int,
+    run_id: int | None = None,
+    harness_mode: str | None = None,
+    shim_fps: int | None = None,
+    parity_fps: int | None = None,
+    weather_sync: bool | None = None,
+) -> dict[str, Any] | None:
+    """Look up direct Retail comparison for run_id, else latest matching Retail summary for build_id."""
+    with db.connect() as conn:
+        if run_id is not None:
+            direct = conn.execute(
+                """
+                SELECT cs.*
+                FROM comparison_summaries cs
+                JOIN runs base ON base.id = cs.baseline_run_id
+                WHERE cs.candidate_run_id = ?
+                  AND base.engine_kind = 'retail'
+                ORDER BY cs.updated_at DESC, cs.baseline_run_id DESC
+                LIMIT 1
+                """,
+                (int(run_id),),
+            ).fetchone()
+            if direct is not None:
+                return _summary_row_to_dict(direct)
+
+        rows = conn.execute(
+            """
+            SELECT cs.*, cand.summary_json AS cand_summary_json
+            FROM comparison_summaries cs
+            JOIN runs base ON base.id = cs.baseline_run_id
+            JOIN runs cand ON cand.id = cs.candidate_run_id
+            WHERE cs.scenario_name = ?
+              AND base.engine_kind = 'retail'
+              AND cand.engine_kind = 'viblivion'
+              AND cand.build_id = ?
+              AND base.status = 'ok'
+              AND cand.status = 'ok'
+            ORDER BY cs.updated_at DESC, cs.candidate_run_id DESC
+            """,
+            (scenario_name, int(build_id)),
+        ).fetchall()
+
+    best_fps_match: dict[str, Any] | None = None
+    best_mode_match: dict[str, Any] | None = None
+    for row in rows:
+        cs = json.loads(row["cand_summary_json"] or "{}")
+        row_mode = str(cs.get("harness_mode") or "tier0")
+        row_ws = bool(cs.get("weather_sync", False))
+        if harness_mode is not None and row_mode != harness_mode:
+            continue
+        if weather_sync is not None and row_ws != bool(weather_sync):
+            continue
+        item = _summary_row_to_dict(row)
+        if best_mode_match is None:
+            best_mode_match = item
+        fps_ok = True
+        if harness_mode == "shim" and shim_fps is not None:
+            fps_ok = int(cs.get("shim_fps") or 60) == int(shim_fps)
+        elif harness_mode == "tier0" and parity_fps is not None:
+            fps_ok = int(cs.get("parity_fps") or 0) == int(parity_fps)
+        if fps_ok:
+            best_fps_match = item
+            break
+    return best_fps_match or best_mode_match
+
+
+def compute_retail_delta(
+    base_ret: dict[str, Any] | None,
+    cand_ret: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Compute Retail-parity delta metrics between Build A and Build B summaries."""
+    base_h = base_ret.get("headline_pct") if base_ret else None
+    cand_h = cand_ret.get("headline_pct") if cand_ret else None
+    base_v = str(base_ret.get("verdict_label") or "") if base_ret else None
+    cand_v = str(cand_ret.get("verdict_label") or "") if cand_ret else None
+
+    if base_ret is None or cand_ret is None:
+        return {
+            "base_vs_retail_headline": base_h,
+            "cand_vs_retail_headline": cand_h,
+            "base_vs_retail_verdict": base_v,
+            "cand_vs_retail_verdict": cand_v,
+            "headline_delta_pp": None,
+            "visual_delta_pp": None,
+            "state_delta_pp": None,
+            "verdict_change": None,
+        }
+
+    def _diff_pp(key: str) -> float | None:
+        bv = base_ret.get(key)
+        cv = cand_ret.get(key)
+        if bv is None or cv is None:
+            return None
+        return round(float(cv) - float(bv), 2)
+
+    verdict_change = (
+        f"{base_v} -> {cand_v}" if (base_v and cand_v and base_v != cand_v) else None
+    )
+    return {
+        "base_vs_retail_headline": base_h,
+        "cand_vs_retail_headline": cand_h,
+        "base_vs_retail_verdict": base_v,
+        "cand_vs_retail_verdict": cand_v,
+        "headline_delta_pp": _diff_pp("headline_pct"),
+        "visual_delta_pp": _diff_pp("visual_pct"),
+        "state_delta_pp": _diff_pp("state_memory_pct"),
+        "verdict_change": verdict_change,
+    }
+
+
+def extract_direct_compare_metrics(report: dict[str, Any]) -> dict[str, Any]:
+    """Extract compact direct Build A vs Build B metrics from a compare_runs report."""
+    scorecard = report.get("scorecard") or {}
+    tracks = scorecard.get("tracks") or {}
+    vis_track = tracks.get("visual") or {}
+    state_track = tracks.get("state_memory") or {}
+    subs = report.get("subsystem_checks") or {}
+    ps_diff = subs.get("player_stats_diff")
+    ca_diff = subs.get("console_assertions_diff")
+    shared_samples = state_track.get("shared_samples")
+    if shared_samples is None:
+        shared_samples = (report.get("state_comparison") or {}).get("shared_samples", 0)
+    return {
+        "direct_headline_pct": scorecard.get("headline_pct"),
+        "direct_visual_pct": vis_track.get("pct"),
+        "direct_state_memory_pct": state_track.get("pct"),
+        "direct_save_pct": state_track.get("save_pct"),
+        "direct_verdict": scorecard.get("verdict_label"),
+        "shared_samples": int(shared_samples or 0),
+        "discrete_failures": int(state_track.get("discrete_failures") or 0),
+        "hard_gate_failed": bool(scorecard.get("hard_gate_failed", False)),
+        "player_stats_diff_ok": bool(ps_diff.get("match", True)) if isinstance(ps_diff, dict) else None,
+        "console_assertions_diff_ok": (
+            bool(ca_diff.get("match", True)) if isinstance(ca_diff, dict) else None
+        ),
+    }
+
+
+def classify_build_pair_scenario(
+    *,
+    run_a: dict[str, Any] | None,
+    run_b: dict[str, Any] | None,
+    direct_report: dict[str, Any] | None,
+    retail_delta: dict[str, Any],
+    allow_undiffed: bool = False,
+) -> tuple[str, dict[str, Any] | None]:
+    """Classify a single scenario across Build A vs Build B into a clear parity status."""
+    if run_a is None or run_b is None:
+        return "MISSING_RUNS", None
+
+    a_ok = run_a.get("status") == "ok"
+    b_ok = run_b.get("status") == "ok"
+    if not a_ok and not b_ok:
+        return "BOTH_FAILED", None
+    if not a_ok and b_ok:
+        return "CRASH_FIXED", None
+    if a_ok and not b_ok:
+        return "NEW_CRASH", None
+
+    if direct_report is None:
+        return ("UNDIFFED" if allow_undiffed else "MISSING_RUNS"), None
+
+    metrics = extract_direct_compare_metrics(direct_report)
+    headline = metrics["direct_headline_pct"]
+    verdict = metrics["direct_verdict"]
+    is_identical = (verdict == "EXACT_MATCH") or (
+        headline is not None
+        and float(headline) >= 99.9
+        and metrics["discrete_failures"] == 0
+        and not metrics["hard_gate_failed"]
+        and metrics["player_stats_diff_ok"] is not False
+        and metrics["console_assertions_diff_ok"] is not False
+    )
+    if is_identical:
+        return "IDENTICAL", metrics
+
+    hd = retail_delta.get("headline_delta_pp")
+    bv = str(retail_delta.get("base_vs_retail_verdict") or "")
+    cv = str(retail_delta.get("cand_vs_retail_verdict") or "")
+    verdict_improved = bool(
+        bv and cv and _VERDICT_RANK.get(cv, -1) > _VERDICT_RANK.get(bv, -1)
+    )
+    if (hd is not None and float(hd) >= 1.0) or (verdict_improved and verdict != "EXACT_MATCH"):
+        return "IMPROVED_VS_RETAIL", metrics
+    if hd is not None and float(hd) <= -1.0:
+        return "REGRESSED_VS_RETAIL", metrics
+    return "CHANGED", metrics
+
+
+def read_cached_compare_report(
+    cfg: AppConfig, baseline_run_id: int, candidate_run_id: int
+) -> dict[str, Any] | None:
+    """Read cached compare_report_cache.json report dict if present and valid."""
+    cache_path = _report_cache_path(cfg, baseline_run_id, candidate_run_id)
+    if not cache_path.is_file():
+        return None
+    try:
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    report = payload.get("report") if isinstance(payload, dict) else None
+    return report if isinstance(report, dict) else None

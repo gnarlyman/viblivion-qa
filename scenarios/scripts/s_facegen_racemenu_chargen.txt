@@ -1,0 +1,214 @@
+# s_facegen_racemenu_chargen: god mode with pinned Clear weather and noon GameHour, open ShowRaceMenu (RaceSexMenu), cycle Gender/Race in Race pane, adjust Face -> Shape -> GeneralFace sliders and Face -> Tone skin sliders (exercising BSFaceGenModel mesh morph and texturing), cycle Hair style and Eye color, confirm Done -> Yes cleanly back to mode=1 with deterministic attribute probes.
+# shot: before_racemenu @780
+# shot: racemenu_main @1139
+# shot: racemenu_race_changed @1301
+# shot: racemenu_shape_sliders @1708
+# shot: racemenu_tone_sliders @2008
+# shot: racemenu_final_look @2405
+# shot: racemenu_confirm_prompt @2465
+# shot: end_racemenu @2928
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+784 key_down 0x29
+788 key_up 0x29
+812 text tgm
+839 key_down 0x1C
+843 key_up 0x1C
+855 text fw 00038EEE 1
+912 key_down 0x1C
+916 key_up 0x1C
+928 text set gamehour to 12
+1000 key_down 0x1C
+1004 key_up 0x1C
+1016 text ShowRaceMenu
+1070 key_down 0x1C
+1074 key_up 0x1C
+1090 key_down 0x29
+1094 key_up 0x29
+1143 mouse_move -400 400
+1146 mouse_move -400 400
+1149 mouse_move -400 400
+1155 mouse_move 175 -355
+1165 mouse_button 0 down
+1169 mouse_button 0 up
+1194 mouse_move -400 400
+1197 mouse_move -400 400
+1200 mouse_move -400 400
+1206 mouse_move 285 -355
+1216 mouse_button 0 down
+1220 mouse_button 0 up
+1245 mouse_move -400 400
+1248 mouse_move -400 400
+1251 mouse_move -400 400
+1257 mouse_move 285 -309
+1267 mouse_button 0 down
+1271 mouse_button 0 up
+1305 mouse_move -400 400
+1308 mouse_move -400 400
+1311 mouse_move -400 400
+1317 mouse_move 285 -309
+1327 mouse_button 0 down
+1331 mouse_button 0 up
+1361 mouse_move -400 400
+1364 mouse_move -400 400
+1367 mouse_move -400 400
+1373 mouse_move 255 -77
+1383 mouse_button 0 down
+1387 mouse_button 0 up
+1412 mouse_move -400 400
+1415 mouse_move -400 400
+1418 mouse_move -400 400
+1424 mouse_move 175 -309
+1434 mouse_button 0 down
+1438 mouse_button 0 up
+1463 mouse_move -400 400
+1466 mouse_move -400 400
+1469 mouse_move -400 400
+1475 mouse_move 175 -355
+1485 mouse_button 0 down
+1489 mouse_button 0 up
+1514 mouse_move -400 400
+1517 mouse_move -400 400
+1520 mouse_move -400 400
+1526 mouse_move 175 -355
+1536 mouse_button 0 down
+1540 mouse_button 0 up
+1565 mouse_move -400 400
+1568 mouse_move -400 400
+1571 mouse_move -400 400
+1577 mouse_move 230 -355
+1587 mouse_button 0 down
+1591 mouse_button 0 up
+1611 mouse_move -400 400
+1614 mouse_move -400 400
+1617 mouse_move -400 400
+1623 mouse_move 110 -309
+1633 mouse_button 0 down
+1637 mouse_button 0 up
+1657 mouse_move -400 400
+1660 mouse_move -400 400
+1663 mouse_move -400 400
+1669 mouse_move 230 -262
+1679 mouse_button 0 down
+1683 mouse_button 0 up
+1712 mouse_move -400 400
+1715 mouse_move -400 400
+1718 mouse_move -400 400
+1724 mouse_move 255 -77
+1734 mouse_button 0 down
+1738 mouse_button 0 up
+1758 mouse_move -400 400
+1761 mouse_move -400 400
+1764 mouse_move -400 400
+1770 mouse_move 255 -77
+1780 mouse_button 0 down
+1784 mouse_button 0 up
+1804 mouse_move -400 400
+1807 mouse_move -400 400
+1810 mouse_move -400 400
+1816 mouse_move 175 -309
+1826 mouse_button 0 down
+1830 mouse_button 0 up
+1855 mouse_move -400 400
+1858 mouse_move -400 400
+1861 mouse_move -400 400
+1867 mouse_move 175 -355
+1877 mouse_button 0 down
+1881 mouse_button 0 up
+1906 mouse_move -400 400
+1909 mouse_move -400 400
+1912 mouse_move -400 400
+1918 mouse_move 230 -355
+1928 mouse_button 0 down
+1932 mouse_button 0 up
+1957 mouse_move -400 400
+1960 mouse_move -400 400
+1963 mouse_move -400 400
+1969 mouse_move 110 -309
+1979 mouse_button 0 down
+1983 mouse_button 0 up
+2012 mouse_move -400 400
+2015 mouse_move -400 400
+2018 mouse_move -400 400
+2024 mouse_move 255 -77
+2034 mouse_button 0 down
+2038 mouse_button 0 up
+2058 mouse_move -400 400
+2061 mouse_move -400 400
+2064 mouse_move -400 400
+2070 mouse_move 255 -77
+2080 mouse_button 0 down
+2084 mouse_button 0 up
+2104 mouse_move -400 400
+2107 mouse_move -400 400
+2110 mouse_move -400 400
+2116 mouse_move 255 -77
+2126 mouse_button 0 down
+2130 mouse_button 0 up
+2150 mouse_move -400 400
+2153 mouse_move -400 400
+2156 mouse_move -400 400
+2162 mouse_move 175 -262
+2172 mouse_button 0 down
+2176 mouse_button 0 up
+2201 mouse_move -400 400
+2204 mouse_move -400 400
+2207 mouse_move -400 400
+2213 mouse_move 285 -355
+2223 mouse_button 0 down
+2227 mouse_button 0 up
+2252 mouse_move -400 400
+2255 mouse_move -400 400
+2258 mouse_move -400 400
+2264 mouse_move 285 -309
+2274 mouse_button 0 down
+2278 mouse_button 0 up
+2303 mouse_move -400 400
+2306 mouse_move -400 400
+2309 mouse_move -400 400
+2315 mouse_move 255 -77
+2325 mouse_button 0 down
+2329 mouse_button 0 up
+2354 mouse_move -400 400
+2357 mouse_move -400 400
+2360 mouse_move -400 400
+2366 mouse_move 270 -216
+2376 mouse_button 0 down
+2380 mouse_button 0 up
+2409 mouse_move -400 400
+2412 mouse_move -400 400
+2415 mouse_move -400 400
+2421 mouse_move 255 -77
+2431 mouse_button 0 down
+2435 mouse_button 0 up
+2469 mouse_move -400 400
+2472 mouse_move -400 400
+2475 mouse_move -400 400
+2481 mouse_move 320 -214
+2491 mouse_button 0 down
+2495 mouse_button 0 up
+2550 key_down 0x29
+2554 key_up 0x29
+2578 text player.GetAV Personality
+2668 key_down 0x1C
+2672 key_up 0x1C
+2684 text player.GetAV Strength
+2765 key_down 0x1C
+2769 key_up 0x1C
+2781 text player.GetAV Intelligence
+2874 key_down 0x1C
+2878 key_up 0x1C
+2894 key_down 0x29
+2898 key_up 0x29

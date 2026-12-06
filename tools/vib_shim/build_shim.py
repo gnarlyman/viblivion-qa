@@ -1,13 +1,16 @@
 """Reproducible 64-bit build script for vib_sdl2_shim.dll (SDL2.dll proxy shim).
 
-Extracts all named exports from a reference 64-bit SDL2.dll, generates vib_sdl2_shim.def
-with linker forwarding to SDL2_real.dll for all non-intercepted exports, and compiles
-vib_sdl2_shim.cpp with MSVC 64-bit cl.exe into tools/vib_shim/out/vib_sdl2_shim.dll.
+Extracts all named exports from a reference 64-bit SDL2.dll (or falls back to the
+bundled canonical SDL2-2.30 export table), generates linker forwarders to
+SDL2_real.dll for all non-intercepted exports, and compiles vib_sdl2_shim.cpp with
+MSVC 64-bit cl.exe into tools/vib_shim/out/vib_sdl2_shim.dll.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import shutil
 import struct
 import subprocess
 import sys
@@ -25,11 +28,7 @@ WRAPPED_EXPORTS: dict[str, str] = {
     "SDL_GetWindowFlags": "Shim_SDL_GetWindowFlags",
 }
 
-DEFAULT_SDL2_CANDIDATES = (
-    Path(r"E:\ViblivionQA\builds\release-v0.0.2\viblivion\SDL2.dll"),
-    Path(r"E:\ViblivionQA\builds\local-fix-efsh-clock\viblivion\SDL2.dll"),
-)
-
+VSWHERE_DEFAULT = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
 VCVARS_CANDIDATES = (
     Path(r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"),
     Path(r"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"),
@@ -99,61 +98,128 @@ def generate_forwards_inc(exports: list[str], inc_path: Path) -> None:
 
 
 def find_vcvars64() -> Path:
+    """Locate vcvars64.bat via vswhere.exe or standard Visual Studio install roots."""
+    vswhere = Path(shutil.which("vswhere") or VSWHERE_DEFAULT)
+    if vswhere.is_file():
+        res = subprocess.run(
+            [str(vswhere), "-latest", "-products", "*", "-format", "json"],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            items = json.loads(res.stdout)
+            if items:
+                inst = Path(items[0].get("installationPath", ""))
+                cand = inst / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+                if cand.is_file():
+                    return cand
     for p in VCVARS_CANDIDATES:
         if p.is_file():
             return p
-    raise FileNotFoundError("Could not find Visual Studio 2022 vcvars64.bat")
+    raise FileNotFoundError(
+        "Could not find Visual Studio vcvars64.bat. Install Visual Studio 2022+ Build Tools "
+        "with the 'Desktop development with C++' workload."
+    )
+
+
+def _discover_reference_sdl2(repo_root: Path, search_roots: list[Path] | None = None) -> Path | None:
+    roots: list[Path] = []
+    if search_roots:
+        roots.extend(search_roots)
+    roots.extend(
+        [
+            repo_root / "var" / "builds",
+            repo_root.parent / "viblivion" / "toolchain" / "deps",
+            repo_root.parent / "viblivion" / "build",
+        ]
+    )
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for hit in sorted(root.rglob("SDL2.dll"), reverse=True):
+            if hit.is_file() and "x86" not in {p.lower() for p in hit.parts}:
+                return hit
+    return None
+
+
+def build_shim(
+    *,
+    sdl2_dll: Path | None = None,
+    out_dir: Path | None = None,
+    search_roots: list[Path] | None = None,
+    quiet: bool = False,
+) -> Path:
+    """Compile 64-bit vib_sdl2_shim.dll and return its path."""
+    shim_dir = Path(__file__).resolve().parent
+    repo_root = shim_dir.parents[1]
+    target_dir = Path(out_dir) if out_dir is not None else (shim_dir / "out")
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    ref_dll = Path(sdl2_dll) if sdl2_dll is not None else _discover_reference_sdl2(repo_root, search_roots)
+    bundled_exports = shim_dir / "sdl2_exports.txt"
+    if ref_dll is not None and ref_dll.is_file():
+        exports = extract_pe_exports(ref_dll)
+    elif bundled_exports.is_file():
+        exports = [
+            ln.strip()
+            for ln in bundled_exports.read_text(encoding="ascii").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        ]
+    else:
+        raise FileNotFoundError("Reference SDL2.dll not found and bundled sdl2_exports.txt is missing.")
+
+    inc_path = target_dir / "vib_sdl2_forwards.inc"
+    generate_forwards_inc(exports, inc_path)
+    if not quiet:
+        print(f"Generated {inc_path} ({len(exports)} exports, {len(WRAPPED_EXPORTS)} wrapped)")
+
+    vcvars = find_vcvars64()
+    src_cpp = shim_dir / "vib_sdl2_shim.cpp"
+    out_dll = target_dir / "vib_sdl2_shim.dll"
+    out_obj = target_dir / "vib_sdl2_shim.obj"
+
+    build_cmd = target_dir / "_build.cmd"
+    build_cmd.write_text(
+        f"@echo off\r\n"
+        f'call "{vcvars}" >nul || exit /b 1\r\n'
+        f'cl.exe /nologo /O2 /MT /W3 /EHsc /LD /I"{target_dir}" "{src_cpp}" '
+        f'/Fo:"{out_obj}" /Fe:"{out_dll}" '
+        f"/link kernel32.lib user32.lib || exit /b 1\r\n",
+        encoding="ascii",
+    )
+    try:
+        res = subprocess.run(
+            ["cmd.exe", "/c", str(build_cmd)],
+            cwd=str(target_dir),
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        build_cmd.unlink(missing_ok=True)
+    if res.returncode != 0:
+        msg = (res.stderr or res.stdout or f"exit code {res.returncode}").strip()
+        raise RuntimeError(f"vib_sdl2_shim.dll build failed: {msg}")
+
+    built_exports = extract_pe_exports(out_dll)
+    if not quiet:
+        print(f"Built {out_dll} ({out_dll.stat().st_size:,} bytes, {len(built_exports)} exports)")
+    return out_dll
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build 64-bit vib_sdl2_shim.dll")
-    parser.add_argument("--sdl2-dll", type=Path, default=None, help="Reference 64-bit SDL2.dll")
+    parser.add_argument("--sdl2-dll", type=Path, default=None, help="Optional reference 64-bit SDL2.dll")
+    parser.add_argument("--quiet", action="store_true", help="Suppress build status output")
     args = parser.parse_args(argv)
 
-    shim_dir = Path(__file__).resolve().parent
-    out_dir = shim_dir / "out"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    sdl2_dll = args.sdl2_dll
-    if sdl2_dll is None:
-        for cand in DEFAULT_SDL2_CANDIDATES:
-            if cand.is_file():
-                sdl2_dll = cand
-                break
-    if sdl2_dll is None or not sdl2_dll.is_file():
-        print("ERROR: Reference SDL2.dll not found. Pass --sdl2-dll <path>.", file=sys.stderr)
+    if args.sdl2_dll is not None and not args.sdl2_dll.is_file():
+        print(f"ERROR: Reference SDL2.dll not found: {args.sdl2_dll}", file=sys.stderr)
         return 1
-
-    exports = extract_pe_exports(sdl2_dll)
-    inc_path = out_dir / "vib_sdl2_forwards.inc"
-    generate_forwards_inc(exports, inc_path)
-    print(f"Generated {inc_path} ({len(exports)} exports, {len(WRAPPED_EXPORTS)} wrapped)")
-
-    vcvars = find_vcvars64()
-    src_cpp = shim_dir / "vib_sdl2_shim.cpp"
-    out_dll = out_dir / "vib_sdl2_shim.dll"
-    out_obj = out_dir / "vib_sdl2_shim.obj"
-
-    build_cmd = out_dir / "_build.cmd"
-    build_cmd.write_text(
-        f'@echo off\r\n'
-        f'call "{vcvars}" >nul || exit /b 1\r\n'
-        f'cl.exe /nologo /O2 /MT /W3 /EHsc /LD /I"{out_dir}" "{src_cpp}" '
-        f'/Fo:"{out_obj}" /Fe:"{out_dll}" '
-        f'/link kernel32.lib || exit /b 1\r\n',
-        encoding="ascii",
-    )
-    res = subprocess.run(["cmd.exe", "/c", str(build_cmd)], cwd=str(out_dir), capture_output=True, text=True)
-    if res.stdout:
-        print(res.stdout.strip())
-    if res.stderr:
-        print(res.stderr.strip(), file=sys.stderr)
-    if res.returncode != 0:
-        print(f"Build failed with exit code {res.returncode}", file=sys.stderr)
-        return res.returncode
-
-    built_exports = extract_pe_exports(out_dll)
-    print(f"Built {out_dll} ({out_dll.stat().st_size:,} bytes, {len(built_exports)} exports)")
+    try:
+        build_shim(sdl2_dll=args.sdl2_dll, quiet=args.quiet)
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

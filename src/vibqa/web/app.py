@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import threading
 from collections import OrderedDict
@@ -21,9 +22,17 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from vibqa import __version__
+from vibqa.compare.gpu_profiles import VALID_GPU_PROFILES
 from vibqa.compare.orchestrator import (
+    classify_build_pair_scenario,
     compute_compare_cache_key,
+    compute_retail_delta,
+    extract_direct_compare_metrics,
+    find_matching_vib_run,
+    find_retail_comparison_summary,
+    get_build_by_id,
     get_cached_or_compare_runs,
+    read_cached_compare_report,
     refresh_report_classifications,
 )
 from vibqa.config import AppConfig
@@ -33,10 +42,12 @@ from vibqa.db import (
     Database,
 )
 from vibqa.doctor import run_doctor
+from vibqa.runners.viblivion_runner import register_viblivion_exe
 from vibqa.sandbox import (
     PINNED_FILES,
     compute_retail_oracle_fingerprint,
     ini_overrides_dict,
+    is_retail_oracle_stale,
     normalize_ini_overrides,
 )
 from vibqa.scenarios import load_scenario_index
@@ -70,6 +81,11 @@ class EnqueueJobRequest(BaseModel):
     kind: str
     payload: dict[str, Any] = Field(default_factory=dict)
     priority: int = 50
+
+
+class RegisterBuildRequest(BaseModel):
+    exe_path: str
+    label: str = ""
 
 
 def create_app(cfg: AppConfig) -> FastAPI:
@@ -133,12 +149,13 @@ def create_app(cfg: AppConfig) -> FastAPI:
         if art is None:
             raise HTTPException(status_code=404, detail="Artifact not found")
 
-        root_resolved = cfg.artifacts_root.resolve()
-        file_resolved = (root_resolved / art["rel_path"]).resolve()
+        root_abs = Path(os.path.abspath(cfg.artifacts_root))
+        cand_abs = Path(os.path.abspath(root_abs / art["rel_path"]))
         try:
-            file_resolved.relative_to(root_resolved)
+            cand_abs.relative_to(root_abs)
         except ValueError as exc:
             raise HTTPException(status_code=403, detail="Artifact path outside artifacts_root") from exc
+        file_resolved = cand_abs.resolve()
         if not file_resolved.is_file():
             raise HTTPException(status_code=404, detail="Artifact file missing on disk")
 
@@ -315,8 +332,10 @@ def create_app(cfg: AppConfig) -> FastAPI:
             sc_copy["latest_viblivion_run"] = latest_vib.get(sc["name"])
             sc_copy["latest_retail_ok_run"] = r_ok
             sc_copy["latest_viblivion_ok_run"] = v_ok
-            sc_copy["retail_oracle_stale"] = bool(
-                r_ok is not None and r_ok.get("summary", {}).get("oracle_fingerprint") != expected_fp
+            sc_copy["retail_oracle_stale"] = (
+                is_retail_oracle_stale(r_ok.get("summary", {}).get("oracle_fingerprint"), expected_fp)
+                if r_ok is not None
+                else False
             )
             sc_copy["latest_comparison"] = latest_cmp_by_sc.get(sc["name"])
             enriched.append(sc_copy)
@@ -350,6 +369,234 @@ def create_app(cfg: AppConfig) -> FastAPI:
     @app.get("/api/builds")
     def api_builds(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
         return {"builds": db.list_builds(limit=limit)}
+
+    @app.post("/api/builds/register")
+    async def api_builds_register(body: RegisterBuildRequest) -> dict[str, Any]:
+        raw_exe = body.exe_path.strip().strip('"')
+        if not raw_exe:
+            raise HTTPException(status_code=422, detail="exe_path is required")
+        try:
+            return await run_in_threadpool(
+                register_viblivion_exe,
+                cfg,
+                db,
+                Path(raw_exe),
+                label=body.label.strip(),
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/builds/compare")
+    def api_builds_compare(
+        baseline_build_id: int,
+        candidate_build_id: int,
+        scenarios: str = "",
+    ) -> dict[str, Any]:
+        build_a = get_build_by_id(db, baseline_build_id)
+        if build_a is None:
+            raise HTTPException(status_code=404, detail=f"Build not found: {baseline_build_id}")
+        build_b = get_build_by_id(db, candidate_build_id)
+        if build_b is None:
+            raise HTTPException(status_code=404, detail=f"Build not found: {candidate_build_id}")
+        if build_a["engine_kind"] != "viblivion":
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Baseline build #{baseline_build_id} must have engine_kind='viblivion', "
+                    f"got {build_a['engine_kind']!r}"
+                ),
+            )
+        if build_b["engine_kind"] != "viblivion":
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Candidate build #{candidate_build_id} must have engine_kind='viblivion', "
+                    f"got {build_b['engine_kind']!r}"
+                ),
+            )
+
+        all_confirmed = db.list_scenarios(status="confirmed")
+        by_name = {s["name"]: s for s in all_confirmed}
+        if scenarios.strip():
+            req_names = [n.strip() for n in scenarios.split(",") if n.strip()]
+            sc_list: list[dict[str, Any]] = []
+            for req in req_names:
+                sc_obj = by_name.get(req) or db.get_scenario(req)
+                if sc_obj is None:
+                    raise HTTPException(status_code=404, detail=f"Scenario not found: {req}")
+                sc_list.append(sc_obj)
+        else:
+            sc_list = sorted(all_confirmed, key=lambda s: (int(s["exit_frame"]), str(s["name"])))
+
+        counts: dict[str, int] = {
+            "IDENTICAL": 0,
+            "IMPROVED_VS_RETAIL": 0,
+            "REGRESSED_VS_RETAIL": 0,
+            "CRASH_FIXED": 0,
+            "NEW_CRASH": 0,
+            "BOTH_FAILED": 0,
+            "MISSING_RUNS": 0,
+            "CHANGED": 0,
+            "UNDIFFED": 0,
+        }
+        items: list[dict[str, Any]] = []
+        for sc in sc_list:
+            sc_name = str(sc["name"])
+            run_b = find_matching_vib_run(
+                db,
+                sc_name,
+                build_id=candidate_build_id,
+                harness_mode=None,
+                shim_fps=None,
+                parity_fps=None,
+                ini_ov_dict=None,
+                weather_sync=None,
+                force_high_va=None,
+                guard_heap=None,
+                gpu_profile=None,
+                include_failed=True,
+            )
+            run_a: dict[str, Any] | None = None
+            if run_b is not None:
+                rb_sum = run_b.get("summary") or {}
+                rb_mode = str(rb_sum.get("harness_mode") or "tier0")
+                rb_ws = bool(rb_sum.get("weather_sync", False))
+                run_a = find_matching_vib_run(
+                    db,
+                    sc_name,
+                    build_id=baseline_build_id,
+                    harness_mode=rb_mode,
+                    shim_fps=int(rb_sum.get("shim_fps") or 60) if rb_mode == "shim" else None,
+                    parity_fps=int(rb_sum.get("parity_fps") or 0) if rb_mode == "tier0" else None,
+                    ini_ov_dict=dict(rb_sum.get("ini_overrides") or {}),
+                    weather_sync=rb_ws,
+                    force_high_va=bool(rb_sum.get("force_high_va", False)),
+                    guard_heap=int(rb_sum.get("guard_heap") or 0),
+                    gpu_profile=str(rb_sum.get("gpu_profile") or "default"),
+                    include_failed=True,
+                )
+                if run_a is None:
+                    run_a = find_matching_vib_run(
+                        db,
+                        sc_name,
+                        build_id=baseline_build_id,
+                        harness_mode=rb_mode,
+                        shim_fps=None,
+                        parity_fps=None,
+                        ini_ov_dict=None,
+                        weather_sync=rb_ws,
+                        force_high_va=None,
+                        guard_heap=None,
+                        gpu_profile=None,
+                        include_failed=True,
+                    )
+            if run_a is None:
+                run_a = find_matching_vib_run(
+                    db,
+                    sc_name,
+                    build_id=baseline_build_id,
+                    harness_mode=None,
+                    shim_fps=None,
+                    parity_fps=None,
+                    ini_ov_dict=None,
+                    weather_sync=None,
+                    force_high_va=None,
+                    guard_heap=None,
+                    gpu_profile=None,
+                    include_failed=True,
+                )
+
+            run_a_id = int(run_a["id"]) if run_a is not None else None
+            run_b_id = int(run_b["id"]) if run_b is not None else None
+            ra_sum = (run_a.get("summary") or {}) if run_a is not None else {}
+            rb_sum = (run_b.get("summary") or {}) if run_b is not None else {}
+            ra_mode = str(ra_sum.get("harness_mode") or "tier0") if run_a is not None else None
+            rb_mode = str(rb_sum.get("harness_mode") or "tier0") if run_b is not None else None
+
+            cached_report: dict[str, Any] | None = None
+            direct_diff_dir: str | None = None
+            if (
+                run_a is not None
+                and run_b is not None
+                and run_a.get("status") == "ok"
+                and run_b.get("status") == "ok"
+                and run_a_id is not None
+                and run_b_id is not None
+            ):
+                cached_report = read_cached_compare_report(cfg, run_a_id, run_b_id)
+                if cached_report is not None:
+                    direct_diff_dir = str(cfg.artifacts_dir / f"cmp_{run_a_id}_{run_b_id}")
+
+            retail_a = find_retail_comparison_summary(
+                db,
+                sc_name,
+                build_id=baseline_build_id,
+                run_id=run_a_id,
+                harness_mode=ra_mode,
+                shim_fps=int(ra_sum.get("shim_fps") or 60) if ra_mode == "shim" else None,
+                parity_fps=int(ra_sum.get("parity_fps") or 0) if ra_mode == "tier0" else None,
+                weather_sync=bool(ra_sum.get("weather_sync", False)) if run_a is not None else None,
+            )
+            retail_b = find_retail_comparison_summary(
+                db,
+                sc_name,
+                build_id=candidate_build_id,
+                run_id=run_b_id,
+                harness_mode=rb_mode,
+                shim_fps=int(rb_sum.get("shim_fps") or 60) if rb_mode == "shim" else None,
+                parity_fps=int(rb_sum.get("parity_fps") or 0) if rb_mode == "tier0" else None,
+                weather_sync=bool(rb_sum.get("weather_sync", False)) if run_b is not None else None,
+            )
+            retail_delta = compute_retail_delta(retail_a, retail_b)
+            status, direct_metrics = classify_build_pair_scenario(
+                run_a=run_a,
+                run_b=run_b,
+                direct_report=cached_report,
+                retail_delta=retail_delta,
+                allow_undiffed=True,
+            )
+            counts[status] = counts.get(status, 0) + 1
+            direct_scorecard = cached_report.get("scorecard") if cached_report is not None else None
+            direct_summary = (
+                direct_metrics
+                if direct_metrics is not None
+                else (
+                    extract_direct_compare_metrics(cached_report)
+                    if cached_report is not None
+                    else None
+                )
+            )
+            items.append(
+                {
+                    "scenario_name": sc_name,
+                    "subsystem": sc.get("subsystem", ""),
+                    "exit_frame": sc.get("exit_frame"),
+                    "status": status,
+                    "run_a": run_a,
+                    "run_b": run_b,
+                    "run_a_id": run_a_id,
+                    "run_b_id": run_b_id,
+                    "direct_compare_cached": cached_report is not None,
+                    "direct_diff_dir": direct_diff_dir,
+                    "direct_scorecard": direct_scorecard,
+                    "direct_summary": direct_summary,
+                    "retail_a": retail_a,
+                    "retail_b": retail_b,
+                    "retail_delta": retail_delta,
+                }
+            )
+
+        return {
+            "baseline_build_id": baseline_build_id,
+            "candidate_build_id": candidate_build_id,
+            "baseline_build": build_a,
+            "candidate_build": build_b,
+            "counts": counts,
+            "total_scenarios": len(items),
+            "scenarios": items,
+        }
 
     @app.get("/api/runs")
     def api_runs(
@@ -389,6 +636,31 @@ def create_app(cfg: AppConfig) -> FastAPI:
             include_scenarios=include_scenarios,
         )
 
+    def _validate_compare_pair(
+        base: dict[str, Any], cand: dict[str, Any], *, action: str = "Comparisons"
+    ) -> None:
+        if base["scenario_name"] != cand["scenario_name"]:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{action} must pair runs for the same scenario.",
+            )
+        is_retail_vs_vib = (
+            base["engine_kind"] == "retail" and cand["engine_kind"] == "viblivion"
+        )
+        is_vib_vs_vib = (
+            base["engine_kind"] == "viblivion"
+            and cand["engine_kind"] == "viblivion"
+            and int(base["id"]) != int(cand["id"])
+        )
+        if not (is_retail_vs_vib or is_vib_vs_vib):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"{action} must pair a Retail baseline (left) with a viblivion candidate "
+                    "(right), or two distinct viblivion runs for the same scenario."
+                ),
+            )
+
     @app.get("/api/compare")
     async def api_compare(baseline_run_id: int, candidate_run_id: int) -> dict[str, Any]:
         base = db.get_run(baseline_run_id)
@@ -397,18 +669,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Run not found: {baseline_run_id}")
         if cand is None:
             raise HTTPException(status_code=404, detail=f"Run not found: {candidate_run_id}")
-        if (
-            base["engine_kind"] != "retail"
-            or cand["engine_kind"] != "viblivion"
-            or base["scenario_name"] != cand["scenario_name"]
-        ):
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "Comparisons must pair a Retail baseline (left) with a viblivion "
-                    "candidate (right) for the same scenario."
-                ),
-            )
+        _validate_compare_pair(base, cand, action="Comparisons")
         pair = (baseline_run_id, candidate_run_id)
         expected_key = compute_compare_cache_key(cfg, base, cand)
         with cmp_cache_lock:
@@ -439,18 +700,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Run not found: {baseline_run_id}")
         if cand is None:
             raise HTTPException(status_code=404, detail=f"Run not found: {candidate_run_id}")
-        if (
-            base["engine_kind"] != "retail"
-            or cand["engine_kind"] != "viblivion"
-            or base["scenario_name"] != cand["scenario_name"]
-        ):
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "Recompute requires Retail baseline (left) vs viblivion candidate (right) "
-                    "for the same scenario."
-                ),
-            )
+        _validate_compare_pair(base, cand, action="Recompute")
+        is_cross_engine = base["engine_kind"] != cand["engine_kind"]
         report, fresh_key = await run_in_threadpool(
             get_cached_or_compare_runs,
             cfg,
@@ -458,7 +709,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             baseline_run_id,
             candidate_run_id,
             force_recompute=True,
-            persist_observations=True,
+            persist_observations=is_cross_engine,
         )
         _store_cmp_mem((baseline_run_id, candidate_run_id), fresh_key, report)
         return report
@@ -560,6 +811,40 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 payload["ini_overrides"] = ini_overrides_dict(norm_ov)
             else:
                 payload.pop("ini_overrides", None)
+
+        for bool_key in ("weather_sync", "force_high_va"):
+            if bool_key in payload:
+                if bool(payload[bool_key]):
+                    payload[bool_key] = True
+                else:
+                    payload.pop(bool_key, None)
+
+        if "guard_heap" in payload and payload["guard_heap"] is not None:
+            raw_gh = payload["guard_heap"]
+            if isinstance(raw_gh, bool):
+                raise HTTPException(status_code=422, detail="guard_heap must be 0, 1, or 2")
+            try:
+                gh_val = int(raw_gh)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid guard_heap: {raw_gh!r}") from exc
+            if gh_val not in (0, 1, 2):
+                raise HTTPException(status_code=422, detail=f"guard_heap must be 0, 1, or 2, got {gh_val}")
+            if gh_val == 0:
+                payload.pop("guard_heap", None)
+            else:
+                payload["guard_heap"] = gh_val
+
+        if "gpu_profile" in payload and payload["gpu_profile"] is not None:
+            gp_val = str(payload["gpu_profile"]).strip().lower() or "default"
+            if gp_val not in VALID_GPU_PROFILES:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"gpu_profile must be one of {VALID_GPU_PROFILES}, got {payload['gpu_profile']!r}",
+                )
+            if gp_val == "default":
+                payload.pop("gpu_profile", None)
+            else:
+                payload["gpu_profile"] = gp_val
 
         job_id = db.enqueue_job(body.kind, payload, priority=body.priority)
         return {"job_id": job_id, "status": "queued"}

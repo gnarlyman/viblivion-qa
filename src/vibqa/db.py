@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from vibqa.sandbox import is_retail_oracle_stale
+
 VALID_SCENARIO_STATUSES = ("confirmed", "unconfirmed", "needs_work", "invalid")
 VALID_CLASSIFICATION_STATUSES = ("MATCH", "INTENTIONAL", "KNOWN_BUG", "NEW_DIFF", "REGRESSION")
 
@@ -179,7 +181,7 @@ def _configure_conn(conn: sqlite3.Connection) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
@@ -1472,7 +1474,7 @@ class Database:
             {rid for b_id, c_id in pairs_obs for rid in (b_id, c_id)}
             | {rid for b_id, c_id, _ in undiffed_pairs for rid in (b_id, c_id)}
         )
-        first_shot_sha: dict[int, str] = {}
+        last_shot_sha: dict[int, str] = {}
         shot_counts: dict[int, int] = {}
         if referenced_run_ids:
             placeholders = ",".join("?" for _ in referenced_run_ids)
@@ -1488,7 +1490,7 @@ class Database:
             for ar in art_rows:
                 rid = int(ar["run_id"])
                 shot_counts[rid] = shot_counts.get(rid, 0) + 1
-                first_shot_sha.setdefault(rid, str(ar["sha256"]))
+                last_shot_sha[rid] = str(ar["sha256"])
 
         summaries_by_pair: dict[tuple[int, int], dict[str, Any]] = {}
         pair_cand_ids = sorted({c_id for _, c_id in pairs_obs} | {c_id for _, c_id, _ in undiffed_pairs})
@@ -1526,9 +1528,9 @@ class Database:
             sc_row = scenarios_by_name.get(sc)
             r_build = builds_by_id.get(int(base["build_id"])) if base.get("build_id") else None
             v_build = builds_by_id.get(int(cand["build_id"])) if cand.get("build_id") else None
-            r_stale = bool(
-                expected_oracle_fp is not None
-                and base.get("summary", {}).get("oracle_fingerprint") != expected_oracle_fp
+            r_stale = is_retail_oracle_stale(
+                base.get("summary", {}).get("oracle_fingerprint"),
+                expected_oracle_fp,
             )
 
             status_counts = {
@@ -1616,7 +1618,7 @@ class Database:
             )
             needs_triage_count = status_counts["NEW_DIFF"] + status_counts["REGRESSION"]
             total_checks = matched_count + unmatched_count
-            thumb = first_shot_sha.get(cand_id) or first_shot_sha.get(base_id)
+            thumb = last_shot_sha.get(cand_id) or last_shot_sha.get(base_id)
 
             stored_sc = summaries_by_pair.get((base_id, cand_id))
             if stored_sc:
@@ -1704,6 +1706,7 @@ class Database:
                     "parity_fps": int(cand.get("summary", {}).get("parity_fps", 0) or 0),
                     "parity_profile": parity_profile,
                     "harness_mode": str(cand.get("summary", {}).get("harness_mode") or "tier0"),
+                    "weather_sync": bool(cand.get("summary", {}).get("weather_sync", False)),
                     "ini_overrides": dict(cand.get("summary", {}).get("ini_overrides") or {}),
                 },
             }

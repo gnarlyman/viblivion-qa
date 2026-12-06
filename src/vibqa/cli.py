@@ -4,21 +4,53 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import importlib.util
 import json
+import os
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import uvicorn
 
+from vibqa.compare.coverage_audit import format_coverage_audit_report, run_coverage_audit
+from vibqa.compare.gpu_profiles import VALID_GPU_PROFILES, VulkanLayerUnavailableError
 from vibqa.compare.image_diff import compare_images
-from vibqa.compare.orchestrator import compare_runs
+from vibqa.compare.orchestrator import (
+    classify_build_pair_scenario,
+    compare_runs,
+    compute_retail_delta,
+    find_matching_vib_run,
+    find_retail_comparison_summary,
+    get_build_by_id,
+    get_cached_or_compare_runs,
+)
 from vibqa.compare.pe_audit import audit_viblivion_exe
-from vibqa.config import AppConfig, load_config
+from vibqa.compare.x64_audit import format_x64_audit_report, scan_viblivion_source
+from vibqa.config import AppConfig, find_config_file, load_config, write_default_config
 from vibqa.db import Database
-from vibqa.doctor import run_doctor
+from vibqa.doctor import REQUIRED_STANDINS, detect_vs2022, run_doctor
+from vibqa.runners.cross_save import (
+    DIRECTION_RETAIL_TO_VIB,
+    DIRECTION_VIB_TO_RETAIL,
+    VALID_DIRECTIONS,
+    run_cross_save_roundtrip,
+)
+from vibqa.runners.micro_fuzz import (
+    MICRO_FUZZ_CATEGORIES,
+    check_script_opcodes_safe,
+    generate_micro_fuzz_script,
+    run_micro_fuzz_batch,
+)
 from vibqa.runners.retail_oracle import run_retail_capture
-from vibqa.runners.viblivion_runner import fetch_viblivion_release, run_viblivion_scenario
+from vibqa.runners.viblivion_builder import build_viblivion_pr_stack, fetch_open_pr_numbers
+from vibqa.runners.viblivion_runner import (
+    fetch_viblivion_release,
+    register_viblivion_exe,
+    run_viblivion_scenario,
+)
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
     filter_retail_ini_overrides,
@@ -30,9 +62,83 @@ from vibqa.web.app import create_app
 from vibqa.worker import run_worker_loop
 
 
-def init_workspace(cfg: AppConfig) -> int:
-    """Ensure runtime directories, initialize SQLite schema, and sync scenarios."""
+def _load_tool_module(mod_name: str, file_path: Path) -> object:
+    spec = importlib.util.spec_from_file_location(mod_name, file_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Could not load build helper at {file_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def build_retail_standins_cmd(cfg: AppConfig, *, out_dir: Path | None = None, quiet: bool = False) -> int:
+    helper_path = cfg.repo_root / "tools" / "retail_standins" / "build_standins.py"
+    if not helper_path.is_file():
+        print(f"error: Missing {helper_path}", file=sys.stderr)
+        return 1
+    mod = _load_tool_module("vibqa_build_standins", helper_path)
+    default_out = cfg.repo_root / "tools" / "retail_standins" / "out"
+    if out_dir is not None:
+        target_dir = Path(out_dir)
+    else:
+        try:
+            cfg.standins_dir.resolve().relative_to(cfg.repo_root.resolve())
+            target_dir = cfg.standins_dir
+        except ValueError:
+            target_dir = default_out
+    try:
+        mod.build_standins(target_dir, quiet=quiet)  # type: ignore[attr-defined]
+        return 0
+    except Exception as exc:
+        if not quiet:
+            print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+def build_sdl2_shim_cmd(cfg: AppConfig, *, sdl2_dll: Path | None = None, quiet: bool = False) -> int:
+    helper_path = cfg.repo_root / "tools" / "vib_shim" / "build_shim.py"
+    if not helper_path.is_file():
+        print(f"error: Missing {helper_path}", file=sys.stderr)
+        return 1
+    mod = _load_tool_module("vibqa_build_shim", helper_path)
+    try:
+        mod.build_shim(  # type: ignore[attr-defined]
+            sdl2_dll=sdl2_dll,
+            search_roots=[
+                cfg.builds_dir,
+                cfg.viblivion_repo / "toolchain" / "deps",
+                cfg.viblivion_repo / "build",
+            ],
+            quiet=quiet,
+        )
+        return 0
+    except Exception as exc:
+        if not quiet:
+            print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+def init_workspace(cfg: AppConfig, *, config_arg: str | None = None, skip_dlls: bool = False) -> int:
+    """Create config.toml if missing, build helper DLLs if MSVC is present, init DB, and run doctor."""
+    if config_arg is None and find_config_file() is None:
+        written = write_default_config(cfg.repo_root / "config.toml")
+        print(f"Created {written} (edit game_dir / retail_exe if needed)")
+        cfg = load_config(written)
+
     cfg.ensure_runtime_dirs()
+
+    if not skip_dlls and os.name == "nt":
+        need_standins = any(not (cfg.standins_dir / d).is_file() for d in REQUIRED_STANDINS)
+        need_shim = not cfg.shim_dll.is_file()
+        if (need_standins or need_shim) and detect_vs2022().get("found"):
+            standins_helper = cfg.repo_root / "tools" / "retail_standins" / "build_standins.py"
+            if need_standins and standins_helper.is_file():
+                if build_retail_standins_cmd(cfg, quiet=True) == 0:
+                    print(f"Built 32-bit Retail stand-in DLLs in {cfg.standins_dir}")
+            if need_shim and (cfg.repo_root / "tools" / "vib_shim" / "build_shim.py").is_file():
+                if build_sdl2_shim_cmd(cfg, quiet=True) == 0:
+                    print(f"Built 64-bit SDL2 proxy shim at {cfg.shim_dll}")
+
     db = Database(cfg.db_path)
     db.init_schema()
     entries = load_scenario_index(cfg.scenarios_dir)
@@ -95,6 +201,10 @@ def _find_resumable_comparison(
     expected_fp: dict[str, object],
     refresh_retail: bool,
     reuse_any_retail: bool = False,
+    weather_sync: bool = False,
+    force_high_va: bool = False,
+    guard_heap: int = 0,
+    gpu_profile: str = "default",
 ) -> dict[str, object] | None:
     if refresh_retail:
         return None
@@ -128,6 +238,14 @@ def _find_resumable_comparison(
             continue
         if dict(cs.get("ini_overrides") or {}) != ini_ov_dict:
             continue
+        if bool(cs.get("weather_sync", False)) != bool(weather_sync):
+            continue
+        if bool(cs.get("force_high_va", False)) != bool(force_high_va and harness_mode == "shim"):
+            continue
+        if int(cs.get("guard_heap") or 0) != int(guard_heap):
+            continue
+        if str(cs.get("gpu_profile") or "default").lower() != str(gpu_profile or "default").lower():
+            continue
         if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail):
             continue
         return {
@@ -142,6 +260,400 @@ def _find_resumable_comparison(
             "verdict_label": row["verdict_label"],
         }
     return None
+
+
+def _find_matching_vib_run(
+    db: Database,
+    scenario_name: str,
+    *,
+    build_id: int,
+    harness_mode: str = "tier0",
+    shim_fps: int = 60,
+    parity_fps: int = 0,
+    ini_ov_dict: dict[str, str] | None = None,
+    weather_sync: bool = False,
+    force_high_va: bool = False,
+    guard_heap: int = 0,
+    gpu_profile: str = "default",
+    include_failed: bool = False,
+) -> dict[str, object] | None:
+    return find_matching_vib_run(
+        db,
+        scenario_name,
+        build_id=build_id,
+        harness_mode=harness_mode,
+        shim_fps=shim_fps,
+        parity_fps=parity_fps,
+        ini_ov_dict=ini_ov_dict if ini_ov_dict is not None else {},
+        weather_sync=weather_sync,
+        force_high_va=force_high_va,
+        guard_heap=guard_heap,
+        gpu_profile=gpu_profile,
+        include_failed=include_failed,
+    )
+
+
+def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
+    db = _sync_db(cfg)
+    base_build_id = int(args.baseline_build_id)
+    cand_build_id = int(args.candidate_build_id)
+
+    build_a = get_build_by_id(db, base_build_id)
+    if build_a is None:
+        print(json.dumps({"error": f"Baseline build #{base_build_id} not found"}))
+        return 1
+    build_b = get_build_by_id(db, cand_build_id)
+    if build_b is None:
+        print(json.dumps({"error": f"Candidate build #{cand_build_id} not found"}))
+        return 1
+    if build_a.get("engine_kind") != "viblivion":
+        print(
+            json.dumps(
+                {
+                    "error": (
+                        f"Baseline build #{base_build_id} has engine_kind="
+                        f"{build_a.get('engine_kind')!r}, expected 'viblivion'"
+                    )
+                }
+            )
+        )
+        return 1
+    if build_b.get("engine_kind") != "viblivion":
+        print(
+            json.dumps(
+                {
+                    "error": (
+                        f"Candidate build #{cand_build_id} has engine_kind="
+                        f"{build_b.get('engine_kind')!r}, expected 'viblivion'"
+                    )
+                }
+            )
+        )
+        return 1
+
+    mode_norm = "shim" if args.shim else "tier0"
+    shim_fps_i = int(args.shim_fps)
+    if mode_norm == "shim" and (shim_fps_i < 1 or shim_fps_i > 1000):
+        print(json.dumps({"error": f"--shim-fps must be 1..1000, got {shim_fps_i}"}))
+        return 1
+    try:
+        ini_ov = normalize_ini_overrides(args.ini)
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 1
+
+    eff_parity_fps = 0 if mode_norm == "shim" else int(args.fps)
+    if mode_norm == "shim":
+        eff_ini_ov = [
+            (sec, key, val)
+            for sec, key, val in ini_ov
+            if (sec.lower(), key.lower()) != ("display", "imaxfps")
+        ]
+    else:
+        eff_ini_ov = ini_ov
+        for sec, key, val in eff_ini_ov:
+            if (sec.lower(), key.lower()) == ("display", "imaxfps"):
+                try:
+                    eff_parity_fps = int(val)
+                except ValueError:
+                    print(json.dumps({"error": f"Display:iMaxFPS must be an integer, got {val!r}"}))
+                    return 1
+    if eff_parity_fps < 0:
+        print(json.dumps({"error": f"--fps must be >= 0, got {eff_parity_fps}"}))
+        return 1
+
+    ini_ov_dict = ini_overrides_dict(eff_ini_ov)
+    weather_sync = bool(args.weather_sync)
+    force_high_va = bool(args.high_va)
+    guard_heap = int(args.guard_heap)
+    gpu_profile = str(args.gpu_profile or "default")
+    parallel = max(
+        1,
+        min(16, int((4 if mode_norm == "shim" else 1) if args.parallel is None else args.parallel)),
+    )
+
+    all_confirmed = db.list_scenarios(status="confirmed")
+    by_name = {s["name"]: s for s in all_confirmed}
+    if str(args.scenarios or "").strip():
+        req_names = [n.strip() for n in str(args.scenarios).split(",") if n.strip()]
+        scenarios: list[dict[str, object]] = []
+        for req in req_names:
+            sc = by_name.get(req) or db.get_scenario(req)
+            if sc is None:
+                print(json.dumps({"error": f"Scenario not found: {req}"}))
+                return 1
+            scenarios.append(sc)
+    else:
+        scenarios = sorted(all_confirmed, key=lambda s: (int(s["exit_frame"]), str(s["name"])))
+
+    runs_a: dict[str, dict[str, object] | None] = {}
+    runs_b: dict[str, dict[str, object] | None] = {}
+    missing_jobs: list[tuple[dict[str, object], str, int]] = []
+    for sc in scenarios:
+        sc_name = str(sc["name"])
+        ra: dict[str, object] | None = None
+        rb: dict[str, object] | None = None
+        if not args.rerun:
+            ra = _find_matching_vib_run(
+                db,
+                sc_name,
+                build_id=base_build_id,
+                harness_mode=mode_norm,
+                shim_fps=shim_fps_i,
+                parity_fps=eff_parity_fps,
+                ini_ov_dict=ini_ov_dict,
+                weather_sync=weather_sync,
+                force_high_va=force_high_va,
+                guard_heap=guard_heap,
+                gpu_profile=gpu_profile,
+                include_failed=bool(args.no_run),
+            )
+            rb = _find_matching_vib_run(
+                db,
+                sc_name,
+                build_id=cand_build_id,
+                harness_mode=mode_norm,
+                shim_fps=shim_fps_i,
+                parity_fps=eff_parity_fps,
+                ini_ov_dict=ini_ov_dict,
+                weather_sync=weather_sync,
+                force_high_va=force_high_va,
+                guard_heap=guard_heap,
+                gpu_profile=gpu_profile,
+                include_failed=bool(args.no_run),
+            )
+        runs_a[sc_name] = ra
+        runs_b[sc_name] = rb
+        if not args.no_run:
+            if ra is None:
+                missing_jobs.append((sc, "a", base_build_id))
+            if rb is None:
+                missing_jobs.append((sc, "b", cand_build_id))
+
+    counts: dict[str, int] = {
+        "IDENTICAL": 0,
+        "IMPROVED_VS_RETAIL": 0,
+        "REGRESSED_VS_RETAIL": 0,
+        "CRASH_FIXED": 0,
+        "NEW_CRASH": 0,
+        "BOTH_FAILED": 0,
+        "MISSING_RUNS": 0,
+        "CHANGED": 0,
+    }
+    results: dict[str, dict[str, object]] = {}
+    report_out: Path | None = args.report_out
+    report_state: dict[str, object] = {
+        "baseline_build_id": base_build_id,
+        "candidate_build_id": cand_build_id,
+        "baseline_build": {
+            "id": int(build_a["id"]),
+            "label": build_a.get("label", ""),
+            "branch": build_a.get("branch", ""),
+            "git_sha": build_a.get("git_sha", ""),
+        },
+        "candidate_build": {
+            "id": int(build_b["id"]),
+            "label": build_b.get("label", ""),
+            "branch": build_b.get("branch", ""),
+            "git_sha": build_b.get("git_sha", ""),
+        },
+        "harness_mode": mode_norm,
+        "shim_fps": shim_fps_i if mode_norm == "shim" else None,
+        "parity_fps": eff_parity_fps,
+        "weather_sync": weather_sync,
+        "force_high_va": bool(force_high_va and mode_norm == "shim"),
+        "guard_heap": guard_heap,
+        "gpu_profile": gpu_profile,
+        "ini_overrides": ini_ov_dict,
+        "parallel": parallel,
+        "total_scenarios": len(scenarios),
+        "counts": counts,
+        "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "results": results,
+    }
+    if report_out is not None:
+        _write_json_atomic(report_out, report_state)
+
+    if not args.json:
+        print(
+            f"Compare builds #{base_build_id} ({build_a.get('label')}) vs "
+            f"#{cand_build_id} ({build_b.get('label')}) mode={mode_norm} "
+            f"scenarios={len(scenarios)} missing_runs={len(missing_jobs)} parallel={parallel}",
+            flush=True,
+        )
+
+    if missing_jobs:
+        def _exec_one(
+            sc_obj: dict[str, object], side: str, b_id: int
+        ) -> tuple[str, str, dict[str, object]]:
+            sc_name = str(sc_obj["name"])
+            exit_f = int(sc_obj.get("exit_frame") or 1800)
+            v_timeout = min(900, max(180, int(exit_f * 0.06) + 180))
+            try:
+                run_obj = run_viblivion_scenario(
+                    cfg,
+                    db,
+                    sc_name,
+                    build_id=b_id,
+                    timeout_s=v_timeout,
+                    parity_fps=int(args.fps),
+                    harness_mode=mode_norm,
+                    shim_fps=shim_fps_i,
+                    ini_overrides=ini_ov or None,
+                    weather_sync=weather_sync,
+                    force_high_va=force_high_va,
+                    guard_heap=guard_heap,
+                    gpu_profile=gpu_profile,
+                )
+                return sc_name, side, run_obj
+            except Exception as exc:
+                failed_db = _find_matching_vib_run(
+                    db,
+                    sc_name,
+                    build_id=b_id,
+                    harness_mode=mode_norm,
+                    shim_fps=shim_fps_i,
+                    parity_fps=eff_parity_fps,
+                    ini_ov_dict=ini_ov_dict,
+                    weather_sync=weather_sync,
+                    force_high_va=force_high_va,
+                    guard_heap=guard_heap,
+                    gpu_profile=gpu_profile,
+                    include_failed=True,
+                )
+                if failed_db is not None and failed_db.get("status") != "ok":
+                    return sc_name, side, failed_db
+                return (
+                    sc_name,
+                    side,
+                    {
+                        "id": None,
+                        "build_id": b_id,
+                        "scenario_name": sc_name,
+                        "status": "failed",
+                        "exit_code": None,
+                        "frames_run": 0,
+                        "summary": {"diagnostic": f"{type(exc).__name__}: {exc}"},
+                    },
+                )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as pool:
+            futs = [pool.submit(_exec_one, sc_obj, side, b_id) for sc_obj, side, b_id in missing_jobs]
+            for fut in concurrent.futures.as_completed(futs):
+                sc_name, side, run_obj = fut.result()
+                if side == "a":
+                    runs_a[sc_name] = run_obj
+                else:
+                    runs_b[sc_name] = run_obj
+
+    for idx, sc in enumerate(scenarios, start=1):
+        sc_name = str(sc["name"])
+        ra = runs_a.get(sc_name)
+        rb = runs_b.get(sc_name)
+        run_a_id = int(ra["id"]) if (ra is not None and ra.get("id") is not None) else None
+        run_b_id = int(rb["id"]) if (rb is not None and rb.get("id") is not None) else None
+        both_ok = (
+            ra is not None
+            and rb is not None
+            and ra.get("status") == "ok"
+            and rb.get("status") == "ok"
+            and run_a_id is not None
+            and run_b_id is not None
+        )
+
+        direct_report: dict[str, object] | None = None
+        diff_dir: str | None = None
+        if both_ok:
+            assert run_a_id is not None and run_b_id is not None
+            direct_report, _ = get_cached_or_compare_runs(
+                cfg, db, run_a_id, run_b_id, persist_observations=False
+            )
+            diff_dir = str(cfg.artifacts_dir / f"cmp_{run_a_id}_{run_b_id}")
+
+        retail_a = find_retail_comparison_summary(
+            db,
+            sc_name,
+            build_id=base_build_id,
+            run_id=run_a_id,
+            harness_mode=mode_norm,
+            shim_fps=shim_fps_i if mode_norm == "shim" else None,
+            parity_fps=eff_parity_fps if mode_norm == "tier0" else None,
+            weather_sync=weather_sync,
+        )
+        retail_b = find_retail_comparison_summary(
+            db,
+            sc_name,
+            build_id=cand_build_id,
+            run_id=run_b_id,
+            harness_mode=mode_norm,
+            shim_fps=shim_fps_i if mode_norm == "shim" else None,
+            parity_fps=eff_parity_fps if mode_norm == "tier0" else None,
+            weather_sync=weather_sync,
+        )
+        retail_delta = compute_retail_delta(retail_a, retail_b)
+        status, metrics = classify_build_pair_scenario(
+            run_a=ra,
+            run_b=rb,
+            direct_report=direct_report,
+            retail_delta=retail_delta,
+            allow_undiffed=False,
+        )
+        counts[status] = counts.get(status, 0) + 1
+        entry: dict[str, object] = {
+            "scenario": sc_name,
+            "scenario_name": sc_name,
+            "subsystem": sc.get("subsystem", ""),
+            "exit_frame": sc.get("exit_frame"),
+            "status": status,
+            "run_a_id": run_a_id,
+            "run_b_id": run_b_id,
+            "run_a_status": ra.get("status") if ra is not None else None,
+            "run_b_status": rb.get("status") if rb is not None else None,
+            "direct_headline_pct": metrics["direct_headline_pct"] if metrics else None,
+            "direct_visual_pct": metrics["direct_visual_pct"] if metrics else None,
+            "direct_state_memory_pct": metrics["direct_state_memory_pct"] if metrics else None,
+            "direct_save_pct": metrics["direct_save_pct"] if metrics else None,
+            "direct_verdict": metrics["direct_verdict"] if metrics else None,
+            "shared_samples": metrics["shared_samples"] if metrics else 0,
+            "player_stats_diff_ok": metrics["player_stats_diff_ok"] if metrics else None,
+            "console_assertions_diff_ok": metrics["console_assertions_diff_ok"] if metrics else None,
+            "diff_dir": diff_dir,
+            "retail_a": retail_a,
+            "retail_b": retail_b,
+            "retail_delta": retail_delta,
+        }
+        results[sc_name] = entry
+        if report_out is not None:
+            _write_json_atomic(report_out, report_state)
+        if not args.json:
+            hd = retail_delta.get("headline_delta_pp")
+            hd_str = f" retail_delta={hd:+.2f}pp" if isinstance(hd, (int, float)) else ""
+            head_str = (
+                f" direct={metrics['direct_headline_pct']}%"
+                if metrics and metrics["direct_headline_pct"] is not None
+                else ""
+            )
+            print(f"[{idx}/{len(scenarios)}] {sc_name}: {status}{head_str}{hd_str}", flush=True)
+
+    report_state["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if report_out is not None:
+        _write_json_atomic(report_out, report_state)
+
+    if args.json:
+        print(json.dumps(report_state, indent=2, default=str))
+    else:
+        print(
+            json.dumps(
+                {
+                    "baseline_build_id": base_build_id,
+                    "candidate_build_id": cand_build_id,
+                    "total_scenarios": len(scenarios),
+                    "counts": counts,
+                },
+                indent=2,
+            )
+        )
+    return 0
 
 
 def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
@@ -167,11 +679,18 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     if mode_norm == "shim" and (shim_fps_i < 1 or shim_fps_i > 1000):
         print(json.dumps({"error": f"--shim-fps must be 1..1000, got {shim_fps_i}"}))
         return 1
-    parallel_retail = max(1, min(3, int(args.parallel_retail)))
+    parallel_retail = max(1, min(16, int(args.parallel_retail)))
+    raw_pv = args.parallel_viblivion
+    default_pv = 4 if mode_norm == "shim" else 1
+    parallel_viblivion = max(1, min(16, int(default_pv if raw_pv is None else raw_pv)))
 
     ini_ov = normalize_ini_overrides(args.ini)
     retail_ov = filter_retail_ini_overrides(ini_ov)
     ini_ov_dict = ini_overrides_dict(ini_ov)
+    weather_sync = bool(args.weather_sync)
+    force_high_va = bool(args.high_va)
+    guard_heap = int(args.guard_heap)
+    gpu_profile = str(args.gpu_profile or "default")
     expected_fp = compute_retail_oracle_fingerprint(
         cfg.sandbox_config_dir,
         width=640,
@@ -179,6 +698,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         ffdup=0,
         state_every=1,
         ini_overrides=retail_ov or None,
+        weather_sync=weather_sync,
     )
 
     all_confirmed = db.list_scenarios(status="confirmed")
@@ -198,6 +718,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     report_out: Path | None = args.report_out
     results: dict[str, dict[str, object]] = {}
     need_retail: list[dict[str, object]] = []
+    cached_list: list[dict[str, object]] = []
     retail_cache: dict[str, dict[str, object]] = {}
     active_list: list[dict[str, object]] = []
 
@@ -215,6 +736,10 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 expected_fp=expected_fp,
                 refresh_retail=bool(args.refresh_retail),
                 reuse_any_retail=bool(args.reuse_any_retail),
+                weather_sync=weather_sync,
+                force_high_va=force_high_va,
+                guard_heap=guard_heap,
+                gpu_profile=gpu_profile,
             )
             if resumed is not None:
                 results[sc_name] = {"scenario": sc_name, "status": "resumed", **resumed}
@@ -233,6 +758,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 )
             if r_match is not None:
                 retail_cache[sc_name] = r_match
+                cached_list.append(sc)
                 continue
         need_retail.append(sc)
 
@@ -242,6 +768,9 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         "harness_mode": mode_norm,
         "shim_fps": shim_fps_i if mode_norm == "shim" else None,
         "parity_fps": int(args.fps),
+        "parallel_retail": parallel_retail,
+        "parallel_viblivion": parallel_viblivion,
+        "gpu_profile": gpu_profile,
         "total_scenarios": len(scenarios),
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "results": results,
@@ -253,69 +782,70 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     print(
         f"Sweep build=#{build_id} ({target_build.get('label')}) mode={mode_norm} "
         f"scenarios={total_n} resumed={len(results)} missing_retail={len(need_retail)} "
-        f"parallel_retail={parallel_retail}",
+        f"parallel_retail={parallel_retail} parallel_viblivion={parallel_viblivion}",
         flush=True,
     )
 
-    # Phase 1: Capture missing Retail Golden runs (bounded concurrency <= 3)
-    if need_retail:
-        def _cap_one(sc_obj: dict[str, object]) -> tuple[str, dict[str, object] | None, str]:
-            sc_name = str(sc_obj["name"])
-            exit_f = int(sc_obj.get("exit_frame") or 1800)
-            r_timeout = min(2400, max(360, int(exit_f * 0.20) + 180))
-            try:
-                run = run_retail_capture(
-                    cfg,
-                    db,
-                    sc_name,
-                    timeout_s=r_timeout,
-                    ini_overrides=retail_ov or None,
-                )
-                return sc_name, run, ""
-            except Exception as exc:
-                return sc_name, None, f"{type(exc).__name__}: {exc}"
+    report_lock = threading.Lock()
+    active_total = len(active_list)
+    done_count = 0
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=parallel_retail) as pool:
-            futs = [pool.submit(_cap_one, sc_obj) for sc_obj in need_retail]
-            for idx, fut in enumerate(concurrent.futures.as_completed(futs), start=1):
-                sc_name, run, err = fut.result()
-                if run is not None and run.get("status") == "ok":
-                    retail_cache[sc_name] = run
-                    print(
-                        f"  [Retail {idx}/{len(need_retail)}] {sc_name}: ok run=#{run['id']} "
-                        f"({run.get('summary', {}).get('wall_seconds')}s)",
-                        flush=True,
-                    )
-                else:
-                    msg = err or (run.get("summary", {}).get("diagnostic") if run else "failed")
-                    retail_cache[sc_name] = run or {"status": "error", "diagnostic": msg}
-                    print(
-                        f"  [Retail {idx}/{len(need_retail)}] {sc_name}: FAILED ({msg[:120]})",
-                        flush=True,
-                    )
+    def _record_result(sc_name: str, entry: dict[str, object], log_line: str) -> None:
+        nonlocal done_count
+        with report_lock:
+            results[sc_name] = entry
+            done_count += 1
+            if report_out is not None:
+                _write_json_atomic(report_out, report_state)
+            print(f"[{done_count}/{active_total}] {log_line}", flush=True)
 
-    # Phase 2: Sequential viblivion runs + differential scoring
-    for idx, sc_obj in enumerate(active_list, start=1):
+    def _retail_failed_entry(
+        sc_name: str, r_run: dict[str, object] | None, err: str = ""
+    ) -> dict[str, object]:
+        err_msg = (
+            (r_run.get("summary") or {}).get("diagnostic")
+            if isinstance(r_run, dict) and isinstance(r_run.get("summary"), dict)
+            else (r_run.get("diagnostic") if isinstance(r_run, dict) else None)
+        )
+        return {
+            "scenario": sc_name,
+            "status": "retail_failed",
+            "baseline_run_id": r_run.get("id") if isinstance(r_run, dict) else None,
+            "error": str(err or err_msg or "Retail capture failed"),
+        }
+
+    def _cap_one(
+        sc_obj: dict[str, object],
+    ) -> tuple[dict[str, object], dict[str, object] | None, str]:
+        sc_name = str(sc_obj["name"])
+        exit_f = int(sc_obj.get("exit_frame") or 1800)
+        r_timeout = min(2400, max(360, int(exit_f * 0.20) + 180))
+        try:
+            run = run_retail_capture(
+                cfg,
+                db,
+                sc_name,
+                timeout_s=r_timeout,
+                ini_overrides=retail_ov or None,
+                weather_sync=weather_sync,
+            )
+            return sc_obj, run, ""
+        except Exception as exc:
+            return sc_obj, None, f"{type(exc).__name__}: {exc}"
+
+    def _run_vib_and_compare(
+        sc_obj: dict[str, object], r_run: dict[str, object] | None
+    ) -> None:
         sc_name = str(sc_obj["name"])
         exit_f = int(sc_obj.get("exit_frame") or 1800)
         v_timeout = min(900, max(180, int(exit_f * 0.06) + 180))
-        r_run = retail_cache.get(sc_name)
         if r_run is None or r_run.get("status") != "ok":
-            err_msg = (
-                (r_run.get("summary") or {}).get("diagnostic")
-                if isinstance(r_run, dict) and isinstance(r_run.get("summary"), dict)
-                else (r_run.get("diagnostic") if isinstance(r_run, dict) else "Retail missing")
+            _record_result(
+                sc_name,
+                _retail_failed_entry(sc_name, r_run),
+                f"{sc_name}: RETAIL_FAILED",
             )
-            results[sc_name] = {
-                "scenario": sc_name,
-                "status": "retail_failed",
-                "baseline_run_id": r_run.get("id") if isinstance(r_run, dict) else None,
-                "error": str(err_msg or "Retail capture failed"),
-            }
-            print(f"[{idx}/{len(active_list)}] {sc_name}: RETAIL_FAILED", flush=True)
-            if report_out is not None:
-                _write_json_atomic(report_out, report_state)
-            continue
+            return
 
         base_id = int(r_run["id"])
         try:
@@ -330,79 +860,118 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 shim_fps=shim_fps_i,
                 ini_overrides=ini_ov or None,
                 validation_mode=args.validation,
+                weather_sync=weather_sync,
+                force_high_va=force_high_va,
+                guard_heap=guard_heap,
+                gpu_profile=gpu_profile,
+                retail_run_id=base_id,
             )
         except Exception as exc:
-            results[sc_name] = {
-                "scenario": sc_name,
-                "status": "viblivion_exception",
-                "baseline_run_id": base_id,
-                "error": f"{type(exc).__name__}: {exc}",
-            }
-            print(
-                f"[{idx}/{len(active_list)}] {sc_name}: EXCEPTION {type(exc).__name__}: {exc}",
-                flush=True,
+            _record_result(
+                sc_name,
+                {
+                    "scenario": sc_name,
+                    "status": "viblivion_exception",
+                    "baseline_run_id": base_id,
+                    "error": f"{type(exc).__name__}: {exc}",
+                },
+                f"{sc_name}: EXCEPTION {type(exc).__name__}: {exc}",
             )
-            if report_out is not None:
-                _write_json_atomic(report_out, report_state)
-            continue
+            return
 
         vs = v_run.get("summary") or {}
         cand_id = int(v_run["id"])
         if v_run.get("status") != "ok":
-            results[sc_name] = {
-                "scenario": sc_name,
-                "status": f"vib_{v_run.get('status')}",
-                "baseline_run_id": base_id,
-                "candidate_run_id": cand_id,
-                "exit_code": v_run.get("exit_code"),
-                "frames_run": v_run.get("frames_run"),
-                "shots_captured": vs.get("shots_captured"),
-                "shots_expected": vs.get("shots_expected"),
-                "wall_seconds": vs.get("wall_seconds"),
-                "host_changed": vs.get("host_changed", []),
-                "diagnostic": vs.get("diagnostic", ""),
-            }
-            print(
-                f"[{idx}/{len(active_list)}] {sc_name}: VIB_{str(v_run.get('status')).upper()} "
-                f"rc={v_run.get('exit_code')} frames={v_run.get('frames_run')} "
-                f"shots={vs.get('shots_captured')}/{vs.get('shots_expected')}",
-                flush=True,
+            _record_result(
+                sc_name,
+                {
+                    "scenario": sc_name,
+                    "status": f"vib_{v_run.get('status')}",
+                    "baseline_run_id": base_id,
+                    "candidate_run_id": cand_id,
+                    "exit_code": v_run.get("exit_code"),
+                    "frames_run": v_run.get("frames_run"),
+                    "shots_captured": vs.get("shots_captured"),
+                    "shots_expected": vs.get("shots_expected"),
+                    "wall_seconds": vs.get("wall_seconds"),
+                    "host_changed": vs.get("host_changed", []),
+                    "diagnostic": vs.get("diagnostic", ""),
+                },
+                (
+                    f"{sc_name}: VIB_{str(v_run.get('status')).upper()} "
+                    f"rc={v_run.get('exit_code')} frames={v_run.get('frames_run')} "
+                    f"shots={vs.get('shots_captured')}/{vs.get('shots_expected')}"
+                ),
             )
-            if report_out is not None:
-                _write_json_atomic(report_out, report_state)
-            continue
+            return
 
         cmp_res = compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
         card = cmp_res.get("scorecard") or {}
         tracks = card.get("tracks") or {}
-        results[sc_name] = {
-            "scenario": sc_name,
-            "status": "ok",
-            "baseline_run_id": base_id,
-            "candidate_run_id": cand_id,
-            "wall_seconds": vs.get("wall_seconds"),
-            "avg_fps": (vs.get("perf") or {}).get("avg_fps"),
-            "shots_captured": vs.get("shots_captured"),
-            "shots_expected": vs.get("shots_expected"),
-            "saves_captured": vs.get("saves_captured"),
-            "host_changed": vs.get("host_changed", []),
-            "headline_pct": card.get("headline_pct"),
-            "visual_pct": (tracks.get("visual") or {}).get("pct"),
-            "state_memory_pct": (tracks.get("state_memory") or {}).get("pct"),
-            "audio_config_pct": (tracks.get("audio_config") or {}).get("pct"),
-            "stability_rhi_pct": (tracks.get("stability_rhi") or {}).get("pct"),
-            "hard_gate_failed": card.get("hard_gate_failed"),
-            "verdict_label": card.get("verdict_label"),
-        }
-        print(
-            f"[{idx}/{len(active_list)}] {sc_name}: {card.get('verdict_label')} "
-            f"head={card.get('headline_pct')}% vis={(tracks.get('visual') or {}).get('pct')}% "
-            f"state={(tracks.get('state_memory') or {}).get('pct')}% "
-            f"({vs.get('wall_seconds')}s)",
-            flush=True,
+        _record_result(
+            sc_name,
+            {
+                "scenario": sc_name,
+                "status": "ok",
+                "baseline_run_id": base_id,
+                "candidate_run_id": cand_id,
+                "wall_seconds": vs.get("wall_seconds"),
+                "avg_fps": (vs.get("perf") or {}).get("avg_fps"),
+                "shots_captured": vs.get("shots_captured"),
+                "shots_expected": vs.get("shots_expected"),
+                "saves_captured": vs.get("saves_captured"),
+                "host_changed": vs.get("host_changed", []),
+                "headline_pct": card.get("headline_pct"),
+                "visual_pct": (tracks.get("visual") or {}).get("pct"),
+                "state_memory_pct": (tracks.get("state_memory") or {}).get("pct"),
+                "audio_config_pct": (tracks.get("audio_config") or {}).get("pct"),
+                "stability_rhi_pct": (tracks.get("stability_rhi") or {}).get("pct"),
+                "hard_gate_failed": card.get("hard_gate_failed"),
+                "verdict_label": card.get("verdict_label"),
+            },
+            (
+                f"{sc_name}: {card.get('verdict_label')} "
+                f"head={card.get('headline_pct')}% vis={(tracks.get('visual') or {}).get('pct')}% "
+                f"state={(tracks.get('state_memory') or {}).get('pct')}% "
+                f"({vs.get('wall_seconds')}s)"
+            ),
         )
-        if report_out is not None:
-            _write_json_atomic(report_out, report_state)
+
+    if active_list:
+        with (
+            concurrent.futures.ThreadPoolExecutor(max_workers=parallel_retail) as retail_pool,
+            concurrent.futures.ThreadPoolExecutor(max_workers=parallel_viblivion) as vib_pool,
+        ):
+            vib_futs: list[concurrent.futures.Future[None]] = [
+                vib_pool.submit(_run_vib_and_compare, sc_obj, retail_cache[str(sc_obj["name"])])
+                for sc_obj in cached_list
+            ]
+            if need_retail:
+                retail_futs = [retail_pool.submit(_cap_one, sc_obj) for sc_obj in need_retail]
+                for idx, r_fut in enumerate(concurrent.futures.as_completed(retail_futs), start=1):
+                    sc_obj, run, err = r_fut.result()
+                    sc_name = str(sc_obj["name"])
+                    if run is not None and run.get("status") == "ok":
+                        wall_s = (run.get("summary") or {}).get("wall_seconds")
+                        with report_lock:
+                            print(
+                                f"  [Retail {idx}/{len(need_retail)}] {sc_name}: ok "
+                                f"run=#{run['id']} ({wall_s}s)",
+                                flush=True,
+                            )
+                        vib_futs.append(vib_pool.submit(_run_vib_and_compare, sc_obj, run))
+                    else:
+                        entry = _retail_failed_entry(sc_name, run, err)
+                        with report_lock:
+                            print(
+                                f"  [Retail {idx}/{len(need_retail)}] {sc_name}: "
+                                f"FAILED ({str(entry['error'])[:120]})",
+                                flush=True,
+                            )
+                        _record_result(sc_name, entry, f"{sc_name}: RETAIL_FAILED")
+
+            for v_fut in concurrent.futures.as_completed(vib_futs):
+                v_fut.result()
 
     report_state["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if report_out is not None:
@@ -411,20 +980,155 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_micro_fuzz_categories(raw: str) -> list[str]:
+    clean = str(raw or "all").strip()
+    if not clean or clean.lower() == "all":
+        return list(MICRO_FUZZ_CATEGORIES)
+    out: list[str] = []
+    seen: set[str] = set()
+    for tok in clean.split(","):
+        cat = tok.strip().lower()
+        if not cat:
+            continue
+        if cat not in MICRO_FUZZ_CATEGORIES:
+            raise ValueError(
+                f"Unsupported micro-fuzz category {cat!r}; expected 'all' or {MICRO_FUZZ_CATEGORIES}"
+            )
+        if cat not in seen:
+            seen.add(cat)
+            out.append(cat)
+    if not out:
+        raise ValueError("micro-fuzz --category must not be empty")
+    return out
+
+
+def _parse_micro_fuzz_seeds(raw: object) -> list[int]:
+    s = str(3 if raw is None else raw).strip()
+    if not s:
+        raise ValueError("micro-fuzz --seeds must not be empty")
+    if "," in s:
+        seeds = [int(tok.strip()) for tok in s.split(",") if tok.strip()]
+        if not seeds:
+            raise ValueError("micro-fuzz --seeds must contain at least one seed integer")
+        return seeds
+    count = int(s)
+    if count < 1:
+        raise ValueError(f"micro-fuzz --seeds must be >= 1, got {count}")
+    return list(range(1, count + 1))
+
+
+def _parse_micro_fuzz_fps(raw: str) -> list[int]:
+    fps_vals = [int(tok.strip()) for tok in str(raw or "").split(",") if tok.strip()]
+    if not fps_vals:
+        raise ValueError("micro-fuzz --fps-list must not be empty")
+    for fps in fps_vals:
+        if fps < 1 or fps > 1000:
+            raise ValueError(f"micro-fuzz FPS values must be 1..1000, got {fps}")
+    return fps_vals
+
+
+def _parse_pr_numbers(raw_values: list[str]) -> list[int]:
+    """Parse `--pr` arguments (repeatable or comma-separated) into deduplicated positive ints."""
+    out: list[int] = []
+    seen: set[int] = set()
+    for raw in raw_values:
+        parts = [tok.strip() for tok in str(raw).split(",") if tok.strip()]
+        if not parts:
+            raise ValueError(f"Empty --pr specification: {raw!r}")
+        for tok in parts:
+            try:
+                pr = int(tok)
+            except ValueError as exc:
+                raise ValueError(f"Invalid PR number: {tok!r}") from exc
+            if pr <= 0:
+                raise ValueError(f"PR number must be positive, got {pr}")
+            if pr not in seen:
+                seen.add(pr)
+                out.append(pr)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vibqa", description="viblivion differential QA harness")
     parser.add_argument("--config", help="Path to config.toml", default=None)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("init", help="Initialize runtime dirs, SQLite schema, and sync scenarios")
+    init_p = sub.add_parser(
+        "init",
+        aliases=["setup"],
+        help="Generate config.toml, compile helper DLLs, initialize SQLite, and sync scenarios",
+    )
+    init_p.add_argument("--no-build-dlls", action="store_true", help="Skip compiling stand-in/shim DLLs")
 
     doc = sub.add_parser("doctor", help="Run environment & dependency preflight checks")
     doc.add_argument("--json", action="store_true", help="Output raw JSON")
 
-    sub.add_parser("import-scenarios", help="Import confirmed scenarios from oblivion-host")
+    bs = sub.add_parser("build-standins", help="Compile the 32-bit Retail Oblivion stand-in DLLs")
+    bs.add_argument("--out-dir", type=Path, default=None, help="Optional output directory")
+
+    bsh = sub.add_parser("build-shim", help="Compile the 64-bit SDL2 virtual-clock proxy shim DLL")
+    bsh.add_argument("--sdl2-dll", type=Path, default=None, help="Optional reference 64-bit SDL2.dll")
+
+    rb = sub.add_parser("register-build", help="Audit and register a local viblivion executable")
+    rb.add_argument("exe", type=Path, help="Path to Oblivion64.exe or Oblivion.exe")
+    rb.add_argument("--label", default="", help="Display label (default: local-<folder>)")
+
+    bld = sub.add_parser(
+        "build",
+        help="Build viblivion from a base git ref plus zero or more GitHub PRs in an isolated worktree",
+    )
+    bld.add_argument("--ref", default="origin/main", help="Base git ref (default: origin/main)")
+    bld.add_argument(
+        "--pr",
+        action="append",
+        default=[],
+        help="PR number or comma-separated PR numbers to merge onto --ref (repeatable)",
+    )
+    bld.add_argument(
+        "--all-open-prs",
+        action="store_true",
+        help="Fetch all non-draft open PRs from GitHub and merge them onto --ref",
+    )
+    bld.add_argument("--label", default="", help="Optional build label and staging folder name")
+    bld.add_argument(
+        "--no-fetch",
+        action="store_true",
+        help="Skip `git fetch origin --prune` and `pull/<pr>/head` fetches",
+    )
+    bld.add_argument("--clean", action="store_true", help="Perform a clean build")
+    bld.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    sub.add_parser("import-scenarios", help="Sync scenarios from a maintainer scenario repository")
 
     pe = sub.add_parser("pe-audit", help="Audit an executable's PE imports and runtime DLL isolation")
     pe.add_argument("exe", help="Path to PE executable")
+
+    ax = sub.add_parser("audit-x64", help="Scan viblivion C++ sources for x64, Vulkan, and FPS hazards")
+    ax.add_argument(
+        "--src-dir",
+        type=Path,
+        default=None,
+        help="Path to viblivion src/ directory (default: <viblivion_repo>/src)",
+    )
+    ax.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    ac = sub.add_parser(
+        "audit-coverage",
+        help="Audit QA scenario coverage across Menus, ObScript commands, weather/time, and C++ macros",
+    )
+    ac.add_argument(
+        "--src-dir",
+        type=Path,
+        default=None,
+        help="Path to viblivion src/ directory (default: <viblivion_repo>/src)",
+    )
+    ac.add_argument(
+        "--top",
+        type=int,
+        default=25,
+        help="Number of top hotspot files to include in results (default: 25)",
+    )
+    ac.add_argument("--json", action="store_true", help="Output raw JSON")
 
     di = sub.add_parser("diff-images", help="Compare two screenshots using SSIM, tile RMSE, and diff boxes")
     di.add_argument("ref", help="Reference screenshot path")
@@ -432,12 +1136,17 @@ def main(argv: list[str] | None = None) -> int:
     di.add_argument("--out", help="Optional output directory for diff_x4.png and heatmap.png", default=None)
 
     fr = sub.add_parser("fetch-release", help="Download and audit an official viblivion Windows release")
-    fr.add_argument("--tag", default="v0.0.2")
+    fr.add_argument("--tag", default="latest", help="Release tag (e.g. latest, v0.0.3)")
 
     cap = sub.add_parser("capture-retail", help="Capture a confirmed scenario on Retail 32-bit Oblivion")
     cap.add_argument("scenario", help="Scenario name (e.g. s_fight)")
     cap.add_argument("--timeout", type=int, default=240)
     cap.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
+    cap.add_argument(
+        "--weather-sync",
+        action="store_true",
+        help="Pin deterministic weather (fw) and noon GameHour",
+    )
     cap.add_argument("--keep-sandbox", action="store_true")
 
     rv = sub.add_parser("run-viblivion", help="Run a confirmed scenario on 64-bit viblivion")
@@ -458,6 +1167,29 @@ def main(argv: list[str] | None = None) -> int:
     )
     rv.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
     rv.add_argument("--validation", default="", help="VK_RHI_VALIDATION mode (core|sync|gpuav|bp)")
+    rv.add_argument(
+        "--weather-sync",
+        action="store_true",
+        help="Pin deterministic weather (fw) and noon GameHour",
+    )
+    rv.add_argument(
+        "--high-va",
+        action="store_true",
+        help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
+    )
+    rv.add_argument(
+        "--guard-heap",
+        type=int,
+        choices=(0, 1, 2),
+        default=0,
+        help="Enable TES4_GUARD_HEAP (0/1/2)",
+    )
+    rv.add_argument(
+        "--gpu-profile",
+        choices=VALID_GPU_PROFILES,
+        default="default",
+        help="Vulkan GPU capability/validation layer profile (default: default)",
+    )
     rv.add_argument("--keep-sandbox", action="store_true")
 
     rab = sub.add_parser(
@@ -483,6 +1215,29 @@ def main(argv: list[str] | None = None) -> int:
     rab.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
     rab.add_argument("--refresh-retail", action="store_true")
     rab.add_argument("--validation", default="", help="VK_RHI_VALIDATION mode (core|sync|gpuav|bp)")
+    rab.add_argument(
+        "--weather-sync",
+        action="store_true",
+        help="Pin deterministic weather (fw) and noon GameHour",
+    )
+    rab.add_argument(
+        "--high-va",
+        action="store_true",
+        help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
+    )
+    rab.add_argument(
+        "--guard-heap",
+        type=int,
+        choices=(0, 1, 2),
+        default=0,
+        help="Enable TES4_GUARD_HEAP (0/1/2)",
+    )
+    rab.add_argument(
+        "--gpu-profile",
+        choices=VALID_GPU_PROFILES,
+        default="default",
+        help="Vulkan GPU capability/validation layer profile (default: default)",
+    )
     rab.add_argument("--timeout", type=int, default=180)
     rab.add_argument("--retail-timeout", type=int, default=240)
     rab.add_argument("--keep-sandbox", action="store_true")
@@ -529,10 +1284,42 @@ def main(argv: list[str] | None = None) -> int:
     swp.add_argument(
         "--parallel-retail",
         type=int,
-        default=1,
-        help="Concurrent missing Retail Golden captures before sequential viblivion (1..3, default: 1)",
+        default=4,
+        help="Concurrent Retail Golden captures pipelined with viblivion (1..16, default: 4)",
+    )
+    swp.add_argument(
+        "--parallel-viblivion",
+        type=int,
+        default=None,
+        help=(
+            "Concurrent viblivion + compare workers pipelined with Retail "
+            "(1..16, default: 4 for --shim, 1 for tier0)"
+        ),
     )
     swp.add_argument("--validation", default="", help="VK_RHI_VALIDATION mode (core|sync|gpuav|bp)")
+    swp.add_argument(
+        "--weather-sync",
+        action="store_true",
+        help="Pin deterministic weather (fw) and noon GameHour",
+    )
+    swp.add_argument(
+        "--high-va",
+        action="store_true",
+        help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
+    )
+    swp.add_argument(
+        "--guard-heap",
+        type=int,
+        choices=(0, 1, 2),
+        default=0,
+        help="Enable TES4_GUARD_HEAP (0/1/2)",
+    )
+    swp.add_argument(
+        "--gpu-profile",
+        choices=VALID_GPU_PROFILES,
+        default="default",
+        help="Vulkan GPU capability/validation layer profile (default: default)",
+    )
     swp.add_argument(
         "--report-out",
         type=Path,
@@ -540,9 +1327,133 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional incremental JSON report output path updated after each scenario",
     )
 
-    srv = sub.add_parser("serve", help="Run the background WebUI HTTP + SSE server")
+    cb = sub.add_parser(
+        "compare-builds",
+        help="Run/reuse matching runs for two viblivion builds (A vs B) and diff them directly",
+    )
+    cb.add_argument("baseline_build_id", type=int, help="Baseline viblivion build ID (A)")
+    cb.add_argument("candidate_build_id", type=int, help="Candidate viblivion build ID (B)")
+    cb.add_argument(
+        "--scenarios",
+        default="",
+        help="Optional comma-separated subset of scenario names (default: all confirmed)",
+    )
+    cb.add_argument(
+        "--shim",
+        action="store_true",
+        help="Use Tier-2 SDL2 proxy shim (virtual fixed clock + raw input replay)",
+    )
+    cb.add_argument(
+        "--shim-fps",
+        type=int,
+        default=60,
+        help="Virtual FPS rate in Hz when --shim is enabled (1..1000, default: 60)",
+    )
+    cb.add_argument(
+        "--fps",
+        type=int,
+        default=0,
+        help="Frame cap for Display:iMaxFPS (0 = unlocked default)",
+    )
+    cb.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
+    cb.add_argument(
+        "--weather-sync",
+        action="store_true",
+        help="Pin deterministic weather (fw) and noon GameHour",
+    )
+    cb.add_argument(
+        "--high-va",
+        action="store_true",
+        help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
+    )
+    cb.add_argument(
+        "--guard-heap",
+        type=int,
+        choices=(0, 1, 2),
+        default=0,
+        help="Enable TES4_GUARD_HEAP (0/1/2)",
+    )
+    cb.add_argument(
+        "--gpu-profile",
+        choices=VALID_GPU_PROFILES,
+        default="default",
+        help="Vulkan GPU capability/validation layer profile (default: default)",
+    )
+    cb.add_argument(
+        "--parallel",
+        type=int,
+        default=None,
+        help="Concurrent viblivion workers (1..16, default: 4 for --shim, 1 for tier0)",
+    )
+    cb.add_argument(
+        "--rerun",
+        action="store_true",
+        help="Force fresh runs even when matching runs already exist",
+    )
+    cb.add_argument(
+        "--no-run",
+        action="store_true",
+        help="Reuse latest matching runs only; do not launch games",
+    )
+    cb.add_argument(
+        "--report-out",
+        type=Path,
+        default=None,
+        help="Optional incremental JSON report output path updated after each scenario",
+    )
+    cb.add_argument("--json", action="store_true", help="Output raw JSON summary")
+
+    cs = sub.add_parser(
+        "cross-save",
+        help="Run a cross-engine .ess save round-trip between Retail 32-bit and 64-bit viblivion",
+    )
+    cs.add_argument("save_path", type=Path, help="Path to source .ess save file")
+    cs.add_argument(
+        "--direction",
+        choices=VALID_DIRECTIONS,
+        default=DIRECTION_VIB_TO_RETAIL,
+        help="Round-trip engine direction (default: viblivion_to_retail)",
+    )
+    cs.add_argument("--build-id", type=int, default=None)
+    cs.add_argument("--timeout", type=int, default=180)
+    cs.add_argument("--keep-sandbox", action="store_true")
+    cs.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    mf = sub.add_parser(
+        "micro-fuzz",
+        help="Generate or execute differential console/ObScript micro-fuzz batches",
+    )
+    mf.add_argument(
+        "--category",
+        default="all",
+        help=f"Category ('all' or comma-separated from {', '.join(MICRO_FUZZ_CATEGORIES)}; default: all)",
+    )
+    mf.add_argument(
+        "--seeds",
+        default=3,
+        help="Number of seeds 1..N (or comma-separated seed integers, default: 3)",
+    )
+    mf.add_argument(
+        "--fps-list",
+        default="60,240",
+        help="Comma-separated virtual FPS values in Hz (default: 60,240)",
+    )
+    mf.add_argument("--build-id", type=int, default=None)
+    mf.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Generate and opcode-audit micro-fuzz scripts without launching game processes",
+    )
+    mf.add_argument("--json", action="store_true", help="Output raw JSON")
+
+    srv = sub.add_parser("serve", help="Run the WebUI server (and background worker unless --no-worker)")
     srv.add_argument("--host", default=None)
     srv.add_argument("--port", type=int, default=None)
+    srv.add_argument(
+        "--no-worker",
+        action="store_true",
+        help="Serve only HTTP/SSE without auto-starting a background job worker",
+    )
 
     wrk = sub.add_parser("worker", help="Run the background job worker")
     wrk.add_argument("--once", action="store_true", help="Process at most one queued job and exit")
@@ -551,8 +1462,78 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
 
-    if args.cmd == "init":
-        return init_workspace(cfg)
+    if args.cmd in ("init", "setup"):
+        return init_workspace(cfg, config_arg=args.config, skip_dlls=bool(args.no_build_dlls))
+
+    if args.cmd == "build-standins":
+        return build_retail_standins_cmd(cfg, out_dir=args.out_dir)
+
+    if args.cmd == "build-shim":
+        return build_sdl2_shim_cmd(cfg, sdl2_dll=args.sdl2_dll)
+
+    if args.cmd == "register-build":
+        db = _sync_db(cfg)
+        try:
+            res = register_viblivion_exe(cfg, db, Path(args.exe), label=args.label)
+        except (FileNotFoundError, ValueError) as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 1
+        print(json.dumps(res, indent=2))
+        return 0 if res["pe_audit"]["ok"] else 1
+
+    if args.cmd == "build":
+        try:
+            pr_nums = _parse_pr_numbers(list(args.pr or []))
+            if args.all_open_prs:
+                open_prs = fetch_open_pr_numbers()
+                seen_prs = set(pr_nums)
+                for pr in open_prs:
+                    if pr not in seen_prs:
+                        seen_prs.add(pr)
+                        pr_nums.append(pr)
+            db = _sync_db(cfg)
+            res = build_viblivion_pr_stack(
+                cfg,
+                db,
+                base_ref=str(args.ref),
+                pr_numbers=pr_nums,
+                label=str(args.label or ""),
+                fetch=not bool(args.no_fetch),
+                clean=bool(args.clean),
+            )
+        except (ValueError, FileNotFoundError, RuntimeError, subprocess.CalledProcessError) as exc:
+            if args.json:
+                print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+            else:
+                print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            pe = res.get("pe_audit") or {}
+            pdb_rvas = res.get("pdb_rvas") or {}
+            merged = res.get("merged_prs") or []
+            prs_str = ", ".join(f"#{p}" for p in merged) if merged else "none"
+            missing_rt = len(pe.get("missing_runtime_dlls") or [])
+            pe_str = (
+                f"ok (arch={pe.get('arch', '?')}, missing_runtime={missing_rt})"
+                if pe.get("ok")
+                else (
+                    f"FAILED (arch={pe.get('arch', '?')}, "
+                    f"forbidden={pe.get('forbidden_imports')}, "
+                    f"unisolated={pe.get('unisolated_direct_imports')})"
+                )
+            )
+            rva_str = ", ".join(sorted(pdb_rvas)) if pdb_rvas else "none"
+            print(
+                f"Built viblivion #{res['build_id']} ({res['label']}) [{res.get('status', 'ready')}]\n"
+                f"  exe:        {res['exe_path']}\n"
+                f"  base:       {res['base_ref']} @ {str(res['base_sha'])[:10]}\n"
+                f"  merged PRs: {prs_str}\n"
+                f"  PE audit:   {pe_str}\n"
+                f"  PDB RVAs:   {len(pdb_rvas)} ({rva_str})"
+            )
+        return 0 if bool((res.get("pe_audit") or {}).get("ok")) else 1
 
     if args.cmd == "doctor":
         rep = run_doctor(cfg)
@@ -584,6 +1565,39 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(rep, indent=2))
         return 0 if rep["ok"] else 1
 
+    if args.cmd == "audit-x64":
+        src_dir = Path(args.src_dir) if args.src_dir is not None else (cfg.viblivion_repo / "src")
+        if not src_dir.is_dir():
+            err = {"error": f"Source directory not found: {src_dir}"}
+            if args.json:
+                print(json.dumps(err, indent=2))
+            else:
+                print(f"error: Source directory not found: {src_dir}", file=sys.stderr)
+            return 1
+        rep = scan_viblivion_source(src_dir)
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            print(format_x64_audit_report(rep))
+        return 0
+
+    if args.cmd == "audit-coverage":
+        src_dir = Path(args.src_dir) if args.src_dir is not None else (cfg.viblivion_repo / "src")
+        try:
+            rep = run_coverage_audit(cfg.scenarios_dir, src_dir, top_n=int(args.top))
+        except (FileNotFoundError, ValueError) as exc:
+            err = {"error": str(exc)}
+            if args.json:
+                print(json.dumps(err, indent=2))
+            else:
+                print(f"error: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            print(format_coverage_audit_report(rep))
+        return 0
+
     if args.cmd == "diff-images":
         out_dir = Path(args.out) if args.out else None
         res = compare_images(
@@ -610,6 +1624,7 @@ def main(argv: list[str] | None = None) -> int:
             args.scenario,
             timeout_s=args.timeout,
             ini_overrides=retail_ov or None,
+            weather_sync=bool(args.weather_sync),
             keep_sandbox=args.keep_sandbox,
         )
         print(json.dumps(run, indent=2))
@@ -618,19 +1633,27 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "run-viblivion":
         db = _sync_db(cfg)
         ini_ov = normalize_ini_overrides(args.ini)
-        run = run_viblivion_scenario(
-            cfg,
-            db,
-            args.scenario,
-            build_id=args.build_id,
-            timeout_s=args.timeout,
-            parity_fps=args.fps,
-            harness_mode="shim" if args.shim else "tier0",
-            shim_fps=args.shim_fps,
-            ini_overrides=ini_ov or None,
-            validation_mode=args.validation,
-            keep_sandbox=args.keep_sandbox,
-        )
+        try:
+            run = run_viblivion_scenario(
+                cfg,
+                db,
+                args.scenario,
+                build_id=args.build_id,
+                timeout_s=args.timeout,
+                parity_fps=args.fps,
+                harness_mode="shim" if args.shim else "tier0",
+                shim_fps=args.shim_fps,
+                ini_overrides=ini_ov or None,
+                validation_mode=args.validation,
+                weather_sync=bool(args.weather_sync),
+                force_high_va=bool(args.high_va),
+                guard_heap=int(args.guard_heap),
+                gpu_profile=str(args.gpu_profile or "default"),
+                keep_sandbox=args.keep_sandbox,
+            )
+        except (VulkanLayerUnavailableError, ValueError, FileNotFoundError) as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 1
         print(json.dumps(run, indent=2))
         return 0 if run.get("status") == "ok" else 1
 
@@ -638,6 +1661,10 @@ def main(argv: list[str] | None = None) -> int:
         db = _sync_db(cfg)
         ini_ov = normalize_ini_overrides(args.ini)
         retail_ov = filter_retail_ini_overrides(ini_ov)
+        weather_sync = bool(args.weather_sync)
+        force_high_va = bool(args.high_va)
+        guard_heap = int(args.guard_heap)
+        gpu_profile = str(args.gpu_profile or "default")
         expected_fp = compute_retail_oracle_fingerprint(
             cfg.sandbox_config_dir,
             width=640,
@@ -645,6 +1672,7 @@ def main(argv: list[str] | None = None) -> int:
             ffdup=0,
             state_every=1,
             ini_overrides=retail_ov or None,
+            weather_sync=weather_sync,
         )
         retail_runs = [
             r
@@ -663,6 +1691,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.scenario,
                 timeout_s=args.retail_timeout,
                 ini_overrides=retail_ov or None,
+                weather_sync=weather_sync,
                 keep_sandbox=args.keep_sandbox,
             )
             if retail_run.get("status") != "ok":
@@ -671,19 +1700,28 @@ def main(argv: list[str] | None = None) -> int:
         else:
             reused_retail = True
 
-        vib_run = run_viblivion_scenario(
-            cfg,
-            db,
-            args.scenario,
-            build_id=args.build_id,
-            timeout_s=args.timeout,
-            parity_fps=args.fps,
-            harness_mode="shim" if args.shim else "tier0",
-            shim_fps=args.shim_fps,
-            ini_overrides=ini_ov or None,
-            validation_mode=args.validation,
-            keep_sandbox=args.keep_sandbox,
-        )
+        try:
+            vib_run = run_viblivion_scenario(
+                cfg,
+                db,
+                args.scenario,
+                build_id=args.build_id,
+                timeout_s=args.timeout,
+                parity_fps=args.fps,
+                harness_mode="shim" if args.shim else "tier0",
+                shim_fps=args.shim_fps,
+                ini_overrides=ini_ov or None,
+                validation_mode=args.validation,
+                weather_sync=weather_sync,
+                force_high_va=force_high_va,
+                guard_heap=guard_heap,
+                gpu_profile=gpu_profile,
+                retail_run_id=int(retail_run["id"]),
+                keep_sandbox=args.keep_sandbox,
+            )
+        except (VulkanLayerUnavailableError, ValueError, FileNotFoundError) as exc:
+            print(json.dumps({"error": str(exc), "retail_run": retail_run}, indent=2))
+            return 1
         if vib_run.get("status") != "ok":
             print(
                 json.dumps(
@@ -714,15 +1752,168 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "sweep":
         return _run_sweep_cmd(cfg, args)
 
+    if args.cmd == "compare-builds":
+        return _run_compare_builds_cmd(cfg, args)
+
+    if args.cmd == "cross-save":
+        db = _sync_db(cfg) if args.direction == DIRECTION_RETAIL_TO_VIB else None
+        try:
+            res = run_cross_save_roundtrip(
+                cfg,
+                Path(args.save_path),
+                args.direction,
+                db=db,
+                build_id=args.build_id,
+                timeout_s=int(args.timeout),
+                keep_sandbox=bool(args.keep_sandbox),
+            )
+        except Exception as exc:
+            err = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            if args.json:
+                print(json.dumps(err, indent=2))
+            else:
+                print(f"error: {err['error']}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            ess = res.get("ess_diff") or {}
+            tag = "PASS" if res.get("ok") else "FAIL"
+            print(
+                f"vibqa cross-save [{tag}] {res.get('direction')}: "
+                f"ess={ess.get('save_match_pct')}% "
+                f"failures={ess.get('discrete_failures')} "
+                f"wall={res.get('wall_seconds')}s "
+                f"save={res.get('roundtrip_save')}"
+            )
+            if res.get("error"):
+                print(f"error: {res['error']}", file=sys.stderr)
+        return 0 if res.get("ok") else 1
+
+    if args.cmd == "micro-fuzz":
+        try:
+            categories = _parse_micro_fuzz_categories(args.category)
+            seeds = _parse_micro_fuzz_seeds(args.seeds)
+            fps_list = _parse_micro_fuzz_fps(args.fps_list)
+        except ValueError as exc:
+            err = {"ok": False, "error": str(exc)}
+            if args.json:
+                print(json.dumps(err, indent=2))
+            else:
+                print(f"error: {exc}", file=sys.stderr)
+            return 1
+
+        if args.dry_run:
+            cases = [generate_micro_fuzz_script(s, cat) for s in seeds for cat in categories]
+            case_entries = []
+            all_safe = True
+            for case in cases:
+                violations = check_script_opcodes_safe(case["script_text"])
+                if violations:
+                    all_safe = False
+                case_entries.append(
+                    {
+                        "seed": case["seed"],
+                        "category": case["category"],
+                        "cell": case["cell"],
+                        "exit_frame": case["exit_frame"],
+                        "shot_frames": case["shot_frames"],
+                        "command_count": len(case["commands"]),
+                        "probe_count": len(case["expected_probes"]),
+                        "opcode_violations": violations,
+                        "script_text": case["script_text"],
+                    }
+                )
+            payload = {
+                "ok": all_safe,
+                "dry_run": True,
+                "seeds": seeds,
+                "categories": categories,
+                "fps_list": fps_list,
+                "case_count": len(case_entries),
+                "run_count": len(case_entries) * len(fps_list),
+                "cases": case_entries,
+            }
+            if args.json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(
+                    f"vibqa micro-fuzz dry-run: {len(case_entries)} case(s), "
+                    f"{len(case_entries) * len(fps_list)} batch pair(s), safe={all_safe}"
+                )
+                for item in case_entries:
+                    print(
+                        f"  - {item['category']} seed={item['seed']} exit={item['exit_frame']} "
+                        f"cmds={item['command_count']} probes={item['probe_count']} "
+                        f"violations={len(item['opcode_violations'])}"
+                    )
+            return 0 if all_safe else 1
+
+        db = _sync_db(cfg)
+        try:
+            batch = run_micro_fuzz_batch(
+                seeds=seeds,
+                categories=categories,
+                fps_list=fps_list,
+                cfg=cfg,
+                db=db,
+                build_id=args.build_id,
+            )
+        except Exception as exc:
+            err = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            if args.json:
+                print(json.dumps(err, indent=2))
+            else:
+                print(f"error: {err['error']}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(batch, indent=2, default=str))
+        else:
+            tag = "PASS" if batch.get("ok") else "FAIL"
+            print(
+                f"vibqa micro-fuzz [{tag}]: {batch.get('passed_count')}/{batch.get('total_count')} passed "
+                f"(categories={','.join(categories)} seeds={seeds} fps={fps_list})"
+            )
+            for fail in batch.get("failures", [])[:10]:
+                print(
+                    f"  - FAIL {fail.get('category')} seed={fail.get('seed')} "
+                    f"fps={fail.get('fps')}: {fail.get('error') or fail.get('status')}"
+                )
+        return 0 if batch.get("ok") else 1
+
     if args.cmd == "serve":
-        _sync_db(cfg)
+        db = _sync_db(cfg)
+        worker_proc: subprocess.Popen[bytes] | None = None
+        if not args.no_worker and not db.get_worker_status().get("online"):
+            worker_cmd = [sys.executable, "-m", "vibqa"]
+            if args.config:
+                worker_cmd.extend(["--config", str(args.config)])
+            worker_cmd.append("worker")
+            log_out = (cfg.logs_dir / "worker.log").open("ab")
+            worker_proc = subprocess.Popen(
+                worker_cmd,
+                cwd=str(cfg.repo_root),
+                stdout=log_out,
+                stderr=subprocess.STDOUT,
+            )
         app = create_app(cfg)
-        uvicorn.run(
-            app,
-            host=args.host or cfg.web_host,
-            port=args.port or cfg.web_port,
-            log_level="info",
-        )
+        host = args.host or cfg.web_host
+        port = args.port or cfg.web_port
+        print(f"viblivion-qa WebUI: http://{'127.0.0.1' if host == '0.0.0.0' else host}:{port}/", flush=True)
+        try:
+            uvicorn.run(
+                app,
+                host=host,
+                port=port,
+                log_level="info",
+            )
+        finally:
+            if worker_proc is not None and worker_proc.poll() is None:
+                worker_proc.terminate()
+                try:
+                    worker_proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    worker_proc.kill()
         return 0
 
     if args.cmd == "worker":

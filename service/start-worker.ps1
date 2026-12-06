@@ -12,15 +12,13 @@ $root = Split-Path -Parent $PSScriptRoot
 $py = Join-Path $root '.venv\Scripts\python.exe'
 if (-not (Test-Path $py)) { throw "Python venv not found at $py. Run 'uv sync' first." }
 
-$artRoot = if ($env:VIBQA_HOME) { $env:VIBQA_HOME } else { 'E:\ViblivionQA' }
-$cfgFile = Join-Path $root 'config.toml'
-if (Test-Path $cfgFile) {
-  foreach ($ln in (Get-Content $cfgFile)) {
-    if ($ln -match '^\s*artifacts_root\s*=\s*"([^"]+)"' -and -not $env:VIBQA_HOME) {
-      $artRoot = $matches[1].Replace('\\', '\')
-    }
-  }
-}
+$cfgJson = @'
+import json
+from vibqa.config import load_config
+print(json.dumps({"artifacts_root": str(load_config().artifacts_root)}))
+'@ | & $py -
+$cfgObj = $cfgJson | ConvertFrom-Json
+$artRoot = if ($env:VIBQA_HOME) { $env:VIBQA_HOME } else { [string]$cfgObj.artifacts_root }
 
 $logDir = Join-Path $artRoot 'logs'
 New-Item -ItemType Directory -Force $logDir | Out-Null

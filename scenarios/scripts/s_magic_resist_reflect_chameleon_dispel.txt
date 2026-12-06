@@ -1,0 +1,168 @@
+# s_magic_resist_reflect_chameleon_dispel: god mode with pinned Clear weather and noon GameHour in WeyeExterior, test Resist Fire (00098489 RSFI + 0009841A Ring), Weakness to Magic (0003C40F WKMA cast on player & Bandit 00069AD1), Spell Absorption (0009843E Amulet SABS), Reflect Damage (000937F8 Ring REDG), Reflect Spell (000AA039 RFLC), Chameleon refraction shader (000A97CB CHML + 00091AB2 Ring), Silence (00027441 SLNC), and Legendary Dispel (000A9834 DSPL 250) dispelling active spell effects while leaving constant enchantments/potions; probe HasMagicEffect before/after Dispel cleanly in mode=1.
+# shot: start_magic @780
+# shot: magic_chameleon_resist_active @3523
+# shot: magic_after_dispel @5087
+# shot: end_magic @6069
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+784 key_down 0x29
+788 key_up 0x29
+812 text tgm
+839 key_down 0x1C
+843 key_up 0x1C
+855 text fw 00038EEE 1
+912 key_down 0x1C
+916 key_up 0x1C
+928 text set gamehour to 12
+1000 key_down 0x1C
+1004 key_up 0x1C
+1016 text player.setav magicka 2000
+1109 key_down 0x1C
+1113 key_up 0x1C
+1125 text player.setav destruction 100
+1227 key_down 0x1C
+1231 key_up 0x1C
+1243 text player.setav illusion 100
+1336 key_down 0x1C
+1340 key_up 0x1C
+1352 text player.setav mysticism 100
+1448 key_down 0x1C
+1452 key_up 0x1C
+1464 text player.addspell 0003c40f
+1554 key_down 0x1C
+1558 key_up 0x1C
+1570 text player.addspell 000a97cb
+1660 key_down 0x1C
+1664 key_up 0x1C
+1676 text player.addspell 00027441
+1766 key_down 0x1C
+1770 key_up 0x1C
+1782 text player.addspell 000aa039
+1872 key_down 0x1C
+1876 key_up 0x1C
+1888 text player.addspell 000a9834
+1978 key_down 0x1C
+1982 key_up 0x1C
+1994 text player.additem 00098489 1
+2087 key_down 0x1C
+2091 key_up 0x1C
+2103 text player.additem 0009843e 1
+2196 key_down 0x1C
+2200 key_up 0x1C
+2212 text player.additem 000937f8 1
+2305 key_down 0x1C
+2309 key_up 0x1C
+2321 text player.additem 0009841a 1
+2414 key_down 0x1C
+2418 key_up 0x1C
+2430 text player.additem 00091ab2 1
+2523 key_down 0x1C
+2527 key_up 0x1C
+2539 text player.equipitem 00098489
+2632 key_down 0x1C
+2636 key_up 0x1C
+2648 text player.equipitem 0009843e
+2741 key_down 0x1C
+2745 key_up 0x1C
+2757 text player.equipitem 000937f8
+2850 key_down 0x1C
+2854 key_up 0x1C
+2866 text player.equipitem 0009841a
+2959 key_down 0x1C
+2963 key_up 0x1C
+2975 text player.cast 000aa039 player
+3074 key_down 0x1C
+3078 key_up 0x1C
+3090 text player.cast 000a97cb player
+3189 key_down 0x1C
+3193 key_up 0x1C
+3205 text player.cast 0003c40f player
+3304 key_down 0x1C
+3308 key_up 0x1C
+3320 text player.cast 00027441 player
+3419 key_down 0x1C
+3423 key_up 0x1C
+3439 key_down 0x29
+3443 key_up 0x29
+3527 key_down 0x29
+3531 key_up 0x29
+3555 text player.HasMagicEffect 00001890
+3663 key_down 0x1C
+3667 key_up 0x1C
+3679 text player.HasMagicEffect 000018A9
+3787 key_down 0x1C
+3791 key_up 0x1C
+3803 text player.HasMagicEffect 00001899
+3911 key_down 0x1C
+3915 key_up 0x1C
+3927 text player.HasMagicEffect 0000188A
+4035 key_down 0x1C
+4039 key_up 0x1C
+4051 text player.HasMagicEffect 0000188E
+4159 key_down 0x1C
+4163 key_up 0x1C
+4175 text player.HasMagicEffect 0000185C
+4283 key_down 0x1C
+4287 key_up 0x1C
+4299 text player.HasMagicEffect 0000189D
+4407 key_down 0x1C
+4411 key_up 0x1C
+4423 text player.placeatme 00069ad1 1 120 0
+4540 key_down 0x1C
+4544 key_up 0x1C
+4556 text SelectPlayerSpell 0003c40f
+4652 key_down 0x1C
+4656 key_up 0x1C
+4672 key_down 0x29
+4676 key_up 0x29
+4701 key_down 0x2E
+4707 key_up 0x2E
+4737 key_down 0x29
+4741 key_up 0x29
+4765 text player.cast 000a9834 player
+4864 key_down 0x1C
+4868 key_up 0x1C
+4880 text player.equipitem 00091ab2
+4973 key_down 0x1C
+4977 key_up 0x1C
+4993 key_down 0x29
+4997 key_up 0x29
+5091 key_down 0x29
+5095 key_up 0x29
+5119 text player.HasMagicEffect 000018A9
+5227 key_down 0x1C
+5231 key_up 0x1C
+5243 text player.HasMagicEffect 0000189D
+5351 key_down 0x1C
+5355 key_up 0x1C
+5367 text player.HasMagicEffect 0000188E
+5475 key_down 0x1C
+5479 key_up 0x1C
+5491 text player.HasMagicEffect 00001899
+5599 key_down 0x1C
+5603 key_up 0x1C
+5615 text player.HasMagicEffect 0000188A
+5723 key_down 0x1C
+5727 key_up 0x1C
+5739 text player.HasMagicEffect 0000185C
+5847 key_down 0x1C
+5851 key_up 0x1C
+5863 text SelectPlayerSpell 000a97df
+5959 key_down 0x1C
+5963 key_up 0x1C
+5979 key_down 0x29
+5983 key_up 0x29
+6003 key_down 0x2E
+6009 key_up 0x2E

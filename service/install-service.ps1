@@ -45,7 +45,7 @@ function Register-InteractiveTask {
 
 Register-InteractiveTask -Name $WebTask `
   -ArgString "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$startWeb`" -Wait" `
-  -Description 'viblivion-qa WebUI dashboard (0.0.0.0:8770, Interactive session).'
+  -Description 'viblivion-qa WebUI dashboard (Interactive session).'
 Write-Host "Registered interactive scheduled task '$WebTask' for $me (port 8770)"
 
 if ($WithWorker) {

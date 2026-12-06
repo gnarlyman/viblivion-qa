@@ -1,0 +1,125 @@
+# s_render_material_decal_zoo_locked: Locked weather/time rendering, materials, lighting & decals; captures interior Weye lighting/HUD and candle point-light surface, runs coc WeyeExterior followed by fw 00038EEE 1 + set gamehour to 12 + tai/tdetect/process freeze + prid 00185fe1 disable + 75 settle frames, frames exterior sky/water/foliage/architecture, sets SetAngle Z 65, spawns and freezes Wolf (0006E912 / FF0008FE) at 65 units via SetActorsAI 0, pitches down and strikes once with Iron Dagger for close-range blood decal surface deterministically in mode=1.
+# shot: before_interior_pin @800
+# shot: interior_weye_lighting @1176
+# shot: interior_weye_candle @1226
+# shot: exterior_sky_foliage_house @2174
+# shot: exterior_water_city_horizon @2229
+# shot: exterior_close_actor_decal @2950
+# shot: end @3019
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+836 text tgm
+864 key_down 0x1C
+867 key_up 0x1C
+877 text fw 00038EEE 1
+917 key_down 0x1C
+920 key_up 0x1C
+930 text set gamehour to 12
+980 key_down 0x1C
+983 key_up 0x1C
+993 text player.setav endurance 200
+1057 key_down 0x1C
+1060 key_up 0x1C
+1070 text player.ResetHealth
+1114 key_down 0x1C
+1117 key_up 0x1C
+1127 key_down 0x29
+1131 key_up 0x29
+1191 mouse_move -150 0
+1197 mouse_move -150 0
+1241 key_down 0x29
+1245 key_up 0x29
+1269 text coc WeyeExterior
+1313 key_down 0x1C
+1316 key_up 0x1C
+1476 key_down 0x29
+1480 key_up 0x29
+1504 text fw 00038EEE 1
+1544 key_down 0x1C
+1547 key_up 0x1C
+1557 text set gamehour to 12
+1607 key_down 0x1C
+1610 key_up 0x1C
+1620 text tai
+1648 key_down 0x1C
+1651 key_up 0x1C
+1661 text tdetect
+1689 key_down 0x1C
+1692 key_up 0x1C
+1702 text tlowprocess
+1736 key_down 0x1C
+1739 key_up 0x1C
+1749 text tmlowprocess
+1785 key_down 0x1C
+1788 key_up 0x1C
+1798 text tmhighprocess
+1836 key_down 0x1C
+1839 key_up 0x1C
+1849 text prid 00185fe1
+1887 key_down 0x1C
+1890 key_up 0x1C
+1900 text disable
+1928 key_down 0x1C
+1931 key_up 0x1C
+1941 text player.additem 00019171 1
+2005 key_down 0x1C
+2008 key_up 0x1C
+2018 text player.equipitem 00019171
+2082 key_down 0x1C
+2085 key_up 0x1C
+2095 key_down 0x29
+2099 key_up 0x29
+2189 mouse_move 250 0
+2195 mouse_move 250 0
+2201 mouse_move 100 0
+2244 key_down 0x29
+2248 key_up 0x29
+2272 text player.SetAngle Z 65
+2322 key_down 0x1C
+2325 key_up 0x1C
+2335 text player.placeatme 0006E912 1 65 0
+2411 key_down 0x1C
+2414 key_up 0x1C
+2424 text prid FF0008FE
+2462 key_down 0x1C
+2465 key_up 0x1C
+2475 text SetActorsAI 0
+2515 key_down 0x1C
+2518 key_up 0x1C
+2528 text SetPos X 550
+2568 key_down 0x1C
+2571 key_up 0x1C
+2581 text SetPos Y 63233
+2625 key_down 0x1C
+2628 key_up 0x1C
+2638 text SetPos Z 966
+2678 key_down 0x1C
+2681 key_up 0x1C
+2691 text SetAngle Z 155
+2735 key_down 0x1C
+2738 key_up 0x1C
+2748 text SetRestrained 1
+2794 key_down 0x1C
+2797 key_up 0x1C
+2815 key_down 0x29
+2819 key_up 0x29
+2835 mouse_move 0 225
+2841 mouse_move 0 225
+2870 mouse_button 0 down
+2874 mouse_button 0 up
+2965 key_down 0x21
+2969 key_up 0x21

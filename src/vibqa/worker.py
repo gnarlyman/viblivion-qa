@@ -70,6 +70,7 @@ def execute_job(
         sc_row = db.get_scenario(scenario) or {}
         timeout_s = int(payload.get("timeout_s") or _retail_timeout_for_scenario(sc_row))
         ini_overrides = filter_retail_ini_overrides(normalize_ini_overrides(payload.get("ini_overrides")))
+        weather_sync = bool(payload.get("weather_sync", False))
         _set_phase("Retail Golden")
         run_retail_capture(
             cfg,
@@ -77,6 +78,7 @@ def execute_job(
             scenario,
             timeout_s=timeout_s,
             ini_overrides=ini_overrides or None,
+            weather_sync=weather_sync,
             cancel_check=cancel_check,
         )
     elif kind == "viblivion_run":
@@ -89,8 +91,34 @@ def execute_job(
         parity_fps = int(payload.get("parity_fps", 0))
         harness_mode = str(payload.get("harness_mode", "tier0") or "tier0")
         shim_fps = int(payload.get("shim_fps", 60) or 60)
+        weather_sync = bool(payload.get("weather_sync", False))
+        force_high_va = bool(payload.get("force_high_va", False))
+        guard_heap = int(payload.get("guard_heap") or 0)
+        gpu_profile = str(payload.get("gpu_profile") or "default")
         ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
         retail_ini = filter_retail_ini_overrides(ini_overrides)
+        expected_fp = compute_retail_oracle_fingerprint(
+            cfg.sandbox_config_dir,
+            width=640,
+            height=480,
+            ffdup=0,
+            state_every=1,
+            ini_overrides=retail_ini or None,
+            weather_sync=weather_sync,
+        )
+        retail_runs = [
+            r
+            for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=25)
+            if r["status"] == "ok"
+        ]
+        matched_retail = (
+            next(
+                (r for r in retail_runs if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
+                retail_runs[0],
+            )
+            if retail_runs
+            else None
+        )
         _set_phase("viblivion")
         run = run_viblivion_scenario(
             cfg,
@@ -103,44 +131,32 @@ def execute_job(
             shim_fps=shim_fps,
             ini_overrides=ini_overrides or None,
             validation_mode=validation,
+            weather_sync=weather_sync,
+            force_high_va=force_high_va,
+            guard_heap=guard_heap,
+            gpu_profile=gpu_profile,
+            retail_run_id=int(matched_retail["id"]) if matched_retail is not None else None,
             cancel_check=cancel_check,
         )
-        if payload.get("auto_compare", True) and run.get("status") == "ok" and not cancel_check():
-            retail_runs = [
-                r
-                for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=25)
-                if r["status"] == "ok"
-            ]
-            if retail_runs:
-                expected_fp = compute_retail_oracle_fingerprint(
-                    cfg.sandbox_config_dir,
-                    width=640,
-                    height=480,
-                    ffdup=0,
-                    state_every=1,
-                    ini_overrides=retail_ini or None,
-                )
-                matched = next(
-                    (
-                        r
-                        for r in retail_runs
-                        if r.get("summary", {}).get("oracle_fingerprint") == expected_fp
-                    ),
-                    retail_runs[0],
-                )
-                _set_phase("Diffing")
-                base_id = int(matched["id"])
-                cand_id = int(run["id"])
-                compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
-                db.emit_event(
-                    "compare_finished",
-                    {
-                        "baseline_run_id": base_id,
-                        "candidate_run_id": cand_id,
-                        "scenario": scenario,
-                        "job_id": job_id,
-                    },
-                )
+        if (
+            payload.get("auto_compare", True)
+            and run.get("status") == "ok"
+            and matched_retail is not None
+            and not cancel_check()
+        ):
+            _set_phase("Diffing")
+            base_id = int(matched_retail["id"])
+            cand_id = int(run["id"])
+            compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
+            db.emit_event(
+                "compare_finished",
+                {
+                    "baseline_run_id": base_id,
+                    "candidate_run_id": cand_id,
+                    "scenario": scenario,
+                    "job_id": job_id,
+                },
+            )
     elif kind == "scenario_ab_test":
         scenario = str(payload["scenario"])
         sc_row = db.get_scenario(scenario) or {}
@@ -159,6 +175,10 @@ def execute_job(
         parity_fps = int(payload.get("parity_fps", 0))
         harness_mode = str(payload.get("harness_mode", "tier0") or "tier0")
         shim_fps = int(payload.get("shim_fps", 60) or 60)
+        weather_sync = bool(payload.get("weather_sync", False))
+        force_high_va = bool(payload.get("force_high_va", False))
+        guard_heap = int(payload.get("guard_heap") or 0)
+        gpu_profile = str(payload.get("gpu_profile") or "default")
         ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
         retail_ini = filter_retail_ini_overrides(ini_overrides)
 
@@ -169,6 +189,7 @@ def execute_job(
             ffdup=0,
             state_every=1,
             ini_overrides=retail_ini or None,
+            weather_sync=weather_sync,
         )
         retail_runs = [
             r
@@ -191,6 +212,7 @@ def execute_job(
                 width=width,
                 height=height,
                 ini_overrides=retail_ini or None,
+                weather_sync=weather_sync,
                 cancel_check=cancel_check,
             )
             if cancel_check():
@@ -200,6 +222,7 @@ def execute_job(
 
         if cancel_check():
             return
+        assert retail_run is not None
         _set_phase("2/3 viblivion")
         vib_run = run_viblivion_scenario(
             cfg,
@@ -214,6 +237,11 @@ def execute_job(
             shim_fps=shim_fps,
             ini_overrides=ini_overrides or None,
             validation_mode=validation,
+            weather_sync=weather_sync,
+            force_high_va=force_high_va,
+            guard_heap=guard_heap,
+            gpu_profile=gpu_profile,
+            retail_run_id=int(retail_run["id"]),
             cancel_check=cancel_check,
         )
         if cancel_check():
@@ -260,7 +288,7 @@ def execute_job(
         )
     elif kind == "fetch_release":
         _set_phase("Fetching release")
-        fetch_viblivion_release(cfg, db, tag=str(payload.get("tag", "v0.0.2")))
+        fetch_viblivion_release(cfg, db, tag=str(payload.get("tag", "latest") or "latest"))
     else:
         raise ValueError(f"Unsupported job kind: {kind}")
 

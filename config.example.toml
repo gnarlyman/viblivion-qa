@@ -1,13 +1,25 @@
-# Example configuration for viblivion-qa.
-# Copy to config.toml (git-ignored) and adjust paths for your machine.
-# Environment variables VIBQA_CONFIG (config path) and VIBQA_HOME (artifacts root) override these.
+# Configuration for viblivion-qa.
+# Run `uv run vibqa init` to auto-generate a local `config.toml` (git-ignored),
+# or copy this file to `config.toml` and adjust paths for your machine.
+# Environment variables VIBQA_CONFIG (config file path) and VIBQA_HOME (artifacts root) override these.
 
-viblivion_repo = "C:\\Users\\mschon\\repos\\viblivion"
-oblivion_host_repo = "C:\\Users\\mschon\\repos\\oblivion-host"
+# Original 2006 Oblivion GOTY Deluxe installation directory (Steam or GOG)
 game_dir = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Oblivion"
-retail_exe = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Oblivion\\Oblivion.exe"
-standins_dir = "C:\\Users\\mschon\\repos\\oblivion-host\\tools\\standins\\out"
-artifacts_root = "E:\\ViblivionQA"
 
-web_host = "0.0.0.0"
+# Retail 32-bit Oblivion 1.2.0416 executable (GOG Oblivion.exe works out-of-the-box;
+# Steam's Oblivion.exe has SteamStub DRM — unpack a copy with Steamless for isolated sandbox runs)
+retail_exe = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Oblivion\\Oblivion.exe"
+
+# Optional: local checkout of https://github.com/new-coke/viblivion (only needed for
+# building git refs locally or running `vibqa audit-x64` / `vibqa audit-coverage`)
+viblivion_repo = "..\\viblivion"
+
+# Directory for SQLite database, captured screenshots, .ess saves, sandboxes, and builds
+artifacts_root = ".\\var"
+
+# Directory containing built 32-bit Retail stand-in DLLs (`vibqa init` / `vibqa build-standins`)
+standins_dir = ".\\tools\\retail_standins\\out"
+
+# WebUI bind address and port (use "0.0.0.0" or a Tailscale IP for LAN/remote access)
+web_host = "127.0.0.1"
 web_port = 8770

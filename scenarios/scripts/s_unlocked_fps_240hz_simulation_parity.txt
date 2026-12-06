@@ -1,0 +1,174 @@
+# Unlocked FPS / 240 Hz simulation parity probe: first-person (R 0x13) in Weye; pins Clear weather (fw 00038EEE 1) and noon (set gamehour to 12), disables Weye Aelwin (00185fe1), normalizes Athletics/Sneak/Acrobatics to 20 (< 100 so PlayerCharacter::UseSkill awards XP), teleports to flat center of Talos Bridge (6200, 63424, 1030, SetAngle Z 270 facing West away from noon sun), settles onto bridge deck, logs GetPos + GetAV before and after sustained 2.67s true sprint (LShift+W, smoveMode&0x200), 4.25s stealth sneak (Invisibility=1 + stationary TestMage 00027066 200u behind within iSneakSkillUseDistance=1000 so HUDReticle::iDetectionLevel < 3 & bActorinSneakRange trigger fsecondSneaking), and running jump (LShift+W+E), clearing Invisibility cleanly in mode=1.
+# shot: before_sprint @2962
+# shot: after_sprint @3153
+# shot: sneak_start @3766
+# shot: after_sneak @4046
+# shot: jump_midair @4637
+# shot: after_jump_land @4705
+# shot: end @5242
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+795 key_down 0x29
+799 key_up 0x29
+811 text fw 00038EEE 1
+860 key_down 0x1C
+863 key_up 0x1C
+876 text set gamehour to 12
+938 key_down 0x1C
+941 key_up 0x1C
+954 text prid 00185fe1
+1003 key_down 0x1C
+1006 key_up 0x1C
+1019 text disable
+1055 key_down 0x1C
+1058 key_up 0x1C
+1071 text player.setav athletics 20
+1152 key_down 0x1C
+1155 key_up 0x1C
+1168 text player.setav sneak 20
+1238 key_down 0x1C
+1241 key_up 0x1C
+1254 text player.setav acrobatics 20
+1337 key_down 0x1C
+1340 key_up 0x1C
+1353 text coc ICTalosBridge03
+1418 key_down 0x1C
+1421 key_up 0x1C
+1884 key_down 0x29
+1888 key_up 0x29
+1900 text fw 00038EEE 1
+1949 key_down 0x1C
+1952 key_up 0x1C
+1965 text set gamehour to 12
+2027 key_down 0x1C
+2030 key_up 0x1C
+2043 text player.SetPos X 6200
+2111 key_down 0x1C
+2114 key_up 0x1C
+2127 text player.SetPos Y 63424
+2197 key_down 0x1C
+2200 key_up 0x1C
+2213 text player.SetPos Z 1030
+2281 key_down 0x1C
+2284 key_up 0x1C
+2297 text player.SetAngle Z 270
+2367 key_down 0x1C
+2370 key_up 0x1C
+2383 key_down 0x29
+2387 key_up 0x29
+2424 key_down 0x29
+2428 key_up 0x29
+2440 text player.GetPos X
+2495 key_down 0x1C
+2498 key_up 0x1C
+2511 text player.GetPos Y
+2566 key_down 0x1C
+2569 key_up 0x1C
+2582 text player.GetPos Z
+2637 key_down 0x1C
+2640 key_up 0x1C
+2653 text player.GetAV Athletics
+2726 key_down 0x1C
+2729 key_up 0x1C
+2742 text player.GetAV Sneak
+2804 key_down 0x1C
+2807 key_up 0x1C
+2820 text player.GetAV Acrobatics
+2895 key_down 0x1C
+2898 key_up 0x1C
+2911 key_down 0x29
+2915 key_up 0x29
+2966 key_down 0x2A
+2968 key_down 0x11
+3128 key_up 0x11
+3130 key_up 0x2A
+3157 key_down 0x29
+3161 key_up 0x29
+3173 text player.GetPos X
+3228 key_down 0x1C
+3231 key_up 0x1C
+3244 text player.GetPos Y
+3299 key_down 0x1C
+3302 key_up 0x1C
+3315 text player.GetPos Z
+3370 key_down 0x1C
+3373 key_up 0x1C
+3386 text player.GetAV Athletics
+3459 key_down 0x1C
+3462 key_up 0x1C
+3475 text player.setav invisibility 1
+3561 key_down 0x1C
+3564 key_up 0x1C
+3577 text player.placeatme 00027066 1 200 1
+3678 key_down 0x1C
+3681 key_up 0x1C
+3694 key_down 0x29
+3698 key_up 0x29
+3730 key_down 0x1D
+3734 key_up 0x1D
+3771 key_down 0x11
+4026 key_up 0x11
+4050 key_down 0x29
+4054 key_up 0x29
+4066 text player.IsSneaking
+4126 key_down 0x1C
+4129 key_up 0x1C
+4142 text player.GetPos X
+4197 key_down 0x1C
+4200 key_up 0x1C
+4213 text player.GetPos Y
+4268 key_down 0x1C
+4271 key_up 0x1C
+4284 text player.GetPos Z
+4339 key_down 0x1C
+4342 key_up 0x1C
+4355 text player.GetAV Sneak
+4417 key_down 0x1C
+4420 key_up 0x1C
+4433 text player.setav invisibility 0
+4519 key_down 0x1C
+4522 key_up 0x1C
+4535 key_down 0x29
+4539 key_up 0x29
+4566 key_down 0x1D
+4570 key_up 0x1D
+4597 key_down 0x2A
+4599 key_down 0x11
+4619 key_down 0x12
+4623 key_up 0x12
+4673 key_up 0x11
+4675 key_up 0x2A
+4709 key_down 0x29
+4713 key_up 0x29
+4725 text player.GetPos X
+4780 key_down 0x1C
+4783 key_up 0x1C
+4796 text player.GetPos Y
+4851 key_down 0x1C
+4854 key_up 0x1C
+4867 text player.GetPos Z
+4922 key_down 0x1C
+4925 key_up 0x1C
+4938 text player.GetAV Athletics
+5011 key_down 0x1C
+5014 key_up 0x1C
+5027 text player.GetAV Sneak
+5089 key_down 0x1C
+5092 key_up 0x1C
+5105 text player.GetAV Acrobatics
+5180 key_down 0x1C
+5183 key_up 0x1C
+5196 key_down 0x29
+5200 key_up 0x29

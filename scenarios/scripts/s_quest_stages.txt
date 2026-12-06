@@ -136,3 +136,31 @@
 3048 key_up 0x1C
 3105 key_down 0x29
 3109 key_up 0x29
+3195 mouse_move -400 400
+3197 mouse_move -400 400
+3199 mouse_move -400 400
+3202 mouse_move 320 -171
+3205 mouse_button 0 down
+3208 mouse_button 0 up
+3212 mouse_move 0 5
+3215 mouse_button 0 down
+3218 mouse_button 0 up
+3245 mouse_move -400 400
+3247 mouse_move -400 400
+3249 mouse_move -400 400
+3252 mouse_move 320 -167
+3255 mouse_button 0 down
+3258 mouse_button 0 up
+3262 mouse_move 0 -6
+3265 mouse_button 0 down
+3268 mouse_button 0 up
+3295 mouse_move -400 400
+3297 mouse_move -400 400
+3299 mouse_move -400 400
+3302 mouse_move 320 -174
+3305 mouse_button 0 down
+3308 mouse_button 0 up
+3312 mouse_move 0 7
+3315 mouse_button 0 down
+3318 mouse_button 0 up
+

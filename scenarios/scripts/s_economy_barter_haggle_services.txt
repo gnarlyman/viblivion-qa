@@ -1,0 +1,292 @@
+# s_economy_barter_haggle_services: god mode with pinned Clear weather and noon GameHour, verify gold/Mercantile probes, travel to ICMarketDistrictThreeBrothersTradeGoods (0002C165) to Barter/Haggle/Buy/Sell with Tertullian Verus (0001D20A), then travel to WarehouseAI (00023D30) to exercise SpellPurchase/Haggle, Repair, Training, and Recharge with TestDenyiir (000281B2); probe gold/Mercantile/Armorer and end cleanly in mode=1.
+# shot: start_weye @780
+# shot: facing_tertullian @2999
+# shot: dialog_tertullian @3092
+# shot: barter_merchant_open @3156
+# shot: negotiate_haggle_open @3215
+# shot: negotiate_haggle_adjusted @3297
+# shot: barter_player_sell_tab @3497
+# shot: dialog_denyiir @5350
+# shot: spell_purchase_open @5414
+# shot: repair_service_open @5898
+# shot: training_menu_open @6119
+# shot: recharge_service_open @6393
+# shot: end_economy @7086
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+784 key_down 0x29
+788 key_up 0x29
+800 text tgm
+840 key_down 0x1C
+844 key_up 0x1C
+858 text fw 00038EEE 1
+923 key_down 0x1C
+927 key_up 0x1C
+941 text set gamehour to 12
+1024 key_down 0x1C
+1028 key_up 0x1C
+1042 text player.setcrimegold 0
+1135 key_down 0x1C
+1139 key_up 0x1C
+1153 text player.additem 0000000f 5000
+1271 key_down 0x1C
+1275 key_up 0x1C
+1289 text player.additem 0001c6d1 1
+1396 key_down 0x1C
+1400 key_up 0x1C
+1414 text player.additem 00019171 2
+1521 key_down 0x1C
+1525 key_up 0x1C
+1539 text player.GetItemCount 0000000f
+1657 key_down 0x1C
+1661 key_up 0x1C
+1675 text player.GetAV Mercantile
+1775 key_down 0x1C
+1779 key_up 0x1C
+1793 text coc ICMarketDistrictThreeBrothersTradeGoods
+1963 key_down 0x1C
+1967 key_up 0x1C
+2387 key_down 0x29
+2391 key_up 0x29
+2403 text fw 00038EEE 1
+2468 key_down 0x1C
+2472 key_up 0x1C
+2486 text set gamehour to 12
+2569 key_down 0x1C
+2573 key_up 0x1C
+2587 text prid 0001d20a
+2652 key_down 0x1C
+2656 key_up 0x1C
+2670 text SetRestrained 1
+2742 key_down 0x1C
+2746 key_up 0x1C
+2760 text player.moveto 0001d20a 0 -55 0
+2885 key_down 0x1C
+2889 key_up 0x1C
+2989 face 0001d20a
+3003 key_down 0x39
+3007 key_up 0x39
+3052 mouse_button 0 down
+3056 mouse_button 0 up
+3098 mouse_move -400 400
+3101 mouse_move -400 400
+3104 mouse_move -400 400
+3107 mouse_move 107 -31
+3117 mouse_button 0 down
+3121 mouse_button 0 up
+3162 mouse_move -400 400
+3165 mouse_move -400 400
+3168 mouse_move -400 400
+3171 mouse_move 99 -61
+3181 mouse_button 0 down
+3185 mouse_button 0 up
+3221 mouse_move -400 400
+3224 mouse_move -400 400
+3227 mouse_move -400 400
+3230 mouse_move 414 -255
+3240 mouse_button 0 down
+3244 mouse_button 0 up
+3254 mouse_button 0 down
+3258 mouse_button 0 up
+3268 mouse_button 0 down
+3272 mouse_button 0 up
+3303 mouse_move -400 400
+3306 mouse_move -400 400
+3309 mouse_move -400 400
+3312 mouse_move 360 -177
+3322 mouse_button 0 down
+3326 mouse_button 0 up
+3350 mouse_move -400 400
+3353 mouse_move -400 400
+3356 mouse_move -400 400
+3359 mouse_move 130 -268
+3369 mouse_button 0 down
+3373 mouse_button 0 up
+3397 mouse_move -400 400
+3400 mouse_move -400 400
+3403 mouse_move -400 400
+3406 mouse_move 320 -240
+3416 mouse_button 0 down
+3420 mouse_button 0 up
+3444 mouse_move -400 400
+3447 mouse_move -400 400
+3450 mouse_move -400 400
+3453 mouse_move 206 -66
+3463 mouse_button 0 down
+3467 mouse_button 0 up
+3503 mouse_move -400 400
+3506 mouse_move -400 400
+3509 mouse_move -400 400
+3512 mouse_move 130 -305
+3522 mouse_button 0 down
+3526 mouse_button 0 up
+3550 mouse_move -400 400
+3553 mouse_move -400 400
+3556 mouse_move -400 400
+3559 mouse_move 320 -240
+3569 mouse_button 0 down
+3573 mouse_button 0 up
+3597 mouse_move -400 400
+3600 mouse_move -400 400
+3603 mouse_move -400 400
+3606 mouse_move 366 -65
+3616 mouse_button 0 down
+3620 mouse_button 0 up
+3780 mouse_move -400 400
+3783 mouse_move -400 400
+3786 mouse_move -400 400
+3789 mouse_move 144 -30
+3799 mouse_button 0 down
+3803 mouse_button 0 up
+3883 key_down 0x29
+3887 key_up 0x29
+3899 text player.GetItemCount 0000000f
+4017 key_down 0x1C
+4021 key_up 0x1C
+4035 text player.GetAV Mercantile
+4135 key_down 0x1C
+4139 key_up 0x1C
+4153 text coc WarehouseAI
+4225 key_down 0x1C
+4229 key_up 0x1C
+4649 key_down 0x29
+4653 key_up 0x29
+4665 text fw 00038EEE 1
+4730 key_down 0x1C
+4734 key_up 0x1C
+4748 text set gamehour to 12
+4831 key_down 0x1C
+4835 key_up 0x1C
+4849 text prid 000281b2
+4914 key_down 0x1C
+4918 key_up 0x1C
+4932 text SetRestrained 1
+5004 key_down 0x1C
+5008 key_up 0x1C
+5022 text player.moveto 000281b2 0 -55 0
+5147 key_down 0x1C
+5151 key_up 0x1C
+5251 face 000281b2
+5261 key_down 0x39
+5265 key_up 0x39
+5310 mouse_button 0 down
+5314 mouse_button 0 up
+5356 mouse_move -400 400
+5359 mouse_move -400 400
+5362 mouse_move -400 400
+5365 mouse_move 144 -31
+5375 mouse_button 0 down
+5379 mouse_button 0 up
+5424 mouse_move -400 400
+5427 mouse_move -400 400
+5430 mouse_move -400 400
+5433 mouse_move 257 -70
+5443 mouse_button 0 down
+5447 mouse_button 0 up
+5472 mouse_move -400 400
+5475 mouse_move -400 400
+5478 mouse_move -400 400
+5481 mouse_move 414 -255
+5491 mouse_button 0 down
+5495 mouse_button 0 up
+5505 mouse_button 0 down
+5509 mouse_button 0 up
+5519 mouse_button 0 down
+5523 mouse_button 0 up
+5543 mouse_move -400 400
+5546 mouse_move -400 400
+5549 mouse_move -400 400
+5552 mouse_move 360 -177
+5562 mouse_button 0 down
+5566 mouse_button 0 up
+5591 mouse_move -400 400
+5594 mouse_move -400 400
+5597 mouse_move -400 400
+5600 mouse_move 215 -382
+5610 mouse_button 0 down
+5614 mouse_button 0 up
+5639 mouse_move -400 400
+5642 mouse_move -400 400
+5645 mouse_move -400 400
+5648 mouse_move 320 -232
+5658 mouse_button 0 down
+5662 mouse_button 0 up
+5687 mouse_move -400 400
+5690 mouse_move -400 400
+5693 mouse_move -400 400
+5696 mouse_move 367 -69
+5706 mouse_button 0 down
+5710 mouse_button 0 up
+5840 mouse_move -400 400
+5843 mouse_move -400 400
+5846 mouse_move -400 400
+5849 mouse_move 182 -32
+5859 mouse_button 0 down
+5863 mouse_button 0 up
+5908 mouse_move -400 400
+5911 mouse_move -400 400
+5914 mouse_move -400 400
+5917 mouse_move 432 -134
+5927 mouse_button 0 down
+5931 mouse_button 0 up
+6061 mouse_move -400 400
+6064 mouse_move -400 400
+6067 mouse_move -400 400
+6070 mouse_move 221 -31
+6080 mouse_button 0 down
+6084 mouse_button 0 up
+6129 mouse_move -400 400
+6132 mouse_move -400 400
+6135 mouse_move -400 400
+6138 mouse_move 326 -61
+6148 mouse_button 0 down
+6152 mouse_button 0 up
+6182 mouse_move -400 400
+6185 mouse_move -400 400
+6188 mouse_move -400 400
+6191 mouse_move 440 -61
+6201 mouse_button 0 down
+6205 mouse_button 0 up
+6335 mouse_move -400 400
+6338 mouse_move -400 400
+6341 mouse_move -400 400
+6344 mouse_move 257 -31
+6354 mouse_button 0 down
+6358 mouse_button 0 up
+6418 mouse_move -400 400
+6421 mouse_move -400 400
+6424 mouse_move -400 400
+6427 mouse_move 443 -83
+6437 mouse_button 0 down
+6441 mouse_button 0 up
+6571 mouse_move -400 400
+6574 mouse_move -400 400
+6577 mouse_move -400 400
+6580 mouse_move 298 -29
+6590 mouse_button 0 down
+6594 mouse_button 0 up
+6674 key_down 0x29
+6678 key_up 0x29
+6690 text player.GetItemCount 0000000f
+6808 key_down 0x1C
+6812 key_up 0x1C
+6826 text player.GetAV Mercantile
+6926 key_down 0x1C
+6930 key_up 0x1C
+6944 text player.GetAV Armorer
+7034 key_down 0x1C
+7038 key_up 0x1C
+7052 key_down 0x29
+7056 key_up 0x29

@@ -1,4 +1,4 @@
-"""Scenario registry management and import from oblivion-host."""
+"""Scenario registry management and external scenario import."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ SUBSYSTEM_MAP: dict[str, str] = {
     "s_items_use": "Menus & UI",
     "s_items_use2": "Menus & UI",
     "s_save_load_menus": "Menus & UI",
+    "s_alt_f4_quit_flash": "Menus & UI",
     "s_wave2_services_progression_ui": "Menus & UI",
     "s_guard_arrest_jail": "Stealth & Crime",
     "s_guard_arrest_resist": "Stealth & Crime",
@@ -53,6 +54,7 @@ SUBSYSTEM_MAP: dict[str, str] = {
     "s_world_weather_cmds": "Water & Weather",
     "s_havok_alchemy_traps": "Physics & Traps",
     "s_broadphase_transition_crash": "Physics & Traps",
+    "s_triangle_pick_distance_scaling": "Physics & Traps",
     "s_wave3_underwater_stealth_mounted": "Physics & Traps",
     "s_wave4_traps_hinges_oblivion_shaders": "Physics & Traps",
     "s_dialogue_barter": "Dialogue & Services",
@@ -114,11 +116,11 @@ def _parse_shot_frames(shots_entry: dict[str, object]) -> tuple[int, list[int]]:
     return exit_frame, sorted(set(frames))
 
 
-def import_confirmed_scenarios(oblivion_host_repo: Path, scenarios_dir: Path) -> list[dict[str, object]]:
-    """Import all owner-confirmed scenarios from oblivion-host into scenarios/index.json and scripts/."""
-    status_file = oblivion_host_repo / "data" / "scenarios_status.json"
-    shots_file = oblivion_host_repo / "data" / "scenarios" / "s_shots.json"
-    src_scripts_dir = oblivion_host_repo / "data" / "scenarios"
+def import_confirmed_scenarios(source_repo: Path, scenarios_dir: Path) -> list[dict[str, object]]:
+    """Import confirmed scenarios from an external harness repo into scenarios/index.json and scripts/."""
+    status_file = source_repo / "data" / "scenarios_status.json"
+    shots_file = source_repo / "data" / "scenarios" / "s_shots.json"
+    src_scripts_dir = source_repo / "data" / "scenarios"
 
     statuses = json.loads(status_file.read_text(encoding="utf-8"))
     shots_map = json.loads(shots_file.read_text(encoding="utf-8")) if shots_file.is_file() else {}
@@ -200,12 +202,13 @@ def load_scenario_index(scenarios_dir: Path) -> list[dict[str, object]]:
 def load_save_checkpoints_config(config_path: Path) -> dict[str, object]:
     """Read scenarios/save_checkpoints.json if present."""
     if not config_path.is_file():
-        return {"default_end_save": True, "scenarios": {}}
+        return {"default_end_save": True, "disable_end_save_scenarios": [], "scenarios": {}}
     data = json.loads(config_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
-        return {"default_end_save": True, "scenarios": {}}
+        return {"default_end_save": True, "disable_end_save_scenarios": [], "scenarios": {}}
     return {
         "default_end_save": bool(data.get("default_end_save", True)),
+        "disable_end_save_scenarios": list(data.get("disable_end_save_scenarios") or []),
         "scenarios": dict(data.get("scenarios") or {}),
     }
 
@@ -256,8 +259,12 @@ def resolve_save_checkpoints(
                 }
             )
 
-    default_end = bool(cfg_dict.get("default_end_save", True)) and not bool(
-        scenario.get("disable_end_save", False)
+    raw_disabled = cfg_dict.get("disable_end_save_scenarios")
+    disabled_names = {str(n) for n in raw_disabled} if isinstance(raw_disabled, list) else set()
+    default_end = (
+        bool(cfg_dict.get("default_end_save", True))
+        and not bool(scenario.get("disable_end_save", False))
+        and name not in disabled_names
     )
     if default_end and not any(cp["kind"] == "end" for cp in out) and "qa_end" not in seen_names:
         out.append(

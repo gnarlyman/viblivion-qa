@@ -44,6 +44,15 @@ class ImageDiffResult:
     shift_gain_pct: float = 0.0
     frame_verdict: str = "CLEAN_MATCH"
     applied_exemptions: list[dict[str, Any]] = field(default_factory=list)
+    color_bias_rgb: tuple[float, float, float] | None = None
+    photometric_gain: float | None = None
+    photometric_offset: float | None = None
+    photometric_gamma_ratio: float | None = None
+    photometric_compensated_match_pct: float | None = None
+    edge_iou: float | None = None
+    hud_max_abs_diff: int | None = None
+    hud_pixel_gate_passed: bool | None = None
+    region_scores: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -80,6 +89,37 @@ class ImageDiffResult:
             "shift_gain_pct": round(self.shift_gain_pct, 2),
             "frame_verdict": self.frame_verdict,
             "applied_exemptions": self.applied_exemptions,
+            "color_bias_rgb": (
+                [round(float(c), 4) for c in self.color_bias_rgb]
+                if self.color_bias_rgb is not None
+                else None
+            ),
+            "photometric_gain": (
+                round(float(self.photometric_gain), 6)
+                if self.photometric_gain is not None
+                else None
+            ),
+            "photometric_offset": (
+                round(float(self.photometric_offset), 4)
+                if self.photometric_offset is not None
+                else None
+            ),
+            "photometric_gamma_ratio": (
+                round(float(self.photometric_gamma_ratio), 6)
+                if self.photometric_gamma_ratio is not None
+                else None
+            ),
+            "photometric_compensated_match_pct": (
+                round(float(self.photometric_compensated_match_pct), 2)
+                if self.photometric_compensated_match_pct is not None
+                else None
+            ),
+            "edge_iou": round(float(self.edge_iou), 6) if self.edge_iou is not None else None,
+            "hud_max_abs_diff": (
+                int(self.hud_max_abs_diff) if self.hud_max_abs_diff is not None else None
+            ),
+            "hud_pixel_gate_passed": self.hud_pixel_gate_passed,
+            "region_scores": self.region_scores,
         }
 
 
@@ -113,11 +153,239 @@ def _box_mean(img: np.ndarray, win: int = 8) -> np.ndarray:
     return total / float(win * win)
 
 
+_LUMA_WEIGHTS = np.array([0.299, 0.587, 0.114], dtype=np.float64)
+HUD_PIXEL_GATE_MAX_DIFF = 4
+SEMANTIC_REGION_ORDER: tuple[str, ...] = ("hud", "sky", "static_world", "dynamic")
+
+
+def _build_sky_mask(
+    ref: np.ndarray,
+    lum_ref: np.ndarray,
+    grad_ref: np.ndarray,
+    scene_mask: np.ndarray,
+) -> np.ndarray:
+    """Partition smooth upper-viewport sky pixels deterministically from the reference frame."""
+    h, w = ref.shape[:2]
+    if h <= 0 or w <= 0 or not np.any(scene_mask):
+        return np.zeros((h, w), dtype=bool)
+    upper_rows = max(1, int(round(0.42 * h)))
+    upper = np.zeros((h, w), dtype=bool)
+    upper[:upper_rows, :] = True
+    ref_f = ref.astype(np.float64)
+    r, g, b = ref_f[:, :, 0], ref_f[:, :, 1], ref_f[:, :, 2]
+    day_or_overcast = (lum_ref >= 50.0) & (((b >= 0.82 * r) & (b >= 0.82 * g)) | (lum_ref >= 145.0))
+    night_blue = (b >= r + 4.0) & (b >= g)
+    return scene_mask & upper & (grad_ref <= 10.0) & (day_or_overcast | night_blue)
+
+
+def _compute_region_scores(
+    ref: np.ndarray,
+    cand: np.ndarray,
+    lum_ref: np.ndarray,
+    grad_ref: np.ndarray,
+    s_map: np.ndarray,
+    raw_ssim: float,
+    raw_inlier_mask: np.ndarray,
+    diff_f: np.ndarray,
+    max_ch_diff: np.ndarray,
+    hud_comp_mask: np.ndarray,
+    scene_mask: np.ndarray,
+    exempt_mask: np.ndarray,
+) -> dict[str, dict[str, Any]]:
+    """Compute per-region match % and color bias across (hud, sky, static_world, dynamic)."""
+    total_px = max(1, int(ref.shape[0] * ref.shape[1]))
+    sky_mask = _build_sky_mask(ref, lum_ref, grad_ref, scene_mask)
+    static_world_mask = scene_mask & ~sky_mask
+    dynamic_mask = exempt_mask & ~hud_comp_mask
+
+    signed_delta = cand.astype(np.float64) - ref.astype(np.float64)
+    region_masks: dict[str, np.ndarray] = {
+        "hud": hud_comp_mask,
+        "sky": sky_mask,
+        "static_world": static_world_mask,
+        "dynamic": dynamic_mask,
+    }
+    scores: dict[str, dict[str, Any]] = {}
+    for name in SEMANTIC_REGION_ORDER:
+        reg_mask = region_masks[name]
+        px_cnt = int(np.sum(reg_mask))
+        if px_cnt <= 0:
+            scores[name] = {
+                "present": False,
+                "pixel_count": 0,
+                "area_pct": 0.0,
+                "match_pct": None,
+                "ssim": None,
+                "inlier_pct": None,
+                "mean_abs_diff": None,
+                "max_abs_diff": None,
+                "color_bias_rgb": None,
+            }
+            continue
+        reg_ssim = _masked_ssim_from_map(s_map, reg_mask, win=8, fallback=raw_ssim)
+        reg_inlier_pct = 100.0 * float(np.mean(raw_inlier_mask[reg_mask]))
+        reg_match_pct = _visual_match_pct(reg_ssim, reg_inlier_pct)
+        reg_bias = np.mean(signed_delta[reg_mask], axis=0)
+        scores[name] = {
+            "present": True,
+            "pixel_count": px_cnt,
+            "area_pct": round(100.0 * px_cnt / total_px, 2),
+            "match_pct": round(reg_match_pct, 2),
+            "ssim": round(reg_ssim, 6),
+            "inlier_pct": round(reg_inlier_pct, 2),
+            "mean_abs_diff": round(float(np.mean(diff_f[reg_mask])), 4),
+            "max_abs_diff": int(np.max(max_ch_diff[reg_mask])),
+            "color_bias_rgb": [round(float(c), 4) for c in reg_bias],
+        }
+    return scores
+
+
+def _sobel_grad_mag(lum: np.ndarray) -> np.ndarray:
+    """Compute normalized 3x3 Sobel gradient magnitude on a 2D luminance image."""
+    p = np.pad(lum, 1, mode="edge")
+    gx = (
+        -p[:-2, :-2]
+        + p[:-2, 2:]
+        - 2.0 * p[1:-1, :-2]
+        + 2.0 * p[1:-1, 2:]
+        - p[2:, :-2]
+        + p[2:, 2:]
+    )
+    gy = (
+        -p[:-2, :-2]
+        - 2.0 * p[:-2, 1:-1]
+        - p[:-2, 2:]
+        + p[2:, :-2]
+        + 2.0 * p[2:, 1:-1]
+        + p[2:, 2:]
+    )
+    return np.hypot(gx, gy) / 4.0
+
+
+def _compute_edge_iou(
+    lum_ref: np.ndarray,
+    lum_cand: np.ndarray,
+    grad_ref: np.ndarray,
+    grad_cand: np.ndarray,
+    comp_mask: np.ndarray,
+    *,
+    norm_thresh: float = 0.45,
+) -> float:
+    """Compute binary 3x3 Sobel edge IoU outside exempt regions, guarded when empty."""
+    scale_ref = max(4.0, float(np.std(lum_ref[comp_mask])))
+    scale_cand = max(4.0, float(np.std(lum_cand[comp_mask])))
+    e_ref = ((grad_ref / scale_ref) > norm_thresh) & comp_mask
+    e_cand = ((grad_cand / scale_cand) > norm_thresh) & comp_mask
+    union = int(np.sum(e_ref | e_cand))
+    if union == 0:
+        return 1.0
+    inter = int(np.sum(e_ref & e_cand))
+    return float(inter) / float(union)
+
+
+def _compute_photometric_diagnostics(
+    ref: np.ndarray,
+    cand: np.ndarray,
+    lum_ref: np.ndarray,
+    lum_cand: np.ndarray,
+    grad_ref: np.ndarray,
+    grad_cand: np.ndarray,
+    scene_mask: np.ndarray,
+    comp_mask: np.ndarray,
+    *,
+    pixel_thresh: int,
+    edge_thresh: float = 12.0,
+) -> tuple[
+    tuple[float, float, float] | None,
+    float | None,
+    float | None,
+    float | None,
+    float | None,
+]:
+    """Fit color bias, linear gain/offset, power-law gamma ratio, and aligned match %."""
+    if not np.any(scene_mask):
+        return None, None, None, None, None
+
+    ref_f = ref.astype(np.float64)
+    cand_f = cand.astype(np.float64)
+    bias_means = np.mean(cand_f[scene_mask] - ref_f[scene_mask], axis=0)
+    color_bias_rgb = (float(bias_means[0]), float(bias_means[1]), float(bias_means[2]))
+
+    scene_px = int(np.sum(scene_mask))
+    low_grad = scene_mask & (grad_ref <= edge_thresh) & (grad_cand <= edge_thresh)
+    fit_mask = low_grad if int(np.sum(low_grad)) >= max(64, int(0.05 * scene_px)) else scene_mask
+
+    rx = lum_ref[fit_mask]
+    cy = lum_cand[fit_mask]
+    r_mean = float(np.mean(rx))
+    c_mean = float(np.mean(cy))
+    dr = rx - r_mean
+    dc = cy - c_mean
+    var_r = float(np.mean(dr * dr))
+    var_c = float(np.mean(dc * dc))
+    if var_r < 1e-6:
+        gain = 1.0
+        offset = float(np.clip(c_mean - r_mean, -255.0, 255.0))
+        can_align_photometric = var_c < 1e-6
+    elif var_c < 1e-6:
+        gain = 0.0
+        offset = float(np.clip(c_mean, -255.0, 255.0))
+        can_align_photometric = False
+    else:
+        raw_gain = float(np.mean(dr * dc)) / var_r
+        gain = float(np.clip(raw_gain, 0.0, 5.0))
+        offset = float(np.clip(c_mean - gain * r_mean, -255.0, 255.0))
+        can_align_photometric = raw_gain >= 0.2
+
+    gamma_ratio: float | None = None
+    mid = (rx >= 20.0) & (rx <= 235.0) & (cy >= 8.0) & (cy <= 245.0)
+    if int(np.sum(mid)) >= 32:
+        lx = np.log(rx[mid] / 255.0)
+        ly = np.log(cy[mid] / 255.0)
+        lx_c = lx - float(np.mean(lx))
+        var_lx = float(np.mean(lx_c * lx_c))
+        if var_lx >= 1e-6:
+            raw_gamma = float(np.mean(lx_c * (ly - float(np.mean(ly))))) / var_lx
+            gamma_ratio = float(np.clip(raw_gamma, 0.2, 5.0))
+
+    best_comp = ref_f
+    if can_align_photometric:
+        comp_aff = np.clip(gain * ref_f + offset, 0.0, 255.0)
+        mae_raw = float(np.mean(np.abs(ref_f[scene_mask] - cand_f[scene_mask])))
+        mae_aff = float(np.mean(np.abs(comp_aff[scene_mask] - cand_f[scene_mask])))
+        best_mae = mae_raw
+        if mae_aff < best_mae:
+            best_comp = comp_aff
+            best_mae = mae_aff
+        if gamma_ratio is not None and abs(gamma_ratio - 1.0) > 0.02:
+            ref_gam = 255.0 * np.power(np.clip(ref_f / 255.0, 0.0, 1.0), gamma_ratio)
+            lg = (ref_gam @ _LUMA_WEIGHTS)[fit_mask]
+            lg_mean = float(np.mean(lg))
+            dlg = lg - lg_mean
+            var_lg = float(np.mean(dlg * dlg))
+            if var_lg >= 1e-6:
+                ag = float(np.clip(float(np.mean(dlg * dc)) / var_lg, 0.2, 5.0))
+                bg = float(np.clip(c_mean - ag * lg_mean, -255.0, 255.0))
+            else:
+                ag, bg = 1.0, 0.0
+            comp_gam = np.clip(ag * ref_gam + bg, 0.0, 255.0)
+            mae_gam = float(np.mean(np.abs(comp_gam[scene_mask] - cand_f[scene_mask])))
+            if mae_gam < best_mae:
+                best_comp = comp_gam
+
+    comp_u8 = np.clip(np.rint(best_comp), 0, 255).astype(np.uint8)
+    comp_s_map, comp_raw_ssim = _ssim_map(comp_u8, cand, win=8)
+    comp_p_ssim = _masked_ssim_from_map(comp_s_map, comp_mask, win=8, fallback=comp_raw_ssim)
+    comp_max_diff = np.max(np.abs(comp_u8.astype(np.int16) - cand.astype(np.int16)), axis=2)
+    comp_p_inlier = 100.0 * float(np.mean(comp_max_diff[comp_mask] <= pixel_thresh))
+    photometric_comp_pct = _visual_match_pct(comp_p_ssim, comp_p_inlier)
+    return color_bias_rgb, gain, offset, gamma_ratio, photometric_comp_pct
+
+
 def _ssim_map(ref_rgb: np.ndarray, cand_rgb: np.ndarray, win: int = 8) -> tuple[np.ndarray, float]:
     """Compute 2D luminance SSIM window map and full-frame mean SSIM."""
-    w_rgb = np.array([0.299, 0.587, 0.114], dtype=np.float64)
-    x = ref_rgb.astype(np.float64) @ w_rgb
-    y = cand_rgb.astype(np.float64) @ w_rgb
+    x = ref_rgb.astype(np.float64) @ _LUMA_WEIGHTS
+    y = cand_rgb.astype(np.float64) @ _LUMA_WEIGHTS
 
     mu_x = _box_mean(x, win)
     mu_y = _box_mean(y, win)
@@ -164,16 +432,6 @@ def _masked_ssim_from_map(
     if not np.any(sel):
         return float(fallback)
     return float(np.mean(s_map[sel]))
-
-
-def _compute_masked_ssim(
-    ref_rgb: np.ndarray,
-    cand_rgb: np.ndarray,
-    mask: np.ndarray,
-    win: int = 8,
-) -> float:
-    s_map, mean_val = _ssim_map(ref_rgb, cand_rgb, win=win)
-    return _masked_ssim_from_map(s_map, mask, win=win, fallback=mean_val)
 
 
 def _visual_match_pct(ssim_val: float, inlier_pct: float) -> float:
@@ -460,8 +718,49 @@ def compare_images(
         hud_ssim = _masked_ssim_from_map(s_map, hud_comp_mask, win=8, fallback=comp_ssim)
         hud_inlier_pct = 100.0 * float(np.mean(raw_inlier_mask[hud_comp_mask]))
         hud_match_pct = _visual_match_pct(hud_ssim, hud_inlier_pct)
+        hud_max_abs_diff: int | None = int(np.max(max_ch_diff[hud_comp_mask]))
+        hud_pixel_gate_passed: bool | None = hud_max_abs_diff <= HUD_PIXEL_GATE_MAX_DIFF
     else:
         hud_match_pct = 100.0
+        hud_max_abs_diff = None
+        hud_pixel_gate_passed = None
+
+    lum_ref = ref.astype(np.float64) @ _LUMA_WEIGHTS
+    lum_cand = cand.astype(np.float64) @ _LUMA_WEIGHTS
+    grad_ref = _sobel_grad_mag(lum_ref)
+    grad_cand = _sobel_grad_mag(lum_cand)
+    region_scores = _compute_region_scores(
+        ref=ref,
+        cand=cand,
+        lum_ref=lum_ref,
+        grad_ref=grad_ref,
+        s_map=s_map,
+        raw_ssim=raw_ssim,
+        raw_inlier_mask=raw_inlier_mask,
+        diff_f=diff_f,
+        max_ch_diff=max_ch_diff,
+        hud_comp_mask=hud_comp_mask,
+        scene_mask=scene_mask,
+        exempt_mask=exempt_mask,
+    )
+    edge_iou = _compute_edge_iou(lum_ref, lum_cand, grad_ref, grad_cand, comp_mask)
+    (
+        color_bias_rgb,
+        photometric_gain,
+        photometric_offset,
+        photometric_gamma_ratio,
+        photometric_compensated_match_pct,
+    ) = _compute_photometric_diagnostics(
+        ref,
+        cand,
+        lum_ref,
+        lum_cand,
+        grad_ref,
+        grad_cand,
+        scene_mask,
+        comp_mask,
+        pixel_thresh=pixel_thresh,
+    )
 
     comp_diff_mask = (~raw_inlier_mask) & comp_mask
     boxes = _find_diff_boxes(comp_diff_mask, max_ch_diff)
@@ -546,7 +845,194 @@ def compare_images(
         shift_gain_pct=shift_gain,
         frame_verdict=verdict,
         applied_exemptions=applied_exemptions,
+        color_bias_rgb=color_bias_rgb,
+        photometric_gain=photometric_gain,
+        photometric_offset=photometric_offset,
+        photometric_gamma_ratio=photometric_gamma_ratio,
+        photometric_compensated_match_pct=photometric_compensated_match_pct,
+        edge_iou=edge_iou,
+        hud_max_abs_diff=hud_max_abs_diff,
+        hud_pixel_gate_passed=hud_pixel_gate_passed,
+        region_scores=region_scores,
     )
+
+
+def _compute_single_sequence_flicker(
+    frame_paths: list[Path],
+    *,
+    pixel_thresh: int = 8,
+) -> dict[str, Any]:
+    """Compute consecutive-pair and 3-frame [f, f+1, f+2] oscillation metrics on one frame sequence."""
+    valid_paths = [Path(p) for p in frame_paths if Path(p).is_file()]
+    if len(valid_paths) < 2:
+        return {
+            "frame_count": len(valid_paths),
+            "pair_count": 0,
+            "mean_abs_diff": 0.0,
+            "max_p99_abs_diff": 0.0,
+            "flicker_pixel_pct": 0.0,
+            "pairs": [],
+            "triplet_count": 0,
+            "oscillation_mad": 0.0,
+            "reversal_pixel_pct": 0.0,
+            "triplets": [],
+        }
+
+    pair_means: list[float] = []
+    pair_p99s: list[float] = []
+    pair_flickers: list[float] = []
+    pairs: list[dict[str, Any]] = []
+
+    triplet_oscs: list[float] = []
+    triplet_revs: list[float] = []
+    triplets: list[dict[str, Any]] = []
+
+    prev2_img: np.ndarray | None = None
+    prev_img = load_opaque_rgb(valid_paths[0])
+    for idx in range(1, len(valid_paths)):
+        curr_img = load_opaque_rgb(valid_paths[idx])
+        if prev_img.shape != curr_img.shape:
+            pair_mean = 255.0
+            pair_p99 = 255.0
+            pair_flicker = 100.0
+            pairs.append(
+                {
+                    "index": idx - 1,
+                    "size_mismatch": True,
+                    "mean_abs_diff": pair_mean,
+                    "p99_abs_diff": pair_p99,
+                    "flicker_pixel_pct": pair_flicker,
+                }
+            )
+        else:
+            diff = np.abs(prev_img.astype(np.int16) - curr_img.astype(np.int16))
+            max_ch = np.max(diff, axis=2)
+            pair_mean = float(np.mean(diff))
+            pair_p99 = float(np.percentile(max_ch, 99))
+            pair_flicker = 100.0 * float(np.mean(max_ch > int(pixel_thresh)))
+            pairs.append(
+                {
+                    "index": idx - 1,
+                    "size_mismatch": False,
+                    "mean_abs_diff": round(pair_mean, 4),
+                    "p99_abs_diff": round(pair_p99, 4),
+                    "flicker_pixel_pct": round(pair_flicker, 4),
+                }
+            )
+        pair_means.append(pair_mean)
+        pair_p99s.append(pair_p99)
+        pair_flickers.append(pair_flicker)
+
+        if prev2_img is not None:
+            if prev2_img.shape != prev_img.shape or prev_img.shape != curr_img.shape:
+                osc_mad = 255.0
+                osc_p99 = 255.0
+                rev_pct = 100.0
+                triplets.append(
+                    {
+                        "index": idx - 2,
+                        "indices": [idx - 2, idx - 1, idx],
+                        "size_mismatch": True,
+                        "oscillation_mad": osc_mad,
+                        "p99_oscillation": osc_p99,
+                        "reversal_pixel_pct": rev_pct,
+                    }
+                )
+            else:
+                f0 = prev2_img.astype(np.float64)
+                f1 = prev_img.astype(np.float64)
+                f2 = curr_img.astype(np.float64)
+                d01 = f1 - f0
+                d12 = f2 - f1
+                osc = np.abs(f1 - 0.5 * (f0 + f2))
+                max_ch_osc = np.max(osc, axis=2)
+                rev_mask = np.any(
+                    (d01 * d12 < 0.0)
+                    & (np.minimum(np.abs(d01), np.abs(d12)) > float(pixel_thresh)),
+                    axis=2,
+                )
+                osc_mad = float(np.mean(osc))
+                osc_p99 = float(np.percentile(max_ch_osc, 99))
+                rev_pct = 100.0 * float(np.mean(rev_mask))
+                triplets.append(
+                    {
+                        "index": idx - 2,
+                        "indices": [idx - 2, idx - 1, idx],
+                        "size_mismatch": False,
+                        "oscillation_mad": round(osc_mad, 4),
+                        "p99_oscillation": round(osc_p99, 4),
+                        "reversal_pixel_pct": round(rev_pct, 4),
+                    }
+                )
+            triplet_oscs.append(osc_mad)
+            triplet_revs.append(rev_pct)
+
+        prev2_img = prev_img
+        prev_img = curr_img
+
+    return {
+        "frame_count": len(valid_paths),
+        "pair_count": len(pairs),
+        "mean_abs_diff": round(float(np.mean(pair_means)), 4),
+        "max_p99_abs_diff": round(float(np.max(pair_p99s)), 4),
+        "flicker_pixel_pct": round(float(np.mean(pair_flickers)), 4),
+        "pairs": pairs,
+        "triplet_count": len(triplets),
+        "oscillation_mad": round(float(np.mean(triplet_oscs)), 4) if triplet_oscs else 0.0,
+        "reversal_pixel_pct": round(float(np.mean(triplet_revs)), 4) if triplet_revs else 0.0,
+        "triplets": triplets,
+    }
+
+
+def compute_temporal_flicker(
+    frame_paths: list[Path],
+    ref_frame_paths: list[Path] | None = None,
+    *,
+    pixel_thresh: int = 8,
+    regression_thresh_mad: float = 2.0,
+) -> dict[str, Any]:
+    """Compute 2-frame and 3-frame [f, f+1, f+2] flicker, plus optional Retail vs Candidate delta."""
+    cand_res = _compute_single_sequence_flicker(frame_paths, pixel_thresh=pixel_thresh)
+
+    ref_mean_abs_diff: float | None = None
+    ref_oscillation_mad: float | None = None
+    flicker_delta_mad: float | None = None
+    oscillation_delta_mad: float | None = None
+    flicker_regression: bool | None = None
+
+    if ref_frame_paths is not None:
+        ref_res = _compute_single_sequence_flicker(ref_frame_paths, pixel_thresh=pixel_thresh)
+        if cand_res["pair_count"] > 0 and ref_res["pair_count"] > 0:
+            ref_mean_abs_diff = float(ref_res["mean_abs_diff"])
+            flicker_delta_mad = round(float(cand_res["mean_abs_diff"]) - ref_mean_abs_diff, 4)
+            if cand_res["triplet_count"] > 0 and ref_res["triplet_count"] > 0:
+                ref_oscillation_mad = float(ref_res["oscillation_mad"])
+                oscillation_delta_mad = round(
+                    float(cand_res["oscillation_mad"]) - ref_oscillation_mad, 4
+                )
+            flicker_delta_pct = float(cand_res["flicker_pixel_pct"]) - float(
+                ref_res["flicker_pixel_pct"]
+            )
+            flicker_regression = bool(
+                flicker_delta_mad > float(regression_thresh_mad)
+                or (
+                    oscillation_delta_mad is not None
+                    and oscillation_delta_mad > float(regression_thresh_mad)
+                )
+                or (
+                    flicker_delta_pct > 2.0
+                    and float(cand_res["max_p99_abs_diff"]) > float(pixel_thresh)
+                )
+            )
+
+    return {
+        **cand_res,
+        "ref_mean_abs_diff": ref_mean_abs_diff,
+        "ref_oscillation_mad": ref_oscillation_mad,
+        "flicker_delta_mad": flicker_delta_mad,
+        "oscillation_delta_mad": oscillation_delta_mad,
+        "flicker_regression": flicker_regression,
+    }
 
 
 def build_archive_sheet(

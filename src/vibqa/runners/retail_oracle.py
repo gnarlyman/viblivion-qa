@@ -31,6 +31,7 @@ from vibqa.sandbox import (
     write_instance_ini,
 )
 from vibqa.scenarios import load_scenario_index, resolve_save_checkpoints
+from vibqa.weather_sync import apply_weather_pin_shifts
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
 OBLIVION_STEAM_APPID = "22330"
@@ -129,7 +130,6 @@ def build_retail_input_with_saves(
             else:
                 base_f = clear_f
             cp_frames[cp_name] = base_f
-            next_end_frame = base_f + 95
         cp_kinds[cp_name] = cp_kind
 
         save_cmd = f"save {cp_name}"
@@ -138,9 +138,12 @@ def build_retail_input_with_saves(
         # calls ClearKeystrokes() on frame 17, which truncated `save qa_end` at +16 (H-06).
         settle_frames = 24
         type_f = base_f + settle_frames
-        enter_f = type_f + max(28, len(save_cmd) + 12)
+        # Retail dinput8 `text` takes 2 frames per character (key_down + key_up).
+        enter_f = type_f + max(28, (len(save_cmd) * 2) + 6)
         close_f = enter_f + 20
         max_close_frame = max(max_close_frame, close_f + 4)
+        if raw_f is None or cp_kind == "end":
+            next_end_frame = max(next_end_frame, base_f + 95, close_f + 20)
 
         for ev_fr, ev_txt in (
             (base_f, f"{base_f} key_down 0x29"),
@@ -266,6 +269,7 @@ def run_retail_capture(
     height: int = 480,
     ini_overrides: Any = None,
     thread_mode: str | None = None,
+    weather_sync: bool = False,
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
@@ -344,6 +348,22 @@ def run_retail_capture(
             config_path=cfg.scenarios_dir / "save_checkpoints.json",
         )
         raw_script_txt = script_path.read_text(encoding="utf-8")
+        pin_events: list[dict[str, Any]] = []
+        if weather_sync:
+            ws = apply_weather_pin_shifts(
+                raw_script_txt,
+                scenario_name=scenario_name,
+                world_anchor_frame=int(scenario.get("world_anchor_frame") or 750),
+                shot_frames=shot_frames,
+                exit_frame=exit_frame,
+                save_checkpoints=save_checkpoints,
+            )
+            raw_script_txt = str(ws["script_text"])
+            shot_frames = list(ws["shot_frames"])
+            shots_csv = ",".join(str(f) for f in shot_frames)
+            exit_frame = int(ws["exit_frame"])
+            save_checkpoints = list(ws["save_checkpoints"])
+            pin_events = list(ws["pin_events"])
         injected_script_txt, effective_exit_frame, cp_frames, cp_kinds = build_retail_input_with_saves(
             raw_script_txt,
             exit_frame=exit_frame,
@@ -371,7 +391,7 @@ def run_retail_capture(
                 "OBLIVION_D3D_FRAMEHASH": str(sandbox_dir / "fh.txt"),
                 "OBLIVION_D3D_RENDER": "1",
                 "OBLIVION_D3D_DEVTYPE": "hal",
-                "OBLIVION_D3D_RENDER_WINDOW": "1",
+                "OBLIVION_D3D_RENDER_WINDOW": "0",
                 "OBLIVION_D3D_RENDER_OCCLUSION_WINDOW": "18",
                 "OBLIVION_D3D_RENDER_RT_CREATE": "1",
                 "OBLIVION_SHOT_DIR": str(shots_raw_dir),
@@ -567,6 +587,8 @@ def run_retail_capture(
             "ini_overrides": ini_overrides_dict(retail_overrides),
             "thread_mode": effective_thread_mode,
             "render_devtype": "hal",
+            "weather_sync": bool(weather_sync),
+            "weather_pin_events": pin_events,
             "oracle_fingerprint": compute_retail_oracle_fingerprint(
                 cfg.sandbox_config_dir,
                 width=width,
@@ -574,6 +596,7 @@ def run_retail_capture(
                 ffdup=0,
                 state_every=1,
                 ini_overrides=retail_overrides,
+                weather_sync=weather_sync,
             ),
             "host_changed": host_changed,
             "diagnostic": diag_note,

@@ -1,25 +1,53 @@
-import { apiGet, esc, openModal, closeModal, parseHash, startSse } from "./api.js";
+import { apiGet, esc, openModal, parseHash, startSse } from "./api.js";
 import { renderBuilds } from "./views/builds.js";
 import { renderCompare, patchCompareLive } from "./views/compare.js";
 import { renderDoctor } from "./views/doctor.js";
 import { renderLedger } from "./views/ledger.js";
-import { renderLive, patchLiveProgress } from "./views/live.js";
+import { renderLive, patchLiveProgress, patchLiveEvents } from "./views/live.js";
 import { renderOverview, patchOverviewProgress } from "./views/overview.js";
+import { renderRuns } from "./views/runs.js";
 import { renderScenarios } from "./views/scenarios.js";
 
 const ROUTES = {
   overview: renderOverview,
-  scenarios: renderScenarios,
+  runs: renderRuns,
   compare: renderCompare,
+  live: renderLive,
+  scenarios: renderScenarios,
   ledger: renderLedger,
   builds: renderBuilds,
-  live: renderLive,
   doctor: renderDoctor,
 };
+
+// Views that fill the full main width (no max-width container).
+const WIDE_VIEWS = new Set(["compare"]);
 
 let activeTab = "overview";
 let rerenderTimer = null;
 window.__vibqaEvents = [];
+
+// ---- Pick up UI updates without a manual reload -------------------------------------------
+const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html",
+  ...["overview", "runs", "compare", "live", "scenarios", "ledger", "builds", "doctor"].map((v) => `/static/views/${v}.js`)];
+let uiSignature = "";
+async function uiFilesSignature() {
+  const tags = await Promise.all(
+    UI_FILES.map((u) => fetch(u, { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("etag") || r.headers.get("last-modified") || "").catch(() => ""))
+  );
+  return tags.join("|");
+}
+async function checkUiUpdate() {
+  try {
+    const sig = await uiFilesSignature();
+    if (!uiSignature) { uiSignature = sig; return; }
+    if (sig && sig !== uiSignature) {
+      if (isUserEditingInApp()) return; // try again next tick
+      location.reload();
+    }
+  } catch { /* server restarting; retry next tick */ }
+}
+checkUiUpdate();
+setInterval(checkUiUpdate, 15000);
 
 function isUserEditingInApp() {
   const modal = document.getElementById("modal-root");
@@ -28,23 +56,26 @@ function isUserEditingInApp() {
   if (!active) return false;
   const appEl = document.getElementById("app");
   if (!appEl || !appEl.contains(active)) return false;
-  return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName);
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return true;
+  // An open INI panel counts as editing too.
+  return Boolean(appEl.querySelector(".ini-override-panel:not(.hidden)"));
 }
 
-function scheduleRenderCurrent() {
+function scheduleRenderCurrent(delay = 400) {
   if (rerenderTimer) return;
   rerenderTimer = setTimeout(() => {
     rerenderTimer = null;
     if (isUserEditingInApp()) {
-      scheduleRenderCurrent();
+      scheduleRenderCurrent(delay);
       return;
     }
     renderCurrent();
-  }, 220);
+  }, delay);
 }
 
 async function renderCurrent() {
   const { tab } = parseHash();
+  const prevTab = activeTab;
   activeTab = ROUTES[tab] ? tab : "overview";
 
   document.querySelectorAll("#nav a").forEach((a) => {
@@ -53,160 +84,188 @@ async function renderCurrent() {
 
   const main = document.getElementById("app");
   if (!main) return;
+  main.classList.toggle("is-wide", WIDE_VIEWS.has(activeTab));
+  if (prevTab !== activeTab && activeTab !== "compare") {
+    main.innerHTML = `<div class="page-loading"><div class="spinner"></div></div>`;
+  }
   try {
     await ROUTES[activeTab](main);
   } catch (err) {
-    main.innerHTML = `<div class="card"><div class="card-title">Render Error</div><pre class="code-pre">${esc(err.stack || err.message)}</pre></div>`;
+    main.innerHTML = `
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Something went wrong rendering this view</h2></div>
+        <pre class="code-pre">${esc(err.stack || err.message)}</pre>
+      </section>`;
   }
 }
 
 window.addEventListener("hashchange", renderCurrent);
 
-document.getElementById("help-btn")?.addEventListener("click", () => {
-  openModal(`
-    <div class="card-header" style="margin-bottom:10px;">
-      <div class="card-title">Keyboard Shortcuts &amp; Quick Controls</div>
-      <button id="close-help-top" class="btn btn-sm btn-ghost">Close</button>
-    </div>
-    <table>
-      <tbody>
-        <tr><td class="mono">/</td><td>Focus Scenario Picker search box</td></tr>
-        <tr><td class="mono">[ / ]</td><td>Previous / next scenario in Compare sidebar</td></tr>
-        <tr><td class="mono">&larr; / &rarr;</td><td>Previous / next captured screenshot frame</td></tr>
-        <tr><td class="mono">1 &ndash; 7</td><td>Switch view mode (Side-by-Side, Retail, viblivion, Diff &times;4, Blink, Split Wipe, Overlay)</td></tr>
-        <tr><td class="mono">Drag on Wipe</td><td>Drag directly across the canvas in <strong>Split Wipe</strong> mode to move the divider</td></tr>
-        <tr><td class="mono">Hold Space</td><td>Temporarily peek at Retail 32-bit while in single-pane modes</td></tr>
-        <tr><td class="mono">N</td><td>Jump &amp; highlight next differing bounding box</td></tr>
-        <tr><td class="mono">0 / + / &minus;</td><td>Reset zoom / zoom in / zoom out (or Ctrl+Wheel &amp; drag)</td></tr>
-      </tbody>
-    </table>
-    <div style="text-align:right;margin-top:14px;"><button id="close-help" class="btn btn-primary">Got it</button></div>
-  `);
-  document.getElementById("close-help")?.addEventListener("click", closeModal);
-  document.getElementById("close-help-top")?.addEventListener("click", closeModal);
+// ---------------------------------------------------------------------------
+// Sidebar collapse (persisted)
+// ---------------------------------------------------------------------------
+
+const shell = document.getElementById("app-shell");
+const NAV_KEY = "vibqa.navCollapsed";
+if (localStorage.getItem(NAV_KEY) === "1") shell?.classList.add("nav-collapsed");
+document.getElementById("nav-collapse")?.addEventListener("click", () => {
+  const collapsed = !shell?.classList.contains("nav-collapsed");
+  shell?.classList.toggle("nav-collapsed", collapsed);
+  localStorage.setItem(NAV_KEY, collapsed ? "1" : "0");
 });
+
+// ---------------------------------------------------------------------------
+// Shortcuts
+// ---------------------------------------------------------------------------
+
+function openShortcuts() {
+  const rows = [
+    ["?", "Show this help"],
+    ["/", "Search scenarios (Compare)"],
+    ["[ / ]", "Previous / next scenario (Compare)"],
+    ["← / →", "Previous / next captured frame"],
+    ["1 – 7", "View mode: Side-by-side, Retail, viblivion, Diff ×4, Blink, Split wipe, Overlay"],
+    ["Space (hold)", "Peek at Retail in single-pane modes"],
+    ["N / Shift+N", "Next / previous differing region"],
+    ["0 / + / −", "Reset zoom / zoom in / zoom out (Ctrl+wheel also zooms)"],
+    ["Drag", "Pan when zoomed · move divider in Split wipe"],
+  ];
+  openModal({
+    title: "Keyboard shortcuts",
+    body: `<table class="kbd-table"><tbody>${rows
+      .map(([k, d]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(d)}</td></tr>`)
+      .join("")}</tbody></table>`,
+    footer: `<button type="button" class="btn btn-primary" data-close>Done</button>`,
+  });
+}
+
+document.getElementById("help-btn")?.addEventListener("click", openShortcuts);
+window.addEventListener("keydown", (ev) => {
+  if (ev.key !== "?") return;
+  const tag = document.activeElement?.tagName;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+  ev.preventDefault();
+  openShortcuts();
+});
+
+// ---------------------------------------------------------------------------
+// Worker / SSE status + queue badge
+// ---------------------------------------------------------------------------
 
 const ssePill = document.getElementById("sse-pill");
 const workerPill = document.getElementById("worker-pill");
 
-function applyWorkerPill(worker) {
+function applyWorkerPill(worker, activeRuns = []) {
   if (!workerPill) return;
   const lbl = workerPill.querySelector(".worker-label");
+  // Runs started outside the queue (CLI sweep) count as activity too.
+  const busyRuns = (activeRuns || []).length;
+  if (busyRuns && !(worker && worker.state === "running")) {
+    workerPill.className = "status-line is-busy";
+    if (lbl) lbl.textContent = `${busyRuns} run${busyRuns === 1 ? "" : "s"} active`;
+    workerPill.title = (activeRuns || []).map((r) => `${r.engine_kind || ""} #${r.run_id ?? r.id ?? "?"} ${r.scenario_name || r.scenario || ""}`).join(" · ");
+    return;
+  }
   if (!worker || !worker.online) {
-    workerPill.className = "sse-pill offline";
-    if (lbl) lbl.textContent = "Worker: Offline";
+    workerPill.className = "status-line is-offline";
+    if (lbl) lbl.textContent = "Worker offline";
     return;
   }
   if (worker.state === "running") {
-    workerPill.className = "sse-pill busy";
-    const phase = worker.phase ? ` (${worker.phase})` : "";
-    if (lbl) lbl.textContent = `Worker: Running #${worker.current_job_id || "?"}${phase}`;
+    workerPill.className = "status-line is-busy";
+    const phase = worker.phase ? ` · ${worker.phase}` : "";
+    if (lbl) lbl.textContent = `Job #${worker.current_job_id || "?"}${phase}`;
+    workerPill.title = `Worker running job #${worker.current_job_id || "?"}${phase}`;
     return;
   }
-  workerPill.className = "sse-pill live";
-  if (lbl) lbl.textContent = "Worker: Idle";
+  workerPill.className = "status-line is-live";
+  if (lbl) lbl.textContent = "Worker idle";
 }
 
-function updateNavBadges(ov) {
-  const ledBadge = document.getElementById("nav-badge-ledger");
+function updateNavBadges(ov, activeRuns = []) {
   const liveBadge = document.getElementById("nav-badge-live");
-  if (ledBadge && ov) {
-    const led = ov.latest_ledger_counts || {};
-    const unresolved = Number(led.NEW_DIFF || 0) + Number(led.REGRESSION || 0);
-    if (unresolved > 0) {
-      ledBadge.textContent = String(unresolved);
-      ledBadge.className = "nav-count is-warn";
-    } else {
-      ledBadge.className = "nav-count hidden";
-    }
-  }
-  if (liveBadge && ov) {
-    const jobs = ov.job_counts || {};
-    const busy = Number(jobs.running || 0) + Number(jobs.queued || 0);
-    if (busy > 0) {
-      liveBadge.textContent = String(busy);
-      liveBadge.className = "nav-count is-live";
-    } else {
-      liveBadge.className = "nav-count hidden";
-    }
+  if (!liveBadge || !ov) return;
+  const jobs = ov.job_counts || {};
+  const busy = Math.max(Number(jobs.running || 0), (activeRuns || []).length) + Number(jobs.queued || 0);
+  if (busy > 0) {
+    liveBadge.textContent = String(busy);
+    liveBadge.className = "nav-count is-live";
+  } else {
+    liveBadge.className = "nav-count hidden";
   }
 }
 
-async function refreshWorkerPill() {
+async function refreshStatus() {
   try {
-    const [h, ov] = await Promise.all([apiGet("/api/health"), apiGet("/api/overview")]);
-    applyWorkerPill(h.worker);
-    updateNavBadges(ov);
+    const [h, ov, act] = await Promise.all([apiGet("/api/health"), apiGet("/api/overview"), apiGet("/api/active").catch(() => ({}))]);
+    applyWorkerPill(h.worker, act.active_runs || []);
+    updateNavBadges(ov, act.active_runs || []);
   } catch {
     applyWorkerPill(null);
   }
 }
 
-refreshWorkerPill();
-setInterval(refreshWorkerPill, 10000);
+refreshStatus();
+setInterval(refreshStatus, 10000);
+
+const JOB_TOPICS = [
+  "job_queued",
+  "job_started",
+  "job_stage",
+  "job_finished",
+  "job_cancelled",
+  "worker_started",
+  "compare_finished",
+  "ledger_classified",
+];
+const COMPARE_TOPICS = [
+  "job_queued",
+  "job_started",
+  "job_stage",
+  "run_progress",
+  "run_finished",
+  "job_finished",
+  "job_cancelled",
+  "compare_finished",
+];
 
 startSse(
   (topic, envelope) => {
     if (topic === "ready") return;
+    const payload = envelope?.payload || envelope || {};
     window.__vibqaEvents.unshift({
       id: envelope?.id || "",
       topic,
-      payload: envelope?.payload || envelope || {},
+      payload,
       at: new Date().toLocaleTimeString(),
     });
-    if (window.__vibqaEvents.length > 40) window.__vibqaEvents.length = 40;
+    if (window.__vibqaEvents.length > 60) window.__vibqaEvents.length = 60;
 
-    if (
-      [
-        "job_queued",
-        "job_started",
-        "job_stage",
-        "job_finished",
-        "job_cancelled",
-        "worker_started",
-        "compare_finished",
-        "ledger_classified",
-      ].includes(topic)
-    ) {
-      refreshWorkerPill();
-    }
+    if (JOB_TOPICS.includes(topic)) refreshStatus();
+    if (activeTab === "live") patchLiveEvents();
 
-    if (
-      activeTab === "compare" &&
-      [
-        "job_queued",
-        "job_started",
-        "job_stage",
-        "run_progress",
-        "run_finished",
-        "job_finished",
-        "job_cancelled",
-        "compare_finished",
-      ].includes(topic)
-    ) {
-      patchCompareLive(topic, envelope?.payload || envelope || {});
+    if (activeTab === "compare" && COMPARE_TOPICS.includes(topic)) {
+      patchCompareLive(topic, payload);
     }
 
     if (topic === "run_progress") {
-      const p = envelope?.payload || envelope || {};
-      const patchedOverview = activeTab === "overview" && patchOverviewProgress(p);
-      const patchedLive = activeTab === "live" && patchLiveProgress(p);
-      if (patchedOverview || patchedLive) return;
-      if (activeTab === "overview" || activeTab === "live") {
-        scheduleRenderCurrent();
-      }
+      const patched =
+        (activeTab === "overview" && patchOverviewProgress(payload)) ||
+        (activeTab === "live" && patchLiveProgress(payload));
+      if (!patched && (activeTab === "overview" || activeTab === "live")) scheduleRenderCurrent();
       return;
     }
 
-    if (["overview", "live", "doctor", "scenarios", "ledger", "builds"].includes(activeTab)) {
-      scheduleRenderCurrent();
+    if (activeTab === "runs" && !["run_finished", "run_started", "compare_finished"].includes(topic)) return;
+    if (["overview", "runs", "live", "doctor", "scenarios", "ledger", "builds"].includes(activeTab)) {
+      scheduleRenderCurrent(activeTab === "overview" ? 800 : 400);
     }
   },
   (status, label) => {
     if (!ssePill) return;
-    ssePill.className = `sse-pill ${status}`;
+    ssePill.className = `status-line is-${status}`;
     const lbl = ssePill.querySelector(".sse-label");
-    if (lbl) lbl.textContent = label;
+    if (lbl) lbl.textContent = status === "live" ? "Events live" : label;
   }
 );
 

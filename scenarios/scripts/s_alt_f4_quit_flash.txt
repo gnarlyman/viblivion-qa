@@ -1,0 +1,18 @@
+# s_alt_f4_quit_flash: Reproducer for new-coke/viblivion Issue #28 ("alt f4ing flashes your guy as if you opened a menu but with no background or ui elements"): enter first-person in Weye interior (R), capture clean gameplay baseline at frame 850, then send Alt+F4 at frame 900 to expose the post-quit OnIdle() frame rendering the 3D inventory player model over unblurred gameplay with no menu background and no UI elements.
+# shot: baseline_first_person @850
+# shot: alt_f4_quit_frame @900
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+780 key_down 0x13
+783 key_up 0x13
+900 alt_f4

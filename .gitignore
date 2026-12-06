@@ -15,3 +15,4 @@ var/
 *.log
 *.pid
 tools/vib_shim/out/
+tools/retail_standins/out/

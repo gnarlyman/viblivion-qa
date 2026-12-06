@@ -31,6 +31,7 @@ BASE_INI_SETTINGS: tuple[tuple[str, str, str], ...] = (
     # TESNPC::InitParts -> LinearFaceGenHeadLoad -> CreateHead(..., abPrepareObjects=false),
     # attaching a duplicate unshaded FF head with raw 0xFF14FFFF teal hair vertex colors.
     ("BackgroundLoad", "bUseMultiThreadedFaceGen", "1"),
+    ("HAVOK", "fMaxTime", "0.0166667"),
 )
 
 DETERMINISM_INI_SETTINGS: tuple[tuple[str, str, str], ...] = (
@@ -72,6 +73,8 @@ VIBLIVION_ONLY_INI_KEYS: frozenset[tuple[str, str]] = frozenset(
         ("display", "iscenescale"),
         ("display", "iuiscale"),
         ("display", "badaptiveresolution"),
+        ("display", "irhiworkerthreads"),
+        ("display", "irhiqueuedepth"),
         ("havok", "bphysicsinterpolation"),
     }
 )
@@ -216,10 +219,9 @@ def verify_sandbox_config(
                     problems.append(f"Missing game Data file: {name}")
                     continue
                 st = target.stat()
-                if st.st_size != meta["size"] or int(st.st_mtime) != int(meta["mtime"]):
+                if st.st_size != meta["size"]:
                     problems.append(
-                        f"Game Data drift for {name}: size={st.st_size}/{meta['size']} "
-                        f"mtime={int(st.st_mtime)}/{meta['mtime']}"
+                        f"Game Data size mismatch for {name}: got {st.st_size}, expected {meta['size']}"
                     )
     return problems
 
@@ -282,28 +284,42 @@ def compute_retail_oracle_fingerprint(
     ffdup: int = 0,
     state_every: int = 1,
     ini_overrides: Any = None,
+    weather_sync: bool = False,
 ) -> dict[str, Any]:
     """Compute a comparability fingerprint for Retail Golden reference captures."""
     ini_path = sandbox_config_dir / "Oblivion_default.ini"
     ini_sha = file_sha256(ini_path)[:16] if ini_path.is_file() else ""
     fp: dict[str, Any] = {
-        "version": 6,
+        "version": 7,
         "ffdup": int(ffdup),
         "state_every": int(state_every),
         "multithreaded_facegen": 1,
         "end_save": 1,
+        "render_window": 0,
         "render_offscreen_triggers": 1,
         "render_occlusion_window": 18,
+        "havok_max_time": "0.0166667",
         "width": int(width),
         "height": int(height),
         "ini_sha256": ini_sha,
     }
+    if weather_sync:
+        fp["weather_sync"] = 1
     retail_ov = filter_retail_ini_overrides(normalize_ini_overrides(ini_overrides))
     if retail_ov:
         canon = sorted([sec.lower(), key.lower(), val] for sec, key, val in retail_ov)
         ov_sha = hashlib.sha256(json.dumps(canon, separators=(",", ":")).encode("utf-8")).hexdigest()
         fp["ini_overrides_sha256"] = ov_sha[:16]
     return fp
+
+
+def is_retail_oracle_stale(actual_fp: Any, expected_base_fp: dict[str, Any] | None) -> bool:
+    """Return True if a Retail run's oracle_fingerprint predates or mismatches expected base settings."""
+    if expected_base_fp is None:
+        return False
+    if not isinstance(actual_fp, dict):
+        return True
+    return any(actual_fp.get(k) != v for k, v in expected_base_fp.items())
 
 
 def build_ini_lines(

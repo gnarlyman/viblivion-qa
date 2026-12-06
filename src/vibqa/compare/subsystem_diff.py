@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import difflib
 import json
+import math
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +46,42 @@ PLAYER_STATS_RE = re.compile(
 )
 CONSOLE_OUT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s+con:\s*(.+)$")
 NONZERO_FAILED_RE = re.compile(r"\b([1-9]\d*)\s+failed\b", re.IGNORECASE)
+TIMESTAMP_PREFIX_RE = re.compile(r"^\d+(?:\.\d+)?\s+")
+CONSOLE_OUTPUT_FMT_RE = re.compile(r"^\d+(?:\.\d+)?s:\s*(.+)$")
+CONSOLE_BARE_PREFIX_RE = re.compile(r"^con:\s*(.+)$", re.IGNORECASE)
+CONSOLE_ERROR_SUBSTRINGS: tuple[str, ...] = (
+    "missing parameter",
+    "compiled script not saved",
+    "you cannot save right now",
+    "bye.",
+)
+PLAYER_STAT_FIELDS: tuple[str, ...] = (
+    "run_speed",
+    "walk_speed",
+    "magic_effectiveness",
+)
+_NON_DETERMINISTIC_CONSOLE_QUERIES: frozenset[str] = frozenset(
+    {
+        "getrandompercent",
+        "getcurrenttime",
+        "getsecondspassed",
+        "getdistance",
+        "getfps",
+        "getframerate",
+    }
+)
+_CONSOLE_ARROW_ASSERTION_RE = re.compile(
+    r"^(?P<key>(?:GameSetting\s+\S+|Has\s*Magic\s*Effect|Is\s*Spell\s*Target|"
+    r"Is\s*Essential|Is\s*Actor|Is\s*Guard|Is\s*XBox|Is\s*ActionRef|"
+    r"Same(?:Faction|Race|Sex)|Get[A-Za-z0-9_ ]*))\s*>>\s*(?P<val>.+)$",
+    re.IGNORECASE,
+)
+_CONSOLE_STATUS_ASSERTION_RE = re.compile(
+    r"^(?:God Mode (?:enabled|disabled)\.|"
+    r"(?:Player (?:Infamy|Fame) is|Dead Count:|GetIsAlerted:|GetIsBirthsign is)\s*"
+    r"[+-]?\d+(?:\.\d+)?)$",
+    re.IGNORECASE,
+)
 
 
 def parse_renderer_info(path: Path) -> dict[str, str]:
@@ -198,7 +237,9 @@ def parse_harness_audio_and_stats(
             "expected_loadfail_reasons": [],
             "counters": {},
             "player_stats": [],
+            "player_stats_count": 0,
             "console_output": [],
+            "console_errors": [],
             "checks": [],
         }
 
@@ -218,9 +259,12 @@ def parse_harness_audio_and_stats(
 
     player_stats: list[dict[str, Any]] = []
     console_output: list[str] = []
+    console_errors: list[str] = []
+    last_con_ts: str | None = None
     for raw in text.splitlines():
         m_ps = PLAYER_STATS_RE.search(raw)
         if m_ps:
+            last_con_ts = None
             parts = raw.split(None, 1)
             player_stats.append(
                 {
@@ -231,11 +275,25 @@ def parse_harness_audio_and_stats(
                 }
             )
             continue
-        m_con = CONSOLE_OUT_RE.match(raw.strip())
+        stripped = raw.strip()
+        m_con = CONSOLE_OUT_RE.match(stripped)
         if m_con:
+            ts = m_con.group(1)
             msg = m_con.group(2).strip()
-            if msg and msg.lower() != "game saved" and len(console_output) < 50:
-                console_output.append(f"{m_con.group(1)}s: {msg}")
+            last_con_ts = ts
+            if msg and msg.lower() != "game saved":
+                formatted = f"{ts}s: {msg}"
+                if len(console_output) < 50:
+                    console_output.append(formatted)
+                low = msg.lower()
+                if any(sub in low for sub in CONSOLE_ERROR_SUBSTRINGS) and len(console_errors) < 50:
+                    console_errors.append(formatted)
+            continue
+        if last_con_ts is not None and stripped and not TIMESTAMP_PREFIX_RE.match(stripped):
+            if "compiled script not saved" in stripped.lower() and len(console_errors) < 50:
+                console_errors.append(f"{last_con_ts}s: {stripped}")
+        else:
+            last_con_ts = None
 
     if not counters:
         return {
@@ -248,7 +306,9 @@ def parse_harness_audio_and_stats(
             "expected_loadfail_reasons": [],
             "counters": {},
             "player_stats": player_stats,
+            "player_stats_count": len(player_stats),
             "console_output": console_output,
+            "console_errors": console_errors,
             "checks": [],
         }
 
@@ -294,7 +354,9 @@ def parse_harness_audio_and_stats(
         "expected_loadfail_reasons": probe_reasons,
         "counters": counters,
         "player_stats": player_stats,
+        "player_stats_count": len(player_stats),
         "console_output": console_output,
+        "console_errors": console_errors,
         "checks": checks,
     }
 
@@ -402,4 +464,360 @@ def evaluate_stability_and_rhi(
         "vk_errors": vk_errs,
         "rhi_summary": rhi_summary,
         "checks": checks,
+    }
+
+
+def _normalize_player_stats_input(stats: Any) -> list[dict[str, Any]]:
+    """Normalize dict/list/text/Path inputs into a list of player_stats milestone dicts."""
+    if stats is None:
+        return []
+    if isinstance(stats, Path):
+        if not stats.is_file():
+            return []
+        return _normalize_player_stats_input(stats.read_text(encoding="utf-8", errors="replace"))
+    if isinstance(stats, str):
+        parsed: list[dict[str, Any]] = []
+        for raw in stats.splitlines():
+            m_ps = PLAYER_STATS_RE.search(raw)
+            if m_ps:
+                parts = raw.split(None, 1)
+                parsed.append(
+                    {
+                        "timestamp": parts[0] if parts else "",
+                        "run_speed": float(m_ps.group(1)),
+                        "walk_speed": float(m_ps.group(2)),
+                        "magic_effectiveness": float(m_ps.group(3)),
+                    }
+                )
+        return parsed
+    if isinstance(stats, dict):
+        nested = stats.get("player_stats")
+        if isinstance(nested, list):
+            return [dict(item) for item in nested if isinstance(item, dict)]
+        if any(k in stats for k in PLAYER_STAT_FIELDS):
+            return [dict(stats)]
+        return []
+    if isinstance(stats, Iterable):
+        out: list[dict[str, Any]] = []
+        for item in stats:
+            if isinstance(item, dict):
+                out.append(dict(item))
+            elif isinstance(item, str):
+                out.extend(_normalize_player_stats_input(item))
+        return out
+    return []
+
+
+def compare_player_stats(
+    ref_stats: Any,
+    cand_stats: Any,
+    tol: float = 1e-3,
+) -> dict[str, Any]:
+    """Compare player_stats milestones (run_speed, walk_speed, magic_effectiveness) side-by-side."""
+    tol_f = max(0.0, float(tol))
+    ref_list = _normalize_player_stats_input(ref_stats)
+    cand_list = _normalize_player_stats_input(cand_stats)
+    ref_cnt = len(ref_list)
+    cand_cnt = len(cand_list)
+
+    if ref_cnt == 0 and cand_cnt == 0:
+        return {
+            "comparable": False,
+            "match": True,
+            "match_pct": None,
+            "tol": tol_f,
+            "ref_count": 0,
+            "cand_count": 0,
+            "count_mismatch": False,
+            "matched_samples": 0,
+            "total_samples": 0,
+            "matched_fields": 0,
+            "total_fields": 0,
+            "samples": [],
+            "diffs": [],
+            "field_diffs": [],
+        }
+
+    max_len = max(ref_cnt, cand_cnt)
+    count_mismatch = ref_cnt != cand_cnt
+    samples: list[dict[str, Any]] = []
+    field_diffs: list[dict[str, Any]] = []
+
+    for idx in range(max_len):
+        r_item = ref_list[idx] if idx < ref_cnt else None
+        c_item = cand_list[idx] if idx < cand_cnt else None
+        r_ts = r_item.get("timestamp") if r_item is not None else None
+        c_ts = c_item.get("timestamp") if c_item is not None else None
+        fields_cmp: dict[str, dict[str, Any]] = {}
+        sample_ok = True
+
+        for fname in PLAYER_STAT_FIELDS:
+            r_raw = r_item.get(fname) if r_item is not None else None
+            c_raw = c_item.get(fname) if c_item is not None else None
+            r_val = float(r_raw) if isinstance(r_raw, (int, float)) and not isinstance(r_raw, bool) else None
+            c_val = float(c_raw) if isinstance(c_raw, (int, float)) and not isinstance(c_raw, bool) else None
+
+            if (
+                r_val is not None
+                and c_val is not None
+                and math.isfinite(r_val)
+                and math.isfinite(c_val)
+            ):
+                delta = c_val - r_val
+                abs_delta = abs(delta)
+                ok = abs_delta <= tol_f
+                delta_out: float | None = round(delta, 6)
+                abs_delta_out: float | None = round(abs_delta, 6)
+            else:
+                ok = False
+                delta_out = None
+                abs_delta_out = None
+
+            fields_cmp[fname] = {
+                "ref": r_val,
+                "cand": c_val,
+                "delta": delta_out,
+                "abs_delta": abs_delta_out,
+                "match": ok,
+            }
+            if not ok:
+                sample_ok = False
+                field_diffs.append(
+                    {
+                        "index": idx,
+                        "field": fname,
+                        "ref": r_val,
+                        "cand": c_val,
+                        "delta": delta_out,
+                        "abs_delta": abs_delta_out,
+                        "tol": tol_f,
+                        "ref_timestamp": r_ts,
+                        "cand_timestamp": c_ts,
+                    }
+                )
+
+        samples.append(
+            {
+                "index": idx,
+                "ref_timestamp": r_ts,
+                "cand_timestamp": c_ts,
+                "match": sample_ok,
+                "fields": fields_cmp,
+            }
+        )
+
+    total_fields = max_len * len(PLAYER_STAT_FIELDS)
+    matched_fields = total_fields - len(field_diffs)
+    matched_samples = sum(1 for s in samples if s["match"])
+    comparable = ref_cnt > 0 and cand_cnt > 0
+    match_pct = round(100.0 * matched_fields / total_fields, 2) if total_fields > 0 else None
+
+    return {
+        "comparable": comparable,
+        "match": len(field_diffs) == 0 and not count_mismatch,
+        "match_pct": match_pct,
+        "tol": tol_f,
+        "ref_count": ref_cnt,
+        "cand_count": cand_cnt,
+        "count_mismatch": count_mismatch,
+        "matched_samples": matched_samples,
+        "total_samples": max_len,
+        "matched_fields": matched_fields,
+        "total_fields": total_fields,
+        "samples": samples,
+        "diffs": field_diffs,
+        "field_diffs": field_diffs,
+    }
+
+
+def _iter_raw_lines(lines_input: Iterable[str] | str | Path | None) -> list[str]:
+    if lines_input is None:
+        return []
+    if isinstance(lines_input, Path):
+        if not lines_input.is_file():
+            return []
+        return lines_input.read_text(encoding="utf-8", errors="replace").splitlines()
+    if isinstance(lines_input, str):
+        return lines_input.splitlines()
+    return [str(line) for line in lines_input]
+
+
+def _extract_deterministic_assertion(raw_line: str) -> str | None:
+    """Strip Harness timestamps/con: prefixes and return canonical assertion text or None for chatter."""
+    stripped = raw_line.strip()
+    if not stripped:
+        return None
+
+    m_con = CONSOLE_OUT_RE.match(stripped)
+    if m_con:
+        msg = m_con.group(2).strip()
+    else:
+        m_fmt = CONSOLE_OUTPUT_FMT_RE.match(stripped)
+        if m_fmt:
+            msg = m_fmt.group(1).strip()
+        else:
+            m_bare = CONSOLE_BARE_PREFIX_RE.match(stripped)
+            if m_bare:
+                msg = m_bare.group(1).strip()
+            else:
+                msg = TIMESTAMP_PREFIX_RE.sub("", stripped).strip()
+
+    msg = " ".join(msg.split())
+    if not msg:
+        return None
+
+    m_arrow = _CONSOLE_ARROW_ASSERTION_RE.match(msg)
+    if m_arrow:
+        key_norm = " ".join(m_arrow.group("key").split()).lower()
+        if key_norm in _NON_DETERMINISTIC_CONSOLE_QUERIES:
+            return None
+        return msg
+
+    if _CONSOLE_STATUS_ASSERTION_RE.match(msg):
+        return msg
+
+    return None
+
+
+def _parse_assertion_key_value(assertion: str) -> tuple[str, str | None, float | None]:
+    if ">>" in assertion:
+        lhs, rhs = assertion.split(">>", 1)
+        key = lhs.strip()
+        val_str = rhs.strip()
+        try:
+            num = float(val_str)
+            val_num: float | None = num if math.isfinite(num) else None
+        except ValueError:
+            val_num = None
+        return key, val_str, val_num
+    low = assertion.lower()
+    if low.startswith("god mode "):
+        return "God Mode", assertion[len("God Mode ") :].strip(), None
+    if ":" in assertion:
+        lhs, rhs = assertion.split(":", 1)
+        return lhs.strip(), rhs.strip(), None
+    return assertion, None, None
+
+
+def compare_console_assertions(
+    ref_lines: Iterable[str] | str | Path | None,
+    cand_lines: Iterable[str] | str | Path | None,
+) -> dict[str, Any]:
+    """Extract and diff deterministic console assertions, ignoring timestamps and benign chatter."""
+    raw_ref = _iter_raw_lines(ref_lines)
+    raw_cand = _iter_raw_lines(cand_lines)
+
+    ref_assertions: list[str] = []
+    for ln in raw_ref:
+        ext = _extract_deterministic_assertion(ln)
+        if ext is not None:
+            ref_assertions.append(ext)
+
+    cand_assertions: list[str] = []
+    for ln in raw_cand:
+        ext = _extract_deterministic_assertion(ln)
+        if ext is not None:
+            cand_assertions.append(ext)
+
+    ignored_ref = len(raw_ref) - len(ref_assertions)
+    ignored_cand = len(raw_cand) - len(cand_assertions)
+
+    if not ref_assertions and not cand_assertions:
+        return {
+            "comparable": False,
+            "match": True,
+            "match_pct": None,
+            "matched_count": 0,
+            "total_count": 0,
+            "ref_count": 0,
+            "cand_count": 0,
+            "ignored_ref_count": ignored_ref,
+            "ignored_cand_count": ignored_cand,
+            "ref_assertions": [],
+            "cand_assertions": [],
+            "diffs": [],
+        }
+
+    matcher = difflib.SequenceMatcher(None, ref_assertions, cand_assertions, autojunk=False)
+    matched_count = 0
+    total_count = 0
+    diffs: list[dict[str, Any]] = []
+
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            span = i2 - i1
+            matched_count += span
+            total_count += span
+            continue
+
+        r_slice = ref_assertions[i1:i2]
+        c_slice = cand_assertions[j1:j2]
+        paired = min(len(r_slice), len(c_slice)) if tag == "replace" else 0
+        for offset in range(paired):
+            r_txt = r_slice[offset]
+            c_txt = c_slice[offset]
+            r_key, _, r_num = _parse_assertion_key_value(r_txt)
+            _, _, c_num = _parse_assertion_key_value(c_txt)
+            diffs.append(
+                {
+                    "kind": "mismatch",
+                    "key": r_key,
+                    "ref_index": i1 + offset,
+                    "cand_index": j1 + offset,
+                    "ref": r_txt,
+                    "cand": c_txt,
+                    "ref_value": r_num,
+                    "cand_value": c_num,
+                }
+            )
+            total_count += 1
+
+        for offset in range(paired, len(r_slice)):
+            r_txt = r_slice[offset]
+            r_key, _, r_num = _parse_assertion_key_value(r_txt)
+            diffs.append(
+                {
+                    "kind": "missing",
+                    "key": r_key,
+                    "ref_index": i1 + offset,
+                    "cand_index": None,
+                    "ref": r_txt,
+                    "cand": None,
+                    "ref_value": r_num,
+                    "cand_value": None,
+                }
+            )
+            total_count += 1
+
+        for offset in range(paired, len(c_slice)):
+            c_txt = c_slice[offset]
+            c_key, _, c_num = _parse_assertion_key_value(c_txt)
+            diffs.append(
+                {
+                    "kind": "extra",
+                    "key": c_key,
+                    "ref_index": None,
+                    "cand_index": j1 + offset,
+                    "ref": None,
+                    "cand": c_txt,
+                    "ref_value": None,
+                    "cand_value": c_num,
+                }
+            )
+            total_count += 1
+
+    match_pct = round(100.0 * matched_count / total_count, 2) if total_count > 0 else None
+    return {
+        "comparable": total_count > 0,
+        "match": len(diffs) == 0,
+        "match_pct": match_pct,
+        "matched_count": matched_count,
+        "total_count": total_count,
+        "ref_count": len(ref_assertions),
+        "cand_count": len(cand_assertions),
+        "ignored_ref_count": ignored_ref,
+        "ignored_cand_count": ignored_cand,
+        "ref_assertions": ref_assertions,
+        "cand_assertions": cand_assertions,
+        "diffs": diffs,
     }

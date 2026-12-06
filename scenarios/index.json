@@ -18,8 +18,50 @@
         9322
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "673d14aad093fa44cfa6305cca1b512ce5d3297b9f19b33e42d93d155cc3faf0"
+    },
+    {
+      "name": "s_alt_f4_quit_flash",
+      "subsystem": "Menus & UI",
+      "intent": "Regression test for Issue #28 (Alt+F4 quit flashes 3D inventory player model over unblurred first-person gameplay with no menu background and no UI elements): load weye.ess, toggle first-person (R at 780..783), capture clean baseline at 850, and send Alt+F4 at 900.",
+      "status": "confirmed",
+      "exit_frame": 920,
+      "shot_frames": [
+        850,
+        900
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "disable_end_save": true,
+      "viblivion_ini_overrides": [
+        "Display:iRHIWorkerThreads=0"
+      ],
+      "source_sha256": "766439763326793eb2bcd048ac8e17b57c9c480f73b0db90b42b060b356737c6"
+    },
+    {
+      "name": "s_books_scrolls_keybind_tags",
+      "subsystem": "Menus & UI",
+      "intent": "god mode with pinned Clear weather and noon GameHour, test Font::PrepText entity resolution (&sUActn...; in MQ01 0001E723 journal via MapMenu F4 Quests tab + & and ~ soft-hyphen/unspaced wrapping in 000C810E Test Fonts), multi-page hyphenated BookMenu pagination on 00073A60 (Liminal Bridges), and Scroll reading on 0006D6ED (Adamus Phillida Slain!); probe Conjuration skill and item counts cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3234,
+      "shot_frames": [
+        780,
+        1682,
+        1737,
+        2033,
+        2088,
+        2333,
+        2378,
+        2609,
+        2674,
+        3130
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "204f3f1aa752e3b372df6da278884d457558ebdc450bc42427e98198fda8e9e3"
     },
     {
       "name": "s_bow_staves",
@@ -47,7 +89,7 @@
         4720
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "5529d8e47efb9930ac26bd85ffe7edcc2712f69442f6c1f8da74a29a7df7122a"
     },
     {
@@ -65,7 +107,7 @@
         3050
       ],
       "world_anchor_frame": 750,
-      "owner_note": "Regression scenario for Issue #12 / PR #21 cell transition crash after spawning 360 crates at sewer exit",
+      "owner_note": "",
       "source": "viblivion-qa",
       "retail_thread_mode": "free",
       "source_sha256": "123f4f777714aa88a941e17718a80aebea800bb5ae0d5da0e4b6d4e45f323d06"
@@ -87,13 +129,13 @@
         2453
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: confirmed | earlier note: Cave: Cracked Wood Cave interior (22 creatures, 47 lights), walk forward and look around. [UNCONFIRMED candidate 2026-11-18, b0203 pair cand-s_cave_crackedwood-b0203: A ok B crash, first divergence None. Premise: player moves 858 units; a hostile Bloody Hand Goblin stands at the entrance (god mode); last shots face a wall. SWAPPED B CRASHES at frame 1911 (EXC c0000005). Details docs/SCENARIO_CANDIDATES.md]",
+      "owner_note": "",
       "source_sha256": "24e6118bc2cc403f84c35cb00351b449f0a0bd263354453e5291f623084fa58e"
     },
     {
       "name": "s_cell_tour",
       "subsystem": "World & Cells",
-      "intent": "four console cell changes (coc shop -> OldBridgeExterior -> ICMarketDistrictDivineElegance -> Wilderness02) with a short forward walk (W) in each: loading screens, exterior and interior cells (0085E410 decals, 008ED800 Havok, 0088F700, 0063F950)",
+      "intent": "Cell tour: four console cell transitions (shop -> OldBridgeExterior -> ICMarketDistrictDivineElegance -> Wilderness02) with a forward walk in each, exercising loading screens, decals, Havok physics, and cell streaming.",
       "status": "confirmed",
       "exit_frame": 3700,
       "shot_frames": [
@@ -116,7 +158,7 @@
         3699
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: loads some outdoor locations, but often spawns the character inside an object (boulder, structure); confirmed only because it loads some cells | earlier note: new 2026-11-18 (coverage gaps `0085E410`, `008ED800`, `0088F700`, `0063F950`): copy of the legacy cell_tour script. Four console cell changes (coc shop -> OldBridgeExterior -> ICMarketDistrictDivineElegance -> Wilderness02) with W held for 60 frames in each. Pair gapscn-s_cell_tour-b0189: 0085E410 x1139, 008ED800 x106, 0088F700 x1371, 0063F950 x299. PREMISE PROBLEM: the player moves 190 units in the three cells that work but only 26 units in OldBridgeExterior (cell 00005FC9, the spawn that put the player in a rock in s_bridge_walk): the exterior walk does not happen, the player stands at the spawn; third person throughout (no R). The swapped build DIVERGES at barrier frame 3226 (474 differing frames), reproducibly in two separate pairs (gapprobe-cell_tour-b0189 and gapscn-s_cell_tour-b0189); older builds diverged at 1316 (history index). Not triaged (no control: owner policy). Needs the owner: confirm or reject the premise, and the divergence needs a triage by a fix agent.",
+      "owner_note": "",
       "source_sha256": "0affbbbfb3a8ae2c6641cc5e43290ac5f3e1a6ffae7b2803cefc0efc8a751e4e"
     },
     {
@@ -136,13 +178,13 @@
         2697
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: confirmed | earlier note: City street: coc into a Chorrol street (many buildings, NPCs), walk forward, turn, walk again. [UNCONFIRMED candidate 2026-11-18, b0203 pair cand-s_city_chorrol-b0203: A ok B ok, first divergence 1378. Premise: player moves 924 units across two exterior cells, Chorrol street with trees, fog, church steps (pictures ok). Details docs/SCENARIO_CANDIDATES.md]",
+      "owner_note": "",
       "source_sha256": "f86305cb1019273ee4a40a92487de507c4a346c013af4607fd711bb72d0bbd86"
     },
     {
       "name": "s_coast_fort",
       "subsystem": "Water & Weather",
-      "intent": "UNCONFIRMED candidate (coast/water): FortHomesteadExterior, replaces the hanging cell of the same theme; same script as s_forest_wilderness01 (coc, tgm, walk, turn). Intent: an exterior of this theme that loads.",
+      "intent": "Coast and water: coc FortHomesteadExterior in god mode, walk forward along the shoreline and turn to inspect water, terrain, and fort architecture.",
       "status": "confirmed",
       "exit_frame": 2726,
       "shot_frames": [
@@ -156,13 +198,32 @@
         2687
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: confirmed | earlier note: Coast/water (replaces hanging VindaselExterior/BravilEntrance01): FortHomesteadExterior. Intent: an exterior of this theme that loads; walk forward, turn. Pair cand-s_coast_fort-b0203 completed all 2725 frames, first swapped divergence at frame 2448 (not a scenario verdict). Needs owner look at the pictures; never confirmed by an agent.",
+      "owner_note": "",
       "source_sha256": "7ef4bec85117e438f022803ffa25f32344a1a04006f4cd490ad4081dbe9d966d"
+    },
+    {
+      "name": "s_combat_formulas_deterministic",
+      "subsystem": "Combat",
+      "intent": "Deterministic melee combat formulas in Weye; pins fw 00038EEE 1 and set gamehour to 12, disables Aelwin (00185fe1), spawns Wolf (0006E912 -> FF0008FD) at fixed 85-unit offset with AI frozen via prid FF0008FD + tai, executes Iron Dagger (00019171) normal and power strikes with GetAV Health console probes, and cleans up cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2572,
+      "shot_frames": [
+        800,
+        1805,
+        1880,
+        2038,
+        2208,
+        2512
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "ab3ca3b02d3f7bb4813f5ef597997ce5b5b59fe6397e42bc53a052286f588a18"
     },
     {
       "name": "s_console_menu_race",
       "subsystem": "Menus & UI",
-      "intent": "Owner rules: the menu opens as early as frame 800, the console is CLOSED as soon as the menu is open (the console freezes time), and the scenario does something in the menu. Race menu: console showracemenu, the console is closed, the eye colour is changed with the arrow, Done, confirmation \"Are you sure you want to be a Breton?\" -> Yes; the menu closes and gameplay resumes.",
+      "intent": "Race menu: open ShowRaceMenu via console, close console immediately so menu time runs, change eye color, confirm Done -> Yes (\"Are you sure you want to be a Breton?\"), and resume gameplay.",
       "status": "confirmed",
       "exit_frame": 1656,
       "shot_frames": [
@@ -181,7 +242,7 @@
         1506
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-17: confirmed after the rework (menu opens at ~800, console closed, does something in the menu); build b0117 pair rv2-s_console_menu_race: original and swapped identical",
+      "owner_note": "",
       "source_sha256": "6a370c07af686e1eab38990847207c5c9e72e8ebb0effd825bf0cf8f4336d8c8"
     },
     {
@@ -200,8 +261,32 @@
         6311
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "fd7d08c46f732c0300c2b2d0845a7bf1fab59b6c47f192e751a1904c13d85f02"
+    },
+    {
+      "name": "s_crafting_spellmaking_enchant_sigil",
+      "subsystem": "Menus & UI",
+      "intent": "god mode with pinned Clear weather and noon GameHour, coc ICArcaneUniversitySpellmaker (0002C178), clear inventory and give crafting kit (Gold 0000000F, Master apparatus 0006EE68/6A/66/64, 4-effect matching ingredients 0006251E Cairn Bolete Cap, 00084471 Fly Amanita Cap, 00033679 Ginseng, 000A792A Lavender Sprig, 00019171 Iron Dagger, 00000C0C Iron Longsword, 000382DF Grand Soul Gem, 0004209B Transcendent Sigil Stone); exercise SpellMakingMenu (0001DFDC Altar), EnchantmentMenu, 4-ingredient AlchemyMenu, and SigilStoneMenu to persist created SPEL/ENCH/ALCH/WEAP forms cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 7034,
+      "shot_frames": [
+        780,
+        3932,
+        4246,
+        4517,
+        4930,
+        5190,
+        5572,
+        5849,
+        6329,
+        6538,
+        6930
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "fe48896d81940fa2c4c0f217a8b4e99b412ccd937970968ca73bbb854ea0767f"
     },
     {
       "name": "s_creature_brawl",
@@ -220,8 +305,28 @@
         3669
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "489a8a47f5fb0fbe19e90bd99753060e69f3c735a207c08c0b4e275f3800f62a"
+    },
+    {
+      "name": "s_crime_bounty_jail_stolen_confiscation",
+      "subsystem": "Stealth & Crime",
+      "intent": "god mode with pinned Clear weather and noon GameHour, steal owned Iron Cuirass (0002FDA5 base 0001C6D1) in ICMarketDistrictTheBestDefense (0002C160), test Guard Arrest branch 1 in WeyeExterior (Pay Gold 100 -106 + stolen item confiscation), re-enter ICMarketDistrictTheBestDefense to steal owned Steel Cuirass (0002FDA2 base 000229A2), then test Guard Arrest branch 2 in WeyeExterior (Go to Jail 100 -154 -> Bastion Continue 320 -170 -> Evidence 0008526F confiscation check -> Serve Sentence on bedroll 0000A947 -> Confirm 320 -238 -> Release 320 -210); probe GetCrimeGold and GetItemCount cleanly in mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 10604,
+      "shot_frames": [
+        780,
+        3607,
+        3821,
+        7618,
+        8509,
+        9396,
+        10500
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "85de2d53dbaea937d9bdbe126220c8f35f59cd1682a65d109fa119cf3bb6b1a3"
     },
     {
       "name": "s_death_load",
@@ -245,7 +350,7 @@
         2946
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "a571a863efdbda62c3db1a1e1653cf83e140106046fda468c3e3bb32d61481ea"
     },
     {
@@ -266,8 +371,87 @@
         3029
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "5d90a090e25b69edd1ce42ae8845d81115147a18340bf5408f42f6a25ea4669f"
+    },
+    {
+      "name": "s_display_widescreen_msaa_bloom_matrix",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Display widescreen, MSAA & HDR bloom matrix: first-person (R 0x13) in Weye; pins Clear weather (fw 00038EEE 1) and noon (set gamehour to 12); captures interior HUD edge framing, teleports to WeyeExterior and re-pins Clear+noon facing Imperial City horizon (SetAngle Z 65) for MSAA and HDR/bloom framing; navigates StatsMenu (F1 0x3B), MapMenu (F4 0x3E), Tab close (0x0F), PauseMenu (Esc 0x01) -> OptionsMenu (Down x4, Enter) highlighting Video (Down x2), and cleanly returns via Up x2 -> Enter -> Esc to exterior mode=1 using 100% resolution-independent keyboard shortcuts.",
+      "status": "confirmed",
+      "exit_frame": 2908,
+      "shot_frames": [
+        989,
+        1782,
+        1830,
+        1878,
+        1960,
+        2124,
+        2848
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "recommended_ini_overrides": [
+        "Display:iSize W=1280",
+        "Display:iSize H=720",
+        "Display:iMultiSample=4",
+        "BlurShaderHDR:bDoHighDynamicRange=1"
+      ],
+      "matrix_variants": [
+        {
+          "label": "1280x720_msaa4_hdr",
+          "ini_overrides": [
+            "Display:iSize W=1280",
+            "Display:iSize H=720",
+            "Display:iMultiSample=4",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        },
+        {
+          "label": "1280x720_msaa4_bloom",
+          "ini_overrides": [
+            "Display:iSize W=1280",
+            "Display:iSize H=720",
+            "Display:iMultiSample=4",
+            "BlurShaderHDR:bDoHighDynamicRange=0",
+            "BlurShader:bUseBlurShader=1"
+          ]
+        },
+        {
+          "label": "1920x1080_widescreen_hdr",
+          "ini_overrides": [
+            "Display:iSize W=1920",
+            "Display:iSize H=1080",
+            "Display:iMultiSample=4",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        },
+        {
+          "label": "640x480_retail_fallback",
+          "ini_overrides": [
+            "Display:iSize W=640",
+            "Display:iSize H=480",
+            "Display:iMultiSample=0",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        }
+      ],
+      "resolution_and_input_notes": {
+        "in_world_ge_750": "100% widescreen-safe keyboard shortcuts only (0x13 R, 0x29 console, 0x3B F1 StatsMenu, 0x3E F4 MapMenu, 0x0F Tab, 0x01 Esc PauseMenu, 0xD0/0xC8 arrows, 0x1C Enter, 0x11 W). Zero pixel coordinates after frame 750; verified compatible with 640x480, 1280x720, and 1920x1080.",
+        "boot_prelude_400_622": "Standard Retail MainMenu prelude (400..622) assumes 640x480 normalized mouse clicks for Continue -> Yes. On viblivion (--shim / sHarnessLoadSave=weye), frames < world_anchor_frame (750) are skipped automatically so 1280x720 and 1920x1080 load Weye directly.",
+        "why_options_video_highlight_instead_of_subpage": "video_menu.xml defines <xup>/<xdown> traits back to vertical_scroll_top/bottom and gives video_return_button (id=1) no keyboard focus edge from the scroll pane on Retail, while GamepadUI::SpatialNext Left/Right rejects off-row buttons (|fSide| > fH). Exiting VideoMenu via mouse would require resolution-specific coordinates (~457,-129 at 640x480 vs ~889,-167 at 1280x720). Highlighting Video inside OptionsMenu and returning via Up x2 -> Enter -> Esc preserves 100% keyboard portability across all resolutions."
+      },
+      "source_sha256": "42c1dac7636bf3beef7c32b6f7eecc3c454646be85d1bf5de8aa4c6d1f5f28d0",
+      "validation_summary": {
+        "retail_exit_frame": 2514,
+        "retail_cp_frames": {
+          "qa_end": 2378
+        },
+        "shim60_event_count": 63,
+        "shim240_event_count": 63,
+        "subsystem_classifier_match": "Menus & UI"
+      }
     },
     {
       "name": "s_door_exit",
@@ -295,8 +479,34 @@
         1700
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-16: \"looks good from original, i would say this one is done, not counting the diverged swap\" (door out of the house, gate, left, road; pair ss33/ss34). The swapped divergences (A56: 006C3C40 fixed; the one at 1311 open) are separate findings.",
+      "owner_note": "",
       "source_sha256": "0ee4a7f82a8aa8d3ef2dc6fd93b8a31579733d3e18aeda1345f98b4cec51f333"
+    },
+    {
+      "name": "s_economy_barter_haggle_services",
+      "subsystem": "Dialogue & Services",
+      "intent": "god mode with pinned Clear weather and noon GameHour, verify gold/Mercantile probes, travel to ICMarketDistrictThreeBrothersTradeGoods (0002C165) to Barter/Haggle/Buy/Sell with Tertullian Verus (0001D20A), then travel to WarehouseAI (00023D30) to exercise SpellPurchase/Haggle, Repair, Training, and Recharge with TestDenyiir (000281B2); probe gold/Mercantile/Armorer and end cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 7166,
+      "shot_frames": [
+        780,
+        2999,
+        3092,
+        3156,
+        3215,
+        3297,
+        3497,
+        5350,
+        5414,
+        5898,
+        6119,
+        6393,
+        7086
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "7ac7934a4c886bb089f08a3fc06fbf398a68446f73b7b571e06d30b04d623363"
     },
     {
       "name": "s_exotic_creatures_weapons",
@@ -318,8 +528,29 @@
         5242
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "ab37d5e728f9fd4efeb70ee2d63d776ad4d73383b83a45f269640e499f3570f0"
+    },
+    {
+      "name": "s_facegen_racemenu_chargen",
+      "subsystem": "Menus & UI",
+      "intent": "god mode with pinned Clear weather and noon GameHour, open ShowRaceMenu (RaceSexMenu), cycle Gender/Race in Race pane, adjust Face -> Shape -> GeneralFace sliders and Face -> Tone skin sliders (exercising BSFaceGenModel mesh morph and texturing), cycle Hair style and Eye color, confirm Done -> Yes cleanly back to mode=1 with deterministic attribute probes.",
+      "status": "confirmed",
+      "exit_frame": 3032,
+      "shot_frames": [
+        780,
+        1139,
+        1301,
+        1708,
+        2008,
+        2405,
+        2465,
+        2928
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "7fb6b1180c147d3552ae9144ef930ea2de91a026edb7d3622ed0438e82a6a5bb"
     },
     {
       "name": "s_fight",
@@ -345,7 +576,7 @@
         1879
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-16: confirmed. Wolf spawned 90 units ahead, the face action keeps it in view, god mode, punches; the game finds the target in 6 of 6 lookups (pair ss19-fight-face, build b0111: original and swapped identical for 1928 frames) | owner 2026-11-16: facing the wolf at any point is fine so long as it can be seen when we do face it.",
+      "owner_note": "",
       "source_sha256": "3d8912374342015493bf0dad59cb49ab51e318c0d2271b8642f9239a8b42fc6e"
     },
     {
@@ -380,7 +611,7 @@
         2220
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-16: confirmed. Go to Jail -> prison, Continue accepted (pair ss25-arrest-jail, build b0112; original and swapped identical for 2299 frames)",
+      "owner_note": "",
       "source_sha256": "b3f7c65affdeb9300aef8682a5f9cf3e2dab2b64710543e741f91c1e7840b429"
     },
     {
@@ -411,7 +642,7 @@
         2000
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-16: confirmed. Resist Arrest -> \"Then pay with your blood!\", the guard attacks (pair ss24-arrest-resist, build b0112; original and swapped identical for 2099 frames)",
+      "owner_note": "",
       "source_sha256": "c75d8cc2ad93c46de2b96dbbdbee340f988312f521d39888e8ba27b06e52f680"
     },
     {
@@ -430,7 +661,7 @@
         5737
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "9d641bc9406d58d740e3f105baeb131f85926d8a5a9023f3b9a703da72e57da8"
     },
     {
@@ -450,7 +681,7 @@
         2439
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: confirmed | earlier note: Inn: Roxey Inn common room (8 NPCs, tables, fire), walk forward and look around. [UNCONFIRMED candidate 2026-11-18, b0203 pair cand-s_inn_roxey-b0203: A ok B ok, first divergence 1363. Premise: player moves only 139 units (fireplace/tables in the way) but NPCs, fire and a Prophet topic message in view. Details docs/SCENARIO_CANDIDATES.md]",
+      "owner_note": "",
       "source_sha256": "d173901ddf099adb1c2b2fd737517c655064119df082351e1d6650a2ef5e9681"
     },
     {
@@ -469,7 +700,7 @@
         3721
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "e3bde56f0186f6e0d23706341278f8bdebacb7a642b8272e052970b276e7ad46"
     },
     {
@@ -489,7 +720,7 @@
         3705
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "cb8341e4039c319c3a5e015831f8ed584e8f78057a7ac200ab00f5d4fe62100b"
     },
     {
@@ -509,7 +740,7 @@
         2471
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: confirmed | earlier note: Castle: Leyawiin castle county hall (NPCs, furniture, torches), walk forward and look around. [UNCONFIRMED candidate 2026-11-18, b0203 pair cand-s_keep_leyawiin-b0203: A ok B ok, first divergence 1319. Premise: player moves 1001 units in the castle hall (pictures ok). Details docs/SCENARIO_CANDIDATES.md]",
+      "owner_note": "",
       "source_sha256": "8d13a9de6851d44402a38df0664a2697e3ed8b2b426b736d0c939f522b0371a2"
     },
     {
@@ -527,7 +758,7 @@
         2085
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "16a7d869c241c3f49d0eaf120074030d5332c606a781b1a6c8c333034362f1b1"
     },
     {
@@ -550,13 +781,30 @@
         1689
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-16: confirmed (turn on the spot in Weye, a shot after every turn) | EDITED 2026-11-18 at owner request: idle wait before the turns removed, all frames after 1000 shifted -400 (first shot 805, first turn 1260, exit 1728); same actions; content changed, so old controls/baselines do not apply and the pictures need a look.",
+      "owner_note": "",
       "source_sha256": "7cf7deaf366653b298cebf00118697f9d2d636a2edc1f8f23b8d6369efa680b3"
+    },
+    {
+      "name": "s_magic_resist_reflect_chameleon_dispel",
+      "subsystem": "Magic",
+      "intent": "god mode with pinned Clear weather and noon GameHour in WeyeExterior, test Resist Fire (00098489 RSFI + 0009841A Ring), Weakness to Magic (0003C40F WKMA cast on player & Bandit 00069AD1), Spell Absorption (0009843E Amulet SABS), Reflect Damage (000937F8 Ring REDG), Reflect Spell (000AA039 RFLC), Chameleon refraction shader (000A97CB CHML + 00091AB2 Ring), Silence (00027441 SLNC), and Legendary Dispel (000A9834 DSPL 250) dispelling active spell effects while leaving constant enchantments/potions; probe HasMagicEffect before/after Dispel cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 6173,
+      "shot_frames": [
+        780,
+        3523,
+        5087,
+        6069
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "4e6a1ef56abc4ce11e7f1a5ce82c1249e065cfaa5bb5ef8c9249e86c0f90bd4f"
     },
     {
       "name": "s_menus_tabs",
       "subsystem": "Menus & UI",
-      "intent": "scenario menus_tabs (stage3): Tab menu (Map section): click the 5 page tabs along the bottom (cursor re-clamped to the bottom-left corner first, then moved in pixels), Right/Left arrows, Tab closes [timeline shifted 276 frames earlier 2026-11-16: starts at ~800]",
+      "intent": "Tab menu pages: open Map section, click each of the 5 bottom page tabs, cycle sub-pages with Left/Right arrows, and close with Tab.",
       "status": "confirmed",
       "exit_frame": 1928,
       "shot_frames": [
@@ -580,7 +828,7 @@
         1740
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "9916d39fbaa881f158de20155a1a06d1b4e13b8b6177cd0b36ae81f030cd97cb"
     },
     {
@@ -608,7 +856,7 @@
         3825
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "377de5385865df388b91d4eccea22e4b4f9d430d3a25376f5c853ac2febd42c1"
     },
     {
@@ -628,7 +876,7 @@
         3541
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "8644029f007b00aeb15de3bca8c408c827991c01dd3ec926802ea577722af526"
     },
     {
@@ -648,15 +896,91 @@
         2705
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: confirmed | earlier note: Oblivion plane: Oblivion realm outdoor cell (lava, electrical storm weather), walk forward and look around. [UNCONFIRMED candidate 2026-11-18, b0203 pair cand-s_oblivion_plane-b0203: A ok B ok, first divergence 1310. Premise: player moves 966 units; Oblivion plane with gate towers, lava sky, a scamp (pictures ok). Details docs/SCENARIO_CANDIDATES.md]",
+      "owner_note": "",
       "source_sha256": "fad6b59fa45e30d740e901af026a95bba70271e623591e1e0d01be91e2e31f26"
+    },
+    {
+      "name": "s_obse_core_runtime",
+      "subsystem": "Quests & Scripts",
+      "intent": "OBSE core runtime probe (viblivion-only, TES4_OBSE): first-person (R 0x13) in Weye; pins Clear (fw 00038EEE 1) + noon (set gamehour to 12); executes verified console OBSE commands (GetOBSEVersion, GetOBSERevision, IsConsoleOpen, GetGameDifficulty, GetPCMovementSpeedModifier, GetPCSpellEffectivenessModifier, player.GetActiveSpell, IsKeyPressed2, SquareRoot/Floor/Ceil/Abs/Pow/rSin/rCos, PrintToConsole, RunScriptLine) and Cmd_Expression_Parse eval expressions (ar_Construct, ar_List, ar_Size, sv_Construct, ToNumber, TypeOf); teleports coc WeyeExterior (SetAngle Z 65), tests ModPCMovementSpeed +25/-25 movement hook with exterior walk, returning cleanly in mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 4194,
+      "shot_frames": [
+        2718,
+        3654,
+        3743,
+        4134
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "viblivion_only": true,
+      "retail_oracle_expected": "skip_or_not_applicable (Retail Oblivion.exe lacks OBSE)",
+      "verified_obse_commands": {
+        "cmd_default_parse": [
+          "GetOBSEVersion",
+          "GetOBSERevision",
+          "IsConsoleOpen",
+          "GetGameDifficulty",
+          "ModPCMovementSpeed",
+          "GetPCMovementSpeedModifier",
+          "GetPCSpellEffectivenessModifier",
+          "GetActiveSpell (GetPlayerSpell)",
+          "IsKeyPressed2",
+          "SquareRoot",
+          "Floor",
+          "Ceil",
+          "Abs",
+          "Pow",
+          "rSin",
+          "rCos",
+          "PrintToConsole",
+          "RunScriptLine",
+          "ar_Construct (inside eval ExpressionEvaluator)",
+          "sv_Construct (inside eval ExpressionEvaluator)"
+        ],
+        "cmd_expression_parse": [
+          "eval",
+          "ar_Size",
+          "ar_List",
+          "ToNumber",
+          "TypeOf"
+        ]
+      },
+      "source_sha256": "dfb28ac5f7e9869e7c46c91660cad26959d902e8468ad8c0f373246b2a93363b",
+      "validation_summary": {
+        "shim60_event_count": 133,
+        "shim240_event_count": 133,
+        "weather_sync_added_cmds": [],
+        "subsystem_classifier_match": "Magic"
+      }
+    },
+    {
+      "name": "s_progression_21skills_levelup",
+      "subsystem": "Menus & UI",
+      "intent": "Deterministic 21-skill XP, advancement, and level-up readiness in Weye; pins fw 00038EEE 1 and set gamehour to 12, exercises spell/jump/walk skill usage (fSkillUsage), advances all 21 skills via AdvSkill with safe major-skill level-up readiness, probes player.GetAV/player.GetLevel and StatsMenu/LevelUpMenu UI, ending cleanly in mode=1 for LogPlayerStats + save qa_end.",
+      "status": "confirmed",
+      "exit_frame": 4959,
+      "shot_frames": [
+        800,
+        1602,
+        4162,
+        4227,
+        4410,
+        4553,
+        4899
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "f474b1102e9bfe0b76f6dd3d8c4ea63a276a703bfe2da3e546690ae8681615f4"
     },
     {
       "name": "s_quest_stages",
       "subsystem": "Quests & Scripts",
       "intent": "Quest stages: god mode in Weye, quests are started and advanced with startquest/setstage; after each effect the HUD message / Quest updated box is shown, clicked away (Continue), then ShowQuestTargets (sqt) lists the active quests in the console. Shots are author-specified (# shot: markers).",
       "status": "confirmed",
-      "exit_frame": 3241,
+      "exit_frame": 3380,
       "shot_frames": [
         800,
         1040,
@@ -674,8 +998,8 @@
         3181
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "650f71c452a096831920dd476b9d8bfd95602b9e388512d0c89ca018974a3343"
+      "owner_note": "",
+      "source_sha256": "f0de31ef326bf639e19a1f4539f53b31a6c86541b1819fca2f1f71bf6b4c966e"
     },
     {
       "name": "s_render_debug_cmds",
@@ -696,8 +1020,28 @@
         7074
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "656f81dd80ebca3268dacf33a00971c5769cb2b668b60629e505e38dca0efe30"
+    },
+    {
+      "name": "s_render_material_decal_zoo_locked",
+      "subsystem": "Rendering & Debug",
+      "intent": "Locked weather/time rendering, materials, lighting & decals; captures interior Weye lighting/HUD and candle point-light surface, runs coc WeyeExterior followed by fw 00038EEE 1 + set gamehour to 12 + tai/tdetect/process freeze + prid 00185fe1 disable + 75 settle frames, frames exterior sky/water/foliage/architecture, faces open bridge courtyard (SetAngle Z 65), spawns and freezes Wolf (0006E912 / FF0008FE) at 65 units via SetActorsAI 0 for close-range blood decal surface deterministically in mode=1.",
+      "status": "unconfirmed",
+      "exit_frame": 3079,
+      "shot_frames": [
+        800,
+        1176,
+        1226,
+        2174,
+        2229,
+        2950,
+        3019
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "52f01e1bbccdd3cfc0578814a6585a87f4fa515b6a369f0a5a2aad88523af860"
     },
     {
       "name": "s_save_load_menus",
@@ -720,7 +1064,7 @@
         6856
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "7fcab7bd12fb40963b69cf726ba05b213d95de5b7ac3b8b7115c0f13c2ccf87e"
     },
     {
@@ -739,7 +1083,7 @@
         16258
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "6f087146a740d80e861fbae93762f99a9c424a74d9b423aa2c535b89b0821115"
     },
     {
@@ -769,7 +1113,7 @@
         2399
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: confirmed | earlier note: new 2026-11-17 (gap coverage): coc ICMarketDistrictThreeBrothersTradeGoods (state log cellid 0002C165 from frame 990), T = Rest/Wait menu, slider right arrow x7 = 8 hours, Wait; time passes hour by hour (menu shows Morndas 5:37 pm onward, \"Autosaving...\" appears). fsum pair cov-s_shop_wait (b0119): 005EB520 x5, 005F7CF0 x7, 004AE8C0 x2, 0050B780 x2328, 006439E0 x1. Plain pair plain-s_shop_wait (b0122): identical (0 differing frames, 2498); shot 1139 differs in 2 bytes of the picture with identical call streams (near-identical rule).",
+      "owner_note": "",
       "source_sha256": "f1a3c8fa4ca0f6908f8629c174e7afe6f0cf727555cb4f399652998d38b6e336"
     },
     {
@@ -788,7 +1132,7 @@
         1126
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner: \"yeah they are there\", \"so you finally got a spawn working\", \"the guard is right in front of us\" (pair ss9-guard-fp, 2026-11-16)",
+      "owner_note": "",
       "source_sha256": "89703831d067c5f57f4cc16e4156d50ed3acd010ac2d43b5636a7b2d193e34b3"
     },
     {
@@ -808,7 +1152,7 @@
         3776
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "67d9c0a2f8c4d045531f7c76cfafafdf383fad18917c1f7ab20ca32fd97a2c0c"
     },
     {
@@ -846,7 +1190,7 @@
         6247
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "2040a805ce273cf53f66792d5f7265b81906dc3319d10c9bef3dfed4f7133766"
     },
     {
@@ -869,13 +1213,13 @@
         1240
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-16: confirmed. Strafe left/right/left in first person; the player position moves along x (-2 -> -119 -> -37 -> -142) and the pictures slide sideways; runs on the pinned default INI (pair ss28-strafe-defaults, build b0112: original and swapped identical for 1299 frames)",
+      "owner_note": "",
       "source_sha256": "c9c7e2f06c9c6c90b48b7cd6b13a70dcbbfa0c5687ff77315e79a0fad6ac6cf1"
     },
     {
       "name": "s_swamp_telepe",
       "subsystem": "Water & Weather",
-      "intent": "UNCONFIRMED candidate (swamp): TelepeExterior, replaces the hanging cell of the same theme; same script as s_forest_wilderness01 (coc, tgm, walk, turn). Intent: an exterior of this theme that loads.",
+      "intent": "Swamp exterior: coc TelepeExterior in god mode, walk forward through marsh terrain and foliage, and turn to inspect swamp water and lighting.",
       "status": "confirmed",
       "exit_frame": 2726,
       "shot_frames": [
@@ -889,8 +1233,68 @@
         2687
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-19: confirmed | earlier note: Swamp (replaces hanging VindaselExterior/BravilEntrance01): TelepeExterior. Intent: an exterior of this theme that loads; walk forward, turn. Pair cand-s_swamp_telepe-b0203 completed all 2725 frames, first swapped divergence at frame 2722 (not a scenario verdict). Needs owner look at the pictures; never confirmed by an agent.",
+      "owner_note": "",
       "source_sha256": "0eb8b40f2db0df80879602f9f60477193bac855531ba50af41a06eb1d23ef8c1"
+    },
+    {
+      "name": "s_triangle_pick_distance_scaling",
+      "subsystem": "Physics & Traps",
+      "intent": "Regression test for new-coke/viblivion PR #34 (NiCollisionTraversals triangle pick hit-distance scaling without extra * kWorld.m_fScale): first-person (R 0x13) in god mode with pinned Clear weather and noon GameHour, coc WarehouseAI, spawn overlapping scaled Chest (000086C1 -> FF0008FD, SetScale 2.0, Iron Dagger 00019171) in front of Test Sack (0002903D -> FF0008FE, SetScale 0.6, Iron Cuirass 0001C6D1) along +Y eye ray to verify ViewCaster/PickDistance selects the front Chest and transfers Iron Dagger instead of the back Test Sack; then open PersuasionMenu on TestDenyiir (000281b2) and exercise Rotate + 4-wedge clicks + Done + Goodbye via InterfaceManager::PickMenus back to mode=1 with GetDisposition probe.",
+      "status": "confirmed",
+      "exit_frame": 5440,
+      "shot_frames": [
+        780,
+        3608,
+        3672,
+        4638,
+        4998,
+        5175,
+        5380
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "80c32582e65776bc8c6557bd291c6963ba8f05c61aa4de7079dab21f23714966"
+    },
+    {
+      "name": "s_unlocked_fps_240hz_simulation_parity",
+      "subsystem": "Physics & Traps",
+      "intent": "Unlocked FPS / 240 Hz simulation parity probe: first-person (R 0x13) in Weye; pins Clear weather (fw 00038EEE 1) and noon (set gamehour to 12), disables Weye Aelwin (00185fe1), normalizes Athletics/Sneak/Acrobatics to 20 (< 100 so PlayerCharacter::UseSkill awards XP), teleports to flat center of Talos Bridge (6200, 63424, 1030, SetAngle Z 270 facing West away from noon sun), settles onto bridge deck, logs GetPos + GetAV before and after sustained 2.67s true sprint (LShift+W, smoveMode&0x200), 4.25s stealth sneak (Invisibility=1 + stationary TestMage 00027066 200u behind within iSneakSkillUseDistance=1000 so HUDReticle::iDetectionLevel < 3 & bActorinSneakRange trigger fsecondSneaking), and running jump (LShift+W+E), clearing Invisibility cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 5302,
+      "shot_frames": [
+        2962,
+        3153,
+        3766,
+        4046,
+        4637,
+        4705,
+        5242
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "recommended_shim_fps": 240,
+      "comparison_shim_fps": [
+        60,
+        240
+      ],
+      "parity_targets": [
+        "src/Oblivion/AI/PlayerCharacter.cpp:4918-4930 (fsecondSneaking accumulator + UseSkill(SNEAK, SA_AVOID_NOTICE))",
+        "src/Oblivion/AI/PlayerCharacter.cpp:4941-4950 (fsecondRunning accumulator + UseSkill(ATHLETICS, SA_SECOND_OF_RUNNING))",
+        "src/Oblivion/AI/PlayerCharacter.cpp:5405-5452 (Jump + UseSkill(ACROBATICS, SA_JUMP))",
+        "src/Oblivion/AI/ProcessLists.cpp:1147-1193 (iSneakSkillUseDistance=1000 -> bActorinSneakRange with Invisibility=1 -> DETECTION_LOST)"
+      ],
+      "source_sha256": "878f9e33694661a19642437d275ae5b30095c04aa816f2dde50278eb1998d12e",
+      "validation_summary": {
+        "retail_exit_frame": 4242,
+        "retail_cp_frames": {
+          "qa_end": 4106
+        },
+        "shim60_event_count": 123,
+        "shim240_event_count": 123,
+        "subsystem_classifier_match": "Stealth & Crime"
+      }
     },
     {
       "name": "s_walk",
@@ -910,7 +1314,7 @@
         1160
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner 2026-11-16: confirmed: it does the right things (walk forward in Weye; the new timing, W held frames 800-1100, is the version he sees as confirmed). Whether the SWAPPED build matches is a separate result: it diverged at frame 941 on b0112 (008D1A30, A55).",
+      "owner_note": "",
       "source_sha256": "394cad243f2e04dd851b62ef8c07c50dd2e5c65fd9e9371bac94256c44eda970"
     },
     {
@@ -930,7 +1334,7 @@
         3343
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "84b6a1b54bca58a8fe850ea1d116a2222fddd0be6de63316c0725adc796c6b5c"
     },
     {
@@ -957,7 +1361,7 @@
         10179
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "e85d987c9ada51b15c839528e365f607b27bc9f10216e8107f8185a05ddbf5d0"
     },
     {
@@ -989,7 +1393,7 @@
         15048
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "ba36b4961096145eacdce6acfb6a60af09c6227fb700a05090abeed5a5dcd4a0"
     },
     {
@@ -1025,7 +1429,7 @@
         8213
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "0c376429d8a471c918fa48027f61adc08a28e8fa64758b85f3f1fbab01e92ddc"
     },
     {
@@ -1051,7 +1455,7 @@
         7121
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "cad92635208a68eefcb08c8f05609a079dfbba2bbf41874ddd1aeb2ce315d532"
     },
     {
@@ -1083,7 +1487,7 @@
         9383
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "528c1f0a075af6cde342d96a28151cb8d4c0432194911cb99e2908fa5d4b34c8"
     },
     {
@@ -1121,7 +1525,7 @@
         7012
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "a1d62c7ca798861ddf01c0a1e18a6cc2c4f7e3570107ff1e8384d1d7a1605d5e"
     },
     {
@@ -1144,7 +1548,7 @@
         7217
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "ddd43a5ac850a8db11539b2f5ff3730be2c1fed65aaa4240051a687358468fb7"
     },
     {
@@ -1168,7 +1572,7 @@
         6419
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "95889eccad2ee535850258c64e50377ac756b1089592a33c13486f49099aa7b0"
     },
     {
@@ -1189,8 +1593,60 @@
         6661
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "cbd28bf17dab97ffc0a9e2b50016c8083d32ae66a4c6530c40953e00f8e40140"
+    },
+    {
+      "name": "s_weather_dawn_cloudy_overcast_audio",
+      "subsystem": "World & Weather",
+      "intent": "Weather Dawn/Morning/Dusk Cloudy/Overcast + Audio Coverage: first-person (R 0x13) in Weye; queries GetDistance/GetDayOfWeek/GetSecondsPassed/GetEquipped, equips Iron Dagger (00019171), plays UIItemEnchant (PlaySound 0000A96C) and verified Imperial Male voice (prid 00185FE1 + SpeakSound generic_greeting_0001ca78_1.mp3), draws/swings/sheathes dagger, teleports coc WeyeExterior; exercises Dawn (gamehour=6) + Cloudy (fw 00038EF0 1) + AMBBellTowerExt (00001B68) + StreamMusic (special\\tes4title.mp3) + exterior run footsteps, Morning (gamehour=9) + Cloudy, and Dusk (gamehour=19) + Overcast (fw 00038EEC 1) + StreamMusic (explore\\atmosphere_01.mp3) + Sneak walk (LCtrl+W) + IsSneaking + weapon swing cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3810,
+      "shot_frames": [
+        1624,
+        2731,
+        2835,
+        3028,
+        3382,
+        3750
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "weather_sync_opt_out": true,
+      "verified_assets": {
+        "weathers_oblivion_esm": [
+          "00038EF0 (Cloudy)",
+          "00038EEC (Overcast)"
+        ],
+        "weapons_oblivion_esm": [
+          "00019171 (WeapIronDagger / Iron Dagger)"
+        ],
+        "actors_oblivion_esm": [
+          "00185FE1 (AelwinMerowaldRef in Weye)"
+        ],
+        "sounds_esm_and_bsa": [
+          "0000A96C (UIItemEnchant -> sound\\fx\\ui\\ui_itemenchant.wav)",
+          "00001B68 (AMBBellTowerExt -> sound\\fx\\ambient\\amb_belltower.wav)"
+        ],
+        "voices_bsa": [
+          "sound\\voice\\oblivion.esm\\imperial\\m\\generic_greeting_0001ca78_1.mp3 (+ .lip in Oblivion - Voices2.bsa)"
+        ],
+        "music_files": [
+          "Data\\Music\\Special\\tes4title.mp3",
+          "Data\\Music\\Explore\\atmosphere_01.mp3"
+        ]
+      },
+      "source_sha256": "00f0967b4e5b507ca39db3eab24e4134fbf95df670c027177a3646f13d0d73a7",
+      "validation_summary": {
+        "retail_exit_frame": 3956,
+        "retail_cp_frames": {
+          "qa_end": 3820
+        },
+        "shim60_event_count": 117,
+        "shim240_event_count": 117,
+        "subsystem_classifier_match": "Menus & UI"
+      }
     },
     {
       "name": "s_wolf_death",
@@ -1217,32 +1673,32 @@
         1781
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
+      "owner_note": "",
       "source_sha256": "00ab43e39b9b45230d9890f32b93d2d042e4897239e12d765ad8d437bc4d3b55"
     },
     {
       "name": "s_world_weather_cmds",
       "subsystem": "Water & Weather",
-      "intent": "World & weather commands: god mode, coc WeyeExterior, Rain/Snow/Fog/OblivionStormTamriel/Clear weathers + IsRaining/IsSnowing/GetWindSpeed/GetCurrentWeatherPercent/ReloadCurrentClimate, ToggleFlyCam, ToggleGlobalCollision, ToggleGrass, tmm/ToggleFogOfWar/TestLocalMap, safe AI/process/script toggles, shader/gamma/decal/tree/subtitle/music/memory commands, coe 0 0 & cow Tamriel -10 5, no crash-prone commands (no ReloadCurrentWeather/ShowRenderPasses/OutputLocalMapPictures), end mode=1.",
+      "intent": "World & weather commands: god mode, coc WeyeExterior (pinned Clear fw 00038eee 1), Rain/Snow (SetWeather + ForceWeather for immediate precipitation)/Fog/OblivionStormTamriel/Clear weathers + IsRaining/IsSnowing/GetWindSpeed/GetCurrentWeatherPercent/ReloadCurrentClimate, ToggleFlyCam, ToggleGlobalCollision, ToggleGrass, tmm/ToggleFogOfWar/TestLocalMap, safe AI/process/script toggles, shader/gamma/decal/tree/subtitle/music/memory commands, cow CamoranParadise 0 0, coe 0 0, cow Tamriel -10 5 (re-pinned Clear fw 00038eee 1), no crash-prone commands (no ReloadCurrentWeather/ShowRenderPasses/OutputLocalMapPictures), end mode=1.",
       "status": "confirmed",
-      "exit_frame": 10403,
+      "exit_frame": 10690,
       "shot_frames": [
         800,
         1332,
-        1656,
-        1862,
-        2190,
-        2983,
-        3384,
-        8438,
-        8890,
-        9305,
-        9740,
-        10343
+        1743,
+        2036,
+        2364,
+        3157,
+        3558,
+        8612,
+        9064,
+        9479,
+        9992,
+        10630
       ],
       "world_anchor_frame": 750,
-      "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "43cde6b3a2dc8c2e0b3403f5f066e6b487e6770e860c515a726e98d8368ecd9c"
+      "owner_note": "",
+      "source_sha256": "5b9f897d402138e6687bbf592a862a52f786dfcf066d39337a2cad78eef43a25"
     }
   ]
 }

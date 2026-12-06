@@ -11,11 +11,18 @@
 //   VIBQA_ANCHOR_MODE=world|boot  "world" (default): script frames are 0-based since Harness.log "in world"
 //                                 "boot": script frames are 0-based since first presented frame
 //   VIBQA_RETAIL_WORLD_FRAME=<n>  Optional offset subtracted from script frames in world mode (default 0)
+//   VIBQA_FILETIME_FRAME_OFFSET=<n> Optional frame offset added to virtual FILETIME clock (default: retail_world - 95)
+//   VIBQA_FILETIME_WORLD_FRAME=<n>  Optional Retail world-entry frame; once anchored, pins FILETIME to n + (frame - anchor)
 //   VIBQA_EXIT_FRAME=<n>          Optional safety-net frame (relative to anchor) to push SDL_QUIT
+//   VIBQA_FORCE_HIGH_VA=1         Reserve free < 4 GB virtual address space at startup (64-bit pointer stress mode)
 //   VIBQA_SHIM_LOG=<path>         Optional path for shim.log (default: "shim.log" in cwd)
+//   VIBQA_STATE_LOG=<path>        Optional output JSONL path for per-frame SEH-guarded PDB telemetry
+//   VIBQA_PDB_RVAS=<spec>         Compact JSON or "k=v;..." hex RVAs & struct offsets for PDB telemetry / face
+//   VIBQA_STATE_EVERY=<n>         Optional sampling stride in frames (default: 1 = every frame)
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -147,6 +154,7 @@ static PFN_vkQueuePresentKHR     g_realVkQueuePresentKHR = nullptr;
 
 // Real Win32 time pointers
 typedef BOOL  (WINAPI *PFN_QPC)(LARGE_INTEGER*);
+typedef BOOL  (WINAPI *PFN_QPF)(LARGE_INTEGER*);
 typedef DWORD (WINAPI *PFN_GetTickCount)(void);
 typedef ULONGLONG (WINAPI *PFN_GetTickCount64)(void);
 typedef VOID  (WINAPI *PFN_GetSystemTimeAsFileTime)(LPFILETIME);
@@ -155,6 +163,7 @@ typedef VOID  (WINAPI *PFN_GetLocalTime)(LPSYSTEMTIME);
 typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE, LPCSTR);
 
 static PFN_QPC                     g_realQPC = nullptr;
+static PFN_QPF                     g_realQPF = nullptr;
 static PFN_GetTickCount            g_realGetTickCount = nullptr;
 static PFN_GetTickCount64          g_realGetTickCount64 = nullptr;
 static PFN_GetSystemTimeAsFileTime g_realGetSysTimeFT = nullptr;
@@ -230,8 +239,10 @@ static bool   g_bootAnchor = false;
 static DWORD  g_mainTid = 0;
 static LONG64 g_virtualFps = 60;
 static LONGLONG g_realQpf = 10000000LL;
-static LONGLONG g_baseQpc = 0;
-static ULONGLONG g_baseTick = 0;
+static LONGLONG g_baseQpc = 100LL * 10000000LL;
+static ULONGLONG g_baseTick = 100000ULL;
+static LONG64 g_fileTimeFrameOffset = 0;
+static LONG64 g_fileTimeWorldFrame = -1;
 
 static volatile LONG64 g_frame = 0;
 static LONG64 g_lastQpcFrame = -1;
@@ -245,6 +256,10 @@ static LONG64 g_retailWorldOffset = 0;
 static LONG64 g_exitFrame = -1;
 static bool   g_exitSent = false;
 static DWORD  g_harnessLogLastSize = 0;
+static bool   g_allowRealAltF4Pump = false;
+static bool   g_realQuitDelivered = false;
+static LONG64 g_quitDeliveredFrame = -1;
+static int    g_postQuitPresents = 0;
 
 // ---- Logging ----
 static CRITICAL_SECTION g_logCs;
@@ -313,6 +328,8 @@ enum EvType {
     EV_MOUSE_MOVE = 2,
     EV_MOUSE_BTN_DOWN = 3,
     EV_MOUSE_BTN_UP   = 4,
+    EV_ALT_F4   = 5,
+    EV_FACE     = 6,
 };
 
 struct ScriptEv {
@@ -390,6 +407,8 @@ static void TextCharToDik(char c, int* dik, int* shift) {
     if (c && (p = strchr(sh, c))) { *shift = 1; *dik = 2 + (int)(p - sh); return; }
     switch (c) {
         case ' ':  *dik = 0x39; break;
+        case '\t': *dik = 0x0F; break;
+        case '\r': *dik = 0x1C; break;
         case '\n': *dik = 0x1C; break;
         case '-':  *dik = 0x0C; break;
         case '_':  *dik = 0x0C; *shift = 1; break;
@@ -478,6 +497,11 @@ static void LoadInputScript() {
                 if (sh) AddEvent(at + 1, EV_KEY_UP, 0x2A, 0);
                 at += 2;
             }
+        } else if (strcmp(verb, "alt_f4") == 0) {
+            AddEvent(adj, EV_ALT_F4, 0, 0);
+        } else if (strcmp(verb, "face") == 0) {
+            unsigned long formId = strtoul(p, nullptr, 16);
+            AddEvent(adj, EV_FACE, (int)(uint32_t)formId, 0);
         }
     }
     fclose(f);
@@ -530,6 +554,15 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     return TRUE;
 }
 
+static BOOL WINAPI HkQPF(LARGE_INTEGER* lpFrequency) {
+    if (!g_enabled || GetCurrentThreadId() != g_mainTid) {
+        return g_realQPF ? g_realQPF(lpFrequency) : QueryPerformanceFrequency(lpFrequency);
+    }
+    if (lpFrequency)
+        lpFrequency->QuadPart = g_realQpf;
+    return TRUE;
+}
+
 static DWORD WINAPI HkGetTickCount(void) {
     if (!g_enabled || GetCurrentThreadId() != g_mainTid) {
         return g_realGetTickCount();
@@ -558,11 +591,22 @@ static ULONGLONG WINAPI HkGetTickCount64(void) {
 }
 
 // Fixed wall-clock matching Retail standin binkw32.cpp (OBLIVION_FIXED_CLOCK=1):
-// FILETIME = 127900000000000000ULL + (100s + frame * 1/fps) * 10_000_000.
+// FILETIME = 127900000000000000ULL + (100s + (eff) * 1/fps) * 10_000_000.
+// When VIBQA_FILETIME_WORLD_FRAME (>= 0) is set and world anchor is latched,
+// pin eff = g_fileTimeWorldFrame + (frame - g_worldAnchorFrame) so in-world _time64
+// matches Retail regardless of actual boot->world frame count.
 // Gives srand((UInt32)time(0)) in GlobalFunc.cpp a deterministic epoch matching Retail.
 static ULONGLONG VirtualFileTimeForFrame(LONG64 frame) {
+    LONG64 eff = 0;
+    if (g_fileTimeWorldFrame >= 0 && g_worldAnchored && g_worldAnchorFrame >= 0) {
+        eff = g_fileTimeWorldFrame + (frame - g_worldAnchorFrame);
+    } else {
+        eff = frame + g_fileTimeFrameOffset;
+    }
+    if (eff < 0)
+        eff = 0;
     ULONGLONG fps = (ULONGLONG)(g_virtualFps > 0 ? g_virtualFps : 60);
-    ULONGLONG us = 100000000ULL + ((ULONGLONG)frame * 1000000ULL) / fps;
+    ULONGLONG us = 100000000ULL + ((ULONGLONG)eff * 1000000ULL) / fps;
     return 127900000000000000ULL + us * 10ULL;
 }
 
@@ -908,6 +952,626 @@ static Uint8 ScriptBtnToSdlBtn(int idx) {
     }
 }
 
+struct FindHwndCtx {
+    HWND preferred;
+    HWND fallback;
+};
+
+static BOOL CALLBACK EnumMainThreadWndProc(HWND hwnd, LPARAM lParam) {
+    FindHwndCtx* ctx = (FindHwndCtx*)lParam;
+    if (!IsWindowVisible(hwnd))
+        return TRUE;
+    char cls[64] = {};
+    GetClassNameA(hwnd, cls, (int)sizeof(cls));
+    if (_stricmp(cls, "Oblivion") == 0) {
+        ctx->preferred = hwnd;
+        return FALSE;
+    }
+    if (!ctx->fallback)
+        ctx->fallback = hwnd;
+    return TRUE;
+}
+
+static HWND FindMainThreadHwnd() {
+    if (!g_mainTid)
+        return nullptr;
+    FindHwndCtx ctx = { nullptr, nullptr };
+    EnumThreadWindows(g_mainTid, EnumMainThreadWndProc, (LPARAM)&ctx);
+    return ctx.preferred ? ctx.preferred : ctx.fallback;
+}
+
+// ---- Opt-in SEH-guarded read-only PDB telemetry & closed-loop face <FormID> ----
+struct PdbTelemetryConfig {
+    uint64_t rvaPlayer;
+    uint64_t rvaInterfaceMgr;
+    uint64_t rvaSky;
+    uint64_t rvaGetFormByNumericID;
+    uint64_t rvaGetActorFloatValue;
+    uint64_t rvaPCBaseHealthMult;
+    uint64_t rvaPCBaseMagickaMult;
+    // Verified x64 Oblivion.pdb struct offsets (overridable via VIBQA_PDB_RVAS)
+    uint32_t offFormType;      // TESForm::cFormType (+0x08)
+    uint32_t offFormId;        // TESForm::iFormID (+0x10)
+    uint32_t offRefBase;       // TESObjectREFR::data.pObjectReference (+0x30)
+    uint32_t offPitch;         // TESObjectREFR::data.Angle.x (+0x38)
+    uint32_t offRoll;          // TESObjectREFR::data.Angle.y (+0x3C)
+    uint32_t offYaw;           // TESObjectREFR::data.Angle.z (+0x40)
+    uint32_t offPos;           // TESObjectREFR::data.Location (+0x44)
+    uint32_t offCell;          // TESObjectREFR::pParentCell (+0x60)
+    uint32_t offCellId;        // TESObjectCELL::iFormID (+0x10)
+    uint32_t offCellFlags;     // TESObjectCELL::cCellFlags (+0x40)
+    uint32_t offImMode;        // InterfaceManager::cMenuMode (+0x10)
+    uint32_t offSkyWeather;    // Sky::pCurrentWeather (+0x20)
+    uint32_t offSkyHour;       // Sky::fCurrentGameHour (+0x10C)
+    uint32_t offPcMagicMod;    // PlayerCharacter::MagicActorValueModifiers (+0x2D4)
+    uint32_t offPcScriptMod;   // PlayerCharacter::ScriptActorValueModifiers (+0x3F4)
+    uint32_t offPcHealthMod;   // PlayerCharacter::fHealthModifier (+0x514)
+    uint32_t offPcMagickaMod;  // PlayerCharacter::fMagickaModifier (+0x518)
+    uint32_t offPcFatigueMod;  // PlayerCharacter::fFatigueModifier (+0x51C)
+    uint32_t offPcGameMod;     // PlayerCharacter::GameActorValueModifiers (+0x520)
+    uint32_t offNpcSpellPts;   // TESActorBaseData::actorData.usSpellPoints (+0x4C)
+    uint32_t offNpcFatigue;    // TESActorBaseData::actorData.usFatigue (+0x4E)
+    uint32_t offNpcHealth;     // TESHealthForm::iHealth (+0xE8)
+    uint32_t offNpcAttr;       // TESAttributes::cAttribute (+0xF8)
+};
+
+struct PdbSamplePod {
+    int mode;
+    uint32_t cellId;
+    uint32_t cflags;
+    float pos[3];
+    float rot[2];
+    bool hasPlayer;
+    bool hasCell;
+    bool hasHp;
+    bool hasMp;
+    bool hasFatigue;
+    bool hasWeather;
+    bool hasGameHour;
+    float hp;
+    float mp;
+    float fatigue;
+    uint32_t weatherId;
+    float gameHour;
+};
+
+static PdbTelemetryConfig g_pdb = {
+    0, 0, 0, 0, 0, 0, 0,
+    0x08u, 0x10u, 0x30u, 0x38u, 0x3Cu, 0x40u, 0x44u, 0x60u,
+    0x10u, 0x40u, 0x10u, 0x20u, 0x10Cu,
+    0x2D4u, 0x3F4u, 0x514u, 0x518u, 0x51Cu, 0x520u,
+    0x4Cu, 0x4Eu, 0xE8u, 0xF8u
+};
+static bool             g_pdbHasRvas = false;
+static HANDLE           g_stateFile = INVALID_HANDLE_VALUE;
+static CRITICAL_SECTION g_stateCs;
+static LONG64           g_lastStateSampleFrame = -1;
+static LONG64           g_stateEvery = 1;
+static bool             g_sawVkPresent = false;
+
+static bool IsValidUserPtr(uintptr_t p) {
+    return p >= 0x10000ULL && p <= 0x00007FFFFFFFFFFFULL;
+}
+
+static bool IsFiniteFloat(float v) {
+    uint32_t bits = 0;
+    memcpy(&bits, &v, sizeof(bits));
+    return (bits & 0x7F800000u) != 0x7F800000u;
+}
+
+static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
+    if (!key || !*key)
+        return false;
+    if (_stricmp(key, "pPlayer") == 0 || _stricmp(key, "player") == 0 ||
+        _stricmp(key, "rva_player") == 0 || _stricmp(key, "PlayerCharacter::pPlayer") == 0) {
+        g_pdb.rvaPlayer = val;
+        return true;
+    }
+    if (_stricmp(key, "InterfaceManager::pInstance") == 0 || _stricmp(key, "InterfaceManager") == 0 ||
+        _stricmp(key, "im") == 0 || _stricmp(key, "pIM") == 0 || _stricmp(key, "rva_im") == 0 ||
+        _stricmp(key, "interface_manager") == 0) {
+        g_pdb.rvaInterfaceMgr = val;
+        return true;
+    }
+    if (_stricmp(key, "Sky::pInstance") == 0 || _stricmp(key, "Sky") == 0 ||
+        _stricmp(key, "sky") == 0 || _stricmp(key, "rva_sky") == 0 || _stricmp(key, "pSky") == 0) {
+        g_pdb.rvaSky = val;
+        return true;
+    }
+    if (_stricmp(key, "TESForm::GetFormByNumericID") == 0 || _stricmp(key, "GetFormByNumericID") == 0 ||
+        _stricmp(key, "get_form") == 0 || _stricmp(key, "rva_get_form") == 0 ||
+        _stricmp(key, "LookupFormByID") == 0) {
+        g_pdb.rvaGetFormByNumericID = val;
+        return true;
+    }
+    if (_stricmp(key, "PlayerCharacter::GetActorFloatValue") == 0 ||
+        _stricmp(key, "Actor::GetActorFloatValue") == 0 ||
+        _stricmp(key, "GetActorFloatValue") == 0 || _stricmp(key, "rva_get_av_float") == 0) {
+        g_pdb.rvaGetActorFloatValue = val;
+        return true;
+    }
+    if (_stricmp(key, "fPCBaseHealthMult") == 0 || _stricmp(key, "rva_pc_base_health_mult") == 0 ||
+        _stricmp(key, "rva_hp_mult") == 0) {
+        g_pdb.rvaPCBaseHealthMult = val;
+        return true;
+    }
+    if (_stricmp(key, "fPCBaseMagickaMult") == 0 || _stricmp(key, "rva_pc_base_magicka_mult") == 0 ||
+        _stricmp(key, "rva_mp_mult") == 0) {
+        g_pdb.rvaPCBaseMagickaMult = val;
+        return true;
+    }
+    if (_stricmp(key, "off_form_type") == 0) { g_pdb.offFormType = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_form_id") == 0) { g_pdb.offFormId = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_ref_base") == 0) { g_pdb.offRefBase = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_angle") == 0) {
+        g_pdb.offPitch = (uint32_t)val;
+        g_pdb.offRoll = (uint32_t)val + 4u;
+        g_pdb.offYaw = (uint32_t)val + 8u;
+        return true;
+    }
+    if (_stricmp(key, "off_pitch") == 0 || _stricmp(key, "off_angle_x") == 0) {
+        g_pdb.offPitch = (uint32_t)val;
+        return true;
+    }
+    if (_stricmp(key, "off_roll") == 0 || _stricmp(key, "off_angle_y") == 0) {
+        g_pdb.offRoll = (uint32_t)val;
+        return true;
+    }
+    if (_stricmp(key, "off_yaw") == 0 || _stricmp(key, "off_angle_z") == 0 || _stricmp(key, "off_rot") == 0) {
+        g_pdb.offYaw = (uint32_t)val;
+        return true;
+    }
+    if (_stricmp(key, "off_pos") == 0 || _stricmp(key, "off_location") == 0) {
+        g_pdb.offPos = (uint32_t)val;
+        return true;
+    }
+    if (_stricmp(key, "off_cell") == 0 || _stricmp(key, "off_parent_cell") == 0) {
+        g_pdb.offCell = (uint32_t)val;
+        return true;
+    }
+    if (_stricmp(key, "off_cell_id") == 0) { g_pdb.offCellId = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_cell_flags") == 0) { g_pdb.offCellFlags = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_im_mode") == 0 || _stricmp(key, "off_mode") == 0 || _stricmp(key, "off_menu_mode") == 0) {
+        g_pdb.offImMode = (uint32_t)val;
+        return true;
+    }
+    if (_stricmp(key, "off_sky_weather") == 0 || _stricmp(key, "off_weather") == 0) {
+        g_pdb.offSkyWeather = (uint32_t)val;
+        return true;
+    }
+    if (_stricmp(key, "off_sky_hour") == 0 || _stricmp(key, "off_game_hour") == 0) {
+        g_pdb.offSkyHour = (uint32_t)val;
+        return true;
+    }
+    if (_stricmp(key, "off_pc_magic_mod") == 0) { g_pdb.offPcMagicMod = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_pc_script_mod") == 0) { g_pdb.offPcScriptMod = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_pc_health_mod") == 0) { g_pdb.offPcHealthMod = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_pc_magicka_mod") == 0) { g_pdb.offPcMagickaMod = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_pc_fatigue_mod") == 0) { g_pdb.offPcFatigueMod = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_pc_game_mod") == 0) { g_pdb.offPcGameMod = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_npc_spell_pts") == 0) { g_pdb.offNpcSpellPts = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_npc_fatigue") == 0) { g_pdb.offNpcFatigue = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_npc_health") == 0) { g_pdb.offNpcHealth = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_npc_attr") == 0) { g_pdb.offNpcAttr = (uint32_t)val; return true; }
+    return false;
+}
+
+static int ParsePdbRvas(const char* raw) {
+    if (!raw)
+        return 0;
+    const char* p = raw;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+        ++p;
+    if (!*p)
+        return 0;
+
+    int applied = 0;
+    if (*p == '{') {
+        ++p;
+        while (*p) {
+            while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ',')
+                ++p;
+            if (*p == '}' || !*p)
+                break;
+            if (*p != '"') {
+                ++p;
+                continue;
+            }
+            ++p;
+            char key[96] = {};
+            int kn = 0;
+            while (*p && *p != '"') {
+                if (*p == '\\' && p[1])
+                    ++p;
+                if (kn < (int)sizeof(key) - 1)
+                    key[kn++] = *p;
+                ++p;
+            }
+            if (*p == '"')
+                ++p;
+            while (*p && *p != ':' && *p != '}')
+                ++p;
+            if (*p != ':')
+                break;
+            ++p;
+            while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+                ++p;
+            bool quoted = false;
+            if (*p == '"') {
+                quoted = true;
+                ++p;
+            }
+            char vbuf[64] = {};
+            int vn = 0;
+            while (*p && (quoted ? (*p != '"') : (*p != ',' && *p != '}' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n'))) {
+                if (vn < (int)sizeof(vbuf) - 1)
+                    vbuf[vn++] = *p;
+                ++p;
+            }
+            if (quoted && *p == '"')
+                ++p;
+            if (vn > 0 && strcmp(vbuf, "null") != 0) {
+                char* endPtr = nullptr;
+                int base = (quoted || (vbuf[0] == '0' && (vbuf[1] == 'x' || vbuf[1] == 'X'))) ? 16 : 10;
+                uint64_t val = _strtoui64(vbuf, &endPtr, base);
+                if (endPtr != vbuf && ApplyPdbRvaKey(key, val))
+                    ++applied;
+            }
+        }
+        return applied;
+    }
+
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ';' || *p == ',' || *p == '\r' || *p == '\n')
+            ++p;
+        if (!*p)
+            break;
+        char key[96] = {};
+        int kn = 0;
+        while (*p && *p != '=' && *p != ';' && *p != ',' && *p != '\r' && *p != '\n') {
+            if (kn < (int)sizeof(key) - 1)
+                key[kn++] = *p;
+            ++p;
+        }
+        while (kn > 0 && (key[kn - 1] == ' ' || key[kn - 1] == '\t'))
+            key[--kn] = '\0';
+        if (*p != '=') {
+            while (*p && *p != ';' && *p != ',')
+                ++p;
+            continue;
+        }
+        ++p;
+        while (*p == ' ' || *p == '\t')
+            ++p;
+        char vbuf[64] = {};
+        int vn = 0;
+        while (*p && *p != ';' && *p != ',' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+            if (*p != '"' && *p != '\'' && vn < (int)sizeof(vbuf) - 1)
+                vbuf[vn++] = *p;
+            ++p;
+        }
+        if (vn > 0) {
+            char* endPtr = nullptr;
+            uint64_t val = _strtoui64(vbuf, &endPtr, 16);
+            if (endPtr != vbuf && ApplyPdbRvaKey(key, val))
+                ++applied;
+        }
+    }
+    return applied;
+}
+
+static bool SamplePdbStatePod(uintptr_t exeBase, const PdbTelemetryConfig* cfg, PdbSamplePod* out) {
+    memset(out, 0, sizeof(*out));
+    if (!IsValidUserPtr(exeBase) || !cfg)
+        return false;
+
+    __try {
+        if (cfg->rvaInterfaceMgr != 0) {
+            uintptr_t im = *(volatile uintptr_t*)(exeBase + (uintptr_t)cfg->rvaInterfaceMgr);
+            if (IsValidUserPtr(im)) {
+                out->mode = (int)*(volatile uint8_t*)(im + cfg->offImMode);
+            }
+        }
+
+        uintptr_t pl = 0;
+        if (cfg->rvaPlayer != 0) {
+            pl = *(volatile uintptr_t*)(exeBase + (uintptr_t)cfg->rvaPlayer);
+        }
+        if (IsValidUserPtr(pl)) {
+            float px = *(volatile float*)(pl + cfg->offPos + 0);
+            float py = *(volatile float*)(pl + cfg->offPos + 4);
+            float pz = *(volatile float*)(pl + cfg->offPos + 8);
+            float pitch = *(volatile float*)(pl + cfg->offPitch);
+            float yaw = *(volatile float*)(pl + cfg->offYaw);
+            if (IsFiniteFloat(px) && IsFiniteFloat(py) && IsFiniteFloat(pz) &&
+                IsFiniteFloat(pitch) && IsFiniteFloat(yaw)) {
+                out->hasPlayer = true;
+                out->pos[0] = px;
+                out->pos[1] = py;
+                out->pos[2] = pz;
+                out->rot[0] = pitch;
+                out->rot[1] = yaw;
+            }
+
+            uintptr_t cell = *(volatile uintptr_t*)(pl + cfg->offCell);
+            if (IsValidUserPtr(cell)) {
+                out->hasCell = true;
+                out->cellId = *(volatile uint32_t*)(cell + cfg->offCellId);
+                out->cflags = (uint32_t)*(volatile uint8_t*)(cell + cfg->offCellFlags);
+            }
+
+            uintptr_t npc = *(volatile uintptr_t*)(pl + cfg->offRefBase);
+            if (IsValidUserPtr(npc)) {
+                uint8_t attrs[8] = {};
+                for (int i = 0; i < 8; ++i)
+                    attrs[i] = *(volatile uint8_t*)(npc + cfg->offNpcAttr + (uint32_t)i);
+
+                float magicStr = *(volatile float*)(pl + cfg->offPcMagicMod + 0u * 4u);
+                float scriptStr = *(volatile float*)(pl + cfg->offPcScriptMod + 0u * 4u);
+                float gameStr = *(volatile float*)(pl + cfg->offPcGameMod + 0u * 4u);
+                float magicInt = *(volatile float*)(pl + cfg->offPcMagicMod + 1u * 4u);
+                float scriptInt = *(volatile float*)(pl + cfg->offPcScriptMod + 1u * 4u);
+                float gameInt = *(volatile float*)(pl + cfg->offPcGameMod + 1u * 4u);
+                float magicWil = *(volatile float*)(pl + cfg->offPcMagicMod + 2u * 4u);
+                float scriptWil = *(volatile float*)(pl + cfg->offPcScriptMod + 2u * 4u);
+                float gameWil = *(volatile float*)(pl + cfg->offPcGameMod + 2u * 4u);
+                float magicAgi = *(volatile float*)(pl + cfg->offPcMagicMod + 3u * 4u);
+                float scriptAgi = *(volatile float*)(pl + cfg->offPcScriptMod + 3u * 4u);
+                float gameAgi = *(volatile float*)(pl + cfg->offPcGameMod + 3u * 4u);
+                float magicEnd = *(volatile float*)(pl + cfg->offPcMagicMod + 5u * 4u);
+                float scriptEnd = *(volatile float*)(pl + cfg->offPcScriptMod + 5u * 4u);
+                float gameEnd = *(volatile float*)(pl + cfg->offPcGameMod + 5u * 4u);
+
+                int32_t avStr = (int32_t)floorf((float)attrs[0] + magicStr + scriptStr + gameStr);
+                int32_t avInt = (int32_t)floorf((float)attrs[1] + magicInt + scriptInt + gameInt);
+                int32_t avWil = (int32_t)floorf((float)attrs[2] + magicWil + scriptWil + gameWil);
+                int32_t avAgi = (int32_t)floorf((float)attrs[3] + magicAgi + scriptAgi + gameAgi);
+                int32_t avEnd = (int32_t)floorf((float)attrs[5] + magicEnd + scriptEnd + gameEnd);
+
+                uint16_t usSpellPts = *(volatile uint16_t*)(npc + cfg->offNpcSpellPts);
+                uint16_t usFatigue = *(volatile uint16_t*)(npc + cfg->offNpcFatigue);
+                int32_t iHealth = *(volatile int32_t*)(npc + cfg->offNpcHealth);
+
+                float fFatMod = *(volatile float*)(pl + cfg->offPcFatigueMod);
+                float magFat = *(volatile float*)(pl + cfg->offPcMagicMod + 10u * 4u);
+                float scrFat = *(volatile float*)(pl + cfg->offPcScriptMod + 10u * 4u);
+                float fat = (float)usFatigue + (float)(avStr + avWil + avAgi + avEnd) + magFat + scrFat + fFatMod;
+                if (IsFiniteFloat(fat)) {
+                    out->hasFatigue = true;
+                    out->fatigue = fat;
+                }
+
+                if (cfg->rvaPCBaseHealthMult != 0) {
+                    float hpMult = *(volatile float*)(exeBase + (uintptr_t)cfg->rvaPCBaseHealthMult);
+                    if (IsFiniteFloat(hpMult)) {
+                        float fHpMod = *(volatile float*)(pl + cfg->offPcHealthMod);
+                        float magHp = *(volatile float*)(pl + cfg->offPcMagicMod + 8u * 4u);
+                        float scrHp = *(volatile float*)(pl + cfg->offPcScriptMod + 8u * 4u);
+                        float hp = (float)iHealth + (float)(int32_t)((float)avEnd * hpMult) + magHp + scrHp + fHpMod;
+                        if (IsFiniteFloat(hp)) {
+                            out->hasHp = true;
+                            out->hp = hp;
+                        }
+                    }
+                }
+
+                if (cfg->rvaPCBaseMagickaMult != 0) {
+                    float mpMult = *(volatile float*)(exeBase + (uintptr_t)cfg->rvaPCBaseMagickaMult);
+                    if (IsFiniteFloat(mpMult)) {
+                        float fMpMod = *(volatile float*)(pl + cfg->offPcMagickaMod);
+                        float magMp = *(volatile float*)(pl + cfg->offPcMagicMod + 9u * 4u);
+                        float scrMp = *(volatile float*)(pl + cfg->offPcScriptMod + 9u * 4u);
+                        float mmMag = *(volatile float*)(pl + cfg->offPcMagicMod + 40u * 4u);
+                        float mmScr = *(volatile float*)(pl + cfg->offPcScriptMod + 40u * 4u);
+                        float mmGam = *(volatile float*)(pl + cfg->offPcGameMod + 40u * 4u);
+                        float magMultAv = mmMag + mmScr + mmGam;
+                        float fMagScale = (magMultAv != 0.0f) ? (magMultAv / 10.0f) : 1.0f;
+                        float baseMp = (float)usSpellPts + (float)(int32_t)((double)avInt * (double)mpMult + (double)avInt);
+                        float mp = baseMp * fMagScale + magMp + scrMp + fMpMod;
+                        if (IsFiniteFloat(mp)) {
+                            out->hasMp = true;
+                            out->mp = mp;
+                        }
+                    }
+                }
+            }
+
+            if (cfg->rvaGetActorFloatValue != 0 && (!out->hasHp || !out->hasMp || !out->hasFatigue)) {
+                typedef float (*PFN_GetActorFloatValue)(void*, int);
+                PFN_GetActorFloatValue getAv = (PFN_GetActorFloatValue)(exeBase + (uintptr_t)cfg->rvaGetActorFloatValue);
+                if (!out->hasHp) {
+                    float hp = getAv((void*)pl, 8);
+                    if (IsFiniteFloat(hp)) { out->hasHp = true; out->hp = hp; }
+                }
+                if (!out->hasMp) {
+                    float mp = getAv((void*)pl, 9);
+                    if (IsFiniteFloat(mp)) { out->hasMp = true; out->mp = mp; }
+                }
+                if (!out->hasFatigue) {
+                    float fat = getAv((void*)pl, 10);
+                    if (IsFiniteFloat(fat)) { out->hasFatigue = true; out->fatigue = fat; }
+                }
+            }
+        }
+
+        if (cfg->rvaSky != 0) {
+            uintptr_t sky = *(volatile uintptr_t*)(exeBase + (uintptr_t)cfg->rvaSky);
+            if (IsValidUserPtr(sky)) {
+                uintptr_t wthr = *(volatile uintptr_t*)(sky + cfg->offSkyWeather);
+                if (IsValidUserPtr(wthr)) {
+                    uint32_t wid = *(volatile uint32_t*)(wthr + cfg->offFormId);
+                    if (wid != 0) {
+                        out->hasWeather = true;
+                        out->weatherId = wid;
+                    }
+                }
+                float hr = *(volatile float*)(sky + cfg->offSkyHour);
+                if (IsFiniteFloat(hr)) {
+                    out->hasGameHour = true;
+                    out->gameHour = hr;
+                }
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+static void EmitStateTelemetry() {
+    if (!g_enabled || !g_worldAnchored || !g_pdbHasRvas || g_stateFile == INVALID_HANDLE_VALUE)
+        return;
+    if (g_pdb.rvaPlayer == 0 && g_pdb.rvaInterfaceMgr == 0 && g_pdb.rvaSky == 0)
+        return;
+    LONG64 curFrame = g_frame;
+    if (curFrame == g_lastStateSampleFrame)
+        return;
+    LONG64 relFrame = curFrame - g_worldAnchorFrame;
+    if (relFrame < 0)
+        return;
+    if (g_stateEvery > 1 && (relFrame % g_stateEvery) != 0)
+        return;
+
+    uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+    PdbSamplePod s;
+    if (!SamplePdbStatePod(exeBase, &g_pdb, &s))
+        return;
+    g_lastStateSampleFrame = curFrame;
+
+    char line[1024];
+    int n = _snprintf_s(
+        line, sizeof(line), _TRUNCATE,
+        "{\"frame\":%lld,\"world_frame\":%lld,\"mode\":%d,\"cell_id\":\"0x%08X\",\"cflags\":%u,"
+        "\"pos\":[%.6f,%.6f,%.6f],\"rot\":[%.6f,%.6f]",
+        (long long)curFrame, (long long)relFrame, s.mode,
+        (unsigned)(s.hasCell ? s.cellId : 0u), (unsigned)(s.hasCell ? s.cflags : 0u),
+        (double)(s.hasPlayer ? s.pos[0] : 0.0f),
+        (double)(s.hasPlayer ? s.pos[1] : 0.0f),
+        (double)(s.hasPlayer ? s.pos[2] : 0.0f),
+        (double)(s.hasPlayer ? s.rot[0] : 0.0f),
+        (double)(s.hasPlayer ? s.rot[1] : 0.0f));
+    if (n <= 0)
+        return;
+    if (s.hasHp && n < (int)sizeof(line) - 32) {
+        int m = _snprintf_s(line + n, sizeof(line) - (size_t)n, _TRUNCATE, ",\"hp\":%.3f", (double)s.hp);
+        if (m > 0) n += m;
+    }
+    if (s.hasMp && n < (int)sizeof(line) - 32) {
+        int m = _snprintf_s(line + n, sizeof(line) - (size_t)n, _TRUNCATE, ",\"mp\":%.3f", (double)s.mp);
+        if (m > 0) n += m;
+    }
+    if (s.hasFatigue && n < (int)sizeof(line) - 32) {
+        int m = _snprintf_s(line + n, sizeof(line) - (size_t)n, _TRUNCATE, ",\"fatigue\":%.3f", (double)s.fatigue);
+        if (m > 0) n += m;
+    }
+    if (s.hasWeather && n < (int)sizeof(line) - 32) {
+        int m = _snprintf_s(line + n, sizeof(line) - (size_t)n, _TRUNCATE, ",\"weather_id\":\"0x%08X\"", (unsigned)s.weatherId);
+        if (m > 0) n += m;
+    }
+    if (s.hasGameHour && n < (int)sizeof(line) - 32) {
+        int m = _snprintf_s(line + n, sizeof(line) - (size_t)n, _TRUNCATE, ",\"game_hour\":%.6f", (double)s.gameHour);
+        if (m > 0) n += m;
+    }
+    if (n >= (int)sizeof(line) - 3)
+        return;
+    line[n++] = '}';
+    line[n++] = '\n';
+    line[n] = '\0';
+
+    EnterCriticalSection(&g_stateCs);
+    DWORD written = 0;
+    WriteFile(g_stateFile, line, (DWORD)n, &written, nullptr);
+    LeaveCriticalSection(&g_stateCs);
+}
+
+static int DoFacePod(uintptr_t exeBase, const PdbTelemetryConfig* cfg, uint32_t formId,
+                     float* outYaw, float* outDist, float* outDz, uintptr_t* outForm) {
+    typedef void* (*PFN_GetFormByNumericID)(uint32_t);
+    __try {
+        uintptr_t pl = *(volatile uintptr_t*)(exeBase + (uintptr_t)cfg->rvaPlayer);
+        if (!IsValidUserPtr(pl))
+            return 0;
+        PFN_GetFormByNumericID getForm = (PFN_GetFormByNumericID)(exeBase + (uintptr_t)cfg->rvaGetFormByNumericID);
+        uintptr_t form = (uintptr_t)getForm(formId);
+        if (outForm)
+            *outForm = form;
+        if (!IsValidUserPtr(form))
+            return 0;
+        float fx = *(volatile float*)(form + cfg->offPos + 0);
+        float fy = *(volatile float*)(form + cfg->offPos + 4);
+        float fz = *(volatile float*)(form + cfg->offPos + 8);
+        float px = *(volatile float*)(pl + cfg->offPos + 0);
+        float py = *(volatile float*)(pl + cfg->offPos + 4);
+        float pz = *(volatile float*)(pl + cfg->offPos + 8);
+        if (!IsFiniteFloat(fx) || !IsFiniteFloat(fy) || !IsFiniteFloat(fz) ||
+            !IsFiniteFloat(px) || !IsFiniteFloat(py) || !IsFiniteFloat(pz))
+            return -2;
+        float dx = fx - px;
+        float dy = fy - py;
+        float dz = fz - pz;
+        float yaw = atan2f(dx, dy);
+        float dist = sqrtf(dx * dx + dy * dy);
+        if (!IsFiniteFloat(yaw))
+            return -2;
+        *(volatile float*)(pl + cfg->offYaw) = yaw;
+        if (outYaw) *outYaw = yaw;
+        if (outDist) *outDist = dist;
+        if (outDz) *outDz = dz;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+static void DoFace(uint32_t formId, LONG64 relFrame) {
+    if (!g_pdbHasRvas || g_pdb.rvaPlayer == 0 || g_pdb.rvaGetFormByNumericID == 0) {
+        ShimLog("FACE f=%lld rel=%lld id=%08X ok=0 skipped=no_rvas",
+                (long long)g_frame, (long long)relFrame, (unsigned)formId);
+        return;
+    }
+    uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+    if (!IsValidUserPtr(exeBase))
+        return;
+    float yaw = 0.0f, dist = 0.0f, dz = 0.0f;
+    uintptr_t form = 0;
+    int ok = DoFacePod(exeBase, &g_pdb, formId, &yaw, &dist, &dz, &form);
+    ShimLog("FACE f=%lld rel=%lld id=%08X form=0x%llX ok=%d yaw=%.6f dist=%.3f dz=%.3f",
+            (long long)g_frame, (long long)relFrame, (unsigned)formId,
+            (unsigned long long)form, ok, (double)yaw, (double)dist, (double)dz);
+}
+
+static void InitStateTelemetry() {
+    char rvaBuf[4096] = {};
+    DWORD rvaLen = GetEnvironmentVariableA("VIBQA_PDB_RVAS", rvaBuf, sizeof(rvaBuf));
+    if (rvaLen > 0 && rvaLen < sizeof(rvaBuf)) {
+        int n = ParsePdbRvas(rvaBuf);
+        g_pdbHasRvas = (n > 0);
+        ShimLog("pdb_rvas: parsed=%d player=0x%llX im=0x%llX sky=0x%llX get_form=0x%llX av_float=0x%llX hp_mult=0x%llX mp_mult=0x%llX",
+                n, (unsigned long long)g_pdb.rvaPlayer, (unsigned long long)g_pdb.rvaInterfaceMgr,
+                (unsigned long long)g_pdb.rvaSky, (unsigned long long)g_pdb.rvaGetFormByNumericID,
+                (unsigned long long)g_pdb.rvaGetActorFloatValue,
+                (unsigned long long)g_pdb.rvaPCBaseHealthMult, (unsigned long long)g_pdb.rvaPCBaseMagickaMult);
+    }
+
+    char everyBuf[32] = {};
+    if (GetEnvironmentVariableA("VIBQA_STATE_EVERY", everyBuf, sizeof(everyBuf)) > 0 && everyBuf[0]) {
+        LONG64 ev = _strtoi64(everyBuf, nullptr, 10);
+        if (ev >= 1)
+            g_stateEvery = ev;
+    }
+
+    char statePath[MAX_PATH] = {};
+    DWORD spLen = GetEnvironmentVariableA("VIBQA_STATE_LOG", statePath, sizeof(statePath));
+    if (spLen > 0 && spLen < sizeof(statePath) && statePath[0] && g_pdbHasRvas) {
+        g_stateFile = CreateFileA(statePath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                  nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        ShimLog("state_log: path='%s' open=%d every=%lld",
+                statePath, g_stateFile != INVALID_HANDLE_VALUE ? 1 : 0, (long long)g_stateEvery);
+    } else if (spLen > 0 && statePath[0]) {
+        ShimLog("state_log: skipped path='%s' (VIBQA_PDB_RVAS unset)", statePath);
+    }
+}
+
 static void AdvanceInputScript() {
     if (!g_enabled)
         return;
@@ -962,6 +1626,19 @@ static void AdvanceInputScript() {
                 ShimLog("IN f=%lld rel=%lld btn=%d sdl=%u %s",
                         (long long)g_frame, (long long)relFrame, ev.a, (unsigned)sdlBtn, down ? "down" : "up");
             }
+        } else if (ev.type == EV_ALT_F4) {
+            HWND hwnd = FindMainThreadHwnd();
+            ShimLog("IN f=%lld rel=%lld alt_f4 hwnd=0x%p",
+                    (long long)g_frame, (long long)relFrame, (void*)hwnd);
+            if (hwnd) {
+                g_allowRealAltF4Pump = true;
+                PostMessageA(hwnd, WM_SYSKEYDOWN, VK_MENU, (LPARAM)((0x38u << 16) | (1u << 29) | 1u));
+                PostMessageA(hwnd, WM_SYSKEYDOWN, VK_F4,   (LPARAM)((0x3Eu << 16) | (1u << 29) | 1u));
+                if (g_realSdlPumpEvents)
+                    g_realSdlPumpEvents();
+            }
+        } else if (ev.type == EV_FACE) {
+            DoFace((uint32_t)ev.a, relFrame);
         }
     }
 }
@@ -970,8 +1647,17 @@ static void AdvanceInputScript() {
 static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentInfo) {
     int32_t r = g_realVkQueuePresentKHR(queue, pPresentInfo);
     if (g_enabled) {
+        g_sawVkPresent = true;
         CheckWorldAnchor();
         StepVirtualAudio();
+        EmitStateTelemetry();
+        if (g_realQuitDelivered && !g_exitSent) {
+            ++g_postQuitPresents;
+            ShimLog("post_quit_present: f=%lld rel=%lld quit_frame=%lld count=%d",
+                    (long long)g_frame,
+                    (long long)(g_worldAnchored ? g_frame - g_worldAnchorFrame : -1),
+                    (long long)g_quitDeliveredFrame, g_postQuitPresents);
+        }
         LONG64 nextFrame = InterlockedIncrement64(&g_frame);
         if (g_worldAnchored && g_exitFrame >= 0 && !g_exitSent) {
             LONG64 rel = nextFrame - g_worldAnchorFrame;
@@ -1156,7 +1842,7 @@ Uint64 Shim_SDL_GetPerformanceCounter(void) {
 
 Uint64 Shim_SDL_GetPerformanceFrequency(void) {
     EnsureRealSdl();
-    if (g_enabled) {
+    if (g_enabled && GetCurrentThreadId() == g_mainTid) {
         return (Uint64)g_realQpf;
     }
     return g_realSdlGetPerfFreq ? g_realSdlGetPerfFreq() : 10000000ULL;
@@ -1166,8 +1852,11 @@ void Shim_SDL_PumpEvents(void) {
     EnsureRealSdl();
     if (g_realSdlPumpEvents)
         g_realSdlPumpEvents();
-    if (g_enabled && GetCurrentThreadId() == g_mainTid)
+    if (g_enabled && GetCurrentThreadId() == g_mainTid) {
         AdvanceInputScript();
+        if (!g_sawVkPresent)
+            EmitStateTelemetry();
+    }
 }
 
 int Shim_SDL_PeepEvents(SDL_Event_Abi* events, int numevents, int action, Uint32 minType, Uint32 maxType) {
@@ -1184,15 +1873,35 @@ int Shim_SDL_PeepEvents(SDL_Event_Abi* events, int numevents, int action, Uint32
     while (outCount < numevents && g_realSdlPeepEvents) {
         SDL_Event_Abi ev;
         int got = g_realSdlPeepEvents(&ev, 1, SDL_GETEVENT, minType, maxType);
-        if (got <= 0)
+        if (got <= 0) {
+            g_allowRealAltF4Pump = false;
             break;
-        if (ev.type == SDL_KEYDOWN_EVENT || ev.type == SDL_KEYUP_EVENT ||
-            ev.type == SDL_MOUSEMOTION_EVENT || ev.type == SDL_MOUSEBUTTONDOWN_EVENT ||
-            ev.type == SDL_MOUSEBUTTONUP_EVENT || ev.type == SDL_MOUSEWHEEL_EVENT) {
+        }
+        if (ev.type == SDL_KEYDOWN_EVENT || ev.type == SDL_KEYUP_EVENT) {
+            if (!g_allowRealAltF4Pump)
+                continue; // ignore real desktop input during deterministic replay
+        } else if (ev.type == SDL_MOUSEMOTION_EVENT || ev.type == SDL_MOUSEBUTTONDOWN_EVENT ||
+                   ev.type == SDL_MOUSEBUTTONUP_EVENT || ev.type == SDL_MOUSEWHEEL_EVENT) {
             continue; // ignore real desktop input during deterministic replay
         }
         if (ev.type == SDL_WINDOWEVENT_ID && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
             continue; // never deactivate window during background QA run
+        }
+        if (g_allowRealAltF4Pump) {
+            if (ev.type == SDL_KEYDOWN_EVENT || ev.type == SDL_KEYUP_EVENT) {
+                ShimLog("alt_f4: real_ev type=0x%X sc=%d", (unsigned)ev.type, (int)ev.key.keysym.scancode);
+            } else if (ev.type == SDL_WINDOWEVENT_ID) {
+                ShimLog("alt_f4: real_ev type=0x%X win_ev=%u", (unsigned)ev.type, (unsigned)ev.window.event);
+            } else {
+                ShimLog("alt_f4: real_ev type=0x%X", (unsigned)ev.type);
+            }
+        }
+        if (ev.type == SDL_QUIT_EVENT && !g_exitSent) {
+            g_realQuitDelivered = true;
+            g_quitDeliveredFrame = g_frame;
+            ShimLog("alt_f4: real SDL_QUIT delivered at f=%lld rel=%lld",
+                    (long long)g_frame,
+                    (long long)(g_worldAnchored ? g_frame - g_worldAnchorFrame : -1));
         }
         events[outCount++] = ev;
     }
@@ -1251,10 +1960,48 @@ Uint32 Shim_SDL_GetWindowFlags(void* window) {
 
 } // extern "C"
 
+// ---- Optional low-4GB VA stress reservation (VIBQA_FORCE_HIGH_VA=1) ----
+static void ReserveLow4GbAddressSpace() {
+    SYSTEM_INFO si = {};
+    GetSystemInfo(&si);
+    uintptr_t gran = si.dwAllocationGranularity ? (uintptr_t)si.dwAllocationGranularity : 0x10000ULL;
+    uintptr_t addr = (uintptr_t)si.lpMinimumApplicationAddress;
+    if (addr < 0x10000ULL)
+        addr = 0x10000ULL;
+    constexpr uintptr_t kFourGb = 0x100000000ULL;
+
+    uint64_t reservedBytes = 0;
+    int regions = 0;
+    MEMORY_BASIC_INFORMATION mbi = {};
+    for (int iter = 0; iter < 4096 && addr < kFourGb; ++iter) {
+        if (VirtualQuery((LPCVOID)addr, &mbi, sizeof(mbi)) == 0)
+            break;
+        uintptr_t regBase = (uintptr_t)mbi.BaseAddress;
+        uintptr_t regEnd = regBase + (uintptr_t)mbi.RegionSize;
+        if (regEnd <= addr)
+            break;
+        if (mbi.State == MEM_FREE) {
+            uintptr_t resStart = (addr + gran - 1) & ~(gran - 1);
+            uintptr_t resEnd = (regEnd < kFourGb ? regEnd : kFourGb) & ~(gran - 1);
+            if (resEnd > resStart) {
+                SIZE_T sz = (SIZE_T)(resEnd - resStart);
+                if (VirtualAlloc((LPVOID)resStart, sz, MEM_RESERVE, PAGE_NOACCESS) != nullptr) {
+                    reservedBytes += (uint64_t)sz;
+                    ++regions;
+                }
+            }
+        }
+        addr = regEnd;
+    }
+    ShimLog("high_va=1 reserved_mb=%.2f regions=%d",
+            (double)reservedBytes / (1024.0 * 1024.0), regions);
+}
+
 // ---- DllMain ----
 static void InitShim() {
     InitializeCriticalSection(&g_logCs);
     InitializeCriticalSection(&g_alCs);
+    InitializeCriticalSection(&g_stateCs);
     EnsureRealSdl();
 
     char en[16] = {};
@@ -1284,6 +2031,32 @@ static void InitShim() {
         g_retailWorldOffset = _strtoi64(offBuf, nullptr, 10);
     }
 
+    g_fileTimeWorldFrame = -1;
+    char ftWorldBuf[32] = {};
+    bool hasFtWorld = false;
+    if (GetEnvironmentVariableA("VIBQA_FILETIME_WORLD_FRAME", ftWorldBuf, sizeof(ftWorldBuf)) > 0 && ftWorldBuf[0]) {
+        char* endPtr = nullptr;
+        LONG64 parsedFtWorld = _strtoi64(ftWorldBuf, &endPtr, 10);
+        if (endPtr != ftWorldBuf && parsedFtWorld >= 0) {
+            g_fileTimeWorldFrame = parsedFtWorld;
+            hasFtWorld = true;
+        }
+    }
+
+    if (hasFtWorld) {
+        g_fileTimeFrameOffset = (g_fileTimeWorldFrame > 113) ? (g_fileTimeWorldFrame - 113LL) : 0LL;
+    } else {
+        g_fileTimeFrameOffset = (g_retailWorldOffset > 95 && !g_bootAnchor) ? (g_retailWorldOffset - 95LL) : 0LL;
+    }
+    char ftOffBuf[32] = {};
+    if (GetEnvironmentVariableA("VIBQA_FILETIME_FRAME_OFFSET", ftOffBuf, sizeof(ftOffBuf)) > 0 && ftOffBuf[0]) {
+        char* endPtr = nullptr;
+        LONG64 parsedFtOff = _strtoi64(ftOffBuf, &endPtr, 10);
+        if (endPtr != ftOffBuf) {
+            g_fileTimeFrameOffset = parsedFtOff;
+        }
+    }
+
     char exitBuf[32] = {};
     if (GetEnvironmentVariableA("VIBQA_EXIT_FRAME", exitBuf, sizeof(exitBuf)) > 0) {
         g_exitFrame = _strtoi64(exitBuf, nullptr, 10);
@@ -1297,15 +2070,15 @@ static void InitShim() {
         }
     }
 
-    LARGE_INTEGER freq = {}, now = {};
+    LARGE_INTEGER freq = {};
     QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&now);
     g_realQpf = freq.QuadPart > 0 ? freq.QuadPart : 10000000LL;
-    g_baseQpc = now.QuadPart;
-    g_baseTick = GetTickCount64();
+    g_baseQpc = 100LL * g_realQpf;
+    g_baseTick = 100000ULL;
 
     // Patch only Oblivion64.exe's IAT for main-thread virtual clock & deterministic system time
     bool okQpc = PatchExeIat("KERNEL32.dll", "QueryPerformanceCounter", (void*)HkQPC, (void**)&g_realQPC);
+    bool okQpf = PatchExeIat("KERNEL32.dll", "QueryPerformanceFrequency", (void*)HkQPF, (void**)&g_realQPF);
     bool okGtc = PatchExeIat("KERNEL32.dll", "GetTickCount", (void*)HkGetTickCount, (void**)&g_realGetTickCount);
     bool okGtc64 = PatchExeIat("KERNEL32.dll", "GetTickCount64", (void*)HkGetTickCount64, (void**)&g_realGetTickCount64);
     bool okFt  = PatchExeIat("KERNEL32.dll", "GetSystemTimeAsFileTime", (void*)HkGetSystemTimeAsFileTime, (void**)&g_realGetSysTimeFT);
@@ -1313,6 +2086,7 @@ static void InitShim() {
     bool okLt  = PatchExeIat("KERNEL32.dll", "GetLocalTime", (void*)HkGetLocalTime, (void**)&g_realGetLocalTime);
     bool okGpa = PatchExeIat("KERNEL32.dll", "GetProcAddress", (void*)HkGetProcAddress, (void**)&g_realGetProcAddress);
     if (!g_realQPC) g_realQPC = QueryPerformanceCounter;
+    if (!g_realQPF) g_realQPF = QueryPerformanceFrequency;
     if (!g_realGetTickCount) g_realGetTickCount = GetTickCount;
     if (!g_realGetTickCount64) g_realGetTickCount64 = GetTickCount64;
     if (!g_realGetSysTimeFT) g_realGetSysTimeFT = GetSystemTimeAsFileTime;
@@ -1331,10 +2105,18 @@ static void InitShim() {
     alHooks += PatchExeDelayIat("OpenAL32.dll", "alSourcePause",    (void*)HkAlSourcePause)    ? 1 : 0;
     alHooks += PatchExeDelayIat("OpenAL32.dll", "alGetSourcei",     (void*)HkAlGetSourcei)     ? 1 : 0;
 
-    ShimLog("init: enabled=1 fps=%lld mainTid=%lu qpf=%lld baseQpc=%lld iat(QPC=%d GTC=%d GTC64=%d FT=%d ST=%d LT=%d GPA=%d) openal=%d/8",
+    ShimLog("init: enabled=1 fps=%lld mainTid=%lu qpf=%lld baseQpc=%lld baseTick=%llu ft_world=%lld ft_offset=%lld iat(QPC=%d QPF=%d GTC=%d GTC64=%d FT=%d ST=%d LT=%d GPA=%d) openal=%d/8",
             (long long)g_virtualFps, (unsigned long)g_mainTid, (long long)g_realQpf, (long long)g_baseQpc,
-            (int)okQpc, (int)okGtc, (int)okGtc64, (int)okFt, (int)okSt, (int)okLt, (int)okGpa, alHooks);
+            (unsigned long long)g_baseTick, (long long)g_fileTimeWorldFrame, (long long)g_fileTimeFrameOffset,
+            (int)okQpc, (int)okQpf, (int)okGtc, (int)okGtc64, (int)okFt, (int)okSt, (int)okLt, (int)okGpa, alHooks);
 
+    char highVaBuf[16] = {};
+    if (GetEnvironmentVariableA("VIBQA_FORCE_HIGH_VA", highVaBuf, sizeof(highVaBuf)) > 0 &&
+        strcmp(highVaBuf, "1") == 0) {
+        ReserveLow4GbAddressSpace();
+    }
+
+    InitStateTelemetry();
     LoadInputScript();
 }
 
@@ -1345,13 +2127,17 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
         InitShim();
     } else if (reason == DLL_PROCESS_DETACH) {
         if (g_enabled) {
-            ShimLog("exit: final_frame=%lld anchored=%d anchor_frame=%lld events_delivered=%d/%d",
+            ShimLog("exit: final_frame=%lld anchored=%d anchor_frame=%lld events_delivered=%d/%d post_quit_presents=%d",
                     (long long)g_frame, (int)g_worldAnchored, (long long)g_worldAnchorFrame,
-                    g_evCursor, g_numEvents);
+                    g_evCursor, g_numEvents, g_postQuitPresents);
         }
         if (g_logFile != INVALID_HANDLE_VALUE) {
             CloseHandle(g_logFile);
             g_logFile = INVALID_HANDLE_VALUE;
+        }
+        if (g_stateFile != INVALID_HANDLE_VALUE) {
+            CloseHandle(g_stateFile);
+            g_stateFile = INVALID_HANDLE_VALUE;
         }
         if (g_events) {
             free(g_events);

@@ -3,48 +3,79 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>viblivion-qa — Differential QA Dashboard</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230ea5e9'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='15' fill='%2304101d'%3EVQ%3C/text%3E%3C/svg%3E">
+  <title>viblivion-qa</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2338bdf8'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='14' fill='%230a0e17'%3EVQ%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand-group">
+  <div class="app-shell" id="app-shell">
+    <aside class="app-nav" aria-label="Primary">
+      <div class="nav-brand">
         <span class="brand-mark">VQ</span>
-        <div>
+        <div class="brand-text">
           <div class="brand-title">viblivion-qa</div>
-          <div class="brand-sub">Retail 32-bit vs 64-bit Vulkan Oracle</div>
+          <div class="brand-sub">Retail 32-bit ↔ viblivion 64-bit</div>
         </div>
       </div>
 
-      <nav id="nav" class="nav-tabs" aria-label="Primary">
-        <a href="#overview" data-tab="overview">Overview</a>
-        <a href="#compare" data-tab="compare">Compare</a>
-        <a href="#scenarios" data-tab="scenarios">Scenarios</a>
-        <a href="#ledger" data-tab="ledger">Findings <span id="nav-badge-ledger" class="nav-count hidden"></span></a>
-        <a href="#live" data-tab="live">Run &amp; Queue <span id="nav-badge-live" class="nav-count hidden"></span></a>
-        <a href="#builds" data-tab="builds">Builds</a>
-        <a href="#doctor" data-tab="doctor">System</a>
+      <nav id="nav" class="nav-list">
+        <a href="#overview" data-tab="overview" title="Board">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="6" height="6" rx="1.5"/><rect x="11.5" y="2.5" width="6" height="6" rx="1.5"/><rect x="2.5" y="11.5" width="6" height="6" rx="1.5"/><rect x="11.5" y="11.5" width="6" height="6" rx="1.5"/></svg>
+          <span class="nav-label">Board</span>
+        </a>
+        <a href="#runs" data-tab="runs" title="Runs">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="1.8"/><path d="M6.5 4v12M13.5 4v12M2.5 8h4M2.5 12h4M13.5 8h4M13.5 12h4"/></svg>
+          <span class="nav-label">Runs</span>
+        </a>
+        <a href="#compare" data-tab="compare" title="Compare">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="7" height="12" rx="1.5"/><rect x="11" y="4" width="7" height="12" rx="1.5"/></svg>
+          <span class="nav-label">Compare</span>
+        </a>
+        <a href="#live" data-tab="live" title="Queue">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h9M3 10h9M3 14.5h6"/><path d="M14 9.5l4 2.5-4 2.5z"/></svg>
+          <span class="nav-label">Queue</span>
+          <span id="nav-badge-live" class="nav-count hidden"></span>
+        </a>
+        <a href="#scenarios" data-tab="scenarios" title="Scenarios">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h7l3 3v11H5z"/><path d="M8 9h4M8 12h4"/></svg>
+          <span class="nav-label">Scenarios</span>
+        </a>
+
+        <div class="nav-section">More</div>
+        <a href="#ledger" data-tab="ledger" title="Annotations" class="is-secondary">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v9H9l-4 3v-3H4z"/></svg>
+          <span class="nav-label">Annotations</span>
+        </a>
+        <a href="#builds" data-tab="builds" title="Builds" class="is-secondary">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l6.5 3.5v8L10 17.5 3.5 14V6z"/><path d="M3.5 6L10 9.5 16.5 6M10 9.5v8"/></svg>
+          <span class="nav-label">Builds</span>
+        </a>
+        <a href="#doctor" data-tab="doctor" title="System" class="is-secondary">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10h3.5l2-5 4 10 2-5h3.5"/></svg>
+          <span class="nav-label">System</span>
+        </a>
       </nav>
 
-      <div class="topbar-status">
-        <span id="worker-pill" class="sse-pill" title="Background test worker status (checks live heartbeats)">
-          <span class="dot"></span>
-          <span class="worker-label">Worker: Checking</span>
-        </span>
-        <span id="sse-pill" class="sse-pill" title="Live SSE connection status">
-          <span class="dot"></span>
-          <span class="sse-label">Connecting</span>
-        </span>
-        <button id="help-btn" class="btn btn-ghost btn-sm" title="Keyboard shortcuts">? Shortcuts</button>
+      <div class="nav-foot">
+        <div id="worker-pill" class="status-line" title="Background worker (live heartbeat)">
+          <span class="dot"></span><span class="worker-label">Worker: checking</span>
+        </div>
+        <div id="sse-pill" class="status-line" title="Live event stream">
+          <span class="dot"></span><span class="sse-label">Connecting</span>
+        </div>
+        <div class="nav-foot-actions">
+          <button id="help-btn" class="icon-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+          <button id="nav-collapse" class="icon-btn" title="Collapse sidebar" aria-label="Collapse sidebar">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>
+          </button>
+        </div>
       </div>
-    </div>
-  </header>
+    </aside>
 
-  <main id="app" class="main-shell">
-    <div class="empty-state">Loading viblivion-qa dashboard...</div>
-  </main>
+    <main id="app" class="app-main">
+      <div class="page-loading"><div class="spinner"></div></div>
+    </main>
+  </div>
 
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
   <div id="modal-root" class="modal-backdrop hidden" role="dialog" aria-modal="true"></div>
