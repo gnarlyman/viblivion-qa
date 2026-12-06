@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import threading
@@ -21,6 +22,17 @@ from vibqa.sandbox import (
     filter_retail_ini_overrides,
     normalize_ini_overrides,
 )
+
+
+def _retail_timeout_for_scenario(sc_row: dict[str, Any]) -> int:
+    """Compute bounded Retail capture timeout with occlusion-window headroom."""
+    exit_f = int(sc_row.get("exit_frame") or 1800)
+    raw_shots = sc_row.get("shot_frames")
+    if isinstance(raw_shots, list):
+        shots_n = len(raw_shots)
+    else:
+        shots_n = len(json.loads(str(sc_row.get("shot_frames_json") or "[]")))
+    return max(240, int(exit_f * 0.12) + shots_n * 30 + 120)
 
 
 def execute_job(
@@ -56,8 +68,7 @@ def execute_job(
     elif kind == "retail_capture":
         scenario = str(payload["scenario"])
         sc_row = db.get_scenario(scenario) or {}
-        exit_f = int(sc_row.get("exit_frame") or 1800)
-        timeout_s = int(payload.get("timeout_s") or max(240, int(exit_f * 0.12) + 120))
+        timeout_s = int(payload.get("timeout_s") or _retail_timeout_for_scenario(sc_row))
         ini_overrides = filter_retail_ini_overrides(normalize_ini_overrides(payload.get("ini_overrides")))
         _set_phase("Retail Golden")
         run_retail_capture(
@@ -139,7 +150,7 @@ def execute_job(
         width = int(payload.get("width", 640))
         height = int(payload.get("height", 480))
         retail_timeout = int(
-            payload.get("retail_timeout_s") or max(240, int(exit_f * 0.12) + 120)
+            payload.get("retail_timeout_s") or _retail_timeout_for_scenario(sc_row)
         )
         vib_timeout = int(
             payload.get("vib_timeout_s") or max(180, int(exit_f * 0.04) + 120)

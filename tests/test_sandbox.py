@@ -77,8 +77,9 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
     assert get_ini_key(explicit_lines, "BlurShader", "bUseBlurShader") == "1"
 
     fp = compute_retail_oracle_fingerprint(DEFAULT_REPO_ROOT / "sandbox_config")
-    assert fp["version"] == 5
+    assert fp["version"] == 6
     assert fp["render_offscreen_triggers"] == 1
+    assert fp["render_occlusion_window"] == 18
     assert fp["ffdup"] == 0
     assert fp["state_every"] == 1
     assert fp["multithreaded_facegen"] == 1

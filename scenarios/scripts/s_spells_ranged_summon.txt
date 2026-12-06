@@ -65,8 +65,11 @@
 1518 text player.placeatme 0009db09 1 280 0
 1629 key_down 0x1C
 1633 key_up 0x1C
-1647 key_down 0x29
-1651 key_up 0x29
+1643 text tcai
+1656 key_down 0x1C
+1660 key_up 0x1C
+1668 key_down 0x29
+1672 key_up 0x29
 1731 key_down 0x29
 1735 key_up 0x29
 1755 text player.addspell 000A97E0

@@ -201,9 +201,19 @@
 4527 text coc WarehouseAI
 4584 key_down 0x1C
 4588 key_up 0x1C
+4725 key_down 0x29
+4729 key_up 0x29
+4745 text prid 000281b2
+4777 key_down 0x1C
+4780 key_up 0x1C
+4788 text SetRestrained 1
+4825 key_down 0x1C
+4828 key_up 0x1C
+4838 key_down 0x29
+4842 key_up 0x29
 4974 key_down 0x29
 4978 key_up 0x29
-5002 text player.moveto 000281b2
+5002 text player.moveto 000281b2 0 -55 0
 5080 key_down 0x1C
 5084 key_up 0x1C
 5150 face 000281b2
@@ -214,7 +224,7 @@
 5305 mouse_move -400 400
 5308 mouse_move -400 400
 5311 mouse_move -400 400
-5317 mouse_move 146 -36
+5317 mouse_move 108 -36
 5327 mouse_button 0 down
 5331 mouse_button 0 up
 5377 mouse_move -400 400
@@ -256,7 +266,7 @@
 5794 mouse_move -400 400
 5797 mouse_move -400 400
 5800 mouse_move -400 400
-5806 mouse_move 221 -36
+5806 mouse_move 183 -36
 5816 mouse_button 0 down
 5820 mouse_button 0 up
 5861 mouse_move -400 400
@@ -274,7 +284,7 @@
 6055 mouse_move -400 400
 6058 mouse_move -400 400
 6061 mouse_move -400 400
-6067 mouse_move 258 -36
+6067 mouse_move 221 -36
 6077 mouse_button 0 down
 6081 mouse_button 0 up
 6122 mouse_move -400 400
@@ -292,7 +302,7 @@
 6311 mouse_move -400 400
 6314 mouse_move -400 400
 6317 mouse_move -400 400
-6323 mouse_move 296 -36
+6323 mouse_move 258 -36
 6333 mouse_button 0 down
 6337 mouse_button 0 up
 6403 key_down 0x0F

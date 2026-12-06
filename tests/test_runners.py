@@ -576,11 +576,20 @@ def test_shim_script_extraction_and_overrides() -> None:
     assert "save qa_start" in la_dict["General:sHarnessConsole"]
     assert "save qa_end" in la_dict["General:sHarnessConsole"]
 
-    # 2. s_spell_cast in shim mode: 0x13 key stays in shim script, console blocks excluded from shim script
+    # 2. s_spell_cast in shim mode: real Console typing stays in shim script;
+    #    sHarnessConsole keeps only Heading/save/stats
     sp_txt = (scripts_dir / "s_spell_cast.txt").read_text(encoding="utf-8")
-    sp_shim = extract_shim_script_from_retail_script(sp_txt, world_anchor_frame=742)
+    sp_shim = extract_shim_script_from_retail_script(
+        sp_txt, world_anchor_frame=742, scenario_name="s_spell_cast"
+    )
     sp_lines = [ln for ln in sp_shim.splitlines() if ln and not ln.startswith("#")]
-    assert sp_lines == ["28 key_down 0x13", "32 key_up 0x13"]
+    assert any("key_down 0x29" in ln for ln in sp_lines)
+    assert any("text player.addspell 000a97a7" in ln for ln in sp_lines)
+    assert any("key_down 0x1c" in ln.lower() for ln in sp_lines)
+    assert sp_lines[-2:] == ["28 key_down 0x13", "32 key_up 0x13"] or any(
+        "key_down 0x13" in ln for ln in sp_lines
+    )
+    assert any("key_up 0x13" in ln for ln in sp_lines)
 
     sp_ov, _ = build_tier0_harness_overrides(
         idx["s_spell_cast"],
@@ -590,8 +599,58 @@ def test_shim_script_extraction_and_overrides() -> None:
     )
     sp_dict = {f"{s}:{k}": v for s, k, v in sp_ov}
     assert "General:sHarnessPadScript" not in sp_dict
-    assert "player.addspell 000a97a7" in sp_dict["General:sHarnessConsole"]
+    assert "player.addspell 000a97a7" not in sp_dict.get("General:sHarnessConsole", "")
+    assert "CloseMenus" not in sp_dict.get("General:sHarnessConsole", "")
     assert "save qa_end" in sp_dict["General:sHarnessConsole"]
+    assert "LogPlayerStats" in sp_dict["General:sHarnessConsole"]
+
+    # Tier-0 fallback (without --shim) still drives console commands via sHarnessConsole
+    sp_t0_ov, _ = build_tier0_harness_overrides(
+        idx["s_spell_cast"],
+        script_text=sp_txt,
+        save_checkpoints=resolve_save_checkpoints(idx["s_spell_cast"], config_path=cp_cfg_path),
+        harness_mode="tier0",
+    )
+    sp_t0_dict = {f"{s}:{k}": v for s, k, v in sp_t0_ov}
+    assert "player.addspell 000a97a7" in sp_t0_dict["General:sHarnessConsole"]
+
+    # 3. H-01/H-07: redundant trailing 0x29 after auto-closing coc/coe/cow/player.moveto is stripped
+    autoclose_sample = (
+        "810 key_down 0x29\n"
+        "814 key_up 0x29\n"
+        "829 text coc WeyeExterior\n"
+        "870 key_down 0x1C\n"
+        "874 key_up 0x1C\n"
+        "900 key_down 0x29\n"
+        "904 key_up 0x29\n"
+        "950 key_down 0x29\n"
+        "954 key_up 0x29\n"
+        "970 text tgm\n"
+        "990 key_down 0x1C\n"
+        "994 key_up 0x1C\n"
+        "1010 key_down 0x29\n"
+        "1014 key_up 0x29\n"
+    )
+    ac_lines = [
+        ln
+        for ln in extract_shim_script_from_retail_script(
+            autoclose_sample, world_anchor_frame=750
+        ).splitlines()
+        if ln and not ln.startswith("#")
+    ]
+    assert "60 key_down 0x29" in ac_lines
+    assert "150 key_down 0x29" not in ac_lines
+    assert "154 key_up 0x29" not in ac_lines
+    assert "200 key_down 0x29" in ac_lines
+    assert "260 key_down 0x29" in ac_lines
+
+    # 4. H-03: s_menus_tour frame 3657 ControlsMenu Return click targets Page 1 button (530, 405) -> 530 -75
+    mt_txt = (scripts_dir / "s_menus_tour.txt").read_text(encoding="utf-8")
+    mt_lines = extract_shim_script_from_retail_script(
+        mt_txt, world_anchor_frame=750, scenario_name="s_menus_tour"
+    ).splitlines()
+    assert any(ln.endswith("mouse_move 530 -75") for ln in mt_lines)
+    assert not any("416 -120" in ln for ln in mt_lines)
 
 
 def test_shim_script_extraction_all_scenarios() -> None:
@@ -608,20 +667,18 @@ def test_shim_script_extraction_all_scenarios() -> None:
         assert script_p.is_file(), f"Missing script {script_p}"
         txt = script_p.read_text(encoding="utf-8", errors="replace")
         shim_txt = extract_shim_script_from_retail_script(
-            txt, world_anchor_frame=int(entry.get("world_anchor_frame") or 750)
+            txt,
+            world_anchor_frame=int(entry.get("world_anchor_frame") or 750),
+            scenario_name=name,
         )
         lines = [ln for ln in shim_txt.splitlines() if ln and not ln.startswith("#")]
         for ln in lines:
-            assert "0x29" not in ln.lower(), f"Leaked console key 0x29 in {name}: {ln}"
-            assert "0x1c" not in ln.lower(), f"Leaked console enter 0x1c in {name}: {ln}"
             assert " face " not in f" {ln} ", f"Leaked face op in {name}: {ln}"
-            if " text " in f" {ln} ":
-                assert any(
-                    tok in ln for tok in ("SigilBlade", "ToxicVial", "SparkBlade")
-                ), f"Unexpected console text in {name}: {ln}"
         parsed = extract_tier0_actions_from_retail_script(txt)
         con_cmds = [cmd for _, cmd in parsed["console_commands"]]
         assert not any(c in ("SigilBlade", "ToxicVial", "SparkBlade") for c in con_cmds)
+        if con_cmds:
+            assert any(" text " in f" {ln} " for ln in lines), f"Missing console typing in {name}"
 
     ct_lines = [
         ln
@@ -650,21 +707,27 @@ def test_shim_script_extraction_all_scenarios() -> None:
         for ln in extract_shim_script_from_retail_script(
             (scripts_dir / "s_dialogue_barter.txt").read_text(encoding="utf-8"),
             world_anchor_frame=742,
+            scenario_name="s_dialogue_barter",
         ).splitlines()
         if ln and not ln.startswith("#")
     ]
     assert any("key_down 0x39" in ln for ln in db_lines)
     assert any("mouse_button 0 down" in ln for ln in db_lines)
+    assert any("text coc ICMarketDistrictThreeBrothersTradeGoods" in ln for ln in db_lines)
+    # Redundant post-coc closing 0x29 at 1369/1373 (rel 627/631) is omitted
+    assert not any(ln in ("627 key_down 0x29", "631 key_up 0x29") for ln in db_lines)
 
     qs_lines = [
         ln
         for ln in extract_shim_script_from_retail_script(
             (scripts_dir / "s_quest_stages.txt").read_text(encoding="utf-8"),
             world_anchor_frame=742,
+            scenario_name="s_quest_stages",
         ).splitlines()
         if ln and not ln.startswith("#")
     ]
-    assert qs_lines == []
+    assert any("text startquest " in ln for ln in qs_lines)
+    assert any("mouse_button 0 down" in ln for ln in qs_lines)
 
     bt_txt = (scripts_dir / "s_broadphase_transition_crash.txt").read_text(encoding="utf-8")
     bt_cmds = [cmd for _, cmd in extract_tier0_actions_from_retail_script(bt_txt)["console_commands"]]
@@ -1018,5 +1081,6 @@ def test_build_retail_input_with_saves_clears_fade_lock_and_wave3_script_closes_
     # Tab (0x0F) must close MapMenu after the final 8987 mouse release and before 9243 console cmd
     lines = [ln.strip() for ln in shim_txt.splitlines() if ln.strip() and not ln.startswith("#")]
     close_idx = next(i for i, ln in enumerate(lines) if "key_down 0x0F" in ln and int(ln.split()[0]) > 7500)
-    assert close_idx == len(lines) - 2
-    assert "key_up 0x0F" in lines[-1]
+    assert "mouse_button 0 up" in lines[close_idx - 1]
+    assert "key_up 0x0F" in lines[close_idx + 1]
+    assert "text player.setcrimegold 0" in "\n".join(lines[close_idx + 2 :])

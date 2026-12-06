@@ -270,3 +270,105 @@ def test_orchestrator_end_to_end_always_persists_all_tracks_and_hard_gates(tmp_p
     assert len(cmps) == 1
     assert cmps[0]["headline_pct"] == 100.0
     assert cmps[0]["save_count"] == 1
+
+
+def test_audio_expected_optional_voice_probe_vs_real_loadfail(tmp_path: Path) -> None:
+    import json
+
+    # 1. s_render_debug_cmds: PlaySound3D 0017D406 + SpeakSound UIMenuOK -> 2 expected probes, 100% pass
+    rd_dir = tmp_path / "render_debug"
+    rd_dir.mkdir()
+    (rd_dir / "shim.log").write_text("script: text f=5511 PlaySound3D 0017D406\n", encoding="utf-8")
+    rd_hlog = rd_dir / "Harness.log"
+    rd_hlog.write_text(
+        "1.0 in world\n"
+        "13.1 con: The NPC will speak the sound now.\n"
+        "18.0 audio created 59 loadfail 2 played 101 playfail 0 voices 1 music 2 musicfail 0 backenderr 0\n",
+        encoding="utf-8",
+    )
+    au_rd = parse_harness_audio_and_stats(rd_hlog)
+    assert au_rd["error_count"] == 0
+    assert au_rd["raw_error_count"] == 2
+    assert au_rd["expected_loadfail"] == 2
+    assert au_rd["unexpected_loadfail"] == 0
+    assert au_rd["match_pct"] == 100.0
+    lf_chk = next(c for c in au_rd["checks"] if c["name"] == "audio.loadfail")
+    assert lf_chk["passed"] is True
+    assert lf_chk["raw_value"] == 2
+    assert lf_chk["expected_optional"] == 2
+
+    # Extra loadfail beyond the 2 documented probes MUST fail hard gate
+    rd_hlog.write_text(
+        "1.0 in world\n"
+        "13.1 con: The NPC will speak the sound now.\n"
+        "18.0 audio created 59 loadfail 3 played 101 playfail 0 voices 1 music 2 musicfail 0 backenderr 0\n",
+        encoding="utf-8",
+    )
+    au_rd_bad = parse_harness_audio_and_stats(rd_hlog)
+    assert au_rd_bad["expected_loadfail"] == 2
+    assert au_rd_bad["unexpected_loadfail"] == 1
+    assert au_rd_bad["error_count"] == 1
+    assert au_rd_bad["match_pct"] == 75.0
+
+    # 2. s_wave2_services_progression_ui: TestDenyiir 0x000281A3 / 000281b2 missing BSA voice -> 1 expected
+    w2_dir = tmp_path / "wave2"
+    w2_dir.mkdir()
+    (w2_dir / "manifest.json").write_text(
+        json.dumps({"scenario_name": "s_wave2_services_progression_ui"}), encoding="utf-8"
+    )
+    w2_hlog = w2_dir / "Harness.log"
+    w2_hlog.write_text(
+        "1.0 in world\n"
+        "80.0 audio created 120 loadfail 1 played 124 playfail 0 voices 6 music 3 musicfail 0 backenderr 0\n",
+        encoding="utf-8",
+    )
+    au_w2 = parse_harness_audio_and_stats(w2_hlog)
+    assert au_w2["error_count"] == 0
+    assert au_w2["expected_loadfail"] == 1
+    assert au_w2["unexpected_loadfail"] == 0
+    assert au_w2["match_pct"] == 100.0
+
+    # 3. Broken BSA/sandbox (created=0) MUST NOT excuse loadfail even on s_render_debug_cmds
+    broken_dir = tmp_path / "broken_bsa"
+    broken_dir.mkdir()
+    (broken_dir / "manifest.json").write_text(
+        json.dumps({"scenario_name": "s_render_debug_cmds"}), encoding="utf-8"
+    )
+    broken_hlog = broken_dir / "Harness.log"
+    broken_hlog.write_text(
+        "1.0 in world\n"
+        "10.0 audio created 0 loadfail 46 played 0 playfail 0 voices 0 music 2 musicfail 0 backenderr 0\n",
+        encoding="utf-8",
+    )
+    au_broken = parse_harness_audio_and_stats(broken_hlog)
+    assert au_broken["expected_loadfail"] == 0
+    assert au_broken["unexpected_loadfail"] == 46
+    assert au_broken["error_count"] == 46
+    assert au_broken["match_pct"] == 75.0
+
+    # 4. Strict gates (playfail, musicfail, backenderr) remain strict 0 hard gates
+    w2_hlog.write_text(
+        "1.0 in world\n"
+        "80.0 audio created 120 loadfail 1 played 124 playfail 1 voices 6 music 3 musicfail 1 backenderr 1\n",
+        encoding="utf-8",
+    )
+    au_strict = parse_harness_audio_and_stats(w2_hlog)
+    assert au_strict["expected_loadfail"] == 1
+    assert au_strict["unexpected_loadfail"] == 0
+    assert au_strict["error_count"] == 3
+    assert au_strict["match_pct"] == 25.0
+    for strict_name in ("audio.playfail", "audio.musicfail", "audio.backenderr"):
+        assert next(c for c in au_strict["checks"] if c["name"] == strict_name)["passed"] is False
+
+    # 5. Unexplained loadfail on a normal scenario MUST fail hard gate
+    plain_hlog = tmp_path / "plain.Harness.log"
+    plain_hlog.write_text(
+        "1.0 in world\n"
+        "10.0 audio created 50 loadfail 1 played 50 playfail 0 voices 2 music 1 musicfail 0 backenderr 0\n",
+        encoding="utf-8",
+    )
+    au_plain = parse_harness_audio_and_stats(plain_hlog)
+    assert au_plain["expected_loadfail"] == 0
+    assert au_plain["unexpected_loadfail"] == 1
+    assert au_plain["error_count"] == 1
+    assert au_plain["match_pct"] == 75.0

@@ -396,17 +396,23 @@ static void TextCharToDik(char c, int* dik, int* shift) {
         case '=':  *dik = 0x0D; break;
         case '+':  *dik = 0x0D; *shift = 1; break;
         case '[':  *dik = 0x1A; break;
+        case '{':  *dik = 0x1A; *shift = 1; break;
         case ']':  *dik = 0x1B; break;
+        case '}':  *dik = 0x1B; *shift = 1; break;
         case ';':  *dik = 0x27; break;
         case ':':  *dik = 0x27; *shift = 1; break;
         case '\'': *dik = 0x28; break;
         case '"':  *dik = 0x28; *shift = 1; break;
         case ',':  *dik = 0x33; break;
+        case '<':  *dik = 0x33; *shift = 1; break;
         case '.':  *dik = 0x34; break;
+        case '>':  *dik = 0x34; *shift = 1; break;
         case '/':  *dik = 0x35; break;
         case '?':  *dik = 0x35; *shift = 1; break;
         case '\\': *dik = 0x2B; break;
+        case '|':  *dik = 0x2B; *shift = 1; break;
         case '`':  *dik = 0x29; break;
+        case '~':  *dik = 0x29; *shift = 1; break;
     }
 }
 
@@ -460,6 +466,7 @@ static void LoadInputScript() {
             size_t len = strlen(p);
             while (len > 0 && (p[len - 1] == '\n' || p[len - 1] == '\r'))
                 p[--len] = '\0';
+            ShimLog("script: text f=%lld %s", (long long)adj, p);
             LONG64 at = adj;
             for (size_t i = 0; i < len; ++i) {
                 int dik = 0, sh = 0;

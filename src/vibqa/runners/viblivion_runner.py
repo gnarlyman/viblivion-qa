@@ -279,6 +279,81 @@ def _find_console_block_indices(
     return console_indices, intervals
 
 
+_AUTOCLOSE_CONSOLE_PREFIXES = (
+    "coc ",
+    "centeroncell ",
+    "coe ",
+    "centeronexterior ",
+    "cow ",
+    "centeronworld ",
+    "player.moveto ",
+    "00000014.moveto ",
+)
+
+
+def _is_autoclose_console_command(cmd_arg: str) -> bool:
+    """Return True iff executing `cmd_arg` auto-closes MenuConsole in Oblivion."""
+    low = cmd_arg.strip().lower()
+    return any(low.startswith(prefix) for prefix in _AUTOCLOSE_CONSOLE_PREFIXES)
+
+
+def _find_redundant_autoclose_tilde_indices(
+    events: list[tuple[int, str, str]],
+) -> set[int]:
+    """Return indices of trailing 0x29 close events after auto-closing teleports.
+
+    `coc`/`coe`/`cow`/`player.moveto` close `MenuConsole` automatically when
+    executed. Retail scripts recorded with `LoadingMenu` active often include a
+    trailing `0x29` press ~25-45 frames later that Retail swallowed during load;
+    with `Oblivion64` finishing loads in 1-2 frames, replaying that trailing
+    `0x29` in `--shim` mode would accidentally re-open the Console.
+    """
+    n = len(events)
+    redundant: set[int] = set()
+    i = 0
+    while i < n:
+        _fr, op, arg = events[i]
+        if op == "key_down" and arg.lower() == "0x29":
+            after_open = i + 1
+            if (
+                after_open < n
+                and events[after_open][1] == "key_up"
+                and events[after_open][2].lower() == "0x29"
+            ):
+                after_open += 1
+            k = after_open
+            if k < n and events[k][1] == "text":
+                last_cmd = ""
+                while k < n:
+                    _k_fr, k_op, k_arg = events[k]
+                    if k_op == "text":
+                        last_cmd = k_arg
+                        k += 1
+                    elif k_op in ("key_down", "key_up") and k_arg.lower() == "0x1c":
+                        k += 1
+                    else:
+                        break
+                if k < n and events[k][1] == "key_down" and events[k][2].lower() == "0x29":
+                    after_close = k + 1
+                    if (
+                        after_close < n
+                        and events[after_close][1] == "key_up"
+                        and events[after_close][2].lower() == "0x29"
+                    ):
+                        after_close += 1
+                    if (
+                        (after_close >= n or events[after_close][1] != "text")
+                        and _is_autoclose_console_command(last_cmd)
+                    ):
+                        for idx in range(k, after_close):
+                            redundant.add(idx)
+                        k = after_close
+                i = k
+                continue
+        i += 1
+    return redundant
+
+
 def extract_shim_script_from_retail_script(
     script_text: str,
     *,
@@ -286,41 +361,43 @@ def extract_shim_script_from_retail_script(
     retail_state_samples: list[StateSample] | None = None,
     retail_save_frames: dict[str, int] | None = None,
     shim_fps: int = 60,
+    scenario_name: str | None = None,
 ) -> str:
-    """Extract post-world raw gameplay input from a Retail script, mapped to 0-based shim frames.
+    """Extract post-world raw gameplay & console input from a Retail script, mapped to 0-based shim frames.
 
-    Excludes pre-world main-menu clicks (handled by sHarnessLoadSave) and console typing
-    blocks (handled by sHarnessConsole without pausing the world), while keeping all raw
-    mouse_move, mouse_button, non-console UI text, and gameplay key_down/key_up events.
+    Excludes pre-world main-menu clicks (handled by sHarnessLoadSave), harness-only
+    `face` meta-commands (handled by `Heading` in `sHarnessConsole`), and redundant
+    trailing `0x29` closes after auto-closing teleports (`coc`/`coe`/`cow`/`player.moveto`),
+    while keeping all console typing (`0x29`/`text`/`0x1C`), popup-dismiss clicks,
+    non-console UI text, and gameplay key/mouse events so `MenuConsole` executes
+    blocks paused and preserves `prid` / `pPickRef`.
     """
     raw_events = _parse_raw_script_events(script_text, min_frame=701)
-    console_indices, console_intervals = _find_console_block_indices(raw_events)
+    redundant_tildes = _find_redundant_autoclose_tilde_indices(raw_events)
 
     shim_ws: int | None = None
     shim_at: Callable[[int], int] | None = None
     if retail_state_samples:
         shim_ws, shim_at = build_shim_frame_lookup(
             retail_state_samples,
-            console_intervals=console_intervals,
+            console_intervals=None,
             save_frames=retail_save_frames,
         )
     anchor = shim_ws if shim_ws is not None else int(world_anchor_frame)
     min_world_frame = max(701, anchor)
 
-    parsed_tier0 = extract_tier0_actions_from_retail_script(script_text)
-    dismiss_frames = [int(df) for df in parsed_tier0["popup_dismiss_frames"]]
     fps_val = max(1, int(shim_fps))
+    rewrite_controls_return = scenario_name in (None, "s_menus_tour")
 
     out_lines = ["# Auto-generated 0-based in-world shim input script"]
     for idx, (fr, op, arg) in enumerate(raw_events):
-        if fr < min_world_frame or idx in console_indices:
+        if fr < min_world_frame or idx in redundant_tildes:
             continue
         if op == "face":
             continue
-        if op in ("mouse_button", "mouse_move") and any(
-            (df - 10) <= fr <= (df + 6) for df in dismiss_frames
-        ):
-            continue
+        if rewrite_controls_return and op == "mouse_move" and arg == "416 -120" and 3645 <= fr <= 3670:
+            # ControlsMenu Page 1 Return button center is (530, 405) in 640x480 from (0, 480).
+            arg = "530 -75"
         base_fr = shim_at(fr) if shim_at is not None else max(0, fr - anchor)
         rel_fr = base_fr if fps_val == 60 else int(round(base_fr * fps_val / 60.0))
         out_lines.append(f"{rel_fr} {op} {arg}".rstrip())
@@ -531,14 +608,9 @@ def build_tier0_harness_overrides(
     yaw_transitions: list[tuple[int, float]] = []
     if retail_state_samples:
         if is_shim:
-            con_ivs: list[tuple[int, int]] = []
-            if script_text is not None:
-                _, con_ivs = _find_console_block_indices(
-                    _parse_raw_script_events(script_text, min_frame=701)
-                )
             unpaused_ws, unpaused_at = build_shim_frame_lookup(
                 retail_state_samples,
-                console_intervals=con_ivs,
+                console_intervals=None,
                 save_frames=retail_save_frames,
             )
         else:
@@ -605,12 +677,17 @@ def build_tier0_harness_overrides(
     elif script_text is not None:
         parsed_script = extract_tier0_actions_from_retail_script(script_text)
         wants_first_person = (not is_shim) and bool(parsed_script["wants_first_person"])
-        for cmd_fr, cmd_str in parsed_script["console_commands"]:
-            t_cmd = _apply_pause_guard(int(cmd_fr), fmt_t(max(0.25, _frame_to_sec(int(cmd_fr)))))
-            cmd_items.append((t_cmd, cmd_str))
-        for dis_fr in parsed_script["popup_dismiss_frames"]:
-            t_dis = _apply_pause_guard(int(dis_fr), fmt_t(max(0.25, _frame_to_sec(int(dis_fr)))))
-            cmd_items.append((t_dis, "CloseMenus"))
+        if not is_shim:
+            for cmd_fr, cmd_str in parsed_script["console_commands"]:
+                t_cmd = _apply_pause_guard(
+                    int(cmd_fr), fmt_t(max(0.25, _frame_to_sec(int(cmd_fr))))
+                )
+                cmd_items.append((t_cmd, cmd_str))
+            for dis_fr in parsed_script["popup_dismiss_frames"]:
+                t_dis = _apply_pause_guard(
+                    int(dis_fr), fmt_t(max(0.25, _frame_to_sec(int(dis_fr))))
+                )
+                cmd_items.append((t_dis, "CloseMenus"))
         for face_fr, _fid in parsed_script["face_events"]:
             deg = _resolve_face_heading_deg(
                 int(face_fr), retail_face_checks, retail_state_samples
@@ -964,6 +1041,7 @@ def run_viblivion_scenario(
                     retail_state_samples=retail_samples,
                     retail_save_frames=retail_save_frames,
                     shim_fps=shim_fps_i,
+                    scenario_name=scenario_name,
                 )
             else:
                 shim_script_txt = "# empty shim input script\n"
@@ -1167,6 +1245,7 @@ def run_viblivion_scenario(
             )
         )
         summary: dict[str, Any] = {
+            "scenario_name": scenario_name,
             "wall_seconds": wall_s,
             "reached_world": reached_world,
             "clean_quit": clean_quit,

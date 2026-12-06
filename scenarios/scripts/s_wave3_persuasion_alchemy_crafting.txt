@@ -372,11 +372,21 @@
 5996 text coc WarehouseAI
 6034 key_down 0x1C
 6037 key_up 0x1C
+6175 key_down 0x29
+6179 key_up 0x29
+6195 text prid 000281b2
+6227 key_down 0x1C
+6230 key_up 0x1C
+6238 text SetRestrained 1
+6275 key_down 0x1C
+6278 key_up 0x1C
+6288 key_down 0x29
+6292 key_up 0x29
 6401 key_down 0x29
 6405 key_up 0x29
-6423 text player.moveto 000281b2
-6475 key_down 0x1C
-6478 key_up 0x1C
+6423 text player.moveto 000281b2 0 -55 0
+6491 key_down 0x1C
+6494 key_up 0x1C
 6537 face 000281b2
 6557 key_down 0x39
 6561 key_up 0x39

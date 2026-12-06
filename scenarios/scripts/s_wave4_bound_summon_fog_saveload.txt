@@ -113,8 +113,14 @@
 2962 text player.SetAngle Z 45
 3010 key_down 0x1C
 3013 key_up 0x1C
-3021 key_down 0x29
-3025 key_up 0x29
+3021 text prid 00185fe1
+3055 key_down 0x1C
+3058 key_up 0x1C
+3066 text disable
+3088 key_down 0x1C
+3091 key_up 0x1C
+3099 key_down 0x29
+3103 key_up 0x29
 3323 mouse_move -400 400
 3326 mouse_move -400 400
 3329 mouse_move -400 400

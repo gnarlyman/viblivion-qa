@@ -35,6 +35,13 @@
 1157 key_up 0x1C
 1183 key_down 0x29
 1187 key_up 0x29
+1350 key_down 0x29
+1354 key_up 0x29
+1370 text SetGameSetting fLockPickAutoBase 105
+1450 key_down 0x1C
+1454 key_up 0x1C
+1470 key_down 0x29
+1474 key_up 0x29
 1531 key_down 0x29
 1535 key_up 0x29
 1559 text player.moveto 0002B5C7

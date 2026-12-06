@@ -41,6 +41,16 @@
 1343 key_up 0x1C
 1369 key_down 0x29
 1373 key_up 0x29
+1490 key_down 0x29
+1494 key_up 0x29
+1510 text prid 0001D20A
+1542 key_down 0x1C
+1545 key_up 0x1C
+1553 text SetRestrained 1
+1590 key_down 0x1C
+1593 key_up 0x1C
+1603 key_down 0x29
+1607 key_up 0x29
 1717 key_down 0x29
 1721 key_up 0x29
 1745 text player.moveto 0001D20A
@@ -72,7 +82,7 @@
 2275 mouse_move -400 400
 2278 mouse_move -400 400
 2281 mouse_move -400 400
-2284 mouse_move 320 -170
+2284 mouse_move 320 -162
 2294 mouse_button 0 down
 2298 mouse_button 0 up
 2329 mouse_move -400 400

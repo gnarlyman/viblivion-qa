@@ -157,7 +157,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner 2026-11-19: confirmed | earlier note: Coast/water (replaces hanging VindaselExterior/BravilEntrance01): FortHomesteadExterior. Intent: an exterior of this theme that loads; walk forward, turn. Pair cand-s_coast_fort-b0203 completed all 2725 frames, first swapped divergence at frame 2448 (not a scenario verdict). Needs owner look at the pictures; never confirmed by an agent.",
-      "source_sha256": "f20a27a0f13a2ec998b4a0bc90fee5fb72ab8be7e21a91007d4e2081dba79d75"
+      "source_sha256": "7ef4bec85117e438f022803ffa25f32344a1a04006f4cd490ad4081dbe9d966d"
     },
     {
       "name": "s_console_menu_race",
@@ -246,7 +246,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "0043a555bcb93b57d7687727092e41dfed4006490c95c2c0b181335b9918a7e0"
+      "source_sha256": "a571a863efdbda62c3db1a1e1653cf83e140106046fda468c3e3bb32d61481ea"
     },
     {
       "name": "s_dialogue_barter",
@@ -267,36 +267,36 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "89bc19b2b4152b06220b918683621cce4f487fff886c355dfed84e83e94f4b9c"
+      "source_sha256": "5d90a090e25b69edd1ce42ae8845d81115147a18340bf5408f42f6a25ea4669f"
     },
     {
       "name": "s_door_exit",
       "subsystem": "World & Cells",
       "intent": "the player starts in the Weye house; first person (R), turn 5 x -300 toward the door (\"Door to Weye\" under the crosshair at frame ~1000), F lowers the fists, Space activates the door = a loading-door cell change (Weye 000313B2 -> WeyeExterior 00007BC4, gameplay again from frame 1150); walk W through the gate outside the house (frames 1200-1270), turn LEFT (2 x -375, about 86 degrees), walk W down the road for 200 frames (1350-1550), stop. Tests that a door area transition and walking through the world work. Shots: inside, the door in the crosshair, the loading, the arrival, past the gate, after the turn, along the road, stopped.",
       "status": "confirmed",
-      "exit_frame": 1700,
+      "exit_frame": 1800,
       "shot_frames": [
         775,
-        880,
-        960,
-        1000,
-        1030,
+        980,
         1060,
         1100,
-        1150,
+        1130,
+        1160,
         1200,
-        1235,
-        1275,
-        1340,
-        1400,
-        1450,
+        1250,
+        1300,
+        1335,
+        1375,
+        1440,
         1500,
         1550,
-        1600
+        1600,
+        1650,
+        1700
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner 2026-11-16: \"looks good from original, i would say this one is done, not counting the diverged swap\" (door out of the house, gate, left, road; pair ss33/ss34). The swapped divergences (A56: 006C3C40 fixed; the one at 1311 open) are separate findings.",
-      "source_sha256": "be731118336eb79c03e52d522de9d345eda76ebdc2a6bb526b8e33fee4a75195"
+      "source_sha256": "0ee4a7f82a8aa8d3ef2dc6fd93b8a31579733d3e18aeda1345f98b4cec51f333"
     },
     {
       "name": "s_exotic_creatures_weapons",
@@ -528,7 +528,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "d5cd8c7ae276b9a7098b1a2d4e7beed925c958d9ab7cca6632025f086ae7eec5"
+      "source_sha256": "16a7d869c241c3f49d0eaf120074030d5332c606a781b1a6c8c333034362f1b1"
     },
     {
       "name": "s_look_around",
@@ -847,7 +847,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "fab7ea467115966147e3ec73e98793fba099bf65bd4fb76d5d792a1ff472510b"
+      "source_sha256": "2040a805ce273cf53f66792d5f7265b81906dc3319d10c9bef3dfed4f7133766"
     },
     {
       "name": "s_strafe",
@@ -1026,7 +1026,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "def9688eeccffa03353ddc7a2c4cf93931b6501b86979d75598277b9154f1253"
+      "source_sha256": "0c376429d8a471c918fa48027f61adc08a28e8fa64758b85f3f1fbab01e92ddc"
     },
     {
       "name": "s_wave3_particles_magic_effects",
@@ -1084,7 +1084,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "1f4fb422d8fb158271756263c96cec25f65b976715e50397fc0c0e1e74755d12"
+      "source_sha256": "528c1f0a075af6cde342d96a28151cb8d4c0432194911cb99e2908fa5d4b34c8"
     },
     {
       "name": "s_wave3_underwater_stealth_mounted",
@@ -1145,7 +1145,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
-      "source_sha256": "5de60eabedb4966cbddebef352f92a574b8c7f10c859390245509f985198b262"
+      "source_sha256": "ddd43a5ac850a8db11539b2f5ff3730be2c1fed65aaa4240051a687358468fb7"
     },
     {
       "name": "s_wave4_prison_crime_stats_menus",

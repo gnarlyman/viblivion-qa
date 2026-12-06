@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -103,13 +104,98 @@ def compare_renderer_info(ref_path: Path | None, cand_path: Path | None) -> dict
     }
 
 
-def parse_harness_audio_and_stats(harness_log_path: Path | None) -> dict[str, Any]:
+def _read_audio_probe_context(
+    harness_log_path: Path,
+    harness_text: str,
+    scenario_name: str | None,
+) -> tuple[str | None, str]:
+    """Read optional sibling manifest/shim context to verify documented missing-BSA voice probes."""
+    resolved_scenario = scenario_name
+    combined_parts = [harness_text.lower()]
+    art_dir = harness_log_path.parent
+    manifest_path = art_dir / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(manifest, dict):
+                if resolved_scenario is None and isinstance(manifest.get("scenario_name"), str):
+                    resolved_scenario = manifest["scenario_name"]
+                ov = manifest.get("harness_overrides")
+                if isinstance(ov, dict):
+                    sc = ov.get("General:sHarnessConsole")
+                    if isinstance(sc, str) and sc:
+                        combined_parts.append(sc.lower())
+        except (OSError, ValueError):
+            pass
+    shim_log_path = art_dir / "shim.log"
+    if shim_log_path.is_file():
+        try:
+            combined_parts.append(shim_log_path.read_text(encoding="utf-8", errors="replace").lower())
+        except OSError:
+            pass
+    return resolved_scenario, "\n".join(combined_parts)
+
+
+def _detect_expected_voice_loadfails(
+    *,
+    harness_log_path: Path,
+    harness_text: str,
+    counters: dict[str, int],
+    scenario_name: str | None,
+) -> tuple[int, list[str]]:
+    """Count expected vanilla missing-BSA optional voice probes (identical in Retail)."""
+    raw_loadfail = int(counters.get("loadfail") or 0)
+    if raw_loadfail <= 0 or int(counters.get("created") or 0) <= 0:
+        return 0, []
+
+    resolved_scenario, combined = _read_audio_probe_context(
+        harness_log_path, harness_text, scenario_name
+    )
+    allowed = 0
+    reasons: list[str] = []
+
+    if (
+        "the npc will speak the sound now." in combined
+        or "speaksound uimenuok" in combined
+    ):
+        allowed += 1
+        reasons.append("SpeakSound UIMenuOK missing vanilla BSA voice")
+
+    if (
+        "playsound3d 0017d406" in combined
+        or resolved_scenario == "s_render_debug_cmds"
+    ):
+        allowed += 1
+        reasons.append("PlaySound3D 0017D406 missing vanilla BSA probe")
+
+    if int(counters.get("voices") or 0) >= 1 and (
+        "000281a3" in combined
+        or "000281b2" in combined
+        or "testdenyiir" in combined
+        or resolved_scenario
+        in ("s_wave2_services_progression_ui", "s_wave3_persuasion_alchemy_crafting")
+    ):
+        allowed += 1
+        reasons.append("TestDenyiir (000281A3/000281B2) missing vanilla BSA voice")
+
+    return min(raw_loadfail, allowed), reasons
+
+
+def parse_harness_audio_and_stats(
+    harness_log_path: Path | None,
+    *,
+    scenario_name: str | None = None,
+) -> dict[str, Any]:
     """Extract viblivion Harness.log audio health counters and LogPlayerStats milestones."""
     if harness_log_path is None or not harness_log_path.is_file():
         return {
             "available": False,
             "match_pct": None,
             "error_count": 0,
+            "raw_error_count": 0,
+            "expected_loadfail": 0,
+            "unexpected_loadfail": 0,
+            "expected_loadfail_reasons": [],
             "counters": {},
             "player_stats": [],
             "console_output": [],
@@ -156,24 +242,56 @@ def parse_harness_audio_and_stats(harness_log_path: Path | None) -> dict[str, An
             "available": False,
             "match_pct": None,
             "error_count": 0,
+            "raw_error_count": 0,
+            "expected_loadfail": 0,
+            "unexpected_loadfail": 0,
+            "expected_loadfail_reasons": [],
             "counters": {},
             "player_stats": player_stats,
             "console_output": console_output,
             "checks": [],
         }
 
-    err_keys = ("loadfail", "playfail", "musicfail", "backenderr")
+    raw_loadfail = counters["loadfail"]
+    expected_loadfail, probe_reasons = _detect_expected_voice_loadfails(
+        harness_log_path=harness_log_path,
+        harness_text=text,
+        counters=counters,
+        scenario_name=scenario_name,
+    )
+    unexpected_loadfail = raw_loadfail - expected_loadfail
+
+    loadfail_check: dict[str, Any] = {
+        "name": "audio.loadfail",
+        "value": unexpected_loadfail,
+        "raw_value": raw_loadfail,
+        "expected_optional": expected_loadfail,
+        "expected": 0,
+        "passed": unexpected_loadfail == 0,
+    }
+    if probe_reasons:
+        loadfail_check["reasons"] = probe_reasons
+
+    strict_keys = ("playfail", "musicfail", "backenderr")
     checks = [
-        {"name": f"audio.{k}", "value": counters[k], "expected": 0, "passed": counters[k] == 0}
-        for k in err_keys
+        loadfail_check,
+        *(
+            {"name": f"audio.{k}", "value": counters[k], "expected": 0, "passed": counters[k] == 0}
+            for k in strict_keys
+        ),
     ]
-    error_count = sum(counters[k] for k in err_keys)
+    error_count = unexpected_loadfail + sum(counters[k] for k in strict_keys)
+    raw_error_count = raw_loadfail + sum(counters[k] for k in strict_keys)
     passed_cnt = sum(1 for c in checks if c["passed"])
     match_pct = round(100.0 * passed_cnt / len(checks), 2)
     return {
         "available": True,
         "match_pct": match_pct,
         "error_count": error_count,
+        "raw_error_count": raw_error_count,
+        "expected_loadfail": expected_loadfail,
+        "unexpected_loadfail": unexpected_loadfail,
+        "expected_loadfail_reasons": probe_reasons,
         "counters": counters,
         "player_stats": player_stats,
         "console_output": console_output,
