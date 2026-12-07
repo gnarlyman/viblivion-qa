@@ -36,6 +36,7 @@ from vibqa.compare.state_diff import (
     parse_retail_state_log,
 )
 from vibqa.config import AppConfig
+from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
@@ -1587,6 +1588,12 @@ def run_viblivion_scenario(
             exit_code = proc.returncode
 
         wall_s = round(time.monotonic() - t0, 2)
+        # G-33: if the user enabled WER LocalDumps for the game, link the crash dump to this run.
+        crash_dump = ""
+        if is_crash_exit_code(exit_code):
+            dump = find_crash_dump(exe_dst.name, proc.pid)
+            crash_dump = str(dump) if dump else ""
+
         after_snap = snapshot_host_dirs(watch_roots)
         host_changed = diff_host_snapshots(before_snap, after_snap)
 
@@ -1736,6 +1743,7 @@ def run_viblivion_scenario(
             "perf": perf,
             "host_changed": host_changed,
             "diagnostic": diag_note,
+            "crash_dump": crash_dump,
         }
         (art_out_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
