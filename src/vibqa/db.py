@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1472,8 +1472,13 @@ class Database:
         include_observations: bool = False,
         include_pair: tuple[int, int] | None = None,
         include_scenarios: bool = False,
+        golden_ok: Callable[[dict[str, Any]], bool] | None = None,
     ) -> dict[str, Any]:
-        """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs."""
+        """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs.
+
+        ``golden_ok`` decides whether a finished Retail run may be a golden now (current script,
+        stand-ins and frame sleep); pending "undiffed" pairs only use Retail runs it accepts.
+        """
         builds = self.list_builds(limit=500)
         builds_by_id = {int(b["id"]): b for b in builds}
         default_vib_build = next(
@@ -1670,7 +1675,10 @@ class Database:
         for r in all_runs:
             if r["engine_kind"] == "retail" and r["status"] == "ok":
                 ws = bool((r.get("summary") or {}).get("weather_sync", False))
-                latest_retail_ok_by_sc_ws.setdefault((str(r["scenario_name"]), ws), r)
+                key = (str(r["scenario_name"]), ws)
+                if key in latest_retail_ok_by_sc_ws or (golden_ok is not None and not golden_ok(r)):
+                    continue
+                latest_retail_ok_by_sc_ws[key] = r
 
         seen_cands = {cand_id for _, cand_id in pairs_obs}
         undiffed_pairs: list[tuple[int, int, str]] = []

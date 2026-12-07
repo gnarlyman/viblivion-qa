@@ -45,7 +45,9 @@ function buildRows(comparisons, running, allRuns = []) {
   const pendingFor = (name, list) => {
     const ids = new Set(list.flatMap((c) => [Number(c.retail_run_id), Number(c.viblivion_run_id)]));
     const newest = ids.size ? Math.max(...ids) : 0;
-    return (runsBySc.get(name) || []).filter((r) => !ids.has(Number(r.id)) && Number(r.id) > newest && r.status === "ok");
+    return (runsBySc.get(name) || []).filter(
+      (r) => !ids.has(Number(r.id)) && Number(r.id) > newest && r.status === "ok" && r.golden_current !== false
+    );
   };
   // Tile image: the last screenshot of the scenario's newest finished viblivion run.
   const lastVibOf = (name) =>
@@ -190,7 +192,9 @@ function tileHtml(r) {
                   c && Number(r.lastRun.id) !== Number(c.retail_run_id) && Number(r.lastRun.id) !== Number(c.viblivion_run_id)
                     ? r.lastRun.status === "running"
                       ? " · running"
-                      : " · not compared"
+                      : r.lastRun.golden_current === false
+                        ? " · not a baseline"
+                        : " · not compared"
                     : ""
                 }</span>`
               : ""

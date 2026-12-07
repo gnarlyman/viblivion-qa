@@ -54,13 +54,30 @@ LEGACY_TRUSTED_STANDINS: tuple[dict[str, str], ...] = (
 )
 
 
+_SHA_CACHE: dict[tuple[str, int, int], str] = {}
+
+
+def _file_sha16(path: Path) -> str:
+    """First 16 hex chars of a file's SHA-256, cached by path, size and mtime (the WebUI asks per request)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return ""
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _SHA_CACHE:
+        if len(_SHA_CACHE) > 4096:
+            _SHA_CACHE.clear()
+        _SHA_CACHE[key] = file_sha256(path)[:16]
+    return _SHA_CACHE[key]
+
+
 def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, Any]:
     """Hash what a Retail capture depends on beyond its settings: the scenario script and stand-ins (H-33)."""
     script = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
     out: dict[str, Any] = {
-        "script_sha256": file_sha256(script)[:16] if script.is_file() else "",
+        "script_sha256": _file_sha16(script) if script.is_file() else "",
         "standins_sha256": {
-            dll: (file_sha256(cfg.standins_dir / dll)[:16] if (cfg.standins_dir / dll).is_file() else "")
+            dll: (_file_sha16(cfg.standins_dir / dll) if (cfg.standins_dir / dll).is_file() else "")
             for dll in STANDIN_DLLS
         },
     }
