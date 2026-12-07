@@ -1804,9 +1804,34 @@ static void UpdateLoadPause() {
 }
 
 // ---- Vulkan Present hook ----
+// H-43: time spent inside the real present vs the whole frame, logged every 1000 presents.
+static LONG64 g_presentQpcFreq = 0, g_presentLastEnd = 0, g_presentInSum = 0, g_presentInMax = 0, g_presentPeriodSum = 0;
+static int    g_presentWindowCount = 0;
+
 static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentInfo) {
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
     int32_t r = g_realVkQueuePresentKHR(queue, pPresentInfo);
+    QueryPerformanceCounter(&t1);
     if (g_enabled) {
+        if (!g_presentQpcFreq) {
+            LARGE_INTEGER fq;
+            QueryPerformanceFrequency(&fq);
+            g_presentQpcFreq = fq.QuadPart;
+        }
+        LONG64 inside = t1.QuadPart - t0.QuadPart;
+        g_presentInSum += inside;
+        if (inside > g_presentInMax) g_presentInMax = inside;
+        if (g_presentLastEnd) g_presentPeriodSum += t1.QuadPart - g_presentLastEnd;
+        g_presentLastEnd = t1.QuadPart;
+        if (++g_presentWindowCount == 1000) {
+            double toMs = 1000.0 / (double)g_presentQpcFreq;
+            ShimLog("present_time: f=%lld in_avg_ms=%.3f in_max_ms=%.3f frame_avg_ms=%.3f",
+                    (long long)g_frame, g_presentInSum * toMs / 1000.0, g_presentInMax * toMs,
+                    g_presentPeriodSum * toMs / 1000.0);
+            g_presentWindowCount = 0;
+            g_presentInSum = g_presentInMax = g_presentPeriodSum = 0;
+        }
         g_sawVkPresent = true;
         CheckWorldAnchor();
         StepVirtualAudio();
