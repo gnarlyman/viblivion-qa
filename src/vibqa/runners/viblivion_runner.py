@@ -37,6 +37,7 @@ from vibqa.compare.state_diff import (
 )
 from vibqa.config import AppConfig
 from vibqa.db import Database
+from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.sandbox import (
     create_junction,
@@ -952,6 +953,24 @@ def build_tier0_harness_overrides(
     return overrides, shot_map
 
 
+def _shim_live_frame(state_path: Path) -> int:
+    """Frame of the last complete line of the shim's per-frame state log (0 if none yet)."""
+    try:
+        with state_path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - 4096))
+            tail = fh.read().split(b"\n")
+    except OSError:
+        return 0
+    for raw in reversed(tail[:-1] if tail and tail[-1] else tail):
+        try:
+            return int(json.loads(raw).get("frame") or 0)
+        except (ValueError, AttributeError):
+            continue
+    return 0
+
+
 def _parse_fps_frames(csv_path: Path) -> tuple[int, int | None, dict[str, Any]]:
     if not csv_path.is_file():
         return 0, None, {}
@@ -1493,6 +1512,7 @@ def run_viblivion_scenario(
         exit_frame = int(scenario_eff["exit_frame"])
         stdout_log = sandbox_dir / "vib_stdout.log"
         t0 = time.monotonic()
+        meter = LiveFps()
 
         with stdout_log.open("wb") as out_fh:
             proc = subprocess.Popen(
@@ -1515,6 +1535,9 @@ def run_viblivion_scenario(
                     break
 
                 live_frames, live_world, _ = _parse_fps_frames(sandbox_dir / "FPSFrames.csv")
+                # FPSFrames.csv is only written at exit; the shim state log has a line per frame (H-42).
+                live_frames = max(live_frames, _shim_live_frame(sandbox_dir / "shim_state.jsonl"))
+                live_fps = meter.update(elapsed, live_frames)
                 new_sha = _scan_viblivion_shots(
                     sandbox_dir=sandbox_dir,
                     art_out_dir=art_out_dir,
@@ -1540,6 +1563,7 @@ def run_viblivion_scenario(
                         "elapsed_s": round(elapsed, 1),
                         "shots_captured": len(captured_pairs),
                         "shots_expected": expected_shots,
+                        "fps": live_fps,
                     },
                 )
                 db.emit_event(
@@ -1555,6 +1579,7 @@ def run_viblivion_scenario(
                         "shots_expected": expected_shots,
                         "latest_shot_sha": latest_shot_sha,
                         "elapsed_s": round(elapsed, 1),
+                        "fps": live_fps,
                     },
                 )
                 time.sleep(1.0)
@@ -1685,6 +1710,7 @@ def run_viblivion_scenario(
         summary: dict[str, Any] = {
             "scenario_name": scenario_name,
             "wall_seconds": wall_s,
+            "throughput": meter.summary(wall_s, frames_run),
             "reached_world": reached_world,
             "clean_quit": clean_quit,
             "shots_captured": len(captured_pairs),

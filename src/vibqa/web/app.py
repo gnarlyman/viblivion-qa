@@ -45,6 +45,7 @@ from vibqa.db import (
     Database,
 )
 from vibqa.doctor import run_doctor
+from vibqa.perf import find_regressions, perf_rows
 from vibqa.runners.viblivion_runner import register_viblivion_exe
 from vibqa.sandbox import (
     PINNED_FILES,
@@ -612,6 +613,25 @@ def create_app(cfg: AppConfig) -> FastAPI:
         limit: int = Query(default=100, ge=1, le=500),
     ) -> dict[str, Any]:
         return {"runs": db.list_runs(scenario_name=scenario, engine_kind=engine_kind, limit=limit)}
+
+    @app.get("/api/perf")
+    def api_perf(
+        scenario: str | None = None,
+        engine: str | None = None,
+        drop_pct: float = Query(default=15.0, ge=1.0, le=90.0),
+        limit: int = Query(default=3000, ge=1, le=20000),
+    ) -> dict[str, Any]:
+        """Real fps per finished run with its concurrency, plus suspected regressions (H-42)."""
+        all_runs = db.run_perf_rows()
+        sel = [
+            r
+            for r in all_runs
+            if (scenario is None or r["scenario_name"] == scenario)
+            and (engine is None or r["engine_kind"] == engine)
+        ]
+        builds = {int(b["id"]): b for b in db.list_builds(limit=1000)}
+        rows = perf_rows(sel, all_runs, builds)[-limit:]
+        return {"rows": rows, "regressions": find_regressions(rows, drop_pct=drop_pct), "drop_pct": drop_pct}
 
     @app.get("/api/runs/{run_id}")
     def api_run_detail(run_id: int) -> dict[str, Any]:

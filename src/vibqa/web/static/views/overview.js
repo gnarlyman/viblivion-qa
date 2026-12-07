@@ -135,7 +135,7 @@ function tileHtml(r) {
   const pctVal = c?.headline_pct;
   const pctHtml =
     pctVal !== null && pctVal !== undefined
-      ? `<span class="diff-tile-pct mono" style="color:${pctColorVar(pctVal)};" title="Parity from the last comparison (${esc(fmtRelative(c.compared_at))})">${fresh || live ? `<span class="diff-tile-pct-k">last cmp</span>` : ""}${Number(pctVal).toFixed(1)}%</span>`
+      ? `<span class="diff-tile-pct mono" style="color:${pctColorVar(pctVal)};" title="Parity of Retail #${c.retail_run_id} vs viblivion #${c.viblivion_run_id}, compared ${esc(fmtRelative(c.compared_at))}">${fresh || live ? `<span class="diff-tile-pct-k">R#${c.retail_run_id} · V#${c.viblivion_run_id}</span>` : ""}${Number(pctVal).toFixed(1)}%</span>`
       : "";
   const liveChip = live
     ? `<span class="live-chip ${live.status === "queued" ? "is-queued" : ""}"><span class="pulse-dot"></span>${
@@ -186,10 +186,16 @@ function tileHtml(r) {
             r.lastRun && (!showVibChip || Number(r.lastRun.id) !== Number(vib?.id))
               ? `<span class="${pend.length ? "tile-fresh" : ""}" title="Latest run: ${esc(r.lastRun.engine_kind)} #${r.lastRun.id} (${esc(r.lastRun.status)}) ${esc(fmtTime(r.lastRun.started_at))}">${esc(
                   r.lastRun.engine_kind === "retail" ? "Retail" : "vib"
-                )} #${r.lastRun.id} ${esc(fmtRelative(r.lastRun.finished_at || r.lastRun.started_at))}</span>`
+                )} #${r.lastRun.id} ${esc(fmtRelative(r.lastRun.finished_at || r.lastRun.started_at))}${
+                  c && Number(r.lastRun.id) !== Number(c.retail_run_id) && Number(r.lastRun.id) !== Number(c.viblivion_run_id)
+                    ? r.lastRun.status === "running"
+                      ? " · running"
+                      : " · not compared"
+                    : ""
+                }</span>`
               : ""
           }
-          ${c ? `<span title="${esc(fmtTime(c.compared_at))}">compared ${esc(fmtRelative(c.compared_at))}</span>` : ""}
+          ${c ? `<span title="Numbers above: Retail #${c.retail_run_id} vs viblivion #${c.viblivion_run_id}, compared ${esc(fmtTime(c.compared_at))}">numbers: R#${c.retail_run_id} vs V#${c.viblivion_run_id} · ${esc(fmtRelative(c.compared_at))}</span>` : ""}
         </div>
       </div>
     </a>`;

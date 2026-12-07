@@ -709,6 +709,13 @@ def test_same_engine_compare_recompute_and_builds_compare_api(tmp_path: Path) ->
     assert cmp_cross.json()["is_cross_engine"] is True
     cross_saves = {s["checkpoint"]: s["reason"] for s in cmp_cross.json()["save_comparisons"]}
     assert cross_saves == {"qa_shop1": "missing_in_viblivion", "qa_shop2": "missing_in_retail"}
+    # H-36: a save only the Retail golden lacks is listed but not scored; viblivion missing one still fails.
+    cross_by_cp = {s["checkpoint"]: s for s in cmp_cross.json()["save_comparisons"]}
+    assert cross_by_cp["qa_shop2"]["scored"] is False
+    assert cross_by_cp["qa_shop2"]["discrete_failures"] == 0
+    assert cross_by_cp["qa_shop1"]["discrete_failures"] == 1
+    cross_sm = cmp_cross.json()["scorecard"]["tracks"]["state_memory"]
+    assert cross_sm["save_pct"] == 0.0  # only qa_shop1 (missing in viblivion) is scored
 
     # Kept-strict 422 cases on both /api/compare and /recompute
     for bad_base, bad_cand in (

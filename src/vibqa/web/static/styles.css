@@ -1488,3 +1488,6 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .batch-item .batch-head { margin-bottom: 8px; }
 .batch-item.is-stalled .progress-fill { background: var(--coral, #ff6b6b); }
 .batch-card .table-wrap { margin-top: 8px; }
+
+/* H-42: live real frame rate on running jobs */
+.live-fps { color: var(--accent, inherit); font-weight: 600; font-variant-numeric: tabular-nums; }

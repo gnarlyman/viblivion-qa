@@ -7,6 +7,7 @@ import {
   cmpHref,
   enginePair,
   engineTag,
+  fpsText,
   esc,
   fmtDuration,
   fmtNum,
@@ -478,7 +479,9 @@ function renderActiveLiveNoticeHtml(live, activeItem, grp) {
             : live.active_run_id
               ? `<div class="live-notice-progress">
                    <div class="progress-track is-live"><div class="progress-fill" style="width:${pct}%;"></div></div>
-                   <span class="mono">frame ${live.frames_run}/${target || "?"} · ${pct}% · shots ${live.shots_captured}/${live.expected_shots || "?"}</span>
+                   <span class="mono">frame ${live.frames_run}/${target || "?"} · ${pct}% · shots ${live.shots_captured}/${live.expected_shots || "?"}${
+                     fpsText(live.fps) ? ` · <span class="live-fps">${esc(fpsText(live.fps))}</span>` : ""
+                   }</span>
                  </div>`
               : `<div class="muted">Between engine runs (${esc(live.phase || "working")}).</div>`
         }
@@ -1187,7 +1190,11 @@ function renderSaveComparisonsHtml(saveCmps) {
           <div class="save-cp-card">
             <div class="toolbar" style="justify-content:space-between;">
               <strong class="mono">Checkpoint: ${esc(sc.checkpoint)}</strong>
-              ${badge("fail", sc.reason || "UNCOMPARABLE")}
+              ${
+                sc.scored === false
+                  ? badge("warn", "missing in Retail golden · not scored")
+                  : badge("fail", sc.reason || "UNCOMPARABLE")
+              }
             </div>
           </div>`;
       }

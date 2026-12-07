@@ -423,6 +423,20 @@ function liveProgress(frame, target, shotsCap, shotsExp) {
   };
 }
 
+/** Live real frame rate (H-42): frames presented per wall-clock second over the last ~5 s. */
+export function fpsText(fps) {
+  const n = Number(fps);
+  return Number.isFinite(n) && n > 0 ? `${n >= 100 ? Math.round(n) : n.toFixed(1)} fps` : "";
+}
+
+/** Real fps of a finished run: recorded throughput, else frames / wall seconds (older runs). */
+export function runRealFps(r) {
+  const sm = r?.summary || {};
+  if (sm.throughput?.real_fps) return Number(sm.throughput.real_fps);
+  const wall = Number(sm.wall_seconds);
+  return wall > 0 && Number(r?.frames_run) > 0 ? Number(r.frames_run) / wall : null;
+}
+
 export function liveRunCardHtml(r, prefix) {
   const target = r.target_exit_frame || 0;
   const shotsExp = r.summary?.shots_expected ?? r.expected_shots ?? "?";
@@ -444,7 +458,7 @@ export function liveRunCardHtml(r, prefix) {
         <div class="live-card-stats mono" id="${prefix}-run-stats-${r.id}">
           <span>${esc(frameText)}</span><span>${pct}%</span><span>shots ${shotsCap}/${shotsExp}</span>${
             elapsed !== undefined && elapsed !== null ? `<span>${esc(elapsed)}s</span>` : ""
-          }
+          }${fpsText(r.summary?.fps) ? `<span class="live-fps">${esc(fpsText(r.summary?.fps))}</span>` : ""}
         </div>
       </div>
     </article>`;
@@ -464,7 +478,7 @@ export function patchLiveRunCard(prefix, p) {
       lp.pct
     )}%</span><span>shots ${p.shots_captured ?? 0}/${esc(p.shots_expected ?? "?")}</span><span>${esc(
       p.elapsed_s ?? 0
-    )}s</span>`;
+    )}s</span>${fpsText(p.fps) ? `<span class="live-fps">${esc(fpsText(p.fps))}</span>` : ""}`;
   }
   if (media && p.latest_shot_sha) {
     const img = document.getElementById(`${prefix}-run-img-${p.run_id}`);

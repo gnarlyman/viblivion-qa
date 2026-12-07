@@ -5,6 +5,7 @@ import { renderDoctor } from "./views/doctor.js";
 import { renderLedger } from "./views/ledger.js";
 import { renderLive, patchLiveProgress, patchLiveEvents } from "./views/live.js";
 import { renderOverview, patchOverviewProgress } from "./views/overview.js";
+import { renderPerf } from "./views/perf.js";
 import { renderRuns } from "./views/runs.js";
 import { renderScenarios } from "./views/scenarios.js";
 
@@ -16,6 +17,7 @@ const ROUTES = {
   scenarios: renderScenarios,
   ledger: renderLedger,
   builds: renderBuilds,
+  perf: renderPerf,
   doctor: renderDoctor,
 };
 
@@ -28,7 +30,7 @@ window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
 const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html",
-  ...["overview", "runs", "compare", "live", "scenarios", "ledger", "builds", "doctor"].map((v) => `/static/views/${v}.js`)];
+  ...["overview", "runs", "compare", "live", "scenarios", "ledger", "builds", "perf", "doctor"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {
   const tags = await Promise.all(

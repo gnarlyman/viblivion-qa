@@ -36,7 +36,8 @@ from vibqa.config import AppConfig
 from vibqa.db import Database
 
 # 6: state compare skips cell-edge pairs (CELL_EDGE_KEYS, H-31).
-COMPARE_REPORT_CACHE_VERSION = 6
+# 7: a save only Retail is missing is listed but not scored (H-36).
+COMPARE_REPORT_CACHE_VERSION = 7
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -817,6 +818,25 @@ def compare_runs(
                             },
                         )
         else:
+            if is_cross_engine and c_item is not None:
+                # Retail golden lacks a save viblivion made. Known Retail-harness defect (H-21: the
+                # weather-sync injections trap Retail in a menu, "You cannot save right now"), so it
+                # is listed but not scored: no hard gate, excluded from the save track (H-36).
+                save_comparisons.append(
+                    {
+                        "checkpoint": cp_name,
+                        "comparable": False,
+                        "scored": False,
+                        "reason": "missing_in_retail",
+                        "save_match_pct": None,
+                        "discrete_failures": 0,
+                        "core_checks": [],
+                        "globals_summary": {"matched": 0, "total": 0, "diffs": []},
+                        "records_summary": {},
+                        "excluded_metadata": EXCLUDED_ESS_METADATA,
+                    }
+                )
+                continue
             save_discrete_failures += 1
             if is_cross_engine:
                 miss_side = "viblivion" if c_item is None else "Retail"
@@ -848,9 +868,10 @@ def compare_runs(
                 },
             )
 
+    scored_saves = [s for s in save_comparisons if s.get("scored", True)]
     save_track_pct: float | None = (
-        round(sum(float(s["save_match_pct"]) for s in save_comparisons) / len(save_comparisons), 2)
-        if save_comparisons
+        round(sum(float(s["save_match_pct"]) for s in scored_saves) / len(scored_saves), 2)
+        if scored_saves
         else None
     )
 
@@ -1036,7 +1057,7 @@ def compare_runs(
     save_status = (
         "PASS"
         if (save_track_pct is not None and save_discrete_failures == 0 and save_track_pct >= 99.5)
-        else ("FAIL" if save_discrete_failures else ("CHECKED" if save_comparisons else "NOT CAPTURED"))
+        else ("FAIL" if save_discrete_failures else ("CHECKED" if scored_saves else "NOT CAPTURED"))
     )
     ri_status = (
         "PASS"

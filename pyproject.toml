@@ -18,6 +18,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "playwright>=1.49",
     "pytest>=8.3",
     "ruff>=0.8",
 ]

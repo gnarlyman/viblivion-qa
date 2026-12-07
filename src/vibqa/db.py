@@ -411,6 +411,42 @@ class Database:
                 conn.execute("ROLLBACK")
                 raise
 
+    def run_perf_rows(self) -> list[dict[str, Any]]:
+        """Every run's time span plus the fields real-fps history needs (H-42), without full summaries."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, scenario_name, engine_kind, build_id, status, started_at, finished_at, frames_run,
+                    json_extract(summary_json, '$.wall_seconds') AS wall_seconds,
+                    json_extract(summary_json, '$.throughput.real_fps') AS real_fps,
+                    json_extract(summary_json, '$.throughput.fps_p10') AS fps_p10,
+                    json_extract(summary_json, '$.harness_mode') AS harness_mode
+                FROM runs
+                ORDER BY id
+                """
+            ).fetchall()
+        out = []
+        for r in rows:
+            tp = {k: r[k] for k in ("real_fps", "fps_p10") if r[k] is not None}
+            out.append(
+                {
+                    "id": r["id"],
+                    "scenario_name": r["scenario_name"],
+                    "engine_kind": r["engine_kind"],
+                    "build_id": r["build_id"],
+                    "status": r["status"],
+                    "started_at": r["started_at"],
+                    "finished_at": r["finished_at"],
+                    "frames_run": r["frames_run"],
+                    "summary": {
+                        "wall_seconds": r["wall_seconds"],
+                        "throughput": tp,
+                        "harness_mode": r["harness_mode"],
+                    },
+                }
+            )
+        return out
+
     def list_builds(self, limit: int = 100) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute("SELECT * FROM builds ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
@@ -1501,6 +1537,7 @@ class Database:
                     "active_engine": act["engine_kind"] if act else "",
                     "active_run_id": int(act["id"]) if act else None,
                     "frames_run": int(act["frames_run"]) if act else 0,
+                    "fps": (act.get("summary") or {}).get("fps") if act else None,
                     "target_exit_frame": target_exit,
                     "shots_captured": int(act["shots_captured"]) if act else 0,
                     "expected_shots": len(sc_row["shot_frames"]) if sc_row else 0,
@@ -1531,6 +1568,7 @@ class Database:
                     "active_engine": act["engine_kind"],
                     "active_run_id": aid,
                     "frames_run": int(act["frames_run"]),
+                    "fps": (act.get("summary") or {}).get("fps"),
                     "target_exit_frame": int(act.get("target_exit_frame") or 0),
                     "shots_captured": int(act.get("shots_captured") or 0),
                     "expected_shots": len(sc_row["shot_frames"]) if sc_row else 0,
