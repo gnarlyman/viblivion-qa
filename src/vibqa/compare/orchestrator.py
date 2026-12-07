@@ -35,7 +35,8 @@ from vibqa.compare.subsystem_diff import (
 from vibqa.config import AppConfig
 from vibqa.db import Database
 
-COMPARE_REPORT_CACHE_VERSION = 5
+# 6: state compare skips cell-edge pairs (CELL_EDGE_KEYS, H-31).
+COMPARE_REPORT_CACHE_VERSION = 6
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -1286,6 +1287,7 @@ def _vib_run_matches_config(
     ini_ov_dict: dict[str, str] | None = None,
     weather_sync: bool | None = False,
     force_high_va: bool | None = False,
+    load_pause: bool | None = False,
     guard_heap: int | None = 0,
     gpu_profile: str | None = "default",
 ) -> bool:
@@ -1304,6 +1306,11 @@ def _vib_run_matches_config(
     if force_high_va is not None:
         eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
         if bool(summary.get("force_high_va", False)) != bool(force_high_va and eff_mode == "shim"):
+            return False
+    if load_pause is not None:
+        # Shim-only, like force_high_va: a tier0 run never pauses, whatever was requested.
+        eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
+        if bool(summary.get("load_pause", False)) != bool(load_pause and eff_mode == "shim"):
             return False
     if guard_heap is not None and int(summary.get("guard_heap") or 0) != int(guard_heap):
         return False
@@ -1324,6 +1331,7 @@ def find_matching_vib_run(
     ini_ov_dict: dict[str, str] | None = None,
     weather_sync: bool | None = False,
     force_high_va: bool | None = False,
+    load_pause: bool | None = False,
     guard_heap: int | None = 0,
     gpu_profile: str | None = "default",
     include_failed: bool = False,
@@ -1353,6 +1361,7 @@ def find_matching_vib_run(
             ini_ov_dict=ini_ov_dict,
             weather_sync=weather_sync,
             force_high_va=force_high_va,
+            load_pause=load_pause,
             guard_heap=guard_heap,
             gpu_profile=gpu_profile,
         ):

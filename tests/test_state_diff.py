@@ -649,3 +649,39 @@ def test_build_shim_frame_lookup_loading_fade_frames() -> None:
     assert fade_at(854) == 50
     assert fade_at(860) == 56
     assert fade_at(880) == 76
+
+
+def _cell_track(cells: list[str], far_after: int) -> list[StateSample]:
+    """One mode-1 sample per world frame; position jumps far once the cell changes."""
+    return [
+        StateSample(
+            frame=100 + i, world_frame=i, mode=1, cell_id=c, cflags=0,
+            pos=(5000.0 if i >= far_after else 0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        )
+        for i, c in enumerate(cells)
+    ]
+
+
+def test_compare_state_tracks_skips_pairs_straddling_a_cell_change() -> None:
+    # Candidate reaches the new cell one key later than Retail (menu-transition jitter, H-31).
+    ref = _cell_track(["0x000313B2"] * 10 + ["0x0002B578"] * 10, far_after=10)
+    cand = _cell_track(["0x000313B2"] * 11 + ["0x0002B578"] * 9, far_after=11)
+    res = compare_state_tracks(ref, cand)
+    assert res["metrics"]["cell_mismatches"] == 0
+    assert res["metrics"]["cell_edge_pairs_skipped"] == 1
+    assert res["metrics"]["max_pos_drift"] == 0.0
+    assert not any(f["metric"] == "cell_mismatch_count" for f in res["findings"])
+
+
+def test_compare_state_tracks_still_counts_a_real_cell_divergence() -> None:
+    # Candidate stays in the old cell: only the first CELL_EDGE_KEYS pairs after Retail's change
+    # may be skipped; every later pair is a real mismatch.
+    from vibqa.compare.state_diff import CELL_EDGE_KEYS
+
+    ref = _cell_track(["0x000313B2"] * 10 + ["0x0002B578"] * 10, far_after=10)
+    cand = _cell_track(["0x000313B2"] * 20, far_after=99)
+    res = compare_state_tracks(ref, cand)
+    assert res["metrics"]["cell_mismatches"] == 10
+    assert res["metrics"]["cell_edge_pairs_skipped"] == 0
+    assert res["metrics"]["max_pos_drift"] == 5000.0
+    assert CELL_EDGE_KEYS < 10

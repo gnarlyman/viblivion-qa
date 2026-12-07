@@ -493,6 +493,46 @@
     1. **Layer 1 — Load-Paused Script Clock & Barrier Directives in Both Shims (*Root Fix*):** Freeze script-clock progression whenever a cell-transition `LoadingMenu`/fade is active and support `wait_world` / `wait_cell <hex_id>` / `wait_mode <1|2>` barriers in both [dinput8.cpp](tools/retail_standins/dinput8.cpp) (reading live `IM`/`cellid` exposed by [d3d9.cpp:263-279](tools/retail_standins/d3d9.cpp#L263-L279), capping per-poll dispatch so stalled keys never burst-flush) and [vib_sdl2_shim.cpp:1543-1653](tools/vib_shim/vib_sdl2_shim.cpp#L1543-L1653) (reading live `im`/`cell_id` via `VIBQA_PDB_RVAS`), triggering shots from the same barrier-anchored script clock (also eliminating `H-22`). Both EXEs then execute one canonical script independently with zero dependency on Retail's `state.log`.
     2. **Layer 2 — Safe `weather_sync.py` & Script Pacing:** Check open console state before `boot_start` `0x29` (`s_death_load`), avoid firing `fw` `15f` post-`coc` inside Retail `LoadingMenu`, skip exterior `fw` pins on interior-to-interior teleports, and widen Persuasion wedge click spacing in [s_wave3_persuasion_alchemy_crafting.txt:456-476](scenarios/scripts/s_wave3_persuasion_alchemy_crafting.txt#L456-L476).
     3. **Layer 3 — Segment-Anchored State Comparison ([state_diff.py](src/vibqa/compare/state_diff.py)):** Align state tracks per `(cell_id, segment)` barrier instead of global `mode == 1` frame count, tolerating `+/-1`-frame transition boundaries while enforcing strict cell, position, and yaw checks.
+  - **Progress (2026-12-07, uncommitted):**
+    - **Layer 3, partial (cell-edge pairs):** `compare_state_tracks` now skips a pair whose cells differ only because it straddles a cell change by at most `CELL_EDGE_KEYS = 3` keys. Both tracks must contain the other's cell within that window. A real divergence keeps mismatching on later samples and is still counted (`test_compare_state_tracks_still_counts_a_real_cell_divergence`). The new metric is `cell_edge_pairs_skipped`, and the compare cache moves to `v6`.
+      - **Evidence:** in `V#1267` (paused `s_lockpick_sneak`), a 1-frame menu jitter at `wf 33` shifted every later unpaused key by one. The single sample at the `coc` cell change was paired across the load, giving `cell_mismatch = 1`, a hard gate, and `7535u` drift. That cost `68.96%` vs `81.28%`, although `V#1267` and `V#1292` have identical trajectories (max `0.1u`).
+      - **Effect:** rescoring the original `H-31` solo pair (`report_w1` / `report_w1b`, the same runs) drops the mean headline difference from `4.44` to `3.63 pp` (`>2 pp`: `7 -> 5`). `s_dialogue_barter` goes from `54.73/39.82` to `54.73/53.82`.
+    - **Layer 1 (`--load-pause`, shim only, now ON by default; `--no-load-pause` to opt out):**
+      - **Clock:** the shim holds the script-event clock, and the `QueryPerformanceCounter` reads made from inside `FpsUnlock::HarnessTick` (PDB RVA + size, matched by return address), for up to `120` frames during each cell-changing load (`UpdateLoadPause`).
+      - **Load marks:** the generator emits a `load_mark` per Retail load at the cell change, and the shim snaps its held clock to it. Retail frames are excluded from the cell change, not from the menu start (`build_shim_frame_lookup(load_from_cell_change=True)`).
+      - **Rejected variant:** moving Retail's in-load inputs to after the load was tried and made results worse (`s_dialogue_barter` `86% -> 36%`), so it was removed.
+      - **Verified:** `shim.log` shows `load_pause: start ... mark=580` and `exit: ... snapped=1 harness_qpc_calls=1791`. All 4 paused `s_lockpick_sneak` runs start the load at the same script frame.
+      - **A/B (build `16`, 24 `H-28` scenarios, width 8, two passes per arm, 23 paired; `s_books_scrolls_keybind_tags` hit a frame-0 `0xC0000005` startup crash in one control pass, `G-21`):**
+
+        | Arm | Mean headline | Pass-to-pass mean / `>2 pp` / max |
+        | --- | ---: | --- |
+        | Control | `78.95%` | `0.48 / 1 / 7.00 pp` |
+        | `--load-pause` | `83.09%` (`+4.15 pp`) | `1.86 / 8 / 6.92 pp` |
+
+        The largest gains are `s_lockpick_sneak` `41.18 -> 78.80` and `s_dialogue_barter` `~54 -> 86.06`. (Superseded by the full-sweep result below.)
+      - **Pause only where Retail also loaded:** the first full sweep showed `s_wave4_prison_crime_stats_menus` at `74–76% -> 54%`.
+        - **Cause:** viblivion's jail transfer comes `65` frames early, and a menu opens right after the cell change, so the shim paused `27` frames for a load the Retail mapping never excluded. Every later input then fired late, an extra menu opened, and the run never got back to gameplay (`save qa_end`: "You cannot save right now").
+        - **Fix:** a non-game span with no `load_mark` within `15` frames is now skipped, not paused (`load_pause: skip ...`; the exit line counts `skipped=`). After the fix the scenario scores `76.12%` (control `74.93%`).
+      - **Full verification (2026-12-07, build `16`, all 63 confirmed scenarios, width 8, `--weather-sync`, two control passes and two paused passes with the skip rule; 62 paired, `s_render_debug_cmds` crashes in every pass, `G-01`):**
+
+        | Arm | Headline | Visual | State | Pass-to-pass mean / median / `>2 pp` / max |
+        | --- | ---: | ---: | ---: | --- |
+        | Control | `77.61%` | `71.45%` | `76.80%` | `0.83 / 0.05 / 8 / 18.53 pp` |
+        | `--load-pause` | `79.83%` (`+2.23`) | `73.91%` (`+2.46`) | `79.65%` (`+2.85`) | `1.82 / 0.23 / 13 / 28.51 pp` |
+
+        - **Movement:** `27` scenarios up and `6` down by more than `1 pp`.
+        - **Largest gains:** `s_lockpick_sneak` `+37.6`, `s_dialogue_barter` `+32.2`, `s_wave2_services_progression_ui` `+17.8`, `s_door_exit` `+6.7`, `s_economy_barter_haggle_services` `+6.5`, `s_cell_tour` `+6.1`.
+        - **Consistent losses:**
+          - `s_havok_alchemy_traps` (`-7.3`) and `s_wave3_persuasion_alchemy_crafting` (`-5.5`): already at state `20%` in control. With pauses, viblivion reaches its end save ("Game Saved") but Retail's baseline missed it (`missing_in_retail`, `H-21`), and visual also drops about `6 pp`.
+          - `s_save_load_menus` (`-3.7`): not investigated.
+          - `s_items_use` (`-2.8`): noise. It never pauses, its inputs are byte-identical, and control `V#731` scored the same `89.93`.
+        - **Noise:** pass-to-pass noise is higher with pauses. The largest swing is `s_wave2_services_progression_ui`, `43.26` vs `71.77`, against `39.67` / `39.67` in control. The cause is not identified.
+      - **Default:** made default-on on 2026-12-07 (net gain).
+        - **Where it is set:** `DEFAULT_LOAD_PAUSE` in [viblivion_runner.py](src/vibqa/runners/viblivion_runner.py), used by the CLI (`--load-pause/--no-load-pause`), queue jobs and WebUI matching.
+        - **Matching:** shim-only (`_vib_run_matches_config`). Runs from before H-23 record no `load_pause` and are not reused by default runs.
+        - **Builds without the PDB symbols** run unpaused and record `load_pause_active=false` and `load_pause_missing_symbols`.
+        - **Verified end to end:** an un-flagged sweep paused (`V#1769` `78.8%`, `V#1770` `86.0%`), and `--resume` reused both.
+      - **Open:** the cause of the added noise; the two losses above; Layer 2 and Layer 3 proper.
 - **H-24 (`P2`): `sHarnessShots` `%.6g` Round-Up Past Same-Frame `key_up 0x13` (`bVanityMode` Exit) & `face 0004e28f` Horse Heading Drift (`s_wave3_underwater_stealth_mounted`)** — **OPEN (`viblivion-qa` only, related to `H-22`)**:
   - **Root Diagnosis (`R#1008` vs `V#1010` 240 Hz & `V#996` 60 Hz):**
     1. **1-frame `sHarnessShots` round-up past `key_up 0x13` ([viblivion_runner.py:906](src/vibqa/runners/viblivion_runner.py#L906), [s_wave3_underwater_stealth_mounted.txt:29,317-321](scenarios/scripts/s_wave3_underwater_stealth_mounted.txt#L317-L321)):** `# shot: horse_3p_orbit @6894` (`f07494`) is scheduled on the exact same frame as `key_up 0x13` (releasing `R` after a 42-frame / `0.70 s` hold > `fVanityModeDelay = 0.5 s`). `viblivion_runner.py:906` formats `6535 / 60 = 108.916666... s` with `f"{s:.6g}"` as `108.917 s` (`+0.333 ms` after `rel=26140`), so Viblivion processes `R` release (`bVanityMode 1 -> 0`, `bSnapChaseCamera = true`) 1 frame *before* `HarnessShot_108.917.png`. In `PlayerCharacter::UpdateCamera`, `targetPos.z` snaps from `player.z + 100.0` (chest centered, feet visible) to `player.z + fEyeHeight` (~`+120`, head centered, shifting player **`+42 px` down** and cutting off feet), and pitch snaps from `vanityModePos.x` (`0.0 rad`) to `fLooking` (`+0.06 rad`, shifting distant towers **`-25..-28 px` up**). Player silhouette scale is `0.94x` (confirming it is **not** camera wall collision), `f07452` matches `0 px`, `f07612` 1st-person vertical tower shift is `0 px`, and the earlier 3P orbit `f02355` (`1500 / 60 = 25.0 s`, exact `"25"`) matches `0 px` with feet visible ([R#1008 retail_f07494.png](<artifacts_root>/golden/s_wave3_underwater_stealth_mounted/run_1008/retail_f07494.png) vs [V#1010 vib_f07494.png](<artifacts_root>/artifacts/vib_run_1010/vib_f07494.png) / [V#996 vib_f07494.png](<artifacts_root>/artifacts/vib_run_996/vib_f07494.png)).
@@ -576,10 +616,38 @@
     - Batch cleanup.
   - **Also added to §2:** every upstream PR must link the reproducing `viblivion-qa` scenario script (commit permalink).
   - **Original finding:** `AGENTS.md` covers triage, repro and hygiene but gives no direction on running the harness efficiently. Missing: when to use `vibqa sweep` (with `--scenarios`, `--resume`, `--parallel-*`) instead of serial `run-viblivion` / `run-ab` calls; reusing cached Retail goldens; `compare-builds --no-run`; the host's instance budget; and not launching overlapping sweeps (each sweep sizes its pools independently, so two sweeps double the load; see `H-28`). Fix: add a "Running the harness" section, with the safe width figures from `H-28` once they are measured.
+- **H-33 (`P1`): Retail Golden Reuse Ignores Scenario Script and Stand-In Changes** — **OPEN (`viblivion-qa` only)**:
+  - **What the fingerprint covers:** `compute_retail_oracle_fingerprint` ([sandbox.py](src/vibqa/sandbox.py)) covers the INI, resolution, `ffdup`, the state cadence and `weather_sync`. It does **not** cover the scenario script (`scenarios.script_sha256` is stored per scenario but never compared) or the stand-in DLL binaries.
+  - **Evidence (2026-12-07):** after `s_wave3_underwater_stealth_mounted.txt` was edited (sha `9b84e368…` -> `c814d859…`), `vibqa sweep` reported `missing_retail=1` (only the other scenario), reused `R#1008` (captured from the old script) and compared `V#1242` against it. That `82.38%` headline is therefore invalid.
+  - **Fix:** add `script_sha256` and the stand-in DLL hashes to the fingerprint, so edited scenarios and stand-in swaps force a recapture. Bump the fingerprint `version`.
+- **H-34 (`P1`): Retail Captures 5–20x Slower Since 2026-12-06 20:43 UTC (Stand-In Binary Swap)** — **OPEN (environment / `viblivion-qa`)**:
+  - **Evidence:**
+    - The last 25 healthy Retail goldens ran at `35–51 fps` (`R#622..R#769`, up to 2026-12-06 20:33 UTC).
+    - Every Retail run since has failed or been slow: `R#932`/`R#933` failed after `2s`, `R#934` timed out at `4.4 fps`, `R#1008` ran at `4.6 fps` (`1692s` vs `207s` for `R#700`, with an identical `summary_json` apart from `wall_seconds`), and `R#1241` dropped to `2 fps`. That run was stopped and marked failed.
+    - During `R#1241` the host was idle (GPU in `P8` at `210 MHz`), while `Oblivion.exe` held one full core in plain gameplay (`mode=1`, no input pending).
+  - **Cause (evidence-based, not yet proven by A/B):**
+    - `config.toml` sets `standins_dir` to `C:\Users\mschon\repos\oblivion-host\tools\standins\out` instead of the repo default `tools/retail_standins/out`.
+    - That folder's DLLs were rewritten at `2026-12-06 13:43 local` (20:43 UTC, 10 minutes after the last fast run). The new `d3d9.dll` is `3419CC71…` (159,744 bytes), the binary promoted in `oblivion-host` `6bdaf20`, whose history notes "render-mode draw hash on by default" (CPU hashing of draw data).
+    - Fast runs used `0F2D08ED…` (204,288 bytes, still present in the `sandboxes/retail_run_635` sandbox).
+    - `oblivion-host` also has an uncommitted change to `tools/standins/d3d9.cpp`.
+  - **Impact:**
+    - `R#1008` was captured with a different stand-in from every other golden.
+    - Because of `H-33`, nothing detects the swap.
+  - **Fix:**
+    1. Decide which stand-in build goldens should use.
+    2. Point `standins_dir` at it (the repo's own `vibqa build-standins` output, or a pinned copy).
+    3. Fingerprint the DLLs (`H-33`).
+    4. Recapture `R#1008`.
 - **H-31 (`P1`): viblivion `--shim` Run-to-Run Nondeterminism (Solo)** — **OPEN (`viblivion-qa` only)**: see the backlog row and the `H-28` determinism table.
-  - **Next steps:**
-    1. Diff two solo runs of `s_lockpick_sneak` (`frames_run` `1757` vs `1763`) with the state track and the shim input log, to find the first divergent frame and its cause (input timing vs engine RNG / threading).
-    2. Until that is fixed, verdicts need repeat runs (`AGENTS.md` §3).
+  - **Divergence analysis (2026-12-07; `s_lockpick_sneak` `V#1094` vs `V#1214`, same build 16, both solo, both against `R#588`):**
+    1. **Inputs are identical.** Both shims delivered `473/473` events at the same frames relative to the world anchor (anchor frame `114` vs `113`), and the state tracks match exactly up to `world_frame 578` (apart from a `0.14u` z settle at `wf 7` that reconverges by `wf 10`).
+    2. **The first real divergence is a `coc` load while the console is open.** The cell changes at `wf 580` in both runs, but the menu-close sequence (`mode 3 -> 5`) runs at `wf 589` in `V#1094` and at `wf 583` in `V#1214`. The game resumes (`mode 1`) at `607` vs `608`. From there the same frame-scheduled keys land in different game states: `V#1094` opens the lockpick menu at `wf 682`, `V#1214` at `wf 659`. `V#1214` executes the `GetStage` console line 3 times, and the end save gives `Game Saved` in `V#1214` but `You cannot save right now` in `V#1094`. Final position: `(1664, 1583)` vs `(1566, 2492)`.
+    3. **This is common, not specific to lockpick.** Across the 24 scenarios of the two width-1 passes (`report_w1` / `report_w1b`), 19 have at least one non-game span (`mode != 1`: menus, console, loads) whose start or length differs by `1–3` frames between the passes. In 10 scenarios the player position later diverges by more than `5u`, and 8 of those 10 diverge *after* the first differing span (largest headline swings: `s_lockpick_sneak` `46.7 pp`, `s_dialogue_barter` `14.9`, `s_wolf_death` `13.7`, `s_swamp_telepe` `12.1`).
+    4. **There is a second, smaller mechanism.** `s_coast_fort` (`2.5u` at `wf 766`) and `s_wolf_death` (`1.2u` at `wf 548`, player standing still) drift in `mode 1` with no differing span before them. That is consistent with AI / physics timing (for example an NPC pushing the player); it was not investigated further.
+  - **Cause (mechanism 1):** the shim clock is virtual per presented frame, but load and menu transitions finish after a variable number of presents. This is consistent with asynchronous loading that runs on real time; I have not proven it at the thread level. Because script events are scheduled by frames since the world anchor, they don't wait for a load to finish, so a `1–6` frame load difference shifts every later input relative to game state.
+  - **Fix:** this is the same mechanism `H-23` targets. The `H-23` Layer 1 load-paused script clock, with wait barriers, should remove mechanism 1 from both the run-to-run noise and the Retail-vs-viblivion drift. Mechanism 2 would remain.
+  - **Until then:** verdicts need repeat runs (`AGENTS.md` §3).
+  - **Update (2026-12-07):** part of the measured noise was a comparator artifact, a pair straddling a cell change (see `H-23` Progress). With the `v6` comparator, the same solo pair differs by `3.63 pp` mean instead of `4.44 pp`. The `46.7 pp` `s_lockpick_sneak` swing is real state divergence and is unchanged.
 - ~~**H-32 (`P2`): Job Queue Unused by Agents, Sweeps Invisible on Queue Page, Broken `Finished` Count**~~ — **RESOLVED IN `viblivion-qa`**:
   - **Batches table:** new `batches` table ([db.py](src/vibqa/db.py) `create_batch` / `update_batch` / `finish_batch` / `list_batches`). `vibqa sweep` and `compare-builds` record themselves through `_BatchTracker` ([cli.py](src/vibqa/cli.py)):
     - total, finished and failed counts, the last item, and the settings;

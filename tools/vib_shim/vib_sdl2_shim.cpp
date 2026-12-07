@@ -22,6 +22,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <intrin.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -260,6 +261,48 @@ static bool   g_allowRealAltF4Pump = false;
 static bool   g_realQuitDelivered = false;
 static LONG64 g_quitDeliveredFrame = -1;
 static int    g_postQuitPresents = 0;
+
+// ---- H-23 / H-31 load-paused script clock (VIBQA_LOAD_PAUSE=1) ----
+// The scripted-input clock stops while a cell-changing load runs: from the first frame a
+// new parent cell is seen during a menu-mode span (or the span starts <= 3 frames after a
+// mode-1 cell change) until menu mode returns to 1, capped at g_loadPauseCap frames after
+// the cell change. This mirrors the Retail-side load exclusion in
+// state_diff.build_shim_frame_lookup(load_from_cell_change=True), so post-load events fire
+// relative to the end of *this* run's load instead of a fixed frame count from the anchor.
+// HarnessTick (sHarnessShots / sHarnessConsole / fHarnessQuitAfter) reads the same clock:
+// QueryPerformanceCounter calls returning into [g_harnessTickLo, g_harnessTickHi) get
+// time minus the paused frames, so shots and harness commands stay in step with input.
+static bool      g_loadPause = false;
+static LONG64    g_loadPauseCap = 120;
+static volatile LONG64 g_pausedFrames = 0;
+static uint64_t  g_rvaHarnessTick = 0;
+static uint64_t  g_harnessTickSize = 0;
+static uintptr_t g_harnessTickLo = 0;
+static uintptr_t g_harnessTickHi = 0;
+static uint32_t  g_lpPrevCell = 0;
+static bool      g_lpInRun = false;
+static bool      g_lpSawChange = false;
+static LONG64    g_lpChangeFrame = -1;
+static LONG64    g_lpMode1ChangeFrame = -1000;
+static LONG64    g_lpPauseStartFrame = -1;
+static LONG64    g_lpPauseSpans = 0;
+static LONG64    g_harnessQpcCalls = 0;
+// load_mark directives: Retail's load-start script frames. When this run's load starts within
+// kLoadMarkWindow frames of the next unused mark, the held clock is snapped to the mark, so a
+// +/-1 frame jitter in when the game begins the load cannot shift every later input.
+static const int    kMaxLoadMarks = 512;
+static const LONG64 kLoadMarkWindow = 15;
+static LONG64    g_loadMarks[kMaxLoadMarks];
+static int       g_numLoadMarks = 0;
+static int       g_loadMarkCursor = 0;
+static LONG64    g_loadMarkSnaps = 0;
+// Current non-game run is a load Retail did not have (no load_mark matched): not paused.
+static bool      g_lpSkipRun = false;
+static LONG64    g_lpSkippedLoads = 0;
+
+static LONG64 ScriptRelFrame() {
+    return g_frame - g_worldAnchorFrame - g_pausedFrames;
+}
 
 // ---- Logging ----
 static CRITICAL_SECTION g_logCs;
@@ -502,9 +545,23 @@ static void LoadInputScript() {
         } else if (strcmp(verb, "face") == 0) {
             unsigned long formId = strtoul(p, nullptr, 16);
             AddEvent(adj, EV_FACE, (int)(uint32_t)formId, 0);
+        } else if (strcmp(verb, "load_mark") == 0) {
+            // Script frame at which Retail's cell-changing load began (H-23). Not an input:
+            // UpdateLoadPause snaps the held clock to it when this run's load starts.
+            if (g_numLoadMarks < kMaxLoadMarks)
+                g_loadMarks[g_numLoadMarks++] = adj;
         }
     }
     fclose(f);
+    for (int i = 1; i < g_numLoadMarks; ++i) {
+        LONG64 x = g_loadMarks[i];
+        int j = i - 1;
+        while (j >= 0 && g_loadMarks[j] > x) {
+            g_loadMarks[j + 1] = g_loadMarks[j];
+            --j;
+        }
+        g_loadMarks[j + 1] = x;
+    }
     // Stable insertion sort by frame
     for (int i = 1; i < g_numEvents; ++i) {
         ScriptEv x = g_events[i];
@@ -544,7 +601,15 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     } else {
         ++g_sameFrameQpcCalls;
     }
-    LONGLONG val = VirtualQpcForFrame(f);
+    LONG64 clockFrame = f;
+    if (g_loadPause && g_harnessTickLo) {
+        uintptr_t ret = (uintptr_t)_ReturnAddress();
+        if (ret >= g_harnessTickLo && ret < g_harnessTickHi) {
+            clockFrame = f - g_pausedFrames;
+            ++g_harnessQpcCalls;
+        }
+    }
+    LONGLONG val = VirtualQpcForFrame(clockFrame);
     // Spin-wait safety valve: only advance intra-frame time if a loop polls QPC > 64 times in one frame.
     if (g_sameFrameQpcCalls > 64) {
         val += (LONGLONG)(g_sameFrameQpcCalls - 64) * (g_realQpf / 10000LL);
@@ -1100,6 +1165,14 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
         g_pdb.rvaPCBaseMagickaMult = val;
         return true;
     }
+    if (_stricmp(key, "harness_tick") == 0 || _stricmp(key, "FpsUnlock::HarnessTick") == 0) {
+        g_rvaHarnessTick = val;
+        return true;
+    }
+    if (_stricmp(key, "harness_tick_size") == 0) {
+        g_harnessTickSize = val;
+        return true;
+    }
     if (_stricmp(key, "off_form_type") == 0) { g_pdb.offFormType = (uint32_t)val; return true; }
     if (_stricmp(key, "off_form_id") == 0) { g_pdb.offFormId = (uint32_t)val; return true; }
     if (_stricmp(key, "off_ref_base") == 0) { g_pdb.offRefBase = (uint32_t)val; return true; }
@@ -1441,9 +1514,9 @@ static void EmitStateTelemetry() {
     char line[1024];
     int n = _snprintf_s(
         line, sizeof(line), _TRUNCATE,
-        "{\"frame\":%lld,\"world_frame\":%lld,\"mode\":%d,\"cell_id\":\"0x%08X\",\"cflags\":%u,"
+        "{\"frame\":%lld,\"world_frame\":%lld,\"script_frame\":%lld,\"mode\":%d,\"cell_id\":\"0x%08X\",\"cflags\":%u,"
         "\"pos\":[%.6f,%.6f,%.6f],\"rot\":[%.6f,%.6f]",
-        (long long)curFrame, (long long)relFrame, s.mode,
+        (long long)curFrame, (long long)relFrame, (long long)(relFrame - g_pausedFrames), s.mode,
         (unsigned)(s.hasCell ? s.cellId : 0u), (unsigned)(s.hasCell ? s.cflags : 0u),
         (double)(s.hasPlayer ? s.pos[0] : 0.0f),
         (double)(s.hasPlayer ? s.pos[1] : 0.0f),
@@ -1579,7 +1652,7 @@ static void AdvanceInputScript() {
     if (!g_worldAnchored)
         return;
 
-    LONG64 relFrame = g_frame - g_worldAnchorFrame;
+    LONG64 relFrame = ScriptRelFrame();
     Uint32 ts = (Uint32)VirtualTickForFrame(g_frame);
 
     while (g_evCursor < g_numEvents && g_events[g_evCursor].frame <= relFrame) {
@@ -1643,6 +1716,93 @@ static void AdvanceInputScript() {
     }
 }
 
+// ---- H-23 / H-31 load-paused script clock ----
+static bool SampleModeCell(uintptr_t exeBase, int* mode, uint32_t* cellId) {
+    *mode = 0;
+    *cellId = 0;
+    __try {
+        uintptr_t im = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaInterfaceMgr);
+        if (!IsValidUserPtr(im))
+            return false;
+        *mode = (int)*(volatile uint8_t*)(im + g_pdb.offImMode);
+        uintptr_t pl = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaPlayer);
+        if (IsValidUserPtr(pl)) {
+            uintptr_t cell = *(volatile uintptr_t*)(pl + g_pdb.offCell);
+            if (IsValidUserPtr(cell))
+                *cellId = *(volatile uint32_t*)(cell + g_pdb.offCellId);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Called once per presented frame, before g_frame advances. A frame counted as paused
+// does not advance ScriptRelFrame() for the frames after it (see the g_loadPause comment).
+static void UpdateLoadPause() {
+    if (!g_loadPause || !g_worldAnchored || !g_pdbHasRvas ||
+        g_pdb.rvaInterfaceMgr == 0 || g_pdb.rvaPlayer == 0)
+        return;
+    int mode = 0;
+    uint32_t cell = 0;
+    if (!SampleModeCell((uintptr_t)GetModuleHandleA(nullptr), &mode, &cell))
+        return;
+    LONG64 f = g_frame;
+    bool changed = cell != 0 && g_lpPrevCell != 0 && cell != g_lpPrevCell;
+    if (mode != 1) {
+        if (!g_lpInRun) {
+            g_lpInRun = true;
+            g_lpSawChange = changed || (f - g_lpMode1ChangeFrame) <= 3;
+            if (g_lpSawChange)
+                g_lpChangeFrame = f;
+        } else if (changed) {
+            g_lpSawChange = true;
+            g_lpChangeFrame = f;
+        }
+    } else {
+        if (changed)
+            g_lpMode1ChangeFrame = f;
+        g_lpInRun = false;
+        g_lpSawChange = false;
+        g_lpSkipRun = false;
+    }
+    if (cell != 0)
+        g_lpPrevCell = cell;
+
+    bool paused = g_lpInRun && g_lpSawChange && !g_lpSkipRun && (f - g_lpChangeFrame) < g_loadPauseCap;
+    if (paused && g_lpPauseStartFrame < 0) {
+        LONG64 rel = ScriptRelFrame();
+        while (g_loadMarkCursor < g_numLoadMarks && g_loadMarks[g_loadMarkCursor] < rel - kLoadMarkWindow)
+            ++g_loadMarkCursor;   // marks this run never reached a load near
+        if (g_loadMarkCursor < g_numLoadMarks && g_loadMarks[g_loadMarkCursor] <= rel + kLoadMarkWindow) {
+            LONG64 mark = g_loadMarks[g_loadMarkCursor++];
+            // Hold the clock at `mark` instead of `rel` for the rest of this load.
+            InterlockedExchangeAdd64(&g_pausedFrames, rel - mark);
+            ++g_loadMarkSnaps;
+            g_lpPauseStartFrame = f;
+            ShimLog("load_pause: start f=%lld rel=%lld mark=%lld cell=0x%08X mode=%d",
+                    (long long)f, (long long)rel, (long long)mark, (unsigned)cell, mode);
+        } else {
+            // Retail had no load here (the generator's Retail mapping kept these frames 1:1), so
+            // pausing would put every later input behind that mapping. Run like an unpaused shim.
+            g_lpSkipRun = true;
+            ++g_lpSkippedLoads;
+            paused = false;
+            ShimLog("load_pause: skip f=%lld rel=%lld (no Retail load_mark within %lld) cell=0x%08X mode=%d",
+                    (long long)f, (long long)rel, (long long)kLoadMarkWindow, (unsigned)cell, mode);
+        }
+    }
+    if (paused) {
+        InterlockedIncrement64(&g_pausedFrames);
+    } else if (g_lpPauseStartFrame >= 0) {
+        ++g_lpPauseSpans;
+        ShimLog("load_pause: end f=%lld len=%lld total_paused=%lld mode=%d capped=%d",
+                (long long)f, (long long)(f - g_lpPauseStartFrame), (long long)g_pausedFrames, mode,
+                (int)(g_lpInRun && g_lpSawChange));
+        g_lpPauseStartFrame = -1;
+    }
+}
+
 // ---- Vulkan Present hook ----
 static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentInfo) {
     int32_t r = g_realVkQueuePresentKHR(queue, pPresentInfo);
@@ -1651,6 +1811,7 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
         CheckWorldAnchor();
         StepVirtualAudio();
         EmitStateTelemetry();
+        UpdateLoadPause();
         if (g_realQuitDelivered && !g_exitSent) {
             ++g_postQuitPresents;
             ShimLog("post_quit_present: f=%lld rel=%lld quit_frame=%lld count=%d",
@@ -1660,7 +1821,7 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
         }
         LONG64 nextFrame = InterlockedIncrement64(&g_frame);
         if (g_worldAnchored && g_exitFrame >= 0 && !g_exitSent) {
-            LONG64 rel = nextFrame - g_worldAnchorFrame;
+            LONG64 rel = nextFrame - g_worldAnchorFrame - g_pausedFrames;
             if (rel >= g_exitFrame) {
                 g_exitSent = true;
                 ShimLog("exit: reached rel=%lld >= exit_frame=%lld, pushing SDL_QUIT",
@@ -2118,6 +2279,27 @@ static void InitShim() {
 
     InitStateTelemetry();
     LoadInputScript();
+
+    char lpBuf[16] = {};
+    if (GetEnvironmentVariableA("VIBQA_LOAD_PAUSE", lpBuf, sizeof(lpBuf)) > 0 && strcmp(lpBuf, "1") == 0) {
+        char capBuf[32] = {};
+        if (GetEnvironmentVariableA("VIBQA_LOAD_PAUSE_CAP", capBuf, sizeof(capBuf)) > 0) {
+            LONG64 cap = _strtoi64(capBuf, nullptr, 10);
+            if (cap >= 1 && cap <= 100000)
+                g_loadPauseCap = cap;
+        }
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        if (g_rvaHarnessTick && g_harnessTickSize) {
+            g_harnessTickLo = exeBase + (uintptr_t)g_rvaHarnessTick;
+            g_harnessTickHi = g_harnessTickLo + (uintptr_t)g_harnessTickSize;
+        }
+        // Without HarnessTick's range, shots and harness commands would stay on game time
+        // while input pauses, so the pause is only enabled when both are available.
+        g_loadPause = g_pdbHasRvas && g_harnessTickLo != 0;
+        ShimLog("load_pause: enabled=%d cap=%lld harness_tick=0x%llX..0x%llX",
+                (int)g_loadPause, (long long)g_loadPauseCap,
+                (unsigned long long)g_harnessTickLo, (unsigned long long)g_harnessTickHi);
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
@@ -2130,6 +2312,10 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
             ShimLog("exit: final_frame=%lld anchored=%d anchor_frame=%lld events_delivered=%d/%d post_quit_presents=%d",
                     (long long)g_frame, (int)g_worldAnchored, (long long)g_worldAnchorFrame,
                     g_evCursor, g_numEvents, g_postQuitPresents);
+            if (g_loadPause)
+                ShimLog("exit: load_pause paused_frames=%lld spans=%lld marks=%d snapped=%lld skipped=%lld harness_qpc_calls=%lld",
+                        (long long)g_pausedFrames, (long long)g_lpPauseSpans, g_numLoadMarks,
+                        (long long)g_loadMarkSnaps, (long long)g_lpSkippedLoads, (long long)g_harnessQpcCalls);
         }
         if (g_logFile != INVALID_HANDLE_VALUE) {
             CloseHandle(g_logFile);

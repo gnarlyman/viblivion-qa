@@ -1,11 +1,11 @@
 # s_crime_bounty_jail_stolen_confiscation: god mode with pinned Clear weather and noon GameHour, steal owned Iron Cuirass (0002FDA5 base 0001C6D1) in ICMarketDistrictTheBestDefense (0002C160), test Guard Arrest branch 1 in WeyeExterior (Pay Gold 100 -106 + stolen item confiscation), re-enter ICMarketDistrictTheBestDefense to steal owned Steel Cuirass (0002FDA2 base 000229A2), then test Guard Arrest branch 2 in WeyeExterior (Go to Jail 100 -154 -> Bastion Continue 320 -170 -> Evidence 0008526F confiscation check -> Serve Sentence on bedroll 0000A947 -> Confirm 320 -238 -> Release 320 -210); probe GetCrimeGold and GetItemCount cleanly in mode=1.
 # shot: start_crime @780
-# shot: exterior_stolen_guard @3607
-# shot: guard_dialog_pay_or_jail @3821
-# shot: guard_dialog_branch_jail @7618
-# shot: inside_bastion_jail @8509
-# shot: serve_sentence_confirm @9396
-# shot: end_crime @10500
+# shot: exterior_stolen_guard @3541
+# shot: guard_dialog_pay_or_jail @3755
+# shot: guard_dialog_branch_jail @7535
+# shot: inside_bastion_jail @8426
+# shot: serve_sentence_confirm @9313
+# shot: end_crime @10417
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -87,173 +87,173 @@
 3507 key_up 0x1C
 3523 key_down 0x29
 3527 key_up 0x29
-3611 mouse_button 0 down
-3615 mouse_button 0 up
-3650 mouse_button 0 down
-3654 mouse_button 0 up
-3689 mouse_button 0 down
-3693 mouse_button 0 up
-3728 mouse_button 0 down
-3732 mouse_button 0 up
-3767 mouse_button 0 down
-3771 mouse_button 0 up
-3825 mouse_move -400 400
-3828 mouse_move -400 400
-3831 mouse_move -400 400
-3837 mouse_move 100 -106
-3847 mouse_button 0 down
-3851 mouse_button 0 up
-3876 mouse_button 0 down
-3880 mouse_button 0 up
-3905 mouse_button 0 down
-3909 mouse_button 0 up
-4329 key_down 0x29
-4333 key_up 0x29
-4357 text fw 00038EEE 1
-4414 key_down 0x1C
-4418 key_up 0x1C
-4430 text set gamehour to 12
-4502 key_down 0x1C
-4506 key_up 0x1C
-4518 text player.GetCrimeGold
-4593 key_down 0x1C
-4597 key_up 0x1C
-4609 text player.GetItemCount 0001c6d1
-4711 key_down 0x1C
-4715 key_up 0x1C
-4727 text player.GetItemCount 0000000f
-4829 key_down 0x1C
-4833 key_up 0x1C
-4845 text coc ICMarketDistrictTheBestDefense
-4965 key_down 0x1C
-4969 key_up 0x1C
-5389 key_down 0x29
-5393 key_up 0x29
-5417 text fw 00038EEE 1
-5474 key_down 0x1C
-5478 key_up 0x1C
-5490 text set gamehour to 12
-5562 key_down 0x1C
-5566 key_up 0x1C
-5578 text player.moveto 0002fda2
-5662 key_down 0x1C
-5666 key_up 0x1C
-5756 key_down 0x29
-5760 key_up 0x29
-5784 text fw 00038EEE 1
-5841 key_down 0x1C
-5845 key_up 0x1C
-5857 text prid 0002fda2
-5914 key_down 0x1C
-5918 key_up 0x1C
-5930 text Activate player 1
-5999 key_down 0x1C
-6003 key_up 0x1C
-6015 text player.GetItemCount 000229a2
-6117 key_down 0x1C
-6121 key_up 0x1C
-6133 text coc WeyeExterior
-6199 key_down 0x1C
-6203 key_up 0x1C
-6623 key_down 0x29
-6627 key_up 0x29
-6651 text fw 00038EEE 1
-6708 key_down 0x1C
-6712 key_up 0x1C
-6724 text set gamehour to 12
-6796 key_down 0x1C
-6800 key_up 0x1C
-6812 text player.setcrimegold 500
-6899 key_down 0x1C
-6903 key_up 0x1C
-6915 text player.GetCrimeGold
-6990 key_down 0x1C
-6994 key_up 0x1C
-7006 text stopquest Tutorials
-7122 key_down 0x1C
-7126 key_up 0x1C
-7138 text stopquest DLCOrrery
-7214 key_down 0x1C
-7218 key_up 0x1C
-7230 text player.placeatme 0002937e 1 90 0
-7344 key_down 0x1C
-7348 key_up 0x1C
-7364 key_down 0x29
-7368 key_up 0x29
-7403 mouse_button 0 down
-7407 mouse_button 0 up
-7442 mouse_button 0 down
-7446 mouse_button 0 up
-7481 mouse_button 0 down
-7485 mouse_button 0 up
-7520 mouse_button 0 down
-7524 mouse_button 0 up
-7559 mouse_button 0 down
-7563 mouse_button 0 up
-7622 mouse_move -400 400
-7625 mouse_move -400 400
-7628 mouse_move -400 400
-7634 mouse_move 100 -154
-7644 mouse_button 0 down
-7648 mouse_button 0 up
-8513 key_down 0x29
-8517 key_up 0x29
-8541 text fw 00038EEE 1
-8598 key_down 0x1C
-8602 key_up 0x1C
-8614 text set gamehour to 12
-8686 key_down 0x1C
-8690 key_up 0x1C
-8702 text player.GetCrimeGold
-8777 key_down 0x1C
-8781 key_up 0x1C
-8793 text player.GetItemCount 000229a2
-8895 key_down 0x1C
-8899 key_up 0x1C
-8911 text player.moveto 0000a947
-8995 key_down 0x1C
-8999 key_up 0x1C
-9089 key_down 0x29
-9093 key_up 0x29
-9117 text fw 00038EEE 1
-9174 key_down 0x1C
-9178 key_up 0x1C
-9190 text prid 0000a947
-9247 key_down 0x1C
-9251 key_up 0x1C
-9263 text Activate player 1
-9332 key_down 0x1C
-9336 key_up 0x1C
-9352 key_down 0x29
-9356 key_up 0x29
-9400 mouse_move -400 400
-9403 mouse_move -400 400
-9406 mouse_move -400 400
-9412 mouse_move 320 -238
-9422 mouse_button 0 down
-9426 mouse_button 0 up
-9846 mouse_move -400 400
-9849 mouse_move -400 400
-9852 mouse_move -400 400
-9858 mouse_move 320 -190
-9868 mouse_button 0 down
-9872 mouse_button 0 up
-9917 key_down 0x29
-9921 key_up 0x29
-9945 text fw 00038EEE 1
-10002 key_down 0x1C
-10006 key_up 0x1C
-10018 text set gamehour to 12
-10090 key_down 0x1C
-10094 key_up 0x1C
-10106 text player.setcrimegold 0
-10187 key_down 0x1C
-10191 key_up 0x1C
-10203 text player.GetCrimeGold
-10278 key_down 0x1C
-10282 key_up 0x1C
-10294 text player.GetItemCount 000229a2
-10396 key_down 0x1C
-10400 key_up 0x1C
-10416 key_down 0x29
-10420 key_up 0x29
+3545 mouse_button 0 down
+3549 mouse_button 0 up
+3584 mouse_button 0 down
+3588 mouse_button 0 up
+3623 mouse_button 0 down
+3627 mouse_button 0 up
+3662 mouse_button 0 down
+3666 mouse_button 0 up
+3701 mouse_button 0 down
+3705 mouse_button 0 up
+3759 mouse_move -400 400
+3762 mouse_move -400 400
+3765 mouse_move -400 400
+3771 mouse_move 100 -106
+3781 mouse_button 0 down
+3785 mouse_button 0 up
+3810 mouse_button 0 down
+3814 mouse_button 0 up
+3839 mouse_button 0 down
+3843 mouse_button 0 up
+4263 key_down 0x29
+4267 key_up 0x29
+4291 text fw 00038EEE 1
+4348 key_down 0x1C
+4352 key_up 0x1C
+4364 text set gamehour to 12
+4436 key_down 0x1C
+4440 key_up 0x1C
+4452 text player.GetCrimeGold
+4527 key_down 0x1C
+4531 key_up 0x1C
+4543 text player.GetItemCount 0001c6d1
+4645 key_down 0x1C
+4649 key_up 0x1C
+4661 text player.GetItemCount 0000000f
+4763 key_down 0x1C
+4767 key_up 0x1C
+4779 text coc ICMarketDistrictTheBestDefense
+4899 key_down 0x1C
+4903 key_up 0x1C
+5323 key_down 0x29
+5327 key_up 0x29
+5351 text fw 00038EEE 1
+5408 key_down 0x1C
+5412 key_up 0x1C
+5424 text set gamehour to 12
+5496 key_down 0x1C
+5500 key_up 0x1C
+5512 text player.moveto 0002fda2
+5596 key_down 0x1C
+5600 key_up 0x1C
+5690 key_down 0x29
+5694 key_up 0x29
+5718 text fw 00038EEE 1
+5775 key_down 0x1C
+5779 key_up 0x1C
+5791 text prid 0002fda2
+5848 key_down 0x1C
+5852 key_up 0x1C
+5864 text Activate player 1
+5933 key_down 0x1C
+5937 key_up 0x1C
+5949 text player.GetItemCount 000229a2
+6051 key_down 0x1C
+6055 key_up 0x1C
+6067 text coc WeyeExterior
+6133 key_down 0x1C
+6137 key_up 0x1C
+6557 key_down 0x29
+6561 key_up 0x29
+6585 text fw 00038EEE 1
+6642 key_down 0x1C
+6646 key_up 0x1C
+6658 text set gamehour to 12
+6730 key_down 0x1C
+6734 key_up 0x1C
+6746 text player.setcrimegold 500
+6833 key_down 0x1C
+6837 key_up 0x1C
+6849 text player.GetCrimeGold
+6924 key_down 0x1C
+6928 key_up 0x1C
+6940 text stopquest Tutorials
+7056 key_down 0x1C
+7060 key_up 0x1C
+7072 text stopquest DLCOrrery
+7148 key_down 0x1C
+7152 key_up 0x1C
+7164 text player.placeatme 0002937e 1 90 0
+7278 key_down 0x1C
+7282 key_up 0x1C
+7298 key_down 0x29
+7302 key_up 0x29
+7320 mouse_button 0 down
+7324 mouse_button 0 up
+7359 mouse_button 0 down
+7363 mouse_button 0 up
+7398 mouse_button 0 down
+7402 mouse_button 0 up
+7437 mouse_button 0 down
+7441 mouse_button 0 up
+7476 mouse_button 0 down
+7480 mouse_button 0 up
+7539 mouse_move -400 400
+7542 mouse_move -400 400
+7545 mouse_move -400 400
+7551 mouse_move 100 -154
+7561 mouse_button 0 down
+7565 mouse_button 0 up
+8430 key_down 0x29
+8434 key_up 0x29
+8458 text fw 00038EEE 1
+8515 key_down 0x1C
+8519 key_up 0x1C
+8531 text set gamehour to 12
+8603 key_down 0x1C
+8607 key_up 0x1C
+8619 text player.GetCrimeGold
+8694 key_down 0x1C
+8698 key_up 0x1C
+8710 text player.GetItemCount 000229a2
+8812 key_down 0x1C
+8816 key_up 0x1C
+8828 text player.moveto 0000a947
+8912 key_down 0x1C
+8916 key_up 0x1C
+9006 key_down 0x29
+9010 key_up 0x29
+9034 text fw 00038EEE 1
+9091 key_down 0x1C
+9095 key_up 0x1C
+9107 text prid 0000a947
+9164 key_down 0x1C
+9168 key_up 0x1C
+9180 text Activate player 1
+9249 key_down 0x1C
+9253 key_up 0x1C
+9269 key_down 0x29
+9273 key_up 0x29
+9317 mouse_move -400 400
+9320 mouse_move -400 400
+9323 mouse_move -400 400
+9329 mouse_move 320 -238
+9339 mouse_button 0 down
+9343 mouse_button 0 up
+9763 mouse_move -400 400
+9766 mouse_move -400 400
+9769 mouse_move -400 400
+9775 mouse_move 320 -190
+9785 mouse_button 0 down
+9789 mouse_button 0 up
+9834 key_down 0x29
+9838 key_up 0x29
+9862 text fw 00038EEE 1
+9919 key_down 0x1C
+9923 key_up 0x1C
+9935 text set gamehour to 12
+10007 key_down 0x1C
+10011 key_up 0x1C
+10023 text player.setcrimegold 0
+10104 key_down 0x1C
+10108 key_up 0x1C
+10120 text player.GetCrimeGold
+10195 key_down 0x1C
+10199 key_up 0x1C
+10211 text player.GetItemCount 000229a2
+10313 key_down 0x1C
+10317 key_up 0x1C
+10333 key_down 0x29
+10337 key_up 0x29

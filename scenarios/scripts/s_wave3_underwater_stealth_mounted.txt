@@ -19,15 +19,15 @@
 # shot: underwater_drowning_damage @5259
 # shot: water_surfaced_recovery @5492
 # r phase3_shore_horse_transition @5663
-# shot: before_horse_mount @6369
-# shot: horse_shoreline_mounted @6449
-# shot: horse_water_edge_wade @6524
-# shot: horse_swimming_lake @6599
-# shot: horse_shore_emerged @6786
-# shot: horse_shore_jump @6802
-# shot: horse_third_person_view @6852
-# shot: horse_3p_orbit @6894
-# shot: end_wave3_underwater_stealth_mounted @7012
+# shot: before_horse_mount @6392
+# shot: horse_shoreline_mounted @6472
+# shot: horse_water_edge_wade @6547
+# shot: horse_swimming_lake @6622
+# shot: horse_shore_emerged @6809
+# shot: horse_shore_jump @6825
+# shot: horse_third_person_view @6875
+# shot: horse_3p_orbit @6917
+# shot: end_wave3_underwater_stealth_mounted @7035
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -286,40 +286,43 @@
 6252 text SetAngle Z 90
 6286 key_down 0x1C
 6289 key_up 0x1C
-6297 key_down 0x29
-6301 key_up 0x29
-6341 face 0004e28f
-6349 key_down 0x11
-6359 key_up 0x11
-6363 face 0004e28f
-6369 key_down 0x39
-6373 key_up 0x39
-6449 key_down 0x11
-6599 key_up 0x11
-6607 mouse_move -120 0
-6611 mouse_move -120 0
-6615 mouse_move -120 0
-6619 mouse_move -120 0
-6623 mouse_move -120 0
-6627 mouse_move -120 0
-6631 mouse_move -120 0
-6635 mouse_move -120 0
-6639 mouse_move -120 0
-6643 mouse_move -120 0
-6647 mouse_move -120 0
-6651 mouse_move -120 0
-6661 key_down 0x11
-6786 key_down 0x12
-6790 key_up 0x12
-6816 key_up 0x11
-6830 key_down 0x13
-6834 key_up 0x13
-6852 key_down 0x13
-6858 mouse_move 200 10
-6866 mouse_move 200 10
-6874 mouse_move 200 10
-6894 key_up 0x13
-6906 key_down 0x13
-6910 key_up 0x13
-6926 key_down 0x39
-6930 key_up 0x39
+6297 text tai
+6311 key_down 0x1C
+6314 key_up 0x1C
+6320 key_down 0x29
+6324 key_up 0x29
+6364 face 0004e28f
+6372 key_down 0x11
+6382 key_up 0x11
+6386 face 0004e28f
+6392 key_down 0x39
+6396 key_up 0x39
+6472 key_down 0x11
+6622 key_up 0x11
+6630 mouse_move -120 0
+6634 mouse_move -120 0
+6638 mouse_move -120 0
+6642 mouse_move -120 0
+6646 mouse_move -120 0
+6650 mouse_move -120 0
+6654 mouse_move -120 0
+6658 mouse_move -120 0
+6662 mouse_move -120 0
+6666 mouse_move -120 0
+6670 mouse_move -120 0
+6674 mouse_move -120 0
+6684 key_down 0x11
+6809 key_down 0x12
+6813 key_up 0x12
+6839 key_up 0x11
+6853 key_down 0x13
+6857 key_up 0x13
+6875 key_down 0x13
+6881 mouse_move 200 10
+6889 mouse_move 200 10
+6897 mouse_move 200 10
+6917 key_up 0x13
+6929 key_down 0x13
+6933 key_up 0x13
+6949 key_down 0x39
+6953 key_up 0x39

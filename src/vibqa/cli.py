@@ -44,9 +44,10 @@ from vibqa.runners.micro_fuzz import (
     generate_micro_fuzz_script,
     run_micro_fuzz_batch,
 )
-from vibqa.runners.retail_oracle import run_retail_capture
+from vibqa.runners.retail_oracle import retail_inputs_current, run_retail_capture
 from vibqa.runners.viblivion_builder import build_viblivion_pr_stack, fetch_open_pr_numbers
 from vibqa.runners.viblivion_runner import (
+    DEFAULT_LOAD_PAUSE,
     fetch_viblivion_release,
     register_viblivion_exe,
     run_viblivion_scenario,
@@ -172,8 +173,12 @@ def _retail_oracle_matches(
     expected_fp: dict[str, object],
     *,
     reuse_any_retail: bool = False,
+    cfg: AppConfig | None = None,
 ) -> bool:
     if retail_run.get("status") != "ok":
+        return False
+    # H-33: a golden from an older scenario script or other stand-ins is not comparable.
+    if cfg is not None and not retail_inputs_current(cfg, retail_run):
         return False
     summary = retail_run.get("summary")
     base_fp = summary.get("oracle_fingerprint") if isinstance(summary, dict) else None
@@ -193,6 +198,7 @@ def _find_resumable_comparison(
     db: Database,
     scenario_name: str,
     *,
+    cfg: AppConfig | None = None,
     build_id: int,
     harness_mode: str,
     shim_fps: int,
@@ -203,6 +209,7 @@ def _find_resumable_comparison(
     reuse_any_retail: bool = False,
     weather_sync: bool = False,
     force_high_va: bool = False,
+    load_pause: bool = DEFAULT_LOAD_PAUSE,
     guard_heap: int = 0,
     gpu_profile: str = "default",
 ) -> dict[str, object] | None:
@@ -242,11 +249,13 @@ def _find_resumable_comparison(
             continue
         if bool(cs.get("force_high_va", False)) != bool(force_high_va and harness_mode == "shim"):
             continue
+        if bool(cs.get("load_pause", False)) != bool(load_pause and harness_mode == "shim"):
+            continue
         if int(cs.get("guard_heap") or 0) != int(guard_heap):
             continue
         if str(cs.get("gpu_profile") or "default").lower() != str(gpu_profile or "default").lower():
             continue
-        if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail):
+        if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
             continue
         return {
             "baseline_run_id": int(row["baseline_run_id"]),
@@ -273,6 +282,7 @@ def _find_matching_vib_run(
     ini_ov_dict: dict[str, str] | None = None,
     weather_sync: bool = False,
     force_high_va: bool = False,
+    load_pause: bool = DEFAULT_LOAD_PAUSE,
     guard_heap: int = 0,
     gpu_profile: str = "default",
     include_failed: bool = False,
@@ -287,6 +297,7 @@ def _find_matching_vib_run(
         ini_ov_dict=ini_ov_dict if ini_ov_dict is not None else {},
         weather_sync=weather_sync,
         force_high_va=force_high_va,
+        load_pause=load_pause,
         guard_heap=guard_heap,
         gpu_profile=gpu_profile,
         include_failed=include_failed,
@@ -382,6 +393,7 @@ def _compare_builds_impl(
     weather_sync = bool(args.weather_sync)
     allow_weather_sync_mismatch = bool(getattr(args, "allow_weather_sync_mismatch", False))
     force_high_va = bool(args.high_va)
+    load_pause = bool(getattr(args, "load_pause", False))
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
     parallel = max(
@@ -423,6 +435,7 @@ def _compare_builds_impl(
                 ini_ov_dict=ini_ov_dict,
                 weather_sync=weather_sync,
                 force_high_va=force_high_va,
+                load_pause=load_pause,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 include_failed=bool(args.no_run),
@@ -437,6 +450,7 @@ def _compare_builds_impl(
                 ini_ov_dict=ini_ov_dict,
                 weather_sync=weather_sync,
                 force_high_va=force_high_va,
+                load_pause=load_pause,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 include_failed=bool(args.no_run),
@@ -481,6 +495,7 @@ def _compare_builds_impl(
         "parity_fps": eff_parity_fps,
         "weather_sync": weather_sync,
         "force_high_va": bool(force_high_va and mode_norm == "shim"),
+        "load_pause": bool(load_pause and mode_norm == "shim"),
         "guard_heap": guard_heap,
         "gpu_profile": gpu_profile,
         "ini_overrides": ini_ov_dict,
@@ -545,6 +560,7 @@ def _compare_builds_impl(
                     weather_sync=weather_sync,
                     allow_weather_sync_mismatch=allow_weather_sync_mismatch,
                     force_high_va=force_high_va,
+                    load_pause=load_pause,
                     guard_heap=guard_heap,
                     gpu_profile=gpu_profile,
                 )
@@ -560,6 +576,7 @@ def _compare_builds_impl(
                     ini_ov_dict=ini_ov_dict,
                     weather_sync=weather_sync,
                     force_high_va=force_high_va,
+                    load_pause=load_pause,
                     guard_heap=guard_heap,
                     gpu_profile=gpu_profile,
                     include_failed=True,
@@ -760,11 +777,11 @@ class _BatchTracker:
                 self.done += 1
             else:
                 self.failed += 1
-            done, failed = self.done, self.failed
-        try:
-            self.db.update_batch(self.batch_id, done=done, failed=failed, last_item=name)
-        except Exception:
-            pass
+            # Write under the lock: two items finishing together must not land out of order.
+            try:
+                self.db.update_batch(self.batch_id, done=self.done, failed=self.failed, last_item=name)
+            except Exception:
+                pass  # a missed progress write is repaired by the final write in __exit__
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self._stop.set()
@@ -774,6 +791,12 @@ class _BatchTracker:
             status = "done"
         else:
             status = "interrupted" if exc_type is KeyboardInterrupt else "failed"
+        with self._lock:
+            done, failed = self.done, self.failed
+        try:
+            self.db.update_batch(self.batch_id, done=done, failed=failed, emit=False)
+        except Exception:
+            pass
         try:
             self.db.finish_batch(self.batch_id, status=status)
         except Exception:
@@ -832,6 +855,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     ini_ov_dict = ini_overrides_dict(ini_ov)
     weather_sync = bool(args.weather_sync)
     force_high_va = bool(args.high_va)
+    load_pause = bool(getattr(args, "load_pause", False))
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
     expected_fp = compute_retail_oracle_fingerprint(
@@ -873,6 +897,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             resumed = _find_resumable_comparison(
                 db,
                 sc_name,
+                cfg=cfg,
                 build_id=build_id,
                 harness_mode=mode_norm,
                 shim_fps=shim_fps_i,
@@ -883,6 +908,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 reuse_any_retail=bool(args.reuse_any_retail),
                 weather_sync=weather_sync,
                 force_high_va=force_high_va,
+                load_pause=load_pause,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
             )
@@ -893,12 +919,20 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         if not args.refresh_retail:
             retail_runs = db.list_runs(scenario_name=sc_name, engine_kind="retail", limit=25)
             r_match = next(
-                (r for r in retail_runs if _retail_oracle_matches(r, expected_fp, reuse_any_retail=False)),
+                (
+                    r
+                    for r in retail_runs
+                    if _retail_oracle_matches(r, expected_fp, reuse_any_retail=False, cfg=cfg)
+                ),
                 None,
             )
             if r_match is None and bool(args.reuse_any_retail):
                 r_match = next(
-                    (r for r in retail_runs if _retail_oracle_matches(r, expected_fp, reuse_any_retail=True)),
+                    (
+                    r
+                    for r in retail_runs
+                    if _retail_oracle_matches(r, expected_fp, reuse_any_retail=True, cfg=cfg)
+                ),
                     None,
                 )
             if r_match is not None:
@@ -917,6 +951,8 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         "parallel_viblivion": parallel_viblivion,
         "parallel_compare": parallel_compare,
         "gpu_profile": gpu_profile,
+        "weather_sync": weather_sync,
+        "load_pause": bool(load_pause and mode_norm == "shim"),
         "total_scenarios": len(scenarios),
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "results": results,
@@ -947,6 +983,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             "build_label": target_build.get("label", ""),
             "harness_mode": mode_norm,
             "weather_sync": weather_sync,
+            "load_pause": bool(load_pause and mode_norm == "shim"),
             "parallel_retail": parallel_retail,
             "parallel_viblivion": parallel_viblivion,
             "parallel_compare": parallel_compare,
@@ -1030,6 +1067,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 weather_sync=weather_sync,
                 allow_weather_sync_mismatch=bool(getattr(args, "allow_weather_sync_mismatch", False)),
                 force_high_va=force_high_va,
+                load_pause=load_pause,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 retail_run_id=base_id,
@@ -1396,6 +1434,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
     )
     rv.add_argument(
+        "--load-pause",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_LOAD_PAUSE,
+        help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
+    )
+    rv.add_argument(
         "--guard-heap",
         type=int,
         choices=(0, 1, 2),
@@ -1447,6 +1491,12 @@ def main(argv: list[str] | None = None) -> int:
         "--high-va",
         action="store_true",
         help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
+    )
+    rab.add_argument(
+        "--load-pause",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_LOAD_PAUSE,
+        help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
     )
     rab.add_argument(
         "--guard-heap",
@@ -1545,6 +1595,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
     )
     swp.add_argument(
+        "--load-pause",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_LOAD_PAUSE,
+        help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
+    )
+    swp.add_argument(
         "--guard-heap",
         type=int,
         choices=(0, 1, 2),
@@ -1607,6 +1663,12 @@ def main(argv: list[str] | None = None) -> int:
         "--high-va",
         action="store_true",
         help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
+    )
+    cb.add_argument(
+        "--load-pause",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_LOAD_PAUSE,
+        help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
     )
     cb.add_argument(
         "--guard-heap",
@@ -1896,6 +1958,7 @@ def main(argv: list[str] | None = None) -> int:
                 weather_sync=bool(args.weather_sync),
                 allow_weather_sync_mismatch=bool(args.allow_weather_sync_mismatch),
                 force_high_va=bool(args.high_va),
+                load_pause=bool(getattr(args, "load_pause", False)),
                 guard_heap=int(args.guard_heap),
                 gpu_profile=str(args.gpu_profile or "default"),
                 keep_sandbox=args.keep_sandbox,
@@ -1912,6 +1975,7 @@ def main(argv: list[str] | None = None) -> int:
         retail_ov = filter_retail_ini_overrides(ini_ov)
         weather_sync = bool(args.weather_sync)
         force_high_va = bool(args.high_va)
+        load_pause = bool(getattr(args, "load_pause", False))
         guard_heap = int(args.guard_heap)
         gpu_profile = str(args.gpu_profile or "default")
         expected_fp = compute_retail_oracle_fingerprint(
@@ -1926,7 +1990,7 @@ def main(argv: list[str] | None = None) -> int:
         retail_runs = [
             r
             for r in db.list_runs(scenario_name=args.scenario, engine_kind="retail", limit=25)
-            if r["status"] == "ok"
+            if r["status"] == "ok" and retail_inputs_current(cfg, r)
         ]
         retail_run = next(
             (r for r in retail_runs if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
@@ -1964,6 +2028,7 @@ def main(argv: list[str] | None = None) -> int:
                 weather_sync=weather_sync,
                 allow_weather_sync_mismatch=bool(args.allow_weather_sync_mismatch),
                 force_high_va=force_high_va,
+                load_pause=load_pause,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 retail_run_id=int(retail_run["id"]),

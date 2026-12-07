@@ -36,6 +36,54 @@ from vibqa.weather_sync import apply_weather_pin_shifts
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
 OBLIVION_STEAM_APPID = "22330"
 
+# H-34: from this time until the H-33 fix recorded capture inputs, config.toml pointed
+# standins_dir at a reset oblivion-host build (d3d9.dll 3419CC71, CPU draw hash, 5-20x
+# slower). Goldens from that window without recorded inputs are not reused.
+LEGACY_UNTRUSTED_STANDINS_SINCE = "2026-12-06T20:43:00+00:00"
+
+
+def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, Any]:
+    """Hash what a Retail capture depends on beyond its settings: the scenario script and stand-ins (H-33)."""
+    script = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
+    return {
+        "script_sha256": file_sha256(script)[:16] if script.is_file() else "",
+        "standins_sha256": {
+            dll: (file_sha256(cfg.standins_dir / dll)[:16] if (cfg.standins_dir / dll).is_file() else "")
+            for dll in STANDIN_DLLS
+        },
+    }
+
+
+def retail_inputs_current(
+    cfg: AppConfig,
+    retail_run: dict[str, Any],
+    current: dict[str, Any] | None = None,
+) -> bool:
+    """True if a Retail golden was captured from the current scenario script and stand-ins (H-33).
+
+    Goldens captured before inputs were recorded are accepted only if they started before
+    the untrusted stand-in window (H-34) and their script file has not been modified since.
+    """
+    name = str(retail_run.get("scenario_name") or "")
+    summary = retail_run.get("summary")
+    recorded = summary.get("capture_inputs") if isinstance(summary, dict) else None
+    if isinstance(recorded, dict):
+        cur = current if current is not None else capture_inputs_fingerprint(cfg, name)
+        return recorded == cur
+    started = str(retail_run.get("started_at") or "")
+    if not started or started >= LEGACY_UNTRUSTED_STANDINS_SINCE:
+        return False
+    script = cfg.scenarios_dir / "scripts" / f"{name}.txt"
+    if not script.is_file():
+        return False
+    from datetime import UTC, datetime
+
+    try:
+        started_ts = datetime.fromisoformat(started).astimezone(UTC).timestamp()
+    except ValueError:
+        return False
+    return script.stat().st_mtime <= started_ts
+
 
 def _ensure_retail_build(db: Database, cfg: AppConfig) -> int:
     for b in db.list_builds(limit=20):
@@ -282,6 +330,7 @@ def run_retail_capture(
     for dll in STANDIN_DLLS:
         if not (cfg.standins_dir / dll).is_file():
             raise FileNotFoundError(f"Required stand-in DLL missing: {cfg.standins_dir / dll}")
+    capture_inputs = capture_inputs_fingerprint(cfg, scenario_name)
 
     script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
     if not script_path.is_file():
@@ -598,6 +647,7 @@ def run_retail_capture(
                 ini_overrides=retail_overrides,
                 weather_sync=weather_sync,
             ),
+            "capture_inputs": capture_inputs,
             "host_changed": host_changed,
             "diagnostic": diag_note,
         }

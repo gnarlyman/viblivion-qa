@@ -457,6 +457,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 ini_ov_dict=None,
                 weather_sync=None,
                 force_high_va=None,
+                load_pause=None,
                 guard_heap=None,
                 gpu_profile=None,
                 include_failed=True,
@@ -476,6 +477,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     ini_ov_dict=dict(rb_sum.get("ini_overrides") or {}),
                     weather_sync=rb_ws,
                     force_high_va=bool(rb_sum.get("force_high_va", False)),
+                    load_pause=bool(rb_sum.get("load_pause", False)),
                     guard_heap=int(rb_sum.get("guard_heap") or 0),
                     gpu_profile=str(rb_sum.get("gpu_profile") or "default"),
                     include_failed=True,
@@ -491,6 +493,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                         ini_ov_dict=None,
                         weather_sync=rb_ws,
                         force_high_va=None,
+                        load_pause=None,
                         guard_heap=None,
                         gpu_profile=None,
                         include_failed=True,
@@ -506,6 +509,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     ini_ov_dict=None,
                     weather_sync=None,
                     force_high_va=None,
+                    load_pause=None,
                     guard_heap=None,
                     gpu_profile=None,
                     include_failed=True,
@@ -856,6 +860,9 @@ def create_app(cfg: AppConfig) -> FastAPI:
             else:
                 payload.pop("ini_overrides", None)
 
+        if "load_pause" in payload:
+            # Kept explicit (not dropped when false): its default may be on (DEFAULT_LOAD_PAUSE).
+            payload["load_pause"] = bool(payload["load_pause"])
         for bool_key in ("weather_sync", "allow_weather_sync_mismatch", "force_high_va"):
             if bool_key in payload:
                 if bool(payload[bool_key]):
