@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import math
 import shutil
 from datetime import UTC, datetime, timedelta
@@ -262,6 +263,36 @@ def test_retail_dismiss_modal_post_shot_save() -> None:
     assert save_fr > last_move_fr
     assert cp_frames["qa_end"] is not None and cp_frames["qa_end"] > last_move_fr
     assert eff_exit > save_fr
+
+
+def test_multiple_workers_share_queue_without_orphaning_each_other(tmp_path: Path) -> None:
+    """H-27: a starting worker must not fail jobs held by another live worker."""
+    db = Database(tmp_path / "q.sqlite")
+    db.init_schema()
+    j_live = db.enqueue_job("doctor")
+    j_dead = db.enqueue_job("doctor")
+    j_self = db.enqueue_job("doctor")
+    j_queued = db.enqueue_job("doctor")
+    assert db.claim_next_job(111)["id"] == j_live  # live worker
+    assert db.claim_next_job(222)["id"] == j_dead  # worker that died
+    assert db.claim_next_job(333)["id"] == j_self  # previous incarnation of the starting pid
+    db.upsert_worker_heartbeat(111, state="running", current_job_id=j_live, phase="1/2 retail")
+    db.upsert_worker_heartbeat(333, state="running", current_job_id=j_self)
+    old_iso = (datetime.now(UTC) - timedelta(seconds=120)).replace(microsecond=0).isoformat()
+    db.upsert_worker_heartbeat(222, state="running", current_job_id=j_dead)
+    with db.connect() as conn:
+        conn.execute("UPDATE worker_heartbeats SET updated_at = ? WHERE worker_pid = 222", (old_iso,))
+
+    assert db.recover_orphaned_jobs(own_pid=333) == 2
+    status = {j["id"]: j["status"] for j in db.list_jobs()}
+    assert status == {j_live: "running", j_dead: "failed", j_self: "failed", j_queued: "queued"}
+
+    db.upsert_worker_heartbeat(444, state="idle")
+    ws = db.get_worker_status(stale_after_s=15)
+    assert ws["online"] is True
+    assert ws["online_count"] == 3  # 111, 333, 444 (222 is stale)
+    assert sorted(w["pid"] for w in ws["workers"]) == [111, 333, 444]
+    assert sorted(ws["running_job_ids"]) == sorted([j_live, j_self])
 
 
 def test_worker_heartbeats_and_scenario_ab_test(tmp_path: Path, monkeypatch) -> None:
@@ -1910,9 +1941,10 @@ def test_sweep_parallel_defaults_and_clamping(tmp_path: Path, monkeypatch, capsy
             }
         },
     )
+    monkeypatch.setattr(cli_mod, "_SWEEP_COMPARE_EXECUTOR", concurrent.futures.ThreadPoolExecutor)
 
     cases = [
-        (["--shim"], 4, 4),
+        (["--shim"], 4, 8),
         ([], 4, 1),
         (["--parallel-retail", "0", "--parallel-viblivion", "99"], 1, 16),
         (["--shim", "--parallel-retail", "25", "--parallel-viblivion", "-3"], 16, 1),
@@ -2034,6 +2066,7 @@ def test_sweep_pipelined_overlap_and_parallel_viblivion(tmp_path: Path, monkeypa
     monkeypatch.setattr(cli_mod, "run_retail_capture", _fake_retail)
     monkeypatch.setattr(cli_mod, "run_viblivion_scenario", _fake_vib)
     monkeypatch.setattr(cli_mod, "compare_runs", _fake_compare)
+    monkeypatch.setattr(cli_mod, "_SWEEP_COMPARE_EXECUTOR", concurrent.futures.ThreadPoolExecutor)
 
     rep_path = tmp_path / "pipelined_report.json"
     rc = cli_mod.main(
@@ -2056,13 +2089,153 @@ def test_sweep_pipelined_overlap_and_parallel_viblivion(tmp_path: Path, monkeypa
 
     rep = json.loads(rep_path.read_text(encoding="utf-8"))
     assert rep["parallel_retail"] == 4
-    assert rep["parallel_viblivion"] == 4
+    assert rep["parallel_viblivion"] == 8
     assert rep["finished_at"]
     assert rep["results"][sc_cached]["status"] == "ok"
     assert rep["results"][sc_fast]["status"] == "ok"
     assert rep["results"][sc_slow]["status"] == "ok"
     assert rep["results"][sc_ret_fail]["status"] == "retail_failed"
     assert "retail boom" in rep["results"][sc_ret_fail]["error"]
+
+
+def test_sweep_longest_first_and_compare_off_the_viblivion_slot(tmp_path: Path, monkeypatch) -> None:
+    """H-27: longest scenarios start first, a running comparison does not hold the viblivion slot,
+    and a comparison exception is recorded per scenario instead of aborting the sweep."""
+    import json
+    import threading
+
+    import vibqa.cli as cli_mod
+
+    cfg, db, v_build, _ = _make_minimal_vib_env(tmp_path)
+    confirmed = db.list_scenarios(status="confirmed")[:3]
+    assert len(confirmed) == 3
+    names = [str(s["name"]) for s in confirmed]
+    exit_frames = {str(s["name"]): int(s.get("exit_frame") or 1800) for s in confirmed}
+    expected_order = sorted(names, key=lambda n: (-exit_frames[n], n))
+
+    ret_b = db.create_build(engine_kind="retail", label="retail")
+    fp = compute_retail_oracle_fingerprint(
+        cfg.sandbox_config_dir,
+        width=640,
+        height=480,
+        ffdup=0,
+        state_every=1,
+        ini_overrides=None,
+        weather_sync=False,
+    )
+    for n in names:
+        rid = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name=n)
+        db.finish_run(rid, status="ok", summary={"oracle_fingerprint": fp})
+
+    vib_order: list[str] = []
+    second_vib_started = threading.Event()
+
+    def _fake_vib(_cfg, database: Database, sc_name: str, build_id: int, **_kw):
+        vib_order.append(sc_name)
+        if len(vib_order) == 2:
+            second_vib_started.set()
+        vid = database.create_run(build_id=build_id, engine_kind="viblivion", scenario_name=sc_name)
+        database.finish_run(vid, status="ok", summary={"shots_captured": 1, "shots_expected": 1})
+        out = database.get_run(vid)
+        assert out is not None
+        return out
+
+    first_cmp_saw_next_vib: list[bool] = []
+
+    def _fake_compare(_cfg, database: Database, _base_id: int, cand_id: int, **_kw):
+        run = database.get_run(cand_id)
+        assert run is not None
+        if run["scenario_name"] == expected_order[0]:
+            # With one viblivion slot, the next game can only start if this comparison
+            # is not occupying that slot.
+            first_cmp_saw_next_vib.append(second_vib_started.wait(timeout=5.0))
+        if run["scenario_name"] == expected_order[2]:
+            raise RuntimeError("compare boom")
+        return {"scorecard": {"headline_pct": 99.0, "verdict_label": "MATCH", "tracks": {}}}
+
+    monkeypatch.setattr(cli_mod, "load_config", lambda _p=None: cfg)
+    monkeypatch.setattr(cli_mod, "run_viblivion_scenario", _fake_vib)
+    monkeypatch.setattr(cli_mod, "compare_runs", _fake_compare)
+    monkeypatch.setattr(cli_mod, "_SWEEP_COMPARE_EXECUTOR", concurrent.futures.ThreadPoolExecutor)
+
+    rep_path = tmp_path / "lpt_report.json"
+    rc = cli_mod.main(
+        [
+            "sweep",
+            "--build-id",
+            str(v_build),
+            "--shim",
+            "--scenarios",
+            ",".join(names),
+            "--parallel-viblivion",
+            "1",
+            "--parallel-compare",
+            "2",
+            "--report-out",
+            str(rep_path),
+        ]
+    )
+    assert rc == 0
+    assert vib_order == expected_order
+    assert first_cmp_saw_next_vib == [True]
+    rep = json.loads(rep_path.read_text(encoding="utf-8"))
+    assert rep["parallel_compare"] == 2
+    assert rep["finished_at"]
+    assert rep["results"][expected_order[0]]["status"] == "ok"
+    assert rep["results"][expected_order[1]]["status"] == "ok"
+    assert rep["results"][expected_order[2]]["status"] == "compare_exception"
+    assert "compare boom" in rep["results"][expected_order[2]]["error"]
+
+    # H-32: the sweep is recorded as a finished batch with its progress.
+    batch = db.list_batches(limit=1)[0]
+    assert batch["kind"] == "sweep"
+    assert batch["status"] == "done"
+    assert (batch["total"], batch["done"], batch["failed"]) == (3, 2, 1)
+    assert batch["params"]["parallel_viblivion"] == 1
+    assert batch["finished_at"]
+
+    client = TestClient(create_app(cfg))
+    body = client.get("/api/batches?hours=24").json()
+    assert body["batches"][0]["id"] == batch["id"]
+    assert body["counts"]["runs_by_engine"]["viblivion"]["ok"] == 3
+
+
+def test_batches_report_stalled_and_activity_counts(tmp_path: Path) -> None:
+    """H-32: a 'running' batch without a heartbeat shows as stalled; counts are real totals."""
+    db = Database(tmp_path / "b.sqlite")
+    db.init_schema()
+    bid = db.create_batch("sweep", label="x", total=5)
+    db.update_batch(bid, done=2, failed=1, last_item="s_walk")
+    b = db.list_batches()[0]
+    assert (b["status"], b["done"], b["failed"], b["last_item"]) == ("running", 2, 1, "s_walk")
+    old_iso = (datetime.now(UTC) - timedelta(seconds=300)).replace(microsecond=0).isoformat()
+    with db.connect() as conn:
+        conn.execute("UPDATE batches SET updated_at = ? WHERE id = ?", (old_iso, bid))
+    assert db.list_batches()[0]["status"] == "stalled"
+    db.finish_batch(bid, status="interrupted")
+    assert db.list_batches()[0]["status"] == "interrupted"
+
+    from vibqa.scenarios import load_scenario_index
+
+    db.sync_scenarios_from_index(load_scenario_index(DEFAULT_REPO_ROOT / "scenarios"))
+    since = (datetime.now(UTC) - timedelta(hours=1)).replace(microsecond=0).isoformat()
+    b_id = db.create_build(engine_kind="viblivion", label="b")
+    for status in ("ok", "ok", "failed"):
+        rid = db.create_run(build_id=b_id, engine_kind="viblivion", scenario_name="s_walk")
+        db.finish_run(rid, status=status)
+    c = db.activity_counts(since)
+    assert (c["runs_ok"], c["runs_failed"]) == (2, 1)
+
+
+def test_sweep_compare_job_runs_in_a_spawned_process(tmp_path: Path) -> None:
+    """The default compare executor is a process pool, so its job and arguments must pickle."""
+    import pickle
+
+    import vibqa.cli as cli_mod
+
+    assert cli_mod._SWEEP_COMPARE_EXECUTOR is concurrent.futures.ProcessPoolExecutor
+    cfg, _db, _v_build, _ = _make_minimal_vib_env(tmp_path)
+    pickle.dumps((cli_mod._sweep_compare_job, cfg, 1, 2))
 
 
 def test_cross_save_and_micro_fuzz_set_tes4_allow_multi(tmp_path: Path, monkeypatch) -> None:

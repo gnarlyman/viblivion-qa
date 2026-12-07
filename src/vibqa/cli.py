@@ -294,6 +294,22 @@ def _find_matching_vib_run(
 
 
 def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
+    """Run compare-builds, finishing its batch record (H-32) however the command ends."""
+    holder: list[_BatchTracker] = []
+    try:
+        rc = _compare_builds_impl(cfg, args, holder)
+    except BaseException as exc:
+        if holder:
+            holder[0].__exit__(type(exc), exc, None)
+        raise
+    if holder:
+        holder[0].__exit__(None, None, None)
+    return rc
+
+
+def _compare_builds_impl(
+    cfg: AppConfig, args: argparse.Namespace, tracker_holder: list[_BatchTracker]
+) -> int:
     db = _sync_db(cfg)
     base_build_id = int(args.baseline_build_id)
     cand_build_id = int(args.candidate_build_id)
@@ -370,7 +386,7 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     gpu_profile = str(args.gpu_profile or "default")
     parallel = max(
         1,
-        min(16, int((4 if mode_norm == "shim" else 1) if args.parallel is None else args.parallel)),
+        min(16, int((8 if mode_norm == "shim" else 1) if args.parallel is None else args.parallel)),
     )
 
     all_confirmed = db.list_scenarios(status="confirmed")
@@ -385,7 +401,9 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 return 1
             scenarios.append(sc)
     else:
-        scenarios = sorted(all_confirmed, key=lambda s: (int(s["exit_frame"]), str(s["name"])))
+        scenarios = list(all_confirmed)
+    # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
+    scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
 
     runs_a: dict[str, dict[str, object] | None] = {}
     runs_b: dict[str, dict[str, object] | None] = {}
@@ -483,6 +501,29 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             flush=True,
         )
 
+    tracker = _BatchTracker(
+        db,
+        "compare_builds",
+        (
+            f"Build #{base_build_id} ({build_a.get('label', '')}) "
+            f"vs #{cand_build_id} ({build_b.get('label', '')})"
+        ),
+        len(missing_jobs) + len(scenarios),
+        {
+            "baseline_build_id": base_build_id,
+            "candidate_build_id": cand_build_id,
+            "harness_mode": mode_norm,
+            "weather_sync": weather_sync,
+            "parallel": parallel,
+            "runs_needed": len(missing_jobs),
+            "scenarios": len(scenarios),
+            "steps": "runs needed + scenarios compared",
+            "report_out": str(report_out) if report_out is not None else "",
+        },
+    )
+    tracker.__enter__()
+    tracker_holder.append(tracker)
+
     if missing_jobs:
         def _exec_one(
             sc_obj: dict[str, object], side: str, b_id: int
@@ -547,6 +588,29 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                     runs_a[sc_name] = run_obj
                 else:
                     runs_b[sc_name] = run_obj
+                tracker.item_finished(f"{sc_name} ({side})", ok=run_obj.get("status") == "ok")
+
+    def _ok_pair(sc_name: str) -> tuple[int, int] | None:
+        ra = runs_a.get(sc_name)
+        rb = runs_b.get(sc_name)
+        if ra is None or rb is None or ra.get("status") != "ok" or rb.get("status") != "ok":
+            return None
+        if ra.get("id") is None or rb.get("id") is None:
+            return None
+        return int(ra["id"]), int(rb["id"])
+
+    # Direct A-vs-B reports are CPU-bound and independent, so compute them concurrently (H-27).
+    # Before this they ran one at a time (208s for 63 scenarios).
+    pairs = {p for p in (_ok_pair(str(sc["name"])) for sc in scenarios) if p is not None}
+    direct_reports: dict[tuple[int, int], dict[str, object]] = {}
+    if pairs:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as cmp_pool:
+            cmp_futs = {
+                cmp_pool.submit(get_cached_or_compare_runs, cfg, db, a, b, persist_observations=False): (a, b)
+                for a, b in pairs
+            }
+            for fut in concurrent.futures.as_completed(cmp_futs):
+                direct_reports[cmp_futs[fut]] = fut.result()[0]
 
     for idx, sc in enumerate(scenarios, start=1):
         sc_name = str(sc["name"])
@@ -554,23 +618,13 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         rb = runs_b.get(sc_name)
         run_a_id = int(ra["id"]) if (ra is not None and ra.get("id") is not None) else None
         run_b_id = int(rb["id"]) if (rb is not None and rb.get("id") is not None) else None
-        both_ok = (
-            ra is not None
-            and rb is not None
-            and ra.get("status") == "ok"
-            and rb.get("status") == "ok"
-            and run_a_id is not None
-            and run_b_id is not None
-        )
+        ok_pair = _ok_pair(sc_name)
 
         direct_report: dict[str, object] | None = None
         diff_dir: str | None = None
-        if both_ok:
-            assert run_a_id is not None and run_b_id is not None
-            direct_report, _ = get_cached_or_compare_runs(
-                cfg, db, run_a_id, run_b_id, persist_observations=False
-            )
-            diff_dir = str(cfg.artifacts_dir / f"cmp_{run_a_id}_{run_b_id}")
+        if ok_pair is not None:
+            direct_report = direct_reports[ok_pair]
+            diff_dir = str(cfg.artifacts_dir / f"cmp_{ok_pair[0]}_{ok_pair[1]}")
 
         retail_a = find_retail_comparison_summary(
             db,
@@ -625,6 +679,7 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             "retail_delta": retail_delta,
         }
         results[sc_name] = entry
+        tracker.item_finished(sc_name, ok=status != "MISSING_RUNS")
         if report_out is not None:
             _write_json_atomic(report_out, report_state)
         if not args.json:
@@ -658,6 +713,86 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     return 0
 
 
+class _BatchTracker:
+    """Record a CLI batch (sweep / compare-builds) in the `batches` table so the Queue page shows it (H-32).
+
+    A background thread refreshes updated_at every 10s, so a killed process shows as 'stalled'.
+    On exit the batch is marked done, failed (exception), or interrupted (Ctrl+C).
+    """
+
+    def __init__(self, db: Database, kind: str, label: str, total: int, params: dict[str, object]) -> None:
+        self.db = db
+        self.kind = kind
+        self.label = label
+        self.total = total
+        self.params = params
+        self.done = 0
+        self.failed = 0
+        self.batch_id = 0
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._hb: threading.Thread | None = None
+
+    def __enter__(self) -> _BatchTracker:
+        try:
+            self.batch_id = self.db.create_batch(
+                self.kind, label=self.label, total=self.total, params=self.params
+            )
+        except Exception:
+            self.batch_id = 0  # tracking must never break the batch itself
+            return self
+        self._hb = threading.Thread(target=self._beat, name="vibqa-batch-heartbeat", daemon=True)
+        self._hb.start()
+        return self
+
+    def _beat(self) -> None:
+        while not self._stop.wait(10.0):
+            try:
+                self.db.update_batch(self.batch_id, emit=False)
+            except Exception:
+                pass
+
+    def item_finished(self, name: str, *, ok: bool) -> None:
+        if not self.batch_id:
+            return
+        with self._lock:
+            if ok:
+                self.done += 1
+            else:
+                self.failed += 1
+            done, failed = self.done, self.failed
+        try:
+            self.db.update_batch(self.batch_id, done=done, failed=failed, last_item=name)
+        except Exception:
+            pass
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self._stop.set()
+        if not self.batch_id:
+            return
+        if exc_type is None:
+            status = "done"
+        else:
+            status = "interrupted" if exc_type is KeyboardInterrupt else "failed"
+        try:
+            self.db.finish_batch(self.batch_id, status=status)
+        except Exception:
+            pass
+
+
+# Sweep comparisons are CPU-bound pure Python/numpy (about 5–8 s CPU each, wall equal to CPU),
+# so they run in worker processes instead of viblivion slot threads (H-27).
+# Tests swap this for ThreadPoolExecutor so monkeypatched `compare_runs` still applies.
+_SWEEP_COMPARE_EXECUTOR: type[concurrent.futures.Executor] = concurrent.futures.ProcessPoolExecutor
+
+
+def _sweep_compare_job(cfg: AppConfig, base_id: int, cand_id: int) -> dict[str, object]:
+    """Run one sweep comparison (in a worker process) and return only its scorecard."""
+    db = Database(cfg.db_path)
+    res = compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
+    return {"scorecard": res.get("scorecard") or {}}
+
+
 def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     db = _sync_db(cfg)
     builds = db.list_builds(limit=100)
@@ -683,8 +818,14 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         return 1
     parallel_retail = max(1, min(16, int(args.parallel_retail)))
     raw_pv = args.parallel_viblivion
-    default_pv = 4 if mode_norm == "shim" else 1
+    # H-28 width benchmark (24 scenarios, build 16): total throughput 370/490/591/625/596 frames/s
+    # at widths 1/4/8/12/16, with GPU p90 94% at 8 and 100% at 12+. 8 reaches 95% of peak.
+    default_pv = 8 if mode_norm == "shim" else 1
     parallel_viblivion = max(1, min(16, int(default_pv if raw_pv is None else raw_pv)))
+    raw_pc = getattr(args, "parallel_compare", None)
+    parallel_compare = max(
+        1, min(16, int(max(2, (parallel_viblivion + 1) // 2) if raw_pc is None else raw_pc))
+    )
 
     ini_ov = normalize_ini_overrides(args.ini)
     retail_ov = filter_retail_ini_overrides(ini_ov)
@@ -715,7 +856,9 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 return 1
             scenarios.append(sc)
     else:
-        scenarios = sorted(all_confirmed, key=lambda s: (int(s["exit_frame"]), str(s["name"])))
+        scenarios = list(all_confirmed)
+    # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
+    scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
 
     report_out: Path | None = args.report_out
     results: dict[str, dict[str, object]] = {}
@@ -772,6 +915,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         "parity_fps": int(args.fps),
         "parallel_retail": parallel_retail,
         "parallel_viblivion": parallel_viblivion,
+        "parallel_compare": parallel_compare,
         "gpu_profile": gpu_profile,
         "total_scenarios": len(scenarios),
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -784,13 +928,33 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     print(
         f"Sweep build=#{build_id} ({target_build.get('label')}) mode={mode_norm} "
         f"scenarios={total_n} resumed={len(results)} missing_retail={len(need_retail)} "
-        f"parallel_retail={parallel_retail} parallel_viblivion={parallel_viblivion}",
+        f"parallel_retail={parallel_retail} parallel_viblivion={parallel_viblivion} "
+        f"parallel_compare={parallel_compare}",
         flush=True,
     )
 
     report_lock = threading.Lock()
     active_total = len(active_list)
     done_count = 0
+
+    tracker = _BatchTracker(
+        db,
+        "sweep",
+        f"Sweep build #{build_id} ({target_build.get('label', '')}) · {mode_norm}",
+        active_total,
+        {
+            "build_id": build_id,
+            "build_label": target_build.get("label", ""),
+            "harness_mode": mode_norm,
+            "weather_sync": weather_sync,
+            "parallel_retail": parallel_retail,
+            "parallel_viblivion": parallel_viblivion,
+            "parallel_compare": parallel_compare,
+            "missing_retail": len(need_retail),
+            "resumed": len(results),
+            "report_out": str(report_out) if report_out is not None else "",
+        },
+    )
 
     def _record_result(sc_name: str, entry: dict[str, object], log_line: str) -> None:
         nonlocal done_count
@@ -800,6 +964,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             if report_out is not None:
                 _write_json_atomic(report_out, report_state)
             print(f"[{done_count}/{active_total}] {log_line}", flush=True)
+        tracker.item_finished(sc_name, ok=entry.get("status") == "ok")
 
     def _retail_failed_entry(
         sc_name: str, r_run: dict[str, object] | None, err: str = ""
@@ -908,7 +1073,36 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             )
             return
 
-        cmp_res = compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
+        # Hand the comparison to the compare pool so this viblivion slot can start its next game now.
+        c_fut = compare_pool.submit(_sweep_compare_job, cfg, base_id, cand_id)
+        with report_lock:
+            compare_futs.append(c_fut)
+        c_fut.add_done_callback(
+            lambda f, _sc=sc_name, _b=base_id, _c=cand_id, _vs=vs: _finish_compare(f, _sc, _b, _c, _vs)
+        )
+
+    def _finish_compare(
+        c_fut: concurrent.futures.Future[dict[str, object]],
+        sc_name: str,
+        base_id: int,
+        cand_id: int,
+        vs: dict[str, object],
+    ) -> None:
+        try:
+            cmp_res = c_fut.result()
+        except Exception as exc:
+            _record_result(
+                sc_name,
+                {
+                    "scenario": sc_name,
+                    "status": "compare_exception",
+                    "baseline_run_id": base_id,
+                    "candidate_run_id": cand_id,
+                    "error": f"{type(exc).__name__}: {exc}",
+                },
+                f"{sc_name}: COMPARE_EXCEPTION {type(exc).__name__}: {exc}",
+            )
+            return
         db.emit_event(
             "compare_finished",
             {
@@ -948,8 +1142,11 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             ),
         )
 
+    compare_futs: list[concurrent.futures.Future[dict[str, object]]] = []
     if active_list:
         with (
+            tracker,
+            _SWEEP_COMPARE_EXECUTOR(max_workers=parallel_compare) as compare_pool,
             concurrent.futures.ThreadPoolExecutor(max_workers=parallel_retail) as retail_pool,
             concurrent.futures.ThreadPoolExecutor(max_workers=parallel_viblivion) as vib_pool,
         ):
@@ -983,6 +1180,11 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
 
             for v_fut in concurrent.futures.as_completed(vib_futs):
                 v_fut.result()
+            # Every viblivion future has finished, so no more comparisons will be submitted.
+            # Leaving the `with` block calls compare_pool.shutdown(wait=True), which joins the
+            # thread that runs the _finish_compare callbacks, so every result is recorded
+            # before finished_at is written.
+            concurrent.futures.wait(list(compare_futs))
 
     report_state["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if report_out is not None:
@@ -1314,7 +1516,16 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "Concurrent viblivion + compare workers pipelined with Retail "
-            "(1..16, default: 4 for --shim, 1 for tier0)"
+            "(1..16, default: 8 for --shim, 1 for tier0)"
+        ),
+    )
+    swp.add_argument(
+        "--parallel-compare",
+        type=int,
+        default=None,
+        help=(
+            "Comparison worker processes, separate from viblivion slots "
+            "(1..16, default: max(2, ceil(parallel_viblivion / 2)))"
         ),
     )
     swp.add_argument("--validation", default="", help="VK_RHI_VALIDATION mode (core|sync|gpuav|bp)")
@@ -1414,7 +1625,7 @@ def main(argv: list[str] | None = None) -> int:
         "--parallel",
         type=int,
         default=None,
-        help="Concurrent viblivion workers (1..16, default: 4 for --shim, 1 for tier0)",
+        help="Concurrent viblivion workers (1..16, default: 8 for --shim, 1 for tier0)",
     )
     cb.add_argument(
         "--rerun",
@@ -1484,6 +1695,12 @@ def main(argv: list[str] | None = None) -> int:
         "--no-worker",
         action="store_true",
         help="Serve only HTTP/SSE without auto-starting a background job worker",
+    )
+    srv.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Worker processes to keep for the job queue; each runs one job at a time (0..16, default: 1)",
     )
 
     wrk = sub.add_parser("worker", help="Run the background job worker")
@@ -1924,19 +2141,26 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "serve":
         db = _sync_db(cfg)
-        worker_proc: subprocess.Popen[bytes] | None = None
-        if not args.no_worker and not db.get_worker_status().get("online"):
+        worker_procs: list[subprocess.Popen[bytes]] = []
+        # Top up to --workers live worker processes. They share the queue through the
+        # atomic BEGIN IMMEDIATE claim, so N workers run up to N jobs concurrently (H-27).
+        want = max(0, min(16, int(args.workers))) if not args.no_worker else 0
+        missing = max(0, want - int(db.get_worker_status().get("online_count") or 0))
+        if missing:
             worker_cmd = [sys.executable, "-m", "vibqa"]
             if args.config:
                 worker_cmd.extend(["--config", str(args.config)])
             worker_cmd.append("worker")
             log_out = (cfg.logs_dir / "worker.log").open("ab")
-            worker_proc = subprocess.Popen(
-                worker_cmd,
-                cwd=str(cfg.repo_root),
-                stdout=log_out,
-                stderr=subprocess.STDOUT,
-            )
+            for _ in range(missing):
+                worker_procs.append(
+                    subprocess.Popen(
+                        worker_cmd,
+                        cwd=str(cfg.repo_root),
+                        stdout=log_out,
+                        stderr=subprocess.STDOUT,
+                    )
+                )
         app = create_app(cfg)
         host = args.host or cfg.web_host
         port = args.port or cfg.web_port
@@ -1949,8 +2173,10 @@ def main(argv: list[str] | None = None) -> int:
                 log_level="info",
             )
         finally:
-            if worker_proc is not None and worker_proc.poll() is None:
-                worker_proc.terminate()
+            for worker_proc in worker_procs:
+                if worker_proc.poll() is None:
+                    worker_proc.terminate()
+            for worker_proc in worker_procs:
                 try:
                     worker_proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:

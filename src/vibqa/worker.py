@@ -318,7 +318,7 @@ def run_worker_loop(
     cfg.ensure_runtime_dirs()
     db = Database(cfg.db_path)
     db.init_schema()
-    recovered = db.recover_orphaned_jobs()
+    recovered = db.recover_orphaned_jobs(own_pid=os.getpid())
     if recovered:
         db.emit_event("worker_recovered", {"orphaned_jobs": recovered, "pid": os.getpid()})
 

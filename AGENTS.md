@@ -13,8 +13,39 @@ Contract for all sessions and subagents working in this repository (`viblivion-q
 ## 2. Reproduction Steps & Visual Evidence
 - **Standalone in-game repros only:** Game bug reproduction steps must use **only `Oblivion64.exe`** (in-game console commands / actions from any save or new game — never `vibqa`, `--shim`, QA scripts, Retail `Oblivion.exe`, or external tools), and must demonstrate the **failing behavior only**.
 - **Screenshot evidence:** Always capture, inspect (`read_file`), and link visual screenshot evidence when investigating or reporting visual, UI/HUD, shader, lighting, physics-position, or gameplay-visible findings.
+- **Cite the reproducing `viblivion-qa` scenario in every upstream PR:** Every PR opened against `new-coke/viblivion` must name, in its description, each `viblivion-qa` scenario used to find or reproduce the issue, as a hyperlink to that scenario's script in the public `viblivion-qa` repo.
+  - **Link form:** a commit permalink, `[s_name](https://github.com/gnarlyman/viblivion-qa/blob/<commit-sha>/scenarios/scripts/s_name.txt)`, optionally with a line anchor (`#L120-L140`) for the triggering steps. Prefer a permalink over `blob/main`, because scripts change over time.
+  - **The link must resolve:** the scenario and any script edits must already be committed and pushed to `gnarlyman/viblivion-qa` before the PR is opened.
+  - **Also list:** the Retail / viblivion run IDs, and the comparison (`R#…` / `V#…`) that shows the failure and, where available, the fix.
+  - **Repro steps stay standalone:** the scenario link supplements the standalone `Oblivion64.exe` steps required above; it never replaces them.
+  - **Use a "Reproduced by" section,** for example:
+    > **Reproduced by (viblivion-qa):** [`s_triangle_pick_distance_scaling`](https://github.com/gnarlyman/viblivion-qa/blob/<sha>/scenarios/scripts/s_triangle_pick_distance_scaling.txt), `R#597` vs `V#738`
+  - **Existing PRs:** when updating an existing upstream PR, add this section if it is missing.
 
-## 3. Database, Sandbox & Cross-Repo Hygiene
+## 3. Running the Harness Efficiently (host: `i9-13900KF`, `64 GB`, `RTX 4090`)
+- **Batch, don't loop:** to run more than one scenario, use one `vibqa sweep --build-id <N> --shim --weather-sync --scenarios a,b,c --report-out <file>` (or no `--scenarios` for all confirmed), not a loop of `run-viblivion` / `run-ab` calls.
+  - **Why:** a sweep reuses matching cached Retail goldens, runs Retail, viblivion and comparisons in parallel pools, starts the longest scenarios first, writes a resumable JSON report, and appears as a batch with progress and ETA on the WebUI Queue page.
+  - **Retries:** add `--resume` to skip scenarios already compared for that build and settings.
+- **Default widths are already sized for this host; don't lower them without a reason:**
+  - `--parallel-viblivion 8` (the `--shim` default): about `95%` of peak throughput. In the `H-28` benchmark, total throughput was `370 / 490 / 591 / 625 / 596` frames/s at widths `1 / 4 / 8 / 12 / 16`, and the GPU hits `100%` from 12.
+  - `--parallel-retail 4`.
+  - `--parallel-compare max(2, ceil(viblivion / 2))`: comparisons run in separate processes, so they don't hold a game slot.
+  - **Don't exceed 12 viblivion instances in total.** Above that the GPU saturates and frame timing drifts.
+- **One heavy batch at a time:** each sweep sizes its pools on its own, so two concurrent sweeps double the load.
+  - **Before launching,** check the Queue page or `GET /api/batches` and `GET /api/active` for running batches and games, plus `Get-Process Oblivion*`.
+  - **If another batch is running,** wait for it, or keep the combined viblivion width at 12 or less.
+- **Build A vs build B:** use `vibqa compare-builds <A> <B> --shim --weather-sync`.
+  - **No new runs:** add `--no-run` to compare only existing runs.
+  - **Results:** the report goes to `--report-out`, and the runs can be viewed side by side by choosing the other build in the WebUI Compare "against" picker.
+- **Queued (background) work:** `POST /api/jobs` or the WebUI Queue page, executed by `vibqa worker`.
+  - **More capacity:** start the server with `vibqa serve --workers N` (each worker runs one job at a time and shares the queue).
+  - **Use the queue for** fire-and-forget runs you don't need to wait on; use the CLI when you need the result in this session.
+- **One run is not a verdict (`H-31`):**
+  - **Treat a single run as noisy.** Solo `--shim` runs of the same build vary from run to run: a mean of `4.4 pp` headline difference between two identical passes, and up to `47 pp` on `s_lockpick_sneak`.
+  - **Before reporting a small delta or a build-vs-build regression,** rerun the affected scenarios and confirm the difference reproduces.
+- **Always finish what you start:** never kill a sweep or run without cleaning up `status='running'` rows (see §4). An interrupted sweep marks its batch `interrupted`, and a killed one shows as `stalled` on the Queue page.
+
+## 4. Database, Sandbox & Cross-Repo Hygiene
 - **Strict repo boundary (`viblivion-qa` vs `viblivion`):** All QA, harness, proxy shim (`vib_sdl2_shim`), runner, scenario script, comparator, and Retail oracle fixes belong **strictly in `viblivion-qa`**. NEVER modify `..\viblivion` (including `src/FpsUnlock.*` or harness/telemetry hooks) or open a PR against `new-coke/viblivion` for anything that is not a real bug or feature of the game itself.
 - **Clean up orphaned DB runs:** Never leave `status='running'` rows in `<artifacts_root>/db/vibqa.sqlite` when cancelling or interrupting `capture-retail` / `run-viblivion` / `run-ab` / `sweep` processes.
 - **Off-limits & worktree safety:** Never modify the user's `Documents\My Games\Oblivion\Oblivion.ini`, the Oblivion game install directory, or dirty working trees in `..\viblivion` — use isolated git worktrees (`viblivion_builder.py` / `git worktree add --detach`) when building `viblivion` commits.
