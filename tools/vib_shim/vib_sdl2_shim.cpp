@@ -1804,7 +1804,32 @@ static void UpdateLoadPause() {
 }
 
 // ---- Vulkan Present hook ----
-// H-43: time spent inside the real present vs the whole frame, logged every 1000 presents.
+// H-43: time spent inside the real present vs the whole frame, logged every 1000 presents,
+// plus time blocked in vkWaitForFences / vkAcquireNextImageKHR (any thread) over the same window.
+typedef int32_t (__stdcall *PFN_vkWaitForFences)(void* device, uint32_t count, const void* pFences, uint32_t waitAll, uint64_t timeout);
+typedef int32_t (__stdcall *PFN_vkAcquireNextImageKHR)(void* device, uint64_t swapchain, uint64_t timeout, uint64_t sem, uint64_t fence, uint32_t* pIndex);
+static PFN_vkWaitForFences       g_realVkWaitForFences = nullptr;
+static PFN_vkAcquireNextImageKHR g_realVkAcquireNextImageKHR = nullptr;
+static volatile LONG64 g_fenceWaitSum = 0, g_acquireWaitSum = 0;
+
+static int32_t __stdcall HkVkWaitForFences(void* device, uint32_t count, const void* pFences, uint32_t waitAll, uint64_t timeout) {
+    LARGE_INTEGER a, b;
+    QueryPerformanceCounter(&a);
+    int32_t r = g_realVkWaitForFences(device, count, pFences, waitAll, timeout);
+    QueryPerformanceCounter(&b);
+    InterlockedAdd64(&g_fenceWaitSum, b.QuadPart - a.QuadPart);
+    return r;
+}
+
+static int32_t __stdcall HkVkAcquireNextImageKHR(void* device, uint64_t swapchain, uint64_t timeout, uint64_t sem, uint64_t fence, uint32_t* pIndex) {
+    LARGE_INTEGER a, b;
+    QueryPerformanceCounter(&a);
+    int32_t r = g_realVkAcquireNextImageKHR(device, swapchain, timeout, sem, fence, pIndex);
+    QueryPerformanceCounter(&b);
+    InterlockedAdd64(&g_acquireWaitSum, b.QuadPart - a.QuadPart);
+    return r;
+}
+
 static LONG64 g_presentQpcFreq = 0, g_presentLastEnd = 0, g_presentInSum = 0, g_presentInMax = 0, g_presentPeriodSum = 0;
 static int    g_presentWindowCount = 0;
 
@@ -1826,9 +1851,11 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
         g_presentLastEnd = t1.QuadPart;
         if (++g_presentWindowCount == 1000) {
             double toMs = 1000.0 / (double)g_presentQpcFreq;
-            ShimLog("present_time: f=%lld in_avg_ms=%.3f in_max_ms=%.3f frame_avg_ms=%.3f",
+            LONG64 fenceSum = InterlockedExchange64(&g_fenceWaitSum, 0);
+            LONG64 acqSum = InterlockedExchange64(&g_acquireWaitSum, 0);
+            ShimLog("present_time: f=%lld in_avg_ms=%.3f in_max_ms=%.3f frame_avg_ms=%.3f fence_ms_per_frame=%.3f acquire_ms_per_frame=%.3f",
                     (long long)g_frame, g_presentInSum * toMs / 1000.0, g_presentInMax * toMs,
-                    g_presentPeriodSum * toMs / 1000.0);
+                    g_presentPeriodSum * toMs / 1000.0, fenceSum * toMs / 1000.0, acqSum * toMs / 1000.0);
             g_presentWindowCount = 0;
             g_presentInSum = g_presentInMax = g_presentPeriodSum = 0;
         }
@@ -1871,6 +1898,14 @@ static PFN_vkVoidFunction __stdcall HkVkGetDeviceProcAddr(void* device, const ch
         g_realVkQueuePresentKHR = (PFN_vkQueuePresentKHR)fn;
         ShimLog("vk: hooked vkQueuePresentKHR via vkGetDeviceProcAddr");
         return (PFN_vkVoidFunction)HkVkQueuePresentKHR;
+    }
+    if (strcmp(pName, "vkWaitForFences") == 0) {
+        g_realVkWaitForFences = (PFN_vkWaitForFences)fn;
+        return (PFN_vkVoidFunction)HkVkWaitForFences;
+    }
+    if (strcmp(pName, "vkAcquireNextImageKHR") == 0) {
+        g_realVkAcquireNextImageKHR = (PFN_vkAcquireNextImageKHR)fn;
+        return (PFN_vkVoidFunction)HkVkAcquireNextImageKHR;
     }
     return fn;
 }
