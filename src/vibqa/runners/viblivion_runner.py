@@ -230,8 +230,18 @@ def _fmt_sec(sec: float) -> float:
 
 
 def _fmt_sec_floor(sec: float) -> float:
-    """Floor seconds to 4 decimals so virtual 60 Hz frames fire on exact frame N (never N+1)."""
-    return float(f"{math.floor(sec * 10000.0) / 10000.0:.6g}")
+    """Floor seconds so virtual 60 Hz frames fire on exact frame N (never N+1).
+
+    The value is written to the INI with ``%.6g`` (6 significant digits), so it is
+    floored to as many decimals as 6 significant digits can hold (at most 4).
+    Flooring to 4 decimals first and then printing ``%.6g`` would round times of
+    100 s or more back *up* to 3 decimals and fire one frame late (H-24).
+    """
+    if sec <= 0.0:
+        return 0.0
+    int_digits = len(str(int(sec)))
+    q = 10 ** max(0, min(4, 6 - int_digits))
+    return float(f"{math.floor(sec * q + 1e-6) / q:.6g}")
 
 
 VALID_HARNESS_MODES = ("tier0", "shim")
@@ -441,6 +451,7 @@ def extract_shim_script_from_retail_script(
     shim_fps: int = 60,
     scenario_name: str | None = None,
     emit_shim_face: bool = False,
+    load_pause: bool = False,
 ) -> str:
     """Extract post-world raw gameplay & console input from a Retail script, mapped to 0-based shim frames.
 
@@ -462,6 +473,7 @@ def extract_shim_script_from_retail_script(
             retail_state_samples,
             console_intervals=None,
             save_frames=retail_save_frames,
+            load_from_cell_change=load_pause,
         )
     anchor = shim_ws if shim_ws is not None else int(world_anchor_frame)
     min_world_frame = max(701, anchor)
@@ -469,7 +481,24 @@ def extract_shim_script_from_retail_script(
     fps_val = max(1, int(shim_fps))
     rewrite_controls_return = scenario_name in (None, "s_menus_tour")
 
-    out_lines = ["# Auto-generated 0-based in-world shim input script"]
+    # H-23 load-paused clock: each Retail load gets a load_mark (its start, in shim frames) that
+    # the shim snaps its held clock to, so a +/-1 frame jitter in when this run's load starts
+    # cannot shift every later input. Events Retail had *inside* its load keep their mapping
+    # (collapsed onto the mark): Retail delivers them in one burst late in its load (H-21 #2),
+    # which neither placement reproduces; moving them after the load was measured to be worse
+    # (s_dialogue_barter 87% -> 36%: the burst is a typed `fw ...` pin that then hits gameplay).
+    load_spans: list[tuple[int, int]] = (
+        list(getattr(shim_at, "load_spans", [])) if (load_pause and shim_at is not None) else []
+    )
+    load_marks: list[tuple[int, int, int]] = []  # (retail ld_s, retail ld_e, shim mark)
+    for ld_s, ld_e in load_spans:
+        if ld_e > min_world_frame and shim_at is not None:
+            load_marks.append((ld_s, ld_e, shim_at(ld_s)))
+
+    out_events: list[tuple[int, int, str]] = []  # (shim frame, order, line)
+    for _ld_s, _ld_e, mark in load_marks:
+        mark_fr = mark if fps_val == 60 else int(round(mark * fps_val / 60.0))
+        out_events.append((mark_fr, -1, f"{mark_fr} load_mark"))
     for idx, (fr, op, arg) in enumerate(raw_events):
         if fr < min_world_frame or idx in redundant_tildes:
             continue
@@ -481,8 +510,13 @@ def extract_shim_script_from_retail_script(
             arg = "530 -75"
         base_fr = shim_at(fr) if shim_at is not None else max(0, fr - anchor)
         rel_fr = base_fr if fps_val == 60 else int(round(base_fr * fps_val / 60.0))
-        out_lines.append(f"{rel_fr} {op} {arg}".rstrip())
+        out_events.append((rel_fr, idx, f"{rel_fr} {op} {arg}".rstrip()))
 
+    if load_marks:
+        # Stable by frame; load_mark lines (order -1) precede inputs on the same frame.
+        out_events.sort(key=lambda e: (e[0], e[1]))
+    out_lines = ["# Auto-generated 0-based in-world shim input script"]
+    out_lines.extend(line for _f, _o, line in out_events)
     return "\n".join(out_lines) + "\n"
 
 
@@ -737,6 +771,7 @@ def build_tier0_harness_overrides(
     harness_mode: str = "tier0",
     shim_fps: int = 60,
     emit_shim_face: bool = False,
+    load_pause: bool = False,
 ) -> tuple[list[tuple[str, str, str]], dict[str, int]]:
     """Map scenario shot_frames/exit_frame + optional Retail state into viblivion harness INI keys."""
     if harness_mode not in VALID_HARNESS_MODES:
@@ -760,6 +795,7 @@ def build_tier0_harness_overrides(
                 retail_state_samples,
                 console_intervals=None,
                 save_frames=retail_save_frames,
+                load_from_cell_change=load_pause,
             )
         else:
             unpaused_ws, unpaused_at = build_unpaused_frame_lookup(retail_state_samples)
@@ -1045,7 +1081,17 @@ _PDB_SYMBOL_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("im", ("InterfaceManager::pInstance",)),
     ("sky", ("Sky::pInstance",)),
     ("get_form", ("TESForm::GetFormByNumericID",)),
+    # H-23: the shim serves load-paused time to clock reads made from inside this function.
+    ("harness_tick", ("FpsUnlock::HarnessTick",)),
 )
+# Symbols the shim's load-paused clock needs (mode + cell sampling and HarnessTick's range).
+_LOAD_PAUSE_SYMBOLS = ("pPlayer", "im", "harness_tick", "harness_tick_size")
+# Matches the Retail-side cap in build_shim_frame_lookup (min(next change, change + 120)).
+LOAD_PAUSE_CAP_FRAMES = 120
+# Default for `--load-pause` in the CLI, queue jobs and WebUI-launched runs (H-23 Layer 1).
+DEFAULT_LOAD_PAUSE = True
+# Function symbols whose byte size is also passed to the shim (as "<key>_size").
+_PDB_SIZED_SYMBOLS = frozenset({"harness_tick"})
 
 
 def _resolve_pdb_rvas_for_exe(exe_path: Path) -> dict[str, int]:
@@ -1150,6 +1196,8 @@ def _resolve_pdb_rvas_for_exe(exe_path: Path) -> dict[str, int]:
                             rva = int(info.Address) - mod_base
                             if rva > 0:
                                 resolved[out_key] = rva
+                                if out_key in _PDB_SIZED_SYMBOLS and int(info.Size) > 0:
+                                    resolved[f"{out_key}_size"] = int(info.Size)
                                 break
                 return resolved
             finally:
@@ -1180,8 +1228,13 @@ def run_viblivion_scenario(
     retail_run_id: int | None = None,
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
+    load_pause: bool = DEFAULT_LOAD_PAUSE,
 ) -> dict[str, Any]:
-    """Run a confirmed scenario on 64-bit viblivion using Tier-0 or Tier-2 SDL2 shim hooks."""
+    """Run a confirmed scenario on 64-bit viblivion using Tier-0 or Tier-2 SDL2 shim hooks.
+
+    `load_pause=True` (shim only, H-23/H-31) pauses the scripted-input and harness clock
+    during cell-changing loads; it needs the PDB symbols listed in `_LOAD_PAUSE_SYMBOLS`.
+    """
     scenario = db.get_scenario(scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
@@ -1321,6 +1374,18 @@ def run_viblivion_scenario(
         cp_kinds = {str(cp["name"]): str(cp.get("kind") or "end") for cp in save_checkpoints}
         pdb_rvas = _resolve_pdb_rvas_for_exe(exe_src) if is_shim else {}
         use_shim_face = bool(is_shim and "pPlayer" in pdb_rvas and "get_form" in pdb_rvas)
+        use_load_pause = bool(is_shim and load_pause and all(k in pdb_rvas for k in _LOAD_PAUSE_SYMBOLS))
+        load_pause_missing = (
+            sorted(k for k in _LOAD_PAUSE_SYMBOLS if k not in pdb_rvas) if (is_shim and load_pause) else []
+        )
+        if load_pause_missing:
+            # On by default, so a build without these PDB symbols runs unpaused instead of failing;
+            # the summary records why (load_pause_active / load_pause_missing_symbols).
+            print(
+                f"[load_pause] inactive for {scenario_name}: PDB symbols {load_pause_missing} "
+                f"not resolved next to {exe_src}",
+                flush=True,
+            )
         overrides, shot_map = build_tier0_harness_overrides(
             scenario_eff,
             retail_state_samples=retail_samples,
@@ -1332,6 +1397,7 @@ def run_viblivion_scenario(
             harness_mode=mode_norm,
             shim_fps=shim_fps_i,
             emit_shim_face=use_shim_face,
+            load_pause=use_load_pause,
         )
         scenario_ini_overrides = _resolve_scenario_viblivion_ini_overrides(cfg, scenario_name)
         if scenario_ini_overrides or user_overrides:
@@ -1388,6 +1454,7 @@ def run_viblivion_scenario(
                     shim_fps=shim_fps_i,
                     scenario_name=scenario_name,
                     emit_shim_face=use_shim_face,
+                    load_pause=use_load_pause,
                 )
             else:
                 shim_script_txt = "# empty shim input script\n"
@@ -1410,6 +1477,9 @@ def run_viblivion_scenario(
             env["VIBQA_INPUT_SCRIPT"] = str(shim_script_path)
             env["VIBQA_EXIT_FRAME"] = str(safety_exit_frames)
             env["VIBQA_SHIM_LOG"] = str(sandbox_dir / "shim.log")
+            if use_load_pause:
+                env["VIBQA_LOAD_PAUSE"] = "1"
+                env["VIBQA_LOAD_PAUSE_CAP"] = str(LOAD_PAUSE_CAP_FRAMES)
             if pdb_rvas:
                 env["VIBQA_PDB_RVAS"] = json.dumps(
                     {k: hex(v) for k, v in pdb_rvas.items()},
@@ -1629,6 +1699,10 @@ def run_viblivion_scenario(
             "weather_sync": bool(weather_sync),
             "weather_pin_events": pin_events,
             "force_high_va": bool(force_high_va and is_shim),
+            # Requested setting (a run-config identity used for matching) and what actually ran.
+        "load_pause": bool(load_pause and is_shim),
+        "load_pause_active": use_load_pause,
+        "load_pause_missing_symbols": load_pause_missing,
             "guard_heap": int(guard_heap),
             "gpu_profile": gpu_profile_norm,
             "ini_overrides": ini_overrides_dict(user_overrides),

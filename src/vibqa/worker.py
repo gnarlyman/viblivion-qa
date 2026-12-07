@@ -14,9 +14,13 @@ from vibqa.compare.orchestrator import compare_runs
 from vibqa.config import AppConfig
 from vibqa.db import Database
 from vibqa.doctor import run_doctor
-from vibqa.runners.retail_oracle import run_retail_capture
+from vibqa.runners.retail_oracle import retail_inputs_current, run_retail_capture
 from vibqa.runners.viblivion_builder import build_viblivion_ref
-from vibqa.runners.viblivion_runner import fetch_viblivion_release, run_viblivion_scenario
+from vibqa.runners.viblivion_runner import (
+    DEFAULT_LOAD_PAUSE,
+    fetch_viblivion_release,
+    run_viblivion_scenario,
+)
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
     filter_retail_ini_overrides,
@@ -94,6 +98,7 @@ def execute_job(
         weather_sync = bool(payload.get("weather_sync", False))
         allow_weather_sync_mismatch = bool(payload.get("allow_weather_sync_mismatch", False))
         force_high_va = bool(payload.get("force_high_va", False))
+        load_pause = bool(payload.get("load_pause", DEFAULT_LOAD_PAUSE))
         guard_heap = int(payload.get("guard_heap") or 0)
         gpu_profile = str(payload.get("gpu_profile") or "default")
         ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
@@ -120,7 +125,12 @@ def execute_job(
         retail_pool = retail_runs if allow_weather_sync_mismatch else ws_matching_retail
         matched_retail = (
             next(
-                (r for r in retail_pool if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
+                (
+                    r
+                    for r in retail_pool
+                    if r.get("summary", {}).get("oracle_fingerprint") == expected_fp
+                    and retail_inputs_current(cfg, r)
+                ),
                 retail_pool[0],
             )
             if retail_pool
@@ -141,6 +151,7 @@ def execute_job(
             weather_sync=weather_sync,
             allow_weather_sync_mismatch=allow_weather_sync_mismatch,
             force_high_va=force_high_va,
+            load_pause=load_pause,
             guard_heap=guard_heap,
             gpu_profile=gpu_profile,
             retail_run_id=int(matched_retail["id"]) if matched_retail is not None else None,
@@ -192,6 +203,7 @@ def execute_job(
         shim_fps = int(payload.get("shim_fps", 60) or 60)
         weather_sync = bool(payload.get("weather_sync", False))
         force_high_va = bool(payload.get("force_high_va", False))
+        load_pause = bool(payload.get("load_pause", DEFAULT_LOAD_PAUSE))
         guard_heap = int(payload.get("guard_heap") or 0)
         gpu_profile = str(payload.get("gpu_profile") or "default")
         ini_overrides = normalize_ini_overrides(payload.get("ini_overrides"))
@@ -209,7 +221,7 @@ def execute_job(
         retail_runs = [
             r
             for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=25)
-            if r["status"] == "ok"
+            if r["status"] == "ok" and retail_inputs_current(cfg, r)
         ]
         retail_run = next(
             (r for r in retail_runs if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
@@ -254,6 +266,7 @@ def execute_job(
             validation_mode=validation,
             weather_sync=weather_sync,
             force_high_va=force_high_va,
+            load_pause=load_pause,
             guard_heap=guard_heap,
             gpu_profile=gpu_profile,
             retail_run_id=int(retail_run["id"]),

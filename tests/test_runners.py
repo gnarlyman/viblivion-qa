@@ -15,8 +15,13 @@ from vibqa.compare.image_diff import save_opaque_png
 from vibqa.compare.state_diff import StateSample
 from vibqa.config import DEFAULT_REPO_ROOT, AppConfig
 from vibqa.db import Database
-from vibqa.runners.retail_oracle import _resolve_retail_thread_mode, build_retail_input_with_saves
+from vibqa.runners.retail_oracle import (
+    _resolve_retail_thread_mode,
+    build_retail_input_with_saves,
+    capture_inputs_fingerprint,
+)
 from vibqa.runners.viblivion_runner import (
+    _fmt_sec_floor,
     build_tier0_harness_overrides,
     extract_tier0_actions_from_retail_script,
 )
@@ -343,7 +348,12 @@ def test_worker_heartbeats_and_scenario_ab_test(tmp_path: Path, monkeypatch) -> 
     def _fake_retail(c, d, sc, **kw):
         calls.append("retail")
         rid = d.create_run(build_id=r_bid, engine_kind="retail", scenario_name=sc, status="ok")
-        d.finish_run(rid, status="ok", frames_run=1728, summary={"oracle_fingerprint": fp})
+        d.finish_run(
+            rid,
+            status="ok",
+            frames_run=1728,
+            summary={"oracle_fingerprint": fp, "capture_inputs": capture_inputs_fingerprint(c, sc)},
+        )
         return d.get_run(rid)
 
     v_bid = db.create_build(engine_kind="viblivion", label="v0.0.2")
@@ -505,7 +515,10 @@ def test_worker_forwards_parity_fps_and_ini_overrides(tmp_path: Path, monkeypatc
     db.finish_run(
         default_rid,
         status="ok",
-        summary={"oracle_fingerprint": compute_retail_oracle_fingerprint(cfg.sandbox_config_dir)},
+        summary={
+            "oracle_fingerprint": compute_retail_oracle_fingerprint(cfg.sandbox_config_dir),
+            "capture_inputs": capture_inputs_fingerprint(cfg, "s_look_around"),
+        },
     )
 
     recorded: list[tuple[str, dict[str, object]]] = []
@@ -519,7 +532,8 @@ def test_worker_forwards_parity_fps_and_ini_overrides(tmp_path: Path, monkeypatc
             summary={
                 "oracle_fingerprint": compute_retail_oracle_fingerprint(
                     cfg_arg.sandbox_config_dir, ini_overrides=kwargs.get("ini_overrides")
-                )
+                ),
+                "capture_inputs": capture_inputs_fingerprint(cfg_arg, sc_name),
             },
         )
         return db_arg.get_run(rid)
@@ -1069,7 +1083,7 @@ def test_sweep_reuse_any_retail_flag_and_resume_helper(tmp_path: Path, monkeypat
     db.finish_run(
         r_vib,
         status="ok",
-        summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}},
+        summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}, "load_pause": True},
     )
     db.upsert_comparison_summary(
         baseline_run_id=r_ret,
@@ -1912,7 +1926,11 @@ def test_sweep_parallel_defaults_and_clamping(tmp_path: Path, monkeypatch, capsy
         weather_sync=False,
     )
     r_ret = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name="s_walk")
-    db.finish_run(r_ret, status="ok", summary={"oracle_fingerprint": fp})
+    db.finish_run(
+        r_ret,
+        status="ok",
+        summary={"oracle_fingerprint": fp, "capture_inputs": capture_inputs_fingerprint(cfg, "s_walk")},
+    )
 
     monkeypatch.setattr(cli_mod, "load_config", lambda _p=None: cfg)
     monkeypatch.setattr(
@@ -1985,7 +2003,11 @@ def test_sweep_pipelined_overlap_and_parallel_viblivion(tmp_path: Path, monkeypa
         weather_sync=False,
     )
     r_cached = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name=sc_cached)
-    db.finish_run(r_cached, status="ok", summary={"oracle_fingerprint": fp})
+    db.finish_run(
+        r_cached,
+        status="ok",
+        summary={"oracle_fingerprint": fp, "capture_inputs": capture_inputs_fingerprint(cfg, sc_cached)},
+    )
 
     cached_vib_entered = threading.Event()
     two_vib_concurrent = threading.Event()
@@ -2008,7 +2030,11 @@ def test_sweep_pipelined_overlap_and_parallel_viblivion(tmp_path: Path, monkeypa
         database.finish_run(
             rid,
             status="ok",
-            summary={"oracle_fingerprint": fp, "wall_seconds": 0.1},
+            summary={
+                "oracle_fingerprint": fp,
+                "wall_seconds": 0.1,
+                "capture_inputs": capture_inputs_fingerprint(_cfg, sc_name),
+            },
         )
         ret_run = database.get_run(rid)
         assert ret_run is not None
@@ -2125,7 +2151,11 @@ def test_sweep_longest_first_and_compare_off_the_viblivion_slot(tmp_path: Path, 
     )
     for n in names:
         rid = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name=n)
-        db.finish_run(rid, status="ok", summary={"oracle_fingerprint": fp})
+        db.finish_run(
+            rid,
+            status="ok",
+            summary={"oracle_fingerprint": fp, "capture_inputs": capture_inputs_fingerprint(cfg, n)},
+        )
 
     vib_order: list[str] = []
     second_vib_started = threading.Event()
@@ -2386,6 +2416,8 @@ def test_compare_builds_cli_validation_and_no_run_classification(
                 "ini_overrides": {},
                 "weather_sync": weather_sync,
                 "force_high_va": False,
+                # Real shim runs record the requested load_pause (default on, H-23).
+                "load_pause": harness_mode == "shim",
                 "guard_heap": guard_heap,
                 "gpu_profile": gpu_profile,
                 "shots_captured": 1 if status == "ok" else 0,
@@ -2606,7 +2638,7 @@ def test_compare_builds_parallel_missing_runs_and_rerun(
         status="ok",
         frames_run=900,
         premise_ok=True,
-        summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}},
+        summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}, "load_pause": True},
     )
 
     state_lock = threading.Lock()
@@ -2633,7 +2665,7 @@ def test_compare_builds_parallel_missing_runs_and_rerun(
                     rid,
                     status="failed",
                     exit_code=-1,
-                    summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}},
+                    summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}, "load_pause": True},
                 )
             else:
                 shot_p = _cfg.artifacts_dir / f"vib_run_{rid}" / "shot_f800.png"
@@ -2652,7 +2684,7 @@ def test_compare_builds_parallel_missing_runs_and_rerun(
                     status="ok",
                     frames_run=900,
                     premise_ok=True,
-                    summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}},
+                    summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}, "load_pause": True},
                 )
             return database.get_run(rid)
         finally:
@@ -3261,3 +3293,103 @@ def test_resolve_vcvars_env_cold_cache_uses_raw_cmd_string_and_caches(
         lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should use cached vcvars json")),
     )
     assert vb_mod.resolve_vcvars_env(cfg) == env
+
+def test_shim_times_never_round_past_their_frame():
+    """H-24: every 60 Hz frame time up to 600 s, written as %.6g, must not land on frame N+1."""
+    for n in range(1, 36001):
+        written = float(f"{_fmt_sec_floor(n / 60.0):.6g}")
+        assert (n - 1) / 60.0 < written <= n / 60.0, (n, written)
+    # s_wave3_underwater_stealth_mounted horse_3p_orbit: rel frame 6535 used to be written as 108.917
+    assert f"{_fmt_sec_floor(6535 / 60.0):.6g}" == "108.916"
+
+
+def test_golden_reuse_requires_current_script_and_standins(tmp_path):
+    """H-33: a Retail golden from an edited script, other stand-ins or the H-34 window is not reused."""
+    import os
+
+    from vibqa.runners.retail_oracle import STANDIN_DLLS, retail_inputs_current
+
+    scen = tmp_path / "scenarios"
+    (scen / "scripts").mkdir(parents=True)
+    script = scen / "scripts" / "s_x.txt"
+    script.write_text("800 key_down 0x11\n", encoding="utf-8")
+    standins = tmp_path / "standins"
+    standins.mkdir()
+    for dll in STANDIN_DLLS:
+        (standins / dll).write_bytes(b"v1-" + dll.encode())
+    cfg = AppConfig(
+        repo_root=tmp_path,
+        viblivion_repo=DEFAULT_REPO_ROOT,
+        oblivion_host_repo=DEFAULT_REPO_ROOT,
+        game_dir=tmp_path / "MissingGame",
+        retail_exe=tmp_path / "MissingRetail.exe",
+        standins_dir=standins,
+        artifacts_root=tmp_path / "qa_data",
+        web_host="127.0.0.1",
+        web_port=8770,
+    )
+    assert cfg.scenarios_dir == scen
+
+    run = {
+        "scenario_name": "s_x",
+        "started_at": "2026-12-07T12:00:00+00:00",
+        "summary": {"capture_inputs": capture_inputs_fingerprint(cfg, "s_x")},
+    }
+    assert retail_inputs_current(cfg, run)
+    script.write_text("800 key_down 0x11\n801 key_up 0x11\n", encoding="utf-8")
+    assert not retail_inputs_current(cfg, run)  # script edited after capture
+    run["summary"]["capture_inputs"] = capture_inputs_fingerprint(cfg, "s_x")
+    (standins / "d3d9.dll").write_bytes(b"v2")
+    assert not retail_inputs_current(cfg, run)  # stand-in swapped (H-34)
+
+    # Legacy goldens (no recorded inputs): only before the H-34 window, with an unmodified script.
+    old_ts = 1_765_000_000  # 2025-12-06, before the script's mtime below
+    os.utime(script, (old_ts, old_ts))
+    legacy_ok = {"scenario_name": "s_x", "started_at": "2026-12-06T18:00:00+00:00", "summary": {}}
+    assert retail_inputs_current(cfg, legacy_ok)
+    assert not retail_inputs_current(cfg, {**legacy_ok, "started_at": "2026-12-06T21:00:00+00:00"})
+    os.utime(script, None)  # touched now, after the legacy capture
+    assert not retail_inputs_current(cfg, legacy_ok)
+
+
+def test_shim_script_load_pause_emits_load_marks() -> None:
+    """H-23: --load-pause marks each Retail cell-changing load at the cell change itself."""
+    from vibqa.runners.viblivion_runner import extract_shim_script_from_retail_script
+
+    def s(f: int) -> StateSample:
+        return StateSample(
+            frame=f, world_frame=(f - 800) if f >= 800 else None,
+            mode=2 if 900 <= f < 960 else 1,
+            cell_id="0x000313B2" if f < 910 else "0x0002B578",
+            cflags=0, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        )
+
+    samples = [s(f) for f in range(700, 1100)]
+    txt = "850 key_down 0x11\n930 key_up 0x11\n1000 key_down 0x39\n"
+    plain = extract_shim_script_from_retail_script(txt, retail_state_samples=samples)
+    paused = extract_shim_script_from_retail_script(txt, retail_state_samples=samples, load_pause=True)
+    # Legacy: the load is excluded from the menu-mode start (900), no marks.
+    assert plain.splitlines()[1:] == ["50 key_down 0x11", "100 key_up 0x11", "140 key_down 0x39"]
+    # Load-paused: excluded from the cell change (910) = shim frame 110; the mark precedes the
+    # input Retail had inside its load, which collapses onto the mark.
+    assert paused.splitlines()[1:] == [
+        "50 key_down 0x11", "110 load_mark", "110 key_up 0x11", "150 key_down 0x39",
+    ]
+
+
+def test_load_pause_matching_is_shim_only() -> None:
+    """H-23: load_pause (default on) is a shim run identity; tier0 runs match whatever is requested."""
+    from vibqa.compare.orchestrator import _vib_run_matches_config
+    from vibqa.runners.viblivion_runner import DEFAULT_LOAD_PAUSE
+
+    assert DEFAULT_LOAD_PAUSE is True
+    tier0 = {"harness_mode": "tier0"}
+    shim_on = {"harness_mode": "shim", "shim_fps": 60, "load_pause": True}
+    shim_off = {"harness_mode": "shim", "shim_fps": 60}  # runs from before H-23 record nothing
+    assert _vib_run_matches_config(tier0, harness_mode="tier0", load_pause=True)
+    assert _vib_run_matches_config(shim_on, harness_mode="shim", load_pause=True)
+    assert not _vib_run_matches_config(shim_off, harness_mode="shim", load_pause=True)
+    assert _vib_run_matches_config(shim_off, harness_mode="shim", load_pause=False)
+    assert not _vib_run_matches_config(shim_on, harness_mode="shim", load_pause=False)
+    assert _vib_run_matches_config(shim_on, harness_mode=None, load_pause=True)
+    assert _vib_run_matches_config(shim_off, harness_mode="shim", load_pause=None)

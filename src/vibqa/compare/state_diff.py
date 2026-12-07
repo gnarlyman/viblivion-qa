@@ -41,6 +41,11 @@ class FaceCheck:
     yaw: float
 
 
+# compare_state_tracks: a pair whose cells differ only because it straddles a cell change by at
+# most this many keys (menu-transition jitter, H-31) is skipped, not counted as a cell mismatch.
+CELL_EDGE_KEYS = 3
+
+
 def _hex_dword_to_float(hex_str: str) -> float:
     raw = int(hex_str, 16) & 0xFFFFFFFF
     val = struct.unpack("<f", struct.pack("<I", raw))[0]
@@ -224,8 +229,13 @@ def build_shim_frame_lookup(
     save_frames: dict[str, int] | None = None,
     *,
     loading_fade_frames: int = 0,
+    load_from_cell_change: bool = False,
 ) -> tuple[int | None, Callable[[int], int]]:
     """Map Retail frames to 0-based Tier-2 shim frames, preserving interactive menu duration.
+
+    `load_from_cell_change=True` (used with the shim's load-paused clock, H-23) starts each
+    load exclusion at the cell change itself, never at the start of the menu-mode span, so
+    it matches exactly the frames the shim pauses on (`UpdateLoadPause` in vib_sdl2_shim.cpp).
 
     Excludes only:
       1. Console typing spans (and any immediately trailing coc/moveto loading screen),
@@ -292,6 +302,8 @@ def build_shim_frame_lookup(
     sv_vals = sorted(int(v) for v in (save_frames or {}).values() if v is not None)
     fade_keep = max(0, int(loading_fade_frames))
     raw_excluded: list[tuple[int, int]] = []
+    # Cell-changing load spans in Retail frames, one per menu-mode run: (first start, last end).
+    load_spans: list[tuple[int, int]] = []
     for r_start, r_end, run_cell_changes in non1_runs:
         for cs, ce in con_ivs:
             if cs <= r_end + 2 and ce >= r_start - 2:
@@ -318,7 +330,7 @@ def build_shim_frame_lookup(
                     raw_excluded.append((ex_s, ex_e))
 
         for idx, fc in enumerate(run_cell_changes):
-            ld_s = r_start if (fc - r_start) <= 30 else fc
+            ld_s = fc if load_from_cell_change or (fc - r_start) > 30 else r_start
             next_fc = run_cell_changes[idx + 1] if (idx + 1) < len(run_cell_changes) else r_end
             if (r_end - fc) <= 160 and (idx + 1) == len(run_cell_changes):
                 ld_e = r_end
@@ -328,6 +340,10 @@ def build_shim_frame_lookup(
                 ld_e = max(ld_s, ld_e - fade_keep)
             if ld_e > ld_s:
                 raw_excluded.append((ld_s, ld_e))
+                if idx > 0 and load_spans and load_spans[-1][1] >= ld_s:
+                    load_spans[-1] = (load_spans[-1][0], max(load_spans[-1][1], ld_e))
+                else:
+                    load_spans.append((ld_s, ld_e))
 
     excluded_runs: list[tuple[int, int]] = []
     for ex_rs, ex_re in sorted(raw_excluded):
@@ -381,6 +397,9 @@ def build_shim_frame_lookup(
             return cum[k]
         return cum[k] + (fr - k) - _excluded_overlap(k, fr)
 
+    # Exposed for the load-paused shim (H-23): extract_shim_script_from_retail_script moves
+    # events that fall inside a Retail load to just after it and emits a load_mark per span.
+    _shim_at.load_spans = load_spans  # type: ignore[attr-defined]
     return world_start, _shim_at
 
 
@@ -866,7 +885,29 @@ def compare_state_tracks(
     weather_pairs = 0
     all_rows: list[dict[str, Any]] = []
 
+    # A pair that straddles a cell change only because one track's key count is off by a frame or
+    # two (menu-transition jitter shifts every later unpaused key, H-31) is not a cell mismatch:
+    # skip it when the candidate's cell occurs in Retail within CELL_EDGE_KEYS keys of the pair,
+    # and Retail's cell occurs in the candidate within the same window. A real divergence keeps
+    # mismatching on the following samples and is still counted there.
+    def _cell_near(kmap: dict[int, StateSample], keys: list[int], k: int, cell: Any) -> bool:
+        lo = bisect_left(keys, k - CELL_EDGE_KEYS)
+        for kk in keys[lo:]:
+            if kk > k + CELL_EDGE_KEYS:
+                break
+            if _cells_compatible(kmap[kk].cell_id, cell) is True:
+                return True
+        return False
+
+    cell_edge_pairs = 0
     for rk, ck, r, c in paired:
+        if (
+            _cells_compatible(r.cell_id, c.cell_id) is False
+            and _cell_near(ref_map, ref_keys, rk, c.cell_id)
+            and _cell_near(cand_map, cand_keys, ck, r.cell_id)
+        ):
+            cell_edge_pairs += 1
+            continue
         gap = abs(ck - rk)
         if gap > max_gap_used:
             max_gap_used = gap
@@ -997,6 +1038,7 @@ def compare_state_tracks(
         "max_frame_gap_used": max_gap_used,
         "first_cell_mismatch": first_cell_mismatch,
         "first_pos_drift_frame": first_pos_drift_frame,
+        "cell_edge_pairs_skipped": cell_edge_pairs,
     }
     if max_hp_drift is not None:
         metrics["max_hp_drift"] = round(max_hp_drift, 4)
