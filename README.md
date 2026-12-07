@@ -9,7 +9,7 @@ Automated parity, regression, and differential verification suite comparing **Re
 3. **Audio & Config Parity** — `RendererInfo.txt` shader capability parity, audio playback/voice/music counters, console error detection, and player movement/magic stats.
 4. **Stability & Vulkan RHI Health** — Process exit codes, expected frame/screenshot completion, stuck-frame detection, Vulkan validation/device-loss checks, and x64 PE import hygiene.
 
-### Side-by-Side & Blink Inspection (`s_city_chorrol` · `f2699`)
+### Side-by-Side, Blink & `Diff ×4` Inspection (`s_city_chorrol` · `f2699`)
 
 Both engines execute the same deterministic `60 Hz` input script and reach the Chapel of Stendarr steps in Chorrol with `0 px` camera/geometry offset (`Shift +0px`, `91.7%` frame match).
 
@@ -20,6 +20,10 @@ Both engines execute the same deterministic `60 Hz` input script and reach the C
 - **Blink (`5` / `Blink`):** Alternates Retail and `viblivion` in place on the exact same pixel grid, making subtle or localized rendering discrepancies — missing shadow casting across the Chapel steps (`Retail=(55,50,46)` vs. `viblivion=(255,250,223)`, `ΔRGB=(200,200,177)`), HDR sky/stone tonemapping blowout, wrought-iron lantern shading, and HUD icon borders — pop out immediately without scanning back and forth between two viewports:
 
 ![WebUI Blink Mode Animated GIF on s_city_chorrol f2699](docs/assets/compare_blink.gif)
+
+- **Amplified `Diff ×4` (`4` / `Diff ×4`):** Renders `4 × |Retail − viblivion|` per RGB channel so identical geometry/UI regions collapse to pure black while subtle per-channel error patterns — HDR sky tonemapping channel drift, shadow-map depth-bias acne along the stone step edges, foliage alpha/lighting differences, and HUD icon borders — become immediately visible:
+
+![WebUI Diff x4 Mode on s_city_chorrol f2699](docs/assets/compare_diff_x4.png)
 
 ---
 
