@@ -9,6 +9,27 @@ Automated parity, regression, and differential verification suite comparing **Re
 3. **Audio & Config Parity** — `RendererInfo.txt` shader capability parity, audio playback/voice/music counters, console error detection, and player movement/magic stats.
 4. **Stability & Vulkan RHI Health** — Process exit codes, expected frame/screenshot completion, stuck-frame detection, Vulkan validation/device-loss checks, and x64 PE import hygiene.
 
+### Side-by-Side & Blink Inspection (`s_city_chorrol` · `f2699`)
+
+Both engines execute the same deterministic `60 Hz` input script and reach the Chapel of Stendarr steps in Chorrol with `0 px` camera/geometry offset (`Shift +0px`, `91.7%` frame match).
+
+- **Side-by-Side (`1` / `Both`):** Displays Retail 32-bit (`#482`) and `viblivion` 64-bit (`#897`) together alongside the 4-track scorecard, per-frame timeline rail, bounding-box diff regions, and live cursor RGB delta readout:
+
+![WebUI Side-by-Side Comparison on s_city_chorrol f2699](docs/assets/compare_side_by_side.png)
+
+- **Blink (`5` / `Blink`):** Alternates Retail and `viblivion` in place on the exact same pixel grid, making subtle or localized rendering discrepancies — missing shadow casting across the Chapel steps (`Retail=(55,50,46)` vs. `viblivion=(255,250,223)`, `ΔRGB=(200,200,177)`), HDR sky/stone tonemapping blowout, wrought-iron lantern shading, and HUD icon borders — pop out immediately without scanning back and forth between two viewports:
+
+![WebUI Blink Mode Animated GIF on s_city_chorrol f2699](docs/assets/compare_blink.gif)
+
+---
+
+## Issue Tracker & Differential Sweep Reports
+
+All triaged findings, upstream PR verifications, and baseline sweep metrics are tracked in **[`docs/ISSUE_TRACKER.md`](docs/ISSUE_TRACKER.md)** alongside full run reports in **[`docs/reports/`](docs/reports/)**:
+
+- **Strict Domain Classification:** Every discrepancy is classified into **Game Issue (`viblivion`)** (64-bit pointer/struct bugs, Havok x64, Vulkan/HDR/shader parity, high-FPS simulation drift, `.ess` serialization), **Harness / QA Issue** (kept strictly inside `viblivion-qa`), or **Non-Issue** (x87-vs-SSE2 float boundaries or stochastic engine behavior).
+- **Standalone In-Game Repros:** Every reported game bug includes standalone `Oblivion64.exe` reproduction steps (console commands / in-game actions from a standard save or new game — no QA harness required to reproduce), visual evidence, and linked `new-coke/viblivion` issues/PRs.
+
 ---
 
 ## Requirements (Windows)
