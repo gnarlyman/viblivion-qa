@@ -25,6 +25,7 @@ from vibqa.compare.gpu_profiles import (
     build_gpu_profile_env,
 )
 from vibqa.compare.image_diff import build_archive_sheet
+from vibqa.compare.orchestrator import WeatherSyncMismatchError
 from vibqa.compare.pe_audit import audit_viblivion_exe
 from vibqa.compare.state_diff import (
     FaceCheck,
@@ -535,6 +536,52 @@ def _extract_retail_run_reference(
     return samples, save_frames, face_checks
 
 
+def _validate_retail_weather_sync_baseline(
+    db: Database,
+    scenario_name: str,
+    *,
+    retail_run_id: int | None = None,
+    weather_sync: bool = False,
+    allow_weather_sync_mismatch: bool = False,
+) -> None:
+    """Enforce matching weather_sync against the scenario's Retail baseline unless overridden."""
+    if allow_weather_sync_mismatch:
+        return
+    req_ws = bool(weather_sync)
+    if retail_run_id is not None:
+        ref = db.get_run(int(retail_run_id))
+        if ref and ref.get("status") == "ok":
+            ref_ws = bool((ref.get("summary") or {}).get("weather_sync", False))
+            if ref_ws != req_ws:
+                raise WeatherSyncMismatchError(
+                    f"weather_sync mismatch for {scenario_name}: Retail baseline run #{ref['id']} "
+                    f"used weather_sync={ref_ws}, but viblivion run requested weather_sync={req_ws}. "
+                    f"Pass {'--weather-sync' if ref_ws else 'without --weather-sync'} to match, or "
+                    f"--allow-weather-sync-mismatch (allow_weather_sync_mismatch=True) to override."
+                )
+        return
+
+    ok_runs = [
+        r
+        for r in db.list_runs(scenario_name=scenario_name, engine_kind="retail", limit=20)
+        if r.get("status") == "ok"
+    ]
+    if not ok_runs:
+        return
+    matching = [
+        r for r in ok_runs if bool((r.get("summary") or {}).get("weather_sync", False)) == req_ws
+    ]
+    if not matching:
+        latest = ok_runs[0]
+        ref_ws = bool((latest.get("summary") or {}).get("weather_sync", False))
+        raise WeatherSyncMismatchError(
+            f"weather_sync mismatch for {scenario_name}: latest Retail baseline run #{latest['id']} "
+            f"used weather_sync={ref_ws} (and no matching Retail run with weather_sync={req_ws} exists). "
+            f"Pass {'--weather-sync' if ref_ws else 'without --weather-sync'} to match, or "
+            f"--allow-weather-sync-mismatch (allow_weather_sync_mismatch=True) to override."
+        )
+
+
 def _load_retail_reference_for_scenario(
     cfg: AppConfig,
     db: Database,
@@ -542,6 +589,7 @@ def _load_retail_reference_for_scenario(
     *,
     retail_run_id: int | None = None,
     weather_sync: bool = False,
+    allow_weather_sync_mismatch: bool = False,
 ) -> tuple[list[StateSample], dict[str, int], list[FaceCheck]]:
     """Load Retail StateSamples, save checkpoints, and FaceChecks for scenario alignment."""
     if retail_run_id is not None:
@@ -561,7 +609,7 @@ def _load_retail_reference_for_scenario(
         for r in ok_runs
         if bool((r.get("summary") or {}).get("weather_sync", False)) == bool(weather_sync)
     ]
-    candidates = preferred if weather_sync else (preferred or ok_runs)
+    candidates = preferred if not allow_weather_sync_mismatch else (preferred or ok_runs)
     for r in candidates:
         full = db.get_run(int(r["id"]))
         if not full:
@@ -1125,6 +1173,7 @@ def run_viblivion_scenario(
     ini_overrides: Any = None,
     validation_mode: str = "",
     weather_sync: bool = False,
+    allow_weather_sync_mismatch: bool = False,
     force_high_va: bool = False,
     guard_heap: int = 0,
     gpu_profile: str = "default",
@@ -1136,6 +1185,14 @@ def run_viblivion_scenario(
     scenario = db.get_scenario(scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
+
+    _validate_retail_weather_sync_baseline(
+        db,
+        scenario_name,
+        retail_run_id=retail_run_id,
+        weather_sync=weather_sync,
+        allow_weather_sync_mismatch=allow_weather_sync_mismatch,
+    )
 
     mode_norm = str(harness_mode or "tier0").strip().lower()
     if mode_norm not in VALID_HARNESS_MODES:
@@ -1231,6 +1288,7 @@ def run_viblivion_scenario(
             scenario_name,
             retail_run_id=retail_run_id,
             weather_sync=weather_sync,
+            allow_weather_sync_mismatch=allow_weather_sync_mismatch,
         )
         script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
         script_txt = (

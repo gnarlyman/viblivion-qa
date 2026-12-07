@@ -1615,7 +1615,14 @@ function runsCardShellHtml(grp) {
 }
 
 function partnerFor(run, runs) {
-  const okOf = (kind) => runs.filter((r) => r.engine_kind === kind && r.status === "ok");
+  const runWs = Boolean(run?.summary?.weather_sync);
+  const okOf = (kind) =>
+    runs.filter(
+      (r) =>
+        r.engine_kind === kind &&
+        r.status === "ok" &&
+        Boolean(r?.summary?.weather_sync) === runWs
+    );
   if (run.engine_kind === "retail") {
     const vibs = okOf("viblivion");
     return vibs.find((v) => Number(v.id) > Number(run.id)) ? vibs.filter((v) => Number(v.id) > Number(run.id)).pop() : vibs[0] || null;
@@ -1647,11 +1654,15 @@ function runsTableHtml(runs) {
         }</span></a>${cmps.length > 1 ? ` <span class="muted small">+${cmps.length - 1}</span>` : ""}`;
       } else if (r.status === "ok") {
         const p = partnerFor(r, runs);
+        const oppKind = r.engine_kind === "retail" ? "viblivion" : "retail";
+        const hasMismatchedOpp = !p && runs.some((x) => x.engine_kind === oppKind && x.status === "ok");
         cmpCell = p
           ? `<a class="btn btn-sm" href="${
               r.engine_kind === "retail" ? cmpHref(r.id, p.id) : cmpHref(p.id, r.id)
             }" title="Diff this run against ${esc(p.engine_kind)} #${p.id}">Compare with ${p.engine_kind === "retail" ? "Retail" : "viblivion"} #${p.id}</a>`
-          : `<span class="muted small">no ${r.engine_kind === "retail" ? "viblivion" : "Retail"} run to pair</span>`;
+          : hasMismatchedOpp
+            ? `<span class="muted small" title="Opposite-engine runs exist only with a different weather_sync setting">weather_sync mismatch</span>`
+            : `<span class="muted small">no ${r.engine_kind === "retail" ? "viblivion" : "Retail"} run to pair</span>`;
       } else {
         cmpCell = `<span class="muted small">—</span>`;
       }
@@ -1808,7 +1819,12 @@ function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
   const topVerdict = sc?.verdict_label || activeItem.verdict_label || activeItem.overall_status;
   const buildLbl = activeItem.viblivion_run?.build_label || "viblivion";
   const runs = grp?.runs || [activeItem];
-  const isLatest = Boolean(activeItem.is_latest_for_scenario);
+  const isLatest = Boolean(
+    runs[0]
+      ? runs[0].retail_run_id === activeItem.retail_run_id &&
+        runs[0].viblivion_run_id === activeItem.viblivion_run_id
+      : activeItem.is_latest_for_scenario
+  );
 
   const runAge = (run) => {
     const t = run?.finished_at || run?.started_at;
@@ -2205,7 +2221,7 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
 
   ws.innerHTML = `
     <div id="cmp-live-banner" class="cmp-live-banner">${renderLiveBannerHtml(viewState.running)}</div>
-    ${renderWorkspaceHeaderHtml(grp, activeItem, cmp)}
+    <div id="cmp-header-host">${renderWorkspaceHeaderHtml(grp, activeItem, cmp)}</div>
     <div id="cmp-subpanel-host" style="display:flex;flex-direction:column;gap:12px;">
       ${renderActiveSubPanelHtml(cmp)}
     </div>
@@ -2215,6 +2231,9 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
   fillAgainstPicker();
   loadRunsCard();
   await wireActiveSubPanelEvents();
+  if (!viewState.keyHandler && document.getElementById("cmp-layout")) {
+    bindGlobalCompareKeys();
+  }
 }
 
 /**
@@ -2451,7 +2470,13 @@ async function wireActiveSubPanelEvents() {
     return;
   }
 
-  if (viewState.subTab !== "visual") return;
+  if (viewState.subTab !== "visual") {
+    if (viewState.blinkTimer) {
+      clearInterval(viewState.blinkTimer);
+      viewState.blinkTimer = null;
+    }
+    return;
+  }
 
   const shots = cmp.shots || [];
   document.getElementById("cmp-show-exempt")?.addEventListener("change", (e) => {
@@ -2568,6 +2593,18 @@ export function patchCompareLive(topic, payload = {}) {
     viewState.liveRefreshTimer = null;
     if (!document.getElementById("cmp-layout")) return;
     try {
+      const prevGrp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
+      const prevRunsCount = (prevGrp?.runs || []).length;
+      const prevPairKey = viewState.activeItem
+        ? cacheKey(viewState.activeItem.retail_run_id, viewState.activeItem.viblivion_run_id)
+        : "";
+      const wasViewingLatest =
+        !viewState.activeItem ||
+        (!viewState.activeItem.is_build_pair &&
+          (prevGrp?.latest
+            ? cacheKey(prevGrp.latest.retail_run_id, prevGrp.latest.viblivion_run_id) === prevPairKey
+            : Boolean(viewState.activeItem.is_latest_for_scenario)));
+
       await refreshComparisonsIndexQuiet();
       if (pendingFollow) {
         const hit = viewState.comparisons.find(
@@ -2577,6 +2614,31 @@ export function patchCompareLive(topic, payload = {}) {
         if (hit && hit.scenario_name === viewState.activeScenario) {
           await selectScenario(hit.scenario_name, hit);
           return;
+        }
+      }
+      const activeGrp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
+      const latest = activeGrp?.latest || null;
+      if (latest && !viewState.activeItem?.is_build_pair) {
+        const latestKey = cacheKey(latest.retail_run_id, latest.viblivion_run_id);
+        const stillInGroup =
+          !prevPairKey ||
+          (activeGrp?.runs || []).some(
+            (r) => cacheKey(r.retail_run_id, r.viblivion_run_id) === prevPairKey
+          );
+        if ((wasViewingLatest && latestKey !== prevPairKey) || !stillInGroup) {
+          await selectScenario(activeGrp.name, latest);
+          return;
+        }
+        const nowLatest = latestKey === prevPairKey;
+        const headerHost = document.getElementById("cmp-header-host");
+        if (
+          headerHost &&
+          viewState.activeItem &&
+          ((activeGrp?.runs || []).length !== prevRunsCount || nowLatest !== wasViewingLatest)
+        ) {
+          headerHost.innerHTML = renderWorkspaceHeaderHtml(activeGrp, viewState.activeItem, viewState.cmpData);
+          wireHeaderEvents();
+          fillAgainstPicker();
         }
       }
       if (!viewState.activeItem && (topic === "run_finished" || topic === "job_finished")) {
@@ -2715,6 +2777,15 @@ export async function renderCompare(root) {
 }
 
 function bindGlobalCompareKeys() {
+  if (viewState.keyHandler) {
+    window.removeEventListener("keydown", viewState.keyHandler);
+    viewState.keyHandler = null;
+  }
+  if (viewState.keyUpHandler) {
+    window.removeEventListener("keyup", viewState.keyUpHandler);
+    viewState.keyUpHandler = null;
+  }
+
   viewState.keyHandler = (ev) => {
     if (!document.getElementById("cmp-layout")) {
       clearListeners();
@@ -2954,8 +3025,13 @@ function restartBlink() {
   }
   if (viewState.mode === 5) {
     viewState.blinkTimer = setInterval(() => {
-      if (!document.getElementById("cmp-stage")) {
+      if (!document.getElementById("cmp-layout")) {
         clearListeners();
+        return;
+      }
+      if (!document.getElementById("cmp-stage")) {
+        clearInterval(viewState.blinkTimer);
+        viewState.blinkTimer = null;
         return;
       }
       viewState.blinkOnA = !viewState.blinkOnA;

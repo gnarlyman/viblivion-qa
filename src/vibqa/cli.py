@@ -364,6 +364,7 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
 
     ini_ov_dict = ini_overrides_dict(eff_ini_ov)
     weather_sync = bool(args.weather_sync)
+    allow_weather_sync_mismatch = bool(getattr(args, "allow_weather_sync_mismatch", False))
     force_high_va = bool(args.high_va)
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
@@ -501,6 +502,7 @@ def _run_compare_builds_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                     shim_fps=shim_fps_i,
                     ini_overrides=ini_ov or None,
                     weather_sync=weather_sync,
+                    allow_weather_sync_mismatch=allow_weather_sync_mismatch,
                     force_high_va=force_high_va,
                     guard_heap=guard_heap,
                     gpu_profile=gpu_profile,
@@ -861,6 +863,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 ini_overrides=ini_ov or None,
                 validation_mode=args.validation,
                 weather_sync=weather_sync,
+                allow_weather_sync_mismatch=bool(getattr(args, "allow_weather_sync_mismatch", False)),
                 force_high_va=force_high_va,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
@@ -906,6 +909,14 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             return
 
         cmp_res = compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
+        db.emit_event(
+            "compare_finished",
+            {
+                "baseline_run_id": base_id,
+                "candidate_run_id": cand_id,
+                "scenario": sc_name,
+            },
+        )
         card = cmp_res.get("scorecard") or {}
         tracks = card.get("tracks") or {}
         _record_result(
@@ -1173,6 +1184,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Pin deterministic weather (fw) and noon GameHour",
     )
     rv.add_argument(
+        "--allow-weather-sync-mismatch",
+        action="store_true",
+        help="Override weather_sync parity enforcement against the scenario's Retail baseline",
+    )
+    rv.add_argument(
         "--high-va",
         action="store_true",
         help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
@@ -1219,6 +1235,11 @@ def main(argv: list[str] | None = None) -> int:
         "--weather-sync",
         action="store_true",
         help="Pin deterministic weather (fw) and noon GameHour",
+    )
+    rab.add_argument(
+        "--allow-weather-sync-mismatch",
+        action="store_true",
+        help="Override weather_sync parity enforcement against the scenario's Retail baseline",
     )
     rab.add_argument(
         "--high-va",
@@ -1303,6 +1324,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Pin deterministic weather (fw) and noon GameHour",
     )
     swp.add_argument(
+        "--allow-weather-sync-mismatch",
+        action="store_true",
+        help="Override weather_sync parity enforcement against the scenario's Retail baseline",
+    )
+    swp.add_argument(
         "--high-va",
         action="store_true",
         help="Reserve <4 GB VA space via shim (VIBQA_FORCE_HIGH_VA=1)",
@@ -1360,6 +1386,11 @@ def main(argv: list[str] | None = None) -> int:
         "--weather-sync",
         action="store_true",
         help="Pin deterministic weather (fw) and noon GameHour",
+    )
+    cb.add_argument(
+        "--allow-weather-sync-mismatch",
+        action="store_true",
+        help="Override weather_sync parity enforcement against the scenario's Retail baseline",
     )
     cb.add_argument(
         "--high-va",
@@ -1646,6 +1677,7 @@ def main(argv: list[str] | None = None) -> int:
                 ini_overrides=ini_ov or None,
                 validation_mode=args.validation,
                 weather_sync=bool(args.weather_sync),
+                allow_weather_sync_mismatch=bool(args.allow_weather_sync_mismatch),
                 force_high_va=bool(args.high_va),
                 guard_heap=int(args.guard_heap),
                 gpu_profile=str(args.gpu_profile or "default"),
@@ -1713,6 +1745,7 @@ def main(argv: list[str] | None = None) -> int:
                 ini_overrides=ini_ov or None,
                 validation_mode=args.validation,
                 weather_sync=weather_sync,
+                allow_weather_sync_mismatch=bool(args.allow_weather_sync_mismatch),
                 force_high_va=force_high_va,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
@@ -1733,6 +1766,14 @@ def main(argv: list[str] | None = None) -> int:
 
         cmp_res = compare_runs(
             cfg, db, int(retail_run["id"]), int(vib_run["id"]), persist_observations=True
+        )
+        db.emit_event(
+            "compare_finished",
+            {
+                "baseline_run_id": int(retail_run["id"]),
+                "candidate_run_id": int(vib_run["id"]),
+                "scenario": args.scenario,
+            },
         )
         out = {
             "scenario": args.scenario,

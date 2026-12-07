@@ -246,6 +246,29 @@ def _write_report_cache(path: Path, key: dict[str, Any], report: dict[str, Any])
         pass
 
 
+class WeatherSyncMismatchError(ValueError):
+    """Raised when comparing or pairing runs with mismatched weather_sync settings."""
+
+
+def validate_weather_sync_match(
+    base: dict[str, Any],
+    cand: dict[str, Any],
+    *,
+    allow_mismatch: bool = False,
+) -> None:
+    """Enforce matching weather_sync between paired runs unless explicitly overridden."""
+    base_ws = bool((base.get("summary") or {}).get("weather_sync", False))
+    cand_ws = bool((cand.get("summary") or {}).get("weather_sync", False))
+    if base_ws != cand_ws and not allow_mismatch:
+        raise WeatherSyncMismatchError(
+            f"weather_sync mismatch between {base.get('engine_kind', 'baseline')} run #{base.get('id')} "
+            f"(weather_sync={base_ws}) and {cand.get('engine_kind', 'candidate')} run #{cand.get('id')} "
+            f"(weather_sync={cand_ws}). weather_sync shifts shot frame numbers, causing unpaired/black "
+            f"frames. Re-run with matching weather_sync or pass allow_weather_sync_mismatch=True "
+            f"(--allow-weather-sync-mismatch / ?allow_weather_sync_mismatch=1) to override."
+        )
+
+
 def get_cached_or_compare_runs(
     cfg: AppConfig,
     db: Database,
@@ -254,6 +277,7 @@ def get_cached_or_compare_runs(
     *,
     force_recompute: bool = False,
     persist_observations: bool = False,
+    allow_weather_sync_mismatch: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Load cached comparison report if inputs match, else compute and cache it."""
     base = db.get_run(baseline_run_id)
@@ -262,6 +286,7 @@ def get_cached_or_compare_runs(
         raise KeyError(f"Baseline run not found: {baseline_run_id}")
     if cand is None:
         raise KeyError(f"Candidate run not found: {candidate_run_id}")
+    validate_weather_sync_match(base, cand, allow_mismatch=allow_weather_sync_mismatch)
 
     key = compute_compare_cache_key(cfg, base, cand)
     cache_path = _report_cache_path(cfg, baseline_run_id, candidate_run_id)
@@ -279,6 +304,7 @@ def get_cached_or_compare_runs(
         baseline_run_id,
         candidate_run_id,
         persist_observations=persist_observations,
+        allow_weather_sync_mismatch=allow_weather_sync_mismatch,
     )
     refreshed_base = db.get_run(baseline_run_id) or base
     refreshed_cand = db.get_run(candidate_run_id) or cand
@@ -296,6 +322,7 @@ def compare_runs(
     candidate_run_id: int,
     *,
     persist_observations: bool = True,
+    allow_weather_sync_mismatch: bool = False,
 ) -> dict[str, Any]:
     """Compare two runs across Visual, State & Save-Memory, Audio/Config, and Stability/RHI."""
     base = db.get_run(baseline_run_id)
@@ -304,6 +331,7 @@ def compare_runs(
         raise KeyError(f"Baseline run not found: {baseline_run_id}")
     if cand is None:
         raise KeyError(f"Candidate run not found: {candidate_run_id}")
+    validate_weather_sync_match(base, cand, allow_mismatch=allow_weather_sync_mismatch)
 
     scenario_name = cand["scenario_name"]
     cand_summary = cand.get("summary") or {}

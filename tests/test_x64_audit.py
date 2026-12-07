@@ -212,3 +212,244 @@ def test_smoke_real_viblivion_src_if_present() -> None:
         assert isinstance(f["file"], str) and f["file"]
         assert int(f["line"]) >= 1
         assert isinstance(f["rule_id"], str) and f["rule_id"]
+
+
+def test_preprocessor_inactive_branches_ignored(tmp_path: Path) -> None:
+    _write_cpp(
+        tmp_path,
+        "Ported/DeadCode.cpp",
+        """\
+void TestGuards(void* ptr, float& fTimer) {
+#ifdef XENON
+    fTimer = fTimer + appTimer.GetSeconds();
+    fTimer = 0.0f;
+#else
+    (void)fTimer;
+#endif
+
+#ifdef TES4_PTR64
+    (void)ptr;
+#else
+    UInt32 bad32 = (UInt32)(uintptr_t)ptr;
+    (void)bad32;
+#endif
+
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+    UInt32 legacy = (UInt32)(uintptr_t)ptr;
+    (void)legacy;
+#endif
+}
+""",
+    )
+    rep = scan_viblivion_source(tmp_path)
+    assert rep["total_findings"] == 0
+
+
+def test_new_hidden_bug_detectors(tmp_path: Path) -> None:
+    _write_cpp(
+        tmp_path,
+        "Oblivion/Interface/Menus/TestMenu.cpp",
+        """\
+void UpdateList(NiTList<Tile*>* pSiblings, Tile* pelem, NiTList<Tile*>* pOther) {
+    pSiblings->Remove(pelem);
+    pSiblings->AddTail(pelem);
+
+    // Removing from a different list than AddTail must not trigger UI_LIST_ADDTAIL_REUSE.
+    pOther->Remove(pelem);
+    pSiblings->AddTail(pelem);
+
+    // RemoveAll followed by AddTail does not reuse old sibling ordering.
+    pOther->RemoveAll();
+    pOther->AddTail(pelem);
+}
+""",
+    )
+    _write_cpp(
+        tmp_path,
+        "TESShared/SavePayloads.h",
+        """\
+struct PaddedSave {
+    NiPoint3 pos;
+    UInt8 count;
+};
+
+struct PtrSave {
+    void* pTarget;
+    UInt32 flags;
+};
+
+struct CleanSave {
+    UInt32 id;
+    UInt32 val;
+};
+""",
+    )
+    _write_cpp(
+        tmp_path,
+        "TESShared/SavePayloads.cpp",
+        """\
+void WritePayloads(bool ok) {
+    PaddedSave dirty;
+    dirty.pos.x = 1.0f;
+    dirty.count = 2;
+    TESForm::AddChunk(1, &dirty, sizeof(dirty));
+
+    PaddedSave zeroed;
+    memset(&zeroed, 0, sizeof(zeroed));
+    zeroed.count = 1;
+    TESForm::AddChunk(2, &zeroed, sizeof(zeroed));
+
+    PtrSave rawPtr;
+    rawPtr.pTarget = nullptr;
+    rawPtr.flags = 0;
+    TESForm::AddChunk(3, &rawPtr, sizeof(rawPtr));
+
+    CleanSave clean;
+    clean.id = 1;
+    clean.val = 2;
+    TESForm::AddChunk(4, &clean, sizeof(clean));
+    (void)ok;
+}
+""",
+    )
+    _write_cpp(
+        tmp_path,
+        "RHI/Vulkan/VkDepthCheck.cpp",
+        """\
+void CheckStencilBad(VkFormat fmt) {
+    bool bad = (fmt == VK_FORMAT_D24_UNORM_S8_UINT || fmt == VK_FORMAT_D32_SFLOAT_S8_UINT);
+    (void)bad;
+}
+
+void CheckStencilFiller1() {}
+void CheckStencilFiller2() {}
+void CheckStencilFiller3() {}
+void CheckStencilFiller4() {}
+void CheckStencilFiller5() {}
+void CheckStencilFiller6() {}
+void CheckStencilFiller7() {}
+
+void CheckStencilGood(VkFormat fmt) {
+    bool good = (fmt == VK_FORMAT_D24_UNORM_S8_UINT
+        || fmt == VK_FORMAT_D32_SFLOAT_S8_UINT
+        || fmt == VK_FORMAT_D16_UNORM_S8_UINT);
+    (void)good;
+}
+""",
+    )
+    _write_cpp(
+        tmp_path,
+        "Oblivion/AI/DeltaTrunc.cpp",
+        """\
+void TickLook(float afDelta, float axis, int& iOut) {
+    float fStick = axis * afDelta * 60.0f;
+    iOut += (SInt32)fStick;
+    SInt32 r = Random((SInt32)appTimer.GetSeconds());
+    _snprintf(buf, 32, "%.3f", (int)appTimer.GetSeconds());
+    (void)r;
+}
+""",
+    )
+    _write_cpp(
+        tmp_path,
+        "Oblivion/Interface/GlyphBypass.cpp",
+        """\
+void LoadMenusBad(const char* pPath, UInt32 levels, UInt32 lower, UInt32 size, UInt8* image) {
+    if (!_strnicmp(pPath, "\\\\menus", 6)) {}
+    if (levels <= lower) {}
+    UInt32 newSize = 128;
+    CreateTextureFromFileInMemory(
+        image, size, &tex);
+    NiSourceTexture::Create(acGlyph, kPrefs, true);
+    (void)newSize;
+}
+
+void Filler1() {}
+void Filler2() {}
+void Filler3() {}
+void Filler4() {}
+void Filler5() {}
+
+void LoadMenusSafe(const char* pPath) {
+    if (!_strnicmp(pPath, "\\\\menus\\\\glyphs", 13)) {}
+}
+""",
+    )
+    _write_cpp(
+        tmp_path,
+        "Oblivion/AI/RawPtrCast.cpp",
+        """\
+void HashPtrs(void* pObj, int apType, char* pOut) {
+    UInt32 id1 = (SInt32)(intptr_t)pObj;
+    UInt32 id2 = reinterpret_cast<UInt32>(pObj);
+    UInt32 okEnum = (SInt32)apType;
+    UInt32 okLen = static_cast<UInt32>(strlen(pOut));
+    sprintf(pOut, "0x%08X", pObj);
+    sprintf(pOut, "%s 0x%08X", pOut, id1);
+    (void)id2;
+    (void)okEnum;
+    (void)okLen;
+}
+""",
+    )
+    _write_cpp(
+        tmp_path,
+        "RHI/Vulkan/ThreadUnsafe.cpp",
+        """\
+void WorkerTask::Run() {
+    if (s_iFails++ < 20) {}
+}
+
+void SafeTask::Run() {
+    std::lock_guard<std::mutex> lock(m_kMutex);
+    if (s_iFails++ < 20) {}
+}
+""",
+    )
+    _write_cpp(
+        tmp_path,
+        "Oblivion/Interface/ControlMapOob.cpp",
+        """\
+void CheckMenuClose(Controls* pcontrols) {
+    bool bad = pcontrols->GetMappedActionPerformed(DEVICE_MOUSE, pcontrols->cControlMap[1][0xF], TF_PRESSED);
+    bool good = (pcontrols->cControlMap[0][0xF] != 0xFF
+        && pcontrols->GetMappedActionPerformed(DEVICE_KEYBOARD, pcontrols->cControlMap[0][0xF], TF_PRESSED));
+    bool mixed_bad = pcontrols->GetMouseButton(pcontrols->cControlMap[1][0xE], TF_PRESSED);
+    (void)bad;
+    (void)good;
+    (void)mixed_bad;
+}
+""",
+    )
+
+    rep = scan_viblivion_source(tmp_path)
+    by_rule: dict[str, list[tuple[str, int]]] = {}
+    for item in rep["findings"]:
+        by_rule.setdefault(str(item["rule_id"]), []).append((str(item["file"]), int(item["line"])))
+
+    assert by_rule["UI_LIST_ADDTAIL_REUSE"] == [("Oblivion/Interface/Menus/TestMenu.cpp", 3)]
+    assert by_rule["SAVE_STRUCT_TAIL_PADDING"] == [
+        ("TESShared/SavePayloads.cpp", 5),
+        ("TESShared/SavePayloads.cpp", 15),
+    ]
+    assert by_rule["VK_DEPTH_FORMAT_INCOMPLETE"] == [("RHI/Vulkan/VkDepthCheck.cpp", 2)]
+    assert by_rule["FPS_DELTA_INT_TRUNCATION"] == [
+        ("Oblivion/AI/DeltaTrunc.cpp", 3),
+        ("Oblivion/AI/DeltaTrunc.cpp", 4),
+    ]
+    assert by_rule["UI_TEX_MIPSKIP_BYPASS"] == [
+        ("Oblivion/Interface/GlyphBypass.cpp", 2),
+        ("Oblivion/Interface/GlyphBypass.cpp", 3),
+        ("Oblivion/Interface/GlyphBypass.cpp", 5),
+        ("Oblivion/Interface/GlyphBypass.cpp", 7),
+    ]
+    assert by_rule["RAW_WIN32_OR_POINTER_HASH_TRUNC"] == [
+        ("Oblivion/AI/RawPtrCast.cpp", 2),
+        ("Oblivion/AI/RawPtrCast.cpp", 3),
+        ("Oblivion/AI/RawPtrCast.cpp", 6),
+    ]
+    assert by_rule["UNPROTECTED_THREAD_CONTAINER"] == [("RHI/Vulkan/ThreadUnsafe.cpp", 2)]
+    assert by_rule["UNBOUND_CONTROL_MAP_INDEX"] == [
+        ("Oblivion/Interface/ControlMapOob.cpp", 2),
+        ("Oblivion/Interface/ControlMapOob.cpp", 5),
+    ]

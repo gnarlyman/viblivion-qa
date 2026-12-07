@@ -900,3 +900,77 @@ def test_weather_sync_oracle_freshness_last_thumb_and_register_build(
     assert out_cfg.is_file()
 
 
+def test_weather_sync_mismatch_enforced_with_override(tmp_path: Path) -> None:
+    import pytest
+
+    from vibqa.compare.orchestrator import WeatherSyncMismatchError, compare_runs
+    from vibqa.runners.viblivion_runner import run_viblivion_scenario
+
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+    db = app.state.db
+
+    rb = db.create_build(engine_kind="retail", label="retail-1.2.0416")
+    vb = db.create_build(engine_kind="viblivion", label="vib-test")
+
+    r_run = db.create_run(
+        build_id=rb,
+        engine_kind="retail",
+        scenario_name="s_look_around",
+        artifact_dir=str(cfg.golden_dir / "s_look_around"),
+    )
+    db.finish_run(r_run, status="ok", frames_run=1000, summary={"weather_sync": True})
+
+    v_run = db.create_run(
+        build_id=vb,
+        engine_kind="viblivion",
+        scenario_name="s_look_around",
+        artifact_dir=str(cfg.artifacts_dir / "vib_mismatch"),
+    )
+    db.finish_run(v_run, status="ok", frames_run=1000, summary={"weather_sync": False})
+
+    # list_comparisons must not synthesize a weather_sync-mismatched pair
+    cmps_resp = client.get("/api/comparisons?scenario=s_look_around").json()["comparisons"]
+    assert not any(
+        c["retail_run_id"] == r_run and c["viblivion_run_id"] == v_run for c in cmps_resp
+    )
+
+    # Comparator enforces matching weather_sync by default
+    with pytest.raises(WeatherSyncMismatchError):
+        compare_runs(cfg, db, r_run, v_run, persist_observations=False)
+
+    # Explicit override allows comparing mismatched runs
+    rep = compare_runs(
+        cfg,
+        db,
+        r_run,
+        v_run,
+        persist_observations=False,
+        allow_weather_sync_mismatch=True,
+    )
+    assert rep["baseline_run"]["id"] == r_run
+    assert rep["candidate_run"]["id"] == v_run
+
+    # Web API returns 422 by default and 200 with allow_weather_sync_mismatch=1
+    bad = client.get(f"/api/compare?baseline_run_id={r_run}&candidate_run_id={v_run}")
+    assert bad.status_code == 422
+    assert "weather_sync mismatch" in bad.json()["detail"]
+
+    ok = client.get(
+        f"/api/compare?baseline_run_id={r_run}&candidate_run_id={v_run}&allow_weather_sync_mismatch=1"
+    )
+    assert ok.status_code == 200
+
+    # Runner enforces matching weather_sync against Retail baseline before launching
+    with pytest.raises(WeatherSyncMismatchError):
+        run_viblivion_scenario(
+            cfg,
+            db,
+            "s_look_around",
+            build_id=vb,
+            weather_sync=False,
+        )
+
+
+

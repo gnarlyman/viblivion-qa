@@ -92,6 +92,7 @@ def execute_job(
         harness_mode = str(payload.get("harness_mode", "tier0") or "tier0")
         shim_fps = int(payload.get("shim_fps", 60) or 60)
         weather_sync = bool(payload.get("weather_sync", False))
+        allow_weather_sync_mismatch = bool(payload.get("allow_weather_sync_mismatch", False))
         force_high_va = bool(payload.get("force_high_va", False))
         guard_heap = int(payload.get("guard_heap") or 0)
         gpu_profile = str(payload.get("gpu_profile") or "default")
@@ -111,12 +112,18 @@ def execute_job(
             for r in db.list_runs(scenario_name=scenario, engine_kind="retail", limit=25)
             if r["status"] == "ok"
         ]
+        ws_matching_retail = [
+            r
+            for r in retail_runs
+            if bool((r.get("summary") or {}).get("weather_sync", False)) == weather_sync
+        ]
+        retail_pool = retail_runs if allow_weather_sync_mismatch else ws_matching_retail
         matched_retail = (
             next(
-                (r for r in retail_runs if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
-                retail_runs[0],
+                (r for r in retail_pool if r.get("summary", {}).get("oracle_fingerprint") == expected_fp),
+                retail_pool[0],
             )
-            if retail_runs
+            if retail_pool
             else None
         )
         _set_phase("viblivion")
@@ -132,6 +139,7 @@ def execute_job(
             ini_overrides=ini_overrides or None,
             validation_mode=validation,
             weather_sync=weather_sync,
+            allow_weather_sync_mismatch=allow_weather_sync_mismatch,
             force_high_va=force_high_va,
             guard_heap=guard_heap,
             gpu_profile=gpu_profile,
@@ -147,7 +155,14 @@ def execute_job(
             _set_phase("Diffing")
             base_id = int(matched_retail["id"])
             cand_id = int(run["id"])
-            compare_runs(cfg, db, base_id, cand_id, persist_observations=True)
+            compare_runs(
+                cfg,
+                db,
+                base_id,
+                cand_id,
+                persist_observations=True,
+                allow_weather_sync_mismatch=allow_weather_sync_mismatch,
+            )
             db.emit_event(
                 "compare_finished",
                 {

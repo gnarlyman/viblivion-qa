@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from vibqa import __version__
 from vibqa.compare.gpu_profiles import VALID_GPU_PROFILES
 from vibqa.compare.orchestrator import (
+    WeatherSyncMismatchError,
     classify_build_pair_scenario,
     compute_compare_cache_key,
     compute_retail_delta,
@@ -34,6 +35,7 @@ from vibqa.compare.orchestrator import (
     get_cached_or_compare_runs,
     read_cached_compare_report,
     refresh_report_classifications,
+    validate_weather_sync_match,
 )
 from vibqa.config import AppConfig
 from vibqa.db import (
@@ -637,7 +639,11 @@ def create_app(cfg: AppConfig) -> FastAPI:
         )
 
     def _validate_compare_pair(
-        base: dict[str, Any], cand: dict[str, Any], *, action: str = "Comparisons"
+        base: dict[str, Any],
+        cand: dict[str, Any],
+        *,
+        action: str = "Comparisons",
+        allow_weather_sync_mismatch: bool = False,
     ) -> None:
         if base["scenario_name"] != cand["scenario_name"]:
             raise HTTPException(
@@ -660,16 +666,31 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     "(right), or two distinct viblivion runs for the same scenario."
                 ),
             )
+        try:
+            validate_weather_sync_match(
+                base, cand, allow_mismatch=allow_weather_sync_mismatch
+            )
+        except WeatherSyncMismatchError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/compare")
-    async def api_compare(baseline_run_id: int, candidate_run_id: int) -> dict[str, Any]:
+    async def api_compare(
+        baseline_run_id: int,
+        candidate_run_id: int,
+        allow_weather_sync_mismatch: bool = False,
+    ) -> dict[str, Any]:
         base = db.get_run(baseline_run_id)
         cand = db.get_run(candidate_run_id)
         if base is None:
             raise HTTPException(status_code=404, detail=f"Run not found: {baseline_run_id}")
         if cand is None:
             raise HTTPException(status_code=404, detail=f"Run not found: {candidate_run_id}")
-        _validate_compare_pair(base, cand, action="Comparisons")
+        _validate_compare_pair(
+            base,
+            cand,
+            action="Comparisons",
+            allow_weather_sync_mismatch=allow_weather_sync_mismatch,
+        )
         pair = (baseline_run_id, candidate_run_id)
         expected_key = compute_compare_cache_key(cfg, base, cand)
         with cmp_cache_lock:
@@ -686,21 +707,33 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 baseline_run_id,
                 candidate_run_id,
                 persist_observations=False,
+                allow_weather_sync_mismatch=allow_weather_sync_mismatch,
             )
             _store_cmp_mem(pair, fresh_key, report)
             return report
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except WeatherSyncMismatchError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/comparisons/{baseline_run_id}/{candidate_run_id}/recompute")
-    async def api_recompute_comparison(baseline_run_id: int, candidate_run_id: int) -> dict[str, Any]:
+    async def api_recompute_comparison(
+        baseline_run_id: int,
+        candidate_run_id: int,
+        allow_weather_sync_mismatch: bool = False,
+    ) -> dict[str, Any]:
         base = db.get_run(baseline_run_id)
         cand = db.get_run(candidate_run_id)
         if base is None:
             raise HTTPException(status_code=404, detail=f"Run not found: {baseline_run_id}")
         if cand is None:
             raise HTTPException(status_code=404, detail=f"Run not found: {candidate_run_id}")
-        _validate_compare_pair(base, cand, action="Recompute")
+        _validate_compare_pair(
+            base,
+            cand,
+            action="Recompute",
+            allow_weather_sync_mismatch=allow_weather_sync_mismatch,
+        )
         is_cross_engine = base["engine_kind"] != cand["engine_kind"]
         report, fresh_key = await run_in_threadpool(
             get_cached_or_compare_runs,
@@ -710,6 +743,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             candidate_run_id,
             force_recompute=True,
             persist_observations=is_cross_engine,
+            allow_weather_sync_mismatch=allow_weather_sync_mismatch,
         )
         _store_cmp_mem((baseline_run_id, candidate_run_id), fresh_key, report)
         return report
@@ -812,7 +846,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             else:
                 payload.pop("ini_overrides", None)
 
-        for bool_key in ("weather_sync", "force_high_va"):
+        for bool_key in ("weather_sync", "allow_weather_sync_mismatch", "force_high_va"):
             if bool_key in payload:
                 if bool(payload[bool_key]):
                     payload[bool_key] = True

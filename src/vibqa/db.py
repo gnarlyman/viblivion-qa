@@ -1452,10 +1452,11 @@ class Database:
             for r in extra_rows:
                 runs_by_id[int(r["id"])] = self._row_to_run(r)
 
-        latest_retail_ok_by_sc: dict[str, dict[str, Any]] = {}
+        latest_retail_ok_by_sc_ws: dict[tuple[str, bool], dict[str, Any]] = {}
         for r in all_runs:
             if r["engine_kind"] == "retail" and r["status"] == "ok":
-                latest_retail_ok_by_sc.setdefault(str(r["scenario_name"]), r)
+                ws = bool((r.get("summary") or {}).get("weather_sync", False))
+                latest_retail_ok_by_sc_ws.setdefault((str(r["scenario_name"]), ws), r)
 
         seen_cands = {cand_id for _, cand_id in pairs_obs}
         undiffed_pairs: list[tuple[int, int, str]] = []
@@ -1464,7 +1465,8 @@ class Database:
                 cid = int(r["id"])
                 if cid in seen_cands:
                     continue
-                ret = latest_retail_ok_by_sc.get(str(r["scenario_name"]))
+                ws = bool((r.get("summary") or {}).get("weather_sync", False))
+                ret = latest_retail_ok_by_sc_ws.get((str(r["scenario_name"]), ws))
                 if ret is not None:
                     undiffed_pairs.append(
                         (int(ret["id"]), cid, str(r.get("finished_at") or r.get("started_at") or ""))
