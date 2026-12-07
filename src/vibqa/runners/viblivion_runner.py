@@ -972,6 +972,24 @@ def _shim_live_frame(state_path: Path) -> int:
     return 0
 
 
+def early_stop_note(
+    status: str, clean_quit: bool, expected_shots: int, captured: int, frames_run: int, harness_txt: str
+) -> str:
+    """Diagnostic for a run whose game exited with code 0 before the script's end, else "".
+
+    Such a run is kept as `ok` and compared, but its missing shots must be explained (G-01: a console
+    command that runs QuitGame ended `s_world_weather_cmds` at frame ~4750 with 7/12 shots).
+    """
+    if status != "ok" or clean_quit or not expected_shots or captured >= int(expected_shots):
+        return ""
+    last_con = [ln for ln in harness_txt.splitlines() if " con: " in ln][-1:]
+    note = f"game exited (code 0) at frame {frames_run} before the scenario's end"
+    note += f": {captured}/{expected_shots} shots"
+    if last_con:
+        note += f"; last console line: {last_con[0].split(' con: ', 1)[1].strip()}"
+    return note
+
+
 def _parse_fps_frames(csv_path: Path) -> tuple[int, int | None, dict[str, Any]]:
     if not csv_path.is_file():
         return 0, None, {}
@@ -1699,6 +1717,14 @@ def run_viblivion_scenario(
         diag_note = ""
         if status != "ok" and stdout_log.is_file():
             diag_note = stdout_log.read_text(encoding="utf-8", errors="replace").strip()[-1000:]
+        # The game can exit with code 0 before the script ends (e.g. G-01: a console command ran QuitGame).
+        # Such a run is still compared, but its missing shots must not look like black frames.
+        early_note = early_stop_note(
+            status, clean_quit, expected_shots, len(captured_pairs), frames_run, harness_txt
+        )
+        stopped_early = bool(early_note)
+        if stopped_early:
+            diag_note = early_note
 
         parity_fps_i = int(effective_parity_fps)
         parity_profile = (
@@ -1743,6 +1769,7 @@ def run_viblivion_scenario(
             "perf": perf,
             "host_changed": host_changed,
             "diagnostic": diag_note,
+            "stopped_early": stopped_early,
             "crash_dump": crash_dump,
         }
         (art_out_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

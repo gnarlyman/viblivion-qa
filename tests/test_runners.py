@@ -3547,3 +3547,16 @@ def test_capture_retail_timeout_is_sized_to_the_scenario(tmp_path: Path, monkeyp
     assert cli_mod.main(["capture-retail", str(sc["name"])]) == 0
     assert cli_mod.main(["capture-retail", str(sc["name"]), "--timeout", "999"]) == 0
     assert seen == [cli_mod._retail_timeout_for(sc), 999]
+
+
+def test_early_stop_note_explains_runs_that_quit_before_their_last_shot() -> None:
+    from vibqa.runners.viblivion_runner import early_stop_note
+
+    log = "179.367 con: This function only works in MEM_DEBUG\n179.400 con: Bye.\n"
+    note = early_stop_note("ok", False, 12, 7, 4750, log)
+    assert note == (
+        "game exited (code 0) at frame 4750 before the scenario's end: 7/12 shots; last console line: Bye."
+    )
+    assert early_stop_note("ok", True, 12, 7, 4750, log) == ""  # reached its scripted quit
+    assert early_stop_note("ok", False, 12, 12, 9870, log) == ""  # every shot taken
+    assert early_stop_note("failed", False, 12, 7, 4750, log) == ""  # crashes keep their own diagnostic
