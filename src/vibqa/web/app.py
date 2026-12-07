@@ -10,6 +10,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -773,6 +774,15 @@ def create_app(cfg: AppConfig) -> FastAPI:
     @app.get("/api/jobs")
     def api_jobs(limit: int = Query(default=100, ge=1, le=500)) -> dict[str, Any]:
         return {"jobs": db.list_jobs(limit=limit)}
+
+    @app.get("/api/batches")
+    def api_batches(
+        limit: int = Query(default=20, ge=1, le=200),
+        hours: int = Query(default=24, ge=1, le=24 * 30),
+    ) -> dict[str, Any]:
+        """CLI batches (sweep / compare-builds) plus real activity totals for the Queue page (H-32)."""
+        since = (datetime.now(UTC) - timedelta(hours=hours)).replace(microsecond=0).isoformat()
+        return {"batches": db.list_batches(limit=limit), "counts": db.activity_counts(since), "hours": hours}
 
     @app.get("/api/active")
     def api_active() -> dict[str, Any]:

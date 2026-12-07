@@ -160,6 +160,15 @@ function applyWorkerPill(worker, activeRuns = []) {
   const lbl = workerPill.querySelector(".worker-label");
   // Runs started outside the queue (CLI sweep) count as activity too.
   const busyRuns = (activeRuns || []).length;
+  const live = (worker && worker.workers) || [];
+  const busyWorkers = live.filter((w) => w.state === "running");
+  if (live.length > 1) {
+    // Several worker processes share the queue: show them all.
+    workerPill.className = `status-line ${busyWorkers.length || busyRuns ? "is-busy" : "is-live"}`;
+    if (lbl) lbl.textContent = `${live.length} workers · ${busyWorkers.length} busy${busyRuns ? ` · ${busyRuns} run${busyRuns === 1 ? "" : "s"}` : ""}`;
+    workerPill.title = live.map((w) => `pid ${w.pid}: ${w.state === "running" ? `job #${w.current_job_id}${w.phase ? ` · ${w.phase}` : ""}` : "idle"}`).join("\n");
+    return;
+  }
   if (busyRuns && !(worker && worker.state === "running")) {
     workerPill.className = "status-line is-busy";
     if (lbl) lbl.textContent = `${busyRuns} run${busyRuns === 1 ? "" : "s"} active`;

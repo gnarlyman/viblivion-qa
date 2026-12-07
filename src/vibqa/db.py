@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS run_observations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_observations_run ON run_observations(run_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_observations_signature ON run_observations(signature_id, id DESC);
 
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -143,6 +145,25 @@ CREATE TABLE IF NOT EXISTS doctor_snapshots (
     ok INTEGER NOT NULL,
     checks_json TEXT NOT NULL,
     created_at TEXT NOT NULL
+);
+
+-- CLI batch commands (sweep, compare-builds) that run outside the job queue (H-32).
+-- updated_at is refreshed every few seconds while the process lives, so a batch whose
+-- process died is shown as stalled instead of running forever.
+CREATE TABLE IF NOT EXISTS batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    pid INTEGER,
+    status TEXT NOT NULL DEFAULT 'running',
+    total INTEGER NOT NULL DEFAULT 0,
+    done INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    params_json TEXT NOT NULL DEFAULT '{}',
+    last_item TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    finished_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS worker_heartbeats (
@@ -1052,8 +1073,16 @@ class Database:
             row = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
         return row is not None and str(row["status"]) == "cancelled"
 
-    def recover_orphaned_jobs(self) -> int:
+    def recover_orphaned_jobs(self, *, own_pid: int | None = None, live_within_s: int = 30) -> int:
+        """Fail 'running' jobs whose worker is gone.
+
+        A job is kept only while its worker_pid has a non-stopped heartbeat newer than
+        live_within_s (heartbeats are written every 5s). That lets several workers share
+        the queue: a starting worker must not fail jobs another live worker is running.
+        own_pid is always treated as dead, since that process is the one starting up.
+        """
         now = utc_now()
+        cutoff = (datetime.now(UTC) - timedelta(seconds=live_within_s)).isoformat(timespec="seconds")
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
@@ -1062,8 +1091,16 @@ class Database:
                     UPDATE jobs
                     SET status = 'failed', finished_at = ?, error = 'orphaned by worker restart'
                     WHERE status = 'running'
+                      AND (
+                        worker_pid IS NULL
+                        OR worker_pid = ?
+                        OR worker_pid NOT IN (
+                            SELECT worker_pid FROM worker_heartbeats
+                            WHERE state != 'stopped' AND updated_at >= ?
+                        )
+                      )
                     """,
-                    (now,),
+                    (now, -1 if own_pid is None else int(own_pid), cutoff),
                 )
                 conn.execute("COMMIT")
                 return int(cur.rowcount)
@@ -1150,13 +1187,154 @@ class Database:
                 conn.execute("ROLLBACK")
                 raise
 
-    def get_worker_status(self, stale_after_s: int = 15) -> dict[str, Any]:
-        """Compute live worker liveness server-side in UTC."""
+    # ---- CLI batches (H-32) -------------------------------------------------
+
+    def create_batch(
+        self, kind: str, *, label: str = "", total: int = 0, params: dict[str, Any] | None = None
+    ) -> int:
+        now = utc_now()
         with self.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM worker_heartbeats ORDER BY updated_at DESC LIMIT 1"
-            ).fetchone()
-        if not row:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO batches(kind, label, pid, status, total, params_json, started_at, updated_at)
+                    VALUES (?, ?, ?, 'running', ?, ?, ?, ?)
+                    """,
+                    (kind, label, os.getpid(), int(total), json.dumps(params or {}), now, now),
+                )
+                batch_id = int(cur.lastrowid or 0)
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        self.emit_event("batch_progress", {"batch_id": batch_id, "kind": kind, "status": "running"})
+        return batch_id
+
+    def update_batch(
+        self,
+        batch_id: int,
+        *,
+        done: int | None = None,
+        failed: int | None = None,
+        total: int | None = None,
+        last_item: str | None = None,
+        emit: bool = True,
+    ) -> None:
+        """Record progress (or, with no fields, just refresh updated_at as a heartbeat)."""
+        sets = ["updated_at = ?"]
+        vals: list[Any] = [utc_now()]
+        for col, val in (("done", done), ("failed", failed), ("total", total), ("last_item", last_item)):
+            if val is not None:
+                sets.append(f"{col} = ?")
+                vals.append(val)
+        with self.connect() as conn:
+            conn.execute(f"UPDATE batches SET {', '.join(sets)} WHERE id = ?", (*vals, int(batch_id)))
+        if emit:
+            self.emit_event(
+                "batch_progress",
+                {"batch_id": int(batch_id), "done": done, "failed": failed, "item": last_item or ""},
+            )
+
+    def finish_batch(self, batch_id: int, *, status: str) -> None:
+        now = utc_now()
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE batches SET status = ?, finished_at = ?, updated_at = ? WHERE id = ?",
+                (status, now, now, int(batch_id)),
+            )
+        self.emit_event("batch_progress", {"batch_id": int(batch_id), "status": status})
+
+    def list_batches(self, limit: int = 20, stale_after_s: int = 90) -> list[dict[str, Any]]:
+        """Newest first. A 'running' batch with no heartbeat for stale_after_s is reported as 'stalled'."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM batches ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+        now = datetime.now(UTC)
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            item["params"] = json.loads(item.pop("params_json") or "{}")
+            if item["status"] == "running":
+                try:
+                    age = (now - datetime.fromisoformat(str(item["updated_at"]))).total_seconds()
+                except ValueError:
+                    age = stale_after_s + 1
+                if age > stale_after_s:
+                    item["status"] = "stalled"
+            out.append(item)
+        return out
+
+    def activity_counts(self, since_iso: str) -> dict[str, Any]:
+        """Real totals for the Queue page (not limited by a fetch window)."""
+        with self.connect() as conn:
+            run_rows = conn.execute(
+                """
+                SELECT engine_kind, status, COUNT(*) AS cnt FROM runs
+                WHERE finished_at IS NOT NULL AND finished_at >= ?
+                GROUP BY engine_kind, status
+                """,
+                (since_iso,),
+            ).fetchall()
+            job_rows = conn.execute(
+                """
+                SELECT status, COUNT(*) AS cnt FROM jobs
+                WHERE status IN ('queued', 'running') OR (finished_at IS NOT NULL AND finished_at >= ?)
+                GROUP BY status
+                """,
+                (since_iso,),
+            ).fetchall()
+            cmp_cnt = conn.execute(
+                "SELECT COUNT(*) FROM comparison_summaries WHERE updated_at >= ?", (since_iso,)
+            ).fetchone()[0]
+        runs: dict[str, dict[str, int]] = {}
+        for r in run_rows:
+            runs.setdefault(str(r["engine_kind"]), {})[str(r["status"])] = int(r["cnt"])
+        ok = sum(v.get("ok", 0) for v in runs.values())
+        failed = sum(c for v in runs.values() for s, c in v.items() if s != "ok")
+        return {
+            "since": since_iso,
+            "runs_by_engine": runs,
+            "runs_ok": ok,
+            "runs_failed": failed,
+            "jobs": {str(r["status"]): int(r["cnt"]) for r in job_rows},
+            "comparisons": int(cmp_cnt),
+        }
+
+    def get_worker_status(self, stale_after_s: int = 15) -> dict[str, Any]:
+        """Compute live worker liveness server-side in UTC.
+
+        The top-level fields describe the most recently updated worker, as before.
+        `workers` lists every online worker, and `running_job_ids` holds the jobs they
+        are executing, so several worker processes can share the queue (H-27).
+        """
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM worker_heartbeats ORDER BY updated_at DESC"
+            ).fetchall()
+
+        def _one(row: sqlite3.Row) -> dict[str, Any]:
+            raw_ts = str(row["updated_at"])
+            try:
+                ts = datetime.fromisoformat(raw_ts)
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=UTC)
+                age_s = max(0.0, (datetime.now(UTC) - ts).total_seconds())
+            except ValueError:
+                age_s = float(stale_after_s + 1)
+            state = str(row["state"])
+            online = state != "stopped" and age_s <= stale_after_s
+            job_val = row["current_job_id"]
+            return {
+                "online": online,
+                "pid": int(row["worker_pid"]),
+                "state": state if online else "offline",
+                "current_job_id": int(job_val) if (online and job_val is not None) else None,
+                "phase": str(row["phase"]) if online else "",
+                "updated_at": raw_ts,
+                "age_s": round(age_s, 1),
+            }
+
+        if not rows:
             return {
                 "online": False,
                 "pid": None,
@@ -1165,28 +1343,17 @@ class Database:
                 "phase": "",
                 "updated_at": None,
                 "age_s": None,
+                "workers": [],
+                "online_count": 0,
+                "running_job_ids": [],
             }
-        raw_ts = str(row["updated_at"])
-        try:
-            ts = datetime.fromisoformat(raw_ts)
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=UTC)
-            age_s = max(0.0, (datetime.now(UTC) - ts).total_seconds())
-        except ValueError:
-            age_s = float(stale_after_s + 1)
-        state = str(row["state"])
-        online = state != "stopped" and age_s <= stale_after_s
-        job_val = row["current_job_id"]
-        current_job_id = int(job_val) if (online and job_val is not None) else None
-        return {
-            "online": online,
-            "pid": int(row["worker_pid"]),
-            "state": state if online else "offline",
-            "current_job_id": current_job_id,
-            "phase": str(row["phase"]) if online else "",
-            "updated_at": raw_ts,
-            "age_s": round(age_s, 1),
-        }
+        all_w = [_one(r) for r in rows]
+        live = [w for w in all_w if w["online"]]
+        out = dict(live[0] if live else all_w[0])
+        out["workers"] = live
+        out["online_count"] = len(live)
+        out["running_job_ids"] = [w["current_job_id"] for w in live if w["current_job_id"] is not None]
+        return out
 
     def overview_summary(self) -> dict[str, Any]:
         with self.connect() as conn:
@@ -1307,8 +1474,12 @@ class Database:
                 covered_run_ids.add(int(act["id"]))
             req_build_id = payload.get("build_id")
             b_obj = builds_by_id.get(int(req_build_id)) if req_build_id is not None else default_vib_build
-            if job["status"] == "running" and worker_status.get("current_job_id") == job["id"]:
-                phase = worker_status.get("phase") or job["kind"]
+            job_worker = next(
+                (w for w in worker_status.get("workers", []) if w.get("current_job_id") == job["id"]),
+                None,
+            )
+            if job["status"] == "running" and job_worker is not None:
+                phase = job_worker.get("phase") or job["kind"]
             elif job["status"] == "queued":
                 phase = "Queued"
             else:

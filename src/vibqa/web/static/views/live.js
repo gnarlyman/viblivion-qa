@@ -112,13 +112,17 @@ function fmtSecs(s) {
 }
 
 export async function renderLive(root) {
-  const [activeResp, jobsResp, cmpResp, scResp, buildsResp, runsResp] = await Promise.all([
+  const [activeResp, jobsResp, cmpResp, scResp, buildsResp, runsResp, retailResp, batchResp, vibResp] = await Promise.all([
     apiGet("/api/active"),
     apiGet("/api/jobs?limit=400"),
     apiGet("/api/comparisons?limit=1"),
     apiGet("/api/scenarios?status=confirmed"),
     apiGet("/api/builds?limit=50"),
     apiGet("/api/runs?limit=200"),
+    // Separate fetch: the newest 200 runs are often all viblivion, which left the re-diff form with no Retail runs.
+    apiGet("/api/runs?engine_kind=retail&limit=200"),
+    apiGet("/api/batches?limit=12&hours=24").catch(() => ({ batches: [], counts: null })),
+    apiGet("/api/runs?engine_kind=viblivion&limit=500"),
   ]);
   const activeRuns = activeResp.active_runs || [];
   const worker = activeResp.worker || null;
@@ -127,13 +131,15 @@ export async function renderLive(root) {
   const scenarios = scResp.scenarios || [];
   const readyBuilds = (buildsResp.builds || []).filter((b) => b.engine_kind === "viblivion" && b.status === "ready");
   const runs = runsResp.runs || [];
+  const batches = batchResp.batches || [];
+  const counts = batchResp.counts || null;
   reconcileRunBuild(readyBuilds);
 
   if (!liveState.scenario || !scenarios.some((s) => s.name === liveState.scenario)) {
     liveState.scenario = scenarios[0]?.name || "";
   }
-  const retailRuns = runs.filter((r) => r.engine_kind === "retail");
-  const vibRuns = runs.filter((r) => r.engine_kind === "viblivion");
+  const retailRuns = retailResp.runs || [];
+  const vibRuns = vibResp.runs || [];
   if (!retailRuns.some((r) => String(r.id) === String(liveState.rediffBaseId))) {
     liveState.rediffBaseId = retailRuns[0] ? String(retailRuns[0].id) : "";
   }
@@ -177,6 +183,76 @@ export async function renderLive(root) {
         ${progressBar((100 * batch.finished) / Math.max(1, batch.total), { live: true })}
       </section>`
     : "";
+
+  // ---- CLI batches (vibqa sweep / compare-builds run outside the job queue) ----
+  const openBatches = batches.filter((b) => b.status === "running" || b.status === "stalled");
+  const recentBatches = batches.filter((b) => !openBatches.includes(b)).slice(0, 5);
+  const batchParams = (b) => {
+    const p = b.params || {};
+    const bits = [];
+    if (p.parallel_viblivion) bits.push(`${p.parallel_retail ?? "?"} Retail / ${p.parallel_viblivion} vib / ${p.parallel_compare ?? "?"} compare`);
+    if (p.parallel) bits.push(`${p.parallel} parallel`);
+    if (p.weather_sync) bits.push("weather sync");
+    if (p.missing_retail) bits.push(`${p.missing_retail} new Retail`);
+    if (p.resumed) bits.push(`${p.resumed} resumed`);
+    if (p.runs_needed !== undefined) bits.push(`${p.runs_needed} runs needed`);
+    return bits.join(" · ");
+  };
+  const openBatchHtml = (b) => {
+    const fin = Number(b.done) + Number(b.failed);
+    const total = Math.max(fin, Number(b.total) || 0);
+    const elapsed = (Date.now() - Date.parse(b.started_at)) / 1000;
+    const eta = fin > 0 && total > fin ? (elapsed / fin) * (total - fin) : null;
+    const stalled = b.status === "stalled";
+    return `
+      <div class="batch-item ${stalled ? "is-stalled" : ""}">
+        <div class="batch-head">
+          <div>
+            <div class="batch-title">${stalled ? badge("failed", "stalled") : `<span class="pulse-dot"></span>`} ${esc(b.label || b.kind)}
+              <span class="muted small mono">batch #${b.id} · pid ${b.pid ?? "?"}</span></div>
+            <div class="batch-nums mono"><strong>${fin}</strong> / ${total} finished
+              ${Number(b.failed) ? `· <span class="text-danger">${b.failed} failed</span>` : ""}
+              ${b.last_item ? `<span class="muted">· last: ${esc(b.last_item)}</span>` : ""}</div>
+            <div class="muted small">${esc(batchParams(b))}</div>
+          </div>
+          <div class="batch-eta">
+            <div class="stat-label">${stalled ? "No heartbeat" : "Est. remaining"}</div>
+            <div class="mono">${stalled ? esc(fmtRelative(b.updated_at)) : fmtSecs(eta)}</div>
+            <div class="muted small">running ${fmtSecs(elapsed)}</div>
+          </div>
+        </div>
+        ${progressBar((100 * fin) / Math.max(1, total), { live: !stalled })}
+      </div>`;
+  };
+  const cliBatchHtml =
+    openBatches.length || recentBatches.length
+      ? `
+      <section class="card batch-card">
+        ${cardHead(`Batches <span class="count">${openBatches.length} running</span>`, {
+          sub: "vibqa sweep and compare-builds, which run outside the job queue",
+        })}
+        ${openBatches.map(openBatchHtml).join("")}
+        ${
+          recentBatches.length
+            ? `<div class="table-wrap"><table class="data-table">
+                 <thead><tr><th>Status</th><th>Batch</th><th class="num">Finished</th><th class="num">Failed</th><th>Settings</th><th>Duration</th><th>Ended</th></tr></thead>
+                 <tbody>${recentBatches
+                   .map(
+                     (b) => `<tr class="${b.status === "done" ? "" : "is-bad"}">
+                       <td>${badge(b.status === "done" ? "done" : "failed", b.status)}</td>
+                       <td>${esc(b.label || b.kind)} <span class="muted small mono">#${b.id}</span></td>
+                       <td class="mono num">${Number(b.done) + Number(b.failed)} / ${b.total}</td>
+                       <td class="mono num ${Number(b.failed) ? "text-danger" : ""}">${b.failed}</td>
+                       <td class="muted small">${esc(batchParams(b))}</td>
+                       <td class="mono">${esc(fmtDuration(b.started_at, b.finished_at))}</td>
+                       <td class="muted" title="${esc(fmtTime(b.finished_at))}">${esc(fmtRelative(b.finished_at))}</td>
+                     </tr>`
+                   )
+                   .join("")}</tbody></table></div>`
+            : ""
+        }
+      </section>`
+      : "";
 
   // ---- Now running ----
   const nowRunningHtml = runningJobs.length
@@ -290,22 +366,31 @@ export async function renderLive(root) {
   root.innerHTML = `
     ${pageHeader({
       title: "Queue",
-      subtitle: "Progress of queued and running jobs. The worker runs one GPU job at a time, highest priority first.",
+      subtitle: "Progress of CLI batches, queued jobs and running games. Each worker process runs one job at a time, highest priority first.",
       actions: workerBadge(worker),
     })}
 
     <section class="stat-row">
       ${statTile("Running", String(runningJobs.length + directActive.length),
-        [runningJobs.length ? `${runningJobs.length} job${runningJobs.length === 1 ? "" : "s"}` : "", directActive.length ? `${directActive.length} direct run${directActive.length === 1 ? "" : "s"}` : "", worker?.phase ? esc(worker.phase) : ""].filter(Boolean).join(" · "), {
+        [openBatches.length ? `${openBatches.length} batch${openBatches.length === 1 ? "" : "es"}` : "", runningJobs.length ? `${runningJobs.length} job${runningJobs.length === 1 ? "" : "s"}` : "", directActive.length ? `${directActive.length} game${directActive.length === 1 ? "" : "s"}` : "", worker?.phase ? esc(worker.phase) : ""].filter(Boolean).join(" · "), {
         color: runningJobs.length + directActive.length ? "var(--accent)" : "",
       })}
       ${statTile("Queued", String(queued.length), queued[0] ? `next: ${esc(queued[0].payload?.scenario || jobKindLabel(queued[0].kind))}` : "")}
-      ${statTile("Finished", String(allHistory.filter((e) => !isFailed(e)).length), "jobs + direct runs")}
-      ${statTile("Failed", String(allHistory.filter(isFailed).length), "jobs + direct runs", {
-        color: allHistory.some(isFailed) ? "var(--coral)" : "",
-      })}
+      ${
+        counts
+          ? statTile("Finished · 24h", String(counts.runs_ok), `runs: ${counts.runs_by_engine?.retail?.ok || 0} Retail · ${counts.runs_by_engine?.viblivion?.ok || 0} viblivion · ${counts.comparisons} comparisons`)
+          : statTile("Finished", "—", "counts unavailable")
+      }
+      ${
+        counts
+          ? statTile("Failed · 24h", String(counts.runs_failed + Number(counts.jobs?.failed || 0)), `${counts.runs_failed} run${counts.runs_failed === 1 ? "" : "s"} · ${Number(counts.jobs?.failed || 0)} job${Number(counts.jobs?.failed || 0) === 1 ? "" : "s"}`, {
+              color: counts.runs_failed + Number(counts.jobs?.failed || 0) ? "var(--coral)" : "",
+            })
+          : ""
+      }
     </section>
 
+    ${cliBatchHtml}
     ${batchHtml}
 
     <div class="split-layout">

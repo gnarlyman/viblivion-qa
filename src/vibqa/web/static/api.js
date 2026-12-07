@@ -409,11 +409,25 @@ function runPct(frames, target) {
   return Math.min(99.0, Math.round((1000 * (Number(frames) || 0)) / t) / 10);
 }
 
+/**
+ * Progress for a live run. Shim viblivion runs report no frame counter while running (frame stays 0),
+ * so fall back to captured/expected screenshots rather than showing a stuck "frame 0 · 0%".
+ */
+function liveProgress(frame, target, shotsCap, shotsExp) {
+  if (Number(frame) > 0 || !(Number(shotsExp) > 0)) {
+    return { pct: runPct(frame, target), frameText: `frame ${frame || 0} / ${target || "?"}` };
+  }
+  return {
+    pct: Math.min(100, Math.round((100 * Number(shotsCap || 0)) / Number(shotsExp))),
+    frameText: `${target ? `${target} frames` : "frames ?"} · progress by shots`,
+  };
+}
+
 export function liveRunCardHtml(r, prefix) {
   const target = r.target_exit_frame || 0;
-  const pct = runPct(r.frames_run, target);
   const shotsExp = r.summary?.shots_expected ?? r.expected_shots ?? "?";
   const shotsCap = r.shots_captured ?? r.summary?.shots_captured ?? 0;
+  const { pct, frameText } = liveProgress(r.frames_run, target, shotsCap, shotsExp);
   const elapsed = r.summary?.elapsed_s;
   const media = r.latest_shot_sha
     ? `<img id="${prefix}-run-img-${r.id}" class="live-frame" src="${esc(artifactUrl(r.latest_shot_sha))}" alt="Latest captured frame">`
@@ -428,7 +442,7 @@ export function liveRunCardHtml(r, prefix) {
         </div>
         ${progressBar(pct, { live: true }).replace('class="progress-fill"', `class="progress-fill" id="${prefix}-run-bar-${r.id}"`)}
         <div class="live-card-stats mono" id="${prefix}-run-stats-${r.id}">
-          <span>frame ${r.frames_run || 0} / ${target || "?"}</span><span>${pct}%</span><span>shots ${shotsCap}/${shotsExp}</span>${
+          <span>${esc(frameText)}</span><span>${pct}%</span><span>shots ${shotsCap}/${shotsExp}</span>${
             elapsed !== undefined && elapsed !== null ? `<span>${esc(elapsed)}s</span>` : ""
           }
         </div>
@@ -443,10 +457,11 @@ export function patchLiveRunCard(prefix, p) {
   const bar = document.getElementById(`${prefix}-run-bar-${p.run_id}`);
   const stats = document.getElementById(`${prefix}-run-stats-${p.run_id}`);
   const media = document.getElementById(`${prefix}-run-media-${p.run_id}`);
-  if (bar) bar.style.width = `${p.pct ?? 0}%`;
+  const lp = Number(p.frame) > 0 ? { pct: p.pct ?? 0, frameText: `frame ${p.frame} / ${p.exit_frame ?? "?"}` } : liveProgress(p.frame, p.exit_frame, p.shots_captured, p.shots_expected);
+  if (bar) bar.style.width = `${lp.pct}%`;
   if (stats) {
-    stats.innerHTML = `<span>frame ${p.frame ?? 0} / ${esc(p.exit_frame ?? "?")}</span><span>${esc(
-      p.pct ?? 0
+    stats.innerHTML = `<span>${esc(lp.frameText)}</span><span>${esc(
+      lp.pct
     )}%</span><span>shots ${p.shots_captured ?? 0}/${esc(p.shots_expected ?? "?")}</span><span>${esc(
       p.elapsed_s ?? 0
     )}s</span>`;
