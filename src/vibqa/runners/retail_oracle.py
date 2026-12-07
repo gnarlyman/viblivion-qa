@@ -57,13 +57,17 @@ LEGACY_TRUSTED_STANDINS: tuple[dict[str, str], ...] = (
 def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, Any]:
     """Hash what a Retail capture depends on beyond its settings: the scenario script and stand-ins (H-33)."""
     script = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
-    return {
+    out: dict[str, Any] = {
         "script_sha256": file_sha256(script)[:16] if script.is_file() else "",
         "standins_sha256": {
             dll: (file_sha256(cfg.standins_dir / dll)[:16] if (cfg.standins_dir / dll).is_file() else "")
             for dll in STANDIN_DLLS
         },
     }
+    # H-44: recorded only when it differs from the 16 ms every earlier golden used, so those stay valid.
+    if int(getattr(cfg, "retail_frame_ms", 16)) != 16:
+        out["frame_ms"] = int(cfg.retail_frame_ms)
+    return out
 
 
 def retail_inputs_current(
@@ -87,7 +91,7 @@ def retail_inputs_current(
     if not started or started >= LEGACY_UNTRUSTED_STANDINS_SINCE:
         return False
     cur = current if current is not None else capture_inputs_fingerprint(cfg, name)
-    if cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS:
+    if cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS or "frame_ms" in cur:
         return False
     script = cfg.scenarios_dir / "scripts" / f"{name}.txt"
     if not script.is_file():
@@ -443,7 +447,7 @@ def run_retail_capture(
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OBLIVION_")}
         env.update(
             {
-                "OBLIVION_FRAME_MS": "16",
+                "OBLIVION_FRAME_MS": str(int(getattr(cfg, "retail_frame_ms", 16))),
                 "OBLIVION_FIXED_CLOCK": "1",
                 "OBLIVION_STANDIN_EXIT_FRAME": str(effective_exit_frame),
                 "OBLIVION_INPUT_SCRIPT": str(sandbox_dir / "input.txt"),

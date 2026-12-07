@@ -3459,6 +3459,26 @@ def test_golden_reuse_requires_current_script_and_standins(tmp_path, monkeypatch
     (standins / "dsound.dll").write_bytes(b"v1-dsound.dll")
     assert retail_inputs_current(cfg, legacy_ok)
     assert not retail_inputs_current(cfg, {**legacy_ok, "started_at": "2026-12-06T21:00:00+00:00"})
+
+    # H-44: a golden captured with another per-frame sleep is never current, in either direction,
+    # and the default 16 ms records nothing (so earlier goldens keep matching).
+    import dataclasses
+
+    default_inputs = capture_inputs_fingerprint(cfg, "s_x")
+    assert "frame_ms" not in default_inputs
+    fast = dataclasses.replace(cfg, retail_frame_ms=0)
+    fast_inputs = capture_inputs_fingerprint(fast, "s_x")
+    assert fast_inputs["frame_ms"] == 0
+    std_run = {
+        "scenario_name": "s_x",
+        "started_at": "2026-12-07T12:00:00+00:00",
+        "summary": {"capture_inputs": default_inputs},
+    }
+    fast_run = {**std_run, "summary": {"capture_inputs": fast_inputs}}
+    assert retail_inputs_current(cfg, std_run) and not retail_inputs_current(cfg, fast_run)
+    assert retail_inputs_current(fast, fast_run) and not retail_inputs_current(fast, std_run)
+    assert not retail_inputs_current(fast, legacy_ok)  # legacy goldens all used 16 ms
+
     os.utime(script, None)  # touched now, after the legacy capture
     assert not retail_inputs_current(cfg, legacy_ok)
 

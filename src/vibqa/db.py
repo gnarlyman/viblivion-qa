@@ -420,7 +420,8 @@ class Database:
                     json_extract(summary_json, '$.wall_seconds') AS wall_seconds,
                     json_extract(summary_json, '$.throughput.real_fps') AS real_fps,
                     json_extract(summary_json, '$.throughput.fps_p10') AS fps_p10,
-                    json_extract(summary_json, '$.harness_mode') AS harness_mode
+                    json_extract(summary_json, '$.harness_mode') AS harness_mode,
+                    json_extract(summary_json, '$.capture_inputs.frame_ms') AS frame_ms
                 FROM runs
                 ORDER BY id
                 """
@@ -428,6 +429,10 @@ class Database:
         out = []
         for r in rows:
             tp = {k: r[k] for k in ("real_fps", "fps_p10") if r[k] is not None}
+            mode = r["harness_mode"] or ""
+            # H-44: Retail captured with another per-frame sleep runs at another speed.
+            if r["frame_ms"] is not None:
+                mode = f"{mode} frame_ms={r['frame_ms']}".strip()
             out.append(
                 {
                     "id": r["id"],
@@ -441,7 +446,7 @@ class Database:
                     "summary": {
                         "wall_seconds": r["wall_seconds"],
                         "throughput": tp,
-                        "harness_mode": r["harness_mode"],
+                        "harness_mode": mode,
                     },
                 }
             )

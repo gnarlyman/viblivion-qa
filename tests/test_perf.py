@@ -111,6 +111,33 @@ def test_retail_regressions_use_recent_runs() -> None:
     assert find_regressions(perf_rows(ok, ok, builds)) == []
 
 
+def test_retail_frame_sleep_runs_are_a_separate_group(tmp_path: Path) -> None:
+    """H-44: Retail without the 16 ms frame sleep is ~4x faster; normal runs must not look slow beside it."""
+    from vibqa.db import Database
+
+    db = Database(tmp_path / "v.sqlite")
+    db.init_schema()
+    db.sync_scenarios_from_index(
+        [{"name": "s_x", "subsystem": "t", "intent": "t", "status": "confirmed", "exit_frame": 1800,
+          "shot_frames": [900], "world_anchor_frame": 750, "owner_note": "", "source_sha256": "x"}]
+    )
+    b = db.create_build(engine_kind="retail", label="retail")
+    speeds = [(50, None), (49, None), (190, 0), (195, 0), (200, 0), (51, None), (50, None)]
+    for fps, frame_ms in speeds:
+        rid = db.create_run(build_id=b, engine_kind="retail", scenario_name="s_x")
+        summary = {"wall_seconds": 40.0, "throughput": {"real_fps": fps}}
+        if frame_ms is not None:
+            summary["capture_inputs"] = {"frame_ms": frame_ms}
+        db.finish_run(rid, status="ok", frames_run=int(fps * 40), summary=summary)
+    runs = db.run_perf_rows()
+    modes = [r["summary"]["harness_mode"] for r in runs]
+    assert modes == ["", "", "frame_ms=0", "frame_ms=0", "frame_ms=0", "", ""]
+    builds = {b: {"label": "retail"}}
+    rows = perf_rows(runs, runs, builds)
+    assert {r["harness_mode"] for r in rows} == {"", "frame_ms=0"}
+    assert find_regressions(rows) == []  # the last two normal runs are compared with normal runs only
+
+
 def test_shim_live_frame_reads_the_last_complete_line(tmp_path: Path) -> None:
     p = tmp_path / "shim_state.jsonl"
     assert _shim_live_frame(p) == 0

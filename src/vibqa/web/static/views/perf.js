@@ -48,10 +48,16 @@ function regressionsHtml(regs, dropPct) {
     </table></div>`;
 }
 
+/** Marks runs made with non-default timing (e.g. Retail without the 16 ms frame sleep, H-44). */
+function modeTag(r) {
+  const m = String(r.harness_mode || "").match(/frame_ms=(\d+)/);
+  return m ? ` ${tag(`${m[1]} ms sleep`, { title: "Retail captured with OBLIVION_FRAME_MS=" + m[1] + " (default 16): compared only with runs made the same way" })}` : "";
+}
+
 function summaryHtml(rows) {
   const groups = new Map();
   for (const r of rows) {
-    const k = `${r.scenario}|${r.engine}|${r.bucket}`;
+    const k = `${r.scenario}|${r.engine}|${r.bucket}|${r.harness_mode || ""}`;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
@@ -72,7 +78,7 @@ function summaryHtml(rows) {
           (l) => `
         <tr>
           <td class="mono"><a href="#perf" data-perf-sc="${esc(l.latest.scenario)}">${esc(l.latest.scenario)}</a></td>
-          <td>${engineTag(l.latest.engine)}</td>
+          <td>${engineTag(l.latest.engine)}${modeTag(l.latest)}</td>
           <td><span title="${esc(BUCKET_TITLE[l.latest.bucket] || "")}">${esc(l.latest.bucket)}</span></td>
           <td class="mono num">${l.n}</td>
           <td class="mono num muted">${esc(fpsText(l.min))} – ${esc(fpsText(l.max))}</td>
@@ -98,7 +104,7 @@ function historyHtml(rows) {
           (r) => `
         <tr>
           <td class="mono">#${r.run_id}</td>
-          <td>${engineTag(r.engine)}</td>
+          <td>${engineTag(r.engine)}${modeTag(r)}</td>
           <td>${tag(r.build_label || `build ${r.build_id}`)}</td>
           <td class="muted" title="${esc(r.started_at || "")}">${esc(fmtRelative(r.started_at))}</td>
           <td class="mono"><span title="${esc(BUCKET_TITLE[r.bucket] || "")}">${r.concurrency_mean ?? "?"} / ${r.concurrency_max ?? "?"}</span> <span class="muted">${esc(r.bucket)}</span></td>

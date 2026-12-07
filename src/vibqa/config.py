@@ -117,6 +117,9 @@ class AppConfig:
     oblivion_host_repo: Path = field(default_factory=lambda: DEFAULT_REPO_ROOT / "scenarios")
     web_host: str = "127.0.0.1"
     web_port: int = 8770
+    # Real ms the d3d9 stand-in sleeps per Present (OBLIVION_FRAME_MS). The fixed clock does not
+    # depend on it; it only gives Retail's loader threads wall time per frame (H-44).
+    retail_frame_ms: int = 16
 
     @property
     def sandbox_config_dir(self) -> Path:
@@ -281,4 +284,5 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         artifacts_root=artifacts_root,
         web_host=str(raw.get("web_host", "127.0.0.1")),
         web_port=int(raw.get("web_port", 8770)),
+        retail_frame_ms=int(raw.get("retail_frame_ms", 16)),
     )
