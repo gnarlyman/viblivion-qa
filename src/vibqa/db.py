@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
+import time
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -15,6 +18,25 @@ from vibqa.sandbox import is_retail_oracle_stale
 
 VALID_SCENARIO_STATUSES = ("confirmed", "unconfirmed", "needs_work", "invalid")
 VALID_CLASSIFICATION_STATUSES = ("MATCH", "INTENTIONAL", "KNOWN_BUG", "NEW_DIFF", "REGRESSION")
+
+# The only run_observations.detail_json keys list_comparisons reads. They are pulled out in SQL
+# (one json_extract per row), which is several times cheaper than json.loads of the whole blob.
+OBS_DETAIL_KEYS = (
+    "ssim",
+    "frame",
+    "boxes",
+    "match_pct",
+    "comparable_visual_match_pct",
+    "scene_match_pct",
+    "hud_match_pct",
+    "shift_compensated_match_pct",
+    "frame_verdict",
+    "summary_text",
+)
+# Upper bound on how long a cached comparison list is reused even if data_fingerprint() is
+# unchanged (guards against edits it cannot see, e.g. two upserts of one pair in the same second).
+CMP_CACHE_TTL_S = 60.0
+CMP_CACHE_MAX_ENTRIES = 16
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS builds (
@@ -190,6 +212,10 @@ CREATE TABLE IF NOT EXISTS comparison_summaries (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (baseline_run_id, candidate_run_id)
 );
+
+-- WebUI reads (additive, safe on an existing DB).
+CREATE INDEX IF NOT EXISTS idx_cmp_summaries_candidate ON comparison_summaries(candidate_run_id);
+CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
 """
 
 
@@ -212,6 +238,14 @@ class Database:
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
+        # In-process read caches for the WebUI (see list_comparisons). Each Database instance owns
+        # its own; nothing is shared between processes, so writers elsewhere need no changes.
+        self._cache_lock = threading.Lock()
+        self._cmp_build_lock = threading.Lock()
+        self._obs_cache: dict[str, Any] = {"count": 0, "max_id": 0, "rows": []}
+        self._cmp_cache: OrderedDict[tuple[Any, ...], tuple[tuple[Any, ...], float, list[dict[str, Any]]]] = (
+            OrderedDict()
+        )
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -1154,6 +1188,12 @@ class Database:
             rows = conn.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [self._row_to_job(r) for r in rows]
 
+    def job_counts(self) -> dict[str, int]:
+        """Jobs per status (same as overview_summary()['job_counts'])."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT status, COUNT(*) AS cnt FROM jobs GROUP BY status").fetchall()
+        return {r["status"]: int(r["cnt"]) for r in rows}
+
     @staticmethod
     def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -1463,6 +1503,166 @@ class Database:
             return "REGRESSION"
         return "NEW_DIFF"
 
+    def data_fingerprint(self) -> tuple[Any, ...]:
+        """Cheap summary of every table list_comparisons reads (about 10 ms on a 4k-run DB).
+
+        Changes when a run is added, finishes or changes status, an observation, artifact, build or
+        scenario is added, or a comparison summary / classification is written.
+        """
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0)
+                        || ':' || COALESCE(MAX(finished_at), '')
+                        || ':' || COALESCE(SUM(status = 'running'), 0)
+                        || ':' || COALESCE(SUM(status = 'ok'), 0)
+                        FROM runs),
+                    (SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) FROM run_observations),
+                    (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM comparison_summaries),
+                    (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM classifications),
+                    (SELECT COALESCE(MAX(id), 0) FROM artifacts),
+                    (SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0)
+                        || ':' || COALESCE(SUM(status = 'ready'), 0)
+                        FROM builds),
+                    (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM scenarios)
+                """
+            ).fetchone()
+        return tuple(row)
+
+    def _observation_rows(self) -> list[tuple[Any, ...]]:
+        """Retail-vs-viblivion observation rows, oldest first, cached and extended incrementally.
+
+        run_observations is append-only; a row count that does not match the cache plus the new
+        rows (e.g. after a manual delete) forces a full reload.
+        Row: (base_id, cand_id, signature_id, observed_value, recorded_status, created_at,
+        layer, metric, region_key, scenario_name, detail) with detail holding OBS_DETAIL_KEYS.
+        """
+        paths = ", ".join(f"'$.{k}'" for k in OBS_DETAIL_KEYS)
+        sql = f"""
+            SELECT
+                ro.baseline_run_id AS base_id,
+                ro.run_id AS cand_id,
+                ro.signature_id,
+                ro.observed_value,
+                ro.effective_status,
+                ro.created_at,
+                fs.layer,
+                fs.metric,
+                fs.region_key,
+                cand.scenario_name AS scenario_name,
+                json_extract(CASE WHEN ro.detail_json = '' THEN '{{}}' ELSE ro.detail_json END, {paths})
+                    AS detail_vals
+            FROM run_observations ro
+            JOIN runs base ON base.id = ro.baseline_run_id
+            JOIN runs cand ON cand.id = ro.run_id
+            JOIN finding_signatures fs ON fs.id = ro.signature_id
+            WHERE base.engine_kind = 'retail'
+              AND cand.engine_kind = 'viblivion'
+              AND base.scenario_name = cand.scenario_name
+              AND ro.id > ?
+            ORDER BY ro.id ASC
+        """
+        with self._cache_lock:
+            c_count = int(self._obs_cache["count"])
+            c_max = int(self._obs_cache["max_id"])
+            c_rows: list[tuple[Any, ...]] = self._obs_cache["rows"]
+        with self.connect() as conn:
+            conn.execute("BEGIN")  # one read snapshot (WAL: never blocks writers)
+            try:
+                cnt, mx = conn.execute(
+                    "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM run_observations"
+                ).fetchone()
+                cnt, mx = int(cnt), int(mx)
+                if cnt == c_count and mx == c_max:
+                    return c_rows
+                new_raw = int(
+                    conn.execute("SELECT COUNT(*) FROM run_observations WHERE id > ?", (c_max,)).fetchone()[0]
+                )
+                if mx >= c_max and c_count + new_raw == cnt:
+                    since, base_rows = c_max, c_rows
+                else:
+                    since, base_rows = 0, []
+                fetched = conn.execute(sql, (since,)).fetchall()
+            finally:
+                conn.execute("COMMIT")
+        added: list[tuple[Any, ...]] = []
+        for r in fetched:
+            vals = json.loads(r["detail_vals"]) if r["detail_vals"] else [None] * len(OBS_DETAIL_KEYS)
+            detail = {k: v for k, v in zip(OBS_DETAIL_KEYS, vals, strict=True) if v is not None}
+            added.append(
+                (
+                    int(r["base_id"]),
+                    int(r["cand_id"]),
+                    int(r["signature_id"]),
+                    float(r["observed_value"] or 0.0),
+                    str(r["effective_status"]),
+                    str(r["created_at"] or ""),
+                    str(r["layer"]),
+                    str(r["metric"]),
+                    str(r["region_key"]),
+                    str(r["scenario_name"]),
+                    detail,
+                )
+            )
+        rows = base_rows + added  # a new list: callers may still iterate the old one
+        with self._cache_lock:
+            self._obs_cache = {"count": cnt, "max_id": mx, "rows": rows}
+        return rows
+
+    def _cached_comparison_entries(
+        self,
+        *,
+        scenario_name: str | None,
+        expected_oracle_fp: dict[str, Any] | None,
+        include_observations: bool,
+        golden_ok: Callable[[dict[str, Any]], bool] | None,
+        builds_by_id: dict[int, dict[str, Any]],
+        scenarios_by_name: dict[str, dict[str, Any]],
+        cache_token: str | None,
+    ) -> list[dict[str, Any]]:
+        def build() -> list[dict[str, Any]]:
+            return self._comparison_entries(
+                scenario_name=scenario_name,
+                expected_oracle_fp=expected_oracle_fp,
+                include_observations=include_observations,
+                golden_ok=golden_ok,
+                builds_by_id=builds_by_id,
+                scenarios_by_name=scenarios_by_name,
+            )
+
+        if cache_token is None:
+            return build()
+        key = (scenario_name or "", bool(include_observations), cache_token)
+
+        def lookup(fp: tuple[Any, ...]) -> list[dict[str, Any]] | None:
+            with self._cache_lock:
+                hit = self._cmp_cache.get(key)
+                if hit is not None and hit[0] == fp and time.monotonic() - hit[1] < CMP_CACHE_TTL_S:
+                    self._cmp_cache.move_to_end(key)
+                    return hit[2]
+            return None
+
+        # Fingerprint first: a change while building makes the next call rebuild.
+        fp = self.data_fingerprint()
+        cached = lookup(fp)
+        if cached is not None:
+            return cached
+        # Single flight: requests that miss together wait for one build instead of each doing it.
+        with self._cmp_build_lock:
+            fp = self.data_fingerprint()
+            cached = lookup(fp)
+            if cached is not None:
+                return cached
+            started = time.monotonic()
+            entries = build()
+            with self._cache_lock:
+                self._cmp_cache[key] = (fp, started, entries)
+                self._cmp_cache.move_to_end(key)
+                while len(self._cmp_cache) > CMP_CACHE_MAX_ENTRIES:
+                    self._cmp_cache.popitem(last=False)
+        return entries
+
     def list_comparisons(
         self,
         *,
@@ -1473,11 +1673,16 @@ class Database:
         include_pair: tuple[int, int] | None = None,
         include_scenarios: bool = False,
         golden_ok: Callable[[dict[str, Any]], bool] | None = None,
+        cache_token: str | None = None,
     ) -> dict[str, Any]:
         """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs.
 
         ``golden_ok`` decides whether a finished Retail run may be a golden now (current script,
         stand-ins and frame sleep); pending "undiffed" pairs only use Retail runs it accepts.
+
+        ``cache_token`` enables reuse of the completed pairs between calls (the WebUI asks often).
+        It must change whenever ``expected_oracle_fp`` or ``golden_ok`` would decide differently;
+        DB changes are detected by :meth:`data_fingerprint`. Running/queued items are always live.
         """
         builds = self.list_builds(limit=500)
         builds_by_id = {int(b["id"]): b for b in builds}
@@ -1588,69 +1793,115 @@ class Database:
                 }
             )
 
-        obs_sql = """
-            SELECT
-                ro.id AS obs_id,
-                ro.baseline_run_id AS base_id,
-                ro.run_id AS cand_id,
-                ro.signature_id,
-                ro.observed_value,
-                ro.effective_status,
-                ro.detail_json,
-                ro.created_at,
-                fs.layer,
-                fs.metric,
-                fs.region_key,
-                cls.status AS cls_status,
-                cls.max_delta AS cls_max_delta,
-                COALESCE(cls.note, '') AS cls_note,
-                COALESCE(cls.pr_url, '') AS cls_pr_url,
-                cand.scenario_name AS scenario_name
-            FROM run_observations ro
-            JOIN runs base ON base.id = ro.baseline_run_id
-            JOIN runs cand ON cand.id = ro.run_id
-            JOIN finding_signatures fs ON fs.id = ro.signature_id
-            LEFT JOIN classifications cls ON cls.signature_id = ro.signature_id
-            WHERE base.engine_kind = 'retail'
-              AND cand.engine_kind = 'viblivion'
-              AND base.scenario_name = cand.scenario_name
-        """
-        obs_params: list[Any] = []
-        if scenario_name:
-            obs_sql += " AND cand.scenario_name = ?"
-            obs_params.append(scenario_name)
-        obs_sql += " ORDER BY ro.id ASC"
+        raw_comparisons = self._cached_comparison_entries(
+            scenario_name=scenario_name,
+            expected_oracle_fp=expected_oracle_fp,
+            include_observations=include_observations,
+            golden_ok=golden_ok,
+            builds_by_id=builds_by_id,
+            scenarios_by_name=scenarios_by_name,
+            cache_token=cache_token,
+        )
 
+        comparisons = list(raw_comparisons[:limit])
+        # Every scenario keeps its newest comparison even when it is older than the newest
+        # ``limit`` overall; otherwise a scenario last compared long ago looked never compared.
+        if not scenario_name:
+            shown = {c["scenario_name"] for c in comparisons}
+            comparisons.extend(
+                c
+                for c in raw_comparisons[limit:]
+                if c["is_latest_for_scenario"] and c["scenario_name"] not in shown
+            )
+        if include_pair is not None:
+            want_b, want_c = int(include_pair[0]), int(include_pair[1])
+            already = any(
+                c["retail_run_id"] == want_b and c["viblivion_run_id"] == want_c
+                for c in comparisons
+            )
+            if not already:
+                extra = next(
+                    (
+                        c
+                        for c in raw_comparisons
+                        if c["retail_run_id"] == want_b and c["viblivion_run_id"] == want_c
+                    ),
+                    None,
+                )
+                if extra is not None:
+                    comparisons.append(extra)
+
+        result: dict[str, Any] = {
+            "running": running_items,
+            "comparisons": comparisons,
+            "worker": worker_status,
+        }
+        if include_scenarios:
+            result["scenarios"] = scenarios_list
+        return result
+
+    def _comparison_entries(
+        self,
+        *,
+        scenario_name: str | None,
+        expected_oracle_fp: dict[str, Any] | None,
+        include_observations: bool,
+        golden_ok: Callable[[dict[str, Any]], bool] | None,
+        builds_by_id: dict[int, dict[str, Any]],
+        scenarios_by_name: dict[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Every completed and pending Retail vs viblivion pair, newest first, with age ranks."""
+        cls_by_sig: dict[int, tuple[str, float | None, str, str]] = {}
         with self.connect() as conn:
-            obs_rows = conn.execute(obs_sql, obs_params).fetchall()
+            cls_rows = conn.execute(
+                "SELECT signature_id, status, max_delta, note, pr_url FROM classifications"
+            )
+            for c in cls_rows:
+                cls_by_sig[int(c["signature_id"])] = (
+                    str(c["status"]),
+                    float(c["max_delta"]) if c["max_delta"] is not None else None,
+                    str(c["note"] or ""),
+                    str(c["pr_url"] or ""),
+                )
 
         pairs_obs: dict[tuple[int, int], dict[str, Any]] = {}
-        for row in obs_rows:
-            key = (int(row["base_id"]), int(row["cand_id"]))
+        for (
+            base_id_o,
+            cand_id_o,
+            sig_id,
+            obs_val,
+            rec_st,
+            ts,
+            layer,
+            metric,
+            region_key,
+            obs_sc,
+            detail,
+        ) in self._observation_rows():
+            if scenario_name and obs_sc != scenario_name:
+                continue
             bucket = pairs_obs.setdefault(
-                key,
-                {"scenario_name": str(row["scenario_name"]), "compared_at": "", "sigs": {}},
+                (base_id_o, cand_id_o),
+                {"scenario_name": obs_sc, "compared_at": "", "sigs": {}},
             )
-            ts = str(row["created_at"] or "")
             if ts > bucket["compared_at"]:
                 bucket["compared_at"] = ts
-            obs_val = float(row["observed_value"] or 0.0)
-            rec_st = str(row["effective_status"])
-            cls_st = str(row["cls_status"]) if row["cls_status"] is not None else None
-            cls_delta = float(row["cls_max_delta"]) if row["cls_max_delta"] is not None else None
+            cls = cls_by_sig.get(sig_id)
+            cls_st = cls[0] if cls is not None else None
+            cls_delta = cls[1] if cls is not None else None
             eff_st = self._live_effective_status(rec_st, obs_val, cls_st, cls_delta)
-            bucket["sigs"][int(row["signature_id"])] = {
-                "signature_id": int(row["signature_id"]),
+            bucket["sigs"][sig_id] = {
+                "signature_id": sig_id,
                 "effective_status": eff_st,
                 "classification_status": cls_st,
                 "max_delta": cls_delta,
-                "note": str(row["cls_note"] or ""),
-                "pr_url": str(row["cls_pr_url"] or ""),
+                "note": cls[2] if cls is not None else "",
+                "pr_url": cls[3] if cls is not None else "",
                 "observed_value": obs_val,
-                "layer": str(row["layer"]),
-                "metric": str(row["metric"]),
-                "region_key": str(row["region_key"]),
-                "detail": json.loads(row["detail_json"] or "{}"),
+                "layer": layer,
+                "metric": metric,
+                "region_key": region_key,
+                "detail": detail,
             }
 
         all_runs = self.list_runs(scenario_name=scenario_name, limit=1000)
@@ -1974,40 +2225,4 @@ class Database:
             item["is_latest_for_scenario"] = rank == 0
             item["is_global_latest"] = idx == 0
             item["scenario_total_comparisons"] = total_per_sc.get(sc, 1)
-
-        comparisons = list(raw_comparisons[:limit])
-        # Every scenario keeps its newest comparison even when it is older than the newest
-        # ``limit`` overall; otherwise a scenario last compared long ago looked never compared.
-        if not scenario_name:
-            shown = {c["scenario_name"] for c in comparisons}
-            comparisons.extend(
-                c
-                for c in raw_comparisons[limit:]
-                if c["is_latest_for_scenario"] and c["scenario_name"] not in shown
-            )
-        if include_pair is not None:
-            want_b, want_c = int(include_pair[0]), int(include_pair[1])
-            already = any(
-                c["retail_run_id"] == want_b and c["viblivion_run_id"] == want_c
-                for c in comparisons
-            )
-            if not already:
-                extra = next(
-                    (
-                        c
-                        for c in raw_comparisons
-                        if c["retail_run_id"] == want_b and c["viblivion_run_id"] == want_c
-                    ),
-                    None,
-                )
-                if extra is not None:
-                    comparisons.append(extra)
-
-        result: dict[str, Any] = {
-            "running": running_items,
-            "comparisons": comparisons,
-            "worker": worker_status,
-        }
-        if include_scenarios:
-            result["scenarios"] = scenarios_list
-        return result
+        return raw_comparisons

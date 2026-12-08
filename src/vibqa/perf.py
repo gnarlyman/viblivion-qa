@@ -116,15 +116,19 @@ def annotate_concurrency(runs: list[dict[str, Any]], all_runs: list[dict[str, An
             spans.append((a, b, r["id"]))
     spans.sort()
     starts = [s[0] for s in spans]
+    # A span that starts more than the longest span before `a` ends before `a`, so it cannot
+    # overlap: skip those instead of scanning every earlier run (was O(n^2) over all runs).
+    max_len = max((sb - sa for sa, sb, _ in spans), default=0.0)
     for r in runs:
         a, b = _ts(r.get("started_at")), _ts(r.get("finished_at"))
         if a is None or b is None or b <= a:
             r["concurrency"] = None
             continue
+        lo = bisect.bisect_left(starts, a - max_len)
         hi = bisect.bisect_left(starts, b)
         overlap = 0.0
         events: list[tuple[float, int]] = []
-        for sa, sb, sid in spans[:hi]:
+        for sa, sb, sid in spans[lo:hi]:
             if sid == r["id"] or sb <= a:
                 continue
             lo_, hi_ = max(a, sa), min(b, sb)

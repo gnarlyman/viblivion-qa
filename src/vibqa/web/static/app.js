@@ -64,8 +64,21 @@ function isUserEditingInApp() {
   return Boolean(appEl.querySelector(".ini-override-panel:not(.hidden)"));
 }
 
+// Event-driven re-renders are coalesced: never start one while a render is still loading
+// (during a sweep, SSE events arrive faster than a page can fetch its data, and overlapping
+// renders used to pile up identical requests), and leave a short gap after each render.
+const MIN_RENDER_GAP_MS = 1500;
+let rendersInFlight = 0;
+let renderQueued = false;
+let lastRenderEnd = 0;
+
 function scheduleRenderCurrent(delay = 400) {
   if (rerenderTimer) return;
+  if (rendersInFlight > 0) {
+    renderQueued = true;
+    return;
+  }
+  const wait = Math.max(delay, lastRenderEnd + MIN_RENDER_GAP_MS - Date.now());
   rerenderTimer = setTimeout(() => {
     rerenderTimer = null;
     if (isUserEditingInApp()) {
@@ -73,10 +86,24 @@ function scheduleRenderCurrent(delay = 400) {
       return;
     }
     renderCurrent();
-  }, delay);
+  }, wait);
 }
 
 async function renderCurrent() {
+  rendersInFlight += 1;
+  try {
+    await renderCurrentInner();
+  } finally {
+    rendersInFlight -= 1;
+    lastRenderEnd = Date.now();
+    if (renderQueued && rendersInFlight === 0) {
+      renderQueued = false;
+      scheduleRenderCurrent();
+    }
+  }
+}
+
+async function renderCurrentInner() {
   const { tab } = parseHash();
   const prevTab = activeTab;
   activeTab = ROUTES[tab] ? tab : "overview";
@@ -216,13 +243,19 @@ function updateNavBadges(ov, activeRuns = []) {
   }
 }
 
+let statusInFlight = false;
 async function refreshStatus() {
+  if (statusInFlight) return; // job events can arrive in bursts
+  statusInFlight = true;
   try {
-    const [h, ov, act] = await Promise.all([apiGet("/api/health"), apiGet("/api/overview"), apiGet("/api/active").catch(() => ({}))]);
+    // /api/active carries job_counts, so the badge no longer needs the heavy /api/overview.
+    const [h, act] = await Promise.all([apiGet("/api/health"), apiGet("/api/active").catch(() => ({}))]);
     applyWorkerPill(h.worker, act.active_runs || []);
-    updateNavBadges(ov, act.active_runs || []);
+    updateNavBadges({ job_counts: act.job_counts || {} }, act.active_runs || []);
   } catch {
     applyWorkerPill(null);
+  } finally {
+    statusInFlight = false;
   }
 }
 
