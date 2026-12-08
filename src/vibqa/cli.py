@@ -73,6 +73,17 @@ from vibqa.web.app import create_app
 from vibqa.worker import run_worker_loop
 
 
+def _confirmed_with_scripts(cfg: AppConfig, confirmed: list[dict[str, object]]) -> list[dict[str, object]]:
+    """H-149: the default sweep set skips confirmed DB scenarios whose script file is gone."""
+    kept: list[dict[str, object]] = []
+    for sc in confirmed:
+        if (cfg.scenarios_dir / "scripts" / f"{sc['name']}.txt").is_file():
+            kept.append(sc)
+        else:
+            print(f"[sweep] skipping {sc['name']}: confirmed in the DB but its script is missing", flush=True)
+    return kept
+
+
 def _load_tool_module(mod_name: str, file_path: Path) -> object:
     spec = importlib.util.spec_from_file_location(mod_name, file_path)
     if spec is None or spec.loader is None:
@@ -512,7 +523,7 @@ def _compare_builds_impl(
                 return 1
             scenarios.append(sc)
     else:
-        scenarios = list(all_confirmed)
+        scenarios = _confirmed_with_scripts(cfg, all_confirmed)
     # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
     scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
 
@@ -1049,7 +1060,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 return 1
             scenarios.append(sc)
     else:
-        scenarios = list(all_confirmed)
+        scenarios = _confirmed_with_scripts(cfg, all_confirmed)
     # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
     scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
 
