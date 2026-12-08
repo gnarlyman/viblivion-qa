@@ -976,6 +976,7 @@ def build_tier0_harness_overrides(
         if retail_world_start is not None:
             anchor = retail_world_start
 
+    main_menu_only = bool(scenario.get("main_menu_only"))
     exact_timing = retail_world_start is not None and unpaused_at is not None
     dt_step = frame_sec if exact_timing else (1.0 / 60.0)
 
@@ -1003,6 +1004,10 @@ def build_tier0_harness_overrides(
             sec = fmt_t(max(prev_sec + min_gap, raw_sec))
             if is_shim and sec > raw_sec + frame_sec / 2:
                 retimed_shots.append((int(fr), round((sec - raw_sec) / frame_sec)))
+        elif main_menu_only:
+            raw_sec = max(0.0, _frame_to_sec(fr))
+            min_gap = frame_sec if is_shim else 0.05
+            sec = fmt_t(raw_sec if not shot_secs else max(prev_sec + min_gap, raw_sec))
         else:
             raw_sec = max(0.5, _frame_to_sec(fr))
             sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
@@ -1144,8 +1149,8 @@ def build_tier0_harness_overrides(
     quit_after = min(max(shot_secs[-1] + 1.5, quit_after), 600.0)
 
     overrides: list[tuple[str, str, str]] = [
-        ("General", "sHarnessLoadSave", "weye"),
-        ("General", "fHarnessLoadDelay", "1.5"),
+        ("General", "sHarnessLoadSave", "" if main_menu_only else "weye"),
+        ("General", "fHarnessLoadDelay", "0" if main_menu_only else "1.5"),
         ("General", "fHarnessQuitAfter", f"{quit_after:.6g}"),
         ("General", "iHarnessShotMethod", "1"),
         ("General", "bHarnessConsoleLog", "1"),
@@ -1306,6 +1311,14 @@ def _resolve_scenario_viblivion_ini_overrides(
             raw = entry.get("viblivion_ini_overrides")
             return normalize_ini_overrides(raw) if raw else []
     return []
+
+
+def _resolve_scenario_main_menu_only(cfg: AppConfig, scenario_name: str) -> bool:
+    """Return True if scenarios/index.json marks this scenario as main_menu_only."""
+    for entry in load_scenario_index(cfg.scenarios_dir):
+        if str(entry.get("name", "")) == scenario_name:
+            return bool(entry.get("main_menu_only"))
+    return False
 
 
 def is_default_build(build: dict[str, Any]) -> bool:
@@ -1768,6 +1781,8 @@ def run_viblivion_scenario(
             config_path=cfg.scenarios_dir / "save_checkpoints.json",
         )
         scenario_eff: dict[str, Any] = dict(scenario)
+        if _resolve_scenario_main_menu_only(cfg, scenario_name):
+            scenario_eff["main_menu_only"] = True
         pin_events: list[dict[str, Any]] = []
         if weather_sync and script_txt is not None:
             ws = apply_weather_pin_shifts(
@@ -1846,7 +1861,12 @@ def run_viblivion_scenario(
         scenario_ini_overrides = _resolve_scenario_viblivion_ini_overrides(cfg, scenario_name)
         if scenario_ini_overrides or user_overrides:
             overrides = [*overrides, *scenario_ini_overrides, *user_overrides]
-        preworld_sync = h121_preworld_sync_spec() if (is_shim and retail_clock) else None
+        main_menu_only = bool(scenario_eff.get("main_menu_only"))
+        preworld_sync = (
+            h121_preworld_sync_spec()
+            if (is_shim and retail_clock and not main_menu_only)
+            else None
+        )
         if preworld_sync:
             # H-121 prototype: start the harness load PREWORLD_SHIFT_FRAMES frames later (game frame 631
             # instead of 92), so this run reaches the world on Retail's game frame.
@@ -1925,7 +1945,7 @@ def run_viblivion_scenario(
                 retail_world_frame = int(scenario_eff.get("world_anchor_frame") or 750)
             env["VIBQA_SHIM_ENABLED"] = "1"
             env["VIBQA_SHIM_FPS"] = str(shim_fps_i)
-            env["VIBQA_ANCHOR_MODE"] = "world"
+            env["VIBQA_ANCHOR_MODE"] = "boot" if main_menu_only else "world"
             env["VIBQA_FILETIME_WORLD_FRAME"] = str(int(retail_world_frame))
             ft_shift = H121_PREWORLD_SHIFT_FRAMES if preworld_sync else 0
             env["VIBQA_FILETIME_FRAME_OFFSET"] = str(max(0, int(retail_world_frame) - 113 - ft_shift))
@@ -2150,8 +2170,9 @@ def run_viblivion_scenario(
             )
 
         reached_world = ("in world" in harness_txt) or (world_entered is not None)
+        reached_main_menu = "main menu up" in harness_txt
         clean_quit = "quit" in harness_txt
-        premise_ok = reached_world and len(captured_pairs) > 0
+        premise_ok = (reached_main_menu if main_menu_only else reached_world) and len(captured_pairs) > 0
 
         if cancelled:
             status = "cancelled"

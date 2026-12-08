@@ -279,7 +279,7 @@ def test_scenarios_index_checkpoints_quest_stages_fix_and_draft_scenarios() -> N
         expected_sha = hashlib.sha256(raw).hexdigest()
         assert entry["source_sha256"] == expected_sha, f"SHA mismatch for {name}"
         cps = resolve_save_checkpoints(entry, checkpoints_cfg=cp_cfg)
-        if name != "s_alt_f4_quit_flash":
+        if name not in cp_cfg["disable_end_save_scenarios"]:
             assert any(cp["name"] == "qa_end" for cp in cps), f"Missing qa_end for {name}"
 
     # Verify H-12 s_quest_stages fix keeps confirmed status & adds post-3181 Continue modal dismissal

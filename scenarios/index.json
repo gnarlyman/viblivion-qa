@@ -831,6 +831,35 @@
       "source_sha256": "a4bbd84e5a5366c198b47b28393fd89f6596c16890d4ad36db541231b0f768a5"
     },
     {
+      "name": "s_main_menu_movie_reset_flash",
+      "subsystem": "Menus & UI",
+      "intent": "Regression test for Main Menu Map loop.bik black-background flash on startup and after device reset (Renderer::ApplyDisplaySettings -> Main::ResetDeviceCallback -> MoviePlayer::PlayBackground): enables SMainMenuMovie=Map loop.bik with bNativeResolution=1 and triggers WindowMode 1 on MainMenu, shooting frames immediately before and after the Vulkan Reset.",
+      "status": "confirmed",
+      "exit_frame": 180,
+      "shot_frames": [
+        103,
+        108,
+        114,
+        116,
+        118,
+        122,
+        130,
+        150
+      ],
+      "world_anchor_frame": 103,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "main_menu_only": true,
+      "disable_end_save": true,
+      "viblivion_ini_overrides": [
+        "General:SMainMenuMovie=Map loop.bik",
+        "Display:bFull Screen=0",
+        "Display:bNativeResolution=1",
+        "General:sHarnessConsole=0.1:WindowMode 1"
+      ],
+      "source_sha256": "e9bfaa87bf16d99999ae465c23bbfe80c62fddc244a8da38408a15c04fef0f90"
+    },
+    {
       "name": "s_menus_tabs",
       "subsystem": "Menus & UI",
       "intent": "Tab menu pages: open Map section, click each of the 5 bottom page tabs, cycle sub-pages with Left/Right arrows, and close with Tab.",
@@ -1239,6 +1268,29 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source_sha256": "818e0372ebffe991dfb76d6aab04de005e2358c9a661ec0b5a145b7dda9963ba"
+    },
+    {
+      "name": "s_startup_main_menu",
+      "subsystem": "Menus & UI",
+      "intent": "Startup and Main Menu loading test (intro videos skipped): stays on MainMenu without loading a save, capturing the opening MainMenu frames (103, 105, 108, 115, 130, 160, 220, 320 on Retail; anchored to MainMenu start on viblivion) to verify clean MainMenu rendering and catch any color flash or startup artifact.",
+      "status": "confirmed",
+      "exit_frame": 340,
+      "shot_frames": [
+        103,
+        105,
+        108,
+        115,
+        130,
+        160,
+        220,
+        320
+      ],
+      "world_anchor_frame": 103,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "main_menu_only": true,
+      "disable_end_save": true,
+      "source_sha256": "def301891f917a241d27085eaf63af2b5220b867989adc324e94b9a49b1c4345"
     },
     {
       "name": "s_strafe",
@@ -3558,6 +3610,63 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source_sha256": "1b1137c3d5e9ddecbd01e891cc6ee59ab79d5c747814d52799785a2c75005483"
+    },
+    {
+      "name": "s_bruma_quickload_staging_stall",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Regression test for PR #79 (Vulkan: avoid stalling the loader on pending staging copies): coc BrumaExterior, pin Clear weather, save bruma_qs, coc ChorrolExterior14 + pcb, load bruma_qs back into Bruma, then pcb + second load bruma_qs. Uses Display:iRHIWorkerThreads=1 and Display:iRHIStagingMB=4 / iRHIStagingMaxMB=8 to deterministically saturate the staging pool during loading-screen redraws.",
+      "status": "unconfirmed",
+      "exit_frame": 2900,
+      "shot_frames": [
+        1320,
+        1520,
+        2360,
+        2850
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Run in tier0 mode (without --shim) because --shim virtual-clock hooks are incompatible with Display:iRHIWorkerThreads=1.",
+      "source": "viblivion-qa",
+      "viblivion_ini_overrides": [
+        "Display:iRHIWorkerThreads=1",
+        "Display:iRHIStagingMB=4",
+        "Display:iRHIStagingMaxMB=8",
+        "Display:bVkProfile=1"
+      ],
+      "source_sha256": "21680d631890ce52d9408316b135b138ec0d657ab16a82ae420fceef2f76a0c2"
+    },
+    {
+      "name": "s_self_shadow_bias",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Reproducer for Issue #31 (self-shadow depth bias pull-through / eyeliner artifact) on a Chorrol Guard at far, mid, close, and dialogue distances.",
+      "status": "confirmed",
+      "exit_frame": 2570,
+      "shot_frames": [
+        1720,
+        2020,
+        2320,
+        2490
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Issue #31 self-shadow bias reproducer",
+      "source": "viblivion-qa",
+      "source_sha256": "d06701f904e3dfdad8a8771adbcd0d58eec2913a10041be355d4238128754dbe"
+    },
+    {
+      "name": "s_self_shadow_probe",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Multi-location self-shadow probe (Indoor Chorrol Castle Guard + Outdoor morning front-lit Chorrol Guard).",
+      "status": "confirmed",
+      "exit_frame": 2880,
+      "shot_frames": [
+        1660,
+        1960,
+        2340,
+        2780
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Issue #31 self-shadow probe",
+      "source": "viblivion-qa",
+      "source_sha256": "9034815ecbf1da8d904990648a46af120bd4897013f3c0596b43aaf4e9b79269"
     }
   ]
 }

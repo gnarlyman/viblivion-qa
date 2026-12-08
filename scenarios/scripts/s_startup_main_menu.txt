@@ -1,0 +1,9 @@
+# s_startup_main_menu: Startup and Main Menu loading test (intro videos skipped via BASE_INI_SETTINGS). Stays on MainMenu without loading a save, capturing the opening MainMenu frames (103, 105, 108, 115, 130, 160, 220, 320 on Retail; anchored to MainMenu start on viblivion) to verify clean MainMenu rendering and detect any color flash or startup artifact.
+# shot: main_menu_first_frame @103
+# shot: main_menu_plus2 @105
+# shot: main_menu_plus5 @108
+# shot: main_menu_plus12 @115
+# shot: main_menu_plus27 @130
+# shot: main_menu_1s @160
+# shot: main_menu_2s @220
+# shot: main_menu_settled @320

@@ -1,0 +1,9 @@
+# s_main_menu_movie_reset_flash: Regression test for Main Menu Map loop.bik black-background flash after startup / device reset (Renderer::ApplyDisplaySettings -> Main::ResetDeviceCallback -> MoviePlayer::PlayBackground). Triggers WindowMode 1 on MainMenu with bNativeResolution=1 and SMainMenuMovie=Map loop.bik, capturing frames immediately before and after the Vulkan Reset.
+# shot: pre_reset_1 @103
+# shot: pre_reset_2 @108
+# shot: post_reset_1 @114
+# shot: post_reset_2 @116
+# shot: post_reset_3 @118
+# shot: post_reset_4 @122
+# shot: post_reset_5 @130
+# shot: post_reset_6 @150

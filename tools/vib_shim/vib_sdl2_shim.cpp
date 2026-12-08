@@ -25,6 +25,9 @@
 //   VIBQA_THREAD_PROBE_MS=<n>     Main-thread real wait before a hand-off on an unsatisfied wait (default 2, 0..50)
 //   VIBQA_HARNESS_SHOTS=<list>    H-87: the full sHarnessShots list when it is longer than the game's 255-char INI
 //                                 cap; needs VIBQA_PDB_RVAS key "harness_shots" (the sHarnessShots setting)
+//   VIBQA_VK_SHOT_FRAMES=<csv>    Optional 1-based present frame numbers to capture directly from the Vulkan
+//                                 swapchain before vkQueuePresentKHR (works from Present #1 without a PDB).
+//   VIBQA_VK_SHOT_DIR=<dir>       Output directory for VIBQA_VK_SHOT_FRAMES (writes vk_shot_<N>.bmp).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -2696,7 +2699,476 @@ static int32_t __stdcall HkVkAcquireNextImageKHR(void* device, uint64_t swapchai
 static LONG64 g_presentQpcFreq = 0, g_presentLastEnd = 0, g_presentInSum = 0, g_presentInMax = 0, g_presentPeriodSum = 0;
 static int    g_presentWindowCount = 0;
 
+// ---- Opt-in Vulkan swapchain present-frame capture (VIBQA_VK_SHOT_FRAMES / VIBQA_VK_SHOT_DIR) ----
+namespace vkcap {
+struct VkExtent2D { uint32_t width; uint32_t height; };
+struct VkOffset3D { int32_t x; int32_t y; int32_t z; };
+struct VkExtent3D { uint32_t width; uint32_t height; uint32_t depth; };
+struct VkDeviceQueueCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint32_t queueFamilyIndex;
+    uint32_t queueCount;
+    const float* pQueuePriorities;
+};
+struct VkDeviceCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint32_t queueCreateInfoCount;
+    const VkDeviceQueueCreateInfo* pQueueCreateInfos;
+};
+struct VkSwapchainCreateInfoKHR {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint64_t surface;
+    uint32_t minImageCount;
+    uint32_t imageFormat;
+    uint32_t imageColorSpace;
+    VkExtent2D imageExtent;
+    uint32_t imageArrayLayers;
+    uint32_t imageUsage;
+    uint32_t imageSharingMode;
+    uint32_t queueFamilyIndexCount;
+    const uint32_t* pQueueFamilyIndices;
+    uint32_t preTransform;
+    uint32_t compositeAlpha;
+    uint32_t presentMode;
+    uint32_t clipped;
+    uint64_t oldSwapchain;
+};
+struct VkPresentInfoKHR {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t waitSemaphoreCount;
+    const uint64_t* pWaitSemaphores;
+    uint32_t swapchainCount;
+    const uint64_t* pSwapchains;
+    const uint32_t* pImageIndices;
+    int32_t* pResults;
+};
+struct VkCommandPoolCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint32_t queueFamilyIndex;
+};
+struct VkCommandBufferAllocateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint64_t commandPool;
+    uint32_t level;
+    uint32_t commandBufferCount;
+};
+struct VkCommandBufferBeginInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    const void* pInheritanceInfo;
+};
+struct VkBufferCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint64_t size;
+    uint32_t usage;
+    uint32_t sharingMode;
+    uint32_t queueFamilyIndexCount;
+    const uint32_t* pQueueFamilyIndices;
+};
+struct VkMemoryRequirements {
+    uint64_t size;
+    uint64_t alignment;
+    uint32_t memoryTypeBits;
+};
+struct VkMemoryType { uint32_t propertyFlags; uint32_t heapIndex; };
+struct VkMemoryHeap { uint64_t size; uint32_t flags; };
+struct VkPhysicalDeviceMemoryProperties {
+    uint32_t memoryTypeCount;
+    VkMemoryType memoryTypes[32];
+    uint32_t memoryHeapCount;
+    VkMemoryHeap memoryHeaps[16];
+};
+struct VkMemoryAllocateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint64_t allocationSize;
+    uint32_t memoryTypeIndex;
+};
+struct VkImageSubresourceRange {
+    uint32_t aspectMask;
+    uint32_t baseMipLevel;
+    uint32_t levelCount;
+    uint32_t baseArrayLayer;
+    uint32_t layerCount;
+};
+struct VkImageMemoryBarrier {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t srcAccessMask;
+    uint32_t dstAccessMask;
+    uint32_t oldLayout;
+    uint32_t newLayout;
+    uint32_t srcQueueFamilyIndex;
+    uint32_t dstQueueFamilyIndex;
+    uint64_t image;
+    VkImageSubresourceRange subresourceRange;
+};
+struct VkImageSubresourceLayers {
+    uint32_t aspectMask;
+    uint32_t mipLevel;
+    uint32_t baseArrayLayer;
+    uint32_t layerCount;
+};
+struct VkBufferImageCopy {
+    uint64_t bufferOffset;
+    uint32_t bufferRowLength;
+    uint32_t bufferImageHeight;
+    VkImageSubresourceLayers imageSubresource;
+    VkOffset3D imageOffset;
+    VkExtent3D imageExtent;
+};
+struct VkSubmitInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t waitSemaphoreCount;
+    const uint64_t* pWaitSemaphores;
+    const uint32_t* pWaitDstStageMask;
+    uint32_t commandBufferCount;
+    void* const* pCommandBuffers;
+    uint32_t signalSemaphoreCount;
+    const uint64_t* pSignalSemaphores;
+};
+
+typedef int32_t (__stdcall *PFN_vkCreateDevice)(void* physDev, const VkDeviceCreateInfo* pCI, const void* pAlloc, void** pDev);
+typedef int32_t (__stdcall *PFN_vkCreateSwapchainKHR)(void* dev, const VkSwapchainCreateInfoKHR* pCI, const void* pAlloc, uint64_t* pSc);
+typedef void    (__stdcall *PFN_vkDestroySwapchainKHR)(void* dev, uint64_t sc, const void* pAlloc);
+typedef int32_t (__stdcall *PFN_vkGetSwapchainImagesKHR)(void* dev, uint64_t sc, uint32_t* pCount, uint64_t* pImages);
+typedef int32_t (__stdcall *PFN_vkQueueWaitIdle)(void* queue);
+typedef int32_t (__stdcall *PFN_vkCreateCommandPool)(void* dev, const VkCommandPoolCreateInfo* pCI, const void* pAlloc, uint64_t* pPool);
+typedef void    (__stdcall *PFN_vkDestroyCommandPool)(void* dev, uint64_t pool, const void* pAlloc);
+typedef int32_t (__stdcall *PFN_vkAllocateCommandBuffers)(void* dev, const VkCommandBufferAllocateInfo* pAI, void** pCmds);
+typedef void    (__stdcall *PFN_vkFreeCommandBuffers)(void* dev, uint64_t pool, uint32_t count, void* const* pCmds);
+typedef int32_t (__stdcall *PFN_vkBeginCommandBuffer)(void* cmd, const VkCommandBufferBeginInfo* pBI);
+typedef int32_t (__stdcall *PFN_vkEndCommandBuffer)(void* cmd);
+typedef void    (__stdcall *PFN_vkCmdPipelineBarrier)(void* cmd, uint32_t srcStage, uint32_t dstStage, uint32_t depFlags,
+                                                      uint32_t memCnt, const void* pMem, uint32_t bufCnt, const void* pBuf,
+                                                      uint32_t imgCnt, const VkImageMemoryBarrier* pImg);
+typedef void    (__stdcall *PFN_vkCmdCopyImageToBuffer)(void* cmd, uint64_t srcImage, uint32_t srcLayout, uint64_t dstBuf,
+                                                        uint32_t regionCount, const VkBufferImageCopy* pRegions);
+typedef int32_t (__stdcall *PFN_vkQueueSubmit)(void* queue, uint32_t submitCount, const VkSubmitInfo* pSubmits, uint64_t fence);
+typedef int32_t (__stdcall *PFN_vkCreateBuffer)(void* dev, const VkBufferCreateInfo* pCI, const void* pAlloc, uint64_t* pBuf);
+typedef void    (__stdcall *PFN_vkDestroyBuffer)(void* dev, uint64_t buf, const void* pAlloc);
+typedef void    (__stdcall *PFN_vkGetBufferMemoryRequirements)(void* dev, uint64_t buf, VkMemoryRequirements* pReq);
+typedef void    (__stdcall *PFN_vkGetPhysicalDeviceMemoryProperties)(void* physDev, VkPhysicalDeviceMemoryProperties* pProps);
+typedef int32_t (__stdcall *PFN_vkAllocateMemory)(void* dev, const VkMemoryAllocateInfo* pAI, const void* pAlloc, uint64_t* pMem);
+typedef void    (__stdcall *PFN_vkFreeMemory)(void* dev, uint64_t mem, const void* pAlloc);
+typedef int32_t (__stdcall *PFN_vkBindBufferMemory)(void* dev, uint64_t buf, uint64_t mem, uint64_t offset);
+typedef int32_t (__stdcall *PFN_vkMapMemory)(void* dev, uint64_t mem, uint64_t offset, uint64_t size, uint32_t flags, void** ppData);
+typedef void    (__stdcall *PFN_vkUnmapMemory)(void* dev, uint64_t mem);
+
+static constexpr int kMaxShots = 1024;
+static LONG64   g_shots[kMaxShots];
+static int      g_shotCount = 0;
+static volatile LONG64 g_presentSeq = 0;
+static char     g_shotDir[MAX_PATH] = {};
+
+static void*    g_instance = nullptr;
+static void*    g_physDev = nullptr;
+static void*    g_device = nullptr;
+static uint32_t g_queueFamily = 0;
+static uint64_t g_swapchain = 0;
+static uint32_t g_swapW = 0, g_swapH = 0, g_swapFmt = 0;
+static uint64_t g_swapImages[16] = {};
+static uint32_t g_swapImageCount = 0;
+
+static PFN_vkCreateDevice          g_realCreateDevice = nullptr;
+static PFN_vkCreateSwapchainKHR    g_realCreateSwapchain = nullptr;
+static PFN_vkDestroySwapchainKHR   g_realDestroySwapchain = nullptr;
+static PFN_vkGetSwapchainImagesKHR g_realGetSwapchainImages = nullptr;
+
+static void InitFromEnv() {
+    char buf[4096] = {};
+    DWORD n = GetEnvironmentVariableA("VIBQA_VK_SHOT_FRAMES", buf, sizeof(buf));
+    if (n == 0 || n >= sizeof(buf))
+        return;
+    GetEnvironmentVariableA("VIBQA_VK_SHOT_DIR", g_shotDir, sizeof(g_shotDir));
+    if (!g_shotDir[0])
+        lstrcpynA(g_shotDir, ".", sizeof(g_shotDir));
+    const char* p = buf;
+    while (*p && g_shotCount < kMaxShots) {
+        while (*p == ' ' || *p == ',' || *p == '\t') ++p;
+        if (!*p) break;
+        char* end = nullptr;
+        LONG64 v = _strtoi64(p, &end, 10);
+        if (end == p) break;
+        if (*end == '-') {
+            char* end2 = nullptr;
+            LONG64 v2 = _strtoi64(end + 1, &end2, 10);
+            if (end2 != end + 1 && v > 0 && v2 >= v) {
+                for (LONG64 k = v; k <= v2 && g_shotCount < kMaxShots; ++k)
+                    g_shots[g_shotCount++] = k;
+            }
+            p = end2 ? end2 : end + 1;
+        } else {
+            if (v > 0) g_shots[g_shotCount++] = v;
+            p = end;
+        }
+    }
+    if (g_shotCount > 0)
+        ShimLog("vkcap: armed %d present-frame shots -> '%s'", g_shotCount, g_shotDir);
+}
+
+static bool WantFrame(LONG64 presentNum) {
+    for (int i = 0; i < g_shotCount; ++i)
+        if (g_shots[i] == presentNum) return true;
+    return false;
+}
+
+static bool WriteBmp24(const char* path, const uint8_t* src, uint32_t w, uint32_t h, bool isRgba) {
+    uint32_t rowStride = (w * 3 + 3u) & ~3u;
+    uint32_t imgSize = rowStride * h;
+    uint32_t fileSize = 54 + imgSize;
+    uint8_t hdr[54] = {};
+    hdr[0] = 'B'; hdr[1] = 'M';
+    memcpy(hdr + 2, &fileSize, 4);
+    uint32_t offBits = 54;
+    memcpy(hdr + 10, &offBits, 4);
+    uint32_t biSize = 40;
+    memcpy(hdr + 14, &biSize, 4);
+    int32_t biW = (int32_t)w;
+    int32_t biH = -(int32_t)h; // top-down DIB
+    memcpy(hdr + 18, &biW, 4);
+    memcpy(hdr + 22, &biH, 4);
+    uint16_t planes = 1, bpp = 24;
+    memcpy(hdr + 26, &planes, 2);
+    memcpy(hdr + 28, &bpp, 2);
+    memcpy(hdr + 34, &imgSize, 4);
+
+    HANDLE hf = CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hf == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    WriteFile(hf, hdr, sizeof(hdr), &written, nullptr);
+    uint8_t* row = (uint8_t*)malloc(rowStride);
+    if (row) {
+        memset(row, 0, rowStride);
+        for (uint32_t y = 0; y < h; ++y) {
+            const uint8_t* s = src + (size_t)y * w * 4;
+            for (uint32_t x = 0; x < w; ++x) {
+                if (isRgba) {
+                    row[x * 3 + 0] = s[x * 4 + 2];
+                    row[x * 3 + 1] = s[x * 4 + 1];
+                    row[x * 3 + 2] = s[x * 4 + 0];
+                } else {
+                    row[x * 3 + 0] = s[x * 4 + 0];
+                    row[x * 3 + 1] = s[x * 4 + 1];
+                    row[x * 3 + 2] = s[x * 4 + 2];
+                }
+            }
+            WriteFile(hf, row, rowStride, &written, nullptr);
+        }
+        free(row);
+    }
+    CloseHandle(hf);
+    return true;
+}
+
+static void CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64 presentNum) {
+    if (!g_device || !g_physDev || !g_instance || !pi || pi->swapchainCount == 0 || !pi->pSwapchains || !pi->pImageIndices)
+        return;
+    if (pi->pSwapchains[0] != g_swapchain || g_swapW == 0 || g_swapH == 0)
+        return;
+    uint32_t idx = pi->pImageIndices[0];
+    if (idx >= g_swapImageCount || !g_swapImages[idx])
+        return;
+
+    auto getDev = [&](const char* name) { return g_realVkGetDeviceProcAddr(g_device, name); };
+    auto getInst = [&](const char* name) { return g_realVkGetInstanceProcAddr(g_instance, name); };
+    auto pQueueWaitIdle = (PFN_vkQueueWaitIdle)getDev("vkQueueWaitIdle");
+    auto pCreatePool    = (PFN_vkCreateCommandPool)getDev("vkCreateCommandPool");
+    auto pDestroyPool   = (PFN_vkDestroyCommandPool)getDev("vkDestroyCommandPool");
+    auto pAllocCmd      = (PFN_vkAllocateCommandBuffers)getDev("vkAllocateCommandBuffers");
+    auto pFreeCmd       = (PFN_vkFreeCommandBuffers)getDev("vkFreeCommandBuffers");
+    auto pBeginCmd      = (PFN_vkBeginCommandBuffer)getDev("vkBeginCommandBuffer");
+    auto pEndCmd        = (PFN_vkEndCommandBuffer)getDev("vkEndCommandBuffer");
+    auto pBarrier       = (PFN_vkCmdPipelineBarrier)getDev("vkCmdPipelineBarrier");
+    auto pCopyImgToBuf  = (PFN_vkCmdCopyImageToBuffer)getDev("vkCmdCopyImageToBuffer");
+    auto pQueueSubmit   = (PFN_vkQueueSubmit)getDev("vkQueueSubmit");
+    auto pCreateBuf     = (PFN_vkCreateBuffer)getDev("vkCreateBuffer");
+    auto pDestroyBuf    = (PFN_vkDestroyBuffer)getDev("vkDestroyBuffer");
+    auto pGetBufReq     = (PFN_vkGetBufferMemoryRequirements)getDev("vkGetBufferMemoryRequirements");
+    auto pGetMemProps   = (PFN_vkGetPhysicalDeviceMemoryProperties)getInst("vkGetPhysicalDeviceMemoryProperties");
+    auto pAllocMem      = (PFN_vkAllocateMemory)getDev("vkAllocateMemory");
+    auto pFreeMem       = (PFN_vkFreeMemory)getDev("vkFreeMemory");
+    auto pBindBufMem    = (PFN_vkBindBufferMemory)getDev("vkBindBufferMemory");
+    auto pMapMem        = (PFN_vkMapMemory)getDev("vkMapMemory");
+    auto pUnmapMem      = (PFN_vkUnmapMemory)getDev("vkUnmapMemory");
+    if (!pQueueWaitIdle || !pCreatePool || !pAllocCmd || !pBeginCmd || !pEndCmd || !pBarrier ||
+        !pCopyImgToBuf || !pQueueSubmit || !pCreateBuf || !pGetBufReq || !pGetMemProps ||
+        !pAllocMem || !pBindBufMem || !pMapMem || !pUnmapMem) {
+        ShimLog("vkcap: missing Vulkan device function pointers");
+        return;
+    }
+
+    pQueueWaitIdle(queue);
+
+    uint64_t byteSize = (uint64_t)g_swapW * (uint64_t)g_swapH * 4ULL;
+    VkBufferCreateInfo bci = {};
+    bci.sType = 12; // VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
+    bci.size = byteSize;
+    bci.usage = 0x00000002u; // VK_BUFFER_USAGE_TRANSFER_DST_BIT
+    uint64_t buf = 0;
+    if (pCreateBuf(g_device, &bci, nullptr, &buf) != 0) return;
+
+    VkMemoryRequirements req = {};
+    pGetBufReq(g_device, buf, &req);
+    VkPhysicalDeviceMemoryProperties mp = {};
+    pGetMemProps(g_physDev, &mp);
+    uint32_t memIdx = ~0u;
+    const uint32_t wantFlags = 0x00000006u; // HOST_VISIBLE | HOST_COHERENT
+    for (uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
+        if ((req.memoryTypeBits & (1u << i)) && ((mp.memoryTypes[i].propertyFlags & wantFlags) == wantFlags)) {
+            memIdx = i;
+            break;
+        }
+    }
+    uint64_t mem = 0;
+    if (memIdx == ~0u) { pDestroyBuf(g_device, buf, nullptr); return; }
+    VkMemoryAllocateInfo mai = {};
+    mai.sType = 5; // VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = memIdx;
+    if (pAllocMem(g_device, &mai, nullptr, &mem) != 0) { pDestroyBuf(g_device, buf, nullptr); return; }
+    pBindBufMem(g_device, buf, mem, 0);
+
+    VkCommandPoolCreateInfo cpci = {};
+    cpci.sType = 39; // VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
+    cpci.queueFamilyIndex = g_queueFamily;
+    uint64_t pool = 0;
+    void* cmd = nullptr;
+    if (pCreatePool(g_device, &cpci, nullptr, &pool) == 0) {
+        VkCommandBufferAllocateInfo cbai = {};
+        cbai.sType = 40; // VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+        cbai.commandPool = pool;
+        cbai.level = 0;
+        cbai.commandBufferCount = 1;
+        if (pAllocCmd(g_device, &cbai, &cmd) == 0 && cmd) {
+            VkCommandBufferBeginInfo cbbi = {};
+            cbbi.sType = 42; // VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+            cbbi.flags = 1;  // ONE_TIME_SUBMIT
+            pBeginCmd(cmd, &cbbi);
+
+            VkImageMemoryBarrier b1 = {};
+            b1.sType = 45; // VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
+            b1.srcAccessMask = 0x00008000u; // MEMORY_READ
+            b1.dstAccessMask = 0x00000800u; // TRANSFER_READ
+            b1.oldLayout = 1000001002u;     // PRESENT_SRC_KHR
+            b1.newLayout = 6u;              // TRANSFER_SRC_OPTIMAL
+            b1.srcQueueFamilyIndex = ~0u;
+            b1.dstQueueFamilyIndex = ~0u;
+            b1.image = g_swapImages[idx];
+            b1.subresourceRange = {1u, 0u, 1u, 0u, 1u};
+            pBarrier(cmd, 0x00010000u, 0x00001000u, 0, 0, nullptr, 0, nullptr, 1, &b1);
+
+            VkBufferImageCopy region = {};
+            region.imageSubresource = {1u, 0u, 0u, 1u};
+            region.imageExtent = {g_swapW, g_swapH, 1u};
+            pCopyImgToBuf(cmd, g_swapImages[idx], 6u, buf, 1, &region);
+
+            VkImageMemoryBarrier b2 = b1;
+            b2.srcAccessMask = 0x00000800u;
+            b2.dstAccessMask = 0x00008000u;
+            b2.oldLayout = 6u;
+            b2.newLayout = 1000001002u;
+            pBarrier(cmd, 0x00001000u, 0x00010000u, 0, 0, nullptr, 0, nullptr, 1, &b2);
+
+            pEndCmd(cmd);
+
+            VkSubmitInfo si = {};
+            si.sType = 4; // VK_STRUCTURE_TYPE_SUBMIT_INFO
+            si.commandBufferCount = 1;
+            si.pCommandBuffers = &cmd;
+            if (pQueueSubmit(queue, 1, &si, 0) == 0) {
+                pQueueWaitIdle(queue);
+                void* mapped = nullptr;
+                if (pMapMem(g_device, mem, 0, byteSize, 0, &mapped) == 0 && mapped) {
+                    bool isRgba = (g_swapFmt == 37 || g_swapFmt == 43); // R8G8B8A8_UNORM / SRGB
+                    char outPath[MAX_PATH] = {};
+                    snprintf(outPath, sizeof(outPath), "%s\\vk_shot_%lld.bmp", g_shotDir, (long long)presentNum);
+                    bool ok = WriteBmp24(outPath, (const uint8_t*)mapped, g_swapW, g_swapH, isRgba);
+                    ShimLog("vkcap: present=%lld img=%u %ux%u fmt=%u -> '%s' (%s)",
+                            (long long)presentNum, idx, g_swapW, g_swapH, g_swapFmt, outPath, ok ? "ok" : "FAIL");
+                    pUnmapMem(g_device, mem);
+                }
+            }
+            pFreeCmd(g_device, pool, 1, &cmd);
+        }
+        pDestroyPool(g_device, pool, nullptr);
+    }
+    pFreeMem(g_device, mem, nullptr);
+    pDestroyBuf(g_device, buf, nullptr);
+}
+
+static int32_t __stdcall HkCreateDevice(void* physDev, const VkDeviceCreateInfo* pCI, const void* pAlloc, void** pDev) {
+    int32_t r = g_realCreateDevice(physDev, pCI, pAlloc, pDev);
+    if (r == 0 && pDev && *pDev) {
+        g_physDev = physDev;
+        g_device = *pDev;
+        if (pCI && pCI->queueCreateInfoCount > 0 && pCI->pQueueCreateInfos)
+            g_queueFamily = pCI->pQueueCreateInfos[0].queueFamilyIndex;
+        ShimLog("vkcap: captured device=%p phys=%p qfam=%u", g_device, g_physDev, g_queueFamily);
+    }
+    return r;
+}
+
+static int32_t __stdcall HkCreateSwapchainKHR(void* dev, const VkSwapchainCreateInfoKHR* pCI, const void* pAlloc, uint64_t* pSc) {
+    VkSwapchainCreateInfoKHR ciCopy;
+    const VkSwapchainCreateInfoKHR* useCI = pCI;
+    if (g_shotCount > 0 && pCI) {
+        ciCopy = *pCI;
+        ciCopy.imageUsage |= 0x00000001u; // VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+        useCI = &ciCopy;
+    }
+    int32_t r = g_realCreateSwapchain(dev, useCI, pAlloc, pSc);
+    if (r == 0 && pSc && *pSc && pCI) {
+        g_swapchain = *pSc;
+        g_swapW = pCI->imageExtent.width;
+        g_swapH = pCI->imageExtent.height;
+        g_swapFmt = pCI->imageFormat;
+        g_swapImageCount = 0;
+        ShimLog("vkcap: swapchain=%llu %ux%u fmt=%u usage=0x%x",
+                (unsigned long long)g_swapchain, g_swapW, g_swapH, g_swapFmt, useCI->imageUsage);
+    }
+    return r;
+}
+
+static void __stdcall HkDestroySwapchainKHR(void* dev, uint64_t sc, const void* pAlloc) {
+    if (sc == g_swapchain) {
+        g_swapchain = 0;
+        g_swapImageCount = 0;
+    }
+    g_realDestroySwapchain(dev, sc, pAlloc);
+}
+
+static int32_t __stdcall HkGetSwapchainImagesKHR(void* dev, uint64_t sc, uint32_t* pCount, uint64_t* pImages) {
+    int32_t r = g_realGetSwapchainImages(dev, sc, pCount, pImages);
+    if (r == 0 && sc == g_swapchain && pCount && pImages) {
+        uint32_t n = *pCount < 16u ? *pCount : 16u;
+        for (uint32_t i = 0; i < n; ++i) g_swapImages[i] = pImages[i];
+        g_swapImageCount = n;
+        ShimLog("vkcap: recorded %u swapchain images", n);
+    }
+    return r;
+}
+} // namespace vkcap
+
 static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentInfo) {
+    LONG64 vkPresNum = InterlockedIncrement64(&vkcap::g_presentSeq);
+    if (vkcap::g_shotCount > 0 && vkcap::WantFrame(vkPresNum)) {
+        vkcap::CaptureBeforePresent(queue, (const vkcap::VkPresentInfoKHR*)pPresentInfo, vkPresNum);
+    }
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
     int32_t r = g_realVkQueuePresentKHR(queue, pPresentInfo);
@@ -2773,10 +3245,26 @@ static PFN_vkVoidFunction __stdcall HkVkGetDeviceProcAddr(void* device, const ch
         g_realVkAcquireNextImageKHR = (PFN_vkAcquireNextImageKHR)fn;
         return (PFN_vkVoidFunction)HkVkAcquireNextImageKHR;
     }
+    if (vkcap::g_shotCount > 0) {
+        if (strcmp(pName, "vkCreateSwapchainKHR") == 0) {
+            vkcap::g_realCreateSwapchain = (vkcap::PFN_vkCreateSwapchainKHR)fn;
+            return (PFN_vkVoidFunction)vkcap::HkCreateSwapchainKHR;
+        }
+        if (strcmp(pName, "vkDestroySwapchainKHR") == 0) {
+            vkcap::g_realDestroySwapchain = (vkcap::PFN_vkDestroySwapchainKHR)fn;
+            return (PFN_vkVoidFunction)vkcap::HkDestroySwapchainKHR;
+        }
+        if (strcmp(pName, "vkGetSwapchainImagesKHR") == 0) {
+            vkcap::g_realGetSwapchainImages = (vkcap::PFN_vkGetSwapchainImagesKHR)fn;
+            return (PFN_vkVoidFunction)vkcap::HkGetSwapchainImagesKHR;
+        }
+    }
     return fn;
 }
 
 static PFN_vkVoidFunction __stdcall HkVkGetInstanceProcAddr(void* instance, const char* pName) {
+    if (instance)
+        vkcap::g_instance = instance;
     PFN_vkVoidFunction fn = g_realVkGetInstanceProcAddr(instance, pName);
     if (!fn || !pName)
         return fn;
@@ -2789,6 +3277,10 @@ static PFN_vkVoidFunction __stdcall HkVkGetInstanceProcAddr(void* instance, cons
         g_realVkQueuePresentKHR = (PFN_vkQueuePresentKHR)fn;
         ShimLog("vk: hooked vkQueuePresentKHR via vkGetInstanceProcAddr");
         return (PFN_vkVoidFunction)HkVkQueuePresentKHR;
+    }
+    if (vkcap::g_shotCount > 0 && strcmp(pName, "vkCreateDevice") == 0) {
+        vkcap::g_realCreateDevice = (vkcap::PFN_vkCreateDevice)fn;
+        return (PFN_vkVoidFunction)vkcap::HkCreateDevice;
     }
     return fn;
 }
@@ -2980,7 +3472,7 @@ void* Shim_SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint3
 void* Shim_SDL_Vulkan_GetVkGetInstanceProcAddr(void) {
     EnsureRealSdl();
     void* realFn = g_realSdlVkGetInstProc ? g_realSdlVkGetInstProc() : nullptr;
-    if (!g_enabled || !realFn)
+    if ((!g_enabled && vkcap::g_shotCount == 0) || !realFn)
         return realFn;
     g_realVkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)realFn;
     ShimLog("vk: wrapped SDL_Vulkan_GetVkGetInstanceProcAddr");
@@ -3168,6 +3660,7 @@ static void InitShim() {
     InitializeCriticalSection(&g_stateCs);
     EnsureRealSdl();
 
+    vkcap::InitFromEnv();
     char en[16] = {};
     if (GetEnvironmentVariableA("VIBQA_SHIM_ENABLED", en, sizeof(en)) == 0 || en[0] != '1') {
         g_enabled = false;
