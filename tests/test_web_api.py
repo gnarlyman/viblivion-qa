@@ -334,6 +334,44 @@ def test_comparisons_api_and_strict_compare_validation(tmp_path: Path) -> None:
     assert rec_res.json()["scorecard"]["headline_pct"] >= 0.0
 
 
+def test_comparisons_list_keeps_each_scenarios_latest_beyond_the_limit(tmp_path: Path) -> None:
+    """A scenario last compared before the newest ``limit`` comparisons still gets its latest one."""
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+    db = app.state.db
+    r_bid = db.create_build(engine_kind="retail", label="retail")
+    v_bid = db.create_build(engine_kind="viblivion", label="vib", branch="main")
+
+    def pair(sc: str, pct: float) -> tuple[int, int]:
+        r = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name=sc)
+        v = db.create_run(build_id=v_bid, engine_kind="viblivion", scenario_name=sc)
+        db.finish_run(r, status="ok", frames_run=900, premise_ok=True, host_clean=True)
+        db.finish_run(v, status="ok", frames_run=900, premise_ok=True, host_clean=True,
+                      summary={"harness_mode": "shim", "shim_fps": 60})
+        sig = db.get_or_create_signature(
+            scenario_name=sc, layer="visual", metric="tile_max_rmse", region_key="f805"
+        )
+        db.record_observation(
+            run_id=v, baseline_run_id=r, signature_id=sig, observed_value=pct,
+            default_threshold=18.0, detail={"frame": 805},
+        )
+        return r, v
+
+    old = pair("s_fight", 70.0)
+    pair("s_look_around", 80.0)
+    newest = pair("s_look_around", 90.0)
+
+    got = client.get("/api/comparisons?limit=1").json()["comparisons"]
+    keys = [(c["scenario_name"], c["retail_run_id"], c["viblivion_run_id"]) for c in got]
+    assert keys[0] == ("s_look_around", *newest)
+    assert ("s_fight", *old) in keys
+    assert len(keys) == 2  # the older s_look_around pair stays cut
+    # A per-scenario query is unaffected by the extension.
+    one = client.get("/api/comparisons?scenario=s_look_around&limit=1").json()["comparisons"]
+    assert [(c["retail_run_id"], c["viblivion_run_id"]) for c in one] == [newest]
+
+
 def test_compare_plugins_static_assets_present(tmp_path: Path) -> None:
     cfg = _make_test_cfg(tmp_path)
     app = create_app(cfg)

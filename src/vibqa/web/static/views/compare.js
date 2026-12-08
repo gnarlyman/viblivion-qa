@@ -283,6 +283,8 @@ function buildScenarioGroups(scenarios, comparisons, running, allRuns = viewStat
     const failedRuns = newer.filter((r) => r.status !== "ok");
     groups.push({
       allRuns: scRuns,
+      // Newest comparison that has a score (the latest may be an UNDIFFED placeholder).
+      lastScored: runs.find((c) => !c.undiffed && (c.headline_pct ?? c.mean_ssim) != null) || null,
       pendingRuns,
       failedRuns,
       hasRuns: scRuns.length > 0,
@@ -349,10 +351,15 @@ function buildLabelOf(builds, id) {
   return b ? b.label || b.git_ref || `build ${id}` : `build ${id}`;
 }
 
-/** A viblivion-vs-viblivion pair (e.g. build A vs build B) as a workspace item; null unless both runs are viblivion of one scenario. */
+/**
+ * A pair not in the comparison list as a workspace item: viblivion vs viblivion (build A vs build B),
+ * or Retail vs viblivion not compared yet (its report is computed on open). Null for any other pair.
+ */
 async function buildPairItem(baseId, candId) {
   const [a, b, builds] = await Promise.all([apiGet(`/api/runs/${baseId}`), apiGet(`/api/runs/${candId}`), buildsById()]);
-  if (a.engine_kind !== "viblivion" || b.engine_kind !== "viblivion" || a.scenario_name !== b.scenario_name) return null;
+  if (b.engine_kind !== "viblivion" || a.scenario_name !== b.scenario_name) return null;
+  if (a.engine_kind !== "viblivion" && a.engine_kind !== "retail") return null;
+  const isBuildPair = a.engine_kind === "viblivion";
   const side = (r) => ({
     ...(r.summary || {}),
     id: Number(r.id),
@@ -375,7 +382,8 @@ async function buildPairItem(baseId, candId) {
     compared_at: "",
     headline_pct: null,
     verdict_label: "",
-    is_build_pair: true,
+    is_build_pair: isBuildPair,
+    is_adhoc_pair: true, // opened by hand: live refreshes must not replace it with the scenario's latest
     is_latest_for_scenario: true,
   };
 }
@@ -448,7 +456,14 @@ function renderActiveLiveNoticeHtml(live, activeItem, grp) {
   const isQueued = live.status === "queued";
   const target = Number(live.target_exit_frame || 0);
   const pct = target > 0 ? Math.min(100, Math.round((Number(live.frames_run || 0) * 100) / target)) : 0;
-  const prevCompared = activeItem
+  const pinned = activeItem && (activeItem.is_adhoc_pair || activeItem.is_build_pair);
+  const prevCompared = pinned
+    ? `Below is the pair you opened, ${enginePair(
+        activeItem.retail_run_id,
+        activeItem.viblivion_run_id,
+        activeItem.viblivion_run?.build_label || ""
+      )}; it stays open when this run finishes.`
+    : activeItem
     ? `Frames and numbers below are from the <strong>previous comparison</strong> ${enginePair(
         activeItem.retail_run_id,
         activeItem.viblivion_run_id,
@@ -576,6 +591,17 @@ function renderSidebarListHtml() {
             ? `<span class="cmp-sc-subnote" title="Previous comparison">prev ${Number(latest.headline_pct).toFixed(1)}%</span>`
             : ""
         }`;
+      } else if (latest && latest.undiffed) {
+        // Newest viblivion run is not compared to Retail yet: show the last score, marked as old.
+        const prev = g.lastScored;
+        const prevPct = prev ? (prev.headline_pct ?? (prev.mean_ssim != null ? Number(prev.mean_ssim) * 100 : null)) : null;
+        statusDotCls = prev ? statusDotClass(prev) : "is-warn";
+        const why = `viblivion #${latest.viblivion_run_id} is not compared to Retail #${latest.retail_run_id} yet; open it to compute.` +
+          (prev ? ` Shown: previous score (R#${prev.retail_run_id} vs V#${prev.viblivion_run_id}).` : "");
+        rightHtml = `
+          ${prevPct != null ? `<span class="cmp-sc-pct mono muted" title="${esc(why)}">${Number(prevPct).toFixed(1)}%</span>` : `<span class="cmp-sc-pct mono muted" title="${esc(why)}">—</span>`}
+          <span class="cmp-sc-subnote is-new" title="${esc(why)}">pending</span>
+        `;
       } else if (latest) {
         const pct = latest.headline_pct;
         statusDotCls = statusDotClass(latest);
@@ -585,7 +611,7 @@ function renderSidebarListHtml() {
             ? `${Number(pct).toFixed(1)}%`
             : latest.mean_ssim !== null && latest.mean_ssim !== undefined
               ? `${(Number(latest.mean_ssim) * 100).toFixed(1)}%`
-              : "Diff";
+              : "—";
         const newestRun = (g.allRuns || []).reduce((a, r) => (!a || Number(r.id) > Number(a.id) ? r : a), null);
         const lastT = newestRun?.finished_at || newestRun?.started_at || latest.viblivion_run?.finished_at || latest.compared_at;
         const runsNote = `<span class="cmp-sc-subnote" title="Last run ${esc(fmtTime(lastT))}">${esc(fmtRelative(lastT))}</span>`;
@@ -1779,6 +1805,176 @@ function shortCaptureState(runs) {
 }
 
 
+// ---- Captures of a run with nothing to compare it with (viblivion-only / Retail-only scenarios) ----
+
+function soloCapturesShellHtml(grp) {
+  if (!(grp.allRuns || []).some((r) => r.status === "ok")) return "";
+  return `<section class="card cmp-solo-card" id="cmp-solo-card"><div class="muted small">Loading captures&hellip;</div></section>`;
+}
+
+function soloRunLabel(builds, r) {
+  const who = r.engine_kind === "retail" ? "Retail" : "viblivion";
+  const b = r.engine_kind === "retail" ? "" : ` · ${buildLabelOf(builds, r.build_id)}`;
+  return `${who} #${r.id}${b} · ${fmtRelative(r.finished_at || r.started_at)}`;
+}
+
+async function loadSoloCaptures(grp) {
+  const host = document.getElementById("cmp-solo-card");
+  if (!host) return;
+  const name = grp.name;
+  let runs;
+  let builds;
+  try {
+    [runs, builds] = await Promise.all([fetchScenarioRuns(name), buildsById()]);
+  } catch (err) {
+    host.innerHTML = `<div class="text-danger small">Failed to load runs: ${esc(err.message)}</div>`;
+    return;
+  }
+  if (viewState.activeScenario !== name || !document.getElementById("cmp-solo-card")) return;
+  const ok = runs.filter((r) => r.status === "ok").sort((a, b) => Number(b.id) - Number(a.id));
+  if (!ok.length) {
+    host.remove();
+    return;
+  }
+  const run = ok.find((r) => Number(r.id) === Number(viewState.soloRunId)) || ok[0];
+  if (Number(viewState.soloRunId) !== Number(run.id)) viewState.soloShot = 0;
+  viewState.soloRunId = Number(run.id);
+  let det = viewState.runDetailCache.get(Number(run.id));
+  if (!det) {
+    try {
+      det = await apiGet(`/api/runs/${run.id}`);
+    } catch (err) {
+      host.innerHTML = `<div class="text-danger small">Failed to load run #${run.id}: ${esc(err.message)}</div>`;
+      return;
+    }
+    viewState.runDetailCache.set(Number(run.id), det);
+  }
+  if (viewState.activeScenario !== name || !document.getElementById("cmp-solo-card")) return;
+  const shots = (det.artifacts || []).filter((a) => a.kind === "shot_png").sort((a, b) => Number(a.frame) - Number(b.frame));
+  if (viewState.soloShot >= shots.length) viewState.soloShot = 0;
+  const kinds = new Set(ok.map((r) => r.engine_kind));
+  const scope = kinds.size > 1 ? "not compared yet" : kinds.has("retail") ? "Retail only" : "viblivion only";
+  const isRetail = run.engine_kind === "retail";
+  // Pairs this run can be compared in: Retail is always the baseline; between two viblivion runs
+  // the other run is build A and this one build B (the usual build-vs-build orientation).
+  const partners = ok.filter((r) => Number(r.id) !== Number(run.id) && !(isRetail && r.engine_kind === "retail"));
+  const pairHref = (o) => (o.engine_kind === "retail" || isRetail
+    ? cmpHref(isRetail ? run.id : o.id, isRetail ? o.id : run.id)
+    : cmpHref(o.id, run.id));
+  const runOpts = ok
+    .map((r) => `<option value="${r.id}" ${Number(r.id) === Number(run.id) ? "selected" : ""}>${esc(soloRunLabel(builds, r))}</option>`)
+    .join("");
+  const vsOpts = partners
+    .map((r) => `<option value="${esc(pairHref(r))}">${esc(soloRunLabel(builds, r))}</option>`)
+    .join("");
+  const cur = shots[viewState.soloShot];
+  host.innerHTML = `
+    <div class="cmp-solo-head">
+      <h2 class="card-title">Captures</h2>
+      <span class="muted small">${esc(scope)}: one run's screenshots, nothing to diff</span>
+      <span class="cmp-solo-pickers">
+        <label class="cmp-against"><span class="muted small">run</span>
+          <select id="cmp-solo-run" class="select select-sm mono">${runOpts}</select></label>
+        ${
+          vsOpts
+            ? `<label class="cmp-against" title="Open a comparison of this run with another run of the scenario">
+                 <span class="muted small">compare with</span>
+                 <select id="cmp-solo-vs" class="select select-sm mono"><option value="">choose a run…</option>${vsOpts}</select></label>`
+            : ""
+        }
+      </span>
+    </div>
+    ${
+      shots.length
+        ? `<div class="cmp-solo-nav">
+             <button type="button" class="btn btn-sm btn-ghost" id="cmp-solo-prev" title="Previous frame (←)">‹</button>
+             <span class="mono">f${esc(String(cur.frame))} · ${viewState.soloShot + 1}/${shots.length}</span>
+             <button type="button" class="btn btn-sm btn-ghost" id="cmp-solo-next" title="Next frame (→)">›</button>
+             <span class="muted small">${isRetail ? "Retail 32-bit" : "viblivion 64-bit"} #${esc(String(run.id))}</span>
+           </div>
+           <a class="cmp-solo-stage" href="${esc(artifactUrl(cur.sha256))}" target="_blank" rel="noreferrer" title="Open full size">
+             <img class="cmp-solo-img" src="${esc(artifactUrl(cur.sha256))}" alt="f${esc(String(cur.frame))}">
+           </a>
+           <div class="cmp-solo-strip">${shots
+             .map(
+               (a, i) => `<button type="button" class="cmp-solo-thumb ${i === viewState.soloShot ? "active" : ""}" data-i="${i}" title="f${a.frame}">
+                   <img src="${esc(thumbUrl(a.sha256))}" alt="f${a.frame}" loading="lazy" decoding="async"><span class="mono">f${a.frame}</span></button>`
+             )
+             .join("")}</div>`
+        : `<div class="muted small">Run #${esc(String(run.id))} captured no screenshots.</div>`
+    }`;
+  // Changing frames updates the card in place: the old image stays until the new one has loaded,
+  // so the card keeps its height and the page does not jump.
+  const stage = host.querySelector(".cmp-solo-stage");
+  const img = host.querySelector(".cmp-solo-img");
+  const fixStageSize = () => {
+    if (stage && img?.naturalWidth) stage.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+    host.style.minHeight = ""; // set while switching runs, see the run picker below
+  };
+  if (!img || img.complete) fixStageSize();
+  else {
+    img.addEventListener("load", fixStageSize, { once: true });
+    img.addEventListener("error", fixStageSize, { once: true });
+  }
+  let want = 0;
+  const show = (i) => {
+    viewState.soloShot = i;
+    const a = shots[i];
+    const navLabel = host.querySelector(".cmp-solo-nav .mono");
+    if (navLabel) navLabel.textContent = `f${a.frame} · ${i + 1}/${shots.length}`;
+    host.querySelectorAll(".cmp-solo-thumb").forEach((b) => b.classList.toggle("active", Number(b.dataset.i) === i));
+    const strip = host.querySelector(".cmp-solo-strip");
+    const th = host.querySelector(`.cmp-solo-thumb[data-i="${i}"]`);
+    if (strip && th) {
+      // Scroll the strip sideways only; scrollIntoView could also scroll the page.
+      const l = th.offsetLeft - strip.offsetLeft;
+      if (l < strip.scrollLeft) strip.scrollLeft = l;
+      else if (l + th.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = l + th.offsetWidth - strip.clientWidth;
+    }
+    const url = artifactUrl(a.sha256);
+    const ticket = ++want;
+    const pre = new Image();
+    pre.onload = pre.onerror = () => {
+      if (ticket !== want || !img?.isConnected) return;
+      img.src = url;
+      img.alt = `f${a.frame}`;
+      if (stage) stage.href = url;
+      fixStageSize();
+    };
+    pre.src = url;
+    const next = shots[(i + 1) % shots.length];
+    if (next) new Image().src = artifactUrl(next.sha256);
+  };
+  const step = (d) => {
+    if (!shots.length) return;
+    show((viewState.soloShot + d + shots.length) % shots.length);
+  };
+  document.getElementById("cmp-solo-prev")?.addEventListener("click", () => step(-1));
+  document.getElementById("cmp-solo-next")?.addEventListener("click", () => step(1));
+  host.querySelectorAll(".cmp-solo-thumb").forEach((b) => b.addEventListener("click", () => show(Number(b.dataset.i))));
+  document.getElementById("cmp-solo-run")?.addEventListener("change", (e) => {
+    viewState.soloRunId = Number(e.target.value);
+    viewState.soloShot = 0;
+    host.style.minHeight = `${host.offsetHeight}px`; // keep the page still until the new image loads
+    loadSoloCaptures(grp);
+  });
+  document.getElementById("cmp-solo-vs")?.addEventListener("change", (e) => {
+    if (e.target.value) location.hash = e.target.value;
+  });
+  viewState.soloStep = step;
+  if (!viewState.soloKeysBound) {
+    viewState.soloKeysBound = true;
+    window.addEventListener("keydown", (ev) => {
+      if (!document.getElementById("cmp-solo-card") || !viewState.soloStep) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+        ev.preventDefault();
+        viewState.soloStep(ev.key === "ArrowLeft" ? -1 : 1);
+      }
+    });
+  }
+}
+
 function renderUnrunScenarioWorkspaceHtml(grp) {
   const shotsTxt = (grp.shot_frames || []).length
     ? `${grp.shot_frames.length} screenshots (${grp.shot_frames.map((f) => `f${f}`).join(", ")})`
@@ -1799,6 +1995,7 @@ function renderUnrunScenarioWorkspaceHtml(grp) {
       ${grp.intent ? `<div class="cmp-intent-line">${esc(grp.intent)}</div>` : ""}
       <div class="detail-facts mono"><span><span class="muted">exit</span> f${grp.exit_frame}</span><span>${esc(shotsTxt)}</span></div>
     </section>
+    ${soloCapturesShellHtml(grp)}
     <section class="card">
       <div class="empty-state">
         <div class="empty-title">${grp.hasRuns ? esc(captureStateText(grp.allRuns)) : grp.live ? "First run in progress" : "No runs yet"}</div>
@@ -2187,9 +2384,26 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
   if (!activeItem) {
     viewState.cmpData = null;
     if (grp) {
+      if (viewState.soloScenario !== grp.name) {
+        viewState.soloScenario = grp.name;
+        viewState.soloRunId = null;
+        viewState.soloShot = 0;
+      }
       ws.innerHTML = renderUnrunScenarioWorkspaceHtml(grp);
       bindUnrunWorkspaceEvents();
       loadRunsCard();
+      loadSoloCaptures(grp);
+      // The page loads only the newest 500 runs of all scenarios: a scenario last run before them
+      // looks unrun. Ask for its own runs and redraw if it has any.
+      if (!grp.hasRuns && !grp.checkedOwnRuns) {
+        grp.checkedOwnRuns = true;
+        const own = await fetchScenarioRuns(grp.name).catch(() => []);
+        if (own.length && viewState.activeScenario === grp.name && !viewState.activeItem) {
+          grp.allRuns = own.slice().sort((a, b) => Number(b.id) - Number(a.id));
+          grp.hasRuns = true;
+          renderWorkspaceForCurrentSelection();
+        }
+      }
     } else {
       ws.innerHTML = `
         <div id="cmp-live-banner" class="cmp-live-banner">${renderLiveBannerHtml(viewState.running)}</div>
@@ -2634,7 +2848,7 @@ export function patchCompareLive(topic, payload = {}) {
       }
       const activeGrp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
       const latest = activeGrp?.latest || null;
-      if (latest && !viewState.activeItem?.is_build_pair) {
+      if (latest && !viewState.activeItem?.is_build_pair && !viewState.activeItem?.is_adhoc_pair) {
         const latestKey = cacheKey(latest.retail_run_id, latest.viblivion_run_id);
         const stillInGroup =
           !prevPairKey ||
@@ -2922,11 +3136,7 @@ function updateShotChrome() {
       strip.innerHTML = "";
     } else if (!shot.metrics) {
       const side = !shot.cand_sha256 ? "cand" : !shot.ref_sha256 ? "ref" : "";
-      const run = side === "ref" ? viewState.cmpData?.baseline_run : viewState.cmpData?.candidate_run;
-      const ended = Number(run?.frames_run || 0);
-      const why = !side
-        ? `f${shot.frame} (single side)`
-        : `no ${side === "ref" ? "Retail" : "viblivion"} shot${ended > 0 && ended < Number(shot.frame) ? ` · run stopped at f${ended}` : ""}`;
+      const why = !side ? `f${shot.frame} (single side)` : missingShotInfo(side).short;
       strip.innerHTML = `${side ? badge("fail", "missing shot") : badge(shot.effective_status)} <span class="metric-pill" title="${esc(
         side ? missingShotText(side) : ""
       )}"><span class="metric-pill-k">f${shot.frame}</span>${esc(why)}</span>`;
@@ -3137,17 +3347,38 @@ function updatePaneLabels(w, h) {
 
 // Why one side of a shot has no image: the run ended before that frame (e.g. the game quit early), or it
 // simply has no capture there. Shown in place of a blank pane, which looked like a black frame.
-function missingShotText(side) {
+/**
+ * Why one side has no shot at the current frame: { long, short }.
+ * "Stopped" only when the run really ended early (H-46); a run that took all its shots just
+ * has a different capture schedule (e.g. an edited scenario script).
+ */
+function missingShotInfo(side) {
   const shot = viewState.cmpData?.shots?.[viewState.shotIndex];
-  if (!shot) return "";
+  if (!shot) return { long: "", short: "" };
   const run = side === "ref" ? viewState.cmpData?.baseline_run : viewState.cmpData?.candidate_run;
-  const who = side === "ref" ? "Retail" : "viblivion";
+  const who = side === "ref" ? L.a : L.b;
+  const s = run?.summary || {};
   const ended = Number(run?.frames_run || 0);
-  if (ended > 0 && ended < Number(shot.frame)) {
-    const quit = run?.summary?.clean_quit === false ? ", without reaching the scenario's end" : "";
-    return `No ${who} shot at f${shot.frame}: the run stopped at frame ${ended}${quit}`;
+  const got = Number(s.shots_captured ?? NaN);
+  const want = Number(s.shots_expected ?? NaN);
+  const stoppedEarly = s.stopped_early ?? (s.clean_quit === false && got < want);
+  if (stoppedEarly && ended > 0 && ended < Number(shot.frame)) {
+    return {
+      long: `No ${who} shot at f${shot.frame}: the run stopped at frame ${ended}, before the scenario's end`,
+      short: `no ${who} shot · run stopped at f${ended}`,
+    };
   }
-  return `No ${who} shot captured at f${shot.frame}`;
+  if (want > 0 && got >= want) {
+    return {
+      long: `No ${who} shot at f${shot.frame}: that run took all ${got} of its shots, at other frames (different capture schedule)`,
+      short: `no ${who} shot · not in its schedule`,
+    };
+  }
+  return { long: `No ${who} shot captured at f${shot.frame}`, short: `no ${who} shot` };
+}
+
+function missingShotText(side) {
+  return missingShotInfo(side).long;
 }
 
 function drawMissingPane(ctx, w, h, text) {

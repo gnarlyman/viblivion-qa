@@ -1720,6 +1720,58 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source_sha256": "5b9f897d402138e6687bbf592a862a52f786dfcf066d39337a2cad78eef43a25"
+    },
+    {
+      "name": "s_console_click_disable_barrel",
+      "subsystem": "Console & Scripting",
+      "intent": "Console object click & modify test: move near Imperial City Market District barrel (000472BA), face it, open console, click the barrel at screen center to select it, run Disable on the clicked reference, verify visual removal and GetDisabled.",
+      "status": "confirmed",
+      "exit_frame": 2910,
+      "shot_frames": [
+        2220,
+        2360,
+        2480,
+        2550,
+        2820,
+        2880
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Console mouse-click object selection and Disable test in Imperial City Market District",
+      "source": "viblivion-qa",
+      "source_sha256": "e087148a004db08d72885d5f0293aac37eeda0143431f920018b65deaa9f262c"
+    },
+    {
+      "name": "s_hdr_aa_ic_marketplace",
+      "subsystem": "Rendering & Shaders",
+      "intent": "HDR + AA shimmering reproducer (Issue #70): Imperial City Market District sunlit pillars at noon (Clear weather) at rest and during slow horizontal pan.",
+      "status": "unconfirmed",
+      "exit_frame": 2560,
+      "shot_frames": [
+        1920,
+        1950,
+        1980,
+        2010,
+        2040,
+        2070,
+        2100,
+        2130,
+        2160,
+        2190,
+        2220,
+        2250,
+        2280,
+        2310,
+        2340,
+        2370,
+        2400,
+        2430,
+        2460,
+        2490
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Issue #70 HDR + AA shimmering investigation",
+      "source": "viblivion-qa",
+      "source_sha256": "6fa7e7484c6667831aff290a3f076a5fb1d6437d80e78bb870a9e5812067acc3"
     }
   ]
 }

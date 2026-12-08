@@ -1976,6 +1976,15 @@ class Database:
             item["scenario_total_comparisons"] = total_per_sc.get(sc, 1)
 
         comparisons = list(raw_comparisons[:limit])
+        # Every scenario keeps its newest comparison even when it is older than the newest
+        # ``limit`` overall; otherwise a scenario last compared long ago looked never compared.
+        if not scenario_name:
+            shown = {c["scenario_name"] for c in comparisons}
+            comparisons.extend(
+                c
+                for c in raw_comparisons[limit:]
+                if c["is_latest_for_scenario"] and c["scenario_name"] not in shown
+            )
         if include_pair is not None:
             want_b, want_c = int(include_pair[0]), int(include_pair[1])
             already = any(
