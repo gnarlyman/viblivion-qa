@@ -1,4 +1,4 @@
-# G-60 probe: s_inn_roxey with tai before coc but the original 240-frame W walk (1882-2122) into the hearth stones.
+# G-60 probe: s_inn_roxey with tai before coc but the original 240-frame W walk (1882-2122, now 2722-2962) into the hearth stones. H-125: the inn's NPCs (0002C8D0, 0002C8D1, 0002C8D2, 0002C8D3, 00030020, 00030021, 000389BE, 0018BA8D) are disabled in the tgm console before the walk, because their cell-load positions differ between engines and pulled the third-person camera in at different shots (H-86).
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -26,15 +26,63 @@
 1644 text tgm
 1680 key_down 0x1C
 1684 key_up 0x1C
-1726 key_down 0x29
-1730 key_up 0x29
-1882 key_down 0x11
-2122 key_up 0x11
-2142 mouse_move 150 0
-2148 mouse_move 150 0
-2154 mouse_move 150 0
-2190 key_down 0x11
-2310 key_up 0x11
-2330 mouse_move -300 0
-2336 mouse_move -300 0
-2342 mouse_move -300 0
+1700 text prid 0002C8D0
+1738 key_down 0x1C
+1741 key_up 0x1C
+1756 text disable
+1790 key_down 0x1C
+1793 key_up 0x1C
+1808 text prid 0002C8D1
+1846 key_down 0x1C
+1849 key_up 0x1C
+1864 text disable
+1898 key_down 0x1C
+1901 key_up 0x1C
+1916 text prid 0002C8D2
+1954 key_down 0x1C
+1957 key_up 0x1C
+1972 text disable
+2006 key_down 0x1C
+2009 key_up 0x1C
+2024 text prid 0002C8D3
+2062 key_down 0x1C
+2065 key_up 0x1C
+2080 text disable
+2114 key_down 0x1C
+2117 key_up 0x1C
+2132 text prid 00030020
+2170 key_down 0x1C
+2173 key_up 0x1C
+2188 text disable
+2222 key_down 0x1C
+2225 key_up 0x1C
+2240 text prid 00030021
+2278 key_down 0x1C
+2281 key_up 0x1C
+2296 text disable
+2330 key_down 0x1C
+2333 key_up 0x1C
+2348 text prid 000389BE
+2386 key_down 0x1C
+2389 key_up 0x1C
+2404 text disable
+2438 key_down 0x1C
+2441 key_up 0x1C
+2456 text prid 0018BA8D
+2494 key_down 0x1C
+2497 key_up 0x1C
+2512 text disable
+2546 key_down 0x1C
+2549 key_up 0x1C
+2566 key_down 0x29
+2570 key_up 0x29
+2722 key_down 0x11
+2962 key_up 0x11
+2982 mouse_move 150 0
+2988 mouse_move 150 0
+2994 mouse_move 150 0
+3030 key_down 0x11
+3150 key_up 0x11
+3170 mouse_move -300 0
+3176 mouse_move -300 0
+3182 mouse_move -300 0
