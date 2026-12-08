@@ -36,7 +36,9 @@ from vibqa.compare.state_diff import (
     parse_retail_state_log,
 )
 from vibqa.config import AppConfig
+from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code
 from vibqa.db import Database
+from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.sandbox import (
     create_junction,
@@ -952,6 +954,42 @@ def build_tier0_harness_overrides(
     return overrides, shot_map
 
 
+def _shim_live_frame(state_path: Path) -> int:
+    """Frame of the last complete line of the shim's per-frame state log (0 if none yet)."""
+    try:
+        with state_path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - 4096))
+            tail = fh.read().split(b"\n")
+    except OSError:
+        return 0
+    for raw in reversed(tail[:-1] if tail and tail[-1] else tail):
+        try:
+            return int(json.loads(raw).get("frame") or 0)
+        except (ValueError, AttributeError):
+            continue
+    return 0
+
+
+def early_stop_note(
+    status: str, clean_quit: bool, expected_shots: int, captured: int, frames_run: int, harness_txt: str
+) -> str:
+    """Diagnostic for a run whose game exited with code 0 before the script's end, else "".
+
+    Such a run is kept as `ok` and compared, but its missing shots must be explained (G-01: a console
+    command that runs QuitGame ended `s_world_weather_cmds` at frame ~4750 with 7/12 shots).
+    """
+    if status != "ok" or clean_quit or not expected_shots or captured >= int(expected_shots):
+        return ""
+    last_con = [ln for ln in harness_txt.splitlines() if " con: " in ln][-1:]
+    note = f"game exited (code 0) at frame {frames_run} before the scenario's end"
+    note += f": {captured}/{expected_shots} shots"
+    if last_con:
+        note += f"; last console line: {last_con[0].split(' con: ', 1)[1].strip()}"
+    return note
+
+
 def _parse_fps_frames(csv_path: Path) -> tuple[int, int | None, dict[str, Any]]:
     if not csv_path.is_file():
         return 0, None, {}
@@ -1493,6 +1531,7 @@ def run_viblivion_scenario(
         exit_frame = int(scenario_eff["exit_frame"])
         stdout_log = sandbox_dir / "vib_stdout.log"
         t0 = time.monotonic()
+        meter = LiveFps()
 
         with stdout_log.open("wb") as out_fh:
             proc = subprocess.Popen(
@@ -1515,6 +1554,9 @@ def run_viblivion_scenario(
                     break
 
                 live_frames, live_world, _ = _parse_fps_frames(sandbox_dir / "FPSFrames.csv")
+                # FPSFrames.csv is only written at exit; the shim state log has a line per frame (H-42).
+                live_frames = max(live_frames, _shim_live_frame(sandbox_dir / "shim_state.jsonl"))
+                live_fps = meter.update(elapsed, live_frames)
                 new_sha = _scan_viblivion_shots(
                     sandbox_dir=sandbox_dir,
                     art_out_dir=art_out_dir,
@@ -1540,6 +1582,7 @@ def run_viblivion_scenario(
                         "elapsed_s": round(elapsed, 1),
                         "shots_captured": len(captured_pairs),
                         "shots_expected": expected_shots,
+                        "fps": live_fps,
                     },
                 )
                 db.emit_event(
@@ -1555,6 +1598,7 @@ def run_viblivion_scenario(
                         "shots_expected": expected_shots,
                         "latest_shot_sha": latest_shot_sha,
                         "elapsed_s": round(elapsed, 1),
+                        "fps": live_fps,
                     },
                 )
                 time.sleep(1.0)
@@ -1562,6 +1606,12 @@ def run_viblivion_scenario(
             exit_code = proc.returncode
 
         wall_s = round(time.monotonic() - t0, 2)
+        # G-33: if the user enabled WER LocalDumps for the game, link the crash dump to this run.
+        crash_dump = ""
+        if is_crash_exit_code(exit_code):
+            dump = find_crash_dump(exe_dst.name, proc.pid)
+            crash_dump = str(dump) if dump else ""
+
         after_snap = snapshot_host_dirs(watch_roots)
         host_changed = diff_host_snapshots(before_snap, after_snap)
 
@@ -1667,6 +1717,14 @@ def run_viblivion_scenario(
         diag_note = ""
         if status != "ok" and stdout_log.is_file():
             diag_note = stdout_log.read_text(encoding="utf-8", errors="replace").strip()[-1000:]
+        # The game can exit with code 0 before the script ends (e.g. G-01: a console command ran QuitGame).
+        # Such a run is still compared, but its missing shots must not look like black frames.
+        early_note = early_stop_note(
+            status, clean_quit, expected_shots, len(captured_pairs), frames_run, harness_txt
+        )
+        stopped_early = bool(early_note)
+        if stopped_early:
+            diag_note = early_note
 
         parity_fps_i = int(effective_parity_fps)
         parity_profile = (
@@ -1685,6 +1743,7 @@ def run_viblivion_scenario(
         summary: dict[str, Any] = {
             "scenario_name": scenario_name,
             "wall_seconds": wall_s,
+            "throughput": meter.summary(wall_s, frames_run),
             "reached_world": reached_world,
             "clean_quit": clean_quit,
             "shots_captured": len(captured_pairs),
@@ -1710,6 +1769,8 @@ def run_viblivion_scenario(
             "perf": perf,
             "host_changed": host_changed,
             "diagnostic": diag_note,
+            "stopped_early": stopped_early,
+            "crash_dump": crash_dump,
         }
         (art_out_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 

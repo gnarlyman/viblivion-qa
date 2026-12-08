@@ -386,7 +386,15 @@ def test_compare_cache_live_classification_and_thumbs(tmp_path: Path) -> None:
         width=w_b,
         height=h_b,
     )
-    db.finish_run(r_run, status="ok", frames_run=1728)
+    from vibqa.runners.retail_oracle import capture_inputs_fingerprint
+
+    # Real captures record their inputs (H-33); only such goldens are paired with new viblivion runs.
+    db.finish_run(
+        r_run,
+        status="ok",
+        frames_run=1728,
+        summary={"capture_inputs": capture_inputs_fingerprint(cfg, "s_look_around")},
+    )
     db.finish_run(v_run, status="ok", frames_run=1728)
 
     # Thumbnail endpoint generates and caches a compact JPEG
@@ -709,6 +717,13 @@ def test_same_engine_compare_recompute_and_builds_compare_api(tmp_path: Path) ->
     assert cmp_cross.json()["is_cross_engine"] is True
     cross_saves = {s["checkpoint"]: s["reason"] for s in cmp_cross.json()["save_comparisons"]}
     assert cross_saves == {"qa_shop1": "missing_in_viblivion", "qa_shop2": "missing_in_retail"}
+    # H-36: a save only the Retail golden lacks is listed but not scored; viblivion missing one still fails.
+    cross_by_cp = {s["checkpoint"]: s for s in cmp_cross.json()["save_comparisons"]}
+    assert cross_by_cp["qa_shop2"]["scored"] is False
+    assert cross_by_cp["qa_shop2"]["discrete_failures"] == 0
+    assert cross_by_cp["qa_shop1"]["discrete_failures"] == 1
+    cross_sm = cmp_cross.json()["scorecard"]["tracks"]["state_memory"]
+    assert cross_sm["save_pct"] == 0.0  # only qa_shop1 (missing in viblivion) is scored
 
     # Kept-strict 422 cases on both /api/compare and /recompute
     for bad_base, bad_cand in (
@@ -812,8 +827,17 @@ def test_weather_sync_oracle_freshness_last_thumb_and_register_build(
             width=w2,
             height=h2,
         )
+    from vibqa.runners.retail_oracle import capture_inputs_fingerprint
+
     db.finish_run(
-        r_run, status="ok", frames_run=1728, summary={"oracle_fingerprint": ws_fp, "weather_sync": True}
+        r_run,
+        status="ok",
+        frames_run=1728,
+        summary={
+            "oracle_fingerprint": ws_fp,
+            "weather_sync": True,
+            "capture_inputs": capture_inputs_fingerprint(cfg, "s_look_around"),
+        },
     )
     db.finish_run(v_run, status="ok", frames_run=1728, summary={"weather_sync": True})
 
@@ -974,3 +998,29 @@ def test_weather_sync_mismatch_enforced_with_override(tmp_path: Path) -> None:
 
 
 
+
+
+def test_runs_api_flags_retail_captures_that_cannot_be_goldens(tmp_path: Path) -> None:
+    """The Board must not call a Retail capture "not compared" when it can never be a golden (H-44, H-40)."""
+    from vibqa.runners.retail_oracle import capture_inputs_fingerprint
+
+    cfg = _make_test_cfg(tmp_path)
+    app = create_app(cfg)
+    client = TestClient(app)
+    db = app.state.db
+    b = db.create_build(engine_kind="retail", label="retail")
+    good = db.create_run(build_id=b, engine_kind="retail", scenario_name="s_look_around")
+    current = capture_inputs_fingerprint(cfg, "s_look_around")
+    db.finish_run(good, status="ok", summary={"capture_inputs": current})
+    fast = db.create_run(build_id=b, engine_kind="retail", scenario_name="s_look_around")
+    inputs = {**current, "frame_ms": 0}
+    db.finish_run(fast, status="ok", summary={"capture_inputs": inputs})
+    flags = {r["id"]: r.get("golden_current") for r in client.get("/api/runs?limit=10").json()["runs"]}
+    assert flags[good] is True and flags[fast] is False
+
+    # A viblivion run not compared yet is paired with the newest *usable* golden, not the newer fast capture.
+    vb = db.create_build(engine_kind="viblivion", label="vib")
+    vib = db.create_run(build_id=vb, engine_kind="viblivion", scenario_name="s_look_around")
+    db.finish_run(vib, status="ok", summary={})
+    pend = [c for c in client.get("/api/comparisons?limit=50").json()["comparisons"] if c.get("undiffed")]
+    assert [(c["retail_run_id"], c["viblivion_run_id"]) for c in pend] == [(good, vib)]

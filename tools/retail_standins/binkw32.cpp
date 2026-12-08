@@ -164,6 +164,21 @@ static LONG CALLBACK CrashVeh(EXCEPTION_POINTERS *ep) {      // OBLIVION_EXIT_LO
     l[n++] = 10; HANDLE f = CreateFileA(p, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_ALWAYS, 0, 0); if (f != INVALID_HANDLE_VALUE) { DWORD w; WriteFile(f, l, n, &w, 0); CloseHandle(f); }
     return EXCEPTION_CONTINUE_SEARCH;
 }
+// ---- background-active (H-39): Retail sleeps (~0% CPU) whenever its window is not the foreground window, so a capture stalls while
+// any other game window (another Retail capture or a viblivion instance) has focus. Scripted input never needs focus, so deactivation
+// is hidden from the game: WM_ACTIVATEAPP(FALSE) / WM_ACTIVATE(WA_INACTIVE) / WM_KILLFOCUS are not passed to its window procedure,
+// and GetActiveWindow answers with the game's own window while the process is in the background. OBLIVION_KEEP_FOCUS_LOSS=1 turns it off.
+static WNDPROC g_gameProc = 0; static HWND g_gameWnd = 0;
+static LRESULT CALLBACK BgActiveProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (!g_gameWnd) g_gameWnd = h;
+    if ((m == WM_ACTIVATEAPP && !w) || (m == WM_ACTIVATE && LOWORD(w) == WA_INACTIVE) || m == WM_KILLFOCUS) return 0;
+    return CallWindowProcA(g_gameProc, h, m, w, l);
+}
+static ATOM __stdcall HkRegisterClassA(const WNDCLASSA *wc) {
+    if (wc && wc->lpfnWndProc && !g_gameProc) { WNDCLASSA c = *wc; g_gameProc = c.lpfnWndProc; c.lpfnWndProc = BgActiveProc; return RegisterClassA(&c); }
+    return RegisterClassA(wc);
+}
+static HWND __stdcall HkGetActiveWindow(void) { HWND h = GetActiveWindow(); return h ? h : g_gameWnd; }
 static void install_hooks() {
     // per-job INI override (2026-11-16, coverage): OBLIVION_INI_SET="Section:key=value|Section:key=value" is written into <exe dir>\Oblivion.ini BEFORE the game reads it (this DLL is a static import, DllMain runs before the entry point). Unset = no effect.
     { char sp[1024]; DWORD sn = GetEnvironmentVariableA("OBLIVION_INI_SET", sp, sizeof(sp)); if (sn > 0 && sn < sizeof(sp)) { char ini[MAX_PATH]; GetModuleFileNameA(0, ini, MAX_PATH); char *sl = ini + lstrlenA(ini); while (sl > ini && sl[-1] != '\\') sl--; lstrcpyA(sl, "Oblivion.ini"); char *q = sp; while (*q) { char *end = q; while (*end && *end != '|') end++; char sv = *end; *end = 0; char *c = q; while (*c && *c != ':') c++; char *eq = c; while (*eq && *eq != '=') eq++; if (*c == ':' && *eq == '=') { *c = 0; *eq = 0; WritePrivateProfileStringA(q, c + 1, eq + 1, ini); } *end = sv; q = sv ? end + 1 : end; } } }
@@ -171,6 +186,7 @@ static void install_hooks() {
     patch_iat("KERNEL32.dll", "GetProcAddress", (void *)HkGetProcAddress);
     char e[8];
     if (!GetEnvironmentVariableA("OBLIVION_KEEP_FINDWINDOW", e, 8)) patch_iat("USER32.dll", "FindWindowA", (void *)NoFindWindow);
+    if (!GetEnvironmentVariableA("OBLIVION_KEEP_FOCUS_LOSS", e, 8)) { patch_iat("USER32.dll", "RegisterClassA", (void *)HkRegisterClassA); patch_iat("USER32.dll", "GetActiveWindow", (void *)HkGetActiveWindow); }
     if (GetEnvironmentVariableA("OBLIVION_EXIT_LOG", e, 8)) { { patch_iat("KERNEL32.dll", "ExitProcess", (void *)HkExitProcess); patch_iat("KERNEL32.dll", "TerminateProcess", (void *)HkTerminateProcess); } patch_iat("KERNEL32.dll", "TerminateProcess", (void *)HkTerminateProcess); }
     { char rr[16]; if (GetEnvironmentVariableA("OBLIVION_THREAD_ROUNDS", rr, 16)) { int n = atoi(rr); if (n >= 1 && n <= 100000) g_rounds = n; } }
     if (GetEnvironmentVariableA("OBLIVION_THREAD_MODE", e, 8)) { g_threadMode = e[0] == 's' ? 2 : 1; g_mainTid = GetCurrentThreadId(); patch_iat("KERNEL32.dll", "CreateThread", (void *)HkCreateThread);

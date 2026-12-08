@@ -123,19 +123,24 @@ def execute_job(
             if bool((r.get("summary") or {}).get("weather_sync", False)) == weather_sync
         ]
         retail_pool = retail_runs if allow_weather_sync_mismatch else ws_matching_retail
-        matched_retail = (
-            next(
-                (
-                    r
-                    for r in retail_pool
-                    if r.get("summary", {}).get("oracle_fingerprint") == expected_fp
-                    and retail_inputs_current(cfg, r)
-                ),
-                retail_pool[0],
-            )
-            if retail_pool
-            else None
+        # Only goldens captured from the current script and stand-ins are comparable (H-33). Prefer
+        # an exact settings fingerprint; never fall back to a stale golden (that comparison would be
+        # invalid). With none current, the run still happens but is not auto-compared.
+        current_pool = [r for r in retail_pool if retail_inputs_current(cfg, r)]
+        matched_retail = next(
+            (
+                r
+                for r in current_pool
+                if r.get("summary", {}).get("oracle_fingerprint") == expected_fp
+            ),
+            current_pool[0] if current_pool else None,
         )
+        if matched_retail is None and retail_pool:
+            print(
+                f"[worker] {scenario}: no Retail golden captured from the current script/stand-ins; "
+                "skipping auto-compare (run capture-retail or a sweep to refresh it)",
+                flush=True,
+            )
         _set_phase("viblivion")
         run = run_viblivion_scenario(
             cfg,

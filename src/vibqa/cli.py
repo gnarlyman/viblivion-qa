@@ -1022,8 +1022,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         sc_obj: dict[str, object],
     ) -> tuple[dict[str, object], dict[str, object] | None, str]:
         sc_name = str(sc_obj["name"])
-        exit_f = int(sc_obj.get("exit_frame") or 1800)
-        r_timeout = min(2400, max(360, int(exit_f * 0.20) + 180))
+        r_timeout = _retail_timeout_for(sc_obj)
         try:
             run = run_retail_capture(
                 cfg,
@@ -1188,10 +1187,17 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             concurrent.futures.ThreadPoolExecutor(max_workers=parallel_retail) as retail_pool,
             concurrent.futures.ThreadPoolExecutor(max_workers=parallel_viblivion) as vib_pool,
         ):
-            vib_futs: list[concurrent.futures.Future[None]] = [
-                vib_pool.submit(_run_vib_and_compare, sc_obj, retail_cache[str(sc_obj["name"])])
-                for sc_obj in cached_list
-            ]
+            # Retail-first (H-38): any concurrent viblivion instance slows Retail captures about 5x
+            # (s_menus_tour 49.9 fps alone, 10.6 with one viblivion game, ~3 with eight), so by
+            # default the viblivion pool waits until the missing goldens are captured.
+            overlap_retail = bool(getattr(args, "overlap_retail", False))
+            vib_futs: list[concurrent.futures.Future[None]] = []
+            if overlap_retail or not need_retail:
+                vib_futs.extend(
+                    vib_pool.submit(_run_vib_and_compare, sc_obj, retail_cache[str(sc_obj["name"])])
+                    for sc_obj in cached_list
+                )
+            fresh_goldens: list[tuple[dict[str, object], dict[str, object]]] = []
             if need_retail:
                 retail_futs = [retail_pool.submit(_cap_one, sc_obj) for sc_obj in need_retail]
                 for idx, r_fut in enumerate(concurrent.futures.as_completed(retail_futs), start=1):
@@ -1205,7 +1211,10 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                                 f"run=#{run['id']} ({wall_s}s)",
                                 flush=True,
                             )
-                        vib_futs.append(vib_pool.submit(_run_vib_and_compare, sc_obj, run))
+                        if overlap_retail:
+                            vib_futs.append(vib_pool.submit(_run_vib_and_compare, sc_obj, run))
+                        else:
+                            fresh_goldens.append((sc_obj, run))
                     else:
                         entry = _retail_failed_entry(sc_name, run, err)
                         with report_lock:
@@ -1215,6 +1224,16 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                                 flush=True,
                             )
                         _record_result(sc_name, entry, f"{sc_name}: RETAIL_FAILED")
+                if not overlap_retail:
+                    # All captures are done: start every viblivion run, keeping the
+                    # longest-first order of cached_list and then the fresh goldens.
+                    vib_futs.extend(
+                        vib_pool.submit(_run_vib_and_compare, sc_obj, retail_cache[str(sc_obj["name"])])
+                        for sc_obj in cached_list
+                    )
+                    vib_futs.extend(
+                        vib_pool.submit(_run_vib_and_compare, sc_obj, run) for sc_obj, run in fresh_goldens
+                    )
 
             for v_fut in concurrent.futures.as_completed(vib_futs):
                 v_fut.result()
@@ -1229,6 +1248,12 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         _write_json_atomic(report_out, report_state)
     print(json.dumps({"build_id": build_id, "completed": len(results)}, indent=2))
     return 0
+
+
+def _retail_timeout_for(sc_row: dict[str, object] | None) -> int:
+    """Retail capture timeout sized to the scenario (H-41): ~5 s per 1,000 frames plus start-up."""
+    exit_f = int((sc_row or {}).get("exit_frame") or 1800)
+    return min(2400, max(360, int(exit_f * 0.20) + 180))
 
 
 def _parse_micro_fuzz_categories(raw: str) -> list[str]:
@@ -1391,7 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
 
     cap = sub.add_parser("capture-retail", help="Capture a confirmed scenario on Retail 32-bit Oblivion")
     cap.add_argument("scenario", help="Scenario name (e.g. s_fight)")
-    cap.add_argument("--timeout", type=int, default=240)
+    cap.add_argument("--timeout", type=int, default=0, help="Seconds (default: sized to the scenario length)")
     cap.add_argument("--ini", action="append", default=[], metavar="SECTION:KEY=VALUE")
     cap.add_argument(
         "--weather-sync",
@@ -1512,7 +1537,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Vulkan GPU capability/validation layer profile (default: default)",
     )
     rab.add_argument("--timeout", type=int, default=180)
-    rab.add_argument("--retail-timeout", type=int, default=240)
+    rab.add_argument(
+        "--retail-timeout", type=int, default=0, help="Seconds (default: sized to the scenario length)"
+    )
     rab.add_argument("--keep-sandbox", action="store_true")
 
     swp = sub.add_parser(
@@ -1558,7 +1585,13 @@ def main(argv: list[str] | None = None) -> int:
         "--parallel-retail",
         type=int,
         default=4,
-        help="Concurrent Retail Golden captures pipelined with viblivion (1..16, default: 4)",
+        help="Concurrent Retail Golden captures (1..16, default: 4)",
+    )
+    swp.add_argument(
+        "--overlap-retail",
+        action="store_true",
+        help="Run viblivion alongside missing Retail captures (default: capture first; overlap slows "
+        "Retail ~5x, H-38)",
     )
     swp.add_argument(
         "--parallel-viblivion",
@@ -1932,7 +1965,7 @@ def main(argv: list[str] | None = None) -> int:
             cfg,
             db,
             args.scenario,
-            timeout_s=args.timeout,
+            timeout_s=args.timeout or _retail_timeout_for(db.get_scenario(args.scenario)),
             ini_overrides=retail_ov or None,
             weather_sync=bool(args.weather_sync),
             keep_sandbox=args.keep_sandbox,
@@ -2002,7 +2035,7 @@ def main(argv: list[str] | None = None) -> int:
                 cfg,
                 db,
                 args.scenario,
-                timeout_s=args.retail_timeout,
+                timeout_s=args.retail_timeout or _retail_timeout_for(db.get_scenario(args.scenario)),
                 ini_overrides=retail_ov or None,
                 weather_sync=weather_sync,
                 keep_sandbox=args.keep_sandbox,

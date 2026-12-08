@@ -16,7 +16,9 @@ import {
   fmtTime,
   jobKindLabel,
   jobSummary,
+  fpsText,
   liveRunCardHtml,
+  runRealFps,
   pageHeader,
   patchLiveRunCard,
   progressBar,
@@ -335,7 +337,9 @@ export async function renderLive(root) {
         <td>${badge(e.status, r.status === "ok" ? "done" : undefined)}</td>
         <td>${engineTag(r.engine_kind, r.id)}</td>
         <td>Direct run</td>
-        <td class="mono wrap-cell">${scLink}${r.frames_run ? ` <span class="muted">· ${Number(r.frames_run)} frames</span>` : ""}</td>
+        <td class="mono wrap-cell">${scLink}${r.frames_run ? ` <span class="muted">· ${Number(r.frames_run)} frames</span>` : ""}${
+          fpsText(r.status === "running" ? r.summary?.fps : runRealFps(r)) ? ` <span class="muted">· ${esc(fpsText(r.status === "running" ? r.summary?.fps : runRealFps(r)))}</span>` : ""
+        }</td>
         <td class="mono">${esc(fmtDuration(r.started_at, r.finished_at))}</td>
         <td class="muted" title="${esc(fmtTime(r.finished_at))}">${esc(fmtRelative(r.finished_at))}</td>
         <td class="mono wrap-cell text-danger small">${esc(r.stuck_warning || (bad && r.exit_code ? `exit ${r.exit_code}` : ""))}</td>

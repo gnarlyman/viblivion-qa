@@ -8,7 +8,7 @@ import os
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -45,6 +45,7 @@ from vibqa.db import (
     Database,
 )
 from vibqa.doctor import run_doctor
+from vibqa.perf import find_regressions, perf_rows
 from vibqa.runners.viblivion_runner import register_viblivion_exe
 from vibqa.sandbox import (
     PINNED_FILES,
@@ -106,6 +107,20 @@ def create_app(cfg: AppConfig) -> FastAPI:
     cmp_mem_cache: OrderedDict[tuple[int, int], tuple[dict[str, Any], dict[str, Any]]] = OrderedDict()
     art_cache_lock = threading.Lock()
     art_path_cache: dict[str, Path] = {}
+
+    def _golden_ok() -> Callable[[dict[str, Any]], bool]:
+        """Predicate: may this finished Retail run be a golden now? (current inputs, H-33/H-40/H-44)"""
+        from vibqa.runners.retail_oracle import capture_inputs_fingerprint, retail_inputs_current
+
+        cache: dict[str, dict[str, Any]] = {}
+
+        def ok(run: dict[str, Any]) -> bool:
+            name = str(run.get("scenario_name") or "")
+            if name not in cache:
+                cache[name] = capture_inputs_fingerprint(cfg, name)
+            return retail_inputs_current(cfg, run, cache[name])
+
+        return ok
 
     def _expected_oracle_fp() -> dict[str, Any]:
         sig_parts: list[tuple[str, int, int] | tuple[str, None, None]] = []
@@ -255,7 +270,9 @@ def create_app(cfg: AppConfig) -> FastAPI:
         summary = db.overview_summary()
         summary["builds"] = db.list_builds(limit=8)
         summary["worker"] = db.get_worker_status()
-        cmps = db.list_comparisons(limit=200, expected_oracle_fp=_expected_oracle_fp())
+        cmps = db.list_comparisons(
+            limit=200, expected_oracle_fp=_expected_oracle_fp(), golden_ok=_golden_ok()
+        )
         latest_cmps = [c for c in cmps["comparisons"] if c["is_latest_for_scenario"]]
         latest_counts: dict[str, Any] = {
             "MATCH": 0,
@@ -309,7 +326,9 @@ def create_app(cfg: AppConfig) -> FastAPI:
         expected_fp = _expected_oracle_fp()
         latest_cmp_by_sc = {
             c["scenario_name"]: c
-            for c in db.list_comparisons(limit=500, expected_oracle_fp=expected_fp)["comparisons"]
+            for c in db.list_comparisons(limit=500, expected_oracle_fp=expected_fp, golden_ok=_golden_ok())[
+                "comparisons"
+            ]
             if c["is_latest_for_scenario"]
         }
         latest_retail: dict[str, dict[str, Any]] = {}
@@ -355,7 +374,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
         script_text = script_path.read_text(encoding="utf-8") if script_path.is_file() else ""
         runs = db.list_runs(scenario_name=name, limit=25)
         cmps = db.list_comparisons(
-            scenario_name=name, limit=25, expected_oracle_fp=_expected_oracle_fp()
+            scenario_name=name, limit=25, expected_oracle_fp=_expected_oracle_fp(), golden_ok=_golden_ok()
         )["comparisons"]
         return {"scenario": sc, "script_text": script_text, "runs": runs, "comparisons": cmps}
 
@@ -611,7 +630,40 @@ def create_app(cfg: AppConfig) -> FastAPI:
         engine_kind: str | None = None,
         limit: int = Query(default=100, ge=1, le=500),
     ) -> dict[str, Any]:
-        return {"runs": db.list_runs(scenario_name=scenario, engine_kind=engine_kind, limit=limit)}
+        runs = db.list_runs(scenario_name=scenario, engine_kind=engine_kind, limit=limit)
+        # Whether each finished Retail capture can serve as a golden now (current script, stand-ins
+        # and frame sleep). Captures that cannot are never compared, so the Board must not call them
+        # "not compared yet".
+        from vibqa.runners.retail_oracle import capture_inputs_fingerprint, retail_inputs_current
+
+        current: dict[str, dict[str, Any]] = {}
+        for r in runs:
+            if r.get("engine_kind") != "retail" or r.get("status") != "ok":
+                continue
+            name = str(r.get("scenario_name") or "")
+            if name not in current:
+                current[name] = capture_inputs_fingerprint(cfg, name)
+            r["golden_current"] = retail_inputs_current(cfg, r, current[name])
+        return {"runs": runs}
+
+    @app.get("/api/perf")
+    def api_perf(
+        scenario: str | None = None,
+        engine: str | None = None,
+        drop_pct: float = Query(default=15.0, ge=1.0, le=90.0),
+        limit: int = Query(default=3000, ge=1, le=20000),
+    ) -> dict[str, Any]:
+        """Real fps per finished run with its concurrency, plus suspected regressions (H-42)."""
+        all_runs = db.run_perf_rows()
+        sel = [
+            r
+            for r in all_runs
+            if (scenario is None or r["scenario_name"] == scenario)
+            and (engine is None or r["engine_kind"] == engine)
+        ]
+        builds = {int(b["id"]): b for b in db.list_builds(limit=1000)}
+        rows = perf_rows(sel, all_runs, builds)[-limit:]
+        return {"rows": rows, "regressions": find_regressions(rows, drop_pct=drop_pct), "drop_pct": drop_pct}
 
     @app.get("/api/runs/{run_id}")
     def api_run_detail(run_id: int) -> dict[str, Any]:
@@ -638,6 +690,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             scenario_name=scenario,
             limit=limit,
             expected_oracle_fp=_expected_oracle_fp(),
+            golden_ok=_golden_ok(),
             include_observations=include_observations,
             include_pair=pair,
             include_scenarios=include_scenarios,

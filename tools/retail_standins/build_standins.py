@@ -72,10 +72,12 @@ def build_standins(out_dir: Path | None = None, *, quiet: bool = False) -> list[
         if out_dll.is_file():
             out_dll.unlink()
         built_paths.append(out_dll)
+        # /Brepro: byte-reproducible output. The Retail golden fingerprint hashes these DLLs (H-33),
+        # so a rebuild of unchanged source must not make every golden stale (H-40).
         lines.append(
-            f'cl.exe /nologo /O2 /EHsc /MT /W0 /LD /I"{src_dir}" "{src_cpp}" '
+            f'cl.exe /nologo /Brepro /O2 /EHsc /MT /W0 /LD /I"{src_dir}" "{src_cpp}" '
             f'/Fo:"{out_obj}" /Fe:"{out_dll}" '
-            f"/link /NOLOGO {extra_link} kernel32.lib user32.lib || exit /b 1"
+            f"/link /NOLOGO /Brepro {extra_link} kernel32.lib user32.lib || exit /b 1"
         )
 
     cmd_path = obj_dir / "_build_standins.cmd"

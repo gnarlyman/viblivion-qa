@@ -393,6 +393,25 @@ def test_worker_heartbeats_and_scenario_ab_test(tmp_path: Path, monkeypatch) -> 
     execute_job(cfg, db, job2)
     assert calls[0] == "viblivion"
     assert calls[1].startswith("compare:")
+    fresh_rid = int(calls[1].split(":")[1].split("->")[0])
+
+    # H-33: a viblivion_run job compares only against a current golden, never a stale fallback.
+    with db.connect() as conn:
+        conn.execute("UPDATE runs SET status = 'failed' WHERE id = ?", (fresh_rid,))
+    calls.clear()
+    db.enqueue_job("viblivion_run", {"scenario": "s_look_around", "auto_compare": True})
+    job3 = db.claim_next_job(111)
+    assert job3 is not None
+    execute_job(cfg, db, job3)
+    assert calls == ["viblivion"]  # only the stale golden is left: run, but no compare
+    with db.connect() as conn:
+        conn.execute("UPDATE runs SET status = 'ok' WHERE id = ?", (fresh_rid,))
+    calls.clear()
+    db.enqueue_job("viblivion_run", {"scenario": "s_look_around", "auto_compare": True})
+    job4 = db.claim_next_job(111)
+    assert job4 is not None
+    execute_job(cfg, db, job4)
+    assert calls == ["viblivion", f"compare:{fresh_rid}->{calls[1].split('->')[1]}"]
 
 
 def test_update_run_progress_and_active_runs(tmp_path: Path) -> None:
@@ -2103,6 +2122,7 @@ def test_sweep_pipelined_overlap_and_parallel_viblivion(tmp_path: Path, monkeypa
             "--shim",
             "--scenarios",
             ",".join([sc_cached, sc_fast, sc_slow, sc_ret_fail]),
+            "--overlap-retail",
             "--report-out",
             str(rep_path),
         ]
@@ -2122,6 +2142,88 @@ def test_sweep_pipelined_overlap_and_parallel_viblivion(tmp_path: Path, monkeypa
     assert rep["results"][sc_slow]["status"] == "ok"
     assert rep["results"][sc_ret_fail]["status"] == "retail_failed"
     assert "retail boom" in rep["results"][sc_ret_fail]["error"]
+
+
+def test_sweep_captures_missing_retail_before_any_viblivion(tmp_path: Path, monkeypatch) -> None:
+    """H-38: by default no viblivion game runs while a Retail golden is being captured."""
+    import json
+    import threading
+
+    import vibqa.cli as cli_mod
+
+    cfg, db, v_build, _ = _make_minimal_vib_env(tmp_path)
+    confirmed = db.list_scenarios(status="confirmed")
+    assert len(confirmed) >= 3
+    sc_cached, sc_new1, sc_new2 = (str(s["name"]) for s in confirmed[:3])
+
+    ret_b = db.create_build(engine_kind="retail", label="retail")
+    fp = compute_retail_oracle_fingerprint(
+        cfg.sandbox_config_dir, width=640, height=480, ffdup=0, state_every=1,
+        ini_overrides=None, weather_sync=False,
+    )
+    r_cached = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name=sc_cached)
+    db.finish_run(
+        r_cached,
+        status="ok",
+        summary={"oracle_fingerprint": fp, "capture_inputs": capture_inputs_fingerprint(cfg, sc_cached)},
+    )
+
+    lock = threading.Lock()
+    events: list[str] = []
+    retail_active = 0
+    overlap_seen: list[str] = []
+
+    def _fake_retail(_cfg, database: Database, sc_name: str, **_kw):
+        nonlocal retail_active
+        with lock:
+            retail_active += 1
+            events.append(f"retail:{sc_name}")
+        try:
+            threading.Event().wait(0.2)
+            rid = database.create_run(build_id=ret_b, engine_kind="retail", scenario_name=sc_name)
+            database.finish_run(
+                rid,
+                status="ok",
+                summary={"oracle_fingerprint": fp, "wall_seconds": 0.2,
+                         "capture_inputs": capture_inputs_fingerprint(_cfg, sc_name)},
+            )
+            return database.get_run(rid)
+        finally:
+            with lock:
+                retail_active -= 1
+
+    def _fake_vib(_cfg, database: Database, sc_name: str, build_id: int, **_kw):
+        with lock:
+            events.append(f"vib:{sc_name}")
+            if retail_active:
+                overlap_seen.append(sc_name)
+        vid = database.create_run(build_id=build_id, engine_kind="viblivion", scenario_name=sc_name)
+        database.finish_run(vid, status="ok", summary={"wall_seconds": 0.1, "perf": {"avg_fps": 60.0}})
+        return database.get_run(vid)
+
+    def _fake_compare(_cfg, _db, _base_id: int, _cand_id: int, **_kw):
+        return {"scorecard": {"headline_pct": 99.0, "verdict_label": "MATCH", "tracks": {}}}
+
+    monkeypatch.setattr(cli_mod, "load_config", lambda _p=None: cfg)
+    monkeypatch.setattr(cli_mod, "run_retail_capture", _fake_retail)
+    monkeypatch.setattr(cli_mod, "run_viblivion_scenario", _fake_vib)
+    monkeypatch.setattr(cli_mod, "compare_runs", _fake_compare)
+    monkeypatch.setattr(cli_mod, "_SWEEP_COMPARE_EXECUTOR", concurrent.futures.ThreadPoolExecutor)
+
+    rep_path = tmp_path / "retail_first.json"
+    rc = cli_mod.main(
+        ["sweep", "--build-id", str(v_build), "--shim",
+         "--scenarios", ",".join([sc_cached, sc_new1, sc_new2]), "--report-out", str(rep_path)]
+    )
+    assert rc == 0
+    assert overlap_seen == []
+    first_vib = min(i for i, e in enumerate(events) if e.startswith("vib:"))
+    assert all(e.startswith("retail:") for e in events[:first_vib])
+    assert sorted(e for e in events if e.startswith("vib:")) == sorted(
+        f"vib:{s}" for s in (sc_cached, sc_new1, sc_new2)
+    )
+    rep = json.loads(rep_path.read_text(encoding="utf-8"))
+    assert all(rep["results"][s]["status"] == "ok" for s in (sc_cached, sc_new1, sc_new2))
 
 
 def test_sweep_longest_first_and_compare_off_the_viblivion_slot(tmp_path: Path, monkeypatch) -> None:
@@ -3303,10 +3405,11 @@ def test_shim_times_never_round_past_their_frame():
     assert f"{_fmt_sec_floor(6535 / 60.0):.6g}" == "108.916"
 
 
-def test_golden_reuse_requires_current_script_and_standins(tmp_path):
+def test_golden_reuse_requires_current_script_and_standins(tmp_path, monkeypatch):
     """H-33: a Retail golden from an edited script, other stand-ins or the H-34 window is not reused."""
     import os
 
+    import vibqa.runners.retail_oracle as ro
     from vibqa.runners.retail_oracle import STANDIN_DLLS, retail_inputs_current
 
     scen = tmp_path / "scenarios"
@@ -3342,12 +3445,40 @@ def test_golden_reuse_requires_current_script_and_standins(tmp_path):
     (standins / "d3d9.dll").write_bytes(b"v2")
     assert not retail_inputs_current(cfg, run)  # stand-in swapped (H-34)
 
-    # Legacy goldens (no recorded inputs): only before the H-34 window, with an unmodified script.
+    # Legacy goldens (no recorded inputs): only before the H-34 window, with the trusted legacy
+    # stand-ins (H-40) and an unmodified script.
+    (standins / "d3d9.dll").write_bytes(b"v1-d3d9.dll")
+    trusted = capture_inputs_fingerprint(cfg, "s_x")["standins_sha256"]
+    monkeypatch.setattr(ro, "LEGACY_TRUSTED_STANDINS", (trusted,))
     old_ts = 1_765_000_000  # 2025-12-06, before the script's mtime below
     os.utime(script, (old_ts, old_ts))
     legacy_ok = {"scenario_name": "s_x", "started_at": "2026-12-06T18:00:00+00:00", "summary": {}}
     assert retail_inputs_current(cfg, legacy_ok)
+    (standins / "dsound.dll").write_bytes(b"rebuilt")
+    assert not retail_inputs_current(cfg, legacy_ok)  # stand-ins changed since the legacy capture (H-40)
+    (standins / "dsound.dll").write_bytes(b"v1-dsound.dll")
+    assert retail_inputs_current(cfg, legacy_ok)
     assert not retail_inputs_current(cfg, {**legacy_ok, "started_at": "2026-12-06T21:00:00+00:00"})
+
+    # H-44: a golden captured with another per-frame sleep is never current, in either direction,
+    # and the default 16 ms records nothing (so earlier goldens keep matching).
+    import dataclasses
+
+    default_inputs = capture_inputs_fingerprint(cfg, "s_x")
+    assert "frame_ms" not in default_inputs
+    fast = dataclasses.replace(cfg, retail_frame_ms=0)
+    fast_inputs = capture_inputs_fingerprint(fast, "s_x")
+    assert fast_inputs["frame_ms"] == 0
+    std_run = {
+        "scenario_name": "s_x",
+        "started_at": "2026-12-07T12:00:00+00:00",
+        "summary": {"capture_inputs": default_inputs},
+    }
+    fast_run = {**std_run, "summary": {"capture_inputs": fast_inputs}}
+    assert retail_inputs_current(cfg, std_run) and not retail_inputs_current(cfg, fast_run)
+    assert retail_inputs_current(fast, fast_run) and not retail_inputs_current(fast, std_run)
+    assert not retail_inputs_current(fast, legacy_ok)  # legacy goldens all used 16 ms
+
     os.utime(script, None)  # touched now, after the legacy capture
     assert not retail_inputs_current(cfg, legacy_ok)
 
@@ -3393,3 +3524,39 @@ def test_load_pause_matching_is_shim_only() -> None:
     assert not _vib_run_matches_config(shim_on, harness_mode="shim", load_pause=False)
     assert _vib_run_matches_config(shim_on, harness_mode=None, load_pause=True)
     assert _vib_run_matches_config(shim_off, harness_mode="shim", load_pause=None)
+
+
+def test_capture_retail_timeout_is_sized_to_the_scenario(tmp_path: Path, monkeypatch) -> None:
+    """H-41: capture-retail used a fixed 240 s, so scenarios over ~10k frames always timed out."""
+    import vibqa.cli as cli_mod
+
+    assert cli_mod._retail_timeout_for({"exit_frame": 1000}) == 380
+    assert cli_mod._retail_timeout_for({"exit_frame": 16762}) == 2400  # capped
+    assert cli_mod._retail_timeout_for(None) == 540  # unknown scenario: 1,800-frame default
+
+    cfg, db, _v_build, _ = _make_minimal_vib_env(tmp_path)
+    sc = db.list_scenarios(status="confirmed")[0]
+    seen: list[int] = []
+
+    def _fake_retail(_cfg, _db, _name, **kw):
+        seen.append(int(kw["timeout_s"]))
+        return {"id": 1, "status": "ok"}
+
+    monkeypatch.setattr(cli_mod, "load_config", lambda _p=None: cfg)
+    monkeypatch.setattr(cli_mod, "run_retail_capture", _fake_retail)
+    assert cli_mod.main(["capture-retail", str(sc["name"])]) == 0
+    assert cli_mod.main(["capture-retail", str(sc["name"]), "--timeout", "999"]) == 0
+    assert seen == [cli_mod._retail_timeout_for(sc), 999]
+
+
+def test_early_stop_note_explains_runs_that_quit_before_their_last_shot() -> None:
+    from vibqa.runners.viblivion_runner import early_stop_note
+
+    log = "179.367 con: This function only works in MEM_DEBUG\n179.400 con: Bye.\n"
+    note = early_stop_note("ok", False, 12, 7, 4750, log)
+    assert note == (
+        "game exited (code 0) at frame 4750 before the scenario's end: 7/12 shots; last console line: Bye."
+    )
+    assert early_stop_note("ok", True, 12, 7, 4750, log) == ""  # reached its scripted quit
+    assert early_stop_note("ok", False, 12, 12, 9870, log) == ""  # every shot taken
+    assert early_stop_note("failed", False, 12, 7, 4750, log) == ""  # crashes keep their own diagnostic

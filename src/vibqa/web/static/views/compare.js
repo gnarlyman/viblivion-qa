@@ -7,6 +7,7 @@ import {
   cmpHref,
   enginePair,
   engineTag,
+  fpsText,
   esc,
   fmtDuration,
   fmtNum,
@@ -478,7 +479,9 @@ function renderActiveLiveNoticeHtml(live, activeItem, grp) {
             : live.active_run_id
               ? `<div class="live-notice-progress">
                    <div class="progress-track is-live"><div class="progress-fill" style="width:${pct}%;"></div></div>
-                   <span class="mono">frame ${live.frames_run}/${target || "?"} · ${pct}% · shots ${live.shots_captured}/${live.expected_shots || "?"}</span>
+                   <span class="mono">frame ${live.frames_run}/${target || "?"} · ${pct}% · shots ${live.shots_captured}/${live.expected_shots || "?"}${
+                     fpsText(live.fps) ? ` · <span class="live-fps">${esc(fpsText(live.fps))}</span>` : ""
+                   }</span>
                  </div>`
               : `<div class="muted">Between engine runs (${esc(live.phase || "working")}).</div>`
         }
@@ -1187,7 +1190,11 @@ function renderSaveComparisonsHtml(saveCmps) {
           <div class="save-cp-card">
             <div class="toolbar" style="justify-content:space-between;">
               <strong class="mono">Checkpoint: ${esc(sc.checkpoint)}</strong>
-              ${badge("fail", sc.reason || "UNCOMPARABLE")}
+              ${
+                sc.scored === false
+                  ? badge("warn", "missing in Retail golden · not scored")
+                  : badge("fail", sc.reason || "UNCOMPARABLE")
+              }
             </div>
           </div>`;
       }
@@ -1901,6 +1908,15 @@ function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
           <button type="button" id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Queue a new Retail vs viblivion run for this scenario">▶ Re-run</button>
         </div>
       </div>
+      ${(() => {
+        // A run whose game exited before the scenario's end (older runs have no stopped_early flag).
+        const cr = cmp?.candidate_run;
+        const s = cr?.summary || {};
+        const early = s.stopped_early ?? (s.clean_quit === false && Number(s.shots_captured) < Number(s.shots_expected));
+        if (!early) return "";
+        const why = s.diagnostic || `game exited at frame ${cr.frames_run} before the scenario's end: ${s.shots_captured}/${s.shots_expected} shots`;
+        return `<div class="hard-gate-banner"><strong>viblivion #${esc(String(cr.id))} stopped early:</strong> ${esc(why.replace(/\.+$/, ""))}. Shots after that frame are missing, not black.</div>`;
+      })()}
       ${
         sc?.hard_gate_failed
           ? `<div class="hard-gate-banner"><strong>Hard gate failed:</strong> ${esc((sc.hard_gate_reasons || []).join(" · "))}. Verdict capped at State / system fail regardless of visual parity.</div>`
@@ -2905,7 +2921,15 @@ function updateShotChrome() {
     if (!shot) {
       strip.innerHTML = "";
     } else if (!shot.metrics) {
-      strip.innerHTML = `${badge(shot.effective_status)} <span class="metric-pill"><span class="metric-pill-k">Frame</span>f${shot.frame} (single side)</span>`;
+      const side = !shot.cand_sha256 ? "cand" : !shot.ref_sha256 ? "ref" : "";
+      const run = side === "ref" ? viewState.cmpData?.baseline_run : viewState.cmpData?.candidate_run;
+      const ended = Number(run?.frames_run || 0);
+      const why = !side
+        ? `f${shot.frame} (single side)`
+        : `no ${side === "ref" ? "Retail" : "viblivion"} shot${ended > 0 && ended < Number(shot.frame) ? ` · run stopped at f${ended}` : ""}`;
+      strip.innerHTML = `${side ? badge("fail", "missing shot") : badge(shot.effective_status)} <span class="metric-pill" title="${esc(
+        side ? missingShotText(side) : ""
+      )}"><span class="metric-pill-k">f${shot.frame}</span>${esc(why)}</span>`;
     } else {
       const m = shot.metrics;
       const verdict = m.frame_verdict || shot.effective_status;
@@ -3111,6 +3135,48 @@ function updatePaneLabels(w, h) {
   }
 }
 
+// Why one side of a shot has no image: the run ended before that frame (e.g. the game quit early), or it
+// simply has no capture there. Shown in place of a blank pane, which looked like a black frame.
+function missingShotText(side) {
+  const shot = viewState.cmpData?.shots?.[viewState.shotIndex];
+  if (!shot) return "";
+  const run = side === "ref" ? viewState.cmpData?.baseline_run : viewState.cmpData?.candidate_run;
+  const who = side === "ref" ? "Retail" : "viblivion";
+  const ended = Number(run?.frames_run || 0);
+  if (ended > 0 && ended < Number(shot.frame)) {
+    const quit = run?.summary?.clean_quit === false ? ", without reaching the scenario's end" : "";
+    return `No ${who} shot at f${shot.frame}: the run stopped at frame ${ended}${quit}`;
+  }
+  return `No ${who} shot captured at f${shot.frame}`;
+}
+
+function drawMissingPane(ctx, w, h, text) {
+  ctx.fillStyle = "#050912";
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "#f59e0b";
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(6, 6, w - 12, h - 12);
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = `${Math.max(13, Math.round(w / 40))}px sans-serif`;
+  ctx.textAlign = "center";
+  const words = text.split(" ");
+  const lines = [];
+  let cur = "";
+  for (const wd of words) {
+    const next = cur ? `${cur} ${wd}` : wd;
+    if (ctx.measureText(next).width > w - 60 && cur) {
+      lines.push(cur);
+      cur = wd;
+    } else cur = next;
+  }
+  if (cur) lines.push(cur);
+  const lh = Math.max(18, Math.round(w / 28));
+  lines.forEach((ln, i) => ctx.fillText(ln, w / 2, h / 2 + (i - (lines.length - 1) / 2) * lh));
+  ctx.textAlign = "start";
+}
+
 function drawActiveShot() {
   const c1 = document.getElementById("canvas-primary");
   const c2 = document.getElementById("canvas-secondary");
@@ -3162,11 +3228,19 @@ function drawActiveShot() {
     if (cand) ctx2.drawImage(cand, 0, 0);
     drawHighlightBox(ctx2);
     ctx2.restore();
+    if (!cand) drawMissingPane(ctx2, w, h, missingShotText("cand"));
+    if (!ref) {
+      ctx1.restore();
+      ctx1.save();
+      drawMissingPane(ctx1, w, h, missingShotText("ref"));
+    }
   } else if (viewState.spacePeekRetail && ref) {
     ctx1.drawImage(ref, 0, 0);
   } else {
     if (viewState.mode === 2 && ref) ctx1.drawImage(ref, 0, 0);
     else if (viewState.mode === 3 && cand) ctx1.drawImage(cand, 0, 0);
+    else if (viewState.mode === 3 && !cand) drawMissingPane(ctx1, w, h, missingShotText("cand"));
+    else if (viewState.mode === 2 && !ref) drawMissingPane(ctx1, w, h, missingShotText("ref"));
     else if (viewState.mode === 4 && diff) ctx1.drawImage(diff, 0, 0);
     else if (viewState.mode === 5) {
       const pic = viewState.blinkOnA ? ref || cand : cand || ref;

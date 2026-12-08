@@ -10,8 +10,10 @@ import {
   fmtDuration,
   fmtRelative,
   fmtTime,
+  fpsText,
   pageHeader,
   pctSpan,
+  runRealFps,
   tag,
   thumbUrl,
 } from "../api.js";
@@ -49,7 +51,10 @@ function dayLabel(iso) {
 function resultFacts(r) {
   const sm = r.summary || {};
   const facts = [];
-  if (r.status === "running") facts.push(`<span class="mono">frame ${r.frames_run ?? 0}</span>`);
+  if (r.status === "running") {
+    facts.push(`<span class="mono">frame ${r.frames_run ?? 0}</span>`);
+    if (fpsText(sm.fps)) facts.push(`<span class="mono live-fps">${esc(fpsText(sm.fps))}</span>`);
+  }
   else {
     if (sm.shots_expected) {
       const full = Number(sm.shots_captured) >= Number(sm.shots_expected);
@@ -59,7 +64,8 @@ function resultFacts(r) {
     if (r.frames_run) facts.push(`<span class="mono">${Number(r.frames_run)} frames</span>`);
     if (sm.saves_captured) facts.push(`<span class="mono">${sm.saves_captured} save${sm.saves_captured === 1 ? "" : "s"}</span>`);
     if (r.stuck_warning) facts.push(`<span class="val-bad" title="${esc(r.stuck_warning)}">stuck</span>`);
-    if (sm.perf?.avg_fps) facts.push(`<span class="mono">${Math.round(sm.perf.avg_fps)} fps</span>`);
+    const real = runRealFps(r);
+    if (real) facts.push(`<span class="mono" title="Real frames per wall-clock second for the whole run, start-up included">${esc(fpsText(real))}</span>`);
   }
   return facts.join(`<span class="dotsep">·</span>`);
 }

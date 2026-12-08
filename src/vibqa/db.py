@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -410,6 +410,47 @@ class Database:
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
+
+    def run_perf_rows(self) -> list[dict[str, Any]]:
+        """Every run's time span plus the fields real-fps history needs (H-42), without full summaries."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, scenario_name, engine_kind, build_id, status, started_at, finished_at, frames_run,
+                    json_extract(summary_json, '$.wall_seconds') AS wall_seconds,
+                    json_extract(summary_json, '$.throughput.real_fps') AS real_fps,
+                    json_extract(summary_json, '$.throughput.fps_p10') AS fps_p10,
+                    json_extract(summary_json, '$.harness_mode') AS harness_mode,
+                    json_extract(summary_json, '$.capture_inputs.frame_ms') AS frame_ms
+                FROM runs
+                ORDER BY id
+                """
+            ).fetchall()
+        out = []
+        for r in rows:
+            tp = {k: r[k] for k in ("real_fps", "fps_p10") if r[k] is not None}
+            mode = r["harness_mode"] or ""
+            # H-44: Retail captured with another per-frame sleep runs at another speed.
+            if r["frame_ms"] is not None:
+                mode = f"{mode} frame_ms={r['frame_ms']}".strip()
+            out.append(
+                {
+                    "id": r["id"],
+                    "scenario_name": r["scenario_name"],
+                    "engine_kind": r["engine_kind"],
+                    "build_id": r["build_id"],
+                    "status": r["status"],
+                    "started_at": r["started_at"],
+                    "finished_at": r["finished_at"],
+                    "frames_run": r["frames_run"],
+                    "summary": {
+                        "wall_seconds": r["wall_seconds"],
+                        "throughput": tp,
+                        "harness_mode": mode,
+                    },
+                }
+            )
+        return out
 
     def list_builds(self, limit: int = 100) -> list[dict[str, Any]]:
         with self.connect() as conn:
@@ -1431,8 +1472,13 @@ class Database:
         include_observations: bool = False,
         include_pair: tuple[int, int] | None = None,
         include_scenarios: bool = False,
+        golden_ok: Callable[[dict[str, Any]], bool] | None = None,
     ) -> dict[str, Any]:
-        """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs."""
+        """Return running/queued comparisons and completed Retail (left) vs viblivion (right) pairs.
+
+        ``golden_ok`` decides whether a finished Retail run may be a golden now (current script,
+        stand-ins and frame sleep); pending "undiffed" pairs only use Retail runs it accepts.
+        """
         builds = self.list_builds(limit=500)
         builds_by_id = {int(b["id"]): b for b in builds}
         default_vib_build = next(
@@ -1501,6 +1547,7 @@ class Database:
                     "active_engine": act["engine_kind"] if act else "",
                     "active_run_id": int(act["id"]) if act else None,
                     "frames_run": int(act["frames_run"]) if act else 0,
+                    "fps": (act.get("summary") or {}).get("fps") if act else None,
                     "target_exit_frame": target_exit,
                     "shots_captured": int(act["shots_captured"]) if act else 0,
                     "expected_shots": len(sc_row["shot_frames"]) if sc_row else 0,
@@ -1531,6 +1578,7 @@ class Database:
                     "active_engine": act["engine_kind"],
                     "active_run_id": aid,
                     "frames_run": int(act["frames_run"]),
+                    "fps": (act.get("summary") or {}).get("fps"),
                     "target_exit_frame": int(act.get("target_exit_frame") or 0),
                     "shots_captured": int(act.get("shots_captured") or 0),
                     "expected_shots": len(sc_row["shot_frames"]) if sc_row else 0,
@@ -1627,7 +1675,10 @@ class Database:
         for r in all_runs:
             if r["engine_kind"] == "retail" and r["status"] == "ok":
                 ws = bool((r.get("summary") or {}).get("weather_sync", False))
-                latest_retail_ok_by_sc_ws.setdefault((str(r["scenario_name"]), ws), r)
+                key = (str(r["scenario_name"]), ws)
+                if key in latest_retail_ok_by_sc_ws or (golden_ok is not None and not golden_ok(r)):
+                    continue
+                latest_retail_ok_by_sc_ws[key] = r
 
         seen_cands = {cand_id for _, cand_id in pairs_obs}
         undiffed_pairs: list[tuple[int, int, str]] = []

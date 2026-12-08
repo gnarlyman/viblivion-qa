@@ -16,6 +16,7 @@ from vibqa.compare.image_diff import build_archive_sheet
 from vibqa.compare.state_diff import parse_retail_input_log, parse_retail_state_log
 from vibqa.config import AppConfig
 from vibqa.db import Database
+from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
@@ -40,18 +41,50 @@ OBLIVION_STEAM_APPID = "22330"
 # standins_dir at a reset oblivion-host build (d3d9.dll 3419CC71, CPU draw hash, 5-20x
 # slower). Goldens from that window without recorded inputs are not reused.
 LEGACY_UNTRUSTED_STANDINS_SINCE = "2026-12-06T20:43:00+00:00"
+# H-40: legacy goldens record no stand-ins, so they are trusted only while the stand-ins are the
+# build they were reused with when H-33 landed (out/ built 2026-12-07T16:05Z, recorded by every
+# H-33-era capture R#1394..R#2036). Any stand-in change makes them stale like any other golden.
+LEGACY_TRUSTED_STANDINS: tuple[dict[str, str], ...] = (
+    {
+        "binkw32.dll": "311c4da7a78e0da9",
+        "d3d9.dll": "3e7bbbe9aa87a7b9",
+        "dinput8.dll": "4a16e60fa6b837a4",
+        "dsound.dll": "cd03a2e5523b4eab",
+    },
+)
+
+
+_SHA_CACHE: dict[tuple[str, int, int], str] = {}
+
+
+def _file_sha16(path: Path) -> str:
+    """First 16 hex chars of a file's SHA-256, cached by path, size and mtime (the WebUI asks per request)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return ""
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _SHA_CACHE:
+        if len(_SHA_CACHE) > 4096:
+            _SHA_CACHE.clear()
+        _SHA_CACHE[key] = file_sha256(path)[:16]
+    return _SHA_CACHE[key]
 
 
 def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, Any]:
     """Hash what a Retail capture depends on beyond its settings: the scenario script and stand-ins (H-33)."""
     script = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
-    return {
-        "script_sha256": file_sha256(script)[:16] if script.is_file() else "",
+    out: dict[str, Any] = {
+        "script_sha256": _file_sha16(script) if script.is_file() else "",
         "standins_sha256": {
-            dll: (file_sha256(cfg.standins_dir / dll)[:16] if (cfg.standins_dir / dll).is_file() else "")
+            dll: (_file_sha16(cfg.standins_dir / dll) if (cfg.standins_dir / dll).is_file() else "")
             for dll in STANDIN_DLLS
         },
     }
+    # H-44: recorded only when it differs from the 16 ms every earlier golden used, so those stay valid.
+    if int(getattr(cfg, "retail_frame_ms", 16)) != 16:
+        out["frame_ms"] = int(cfg.retail_frame_ms)
+    return out
 
 
 def retail_inputs_current(
@@ -62,7 +95,8 @@ def retail_inputs_current(
     """True if a Retail golden was captured from the current scenario script and stand-ins (H-33).
 
     Goldens captured before inputs were recorded are accepted only if they started before
-    the untrusted stand-in window (H-34) and their script file has not been modified since.
+    the untrusted stand-in window (H-34), the stand-ins are still the trusted legacy build
+    (H-40), and their script file has not been modified since.
     """
     name = str(retail_run.get("scenario_name") or "")
     summary = retail_run.get("summary")
@@ -72,6 +106,9 @@ def retail_inputs_current(
         return recorded == cur
     started = str(retail_run.get("started_at") or "")
     if not started or started >= LEGACY_UNTRUSTED_STANDINS_SINCE:
+        return False
+    cur = current if current is not None else capture_inputs_fingerprint(cfg, name)
+    if cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS or "frame_ms" in cur:
         return False
     script = cfg.scenarios_dir / "scripts" / f"{name}.txt"
     if not script.is_file():
@@ -427,7 +464,7 @@ def run_retail_capture(
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OBLIVION_")}
         env.update(
             {
-                "OBLIVION_FRAME_MS": "16",
+                "OBLIVION_FRAME_MS": str(int(getattr(cfg, "retail_frame_ms", 16))),
                 "OBLIVION_FIXED_CLOCK": "1",
                 "OBLIVION_STANDIN_EXIT_FRAME": str(effective_exit_frame),
                 "OBLIVION_INPUT_SCRIPT": str(sandbox_dir / "input.txt"),
@@ -455,6 +492,7 @@ def run_retail_capture(
 
         stdout_log = sandbox_dir / "retail_stdout.log"
         t0 = time.monotonic()
+        meter = LiveFps()
         with stdout_log.open("wb") as out_fh:
             proc = subprocess.Popen(
                 [str(sandbox_dir / "Oblivion.exe")],
@@ -494,6 +532,7 @@ def run_retail_capture(
                     latest_shot_sha = new_sha
 
                 pct = min(99.0, round(100.0 * live_frames / max(1, effective_exit_frame), 1))
+                live_fps = meter.update(elapsed, live_frames)
                 db.update_run_progress(
                     run_id,
                     frames_run=live_frames,
@@ -502,6 +541,7 @@ def run_retail_capture(
                         "elapsed_s": round(elapsed, 1),
                         "shots_captured": len(captured_pairs),
                         "shots_expected": len(shot_frames),
+                        "fps": live_fps,
                     },
                 )
                 db.emit_event(
@@ -517,6 +557,7 @@ def run_retail_capture(
                         "shots_expected": len(shot_frames),
                         "latest_shot_sha": latest_shot_sha,
                         "elapsed_s": round(elapsed, 1),
+                        "fps": live_fps,
                     },
                 )
                 time.sleep(1.0)
@@ -628,6 +669,7 @@ def run_retail_capture(
 
         summary = {
             "wall_seconds": wall_s,
+            "throughput": meter.summary(wall_s, frames_run),
             "shots_captured": len(captured_pairs),
             "shots_expected": len(shot_frames),
             "saves_captured": len(saves_captured),

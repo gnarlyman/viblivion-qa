@@ -5,6 +5,7 @@ import { renderDoctor } from "./views/doctor.js";
 import { renderLedger } from "./views/ledger.js";
 import { renderLive, patchLiveProgress, patchLiveEvents } from "./views/live.js";
 import { renderOverview, patchOverviewProgress } from "./views/overview.js";
+import { renderPerf } from "./views/perf.js";
 import { renderRuns } from "./views/runs.js";
 import { renderScenarios } from "./views/scenarios.js";
 
@@ -16,6 +17,7 @@ const ROUTES = {
   scenarios: renderScenarios,
   ledger: renderLedger,
   builds: renderBuilds,
+  perf: renderPerf,
   doctor: renderDoctor,
 };
 
@@ -23,12 +25,13 @@ const ROUTES = {
 const WIDE_VIEWS = new Set(["compare"]);
 
 let activeTab = "overview";
+let viewRoot = null;
 let rerenderTimer = null;
 window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
 const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html",
-  ...["overview", "runs", "compare", "live", "scenarios", "ledger", "builds", "doctor"].map((v) => `/static/views/${v}.js`)];
+  ...["overview", "runs", "compare", "live", "scenarios", "ledger", "builds", "perf", "doctor"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {
   const tags = await Promise.all(
@@ -85,13 +88,22 @@ async function renderCurrent() {
   const main = document.getElementById("app");
   if (!main) return;
   main.classList.toggle("is-wide", WIDE_VIEWS.has(activeTab));
-  if (prevTab !== activeTab && activeTab !== "compare") {
-    main.innerHTML = `<div class="page-loading"><div class="spinner"></div></div>`;
+  // Each tab visit renders into its own wrapper (display: contents, so the layout is
+  // unchanged). A slow render of the tab you just left then finishes into a detached
+  // wrapper instead of replacing the tab you switched to.
+  if (prevTab !== activeTab || !viewRoot || !main.contains(viewRoot)) {
+    viewRoot = document.createElement("div");
+    viewRoot.className = "view-root";
+    viewRoot.dataset.tab = activeTab;
+    if (activeTab !== "compare") viewRoot.innerHTML = `<div class="page-loading"><div class="spinner"></div></div>`;
+    main.replaceChildren(viewRoot);
   }
+  const root = viewRoot;
   try {
-    await ROUTES[activeTab](main);
+    await ROUTES[activeTab](root);
   } catch (err) {
-    main.innerHTML = `
+    if (!root.isConnected) return; // a stale render failed after the user moved on
+    root.innerHTML = `
       <section class="card">
         <div class="card-head"><h2 class="card-title">Something went wrong rendering this view</h2></div>
         <pre class="code-pre">${esc(err.stack || err.message)}</pre>
