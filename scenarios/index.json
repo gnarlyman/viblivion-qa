@@ -3637,24 +3637,7 @@
     {
       "name": "s_self_shadow_bias",
       "subsystem": "Rendering & Shaders",
-      "intent": "Reproducer for Issue #31 (self-shadow depth bias pull-through / eyeliner artifact) on a Chorrol Guard at far, mid, close, and dialogue distances.",
-      "status": "confirmed",
-      "exit_frame": 2570,
-      "shot_frames": [
-        1720,
-        2020,
-        2320,
-        2490
-      ],
-      "world_anchor_frame": 750,
-      "owner_note": "Issue #31 self-shadow bias reproducer",
-      "source": "viblivion-qa",
-      "source_sha256": "d06701f904e3dfdad8a8771adbcd0d58eec2913a10041be355d4238128754dbe"
-    },
-    {
-      "name": "s_self_shadow_probe",
-      "subsystem": "Rendering & Shaders",
-      "intent": "Multi-location self-shadow probe (Indoor Chorrol Castle Guard + Outdoor morning front-lit Chorrol Guard).",
+      "intent": "Reproducer for Issue #31 (self-shadow depth bias pull-through / eyeliner artifact) on Chorrol Guard 000C536B at 550u, 280u, 145u dialogue, and 70u dialogue.",
       "status": "confirmed",
       "exit_frame": 2880,
       "shot_frames": [
@@ -3664,9 +3647,9 @@
         2780
       ],
       "world_anchor_frame": 750,
-      "owner_note": "Issue #31 self-shadow probe",
+      "owner_note": "Issue #31 self-shadow depth bias reproducer",
       "source": "viblivion-qa",
-      "source_sha256": "9034815ecbf1da8d904990648a46af120bd4897013f3c0596b43aaf4e9b79269"
+      "source_sha256": "4858093951c7cebc2f9c6d6e811d0082c465545ed4aa2b016f3897610745b8ad"
     }
   ]
 }
