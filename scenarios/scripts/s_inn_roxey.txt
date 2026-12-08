@@ -13,9 +13,12 @@
 622 mouse_button 0 up
 1076 key_down 0x29
 1080 key_up 0x29
-1112 text coc RoxeyInn
-1166 key_down 0x1C
-1170 key_up 0x1C
+1112 text tai
+1140 key_down 0x1C
+1144 key_up 0x1C
+1152 text coc RoxeyInn
+1196 key_down 0x1C
+1200 key_up 0x1C
 1212 key_down 0x29
 1216 key_up 0x29
 1608 key_down 0x29
@@ -26,7 +29,7 @@
 1726 key_down 0x29
 1730 key_up 0x29
 1882 key_down 0x11
-2122 key_up 0x11
+1912 key_up 0x11
 2142 mouse_move 150 0
 2148 mouse_move 150 0
 2154 mouse_move 150 0
