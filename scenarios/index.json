@@ -3468,6 +3468,66 @@
       "owner_note": "",
       "source": "viblivion-qa",
       "source_sha256": "d4b9d95851fb547cd977792098eee7c2b27aacf019009daa26a95e374d0db099"
+    },
+    {
+      "name": "s_g60_roxey_hearth_long_probe",
+      "subsystem": "World & Cells",
+      "intent": "G-60 probe: s_g60_roxey_hearth_probe with the W walk into the hearth held 320 frames (1882-2202) instead of 240, to test whether Retail also climbs the stones when held longer.",
+      "status": "unconfirmed",
+      "exit_frame": 2350,
+      "shot_frames": [
+        1609,
+        1883,
+        2123,
+        2203,
+        2290
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source_sha256": "24bad644f305c28222ceb6e2957a729597c0ef0895c64ac0974f950c77e51b59",
+      "source": "viblivion-qa"
+    },
+    {
+      "name": "s_g60_roxey_hearth_phase1_probe",
+      "subsystem": "World & Cells",
+      "intent": "G-60 probe: s_g60_roxey_hearth_probe with every input from the W walk on shifted by +1 frame(s), to test whether the 16/17 ms frame-delta phase changes when the player breaks out of the hearth corner.",
+      "status": "unconfirmed",
+      "exit_frame": 2479,
+      "shot_frames": [
+        1609,
+        1883,
+        2003,
+        2124,
+        2192,
+        2312,
+        2380,
+        2440
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source_sha256": "d759048baff65783ac46c024bf7d6cf881cfe0910695c821753cbd83458c30ab",
+      "source": "viblivion-qa"
+    },
+    {
+      "name": "s_g60_roxey_hearth_phase2_probe",
+      "subsystem": "World & Cells",
+      "intent": "G-60 probe: s_g60_roxey_hearth_probe with every input from the W walk on shifted by +2 frame(s), to test whether the 16/17 ms frame-delta phase changes when the player breaks out of the hearth corner.",
+      "status": "unconfirmed",
+      "exit_frame": 2480,
+      "shot_frames": [
+        1609,
+        1883,
+        2003,
+        2125,
+        2193,
+        2313,
+        2381,
+        2441
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source_sha256": "2a2066bbd2d1761836d51b74f8f4d0768f4078c1f6e1f6698176174325ee8e8d",
+      "source": "viblivion-qa"
     }
   ]
 }
