@@ -2709,6 +2709,48 @@ def test_compare_builds_cli_validation_and_no_run_classification(
     assert same_obs_cnt == 0
 
 
+def test_compare_builds_compares_its_runs_against_retail_and_flags_borrowed_scores(tmp_path: Path) -> None:
+    """H-52: runs used by compare-builds get their own Retail comparison; borrowed scores are flagged."""
+    import vibqa.cli as cli_mod
+
+    cfg, db, v_build, _ = _make_minimal_vib_env(tmp_path)
+    ret_b = db.create_build(engine_kind="retail", label="retail")
+    fp = compute_retail_oracle_fingerprint(
+        cfg.sandbox_config_dir, width=640, height=480, ffdup=0, state_every=1,
+        ini_overrides=None, weather_sync=False,
+    )
+    stale = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name="s_walk")
+    db.finish_run(stale, status="ok", summary={"oracle_fingerprint": {"other": 1}})
+    golden = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name="s_walk")
+    db.finish_run(
+        golden,
+        status="ok",
+        summary={"oracle_fingerprint": fp, "capture_inputs": capture_inputs_fingerprint(cfg, "s_walk")},
+    )
+    newer_stale = db.create_run(build_id=ret_b, engine_kind="retail", scenario_name="s_walk")
+    db.finish_run(newer_stale, status="ok", summary={"oracle_fingerprint": {"other": 2}})
+
+    def vib(status: str = "ok") -> int:
+        rid = db.create_run(build_id=v_build, engine_kind="viblivion", scenario_name="s_walk")
+        db.finish_run(rid, status=status, summary={"harness_mode": "shim"})
+        return rid
+
+    old_run, new_run, failed_run = vib(), vib(), vib("failed")
+    db.upsert_comparison_summary(
+        baseline_run_id=golden, candidate_run_id=old_run, scenario_name="s_walk",
+        scorecard={"headline_pct": 50.0},
+    )
+    pairs = [("s_walk", db.get_run(r)) for r in (old_run, new_run, failed_run, new_run)]
+    # Only the uncompared ok run is queued, once, against the matching golden (not the newer stale capture).
+    assert cli_mod.retail_comparisons_needed(db, cfg, pairs, fp) == [(golden, new_run)]
+    # No matching golden: nothing to compare.
+    assert cli_mod.retail_comparisons_needed(db, cfg, pairs, {"no": "match"}) == []
+
+    assert cli_mod._from_other_run({"candidate_run_id": old_run}, new_run) is True
+    assert cli_mod._from_other_run({"candidate_run_id": new_run}, new_run) is False
+    assert cli_mod._from_other_run(None, new_run) is False
+
+
 def test_compare_builds_parallel_missing_runs_and_rerun(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:

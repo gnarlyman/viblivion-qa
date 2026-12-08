@@ -194,6 +194,61 @@ def _retail_oracle_matches(
     )
 
 
+def retail_comparisons_needed(
+    db: Database,
+    cfg: AppConfig,
+    scenario_runs: list[tuple[str, dict[str, object]]],
+    expected_fp: dict[str, object],
+) -> list[tuple[int, int]]:
+    """(golden Retail run, viblivion run) pairs to compare: ok runs with no stored Retail comparison.
+
+    The golden is the newest ok Retail capture of the scenario whose oracle fingerprint and
+    inputs match (the rule sweeps use). Runs with no such golden are left out.
+    """
+    with db.connect() as conn:
+        compared = {
+            int(r[0])
+            for r in conn.execute(
+                "SELECT cs.candidate_run_id FROM comparison_summaries cs "
+                "JOIN runs base ON base.id = cs.baseline_run_id WHERE base.engine_kind = 'retail'"
+            )
+        }
+    goldens: dict[str, int | None] = {}
+    jobs: list[tuple[int, int]] = []
+    seen: set[int] = set()
+    for sc_name, run in scenario_runs:
+        run_id = run.get("id")
+        if run_id is None or run.get("status") != "ok":
+            continue
+        rid = int(run_id)  # type: ignore[arg-type]
+        if rid in compared or rid in seen:
+            continue
+        if sc_name not in goldens:
+            golden = next(
+                (
+                    r
+                    for r in db.list_runs(scenario_name=sc_name, engine_kind="retail", limit=50)
+                    if _retail_oracle_matches(r, expected_fp, cfg=cfg)
+                ),
+                None,
+            )
+            goldens[sc_name] = int(golden["id"]) if golden is not None else None
+        golden_id = goldens[sc_name]
+        if golden_id is None:
+            continue
+        seen.add(rid)
+        jobs.append((golden_id, rid))
+    return jobs
+
+
+def _from_other_run(retail_summary: dict[str, object] | None, run_id: int | None) -> bool:
+    """True when a "vs Retail" summary belongs to a different viblivion run than run_id."""
+    if retail_summary is None or run_id is None:
+        return False
+    cand = retail_summary.get("candidate_run_id")
+    return cand is not None and int(cand) != int(run_id)  # type: ignore[arg-type]
+
+
 def _find_resumable_comparison(
     db: Database,
     scenario_name: str,
@@ -629,6 +684,51 @@ def _compare_builds_impl(
             for fut in concurrent.futures.as_completed(cmp_futs):
                 direct_reports[cmp_futs[fut]] = fut.result()[0]
 
+    # H-52: compare each run used here against a current Retail golden and store it, like a sweep.
+    # Without this, runs started by --rerun were never compared to Retail: the report's "vs Retail"
+    # columns silently showed the latest stored score of an older run of the build, and the Board
+    # listed the new runs as pending.
+    retail_fp = compute_retail_oracle_fingerprint(
+        cfg.sandbox_config_dir,
+        width=640,
+        height=480,
+        ffdup=0,
+        state_every=1,
+        ini_overrides=filter_retail_ini_overrides(ini_ov) or None,
+        weather_sync=weather_sync,
+    )
+    retail_jobs = retail_comparisons_needed(
+        db,
+        cfg,
+        [
+            (str(sc["name"]), run)
+            for sc in scenarios
+            for run in (runs_a.get(str(sc["name"])), runs_b.get(str(sc["name"])))
+            if run is not None
+        ],
+        retail_fp,
+    )
+    if retail_jobs:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as ret_pool:
+            ret_futs = {
+                ret_pool.submit(
+                    get_cached_or_compare_runs,
+                    cfg,
+                    db,
+                    golden_id,
+                    run_id,
+                    persist_observations=True,
+                    allow_weather_sync_mismatch=allow_weather_sync_mismatch,
+                ): (golden_id, run_id)
+                for golden_id, run_id in retail_jobs
+            }
+            for fut in concurrent.futures.as_completed(ret_futs):
+                try:
+                    fut.result()
+                except Exception as exc:  # report it; the scenario falls back below
+                    golden_id, run_id = ret_futs[fut]
+                    print(f"Retail comparison R#{golden_id} vs V#{run_id} failed: {exc}", file=sys.stderr)
+
     for idx, sc in enumerate(scenarios, start=1):
         sc_name = str(sc["name"])
         ra = runs_a.get(sc_name)
@@ -694,6 +794,9 @@ def _compare_builds_impl(
             "retail_a": retail_a,
             "retail_b": retail_b,
             "retail_delta": retail_delta,
+            # True when the "vs Retail" score is not this run's own (no golden to compare it with).
+            "retail_a_from_other_run": _from_other_run(retail_a, run_a_id),
+            "retail_b_from_other_run": _from_other_run(retail_b, run_b_id),
         }
         results[sc_name] = entry
         tracker.item_finished(sc_name, ok=status != "MISSING_RUNS")
