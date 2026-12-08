@@ -40,6 +40,12 @@ _RETAIL_LOAD_GAP_THRESHOLD = 180
 # H-126: earliest start of a pin moved ahead of a shot, after a `moveto`. H-124's fix types `fw`
 # 40 frames after each `player.moveto`, and its pins took on both engines.
 _POST_MOVETO_PIN_GAP_FRAMES = 40
+# H-142: a pin typed inside a Retail load is dropped there, but viblivion's load pause replays it after
+# the load, into gameplay (`fw 00038EEE 1` walks and jumps the player). The longest Retail cell load
+# measured, from a `coc`/`coe`/`cow`'s Enter to its first gameplay frame, is 121 frames (95 teleports
+# in every cached golden); cross-cell `player.moveto` loads measured 105-115. No pin after a cell
+# change opens its console earlier than this many frames after the Enter.
+_POST_CELL_LOAD_PIN_FLOOR_FRAMES = 140
 _CELL_CHANGE_CMD_RE = re.compile(
     r"^(?:coc|centeroncell|coe|centeronexterior|cow|centeronworld)\b", re.IGNORECASE
 )
@@ -53,6 +59,16 @@ def _post_teleport_load_safe_gap(teleport_cmd: str) -> int:
     if _CELL_CHANGE_CMD_RE.match(teleport_cmd.strip()):
         return _RETAIL_LOAD_GAP_THRESHOLD
     return _POST_MOVETO_PIN_GAP_FRAMES
+
+
+def _teleport_enter_frame(
+    events: list[tuple[int, int, str, str]], teleport_idx: int, block_end_idx: int
+) -> int:
+    """Frame of the Enter that runs the teleport at `teleport_idx` (its load starts there)."""
+    for k in range(teleport_idx + 1, block_end_idx):
+        if events[k][2] == "key_down" and events[k][3].lower() == "0x1c":
+            return events[k][0]
+    return events[block_end_idx - 1][0]
 
 _SET_GAMEHOUR_RE = re.compile(r"\bset\s+gamehour\b", re.IGNORECASE)
 _TELEPORT_CMD_RE = re.compile(
@@ -353,11 +369,13 @@ def _inject_weather_pins_core(
     shot_frames: Sequence[int] = (),
     legacy_short_gap: bool = False,
     shot_aware_pins: bool = True,
+    load_safe_pins: bool = True,
 ) -> tuple[str, list[dict[str, Any]], list[tuple[int, int]], list[int], int]:
     """Inject shift-safe deterministic weather/GameHour console blocks and return shift metadata.
 
-    ``legacy_short_gap`` reproduces the pre-H-57 placement, and ``shot_aware_pins=False`` the
-    pre-H-126 one; both only to tell which scenarios a rule changes.
+    ``legacy_short_gap`` reproduces the pre-H-57 placement, ``shot_aware_pins=False`` the
+    pre-H-126 one, and ``load_safe_pins=False`` the pre-H-142 one; only to tell which scenarios a
+    rule changes.
     """
     policy = resolve_weather_policy(scenario_name, script_text)
     cur_shots = [int(f) for f in shot_frames]
@@ -461,12 +479,24 @@ def _inject_weather_pins_core(
                         if legacy_short_gap and gap < _RETAIL_LOAD_GAP_THRESHOLD
                         else next_fr
                     )
+                elif load_safe_pins:
+                    # H-142: nothing after the teleport says when its load ends; 15 frames put the
+                    # pin inside a `coc` load. Any teleport can load (a cross-cell `moveto` too).
+                    pin_start = block_end_fr + _RETAIL_LOAD_GAP_THRESHOLD
                 else:
                     pin_start = block_end_fr + _POST_TELEPORT_SHORT_GAP_FRAMES
                 if first_shot is not None and first_shot < pin_start:
                     # H-126: pin before the first shot, but not inside the teleport's load; the
                     # shot then moves past the pin's ready frame (the shift starts at the shot).
                     pin_start = max(first_shot, block_end_fr + _post_teleport_load_safe_gap(arg))
+                if load_safe_pins and _CELL_CHANGE_CMD_RE.match(arg.strip()):
+                    # H-142: whatever chose it (the script's next event too), a pin after a cell
+                    # change waits out the longest Retail load.
+                    pin_start = max(
+                        pin_start,
+                        _teleport_enter_frame(events, scan_idx, block_end_idx)
+                        + _POST_CELL_LOAD_PIN_FLOOR_FRAMES,
+                    )
 
                 block_evs, close_end = _emit_console_block(pin_start, post_tp_cmds)
                 ready_frame = close_end + settle
@@ -522,7 +552,8 @@ def _inject_weather_pins_core(
 
 # 2 = H-57: post-teleport pins start at the script's next event.
 # 3 = H-126: a script `fw` after a post-teleport shot is not the teleport's pin; pins go before shots.
-WEATHER_PIN_RULE = 3
+# 4 = H-142: a post-teleport pin never starts inside the teleport's Retail load.
+WEATHER_PIN_RULE = 4
 
 
 def weather_pin_rule_for_script(
@@ -534,7 +565,7 @@ def weather_pin_rule_for_script(
 
     Retail goldens of such scenarios were captured with the old injected inputs, so their capture
     fingerprint records this rule and older goldens stop counting as current. Scripts that only
-    H-57 changed keep rule 2, so their goldens stay valid.
+    H-57 changed keep rule 2 (and only H-126, rule 3), so their goldens stay valid.
     """
     shots = [int(f) for f in shot_frames]
 
@@ -542,11 +573,14 @@ def weather_pin_rule_for_script(
         r = _inject_weather_pins_core(script_text, scenario_name=scenario_name, shot_frames=shots, **kw)
         return r[0], r[3]
 
-    rule3 = _out()
-    rule2 = _out(shot_aware_pins=False)
+    rule4 = _out()
+    rule3 = _out(load_safe_pins=False)
+    if rule4 != rule3:
+        return 4
+    rule2 = _out(shot_aware_pins=False, load_safe_pins=False)
     if rule3 != rule2:
         return 3
-    if rule2 != _out(shot_aware_pins=False, legacy_short_gap=True):
+    if rule2 != _out(shot_aware_pins=False, load_safe_pins=False, legacy_short_gap=True):
         return 2
     return None
 
@@ -556,7 +590,7 @@ def weather_pin_rule_changes_script(
     scenario_name: str | None = None,
     shot_frames: Sequence[int] = (),
 ) -> bool:
-    """True if a newer pin placement (H-57, H-126) injects this script differently from the legacy one."""
+    """True if a newer pin placement (H-57, H-126, H-142) injects this script unlike the legacy one."""
     return weather_pin_rule_for_script(script_text, scenario_name, shot_frames) is not None
 
 
