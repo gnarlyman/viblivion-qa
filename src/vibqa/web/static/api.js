@@ -929,12 +929,14 @@ function iniStatusText(p) {
 export function runSettingsHtml(ids, { builds = null, compact = false, disabledFps = false } = {}) {
   const p = parseIniOverridesText(runSettings.iniText);
   const weatherId = ids.weather || `${ids.shim}-weather`;
+  // H-120: the server's implicit default skips instrumented builds; label it the same way.
+  const defaultBuild = (builds || []).find((b) => !String(b.label || "").toUpperCase().includes("INSTRUMENTED"));
   const buildSel =
     builds && ids.build
       ? `<label class="rs-field" title="viblivion build used by launches">
            <span class="rs-label">Build</span>
            <select id="${ids.build}" class="select select-sm mono">
-             <option value="">Latest ready${builds[0] ? ` (#${builds[0].id} ${esc(builds[0].label || "")})` : ""}</option>
+             <option value="">Latest ready${defaultBuild ? ` (#${defaultBuild.id} ${esc(defaultBuild.label || "")})` : ""}</option>
              ${builds
                .map(
                  (b) =>

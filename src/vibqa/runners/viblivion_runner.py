@@ -1308,6 +1308,15 @@ def _resolve_scenario_viblivion_ini_overrides(
     return []
 
 
+def is_default_build(build: dict[str, Any]) -> bool:
+    """False for builds that must only be used when named explicitly (H-120).
+
+    Instrumented trace builds are labelled ``...-INSTRUMENTED-no-sweeps``; being the
+    newest ready build must not make them the implicit default for runs and jobs.
+    """
+    return "INSTRUMENTED" not in str(build.get("label") or "").upper()
+
+
 def _pick_viblivion_build(db: Database, build_id: int | None) -> dict[str, Any]:
     builds = db.list_builds(limit=100)
     if build_id is not None:
@@ -1316,7 +1325,7 @@ def _pick_viblivion_build(db: Database, build_id: int | None) -> dict[str, Any]:
                 return b
         raise KeyError(f"Build #{build_id} not found")
     for b in builds:
-        if b["engine_kind"] == "viblivion" and b["status"] == "ready":
+        if b["engine_kind"] == "viblivion" and b["status"] == "ready" and is_default_build(b):
             return b
     raise RuntimeError("No ready viblivion build registered. Run `vibqa fetch-release` first.")
 
