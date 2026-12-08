@@ -26,6 +26,7 @@ from vibqa.compare.orchestrator import (
     find_retail_comparison_summary,
     get_build_by_id,
     get_cached_or_compare_runs,
+    shim_variant_matches,
 )
 from vibqa.compare.pe_audit import audit_viblivion_exe
 from vibqa.compare.x64_audit import format_x64_audit_report, scan_viblivion_source
@@ -52,10 +53,13 @@ from vibqa.runners.retail_oracle import (
 from vibqa.runners.viblivion_builder import build_viblivion_pr_stack, fetch_open_pr_numbers
 from vibqa.runners.viblivion_runner import (
     DEFAULT_LOAD_PAUSE,
+    DEFAULT_RETAIL_CLOCK,
     DEFAULT_THREAD_SCHED,
     fetch_viblivion_release,
     register_viblivion_exe,
+    retail_clock_phase,
     run_viblivion_scenario,
+    shim_dll_match_sha,
 )
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
@@ -135,7 +139,7 @@ def init_workspace(cfg: AppConfig, *, config_arg: str | None = None, skip_dlls: 
 
     if not skip_dlls and os.name == "nt":
         need_standins = any(not (cfg.standins_dir / d).is_file() for d in REQUIRED_STANDINS)
-        need_shim = not cfg.shim_dll.is_file()
+        need_shim = not cfg.default_shim_dll.is_file()
         if (need_standins or need_shim) and detect_vs2022().get("found"):
             standins_helper = cfg.repo_root / "tools" / "retail_standins" / "build_standins.py"
             if need_standins and standins_helper.is_file():
@@ -143,7 +147,7 @@ def init_workspace(cfg: AppConfig, *, config_arg: str | None = None, skip_dlls: 
                     print(f"Built 32-bit Retail stand-in DLLs in {cfg.standins_dir}")
             if need_shim and (cfg.repo_root / "tools" / "vib_shim" / "build_shim.py").is_file():
                 if build_sdl2_shim_cmd(cfg, quiet=True) == 0:
-                    print(f"Built 64-bit SDL2 proxy shim at {cfg.shim_dll}")
+                    print(f"Built 64-bit SDL2 proxy shim at {cfg.default_shim_dll}")
 
     db = Database(cfg.db_path)
     db.init_schema()
@@ -273,6 +277,8 @@ def _find_resumable_comparison(
     guard_heap: int = 0,
     gpu_profile: str = "default",
     thread_sched: bool = DEFAULT_THREAD_SCHED,
+    retail_clock: bool = DEFAULT_RETAIL_CLOCK,
+    shim_dll_sha: str = "",
 ) -> dict[str, object] | None:
     if refresh_retail:
         return None
@@ -318,6 +324,14 @@ def _find_resumable_comparison(
             continue
         if str(cs.get("gpu_profile") or "default").lower() != str(gpu_profile or "default").lower():
             continue
+        if not shim_variant_matches(
+            cs,
+            harness_mode=harness_mode,
+            retail_clock=retail_clock,
+            shim_dll_sha=shim_dll_sha,
+            retail_clock_phase=retail_clock_phase(),
+        ):
+            continue
         if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
             continue
         return {
@@ -350,6 +364,8 @@ def _find_matching_vib_run(
     gpu_profile: str = "default",
     include_failed: bool = False,
     thread_sched: bool = DEFAULT_THREAD_SCHED,
+    retail_clock: bool = DEFAULT_RETAIL_CLOCK,
+    shim_dll_sha: str = "",
 ) -> dict[str, object] | None:
     return find_matching_vib_run(
         db,
@@ -366,6 +382,8 @@ def _find_matching_vib_run(
         gpu_profile=gpu_profile,
         include_failed=include_failed,
         thread_sched=thread_sched,
+        retail_clock=retail_clock,
+        shim_dll_sha=shim_dll_sha,
     )
 
 
@@ -460,6 +478,8 @@ def _compare_builds_impl(
     force_high_va = bool(args.high_va)
     load_pause = bool(getattr(args, "load_pause", False))
     thread_sched = bool(getattr(args, "thread_sched", False))
+    retail_clock = bool(getattr(args, "retail_clock", False))
+    shim_sha = shim_dll_match_sha(cfg) if mode_norm == "shim" else ""
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
     parallel = max(
@@ -506,6 +526,8 @@ def _compare_builds_impl(
                 gpu_profile=gpu_profile,
                 include_failed=bool(args.no_run),
                 thread_sched=thread_sched,
+                retail_clock=retail_clock,
+                shim_dll_sha=shim_sha,
             )
             rb = _find_matching_vib_run(
                 db,
@@ -522,6 +544,8 @@ def _compare_builds_impl(
                 gpu_profile=gpu_profile,
                 include_failed=bool(args.no_run),
                 thread_sched=thread_sched,
+                retail_clock=retail_clock,
+                shim_dll_sha=shim_sha,
             )
         runs_a[sc_name] = ra
         runs_b[sc_name] = rb
@@ -565,6 +589,9 @@ def _compare_builds_impl(
         "force_high_va": bool(force_high_va and mode_norm == "shim"),
         "load_pause": bool(load_pause and mode_norm == "shim"),
         "thread_sched": bool(thread_sched and mode_norm == "shim"),
+        "retail_clock": bool(retail_clock and mode_norm == "shim"),
+        "shim_dll": str(cfg.shim_dll) if mode_norm == "shim" else "",
+        "shim_dll_sha256": shim_sha,
         "guard_heap": guard_heap,
         "gpu_profile": gpu_profile,
         "ini_overrides": ini_ov_dict,
@@ -631,6 +658,7 @@ def _compare_builds_impl(
                     force_high_va=force_high_va,
                     load_pause=load_pause,
                     thread_sched=thread_sched,
+                    retail_clock=retail_clock,
                     guard_heap=guard_heap,
                     gpu_profile=gpu_profile,
                 )
@@ -651,6 +679,8 @@ def _compare_builds_impl(
                     gpu_profile=gpu_profile,
                     include_failed=True,
                     thread_sched=thread_sched,
+                    retail_clock=retail_clock,
+                    shim_dll_sha=shim_sha,
                 )
                 if failed_db is not None and failed_db.get("status") != "ok":
                     return sc_name, side, failed_db
@@ -976,6 +1006,8 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     force_high_va = bool(args.high_va)
     load_pause = bool(getattr(args, "load_pause", False))
     thread_sched = bool(getattr(args, "thread_sched", False))
+    retail_clock = bool(getattr(args, "retail_clock", False))
+    shim_sha = shim_dll_match_sha(cfg) if mode_norm == "shim" else ""
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
     expected_fp = compute_retail_oracle_fingerprint(
@@ -1032,6 +1064,8 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 thread_sched=thread_sched,
+                retail_clock=retail_clock,
+                shim_dll_sha=shim_sha,
             )
             if resumed is not None:
                 results[sc_name] = {"scenario": sc_name, "status": "resumed", **resumed}
@@ -1075,6 +1109,9 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         "weather_sync": weather_sync,
         "load_pause": bool(load_pause and mode_norm == "shim"),
         "thread_sched": bool(thread_sched and mode_norm == "shim"),
+        "retail_clock": bool(retail_clock and mode_norm == "shim"),
+        "shim_dll": str(cfg.shim_dll) if mode_norm == "shim" else "",
+        "shim_dll_sha256": shim_sha,
         "total_scenarios": len(scenarios),
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "results": results,
@@ -1107,6 +1144,8 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             "weather_sync": weather_sync,
             "load_pause": bool(load_pause and mode_norm == "shim"),
             "thread_sched": bool(thread_sched and mode_norm == "shim"),
+            "retail_clock": bool(retail_clock and mode_norm == "shim"),
+            "shim_dll_sha256": shim_sha,
             "parallel_retail": parallel_retail,
             "parallel_viblivion": parallel_viblivion,
             "parallel_compare": parallel_compare,
@@ -1192,6 +1231,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 force_high_va=force_high_va,
                 load_pause=load_pause,
                 thread_sched=thread_sched,
+                retail_clock=retail_clock,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 retail_run_id=base_id,
@@ -1590,6 +1630,15 @@ def main(argv: list[str] | None = None) -> int:
         help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
     )
     rv.add_argument(
+        "--retail-clock",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_RETAIL_CLOCK,
+        help=(
+            "--shim: step the game's QPC / GetTickCount in whole ms with Retail's 16, 17, 17 pattern "
+            "(H-109, VIBQA_RETAIL_CLOCK=1; needs a shim built with it, see VIBQA_SHIM_DLL; default off)"
+        ),
+    )
+    rv.add_argument(
         "--thread-sched",
         action=argparse.BooleanOptionalAction,
         default=DEFAULT_THREAD_SCHED,
@@ -1656,6 +1705,15 @@ def main(argv: list[str] | None = None) -> int:
         action=argparse.BooleanOptionalAction,
         default=DEFAULT_LOAD_PAUSE,
         help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
+    )
+    rab.add_argument(
+        "--retail-clock",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_RETAIL_CLOCK,
+        help=(
+            "--shim: step the game's QPC / GetTickCount in whole ms with Retail's 16, 17, 17 pattern "
+            "(H-109, VIBQA_RETAIL_CLOCK=1; needs a shim built with it, see VIBQA_SHIM_DLL; default off)"
+        ),
     )
     rab.add_argument(
         "--thread-sched",
@@ -1777,6 +1835,15 @@ def main(argv: list[str] | None = None) -> int:
         help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
     )
     swp.add_argument(
+        "--retail-clock",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_RETAIL_CLOCK,
+        help=(
+            "--shim: step the game's QPC / GetTickCount in whole ms with Retail's 16, 17, 17 pattern "
+            "(H-109, VIBQA_RETAIL_CLOCK=1; needs a shim built with it, see VIBQA_SHIM_DLL; default off)"
+        ),
+    )
+    swp.add_argument(
         "--thread-sched",
         action=argparse.BooleanOptionalAction,
         default=DEFAULT_THREAD_SCHED,
@@ -1854,6 +1921,15 @@ def main(argv: list[str] | None = None) -> int:
         action=argparse.BooleanOptionalAction,
         default=DEFAULT_LOAD_PAUSE,
         help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
+    )
+    cb.add_argument(
+        "--retail-clock",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_RETAIL_CLOCK,
+        help=(
+            "--shim: step the game's QPC / GetTickCount in whole ms with Retail's 16, 17, 17 pattern "
+            "(H-109, VIBQA_RETAIL_CLOCK=1; needs a shim built with it, see VIBQA_SHIM_DLL; default off)"
+        ),
     )
     cb.add_argument(
         "--thread-sched",
@@ -2154,6 +2230,7 @@ def main(argv: list[str] | None = None) -> int:
                 force_high_va=bool(args.high_va),
                 load_pause=bool(getattr(args, "load_pause", False)),
                 thread_sched=bool(getattr(args, "thread_sched", False)),
+                retail_clock=bool(getattr(args, "retail_clock", False)),
                 guard_heap=int(args.guard_heap),
                 gpu_profile=str(args.gpu_profile or "default"),
                 keep_sandbox=args.keep_sandbox,
@@ -2226,6 +2303,7 @@ def main(argv: list[str] | None = None) -> int:
                 force_high_va=force_high_va,
                 load_pause=load_pause,
                 thread_sched=bool(getattr(args, "thread_sched", False)),
+                retail_clock=bool(getattr(args, "retail_clock", False)),
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 retail_run_id=int(retail_run["id"]),

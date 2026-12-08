@@ -328,6 +328,48 @@ static LONG64 ScriptRelFrame() {
     return g_frame - g_worldAnchorFrame - g_pausedFrames;
 }
 
+// ---- H-109 Retail game clock (VIBQA_RETAIL_CLOCK=1, opt-in) ----
+// Retail's appTimer.fDelta comes from GetTickCount milliseconds of the stand-in clock (16667 us per
+// present), so it is 0.016f / 0.017f in the pattern 16, 17, 17: the tick during Retail frame F is
+// floor(16667 * (F - 1) / 1000) ms. The default shim steps QPC by exactly 1/60 s, so float timing
+// edges ("N frames vs N/60 s") fall one frame later than on Retail (G-67). With this clock the game's
+// QPC, GetTickCount(64) and SDL_GetPerformanceCounter advance by whole milliseconds, d(f) = ms(L) -
+// ms(L - 1) per frame, with L the Retail frame index (minus 1) this shim frame stands for:
+//   before the world anchor: L = f (any phase; nothing is compared there);
+//   after it: L = retail_world_frame + rel + clock_offset(rel) - 1 + phase, where rel is the script
+//   frame (ScriptRelFrame) and clock_offset the Retail frames the script mapping excluded before rel
+//   (loads, save blocks; `<rel> clock_offset <n>` script lines). During a held load rel stands still,
+//   so the clock steps a constant 16 or 17 ms per frame. QPC = base + vms * QPF / 1000.
+// HarnessTick (shots, harness console, quit) keeps the exact f/60 clock, so the runner's shot
+// encoding (_shot_fire_frame) is unchanged. VIBQA_RETAIL_CLOCK_PHASE (default 0) shifts L for tests.
+static bool      g_retailClock = false;
+static LONG64    g_rcPhase = 0;
+static LONG64    g_rcVms = 0;          // virtual ms of frame g_rcVmsFrame (main thread writes)
+static LONG64    g_rcVmsPrev = 0;      // virtual ms of frame g_rcVmsFrame - 1
+static LONG64    g_rcVmsFrame = 0;
+static LONG64    g_rcLastL = 0;
+static const int kMaxClockOffsets = 1024;
+static LONG64    g_rcOffRel[kMaxClockOffsets];
+static LONG64    g_rcOffVal[kMaxClockOffsets];
+static int       g_rcNumOffsets = 0;
+
+static LONG64 FloorDiv(LONG64 a, LONG64 b) {
+    LONG64 q = a / b;
+    if ((a % b != 0) && ((a < 0) != (b < 0)))
+        --q;
+    return q;
+}
+
+// Retail stand-in tick (ms past its 100 s base) at stand-in frame counter L.
+static LONG64 RetailMs(LONG64 L) { return FloorDiv(L * 16667LL, 1000LL); }
+
+static LONG64 RetailClockOffset(LONG64 rel) {
+    LONG64 off = 0;
+    for (int i = 0; i < g_rcNumOffsets && g_rcOffRel[i] <= rel; ++i)
+        off = g_rcOffVal[i];
+    return off;
+}
+
 // ---- Logging ----
 static CRITICAL_SECTION g_logCs;
 static HANDLE g_logFile = INVALID_HANDLE_VALUE;
@@ -599,9 +641,27 @@ static void LoadInputScript() {
                 g_loadMarkJump[g_numLoadMarks] = (strncmp(p, "jump", 4) == 0);
                 g_loadMarks[g_numLoadMarks++] = adj;
             }
+        } else if (strcmp(verb, "clock_offset") == 0) {
+            // H-109: from script frame `adj` on, Retail's frame index is ahead of the script frame by
+            // this many frames (frames the script mapping excluded). Only the Retail clock reads it.
+            if (g_rcNumOffsets < kMaxClockOffsets) {
+                g_rcOffRel[g_rcNumOffsets] = adj;
+                g_rcOffVal[g_rcNumOffsets++] = _strtoi64(p, nullptr, 10);
+            }
         }
     }
     fclose(f);
+    for (int i = 1; i < g_rcNumOffsets; ++i) {
+        LONG64 r = g_rcOffRel[i], v = g_rcOffVal[i];
+        int j = i - 1;
+        while (j >= 0 && g_rcOffRel[j] > r) {
+            g_rcOffRel[j + 1] = g_rcOffRel[j];
+            g_rcOffVal[j + 1] = g_rcOffVal[j];
+            --j;
+        }
+        g_rcOffRel[j + 1] = r;
+        g_rcOffVal[j + 1] = v;
+    }
     for (int i = 1; i < g_numLoadMarks; ++i) {
         LONG64 x = g_loadMarks[i];
         bool xj = g_loadMarkJump[i];
@@ -640,6 +700,47 @@ static LONGLONG VirtualQpcForFrame(LONG64 frame) {
 static ULONGLONG VirtualTickForFrame(LONG64 frame) {
     LONGLONG fps = g_virtualFps > 0 ? g_virtualFps : 60;
     return g_baseTick + (ULONGLONG)((frame * 1000LL) / fps);
+}
+
+// H-109: virtual milliseconds of the Retail game clock at `frame` (the current or the previous frame;
+// the main thread advances it once per present, before g_frame).
+static LONG64 RetailClockVms(LONG64 frame) {
+    if (frame == g_rcVmsFrame)
+        return g_rcVms;
+    if (frame == g_rcVmsFrame - 1)
+        return g_rcVmsPrev;
+    LONGLONG fps = g_virtualFps > 0 ? g_virtualFps : 60;
+    return (frame * 1000LL) / fps;   // not reached in practice
+}
+
+// Game-facing clock (QPC / GetTickCount): the Retail ms clock when enabled, else exact 1/fps steps.
+static LONGLONG GameQpcForFrame(LONG64 frame) {
+    if (!g_retailClock)
+        return VirtualQpcForFrame(frame);
+    LONG64 vms = RetailClockVms(frame);
+    return g_baseQpc + (vms / 1000) * g_realQpf + ((vms % 1000) * g_realQpf) / 1000;
+}
+
+static ULONGLONG GameTickForFrame(LONG64 frame) {
+    if (!g_retailClock)
+        return VirtualTickForFrame(frame);
+    return g_baseTick + (ULONGLONG)RetailClockVms(frame);
+}
+
+// Called on the main thread at each present, just before g_frame advances to `next`.
+static void AdvanceRetailClock(LONG64 next) {
+    if (!g_retailClock)
+        return;
+    LONG64 L = next;
+    if (g_worldAnchored && g_fileTimeWorldFrame >= 0) {
+        LONG64 rel = next - g_worldAnchorFrame - g_pausedFrames;
+        L = g_fileTimeWorldFrame + rel + RetailClockOffset(rel) - 1 + g_rcPhase;
+    }
+    LONG64 d = RetailMs(L) - RetailMs(L - 1);
+    g_rcVmsPrev = g_rcVms;
+    g_rcVms += d;
+    g_rcVmsFrame = next;
+    g_rcLastL = L;
 }
 
 // ---- H-69: deterministic baton scheduling of the game's worker threads (VIBQA_THREAD_MODE=sched) ----
@@ -1136,7 +1237,7 @@ static LONGLONG SchedWorkerQpc() {
     } else {
         ++g_wSameFrameQpcCalls;
     }
-    LONGLONG val = VirtualQpcForFrame(f);
+    LONGLONG val = GameQpcForFrame(f);
     if (g_wSameFrameQpcCalls > 64)
         val += (LONGLONG)(g_wSameFrameQpcCalls - 64) * (g_realQpf / 10000LL);
     return val;
@@ -1150,7 +1251,7 @@ static ULONGLONG SchedWorkerTick() {
     } else {
         ++g_wSameFrameTickCalls;
     }
-    ULONGLONG ms = VirtualTickForFrame(f);
+    ULONGLONG ms = GameTickForFrame(f);
     if (g_wSameFrameTickCalls > 64)
         ms += (ULONGLONG)(g_wSameFrameTickCalls - 64);
     return ms;
@@ -1176,14 +1277,18 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
         ++g_sameFrameQpcCalls;
     }
     LONG64 clockFrame = f;
-    if (g_loadPause && g_harnessTickLo) {
+    bool harness = false;
+    if ((g_loadPause || g_retailClock) && g_harnessTickLo) {
         uintptr_t ret = (uintptr_t)_ReturnAddress();
         if (ret >= g_harnessTickLo && ret < g_harnessTickHi) {
-            clockFrame = f - g_pausedFrames;
+            if (g_loadPause)
+                clockFrame = f - g_pausedFrames;
+            harness = true;
             ++g_harnessQpcCalls;
         }
     }
-    LONGLONG val = VirtualQpcForFrame(clockFrame);
+    // HarnessTick stays on the exact 1/fps clock; the game reads the Retail ms clock if enabled (H-109).
+    LONGLONG val = harness ? VirtualQpcForFrame(clockFrame) : GameQpcForFrame(clockFrame);
     // Spin-wait safety valve: only advance intra-frame time if a loop polls QPC > 64 times in one frame.
     if (g_sameFrameQpcCalls > 64) {
         val += (LONGLONG)(g_sameFrameQpcCalls - 64) * (g_realQpf / 10000LL);
@@ -1215,7 +1320,7 @@ static DWORD WINAPI HkGetTickCount(void) {
     } else {
         ++g_sameFrameTickCalls;
     }
-    ULONGLONG ms = VirtualTickForFrame(f);
+    ULONGLONG ms = GameTickForFrame(f);
     if (g_sameFrameTickCalls > 64) {
         ms += (ULONGLONG)(g_sameFrameTickCalls - 64);
     }
@@ -1229,7 +1334,7 @@ static ULONGLONG WINAPI HkGetTickCount64(void) {
         return g_realGetTickCount64();
     }
     LONG64 f = g_frame;
-    ULONGLONG ms = VirtualTickForFrame(f);
+    ULONGLONG ms = GameTickForFrame(f);
     return ms;
 }
 
@@ -2575,6 +2680,7 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
                     (long long)g_quitDeliveredFrame, g_postQuitPresents);
         }
         SchedOnPresent();
+        AdvanceRetailClock(g_frame + 1);
         LONG64 nextFrame = InterlockedIncrement64(&g_frame);
         if (g_worldAnchored && g_exitFrame >= 0 && !g_exitSent) {
             LONG64 rel = nextFrame - g_worldAnchorFrame - g_pausedFrames;
@@ -2830,7 +2936,7 @@ Uint64 Shim_SDL_GetPerformanceCounter(void) {
     if (g_enabled && IsSchedWorkerThread())
         return (Uint64)SchedWorkerQpc();
     if (g_enabled && GetCurrentThreadId() == g_mainTid) {
-        return (Uint64)VirtualQpcForFrame(g_frame);
+        return (Uint64)GameQpcForFrame(g_frame);
     }
     return g_realSdlGetPerfCounter ? g_realSdlGetPerfCounter() : 0;
 }
@@ -3151,6 +3257,24 @@ static void InitShim() {
                 (int)g_loadPause, (long long)g_loadPauseCap,
                 (unsigned long long)g_harnessTickLo, (unsigned long long)g_harnessTickHi);
     }
+
+    char rcBuf[16] = {};
+    if (GetEnvironmentVariableA("VIBQA_RETAIL_CLOCK", rcBuf, sizeof(rcBuf)) > 0 && strcmp(rcBuf, "1") == 0) {
+        char phBuf[32] = {};
+        if (GetEnvironmentVariableA("VIBQA_RETAIL_CLOCK_PHASE", phBuf, sizeof(phBuf)) > 0)
+            g_rcPhase = _strtoi64(phBuf, nullptr, 10);
+        if (!g_harnessTickLo && g_rvaHarnessTick && g_harnessTickSize) {
+            uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+            g_harnessTickLo = exeBase + (uintptr_t)g_rvaHarnessTick;
+            g_harnessTickHi = g_harnessTickLo + (uintptr_t)g_harnessTickSize;
+        }
+        // Without HarnessTick's range the shots and harness commands would move to the ms clock and
+        // the runner's shot encoding would no longer hold, so the Retail clock needs it too.
+        g_retailClock = g_harnessTickLo != 0 && g_fileTimeWorldFrame >= 0;
+        ShimLog("retail_clock: enabled=%d phase=%lld world_frame=%lld offsets=%d harness_tick=0x%llX..0x%llX",
+                (int)g_retailClock, (long long)g_rcPhase, (long long)g_fileTimeWorldFrame, g_rcNumOffsets,
+                (unsigned long long)g_harnessTickLo, (unsigned long long)g_harnessTickHi);
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
@@ -3167,6 +3291,10 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
                 ShimLog("exit: load_pause paused_frames=%lld spans=%lld marks=%d snapped=%lld skipped=%lld jump_loads=%lld harness_qpc_calls=%lld",
                         (long long)g_pausedFrames, (long long)g_lpPauseSpans, g_numLoadMarks,
                         (long long)g_loadMarkSnaps, (long long)g_lpSkippedLoads, (long long)g_lpJumpLoads,
+                        (long long)g_harnessQpcCalls);
+            if (g_retailClock)
+                ShimLog("exit: retail_clock vms=%lld frame=%lld last_L=%lld offsets=%d harness_qpc_calls=%lld",
+                        (long long)g_rcVms, (long long)g_rcVmsFrame, (long long)g_rcLastL, g_rcNumOffsets,
                         (long long)g_harnessQpcCalls);
             if (g_schedRequested)
                 ShimLog("exit: thread_sched enabled=%d free_run=%d workers=%ld handoffs=%lld present_rounds=%lld "

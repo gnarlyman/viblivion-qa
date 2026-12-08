@@ -1306,6 +1306,35 @@ def get_build_by_id(db: Database, build_id: int) -> dict[str, Any] | None:
     }
 
 
+def shim_variant_matches(
+    summary: dict[str, Any],
+    *,
+    harness_mode: str | None,
+    retail_clock: bool | None = False,
+    shim_dll_sha: str | None = "",
+    retail_clock_phase: int | None = 0,
+) -> bool:
+    """H-109: does a viblivion run's shim DLL and game clock match the requested ones?
+
+    `shim_dll_sha` is "" for the default DLL (`tools/vib_shim/out`), else the sha256 of the custom DLL
+    (`VIBQA_SHIM_DLL`); runs without the fields used the default DLL and the exact 1/60 s clock.
+    `None` ignores the setting.
+    """
+    eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
+    if eff_mode != "shim":
+        return True
+    if retail_clock is not None and bool(summary.get("retail_clock", False)) != bool(retail_clock):
+        return False
+    if retail_clock and retail_clock_phase is not None:
+        if int(summary.get("retail_clock_phase") or 0) != int(retail_clock_phase):
+            return False
+    if shim_dll_sha is not None:
+        run_sha = str(summary.get("shim_dll_sha256") or "") if summary.get("shim_dll_custom") else ""
+        if run_sha.lower() != str(shim_dll_sha).lower():
+            return False
+    return True
+
+
 def _vib_run_matches_config(
     summary: dict[str, Any],
     *,
@@ -1319,7 +1348,13 @@ def _vib_run_matches_config(
     guard_heap: int | None = 0,
     gpu_profile: str | None = "default",
     thread_sched: bool | None = None,
+    retail_clock: bool | None = False,
+    shim_dll_sha: str | None = "",
 ) -> bool:
+    if not shim_variant_matches(
+        summary, harness_mode=harness_mode, retail_clock=retail_clock, shim_dll_sha=shim_dll_sha
+    ):
+        return False
     if harness_mode is not None:
         if str(summary.get("harness_mode") or "tier0") != harness_mode:
             return False
@@ -1370,6 +1405,8 @@ def find_matching_vib_run(
     gpu_profile: str | None = "default",
     include_failed: bool = False,
     thread_sched: bool | None = None,
+    retail_clock: bool | None = False,
+    shim_dll_sha: str | None = "",
 ) -> dict[str, Any] | None:
     """Find newest matching viblivion run for (build_id, scenario_name, config), preferring ok runs."""
     with db.connect() as conn:
@@ -1400,6 +1437,8 @@ def find_matching_vib_run(
             guard_heap=guard_heap,
             gpu_profile=gpu_profile,
             thread_sched=thread_sched,
+            retail_clock=retail_clock,
+            shim_dll_sha=shim_dll_sha,
         ):
             continue
         if status == "ok":

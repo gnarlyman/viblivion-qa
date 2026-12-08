@@ -480,6 +480,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 guard_heap=None,
                 gpu_profile=None,
                 include_failed=True,
+                retail_clock=None,
+                shim_dll_sha=None,
             )
             run_a: dict[str, Any] | None = None
             if run_b is not None:
@@ -500,6 +502,10 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     guard_heap=int(rb_sum.get("guard_heap") or 0),
                     gpu_profile=str(rb_sum.get("gpu_profile") or "default"),
                     include_failed=True,
+                    retail_clock=bool(rb_sum.get("retail_clock", False)),
+                    shim_dll_sha=(
+                        str(rb_sum.get("shim_dll_sha256") or "") if rb_sum.get("shim_dll_custom") else ""
+                    ),
                 )
                 if run_a is None:
                     run_a = find_matching_vib_run(
@@ -516,6 +522,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
                         guard_heap=None,
                         gpu_profile=None,
                         include_failed=True,
+                        retail_clock=None,
+                        shim_dll_sha=None,
                     )
             if run_a is None:
                 run_a = find_matching_vib_run(
@@ -532,6 +540,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     guard_heap=None,
                     gpu_profile=None,
                     include_failed=True,
+                    retail_clock=None,
+                    shim_dll_sha=None,
                 )
 
             run_a_id = int(run_a["id"]) if run_a is not None else None

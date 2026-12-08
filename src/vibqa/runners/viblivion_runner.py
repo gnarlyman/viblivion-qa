@@ -594,8 +594,12 @@ def extract_shim_script_from_retail_script(
     scenario_name: str | None = None,
     emit_shim_face: bool = False,
     load_pause: bool = False,
+    retail_clock: bool = False,
 ) -> str:
     """Extract post-world raw gameplay & console input from a Retail script, mapped to 0-based shim frames.
+
+    `retail_clock=True` (H-109) adds `<frame> clock_offset <n>` lines: the Retail frames the mapping
+    excluded before that script frame, so the shim's Retail clock follows Retail's frame phase.
 
     Excludes pre-world main-menu clicks (handled by sHarnessLoadSave), harness-only
     `face` meta-commands (handled by `Heading` in `sHarnessConsole` unless
@@ -660,8 +664,16 @@ def extract_shim_script_from_retail_script(
         rel_fr = base_fr if fps_val == 60 else int(round(base_fr * fps_val / 60.0))
         out_events.append((rel_fr, idx, f"{rel_fr} {op} {arg}".rstrip()))
 
-    if load_marks:
-        # Stable by frame; load_mark lines (order -1) precede inputs on the same frame.
+    clock_steps = (
+        retail_clock_offsets(retail_state_samples, shim_at, shim_ws)
+        if (retail_clock and fps_val == 60)
+        else []
+    )
+    for rel, off in clock_steps:
+        out_events.append((rel, -2, f"{rel} clock_offset {off}"))
+
+    if load_marks or clock_steps:
+        # Stable by frame; clock_offset (-2) and load_mark (-1) lines precede inputs on the same frame.
         out_events.sort(key=lambda e: (e[0], e[1]))
     out_lines = ["# Auto-generated 0-based in-world shim input script"]
     out_lines.extend(line for _f, _o, line in out_events)
@@ -1339,6 +1351,78 @@ LOAD_PAUSE_CAP_FRAMES = 120
 DEFAULT_LOAD_PAUSE = True
 # Function symbols whose byte size is also passed to the shim (as "<key>_size").
 _PDB_SIZED_SYMBOLS = frozenset({"harness_tick"})
+# H-109 Retail game clock (VIBQA_RETAIL_CLOCK=1): the game's QPC / GetTickCount step in whole ms like
+# Retail's stand-in clock, while HarnessTick keeps the exact 1/60 s clock; it needs HarnessTick's range.
+_RETAIL_CLOCK_SYMBOLS = ("harness_tick", "harness_tick_size")
+# Default for `--retail-clock` (off until validated by repeated runs).
+DEFAULT_RETAIL_CLOCK = False
+
+
+RETAIL_CLOCK_PHASE_ENV = "VIBQA_RETAIL_CLOCK_PHASE"
+
+
+def retail_clock_phase() -> int:
+    """H-109 experiments: Retail-clock frame phase from `VIBQA_RETAIL_CLOCK_PHASE` (default 0)."""
+    try:
+        return int(os.environ.get(RETAIL_CLOCK_PHASE_ENV, "0").strip() or 0)
+    except ValueError:
+        return 0
+
+
+def shim_dll_identity(cfg: AppConfig) -> dict[str, Any]:
+    """The shim DLL a --shim run uses (H-109): path, sha256, and whether it is not the default DLL."""
+    path = cfg.shim_dll
+    sha = ""
+    if path.is_file():
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    return {"shim_dll": str(path), "shim_dll_sha256": sha, "shim_dll_custom": bool(cfg.shim_dll_is_custom)}
+
+
+def shim_log_retail_clock_enabled(shim_log: Path) -> bool | None:
+    """H-109: the shim's `retail_clock: enabled=<0|1>` init line, or None if it never logged one."""
+    try:
+        text = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = re.search(r"retail_clock: enabled=(\d)", text)
+    return None if m is None else m.group(1) == "1"
+
+
+def shim_dll_match_sha(cfg: AppConfig) -> str:
+    """Run-reuse key for the shim DLL: "" for the default DLL, else the custom DLL's sha256."""
+    ident = shim_dll_identity(cfg)
+    return str(ident["shim_dll_sha256"]) if ident["shim_dll_custom"] else ""
+
+
+def retail_clock_offsets(
+    retail_state_samples: list[StateSample] | None,
+    shim_at: Callable[[int], int] | None,
+    world_start: int | None,
+) -> list[tuple[int, int]]:
+    """H-109: (script frame, Retail frames excluded before it) steps for the shim's Retail clock.
+
+    The shim script numbers frames with Retail's loads and save blocks taken out (build_shim_frame_lookup),
+    so Retail's frame for script frame `rel` is `world_start + rel + offset(rel)`. Each gameplay frame
+    after an excluded span gets the full offset (the largest one mapped to its script frame).
+    """
+    if not retail_state_samples or shim_at is None or world_start is None:
+        return []
+    best: dict[int, int] = {}
+    for fr in sorted({s.frame for s in retail_state_samples}):
+        if fr <= world_start:
+            continue
+        rel = int(shim_at(fr))
+        off = fr - world_start - rel
+        if off > best.get(rel, -1):
+            best[rel] = off
+    steps: list[tuple[int, int]] = []
+    cur = 0
+    for rel in sorted(best):
+        off = best[rel]
+        if off > cur:
+            steps.append((rel, off))
+            cur = off
+    return steps
 
 
 def _resolve_pdb_rvas_for_exe(exe_path: Path) -> dict[str, int]:
@@ -1520,8 +1604,13 @@ def run_viblivion_scenario(
     cancel_check: Callable[[], bool] | None = None,
     load_pause: bool = DEFAULT_LOAD_PAUSE,
     thread_sched: bool = DEFAULT_THREAD_SCHED,
+    retail_clock: bool = DEFAULT_RETAIL_CLOCK,
 ) -> dict[str, Any]:
     """Run a confirmed scenario on 64-bit viblivion using Tier-0 or Tier-2 SDL2 shim hooks.
+
+    `retail_clock=True` (shim only, H-109) sets VIBQA_RETAIL_CLOCK=1: the game's QPC / GetTickCount
+    step in whole milliseconds with Retail's 16, 17, 17 pattern; HarnessTick keeps exact 1/60 s steps.
+    The shim DLL is `cfg.shim_dll` (`VIBQA_SHIM_DLL` selects another one); the summary records its sha.
 
     `load_pause=True` (shim only, H-23/H-31) pauses the scripted-input and harness clock
     during cell-changing loads; it needs the PDB symbols listed in `_LOAD_PAUSE_SYMBOLS`.
@@ -1689,6 +1778,16 @@ def run_viblivion_scenario(
                 f"not resolved next to {exe_src}",
                 flush=True,
             )
+        use_retail_clock = bool(
+            is_shim and retail_clock and all(k in pdb_rvas for k in _RETAIL_CLOCK_SYMBOLS)
+        )
+        if is_shim and retail_clock and not use_retail_clock:
+            print(
+                f"[retail_clock] inactive for {scenario_name}: PDB symbols {list(_RETAIL_CLOCK_SYMBOLS)} "
+                f"not resolved next to {exe_src}",
+                flush=True,
+            )
+        shim_ident = shim_dll_identity(cfg) if is_shim else {}
         shots_encoding: dict[str, Any] = {}
         overrides, shot_map = build_tier0_harness_overrides(
             scenario_eff,
@@ -1740,6 +1839,7 @@ def run_viblivion_scenario(
             "VIBQA_PDB_RVAS",
             "VIBQA_THREAD_",
             "VIBQA_HARNESS_SHOTS",
+            "VIBQA_RETAIL_CLOCK",
             "TES4_GUARD_HEAP",
             "TES4_ALLOW_MULTI",
         )
@@ -1771,6 +1871,7 @@ def run_viblivion_scenario(
                     scenario_name=scenario_name,
                     emit_shim_face=use_shim_face,
                     load_pause=use_load_pause,
+                    retail_clock=use_retail_clock,
                 )
             else:
                 shim_script_txt = "# empty shim input script\n"
@@ -1798,6 +1899,10 @@ def run_viblivion_scenario(
                 env["VIBQA_LOAD_PAUSE_CAP"] = str(LOAD_PAUSE_CAP_FRAMES)
             if use_thread_sched:
                 env["VIBQA_THREAD_MODE"] = "sched"
+            if use_retail_clock:
+                env["VIBQA_RETAIL_CLOCK"] = "1"
+                if retail_clock_phase():
+                    env[RETAIL_CLOCK_PHASE_ENV] = str(retail_clock_phase())
             full_shots = str(shots_encoding.get("shim_full_list") or "")
             if pdb_rvas:
                 # H-87: the sHarnessShots RVA goes to the shim only with a full list to apply.
@@ -2085,6 +2190,16 @@ def run_viblivion_scenario(
             "thread_sched_free_run": (
                 shim_log_thread_sched_free_run(sandbox_dir / "shim.log") if use_thread_sched else None
             ),
+            # H-109: requested Retail ms game clock (run-config identity) and whether it ran.
+            "retail_clock": bool(retail_clock and is_shim),
+            "retail_clock_active": use_retail_clock,
+            "retail_clock_phase": retail_clock_phase() if use_retail_clock else 0,
+            # What the shim reported (None: no `retail_clock:` line, e.g. a DLL without H-109).
+            "retail_clock_shim_enabled": (
+                shim_log_retail_clock_enabled(sandbox_dir / "shim.log") if use_retail_clock else None
+            ),
+            # Which shim DLL ran (path, sha256, not the default DLL); runs are reused by this sha.
+            **shim_ident,
             "guard_heap": int(guard_heap),
             "gpu_profile": gpu_profile_norm,
             "ini_overrides": ini_overrides_dict(user_overrides),
