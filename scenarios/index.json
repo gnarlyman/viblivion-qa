@@ -195,7 +195,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "57134c93b41bd1adcb8a318e27b461b2b25d2130a53c1f2adb955a2694c9255e"
+      "source_sha256": "87beeead554611039990af0b4b121896b3462de10ed320afecc6f26c975c710b"
     },
     {
       "name": "s_combat_formulas_deterministic",
@@ -646,7 +646,7 @@
     {
       "name": "s_guard_arrest_resist",
       "subsystem": "Stealth & Crime",
-      "intent": "Guard arrest, branch RESIST: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm, player.placeatme 0002937e 1 90 0 (a Skingrad Guard 90 units in front), close the console, stand still (NO camera movement) and punch twice (frames 1215 and 1260; later clicks at 1305, 1350, 1395 skip the guard's speech, otherwise the options only appear at frame ~2000): the guard answers with an arrest dialogue (speech from frame ~1270, bounty 40, options \"Go to Jail\" / \"Resist Arrest\" from ~1415); the script then GOES THROUGH the dialogue: the cursor is homed to the bottom-left corner and moved to \"Resist Arrest\" (about x=130, y=350) and clicked at frame 1560, shots every 45 frames show what follows. Enter is pressed 3 frames per typed character + 20 after the text starts. This is the RESIST branch: the guard attacks (the player is in god mode); the JAIL branch is s_guard_arrest_jail.",
+      "intent": "Guard arrest, branch RESIST: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm, player.placeatme 0002937e 1 90 0 (a Skingrad Guard 90 units in front), close the console, stand still (NO camera movement) and punch twice (frames 1215 and 1260; later clicks at 1305, 1350, 1395 skip the guard's speech, otherwise the options only appear at frame ~2000): the guard answers with an arrest dialogue (speech from frame ~1270, bounty 40, options \"Go to Jail\" / \"Resist Arrest\" from ~1415); the script then GOES THROUGH the dialogue: the cursor is homed to the bottom-left corner and moved to \"Resist Arrest\" (about x=130, y=350) and clicked at frame 1560, shots every 45 frames show what follows. Enter is pressed 3 frames per typed character + 20 after the text starts. This is the RESIST branch: the guard attacks (the player is in god mode); the JAIL branch is s_guard_arrest_jail. Determinism: the dialogue closes at ~1688-1732 (fade-in); at 1745 the console opens and a global tai (no ref selected) freezes AI 13 frames into the fight, because the guard's combat moves differ between engines (G-43 RNG); later shots show the frozen hostile guard. The shot that sat on the dialogue fade-in (1710) moved to 1745.",
       "status": "confirmed",
       "exit_frame": 2100,
       "shot_frames": [
@@ -665,14 +665,14 @@
         1545,
         1590,
         1640,
-        1710,
-        1800,
+        1745,
+        1840,
         1900,
         2000
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "c75d8cc2ad93c46de2b96dbbdbee340f988312f521d39888e8ba27b06e52f680"
+      "source_sha256": "ddc9c176766b9d1d4abd6ba85a66e99bfc044b21677c20e66d568fffd3dbb777"
     },
     {
       "name": "s_havok_alchemy_traps",
@@ -1629,21 +1629,21 @@
       "subsystem": "Physics & Traps",
       "intent": "Wave 4 Traps, Hinges, Oblivion Citadel, Combat Actions & Shaders: first-person (R 0x13) with god mode; drops hinged Blades/Chainmail armor (000ca117/000738d7/000733e0 -> bhkHingeConstraint), visits OblivionMqKvatchCitadelLord (TriggerAreaFireColumn, OblivionMajickaFountain01, KvatchSigilStone), traverses TestTraps pressure plates/tripwires/rotten plank/gas/cave-in traps, battles Goblin Warlord/Black Bear/Minotaur (NiGeomMorpherController + Actor_ProcessAction power attacks & block recoil) with active ImageSpaceGlow/TargetRefractionFire/HitShader passes; ends cleanly in mode=1.",
       "status": "confirmed",
-      "exit_frame": 6721,
+      "exit_frame": 6920,
       "shot_frames": [
         800,
-        2433,
-        3082,
-        3361,
-        3503,
-        4727,
-        5883,
-        6299,
-        6661
+        2510,
+        3159,
+        3438,
+        3580,
+        4804,
+        5960,
+        6498,
+        6860
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "cbd28bf17dab97ffc0a9e2b50016c8083d32ae66a4c6530c40953e00f8e40140"
+      "source_sha256": "4cc9c895c316a5a2ea3fa88f3c4ab12117293d351c44c751e101dde8212016c6"
     },
     {
       "name": "s_weather_dawn_cloudy_overcast_audio",

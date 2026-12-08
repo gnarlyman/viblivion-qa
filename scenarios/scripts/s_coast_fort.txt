@@ -1,4 +1,4 @@
-# UNCONFIRMED candidate (coast/water): FortHomesteadExterior, replaces the hanging cell of the same theme; same script as s_forest_wilderness01 (coc, tgm, walk, turn). Intent: an exterior of this theme that loads.
+# UNCONFIRMED candidate (coast/water): FortHomesteadExterior, replaces the hanging cell of the same theme; same script as s_forest_wilderness01 (coc, tgm, walk, turn). Determinism: a global tai (no ref selected) before tdetect freezes AI, so the bandit archer near the fort does not wander; the second W walk is 67 frames (not 120), so the player stops on the grass before the ledge at the tower base (with a 120-frame walk he ends pressed against the tower on the ledge edge, and builds with PR #47 slide off it after the turn). Intent: an exterior of this theme that loads.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -19,6 +19,9 @@
 994 text player.ResetHealth
 1045 key_down 0x1C
 1049 key_up 0x1C
+1060 text tai
+1075 key_down 0x1C
+1078 key_up 0x1C
 1112 text tdetect
 1150 key_down 0x1C
 1153 key_up 0x1C
@@ -40,7 +43,7 @@
 2456 mouse_move 150 0
 2462 mouse_move 150 0
 2498 key_down 0x11
-2618 key_up 0x11
+2565 key_up 0x11
 2638 mouse_move -300 0
 2644 mouse_move -300 0
 2650 mouse_move -300 0
