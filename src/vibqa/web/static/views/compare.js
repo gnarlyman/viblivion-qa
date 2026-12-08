@@ -351,10 +351,15 @@ function buildLabelOf(builds, id) {
   return b ? b.label || b.git_ref || `build ${id}` : `build ${id}`;
 }
 
-/** A viblivion-vs-viblivion pair (e.g. build A vs build B) as a workspace item; null unless both runs are viblivion of one scenario. */
+/**
+ * A pair not in the comparison list as a workspace item: viblivion vs viblivion (build A vs build B),
+ * or Retail vs viblivion not compared yet (its report is computed on open). Null for any other pair.
+ */
 async function buildPairItem(baseId, candId) {
   const [a, b, builds] = await Promise.all([apiGet(`/api/runs/${baseId}`), apiGet(`/api/runs/${candId}`), buildsById()]);
-  if (a.engine_kind !== "viblivion" || b.engine_kind !== "viblivion" || a.scenario_name !== b.scenario_name) return null;
+  if (b.engine_kind !== "viblivion" || a.scenario_name !== b.scenario_name) return null;
+  if (a.engine_kind !== "viblivion" && a.engine_kind !== "retail") return null;
+  const isBuildPair = a.engine_kind === "viblivion";
   const side = (r) => ({
     ...(r.summary || {}),
     id: Number(r.id),
@@ -377,7 +382,8 @@ async function buildPairItem(baseId, candId) {
     compared_at: "",
     headline_pct: null,
     verdict_label: "",
-    is_build_pair: true,
+    is_build_pair: isBuildPair,
+    is_adhoc_pair: true, // opened by hand: live refreshes must not replace it with the scenario's latest
     is_latest_for_scenario: true,
   };
 }
@@ -450,7 +456,14 @@ function renderActiveLiveNoticeHtml(live, activeItem, grp) {
   const isQueued = live.status === "queued";
   const target = Number(live.target_exit_frame || 0);
   const pct = target > 0 ? Math.min(100, Math.round((Number(live.frames_run || 0) * 100) / target)) : 0;
-  const prevCompared = activeItem
+  const pinned = activeItem && (activeItem.is_adhoc_pair || activeItem.is_build_pair);
+  const prevCompared = pinned
+    ? `Below is the pair you opened, ${enginePair(
+        activeItem.retail_run_id,
+        activeItem.viblivion_run_id,
+        activeItem.viblivion_run?.build_label || ""
+      )}; it stays open when this run finishes.`
+    : activeItem
     ? `Frames and numbers below are from the <strong>previous comparison</strong> ${enginePair(
         activeItem.retail_run_id,
         activeItem.viblivion_run_id,
@@ -2835,7 +2848,7 @@ export function patchCompareLive(topic, payload = {}) {
       }
       const activeGrp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
       const latest = activeGrp?.latest || null;
-      if (latest && !viewState.activeItem?.is_build_pair) {
+      if (latest && !viewState.activeItem?.is_build_pair && !viewState.activeItem?.is_adhoc_pair) {
         const latestKey = cacheKey(latest.retail_run_id, latest.viblivion_run_id);
         const stillInGroup =
           !prevPairKey ||
