@@ -311,6 +311,10 @@ static LONG64 ScriptRelFrame() {
 // ---- Logging ----
 static CRITICAL_SECTION g_logCs;
 static HANDLE g_logFile = INVALID_HANDLE_VALUE;
+// VIBQA_AUDIO_LOG=1: log OpenAL source play/stop/pause and virtual-source ends (diagnostic, G-57).
+static bool g_audioLog = false;
+#define AUDLOG(fmt, ...) \
+    do { if (g_audioLog) ShimLog("AUD F%lld " fmt, (long long)g_frame, __VA_ARGS__); } while (0)
 
 static void ShimLog(const char* fmt, ...) {
     if (g_logFile == INVALID_HANDLE_VALUE)
@@ -1378,6 +1382,7 @@ static void HkAlSourcePlay(ALuint source) {
         EnterCriticalSection(&g_alCs);
         VirtualAlSource* s = FindAlSource(source, false);
         if (s && s->buffer) {
+            AUDLOG("play src=%u virt buf=%u prev=%d", source, s->buffer, s->state);
             s->state = SHIM_AL_PLAYING;
             s->sampleRem = 0;
             LeaveCriticalSection(&g_alCs);
@@ -1385,6 +1390,7 @@ static void HkAlSourcePlay(ALuint source) {
         }
         LeaveCriticalSection(&g_alCs);
     }
+    AUDLOG("play src=%u real", source);
     EnsureRealOpenAL();
     if (g_realAlSourcePlay) g_realAlSourcePlay(source);
 }
@@ -1394,6 +1400,7 @@ static void HkAlSourceStop(ALuint source) {
         EnterCriticalSection(&g_alCs);
         VirtualAlSource* s = FindAlSource(source, false);
         if (s && s->buffer) {
+            AUDLOG("stop src=%u virt buf=%u prev=%d", source, s->buffer, s->state);
             s->state = SHIM_AL_STOPPED;
             s->sampleRem = 0;
             LeaveCriticalSection(&g_alCs);
@@ -1401,6 +1408,7 @@ static void HkAlSourceStop(ALuint source) {
         }
         LeaveCriticalSection(&g_alCs);
     }
+    AUDLOG("stop src=%u real", source);
     EnsureRealOpenAL();
     if (g_realAlSourceStop) g_realAlSourceStop(source);
 }
@@ -1410,6 +1418,7 @@ static void HkAlSourcePause(ALuint source) {
         EnterCriticalSection(&g_alCs);
         VirtualAlSource* s = FindAlSource(source, false);
         if (s && s->buffer) {
+            AUDLOG("pause src=%u virt buf=%u prev=%d", source, s->buffer, s->state);
             if (s->state == SHIM_AL_PLAYING)
                 s->state = SHIM_AL_PAUSED;
             LeaveCriticalSection(&g_alCs);
@@ -1417,6 +1426,7 @@ static void HkAlSourcePause(ALuint source) {
         }
         LeaveCriticalSection(&g_alCs);
     }
+    AUDLOG("pause src=%u real", source);
     EnsureRealOpenAL();
     if (g_realAlSourcePause) g_realAlSourcePause(source);
 }
@@ -1472,6 +1482,7 @@ static void StepVirtualAudio() {
             continue;
         VirtualAlBuffer* b = FindAlBuffer(s->buffer, false);
         if (!b || !b->callback) {
+            AUDLOG("end src=%u buf=%u reason=nobuf", s->source, s->buffer);
             s->state = SHIM_AL_STOPPED;
             continue;
         }
@@ -1485,6 +1496,7 @@ static void StepVirtualAudio() {
             if (chunk == 0) break;
             ALsizei got = b->callback(b->userptr, scratch, (ALsizei)chunk);
             if (got < (ALsizei)chunk) {
+                AUDLOG("end src=%u buf=%u reason=short got=%d want=%u", s->source, s->buffer, (int)got, chunk);
                 s->state = SHIM_AL_STOPPED;
                 break;
             }
@@ -2856,6 +2868,9 @@ static void InitShim() {
     if (GetEnvironmentVariableA("VIBQA_SHIM_LOG", envLog, sizeof(envLog)) > 0 && envLog[0]) {
         strcpy_s(logPath, envLog);
     }
+    char audioLogBuf[8] = {};
+    g_audioLog = GetEnvironmentVariableA("VIBQA_AUDIO_LOG", audioLogBuf, sizeof(audioLogBuf)) > 0 &&
+                 audioLogBuf[0] && audioLogBuf[0] != '0';
     g_logFile = CreateFileA(logPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 

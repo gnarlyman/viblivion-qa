@@ -576,6 +576,9 @@ def run_retail_capture(
             env["OBLIVION_D3D_RENDER_FRAMES"] = ",".join(str(f) for f in extra_render_frames)
         if effective_thread_mode != "free":
             env["OBLIVION_THREAD_MODE"] = "sched"
+        if os.environ.get("VIBQA_RETAIL_DSOUND_LOG", "").strip() not in ("", "0"):
+            # Diagnostic opt-in: the dsound stand-in logs every buffer call with its frame.
+            env["OBLIVION_DSOUND_LOG"] = str(sandbox_dir / "dsound.log")
 
         stdout_log = sandbox_dir / "retail_stdout.log"
         t0 = time.monotonic()
@@ -681,6 +684,7 @@ def run_retail_capture(
             ("input.log", "input_log"),
             ("fh.txt", "frame_hash"),
             ("RendererInfo.txt", "renderer_info"),
+            ("dsound.log", "dsound_log"),
         )
         for log_name, kind in log_specs:
             src_log = sandbox_dir / log_name
