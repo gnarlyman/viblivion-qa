@@ -82,6 +82,8 @@ def test_capture_fingerprint_covers_checkpoints_that_change_retail_input(tmp_pat
     cfg = SimpleNamespace(scenarios_dir=sc_dir, standins_dir=tmp_path, retail_frame_ms=16)
 
     assert "save_inputs" not in ro.capture_inputs_fingerprint(cfg, "s_walk")  # plain end save
+    # Its dismiss_modal is gone, but its old goldens were captured with the clicks.
+    assert "save_inputs" in ro.capture_inputs_fingerprint(cfg, "s_quest_stages")
     tour = ro.capture_inputs_fingerprint(cfg, "s_cell_tour")["save_inputs"]
     cps["scenarios"]["s_cell_tour"][0]["frame"] += 10
     cps["scenarios"]["s_walk"] = [{"name": "qa_end", "dismiss_modal": True}]

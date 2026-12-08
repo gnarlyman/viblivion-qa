@@ -98,6 +98,11 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
     return out
 
 
+# Scenarios whose checkpoints once changed Retail input and now are the plain end save: their old
+# goldens recorded no checkpoint hash either, so the hash is always recorded to make them stale (H-61).
+_SAVE_INPUTS_ALWAYS = frozenset({"s_quest_stages"})
+
+
 def _save_checkpoint_inputs_sha(cfg: AppConfig, scenario_name: str) -> str:
     """Hash of the save checkpoints that change Retail's input, or "" for the plain end save.
 
@@ -111,7 +116,7 @@ def _save_checkpoint_inputs_sha(cfg: AppConfig, scenario_name: str) -> str:
     except (OSError, ValueError):
         return ""
     plain = len(cps) == 1 and cps[0].get("kind") == "end" and cps[0].get("frame") is None
-    if plain and not cps[0].get("dismiss_modal"):
+    if plain and not cps[0].get("dismiss_modal") and scenario_name not in _SAVE_INPUTS_ALWAYS:
         return ""
     key = [
         [str(c.get("name")), c.get("frame"), str(c.get("kind")), bool(c.get("dismiss_modal"))]
