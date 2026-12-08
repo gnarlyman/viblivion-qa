@@ -364,27 +364,27 @@
     {
       "name": "s_death_load",
       "subsystem": "Save & Load",
-      "intent": "Death and load: default Weye start (exterior, no god mode), a wolf spawned and punched, F5 quicksave, player.kill (death), F9 quickload (load after death), walk on; shots before the fight, spawn, quicksave message, death, load, and after continuing.",
+      "intent": "Death and load: Weye house start (no god mode), tai (AI frozen globally), a wolf spawned, pinned in front of the player with prid/SetPos/SetAngle and punched twice, F5 quicksave, player.kill (death), death menu load of the Quicksave (load after death), walk on, punch; shots before the fight, spawn, quicksave message, death, load menu, confirm dialog, loaded world and after continuing.",
       "status": "confirmed",
-      "exit_frame": 3006,
+      "exit_frame": 3327,
       "shot_frames": [
-        1010,
-        1254,
-        1354,
-        1415,
-        1565,
-        1766,
-        1906,
-        2106,
-        2176,
-        2226,
-        2776,
-        2886,
-        2946
+        1048,
+        1575,
+        1675,
+        1736,
+        1886,
+        2087,
+        2227,
+        2427,
+        2497,
+        2547,
+        3097,
+        3207,
+        3267
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "a571a863efdbda62c3db1a1e1653cf83e140106046fda468c3e3bb32d61481ea"
+      "source_sha256": "1644450cf6ce824229c04f4406812b7655a6ae311ac3e0673a7448f24b531631"
     },
     {
       "name": "s_dialogue_barter",
@@ -1080,9 +1080,9 @@
     {
       "name": "s_save_load_menus",
       "subsystem": "Menus & UI",
-      "intent": "Save/Load & Menus scenario: DebugText (tdt + sdt 0..19), ShowClassMenu, ShowBirthSignMenu, Pause -> SaveMenu, ToggleMenus, RunMemoryPass/PurgeCellBuffers, coc WarehouseCreatures + creature spawns + decal punches + F5 quicksave + player.kill + F9 quickload, ending in mode=1.",
+      "intent": "Save/Load & Menus scenario: DebugText (tdt + sdt 0..19), ShowClassMenu, ShowBirthSignMenu, Pause -> SaveMenu, ToggleMenus, RunMemoryPass/PurgeCellBuffers, coc WarehouseCreatures, tai, nine creatures/NPCs placed at once with the console open then enabled, pinned in front of the player, punched twice and disabled one at a time, F5 quicksave, player.kill, death menu load of the Quicksave, walk on, ending in mode=1.",
       "status": "confirmed",
-      "exit_frame": 6916,
+      "exit_frame": 10611,
       "shot_frames": [
         800,
         1038,
@@ -1091,15 +1091,15 @@
         2452,
         2914,
         2987,
-        4423,
-        5476,
-        5789,
-        6726,
-        6856
+        7291,
+        9171,
+        9484,
+        10421,
+        10551
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "2be29f17c4d2cbbd6433cd30ce81fe6cfa050d1f199fb323232e462841decb9b"
+      "source_sha256": "218980047486880bf3f7aa66fa7091ff894e4353b85357f3b6634fe94b822e13"
     },
     {
       "name": "s_script_actor_queries",

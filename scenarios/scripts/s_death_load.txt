@@ -1,17 +1,17 @@
-# Death and load: default Weye start (exterior, no god mode), a wolf spawned and punched, F5 quicksave, player.kill (death), F9 quickload (load after death), walk on; shots before the fight, spawn, quicksave message, death, load, and after continuing.
-# shot: Weye start before any command @1010
-# shot: creature 0006E912 spawned @1254
-# shot: after punches 0006E912 @1354
-# shot: F5 quicksave message @1415
-# shot: before kill, same spot @1565
-# shot: player killed (death) @1766
-# shot: death screen later @1906
-# shot: death screen much later @2106
-# shot: death load menu, cursor on Quicksave entry @2176
-# shot: confirm dialog: Are you sure you want to load @2226
-# shot: loaded world after clicking Quicksave @2776
-# shot: walked on after load @2886
-# shot: punch after load @2946
+# Death and load: default Weye start (inside a Weye house, cell 0x000313B2; no god mode). Console: player.setav endurance 100, player.ResetHealth (H-07), tai (actor AI frozen globally, typed with nothing selected so it is not a per-ref toggle, H-93). Then player.placeatme 0006E912 1 90 0 (a wolf, FF0008FD) and prid FF0008FD / SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 pin it 80 units in front of the player facing him (an AI-driven wolf attacked and shoved the player at thread/RNG-dependent times, H-84/H-94 pattern). Close the console, punch the frozen wolf twice, F5 quicksave, player.kill (death), death menu: Load -> Quicksave -> confirm (load after death), a short step forward after the load (W for 6 frames, about 18 units, which stops short of the frozen wolf; 12 frames still reached it; a longer walk ran into it and the player slid around it differently on each engine), punch; shots before the fight, spawn, quicksave message, death, load, and after continuing. Trade-off: the wolf does not fight back.
+# shot: Weye start before any command @1048
+# shot: creature 0006E912 spawned @1575
+# shot: after punches 0006E912 @1675
+# shot: F5 quicksave message @1736
+# shot: before kill, same spot @1886
+# shot: player killed (death) @2087
+# shot: death screen later @2227
+# shot: death screen much later @2427
+# shot: death load menu, cursor on Quicksave entry @2497
+# shot: confirm dialog: Are you sure you want to load @2547
+# shot: loaded world after clicking Quicksave @3097
+# shot: walked on after load @3207
+# shot: punch after load @3267
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -32,38 +32,56 @@
 864 text player.ResetHealth
 912 key_down 0x1C
 916 key_up 0x1C
-930 key_down 0x29
-934 key_up 0x29
-1010 key_down 0x29
-1014 key_up 0x29
-1036 text player.placeatme 0006E912 1 90 0
-1152 key_down 0x1C
-1156 key_up 0x1C
-1188 key_down 0x29
-1192 key_up 0x29
-1254 mouse_button 0 down
-1258 mouse_button 0 up
-1294 mouse_button 0 down
-1298 mouse_button 0 up
-1384 key_down 0x3F
-1388 key_up 0x3F
-1565 key_down 0x29
-1569 key_up 0x29
-1591 text player.kill
-1644 key_down 0x1C
-1648 key_up 0x1C
-1680 key_down 0x29
-1684 key_up 0x29
-2106 mouse_move -400 -400
-2109 mouse_move -400 -400
-2112 mouse_move -400 -400
-2136 mouse_move 170 132
-2176 mouse_button 0 down
-2180 mouse_button 0 up
-2226 mouse_move 144 106
-2256 mouse_button 0 down
-2260 mouse_button 0 up
-2776 key_down 0x11
-2866 key_up 0x11
-2886 mouse_button 0 down
-2890 mouse_button 0 up
+926 text tai
+954 key_down 0x1C
+958 key_up 0x1C
+968 key_down 0x29
+972 key_up 0x29
+1048 key_down 0x29
+1052 key_up 0x29
+1074 text player.placeatme 0006E912 1 90 0
+1190 key_down 0x1C
+1194 key_up 0x1C
+1204 text prid FF0008FD
+1246 key_down 0x1C
+1250 key_up 0x1C
+1260 text SetPos X -5.5
+1302 key_down 0x1C
+1306 key_up 0x1C
+1316 text SetPos Y -67
+1355 key_down 0x1C
+1359 key_up 0x1C
+1369 text SetPos Z -79.3
+1414 key_down 0x1C
+1418 key_up 0x1C
+1428 text SetAngle Z 178
+1473 key_down 0x1C
+1477 key_up 0x1C
+1509 key_down 0x29
+1513 key_up 0x29
+1575 mouse_button 0 down
+1579 mouse_button 0 up
+1615 mouse_button 0 down
+1619 mouse_button 0 up
+1705 key_down 0x3F
+1709 key_up 0x3F
+1886 key_down 0x29
+1890 key_up 0x29
+1912 text player.kill
+1965 key_down 0x1C
+1969 key_up 0x1C
+2001 key_down 0x29
+2005 key_up 0x29
+2427 mouse_move -400 -400
+2430 mouse_move -400 -400
+2433 mouse_move -400 -400
+2457 mouse_move 170 132
+2497 mouse_button 0 down
+2501 mouse_button 0 up
+2547 mouse_move 144 106
+2577 mouse_button 0 down
+2581 mouse_button 0 up
+3097 key_down 0x11
+3103 key_up 0x11
+3207 mouse_button 0 down
+3211 mouse_button 0 up
