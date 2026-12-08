@@ -158,7 +158,7 @@
 5445 text tlb
 5466 key_down 0x1C
 5470 key_up 0x1C
-5482 text player.moveto 00025edb
+5482 text player.moveto 00025edb 0 -55 0
 5560 key_down 0x1C
 5564 key_up 0x1C
 5630 face 00025edb
