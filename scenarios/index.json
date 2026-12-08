@@ -543,25 +543,25 @@
     {
       "name": "s_exotic_creatures_weapons",
       "subsystem": "Combat",
-      "intent": "Exotic creatures and weapons: god mode in WarehouseCreatures; spawns Bandit/Marauder melee, missile, and wizard NPCs plus exotic creatures (Goblin, Hunger/Skeleton, Wolf, Spook Zombie, Spider Daedra, Troll) and fires unexercised bow/arrow and enchanted staves (Discord, Submission, Shock Damage, Pacification, Weakness, Thunderbolts, Healer).",
+      "intent": "Exotic creatures and weapons: god mode in WarehouseCreatures; spawns Bandit/Marauder melee, missile, and wizard NPCs plus exotic creatures (Goblin, Hunger, Wolf, Zombie, Spider Daedra) and fires bow/arrow and enchanted staves (Discord, Submission, Shock Damage, Pacification, Weakness, Thunderbolts, Healer). AI is toggled off (tai) right after the first two spawns, so no actor ever attacks or pushes the player, and every spawned ref is pinned with prid/setpos/setangle to a fixed spot >= 75 u from the others before the next spawn, so post-spawn overlap push-out cannot move them (H-84 pattern). All five creatures are spawned in one console session before the Shock staff (so their FormIDs do not depend on how many refs staff hits create) and pinned into the centre lane when they become the staff target; the closing W walk is 12 frames so the player stops short of the spider.",
       "status": "confirmed",
-      "exit_frame": 5302,
+      "exit_frame": 9011,
       "shot_frames": [
         800,
         1454,
-        2072,
-        2170,
-        2721,
-        3039,
-        3565,
-        4091,
-        4730,
-        5152,
-        5242
+        2588,
+        2686,
+        3711,
+        4029,
+        6326,
+        7326,
+        7965,
+        8861,
+        8951
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "ab37d5e728f9fd4efeb70ee2d63d776ad4d73383b83a45f269640e499f3570f0"
+      "source_sha256": "4242ea298c776ee71bd5b49b2a7886ba453b2686822298d9e83b7ced02cab1fd"
     },
     {
       "name": "s_facegen_racemenu_chargen",
@@ -1467,28 +1467,28 @@
     {
       "name": "s_wave3_particles_magic_effects",
       "subsystem": "Magic",
-      "intent": "Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr); ends cleanly in mode=1.",
+      "intent": "Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr); ends cleanly in mode=1. The Night Eye shot waits 30 frames after the effect's onset; AI is off (tai) from before the bandit/wolf/skeleton spawn until the atronachs, every spawned hostile and the wraith/wisp are pinned with prid/setpos/setangle to fixed spots >= 70 u apart (H-84 pattern), and those five are disabled before AI is turned back on so only the atronachs attack.",
       "status": "confirmed",
-      "exit_frame": 7181,
+      "exit_frame": 8867,
       "shot_frames": [
         800,
-        2216,
-        2795,
-        2976,
-        3332,
-        3988,
-        4725,
-        4888,
-        5041,
-        5439,
-        5895,
-        6269,
-        6938,
-        7121
+        2246,
+        2825,
+        3006,
+        3362,
+        4750,
+        5487,
+        5650,
+        5803,
+        6663,
+        7581,
+        7955,
+        8624,
+        8807
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "cad92635208a68eefcb08c8f05609a079dfbba2bbf41874ddd1aeb2ce315d532"
+      "source_sha256": "5f6b3747af61525cf76bb4294e5c106dc9d9bc4ede39703a48e3a0f6dd46f390"
     },
     {
       "name": "s_wave3_persuasion_alchemy_crafting",
