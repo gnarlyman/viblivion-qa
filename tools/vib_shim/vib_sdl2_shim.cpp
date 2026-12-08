@@ -734,7 +734,7 @@ static void AdvanceRetailClock(LONG64 next) {
     LONG64 L = next;
     if (g_worldAnchored && g_fileTimeWorldFrame >= 0) {
         LONG64 rel = next - g_worldAnchorFrame - g_pausedFrames;
-        L = g_fileTimeWorldFrame + rel + RetailClockOffset(rel) - 1 + g_rcPhase;
+        L = g_fileTimeWorldFrame + rel + RetailClockOffset(rel) + g_rcPhase;  // H-109: phase +1 validated (13 scenarios x 2)
     }
     LONG64 d = RetailMs(L) - RetailMs(L - 1);
     g_rcVmsPrev = g_rcVms;

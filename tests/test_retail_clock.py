@@ -161,7 +161,7 @@ def test_script_gets_clock_offset_lines_only_with_retail_clock() -> None:
 def _shim_retail_clock(
     world_frame: int, anchor: int, frames: int, offsets: list[tuple[int, int]], paused: dict[int, int]
 ) -> list[int]:
-    """vms per shim frame: d = ms(L) - ms(L - 1), L = W + rel + offset(rel) - 1 after the anchor."""
+    """vms per shim frame: d = ms(L) - ms(L - 1), L = W + rel + offset(rel) after the anchor."""
     vms = [0]
     for nxt in range(1, frames):
         if nxt > anchor:
@@ -170,7 +170,7 @@ def _shim_retail_clock(
             for r, o in offsets:
                 if r <= rel:
                     off = o
-            big_l = world_frame + rel + off - 1
+            big_l = world_frame + rel + off
         else:
             big_l = nxt
         vms.append(vms[-1] + _retail_ms(big_l) - _retail_ms(big_l - 1))
@@ -183,7 +183,7 @@ def test_shim_clock_reproduces_retail_fdelta_bits() -> None:
     qpf = 10_000_000
     for f in range(anchor + 1, 3000):
         retail_f = world + (f - anchor)
-        retail_dms = _retail_ms(retail_f - 1) - _retail_ms(retail_f - 2)
+        retail_dms = _retail_ms(retail_f) - _retail_ms(retail_f - 1)
         assert vms[f] - vms[f - 1] == retail_dms
         # Retail: BSTimer::Update fDelta = (float)(dms * (double)0.001f).
         retail_fdelta = _f32(retail_dms * _f32(0.001))
@@ -205,7 +205,7 @@ def test_shim_clock_follows_retail_frame_after_a_held_load() -> None:
     for f in range(250, 400):
         rel = f - anchor - paused[f]
         retail_f = world + rel + 50
-        assert vms[f] - vms[f - 1] == _retail_ms(retail_f - 1) - _retail_ms(retail_f - 2)
+        assert vms[f] - vms[f - 1] == _retail_ms(retail_f) - _retail_ms(retail_f - 1)
 
 
 def test_shim_source_has_the_retail_clock() -> None:

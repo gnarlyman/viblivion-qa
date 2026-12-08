@@ -1355,7 +1355,7 @@ _PDB_SIZED_SYMBOLS = frozenset({"harness_tick"})
 # Retail's stand-in clock, while HarnessTick keeps the exact 1/60 s clock; it needs HarnessTick's range.
 _RETAIL_CLOCK_SYMBOLS = ("harness_tick", "harness_tick_size")
 # Default for `--retail-clock` (off until validated by repeated runs).
-DEFAULT_RETAIL_CLOCK = False
+DEFAULT_RETAIL_CLOCK = True
 
 
 RETAIL_CLOCK_PHASE_ENV = "VIBQA_RETAIL_CLOCK_PHASE"

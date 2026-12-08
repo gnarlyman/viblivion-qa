@@ -1635,7 +1635,7 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_RETAIL_CLOCK,
         help=(
             "--shim: step the game's QPC / GetTickCount in whole ms with Retail's 16, 17, 17 pattern "
-            "(H-109, VIBQA_RETAIL_CLOCK=1; needs a shim built with it, see VIBQA_SHIM_DLL; default off)"
+            "(H-109, VIBQA_RETAIL_CLOCK=1; default on; --no-retail-clock gives the exact 1/60 s clock)"
         ),
     )
     rv.add_argument(
@@ -1712,7 +1712,7 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_RETAIL_CLOCK,
         help=(
             "--shim: step the game's QPC / GetTickCount in whole ms with Retail's 16, 17, 17 pattern "
-            "(H-109, VIBQA_RETAIL_CLOCK=1; needs a shim built with it, see VIBQA_SHIM_DLL; default off)"
+            "(H-109, VIBQA_RETAIL_CLOCK=1; default on; --no-retail-clock gives the exact 1/60 s clock)"
         ),
     )
     rab.add_argument(
@@ -1840,7 +1840,7 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_RETAIL_CLOCK,
         help=(
             "--shim: step the game's QPC / GetTickCount in whole ms with Retail's 16, 17, 17 pattern "
-            "(H-109, VIBQA_RETAIL_CLOCK=1; needs a shim built with it, see VIBQA_SHIM_DLL; default off)"
+            "(H-109, VIBQA_RETAIL_CLOCK=1; default on; --no-retail-clock gives the exact 1/60 s clock)"
         ),
     )
     swp.add_argument(
@@ -1928,7 +1928,7 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_RETAIL_CLOCK,
         help=(
             "--shim: step the game's QPC / GetTickCount in whole ms with Retail's 16, 17, 17 pattern "
-            "(H-109, VIBQA_RETAIL_CLOCK=1; needs a shim built with it, see VIBQA_SHIM_DLL; default off)"
+            "(H-109, VIBQA_RETAIL_CLOCK=1; default on; --no-retail-clock gives the exact 1/60 s clock)"
         ),
     )
     cb.add_argument(
