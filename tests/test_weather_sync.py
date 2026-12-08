@@ -22,6 +22,7 @@ from vibqa.weather_sync import (
     OBLIVION_PLANE_SCENARIOS,
     OBLIVION_WEATHER_ID,
     WEATHER_PIN_OPTOUT_SCENARIOS,
+    _inject_weather_pins_core,
     apply_weather_pin_shifts,
     build_weather_pin_commands,
     inject_weather_pins_into_script,
@@ -146,6 +147,76 @@ def test_inject_weather_pins_boot_teleports_settle_and_never_forbidden() -> None
     )
     assert pins_again == []
     assert updated_again == updated
+
+
+def test_short_gap_teleport_pin_starts_at_the_scripts_next_event_not_inside_the_load() -> None:
+    """H-57: a `coc` followed by a short gap pinned 15 frames later, inside the load."""
+    from vibqa.weather_sync import weather_pin_rule_changes_script
+
+    # s_lockpick_sneak's shape: coc, Enter, a trailing backquote during the load, then the script
+    # opens the console again 163 frames later for more commands.
+    script = (
+        "770 key_down 0x13\n"
+        "774 key_up 0x13\n"
+        "1090 text coc WarehouseLock\n"
+        "1153 key_down 0x1C\n"
+        "1157 key_up 0x1C\n"
+        "1183 key_down 0x29\n"
+        "1187 key_up 0x29\n"
+        "1350 key_down 0x29\n"
+        "1354 key_up 0x29\n"
+        "1370 text SetGameSetting fLockPickAutoBase 105\n"
+        "1450 key_down 0x1C\n"
+        "1454 key_up 0x1C\n"
+        "1470 key_down 0x29\n"
+        "1474 key_up 0x29\n"
+    )
+    updated, pins = inject_weather_pins_into_script(script, scenario_name="s_custom_lock")
+    coc_pin = next(p for p in pins if p["kind"] == "teleport")
+    events = [ln.split(None, 2) for ln in updated.splitlines() if ln and not ln.startswith("#")]
+    frames = [int(e[0]) for e in events]
+    assert frames == sorted(frames)
+    trailing_close = max(
+        int(e[0]) for e in events if e[1:] == ["key_up", "0x29"] and int(e[0]) < coc_pin["start_frame"]
+    )
+    # Not 15 frames after the teleport's console block (legacy), but at the script's next event.
+    assert coc_pin["start_frame"] - trailing_close == 1350 - 1187
+    # The script's own console open follows the pin block and its settle time.
+    setgs = next(int(e[0]) for e in events if len(e) > 2 and e[2].startswith("SetGameSetting"))
+    assert setgs > coc_pin["ready_frame"]
+
+    legacy = _inject_weather_pins_core(script, scenario_name="s_custom_lock", legacy_short_gap=True)[1]
+    legacy_coc = next(p for p in legacy if p["kind"] == "teleport")
+    assert legacy_coc["start_frame"] < coc_pin["start_frame"]
+    assert weather_pin_rule_changes_script(script, "s_custom_lock")
+
+    # A long gap was already placed at the next event: no change, so its goldens stay valid.
+    long_gap = (
+        "770 key_down 0x13\n"
+        "774 key_up 0x13\n"
+        "1090 text coc WarehouseLock\n"
+        "1153 key_down 0x1C\n"
+        "1157 key_up 0x1C\n"
+        "1400 key_down 0x29\n"
+        "1404 key_up 0x29\n"
+        "1420 text SetGameSetting fLockPickAutoBase 105\n"
+        "1500 key_down 0x1C\n"
+        "1504 key_up 0x1C\n"
+    )
+    assert not weather_pin_rule_changes_script(long_gap, "s_custom_lock")
+
+
+def test_capture_fingerprint_marks_only_scenarios_the_pin_rule_changes(tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from vibqa.runners.retail_oracle import capture_inputs_fingerprint
+    from vibqa.weather_sync import WEATHER_PIN_RULE
+
+    cfg = SimpleNamespace(
+        scenarios_dir=DEFAULT_REPO_ROOT / "scenarios", standins_dir=tmp_path, retail_frame_ms=16
+    )
+    assert capture_inputs_fingerprint(cfg, "s_lockpick_sneak").get("weather_pin_rule") == WEATHER_PIN_RULE
+    assert "weather_pin_rule" not in capture_inputs_fingerprint(cfg, "s_walk")
 
 
 def test_inject_weather_pins_preserves_explicit_gamehour_and_existing_scripts() -> None:

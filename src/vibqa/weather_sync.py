@@ -258,8 +258,12 @@ def _inject_weather_pins_core(
     world_anchor_frame: int = 750,
     settle_frames: int = DEFAULT_SETTLE_FRAMES,
     shot_frames: Sequence[int] = (),
+    legacy_short_gap: bool = False,
 ) -> tuple[str, list[dict[str, Any]], list[tuple[int, int]], list[int], int]:
-    """Inject shift-safe deterministic weather/GameHour console blocks and return shift metadata."""
+    """Inject shift-safe deterministic weather/GameHour console blocks and return shift metadata.
+
+    ``legacy_short_gap`` reproduces the pre-H-57 placement, only to tell which scenarios it changes.
+    """
     policy = resolve_weather_policy(scenario_name, script_text)
     cur_shots = [int(f) for f in shot_frames]
     header_comments, events = _parse_script(script_text)
@@ -330,10 +334,14 @@ def _inject_weather_pins_core(
                 if block_end_idx < len(events):
                     next_fr = events[block_end_idx][0]
                     gap = next_fr - block_end_fr
+                    # H-57: start at the script's next event, which its author timed for after the
+                    # teleport's load. The legacy rule started a short gap 15 frames after the
+                    # teleport, inside a `coc` load, where the block's opening backquote was lost
+                    # and its closing one opened the console (inverting every later toggle).
                     pin_start = (
-                        next_fr
-                        if gap >= _RETAIL_LOAD_GAP_THRESHOLD
-                        else block_end_fr + _POST_TELEPORT_SHORT_GAP_FRAMES
+                        block_end_fr + _POST_TELEPORT_SHORT_GAP_FRAMES
+                        if legacy_short_gap and gap < _RETAIL_LOAD_GAP_THRESHOLD
+                        else next_fr
                     )
                 else:
                     pin_start = block_end_fr + _POST_TELEPORT_SHORT_GAP_FRAMES
@@ -384,6 +392,20 @@ def _inject_weather_pins_core(
         lines.append(f"{fr} {op} {arg}".rstrip())
     updated_script = ("\n".join(lines) + "\n") if lines else ""
     return updated_script, pin_events, shifts, cur_shots, max_event_frame
+
+
+WEATHER_PIN_RULE = 2  # H-57: post-teleport pins start at the script's next event
+
+
+def weather_pin_rule_changes_script(script_text: str, scenario_name: str | None = None) -> bool:
+    """True if the H-57 placement injects this script differently from the legacy one.
+
+    Retail goldens of such scenarios were captured with the old injected inputs, so their
+    capture fingerprint records ``WEATHER_PIN_RULE`` and older goldens stop counting as current.
+    """
+    new = _inject_weather_pins_core(script_text, scenario_name=scenario_name)[0]
+    old = _inject_weather_pins_core(script_text, scenario_name=scenario_name, legacy_short_gap=True)[0]
+    return new != old
 
 
 def inject_weather_pins_into_script(

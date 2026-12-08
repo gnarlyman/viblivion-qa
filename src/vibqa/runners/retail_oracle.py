@@ -81,6 +81,14 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
             for dll in STANDIN_DLLS
         },
     }
+    # H-57: recorded only for scripts whose weather-sync injection the new pin placement changes,
+    # so their older goldens stop counting as current and every other golden stays valid.
+    if script.is_file():
+        from vibqa.weather_sync import WEATHER_PIN_RULE, weather_pin_rule_changes_script
+
+        text = script.read_text(encoding="utf-8", errors="replace")
+        if weather_pin_rule_changes_script(text, scenario_name):
+            out["weather_pin_rule"] = WEATHER_PIN_RULE
     # H-44: recorded only when it differs from the 16 ms every earlier golden used, so those stay valid.
     if int(getattr(cfg, "retail_frame_ms", 16)) != 16:
         out["frame_ms"] = int(cfg.retail_frame_ms)
@@ -108,7 +116,11 @@ def retail_inputs_current(
     if not started or started >= LEGACY_UNTRUSTED_STANDINS_SINCE:
         return False
     cur = current if current is not None else capture_inputs_fingerprint(cfg, name)
-    if cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS or "frame_ms" in cur:
+    if (
+        cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS
+        or "frame_ms" in cur
+        or "weather_pin_rule" in cur
+    ):
         return False
     script = cfg.scenarios_dir / "scripts" / f"{name}.txt"
     if not script.is_file():
