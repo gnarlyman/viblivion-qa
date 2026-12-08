@@ -1,10 +1,10 @@
-# Lockpicking and Sneak: god mode, give 25 Lockpicks (0000000A), set security 100, coc WarehouseLock, moveto Very Easy locked Wooden Gate (0002B5C7), toggle Sneak (LCtrl 0x1D), face gate, activate Space (0x39) to enter Lockpick UI, dismiss tutorial, Auto Attempt unlock, un-sneak.
+# Lockpicking and Sneak: god mode, give 25 Lockpicks (0000000A), set security 100, coc WarehouseLock, moveto Very Easy locked Wooden Gate (0002B5C7) with offset -13.4 47 -44.6 so the player lands clear of the gate (a plain moveto lands inside the gate's collision and the push-out spot differs between engines by 3.65 u, G-54 family), toggle Sneak (LCtrl 0x1D), face gate, activate Space (0x39) to enter Lockpick UI, dismiss tutorial, Auto Attempt unlock, un-sneak.
 # shot: before_coc @800
-# shot: sneak_facing_chest @1787
-# shot: lockpick_tutorial @1857
-# shot: lockpick_ui @1911
-# shot: after_lockpick_unlock @2035
-# shot: after_unsneak @2085
+# shot: sneak_facing_chest @1797
+# shot: lockpick_tutorial @1867
+# shot: lockpick_ui @1921
+# shot: after_lockpick_unlock @2045
+# shot: after_unsneak @2095
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -44,25 +44,25 @@
 1474 key_up 0x29
 1531 key_down 0x29
 1535 key_up 0x29
-1559 text player.moveto 0002B5C7
-1637 key_down 0x1C
-1641 key_up 0x1C
-1727 key_down 0x1D
-1731 key_up 0x1D
-1757 face 0002B5C7
-1787 key_down 0x39
-1791 key_up 0x39
-1857 mouse_move -400 400
-1860 mouse_move -400 400
-1863 mouse_move -400 400
-1866 mouse_move 320 -157
-1876 mouse_button 0 down
-1880 mouse_button 0 up
-1911 mouse_move -400 400
-1914 mouse_move -400 400
-1917 mouse_move -400 400
-1920 mouse_move 313 -66
-1930 mouse_button 0 down
-1934 mouse_button 0 up
-2035 key_down 0x1D
-2039 key_up 0x1D
+1559 text player.moveto 0002B5C7 -13.4 47 -44.6
+1647 key_down 0x1C
+1651 key_up 0x1C
+1737 key_down 0x1D
+1741 key_up 0x1D
+1767 face 0002B5C7
+1797 key_down 0x39
+1801 key_up 0x39
+1867 mouse_move -400 400
+1870 mouse_move -400 400
+1873 mouse_move -400 400
+1876 mouse_move 320 -157
+1886 mouse_button 0 down
+1890 mouse_button 0 up
+1921 mouse_move -400 400
+1924 mouse_move -400 400
+1927 mouse_move -400 400
+1930 mouse_move 313 -66
+1940 mouse_button 0 down
+1944 mouse_button 0 up
+2045 key_down 0x1D
+2049 key_up 0x1D

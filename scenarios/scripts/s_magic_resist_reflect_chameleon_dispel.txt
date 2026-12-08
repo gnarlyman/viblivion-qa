@@ -1,8 +1,8 @@
-# s_magic_resist_reflect_chameleon_dispel: god mode with pinned Clear weather and noon GameHour in WeyeExterior, test Resist Fire (00098489 RSFI + 0009841A Ring), Weakness to Magic (0003C40F WKMA cast on player & Bandit 00069AD1), Spell Absorption (0009843E Amulet SABS), Reflect Damage (000937F8 Ring REDG), Reflect Spell (000AA039 RFLC), Chameleon refraction shader (000A97CB CHML + 00091AB2 Ring), Silence (00027441 SLNC), and Legendary Dispel (000A9834 DSPL 250) dispelling active spell effects while leaving constant enchantments/potions; probe HasMagicEffect before/after Dispel cleanly in mode=1.
+# s_magic_resist_reflect_chameleon_dispel: god mode with pinned Clear weather and noon GameHour in WeyeExterior, test Resist Fire (00098489 RSFI + 0009841A Ring), Weakness to Magic (0003C40F WKMA cast on player & Bandit 00069AD1), Spell Absorption (0009843E Amulet SABS), Reflect Damage (000937F8 Ring REDG), Reflect Spell (000AA039 RFLC), Chameleon refraction shader (000A97CB CHML + 00091AB2 Ring), Silence (00027441 SLNC), and Legendary Dispel (000A9834 DSPL 250) dispelling active spell effects while leaving constant enchantments/potions; probe HasMagicEffect before/after Dispel cleanly in mode=1. Determinism: a global tai (no ref selected) just before the Bandit placeatme freezes AI, and the Bandit is then pinned with prid FF0008FE / SetActorsAI 0 / SetPos (-7, -27, -79.3; 120 units in front of the player) / SetAngle Z 180 / SetRestrained 1, so he stands still facing the player and takes the Weakness to Magic and the last cast without fighting back. With live AI his fight moves differed between engines and clock phases (H-109); with tai alone the spawned Bandit still drifted 250-360 units away, to different spots on each engine. The spawn's created ref ID was FF0008FE on every Retail and viblivion run checked (R#2120, R#3888, V#3711, V#3900); if it ever changes, the prid fails and the pin is lost (check Harness.log for 'Bandit processing is Off').
 # shot: start_magic @780
 # shot: magic_chameleon_resist_active @3523
-# shot: magic_after_dispel @5087
-# shot: end_magic @6069
+# shot: magic_after_dispel @5491
+# shot: end_magic @6473
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -119,50 +119,74 @@
 4299 text player.HasMagicEffect 0000189D
 4407 key_down 0x1C
 4411 key_up 0x1C
-4423 text player.placeatme 00069ad1 1 120 0
-4540 key_down 0x1C
-4544 key_up 0x1C
-4556 text SelectPlayerSpell 0003c40f
-4652 key_down 0x1C
-4656 key_up 0x1C
-4672 key_down 0x29
-4676 key_up 0x29
-4701 key_down 0x2E
-4707 key_up 0x2E
-4737 key_down 0x29
-4741 key_up 0x29
-4765 text player.cast 000a9834 player
-4864 key_down 0x1C
-4868 key_up 0x1C
-4880 text player.equipitem 00091ab2
-4973 key_down 0x1C
-4977 key_up 0x1C
-4993 key_down 0x29
-4997 key_up 0x29
-5091 key_down 0x29
-5095 key_up 0x29
-5119 text player.HasMagicEffect 000018A9
-5227 key_down 0x1C
-5231 key_up 0x1C
-5243 text player.HasMagicEffect 0000189D
-5351 key_down 0x1C
-5355 key_up 0x1C
-5367 text player.HasMagicEffect 0000188E
-5475 key_down 0x1C
-5479 key_up 0x1C
-5491 text player.HasMagicEffect 00001899
-5599 key_down 0x1C
-5603 key_up 0x1C
-5615 text player.HasMagicEffect 0000188A
-5723 key_down 0x1C
-5727 key_up 0x1C
-5739 text player.HasMagicEffect 0000185C
-5847 key_down 0x1C
-5851 key_up 0x1C
-5863 text SelectPlayerSpell 000a97df
-5959 key_down 0x1C
-5963 key_up 0x1C
-5979 key_down 0x29
-5983 key_up 0x29
-6003 key_down 0x2E
-6009 key_up 0x2E
+4423 text tai
+4455 key_down 0x1C
+4458 key_up 0x1C
+4468 text player.placeatme 00069ad1 1 120 0
+4585 key_down 0x1C
+4589 key_up 0x1C
+4601 text prid FF0008FE
+4639 key_down 0x1C
+4642 key_up 0x1C
+4652 text SetActorsAI 0
+4690 key_down 0x1C
+4693 key_up 0x1C
+4703 text SetPos X -7
+4737 key_down 0x1C
+4740 key_up 0x1C
+4750 text SetPos Y -27
+4786 key_down 0x1C
+4789 key_up 0x1C
+4799 text SetPos Z -79.3
+4839 key_down 0x1C
+4842 key_up 0x1C
+4852 text SetAngle Z 180
+4892 key_down 0x1C
+4895 key_up 0x1C
+4905 text SetRestrained 1
+4947 key_down 0x1C
+4950 key_up 0x1C
+4960 text SelectPlayerSpell 0003c40f
+5056 key_down 0x1C
+5060 key_up 0x1C
+5076 key_down 0x29
+5080 key_up 0x29
+5105 key_down 0x2E
+5111 key_up 0x2E
+5141 key_down 0x29
+5145 key_up 0x29
+5169 text player.cast 000a9834 player
+5268 key_down 0x1C
+5272 key_up 0x1C
+5284 text player.equipitem 00091ab2
+5377 key_down 0x1C
+5381 key_up 0x1C
+5397 key_down 0x29
+5401 key_up 0x29
+5495 key_down 0x29
+5499 key_up 0x29
+5523 text player.HasMagicEffect 000018A9
+5631 key_down 0x1C
+5635 key_up 0x1C
+5647 text player.HasMagicEffect 0000189D
+5755 key_down 0x1C
+5759 key_up 0x1C
+5771 text player.HasMagicEffect 0000188E
+5879 key_down 0x1C
+5883 key_up 0x1C
+5895 text player.HasMagicEffect 00001899
+6003 key_down 0x1C
+6007 key_up 0x1C
+6019 text player.HasMagicEffect 0000188A
+6127 key_down 0x1C
+6131 key_up 0x1C
+6143 text player.HasMagicEffect 0000185C
+6251 key_down 0x1C
+6255 key_up 0x1C
+6267 text SelectPlayerSpell 000a97df
+6363 key_down 0x1C
+6367 key_up 0x1C
+6383 key_down 0x29
+6387 key_up 0x29
+6407 key_down 0x2E
+6413 key_up 0x2E

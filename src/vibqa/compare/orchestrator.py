@@ -37,7 +37,8 @@ from vibqa.db import Database
 
 # 6: state compare skips cell-edge pairs (CELL_EDGE_KEYS, H-31).
 # 7: a save only Retail is missing is listed but not scored (H-36).
-COMPARE_REPORT_CACHE_VERSION = 7
+# 8: HUD pixel gate checks only opaque HUD template pixels (H-77).
+COMPARE_REPORT_CACHE_VERSION = 8
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -539,6 +540,9 @@ def compare_runs(
                         int(res.hud_max_abs_diff) if res.hud_max_abs_diff is not None else None
                     ),
                     "hud_pixel_gate_passed": res.hud_pixel_gate_passed,
+                    "hud_gate_mode": res.hud_gate_mode,
+                    "hud_gate_pixels": res.hud_gate_pixels,
+                    "hud_gate_max_abs_diff": res.hud_gate_max_abs_diff,
                     "region_scores": res.region_scores,
                     "summary_text": summary_txt,
                 },
@@ -594,7 +598,10 @@ def compare_runs(
         yaw_deg = math.degrees(float(m_st["max_yaw_drift"] or 0.0))
         yaw_sc = _banded_score(yaw_deg, 0.6, 5.0)
         comp_scores = [1.0 if cell_ok else 0.0, 1.0 if mode_ok else 0.0, pos_sc, yaw_sc]
-        if any(s.extra.get("has_pitch", True) for s in cand_state):
+        # Pitch is scored only when both tracks carry it (Retail state.log before `f20` does not).
+        if any(s.extra.get("has_pitch", True) for s in cand_state) and any(
+            s.extra.get("has_pitch", True) for s in ref_state
+        ):
             pitch_deg = math.degrees(float(m_st["max_pitch_drift"] or 0.0))
             comp_scores.append(_banded_score(pitch_deg, 0.6, 5.0))
         state_track_pct = round(100.0 * sum(comp_scores) / len(comp_scores), 2)
@@ -1299,6 +1306,35 @@ def get_build_by_id(db: Database, build_id: int) -> dict[str, Any] | None:
     }
 
 
+def shim_variant_matches(
+    summary: dict[str, Any],
+    *,
+    harness_mode: str | None,
+    retail_clock: bool | None = False,
+    shim_dll_sha: str | None = "",
+    retail_clock_phase: int | None = 0,
+) -> bool:
+    """H-109: does a viblivion run's shim DLL and game clock match the requested ones?
+
+    `shim_dll_sha` is "" for the default DLL (`tools/vib_shim/out`), else the sha256 of the custom DLL
+    (`VIBQA_SHIM_DLL`); runs without the fields used the default DLL and the exact 1/60 s clock.
+    `None` ignores the setting.
+    """
+    eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
+    if eff_mode != "shim":
+        return True
+    if retail_clock is not None and bool(summary.get("retail_clock", False)) != bool(retail_clock):
+        return False
+    if retail_clock and retail_clock_phase is not None:
+        if int(summary.get("retail_clock_phase") or 0) != int(retail_clock_phase):
+            return False
+    if shim_dll_sha is not None:
+        run_sha = str(summary.get("shim_dll_sha256") or "") if summary.get("shim_dll_custom") else ""
+        if run_sha.lower() != str(shim_dll_sha).lower():
+            return False
+    return True
+
+
 def _vib_run_matches_config(
     summary: dict[str, Any],
     *,
@@ -1311,7 +1347,14 @@ def _vib_run_matches_config(
     load_pause: bool | None = False,
     guard_heap: int | None = 0,
     gpu_profile: str | None = "default",
+    thread_sched: bool | None = None,
+    retail_clock: bool | None = False,
+    shim_dll_sha: str | None = "",
 ) -> bool:
+    if not shim_variant_matches(
+        summary, harness_mode=harness_mode, retail_clock=retail_clock, shim_dll_sha=shim_dll_sha
+    ):
+        return False
     if harness_mode is not None:
         if str(summary.get("harness_mode") or "tier0") != harness_mode:
             return False
@@ -1332,6 +1375,11 @@ def _vib_run_matches_config(
         # Shim-only, like force_high_va: a tier0 run never pauses, whatever was requested.
         eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
         if bool(summary.get("load_pause", False)) != bool(load_pause and eff_mode == "shim"):
+            return False
+    if thread_sched is not None:
+        # H-69 shim worker-thread scheduler; None (the default) ignores it.
+        eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
+        if bool(summary.get("thread_sched", False)) != bool(thread_sched and eff_mode == "shim"):
             return False
     if guard_heap is not None and int(summary.get("guard_heap") or 0) != int(guard_heap):
         return False
@@ -1356,6 +1404,9 @@ def find_matching_vib_run(
     guard_heap: int | None = 0,
     gpu_profile: str | None = "default",
     include_failed: bool = False,
+    thread_sched: bool | None = None,
+    retail_clock: bool | None = False,
+    shim_dll_sha: str | None = "",
 ) -> dict[str, Any] | None:
     """Find newest matching viblivion run for (build_id, scenario_name, config), preferring ok runs."""
     with db.connect() as conn:
@@ -1385,6 +1436,9 @@ def find_matching_vib_run(
             load_pause=load_pause,
             guard_heap=guard_heap,
             gpu_profile=gpu_profile,
+            thread_sched=thread_sched,
+            retail_clock=retail_clock,
+            shim_dll_sha=shim_dll_sha,
         ):
             continue
         if status == "ok":

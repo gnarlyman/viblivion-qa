@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -17,7 +18,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -69,6 +70,23 @@ VALID_JOB_KINDS = (
 )
 
 
+def _json_default(o: Any) -> Any:
+    if isinstance(o, Path):
+        return str(o)
+    if isinstance(o, datetime):
+        return o.isoformat()
+    if isinstance(o, (set, frozenset)):
+        return list(o)
+    raise TypeError(f"Object of type {type(o).__name__} is not JSON serializable")
+
+
+def _json(data: Any) -> Response:
+    """JSON response without FastAPI's jsonable_encoder walk (about 5x the cost of json.dumps
+    on the large run/comparison lists). Same encoding as Starlette's JSONResponse."""
+    body = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=_json_default)
+    return Response(body.encode("utf-8"), media_type="application/json")
+
+
 class ScenarioStatusUpdate(BaseModel):
     status: str
     owner_note: str | None = None
@@ -108,19 +126,74 @@ def create_app(cfg: AppConfig) -> FastAPI:
     art_cache_lock = threading.Lock()
     art_path_cache: dict[str, Path] = {}
 
+    inputs_fp_lock = threading.Lock()
+    inputs_fp_cache: dict[str, tuple[Any, dict[str, Any]]] = {}
+
+    def _stat_sig(p: Path) -> tuple[int, int] | None:
+        try:
+            st = p.stat()
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_size)
+
+    def _shared_inputs_sig() -> tuple[Any, ...]:
+        """Stats of every file capture_inputs_fingerprint reads besides the scenario's own script."""
+        from vibqa.runners.retail_oracle import STANDIN_DLLS
+
+        paths = [cfg.scenarios_dir / "index.json", cfg.scenarios_dir / "save_checkpoints.json"]
+        paths += [cfg.standins_dir / dll for dll in STANDIN_DLLS]
+        return (int(getattr(cfg, "retail_frame_ms", 16)), *(_stat_sig(p) for p in paths))
+
+    def _inputs_fp(name: str, shared_sig: tuple[Any, ...]) -> dict[str, Any]:
+        """capture_inputs_fingerprint, memoized on the stats of the files it reads (~1.4 ms per call)."""
+        from vibqa.runners.retail_oracle import capture_inputs_fingerprint
+
+        sig = (shared_sig, _stat_sig(cfg.scenarios_dir / "scripts" / f"{name}.txt"))
+        with inputs_fp_lock:
+            hit = inputs_fp_cache.get(name)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+        fp = capture_inputs_fingerprint(cfg, name)
+        with inputs_fp_lock:
+            inputs_fp_cache[name] = (sig, fp)
+        return fp
+
     def _golden_ok() -> Callable[[dict[str, Any]], bool]:
         """Predicate: may this finished Retail run be a golden now? (current inputs, H-33/H-40/H-44)"""
-        from vibqa.runners.retail_oracle import capture_inputs_fingerprint, retail_inputs_current
+        from vibqa.runners.retail_oracle import retail_inputs_current
 
-        cache: dict[str, dict[str, Any]] = {}
+        shared = _shared_inputs_sig()
 
         def ok(run: dict[str, Any]) -> bool:
             name = str(run.get("scenario_name") or "")
-            if name not in cache:
-                cache[name] = capture_inputs_fingerprint(cfg, name)
-            return retail_inputs_current(cfg, run, cache[name])
+            return retail_inputs_current(cfg, run, _inputs_fp(name, shared))
 
         return ok
+
+    def _cmp_cache_token(expected_fp: dict[str, Any]) -> str:
+        """Changes whenever _golden_ok() or the expected oracle fingerprint could decide differently."""
+        scripts: list[tuple[str, int, int]] = []
+        try:
+            with os.scandir(cfg.scenarios_dir / "scripts") as it:
+                for e in it:
+                    if e.name.endswith(".txt"):
+                        st = e.stat()
+                        scripts.append((e.name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+        scripts.sort()
+        blob = json.dumps([expected_fp, repr(_shared_inputs_sig()), scripts], sort_keys=True, default=str)
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+    def _list_comparisons(**kw: Any) -> dict[str, Any]:
+        """db.list_comparisons with the WebUI's golden predicate and the cross-request cache."""
+        expected_fp = _expected_oracle_fp()
+        return db.list_comparisons(
+            expected_oracle_fp=expected_fp,
+            golden_ok=_golden_ok(),
+            cache_token=_cmp_cache_token(expected_fp),
+            **kw,
+        )
 
     def _expected_oracle_fp() -> dict[str, Any]:
         sig_parts: list[tuple[str, int, int] | tuple[str, None, None]] = []
@@ -251,7 +324,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 warmup_thread.join(timeout=1.5)
 
     app = FastAPI(title="viblivion-qa", version=__version__, lifespan=_lifespan)
-    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    # Level 6: about a third of level 9's CPU on the large JSON lists for a few % more bytes.
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
     app.state.cfg = cfg
     app.state.db = db
 
@@ -266,13 +340,11 @@ def create_app(cfg: AppConfig) -> FastAPI:
         }
 
     @app.get("/api/overview")
-    def api_overview() -> dict[str, Any]:
+    def api_overview() -> Response:
         summary = db.overview_summary()
         summary["builds"] = db.list_builds(limit=8)
         summary["worker"] = db.get_worker_status()
-        cmps = db.list_comparisons(
-            limit=200, expected_oracle_fp=_expected_oracle_fp(), golden_ok=_golden_ok()
-        )
+        cmps = _list_comparisons(limit=200)
         latest_cmps = [c for c in cmps["comparisons"] if c["is_latest_for_scenario"]]
         latest_counts: dict[str, Any] = {
             "MATCH": 0,
@@ -299,7 +371,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
         summary["recent_comparisons"] = cmps["comparisons"][:12]
         summary["triage_comparisons"] = [c for c in latest_cmps if c["needs_triage_count"] > 0]
         summary["latest_ledger_counts"] = latest_counts
-        return summary
+        return _json(summary)
 
     @app.get("/api/doctor")
     def api_doctor() -> dict[str, Any]:
@@ -321,14 +393,12 @@ def create_app(cfg: AppConfig) -> FastAPI:
         status: str | None = None,
         subsystem: str | None = None,
         q: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Response:
         items = db.list_scenarios(status=status, subsystem=subsystem)
         expected_fp = _expected_oracle_fp()
         latest_cmp_by_sc = {
             c["scenario_name"]: c
-            for c in db.list_comparisons(limit=500, expected_oracle_fp=expected_fp, golden_ok=_golden_ok())[
-                "comparisons"
-            ]
+            for c in _list_comparisons(limit=500)["comparisons"]
             if c["is_latest_for_scenario"]
         }
         latest_retail: dict[str, dict[str, Any]] = {}
@@ -363,20 +433,18 @@ def create_app(cfg: AppConfig) -> FastAPI:
             enriched.append(sc_copy)
 
         subsystems = sorted({s["subsystem"] for s in db.list_scenarios()})
-        return {"scenarios": enriched, "subsystems": subsystems, "total": len(enriched)}
+        return _json({"scenarios": enriched, "subsystems": subsystems, "total": len(enriched)})
 
     @app.get("/api/scenarios/{name}")
-    def api_scenario_detail(name: str) -> dict[str, Any]:
+    def api_scenario_detail(name: str) -> Response:
         sc = db.get_scenario(name)
         if sc is None:
             raise HTTPException(status_code=404, detail=f"Scenario not found: {name}")
         script_path = cfg.scenarios_dir / "scripts" / f"{name}.txt"
         script_text = script_path.read_text(encoding="utf-8") if script_path.is_file() else ""
         runs = db.list_runs(scenario_name=name, limit=25)
-        cmps = db.list_comparisons(
-            scenario_name=name, limit=25, expected_oracle_fp=_expected_oracle_fp(), golden_ok=_golden_ok()
-        )["comparisons"]
-        return {"scenario": sc, "script_text": script_text, "runs": runs, "comparisons": cmps}
+        cmps = _list_comparisons(scenario_name=name, limit=25)["comparisons"]
+        return _json({"scenario": sc, "script_text": script_text, "runs": runs, "comparisons": cmps})
 
     @app.post("/api/scenarios/{name}/status")
     def api_scenario_status(name: str, body: ScenarioStatusUpdate) -> dict[str, Any]:
@@ -480,6 +548,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 guard_heap=None,
                 gpu_profile=None,
                 include_failed=True,
+                retail_clock=None,
+                shim_dll_sha=None,
             )
             run_a: dict[str, Any] | None = None
             if run_b is not None:
@@ -500,6 +570,10 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     guard_heap=int(rb_sum.get("guard_heap") or 0),
                     gpu_profile=str(rb_sum.get("gpu_profile") or "default"),
                     include_failed=True,
+                    retail_clock=bool(rb_sum.get("retail_clock", False)),
+                    shim_dll_sha=(
+                        str(rb_sum.get("shim_dll_sha256") or "") if rb_sum.get("shim_dll_custom") else ""
+                    ),
                 )
                 if run_a is None:
                     run_a = find_matching_vib_run(
@@ -516,6 +590,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
                         guard_heap=None,
                         gpu_profile=None,
                         include_failed=True,
+                        retail_clock=None,
+                        shim_dll_sha=None,
                     )
             if run_a is None:
                 run_a = find_matching_vib_run(
@@ -532,6 +608,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     guard_heap=None,
                     gpu_profile=None,
                     include_failed=True,
+                    retail_clock=None,
+                    shim_dll_sha=None,
                 )
 
             run_a_id = int(run_a["id"]) if run_a is not None else None
@@ -629,22 +707,17 @@ def create_app(cfg: AppConfig) -> FastAPI:
         scenario: str | None = None,
         engine_kind: str | None = None,
         limit: int = Query(default=100, ge=1, le=500),
-    ) -> dict[str, Any]:
+    ) -> Response:
         runs = db.list_runs(scenario_name=scenario, engine_kind=engine_kind, limit=limit)
         # Whether each finished Retail capture can serve as a golden now (current script, stand-ins
         # and frame sleep). Captures that cannot are never compared, so the Board must not call them
         # "not compared yet".
-        from vibqa.runners.retail_oracle import capture_inputs_fingerprint, retail_inputs_current
-
-        current: dict[str, dict[str, Any]] = {}
+        golden_ok = _golden_ok()
         for r in runs:
             if r.get("engine_kind") != "retail" or r.get("status") != "ok":
                 continue
-            name = str(r.get("scenario_name") or "")
-            if name not in current:
-                current[name] = capture_inputs_fingerprint(cfg, name)
-            r["golden_current"] = retail_inputs_current(cfg, r, current[name])
-        return {"runs": runs}
+            r["golden_current"] = golden_ok(r)
+        return _json({"runs": runs})
 
     @app.get("/api/perf")
     def api_perf(
@@ -652,7 +725,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
         engine: str | None = None,
         drop_pct: float = Query(default=15.0, ge=1.0, le=90.0),
         limit: int = Query(default=3000, ge=1, le=20000),
-    ) -> dict[str, Any]:
+    ) -> Response:
         """Real fps per finished run with its concurrency, plus suspected regressions (H-42)."""
         all_runs = db.run_perf_rows()
         sel = [
@@ -663,14 +736,15 @@ def create_app(cfg: AppConfig) -> FastAPI:
         ]
         builds = {int(b["id"]): b for b in db.list_builds(limit=1000)}
         rows = perf_rows(sel, all_runs, builds)[-limit:]
-        return {"rows": rows, "regressions": find_regressions(rows, drop_pct=drop_pct), "drop_pct": drop_pct}
+        regressions = find_regressions(rows, drop_pct=drop_pct)
+        return _json({"rows": rows, "regressions": regressions, "drop_pct": drop_pct})
 
     @app.get("/api/runs/{run_id}")
-    def api_run_detail(run_id: int) -> dict[str, Any]:
+    def api_run_detail(run_id: int) -> Response:
         run = db.get_run(run_id)
         if run is None:
             raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
-        return run
+        return _json(run)
 
     @app.get("/api/comparisons")
     def api_comparisons(
@@ -680,20 +754,20 @@ def create_app(cfg: AppConfig) -> FastAPI:
         include_scenarios: bool = False,
         include_baseline: int | None = None,
         include_candidate: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> Response:
         pair = (
             (include_baseline, include_candidate)
             if (include_baseline is not None and include_candidate is not None)
             else None
         )
-        return db.list_comparisons(
-            scenario_name=scenario,
-            limit=limit,
-            expected_oracle_fp=_expected_oracle_fp(),
-            golden_ok=_golden_ok(),
-            include_observations=include_observations,
-            include_pair=pair,
-            include_scenarios=include_scenarios,
+        return _json(
+            _list_comparisons(
+                scenario_name=scenario,
+                limit=limit,
+                include_observations=include_observations,
+                include_pair=pair,
+                include_scenarios=include_scenarios,
+            )
         )
 
     def _validate_compare_pair(
@@ -807,10 +881,10 @@ def create_app(cfg: AppConfig) -> FastAPI:
         return report
 
     @app.get("/api/ledger")
-    def api_ledger(status: str | None = None, scenario: str | None = None) -> dict[str, Any]:
+    def api_ledger(status: str | None = None, scenario: str | None = None) -> Response:
         if status and status not in VALID_CLASSIFICATION_STATUSES:
             raise HTTPException(status_code=422, detail=f"Invalid classification status: {status}")
-        return {"entries": db.list_ledger(status=status, scenario_name=scenario)}
+        return _json({"entries": db.list_ledger(status=status, scenario_name=scenario)})
 
     @app.post("/api/ledger/{signature_id}/classify")
     def api_classify(signature_id: int, body: ClassifySignatureRequest) -> dict[str, Any]:
@@ -847,6 +921,8 @@ def create_app(cfg: AppConfig) -> FastAPI:
             "active_runs": db.active_runs(),
             "jobs": db.list_jobs(limit=30),
             "worker": db.get_worker_status(),
+            # The nav badge needs only these; it used to poll the much heavier /api/overview.
+            "job_counts": db.job_counts(),
         }
 
     @app.post("/api/jobs")
@@ -1027,11 +1103,14 @@ def create_app(cfg: AppConfig) -> FastAPI:
         index_html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
         return HTMLResponse(index_html, headers={"Cache-Control": "no-store"})
 
-    class NoStoreStaticFiles(StaticFiles):
+    class RevalidateStaticFiles(StaticFiles):
+        """Always revalidate (so UI edits show up at once), but let the browser keep a copy:
+        an unchanged file costs a 304 on its ETag instead of a full download."""
+
         async def get_response(self, path: str, scope: Any) -> Any:
             resp = await super().get_response(path, scope)
-            resp.headers["Cache-Control"] = "no-store"
+            resp.headers["Cache-Control"] = "no-cache"
             return resp
 
-    app.mount("/static", NoStoreStaticFiles(directory=str(STATIC_DIR)), name="static")
+    app.mount("/static", RevalidateStaticFiles(directory=str(STATIC_DIR)), name="static")
     return app

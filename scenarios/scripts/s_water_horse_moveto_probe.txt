@@ -1,0 +1,133 @@
+# Water horse moveto probe (water_swim_horse 71.3): same steps as s_water_swim_horse up to player.moveto 0004E28E -120 0 0 (Retail rests at Z 567.3, viblivion at 529.6, every run), same 352-frame gap before the next event so the weather pin lands where it does in the scenario (H-57). Then console: player.getpos z, prid 0003F6FE getpos x/y/z + GetDisabled, prid 0004E28E getpos x/y/z; console shot; console closed; 1st-person level and look-down shots; 3rd person (R) look-down and side shots to show what the player stands on.
+# shot: before_water_horse @800
+# shot: moveto_1p @3270
+# shot: console_positions @3990
+# shot: moveto_1p_down @4070
+# shot: moveto_3p @4200
+# shot: moveto_3p_down @4260
+# shot: moveto_3p_side @4330
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+836 text tgm
+857 key_down 0x1C
+861 key_up 0x1C
+873 text coc ICTalosBridge03
+942 key_down 0x1C
+946 key_up 0x1C
+964 key_down 0x29
+968 key_up 0x29
+1612 key_down 0x29
+1616 key_up 0x29
+1640 text player.SetPos X 6144
+1712 key_down 0x1C
+1716 key_up 0x1C
+1730 text player.SetPos Y 63488
+1805 key_down 0x1C
+1809 key_up 0x1C
+1823 text player.SetPos Z -20
+1892 key_down 0x1C
+1896 key_up 0x1C
+1910 key_down 0x29
+1914 key_up 0x29
+1998 mouse_move 0 180
+2004 mouse_move 0 180
+2010 key_down 0x11
+2120 key_up 0x11
+2135 mouse_move 0 -220
+2141 mouse_move 0 -220
+2147 key_down 0x11
+2149 key_down 0x12
+2222 key_up 0x12
+2224 key_up 0x11
+2247 key_down 0x29
+2251 key_up 0x29
+2275 text prid 0004E28E
+2326 key_down 0x1C
+2330 key_up 0x1C
+2346 text enable
+2376 key_down 0x1C
+2380 key_up 0x1C
+2396 text SetRestrained 1
+2442 key_down 0x1C
+2445 key_up 0x1C
+2458 text SetPos X -191265.5
+2504 key_down 0x1C
+2507 key_up 0x1C
+2520 text SetPos Y -26664.4
+2564 key_down 0x1C
+2567 key_up 0x1C
+2580 text SetAngle Z 180
+2618 key_down 0x1C
+2621 key_up 0x1C
+2634 text prid 0003F6FE
+2680 key_down 0x1C
+2683 key_up 0x1C
+2696 text disable
+2730 key_down 0x1C
+2733 key_up 0x1C
+2746 text prid 0004E9A8
+2792 key_down 0x1C
+2795 key_up 0x1C
+2808 text disable
+2842 key_down 0x1C
+2845 key_up 0x1C
+2858 text player.moveto 0004E28E -120 0 0
+2928 key_down 0x1C
+2932 key_up 0x1C
+3284 key_down 0x29
+3288 key_up 0x29
+3308 text player.getpos z
+3358 key_down 0x1C
+3361 key_up 0x1C
+3374 text prid 0003F6FE
+3420 key_down 0x1C
+3423 key_up 0x1C
+3436 text getpos x
+3472 key_down 0x1C
+3475 key_up 0x1C
+3488 text getpos y
+3524 key_down 0x1C
+3527 key_up 0x1C
+3540 text getpos z
+3576 key_down 0x1C
+3579 key_up 0x1C
+3592 text GetDisabled
+3634 key_down 0x1C
+3637 key_up 0x1C
+3650 text prid 0004E28E
+3696 key_down 0x1C
+3699 key_up 0x1C
+3712 text getpos x
+3748 key_down 0x1C
+3751 key_up 0x1C
+3764 text getpos y
+3800 key_down 0x1C
+3803 key_up 0x1C
+3816 text getpos z
+3852 key_down 0x1C
+3855 key_up 0x1C
+4000 key_down 0x29
+4004 key_up 0x29
+4030 mouse_move 0 180
+4036 mouse_move 0 180
+4080 mouse_move 0 -180
+4086 mouse_move 0 -180
+4110 key_down 0x13
+4114 key_up 0x13
+4210 mouse_move 0 120
+4280 mouse_move 400 0
+4286 mouse_move 400 0

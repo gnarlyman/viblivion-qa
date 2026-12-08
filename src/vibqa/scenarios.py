@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 SUBSYSTEM_MAP: dict[str, str] = {
     "s_fight": "Combat",
@@ -197,6 +198,40 @@ def load_scenario_index(scenarios_dir: Path) -> list[dict[str, object]]:
     data = json.loads(index_path.read_text(encoding="utf-8"))
     items = data.get("scenarios", [])
     return items if isinstance(items, list) else []
+
+
+def get_current_scenario(db: Any, scenarios_dir: Path, name: str) -> dict[str, Any] | None:
+    """The scenario's DB row, checked against the script on disk (H-89).
+
+    The runners take shot frames / exit frame from the DB row but the script from disk. Another
+    checkout can sync an older index entry into the shared DB, so a row whose `script_sha256`
+    differs from the script file is re-synced from this checkout's `index.json` when that entry
+    matches the file; if neither matches, running would compare the wrong frames, so it raises.
+    """
+    row = db.get_scenario(name)
+    script = scenarios_dir / "scripts" / f"{name}.txt"
+    if not script.is_file():
+        return row
+    file_sha = hashlib.sha256(script.read_bytes()).hexdigest()
+    if row is not None and row.get("script_sha256") in ("", file_sha):
+        return row
+    entry = next((e for e in load_scenario_index(scenarios_dir) if e.get("name") == name), None)
+    if entry is not None and entry.get("source_sha256") == file_sha:
+        if row is not None:
+            row_status = row.get("status")
+            entry = {**entry, "status": row_status} if row_status else entry
+        db.sync_scenarios_from_index([entry])
+        print(
+            f"[scenario] {name}: DB row was for script sha {str((row or {}).get('script_sha256'))[:12]}; "
+            f"re-synced from index.json ({file_sha[:12]})",
+            flush=True,
+        )
+        return db.get_scenario(name)
+    raise RuntimeError(
+        f"Scenario {name}: script file sha {file_sha[:12]} matches neither the DB row "
+        f"({str((row or {}).get('script_sha256'))[:12]}) nor index.json "
+        f"({str((entry or {}).get('source_sha256'))[:12]}); update scenarios/index.json first"
+    )
 
 
 def load_save_checkpoints_config(config_path: Path) -> dict[str, object]:

@@ -14,6 +14,8 @@ else:
     winreg = None  # type: ignore[assignment]
 
 DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
+# Selects another SDL2 proxy shim DLL for viblivion --shim runs (H-109 experiments).
+SHIM_DLL_ENV = "VIBQA_SHIM_DLL"
 
 _COMMON_OBLIVION_DIRS: tuple[Path, ...] = (
     Path(r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion"),
@@ -166,8 +168,28 @@ class AppConfig:
         return self.artifacts_root / "logs"
 
     @property
-    def shim_dll(self) -> Path:
+    def default_shim_dll(self) -> Path:
         return self.repo_root / "tools" / "vib_shim" / "out" / "vib_sdl2_shim.dll"
+
+    @property
+    def shim_dll(self) -> Path:
+        """The SDL2 proxy shim runs use: `VIBQA_SHIM_DLL` (a path; relative = repo root) or the default.
+
+        A run with another DLL records it (`shim_dll_custom`, `shim_dll_sha256` in the run summary), and
+        run reuse matches on that sha, so an experimental shim never picks up default-shim results.
+        """
+        override = os.environ.get(SHIM_DLL_ENV, "").strip()
+        if override:
+            p = Path(override).expanduser()
+            return p if p.is_absolute() else (self.repo_root / p)
+        return self.default_shim_dll
+
+    @property
+    def shim_dll_is_custom(self) -> bool:
+        try:
+            return self.shim_dll.resolve() != self.default_shim_dll.resolve()
+        except OSError:
+            return self.shim_dll != self.default_shim_dll
 
     def ensure_runtime_dirs(self) -> None:
         for p in (

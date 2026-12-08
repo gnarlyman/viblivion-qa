@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from vibqa.compare.exemptions import default_hud_regions
+from vibqa.compare.hud_template import HudTemplate, hud_gate_mask, load_hud_template
 
 
 @dataclass(slots=True)
@@ -52,6 +53,12 @@ class ImageDiffResult:
     edge_iou: float | None = None
     hud_max_abs_diff: int | None = None
     hud_pixel_gate_passed: bool | None = None
+    # H-77: "template" gates only opaque HUD pixels the Retail shot shows (see hud_template.py);
+    # "rect" gates every pixel of the HUD rectangles (no template for this resolution).
+    hud_gate_mode: str | None = None
+    hud_gate_pixels: int = 0
+    hud_gate_max_abs_diff: int | None = None
+    hud_gate_regions: list[str] = field(default_factory=list)
     region_scores: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -119,6 +126,12 @@ class ImageDiffResult:
                 int(self.hud_max_abs_diff) if self.hud_max_abs_diff is not None else None
             ),
             "hud_pixel_gate_passed": self.hud_pixel_gate_passed,
+            "hud_gate_mode": self.hud_gate_mode,
+            "hud_gate_pixels": int(self.hud_gate_pixels),
+            "hud_gate_max_abs_diff": (
+                int(self.hud_gate_max_abs_diff) if self.hud_gate_max_abs_diff is not None else None
+            ),
+            "hud_gate_regions": list(self.hud_gate_regions),
             "region_scores": self.region_scores,
         }
 
@@ -597,8 +610,14 @@ def compare_images(
     hud_regions: list[dict[str, Any]] | None = None,
     is_cross_engine: bool = True,
     shift_search_px: int = 6,
+    hud_template: HudTemplate | None | str = "auto",
 ) -> ImageDiffResult:
-    """Compare images with opaque normalization, region splits, exemptions, and shifts."""
+    """Compare images with opaque normalization, region splits, exemptions, and shifts.
+
+    `hud_template` selects the pixels of the strict HUD pixel gate: "auto" loads the shipped
+    template for the image size, a `HudTemplate` is used as given, and None (or no template for
+    this size) falls back to every pixel of the HUD rectangles.
+    """
     ref = load_opaque_rgb(ref_path)
     cand = load_opaque_rgb(cand_path)
     rh, rw = ref.shape[:2]
@@ -719,11 +738,28 @@ def compare_images(
         hud_inlier_pct = 100.0 * float(np.mean(raw_inlier_mask[hud_comp_mask]))
         hud_match_pct = _visual_match_pct(hud_ssim, hud_inlier_pct)
         hud_max_abs_diff: int | None = int(np.max(max_ch_diff[hud_comp_mask]))
-        hud_pixel_gate_passed: bool | None = hud_max_abs_diff <= HUD_PIXEL_GATE_MAX_DIFF
     else:
         hud_match_pct = 100.0
         hud_max_abs_diff = None
+
+    tmpl = load_hud_template(rw, rh) if isinstance(hud_template, str) else hud_template
+    hud_gate_regions: list[str] = []
+    if tmpl is not None and tmpl.mask.shape == (rh, rw):
+        hud_gate_mode: str | None = "template"
+        tmpl_gate, hud_gate_regions = hud_gate_mask(ref, tmpl, hud_defs)
+        gate_px_mask = hud_comp_mask & tmpl_gate
+    else:
+        hud_gate_mode = "rect"
+        gate_px_mask = hud_comp_mask
+    hud_gate_pixels = int(np.count_nonzero(gate_px_mask))
+    if hud_gate_pixels:
+        hud_gate_max_abs_diff: int | None = int(np.max(max_ch_diff[gate_px_mask]))
+        hud_pixel_gate_passed: bool | None = hud_gate_max_abs_diff <= HUD_PIXEL_GATE_MAX_DIFF
+    else:
+        hud_gate_max_abs_diff = None
         hud_pixel_gate_passed = None
+        if not np.any(hud_comp_mask):
+            hud_gate_mode = None
 
     lum_ref = ref.astype(np.float64) @ _LUMA_WEIGHTS
     lum_cand = cand.astype(np.float64) @ _LUMA_WEIGHTS
@@ -853,6 +889,10 @@ def compare_images(
         edge_iou=edge_iou,
         hud_max_abs_diff=hud_max_abs_diff,
         hud_pixel_gate_passed=hud_pixel_gate_passed,
+        hud_gate_mode=hud_gate_mode,
+        hud_gate_pixels=hud_gate_pixels,
+        hud_gate_max_abs_diff=hud_gate_max_abs_diff,
+        hud_gate_regions=hud_gate_regions,
         region_scores=region_scores,
     )
 

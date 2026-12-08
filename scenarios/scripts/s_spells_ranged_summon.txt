@@ -1,4 +1,4 @@
-# Spells ranged and summon: god mode in Weye, first person (R), stats set so all spells cast, hostile creatures spawned ahead; casts Fire/Frost/Shock Target & Area projectiles, Spore Cloud (Paralyze), Illuminate, Summon Skeleton & Flame Atronach, Bound Sword (swung) & Bound Bow (drawn), Spell Reflection, and Invisibility; shots before action, at spawn, in flight, on impact, and on summon/bound equip.
+# Spells ranged and summon: god mode in Weye, first person (R), stats set so all spells cast; all AI is frozen (global tai, no ref selected) before two hostile creatures are spawned ahead, and both are pinned with prid/setpos/setangle off the line of fire (mud crab FF0008FD at (-110, 60), spider daedra FF0008FE at (90, 140), both facing the player) and given 5000 Health so no death ragdoll; the spells are aimed past them at the far wall; casts Fire/Frost/Shock Target & Area projectiles, Spore Cloud (Paralyze), Illuminate, Summon Skeleton & Flame Atronach (AI stays off), Bound Sword (swung) & Bound Bow (drawn), Spell Reflection, and Invisibility; shots before action, at spawn, in flight, on impact, and on summon/bound equip.
 # shot: before_first_action @800
 # shot: creatures_spawned_ahead @1731
 # shot: flash_bolt_in_flight @3283
@@ -42,78 +42,108 @@
 808 key_down 0x29
 812 key_up 0x29
 832 text tgm
-853 key_down 0x1C
+854 key_down 0x1C
 857 key_up 0x1C
-867 text player.setav magicka 5000
-954 key_down 0x1C
-958 key_up 0x1C
-968 text player.setav destruction 100
-1064 key_down 0x1C
-1068 key_up 0x1C
-1078 text player.setav conjuration 100
+864 text tai
+886 key_down 0x1C
+889 key_up 0x1C
+896 text player.placeatme 000bb9db 1 200 0
+978 key_down 0x1C
+981 key_up 0x1C
+988 text player.placeatme 0009db09 1 280 0
+1070 key_down 0x1C
+1073 key_up 0x1C
+1080 text prid FF0008FD
+1122 key_down 0x1C
+1125 key_up 0x1C
+1132 text setpos x -110
 1174 key_down 0x1C
-1178 key_up 0x1C
-1188 text player.setav illusion 100
-1275 key_down 0x1C
+1177 key_up 0x1C
+1184 text setpos y 60
+1222 key_down 0x1C
+1225 key_up 0x1C
+1232 text setangle z 152
+1276 key_down 0x1C
 1279 key_up 0x1C
-1289 text player.setav mysticism 100
-1379 key_down 0x1C
-1383 key_up 0x1C
-1393 text player.placeatme 000bb9db 1 200 0
-1504 key_down 0x1C
-1508 key_up 0x1C
-1518 text player.placeatme 0009db09 1 280 0
-1629 key_down 0x1C
-1633 key_up 0x1C
-1643 text tcai
-1656 key_down 0x1C
-1660 key_up 0x1C
+1286 text setav health 5000
+1336 key_down 0x1C
+1339 key_up 0x1C
+1346 text prid FF0008FE
+1388 key_down 0x1C
+1391 key_up 0x1C
+1398 text setpos x 90
+1436 key_down 0x1C
+1439 key_up 0x1C
+1446 text setpos y 140
+1486 key_down 0x1C
+1489 key_up 0x1C
+1496 text setangle z 198
+1540 key_down 0x1C
+1543 key_up 0x1C
+1550 text setav health 5000
+1600 key_down 0x1C
+1603 key_up 0x1C
 1668 key_down 0x29
 1672 key_up 0x29
 1731 key_down 0x29
 1735 key_up 0x29
-1755 text player.addspell 000A97E0
-1839 key_down 0x1C
-1843 key_up 0x1C
-1853 text player.addspell 000A97E7
-1937 key_down 0x1C
-1941 key_up 0x1C
-1951 text player.addspell 000A97EC
-2035 key_down 0x1C
-2039 key_up 0x1C
-2049 text player.addspell 0003C3D6
-2133 key_down 0x1C
-2137 key_up 0x1C
-2147 text player.addspell 000A97F4
-2231 key_down 0x1C
-2235 key_up 0x1C
-2245 text player.addspell 0003C3D9
-2329 key_down 0x1C
-2333 key_up 0x1C
-2343 text player.addspell 0007F395
-2427 key_down 0x1C
-2431 key_up 0x1C
-2441 text player.addspell 000A319D
-2525 key_down 0x1C
-2529 key_up 0x1C
-2539 text player.addspell 000AA05F
-2623 key_down 0x1C
-2627 key_up 0x1C
-2637 text player.addspell 000AA05A
-2721 key_down 0x1C
-2725 key_up 0x1C
-2735 text player.addspell 000A97BD
-2819 key_down 0x1C
-2823 key_up 0x1C
-2833 text player.addspell 000A97B5
-2917 key_down 0x1C
-2921 key_up 0x1C
-2931 text player.addspell 000AA053
-3015 key_down 0x1C
-3019 key_up 0x1C
-3029 text player.addspell 000A97C0
-3113 key_down 0x1C
-3117 key_up 0x1C
+1755 text player.setav magicka 5000
+1817 key_down 0x1C
+1820 key_up 0x1C
+1825 text player.setav destruction 100
+1893 key_down 0x1C
+1896 key_up 0x1C
+1901 text player.setav conjuration 100
+1969 key_down 0x1C
+1972 key_up 0x1C
+1977 text player.setav illusion 100
+2039 key_down 0x1C
+2042 key_up 0x1C
+2047 text player.setav mysticism 100
+2111 key_down 0x1C
+2114 key_up 0x1C
+2119 text player.addspell 000A97E0
+2179 key_down 0x1C
+2182 key_up 0x1C
+2187 text player.addspell 000A97E7
+2247 key_down 0x1C
+2250 key_up 0x1C
+2255 text player.addspell 000A97EC
+2315 key_down 0x1C
+2318 key_up 0x1C
+2323 text player.addspell 0003C3D6
+2383 key_down 0x1C
+2386 key_up 0x1C
+2391 text player.addspell 000A97F4
+2451 key_down 0x1C
+2454 key_up 0x1C
+2459 text player.addspell 0003C3D9
+2519 key_down 0x1C
+2522 key_up 0x1C
+2527 text player.addspell 0007F395
+2587 key_down 0x1C
+2590 key_up 0x1C
+2595 text player.addspell 000A319D
+2655 key_down 0x1C
+2658 key_up 0x1C
+2663 text player.addspell 000AA05F
+2723 key_down 0x1C
+2726 key_up 0x1C
+2731 text player.addspell 000AA05A
+2791 key_down 0x1C
+2794 key_up 0x1C
+2799 text player.addspell 000A97BD
+2859 key_down 0x1C
+2862 key_up 0x1C
+2867 text player.addspell 000A97B5
+2927 key_down 0x1C
+2930 key_up 0x1C
+2935 text player.addspell 000AA053
+2995 key_down 0x1C
+2998 key_up 0x1C
+3003 text player.addspell 000A97C0
+3063 key_down 0x1C
+3066 key_up 0x1C
 3127 text SelectPlayerSpell 000A97E0
 3217 key_down 0x1C
 3221 key_up 0x1C

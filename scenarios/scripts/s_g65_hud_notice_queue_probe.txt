@@ -1,0 +1,271 @@
+# G-65 HUD notice-queue probe: the player already starts in Weye; first person (R); console tgm; then three parts, each queues four 'X added.' notices with player.additem (Enter every 70 frames, so the queue never empties and every later notice starts when the one before times out; each lasts 3.0 s = 181 frames at 60 Hz). Part A (Enters 921-1131) drains with the console closed; Part B (Enters 1784-1994) drains with the console open; Part C (Enters 2684-2894) drains while the console is toggled open/closed every 40 frames. Screenshots every 3 frames within +-18 frames of each expected transition (first Enter + 181*k) and every 90 frames elsewhere. No AI changes; ends in mode=1.
+# shot: coarse_900 @900
+# shot: coarse_990 @990
+# shot: coarse_1080 @1080
+# shot: a1_m18 @1084
+# shot: a1_m15 @1087
+# shot: a1_m12 @1090
+# shot: a1_m09 @1093
+# shot: a1_m06 @1096
+# shot: a1_m03 @1099
+# shot: a1_p00 @1102
+# shot: a1_p03 @1105
+# shot: a1_p06 @1108
+# shot: a1_p09 @1111
+# shot: a1_p12 @1114
+# shot: a1_p15 @1117
+# shot: a1_p18 @1120
+# shot: coarse_1170 @1170
+# shot: coarse_1260 @1260
+# shot: a2_m18 @1265
+# shot: a2_m15 @1268
+# shot: a2_m12 @1271
+# shot: a2_m09 @1274
+# shot: a2_m06 @1277
+# shot: a2_m03 @1280
+# shot: a2_p00 @1283
+# shot: a2_p03 @1286
+# shot: a2_p06 @1289
+# shot: a2_p09 @1292
+# shot: a2_p12 @1295
+# shot: a2_p15 @1298
+# shot: a2_p18 @1301
+# shot: coarse_1350 @1350
+# shot: coarse_1440 @1440
+# shot: a3_m18 @1446
+# shot: a3_m15 @1449
+# shot: a3_m12 @1452
+# shot: a3_m09 @1455
+# shot: a3_m06 @1458
+# shot: a3_m03 @1461
+# shot: a3_p00 @1464
+# shot: a3_p03 @1467
+# shot: a3_p06 @1470
+# shot: a3_p09 @1473
+# shot: a3_p12 @1476
+# shot: a3_p15 @1479
+# shot: a3_p18 @1482
+# shot: coarse_1530 @1530
+# shot: coarse_1620 @1620
+# shot: a4_m18 @1627
+# shot: a4_m15 @1630
+# shot: a4_m12 @1633
+# shot: a4_m09 @1636
+# shot: a4_m06 @1639
+# shot: a4_m03 @1642
+# shot: a4_p00 @1645
+# shot: a4_p03 @1648
+# shot: a4_p06 @1651
+# shot: a4_p09 @1654
+# shot: a4_p12 @1657
+# shot: a4_p15 @1660
+# shot: a4_p18 @1663
+# shot: coarse_1710 @1710
+# shot: coarse_1800 @1800
+# shot: coarse_1890 @1890
+# shot: b1_m18 @1947
+# shot: b1_m15 @1950
+# shot: b1_m12 @1953
+# shot: b1_m09 @1956
+# shot: b1_m06 @1959
+# shot: b1_m03 @1962
+# shot: b1_p00 @1965
+# shot: b1_p03 @1968
+# shot: b1_p06 @1971
+# shot: b1_p09 @1974
+# shot: b1_p12 @1977
+# shot: b1_p15 @1980
+# shot: b1_p18 @1983
+# shot: coarse_2070 @2070
+# shot: b2_m18 @2128
+# shot: b2_m15 @2131
+# shot: b2_m12 @2134
+# shot: b2_m09 @2137
+# shot: b2_m06 @2140
+# shot: b2_m03 @2143
+# shot: b2_p00 @2146
+# shot: b2_p03 @2149
+# shot: b2_p06 @2152
+# shot: b2_p09 @2155
+# shot: b2_p12 @2158
+# shot: b2_p15 @2161
+# shot: b2_p18 @2164
+# shot: coarse_2250 @2250
+# shot: b3_m18 @2309
+# shot: b3_m15 @2312
+# shot: b3_m12 @2315
+# shot: b3_m09 @2318
+# shot: b3_m06 @2321
+# shot: b3_m03 @2324
+# shot: b3_p00 @2327
+# shot: b3_p03 @2330
+# shot: b3_p06 @2333
+# shot: b3_p09 @2336
+# shot: b3_p12 @2339
+# shot: b3_p15 @2342
+# shot: b3_p18 @2345
+# shot: coarse_2430 @2430
+# shot: b4_m18 @2490
+# shot: b4_m15 @2493
+# shot: b4_m12 @2496
+# shot: b4_m09 @2499
+# shot: b4_m06 @2502
+# shot: b4_m03 @2505
+# shot: b4_p00 @2508
+# shot: b4_p03 @2511
+# shot: b4_p06 @2514
+# shot: b4_p09 @2517
+# shot: b4_p12 @2520
+# shot: b4_p15 @2523
+# shot: b4_p18 @2526
+# shot: coarse_2610 @2610
+# shot: coarse_2700 @2700
+# shot: coarse_2790 @2790
+# shot: c1_m18 @2847
+# shot: c1_m15 @2850
+# shot: c1_m12 @2853
+# shot: c1_m09 @2856
+# shot: c1_m06 @2859
+# shot: c1_m03 @2862
+# shot: c1_p00 @2865
+# shot: c1_p03 @2868
+# shot: c1_p06 @2871
+# shot: c1_p09 @2874
+# shot: c1_p12 @2877
+# shot: c1_p15 @2880
+# shot: c1_p18 @2883
+# shot: coarse_2970 @2970
+# shot: c2_m18 @3028
+# shot: c2_m15 @3031
+# shot: c2_m12 @3034
+# shot: c2_m09 @3037
+# shot: c2_m06 @3040
+# shot: c2_m03 @3043
+# shot: c2_p00 @3046
+# shot: c2_p03 @3049
+# shot: c2_p06 @3052
+# shot: c2_p09 @3055
+# shot: c2_p12 @3058
+# shot: c2_p15 @3061
+# shot: c2_p18 @3064
+# shot: coarse_3150 @3150
+# shot: c3_m18 @3209
+# shot: c3_m15 @3212
+# shot: c3_m12 @3215
+# shot: c3_m09 @3218
+# shot: c3_m06 @3221
+# shot: c3_m03 @3224
+# shot: c3_p00 @3227
+# shot: c3_p03 @3230
+# shot: c3_p06 @3233
+# shot: c3_p09 @3236
+# shot: c3_p12 @3239
+# shot: c3_p15 @3242
+# shot: c3_p18 @3245
+# shot: coarse_3330 @3330
+# shot: c4_m18 @3390
+# shot: c4_m15 @3393
+# shot: c4_m12 @3396
+# shot: c4_m09 @3399
+# shot: c4_m06 @3402
+# shot: c4_m03 @3405
+# shot: c4_p00 @3408
+# shot: c4_p03 @3411
+# shot: c4_p06 @3414
+# shot: c4_p09 @3417
+# shot: c4_p12 @3420
+# shot: c4_p15 @3423
+# shot: c4_p18 @3426
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+822 text tgm
+848 key_down 0x1C
+851 key_up 0x1C
+861 text player.additem 000914d2 1
+921 key_down 0x1C
+924 key_up 0x1C
+931 text player.additem 000914cf 1
+991 key_down 0x1C
+994 key_up 0x1C
+1001 text player.additem 000914cc 1
+1061 key_down 0x1C
+1064 key_up 0x1C
+1071 text player.additem 000914cb 1
+1131 key_down 0x1C
+1134 key_up 0x1C
+1144 key_down 0x29
+1148 key_up 0x29
+1700 key_down 0x29
+1704 key_up 0x29
+1724 text player.additem 000914c9 1
+1784 key_down 0x1C
+1787 key_up 0x1C
+1794 text player.additem 000914cd 1
+1854 key_down 0x1C
+1857 key_up 0x1C
+1864 text player.additem 00056e50 1
+1924 key_down 0x1C
+1927 key_up 0x1C
+1934 text player.additem 0004a24e 1
+1994 key_down 0x1C
+1997 key_up 0x1C
+2560 key_down 0x29
+2564 key_up 0x29
+2600 key_down 0x29
+2604 key_up 0x29
+2624 text player.additem 000228f0 1
+2684 key_down 0x1C
+2687 key_up 0x1C
+2694 text player.additem 000733d9 1
+2754 key_down 0x1C
+2757 key_up 0x1C
+2764 text player.additem 0002cf9f 1
+2824 key_down 0x1C
+2827 key_up 0x1C
+2834 text player.additem 000352c1 1
+2894 key_down 0x1C
+2897 key_up 0x1C
+2907 key_down 0x29
+2911 key_up 0x29
+2950 key_down 0x29
+2954 key_up 0x29
+2990 key_down 0x29
+2994 key_up 0x29
+3030 key_down 0x29
+3034 key_up 0x29
+3070 key_down 0x29
+3074 key_up 0x29
+3110 key_down 0x29
+3114 key_up 0x29
+3150 key_down 0x29
+3154 key_up 0x29
+3190 key_down 0x29
+3194 key_up 0x29
+3230 key_down 0x29
+3234 key_up 0x29
+3270 key_down 0x29
+3274 key_up 0x29
+3310 key_down 0x29
+3314 key_up 0x29
+3350 key_down 0x29
+3354 key_up 0x29
+3390 key_down 0x29
+3394 key_up 0x29
+3430 key_down 0x29
+3434 key_up 0x29
+3470 key_down 0x29
+3474 key_up 0x29

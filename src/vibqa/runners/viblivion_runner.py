@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -16,8 +17,9 @@ import time
 import urllib.request
 import zipfile
 from collections.abc import Callable
+from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from vibqa.compare.gpu_profiles import (
     VALID_GPU_PROFILES,
@@ -36,7 +38,13 @@ from vibqa.compare.state_diff import (
     parse_retail_state_log,
 )
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code
+from vibqa.crash_dumps import (
+    DumpWatch,
+    crash_dump_path,
+    dump_written_since,
+    find_crash_dump,
+    is_crash_exit_code,
+)
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
@@ -51,11 +59,13 @@ from vibqa.sandbox import (
     snapshot_host_dirs,
     write_instance_ini,
 )
-from vibqa.scenarios import load_scenario_index, resolve_save_checkpoints
+from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
 from vibqa.weather_sync import apply_weather_pin_shifts
 
 GITHUB_REPO = "new-coke/viblivion"
 RETAIL_FRAME_SEC = 1.0 / 60.0  # Matches stand-in binkw32.cpp OBLIVION_FIXED_CLOCK=1 (60.0 Hz)
+# H-80: extra time past the run timeout while WER is still writing this run's crash dump.
+DUMP_GRACE_S = 600.0
 
 
 def _find_release_exe(root: Path) -> Path | None:
@@ -244,6 +254,136 @@ def _fmt_sec_floor(sec: float) -> float:
     int_digits = len(str(int(sec)))
     q = 10 ** max(0, min(4, 6 - int_digits))
     return float(f"{math.floor(sec * q + 1e-6) / q:.6g}")
+
+
+# H-87: viblivion reads INI string settings with a 0x100-byte buffer (XINISetting.cpp, vanilla
+# `GetPrivateProfileString(..., acValue, 0x100, ...)`), so it keeps at most 255 characters of
+# `sHarnessShots`. Every shot past the cut was silently lost, and a cut token (e.g. "51.3166" -> "5")
+# fired a bogus shot at the wrong time.
+HARNESS_INI_STRING_CAP = 255
+# A compacted shot time stays at least this fraction of a frame above the previous frame boundary.
+SHOT_COMPACT_MARGIN_FRAMES = Fraction(1, 4)
+
+
+class HarnessShotsEncoding(NamedTuple):
+    """`sHarnessShots` as written to the INI, and the file name each shot is saved under."""
+
+    text: str
+    names: list[str]  # HarnessShot_<%g>.png per shot, in order (dropped shots included)
+    raw_len: int  # length of the plain `%.6g` join
+    compacted: bool
+    dropped: int  # shots cut because even the encoded string is longer than the cap
+
+
+def _shot_fire_frame(token: str, fps: int) -> int:
+    """Harness-clock frame on which a shot time fires on the shim's virtual clock.
+
+    FpsUnlock::HarnessTick takes shot i when `fsince >= atof(token_i)`, where `fsince` is
+    (QPC(now) - QPC(mark)) / QPF and the shim returns QPC(frame) = base + floor(frame * QPF / fps).
+    So `fsince` at harness frame k is k / fps (within 1 QPC tick), and a time t fires on the
+    first frame k with k / fps >= t: k = ceil(t * fps).
+    """
+    return math.ceil(Fraction(token) * fps)
+
+
+def _compact_shot_token(token: str, fps: int) -> str:
+    """Shortest decimal that fires on the same virtual frame as `token` (see `_shot_fire_frame`).
+
+    The result c satisfies (k - 1 + margin) / fps <= c <= t, where t = float(token) and k is its
+    firing frame: c <= t means it is reached no later than t, and c stays a quarter frame above
+    frame k - 1, so it cannot fire a frame early. Among the shortest candidates the largest
+    (closest to t) is chosen. A time already in the bottom quarter of its frame is kept as is.
+    """
+    t = Fraction(token)
+    if t <= 0:
+        return token
+    k = _shot_fire_frame(token, fps)
+    lo = (Fraction(k - 1) + SHOT_COMPACT_MARGIN_FRAMES) / fps
+    if t < lo:
+        return token
+    for digits in range(0, 7):
+        scale = 10**digits
+        cand = Fraction(math.floor(t * scale), scale)
+        if cand >= lo:
+            out = f"{float(cand):.6g}"
+            # The game names the file with %g (6 significant digits): the token must round-trip.
+            if Fraction(out) == cand and len(out) <= len(token):
+                return out
+            break
+    return token
+
+
+def encode_harness_shots(
+    shot_secs: list[float],
+    *,
+    fps: int | None,
+    cap: int = HARNESS_INI_STRING_CAP,
+) -> HarnessShotsEncoding:
+    """Encode shot times for `sHarnessShots` so the game reads every one of them (H-87).
+
+    - If the plain `%.6g` join fits in `cap` characters, it is used unchanged.
+    - Otherwise, when `fps` is given (shim mode: a virtual fps-Hz clock), each time is replaced by
+      the shortest decimal that fires on the same frame (`_compact_shot_token`).
+    - If the string is still too long, only whole tokens are written (never a cut one), and the
+      count of shots left out is returned as `dropped`.
+    """
+    plain = [f"{s:.6g}" for s in shot_secs]
+    raw_len = len(",".join(plain))
+    tokens = plain
+    compacted = False
+    if raw_len > cap and fps:
+        tokens = [_compact_shot_token(tok, int(fps)) for tok in plain]
+        compacted = tokens != plain
+    kept = len(tokens)
+    while kept and len(",".join(tokens[:kept])) > cap:
+        kept -= 1
+    names = [f"HarnessShot_{tok}.png" for tok in tokens]
+    return HarnessShotsEncoding(
+        text=",".join(tokens[:kept]),
+        names=names,
+        raw_len=raw_len,
+        compacted=compacted,
+        dropped=len(tokens) - kept,
+    )
+
+
+def harness_shots_message(report: dict[str, Any]) -> str:
+    """One-line note on how sHarnessShots met the INI cap ("" when the plain list fits).
+
+    Shots moved later than their labelled frame (H-100) are always reported.
+    """
+    retimed = (report or {}).get("retimed") or []
+    retimed_msg = (
+        f"WARNING: {len(retimed)} shot(s) taken later than their labelled frame "
+        f"(frame, frames late: {retimed[:8]}{' ...' if len(retimed) > 8 else ''}) (H-100)"
+        if retimed
+        else ""
+    )
+    if not report or int(report.get("raw_len") or 0) <= int(report.get("ini_cap") or 0):
+        return retimed_msg
+    if retimed_msg:
+        return f"{harness_shots_message({**report, 'retimed': []})}; {retimed_msg}"
+    msg = (
+        f"{report['shots']} shot times need {report['raw_len']} chars, over the game's "
+        f"{report['ini_cap']}-char INI cap (H-87); "
+    )
+    ini_how = (
+        f"INI value re-encoded to {report['encoded_len']} chars on the same frames"
+        if report.get("compacted")
+        else f"INI value {report['encoded_len']} chars (not re-encoded: no virtual clock)"
+    )
+    if report.get("shim_full_list"):
+        msg += f"full list ({len(report['shim_full_list'])} chars) passed to the shim; {ini_how}"
+        if report.get("ini_dropped"):
+            msg += f" as the fallback, which holds {report['shots'] - report['ini_dropped']} shots"
+        return msg
+    msg += ini_how
+    if report.get("shots_dropped_ini_cap"):
+        msg += (
+            f"; WARNING: {report['shots_dropped_ini_cap']} trailing shot(s) still do not fit "
+            f"and will not be taken (frames {report['dropped_frames']})"
+        )
+    return msg
 
 
 VALID_HARNESS_MODES = ("tier0", "shim")
@@ -454,8 +594,12 @@ def extract_shim_script_from_retail_script(
     scenario_name: str | None = None,
     emit_shim_face: bool = False,
     load_pause: bool = False,
+    retail_clock: bool = False,
 ) -> str:
     """Extract post-world raw gameplay & console input from a Retail script, mapped to 0-based shim frames.
+
+    `retail_clock=True` (H-109) adds `<frame> clock_offset <n>` lines: the Retail frames the mapping
+    excluded before that script frame, so the shim's Retail clock follows Retail's frame phase.
 
     Excludes pre-world main-menu clicks (handled by sHarnessLoadSave), harness-only
     `face` meta-commands (handled by `Heading` in `sHarnessConsole` unless
@@ -492,15 +636,21 @@ def extract_shim_script_from_retail_script(
     load_spans: list[tuple[int, int]] = (
         list(getattr(shim_at, "load_spans", [])) if (load_pause and shim_at is not None) else []
     )
+    # H-108: a same-cell load (fast travel within one cell) has no cell change for the shim to
+    # see; its mark says `jump`, so the shim starts the pause on the player's position jump.
+    jump_starts: frozenset[int] = (
+        frozenset(getattr(shim_at, "jump_load_starts", frozenset())) if load_spans else frozenset()
+    )
     load_marks: list[tuple[int, int, int]] = []  # (retail ld_s, retail ld_e, shim mark)
     for ld_s, ld_e in load_spans:
         if ld_e > min_world_frame and shim_at is not None:
             load_marks.append((ld_s, ld_e, shim_at(ld_s)))
 
     out_events: list[tuple[int, int, str]] = []  # (shim frame, order, line)
-    for _ld_s, _ld_e, mark in load_marks:
+    for ld_s, _ld_e, mark in load_marks:
         mark_fr = mark if fps_val == 60 else int(round(mark * fps_val / 60.0))
-        out_events.append((mark_fr, -1, f"{mark_fr} load_mark"))
+        suffix = " jump" if ld_s in jump_starts else ""
+        out_events.append((mark_fr, -1, f"{mark_fr} load_mark{suffix}"))
     for idx, (fr, op, arg) in enumerate(raw_events):
         if fr < min_world_frame or idx in redundant_tildes:
             continue
@@ -514,8 +664,16 @@ def extract_shim_script_from_retail_script(
         rel_fr = base_fr if fps_val == 60 else int(round(base_fr * fps_val / 60.0))
         out_events.append((rel_fr, idx, f"{rel_fr} {op} {arg}".rstrip()))
 
-    if load_marks:
-        # Stable by frame; load_mark lines (order -1) precede inputs on the same frame.
+    clock_steps = (
+        retail_clock_offsets(retail_state_samples, shim_at, shim_ws)
+        if (retail_clock and fps_val == 60)
+        else []
+    )
+    for rel, off in clock_steps:
+        out_events.append((rel, -2, f"{rel} clock_offset {off}"))
+
+    if load_marks or clock_steps:
+        # Stable by frame; clock_offset (-2) and load_mark (-1) lines precede inputs on the same frame.
         out_events.sort(key=lambda e: (e[0], e[1]))
     out_lines = ["# Auto-generated 0-based in-world shim input script"]
     out_lines.extend(line for _f, _o, line in out_events)
@@ -774,8 +932,16 @@ def build_tier0_harness_overrides(
     shim_fps: int = 60,
     emit_shim_face: bool = False,
     load_pause: bool = False,
+    shots_report: dict[str, Any] | None = None,
+    shim_full_shots: bool = False,
 ) -> tuple[list[tuple[str, str, str]], dict[str, int]]:
-    """Map scenario shot_frames/exit_frame + optional Retail state into viblivion harness INI keys."""
+    """Map scenario shot_frames/exit_frame + optional Retail state into viblivion harness INI keys.
+
+    `shots_report`, if given, is filled with how `sHarnessShots` was encoded against the game's
+    255-character INI cap (H-87), including `shots_dropped_ini_cap`. `shim_full_shots` (shim
+    mode, sHarnessShots PDB RVA known) puts the full list in `shots_report["shim_full_list"]`
+    for the shim (VIBQA_HARNESS_SHOTS) when the INI value cannot hold it.
+    """
     if harness_mode not in VALID_HARNESS_MODES:
         raise ValueError(f"Unsupported harness_mode: {harness_mode!r}")
     is_shim = harness_mode == "shim"
@@ -820,23 +986,67 @@ def build_tier0_harness_overrides(
 
     shot_secs: list[float] = []
     shot_frame_times: list[tuple[int, float]] = []
-    shot_map: dict[str, int] = {}
+    # H-100: shots that had to be moved later than their requested frame (frame, frames late).
+    retimed_shots: list[tuple[int, int]] = []
     prev_sec = 0.0
     for fr in raw_shots:
         if exact_timing:
-            raw_sec = max(0.25, _frame_to_sec(fr))
-            sec = fmt_t(max(prev_sec + 0.05, raw_sec))
+            # H-74: Retail shoots Present N (1-based, d3d9 stand-in `g_frame+1 == shot`), which is
+            # rendered at clock frame N-1; the harness requests the shot at the next Present after
+            # `fsince >= fAt`, so in shim mode the request time is one frame earlier.
+            raw_sec = max(0.25, _frame_to_sec(fr) - (frame_sec if is_shim else 0.0))
+            # H-100: the game takes at most one shot per frame (FpsUnlock HarnessTick `break`s
+            # after a shot) and the request is written at that frame's Present, so on the shim's
+            # exact virtual clock consecutive frames are fine. The old 0.05 s (3-frame) minimum
+            # moved close shots later while their files kept the requested frame label.
+            min_gap = frame_sec if is_shim else 0.05
+            sec = fmt_t(max(prev_sec + min_gap, raw_sec))
+            if is_shim and sec > raw_sec + frame_sec / 2:
+                retimed_shots.append((int(fr), round((sec - raw_sec) / frame_sec)))
         else:
             raw_sec = max(0.5, _frame_to_sec(fr))
             sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
         prev_sec = sec
         shot_secs.append(sec)
         shot_frame_times.append((fr, sec))
-        shot_map[f"HarnessShot_{sec:.6g}.png"] = fr
+    shot_frames_out = [fr for fr, _ in shot_frame_times]
 
     if not shot_secs:
         shot_secs = [1.0]
-        shot_map["HarnessShot_1.png"] = anchor + 60
+        shot_frames_out = [anchor + 60]
+
+    # H-87: the game keeps only 255 characters of sHarnessShots. A string that fits is written
+    # unchanged; a longer one is re-encoded (shim: same frames, shorter decimals) and never cut
+    # mid-token. The shot times used below (commands, quit) stay the unencoded ones.
+    # With `shim_full_shots` the shim also gets the full plain list (VIBQA_HARNESS_SHOTS) and points
+    # the setting at it, so every shot keeps its usual time and file name; the INI value is the
+    # fallback for a shim that cannot.
+    shots_enc = encode_harness_shots(shot_secs, fps=int(shim_fps) if is_shim else None)
+    plain_tokens = [f"{s:.6g}" for s in shot_secs]
+    use_full = bool(is_shim and shim_full_shots and shots_enc.raw_len > HARNESS_INI_STRING_CAP)
+    shot_names = [f"HarnessShot_{tok}.png" for tok in plain_tokens] if use_full else shots_enc.names
+    shot_map: dict[str, int] = dict(zip(shot_names, shot_frames_out, strict=True))
+    if shots_report is not None:
+        dropped_frames = (
+            shot_frames_out[len(shot_secs) - shots_enc.dropped :] if shots_enc.dropped else []
+        )
+        shots_report.update(
+            {
+                "ini_cap": HARNESS_INI_STRING_CAP,
+                "shots": len(shot_secs),
+                "raw_len": shots_enc.raw_len,
+                "encoded_len": len(shots_enc.text),
+                "compacted": shots_enc.compacted,
+                # Shots the INI value alone cannot carry; the shim's full list covers them.
+                "ini_dropped": shots_enc.dropped,
+                "ini_dropped_frames": dropped_frames,
+                "shim_full_list": ",".join(plain_tokens) if use_full else "",
+                "shots_dropped_ini_cap": 0 if use_full else shots_enc.dropped,
+                "dropped_frames": [] if use_full else dropped_frames,
+                # H-100: shots taken later than their labelled frame (two requested on one frame).
+                "retimed": [list(x) for x in retimed_shots],
+            }
+        )
 
     def _apply_pause_guard(src_fr: int, t_val: float) -> float:
         for sh_fr, sh_sec in shot_frame_times:
@@ -941,7 +1151,7 @@ def build_tier0_harness_overrides(
         ("General", "bHarnessConsoleLog", "1"),
         ("General", "bHarnessGodMode", "0"),
         ("General", "fHarnessGameHour", "-1"),
-        ("General", "sHarnessShots", ",".join(f"{s:.6g}" for s in shot_secs)),
+        ("General", "sHarnessShots", shots_enc.text),
         ("Display", "iMaxFPS", "0" if is_shim else str(int(parity_fps))),
     ]
     if sorted_cmds:
@@ -1098,6 +1308,15 @@ def _resolve_scenario_viblivion_ini_overrides(
     return []
 
 
+def is_default_build(build: dict[str, Any]) -> bool:
+    """False for builds that must only be used when named explicitly (H-120).
+
+    Instrumented trace builds are labelled ``...-INSTRUMENTED-no-sweeps``; being the
+    newest ready build must not make them the implicit default for runs and jobs.
+    """
+    return "INSTRUMENTED" not in str(build.get("label") or "").upper()
+
+
 def _pick_viblivion_build(db: Database, build_id: int | None) -> dict[str, Any]:
     builds = db.list_builds(limit=100)
     if build_id is not None:
@@ -1106,7 +1325,7 @@ def _pick_viblivion_build(db: Database, build_id: int | None) -> dict[str, Any]:
                 return b
         raise KeyError(f"Build #{build_id} not found")
     for b in builds:
-        if b["engine_kind"] == "viblivion" and b["status"] == "ready":
+        if b["engine_kind"] == "viblivion" and b["status"] == "ready" and is_default_build(b):
             return b
     raise RuntimeError("No ready viblivion build registered. Run `vibqa fetch-release` first.")
 
@@ -1121,7 +1340,18 @@ _PDB_SYMBOL_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("get_form", ("TESForm::GetFormByNumericID",)),
     # H-23: the shim serves load-paused time to clock reads made from inside this function.
     ("harness_tick", ("FpsUnlock::HarnessTick",)),
+    # H-87: the sHarnessShots setting; the shim points it at the full list past the INI cap.
+    ("harness_shots", ("sHarnessShots",)),
+    # H-69: start routines of the worker threads the shim's VIBQA_THREAD_MODE=sched schedules.
+    ("thread_proc_bstask", ("BSTaskThreadProc",)),  # IOManager x2 + BackgroundCloneThread
+    ("thread_proc_bsthread", ("cThreadProc",)),  # BSThread (background loader)
+    ("thread_proc_voice", ("VoiceDecoder::Run",)),  # voice decode worker
 )
+# H-69 thread scheduler: allowlisted thread start routines, and the one it cannot run without.
+_THREAD_SCHED_PROC_KEYS = ("thread_proc_bstask", "thread_proc_bsthread", "thread_proc_voice")
+_THREAD_SCHED_REQUIRED = ("thread_proc_bstask",)
+# Default for `--thread-sched` (off until validated by repeated runs).
+DEFAULT_THREAD_SCHED = False
 # Symbols the shim's load-paused clock needs (mode + cell sampling and HarnessTick's range).
 _LOAD_PAUSE_SYMBOLS = ("pPlayer", "im", "harness_tick", "harness_tick_size")
 # Matches the Retail-side cap in build_shim_frame_lookup (min(next change, change + 120)).
@@ -1130,6 +1360,78 @@ LOAD_PAUSE_CAP_FRAMES = 120
 DEFAULT_LOAD_PAUSE = True
 # Function symbols whose byte size is also passed to the shim (as "<key>_size").
 _PDB_SIZED_SYMBOLS = frozenset({"harness_tick"})
+# H-109 Retail game clock (VIBQA_RETAIL_CLOCK=1): the game's QPC / GetTickCount step in whole ms like
+# Retail's stand-in clock, while HarnessTick keeps the exact 1/60 s clock; it needs HarnessTick's range.
+_RETAIL_CLOCK_SYMBOLS = ("harness_tick", "harness_tick_size")
+# Default for `--retail-clock` (off until validated by repeated runs).
+DEFAULT_RETAIL_CLOCK = True
+
+
+RETAIL_CLOCK_PHASE_ENV = "VIBQA_RETAIL_CLOCK_PHASE"
+
+
+def retail_clock_phase() -> int:
+    """H-109 experiments: Retail-clock frame phase from `VIBQA_RETAIL_CLOCK_PHASE` (default 0)."""
+    try:
+        return int(os.environ.get(RETAIL_CLOCK_PHASE_ENV, "0").strip() or 0)
+    except ValueError:
+        return 0
+
+
+def shim_dll_identity(cfg: AppConfig) -> dict[str, Any]:
+    """The shim DLL a --shim run uses (H-109): path, sha256, and whether it is not the default DLL."""
+    path = cfg.shim_dll
+    sha = ""
+    if path.is_file():
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    return {"shim_dll": str(path), "shim_dll_sha256": sha, "shim_dll_custom": bool(cfg.shim_dll_is_custom)}
+
+
+def shim_log_retail_clock_enabled(shim_log: Path) -> bool | None:
+    """H-109: the shim's `retail_clock: enabled=<0|1>` init line, or None if it never logged one."""
+    try:
+        text = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = re.search(r"retail_clock: enabled=(\d)", text)
+    return None if m is None else m.group(1) == "1"
+
+
+def shim_dll_match_sha(cfg: AppConfig) -> str:
+    """Run-reuse key for the shim DLL: "" for the default DLL, else the custom DLL's sha256."""
+    ident = shim_dll_identity(cfg)
+    return str(ident["shim_dll_sha256"]) if ident["shim_dll_custom"] else ""
+
+
+def retail_clock_offsets(
+    retail_state_samples: list[StateSample] | None,
+    shim_at: Callable[[int], int] | None,
+    world_start: int | None,
+) -> list[tuple[int, int]]:
+    """H-109: (script frame, Retail frames excluded before it) steps for the shim's Retail clock.
+
+    The shim script numbers frames with Retail's loads and save blocks taken out (build_shim_frame_lookup),
+    so Retail's frame for script frame `rel` is `world_start + rel + offset(rel)`. Each gameplay frame
+    after an excluded span gets the full offset (the largest one mapped to its script frame).
+    """
+    if not retail_state_samples or shim_at is None or world_start is None:
+        return []
+    best: dict[int, int] = {}
+    for fr in sorted({s.frame for s in retail_state_samples}):
+        if fr <= world_start:
+            continue
+        rel = int(shim_at(fr))
+        off = fr - world_start - rel
+        if off > best.get(rel, -1):
+            best[rel] = off
+    steps: list[tuple[int, int]] = []
+    cur = 0
+    for rel in sorted(best):
+        off = best[rel]
+        if off > cur:
+            steps.append((rel, off))
+            cur = off
+    return steps
 
 
 def _resolve_pdb_rvas_for_exe(exe_path: Path) -> dict[str, int]:
@@ -1244,6 +1546,49 @@ def _resolve_pdb_rvas_for_exe(exe_path: Path) -> dict[str, int]:
         return {}
 
 
+def resolve_thread_sched(
+    pdb_rvas: dict[str, int], *, thread_sched: bool, is_shim: bool
+) -> tuple[bool, list[str]]:
+    """Return (active, missing required symbols) for the shim's H-69 worker-thread scheduler."""
+    if not (thread_sched and is_shim):
+        return False, []
+    missing = sorted(k for k in _THREAD_SCHED_REQUIRED if k not in pdb_rvas)
+    return not missing, missing
+
+
+def pdb_rvas_env_value(pdb_rvas: dict[str, int], *, include_thread_procs: bool) -> str:
+    """Compact JSON for VIBQA_PDB_RVAS; thread_proc_* keys only when the scheduler is active."""
+    keep = {
+        k: hex(v)
+        for k, v in pdb_rvas.items()
+        if include_thread_procs or not k.startswith("thread_proc_")
+    }
+    return json.dumps(keep, separators=(",", ":"))
+
+
+def shim_log_thread_sched_free_run(shim_log: Path) -> bool | None:
+    """True when the shim scheduler fell back to free-running threads (None when no log)."""
+    if not shim_log.is_file():
+        return None
+    try:
+        txt = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return "thread_sched: free_run" in txt
+
+
+def shim_log_harness_shots_applied(shim_log: Path) -> bool:
+    """True when the shim pointed sHarnessShots at the full list (H-87)."""
+    try:
+        txt = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return (
+        re.search(r"harness_shots: f=-?\d+ replaced the \d+-char INI value with the \d+-char full list", txt)
+        is not None
+    )
+
+
 def run_viblivion_scenario(
     cfg: AppConfig,
     db: Database,
@@ -1267,13 +1612,22 @@ def run_viblivion_scenario(
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
     load_pause: bool = DEFAULT_LOAD_PAUSE,
+    thread_sched: bool = DEFAULT_THREAD_SCHED,
+    retail_clock: bool = DEFAULT_RETAIL_CLOCK,
 ) -> dict[str, Any]:
     """Run a confirmed scenario on 64-bit viblivion using Tier-0 or Tier-2 SDL2 shim hooks.
 
+    `retail_clock=True` (shim only, H-109) sets VIBQA_RETAIL_CLOCK=1: the game's QPC / GetTickCount
+    step in whole milliseconds with Retail's 16, 17, 17 pattern; HarnessTick keeps exact 1/60 s steps.
+    The shim DLL is `cfg.shim_dll` (`VIBQA_SHIM_DLL` selects another one); the summary records its sha.
+
     `load_pause=True` (shim only, H-23/H-31) pauses the scripted-input and harness clock
     during cell-changing loads; it needs the PDB symbols listed in `_LOAD_PAUSE_SYMBOLS`.
+    `thread_sched=True` (shim only, H-69) sets VIBQA_THREAD_MODE=sched: the game's worker
+    threads (allowlisted by start routine, `_THREAD_SCHED_PROC_KEYS`) run one at a time, at
+    each present and whenever the main thread would block, like the Retail stand-in.
     """
-    scenario = db.get_scenario(scenario_name)
+    scenario = get_current_scenario(db, cfg.scenarios_dir, scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
 
@@ -1424,6 +1778,26 @@ def run_viblivion_scenario(
                 f"not resolved next to {exe_src}",
                 flush=True,
             )
+        use_thread_sched, thread_sched_missing = resolve_thread_sched(
+            pdb_rvas, thread_sched=thread_sched, is_shim=is_shim
+        )
+        if thread_sched_missing:
+            print(
+                f"[thread_sched] inactive for {scenario_name}: PDB symbols {thread_sched_missing} "
+                f"not resolved next to {exe_src}",
+                flush=True,
+            )
+        use_retail_clock = bool(
+            is_shim and retail_clock and all(k in pdb_rvas for k in _RETAIL_CLOCK_SYMBOLS)
+        )
+        if is_shim and retail_clock and not use_retail_clock:
+            print(
+                f"[retail_clock] inactive for {scenario_name}: PDB symbols {list(_RETAIL_CLOCK_SYMBOLS)} "
+                f"not resolved next to {exe_src}",
+                flush=True,
+            )
+        shim_ident = shim_dll_identity(cfg) if is_shim else {}
+        shots_encoding: dict[str, Any] = {}
         overrides, shot_map = build_tier0_harness_overrides(
             scenario_eff,
             retail_state_samples=retail_samples,
@@ -1436,7 +1810,17 @@ def run_viblivion_scenario(
             shim_fps=shim_fps_i,
             emit_shim_face=use_shim_face,
             load_pause=use_load_pause,
+            shots_report=shots_encoding,
+            shim_full_shots=bool(is_shim and "harness_shots" in pdb_rvas),
         )
+        shots_msg = harness_shots_message(shots_encoding)
+        if shots_msg:
+            print(f"[harness_shots] {scenario_name}: {shots_msg}", flush=True)
+        if mode_norm == "shim":
+            # H-74: Retail presents on the game thread; with viblivion's command-stream worker the
+            # shot shows an older queued frame (1-2 behind) and shim_state is sampled mid-update.
+            # Scenario and user overrides come later and still win.
+            overrides = [*overrides, ("Display", "iRHIWorkerThreads", "0")]
         scenario_ini_overrides = _resolve_scenario_viblivion_ini_overrides(cfg, scenario_name)
         if scenario_ini_overrides or user_overrides:
             overrides = [*overrides, *scenario_ini_overrides, *user_overrides]
@@ -1462,6 +1846,9 @@ def run_viblivion_scenario(
             "VIBQA_FILETIME_WORLD_FRAME",
             "VIBQA_STATE_LOG",
             "VIBQA_PDB_RVAS",
+            "VIBQA_THREAD_",
+            "VIBQA_HARNESS_SHOTS",
+            "VIBQA_RETAIL_CLOCK",
             "TES4_GUARD_HEAP",
             "TES4_ALLOW_MULTI",
         )
@@ -1493,6 +1880,7 @@ def run_viblivion_scenario(
                     scenario_name=scenario_name,
                     emit_shim_face=use_shim_face,
                     load_pause=use_load_pause,
+                    retail_clock=use_retail_clock,
                 )
             else:
                 shim_script_txt = "# empty shim input script\n"
@@ -1518,12 +1906,22 @@ def run_viblivion_scenario(
             if use_load_pause:
                 env["VIBQA_LOAD_PAUSE"] = "1"
                 env["VIBQA_LOAD_PAUSE_CAP"] = str(LOAD_PAUSE_CAP_FRAMES)
+            if use_thread_sched:
+                env["VIBQA_THREAD_MODE"] = "sched"
+            if use_retail_clock:
+                env["VIBQA_RETAIL_CLOCK"] = "1"
+                if retail_clock_phase():
+                    env[RETAIL_CLOCK_PHASE_ENV] = str(retail_clock_phase())
+            full_shots = str(shots_encoding.get("shim_full_list") or "")
             if pdb_rvas:
-                env["VIBQA_PDB_RVAS"] = json.dumps(
-                    {k: hex(v) for k, v in pdb_rvas.items()},
-                    separators=(",", ":"),
+                # H-87: the sHarnessShots RVA goes to the shim only with a full list to apply.
+                env_rvas = {k: v for k, v in pdb_rvas.items() if full_shots or k != "harness_shots"}
+                env["VIBQA_PDB_RVAS"] = pdb_rvas_env_value(
+                    env_rvas, include_thread_procs=use_thread_sched
                 )
                 env["VIBQA_STATE_LOG"] = str(sandbox_dir / "shim_state.jsonl")
+            if full_shots:
+                env["VIBQA_HARNESS_SHOTS"] = full_shots
             if force_high_va:
                 env["VIBQA_FORCE_HIGH_VA"] = "1"
 
@@ -1542,13 +1940,20 @@ def run_viblivion_scenario(
                 stderr=subprocess.STDOUT,
             )
 
+            # H-80: a crashed process stays alive while WER writes its dump (7-8 GB under the guard
+            # heap); hold the timeout while this process's own dump is still growing.
+            proc_pid = getattr(proc, "pid", None)
+            dump_watch = DumpWatch(crash_dump_path(exe_dst.name, proc_pid) if proc_pid else None)
+            run_started_epoch = time.time()
             while proc.poll() is None:
                 if cancel_check and cancel_check():
                     cancelled = True
                     kill_process_tree(proc)
                     break
                 elapsed = time.monotonic() - t0
-                if elapsed > timeout_s:
+                if elapsed > timeout_s and not (
+                    elapsed < timeout_s + DUMP_GRACE_S and dump_watch.writing()
+                ):
                     timed_out = True
                     kill_process_tree(proc)
                     break
@@ -1607,9 +2012,15 @@ def run_viblivion_scenario(
 
         wall_s = round(time.monotonic() - t0, 2)
         # G-33: if the user enabled WER LocalDumps for the game, link the crash dump to this run.
+        # H-80: also on a timeout, if this PID's dump exists (WER was still writing when we gave up).
         crash_dump = ""
-        if is_crash_exit_code(exit_code):
-            dump = find_crash_dump(exe_dst.name, proc.pid)
+        if is_crash_exit_code(exit_code) or dump_written_since(dump_watch.path, run_started_epoch):
+            dump = find_crash_dump(
+                exe_dst.name,
+                proc.pid,
+                wait_s=DUMP_GRACE_S if int(guard_heap) else 10.0,
+                stable_s=3.0 if int(guard_heap) else 0.5,
+            )
             crash_dump = str(dump) if dump else ""
 
         after_snap = snapshot_host_dirs(watch_roots)
@@ -1629,6 +2040,8 @@ def run_viblivion_scenario(
             latest_shot_sha = new_sha
 
         frames_run, world_entered, perf = _parse_fps_frames(sandbox_dir / "FPSFrames.csv")
+        # FPSFrames.csv is written only at a clean exit; a crashed run still has the shim's per-frame log.
+        frames_run = max(frames_run, _shim_live_frame(sandbox_dir / "shim_state.jsonl"))
         harness_txt = ""
         harness_log = sandbox_dir / "Harness.log"
         if harness_log.is_file():
@@ -1725,6 +2138,21 @@ def run_viblivion_scenario(
         stopped_early = bool(early_note)
         if stopped_early:
             diag_note = early_note
+        if shots_encoding.get("shim_full_list"):
+            applied = shim_log_harness_shots_applied(sandbox_dir / "shim.log")
+            shots_encoding["shim_full_list_applied"] = applied
+            if not applied:
+                # The game ran on the INI value alone: its tail shots were not requested.
+                shots_encoding["shots_dropped_ini_cap"] = int(shots_encoding.get("ini_dropped") or 0)
+                shots_encoding["dropped_frames"] = list(shots_encoding.get("ini_dropped_frames") or [])
+        dropped_ini = int(shots_encoding.get("shots_dropped_ini_cap") or 0)
+        if dropped_ini:
+            cap_note = (
+                f"H-87: {dropped_ini}/{expected_shots} shot(s) not requested: sHarnessShots "
+                f"needs {shots_encoding.get('raw_len')} chars, over the game's "
+                f"{HARNESS_INI_STRING_CAP}-char INI cap (frames {shots_encoding.get('dropped_frames')})"
+            )
+            diag_note = f"{diag_note}; {cap_note}" if diag_note else cap_note
 
         parity_fps_i = int(effective_parity_fps)
         parity_profile = (
@@ -1748,6 +2176,9 @@ def run_viblivion_scenario(
             "clean_quit": clean_quit,
             "shots_captured": len(captured_pairs),
             "shots_expected": expected_shots,
+            # H-87: shots the game cannot read (sHarnessShots past its 255-char INI cap).
+            "shots_dropped_ini_cap": int(shots_encoding.get("shots_dropped_ini_cap") or 0),
+            "harness_shots_encoding": shots_encoding,
             "saves_captured": len(saves_captured),
             "save_checkpoints": saves_captured,
             "harness_mode": mode_norm,
@@ -1762,6 +2193,22 @@ def run_viblivion_scenario(
         "load_pause": bool(load_pause and is_shim),
         "load_pause_active": use_load_pause,
         "load_pause_missing_symbols": load_pause_missing,
+            "thread_sched": bool(thread_sched and is_shim),
+            "thread_sched_active": use_thread_sched,
+            "thread_sched_missing_symbols": thread_sched_missing,
+            "thread_sched_free_run": (
+                shim_log_thread_sched_free_run(sandbox_dir / "shim.log") if use_thread_sched else None
+            ),
+            # H-109: requested Retail ms game clock (run-config identity) and whether it ran.
+            "retail_clock": bool(retail_clock and is_shim),
+            "retail_clock_active": use_retail_clock,
+            "retail_clock_phase": retail_clock_phase() if use_retail_clock else 0,
+            # What the shim reported (None: no `retail_clock:` line, e.g. a DLL without H-109).
+            "retail_clock_shim_enabled": (
+                shim_log_retail_clock_enabled(sandbox_dir / "shim.log") if use_retail_clock else None
+            ),
+            # Which shim DLL ran (path, sha256, not the default DLL); runs are reused by this sha.
+            **shim_ident,
             "guard_heap": int(guard_heap),
             "gpu_profile": gpu_profile_norm,
             "ini_overrides": ini_overrides_dict(user_overrides),

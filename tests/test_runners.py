@@ -30,6 +30,15 @@ from vibqa.scenarios import resolve_save_checkpoints
 from vibqa.web.app import create_app
 from vibqa.worker import execute_job
 
+# A default shim run summary (H-109: the Retail clock is the default).
+_SHIM_SUMMARY = {
+    "harness_mode": "shim",
+    "shim_fps": 60,
+    "ini_overrides": {},
+    "load_pause": True,
+    "retail_clock": True,
+}
+
 
 def test_tier0_harness_overrides_and_shot_mapping() -> None:
     sc = {
@@ -810,6 +819,7 @@ def test_shim_script_extraction_all_scenarios() -> None:
         "player.moveto 000666b7",
         "player.moveto 0000a395",
         "coc ICImperialLegionHQExit01",
+        "fw 00038EEE 1",
     ]
     bt_lines = [
         ln
@@ -1012,7 +1022,7 @@ def test_shim_frame_lookup_menu_vs_console_and_face_heading() -> None:
             ),
         ],
         retail_face_checks=[
-            FaceCheck(frame=1913, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
+            FaceCheck(frame=2001, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
         ],
         harness_mode="shim",
     )
@@ -1102,7 +1112,7 @@ def test_sweep_reuse_any_retail_flag_and_resume_helper(tmp_path: Path, monkeypat
     db.finish_run(
         r_vib,
         status="ok",
-        summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}, "load_pause": True},
+        summary=_SHIM_SUMMARY,
     )
     db.upsert_comparison_summary(
         baseline_run_id=r_ret,
@@ -1174,8 +1184,8 @@ def test_build_retail_input_with_saves_clears_fade_lock_and_wave3_script_closes_
     # Verify fixed s_wave3_persuasion_alchemy_crafting.txt uses 6-icon Denyiir coords and closes MapMenu
     w3_path = DEFAULT_REPO_ROOT / "scenarios" / "scripts" / "s_wave3_persuasion_alchemy_crafting.txt"
     w3_txt = w3_path.read_text(encoding="utf-8")
-    assert "6717 mouse_move 145 -36" in w3_txt
-    assert "8034 mouse_move 258 -36" in w3_txt
+    assert "7099 mouse_move 145 -36" in w3_txt
+    assert "8416 mouse_move 258 -36" in w3_txt
     shim_txt = extract_shim_script_from_retail_script(w3_txt)
     # Tab (0x0F) must close MapMenu after the final 8987 mouse release and before 9243 console cmd
     lines = [ln.strip() for ln in shim_txt.splitlines() if ln.strip() and not ln.startswith("#")]
@@ -1359,7 +1369,8 @@ def test_retail_render_window_zero_and_shim_clock_high_va(tmp_path: Path, monkey
     assert fp["havok_max_time"] == "0.0166667"
 
     shim_cpp = (DEFAULT_REPO_ROOT / "tools" / "vib_shim" / "vib_sdl2_shim.cpp").read_text(encoding="utf-8")
-    for token in ("g_baseTick = 100000ULL", "HkQPF", "VIBQA_FILETIME_FRAME_OFFSET", "VIBQA_FORCE_HIGH_VA"):
+    tokens = ("g_baseTick = GetTickCount64()", "HkQPF", "VIBQA_FILETIME_FRAME_OFFSET", "VIBQA_FORCE_HIGH_VA")
+    for token in tokens:
         assert token in shim_cpp
     assert (DEFAULT_REPO_ROOT / "tools" / "vib_shim" / "out" / "vib_sdl2_shim.dll").is_file()
 
@@ -1598,7 +1609,7 @@ def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
     shim_with_face = extract_shim_script_from_retail_script(
         db_txt, world_anchor_frame=742, scenario_name="s_dialogue_barter", emit_shim_face=True
     )
-    assert "1171 face 0001D20A" in shim_with_face
+    assert "1259 face 0001D20A" in shim_with_face
     assert "text coc ICMarketDistrictThreeBrothersTradeGoods" in shim_with_face
 
     idx = {e["name"]: e for e in load_scenario_index(cfg.scenarios_dir)}
@@ -1606,7 +1617,7 @@ def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
         idx["s_dialogue_barter"],
         script_text=db_txt,
         retail_face_checks=[
-            FaceCheck(frame=1913, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
+            FaceCheck(frame=2001, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
         ],
         harness_mode="shim",
         emit_shim_face=True,
@@ -2514,6 +2525,7 @@ def test_compare_builds_cli_validation_and_no_run_classification(
             summary={
                 "harness_mode": harness_mode,
                 "shim_fps": shim_fps,
+                "retail_clock": True,  # H-109: the default clock
                 "parity_fps": 0,
                 "ini_overrides": {},
                 "weather_sync": weather_sync,
@@ -2782,7 +2794,7 @@ def test_compare_builds_parallel_missing_runs_and_rerun(
         status="ok",
         frames_run=900,
         premise_ok=True,
-        summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}, "load_pause": True},
+        summary=_SHIM_SUMMARY,
     )
 
     state_lock = threading.Lock()
@@ -2809,7 +2821,7 @@ def test_compare_builds_parallel_missing_runs_and_rerun(
                     rid,
                     status="failed",
                     exit_code=-1,
-                    summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}, "load_pause": True},
+                    summary=_SHIM_SUMMARY,
                 )
             else:
                 shot_p = _cfg.artifacts_dir / f"vib_run_{rid}" / "shot_f800.png"
@@ -2828,7 +2840,7 @@ def test_compare_builds_parallel_missing_runs_and_rerun(
                     status="ok",
                     frames_run=900,
                     premise_ok=True,
-                    summary={"harness_mode": "shim", "shim_fps": 60, "ini_overrides": {}, "load_pause": True},
+                    summary=_SHIM_SUMMARY,
                 )
             return database.get_run(rid)
         finally:

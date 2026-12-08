@@ -17,8 +17,7 @@
         "name": "qa_end",
         "frame": null,
         "kind": "end",
-        "label": "End of scenario (after 4 quests)",
-        "dismiss_modal": true
+        "label": "End of scenario (after 4 quests)"
       }
     ],
     "s_cell_tour": [

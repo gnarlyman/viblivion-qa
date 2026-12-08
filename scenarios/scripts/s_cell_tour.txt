@@ -1,4 +1,5 @@
 # s_cell_tour: four console cell changes (coc shop -> OldBridgeExterior -> ICMarketDistrictDivineElegance -> Wilderness02) with a short forward walk (W) in each: loading screens, exterior and interior cells (0085E410 decals, 008ED800 Havok, 0088F700, 0063F950)
+# Wilderness02 pins Clear weather (fw 00038EEE 1) as soon as the load ends, before the arrival shot: entering an exterior picks the climate weather at random (stochastic_coc_weather), and the harness pin would only come at the walk.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -37,5 +38,12 @@
 3066 text coc Wilderness02
 3112 key_down 0x1C
 3116 key_up 0x1C
+3260 key_down 0x29
+3264 key_up 0x29
+3288 text fw 00038EEE 1
+3326 key_down 0x1C
+3329 key_up 0x1C
+3341 key_down 0x29
+3345 key_up 0x29
 3572 key_down 0x11
 3632 key_up 0x11

@@ -72,13 +72,13 @@
 1804 mouse_move 559 -61
 1814 mouse_button 0 down
 1818 mouse_button 0 up
-1848 key_down 0x29
-1852 key_up 0x29
+1862 key_down 0x29
+1866 key_up 0x29
 1876 text player.equipitem 00073a60
 1969 key_down 0x1C
 1973 key_up 0x1C
-1989 key_down 0x29
-1993 key_up 0x29
+2014 key_down 0x29
+2018 key_up 0x29
 2037 mouse_move -400 400
 2040 mouse_move -400 400
 2043 mouse_move -400 400
@@ -91,13 +91,13 @@
 2104 mouse_move 559 -61
 2114 mouse_button 0 down
 2118 mouse_button 0 up
-2148 key_down 0x29
-2152 key_up 0x29
+2162 key_down 0x29
+2166 key_up 0x29
 2176 text player.equipitem 0006d6ed
 2269 key_down 0x1C
 2273 key_up 0x1C
-2289 key_down 0x29
-2293 key_up 0x29
+2314 key_down 0x29
+2318 key_up 0x29
 2337 key_down 0xD0
 2353 key_up 0xD0
 2382 mouse_move -400 400

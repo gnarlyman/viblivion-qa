@@ -210,13 +210,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build 64-bit vib_sdl2_shim.dll")
     parser.add_argument("--sdl2-dll", type=Path, default=None, help="Optional reference 64-bit SDL2.dll")
     parser.add_argument("--quiet", action="store_true", help="Suppress build status output")
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Output directory (default: tools/vib_shim/out, the DLL runs use unless VIBQA_SHIM_DLL is set)",
+    )
     args = parser.parse_args(argv)
 
     if args.sdl2_dll is not None and not args.sdl2_dll.is_file():
         print(f"ERROR: Reference SDL2.dll not found: {args.sdl2_dll}", file=sys.stderr)
         return 1
     try:
-        build_shim(sdl2_dll=args.sdl2_dll, quiet=args.quiet)
+        build_shim(sdl2_dll=args.sdl2_dll, out_dir=args.out_dir, quiet=args.quiet)
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

@@ -1,24 +1,26 @@
-# Wave 2 Magic, Vampirism & Shrine: first-person (R) in god mode with high magicka/skills and empty soul gems/Azura Star; becomes Stage 4 Vampire (Vampirism100) in TestVampireInterior, feeds on sleeping TestVampireFoodNPC, sleeps in unowned bed LCBed02L, takes midday exterior SunDamage and harvests MorningGloryBlue flora in WeyeExterior, cures Porphyric Hemophilia & activates Altar of the Nine + sits on pew in ChorrolChapelOfStendarr, casts Open Hard Lock on locked gate 0002b5c8, casts TestTelekinesis on dropped apples, captures Skeleton soul via SoulTrap kill, casts Turn Undead & Command Creature, and hits an armed Skingrad Guard with Disintegrate Armor/Weapon, Command Humanoid, Demoralize, lethal damage, and TestReanimate on the real corpse; clears bounty and ends cleanly in mode=1.
+# Wave 2 Magic, Vampirism & Shrine: first-person (R) in god mode with high magicka/skills and empty soul gems/Azura Star; becomes Stage 4 Vampire (Vampirism100) in TestVampireInterior, feeds on sleeping TestVampireFoodNPC, sleeps in unowned bed LCBed02L, takes midday exterior SunDamage and harvests MorningGloryBlue flora in WeyeExterior, cures Porphyric Hemophilia & activates Altar of the Nine + sits on pew in ChorrolChapelOfStendarr, casts Open Hard Lock on locked gate 0002b5c8, casts TestTelekinesis on dropped apples, captures Skeleton soul via SoulTrap kill, casts Turn Undead & Command Creature, and hits an armed Skingrad Guard with Disintegrate Armor/Weapon, Command Humanoid, Demoralize, lethal damage, and TestReanimate on the real corpse; clears bounty and ends cleanly in mode=1. Determinism (H-58 follow-up): global tai typed just before coc WeyeExterior (the selected ref is then the bed 0003db98, not an actor, so tai turns all AI processing off; the feeding before it still needs the sleeping NPC's AI), so Weye/chapel NPCs and every WarehouseCreatures spawn stand still; each spawn (skeleton 00024ddb x2, creature 00000b7f, guard 0002937e x2) is selected by a console click at screen centre (placeatme refs get run-dependent FF ids) and pinned with SetPos X 1772 / Y 2066 / Z 7007 / SetAngle Z 0, 65 u in front of the player at (1772, 2131) yaw 180 and facing him (110 u puts them inside the door, where each engine pushes them out differently); the previous spawn is disabled before the next one is placed; console shots skeleton_pinned_console and guard_pinned_console after the first skeleton and guard pins; the guard clicks wait ~180 frames after placeatme (with 60 frames the guard's 3D was not loaded on viblivion and the click selected the door behind it, which the pin then moved). After player.moveto 0002b5c8 the player is pinned with player.SetPos 1665 / 2494 / 7062 and SetAngle Z 180 / X 0 (with AI off the moveto push-out from the gate differed: Retail 1653,2494 vs viblivion 1665,2477). Trade-off: creatures and guards do not fight, flee or follow. H-116: after the coc TestVampireInterior load, set Vampire.fQuestDelayTime to 0.001 makes VampireScript (quest Vampire 00024299) run every frame instead of every 0.5 s, so the "hunger satisfied" MessageBox opens on the frame HasVampireFed turns true; with the 0.5 s poll its phase came from the time each engine spent in the main menu and in loads before it (Retail 637 main-menu frames, viblivion 91), so the box opened 8-9 frames apart and only Retail's landed inside the HUDInfoMenu fade (menu mode 3 held 15 frames).
 # shot: before_wave2_magic_vampire @800
 # shot: facing_sleeping_vamp_chow @4483
 # shot: vampire_feed_prompt @4538
 # shot: after_vampire_feed @4962
 # shot: unowned_bed_sleep_menu @5347
 # shot: after_unowned_bed_sleep @5596
-# shot: vampire_midday_sun_damage @6424
-# shot: after_flora_harvest @6946
-# shot: chapel_altar_blessing_msg @8256
-# shot: chapel_pew_sitting @8723
-# shot: after_open_lock_spell @9734
-# shot: telekinesis_clutter @10603
-# shot: soultrap_kill_captured @11765
-# shot: turn_undead_fleeing @12212
-# shot: command_creature @12662
-# shot: guard_disintegrated_commanded @13506
-# shot: guard_corpse_ready @14154
-# shot: reanimate_real_corpse @14399
-# shot: demoralize_npc @14856
-# shot: end_wave2_magic_vampire @15048
+# shot: vampire_midday_sun_damage @6466
+# shot: after_flora_harvest @6988
+# shot: chapel_altar_blessing_msg @8298
+# shot: chapel_pew_sitting @8765
+# shot: after_open_lock_spell @10156
+# shot: telekinesis_clutter @11025
+# shot: skeleton_pinned_console @12036
+# shot: soultrap_kill_captured @12543
+# shot: turn_undead_fleeing @13386
+# shot: command_creature @14232
+# shot: guard_pinned_console @14992
+# shot: guard_disintegrated_commanded @15695
+# shot: guard_corpse_ready @16343
+# shot: reanimate_real_corpse @16588
+# shot: demoralize_npc @17561
+# shot: end_wave2_magic_vampire @17753
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -113,6 +115,13 @@
 3287 text coc TestVampireInterior
 3368 key_down 0x1C
 3372 key_up 0x1C
+3600 key_down 0x29
+3604 key_up 0x29
+3628 text set Vampire.fQuestDelayTime to 0.001
+3716 key_down 0x1C
+3719 key_up 0x1C
+3731 key_down 0x29
+3735 key_up 0x29
 3758 key_down 0x29
 3762 key_up 0x29
 3786 text tlb
@@ -186,292 +195,420 @@
 5624 text tlb
 5645 key_down 0x1C
 5649 key_up 0x1C
-5661 text coc WeyeExterior
-5721 key_down 0x1C
-5725 key_up 0x1C
-6211 key_down 0x29
-6215 key_up 0x29
-6239 text set gamehour to 13
-6305 key_down 0x1C
-6309 key_up 0x1C
-6321 key_down 0x29
-6325 key_up 0x29
-6424 key_down 0x29
-6428 key_up 0x29
-6452 text player.moveto 0018d8ad
-6530 key_down 0x1C
-6534 key_up 0x1C
-6575 key_down 0x29
-6579 key_up 0x29
-6603 text prid 0018d8ad
-6654 key_down 0x1C
-6658 key_up 0x1C
-6668 text Activate player 1
-6731 key_down 0x1C
-6735 key_up 0x1C
-6747 text prid 0018d8aa
-6798 key_down 0x1C
-6802 key_up 0x1C
-6812 text Activate player 1
-6875 key_down 0x1C
-6879 key_up 0x1C
-6893 key_down 0x29
-6897 key_up 0x29
-6946 key_down 0x29
-6950 key_up 0x29
-6974 text set PCVampire to 0
-7040 key_down 0x1C
-7044 key_up 0x1C
-7056 text player.removespell 0002c2a5
-7149 key_down 0x1C
-7153 key_up 0x1C
-7165 text player.addspell 0003db3d
-7249 key_down 0x1C
-7253 key_up 0x1C
-7265 text coc ChorrolChapelOfStendarr
-7358 key_down 0x1C
-7362 key_up 0x1C
-7748 key_down 0x29
-7752 key_up 0x29
-7776 text player.cast 0003c3fa player
-7869 key_down 0x1C
-7873 key_up 0x1C
-7894 text player.moveto 00010491
-7972 key_down 0x1C
-7976 key_up 0x1C
-8007 key_down 0x29
-8011 key_up 0x29
-8035 text prid 00010491
-8086 key_down 0x1C
-8090 key_up 0x1C
-8100 text Activate player 1
-8163 key_down 0x1C
-8167 key_up 0x1C
-8183 key_down 0x29
-8187 key_up 0x29
-8256 mouse_move -400 400
-8259 mouse_move -400 400
-8262 mouse_move -400 400
-8268 mouse_move 320 -220
-8278 mouse_button 0 down
-8282 mouse_button 0 up
-8313 key_down 0x29
-8317 key_up 0x29
-8341 text player.moveto 000105ed
-8419 key_down 0x1C
-8423 key_up 0x1C
-8449 key_down 0x29
-8453 key_up 0x29
-8477 text prid 000105ed
-8528 key_down 0x1C
-8532 key_up 0x1C
-8542 text Activate player 1
-8605 key_down 0x1C
-8609 key_up 0x1C
-8625 key_down 0x29
-8629 key_up 0x29
-8723 key_down 0x11
-8739 key_up 0x11
-8800 key_down 0x29
-8804 key_up 0x29
-8828 text coc WarehouseLock
-8891 key_down 0x1C
-8895 key_up 0x1C
-9281 key_down 0x29
-9285 key_up 0x29
-9309 text tlb
-9330 key_down 0x1C
-9334 key_up 0x1C
-9346 text player.moveto 0002b5c8
-9424 key_down 0x1C
-9428 key_up 0x1C
-9494 face 0002b5c8
-9514 key_down 0x29
-9518 key_up 0x29
-9542 text SelectPlayerSpell 000a9837
-9632 key_down 0x1C
-9636 key_up 0x1C
-9648 key_down 0x29
-9652 key_up 0x29
-9682 key_down 0x2E
-9688 key_up 0x2E
-9734 key_down 0x39
-9738 key_up 0x39
-9769 key_down 0x29
-9773 key_up 0x29
-9797 text coc WarehouseMisc
-9860 key_down 0x1C
-9864 key_up 0x1C
-10270 mouse_move 0 110
-10280 key_down 0x29
-10284 key_up 0x29
-10308 text player.drop 0003365d 3
-10386 key_down 0x1C
-10390 key_up 0x1C
-10406 text SelectPlayerSpell 000340bf
-10496 key_down 0x1C
-10500 key_up 0x1C
-10512 key_down 0x29
-10516 key_up 0x29
-10546 key_down 0x2E
-10552 key_up 0x2E
-10603 mouse_move 0 -110
-10613 key_down 0x29
-10617 key_up 0x29
-10641 text coc WarehouseCreatures
-10719 key_down 0x1C
-10723 key_up 0x1C
-11109 key_down 0x29
-11113 key_up 0x29
-11137 text player.placeatme 00024ddb 1 110 0
-11248 key_down 0x1C
-11252 key_up 0x1C
-11268 key_down 0x29
-11272 key_up 0x29
-11336 key_down 0x29
-11340 key_up 0x29
-11364 text SelectPlayerSpell 000aa050
-11454 key_down 0x1C
-11458 key_up 0x1C
-11470 key_down 0x29
-11474 key_up 0x29
-11504 key_down 0x2E
-11510 key_up 0x2E
-11540 key_down 0x29
-11544 key_up 0x29
-11568 text SelectPlayerSpell 000a97e3
-11658 key_down 0x1C
-11662 key_up 0x1C
-11674 key_down 0x29
-11678 key_up 0x29
-11708 key_down 0x2E
-11714 key_up 0x2E
-11765 key_down 0x29
-11769 key_up 0x29
-11793 text player.placeatme 00024ddb 1 120 0
-11904 key_down 0x1C
-11908 key_up 0x1C
-11924 key_down 0x29
-11928 key_up 0x29
-11987 key_down 0x29
-11991 key_up 0x29
-12015 text SelectPlayerSpell 000aa06b
-12105 key_down 0x1C
-12109 key_up 0x1C
-12121 key_down 0x29
-12125 key_up 0x29
-12155 key_down 0x2E
-12161 key_up 0x2E
-12212 key_down 0x29
-12216 key_up 0x29
-12240 text player.placeatme 00000b7f 1 110 0
-12351 key_down 0x1C
-12355 key_up 0x1C
-12371 key_down 0x29
-12375 key_up 0x29
-12434 mouse_move 0 60
-12442 key_down 0x29
-12446 key_up 0x29
-12470 text SelectPlayerSpell 000a97cf
-12560 key_down 0x1C
-12564 key_up 0x1C
-12576 key_down 0x29
-12580 key_up 0x29
-12610 key_down 0x2E
-12616 key_up 0x2E
-12662 mouse_move 0 -60
-12670 key_down 0x29
-12674 key_up 0x29
-12698 text player.placeatme 0002937e 1 95 0
-12806 key_down 0x1C
-12810 key_up 0x1C
-12826 key_down 0x29
-12830 key_up 0x29
-12894 key_down 0x29
-12898 key_up 0x29
-12922 text SelectPlayerSpell 000a97a4
-13012 key_down 0x1C
-13016 key_up 0x1C
-13028 key_down 0x29
-13032 key_up 0x29
-13062 key_down 0x2E
-13068 key_up 0x2E
+5661 text tai
+5687 key_down 0x1C
+5690 key_up 0x1C
+5703 text coc WeyeExterior
+5763 key_down 0x1C
+5767 key_up 0x1C
+6253 key_down 0x29
+6257 key_up 0x29
+6281 text set gamehour to 13
+6347 key_down 0x1C
+6351 key_up 0x1C
+6363 key_down 0x29
+6367 key_up 0x29
+6466 key_down 0x29
+6470 key_up 0x29
+6494 text player.moveto 0018d8ad
+6572 key_down 0x1C
+6576 key_up 0x1C
+6617 key_down 0x29
+6621 key_up 0x29
+6645 text prid 0018d8ad
+6696 key_down 0x1C
+6700 key_up 0x1C
+6710 text Activate player 1
+6773 key_down 0x1C
+6777 key_up 0x1C
+6789 text prid 0018d8aa
+6840 key_down 0x1C
+6844 key_up 0x1C
+6854 text Activate player 1
+6917 key_down 0x1C
+6921 key_up 0x1C
+6935 key_down 0x29
+6939 key_up 0x29
+6988 key_down 0x29
+6992 key_up 0x29
+7016 text set PCVampire to 0
+7082 key_down 0x1C
+7086 key_up 0x1C
+7098 text player.removespell 0002c2a5
+7191 key_down 0x1C
+7195 key_up 0x1C
+7207 text player.addspell 0003db3d
+7291 key_down 0x1C
+7295 key_up 0x1C
+7307 text coc ChorrolChapelOfStendarr
+7400 key_down 0x1C
+7404 key_up 0x1C
+7790 key_down 0x29
+7794 key_up 0x29
+7818 text player.cast 0003c3fa player
+7911 key_down 0x1C
+7915 key_up 0x1C
+7936 text player.moveto 00010491
+8014 key_down 0x1C
+8018 key_up 0x1C
+8049 key_down 0x29
+8053 key_up 0x29
+8077 text prid 00010491
+8128 key_down 0x1C
+8132 key_up 0x1C
+8142 text Activate player 1
+8205 key_down 0x1C
+8209 key_up 0x1C
+8225 key_down 0x29
+8229 key_up 0x29
+8298 mouse_move -400 400
+8301 mouse_move -400 400
+8304 mouse_move -400 400
+8310 mouse_move 320 -220
+8320 mouse_button 0 down
+8324 mouse_button 0 up
+8355 key_down 0x29
+8359 key_up 0x29
+8383 text player.moveto 000105ed
+8461 key_down 0x1C
+8465 key_up 0x1C
+8491 key_down 0x29
+8495 key_up 0x29
+8519 text prid 000105ed
+8570 key_down 0x1C
+8574 key_up 0x1C
+8584 text Activate player 1
+8647 key_down 0x1C
+8651 key_up 0x1C
+8667 key_down 0x29
+8671 key_up 0x29
+8765 key_down 0x11
+8781 key_up 0x11
+8842 key_down 0x29
+8846 key_up 0x29
+8870 text coc WarehouseLock
+8933 key_down 0x1C
+8937 key_up 0x1C
+9323 key_down 0x29
+9327 key_up 0x29
+9351 text tlb
+9372 key_down 0x1C
+9376 key_up 0x1C
+9388 text player.moveto 0002b5c8
+9466 key_down 0x1C
+9470 key_up 0x1C
+9536 face 0002b5c8
+9556 key_down 0x29
+9560 key_up 0x29
+9584 text SelectPlayerSpell 000a9837
+9674 key_down 0x1C
+9678 key_up 0x1C
+9690 text player.SetPos X 1665
+9750 key_down 0x1C
+9753 key_up 0x1C
+9766 text player.SetPos Y 2494
+9826 key_down 0x1C
+9829 key_up 0x1C
+9842 text player.SetPos Z 7062
+9902 key_down 0x1C
+9905 key_up 0x1C
+9918 text player.SetAngle Z 180
+9980 key_down 0x1C
+9983 key_up 0x1C
+9996 text player.SetAngle X 0
+10054 key_down 0x1C
+10057 key_up 0x1C
+10070 key_down 0x29
+10074 key_up 0x29
+10104 key_down 0x2E
+10110 key_up 0x2E
+10156 key_down 0x39
+10160 key_up 0x39
+10191 key_down 0x29
+10195 key_up 0x29
+10219 text coc WarehouseMisc
+10282 key_down 0x1C
+10286 key_up 0x1C
+10692 mouse_move 0 110
+10702 key_down 0x29
+10706 key_up 0x29
+10730 text player.drop 0003365d 3
+10808 key_down 0x1C
+10812 key_up 0x1C
+10828 text SelectPlayerSpell 000340bf
+10918 key_down 0x1C
+10922 key_up 0x1C
+10934 key_down 0x29
+10938 key_up 0x29
+10968 key_down 0x2E
+10974 key_up 0x2E
+11025 mouse_move 0 -110
+11035 key_down 0x29
+11039 key_up 0x29
+11063 text coc WarehouseCreatures
+11141 key_down 0x1C
+11145 key_up 0x1C
+11531 key_down 0x29
+11535 key_up 0x29
+11559 text player.placeatme 00024ddb 1 110 0
+11670 key_down 0x1C
+11674 key_up 0x1C
+11730 mouse_move -400 400
+11733 mouse_move -400 400
+11736 mouse_move -400 400
+11739 mouse_move -400 400
+11745 mouse_move 320 -240
+11760 mouse_button 0 down
+11764 mouse_button 0 up
+11790 text SetPos X 1772
+11836 key_down 0x1C
+11839 key_up 0x1C
+11852 text SetPos Y 2066
+11898 key_down 0x1C
+11901 key_up 0x1C
+11914 text SetPos Z 7007
+11960 key_down 0x1C
+11963 key_up 0x1C
+11976 text SetAngle Z 0
+12020 key_down 0x1C
+12023 key_up 0x1C
+12046 key_down 0x29
+12050 key_up 0x29
+12114 key_down 0x29
+12118 key_up 0x29
+12142 text SelectPlayerSpell 000aa050
+12232 key_down 0x1C
+12236 key_up 0x1C
+12248 key_down 0x29
+12252 key_up 0x29
+12282 key_down 0x2E
+12288 key_up 0x2E
+12318 key_down 0x29
+12322 key_up 0x29
+12346 text SelectPlayerSpell 000a97e3
+12436 key_down 0x1C
+12440 key_up 0x1C
+12452 key_down 0x29
+12456 key_up 0x29
+12486 key_down 0x2E
+12492 key_up 0x2E
+12543 key_down 0x29
+12547 key_up 0x29
+12571 text disable
+12605 key_down 0x1C
+12608 key_up 0x1C
+12621 text player.placeatme 00024ddb 1 120 0
+12732 key_down 0x1C
+12736 key_up 0x1C
+12792 mouse_move -400 400
+12795 mouse_move -400 400
+12798 mouse_move -400 400
+12801 mouse_move -400 400
+12807 mouse_move 320 -240
+12822 mouse_button 0 down
+12826 mouse_button 0 up
+12852 text SetPos X 1772
+12898 key_down 0x1C
+12901 key_up 0x1C
+12914 text SetPos Y 2066
+12960 key_down 0x1C
+12963 key_up 0x1C
+12976 text SetPos Z 7007
+13022 key_down 0x1C
+13025 key_up 0x1C
+13038 text SetAngle Z 0
+13082 key_down 0x1C
+13085 key_up 0x1C
 13098 key_down 0x29
 13102 key_up 0x29
-13126 text SelectPlayerSpell 000a97a6
-13216 key_down 0x1C
-13220 key_up 0x1C
-13232 key_down 0x29
-13236 key_up 0x29
-13266 key_down 0x2E
-13272 key_up 0x2E
-13302 key_down 0x29
-13306 key_up 0x29
-13330 text SelectPlayerSpell 0003c3f9
-13420 key_down 0x1C
-13424 key_up 0x1C
-13436 key_down 0x29
-13440 key_up 0x29
-13470 key_down 0x2E
-13476 key_up 0x2E
-13506 key_down 0x29
-13510 key_up 0x29
-13534 text SelectPlayerSpell 000a97e3
-13624 key_down 0x1C
-13628 key_up 0x1C
-13640 key_down 0x29
-13644 key_up 0x29
-13674 key_down 0x2E
-13680 key_up 0x2E
-13712 key_down 0x29
-13716 key_up 0x29
-13740 text SelectPlayerSpell 000a97e3
-13830 key_down 0x1C
-13834 key_up 0x1C
-13846 key_down 0x29
-13850 key_up 0x29
-13880 key_down 0x2E
-13886 key_up 0x2E
-13918 key_down 0x29
-13922 key_up 0x29
-13946 text SelectPlayerSpell 000a97e3
-14036 key_down 0x1C
-14040 key_up 0x1C
-14052 key_down 0x29
-14056 key_up 0x29
-14086 key_down 0x2E
-14092 key_up 0x2E
-14154 mouse_move 0 115
-14164 key_down 0x29
-14168 key_up 0x29
-14192 text SelectPlayerSpell 0004a98b
-14282 key_down 0x1C
-14286 key_up 0x1C
-14298 key_down 0x29
-14302 key_up 0x29
-14332 key_down 0x2E
-14338 key_up 0x2E
-14399 mouse_move 0 -115
-14409 key_down 0x29
-14413 key_up 0x29
-14437 text player.placeatme 0002937e 1 110 0
-14548 key_down 0x1C
-14552 key_up 0x1C
-14568 key_down 0x29
-14572 key_up 0x29
-14631 key_down 0x29
-14635 key_up 0x29
-14659 text SelectPlayerSpell 000a97d9
-14749 key_down 0x1C
-14753 key_up 0x1C
-14765 key_down 0x29
-14769 key_up 0x29
-14799 key_down 0x2E
-14805 key_up 0x2E
-14856 key_down 0x29
-14860 key_up 0x29
-14884 text player.setcrimegold 0
-14959 key_down 0x1C
-14963 key_up 0x1C
-14975 key_down 0x29
-14979 key_up 0x29
+13161 key_down 0x29
+13165 key_up 0x29
+13189 text SelectPlayerSpell 000aa06b
+13279 key_down 0x1C
+13283 key_up 0x1C
+13295 key_down 0x29
+13299 key_up 0x29
+13329 key_down 0x2E
+13335 key_up 0x2E
+13386 key_down 0x29
+13390 key_up 0x29
+13414 text disable
+13448 key_down 0x1C
+13451 key_up 0x1C
+13464 text player.placeatme 00000b7f 1 110 0
+13575 key_down 0x1C
+13579 key_up 0x1C
+13635 mouse_move -400 400
+13638 mouse_move -400 400
+13641 mouse_move -400 400
+13644 mouse_move -400 400
+13650 mouse_move 320 -240
+13665 mouse_button 0 down
+13669 mouse_button 0 up
+13695 text SetPos X 1772
+13741 key_down 0x1C
+13744 key_up 0x1C
+13757 text SetPos Y 2066
+13803 key_down 0x1C
+13806 key_up 0x1C
+13819 text SetPos Z 7007
+13865 key_down 0x1C
+13868 key_up 0x1C
+13881 text SetAngle Z 0
+13925 key_down 0x1C
+13928 key_up 0x1C
+13941 key_down 0x29
+13945 key_up 0x29
+14004 mouse_move 0 60
+14012 key_down 0x29
+14016 key_up 0x29
+14040 text SelectPlayerSpell 000a97cf
+14130 key_down 0x1C
+14134 key_up 0x1C
+14146 key_down 0x29
+14150 key_up 0x29
+14180 key_down 0x2E
+14186 key_up 0x2E
+14232 mouse_move 0 -60
+14240 key_down 0x29
+14244 key_up 0x29
+14268 text tdetect
+14288 key_down 0x1C
+14291 key_up 0x1C
+14300 text player.setav chameleon 100
+14390 key_down 0x1C
+14393 key_up 0x1C
+14401 text player.placeatme 0002937e 1 95 0
+14509 key_down 0x1C
+14513 key_up 0x1C
+14689 mouse_move -400 400
+14692 mouse_move -400 400
+14695 mouse_move -400 400
+14698 mouse_move -400 400
+14704 mouse_move 320 -240
+14719 mouse_button 0 down
+14723 mouse_button 0 up
+14749 text SetPos X 1772
+14795 key_down 0x1C
+14798 key_up 0x1C
+14811 text SetPos Y 2066
+14857 key_down 0x1C
+14860 key_up 0x1C
+14873 text SetPos Z 7007
+14919 key_down 0x1C
+14922 key_up 0x1C
+14935 text SetAngle Z 0
+14979 key_down 0x1C
+14982 key_up 0x1C
+15015 key_down 0x29
+15019 key_up 0x29
+15083 key_down 0x29
+15087 key_up 0x29
+15111 text SelectPlayerSpell 000a97a4
+15201 key_down 0x1C
+15205 key_up 0x1C
+15217 key_down 0x29
+15221 key_up 0x29
+15251 key_down 0x2E
+15257 key_up 0x2E
+15287 key_down 0x29
+15291 key_up 0x29
+15315 text SelectPlayerSpell 000a97a6
+15405 key_down 0x1C
+15409 key_up 0x1C
+15421 key_down 0x29
+15425 key_up 0x29
+15455 key_down 0x2E
+15461 key_up 0x2E
+15491 key_down 0x29
+15495 key_up 0x29
+15519 text SelectPlayerSpell 0003c3f9
+15609 key_down 0x1C
+15613 key_up 0x1C
+15625 key_down 0x29
+15629 key_up 0x29
+15659 key_down 0x2E
+15665 key_up 0x2E
+15695 key_down 0x29
+15699 key_up 0x29
+15723 text SelectPlayerSpell 000a97e3
+15813 key_down 0x1C
+15817 key_up 0x1C
+15829 key_down 0x29
+15833 key_up 0x29
+15863 key_down 0x2E
+15869 key_up 0x2E
+15901 key_down 0x29
+15905 key_up 0x29
+15929 text SelectPlayerSpell 000a97e3
+16019 key_down 0x1C
+16023 key_up 0x1C
+16035 key_down 0x29
+16039 key_up 0x29
+16069 key_down 0x2E
+16075 key_up 0x2E
+16107 key_down 0x29
+16111 key_up 0x29
+16135 text SelectPlayerSpell 000a97e3
+16225 key_down 0x1C
+16229 key_up 0x1C
+16241 key_down 0x29
+16245 key_up 0x29
+16275 key_down 0x2E
+16281 key_up 0x2E
+16343 mouse_move 0 115
+16353 key_down 0x29
+16357 key_up 0x29
+16381 text SelectPlayerSpell 0004a98b
+16471 key_down 0x1C
+16475 key_up 0x1C
+16487 key_down 0x29
+16491 key_up 0x29
+16521 key_down 0x2E
+16527 key_up 0x2E
+16588 mouse_move 0 -115
+16598 key_down 0x29
+16602 key_up 0x29
+16626 text disable
+16660 key_down 0x1C
+16663 key_up 0x1C
+16676 text player.placeatme 0002937e 1 110 0
+16787 key_down 0x1C
+16791 key_up 0x1C
+16967 mouse_move -400 400
+16970 mouse_move -400 400
+16973 mouse_move -400 400
+16976 mouse_move -400 400
+16982 mouse_move 320 -240
+16997 mouse_button 0 down
+17001 mouse_button 0 up
+17027 text SetPos X 1772
+17073 key_down 0x1C
+17076 key_up 0x1C
+17089 text SetPos Y 2066
+17135 key_down 0x1C
+17138 key_up 0x1C
+17151 text SetPos Z 7007
+17197 key_down 0x1C
+17200 key_up 0x1C
+17213 text SetAngle Z 0
+17257 key_down 0x1C
+17260 key_up 0x1C
+17273 key_down 0x29
+17277 key_up 0x29
+17336 key_down 0x29
+17340 key_up 0x29
+17364 text SelectPlayerSpell 000a97d9
+17454 key_down 0x1C
+17458 key_up 0x1C
+17470 key_down 0x29
+17474 key_up 0x29
+17504 key_down 0x2E
+17510 key_up 0x2E
+17561 key_down 0x29
+17565 key_up 0x29
+17589 text player.setcrimegold 0
+17664 key_down 0x1C
+17668 key_up 0x1C
+17680 key_down 0x29
+17684 key_up 0x29

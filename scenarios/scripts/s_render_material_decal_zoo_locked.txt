@@ -1,11 +1,11 @@
-# s_render_material_decal_zoo_locked: Locked weather/time rendering, materials, lighting & decals; captures interior Weye lighting/HUD and candle point-light surface, runs coc WeyeExterior followed by fw 00038EEE 1 + set gamehour to 12 + tai/tdetect/process freeze + prid 00185fe1 disable + 75 settle frames, frames exterior sky/water/foliage/architecture, sets SetAngle Z 65, spawns and freezes Wolf (0006E912 / FF0008FE) at 65 units via SetActorsAI 0, pitches down and strikes once with Iron Dagger for close-range blood decal surface deterministically in mode=1.
+# s_render_material_decal_zoo_locked: Locked weather/time rendering, materials, lighting & decals; captures interior Weye lighting/HUD and candle point-light surface, runs coc WeyeExterior followed by fw 00038EEE 1 + set gamehour to 12 + tai/tdetect/process freeze + prid 00185fe1 disable + 75 settle frames, frames exterior sky/water/foliage/architecture, sets SetAngle Z 65, brings in the persistent, initially disabled wolf Redmaw (00066A0E, base Dark15WolfPet: the CreatureWolf model, no script) with prid / enable / 00066A0E.moveto player 60 28 0 (ref-prefixed, so weather sync does not read it as a player teleport), freezes it with SetActorsAI 0 and pins it with SetPos (550, 63233, 966; 66 units ahead) / SetAngle Z 155 / SetRestrained 1, pitches down and strikes once with Iron Dagger for close-range blood decal surface deterministically in mode=1. Determinism: the wolf used to be a placeatme spawn selected with prid FF0008FE, but the spawn's created ref ID is FF0008FE on Retail and FF0008FF on viblivion at some clock phases (H-109: some earlier temporary ref takes FF0008FE, not traced), so the prid failed, SetActorsAI / SetPos / SetAngle / SetRestrained went to the still-selected, disabled Aelwin Merowald (00185FE1), and the free wolf was drawn at the right edge. On Retail (and on viblivion when the prid hit) the pinned, AI-off spawned wolf was not drawn at all, the same on both engines. Spawned wolves also wander under global tai, so a console click on a placeatme wolf is unreliable; a persistent ref has a fixed ID.
 # shot: before_interior_pin @800
 # shot: interior_weye_lighting @1176
 # shot: interior_weye_candle @1226
 # shot: exterior_sky_foliage_house @2174
 # shot: exterior_water_city_horizon @2229
-# shot: exterior_close_actor_decal @2950
-# shot: end @3019
+# shot: exterior_close_actor_decal @2966
+# shot: end @3035
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -91,35 +91,38 @@
 2272 text player.SetAngle Z 65
 2322 key_down 0x1C
 2325 key_up 0x1C
-2335 text player.placeatme 0006E912 1 65 0
-2411 key_down 0x1C
-2414 key_up 0x1C
-2424 text prid FF0008FE
-2462 key_down 0x1C
-2465 key_up 0x1C
-2475 text SetActorsAI 0
-2515 key_down 0x1C
-2518 key_up 0x1C
-2528 text SetPos X 550
-2568 key_down 0x1C
-2571 key_up 0x1C
-2581 text SetPos Y 63233
-2625 key_down 0x1C
-2628 key_up 0x1C
-2638 text SetPos Z 966
-2678 key_down 0x1C
-2681 key_up 0x1C
-2691 text SetAngle Z 155
-2735 key_down 0x1C
-2738 key_up 0x1C
-2748 text SetRestrained 1
-2794 key_down 0x1C
-2797 key_up 0x1C
-2815 key_down 0x29
-2819 key_up 0x29
-2835 mouse_move 0 225
-2841 mouse_move 0 225
-2870 mouse_button 0 down
-2874 mouse_button 0 up
-2965 key_down 0x21
-2969 key_up 0x21
+2335 text prid 00066A0E
+2373 key_down 0x1C
+2376 key_up 0x1C
+2386 text enable
+2418 key_down 0x1C
+2421 key_up 0x1C
+2431 text 00066A0E.moveto player 60 28 0
+2503 key_down 0x1C
+2506 key_up 0x1C
+2516 text SetActorsAI 0
+2554 key_down 0x1C
+2557 key_up 0x1C
+2567 text SetPos X 550
+2603 key_down 0x1C
+2606 key_up 0x1C
+2616 text SetPos Y 63233
+2656 key_down 0x1C
+2659 key_up 0x1C
+2669 text SetPos Z 966
+2705 key_down 0x1C
+2708 key_up 0x1C
+2718 text SetAngle Z 155
+2758 key_down 0x1C
+2761 key_up 0x1C
+2771 text SetRestrained 1
+2813 key_down 0x1C
+2816 key_up 0x1C
+2831 key_down 0x29
+2835 key_up 0x29
+2851 mouse_move 0 225
+2857 mouse_move 0 225
+2886 mouse_button 0 down
+2890 mouse_button 0 up
+2981 key_down 0x21
+2985 key_up 0x21

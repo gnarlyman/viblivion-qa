@@ -296,12 +296,11 @@ def test_scenarios_index_checkpoints_quest_stages_fix_and_draft_scenarios() -> N
     assert any("mouse_move 320 -167" in ln for ln in post_shot_moves)
     assert any("mouse_move 320 -174" in ln for ln in post_shot_moves)
 
-    # Verify all 3 new high-yield scenarios (2 promoted to confirmed;
-    # 1 kept unconfirmed pending WeyeExterior wolf placement)
+    # Verify all 3 new high-yield scenarios (decal_zoo promoted after two build-53 runs, H-75)
     expected_statuses = {
         "s_progression_21skills_levelup": "confirmed",
         "s_combat_formulas_deterministic": "confirmed",
-        "s_render_material_decal_zoo_locked": "unconfirmed",
+        "s_render_material_decal_zoo_locked": "confirmed",
     }
     for dname, expected_status in expected_statuses.items():
         assert dname in by_name
@@ -481,3 +480,47 @@ def test_weather_dawn_cloudy_overcast_audio_policy_opts_out() -> None:
     assert "text fw 00038EF0 1" in res["script_text"]
     assert "text fw 00038EEC 1" in res["script_text"]
 
+
+
+def test_boot_pin_does_not_type_into_a_console_the_script_opened() -> None:
+    """H-23 layer 2: s_death_load opens its console at 770, before the boot pin's 775."""
+    import re
+
+    from vibqa.weather_sync import inject_weather_pins_into_script
+
+    src = (DEFAULT_REPO_ROOT / "scenarios" / "scripts" / "s_death_load.txt").read_text(encoding="utf-8")
+    out, pins = inject_weather_pins_into_script(src, scenario_name="s_death_load")
+    assert pins[0]["kind"] == "world_entry" and pins[0]["start_frame"] == 770
+    is_open = False
+    for line in out.splitlines():
+        m = re.match(r"(\d+) (\S+) ?(.*)", line)
+        if not m:
+            continue
+        op, arg = m[2], m[3]
+        if op == "key_down" and arg.lower() == "0x29":
+            is_open = not is_open
+        elif op == "text":
+            assert is_open, f"typed into gameplay: {line}"
+            if re.match(r"(coc|coe|cow|player\.moveto|moveto) ", arg, re.I):
+                is_open = False
+
+
+def test_bare_moveto_on_a_selected_ref_is_not_a_player_teleport() -> None:
+    """H-118: `prid <creature>` + `moveto player ...` moves the creature, so no post-teleport pin."""
+    from vibqa.weather_sync import _is_player_teleport
+
+    ev = [
+        (100, 0, "text", "prid 00066A0E"),
+        (110, 1, "text", "moveto player 60 28 0"),
+        (200, 2, "text", "prid player"),
+        (210, 3, "text", "moveto 0002B5C7"),
+        (300, 4, "text", "coc WeyeExterior"),
+        (400, 5, "text", "player.moveto 0004E28E -120 0 0"),
+    ]
+    assert not _is_player_teleport(ev, 1)
+    assert _is_player_teleport(ev, 3)
+    assert _is_player_teleport(ev, 4)
+    assert _is_player_teleport(ev, 5)
+    # No `prid` at all: a bare moveto moves the player (legacy behaviour kept).
+    assert _is_player_teleport([(10, 0, "text", "moveto 0002B5C7")], 0)
+    assert not _is_player_teleport(ev, 0)

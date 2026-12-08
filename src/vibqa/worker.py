@@ -14,7 +14,11 @@ from vibqa.compare.orchestrator import compare_runs
 from vibqa.config import AppConfig
 from vibqa.db import Database
 from vibqa.doctor import run_doctor
-from vibqa.runners.retail_oracle import retail_inputs_current, run_retail_capture
+from vibqa.runners.retail_oracle import (
+    retail_inputs_current,
+    run_retail_capture,
+    run_retail_golden,
+)
 from vibqa.runners.viblivion_builder import build_viblivion_ref
 from vibqa.runners.viblivion_runner import (
     DEFAULT_LOAD_PAUSE,
@@ -236,10 +240,11 @@ def execute_job(
 
         if need_retail:
             _set_phase("1/3 Retail Golden")
-            retail_run = run_retail_capture(
+            retail_run = run_retail_golden(
                 cfg,
                 db,
                 scenario,
+                capture=run_retail_capture,
                 timeout_s=retail_timeout,
                 width=width,
                 height=height,

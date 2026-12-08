@@ -31,10 +31,13 @@ from vibqa.sandbox import (
     snapshot_host_dirs,
     write_instance_ini,
 )
-from vibqa.scenarios import load_scenario_index, resolve_save_checkpoints
+from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
 from vibqa.weather_sync import apply_weather_pin_shifts
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
+# H-101: GetEnvironmentVariableA(OBLIVION_SHOT_FRAMES) into char[1024] in the d3d9 stand-in.
+RETAIL_SHOT_FRAMES_MAX_CHARS = 1023
+RETAIL_SHOT_FRAMES_MAX_COUNT = 256
 OBLIVION_STEAM_APPID = "22330"
 
 # H-34: from this time until the H-33 fix recorded capture inputs, config.toml pointed
@@ -92,7 +95,76 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
     # H-44: recorded only when it differs from the 16 ms every earlier golden used, so those stay valid.
     if int(getattr(cfg, "retail_frame_ms", 16)) != 16:
         out["frame_ms"] = int(cfg.retail_frame_ms)
+    save_inputs = _save_checkpoint_inputs_sha(cfg, scenario_name)
+    if save_inputs:
+        out["save_inputs"] = save_inputs
+    # H-76: opting a scenario out of the weather/GameHour pin removes typed console input from
+    # Retail's stream, so goldens captured with the pin must go stale. Scenarios that were always
+    # opted out are not recorded, so their goldens stay valid.
+    from vibqa.weather_sync import WEATHER_PIN_OPTOUT_SCENARIOS
+
+    if scenario_name in WEATHER_PIN_OPTOUT_SCENARIOS and scenario_name not in _OPTOUT_SINCE_FIRST_GOLDEN:
+        out["weather_pin_optout"] = True
+    # H-79: exit_frame decides when Retail types the end save and quits, and shot_frames which
+    # shots it takes; both live in index.json, not in the script.
+    schedule = _schedule_sha(cfg, scenario_name)
+    if schedule:
+        out["schedule"] = schedule
     return out
+
+
+# Scenarios whose exit_frame/shot_frames changed after goldens were captured without the
+# "schedule" key (H-79); for every other scenario such goldens still count as current.
+_SCHEDULE_CHANGED_SINCE_LEGACY = frozenset({"s_water_swim_horse"})
+
+
+def _schedule_sha(cfg: AppConfig, scenario_name: str) -> str:
+    """Hash of the scenario's exit_frame and shot_frames from index.json, or "" if not listed."""
+    for entry in load_scenario_index(cfg.scenarios_dir):
+        if str(entry.get("name", "")) == scenario_name:
+            shots = [int(f) for f in (entry.get("shot_frames") or [])]
+            blob = json.dumps([int(entry.get("exit_frame") or 0), shots])
+            return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+    return ""
+
+
+# Opted out of the weather pin before any of their goldens were captured (H-76).
+_OPTOUT_SINCE_FIRST_GOLDEN = frozenset(
+    {
+        "s_world_weather_cmds",
+        "s_console_world_cmds",
+        "s_wave3_particles_magic_effects",
+        "s_weather_dawn_cloudy_overcast_audio",
+        "s_menus_tour",
+    }
+)
+
+
+# Scenarios whose checkpoints once changed Retail input and now are the plain end save: their old
+# goldens recorded no checkpoint hash either, so the hash is always recorded to make them stale (H-61).
+_SAVE_INPUTS_ALWAYS = frozenset({"s_quest_stages"})
+
+
+def _save_checkpoint_inputs_sha(cfg: AppConfig, scenario_name: str) -> str:
+    """Hash of the save checkpoints that change Retail's input, or "" for the plain end save.
+
+    Mid-run saves, `dismiss_modal` clicks and a disabled end save are typed into Retail's input
+    stream (H-61), so editing them in save_checkpoints.json must make the golden stale. Recorded
+    only for such scenarios, so goldens of scenarios with just the default end save stay valid.
+    """
+    path = cfg.scenarios_dir / "save_checkpoints.json"
+    try:
+        cps = resolve_save_checkpoints({"name": scenario_name}, config_path=path)
+    except (OSError, ValueError):
+        return ""
+    plain = len(cps) == 1 and cps[0].get("kind") == "end" and cps[0].get("frame") is None
+    if plain and not cps[0].get("dismiss_modal") and scenario_name not in _SAVE_INPUTS_ALWAYS:
+        return ""
+    key = [
+        [str(c.get("name")), c.get("frame"), str(c.get("kind")), bool(c.get("dismiss_modal"))]
+        for c in cps
+    ]
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
 def retail_inputs_current(
@@ -111,6 +183,9 @@ def retail_inputs_current(
     recorded = summary.get("capture_inputs") if isinstance(summary, dict) else None
     if isinstance(recorded, dict):
         cur = current if current is not None else capture_inputs_fingerprint(cfg, name)
+        if "schedule" not in recorded and name not in _SCHEDULE_CHANGED_SINCE_LEGACY:
+            # Captured before H-79 recorded the schedule.
+            cur = {k: v for k, v in cur.items() if k != "schedule"}
         return recorded == cur
     started = str(retail_run.get("started_at") or "")
     if not started or started >= LEGACY_UNTRUSTED_STANDINS_SINCE:
@@ -120,6 +195,9 @@ def retail_inputs_current(
         cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS
         or "frame_ms" in cur
         or "weather_pin_rule" in cur
+        or "save_inputs" in cur
+        or "weather_pin_optout" in cur
+        or name in _SCHEDULE_CHANGED_SINCE_LEGACY
     ):
         return False
     script = cfg.scenarios_dir / "scripts" / f"{name}.txt"
@@ -371,7 +449,7 @@ def run_retail_capture(
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Run a single confirmed scenario on Retail 32-bit Oblivion in an isolated sandbox."""
-    scenario = db.get_scenario(scenario_name)
+    scenario = get_current_scenario(db, cfg.scenarios_dir, scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
     if not cfg.retail_exe.is_file():
@@ -462,6 +540,14 @@ def run_retail_capture(
             exit_frame = int(ws["exit_frame"])
             save_checkpoints = list(ws["save_checkpoints"])
             pin_events = list(ws["pin_events"])
+        if len(shots_csv) > RETAIL_SHOT_FRAMES_MAX_CHARS or len(shot_frames) > RETAIL_SHOT_FRAMES_MAX_COUNT:
+            # H-101: the d3d9 stand-in reads OBLIVION_SHOT_FRAMES into a 1024-byte buffer
+            # (tools/retail_standins/d3d9.cpp); a longer list fails the read and no shot is taken.
+            raise ValueError(
+                f"{scenario_name}: {len(shot_frames)} shot frames need {len(shots_csv)} characters; "
+                f"the Retail d3d9 stand-in reads at most {RETAIL_SHOT_FRAMES_MAX_CHARS} characters "
+                f"and {RETAIL_SHOT_FRAMES_MAX_COUNT} shots (H-101)"
+            )
         injected_script_txt, effective_exit_frame, cp_frames, cp_kinds = build_retail_input_with_saves(
             raw_script_txt,
             exit_frame=exit_frame,
@@ -501,6 +587,9 @@ def run_retail_capture(
             env["OBLIVION_D3D_RENDER_FRAMES"] = ",".join(str(f) for f in extra_render_frames)
         if effective_thread_mode != "free":
             env["OBLIVION_THREAD_MODE"] = "sched"
+        if os.environ.get("VIBQA_RETAIL_DSOUND_LOG", "").strip() not in ("", "0"):
+            # Diagnostic opt-in: the dsound stand-in logs every buffer call with its frame.
+            env["OBLIVION_DSOUND_LOG"] = str(sandbox_dir / "dsound.log")
 
         stdout_log = sandbox_dir / "retail_stdout.log"
         t0 = time.monotonic()
@@ -606,6 +695,7 @@ def run_retail_capture(
             ("input.log", "input_log"),
             ("fh.txt", "frame_hash"),
             ("RendererInfo.txt", "renderer_info"),
+            ("dsound.log", "dsound_log"),
         )
         for log_name, kind in log_specs:
             src_log = sandbox_dir / log_name
@@ -722,3 +812,47 @@ def run_retail_capture(
     finally:
         if not keep_sandbox:
             safe_remove_sandbox(sandbox_dir)
+
+
+def missed_usual_end_save(db: Database, run: dict[str, Any]) -> bool:
+    """True when an ok Retail capture made no save although an earlier golden of its scenario did.
+
+    H-58: some scenarios race (a guard arrest, a tutorial popup) and a capture can end stuck in a
+    menu where the end save cannot be made. Scenarios that never produce a save do not count.
+    """
+    if run.get("status") != "ok" or int((run.get("summary") or {}).get("saves_captured") or 0) > 0:
+        return False
+    prior = db.list_runs(scenario_name=run.get("scenario_name"), engine_kind="retail", limit=25)
+    return any(
+        r["id"] != run.get("id")
+        and r["status"] == "ok"
+        and int((r.get("summary") or {}).get("saves_captured") or 0) > 0
+        for r in prior
+    )
+
+
+def run_retail_golden(
+    cfg: AppConfig,
+    db: Database,
+    scenario_name: str,
+    *,
+    capture: Callable[..., dict[str, Any]] | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Capture a golden; capture once more if it missed an end save its scenario normally makes.
+
+    The newer capture becomes the golden (goldens are picked newest first), so a capture that
+    landed on a scenario's rare stuck outcome is not used when a retry reaches the end save.
+    ``capture`` defaults to :func:`run_retail_capture` (callers pass their own reference).
+    """
+    run_capture = capture or run_retail_capture
+    run = run_capture(cfg, db, scenario_name, **kwargs)
+    cancel_check = kwargs.get("cancel_check")
+    if missed_usual_end_save(db, run) and not (cancel_check and cancel_check()):
+        print(
+            f"Retail R#{run.get('id')} {scenario_name}: no end save, unlike earlier goldens; "
+            "capturing once more (H-58)",
+            flush=True,
+        )
+        run = run_capture(cfg, db, scenario_name, **kwargs)
+    return run

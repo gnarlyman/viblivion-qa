@@ -1,15 +1,15 @@
-# Exotic creatures and weapons: god mode in WarehouseCreatures; spawns Bandit/Marauder melee, missile, and wizard NPCs plus exotic creatures (Goblin, Hunger/Skeleton, Wolf, Spook Zombie, Spider Daedra, Troll) and fires unexercised bow/arrow and enchanted staves (Discord, Submission, Shock Damage, Pacification, Weakness, Thunderbolts, Healer).
+# Exotic creatures and weapons: god mode in WarehouseCreatures; spawns Bandit/Marauder melee, missile, and wizard NPCs plus exotic creatures (Goblin, Hunger, Wolf, Zombie, Spider Daedra) and fires bow/arrow and enchanted staves (Discord, Submission, Shock Damage, Pacification, Weakness, Thunderbolts, Healer). AI is toggled off (tai) right after the first two spawns, so no actor ever attacks or pushes the player, and every spawned ref is pinned with prid/setpos/setangle to a fixed spot >= 75 u from the others before the next spawn, so post-spawn overlap push-out cannot move them (H-84 pattern). All five creatures are spawned in one console session before the Shock staff (so their FormIDs do not depend on how many refs staff hits create) and pinned into the centre lane when they become the staff target; the closing W walk is 12 frames so the player stops short of the spider.
 # shot: before_first_action @800
 # shot: warehouse_creatures_arrived @1454
-# shot: bandit_marauder_bow_drawn @2072
-# shot: arrow_fired_at_npcs @2170
-# shot: staff_discord_fired @2721
-# shot: staff_submission_fired @3039
-# shot: staff_shock_goblin_hunger @3565
-# shot: staff_pacification_wolf_zombie @4091
-# shot: staff_thunderbolts_fired @4730
-# shot: staff_healer_spider @5152
-# shot: end @5242
+# shot: bandit_marauder_bow_drawn @2588
+# shot: arrow_fired_at_npcs @2686
+# shot: staff_discord_fired @3711
+# shot: staff_submission_fired @4029
+# shot: staff_shock_goblin_hunger @6326
+# shot: staff_pacification_wolf_zombie @7326
+# shot: staff_thunderbolts_fired @7965
+# shot: staff_healer_spider @8861
+# shot: end @8951
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -47,126 +47,330 @@
 1584 text player.placeatme 00069ad8 1 320 0
 1668 key_down 0x1C
 1672 key_up 0x1C
-1688 text player.additem 000733d9 1
-1756 key_down 0x1C
-1760 key_up 0x1C
-1772 text player.additem 00008a4e 20
-1842 key_down 0x1C
-1846 key_up 0x1C
-1858 text player.equipitem 000733d9
-1926 key_down 0x1C
-1930 key_up 0x1C
-1942 text player.equipitem 00008a4e
-2010 key_down 0x1C
-2014 key_up 0x1C
-2026 key_down 0x29
-2030 key_up 0x29
-2072 mouse_button 0 down
-2142 mouse_button 0 up
-2195 key_down 0x29
-2199 key_up 0x29
-2221 text player.placeatme 00069ad4 1 180 0
-2305 key_down 0x1C
-2309 key_up 0x1C
-2325 text player.placeatme 00069ad3 1 220 0
-2409 key_down 0x1C
-2413 key_up 0x1C
-2429 text player.additem 000914cd 1
-2497 key_down 0x1C
-2501 key_up 0x1C
-2513 text player.equipitem 000914cd
-2581 key_down 0x1C
-2585 key_up 0x1C
-2597 key_down 0x29
-2601 key_up 0x29
-2683 mouse_button 0 down
-2695 mouse_button 0 up
-2721 key_down 0x29
-2725 key_up 0x29
-2747 text player.additem 000914cb 1
-2815 key_down 0x1C
-2819 key_up 0x1C
-2831 text player.equipitem 000914cb
-2899 key_down 0x1C
-2903 key_up 0x1C
-2915 key_down 0x29
-2919 key_up 0x29
-3001 mouse_button 0 down
-3013 mouse_button 0 up
-3039 key_down 0x29
-3043 key_up 0x29
-3065 text player.placeatme 0000cb67 1 160 0
-3149 key_down 0x1C
-3153 key_up 0x1C
-3169 text player.placeatme 00019303 1 200 0
-3253 key_down 0x1C
-3257 key_up 0x1C
-3273 text player.additem 000914ca 1
-3341 key_down 0x1C
-3345 key_up 0x1C
-3357 text player.equipitem 000914ca
-3425 key_down 0x1C
-3429 key_up 0x1C
-3441 key_down 0x29
-3445 key_up 0x29
-3527 mouse_button 0 down
-3539 mouse_button 0 up
-3565 key_down 0x29
-3569 key_up 0x29
-3591 text player.placeatme 0006e912 1 160 0
-3675 key_down 0x1C
-3679 key_up 0x1C
-3695 text player.placeatme 0004375d 1 200 0
-3779 key_down 0x1C
-3783 key_up 0x1C
-3799 text player.additem 000914c9 1
-3867 key_down 0x1C
-3871 key_up 0x1C
-3883 text player.equipitem 000914c9
-3951 key_down 0x1C
-3955 key_up 0x1C
-3967 key_down 0x29
-3971 key_up 0x29
-4053 mouse_button 0 down
-4065 mouse_button 0 up
-4091 key_down 0x29
-4095 key_up 0x29
-4117 text player.additem 000914c8 1
-4185 key_down 0x1C
-4189 key_up 0x1C
-4201 text player.equipitem 000914c8
-4269 key_down 0x1C
-4273 key_up 0x1C
-4285 key_down 0x29
-4289 key_up 0x29
-4371 mouse_button 0 down
-4383 mouse_button 0 up
-4412 key_down 0x29
-4416 key_up 0x29
-4438 text player.additem 000914c7 1
-4506 key_down 0x1C
-4510 key_up 0x1C
-4522 text player.equipitem 000914c7
-4590 key_down 0x1C
-4594 key_up 0x1C
-4606 key_down 0x29
-4610 key_up 0x29
-4692 mouse_button 0 down
-4704 mouse_button 0 up
-4730 key_down 0x29
-4734 key_up 0x29
-4756 text player.placeatme 0009db09 1 180 0
-4840 key_down 0x1C
-4844 key_up 0x1C
-4860 text player.additem 000914d1 1
-4928 key_down 0x1C
-4932 key_up 0x1C
-4944 text player.equipitem 000914d1
-5012 key_down 0x1C
-5016 key_up 0x1C
-5028 key_down 0x29
-5032 key_up 0x29
-5114 mouse_button 0 down
-5126 mouse_button 0 up
-5152 key_down 0x11
-5182 key_up 0x11
+1684 text tai
+1708 key_down 0x1C
+1711 key_up 0x1C
+1725 text player.additem 000733d9 1
+1793 key_down 0x1C
+1797 key_up 0x1C
+1809 text player.additem 00008a4e 20
+1879 key_down 0x1C
+1883 key_up 0x1C
+1895 text player.equipitem 000733d9
+1963 key_down 0x1C
+1967 key_up 0x1C
+1979 text player.equipitem 00008a4e
+2047 key_down 0x1C
+2051 key_up 0x1C
+2061 text prid FF0008FD
+2096 key_down 0x1C
+2099 key_up 0x1C
+2109 text setpos x 1772
+2144 key_down 0x1C
+2147 key_up 0x1C
+2157 text setpos y 1871
+2192 key_down 0x1C
+2195 key_up 0x1C
+2205 text setpos z 6737
+2240 key_down 0x1C
+2243 key_up 0x1C
+2253 text setangle z 180
+2290 key_down 0x1C
+2293 key_up 0x1C
+2303 text prid FF0008FE
+2338 key_down 0x1C
+2341 key_up 0x1C
+2351 text setpos x 1772
+2386 key_down 0x1C
+2389 key_up 0x1C
+2399 text setpos y 1811
+2434 key_down 0x1C
+2437 key_up 0x1C
+2447 text setpos z 6448
+2482 key_down 0x1C
+2485 key_up 0x1C
+2495 text setangle z 0
+2527 key_down 0x1C
+2530 key_up 0x1C
+2542 key_down 0x29
+2546 key_up 0x29
+2588 mouse_button 0 down
+2658 mouse_button 0 up
+2711 key_down 0x29
+2715 key_up 0x29
+2737 text player.placeatme 00069ad4 1 180 0
+2821 key_down 0x1C
+2825 key_up 0x1C
+2837 text prid FF000903
+2872 key_down 0x1C
+2875 key_up 0x1C
+2885 text setpos x 1772
+2920 key_down 0x1C
+2923 key_up 0x1C
+2933 text setpos y 1965
+2968 key_down 0x1C
+2971 key_up 0x1C
+2981 text setpos z 7008
+3016 key_down 0x1C
+3019 key_up 0x1C
+3029 text setangle z 0
+3061 key_down 0x1C
+3064 key_up 0x1C
+3078 text player.placeatme 00069ad3 1 220 0
+3162 key_down 0x1C
+3166 key_up 0x1C
+3178 text prid FF000904
+3213 key_down 0x1C
+3216 key_up 0x1C
+3226 text setpos x 1771
+3261 key_down 0x1C
+3264 key_up 0x1C
+3274 text setpos y 1911
+3309 key_down 0x1C
+3312 key_up 0x1C
+3322 text setpos z 7006
+3357 key_down 0x1C
+3360 key_up 0x1C
+3370 text setangle z 0
+3402 key_down 0x1C
+3405 key_up 0x1C
+3419 text player.additem 000914cd 1
+3487 key_down 0x1C
+3491 key_up 0x1C
+3503 text player.equipitem 000914cd
+3571 key_down 0x1C
+3575 key_up 0x1C
+3587 key_down 0x29
+3591 key_up 0x29
+3673 mouse_button 0 down
+3685 mouse_button 0 up
+3711 key_down 0x29
+3715 key_up 0x29
+3737 text player.additem 000914cb 1
+3805 key_down 0x1C
+3809 key_up 0x1C
+3821 text player.equipitem 000914cb
+3889 key_down 0x1C
+3893 key_up 0x1C
+3905 key_down 0x29
+3909 key_up 0x29
+3991 mouse_button 0 down
+4003 mouse_button 0 up
+4029 key_down 0x29
+4033 key_up 0x29
+4053 text prid FF000903
+4088 key_down 0x1C
+4091 key_up 0x1C
+4101 text setpos x 1592
+4136 key_down 0x1C
+4139 key_up 0x1C
+4149 text player.placeatme 0006e912 1 160 0
+4234 key_down 0x1C
+4237 key_up 0x1C
+4247 text prid FF000909
+4282 key_down 0x1C
+4285 key_up 0x1C
+4295 text setpos x 1609
+4330 key_down 0x1C
+4333 key_up 0x1C
+4343 text setpos y 2080
+4378 key_down 0x1C
+4381 key_up 0x1C
+4391 text setpos z 7008
+4426 key_down 0x1C
+4429 key_up 0x1C
+4439 text setangle z 0
+4471 key_down 0x1C
+4474 key_up 0x1C
+4484 text player.placeatme 0004375d 1 200 0
+4569 key_down 0x1C
+4572 key_up 0x1C
+4582 text prid FF00090A
+4617 key_down 0x1C
+4620 key_up 0x1C
+4630 text setpos x 1862
+4665 key_down 0x1C
+4668 key_up 0x1C
+4678 text setpos y 2040
+4713 key_down 0x1C
+4716 key_up 0x1C
+4726 text setpos z 7008
+4761 key_down 0x1C
+4764 key_up 0x1C
+4774 text setangle z 0
+4806 key_down 0x1C
+4809 key_up 0x1C
+4819 text player.placeatme 0009db09 1 180 0
+4904 key_down 0x1C
+4907 key_up 0x1C
+4917 text prid FF00090B
+4952 key_down 0x1C
+4955 key_up 0x1C
+4965 text setpos x 1435
+5000 key_down 0x1C
+5003 key_up 0x1C
+5013 text setpos y 1973
+5048 key_down 0x1C
+5051 key_up 0x1C
+5061 text setpos z 7008
+5096 key_down 0x1C
+5099 key_up 0x1C
+5109 text setangle z 0
+5141 key_down 0x1C
+5144 key_up 0x1C
+5154 text player.placeatme 00019303 1 200 0
+5239 key_down 0x1C
+5242 key_up 0x1C
+5252 text prid FF00090C
+5287 key_down 0x1C
+5290 key_up 0x1C
+5300 text setpos x 1862
+5335 key_down 0x1C
+5338 key_up 0x1C
+5348 text setpos y 1960
+5383 key_down 0x1C
+5386 key_up 0x1C
+5396 text setpos z 7008
+5431 key_down 0x1C
+5434 key_up 0x1C
+5444 text setangle z 0
+5476 key_down 0x1C
+5479 key_up 0x1C
+5489 text player.placeatme 0000cb67 1 160 0
+5574 key_down 0x1C
+5577 key_up 0x1C
+5587 text prid FF00090D
+5622 key_down 0x1C
+5625 key_up 0x1C
+5635 text setpos x 1772
+5670 key_down 0x1C
+5673 key_up 0x1C
+5683 text setpos y 1990
+5718 key_down 0x1C
+5721 key_up 0x1C
+5731 text setpos z 7008
+5766 key_down 0x1C
+5769 key_up 0x1C
+5779 text setangle z 0
+5811 key_down 0x1C
+5814 key_up 0x1C
+6034 text player.additem 000914ca 1
+6102 key_down 0x1C
+6106 key_up 0x1C
+6118 text player.equipitem 000914ca
+6186 key_down 0x1C
+6190 key_up 0x1C
+6202 key_down 0x29
+6206 key_up 0x29
+6288 mouse_button 0 down
+6300 mouse_button 0 up
+6326 key_down 0x29
+6330 key_up 0x29
+6350 text prid FF00090D
+6385 key_down 0x1C
+6388 key_up 0x1C
+6398 text setpos x 1682
+6433 key_down 0x1C
+6436 key_up 0x1C
+6446 text setpos y 1990
+6481 key_down 0x1C
+6484 key_up 0x1C
+6494 text setpos z 7008
+6529 key_down 0x1C
+6532 key_up 0x1C
+6542 text setangle z 0
+6574 key_down 0x1C
+6577 key_up 0x1C
+6587 text prid FF000909
+6622 key_down 0x1C
+6625 key_up 0x1C
+6635 text setpos x 1772
+6670 key_down 0x1C
+6673 key_up 0x1C
+6683 text setpos y 2040
+6718 key_down 0x1C
+6721 key_up 0x1C
+6731 text setpos z 7008
+6766 key_down 0x1C
+6769 key_up 0x1C
+6779 text setangle z 0
+6811 key_down 0x1C
+6814 key_up 0x1C
+7034 text player.additem 000914c9 1
+7102 key_down 0x1C
+7106 key_up 0x1C
+7118 text player.equipitem 000914c9
+7186 key_down 0x1C
+7190 key_up 0x1C
+7202 key_down 0x29
+7206 key_up 0x29
+7288 mouse_button 0 down
+7300 mouse_button 0 up
+7326 key_down 0x29
+7330 key_up 0x29
+7352 text player.additem 000914c8 1
+7420 key_down 0x1C
+7424 key_up 0x1C
+7436 text player.equipitem 000914c8
+7504 key_down 0x1C
+7508 key_up 0x1C
+7520 key_down 0x29
+7524 key_up 0x29
+7606 mouse_button 0 down
+7618 mouse_button 0 up
+7647 key_down 0x29
+7651 key_up 0x29
+7673 text player.additem 000914c7 1
+7741 key_down 0x1C
+7745 key_up 0x1C
+7757 text player.equipitem 000914c7
+7825 key_down 0x1C
+7829 key_up 0x1C
+7841 key_down 0x29
+7845 key_up 0x29
+7927 mouse_button 0 down
+7939 mouse_button 0 up
+7965 key_down 0x29
+7969 key_up 0x29
+7989 text prid FF000909
+8024 key_down 0x1C
+8027 key_up 0x1C
+8037 text setpos x 1609
+8072 key_down 0x1C
+8075 key_up 0x1C
+8085 text setpos y 2080
+8120 key_down 0x1C
+8123 key_up 0x1C
+8133 text setpos z 7008
+8168 key_down 0x1C
+8171 key_up 0x1C
+8181 text setangle z 0
+8213 key_down 0x1C
+8216 key_up 0x1C
+8226 text prid FF00090B
+8261 key_down 0x1C
+8264 key_up 0x1C
+8274 text setpos x 1772
+8309 key_down 0x1C
+8312 key_up 0x1C
+8322 text setpos y 1965
+8357 key_down 0x1C
+8360 key_up 0x1C
+8370 text setpos z 7008
+8405 key_down 0x1C
+8408 key_up 0x1C
+8418 text setangle z 0
+8450 key_down 0x1C
+8453 key_up 0x1C
+8569 text player.additem 000914d1 1
+8637 key_down 0x1C
+8641 key_up 0x1C
+8653 text player.equipitem 000914d1
+8721 key_down 0x1C
+8725 key_up 0x1C
+8737 key_down 0x29
+8741 key_up 0x29
+8823 mouse_button 0 down
+8835 mouse_button 0 up
+8861 key_down 0x11
+8873 key_up 0x11

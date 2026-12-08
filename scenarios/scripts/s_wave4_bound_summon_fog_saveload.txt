@@ -8,10 +8,10 @@
 # shot: quicksave_bound_summon_fog @5013
 # shot: after_quickload_bound_summon_fog @5411
 # r phase2_reanimate_corpse_saveload @5534
-# shot: corpse_before_reanimate @6296
-# shot: reanimate_active @6457
-# shot: after_reanimate_quickload @6956
-# shot: end_wave4_bound_summon_fog @7217
+# shot: corpse_before_reanimate @6596
+# shot: reanimate_active @6757
+# shot: after_reanimate_quickload @7256
+# shot: end_wave4_bound_summon_fog @7517
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -251,30 +251,30 @@
 6227 key_up 0x29
 6251 key_down 0x2E
 6257 key_up 0x2E
-6296 key_down 0x29
-6300 key_up 0x29
-6318 text SelectPlayerSpell 0004a98b
-6378 key_down 0x1C
-6381 key_up 0x1C
-6389 key_down 0x29
-6393 key_up 0x29
-6417 key_down 0x2E
-6423 key_up 0x2E
-6457 key_down 0x3F
-6461 key_up 0x3F
-6610 key_down 0x43
-6614 key_up 0x43
-6948 mouse_move 0 -28
-6956 key_down 0x29
-6960 key_up 0x29
-6978 text player.DispelAllSpells
-7030 key_down 0x1C
-7033 key_up 0x1C
-7043 text player.scaonactor
-7085 key_down 0x1C
-7088 key_up 0x1C
-7098 text player.setcrimegold 0
-7148 key_down 0x1C
-7151 key_up 0x1C
-7161 key_down 0x29
-7165 key_up 0x29
+6596 key_down 0x29
+6600 key_up 0x29
+6618 text SelectPlayerSpell 0004a98b
+6678 key_down 0x1C
+6681 key_up 0x1C
+6689 key_down 0x29
+6693 key_up 0x29
+6717 key_down 0x2E
+6723 key_up 0x2E
+6757 key_down 0x3F
+6761 key_up 0x3F
+6910 key_down 0x43
+6914 key_up 0x43
+7248 mouse_move 0 -28
+7256 key_down 0x29
+7260 key_up 0x29
+7278 text player.DispelAllSpells
+7330 key_down 0x1C
+7333 key_up 0x1C
+7343 text player.scaonactor
+7385 key_down 0x1C
+7388 key_up 0x1C
+7398 text player.setcrimegold 0
+7448 key_down 0x1C
+7451 key_up 0x1C
+7461 key_down 0x29
+7465 key_up 0x29

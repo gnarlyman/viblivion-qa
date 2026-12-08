@@ -19,6 +19,12 @@
 //   VIBQA_STATE_LOG=<path>        Optional output JSONL path for per-frame SEH-guarded PDB telemetry
 //   VIBQA_PDB_RVAS=<spec>         Compact JSON or "k=v;..." hex RVAs & struct offsets for PDB telemetry / face
 //   VIBQA_STATE_EVERY=<n>         Optional sampling stride in frames (default: 1 = every frame)
+//   VIBQA_THREAD_MODE=sched       H-69: deterministic baton scheduling of the game's worker threads (off by default).
+//                                 The thread start routines to schedule come from VIBQA_PDB_RVAS keys "thread_proc_*".
+//   VIBQA_THREAD_ROUNDS=<n>       Baton rounds per present in sched mode (default 1, like OBLIVION_THREAD_ROUNDS)
+//   VIBQA_THREAD_PROBE_MS=<n>     Main-thread real wait before a hand-off on an unsatisfied wait (default 2, 0..50)
+//   VIBQA_HARNESS_SHOTS=<list>    H-87: the full sHarnessShots list when it is longer than the game's 255-char INI
+//                                 cap; needs VIBQA_PDB_RVAS key "harness_shots" (the sHarnessShots setting)
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -279,6 +285,13 @@ static uint64_t  g_rvaHarnessTick = 0;
 static uint64_t  g_harnessTickSize = 0;
 static uintptr_t g_harnessTickLo = 0;
 static uintptr_t g_harnessTickHi = 0;
+// H-87: the game reads INI string settings with a 0x100-byte buffer (XINISetting.cpp), so it keeps
+// only 255 characters of sHarnessShots. With VIBQA_HARNESS_SHOTS (the full list) and the PDB RVA of
+// the sHarnessShots Setting, the shim points its value (Setting::uValue.str, offset 0) at the full
+// list. The game never frees that pointer: the INI string lives in the setting's pKey allocation.
+static uint64_t  g_rvaHarnessShots = 0;
+static char*     g_harnessShotsFull = nullptr;
+static bool      g_harnessShotsOff = false;
 static uint32_t  g_lpPrevCell = 0;
 static bool      g_lpInRun = false;
 static bool      g_lpSawChange = false;
@@ -293,6 +306,17 @@ static LONG64    g_harnessQpcCalls = 0;
 static const int    kMaxLoadMarks = 512;
 static const LONG64 kLoadMarkWindow = 15;
 static LONG64    g_loadMarks[kMaxLoadMarks];
+// H-108: `load_mark <f> jump` marks a load that stays in the same cell (map fast travel inside one
+// exterior cell). There is no cell change to see, so such a load starts on a player position jump
+// of at least kSameCellLoadJump units between two menu-mode frames in the same cell, and only when
+// the next unused mark is a jump mark within kLoadMarkWindow (otherwise the jump is ignored, e.g. a
+// console SetPos, and does not skip the run). Must match SAME_CELL_LOAD_JUMP in state_diff.py.
+static bool      g_loadMarkJump[kMaxLoadMarks];
+static const float kSameCellLoadJump = 300.0f;
+static bool      g_lpHavePrevPos = false;
+static float     g_lpPrevPos[3] = {};
+static int       g_lpPrevMode = 1;
+static LONG64    g_lpJumpLoads = 0;
 static int       g_numLoadMarks = 0;
 static int       g_loadMarkCursor = 0;
 static LONG64    g_loadMarkSnaps = 0;
@@ -304,9 +328,58 @@ static LONG64 ScriptRelFrame() {
     return g_frame - g_worldAnchorFrame - g_pausedFrames;
 }
 
+// ---- H-109 Retail game clock (VIBQA_RETAIL_CLOCK=1, opt-in) ----
+// Retail's appTimer.fDelta comes from GetTickCount milliseconds of the stand-in clock (16667 us per
+// present), so it is 0.016f / 0.017f in the pattern 16, 17, 17: the tick during Retail frame F is
+// floor(16667 * (F - 1) / 1000) ms. The default shim steps QPC by exactly 1/60 s, so float timing
+// edges ("N frames vs N/60 s") fall one frame later than on Retail (G-67). With this clock the game's
+// QPC, GetTickCount(64) and SDL_GetPerformanceCounter advance by whole milliseconds, d(f) = ms(L) -
+// ms(L - 1) per frame, with L the Retail frame index (minus 1) this shim frame stands for:
+//   before the world anchor: L = f (any phase; nothing is compared there);
+//   after it: L = retail_world_frame + rel + clock_offset(rel) - 1 + phase, where rel is the script
+//   frame (ScriptRelFrame) and clock_offset the Retail frames the script mapping excluded before rel
+//   (loads, save blocks; `<rel> clock_offset <n>` script lines). During a held load rel stands still,
+//   so the clock steps a constant 16 or 17 ms per frame. QPC = base + vms * QPF / 1000.
+// HarnessTick (shots, harness console, quit) keeps the exact f/60 clock, so the runner's shot
+// encoding (_shot_fire_frame) is unchanged. VIBQA_RETAIL_CLOCK_PHASE (default 0) shifts L for tests.
+static bool      g_retailClock = false;
+static LONG64    g_rcPhase = 0;
+static LONG64    g_rcVms = 0;          // virtual ms of frame g_rcVmsFrame (main thread writes)
+static LONG64    g_rcVmsPrev = 0;      // virtual ms of frame g_rcVmsFrame - 1
+static LONG64    g_rcVmsFrame = 0;
+static LONG64    g_rcLastL = 0;
+static const int kMaxClockOffsets = 1024;
+static LONG64    g_rcOffRel[kMaxClockOffsets];
+static LONG64    g_rcOffVal[kMaxClockOffsets];
+static int       g_rcNumOffsets = 0;
+
+static LONG64 FloorDiv(LONG64 a, LONG64 b) {
+    LONG64 q = a / b;
+    if ((a % b != 0) && ((a < 0) != (b < 0)))
+        --q;
+    return q;
+}
+
+// Retail stand-in tick (ms past its 100 s base) at stand-in frame counter L.
+static LONG64 RetailMs(LONG64 L) { return FloorDiv(L * 16667LL, 1000LL); }
+
+static LONG64 RetailClockOffset(LONG64 rel) {
+    LONG64 off = 0;
+    for (int i = 0; i < g_rcNumOffsets && g_rcOffRel[i] <= rel; ++i)
+        off = g_rcOffVal[i];
+    return off;
+}
+
 // ---- Logging ----
 static CRITICAL_SECTION g_logCs;
 static HANDLE g_logFile = INVALID_HANDLE_VALUE;
+// VIBQA_AUDIO_LOG=1: log OpenAL source play/stop/pause, buffer attach/delete and virtual-source ends
+// (diagnostic, G-57). VIBQA_AUDIO_LOG=2 also sends each line to OutputDebugString, so a debugger
+// attached to the game shows them in order with its own breakpoint output.
+static int g_audioLog = 0;
+static void AudLog(const char* fmt, ...);
+#define AUDLOG(fmt, ...) \
+    do { if (g_audioLog) AudLog("AUD F%lld " fmt, (long long)g_frame, __VA_ARGS__); } while (0)
 
 static void ShimLog(const char* fmt, ...) {
     if (g_logFile == INVALID_HANDLE_VALUE)
@@ -326,6 +399,22 @@ static void ShimLog(const char* fmt, ...) {
     DWORD written = 0;
     WriteFile(g_logFile, buf, (DWORD)n, &written, nullptr);
     LeaveCriticalSection(&g_logCs);
+}
+
+static void AudLog(const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = _vsnprintf_s(buf, sizeof(buf) - 2, _TRUNCATE, fmt, ap);
+    va_end(ap);
+    if (n <= 0)
+        return;
+    ShimLog("%s", buf);
+    if (g_audioLog >= 2) {
+        buf[n] = '\n';
+        buf[n + 1] = '\0';
+        OutputDebugStringA(buf);
+    }
 }
 
 // ---- DIK -> SDL Scancode table (exact inverse of InputSDL.cpp s_akKeyMap) ----
@@ -548,19 +637,42 @@ static void LoadInputScript() {
         } else if (strcmp(verb, "load_mark") == 0) {
             // Script frame at which Retail's cell-changing load began (H-23). Not an input:
             // UpdateLoadPause snaps the held clock to it when this run's load starts.
-            if (g_numLoadMarks < kMaxLoadMarks)
+            if (g_numLoadMarks < kMaxLoadMarks) {
+                g_loadMarkJump[g_numLoadMarks] = (strncmp(p, "jump", 4) == 0);
                 g_loadMarks[g_numLoadMarks++] = adj;
+            }
+        } else if (strcmp(verb, "clock_offset") == 0) {
+            // H-109: from script frame `adj` on, Retail's frame index is ahead of the script frame by
+            // this many frames (frames the script mapping excluded). Only the Retail clock reads it.
+            if (g_rcNumOffsets < kMaxClockOffsets) {
+                g_rcOffRel[g_rcNumOffsets] = adj;
+                g_rcOffVal[g_rcNumOffsets++] = _strtoi64(p, nullptr, 10);
+            }
         }
     }
     fclose(f);
+    for (int i = 1; i < g_rcNumOffsets; ++i) {
+        LONG64 r = g_rcOffRel[i], v = g_rcOffVal[i];
+        int j = i - 1;
+        while (j >= 0 && g_rcOffRel[j] > r) {
+            g_rcOffRel[j + 1] = g_rcOffRel[j];
+            g_rcOffVal[j + 1] = g_rcOffVal[j];
+            --j;
+        }
+        g_rcOffRel[j + 1] = r;
+        g_rcOffVal[j + 1] = v;
+    }
     for (int i = 1; i < g_numLoadMarks; ++i) {
         LONG64 x = g_loadMarks[i];
+        bool xj = g_loadMarkJump[i];
         int j = i - 1;
         while (j >= 0 && g_loadMarks[j] > x) {
             g_loadMarks[j + 1] = g_loadMarks[j];
+            g_loadMarkJump[j + 1] = g_loadMarkJump[j];
             --j;
         }
         g_loadMarks[j + 1] = x;
+        g_loadMarkJump[j + 1] = xj;
     }
     // Stable insertion sort by frame
     for (int i = 1; i < g_numEvents; ++i) {
@@ -590,10 +702,573 @@ static ULONGLONG VirtualTickForFrame(LONG64 frame) {
     return g_baseTick + (ULONGLONG)((frame * 1000LL) / fps);
 }
 
+// H-109: virtual milliseconds of the Retail game clock at `frame` (the current or the previous frame;
+// the main thread advances it once per present, before g_frame).
+static LONG64 RetailClockVms(LONG64 frame) {
+    if (frame == g_rcVmsFrame)
+        return g_rcVms;
+    if (frame == g_rcVmsFrame - 1)
+        return g_rcVmsPrev;
+    LONGLONG fps = g_virtualFps > 0 ? g_virtualFps : 60;
+    return (frame * 1000LL) / fps;   // not reached in practice
+}
+
+// Game-facing clock (QPC / GetTickCount): the Retail ms clock when enabled, else exact 1/fps steps.
+static LONGLONG GameQpcForFrame(LONG64 frame) {
+    if (!g_retailClock)
+        return VirtualQpcForFrame(frame);
+    LONG64 vms = RetailClockVms(frame);
+    return g_baseQpc + (vms / 1000) * g_realQpf + ((vms % 1000) * g_realQpf) / 1000;
+}
+
+static ULONGLONG GameTickForFrame(LONG64 frame) {
+    if (!g_retailClock)
+        return VirtualTickForFrame(frame);
+    return g_baseTick + (ULONGLONG)RetailClockVms(frame);
+}
+
+// Called on the main thread at each present, just before g_frame advances to `next`.
+static void AdvanceRetailClock(LONG64 next) {
+    if (!g_retailClock)
+        return;
+    LONG64 L = next;
+    if (g_worldAnchored && g_fileTimeWorldFrame >= 0) {
+        LONG64 rel = next - g_worldAnchorFrame - g_pausedFrames;
+        L = g_fileTimeWorldFrame + rel + RetailClockOffset(rel) + g_rcPhase;  // H-109: phase +1 validated (13 scenarios x 2)
+    }
+    LONG64 d = RetailMs(L) - RetailMs(L - 1);
+    g_rcVmsPrev = g_rcVms;
+    g_rcVms += d;
+    g_rcVmsFrame = next;
+    g_rcLastL = L;
+}
+
+// ---- H-69: deterministic baton scheduling of the game's worker threads (VIBQA_THREAD_MODE=sched) ----
+// Port of the Retail stand-in scheduler (tools/retail_standins/binkw32.cpp, OBLIVION_THREAD_MODE=sched).
+// At most ONE scheduled game thread runs at a time. The main thread owns the baton; a scheduled worker
+// runs only while the main thread hands it over: once per present (before g_frame advances) and whenever
+// the main thread would block (Sleep, an unsatisfied wait, a lock held by a scheduled thread). A worker
+// gives the baton back when it would block (Sleep, an unsatisfied wait, a contended lock) or ends.
+// Which threads are scheduled: only those whose start routine is one of the RVAs passed as
+// VIBQA_PDB_RVAS "thread_proc_*" (allowlist: BSTaskThreadProc = IOManager x2 + BackgroundCloneThread,
+// BSThread's cThreadProc, VoiceDecoder::Run). Renderer / Vulkan / shader / prewarm threads (std::thread via
+// the static CRT's _beginthreadex trampoline), OpenAL / SDL threads (created by their own DLLs) are never
+// parked, so the scheduler cannot wedge the RHI.
+// Deadlock guards: a lock held by a parked thread is never waited on for real by the main thread (it hands
+// the baton over until the lock is free); a CRITICAL_SECTION held by a non-scheduled thread is entered for
+// real (no hand-off, the outcome does not depend on timing). If a worker keeps the baton for
+// kSchedStallMs, or the main thread makes no hooked call for kSchedMainStallMs while workers are parked, the
+// scheduler drops to free-running threads for the rest of the run and logs "thread_sched: free_run".
+typedef HANDLE (WINAPI *PFN_CreateThread)(LPSECURITY_ATTRIBUTES, SIZE_T, LPTHREAD_START_ROUTINE, LPVOID, DWORD, LPDWORD);
+typedef DWORD  (WINAPI *PFN_ResumeThread)(HANDLE);
+typedef VOID   (WINAPI *PFN_Sleep)(DWORD);
+typedef DWORD  (WINAPI *PFN_SleepEx)(DWORD, BOOL);
+typedef BOOL   (WINAPI *PFN_SwitchToThread)(void);
+typedef DWORD  (WINAPI *PFN_WaitForSingleObject)(HANDLE, DWORD);
+typedef DWORD  (WINAPI *PFN_WaitForSingleObjectEx)(HANDLE, DWORD, BOOL);
+typedef DWORD  (WINAPI *PFN_WaitForMultipleObjects)(DWORD, const HANDLE*, BOOL, DWORD);
+typedef VOID   (WINAPI *PFN_EnterCriticalSection)(LPCRITICAL_SECTION);
+typedef VOID   (WINAPI *PFN_AcquireSRWLock)(PSRWLOCK);
+typedef BOOL   (WINAPI *PFN_SleepConditionVariableSRW)(PCONDITION_VARIABLE, PSRWLOCK, DWORD, ULONG);
+
+static PFN_CreateThread              g_realCreateThread = nullptr;
+static PFN_ResumeThread              g_realResumeThread = nullptr;
+static PFN_Sleep                     g_realSleep = nullptr;
+static PFN_SleepEx                   g_realSleepEx = nullptr;
+static PFN_SwitchToThread            g_realSwitchToThread = nullptr;
+static PFN_WaitForSingleObject       g_realWfso = nullptr;
+static PFN_WaitForSingleObjectEx     g_realWfsoEx = nullptr;
+static PFN_WaitForMultipleObjects    g_realWfmo = nullptr;
+static PFN_EnterCriticalSection      g_realEnterCs = nullptr;
+static PFN_AcquireSRWLock            g_realAcquireSrwExcl = nullptr;
+static PFN_AcquireSRWLock            g_realAcquireSrwShared = nullptr;
+static PFN_SleepConditionVariableSRW g_realSleepCvSrw = nullptr;
+
+struct SchedWorker {
+    volatile DWORD tid;
+    HANDLE handle;
+    HANDLE gate;      // auto-reset: set by the main thread to hand this worker the baton
+    HANDLE idle;      // auto-reset: set by the worker when it gives the baton back (or ends)
+    HANDLE parked;    // auto-reset: set once the worker reached its first park
+    volatile LONG alive;
+    volatile LONG parkedOnce;
+    LPTHREAD_START_ROUTINE fn;
+    LPVOID prm;
+    int procIndex;
+};
+
+static const int    kMaxSchedWorkers = 16;
+static const int    kMaxSchedProcs = 8;
+static const DWORD  kSchedStallMs = 10000;            // a worker keeping the baton this long
+static const DWORD  kSchedMainStallMs = 30000;        // no main-thread progress this long (cold pipeline builds can block for seconds)
+static bool         g_schedRequested = false;
+static bool         g_sched = false;                 // hooks installed and at least one thread proc known
+static volatile LONG g_schedFree = 0;                // 1 = degraded to free-running threads (permanent)
+static int          g_schedRounds = 1;
+static DWORD        g_schedProbeMs = 2;
+static SchedWorker  g_sw[kMaxSchedWorkers];
+static volatile LONG g_nsw = 0;
+static uint64_t     g_schedProcRvas[kMaxSchedProcs];
+static char         g_schedProcNames[kMaxSchedProcs][48];
+static int          g_numSchedProcs = 0;
+static __declspec(thread) SchedWorker* t_sw = nullptr;
+static volatile LONG64 g_mainBeat = 0;               // bumped by the main thread at every hooked call
+static volatile LONG64 g_schedHandoffs = 0;          // worker turns handed out
+static volatile LONG64 g_schedPresentRounds = 0;
+static volatile LONG64 g_schedWaitRounds = 0;        // rounds run because the main thread would block
+static volatile LONG64 g_schedYields = 0;            // worker park points
+static volatile LONG64 g_schedRealEnters = 0;        // CS owned by a non-scheduled thread, entered for real
+static bool         g_presentOffMain = false;
+static LONG64       g_wLastQpcFrame = -1;
+static uint32_t     g_wSameFrameQpcCalls = 0;
+static LONG64       g_wLastTickFrame = -1;
+static uint32_t     g_wSameFrameTickCalls = 0;
+
+static inline bool SchedActive() { return g_sched && !g_schedFree; }
+static inline bool IsMainThread() { return GetCurrentThreadId() == g_mainTid; }
+
+static bool IsSchedProc(LPTHREAD_START_ROUTINE fn, int* outIndex) {
+    uintptr_t base = (uintptr_t)GetModuleHandleA(nullptr);
+    uintptr_t a = (uintptr_t)fn;
+    if (!base || a < base)
+        return false;
+    uint64_t rva = (uint64_t)(a - base);
+    for (int i = 0; i < g_numSchedProcs; ++i) {
+        if (g_schedProcRvas[i] == rva) {
+            if (outIndex)
+                *outIndex = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool IsSchedParticipant(DWORD tid) {
+    if (tid == g_mainTid)
+        return true;
+    LONG n = g_nsw;
+    for (LONG i = 0; i < n; ++i)
+        if (g_sw[i].tid == tid && g_sw[i].alive)
+            return true;
+    return false;
+}
+
+static bool AnyParkedWorker() {
+    LONG n = g_nsw;
+    for (LONG i = 0; i < n; ++i)
+        if (g_sw[i].alive && g_sw[i].parkedOnce)
+            return true;
+    return false;
+}
+
+static void SchedEnterFreeRun(const char* why) {
+    if (InterlockedExchange(&g_schedFree, 1) != 0)
+        return;
+    ShimLog("thread_sched: free_run reason=%s f=%lld handoffs=%lld", why, (long long)g_frame,
+            (long long)g_schedHandoffs);
+    LONG n = g_nsw;
+    for (LONG i = 0; i < n; ++i)
+        if (g_sw[i].gate)
+            SetEvent(g_sw[i].gate);
+}
+
+// Main thread: let every started worker run until it parks again or ends.
+static void SchedRunWorkersOnce() {
+    LONG n = g_nsw;
+    for (LONG i = 0; i < n; ++i) {
+        if (g_schedFree)
+            return;
+        SchedWorker* w = &g_sw[i];
+        if (!w->alive || !w->parkedOnce)
+            continue;
+        ResetEvent(w->idle);
+        SetEvent(w->gate);
+        DWORD r = g_realWfso(w->idle, kSchedStallMs);
+        InterlockedIncrement64(&g_schedHandoffs);
+        ++g_mainBeat;
+        if (r == WAIT_TIMEOUT) {
+            char why[96];
+            _snprintf_s(why, sizeof(why), _TRUNCATE, "worker_%ld_tid_%lu_kept_baton", (long)i, (unsigned long)w->tid);
+            SchedEnterFreeRun(why);
+            return;
+        }
+    }
+}
+
+static void SchedMainHandoff() {
+    ++g_mainBeat;
+    if (!SchedActive() || !IsMainThread())
+        return;
+    InterlockedIncrement64(&g_schedWaitRounds);
+    SchedRunWorkersOnce();
+}
+
+// Worker: give the baton back and wait until it is handed over again.
+static void SchedYield(SchedWorker* w) {
+    InterlockedIncrement64(&g_schedYields);
+    SetEvent(w->idle);
+    g_realWfso(w->gate, INFINITE);
+}
+
+static DWORD WINAPI SchedTramp(LPVOID p) {
+    SchedWorker* w = (SchedWorker*)p;
+    t_sw = w;
+    w->tid = GetCurrentThreadId();
+    w->alive = 1;
+    SetEvent(w->parked);
+    g_realWfso(w->gate, INFINITE);
+    DWORD r = w->fn(w->prm);
+    w->alive = 0;
+    SetEvent(w->idle);
+    return r;
+}
+
+static void SchedAwaitFirstPark(SchedWorker* w) {
+    if (g_realWfso(w->parked, kSchedStallMs) == WAIT_TIMEOUT) {
+        SchedEnterFreeRun("worker_never_parked");
+        return;
+    }
+    w->parkedOnce = 1;
+}
+
+static HANDLE WINAPI HkCreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T ss, LPTHREAD_START_ROUTINE fn, LPVOID prm,
+                                    DWORD fl, LPDWORD tid) {
+    int procIndex = -1;
+    if (!SchedActive() || !IsSchedProc(fn, &procIndex) || g_nsw >= kMaxSchedWorkers)
+        return g_realCreateThread(sa, ss, fn, prm, fl, tid);
+    LONG slot = g_nsw;   // creation is rare; the exe creates its worker threads from one thread at a time
+    SchedWorker* w = &g_sw[slot];
+    memset(w, 0, sizeof(*w));
+    w->fn = fn;
+    w->prm = prm;
+    w->procIndex = procIndex;
+    w->gate = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+    w->idle = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+    w->parked = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+    HANDLE h = g_realCreateThread(sa, ss, SchedTramp, w, fl | CREATE_SUSPENDED, tid);
+    if (!h) {
+        CloseHandle(w->gate);
+        CloseHandle(w->idle);
+        CloseHandle(w->parked);
+        memset(w, 0, sizeof(*w));
+        return h;
+    }
+    w->handle = h;
+    InterlockedIncrement(&g_nsw);
+    ShimLog("thread_sched: worker %ld proc=%s suspended=%d f=%lld", (long)slot,
+            g_schedProcNames[procIndex], (int)((fl & CREATE_SUSPENDED) != 0), (long long)g_frame);
+    if (!(fl & CREATE_SUSPENDED)) {
+        g_realResumeThread(h);
+        SchedAwaitFirstPark(w);
+    }
+    return h;
+}
+
+static DWORD WINAPI HkResumeThread(HANDLE h) {
+    if (g_sched) {
+        LONG n = g_nsw;
+        for (LONG i = 0; i < n; ++i) {
+            SchedWorker* w = &g_sw[i];
+            if (w->handle == h && !w->parkedOnce) {
+                DWORD r = g_realResumeThread(h);
+                if (!g_schedFree)
+                    SchedAwaitFirstPark(w);
+                return r;
+            }
+        }
+    }
+    return g_realResumeThread(h);
+}
+
+static VOID WINAPI HkSleep(DWORD ms) {
+    SchedWorker* w = t_sw;
+    if (w && SchedActive()) {
+        SchedYield(w);
+        return;
+    }
+    if (IsMainThread())
+        SchedMainHandoff();
+    g_realSleep(ms);
+}
+
+static DWORD WINAPI HkSleepEx(DWORD ms, BOOL alertable) {
+    SchedWorker* w = t_sw;
+    if (w && SchedActive()) {
+        SchedYield(w);
+        return 0;
+    }
+    if (IsMainThread())
+        SchedMainHandoff();
+    return g_realSleepEx(ms, alertable);
+}
+
+static BOOL WINAPI HkSwitchToThread(void) {
+    SchedWorker* w = t_sw;
+    if (w && SchedActive()) {
+        SchedYield(w);
+        return TRUE;
+    }
+    if (IsMainThread())
+        SchedMainHandoff();
+    return g_realSwitchToThread();
+}
+
+// Shared wait logic. `poll(ms)` performs the real wait with the given timeout.
+// Worker: never blocks for real while holding the baton; an unsatisfied wait parks it (a finite wait
+// times out after 3 parks, like the Retail stand-in). Main: a short real probe first (so an object a
+// non-scheduled thread signals completes without a hand-off), then a hand-off round, until satisfied.
+template <class Poll>
+static DWORD SchedWait(DWORD ms, Poll poll) {
+    SchedWorker* w = t_sw;
+    if (w && SchedActive()) {
+        for (int spins = 0;; ++spins) {
+            DWORD r = poll(0);
+            if (r != WAIT_TIMEOUT)
+                return r;
+            if (ms == 0 || !SchedActive())
+                return ms == 0 ? r : poll(ms);
+            if (ms != INFINITE && spins >= 3)
+                return WAIT_TIMEOUT;
+            SchedYield(w);
+        }
+    }
+    if (!IsMainThread())
+        return poll(ms);
+    ++g_mainBeat;
+    if (!SchedActive() || !AnyParkedWorker())
+        return poll(ms);
+    DWORD r = poll(0);
+    if (r != WAIT_TIMEOUT || ms == 0)
+        return r;
+    ULONGLONG start = GetTickCount64();
+    for (;;) {
+        if (g_schedProbeMs) {
+            DWORD probe = g_schedProbeMs;
+            if (ms != INFINITE) {
+                ULONGLONG el = GetTickCount64() - start;
+                if (el >= ms)
+                    return WAIT_TIMEOUT;
+                if (ms - el < probe)
+                    probe = (DWORD)(ms - el);
+            }
+            r = poll(probe);
+            if (r != WAIT_TIMEOUT)
+                return r;
+        }
+        SchedMainHandoff();
+        if (!SchedActive())
+            return poll(ms == INFINITE ? INFINITE : 0);
+        r = poll(0);
+        if (r != WAIT_TIMEOUT)
+            return r;
+        if (ms != INFINITE && GetTickCount64() - start >= ms)
+            return WAIT_TIMEOUT;
+    }
+}
+
+static DWORD WINAPI HkWaitForSingleObject(HANDLE h, DWORD ms) {
+    return SchedWait(ms, [h](DWORD t) { return g_realWfso(h, t); });
+}
+
+static DWORD WINAPI HkWaitForSingleObjectEx(HANDLE h, DWORD ms, BOOL alertable) {
+    return SchedWait(ms, [h, alertable](DWORD t) { return g_realWfsoEx(h, t, alertable); });
+}
+
+static DWORD WINAPI HkWaitForMultipleObjects(DWORD n, const HANDLE* hs, BOOL all, DWORD ms) {
+    return SchedWait(ms, [n, hs, all](DWORD t) { return g_realWfmo(n, hs, all, t); });
+}
+
+// A CRITICAL_SECTION held by a scheduled thread (main or a parked worker) is waited out by handing the
+// baton around; one held by a non-scheduled thread (renderer, audio, ...) is entered for real.
+static VOID WINAPI HkEnterCriticalSection(LPCRITICAL_SECTION cs) {
+    if (TryEnterCriticalSection(cs)) {
+        if (IsMainThread())
+            ++g_mainBeat;
+        return;
+    }
+    SchedWorker* w = t_sw;
+    bool isMain = !w && IsMainThread();
+    if (!SchedActive() || (!w && !isMain)) {
+        g_realEnterCs(cs);
+        return;
+    }
+    for (int spins = 0; SchedActive(); ++spins) {
+        DWORD owner = (DWORD)(uintptr_t)cs->OwningThread;
+        if (owner != 0 && !IsSchedParticipant(owner)) {
+            InterlockedIncrement64(&g_schedRealEnters);
+            break;
+        }
+        if (owner != 0) {
+            if (w)
+                SchedYield(w);
+            else if (spins < 4000)
+                SchedMainHandoff();
+            else
+                break;
+        } else if (spins > 4000) {
+            break;
+        }
+        if (TryEnterCriticalSection(cs))
+            return;
+    }
+    g_realEnterCs(cs);
+}
+
+static BOOL SchedTryAcquireSrw(PSRWLOCK l, bool shared) {
+    return shared ? TryAcquireSRWLockShared(l) : TryAcquireSRWLockExclusive(l);
+}
+
+// SRW locks carry no owner: a short real spin first (a non-scheduled holder releases on its own), then
+// hand-offs until the lock is free.
+static void SchedAcquireSrw(PSRWLOCK l, bool shared) {
+    if (SchedTryAcquireSrw(l, shared)) {
+        if (IsMainThread())
+            ++g_mainBeat;
+        return;
+    }
+    SchedWorker* w = t_sw;
+    bool isMain = !w && IsMainThread();
+    PFN_AcquireSRWLock real = shared ? g_realAcquireSrwShared : g_realAcquireSrwExcl;
+    if (!SchedActive() || (!w && !isMain) || (isMain && !AnyParkedWorker())) {
+        real(l);
+        return;
+    }
+    for (int spins = 0; SchedActive() && spins < 4000; ++spins) {
+        ULONGLONG start = GetTickCount64();
+        do {
+            if (SchedTryAcquireSrw(l, shared))
+                return;
+            g_realSwitchToThread();
+        } while (GetTickCount64() - start < (ULONGLONG)(g_schedProbeMs ? g_schedProbeMs : 1));
+        if (w)
+            SchedYield(w);
+        else
+            SchedMainHandoff();
+        if (SchedTryAcquireSrw(l, shared))
+            return;
+    }
+    real(l);
+}
+
+static VOID WINAPI HkAcquireSRWLockExclusive(PSRWLOCK l) { SchedAcquireSrw(l, false); }
+static VOID WINAPI HkAcquireSRWLockShared(PSRWLOCK l) { SchedAcquireSrw(l, true); }
+
+// Condition variable waits return early as a spurious wakeup (allowed by the API; std::condition_variable
+// callers re-check their predicate) after the baton went around once with the lock released.
+static BOOL WINAPI HkSleepConditionVariableSRW(PCONDITION_VARIABLE cv, PSRWLOCK l, DWORD ms, ULONG flags) {
+    SchedWorker* w = t_sw;
+    bool isMain = !w && IsMainThread();
+    if (!SchedActive() || (!w && !isMain) || (isMain && !AnyParkedWorker()))
+        return g_realSleepCvSrw(cv, l, ms, flags);
+    bool shared = (flags & CONDITION_VARIABLE_LOCKMODE_SHARED) != 0;
+    if (g_realSleepCvSrw(cv, l, 0, flags))
+        return TRUE;
+    if (GetLastError() != ERROR_TIMEOUT || ms == 0)
+        return FALSE;
+    if (isMain && g_schedProbeMs) {
+        DWORD probe = (ms != INFINITE && ms < g_schedProbeMs) ? ms : g_schedProbeMs;
+        if (g_realSleepCvSrw(cv, l, probe, flags))
+            return TRUE;
+        if (GetLastError() != ERROR_TIMEOUT)
+            return FALSE;
+    }
+    if (shared)
+        ReleaseSRWLockShared(l);
+    else
+        ReleaseSRWLockExclusive(l);
+    if (w)
+        SchedYield(w);
+    else
+        SchedMainHandoff();
+    SchedAcquireSrw(l, shared);
+    return TRUE;
+}
+
+// Called by the main thread at each present, before g_frame advances (as the Retail d3d9 stand-in calls
+// StandinRunWorkers before its frame counter advances): workers see the same virtual time as this frame.
+static void SchedOnPresent() {
+    if (!g_sched)
+        return;
+    if (!IsMainThread()) {
+        if (!g_presentOffMain) {
+            g_presentOffMain = true;
+            ShimLog("thread_sched: present on tid=%lu (not main %lu); hand-offs move to SDL_PumpEvents",
+                    (unsigned long)GetCurrentThreadId(), (unsigned long)g_mainTid);
+        }
+        return;
+    }
+    ++g_mainBeat;
+    if (!SchedActive())
+        return;
+    for (int r = 0; r < g_schedRounds; ++r) {
+        InterlockedIncrement64(&g_schedPresentRounds);
+        SchedRunWorkersOnce();
+    }
+}
+
+static DWORD WINAPI SchedWatchdog(LPVOID) {
+    LONG64 lastBeat = -1;
+    ULONGLONG lastChange = GetTickCount64();
+    while (!g_schedFree) {
+        Sleep(500);
+        LONG64 b = g_mainBeat;
+        ULONGLONG now = GetTickCount64();
+        if (b != lastBeat) {
+            lastBeat = b;
+            lastChange = now;
+            continue;
+        }
+        // No hooked main-thread call and no finished hand-off for kSchedMainStallMs while workers are parked:
+        // the main thread is blocked somewhere the scheduler cannot see (e.g. inside a real wait on
+        // something a parked worker holds). Release the workers rather than hang the run.
+        if (now - lastChange >= kSchedMainStallMs && AnyParkedWorker())
+            SchedEnterFreeRun("main_thread_stalled");
+    }
+    return 0;
+}
+
+// Virtual clock for scheduled workers: same frame time as the main thread, with the same intra-frame
+// safety valve. Only one worker runs at a time, so the shared counters advance deterministically.
+static LONGLONG SchedWorkerQpc() {
+    LONG64 f = g_frame;
+    if (f != g_wLastQpcFrame) {
+        g_wLastQpcFrame = f;
+        g_wSameFrameQpcCalls = 0;
+    } else {
+        ++g_wSameFrameQpcCalls;
+    }
+    LONGLONG val = GameQpcForFrame(f);
+    if (g_wSameFrameQpcCalls > 64)
+        val += (LONGLONG)(g_wSameFrameQpcCalls - 64) * (g_realQpf / 10000LL);
+    return val;
+}
+
+static ULONGLONG SchedWorkerTick() {
+    LONG64 f = g_frame;
+    if (f != g_wLastTickFrame) {
+        g_wLastTickFrame = f;
+        g_wSameFrameTickCalls = 0;
+    } else {
+        ++g_wSameFrameTickCalls;
+    }
+    ULONGLONG ms = GameTickForFrame(f);
+    if (g_wSameFrameTickCalls > 64)
+        ms += (ULONGLONG)(g_wSameFrameTickCalls - 64);
+    return ms;
+}
+
+static inline bool IsSchedWorkerThread() { return g_sched && t_sw != nullptr; }
+
 static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
+    if (g_enabled && IsSchedWorkerThread()) {
+        if (lpPerfCount)
+            lpPerfCount->QuadPart = SchedWorkerQpc();
+        return TRUE;
+    }
     if (!g_enabled || GetCurrentThreadId() != g_mainTid) {
         return g_realQPC(lpPerfCount);
     }
+    ++g_mainBeat;
     LONG64 f = g_frame;
     if (f != g_lastQpcFrame) {
         g_lastQpcFrame = f;
@@ -602,14 +1277,18 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
         ++g_sameFrameQpcCalls;
     }
     LONG64 clockFrame = f;
-    if (g_loadPause && g_harnessTickLo) {
+    bool harness = false;
+    if ((g_loadPause || g_retailClock) && g_harnessTickLo) {
         uintptr_t ret = (uintptr_t)_ReturnAddress();
         if (ret >= g_harnessTickLo && ret < g_harnessTickHi) {
-            clockFrame = f - g_pausedFrames;
+            if (g_loadPause)
+                clockFrame = f - g_pausedFrames;
+            harness = true;
             ++g_harnessQpcCalls;
         }
     }
-    LONGLONG val = VirtualQpcForFrame(clockFrame);
+    // HarnessTick stays on the exact 1/fps clock; the game reads the Retail ms clock if enabled (H-109).
+    LONGLONG val = harness ? VirtualQpcForFrame(clockFrame) : GameQpcForFrame(clockFrame);
     // Spin-wait safety valve: only advance intra-frame time if a loop polls QPC > 64 times in one frame.
     if (g_sameFrameQpcCalls > 64) {
         val += (LONGLONG)(g_sameFrameQpcCalls - 64) * (g_realQpf / 10000LL);
@@ -629,6 +1308,8 @@ static BOOL WINAPI HkQPF(LARGE_INTEGER* lpFrequency) {
 }
 
 static DWORD WINAPI HkGetTickCount(void) {
+    if (g_enabled && IsSchedWorkerThread())
+        return (DWORD)SchedWorkerTick();
     if (!g_enabled || GetCurrentThreadId() != g_mainTid) {
         return g_realGetTickCount();
     }
@@ -639,7 +1320,7 @@ static DWORD WINAPI HkGetTickCount(void) {
     } else {
         ++g_sameFrameTickCalls;
     }
-    ULONGLONG ms = VirtualTickForFrame(f);
+    ULONGLONG ms = GameTickForFrame(f);
     if (g_sameFrameTickCalls > 64) {
         ms += (ULONGLONG)(g_sameFrameTickCalls - 64);
     }
@@ -647,11 +1328,13 @@ static DWORD WINAPI HkGetTickCount(void) {
 }
 
 static ULONGLONG WINAPI HkGetTickCount64(void) {
+    if (g_enabled && IsSchedWorkerThread())
+        return SchedWorkerTick();
     if (!g_enabled || GetCurrentThreadId() != g_mainTid) {
         return g_realGetTickCount64();
     }
     LONG64 f = g_frame;
-    ULONGLONG ms = VirtualTickForFrame(f);
+    ULONGLONG ms = GameTickForFrame(f);
     return ms;
 }
 
@@ -801,6 +1484,14 @@ static void HkAlBufferCallbackSOFT(ALuint buffer, ALenum format, ALsizei freq, P
         b->userptr = userptr;
     }
     LeaveCriticalSection(&g_alCs);
+    if (g_audioLog) {
+        // viblivion's port::SoundBuffer (AudioOpenAL.cpp) is the userptr: uiBuffer at +44, uiBytes at +56 (x64).
+        // Only read the size when the buffer id there matches, so a different layout logs bytes=-1.
+        long long bytes = -1;
+        if (userptr && *(const uint32_t*)((const uint8_t*)userptr + 44) == buffer)
+            bytes = *(const uint32_t*)((const uint8_t*)userptr + 56);
+        AUDLOG("bufcb buf=%u fmt=0x%X freq=%d user=%p bytes=%lld", buffer, (unsigned)format, (int)freq, userptr, bytes);
+    }
 }
 
 static void* HkAlGetProcAddress(const char* fname) {
@@ -834,6 +1525,7 @@ static void HkAlSourcei(ALuint source, ALenum param, ALint value) {
                 s->state = SHIM_AL_INITIAL;
                 s->sampleRem = 0;
             }
+            AUDLOG("attach src=%u buf=%u user=%p virt=%d", source, (ALuint)value, b->userptr, s ? 1 : 0);
             LeaveCriticalSection(&g_alCs);
             return; // Keep callback buffer off real OpenAL mixer thread
         }
@@ -848,6 +1540,7 @@ static void HkAlSourcePlay(ALuint source) {
         EnterCriticalSection(&g_alCs);
         VirtualAlSource* s = FindAlSource(source, false);
         if (s && s->buffer) {
+            AUDLOG("play src=%u virt buf=%u prev=%d", source, s->buffer, s->state);
             s->state = SHIM_AL_PLAYING;
             s->sampleRem = 0;
             LeaveCriticalSection(&g_alCs);
@@ -855,6 +1548,7 @@ static void HkAlSourcePlay(ALuint source) {
         }
         LeaveCriticalSection(&g_alCs);
     }
+    AUDLOG("play src=%u real", source);
     EnsureRealOpenAL();
     if (g_realAlSourcePlay) g_realAlSourcePlay(source);
 }
@@ -864,6 +1558,7 @@ static void HkAlSourceStop(ALuint source) {
         EnterCriticalSection(&g_alCs);
         VirtualAlSource* s = FindAlSource(source, false);
         if (s && s->buffer) {
+            AUDLOG("stop src=%u virt buf=%u prev=%d", source, s->buffer, s->state);
             s->state = SHIM_AL_STOPPED;
             s->sampleRem = 0;
             LeaveCriticalSection(&g_alCs);
@@ -871,6 +1566,7 @@ static void HkAlSourceStop(ALuint source) {
         }
         LeaveCriticalSection(&g_alCs);
     }
+    AUDLOG("stop src=%u real", source);
     EnsureRealOpenAL();
     if (g_realAlSourceStop) g_realAlSourceStop(source);
 }
@@ -880,6 +1576,7 @@ static void HkAlSourcePause(ALuint source) {
         EnterCriticalSection(&g_alCs);
         VirtualAlSource* s = FindAlSource(source, false);
         if (s && s->buffer) {
+            AUDLOG("pause src=%u virt buf=%u prev=%d", source, s->buffer, s->state);
             if (s->state == SHIM_AL_PLAYING)
                 s->state = SHIM_AL_PAUSED;
             LeaveCriticalSection(&g_alCs);
@@ -887,6 +1584,7 @@ static void HkAlSourcePause(ALuint source) {
         }
         LeaveCriticalSection(&g_alCs);
     }
+    AUDLOG("pause src=%u real", source);
     EnsureRealOpenAL();
     if (g_realAlSourcePause) g_realAlSourcePause(source);
 }
@@ -912,6 +1610,7 @@ static void HkAlDeleteSources(ALsizei n, const ALuint* sources) {
         for (ALsizei i = 0; i < n; ++i) {
             VirtualAlSource* s = FindAlSource(sources[i], false);
             if (s) s->inUse = false;
+            AUDLOG("delsrc src=%u virt=%d", sources[i], s ? 1 : 0);
         }
         LeaveCriticalSection(&g_alCs);
     }
@@ -942,6 +1641,7 @@ static void StepVirtualAudio() {
             continue;
         VirtualAlBuffer* b = FindAlBuffer(s->buffer, false);
         if (!b || !b->callback) {
+            AUDLOG("end src=%u buf=%u reason=nobuf", s->source, s->buffer);
             s->state = SHIM_AL_STOPPED;
             continue;
         }
@@ -955,6 +1655,7 @@ static void StepVirtualAudio() {
             if (chunk == 0) break;
             ALsizei got = b->callback(b->userptr, scratch, (ALsizei)chunk);
             if (got < (ALsizei)chunk) {
+                AUDLOG("end src=%u buf=%u reason=short got=%d want=%u", s->source, s->buffer, (int)got, chunk);
                 s->state = SHIM_AL_STOPPED;
                 break;
             }
@@ -1171,6 +1872,19 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     }
     if (_stricmp(key, "harness_tick_size") == 0) {
         g_harnessTickSize = val;
+        return true;
+    }
+    if (_stricmp(key, "harness_shots") == 0 || _stricmp(key, "sHarnessShots") == 0) {
+        g_rvaHarnessShots = val;
+        return true;
+    }
+    if (_strnicmp(key, "thread_proc_", 12) == 0) {
+        // H-69: start routines of the worker threads VIBQA_THREAD_MODE=sched schedules.
+        if (g_numSchedProcs >= kMaxSchedProcs || val == 0)
+            return false;
+        g_schedProcRvas[g_numSchedProcs] = val;
+        strncpy_s(g_schedProcNames[g_numSchedProcs], sizeof(g_schedProcNames[0]), key + 12, _TRUNCATE);
+        ++g_numSchedProcs;
         return true;
     }
     if (_stricmp(key, "off_form_type") == 0) { g_pdb.offFormType = (uint32_t)val; return true; }
@@ -1645,6 +2359,56 @@ static void InitStateTelemetry() {
     }
 }
 
+// ---- H-87: full sHarnessShots past the 255-char INI cap ----
+static void InitHarnessShots() {
+    DWORD need = GetEnvironmentVariableA("VIBQA_HARNESS_SHOTS", nullptr, 0);
+    if (need <= 1)
+        return;
+    char* buf = (char*)malloc(need);
+    if (!buf)
+        return;
+    DWORD got = GetEnvironmentVariableA("VIBQA_HARNESS_SHOTS", buf, need);
+    if (got == 0 || got >= need) {
+        free(buf);
+        return;
+    }
+    g_harnessShotsFull = buf;
+    ShimLog("harness_shots: full list %lu chars, rva=0x%llX%s", (unsigned long)got,
+            (unsigned long long)g_rvaHarnessShots, g_rvaHarnessShots ? "" : " (no RVA: INI value stays)");
+}
+
+// Called once per present on the main thread (HarnessTick runs on the same thread). Re-points the
+// setting whenever its value is not the full list (the INI read sets it once at startup).
+static void ApplyHarnessShots() {
+    if (!g_harnessShotsFull || !g_rvaHarnessShots || g_harnessShotsOff)
+        return;
+    uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+    if (!IsValidUserPtr(exeBase))
+        return;
+    const char** slot = (const char**)(exeBase + (uintptr_t)g_rvaHarnessShots);   // Setting::uValue.str
+    __try {
+        const char* cur = slot[0];
+        if (cur == g_harnessShotsFull)
+            return;
+        // Setting::pKey follows uValue; "sHarnessShots:General" ('S' once the INI value was read).
+        const char* key = slot[1];
+        if (!IsValidUserPtr((uintptr_t)key) || _stricmp(key, "sHarnessShots:General") != 0) {
+            g_harnessShotsOff = true;
+            ShimLog("harness_shots: f=%lld rva=0x%llX is not the sHarnessShots setting; left unchanged",
+                    (long long)g_frame, (unsigned long long)g_rvaHarnessShots);
+            return;
+        }
+        size_t curLen = IsValidUserPtr((uintptr_t)cur) ? strlen(cur) : 0;
+        slot[0] = g_harnessShotsFull;
+        ShimLog("harness_shots: f=%lld replaced the %zu-char INI value with the %zu-char full list",
+                (long long)g_frame, curLen, strlen(g_harnessShotsFull));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_harnessShotsOff = true;
+        ShimLog("harness_shots: f=%lld access fault at rva=0x%llX; left unchanged",
+                (long long)g_frame, (unsigned long long)g_rvaHarnessShots);
+    }
+}
+
 static void AdvanceInputScript() {
     if (!g_enabled)
         return;
@@ -1717,9 +2481,10 @@ static void AdvanceInputScript() {
 }
 
 // ---- H-23 / H-31 load-paused script clock ----
-static bool SampleModeCell(uintptr_t exeBase, int* mode, uint32_t* cellId) {
+static bool SampleModeCell(uintptr_t exeBase, int* mode, uint32_t* cellId, float pos[3], bool* hasPos) {
     *mode = 0;
     *cellId = 0;
+    *hasPos = false;
     __try {
         uintptr_t im = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaInterfaceMgr);
         if (!IsValidUserPtr(im))
@@ -1730,6 +2495,9 @@ static bool SampleModeCell(uintptr_t exeBase, int* mode, uint32_t* cellId) {
             uintptr_t cell = *(volatile uintptr_t*)(pl + g_pdb.offCell);
             if (IsValidUserPtr(cell))
                 *cellId = *(volatile uint32_t*)(cell + g_pdb.offCellId);
+            for (int i = 0; i < 3; ++i)
+                pos[i] = *(volatile float*)(pl + g_pdb.offPos + 4u * (uint32_t)i);
+            *hasPos = IsFiniteFloat(pos[0]) && IsFiniteFloat(pos[1]) && IsFiniteFloat(pos[2]);
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1745,10 +2513,19 @@ static void UpdateLoadPause() {
         return;
     int mode = 0;
     uint32_t cell = 0;
-    if (!SampleModeCell((uintptr_t)GetModuleHandleA(nullptr), &mode, &cell))
+    float pos[3] = {};
+    bool hasPos = false;
+    if (!SampleModeCell((uintptr_t)GetModuleHandleA(nullptr), &mode, &cell, pos, &hasPos))
         return;
     LONG64 f = g_frame;
     bool changed = cell != 0 && g_lpPrevCell != 0 && cell != g_lpPrevCell;
+    // H-108: same-cell load = position jump between two menu-mode frames of one run, same cell.
+    bool jumped = false;
+    if (mode != 1 && g_lpPrevMode != 1 && g_lpInRun && !changed && cell != 0 && cell == g_lpPrevCell &&
+        hasPos && g_lpHavePrevPos) {
+        float dx = pos[0] - g_lpPrevPos[0], dy = pos[1] - g_lpPrevPos[1], dz = pos[2] - g_lpPrevPos[2];
+        jumped = (dx * dx + dy * dy + dz * dz) >= kSameCellLoadJump * kSameCellLoadJump;
+    }
     if (mode != 1) {
         if (!g_lpInRun) {
             g_lpInRun = true;
@@ -1758,6 +2535,20 @@ static void UpdateLoadPause() {
         } else if (changed) {
             g_lpSawChange = true;
             g_lpChangeFrame = f;
+        } else if (jumped && !g_lpSawChange && !g_lpSkipRun && g_lpPauseStartFrame < 0) {
+            // Only a load when Retail had one here: the next unused mark is a jump mark nearby.
+            LONG64 rel = ScriptRelFrame();
+            int c = g_loadMarkCursor;
+            while (c < g_numLoadMarks && g_loadMarks[c] < rel - kLoadMarkWindow)
+                ++c;
+            bool jumpMark = c < g_numLoadMarks && g_loadMarkJump[c] && g_loadMarks[c] <= rel + kLoadMarkWindow;
+            ShimLog("load_pause: same-cell jump f=%lld rel=%lld cell=0x%08X mode=%d jump_mark=%d",
+                    (long long)f, (long long)rel, (unsigned)cell, mode, (int)jumpMark);
+            if (jumpMark) {
+                g_lpSawChange = true;
+                g_lpChangeFrame = f;
+                ++g_lpJumpLoads;
+            }
         }
     } else {
         if (changed)
@@ -1768,6 +2559,13 @@ static void UpdateLoadPause() {
     }
     if (cell != 0)
         g_lpPrevCell = cell;
+    g_lpPrevMode = mode;
+    g_lpHavePrevPos = hasPos;
+    if (hasPos) {
+        g_lpPrevPos[0] = pos[0];
+        g_lpPrevPos[1] = pos[1];
+        g_lpPrevPos[2] = pos[2];
+    }
 
     bool paused = g_lpInRun && g_lpSawChange && !g_lpSkipRun && (f - g_lpChangeFrame) < g_loadPauseCap;
     if (paused && g_lpPauseStartFrame < 0) {
@@ -1795,8 +2593,17 @@ static void UpdateLoadPause() {
     if (paused) {
         InterlockedIncrement64(&g_pausedFrames);
     } else if (g_lpPauseStartFrame >= 0) {
+        // H-98: hold the clock on this first gameplay frame as well. A load mark is a Retail
+        // state.log row, and a row shows the input of the frame before it (H-74), so this run
+        // sees its load one frame before the mark (rel == mark-1 on every snapped load measured)
+        // and the snap puts the held clock one frame ahead. In Retail's mapping
+        // (build_shim_frame_lookup) the inputs of the first two gameplay frames after the load
+        // both map to the mark; without this extra frame each load took one gameplay frame off
+        // the next stretch (inputs, shots, harness commands), and the gaps added up. Events at
+        // the mark still fire during the load.
+        InterlockedIncrement64(&g_pausedFrames);
         ++g_lpPauseSpans;
-        ShimLog("load_pause: end f=%lld len=%lld total_paused=%lld mode=%d capped=%d",
+        ShimLog("load_pause: end f=%lld len=%lld total_paused=%lld mode=%d capped=%d end_hold=1",
                 (long long)f, (long long)(f - g_lpPauseStartFrame), (long long)g_pausedFrames, mode,
                 (int)(g_lpInRun && g_lpSawChange));
         g_lpPauseStartFrame = -1;
@@ -1860,6 +2667,7 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
             g_presentInSum = g_presentInMax = g_presentPeriodSum = 0;
         }
         g_sawVkPresent = true;
+        ApplyHarnessShots();
         CheckWorldAnchor();
         StepVirtualAudio();
         EmitStateTelemetry();
@@ -1871,6 +2679,8 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
                     (long long)(g_worldAnchored ? g_frame - g_worldAnchorFrame : -1),
                     (long long)g_quitDeliveredFrame, g_postQuitPresents);
         }
+        SchedOnPresent();
+        AdvanceRetailClock(g_frame + 1);
         LONG64 nextFrame = InterlockedIncrement64(&g_frame);
         if (g_worldAnchored && g_exitFrame >= 0 && !g_exitSent) {
             LONG64 rel = nextFrame - g_worldAnchorFrame - g_pausedFrames;
@@ -2005,6 +2815,74 @@ static bool PatchExeDelayIat(const char* dllName, const char* funcName, void* ho
     return false;
 }
 
+// ---- H-69 thread scheduler install (after VIBQA_PDB_RVAS was parsed) ----
+static void InstallThreadSched() {
+    char modeBuf[32] = {};
+    if (GetEnvironmentVariableA("VIBQA_THREAD_MODE", modeBuf, sizeof(modeBuf)) == 0 ||
+        _stricmp(modeBuf, "sched") != 0)
+        return;
+    g_schedRequested = true;
+    char buf[32] = {};
+    if (GetEnvironmentVariableA("VIBQA_THREAD_ROUNDS", buf, sizeof(buf)) > 0) {
+        int n = atoi(buf);
+        if (n >= 1 && n <= 100000)
+            g_schedRounds = n;
+    }
+    memset(buf, 0, sizeof(buf));
+    if (GetEnvironmentVariableA("VIBQA_THREAD_PROBE_MS", buf, sizeof(buf)) > 0) {
+        int n = atoi(buf);
+        if (n >= 0 && n <= 50)
+            g_schedProbeMs = (DWORD)n;
+    }
+    if (g_numSchedProcs == 0) {
+        ShimLog("thread_sched: requested but no thread_proc_* RVAs in VIBQA_PDB_RVAS; scheduler off");
+        return;
+    }
+    int ok = 0;
+    bool okCreate = PatchExeIat("KERNEL32.dll", "CreateThread", (void*)HkCreateThread, (void**)&g_realCreateThread);
+    ok += okCreate ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "ResumeThread", (void*)HkResumeThread, (void**)&g_realResumeThread) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "Sleep", (void*)HkSleep, (void**)&g_realSleep) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "SleepEx", (void*)HkSleepEx, (void**)&g_realSleepEx) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "SwitchToThread", (void*)HkSwitchToThread, (void**)&g_realSwitchToThread) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "WaitForSingleObject", (void*)HkWaitForSingleObject, (void**)&g_realWfso) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "WaitForSingleObjectEx", (void*)HkWaitForSingleObjectEx, (void**)&g_realWfsoEx) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "WaitForMultipleObjects", (void*)HkWaitForMultipleObjects, (void**)&g_realWfmo) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "EnterCriticalSection", (void*)HkEnterCriticalSection, (void**)&g_realEnterCs) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "AcquireSRWLockExclusive", (void*)HkAcquireSRWLockExclusive, (void**)&g_realAcquireSrwExcl) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "AcquireSRWLockShared", (void*)HkAcquireSRWLockShared, (void**)&g_realAcquireSrwShared) ? 1 : 0;
+    ok += PatchExeIat("KERNEL32.dll", "SleepConditionVariableSRW", (void*)HkSleepConditionVariableSRW, (void**)&g_realSleepCvSrw) ? 1 : 0;
+    // Imports the exe does not have keep the real API (the hooks call these pointers unconditionally).
+    if (!g_realCreateThread) g_realCreateThread = CreateThread;
+    if (!g_realResumeThread) g_realResumeThread = ResumeThread;
+    if (!g_realSleep) g_realSleep = Sleep;
+    if (!g_realSleepEx) g_realSleepEx = SleepEx;
+    if (!g_realSwitchToThread) g_realSwitchToThread = SwitchToThread;
+    if (!g_realWfso) g_realWfso = WaitForSingleObject;
+    if (!g_realWfsoEx) g_realWfsoEx = WaitForSingleObjectEx;
+    if (!g_realWfmo) g_realWfmo = WaitForMultipleObjects;
+    if (!g_realEnterCs) g_realEnterCs = EnterCriticalSection;
+    if (!g_realAcquireSrwExcl) g_realAcquireSrwExcl = AcquireSRWLockExclusive;
+    if (!g_realAcquireSrwShared) g_realAcquireSrwShared = AcquireSRWLockShared;
+    if (!g_realSleepCvSrw) g_realSleepCvSrw = SleepConditionVariableSRW;
+    // Without the CreateThread hook no thread is ever scheduled; the other hooks then only pass through.
+    g_sched = okCreate;
+    char procs[256] = {};
+    for (int i = 0; i < g_numSchedProcs; ++i) {
+        char one[80];
+        _snprintf_s(one, sizeof(one), _TRUNCATE, "%s%s=0x%llX", i ? "," : "", g_schedProcNames[i],
+                    (unsigned long long)g_schedProcRvas[i]);
+        strncat_s(procs, sizeof(procs), one, _TRUNCATE);
+    }
+    ShimLog("thread_sched: init enabled=%d hooks=%d/12 rounds=%d probe_ms=%lu procs=%s", (int)g_sched, ok,
+            g_schedRounds, (unsigned long)g_schedProbeMs, procs);
+    if (g_sched) {
+        HANDLE wd = CreateThread(nullptr, 0, SchedWatchdog, nullptr, 0, nullptr);
+        if (wd)
+            CloseHandle(wd);
+    }
+}
+
 // ---- Load SDL2_real.dll from the same directory as this shim ----
 static bool EnsureRealSdl() {
     if (g_hRealSdl)
@@ -2055,15 +2933,17 @@ void* Shim_SDL_Vulkan_GetVkGetInstanceProcAddr(void) {
 
 Uint64 Shim_SDL_GetPerformanceCounter(void) {
     EnsureRealSdl();
+    if (g_enabled && IsSchedWorkerThread())
+        return (Uint64)SchedWorkerQpc();
     if (g_enabled && GetCurrentThreadId() == g_mainTid) {
-        return (Uint64)VirtualQpcForFrame(g_frame);
+        return (Uint64)GameQpcForFrame(g_frame);
     }
     return g_realSdlGetPerfCounter ? g_realSdlGetPerfCounter() : 0;
 }
 
 Uint64 Shim_SDL_GetPerformanceFrequency(void) {
     EnsureRealSdl();
-    if (g_enabled && GetCurrentThreadId() == g_mainTid) {
+    if (g_enabled && (GetCurrentThreadId() == g_mainTid || IsSchedWorkerThread())) {
         return (Uint64)g_realQpf;
     }
     return g_realSdlGetPerfFreq ? g_realSdlGetPerfFreq() : 10000000ULL;
@@ -2077,6 +2957,13 @@ void Shim_SDL_PumpEvents(void) {
         AdvanceInputScript();
         if (!g_sawVkPresent)
             EmitStateTelemetry();
+        if (g_presentOffMain && SchedActive()) {
+            // Present runs on another thread (RHI worker on): hand the baton over once per pumped frame.
+            for (int r = 0; r < g_schedRounds; ++r) {
+                InterlockedIncrement64(&g_schedPresentRounds);
+                SchedRunWorkersOnce();
+            }
+        }
     }
 }
 
@@ -2239,6 +3126,10 @@ static void InitShim() {
     if (GetEnvironmentVariableA("VIBQA_SHIM_LOG", envLog, sizeof(envLog)) > 0 && envLog[0]) {
         strcpy_s(logPath, envLog);
     }
+    char audioLogBuf[8] = {};
+    if (GetEnvironmentVariableA("VIBQA_AUDIO_LOG", audioLogBuf, sizeof(audioLogBuf)) > 0 &&
+        audioLogBuf[0] && audioLogBuf[0] != '0')
+        g_audioLog = audioLogBuf[0] == '2' ? 2 : 1;
     g_logFile = CreateFileA(logPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
@@ -2295,7 +3186,11 @@ static void InitShim() {
     QueryPerformanceFrequency(&freq);
     g_realQpf = freq.QuadPart > 0 ? freq.QuadPart : 10000000LL;
     g_baseQpc = 100LL * g_realQpf;
-    g_baseTick = 100000ULL;
+    // G-57: the virtual tick continues from the real tick count. The game reads GetTickCount before this shim
+    // loads (BSTimer appTimer(GetTickCount()) is a static initializer), and appTimer.GetTime() is the virtual
+    // tick minus that real start. A fixed base below the real uptime made it wrap to ~2^32 - uptime, so
+    // AudioManager's PLAY_AFTER messages (SInt32 start times) read negative forever and no voice line played.
+    g_baseTick = GetTickCount64();
 
     // Patch only Oblivion64.exe's IAT for main-thread virtual clock & deterministic system time
     bool okQpc = PatchExeIat("KERNEL32.dll", "QueryPerformanceCounter", (void*)HkQPC, (void**)&g_realQPC);
@@ -2338,6 +3233,8 @@ static void InitShim() {
     }
 
     InitStateTelemetry();
+    InitHarnessShots();
+    InstallThreadSched();
     LoadInputScript();
 
     char lpBuf[16] = {};
@@ -2360,6 +3257,24 @@ static void InitShim() {
                 (int)g_loadPause, (long long)g_loadPauseCap,
                 (unsigned long long)g_harnessTickLo, (unsigned long long)g_harnessTickHi);
     }
+
+    char rcBuf[16] = {};
+    if (GetEnvironmentVariableA("VIBQA_RETAIL_CLOCK", rcBuf, sizeof(rcBuf)) > 0 && strcmp(rcBuf, "1") == 0) {
+        char phBuf[32] = {};
+        if (GetEnvironmentVariableA("VIBQA_RETAIL_CLOCK_PHASE", phBuf, sizeof(phBuf)) > 0)
+            g_rcPhase = _strtoi64(phBuf, nullptr, 10);
+        if (!g_harnessTickLo && g_rvaHarnessTick && g_harnessTickSize) {
+            uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+            g_harnessTickLo = exeBase + (uintptr_t)g_rvaHarnessTick;
+            g_harnessTickHi = g_harnessTickLo + (uintptr_t)g_harnessTickSize;
+        }
+        // Without HarnessTick's range the shots and harness commands would move to the ms clock and
+        // the runner's shot encoding would no longer hold, so the Retail clock needs it too.
+        g_retailClock = g_harnessTickLo != 0 && g_fileTimeWorldFrame >= 0;
+        ShimLog("retail_clock: enabled=%d phase=%lld world_frame=%lld offsets=%d harness_tick=0x%llX..0x%llX",
+                (int)g_retailClock, (long long)g_rcPhase, (long long)g_fileTimeWorldFrame, g_rcNumOffsets,
+                (unsigned long long)g_harnessTickLo, (unsigned long long)g_harnessTickHi);
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
@@ -2373,9 +3288,20 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
                     (long long)g_frame, (int)g_worldAnchored, (long long)g_worldAnchorFrame,
                     g_evCursor, g_numEvents, g_postQuitPresents);
             if (g_loadPause)
-                ShimLog("exit: load_pause paused_frames=%lld spans=%lld marks=%d snapped=%lld skipped=%lld harness_qpc_calls=%lld",
+                ShimLog("exit: load_pause paused_frames=%lld spans=%lld marks=%d snapped=%lld skipped=%lld jump_loads=%lld harness_qpc_calls=%lld",
                         (long long)g_pausedFrames, (long long)g_lpPauseSpans, g_numLoadMarks,
-                        (long long)g_loadMarkSnaps, (long long)g_lpSkippedLoads, (long long)g_harnessQpcCalls);
+                        (long long)g_loadMarkSnaps, (long long)g_lpSkippedLoads, (long long)g_lpJumpLoads,
+                        (long long)g_harnessQpcCalls);
+            if (g_retailClock)
+                ShimLog("exit: retail_clock vms=%lld frame=%lld last_L=%lld offsets=%d harness_qpc_calls=%lld",
+                        (long long)g_rcVms, (long long)g_rcVmsFrame, (long long)g_rcLastL, g_rcNumOffsets,
+                        (long long)g_harnessQpcCalls);
+            if (g_schedRequested)
+                ShimLog("exit: thread_sched enabled=%d free_run=%d workers=%ld handoffs=%lld present_rounds=%lld "
+                        "wait_rounds=%lld worker_yields=%lld real_cs_enters=%lld",
+                        (int)g_sched, (int)g_schedFree, (long)g_nsw, (long long)g_schedHandoffs,
+                        (long long)g_schedPresentRounds, (long long)g_schedWaitRounds,
+                        (long long)g_schedYields, (long long)g_schedRealEnters);
         }
         if (g_logFile != INVALID_HANDLE_VALUE) {
             CloseHandle(g_logFile);

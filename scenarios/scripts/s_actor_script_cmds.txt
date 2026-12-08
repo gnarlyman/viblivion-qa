@@ -1,13 +1,13 @@
 # Actor and script commands: god mode, coc WeyeExterior with Bandit NPC spawned and sword equipped; exercises high-yield actor/combat/furniture/weapon/weather queries, crime/bounty/fame/infamy/persuasion/barter/investment/faction-reaction/skill commands, visual actor alpha/refraction/spell-dispel/ownership/package/flee commands, and exterior walk in mode=1.
 # shot: before_first_action @800
 # shot: weye_loaded @1314
-# shot: bandit_and_sword_ready @1659
-# shot: after_batch1_actor_queries @3170
-# shot: after_batch2_economy_crime_skills @5661
-# shot: actor_scaled_translucent_refract @6020
-# shot: after_spell_dispel_restored @6762
-# shot: after_batch3_packages_cell @9210
-# shot: end @9322
+# shot: bandit_and_sword_ready @1985
+# shot: after_batch1_actor_queries @3496
+# shot: after_batch2_economy_crime_skills @5987
+# shot: actor_scaled_translucent_refract @6346
+# shot: after_spell_dispel_restored @7088
+# shot: after_batch3_packages_cell @9536
+# shot: end @10048
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -35,394 +35,409 @@
 1332 text player.placeatme 00069ad1 1 260 0
 1406 key_down 0x1C
 1408 key_up 0x1C
-1416 text player.additem 00079c0d 1
+1416 text ff0008ff.SetRestrained 1
 1474 key_down 0x1C
 1476 key_up 0x1C
-1482 text player.equipitem 00079c0d
-1540 key_down 0x1C
-1542 key_up 0x1C
-1548 text player.additem 0000000f 50
-1608 key_down 0x1C
-1610 key_up 0x1C
-1616 key_down 0x29
-1620 key_up 0x29
-1659 key_down 0x29
-1663 key_up 0x29
-1677 text player.GetShouldAttack player
-1743 key_down 0x1C
-1745 key_up 0x1C
-1751 text player.GetArmorRating
-1801 key_down 0x1C
-1803 key_up 0x1C
-1809 text player.GetArmorRatingUpperBody
-1877 key_down 0x1C
-1879 key_up 0x1C
-1885 text player.GetFatiguePercentage
-1947 key_down 0x1C
-1949 key_up 0x1C
-1955 text player.GetWalkSpeed
-2001 key_down 0x1C
-2003 key_up 0x1C
-2009 text player.GetIsPlayableRace
-2065 key_down 0x1C
-2067 key_up 0x1C
-2073 text player.IsEssential
-2117 key_down 0x1C
-2119 key_up 0x1C
-2125 text player.IsActorEvil
-2169 key_down 0x1C
-2171 key_up 0x1C
-2177 text player.IsActorAVictim
-2227 key_down 0x1C
-2229 key_up 0x1C
-2235 text player.IsInDangerousWater
-2293 key_down 0x1C
-2295 key_up 0x1C
-2301 text player.GetKnockedState
-2353 key_down 0x1C
-2355 key_up 0x1C
-2361 text player.GetWeaponAnimType
-2417 key_down 0x1C
-2419 key_up 0x1C
-2425 text player.GetWeaponSkillType
-2483 key_down 0x1C
-2485 key_up 0x1C
-2491 text player.GetCurrentAIPackage
-2551 key_down 0x1C
-2553 key_up 0x1C
-2559 text player.GetHeadingAngle player
-2625 key_down 0x1C
-2627 key_up 0x1C
-2633 text player.GetDetected player
-2691 key_down 0x1C
-2693 key_up 0x1C
-2699 text player.IsActorDetected
-2751 key_down 0x1C
-2753 key_up 0x1C
-2759 text player.GetIgnoreFriendlyHits
-2823 key_down 0x1C
-2825 key_up 0x1C
-2831 text player.GetFriendHit player
-2891 key_down 0x1C
-2893 key_up 0x1C
-2899 text player.GetTimeDead
-2943 key_down 0x1C
-2945 key_up 0x1C
-2951 text player.GetInWorldspace Tamriel
-3019 key_down 0x1C
-3021 key_up 0x1C
-3027 text IsTimePassing
-3061 key_down 0x1C
-3063 key_up 0x1C
-3069 text IsPleasant
-3097 key_down 0x1C
-3099 key_up 0x1C
-3105 text IsCloudy
-3129 key_down 0x1C
-3131 key_up 0x1C
-3137 key_down 0x29
-3141 key_up 0x29
-3170 key_down 0x29
-3174 key_up 0x29
-3188 text player.ModCrimeGold 10
-3240 key_down 0x1C
-3242 key_up 0x1C
-3248 text player.SetCrimeGold 0
-3298 key_down 0x1C
-3300 key_up 0x1C
-3306 text player.GetCrimeKnown 0 0 0
-3366 key_down 0x1C
-3368 key_up 0x1C
-3374 text player.IsGuard
-3410 key_down 0x1C
-3412 key_up 0x1C
-3418 text player.CanPayCrimeGold
-3470 key_down 0x1C
-3472 key_up 0x1C
-3478 text player.GetTrespassWarningLevel
-3546 key_down 0x1C
-3548 key_up 0x1C
-3554 text player.IsTrespassing
-3602 key_down 0x1C
-3604 key_up 0x1C
-3610 text player.IsInMyOwnedCell
-3662 key_down 0x1C
-3664 key_up 0x1C
-3670 text SetPCFame 0
-3700 key_down 0x1C
-3702 key_up 0x1C
-3708 text ModPCInfamy 1
-3742 key_down 0x1C
-3744 key_up 0x1C
-3750 text SetPCInfamy 0
-3784 key_down 0x1C
-3786 key_up 0x1C
-3792 text GetPCMiscStat 0
-3830 key_down 0x1C
-3832 key_up 0x1C
-3838 text ModPCMiscStat 0 1
-3880 key_down 0x1C
-3882 key_up 0x1C
-3888 text player.GetOffersServicesNow
-3950 key_down 0x1C
-3952 key_up 0x1C
-3958 text player.SetBarterGold 100
-4014 key_down 0x1C
-4016 key_up 0x1C
-4022 text player.ModBarterGold 1
-4074 key_down 0x1C
-4076 key_up 0x1C
-4082 text player.GetBarterGold
-4130 key_down 0x1C
-4132 key_up 0x1C
-4138 text player.SetInvestmentGold 0
-4198 key_down 0x1C
-4200 key_up 0x1C
-4206 text player.GetInvestmentGold
-4262 key_down 0x1C
-4264 key_up 0x1C
-4270 text SetFactionReaction 0002228F 00022296 0
-4354 key_down 0x1C
-4356 key_up 0x1C
-4362 text ModFactionReaction 0002228F 00022296 1
-4446 key_down 0x1C
-4448 key_up 0x1C
-4454 text SetPCExpelled 0002228F 0
-4510 key_down 0x1C
-4512 key_up 0x1C
-4518 text SetPCFactionMurder 0002228F 0
-4584 key_down 0x1C
-4586 key_up 0x1C
-4592 text SetPCFactionSteal 0002228F 0
-4656 key_down 0x1C
-4658 key_up 0x1C
-4664 text SetPCFactionAttack 0002228F 0
-4730 key_down 0x1C
-4732 key_up 0x1C
-4738 text SetPCFactionSubmitAuthority 0002228F 0
-4822 key_down 0x1C
-4824 key_up 0x1C
-4830 text player.SameRace player
-4882 key_down 0x1C
-4884 key_up 0x1C
-4890 text player.SameSex player
-4940 key_down 0x1C
-4942 key_up 0x1C
-4948 text player.GetIsReference player
-5012 key_down 0x1C
-5014 key_up 0x1C
-5020 text GetClassDefaultMatch
-5068 key_down 0x1C
-5070 key_up 0x1C
-5076 text GetTalkedToPCParam player
-5134 key_down 0x1C
-5136 key_up 0x1C
-5142 text AdvancePCSkill Blade 1
-5194 key_down 0x1C
-5196 key_up 0x1C
-5202 text ModPCSkill Blade 1
-5246 key_down 0x1C
-5248 key_up 0x1C
-5254 text ModPCAttribute luck 1
-5304 key_down 0x1C
-5306 key_up 0x1C
-5312 text GetGameSetting fJumpHeightMin
-5378 key_down 0x1C
-5380 key_up 0x1C
-5386 text player.GetNoRumors
-5430 key_down 0x1C
-5432 key_up 0x1C
-5438 text player.SetNoRumors 0
-5486 key_down 0x1C
-5488 key_up 0x1C
-5494 text player.IsPlayersLastRiddenHorse
-5564 key_down 0x1C
-5566 key_up 0x1C
-5572 text player.IsHorseStolen
-5620 key_down 0x1C
-5622 key_up 0x1C
-5628 key_down 0x29
-5632 key_up 0x29
-5661 key_down 0x29
-5665 key_up 0x29
-5679 text player.SetAlert 1
-5721 key_down 0x1C
-5723 key_up 0x1C
-5729 text player.GetIsAlerted
-5775 key_down 0x1C
-5777 key_up 0x1C
-5783 text player.SetScale 1.15
-5831 key_down 0x1C
-5833 key_up 0x1C
-5839 text player.SetActorAlpha 0.6
-5895 key_down 0x1C
-5897 key_up 0x1C
-5903 text player.SetActorRefraction 0.3
-5969 key_down 0x1C
-5971 key_up 0x1C
-5977 key_down 0x29
-5981 key_up 0x29
-6020 key_down 0x29
-6024 key_up 0x29
-6038 text player.ModScale -0.15
-6088 key_down 0x1C
-6090 key_up 0x1C
-6096 text player.SetActorAlpha 1
-6148 key_down 0x1C
-6150 key_up 0x1C
-6156 text player.SetActorRefraction 0
-6218 key_down 0x1C
-6220 key_up 0x1C
-6226 text TriggerHitShader 0
-6270 key_down 0x1C
-6272 key_up 0x1C
-6278 text player.AddSpell 000a97a7
-6334 key_down 0x1C
-6336 key_up 0x1C
-6342 text player.Cast 000a97a7 player
-6404 key_down 0x1C
-6406 key_up 0x1C
-6412 text player.Dispel 000a97a7
-6464 key_down 0x1C
-6466 key_up 0x1C
-6472 text player.DispelAllSpells
-6524 key_down 0x1C
-6526 key_up 0x1C
-6532 text player.RemoveSpell 000a97a7
-6594 key_down 0x1C
-6596 key_up 0x1C
-6602 text player.ResetHealth
-6646 key_down 0x1C
-6648 key_up 0x1C
-6654 text player.ResetFallDamageTimer
-6716 key_down 0x1C
-6718 key_up 0x1C
-6724 key_down 0x29
-6728 key_up 0x29
-6762 key_down 0x29
-6766 key_up 0x29
-6780 text player.SetForceRun 0
-6828 key_down 0x1C
-6830 key_up 0x1C
-6836 text player.SetForceSneak 0
-6888 key_down 0x1C
-6890 key_up 0x1C
-6896 text player.SetGhost 0
-6938 key_down 0x1C
-6940 key_up 0x1C
-6946 text player.GetIsGhost
-6988 key_down 0x1C
-6990 key_up 0x1C
-6996 text player.GetUnconscious
-7046 key_down 0x1C
-7048 key_up 0x1C
-7054 text SetUnconscious 0
-7094 key_down 0x1C
-7096 key_up 0x1C
-7102 text player.GetRestrained
-7150 key_down 0x1C
-7152 key_up 0x1C
-7158 text SetRestrained 0
-7196 key_down 0x1C
-7198 key_up 0x1C
-7204 text player.GetSitting
-7246 key_down 0x1C
-7248 key_up 0x1C
-7254 text player.GetFurnitureMarkerID
-7316 key_down 0x1C
-7318 key_up 0x1C
-7324 text player.IsCurrentFurnitureRef player
-7402 key_down 0x1C
-7404 key_up 0x1C
-7410 text player.IsCurrentFurnitureObj 00081616
-7492 key_down 0x1C
-7494 key_up 0x1C
-7500 text player.SetDoorDefaultOpen 0
-7562 key_down 0x1C
-7564 key_up 0x1C
-7570 text player.CanHaveFlames
-7618 key_down 0x1C
-7620 key_up 0x1C
-7626 text player.HasFlames
-7666 key_down 0x1C
-7668 key_up 0x1C
-7674 text player.AddFlames
-7714 key_down 0x1C
-7716 key_up 0x1C
-7722 text player.RemoveFlames
-7768 key_down 0x1C
-7770 key_up 0x1C
-7776 text GetIsUsedItem 0000000f
-7828 key_down 0x1C
-7830 key_up 0x1C
-7836 text GetIsUsedItemType 0
-7882 key_down 0x1C
-7884 key_up 0x1C
-7890 text player.GetCombatTarget
-7942 key_down 0x1C
-7944 key_up 0x1C
-7950 text player.GetPackageTarget
-8004 key_down 0x1C
-8006 key_up 0x1C
-8012 text player.SetPackDuration 1
-8068 key_down 0x1C
-8070 key_up 0x1C
-8076 text player.AddScriptPackage 000558C5
-8148 key_down 0x1C
-8150 key_up 0x1C
-8156 text player.SetOwnership 00000007
-8220 key_down 0x1C
-8222 key_up 0x1C
-8228 text SetCellOwnership Weye player
-8292 key_down 0x1C
-8294 key_up 0x1C
-8300 text SetCellPublicFlag Weye 1
-8356 key_down 0x1C
-8358 key_up 0x1C
-8364 text SetCellFullName Weye "Weye"
-8426 key_down 0x1C
-8428 key_up 0x1C
-8434 text player.RemoveItem 0000000f 1
-8498 key_down 0x1C
-8500 key_up 0x1C
-8506 text player.Drop 0000000f 1
-8558 key_down 0x1C
-8560 key_up 0x1C
-8566 text player.UnequipItem 00079c0d
-8628 key_down 0x1C
-8630 key_up 0x1C
-8636 text player.Rotate z 15
-8680 key_down 0x1C
-8682 key_up 0x1C
-8688 text player.SetAlert 0
-8730 key_down 0x1C
-8732 key_up 0x1C
-8738 text player.Wait
-8768 key_down 0x1C
-8770 key_up 0x1C
-8776 text player.StopWaiting
-8820 key_down 0x1C
-8822 key_up 0x1C
-8828 text SetRigidBodyMass 1
-8872 key_down 0x1C
-8874 key_up 0x1C
-8880 text player.SetLevel 5 1 1 5
-8934 key_down 0x1C
-8936 key_up 0x1C
-8942 text player.IsActorsAIOff
-8990 key_down 0x1C
-8992 key_up 0x1C
-8998 text player.SetActorsAI 1
-9046 key_down 0x1C
-9048 key_up 0x1C
-9054 text player.ResurrectActor 0
-9108 key_down 0x1C
-9110 key_up 0x1C
-9116 text player.HasVampireFed
-9164 key_down 0x1C
-9166 key_up 0x1C
-9172 key_down 0x29
-9176 key_up 0x29
-9210 key_down 0x11
-9270 key_up 0x11
-9282 mouse_move 120 0
+1482 text ff0008ff.SetPos x 349.9
+1538 key_down 0x1C
+1540 key_up 0x1C
+1546 text ff0008ff.SetPos y 63311.2
+1604 key_down 0x1C
+1606 key_up 0x1C
+1612 text ff0008ff.SetPos z 978.2
+1668 key_down 0x1C
+1670 key_up 0x1C
+1676 text ff0008ff.SetAngle z 133.5
+1734 key_down 0x1C
+1736 key_up 0x1C
+1742 text player.additem 00079c0d 1
+1800 key_down 0x1C
+1802 key_up 0x1C
+1808 text player.equipitem 00079c0d
+1866 key_down 0x1C
+1868 key_up 0x1C
+1874 text player.additem 0000000f 50
+1934 key_down 0x1C
+1936 key_up 0x1C
+1942 key_down 0x29
+1946 key_up 0x29
+1985 key_down 0x29
+1989 key_up 0x29
+2003 text player.GetShouldAttack player
+2069 key_down 0x1C
+2071 key_up 0x1C
+2077 text player.GetArmorRating
+2127 key_down 0x1C
+2129 key_up 0x1C
+2135 text player.GetArmorRatingUpperBody
+2203 key_down 0x1C
+2205 key_up 0x1C
+2211 text player.GetFatiguePercentage
+2273 key_down 0x1C
+2275 key_up 0x1C
+2281 text player.GetWalkSpeed
+2327 key_down 0x1C
+2329 key_up 0x1C
+2335 text player.GetIsPlayableRace
+2391 key_down 0x1C
+2393 key_up 0x1C
+2399 text player.IsEssential
+2443 key_down 0x1C
+2445 key_up 0x1C
+2451 text player.IsActorEvil
+2495 key_down 0x1C
+2497 key_up 0x1C
+2503 text player.IsActorAVictim
+2553 key_down 0x1C
+2555 key_up 0x1C
+2561 text player.IsInDangerousWater
+2619 key_down 0x1C
+2621 key_up 0x1C
+2627 text player.GetKnockedState
+2679 key_down 0x1C
+2681 key_up 0x1C
+2687 text player.GetWeaponAnimType
+2743 key_down 0x1C
+2745 key_up 0x1C
+2751 text player.GetWeaponSkillType
+2809 key_down 0x1C
+2811 key_up 0x1C
+2817 text player.GetCurrentAIPackage
+2877 key_down 0x1C
+2879 key_up 0x1C
+2885 text player.GetHeadingAngle player
+2951 key_down 0x1C
+2953 key_up 0x1C
+2959 text player.GetDetected player
+3017 key_down 0x1C
+3019 key_up 0x1C
+3025 text player.IsActorDetected
+3077 key_down 0x1C
+3079 key_up 0x1C
+3085 text player.GetIgnoreFriendlyHits
+3149 key_down 0x1C
+3151 key_up 0x1C
+3157 text player.GetFriendHit player
+3217 key_down 0x1C
+3219 key_up 0x1C
+3225 text player.GetTimeDead
+3269 key_down 0x1C
+3271 key_up 0x1C
+3277 text player.GetInWorldspace Tamriel
+3345 key_down 0x1C
+3347 key_up 0x1C
+3353 text IsTimePassing
+3387 key_down 0x1C
+3389 key_up 0x1C
+3395 text IsPleasant
+3423 key_down 0x1C
+3425 key_up 0x1C
+3431 text IsCloudy
+3455 key_down 0x1C
+3457 key_up 0x1C
+3463 key_down 0x29
+3467 key_up 0x29
+3496 key_down 0x29
+3500 key_up 0x29
+3514 text player.ModCrimeGold 10
+3566 key_down 0x1C
+3568 key_up 0x1C
+3574 text player.SetCrimeGold 0
+3624 key_down 0x1C
+3626 key_up 0x1C
+3632 text player.GetCrimeKnown 0 0 0
+3692 key_down 0x1C
+3694 key_up 0x1C
+3700 text player.IsGuard
+3736 key_down 0x1C
+3738 key_up 0x1C
+3744 text player.CanPayCrimeGold
+3796 key_down 0x1C
+3798 key_up 0x1C
+3804 text player.GetTrespassWarningLevel
+3872 key_down 0x1C
+3874 key_up 0x1C
+3880 text player.IsTrespassing
+3928 key_down 0x1C
+3930 key_up 0x1C
+3936 text player.IsInMyOwnedCell
+3988 key_down 0x1C
+3990 key_up 0x1C
+3996 text SetPCFame 0
+4026 key_down 0x1C
+4028 key_up 0x1C
+4034 text ModPCInfamy 1
+4068 key_down 0x1C
+4070 key_up 0x1C
+4076 text SetPCInfamy 0
+4110 key_down 0x1C
+4112 key_up 0x1C
+4118 text GetPCMiscStat 0
+4156 key_down 0x1C
+4158 key_up 0x1C
+4164 text ModPCMiscStat 0 1
+4206 key_down 0x1C
+4208 key_up 0x1C
+4214 text player.GetOffersServicesNow
+4276 key_down 0x1C
+4278 key_up 0x1C
+4284 text player.SetBarterGold 100
+4340 key_down 0x1C
+4342 key_up 0x1C
+4348 text player.ModBarterGold 1
+4400 key_down 0x1C
+4402 key_up 0x1C
+4408 text player.GetBarterGold
+4456 key_down 0x1C
+4458 key_up 0x1C
+4464 text player.SetInvestmentGold 0
+4524 key_down 0x1C
+4526 key_up 0x1C
+4532 text player.GetInvestmentGold
+4588 key_down 0x1C
+4590 key_up 0x1C
+4596 text SetFactionReaction 0002228F 00022296 0
+4680 key_down 0x1C
+4682 key_up 0x1C
+4688 text ModFactionReaction 0002228F 00022296 1
+4772 key_down 0x1C
+4774 key_up 0x1C
+4780 text SetPCExpelled 0002228F 0
+4836 key_down 0x1C
+4838 key_up 0x1C
+4844 text SetPCFactionMurder 0002228F 0
+4910 key_down 0x1C
+4912 key_up 0x1C
+4918 text SetPCFactionSteal 0002228F 0
+4982 key_down 0x1C
+4984 key_up 0x1C
+4990 text SetPCFactionAttack 0002228F 0
+5056 key_down 0x1C
+5058 key_up 0x1C
+5064 text SetPCFactionSubmitAuthority 0002228F 0
+5148 key_down 0x1C
+5150 key_up 0x1C
+5156 text player.SameRace player
+5208 key_down 0x1C
+5210 key_up 0x1C
+5216 text player.SameSex player
+5266 key_down 0x1C
+5268 key_up 0x1C
+5274 text player.GetIsReference player
+5338 key_down 0x1C
+5340 key_up 0x1C
+5346 text GetClassDefaultMatch
+5394 key_down 0x1C
+5396 key_up 0x1C
+5402 text GetTalkedToPCParam player
+5460 key_down 0x1C
+5462 key_up 0x1C
+5468 text AdvancePCSkill Blade 1
+5520 key_down 0x1C
+5522 key_up 0x1C
+5528 text ModPCSkill Blade 1
+5572 key_down 0x1C
+5574 key_up 0x1C
+5580 text ModPCAttribute luck 1
+5630 key_down 0x1C
+5632 key_up 0x1C
+5638 text GetGameSetting fJumpHeightMin
+5704 key_down 0x1C
+5706 key_up 0x1C
+5712 text player.GetNoRumors
+5756 key_down 0x1C
+5758 key_up 0x1C
+5764 text player.SetNoRumors 0
+5812 key_down 0x1C
+5814 key_up 0x1C
+5820 text player.IsPlayersLastRiddenHorse
+5890 key_down 0x1C
+5892 key_up 0x1C
+5898 text player.IsHorseStolen
+5946 key_down 0x1C
+5948 key_up 0x1C
+5954 key_down 0x29
+5958 key_up 0x29
+5987 key_down 0x29
+5991 key_up 0x29
+6005 text player.SetAlert 1
+6047 key_down 0x1C
+6049 key_up 0x1C
+6055 text player.GetIsAlerted
+6101 key_down 0x1C
+6103 key_up 0x1C
+6109 text player.SetScale 1.15
+6157 key_down 0x1C
+6159 key_up 0x1C
+6165 text player.SetActorAlpha 0.6
+6221 key_down 0x1C
+6223 key_up 0x1C
+6229 text player.SetActorRefraction 0.3
+6295 key_down 0x1C
+6297 key_up 0x1C
+6303 key_down 0x29
+6307 key_up 0x29
+6346 key_down 0x29
+6350 key_up 0x29
+6364 text player.ModScale -0.15
+6414 key_down 0x1C
+6416 key_up 0x1C
+6422 text player.SetActorAlpha 1
+6474 key_down 0x1C
+6476 key_up 0x1C
+6482 text player.SetActorRefraction 0
+6544 key_down 0x1C
+6546 key_up 0x1C
+6552 text TriggerHitShader 0
+6596 key_down 0x1C
+6598 key_up 0x1C
+6604 text player.AddSpell 000a97a7
+6660 key_down 0x1C
+6662 key_up 0x1C
+6668 text player.Cast 000a97a7 player
+6730 key_down 0x1C
+6732 key_up 0x1C
+6738 text player.Dispel 000a97a7
+6790 key_down 0x1C
+6792 key_up 0x1C
+6798 text player.DispelAllSpells
+6850 key_down 0x1C
+6852 key_up 0x1C
+6858 text player.RemoveSpell 000a97a7
+6920 key_down 0x1C
+6922 key_up 0x1C
+6928 text player.ResetHealth
+6972 key_down 0x1C
+6974 key_up 0x1C
+6980 text player.ResetFallDamageTimer
+7042 key_down 0x1C
+7044 key_up 0x1C
+7050 key_down 0x29
+7054 key_up 0x29
+7088 key_down 0x29
+7092 key_up 0x29
+7106 text player.SetForceRun 0
+7154 key_down 0x1C
+7156 key_up 0x1C
+7162 text player.SetForceSneak 0
+7214 key_down 0x1C
+7216 key_up 0x1C
+7222 text player.SetGhost 0
+7264 key_down 0x1C
+7266 key_up 0x1C
+7272 text player.GetIsGhost
+7314 key_down 0x1C
+7316 key_up 0x1C
+7322 text player.GetUnconscious
+7372 key_down 0x1C
+7374 key_up 0x1C
+7380 text SetUnconscious 0
+7420 key_down 0x1C
+7422 key_up 0x1C
+7428 text player.GetRestrained
+7476 key_down 0x1C
+7478 key_up 0x1C
+7484 text SetRestrained 0
+7522 key_down 0x1C
+7524 key_up 0x1C
+7530 text player.GetSitting
+7572 key_down 0x1C
+7574 key_up 0x1C
+7580 text player.GetFurnitureMarkerID
+7642 key_down 0x1C
+7644 key_up 0x1C
+7650 text player.IsCurrentFurnitureRef player
+7728 key_down 0x1C
+7730 key_up 0x1C
+7736 text player.IsCurrentFurnitureObj 00081616
+7818 key_down 0x1C
+7820 key_up 0x1C
+7826 text player.SetDoorDefaultOpen 0
+7888 key_down 0x1C
+7890 key_up 0x1C
+7896 text player.CanHaveFlames
+7944 key_down 0x1C
+7946 key_up 0x1C
+7952 text player.HasFlames
+7992 key_down 0x1C
+7994 key_up 0x1C
+8000 text player.AddFlames
+8040 key_down 0x1C
+8042 key_up 0x1C
+8048 text player.RemoveFlames
+8094 key_down 0x1C
+8096 key_up 0x1C
+8102 text GetIsUsedItem 0000000f
+8154 key_down 0x1C
+8156 key_up 0x1C
+8162 text GetIsUsedItemType 0
+8208 key_down 0x1C
+8210 key_up 0x1C
+8216 text player.GetCombatTarget
+8268 key_down 0x1C
+8270 key_up 0x1C
+8276 text player.GetPackageTarget
+8330 key_down 0x1C
+8332 key_up 0x1C
+8338 text player.SetPackDuration 1
+8394 key_down 0x1C
+8396 key_up 0x1C
+8402 text player.AddScriptPackage 000558C5
+8474 key_down 0x1C
+8476 key_up 0x1C
+8482 text player.SetOwnership 00000007
+8546 key_down 0x1C
+8548 key_up 0x1C
+8554 text SetCellOwnership Weye player
+8618 key_down 0x1C
+8620 key_up 0x1C
+8626 text SetCellPublicFlag Weye 1
+8682 key_down 0x1C
+8684 key_up 0x1C
+8690 text SetCellFullName Weye "Weye"
+8752 key_down 0x1C
+8754 key_up 0x1C
+8760 text player.RemoveItem 0000000f 1
+8824 key_down 0x1C
+8826 key_up 0x1C
+8832 text player.Drop 0000000f 1
+8884 key_down 0x1C
+8886 key_up 0x1C
+8892 text player.UnequipItem 00079c0d
+8954 key_down 0x1C
+8956 key_up 0x1C
+8962 text player.Rotate z 15
+9006 key_down 0x1C
+9008 key_up 0x1C
+9014 text player.SetAlert 0
+9056 key_down 0x1C
+9058 key_up 0x1C
+9064 text player.Wait
+9094 key_down 0x1C
+9096 key_up 0x1C
+9102 text player.StopWaiting
+9146 key_down 0x1C
+9148 key_up 0x1C
+9154 text SetRigidBodyMass 1
+9198 key_down 0x1C
+9200 key_up 0x1C
+9206 text player.SetLevel 5 1 1 5
+9260 key_down 0x1C
+9262 key_up 0x1C
+9268 text player.IsActorsAIOff
+9316 key_down 0x1C
+9318 key_up 0x1C
+9324 text player.SetActorsAI 1
+9372 key_down 0x1C
+9374 key_up 0x1C
+9380 text player.ResurrectActor 0
+9434 key_down 0x1C
+9436 key_up 0x1C
+9442 text player.HasVampireFed
+9490 key_down 0x1C
+9492 key_up 0x1C
+9498 key_down 0x29
+9502 key_up 0x29
+9536 key_down 0x11
+9596 key_up 0x11
+10008 mouse_move 120 0

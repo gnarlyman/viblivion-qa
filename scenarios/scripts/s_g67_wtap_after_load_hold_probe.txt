@@ -1,0 +1,31 @@
+# G-67 after-load hold probe: as s_g67_wtap_after_load_probe (F5 at 1100, F9 at 1300), then a 40-frame W hold at 1900 (past the walk blend-in) and a 6-frame W tap at 2100, to see whether post-load walking moves by root motion and whether the stop-dead persists after a long walk.
+# shot: before save @1040
+# shot: after load @1800
+# shot: after hold @2000
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x29
+774 key_up 0x29
+926 text tai
+954 key_down 0x1C
+958 key_up 0x1C
+968 key_down 0x29
+972 key_up 0x29
+1100 key_down 0x3F
+1104 key_up 0x3F
+1300 key_down 0x43
+1304 key_up 0x43
+1900 key_down 0x11
+1940 key_up 0x11
+2100 key_down 0x11
+2106 key_up 0x11

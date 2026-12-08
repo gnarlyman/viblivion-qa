@@ -14,13 +14,24 @@ export function esc(value) {
     .replaceAll("'", "&#39;");
 }
 
+// Identical GETs issued while one is still in flight share that request (the status bar, the
+// page and SSE-triggered refreshes often ask for the same URL at once). Each caller still gets
+// its own parsed object, so callers may mutate what they receive.
+const inflightGets = new Map();
+
 export async function apiGet(url) {
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) {
-    const msg = await res.text();
-    throw new Error(`${res.status} ${res.statusText}: ${msg}`);
+  let pending = inflightGets.get(url);
+  if (!pending) {
+    pending = fetch(url, { cache: "no-store" })
+      .then(async (res) => {
+        const text = await res.text();
+        if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${text}`);
+        return text;
+      })
+      .finally(() => inflightGets.delete(url));
+    inflightGets.set(url, pending);
   }
-  return res.json();
+  return JSON.parse(await pending);
 }
 
 export async function apiPost(url, body = {}) {
@@ -918,12 +929,14 @@ function iniStatusText(p) {
 export function runSettingsHtml(ids, { builds = null, compact = false, disabledFps = false } = {}) {
   const p = parseIniOverridesText(runSettings.iniText);
   const weatherId = ids.weather || `${ids.shim}-weather`;
+  // H-120: the server's implicit default skips instrumented builds; label it the same way.
+  const defaultBuild = (builds || []).find((b) => !String(b.label || "").toUpperCase().includes("INSTRUMENTED"));
   const buildSel =
     builds && ids.build
       ? `<label class="rs-field" title="viblivion build used by launches">
            <span class="rs-label">Build</span>
            <select id="${ids.build}" class="select select-sm mono">
-             <option value="">Latest ready${builds[0] ? ` (#${builds[0].id} ${esc(builds[0].label || "")})` : ""}</option>
+             <option value="">Latest ready${defaultBuild ? ` (#${defaultBuild.id} ${esc(defaultBuild.label || "")})` : ""}</option>
              ${builds
                .map(
                  (b) =>

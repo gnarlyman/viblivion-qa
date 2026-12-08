@@ -2,10 +2,10 @@
 # shot: baseline_weye @780
 # shot: crosshair_overlapping_containers @3608
 # shot: container_menu_opened @3672
-# shot: persuasion_wheel_ready @4638
-# shot: persuasion_after_wedges @4998
-# shot: after_persuasion_exit @5175
-# shot: end_triangle_pick_scaling @5380
+# shot: persuasion_wheel_ready @4788
+# shot: persuasion_after_wedges @5148
+# shot: after_persuasion_exit @5325
+# shot: end_triangle_pick_scaling @5530
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -169,89 +169,98 @@
 4019 text SetRestrained 1
 4061 key_down 0x1C
 4064 key_up 0x1C
-4076 text GetDisposition player
-4130 key_down 0x1C
-4133 key_up 0x1C
-4145 text player.moveto 000281b2 0 -55 0
-4217 key_down 0x1C
-4220 key_up 0x1C
-4235 key_down 0x29
-4239 key_up 0x29
-4263 text fw 00038EEE 1
-4301 key_down 0x1C
-4304 key_up 0x1C
-4316 key_down 0x29
-4320 key_up 0x29
-4335 face 000281b2
-4355 key_down 0x39
-4359 key_up 0x39
-4448 mouse_button 0 down
-4452 mouse_button 0 up
-4503 mouse_move -400 400
-4506 mouse_move -400 400
-4509 mouse_move -400 400
-4515 mouse_move 70 -34
-4525 mouse_button 0 down
-4529 mouse_button 0 up
-4570 mouse_move -400 400
-4573 mouse_move -400 400
-4576 mouse_move -400 400
-4582 mouse_move 54 -216
-4592 mouse_button 0 down
-4596 mouse_button 0 up
-4638 mouse_move -400 400
-4641 mouse_move -400 400
-4644 mouse_move -400 400
-4650 mouse_move 156 -240
-4660 mouse_button 0 down
-4664 mouse_button 0 up
-4690 mouse_move -400 400
-4693 mouse_move -400 400
-4696 mouse_move -400 400
-4702 mouse_move 106 -400
-4738 mouse_move -400 400
-4741 mouse_move -400 400
-4744 mouse_move -400 400
-4750 mouse_move 106 -400
-4760 mouse_button 0 down
-4764 mouse_button 0 up
-4800 mouse_move -400 400
-4803 mouse_move -400 400
-4806 mouse_move -400 400
-4812 mouse_move 142 -366
-4822 mouse_button 0 down
-4826 mouse_button 0 up
-4862 mouse_move -400 400
-4865 mouse_move -400 400
-4868 mouse_move -400 400
-4874 mouse_move 106 -328
-4884 mouse_button 0 down
-4888 mouse_button 0 up
-4924 mouse_move -400 400
-4927 mouse_move -400 400
-4930 mouse_move -400 400
-4936 mouse_move 70 -366
-4946 mouse_button 0 down
-4950 mouse_button 0 up
-5013 mouse_move -400 400
-5016 mouse_move -400 400
-5019 mouse_move -400 400
-5025 mouse_move 156 -216
-5035 mouse_button 0 down
-5039 mouse_button 0 up
-5088 mouse_move -400 400
-5091 mouse_move -400 400
-5094 mouse_move -400 400
-5100 mouse_move 298 -29
-5110 mouse_button 0 down
-5114 mouse_button 0 up
-5191 key_down 0x29
-5195 key_up 0x29
-5219 text prid 000281b2
-5257 key_down 0x1C
-5260 key_up 0x1C
-5272 text GetDisposition player
-5326 key_down 0x1C
-5329 key_up 0x1C
+4076 text SetPos x 2648.6
+4113 key_down 0x1C
+4116 key_up 0x1C
+4126 text SetPos y 2382
+4161 key_down 0x1C
+4164 key_up 0x1C
+4174 text SetAngle z 200.5
+4213 key_down 0x1C
+4216 key_up 0x1C
+4226 text GetDisposition player
+4280 key_down 0x1C
+4283 key_up 0x1C
+4295 text player.moveto 000281b2 0 -55 0
+4367 key_down 0x1C
+4370 key_up 0x1C
+4385 key_down 0x29
+4389 key_up 0x29
+4413 text fw 00038EEE 1
+4451 key_down 0x1C
+4454 key_up 0x1C
+4466 key_down 0x29
+4470 key_up 0x29
+4485 face 000281b2
+4505 key_down 0x39
+4509 key_up 0x39
+4598 mouse_button 0 down
+4602 mouse_button 0 up
+4653 mouse_move -400 400
+4656 mouse_move -400 400
+4659 mouse_move -400 400
+4665 mouse_move 70 -34
+4675 mouse_button 0 down
+4679 mouse_button 0 up
+4720 mouse_move -400 400
+4723 mouse_move -400 400
+4726 mouse_move -400 400
+4732 mouse_move 54 -216
+4742 mouse_button 0 down
+4746 mouse_button 0 up
+4788 mouse_move -400 400
+4791 mouse_move -400 400
+4794 mouse_move -400 400
+4800 mouse_move 156 -240
+4810 mouse_button 0 down
+4814 mouse_button 0 up
+4840 mouse_move -400 400
+4843 mouse_move -400 400
+4846 mouse_move -400 400
+4852 mouse_move 106 -400
+4888 mouse_move -400 400
+4891 mouse_move -400 400
+4894 mouse_move -400 400
+4900 mouse_move 106 -400
+4910 mouse_button 0 down
+4914 mouse_button 0 up
+4950 mouse_move -400 400
+4953 mouse_move -400 400
+4956 mouse_move -400 400
+4962 mouse_move 142 -366
+4972 mouse_button 0 down
+4976 mouse_button 0 up
+5012 mouse_move -400 400
+5015 mouse_move -400 400
+5018 mouse_move -400 400
+5024 mouse_move 106 -328
+5034 mouse_button 0 down
+5038 mouse_button 0 up
+5074 mouse_move -400 400
+5077 mouse_move -400 400
+5080 mouse_move -400 400
+5086 mouse_move 70 -366
+5096 mouse_button 0 down
+5100 mouse_button 0 up
+5163 mouse_move -400 400
+5166 mouse_move -400 400
+5169 mouse_move -400 400
+5175 mouse_move 156 -216
+5185 mouse_button 0 down
+5189 mouse_button 0 up
+5238 mouse_move -400 400
+5241 mouse_move -400 400
+5244 mouse_move -400 400
+5250 mouse_move 298 -29
+5260 mouse_button 0 down
+5264 mouse_button 0 up
 5341 key_down 0x29
 5345 key_up 0x29
+5369 text prid 000281b2
+5407 key_down 0x1C
+5410 key_up 0x1C
+5422 text GetDisposition player
+5476 key_down 0x1C
+5479 key_up 0x1C
+5491 key_down 0x29
+5495 key_up 0x29
