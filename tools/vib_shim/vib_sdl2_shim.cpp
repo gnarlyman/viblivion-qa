@@ -727,16 +727,72 @@ static ULONGLONG GameTickForFrame(LONG64 frame) {
     return g_baseTick + (ULONGLONG)RetailClockVms(frame);
 }
 
+// ---- H-121 pre-world sync (VIBQA_PREWORLD_SYNC="<vib_load_g>,<retail_menu_last_g>,<clamps>,<post_off>") ----
+// Prototype, needs the Retail clock. Retail reaches the world through its main / load menus: game frames
+// 3..<retail_menu_last_g> step 16/17 ms (stand-in present == game frame), then the load takes <clamps>
+// game frames longer than 166 ms (BSTimer clamps them to 0.166), and from then on game frame G reads
+// tick RetailMs(G + post_off). The runner sets fHarnessLoadDelay so this run's harness load runs in game
+// frame <vib_load_g>. Game frames are told apart by HarnessTick's one QPC read per frame: a present with
+// no HarnessTick read since the previous present is inside a long (loading) frame. After the first long
+// frame the game clock is held on such presents and steps the Retail per-frame delta of game frame G on
+// the others, until the world anchor (where the H-109 mapping takes over).
+static bool   g_pwSync = false;
+static LONG64 g_pwLoadG = 0, g_pwMenuLast = 0, g_pwClamps = 0, g_pwPostOff = 0;
+static int    g_pwState = 0;            // 0: before the pre-world load, 1: after its first long present
+static LONG64 g_pwNextG = 0;            // game frame whose delta the next frame-ending present sets
+static LONG64 g_pwLastCalls = -1;
+static LONG64 g_pwRun = 0;              // consecutive frame-ending presents (arming guard for boot)
+static LONG64 g_pwHeld = 0;
+
+static LONG64 PreworldRetailDelta(LONG64 G) {
+    if (G <= g_pwMenuLast)
+        return RetailMs(G - 1) - RetailMs(G - 2);
+    if (G <= g_pwMenuLast + g_pwClamps)
+        return 200;   // > 166 ms: clamped to 0.166 by BSTimer::UpdateHiRes
+    return RetailMs(G + g_pwPostOff) - RetailMs(G + g_pwPostOff - 1);
+}
+
 // Called on the main thread at each present, just before g_frame advances to `next`.
 static void AdvanceRetailClock(LONG64 next) {
     if (!g_retailClock)
         return;
     LONG64 L = next;
+    LONG64 d;
     if (g_worldAnchored && g_fileTimeWorldFrame >= 0) {
         LONG64 rel = next - g_worldAnchorFrame - g_pausedFrames;
         L = g_fileTimeWorldFrame + rel + RetailClockOffset(rel) + g_rcPhase;  // H-109: phase +1 validated (13 scenarios x 2)
+        if (g_pwSync && g_pwState != 2) {
+            ShimLog("preworld_sync: anchored at f=%lld state=%d next_g=%lld held_presents=%lld",
+                    (long long)g_frame, g_pwState, (long long)g_pwNextG, (long long)g_pwHeld);
+            g_pwState = 2;
+        }
+        d = RetailMs(L) - RetailMs(L - 1);
+    } else if (g_pwSync) {
+        bool frameEnd = g_harnessQpcCalls != g_pwLastCalls;
+        g_pwLastCalls = g_harnessQpcCalls;
+        if (g_pwState == 0) {
+            if (!frameEnd && g_pwRun >= 60) {
+                g_pwState = 1;
+                g_pwNextG = g_pwLoadG + 2;
+                d = 0;
+                ++g_pwHeld;
+                ShimLog("preworld_sync: long frame at f=%lld (harness calls=%lld) -> game frame %lld; next delta for G=%lld",
+                        (long long)g_frame, (long long)g_harnessQpcCalls, (long long)g_pwLoadG, (long long)g_pwNextG);
+            } else {
+                g_pwRun = frameEnd ? g_pwRun + 1 : 0;
+                d = RetailMs(L) - RetailMs(L - 1);
+            }
+        } else if (frameEnd) {
+            d = PreworldRetailDelta(g_pwNextG);
+            ShimLog("preworld_sync: f=%lld G=%lld d=%lld", (long long)g_frame, (long long)g_pwNextG, (long long)d);
+            ++g_pwNextG;
+        } else {
+            d = 0;
+            ++g_pwHeld;
+        }
+    } else {
+        d = RetailMs(L) - RetailMs(L - 1);
     }
-    LONG64 d = RetailMs(L) - RetailMs(L - 1);
     g_rcVmsPrev = g_rcVms;
     g_rcVms += d;
     g_rcVmsFrame = next;
@@ -3274,6 +3330,20 @@ static void InitShim() {
         ShimLog("retail_clock: enabled=%d phase=%lld world_frame=%lld offsets=%d harness_tick=0x%llX..0x%llX",
                 (int)g_retailClock, (long long)g_rcPhase, (long long)g_fileTimeWorldFrame, g_rcNumOffsets,
                 (unsigned long long)g_harnessTickLo, (unsigned long long)g_harnessTickHi);
+        char pwBuf[96] = {};
+        if (g_retailClock && GetEnvironmentVariableA("VIBQA_PREWORLD_SYNC", pwBuf, sizeof(pwBuf)) > 0) {
+            long long a = 0, b = 0, c = 0, e = 0;
+            if (sscanf_s(pwBuf, "%lld,%lld,%lld,%lld", &a, &b, &c, &e) == 4 && a > 2 && b > 2 && c >= 0) {
+                g_pwSync = true;
+                g_pwLoadG = a;
+                g_pwMenuLast = b;
+                g_pwClamps = c;
+                g_pwPostOff = e;
+            }
+            ShimLog("preworld_sync: enabled=%d vib_load_g=%lld retail_menu_last=%lld clamps=%lld post_off=%lld",
+                    (int)g_pwSync, (long long)g_pwLoadG, (long long)g_pwMenuLast, (long long)g_pwClamps,
+                    (long long)g_pwPostOff);
+        }
     }
 }
 

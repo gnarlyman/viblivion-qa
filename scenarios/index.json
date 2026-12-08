@@ -3524,6 +3524,40 @@
       "owner_note": "",
       "source_sha256": "2a2066bbd2d1761836d51b74f8f4d0768f4078c1f6e1f6698176174325ee8e8d",
       "source": "viblivion-qa"
+    },
+    {
+      "name": "s_h121_vampire_prefix_probe",
+      "subsystem": "Magic",
+      "intent": "H-121 probe: s_wave2_magic_vampire_shrine before the H-116 fix (VampireScript 0.5 s poll decides the feed box timing).",
+      "status": "unconfirmed",
+      "exit_frame": 17813,
+      "shot_frames": [
+        800,
+        4483,
+        4538,
+        4962,
+        5347,
+        5596,
+        6466,
+        6988,
+        8298,
+        8765,
+        10156,
+        11025,
+        12036,
+        12543,
+        13386,
+        14232,
+        14992,
+        15695,
+        16343,
+        16588,
+        17561,
+        17753
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source_sha256": "1b1137c3d5e9ddecbd01e891cc6ee59ab79d5c747814d52799785a2c75005483"
     }
   ]
 }

@@ -1369,6 +1369,25 @@ DEFAULT_RETAIL_CLOCK = True
 
 RETAIL_CLOCK_PHASE_ENV = "VIBQA_RETAIL_CLOCK_PHASE"
 
+# H-121 prototype (opt-in, VIBQA_H121_PREWORLD=1 in the runner's environment): match Retail's pre-world
+# game-frame count and frame deltas, so quest timers (fQuestDelayTime) have Retail's phase at world entry.
+# Retail's fixed main-menu path (clicks at script frames 439 / 618 in every script, world at present 742):
+# game frames 3..638 step 16/17 ms, 639 and 640 are clamped load frames (0.166), then game frame G reads
+# tick RetailMs(G + 100). viblivion's harness load (fHarnessLoadDelay 1.5) runs in game frame 92 and its
+# events trail Retail's by 539 game frames, so the load moves to game frame 631 (629 frames after
+# "main menu up" at frame 2).
+H121_PREWORLD_ENV = "VIBQA_H121_PREWORLD"
+H121_PREWORLD_SHIFT_FRAMES = 539
+H121_LOAD_DELAY = "10.475"  # 628.5 / 60 s: HarnessTick fires on the 629th frame after "main menu up"
+H121_SHIM_SPEC = "631,638,2,100"
+
+
+def h121_preworld_sync_spec() -> str | None:
+    """H-121 prototype: the shim's VIBQA_PREWORLD_SYNC value when VIBQA_H121_PREWORLD=1, else None."""
+    if os.environ.get(H121_PREWORLD_ENV, "").strip() == "1":
+        return H121_SHIM_SPEC
+    return None
+
 
 def retail_clock_phase() -> int:
     """H-109 experiments: Retail-clock frame phase from `VIBQA_RETAIL_CLOCK_PHASE` (default 0)."""
@@ -1658,6 +1677,7 @@ def run_viblivion_scenario(
         )
 
     user_overrides = normalize_ini_overrides(ini_overrides)
+    preworld_sync: str | None = None
     effective_parity_fps = 0 if is_shim else int(parity_fps)
     if effective_parity_fps < 0:
         raise ValueError(f"parity_fps must be >= 0, got {effective_parity_fps}")
@@ -1824,6 +1844,11 @@ def run_viblivion_scenario(
         scenario_ini_overrides = _resolve_scenario_viblivion_ini_overrides(cfg, scenario_name)
         if scenario_ini_overrides or user_overrides:
             overrides = [*overrides, *scenario_ini_overrides, *user_overrides]
+        preworld_sync = h121_preworld_sync_spec() if (is_shim and retail_clock) else None
+        if preworld_sync:
+            # H-121 prototype: start the harness load PREWORLD_SHIFT_FRAMES frames later (game frame 631
+            # instead of 92), so this run reaches the world on Retail's game frame.
+            overrides = [*overrides, ("General", "fHarnessLoadDelay", H121_LOAD_DELAY)]
         write_instance_ini(
             cfg.sandbox_config_dir,
             sandbox_dir,
@@ -1849,6 +1874,7 @@ def run_viblivion_scenario(
             "VIBQA_THREAD_",
             "VIBQA_HARNESS_SHOTS",
             "VIBQA_RETAIL_CLOCK",
+            "VIBQA_PREWORLD_SYNC",
             "TES4_GUARD_HEAP",
             "TES4_ALLOW_MULTI",
         )
@@ -1899,7 +1925,8 @@ def run_viblivion_scenario(
             env["VIBQA_SHIM_FPS"] = str(shim_fps_i)
             env["VIBQA_ANCHOR_MODE"] = "world"
             env["VIBQA_FILETIME_WORLD_FRAME"] = str(int(retail_world_frame))
-            env["VIBQA_FILETIME_FRAME_OFFSET"] = str(max(0, int(retail_world_frame) - 113))
+            ft_shift = H121_PREWORLD_SHIFT_FRAMES if preworld_sync else 0
+            env["VIBQA_FILETIME_FRAME_OFFSET"] = str(max(0, int(retail_world_frame) - 113 - ft_shift))
             env["VIBQA_INPUT_SCRIPT"] = str(shim_script_path)
             env["VIBQA_EXIT_FRAME"] = str(safety_exit_frames)
             env["VIBQA_SHIM_LOG"] = str(sandbox_dir / "shim.log")
@@ -1912,6 +1939,8 @@ def run_viblivion_scenario(
                 env["VIBQA_RETAIL_CLOCK"] = "1"
                 if retail_clock_phase():
                     env[RETAIL_CLOCK_PHASE_ENV] = str(retail_clock_phase())
+                if preworld_sync:
+                    env["VIBQA_PREWORLD_SYNC"] = preworld_sync
             full_shots = str(shots_encoding.get("shim_full_list") or "")
             if pdb_rvas:
                 # H-87: the sHarnessShots RVA goes to the shim only with a full list to apply.
@@ -2203,6 +2232,8 @@ def run_viblivion_scenario(
             "retail_clock": bool(retail_clock and is_shim),
             "retail_clock_active": use_retail_clock,
             "retail_clock_phase": retail_clock_phase() if use_retail_clock else 0,
+            # H-121 prototype: pre-world sync spec passed to the shim (None when off).
+            "h121_preworld_sync": preworld_sync if use_retail_clock else None,
             # What the shim reported (None: no `retail_clock:` line, e.g. a DLL without H-109).
             "retail_clock_shim_enabled": (
                 shim_log_retail_clock_enabled(sandbox_dir / "shim.log") if use_retail_clock else None
