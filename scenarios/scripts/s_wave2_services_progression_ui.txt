@@ -209,10 +209,12 @@
 4788 text SetRestrained 1
 4825 key_down 0x1C
 4828 key_up 0x1C
-4838 key_down 0x29
-4842 key_up 0x29
-4974 key_down 0x29
-4978 key_up 0x29
+4838 text SetPos x 2520
+4874 key_down 0x1C
+4877 key_up 0x1C
+4887 text SetPos y 2400
+4923 key_down 0x1C
+4926 key_up 0x1C
 5002 text player.moveto 000281b2 0 -55 0
 5080 key_down 0x1C
 5084 key_up 0x1C
