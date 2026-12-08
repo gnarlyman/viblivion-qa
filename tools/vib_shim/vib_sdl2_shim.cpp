@@ -2438,8 +2438,17 @@ static void UpdateLoadPause() {
     if (paused) {
         InterlockedIncrement64(&g_pausedFrames);
     } else if (g_lpPauseStartFrame >= 0) {
+        // H-98: hold the clock on this first gameplay frame as well. A load mark is a Retail
+        // state.log row, and a row shows the input of the frame before it (H-74), so this run
+        // sees its load one frame before the mark (rel == mark-1 on every snapped load measured)
+        // and the snap puts the held clock one frame ahead. In Retail's mapping
+        // (build_shim_frame_lookup) the inputs of the first two gameplay frames after the load
+        // both map to the mark; without this extra frame each load took one gameplay frame off
+        // the next stretch (inputs, shots, harness commands), and the gaps added up. Events at
+        // the mark still fire during the load.
+        InterlockedIncrement64(&g_pausedFrames);
         ++g_lpPauseSpans;
-        ShimLog("load_pause: end f=%lld len=%lld total_paused=%lld mode=%d capped=%d",
+        ShimLog("load_pause: end f=%lld len=%lld total_paused=%lld mode=%d capped=%d end_hold=1",
                 (long long)f, (long long)(f - g_lpPauseStartFrame), (long long)g_pausedFrames, mode,
                 (int)(g_lpInRun && g_lpSawChange));
         g_lpPauseStartFrame = -1;

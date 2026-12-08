@@ -35,6 +35,9 @@ from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_s
 from vibqa.weather_sync import apply_weather_pin_shifts
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
+# H-101: GetEnvironmentVariableA(OBLIVION_SHOT_FRAMES) into char[1024] in the d3d9 stand-in.
+RETAIL_SHOT_FRAMES_MAX_CHARS = 1023
+RETAIL_SHOT_FRAMES_MAX_COUNT = 256
 OBLIVION_STEAM_APPID = "22330"
 
 # H-34: from this time until the H-33 fix recorded capture inputs, config.toml pointed
@@ -537,6 +540,14 @@ def run_retail_capture(
             exit_frame = int(ws["exit_frame"])
             save_checkpoints = list(ws["save_checkpoints"])
             pin_events = list(ws["pin_events"])
+        if len(shots_csv) > RETAIL_SHOT_FRAMES_MAX_CHARS or len(shot_frames) > RETAIL_SHOT_FRAMES_MAX_COUNT:
+            # H-101: the d3d9 stand-in reads OBLIVION_SHOT_FRAMES into a 1024-byte buffer
+            # (tools/retail_standins/d3d9.cpp); a longer list fails the read and no shot is taken.
+            raise ValueError(
+                f"{scenario_name}: {len(shot_frames)} shot frames need {len(shots_csv)} characters; "
+                f"the Retail d3d9 stand-in reads at most {RETAIL_SHOT_FRAMES_MAX_CHARS} characters "
+                f"and {RETAIL_SHOT_FRAMES_MAX_COUNT} shots (H-101)"
+            )
         injected_script_txt, effective_exit_frame, cp_frames, cp_kinds = build_retail_input_with_saves(
             raw_script_txt,
             exit_frame=exit_frame,
