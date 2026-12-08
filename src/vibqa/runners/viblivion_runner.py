@@ -1444,9 +1444,12 @@ def shim_log_retail_clock_enabled(shim_log: Path) -> bool | None:
 
 
 def shim_dll_match_sha(cfg: AppConfig) -> str:
-    """Run-reuse key for the shim DLL: "" for the default DLL, else the custom DLL's sha256."""
-    ident = shim_dll_identity(cfg)
-    return str(ident["shim_dll_sha256"]) if ident["shim_dll_custom"] else ""
+    """Run-reuse key for the shim DLL: its sha256, for the default DLL too (H-152).
+
+    Keying the default DLL on "" let runs from different builds of `tools/vib_shim/out` be reused and
+    paired as if they were the same harness.
+    """
+    return str(shim_dll_identity(cfg)["shim_dll_sha256"])
 
 
 def retail_clock_offsets(

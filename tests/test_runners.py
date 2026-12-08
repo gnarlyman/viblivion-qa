@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import math
 import shutil
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,9 @@ from vibqa.scenarios import resolve_save_checkpoints
 from vibqa.web.app import create_app
 from vibqa.worker import execute_job
 
+# H-152: runs match on the shim DLL's sha; the test env's default DLL is the 2-byte b"MZ".
+_TEST_SHIM_SHA = hashlib.sha256(b"MZ").hexdigest()
+
 # A default shim run summary (H-109: the Retail clock is the default).
 _SHIM_SUMMARY = {
     "harness_mode": "shim",
@@ -37,6 +41,7 @@ _SHIM_SUMMARY = {
     "ini_overrides": {},
     "load_pause": True,
     "retail_clock": True,
+    "shim_dll_sha256": _TEST_SHIM_SHA,
 }
 
 
@@ -1141,6 +1146,7 @@ def test_sweep_reuse_any_retail_flag_and_resume_helper(tmp_path: Path, monkeypat
             parity_fps=0,
             ini_ov_dict={},
             expected_fp=v5_fp,
+            shim_dll_sha=_TEST_SHIM_SHA,
             refresh_retail=False,
             reuse_any_retail=False,
         )
@@ -1155,6 +1161,7 @@ def test_sweep_reuse_any_retail_flag_and_resume_helper(tmp_path: Path, monkeypat
         parity_fps=0,
         ini_ov_dict={},
         expected_fp=v5_fp,
+        shim_dll_sha=_TEST_SHIM_SHA,
         refresh_retail=False,
         reuse_any_retail=True,
     )
@@ -2544,6 +2551,7 @@ def test_compare_builds_cli_validation_and_no_run_classification(
                 "force_high_va": False,
                 # Real shim runs record the requested load_pause (default on, H-23).
                 "load_pause": harness_mode == "shim",
+                "shim_dll_sha256": _TEST_SHIM_SHA if harness_mode == "shim" else "",
                 "guard_heap": guard_heap,
                 "gpu_profile": gpu_profile,
                 "shots_captured": 1 if status == "ok" else 0,

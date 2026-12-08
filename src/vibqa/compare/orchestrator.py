@@ -1306,6 +1306,11 @@ def get_build_by_id(db: Database, build_id: int) -> dict[str, Any] | None:
     }
 
 
+def run_shim_dll_key(summary: dict[str, Any]) -> str:
+    """H-152: the shim DLL sha a run recorded (default or custom DLL); "" for runs before H-109."""
+    return str(summary.get("shim_dll_sha256") or "").lower()
+
+
 def shim_variant_matches(
     summary: dict[str, Any],
     *,
@@ -1317,8 +1322,8 @@ def shim_variant_matches(
 ) -> bool:
     """H-109: does a viblivion run's shim DLL and game clock match the requested ones?
 
-    `shim_dll_sha` is "" for the default DLL (`tools/vib_shim/out`), else the sha256 of the custom DLL
-    (`VIBQA_SHIM_DLL`); runs without the fields used the default DLL and the exact 1/60 s clock.
+    `shim_dll_sha` is the sha256 of the DLL (default or `VIBQA_SHIM_DLL`; H-152), or "" to match only
+    runs from before H-109, which recorded no sha and used the default DLL and the exact 1/60 s clock.
     `preworld_sync` is the H-121 shim spec (`h121_preworld_sync` in the run summary), "" when off: the
     same DLL runs with or without it, so the DLL sha alone does not tell the two apart.
     `None` ignores the setting.
@@ -1332,7 +1337,7 @@ def shim_variant_matches(
         if int(summary.get("retail_clock_phase") or 0) != int(retail_clock_phase):
             return False
     if shim_dll_sha is not None:
-        run_sha = str(summary.get("shim_dll_sha256") or "") if summary.get("shim_dll_custom") else ""
+        run_sha = run_shim_dll_key(summary)
         if run_sha.lower() != str(shim_dll_sha).lower():
             return False
     if preworld_sync is not None:

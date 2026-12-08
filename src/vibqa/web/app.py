@@ -37,6 +37,7 @@ from vibqa.compare.orchestrator import (
     get_cached_or_compare_runs,
     read_cached_compare_report,
     refresh_report_classifications,
+    run_shim_dll_key,
     validate_weather_sync_match,
 )
 from vibqa.config import AppConfig
@@ -591,9 +592,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     gpu_profile=str(rb_sum.get("gpu_profile") or "default"),
                     include_failed=True,
                     retail_clock=bool(rb_sum.get("retail_clock", False)),
-                    shim_dll_sha=(
-                        str(rb_sum.get("shim_dll_sha256") or "") if rb_sum.get("shim_dll_custom") else ""
-                    ),
+                    shim_dll_sha=run_shim_dll_key(rb_sum),
                     preworld_sync=str(rb_sum.get("h121_preworld_sync") or ""),
                 )
                 if run_a is None:
