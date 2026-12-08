@@ -283,6 +283,8 @@ function buildScenarioGroups(scenarios, comparisons, running, allRuns = viewStat
     const failedRuns = newer.filter((r) => r.status !== "ok");
     groups.push({
       allRuns: scRuns,
+      // Newest comparison that has a score (the latest may be an UNDIFFED placeholder).
+      lastScored: runs.find((c) => !c.undiffed && (c.headline_pct ?? c.mean_ssim) != null) || null,
       pendingRuns,
       failedRuns,
       hasRuns: scRuns.length > 0,
@@ -576,6 +578,17 @@ function renderSidebarListHtml() {
             ? `<span class="cmp-sc-subnote" title="Previous comparison">prev ${Number(latest.headline_pct).toFixed(1)}%</span>`
             : ""
         }`;
+      } else if (latest && latest.undiffed) {
+        // Newest viblivion run is not compared to Retail yet: show the last score, marked as old.
+        const prev = g.lastScored;
+        const prevPct = prev ? (prev.headline_pct ?? (prev.mean_ssim != null ? Number(prev.mean_ssim) * 100 : null)) : null;
+        statusDotCls = prev ? statusDotClass(prev) : "is-warn";
+        const why = `viblivion #${latest.viblivion_run_id} is not compared to Retail #${latest.retail_run_id} yet; open it to compute.` +
+          (prev ? ` Shown: previous score (R#${prev.retail_run_id} vs V#${prev.viblivion_run_id}).` : "");
+        rightHtml = `
+          ${prevPct != null ? `<span class="cmp-sc-pct mono muted" title="${esc(why)}">${Number(prevPct).toFixed(1)}%</span>` : `<span class="cmp-sc-pct mono muted" title="${esc(why)}">—</span>`}
+          <span class="cmp-sc-subnote is-new" title="${esc(why)}">pending</span>
+        `;
       } else if (latest) {
         const pct = latest.headline_pct;
         statusDotCls = statusDotClass(latest);
@@ -585,7 +598,7 @@ function renderSidebarListHtml() {
             ? `${Number(pct).toFixed(1)}%`
             : latest.mean_ssim !== null && latest.mean_ssim !== undefined
               ? `${(Number(latest.mean_ssim) * 100).toFixed(1)}%`
-              : "Diff";
+              : "—";
         const newestRun = (g.allRuns || []).reduce((a, r) => (!a || Number(r.id) > Number(a.id) ? r : a), null);
         const lastT = newestRun?.finished_at || newestRun?.started_at || latest.viblivion_run?.finished_at || latest.compared_at;
         const runsNote = `<span class="cmp-sc-subnote" title="Last run ${esc(fmtTime(lastT))}">${esc(fmtRelative(lastT))}</span>`;
