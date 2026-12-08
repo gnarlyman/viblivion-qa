@@ -296,12 +296,11 @@ def test_scenarios_index_checkpoints_quest_stages_fix_and_draft_scenarios() -> N
     assert any("mouse_move 320 -167" in ln for ln in post_shot_moves)
     assert any("mouse_move 320 -174" in ln for ln in post_shot_moves)
 
-    # Verify all 3 new high-yield scenarios (2 promoted to confirmed;
-    # 1 kept unconfirmed pending WeyeExterior wolf placement)
+    # Verify all 3 new high-yield scenarios (decal_zoo promoted after two build-53 runs, H-75)
     expected_statuses = {
         "s_progression_21skills_levelup": "confirmed",
         "s_combat_formulas_deterministic": "confirmed",
-        "s_render_material_decal_zoo_locked": "unconfirmed",
+        "s_render_material_decal_zoo_locked": "confirmed",
     }
     for dname, expected_status in expected_statuses.items():
         assert dname in by_name

@@ -810,6 +810,7 @@ def test_shim_script_extraction_all_scenarios() -> None:
         "player.moveto 000666b7",
         "player.moveto 0000a395",
         "coc ICImperialLegionHQExit01",
+        "fw 00038EEE 1",
     ]
     bt_lines = [
         ln

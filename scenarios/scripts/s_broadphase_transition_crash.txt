@@ -3,8 +3,8 @@
 # shot: sewer_exit_360_crates @1560
 # shot: after_transition1_000666b7 @2020
 # shot: after_transition2_0000a395 @2470
-# shot: after_transition3_legion_hq @2930
-# shot: post_walk_legion_hq @3050
+# shot: after_transition3_legion_hq @3060
+# shot: post_walk_legion_hq @3180
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -47,5 +47,12 @@
 2528 text coc ICImperialLegionHQExit01
 2598 key_down 0x1C
 2602 key_up 0x1C
-2970 key_down 0x11
-3030 key_up 0x11
+2930 key_down 0x29
+2934 key_up 0x29
+2958 text fw 00038EEE 1
+2996 key_down 0x1C
+2999 key_up 0x1C
+3011 key_down 0x29
+3015 key_up 0x29
+3100 key_down 0x11
+3160 key_up 0x11

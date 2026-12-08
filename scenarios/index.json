@@ -5,21 +5,21 @@
       "subsystem": "Quests & Scripts",
       "intent": "Actor and script commands: god mode, coc WeyeExterior with Bandit NPC spawned and sword equipped; exercises high-yield actor/combat/furniture/weapon/weather queries, crime/bounty/fame/infamy/persuasion/barter/investment/faction-reaction/skill commands, visual actor alpha/refraction/spell-dispel/ownership/package/flee commands, and exterior walk in mode=1.",
       "status": "confirmed",
-      "exit_frame": 9382,
+      "exit_frame": 10108,
       "shot_frames": [
         800,
         1314,
-        1659,
-        3170,
-        5661,
-        6020,
-        6762,
-        9210,
-        9322
+        1985,
+        3496,
+        5987,
+        6346,
+        7088,
+        9536,
+        10048
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "673d14aad093fa44cfa6305cca1b512ce5d3297b9f19b33e42d93d155cc3faf0"
+      "source_sha256": "43be15ff89f24b86f4fdcc9bd0f5e87bf6acd18823e827f9fcc8ea50f81954e0"
     },
     {
       "name": "s_alt_f4_quit_flash",
@@ -97,20 +97,20 @@
       "subsystem": "Physics & Traps",
       "intent": "Regression test for Issue #12 / PR #21 (Havok hkp3AxisSweep::removeDuplicates 64-bit broadphase handle truncation): god mode, moveto sewer exit door (000270e2), spawn 360 static crates (00005169) and settle ~3s in physics, then three clean cell transitions (moveto 000666b7 -> moveto 0000a395 -> coc ICImperialLegionHQExit01) and a short forward walk in mode=1.",
       "status": "confirmed",
-      "exit_frame": 3100,
+      "exit_frame": 3230,
       "shot_frames": [
         800,
         1560,
         2020,
         2470,
-        2930,
-        3050
+        3060,
+        3180
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
       "retail_thread_mode": "free",
-      "source_sha256": "123f4f777714aa88a941e17718a80aebea800bb5ae0d5da0e4b6d4e45f323d06"
+      "source_sha256": "db730e6317cd3c199d3d1f7a42684e1360c3b26f4546a8c8448bddfc1ea66ccd"
     },
     {
       "name": "s_cave_crackedwood",
@@ -486,7 +486,6 @@
         1060,
         1100,
         1130,
-        1160,
         1200,
         1250,
         1300,
