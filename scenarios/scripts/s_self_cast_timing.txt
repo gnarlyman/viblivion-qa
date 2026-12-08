@@ -1,0 +1,70 @@
+# G-36/G-41 self-cast timing probe: the player already starts in Weye; first person (R); console: tgm (as in s_script_actor_queries; without it Retail refuses the cast with 'Your Skill level is too low', R#3341), player.addspell 000a97cb (Chameleon), player.cast 000a97cb player with the same typing cadence as s_script_actor_queries (Enter 64 frames after the text, console closed 13 frames after Enter); screenshots every 3 frames from +3 to +33 after the console closes, every frame from +34 to +50 (Chameleon effect icon / refracted arm landing; R#3357 lands between +39 and +42, V#3366 between +42 and +45), and every 2 frames from +86 to +112 (end of the 'Chameleon added.' notice, timed by appTimer); no AI changes; ends in mode=1.
+# shot: cast_plus_003 @1012
+# shot: cast_plus_006 @1015
+# shot: cast_plus_009 @1018
+# shot: cast_plus_012 @1021
+# shot: cast_plus_015 @1024
+# shot: cast_plus_018 @1027
+# shot: cast_plus_021 @1030
+# shot: cast_plus_024 @1033
+# shot: cast_plus_027 @1036
+# shot: cast_plus_030 @1039
+# shot: cast_plus_033 @1042
+# shot: cast_plus_034 @1043
+# shot: cast_plus_035 @1044
+# shot: cast_plus_036 @1045
+# shot: cast_plus_037 @1046
+# shot: cast_plus_038 @1047
+# shot: cast_plus_039 @1048
+# shot: cast_plus_040 @1049
+# shot: cast_plus_041 @1050
+# shot: cast_plus_042 @1051
+# shot: cast_plus_043 @1052
+# shot: cast_plus_044 @1053
+# shot: cast_plus_045 @1054
+# shot: cast_plus_046 @1055
+# shot: cast_plus_047 @1056
+# shot: cast_plus_048 @1057
+# shot: cast_plus_049 @1058
+# shot: cast_plus_050 @1059
+# shot: cast_plus_086 @1095
+# shot: cast_plus_088 @1097
+# shot: cast_plus_090 @1099
+# shot: cast_plus_092 @1101
+# shot: cast_plus_094 @1103
+# shot: cast_plus_096 @1105
+# shot: cast_plus_098 @1107
+# shot: cast_plus_100 @1109
+# shot: cast_plus_102 @1111
+# shot: cast_plus_104 @1113
+# shot: cast_plus_106 @1115
+# shot: cast_plus_108 @1117
+# shot: cast_plus_110 @1119
+# shot: cast_plus_112 @1121
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+800 key_down 0x29
+804 key_up 0x29
+822 text tgm
+848 key_down 0x1C
+851 key_up 0x1C
+861 text player.addspell 000a97cb
+919 key_down 0x1C
+922 key_up 0x1C
+932 text player.cast 000a97cb player
+996 key_down 0x1C
+999 key_up 0x1C
+1009 key_down 0x29
+1013 key_up 0x29
