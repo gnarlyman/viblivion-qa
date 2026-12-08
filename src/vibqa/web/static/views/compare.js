@@ -1890,22 +1890,59 @@ async function loadSoloCaptures(grp) {
              .join("")}</div>`
         : `<div class="muted small">Run #${esc(String(run.id))} captured no screenshots.</div>`
     }`;
+  // Changing frames updates the card in place: the old image stays until the new one has loaded,
+  // so the card keeps its height and the page does not jump.
+  const stage = host.querySelector(".cmp-solo-stage");
+  const img = host.querySelector(".cmp-solo-img");
+  const fixStageSize = () => {
+    if (stage && img?.naturalWidth) stage.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+    host.style.minHeight = ""; // set while switching runs, see the run picker below
+  };
+  if (!img || img.complete) fixStageSize();
+  else {
+    img.addEventListener("load", fixStageSize, { once: true });
+    img.addEventListener("error", fixStageSize, { once: true });
+  }
+  let want = 0;
+  const show = (i) => {
+    viewState.soloShot = i;
+    const a = shots[i];
+    const navLabel = host.querySelector(".cmp-solo-nav .mono");
+    if (navLabel) navLabel.textContent = `f${a.frame} · ${i + 1}/${shots.length}`;
+    host.querySelectorAll(".cmp-solo-thumb").forEach((b) => b.classList.toggle("active", Number(b.dataset.i) === i));
+    const strip = host.querySelector(".cmp-solo-strip");
+    const th = host.querySelector(`.cmp-solo-thumb[data-i="${i}"]`);
+    if (strip && th) {
+      // Scroll the strip sideways only; scrollIntoView could also scroll the page.
+      const l = th.offsetLeft - strip.offsetLeft;
+      if (l < strip.scrollLeft) strip.scrollLeft = l;
+      else if (l + th.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = l + th.offsetWidth - strip.clientWidth;
+    }
+    const url = artifactUrl(a.sha256);
+    const ticket = ++want;
+    const pre = new Image();
+    pre.onload = pre.onerror = () => {
+      if (ticket !== want || !img?.isConnected) return;
+      img.src = url;
+      img.alt = `f${a.frame}`;
+      if (stage) stage.href = url;
+      fixStageSize();
+    };
+    pre.src = url;
+    const next = shots[(i + 1) % shots.length];
+    if (next) new Image().src = artifactUrl(next.sha256);
+  };
   const step = (d) => {
     if (!shots.length) return;
-    viewState.soloShot = (viewState.soloShot + d + shots.length) % shots.length;
-    loadSoloCaptures(grp);
+    show((viewState.soloShot + d + shots.length) % shots.length);
   };
   document.getElementById("cmp-solo-prev")?.addEventListener("click", () => step(-1));
   document.getElementById("cmp-solo-next")?.addEventListener("click", () => step(1));
-  host.querySelectorAll(".cmp-solo-thumb").forEach((b) =>
-    b.addEventListener("click", () => {
-      viewState.soloShot = Number(b.dataset.i);
-      loadSoloCaptures(grp);
-    })
-  );
+  host.querySelectorAll(".cmp-solo-thumb").forEach((b) => b.addEventListener("click", () => show(Number(b.dataset.i))));
   document.getElementById("cmp-solo-run")?.addEventListener("change", (e) => {
     viewState.soloRunId = Number(e.target.value);
     viewState.soloShot = 0;
+    host.style.minHeight = `${host.offsetHeight}px`; // keep the page still until the new image loads
     loadSoloCaptures(grp);
   });
   document.getElementById("cmp-solo-vs")?.addEventListener("change", (e) => {
