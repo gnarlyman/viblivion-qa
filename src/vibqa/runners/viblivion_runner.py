@@ -1124,7 +1124,16 @@ _PDB_SYMBOL_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("get_form", ("TESForm::GetFormByNumericID",)),
     # H-23: the shim serves load-paused time to clock reads made from inside this function.
     ("harness_tick", ("FpsUnlock::HarnessTick",)),
+    # H-69: start routines of the worker threads the shim's VIBQA_THREAD_MODE=sched schedules.
+    ("thread_proc_bstask", ("BSTaskThreadProc",)),  # IOManager x2 + BackgroundCloneThread
+    ("thread_proc_bsthread", ("cThreadProc",)),  # BSThread (background loader)
+    ("thread_proc_voice", ("VoiceDecoder::Run",)),  # voice decode worker
 )
+# H-69 thread scheduler: allowlisted thread start routines, and the one it cannot run without.
+_THREAD_SCHED_PROC_KEYS = ("thread_proc_bstask", "thread_proc_bsthread", "thread_proc_voice")
+_THREAD_SCHED_REQUIRED = ("thread_proc_bstask",)
+# Default for `--thread-sched` (off until validated by repeated runs).
+DEFAULT_THREAD_SCHED = False
 # Symbols the shim's load-paused clock needs (mode + cell sampling and HarnessTick's range).
 _LOAD_PAUSE_SYMBOLS = ("pPlayer", "im", "harness_tick", "harness_tick_size")
 # Matches the Retail-side cap in build_shim_frame_lookup (min(next change, change + 120)).
@@ -1247,6 +1256,37 @@ def _resolve_pdb_rvas_for_exe(exe_path: Path) -> dict[str, int]:
         return {}
 
 
+def resolve_thread_sched(
+    pdb_rvas: dict[str, int], *, thread_sched: bool, is_shim: bool
+) -> tuple[bool, list[str]]:
+    """Return (active, missing required symbols) for the shim's H-69 worker-thread scheduler."""
+    if not (thread_sched and is_shim):
+        return False, []
+    missing = sorted(k for k in _THREAD_SCHED_REQUIRED if k not in pdb_rvas)
+    return not missing, missing
+
+
+def pdb_rvas_env_value(pdb_rvas: dict[str, int], *, include_thread_procs: bool) -> str:
+    """Compact JSON for VIBQA_PDB_RVAS; thread_proc_* keys only when the scheduler is active."""
+    keep = {
+        k: hex(v)
+        for k, v in pdb_rvas.items()
+        if include_thread_procs or not k.startswith("thread_proc_")
+    }
+    return json.dumps(keep, separators=(",", ":"))
+
+
+def shim_log_thread_sched_free_run(shim_log: Path) -> bool | None:
+    """True when the shim scheduler fell back to free-running threads (None when no log)."""
+    if not shim_log.is_file():
+        return None
+    try:
+        txt = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return "thread_sched: free_run" in txt
+
+
 def run_viblivion_scenario(
     cfg: AppConfig,
     db: Database,
@@ -1270,11 +1310,15 @@ def run_viblivion_scenario(
     keep_sandbox: bool = False,
     cancel_check: Callable[[], bool] | None = None,
     load_pause: bool = DEFAULT_LOAD_PAUSE,
+    thread_sched: bool = DEFAULT_THREAD_SCHED,
 ) -> dict[str, Any]:
     """Run a confirmed scenario on 64-bit viblivion using Tier-0 or Tier-2 SDL2 shim hooks.
 
     `load_pause=True` (shim only, H-23/H-31) pauses the scripted-input and harness clock
     during cell-changing loads; it needs the PDB symbols listed in `_LOAD_PAUSE_SYMBOLS`.
+    `thread_sched=True` (shim only, H-69) sets VIBQA_THREAD_MODE=sched: the game's worker
+    threads (allowlisted by start routine, `_THREAD_SCHED_PROC_KEYS`) run one at a time, at
+    each present and whenever the main thread would block, like the Retail stand-in.
     """
     scenario = db.get_scenario(scenario_name)
     if scenario is None:
@@ -1427,6 +1471,15 @@ def run_viblivion_scenario(
                 f"not resolved next to {exe_src}",
                 flush=True,
             )
+        use_thread_sched, thread_sched_missing = resolve_thread_sched(
+            pdb_rvas, thread_sched=thread_sched, is_shim=is_shim
+        )
+        if thread_sched_missing:
+            print(
+                f"[thread_sched] inactive for {scenario_name}: PDB symbols {thread_sched_missing} "
+                f"not resolved next to {exe_src}",
+                flush=True,
+            )
         overrides, shot_map = build_tier0_harness_overrides(
             scenario_eff,
             retail_state_samples=retail_samples,
@@ -1470,6 +1523,7 @@ def run_viblivion_scenario(
             "VIBQA_FILETIME_WORLD_FRAME",
             "VIBQA_STATE_LOG",
             "VIBQA_PDB_RVAS",
+            "VIBQA_THREAD_",
             "TES4_GUARD_HEAP",
             "TES4_ALLOW_MULTI",
         )
@@ -1526,10 +1580,11 @@ def run_viblivion_scenario(
             if use_load_pause:
                 env["VIBQA_LOAD_PAUSE"] = "1"
                 env["VIBQA_LOAD_PAUSE_CAP"] = str(LOAD_PAUSE_CAP_FRAMES)
+            if use_thread_sched:
+                env["VIBQA_THREAD_MODE"] = "sched"
             if pdb_rvas:
-                env["VIBQA_PDB_RVAS"] = json.dumps(
-                    {k: hex(v) for k, v in pdb_rvas.items()},
-                    separators=(",", ":"),
+                env["VIBQA_PDB_RVAS"] = pdb_rvas_env_value(
+                    pdb_rvas, include_thread_procs=use_thread_sched
                 )
                 env["VIBQA_STATE_LOG"] = str(sandbox_dir / "shim_state.jsonl")
             if force_high_va:
@@ -1770,6 +1825,12 @@ def run_viblivion_scenario(
         "load_pause": bool(load_pause and is_shim),
         "load_pause_active": use_load_pause,
         "load_pause_missing_symbols": load_pause_missing,
+            "thread_sched": bool(thread_sched and is_shim),
+            "thread_sched_active": use_thread_sched,
+            "thread_sched_missing_symbols": thread_sched_missing,
+            "thread_sched_free_run": (
+                shim_log_thread_sched_free_run(sandbox_dir / "shim.log") if use_thread_sched else None
+            ),
             "guard_heap": int(guard_heap),
             "gpu_profile": gpu_profile_norm,
             "ini_overrides": ini_overrides_dict(user_overrides),

@@ -1314,6 +1314,7 @@ def _vib_run_matches_config(
     load_pause: bool | None = False,
     guard_heap: int | None = 0,
     gpu_profile: str | None = "default",
+    thread_sched: bool | None = None,
 ) -> bool:
     if harness_mode is not None:
         if str(summary.get("harness_mode") or "tier0") != harness_mode:
@@ -1335,6 +1336,11 @@ def _vib_run_matches_config(
         # Shim-only, like force_high_va: a tier0 run never pauses, whatever was requested.
         eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
         if bool(summary.get("load_pause", False)) != bool(load_pause and eff_mode == "shim"):
+            return False
+    if thread_sched is not None:
+        # H-69 shim worker-thread scheduler; None (the default) ignores it.
+        eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
+        if bool(summary.get("thread_sched", False)) != bool(thread_sched and eff_mode == "shim"):
             return False
     if guard_heap is not None and int(summary.get("guard_heap") or 0) != int(guard_heap):
         return False
@@ -1359,6 +1365,7 @@ def find_matching_vib_run(
     guard_heap: int | None = 0,
     gpu_profile: str | None = "default",
     include_failed: bool = False,
+    thread_sched: bool | None = None,
 ) -> dict[str, Any] | None:
     """Find newest matching viblivion run for (build_id, scenario_name, config), preferring ok runs."""
     with db.connect() as conn:
@@ -1388,6 +1395,7 @@ def find_matching_vib_run(
             load_pause=load_pause,
             guard_heap=guard_heap,
             gpu_profile=gpu_profile,
+            thread_sched=thread_sched,
         ):
             continue
         if status == "ok":
