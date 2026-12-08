@@ -1360,7 +1360,8 @@ def test_retail_render_window_zero_and_shim_clock_high_va(tmp_path: Path, monkey
     assert fp["havok_max_time"] == "0.0166667"
 
     shim_cpp = (DEFAULT_REPO_ROOT / "tools" / "vib_shim" / "vib_sdl2_shim.cpp").read_text(encoding="utf-8")
-    for token in ("g_baseTick = 100000ULL", "HkQPF", "VIBQA_FILETIME_FRAME_OFFSET", "VIBQA_FORCE_HIGH_VA"):
+    tokens = ("g_baseTick = GetTickCount64()", "HkQPF", "VIBQA_FILETIME_FRAME_OFFSET", "VIBQA_FORCE_HIGH_VA")
+    for token in tokens:
         assert token in shim_cpp
     assert (DEFAULT_REPO_ROOT / "tools" / "vib_shim" / "out" / "vib_sdl2_shim.dll").is_file()
 

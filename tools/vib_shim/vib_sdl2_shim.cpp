@@ -311,10 +311,13 @@ static LONG64 ScriptRelFrame() {
 // ---- Logging ----
 static CRITICAL_SECTION g_logCs;
 static HANDLE g_logFile = INVALID_HANDLE_VALUE;
-// VIBQA_AUDIO_LOG=1: log OpenAL source play/stop/pause and virtual-source ends (diagnostic, G-57).
-static bool g_audioLog = false;
+// VIBQA_AUDIO_LOG=1: log OpenAL source play/stop/pause, buffer attach/delete and virtual-source ends
+// (diagnostic, G-57). VIBQA_AUDIO_LOG=2 also sends each line to OutputDebugString, so a debugger
+// attached to the game shows them in order with its own breakpoint output.
+static int g_audioLog = 0;
+static void AudLog(const char* fmt, ...);
 #define AUDLOG(fmt, ...) \
-    do { if (g_audioLog) ShimLog("AUD F%lld " fmt, (long long)g_frame, __VA_ARGS__); } while (0)
+    do { if (g_audioLog) AudLog("AUD F%lld " fmt, (long long)g_frame, __VA_ARGS__); } while (0)
 
 static void ShimLog(const char* fmt, ...) {
     if (g_logFile == INVALID_HANDLE_VALUE)
@@ -334,6 +337,22 @@ static void ShimLog(const char* fmt, ...) {
     DWORD written = 0;
     WriteFile(g_logFile, buf, (DWORD)n, &written, nullptr);
     LeaveCriticalSection(&g_logCs);
+}
+
+static void AudLog(const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = _vsnprintf_s(buf, sizeof(buf) - 2, _TRUNCATE, fmt, ap);
+    va_end(ap);
+    if (n <= 0)
+        return;
+    ShimLog("%s", buf);
+    if (g_audioLog >= 2) {
+        buf[n] = '\n';
+        buf[n + 1] = '\0';
+        OutputDebugStringA(buf);
+    }
 }
 
 // ---- DIK -> SDL Scancode table (exact inverse of InputSDL.cpp s_akKeyMap) ----
@@ -1335,6 +1354,14 @@ static void HkAlBufferCallbackSOFT(ALuint buffer, ALenum format, ALsizei freq, P
         b->userptr = userptr;
     }
     LeaveCriticalSection(&g_alCs);
+    if (g_audioLog) {
+        // viblivion's port::SoundBuffer (AudioOpenAL.cpp) is the userptr: uiBuffer at +44, uiBytes at +56 (x64).
+        // Only read the size when the buffer id there matches, so a different layout logs bytes=-1.
+        long long bytes = -1;
+        if (userptr && *(const uint32_t*)((const uint8_t*)userptr + 44) == buffer)
+            bytes = *(const uint32_t*)((const uint8_t*)userptr + 56);
+        AUDLOG("bufcb buf=%u fmt=0x%X freq=%d user=%p bytes=%lld", buffer, (unsigned)format, (int)freq, userptr, bytes);
+    }
 }
 
 static void* HkAlGetProcAddress(const char* fname) {
@@ -1368,6 +1395,7 @@ static void HkAlSourcei(ALuint source, ALenum param, ALint value) {
                 s->state = SHIM_AL_INITIAL;
                 s->sampleRem = 0;
             }
+            AUDLOG("attach src=%u buf=%u user=%p virt=%d", source, (ALuint)value, b->userptr, s ? 1 : 0);
             LeaveCriticalSection(&g_alCs);
             return; // Keep callback buffer off real OpenAL mixer thread
         }
@@ -1452,6 +1480,7 @@ static void HkAlDeleteSources(ALsizei n, const ALuint* sources) {
         for (ALsizei i = 0; i < n; ++i) {
             VirtualAlSource* s = FindAlSource(sources[i], false);
             if (s) s->inUse = false;
+            AUDLOG("delsrc src=%u virt=%d", sources[i], s ? 1 : 0);
         }
         LeaveCriticalSection(&g_alCs);
     }
@@ -2869,8 +2898,9 @@ static void InitShim() {
         strcpy_s(logPath, envLog);
     }
     char audioLogBuf[8] = {};
-    g_audioLog = GetEnvironmentVariableA("VIBQA_AUDIO_LOG", audioLogBuf, sizeof(audioLogBuf)) > 0 &&
-                 audioLogBuf[0] && audioLogBuf[0] != '0';
+    if (GetEnvironmentVariableA("VIBQA_AUDIO_LOG", audioLogBuf, sizeof(audioLogBuf)) > 0 &&
+        audioLogBuf[0] && audioLogBuf[0] != '0')
+        g_audioLog = audioLogBuf[0] == '2' ? 2 : 1;
     g_logFile = CreateFileA(logPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
@@ -2927,7 +2957,11 @@ static void InitShim() {
     QueryPerformanceFrequency(&freq);
     g_realQpf = freq.QuadPart > 0 ? freq.QuadPart : 10000000LL;
     g_baseQpc = 100LL * g_realQpf;
-    g_baseTick = 100000ULL;
+    // G-57: the virtual tick continues from the real tick count. The game reads GetTickCount before this shim
+    // loads (BSTimer appTimer(GetTickCount()) is a static initializer), and appTimer.GetTime() is the virtual
+    // tick minus that real start. A fixed base below the real uptime made it wrap to ~2^32 - uptime, so
+    // AudioManager's PLAY_AFTER messages (SInt32 start times) read negative forever and no voice line played.
+    g_baseTick = GetTickCount64();
 
     // Patch only Oblivion64.exe's IAT for main-thread virtual clock & deterministic system time
     bool okQpc = PatchExeIat("KERNEL32.dll", "QueryPerformanceCounter", (void*)HkQPC, (void**)&g_realQPC);
