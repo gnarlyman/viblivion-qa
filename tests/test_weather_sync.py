@@ -215,7 +215,10 @@ def test_capture_fingerprint_marks_only_scenarios_the_pin_rule_changes(tmp_path)
     cfg = SimpleNamespace(
         scenarios_dir=DEFAULT_REPO_ROOT / "scenarios", standins_dir=tmp_path, retail_frame_ms=16
     )
-    assert capture_inputs_fingerprint(cfg, "s_lockpick_sneak").get("weather_pin_rule") == WEATHER_PIN_RULE
+    # H-126: only H-57 changes s_lockpick_sneak, so it keeps rule 2 and its goldens stay valid.
+    assert capture_inputs_fingerprint(cfg, "s_lockpick_sneak").get("weather_pin_rule") == 2
+    fp = capture_inputs_fingerprint(cfg, "s_broadphase_transition_crash")
+    assert fp.get("weather_pin_rule") == WEATHER_PIN_RULE
     assert "weather_pin_rule" not in capture_inputs_fingerprint(cfg, "s_walk")
 
 
@@ -524,3 +527,84 @@ def test_bare_moveto_on_a_selected_ref_is_not_a_player_teleport() -> None:
     # No `prid` at all: a bare moveto moves the player (legacy behaviour kept).
     assert _is_player_teleport([(10, 0, "text", "moveto 0002B5C7")], 0)
     assert not _is_player_teleport(ev, 0)
+
+
+def _h126_script(fw_text_frame: int) -> str:
+    """moveto Enter at 1060 (console auto-closes), then the script's own console block with `fw`."""
+    open_fr = fw_text_frame - 27
+    return (
+        "1000 key_down 0x29\n"
+        "1004 key_up 0x29\n"
+        "1018 text player.moveto 0004E28E -120 0 0\n"
+        "1060 key_down 0x1C\n"
+        "1064 key_up 0x1C\n"
+        f"{open_fr} key_down 0x29\n"
+        f"{open_fr + 4} key_up 0x29\n"
+        f"{fw_text_frame} text fw 00038EEE 1\n"
+        f"{fw_text_frame + 38} key_down 0x1C\n"
+        f"{fw_text_frame + 41} key_up 0x1C\n"
+        f"{fw_text_frame + 53} key_down 0x29\n"
+        f"{fw_text_frame + 57} key_up 0x29\n"
+    )
+
+
+def test_script_fw_after_a_post_teleport_shot_is_not_the_teleports_pin() -> None:
+    """H-126 (a): moveto, a shot at +350, then the script's `fw` at +383: the shot saw the re-roll."""
+    from vibqa.weather_sync import WEATHER_PIN_RULE, weather_pin_rule_for_script
+
+    shot = 1064 + 350
+    script = _h126_script(1064 + 383)
+    out = apply_weather_pin_shifts(
+        script, scenario_name="s_custom_h126", shot_frames=[shot], exit_frame=2000
+    )
+    tp = [p for p in out["pin_events"] if p["kind"] == "teleport"]
+    assert len(tp) == 1
+    assert tp[0]["start_frame"] <= shot
+    assert out["shot_frames"][0] >= tp[0]["ready_frame"]
+    # The script's own console block and `fw` follow the injected pin, still in order.
+    events = [ln.split(None, 2) for ln in out["script_text"].splitlines() if ln and ln[0].isdigit()]
+    frames = [int(e[0]) for e in events]
+    assert frames == sorted(frames)
+    script_fw = [int(e[0]) for e in events if len(e) > 2 and e[2] == "fw 00038EEE 1"][-1]
+    assert script_fw > tp[0]["ready_frame"]
+
+    # Rule 2 counted the late `fw` as the pin, so the shot compared a random weather.
+    old = _inject_weather_pins_core(
+        script, scenario_name="s_custom_h126", shot_frames=[shot], shot_aware_pins=False
+    )
+    assert not [p for p in old[1] if p["kind"] == "teleport"]
+    assert old[3] == [shot]
+    assert weather_pin_rule_for_script(script, "s_custom_h126", [shot]) == WEATHER_PIN_RULE == 3
+
+
+def test_script_fw_before_the_post_teleport_shot_still_pins_the_teleport() -> None:
+    """H-126 (b): the script's `fw` takes effect before the shot, so nothing is injected or shifted."""
+    from vibqa.weather_sync import weather_pin_rule_for_script
+
+    shot = 1064 + 350
+    script = _h126_script(1064 + 200)
+    out = apply_weather_pin_shifts(
+        script, scenario_name="s_custom_h126", shot_frames=[shot], exit_frame=2000
+    )
+    assert not [p for p in out["pin_events"] if p["kind"] == "teleport"]
+    assert out["shot_frames"] == [shot]
+    assert weather_pin_rule_for_script(script, "s_custom_h126", [shot]) is None
+
+
+def test_pin_moved_ahead_of_an_early_shot_waits_out_the_teleport_load() -> None:
+    """H-126: a shot 15 frames after a teleport (s_belgarr_drift_probe) can't pull its pin into the load."""
+    from vibqa.weather_sync import _POST_MOVETO_PIN_GAP_FRAMES, _RETAIL_LOAD_GAP_THRESHOLD
+
+    shot = 1064 + 15
+    out = apply_weather_pin_shifts(
+        _h126_script(1064 + 383), scenario_name="s_custom_h126", shot_frames=[shot], exit_frame=2000
+    )
+    tp = next(p for p in out["pin_events"] if p["kind"] == "teleport")
+    assert tp["start_frame"] == 1064 + _POST_MOVETO_PIN_GAP_FRAMES
+    assert out["shot_frames"][0] >= tp["ready_frame"]
+    assert out["shifts"][-1][0] == shot  # the shift starts at the shot, so it moves too
+
+    coc = _h126_script(1064 + 383).replace("player.moveto 0004E28E -120 0 0", "coc WeyeExterior")
+    pins = apply_weather_pin_shifts(coc, scenario_name="s_custom_h126", shot_frames=[shot])["pin_events"]
+    tp = next(p for p in pins if p["kind"] == "teleport")
+    assert tp["start_frame"] == 1064 + _RETAIL_LOAD_GAP_THRESHOLD

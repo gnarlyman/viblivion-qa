@@ -37,6 +37,22 @@ _CONSOLE_OPEN_SETTLE_FRAMES = 24
 _INTER_CMD_GAP_FRAMES = 12
 _POST_TELEPORT_SHORT_GAP_FRAMES = 15
 _RETAIL_LOAD_GAP_THRESHOLD = 180
+# H-126: earliest start of a pin moved ahead of a shot, after a `moveto`. H-124's fix types `fw`
+# 40 frames after each `player.moveto`, and its pins took on both engines.
+_POST_MOVETO_PIN_GAP_FRAMES = 40
+_CELL_CHANGE_CMD_RE = re.compile(
+    r"^(?:coc|centeroncell|coe|centeronexterior|cow|centeronworld)\b", re.IGNORECASE
+)
+
+
+def _post_teleport_load_safe_gap(teleport_cmd: str) -> int:
+    """Frames after a teleport's Enter before a pin can open the console (H-126, H-57).
+
+    A `coc`/`coe`/`cow` always loads a cell; a pin typed during the load loses its opening backquote.
+    """
+    if _CELL_CHANGE_CMD_RE.match(teleport_cmd.strip()):
+        return _RETAIL_LOAD_GAP_THRESHOLD
+    return _POST_MOVETO_PIN_GAP_FRAMES
 
 _SET_GAMEHOUR_RE = re.compile(r"\bset\s+gamehour\b", re.IGNORECASE)
 _TELEPORT_CMD_RE = re.compile(
@@ -216,6 +232,38 @@ def _has_weather_pin_in_window(
     return False
 
 
+def _weather_pin_effective_frame(
+    events: list[tuple[int, int, str, str]],
+    start_idx: int,
+    expected_weather_id: str,
+    *,
+    max_frame: int | None = None,
+) -> int | None:
+    """Frame a script `fw <expected_weather_id>` in the window takes effect (its Enter), or None.
+
+    Same search as `_has_weather_pin_in_window`; the command applies when Enter is pressed, so a
+    shot before that frame still sees the weather the teleport rolled (H-126).
+    """
+    expected_upper = expected_weather_id.upper()
+    for idx in range(start_idx, len(events)):
+        fr, _seq, op, arg = events[idx]
+        if max_frame is not None and fr > max_frame:
+            break
+        if op != "text":
+            continue
+        if _TELEPORT_CMD_RE.match(arg):
+            break
+        m = _WEATHER_CMD_RE.match(arg.strip())
+        if m and m.group(1).upper() == expected_upper:
+            for k in range(idx + 1, len(events)):
+                if events[k][2] == "key_down" and events[k][3].lower() == "0x1c":
+                    return events[k][0]
+                if events[k][2] == "text":
+                    break
+            return fr
+    return None
+
+
 def _console_open_at(events: list[tuple[int, int, str, str]], frame: int) -> int | None:
     """Index of the `0x29` press that left the console open at ``frame``, or None if it is closed.
 
@@ -304,10 +352,12 @@ def _inject_weather_pins_core(
     settle_frames: int = DEFAULT_SETTLE_FRAMES,
     shot_frames: Sequence[int] = (),
     legacy_short_gap: bool = False,
+    shot_aware_pins: bool = True,
 ) -> tuple[str, list[dict[str, Any]], list[tuple[int, int]], list[int], int]:
     """Inject shift-safe deterministic weather/GameHour console blocks and return shift metadata.
 
-    ``legacy_short_gap`` reproduces the pre-H-57 placement, only to tell which scenarios it changes.
+    ``legacy_short_gap`` reproduces the pre-H-57 placement, and ``shot_aware_pins=False`` the
+    pre-H-126 one; both only to tell which scenarios a rule changes.
     """
     policy = resolve_weather_policy(scenario_name, script_text)
     cur_shots = [int(f) for f in shot_frames]
@@ -380,9 +430,25 @@ def _inject_weather_pins_core(
                 if block_end_idx < len(events)
                 else block_end_fr + 250
             )
-            if not _has_weather_pin_in_window(
-                events, block_end_idx, weather_id, max_frame=window_max
-            ):
+            # H-126: a script `fw` pins the teleport only if no shot comes before it takes effect;
+            # a shot in between compares the weather each engine rolled on the teleport (H-124).
+            first_shot = (
+                min((s for s in cur_shots if s > block_end_fr), default=None)
+                if shot_aware_pins
+                else None
+            )
+            if shot_aware_pins:
+                script_pin_fr = _weather_pin_effective_frame(
+                    events, block_end_idx, weather_id, max_frame=window_max
+                )
+                script_pinned = script_pin_fr is not None and (
+                    first_shot is None or first_shot > script_pin_fr
+                )
+            else:
+                script_pinned = _has_weather_pin_in_window(
+                    events, block_end_idx, weather_id, max_frame=window_max
+                )
+            if not script_pinned:
                 if block_end_idx < len(events):
                     next_fr = events[block_end_idx][0]
                     gap = next_fr - block_end_fr
@@ -397,11 +463,19 @@ def _inject_weather_pins_core(
                     )
                 else:
                     pin_start = block_end_fr + _POST_TELEPORT_SHORT_GAP_FRAMES
+                if first_shot is not None and first_shot < pin_start:
+                    # H-126: pin before the first shot, but not inside the teleport's load; the
+                    # shot then moves past the pin's ready frame (the shift starts at the shot).
+                    pin_start = max(first_shot, block_end_fr + _post_teleport_load_safe_gap(arg))
 
                 block_evs, close_end = _emit_console_block(pin_start, post_tp_cmds)
                 ready_frame = close_end + settle
                 ev_next = events[block_end_idx][0] if block_end_idx < len(events) else None
-                sh_next = min((s for s in cur_shots if s >= pin_start), default=None)
+                sh_next = (
+                    first_shot
+                    if shot_aware_pins
+                    else min((s for s in cur_shots if s >= pin_start), default=None)
+                )
                 next_thing = min((x for x in (ev_next, sh_next) if x is not None), default=None)
                 delta = 0
                 if next_thing is not None and next_thing < ready_frame:
@@ -446,18 +520,44 @@ def _inject_weather_pins_core(
     return updated_script, pin_events, shifts, cur_shots, max_event_frame
 
 
-WEATHER_PIN_RULE = 2  # H-57: post-teleport pins start at the script's next event
+# 2 = H-57: post-teleport pins start at the script's next event.
+# 3 = H-126: a script `fw` after a post-teleport shot is not the teleport's pin; pins go before shots.
+WEATHER_PIN_RULE = 3
 
 
-def weather_pin_rule_changes_script(script_text: str, scenario_name: str | None = None) -> bool:
-    """True if the H-57 placement injects this script differently from the legacy one.
+def weather_pin_rule_for_script(
+    script_text: str,
+    scenario_name: str | None = None,
+    shot_frames: Sequence[int] = (),
+) -> int | None:
+    """The newest pin rule that changes this script's injected inputs, or None if none does.
 
-    Retail goldens of such scenarios were captured with the old injected inputs, so their
-    capture fingerprint records ``WEATHER_PIN_RULE`` and older goldens stop counting as current.
+    Retail goldens of such scenarios were captured with the old injected inputs, so their capture
+    fingerprint records this rule and older goldens stop counting as current. Scripts that only
+    H-57 changed keep rule 2, so their goldens stay valid.
     """
-    new = _inject_weather_pins_core(script_text, scenario_name=scenario_name)[0]
-    old = _inject_weather_pins_core(script_text, scenario_name=scenario_name, legacy_short_gap=True)[0]
-    return new != old
+    shots = [int(f) for f in shot_frames]
+
+    def _out(**kw: Any) -> tuple[str, list[int]]:
+        r = _inject_weather_pins_core(script_text, scenario_name=scenario_name, shot_frames=shots, **kw)
+        return r[0], r[3]
+
+    rule3 = _out()
+    rule2 = _out(shot_aware_pins=False)
+    if rule3 != rule2:
+        return 3
+    if rule2 != _out(shot_aware_pins=False, legacy_short_gap=True):
+        return 2
+    return None
+
+
+def weather_pin_rule_changes_script(
+    script_text: str,
+    scenario_name: str | None = None,
+    shot_frames: Sequence[int] = (),
+) -> bool:
+    """True if a newer pin placement (H-57, H-126) injects this script differently from the legacy one."""
+    return weather_pin_rule_for_script(script_text, scenario_name, shot_frames) is not None
 
 
 def inject_weather_pins_into_script(

@@ -84,14 +84,16 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
             for dll in STANDIN_DLLS
         },
     }
-    # H-57: recorded only for scripts whose weather-sync injection the new pin placement changes,
-    # so their older goldens stop counting as current and every other golden stays valid.
+    # H-57 / H-126: recorded only for scripts whose weather-sync injection a newer pin placement
+    # changes (the newest such rule), so their older goldens stop counting as current and every
+    # other golden stays valid. H-126 depends on the shot frames, which live in index.json.
     if script.is_file():
-        from vibqa.weather_sync import WEATHER_PIN_RULE, weather_pin_rule_changes_script
+        from vibqa.weather_sync import weather_pin_rule_for_script
 
         text = script.read_text(encoding="utf-8", errors="replace")
-        if weather_pin_rule_changes_script(text, scenario_name):
-            out["weather_pin_rule"] = WEATHER_PIN_RULE
+        rule = weather_pin_rule_for_script(text, scenario_name, _index_shot_frames(cfg, scenario_name))
+        if rule is not None:
+            out["weather_pin_rule"] = rule
     # H-44: recorded only when it differs from the 16 ms every earlier golden used, so those stay valid.
     if int(getattr(cfg, "retail_frame_ms", 16)) != 16:
         out["frame_ms"] = int(cfg.retail_frame_ms)
@@ -116,6 +118,14 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
 # Scenarios whose exit_frame/shot_frames changed after goldens were captured without the
 # "schedule" key (H-79); for every other scenario such goldens still count as current.
 _SCHEDULE_CHANGED_SINCE_LEGACY = frozenset({"s_water_swim_horse"})
+
+
+def _index_shot_frames(cfg: AppConfig, scenario_name: str) -> list[int]:
+    """The scenario's shot_frames from index.json, or [] if not listed."""
+    for entry in load_scenario_index(cfg.scenarios_dir):
+        if str(entry.get("name", "")) == scenario_name:
+            return [int(f) for f in (entry.get("shot_frames") or [])]
+    return []
 
 
 def _schedule_sha(cfg: AppConfig, scenario_name: str) -> str:
