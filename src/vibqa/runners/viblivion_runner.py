@@ -36,7 +36,13 @@ from vibqa.compare.state_diff import (
     parse_retail_state_log,
 )
 from vibqa.config import AppConfig
-from vibqa.crash_dumps import find_crash_dump, is_crash_exit_code
+from vibqa.crash_dumps import (
+    DumpWatch,
+    crash_dump_path,
+    dump_written_since,
+    find_crash_dump,
+    is_crash_exit_code,
+)
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
@@ -56,6 +62,8 @@ from vibqa.weather_sync import apply_weather_pin_shifts
 
 GITHUB_REPO = "new-coke/viblivion"
 RETAIL_FRAME_SEC = 1.0 / 60.0  # Matches stand-in binkw32.cpp OBLIVION_FIXED_CLOCK=1 (60.0 Hz)
+# H-80: extra time past the run timeout while WER is still writing this run's crash dump.
+DUMP_GRACE_S = 600.0
 
 
 def _find_release_exe(root: Path) -> Path | None:
@@ -1605,13 +1613,20 @@ def run_viblivion_scenario(
                 stderr=subprocess.STDOUT,
             )
 
+            # H-80: a crashed process stays alive while WER writes its dump (7-8 GB under the guard
+            # heap); hold the timeout while this process's own dump is still growing.
+            proc_pid = getattr(proc, "pid", None)
+            dump_watch = DumpWatch(crash_dump_path(exe_dst.name, proc_pid) if proc_pid else None)
+            run_started_epoch = time.time()
             while proc.poll() is None:
                 if cancel_check and cancel_check():
                     cancelled = True
                     kill_process_tree(proc)
                     break
                 elapsed = time.monotonic() - t0
-                if elapsed > timeout_s:
+                if elapsed > timeout_s and not (
+                    elapsed < timeout_s + DUMP_GRACE_S and dump_watch.writing()
+                ):
                     timed_out = True
                     kill_process_tree(proc)
                     break
@@ -1670,9 +1685,15 @@ def run_viblivion_scenario(
 
         wall_s = round(time.monotonic() - t0, 2)
         # G-33: if the user enabled WER LocalDumps for the game, link the crash dump to this run.
+        # H-80: also on a timeout, if this PID's dump exists (WER was still writing when we gave up).
         crash_dump = ""
-        if is_crash_exit_code(exit_code):
-            dump = find_crash_dump(exe_dst.name, proc.pid)
+        if is_crash_exit_code(exit_code) or dump_written_since(dump_watch.path, run_started_epoch):
+            dump = find_crash_dump(
+                exe_dst.name,
+                proc.pid,
+                wait_s=DUMP_GRACE_S if int(guard_heap) else 10.0,
+                stable_s=3.0 if int(guard_heap) else 0.5,
+            )
             crash_dump = str(dump) if dump else ""
 
         after_snap = snapshot_host_dirs(watch_roots)
