@@ -5,21 +5,21 @@
       "subsystem": "Quests & Scripts",
       "intent": "Actor and script commands: god mode, coc WeyeExterior with Bandit NPC spawned and sword equipped; exercises high-yield actor/combat/furniture/weapon/weather queries, crime/bounty/fame/infamy/persuasion/barter/investment/faction-reaction/skill commands, visual actor alpha/refraction/spell-dispel/ownership/package/flee commands, and exterior walk in mode=1.",
       "status": "confirmed",
-      "exit_frame": 10108,
+      "exit_frame": 10260,
       "shot_frames": [
         800,
-        1314,
-        1985,
-        3496,
-        5987,
-        6346,
-        7088,
-        9536,
-        10048
+        1466,
+        2137,
+        3648,
+        6139,
+        6498,
+        7240,
+        9688,
+        10200
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "43be15ff89f24b86f4fdcc9bd0f5e87bf6acd18823e827f9fcc8ea50f81954e0"
+      "source_sha256": "591df019233bee61aeafda5ebc49076f04b0286481626ce4ac9982105456554b"
     },
     {
       "name": "s_alt_f4_quit_flash",
