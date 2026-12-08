@@ -106,3 +106,29 @@ def test_fingerprint_records_new_weather_pin_optout(tmp_path) -> None:
     assert capture_inputs_fingerprint(cfg, "s_spawn_guard_fp").get("weather_pin_optout") is True
     assert "weather_pin_optout" not in capture_inputs_fingerprint(cfg, "s_menus_tour")
     assert "weather_pin_optout" not in capture_inputs_fingerprint(cfg, "s_walk")
+
+
+def test_schedule_change_makes_golden_stale(tmp_path) -> None:
+    """H-79: exit_frame/shot_frames are Retail capture inputs; legacy goldens stay current."""
+    import json as _json
+    from types import SimpleNamespace
+
+    from vibqa.runners import retail_oracle as ro
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "s_walk.txt").write_text("800 key_down 0x11\n", encoding="utf-8")
+    idx = {"scenarios": [{"name": "s_walk", "exit_frame": 1000, "shot_frames": [900]}]}
+    (tmp_path / "index.json").write_text(_json.dumps(idx), encoding="utf-8")
+    cfg = SimpleNamespace(scenarios_dir=tmp_path, standins_dir=tmp_path, retail_frame_ms=16)
+    fp = ro.capture_inputs_fingerprint(cfg, "s_walk")
+    assert fp.get("schedule")
+    run = {"scenario_name": "s_walk", "summary": {"capture_inputs": fp}}
+    assert ro.retail_inputs_current(cfg, run)
+    legacy_fp = {k: v for k, v in fp.items() if k != "schedule"}
+    legacy = {"scenario_name": "s_walk", "summary": {"capture_inputs": legacy_fp}}
+    assert ro.retail_inputs_current(cfg, legacy)
+    idx["scenarios"][0]["exit_frame"] = 1100
+    (tmp_path / "index.json").write_text(_json.dumps(idx), encoding="utf-8")
+    assert not ro.retail_inputs_current(cfg, run)
+    assert ro.retail_inputs_current(cfg, legacy)

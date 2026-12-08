@@ -3,10 +3,10 @@
 # shot: water_swimming_surface @1998
 # shot: water_underwater_dive @2135
 # shot: water_resurface @2247
-# shot: horse_spawned @2971
-# shot: horse_mounted @3067
-# shot: horse_gallop_jump @3170
-# shot: after_horse_dismount @3343
+# shot: horse_spawned @3425
+# shot: horse_mounted @3521
+# shot: horse_gallop_jump @3624
+# shot: after_horse_dismount @3797
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -62,26 +62,53 @@
 2346 text enable
 2376 key_down 0x1C
 2380 key_up 0x1C
-2396 text player.moveto 0004E28E
-2474 key_down 0x1C
-2478 key_up 0x1C
-2784 key_down 0x29
-2788 key_up 0x29
-2812 text player.moveto 0004E28E
-2890 key_down 0x1C
-2894 key_up 0x1C
-2930 key_down 0x1F
-2948 key_up 0x1F
-2956 face 0004E28E
-2971 key_down 0x39
-2976 key_up 0x39
-3067 key_down 0x11
-3137 key_down 0x12
-3145 key_up 0x12
-3170 key_up 0x11
-3180 mouse_move 140 0
-3186 mouse_move 140 0
-3192 key_down 0x11
-3242 key_up 0x11
-3257 key_down 0x39
-3262 key_up 0x39
+2396 text SetRestrained 1
+2442 key_down 0x1C
+2445 key_up 0x1C
+2458 text SetPos X -191265.5
+2504 key_down 0x1C
+2507 key_up 0x1C
+2520 text SetPos Y -26664.4
+2564 key_down 0x1C
+2567 key_up 0x1C
+2580 text SetAngle Z 180
+2618 key_down 0x1C
+2621 key_up 0x1C
+2634 text prid 0003F6FE
+2680 key_down 0x1C
+2683 key_up 0x1C
+2696 text disable
+2730 key_down 0x1C
+2733 key_up 0x1C
+2746 text prid 0004E9A8
+2792 key_down 0x1C
+2795 key_up 0x1C
+2808 text disable
+2842 key_down 0x1C
+2845 key_up 0x1C
+2858 text player.moveto 0004E28E -120 0 0
+2928 key_down 0x1C
+2932 key_up 0x1C
+3284 key_down 0x29
+3288 key_up 0x29
+3304 text prid 0004E28E
+3344 key_down 0x1C
+3347 key_up 0x1C
+3355 text SetRestrained 0
+3392 key_down 0x1C
+3395 key_up 0x1C
+3400 key_down 0x29
+3404 key_up 0x29
+3410 face 0004E28E
+3425 key_down 0x39
+3430 key_up 0x39
+3521 key_down 0x11
+3591 key_down 0x12
+3599 key_up 0x12
+3624 key_up 0x11
+3634 mouse_move 140 0
+3640 mouse_move 140 0
+3646 key_down 0x11
+3696 key_up 0x11
+3711 key_down 0x39
+3716 key_up 0x39

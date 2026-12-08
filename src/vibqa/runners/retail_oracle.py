@@ -102,7 +102,27 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
 
     if scenario_name in WEATHER_PIN_OPTOUT_SCENARIOS and scenario_name not in _OPTOUT_SINCE_FIRST_GOLDEN:
         out["weather_pin_optout"] = True
+    # H-79: exit_frame decides when Retail types the end save and quits, and shot_frames which
+    # shots it takes; both live in index.json, not in the script.
+    schedule = _schedule_sha(cfg, scenario_name)
+    if schedule:
+        out["schedule"] = schedule
     return out
+
+
+# Scenarios whose exit_frame/shot_frames changed after goldens were captured without the
+# "schedule" key (H-79); for every other scenario such goldens still count as current.
+_SCHEDULE_CHANGED_SINCE_LEGACY = frozenset({"s_water_swim_horse"})
+
+
+def _schedule_sha(cfg: AppConfig, scenario_name: str) -> str:
+    """Hash of the scenario's exit_frame and shot_frames from index.json, or "" if not listed."""
+    for entry in load_scenario_index(cfg.scenarios_dir):
+        if str(entry.get("name", "")) == scenario_name:
+            shots = [int(f) for f in (entry.get("shot_frames") or [])]
+            blob = json.dumps([int(entry.get("exit_frame") or 0), shots])
+            return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+    return ""
 
 
 # Opted out of the weather pin before any of their goldens were captured (H-76).
@@ -160,6 +180,9 @@ def retail_inputs_current(
     recorded = summary.get("capture_inputs") if isinstance(summary, dict) else None
     if isinstance(recorded, dict):
         cur = current if current is not None else capture_inputs_fingerprint(cfg, name)
+        if "schedule" not in recorded and name not in _SCHEDULE_CHANGED_SINCE_LEGACY:
+            # Captured before H-79 recorded the schedule.
+            cur = {k: v for k, v in cur.items() if k != "schedule"}
         return recorded == cur
     started = str(retail_run.get("started_at") or "")
     if not started or started >= LEGACY_UNTRUSTED_STANDINS_SINCE:
@@ -171,6 +194,7 @@ def retail_inputs_current(
         or "weather_pin_rule" in cur
         or "save_inputs" in cur
         or "weather_pin_optout" in cur
+        or name in _SCHEDULE_CHANGED_SINCE_LEGACY
     ):
         return False
     script = cfg.scenarios_dir / "scripts" / f"{name}.txt"
