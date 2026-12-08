@@ -792,6 +792,18 @@ def _load_retail_reference_for_scenario(
             samples, save_frames, face_checks = _extract_retail_run_reference(cfg, full)
             if samples:
                 return samples, save_frames, face_checks
+            # H-144: never fall back silently to another golden (or none) when the named
+            # Retail run's state log is unreadable; the shim would skip its load pause.
+            logs = [
+                str(cfg.artifacts_root / a["rel_path"])
+                for a in full.get("artifacts", [])
+                if a.get("kind") == "state_log"
+            ]
+            raise FileNotFoundError(
+                f"Retail reference run #{retail_run_id} for {scenario_name} has no readable "
+                f"state log under artifacts_root {cfg.artifacts_root} "
+                f"(looked for: {', '.join(logs) or 'no state_log artifact'})"
+            )
 
     ok_runs = [
         r
