@@ -1,0 +1,207 @@
+# G-40 Scamp state probe: pre-H-85 s_oblivion_plane timeline (no tdetect; coc OblivionRD003Entrance, tgm), with three console read blocks on the first Scamp (leveled ref 0004E61F, LL1DaedraLvl100 -> CreatureScampStunted): prid, getpos x/y/z, getav fatigue/health, getknockedstate, isincombat, getdetected player, getcurrentaipackage, getcurrentaiprocedure, getdistance player; before the walk (in the tgm console), after the first walk leg, and at the end; shots every 10 frames over both walk legs and console-history shots after each block; Retail vs viblivion: does the Scamp engage, and if not, is it knocked down, in an idle, or undetecting; ends in mode=1.
+# shot: pre_walk_reads_a @2257
+# shot: pre_walk_reads_b @2621
+# shot: walk1_2150 @2787
+# shot: walk1_2160 @2797
+# shot: walk1_2170 @2807
+# shot: walk1_2180 @2817
+# shot: walk1_2190 @2827
+# shot: walk1_2200 @2837
+# shot: walk1_2210 @2847
+# shot: walk1_2220 @2857
+# shot: walk1_2230 @2867
+# shot: walk1_2240 @2877
+# shot: walk1_2250 @2887
+# shot: walk1_2260 @2897
+# shot: walk1_2270 @2907
+# shot: walk1_2280 @2917
+# shot: walk1_2290 @2927
+# shot: walk1_2300 @2937
+# shot: walk1_2310 @2947
+# shot: walk1_2320 @2957
+# shot: walk1_2330 @2967
+# shot: walk1_2340 @2977
+# shot: walk1_2350 @2987
+# shot: walk1_2360 @2997
+# shot: walk1_2370 @3007
+# shot: walk1_2380 @3017
+# shot: mid_walk_reads_a @3349
+# shot: mid_walk_reads_b @3713
+# shot: walk2_2410 @3731
+# shot: walk2_2420 @3741
+# shot: walk2_2430 @3751
+# shot: walk2_2440 @3761
+# shot: walk2_2450 @3771
+# shot: walk2_2460 @3781
+# shot: walk2_2470 @3791
+# shot: walk2_2480 @3801
+# shot: walk2_2490 @3811
+# shot: walk2_2500 @3821
+# shot: walk2_2510 @3831
+# shot: walk2_2520 @3841
+# shot: walk2_2530 @3851
+# shot: walk2_2540 @3861
+# shot: walk2_2550 @3871
+# shot: walk2_2560 @3881
+# shot: walk2_2570 @3891
+# shot: walk2_2580 @3901
+# shot: walk2_2590 @3911
+# shot: walk2_2600 @3921
+# shot: walk2_2610 @3931
+# shot: walk2_2620 @3941
+# shot: walk2_2630 @3951
+# shot: post_walk_reads_a @4281
+# shot: post_walk_reads_b @4645
+# shot: end_probe @4687
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1076 key_down 0x29
+1080 key_up 0x29
+1112 text coc OblivionRD003Entrance
+1192 key_down 0x1C
+1196 key_up 0x1C
+1238 key_down 0x29
+1242 key_up 0x29
+1874 key_down 0x29
+1878 key_up 0x29
+1910 text tgm
+1946 key_down 0x1C
+1950 key_up 0x1C
+1965 text prid 0004E61F
+2003 key_down 0x1C
+2006 key_up 0x1C
+2018 text getpos x
+2048 key_down 0x1C
+2051 key_up 0x1C
+2063 text getpos y
+2093 key_down 0x1C
+2096 key_up 0x1C
+2108 text getpos z
+2138 key_down 0x1C
+2141 key_up 0x1C
+2153 text getav fatigue
+2191 key_down 0x1C
+2194 key_up 0x1C
+2206 text getav health
+2242 key_down 0x1C
+2245 key_up 0x1C
+2257 text getknockedstate
+2299 key_down 0x1C
+2302 key_up 0x1C
+2314 text isincombat
+2346 key_down 0x1C
+2349 key_up 0x1C
+2361 text getdetected player
+2409 key_down 0x1C
+2412 key_up 0x1C
+2424 text getcurrentaipackage
+2474 key_down 0x1C
+2477 key_up 0x1C
+2489 text getcurrentaiprocedure
+2543 key_down 0x1C
+2546 key_up 0x1C
+2558 text getdistance player
+2606 key_down 0x1C
+2609 key_up 0x1C
+2629 key_down 0x29
+2633 key_up 0x29
+2785 key_down 0x11
+3025 key_up 0x11
+3029 key_down 0x29
+3033 key_up 0x29
+3057 text prid 0004E61F
+3095 key_down 0x1C
+3098 key_up 0x1C
+3110 text getpos x
+3140 key_down 0x1C
+3143 key_up 0x1C
+3155 text getpos y
+3185 key_down 0x1C
+3188 key_up 0x1C
+3200 text getpos z
+3230 key_down 0x1C
+3233 key_up 0x1C
+3245 text getav fatigue
+3283 key_down 0x1C
+3286 key_up 0x1C
+3298 text getav health
+3334 key_down 0x1C
+3337 key_up 0x1C
+3349 text getknockedstate
+3391 key_down 0x1C
+3394 key_up 0x1C
+3406 text isincombat
+3438 key_down 0x1C
+3441 key_up 0x1C
+3453 text getdetected player
+3501 key_down 0x1C
+3504 key_up 0x1C
+3516 text getcurrentaipackage
+3566 key_down 0x1C
+3569 key_up 0x1C
+3581 text getcurrentaiprocedure
+3635 key_down 0x1C
+3638 key_up 0x1C
+3650 text getdistance player
+3698 key_down 0x1C
+3701 key_up 0x1C
+3721 key_down 0x29
+3725 key_up 0x29
+3729 mouse_move 150 0
+3735 mouse_move 150 0
+3741 mouse_move 150 0
+3777 key_down 0x11
+3897 key_up 0x11
+3917 mouse_move -300 0
+3923 mouse_move -300 0
+3929 mouse_move -300 0
+3961 key_down 0x29
+3965 key_up 0x29
+3989 text prid 0004E61F
+4027 key_down 0x1C
+4030 key_up 0x1C
+4042 text getpos x
+4072 key_down 0x1C
+4075 key_up 0x1C
+4087 text getpos y
+4117 key_down 0x1C
+4120 key_up 0x1C
+4132 text getpos z
+4162 key_down 0x1C
+4165 key_up 0x1C
+4177 text getav fatigue
+4215 key_down 0x1C
+4218 key_up 0x1C
+4230 text getav health
+4266 key_down 0x1C
+4269 key_up 0x1C
+4281 text getknockedstate
+4323 key_down 0x1C
+4326 key_up 0x1C
+4338 text isincombat
+4370 key_down 0x1C
+4373 key_up 0x1C
+4385 text getdetected player
+4433 key_down 0x1C
+4436 key_up 0x1C
+4448 text getcurrentaipackage
+4498 key_down 0x1C
+4501 key_up 0x1C
+4513 text getcurrentaiprocedure
+4567 key_down 0x1C
+4570 key_up 0x1C
+4582 text getdistance player
+4630 key_down 0x1C
+4633 key_up 0x1C
+4653 key_down 0x29
+4657 key_up 0x29
