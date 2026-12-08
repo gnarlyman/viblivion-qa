@@ -357,7 +357,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "4071e9d2f1716ee701aad057b7cf59a900845925bb1ad6233c574cfa4e093929"
+      "source_sha256": "3bbf11d8251fd817e14f7cd750cc87363af4c46afab18b330f816b12e751bd8b"
     },
     {
       "name": "s_death_load",
@@ -1352,20 +1352,20 @@
       "subsystem": "Water & Weather",
       "intent": "Water swim and horse ride: god mode, first person (R), coc ICTalosBridge03 & SetPos into Lake Rumare deep water (Z=-20 over bed Z=-720), swim on surface, pitch down + dive underwater, resurface with Jump, enable & moveto player-owned White Horse (0004E28E), face horse + Space (0x39) to mount, gallop, jump (E), turn, and dismount cleanly.",
       "status": "confirmed",
-      "exit_frame": 3633,
+      "exit_frame": 3403,
       "shot_frames": [
         800,
         1998,
         2135,
         2247,
-        3201,
-        3297,
-        3400,
-        3573
+        2971,
+        3067,
+        3170,
+        3343
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "4d1933cc767f02cbbd5a794c5dac78b5e1c990d061dd01cef22fb6943244b900"
+      "source_sha256": "84b6a1b54bca58a8fe850ea1d116a2222fddd0be6de63316c0725adc796c6b5c"
     },
     {
       "name": "s_wave2_crime_combat_havok",

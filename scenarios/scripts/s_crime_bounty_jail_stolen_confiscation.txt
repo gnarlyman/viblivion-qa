@@ -1,4 +1,4 @@
-# s_crime_bounty_jail_stolen_confiscation: god mode with pinned Clear weather and noon GameHour, steal owned Iron Cuirass (0002FDA5 base 0001C6D1) in ICMarketDistrictTheBestDefense (0002C160), test Guard Arrest branch 1 in WeyeExterior (Pay Gold 100 -106 + stolen item confiscation), re-enter ICMarketDistrictTheBestDefense to steal owned Steel Cuirass (0002FDA2 base 000229A2), then test Guard Arrest branch 2 in WeyeExterior (Go to Jail 100 -154 -> Bastion Continue 320 -170 -> Evidence 0008526F confiscation check -> Serve Sentence on bedroll 0000A947 -> Confirm 320 -238 -> Release 320 -210); probe GetCrimeGold and GetItemCount cleanly in mode=1.
+# s_crime_bounty_jail_stolen_confiscation: god mode with pinned Clear weather and noon GameHour, steal owned Iron Cuirass (0002FDA5 base 0001C6D1) in ICMarketDistrictTheBestDefense (0002C160), test Guard Arrest branch 1 in WeyeExterior (Space-activate the spawned guard 18 frames after the console closes, so no click lands as a punch before his arrest dialogue (H-25); Pay Gold 100 -106 + stolen item confiscation), re-enter ICMarketDistrictTheBestDefense to steal owned Steel Cuirass (0002FDA2 base 000229A2), then test Guard Arrest branch 2 in WeyeExterior (Go to Jail 100 -154 -> Bastion Continue 320 -170 -> Evidence 0008526F confiscation check -> Serve Sentence on bedroll 0000A947 -> Confirm 320 -238 -> Release 320 -210); probe GetCrimeGold and GetItemCount cleanly in mode=1.
 # shot: start_crime @780
 # shot: exterior_stolen_guard @3541
 # shot: guard_dialog_pay_or_jail @3755
@@ -87,8 +87,8 @@
 3507 key_up 0x1C
 3523 key_down 0x29
 3527 key_up 0x29
-3545 mouse_button 0 down
-3549 mouse_button 0 up
+3545 key_down 0x39
+3549 key_up 0x39
 3584 mouse_button 0 down
 3588 mouse_button 0 up
 3623 mouse_button 0 down
@@ -180,8 +180,8 @@
 7282 key_up 0x1C
 7298 key_down 0x29
 7302 key_up 0x29
-7320 mouse_button 0 down
-7324 mouse_button 0 up
+7320 key_down 0x39
+7324 key_up 0x39
 7359 mouse_button 0 down
 7363 mouse_button 0 up
 7398 mouse_button 0 down

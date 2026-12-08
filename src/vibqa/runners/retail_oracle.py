@@ -95,7 +95,26 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
     save_inputs = _save_checkpoint_inputs_sha(cfg, scenario_name)
     if save_inputs:
         out["save_inputs"] = save_inputs
+    # H-76: opting a scenario out of the weather/GameHour pin removes typed console input from
+    # Retail's stream, so goldens captured with the pin must go stale. Scenarios that were always
+    # opted out are not recorded, so their goldens stay valid.
+    from vibqa.weather_sync import WEATHER_PIN_OPTOUT_SCENARIOS
+
+    if scenario_name in WEATHER_PIN_OPTOUT_SCENARIOS and scenario_name not in _OPTOUT_SINCE_FIRST_GOLDEN:
+        out["weather_pin_optout"] = True
     return out
+
+
+# Opted out of the weather pin before any of their goldens were captured (H-76).
+_OPTOUT_SINCE_FIRST_GOLDEN = frozenset(
+    {
+        "s_world_weather_cmds",
+        "s_console_world_cmds",
+        "s_wave3_particles_magic_effects",
+        "s_weather_dawn_cloudy_overcast_audio",
+        "s_menus_tour",
+    }
+)
 
 
 # Scenarios whose checkpoints once changed Retail input and now are the plain end save: their old
@@ -151,6 +170,7 @@ def retail_inputs_current(
         or "frame_ms" in cur
         or "weather_pin_rule" in cur
         or "save_inputs" in cur
+        or "weather_pin_optout" in cur
     ):
         return False
     script = cfg.scenarios_dir / "scripts" / f"{name}.txt"

@@ -90,3 +90,19 @@ def test_capture_fingerprint_covers_checkpoints_that_change_retail_input(tmp_pat
     (sc_dir / "save_checkpoints.json").write_text(json.dumps(cps), encoding="utf-8")
     assert ro.capture_inputs_fingerprint(cfg, "s_cell_tour")["save_inputs"] != tour
     assert "save_inputs" in ro.capture_inputs_fingerprint(cfg, "s_walk")
+
+
+def test_fingerprint_records_new_weather_pin_optout(tmp_path) -> None:
+    """H-76: a scenario newly opted out of the weather pin must not reuse goldens captured with it."""
+    from types import SimpleNamespace
+
+    from vibqa.runners.retail_oracle import capture_inputs_fingerprint
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for n in ("s_spawn_guard_fp", "s_menus_tour", "s_walk"):
+        (scripts / f"{n}.txt").write_text("800 key_down 0x11\n", encoding="utf-8")
+    cfg = SimpleNamespace(scenarios_dir=tmp_path, standins_dir=tmp_path, retail_frame_ms=16)
+    assert capture_inputs_fingerprint(cfg, "s_spawn_guard_fp").get("weather_pin_optout") is True
+    assert "weather_pin_optout" not in capture_inputs_fingerprint(cfg, "s_menus_tour")
+    assert "weather_pin_optout" not in capture_inputs_fingerprint(cfg, "s_walk")
