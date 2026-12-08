@@ -31,7 +31,7 @@ from vibqa.sandbox import (
     snapshot_host_dirs,
     write_instance_ini,
 )
-from vibqa.scenarios import load_scenario_index, resolve_save_checkpoints
+from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
 from vibqa.weather_sync import apply_weather_pin_shifts
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
@@ -446,7 +446,7 @@ def run_retail_capture(
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Run a single confirmed scenario on Retail 32-bit Oblivion in an isolated sandbox."""
-    scenario = db.get_scenario(scenario_name)
+    scenario = get_current_scenario(db, cfg.scenarios_dir, scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
     if not cfg.retail_exe.is_file():
