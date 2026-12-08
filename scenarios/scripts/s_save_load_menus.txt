@@ -127,8 +127,8 @@
 1943 text ShowClassMenu
 1979 key_down 0x1C
 1982 key_up 0x1C
-1994 key_down 0x29
-1998 key_up 0x29
+2019 key_down 0x29
+2023 key_up 0x29
 2053 mouse_move -400 400
 2056 mouse_move -400 400
 2059 mouse_move -400 400
@@ -158,8 +158,8 @@
 2334 text ShowBirthSignMenu
 2378 key_down 0x1C
 2381 key_up 0x1C
-2393 key_down 0x29
-2397 key_up 0x29
+2418 key_down 0x29
+2422 key_up 0x29
 2452 mouse_move -400 400
 2455 mouse_move -400 400
 2458 mouse_move -400 400
