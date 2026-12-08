@@ -1,0 +1,165 @@
+# Belgarr drift probe (G-52): pre-H-63 s_wave2_crime_combat_havok setup (first person, tgm, 500g, gamehour 23, coc WarehouseTrespass, tlb, tdetect) then an UNPINNED player.moveto 0002a1c3 (TestBelgarr, aaaDefaultStayAtCurrentLocation); no input afterwards except six console reads (prid 0002a1c3, getpos x, getpos y, getangle z) ~60 gameplay frames apart over ~300 frames, a console-history shot after each read and a gameplay shot before each read block; Retail vs viblivion trajectory of Belgarr after the player arrives; ends in mode=1.
+# shot: before_belgarr_probe @800
+# shot: belgarr_landing @1740
+# shot: belgarr_x_0 @1930
+# shot: belgarr_y_0 @1983
+# shot: belgarr_rz_0 @2036
+# shot: belgarr_view_1 @2103
+# shot: belgarr_x_1 @2237
+# shot: belgarr_y_1 @2290
+# shot: belgarr_rz_1 @2343
+# shot: belgarr_view_2 @2410
+# shot: belgarr_x_2 @2544
+# shot: belgarr_y_2 @2597
+# shot: belgarr_rz_2 @2650
+# shot: belgarr_view_3 @2717
+# shot: belgarr_x_3 @2851
+# shot: belgarr_y_3 @2904
+# shot: belgarr_rz_3 @2957
+# shot: belgarr_view_4 @3024
+# shot: belgarr_x_4 @3158
+# shot: belgarr_y_4 @3211
+# shot: belgarr_rz_4 @3264
+# shot: belgarr_view_5 @3331
+# shot: belgarr_x_5 @3465
+# shot: belgarr_y_5 @3518
+# shot: belgarr_rz_5 @3571
+# shot: end_belgarr_probe @3643
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+836 text tgm
+857 key_down 0x1C
+861 key_up 0x1C
+873 text player.additem 0000000f 500
+966 key_down 0x1C
+970 key_up 0x1C
+982 text set gamehour to 23
+1048 key_down 0x1C
+1052 key_up 0x1C
+1064 text coc WarehouseTrespass
+1139 key_down 0x1C
+1143 key_up 0x1C
+1529 key_down 0x29
+1533 key_up 0x29
+1557 text tlb
+1578 key_down 0x1C
+1582 key_up 0x1C
+1594 text tdetect
+1627 key_down 0x1C
+1631 key_up 0x1C
+1643 text player.moveto 0002a1c3
+1721 key_down 0x1C
+1725 key_up 0x1C
+1745 key_down 0x29
+1749 key_up 0x29
+1773 text fw 00038EEE 1
+1811 key_down 0x1C
+1814 key_up 0x1C
+1829 text prid 0002a1c3
+1867 key_down 0x1C
+1870 key_up 0x1C
+1885 text getpos x
+1920 key_down 0x1C
+1923 key_up 0x1C
+1938 text getpos y
+1973 key_down 0x1C
+1976 key_up 0x1C
+1991 text getangle z
+2026 key_down 0x1C
+2029 key_up 0x1C
+2044 key_down 0x29
+2048 key_up 0x29
+2108 key_down 0x29
+2112 key_up 0x29
+2136 text prid 0002a1c3
+2174 key_down 0x1C
+2177 key_up 0x1C
+2192 text getpos x
+2227 key_down 0x1C
+2230 key_up 0x1C
+2245 text getpos y
+2280 key_down 0x1C
+2283 key_up 0x1C
+2298 text getangle z
+2333 key_down 0x1C
+2336 key_up 0x1C
+2351 key_down 0x29
+2355 key_up 0x29
+2415 key_down 0x29
+2419 key_up 0x29
+2443 text prid 0002a1c3
+2481 key_down 0x1C
+2484 key_up 0x1C
+2499 text getpos x
+2534 key_down 0x1C
+2537 key_up 0x1C
+2552 text getpos y
+2587 key_down 0x1C
+2590 key_up 0x1C
+2605 text getangle z
+2640 key_down 0x1C
+2643 key_up 0x1C
+2658 key_down 0x29
+2662 key_up 0x29
+2722 key_down 0x29
+2726 key_up 0x29
+2750 text prid 0002a1c3
+2788 key_down 0x1C
+2791 key_up 0x1C
+2806 text getpos x
+2841 key_down 0x1C
+2844 key_up 0x1C
+2859 text getpos y
+2894 key_down 0x1C
+2897 key_up 0x1C
+2912 text getangle z
+2947 key_down 0x1C
+2950 key_up 0x1C
+2965 key_down 0x29
+2969 key_up 0x29
+3029 key_down 0x29
+3033 key_up 0x29
+3057 text prid 0002a1c3
+3095 key_down 0x1C
+3098 key_up 0x1C
+3113 text getpos x
+3148 key_down 0x1C
+3151 key_up 0x1C
+3166 text getpos y
+3201 key_down 0x1C
+3204 key_up 0x1C
+3219 text getangle z
+3254 key_down 0x1C
+3257 key_up 0x1C
+3272 key_down 0x29
+3276 key_up 0x29
+3336 key_down 0x29
+3340 key_up 0x29
+3364 text prid 0002a1c3
+3402 key_down 0x1C
+3405 key_up 0x1C
+3420 text getpos x
+3455 key_down 0x1C
+3458 key_up 0x1C
+3473 text getpos y
+3508 key_down 0x1C
+3511 key_up 0x1C
+3526 text getangle z
+3561 key_down 0x1C
+3564 key_up 0x1C
+3579 key_down 0x29
+3583 key_up 0x29
