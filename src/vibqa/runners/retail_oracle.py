@@ -113,7 +113,16 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
     schedule = _schedule_sha(cfg, scenario_name)
     if schedule:
         out["schedule"] = schedule
+    # H-141: the d3d9 stand-in sets the game thread to 24-bit x87 precision at CreateDevice, as real
+    # D3D9 does; the opt-out changes Retail's float results with the same DLLs, so it is recorded.
+    if retail_fpu_preserve():
+        out["fpu_preserve"] = True
     return out
+
+
+def retail_fpu_preserve() -> bool:
+    """True if VIBQA_RETAIL_FPU_PRESERVE opts Retail out of D3D9's 24-bit x87 precision (H-141 A/B)."""
+    return os.environ.get("VIBQA_RETAIL_FPU_PRESERVE", "").strip() not in ("", "0")
 
 
 # Scenarios whose exit_frame/shot_frames changed after goldens were captured without the
@@ -601,6 +610,9 @@ def run_retail_capture(
         if os.environ.get("VIBQA_RETAIL_DSOUND_LOG", "").strip() not in ("", "0"):
             # Diagnostic opt-in: the dsound stand-in logs every buffer call with its frame.
             env["OBLIVION_DSOUND_LOG"] = str(sandbox_dir / "dsound.log")
+        if retail_fpu_preserve():
+            # H-141 A/B opt-out: keep the game thread's x87 control word as the process started it.
+            env["OBLIVION_D3D_FPU_PRESERVE"] = "1"
 
         stdout_log = sandbox_dir / "retail_stdout.log"
         t0 = time.monotonic()

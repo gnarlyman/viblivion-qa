@@ -1,6 +1,7 @@
 // Stand-in d3d9.dll: no rendering, every call accepted, real memory behind Lock calls, every call logged (OBLIVION_D3D_LOG).
 // Env: OBLIVION_D3D_LOG=<file>  OBLIVION_D3D_LOG_LEVEL=1 (skip IUnknown calls) | 2 (default, everything)
 //      OBLIVION_FRAME_MS=<n> sleep n ms in Present (default 0)   OBLIVION_STANDIN_EXIT_FRAME=<n> ExitProcess after n Presents
+//      OBLIVION_D3D_FPU_PRESERVE=1 leave the game thread's x87 control word alone at CreateDevice/Reset (H-141 A/B; default: set it like real D3D9)
 #include <stdarg.h>
 #include "common.h"
 #pragma comment(linker, "/EXPORT:Direct3DCreate9=_Direct3DCreate9@4")
@@ -1234,6 +1235,19 @@ static void draw_hash(MDesc *d, unsigned *a) {
 // before it returns makes the residue identical in both instances (OBLIVION_D3D_SCRUB=0 turns it off; render mode only).
 static int g_scrub = 0;
 static __declspec(noinline) void scrub_stack(void) { volatile unsigned buf[4096]; for (int i = 0; i < 4096; i++) buf[i] = 0; }
+// H-141: the real device is created on the stand-in's render thread with FPU_PRESERVE, so the system runtime never touches the GAME thread's x87 control word. Real D3D9 (measured on
+// this host, SysWOW64 d3d9.dll 10.0.26100) loads x87 CW 0x007F (24-bit precision, round to nearest, all exceptions masked) on the CALLING thread when CreateDevice or Reset succeeds
+// and the device was created without D3DCREATE_FPU_PRESERVE (0x2); no other call (draws, Present, locks, queries) and no other thread is changed, and MXCSR control bits are kept.
+// Oblivion 1.2.0416 passes 0x54, so its game thread runs x87 at 24 bits. Same here, on the thread that made the call. OBLIVION_D3D_FPU_PRESERVE=1 keeps the old behaviour (A/B only).
+static int g_fpuPreserve = 0;
+static void fpu_like_d3d9() {
+    if (g_fpuPreserve || (g_behavior & 0x2u)) return;
+    unsigned short before, after, cw = 0x007F;
+    __asm { fnstcw before }
+    __asm { fldcw cw }
+    __asm { fnstcw after }
+    extra(" fpu_cw %04X->%04X", before, after);
+}
 static unsigned __cdecl handler(MDesc *d, unsigned *a) {
     EnterCriticalSection(&g_log.cs);
     g_extralen = 0; g_extra[0] = 0; d->count++;
@@ -1248,6 +1262,7 @@ static unsigned __cdecl handler(MDesc *d, unsigned *a) {
         else if (d->kind == K_DEV) hr = call_dev(d, a);
         else hr = call_other(d, a);
     } __except (EXCEPTION_EXECUTE_HANDLER) { hr = E_INVALIDCALL; extra(" EXCEPTION"); }
+    if (hr == 0 && d->slot == 16 && (d->kind == K_D3D || d->kind == K_DEV)) fpu_like_d3d9();     // IDirect3D9::CreateDevice / IDirect3DDevice9::Reset
     if ((g_log.on || g_fh != INVALID_HANDLE_VALUE) && (g_level >= 2 || d->slot >= 3)) {
         char line[4096]; char args[3072]; fmt_args(args, d, a);
         if (d->kind == K_DEV && (d->slot == 83 || d->slot == 84)) {   // UP draws: hash the vertex (and index) data
@@ -1301,6 +1316,7 @@ static void init_all() {
     { char dh[8]; if (GetEnvironmentVariableA("OBLIVION_D3D_DRAWHASH", dh, 8)) g_drawHash = atoi(dh) != 0; }
     { char th[8]; if (GetEnvironmentVariableA("OBLIVION_D3D_TEXHASH", th, 8)) g_texHash = atoi(th) != 0; }
     { char sc[8]; if (GetEnvironmentVariableA("OBLIVION_D3D_SCRUB", sc, 8)) g_scrub = atoi(sc) != 0; }
+    { char fp[8]; if (GetEnvironmentVariableA("OBLIVION_D3D_FPU_PRESERVE", fp, 8)) g_fpuPreserve = atoi(fp) != 0; }
     if (GetEnvironmentVariableA("OBLIVION_D3D_RENDER", e, 32)) g_render = atoi(e) != 0;
     if (GetEnvironmentVariableA("OBLIVION_D3D_RENDER_WINDOW", e, 32)) g_skipdraw = atoi(e);
     if (GetEnvironmentVariableA("OBLIVION_D3D_RENDER_OCCLUSION_WINDOW", e, 32)) g_occWindow = atoi(e);
