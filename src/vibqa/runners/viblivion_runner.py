@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -16,8 +17,9 @@ import time
 import urllib.request
 import zipfile
 from collections.abc import Callable
+from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from vibqa.compare.gpu_profiles import (
     VALID_GPU_PROFILES,
@@ -57,7 +59,7 @@ from vibqa.sandbox import (
     snapshot_host_dirs,
     write_instance_ini,
 )
-from vibqa.scenarios import load_scenario_index, resolve_save_checkpoints
+from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
 from vibqa.weather_sync import apply_weather_pin_shifts
 
 GITHUB_REPO = "new-coke/viblivion"
@@ -252,6 +254,124 @@ def _fmt_sec_floor(sec: float) -> float:
     int_digits = len(str(int(sec)))
     q = 10 ** max(0, min(4, 6 - int_digits))
     return float(f"{math.floor(sec * q + 1e-6) / q:.6g}")
+
+
+# H-87: viblivion reads INI string settings with a 0x100-byte buffer (XINISetting.cpp, vanilla
+# `GetPrivateProfileString(..., acValue, 0x100, ...)`), so it keeps at most 255 characters of
+# `sHarnessShots`. Every shot past the cut was silently lost, and a cut token (e.g. "51.3166" -> "5")
+# fired a bogus shot at the wrong time.
+HARNESS_INI_STRING_CAP = 255
+# A compacted shot time stays at least this fraction of a frame above the previous frame boundary.
+SHOT_COMPACT_MARGIN_FRAMES = Fraction(1, 4)
+
+
+class HarnessShotsEncoding(NamedTuple):
+    """`sHarnessShots` as written to the INI, and the file name each shot is saved under."""
+
+    text: str
+    names: list[str]  # HarnessShot_<%g>.png per shot, in order (dropped shots included)
+    raw_len: int  # length of the plain `%.6g` join
+    compacted: bool
+    dropped: int  # shots cut because even the encoded string is longer than the cap
+
+
+def _shot_fire_frame(token: str, fps: int) -> int:
+    """Harness-clock frame on which a shot time fires on the shim's virtual clock.
+
+    FpsUnlock::HarnessTick takes shot i when `fsince >= atof(token_i)`, where `fsince` is
+    (QPC(now) - QPC(mark)) / QPF and the shim returns QPC(frame) = base + floor(frame * QPF / fps).
+    So `fsince` at harness frame k is k / fps (within 1 QPC tick), and a time t fires on the
+    first frame k with k / fps >= t: k = ceil(t * fps).
+    """
+    return math.ceil(Fraction(token) * fps)
+
+
+def _compact_shot_token(token: str, fps: int) -> str:
+    """Shortest decimal that fires on the same virtual frame as `token` (see `_shot_fire_frame`).
+
+    The result c satisfies (k - 1 + margin) / fps <= c <= t, where t = float(token) and k is its
+    firing frame: c <= t means it is reached no later than t, and c stays a quarter frame above
+    frame k - 1, so it cannot fire a frame early. Among the shortest candidates the largest
+    (closest to t) is chosen. A time already in the bottom quarter of its frame is kept as is.
+    """
+    t = Fraction(token)
+    if t <= 0:
+        return token
+    k = _shot_fire_frame(token, fps)
+    lo = (Fraction(k - 1) + SHOT_COMPACT_MARGIN_FRAMES) / fps
+    if t < lo:
+        return token
+    for digits in range(0, 7):
+        scale = 10**digits
+        cand = Fraction(math.floor(t * scale), scale)
+        if cand >= lo:
+            out = f"{float(cand):.6g}"
+            # The game names the file with %g (6 significant digits): the token must round-trip.
+            if Fraction(out) == cand and len(out) <= len(token):
+                return out
+            break
+    return token
+
+
+def encode_harness_shots(
+    shot_secs: list[float],
+    *,
+    fps: int | None,
+    cap: int = HARNESS_INI_STRING_CAP,
+) -> HarnessShotsEncoding:
+    """Encode shot times for `sHarnessShots` so the game reads every one of them (H-87).
+
+    - If the plain `%.6g` join fits in `cap` characters, it is used unchanged.
+    - Otherwise, when `fps` is given (shim mode: a virtual fps-Hz clock), each time is replaced by
+      the shortest decimal that fires on the same frame (`_compact_shot_token`).
+    - If the string is still too long, only whole tokens are written (never a cut one), and the
+      count of shots left out is returned as `dropped`.
+    """
+    plain = [f"{s:.6g}" for s in shot_secs]
+    raw_len = len(",".join(plain))
+    tokens = plain
+    compacted = False
+    if raw_len > cap and fps:
+        tokens = [_compact_shot_token(tok, int(fps)) for tok in plain]
+        compacted = tokens != plain
+    kept = len(tokens)
+    while kept and len(",".join(tokens[:kept])) > cap:
+        kept -= 1
+    names = [f"HarnessShot_{tok}.png" for tok in tokens]
+    return HarnessShotsEncoding(
+        text=",".join(tokens[:kept]),
+        names=names,
+        raw_len=raw_len,
+        compacted=compacted,
+        dropped=len(tokens) - kept,
+    )
+
+
+def harness_shots_message(report: dict[str, Any]) -> str:
+    """One-line note on how sHarnessShots met the INI cap ("" when the plain list fits)."""
+    if not report or int(report.get("raw_len") or 0) <= int(report.get("ini_cap") or 0):
+        return ""
+    msg = (
+        f"{report['shots']} shot times need {report['raw_len']} chars, over the game's "
+        f"{report['ini_cap']}-char INI cap (H-87); "
+    )
+    ini_how = (
+        f"INI value re-encoded to {report['encoded_len']} chars on the same frames"
+        if report.get("compacted")
+        else f"INI value {report['encoded_len']} chars (not re-encoded: no virtual clock)"
+    )
+    if report.get("shim_full_list"):
+        msg += f"full list ({len(report['shim_full_list'])} chars) passed to the shim; {ini_how}"
+        if report.get("ini_dropped"):
+            msg += f" as the fallback, which holds {report['shots'] - report['ini_dropped']} shots"
+        return msg
+    msg += ini_how
+    if report.get("shots_dropped_ini_cap"):
+        msg += (
+            f"; WARNING: {report['shots_dropped_ini_cap']} trailing shot(s) still do not fit "
+            f"and will not be taken (frames {report['dropped_frames']})"
+        )
+    return msg
 
 
 VALID_HARNESS_MODES = ("tier0", "shim")
@@ -782,8 +902,16 @@ def build_tier0_harness_overrides(
     shim_fps: int = 60,
     emit_shim_face: bool = False,
     load_pause: bool = False,
+    shots_report: dict[str, Any] | None = None,
+    shim_full_shots: bool = False,
 ) -> tuple[list[tuple[str, str, str]], dict[str, int]]:
-    """Map scenario shot_frames/exit_frame + optional Retail state into viblivion harness INI keys."""
+    """Map scenario shot_frames/exit_frame + optional Retail state into viblivion harness INI keys.
+
+    `shots_report`, if given, is filled with how `sHarnessShots` was encoded against the game's
+    255-character INI cap (H-87), including `shots_dropped_ini_cap`. `shim_full_shots` (shim
+    mode, sHarnessShots PDB RVA known) puts the full list in `shots_report["shim_full_list"]`
+    for the shim (VIBQA_HARNESS_SHOTS) when the INI value cannot hold it.
+    """
     if harness_mode not in VALID_HARNESS_MODES:
         raise ValueError(f"Unsupported harness_mode: {harness_mode!r}")
     is_shim = harness_mode == "shim"
@@ -828,7 +956,6 @@ def build_tier0_harness_overrides(
 
     shot_secs: list[float] = []
     shot_frame_times: list[tuple[int, float]] = []
-    shot_map: dict[str, int] = {}
     prev_sec = 0.0
     for fr in raw_shots:
         if exact_timing:
@@ -843,11 +970,42 @@ def build_tier0_harness_overrides(
         prev_sec = sec
         shot_secs.append(sec)
         shot_frame_times.append((fr, sec))
-        shot_map[f"HarnessShot_{sec:.6g}.png"] = fr
+    shot_frames_out = [fr for fr, _ in shot_frame_times]
 
     if not shot_secs:
         shot_secs = [1.0]
-        shot_map["HarnessShot_1.png"] = anchor + 60
+        shot_frames_out = [anchor + 60]
+
+    # H-87: the game keeps only 255 characters of sHarnessShots. A string that fits is written
+    # unchanged; a longer one is re-encoded (shim: same frames, shorter decimals) and never cut
+    # mid-token. The shot times used below (commands, quit) stay the unencoded ones.
+    # With `shim_full_shots` the shim also gets the full plain list (VIBQA_HARNESS_SHOTS) and points
+    # the setting at it, so every shot keeps its usual time and file name; the INI value is the
+    # fallback for a shim that cannot.
+    shots_enc = encode_harness_shots(shot_secs, fps=int(shim_fps) if is_shim else None)
+    plain_tokens = [f"{s:.6g}" for s in shot_secs]
+    use_full = bool(is_shim and shim_full_shots and shots_enc.raw_len > HARNESS_INI_STRING_CAP)
+    shot_names = [f"HarnessShot_{tok}.png" for tok in plain_tokens] if use_full else shots_enc.names
+    shot_map: dict[str, int] = dict(zip(shot_names, shot_frames_out, strict=True))
+    if shots_report is not None:
+        dropped_frames = (
+            shot_frames_out[len(shot_secs) - shots_enc.dropped :] if shots_enc.dropped else []
+        )
+        shots_report.update(
+            {
+                "ini_cap": HARNESS_INI_STRING_CAP,
+                "shots": len(shot_secs),
+                "raw_len": shots_enc.raw_len,
+                "encoded_len": len(shots_enc.text),
+                "compacted": shots_enc.compacted,
+                # Shots the INI value alone cannot carry; the shim's full list covers them.
+                "ini_dropped": shots_enc.dropped,
+                "ini_dropped_frames": dropped_frames,
+                "shim_full_list": ",".join(plain_tokens) if use_full else "",
+                "shots_dropped_ini_cap": 0 if use_full else shots_enc.dropped,
+                "dropped_frames": [] if use_full else dropped_frames,
+            }
+        )
 
     def _apply_pause_guard(src_fr: int, t_val: float) -> float:
         for sh_fr, sh_sec in shot_frame_times:
@@ -952,7 +1110,7 @@ def build_tier0_harness_overrides(
         ("General", "bHarnessConsoleLog", "1"),
         ("General", "bHarnessGodMode", "0"),
         ("General", "fHarnessGameHour", "-1"),
-        ("General", "sHarnessShots", ",".join(f"{s:.6g}" for s in shot_secs)),
+        ("General", "sHarnessShots", shots_enc.text),
         ("Display", "iMaxFPS", "0" if is_shim else str(int(parity_fps))),
     ]
     if sorted_cmds:
@@ -1132,6 +1290,8 @@ _PDB_SYMBOL_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("get_form", ("TESForm::GetFormByNumericID",)),
     # H-23: the shim serves load-paused time to clock reads made from inside this function.
     ("harness_tick", ("FpsUnlock::HarnessTick",)),
+    # H-87: the sHarnessShots setting; the shim points it at the full list past the INI cap.
+    ("harness_shots", ("sHarnessShots",)),
     # H-69: start routines of the worker threads the shim's VIBQA_THREAD_MODE=sched schedules.
     ("thread_proc_bstask", ("BSTaskThreadProc",)),  # IOManager x2 + BackgroundCloneThread
     ("thread_proc_bsthread", ("cThreadProc",)),  # BSThread (background loader)
@@ -1295,6 +1455,18 @@ def shim_log_thread_sched_free_run(shim_log: Path) -> bool | None:
     return "thread_sched: free_run" in txt
 
 
+def shim_log_harness_shots_applied(shim_log: Path) -> bool:
+    """True when the shim pointed sHarnessShots at the full list (H-87)."""
+    try:
+        txt = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return (
+        re.search(r"harness_shots: f=-?\d+ replaced the \d+-char INI value with the \d+-char full list", txt)
+        is not None
+    )
+
+
 def run_viblivion_scenario(
     cfg: AppConfig,
     db: Database,
@@ -1328,7 +1500,7 @@ def run_viblivion_scenario(
     threads (allowlisted by start routine, `_THREAD_SCHED_PROC_KEYS`) run one at a time, at
     each present and whenever the main thread would block, like the Retail stand-in.
     """
-    scenario = db.get_scenario(scenario_name)
+    scenario = get_current_scenario(db, cfg.scenarios_dir, scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
 
@@ -1488,6 +1660,7 @@ def run_viblivion_scenario(
                 f"not resolved next to {exe_src}",
                 flush=True,
             )
+        shots_encoding: dict[str, Any] = {}
         overrides, shot_map = build_tier0_harness_overrides(
             scenario_eff,
             retail_state_samples=retail_samples,
@@ -1500,7 +1673,12 @@ def run_viblivion_scenario(
             shim_fps=shim_fps_i,
             emit_shim_face=use_shim_face,
             load_pause=use_load_pause,
+            shots_report=shots_encoding,
+            shim_full_shots=bool(is_shim and "harness_shots" in pdb_rvas),
         )
+        shots_msg = harness_shots_message(shots_encoding)
+        if shots_msg:
+            print(f"[harness_shots] {scenario_name}: {shots_msg}", flush=True)
         if mode_norm == "shim":
             # H-74: Retail presents on the game thread; with viblivion's command-stream worker the
             # shot shows an older queued frame (1-2 behind) and shim_state is sampled mid-update.
@@ -1532,6 +1710,7 @@ def run_viblivion_scenario(
             "VIBQA_STATE_LOG",
             "VIBQA_PDB_RVAS",
             "VIBQA_THREAD_",
+            "VIBQA_HARNESS_SHOTS",
             "TES4_GUARD_HEAP",
             "TES4_ALLOW_MULTI",
         )
@@ -1590,11 +1769,16 @@ def run_viblivion_scenario(
                 env["VIBQA_LOAD_PAUSE_CAP"] = str(LOAD_PAUSE_CAP_FRAMES)
             if use_thread_sched:
                 env["VIBQA_THREAD_MODE"] = "sched"
+            full_shots = str(shots_encoding.get("shim_full_list") or "")
             if pdb_rvas:
+                # H-87: the sHarnessShots RVA goes to the shim only with a full list to apply.
+                env_rvas = {k: v for k, v in pdb_rvas.items() if full_shots or k != "harness_shots"}
                 env["VIBQA_PDB_RVAS"] = pdb_rvas_env_value(
-                    pdb_rvas, include_thread_procs=use_thread_sched
+                    env_rvas, include_thread_procs=use_thread_sched
                 )
                 env["VIBQA_STATE_LOG"] = str(sandbox_dir / "shim_state.jsonl")
+            if full_shots:
+                env["VIBQA_HARNESS_SHOTS"] = full_shots
             if force_high_va:
                 env["VIBQA_FORCE_HIGH_VA"] = "1"
 
@@ -1811,6 +1995,21 @@ def run_viblivion_scenario(
         stopped_early = bool(early_note)
         if stopped_early:
             diag_note = early_note
+        if shots_encoding.get("shim_full_list"):
+            applied = shim_log_harness_shots_applied(sandbox_dir / "shim.log")
+            shots_encoding["shim_full_list_applied"] = applied
+            if not applied:
+                # The game ran on the INI value alone: its tail shots were not requested.
+                shots_encoding["shots_dropped_ini_cap"] = int(shots_encoding.get("ini_dropped") or 0)
+                shots_encoding["dropped_frames"] = list(shots_encoding.get("ini_dropped_frames") or [])
+        dropped_ini = int(shots_encoding.get("shots_dropped_ini_cap") or 0)
+        if dropped_ini:
+            cap_note = (
+                f"H-87: {dropped_ini}/{expected_shots} shot(s) not requested: sHarnessShots "
+                f"needs {shots_encoding.get('raw_len')} chars, over the game's "
+                f"{HARNESS_INI_STRING_CAP}-char INI cap (frames {shots_encoding.get('dropped_frames')})"
+            )
+            diag_note = f"{diag_note}; {cap_note}" if diag_note else cap_note
 
         parity_fps_i = int(effective_parity_fps)
         parity_profile = (
@@ -1834,6 +2033,9 @@ def run_viblivion_scenario(
             "clean_quit": clean_quit,
             "shots_captured": len(captured_pairs),
             "shots_expected": expected_shots,
+            # H-87: shots the game cannot read (sHarnessShots past its 255-char INI cap).
+            "shots_dropped_ini_cap": int(shots_encoding.get("shots_dropped_ini_cap") or 0),
+            "harness_shots_encoding": shots_encoding,
             "saves_captured": len(saves_captured),
             "save_checkpoints": saves_captured,
             "harness_mode": mode_norm,

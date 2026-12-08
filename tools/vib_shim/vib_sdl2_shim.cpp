@@ -23,6 +23,8 @@
 //                                 The thread start routines to schedule come from VIBQA_PDB_RVAS keys "thread_proc_*".
 //   VIBQA_THREAD_ROUNDS=<n>       Baton rounds per present in sched mode (default 1, like OBLIVION_THREAD_ROUNDS)
 //   VIBQA_THREAD_PROBE_MS=<n>     Main-thread real wait before a hand-off on an unsatisfied wait (default 2, 0..50)
+//   VIBQA_HARNESS_SHOTS=<list>    H-87: the full sHarnessShots list when it is longer than the game's 255-char INI
+//                                 cap; needs VIBQA_PDB_RVAS key "harness_shots" (the sHarnessShots setting)
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -283,6 +285,13 @@ static uint64_t  g_rvaHarnessTick = 0;
 static uint64_t  g_harnessTickSize = 0;
 static uintptr_t g_harnessTickLo = 0;
 static uintptr_t g_harnessTickHi = 0;
+// H-87: the game reads INI string settings with a 0x100-byte buffer (XINISetting.cpp), so it keeps
+// only 255 characters of sHarnessShots. With VIBQA_HARNESS_SHOTS (the full list) and the PDB RVA of
+// the sHarnessShots Setting, the shim points its value (Setting::uValue.str, offset 0) at the full
+// list. The game never frees that pointer: the INI string lives in the setting's pKey allocation.
+static uint64_t  g_rvaHarnessShots = 0;
+static char*     g_harnessShotsFull = nullptr;
+static bool      g_harnessShotsOff = false;
 static uint32_t  g_lpPrevCell = 0;
 static bool      g_lpInRun = false;
 static bool      g_lpSawChange = false;
@@ -1744,6 +1753,10 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
         g_harnessTickSize = val;
         return true;
     }
+    if (_stricmp(key, "harness_shots") == 0 || _stricmp(key, "sHarnessShots") == 0) {
+        g_rvaHarnessShots = val;
+        return true;
+    }
     if (_strnicmp(key, "thread_proc_", 12) == 0) {
         // H-69: start routines of the worker threads VIBQA_THREAD_MODE=sched schedules.
         if (g_numSchedProcs >= kMaxSchedProcs || val == 0)
@@ -2225,6 +2238,56 @@ static void InitStateTelemetry() {
     }
 }
 
+// ---- H-87: full sHarnessShots past the 255-char INI cap ----
+static void InitHarnessShots() {
+    DWORD need = GetEnvironmentVariableA("VIBQA_HARNESS_SHOTS", nullptr, 0);
+    if (need <= 1)
+        return;
+    char* buf = (char*)malloc(need);
+    if (!buf)
+        return;
+    DWORD got = GetEnvironmentVariableA("VIBQA_HARNESS_SHOTS", buf, need);
+    if (got == 0 || got >= need) {
+        free(buf);
+        return;
+    }
+    g_harnessShotsFull = buf;
+    ShimLog("harness_shots: full list %lu chars, rva=0x%llX%s", (unsigned long)got,
+            (unsigned long long)g_rvaHarnessShots, g_rvaHarnessShots ? "" : " (no RVA: INI value stays)");
+}
+
+// Called once per present on the main thread (HarnessTick runs on the same thread). Re-points the
+// setting whenever its value is not the full list (the INI read sets it once at startup).
+static void ApplyHarnessShots() {
+    if (!g_harnessShotsFull || !g_rvaHarnessShots || g_harnessShotsOff)
+        return;
+    uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+    if (!IsValidUserPtr(exeBase))
+        return;
+    const char** slot = (const char**)(exeBase + (uintptr_t)g_rvaHarnessShots);   // Setting::uValue.str
+    __try {
+        const char* cur = slot[0];
+        if (cur == g_harnessShotsFull)
+            return;
+        // Setting::pKey follows uValue; "sHarnessShots:General" ('S' once the INI value was read).
+        const char* key = slot[1];
+        if (!IsValidUserPtr((uintptr_t)key) || _stricmp(key, "sHarnessShots:General") != 0) {
+            g_harnessShotsOff = true;
+            ShimLog("harness_shots: f=%lld rva=0x%llX is not the sHarnessShots setting; left unchanged",
+                    (long long)g_frame, (unsigned long long)g_rvaHarnessShots);
+            return;
+        }
+        size_t curLen = IsValidUserPtr((uintptr_t)cur) ? strlen(cur) : 0;
+        slot[0] = g_harnessShotsFull;
+        ShimLog("harness_shots: f=%lld replaced the %zu-char INI value with the %zu-char full list",
+                (long long)g_frame, curLen, strlen(g_harnessShotsFull));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_harnessShotsOff = true;
+        ShimLog("harness_shots: f=%lld access fault at rva=0x%llX; left unchanged",
+                (long long)g_frame, (unsigned long long)g_rvaHarnessShots);
+    }
+}
+
 static void AdvanceInputScript() {
     if (!g_enabled)
         return;
@@ -2440,6 +2503,7 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
             g_presentInSum = g_presentInMax = g_presentPeriodSum = 0;
         }
         g_sawVkPresent = true;
+        ApplyHarnessShots();
         CheckWorldAnchor();
         StepVirtualAudio();
         EmitStateTelemetry();
@@ -3004,6 +3068,7 @@ static void InitShim() {
     }
 
     InitStateTelemetry();
+    InitHarnessShots();
     InstallThreadSched();
     LoadInputScript();
 
