@@ -56,6 +56,7 @@ from vibqa.runners.viblivion_runner import (
     DEFAULT_RETAIL_CLOCK,
     DEFAULT_THREAD_SCHED,
     fetch_viblivion_release,
+    h121_preworld_sync_spec,
     register_viblivion_exe,
     retail_clock_phase,
     run_viblivion_scenario,
@@ -330,6 +331,7 @@ def _find_resumable_comparison(
             retail_clock=retail_clock,
             shim_dll_sha=shim_dll_sha,
             retail_clock_phase=retail_clock_phase(),
+            preworld_sync=_preworld_match_spec(harness_mode, retail_clock),
         ):
             continue
         if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
@@ -346,6 +348,16 @@ def _find_resumable_comparison(
             "verdict_label": row["verdict_label"],
         }
     return None
+
+
+def _preworld_match_spec(harness_mode: str, retail_clock: bool) -> str:
+    """H-121 run-reuse key: the pre-world sync spec this process's runs get ("" when off).
+
+    Mirrors `run_viblivion_scenario`, which applies it only to shim runs on the Retail clock.
+    """
+    if harness_mode != "shim" or not retail_clock:
+        return ""
+    return h121_preworld_sync_spec() or ""
 
 
 def _find_matching_vib_run(
@@ -384,6 +396,7 @@ def _find_matching_vib_run(
         thread_sched=thread_sched,
         retail_clock=retail_clock,
         shim_dll_sha=shim_dll_sha,
+        preworld_sync=_preworld_match_spec(harness_mode, retail_clock),
     )
 
 

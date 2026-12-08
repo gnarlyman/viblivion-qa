@@ -107,6 +107,37 @@ def test_shim_variant_keys_run_reuse() -> None:
     assert not _vib_run_matches_config(custom, harness_mode="shim", load_pause=None)
 
 
+def test_h121_preworld_sync_keys_run_reuse(monkeypatch: pytest.MonkeyPatch) -> None:
+    """H-121: the same DLL runs with and without pre-world sync, so the spec must be part of the key."""
+    from vibqa.cli import _preworld_match_spec
+    from vibqa.runners.viblivion_runner import H121_PREWORLD_ENV, H121_SHIM_SPEC
+
+    base = {"harness_mode": "shim", "shim_dll_custom": True, "shim_dll_sha256": "AB", "retail_clock": True}
+    proto = {**base, "h121_preworld_sync": H121_SHIM_SPEC}
+    off = {**base, "h121_preworld_sync": None}
+    kw = {"harness_mode": "shim", "retail_clock": True, "shim_dll_sha": "ab"}
+    # Default (off) lookups never take a prototype run, with or without the summary field.
+    assert shim_variant_matches(base, **kw)
+    assert shim_variant_matches(off, **kw)
+    assert not shim_variant_matches(proto, **kw)
+    # Prototype lookups take only prototype runs with the same spec.
+    assert shim_variant_matches(proto, **kw, preworld_sync=H121_SHIM_SPEC)
+    assert not shim_variant_matches(off, **kw, preworld_sync=H121_SHIM_SPEC)
+    assert not shim_variant_matches(proto, **kw, preworld_sync="631,638,2,99")
+    assert shim_variant_matches(proto, **kw, preworld_sync=None)  # "any run" lookups
+    # find_matching_vib_run's matcher and the CLI key follow the runner's env switch.
+    assert not _vib_run_matches_config(
+        proto, harness_mode="shim", load_pause=None, retail_clock=True, shim_dll_sha="ab"
+    )
+    monkeypatch.delenv(H121_PREWORLD_ENV, raising=False)
+    monkeypatch.delenv("VIBQA_H121_FT_OFFSET", raising=False)
+    assert _preworld_match_spec("shim", True) == ""
+    monkeypatch.setenv(H121_PREWORLD_ENV, "1")
+    assert _preworld_match_spec("shim", True) == H121_SHIM_SPEC
+    assert _preworld_match_spec("shim", False) == ""  # the runner applies it only on the Retail clock
+    assert _preworld_match_spec("tier0", True) == ""
+
+
 def test_shim_log_reports_retail_clock(tmp_path: Path) -> None:
     log = tmp_path / "shim.log"
     assert shim_log_retail_clock_enabled(log) is None

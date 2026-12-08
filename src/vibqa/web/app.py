@@ -574,6 +574,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     shim_dll_sha=(
                         str(rb_sum.get("shim_dll_sha256") or "") if rb_sum.get("shim_dll_custom") else ""
                     ),
+                    preworld_sync=str(rb_sum.get("h121_preworld_sync") or ""),
                 )
                 if run_a is None:
                     run_a = find_matching_vib_run(

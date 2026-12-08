@@ -1385,7 +1385,9 @@ H121_SHIM_SPEC = "631,638,2,100"
 def h121_preworld_sync_spec() -> str | None:
     """H-121 prototype: the shim's VIBQA_PREWORLD_SYNC value when VIBQA_H121_PREWORLD=1, else None."""
     if os.environ.get(H121_PREWORLD_ENV, "").strip() == "1":
-        return H121_SHIM_SPEC
+        ft = os.environ.get("VIBQA_H121_FT_OFFSET", "").strip()
+        # The shim reads only the first four numbers; the suffix keys run reuse on the FILETIME experiment.
+        return f"{H121_SHIM_SPEC},ft{int(ft)}" if ft else H121_SHIM_SPEC
     return None
 
 
@@ -1927,6 +1929,10 @@ def run_viblivion_scenario(
             env["VIBQA_FILETIME_WORLD_FRAME"] = str(int(retail_world_frame))
             ft_shift = H121_PREWORLD_SHIFT_FRAMES if preworld_sync else 0
             env["VIBQA_FILETIME_FRAME_OFFSET"] = str(max(0, int(retail_world_frame) - 113 - ft_shift))
+            ft_override = os.environ.get("VIBQA_H121_FT_OFFSET", "").strip()
+            if preworld_sync and ft_override:
+                # H-121 experiment: pre-world FILETIME offset (sets the srand(time(0)) seed at game frame 1).
+                env["VIBQA_FILETIME_FRAME_OFFSET"] = str(int(ft_override))
             env["VIBQA_INPUT_SCRIPT"] = str(shim_script_path)
             env["VIBQA_EXIT_FRAME"] = str(safety_exit_frames)
             env["VIBQA_SHIM_LOG"] = str(sandbox_dir / "shim.log")
