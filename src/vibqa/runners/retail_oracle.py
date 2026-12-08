@@ -15,6 +15,7 @@ from typing import Any
 from vibqa.compare.image_diff import build_archive_sheet
 from vibqa.compare.state_diff import parse_retail_input_log, parse_retail_state_log
 from vibqa.config import AppConfig
+from vibqa.console_errors import console_error_fields
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
@@ -805,6 +806,8 @@ def run_retail_capture(
             "host_changed": host_changed,
             "diagnostic": diag_note,
         }
+        # H-136: failed console references (Retail's stand-ins write no console log yet: not scanned).
+        summary.update(console_error_fields(golden_dir))
         (golden_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
         db.finish_run(

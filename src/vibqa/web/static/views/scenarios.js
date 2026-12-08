@@ -6,6 +6,7 @@ import {
   bindRunSettings,
   briefLock,
   cmpHref,
+  cmpRefErrorBadge,
   emptyState,
   enginePair,
   enqueueJob,
@@ -99,7 +100,7 @@ function scenarioRowHtml(sc) {
 
   const result = lc
     ? `<div class="sc-result">
-         <div class="sc-result-top">${pctSpan(lc.headline_pct, { cls: "pct-lg" })} ${verdictBadge(lc)} ${profileTags(lc)}</div>
+         <div class="sc-result-top">${pctSpan(lc.headline_pct, { cls: "pct-lg" })} ${verdictBadge(lc)} ${profileTags(lc)} ${cmpRefErrorBadge(lc)}</div>
          ${trackNumbers(lc, { compact: true })}
          <div class="muted small" title="${esc(fmtTime(lc.compared_at))}">${esc(fmtRelative(lc.compared_at))} · ${esc(
            lc.viblivion_run?.build_label || "viblivion"
@@ -279,7 +280,7 @@ async function loadScenarioDetail(root, name) {
                <tr class="is-clickable" data-href="${cmpHref(c.retail_run_id, c.viblivion_run_id)}">
                  <td>${enginePair(c.retail_run_id, c.viblivion_run_id, c.viblivion_run?.build_label || "")}${
                    c.is_latest_for_scenario ? ` ${tag("latest", { tone: "info" })}` : ""
-                 }</td>
+                 } ${cmpRefErrorBadge(c)}</td>
                  <td class="num">${pctSpan(c.headline_pct)}</td>
                  <td class="num">${pctSpan(c.visual_pct)}</td>
                  <td class="num">${pctSpan(c.state_memory_pct)}</td>

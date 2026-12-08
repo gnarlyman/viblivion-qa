@@ -2256,6 +2256,9 @@ def run_viblivion_scenario(
             "stopped_early": stopped_early,
             "crash_dump": crash_dump,
         }
+        from vibqa.console_errors import console_error_fields  # H-136: failed console references
+
+        summary.update(console_error_fields(art_out_dir))
         (art_out_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
         db.finish_run(

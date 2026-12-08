@@ -2052,6 +2052,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Worker processes to keep for the job queue; each runs one job at a time (0..16, default: 1)",
     )
 
+    sce = sub.add_parser(
+        "scan-console-errors",
+        help="H-136: scan finished runs' console logs for failed references (Invalid reference, ...)",
+    )
+    sce.add_argument("--scenario", default=None, help="Only this scenario")
+    sce.add_argument(
+        "--backfill",
+        action="store_true",
+        help="Store the scan in each finished run's summary so the WebUI shows its badge",
+    )
+    sce.add_argument("--json-out", type=Path, default=None, help="Write the full scan as JSON")
+
     wrk = sub.add_parser("worker", help="Run the background job worker")
     wrk.add_argument("--once", action="store_true", help="Process at most one queued job and exit")
     wrk.add_argument("--poll-interval", type=float, default=1.0)
@@ -2495,6 +2507,33 @@ def main(argv: list[str] | None = None) -> int:
                     f"fps={fail.get('fps')}: {fail.get('error') or fail.get('status')}"
                 )
         return 0 if batch.get("ok") else 1
+
+    if args.cmd == "scan-console-errors":
+        from vibqa.console_errors import ref_error_warning, scan_runs
+
+        db = Database(cfg.db_path)
+        db.init_schema()
+        runs = db.list_runs(scenario_name=args.scenario, limit=1_000_000)
+        res = scan_runs(runs)
+        stored = 0
+        if args.backfill:
+            for r in runs:
+                scan = r.get("_console_scan")
+                if scan is None:
+                    continue
+                fields = {"console_errors": scan, "ref_error_warning": ref_error_warning(scan)}
+                stored += int(db.merge_run_summary(int(r["id"]), fields))
+        res["backfilled"] = stored
+        if args.json_out:
+            args.json_out.write_text(json.dumps(res, indent=2), encoding="utf-8")
+        for a in res["per_scenario_engine"]:
+            if a["affected"]:
+                print(
+                    f"{a['scenario']:<44} {a['engine']:<9} {a['affected']:>3}/{a['scanned']:<3} "
+                    f"runs {a['run_ids'][-8:]}"
+                )
+        print(f"{len(res['affected_runs'])} affected run(s); backfilled {stored}")
+        return 0
 
     if args.cmd == "serve":
         db = _sync_db(cfg)

@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from vibqa.console_errors import ref_error_count
 from vibqa.procinfo import ProcState, own_process_identity, probe_process
 from vibqa.sandbox import is_retail_oracle_stale
 
@@ -782,6 +783,34 @@ class Database:
                     ),
                 )
                 conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def merge_run_summary(self, run_id: int, fields: dict[str, Any]) -> bool:
+        """Add keys to a finished run's summary (H-136 backfill); never touches a running run."""
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT summary_json FROM runs WHERE id = ? AND status != 'running'", (run_id,)
+                ).fetchone()
+                if row is None:
+                    conn.execute("ROLLBACK")
+                    return False
+                try:
+                    summary = json.loads(row["summary_json"] or "{}")
+                except ValueError:
+                    summary = {}
+                if not isinstance(summary, dict):
+                    summary = {}
+                summary.update(fields)
+                conn.execute(
+                    "UPDATE runs SET summary_json = ? WHERE id = ? AND status != 'running'",
+                    (json.dumps(summary), run_id),
+                )
+                conn.execute("COMMIT")
+                return True
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
@@ -2299,6 +2328,11 @@ class Database:
                 "status_counts": status_counts,
                 "thumb_sha": thumb,
                 "retail_oracle_stale": r_stale,
+                # H-136: failed console references per side (None: that run was not scanned).
+                "ref_errors": {
+                    "retail": ref_error_count(base.get("summary")),
+                    "viblivion": ref_error_count(cand.get("summary")),
+                },
                 "retail_run": {
                     "id": base_id,
                     "status": base["status"],

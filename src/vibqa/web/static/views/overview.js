@@ -3,6 +3,7 @@ import {
   apiGet,
   badge,
   cmpHref,
+  cmpRefErrorBadge,
   deltaSpan,
   emptyState,
   esc,
@@ -166,6 +167,7 @@ function tileHtml(r) {
           <span class="status-dot ${statusDotClass(c)}"></span>
           <strong class="mono">${esc(r.name)}</strong>
           ${r.change !== null ? deltaSpan(c.headline_pct, r.prev.headline_pct) : ""}
+          ${c ? cmpRefErrorBadge(c) : ""}
         </div>
         ${
           c
