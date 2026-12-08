@@ -48,6 +48,7 @@ from vibqa.runners.retail_oracle import retail_inputs_current, run_retail_captur
 from vibqa.runners.viblivion_builder import build_viblivion_pr_stack, fetch_open_pr_numbers
 from vibqa.runners.viblivion_runner import (
     DEFAULT_LOAD_PAUSE,
+    DEFAULT_THREAD_SCHED,
     fetch_viblivion_release,
     register_viblivion_exe,
     run_viblivion_scenario,
@@ -267,6 +268,7 @@ def _find_resumable_comparison(
     load_pause: bool = DEFAULT_LOAD_PAUSE,
     guard_heap: int = 0,
     gpu_profile: str = "default",
+    thread_sched: bool = DEFAULT_THREAD_SCHED,
 ) -> dict[str, object] | None:
     if refresh_retail:
         return None
@@ -308,6 +310,8 @@ def _find_resumable_comparison(
             continue
         if int(cs.get("guard_heap") or 0) != int(guard_heap):
             continue
+        if bool(cs.get("thread_sched", False)) != bool(thread_sched and harness_mode == "shim"):
+            continue
         if str(cs.get("gpu_profile") or "default").lower() != str(gpu_profile or "default").lower():
             continue
         if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
@@ -341,6 +345,7 @@ def _find_matching_vib_run(
     guard_heap: int = 0,
     gpu_profile: str = "default",
     include_failed: bool = False,
+    thread_sched: bool = DEFAULT_THREAD_SCHED,
 ) -> dict[str, object] | None:
     return find_matching_vib_run(
         db,
@@ -356,6 +361,7 @@ def _find_matching_vib_run(
         guard_heap=guard_heap,
         gpu_profile=gpu_profile,
         include_failed=include_failed,
+        thread_sched=thread_sched,
     )
 
 
@@ -449,6 +455,7 @@ def _compare_builds_impl(
     allow_weather_sync_mismatch = bool(getattr(args, "allow_weather_sync_mismatch", False))
     force_high_va = bool(args.high_va)
     load_pause = bool(getattr(args, "load_pause", False))
+    thread_sched = bool(getattr(args, "thread_sched", False))
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
     parallel = max(
@@ -494,6 +501,7 @@ def _compare_builds_impl(
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 include_failed=bool(args.no_run),
+                thread_sched=thread_sched,
             )
             rb = _find_matching_vib_run(
                 db,
@@ -509,6 +517,7 @@ def _compare_builds_impl(
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 include_failed=bool(args.no_run),
+                thread_sched=thread_sched,
             )
         runs_a[sc_name] = ra
         runs_b[sc_name] = rb
@@ -551,6 +560,7 @@ def _compare_builds_impl(
         "weather_sync": weather_sync,
         "force_high_va": bool(force_high_va and mode_norm == "shim"),
         "load_pause": bool(load_pause and mode_norm == "shim"),
+        "thread_sched": bool(thread_sched and mode_norm == "shim"),
         "guard_heap": guard_heap,
         "gpu_profile": gpu_profile,
         "ini_overrides": ini_ov_dict,
@@ -616,6 +626,7 @@ def _compare_builds_impl(
                     allow_weather_sync_mismatch=allow_weather_sync_mismatch,
                     force_high_va=force_high_va,
                     load_pause=load_pause,
+                    thread_sched=thread_sched,
                     guard_heap=guard_heap,
                     gpu_profile=gpu_profile,
                 )
@@ -635,6 +646,7 @@ def _compare_builds_impl(
                     guard_heap=guard_heap,
                     gpu_profile=gpu_profile,
                     include_failed=True,
+                    thread_sched=thread_sched,
                 )
                 if failed_db is not None and failed_db.get("status") != "ok":
                     return sc_name, side, failed_db
@@ -959,6 +971,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     weather_sync = bool(args.weather_sync)
     force_high_va = bool(args.high_va)
     load_pause = bool(getattr(args, "load_pause", False))
+    thread_sched = bool(getattr(args, "thread_sched", False))
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
     expected_fp = compute_retail_oracle_fingerprint(
@@ -1014,6 +1027,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 load_pause=load_pause,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
+                thread_sched=thread_sched,
             )
             if resumed is not None:
                 results[sc_name] = {"scenario": sc_name, "status": "resumed", **resumed}
@@ -1056,6 +1070,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         "gpu_profile": gpu_profile,
         "weather_sync": weather_sync,
         "load_pause": bool(load_pause and mode_norm == "shim"),
+        "thread_sched": bool(thread_sched and mode_norm == "shim"),
         "total_scenarios": len(scenarios),
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "results": results,
@@ -1087,6 +1102,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             "harness_mode": mode_norm,
             "weather_sync": weather_sync,
             "load_pause": bool(load_pause and mode_norm == "shim"),
+            "thread_sched": bool(thread_sched and mode_norm == "shim"),
             "parallel_retail": parallel_retail,
             "parallel_viblivion": parallel_viblivion,
             "parallel_compare": parallel_compare,
@@ -1170,6 +1186,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 allow_weather_sync_mismatch=bool(getattr(args, "allow_weather_sync_mismatch", False)),
                 force_high_va=force_high_va,
                 load_pause=load_pause,
+                thread_sched=thread_sched,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 retail_run_id=base_id,
@@ -1568,6 +1585,15 @@ def main(argv: list[str] | None = None) -> int:
         help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
     )
     rv.add_argument(
+        "--thread-sched",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_THREAD_SCHED,
+        help=(
+            "--shim: run the game's worker threads one at a time, at each present and when the main "
+            "thread would block, like the Retail stand-in (H-69, VIBQA_THREAD_MODE=sched; default off)"
+        ),
+    )
+    rv.add_argument(
         "--guard-heap",
         type=int,
         choices=(0, 1, 2),
@@ -1625,6 +1651,15 @@ def main(argv: list[str] | None = None) -> int:
         action=argparse.BooleanOptionalAction,
         default=DEFAULT_LOAD_PAUSE,
         help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
+    )
+    rab.add_argument(
+        "--thread-sched",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_THREAD_SCHED,
+        help=(
+            "--shim: run the game's worker threads one at a time, at each present and when the main "
+            "thread would block, like the Retail stand-in (H-69, VIBQA_THREAD_MODE=sched; default off)"
+        ),
     )
     rab.add_argument(
         "--guard-heap",
@@ -1737,6 +1772,15 @@ def main(argv: list[str] | None = None) -> int:
         help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
     )
     swp.add_argument(
+        "--thread-sched",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_THREAD_SCHED,
+        help=(
+            "--shim: run the game's worker threads one at a time, at each present and when the main "
+            "thread would block, like the Retail stand-in (H-69, VIBQA_THREAD_MODE=sched; default off)"
+        ),
+    )
+    swp.add_argument(
         "--guard-heap",
         type=int,
         choices=(0, 1, 2),
@@ -1805,6 +1849,15 @@ def main(argv: list[str] | None = None) -> int:
         action=argparse.BooleanOptionalAction,
         default=DEFAULT_LOAD_PAUSE,
         help="--shim: pause scripted input + harness timing during loads Retail also had (H-23; default on)",
+    )
+    cb.add_argument(
+        "--thread-sched",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_THREAD_SCHED,
+        help=(
+            "--shim: run the game's worker threads one at a time, at each present and when the main "
+            "thread would block, like the Retail stand-in (H-69, VIBQA_THREAD_MODE=sched; default off)"
+        ),
     )
     cb.add_argument(
         "--guard-heap",
@@ -2095,6 +2148,7 @@ def main(argv: list[str] | None = None) -> int:
                 allow_weather_sync_mismatch=bool(args.allow_weather_sync_mismatch),
                 force_high_va=bool(args.high_va),
                 load_pause=bool(getattr(args, "load_pause", False)),
+                thread_sched=bool(getattr(args, "thread_sched", False)),
                 guard_heap=int(args.guard_heap),
                 gpu_profile=str(args.gpu_profile or "default"),
                 keep_sandbox=args.keep_sandbox,
@@ -2165,6 +2219,7 @@ def main(argv: list[str] | None = None) -> int:
                 allow_weather_sync_mismatch=bool(args.allow_weather_sync_mismatch),
                 force_high_va=force_high_va,
                 load_pause=load_pause,
+                thread_sched=bool(getattr(args, "thread_sched", False)),
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 retail_run_id=int(retail_run["id"]),
