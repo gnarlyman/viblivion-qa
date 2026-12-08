@@ -393,7 +393,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "4c3314986ca5c2095888f8bfe3ba221e7c8e0bf3370b29a17ebc5571c7ae038c"
+      "source_sha256": "94deb0cfcc1915151ca709c7cc24aae162548e7f1b8bf5c45343dcdd3915c367"
     },
     {
       "name": "s_display_widescreen_msaa_bloom_matrix",
@@ -527,7 +527,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "7ac7934a4c886bb089f08a3fc06fbf398a68446f73b7b571e06d30b04d623363"
+      "source_sha256": "14e561c7af2598f7c5b1acf5be4542da12c02033c7591203303e18be23f9ba85"
     },
     {
       "name": "s_exotic_creatures_weapons",
@@ -1262,20 +1262,20 @@
       "subsystem": "Physics & Traps",
       "intent": "Regression test for new-coke/viblivion PR #34 (NiCollisionTraversals triangle pick hit-distance scaling without extra * kWorld.m_fScale): first-person (R 0x13) in god mode with pinned Clear weather and noon GameHour, coc WarehouseAI, spawn overlapping scaled Chest (000086C1 -> FF0008FD, SetScale 2.0, Iron Dagger 00019171) in front of Test Sack (0002903D -> FF0008FE, SetScale 0.6, Iron Cuirass 0001C6D1) along +Y eye ray to verify ViewCaster/PickDistance selects the front Chest and transfers Iron Dagger instead of the back Test Sack; then open PersuasionMenu on TestDenyiir (000281b2) and exercise Rotate + 4-wedge clicks + Done + Goodbye via InterfaceManager::PickMenus back to mode=1 with GetDisposition probe.",
       "status": "confirmed",
-      "exit_frame": 5440,
+      "exit_frame": 5590,
       "shot_frames": [
         780,
         3608,
         3672,
-        4638,
-        4998,
-        5175,
-        5380
+        4788,
+        5148,
+        5325,
+        5530
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "80c32582e65776bc8c6557bd291c6963ba8f05c61aa4de7079dab21f23714966"
+      "source_sha256": "2ecd7906f509cf546823240044fdc47d27aef07c99455e4965f2cdd8a5c7d74f"
     },
     {
       "name": "s_unlocked_fps_240hz_simulation_parity",
@@ -1363,27 +1363,27 @@
       "subsystem": "Stealth & Crime",
       "intent": "Wave 2 Crime, Combat & Havok: first-person (R) in god mode with 500g; enters WarehouseTrespass at night (23:00, TrespassPackage) and attempts Sneak pickpocket on TestBelgarr, steals owned IronCuirass in ICMarketDistrictTheBestDefense, resolves Guard Arrest via Pay Gold branch in WeyeExterior, engages WarehouseFight NPCs (CombatController, FleePackage, SpectatorPackage, Block+Space Yield, PushActorAway ragdoll), triggers CGGoblinRopeRock01 in TestHavok and RuinsButtonDementia01 in TestSERobertDoorsSwitches, inspects TestParticles (NiPSys), and shoots Iron Arrows into Lake Rumare water at ICTalosBridge03; ends cleanly in mode=1.",
       "status": "confirmed",
-      "exit_frame": 10239,
+      "exit_frame": 10489,
       "shot_frames": [
         800,
-        1836,
-        1891,
-        3051,
-        4174,
-        4536,
-        5495,
-        5552,
-        5853,
-        6742,
-        7674,
-        8220,
-        9793,
-        9893,
-        10179
+        2086,
+        2141,
+        3301,
+        4424,
+        4786,
+        5745,
+        5802,
+        6103,
+        6992,
+        7924,
+        8470,
+        10043,
+        10143,
+        10429
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "e85d987c9ada51b15c839528e365f607b27bc9f10216e8107f8185a05ddbf5d0"
+      "source_sha256": "44f0a229b358eebbe70af2e4bb34916679674a983f26a142f3bc1560f5299317"
     },
     {
       "name": "s_wave2_magic_vampire_shrine",

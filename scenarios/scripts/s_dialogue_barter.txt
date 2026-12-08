@@ -52,11 +52,16 @@
 1641 text SetRestrained 1
 1678 key_down 0x1C
 1681 key_up 0x1C
-1691 key_down 0x29
-1695 key_up 0x29
-1805 key_down 0x29
-1809 key_up 0x29
-1833 text player.moveto 0001D20A
+1691 text SetPos x 210.3
+1728 key_down 0x1C
+1731 key_up 0x1C
+1741 text SetPos y 104.8
+1778 key_down 0x1C
+1781 key_up 0x1C
+1791 text SetAngle z 235.5
+1828 key_down 0x1C
+1831 key_up 0x1C
+1841 text player.moveto 0001D20A -43 -9 0
 1911 key_down 0x1C
 1915 key_up 0x1C
 2001 face 0001D20A

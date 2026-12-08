@@ -70,11 +70,20 @@
 2652 key_down 0x1C
 2656 key_up 0x1C
 2670 text SetRestrained 1
-2742 key_down 0x1C
-2746 key_up 0x1C
-2760 text player.moveto 0001d20a 0 -55 0
-2885 key_down 0x1C
-2889 key_up 0x1C
+2707 key_down 0x1C
+2710 key_up 0x1C
+2720 text SetPos x 142.5
+2757 key_down 0x1C
+2760 key_up 0x1C
+2770 text SetPos y 99.2
+2807 key_down 0x1C
+2810 key_up 0x1C
+2820 text SetAngle z 232.4
+2858 key_down 0x1C
+2861 key_up 0x1C
+2870 text player.moveto 0001d20a 0 -55 0
+2936 key_down 0x1C
+2939 key_up 0x1C
 2989 face 0001d20a
 3003 key_down 0x39
 3007 key_up 0x39
@@ -173,11 +182,20 @@
 4914 key_down 0x1C
 4918 key_up 0x1C
 4932 text SetRestrained 1
-5004 key_down 0x1C
-5008 key_up 0x1C
-5022 text player.moveto 000281b2 0 -55 0
-5147 key_down 0x1C
-5151 key_up 0x1C
+4969 key_down 0x1C
+4972 key_up 0x1C
+4982 text SetPos x 2647.7
+5019 key_down 0x1C
+5022 key_up 0x1C
+5032 text SetPos y 2382.9
+5069 key_down 0x1C
+5072 key_up 0x1C
+5082 text SetAngle z 203
+5119 key_down 0x1C
+5122 key_up 0x1C
+5132 text player.moveto 000281b2 0 -55 0
+5198 key_down 0x1C
+5201 key_up 0x1C
 5251 face 000281b2
 5261 key_down 0x39
 5265 key_up 0x39
