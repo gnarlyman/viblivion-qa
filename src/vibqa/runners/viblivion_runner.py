@@ -824,7 +824,10 @@ def build_tier0_harness_overrides(
     prev_sec = 0.0
     for fr in raw_shots:
         if exact_timing:
-            raw_sec = max(0.25, _frame_to_sec(fr))
+            # H-74: Retail shoots Present N (1-based, d3d9 stand-in `g_frame+1 == shot`), which is
+            # rendered at clock frame N-1; the harness requests the shot at the next Present after
+            # `fsince >= fAt`, so in shim mode the request time is one frame earlier.
+            raw_sec = max(0.25, _frame_to_sec(fr) - (frame_sec if is_shim else 0.0))
             sec = fmt_t(max(prev_sec + 0.05, raw_sec))
         else:
             raw_sec = max(0.5, _frame_to_sec(fr))
@@ -1437,6 +1440,11 @@ def run_viblivion_scenario(
             emit_shim_face=use_shim_face,
             load_pause=use_load_pause,
         )
+        if mode_norm == "shim":
+            # H-74: Retail presents on the game thread; with viblivion's command-stream worker the
+            # shot shows an older queued frame (1-2 behind) and shim_state is sampled mid-update.
+            # Scenario and user overrides come later and still win.
+            overrides = [*overrides, ("Display", "iRHIWorkerThreads", "0")]
         scenario_ini_overrides = _resolve_scenario_viblivion_ini_overrides(cfg, scenario_name)
         if scenario_ini_overrides or user_overrides:
             overrides = [*overrides, *scenario_ini_overrides, *user_overrides]

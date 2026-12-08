@@ -141,3 +141,19 @@ def test_created_spel_spit_padding_is_masked() -> None:
     v = _mask_created_form_subrecord("SPIT", head + bytes.fromhex("00000000"))
     assert r == v
     assert _mask_created_form_subrecord("SPIT", head + bytes.fromhex("01000000")) != v  # flags kept
+
+
+def test_shim_shot_requested_one_frame_before_retail_present_number() -> None:
+    """H-74: Retail shot N is Present N (1-based), rendered at clock frame N-1."""
+    from vibqa.runners.viblivion_runner import RETAIL_FRAME_SEC, build_tier0_harness_overrides
+
+    samples = [
+        StateSample(frame=f, world_frame=f - 742, mode=1, cell_id="0000A001", cflags=0,
+                    pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0))
+        for f in range(742, 1300)
+    ]
+    sc = {"name": "s_probe", "world_anchor_frame": 742, "exit_frame": 1290, "shot_frames": [1000]}
+    _ov, shot_map = build_tier0_harness_overrides(sc, retail_state_samples=samples, harness_mode="shim")
+    (name,) = [k for k, v in shot_map.items() if v == 1000]
+    sec = float(name[len("HarnessShot_"):-len(".png")])
+    assert abs(sec - 257 * RETAIL_FRAME_SEC) < 0.002
