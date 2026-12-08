@@ -895,22 +895,23 @@
     {
       "name": "s_npc_brawl",
       "subsystem": "Combat",
-      "intent": "NPC brawl: god mode in Weye, six hostile bandit/marauder NPCs are spawned one after another in front of the player and punched, so NPC combat, AI and body code run; shots before the first spawn and after each fight.",
+      "intent": "NPC brawl: god mode in Weye, actor AI frozen globally (tai, typed before any prid: with a selected ref tai toggles only that ref) and Aelwin (00185fe1) disabled so the fights are repeatable. The six hostile bandit/marauder NPCs (00069ad1, 00069ad8, 00069ad4, 00069ad3, 00069ad6, 00069ad5) are placed up front while the console is open (refs FF0008FD..FF000902, consecutive because nothing else creates refs before the first punch) and each is disabled right after it is placed; then, one at a time, each is enabled and pinned with SetPos/SetAngle 80 units in front of the player (placeatme's own landing spot depends on thread timing), punched twice, shot frozen after the fight, and disabled before the next. NPC load, body, animation, hit reaction and combat-hit code run; trade-off: the NPCs do not fight back (with AI on each engine played a different melee, H-81 / G-43). Shots before the first fight and after each fight; the last NPC's state is probed (GetAV Health, GetPos X/Y) with a console shot; the console is closed before the end save.",
       "status": "confirmed",
-      "exit_frame": 3641,
+      "exit_frame": 6254,
       "shot_frames": [
-        997,
-        1421,
-        1645,
-        1845,
-        2269,
-        2693,
-        3117,
-        3541
+        829,
+        2251,
+        2863,
+        3475,
+        4087,
+        4699,
+        5311,
+        5923,
+        6164
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "8644029f007b00aeb15de3bca8c408c827991c01dd3ec926802ea577722af526"
+      "source_sha256": "500fd65ae3f963f722a9ad0ba610a2f72ecc0e0728f69d59338f9e2e996cb48d"
     },
     {
       "name": "s_oblivion_plane",
@@ -1684,30 +1685,31 @@
     {
       "name": "s_wolf_death",
       "subsystem": "Combat",
-      "intent": "Wolf death: god mode, a wolf is spawned 90 units ahead, the player (first person, fists, facing the wolf) punches it five times, then the console command killall kills it (death animation / ragdoll / corpse); shots before, during, after.",
+      "intent": "Wolf death: god mode, actor AI frozen globally (tai, typed before any prid: with a selected ref tai toggles only that ref), a wolf is spawned (player.placeatme 0006E912 1 90 0 -> FF0008FD) and pinned with prid / SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a free wolf's attacks and knockdowns follow RNG draw order, G-37 / G-43 / G-61), the console is closed, the player (first person, fists) looks down (mouse_move 0 110, so the wolf is in view) and faces the wolf and punches it five times, the wolf's Health is probed (prid FF0008FD, GetAV Health), then the console command killall kills it (death animation / ragdoll / corpse); shots before, during, after. Trade-off: the wolf does not fight back.",
       "status": "confirmed",
-      "exit_frame": 1841,
+      "exit_frame": 2144,
       "shot_frames": [
         775,
         800,
         899,
-        1115,
-        1155,
-        1220,
-        1265,
-        1310,
-        1355,
-        1400,
-        1440,
-        1520,
-        1601,
-        1641,
-        1701,
-        1781
+        1299,
+        1324,
+        1364,
+        1429,
+        1474,
+        1519,
+        1564,
+        1609,
+        1649,
+        1823,
+        1904,
+        1944,
+        2004,
+        2084
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "00ab43e39b9b45230d9890f32b93d2d042e4897239e12d765ad8d437bc4d3b55"
+      "source_sha256": "d1c96d81fca08b2f0ff318d31f982cc733f65ec503367f0669251efc5215604f"
     },
     {
       "name": "s_world_weather_cmds",
