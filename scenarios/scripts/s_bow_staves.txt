@@ -1,21 +1,21 @@
-# Bow and staves: god mode in Weye, first person (R), two creatures are spawned straight ahead and the crosshair is on them (no console selection); a bow shoots three enchanted arrow types, then four staves are fired at the creatures; shots are author-chosen: before the first action, after each arrow type, and 15/40 frames and a second fire after each staff (equipped 70 frames before firing).
+# Bow and staves: god mode in Weye, first person (R), two creatures are spawned straight ahead and AI is toggled off (tai) before the console closes, so they never attack or push the player, and each creature is pinned with prid/setpos/setangle (crab and first Spider Daedra before the console closes, the second Spider Daedra after its spawn) so post-spawn overlap push-out cannot move them; the crosshair is on them (no console selection); a bow shoots three enchanted arrow types, then four staves are fired at the creatures; shots are author-chosen: before the first action, after each arrow type, and 15/40 frames and a second fire after each staff (equipped 70 frames before firing).
 # shot: before_first_action @800
-# shot: creatures_spawned_ahead @1263
-# shot: arrow_fire_area_in_flight @1797
-# shot: arrow_fire_area_after_hit @1832
-# shot: arrow_frost_area_in_flight @2275
-# shot: arrow_frost_area_after_hit @2310
-# shot: arrow_arrow3_in_flight @2753
-# shot: arrow_arrow3_after_hit @2788
-# shot: staff_banishment_fired @3474
-# shot: staff_banishment_effect_later @3499
-# shot: staff_staff2_fired @3861
-# shot: staff_staff2_effect_later @3886
-# shot: staff_staff3_fired @4248
-# shot: staff_staff3_effect_later @4273
-# shot: staff_staff4_fired @4635
-# shot: staff_staff4_effect_later @4660
-# shot: end @4720
+# shot: creatures_spawned_ahead @1761
+# shot: arrow_fire_area_in_flight @2295
+# shot: arrow_fire_area_after_hit @2330
+# shot: arrow_frost_area_in_flight @2773
+# shot: arrow_frost_area_after_hit @2808
+# shot: arrow_arrow3_in_flight @3251
+# shot: arrow_arrow3_after_hit @3286
+# shot: staff_banishment_fired @4204
+# shot: staff_banishment_effect_later @4229
+# shot: staff_staff2_fired @4591
+# shot: staff_staff2_effect_later @4616
+# shot: staff_staff3_fired @4978
+# shot: staff_staff3_effect_later @5003
+# shot: staff_staff4_fired @5365
+# shot: staff_staff4_effect_later @5390
+# shot: end @5450
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -41,108 +41,156 @@
 1040 text player.placeatme 0009db09 1 260 0
 1151 key_down 0x1C
 1155 key_up 0x1C
-1167 key_down 0x29
-1171 key_up 0x29
-1263 key_down 0x29
-1267 key_up 0x29
-1289 text player.additem 000733d9 1
-1376 key_down 0x1C
-1380 key_up 0x1C
-1387 text player.equipitem 000733d9
-1474 key_down 0x1C
-1478 key_up 0x1C
-1485 text player.additem 000cd542 20
-1575 key_down 0x1C
-1579 key_up 0x1C
-1586 text player.equipitem 000cd542
-1673 key_down 0x1C
-1677 key_up 0x1C
-1684 key_down 0x29
-1688 key_up 0x29
-1710 mouse_button 0 down
-1780 mouse_button 0 up
-1832 mouse_button 0 down
-1902 mouse_button 0 up
-1937 key_down 0x29
-1941 key_up 0x29
-1963 text player.additem 000cd545 20
-2053 key_down 0x1C
-2057 key_up 0x1C
-2064 text player.equipitem 000cd545
-2151 key_down 0x1C
-2155 key_up 0x1C
-2162 key_down 0x29
-2166 key_up 0x29
-2188 mouse_button 0 down
-2258 mouse_button 0 up
-2310 mouse_button 0 down
-2380 mouse_button 0 up
-2415 key_down 0x29
-2419 key_up 0x29
-2441 text player.additem 000cd543 20
-2531 key_down 0x1C
-2535 key_up 0x1C
-2542 text player.equipitem 000cd543
-2629 key_down 0x1C
-2633 key_up 0x1C
-2640 key_down 0x29
-2644 key_up 0x29
-2666 mouse_button 0 down
-2736 mouse_button 0 up
-2788 mouse_button 0 down
-2858 mouse_button 0 up
-2893 key_down 0x29
-2897 key_up 0x29
-2919 text player.placeatme 0009db09 1 220 0
-3030 key_down 0x1C
-3034 key_up 0x1C
-3046 key_down 0x29
-3050 key_up 0x29
-3132 key_down 0x29
-3136 key_up 0x29
-3158 text player.additem 00056e50 1
-3245 key_down 0x1C
-3249 key_up 0x1C
-3256 text player.equipitem 00056e50
-3343 key_down 0x1C
-3347 key_up 0x1C
-3354 key_down 0x29
-3358 key_up 0x29
-3440 mouse_button 0 down
-3452 mouse_button 0 up
-3519 key_down 0x29
-3523 key_up 0x29
-3545 text player.additem 000914d2 1
-3632 key_down 0x1C
-3636 key_up 0x1C
-3643 text player.equipitem 000914d2
-3730 key_down 0x1C
-3734 key_up 0x1C
-3741 key_down 0x29
-3745 key_up 0x29
-3827 mouse_button 0 down
-3839 mouse_button 0 up
-3906 key_down 0x29
-3910 key_up 0x29
-3932 text player.additem 000914cf 1
-4019 key_down 0x1C
-4023 key_up 0x1C
-4030 text player.equipitem 000914cf
-4117 key_down 0x1C
-4121 key_up 0x1C
-4128 key_down 0x29
-4132 key_up 0x29
-4214 mouse_button 0 down
-4226 mouse_button 0 up
-4293 key_down 0x29
-4297 key_up 0x29
-4319 text player.additem 000914cc 1
-4406 key_down 0x1C
-4410 key_up 0x1C
-4417 text player.equipitem 000914cc
-4504 key_down 0x1C
-4508 key_up 0x1C
-4515 key_down 0x29
-4519 key_up 0x29
-4601 mouse_button 0 down
-4613 mouse_button 0 up
+1165 text tai
+1193 key_down 0x1C
+1196 key_up 0x1C
+1206 text prid FF0008FD
+1240 key_down 0x1C
+1243 key_up 0x1C
+1253 text setpos x -9
+1283 key_down 0x1C
+1286 key_up 0x1C
+1296 text setpos y 13
+1326 key_down 0x1C
+1329 key_up 0x1C
+1339 text setpos z -79
+1371 key_down 0x1C
+1374 key_up 0x1C
+1384 text setangle z 179
+1420 key_down 0x1C
+1423 key_up 0x1C
+1433 text prid FF0008FE
+1467 key_down 0x1C
+1470 key_up 0x1C
+1480 text setpos x -15
+1512 key_down 0x1C
+1515 key_up 0x1C
+1525 text setpos y 200
+1557 key_down 0x1C
+1560 key_up 0x1C
+1570 text setpos z -79
+1602 key_down 0x1C
+1605 key_up 0x1C
+1615 text setangle z 179
+1651 key_down 0x1C
+1654 key_up 0x1C
+1665 key_down 0x29
+1669 key_up 0x29
+1761 key_down 0x29
+1765 key_up 0x29
+1787 text player.additem 000733d9 1
+1874 key_down 0x1C
+1878 key_up 0x1C
+1885 text player.equipitem 000733d9
+1972 key_down 0x1C
+1976 key_up 0x1C
+1983 text player.additem 000cd542 20
+2073 key_down 0x1C
+2077 key_up 0x1C
+2084 text player.equipitem 000cd542
+2171 key_down 0x1C
+2175 key_up 0x1C
+2182 key_down 0x29
+2186 key_up 0x29
+2208 mouse_button 0 down
+2278 mouse_button 0 up
+2330 mouse_button 0 down
+2400 mouse_button 0 up
+2435 key_down 0x29
+2439 key_up 0x29
+2461 text player.additem 000cd545 20
+2551 key_down 0x1C
+2555 key_up 0x1C
+2562 text player.equipitem 000cd545
+2649 key_down 0x1C
+2653 key_up 0x1C
+2660 key_down 0x29
+2664 key_up 0x29
+2686 mouse_button 0 down
+2756 mouse_button 0 up
+2808 mouse_button 0 down
+2878 mouse_button 0 up
+2913 key_down 0x29
+2917 key_up 0x29
+2939 text player.additem 000cd543 20
+3029 key_down 0x1C
+3033 key_up 0x1C
+3040 text player.equipitem 000cd543
+3127 key_down 0x1C
+3131 key_up 0x1C
+3138 key_down 0x29
+3142 key_up 0x29
+3164 mouse_button 0 down
+3234 mouse_button 0 up
+3286 mouse_button 0 down
+3356 mouse_button 0 up
+3391 key_down 0x29
+3395 key_up 0x29
+3417 text player.placeatme 0009db09 1 220 0
+3528 key_down 0x1C
+3532 key_up 0x1C
+3542 text prid FF000908
+3576 key_down 0x1C
+3579 key_up 0x1C
+3589 text setpos x -170
+3623 key_down 0x1C
+3626 key_up 0x1C
+3636 text setpos y 240
+3668 key_down 0x1C
+3671 key_up 0x1C
+3681 text setpos z -79
+3713 key_down 0x1C
+3716 key_up 0x1C
+3726 text setangle z 179
+3762 key_down 0x1C
+3765 key_up 0x1C
+3776 key_down 0x29
+3780 key_up 0x29
+3862 key_down 0x29
+3866 key_up 0x29
+3888 text player.additem 00056e50 1
+3975 key_down 0x1C
+3979 key_up 0x1C
+3986 text player.equipitem 00056e50
+4073 key_down 0x1C
+4077 key_up 0x1C
+4084 key_down 0x29
+4088 key_up 0x29
+4170 mouse_button 0 down
+4182 mouse_button 0 up
+4249 key_down 0x29
+4253 key_up 0x29
+4275 text player.additem 000914d2 1
+4362 key_down 0x1C
+4366 key_up 0x1C
+4373 text player.equipitem 000914d2
+4460 key_down 0x1C
+4464 key_up 0x1C
+4471 key_down 0x29
+4475 key_up 0x29
+4557 mouse_button 0 down
+4569 mouse_button 0 up
+4636 key_down 0x29
+4640 key_up 0x29
+4662 text player.additem 000914cf 1
+4749 key_down 0x1C
+4753 key_up 0x1C
+4760 text player.equipitem 000914cf
+4847 key_down 0x1C
+4851 key_up 0x1C
+4858 key_down 0x29
+4862 key_up 0x29
+4944 mouse_button 0 down
+4956 mouse_button 0 up
+5023 key_down 0x29
+5027 key_up 0x29
+5049 text player.additem 000914cc 1
+5136 key_down 0x1C
+5140 key_up 0x1C
+5147 text player.equipitem 000914cc
+5234 key_down 0x1C
+5238 key_up 0x1C
+5245 key_down 0x29
+5249 key_up 0x29
+5331 mouse_button 0 down
+5343 mouse_button 0 up
