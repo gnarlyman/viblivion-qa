@@ -1390,7 +1390,7 @@
       "subsystem": "Magic",
       "intent": "Wave 2 Magic, Vampirism & Shrine: first-person (R) in god mode with high magicka/skills and empty soul gems/Azura Star; becomes Stage 4 Vampire (Vampirism100) in TestVampireInterior, feeds on sleeping TestVampireFoodNPC, sleeps in unowned bed LCBed02L, takes midday exterior SunDamage and harvests MorningGloryBlue flora in WeyeExterior, cures Porphyric Hemophilia & activates Altar of the Nine + sits on pew in ChorrolChapelOfStendarr, casts Open Hard Lock on locked gate 0002b5c8, casts TestTelekinesis on dropped apples, captures Skeleton soul via SoulTrap kill, casts Turn Undead & Command Creature, and hits an armed Skingrad Guard with Disintegrate Armor/Weapon, Command Humanoid, Demoralize, lethal damage, and TestReanimate on the real corpse; clears bounty and ends cleanly in mode=1.",
       "status": "confirmed",
-      "exit_frame": 15108,
+      "exit_frame": 15140,
       "shot_frames": [
         800,
         4483,
@@ -1407,15 +1407,15 @@
         11765,
         12212,
         12662,
-        13506,
-        14154,
-        14399,
-        14856,
-        15048
+        13538,
+        14186,
+        14431,
+        14888,
+        15080
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "ba36b4961096145eacdce6acfb6a60af09c6227fb700a05090abeed5a5dcd4a0"
+      "source_sha256": "4daa857f4c051a639cb828028b20ca6f081801a7a2de810a6ad4e44c046c5328"
     },
     {
       "name": "s_wave2_services_progression_ui",

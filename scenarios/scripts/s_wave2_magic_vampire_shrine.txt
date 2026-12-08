@@ -14,11 +14,11 @@
 # shot: soultrap_kill_captured @11765
 # shot: turn_undead_fleeing @12212
 # shot: command_creature @12662
-# shot: guard_disintegrated_commanded @13506
-# shot: guard_corpse_ready @14154
-# shot: reanimate_real_corpse @14399
-# shot: demoralize_npc @14856
-# shot: end_wave2_magic_vampire @15048
+# shot: guard_disintegrated_commanded @13538
+# shot: guard_corpse_ready @14186
+# shot: reanimate_real_corpse @14431
+# shot: demoralize_npc @14888
+# shot: end_wave2_magic_vampire @15080
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -382,96 +382,99 @@
 12662 mouse_move 0 -60
 12670 key_down 0x29
 12674 key_up 0x29
-12698 text player.placeatme 0002937e 1 95 0
-12806 key_down 0x1C
-12810 key_up 0x1C
-12826 key_down 0x29
-12830 key_up 0x29
-12894 key_down 0x29
-12898 key_up 0x29
-12922 text SelectPlayerSpell 000a97a4
-13012 key_down 0x1C
-13016 key_up 0x1C
-13028 key_down 0x29
-13032 key_up 0x29
-13062 key_down 0x2E
-13068 key_up 0x2E
-13098 key_down 0x29
-13102 key_up 0x29
-13126 text SelectPlayerSpell 000a97a6
-13216 key_down 0x1C
-13220 key_up 0x1C
-13232 key_down 0x29
-13236 key_up 0x29
-13266 key_down 0x2E
-13272 key_up 0x2E
-13302 key_down 0x29
-13306 key_up 0x29
-13330 text SelectPlayerSpell 0003c3f9
-13420 key_down 0x1C
-13424 key_up 0x1C
-13436 key_down 0x29
-13440 key_up 0x29
-13470 key_down 0x2E
-13476 key_up 0x2E
-13506 key_down 0x29
-13510 key_up 0x29
-13534 text SelectPlayerSpell 000a97e3
-13624 key_down 0x1C
-13628 key_up 0x1C
-13640 key_down 0x29
-13644 key_up 0x29
-13674 key_down 0x2E
-13680 key_up 0x2E
-13712 key_down 0x29
-13716 key_up 0x29
-13740 text SelectPlayerSpell 000a97e3
-13830 key_down 0x1C
-13834 key_up 0x1C
-13846 key_down 0x29
-13850 key_up 0x29
-13880 key_down 0x2E
-13886 key_up 0x2E
-13918 key_down 0x29
-13922 key_up 0x29
-13946 text SelectPlayerSpell 000a97e3
-14036 key_down 0x1C
-14040 key_up 0x1C
-14052 key_down 0x29
-14056 key_up 0x29
-14086 key_down 0x2E
-14092 key_up 0x2E
-14154 mouse_move 0 115
-14164 key_down 0x29
-14168 key_up 0x29
-14192 text SelectPlayerSpell 0004a98b
-14282 key_down 0x1C
-14286 key_up 0x1C
-14298 key_down 0x29
-14302 key_up 0x29
-14332 key_down 0x2E
-14338 key_up 0x2E
-14399 mouse_move 0 -115
-14409 key_down 0x29
-14413 key_up 0x29
-14437 text player.placeatme 0002937e 1 110 0
-14548 key_down 0x1C
-14552 key_up 0x1C
-14568 key_down 0x29
-14572 key_up 0x29
-14631 key_down 0x29
-14635 key_up 0x29
-14659 text SelectPlayerSpell 000a97d9
-14749 key_down 0x1C
-14753 key_up 0x1C
-14765 key_down 0x29
-14769 key_up 0x29
-14799 key_down 0x2E
-14805 key_up 0x2E
-14856 key_down 0x29
-14860 key_up 0x29
-14884 text player.setcrimegold 0
-14959 key_down 0x1C
-14963 key_up 0x1C
-14975 key_down 0x29
-14979 key_up 0x29
+12698 text tdetect
+12718 key_down 0x1C
+12721 key_up 0x1C
+12730 text player.placeatme 0002937e 1 95 0
+12838 key_down 0x1C
+12842 key_up 0x1C
+12858 key_down 0x29
+12862 key_up 0x29
+12926 key_down 0x29
+12930 key_up 0x29
+12954 text SelectPlayerSpell 000a97a4
+13044 key_down 0x1C
+13048 key_up 0x1C
+13060 key_down 0x29
+13064 key_up 0x29
+13094 key_down 0x2E
+13100 key_up 0x2E
+13130 key_down 0x29
+13134 key_up 0x29
+13158 text SelectPlayerSpell 000a97a6
+13248 key_down 0x1C
+13252 key_up 0x1C
+13264 key_down 0x29
+13268 key_up 0x29
+13298 key_down 0x2E
+13304 key_up 0x2E
+13334 key_down 0x29
+13338 key_up 0x29
+13362 text SelectPlayerSpell 0003c3f9
+13452 key_down 0x1C
+13456 key_up 0x1C
+13468 key_down 0x29
+13472 key_up 0x29
+13502 key_down 0x2E
+13508 key_up 0x2E
+13538 key_down 0x29
+13542 key_up 0x29
+13566 text SelectPlayerSpell 000a97e3
+13656 key_down 0x1C
+13660 key_up 0x1C
+13672 key_down 0x29
+13676 key_up 0x29
+13706 key_down 0x2E
+13712 key_up 0x2E
+13744 key_down 0x29
+13748 key_up 0x29
+13772 text SelectPlayerSpell 000a97e3
+13862 key_down 0x1C
+13866 key_up 0x1C
+13878 key_down 0x29
+13882 key_up 0x29
+13912 key_down 0x2E
+13918 key_up 0x2E
+13950 key_down 0x29
+13954 key_up 0x29
+13978 text SelectPlayerSpell 000a97e3
+14068 key_down 0x1C
+14072 key_up 0x1C
+14084 key_down 0x29
+14088 key_up 0x29
+14118 key_down 0x2E
+14124 key_up 0x2E
+14186 mouse_move 0 115
+14196 key_down 0x29
+14200 key_up 0x29
+14224 text SelectPlayerSpell 0004a98b
+14314 key_down 0x1C
+14318 key_up 0x1C
+14330 key_down 0x29
+14334 key_up 0x29
+14364 key_down 0x2E
+14370 key_up 0x2E
+14431 mouse_move 0 -115
+14441 key_down 0x29
+14445 key_up 0x29
+14469 text player.placeatme 0002937e 1 110 0
+14580 key_down 0x1C
+14584 key_up 0x1C
+14600 key_down 0x29
+14604 key_up 0x29
+14663 key_down 0x29
+14667 key_up 0x29
+14691 text SelectPlayerSpell 000a97d9
+14781 key_down 0x1C
+14785 key_up 0x1C
+14797 key_down 0x29
+14801 key_up 0x29
+14831 key_down 0x2E
+14837 key_up 0x2E
+14888 key_down 0x29
+14892 key_up 0x29
+14916 text player.setcrimegold 0
+14991 key_down 0x1C
+14995 key_up 0x1C
+15007 key_down 0x29
+15011 key_up 0x29
