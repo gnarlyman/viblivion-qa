@@ -1,13 +1,13 @@
-# Script & actor queries scenario: coc WeyeExterior, spell-failure check, 25+ unhit spells, Bandit/MudCrab/SpiderDaedra spawns, unhit enchanted staves (Unholy Terror/Legion/Banishment/Vulnerability/Submission/Pacification/Discord) & Steel Bow/elemental arrows, Torch & Iron Shield, and disjoint unhit script/actor query & state commands (no GetAlarmed/SetOpenState), end mode=1. Actor AI is frozen with tai (typed with no ref selected, before the spawns) so the Bandit, mud crab and Spider Daedra cannot fight and push the player (as H-84). The three spawns (refs FF0008FF bandit, FF000900 mud crab, FF000901 Spider Daedra) are pinned with <ref>.SetPos/SetAngle (no prid, so the later ref-less queries still run with no reference selected) to the spots Retail R#3328 settled them at, because placeatme's landing spot depends on thread timing (H-88). Console-history shots after every 6th query command (and after the last) record the query results on both engines; they change no input.
+# Script & actor queries scenario: coc WeyeExterior, spell-failure check, 25+ unhit spells, Bandit/MudCrab/SpiderDaedra spawns, unhit enchanted staves (Unholy Terror/Legion/Banishment/Vulnerability/Submission/Pacification/Discord) & Steel Bow/elemental arrows, Torch & Iron Shield, and disjoint unhit script/actor query & state commands (no GetAlarmed/SetOpenState), end mode=1. Actor AI is frozen with tai (typed with no ref selected, before the spawns) so the Bandit, mud crab and Spider Daedra cannot fight and push the player (as H-84). The three spawns (refs FF0008FF bandit, FF000900 mud crab, FF000901 Spider Daedra) are pinned with <ref>.SetPos/SetAngle (no prid, so the later ref-less queries still run with no reference selected) to the spots Retail R#3328 settled them at, because placeatme's landing spot depends on thread timing (H-88). Console-history shots after every 6th query command (and after the last) record the query results on both engines; they change no input. G-65/G-41 mitigation: no shot lands within 10 frames of a Retail HUD notice change or of the Chameleon effect landing (Retail +42, viblivion +43 frames after the console closes, s_self_cast_timing); timed with s_g65_saq_hud_timeline_probe, s_g65_saq_hud_edges1f_probe and s_g65_saq_hud_late_probe. Moved: chameleon_detect_starlight 4777->4787 (the console reopen moves with it, 10 frames before the next typed command), after_elemental_arrows 10503->10513 (console already open; the input stays, because reopening it later changed the bow animation phase in every later shot, R#3493 / V#3511), staff_unholy_terror 7825->7812, console_queries_006 11238->11268, console_queries_012 11600->11625, console_queries_018 11972->11990 (these three now show the next command typed in the input line), end 17261->17285.
 # shot: before_script_actor_queries @800
 # shot: targets_spawned_weye @3039
-# shot: chameleon_detect_starlight @4777
-# shot: staff_unholy_terror @7825
-# shot: after_elemental_arrows @10503
+# shot: chameleon_detect_starlight @4787
+# shot: staff_unholy_terror @7812
+# shot: after_elemental_arrows @10513
 # shot: torch_and_shield_equipped @10855
-# shot: console_queries_006 @11238
-# shot: console_queries_012 @11600
-# shot: console_queries_018 @11972
+# shot: console_queries_006 @11268
+# shot: console_queries_012 @11625
+# shot: console_queries_018 @11990
 # shot: console_queries_024 @12318
 # shot: console_queries_030 @12710
 # shot: console_queries_036 @13058
@@ -22,7 +22,7 @@
 # shot: console_queries_090 @16390
 # shot: console_queries_096 @16694
 # shot: console_queries_100 @16984
-# shot: end @17261
+# shot: end @17285
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -189,8 +189,8 @@
 4725 key_up 0x1C
 4735 key_down 0x29
 4739 key_up 0x29
-4777 key_down 0x29
-4781 key_up 0x29
+4787 key_down 0x29
+4791 key_up 0x29
 4801 text player.addspell 000a982f
 4859 key_down 0x1C
 4862 key_up 0x1C
