@@ -1175,8 +1175,8 @@ def test_build_retail_input_with_saves_clears_fade_lock_and_wave3_script_closes_
     # Verify fixed s_wave3_persuasion_alchemy_crafting.txt uses 6-icon Denyiir coords and closes MapMenu
     w3_path = DEFAULT_REPO_ROOT / "scenarios" / "scripts" / "s_wave3_persuasion_alchemy_crafting.txt"
     w3_txt = w3_path.read_text(encoding="utf-8")
-    assert "6798 mouse_move 145 -36" in w3_txt
-    assert "8115 mouse_move 258 -36" in w3_txt
+    assert "7099 mouse_move 145 -36" in w3_txt
+    assert "8416 mouse_move 258 -36" in w3_txt
     shim_txt = extract_shim_script_from_retail_script(w3_txt)
     # Tab (0x0F) must close MapMenu after the final 8987 mouse release and before 9243 console cmd
     lines = [ln.strip() for ln in shim_txt.splitlines() if ln.strip() and not ln.startswith("#")]
