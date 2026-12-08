@@ -1472,6 +1472,19 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .fresh-chip.is-vib { border-color: rgba(76, 194, 255, 0.45); color: var(--text-2); font-weight: 600; }
 
 /* viblivion build A vs build B */
+/* Captures of a run with nothing to compare it with (Compare, viblivion-only / Retail-only). */
+.cmp-solo-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.cmp-solo-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cmp-solo-head .card-title { margin: 0; }
+.cmp-solo-pickers { display: inline-flex; gap: 12px; margin-left: auto; flex-wrap: wrap; }
+.cmp-solo-nav { display: flex; align-items: center; gap: 8px; }
+.cmp-solo-stage { display: block; background: #000; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.cmp-solo-img { display: block; width: 100%; max-height: 70vh; object-fit: contain; }
+.cmp-solo-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.cmp-solo-thumb { flex: 0 0 auto; display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: none; color: var(--text-2); font-size: 11px; cursor: pointer; }
+.cmp-solo-thumb img { width: 132px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 2px solid var(--border); background: #000; display: block; }
+.cmp-solo-thumb.active img, .cmp-solo-thumb:hover img { border-color: var(--accent); }
+.cmp-solo-thumb.active { color: var(--text); }
 .cmp-against-slot { display: inline-flex; flex: 0 0 auto; }
 .cmp-against { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .cmp-against .select { max-width: 270px; }
