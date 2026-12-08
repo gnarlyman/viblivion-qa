@@ -1,19 +1,19 @@
-# Wave 2 Crime, Combat & Havok: first-person (R) in god mode with 500g; enters WarehouseTrespass at night (23:00, TrespassPackage) and attempts Sneak pickpocket on TestBelgarr, steals owned IronCuirass in ICMarketDistrictTheBestDefense, resolves Guard Arrest via Pay Gold branch in WeyeExterior, engages WarehouseFight NPCs (CombatController, FleePackage, SpectatorPackage, Block+Space Yield, PushActorAway ragdoll), triggers CGGoblinRopeRock01 in TestHavok and RuinsButtonDementia01 in TestSERobertDoorsSwitches, inspects TestParticles (NiPSys), and shoots Iron Arrows into Lake Rumare water at ICTalosBridge03; ends cleanly in mode=1.
+# Wave 2 Crime, Combat & Havok: first-person (R) in god mode with 500g; enters WarehouseTrespass at night (23:00, TrespassPackage) and attempts Sneak pickpocket on TestBelgarr, steals owned IronCuirass in ICMarketDistrictTheBestDefense (AI frozen with a global tai and the three shop NPCs disabled before the moveto; player pinned with SetPos at the rest spot after the pickup), resolves Guard Arrest via Pay Gold branch in WeyeExterior (AI back on), engages WarehouseFight NPCs (AI frozen, bystanders disabled, TestMadmartigan pinned at his editor spot with SetPos/SetAngle before the moveto, AI back on before the punches: CombatController, Block+Space Yield, PushActorAway ragdoll), triggers CGGoblinRopeRock01 in TestHavok and RuinsButtonDementia01 in TestSERobertDoorsSwitches, inspects TestParticles (NiPSys), and shoots Iron Arrows into Lake Rumare water at ICTalosBridge03; ends cleanly in mode=1.
 # shot: before_wave2_crime_havok @800
 # shot: warehouse_trespass_sneak @2086
 # shot: trespass_pickpocket_ui @2141
-# shot: stolen_iron_cuirass @3301
-# shot: guard_arrest_pay_gold_choices @4424
-# shot: after_pay_gold @4786
-# shot: warehouse_fight_active @5745
-# shot: warehouse_fight_yield @5802
-# shot: ragdoll_push_actor_away @6103
-# shot: testhavok_rope_secret_door @6992
-# shot: test_switches_button_gate @7924
-# shot: test_particles_nipsys @8470
-# shot: arrow_into_water_0 @10043
-# shot: arrow_into_water_1 @10143
-# shot: end_wave2_crime_havok @10429
+# shot: stolen_iron_cuirass @3928
+# shot: guard_arrest_pay_gold_choices @5096
+# shot: after_pay_gold @5458
+# shot: warehouse_fight_active @7117
+# shot: warehouse_fight_yield @7174
+# shot: ragdoll_push_actor_away @7475
+# shot: testhavok_rope_secret_door @8364
+# shot: test_switches_button_gate @9296
+# shot: test_particles_nipsys @9842
+# shot: arrow_into_water_0 @11415
+# shot: arrow_into_water_1 @11515
+# shot: end_wave2_crime_havok @11801
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -93,192 +93,272 @@
 2520 key_up 0x1C
 2906 key_down 0x29
 2910 key_up 0x29
-2934 text player.moveto 0002fda5
-3012 key_down 0x1C
-3016 key_up 0x1C
-3047 key_down 0x29
-3051 key_up 0x29
-3075 text prid 0002fda5
-3126 key_down 0x1C
-3130 key_up 0x1C
-3140 text Activate player 1
+2934 text tai
+2966 key_down 0x1C
+2969 key_up 0x1C
+2979 text prid 0003E92E
+3015 key_down 0x1C
+3018 key_up 0x1C
+3028 text disable
+3060 key_down 0x1C
+3063 key_up 0x1C
+3073 text prid 0001D211
+3109 key_down 0x1C
+3112 key_up 0x1C
+3122 text disable
+3154 key_down 0x1C
+3157 key_up 0x1C
+3167 text prid 0001D210
 3203 key_down 0x1C
-3207 key_up 0x1C
-3223 key_down 0x29
-3227 key_up 0x29
-3301 key_down 0x29
-3305 key_up 0x29
-3329 text coc WeyeExterior
-3389 key_down 0x1C
-3393 key_up 0x1C
-3879 key_down 0x29
-3883 key_up 0x29
-3907 text player.setcrimegold 40
-3985 key_down 0x1C
-3989 key_up 0x1C
-4001 text player.placeatme 0002937e 1 90 0
-4109 key_down 0x1C
-4113 key_up 0x1C
-4131 key_down 0x29
-4135 key_up 0x29
-4189 mouse_button 0 down
-4193 mouse_button 0 up
-4231 mouse_button 0 down
-4235 mouse_button 0 up
-4273 mouse_button 0 down
-4277 mouse_button 0 up
-4315 mouse_button 0 down
-4319 mouse_button 0 up
-4357 mouse_button 0 down
-4361 mouse_button 0 up
-4424 mouse_move -400 400
-4427 mouse_move -400 400
-4430 mouse_move -400 400
-4436 mouse_move 100 -106
-4446 mouse_button 0 down
-4450 mouse_button 0 up
-4471 mouse_button 0 down
-4475 mouse_button 0 up
-4506 mouse_button 0 down
-4510 mouse_button 0 up
-4786 key_down 0x29
-4790 key_up 0x29
-4814 text player.setcrimegold 0
-4889 key_down 0x1C
-4893 key_up 0x1C
-4905 key_down 0x29
-4909 key_up 0x29
-4933 key_down 0x29
-4937 key_up 0x29
-4961 text coc WarehouseFight
-5027 key_down 0x1C
-5031 key_up 0x1C
-5417 key_down 0x29
-5421 key_up 0x29
-5445 text tlb
-5466 key_down 0x1C
-5470 key_up 0x1C
-5482 text player.moveto 00025edb 0 -55 0
-5560 key_down 0x1C
-5564 key_up 0x1C
-5630 face 00025edb
-5650 mouse_button 0 down
-5654 mouse_button 0 up
-5680 mouse_button 0 down
-5684 mouse_button 0 up
-5745 mouse_button 1 down
-5757 key_down 0x39
-5761 key_up 0x39
-5802 mouse_button 1 up
-5822 mouse_move -400 400
-5825 mouse_move -400 400
-5828 mouse_move -400 400
-5834 mouse_move 108 -36
-5844 mouse_button 0 down
-5848 mouse_button 0 up
-5874 key_down 0x29
-5878 key_up 0x29
-5902 text player.PushActorAway 00025edb 15
-6010 key_down 0x1C
-6014 key_up 0x1C
-6030 key_down 0x29
-6034 key_up 0x29
-6103 key_down 0x29
-6107 key_up 0x29
-6131 text coc TestHavok
-6182 key_down 0x1C
-6186 key_up 0x1C
-6572 key_down 0x29
-6576 key_up 0x29
-6600 text player.moveto 0004953a
-6678 key_down 0x1C
-6682 key_up 0x1C
-6713 key_down 0x29
-6717 key_up 0x29
-6741 text prid 0004953a
-6792 key_down 0x1C
-6796 key_up 0x1C
-6806 text Activate player 1
-6869 key_down 0x1C
-6873 key_up 0x1C
-6889 key_down 0x29
-6893 key_up 0x29
-6992 key_down 0x29
-6996 key_up 0x29
-7020 text coc TestSERobertDoorsSwitches
-7119 key_down 0x1C
-7123 key_up 0x1C
-7509 key_down 0x29
-7513 key_up 0x29
-7537 text player.moveto 00041ae4
-7615 key_down 0x1C
-7619 key_up 0x1C
-7650 key_down 0x29
-7654 key_up 0x29
-7678 text prid 00041ae4
-7729 key_down 0x1C
-7733 key_up 0x1C
-7743 text Activate player 1
-7806 key_down 0x1C
-7810 key_up 0x1C
-7826 key_down 0x29
-7830 key_up 0x29
-7924 key_down 0x29
-7928 key_up 0x29
-7952 text coc TestParticles
-8015 key_down 0x1C
-8019 key_up 0x1C
-8470 key_down 0x29
-8474 key_up 0x29
-8498 text tlb
-8519 key_down 0x1C
-8523 key_up 0x1C
-8535 text coc ICTalosBridge03
-8604 key_down 0x1C
-8608 key_up 0x1C
-9154 key_down 0x29
-9158 key_up 0x29
-9182 text player.additem 00025231 1
-9269 key_down 0x1C
-9273 key_up 0x1C
-9285 text player.additem 00017829 20
-9375 key_down 0x1C
-9379 key_up 0x1C
-9391 text player.equipitem 00025231
-9478 key_down 0x1C
-9482 key_up 0x1C
-9494 text player.equipitem 00017829
-9581 key_down 0x1C
-9585 key_up 0x1C
-9597 text tcl
-9618 key_down 0x1C
-9622 key_up 0x1C
-9634 text player.SetPos X 6144
-9706 key_down 0x1C
-9710 key_up 0x1C
-9722 text player.SetPos Y 63488
-9797 key_down 0x1C
-9801 key_up 0x1C
-9813 text player.SetPos Z 120
-9882 key_down 0x1C
-9886 key_up 0x1C
-9898 key_down 0x29
-9902 key_up 0x29
-9951 mouse_move 0 220
-9963 mouse_button 0 down
-10013 mouse_button 0 up
-10063 mouse_button 0 down
-10113 mouse_button 0 up
-10163 mouse_move 0 -220
-10175 key_down 0x29
-10179 key_up 0x29
-10203 text player.moveto 00119cdb
-10281 key_down 0x1C
-10285 key_up 0x1C
-10311 key_down 0x29
-10315 key_up 0x29
-10339 text tcl
-10360 key_down 0x1C
-10364 key_up 0x1C
-10376 key_down 0x29
-10380 key_up 0x29
+3206 key_up 0x1C
+3216 text disable
+3248 key_down 0x1C
+3251 key_up 0x1C
+3261 text player.moveto 0002fda5
+3339 key_down 0x1C
+3343 key_up 0x1C
+3374 key_down 0x29
+3378 key_up 0x29
+3402 text prid 0002fda5
+3453 key_down 0x1C
+3457 key_up 0x1C
+3467 text Activate player 1
+3530 key_down 0x1C
+3534 key_up 0x1C
+3550 key_down 0x29
+3554 key_up 0x29
+3628 key_down 0x29
+3632 key_up 0x29
+3656 text player.SetPos x 137.14
+3710 key_down 0x1C
+3713 key_up 0x1C
+3723 text player.SetPos y -35.94
+3777 key_down 0x1C
+3780 key_up 0x1C
+3790 text player.SetPos z 216.72
+3844 key_down 0x1C
+3847 key_up 0x1C
+3864 key_down 0x29
+3868 key_up 0x29
+3928 key_down 0x29
+3932 key_up 0x29
+3956 text coc WeyeExterior
+4016 key_down 0x1C
+4020 key_up 0x1C
+4506 key_down 0x29
+4510 key_up 0x29
+4534 text tai
+4566 key_down 0x1C
+4569 key_up 0x1C
+4579 text player.setcrimegold 40
+4657 key_down 0x1C
+4661 key_up 0x1C
+4673 text player.placeatme 0002937e 1 90 0
+4781 key_down 0x1C
+4785 key_up 0x1C
+4803 key_down 0x29
+4807 key_up 0x29
+4861 mouse_button 0 down
+4865 mouse_button 0 up
+4903 mouse_button 0 down
+4907 mouse_button 0 up
+4945 mouse_button 0 down
+4949 mouse_button 0 up
+4987 mouse_button 0 down
+4991 mouse_button 0 up
+5029 mouse_button 0 down
+5033 mouse_button 0 up
+5096 mouse_move -400 400
+5099 mouse_move -400 400
+5102 mouse_move -400 400
+5108 mouse_move 100 -106
+5118 mouse_button 0 down
+5122 mouse_button 0 up
+5143 mouse_button 0 down
+5147 mouse_button 0 up
+5178 mouse_button 0 down
+5182 mouse_button 0 up
+5458 key_down 0x29
+5462 key_up 0x29
+5486 text player.setcrimegold 0
+5561 key_down 0x1C
+5565 key_up 0x1C
+5577 key_down 0x29
+5581 key_up 0x29
+5605 key_down 0x29
+5609 key_up 0x29
+5633 text coc WarehouseFight
+5699 key_down 0x1C
+5703 key_up 0x1C
+6089 key_down 0x29
+6093 key_up 0x29
+6117 text tai
+6149 key_down 0x1C
+6152 key_up 0x1C
+6162 text prid 00025EDA
+6198 key_down 0x1C
+6201 key_up 0x1C
+6211 text disable
+6243 key_down 0x1C
+6246 key_up 0x1C
+6256 text prid 00025ED9
+6292 key_down 0x1C
+6295 key_up 0x1C
+6305 text disable
+6337 key_down 0x1C
+6340 key_up 0x1C
+6350 text prid 00085E4C
+6386 key_down 0x1C
+6389 key_up 0x1C
+6399 text disable
+6431 key_down 0x1C
+6434 key_up 0x1C
+6444 text prid 00025EDB
+6480 key_down 0x1C
+6483 key_up 0x1C
+6493 text SetPos x -103.81
+6535 key_down 0x1C
+6538 key_up 0x1C
+6548 text SetPos y -733.9
+6588 key_down 0x1C
+6591 key_up 0x1C
+6601 text SetPos z -567.15
+6643 key_down 0x1C
+6646 key_up 0x1C
+6656 text SetAngle z 0
+6690 key_down 0x1C
+6693 key_up 0x1C
+6703 text tlb
+6724 key_down 0x1C
+6728 key_up 0x1C
+6740 text player.moveto 00025edb 0 -55 0
+6818 key_down 0x1C
+6822 key_up 0x1C
+6858 key_down 0x29
+6862 key_up 0x29
+6886 text tai
+6918 key_down 0x1C
+6921 key_up 0x1C
+6938 key_down 0x29
+6942 key_up 0x29
+7002 face 00025edb
+7022 mouse_button 0 down
+7026 mouse_button 0 up
+7052 mouse_button 0 down
+7056 mouse_button 0 up
+7117 mouse_button 1 down
+7129 key_down 0x39
+7133 key_up 0x39
+7174 mouse_button 1 up
+7194 mouse_move -400 400
+7197 mouse_move -400 400
+7200 mouse_move -400 400
+7206 mouse_move 108 -36
+7216 mouse_button 0 down
+7220 mouse_button 0 up
+7246 key_down 0x29
+7250 key_up 0x29
+7274 text player.PushActorAway 00025edb 15
+7382 key_down 0x1C
+7386 key_up 0x1C
+7402 key_down 0x29
+7406 key_up 0x29
+7475 key_down 0x29
+7479 key_up 0x29
+7503 text coc TestHavok
+7554 key_down 0x1C
+7558 key_up 0x1C
+7944 key_down 0x29
+7948 key_up 0x29
+7972 text player.moveto 0004953a
+8050 key_down 0x1C
+8054 key_up 0x1C
+8085 key_down 0x29
+8089 key_up 0x29
+8113 text prid 0004953a
+8164 key_down 0x1C
+8168 key_up 0x1C
+8178 text Activate player 1
+8241 key_down 0x1C
+8245 key_up 0x1C
+8261 key_down 0x29
+8265 key_up 0x29
+8364 key_down 0x29
+8368 key_up 0x29
+8392 text coc TestSERobertDoorsSwitches
+8491 key_down 0x1C
+8495 key_up 0x1C
+8881 key_down 0x29
+8885 key_up 0x29
+8909 text player.moveto 00041ae4
+8987 key_down 0x1C
+8991 key_up 0x1C
+9022 key_down 0x29
+9026 key_up 0x29
+9050 text prid 00041ae4
+9101 key_down 0x1C
+9105 key_up 0x1C
+9115 text Activate player 1
+9178 key_down 0x1C
+9182 key_up 0x1C
+9198 key_down 0x29
+9202 key_up 0x29
+9296 key_down 0x29
+9300 key_up 0x29
+9324 text coc TestParticles
+9387 key_down 0x1C
+9391 key_up 0x1C
+9842 key_down 0x29
+9846 key_up 0x29
+9870 text tlb
+9891 key_down 0x1C
+9895 key_up 0x1C
+9907 text coc ICTalosBridge03
+9976 key_down 0x1C
+9980 key_up 0x1C
+10526 key_down 0x29
+10530 key_up 0x29
+10554 text player.additem 00025231 1
+10641 key_down 0x1C
+10645 key_up 0x1C
+10657 text player.additem 00017829 20
+10747 key_down 0x1C
+10751 key_up 0x1C
+10763 text player.equipitem 00025231
+10850 key_down 0x1C
+10854 key_up 0x1C
+10866 text player.equipitem 00017829
+10953 key_down 0x1C
+10957 key_up 0x1C
+10969 text tcl
+10990 key_down 0x1C
+10994 key_up 0x1C
+11006 text player.SetPos X 6144
+11078 key_down 0x1C
+11082 key_up 0x1C
+11094 text player.SetPos Y 63488
+11169 key_down 0x1C
+11173 key_up 0x1C
+11185 text player.SetPos Z 120
+11254 key_down 0x1C
+11258 key_up 0x1C
+11270 key_down 0x29
+11274 key_up 0x29
+11323 mouse_move 0 220
+11335 mouse_button 0 down
+11385 mouse_button 0 up
+11435 mouse_button 0 down
+11485 mouse_button 0 up
+11535 mouse_move 0 -220
+11547 key_down 0x29
+11551 key_up 0x29
+11575 text player.moveto 00119cdb
+11653 key_down 0x1C
+11657 key_up 0x1C
+11683 key_down 0x29
+11687 key_up 0x29
+11711 text tcl
+11732 key_down 0x1C
+11736 key_up 0x1C
+11748 key_down 0x29
+11752 key_up 0x29

@@ -779,20 +779,20 @@
     {
       "name": "s_lockpick_sneak",
       "subsystem": "Stealth & Crime",
-      "intent": "Lockpicking and Sneak: god mode, give 25 Lockpicks (0000000A), set security 100, coc WarehouseLock, moveto Very Easy locked Wooden Gate (0002B5C7), toggle Sneak (LCtrl 0x1D), face gate, activate Space (0x39) to enter Lockpick UI, dismiss tutorial, Auto Attempt unlock, un-sneak.",
+      "intent": "Lockpicking and Sneak: god mode, give 25 Lockpicks (0000000A), set security 100, coc WarehouseLock, moveto Very Easy locked Wooden Gate (0002B5C7) with offset -13.4 47 -44.6 so the player lands clear of the gate (a plain moveto lands inside the gate's collision and the push-out spot differs between engines by 3.65 u, G-54 family), toggle Sneak (LCtrl 0x1D), face gate, activate Space (0x39) to enter Lockpick UI, dismiss tutorial, Auto Attempt unlock, un-sneak.",
       "status": "confirmed",
-      "exit_frame": 2145,
+      "exit_frame": 2155,
       "shot_frames": [
         800,
-        1787,
-        1857,
-        1911,
-        2035,
-        2085
+        1797,
+        1867,
+        1921,
+        2045,
+        2095
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "16a7d869c241c3f49d0eaf120074030d5332c606a781b1a6c8c333034362f1b1"
+      "source_sha256": "002445c4b77bae93b9aabf1c8064d2012a0a034b79ff337bdb687b83ab151562"
     },
     {
       "name": "s_look_around",
@@ -1391,29 +1391,29 @@
     {
       "name": "s_wave2_crime_combat_havok",
       "subsystem": "Stealth & Crime",
-      "intent": "Wave 2 Crime, Combat & Havok: first-person (R) in god mode with 500g; enters WarehouseTrespass at night (23:00, TrespassPackage) and attempts Sneak pickpocket on TestBelgarr, steals owned IronCuirass in ICMarketDistrictTheBestDefense, resolves Guard Arrest via Pay Gold branch in WeyeExterior, engages WarehouseFight NPCs (CombatController, FleePackage, SpectatorPackage, Block+Space Yield, PushActorAway ragdoll), triggers CGGoblinRopeRock01 in TestHavok and RuinsButtonDementia01 in TestSERobertDoorsSwitches, inspects TestParticles (NiPSys), and shoots Iron Arrows into Lake Rumare water at ICTalosBridge03; ends cleanly in mode=1.",
+      "intent": "Wave 2 Crime, Combat & Havok: first-person (R) in god mode with 500g; enters WarehouseTrespass at night (23:00, TrespassPackage) and attempts Sneak pickpocket on TestBelgarr, steals owned IronCuirass in ICMarketDistrictTheBestDefense (AI frozen with a global tai and the three shop NPCs disabled before the moveto; player pinned with SetPos at the rest spot after the pickup), resolves Guard Arrest via Pay Gold branch in WeyeExterior (AI back on), engages WarehouseFight NPCs (AI frozen, bystanders disabled, TestMadmartigan pinned at his editor spot with SetPos/SetAngle before the moveto, AI back on before the punches: CombatController, Block+Space Yield, PushActorAway ragdoll), triggers CGGoblinRopeRock01 in TestHavok and RuinsButtonDementia01 in TestSERobertDoorsSwitches, inspects TestParticles (NiPSys), and shoots Iron Arrows into Lake Rumare water at ICTalosBridge03; ends cleanly in mode=1.",
       "status": "confirmed",
-      "exit_frame": 10489,
+      "exit_frame": 11861,
       "shot_frames": [
         800,
         2086,
         2141,
-        3301,
-        4424,
-        4786,
-        5745,
-        5802,
-        6103,
-        6992,
-        7924,
-        8470,
-        10043,
-        10143,
-        10429
+        3928,
+        5096,
+        5458,
+        7117,
+        7174,
+        7475,
+        8364,
+        9296,
+        9842,
+        11415,
+        11515,
+        11801
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "6f15bf22a9244c717885516acd99c68379bb27aafd6847502f9dedc71445431f"
+      "source_sha256": "5416b061ffd8499fa2464261dd35876c1d6e2546cf81395688f4c8071d6b04d6"
     },
     {
       "name": "s_wave2_magic_vampire_shrine",
