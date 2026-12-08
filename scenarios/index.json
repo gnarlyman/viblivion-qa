@@ -2902,6 +2902,59 @@
       "owner_note": "",
       "source": "viblivion-qa",
       "source_sha256": "c9ec458c5a91c0aaa42c1803f8e300d01dcb8d613505d58e777d2e019126d718"
+    },
+    {
+      "name": "s_g60_roxey_hearth_probe",
+      "subsystem": "World & Cells",
+      "intent": "G-60 probe: s_inn_roxey with tai before coc RoxeyInn and the original 240-frame W walk (1882-2122) into the hearth stones; the per-frame state log shows whether the player climbs the stones (viblivion V#3274 z~7180) or not (Retail R#3269 z~7157). Used to A/B main (no PR #47) against PR #47 alone.",
+      "status": "unconfirmed",
+      "exit_frame": 2478,
+      "shot_frames": [
+        1609,
+        1883,
+        2003,
+        2123,
+        2191,
+        2311,
+        2379,
+        2439
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source_sha256": "6ed787da5d8cd35a2c87d244c21101ca79ebc6e77402f8fa1a22b8b712568c56",
+      "source": "viblivion-qa"
+    },
+    {
+      "name": "s_g67_wtap_probe",
+      "subsystem": "Physics & Havok",
+      "intent": "G-67 probe: default Weye start (third person), tai, then W/S taps on open floor (W 6 / S 6, W 2 / S 2, W 20 / S 20 frames, ~120 idle frames after each) so the per-frame state log shows whether the player slides after key release (Retail slid ~5 u after a 6-frame W tap in s_death_load R#3387; viblivion stopped). Used to A/B main (no PR #47) against PR #47 alone.",
+      "status": "unconfirmed",
+      "exit_frame": 2060,
+      "shot_frames": [
+        1040,
+        1690,
+        2000
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "6c56ccae49c77aca92d2cf60a8d7bb2f93654cdcb0512db2d63d2c4611e00e59"
+    },
+    {
+      "name": "s_g67_wtap_after_load_probe",
+      "subsystem": "Physics & Havok",
+      "intent": "G-67 after-load probe: default Weye start (third person), tai, F5 quicksave, F9 quickload, then two 6-frame W taps ~150 frames apart; checks whether the post-load no-slide seen in s_death_load (R#3387 vs V#3395) needs only a load. s_g67_wtap_probe (no load) matches Retail on builds 39/40/53.",
+      "status": "unconfirmed",
+      "exit_frame": 2260,
+      "shot_frames": [
+        1040,
+        1800,
+        2200
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "f104c773a6fd0e260edda92b21f8649276f93cd6ed826bf85d15bb4592187d5e"
     }
   ]
 }
