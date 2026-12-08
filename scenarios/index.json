@@ -379,21 +379,21 @@
       "subsystem": "Dialogue & Services",
       "intent": "Dialogue and Barter: god mode, give gold and trade items, coc ICMarketDistrictThreeBrothersTradeGoods, moveto merchant Tertullian Verus (0001D20A), face him and activate Space (0x39) Dialogue, complete Persuasion (Bribe + Tutorial dismiss + 4-wedge round), open Barter, buy Burgundy Linens, exit Barter and Dialogue cleanly back to mode=1.",
       "status": "confirmed",
-      "exit_frame": 3089,
+      "exit_frame": 3177,
       "shot_frames": [
         800,
-        1943,
-        2093,
-        2157,
-        2520,
-        2648,
-        2707,
-        2761,
-        3029
+        2031,
+        2181,
+        2245,
+        2608,
+        2736,
+        2795,
+        2849,
+        3117
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "5d90a090e25b69edd1ce42ae8845d81115147a18340bf5408f42f6a25ea4669f"
+      "source_sha256": "4c3314986ca5c2095888f8bfe3ba221e7c8e0bf3370b29a17ebc5571c7ae038c"
     },
     {
       "name": "s_display_widescreen_msaa_bloom_matrix",
@@ -683,7 +683,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "9d641bc9406d58d740e3f105baeb131f85926d8a5a9023f3b9a703da72e57da8"
+      "source_sha256": "059302b7062236ee431ccd1d599fc5e59d5eb816169a46c198606680a238d0f1"
     },
     {
       "name": "s_inn_roxey",
@@ -1390,7 +1390,7 @@
       "subsystem": "Magic",
       "intent": "Wave 2 Magic, Vampirism & Shrine: first-person (R) in god mode with high magicka/skills and empty soul gems/Azura Star; becomes Stage 4 Vampire (Vampirism100) in TestVampireInterior, feeds on sleeping TestVampireFoodNPC, sleeps in unowned bed LCBed02L, takes midday exterior SunDamage and harvests MorningGloryBlue flora in WeyeExterior, cures Porphyric Hemophilia & activates Altar of the Nine + sits on pew in ChorrolChapelOfStendarr, casts Open Hard Lock on locked gate 0002b5c8, casts TestTelekinesis on dropped apples, captures Skeleton soul via SoulTrap kill, casts Turn Undead & Command Creature, and hits an armed Skingrad Guard with Disintegrate Armor/Weapon, Command Humanoid, Demoralize, lethal damage, and TestReanimate on the real corpse; clears bounty and ends cleanly in mode=1.",
       "status": "confirmed",
-      "exit_frame": 15140,
+      "exit_frame": 15226,
       "shot_frames": [
         800,
         4483,
@@ -1407,15 +1407,15 @@
         11765,
         12212,
         12662,
-        13538,
-        14186,
-        14431,
-        14888,
-        15080
+        13624,
+        14272,
+        14517,
+        14974,
+        15166
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "4daa857f4c051a639cb828028b20ca6f081801a7a2de810a6ad4e44c046c5328"
+      "source_sha256": "c5ebf7911153ca26587145cb6a9169f59cb75415d58995aa41ab0ea8df8e9d2c"
     },
     {
       "name": "s_wave2_services_progression_ui",
@@ -1484,32 +1484,32 @@
       "subsystem": "Dialogue & Services",
       "intent": "Wave 3 Persuasion, Alchemy Poison, Crafting & UI: first-person (R 0x13) with god mode; reads multi-page Book (00024562) & Scroll (0006d6ed) in BookMenu, crafts named Silence/Poison potion (0001ec8f+0003367d) in AlchemyMenu, enchants Iron Dagger (00019171) with Grand Soul Gem (000382df) via EnchantmentMenu + EnchantmentSettingMenu, damages Iron Cuirass/Dagger vs Wolf and exercises RepairMenu Repair All + PersuasionMenu Rotate on TestDenyiir (000281b2), then toggles MapMenu Local/World map, Custom Marker & Fast Travel UI; ends cleanly in mode=1.",
       "status": "confirmed",
-      "exit_frame": 9443,
+      "exit_frame": 9524,
       "shot_frames": [
         800,
-        2403,
-        2450,
-        2711,
-        3418,
-        3465,
-        4038,
-        4172,
-        4286,
-        6705,
-        6772,
-        6876,
-        7289,
-        7341,
-        8109,
-        8746,
-        8798,
-        8852,
-        9243,
-        9383
+        2484,
+        2531,
+        2792,
+        3499,
+        3546,
+        4119,
+        4253,
+        4367,
+        6786,
+        6853,
+        6957,
+        7370,
+        7422,
+        8190,
+        8827,
+        8879,
+        8933,
+        9324,
+        9464
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "528c1f0a075af6cde342d96a28151cb8d4c0432194911cb99e2908fa5d4b34c8"
+      "source_sha256": "7ec58532665f70b12977f8e5bfa026e76d433fa07aad53d366fd7874bd32ef72"
     },
     {
       "name": "s_wave3_underwater_stealth_mounted",
@@ -1577,24 +1577,24 @@
       "subsystem": "Stealth & Crime",
       "intent": "Wave 4 Prison Sentence, Ingredients, Load Doors, Stats/ActiveEffects & Manual Lockpick: first-person (R 0x13) in Weye; eats raw ingredients (Apple/Breadloaf/DaedraHeart via Actor_EquipIngredient), cycles StatsMenu (F1) all 5 tabs and MagicMenu (F3) Active Effects tab, exercises manual LockPickMenu tumbler push + Exit on locked door (0002b60e in WarehouseLock), traverses linked load doors Weye (00031412) <-> WeyeExterior (00031571), triggers Guard Arrest -> Go to Jail -> activates Bastion prison bedroll (0000a947) -> confirms ServeSentence (00670700) to serve time cleanly back in mode=1.",
       "status": "confirmed",
-      "exit_frame": 6479,
+      "exit_frame": 6546,
       "shot_frames": [
         800,
-        1886,
-        2062,
-        2266,
-        3068,
-        3170,
-        4216,
-        4598,
-        5447,
-        5729,
-        6278,
-        6419
+        1953,
+        2129,
+        2333,
+        3135,
+        3237,
+        4283,
+        4665,
+        5514,
+        5796,
+        6345,
+        6486
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "95889eccad2ee535850258c64e50377ac756b1089592a33c13486f49099aa7b0"
+      "source_sha256": "959a9f4422ddcb28353edc532e545e6407ba446a143eaea622659e90cdabc32d"
     },
     {
       "name": "s_wave4_traps_hinges_oblivion_shaders",

@@ -92,7 +92,32 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
     # H-44: recorded only when it differs from the 16 ms every earlier golden used, so those stay valid.
     if int(getattr(cfg, "retail_frame_ms", 16)) != 16:
         out["frame_ms"] = int(cfg.retail_frame_ms)
+    save_inputs = _save_checkpoint_inputs_sha(cfg, scenario_name)
+    if save_inputs:
+        out["save_inputs"] = save_inputs
     return out
+
+
+def _save_checkpoint_inputs_sha(cfg: AppConfig, scenario_name: str) -> str:
+    """Hash of the save checkpoints that change Retail's input, or "" for the plain end save.
+
+    Mid-run saves, `dismiss_modal` clicks and a disabled end save are typed into Retail's input
+    stream (H-61), so editing them in save_checkpoints.json must make the golden stale. Recorded
+    only for such scenarios, so goldens of scenarios with just the default end save stay valid.
+    """
+    path = cfg.scenarios_dir / "save_checkpoints.json"
+    try:
+        cps = resolve_save_checkpoints({"name": scenario_name}, config_path=path)
+    except (OSError, ValueError):
+        return ""
+    plain = len(cps) == 1 and cps[0].get("kind") == "end" and cps[0].get("frame") is None
+    if plain and not cps[0].get("dismiss_modal"):
+        return ""
+    key = [
+        [str(c.get("name")), c.get("frame"), str(c.get("kind")), bool(c.get("dismiss_modal"))]
+        for c in cps
+    ]
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
 def retail_inputs_current(
@@ -120,6 +145,7 @@ def retail_inputs_current(
         cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS
         or "frame_ms" in cur
         or "weather_pin_rule" in cur
+        or "save_inputs" in cur
     ):
         return False
     script = cfg.scenarios_dir / "scripts" / f"{name}.txt"

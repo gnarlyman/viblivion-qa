@@ -65,3 +65,26 @@ def test_run_retail_golden_captures_once_more_and_returns_the_newer(
     outcomes = iter([1])
     run = ro.run_retail_golden(None, db, "s_racy")  # type: ignore[arg-type]
     assert len(calls) == 1
+
+
+def test_capture_fingerprint_covers_checkpoints_that_change_retail_input(tmp_path: Path) -> None:
+    """H-61: mid-run saves and dismiss_modal clicks are Retail input, so they are fingerprinted."""
+    import json
+    import shutil
+    from types import SimpleNamespace
+
+    from vibqa.config import DEFAULT_REPO_ROOT
+
+    sc_dir = tmp_path / "scenarios"
+    shutil.copytree(DEFAULT_REPO_ROOT / "scenarios" / "scripts", sc_dir / "scripts")
+    cps = json.loads((DEFAULT_REPO_ROOT / "scenarios" / "save_checkpoints.json").read_text("utf-8"))
+    (sc_dir / "save_checkpoints.json").write_text(json.dumps(cps), encoding="utf-8")
+    cfg = SimpleNamespace(scenarios_dir=sc_dir, standins_dir=tmp_path, retail_frame_ms=16)
+
+    assert "save_inputs" not in ro.capture_inputs_fingerprint(cfg, "s_walk")  # plain end save
+    tour = ro.capture_inputs_fingerprint(cfg, "s_cell_tour")["save_inputs"]
+    cps["scenarios"]["s_cell_tour"][0]["frame"] += 10
+    cps["scenarios"]["s_walk"] = [{"name": "qa_end", "dismiss_modal": True}]
+    (sc_dir / "save_checkpoints.json").write_text(json.dumps(cps), encoding="utf-8")
+    assert ro.capture_inputs_fingerprint(cfg, "s_cell_tour")["save_inputs"] != tour
+    assert "save_inputs" in ro.capture_inputs_fingerprint(cfg, "s_walk")

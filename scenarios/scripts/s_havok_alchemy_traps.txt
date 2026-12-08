@@ -68,8 +68,8 @@
 2506 text Activate player 1
 2550 key_down 0x1C
 2553 key_up 0x1C
-2565 key_down 0x29
-2569 key_up 0x29
+2590 key_down 0x29
+2594 key_up 0x29
 2634 key_down 0x0F
 2638 key_up 0x0F
 2677 key_down 0x29

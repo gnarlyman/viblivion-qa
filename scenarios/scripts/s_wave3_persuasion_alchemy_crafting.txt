@@ -1,29 +1,29 @@
 # Wave 3 Persuasion, Alchemy Poison, Crafting & UI: first-person (R 0x13) with god mode; reads multi-page Book (00024562) & Scroll (0006d6ed) in BookMenu, crafts named Silence/Poison potion (0001ec8f+0003367d) in AlchemyMenu, enchants Iron Dagger (00019171) with Grand Soul Gem (000382df) via EnchantmentMenu + EnchantmentSettingMenu, damages Iron Cuirass/Dagger vs Wolf and exercises RepairMenu Repair All + PersuasionMenu Rotate on TestDenyiir (000281b2), then toggles MapMenu Local/World map, Custom Marker & Fast Travel UI; ends cleanly in mode=1.
 # shot: before_wave3_ui_crafting @800
-# r phase1_book_and_scroll @2268
-# shot: book_menu_page1 @2403
-# shot: book_menu_page2 @2450
-# shot: scroll_menu_open @2711
-# r phase2_alchemy_poison_create @2875
-# shot: alchemy_poison_ready @3418
-# shot: alchemy_poison_created @3465
-# r phase3_enchantment_create @3626
-# shot: enchantment_setting_open @4038
-# shot: enchantment_ready_to_create @4172
-# shot: enchantment_after_create @4286
-# r phase4_damage_and_vendor_repair_persuasion @4343
-# shot: denyiir_dialogue_menu @6705
-# shot: vendor_repair_menu_open @6772
-# shot: vendor_after_repair_all @6876
-# shot: persuasion_before_rotate @7289
-# shot: persuasion_after_rotate @7341
-# shot: after_persuasion_goodbye @8109
-# r phase5_map_menu_fast_travel @8109
-# shot: map_local_view @8746
-# shot: map_world_view @8798
-# shot: map_custom_marker @8852
-# shot: after_map_close @9243
-# shot: end_wave3_ui_crafting @9383
+# r phase1_book_and_scroll @2349
+# shot: book_menu_page1 @2484
+# shot: book_menu_page2 @2531
+# shot: scroll_menu_open @2792
+# r phase2_alchemy_poison_create @2956
+# shot: alchemy_poison_ready @3499
+# shot: alchemy_poison_created @3546
+# r phase3_enchantment_create @3707
+# shot: enchantment_setting_open @4119
+# shot: enchantment_ready_to_create @4253
+# shot: enchantment_after_create @4367
+# r phase4_damage_and_vendor_repair_persuasion @4424
+# shot: denyiir_dialogue_menu @6786
+# shot: vendor_repair_menu_open @6853
+# shot: vendor_after_repair_all @6957
+# shot: persuasion_before_rotate @7370
+# shot: persuasion_after_rotate @7422
+# shot: after_persuasion_goodbye @8190
+# r phase5_map_menu_fast_travel @8190
+# shot: map_local_view @8827
+# shot: map_world_view @8879
+# shot: map_custom_marker @8933
+# shot: after_map_close @9324
+# shot: end_wave3_ui_crafting @9464
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -43,513 +43,516 @@
 830 text tgm
 844 key_down 0x1C
 847 key_up 0x1C
-855 text set gamehour to 14
-899 key_down 0x1C
-902 key_up 0x1C
-910 text player.setcrimegold 0
-960 key_down 0x1C
-963 key_up 0x1C
-971 text player.setav alchemy 100
-1027 key_down 0x1C
-1030 key_up 0x1C
-1038 text player.setav speechcraft 50
-1100 key_down 0x1C
-1103 key_up 0x1C
-1111 text player.setav armorer 50
-1165 key_down 0x1C
-1168 key_up 0x1C
-1176 text player.setav health 2000
-1232 key_down 0x1C
-1235 key_up 0x1C
-1243 text player.setav fatigue 500
-1299 key_down 0x1C
-1302 key_up 0x1C
-1310 text player.ResetHealth
-1354 key_down 0x1C
-1357 key_up 0x1C
-1365 text player.additem 0000000f 10000
-1431 key_down 0x1C
-1434 key_up 0x1C
-1442 text player.additem 00024562 1
-1500 key_down 0x1C
-1503 key_up 0x1C
-1511 text player.additem 0006d6ed 1
-1569 key_down 0x1C
-1572 key_up 0x1C
-1580 text player.additem 000c7968 1
-1638 key_down 0x1C
-1641 key_up 0x1C
-1649 text player.additem 0006ee6a 1
-1707 key_down 0x1C
-1710 key_up 0x1C
-1718 text player.additem 0006ee66 1
-1776 key_down 0x1C
-1779 key_up 0x1C
-1787 text player.additem 0006ee64 1
-1845 key_down 0x1C
-1848 key_up 0x1C
-1856 text player.additem 0001ec8f 4
-1914 key_down 0x1C
-1917 key_up 0x1C
-1925 text player.additem 0003367d 4
-1983 key_down 0x1C
-1986 key_up 0x1C
-1994 text player.additem 000382df 2
-2052 key_down 0x1C
-2055 key_up 0x1C
-2063 text player.additem 00019171 1
-2121 key_down 0x1C
-2124 key_up 0x1C
-2132 text player.additem 0001c6d1 1
-2190 key_down 0x1C
-2193 key_up 0x1C
-2201 text player.addspell 000a97df
-2257 key_down 0x1C
-2260 key_up 0x1C
-2268 text player.equipitem 00024562
-2326 key_down 0x1C
-2329 key_up 0x1C
-2341 key_down 0x29
-2345 key_up 0x29
-2403 mouse_move -400 400
-2406 mouse_move -400 400
-2409 mouse_move -400 400
-2415 mouse_move 359 -61
-2425 mouse_button 0 down
-2429 mouse_button 0 up
-2450 mouse_move -400 400
-2453 mouse_move -400 400
-2456 mouse_move -400 400
-2462 mouse_move 281 -61
-2472 mouse_button 0 down
-2476 mouse_button 0 up
-2497 mouse_move -400 400
-2500 mouse_move -400 400
-2503 mouse_move -400 400
-2509 mouse_move 559 -61
-2519 mouse_button 0 down
-2523 mouse_button 0 up
-2554 key_down 0x29
-2558 key_up 0x29
-2576 text player.equipitem 0006d6ed
-2634 key_down 0x1C
-2637 key_up 0x1C
-2649 key_down 0x29
-2653 key_up 0x29
-2711 key_down 0xD0
-2727 key_up 0xD0
-2742 mouse_move -400 400
-2745 mouse_move -400 400
-2748 mouse_move -400 400
-2754 mouse_move 522 -58
-2764 mouse_button 0 down
-2768 mouse_button 0 up
-2799 key_down 0x0F
-2803 key_up 0x0F
-2837 key_down 0x0F
-2841 key_up 0x0F
-2875 key_down 0x29
-2879 key_up 0x29
-2897 text player.equipitem 000c7968
-2955 key_down 0x1C
-2958 key_up 0x1C
-2970 key_down 0x29
-2974 key_up 0x29
-3032 mouse_move -400 400
-3035 mouse_move -400 400
-3038 mouse_move -400 400
-3044 mouse_move 220 -258
-3054 mouse_button 0 down
-3058 mouse_button 0 up
-3074 mouse_move -400 400
-3077 mouse_move -400 400
-3080 mouse_move -400 400
-3086 mouse_move 140 -370
-3096 mouse_button 0 down
-3100 mouse_button 0 up
-3121 mouse_move -400 400
-3124 mouse_move -400 400
-3127 mouse_move -400 400
-3133 mouse_move 220 -220
-3143 mouse_button 0 down
-3147 mouse_button 0 up
-3163 mouse_move -400 400
-3166 mouse_move -400 400
-3169 mouse_move -400 400
-3175 mouse_move 140 -330
-3185 mouse_button 0 down
-3189 mouse_button 0 up
-3210 mouse_move -400 400
-3213 mouse_move -400 400
-3216 mouse_move -400 400
-3222 mouse_move 320 -364
-3232 mouse_button 0 down
-3236 mouse_button 0 up
-3247 key_down 0x0E
-3249 key_up 0x0E
-3255 key_down 0x0E
-3257 key_up 0x0E
-3263 key_down 0x0E
-3265 key_up 0x0E
-3271 key_down 0x0E
-3273 key_up 0x0E
-3279 key_down 0x0E
-3281 key_up 0x0E
-3287 key_down 0x0E
-3289 key_up 0x0E
-3295 key_down 0x0E
-3297 key_up 0x0E
-3303 key_down 0x0E
-3305 key_up 0x0E
-3311 key_down 0x0E
-3313 key_up 0x0E
-3319 key_down 0x0E
-3321 key_up 0x0E
-3327 key_down 0x0E
-3329 key_up 0x0E
-3335 key_down 0x0E
-3337 key_up 0x0E
-3343 key_down 0x0E
-3345 key_up 0x0E
-3351 key_down 0x0E
-3353 key_up 0x0E
-3359 key_down 0x0E
-3361 key_up 0x0E
-3367 key_down 0x0E
-3369 key_up 0x0E
-3381 text ToxicVial
-3418 mouse_move -400 400
-3421 mouse_move -400 400
-3424 mouse_move -400 400
-3430 mouse_move 220 -100
-3440 mouse_button 0 down
-3444 mouse_button 0 up
-3465 mouse_move -400 400
-3468 mouse_move -400 400
-3471 mouse_move -400 400
-3477 mouse_move 418 -104
-3487 mouse_button 0 down
-3491 mouse_button 0 up
-3522 mouse_move -400 400
-3525 mouse_move -400 400
-3528 mouse_move -400 400
-3534 mouse_move 320 -170
-3544 mouse_button 0 down
-3548 mouse_button 0 up
-3574 mouse_move -400 400
-3577 mouse_move -400 400
-3580 mouse_move -400 400
-3586 mouse_move 320 -148
-3596 mouse_button 0 down
-3600 mouse_button 0 up
-3626 key_down 0x29
-3630 key_up 0x29
-3648 text ShowEnchantment
-3686 key_down 0x1C
-3689 key_up 0x1C
-3701 key_down 0x29
-3705 key_up 0x29
-3763 mouse_move -400 400
-3766 mouse_move -400 400
-3769 mouse_move -400 400
-3775 mouse_move 211 -323
-3785 mouse_button 0 down
-3789 mouse_button 0 up
-3820 mouse_move -400 400
-3823 mouse_move -400 400
-3826 mouse_move -400 400
-3832 mouse_move 243 -357
-3842 mouse_button 0 down
-3846 mouse_button 0 up
-3872 mouse_move -400 400
-3875 mouse_move -400 400
-3878 mouse_move -400 400
-3884 mouse_move 409 -323
-3894 mouse_button 0 down
-3898 mouse_button 0 up
-3929 mouse_move -400 400
-3932 mouse_move -400 400
-3935 mouse_move -400 400
-3941 mouse_move 243 -357
-3951 mouse_button 0 down
-3955 mouse_button 0 up
-3981 mouse_move -400 400
-3984 mouse_move -400 400
-3987 mouse_move -400 400
-3993 mouse_move 204 -262
-4003 mouse_button 0 down
-4007 mouse_button 0 up
-4038 mouse_move -400 400
-4041 mouse_move -400 400
-4044 mouse_move -400 400
-4050 mouse_move 271 -116
-4060 mouse_button 0 down
-4064 mouse_button 0 up
-4095 mouse_move -400 400
-4098 mouse_move -400 400
-4101 mouse_move -400 400
-4107 mouse_move 314 -366
-4117 mouse_button 0 down
-4121 mouse_button 0 up
-4132 text SparkBlade
-4172 mouse_move -400 400
-4175 mouse_move -400 400
-4178 mouse_move -400 400
-4184 mouse_move 216 -107
-4194 mouse_button 0 down
-4198 mouse_button 0 up
-4229 mouse_move -400 400
-4232 mouse_move -400 400
-4235 mouse_move -400 400
-4241 mouse_move 320 -230
-4251 mouse_button 0 down
-4255 mouse_button 0 up
-4286 mouse_move -400 400
-4289 mouse_move -400 400
-4292 mouse_move -400 400
-4298 mouse_move 405 -108
-4308 mouse_button 0 down
-4312 mouse_button 0 up
-4343 key_down 0x29
-4347 key_up 0x29
-4365 text coc WarehouseCreatures
-4417 key_down 0x1C
-4420 key_up 0x1C
-5044 mouse_move -400 400
-5047 mouse_move -400 400
-5050 mouse_move -400 400
-5056 mouse_move 320 -172
-5066 mouse_button 0 down
-5070 mouse_button 0 up
-5096 key_down 0x29
-5100 key_up 0x29
-5118 text player.additem 00019171 1
-5176 key_down 0x1C
-5179 key_up 0x1C
-5187 text player.equipitem 0001c6d1
-5245 key_down 0x1C
-5248 key_up 0x1C
-5256 text player.equipitem 00019171
-5314 key_down 0x1C
-5317 key_up 0x1C
-5325 text tgm
-5339 key_down 0x1C
-5342 key_up 0x1C
-5350 text player.placeatme 0006e912 1 85 0
-5422 key_down 0x1C
-5425 key_up 0x1C
-5435 key_down 0x29
-5439 key_up 0x29
-5467 key_down 0x21
-5471 key_up 0x21
-5560 mouse_button 0 down
-5566 mouse_button 0 up
-5594 mouse_button 0 down
-5600 mouse_button 0 up
-5628 mouse_button 0 down
-5634 mouse_button 0 up
-5662 mouse_button 0 down
-5668 mouse_button 0 up
-5696 mouse_button 0 down
-5702 mouse_button 0 up
-5765 key_down 0x29
-5769 key_up 0x29
-5787 text tgm
-5801 key_down 0x1C
-5804 key_up 0x1C
-5812 text player.scaonactor
-5854 key_down 0x1C
-5857 key_up 0x1C
-5865 text player.ResetHealth
-5909 key_down 0x1C
-5912 key_up 0x1C
-5920 key_down 0x29
-5924 key_up 0x29
-5948 key_down 0x21
-5952 key_up 0x21
-5974 key_down 0x29
-5978 key_up 0x29
-5996 text coc WarehouseAI
-6034 key_down 0x1C
-6037 key_up 0x1C
-6175 key_down 0x29
-6179 key_up 0x29
-6195 text prid 000281b2
-6227 key_down 0x1C
-6230 key_up 0x1C
-6238 text SetRestrained 1
-6275 key_down 0x1C
-6278 key_up 0x1C
-6288 key_down 0x29
-6292 key_up 0x29
-6401 key_down 0x29
-6405 key_up 0x29
-6423 text player.moveto 000281b2 0 -55 0
-6491 key_down 0x1C
-6494 key_up 0x1C
-6537 face 000281b2
-6557 key_down 0x39
-6561 key_up 0x39
-6650 mouse_button 0 down
-6654 mouse_button 0 up
-6705 mouse_move -400 400
-6708 mouse_move -400 400
-6711 mouse_move -400 400
-6717 mouse_move 145 -36
-6727 mouse_button 0 down
-6731 mouse_button 0 up
-6772 mouse_move -400 400
-6775 mouse_move -400 400
-6778 mouse_move -400 400
-6784 mouse_move 204 -134
-6794 mouse_button 0 down
-6798 mouse_button 0 up
-6824 mouse_move -400 400
-6827 mouse_move -400 400
-6830 mouse_move -400 400
-6836 mouse_move 320 -238
-6846 mouse_button 0 down
-6850 mouse_button 0 up
-6876 mouse_move -400 400
-6879 mouse_move -400 400
-6882 mouse_move -400 400
-6888 mouse_move 432 -134
-6898 mouse_button 0 down
-6902 mouse_button 0 up
-6988 mouse_move -400 400
-6991 mouse_move -400 400
-6994 mouse_move -400 400
-7000 mouse_move 70 -34
-7010 mouse_button 0 down
-7014 mouse_button 0 up
-7055 mouse_move -400 400
-7058 mouse_move -400 400
-7061 mouse_move -400 400
-7067 mouse_move 54 -216
-7077 mouse_button 0 down
-7081 mouse_button 0 up
-7232 mouse_move -400 400
-7235 mouse_move -400 400
-7238 mouse_move -400 400
-7244 mouse_move 320 -163
-7254 mouse_button 0 down
-7258 mouse_button 0 up
-7289 mouse_move -400 400
-7292 mouse_move -400 400
-7295 mouse_move -400 400
-7301 mouse_move 156 -240
-7311 mouse_button 0 down
-7315 mouse_button 0 up
-7341 mouse_move -400 400
-7344 mouse_move -400 400
-7347 mouse_move -400 400
-7353 mouse_move 106 -400
-7493 mouse_move -400 400
-7496 mouse_move -400 400
-7499 mouse_move -400 400
-7505 mouse_move 320 -157
-7515 mouse_button 0 down
-7519 mouse_button 0 up
-7550 mouse_move -400 400
-7553 mouse_move -400 400
-7556 mouse_move -400 400
-7562 mouse_move 106 -400
-7572 mouse_button 0 down
-7576 mouse_button 0 up
-7612 mouse_move -400 400
-7615 mouse_move -400 400
-7618 mouse_move -400 400
-7624 mouse_move 142 -366
-7634 mouse_button 0 down
-7638 mouse_button 0 up
-7674 mouse_move -400 400
-7677 mouse_move -400 400
-7680 mouse_move -400 400
-7686 mouse_move 106 -328
-7696 mouse_button 0 down
-7700 mouse_button 0 up
-7736 mouse_move -400 400
-7739 mouse_move -400 400
-7742 mouse_move -400 400
-7748 mouse_move 70 -366
-7758 mouse_button 0 down
-7762 mouse_button 0 up
-7893 mouse_move -400 400
-7896 mouse_move -400 400
-7899 mouse_move -400 400
-7905 mouse_move 320 -157
-7915 mouse_button 0 down
-7919 mouse_button 0 up
-7945 mouse_move -400 400
-7948 mouse_move -400 400
-7951 mouse_move -400 400
-7957 mouse_move 156 -216
-7967 mouse_button 0 down
-7971 mouse_button 0 up
-8022 mouse_move -400 400
-8025 mouse_move -400 400
-8028 mouse_move -400 400
-8034 mouse_move 258 -36
-8044 mouse_button 0 down
-8048 mouse_button 0 up
-8109 key_down 0x29
-8113 key_up 0x29
-8131 text coc WeyeExterior
-8171 key_down 0x1C
-8174 key_up 0x1C
-8558 key_down 0x29
-8562 key_up 0x29
-8580 text tmm 1
-8598 key_down 0x1C
-8601 key_up 0x1C
-8613 key_down 0x29
-8617 key_up 0x29
-8651 key_down 0x3E
-8655 key_up 0x3E
-8694 mouse_move -400 400
-8697 mouse_move -400 400
-8700 mouse_move -400 400
-8706 mouse_move 80 -75
-8716 mouse_button 0 down
-8720 mouse_button 0 up
-8746 mouse_move -400 400
-8749 mouse_move -400 400
-8752 mouse_move -400 400
-8758 mouse_move 150 -75
-8768 mouse_button 0 down
-8772 mouse_button 0 up
-8798 mouse_move -400 400
-8801 mouse_move -400 400
-8804 mouse_move -400 400
-8810 mouse_move 270 -280
-8820 key_down 0x2A
-8823 mouse_button 0 down
-8827 mouse_button 0 up
-8827 key_up 0x2A
-8852 mouse_move -400 400
-8855 mouse_move -400 400
-8858 mouse_move -400 400
-8864 mouse_move 320 -238
-8874 mouse_button 0 down
-8878 mouse_button 0 up
-8904 mouse_move -400 400
-8907 mouse_move -400 400
-8910 mouse_move -400 400
-8916 mouse_move 320 -232
-8926 mouse_button 0 down
-8930 mouse_button 0 up
-8961 mouse_move -400 400
-8964 mouse_move -400 400
-8967 mouse_move -400 400
-8973 mouse_move 320 -238
-8983 mouse_button 0 down
-8987 mouse_button 0 up
-9020 key_down 0x0F
-9024 key_up 0x0F
-9243 key_down 0x29
-9247 key_up 0x29
-9265 text player.setcrimegold 0
-9315 key_down 0x1C
-9318 key_up 0x1C
-9328 key_down 0x29
-9332 key_up 0x29
+855 text set Tutorials.PersuasionHelp to 4
+925 key_down 0x1C
+928 key_up 0x1C
+936 text set gamehour to 14
+980 key_down 0x1C
+983 key_up 0x1C
+991 text player.setcrimegold 0
+1041 key_down 0x1C
+1044 key_up 0x1C
+1052 text player.setav alchemy 100
+1108 key_down 0x1C
+1111 key_up 0x1C
+1119 text player.setav speechcraft 50
+1181 key_down 0x1C
+1184 key_up 0x1C
+1192 text player.setav armorer 50
+1246 key_down 0x1C
+1249 key_up 0x1C
+1257 text player.setav health 2000
+1313 key_down 0x1C
+1316 key_up 0x1C
+1324 text player.setav fatigue 500
+1380 key_down 0x1C
+1383 key_up 0x1C
+1391 text player.ResetHealth
+1435 key_down 0x1C
+1438 key_up 0x1C
+1446 text player.additem 0000000f 10000
+1512 key_down 0x1C
+1515 key_up 0x1C
+1523 text player.additem 00024562 1
+1581 key_down 0x1C
+1584 key_up 0x1C
+1592 text player.additem 0006d6ed 1
+1650 key_down 0x1C
+1653 key_up 0x1C
+1661 text player.additem 000c7968 1
+1719 key_down 0x1C
+1722 key_up 0x1C
+1730 text player.additem 0006ee6a 1
+1788 key_down 0x1C
+1791 key_up 0x1C
+1799 text player.additem 0006ee66 1
+1857 key_down 0x1C
+1860 key_up 0x1C
+1868 text player.additem 0006ee64 1
+1926 key_down 0x1C
+1929 key_up 0x1C
+1937 text player.additem 0001ec8f 4
+1995 key_down 0x1C
+1998 key_up 0x1C
+2006 text player.additem 0003367d 4
+2064 key_down 0x1C
+2067 key_up 0x1C
+2075 text player.additem 000382df 2
+2133 key_down 0x1C
+2136 key_up 0x1C
+2144 text player.additem 00019171 1
+2202 key_down 0x1C
+2205 key_up 0x1C
+2213 text player.additem 0001c6d1 1
+2271 key_down 0x1C
+2274 key_up 0x1C
+2282 text player.addspell 000a97df
+2338 key_down 0x1C
+2341 key_up 0x1C
+2349 text player.equipitem 00024562
+2407 key_down 0x1C
+2410 key_up 0x1C
+2422 key_down 0x29
+2426 key_up 0x29
+2484 mouse_move -400 400
+2487 mouse_move -400 400
+2490 mouse_move -400 400
+2496 mouse_move 359 -61
+2506 mouse_button 0 down
+2510 mouse_button 0 up
+2531 mouse_move -400 400
+2534 mouse_move -400 400
+2537 mouse_move -400 400
+2543 mouse_move 281 -61
+2553 mouse_button 0 down
+2557 mouse_button 0 up
+2578 mouse_move -400 400
+2581 mouse_move -400 400
+2584 mouse_move -400 400
+2590 mouse_move 559 -61
+2600 mouse_button 0 down
+2604 mouse_button 0 up
+2635 key_down 0x29
+2639 key_up 0x29
+2657 text player.equipitem 0006d6ed
+2715 key_down 0x1C
+2718 key_up 0x1C
+2730 key_down 0x29
+2734 key_up 0x29
+2792 key_down 0xD0
+2808 key_up 0xD0
+2823 mouse_move -400 400
+2826 mouse_move -400 400
+2829 mouse_move -400 400
+2835 mouse_move 522 -58
+2845 mouse_button 0 down
+2849 mouse_button 0 up
+2880 key_down 0x0F
+2884 key_up 0x0F
+2918 key_down 0x0F
+2922 key_up 0x0F
+2956 key_down 0x29
+2960 key_up 0x29
+2978 text player.equipitem 000c7968
+3036 key_down 0x1C
+3039 key_up 0x1C
+3051 key_down 0x29
+3055 key_up 0x29
+3113 mouse_move -400 400
+3116 mouse_move -400 400
+3119 mouse_move -400 400
+3125 mouse_move 220 -258
+3135 mouse_button 0 down
+3139 mouse_button 0 up
+3155 mouse_move -400 400
+3158 mouse_move -400 400
+3161 mouse_move -400 400
+3167 mouse_move 140 -370
+3177 mouse_button 0 down
+3181 mouse_button 0 up
+3202 mouse_move -400 400
+3205 mouse_move -400 400
+3208 mouse_move -400 400
+3214 mouse_move 220 -220
+3224 mouse_button 0 down
+3228 mouse_button 0 up
+3244 mouse_move -400 400
+3247 mouse_move -400 400
+3250 mouse_move -400 400
+3256 mouse_move 140 -330
+3266 mouse_button 0 down
+3270 mouse_button 0 up
+3291 mouse_move -400 400
+3294 mouse_move -400 400
+3297 mouse_move -400 400
+3303 mouse_move 320 -364
+3313 mouse_button 0 down
+3317 mouse_button 0 up
+3328 key_down 0x0E
+3330 key_up 0x0E
+3336 key_down 0x0E
+3338 key_up 0x0E
+3344 key_down 0x0E
+3346 key_up 0x0E
+3352 key_down 0x0E
+3354 key_up 0x0E
+3360 key_down 0x0E
+3362 key_up 0x0E
+3368 key_down 0x0E
+3370 key_up 0x0E
+3376 key_down 0x0E
+3378 key_up 0x0E
+3384 key_down 0x0E
+3386 key_up 0x0E
+3392 key_down 0x0E
+3394 key_up 0x0E
+3400 key_down 0x0E
+3402 key_up 0x0E
+3408 key_down 0x0E
+3410 key_up 0x0E
+3416 key_down 0x0E
+3418 key_up 0x0E
+3424 key_down 0x0E
+3426 key_up 0x0E
+3432 key_down 0x0E
+3434 key_up 0x0E
+3440 key_down 0x0E
+3442 key_up 0x0E
+3448 key_down 0x0E
+3450 key_up 0x0E
+3462 text ToxicVial
+3499 mouse_move -400 400
+3502 mouse_move -400 400
+3505 mouse_move -400 400
+3511 mouse_move 220 -100
+3521 mouse_button 0 down
+3525 mouse_button 0 up
+3546 mouse_move -400 400
+3549 mouse_move -400 400
+3552 mouse_move -400 400
+3558 mouse_move 418 -104
+3568 mouse_button 0 down
+3572 mouse_button 0 up
+3603 mouse_move -400 400
+3606 mouse_move -400 400
+3609 mouse_move -400 400
+3615 mouse_move 320 -170
+3625 mouse_button 0 down
+3629 mouse_button 0 up
+3655 mouse_move -400 400
+3658 mouse_move -400 400
+3661 mouse_move -400 400
+3667 mouse_move 320 -148
+3677 mouse_button 0 down
+3681 mouse_button 0 up
+3707 key_down 0x29
+3711 key_up 0x29
+3729 text ShowEnchantment
+3767 key_down 0x1C
+3770 key_up 0x1C
+3782 key_down 0x29
+3786 key_up 0x29
+3844 mouse_move -400 400
+3847 mouse_move -400 400
+3850 mouse_move -400 400
+3856 mouse_move 211 -323
+3866 mouse_button 0 down
+3870 mouse_button 0 up
+3901 mouse_move -400 400
+3904 mouse_move -400 400
+3907 mouse_move -400 400
+3913 mouse_move 243 -357
+3923 mouse_button 0 down
+3927 mouse_button 0 up
+3953 mouse_move -400 400
+3956 mouse_move -400 400
+3959 mouse_move -400 400
+3965 mouse_move 409 -323
+3975 mouse_button 0 down
+3979 mouse_button 0 up
+4010 mouse_move -400 400
+4013 mouse_move -400 400
+4016 mouse_move -400 400
+4022 mouse_move 243 -357
+4032 mouse_button 0 down
+4036 mouse_button 0 up
+4062 mouse_move -400 400
+4065 mouse_move -400 400
+4068 mouse_move -400 400
+4074 mouse_move 204 -262
+4084 mouse_button 0 down
+4088 mouse_button 0 up
+4119 mouse_move -400 400
+4122 mouse_move -400 400
+4125 mouse_move -400 400
+4131 mouse_move 271 -116
+4141 mouse_button 0 down
+4145 mouse_button 0 up
+4176 mouse_move -400 400
+4179 mouse_move -400 400
+4182 mouse_move -400 400
+4188 mouse_move 314 -366
+4198 mouse_button 0 down
+4202 mouse_button 0 up
+4213 text SparkBlade
+4253 mouse_move -400 400
+4256 mouse_move -400 400
+4259 mouse_move -400 400
+4265 mouse_move 216 -107
+4275 mouse_button 0 down
+4279 mouse_button 0 up
+4310 mouse_move -400 400
+4313 mouse_move -400 400
+4316 mouse_move -400 400
+4322 mouse_move 320 -230
+4332 mouse_button 0 down
+4336 mouse_button 0 up
+4367 mouse_move -400 400
+4370 mouse_move -400 400
+4373 mouse_move -400 400
+4379 mouse_move 405 -108
+4389 mouse_button 0 down
+4393 mouse_button 0 up
+4424 key_down 0x29
+4428 key_up 0x29
+4446 text coc WarehouseCreatures
+4498 key_down 0x1C
+4501 key_up 0x1C
+5125 mouse_move -400 400
+5128 mouse_move -400 400
+5131 mouse_move -400 400
+5137 mouse_move 320 -172
+5147 mouse_button 0 down
+5151 mouse_button 0 up
+5177 key_down 0x29
+5181 key_up 0x29
+5199 text player.additem 00019171 1
+5257 key_down 0x1C
+5260 key_up 0x1C
+5268 text player.equipitem 0001c6d1
+5326 key_down 0x1C
+5329 key_up 0x1C
+5337 text player.equipitem 00019171
+5395 key_down 0x1C
+5398 key_up 0x1C
+5406 text tgm
+5420 key_down 0x1C
+5423 key_up 0x1C
+5431 text player.placeatme 0006e912 1 85 0
+5503 key_down 0x1C
+5506 key_up 0x1C
+5516 key_down 0x29
+5520 key_up 0x29
+5548 key_down 0x21
+5552 key_up 0x21
+5641 mouse_button 0 down
+5647 mouse_button 0 up
+5675 mouse_button 0 down
+5681 mouse_button 0 up
+5709 mouse_button 0 down
+5715 mouse_button 0 up
+5743 mouse_button 0 down
+5749 mouse_button 0 up
+5777 mouse_button 0 down
+5783 mouse_button 0 up
+5846 key_down 0x29
+5850 key_up 0x29
+5868 text tgm
+5882 key_down 0x1C
+5885 key_up 0x1C
+5893 text player.scaonactor
+5935 key_down 0x1C
+5938 key_up 0x1C
+5946 text player.ResetHealth
+5990 key_down 0x1C
+5993 key_up 0x1C
+6001 key_down 0x29
+6005 key_up 0x29
+6029 key_down 0x21
+6033 key_up 0x21
+6055 key_down 0x29
+6059 key_up 0x29
+6077 text coc WarehouseAI
+6115 key_down 0x1C
+6118 key_up 0x1C
+6256 key_down 0x29
+6260 key_up 0x29
+6276 text prid 000281b2
+6308 key_down 0x1C
+6311 key_up 0x1C
+6319 text SetRestrained 1
+6356 key_down 0x1C
+6359 key_up 0x1C
+6369 key_down 0x29
+6373 key_up 0x29
+6482 key_down 0x29
+6486 key_up 0x29
+6504 text player.moveto 000281b2 0 -55 0
+6572 key_down 0x1C
+6575 key_up 0x1C
+6618 face 000281b2
+6638 key_down 0x39
+6642 key_up 0x39
+6731 mouse_button 0 down
+6735 mouse_button 0 up
+6786 mouse_move -400 400
+6789 mouse_move -400 400
+6792 mouse_move -400 400
+6798 mouse_move 145 -36
+6808 mouse_button 0 down
+6812 mouse_button 0 up
+6853 mouse_move -400 400
+6856 mouse_move -400 400
+6859 mouse_move -400 400
+6865 mouse_move 204 -134
+6875 mouse_button 0 down
+6879 mouse_button 0 up
+6905 mouse_move -400 400
+6908 mouse_move -400 400
+6911 mouse_move -400 400
+6917 mouse_move 320 -238
+6927 mouse_button 0 down
+6931 mouse_button 0 up
+6957 mouse_move -400 400
+6960 mouse_move -400 400
+6963 mouse_move -400 400
+6969 mouse_move 432 -134
+6979 mouse_button 0 down
+6983 mouse_button 0 up
+7069 mouse_move -400 400
+7072 mouse_move -400 400
+7075 mouse_move -400 400
+7081 mouse_move 70 -34
+7091 mouse_button 0 down
+7095 mouse_button 0 up
+7136 mouse_move -400 400
+7139 mouse_move -400 400
+7142 mouse_move -400 400
+7148 mouse_move 54 -216
+7158 mouse_button 0 down
+7162 mouse_button 0 up
+7313 mouse_move -400 400
+7316 mouse_move -400 400
+7319 mouse_move -400 400
+7325 mouse_move 320 -163
+7335 mouse_button 0 down
+7339 mouse_button 0 up
+7370 mouse_move -400 400
+7373 mouse_move -400 400
+7376 mouse_move -400 400
+7382 mouse_move 156 -240
+7392 mouse_button 0 down
+7396 mouse_button 0 up
+7422 mouse_move -400 400
+7425 mouse_move -400 400
+7428 mouse_move -400 400
+7434 mouse_move 106 -400
+7574 mouse_move -400 400
+7577 mouse_move -400 400
+7580 mouse_move -400 400
+7586 mouse_move 320 -157
+7596 mouse_button 0 down
+7600 mouse_button 0 up
+7631 mouse_move -400 400
+7634 mouse_move -400 400
+7637 mouse_move -400 400
+7643 mouse_move 106 -400
+7653 mouse_button 0 down
+7657 mouse_button 0 up
+7693 mouse_move -400 400
+7696 mouse_move -400 400
+7699 mouse_move -400 400
+7705 mouse_move 142 -366
+7715 mouse_button 0 down
+7719 mouse_button 0 up
+7755 mouse_move -400 400
+7758 mouse_move -400 400
+7761 mouse_move -400 400
+7767 mouse_move 106 -328
+7777 mouse_button 0 down
+7781 mouse_button 0 up
+7817 mouse_move -400 400
+7820 mouse_move -400 400
+7823 mouse_move -400 400
+7829 mouse_move 70 -366
+7839 mouse_button 0 down
+7843 mouse_button 0 up
+7974 mouse_move -400 400
+7977 mouse_move -400 400
+7980 mouse_move -400 400
+7986 mouse_move 320 -157
+7996 mouse_button 0 down
+8000 mouse_button 0 up
+8026 mouse_move -400 400
+8029 mouse_move -400 400
+8032 mouse_move -400 400
+8038 mouse_move 156 -216
+8048 mouse_button 0 down
+8052 mouse_button 0 up
+8103 mouse_move -400 400
+8106 mouse_move -400 400
+8109 mouse_move -400 400
+8115 mouse_move 258 -36
+8125 mouse_button 0 down
+8129 mouse_button 0 up
+8190 key_down 0x29
+8194 key_up 0x29
+8212 text coc WeyeExterior
+8252 key_down 0x1C
+8255 key_up 0x1C
+8639 key_down 0x29
+8643 key_up 0x29
+8661 text tmm 1
+8679 key_down 0x1C
+8682 key_up 0x1C
+8694 key_down 0x29
+8698 key_up 0x29
+8732 key_down 0x3E
+8736 key_up 0x3E
+8775 mouse_move -400 400
+8778 mouse_move -400 400
+8781 mouse_move -400 400
+8787 mouse_move 80 -75
+8797 mouse_button 0 down
+8801 mouse_button 0 up
+8827 mouse_move -400 400
+8830 mouse_move -400 400
+8833 mouse_move -400 400
+8839 mouse_move 150 -75
+8849 mouse_button 0 down
+8853 mouse_button 0 up
+8879 mouse_move -400 400
+8882 mouse_move -400 400
+8885 mouse_move -400 400
+8891 mouse_move 270 -280
+8901 key_down 0x2A
+8904 mouse_button 0 down
+8908 mouse_button 0 up
+8908 key_up 0x2A
+8933 mouse_move -400 400
+8936 mouse_move -400 400
+8939 mouse_move -400 400
+8945 mouse_move 320 -238
+8955 mouse_button 0 down
+8959 mouse_button 0 up
+8985 mouse_move -400 400
+8988 mouse_move -400 400
+8991 mouse_move -400 400
+8997 mouse_move 320 -232
+9007 mouse_button 0 down
+9011 mouse_button 0 up
+9042 mouse_move -400 400
+9045 mouse_move -400 400
+9048 mouse_move -400 400
+9054 mouse_move 320 -238
+9064 mouse_button 0 down
+9068 mouse_button 0 up
+9101 key_down 0x0F
+9105 key_up 0x0F
+9324 key_down 0x29
+9328 key_up 0x29
+9346 text player.setcrimegold 0
+9396 key_down 0x1C
+9399 key_up 0x1C
+9409 key_down 0x29
+9413 key_up 0x29

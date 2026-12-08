@@ -1012,7 +1012,7 @@ def test_shim_frame_lookup_menu_vs_console_and_face_heading() -> None:
             ),
         ],
         retail_face_checks=[
-            FaceCheck(frame=1913, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
+            FaceCheck(frame=2001, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
         ],
         harness_mode="shim",
     )
@@ -1174,8 +1174,8 @@ def test_build_retail_input_with_saves_clears_fade_lock_and_wave3_script_closes_
     # Verify fixed s_wave3_persuasion_alchemy_crafting.txt uses 6-icon Denyiir coords and closes MapMenu
     w3_path = DEFAULT_REPO_ROOT / "scenarios" / "scripts" / "s_wave3_persuasion_alchemy_crafting.txt"
     w3_txt = w3_path.read_text(encoding="utf-8")
-    assert "6717 mouse_move 145 -36" in w3_txt
-    assert "8034 mouse_move 258 -36" in w3_txt
+    assert "6798 mouse_move 145 -36" in w3_txt
+    assert "8115 mouse_move 258 -36" in w3_txt
     shim_txt = extract_shim_script_from_retail_script(w3_txt)
     # Tab (0x0F) must close MapMenu after the final 8987 mouse release and before 9243 console cmd
     lines = [ln.strip() for ln in shim_txt.splitlines() if ln.strip() and not ln.startswith("#")]
@@ -1598,7 +1598,7 @@ def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
     shim_with_face = extract_shim_script_from_retail_script(
         db_txt, world_anchor_frame=742, scenario_name="s_dialogue_barter", emit_shim_face=True
     )
-    assert "1171 face 0001D20A" in shim_with_face
+    assert "1259 face 0001D20A" in shim_with_face
     assert "text coc ICMarketDistrictThreeBrothersTradeGoods" in shim_with_face
 
     idx = {e["name"]: e for e in load_scenario_index(cfg.scenarios_dir)}
@@ -1606,7 +1606,7 @@ def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
         idx["s_dialogue_barter"],
         script_text=db_txt,
         retail_face_checks=[
-            FaceCheck(frame=1913, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
+            FaceCheck(frame=2001, form_id=0x0001D20A, ok=1, dist=1.2, yaw=math.radians(135.0))
         ],
         harness_mode="shim",
         emit_shim_face=True,
