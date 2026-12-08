@@ -297,7 +297,9 @@ def build_shim_frame_lookup(
                 non1_runs.append((cur_start, s.frame, cell_changes))
                 cur_start = None
                 cell_changes = []
-                last_mode1_cell_change = None
+                # A cell change on the one gameplay frame that ends a console run belongs to the
+                # load that follows (`coc` typed in the console): carry it to the next run.
+                last_mode1_cell_change = s.frame if cell_changed else None
         if is_pop:
             prev_pop = s.cell_id
     if cur_start is not None:

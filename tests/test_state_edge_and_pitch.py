@@ -109,3 +109,35 @@ def test_different_cell_route_is_not_reanchored() -> None:
     m = compare_state_tracks(ref, cand, align_unpaused=True)["metrics"]
     assert m["cell_anchor_offsets"] == []
     assert m["cell_mismatches"] > 0
+
+
+def test_cell_change_on_the_frame_that_ends_a_console_run_starts_a_load() -> None:
+    """A `coc` typed in the console: the cell changes on the single gameplay frame between the
+    console run and the load screen. That load is still excluded (W1, worker w12)."""
+    from vibqa.compare.state_diff import build_shim_frame_lookup
+
+    def s(fr: int, mode: int, cell: str) -> StateSample:
+        return StateSample(frame=fr, world_frame=None, mode=mode, cell_id=cell, cflags=0,
+                           pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0))
+
+    samples = [s(100, 1, "0000A001")]
+    samples += [s(f, 1, "0000A001") for f in range(101, 150)]
+    samples += [s(f, 3, "0000A001") for f in range(150, 170)]   # console
+    samples += [s(170, 1, "0000B002")]                          # one gameplay frame, new cell
+    samples += [s(f, 4, "0000B002") for f in range(171, 290)]   # loading screen
+    samples += [s(f, 1, "0000B002") for f in range(290, 320)]
+    samples[0] = StateSample(frame=100, world_frame=0, mode=1, cell_id="0000A001", cflags=0,
+                             pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0))
+    _ws, at = build_shim_frame_lookup(samples, console_intervals=[(150, 169)], load_from_cell_change=True)
+    assert at(289) - at(171) <= 1  # the load does not advance the shim clock
+
+
+def test_created_spel_spit_padding_is_masked() -> None:
+    """SPIT's 3 bytes after the flags byte are uninitialized padding (Retail `00ff7f7f`, viblivion zeros)."""
+    from vibqa.compare.ess_diff import _mask_created_form_subrecord
+
+    head = bytes(12)
+    r = _mask_created_form_subrecord("SPIT", head + bytes.fromhex("00ff7f7f"))
+    v = _mask_created_form_subrecord("SPIT", head + bytes.fromhex("00000000"))
+    assert r == v
+    assert _mask_created_form_subrecord("SPIT", head + bytes.fromhex("01000000")) != v  # flags kept

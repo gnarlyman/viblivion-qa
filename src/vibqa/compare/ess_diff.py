@@ -2046,8 +2046,12 @@ def _parse_created_form_subrecords(body: bytes) -> list[tuple[str, bytes]] | Non
 
 
 def _mask_created_form_subrecord(sub_type: str, payload: bytes) -> bytes:
-    """Mask ONLY the 3 uninitialized struct tail-padding bytes after flags/bNoAutoCalc in ENIT."""
-    if sub_type == "ENIT" and len(payload) in (8, 16):
+    """Mask ONLY the 3 uninitialized struct tail-padding bytes after the last flag byte.
+
+    ENIT (ENCH/ALCH: flags/bNoAutoCalc) and SPEL's 16-byte SPIT (type, cost, level, flags byte
+    + 3 padding bytes; Retail writes stack garbage there, viblivion zeros).
+    """
+    if (sub_type == "ENIT" and len(payload) in (8, 16)) or (sub_type == "SPIT" and len(payload) == 16):
         return payload[:-3] + b"\x00\x00\x00"
     return payload
 
