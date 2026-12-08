@@ -187,6 +187,22 @@ def _has_weather_pin_in_window(
     return False
 
 
+def _console_open_at(events: list[tuple[int, int, str, str]], frame: int) -> int | None:
+    """Index of the `0x29` press that left the console open at ``frame``, or None if it is closed.
+
+    Tracks the backquote toggle over the events before ``frame``; a teleport command closes it.
+    """
+    open_idx: int | None = None
+    for idx, (fr, _seq, op, arg) in enumerate(events):
+        if fr >= frame:
+            break
+        if op == "key_down" and arg.lower() == "0x29":
+            open_idx = idx if open_idx is None else None
+        elif op == "text" and open_idx is not None and _TELEPORT_CMD_RE.match(arg):
+            open_idx = None
+    return open_idx
+
+
 def _console_block_end_index(events: list[tuple[int, int, str, str]], teleport_idx: int) -> int:
     """Return index immediately after the console block containing `teleport_idx`.
 
@@ -282,6 +298,13 @@ def _inject_weather_pins_core(
     boot_cmds = build_weather_pin_commands(scenario_name, script_text, include_game_hour=True)
     boot_start = max(0, int(world_anchor_frame)) + _POST_WORLD_BUFFER_FRAMES
     boot_idx = next((idx for idx, ev in enumerate(events) if ev[0] >= boot_start), len(events))
+    # H-23 layer 2: a script that opened its console just before the pin would have the pin's
+    # backquote close it and its commands typed into gameplay (s_death_load: `t` opened Wait).
+    # Run the pin first, at the frame the script opens its console; the script follows after.
+    open_idx = None if legacy_short_gap else _console_open_at(events, boot_start)
+    if open_idx is not None:
+        boot_idx = open_idx
+        boot_start = events[open_idx][0]
     if boot_cmds and not _has_weather_pin_in_window(
         events, boot_idx, weather_id, max_frame=boot_start + 350
     ):

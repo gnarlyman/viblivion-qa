@@ -481,3 +481,26 @@ def test_weather_dawn_cloudy_overcast_audio_policy_opts_out() -> None:
     assert "text fw 00038EF0 1" in res["script_text"]
     assert "text fw 00038EEC 1" in res["script_text"]
 
+
+
+def test_boot_pin_does_not_type_into_a_console_the_script_opened() -> None:
+    """H-23 layer 2: s_death_load opens its console at 770, before the boot pin's 775."""
+    import re
+
+    from vibqa.weather_sync import inject_weather_pins_into_script
+
+    src = (DEFAULT_REPO_ROOT / "scenarios" / "scripts" / "s_death_load.txt").read_text(encoding="utf-8")
+    out, pins = inject_weather_pins_into_script(src, scenario_name="s_death_load")
+    assert pins[0]["kind"] == "world_entry" and pins[0]["start_frame"] == 770
+    is_open = False
+    for line in out.splitlines():
+        m = re.match(r"(\d+) (\S+) ?(.*)", line)
+        if not m:
+            continue
+        op, arg = m[2], m[3]
+        if op == "key_down" and arg.lower() == "0x29":
+            is_open = not is_open
+        elif op == "text":
+            assert is_open, f"typed into gameplay: {line}"
+            if re.match(r"(coc|coe|cow|player\.moveto|moveto) ", arg, re.I):
+                is_open = False
