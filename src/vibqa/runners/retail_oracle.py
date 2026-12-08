@@ -722,3 +722,47 @@ def run_retail_capture(
     finally:
         if not keep_sandbox:
             safe_remove_sandbox(sandbox_dir)
+
+
+def missed_usual_end_save(db: Database, run: dict[str, Any]) -> bool:
+    """True when an ok Retail capture made no save although an earlier golden of its scenario did.
+
+    H-58: some scenarios race (a guard arrest, a tutorial popup) and a capture can end stuck in a
+    menu where the end save cannot be made. Scenarios that never produce a save do not count.
+    """
+    if run.get("status") != "ok" or int((run.get("summary") or {}).get("saves_captured") or 0) > 0:
+        return False
+    prior = db.list_runs(scenario_name=run.get("scenario_name"), engine_kind="retail", limit=25)
+    return any(
+        r["id"] != run.get("id")
+        and r["status"] == "ok"
+        and int((r.get("summary") or {}).get("saves_captured") or 0) > 0
+        for r in prior
+    )
+
+
+def run_retail_golden(
+    cfg: AppConfig,
+    db: Database,
+    scenario_name: str,
+    *,
+    capture: Callable[..., dict[str, Any]] | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Capture a golden; capture once more if it missed an end save its scenario normally makes.
+
+    The newer capture becomes the golden (goldens are picked newest first), so a capture that
+    landed on a scenario's rare stuck outcome is not used when a retry reaches the end save.
+    ``capture`` defaults to :func:`run_retail_capture` (callers pass their own reference).
+    """
+    run_capture = capture or run_retail_capture
+    run = run_capture(cfg, db, scenario_name, **kwargs)
+    cancel_check = kwargs.get("cancel_check")
+    if missed_usual_end_save(db, run) and not (cancel_check and cancel_check()):
+        print(
+            f"Retail R#{run.get('id')} {scenario_name}: no end save, unlike earlier goldens; "
+            "capturing once more (H-58)",
+            flush=True,
+        )
+        run = run_capture(cfg, db, scenario_name, **kwargs)
+    return run

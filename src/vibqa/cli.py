@@ -44,7 +44,11 @@ from vibqa.runners.micro_fuzz import (
     generate_micro_fuzz_script,
     run_micro_fuzz_batch,
 )
-from vibqa.runners.retail_oracle import retail_inputs_current, run_retail_capture
+from vibqa.runners.retail_oracle import (
+    retail_inputs_current,
+    run_retail_capture,
+    run_retail_golden,
+)
 from vibqa.runners.viblivion_builder import build_viblivion_pr_stack, fetch_open_pr_numbers
 from vibqa.runners.viblivion_runner import (
     DEFAULT_LOAD_PAUSE,
@@ -1127,10 +1131,11 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         sc_name = str(sc_obj["name"])
         r_timeout = _retail_timeout_for(sc_obj)
         try:
-            run = run_retail_capture(
+            run = run_retail_golden(
                 cfg,
                 db,
                 sc_name,
+                capture=run_retail_capture,
                 timeout_s=r_timeout,
                 ini_overrides=retail_ov or None,
                 weather_sync=weather_sync,
@@ -2134,10 +2139,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         reused_retail = False
         if args.refresh_retail or retail_run is None:
-            retail_run = run_retail_capture(
+            retail_run = run_retail_golden(
                 cfg,
                 db,
                 args.scenario,
+                capture=run_retail_capture,
                 timeout_s=args.retail_timeout or _retail_timeout_for(db.get_scenario(args.scenario)),
                 ini_overrides=retail_ov or None,
                 weather_sync=weather_sync,
