@@ -1,10 +1,20 @@
-# Console & world commands: god mode, coc WeyeExterior, exercises hex-FormID faction/class/race/birthsign/ownership/effect/sound commands, ForceWeather (ThunderstormKvatch -> Clear), SetCameraFOV/ClipDist/Fog, Play/StopMagicShaderVisuals & MagicEffectVisuals, ToggleTrees, and exterior walk; no crash-prone debug commands (no OutputLocalMapPictures/ShowRenderPasses/GetAlarmed/SetOpenState/ReloadCurrentWeather).
+# Console & world commands: god mode, coc WeyeExterior, exercises hex-FormID faction/class/race/birthsign/ownership/effect/sound commands, ForceWeather (ThunderstormKvatch -> Clear before the FOV/fog shot, so no lightning flash), SetCameraFOV/ClipDist/Fog, console-history shots before each console close, Play/StopMagicShaderVisuals & MagicEffectVisuals, ToggleTrees, and exterior walk; no crash-prone debug commands (no OutputLocalMapPictures/ShowRenderPasses/GetAlarmed/SetOpenState/ReloadCurrentWeather).
 # shot: before_world_cmds @800
 # shot: weye_exterior_loaded @1603
+# shot: con_faction_class @2040
+# shot: con_race_birthsign @2480
+# shot: con_expelled_reaction @2964
+# shot: con_rank_combatstyle @3486
+# shot: con_cell_owner_crime @3888
+# shot: con_effect_sound_weather @4298
 # shot: weather_thunderstorm @4406
-# shot: fov90_fog @4847
+# shot: con_weather_fov_fog @4774
+# shot: fov90_fog_clear @4847
+# shot: con_shader_play @5188
 # shot: ghost_shader_clear @5266
+# shot: con_effect_trees @5646
 # shot: toggle_trees_off @5714
+# shot: con_trees_shadows @6118
 # shot: after_world_walk @6311
 400 mouse_move -400 400
 403 mouse_move -400 400
@@ -68,7 +78,7 @@
 2831 text GetFactionReaction 0002228F 00022296
 2951 key_down 0x1C
 2955 key_up 0x1C
-2969 text GetFactionRankDifference 0002228F player
+2969 text player.GetFactionRankDifference 0002228F player
 3101 key_down 0x1C
 3105 key_up 0x1C
 3119 text player.SetFactionRank 0002228F 1
@@ -83,19 +93,19 @@
 3491 text GetInCellParam Weye player
 3581 key_down 0x1C
 3585 key_up 0x1C
-3599 text IsCellOwner Weye player
+3599 text IsCellOwner Weye 00000007
 3680 key_down 0x1C
 3684 key_up 0x1C
 3698 text player.GetCrime player 0
 3782 key_down 0x1C
 3786 key_up 0x1C
-3800 text player.IsOwner player
+3800 text player.IsOwner 00000007
 3875 key_down 0x1C
 3879 key_up 0x1C
 3893 text player.HasMagicEffect 0003ABF5
 3995 key_down 0x1C
 3999 key_up 0x1C
-4013 text PreloadMagicEffect 0003ABF5
+4013 text player.PreloadMagicEffect 0003ABF5
 4106 key_down 0x1C
 4110 key_up 0x1C
 4124 text PlaySound 0017D406
@@ -111,10 +121,10 @@
 4434 text GetIsCurrentWeather 00008BBC
 4530 key_down 0x1C
 4534 key_up 0x1C
-4548 text SetCameraFOV 90
+4548 text ForceWeather 00038EEE
 4605 key_down 0x1C
 4609 key_up 0x1C
-4623 text SetClipDist 35000
+4623 text SetCameraFOV 90
 4686 key_down 0x1C
 4690 key_up 0x1C
 4704 text SetFog 500 8000
@@ -124,7 +134,7 @@
 4783 key_up 0x29
 4847 key_down 0x29
 4851 key_up 0x29
-4875 text ForceWeather 00038EEE
+4875 text SetClipDist 35000
 4950 key_down 0x1C
 4954 key_up 0x1C
 4968 text SetCameraFOV 75

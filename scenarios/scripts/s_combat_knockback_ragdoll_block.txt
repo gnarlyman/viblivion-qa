@@ -1,12 +1,12 @@
-# s_combat_knockback_ragdoll_block: Regression test for Issue #69 (Actor::AttackHandling 0x005FEBF0): in Weye interior (weye.ess, god mode, 3rd person, Aelwin 00185fe1 disabled), Phase 1 faces North (+Y) and spawns Marksman-25 BanditMissileMale2 (0003DC47 -> FF0008FD) 220 units ahead shooting Iron Arrows with player Agility 100 to test arrow knockback direction (Retail pushes backward -Y, viblivion pulls forward +Y); Phase 2 resets player to (-2.23, -147.05, -79.28) with Agility 1 / Luck 1 against the same Marksman-25 archer to test false KnockExplosion ragdolling (Retail staggers with GetKnockedState 0, viblivion ragdolls); Phase 3 switches FF0008FD to Iron Longsword at (-2.23, -65.0, -79.28) and blocks with Iron Shield to exercise ImpactMixer::PlayHitSound (swapped aiArmorType/aiShieldType).
+# s_combat_knockback_ragdoll_block: Regression test for Issue #69 (Actor::AttackHandling 0x005FEBF0): in Weye interior (weye.ess, god mode, 3rd person, Aelwin 00185fe1 disabled), Phase 1 faces North (+Y) and spawns Marksman-25 BanditMissileMale2 (0003DC47 -> FF0008FD) 220 units ahead shooting Iron Arrows with player Agility 100 to test arrow knockback direction (Retail pushes backward -Y, viblivion pulls forward +Y); Phase 2 resets player to (-2.23, -147.05, -79.28) with Agility 1 / Luck 1 against the same Marksman-25 archer to test false KnockExplosion ragdolling (Retail staggers with GetKnockedState 0, viblivion ragdolls); Phase 3 switches FF0008FD to Iron Longsword at (-2.23, -65.0, -79.28) and blocks with Iron Shield to exercise ImpactMixer::PlayHitSound (swapped aiArmorType/aiShieldType). Each phase boundary first stops the archer (setav aggression 0, stopcombat) and lets 120 frames pass with the console closed, so an arrow in flight or a knockback still moving the player when the console opens cannot carry over the SetPos reset; the archer is re-armed (setav aggression 100, startcombat player) just before each phase resumes.
 # shot: baseline_weye @800
 # shot: phase1_archer_ready @2260
 # shot: phase1_after_arrow_knockback @2610
-# shot: phase2_arrow_ragdoll_mid @3440
-# shot: phase2_arrow_ragdoll_end @3620
-# shot: phase3_shield_block_mid @5217
-# shot: phase3_shield_block_end @5337
-# shot: end_combat_issue69 @5599
+# shot: phase2_arrow_ragdoll_mid @3978
+# shot: phase2_arrow_ragdoll_end @4158
+# shot: phase3_shield_block_mid @6235
+# shot: phase3_shield_block_end @6355
+# shot: end_combat_issue69 @6617
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -95,101 +95,142 @@
 2710 text player.GetKnockedState
 2772 key_down 0x1C
 2775 key_up 0x1C
-2786 text player.SetPos X -2.23
-2846 key_down 0x1C
-2849 key_up 0x1C
-2860 text player.SetPos Y -147.05
-2924 key_down 0x1C
-2927 key_up 0x1C
-2938 text player.SetPos Z -79.28
-3000 key_down 0x1C
-3003 key_up 0x1C
-3014 text player.SetAngle Z 0
-3070 key_down 0x1C
-3073 key_up 0x1C
-3084 text player.setav agility 1
-3146 key_down 0x1C
-3149 key_up 0x1C
-3160 text player.setav luck 1
-3216 key_down 0x1C
-3219 key_up 0x1C
-3242 key_down 0x29
-3246 key_up 0x29
-3630 key_down 0x29
-3634 key_up 0x29
-3658 text player.GetKnockedState
-3720 key_down 0x1C
-3723 key_up 0x1C
-3734 text player.GetPos Y
-3782 key_down 0x1C
-3785 key_up 0x1C
-3796 text player.SetPos X -2.23
-3856 key_down 0x1C
-3859 key_up 0x1C
-3870 text player.SetPos Y -147.05
-3934 key_down 0x1C
-3937 key_up 0x1C
-3948 text player.SetPos Z -79.28
-4010 key_down 0x1C
-4013 key_up 0x1C
-4024 text player.SetAngle Z 0
-4080 key_down 0x1C
-4083 key_up 0x1C
-4094 text player.setav agility 100
-4160 key_down 0x1C
-4163 key_up 0x1C
-4174 text player.setav block 50
-4234 key_down 0x1C
-4237 key_up 0x1C
-4248 text player.additem 00000C0C 1
-4316 key_down 0x1C
-4319 key_up 0x1C
-4330 text player.additem 000352C1 1
-4398 key_down 0x1C
-4401 key_up 0x1C
-4412 text player.equipitem 00000C0C
-4480 key_down 0x1C
-4483 key_up 0x1C
-4494 text player.equipitem 000352C1
-4562 key_down 0x1C
-4565 key_up 0x1C
-4576 text prid FF0008FD
-4620 key_down 0x1C
-4623 key_up 0x1C
-4634 text removeallitems
-4680 key_down 0x1C
-4683 key_up 0x1C
-4694 text additem 00000C0C 1
-4748 key_down 0x1C
-4751 key_up 0x1C
-4762 text equipitem 00000C0C
-4816 key_down 0x1C
-4819 key_up 0x1C
-4830 text SetPos X -2.23
-4876 key_down 0x1C
-4879 key_up 0x1C
-4890 text SetPos Y -65.0
-4936 key_down 0x1C
-4939 key_up 0x1C
-4950 text SetPos Z -79.28
-4998 key_down 0x1C
-5001 key_up 0x1C
-5024 key_down 0x29
-5028 key_up 0x29
-5057 key_down 0x21
-5061 key_up 0x21
-5097 mouse_button 1 down
-5342 mouse_button 1 up
-5367 key_down 0x29
-5371 key_up 0x29
-5395 text prid FF0008FD
-5439 key_down 0x1C
-5442 key_up 0x1C
-5453 text kill
-5479 key_down 0x1C
-5482 key_up 0x1C
-5493 text disable
-5525 key_down 0x1C
-5528 key_up 0x1C
-5551 key_down 0x29
-5555 key_up 0x29
+2786 text prid FF0008FD
+2830 key_down 0x1C
+2833 key_up 0x1C
+2844 text setav aggression 0
+2898 key_down 0x1C
+2901 key_up 0x1C
+2912 text stopcombat
+2952 key_down 0x1C
+2955 key_up 0x1C
+2978 key_down 0x29
+2982 key_up 0x29
+3098 key_down 0x29
+3102 key_up 0x29
+3126 text player.SetPos X -2.23
+3186 key_down 0x1C
+3189 key_up 0x1C
+3200 text player.SetPos Y -147.05
+3264 key_down 0x1C
+3267 key_up 0x1C
+3278 text player.SetPos Z -79.28
+3340 key_down 0x1C
+3343 key_up 0x1C
+3354 text player.SetAngle Z 0
+3410 key_down 0x1C
+3413 key_up 0x1C
+3424 text player.setav agility 1
+3486 key_down 0x1C
+3489 key_up 0x1C
+3500 text player.setav luck 1
+3556 key_down 0x1C
+3559 key_up 0x1C
+3570 text prid FF0008FD
+3614 key_down 0x1C
+3617 key_up 0x1C
+3628 text setav aggression 100
+3686 key_down 0x1C
+3689 key_up 0x1C
+3700 text startcombat player
+3754 key_down 0x1C
+3757 key_up 0x1C
+3780 key_down 0x29
+3784 key_up 0x29
+4168 key_down 0x29
+4172 key_up 0x29
+4196 text player.GetKnockedState
+4258 key_down 0x1C
+4261 key_up 0x1C
+4272 text player.GetPos Y
+4320 key_down 0x1C
+4323 key_up 0x1C
+4334 text prid FF0008FD
+4378 key_down 0x1C
+4381 key_up 0x1C
+4392 text setav aggression 0
+4446 key_down 0x1C
+4449 key_up 0x1C
+4460 text stopcombat
+4500 key_down 0x1C
+4503 key_up 0x1C
+4526 key_down 0x29
+4530 key_up 0x29
+4646 key_down 0x29
+4650 key_up 0x29
+4674 text player.SetPos X -2.23
+4734 key_down 0x1C
+4737 key_up 0x1C
+4748 text player.SetPos Y -147.05
+4812 key_down 0x1C
+4815 key_up 0x1C
+4826 text player.SetPos Z -79.28
+4888 key_down 0x1C
+4891 key_up 0x1C
+4902 text player.SetAngle Z 0
+4958 key_down 0x1C
+4961 key_up 0x1C
+4972 text player.setav agility 100
+5038 key_down 0x1C
+5041 key_up 0x1C
+5052 text player.setav block 50
+5112 key_down 0x1C
+5115 key_up 0x1C
+5126 text player.additem 00000C0C 1
+5194 key_down 0x1C
+5197 key_up 0x1C
+5208 text player.additem 000352C1 1
+5276 key_down 0x1C
+5279 key_up 0x1C
+5290 text player.equipitem 00000C0C
+5358 key_down 0x1C
+5361 key_up 0x1C
+5372 text player.equipitem 000352C1
+5440 key_down 0x1C
+5443 key_up 0x1C
+5454 text prid FF0008FD
+5498 key_down 0x1C
+5501 key_up 0x1C
+5512 text removeallitems
+5558 key_down 0x1C
+5561 key_up 0x1C
+5572 text additem 00000C0C 1
+5626 key_down 0x1C
+5629 key_up 0x1C
+5640 text equipitem 00000C0C
+5694 key_down 0x1C
+5697 key_up 0x1C
+5708 text SetPos X -2.23
+5754 key_down 0x1C
+5757 key_up 0x1C
+5768 text SetPos Y -65.0
+5814 key_down 0x1C
+5817 key_up 0x1C
+5828 text SetPos Z -79.28
+5876 key_down 0x1C
+5879 key_up 0x1C
+5890 text setav aggression 100
+5948 key_down 0x1C
+5951 key_up 0x1C
+5962 text startcombat player
+6016 key_down 0x1C
+6019 key_up 0x1C
+6042 key_down 0x29
+6046 key_up 0x29
+6075 key_down 0x21
+6079 key_up 0x21
+6115 mouse_button 1 down
+6360 mouse_button 1 up
+6385 key_down 0x29
+6389 key_up 0x29
+6413 text prid FF0008FD
+6457 key_down 0x1C
+6460 key_up 0x1C
+6471 text kill
+6497 key_down 0x1C
+6500 key_up 0x1C
+6511 text disable
+6543 key_down 0x1C
+6546 key_up 0x1C
+6569 key_down 0x29
+6573 key_up 0x29

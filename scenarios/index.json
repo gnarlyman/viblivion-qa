@@ -225,21 +225,21 @@
       "subsystem": "Combat",
       "intent": "Regression test for Issue #69 (Actor::AttackHandling 0x005FEBF0): in Weye interior (weye.ess, god mode, 3rd person, Aelwin 00185fe1 disabled), Phase 1 faces North (+Y) and spawns Marksman-25 BanditMissileMale2 (0003DC47 -> FF0008FD) 220 units ahead shooting Iron Arrows with player Agility 100 to test arrow knockback direction (Retail pushes backward -Y, viblivion pulls forward +Y); Phase 2 resets player to (-2.23, -147.05, -79.28) with Agility 1 / Luck 1 against the same Marksman-25 archer to test false KnockExplosion ragdolling (Retail staggers with GetKnockedState 0, viblivion ragdolls); Phase 3 switches FF0008FD to Iron Longsword at (-2.23, -65.0, -79.28) and blocks with Iron Shield to exercise ImpactMixer::PlayHitSound (swapped aiArmorType/aiShieldType).",
       "status": "confirmed",
-      "exit_frame": 5639,
+      "exit_frame": 6657,
       "shot_frames": [
         800,
         2260,
         2610,
-        3440,
-        3620,
-        5217,
-        5337,
-        5599
+        3978,
+        4158,
+        6235,
+        6355,
+        6617
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "e1154dc5133635e59bee3503b3a09204a1ba7bf2c204b21e74cebe1ffd5d9e3f"
+      "source_sha256": "dfa8579d5323788d71ad3c64fc8c087a194bd7f2ad0abdad6659a42471f603aa"
     },
     {
       "name": "s_console_menu_race",
@@ -275,15 +275,25 @@
       "shot_frames": [
         800,
         1603,
+        2040,
+        2480,
+        2964,
+        3486,
+        3888,
+        4298,
         4406,
+        4774,
         4847,
+        5188,
         5266,
+        5646,
         5714,
+        6118,
         6311
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "fd7d08c46f732c0300c2b2d0845a7bf1fab59b6c47f192e751a1904c13d85f02"
+      "source_sha256": "dc8e302a6e23fa3f72cf491a2c41caea91f5992c8d813436359e1dcf1bda8771"
     },
     {
       "name": "s_crafting_spellmaking_enchant_sigil",
@@ -670,19 +680,19 @@
       "subsystem": "Physics & Traps",
       "intent": "Havok, Alchemy & Traps scenario: god mode, coc TestTraps (walk traps/activators), coc TestAlchemyInterior -> moveto/face TestIngredientsOblivion (0009fde6) + Space ContainerMenu, equip Mortar & Pestle + combine Aloe Vera Leaves & Sweetcake to create potion in AlchemyMenu, coc WarehouseMisc -> drop clutter + cast projectile/area spells + Grab (Z) fling + Jump (E) + Iron Shield block, ending cleanly in mode=1.",
       "status": "confirmed",
-      "exit_frame": 5797,
+      "exit_frame": 5940,
       "shot_frames": [
         800,
-        1653,
-        2634,
-        3477,
-        3782,
-        5393,
-        5737
+        1796,
+        2777,
+        3620,
+        3925,
+        5536,
+        5880
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "059302b7062236ee431ccd1d599fc5e59d5eb816169a46c198606680a238d0f1"
+      "source_sha256": "c89d81f61a2a74b2c1c7d3a6e996be024fa2c9f88b12206aef70002b469794e3"
     },
     {
       "name": "s_inn_roxey",
@@ -1342,20 +1352,20 @@
       "subsystem": "Water & Weather",
       "intent": "Water swim and horse ride: god mode, first person (R), coc ICTalosBridge03 & SetPos into Lake Rumare deep water (Z=-20 over bed Z=-720), swim on surface, pitch down + dive underwater, resurface with Jump, enable & moveto player-owned White Horse (0004E28E), face horse + Space (0x39) to mount, gallop, jump (E), turn, and dismount cleanly.",
       "status": "confirmed",
-      "exit_frame": 3403,
+      "exit_frame": 3633,
       "shot_frames": [
         800,
         1998,
         2135,
         2247,
-        2971,
-        3067,
-        3170,
-        3343
+        3201,
+        3297,
+        3400,
+        3573
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "84b6a1b54bca58a8fe850ea1d116a2222fddd0be6de63316c0725adc796c6b5c"
+      "source_sha256": "4d1933cc767f02cbbd5a794c5dac78b5e1c990d061dd01cef22fb6943244b900"
     },
     {
       "name": "s_wave2_crime_combat_havok",
@@ -1553,7 +1563,7 @@
       "subsystem": "Magic",
       "intent": "Wave 4 Bound Items, Summons, Fog/Ball/Bolt Projectiles, Reanimate & Save/Load: first-person (R 0x13) in god mode; equips Bound Helmet/Cuirass/Shield/Sword/Bow in open WeyeExterior road, summons Lich/Spider Daedra/Clannfear (NiPSysBombModifier/NiFlipController/bhkMalleableConstraint), fires Bound Arrow + Ice Storm (MagicFogProjectile) + Fire Storm (MagicBallProjectile) + Spark (MagicBoltProjectile) across F5/F9 quicksave/quickload, then slays Skeleton (00024ddb) in WarehouseCreatures and casts TestReanimate (0004a98b) across F5/F9 before cleanly dispelling; ends in mode=1.",
       "status": "confirmed",
-      "exit_frame": 7277,
+      "exit_frame": 7577,
       "shot_frames": [
         800,
         3734,
@@ -1562,14 +1572,14 @@
         4364,
         5013,
         5411,
-        6296,
-        6457,
-        6956,
-        7217
+        6596,
+        6757,
+        7256,
+        7517
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "ddd43a5ac850a8db11539b2f5ff3730be2c1fed65aaa4240051a687358468fb7"
+      "source_sha256": "220dc86ad097ec0835599cd23dc9206c6c34fc1ca7d4208a707ffd07a2598060"
     },
     {
       "name": "s_wave4_prison_crime_stats_menus",

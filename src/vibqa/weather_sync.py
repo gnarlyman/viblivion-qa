@@ -18,6 +18,10 @@ WEATHER_PIN_OPTOUT_SCENARIOS = frozenset(
         "s_wave3_particles_magic_effects",
         "s_weather_dawn_cloudy_overcast_audio",
         "s_menus_tour",
+        # Interior-only (Weye inn): no sky to pin, and `set gamehour to 12` re-runs every
+        # NPC schedule; suspected trigger of the ~28 off-screen G-38 actor diffs in the end
+        # save (unpinned scenarios that never change GameHour show <= 7). Probe for G-38.
+        "s_spawn_guard_fp",
     }
 )
 
