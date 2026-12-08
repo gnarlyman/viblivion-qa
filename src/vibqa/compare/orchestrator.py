@@ -37,7 +37,8 @@ from vibqa.db import Database
 
 # 6: state compare skips cell-edge pairs (CELL_EDGE_KEYS, H-31).
 # 7: a save only Retail is missing is listed but not scored (H-36).
-COMPARE_REPORT_CACHE_VERSION = 7
+# 8: HUD pixel gate checks only opaque HUD template pixels (H-77).
+COMPARE_REPORT_CACHE_VERSION = 8
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -539,6 +540,9 @@ def compare_runs(
                         int(res.hud_max_abs_diff) if res.hud_max_abs_diff is not None else None
                     ),
                     "hud_pixel_gate_passed": res.hud_pixel_gate_passed,
+                    "hud_gate_mode": res.hud_gate_mode,
+                    "hud_gate_pixels": res.hud_gate_pixels,
+                    "hud_gate_max_abs_diff": res.hud_gate_max_abs_diff,
                     "region_scores": res.region_scores,
                     "summary_text": summary_txt,
                 },

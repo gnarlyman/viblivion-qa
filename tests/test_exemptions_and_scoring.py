@@ -15,6 +15,7 @@ from vibqa.compare.exemptions import (
     load_exemptions_manifest,
     resolve_visual_exemptions,
 )
+from vibqa.compare.hud_template import load_hud_template
 from vibqa.compare.image_diff import compare_images, save_opaque_png
 from vibqa.compare.orchestrator import (
     COMPARE_REPORT_CACHE_VERSION,
@@ -598,7 +599,7 @@ def _make_orchestrator_cfg(tmp_path: Path) -> tuple[AppConfig, object]:
 
 
 def test_load_run_state_prioritizes_shim_state_jsonl_and_falls_back(tmp_path: Path) -> None:
-    assert COMPARE_REPORT_CACHE_VERSION == 7
+    assert COMPARE_REPORT_CACHE_VERSION == 8
     cfg, db = _make_orchestrator_cfg(tmp_path)
 
     r_bid = db.create_build(engine_kind="retail", label="retail")
@@ -708,17 +709,29 @@ def test_orchestrator_visual_region_scores_and_hud_pixel_gate_tracking(tmp_path:
     rid = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name="s_look_around")
     vid = db.create_run(build_id=v_bid, engine_kind="viblivion", scenario_name="s_look_around")
 
+    # Retail shot showing the shipped opaque-HUD template over a flat world (H-77).
+    tmpl = load_hud_template(640, 480)
+    assert tmpl is not None
     base_img = np.full((480, 640, 3), 100, dtype=np.uint8)
+    base_img[tmpl.mask] = tmpl.rgb[tmpl.mask]
+    compass = np.zeros((480, 640), dtype=bool)
+    compass[423:465, 240:350] = True
     # Shot 805: clean match (HUD max diff 0 <= 4 -> gate passes)
-    # Shot 810: 6-px diff inside default_hud_regions (hud_compass y=430..450, x=280..360) -> gate fails
+    # Shot 810: 6-level diff on the opaque compass frame -> gate fails
     cand_fail_hud = base_img.copy()
-    cand_fail_hud[435:440, 310:330, 0] = 106
+    frame_px = compass & tmpl.mask
+    red = cand_fail_hud[..., 0]
+    red[frame_px] = np.where(red[frame_px] > 128, red[frame_px] - 6, red[frame_px] + 6)
+    # Shot 815: world seen through the compass rectangle differs -> not a HUD diff, gate passes
+    cand_world = base_img.copy()
+    cand_world[compass & ~tmpl.mask] = 160
     # Shot 820: size mismatch -> hud_pixel_gate_passed is None (not counted in checked shots)
     small_img = np.full((64, 64, 3), 100, dtype=np.uint8)
 
     shots_spec = [
         (805, base_img, base_img),
         (810, base_img, cand_fail_hud),
+        (815, base_img, cand_world),
         (820, base_img, small_img),
     ]
     for fr, r_arr, c_arr in shots_spec:
@@ -740,8 +753,8 @@ def test_orchestrator_visual_region_scores_and_hud_pixel_gate_tracking(tmp_path:
 
     rep = compare_runs(cfg, db, rid, vid, persist_observations=False)
     vis_track = rep["scorecard"]["tracks"]["visual"]
-    assert vis_track["shots"] == 3
-    assert vis_track["hud_pixel_gate_checked_shots"] == 2
+    assert vis_track["shots"] == 4
+    assert vis_track["hud_pixel_gate_checked_shots"] == 3
     assert vis_track["hud_pixel_gate_failed_shots"] == 1
 
     obs_by_rk = {o["region_key"]: o for o in rep["observations"] if o["layer"] == "visual"}
@@ -754,6 +767,9 @@ def test_orchestrator_visual_region_scores_and_hud_pixel_gate_tracking(tmp_path:
     }
     assert obs_by_rk["f810"]["detail"]["hud_pixel_gate_passed"] is False
     assert obs_by_rk["f810"]["detail"]["region_scores"]["hud"]["max_abs_diff"] == 6
+    assert obs_by_rk["f810"]["detail"]["hud_gate_mode"] == "template"
+    assert obs_by_rk["f815"]["detail"]["hud_pixel_gate_passed"] is True
+    assert obs_by_rk["f815"]["detail"]["hud_gate_max_abs_diff"] == 0
     assert obs_by_rk["f820"]["detail"]["hud_pixel_gate_passed"] is None
     assert obs_by_rk["f820"]["detail"]["region_scores"] == {}
 
