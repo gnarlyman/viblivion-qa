@@ -221,6 +221,27 @@
       "source_sha256": "ab3ca3b02d3f7bb4813f5ef597997ce5b5b59fe6397e42bc53a052286f588a18"
     },
     {
+      "name": "s_combat_knockback_ragdoll_block",
+      "subsystem": "Combat",
+      "intent": "Regression test for Issue #69 (Actor::AttackHandling 0x005FEBF0): in Weye interior (weye.ess, god mode, 3rd person, Aelwin 00185fe1 disabled), Phase 1 faces North (+Y) and spawns Marksman-25 BanditMissileMale2 (0003DC47 -> FF0008FD) 220 units ahead shooting Iron Arrows with player Agility 100 to test arrow knockback direction (Retail pushes backward -Y, viblivion pulls forward +Y); Phase 2 resets player to (-2.23, -147.05, -79.28) with Agility 1 / Luck 1 against the same Marksman-25 archer to test false KnockExplosion ragdolling (Retail staggers with GetKnockedState 0, viblivion ragdolls); Phase 3 switches FF0008FD to Iron Longsword at (-2.23, -65.0, -79.28) and blocks with Iron Shield to exercise ImpactMixer::PlayHitSound (swapped aiArmorType/aiShieldType).",
+      "status": "confirmed",
+      "exit_frame": 5639,
+      "shot_frames": [
+        800,
+        2260,
+        2610,
+        3440,
+        3620,
+        5217,
+        5337,
+        5599
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "e1154dc5133635e59bee3503b3a09204a1ba7bf2c204b21e74cebe1ffd5d9e3f"
+    },
+    {
       "name": "s_console_menu_race",
       "subsystem": "Menus & UI",
       "intent": "Race menu: open ShowRaceMenu via console, close console immediately so menu time runs, change eye color, confirm Done -> Yes (\"Are you sure you want to be a Breton?\"), and resume gameplay.",
