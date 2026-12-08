@@ -503,3 +503,24 @@ def test_boot_pin_does_not_type_into_a_console_the_script_opened() -> None:
             assert is_open, f"typed into gameplay: {line}"
             if re.match(r"(coc|coe|cow|player\.moveto|moveto) ", arg, re.I):
                 is_open = False
+
+
+def test_bare_moveto_on_a_selected_ref_is_not_a_player_teleport() -> None:
+    """H-118: `prid <creature>` + `moveto player ...` moves the creature, so no post-teleport pin."""
+    from vibqa.weather_sync import _is_player_teleport
+
+    ev = [
+        (100, 0, "text", "prid 00066A0E"),
+        (110, 1, "text", "moveto player 60 28 0"),
+        (200, 2, "text", "prid player"),
+        (210, 3, "text", "moveto 0002B5C7"),
+        (300, 4, "text", "coc WeyeExterior"),
+        (400, 5, "text", "player.moveto 0004E28E -120 0 0"),
+    ]
+    assert not _is_player_teleport(ev, 1)
+    assert _is_player_teleport(ev, 3)
+    assert _is_player_teleport(ev, 4)
+    assert _is_player_teleport(ev, 5)
+    # No `prid` at all: a bare moveto moves the player (legacy behaviour kept).
+    assert _is_player_teleport([(10, 0, "text", "moveto 0002B5C7")], 0)
+    assert not _is_player_teleport(ev, 0)

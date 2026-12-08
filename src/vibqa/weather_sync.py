@@ -43,6 +43,31 @@ _TELEPORT_CMD_RE = re.compile(
     r"^(?:coc|centeroncell|coe|centeronexterior|cow|centeronworld|player\.moveto|00000014\.moveto|moveto)\b",
     re.IGNORECASE,
 )
+_BARE_MOVETO_RE = re.compile(r"^moveto\b", re.IGNORECASE)
+_PRID_RE = re.compile(r"^prid\s+(\S+)", re.IGNORECASE)
+_PLAYER_REFS = {"player", "14", "00000014"}
+
+
+def _is_player_teleport(events: list[tuple[int, int, str, str]], idx: int) -> bool:
+    """True if the text event at `idx` teleports the player (H-118).
+
+    `coc`/`coe`/`cow`/`player.moveto` always do. A bare `moveto` moves the console's selected ref, so
+    it is a player teleport only when no ref was picked with `prid`, or the last `prid` picked the
+    player; `prid 00066A0E` then `moveto player 60 28 0` moves the creature, not the player.
+    """
+    arg = events[idx][3].strip()
+    if not _TELEPORT_CMD_RE.match(arg):
+        return False
+    if not _BARE_MOVETO_RE.match(arg):
+        return True
+    for j in range(idx - 1, -1, -1):
+        _fr, _seq, op, prev = events[j]
+        if op != "text":
+            continue
+        m = _PRID_RE.match(prev.strip())
+        if m:
+            return m.group(1).lower() in _PLAYER_REFS
+    return True
 _WEATHER_CMD_RE = re.compile(r"^(?:fw|forceweather)\s+([0-9a-fA-F]{8})\b", re.IGNORECASE)
 _COMMENT_FRAME_RE = re.compile(r"^(#\s*(?:shot:|r\s)\S*.*?@)(\d+)(\b.*)$")
 
@@ -202,7 +227,7 @@ def _console_open_at(events: list[tuple[int, int, str, str]], frame: int) -> int
             break
         if op == "key_down" and arg.lower() == "0x29":
             open_idx = idx if open_idx is None else None
-        elif op == "text" and open_idx is not None and _TELEPORT_CMD_RE.match(arg):
+        elif op == "text" and open_idx is not None and _is_player_teleport(events, idx):
             open_idx = None
     return open_idx
 
@@ -347,7 +372,7 @@ def _inject_weather_pins_core(
     scan_idx = 0
     while scan_idx < len(events):
         fr, _seq, op, arg = events[scan_idx]
-        if op == "text" and _TELEPORT_CMD_RE.match(arg):
+        if op == "text" and _is_player_teleport(events, scan_idx):
             block_end_idx = _console_block_end_index(events, scan_idx)
             block_end_fr = events[block_end_idx - 1][0]
             window_max = (
