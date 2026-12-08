@@ -809,6 +809,44 @@ def _near_samples(kmap: dict[int, StateSample], keys: list[int], k: int) -> list
     return out or [kmap[k]]
 
 
+def _cell_changes(kmap: dict[int, StateSample]) -> list[tuple[int, Any]]:
+    """(key, new cell) for each sample whose cell differs from the previous sample's."""
+    out: list[tuple[int, Any]] = []
+    prev: Any = None
+    for k in sorted(kmap):
+        cell = kmap[k].cell_id
+        if prev is not None and _cells_compatible(prev, cell) is False:
+            out.append((k, cell))
+        prev = cell
+    return out
+
+
+def _anchor_cell_segments(
+    ref_map: dict[int, StateSample], cand_map: dict[int, StateSample], max_shift: int
+) -> tuple[dict[int, StateSample], list[int]]:
+    """Re-key the candidate so each stretch between cell changes starts on Retail's change key (H-67).
+
+    Each load can shift the unpaused key count by a frame, so over several loads the tracks drift
+    further apart than the edge rule absorbs. Only when both tracks change cell the same number of
+    times into the same cells, and no shift exceeds ``max_shift``; otherwise the keys are kept.
+    """
+    r_ch, c_ch = _cell_changes(ref_map), _cell_changes(cand_map)
+    if not c_ch or len(r_ch) != len(c_ch):
+        return cand_map, []
+    if any(_cells_compatible(rc, cc) is False for (_, rc), (_, cc) in zip(r_ch, c_ch, strict=True)):
+        return cand_map, []
+    offsets = [rk - ck for (rk, _), (ck, _) in zip(r_ch, c_ch, strict=True)]
+    if not any(offsets) or any(abs(o) > max_shift for o in offsets):
+        return cand_map, []
+    starts = [ck for ck, _ in c_ch]
+    out: dict[int, StateSample] = {}
+    for k in sorted(cand_map):
+        j = bisect_right(starts, k) - 1
+        nk = k + (offsets[j] if j >= 0 else 0)
+        out.setdefault(nk, cand_map[k])
+    return out, offsets
+
+
 def compare_state_tracks(
     ref_samples: list[StateSample],
     cand_samples: list[StateSample],
@@ -866,6 +904,9 @@ def compare_state_tracks(
     else:
         ref_map = {int(k): s for s in ref_samples if (k := key_fn(s)) is not None}
         cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
+    cell_anchor_offsets: list[int] = []
+    if align_unpaused and use_world:
+        cand_map, cell_anchor_offsets = _anchor_cell_segments(ref_map, cand_map, max_frame_gap)
     ref_keys = sorted(ref_map)
     cand_keys = sorted(cand_map)
 
@@ -1091,6 +1132,7 @@ def compare_state_tracks(
         "first_pos_drift_frame": first_pos_drift_frame,
         "cell_edge_pairs_skipped": cell_edge_pairs,
         "motion_edge_pairs_adjusted": motion_edge_pairs,
+        "cell_anchor_offsets": cell_anchor_offsets,
     }
     if max_hp_drift is not None:
         metrics["max_hp_drift"] = round(max_hp_drift, 4)

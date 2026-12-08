@@ -75,3 +75,37 @@ def test_retail_log_with_f20_reads_pitch(tmp_path: Path) -> None:
     )
     (s,) = parse_retail_state_log(p)
     assert s.extra["has_pitch"] is True and abs(s.rot[0] - 0.25) < 1e-6
+
+
+def _tour(changes: list[int], n: int = 400) -> list[StateSample]:
+    """One sample per key; the cell changes (with a 5000 u teleport) at each key in ``changes``."""
+    out = []
+    for i in range(n):
+        seg = sum(1 for c in changes if i >= c)
+        out.append(
+            StateSample(
+                frame=100 + i, world_frame=i, mode=1, cell_id=f"0000A00{seg}", cflags=0,
+                pos=(5000.0 * seg + 0.1 * (i - (changes[seg - 1] if seg else 0)), 0.0, 0.0),
+                rot=(0.0, 0.0),
+            )
+        )
+    return out
+
+
+def test_key_drift_growing_by_one_per_load_is_reanchored() -> None:
+    """H-67: each load shifts the keys by one more; the last gap (4) is past the edge rule."""
+    ref, cand = _tour([100, 200, 300]), _tour([101, 202, 304])
+    m = compare_state_tracks(ref, cand, align_unpaused=True)["metrics"]
+    assert m["cell_mismatches"] == 0
+    assert m["max_pos_drift"] < 1.0
+    assert m["cell_anchor_offsets"] == [-1, -2, -4]
+
+
+def test_different_cell_route_is_not_reanchored() -> None:
+    ref = _tour([100, 200, 300])
+    cand = [s for s in _tour([101, 202, 304])]
+    for s in cand[304:]:
+        s.cell_id = "0000BEEF"
+    m = compare_state_tracks(ref, cand, align_unpaused=True)["metrics"]
+    assert m["cell_anchor_offsets"] == []
+    assert m["cell_mismatches"] > 0
