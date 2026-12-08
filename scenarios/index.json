@@ -219,23 +219,23 @@
     {
       "name": "s_combat_knockback_ragdoll_block",
       "subsystem": "Combat",
-      "intent": "Regression test for Issue #69 (Actor::AttackHandling 0x005FEBF0): in Weye interior (weye.ess, god mode, 3rd person, Aelwin 00185fe1 disabled), Phase 1 faces North (+Y) and spawns Marksman-25 BanditMissileMale2 (0003DC47 -> FF0008FD) 220 units ahead shooting Iron Arrows with player Agility 100 to test arrow knockback direction (Retail pushes backward -Y, viblivion pulls forward +Y); Phase 2 resets player to (-2.23, -147.05, -79.28) with Agility 1 / Luck 1 against the same Marksman-25 archer to test false KnockExplosion ragdolling (Retail staggers with GetKnockedState 0, viblivion ragdolls); Phase 3 switches FF0008FD to Iron Longsword at (-2.23, -65.0, -79.28) and blocks with Iron Shield to exercise ImpactMixer::PlayHitSound (swapped aiArmorType/aiShieldType).",
+      "intent": "Regression test for Issue #69 (Actor::AttackHandling 0x005FEBF0): in Weye interior (weye.ess, god mode, 3rd person, Aelwin 00185fe1 disabled), Phase 1 faces North (+Y) and spawns Marksman-25 BanditMissileMale2 (0003DC47 -> FF0008FD) 220 units ahead shooting Iron Arrows with player Agility 100 to test arrow knockback direction (Retail pushes backward -Y, viblivion pulls forward +Y); Phase 2 resets player to (-2.23, -147.05, -79.28) with Agility 1 / Luck 1 against the same Marksman-25 archer to test false KnockExplosion ragdolling (Retail staggers with GetKnockedState 0, viblivion ragdolls); Phase 3 switches FF0008FD to Iron Longsword at (-2.23, -65.0, -79.28) and blocks with Iron Shield to exercise ImpactMixer::PlayHitSound (swapped aiArmorType/aiShieldType). Each phase boundary first stops the archer (setav aggression 0, stopcombat) and lets 120 frames pass with the console closed, so an arrow in flight or a knockback still moving the player when the console opens cannot carry over the SetPos reset; the archer is re-armed (setav aggression 100, startcombat player) just before each phase resumes, and before phases 2 and 3 it is first pinned with SetPos/SetAngle (phase 2: (-2.23, 72.95, -79.28), 220 u ahead as in phase 1; phase 3: (-2.23, -65.0, -79.28)), facing the player (SetAngle Z 180), so no phase inherits where the archer's AI left it. Phase 3 starts the player with its back to the wall at (-2.23, -157.38, -79.01), where the phase 1 and 2 knockbacks come to rest, so the camera does not depend on whether a sword hit pushes the player back.",
       "status": "confirmed",
-      "exit_frame": 6657,
+      "exit_frame": 6735,
       "shot_frames": [
         800,
         2260,
         2610,
-        3978,
-        4158,
-        6235,
-        6355,
-        6617
+        4056,
+        4236,
+        6313,
+        6433,
+        6695
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "dfa8579d5323788d71ad3c64fc8c087a194bd7f2ad0abdad6659a42471f603aa"
+      "source_sha256": "9d41ecfb336c7abc8c05c4bab0d0dc158b23a3f7e1b9d40f9cca05ad53ac629a"
     },
     {
       "name": "s_console_menu_race",
@@ -1205,7 +1205,7 @@
     {
       "name": "s_spells_ranged_summon",
       "subsystem": "Magic",
-      "intent": "Spells ranged and summon: god mode in Weye, first person (R), stats set so all spells cast, hostile creatures spawned ahead; casts Fire/Frost/Shock Target & Area projectiles, Spore Cloud (Paralyze), Illuminate, Summon Skeleton & Flame Atronach, Bound Sword (swung) & Bound Bow (drawn), Spell Reflection, and Invisibility; shots before action, at spawn, in flight, on impact, and on summon/bound equip.",
+      "intent": "Spells ranged and summon: god mode in Weye, first person (R), stats set so all spells cast; all AI is frozen (global tai, no ref selected) before two hostile creatures are spawned ahead, and both are pinned with prid/setpos/setangle off the line of fire (mud crab FF0008FD at (-110, 60), spider daedra FF0008FE at (90, 140), both facing the player) and given 5000 Health so no death ragdoll; the spells are aimed past them at the far wall; casts Fire/Frost/Shock Target & Area projectiles, Spore Cloud (Paralyze), Illuminate, Summon Skeleton & Flame Atronach (AI stays off), Bound Sword (swung) & Bound Bow (drawn), Spell Reflection, and Invisibility; shots before action, at spawn, in flight, on impact, and on summon/bound equip.",
       "status": "confirmed",
       "exit_frame": 6307,
       "shot_frames": [
@@ -1238,7 +1238,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "2040a805ce273cf53f66792d5f7265b81906dc3319d10c9bef3dfed4f7133766"
+      "source_sha256": "818e0372ebffe991dfb76d6aab04de005e2358c9a661ec0b5a145b7dda9963ba"
     },
     {
       "name": "s_strafe",
@@ -1484,9 +1484,9 @@
     {
       "name": "s_wave3_particles_magic_effects",
       "subsystem": "Magic",
-      "intent": "Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr); ends cleanly in mode=1. The Night Eye shot waits 30 frames after the effect's onset; AI is off (tai) from before the bandit/wolf/skeleton spawn until the atronachs, every spawned hostile and the wraith/wisp are pinned with prid/setpos/setangle to fixed spots >= 70 u apart (H-84 pattern), and those five are disabled before AI is turned back on so only the atronachs attack.",
+      "intent": "Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr), where the player is set to a clear floor spot (-60, -40, 1) with player.setpos instead of moveto onto SapPump01 (the overlap push-out differs on builds with PR #47), after tdetect so the Blackwood NPCs cannot detect the player (without it, one run ended with one more actor in combat with the player than Retail); ends cleanly in mode=1. The Night Eye shot waits 30 frames after the effect's onset; all AI is off (global tai) from before the bandit/wolf/skeleton spawn to the end; the bandit's leveled gear is removed (removeallitems) at once; every spawned hostile, the wraith/wisp and the three atronachs are pinned with prid/setpos/setangle to fixed spots >= 70 u apart (H-84 pattern) in the same console session as their spawn, so the overlapping placeatme spots never get a physics step; the five earlier spawns are disabled first, all three atronachs (FF00090E flame (50, 160), FF00090F storm (-60, 170), FF000910 frost (-5, 60)) are placed together before the absorption shot and stand frozen.",
       "status": "confirmed",
-      "exit_frame": 8867,
+      "exit_frame": 9507,
       "shot_frames": [
         800,
         2246,
@@ -1498,14 +1498,14 @@
         5650,
         5803,
         6663,
-        7581,
-        7955,
-        8624,
-        8807
+        8170,
+        8457,
+        9264,
+        9447
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "5f6b3747af61525cf76bb4294e5c106dc9d9bc4ede39703a48e3a0f6dd46f390"
+      "source_sha256": "d6fba196c537f1be91a03c27a8859b77033baf812a171481ee7484e2afd058fd"
     },
     {
       "name": "s_wave3_persuasion_alchemy_crafting",
