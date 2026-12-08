@@ -25,6 +25,7 @@ const ROUTES = {
 const WIDE_VIEWS = new Set(["compare"]);
 
 let activeTab = "overview";
+let viewRoot = null;
 let rerenderTimer = null;
 window.__vibqaEvents = [];
 
@@ -87,13 +88,22 @@ async function renderCurrent() {
   const main = document.getElementById("app");
   if (!main) return;
   main.classList.toggle("is-wide", WIDE_VIEWS.has(activeTab));
-  if (prevTab !== activeTab && activeTab !== "compare") {
-    main.innerHTML = `<div class="page-loading"><div class="spinner"></div></div>`;
+  // Each tab visit renders into its own wrapper (display: contents, so the layout is
+  // unchanged). A slow render of the tab you just left then finishes into a detached
+  // wrapper instead of replacing the tab you switched to.
+  if (prevTab !== activeTab || !viewRoot || !main.contains(viewRoot)) {
+    viewRoot = document.createElement("div");
+    viewRoot.className = "view-root";
+    viewRoot.dataset.tab = activeTab;
+    if (activeTab !== "compare") viewRoot.innerHTML = `<div class="page-loading"><div class="spinner"></div></div>`;
+    main.replaceChildren(viewRoot);
   }
+  const root = viewRoot;
   try {
-    await ROUTES[activeTab](main);
+    await ROUTES[activeTab](root);
   } catch (err) {
-    main.innerHTML = `
+    if (!root.isConnected) return; // a stale render failed after the user moved on
+    root.innerHTML = `
       <section class="card">
         <div class="card-head"><h2 class="card-title">Something went wrong rendering this view</h2></div>
         <pre class="code-pre">${esc(err.stack || err.message)}</pre>

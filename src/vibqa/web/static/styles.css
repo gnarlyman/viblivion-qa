@@ -269,6 +269,8 @@ kbd {
 .app-main.is-wide { max-width: none; padding: 16px 18px 40px; }
 
 .page-loading { display: grid; place-items: center; min-height: 40vh; }
+/* Per-visit view wrapper (app.js): children lay out as direct children of .app-main. */
+.view-root { display: contents; }
 
 /* Page header --------------------------------------------------------------- */
 .page-header {
