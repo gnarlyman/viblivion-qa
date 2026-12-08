@@ -1048,7 +1048,7 @@
       "name": "s_render_material_decal_zoo_locked",
       "subsystem": "Rendering & Debug",
       "intent": "Locked weather/time rendering, materials, lighting & decals; captures interior Weye lighting/HUD and candle point-light surface, runs coc WeyeExterior followed by fw 00038EEE 1 + set gamehour to 12 + tai/tdetect/process freeze + prid 00185fe1 disable + 75 settle frames, frames exterior sky/water/foliage/architecture, faces open bridge courtyard (SetAngle Z 65), spawns and freezes Wolf (0006E912 / FF0008FE) at 65 units via SetActorsAI 0 for close-range blood decal surface deterministically in mode=1.",
-      "status": "unconfirmed",
+      "status": "confirmed",
       "exit_frame": 3079,
       "shot_frames": [
         800,
