@@ -1713,6 +1713,8 @@ def run_viblivion_scenario(
             latest_shot_sha = new_sha
 
         frames_run, world_entered, perf = _parse_fps_frames(sandbox_dir / "FPSFrames.csv")
+        # FPSFrames.csv is written only at a clean exit; a crashed run still has the shim's per-frame log.
+        frames_run = max(frames_run, _shim_live_frame(sandbox_dir / "shim_state.jsonl"))
         harness_txt = ""
         harness_log = sandbox_dir / "Harness.log"
         if harness_log.is_file():
