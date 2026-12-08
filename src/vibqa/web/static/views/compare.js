@@ -1713,7 +1713,7 @@ function runsTableHtml(runs) {
           <td class="small">${[
             sm.render_devtype ? tag(sm.render_devtype) : "",
             sm.ini_overrides && Object.keys(sm.ini_overrides).length ? tag("INI", { title: JSON.stringify(sm.ini_overrides) }) : "",
-            r.stuck_warning ? `<span class="text-danger" title="${esc(r.stuck_warning)}">stuck</span>` : "",
+            r.stuck_warning ? `<span class="text-danger" title="${esc(r.stuck_warning)}">${sm.orphaned ? "orphaned" : "stuck"}</span>` : "",
           ].join(" ")}</td>
           <td>${cmpCell}</td>
           <td class="row-actions">${

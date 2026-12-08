@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from vibqa.procinfo import ProcState, own_process_identity, probe_process
 from vibqa.sandbox import is_retail_oracle_stale
 
 VALID_SCENARIO_STATUSES = ("confirmed", "unconfirmed", "needs_work", "invalid")
@@ -37,6 +38,9 @@ OBS_DETAIL_KEYS = (
 # unchanged (guards against edits it cannot see, e.g. two upserts of one pair in the same second).
 CMP_CACHE_TTL_S = 60.0
 CMP_CACHE_MAX_ENTRIES = 16
+# H-127: a 'running' row with no recorded owner (written by older code) is treated as orphaned once
+# it started this long ago. Scenario run timeouts are minutes, so this is far past any live run.
+LEGACY_RUN_STALE_AFTER_S = 3 * 3600
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS builds (
@@ -259,6 +263,26 @@ class Database:
     def init_schema(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            self._ensure_run_owner_columns(conn)
+
+    # Columns added after the first schema. Each is added once with a guarded ALTER, so an
+    # existing DB (and processes still running older code, which simply never set them) keep working.
+    RUN_OWNER_COLUMNS = (("owner_pid", "INTEGER"), ("owner_started", "INTEGER"))
+
+    def _ensure_run_owner_columns(self, conn: sqlite3.Connection) -> None:
+        """H-127: runs.owner_pid / owner_started record which process owns a 'running' row."""
+        if getattr(self, "_run_owner_cols_ok", False):
+            return
+        have = {str(r["name"]) for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
+        for col, decl in self.RUN_OWNER_COLUMNS:
+            if col in have:
+                continue
+            try:
+                conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {decl}")
+            except sqlite3.OperationalError as exc:
+                if "duplicate column" not in str(exc).lower():  # another process added it first
+                    raise
+        self._run_owner_cols_ok = True
 
     def emit_event(self, topic: str, payload: dict[str, Any]) -> int:
         now = utc_now()
@@ -517,16 +541,31 @@ class Database:
         artifact_dir: str = "",
     ) -> int:
         now = utc_now()
+        # The calling process owns the row until finish_run (H-127): reap_orphaned_runs cancels
+        # a 'running' row once this exact process (pid + creation time) is gone.
+        owner_pid, owner_started = own_process_identity()
         with self.connect() as conn:
+            self._ensure_run_owner_columns(conn)
             conn.execute("BEGIN IMMEDIATE")
             try:
                 cur = conn.execute(
                     """
                     INSERT INTO runs(
-                        build_id, engine_kind, scenario_name, mode, status, artifact_dir, started_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        build_id, engine_kind, scenario_name, mode, status, artifact_dir, started_at,
+                        owner_pid, owner_started
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (build_id, engine_kind, scenario_name, mode, status, artifact_dir, now),
+                    (
+                        build_id,
+                        engine_kind,
+                        scenario_name,
+                        mode,
+                        status,
+                        artifact_dir,
+                        now,
+                        owner_pid,
+                        owner_started,
+                    ),
                 )
                 conn.execute("COMMIT")
                 return int(cur.lastrowid or 0)
@@ -600,6 +639,107 @@ class Database:
             item["shots_captured"] = int(r["shots_captured"] or 0)
             out.append(item)
         return out
+
+    def reap_orphaned_runs(
+        self,
+        *,
+        legacy_stale_after_s: int = LEGACY_RUN_STALE_AFTER_S,
+        probe: Callable[[int], tuple[ProcState, int | None]] = probe_process,
+        emit: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Cancel 'running' runs whose owning process is gone (H-127). Returns the reaped runs.
+
+        A run with a recorded owner is reaped only when that pid no longer runs, or now belongs to
+        a process with a different creation time (pid reuse). A live owner is never reaped,
+        however long the run takes. A legacy row (no owner recorded, written by older code) is
+        reaped once it started more than legacy_stale_after_s ago.
+        """
+        with self.connect() as conn:
+            self._ensure_run_owner_columns(conn)
+            rows = conn.execute(
+                """
+                SELECT id, scenario_name, engine_kind, started_at, owner_pid, owner_started, summary_json
+                FROM runs WHERE status = 'running'
+                """
+            ).fetchall()
+        if not rows:
+            return []
+        now_dt = datetime.now(UTC)
+        doomed: list[tuple[sqlite3.Row, str]] = []
+        for r in rows:
+            pid = r["owner_pid"]
+            if pid is not None:
+                state, started = probe(int(pid))
+                if state == "dead":
+                    doomed.append((r, f"orphaned: owner process {pid} is gone"))
+                elif started is not None and r["owner_started"] is not None and int(started) != int(
+                    r["owner_started"]
+                ):
+                    doomed.append((r, f"orphaned: owner pid {pid} now belongs to another process"))
+                continue
+            try:
+                started_dt = datetime.fromisoformat(str(r["started_at"]))
+                if started_dt.tzinfo is None:
+                    started_dt = started_dt.replace(tzinfo=UTC)
+                age_s = (now_dt - started_dt).total_seconds()
+            except ValueError:
+                age_s = float(legacy_stale_after_s + 1)
+            if age_s > legacy_stale_after_s:
+                doomed.append(
+                    (r, f"orphaned: no owner recorded and still running after {age_s / 3600:.1f} h")
+                )
+        if not doomed:
+            return []
+        now = utc_now()
+        reaped: list[dict[str, Any]] = []
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for r, note in doomed:
+                    try:
+                        summary = json.loads(r["summary_json"] or "{}")
+                    except ValueError:
+                        summary = {}
+                    if not isinstance(summary, dict):
+                        summary = {}
+                    summary.update({"orphaned": True, "orphan_note": note, "reaped_at": now})
+                    # status = 'running' again: a run that finished since the SELECT keeps its result.
+                    cur = conn.execute(
+                        """
+                        UPDATE runs SET status = 'cancelled', stuck_warning = ?, summary_json = ?,
+                            finished_at = ?
+                        WHERE id = ? AND status = 'running'
+                        """,
+                        (note, json.dumps(summary), now, int(r["id"])),
+                    )
+                    if cur.rowcount:
+                        reaped.append(
+                            {
+                                "run_id": int(r["id"]),
+                                "scenario": str(r["scenario_name"]),
+                                "engine": str(r["engine_kind"]),
+                                "owner_pid": r["owner_pid"],
+                                "note": note,
+                            }
+                        )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        if emit:
+            for item in reaped:
+                # run_finished is what the Board, Queue and Runs pages already refresh on.
+                self.emit_event(
+                    "run_finished",
+                    {
+                        "run_id": item["run_id"],
+                        "scenario": item["scenario"],
+                        "status": "cancelled",
+                        "orphaned": True,
+                        "note": item["note"],
+                    },
+                )
+        return reaped
 
     def finish_run(
         self,
@@ -762,6 +902,7 @@ class Database:
             "artifact_dir": row["artifact_dir"],
             "started_at": row["started_at"],
             "finished_at": row["finished_at"],
+            "owner_pid": row["owner_pid"] if "owner_pid" in row.keys() else None,
         }
 
     def get_or_create_signature(

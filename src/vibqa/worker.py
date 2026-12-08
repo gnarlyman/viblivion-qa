@@ -344,6 +344,10 @@ def run_worker_loop(
     recovered = db.recover_orphaned_jobs(own_pid=os.getpid())
     if recovered:
         db.emit_event("worker_recovered", {"orphaned_jobs": recovered, "pid": os.getpid()})
+    try:
+        db.reap_orphaned_runs()  # H-127: runs left 'running' by a process that died
+    except Exception:
+        pass
 
     stop_requested = False
 

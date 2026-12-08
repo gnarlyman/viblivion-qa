@@ -914,6 +914,10 @@ class _BatchTracker:
 
     def __enter__(self) -> _BatchTracker:
         try:
+            self.db.reap_orphaned_runs()  # H-127: clear runs a dead process left 'running'
+        except Exception:
+            pass
+        try:
             self.batch_id = self.db.create_batch(
                 self.kind, label=self.label, total=self.total, params=self.params
             )

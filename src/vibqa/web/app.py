@@ -59,6 +59,8 @@ from vibqa.scenarios import load_scenario_index
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# H-127: how often the server cancels 'running' runs whose owner process is gone.
+ORPHAN_REAP_INTERVAL_S = 60.0
 VALID_JOB_KINDS = (
     "doctor",
     "retail_capture",
@@ -297,9 +299,26 @@ def create_app(cfg: AppConfig) -> FastAPI:
             except Exception:
                 continue
 
+    reaper_stop = threading.Event()
+    reaper_thread: threading.Thread | None = None
+
+    def _reap_orphans() -> None:
+        """H-127: cancel 'running' runs whose owner process died (cheap: one SELECT when none run)."""
+        try:
+            db.reap_orphaned_runs()
+        except Exception:
+            pass
+
+    def _reaper_worker() -> None:
+        while not reaper_stop.wait(ORPHAN_REAP_INTERVAL_S):
+            _reap_orphans()
+
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        nonlocal warmup_thread
+        nonlocal warmup_thread, reaper_thread
+        await run_in_threadpool(_reap_orphans)
+        reaper_thread = threading.Thread(target=_reaper_worker, name="vibqa-run-reaper", daemon=True)
+        reaper_thread.start()
         try:
             cmps = db.list_comparisons(limit=40)["comparisons"]
             # Warm latest-per-scenario pairs first, then remaining historical pairs
@@ -320,6 +339,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             yield
         finally:
             warmup_stop.set()
+            reaper_stop.set()
             if warmup_thread is not None and warmup_thread.is_alive():
                 warmup_thread.join(timeout=1.5)
 

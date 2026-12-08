@@ -63,7 +63,7 @@ function resultFacts(r) {
     if (r.premise_ok === false) facts.push(`<span class="val-bad">premise failed</span>`);
     if (r.frames_run) facts.push(`<span class="mono">${Number(r.frames_run)} frames</span>`);
     if (sm.saves_captured) facts.push(`<span class="mono">${sm.saves_captured} save${sm.saves_captured === 1 ? "" : "s"}</span>`);
-    if (r.stuck_warning) facts.push(`<span class="val-bad" title="${esc(r.stuck_warning)}">stuck</span>`);
+    if (r.stuck_warning) facts.push(`<span class="val-bad" title="${esc(r.stuck_warning)}">${sm.orphaned ? "orphaned" : "stuck"}</span>`);
     const real = runRealFps(r);
     if (real) facts.push(`<span class="mono" title="Real frames per wall-clock second for the whole run, start-up included">${esc(fpsText(real))}</span>`);
   }
