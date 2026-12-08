@@ -1,4 +1,4 @@
-# Cave: Cracked Wood Cave interior (22 creatures, 47 lights), walk forward and look around.
+# Cave: Cracked Wood Cave interior (22 creatures, 47 lights), walk forward and look around. Determinism: a global tai (no ref selected) before tdetect and the coc freezes AI, so the goblins stay where the cell places them; with live AI a Bloody Hand Goblin walked into the player's path on some clock phases (H-109) and blocked the walk.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -13,28 +13,31 @@
 622 mouse_button 0 up
 1076 key_down 0x29
 1080 key_up 0x29
-1112 text tdetect
-1150 key_down 0x1C
-1153 key_up 0x1C
-1172 text coc CrackedWoodCave
-1240 key_down 0x1C
-1244 key_up 0x1C
-1286 key_down 0x29
-1290 key_up 0x29
-1682 key_down 0x29
-1686 key_up 0x29
-1718 text tgm
-1754 key_down 0x1C
-1758 key_up 0x1C
-1800 key_down 0x29
-1804 key_up 0x29
-1956 key_down 0x11
-2196 key_up 0x11
-2216 mouse_move 150 0
-2222 mouse_move 150 0
-2228 mouse_move 150 0
-2264 key_down 0x11
-2384 key_up 0x11
-2404 mouse_move -300 0
-2410 mouse_move -300 0
-2416 mouse_move -300 0
+1112 text tai
+1140 key_down 0x1C
+1144 key_up 0x1C
+1152 text tdetect
+1190 key_down 0x1C
+1193 key_up 0x1C
+1212 text coc CrackedWoodCave
+1280 key_down 0x1C
+1284 key_up 0x1C
+1326 key_down 0x29
+1330 key_up 0x29
+1722 key_down 0x29
+1726 key_up 0x29
+1758 text tgm
+1794 key_down 0x1C
+1798 key_up 0x1C
+1840 key_down 0x29
+1844 key_up 0x29
+1996 key_down 0x11
+2236 key_up 0x11
+2256 mouse_move 150 0
+2262 mouse_move 150 0
+2268 mouse_move 150 0
+2304 key_down 0x11
+2424 key_up 0x11
+2444 mouse_move -300 0
+2450 mouse_move -300 0
+2456 mouse_move -300 0

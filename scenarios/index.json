@@ -115,22 +115,22 @@
     {
       "name": "s_cave_crackedwood",
       "subsystem": "World & Cells",
-      "intent": "Cave: Cracked Wood Cave interior (22 creatures, 47 lights), walk forward and look around.",
+      "intent": "Cave: Cracked Wood Cave interior (22 creatures, 47 lights), walk forward and look around. Determinism: a global tai (no ref selected) before tdetect and the coc freezes AI, so the goblins stay where the cell places them; with live AI a Bloody Hand Goblin walked into the player's path on some clock phases (H-109) and blocked the walk.",
       "status": "confirmed",
-      "exit_frame": 2552,
+      "exit_frame": 2592,
       "shot_frames": [
-        1683,
-        1957,
-        2077,
-        2197,
-        2265,
-        2385,
-        2453,
-        2513
+        1723,
+        1997,
+        2117,
+        2237,
+        2305,
+        2425,
+        2493,
+        2553
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "79505207d5b535468b97cc218e0f8fa5779739b8f7008a710464321f03b398db"
+      "source_sha256": "71e57f59e37f87215a7616287915ad38d34fe8909a4d3483e853ebb73775d459"
     },
     {
       "name": "s_cell_tour",
@@ -513,9 +513,9 @@
     {
       "name": "s_economy_barter_haggle_services",
       "subsystem": "Dialogue & Services",
-      "intent": "god mode with pinned Clear weather and noon GameHour, verify gold/Mercantile probes, travel to ICMarketDistrictThreeBrothersTradeGoods (0002C165) to Barter/Haggle/Buy/Sell with Tertullian Verus (0001D20A), then travel to WarehouseAI (00023D30) to exercise SpellPurchase/Haggle, Repair, Training, and Recharge with TestDenyiir (000281B2); probe gold/Mercantile/Armorer and end cleanly in mode=1.",
+      "intent": "god mode with pinned Clear weather and noon GameHour, verify gold/Mercantile probes, travel to ICMarketDistrictThreeBrothersTradeGoods (0002C165) to Barter/Haggle/Buy/Sell with Tertullian Verus (0001D20A), then travel to WarehouseAI (00023D30) to exercise SpellPurchase/Haggle, Repair, Training, and Recharge with TestDenyiir (000281B2); probe gold/Mercantile/Armorer and end cleanly in mode=1. Timing: the Repair-icon click and everything after it are 60 frames later than first written, because the click came within a frame or two of the end of Denyiir's spoken line after the spell purchase (\"Another satisfied customer.\"); when the line was still up the click only dismissed it and the repair_service_open shot showed the topic list (H-115).",
       "status": "confirmed",
-      "exit_frame": 7166,
+      "exit_frame": 7226,
       "shot_frames": [
         780,
         2999,
@@ -526,15 +526,15 @@
         3497,
         5350,
         5414,
-        5898,
-        6119,
-        6393,
-        7086
+        5958,
+        6179,
+        6453,
+        7146
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "14e561c7af2598f7c5b1acf5be4542da12c02033c7591203303e18be23f9ba85"
+      "source_sha256": "10d5ccbe1452c386ddeba37d9ac406c0410b98e8579e03f6d854a4319c61262b"
     },
     {
       "name": "s_exotic_creatures_weapons",
@@ -696,22 +696,22 @@
     {
       "name": "s_inn_roxey",
       "subsystem": "World & Cells",
-      "intent": "Inn: Roxey Inn common room (8 NPCs, tables, fire), walk forward and look around.",
+      "intent": "Inn: Roxey Inn common room (tables, fire), walk forward and look around. Determinism: AI is off (global tai before the coc), and before the coc five persistent NPCs are disabled with prid + disable: the Imperial Legion soldier 0018BA8D and the four NPCs placed near the player's start (Claude Maric 0002C8D0, Brucetus Festinius 0002C8D1, Rigmor 0002C8D2, S'razirr 0002C8D3). Where NPCs stand when the cell loads differed between engines at some clock phases (H-109): the soldier stood closer behind the player on viblivion, a woman stood at the right edge, and at the last turn the third-person camera pushed in on the soldier. Malene, Pranal and Baurion stay.",
       "status": "confirmed",
-      "exit_frame": 2478,
+      "exit_frame": 2948,
       "shot_frames": [
-        1609,
-        1883,
-        2003,
-        2123,
-        2191,
-        2311,
-        2379,
-        2439
+        2079,
+        2353,
+        2473,
+        2593,
+        2661,
+        2781,
+        2849,
+        2909
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "98c2370cefd66d63cd9f06d95afd8c97d8fef4bb1e4d136828dad451f3a46e0a"
+      "source_sha256": "3ae5fe045ba4e20d478258c98681e8059e599db78462360c7187e55cbc1dfac5"
     },
     {
       "name": "s_items_use",
@@ -816,19 +816,19 @@
     {
       "name": "s_magic_resist_reflect_chameleon_dispel",
       "subsystem": "Magic",
-      "intent": "god mode with pinned Clear weather and noon GameHour in WeyeExterior, test Resist Fire (00098489 RSFI + 0009841A Ring), Weakness to Magic (0003C40F WKMA cast on player & Bandit 00069AD1), Spell Absorption (0009843E Amulet SABS), Reflect Damage (000937F8 Ring REDG), Reflect Spell (000AA039 RFLC), Chameleon refraction shader (000A97CB CHML + 00091AB2 Ring), Silence (00027441 SLNC), and Legendary Dispel (000A9834 DSPL 250) dispelling active spell effects while leaving constant enchantments/potions; probe HasMagicEffect before/after Dispel cleanly in mode=1.",
+      "intent": "god mode with pinned Clear weather and noon GameHour in WeyeExterior, test Resist Fire (00098489 RSFI + 0009841A Ring), Weakness to Magic (0003C40F WKMA cast on player & Bandit 00069AD1), Spell Absorption (0009843E Amulet SABS), Reflect Damage (000937F8 Ring REDG), Reflect Spell (000AA039 RFLC), Chameleon refraction shader (000A97CB CHML + 00091AB2 Ring), Silence (00027441 SLNC), and Legendary Dispel (000A9834 DSPL 250) dispelling active spell effects while leaving constant enchantments/potions; probe HasMagicEffect before/after Dispel cleanly in mode=1. Determinism: a global tai (no ref selected) just before the Bandit placeatme freezes AI, and the Bandit is then pinned with prid FF0008FE / SetActorsAI 0 / SetPos (-7, -27, -79.3; 120 units in front of the player) / SetAngle Z 180 / SetRestrained 1, so he stands still facing the player and takes the Weakness to Magic and the last cast without fighting back. With live AI his fight moves differed between engines and clock phases (H-109); with tai alone the spawned Bandit still drifted 250-360 units away, to different spots on each engine. The spawn's created ref ID was FF0008FE on every Retail and viblivion run checked (R#2120, R#3888, V#3711, V#3900); if it ever changes, the prid fails and the pin is lost (check Harness.log for 'Bandit processing is Off').",
       "status": "confirmed",
-      "exit_frame": 6173,
+      "exit_frame": 6577,
       "shot_frames": [
         780,
         3523,
-        5087,
-        6069
+        5491,
+        6473
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "4e6a1ef56abc4ce11e7f1a5ce82c1249e065cfaa5bb5ef8c9249e86c0f90bd4f"
+      "source_sha256": "a4bbd84e5a5366c198b47b28393fd89f6596c16890d4ad36db541231b0f768a5"
     },
     {
       "name": "s_menus_tabs",
@@ -1056,22 +1056,22 @@
     {
       "name": "s_render_material_decal_zoo_locked",
       "subsystem": "Rendering & Debug",
-      "intent": "Locked weather/time rendering, materials, lighting & decals; captures interior Weye lighting/HUD and candle point-light surface, runs coc WeyeExterior followed by fw 00038EEE 1 + set gamehour to 12 + tai/tdetect/process freeze + prid 00185fe1 disable + 75 settle frames, frames exterior sky/water/foliage/architecture, faces open bridge courtyard (SetAngle Z 65), spawns and freezes Wolf (0006E912 / FF0008FE) at 65 units via SetActorsAI 0 for close-range blood decal surface deterministically in mode=1.",
+      "intent": "Locked weather/time rendering, materials, lighting & decals; captures interior Weye lighting/HUD and candle point-light surface, runs coc WeyeExterior followed by fw 00038EEE 1 + set gamehour to 12 + tai/tdetect/process freeze + prid 00185fe1 disable + 75 settle frames, frames exterior sky/water/foliage/architecture, sets SetAngle Z 65, brings in the persistent, initially disabled wolf Redmaw (00066A0E, base Dark15WolfPet: the CreatureWolf model, no script) with prid / enable / 00066A0E.moveto player 60 28 0 (ref-prefixed, so weather sync does not read it as a player teleport), freezes it with SetActorsAI 0 and pins it with SetPos (550, 63233, 966; 66 units ahead) / SetAngle Z 155 / SetRestrained 1, pitches down and strikes once with Iron Dagger for close-range blood decal surface deterministically in mode=1. Determinism: the wolf used to be a placeatme spawn selected with prid FF0008FE, but the spawn's created ref ID is FF0008FE on Retail and FF0008FF on viblivion at some clock phases (H-109: some earlier temporary ref takes FF0008FE, not traced), so the prid failed, SetActorsAI / SetPos / SetAngle / SetRestrained went to the still-selected, disabled Aelwin Merowald (00185FE1), and the free wolf was drawn at the right edge. On Retail (and on viblivion when the prid hit) the pinned, AI-off spawned wolf was not drawn at all, the same on both engines. Spawned wolves also wander under global tai, so a console click on a placeatme wolf is unreliable; a persistent ref has a fixed ID.",
       "status": "confirmed",
-      "exit_frame": 3079,
+      "exit_frame": 3095,
       "shot_frames": [
         800,
         1176,
         1226,
         2174,
         2229,
-        2950,
-        3019
+        2966,
+        3035
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "52f01e1bbccdd3cfc0578814a6585a87f4fa515b6a369f0a5a2aad88523af860"
+      "source_sha256": "41c3ce5ee6701a9104d4a72400357b1254f2336454910004e84052c9d6b4bead"
     },
     {
       "name": "s_save_load_menus",
