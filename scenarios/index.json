@@ -322,22 +322,24 @@
     {
       "name": "s_creature_brawl",
       "subsystem": "Combat",
-      "intent": "Creature brawl: god mode in Weye, eight different creature types are spawned one after another in front of the player and punched, so creature animation, AI and combat code run; shots before the first spawn and after each fight.",
+      "intent": "Creature brawl: god mode in Weye, Aelwin disabled and actor AI frozen (tai) so the fights are repeatable; eight creature types are placed up front and disabled, then one at a time enabled, pinned with SetPos 80 units in front of the player, punched twice, shot after the fight and disabled, so creature load, animation, hit reaction and combat-hit code run; the mud crab's post-fight state is probed in the console; shots before the first fight and after each fight.",
       "status": "confirmed",
-      "exit_frame": 3769,
+      "exit_frame": 7760,
       "shot_frames": [
-        997,
-        1331,
-        1665,
-        1999,
-        2667,
-        3001,
-        3335,
-        3669
+        2636,
+        3150,
+        3460,
+        3958,
+        4570,
+        5182,
+        5794,
+        6406,
+        7018,
+        7630
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "489a8a47f5fb0fbe19e90bd99753060e69f3c735a207c08c0b4e275f3800f62a"
+      "source_sha256": "0d317eb94279c98d305aaf9bf892dcf652cb57803933baff8c592265ba7d8fae"
     },
     {
       "name": "s_crime_bounty_jail_stolen_confiscation",
