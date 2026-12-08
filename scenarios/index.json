@@ -1720,6 +1720,25 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source_sha256": "5b9f897d402138e6687bbf592a862a52f786dfcf066d39337a2cad78eef43a25"
+    },
+    {
+      "name": "s_console_click_disable_barrel",
+      "subsystem": "Console & Scripting",
+      "intent": "Console object click & modify test: move near Imperial City Market District barrel (000472BA), face it, open console, click the barrel at screen center to select it, run Disable on the clicked reference, verify visual removal and GetDisabled.",
+      "status": "confirmed",
+      "exit_frame": 2910,
+      "shot_frames": [
+        2220,
+        2360,
+        2480,
+        2550,
+        2820,
+        2880
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Console mouse-click object selection and Disable test in Imperial City Market District",
+      "source": "viblivion-qa",
+      "source_sha256": "e087148a004db08d72885d5f0293aac37eeda0143431f920018b65deaa9f262c"
     }
   ]
 }

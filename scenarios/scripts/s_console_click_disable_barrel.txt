@@ -1,0 +1,78 @@
+# Console object click & modify test: first-person (R 0x13), coc ICMarketDistrict01, freeze NPCs (tai), pin Clear noon weather (fw 00038EEE 1, set gamehour to 12), position player in front of Imperial City Market District barrel (REFR 000472BA at 31694.8, 70514.5, 3565.0) looking straight at it, open console, left-click the barrel at screen center (320, 240) to select it, run Disable on the clicked reference, close console to inspect visual removal, and verify barrel disabled state via prid 000472BA + GetDisabled.
+# shot: barrel_before_click @2220
+# shot: console_barrel_selected @2360
+# shot: console_after_disable @2480
+# shot: world_after_disable @2550
+# shot: console_getdisabled @2820
+# shot: end @2880
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+795 key_down 0x29
+799 key_up 0x29
+820 text coc ICMarketDistrict01
+930 key_down 0x1C
+934 key_up 0x1C
+1300 key_down 0x29
+1304 key_up 0x29
+1325 text tai
+1360 key_down 0x1C
+1364 key_up 0x1C
+1380 text fw 00038EEE 1
+1455 key_down 0x1C
+1459 key_up 0x1C
+1475 text set gamehour to 12
+1570 key_down 0x1C
+1574 key_up 0x1C
+1590 text player.SetPos X 31695
+1695 key_down 0x1C
+1699 key_up 0x1C
+1715 text player.SetPos Y 70430
+1820 key_down 0x1C
+1824 key_up 0x1C
+1840 text player.SetPos Z 3565
+1940 key_down 0x1C
+1944 key_up 0x1C
+1960 text player.SetAngle Z 0
+2055 key_down 0x1C
+2059 key_up 0x1C
+2075 text player.SetAngle X 35
+2175 key_down 0x1C
+2179 key_up 0x1C
+2195 key_down 0x29
+2199 key_up 0x29
+2250 key_down 0x29
+2254 key_up 0x29
+2275 mouse_move -400 400
+2278 mouse_move -400 400
+2281 mouse_move -400 400
+2284 mouse_move -400 400
+2295 mouse_move 320 -240
+2315 mouse_button 0 down
+2320 mouse_button 0 up
+2390 text disable
+2445 key_down 0x1C
+2449 key_up 0x1C
+2500 key_down 0x29
+2504 key_up 0x29
+2580 key_down 0x29
+2584 key_up 0x29
+2605 text prid 000472BA
+2690 key_down 0x1C
+2694 key_up 0x1C
+2710 text GetDisabled
+2785 key_down 0x1C
+2789 key_up 0x1C
+2840 key_down 0x29
+2844 key_up 0x29
