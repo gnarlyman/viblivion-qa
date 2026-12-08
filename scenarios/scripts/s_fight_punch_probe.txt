@@ -1,0 +1,222 @@
+# s_fight punch probe (investigates the remaining Retail/viblivion split in the pinned s_fight): tgm, tai (global, no ref selected), SetGS fKnockdownChance -1 (no hit can roll a stagger, so every hit takes the knockback path), placeatme wolf 0006E912 -> FF0008FD, pinned with SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178, GetAV Health / GetPos X / GetPos Y; then 9 punches with s_fight's face pattern, each followed 40 frames later by a console probe (GetAV Health, GetAV Fatigue, GetPos X, GetPos Y) with a console shot and a shot 20 frames after each punch; console closed before the end save.
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+790 key_down 0x29
+794 key_up 0x29
+830 text tgm
+858 key_down 0x1C
+861 key_up 0x1C
+871 text tai
+899 key_down 0x1C
+902 key_up 0x1C
+912 text SetGS fKnockdownChance -1
+990 key_down 0x1C
+993 key_up 0x1C
+1003 text player.placeatme 0006E912 1 90 0
+1102 key_down 0x1C
+1105 key_up 0x1C
+1115 text prid FF0008FD
+1157 key_down 0x1C
+1160 key_up 0x1C
+1170 text SetPos X -5.5
+1212 key_down 0x1C
+1215 key_up 0x1C
+1225 text SetPos Y -67
+1264 key_down 0x1C
+1267 key_up 0x1C
+1277 text SetPos Z -79.3
+1322 key_down 0x1C
+1325 key_up 0x1C
+1335 text SetAngle Z 178
+1380 key_down 0x1C
+1383 key_up 0x1C
+1393 text GetAV Health
+1432 key_down 0x1C
+1435 key_up 0x1C
+1445 text GetPos X
+1473 key_down 0x1C
+1476 key_up 0x1C
+1486 text GetPos Y
+1514 key_down 0x1C
+1517 key_up 0x1C
+1537 key_down 0x29
+1541 key_up 0x29
+1657 mouse_button 0 down
+1661 mouse_button 0 up
+1697 key_down 0x29
+1701 key_up 0x29
+1727 text GetAV Health
+1766 key_down 0x1C
+1769 key_up 0x1C
+1779 text GetAV Fatigue
+1821 key_down 0x1C
+1824 key_up 0x1C
+1834 text GetPos X
+1862 key_down 0x1C
+1865 key_up 0x1C
+1875 text GetPos Y
+1903 key_down 0x1C
+1906 key_up 0x1C
+1931 key_down 0x29
+1935 key_up 0x29
+1940 mouse_button 0 down
+1944 mouse_button 0 up
+1980 key_down 0x29
+1984 key_up 0x29
+2010 text GetAV Health
+2049 key_down 0x1C
+2052 key_up 0x1C
+2062 text GetAV Fatigue
+2104 key_down 0x1C
+2107 key_up 0x1C
+2117 text GetPos X
+2145 key_down 0x1C
+2148 key_up 0x1C
+2158 text GetPos Y
+2186 key_down 0x1C
+2189 key_up 0x1C
+2214 key_down 0x29
+2218 key_up 0x29
+2223 mouse_button 0 down
+2227 mouse_button 0 up
+2263 key_down 0x29
+2267 key_up 0x29
+2293 text GetAV Health
+2332 key_down 0x1C
+2335 key_up 0x1C
+2345 text GetAV Fatigue
+2387 key_down 0x1C
+2390 key_up 0x1C
+2400 text GetPos X
+2428 key_down 0x1C
+2431 key_up 0x1C
+2441 text GetPos Y
+2469 key_down 0x1C
+2472 key_up 0x1C
+2497 key_down 0x29
+2501 key_up 0x29
+2506 mouse_button 0 down
+2510 mouse_button 0 up
+2546 key_down 0x29
+2550 key_up 0x29
+2576 text GetAV Health
+2615 key_down 0x1C
+2618 key_up 0x1C
+2628 text GetAV Fatigue
+2670 key_down 0x1C
+2673 key_up 0x1C
+2683 text GetPos X
+2711 key_down 0x1C
+2714 key_up 0x1C
+2724 text GetPos Y
+2752 key_down 0x1C
+2755 key_up 0x1C
+2780 key_down 0x29
+2784 key_up 0x29
+2789 mouse_button 0 down
+2793 mouse_button 0 up
+2829 key_down 0x29
+2833 key_up 0x29
+2859 text GetAV Health
+2898 key_down 0x1C
+2901 key_up 0x1C
+2911 text GetAV Fatigue
+2953 key_down 0x1C
+2956 key_up 0x1C
+2966 text GetPos X
+2994 key_down 0x1C
+2997 key_up 0x1C
+3007 text GetPos Y
+3035 key_down 0x1C
+3038 key_up 0x1C
+3063 key_down 0x29
+3067 key_up 0x29
+3072 mouse_button 0 down
+3076 mouse_button 0 up
+3112 key_down 0x29
+3116 key_up 0x29
+3142 text GetAV Health
+3181 key_down 0x1C
+3184 key_up 0x1C
+3194 text GetAV Fatigue
+3236 key_down 0x1C
+3239 key_up 0x1C
+3249 text GetPos X
+3277 key_down 0x1C
+3280 key_up 0x1C
+3290 text GetPos Y
+3318 key_down 0x1C
+3321 key_up 0x1C
+3346 key_down 0x29
+3350 key_up 0x29
+3355 mouse_button 0 down
+3359 mouse_button 0 up
+3395 key_down 0x29
+3399 key_up 0x29
+3425 text GetAV Health
+3464 key_down 0x1C
+3467 key_up 0x1C
+3477 text GetAV Fatigue
+3519 key_down 0x1C
+3522 key_up 0x1C
+3532 text GetPos X
+3560 key_down 0x1C
+3563 key_up 0x1C
+3573 text GetPos Y
+3601 key_down 0x1C
+3604 key_up 0x1C
+3629 key_down 0x29
+3633 key_up 0x29
+3638 mouse_button 0 down
+3642 mouse_button 0 up
+3678 key_down 0x29
+3682 key_up 0x29
+3708 text GetAV Health
+3747 key_down 0x1C
+3750 key_up 0x1C
+3760 text GetAV Fatigue
+3802 key_down 0x1C
+3805 key_up 0x1C
+3815 text GetPos X
+3843 key_down 0x1C
+3846 key_up 0x1C
+3856 text GetPos Y
+3884 key_down 0x1C
+3887 key_up 0x1C
+3912 key_down 0x29
+3916 key_up 0x29
+3921 mouse_button 0 down
+3925 mouse_button 0 up
+3961 key_down 0x29
+3965 key_up 0x29
+3991 text GetAV Health
+4030 key_down 0x1C
+4033 key_up 0x1C
+4043 text GetAV Fatigue
+4085 key_down 0x1C
+4088 key_up 0x1C
+4098 text GetPos X
+4126 key_down 0x1C
+4129 key_up 0x1C
+4139 text GetPos Y
+4167 key_down 0x1C
+4170 key_up 0x1C
+4195 key_down 0x29
+4199 key_up 0x29
+1637 face FF0008FD
+2223 face FF0008FD
+2789 face FF0008FD
+3355 face FF0008FD
+3921 face FF0008FD

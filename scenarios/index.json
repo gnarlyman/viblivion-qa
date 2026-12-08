@@ -204,21 +204,21 @@
     {
       "name": "s_combat_formulas_deterministic",
       "subsystem": "Combat",
-      "intent": "Deterministic melee combat formulas in Weye; pins fw 00038EEE 1 and set gamehour to 12, disables Aelwin (00185fe1), spawns Wolf (0006E912 -> FF0008FD) at fixed 85-unit offset with AI frozen via prid FF0008FD + tai, executes Iron Dagger (00019171) normal and power strikes with GetAV Health console probes, and cleans up cleanly in mode=1.",
+      "intent": "Deterministic melee combat formulas in Weye; pins fw 00038EEE 1 and set gamehour to 12, freezes actor AI globally with tai typed before any prid (with a selected ref tai toggles only that ref), disables Aelwin (00185fe1), spawns Wolf (0006E912 -> FF0008FD) and pins it with SetPos/SetAngle 80 units in front of the player (placeatme's landing spot depends on thread timing), executes Iron Dagger (00019171) normal and power strikes with GetAV Health console probes, kills the wolf and closes the console in mode=1.",
       "status": "confirmed",
-      "exit_frame": 2572,
+      "exit_frame": 2799,
       "shot_frames": [
         800,
-        1805,
-        1880,
-        2038,
-        2208,
-        2512
+        2032,
+        2107,
+        2265,
+        2435,
+        2739
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "ab3ca3b02d3f7bb4813f5ef597997ce5b5b59fe6397e42bc53a052286f588a18"
+      "source_sha256": "dec4b9c1d1512a8c60a90251c02b379b08d555fe0d5758e81bddeaff0753397c"
     },
     {
       "name": "s_combat_knockback_ragdoll_block",
@@ -587,29 +587,30 @@
     {
       "name": "s_fight",
       "subsystem": "Combat",
-      "intent": "Fight: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm (god mode), player.placeatme 0006E912 1 90 0 (a wolf 90 units in front, it wanders until it notices the player), close the console, stand still (NO camera movement) and punch with the left mouse button every 45 frames; shots every 45 frames. Enter is pressed 3 frames per typed character + 20 after the text starts. After the last punch R toggles to third person for the final shots, so a wolf at the feet is visible. The harness input action \"face FF0008FD\" (the new wolf reference) turns the player toward it before the first punch and every 90 frames after, so the wolf stays in the middle of the view; the run logs the lookup result and distance (input.log FACE lines).",
+      "intent": "Fight: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm (god mode), tai (actor AI frozen globally, typed before any prid: with a selected ref tai toggles only that ref), player.placeatme 0006E912 1 90 0 (a wolf), then prid FF0008FD and SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 pin it 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a wandering wolf's path depends on RNG draw counts, G-43 / H-81 / H-88), close the console, stand still and punch the frozen wolf with the left mouse button every 45 frames; shots every 45 frames. The harness input action \"face FF0008FD\" turns the player toward it before the first punch and every 90 frames after (input.log FACE lines). After the last punch R toggles to third person for the final shots. Trade-off: the wolf does not fight back. End probe (after the last fight shot): console prid FF0008FD, GetAV Health, GetAV Fatigue, GetPos X, GetPos Y, GetAV Aggression, with a console shot, then the console is closed before the end save.",
       "status": "confirmed",
-      "exit_frame": 1929,
+      "exit_frame": 2518,
       "shot_frames": [
         775,
         800,
         899,
         990,
-        1075,
-        1135,
-        1195,
-        1300,
-        1390,
-        1480,
-        1570,
-        1665,
-        1759,
-        1839,
-        1879
+        1284,
+        1344,
+        1404,
+        1509,
+        1599,
+        1689,
+        1779,
+        1874,
+        1968,
+        2048,
+        2088,
+        2448
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "3d8912374342015493bf0dad59cb49ab51e318c0d2271b8642f9239a8b42fc6e"
+      "source_sha256": "928aa4375c43504e9a4ac588a6b772bcbaf41346d8ccb46f9b8d849a5882e4b1"
     },
     {
       "name": "s_guard_arrest_jail",
@@ -1914,6 +1915,39 @@
       "owner_note": "",
       "source": "viblivion-qa",
       "source_sha256": "7a08726c617a2e0d337dd483ccd68ba4fd29c7925abfc818b73e13b9cdab482f"
+    },
+    {
+      "name": "s_fight_punch_probe",
+      "subsystem": "Combat",
+      "intent": "s_fight punch probe (investigates the remaining Retail/viblivion split in the pinned s_fight): tgm, tai (global, no ref selected), SetGS fKnockdownChance -1 (no hit can roll a stagger, so every hit takes the knockback path), placeatme wolf 0006E912 -> FF0008FD, pinned with SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178, GetAV Health / GetPos X / GetPos Y; then 9 punches with s_fight's face pattern, each followed 40 frames later by a console probe (GetAV Health, GetAV Fatigue, GetPos X, GetPos Y) with a console shot and a shot 20 frames after each punch; console closed before the end save.",
+      "status": "unconfirmed",
+      "exit_frame": 4264,
+      "shot_frames": [
+        800,
+        1527,
+        1677,
+        1921,
+        1960,
+        2204,
+        2243,
+        2487,
+        2526,
+        2770,
+        2809,
+        3053,
+        3092,
+        3336,
+        3375,
+        3619,
+        3658,
+        3902,
+        3941,
+        4185
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "7527c888d28e02a719318b847e1d02edcf4ea32c43e86fc39c8ed0708b26b950"
     }
   ]
 }
