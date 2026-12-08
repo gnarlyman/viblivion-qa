@@ -348,9 +348,21 @@ def encode_harness_shots(
 
 
 def harness_shots_message(report: dict[str, Any]) -> str:
-    """One-line note on how sHarnessShots met the INI cap ("" when the plain list fits)."""
+    """One-line note on how sHarnessShots met the INI cap ("" when the plain list fits).
+
+    Shots moved later than their labelled frame (H-100) are always reported.
+    """
+    retimed = (report or {}).get("retimed") or []
+    retimed_msg = (
+        f"WARNING: {len(retimed)} shot(s) taken later than their labelled frame "
+        f"(frame, frames late: {retimed[:8]}{' ...' if len(retimed) > 8 else ''}) (H-100)"
+        if retimed
+        else ""
+    )
     if not report or int(report.get("raw_len") or 0) <= int(report.get("ini_cap") or 0):
-        return ""
+        return retimed_msg
+    if retimed_msg:
+        return f"{harness_shots_message({**report, 'retimed': []})}; {retimed_msg}"
     msg = (
         f"{report['shots']} shot times need {report['raw_len']} chars, over the game's "
         f"{report['ini_cap']}-char INI cap (H-87); "
@@ -956,6 +968,8 @@ def build_tier0_harness_overrides(
 
     shot_secs: list[float] = []
     shot_frame_times: list[tuple[int, float]] = []
+    # H-100: shots that had to be moved later than their requested frame (frame, frames late).
+    retimed_shots: list[tuple[int, int]] = []
     prev_sec = 0.0
     for fr in raw_shots:
         if exact_timing:
@@ -963,7 +977,14 @@ def build_tier0_harness_overrides(
             # rendered at clock frame N-1; the harness requests the shot at the next Present after
             # `fsince >= fAt`, so in shim mode the request time is one frame earlier.
             raw_sec = max(0.25, _frame_to_sec(fr) - (frame_sec if is_shim else 0.0))
-            sec = fmt_t(max(prev_sec + 0.05, raw_sec))
+            # H-100: the game takes at most one shot per frame (FpsUnlock HarnessTick `break`s
+            # after a shot) and the request is written at that frame's Present, so on the shim's
+            # exact virtual clock consecutive frames are fine. The old 0.05 s (3-frame) minimum
+            # moved close shots later while their files kept the requested frame label.
+            min_gap = frame_sec if is_shim else 0.05
+            sec = fmt_t(max(prev_sec + min_gap, raw_sec))
+            if is_shim and sec > raw_sec + frame_sec / 2:
+                retimed_shots.append((int(fr), round((sec - raw_sec) / frame_sec)))
         else:
             raw_sec = max(0.5, _frame_to_sec(fr))
             sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
@@ -1004,6 +1025,8 @@ def build_tier0_harness_overrides(
                 "shim_full_list": ",".join(plain_tokens) if use_full else "",
                 "shots_dropped_ini_cap": 0 if use_full else shots_enc.dropped,
                 "dropped_frames": [] if use_full else dropped_frames,
+                # H-100: shots taken later than their labelled frame (two requested on one frame).
+                "retimed": [list(x) for x in retimed_shots],
             }
         )
 

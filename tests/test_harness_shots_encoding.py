@@ -204,3 +204,36 @@ def test_fire_frame_rule() -> None:
     assert _shot_fire_frame("34.4166", 60) == 2065  # floor-formatted 2065/60
     assert _shot_fire_frame("1", 60) == 60  # exact: fsince(60) == 1.0
     assert _shot_fire_frame("0.9167", 60) == math.ceil(0.9167 * 60)
+
+
+def test_shim_shots_on_consecutive_frames_keep_their_frames() -> None:
+    """H-100: shim shots one frame apart fire on their own frames; a duplicate is moved and reported."""
+    from vibqa.compare.state_diff import StateSample
+
+    anchor = 750
+    frames = [anchor + 2000 + i for i in range(17)] + [anchor + 2016, anchor + 2100]
+    sc = {
+        "name": "s_h100_probe",
+        "exit_frame": anchor + 2400,
+        "world_anchor_frame": anchor,
+        "shot_frames": frames,
+    }
+    samples = [
+        StateSample(
+            frame=f, world_frame=f - anchor, mode=1, cell_id="000313B2",
+            cflags=0, pos=(0.0, 0.0, 0.0), rot=(0.0, 0.0),
+        )
+        for f in range(anchor, anchor + 2400)
+    ]
+    report: dict = {}
+    _ov, shot_map = build_tier0_harness_overrides(
+        sc, retail_state_samples=samples, harness_mode="shim", shots_report=report
+    )
+    names = list(shot_map)
+    fire = [_shot_fire_frame(n[len("HarnessShot_") : -len(".png")], 60) for n in names]
+    # The 17 consecutive shots fire on 17 consecutive frames (the old 0.05 s gap made it 48).
+    assert [b - a for a, b in zip(fire[:16], fire[1:17], strict=True)] == [1] * 16
+    # The repeated frame is pushed one frame later and reported; the far shot is untouched.
+    assert fire[17] == fire[16] + 1 and fire[18] - fire[0] == 100
+    assert report["retimed"] == [[anchor + 2016, 1]]
+    assert "H-100" in harness_shots_message(report)
