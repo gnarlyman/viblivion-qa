@@ -594,7 +594,10 @@ def compare_runs(
         yaw_deg = math.degrees(float(m_st["max_yaw_drift"] or 0.0))
         yaw_sc = _banded_score(yaw_deg, 0.6, 5.0)
         comp_scores = [1.0 if cell_ok else 0.0, 1.0 if mode_ok else 0.0, pos_sc, yaw_sc]
-        if any(s.extra.get("has_pitch", True) for s in cand_state):
+        # Pitch is scored only when both tracks carry it (Retail state.log before `f20` does not).
+        if any(s.extra.get("has_pitch", True) for s in cand_state) and any(
+            s.extra.get("has_pitch", True) for s in ref_state
+        ):
             pitch_deg = math.degrees(float(m_st["max_pitch_drift"] or 0.0))
             comp_scores.append(_banded_score(pitch_deg, 0.6, 5.0))
         state_track_pct = round(100.0 * sum(comp_scores) / len(comp_scores), 2)

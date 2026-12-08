@@ -143,7 +143,11 @@ def parse_retail_state_log(path: Path) -> list[StateSample]:
         mode = int(fields.get("mode", "0"))
         cell_id = fields.get("cellid", "00000000").upper().zfill(8)
         cflags = int(fields.get("cflags", "0"), 16)
-        pitch = _hex_dword_to_float(fields.get("f24", "0"))
+        # Player rotation is x/y/z at +0x20/+0x24/+0x28 (position +0x2C..). Pitch is Angle.x at
+        # +0x20 (`f20`), which stand-ins before it was logged never wrote; `f24` is Angle.y, not
+        # pitch, so without `f20` the sample has no pitch and pitch is not compared.
+        has_pitch = "f20" in fields
+        pitch = _hex_dword_to_float(fields["f20"]) if has_pitch else 0.0
         yaw = _hex_dword_to_float(fields.get("f28", "0"))
         px = _hex_dword_to_float(fields.get("f2c", "0"))
         py = _hex_dword_to_float(fields.get("f30", "0"))
@@ -164,7 +168,10 @@ def parse_retail_state_log(path: Path) -> list[StateSample]:
             elif frame == prev_frame:
                 prev_mode = mode
         world_frame = (frame - world_start) if world_start is not None else None
-        extra = {"active_world_frame": active_wf} if world_start is not None else {}
+        extra: dict[str, Any] = (
+            {"active_world_frame": active_wf} if world_start is not None else {}
+        )
+        extra["has_pitch"] = has_pitch
 
         samples.append(
             StateSample(
@@ -784,6 +791,24 @@ def _cells_compatible(ref_cell: str, cand_cell: str) -> bool | None:
 _cells_match = _cells_compatible
 
 
+def _pos_dist(a: StateSample, b: StateSample) -> float:
+    dx = a.pos[0] - b.pos[0]
+    dy = a.pos[1] - b.pos[1]
+    dz = a.pos[2] - b.pos[2]
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+
+
+def _near_samples(kmap: dict[int, StateSample], keys: list[int], k: int) -> list[StateSample]:
+    """Samples of one track within CELL_EDGE_KEYS keys of ``k`` (always includes ``k`` itself)."""
+    lo = bisect_left(keys, k - CELL_EDGE_KEYS)
+    out: list[StateSample] = []
+    for kk in keys[lo:]:
+        if kk > k + CELL_EDGE_KEYS:
+            break
+        out.append(kmap[kk])
+    return out or [kmap[k]]
+
+
 def compare_state_tracks(
     ref_samples: list[StateSample],
     cand_samples: list[StateSample],
@@ -900,6 +925,7 @@ def compare_state_tracks(
         return False
 
     cell_edge_pairs = 0
+    motion_edge_pairs = 0
     for rk, ck, r, c in paired:
         if (
             _cells_compatible(r.cell_id, c.cell_id) is False
@@ -938,19 +964,44 @@ def compare_state_tracks(
             cw = _normalize_optional_hex_id(c.weather_id)
             if rw != cw:
                 weather_mismatches += 1
-        dx = r.pos[0] - c.pos[0]
-        dy = r.pos[1] - c.pos[1]
-        dz = r.pos[2] - c.pos[2]
-        dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+        raw_dist = _pos_dist(r, c)
+        raw_yaw_d = _angle_diff(r.rot[1], c.rot[1])
+        pitch_ok = r.extra.get("has_pitch", True) and c.extra.get("has_pitch", True)
+        raw_pitch_d = _angle_diff(r.rot[0], c.rot[0]) if pitch_ok else 0.0
+        # Same edge rule as cells, for continuous values: when the tracks' keys are 1..3 apart
+        # (H-31 jitter), a step change (scripted 45.8 deg mouse turn, teleport) would otherwise
+        # score its full size on one sample. Take the closest sample within CELL_EDGE_KEYS on
+        # each side and keep the larger of the two; a lasting divergence still counts in full.
+        r_near = _near_samples(ref_map, ref_keys, rk)
+        c_near = _near_samples(cand_map, cand_keys, ck)
+        dist = max(
+            min(_pos_dist(rr, c) for rr in r_near), min(_pos_dist(r, cc) for cc in c_near)
+        )
+        yaw_d = max(
+            min(_angle_diff(rr.rot[1], c.rot[1]) for rr in r_near),
+            min(_angle_diff(r.rot[1], cc.rot[1]) for cc in c_near),
+        )
+        pitch_d = (
+            max(
+                min(_angle_diff(rr.rot[0], c.rot[0]) for rr in r_near),
+                min(_angle_diff(r.rot[0], cc.rot[0]) for cc in c_near),
+            )
+            if pitch_ok
+            else 0.0
+        )
+        if dist + 1e-6 < raw_dist and raw_dist > pos_eps:
+            motion_edge_pairs += 1
+        elif yaw_d + 1e-9 < raw_yaw_d and raw_yaw_d > angle_eps:
+            motion_edge_pairs += 1
+        elif pitch_d + 1e-9 < raw_pitch_d and raw_pitch_d > angle_eps:
+            motion_edge_pairs += 1
         if start_pos_drift is None:
             start_pos_drift = dist
         if dist > max_pos_drift:
             max_pos_drift = dist
         if dist > pos_eps and first_pos_drift_frame is None:
             first_pos_drift_frame = int(ck)
-        yaw_d = _angle_diff(r.rot[1], c.rot[1])
-        pitch_d = _angle_diff(r.rot[0], c.rot[0])
-        if c.extra.get("has_pitch", True):
+        if pitch_ok:
             max_pitch_drift = max(max_pitch_drift, pitch_d)
         max_yaw_drift = max(max_yaw_drift, yaw_d)
         all_rows.append(
@@ -1039,6 +1090,7 @@ def compare_state_tracks(
         "first_cell_mismatch": first_cell_mismatch,
         "first_pos_drift_frame": first_pos_drift_frame,
         "cell_edge_pairs_skipped": cell_edge_pairs,
+        "motion_edge_pairs_adjusted": motion_edge_pairs,
     }
     if max_hp_drift is not None:
         metrics["max_hp_drift"] = round(max_hp_drift, 4)
