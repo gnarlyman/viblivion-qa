@@ -18,29 +18,26 @@
 830 text tgm
 859 key_down 0x1C
 863 key_up 0x1C
-919 text player.placeatme 0002937e 1 90 0
-1035 key_down 0x1C
-1039 key_up 0x1C
-1095 key_down 0x29
-1099 key_up 0x29
-1215 mouse_button 0 down
-1219 mouse_button 0 up
-1260 mouse_button 0 down
-1305 mouse_button 0 down
-1309 mouse_button 0 up
-1350 mouse_button 0 down
-1354 mouse_button 0 up
-1395 mouse_button 0 down
-1399 mouse_button 0 up
-1480 mouse_move -400 400
-1483 mouse_move -400 400
-1486 mouse_move -400 400
-1520 mouse_move 100 -154
-1560 mouse_button 0 down
-1564 mouse_button 0 up
-2020 mouse_move -400 400
-2023 mouse_move -400 400
-2026 mouse_move -400 400
-2040 mouse_move 320 -170
-2070 mouse_button 0 down
-2074 mouse_button 0 up
+919 text set Tutorials.JailHelp to 2
+975 key_down 0x1C
+978 key_up 0x1C
+986 text player.placeatme 0002937e 1 90 0
+1102 key_down 0x1C
+1106 key_up 0x1C
+1162 key_down 0x29
+1166 key_up 0x29
+1282 mouse_button 0 down
+1286 mouse_button 0 up
+1327 mouse_button 0 down
+1372 mouse_button 0 down
+1376 mouse_button 0 up
+1417 mouse_button 0 down
+1421 mouse_button 0 up
+1462 mouse_button 0 down
+1466 mouse_button 0 up
+1547 mouse_move -400 400
+1550 mouse_move -400 400
+1553 mouse_move -400 400
+1587 mouse_move 100 -154
+1627 mouse_button 0 down
+1631 mouse_button 0 up
