@@ -247,8 +247,8 @@
 3792 text ShowEnchantment
 3830 key_down 0x1C
 3833 key_up 0x1C
-3845 key_down 0x29
-3849 key_up 0x29
+3850 key_down 0x29
+3854 key_up 0x29
 3907 mouse_move -400 400
 3910 mouse_move -400 400
 3913 mouse_move -400 400

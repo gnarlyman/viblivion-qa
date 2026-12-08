@@ -1541,7 +1541,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "f6e0f39743cb4157ae15924c1f7321ef1b3702f531ef5a33a0d53533a1928547"
+      "source_sha256": "83d05001efe2501ff41015235d14216e3777c10229451a66739bc31d2dbb4eca"
     },
     {
       "name": "s_wave3_underwater_stealth_mounted",
@@ -2978,7 +2978,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "4fead7d40f77b1b52edc392fb84c54884516649f78f5b7eaac8ef96b27d30e1a"
+      "source_sha256": "20a47d9e316bfe38c10f091ba3d03b978307886ff86b095ce77ed5023d2e4b1f"
     },
     {
       "name": "s_g69_enchant_bg_noalch_probe",
@@ -3001,7 +3001,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "c3e12ecc471ab4ffebb816135f1e1dd5585b42ab9c5250d375fb3694d2c43dd7"
+      "source_sha256": "4d2d85af7e7122fce7d82df93c95b27aaf158c61a7b5e67848c5707bcf572bb6"
     },
     {
       "name": "s_g69_enchant_bg_alchwait_probe",
@@ -3025,7 +3025,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "21423646d1724505dcc91824806b10a9198dab7b21baf9fb277d9051c55a176e"
+      "source_sha256": "1e604431538664cc1adafa7d8bac0c65dfaf4c41c69455a367b079a47a313b59"
     },
     {
       "name": "s_g69_enchant_bg_alchgap60_probe",
@@ -3049,7 +3049,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "fb469da3570efcb0380e8f6365970094f2f288ad30cf45c613b8623e522b68d0"
+      "source_sha256": "18c44efd77be5edcd4da4eb4f51dfa37ddf22882a0f7795dcd68535cc98c80b7"
     },
     {
       "name": "s_g69_enchant_bg_alchgap12_probe",
@@ -3072,7 +3072,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "6d7e262d82cb3241d6654b070190bcaaabdd3fbc8f32457d79b48b6cb661b451"
+      "source_sha256": "28c2612775cb11ea06d594fabdfb9bfece30868664490d1a6a95c86719d9f59f"
     },
     {
       "name": "s_g69_enchant_bg_alchgap14_probe",
@@ -3096,7 +3096,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "4bf9ac21ae118b59998338fed010564645441a1e9b12144ad11f2c7ebb6f4456"
+      "source_sha256": "702722f83c04aa9855842bd12256684d3d7bc3c31d7c2e5cb49cacfd6149ac95"
     },
     {
       "name": "s_g69_enchant_bg_alchgap16_probe",
@@ -3120,7 +3120,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "595204daaa85d1955ec724130a1d5c3da49dcbe55f404075069f8da642c61d4c"
+      "source_sha256": "0c414c4cf73bb84f587efd0d871fb3f570d7ccc5002c289f400cc4c8e6537b70"
     },
     {
       "name": "s_g69_enchant_bg_alchgap18_probe",
@@ -3144,7 +3144,7 @@
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "628410936b2faf8ffeefa1cd9932d5755574f9da7a981a16251b1f64b7761ba2"
+      "source_sha256": "3f566f4a403034831034f48927c9dcff8a6fbd27f340a063c577d505a4e06746"
     },
     {
       "name": "s_g70_fast_travel_autosave_probe",

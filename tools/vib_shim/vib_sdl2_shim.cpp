@@ -306,6 +306,17 @@ static LONG64    g_harnessQpcCalls = 0;
 static const int    kMaxLoadMarks = 512;
 static const LONG64 kLoadMarkWindow = 15;
 static LONG64    g_loadMarks[kMaxLoadMarks];
+// H-108: `load_mark <f> jump` marks a load that stays in the same cell (map fast travel inside one
+// exterior cell). There is no cell change to see, so such a load starts on a player position jump
+// of at least kSameCellLoadJump units between two menu-mode frames in the same cell, and only when
+// the next unused mark is a jump mark within kLoadMarkWindow (otherwise the jump is ignored, e.g. a
+// console SetPos, and does not skip the run). Must match SAME_CELL_LOAD_JUMP in state_diff.py.
+static bool      g_loadMarkJump[kMaxLoadMarks];
+static const float kSameCellLoadJump = 300.0f;
+static bool      g_lpHavePrevPos = false;
+static float     g_lpPrevPos[3] = {};
+static int       g_lpPrevMode = 1;
+static LONG64    g_lpJumpLoads = 0;
 static int       g_numLoadMarks = 0;
 static int       g_loadMarkCursor = 0;
 static LONG64    g_loadMarkSnaps = 0;
@@ -584,19 +595,24 @@ static void LoadInputScript() {
         } else if (strcmp(verb, "load_mark") == 0) {
             // Script frame at which Retail's cell-changing load began (H-23). Not an input:
             // UpdateLoadPause snaps the held clock to it when this run's load starts.
-            if (g_numLoadMarks < kMaxLoadMarks)
+            if (g_numLoadMarks < kMaxLoadMarks) {
+                g_loadMarkJump[g_numLoadMarks] = (strncmp(p, "jump", 4) == 0);
                 g_loadMarks[g_numLoadMarks++] = adj;
+            }
         }
     }
     fclose(f);
     for (int i = 1; i < g_numLoadMarks; ++i) {
         LONG64 x = g_loadMarks[i];
+        bool xj = g_loadMarkJump[i];
         int j = i - 1;
         while (j >= 0 && g_loadMarks[j] > x) {
             g_loadMarks[j + 1] = g_loadMarks[j];
+            g_loadMarkJump[j + 1] = g_loadMarkJump[j];
             --j;
         }
         g_loadMarks[j + 1] = x;
+        g_loadMarkJump[j + 1] = xj;
     }
     // Stable insertion sort by frame
     for (int i = 1; i < g_numEvents; ++i) {
@@ -2360,9 +2376,10 @@ static void AdvanceInputScript() {
 }
 
 // ---- H-23 / H-31 load-paused script clock ----
-static bool SampleModeCell(uintptr_t exeBase, int* mode, uint32_t* cellId) {
+static bool SampleModeCell(uintptr_t exeBase, int* mode, uint32_t* cellId, float pos[3], bool* hasPos) {
     *mode = 0;
     *cellId = 0;
+    *hasPos = false;
     __try {
         uintptr_t im = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaInterfaceMgr);
         if (!IsValidUserPtr(im))
@@ -2373,6 +2390,9 @@ static bool SampleModeCell(uintptr_t exeBase, int* mode, uint32_t* cellId) {
             uintptr_t cell = *(volatile uintptr_t*)(pl + g_pdb.offCell);
             if (IsValidUserPtr(cell))
                 *cellId = *(volatile uint32_t*)(cell + g_pdb.offCellId);
+            for (int i = 0; i < 3; ++i)
+                pos[i] = *(volatile float*)(pl + g_pdb.offPos + 4u * (uint32_t)i);
+            *hasPos = IsFiniteFloat(pos[0]) && IsFiniteFloat(pos[1]) && IsFiniteFloat(pos[2]);
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -2388,10 +2408,19 @@ static void UpdateLoadPause() {
         return;
     int mode = 0;
     uint32_t cell = 0;
-    if (!SampleModeCell((uintptr_t)GetModuleHandleA(nullptr), &mode, &cell))
+    float pos[3] = {};
+    bool hasPos = false;
+    if (!SampleModeCell((uintptr_t)GetModuleHandleA(nullptr), &mode, &cell, pos, &hasPos))
         return;
     LONG64 f = g_frame;
     bool changed = cell != 0 && g_lpPrevCell != 0 && cell != g_lpPrevCell;
+    // H-108: same-cell load = position jump between two menu-mode frames of one run, same cell.
+    bool jumped = false;
+    if (mode != 1 && g_lpPrevMode != 1 && g_lpInRun && !changed && cell != 0 && cell == g_lpPrevCell &&
+        hasPos && g_lpHavePrevPos) {
+        float dx = pos[0] - g_lpPrevPos[0], dy = pos[1] - g_lpPrevPos[1], dz = pos[2] - g_lpPrevPos[2];
+        jumped = (dx * dx + dy * dy + dz * dz) >= kSameCellLoadJump * kSameCellLoadJump;
+    }
     if (mode != 1) {
         if (!g_lpInRun) {
             g_lpInRun = true;
@@ -2401,6 +2430,20 @@ static void UpdateLoadPause() {
         } else if (changed) {
             g_lpSawChange = true;
             g_lpChangeFrame = f;
+        } else if (jumped && !g_lpSawChange && !g_lpSkipRun && g_lpPauseStartFrame < 0) {
+            // Only a load when Retail had one here: the next unused mark is a jump mark nearby.
+            LONG64 rel = ScriptRelFrame();
+            int c = g_loadMarkCursor;
+            while (c < g_numLoadMarks && g_loadMarks[c] < rel - kLoadMarkWindow)
+                ++c;
+            bool jumpMark = c < g_numLoadMarks && g_loadMarkJump[c] && g_loadMarks[c] <= rel + kLoadMarkWindow;
+            ShimLog("load_pause: same-cell jump f=%lld rel=%lld cell=0x%08X mode=%d jump_mark=%d",
+                    (long long)f, (long long)rel, (unsigned)cell, mode, (int)jumpMark);
+            if (jumpMark) {
+                g_lpSawChange = true;
+                g_lpChangeFrame = f;
+                ++g_lpJumpLoads;
+            }
         }
     } else {
         if (changed)
@@ -2411,6 +2454,13 @@ static void UpdateLoadPause() {
     }
     if (cell != 0)
         g_lpPrevCell = cell;
+    g_lpPrevMode = mode;
+    g_lpHavePrevPos = hasPos;
+    if (hasPos) {
+        g_lpPrevPos[0] = pos[0];
+        g_lpPrevPos[1] = pos[1];
+        g_lpPrevPos[2] = pos[2];
+    }
 
     bool paused = g_lpInRun && g_lpSawChange && !g_lpSkipRun && (f - g_lpChangeFrame) < g_loadPauseCap;
     if (paused && g_lpPauseStartFrame < 0) {
@@ -3114,9 +3164,10 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
                     (long long)g_frame, (int)g_worldAnchored, (long long)g_worldAnchorFrame,
                     g_evCursor, g_numEvents, g_postQuitPresents);
             if (g_loadPause)
-                ShimLog("exit: load_pause paused_frames=%lld spans=%lld marks=%d snapped=%lld skipped=%lld harness_qpc_calls=%lld",
+                ShimLog("exit: load_pause paused_frames=%lld spans=%lld marks=%d snapped=%lld skipped=%lld jump_loads=%lld harness_qpc_calls=%lld",
                         (long long)g_pausedFrames, (long long)g_lpPauseSpans, g_numLoadMarks,
-                        (long long)g_loadMarkSnaps, (long long)g_lpSkippedLoads, (long long)g_harnessQpcCalls);
+                        (long long)g_loadMarkSnaps, (long long)g_lpSkippedLoads, (long long)g_lpJumpLoads,
+                        (long long)g_harnessQpcCalls);
             if (g_schedRequested)
                 ShimLog("exit: thread_sched enabled=%d free_run=%d workers=%ld handoffs=%lld present_rounds=%lld "
                         "wait_rounds=%lld worker_yields=%lld real_cs_enters=%lld",

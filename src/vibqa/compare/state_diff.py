@@ -230,6 +230,33 @@ def build_unpaused_frame_lookup(
     return world_start, _unpaused_at
 
 
+# H-108: a load that keeps the player in the same cell (map fast travel within one exterior cell)
+# has no cell change. It shows as a player position jump of at least this many units between two
+# menu-mode frames, in a run that then ends through the loading fade-in (InterfaceManager mode 4).
+# Must match kSameCellLoadJump in tools/vib_shim/vib_sdl2_shim.cpp. Measured on the cached goldens:
+# fast travel 733 u (persuasion R#3490, g70 probe R#3539); position settling after a cell change
+# 101-196 u; console SetPos/moveto in an open console run 101-2966 u, but those runs close the
+# console straight back to mode 1, never through mode 4.
+SAME_CELL_LOAD_JUMP = 300.0
+LOADING_FADE_IN_MODE = 4
+# A same-cell jump within this many frames after a cell change of its run is that load settling.
+_SAME_CELL_LOAD_AFTER_CHANGE = 160
+
+
+def _same_cell_load_start(changes: list[int], jumps: list[int], last_mode: int) -> int | None:
+    """Frame where a same-cell load starts in a menu-mode run (H-108), or None.
+
+    The run must end through the loading fade-in, and its last position jump must come with no
+    cell change after it or shortly before it (then the cell-change rule already covers it).
+    """
+    if not jumps or last_mode != LOADING_FADE_IN_MODE:
+        return None
+    fj = jumps[-1]
+    if any(fc >= fj - _SAME_CELL_LOAD_AFTER_CHANGE for fc in changes):
+        return None
+    return fj
+
+
 def build_shim_frame_lookup(
     samples: list[StateSample],
     console_intervals: list[tuple[int, int]] | None = None,
@@ -247,7 +274,9 @@ def build_shim_frame_lookup(
     Excludes only:
       1. Console typing spans (and any immediately trailing coc/moveto loading screen),
       2. Injected Retail `save qa_*` console blocks, and
-      3. Cell-changing loading screens (where `cell_id` changes during `mode != 1`).
+      3. Cell-changing loading screens (where `cell_id` changes during `mode != 1`), and
+         same-cell loads (H-108: a position jump >= `SAME_CELL_LOAD_JUMP` during `mode != 1`
+         in a run that ends through the fade-in, e.g. fast travel within one exterior cell).
     Interactive gameplay menus (`mode != 1` within the same cell, e.g. Inventory, Dialogue,
     Persuasion, Barter, Lockpick, Wait) advance 1:1 alongside rendered shim frames.
 
@@ -273,10 +302,24 @@ def build_shim_frame_lookup(
     cell_changes: list[int] = []
     prev_pop = ""
     last_mode1_cell_change: int | None = None
+    # H-108: same-cell player jumps inside the current menu-mode run, and the run's last mode.
+    run_jumps: list[int] = []
+    prev_s: StateSample | None = None
+    # Frames where a same-cell load (H-108) starts; they get a load mark like a cell change.
+    jump_load_starts: set[int] = set()
+
+    def _close_run(start: int, end: int, changes: list[int], jumps: list[int], last_mode: int) -> None:
+        fj = _same_cell_load_start(changes, jumps, last_mode)
+        if fj is not None:
+            changes = sorted([*changes, fj])
+            jump_load_starts.add(fj)
+        non1_runs.append((start, end, changes))
+
     for s in ordered:
         if s.frame <= world_start:
             if _cell_populated(s.cell_id):
                 prev_pop = s.cell_id
+            prev_s = s
             continue
         is_pop = _cell_populated(s.cell_id)
         cell_changed = is_pop and _cell_populated(prev_pop) and s.cell_id != prev_pop
@@ -284,6 +327,7 @@ def build_shim_frame_lookup(
             if s.mode != 1:
                 cur_start = s.frame
                 cell_changes = []
+                run_jumps = []
                 if cell_changed:
                     cell_changes.append(s.frame)
                 elif last_mode1_cell_change is not None and (s.frame - last_mode1_cell_change) <= 3:
@@ -293,17 +337,29 @@ def build_shim_frame_lookup(
         else:
             if cell_changed:
                 cell_changes.append(s.frame)
+            elif (
+                s.mode != 1
+                and is_pop
+                and prev_s is not None
+                and prev_s.mode != 1
+                and prev_s.cell_id == s.cell_id
+                and math.dist(prev_s.pos, s.pos) >= SAME_CELL_LOAD_JUMP
+            ):
+                run_jumps.append(s.frame)
             if s.mode == 1:
-                non1_runs.append((cur_start, s.frame, cell_changes))
+                _close_run(cur_start, s.frame, cell_changes, run_jumps, prev_s.mode if prev_s else 1)
                 cur_start = None
                 cell_changes = []
+                run_jumps = []
                 # A cell change on the one gameplay frame that ends a console run belongs to the
                 # load that follows (`coc` typed in the console): carry it to the next run.
                 last_mode1_cell_change = s.frame if cell_changed else None
         if is_pop:
             prev_pop = s.cell_id
+        prev_s = s
     if cur_start is not None:
-        non1_runs.append((cur_start, ordered[-1].frame + 1, cell_changes))
+        # A run cut off by the end of the log never reached its fade-in: no same-cell load.
+        _close_run(cur_start, ordered[-1].frame + 1, cell_changes, run_jumps, 0)
 
     con_ivs = sorted(
         (min(int(cs), int(ce)), max(int(cs), int(ce))) for cs, ce in (console_intervals or [])
@@ -339,7 +395,8 @@ def build_shim_frame_lookup(
                     raw_excluded.append((ex_s, ex_e))
 
         for idx, fc in enumerate(run_cell_changes):
-            ld_s = fc if load_from_cell_change or (fc - r_start) > 30 else r_start
+            # A same-cell load (H-108) starts at the jump: the run before it is the map menu.
+            ld_s = fc if load_from_cell_change or (fc - r_start) > 30 or fc in jump_load_starts else r_start
             next_fc = run_cell_changes[idx + 1] if (idx + 1) < len(run_cell_changes) else r_end
             if (r_end - fc) <= 160 and (idx + 1) == len(run_cell_changes):
                 ld_e = r_end
@@ -409,6 +466,11 @@ def build_shim_frame_lookup(
     # Exposed for the load-paused shim (H-23): extract_shim_script_from_retail_script moves
     # events that fall inside a Retail load to just after it and emits a load_mark per span.
     _shim_at.load_spans = load_spans  # type: ignore[attr-defined]
+    # Starts of the spans above that are same-cell loads (H-108): their load_mark carries `jump`,
+    # because the shim must detect them by the position jump instead of a cell change.
+    _shim_at.jump_load_starts = frozenset(  # type: ignore[attr-defined]
+        ld_s for ld_s, _ld_e in load_spans if ld_s in jump_load_starts
+    )
     return world_start, _shim_at
 
 

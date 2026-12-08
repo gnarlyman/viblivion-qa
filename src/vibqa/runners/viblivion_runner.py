@@ -632,15 +632,21 @@ def extract_shim_script_from_retail_script(
     load_spans: list[tuple[int, int]] = (
         list(getattr(shim_at, "load_spans", [])) if (load_pause and shim_at is not None) else []
     )
+    # H-108: a same-cell load (fast travel within one cell) has no cell change for the shim to
+    # see; its mark says `jump`, so the shim starts the pause on the player's position jump.
+    jump_starts: frozenset[int] = (
+        frozenset(getattr(shim_at, "jump_load_starts", frozenset())) if load_spans else frozenset()
+    )
     load_marks: list[tuple[int, int, int]] = []  # (retail ld_s, retail ld_e, shim mark)
     for ld_s, ld_e in load_spans:
         if ld_e > min_world_frame and shim_at is not None:
             load_marks.append((ld_s, ld_e, shim_at(ld_s)))
 
     out_events: list[tuple[int, int, str]] = []  # (shim frame, order, line)
-    for _ld_s, _ld_e, mark in load_marks:
+    for ld_s, _ld_e, mark in load_marks:
         mark_fr = mark if fps_val == 60 else int(round(mark * fps_val / 60.0))
-        out_events.append((mark_fr, -1, f"{mark_fr} load_mark"))
+        suffix = " jump" if ld_s in jump_starts else ""
+        out_events.append((mark_fr, -1, f"{mark_fr} load_mark{suffix}"))
     for idx, (fr, op, arg) in enumerate(raw_events):
         if fr < min_world_frame or idx in redundant_tildes:
             continue
