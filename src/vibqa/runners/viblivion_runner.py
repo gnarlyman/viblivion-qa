@@ -48,6 +48,11 @@ from vibqa.crash_dumps import (
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
+from vibqa.runners.console_autoclose import (
+    AUTOCLOSE_CONSOLE_PREFIXES,
+    find_redundant_autoclose_tilde_indices,
+    is_autoclose_console_command,
+)
 from vibqa.sandbox import (
     create_junction,
     diff_host_snapshots,
@@ -509,79 +514,10 @@ def _find_console_block_indices(
     return console_indices, intervals
 
 
-_AUTOCLOSE_CONSOLE_PREFIXES = (
-    "coc ",
-    "centeroncell ",
-    "coe ",
-    "centeronexterior ",
-    "cow ",
-    "centeronworld ",
-    "player.moveto ",
-    "00000014.moveto ",
-)
-
-
-def _is_autoclose_console_command(cmd_arg: str) -> bool:
-    """Return True iff executing `cmd_arg` auto-closes MenuConsole in Oblivion."""
-    low = cmd_arg.strip().lower()
-    return any(low.startswith(prefix) for prefix in _AUTOCLOSE_CONSOLE_PREFIXES)
-
-
-def _find_redundant_autoclose_tilde_indices(
-    events: list[tuple[int, str, str]],
-) -> set[int]:
-    """Return indices of trailing 0x29 close events after auto-closing teleports.
-
-    `coc`/`coe`/`cow`/`player.moveto` close `MenuConsole` automatically when
-    executed. Retail scripts recorded with `LoadingMenu` active often include a
-    trailing `0x29` press ~25-45 frames later that Retail swallowed during load;
-    with `Oblivion64` finishing loads in 1-2 frames, replaying that trailing
-    `0x29` in `--shim` mode would accidentally re-open the Console.
-    """
-    n = len(events)
-    redundant: set[int] = set()
-    i = 0
-    while i < n:
-        _fr, op, arg = events[i]
-        if op == "key_down" and arg.lower() == "0x29":
-            after_open = i + 1
-            if (
-                after_open < n
-                and events[after_open][1] == "key_up"
-                and events[after_open][2].lower() == "0x29"
-            ):
-                after_open += 1
-            k = after_open
-            if k < n and events[k][1] == "text":
-                last_cmd = ""
-                while k < n:
-                    _k_fr, k_op, k_arg = events[k]
-                    if k_op == "text":
-                        last_cmd = k_arg
-                        k += 1
-                    elif k_op in ("key_down", "key_up") and k_arg.lower() == "0x1c":
-                        k += 1
-                    else:
-                        break
-                if k < n and events[k][1] == "key_down" and events[k][2].lower() == "0x29":
-                    after_close = k + 1
-                    if (
-                        after_close < n
-                        and events[after_close][1] == "key_up"
-                        and events[after_close][2].lower() == "0x29"
-                    ):
-                        after_close += 1
-                    if (
-                        (after_close >= n or events[after_close][1] != "text")
-                        and _is_autoclose_console_command(last_cmd)
-                    ):
-                        for idx in range(k, after_close):
-                            redundant.add(idx)
-                        k = after_close
-                i = k
-                continue
-        i += 1
-    return redundant
+# H-168: shared with the Retail input builder, so both engines drop the same close keys.
+_AUTOCLOSE_CONSOLE_PREFIXES = AUTOCLOSE_CONSOLE_PREFIXES
+_is_autoclose_console_command = is_autoclose_console_command
+_find_redundant_autoclose_tilde_indices = find_redundant_autoclose_tilde_indices
 
 
 def extract_shim_script_from_retail_script(

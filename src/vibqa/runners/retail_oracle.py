@@ -19,6 +19,10 @@ from vibqa.console_errors import console_error_fields
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
+from vibqa.runners.console_autoclose import (
+    console_autoclose_rule_for_script,
+    strip_redundant_autoclose_keys,
+)
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
     create_junction,
@@ -95,6 +99,11 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
         rule = weather_pin_rule_for_script(text, scenario_name, _index_shot_frames(cfg, scenario_name))
         if rule is not None:
             out["weather_pin_rule"] = rule
+        # H-168: recorded only for scripts with a close key after a teleport that Retail did not
+        # swallow in a load (a `moveto`); goldens of other scripts were unchanged by the removal.
+        autoclose_rule = console_autoclose_rule_for_script(text)
+        if autoclose_rule is not None:
+            out["console_autoclose_rule"] = autoclose_rule
     # H-44: recorded only when it differs from the 16 ms every earlier golden used, so those stay valid.
     if int(getattr(cfg, "retail_frame_ms", 16)) != 16:
         out["frame_ms"] = int(cfg.retail_frame_ms)
@@ -215,6 +224,7 @@ def retail_inputs_current(
         cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS
         or "frame_ms" in cur
         or "weather_pin_rule" in cur
+        or "console_autoclose_rule" in cur
         or "save_inputs" in cur
         or "weather_pin_optout" in cur
         or name in _SCHEDULE_CHANGED_SINCE_LEGACY
@@ -260,8 +270,15 @@ def build_retail_input_with_saves(
     exit_frame: int,
     shot_frames: list[int],
     save_checkpoints: list[dict[str, Any]],
+    strip_autoclose_keys: bool = True,
 ) -> tuple[str, int, dict[str, int | None], dict[str, str]]:
-    """Inject chronological console save blocks into a Retail stand-in input script."""
+    """Inject chronological console save blocks into a Retail stand-in input script.
+
+    H-168: first drops the console close keys that a teleport already made redundant, the same
+    ones the viblivion shim input drops, so both engines get the same input.
+    """
+    if strip_autoclose_keys:
+        script_text = strip_redundant_autoclose_keys(script_text)
     header_comments: list[str] = []
     events: list[tuple[int, int, str]] = []
     seq = 0
