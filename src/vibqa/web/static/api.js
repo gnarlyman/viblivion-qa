@@ -143,6 +143,27 @@ export function tag(text, { title = "", tone = "neutral" } = {}) {
   return `<span class="tag tone-${esc(tone)}"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
 }
 
+/** H-136: a run whose console log shows failed references ("Invalid reference 'ff0008ff'" etc.). */
+export function refErrorBadge(summary) {
+  const scan = (summary || {}).console_errors;
+  const n = scan && scan.scanned ? Number(scan.ref_error_count || 0) : 0;
+  if (!n) return "";
+  const lines = (scan.ref_errors || []).join("\n");
+  const title = `H-136: ${n} failed console reference(s)${(scan.refs || []).length ? ` (${scan.refs.join(", ")})` : ""}. Commands on these refs did nothing; the run may not test what its script intends.\n${lines}`;
+  return tag(`ref errors ×${n}`, { tone: "danger", title });
+}
+
+/** H-136: badge for a comparison whose Retail or viblivion run has failed console references. */
+export function cmpRefErrorBadge(c) {
+  const re = (c && c.ref_errors) || {};
+  const parts = [];
+  if (Number(re.retail) > 0) parts.push(`Retail ${re.retail}`);
+  if (Number(re.viblivion) > 0) parts.push(`viblivion ${re.viblivion}`);
+  if (!parts.length) return "";
+  const title = `H-136: failed console references (${parts.join(", ")}). Commands on these refs did nothing, so this comparison may not measure what the scenario intends. Retail runs have no console log and are not scanned.`;
+  return tag("ref errors", { tone: "danger", title });
+}
+
 export function engineTag(kind, id = null, extra = "") {
   const isRetail = kind === "retail";
   const name = isRetail ? "Retail" : "viblivion";

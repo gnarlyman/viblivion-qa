@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import math
 import shutil
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,9 @@ from vibqa.scenarios import resolve_save_checkpoints
 from vibqa.web.app import create_app
 from vibqa.worker import execute_job
 
+# H-152: runs match on the shim DLL's sha; the test env's default DLL is the 2-byte b"MZ".
+_TEST_SHIM_SHA = hashlib.sha256(b"MZ").hexdigest()
+
 # A default shim run summary (H-109: the Retail clock is the default).
 _SHIM_SUMMARY = {
     "harness_mode": "shim",
@@ -37,6 +41,7 @@ _SHIM_SUMMARY = {
     "ini_overrides": {},
     "load_pause": True,
     "retail_clock": True,
+    "shim_dll_sha256": _TEST_SHIM_SHA,
 }
 
 
@@ -1141,6 +1146,7 @@ def test_sweep_reuse_any_retail_flag_and_resume_helper(tmp_path: Path, monkeypat
             parity_fps=0,
             ini_ov_dict={},
             expected_fp=v5_fp,
+            shim_dll_sha=_TEST_SHIM_SHA,
             refresh_retail=False,
             reuse_any_retail=False,
         )
@@ -1155,6 +1161,7 @@ def test_sweep_reuse_any_retail_flag_and_resume_helper(tmp_path: Path, monkeypat
         parity_fps=0,
         ini_ov_dict={},
         expected_fp=v5_fp,
+        shim_dll_sha=_TEST_SHIM_SHA,
         refresh_retail=False,
         reuse_any_retail=True,
     )
@@ -1356,11 +1363,23 @@ def test_retail_render_window_zero_and_shim_clock_high_va(tmp_path: Path, monkey
     )
     monkeypatch.setattr(retail_mod.subprocess, "Popen", _FakeProc)
 
+    monkeypatch.delenv("VIBQA_RETAIL_FPU_PRESERVE", raising=False)
+    monkeypatch.setenv("OBLIVION_D3D_FPU_PRESERVE", "1")  # stray parent env must not leak (H-141)
     run = run_retail_capture(cfg, db, "s_look_around")
     env = captured["env"]
     assert isinstance(env, dict)
     assert env["OBLIVION_D3D_DEVTYPE"] == "hal"
     assert env["OBLIVION_D3D_RENDER_WINDOW"] == "0"
+    assert "OBLIVION_D3D_FPU_PRESERVE" not in env  # default: D3D9-like 24-bit x87 (H-141)
+    summary0 = json.loads(run["summary_json"]) if isinstance(run.get("summary_json"), str) else run["summary"]
+    assert "fpu_preserve" not in summary0["capture_inputs"]
+    monkeypatch.setenv("VIBQA_RETAIL_FPU_PRESERVE", "1")
+    run_p = run_retail_capture(cfg, db, "s_look_around")
+    assert captured["env"]["OBLIVION_D3D_FPU_PRESERVE"] == "1"  # type: ignore[index]
+    raw_p = run_p.get("summary_json")
+    summary_p = json.loads(raw_p) if isinstance(raw_p, str) else run_p["summary"]
+    assert summary_p["capture_inputs"]["fpu_preserve"] is True
+    monkeypatch.delenv("VIBQA_RETAIL_FPU_PRESERVE")
 
     summary = json.loads(run["summary_json"]) if isinstance(run.get("summary_json"), str) else run["summary"]
     fp = summary["oracle_fingerprint"]
@@ -2532,6 +2551,7 @@ def test_compare_builds_cli_validation_and_no_run_classification(
                 "force_high_va": False,
                 # Real shim runs record the requested load_pause (default on, H-23).
                 "load_pause": harness_mode == "shim",
+                "shim_dll_sha256": _TEST_SHIM_SHA if harness_mode == "shim" else "",
                 "guard_heap": guard_heap,
                 "gpu_profile": gpu_profile,
                 "shots_captured": 1 if status == "ok" else 0,
@@ -3532,6 +3552,17 @@ def test_golden_reuse_requires_current_script_and_standins(tmp_path, monkeypatch
     assert retail_inputs_current(cfg, std_run) and not retail_inputs_current(cfg, fast_run)
     assert retail_inputs_current(fast, fast_run) and not retail_inputs_current(fast, std_run)
     assert not retail_inputs_current(fast, legacy_ok)  # legacy goldens all used 16 ms
+
+    # H-141: the x87-precision opt-out changes Retail's results with the same DLLs, so it is
+    # recorded; the default (D3D9-like 24-bit precision) records nothing.
+    monkeypatch.delenv("VIBQA_RETAIL_FPU_PRESERVE", raising=False)
+    assert "fpu_preserve" not in capture_inputs_fingerprint(cfg, "s_x")
+    monkeypatch.setenv("VIBQA_RETAIL_FPU_PRESERVE", "1")
+    preserve_inputs = capture_inputs_fingerprint(cfg, "s_x")
+    assert preserve_inputs["fpu_preserve"] is True
+    assert not retail_inputs_current(cfg, std_run)
+    monkeypatch.setenv("VIBQA_RETAIL_FPU_PRESERVE", "0")
+    assert retail_inputs_current(cfg, std_run)
 
     os.utime(script, None)  # touched now, after the legacy capture
     assert not retail_inputs_current(cfg, legacy_ok)

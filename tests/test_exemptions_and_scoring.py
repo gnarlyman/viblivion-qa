@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -29,7 +30,7 @@ from vibqa.compare.subsystem_diff import (
 )
 from vibqa.config import DEFAULT_REPO_ROOT, AppConfig
 from vibqa.runners.retail_oracle import build_retail_input_with_saves
-from vibqa.scenarios import resolve_save_checkpoints
+from vibqa.scenarios import load_scenario_index, resolve_save_checkpoints
 from vibqa.web.app import create_app
 
 
@@ -599,7 +600,7 @@ def _make_orchestrator_cfg(tmp_path: Path) -> tuple[AppConfig, object]:
 
 
 def test_load_run_state_prioritizes_shim_state_jsonl_and_falls_back(tmp_path: Path) -> None:
-    assert COMPARE_REPORT_CACHE_VERSION == 8
+    assert COMPARE_REPORT_CACHE_VERSION == 9
     cfg, db = _make_orchestrator_cfg(tmp_path)
 
     r_bid = db.create_build(engine_kind="retail", label="retail")
@@ -700,6 +701,71 @@ def test_load_run_state_prioritizes_shim_state_jsonl_and_falls_back(tmp_path: Pa
     assert len(fallback) == 1
     assert fallback[0].cell_id == "00000002"
     assert fallback[0].pos == (500.0, 500.0, 500.0)
+
+
+def _boot_only_state_runs(cfg: AppConfig, db: Any, scenario_name: str) -> tuple[int, int]:
+    """Retail and viblivion runs that stay on the main menu, with the boot rows of R#5577 / V#5644."""
+    r_bid = db.create_build(engine_kind="retail", label=f"retail-{scenario_name}")
+    v_bid = db.create_build(engine_kind="viblivion", label=f"vib-{scenario_name}")
+    rid = db.create_run(build_id=r_bid, engine_kind="retail", scenario_name=scenario_name)
+    vid = db.create_run(build_id=v_bid, engine_kind="viblivion", scenario_name=scenario_name)
+    cfg.artifacts_dir.mkdir(parents=True, exist_ok=True)
+    r_state = cfg.artifacts_dir / f"{scenario_name}_state.log"
+    r_lines = []
+    for fr in range(1, 40):
+        mode = {1: 3, 2: 5}.get(fr, 2)
+        r_lines.append(
+            f"ST frame={fr} mode={mode} cellid=00000000 cflags=0 "
+            "f24=0 f28=0 f2c=45000000 f30=45000000 f34=43000000"
+        )
+    r_state.write_text("\n".join(r_lines) + "\n", encoding="utf-8")
+    c_state = cfg.artifacts_dir / f"{scenario_name}_shim_state.jsonl"
+    c_rows = []
+    for fr in range(0, 40):
+        mode = {10: 1, 11: 1, 12: 3, 13: 5}.get(fr, 2)
+        pos = [0.0, 0.0, 0.0] if fr < 10 else [2048.0, 2048.0, 128.0]
+        c_rows.append(
+            json.dumps(
+                {"frame": fr, "world_frame": fr, "mode": mode, "cell_id": "0x00000000",
+                 "cflags": 0, "pos": pos, "rot": [0.0, 0.0]}
+            )
+        )
+    c_state.write_text("\n".join(c_rows) + "\n", encoding="utf-8")
+    db.add_artifact(
+        run_id=rid, kind="state_log", rel_path=str(r_state.relative_to(cfg.artifacts_root)),
+        sha256="3" * 64,
+    )
+    db.add_artifact(
+        run_id=vid, kind="shim_state_jsonl",
+        rel_path=str(c_state.relative_to(cfg.artifacts_root)), sha256="4" * 64,
+    )
+    for run_id in (rid, vid):
+        db.finish_run(
+            run_id, status="ok", exit_code=0, frames_run=40, world_entered_frame=None,
+            premise_ok=True, host_clean=True,
+        )
+    return rid, vid
+
+
+def test_main_menu_only_scenario_has_no_state_track(tmp_path: Path) -> None:
+    """H-153: boot-frame player defaults on a main-menu-only scenario are not game state."""
+    cfg, db = _make_orchestrator_cfg(tmp_path)
+    entry = next(e for e in load_scenario_index(cfg.scenarios_dir) if e["name"] == "s_startup_main_menu")
+    assert entry.get("main_menu_only") is True
+
+    rid, vid = _boot_only_state_runs(cfg, db, "s_startup_main_menu")
+    rep = compare_runs(cfg, db, rid, vid, persist_observations=False)
+    assert rep["state_comparison"]["comparable"] is False
+    assert rep["state_comparison"]["reason"] == "neither_run_reached_world"
+    sm = rep["scorecard"]["tracks"]["state_memory"]
+    assert sm["pct"] is None and sm["discrete_failures"] == 0
+    assert not any("game-state" in r for r in rep["scorecard"]["hard_gate_reasons"])
+
+    # The same boot rows on a scenario that is not main-menu-only are still compared.
+    rid2, vid2 = _boot_only_state_runs(cfg, db, "s_look_around")
+    rep2 = compare_runs(cfg, db, rid2, vid2, persist_observations=False)
+    assert rep2["state_comparison"]["comparable"] is True
+    assert rep2["scorecard"]["tracks"]["state_memory"]["discrete_failures"] == 1
 
 
 def test_orchestrator_visual_region_scores_and_hud_pixel_gate_tracking(tmp_path: Path) -> None:

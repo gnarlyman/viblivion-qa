@@ -15,9 +15,14 @@ from typing import Any
 from vibqa.compare.image_diff import build_archive_sheet
 from vibqa.compare.state_diff import parse_retail_input_log, parse_retail_state_log
 from vibqa.config import AppConfig
+from vibqa.console_errors import console_error_fields
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
+from vibqa.runners.console_autoclose import (
+    console_autoclose_rule_for_script,
+    strip_redundant_autoclose_keys,
+)
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
     create_junction,
@@ -84,14 +89,21 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
             for dll in STANDIN_DLLS
         },
     }
-    # H-57: recorded only for scripts whose weather-sync injection the new pin placement changes,
-    # so their older goldens stop counting as current and every other golden stays valid.
+    # H-57 / H-126: recorded only for scripts whose weather-sync injection a newer pin placement
+    # changes (the newest such rule), so their older goldens stop counting as current and every
+    # other golden stays valid. H-126 depends on the shot frames, which live in index.json.
     if script.is_file():
-        from vibqa.weather_sync import WEATHER_PIN_RULE, weather_pin_rule_changes_script
+        from vibqa.weather_sync import weather_pin_rule_for_script
 
         text = script.read_text(encoding="utf-8", errors="replace")
-        if weather_pin_rule_changes_script(text, scenario_name):
-            out["weather_pin_rule"] = WEATHER_PIN_RULE
+        rule = weather_pin_rule_for_script(text, scenario_name, _index_shot_frames(cfg, scenario_name))
+        if rule is not None:
+            out["weather_pin_rule"] = rule
+        # H-168: recorded only for scripts with a close key after a teleport that Retail did not
+        # swallow in a load (a `moveto`); goldens of other scripts were unchanged by the removal.
+        autoclose_rule = console_autoclose_rule_for_script(text)
+        if autoclose_rule is not None:
+            out["console_autoclose_rule"] = autoclose_rule
     # H-44: recorded only when it differs from the 16 ms every earlier golden used, so those stay valid.
     if int(getattr(cfg, "retail_frame_ms", 16)) != 16:
         out["frame_ms"] = int(cfg.retail_frame_ms)
@@ -110,12 +122,29 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
     schedule = _schedule_sha(cfg, scenario_name)
     if schedule:
         out["schedule"] = schedule
+    # H-141: the d3d9 stand-in sets the game thread to 24-bit x87 precision at CreateDevice, as real
+    # D3D9 does; the opt-out changes Retail's float results with the same DLLs, so it is recorded.
+    if retail_fpu_preserve():
+        out["fpu_preserve"] = True
     return out
+
+
+def retail_fpu_preserve() -> bool:
+    """True if VIBQA_RETAIL_FPU_PRESERVE opts Retail out of D3D9's 24-bit x87 precision (H-141 A/B)."""
+    return os.environ.get("VIBQA_RETAIL_FPU_PRESERVE", "").strip() not in ("", "0")
 
 
 # Scenarios whose exit_frame/shot_frames changed after goldens were captured without the
 # "schedule" key (H-79); for every other scenario such goldens still count as current.
 _SCHEDULE_CHANGED_SINCE_LEGACY = frozenset({"s_water_swim_horse"})
+
+
+def _index_shot_frames(cfg: AppConfig, scenario_name: str) -> list[int]:
+    """The scenario's shot_frames from index.json, or [] if not listed."""
+    for entry in load_scenario_index(cfg.scenarios_dir):
+        if str(entry.get("name", "")) == scenario_name:
+            return [int(f) for f in (entry.get("shot_frames") or [])]
+    return []
 
 
 def _schedule_sha(cfg: AppConfig, scenario_name: str) -> str:
@@ -195,6 +224,7 @@ def retail_inputs_current(
         cur.get("standins_sha256") not in LEGACY_TRUSTED_STANDINS
         or "frame_ms" in cur
         or "weather_pin_rule" in cur
+        or "console_autoclose_rule" in cur
         or "save_inputs" in cur
         or "weather_pin_optout" in cur
         or name in _SCHEDULE_CHANGED_SINCE_LEGACY
@@ -240,8 +270,15 @@ def build_retail_input_with_saves(
     exit_frame: int,
     shot_frames: list[int],
     save_checkpoints: list[dict[str, Any]],
+    strip_autoclose_keys: bool = True,
 ) -> tuple[str, int, dict[str, int | None], dict[str, str]]:
-    """Inject chronological console save blocks into a Retail stand-in input script."""
+    """Inject chronological console save blocks into a Retail stand-in input script.
+
+    H-168: first drops the console close keys that a teleport already made redundant, the same
+    ones the viblivion shim input drops, so both engines get the same input.
+    """
+    if strip_autoclose_keys:
+        script_text = strip_redundant_autoclose_keys(script_text)
     header_comments: list[str] = []
     events: list[tuple[int, int, str]] = []
     seq = 0
@@ -590,6 +627,9 @@ def run_retail_capture(
         if os.environ.get("VIBQA_RETAIL_DSOUND_LOG", "").strip() not in ("", "0"):
             # Diagnostic opt-in: the dsound stand-in logs every buffer call with its frame.
             env["OBLIVION_DSOUND_LOG"] = str(sandbox_dir / "dsound.log")
+        if retail_fpu_preserve():
+            # H-141 A/B opt-out: keep the game thread's x87 control word as the process started it.
+            env["OBLIVION_D3D_FPU_PRESERVE"] = "1"
 
         stdout_log = sandbox_dir / "retail_stdout.log"
         t0 = time.monotonic()
@@ -795,6 +835,8 @@ def run_retail_capture(
             "host_changed": host_changed,
             "diagnostic": diag_note,
         }
+        # H-136: failed console references (Retail's stand-ins write no console log yet: not scanned).
+        summary.update(console_error_fields(golden_dir))
         (golden_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
         db.finish_run(

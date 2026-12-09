@@ -1,0 +1,247 @@
+# Spell impact light decay probe (G-82): same input as s_spells_ranged_summon up to the Hail Storm cast (Frost Damage area, 0003C3D6; C at 3917): god mode in Weye, first person, global tai, mud crab and spider daedra pinned off the line of fire; shots every 6 frames over the Frost Bolt impact (3700-3756) and for 8 s after the Hail Storm cast (3917-4400) with no further input, to time the frost-cloud light and particle fade at the far wall; ends in mode=1.
+# shot: s800 @800
+# shot: s1731 @1731
+# shot: s3700 @3700
+# shot: s3706 @3706
+# shot: s3712 @3712
+# shot: s3718 @3718
+# shot: s3724 @3724
+# shot: s3730 @3730
+# shot: s3736 @3736
+# shot: s3742 @3742
+# shot: s3748 @3748
+# shot: s3754 @3754
+# shot: s3917 @3917
+# shot: s3923 @3923
+# shot: s3929 @3929
+# shot: s3935 @3935
+# shot: s3941 @3941
+# shot: s3947 @3947
+# shot: s3953 @3953
+# shot: s3959 @3959
+# shot: s3965 @3965
+# shot: s3971 @3971
+# shot: s3977 @3977
+# shot: s3983 @3983
+# shot: s3989 @3989
+# shot: s3995 @3995
+# shot: s4001 @4001
+# shot: s4007 @4007
+# shot: s4013 @4013
+# shot: s4019 @4019
+# shot: s4025 @4025
+# shot: s4031 @4031
+# shot: s4037 @4037
+# shot: s4043 @4043
+# shot: s4049 @4049
+# shot: s4055 @4055
+# shot: s4061 @4061
+# shot: s4067 @4067
+# shot: s4073 @4073
+# shot: s4079 @4079
+# shot: s4085 @4085
+# shot: s4091 @4091
+# shot: s4097 @4097
+# shot: s4103 @4103
+# shot: s4109 @4109
+# shot: s4115 @4115
+# shot: s4121 @4121
+# shot: s4127 @4127
+# shot: s4133 @4133
+# shot: s4139 @4139
+# shot: s4145 @4145
+# shot: s4151 @4151
+# shot: s4157 @4157
+# shot: s4163 @4163
+# shot: s4169 @4169
+# shot: s4175 @4175
+# shot: s4181 @4181
+# shot: s4187 @4187
+# shot: s4193 @4193
+# shot: s4199 @4199
+# shot: s4205 @4205
+# shot: s4211 @4211
+# shot: s4217 @4217
+# shot: s4223 @4223
+# shot: s4229 @4229
+# shot: s4235 @4235
+# shot: s4241 @4241
+# shot: s4247 @4247
+# shot: s4253 @4253
+# shot: s4259 @4259
+# shot: s4265 @4265
+# shot: s4271 @4271
+# shot: s4277 @4277
+# shot: s4283 @4283
+# shot: s4289 @4289
+# shot: s4295 @4295
+# shot: s4301 @4301
+# shot: s4307 @4307
+# shot: s4313 @4313
+# shot: s4319 @4319
+# shot: s4325 @4325
+# shot: s4331 @4331
+# shot: s4337 @4337
+# shot: s4343 @4343
+# shot: s4349 @4349
+# shot: s4355 @4355
+# shot: s4361 @4361
+# shot: s4367 @4367
+# shot: s4373 @4373
+# shot: s4379 @4379
+# shot: s4385 @4385
+# shot: s4391 @4391
+# shot: s4397 @4397
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+832 text tgm
+854 key_down 0x1C
+857 key_up 0x1C
+864 text tai
+886 key_down 0x1C
+889 key_up 0x1C
+896 text player.placeatme 000bb9db 1 200 0
+978 key_down 0x1C
+981 key_up 0x1C
+988 text player.placeatme 0009db09 1 280 0
+1070 key_down 0x1C
+1073 key_up 0x1C
+1080 text prid FF0008FD
+1122 key_down 0x1C
+1125 key_up 0x1C
+1132 text setpos x -110
+1174 key_down 0x1C
+1177 key_up 0x1C
+1184 text setpos y 60
+1222 key_down 0x1C
+1225 key_up 0x1C
+1232 text setangle z 152
+1276 key_down 0x1C
+1279 key_up 0x1C
+1286 text setav health 5000
+1336 key_down 0x1C
+1339 key_up 0x1C
+1346 text prid FF0008FE
+1388 key_down 0x1C
+1391 key_up 0x1C
+1398 text setpos x 90
+1436 key_down 0x1C
+1439 key_up 0x1C
+1446 text setpos y 140
+1486 key_down 0x1C
+1489 key_up 0x1C
+1496 text setangle z 198
+1540 key_down 0x1C
+1543 key_up 0x1C
+1550 text setav health 5000
+1600 key_down 0x1C
+1603 key_up 0x1C
+1668 key_down 0x29
+1672 key_up 0x29
+1731 key_down 0x29
+1735 key_up 0x29
+1755 text player.setav magicka 5000
+1817 key_down 0x1C
+1820 key_up 0x1C
+1825 text player.setav destruction 100
+1893 key_down 0x1C
+1896 key_up 0x1C
+1901 text player.setav conjuration 100
+1969 key_down 0x1C
+1972 key_up 0x1C
+1977 text player.setav illusion 100
+2039 key_down 0x1C
+2042 key_up 0x1C
+2047 text player.setav mysticism 100
+2111 key_down 0x1C
+2114 key_up 0x1C
+2119 text player.addspell 000A97E0
+2179 key_down 0x1C
+2182 key_up 0x1C
+2187 text player.addspell 000A97E7
+2247 key_down 0x1C
+2250 key_up 0x1C
+2255 text player.addspell 000A97EC
+2315 key_down 0x1C
+2318 key_up 0x1C
+2323 text player.addspell 0003C3D6
+2383 key_down 0x1C
+2386 key_up 0x1C
+2391 text player.addspell 000A97F4
+2451 key_down 0x1C
+2454 key_up 0x1C
+2459 text player.addspell 0003C3D9
+2519 key_down 0x1C
+2522 key_up 0x1C
+2527 text player.addspell 0007F395
+2587 key_down 0x1C
+2590 key_up 0x1C
+2595 text player.addspell 000A319D
+2655 key_down 0x1C
+2658 key_up 0x1C
+2663 text player.addspell 000AA05F
+2723 key_down 0x1C
+2726 key_up 0x1C
+2731 text player.addspell 000AA05A
+2791 key_down 0x1C
+2794 key_up 0x1C
+2799 text player.addspell 000A97BD
+2859 key_down 0x1C
+2862 key_up 0x1C
+2867 text player.addspell 000A97B5
+2927 key_down 0x1C
+2930 key_up 0x1C
+2935 text player.addspell 000AA053
+2995 key_down 0x1C
+2998 key_up 0x1C
+3003 text player.addspell 000A97C0
+3063 key_down 0x1C
+3066 key_up 0x1C
+3127 text SelectPlayerSpell 000A97E0
+3217 key_down 0x1C
+3221 key_up 0x1C
+3231 key_down 0x29
+3235 key_up 0x29
+3263 key_down 0x2E
+3269 key_up 0x2E
+3321 key_down 0x29
+3325 key_up 0x29
+3345 text SelectPlayerSpell 000A97E7
+3435 key_down 0x1C
+3439 key_up 0x1C
+3449 key_down 0x29
+3453 key_up 0x29
+3481 key_down 0x2E
+3487 key_up 0x2E
+3539 key_down 0x29
+3543 key_up 0x29
+3563 text SelectPlayerSpell 000A97EC
+3653 key_down 0x1C
+3657 key_up 0x1C
+3667 key_down 0x29
+3671 key_up 0x29
+3699 key_down 0x2E
+3705 key_up 0x2E
+3757 key_down 0x29
+3761 key_up 0x29
+3781 text SelectPlayerSpell 0003C3D6
+3871 key_down 0x1C
+3875 key_up 0x1C
+3885 key_down 0x29
+3889 key_up 0x29
+3917 key_down 0x2E
+3923 key_up 0x2E

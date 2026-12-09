@@ -1,4 +1,4 @@
-# Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr), where the player is set to a clear floor spot (-60, -40, 1) with player.setpos instead of moveto onto SapPump01 (the overlap push-out differs on builds with PR #47), after tdetect so the Blackwood NPCs cannot detect the player (without it, one run ended with one more actor in combat with the player than Retail); ends cleanly in mode=1. The Night Eye shot waits 30 frames after the effect's onset; all AI is off (global tai) from before the bandit/wolf/skeleton spawn to the end; the bandit's leveled gear is removed (removeallitems) at once; every spawned hostile, the wraith/wisp and the three atronachs are pinned with prid/setpos/setangle to fixed spots >= 70 u apart (H-84 pattern) in the same console session as their spawn, so the overlapping placeatme spots never get a physics step; the five earlier spawns are disabled first, all three atronachs (FF00090E flame (50, 160), FF00090F storm (-60, 170), FF000910 frost (-5, 60)) are placed together before the absorption shot and stand frozen.
+# Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr), where the player is set to a clear floor spot (-60, -40, 1) with player.setpos instead of moveto onto SapPump01 (the overlap push-out differs on builds with PR #47), after tdetect so the Blackwood NPCs cannot detect the player (without it, one run ended with one more actor in combat with the player than Retail); ends cleanly in mode=1. The Night Eye shot waits 30 frames after the effect's onset; all AI is off (global tai) from before the bandit/wolf/skeleton spawn to the end; the bandit's leveled gear is removed (removeallitems) at once; every spawned hostile, the wraith/wisp and the three atronachs are pinned with prid/setpos/setangle to fixed spots >= 70 u apart (H-84 pattern) in the same console session as their spawn, so the overlapping placeatme spots never get a physics step; the five earlier spawns are disabled first, all three atronachs (FF00090E flame (50, 160), FF00090F storm (-60, 170), FF000910 frost (-5, 60)) are placed together before the absorption shot and stand frozen. H-164: right after the tree-room load (in the first console session, after the player.setpos lines) the green-robed NPC with a torch, ref 000b166f (ACHR, identified from end-save positions: (104,323), (105,308), (121,143) or unmoved on viblivion, (117,187) on Retail, and the f9264 shot shows it by the left pipe exactly in the runs where it is unmoved or at (121,143)), is pinned with prid 000b166f / SetPos X 104 / SetPos Y 323, a spot out of view; disable set its disabled flag but left it drawn on viblivion with AI off (V5831), so it is moved instead; events from the console close on moved +160 frames.
 # shot: before_wave3_magic_particles @800
 # shot: rain_nighteye_active @2246
 # shot: thunderstorm_all_self_buffs @2825
@@ -11,8 +11,8 @@
 # shot: detect_life_wraith_wisp @6663
 # shot: spell_absorption_vfx @8170
 # shot: spell_reflection_vfx @8457
-# shot: blackwood_pumps_nipsys @9264
-# shot: end_wave3_particles_magic @9447
+# shot: blackwood_pumps_nipsys @9424
+# shot: end_wave3_particles_magic @9607
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -433,16 +433,25 @@
 9137 text player.setpos z 1
 9183 key_down 0x1C
 9186 key_up 0x1C
-9193 key_down 0x29
-9197 key_up 0x29
-9211 face 0008978d
-9264 key_down 0x11
-9294 key_up 0x11
-9304 mouse_move 90 0
-9304 key_down 0x29
-9308 key_up 0x29
-9326 text player.setcrimegold 0
-9376 key_down 0x1C
-9379 key_up 0x1C
-9389 key_down 0x29
-9393 key_up 0x29
+9194 text prid 000b166f
+9236 key_down 0x1C
+9239 key_up 0x1C
+9247 text SetPos X 104
+9289 key_down 0x1C
+9292 key_up 0x1C
+9300 text SetPos Y 323
+9342 key_down 0x1C
+9345 key_up 0x1C
+9353 key_down 0x29
+9357 key_up 0x29
+9371 face 0008978d
+9424 key_down 0x11
+9454 key_up 0x11
+9464 mouse_move 90 0
+9464 key_down 0x29
+9468 key_up 0x29
+9486 text player.setcrimegold 0
+9536 key_down 0x1C
+9539 key_up 0x1C
+9549 key_down 0x29
+9553 key_up 0x29

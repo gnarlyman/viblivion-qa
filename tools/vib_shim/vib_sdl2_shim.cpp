@@ -25,10 +25,14 @@
 //   VIBQA_THREAD_PROBE_MS=<n>     Main-thread real wait before a hand-off on an unsatisfied wait (default 2, 0..50)
 //   VIBQA_HARNESS_SHOTS=<list>    H-87: the full sHarnessShots list when it is longer than the game's 255-char INI
 //                                 cap; needs VIBQA_PDB_RVAS key "harness_shots" (the sHarnessShots setting)
+//   VIBQA_VK_SHOT_FRAMES=<csv>    Optional 1-based present frame numbers to capture directly from the Vulkan
+//                                 swapchain before vkQueuePresentKHR (works from Present #1 without a PDB).
+//   VIBQA_VK_SHOT_DIR=<dir>       Output directory for VIBQA_VK_SHOT_FRAMES (writes vk_shot_<N>.bmp).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <intrin.h>
+#include <tlhelp32.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -727,16 +731,72 @@ static ULONGLONG GameTickForFrame(LONG64 frame) {
     return g_baseTick + (ULONGLONG)RetailClockVms(frame);
 }
 
+// ---- H-121 pre-world sync (VIBQA_PREWORLD_SYNC="<vib_load_g>,<retail_menu_last_g>,<clamps>,<post_off>") ----
+// Prototype, needs the Retail clock. Retail reaches the world through its main / load menus: game frames
+// 3..<retail_menu_last_g> step 16/17 ms (stand-in present == game frame), then the load takes <clamps>
+// game frames longer than 166 ms (BSTimer clamps them to 0.166), and from then on game frame G reads
+// tick RetailMs(G + post_off). The runner sets fHarnessLoadDelay so this run's harness load runs in game
+// frame <vib_load_g>. Game frames are told apart by HarnessTick's one QPC read per frame: a present with
+// no HarnessTick read since the previous present is inside a long (loading) frame. After the first long
+// frame the game clock is held on such presents and steps the Retail per-frame delta of game frame G on
+// the others, until the world anchor (where the H-109 mapping takes over).
+static bool   g_pwSync = false;
+static LONG64 g_pwLoadG = 0, g_pwMenuLast = 0, g_pwClamps = 0, g_pwPostOff = 0;
+static int    g_pwState = 0;            // 0: before the pre-world load, 1: after its first long present
+static LONG64 g_pwNextG = 0;            // game frame whose delta the next frame-ending present sets
+static LONG64 g_pwLastCalls = -1;
+static LONG64 g_pwRun = 0;              // consecutive frame-ending presents (arming guard for boot)
+static LONG64 g_pwHeld = 0;
+
+static LONG64 PreworldRetailDelta(LONG64 G) {
+    if (G <= g_pwMenuLast)
+        return RetailMs(G - 1) - RetailMs(G - 2);
+    if (G <= g_pwMenuLast + g_pwClamps)
+        return 200;   // > 166 ms: clamped to 0.166 by BSTimer::UpdateHiRes
+    return RetailMs(G + g_pwPostOff) - RetailMs(G + g_pwPostOff - 1);
+}
+
 // Called on the main thread at each present, just before g_frame advances to `next`.
 static void AdvanceRetailClock(LONG64 next) {
     if (!g_retailClock)
         return;
     LONG64 L = next;
+    LONG64 d;
     if (g_worldAnchored && g_fileTimeWorldFrame >= 0) {
         LONG64 rel = next - g_worldAnchorFrame - g_pausedFrames;
         L = g_fileTimeWorldFrame + rel + RetailClockOffset(rel) + g_rcPhase;  // H-109: phase +1 validated (13 scenarios x 2)
+        if (g_pwSync && g_pwState != 2) {
+            ShimLog("preworld_sync: anchored at f=%lld state=%d next_g=%lld held_presents=%lld",
+                    (long long)g_frame, g_pwState, (long long)g_pwNextG, (long long)g_pwHeld);
+            g_pwState = 2;
+        }
+        d = RetailMs(L) - RetailMs(L - 1);
+    } else if (g_pwSync) {
+        bool frameEnd = g_harnessQpcCalls != g_pwLastCalls;
+        g_pwLastCalls = g_harnessQpcCalls;
+        if (g_pwState == 0) {
+            if (!frameEnd && g_pwRun >= 60) {
+                g_pwState = 1;
+                g_pwNextG = g_pwLoadG + 2;
+                d = 0;
+                ++g_pwHeld;
+                ShimLog("preworld_sync: long frame at f=%lld (harness calls=%lld) -> game frame %lld; next delta for G=%lld",
+                        (long long)g_frame, (long long)g_harnessQpcCalls, (long long)g_pwLoadG, (long long)g_pwNextG);
+            } else {
+                g_pwRun = frameEnd ? g_pwRun + 1 : 0;
+                d = RetailMs(L) - RetailMs(L - 1);
+            }
+        } else if (frameEnd) {
+            d = PreworldRetailDelta(g_pwNextG);
+            ShimLog("preworld_sync: f=%lld G=%lld d=%lld", (long long)g_frame, (long long)g_pwNextG, (long long)d);
+            ++g_pwNextG;
+        } else {
+            d = 0;
+            ++g_pwHeld;
+        }
+    } else {
+        d = RetailMs(L) - RetailMs(L - 1);
     }
-    LONG64 d = RetailMs(L) - RetailMs(L - 1);
     g_rcVmsPrev = g_rcVms;
     g_rcVms += d;
     g_rcVmsFrame = next;
@@ -1259,6 +1319,8 @@ static ULONGLONG SchedWorkerTick() {
 
 static inline bool IsSchedWorkerThread() { return g_sched && t_sw != nullptr; }
 
+static bool g_drain = false;   // H-170 worker drain active (VIBQA_DRAIN=1; see InstallDrain)
+static void DrainWorkers();
 static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     if (g_enabled && IsSchedWorkerThread()) {
         if (lpPerfCount)
@@ -1270,6 +1332,16 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     }
     ++g_mainBeat;
     LONG64 f = g_frame;
+    if (g_drain && g_harnessTickLo) {
+        // H-170: drain once per frame at FpsUnlock::HarnessTick (Main.cpp: just before Controls::Poll and
+        // IOManager::UpdateQueue), where the main thread holds no RHI lock.
+        static LONG64 s_drainFrame = -1;
+        uintptr_t ret = (uintptr_t)_ReturnAddress();
+        if (ret >= g_harnessTickLo && ret < g_harnessTickHi && s_drainFrame != f) {
+            s_drainFrame = f;
+            DrainWorkers();
+        }
+    }
     if (f != g_lastQpcFrame) {
         g_lastQpcFrame = f;
         g_sameFrameQpcCalls = 0;
@@ -2640,7 +2712,700 @@ static int32_t __stdcall HkVkAcquireNextImageKHR(void* device, uint64_t swapchai
 static LONG64 g_presentQpcFreq = 0, g_presentLastEnd = 0, g_presentInSum = 0, g_presentInMax = 0, g_presentPeriodSum = 0;
 static int    g_presentWindowCount = 0;
 
+// ---- Opt-in Vulkan swapchain present-frame capture (VIBQA_VK_SHOT_FRAMES / VIBQA_VK_SHOT_DIR) ----
+namespace vkcap {
+struct VkExtent2D { uint32_t width; uint32_t height; };
+struct VkOffset3D { int32_t x; int32_t y; int32_t z; };
+struct VkExtent3D { uint32_t width; uint32_t height; uint32_t depth; };
+struct VkDeviceQueueCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint32_t queueFamilyIndex;
+    uint32_t queueCount;
+    const float* pQueuePriorities;
+};
+struct VkDeviceCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint32_t queueCreateInfoCount;
+    const VkDeviceQueueCreateInfo* pQueueCreateInfos;
+};
+struct VkSwapchainCreateInfoKHR {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint64_t surface;
+    uint32_t minImageCount;
+    uint32_t imageFormat;
+    uint32_t imageColorSpace;
+    VkExtent2D imageExtent;
+    uint32_t imageArrayLayers;
+    uint32_t imageUsage;
+    uint32_t imageSharingMode;
+    uint32_t queueFamilyIndexCount;
+    const uint32_t* pQueueFamilyIndices;
+    uint32_t preTransform;
+    uint32_t compositeAlpha;
+    uint32_t presentMode;
+    uint32_t clipped;
+    uint64_t oldSwapchain;
+};
+struct VkPresentInfoKHR {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t waitSemaphoreCount;
+    const uint64_t* pWaitSemaphores;
+    uint32_t swapchainCount;
+    const uint64_t* pSwapchains;
+    const uint32_t* pImageIndices;
+    int32_t* pResults;
+};
+struct VkCommandPoolCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint32_t queueFamilyIndex;
+};
+struct VkCommandBufferAllocateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint64_t commandPool;
+    uint32_t level;
+    uint32_t commandBufferCount;
+};
+struct VkCommandBufferBeginInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    const void* pInheritanceInfo;
+};
+struct VkBufferCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    uint64_t size;
+    uint32_t usage;
+    uint32_t sharingMode;
+    uint32_t queueFamilyIndexCount;
+    const uint32_t* pQueueFamilyIndices;
+};
+struct VkMemoryRequirements {
+    uint64_t size;
+    uint64_t alignment;
+    uint32_t memoryTypeBits;
+};
+struct VkMemoryType { uint32_t propertyFlags; uint32_t heapIndex; };
+struct VkMemoryHeap { uint64_t size; uint32_t flags; };
+struct VkPhysicalDeviceMemoryProperties {
+    uint32_t memoryTypeCount;
+    VkMemoryType memoryTypes[32];
+    uint32_t memoryHeapCount;
+    VkMemoryHeap memoryHeaps[16];
+};
+struct VkMemoryAllocateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint64_t allocationSize;
+    uint32_t memoryTypeIndex;
+};
+struct VkImageSubresourceRange {
+    uint32_t aspectMask;
+    uint32_t baseMipLevel;
+    uint32_t levelCount;
+    uint32_t baseArrayLayer;
+    uint32_t layerCount;
+};
+struct VkImageMemoryBarrier {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t srcAccessMask;
+    uint32_t dstAccessMask;
+    uint32_t oldLayout;
+    uint32_t newLayout;
+    uint32_t srcQueueFamilyIndex;
+    uint32_t dstQueueFamilyIndex;
+    uint64_t image;
+    VkImageSubresourceRange subresourceRange;
+};
+struct VkImageSubresourceLayers {
+    uint32_t aspectMask;
+    uint32_t mipLevel;
+    uint32_t baseArrayLayer;
+    uint32_t layerCount;
+};
+struct VkBufferImageCopy {
+    uint64_t bufferOffset;
+    uint32_t bufferRowLength;
+    uint32_t bufferImageHeight;
+    VkImageSubresourceLayers imageSubresource;
+    VkOffset3D imageOffset;
+    VkExtent3D imageExtent;
+};
+struct VkSubmitInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t waitSemaphoreCount;
+    const uint64_t* pWaitSemaphores;
+    const uint32_t* pWaitDstStageMask;
+    uint32_t commandBufferCount;
+    void* const* pCommandBuffers;
+    uint32_t signalSemaphoreCount;
+    const uint64_t* pSignalSemaphores;
+};
+
+typedef int32_t (__stdcall *PFN_vkCreateDevice)(void* physDev, const VkDeviceCreateInfo* pCI, const void* pAlloc, void** pDev);
+typedef int32_t (__stdcall *PFN_vkCreateSwapchainKHR)(void* dev, const VkSwapchainCreateInfoKHR* pCI, const void* pAlloc, uint64_t* pSc);
+typedef void    (__stdcall *PFN_vkDestroySwapchainKHR)(void* dev, uint64_t sc, const void* pAlloc);
+typedef int32_t (__stdcall *PFN_vkGetSwapchainImagesKHR)(void* dev, uint64_t sc, uint32_t* pCount, uint64_t* pImages);
+typedef int32_t (__stdcall *PFN_vkQueueWaitIdle)(void* queue);
+typedef int32_t (__stdcall *PFN_vkCreateCommandPool)(void* dev, const VkCommandPoolCreateInfo* pCI, const void* pAlloc, uint64_t* pPool);
+typedef void    (__stdcall *PFN_vkDestroyCommandPool)(void* dev, uint64_t pool, const void* pAlloc);
+typedef int32_t (__stdcall *PFN_vkAllocateCommandBuffers)(void* dev, const VkCommandBufferAllocateInfo* pAI, void** pCmds);
+typedef void    (__stdcall *PFN_vkFreeCommandBuffers)(void* dev, uint64_t pool, uint32_t count, void* const* pCmds);
+typedef int32_t (__stdcall *PFN_vkBeginCommandBuffer)(void* cmd, const VkCommandBufferBeginInfo* pBI);
+typedef int32_t (__stdcall *PFN_vkEndCommandBuffer)(void* cmd);
+typedef void    (__stdcall *PFN_vkCmdPipelineBarrier)(void* cmd, uint32_t srcStage, uint32_t dstStage, uint32_t depFlags,
+                                                      uint32_t memCnt, const void* pMem, uint32_t bufCnt, const void* pBuf,
+                                                      uint32_t imgCnt, const VkImageMemoryBarrier* pImg);
+typedef void    (__stdcall *PFN_vkCmdCopyImageToBuffer)(void* cmd, uint64_t srcImage, uint32_t srcLayout, uint64_t dstBuf,
+                                                        uint32_t regionCount, const VkBufferImageCopy* pRegions);
+typedef int32_t (__stdcall *PFN_vkQueueSubmit)(void* queue, uint32_t submitCount, const VkSubmitInfo* pSubmits, uint64_t fence);
+typedef int32_t (__stdcall *PFN_vkCreateBuffer)(void* dev, const VkBufferCreateInfo* pCI, const void* pAlloc, uint64_t* pBuf);
+typedef void    (__stdcall *PFN_vkDestroyBuffer)(void* dev, uint64_t buf, const void* pAlloc);
+typedef void    (__stdcall *PFN_vkGetBufferMemoryRequirements)(void* dev, uint64_t buf, VkMemoryRequirements* pReq);
+typedef void    (__stdcall *PFN_vkGetPhysicalDeviceMemoryProperties)(void* physDev, VkPhysicalDeviceMemoryProperties* pProps);
+typedef int32_t (__stdcall *PFN_vkAllocateMemory)(void* dev, const VkMemoryAllocateInfo* pAI, const void* pAlloc, uint64_t* pMem);
+typedef void    (__stdcall *PFN_vkFreeMemory)(void* dev, uint64_t mem, const void* pAlloc);
+typedef int32_t (__stdcall *PFN_vkBindBufferMemory)(void* dev, uint64_t buf, uint64_t mem, uint64_t offset);
+typedef int32_t (__stdcall *PFN_vkMapMemory)(void* dev, uint64_t mem, uint64_t offset, uint64_t size, uint32_t flags, void** ppData);
+typedef void    (__stdcall *PFN_vkUnmapMemory)(void* dev, uint64_t mem);
+
+static constexpr int kMaxShots = 1024;
+static LONG64   g_shots[kMaxShots];
+static int      g_shotCount = 0;
+static volatile LONG64 g_presentSeq = 0;
+static char     g_shotDir[MAX_PATH] = {};
+
+static void*    g_instance = nullptr;
+static void*    g_physDev = nullptr;
+static void*    g_device = nullptr;
+static uint32_t g_queueFamily = 0;
+static uint64_t g_swapchain = 0;
+static uint32_t g_swapW = 0, g_swapH = 0, g_swapFmt = 0;
+static uint64_t g_swapImages[16] = {};
+static uint32_t g_swapImageCount = 0;
+
+static PFN_vkCreateDevice          g_realCreateDevice = nullptr;
+static PFN_vkCreateSwapchainKHR    g_realCreateSwapchain = nullptr;
+static PFN_vkDestroySwapchainKHR   g_realDestroySwapchain = nullptr;
+static PFN_vkGetSwapchainImagesKHR g_realGetSwapchainImages = nullptr;
+
+static void InitFromEnv() {
+    char buf[4096] = {};
+    DWORD n = GetEnvironmentVariableA("VIBQA_VK_SHOT_FRAMES", buf, sizeof(buf));
+    if (n == 0 || n >= sizeof(buf))
+        return;
+    GetEnvironmentVariableA("VIBQA_VK_SHOT_DIR", g_shotDir, sizeof(g_shotDir));
+    if (!g_shotDir[0])
+        lstrcpynA(g_shotDir, ".", sizeof(g_shotDir));
+    const char* p = buf;
+    while (*p && g_shotCount < kMaxShots) {
+        while (*p == ' ' || *p == ',' || *p == '\t') ++p;
+        if (!*p) break;
+        char* end = nullptr;
+        LONG64 v = _strtoi64(p, &end, 10);
+        if (end == p) break;
+        if (*end == '-') {
+            char* end2 = nullptr;
+            LONG64 v2 = _strtoi64(end + 1, &end2, 10);
+            if (end2 != end + 1 && v > 0 && v2 >= v) {
+                for (LONG64 k = v; k <= v2 && g_shotCount < kMaxShots; ++k)
+                    g_shots[g_shotCount++] = k;
+            }
+            p = end2 ? end2 : end + 1;
+        } else {
+            if (v > 0) g_shots[g_shotCount++] = v;
+            p = end;
+        }
+    }
+    if (g_shotCount > 0)
+        ShimLog("vkcap: armed %d present-frame shots -> '%s'", g_shotCount, g_shotDir);
+}
+
+static bool WantFrame(LONG64 presentNum) {
+    for (int i = 0; i < g_shotCount; ++i)
+        if (g_shots[i] == presentNum) return true;
+    return false;
+}
+
+static bool WriteBmp24(const char* path, const uint8_t* src, uint32_t w, uint32_t h, bool isRgba) {
+    uint32_t rowStride = (w * 3 + 3u) & ~3u;
+    uint32_t imgSize = rowStride * h;
+    uint32_t fileSize = 54 + imgSize;
+    uint8_t hdr[54] = {};
+    hdr[0] = 'B'; hdr[1] = 'M';
+    memcpy(hdr + 2, &fileSize, 4);
+    uint32_t offBits = 54;
+    memcpy(hdr + 10, &offBits, 4);
+    uint32_t biSize = 40;
+    memcpy(hdr + 14, &biSize, 4);
+    int32_t biW = (int32_t)w;
+    int32_t biH = -(int32_t)h; // top-down DIB
+    memcpy(hdr + 18, &biW, 4);
+    memcpy(hdr + 22, &biH, 4);
+    uint16_t planes = 1, bpp = 24;
+    memcpy(hdr + 26, &planes, 2);
+    memcpy(hdr + 28, &bpp, 2);
+    memcpy(hdr + 34, &imgSize, 4);
+
+    HANDLE hf = CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hf == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    WriteFile(hf, hdr, sizeof(hdr), &written, nullptr);
+    uint8_t* row = (uint8_t*)malloc(rowStride);
+    if (row) {
+        memset(row, 0, rowStride);
+        for (uint32_t y = 0; y < h; ++y) {
+            const uint8_t* s = src + (size_t)y * w * 4;
+            for (uint32_t x = 0; x < w; ++x) {
+                if (isRgba) {
+                    row[x * 3 + 0] = s[x * 4 + 2];
+                    row[x * 3 + 1] = s[x * 4 + 1];
+                    row[x * 3 + 2] = s[x * 4 + 0];
+                } else {
+                    row[x * 3 + 0] = s[x * 4 + 0];
+                    row[x * 3 + 1] = s[x * 4 + 1];
+                    row[x * 3 + 2] = s[x * 4 + 2];
+                }
+            }
+            WriteFile(hf, row, rowStride, &written, nullptr);
+        }
+        free(row);
+    }
+    CloseHandle(hf);
+    return true;
+}
+
+static void CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64 presentNum) {
+    if (!g_device || !g_physDev || !g_instance || !pi || pi->swapchainCount == 0 || !pi->pSwapchains || !pi->pImageIndices)
+        return;
+    if (pi->pSwapchains[0] != g_swapchain || g_swapW == 0 || g_swapH == 0)
+        return;
+    uint32_t idx = pi->pImageIndices[0];
+    if (idx >= g_swapImageCount || !g_swapImages[idx])
+        return;
+
+    auto getDev = [&](const char* name) { return g_realVkGetDeviceProcAddr(g_device, name); };
+    auto getInst = [&](const char* name) { return g_realVkGetInstanceProcAddr(g_instance, name); };
+    auto pQueueWaitIdle = (PFN_vkQueueWaitIdle)getDev("vkQueueWaitIdle");
+    auto pCreatePool    = (PFN_vkCreateCommandPool)getDev("vkCreateCommandPool");
+    auto pDestroyPool   = (PFN_vkDestroyCommandPool)getDev("vkDestroyCommandPool");
+    auto pAllocCmd      = (PFN_vkAllocateCommandBuffers)getDev("vkAllocateCommandBuffers");
+    auto pFreeCmd       = (PFN_vkFreeCommandBuffers)getDev("vkFreeCommandBuffers");
+    auto pBeginCmd      = (PFN_vkBeginCommandBuffer)getDev("vkBeginCommandBuffer");
+    auto pEndCmd        = (PFN_vkEndCommandBuffer)getDev("vkEndCommandBuffer");
+    auto pBarrier       = (PFN_vkCmdPipelineBarrier)getDev("vkCmdPipelineBarrier");
+    auto pCopyImgToBuf  = (PFN_vkCmdCopyImageToBuffer)getDev("vkCmdCopyImageToBuffer");
+    auto pQueueSubmit   = (PFN_vkQueueSubmit)getDev("vkQueueSubmit");
+    auto pCreateBuf     = (PFN_vkCreateBuffer)getDev("vkCreateBuffer");
+    auto pDestroyBuf    = (PFN_vkDestroyBuffer)getDev("vkDestroyBuffer");
+    auto pGetBufReq     = (PFN_vkGetBufferMemoryRequirements)getDev("vkGetBufferMemoryRequirements");
+    auto pGetMemProps   = (PFN_vkGetPhysicalDeviceMemoryProperties)getInst("vkGetPhysicalDeviceMemoryProperties");
+    auto pAllocMem      = (PFN_vkAllocateMemory)getDev("vkAllocateMemory");
+    auto pFreeMem       = (PFN_vkFreeMemory)getDev("vkFreeMemory");
+    auto pBindBufMem    = (PFN_vkBindBufferMemory)getDev("vkBindBufferMemory");
+    auto pMapMem        = (PFN_vkMapMemory)getDev("vkMapMemory");
+    auto pUnmapMem      = (PFN_vkUnmapMemory)getDev("vkUnmapMemory");
+    if (!pQueueWaitIdle || !pCreatePool || !pAllocCmd || !pBeginCmd || !pEndCmd || !pBarrier ||
+        !pCopyImgToBuf || !pQueueSubmit || !pCreateBuf || !pGetBufReq || !pGetMemProps ||
+        !pAllocMem || !pBindBufMem || !pMapMem || !pUnmapMem) {
+        ShimLog("vkcap: missing Vulkan device function pointers");
+        return;
+    }
+
+    pQueueWaitIdle(queue);
+
+    uint64_t byteSize = (uint64_t)g_swapW * (uint64_t)g_swapH * 4ULL;
+    VkBufferCreateInfo bci = {};
+    bci.sType = 12; // VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
+    bci.size = byteSize;
+    bci.usage = 0x00000002u; // VK_BUFFER_USAGE_TRANSFER_DST_BIT
+    uint64_t buf = 0;
+    if (pCreateBuf(g_device, &bci, nullptr, &buf) != 0) return;
+
+    VkMemoryRequirements req = {};
+    pGetBufReq(g_device, buf, &req);
+    VkPhysicalDeviceMemoryProperties mp = {};
+    pGetMemProps(g_physDev, &mp);
+    uint32_t memIdx = ~0u;
+    const uint32_t wantFlags = 0x00000006u; // HOST_VISIBLE | HOST_COHERENT
+    for (uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
+        if ((req.memoryTypeBits & (1u << i)) && ((mp.memoryTypes[i].propertyFlags & wantFlags) == wantFlags)) {
+            memIdx = i;
+            break;
+        }
+    }
+    uint64_t mem = 0;
+    if (memIdx == ~0u) { pDestroyBuf(g_device, buf, nullptr); return; }
+    VkMemoryAllocateInfo mai = {};
+    mai.sType = 5; // VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = memIdx;
+    if (pAllocMem(g_device, &mai, nullptr, &mem) != 0) { pDestroyBuf(g_device, buf, nullptr); return; }
+    pBindBufMem(g_device, buf, mem, 0);
+
+    VkCommandPoolCreateInfo cpci = {};
+    cpci.sType = 39; // VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO
+    cpci.queueFamilyIndex = g_queueFamily;
+    uint64_t pool = 0;
+    void* cmd = nullptr;
+    if (pCreatePool(g_device, &cpci, nullptr, &pool) == 0) {
+        VkCommandBufferAllocateInfo cbai = {};
+        cbai.sType = 40; // VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+        cbai.commandPool = pool;
+        cbai.level = 0;
+        cbai.commandBufferCount = 1;
+        if (pAllocCmd(g_device, &cbai, &cmd) == 0 && cmd) {
+            VkCommandBufferBeginInfo cbbi = {};
+            cbbi.sType = 42; // VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO
+            cbbi.flags = 1;  // ONE_TIME_SUBMIT
+            pBeginCmd(cmd, &cbbi);
+
+            VkImageMemoryBarrier b1 = {};
+            b1.sType = 45; // VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
+            b1.srcAccessMask = 0x00008000u; // MEMORY_READ
+            b1.dstAccessMask = 0x00000800u; // TRANSFER_READ
+            b1.oldLayout = 1000001002u;     // PRESENT_SRC_KHR
+            b1.newLayout = 6u;              // TRANSFER_SRC_OPTIMAL
+            b1.srcQueueFamilyIndex = ~0u;
+            b1.dstQueueFamilyIndex = ~0u;
+            b1.image = g_swapImages[idx];
+            b1.subresourceRange = {1u, 0u, 1u, 0u, 1u};
+            pBarrier(cmd, 0x00010000u, 0x00001000u, 0, 0, nullptr, 0, nullptr, 1, &b1);
+
+            VkBufferImageCopy region = {};
+            region.imageSubresource = {1u, 0u, 0u, 1u};
+            region.imageExtent = {g_swapW, g_swapH, 1u};
+            pCopyImgToBuf(cmd, g_swapImages[idx], 6u, buf, 1, &region);
+
+            VkImageMemoryBarrier b2 = b1;
+            b2.srcAccessMask = 0x00000800u;
+            b2.dstAccessMask = 0x00008000u;
+            b2.oldLayout = 6u;
+            b2.newLayout = 1000001002u;
+            pBarrier(cmd, 0x00001000u, 0x00010000u, 0, 0, nullptr, 0, nullptr, 1, &b2);
+
+            pEndCmd(cmd);
+
+            VkSubmitInfo si = {};
+            si.sType = 4; // VK_STRUCTURE_TYPE_SUBMIT_INFO
+            si.commandBufferCount = 1;
+            si.pCommandBuffers = &cmd;
+            if (pQueueSubmit(queue, 1, &si, 0) == 0) {
+                pQueueWaitIdle(queue);
+                void* mapped = nullptr;
+                if (pMapMem(g_device, mem, 0, byteSize, 0, &mapped) == 0 && mapped) {
+                    bool isRgba = (g_swapFmt == 37 || g_swapFmt == 43); // R8G8B8A8_UNORM / SRGB
+                    char outPath[MAX_PATH] = {};
+                    snprintf(outPath, sizeof(outPath), "%s\\vk_shot_%lld.bmp", g_shotDir, (long long)presentNum);
+                    bool ok = WriteBmp24(outPath, (const uint8_t*)mapped, g_swapW, g_swapH, isRgba);
+                    ShimLog("vkcap: present=%lld img=%u %ux%u fmt=%u -> '%s' (%s)",
+                            (long long)presentNum, idx, g_swapW, g_swapH, g_swapFmt, outPath, ok ? "ok" : "FAIL");
+                    pUnmapMem(g_device, mem);
+                }
+            }
+            pFreeCmd(g_device, pool, 1, &cmd);
+        }
+        pDestroyPool(g_device, pool, nullptr);
+    }
+    pFreeMem(g_device, mem, nullptr);
+    pDestroyBuf(g_device, buf, nullptr);
+}
+
+static int32_t __stdcall HkCreateDevice(void* physDev, const VkDeviceCreateInfo* pCI, const void* pAlloc, void** pDev) {
+    int32_t r = g_realCreateDevice(physDev, pCI, pAlloc, pDev);
+    if (r == 0 && pDev && *pDev) {
+        g_physDev = physDev;
+        g_device = *pDev;
+        if (pCI && pCI->queueCreateInfoCount > 0 && pCI->pQueueCreateInfos)
+            g_queueFamily = pCI->pQueueCreateInfos[0].queueFamilyIndex;
+        ShimLog("vkcap: captured device=%p phys=%p qfam=%u", g_device, g_physDev, g_queueFamily);
+    }
+    return r;
+}
+
+static int32_t __stdcall HkCreateSwapchainKHR(void* dev, const VkSwapchainCreateInfoKHR* pCI, const void* pAlloc, uint64_t* pSc) {
+    VkSwapchainCreateInfoKHR ciCopy;
+    const VkSwapchainCreateInfoKHR* useCI = pCI;
+    if (g_shotCount > 0 && pCI) {
+        ciCopy = *pCI;
+        ciCopy.imageUsage |= 0x00000001u; // VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+        useCI = &ciCopy;
+    }
+    int32_t r = g_realCreateSwapchain(dev, useCI, pAlloc, pSc);
+    if (r == 0 && pSc && *pSc && pCI) {
+        g_swapchain = *pSc;
+        g_swapW = pCI->imageExtent.width;
+        g_swapH = pCI->imageExtent.height;
+        g_swapFmt = pCI->imageFormat;
+        g_swapImageCount = 0;
+        ShimLog("vkcap: swapchain=%llu %ux%u fmt=%u usage=0x%x",
+                (unsigned long long)g_swapchain, g_swapW, g_swapH, g_swapFmt, useCI->imageUsage);
+    }
+    return r;
+}
+
+static void __stdcall HkDestroySwapchainKHR(void* dev, uint64_t sc, const void* pAlloc) {
+    if (sc == g_swapchain) {
+        g_swapchain = 0;
+        g_swapImageCount = 0;
+    }
+    g_realDestroySwapchain(dev, sc, pAlloc);
+}
+
+static int32_t __stdcall HkGetSwapchainImagesKHR(void* dev, uint64_t sc, uint32_t* pCount, uint64_t* pImages) {
+    int32_t r = g_realGetSwapchainImages(dev, sc, pCount, pImages);
+    if (r == 0 && sc == g_swapchain && pCount && pImages) {
+        uint32_t n = *pCount < 16u ? *pCount : 16u;
+        for (uint32_t i = 0; i < n; ++i) g_swapImages[i] = pImages[i];
+        g_swapImageCount = n;
+        ShimLog("vkcap: recorded %u swapchain images", n);
+    }
+    return r;
+}
+} // namespace vkcap
+
+// ---- H-170: drain the game's worker threads once per frame (VIBQA_DRAIN=1; off by default) ----
+// Workers (start routines: VIBQA_PDB_RVAS keys "thread_proc_*", or VIBQA_DRAIN_PROCS, a hex RVA list) run
+// free, but at the first HarnessTick QPC read of each frame the main thread waits (real time) until every
+// started worker is idle: blocked in a hooked wait whose handles are not signaled (semaphore / event state
+// read with NtQuery*, without consuming), or in Sleep / a condition variable, or entering a critical section
+// the main thread owns. So a task queued in frame N always completes before frame N+1 reads its results,
+// however long frames take in real time. VIBQA_DRAIN_TIMEOUT_MS caps each wait (default 200 ms).
+struct DrainWorker {
+    volatile DWORD tid;
+    volatile LONG alive;
+    volatile LONG inWait;
+    volatile LONG64 gen;
+    HANDLE waitH[4];
+    volatile LONG nWaitH;
+    volatile LONG waitAll;
+    LPCRITICAL_SECTION volatile waitCs;   // blocked entering this CS (idle only while the main thread owns it)
+    PCONDITION_VARIABLE volatile waitCv;  // sleeping on this condition variable
+    volatile LONG woken;                  // a handle / CV it waits on was signaled: runnable, not idle
+    LPTHREAD_START_ROUTINE fn;
+    LPVOID prm;
+    int proc;
+};
+static DrainWorker g_dw[16];
+static volatile LONG g_ndw = 0;
+static uint64_t g_drainRvas[8];
+static int g_nDrainRvas = 0;
+static __declspec(thread) DrainWorker* t_dw = nullptr;
+static LONG64 g_drainUsSum = 0, g_drainUsMax = 0, g_drainTimeouts = 0, g_drainPresents = 0, g_drainSpins = 0;
+static DWORD g_drainTimeoutMs = 200;
+typedef LONG (NTAPI *PFN_NtQueryObjState)(HANDLE, int, PVOID, ULONG, PULONG);
+static PFN_NtQueryObjState g_ntQuerySemaphore = nullptr, g_ntQueryEvent = nullptr;
+
+static int DrainHandleSignaled(HANDLE h) {   // 1 signaled, 0 not, -1 unknown type
+    ULONG rl = 0;
+    struct { LONG cur, max; } si;
+    if (g_ntQuerySemaphore && g_ntQuerySemaphore(h, 0, &si, sizeof(si), &rl) >= 0)
+        return si.cur > 0 ? 1 : 0;
+    struct { int type; LONG state; } ei;
+    if (g_ntQueryEvent && g_ntQueryEvent(h, 0, &ei, sizeof(ei), &rl) >= 0)
+        return ei.state != 0 ? 1 : 0;
+    return -1;
+}
+
+static void DrainEnter(DrainWorker* w, DWORD n, const HANDLE* hs, BOOL all) {
+    LONG k = (n <= 4 && hs) ? (LONG)n : 0;
+    for (LONG i = 0; i < k; ++i)
+        w->waitH[i] = hs[i];
+    w->nWaitH = k;
+    w->waitAll = all ? 1 : 0;
+    InterlockedIncrement64(&w->gen);
+    InterlockedExchange(&w->inWait, 1);
+}
+
+static void DrainLeave(DrainWorker* w) {
+    InterlockedExchange(&w->inWait, 0);
+    InterlockedExchange(&w->woken, 0);
+    InterlockedIncrement64(&w->gen);
+}
+
+// The calling thread's worker record: set by DrainTramp, or found by thread id for a worker adopted at
+// install (started before this delay-loaded shim). Other threads cache a miss.
+static __declspec(thread) int t_dwMiss = 0;
+static DrainWorker* DrainSelf() {
+    DrainWorker* w = t_dw;
+    if (w || t_dwMiss || !g_drain)
+        return w;
+    DWORD tid = GetCurrentThreadId();
+    LONG n = g_ndw;
+    for (LONG i = 0; i < n; ++i)
+        if (g_dw[i].tid == tid && g_dw[i].fn == nullptr) {
+            t_dw = &g_dw[i];
+            return t_dw;
+        }
+    t_dwMiss = 1;
+    return nullptr;
+}
+
+static bool DrainWorkerIdle(DrainWorker* w) {
+    if (!w->alive)
+        return true;
+    if (!w->inWait || w->woken)
+        return false;
+    LPCRITICAL_SECTION cs = w->waitCs;
+    if (cs)
+        return (DWORD)(uintptr_t)cs->OwningThread == g_mainTid;
+    LONG k = w->nWaitH;
+    if (k == 0)
+        return true;
+    int signaled = 0;
+    for (LONG i = 0; i < k; ++i)
+        if (DrainHandleSignaled(w->waitH[i]) == 1)
+            ++signaled;
+    return w->waitAll ? signaled < k : signaled == 0;
+}
+
+static bool DrainAllIdle(LONG64* gens) {
+    LONG n = g_ndw;
+    for (LONG i = 0; i < n; ++i) {
+        if (!DrainWorkerIdle(&g_dw[i]))
+            return false;
+        if (gens)
+            gens[i] = g_dw[i].gen;
+    }
+    return true;
+}
+
+static void DrainWorkers() {
+    if (!g_drain || GetCurrentThreadId() != g_mainTid || g_ndw == 0)
+        return;
+    LARGE_INTEGER t0, t;
+    QueryPerformanceCounter(&t0);
+    LONG64 gens[16], gens2[16];
+    bool timedOut = false;
+    for (;;) {
+        if (DrainAllIdle(gens)) {
+            // Stable for ~50 us with no worker entering or leaving a wait.
+            LARGE_INTEGER s;
+            QueryPerformanceCounter(&s);
+            do { YieldProcessor(); QueryPerformanceCounter(&t); } while ((t.QuadPart - s.QuadPart) * 1000000LL / g_realQpf < 50);
+            if (DrainAllIdle(gens2) && memcmp(gens, gens2, sizeof(LONG64) * g_ndw) == 0)
+                break;
+        }
+        ++g_drainSpins;
+        QueryPerformanceCounter(&t);
+        if ((t.QuadPart - t0.QuadPart) * 1000LL / g_realQpf >= (LONGLONG)g_drainTimeoutMs) {
+            timedOut = true;
+            break;
+        }
+        SwitchToThread();
+    }
+    QueryPerformanceCounter(&t);
+    LONG64 us = (t.QuadPart - t0.QuadPart) * 1000000LL / g_realQpf;
+    g_drainUsSum += us;
+    if (us > g_drainUsMax) g_drainUsMax = us;
+    if (timedOut) {
+        ++g_drainTimeouts;
+        char st[160] = {};
+        for (LONG i = 0; i < g_ndw && i < 8; ++i) {
+            char one[24];
+            _snprintf_s(one, sizeof(one), _TRUNCATE, " w%ld:%ld/%ld/%ld", (long)i, (long)g_dw[i].alive,
+                        (long)g_dw[i].inWait, (long)g_dw[i].nWaitH);
+            strncat_s(st, sizeof(st), one, _TRUNCATE);
+        }
+        ShimLog("drain: timeout f=%lld after %lld us (alive/inWait/nh)%s", (long long)g_frame, (long long)us, st);
+        // Where is each busy worker? Unwind its stack (x64 unwind data) and log module+offset per frame.
+        for (LONG i = 0; i < g_ndw; ++i) {
+            DrainWorker* w = &g_dw[i];
+            if (!w->alive || DrainWorkerIdle(w) || g_drainTimeouts > 40)
+                continue;
+            HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, w->tid);
+            if (!th)
+                continue;
+            if (SuspendThread(th) != (DWORD)-1) {
+                CONTEXT ctx = {};
+                ctx.ContextFlags = CONTEXT_FULL;
+                char line[1024] = {};
+                if (GetThreadContext(th, &ctx)) {
+                    for (int d = 0; d < 16 && ctx.Rip; ++d) {
+                        HMODULE mod = nullptr;
+                        char name[MAX_PATH] = "?";
+                        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                               (LPCSTR)ctx.Rip, &mod) && mod) {
+                            GetModuleFileNameA(mod, name, sizeof(name));
+                        }
+                        const char* bn = strrchr(name, '\\');
+                        bn = bn ? bn + 1 : name;
+                        char one[96];
+                        _snprintf_s(one, sizeof(one), _TRUNCATE, " %s+0x%llX", bn,
+                                    (unsigned long long)(ctx.Rip - (DWORD64)(uintptr_t)mod));
+                        strncat_s(line, sizeof(line), one, _TRUNCATE);
+                        DWORD64 imageBase = 0;
+                        PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+                        if (!fe) {
+                            ctx.Rip = *(DWORD64*)ctx.Rsp;
+                            ctx.Rsp += 8;
+                        } else {
+                            PVOID hd = nullptr;
+                            DWORD64 ef = 0;
+                            RtlVirtualUnwind(0, imageBase, ctx.Rip, fe, &ctx, &hd, &ef, nullptr);
+                        }
+                    }
+                }
+                ResumeThread(th);
+                ShimLog("drain: busy w%ld tid=%lu stack:%s", (long)i, (unsigned long)w->tid, line);
+            }
+            CloseHandle(th);
+        }
+    }
+    if (++g_drainPresents % 1000 == 0) {
+        ShimLog("drain: f=%lld presents=%lld avg_us=%.1f max_us=%lld timeouts=%lld spins=%lld workers=%ld",
+                (long long)g_frame, (long long)g_drainPresents, (double)g_drainUsSum / 1000.0,
+                (long long)g_drainUsMax, (long long)g_drainTimeouts, (long long)g_drainSpins, (long)g_ndw);
+        g_drainUsSum = 0;
+        g_drainUsMax = 0;
+    }
+}
+
+// H-170 debug knob (env only, no runner flag): VIBQA_REAL_FRAME_US=<us> holds each present until <us> of
+// REAL time has passed since the previous one (a real frame-time floor; the virtual clock is untouched), to
+// imitate a loaded host. VIBQA_REAL_FRAME_FROM/TO limit it to world-relative frames [from, to) (default:
+// every frame, also before the world anchor). Unset (0) does nothing.
+static LONG64 g_capUs = 0, g_capFrom = LLONG_MIN, g_capTo = LLONG_MAX;
+static LONGLONG g_capLast = 0;
+static void RealFrameFloor() {
+    if (g_capUs <= 0)
+        return;
+    LONG64 rel = g_worldAnchored ? (g_frame - g_worldAnchorFrame) : LLONG_MIN + 1;
+    if (g_capFrom != LLONG_MIN || g_capTo != LLONG_MAX) {
+        if (!g_worldAnchored || rel < g_capFrom || rel >= g_capTo) {
+            LARGE_INTEGER n; QueryPerformanceCounter(&n); g_capLast = n.QuadPart;
+            return;
+        }
+    }
+    LONGLONG period = g_capUs * g_realQpf / 1000000LL;
+    for (;;) {
+        LARGE_INTEGER n; QueryPerformanceCounter(&n);
+        LONGLONG left = g_capLast + period - n.QuadPart;
+        if (!g_capLast || left <= 0) { g_capLast = n.QuadPart; return; }
+        LONGLONG ms = left * 1000LL / g_realQpf;
+        if (ms >= 2) Sleep((DWORD)(ms - 1)); else YieldProcessor();
+    }
+}
+
 static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentInfo) {
+    if (g_enabled) RealFrameFloor();
+    LONG64 vkPresNum = InterlockedIncrement64(&vkcap::g_presentSeq);
+    if (vkcap::g_shotCount > 0 && vkcap::WantFrame(vkPresNum)) {
+        vkcap::CaptureBeforePresent(queue, (const vkcap::VkPresentInfoKHR*)pPresentInfo, vkPresNum);
+    }
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
     int32_t r = g_realVkQueuePresentKHR(queue, pPresentInfo);
@@ -2717,10 +3482,26 @@ static PFN_vkVoidFunction __stdcall HkVkGetDeviceProcAddr(void* device, const ch
         g_realVkAcquireNextImageKHR = (PFN_vkAcquireNextImageKHR)fn;
         return (PFN_vkVoidFunction)HkVkAcquireNextImageKHR;
     }
+    if (vkcap::g_shotCount > 0) {
+        if (strcmp(pName, "vkCreateSwapchainKHR") == 0) {
+            vkcap::g_realCreateSwapchain = (vkcap::PFN_vkCreateSwapchainKHR)fn;
+            return (PFN_vkVoidFunction)vkcap::HkCreateSwapchainKHR;
+        }
+        if (strcmp(pName, "vkDestroySwapchainKHR") == 0) {
+            vkcap::g_realDestroySwapchain = (vkcap::PFN_vkDestroySwapchainKHR)fn;
+            return (PFN_vkVoidFunction)vkcap::HkDestroySwapchainKHR;
+        }
+        if (strcmp(pName, "vkGetSwapchainImagesKHR") == 0) {
+            vkcap::g_realGetSwapchainImages = (vkcap::PFN_vkGetSwapchainImagesKHR)fn;
+            return (PFN_vkVoidFunction)vkcap::HkGetSwapchainImagesKHR;
+        }
+    }
     return fn;
 }
 
 static PFN_vkVoidFunction __stdcall HkVkGetInstanceProcAddr(void* instance, const char* pName) {
+    if (instance)
+        vkcap::g_instance = instance;
     PFN_vkVoidFunction fn = g_realVkGetInstanceProcAddr(instance, pName);
     if (!fn || !pName)
         return fn;
@@ -2733,6 +3514,10 @@ static PFN_vkVoidFunction __stdcall HkVkGetInstanceProcAddr(void* instance, cons
         g_realVkQueuePresentKHR = (PFN_vkQueuePresentKHR)fn;
         ShimLog("vk: hooked vkQueuePresentKHR via vkGetInstanceProcAddr");
         return (PFN_vkVoidFunction)HkVkQueuePresentKHR;
+    }
+    if (vkcap::g_shotCount > 0 && strcmp(pName, "vkCreateDevice") == 0) {
+        vkcap::g_realCreateDevice = (vkcap::PFN_vkCreateDevice)fn;
+        return (PFN_vkVoidFunction)vkcap::HkCreateDevice;
     }
     return fn;
 }
@@ -2883,6 +3668,301 @@ static void InstallThreadSched() {
     }
 }
 
+// ---- H-170 drain hooks (only the workers' own calls are tracked; every call passes through) ----
+static DWORD WINAPI DrainTramp(LPVOID p) {
+    DrainWorker* w = (DrainWorker*)p;
+    t_dw = w;
+    w->tid = GetCurrentThreadId();
+    w->alive = 1;
+    DWORD r = w->fn(w->prm);
+    w->alive = 0;
+    return r;
+}
+
+static HANDLE WINAPI DrHkCreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T ss, LPTHREAD_START_ROUTINE fn, LPVOID prm,
+                                      DWORD fl, LPDWORD tid) {
+    uintptr_t base = (uintptr_t)GetModuleHandleA(nullptr);
+    int proc = -1;
+    if (base && (uintptr_t)fn >= base)
+        for (int i = 0; i < g_nDrainRvas; ++i)
+            if (g_drainRvas[i] == (uint64_t)((uintptr_t)fn - base))
+                proc = i;
+    if (proc < 0 || g_ndw >= 16)
+        return g_realCreateThread(sa, ss, fn, prm, fl, tid);
+    LONG slot = InterlockedIncrement(&g_ndw) - 1;
+    DrainWorker* w = &g_dw[slot];
+    w->fn = fn;
+    w->prm = prm;
+    w->proc = proc;
+    ShimLog("drain: worker %ld rva=0x%llX f=%lld suspended=%d", (long)slot, (unsigned long long)g_drainRvas[proc],
+            (long long)g_frame, (int)((fl & CREATE_SUSPENDED) != 0));
+    return g_realCreateThread(sa, ss, DrainTramp, w, fl, tid);
+}
+
+static DWORD WINAPI DrHkWfso(HANDLE h, DWORD ms) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realWfso(h, ms);
+    DWORD r = g_realWfso(h, 0);
+    if (r != WAIT_TIMEOUT)
+        return r;
+    DrainEnter(w, 1, &h, FALSE);
+    r = g_realWfso(h, ms);
+    DrainLeave(w);
+    return r;
+}
+
+static DWORD WINAPI DrHkWfsoEx(HANDLE h, DWORD ms, BOOL alertable) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realWfsoEx(h, ms, alertable);
+    DWORD r = g_realWfsoEx(h, 0, alertable);
+    if (r != WAIT_TIMEOUT)
+        return r;
+    DrainEnter(w, 1, &h, FALSE);
+    r = g_realWfsoEx(h, ms, alertable);
+    DrainLeave(w);
+    return r;
+}
+
+static DWORD WINAPI DrHkWfmo(DWORD n, const HANDLE* hs, BOOL all, DWORD ms) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realWfmo(n, hs, all, ms);
+    DWORD r = g_realWfmo(n, hs, all, 0);
+    if (r != WAIT_TIMEOUT)
+        return r;
+    DrainEnter(w, n, hs, all);
+    r = g_realWfmo(n, hs, all, ms);
+    DrainLeave(w);
+    return r;
+}
+
+static VOID WINAPI DrHkEnterCs(LPCRITICAL_SECTION cs) {
+    DrainWorker* w = DrainSelf();
+    if (!w) {
+        g_realEnterCs(cs);
+        return;
+    }
+    if (TryEnterCriticalSection(cs))
+        return;
+    w->waitCs = cs;
+    DrainEnter(w, 0, nullptr, FALSE);
+    g_realEnterCs(cs);
+    w->waitCs = nullptr;
+    DrainLeave(w);
+}
+
+static VOID WINAPI DrHkSleep(DWORD ms) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0) {
+        g_realSleep(ms);
+        return;
+    }
+    DrainEnter(w, 0, nullptr, FALSE);
+    g_realSleep(ms);
+    DrainLeave(w);
+}
+
+static DWORD WINAPI DrHkSleepEx(DWORD ms, BOOL alertable) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realSleepEx(ms, alertable);
+    DrainEnter(w, 0, nullptr, FALSE);
+    DWORD r = g_realSleepEx(ms, alertable);
+    DrainLeave(w);
+    return r;
+}
+
+static BOOL WINAPI DrHkSleepCvSrw(PCONDITION_VARIABLE cv, PSRWLOCK l, DWORD ms, ULONG flags) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realSleepCvSrw(cv, l, ms, flags);
+    w->waitCv = cv;
+    DrainEnter(w, 0, nullptr, FALSE);
+    BOOL r = g_realSleepCvSrw(cv, l, ms, flags);
+    w->waitCv = nullptr;
+    DrainLeave(w);
+    return r;
+}
+
+// A signal makes the workers waiting on that object runnable: mark them woken (not idle) until they leave
+// the wait, so the drain cannot pass while a woken worker is still waiting to be scheduled.
+static void DrainMarkHandle(HANDLE h) {
+    LONG n = g_ndw;
+    for (LONG i = 0; i < n; ++i) {
+        DrainWorker* w = &g_dw[i];
+        if (!w->inWait)
+            continue;
+        LONG k = w->nWaitH;
+        for (LONG j = 0; j < k; ++j)
+            if (w->waitH[j] == h)
+                InterlockedExchange(&w->woken, 1);
+    }
+}
+
+static void DrainMarkCv(PCONDITION_VARIABLE cv) {
+    LONG n = g_ndw;
+    for (LONG i = 0; i < n; ++i)
+        if (g_dw[i].inWait && g_dw[i].waitCv == cv)
+            InterlockedExchange(&g_dw[i].woken, 1);
+}
+
+typedef BOOL (WINAPI *PFN_ReleaseSemaphore)(HANDLE, LONG, LPLONG);
+typedef BOOL (WINAPI *PFN_SetEvent)(HANDLE);
+typedef VOID (WINAPI *PFN_WakeCv)(PCONDITION_VARIABLE);
+static PFN_ReleaseSemaphore g_realReleaseSem = nullptr;
+static PFN_SetEvent g_realSetEvent = nullptr;
+static PFN_WakeCv g_realWakeCv = nullptr, g_realWakeAllCv = nullptr;
+
+static BOOL WINAPI DrHkReleaseSemaphore(HANDLE h, LONG n, LPLONG prev) {
+    DrainMarkHandle(h);
+    BOOL r = g_realReleaseSem(h, n, prev);
+    DrainMarkHandle(h);
+    return r;
+}
+
+static BOOL WINAPI DrHkSetEvent(HANDLE h) {
+    DrainMarkHandle(h);
+    BOOL r = g_realSetEvent(h);
+    DrainMarkHandle(h);
+    return r;
+}
+
+static VOID WINAPI DrHkWakeCv(PCONDITION_VARIABLE cv) {
+    DrainMarkCv(cv);
+    g_realWakeCv(cv);
+    DrainMarkCv(cv);
+}
+
+static VOID WINAPI DrHkWakeAllCv(PCONDITION_VARIABLE cv) {
+    DrainMarkCv(cv);
+    g_realWakeAllCv(cv);
+    DrainMarkCv(cv);
+}
+
+static void InstallDrain() {
+    char buf[256] = {};
+    if (GetEnvironmentVariableA("VIBQA_DRAIN", buf, sizeof(buf)) == 0 || strcmp(buf, "1") != 0)
+        return;
+    if (g_schedRequested) {
+        ShimLog("drain: not with VIBQA_THREAD_MODE=sched");
+        return;
+    }
+    memset(buf, 0, sizeof(buf));
+    GetEnvironmentVariableA("VIBQA_DRAIN_PROCS", buf, sizeof(buf));
+    for (char* p = buf; *p && g_nDrainRvas < 8;) {
+        char* e = nullptr;
+        unsigned long long v = _strtoui64(p, &e, 16);
+        if (e == p)
+            break;
+        g_drainRvas[g_nDrainRvas++] = v;
+        p = e;
+        while (*p == ',' || *p == ' ')
+            ++p;
+    }
+    // Default: the worker start routines the runner resolved from the PDB (VIBQA_PDB_RVAS "thread_proc_*").
+    const char* procSrc = "VIBQA_DRAIN_PROCS";
+    if (g_nDrainRvas == 0) {
+        procSrc = "thread_proc_*";
+        for (int i = 0; i < g_numSchedProcs && g_nDrainRvas < 8; ++i)
+            g_drainRvas[g_nDrainRvas++] = g_schedProcRvas[i];
+    }
+    memset(buf, 0, sizeof(buf));
+    if (GetEnvironmentVariableA("VIBQA_DRAIN_TIMEOUT_MS", buf, sizeof(buf)) > 0)
+        g_drainTimeoutMs = (DWORD)atoi(buf);
+    // The drain point is the first HarnessTick QPC read of each frame, so it needs HarnessTick's range
+    // (load-pause / Retail clock set the same range later; they only re-set it to the same values).
+    if (!g_harnessTickLo && g_rvaHarnessTick && g_harnessTickSize) {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        g_harnessTickLo = exeBase + (uintptr_t)g_rvaHarnessTick;
+        g_harnessTickHi = g_harnessTickLo + (uintptr_t)g_harnessTickSize;
+    }
+    if (g_nDrainRvas == 0 || !g_harnessTickLo) {
+        ShimLog("drain: init enabled=0 (procs=%d harness_tick=0x%llX); needs thread_proc_* RVAs and harness_tick",
+                g_nDrainRvas, (unsigned long long)g_harnessTickLo);
+        return;
+    }
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    g_ntQuerySemaphore = (PFN_NtQueryObjState)GetProcAddress(nt, "NtQuerySemaphore");
+    g_ntQueryEvent = (PFN_NtQueryObjState)GetProcAddress(nt, "NtQueryEvent");
+    int ok = 0;
+    bool okCreate = PatchExeIat("KERNEL32.dll", "CreateThread", (void*)DrHkCreateThread, (void**)&g_realCreateThread);
+    ok += okCreate;
+    ok += PatchExeIat("KERNEL32.dll", "WaitForSingleObject", (void*)DrHkWfso, (void**)&g_realWfso);
+    ok += PatchExeIat("KERNEL32.dll", "WaitForSingleObjectEx", (void*)DrHkWfsoEx, (void**)&g_realWfsoEx);
+    ok += PatchExeIat("KERNEL32.dll", "WaitForMultipleObjects", (void*)DrHkWfmo, (void**)&g_realWfmo);
+    ok += PatchExeIat("KERNEL32.dll", "Sleep", (void*)DrHkSleep, (void**)&g_realSleep);
+    ok += PatchExeIat("KERNEL32.dll", "SleepEx", (void*)DrHkSleepEx, (void**)&g_realSleepEx);
+    ok += PatchExeIat("KERNEL32.dll", "SleepConditionVariableSRW", (void*)DrHkSleepCvSrw, (void**)&g_realSleepCvSrw);
+    ok += PatchExeIat("KERNEL32.dll", "EnterCriticalSection", (void*)DrHkEnterCs, (void**)&g_realEnterCs);
+    if (!g_realEnterCs) g_realEnterCs = EnterCriticalSection;
+    int okSig = 0;
+    okSig += PatchExeIat("KERNEL32.dll", "ReleaseSemaphore", (void*)DrHkReleaseSemaphore, (void**)&g_realReleaseSem);
+    okSig += PatchExeIat("KERNEL32.dll", "SetEvent", (void*)DrHkSetEvent, (void**)&g_realSetEvent);
+    okSig += PatchExeIat("KERNEL32.dll", "WakeConditionVariable", (void*)DrHkWakeCv, (void**)&g_realWakeCv);
+    okSig += PatchExeIat("KERNEL32.dll", "WakeAllConditionVariable", (void*)DrHkWakeAllCv, (void**)&g_realWakeAllCv);
+    if (!g_realReleaseSem) g_realReleaseSem = ReleaseSemaphore;
+    if (!g_realSetEvent) g_realSetEvent = SetEvent;
+    if (!g_realWakeCv) g_realWakeCv = WakeConditionVariable;
+    if (!g_realWakeAllCv) g_realWakeAllCv = WakeAllConditionVariable;
+    ShimLog("drain: signal hooks=%d/4", okSig);
+    if (!g_realCreateThread) g_realCreateThread = CreateThread;
+    if (!g_realWfso) g_realWfso = WaitForSingleObject;
+    if (!g_realWfsoEx) g_realWfsoEx = WaitForSingleObjectEx;
+    if (!g_realWfmo) g_realWfmo = WaitForMultipleObjects;
+    if (!g_realSleep) g_realSleep = Sleep;
+    if (!g_realSleepEx) g_realSleepEx = SleepEx;
+    if (!g_realSleepCvSrw) g_realSleepCvSrw = SleepConditionVariableSRW;
+    // Worker threads the game started before this (delay-loaded) shim: adopt them by start address.
+    {
+        typedef LONG (NTAPI *PFN_NtQIT)(HANDLE, int, PVOID, ULONG, PULONG);
+        PFN_NtQIT qit = (PFN_NtQIT)GetProcAddress(nt, "NtQueryInformationThread");
+        uintptr_t base = (uintptr_t)GetModuleHandleA(nullptr);
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap != INVALID_HANDLE_VALUE && qit) {
+            THREADENTRY32 te = {};
+            te.dwSize = sizeof(te);
+            DWORD pid = GetCurrentProcessId();
+            for (BOOL more = Thread32First(snap, &te); more; more = Thread32Next(snap, &te)) {
+                if (te.th32OwnerProcessID != pid)
+                    continue;
+                HANDLE th = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+                if (!th)
+                    continue;
+                PVOID start = nullptr;
+                qit(th, 9 /* ThreadQuerySetWin32StartAddress */, &start, sizeof(start), nullptr);
+                CloseHandle(th);
+                uint64_t rva = ((uintptr_t)start >= base) ? (uint64_t)((uintptr_t)start - base) : 0;
+                int proc = -1;
+                for (int i = 0; i < g_nDrainRvas; ++i)
+                    if (g_drainRvas[i] == rva)
+                        proc = i;
+                ShimLog("drain: existing thread tid=%lu start=%p exe_rva=0x%llX%s", (unsigned long)te.th32ThreadID, start,
+                        (unsigned long long)rva, proc >= 0 ? " ADOPTED" : "");
+                if (proc >= 0 && g_ndw < 16) {
+                    LONG slot = InterlockedIncrement(&g_ndw) - 1;
+                    g_dw[slot].tid = te.th32ThreadID;
+                    g_dw[slot].proc = proc;
+                    g_dw[slot].alive = 1;
+                    g_dw[slot].inWait = 1;   // assumed parked in its task wait (it entered that wait unhooked)
+                }
+            }
+            CloseHandle(snap);
+        }
+    }
+    g_drain = okCreate && g_nDrainRvas > 0;
+    char rvas[160] = {};
+    for (int i = 0; i < g_nDrainRvas; ++i) {
+        char one[24];
+        _snprintf_s(one, sizeof(one), _TRUNCATE, "%s0x%llX", i ? "," : "", (unsigned long long)g_drainRvas[i]);
+        strncat_s(rvas, sizeof(rvas), one, _TRUNCATE);
+    }
+    ShimLog("drain: init enabled=%d hooks=%d/8 procs=%d (%s: %s) timeout_ms=%lu ntq=%d/%d adopted=%ld", (int)g_drain,
+            ok, g_nDrainRvas, procSrc, rvas, (unsigned long)g_drainTimeoutMs, g_ntQuerySemaphore != nullptr,
+            g_ntQueryEvent != nullptr, (long)g_ndw);
+}
+
 // ---- Load SDL2_real.dll from the same directory as this shim ----
 static bool EnsureRealSdl() {
     if (g_hRealSdl)
@@ -2924,7 +4004,7 @@ void* Shim_SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint3
 void* Shim_SDL_Vulkan_GetVkGetInstanceProcAddr(void) {
     EnsureRealSdl();
     void* realFn = g_realSdlVkGetInstProc ? g_realSdlVkGetInstProc() : nullptr;
-    if (!g_enabled || !realFn)
+    if ((!g_enabled && vkcap::g_shotCount == 0) || !realFn)
         return realFn;
     g_realVkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)realFn;
     ShimLog("vk: wrapped SDL_Vulkan_GetVkGetInstanceProcAddr");
@@ -3112,6 +4192,7 @@ static void InitShim() {
     InitializeCriticalSection(&g_stateCs);
     EnsureRealSdl();
 
+    vkcap::InitFromEnv();
     char en[16] = {};
     if (GetEnvironmentVariableA("VIBQA_SHIM_ENABLED", en, sizeof(en)) == 0 || en[0] != '1') {
         g_enabled = false;
@@ -3172,6 +4253,15 @@ static void InitShim() {
     char exitBuf[32] = {};
     if (GetEnvironmentVariableA("VIBQA_EXIT_FRAME", exitBuf, sizeof(exitBuf)) > 0) {
         g_exitFrame = _strtoi64(exitBuf, nullptr, 10);
+    }
+
+    {
+        char cb[32] = {};
+        if (GetEnvironmentVariableA("VIBQA_REAL_FRAME_US", cb, sizeof(cb)) > 0) g_capUs = _strtoi64(cb, nullptr, 10);
+        if (GetEnvironmentVariableA("VIBQA_REAL_FRAME_FROM", cb, sizeof(cb)) > 0) g_capFrom = _strtoi64(cb, nullptr, 10);
+        if (GetEnvironmentVariableA("VIBQA_REAL_FRAME_TO", cb, sizeof(cb)) > 0) g_capTo = _strtoi64(cb, nullptr, 10);
+        if (g_capUs > 0)
+            ShimLog("real_frame_floor: us=%lld from=%lld to=%lld", (long long)g_capUs, (long long)g_capFrom, (long long)g_capTo);
     }
 
     char fpsBuf[32] = {};
@@ -3235,6 +4325,7 @@ static void InitShim() {
     InitStateTelemetry();
     InitHarnessShots();
     InstallThreadSched();
+    InstallDrain();
     LoadInputScript();
 
     char lpBuf[16] = {};
@@ -3274,6 +4365,20 @@ static void InitShim() {
         ShimLog("retail_clock: enabled=%d phase=%lld world_frame=%lld offsets=%d harness_tick=0x%llX..0x%llX",
                 (int)g_retailClock, (long long)g_rcPhase, (long long)g_fileTimeWorldFrame, g_rcNumOffsets,
                 (unsigned long long)g_harnessTickLo, (unsigned long long)g_harnessTickHi);
+        char pwBuf[96] = {};
+        if (g_retailClock && GetEnvironmentVariableA("VIBQA_PREWORLD_SYNC", pwBuf, sizeof(pwBuf)) > 0) {
+            long long a = 0, b = 0, c = 0, e = 0;
+            if (sscanf_s(pwBuf, "%lld,%lld,%lld,%lld", &a, &b, &c, &e) == 4 && a > 2 && b > 2 && c >= 0) {
+                g_pwSync = true;
+                g_pwLoadG = a;
+                g_pwMenuLast = b;
+                g_pwClamps = c;
+                g_pwPostOff = e;
+            }
+            ShimLog("preworld_sync: enabled=%d vib_load_g=%lld retail_menu_last=%lld clamps=%lld post_off=%lld",
+                    (int)g_pwSync, (long long)g_pwLoadG, (long long)g_pwMenuLast, (long long)g_pwClamps,
+                    (long long)g_pwPostOff);
+        }
     }
 }
 

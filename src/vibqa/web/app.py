@@ -37,6 +37,7 @@ from vibqa.compare.orchestrator import (
     get_cached_or_compare_runs,
     read_cached_compare_report,
     refresh_report_classifications,
+    run_shim_dll_key,
     validate_weather_sync_match,
 )
 from vibqa.config import AppConfig
@@ -59,6 +60,8 @@ from vibqa.scenarios import load_scenario_index
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# H-127: how often the server cancels 'running' runs whose owner process is gone.
+ORPHAN_REAP_INTERVAL_S = 60.0
 VALID_JOB_KINDS = (
     "doctor",
     "retail_capture",
@@ -297,9 +300,26 @@ def create_app(cfg: AppConfig) -> FastAPI:
             except Exception:
                 continue
 
+    reaper_stop = threading.Event()
+    reaper_thread: threading.Thread | None = None
+
+    def _reap_orphans() -> None:
+        """H-127: cancel 'running' runs whose owner process died (cheap: one SELECT when none run)."""
+        try:
+            db.reap_orphaned_runs()
+        except Exception:
+            pass
+
+    def _reaper_worker() -> None:
+        while not reaper_stop.wait(ORPHAN_REAP_INTERVAL_S):
+            _reap_orphans()
+
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        nonlocal warmup_thread
+        nonlocal warmup_thread, reaper_thread
+        await run_in_threadpool(_reap_orphans)
+        reaper_thread = threading.Thread(target=_reaper_worker, name="vibqa-run-reaper", daemon=True)
+        reaper_thread.start()
         try:
             cmps = db.list_comparisons(limit=40)["comparisons"]
             # Warm latest-per-scenario pairs first, then remaining historical pairs
@@ -320,6 +340,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
             yield
         finally:
             warmup_stop.set()
+            reaper_stop.set()
             if warmup_thread is not None and warmup_thread.is_alive():
                 warmup_thread.join(timeout=1.5)
 
@@ -550,6 +571,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 include_failed=True,
                 retail_clock=None,
                 shim_dll_sha=None,
+                drain_workers=None,
             )
             run_a: dict[str, Any] | None = None
             if run_b is not None:
@@ -571,9 +593,9 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     gpu_profile=str(rb_sum.get("gpu_profile") or "default"),
                     include_failed=True,
                     retail_clock=bool(rb_sum.get("retail_clock", False)),
-                    shim_dll_sha=(
-                        str(rb_sum.get("shim_dll_sha256") or "") if rb_sum.get("shim_dll_custom") else ""
-                    ),
+                    shim_dll_sha=run_shim_dll_key(rb_sum),
+                    preworld_sync=str(rb_sum.get("h121_preworld_sync") or ""),
+                    drain_workers=bool(rb_sum.get("drain_workers", False)),
                 )
                 if run_a is None:
                     run_a = find_matching_vib_run(
@@ -592,6 +614,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                         include_failed=True,
                         retail_clock=None,
                         shim_dll_sha=None,
+                        drain_workers=None,
                     )
             if run_a is None:
                 run_a = find_matching_vib_run(
@@ -610,6 +633,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     include_failed=True,
                     retail_clock=None,
                     shim_dll_sha=None,
+                    drain_workers=None,
                 )
 
             run_a_id = int(run_a["id"]) if run_a is not None else None

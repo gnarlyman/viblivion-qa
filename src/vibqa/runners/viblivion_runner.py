@@ -48,6 +48,11 @@ from vibqa.crash_dumps import (
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
+from vibqa.runners.console_autoclose import (
+    AUTOCLOSE_CONSOLE_PREFIXES,
+    find_redundant_autoclose_tilde_indices,
+    is_autoclose_console_command,
+)
 from vibqa.sandbox import (
     create_junction,
     diff_host_snapshots,
@@ -509,79 +514,10 @@ def _find_console_block_indices(
     return console_indices, intervals
 
 
-_AUTOCLOSE_CONSOLE_PREFIXES = (
-    "coc ",
-    "centeroncell ",
-    "coe ",
-    "centeronexterior ",
-    "cow ",
-    "centeronworld ",
-    "player.moveto ",
-    "00000014.moveto ",
-)
-
-
-def _is_autoclose_console_command(cmd_arg: str) -> bool:
-    """Return True iff executing `cmd_arg` auto-closes MenuConsole in Oblivion."""
-    low = cmd_arg.strip().lower()
-    return any(low.startswith(prefix) for prefix in _AUTOCLOSE_CONSOLE_PREFIXES)
-
-
-def _find_redundant_autoclose_tilde_indices(
-    events: list[tuple[int, str, str]],
-) -> set[int]:
-    """Return indices of trailing 0x29 close events after auto-closing teleports.
-
-    `coc`/`coe`/`cow`/`player.moveto` close `MenuConsole` automatically when
-    executed. Retail scripts recorded with `LoadingMenu` active often include a
-    trailing `0x29` press ~25-45 frames later that Retail swallowed during load;
-    with `Oblivion64` finishing loads in 1-2 frames, replaying that trailing
-    `0x29` in `--shim` mode would accidentally re-open the Console.
-    """
-    n = len(events)
-    redundant: set[int] = set()
-    i = 0
-    while i < n:
-        _fr, op, arg = events[i]
-        if op == "key_down" and arg.lower() == "0x29":
-            after_open = i + 1
-            if (
-                after_open < n
-                and events[after_open][1] == "key_up"
-                and events[after_open][2].lower() == "0x29"
-            ):
-                after_open += 1
-            k = after_open
-            if k < n and events[k][1] == "text":
-                last_cmd = ""
-                while k < n:
-                    _k_fr, k_op, k_arg = events[k]
-                    if k_op == "text":
-                        last_cmd = k_arg
-                        k += 1
-                    elif k_op in ("key_down", "key_up") and k_arg.lower() == "0x1c":
-                        k += 1
-                    else:
-                        break
-                if k < n and events[k][1] == "key_down" and events[k][2].lower() == "0x29":
-                    after_close = k + 1
-                    if (
-                        after_close < n
-                        and events[after_close][1] == "key_up"
-                        and events[after_close][2].lower() == "0x29"
-                    ):
-                        after_close += 1
-                    if (
-                        (after_close >= n or events[after_close][1] != "text")
-                        and _is_autoclose_console_command(last_cmd)
-                    ):
-                        for idx in range(k, after_close):
-                            redundant.add(idx)
-                        k = after_close
-                i = k
-                continue
-        i += 1
-    return redundant
+# H-168: shared with the Retail input builder, so both engines drop the same close keys.
+_AUTOCLOSE_CONSOLE_PREFIXES = AUTOCLOSE_CONSOLE_PREFIXES
+_is_autoclose_console_command = is_autoclose_console_command
+_find_redundant_autoclose_tilde_indices = find_redundant_autoclose_tilde_indices
 
 
 def extract_shim_script_from_retail_script(
@@ -792,6 +728,18 @@ def _load_retail_reference_for_scenario(
             samples, save_frames, face_checks = _extract_retail_run_reference(cfg, full)
             if samples:
                 return samples, save_frames, face_checks
+            # H-144: never fall back silently to another golden (or none) when the named
+            # Retail run's state log is unreadable; the shim would skip its load pause.
+            logs = [
+                str(cfg.artifacts_root / a["rel_path"])
+                for a in full.get("artifacts", [])
+                if a.get("kind") == "state_log"
+            ]
+            raise FileNotFoundError(
+                f"Retail reference run #{retail_run_id} for {scenario_name} has no readable "
+                f"state log under artifacts_root {cfg.artifacts_root} "
+                f"(looked for: {', '.join(logs) or 'no state_log artifact'})"
+            )
 
     ok_runs = [
         r
@@ -976,6 +924,7 @@ def build_tier0_harness_overrides(
         if retail_world_start is not None:
             anchor = retail_world_start
 
+    main_menu_only = bool(scenario.get("main_menu_only"))
     exact_timing = retail_world_start is not None and unpaused_at is not None
     dt_step = frame_sec if exact_timing else (1.0 / 60.0)
 
@@ -1003,6 +952,10 @@ def build_tier0_harness_overrides(
             sec = fmt_t(max(prev_sec + min_gap, raw_sec))
             if is_shim and sec > raw_sec + frame_sec / 2:
                 retimed_shots.append((int(fr), round((sec - raw_sec) / frame_sec)))
+        elif main_menu_only:
+            raw_sec = max(0.0, _frame_to_sec(fr))
+            min_gap = frame_sec if is_shim else 0.05
+            sec = fmt_t(raw_sec if not shot_secs else max(prev_sec + min_gap, raw_sec))
         else:
             raw_sec = max(0.5, _frame_to_sec(fr))
             sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
@@ -1144,8 +1097,8 @@ def build_tier0_harness_overrides(
     quit_after = min(max(shot_secs[-1] + 1.5, quit_after), 600.0)
 
     overrides: list[tuple[str, str, str]] = [
-        ("General", "sHarnessLoadSave", "weye"),
-        ("General", "fHarnessLoadDelay", "1.5"),
+        ("General", "sHarnessLoadSave", "" if main_menu_only else "weye"),
+        ("General", "fHarnessLoadDelay", "0" if main_menu_only else "1.5"),
         ("General", "fHarnessQuitAfter", f"{quit_after:.6g}"),
         ("General", "iHarnessShotMethod", "1"),
         ("General", "bHarnessConsoleLog", "1"),
@@ -1308,6 +1261,14 @@ def _resolve_scenario_viblivion_ini_overrides(
     return []
 
 
+def _resolve_scenario_main_menu_only(cfg: AppConfig, scenario_name: str) -> bool:
+    """Return True if scenarios/index.json marks this scenario as main_menu_only."""
+    for entry in load_scenario_index(cfg.scenarios_dir):
+        if str(entry.get("name", "")) == scenario_name:
+            return bool(entry.get("main_menu_only"))
+    return False
+
+
 def is_default_build(build: dict[str, Any]) -> bool:
     """False for builds that must only be used when named explicitly (H-120).
 
@@ -1352,6 +1313,11 @@ _THREAD_SCHED_PROC_KEYS = ("thread_proc_bstask", "thread_proc_bsthread", "thread
 _THREAD_SCHED_REQUIRED = ("thread_proc_bstask",)
 # Default for `--thread-sched` (off until validated by repeated runs).
 DEFAULT_THREAD_SCHED = False
+# H-170 worker drain (`--drain-workers`, VIBQA_DRAIN=1): the shim waits once per frame, at HarnessTick,
+# until the worker threads (the same thread_proc_* start routines) are idle. It needs these symbols.
+_DRAIN_REQUIRED = ("thread_proc_bstask", "harness_tick", "harness_tick_size")
+# Default for `--drain-workers` (opt-in; off by default).
+DEFAULT_DRAIN_WORKERS = False
 # Symbols the shim's load-paused clock needs (mode + cell sampling and HarnessTick's range).
 _LOAD_PAUSE_SYMBOLS = ("pPlayer", "im", "harness_tick", "harness_tick_size")
 # Matches the Retail-side cap in build_shim_frame_lookup (min(next change, change + 120)).
@@ -1368,6 +1334,27 @@ DEFAULT_RETAIL_CLOCK = True
 
 
 RETAIL_CLOCK_PHASE_ENV = "VIBQA_RETAIL_CLOCK_PHASE"
+
+# H-121 prototype (opt-in, VIBQA_H121_PREWORLD=1 in the runner's environment): match Retail's pre-world
+# game-frame count and frame deltas, so quest timers (fQuestDelayTime) have Retail's phase at world entry.
+# Retail's fixed main-menu path (clicks at script frames 439 / 618 in every script, world at present 742):
+# game frames 3..638 step 16/17 ms, 639 and 640 are clamped load frames (0.166), then game frame G reads
+# tick RetailMs(G + 100). viblivion's harness load (fHarnessLoadDelay 1.5) runs in game frame 92 and its
+# events trail Retail's by 539 game frames, so the load moves to game frame 631 (629 frames after
+# "main menu up" at frame 2).
+H121_PREWORLD_ENV = "VIBQA_H121_PREWORLD"
+H121_PREWORLD_SHIFT_FRAMES = 539
+H121_LOAD_DELAY = "10.475"  # 628.5 / 60 s: HarnessTick fires on the 629th frame after "main menu up"
+H121_SHIM_SPEC = "631,638,2,100"
+
+
+def h121_preworld_sync_spec() -> str | None:
+    """H-121 prototype: the shim's VIBQA_PREWORLD_SYNC value when VIBQA_H121_PREWORLD=1, else None."""
+    if os.environ.get(H121_PREWORLD_ENV, "").strip() == "1":
+        ft = os.environ.get("VIBQA_H121_FT_OFFSET", "").strip()
+        # The shim reads only the first four numbers; the suffix keys run reuse on the FILETIME experiment.
+        return f"{H121_SHIM_SPEC},ft{int(ft)}" if ft else H121_SHIM_SPEC
+    return None
 
 
 def retail_clock_phase() -> int:
@@ -1398,9 +1385,12 @@ def shim_log_retail_clock_enabled(shim_log: Path) -> bool | None:
 
 
 def shim_dll_match_sha(cfg: AppConfig) -> str:
-    """Run-reuse key for the shim DLL: "" for the default DLL, else the custom DLL's sha256."""
-    ident = shim_dll_identity(cfg)
-    return str(ident["shim_dll_sha256"]) if ident["shim_dll_custom"] else ""
+    """Run-reuse key for the shim DLL: its sha256, for the default DLL too (H-152).
+
+    Keying the default DLL on "" let runs from different builds of `tools/vib_shim/out` be reused and
+    paired as if they were the same harness.
+    """
+    return str(shim_dll_identity(cfg)["shim_dll_sha256"])
 
 
 def retail_clock_offsets(
@@ -1556,8 +1546,61 @@ def resolve_thread_sched(
     return not missing, missing
 
 
+def resolve_drain_workers(
+    pdb_rvas: dict[str, int], *, drain_workers: bool, is_shim: bool
+) -> tuple[bool, list[str]]:
+    """Return (active, missing required symbols) for the shim's H-170 worker drain."""
+    if not (drain_workers and is_shim):
+        return False, []
+    missing = sorted(k for k in _DRAIN_REQUIRED if k not in pdb_rvas)
+    return not missing, missing
+
+
+def check_drain_workers_conflict(*, drain_workers: bool, thread_sched: bool) -> str | None:
+    """Error text when `--drain-workers` is combined with `--thread-sched` (the shim runs only one)."""
+    if drain_workers and thread_sched:
+        return (
+            "--drain-workers cannot be combined with --thread-sched "
+            "(H-170 / H-69 both control the worker threads)"
+        )
+    return None
+
+
+_DRAIN_INIT_RE = re.compile(r"drain: init enabled=(\d)")
+_DRAIN_WINDOW_RE = re.compile(
+    r"drain: f=-?\d+ presents=(\d+) avg_us=([\d.]+) max_us=(\d+) timeouts=(\d+) spins=(\d+) workers=(\d+)"
+)
+
+
+def shim_log_drain_stats(shim_log: Path) -> dict[str, Any] | None:
+    """What the shim's H-170 drain reported (None when no log or no `drain: init` line).
+
+    The shim logs one line per 1000 drained frames (that window's mean / max wait), so `avg_us` is the mean
+    over full windows; `timeouts` counts every `drain: timeout` line (each hit the safety timeout).
+    """
+    if not shim_log.is_file():
+        return None
+    try:
+        txt = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m_init = _DRAIN_INIT_RE.search(txt)
+    if m_init is None:
+        return None
+    windows = [tuple(float(x) for x in m.groups()) for m in _DRAIN_WINDOW_RE.finditer(txt)]
+    workers = re.findall(r"drain: (?:worker \d+ rva=|existing thread .* ADOPTED)", txt)
+    return {
+        "enabled": m_init.group(1) == "1",
+        "workers": len(workers),
+        "frames_in_windows": int(windows[-1][0]) if windows else 0,
+        "avg_us": round(sum(w[1] for w in windows) / len(windows), 1) if windows else None,
+        "max_us": int(max(w[2] for w in windows)) if windows else None,
+        "timeouts": txt.count("drain: timeout f="),
+    }
+
+
 def pdb_rvas_env_value(pdb_rvas: dict[str, int], *, include_thread_procs: bool) -> str:
-    """Compact JSON for VIBQA_PDB_RVAS; thread_proc_* keys only when the scheduler is active."""
+    """Compact JSON for VIBQA_PDB_RVAS; thread_proc_* keys only when the scheduler or the drain is active."""
     keep = {
         k: hex(v)
         for k, v in pdb_rvas.items()
@@ -1614,8 +1657,14 @@ def run_viblivion_scenario(
     load_pause: bool = DEFAULT_LOAD_PAUSE,
     thread_sched: bool = DEFAULT_THREAD_SCHED,
     retail_clock: bool = DEFAULT_RETAIL_CLOCK,
+    drain_workers: bool = DEFAULT_DRAIN_WORKERS,
 ) -> dict[str, Any]:
     """Run a confirmed scenario on 64-bit viblivion using Tier-0 or Tier-2 SDL2 shim hooks.
+
+    `drain_workers=True` (shim only, H-170) sets VIBQA_DRAIN=1 and passes the worker start routines
+    (`thread_proc_*` from the build's PDB): once per frame, at HarnessTick, the main thread waits until the
+    worker threads are idle, so the frame a background load lands on no longer depends on host load. It
+    needs a shim DLL with the H-170 drain and cannot be combined with `thread_sched`.
 
     `retail_clock=True` (shim only, H-109) sets VIBQA_RETAIL_CLOCK=1: the game's QPC / GetTickCount
     step in whole milliseconds with Retail's 16, 17, 17 pattern; HarnessTick keeps exact 1/60 s steps.
@@ -1648,6 +1697,11 @@ def run_viblivion_scenario(
             f"Unsupported gpu_profile {gpu_profile!r}; expected one of {VALID_GPU_PROFILES}"
         )
     is_shim = mode_norm == "shim"
+    drain_conflict = check_drain_workers_conflict(
+        drain_workers=bool(drain_workers and is_shim), thread_sched=bool(thread_sched and is_shim)
+    )
+    if drain_conflict:
+        raise ValueError(drain_conflict)
     shim_fps_i = int(shim_fps)
     if is_shim and (shim_fps_i < 1 or shim_fps_i > 1000):
         raise ValueError(f"shim_fps must be 1..1000, got {shim_fps!r}")
@@ -1658,6 +1712,7 @@ def run_viblivion_scenario(
         )
 
     user_overrides = normalize_ini_overrides(ini_overrides)
+    preworld_sync: str | None = None
     effective_parity_fps = 0 if is_shim else int(parity_fps)
     if effective_parity_fps < 0:
         raise ValueError(f"parity_fps must be >= 0, got {effective_parity_fps}")
@@ -1746,6 +1801,8 @@ def run_viblivion_scenario(
             config_path=cfg.scenarios_dir / "save_checkpoints.json",
         )
         scenario_eff: dict[str, Any] = dict(scenario)
+        if _resolve_scenario_main_menu_only(cfg, scenario_name):
+            scenario_eff["main_menu_only"] = True
         pin_events: list[dict[str, Any]] = []
         if weather_sync and script_txt is not None:
             ws = apply_weather_pin_shifts(
@@ -1787,6 +1844,15 @@ def run_viblivion_scenario(
                 f"not resolved next to {exe_src}",
                 flush=True,
             )
+        use_drain, drain_missing = resolve_drain_workers(
+            pdb_rvas, drain_workers=drain_workers, is_shim=is_shim
+        )
+        if drain_missing:
+            print(
+                f"[drain_workers] inactive for {scenario_name}: PDB symbols {drain_missing} "
+                f"not resolved next to {exe_src}",
+                flush=True,
+            )
         use_retail_clock = bool(
             is_shim and retail_clock and all(k in pdb_rvas for k in _RETAIL_CLOCK_SYMBOLS)
         )
@@ -1824,6 +1890,16 @@ def run_viblivion_scenario(
         scenario_ini_overrides = _resolve_scenario_viblivion_ini_overrides(cfg, scenario_name)
         if scenario_ini_overrides or user_overrides:
             overrides = [*overrides, *scenario_ini_overrides, *user_overrides]
+        main_menu_only = bool(scenario_eff.get("main_menu_only"))
+        preworld_sync = (
+            h121_preworld_sync_spec()
+            if (is_shim and retail_clock and not main_menu_only)
+            else None
+        )
+        if preworld_sync:
+            # H-121 prototype: start the harness load PREWORLD_SHIFT_FRAMES frames later (game frame 631
+            # instead of 92), so this run reaches the world on Retail's game frame.
+            overrides = [*overrides, ("General", "fHarnessLoadDelay", H121_LOAD_DELAY)]
         write_instance_ini(
             cfg.sandbox_config_dir,
             sandbox_dir,
@@ -1847,8 +1923,12 @@ def run_viblivion_scenario(
             "VIBQA_STATE_LOG",
             "VIBQA_PDB_RVAS",
             "VIBQA_THREAD_",
+            # H-170: VIBQA_DRAIN / _PROCS / _TIMEOUT_MS belong to --drain-workers (a stale _PROCS would
+            # override this build's PDB RVAs). VIBQA_REAL_FRAME_* (debug knob) passes through; see summary.
+            "VIBQA_DRAIN",
             "VIBQA_HARNESS_SHOTS",
             "VIBQA_RETAIL_CLOCK",
+            "VIBQA_PREWORLD_SYNC",
             "TES4_GUARD_HEAP",
             "TES4_ALLOW_MULTI",
         )
@@ -1897,9 +1977,14 @@ def run_viblivion_scenario(
                 retail_world_frame = int(scenario_eff.get("world_anchor_frame") or 750)
             env["VIBQA_SHIM_ENABLED"] = "1"
             env["VIBQA_SHIM_FPS"] = str(shim_fps_i)
-            env["VIBQA_ANCHOR_MODE"] = "world"
+            env["VIBQA_ANCHOR_MODE"] = "boot" if main_menu_only else "world"
             env["VIBQA_FILETIME_WORLD_FRAME"] = str(int(retail_world_frame))
-            env["VIBQA_FILETIME_FRAME_OFFSET"] = str(max(0, int(retail_world_frame) - 113))
+            ft_shift = H121_PREWORLD_SHIFT_FRAMES if preworld_sync else 0
+            env["VIBQA_FILETIME_FRAME_OFFSET"] = str(max(0, int(retail_world_frame) - 113 - ft_shift))
+            ft_override = os.environ.get("VIBQA_H121_FT_OFFSET", "").strip()
+            if preworld_sync and ft_override:
+                # H-121 experiment: pre-world FILETIME offset (sets the srand(time(0)) seed at game frame 1).
+                env["VIBQA_FILETIME_FRAME_OFFSET"] = str(int(ft_override))
             env["VIBQA_INPUT_SCRIPT"] = str(shim_script_path)
             env["VIBQA_EXIT_FRAME"] = str(safety_exit_frames)
             env["VIBQA_SHIM_LOG"] = str(sandbox_dir / "shim.log")
@@ -1908,16 +1993,20 @@ def run_viblivion_scenario(
                 env["VIBQA_LOAD_PAUSE_CAP"] = str(LOAD_PAUSE_CAP_FRAMES)
             if use_thread_sched:
                 env["VIBQA_THREAD_MODE"] = "sched"
+            if use_drain:
+                env["VIBQA_DRAIN"] = "1"
             if use_retail_clock:
                 env["VIBQA_RETAIL_CLOCK"] = "1"
                 if retail_clock_phase():
                     env[RETAIL_CLOCK_PHASE_ENV] = str(retail_clock_phase())
+                if preworld_sync:
+                    env["VIBQA_PREWORLD_SYNC"] = preworld_sync
             full_shots = str(shots_encoding.get("shim_full_list") or "")
             if pdb_rvas:
                 # H-87: the sHarnessShots RVA goes to the shim only with a full list to apply.
                 env_rvas = {k: v for k, v in pdb_rvas.items() if full_shots or k != "harness_shots"}
                 env["VIBQA_PDB_RVAS"] = pdb_rvas_env_value(
-                    env_rvas, include_thread_procs=use_thread_sched
+                    env_rvas, include_thread_procs=use_thread_sched or use_drain
                 )
                 env["VIBQA_STATE_LOG"] = str(sandbox_dir / "shim_state.jsonl")
             if full_shots:
@@ -2115,8 +2204,9 @@ def run_viblivion_scenario(
             )
 
         reached_world = ("in world" in harness_txt) or (world_entered is not None)
+        reached_main_menu = "main menu up" in harness_txt
         clean_quit = "quit" in harness_txt
-        premise_ok = reached_world and len(captured_pairs) > 0
+        premise_ok = (reached_main_menu if main_menu_only else reached_world) and len(captured_pairs) > 0
 
         if cancelled:
             status = "cancelled"
@@ -2199,10 +2289,24 @@ def run_viblivion_scenario(
             "thread_sched_free_run": (
                 shim_log_thread_sched_free_run(sandbox_dir / "shim.log") if use_thread_sched else None
             ),
+            # H-170: requested worker drain (run-config identity) and whether it ran; `drain_workers_shim`
+            # is what the shim reported (None: no `drain: init` line, e.g. a DLL without the drain).
+            "drain_workers": bool(drain_workers and is_shim),
+            "drain_workers_active": use_drain,
+            "drain_workers_missing_symbols": drain_missing,
+            "drain_workers_shim": (
+                shim_log_drain_stats(sandbox_dir / "shim.log") if use_drain else None
+            ),
+            # H-170 debug knob from the caller's environment (a real frame-time floor); {} when unset.
+            "debug_real_frame_env": (
+                {k: v for k, v in env.items() if k.upper().startswith("VIBQA_REAL_FRAME_")} if is_shim else {}
+            ),
             # H-109: requested Retail ms game clock (run-config identity) and whether it ran.
             "retail_clock": bool(retail_clock and is_shim),
             "retail_clock_active": use_retail_clock,
             "retail_clock_phase": retail_clock_phase() if use_retail_clock else 0,
+            # H-121 prototype: pre-world sync spec passed to the shim (None when off).
+            "h121_preworld_sync": preworld_sync if use_retail_clock else None,
             # What the shim reported (None: no `retail_clock:` line, e.g. a DLL without H-109).
             "retail_clock_shim_enabled": (
                 shim_log_retail_clock_enabled(sandbox_dir / "shim.log") if use_retail_clock else None
@@ -2219,6 +2323,9 @@ def run_viblivion_scenario(
             "stopped_early": stopped_early,
             "crash_dump": crash_dump,
         }
+        from vibqa.console_errors import console_error_fields  # H-136: failed console references
+
+        summary.update(console_error_fields(art_out_dir))
         (art_out_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
         db.finish_run(

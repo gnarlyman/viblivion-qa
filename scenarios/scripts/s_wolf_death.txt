@@ -1,4 +1,4 @@
-# Wolf death: god mode, actor AI frozen globally (tai, typed before any prid: with a selected ref tai toggles only that ref), a wolf is spawned (player.placeatme 0006E912 1 90 0 -> FF0008FD) and pinned with prid / SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a free wolf's attacks and knockdowns follow RNG draw order, G-37 / G-43 / G-61), the console is closed, the player (first person, fists) looks down (mouse_move 0 110, so the wolf is in view) and faces the wolf and punches it five times, the wolf's Health is probed (prid FF0008FD, GetAV Health), then the console command killall kills it (death animation / ragdoll / corpse); shots before, during, after. Trade-off: the wolf does not fight back.
+# Wolf death: god mode, actor AI frozen globally (tai, typed before any prid: with a selected ref tai toggles only that ref), a wolf is spawned (player.placeatme 0006E912 1 90 0 -> FF0008FD) and pinned with prid / SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a free wolf's attacks and knockdowns follow RNG draw order, G-37 / G-43 / G-61), the console is closed, the player (first person, fists) looks down (mouse_move 0 110, so the wolf is in view) and faces the wolf and punches it five times, 65 frames apart with each punch shot 55 frames after its click so the fists are back at guard (each punch's animation variant is a Random() % 3 roll whose draw order differs between engines, and a click 45 frames after the previous one chains into the next attack, G-63), the wolf's Health is probed (prid FF0008FD, GetAV Health), then the console command killall kills it (death animation / ragdoll / corpse); shots before, during, after. Trade-off: the wolf does not fight back.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -45,25 +45,25 @@
 1364 face FF0008FD
 1404 mouse_button 0 down
 1408 mouse_button 0 up
-1449 mouse_button 0 down
-1453 mouse_button 0 up
-1494 mouse_button 0 down
-1498 mouse_button 0 up
-1539 mouse_button 0 down
-1543 mouse_button 0 up
-1584 mouse_button 0 down
-1588 mouse_button 0 up
-1649 key_down 0x29
-1653 key_up 0x29
-1675 text prid FF0008FD
-1717 key_down 0x1C
-1720 key_up 0x1C
-1730 text GetAV Health
-1770 key_down 0x1C
-1773 key_up 0x1C
-1783 text killall
-1824 key_down 0x1C
-1827 key_up 0x1C
-1884 key_down 0x29
-1888 key_up 0x29
-1914 mouse_move 0 250
+1469 mouse_button 0 down
+1473 mouse_button 0 up
+1534 mouse_button 0 down
+1538 mouse_button 0 up
+1599 mouse_button 0 down
+1603 mouse_button 0 up
+1664 mouse_button 0 down
+1668 mouse_button 0 up
+1729 key_down 0x29
+1733 key_up 0x29
+1755 text prid FF0008FD
+1797 key_down 0x1C
+1800 key_up 0x1C
+1810 text GetAV Health
+1850 key_down 0x1C
+1853 key_up 0x1C
+1863 text killall
+1904 key_down 0x1C
+1907 key_up 0x1C
+1964 key_down 0x29
+1968 key_up 0x29
+1994 mouse_move 0 250

@@ -18,6 +18,8 @@ import {
   isAttention,
   launchAbTest,
   openCommentModal,
+  cmpRefErrorBadge,
+  refErrorBadge,
   parseHash,
   pctColorVar,
   pctSpan,
@@ -1713,7 +1715,8 @@ function runsTableHtml(runs) {
           <td class="small">${[
             sm.render_devtype ? tag(sm.render_devtype) : "",
             sm.ini_overrides && Object.keys(sm.ini_overrides).length ? tag("INI", { title: JSON.stringify(sm.ini_overrides) }) : "",
-            r.stuck_warning ? `<span class="text-danger" title="${esc(r.stuck_warning)}">stuck</span>` : "",
+            r.stuck_warning ? `<span class="text-danger" title="${esc(r.stuck_warning)}">${sm.orphaned ? "orphaned" : "stuck"}</span>` : "",
+            refErrorBadge(sm),
           ].join(" ")}</td>
           <td>${cmpCell}</td>
           <td class="row-actions">${
@@ -2090,6 +2093,7 @@ function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
           ${activeItem.subsystem ? tag(activeItem.subsystem) : ""}
           ${profileTags(cmp?.candidate_run?.summary ? { ...activeItem, viblivion_run: { ...activeItem.viblivion_run, ...cmp.candidate_run.summary } } : activeItem)}
           ${activeItem.retail_oracle_stale ? tag("Stale Retail", { tone: "warning", title: "Retail golden predates current oracle settings" }) : ""}
+          ${cmpRefErrorBadge(activeItem)}
         </div>
         <div class="cmp-headline-box">
           ${pctSpan(topHeadline, { cls: "cmp-headline-num" })}

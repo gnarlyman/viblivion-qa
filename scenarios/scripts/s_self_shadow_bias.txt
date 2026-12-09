@@ -1,0 +1,85 @@
+# s_self_shadow_bias: Test standing distances (550u, 280u) and dialogue activation distances (145u, 70u) on brightly front-lit Chorrol Guard 000C536B at Clear 10 AM sun. player.moveto closes the console by itself (no close toggle after it); each dialogue is left with the Goodbye button.
+# shot: standing_550u @1660
+# shot: standing_280u @1960
+# shot: dlg_reach_145u @2340
+# shot: dlg_close_70u @2840
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+836 text tgm
+860 key_down 0x1C
+864 key_up 0x1C
+876 text player.moveto 000C536B 0 200 0
+956 key_down 0x1C
+960 key_up 0x1C
+1120 key_down 0x29
+1124 key_up 0x29
+1148 text fw 00038EEE 1
+1190 key_down 0x1C
+1194 key_up 0x1C
+1206 text set gamehour to 10
+1256 key_down 0x1C
+1260 key_up 0x1C
+1272 text prid 000C536B
+1314 key_down 0x1C
+1318 key_up 0x1C
+1330 text SetRestrained 1
+1372 key_down 0x1C
+1376 key_up 0x1C
+1388 text SetPos Y 92750
+1432 key_down 0x1C
+1436 key_up 0x1C
+1448 text SetAngle Z 135
+1490 key_down 0x1C
+1494 key_up 0x1C
+1506 text player.moveto 000C536B 390 -390 0
+1588 key_down 0x1C
+1592 key_up 0x1C
+1635 face 000C536B
+1690 key_down 0x29
+1694 key_up 0x29
+1718 text player.moveto 000C536B 200 -200 0
+1800 key_down 0x1C
+1804 key_up 0x1C
+1910 face 000C536B
+1990 key_down 0x29
+1994 key_up 0x29
+2018 text player.moveto 000C536B 102 -102 0
+2100 key_down 0x1C
+2104 key_up 0x1C
+2210 face 000C536B
+2240 key_down 0x39
+2244 key_up 0x39
+2380 mouse_move -400 400
+2383 mouse_move -400 400
+2386 mouse_move -400 400
+2389 mouse_move 106 -33
+2399 mouse_button 0 down
+2403 mouse_button 0 up
+2490 key_down 0x29
+2494 key_up 0x29
+2518 text player.moveto 000C536B 50 -50 0
+2600 key_down 0x1C
+2604 key_up 0x1C
+2710 face 000C536B
+2740 key_down 0x39
+2744 key_up 0x39
+2880 mouse_move -400 400
+2883 mouse_move -400 400
+2886 mouse_move -400 400
+2889 mouse_move 106 -33
+2899 mouse_button 0 down
+2903 mouse_button 0 up

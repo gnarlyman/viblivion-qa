@@ -34,11 +34,13 @@ from vibqa.compare.subsystem_diff import (
 )
 from vibqa.config import AppConfig
 from vibqa.db import Database
+from vibqa.scenarios import load_scenario_index
 
 # 6: state compare skips cell-edge pairs (CELL_EDGE_KEYS, H-31).
 # 7: a save only Retail is missing is listed but not scored (H-36).
 # 8: HUD pixel gate checks only opaque HUD template pixels (H-77).
-COMPARE_REPORT_CACHE_VERSION = 8
+# 9: no state track when neither run reached the world (main-menu-only scenarios, H-153).
+COMPARE_REPORT_CACHE_VERSION = 9
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -101,6 +103,18 @@ def _load_run_state(
             frame_sec=harness_frame_sec,
         )
     return []
+
+
+def _main_menu_only_without_world(
+    cfg: AppConfig, scenario_name: str, base: dict[str, Any], cand: dict[str, Any]
+) -> bool:
+    """True for a `main_menu_only` scenario (index.json) when neither run entered the world (H-153)."""
+    if any(r.get("world_entered_frame") is not None for r in (base, cand)):
+        return False
+    entry = next(
+        (e for e in load_scenario_index(cfg.scenarios_dir) if e.get("name") == scenario_name), None
+    )
+    return bool(entry and entry.get("main_menu_only"))
 
 
 def _file_sig(path: Path) -> tuple[int, int] | None:
@@ -585,7 +599,21 @@ def compare_runs(
 
     ref_state = _load_run_state(cfg, base, harness_frame_sec=harness_frame_sec)
     cand_state = _load_run_state(cfg, cand, harness_frame_sec=harness_frame_sec)
-    state_cmp = compare_state_tracks(ref_state, cand_state, align_unpaused=is_unpaused_60hz)
+    if _main_menu_only_without_world(cfg, scenario_name, base, cand):
+        # H-153: a main-menu-only scenario has no player to track. Its only state rows are the
+        # boot frames before the main menu, where the engines set the player's default position and
+        # main-loop mode a few frames apart, which scored every such scenario 50% plus a hard gate.
+        state_cmp = {
+            "comparable": False,
+            "reason": "neither_run_reached_world",
+            "ref_count": len(ref_state),
+            "cand_count": len(cand_state),
+            "metrics": {},
+            "matched_samples": [],
+            "findings": [],
+        }
+    else:
+        state_cmp = compare_state_tracks(ref_state, cand_state, align_unpaused=is_unpaused_60hz)
     state_track_pct: float | None = None
     state_discrete_failures = 0
 
@@ -1306,6 +1334,11 @@ def get_build_by_id(db: Database, build_id: int) -> dict[str, Any] | None:
     }
 
 
+def run_shim_dll_key(summary: dict[str, Any]) -> str:
+    """H-152: the shim DLL sha a run recorded (default or custom DLL); "" for runs before H-109."""
+    return str(summary.get("shim_dll_sha256") or "").lower()
+
+
 def shim_variant_matches(
     summary: dict[str, Any],
     *,
@@ -1313,11 +1346,17 @@ def shim_variant_matches(
     retail_clock: bool | None = False,
     shim_dll_sha: str | None = "",
     retail_clock_phase: int | None = 0,
+    preworld_sync: str | None = "",
+    drain_workers: bool | None = False,
 ) -> bool:
     """H-109: does a viblivion run's shim DLL and game clock match the requested ones?
 
-    `shim_dll_sha` is "" for the default DLL (`tools/vib_shim/out`), else the sha256 of the custom DLL
-    (`VIBQA_SHIM_DLL`); runs without the fields used the default DLL and the exact 1/60 s clock.
+    `shim_dll_sha` is the sha256 of the DLL (default or `VIBQA_SHIM_DLL`; H-152), or "" to match only
+    runs from before H-109, which recorded no sha and used the default DLL and the exact 1/60 s clock.
+    `preworld_sync` is the H-121 shim spec (`h121_preworld_sync` in the run summary), "" when off: the
+    same DLL runs with or without it, so the DLL sha alone does not tell the two apart.
+    `drain_workers` is the H-170 worker drain (`drain_workers` in the run summary; absent = off), for the
+    same reason: drained and undrained runs are never reused or paired for each other.
     `None` ignores the setting.
     """
     eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
@@ -1329,9 +1368,14 @@ def shim_variant_matches(
         if int(summary.get("retail_clock_phase") or 0) != int(retail_clock_phase):
             return False
     if shim_dll_sha is not None:
-        run_sha = str(summary.get("shim_dll_sha256") or "") if summary.get("shim_dll_custom") else ""
+        run_sha = run_shim_dll_key(summary)
         if run_sha.lower() != str(shim_dll_sha).lower():
             return False
+    if preworld_sync is not None:
+        if str(summary.get("h121_preworld_sync") or "") != str(preworld_sync or ""):
+            return False
+    if drain_workers is not None and bool(summary.get("drain_workers", False)) != bool(drain_workers):
+        return False
     return True
 
 
@@ -1350,9 +1394,16 @@ def _vib_run_matches_config(
     thread_sched: bool | None = None,
     retail_clock: bool | None = False,
     shim_dll_sha: str | None = "",
+    preworld_sync: str | None = "",
+    drain_workers: bool | None = False,
 ) -> bool:
     if not shim_variant_matches(
-        summary, harness_mode=harness_mode, retail_clock=retail_clock, shim_dll_sha=shim_dll_sha
+        summary,
+        harness_mode=harness_mode,
+        retail_clock=retail_clock,
+        shim_dll_sha=shim_dll_sha,
+        preworld_sync=preworld_sync,
+        drain_workers=drain_workers,
     ):
         return False
     if harness_mode is not None:
@@ -1407,6 +1458,8 @@ def find_matching_vib_run(
     thread_sched: bool | None = None,
     retail_clock: bool | None = False,
     shim_dll_sha: str | None = "",
+    preworld_sync: str | None = "",
+    drain_workers: bool | None = False,
 ) -> dict[str, Any] | None:
     """Find newest matching viblivion run for (build_id, scenario_name, config), preferring ok runs."""
     with db.connect() as conn:
@@ -1439,6 +1492,8 @@ def find_matching_vib_run(
             thread_sched=thread_sched,
             retail_clock=retail_clock,
             shim_dll_sha=shim_dll_sha,
+            preworld_sync=preworld_sync,
+            drain_workers=drain_workers,
         ):
             continue
         if status == "ok":

@@ -1,7 +1,9 @@
 {
   "default_end_save": true,
   "disable_end_save_scenarios": [
-    "s_alt_f4_quit_flash"
+    "s_alt_f4_quit_flash",
+    "s_main_menu_movie_reset_flash",
+    "s_startup_main_menu"
   ],
   "scenarios": {
     "s_look_around": [

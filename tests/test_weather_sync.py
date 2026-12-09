@@ -215,7 +215,10 @@ def test_capture_fingerprint_marks_only_scenarios_the_pin_rule_changes(tmp_path)
     cfg = SimpleNamespace(
         scenarios_dir=DEFAULT_REPO_ROOT / "scenarios", standins_dir=tmp_path, retail_frame_ms=16
     )
-    assert capture_inputs_fingerprint(cfg, "s_lockpick_sneak").get("weather_pin_rule") == WEATHER_PIN_RULE
+    # H-126: only H-57 changes s_lockpick_sneak, so it keeps rule 2 and its goldens stay valid.
+    assert capture_inputs_fingerprint(cfg, "s_lockpick_sneak").get("weather_pin_rule") == 2
+    fp = capture_inputs_fingerprint(cfg, "s_broadphase_transition_crash")
+    assert fp.get("weather_pin_rule") == 3 < WEATHER_PIN_RULE  # H-142 (rule 4) leaves it as is
     assert "weather_pin_rule" not in capture_inputs_fingerprint(cfg, "s_walk")
 
 
@@ -276,7 +279,7 @@ def test_scenarios_index_checkpoints_quest_stages_fix_and_draft_scenarios() -> N
         expected_sha = hashlib.sha256(raw).hexdigest()
         assert entry["source_sha256"] == expected_sha, f"SHA mismatch for {name}"
         cps = resolve_save_checkpoints(entry, checkpoints_cfg=cp_cfg)
-        if name != "s_alt_f4_quit_flash":
+        if name not in cp_cfg["disable_end_save_scenarios"]:
             assert any(cp["name"] == "qa_end" for cp in cps), f"Missing qa_end for {name}"
 
     # Verify H-12 s_quest_stages fix keeps confirmed status & adds post-3181 Continue modal dismissal
@@ -524,3 +527,184 @@ def test_bare_moveto_on_a_selected_ref_is_not_a_player_teleport() -> None:
     # No `prid` at all: a bare moveto moves the player (legacy behaviour kept).
     assert _is_player_teleport([(10, 0, "text", "moveto 0002B5C7")], 0)
     assert not _is_player_teleport(ev, 0)
+
+
+def _h126_script(fw_text_frame: int) -> str:
+    """moveto Enter at 1060 (console auto-closes), then the script's own console block with `fw`."""
+    open_fr = fw_text_frame - 27
+    return (
+        "1000 key_down 0x29\n"
+        "1004 key_up 0x29\n"
+        "1018 text player.moveto 0004E28E -120 0 0\n"
+        "1060 key_down 0x1C\n"
+        "1064 key_up 0x1C\n"
+        f"{open_fr} key_down 0x29\n"
+        f"{open_fr + 4} key_up 0x29\n"
+        f"{fw_text_frame} text fw 00038EEE 1\n"
+        f"{fw_text_frame + 38} key_down 0x1C\n"
+        f"{fw_text_frame + 41} key_up 0x1C\n"
+        f"{fw_text_frame + 53} key_down 0x29\n"
+        f"{fw_text_frame + 57} key_up 0x29\n"
+    )
+
+
+def test_script_fw_after_a_post_teleport_shot_is_not_the_teleports_pin() -> None:
+    """H-126 (a): moveto, a shot at +350, then the script's `fw` at +383: the shot saw the re-roll."""
+    from vibqa.weather_sync import WEATHER_PIN_RULE, weather_pin_rule_for_script
+
+    shot = 1064 + 350
+    script = _h126_script(1064 + 383)
+    out = apply_weather_pin_shifts(
+        script, scenario_name="s_custom_h126", shot_frames=[shot], exit_frame=2000
+    )
+    tp = [p for p in out["pin_events"] if p["kind"] == "teleport"]
+    assert len(tp) == 1
+    assert tp[0]["start_frame"] <= shot
+    assert out["shot_frames"][0] >= tp[0]["ready_frame"]
+    # The script's own console block and `fw` follow the injected pin, still in order.
+    events = [ln.split(None, 2) for ln in out["script_text"].splitlines() if ln and ln[0].isdigit()]
+    frames = [int(e[0]) for e in events]
+    assert frames == sorted(frames)
+    script_fw = [int(e[0]) for e in events if len(e) > 2 and e[2] == "fw 00038EEE 1"][-1]
+    assert script_fw > tp[0]["ready_frame"]
+
+    # Rule 2 counted the late `fw` as the pin, so the shot compared a random weather.
+    old = _inject_weather_pins_core(
+        script, scenario_name="s_custom_h126", shot_frames=[shot], shot_aware_pins=False
+    )
+    assert not [p for p in old[1] if p["kind"] == "teleport"]
+    assert old[3] == [shot]
+    assert weather_pin_rule_for_script(script, "s_custom_h126", [shot]) == 3 < WEATHER_PIN_RULE
+
+
+def test_script_fw_before_the_post_teleport_shot_still_pins_the_teleport() -> None:
+    """H-126 (b): the script's `fw` takes effect before the shot, so nothing is injected or shifted."""
+    from vibqa.weather_sync import weather_pin_rule_for_script
+
+    shot = 1064 + 350
+    script = _h126_script(1064 + 200)
+    out = apply_weather_pin_shifts(
+        script, scenario_name="s_custom_h126", shot_frames=[shot], exit_frame=2000
+    )
+    assert not [p for p in out["pin_events"] if p["kind"] == "teleport"]
+    assert out["shot_frames"] == [shot]
+    assert weather_pin_rule_for_script(script, "s_custom_h126", [shot]) is None
+
+
+def test_pin_moved_ahead_of_an_early_shot_waits_out_the_teleport_load() -> None:
+    """H-126: a shot 15 frames after a teleport (s_belgarr_drift_probe) can't pull its pin into the load."""
+    from vibqa.weather_sync import _POST_MOVETO_PIN_GAP_FRAMES, _RETAIL_LOAD_GAP_THRESHOLD
+
+    shot = 1064 + 15
+    out = apply_weather_pin_shifts(
+        _h126_script(1064 + 383), scenario_name="s_custom_h126", shot_frames=[shot], exit_frame=2000
+    )
+    tp = next(p for p in out["pin_events"] if p["kind"] == "teleport")
+    assert tp["start_frame"] == 1064 + _POST_MOVETO_PIN_GAP_FRAMES
+    assert out["shot_frames"][0] >= tp["ready_frame"]
+    assert out["shifts"][-1][0] == shot  # the shift starts at the shot, so it moves too
+
+    coc = _h126_script(1064 + 383).replace("player.moveto 0004E28E -120 0 0", "coc WeyeExterior")
+    pins = apply_weather_pin_shifts(coc, scenario_name="s_custom_h126", shot_frames=[shot])["pin_events"]
+    tp = next(p for p in pins if p["kind"] == "teleport")
+    assert tp["start_frame"] == 1064 + _RETAIL_LOAD_GAP_THRESHOLD
+
+
+def _h142_coc_script(tail: str = "") -> str:
+    """s_gre_g51_coc_probe's shape: the script ends on a `coc` (Enter at 930); shots follow the load."""
+    return (
+        "770 key_down 0x13\n"
+        "774 key_up 0x13\n"
+        "795 key_down 0x29\n"
+        "799 key_up 0x29\n"
+        "820 text coc ICMarketDistrict01\n"
+        "930 key_down 0x1C\n"
+        "934 key_up 0x1C\n"
+        f"{tail}"
+    )
+
+
+def test_pin_after_a_coc_that_ends_the_script_waits_out_the_retail_load() -> None:
+    """H-142: with no event after the `coc`, the pin went in 15 frames after it, inside the load.
+
+    R#5007 (s_gre_g51_coc_probe): the boot pin shifts the `coc` Enter to 1103; Retail's first
+    gameplay frame after the load is 1213, and the old pin ran 1122-1207. Retail dropped it; the
+    shim replayed it after the load into gameplay, so `fw 00038EEE 1` walked and jumped the player.
+    """
+    from vibqa.weather_sync import (
+        _POST_CELL_LOAD_PIN_FLOOR_FRAMES,
+        WEATHER_PIN_RULE,
+        weather_pin_rule_for_script,
+    )
+
+    shots = [1150, 1153, 1300]
+    script = _h142_coc_script()
+    out = apply_weather_pin_shifts(script, scenario_name="s_custom_h142", shot_frames=shots, exit_frame=1360)
+    events = [ln.split(None, 2) for ln in out["script_text"].splitlines() if ln and ln[0].isdigit()]
+    coc_idx = next(i for i, e in enumerate(events) if len(e) > 2 and e[2].startswith("coc "))
+    enter = _h142_enter_frame(out["script_text"])
+    assert enter == 1103
+    tp = next(p for p in out["pin_events"] if p["kind"] == "teleport")
+    retail_load_end = 1213  # R#5007 state.log: mode 1 again at 1213
+    assert tp["start_frame"] >= enter + _POST_CELL_LOAD_PIN_FLOOR_FRAMES > retail_load_end
+    # The pin's backquote opens the console only after the load.
+    assert all(int(e[0]) >= retail_load_end for e in events[coc_idx + 3 :])
+    # The shots move past the pin's ready frame, in order.
+    assert out["shot_frames"][0] >= tp["ready_frame"]
+    assert out["shot_frames"] == sorted(out["shot_frames"])
+
+    old = _inject_weather_pins_core(
+        script, scenario_name="s_custom_h142", shot_frames=shots, load_safe_pins=False
+    )
+    old_tp = next(p for p in old[1] if p["kind"] == "teleport")
+    assert (old_tp["start_frame"], old_tp["end_frame"]) == (1122, 1207)  # V#5027's manifest
+    assert enter < old_tp["start_frame"] < retail_load_end
+    assert weather_pin_rule_for_script(script, "s_custom_h142", shots) == WEATHER_PIN_RULE == 4
+
+
+def _h142_enter_frame(script_text: str) -> int:
+    events = [ln.split(None, 2) for ln in script_text.splitlines() if ln and ln[0].isdigit()]
+    coc_idx = next(i for i, e in enumerate(events) if len(e) > 2 and e[2].startswith("coc "))
+    return next(int(e[0]) for e in events[coc_idx:] if e[1:] == ["key_down", "0x1C"])
+
+
+def test_pin_after_a_coc_never_starts_inside_the_load_even_at_the_scripts_next_event() -> None:
+    """H-142: the script's next event (H-57) or an early shot (H-126) can't pull the pin into the load."""
+    from vibqa.weather_sync import _POST_CELL_LOAD_PIN_FLOOR_FRAMES
+
+    # The script's next input comes 40 frames after the Enter, during the load.
+    script = _h142_coc_script("970 key_down 0x11\n1100 key_up 0x11\n")
+    out = _inject_weather_pins_core(script, scenario_name="s_custom_h142")
+    enter = _h142_enter_frame(out[0])
+    tp = next(p for p in out[1] if p["kind"] == "teleport")
+    assert tp["start_frame"] == enter + _POST_CELL_LOAD_PIN_FLOOR_FRAMES
+    old = _inject_weather_pins_core(script, scenario_name="s_custom_h142", load_safe_pins=False)
+    assert next(p for p in old[1] if p["kind"] == "teleport")["start_frame"] == enter + 40
+
+    # A shot 20 frames after the Enter: H-126 already kept the pin 180 frames after the block.
+    shot_out = apply_weather_pin_shifts(_h142_coc_script(), scenario_name="s_custom_h142", shot_frames=[950])
+    enter = _h142_enter_frame(shot_out["script_text"])
+    tp = next(p for p in shot_out["pin_events"] if p["kind"] == "teleport")
+    assert tp["start_frame"] == enter + 4 + 180
+    assert shot_out["shot_frames"][0] >= tp["ready_frame"]
+
+
+def test_load_safe_pins_change_no_confirmed_scenario() -> None:
+    """H-142 changes no confirmed scenario's injected inputs, so their goldens stay valid."""
+    from vibqa.weather_sync import WEATHER_PIN_RULE, weather_pin_rule_for_script
+
+    index = load_scenario_index(DEFAULT_REPO_ROOT / "scenarios")
+    scripts_dir = DEFAULT_REPO_ROOT / "scenarios" / "scripts"
+    checked = 0
+    for sc in index:
+        if sc.get("status") != "confirmed" or not (scripts_dir / f"{sc['name']}.txt").is_file():
+            continue
+        text = (scripts_dir / f"{sc['name']}.txt").read_text(encoding="utf-8")
+        shots = sc.get("shot_frames") or []
+        kw = {"scenario_name": sc["name"], "shot_frames": shots}
+        new = _inject_weather_pins_core(text, **kw)
+        old = _inject_weather_pins_core(text, load_safe_pins=False, **kw)
+        assert (new[0], new[3]) == (old[0], old[3]), sc["name"]
+        assert weather_pin_rule_for_script(text, sc["name"], shots) != WEATHER_PIN_RULE, sc["name"]
+        checked += 1
+    assert checked >= 60

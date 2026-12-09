@@ -1,16 +1,16 @@
-# Moveto offset placement Z probe (G-54, G-35): first person (R), tgm in Weye; enable + SetRestrained + SetPos/SetAngle pin White Horse 0004E28E at the Anvil stable and disable the two stable horses (0003F6FE, 0004E9A8) as in s_water_swim_horse; player.moveto 0004E28E -120 0 0, then +120 0 0, 0 -120 0, 0 120 0, each followed by ~120 gameplay frames (350 for the first, cross-world load), a gameplay shot and console reads of player.getpos x/y/z with a console-history shot; control: coc WarehouseTrespass (flat interior marker) and the same reads; ends in mode=1.
+# Moveto offset placement Z probe (G-54, G-35): first person (R), tgm in Weye; enable + SetRestrained + SetPos/SetAngle pin White Horse 0004E28E at the Anvil stable and disable the two stable horses (0003F6FE, 0004E9A8) as in s_water_swim_horse; player.moveto 0004E28E -120 0 0, then +120 0 0, 0 -120 0, 0 120 0, each followed by fw 00038EEE 1 (40 frames after its Enter; 200 for the first, cross-world one, after the load), because every player.moveto runs Sky::ResetWeather and re-rolls the weather (H-124), then a gameplay shot 200 frames after the console closes and console reads of player.getpos x/y/z with a console-history shot; control: coc WarehouseTrespass (flat interior marker) and the same reads; ends in mode=1.
 # shot: before_moveto_z @800
-# shot: stable_m120x_view @1871
-# shot: stable_m120x_z @2132
-# shot: stable_p120x_view @2333
-# shot: stable_p120x_z @2594
-# shot: stable_m120y_view @2795
-# shot: stable_m120y_z @3056
-# shot: stable_p120y_view @3257
-# shot: stable_p120y_z @3518
-# shot: interior_control_view @3973
-# shot: interior_control_z @4234
-# shot: end_moveto_z @4306
+# shot: stable_m120x_view @2006
+# shot: stable_m120x_z @2214
+# shot: stable_p120x_view @2620
+# shot: stable_p120x_z @2828
+# shot: stable_m120y_view @3234
+# shot: stable_m120y_z @3442
+# shot: stable_p120y_view @3848
+# shot: stable_p120y_z @4056
+# shot: interior_control_view @4511
+# shot: interior_control_z @4772
+# shot: end_moveto_z @4844
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -63,87 +63,103 @@
 1448 text player.moveto 0004E28E -120 0 0
 1518 key_down 0x1C
 1521 key_up 0x1C
-1876 key_down 0x29
-1880 key_up 0x29
-1904 text fw 00038EEE 1
-1942 key_down 0x1C
-1945 key_up 0x1C
-1960 text player.getpos x
-2002 key_down 0x1C
-2005 key_up 0x1C
-2020 text player.getpos y
-2062 key_down 0x1C
-2065 key_up 0x1C
-2080 text player.getpos z
-2122 key_down 0x1C
-2125 key_up 0x1C
-2140 text player.moveto 0004E28E 120 0 0
-2210 key_down 0x1C
-2213 key_up 0x1C
-2338 key_down 0x29
-2342 key_up 0x29
-2366 text fw 00038EEE 1
-2404 key_down 0x1C
-2407 key_up 0x1C
-2422 text player.getpos x
-2464 key_down 0x1C
-2467 key_up 0x1C
-2482 text player.getpos y
-2524 key_down 0x1C
-2527 key_up 0x1C
-2542 text player.getpos z
-2584 key_down 0x1C
-2587 key_up 0x1C
-2602 text player.moveto 0004E28E 0 -120 0
-2672 key_down 0x1C
-2675 key_up 0x1C
-2800 key_down 0x29
-2804 key_up 0x29
-2828 text fw 00038EEE 1
-2866 key_down 0x1C
-2869 key_up 0x1C
-2884 text player.getpos x
-2926 key_down 0x1C
-2929 key_up 0x1C
-2944 text player.getpos y
-2986 key_down 0x1C
-2989 key_up 0x1C
-3004 text player.getpos z
-3046 key_down 0x1C
-3049 key_up 0x1C
-3064 text player.moveto 0004E28E 0 120 0
-3134 key_down 0x1C
-3137 key_up 0x1C
-3262 key_down 0x29
-3266 key_up 0x29
-3290 text fw 00038EEE 1
-3328 key_down 0x1C
-3331 key_up 0x1C
-3346 text player.getpos x
-3388 key_down 0x1C
-3391 key_up 0x1C
-3406 text player.getpos y
-3448 key_down 0x1C
-3451 key_up 0x1C
-3466 text player.getpos z
-3508 key_down 0x1C
-3511 key_up 0x1C
-3526 text coc WarehouseTrespass
-3580 key_down 0x1C
-3583 key_up 0x1C
-3978 key_down 0x29
-3982 key_up 0x29
-4006 text fw 00038EEE 1
-4044 key_down 0x1C
-4047 key_up 0x1C
-4062 text player.getpos x
-4104 key_down 0x1C
-4107 key_up 0x1C
-4122 text player.getpos y
-4164 key_down 0x1C
-4167 key_up 0x1C
-4182 text player.getpos z
-4224 key_down 0x1C
-4227 key_up 0x1C
-4242 key_down 0x29
-4246 key_up 0x29
+1721 key_down 0x29
+1725 key_up 0x29
+1749 text fw 00038EEE 1
+1787 key_down 0x1C
+1790 key_up 0x1C
+1802 key_down 0x29
+1806 key_up 0x29
+2011 key_down 0x29
+2015 key_up 0x29
+2039 text player.getpos x
+2081 key_down 0x1C
+2084 key_up 0x1C
+2099 text player.getpos y
+2141 key_down 0x1C
+2144 key_up 0x1C
+2159 text player.getpos z
+2201 key_down 0x1C
+2204 key_up 0x1C
+2222 text player.moveto 0004E28E 120 0 0
+2292 key_down 0x1C
+2295 key_up 0x1C
+2335 key_down 0x29
+2339 key_up 0x29
+2363 text fw 00038EEE 1
+2401 key_down 0x1C
+2404 key_up 0x1C
+2416 key_down 0x29
+2420 key_up 0x29
+2625 key_down 0x29
+2629 key_up 0x29
+2653 text player.getpos x
+2695 key_down 0x1C
+2698 key_up 0x1C
+2713 text player.getpos y
+2755 key_down 0x1C
+2758 key_up 0x1C
+2773 text player.getpos z
+2815 key_down 0x1C
+2818 key_up 0x1C
+2836 text player.moveto 0004E28E 0 -120 0
+2906 key_down 0x1C
+2909 key_up 0x1C
+2949 key_down 0x29
+2953 key_up 0x29
+2977 text fw 00038EEE 1
+3015 key_down 0x1C
+3018 key_up 0x1C
+3030 key_down 0x29
+3034 key_up 0x29
+3239 key_down 0x29
+3243 key_up 0x29
+3267 text player.getpos x
+3309 key_down 0x1C
+3312 key_up 0x1C
+3327 text player.getpos y
+3369 key_down 0x1C
+3372 key_up 0x1C
+3387 text player.getpos z
+3429 key_down 0x1C
+3432 key_up 0x1C
+3450 text player.moveto 0004E28E 0 120 0
+3520 key_down 0x1C
+3523 key_up 0x1C
+3563 key_down 0x29
+3567 key_up 0x29
+3591 text fw 00038EEE 1
+3629 key_down 0x1C
+3632 key_up 0x1C
+3644 key_down 0x29
+3648 key_up 0x29
+3853 key_down 0x29
+3857 key_up 0x29
+3881 text player.getpos x
+3923 key_down 0x1C
+3926 key_up 0x1C
+3941 text player.getpos y
+3983 key_down 0x1C
+3986 key_up 0x1C
+4001 text player.getpos z
+4043 key_down 0x1C
+4046 key_up 0x1C
+4064 text coc WarehouseTrespass
+4118 key_down 0x1C
+4121 key_up 0x1C
+4516 key_down 0x29
+4520 key_up 0x29
+4544 text fw 00038EEE 1
+4582 key_down 0x1C
+4585 key_up 0x1C
+4597 text player.getpos x
+4639 key_down 0x1C
+4642 key_up 0x1C
+4657 text player.getpos y
+4699 key_down 0x1C
+4702 key_up 0x1C
+4717 text player.getpos z
+4759 key_down 0x1C
+4762 key_up 0x1C
+4780 key_down 0x29
+4784 key_up 0x29

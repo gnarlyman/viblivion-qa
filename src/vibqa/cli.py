@@ -30,7 +30,13 @@ from vibqa.compare.orchestrator import (
 )
 from vibqa.compare.pe_audit import audit_viblivion_exe
 from vibqa.compare.x64_audit import format_x64_audit_report, scan_viblivion_source
-from vibqa.config import AppConfig, find_config_file, load_config, write_default_config
+from vibqa.config import (
+    SHIM_DLL_ENV,
+    AppConfig,
+    find_config_file,
+    load_config,
+    write_default_config,
+)
 from vibqa.db import Database
 from vibqa.doctor import REQUIRED_STANDINS, detect_vs2022, run_doctor
 from vibqa.runners.cross_save import (
@@ -52,10 +58,13 @@ from vibqa.runners.retail_oracle import (
 )
 from vibqa.runners.viblivion_builder import build_viblivion_pr_stack, fetch_open_pr_numbers
 from vibqa.runners.viblivion_runner import (
+    DEFAULT_DRAIN_WORKERS,
     DEFAULT_LOAD_PAUSE,
     DEFAULT_RETAIL_CLOCK,
     DEFAULT_THREAD_SCHED,
+    check_drain_workers_conflict,
     fetch_viblivion_release,
+    h121_preworld_sync_spec,
     register_viblivion_exe,
     retail_clock_phase,
     run_viblivion_scenario,
@@ -70,6 +79,17 @@ from vibqa.sandbox import (
 from vibqa.scenarios import import_confirmed_scenarios, load_scenario_index
 from vibqa.web.app import create_app
 from vibqa.worker import run_worker_loop
+
+
+def _confirmed_with_scripts(cfg: AppConfig, confirmed: list[dict[str, object]]) -> list[dict[str, object]]:
+    """H-149: the default sweep set skips confirmed DB scenarios whose script file is gone."""
+    kept: list[dict[str, object]] = []
+    for sc in confirmed:
+        if (cfg.scenarios_dir / "scripts" / f"{sc['name']}.txt").is_file():
+            kept.append(sc)
+        else:
+            print(f"[sweep] skipping {sc['name']}: confirmed in the DB but its script is missing", flush=True)
+    return kept
 
 
 def _load_tool_module(mod_name: str, file_path: Path) -> object:
@@ -177,6 +197,24 @@ def _write_json_atomic(path: Path, payload: dict[str, object]) -> None:
     tmp.replace(path)
 
 
+def _missing_shim_dll_error(cfg: AppConfig) -> str | None:
+    """H-165: why a --shim batch cannot start (the shim DLL is missing), or None when it exists.
+
+    Each run raises on its own when the DLL is missing, but a batch then records every scenario as
+    failed (after capturing goldens), and its run-reuse key (the DLL sha, H-152) is "" and matches
+    the wrong runs. So batches check once, before doing anything.
+    """
+    path = cfg.shim_dll
+    if path.is_file():
+        return None
+    src = SHIM_DLL_ENV if os.environ.get(SHIM_DLL_ENV, "").strip() else "default"
+    return (
+        f"SDL2 proxy shim DLL missing ({src}): {path}. Build it with "
+        "`python tools/vib_shim/build_shim.py`, or set "
+        f"{SHIM_DLL_ENV} to an existing DLL (repo_root={cfg.repo_root}, config_dir={cfg.config_dir})."
+    )
+
+
 def _retail_oracle_matches(
     retail_run: dict[str, object],
     expected_fp: dict[str, object],
@@ -201,6 +239,60 @@ def _retail_oracle_matches(
         and base_fp.get("ini_sha256") == expected_fp.get("ini_sha256")
         and base_fp.get("ini_overrides_sha256") == expected_fp.get("ini_overrides_sha256")
     )
+
+
+def load_golden_pins(report_path: Path) -> dict[str, int]:
+    """H-166: scenario -> golden (Retail run id) from a previous sweep report's `baseline_run_id`s.
+
+    Also reads a compare-builds report, whose results carry the golden as `retail_b.baseline_run_id`
+    (or `retail_a`). Scenarios with no recorded golden are left out.
+    """
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    results = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(results, dict):
+        raise ValueError("not a sweep report (no 'results' object)")
+    pins: dict[str, int] = {}
+    for sc_name, entry in results.items():
+        if not isinstance(entry, dict):
+            continue
+        candidates = [entry.get("baseline_run_id")]
+        for side in ("retail_b", "retail_a"):
+            sub = entry.get(side)
+            if isinstance(sub, dict):
+                candidates.append(sub.get("baseline_run_id"))
+        for cand in candidates:
+            if isinstance(cand, int) and not isinstance(cand, bool):
+                pins[str(sc_name)] = cand
+                break
+    return pins
+
+
+def _pinned_golden(
+    db: Database,
+    cfg: AppConfig,
+    sc_name: str,
+    run_id: int,
+    expected_fp: dict[str, object],
+    *,
+    reuse_any_retail: bool = False,
+) -> tuple[dict[str, object] | None, str]:
+    """H-166: the pinned golden run when it is still usable for this sweep, else (None, reason).
+
+    Usable means the sweep's own reuse rule would accept it: an ok Retail capture of this scenario,
+    current inputs (H-33), and a matching oracle fingerprint.
+    """
+    run = db.get_run(int(run_id))
+    if run is None:
+        return None, "run not found"
+    if run.get("engine_kind") != "retail":
+        return None, f"engine_kind={run.get('engine_kind')!r}"
+    if str(run.get("scenario_name") or "") != sc_name:
+        return None, f"run is for {run.get('scenario_name')!r}"
+    if run.get("status") != "ok":
+        return None, f"status={run.get('status')!r}"
+    if not _retail_oracle_matches(run, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
+        return None, "not current (scenario inputs, stand-ins or oracle fingerprint changed)"
+    return run, ""
 
 
 def retail_comparisons_needed(
@@ -279,7 +371,13 @@ def _find_resumable_comparison(
     thread_sched: bool = DEFAULT_THREAD_SCHED,
     retail_clock: bool = DEFAULT_RETAIL_CLOCK,
     shim_dll_sha: str = "",
+    golden_id: int | None = None,
+    drain_workers: bool = DEFAULT_DRAIN_WORKERS,
 ) -> dict[str, object] | None:
+    """The newest stored comparison a resumed sweep can keep, or None.
+
+    `golden_id` (H-166, `--golden-from`) keeps only comparisons against that Retail golden.
+    """
     if refresh_retail:
         return None
     with db.connect() as conn:
@@ -294,6 +392,8 @@ def _find_resumable_comparison(
             (scenario_name,),
         ).fetchall()
     for row in rows:
+        if golden_id is not None and int(row["baseline_run_id"]) != int(golden_id):
+            continue
         cand = db.get_run(int(row["candidate_run_id"]))
         base = db.get_run(int(row["baseline_run_id"]))
         if not cand or not base:
@@ -330,6 +430,8 @@ def _find_resumable_comparison(
             retail_clock=retail_clock,
             shim_dll_sha=shim_dll_sha,
             retail_clock_phase=retail_clock_phase(),
+            preworld_sync=_preworld_match_spec(harness_mode, retail_clock),
+            drain_workers=bool(drain_workers and harness_mode == "shim"),
         ):
             continue
         if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
@@ -346,6 +448,16 @@ def _find_resumable_comparison(
             "verdict_label": row["verdict_label"],
         }
     return None
+
+
+def _preworld_match_spec(harness_mode: str, retail_clock: bool) -> str:
+    """H-121 run-reuse key: the pre-world sync spec this process's runs get ("" when off).
+
+    Mirrors `run_viblivion_scenario`, which applies it only to shim runs on the Retail clock.
+    """
+    if harness_mode != "shim" or not retail_clock:
+        return ""
+    return h121_preworld_sync_spec() or ""
 
 
 def _find_matching_vib_run(
@@ -366,6 +478,7 @@ def _find_matching_vib_run(
     thread_sched: bool = DEFAULT_THREAD_SCHED,
     retail_clock: bool = DEFAULT_RETAIL_CLOCK,
     shim_dll_sha: str = "",
+    drain_workers: bool = DEFAULT_DRAIN_WORKERS,
 ) -> dict[str, object] | None:
     return find_matching_vib_run(
         db,
@@ -384,6 +497,8 @@ def _find_matching_vib_run(
         thread_sched=thread_sched,
         retail_clock=retail_clock,
         shim_dll_sha=shim_dll_sha,
+        preworld_sync=_preworld_match_spec(harness_mode, retail_clock),
+        drain_workers=bool(drain_workers and harness_mode == "shim"),
     )
 
 
@@ -446,6 +561,10 @@ def _compare_builds_impl(
     if mode_norm == "shim" and (shim_fps_i < 1 or shim_fps_i > 1000):
         print(json.dumps({"error": f"--shim-fps must be 1..1000, got {shim_fps_i}"}))
         return 1
+    shim_err = _missing_shim_dll_error(cfg) if mode_norm == "shim" else None
+    if shim_err:
+        print(json.dumps({"error": shim_err}))
+        return 1
     try:
         ini_ov = normalize_ini_overrides(args.ini)
     except ValueError as exc:
@@ -478,6 +597,13 @@ def _compare_builds_impl(
     force_high_va = bool(args.high_va)
     load_pause = bool(getattr(args, "load_pause", False))
     thread_sched = bool(getattr(args, "thread_sched", False))
+    drain_workers = bool(getattr(args, "drain_workers", False))
+    drain_err = check_drain_workers_conflict(
+        drain_workers=drain_workers and mode_norm == "shim", thread_sched=thread_sched and mode_norm == "shim"
+    )
+    if drain_err:
+        print(json.dumps({"error": drain_err}))
+        return 1
     retail_clock = bool(getattr(args, "retail_clock", False))
     shim_sha = shim_dll_match_sha(cfg) if mode_norm == "shim" else ""
     guard_heap = int(args.guard_heap)
@@ -499,7 +625,7 @@ def _compare_builds_impl(
                 return 1
             scenarios.append(sc)
     else:
-        scenarios = list(all_confirmed)
+        scenarios = _confirmed_with_scripts(cfg, all_confirmed)
     # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
     scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
 
@@ -528,6 +654,7 @@ def _compare_builds_impl(
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
+                drain_workers=drain_workers,
             )
             rb = _find_matching_vib_run(
                 db,
@@ -546,6 +673,7 @@ def _compare_builds_impl(
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
+                drain_workers=drain_workers,
             )
         runs_a[sc_name] = ra
         runs_b[sc_name] = rb
@@ -589,6 +717,7 @@ def _compare_builds_impl(
         "force_high_va": bool(force_high_va and mode_norm == "shim"),
         "load_pause": bool(load_pause and mode_norm == "shim"),
         "thread_sched": bool(thread_sched and mode_norm == "shim"),
+        "drain_workers": bool(drain_workers and mode_norm == "shim"),
         "retail_clock": bool(retail_clock and mode_norm == "shim"),
         "shim_dll": str(cfg.shim_dll) if mode_norm == "shim" else "",
         "shim_dll_sha256": shim_sha,
@@ -659,6 +788,7 @@ def _compare_builds_impl(
                     load_pause=load_pause,
                     thread_sched=thread_sched,
                     retail_clock=retail_clock,
+                    drain_workers=drain_workers,
                     guard_heap=guard_heap,
                     gpu_profile=gpu_profile,
                 )
@@ -681,6 +811,7 @@ def _compare_builds_impl(
                     thread_sched=thread_sched,
                     retail_clock=retail_clock,
                     shim_dll_sha=shim_sha,
+                    drain_workers=drain_workers,
                 )
                 if failed_db is not None and failed_db.get("status") != "ok":
                     return sc_name, side, failed_db
@@ -901,6 +1032,10 @@ class _BatchTracker:
 
     def __enter__(self) -> _BatchTracker:
         try:
+            self.db.reap_orphaned_runs()  # H-127: clear runs a dead process left 'running'
+        except Exception:
+            pass
+        try:
             self.batch_id = self.db.create_batch(
                 self.kind, label=self.label, total=self.total, params=self.params
             )
@@ -988,6 +1123,21 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     if mode_norm == "shim" and (shim_fps_i < 1 or shim_fps_i > 1000):
         print(json.dumps({"error": f"--shim-fps must be 1..1000, got {shim_fps_i}"}))
         return 1
+    shim_err = _missing_shim_dll_error(cfg) if mode_norm == "shim" else None
+    if shim_err:
+        print(json.dumps({"error": shim_err}))
+        return 1
+    golden_pins: dict[str, int] = {}
+    golden_from = getattr(args, "golden_from", None)
+    if golden_from is not None:
+        if args.refresh_retail:
+            print(json.dumps({"error": "--golden-from and --refresh-retail cannot be combined"}))
+            return 1
+        try:
+            golden_pins = load_golden_pins(Path(golden_from))
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"error": f"--golden-from {golden_from}: {exc}"}))
+            return 1
     parallel_retail = max(1, min(16, int(args.parallel_retail)))
     raw_pv = args.parallel_viblivion
     # H-28 width benchmark (24 scenarios, build 16): total throughput 370/490/591/625/596 frames/s
@@ -1006,6 +1156,13 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     force_high_va = bool(args.high_va)
     load_pause = bool(getattr(args, "load_pause", False))
     thread_sched = bool(getattr(args, "thread_sched", False))
+    drain_workers = bool(getattr(args, "drain_workers", False))
+    drain_err = check_drain_workers_conflict(
+        drain_workers=drain_workers and mode_norm == "shim", thread_sched=thread_sched and mode_norm == "shim"
+    )
+    if drain_err:
+        print(json.dumps({"error": drain_err}))
+        return 1
     retail_clock = bool(getattr(args, "retail_clock", False))
     shim_sha = shim_dll_match_sha(cfg) if mode_norm == "shim" else ""
     guard_heap = int(args.guard_heap)
@@ -1032,7 +1189,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 return 1
             scenarios.append(sc)
     else:
-        scenarios = list(all_confirmed)
+        scenarios = _confirmed_with_scripts(cfg, all_confirmed)
     # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
     scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
 
@@ -1042,9 +1199,33 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     cached_list: list[dict[str, object]] = []
     retail_cache: dict[str, dict[str, object]] = {}
     active_list: list[dict[str, object]] = []
+    pinned_ids: dict[str, int] = {}  # H-166: scenarios whose golden came from --golden-from
+    golden_fallbacks: dict[str, str] = {}  # pinned goldens that could not be used, and why
 
     for sc in scenarios:
         sc_name = str(sc["name"])
+        # H-166: a --golden-from pin that is still current replaces the newest-golden rule
+        # (and limits --resume to comparisons against it); one that is not warns and falls back.
+        pinned: dict[str, object] | None = None
+        if sc_name in golden_pins:
+            pinned, why = _pinned_golden(
+                db,
+                cfg,
+                sc_name,
+                golden_pins[sc_name],
+                expected_fp,
+                reuse_any_retail=bool(args.reuse_any_retail),
+            )
+            if pinned is not None:
+                pinned_ids[sc_name] = int(pinned["id"])  # type: ignore[arg-type]
+            else:
+                print(
+                    f"warning: {sc_name}: pinned golden R#{golden_pins[sc_name]} from {golden_from} "
+                    f"is not usable ({why}); using the newest current golden instead",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                golden_fallbacks[sc_name] = why
         if args.resume:
             resumed = _find_resumable_comparison(
                 db,
@@ -1066,11 +1247,17 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
+                drain_workers=drain_workers,
+                golden_id=pinned_ids.get(sc_name),
             )
             if resumed is not None:
                 results[sc_name] = {"scenario": sc_name, "status": "resumed", **resumed}
                 continue
         active_list.append(sc)
+        if pinned is not None:
+            retail_cache[sc_name] = pinned
+            cached_list.append(sc)
+            continue
         if not args.refresh_retail:
             retail_runs = db.list_runs(scenario_name=sc_name, engine_kind="retail", limit=25)
             r_match = next(
@@ -1109,9 +1296,15 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         "weather_sync": weather_sync,
         "load_pause": bool(load_pause and mode_norm == "shim"),
         "thread_sched": bool(thread_sched and mode_norm == "shim"),
+        "drain_workers": bool(drain_workers and mode_norm == "shim"),
         "retail_clock": bool(retail_clock and mode_norm == "shim"),
         "shim_dll": str(cfg.shim_dll) if mode_norm == "shim" else "",
         "shim_dll_sha256": shim_sha,
+        # H-166: each result's baseline_run_id is the golden it was scored against. With
+        # --golden-from, these say which goldens were pinned and which pins fell back.
+        "golden_from": str(golden_from) if golden_from is not None else "",
+        "golden_pinned": pinned_ids,
+        "golden_pin_fallbacks": golden_fallbacks,
         "total_scenarios": len(scenarios),
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "results": results,
@@ -1124,7 +1317,12 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         f"Sweep build=#{build_id} ({target_build.get('label')}) mode={mode_norm} "
         f"scenarios={total_n} resumed={len(results)} missing_retail={len(need_retail)} "
         f"parallel_retail={parallel_retail} parallel_viblivion={parallel_viblivion} "
-        f"parallel_compare={parallel_compare}",
+        f"parallel_compare={parallel_compare}"
+        + (
+            f" golden_pinned={len(pinned_ids)} golden_pin_fallbacks={len(golden_fallbacks)}"
+            if golden_from is not None
+            else ""
+        ),
         flush=True,
     )
 
@@ -1144,6 +1342,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             "weather_sync": weather_sync,
             "load_pause": bool(load_pause and mode_norm == "shim"),
             "thread_sched": bool(thread_sched and mode_norm == "shim"),
+            "drain_workers": bool(drain_workers and mode_norm == "shim"),
             "retail_clock": bool(retail_clock and mode_norm == "shim"),
             "shim_dll_sha256": shim_sha,
             "parallel_retail": parallel_retail,
@@ -1232,6 +1431,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 load_pause=load_pause,
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
+                drain_workers=drain_workers,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 retail_run_id=base_id,
@@ -1340,7 +1540,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 f"{sc_name}: {card.get('verdict_label')} "
                 f"head={card.get('headline_pct')}% vis={(tracks.get('visual') or {}).get('pct')}% "
                 f"state={(tracks.get('state_memory') or {}).get('pct')}% "
-                f"({vs.get('wall_seconds')}s)"
+                f"R#{base_id} V#{cand_id} ({vs.get('wall_seconds')}s)"
             ),
         )
 
@@ -1648,6 +1848,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     rv.add_argument(
+        "--drain-workers",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRAIN_WORKERS,
+        help=(
+            "--shim: once per frame, wait until the game's worker threads are idle, so loads land on the "
+            "same frame however loaded the host is (H-170, VIBQA_DRAIN=1; needs a shim DLL with the drain; "
+            "not with --thread-sched; default off)"
+        ),
+    )
+    rv.add_argument(
         "--guard-heap",
         type=int,
         choices=(0, 1, 2),
@@ -1725,6 +1935,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     rab.add_argument(
+        "--drain-workers",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRAIN_WORKERS,
+        help=(
+            "--shim: once per frame, wait until the game's worker threads are idle, so loads land on the "
+            "same frame however loaded the host is (H-170, VIBQA_DRAIN=1; needs a shim DLL with the drain; "
+            "not with --thread-sched; default off)"
+        ),
+    )
+    rab.add_argument(
         "--guard-heap",
         type=int,
         choices=(0, 1, 2),
@@ -1781,6 +2001,17 @@ def main(argv: list[str] | None = None) -> int:
         "--resume",
         action="store_true",
         help="Skip scenarios already compared for this build/mode/oracle fingerprint",
+    )
+    swp.add_argument(
+        "--golden-from",
+        type=Path,
+        default=None,
+        metavar="REPORT_JSON",
+        help=(
+            "Pin each scenario's Retail golden to the one a previous sweep report used "
+            "(its baseline_run_id), when that golden is still current; otherwise warn and use the "
+            "newest current golden (H-166)"
+        ),
     )
     swp.add_argument(
         "--parallel-retail",
@@ -1850,6 +2081,16 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "--shim: run the game's worker threads one at a time, at each present and when the main "
             "thread would block, like the Retail stand-in (H-69, VIBQA_THREAD_MODE=sched; default off)"
+        ),
+    )
+    swp.add_argument(
+        "--drain-workers",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRAIN_WORKERS,
+        help=(
+            "--shim: once per frame, wait until the game's worker threads are idle, so loads land on the "
+            "same frame however loaded the host is (H-170, VIBQA_DRAIN=1; needs a shim DLL with the drain; "
+            "not with --thread-sched; default off)"
         ),
     )
     swp.add_argument(
@@ -1938,6 +2179,16 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "--shim: run the game's worker threads one at a time, at each present and when the main "
             "thread would block, like the Retail stand-in (H-69, VIBQA_THREAD_MODE=sched; default off)"
+        ),
+    )
+    cb.add_argument(
+        "--drain-workers",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRAIN_WORKERS,
+        help=(
+            "--shim: once per frame, wait until the game's worker threads are idle, so loads land on the "
+            "same frame however loaded the host is (H-170, VIBQA_DRAIN=1; needs a shim DLL with the drain; "
+            "not with --thread-sched; default off)"
         ),
     )
     cb.add_argument(
@@ -2034,6 +2285,18 @@ def main(argv: list[str] | None = None) -> int:
         default=1,
         help="Worker processes to keep for the job queue; each runs one job at a time (0..16, default: 1)",
     )
+
+    sce = sub.add_parser(
+        "scan-console-errors",
+        help="H-136: scan finished runs' console logs for failed references (Invalid reference, ...)",
+    )
+    sce.add_argument("--scenario", default=None, help="Only this scenario")
+    sce.add_argument(
+        "--backfill",
+        action="store_true",
+        help="Store the scan in each finished run's summary so the WebUI shows its badge",
+    )
+    sce.add_argument("--json-out", type=Path, default=None, help="Write the full scan as JSON")
 
     wrk = sub.add_parser("worker", help="Run the background job worker")
     wrk.add_argument("--once", action="store_true", help="Process at most one queued job and exit")
@@ -2230,6 +2493,7 @@ def main(argv: list[str] | None = None) -> int:
                 force_high_va=bool(args.high_va),
                 load_pause=bool(getattr(args, "load_pause", False)),
                 thread_sched=bool(getattr(args, "thread_sched", False)),
+                drain_workers=bool(getattr(args, "drain_workers", False)),
                 retail_clock=bool(getattr(args, "retail_clock", False)),
                 guard_heap=int(args.guard_heap),
                 gpu_profile=str(args.gpu_profile or "default"),
@@ -2242,6 +2506,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if run.get("status") == "ok" else 1
 
     if args.cmd == "run-ab":
+        shim_err = _missing_shim_dll_error(cfg) if args.shim else None
+        if shim_err:  # before capturing a golden the viblivion run cannot use (H-165)
+            print(json.dumps({"error": shim_err}))
+            return 1
+        drain_err = check_drain_workers_conflict(
+            drain_workers=bool(args.shim and getattr(args, "drain_workers", False)),
+            thread_sched=bool(args.shim and getattr(args, "thread_sched", False)),
+        )
+        if drain_err:
+            print(json.dumps({"error": drain_err}))
+            return 1
         db = _sync_db(cfg)
         ini_ov = normalize_ini_overrides(args.ini)
         retail_ov = filter_retail_ini_overrides(ini_ov)
@@ -2303,6 +2578,7 @@ def main(argv: list[str] | None = None) -> int:
                 force_high_va=force_high_va,
                 load_pause=load_pause,
                 thread_sched=bool(getattr(args, "thread_sched", False)),
+                drain_workers=bool(getattr(args, "drain_workers", False)),
                 retail_clock=bool(getattr(args, "retail_clock", False)),
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
@@ -2478,6 +2754,33 @@ def main(argv: list[str] | None = None) -> int:
                     f"fps={fail.get('fps')}: {fail.get('error') or fail.get('status')}"
                 )
         return 0 if batch.get("ok") else 1
+
+    if args.cmd == "scan-console-errors":
+        from vibqa.console_errors import ref_error_warning, scan_runs
+
+        db = Database(cfg.db_path)
+        db.init_schema()
+        runs = db.list_runs(scenario_name=args.scenario, limit=1_000_000)
+        res = scan_runs(runs)
+        stored = 0
+        if args.backfill:
+            for r in runs:
+                scan = r.get("_console_scan")
+                if scan is None:
+                    continue
+                fields = {"console_errors": scan, "ref_error_warning": ref_error_warning(scan)}
+                stored += int(db.merge_run_summary(int(r["id"]), fields))
+        res["backfilled"] = stored
+        if args.json_out:
+            args.json_out.write_text(json.dumps(res, indent=2), encoding="utf-8")
+        for a in res["per_scenario_engine"]:
+            if a["affected"]:
+                print(
+                    f"{a['scenario']:<44} {a['engine']:<9} {a['affected']:>3}/{a['scanned']:<3} "
+                    f"runs {a['run_ids'][-8:]}"
+                )
+        print(f"{len(res['affected_runs'])} affected run(s); backfilled {stored}")
+        return 0
 
     if args.cmd == "serve":
         db = _sync_db(cfg)

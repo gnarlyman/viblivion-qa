@@ -122,6 +122,23 @@ class AppConfig:
     # Real ms the d3d9 stand-in sleeps per Present (OBLIVION_FRAME_MS). The fixed clock does not
     # depend on it; it only gives Retail's loader threads wall time per frame (H-44).
     retail_frame_ms: int = 16
+    # Directory of the config.toml that was loaded (None when no file was found). Untracked build
+    # outputs (shim DLL, stand-ins) fall back to it when repo_root lacks them (H-165).
+    config_dir: Path | None = None
+
+    def harness_output(self, *rel: str) -> Path:
+        """An untracked harness build output (`tools/.../out/...`) under repo_root, else under config_dir.
+
+        H-165: a sweep run from a git worktree (`PYTHONPATH=<worktree>\\src`) gets repo_root = the
+        worktree, where `out/` directories are untracked and absent. The repo that owns config.toml
+        has them, so use its copy when repo_root has none. Returns the repo_root path when neither
+        exists (the path to build into, and the path a missing-file error names).
+        """
+        primary = self.repo_root.joinpath(*rel)
+        if primary.exists() or self.config_dir is None:
+            return primary
+        fallback = self.config_dir.joinpath(*rel)
+        return fallback if fallback.exists() else primary
 
     @property
     def sandbox_config_dir(self) -> Path:
@@ -169,7 +186,7 @@ class AppConfig:
 
     @property
     def default_shim_dll(self) -> Path:
-        return self.repo_root / "tools" / "vib_shim" / "out" / "vib_sdl2_shim.dll"
+        return self.harness_output("tools", "vib_shim", "out", "vib_sdl2_shim.dll")
 
     @property
     def shim_dll(self) -> Path:
@@ -177,6 +194,7 @@ class AppConfig:
 
         A run with another DLL records it (`shim_dll_custom`, `shim_dll_sha256` in the run summary), and
         run reuse matches on that sha, so an experimental shim never picks up default-shim results.
+        The default falls back to the config repo's copy when repo_root has none (H-165).
         """
         override = os.environ.get(SHIM_DLL_ENV, "").strip()
         if override:
@@ -285,11 +303,16 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         if "viblivion_repo" in raw
         else (repo_root.parent / "viblivion")
     )
-    standins_dir = (
-        _resolve_cfg_path(raw["standins_dir"], base_dir)
-        if "standins_dir" in raw
-        else (repo_root / "tools" / "retail_standins" / "out")
-    )
+    config_dir = cfg_file.resolve().parent if cfg_file is not None else None
+    if "standins_dir" in raw:
+        standins_dir = _resolve_cfg_path(raw["standins_dir"], base_dir)
+    else:
+        # H-165: like the shim DLL, the untracked out/ dir falls back to the config repo's copy.
+        standins_dir = repo_root / "tools" / "retail_standins" / "out"
+        if not standins_dir.is_dir() and config_dir is not None:
+            alt = config_dir / "tools" / "retail_standins" / "out"
+            if alt.is_dir():
+                standins_dir = alt
     oblivion_host_repo = (
         _resolve_cfg_path(raw["oblivion_host_repo"], base_dir)
         if "oblivion_host_repo" in raw
@@ -307,4 +330,5 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         web_host=str(raw.get("web_host", "127.0.0.1")),
         web_port=int(raw.get("web_port", 8770)),
         retail_frame_ms=int(raw.get("retail_frame_ms", 16)),
+        config_dir=config_dir,
     )

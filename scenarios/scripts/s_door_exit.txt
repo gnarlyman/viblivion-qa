@@ -1,4 +1,4 @@
-# s_door_exit: the player starts in the Weye house; first person (R), turn 5 x -300 toward the door ("Door to Weye" under the crosshair at frame ~1000), F lowers the fists, Space activates the door = a loading-door cell change (Weye 000313B2 -> WeyeExterior 00007BC4, gameplay again from frame 1150); walk W through the gate outside the house (frames 1200-1270), turn LEFT (2 x -375, about 86 degrees), walk W down the road for 200 frames (1350-1550), stop. Tests that a door area transition and walking through the world work. Shots: inside, the door in the crosshair, the loading, the arrival, past the gate, after the turn, along the road, stopped.
+# s_door_exit: the player starts in the Weye house; first person (R), turn 5 x -300 toward the door ("Door to Weye" under the crosshair at frame ~1000), F lowers the fists, Space activates the door = a loading-door cell change (Weye 000313B2 -> WeyeExterior 00007BC4, gameplay again from frame 1150); console tg (grass off, frames 1270-1336); walk W through the gate outside the house (frames 1360-1430), turn LEFT (2 x -375, about 86 degrees), walk W down the road for 200 frames (1510-1710), stop. Tests that a door area transition and walking through the world work. Shots: inside, the door in the crosshair, the loading, the arrival, past the gate, after the turn, along the road, stopped. H-158: tg is typed in the exterior after the load (typed in the interior before the door it had no effect), because grass blade placement draws from the global rand() and differs between engines and runs; grass stays off for every later shot.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -32,9 +32,16 @@
 1104 key_up 0x21
 1140 key_down 0x39
 1144 key_up 0x39
-1300 key_down 0x11
-1370 key_up 0x11
-1390 mouse_move -375 0
-1410 mouse_move -375 0
-1450 key_down 0x11
-1650 key_up 0x11
+1270 key_down 0x29
+1274 key_up 0x29
+1294 text tg
+1320 key_down 0x1C
+1324 key_up 0x1C
+1332 key_down 0x29
+1336 key_up 0x29
+1360 key_down 0x11
+1430 key_up 0x11
+1450 mouse_move -375 0
+1470 mouse_move -375 0
+1510 key_down 0x11
+1710 key_up 0x11
