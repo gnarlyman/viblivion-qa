@@ -1313,6 +1313,11 @@ _THREAD_SCHED_PROC_KEYS = ("thread_proc_bstask", "thread_proc_bsthread", "thread
 _THREAD_SCHED_REQUIRED = ("thread_proc_bstask",)
 # Default for `--thread-sched` (off until validated by repeated runs).
 DEFAULT_THREAD_SCHED = False
+# H-170 worker drain (`--drain-workers`, VIBQA_DRAIN=1): the shim waits once per frame, at HarnessTick,
+# until the worker threads (the same thread_proc_* start routines) are idle. It needs these symbols.
+_DRAIN_REQUIRED = ("thread_proc_bstask", "harness_tick", "harness_tick_size")
+# Default for `--drain-workers` (opt-in; off by default).
+DEFAULT_DRAIN_WORKERS = False
 # Symbols the shim's load-paused clock needs (mode + cell sampling and HarnessTick's range).
 _LOAD_PAUSE_SYMBOLS = ("pPlayer", "im", "harness_tick", "harness_tick_size")
 # Matches the Retail-side cap in build_shim_frame_lookup (min(next change, change + 120)).
@@ -1541,8 +1546,61 @@ def resolve_thread_sched(
     return not missing, missing
 
 
+def resolve_drain_workers(
+    pdb_rvas: dict[str, int], *, drain_workers: bool, is_shim: bool
+) -> tuple[bool, list[str]]:
+    """Return (active, missing required symbols) for the shim's H-170 worker drain."""
+    if not (drain_workers and is_shim):
+        return False, []
+    missing = sorted(k for k in _DRAIN_REQUIRED if k not in pdb_rvas)
+    return not missing, missing
+
+
+def check_drain_workers_conflict(*, drain_workers: bool, thread_sched: bool) -> str | None:
+    """Error text when `--drain-workers` is combined with `--thread-sched` (the shim runs only one)."""
+    if drain_workers and thread_sched:
+        return (
+            "--drain-workers cannot be combined with --thread-sched "
+            "(H-170 / H-69 both control the worker threads)"
+        )
+    return None
+
+
+_DRAIN_INIT_RE = re.compile(r"drain: init enabled=(\d)")
+_DRAIN_WINDOW_RE = re.compile(
+    r"drain: f=-?\d+ presents=(\d+) avg_us=([\d.]+) max_us=(\d+) timeouts=(\d+) spins=(\d+) workers=(\d+)"
+)
+
+
+def shim_log_drain_stats(shim_log: Path) -> dict[str, Any] | None:
+    """What the shim's H-170 drain reported (None when no log or no `drain: init` line).
+
+    The shim logs one line per 1000 drained frames (that window's mean / max wait), so `avg_us` is the mean
+    over full windows; `timeouts` counts every `drain: timeout` line (each hit the safety timeout).
+    """
+    if not shim_log.is_file():
+        return None
+    try:
+        txt = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m_init = _DRAIN_INIT_RE.search(txt)
+    if m_init is None:
+        return None
+    windows = [tuple(float(x) for x in m.groups()) for m in _DRAIN_WINDOW_RE.finditer(txt)]
+    workers = re.findall(r"drain: (?:worker \d+ rva=|existing thread .* ADOPTED)", txt)
+    return {
+        "enabled": m_init.group(1) == "1",
+        "workers": len(workers),
+        "frames_in_windows": int(windows[-1][0]) if windows else 0,
+        "avg_us": round(sum(w[1] for w in windows) / len(windows), 1) if windows else None,
+        "max_us": int(max(w[2] for w in windows)) if windows else None,
+        "timeouts": txt.count("drain: timeout f="),
+    }
+
+
 def pdb_rvas_env_value(pdb_rvas: dict[str, int], *, include_thread_procs: bool) -> str:
-    """Compact JSON for VIBQA_PDB_RVAS; thread_proc_* keys only when the scheduler is active."""
+    """Compact JSON for VIBQA_PDB_RVAS; thread_proc_* keys only when the scheduler or the drain is active."""
     keep = {
         k: hex(v)
         for k, v in pdb_rvas.items()
@@ -1599,8 +1657,14 @@ def run_viblivion_scenario(
     load_pause: bool = DEFAULT_LOAD_PAUSE,
     thread_sched: bool = DEFAULT_THREAD_SCHED,
     retail_clock: bool = DEFAULT_RETAIL_CLOCK,
+    drain_workers: bool = DEFAULT_DRAIN_WORKERS,
 ) -> dict[str, Any]:
     """Run a confirmed scenario on 64-bit viblivion using Tier-0 or Tier-2 SDL2 shim hooks.
+
+    `drain_workers=True` (shim only, H-170) sets VIBQA_DRAIN=1 and passes the worker start routines
+    (`thread_proc_*` from the build's PDB): once per frame, at HarnessTick, the main thread waits until the
+    worker threads are idle, so the frame a background load lands on no longer depends on host load. It
+    needs a shim DLL with the H-170 drain and cannot be combined with `thread_sched`.
 
     `retail_clock=True` (shim only, H-109) sets VIBQA_RETAIL_CLOCK=1: the game's QPC / GetTickCount
     step in whole milliseconds with Retail's 16, 17, 17 pattern; HarnessTick keeps exact 1/60 s steps.
@@ -1633,6 +1697,11 @@ def run_viblivion_scenario(
             f"Unsupported gpu_profile {gpu_profile!r}; expected one of {VALID_GPU_PROFILES}"
         )
     is_shim = mode_norm == "shim"
+    drain_conflict = check_drain_workers_conflict(
+        drain_workers=bool(drain_workers and is_shim), thread_sched=bool(thread_sched and is_shim)
+    )
+    if drain_conflict:
+        raise ValueError(drain_conflict)
     shim_fps_i = int(shim_fps)
     if is_shim and (shim_fps_i < 1 or shim_fps_i > 1000):
         raise ValueError(f"shim_fps must be 1..1000, got {shim_fps!r}")
@@ -1775,6 +1844,15 @@ def run_viblivion_scenario(
                 f"not resolved next to {exe_src}",
                 flush=True,
             )
+        use_drain, drain_missing = resolve_drain_workers(
+            pdb_rvas, drain_workers=drain_workers, is_shim=is_shim
+        )
+        if drain_missing:
+            print(
+                f"[drain_workers] inactive for {scenario_name}: PDB symbols {drain_missing} "
+                f"not resolved next to {exe_src}",
+                flush=True,
+            )
         use_retail_clock = bool(
             is_shim and retail_clock and all(k in pdb_rvas for k in _RETAIL_CLOCK_SYMBOLS)
         )
@@ -1845,6 +1923,9 @@ def run_viblivion_scenario(
             "VIBQA_STATE_LOG",
             "VIBQA_PDB_RVAS",
             "VIBQA_THREAD_",
+            # H-170: VIBQA_DRAIN / _PROCS / _TIMEOUT_MS belong to --drain-workers (a stale _PROCS would
+            # override this build's PDB RVAs). VIBQA_REAL_FRAME_* (debug knob) passes through; see summary.
+            "VIBQA_DRAIN",
             "VIBQA_HARNESS_SHOTS",
             "VIBQA_RETAIL_CLOCK",
             "VIBQA_PREWORLD_SYNC",
@@ -1912,6 +1993,8 @@ def run_viblivion_scenario(
                 env["VIBQA_LOAD_PAUSE_CAP"] = str(LOAD_PAUSE_CAP_FRAMES)
             if use_thread_sched:
                 env["VIBQA_THREAD_MODE"] = "sched"
+            if use_drain:
+                env["VIBQA_DRAIN"] = "1"
             if use_retail_clock:
                 env["VIBQA_RETAIL_CLOCK"] = "1"
                 if retail_clock_phase():
@@ -1923,7 +2006,7 @@ def run_viblivion_scenario(
                 # H-87: the sHarnessShots RVA goes to the shim only with a full list to apply.
                 env_rvas = {k: v for k, v in pdb_rvas.items() if full_shots or k != "harness_shots"}
                 env["VIBQA_PDB_RVAS"] = pdb_rvas_env_value(
-                    env_rvas, include_thread_procs=use_thread_sched
+                    env_rvas, include_thread_procs=use_thread_sched or use_drain
                 )
                 env["VIBQA_STATE_LOG"] = str(sandbox_dir / "shim_state.jsonl")
             if full_shots:
@@ -2205,6 +2288,18 @@ def run_viblivion_scenario(
             "thread_sched_missing_symbols": thread_sched_missing,
             "thread_sched_free_run": (
                 shim_log_thread_sched_free_run(sandbox_dir / "shim.log") if use_thread_sched else None
+            ),
+            # H-170: requested worker drain (run-config identity) and whether it ran; `drain_workers_shim`
+            # is what the shim reported (None: no `drain: init` line, e.g. a DLL without the drain).
+            "drain_workers": bool(drain_workers and is_shim),
+            "drain_workers_active": use_drain,
+            "drain_workers_missing_symbols": drain_missing,
+            "drain_workers_shim": (
+                shim_log_drain_stats(sandbox_dir / "shim.log") if use_drain else None
+            ),
+            # H-170 debug knob from the caller's environment (a real frame-time floor); {} when unset.
+            "debug_real_frame_env": (
+                {k: v for k, v in env.items() if k.upper().startswith("VIBQA_REAL_FRAME_")} if is_shim else {}
             ),
             # H-109: requested Retail ms game clock (run-config identity) and whether it ran.
             "retail_clock": bool(retail_clock and is_shim),

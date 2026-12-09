@@ -32,6 +32,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <intrin.h>
+#include <tlhelp32.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1318,6 +1319,8 @@ static ULONGLONG SchedWorkerTick() {
 
 static inline bool IsSchedWorkerThread() { return g_sched && t_sw != nullptr; }
 
+static bool g_drain = false;   // H-170 worker drain active (VIBQA_DRAIN=1; see InstallDrain)
+static void DrainWorkers();
 static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     if (g_enabled && IsSchedWorkerThread()) {
         if (lpPerfCount)
@@ -1329,6 +1332,16 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     }
     ++g_mainBeat;
     LONG64 f = g_frame;
+    if (g_drain && g_harnessTickLo) {
+        // H-170: drain once per frame at FpsUnlock::HarnessTick (Main.cpp: just before Controls::Poll and
+        // IOManager::UpdateQueue), where the main thread holds no RHI lock.
+        static LONG64 s_drainFrame = -1;
+        uintptr_t ret = (uintptr_t)_ReturnAddress();
+        if (ret >= g_harnessTickLo && ret < g_harnessTickHi && s_drainFrame != f) {
+            s_drainFrame = f;
+            DrainWorkers();
+        }
+    }
     if (f != g_lastQpcFrame) {
         g_lastQpcFrame = f;
         g_sameFrameQpcCalls = 0;
@@ -3164,7 +3177,231 @@ static int32_t __stdcall HkGetSwapchainImagesKHR(void* dev, uint64_t sc, uint32_
 }
 } // namespace vkcap
 
+// ---- H-170: drain the game's worker threads once per frame (VIBQA_DRAIN=1; off by default) ----
+// Workers (start routines: VIBQA_PDB_RVAS keys "thread_proc_*", or VIBQA_DRAIN_PROCS, a hex RVA list) run
+// free, but at the first HarnessTick QPC read of each frame the main thread waits (real time) until every
+// started worker is idle: blocked in a hooked wait whose handles are not signaled (semaphore / event state
+// read with NtQuery*, without consuming), or in Sleep / a condition variable, or entering a critical section
+// the main thread owns. So a task queued in frame N always completes before frame N+1 reads its results,
+// however long frames take in real time. VIBQA_DRAIN_TIMEOUT_MS caps each wait (default 200 ms).
+struct DrainWorker {
+    volatile DWORD tid;
+    volatile LONG alive;
+    volatile LONG inWait;
+    volatile LONG64 gen;
+    HANDLE waitH[4];
+    volatile LONG nWaitH;
+    volatile LONG waitAll;
+    LPCRITICAL_SECTION volatile waitCs;   // blocked entering this CS (idle only while the main thread owns it)
+    PCONDITION_VARIABLE volatile waitCv;  // sleeping on this condition variable
+    volatile LONG woken;                  // a handle / CV it waits on was signaled: runnable, not idle
+    LPTHREAD_START_ROUTINE fn;
+    LPVOID prm;
+    int proc;
+};
+static DrainWorker g_dw[16];
+static volatile LONG g_ndw = 0;
+static uint64_t g_drainRvas[8];
+static int g_nDrainRvas = 0;
+static __declspec(thread) DrainWorker* t_dw = nullptr;
+static LONG64 g_drainUsSum = 0, g_drainUsMax = 0, g_drainTimeouts = 0, g_drainPresents = 0, g_drainSpins = 0;
+static DWORD g_drainTimeoutMs = 200;
+typedef LONG (NTAPI *PFN_NtQueryObjState)(HANDLE, int, PVOID, ULONG, PULONG);
+static PFN_NtQueryObjState g_ntQuerySemaphore = nullptr, g_ntQueryEvent = nullptr;
+
+static int DrainHandleSignaled(HANDLE h) {   // 1 signaled, 0 not, -1 unknown type
+    ULONG rl = 0;
+    struct { LONG cur, max; } si;
+    if (g_ntQuerySemaphore && g_ntQuerySemaphore(h, 0, &si, sizeof(si), &rl) >= 0)
+        return si.cur > 0 ? 1 : 0;
+    struct { int type; LONG state; } ei;
+    if (g_ntQueryEvent && g_ntQueryEvent(h, 0, &ei, sizeof(ei), &rl) >= 0)
+        return ei.state != 0 ? 1 : 0;
+    return -1;
+}
+
+static void DrainEnter(DrainWorker* w, DWORD n, const HANDLE* hs, BOOL all) {
+    LONG k = (n <= 4 && hs) ? (LONG)n : 0;
+    for (LONG i = 0; i < k; ++i)
+        w->waitH[i] = hs[i];
+    w->nWaitH = k;
+    w->waitAll = all ? 1 : 0;
+    InterlockedIncrement64(&w->gen);
+    InterlockedExchange(&w->inWait, 1);
+}
+
+static void DrainLeave(DrainWorker* w) {
+    InterlockedExchange(&w->inWait, 0);
+    InterlockedExchange(&w->woken, 0);
+    InterlockedIncrement64(&w->gen);
+}
+
+// The calling thread's worker record: set by DrainTramp, or found by thread id for a worker adopted at
+// install (started before this delay-loaded shim). Other threads cache a miss.
+static __declspec(thread) int t_dwMiss = 0;
+static DrainWorker* DrainSelf() {
+    DrainWorker* w = t_dw;
+    if (w || t_dwMiss || !g_drain)
+        return w;
+    DWORD tid = GetCurrentThreadId();
+    LONG n = g_ndw;
+    for (LONG i = 0; i < n; ++i)
+        if (g_dw[i].tid == tid && g_dw[i].fn == nullptr) {
+            t_dw = &g_dw[i];
+            return t_dw;
+        }
+    t_dwMiss = 1;
+    return nullptr;
+}
+
+static bool DrainWorkerIdle(DrainWorker* w) {
+    if (!w->alive)
+        return true;
+    if (!w->inWait || w->woken)
+        return false;
+    LPCRITICAL_SECTION cs = w->waitCs;
+    if (cs)
+        return (DWORD)(uintptr_t)cs->OwningThread == g_mainTid;
+    LONG k = w->nWaitH;
+    if (k == 0)
+        return true;
+    int signaled = 0;
+    for (LONG i = 0; i < k; ++i)
+        if (DrainHandleSignaled(w->waitH[i]) == 1)
+            ++signaled;
+    return w->waitAll ? signaled < k : signaled == 0;
+}
+
+static bool DrainAllIdle(LONG64* gens) {
+    LONG n = g_ndw;
+    for (LONG i = 0; i < n; ++i) {
+        if (!DrainWorkerIdle(&g_dw[i]))
+            return false;
+        if (gens)
+            gens[i] = g_dw[i].gen;
+    }
+    return true;
+}
+
+static void DrainWorkers() {
+    if (!g_drain || GetCurrentThreadId() != g_mainTid || g_ndw == 0)
+        return;
+    LARGE_INTEGER t0, t;
+    QueryPerformanceCounter(&t0);
+    LONG64 gens[16], gens2[16];
+    bool timedOut = false;
+    for (;;) {
+        if (DrainAllIdle(gens)) {
+            // Stable for ~50 us with no worker entering or leaving a wait.
+            LARGE_INTEGER s;
+            QueryPerformanceCounter(&s);
+            do { YieldProcessor(); QueryPerformanceCounter(&t); } while ((t.QuadPart - s.QuadPart) * 1000000LL / g_realQpf < 50);
+            if (DrainAllIdle(gens2) && memcmp(gens, gens2, sizeof(LONG64) * g_ndw) == 0)
+                break;
+        }
+        ++g_drainSpins;
+        QueryPerformanceCounter(&t);
+        if ((t.QuadPart - t0.QuadPart) * 1000LL / g_realQpf >= (LONGLONG)g_drainTimeoutMs) {
+            timedOut = true;
+            break;
+        }
+        SwitchToThread();
+    }
+    QueryPerformanceCounter(&t);
+    LONG64 us = (t.QuadPart - t0.QuadPart) * 1000000LL / g_realQpf;
+    g_drainUsSum += us;
+    if (us > g_drainUsMax) g_drainUsMax = us;
+    if (timedOut) {
+        ++g_drainTimeouts;
+        char st[160] = {};
+        for (LONG i = 0; i < g_ndw && i < 8; ++i) {
+            char one[24];
+            _snprintf_s(one, sizeof(one), _TRUNCATE, " w%ld:%ld/%ld/%ld", (long)i, (long)g_dw[i].alive,
+                        (long)g_dw[i].inWait, (long)g_dw[i].nWaitH);
+            strncat_s(st, sizeof(st), one, _TRUNCATE);
+        }
+        ShimLog("drain: timeout f=%lld after %lld us (alive/inWait/nh)%s", (long long)g_frame, (long long)us, st);
+        // Where is each busy worker? Unwind its stack (x64 unwind data) and log module+offset per frame.
+        for (LONG i = 0; i < g_ndw; ++i) {
+            DrainWorker* w = &g_dw[i];
+            if (!w->alive || DrainWorkerIdle(w) || g_drainTimeouts > 40)
+                continue;
+            HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, w->tid);
+            if (!th)
+                continue;
+            if (SuspendThread(th) != (DWORD)-1) {
+                CONTEXT ctx = {};
+                ctx.ContextFlags = CONTEXT_FULL;
+                char line[1024] = {};
+                if (GetThreadContext(th, &ctx)) {
+                    for (int d = 0; d < 16 && ctx.Rip; ++d) {
+                        HMODULE mod = nullptr;
+                        char name[MAX_PATH] = "?";
+                        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                               (LPCSTR)ctx.Rip, &mod) && mod) {
+                            GetModuleFileNameA(mod, name, sizeof(name));
+                        }
+                        const char* bn = strrchr(name, '\\');
+                        bn = bn ? bn + 1 : name;
+                        char one[96];
+                        _snprintf_s(one, sizeof(one), _TRUNCATE, " %s+0x%llX", bn,
+                                    (unsigned long long)(ctx.Rip - (DWORD64)(uintptr_t)mod));
+                        strncat_s(line, sizeof(line), one, _TRUNCATE);
+                        DWORD64 imageBase = 0;
+                        PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+                        if (!fe) {
+                            ctx.Rip = *(DWORD64*)ctx.Rsp;
+                            ctx.Rsp += 8;
+                        } else {
+                            PVOID hd = nullptr;
+                            DWORD64 ef = 0;
+                            RtlVirtualUnwind(0, imageBase, ctx.Rip, fe, &ctx, &hd, &ef, nullptr);
+                        }
+                    }
+                }
+                ResumeThread(th);
+                ShimLog("drain: busy w%ld tid=%lu stack:%s", (long)i, (unsigned long)w->tid, line);
+            }
+            CloseHandle(th);
+        }
+    }
+    if (++g_drainPresents % 1000 == 0) {
+        ShimLog("drain: f=%lld presents=%lld avg_us=%.1f max_us=%lld timeouts=%lld spins=%lld workers=%ld",
+                (long long)g_frame, (long long)g_drainPresents, (double)g_drainUsSum / 1000.0,
+                (long long)g_drainUsMax, (long long)g_drainTimeouts, (long long)g_drainSpins, (long)g_ndw);
+        g_drainUsSum = 0;
+        g_drainUsMax = 0;
+    }
+}
+
+// H-170 debug knob (env only, no runner flag): VIBQA_REAL_FRAME_US=<us> holds each present until <us> of
+// REAL time has passed since the previous one (a real frame-time floor; the virtual clock is untouched), to
+// imitate a loaded host. VIBQA_REAL_FRAME_FROM/TO limit it to world-relative frames [from, to) (default:
+// every frame, also before the world anchor). Unset (0) does nothing.
+static LONG64 g_capUs = 0, g_capFrom = LLONG_MIN, g_capTo = LLONG_MAX;
+static LONGLONG g_capLast = 0;
+static void RealFrameFloor() {
+    if (g_capUs <= 0)
+        return;
+    LONG64 rel = g_worldAnchored ? (g_frame - g_worldAnchorFrame) : LLONG_MIN + 1;
+    if (g_capFrom != LLONG_MIN || g_capTo != LLONG_MAX) {
+        if (!g_worldAnchored || rel < g_capFrom || rel >= g_capTo) {
+            LARGE_INTEGER n; QueryPerformanceCounter(&n); g_capLast = n.QuadPart;
+            return;
+        }
+    }
+    LONGLONG period = g_capUs * g_realQpf / 1000000LL;
+    for (;;) {
+        LARGE_INTEGER n; QueryPerformanceCounter(&n);
+        LONGLONG left = g_capLast + period - n.QuadPart;
+        if (!g_capLast || left <= 0) { g_capLast = n.QuadPart; return; }
+        LONGLONG ms = left * 1000LL / g_realQpf;
+        if (ms >= 2) Sleep((DWORD)(ms - 1)); else YieldProcessor();
+    }
+}
+
 static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentInfo) {
+    if (g_enabled) RealFrameFloor();
     LONG64 vkPresNum = InterlockedIncrement64(&vkcap::g_presentSeq);
     if (vkcap::g_shotCount > 0 && vkcap::WantFrame(vkPresNum)) {
         vkcap::CaptureBeforePresent(queue, (const vkcap::VkPresentInfoKHR*)pPresentInfo, vkPresNum);
@@ -3429,6 +3666,301 @@ static void InstallThreadSched() {
         if (wd)
             CloseHandle(wd);
     }
+}
+
+// ---- H-170 drain hooks (only the workers' own calls are tracked; every call passes through) ----
+static DWORD WINAPI DrainTramp(LPVOID p) {
+    DrainWorker* w = (DrainWorker*)p;
+    t_dw = w;
+    w->tid = GetCurrentThreadId();
+    w->alive = 1;
+    DWORD r = w->fn(w->prm);
+    w->alive = 0;
+    return r;
+}
+
+static HANDLE WINAPI DrHkCreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T ss, LPTHREAD_START_ROUTINE fn, LPVOID prm,
+                                      DWORD fl, LPDWORD tid) {
+    uintptr_t base = (uintptr_t)GetModuleHandleA(nullptr);
+    int proc = -1;
+    if (base && (uintptr_t)fn >= base)
+        for (int i = 0; i < g_nDrainRvas; ++i)
+            if (g_drainRvas[i] == (uint64_t)((uintptr_t)fn - base))
+                proc = i;
+    if (proc < 0 || g_ndw >= 16)
+        return g_realCreateThread(sa, ss, fn, prm, fl, tid);
+    LONG slot = InterlockedIncrement(&g_ndw) - 1;
+    DrainWorker* w = &g_dw[slot];
+    w->fn = fn;
+    w->prm = prm;
+    w->proc = proc;
+    ShimLog("drain: worker %ld rva=0x%llX f=%lld suspended=%d", (long)slot, (unsigned long long)g_drainRvas[proc],
+            (long long)g_frame, (int)((fl & CREATE_SUSPENDED) != 0));
+    return g_realCreateThread(sa, ss, DrainTramp, w, fl, tid);
+}
+
+static DWORD WINAPI DrHkWfso(HANDLE h, DWORD ms) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realWfso(h, ms);
+    DWORD r = g_realWfso(h, 0);
+    if (r != WAIT_TIMEOUT)
+        return r;
+    DrainEnter(w, 1, &h, FALSE);
+    r = g_realWfso(h, ms);
+    DrainLeave(w);
+    return r;
+}
+
+static DWORD WINAPI DrHkWfsoEx(HANDLE h, DWORD ms, BOOL alertable) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realWfsoEx(h, ms, alertable);
+    DWORD r = g_realWfsoEx(h, 0, alertable);
+    if (r != WAIT_TIMEOUT)
+        return r;
+    DrainEnter(w, 1, &h, FALSE);
+    r = g_realWfsoEx(h, ms, alertable);
+    DrainLeave(w);
+    return r;
+}
+
+static DWORD WINAPI DrHkWfmo(DWORD n, const HANDLE* hs, BOOL all, DWORD ms) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realWfmo(n, hs, all, ms);
+    DWORD r = g_realWfmo(n, hs, all, 0);
+    if (r != WAIT_TIMEOUT)
+        return r;
+    DrainEnter(w, n, hs, all);
+    r = g_realWfmo(n, hs, all, ms);
+    DrainLeave(w);
+    return r;
+}
+
+static VOID WINAPI DrHkEnterCs(LPCRITICAL_SECTION cs) {
+    DrainWorker* w = DrainSelf();
+    if (!w) {
+        g_realEnterCs(cs);
+        return;
+    }
+    if (TryEnterCriticalSection(cs))
+        return;
+    w->waitCs = cs;
+    DrainEnter(w, 0, nullptr, FALSE);
+    g_realEnterCs(cs);
+    w->waitCs = nullptr;
+    DrainLeave(w);
+}
+
+static VOID WINAPI DrHkSleep(DWORD ms) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0) {
+        g_realSleep(ms);
+        return;
+    }
+    DrainEnter(w, 0, nullptr, FALSE);
+    g_realSleep(ms);
+    DrainLeave(w);
+}
+
+static DWORD WINAPI DrHkSleepEx(DWORD ms, BOOL alertable) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realSleepEx(ms, alertable);
+    DrainEnter(w, 0, nullptr, FALSE);
+    DWORD r = g_realSleepEx(ms, alertable);
+    DrainLeave(w);
+    return r;
+}
+
+static BOOL WINAPI DrHkSleepCvSrw(PCONDITION_VARIABLE cv, PSRWLOCK l, DWORD ms, ULONG flags) {
+    DrainWorker* w = DrainSelf();
+    if (!w || ms == 0)
+        return g_realSleepCvSrw(cv, l, ms, flags);
+    w->waitCv = cv;
+    DrainEnter(w, 0, nullptr, FALSE);
+    BOOL r = g_realSleepCvSrw(cv, l, ms, flags);
+    w->waitCv = nullptr;
+    DrainLeave(w);
+    return r;
+}
+
+// A signal makes the workers waiting on that object runnable: mark them woken (not idle) until they leave
+// the wait, so the drain cannot pass while a woken worker is still waiting to be scheduled.
+static void DrainMarkHandle(HANDLE h) {
+    LONG n = g_ndw;
+    for (LONG i = 0; i < n; ++i) {
+        DrainWorker* w = &g_dw[i];
+        if (!w->inWait)
+            continue;
+        LONG k = w->nWaitH;
+        for (LONG j = 0; j < k; ++j)
+            if (w->waitH[j] == h)
+                InterlockedExchange(&w->woken, 1);
+    }
+}
+
+static void DrainMarkCv(PCONDITION_VARIABLE cv) {
+    LONG n = g_ndw;
+    for (LONG i = 0; i < n; ++i)
+        if (g_dw[i].inWait && g_dw[i].waitCv == cv)
+            InterlockedExchange(&g_dw[i].woken, 1);
+}
+
+typedef BOOL (WINAPI *PFN_ReleaseSemaphore)(HANDLE, LONG, LPLONG);
+typedef BOOL (WINAPI *PFN_SetEvent)(HANDLE);
+typedef VOID (WINAPI *PFN_WakeCv)(PCONDITION_VARIABLE);
+static PFN_ReleaseSemaphore g_realReleaseSem = nullptr;
+static PFN_SetEvent g_realSetEvent = nullptr;
+static PFN_WakeCv g_realWakeCv = nullptr, g_realWakeAllCv = nullptr;
+
+static BOOL WINAPI DrHkReleaseSemaphore(HANDLE h, LONG n, LPLONG prev) {
+    DrainMarkHandle(h);
+    BOOL r = g_realReleaseSem(h, n, prev);
+    DrainMarkHandle(h);
+    return r;
+}
+
+static BOOL WINAPI DrHkSetEvent(HANDLE h) {
+    DrainMarkHandle(h);
+    BOOL r = g_realSetEvent(h);
+    DrainMarkHandle(h);
+    return r;
+}
+
+static VOID WINAPI DrHkWakeCv(PCONDITION_VARIABLE cv) {
+    DrainMarkCv(cv);
+    g_realWakeCv(cv);
+    DrainMarkCv(cv);
+}
+
+static VOID WINAPI DrHkWakeAllCv(PCONDITION_VARIABLE cv) {
+    DrainMarkCv(cv);
+    g_realWakeAllCv(cv);
+    DrainMarkCv(cv);
+}
+
+static void InstallDrain() {
+    char buf[256] = {};
+    if (GetEnvironmentVariableA("VIBQA_DRAIN", buf, sizeof(buf)) == 0 || strcmp(buf, "1") != 0)
+        return;
+    if (g_schedRequested) {
+        ShimLog("drain: not with VIBQA_THREAD_MODE=sched");
+        return;
+    }
+    memset(buf, 0, sizeof(buf));
+    GetEnvironmentVariableA("VIBQA_DRAIN_PROCS", buf, sizeof(buf));
+    for (char* p = buf; *p && g_nDrainRvas < 8;) {
+        char* e = nullptr;
+        unsigned long long v = _strtoui64(p, &e, 16);
+        if (e == p)
+            break;
+        g_drainRvas[g_nDrainRvas++] = v;
+        p = e;
+        while (*p == ',' || *p == ' ')
+            ++p;
+    }
+    // Default: the worker start routines the runner resolved from the PDB (VIBQA_PDB_RVAS "thread_proc_*").
+    const char* procSrc = "VIBQA_DRAIN_PROCS";
+    if (g_nDrainRvas == 0) {
+        procSrc = "thread_proc_*";
+        for (int i = 0; i < g_numSchedProcs && g_nDrainRvas < 8; ++i)
+            g_drainRvas[g_nDrainRvas++] = g_schedProcRvas[i];
+    }
+    memset(buf, 0, sizeof(buf));
+    if (GetEnvironmentVariableA("VIBQA_DRAIN_TIMEOUT_MS", buf, sizeof(buf)) > 0)
+        g_drainTimeoutMs = (DWORD)atoi(buf);
+    // The drain point is the first HarnessTick QPC read of each frame, so it needs HarnessTick's range
+    // (load-pause / Retail clock set the same range later; they only re-set it to the same values).
+    if (!g_harnessTickLo && g_rvaHarnessTick && g_harnessTickSize) {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        g_harnessTickLo = exeBase + (uintptr_t)g_rvaHarnessTick;
+        g_harnessTickHi = g_harnessTickLo + (uintptr_t)g_harnessTickSize;
+    }
+    if (g_nDrainRvas == 0 || !g_harnessTickLo) {
+        ShimLog("drain: init enabled=0 (procs=%d harness_tick=0x%llX); needs thread_proc_* RVAs and harness_tick",
+                g_nDrainRvas, (unsigned long long)g_harnessTickLo);
+        return;
+    }
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    g_ntQuerySemaphore = (PFN_NtQueryObjState)GetProcAddress(nt, "NtQuerySemaphore");
+    g_ntQueryEvent = (PFN_NtQueryObjState)GetProcAddress(nt, "NtQueryEvent");
+    int ok = 0;
+    bool okCreate = PatchExeIat("KERNEL32.dll", "CreateThread", (void*)DrHkCreateThread, (void**)&g_realCreateThread);
+    ok += okCreate;
+    ok += PatchExeIat("KERNEL32.dll", "WaitForSingleObject", (void*)DrHkWfso, (void**)&g_realWfso);
+    ok += PatchExeIat("KERNEL32.dll", "WaitForSingleObjectEx", (void*)DrHkWfsoEx, (void**)&g_realWfsoEx);
+    ok += PatchExeIat("KERNEL32.dll", "WaitForMultipleObjects", (void*)DrHkWfmo, (void**)&g_realWfmo);
+    ok += PatchExeIat("KERNEL32.dll", "Sleep", (void*)DrHkSleep, (void**)&g_realSleep);
+    ok += PatchExeIat("KERNEL32.dll", "SleepEx", (void*)DrHkSleepEx, (void**)&g_realSleepEx);
+    ok += PatchExeIat("KERNEL32.dll", "SleepConditionVariableSRW", (void*)DrHkSleepCvSrw, (void**)&g_realSleepCvSrw);
+    ok += PatchExeIat("KERNEL32.dll", "EnterCriticalSection", (void*)DrHkEnterCs, (void**)&g_realEnterCs);
+    if (!g_realEnterCs) g_realEnterCs = EnterCriticalSection;
+    int okSig = 0;
+    okSig += PatchExeIat("KERNEL32.dll", "ReleaseSemaphore", (void*)DrHkReleaseSemaphore, (void**)&g_realReleaseSem);
+    okSig += PatchExeIat("KERNEL32.dll", "SetEvent", (void*)DrHkSetEvent, (void**)&g_realSetEvent);
+    okSig += PatchExeIat("KERNEL32.dll", "WakeConditionVariable", (void*)DrHkWakeCv, (void**)&g_realWakeCv);
+    okSig += PatchExeIat("KERNEL32.dll", "WakeAllConditionVariable", (void*)DrHkWakeAllCv, (void**)&g_realWakeAllCv);
+    if (!g_realReleaseSem) g_realReleaseSem = ReleaseSemaphore;
+    if (!g_realSetEvent) g_realSetEvent = SetEvent;
+    if (!g_realWakeCv) g_realWakeCv = WakeConditionVariable;
+    if (!g_realWakeAllCv) g_realWakeAllCv = WakeAllConditionVariable;
+    ShimLog("drain: signal hooks=%d/4", okSig);
+    if (!g_realCreateThread) g_realCreateThread = CreateThread;
+    if (!g_realWfso) g_realWfso = WaitForSingleObject;
+    if (!g_realWfsoEx) g_realWfsoEx = WaitForSingleObjectEx;
+    if (!g_realWfmo) g_realWfmo = WaitForMultipleObjects;
+    if (!g_realSleep) g_realSleep = Sleep;
+    if (!g_realSleepEx) g_realSleepEx = SleepEx;
+    if (!g_realSleepCvSrw) g_realSleepCvSrw = SleepConditionVariableSRW;
+    // Worker threads the game started before this (delay-loaded) shim: adopt them by start address.
+    {
+        typedef LONG (NTAPI *PFN_NtQIT)(HANDLE, int, PVOID, ULONG, PULONG);
+        PFN_NtQIT qit = (PFN_NtQIT)GetProcAddress(nt, "NtQueryInformationThread");
+        uintptr_t base = (uintptr_t)GetModuleHandleA(nullptr);
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap != INVALID_HANDLE_VALUE && qit) {
+            THREADENTRY32 te = {};
+            te.dwSize = sizeof(te);
+            DWORD pid = GetCurrentProcessId();
+            for (BOOL more = Thread32First(snap, &te); more; more = Thread32Next(snap, &te)) {
+                if (te.th32OwnerProcessID != pid)
+                    continue;
+                HANDLE th = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
+                if (!th)
+                    continue;
+                PVOID start = nullptr;
+                qit(th, 9 /* ThreadQuerySetWin32StartAddress */, &start, sizeof(start), nullptr);
+                CloseHandle(th);
+                uint64_t rva = ((uintptr_t)start >= base) ? (uint64_t)((uintptr_t)start - base) : 0;
+                int proc = -1;
+                for (int i = 0; i < g_nDrainRvas; ++i)
+                    if (g_drainRvas[i] == rva)
+                        proc = i;
+                ShimLog("drain: existing thread tid=%lu start=%p exe_rva=0x%llX%s", (unsigned long)te.th32ThreadID, start,
+                        (unsigned long long)rva, proc >= 0 ? " ADOPTED" : "");
+                if (proc >= 0 && g_ndw < 16) {
+                    LONG slot = InterlockedIncrement(&g_ndw) - 1;
+                    g_dw[slot].tid = te.th32ThreadID;
+                    g_dw[slot].proc = proc;
+                    g_dw[slot].alive = 1;
+                    g_dw[slot].inWait = 1;   // assumed parked in its task wait (it entered that wait unhooked)
+                }
+            }
+            CloseHandle(snap);
+        }
+    }
+    g_drain = okCreate && g_nDrainRvas > 0;
+    char rvas[160] = {};
+    for (int i = 0; i < g_nDrainRvas; ++i) {
+        char one[24];
+        _snprintf_s(one, sizeof(one), _TRUNCATE, "%s0x%llX", i ? "," : "", (unsigned long long)g_drainRvas[i]);
+        strncat_s(rvas, sizeof(rvas), one, _TRUNCATE);
+    }
+    ShimLog("drain: init enabled=%d hooks=%d/8 procs=%d (%s: %s) timeout_ms=%lu ntq=%d/%d adopted=%ld", (int)g_drain,
+            ok, g_nDrainRvas, procSrc, rvas, (unsigned long)g_drainTimeoutMs, g_ntQuerySemaphore != nullptr,
+            g_ntQueryEvent != nullptr, (long)g_ndw);
 }
 
 // ---- Load SDL2_real.dll from the same directory as this shim ----
@@ -3723,6 +4255,15 @@ static void InitShim() {
         g_exitFrame = _strtoi64(exitBuf, nullptr, 10);
     }
 
+    {
+        char cb[32] = {};
+        if (GetEnvironmentVariableA("VIBQA_REAL_FRAME_US", cb, sizeof(cb)) > 0) g_capUs = _strtoi64(cb, nullptr, 10);
+        if (GetEnvironmentVariableA("VIBQA_REAL_FRAME_FROM", cb, sizeof(cb)) > 0) g_capFrom = _strtoi64(cb, nullptr, 10);
+        if (GetEnvironmentVariableA("VIBQA_REAL_FRAME_TO", cb, sizeof(cb)) > 0) g_capTo = _strtoi64(cb, nullptr, 10);
+        if (g_capUs > 0)
+            ShimLog("real_frame_floor: us=%lld from=%lld to=%lld", (long long)g_capUs, (long long)g_capFrom, (long long)g_capTo);
+    }
+
     char fpsBuf[32] = {};
     if (GetEnvironmentVariableA("VIBQA_SHIM_FPS", fpsBuf, sizeof(fpsBuf)) > 0) {
         LONG64 parsedFps = _strtoi64(fpsBuf, nullptr, 10);
@@ -3784,6 +4325,7 @@ static void InitShim() {
     InitStateTelemetry();
     InitHarnessShots();
     InstallThreadSched();
+    InstallDrain();
     LoadInputScript();
 
     char lpBuf[16] = {};

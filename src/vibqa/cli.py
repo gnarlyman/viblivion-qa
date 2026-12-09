@@ -58,9 +58,11 @@ from vibqa.runners.retail_oracle import (
 )
 from vibqa.runners.viblivion_builder import build_viblivion_pr_stack, fetch_open_pr_numbers
 from vibqa.runners.viblivion_runner import (
+    DEFAULT_DRAIN_WORKERS,
     DEFAULT_LOAD_PAUSE,
     DEFAULT_RETAIL_CLOCK,
     DEFAULT_THREAD_SCHED,
+    check_drain_workers_conflict,
     fetch_viblivion_release,
     h121_preworld_sync_spec,
     register_viblivion_exe,
@@ -370,6 +372,7 @@ def _find_resumable_comparison(
     retail_clock: bool = DEFAULT_RETAIL_CLOCK,
     shim_dll_sha: str = "",
     golden_id: int | None = None,
+    drain_workers: bool = DEFAULT_DRAIN_WORKERS,
 ) -> dict[str, object] | None:
     """The newest stored comparison a resumed sweep can keep, or None.
 
@@ -428,6 +431,7 @@ def _find_resumable_comparison(
             shim_dll_sha=shim_dll_sha,
             retail_clock_phase=retail_clock_phase(),
             preworld_sync=_preworld_match_spec(harness_mode, retail_clock),
+            drain_workers=bool(drain_workers and harness_mode == "shim"),
         ):
             continue
         if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
@@ -474,6 +478,7 @@ def _find_matching_vib_run(
     thread_sched: bool = DEFAULT_THREAD_SCHED,
     retail_clock: bool = DEFAULT_RETAIL_CLOCK,
     shim_dll_sha: str = "",
+    drain_workers: bool = DEFAULT_DRAIN_WORKERS,
 ) -> dict[str, object] | None:
     return find_matching_vib_run(
         db,
@@ -493,6 +498,7 @@ def _find_matching_vib_run(
         retail_clock=retail_clock,
         shim_dll_sha=shim_dll_sha,
         preworld_sync=_preworld_match_spec(harness_mode, retail_clock),
+        drain_workers=bool(drain_workers and harness_mode == "shim"),
     )
 
 
@@ -591,6 +597,13 @@ def _compare_builds_impl(
     force_high_va = bool(args.high_va)
     load_pause = bool(getattr(args, "load_pause", False))
     thread_sched = bool(getattr(args, "thread_sched", False))
+    drain_workers = bool(getattr(args, "drain_workers", False))
+    drain_err = check_drain_workers_conflict(
+        drain_workers=drain_workers and mode_norm == "shim", thread_sched=thread_sched and mode_norm == "shim"
+    )
+    if drain_err:
+        print(json.dumps({"error": drain_err}))
+        return 1
     retail_clock = bool(getattr(args, "retail_clock", False))
     shim_sha = shim_dll_match_sha(cfg) if mode_norm == "shim" else ""
     guard_heap = int(args.guard_heap)
@@ -641,6 +654,7 @@ def _compare_builds_impl(
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
+                drain_workers=drain_workers,
             )
             rb = _find_matching_vib_run(
                 db,
@@ -659,6 +673,7 @@ def _compare_builds_impl(
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
+                drain_workers=drain_workers,
             )
         runs_a[sc_name] = ra
         runs_b[sc_name] = rb
@@ -702,6 +717,7 @@ def _compare_builds_impl(
         "force_high_va": bool(force_high_va and mode_norm == "shim"),
         "load_pause": bool(load_pause and mode_norm == "shim"),
         "thread_sched": bool(thread_sched and mode_norm == "shim"),
+        "drain_workers": bool(drain_workers and mode_norm == "shim"),
         "retail_clock": bool(retail_clock and mode_norm == "shim"),
         "shim_dll": str(cfg.shim_dll) if mode_norm == "shim" else "",
         "shim_dll_sha256": shim_sha,
@@ -772,6 +788,7 @@ def _compare_builds_impl(
                     load_pause=load_pause,
                     thread_sched=thread_sched,
                     retail_clock=retail_clock,
+                    drain_workers=drain_workers,
                     guard_heap=guard_heap,
                     gpu_profile=gpu_profile,
                 )
@@ -794,6 +811,7 @@ def _compare_builds_impl(
                     thread_sched=thread_sched,
                     retail_clock=retail_clock,
                     shim_dll_sha=shim_sha,
+                    drain_workers=drain_workers,
                 )
                 if failed_db is not None and failed_db.get("status") != "ok":
                     return sc_name, side, failed_db
@@ -1138,6 +1156,13 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     force_high_va = bool(args.high_va)
     load_pause = bool(getattr(args, "load_pause", False))
     thread_sched = bool(getattr(args, "thread_sched", False))
+    drain_workers = bool(getattr(args, "drain_workers", False))
+    drain_err = check_drain_workers_conflict(
+        drain_workers=drain_workers and mode_norm == "shim", thread_sched=thread_sched and mode_norm == "shim"
+    )
+    if drain_err:
+        print(json.dumps({"error": drain_err}))
+        return 1
     retail_clock = bool(getattr(args, "retail_clock", False))
     shim_sha = shim_dll_match_sha(cfg) if mode_norm == "shim" else ""
     guard_heap = int(args.guard_heap)
@@ -1222,6 +1247,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
+                drain_workers=drain_workers,
                 golden_id=pinned_ids.get(sc_name),
             )
             if resumed is not None:
@@ -1270,6 +1296,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         "weather_sync": weather_sync,
         "load_pause": bool(load_pause and mode_norm == "shim"),
         "thread_sched": bool(thread_sched and mode_norm == "shim"),
+        "drain_workers": bool(drain_workers and mode_norm == "shim"),
         "retail_clock": bool(retail_clock and mode_norm == "shim"),
         "shim_dll": str(cfg.shim_dll) if mode_norm == "shim" else "",
         "shim_dll_sha256": shim_sha,
@@ -1315,6 +1342,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
             "weather_sync": weather_sync,
             "load_pause": bool(load_pause and mode_norm == "shim"),
             "thread_sched": bool(thread_sched and mode_norm == "shim"),
+            "drain_workers": bool(drain_workers and mode_norm == "shim"),
             "retail_clock": bool(retail_clock and mode_norm == "shim"),
             "shim_dll_sha256": shim_sha,
             "parallel_retail": parallel_retail,
@@ -1403,6 +1431,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 load_pause=load_pause,
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
+                drain_workers=drain_workers,
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,
                 retail_run_id=base_id,
@@ -1819,6 +1848,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     rv.add_argument(
+        "--drain-workers",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRAIN_WORKERS,
+        help=(
+            "--shim: once per frame, wait until the game's worker threads are idle, so loads land on the "
+            "same frame however loaded the host is (H-170, VIBQA_DRAIN=1; needs a shim DLL with the drain; "
+            "not with --thread-sched; default off)"
+        ),
+    )
+    rv.add_argument(
         "--guard-heap",
         type=int,
         choices=(0, 1, 2),
@@ -1893,6 +1932,16 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "--shim: run the game's worker threads one at a time, at each present and when the main "
             "thread would block, like the Retail stand-in (H-69, VIBQA_THREAD_MODE=sched; default off)"
+        ),
+    )
+    rab.add_argument(
+        "--drain-workers",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRAIN_WORKERS,
+        help=(
+            "--shim: once per frame, wait until the game's worker threads are idle, so loads land on the "
+            "same frame however loaded the host is (H-170, VIBQA_DRAIN=1; needs a shim DLL with the drain; "
+            "not with --thread-sched; default off)"
         ),
     )
     rab.add_argument(
@@ -2035,6 +2084,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     swp.add_argument(
+        "--drain-workers",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRAIN_WORKERS,
+        help=(
+            "--shim: once per frame, wait until the game's worker threads are idle, so loads land on the "
+            "same frame however loaded the host is (H-170, VIBQA_DRAIN=1; needs a shim DLL with the drain; "
+            "not with --thread-sched; default off)"
+        ),
+    )
+    swp.add_argument(
         "--guard-heap",
         type=int,
         choices=(0, 1, 2),
@@ -2120,6 +2179,16 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "--shim: run the game's worker threads one at a time, at each present and when the main "
             "thread would block, like the Retail stand-in (H-69, VIBQA_THREAD_MODE=sched; default off)"
+        ),
+    )
+    cb.add_argument(
+        "--drain-workers",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRAIN_WORKERS,
+        help=(
+            "--shim: once per frame, wait until the game's worker threads are idle, so loads land on the "
+            "same frame however loaded the host is (H-170, VIBQA_DRAIN=1; needs a shim DLL with the drain; "
+            "not with --thread-sched; default off)"
         ),
     )
     cb.add_argument(
@@ -2424,6 +2493,7 @@ def main(argv: list[str] | None = None) -> int:
                 force_high_va=bool(args.high_va),
                 load_pause=bool(getattr(args, "load_pause", False)),
                 thread_sched=bool(getattr(args, "thread_sched", False)),
+                drain_workers=bool(getattr(args, "drain_workers", False)),
                 retail_clock=bool(getattr(args, "retail_clock", False)),
                 guard_heap=int(args.guard_heap),
                 gpu_profile=str(args.gpu_profile or "default"),
@@ -2439,6 +2509,13 @@ def main(argv: list[str] | None = None) -> int:
         shim_err = _missing_shim_dll_error(cfg) if args.shim else None
         if shim_err:  # before capturing a golden the viblivion run cannot use (H-165)
             print(json.dumps({"error": shim_err}))
+            return 1
+        drain_err = check_drain_workers_conflict(
+            drain_workers=bool(args.shim and getattr(args, "drain_workers", False)),
+            thread_sched=bool(args.shim and getattr(args, "thread_sched", False)),
+        )
+        if drain_err:
+            print(json.dumps({"error": drain_err}))
             return 1
         db = _sync_db(cfg)
         ini_ov = normalize_ini_overrides(args.ini)
@@ -2501,6 +2578,7 @@ def main(argv: list[str] | None = None) -> int:
                 force_high_va=force_high_va,
                 load_pause=load_pause,
                 thread_sched=bool(getattr(args, "thread_sched", False)),
+                drain_workers=bool(getattr(args, "drain_workers", False)),
                 retail_clock=bool(getattr(args, "retail_clock", False)),
                 guard_heap=guard_heap,
                 gpu_profile=gpu_profile,

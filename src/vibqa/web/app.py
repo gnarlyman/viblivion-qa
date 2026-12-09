@@ -571,6 +571,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 include_failed=True,
                 retail_clock=None,
                 shim_dll_sha=None,
+                drain_workers=None,
             )
             run_a: dict[str, Any] | None = None
             if run_b is not None:
@@ -594,6 +595,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     retail_clock=bool(rb_sum.get("retail_clock", False)),
                     shim_dll_sha=run_shim_dll_key(rb_sum),
                     preworld_sync=str(rb_sum.get("h121_preworld_sync") or ""),
+                    drain_workers=bool(rb_sum.get("drain_workers", False)),
                 )
                 if run_a is None:
                     run_a = find_matching_vib_run(
@@ -612,6 +614,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                         include_failed=True,
                         retail_clock=None,
                         shim_dll_sha=None,
+                        drain_workers=None,
                     )
             if run_a is None:
                 run_a = find_matching_vib_run(
@@ -630,6 +633,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     include_failed=True,
                     retail_clock=None,
                     shim_dll_sha=None,
+                    drain_workers=None,
                 )
 
             run_a_id = int(run_a["id"]) if run_a is not None else None

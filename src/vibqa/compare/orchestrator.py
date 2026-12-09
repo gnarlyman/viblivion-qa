@@ -1347,6 +1347,7 @@ def shim_variant_matches(
     shim_dll_sha: str | None = "",
     retail_clock_phase: int | None = 0,
     preworld_sync: str | None = "",
+    drain_workers: bool | None = False,
 ) -> bool:
     """H-109: does a viblivion run's shim DLL and game clock match the requested ones?
 
@@ -1354,6 +1355,8 @@ def shim_variant_matches(
     runs from before H-109, which recorded no sha and used the default DLL and the exact 1/60 s clock.
     `preworld_sync` is the H-121 shim spec (`h121_preworld_sync` in the run summary), "" when off: the
     same DLL runs with or without it, so the DLL sha alone does not tell the two apart.
+    `drain_workers` is the H-170 worker drain (`drain_workers` in the run summary; absent = off), for the
+    same reason: drained and undrained runs are never reused or paired for each other.
     `None` ignores the setting.
     """
     eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
@@ -1371,6 +1374,8 @@ def shim_variant_matches(
     if preworld_sync is not None:
         if str(summary.get("h121_preworld_sync") or "") != str(preworld_sync or ""):
             return False
+    if drain_workers is not None and bool(summary.get("drain_workers", False)) != bool(drain_workers):
+        return False
     return True
 
 
@@ -1390,6 +1395,7 @@ def _vib_run_matches_config(
     retail_clock: bool | None = False,
     shim_dll_sha: str | None = "",
     preworld_sync: str | None = "",
+    drain_workers: bool | None = False,
 ) -> bool:
     if not shim_variant_matches(
         summary,
@@ -1397,6 +1403,7 @@ def _vib_run_matches_config(
         retail_clock=retail_clock,
         shim_dll_sha=shim_dll_sha,
         preworld_sync=preworld_sync,
+        drain_workers=drain_workers,
     ):
         return False
     if harness_mode is not None:
@@ -1452,6 +1459,7 @@ def find_matching_vib_run(
     retail_clock: bool | None = False,
     shim_dll_sha: str | None = "",
     preworld_sync: str | None = "",
+    drain_workers: bool | None = False,
 ) -> dict[str, Any] | None:
     """Find newest matching viblivion run for (build_id, scenario_name, config), preferring ok runs."""
     with db.connect() as conn:
@@ -1485,6 +1493,7 @@ def find_matching_vib_run(
             retail_clock=retail_clock,
             shim_dll_sha=shim_dll_sha,
             preworld_sync=preworld_sync,
+            drain_workers=drain_workers,
         ):
             continue
         if status == "ok":
