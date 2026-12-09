@@ -30,7 +30,13 @@ from vibqa.compare.orchestrator import (
 )
 from vibqa.compare.pe_audit import audit_viblivion_exe
 from vibqa.compare.x64_audit import format_x64_audit_report, scan_viblivion_source
-from vibqa.config import AppConfig, find_config_file, load_config, write_default_config
+from vibqa.config import (
+    SHIM_DLL_ENV,
+    AppConfig,
+    find_config_file,
+    load_config,
+    write_default_config,
+)
 from vibqa.db import Database
 from vibqa.doctor import REQUIRED_STANDINS, detect_vs2022, run_doctor
 from vibqa.runners.cross_save import (
@@ -189,6 +195,24 @@ def _write_json_atomic(path: Path, payload: dict[str, object]) -> None:
     tmp.replace(path)
 
 
+def _missing_shim_dll_error(cfg: AppConfig) -> str | None:
+    """H-165: why a --shim batch cannot start (the shim DLL is missing), or None when it exists.
+
+    Each run raises on its own when the DLL is missing, but a batch then records every scenario as
+    failed (after capturing goldens), and its run-reuse key (the DLL sha, H-152) is "" and matches
+    the wrong runs. So batches check once, before doing anything.
+    """
+    path = cfg.shim_dll
+    if path.is_file():
+        return None
+    src = SHIM_DLL_ENV if os.environ.get(SHIM_DLL_ENV, "").strip() else "default"
+    return (
+        f"SDL2 proxy shim DLL missing ({src}): {path}. Build it with "
+        "`python tools/vib_shim/build_shim.py`, or set "
+        f"{SHIM_DLL_ENV} to an existing DLL (repo_root={cfg.repo_root}, config_dir={cfg.config_dir})."
+    )
+
+
 def _retail_oracle_matches(
     retail_run: dict[str, object],
     expected_fp: dict[str, object],
@@ -213,6 +237,60 @@ def _retail_oracle_matches(
         and base_fp.get("ini_sha256") == expected_fp.get("ini_sha256")
         and base_fp.get("ini_overrides_sha256") == expected_fp.get("ini_overrides_sha256")
     )
+
+
+def load_golden_pins(report_path: Path) -> dict[str, int]:
+    """H-166: scenario -> golden (Retail run id) from a previous sweep report's `baseline_run_id`s.
+
+    Also reads a compare-builds report, whose results carry the golden as `retail_b.baseline_run_id`
+    (or `retail_a`). Scenarios with no recorded golden are left out.
+    """
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    results = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(results, dict):
+        raise ValueError("not a sweep report (no 'results' object)")
+    pins: dict[str, int] = {}
+    for sc_name, entry in results.items():
+        if not isinstance(entry, dict):
+            continue
+        candidates = [entry.get("baseline_run_id")]
+        for side in ("retail_b", "retail_a"):
+            sub = entry.get(side)
+            if isinstance(sub, dict):
+                candidates.append(sub.get("baseline_run_id"))
+        for cand in candidates:
+            if isinstance(cand, int) and not isinstance(cand, bool):
+                pins[str(sc_name)] = cand
+                break
+    return pins
+
+
+def _pinned_golden(
+    db: Database,
+    cfg: AppConfig,
+    sc_name: str,
+    run_id: int,
+    expected_fp: dict[str, object],
+    *,
+    reuse_any_retail: bool = False,
+) -> tuple[dict[str, object] | None, str]:
+    """H-166: the pinned golden run when it is still usable for this sweep, else (None, reason).
+
+    Usable means the sweep's own reuse rule would accept it: an ok Retail capture of this scenario,
+    current inputs (H-33), and a matching oracle fingerprint.
+    """
+    run = db.get_run(int(run_id))
+    if run is None:
+        return None, "run not found"
+    if run.get("engine_kind") != "retail":
+        return None, f"engine_kind={run.get('engine_kind')!r}"
+    if str(run.get("scenario_name") or "") != sc_name:
+        return None, f"run is for {run.get('scenario_name')!r}"
+    if run.get("status") != "ok":
+        return None, f"status={run.get('status')!r}"
+    if not _retail_oracle_matches(run, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
+        return None, "not current (scenario inputs, stand-ins or oracle fingerprint changed)"
+    return run, ""
 
 
 def retail_comparisons_needed(
@@ -291,7 +369,12 @@ def _find_resumable_comparison(
     thread_sched: bool = DEFAULT_THREAD_SCHED,
     retail_clock: bool = DEFAULT_RETAIL_CLOCK,
     shim_dll_sha: str = "",
+    golden_id: int | None = None,
 ) -> dict[str, object] | None:
+    """The newest stored comparison a resumed sweep can keep, or None.
+
+    `golden_id` (H-166, `--golden-from`) keeps only comparisons against that Retail golden.
+    """
     if refresh_retail:
         return None
     with db.connect() as conn:
@@ -306,6 +389,8 @@ def _find_resumable_comparison(
             (scenario_name,),
         ).fetchall()
     for row in rows:
+        if golden_id is not None and int(row["baseline_run_id"]) != int(golden_id):
+            continue
         cand = db.get_run(int(row["candidate_run_id"]))
         base = db.get_run(int(row["baseline_run_id"]))
         if not cand or not base:
@@ -469,6 +554,10 @@ def _compare_builds_impl(
     shim_fps_i = int(args.shim_fps)
     if mode_norm == "shim" and (shim_fps_i < 1 or shim_fps_i > 1000):
         print(json.dumps({"error": f"--shim-fps must be 1..1000, got {shim_fps_i}"}))
+        return 1
+    shim_err = _missing_shim_dll_error(cfg) if mode_norm == "shim" else None
+    if shim_err:
+        print(json.dumps({"error": shim_err}))
         return 1
     try:
         ini_ov = normalize_ini_overrides(args.ini)
@@ -1016,6 +1105,21 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     if mode_norm == "shim" and (shim_fps_i < 1 or shim_fps_i > 1000):
         print(json.dumps({"error": f"--shim-fps must be 1..1000, got {shim_fps_i}"}))
         return 1
+    shim_err = _missing_shim_dll_error(cfg) if mode_norm == "shim" else None
+    if shim_err:
+        print(json.dumps({"error": shim_err}))
+        return 1
+    golden_pins: dict[str, int] = {}
+    golden_from = getattr(args, "golden_from", None)
+    if golden_from is not None:
+        if args.refresh_retail:
+            print(json.dumps({"error": "--golden-from and --refresh-retail cannot be combined"}))
+            return 1
+        try:
+            golden_pins = load_golden_pins(Path(golden_from))
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"error": f"--golden-from {golden_from}: {exc}"}))
+            return 1
     parallel_retail = max(1, min(16, int(args.parallel_retail)))
     raw_pv = args.parallel_viblivion
     # H-28 width benchmark (24 scenarios, build 16): total throughput 370/490/591/625/596 frames/s
@@ -1070,9 +1174,33 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     cached_list: list[dict[str, object]] = []
     retail_cache: dict[str, dict[str, object]] = {}
     active_list: list[dict[str, object]] = []
+    pinned_ids: dict[str, int] = {}  # H-166: scenarios whose golden came from --golden-from
+    golden_fallbacks: dict[str, str] = {}  # pinned goldens that could not be used, and why
 
     for sc in scenarios:
         sc_name = str(sc["name"])
+        # H-166: a --golden-from pin that is still current replaces the newest-golden rule
+        # (and limits --resume to comparisons against it); one that is not warns and falls back.
+        pinned: dict[str, object] | None = None
+        if sc_name in golden_pins:
+            pinned, why = _pinned_golden(
+                db,
+                cfg,
+                sc_name,
+                golden_pins[sc_name],
+                expected_fp,
+                reuse_any_retail=bool(args.reuse_any_retail),
+            )
+            if pinned is not None:
+                pinned_ids[sc_name] = int(pinned["id"])  # type: ignore[arg-type]
+            else:
+                print(
+                    f"warning: {sc_name}: pinned golden R#{golden_pins[sc_name]} from {golden_from} "
+                    f"is not usable ({why}); using the newest current golden instead",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                golden_fallbacks[sc_name] = why
         if args.resume:
             resumed = _find_resumable_comparison(
                 db,
@@ -1094,11 +1222,16 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 thread_sched=thread_sched,
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
+                golden_id=pinned_ids.get(sc_name),
             )
             if resumed is not None:
                 results[sc_name] = {"scenario": sc_name, "status": "resumed", **resumed}
                 continue
         active_list.append(sc)
+        if pinned is not None:
+            retail_cache[sc_name] = pinned
+            cached_list.append(sc)
+            continue
         if not args.refresh_retail:
             retail_runs = db.list_runs(scenario_name=sc_name, engine_kind="retail", limit=25)
             r_match = next(
@@ -1140,6 +1273,11 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         "retail_clock": bool(retail_clock and mode_norm == "shim"),
         "shim_dll": str(cfg.shim_dll) if mode_norm == "shim" else "",
         "shim_dll_sha256": shim_sha,
+        # H-166: each result's baseline_run_id is the golden it was scored against. With
+        # --golden-from, these say which goldens were pinned and which pins fell back.
+        "golden_from": str(golden_from) if golden_from is not None else "",
+        "golden_pinned": pinned_ids,
+        "golden_pin_fallbacks": golden_fallbacks,
         "total_scenarios": len(scenarios),
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "results": results,
@@ -1152,7 +1290,12 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
         f"Sweep build=#{build_id} ({target_build.get('label')}) mode={mode_norm} "
         f"scenarios={total_n} resumed={len(results)} missing_retail={len(need_retail)} "
         f"parallel_retail={parallel_retail} parallel_viblivion={parallel_viblivion} "
-        f"parallel_compare={parallel_compare}",
+        f"parallel_compare={parallel_compare}"
+        + (
+            f" golden_pinned={len(pinned_ids)} golden_pin_fallbacks={len(golden_fallbacks)}"
+            if golden_from is not None
+            else ""
+        ),
         flush=True,
     )
 
@@ -1368,7 +1511,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 f"{sc_name}: {card.get('verdict_label')} "
                 f"head={card.get('headline_pct')}% vis={(tracks.get('visual') or {}).get('pct')}% "
                 f"state={(tracks.get('state_memory') or {}).get('pct')}% "
-                f"({vs.get('wall_seconds')}s)"
+                f"R#{base_id} V#{cand_id} ({vs.get('wall_seconds')}s)"
             ),
         )
 
@@ -1809,6 +1952,17 @@ def main(argv: list[str] | None = None) -> int:
         "--resume",
         action="store_true",
         help="Skip scenarios already compared for this build/mode/oracle fingerprint",
+    )
+    swp.add_argument(
+        "--golden-from",
+        type=Path,
+        default=None,
+        metavar="REPORT_JSON",
+        help=(
+            "Pin each scenario's Retail golden to the one a previous sweep report used "
+            "(its baseline_run_id), when that golden is still current; otherwise warn and use the "
+            "newest current golden (H-166)"
+        ),
     )
     swp.add_argument(
         "--parallel-retail",
@@ -2282,6 +2436,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if run.get("status") == "ok" else 1
 
     if args.cmd == "run-ab":
+        shim_err = _missing_shim_dll_error(cfg) if args.shim else None
+        if shim_err:  # before capturing a golden the viblivion run cannot use (H-165)
+            print(json.dumps({"error": shim_err}))
+            return 1
         db = _sync_db(cfg)
         ini_ov = normalize_ini_overrides(args.ini)
         retail_ov = filter_retail_ini_overrides(ini_ov)
