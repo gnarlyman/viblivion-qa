@@ -22,6 +22,10 @@ WEATHER_PIN_OPTOUT_SCENARIOS = frozenset(
         # NPC schedule; suspected trigger of the ~28 off-screen G-38 actor diffs in the end
         # save (unpinned scenarios that never change GameHour show <= 7). Probe for G-38.
         "s_spawn_guard_fp",
+        # H-153: main-menu-only (no world, no sky). The world-entry pin typed `fw`/`set gamehour`
+        # into Retail's main-menu console and pushed every shot from frame 128 on by 191 frames.
+        "s_startup_main_menu",
+        "s_main_menu_movie_reset_flash",
     }
 )
 

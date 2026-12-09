@@ -34,11 +34,13 @@ from vibqa.compare.subsystem_diff import (
 )
 from vibqa.config import AppConfig
 from vibqa.db import Database
+from vibqa.scenarios import load_scenario_index
 
 # 6: state compare skips cell-edge pairs (CELL_EDGE_KEYS, H-31).
 # 7: a save only Retail is missing is listed but not scored (H-36).
 # 8: HUD pixel gate checks only opaque HUD template pixels (H-77).
-COMPARE_REPORT_CACHE_VERSION = 8
+# 9: no state track when neither run reached the world (main-menu-only scenarios, H-153).
+COMPARE_REPORT_CACHE_VERSION = 9
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -101,6 +103,18 @@ def _load_run_state(
             frame_sec=harness_frame_sec,
         )
     return []
+
+
+def _main_menu_only_without_world(
+    cfg: AppConfig, scenario_name: str, base: dict[str, Any], cand: dict[str, Any]
+) -> bool:
+    """True for a `main_menu_only` scenario (index.json) when neither run entered the world (H-153)."""
+    if any(r.get("world_entered_frame") is not None for r in (base, cand)):
+        return False
+    entry = next(
+        (e for e in load_scenario_index(cfg.scenarios_dir) if e.get("name") == scenario_name), None
+    )
+    return bool(entry and entry.get("main_menu_only"))
 
 
 def _file_sig(path: Path) -> tuple[int, int] | None:
@@ -585,7 +599,21 @@ def compare_runs(
 
     ref_state = _load_run_state(cfg, base, harness_frame_sec=harness_frame_sec)
     cand_state = _load_run_state(cfg, cand, harness_frame_sec=harness_frame_sec)
-    state_cmp = compare_state_tracks(ref_state, cand_state, align_unpaused=is_unpaused_60hz)
+    if _main_menu_only_without_world(cfg, scenario_name, base, cand):
+        # H-153: a main-menu-only scenario has no player to track. Its only state rows are the
+        # boot frames before the main menu, where the engines set the player's default position and
+        # main-loop mode a few frames apart, which scored every such scenario 50% plus a hard gate.
+        state_cmp = {
+            "comparable": False,
+            "reason": "neither_run_reached_world",
+            "ref_count": len(ref_state),
+            "cand_count": len(cand_state),
+            "metrics": {},
+            "matched_samples": [],
+            "findings": [],
+        }
+    else:
+        state_cmp = compare_state_tracks(ref_state, cand_state, align_unpaused=is_unpaused_60hz)
     state_track_pct: float | None = None
     state_discrete_failures = 0
 
