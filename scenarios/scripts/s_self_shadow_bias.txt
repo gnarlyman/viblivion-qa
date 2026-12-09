@@ -1,8 +1,8 @@
-# s_self_shadow_bias: Test standing distances (550u, 280u) and dialogue activation distances (145u, 70u) on brightly front-lit Chorrol Guard 000C536B at Clear 10 AM sun.
+# s_self_shadow_bias: Test standing distances (550u, 280u) and dialogue activation distances (145u, 70u) on brightly front-lit Chorrol Guard 000C536B at Clear 10 AM sun. player.moveto closes the console by itself (no close toggle after it); each dialogue is left with the Goodbye button.
 # shot: standing_550u @1660
 # shot: standing_280u @1960
 # shot: dlg_reach_145u @2340
-# shot: dlg_close_70u @2780
+# shot: dlg_close_70u @2840
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -25,8 +25,6 @@
 876 text player.moveto 000C536B 0 200 0
 956 key_down 0x1C
 960 key_up 0x1C
-976 key_down 0x29
-980 key_up 0x29
 1120 key_down 0x29
 1124 key_up 0x29
 1148 text fw 00038EEE 1
@@ -50,38 +48,38 @@
 1506 text player.moveto 000C536B 390 -390 0
 1588 key_down 0x1C
 1592 key_up 0x1C
-1606 key_down 0x29
-1610 key_up 0x29
 1635 face 000C536B
 1690 key_down 0x29
 1694 key_up 0x29
 1718 text player.moveto 000C536B 200 -200 0
 1800 key_down 0x1C
 1804 key_up 0x1C
-1818 key_down 0x29
-1822 key_up 0x29
 1910 face 000C536B
 1990 key_down 0x29
 1994 key_up 0x29
 2018 text player.moveto 000C536B 102 -102 0
 2100 key_down 0x1C
 2104 key_up 0x1C
-2118 key_down 0x29
-2122 key_up 0x29
 2210 face 000C536B
 2240 key_down 0x39
 2244 key_up 0x39
-2380 key_down 0x0F
-2384 key_up 0x0F
-2430 key_down 0x29
-2434 key_up 0x29
-2458 text player.moveto 000C536B 50 -50 0
-2540 key_down 0x1C
-2544 key_up 0x1C
-2558 key_down 0x29
-2562 key_up 0x29
-2650 face 000C536B
-2680 key_down 0x39
-2684 key_up 0x39
-2820 key_down 0x0F
-2824 key_up 0x0F
+2380 mouse_move -400 400
+2383 mouse_move -400 400
+2386 mouse_move -400 400
+2389 mouse_move 106 -33
+2399 mouse_button 0 down
+2403 mouse_button 0 up
+2490 key_down 0x29
+2494 key_up 0x29
+2518 text player.moveto 000C536B 50 -50 0
+2600 key_down 0x1C
+2604 key_up 0x1C
+2710 face 000C536B
+2740 key_down 0x39
+2744 key_up 0x39
+2880 mouse_move -400 400
+2883 mouse_move -400 400
+2886 mouse_move -400 400
+2889 mouse_move 106 -33
+2899 mouse_button 0 down
+2903 mouse_button 0 up

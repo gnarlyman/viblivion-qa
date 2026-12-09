@@ -3639,17 +3639,17 @@
       "subsystem": "Rendering & Shaders",
       "intent": "Reproducer for Issue #31 (self-shadow depth bias pull-through / eyeliner artifact) on Chorrol Guard 000C536B at 550u, 280u, 145u dialogue, and 70u dialogue.",
       "status": "confirmed",
-      "exit_frame": 2880,
+      "exit_frame": 2990,
       "shot_frames": [
         1660,
         1960,
         2340,
-        2780
+        2840
       ],
       "world_anchor_frame": 750,
       "owner_note": "Issue #31 self-shadow depth bias reproducer",
       "source": "viblivion-qa",
-      "source_sha256": "4858093951c7cebc2f9c6d6e811d0082c465545ed4aa2b016f3897610745b8ad"
+      "source_sha256": "a90ad70ebe33ce8ae1c9d65dea291affb57eae99fa8a435fc7e7645682ea76fe"
     }
   ]
 }
