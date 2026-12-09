@@ -1,4 +1,4 @@
-# Wave 4 Bound Items, Summons, Fog/Ball/Bolt Projectiles, Reanimate & Save/Load: first-person (R 0x13) in god mode; equips Bound Helmet/Cuirass/Shield/Sword/Bow in open WeyeExterior road, summons Lich/Spider Daedra/Clannfear (NiPSysBombModifier/NiFlipController/bhkMalleableConstraint), fires Bound Arrow + Ice Storm (MagicFogProjectile) + Fire Storm (MagicBallProjectile) + Spark (MagicBoltProjectile) across F5/F9 quicksave/quickload, then slays Skeleton (00024ddb) in WarehouseCreatures and casts TestReanimate (0004a98b) across F5/F9 before cleanly dispelling; ends in mode=1.
+# Wave 4 Bound Items, Summons, Fog/Ball/Bolt Projectiles, Reanimate & Save/Load: first-person (R 0x13) in god mode; equips Bound Helmet/Cuirass/Shield/Sword/Bow in open WeyeExterior road, summons Lich/Spider Daedra/Clannfear (NiPSysBombModifier/NiFlipController/bhkMalleableConstraint), fires Bound Arrow + Ice Storm (MagicFogProjectile) + Fire Storm (MagicBallProjectile) + Spark (MagicBoltProjectile) across F5/F9 quicksave/quickload, then slays Skeleton (00024ddb) in WarehouseCreatures and casts TestReanimate (0004a98b) across F5/F9 before cleanly dispelling; ends in mode=1. G-81: the after-quickload shot is at 5379, after the view reset and before the 5383 attack click; at 5411 it opened the console 28 frames into the swing and froze the Bound Sword at a run-dependent phase (looked like a bow).
 # shot: before_wave4_bound_summon @800
 # r phase1_bound_summon_projectiles_saveload @2195
 # shot: bound_armor_and_sword_active @3734
@@ -6,7 +6,7 @@
 # shot: summon_lich_conjuration @4050
 # shot: summon_clannfear_active @4364
 # shot: quicksave_bound_summon_fog @5013
-# shot: after_quickload_bound_summon_fog @5411
+# shot: after_quickload_bound_summon_fog @5379
 # r phase2_reanimate_corpse_saveload @5534
 # shot: corpse_before_reanimate @6596
 # shot: reanimate_active @6757

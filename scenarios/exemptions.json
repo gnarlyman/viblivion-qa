@@ -65,6 +65,29 @@
       "ref_size": [640, 480],
       "rect": {"x": 428, "y": 284, "w": 44, "h": 42},
       "applies_profiles": ["60hz_parity", "62hz_parity", "shim_60hz", "unlocked"]
+    },
+    {
+      "id": "menus_tour_video_options_f03422",
+      "scenario": "s_menus_tour",
+      "frame": 3422,
+      "category": "INTENTIONAL_UI",
+      "label": "Video options page: viblivion's added options",
+      "reason": "H-160: viblivion's Video page lists Resolution Scale, UI Scale, Window Mode, VSync, Frame Limit and Show FPS where Retail lists Brightness and the fade sliders; intentional viblivion feature. Rect = the dense diff box of R#5542 vs V#5610/V#5677 (x 114-513, y 120-336) plus 4 px.",
+      "ref_size": [640, 480],
+      "rect": {"x": 110, "y": 116, "w": 408, "h": 225},
+      "applies_profiles": ["shim_60hz"]
+    },
+    {
+      "id": "menus_tour_controls_page_f03648",
+      "scenario": "s_menus_tour",
+      "frame": 3648,
+      "category": "INTENTIONAL_UI",
+      "label": "Controls options page: viblivion's Controller Sensitivity and larger panel",
+      "reason": "H-160: viblivion's Controls page adds a Controller Sensitivity slider and draws a larger panel; intentional viblivion feature. Rect = the dense diff box of R#5542 vs V#5610/V#5677 (x 18-622, y 28-452) plus 2 px. allow_hud_override: the menu hides the HUD on both engines, and viblivion's larger panel covers the fixed HUD rectangles (status bars, compass, active effects) where Retail shows the fists or the room.",
+      "ref_size": [640, 480],
+      "rect": {"x": 16, "y": 26, "w": 609, "h": 429},
+      "allow_hud_override": true,
+      "applies_profiles": ["shim_60hz"]
     }
   ]
 }

@@ -1,4 +1,4 @@
-# Fight: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm (god mode), tai (actor AI frozen globally, typed before any prid: with a selected ref tai toggles only that ref), player.placeatme 0006E912 1 90 0 (a wolf), then prid FF0008FD and SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 pin it 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a wandering wolf's path depends on RNG draw counts, G-43 / H-81 / H-88), close the console, stand still and punch the frozen wolf with the left mouse button every 45 frames; shots every 45 frames. The harness input action "face FF0008FD" turns the player toward it before the first punch and every 90 frames after (input.log FACE lines). After the last punch R toggles to third person for the final shots. Trade-off: the wolf does not fight back. End probe (after the last fight shot): console prid FF0008FD, GetAV Health, GetAV Fatigue, GetPos X, GetPos Y, GetAV Aggression, with a console shot, then the console is closed before the end save.
+# Fight: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm (god mode), tai (actor AI frozen globally, typed before any prid: with a selected ref tai toggles only that ref), player.placeatme 0006E912 1 90 0 (a wolf), then prid FF0008FD and SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 pin it 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a wandering wolf's path depends on RNG draw counts, G-43 / H-81 / H-88), close the console, stand still and punch the frozen wolf with the left mouse button every 90 frames (at each face), with each punch shot 60 frames after its click so the fists are back at guard (each punch's animation variant is a Random() % 3 roll whose draw order differs between engines, and a click 45 frames after the previous one chains into the next attack, G-63). The harness input action "face FF0008FD" turns the player toward it before the first punch and every 90 frames after (input.log FACE lines). After the last punch R toggles to third person for the final shots. Trade-off: the wolf does not fight back. End probe (after the last fight shot): console prid FF0008FD, GetAV Health, GetAV Fatigue, GetPos X, GetPos Y, GetAV Aggression, with a console shot, then the console is closed before the end save.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -43,24 +43,14 @@
 1308 key_up 0x29
 1424 mouse_button 0 down
 1428 mouse_button 0 up
-1469 mouse_button 0 down
-1473 mouse_button 0 up
 1514 mouse_button 0 down
 1518 mouse_button 0 up
-1559 mouse_button 0 down
-1563 mouse_button 0 up
 1604 mouse_button 0 down
 1608 mouse_button 0 up
-1649 mouse_button 0 down
-1653 mouse_button 0 up
 1694 mouse_button 0 down
 1698 mouse_button 0 up
-1739 mouse_button 0 down
-1743 mouse_button 0 up
 1784 mouse_button 0 down
 1788 mouse_button 0 up
-1829 mouse_button 0 down
-1833 mouse_button 0 up
 1874 mouse_button 0 down
 1878 mouse_button 0 up
 1938 key_down 0x13

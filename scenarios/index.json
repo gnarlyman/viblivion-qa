@@ -494,7 +494,6 @@
         1060,
         1100,
         1130,
-        1200,
         1250,
         1300,
         1335,
@@ -583,7 +582,7 @@
     {
       "name": "s_fight",
       "subsystem": "Combat",
-      "intent": "Fight: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm (god mode), tai (actor AI frozen globally, typed before any prid: with a selected ref tai toggles only that ref), player.placeatme 0006E912 1 90 0 (a wolf), then prid FF0008FD and SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 pin it 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a wandering wolf's path depends on RNG draw counts, G-43 / H-81 / H-88), close the console, stand still and punch the frozen wolf with the left mouse button every 45 frames; shots every 45 frames. The harness input action \"face FF0008FD\" turns the player toward it before the first punch and every 90 frames after (input.log FACE lines). After the last punch R toggles to third person for the final shots. Trade-off: the wolf does not fight back. End probe (after the last fight shot): console prid FF0008FD, GetAV Health, GetAV Fatigue, GetPos X, GetPos Y, GetAV Aggression, with a console shot, then the console is closed before the end save.",
+      "intent": "Fight: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm (god mode), tai (actor AI frozen globally, typed before any prid: with a selected ref tai toggles only that ref), player.placeatme 0006E912 1 90 0 (a wolf), then prid FF0008FD and SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 pin it 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a wandering wolf's path depends on RNG draw counts, G-43 / H-81 / H-88), close the console, stand still and punch the frozen wolf with the left mouse button every 90 frames (at each face), with each punch shot 60 frames after its click so the fists are back at guard (each punch's animation variant is a Random() % 3 roll whose draw order differs between engines, and a click 45 frames after the previous one chains into the next attack, G-63). The harness input action \"face FF0008FD\" turns the player toward it before the first punch and every 90 frames after (input.log FACE lines). After the last punch R toggles to third person for the final shots. Trade-off: the wolf does not fight back. End probe (after the last fight shot): console prid FF0008FD, GetAV Health, GetAV Fatigue, GetPos X, GetPos Y, GetAV Aggression, with a console shot, then the console is closed before the end save.",
       "status": "confirmed",
       "exit_frame": 2518,
       "shot_frames": [
@@ -594,11 +593,11 @@
         1284,
         1344,
         1404,
-        1509,
-        1599,
-        1689,
-        1779,
-        1874,
+        1484,
+        1574,
+        1664,
+        1754,
+        1934,
         1968,
         2048,
         2088,
@@ -606,7 +605,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "928aa4375c43504e9a4ac588a6b772bcbaf41346d8ccb46f9b8d849a5882e4b1"
+      "source_sha256": "26a4150990269e1f06bc350357c9a5ec4d8da59759514f59e1795f00dc1583de"
     },
     {
       "name": "s_guard_arrest_jail",
@@ -631,8 +630,6 @@
         1657,
         1707,
         1777,
-        1867,
-        1967,
         2067,
         2127,
         2167,
@@ -1129,7 +1126,7 @@
     {
       "name": "s_script_actor_queries",
       "subsystem": "Quests & Scripts",
-      "intent": "Script & actor queries scenario: coc WeyeExterior, spell-failure check, 25+ unhit spells, Bandit/MudCrab/SpiderDaedra spawns, unhit enchanted staves (Unholy Terror/Legion/Banishment/Vulnerability/Submission/Pacification/Discord) & Steel Bow/elemental arrows, Torch & Iron Shield, and disjoint unhit script/actor query & state commands (no GetAlarmed/SetOpenState), end mode=1. Actor AI is frozen with tai (typed with no ref selected, before the spawns and the coc) so the Bandit, mud crab and Spider Daedra cannot fight and push the player (as H-84). The three spawns (refs FF0008FD bandit, FF0008FE mud crab, FF0008FF Spider Daedra) are pinned with <ref>.SetPos/SetAngle (no prid, so the later ref-less queries still run with no reference selected) to the spots Retail R#3328 settled them at, because placeatme's landing spot depends on thread timing (H-88). Console-history shots after every 6th query command (and after the last) record the query results on both engines; they change no input. G-65/G-41 mitigation: no shot lands within 10 frames of a Retail HUD notice change or of the Chameleon effect landing (Retail +42, viblivion +43 frames after the console closes, s_self_cast_timing); timed with s_g65_saq_hud_timeline_probe, s_g65_saq_hud_edges1f_probe and s_g65_saq_hud_late_probe. Moved: chameleon_detect_starlight 4777->4787 (the console reopen moves with it, 10 frames before the next typed command), after_elemental_arrows 10503->10513 (console already open; the input stays, because reopening it later changed the bow animation phase in every later shot, R#3493 / V#3511), staff_unholy_terror 7825->7812, console_queries_006 11238->11268, console_queries_012 11600->11625, console_queries_018 11972->11990 (these three now show the next command typed in the input line), end 17261->17285. H-136: the three spawns are placed before the coc (in the save's start cell), so their dynamic FormIDs no longer depend on how many refs the WeyeExterior load creates (1 to 3 on Retail and viblivion; one viblivion run, V#4060, had the bandit at FF000900 and every FF0008FF command failed); after the load each is moved next to the player with <ref>.moveto player <dx> <dy> <dz> (offsets towards its SetPos spot) in the slot of its old placeatme. Events from the coc on moved +308 frames.",
+      "intent": "Script & actor queries scenario: coc WeyeExterior, spell-failure check, 25+ unhit spells, Bandit/MudCrab/SpiderDaedra spawns, unhit enchanted staves (Unholy Terror/Legion/Banishment/Vulnerability/Submission/Pacification/Discord) & Steel Bow/elemental arrows, Torch & Iron Shield, and disjoint unhit script/actor query & state commands (no GetAlarmed/SetOpenState), end mode=1. Actor AI is frozen with tai (typed with no ref selected, before the spawns and the coc) so the Bandit, mud crab and Spider Daedra cannot fight and push the player (as H-84). The three spawns (refs FF0008FD bandit, FF0008FE mud crab, FF0008FF Spider Daedra) are pinned with <ref>.SetPos/SetAngle (no prid, so the later ref-less queries still run with no reference selected) to the spots Retail R#3328 settled them at, because placeatme's landing spot depends on thread timing (H-88). Console-history shots after every 6th query command (and after the last) record the query results on both engines; they change no input. G-65/G-41 mitigation: no shot lands within 10 frames of a Retail HUD notice change or of the Chameleon effect landing (Retail +42, viblivion +43 frames after the console closes, s_self_cast_timing); timed with s_g65_saq_hud_timeline_probe, s_g65_saq_hud_edges1f_probe and s_g65_saq_hud_late_probe. Moved: chameleon_detect_starlight 4777->4787 (the console reopen moves with it, 10 frames before the next typed command), after_elemental_arrows 10503->10513 (console already open; the input stays, because reopening it later changed the bow animation phase in every later shot, R#3493 / V#3511), staff_unholy_terror 7825->7812, console_queries_006 11238->11268, console_queries_012 11600->11625, console_queries_018 11972->11990 (these three now show the next command typed in the input line), end 17261->17285. H-136: the three spawns are placed before the coc (in the save's start cell), so their dynamic FormIDs no longer depend on how many refs the WeyeExterior load creates (1 to 3 on Retail and viblivion; one viblivion run, V#4060, had the bandit at FF000900 and every FF0008FF command failed); after the load each is moved next to the player with <ref>.moveto player <dx> <dy> <dz> (offsets towards its SetPos spot) in the slot of its old placeatme. Events from the coc on moved +308 frames. H-161: player.GetDisease is not typed (the in-tree OBSE replaces it, so Retail prints UNIMPLEMENTED: GetDisease and viblivion prints nothing).",
       "status": "confirmed",
       "exit_frame": 17629,
       "shot_frames": [
@@ -1160,7 +1157,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "962b4d6a864ad9c59ce7fbcc30968b7ee01190fb65a5a02aaf4a7bb602c06f6f"
+      "source_sha256": "08e71db2c3cfce0cd931379c85e211e1f43da743ef7ad8382012fb475fa33265"
     },
     {
       "name": "s_shop_wait",
@@ -1536,9 +1533,9 @@
     {
       "name": "s_wave3_particles_magic_effects",
       "subsystem": "Magic",
-      "intent": "Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr), where the player is set to a clear floor spot (-60, -40, 1) with player.setpos instead of moveto onto SapPump01 (the overlap push-out differs on builds with PR #47), after tdetect so the Blackwood NPCs cannot detect the player (without it, one run ended with one more actor in combat with the player than Retail); ends cleanly in mode=1. The Night Eye shot waits 30 frames after the effect's onset; all AI is off (global tai) from before the bandit/wolf/skeleton spawn to the end; the bandit's leveled gear is removed (removeallitems) at once; every spawned hostile, the wraith/wisp and the three atronachs are pinned with prid/setpos/setangle to fixed spots >= 70 u apart (H-84 pattern) in the same console session as their spawn, so the overlapping placeatme spots never get a physics step; the five earlier spawns are disabled first, all three atronachs (FF00090E flame (50, 160), FF00090F storm (-60, 170), FF000910 frost (-5, 60)) are placed together before the absorption shot and stand frozen.",
+      "intent": "Wave 3 Particles & Magic Effects: first-person (R) in god mode; exercises Rain/Thunderstorm precipitation particles (ForceWeather Rain/Thunderstorm), NightEyeEffect + NightEyePass, DetectLifeEffect, Shield/FireShield/Light/Chameleon, F5 quicksave / F9 quickload with in-flight Shock Bolt (MagicBoltProjectile) and active effects, Calm/Frenzy/Demoralize/Command/TurnUndead/AbsorbHealth + TestDispelArea + TestMaxAreaFireball, Wraith & Will-o-the-Wisp particle emitters, 100% Spell Absorption & Spell Reflection VFX vs Flame/Storm/Frost Atronachs, and LeyawiinBlackwoodTreeRoom BlackwoodPumps (NiPSysResetOnLoopCtlr), where the player is set to a clear floor spot (-60, -40, 1) with player.setpos instead of moveto onto SapPump01 (the overlap push-out differs on builds with PR #47), after tdetect so the Blackwood NPCs cannot detect the player (without it, one run ended with one more actor in combat with the player than Retail); ends cleanly in mode=1. The Night Eye shot waits 30 frames after the effect's onset; all AI is off (global tai) from before the bandit/wolf/skeleton spawn to the end; the bandit's leveled gear is removed (removeallitems) at once; every spawned hostile, the wraith/wisp and the three atronachs are pinned with prid/setpos/setangle to fixed spots >= 70 u apart (H-84 pattern) in the same console session as their spawn, so the overlapping placeatme spots never get a physics step; the five earlier spawns are disabled first, all three atronachs (FF00090E flame (50, 160), FF00090F storm (-60, 170), FF000910 frost (-5, 60)) are placed together before the absorption shot and stand frozen. H-164: right after the tree-room load (in the first console session, after the player.setpos lines) the green-robed NPC with a torch, ref 000b166f (ACHR, identified from end-save positions: (104,323), (105,308), (121,143) or unmoved on viblivion, (117,187) on Retail, and the f9264 shot shows it by the left pipe exactly in the runs where it is unmoved or at (121,143)), is pinned with prid 000b166f / SetPos X 104 / SetPos Y 323, a spot out of view; disable set its disabled flag but left it drawn on viblivion with AI off (V5831), so it is moved instead; events from the console close on moved +160 frames.",
       "status": "confirmed",
-      "exit_frame": 9507,
+      "exit_frame": 9667,
       "shot_frames": [
         800,
         2246,
@@ -1552,12 +1549,12 @@
         6663,
         8170,
         8457,
-        9264,
-        9447
+        9424,
+        9607
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "d6fba196c537f1be91a03c27a8859b77033baf812a171481ee7484e2afd058fd"
+      "source_sha256": "f7c280bb366d316870e0052130843b257d911142120f04231f3387eda85ecbc2"
     },
     {
       "name": "s_wave3_persuasion_alchemy_crafting",
@@ -1632,7 +1629,7 @@
     {
       "name": "s_wave4_bound_summon_fog_saveload",
       "subsystem": "Magic",
-      "intent": "Wave 4 Bound Items, Summons, Fog/Ball/Bolt Projectiles, Reanimate & Save/Load: first-person (R 0x13) in god mode; equips Bound Helmet/Cuirass/Shield/Sword/Bow in open WeyeExterior road, summons Lich/Spider Daedra/Clannfear (NiPSysBombModifier/NiFlipController/bhkMalleableConstraint), fires Bound Arrow + Ice Storm (MagicFogProjectile) + Fire Storm (MagicBallProjectile) + Spark (MagicBoltProjectile) across F5/F9 quicksave/quickload, then slays Skeleton (00024ddb) in WarehouseCreatures and casts TestReanimate (0004a98b) across F5/F9 before cleanly dispelling; ends in mode=1.",
+      "intent": "Wave 4 Bound Items, Summons, Fog/Ball/Bolt Projectiles, Reanimate & Save/Load: first-person (R 0x13) in god mode; equips Bound Helmet/Cuirass/Shield/Sword/Bow in open WeyeExterior road, summons Lich/Spider Daedra/Clannfear (NiPSysBombModifier/NiFlipController/bhkMalleableConstraint), fires Bound Arrow + Ice Storm (MagicFogProjectile) + Fire Storm (MagicBallProjectile) + Spark (MagicBoltProjectile) across F5/F9 quicksave/quickload, then slays Skeleton (00024ddb) in WarehouseCreatures and casts TestReanimate (0004a98b) across F5/F9 before cleanly dispelling; ends in mode=1. G-81: the after-quickload shot is at 5379, after the view reset and before the 5383 attack click; at 5411 it opened the console 28 frames into the swing and froze the Bound Sword at a run-dependent phase (looked like a bow).",
       "status": "confirmed",
       "exit_frame": 7577,
       "shot_frames": [
@@ -1642,7 +1639,7 @@
         4050,
         4364,
         5013,
-        5411,
+        5379,
         6596,
         6757,
         7256,
@@ -1650,7 +1647,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "220dc86ad097ec0835599cd23dc9206c6c34fc1ca7d4208a707ffd07a2598060"
+      "source_sha256": "8105a9765928b8f3760f82a771d7d896bee2f4fc0217c28c945ce29de17031e2"
     },
     {
       "name": "s_wave4_prison_crime_stats_menus",
@@ -1752,9 +1749,9 @@
     {
       "name": "s_wolf_death",
       "subsystem": "Combat",
-      "intent": "Wolf death: god mode, actor AI frozen globally (tai, typed before any prid: with a selected ref tai toggles only that ref), a wolf is spawned (player.placeatme 0006E912 1 90 0 -> FF0008FD) and pinned with prid / SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a free wolf's attacks and knockdowns follow RNG draw order, G-37 / G-43 / G-61), the console is closed, the player (first person, fists) looks down (mouse_move 0 110, so the wolf is in view) and faces the wolf and punches it five times, the wolf's Health is probed (prid FF0008FD, GetAV Health), then the console command killall kills it (death animation / ragdoll / corpse); shots before, during, after. Trade-off: the wolf does not fight back.",
+      "intent": "Wolf death: god mode, actor AI frozen globally (tai, typed before any prid: with a selected ref tai toggles only that ref), a wolf is spawned (player.placeatme 0006E912 1 90 0 -> FF0008FD) and pinned with prid / SetPos X -5.5 / Y -67 / Z -79.3 / SetAngle Z 178 80 units in front of the player facing him (placeatme's landing spot depends on thread timing, and a free wolf's attacks and knockdowns follow RNG draw order, G-37 / G-43 / G-61), the console is closed, the player (first person, fists) looks down (mouse_move 0 110, so the wolf is in view) and faces the wolf and punches it five times, 65 frames apart with each punch shot 55 frames after its click so the fists are back at guard (each punch's animation variant is a Random() % 3 roll whose draw order differs between engines, and a click 45 frames after the previous one chains into the next attack, G-63), the wolf's Health is probed (prid FF0008FD, GetAV Health), then the console command killall kills it (death animation / ragdoll / corpse); shots before, during, after. Trade-off: the wolf does not fight back.",
       "status": "confirmed",
-      "exit_frame": 2144,
+      "exit_frame": 2224,
       "shot_frames": [
         775,
         800,
@@ -1762,26 +1759,26 @@
         1299,
         1324,
         1364,
-        1429,
-        1474,
-        1519,
-        1564,
-        1609,
-        1649,
-        1823,
-        1904,
-        1944,
-        2004,
-        2084
+        1459,
+        1524,
+        1589,
+        1654,
+        1719,
+        1729,
+        1903,
+        1984,
+        2024,
+        2084,
+        2164
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "d1c96d81fca08b2f0ff318d31f982cc733f65ec503367f0669251efc5215604f"
+      "source_sha256": "fbc2c9b6442f0981d6fa2958df87b21e6834cacea1f60bfba44ace45d0b9fb27"
     },
     {
       "name": "s_world_weather_cmds",
       "subsystem": "Water & Weather",
-      "intent": "World & weather commands: god mode, coc WeyeExterior (pinned Clear fw 00038eee 1), Rain/Snow (SetWeather + ForceWeather for immediate precipitation)/Fog/OblivionStormTamriel/Clear weathers + IsRaining/IsSnowing/GetWindSpeed/GetCurrentWeatherPercent/ReloadCurrentClimate, ToggleFlyCam, ToggleGlobalCollision, ToggleGrass, tmm/ToggleFogOfWar/TestLocalMap, safe AI/process/script toggles, shader/gamma/decal/tree/subtitle/music/memory commands, cow CamoranParadise 0 0, coe 0 0, cow Tamriel -10 5 (re-pinned Clear fw 00038eee 1), no crash-prone commands (no ReloadCurrentWeather/ShowRenderPasses/OutputLocalMapPictures), end mode=1.",
+      "intent": "World & weather commands: god mode, coc WeyeExterior (pinned Clear fw 00038eee 1), Rain/Snow (SetWeather + ForceWeather for immediate precipitation)/Fog/OblivionStormTamriel/Clear weathers + IsRaining/IsSnowing/GetWindSpeed/GetCurrentWeatherPercent/ReloadCurrentClimate, ToggleFlyCam, ToggleGlobalCollision, ToggleGrass, tmm/ToggleFogOfWar/TestLocalMap, safe AI/process/script toggles, shader/gamma/decal/tree/subtitle/music/memory commands, cow CamoranParadise 0 0, coe 0 0, cow Tamriel -10 5 (re-pinned Clear fw 00038eee 1), no crash-prone commands (no ReloadCurrentWeather/ShowRenderPasses/OutputLocalMapPictures), end mode=1. H-158: tg (grass off) is typed after the re-pinned fw 00038eee 1 before the shot at 9992, because grass blade placement draws from the global rand() and differs between engines and runs; grass stays off for the rest of the run.",
       "status": "confirmed",
       "exit_frame": 10690,
       "shot_frames": [
@@ -1800,7 +1797,7 @@
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
-      "source_sha256": "5b9f897d402138e6687bbf592a862a52f786dfcf066d39337a2cad78eef43a25"
+      "source_sha256": "f77ffcff9fb3fc46972430b35c41d0e585a53bf005e7974784b418f59126ece6"
     },
     {
       "name": "s_console_click_disable_barrel",

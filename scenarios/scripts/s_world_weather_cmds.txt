@@ -1,4 +1,4 @@
-# World & weather commands: god mode, coc WeyeExterior (pinned Clear fw 00038eee 1), Rain/Snow (SetWeather + ForceWeather for immediate precipitation)/Fog/OblivionStormTamriel/Clear weathers + IsRaining/IsSnowing/GetWindSpeed/GetCurrentWeatherPercent/ReloadCurrentClimate, ToggleFlyCam, ToggleGlobalCollision, ToggleGrass, tmm/ToggleFogOfWar/TestLocalMap, safe AI/process/script toggles, shader/gamma/decal/tree/subtitle/music/memory commands, cow CamoranParadise 0 0, coe 0 0, cow Tamriel -10 5 (re-pinned Clear fw 00038eee 1), no crash-prone commands (no ReloadCurrentWeather/ShowRenderPasses/OutputLocalMapPictures), end mode=1.
+# World & weather commands: god mode, coc WeyeExterior (pinned Clear fw 00038eee 1), Rain/Snow (SetWeather + ForceWeather for immediate precipitation)/Fog/OblivionStormTamriel/Clear weathers + IsRaining/IsSnowing/GetWindSpeed/GetCurrentWeatherPercent/ReloadCurrentClimate, ToggleFlyCam, ToggleGlobalCollision, ToggleGrass, tmm/ToggleFogOfWar/TestLocalMap, safe AI/process/script toggles, shader/gamma/decal/tree/subtitle/music/memory commands, cow CamoranParadise 0 0, coe 0 0, cow Tamriel -10 5 (re-pinned Clear fw 00038eee 1), no crash-prone commands (no ReloadCurrentWeather/ShowRenderPasses/OutputLocalMapPictures), end mode=1. H-158: tg (grass off) is typed after the re-pinned fw 00038eee 1 before the shot at 9992, because grass blade placement draws from the global rand() and differs between engines and runs; grass stays off for the rest of the run.
 # shot: before_world_weather @800
 # shot: weye_exterior @1332
 # shot: weather_rain @1743
@@ -453,8 +453,11 @@
 9870 text fw 00038eee 1
 9910 key_down 0x1C
 9913 key_up 0x1C
-9923 key_down 0x29
-9927 key_up 0x29
+9921 text tg
+9947 key_down 0x1C
+9950 key_up 0x1C
+9958 key_down 0x29
+9962 key_up 0x29
 10002 key_down 0x29
 10006 key_up 0x29
 10026 text coc WeyeExterior
