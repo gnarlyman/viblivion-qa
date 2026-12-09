@@ -32,9 +32,10 @@ $me = "$env:USERDOMAIN\$env:USERNAME"
 function Register-InteractiveTask {
   param([string]$Name, [string]$ArgString, [string]$Description)
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $ArgString -WorkingDirectory $root
+  # At logon only. Never add a repeating trigger: each run of the task starts a
+  # powershell.exe that flashes a console window on the user's desktop.
   $triggers = @(
-    (New-ScheduledTaskTrigger -AtLogOn -User $me),
-    (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650))
+    (New-ScheduledTaskTrigger -AtLogOn -User $me)
   )
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
     -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
