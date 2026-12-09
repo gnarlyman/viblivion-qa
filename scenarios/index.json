@@ -3858,6 +3858,22 @@
       "owner_note": "G-82 probe; dense shots of the Hail Storm frost cloud at the far wall",
       "source": "viblivion-qa",
       "source_sha256": "7e0d187893fddecc7f1eaeb7c53ce897a23eaed6aeb2cecf11e51eae90e23a33"
+    },
+    {
+      "name": "s_pr81_icmarket_flicker",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Reproducer for PR #81 Z-fighting/flickering at IC Market District (33432.81, 71352.04, 3342.82).",
+      "status": "confirmed",
+      "exit_frame": 1700,
+      "shot_frames": [
+        1600,
+        1630,
+        1660
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "PR #81 Z-fighting reproducer",
+      "source": "viblivion-qa",
+      "source_sha256": "87fac71c5d3901c369bb732668d1562c347544f514a54e233149d859a88380fb"
     }
   ]
 }
