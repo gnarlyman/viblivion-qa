@@ -346,21 +346,21 @@ def main() -> None:
         ISSUES_DIR / "G-90" / "blink_knockdown_ragdoll_240hz.gif",
         [
             (
-                _load_with_inset(_run_shot(7527, 2470)),
+                _load_with_inset(_run_shot(7527, 2503)),
                 "Bug G-90 (Knockdown Ragdoll) — Retail 60 Hz",
-                "Clean in-place collapse on fatigue < 0 (R#7527)",
+                "Clean in-place knee collapse on fatigue < 0 (R#7527, f02503)",
                 C_60,
             ),
             (
-                _load_with_inset(_run_shot(7531, 2470)),
+                _load_with_inset(_run_shot(7531, 2503)),
                 "Bug G-90 — main 240 Hz (BEFORE PR2)",
-                "Weapon force skipped -> flung midair (Y=-24.81, V#7531)",
+                "Weapon force skipped -> flung midair (27,139 px vs R, V#7531)",
                 C_BASE,
             ),
             (
-                _load_with_inset(_run_shot(7534, 2470)),
+                _load_with_inset(_run_shot(7534, 2503)),
                 "Bug G-90 — PR2 240 Hz (AFTER Fix)",
-                "Clean collapse in place matching 60 Hz (X=3.41, V#7534)",
+                "Clean knee collapse matching 60 Hz (27,634 px vs Before, V#7534)",
                 C_FIXED,
             ),
         ],
@@ -471,7 +471,7 @@ def main() -> None:
         [
             (
                 _load_with_inset(
-                    CUSTOM_PROBES / "g94_pr3_60_b103" / "HarnessShot_26.293.png",
+                    CUSTOM_PROBES / "g94_pr3_60_b103" / "HarnessShot_25.933.png",
                     crop_box=crop_g94,
                     inset_scale=1.5,
                     accent=C_60,
@@ -483,26 +483,26 @@ def main() -> None:
             ),
             (
                 _load_with_inset(
-                    CUSTOM_PROBES / "g94_pr3_240_b103" / "HarnessShot_26.293.png",
+                    CUSTOM_PROBES / "g94_pr3_240_b103" / "HarnessShot_25.933.png",
                     crop_box=crop_g94,
                     inset_scale=1.5,
                     accent=C_BASE,
                     inset_label="1.5x Footwork Stride",
                 ),
                 "Bug G-94 — main 240 Hz (BEFORE PR3)",
-                "dx=4 px/frame -> fPCTurnScale 4x small, legs frozen (#103)",
+                "dx=4 px/frame -> fPCTurnScale 4x small, narrow stance (#103)",
                 C_BASE,
             ),
             (
                 _load_with_inset(
-                    CUSTOM_PROBES / "g94_pr3_240_pr3" / "HarnessShot_26.293.png",
+                    CUSTOM_PROBES / "g94_pr3_240_pr3" / "HarnessShot_25.933.png",
                     crop_box=crop_g94,
                     inset_scale=1.5,
                     accent=C_FIXED,
                     inset_label="1.5x Footwork Stride",
                 ),
                 "Bug G-94 — PR3 240 Hz (AFTER Fix)",
-                "Full turning footwork stride restored (12,587 px diff, #110)",
+                "Wide footwork stride restored (6,121 px crop diff, #110)",
                 C_FIXED,
             ),
         ],
@@ -528,7 +528,7 @@ def main() -> None:
                     vline_x=50,
                 ),
                 "Bug G-95 — main 240 Hz (BEFORE PR3)",
-                "Linear k*dt lags -4 px right of marker (101,920 px diff, #103)",
+                "Linear k*dt lags -4 px right (38,451 px top-half diff, #103)",
                 C_BASE,
             ),
             (
@@ -537,14 +537,37 @@ def main() -> None:
                     vline_x=50,
                 ),
                 "Bug G-95 — PR3 240 Hz (AFTER Fix)",
-                "Exponential follow aligns 0 px shift on marker (#110)",
+                "0 px shift on marker (12,706 px top-half vs 60 Hz, #110)",
                 C_FIXED,
             ),
         ],
     )
 
-    # 8. G-96: NodeInFrustum stale GetTickCount() timeline chart (PR4 isolated #103 vs #111)
+    # 8. G-96: NodeInFrustum stale GetTickCount() chart + persistent-NPC +4ms snap visual (#103 vs #111)
     make_g96_chart(ISSUES_DIR / "G-96" / "chart_frustum_stale_los_240hz.png")
+    make_triptych_and_blink(
+        ISSUES_DIR / "G-96" / "triptych_frustum_stale_los_240hz.png",
+        ISSUES_DIR / "G-96" / "blink_frustum_stale_los_240hz.gif",
+        [
+            (
+                _load_with_inset(
+                    CUSTOM_PROBES / "g96_ael_snap_240_b103" / "HarnessShot_11.004.png",
+                ),
+                "Bug G-96 — main 240 Hz (+4 ms After 180° Snap, BEFORE)",
+                "Aelwin (00185fe1) in plain sight yet GetLOS = FALSE (3/5 snaps stale, #103)",
+                C_BASE,
+            ),
+            (
+                _load_with_inset(
+                    CUSTOM_PROBES / "g96_ael_snap_240_pr4" / "HarnessShot_11.004.png",
+                ),
+                "Bug G-96 — PR4 240 Hz (+4 ms After 180° Snap, AFTER)",
+                "Frustum updated on snap frame: GetLOS = TRUE immediately (5/5 snaps, #111)",
+                C_FIXED,
+            ),
+        ],
+        gif_indices=(0, 1),
+    )
 
 
 if __name__ == "__main__":

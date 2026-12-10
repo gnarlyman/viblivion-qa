@@ -2679,7 +2679,7 @@
     {
       "name": "s_phys_ballistic_arrow_drop_push_cam",
       "subsystem": "Physics & Traps",
-      "intent": "High-FPS projectile, actor-push & camera regression on Talos Bridge: 1500u ballistic Daedric bow shot drop & hit registration on persistent NPC 00185fe1, 2.0s self-centering actor-vs-actor pushing distance, and 3rd-person turn/chase-camera smoothing.",
+      "intent": "High-FPS projectile, actor-push & camera regression on Talos Bridge: 1500u ballistic Daedric bow shot drop & hit registration on persistent NPC Denyiir (000281b2), 2.0s self-centering actor-vs-actor pushing distance on persistent NPC Aelwin Merowald (00185fe1), and 3rd-person turn/chase-camera smoothing.",
       "status": "unconfirmed",
       "exit_frame": 6034,
       "shot_frames": [
@@ -2854,7 +2854,7 @@
     {
       "name": "s_phys_zgrab_spring_stiffness",
       "subsystem": "Physics & Traps",
-      "intent": "G-92: Z-grab (hkMouseSpringAction) upward drag on Silver Bowl (0001C6D1) in Weye under bPhysicsInterpolation=0, verifying spring stiffness/damping scaling above 120 FPS.",
+      "intent": "G-92: Z-grab (hkMouseSpringAction) upward drag on Steel Helmet (0001C6D1) in Weye under bPhysicsInterpolation=0, verifying spring stiffness/damping scaling above 120 FPS.",
       "status": "unconfirmed",
       "exit_frame": 3147,
       "shot_frames": [

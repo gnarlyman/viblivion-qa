@@ -31,9 +31,10 @@ Standing inside continuous Ayleid poison-gas traps (`ARTrapGasCloud01`), magical
    ```text
    coc weye
    player.setav health 500
+   player.ResetHealth
    player.placeatme 0004BC74 1 0 0
    ```
-   *(Spawns `ARTrapGasCloud01` (`0004BC74`) directly on the player.)*
+   *(Make sure God Mode `tgm` is off; spawns `ARTrapGasCloud01` (`0004BC74`) directly on the player.)*
 3. Close the console, stand still inside the green gas cloud for 3 seconds, then open the console and run `player.GetAV Health`.
 4. **Broken behavior (before fix):** At 240 FPS, health drops only ~`1.5 HP` (health bar barely moves), compared to ~`6.1 HP` at 60 FPS (`iMaxFPS=60`).
 

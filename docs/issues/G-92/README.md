@@ -38,6 +38,7 @@
   - **main 240 Hz `bPhysicsInterpolation=0` (`#103` `V#7539`, BEFORE):** Helmet sags markedly lower (**`5,372 px`** diff vs Retail `R#7523`, **`5,317 px`** vs 60 Hz `V#7537`).
   - **PR2 240 Hz `bPhysicsInterpolation=0` (`#109` `V#7545`, AFTER):** Helmet lifts back up to Retail/60 Hz equilibrium (**`2,653 px`** vs Retail, **`5,116 px`** diff vs BEFORE, and **`0 px`** difference vs `bPhysicsInterpolation=1` `V#7541`).
 - `s_havok_alchemy_traps` passes cleanly on PR2 `#109` (`V#7546` 60 Hz / `V#7548` 240 Hz).
+- **`bhkWindListener` hitch-gust check (`WeyeExterior`, `signwawnetinn.nif` with NIF `iFlags = 1` = `bhkRigidBody::WIND`):** Under `[HAVOK] bPhysicsInterpolation=1` and `fMaxTime=0.1000` at `iMaxFPS=12` (`5` Havok substeps/frame) during thunderstorm weather (`fw 00038EF2 1`), `main #103` vs `PR2 #109` differed by only `110–158 px` on the hanging Wawnet Inn sign crop over 4 s (rain streaks/foliage noise), showing no observable quadratic wind blow-out in vanilla gameplay; the `fscale = 1.0f` fix rests on algebraic protection under `bFixedStepInterp` rather than a runtime visual delta.
 
 ![Bug G-92 Z-Grab Spring Stiffness Triptych](triptych_zgrab_spring_240hz.png)
 ![Bug G-92 Z-Grab Spring Stiffness Blink GIF](blink_zgrab_spring_240hz.gif)
