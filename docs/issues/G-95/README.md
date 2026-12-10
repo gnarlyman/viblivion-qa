@@ -1,6 +1,6 @@
 # G-95: High-FPS Camera/Mount (`PlayerCharacter` / `MobileObject`, Audit B-2) — Linear Euler Arm, Chase Cam & Horse Pitch Lerps
 
-- **Status:** **OPEN PR (`gnarlyman/viblivion#5`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)**
+- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,8 +10,8 @@
 |---|---|
 | **ID** | `G-95` (Static Audit `B-2`) |
 | **Domain / Category** | Game Issue (`viblivion`) — Tier B Camera / Arm / Mount Smoothing |
-| **Status** | **OPEN PR (`gnarlyman/viblivion#5`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)** |
-| **Evidence Level** | **Direct 240 Hz Before -> After Chase-Camera Quantitative & Visual Proof** (`g95_pr88_*` on shadow-clean `tmp_main_pr88` vs `tmp_main_pr88_pr5` + `s_phys_chase_cam_lerp` on PR #5 `#110` — at `23.613s` during a 90° whip, `240 Hz Before` lags **`+17.1 px` brazier / `+21 px` full scene** right of `60 Hz` (`cx=263.00 px -> 280.13 px`), while `240 Hz After` snaps cleanly back to **`-0.3 px` (`262.70 px`) / `-1 px` scene**) |
+| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Chase-Camera Quantitative & Visual Proof** (`g95_pr88_*` on shadow-clean `tmp_main_pr88` vs `tmp_main_pr88_pr5` + `s_phys_chase_cam_lerp` on PR #100 `#110` — at `23.613s` during a 90° whip, `240 Hz Before` lags **`+17.1 px` brazier / `+21 px` full scene** right of `60 Hz` (`cx=263.00 px -> 280.13 px`), while `240 Hz After` snaps cleanly back to **`-0.3 px` (`262.70 px`) / `-1 px` scene**) |
 | **Source Location** | `src/Oblivion/AI/PlayerCharacter.cpp:8388-8398, 8720-8750, 10861-10868`, `src/Oblivion/AI/MobileObject.cpp:923-933` |
 | **Guarding Scenarios** | `s_phys_chase_cam_lerp`, `s_phys_mounted_horse_gallop_turn_jump_slope`, `s_phys_ballistic_arrow_drop_push_cam`, `s_look_around` |
 
@@ -29,11 +29,11 @@ Converted 1st-person attack/block arm follow (`10 * dt`), 3rd-person chase camer
 2. Enter 3rd-person (`R`), attack/block in 1st-person, move the camera, or ride a horse across steep slopes.
 3. **Broken behavior (before fix):** Linear Euler damping trajectories diverge slightly from `iMaxFPS=60` discrete smoothing curves.
 
-## Verification & Visual Evidence (`main #103` -> `PR #5 #110`, plus `b96 -> b102` Matrix)
+## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
 
 - **Honest magnitude assessment:** With `Oblivion.esm`'s `fChase3rdPersonXYMult = 4.0`, linear Euler `4 * dt` vs exponential `1 - powf(1 - 4/60, dt / (1/60))` differs by `~0.94%` (`~0.85°` yaw / `17–21 px` screen shift during a sharp 90° whip) — a subtle follow-timing refinement rather than a game-breaking bug.
-- **Measured runtime proof (`g95_pr88_*` at `HarnessShot_23.613.png`):** During a sudden 90° Talos Bridge camera whip, the brazier flame sits at **`cx = 263.00 px`** at `60 Hz`, lags rightwards to **`280.13 px` (`+17.1 px` brazier / `+21 px` full-scene lag)** on `240 Hz Before`, and snaps cleanly back to **`262.70 px` (`-0.3 px` / `-1 px` full-scene)** on `240 Hz After`, shown clearly in the triptych and blink GIF with a **`1.8x` brazier zoom inset (`Brazier X=263`)** and `X=263` reference line. *(Shadow note: these `g95_pr88_*` capture builds temporarily include open PR `#88` (`-2 ULP` `SIMPLESHADOW` depth bias) so ground shadows render cleanly without unrelated shadow Z-fighting; PR `#5` itself contains no shader edits.)*
-- `s_phys_mounted_horse_gallop_turn_jump_slope` (`V#7591`/`V#7592` on PR #5 `#110`), `s_phys_chase_cam_lerp` (`V#7564`/`V#7566`), and `s_look_around` (`V#7569`/`V#7570`) pass with zero regressions.
+- **Measured runtime proof (`g95_pr88_*` at `HarnessShot_23.613.png`):** During a sudden 90° Talos Bridge camera whip, the brazier flame sits at **`cx = 263.00 px`** at `60 Hz`, lags rightwards to **`280.13 px` (`+17.1 px` brazier / `+21 px` full-scene lag)** on `240 Hz Before`, and snaps cleanly back to **`262.70 px` (`-0.3 px` / `-1 px` full-scene)** on `240 Hz After`, shown clearly in the triptych and blink GIF with a **`1.8x` brazier zoom inset (`Brazier X=263`)** and `X=263` reference line. *(Shadow note: these `g95_pr88_*` capture builds temporarily include open PR `#88` (`-2 ULP` `SIMPLESHADOW` depth bias) so ground shadows render cleanly without unrelated shadow Z-fighting; PR `#100` itself contains no shader edits.)*
+- `s_phys_mounted_horse_gallop_turn_jump_slope` (`V#7591`/`V#7592` on PR #100 `#110`), `s_phys_chase_cam_lerp` (`V#7564`/`V#7566`), and `s_look_around` (`V#7569`/`V#7570`) pass with zero regressions.
 - See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [physics_fps_audit.md](../../reports/physics_fps_audit.md).
 
 ![Bug G-95 Chase Camera Follow Triptych](triptych_chase_camera_lag_240hz.png)

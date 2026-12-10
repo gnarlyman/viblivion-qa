@@ -1,6 +1,6 @@
 # G-85: High-FPS Physics (`Actor::DoTrap`, Audit A-1) — Continuous Traps Deal 75% Less DPS & 4x Weaker Pushback
 
-- **Status:** **OPEN PR (`gnarlyman/viblivion#5`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)**
+- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-85` (Static Audit `A-1`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `Oblivion/AI` vs `BSHavok` Fixed-Step Desync (Tier A) |
-| **Status** | **OPEN PR (`gnarlyman/viblivion#5`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)** |
+| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_traps_dps_pushback_ragdoll`: `6.06 -> 1.51 -> 6.06 HP`; `g85_vis7_*` 10 HP HUD bar test: **70.5% drained (`2.95 HP` left) at 60 Hz & 70.4% drained (`2.96 HP` left) at 240 Hz After** vs **23.5% drained (`7.65 HP` left) at 240 Hz Before**) |
 | **Source Location** | `src/Oblivion/AI/Actor.cpp:11364-11435` |
 | **Guarding Scenarios** | `s_phys_traps_dps_pushback_ragdoll`, `s_havok_alchemy_traps` |
@@ -41,9 +41,9 @@ Standing inside continuous Ayleid poison-gas traps (`ARTrapGasCloud01`), magical
 3. Close the console, stand still inside the stacked gas clouds for ~3.2 seconds (`3.3 s` until reopening console), then inspect the red HUD health bar or run `player.GetAV Health` in the console.
 4. **Broken behavior (before fix):** At 240 FPS, health only drops **~23.5%** (`10.00 -> 7.65 HP`, red HUD bar remains mostly full), compared to **~70.5%** (`10.00 -> 2.95 HP` at 60 Hz `iMaxFPS=60` and `2.96 HP` at 240 Hz after the fix, draining nearly three-quarters of the bar).
 
-## Verification & Visual Evidence (`main #103` -> `PR #5 #110`, plus `b96 -> b102` Matrix)
+## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
 
-- **Low-HP HUD bar comparison (`g85_vis7_*`, `HarnessShot_19.563.png`, `10.00 HP` max):** `60 Hz` drains to **`2.95 HP`** (**70.5% drained**, `23 px` red bar remaining), `240 Hz Before` (`main #103`) drains only to **`7.65 HP`** (**23.5% drained**, `56 px` bar remaining), and `240 Hz After` (`PR #5 #110`) restores **`2.96 HP`** (**70.4% drained**, `23 px` bar remaining), shown with a **`2.8x` HUD Health Bar** zoom inset in both the triptych and blink GIF.
+- **Low-HP HUD bar comparison (`g85_vis7_*`, `HarnessShot_19.563.png`, `10.00 HP` max):** `60 Hz` drains to **`2.95 HP`** (**70.5% drained**, `23 px` red bar remaining), `240 Hz Before` (`main #103`) drains only to **`7.65 HP`** (**23.5% drained**, `56 px` bar remaining), and `240 Hz After` (`PR #100 #110`) restores **`2.96 HP`** (**70.4% drained**, `23 px` bar remaining), shown with a **`2.8x` HUD Health Bar** zoom inset in both the triptych and blink GIF.
 - **High-HP scenario & sweep parity:** `s_phys_traps_dps_pushback_ragdoll` reproduces the exact 4x DPS deficit (`6.06 HP` drained @ 60 Hz -> `1.51 HP` @ 240 Hz Before -> `6.06 HP` @ 240 Hz After), and the 73-scenario 60 Hz Retail parity sweep passes with zero regressions.
 - See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [physics_fps_audit.md](../../reports/physics_fps_audit.md).
 
