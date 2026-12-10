@@ -1,0 +1,73 @@
+# Regression test for PR #79 (Vulkan: avoid stalling the loader on pending staging copies):
+# Load weye.ess, enable tgm/tai, coc BrumaExterior, pin Clear weather, console `save bruma_qs`
+# in Bruma, `coc ChorrolExterior14` + `pcb` (PurgeCellBuffers) to evict cached cell resources,
+# then console `load bruma_qs` back into Bruma, followed by `pcb` + a second `load bruma_qs`
+# in Bruma.
+# Run in tier0 mode (without --shim) with Display:iRHIWorkerThreads=1, Display:iRHIStagingMB=4,
+# Display:iRHIStagingMaxMB=8, Display:bVkProfile=1 (set via viblivion_ini_overrides).
+# On builds without PR #79, filling the Vulkan staging pool during loading-screen redraws stalls
+# background loader threads in VulkanDevice::StagingAlloc (2000 x Sleep(1) per upload while waiting
+# on a block with pending copies in the render thread's open command chunk), causing multi-second
+# loading stalls (staging_wait_ms / max_frame_ms > 10,000 ms).
+# shot: bruma_loaded @1320
+# shot: after_bruma_save @1520
+# shot: after_bruma_load_1 @2360
+# shot: after_bruma_load_2 @2850
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+810 key_down 0x29
+814 key_up 0x29
+830 text tgm
+844 key_down 0x1C
+847 key_up 0x1C
+856 text tai
+870 key_down 0x1C
+873 key_up 0x1C
+882 text coc BrumaExterior
+922 key_down 0x1C
+925 key_up 0x1C
+1200 key_down 0x29
+1204 key_up 0x29
+1220 text fw 00038EEE 1
+1256 key_down 0x1C
+1259 key_up 0x1C
+1270 key_down 0x29
+1274 key_up 0x29
+1350 key_down 0x29
+1354 key_up 0x29
+1370 text save bruma_qs
+1400 key_down 0x1C
+1403 key_up 0x1C
+1415 key_down 0x29
+1419 key_up 0x29
+1550 key_down 0x29
+1554 key_up 0x29
+1570 text coc ChorrolExterior14
+1614 key_down 0x1C
+1617 key_up 0x1C
+1920 key_down 0x29
+1924 key_up 0x29
+1940 text pcb
+1956 key_down 0x1C
+1959 key_up 0x1C
+1970 text load bruma_qs
+2000 key_down 0x1C
+2003 key_up 0x1C
+2400 key_down 0x29
+2404 key_up 0x29
+2420 text pcb
+2436 key_down 0x1C
+2439 key_up 0x1C
+2450 text load bruma_qs
+2480 key_down 0x1C
+2483 key_up 0x1C

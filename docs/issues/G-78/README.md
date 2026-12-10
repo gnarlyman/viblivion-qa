@@ -1,0 +1,13 @@
+# G-78: viblivion Player Slides 9.96 u After `coc ICMarketDistrictTheBestDefense`; Retail Stays Put
+
+| Field | Value |
+|---|---|
+| **ID** | `G-78` |
+| **Domain** | Game Issue (candidate) / Havok character controller |
+| **Category / Title** | viblivion Player Slides 9.96 u After `coc ICMarketDistrictTheBestDefense`; Retail Stays Put |
+| **Status** | **OPEN — `main` behaviour (build 39 slides too); cause: shop NPC on the arrival marker (inferred)** |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+`s_wave2_crime_combat_havok` R#5512 vs V#5592 / V#5650 (both viblivion runs identical; Retail R#3419 = R#5512 to 0.0005 u): after the load, Retail rests at (−158.509, 299.704, 147.176); viblivion slides over about 140 frames to (−149.428, 295.628, 147.569) and stays until the next `moveto`. Starts at unpaused key 640 (Retail f3017). G-35 also zeroes this scenario's position check, so the slide doesn't move its score yet. Next: one run on build 39 (plain `main`) and on scratch build 80 (`tol`). Standalone repro (written from the logs, not hand-run): `coc ICMarketDistrictTheBestDefense`, wait about 5 s with no input, `player.getpos x` / `y` → −149.43 / 295.63 on viblivion, −158.51 / 299.70 on Retail. **2026-12-08:** not PR #47's gates — `tol` (build 76) and build 77 slide the same 9.96 u to (−149.43, 295.63). Next: bisect on build 39 (plain `main`). **2026-12-08 bisect:** build 39 (pre-PR #47) V5792 = b63 = b76 = b77 (9.96 u); b69 18.77 u, b53 2.62 u (older scripts). First divergence: unpaused key 628 (R5512 f3005 / V5792 f2196), the first frame in the shop; the slide speeds up and fades over ~150 frames in one direction (pushed out of an overlapping body). Probes on b63 (temporary `s_g78_shop_probe_*`, scripts in `scratchpad\t1\probe\`): disabling `0001D211` + `0001D210` + `0003E92E` before the `coc` gives Retail's exact rest spot (V5807); disabling only `0001D211` (V5812) or only `0001D210` Varnado (V5813) stops the slide; only `0003E92E` does not (V5811); control slides 7.4 u (V5808) while Retail stays (R5810). End saves: Varnado at (−190.3, 307.3), 33 u from the arrival spot, facing 91.7° (the marker heading) on b39/63/76 vs (258.6, 80.2) on Retail. Inferred: an off-screen shop NPC entering through the same door is placed on the door marker as the player arrives (AI package / low-process travel timing), not player Havok. Next: read Varnado's position right after arrival on both engines. Standalone: `set gamehour to 14`, `coc ICMarketDistrictTheBestDefense`, at once `prid 0001D210`, `getpos x`/`getpos y`, then `player.getpos x`/`y` after 5 s (depends on the NPC schedule).

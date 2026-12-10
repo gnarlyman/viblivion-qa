@@ -1,0 +1,47 @@
+# G-93: High-FPS Physics (`bhkCharacterController` / `OnGround`, Audit A-9) — Midair Landing Hover-Ooze & Slope Speed Drift
+
+- **Status:** **STAGED (`wt_high_fps_physics` @ `f9696bb`) — Ready for PR**
+- **Domain:** Game Issue (`viblivion`)
+- **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
+
+## Metadata
+
+| Field | Value |
+|---|---|
+| **ID** | `G-93` (Static Audit `A-9`) |
+| **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Landing & OnGround Slope Integration (Tier A) |
+| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `f9696bb`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
+| **Evidence Level** | **Direct Before -> After Runtime Quantitative Proof** (`s_phys_jump_slope_fall_damage` & `s_phys_mounted_horse_gallop_turn_jump_slope` across 60–240 Hz + VRR) |
+| **Source Location** | `src/BSHavok/bhkCharacterController.h/.cpp:2830-2965`, `src/Oblivion/AI/MiddleHighProcess.cpp:3178`, `src/BSHavok/bhkCharacterStateOnGround.cpp:74-98` |
+| **Guarding Scenarios** | `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope` |
+
+## What the Player Sees
+
+1. **Midair landing hover-ooze:** At 120–240 FPS, landing from any jump or drop off a ledge slams on invisible brakes **`~6–8.7 u` (`~12 cm`) in midair above the floor** and slowly oozes down over **`0.7–1.05 seconds`** before the camera and feet finally settle onto the ground.
+2. **Walkable slope speed drift:** Running or riding a horse up a `25–35°` hill or ramp climbs noticeably **faster at 240 FPS than at 60 FPS** (`+11.63 u` drift over a `1.5s` climb; correspondingly slower going downhill).
+
+## Root Cause & Surgical Fix
+
+1. `hkCharacterProxy::refreshManifold` queries `getClosestPoints` up to `1.25 m` (`~8.75 Ni u`), setting `SUPPORT2` (`0x200`) and switching `HK_CHARACTER_IN_AIR -> HK_CHARACTER_ON_GROUND` while `bsupported == false` (still airborne). At 240 Hz, `if (bStill && GetState() != 2) OutVelocity(2) = 0.0f` zeroes vertical velocity `6–8.7 u` in midair. Carrying a bounded `fHighFpsLandingTime = 1/60s - dt` window across unsupported `SUPPORT2` transition substeps (cleared immediately on true floor contact, `SetPosition`, or `SetLinearVelocity`) eliminates hover-ooze without disturbing `> 47°` steep-embankment `SUPPORT2` parking (see [R-16](../R-16/README.md)).
+2. In `bhkCharacterStateOnGround::Update`, `calculateMovement` (`m_gain = 1.0f`) outputs slope-tangent velocity, but line 80 overwrites `OutVelocity(2) = muInput.m_currentVelocity(2)` and adds `g * dt`, yielding steady-state slope speed `V - |g|*(sin theta / cos^2 theta)*dt`. Preserving `fGravStep = 1/60s` on walkable slopes (`bMovingInput && bTrulySupported && fabsf(fSlopeDesiredVelZ) > 1e-3f`) above 60 Hz restores exact 60 Hz slope speed.
+
+## Standalone `Oblivion64.exe` Reproduction Steps
+
+1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
+2. Open the console (`` ` ``) from any save or New Game and run:
+   ```text
+   coc ICTalosBridge03
+   tgm
+   player.SetPos X 6140
+   player.SetPos Y 63424
+   player.SetPos Z 1950
+   ```
+3. Close the console without touching movement keys and watch the camera as your character lands on the stone bridge deck.
+4. **Broken behavior (before fix):** Right before reaching the cobblestones (`~8.7 u` in midair), your fall abruptly stops in thin air and visibly oozes downward for ~`1.05 seconds` before settling on the stones (vs instant clean touchdown at `iMaxFPS=60`). Similarly, riding Bay Horse `0004e28f` uphill at `coc WeyeExterior` climbs ~`11.6 u` farther in `1.5s` at 240 FPS than at 60 FPS.
+
+## Verification & Visual Evidence (`build_id=96` -> `build_id=102`)
+
+- **Bridge fall (`Z = 1950 -> 1023.90` in `s_phys_jump_slope_fall_damage`):** Baseline `b96` 240 Hz braked in midair at `Z = 1032.56 u` (`GetPos: Z = 1027.27` still floating after `2.3s`, `max_pos_drift = 8.27 u`); Fixed `b102` 240 Hz touches down cleanly onto **`Z = 1023.90 u` (`0.00 u` touchdown error, `max_pos_drift = 3.99 u`)**.
+- **Mounted horse `28–32°` hill climb (`s_phys_mounted_horse_gallop_turn_jump_slope`):** Baseline `b96` drift climbed monotonically **`4.12 u` (90 Hz) -> `7.60 u` (120 Hz, FAIL) -> `9.34 u` (144 Hz, FAIL) -> `11.63 u` (240 Hz, FAIL)**; Fixed `b102` converged to **`0.39 / 1.45 / 1.09 / 1.27 / 1.14 u` (PASS across all 6 rates + VRR, ~9x reduction)**.
+
+![Bug A-9 Midair Landing Hover-Ooze & Walkable Slope Drift](plot_landing_hover_ooze_and_slope.png)

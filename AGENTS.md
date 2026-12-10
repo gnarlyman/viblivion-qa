@@ -3,7 +3,7 @@
 Contract for all sessions and subagents working in this repository (`viblivion-qa`).
 
 ## 1. Issue Triage, Classification & Report Maintenance
-- **Maintainable backlog:** Track all open, PR-ready, resolved, and non-issue items in `docs/ISSUE_TRACKER.md`. Whenever an issue is proven fixed on `main`, covered by an open PR, fixed in the QA harness, or ruled a non-issue, **cross it out (`~~...~~`)** and record its status, related PR/Issue/commit SHA, affected scenarios, and verification evidence in both `docs/ISSUE_TRACKER.md` and any active sweep report.
+- **Maintainable backlog:** Keep `docs/ISSUE_TRACKER.md` as short, scannable 1-line rows linked to per-issue folders under `docs/issues/<ID>/README.md` (housing full details and co-located visual assets). Whenever an issue is proven fixed on `main`, covered by an open PR, fixed in the QA harness, or ruled a non-issue, **cross it out (`~~...~~`)** and record its status, related PR/Issue/commit SHA, affected scenarios, and verification evidence in both `docs/ISSUE_TRACKER.md` and any active sweep report.
 - **Always classify clearly:** Label every finding by domain and sub-category:
   - **Game Issue (`viblivion`):** e.g., `64-bit / x64` (pointer truncation, `.bss` sizing, `%p` formatting), `Havok 64-bit`, `Vanilla Byte-Match`, `Console / Script Dispatch`, `AI / Ownership`, `Rendering / Vulkan / Shader`, `UI / Menu / Input`.
   - **Harness / QA Issue:** `QA Shim` (`vib_sdl2_shim.cpp`), `QA Runner & Scripts` (`src/vibqa/runners/`, `scenarios/`), `QA Comparator` (`state_diff.py` / `ess_diff.py` / `subsystem_diff.py`), or `Retail Oracle` (`retail_oracle.py` / `standins`). *(Keep all harness fixes strictly inside `viblivion-qa` — NEVER submit harness changes to `new-coke/viblivion`.)*
@@ -26,6 +26,7 @@ Contract for all sessions and subagents working in this repository (`viblivion-q
   - **Use a "Reproduced by" section,** for example:
     > **Reproduced by (viblivion-qa):** [`s_triangle_pick_distance_scaling`](https://github.com/gnarlyman/viblivion-qa/blob/<sha>/scenarios/scripts/s_triangle_pick_distance_scaling.txt), `R#597` vs `V#738`
   - **Existing PRs:** when updating an existing upstream PR, add this section if it is missing.
+- **Upstream PR authoring standard:** When creating or updating PRs against `new-coke/viblivion`, follow [`.agents/skills/viblivion-pr-authoring/SKILL.md`](.agents/skills/viblivion-pr-authoring/SKILL.md) (6-section plain-English structure without literal meta labels like `(Plain English)` in headings, inline Before/After/Retail blink GIFs, verified standalone `Oblivion64.exe` repro steps, and mandatory `gh pr view` + HTTP `200` read-back).
 
 ## 3. Running the Harness Efficiently (host: `i9-13900KF`, `64 GB`, `RTX 4090`)
 - **Batch, don't loop:** to run more than one scenario, use one `vibqa sweep --build-id <N> --shim --weather-sync --scenarios a,b,c --report-out <file>` (or no `--scenarios` for all confirmed), not a loop of `run-viblivion` / `run-ab` calls.

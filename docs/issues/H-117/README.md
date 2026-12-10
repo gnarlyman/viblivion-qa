@@ -1,0 +1,13 @@
+# ~~H-117: NPC and Creature Outcomes That Depended on the Clock: `s_cave_crackedwood`, `s_inn_roxey`, `s_render_material_decal_zoo_locked`, `s_magic_resist_reflect_chameleon_dispel`~~
+
+| Field | Value |
+|---|---|
+| **ID** | `H-117` |
+| **Domain** | Harness / QA Runner & Scripts |
+| **Category / Title** | NPC and Creature Outcomes That Depended on the Clock: `s_cave_crackedwood`, `s_inn_roxey`, `s_render_material_decal_zoo_locked`, `s_magic_resist_reflect_chameleon_dispel` |
+| **Status** | ~~**FIXED (scenario scripts)**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+Found by the H-109 drop analysis. (1) **crackedwood:** the script never switched AI off, and a Bloody Hand Goblin blocks the walk (`V#3739` f2207). Fix: global `tai` before `tdetect` and the `coc`. Score 88.33 → 99.22 / 99.22 (`R#3896` vs `V#3901` / `V#3908`). (2) **roxey:** NPC spots right after the cell loads differ (a Legion soldier closer, and a woman on viblivion only, at f1739 / f2013). Fix: before the `coc`, `prid` + `disable` the soldier `0018BA8D` and `0002C8D0`–`D3` (Claude Maric, Brucetus Festinius, Rigmor, S'razirr). Score 85.59 → 97.63 / 97.63 (`R#3893` vs `V#3899` / `V#3909`). (3) **decal:** `prid FF0008FE` missed because the spawned wolf got `FF0008FF` on some clock phases (end saves: `V#3730` / `V#3798` / `V#3862`). The pin commands then went to the selected, disabled Aelwin Merowald (Harness.log: `Invalid object reference 'FF0008FE'`), and the free wolf was drawn. A frozen, pinned spawned wolf is drawn on neither engine (name only, no model; `V#3836` = Retail). This is not a rendering issue, but why is not traced. Fix: use the persistent, initially disabled Redmaw `00066A0E` (`enable`, `00066A0E.moveto player 60 28 0`, then the original pins). Score 95.36 → 99.26 / 99.26 (`R#3915` vs `V#3920` / `V#3921`). (4) **magic_resist:** the `placeatme` Bandit fought with AI on, and with `tai` alone it still drifted ((−32, 113) on Retail vs (−84, 210) on viblivion, `R#3888` vs `V#3900`). Fix: `tai` before the spawn, then `prid FF0008FE`, `SetActorsAI 0`, `SetPos` 120 u in front, `SetAngle Z 180`, `SetRestrained 1`. The Bandit got `FF0008FE` in all four runs checked, but the pin depends on that spawn ID. Score 83.89 → 98.56 / 97.84 (`R#3905` vs `V#3912` / `V#3913`); the last Flare shot f6473 still varies (87–92). Trade-off: the frozen actors are not drawn and nothing fights back. Lesson: never `prid` a spawned `FF…` ID in a script; use a persistent ref, or place the spawns while the console is paused (H-88). Each "after" score is two viblivion runs against one new Retail golden; Retail repeatability was not rechecked.

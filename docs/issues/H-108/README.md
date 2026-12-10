@@ -1,0 +1,13 @@
+# ~~H-108: A Load That Stays in the Same Cell (Fast Travel) Gets No Load Pause~~
+
+| Field | Value |
+|---|---|
+| **ID** | `H-108` |
+| **Domain** | Harness / QA Comparator + QA Shim |
+| **Category / Title** | A Load That Stays in the Same Cell (Fast Travel) Gets No Load Pause |
+| **Status** | ~~**FIXED (QA Comparator + QA Shim)**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+`build_shim_frame_lookup` (`state_diff.py:276-355`) counts a load only when `cell_id` changes. Fast travel from Weye to the Waterfront stays in exterior cell `00007BC4`, so there is no load mark and the shim does not pause (`V#3491` shim.log `marks=3`). Retail stays in mode 2 for 106 frames after the position jump (`R#3451` / `R#3490` state.log 9925 → 10031); the shim's loading screen lasts 17 frames (9048 → 9065). viblivion therefore runs about 87 frames ahead in game time after the travel, and every later shot of `s_wave3_persuasion_alchemy_crafting` is offset (f10203: the "Autosaving..." notice has already expired, G-70). Fix: also mark a load when the player position jumps (e.g. > 1000 u) during `mode != 1` within the same cell, and pass that mark to the shim. Any scenario with a same-cell fast travel or `coc`-less teleport-with-load is affected. **Fix (2026-12-08, worker a7c7):** `build_shim_frame_lookup` (`state_diff.py:233-257, 305-361`) also treats a same-cell load as a load: a position jump of at least 300 u between two menu-mode frames in the same cell, in a run that ends through the loading fade-in (mode 4), with no cell change after the jump or within 160 frames before it. The thresholds come from all 100 cached goldens: fast travel 733 u; settling after a cell change 101–196 u; console `SetPos` / `moveto` 101–2966 u, but those runs return to mode 1 without mode 4. The runner emits `load_mark jump`, and the shim starts the pause on the jump only when the next unused mark is a jump mark within ±15 frames (otherwise it only logs it). Recomputation over all goldens: only `s_wave3_persuasion_alchemy_crafting` (mark 8841) and `s_g70_fast_travel_autosave_probe` (mark 1383) change; the other 102 are byte-identical. Tests: `tests/test_same_cell_load.py`. **Validated (build 53, two passes):** persuasion `R#3490` vs `V#3548` / `V#3551` 97.11 / 97.11 (was 97.08); the shim holds the clock 26 frames at the jump, and f10203 now shows "Autosaving..." as on Retail. g70 probe 67.66 / 86.89 (was 66.70); the notice timing matches, and the swing is the weather re-roll after the travel (the probe has no `fw` pin). Control `s_water_swim_horse` `V#3554` 71.51, state unchanged.

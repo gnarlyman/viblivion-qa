@@ -1,0 +1,13 @@
+# ~~H-105: `s_lockpick_sneak` Teleported Into the Gate; `s_wave2_crime_combat_havok` Depended on a Wandering Target and Shop Bystanders~~
+
+| Field | Value |
+|---|---|
+| **ID** | `H-105` |
+| **Domain** | Harness / QA Runner & Scripts |
+| **Category / Title** | `s_lockpick_sneak` Teleported Into the Gate; `s_wave2_crime_combat_havok` Depended on a Wandering Target and Shop Bystanders |
+| **Status** | ~~**FIXED (scenario scripts)**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+**`s_lockpick_sneak`:** the 78.6 score is a fixed difference between the engines, not noise. Build-53 runs were stable at 78.6–79.2; the 47 pp swing in AGENTS.md was measured on build 16. `player.moveto 0002B5C7` puts the player inside the gate's collision, and each engine pushes him out to a different spot on the first frame (G-54). That costs 2.6° of `face` yaw and spoils every later shot. The script now uses `player.moveto 0002B5C7 -13.4 47 -44.6`, clear of the gate; both engines land at (1523.766, 2479.0) and the whole track stays within 0.22 u. **`s_wave2_crime_combat_havok`:** TestMadmartigan wanders for about 450 frames after `coc WarehouseFight` (landing x varies on both engines), bystanders walk into the shots, and shop NPCs appear only on viblivion. Changes: global `tai`; the shop NPCs `0003E92E` / `0001D211` / `0001D210` and fight bystanders `00025EDA` / `00025ED9` / `00085E4C` are disabled; the player is pinned at Retail's rest spot after the cuirass pickup; TestMadmartigan is pinned with SetPos/SetAngle. AI is turned back on for the guard arrest and the fight, so combat, yield and PushActorAway still run. **Validated (build 53, two viblivion passes against one new Retail golden each; Retail repeatability not rechecked):** lockpick 78.6 → 96.9 / 96.9 (`R#3420` vs `V#3426` / `V#3431`); wave2 82.1 → 92.89 / 93.30 (`R#3419` vs `V#3427` / `V#3430`; visual 71.4 → 92.9 / 93.8, state unchanged at 89.77, its remaining drift is G-35 water). Trade-off: the theft has no witnesses (`setcrimegold 40` sets the bounty either way) and the fight has no bystanders. Open side notes: (a) the last lockpick shot (`after_unsneak`, 76.5) has the opening gate shoving the player 0.18 u differently next to a pillar; (b) both new wave2 viblivion runs slide 2.55 u at the shop entrance after `coc` (they reach it 2 frames earlier; unexplained, reset by the next `moveto`, no shot affected); (c) the comparator reports lockpick `max_pos_drift` 890 / yaw 2.86 while a per-frame dump of the same pair shows at most 0.22 u, so this is likely an alignment artifact in `state_diff.py` (inferred, not investigated).

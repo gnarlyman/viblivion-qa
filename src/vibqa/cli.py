@@ -63,12 +63,16 @@ from vibqa.runners.viblivion_runner import (
     DEFAULT_RETAIL_CLOCK,
     DEFAULT_THREAD_SCHED,
     check_drain_workers_conflict,
+    effective_retail_clock,
     fetch_viblivion_release,
     h121_preworld_sync_spec,
+    normalize_shim_jitter,
+    parse_shim_jitter_rates,
     register_viblivion_exe,
     retail_clock_phase,
     run_viblivion_scenario,
     shim_dll_match_sha,
+    shim_jitter_mean_fps,
 )
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
@@ -373,6 +377,7 @@ def _find_resumable_comparison(
     shim_dll_sha: str = "",
     golden_id: int | None = None,
     drain_workers: bool = DEFAULT_DRAIN_WORKERS,
+    shim_jitter: str = "",
 ) -> dict[str, object] | None:
     """The newest stored comparison a resumed sweep can keep, or None.
 
@@ -380,6 +385,13 @@ def _find_resumable_comparison(
     """
     if refresh_retail:
         return None
+    eff_rc = effective_retail_clock(
+        retail_clock,
+        is_shim=(harness_mode == "shim"),
+        shim_fps=shim_fps,
+        shim_jitter=shim_jitter,
+    )
+    eff_jitter = normalize_shim_jitter(shim_jitter) if harness_mode == "shim" else ""
     with db.connect() as conn:
         rows = conn.execute(
             """
@@ -427,11 +439,12 @@ def _find_resumable_comparison(
         if not shim_variant_matches(
             cs,
             harness_mode=harness_mode,
-            retail_clock=retail_clock,
+            retail_clock=eff_rc,
             shim_dll_sha=shim_dll_sha,
             retail_clock_phase=retail_clock_phase(),
-            preworld_sync=_preworld_match_spec(harness_mode, retail_clock),
+            preworld_sync=_preworld_match_spec(harness_mode, eff_rc),
             drain_workers=bool(drain_workers and harness_mode == "shim"),
+            shim_jitter=eff_jitter,
         ):
             continue
         if not _retail_oracle_matches(base, expected_fp, reuse_any_retail=reuse_any_retail, cfg=cfg):
@@ -479,7 +492,15 @@ def _find_matching_vib_run(
     retail_clock: bool = DEFAULT_RETAIL_CLOCK,
     shim_dll_sha: str = "",
     drain_workers: bool = DEFAULT_DRAIN_WORKERS,
+    shim_jitter: str = "",
 ) -> dict[str, object] | None:
+    eff_rc = effective_retail_clock(
+        retail_clock,
+        is_shim=(harness_mode == "shim"),
+        shim_fps=shim_fps,
+        shim_jitter=shim_jitter,
+    )
+    eff_jitter = normalize_shim_jitter(shim_jitter) if harness_mode == "shim" else ""
     return find_matching_vib_run(
         db,
         scenario_name,
@@ -495,10 +516,11 @@ def _find_matching_vib_run(
         gpu_profile=gpu_profile,
         include_failed=include_failed,
         thread_sched=thread_sched,
-        retail_clock=retail_clock,
+        retail_clock=eff_rc,
         shim_dll_sha=shim_dll_sha,
-        preworld_sync=_preworld_match_spec(harness_mode, retail_clock),
+        preworld_sync=_preworld_match_spec(harness_mode, eff_rc),
         drain_workers=bool(drain_workers and harness_mode == "shim"),
+        shim_jitter=eff_jitter,
     )
 
 
@@ -604,7 +626,19 @@ def _compare_builds_impl(
     if drain_err:
         print(json.dumps({"error": drain_err}))
         return 1
-    retail_clock = bool(getattr(args, "retail_clock", False))
+    try:
+        shim_jitter_norm = (
+            normalize_shim_jitter(getattr(args, "shim_jitter", "")) if mode_norm == "shim" else ""
+        )
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 1
+    retail_clock = effective_retail_clock(
+        bool(getattr(args, "retail_clock", False)),
+        is_shim=(mode_norm == "shim"),
+        shim_fps=shim_fps_i,
+        shim_jitter=shim_jitter_norm,
+    )
     shim_sha = shim_dll_match_sha(cfg) if mode_norm == "shim" else ""
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
@@ -655,6 +689,7 @@ def _compare_builds_impl(
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
                 drain_workers=drain_workers,
+                shim_jitter=shim_jitter_norm,
             )
             rb = _find_matching_vib_run(
                 db,
@@ -674,6 +709,7 @@ def _compare_builds_impl(
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
                 drain_workers=drain_workers,
+                shim_jitter=shim_jitter_norm,
             )
         runs_a[sc_name] = ra
         runs_b[sc_name] = rb
@@ -770,7 +806,14 @@ def _compare_builds_impl(
         ) -> tuple[str, str, dict[str, object]]:
             sc_name = str(sc_obj["name"])
             exit_f = int(sc_obj.get("exit_frame") or 1800)
-            v_timeout = min(900, max(180, int(exit_f * 0.06) + 180))
+            jit_rates = parse_shim_jitter_rates(shim_jitter_norm)
+            eff_rate = (
+                (shim_jitter_mean_fps(jit_rates) if jit_rates else float(shim_fps_i))
+                if mode_norm == "shim"
+                else 60.0
+            )
+            fps_scale = max(1.0, eff_rate / 60.0)
+            v_timeout = min(1800, max(180, int(exit_f * 0.06 * fps_scale) + 180))
             try:
                 run_obj = run_viblivion_scenario(
                     cfg,
@@ -781,6 +824,7 @@ def _compare_builds_impl(
                     parity_fps=int(args.fps),
                     harness_mode=mode_norm,
                     shim_fps=shim_fps_i,
+                    shim_jitter=shim_jitter_norm,
                     ini_overrides=ini_ov or None,
                     weather_sync=weather_sync,
                     allow_weather_sync_mismatch=allow_weather_sync_mismatch,
@@ -1163,7 +1207,19 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     if drain_err:
         print(json.dumps({"error": drain_err}))
         return 1
-    retail_clock = bool(getattr(args, "retail_clock", False))
+    try:
+        shim_jitter_norm = (
+            normalize_shim_jitter(getattr(args, "shim_jitter", "")) if mode_norm == "shim" else ""
+        )
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 1
+    retail_clock = effective_retail_clock(
+        bool(getattr(args, "retail_clock", False)),
+        is_shim=(mode_norm == "shim"),
+        shim_fps=shim_fps_i,
+        shim_jitter=shim_jitter_norm,
+    )
     shim_sha = shim_dll_match_sha(cfg) if mode_norm == "shim" else ""
     guard_heap = int(args.guard_heap)
     gpu_profile = str(args.gpu_profile or "default")
@@ -1248,6 +1304,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 retail_clock=retail_clock,
                 shim_dll_sha=shim_sha,
                 drain_workers=drain_workers,
+                shim_jitter=shim_jitter_norm,
                 golden_id=pinned_ids.get(sc_name),
             )
             if resumed is not None:
@@ -1403,7 +1460,14 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     ) -> None:
         sc_name = str(sc_obj["name"])
         exit_f = int(sc_obj.get("exit_frame") or 1800)
-        v_timeout = min(900, max(180, int(exit_f * 0.06) + 180))
+        jit_rates = parse_shim_jitter_rates(shim_jitter_norm)
+        eff_rate = (
+            (shim_jitter_mean_fps(jit_rates) if jit_rates else float(shim_fps_i))
+            if mode_norm == "shim"
+            else 60.0
+        )
+        fps_scale = max(1.0, eff_rate / 60.0)
+        v_timeout = min(1800, max(180, int(exit_f * 0.06 * fps_scale) + 180))
         if r_run is None or r_run.get("status") != "ok":
             _record_result(
                 sc_name,
@@ -1423,6 +1487,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 parity_fps=int(args.fps),
                 harness_mode=mode_norm,
                 shim_fps=shim_fps_i,
+                shim_jitter=shim_jitter_norm,
                 ini_overrides=ini_ov or None,
                 validation_mode=args.validation,
                 weather_sync=weather_sync,
@@ -2228,6 +2293,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     cb.add_argument("--json", action="store_true", help="Output raw JSON summary")
 
+    for _p in (rv, rab, swp, cb):
+        _p.add_argument(
+            "--shim-jitter",
+            default="",
+            help=(
+                "--shim: deterministic variable-dt VRR cycle in Hz "
+                "('1'/'default' or comma-separated rates like '60,144,240,90')"
+            ),
+        )
+
     cs = sub.add_parser(
         "cross-save",
         help="Run a cross-engine .ess save round-trip between Retail 32-bit and 64-bit viblivion",
@@ -2486,6 +2561,7 @@ def main(argv: list[str] | None = None) -> int:
                 parity_fps=args.fps,
                 harness_mode="shim" if args.shim else "tier0",
                 shim_fps=args.shim_fps,
+                shim_jitter=str(getattr(args, "shim_jitter", "") or ""),
                 ini_overrides=ini_ov or None,
                 validation_mode=args.validation,
                 weather_sync=bool(args.weather_sync),
@@ -2571,6 +2647,7 @@ def main(argv: list[str] | None = None) -> int:
                 parity_fps=args.fps,
                 harness_mode="shim" if args.shim else "tier0",
                 shim_fps=args.shim_fps,
+                shim_jitter=str(getattr(args, "shim_jitter", "") or ""),
                 ini_overrides=ini_ov or None,
                 validation_mode=args.validation,
                 weather_sync=weather_sync,

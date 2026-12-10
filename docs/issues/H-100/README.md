@@ -1,0 +1,13 @@
+# ~~H-100: QA Runner — Shots Closer Than 3 Frames Apart Are Silently Pushed Later on viblivion~~
+
+| Field | Value |
+|---|---|
+| **ID** | `H-100` |
+| **Domain** | Harness / QA |
+| **Category / Title** | QA Runner — Shots Closer Than 3 Frames Apart Are Silently Pushed Later on viblivion |
+| **Status** | ~~**FIXED (QA Runner)**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+`viblivion_runner.py` (`max(prev_sec + 0.05, raw_sec)`) enforces 0.05 s (3 frames) between shot times. `s_punch_chain_probe` `V#3383`'s shots, labelled every 2 frames, were really taken every 3 (1000 → 1300), and were compared against the wrong Retail frames with no warning. Fix: one-frame minimum spacing in the shim's exact-timing mode, or record and flag the drift. **Confirmed (2026-12-08, worker af96):** in `V#3436` (`s_g65_saq_hud_edges1f_probe`), the 17 shots labelled 3400–3416 were requested at harness times 42.55, 42.60 … 43.35, which is 48 frames, not 17, and the PNGs keep the requested labels. `s_self_cast_timing` has 30 such gaps among 42 shots (`V#3377`: every shot 0.05 s apart), so **G-41's viblivion timing figures (+45–48, +37, notice end +90 vs +92) are measured on wrong labels and must be re-measured**. `s_push_self_heading` is affected too (10 of 13 shots). Constraint on the fix: the game takes at most one shot per frame (`FpsUnlock.cpp:1349-1372`, `break` after a shot), and `rhi::RequestScreenshot` has a single pending slot (`RHI.cpp:64-86`). A second request before the render thread takes the first overwrites it, so 1-frame spacing must be tested before it is allowed. **Fix (2026-12-08):** with the shim's exact virtual clock, the minimum gap is now one frame (`frame_sec`); the 0.05 s gap remains for tier0. This is safe because the game takes at most one shot per frame, and the request is written to the RHI's single slot and consumed by the same frame's Present (`VkDevice.cpp:1716`). A shot that must still move (two requested on one frame) goes into `shots_report["retimed"]`, and the sweep log prints a WARNING. Test: `test_shim_shots_on_consecutive_frames_keep_their_frames`. **Validated (build 53, two passes):** `V#3438` takes the 91 probe shots at 1/60 s steps in `Harness.log` (144.933, 144.950, 144.967 …), and all 91 PNGs were written. Scores against the same Retail goldens: `s_self_cast_timing` 90.34 → 96.38 / 96.80 (`V#3439` / `V#3443` vs `R#3373`; visual 80.73 → 92.82 / 93.65); `s_push_self_heading` 81.81 → 95.40 (`V#3445` vs `R#3374`; visual 72.2 → 99.4); `s_g65_saq_hud_edges1f_probe` 89.34 → 91.06 twice (`V#3438` / `V#3444` vs `R#3432`). G-41's viblivion figures still need re-measuring on the new runs.

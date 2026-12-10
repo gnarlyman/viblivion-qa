@@ -99,6 +99,9 @@ def execute_job(
         parity_fps = int(payload.get("parity_fps", 0))
         harness_mode = str(payload.get("harness_mode", "tier0") or "tier0")
         shim_fps = int(payload.get("shim_fps", 60) or 60)
+        shim_jitter = str(payload.get("shim_jitter", "") or "")
+        if not payload.get("timeout_s") and harness_mode == "shim" and shim_fps > 60:
+            timeout_s = max(timeout_s, int(exit_f * 0.04 * (shim_fps / 60.0)) + 120)
         weather_sync = bool(payload.get("weather_sync", False))
         allow_weather_sync_mismatch = bool(payload.get("allow_weather_sync_mismatch", False))
         force_high_va = bool(payload.get("force_high_va", False))
@@ -155,6 +158,7 @@ def execute_job(
             parity_fps=parity_fps,
             harness_mode=harness_mode,
             shim_fps=shim_fps,
+            **({"shim_jitter": shim_jitter} if shim_jitter else {}),
             ini_overrides=ini_overrides or None,
             validation_mode=validation,
             weather_sync=weather_sync,
@@ -210,6 +214,9 @@ def execute_job(
         parity_fps = int(payload.get("parity_fps", 0))
         harness_mode = str(payload.get("harness_mode", "tier0") or "tier0")
         shim_fps = int(payload.get("shim_fps", 60) or 60)
+        shim_jitter = str(payload.get("shim_jitter", "") or "")
+        if not payload.get("vib_timeout_s") and harness_mode == "shim" and shim_fps > 60:
+            vib_timeout = max(vib_timeout, int(exit_f * 0.04 * (shim_fps / 60.0)) + 120)
         weather_sync = bool(payload.get("weather_sync", False))
         force_high_va = bool(payload.get("force_high_va", False))
         load_pause = bool(payload.get("load_pause", DEFAULT_LOAD_PAUSE))
@@ -272,6 +279,7 @@ def execute_job(
             parity_fps=parity_fps,
             harness_mode=harness_mode,
             shim_fps=shim_fps,
+            **({"shim_jitter": shim_jitter} if shim_jitter else {}),
             ini_overrides=ini_overrides or None,
             validation_mode=validation,
             weather_sync=weather_sync,

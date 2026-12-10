@@ -599,6 +599,18 @@ def compare_runs(
 
     ref_state = _load_run_state(cfg, base, harness_frame_sec=harness_frame_sec)
     cand_state = _load_run_state(cfg, cand, harness_frame_sec=harness_frame_sec)
+    base_summary = base.get("summary") or {}
+    base_is_shim = (
+        base.get("engine_kind") == "viblivion"
+        and str(base_summary.get("harness_mode") or "") == "shim"
+    )
+    cand_is_shim = (
+        cand.get("engine_kind") == "viblivion"
+        and str(cand_summary.get("harness_mode") or "") == "shim"
+    )
+    ref_fps = float(base_summary.get("shim_fps") or 60.0) if base_is_shim else 60.0
+    cand_fps = float(cand_summary.get("shim_fps") or 60.0) if cand_is_shim else 60.0
+    has_jitter = bool(base_summary.get("shim_jitter") or cand_summary.get("shim_jitter"))
     if _main_menu_only_without_world(cfg, scenario_name, base, cand):
         # H-153: a main-menu-only scenario has no player to track. Its only state rows are the
         # boot frames before the main menu, where the engines set the player's default position and
@@ -613,7 +625,14 @@ def compare_runs(
             "findings": [],
         }
     else:
-        state_cmp = compare_state_tracks(ref_state, cand_state, align_unpaused=is_unpaused_60hz)
+        state_cmp = compare_state_tracks(
+            ref_state,
+            cand_state,
+            align_unpaused=is_unpaused_60hz,
+            ref_fps=ref_fps,
+            cand_fps=cand_fps,
+            align_time=(has_jitter or abs(ref_fps - cand_fps) > 1e-6),
+        )
     state_track_pct: float | None = None
     state_discrete_failures = 0
 
@@ -1348,6 +1367,7 @@ def shim_variant_matches(
     retail_clock_phase: int | None = 0,
     preworld_sync: str | None = "",
     drain_workers: bool | None = False,
+    shim_jitter: str | None = "",
 ) -> bool:
     """H-109: does a viblivion run's shim DLL and game clock match the requested ones?
 
@@ -1376,6 +1396,8 @@ def shim_variant_matches(
             return False
     if drain_workers is not None and bool(summary.get("drain_workers", False)) != bool(drain_workers):
         return False
+    if shim_jitter is not None and str(summary.get("shim_jitter") or "") != str(shim_jitter or ""):
+        return False
     return True
 
 
@@ -1396,6 +1418,7 @@ def _vib_run_matches_config(
     shim_dll_sha: str | None = "",
     preworld_sync: str | None = "",
     drain_workers: bool | None = False,
+    shim_jitter: str | None = "",
 ) -> bool:
     if not shim_variant_matches(
         summary,
@@ -1404,6 +1427,7 @@ def _vib_run_matches_config(
         shim_dll_sha=shim_dll_sha,
         preworld_sync=preworld_sync,
         drain_workers=drain_workers,
+        shim_jitter=shim_jitter,
     ):
         return False
     if harness_mode is not None:
@@ -1460,6 +1484,7 @@ def find_matching_vib_run(
     shim_dll_sha: str | None = "",
     preworld_sync: str | None = "",
     drain_workers: bool | None = False,
+    shim_jitter: str | None = "",
 ) -> dict[str, Any] | None:
     """Find newest matching viblivion run for (build_id, scenario_name, config), preferring ok runs."""
     with db.connect() as conn:
@@ -1494,6 +1519,7 @@ def find_matching_vib_run(
             shim_dll_sha=shim_dll_sha,
             preworld_sync=preworld_sync,
             drain_workers=drain_workers,
+            shim_jitter=shim_jitter,
         ):
             continue
         if status == "ok":

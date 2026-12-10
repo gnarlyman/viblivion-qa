@@ -527,6 +527,7 @@ def extract_shim_script_from_retail_script(
     retail_state_samples: list[StateSample] | None = None,
     retail_save_frames: dict[str, int] | None = None,
     shim_fps: int = 60,
+    shim_jitter: str = "",
     scenario_name: str | None = None,
     emit_shim_face: bool = False,
     load_pause: bool = False,
@@ -561,7 +562,15 @@ def extract_shim_script_from_retail_script(
     min_world_frame = max(701, anchor)
 
     fps_val = max(1, int(shim_fps))
+    jitter_rates = parse_shim_jitter_rates(shim_jitter)
     rewrite_controls_return = scenario_name in (None, "s_menus_tour")
+
+    def _map_60hz_frame(fr60: int) -> int:
+        if jitter_rates:
+            return shim_jitter_frame_for_us(jitter_rates, float(fr60) * 1_000_000.0 / 60.0)
+        if fps_val == 60:
+            return fr60
+        return int(round(fr60 * fps_val / 60.0))
 
     # H-23 load-paused clock: each Retail load gets a load_mark (its start, in shim frames) that
     # the shim snaps its held clock to, so a +/-1 frame jitter in when this run's load starts
@@ -584,7 +593,7 @@ def extract_shim_script_from_retail_script(
 
     out_events: list[tuple[int, int, str]] = []  # (shim frame, order, line)
     for ld_s, _ld_e, mark in load_marks:
-        mark_fr = mark if fps_val == 60 else int(round(mark * fps_val / 60.0))
+        mark_fr = _map_60hz_frame(mark)
         suffix = " jump" if ld_s in jump_starts else ""
         out_events.append((mark_fr, -1, f"{mark_fr} load_mark{suffix}"))
     for idx, (fr, op, arg) in enumerate(raw_events):
@@ -597,12 +606,12 @@ def extract_shim_script_from_retail_script(
             # Use fr >= 3645 (shift-safe) so upstream frame shifts cannot bypass the rewrite.
             arg = "530 -75"
         base_fr = shim_at(fr) if shim_at is not None else max(0, fr - anchor)
-        rel_fr = base_fr if fps_val == 60 else int(round(base_fr * fps_val / 60.0))
+        rel_fr = _map_60hz_frame(base_fr)
         out_events.append((rel_fr, idx, f"{rel_fr} {op} {arg}".rstrip()))
 
     clock_steps = (
         retail_clock_offsets(retail_state_samples, shim_at, shim_ws)
-        if (retail_clock and fps_val == 60)
+        if (retail_clock and fps_val == 60 and not jitter_rates)
         else []
     )
     for rel, off in clock_steps:
@@ -878,6 +887,7 @@ def build_tier0_harness_overrides(
     parity_fps: int = 0,
     harness_mode: str = "tier0",
     shim_fps: int = 60,
+    shim_jitter: str = "",
     emit_shim_face: bool = False,
     load_pause: bool = False,
     shots_report: dict[str, Any] | None = None,
@@ -895,6 +905,17 @@ def build_tier0_harness_overrides(
     is_shim = harness_mode == "shim"
     if is_shim and (int(shim_fps) < 1 or int(shim_fps) > 1000):
         raise ValueError(f"shim_fps must be 1..1000, got {shim_fps!r}")
+    jitter_rates = parse_shim_jitter_rates(shim_jitter) if is_shim else []
+    shim_frame_sec = (
+        (1.0 / shim_jitter_mean_fps(jitter_rates))
+        if jitter_rates
+        else ((1.0 / int(shim_fps)) if (is_shim and int(shim_fps) != 60) else frame_sec)
+    )
+    shim_min_gap = (
+        (1.0 / min(jitter_rates))
+        if jitter_rates
+        else (shim_frame_sec if is_shim else 0.05)
+    )
     fmt_t = _fmt_sec_floor if is_shim else _fmt_sec
     name = str(scenario["name"])
     anchor = int(scenario.get("world_anchor_frame") or 0)
@@ -943,19 +964,22 @@ def build_tier0_harness_overrides(
             # H-74: Retail shoots Present N (1-based, d3d9 stand-in `g_frame+1 == shot`), which is
             # rendered at clock frame N-1; the harness requests the shot at the next Present after
             # `fsince >= fAt`, so in shim mode the request time is one frame earlier.
-            raw_sec = max(0.25, _frame_to_sec(fr) - (frame_sec if is_shim else 0.0))
+            raw_sec = max(0.25, _frame_to_sec(fr) - (shim_frame_sec if is_shim else 0.0))
             # H-100: the game takes at most one shot per frame (FpsUnlock HarnessTick `break`s
             # after a shot) and the request is written at that frame's Present, so on the shim's
             # exact virtual clock consecutive frames are fine. The old 0.05 s (3-frame) minimum
             # moved close shots later while their files kept the requested frame label.
-            min_gap = frame_sec if is_shim else 0.05
+            min_gap = shim_min_gap if is_shim else 0.05
             sec = fmt_t(max(prev_sec + min_gap, raw_sec))
-            if is_shim and sec > raw_sec + frame_sec / 2:
-                retimed_shots.append((int(fr), round((sec - raw_sec) / frame_sec)))
+            if is_shim and sec > raw_sec + shim_min_gap / 2:
+                retimed_shots.append((int(fr), round((sec - raw_sec) / shim_frame_sec)))
         elif main_menu_only:
             raw_sec = max(0.0, _frame_to_sec(fr))
-            min_gap = frame_sec if is_shim else 0.05
+            min_gap = shim_min_gap if is_shim else 0.05
             sec = fmt_t(raw_sec if not shot_secs else max(prev_sec + min_gap, raw_sec))
+        elif is_shim:
+            raw_sec = max(0.25, _frame_to_sec(fr) - shim_frame_sec)
+            sec = fmt_t(max(prev_sec + shim_min_gap, raw_sec))
         else:
             raw_sec = max(0.5, _frame_to_sec(fr))
             sec = max(prev_sec + 0.5, _quantize_quarter(raw_sec))
@@ -974,7 +998,9 @@ def build_tier0_harness_overrides(
     # With `shim_full_shots` the shim also gets the full plain list (VIBQA_HARNESS_SHOTS) and points
     # the setting at it, so every shot keeps its usual time and file name; the INI value is the
     # fallback for a shim that cannot.
-    shots_enc = encode_harness_shots(shot_secs, fps=int(shim_fps) if is_shim else None)
+    shots_enc = encode_harness_shots(
+        shot_secs, fps=(int(shim_fps) if (is_shim and not jitter_rates) else None)
+    )
     plain_tokens = [f"{s:.6g}" for s in shot_secs]
     use_full = bool(is_shim and shim_full_shots and shots_enc.raw_len > HARNESS_INI_STRING_CAP)
     shot_names = [f"HarnessShot_{tok}.png" for tok in plain_tokens] if use_full else shots_enc.names
@@ -1105,7 +1131,13 @@ def build_tier0_harness_overrides(
         ("General", "bHarnessGodMode", "0"),
         ("General", "fHarnessGameHour", "-1"),
         ("General", "sHarnessShots", shots_enc.text),
-        ("Display", "iMaxFPS", "0" if is_shim else str(int(parity_fps))),
+        (
+            "Display",
+            "iMaxFPS",
+            ("1001" if (int(shim_fps) > 120 or bool(jitter_rates)) else "0")
+            if is_shim
+            else str(int(parity_fps)),
+        ),
     ]
     if sorted_cmds:
         overrides.append(("General", "sHarnessConsole", ";".join(sorted_cmds)))
@@ -1331,6 +1363,77 @@ _PDB_SIZED_SYMBOLS = frozenset({"harness_tick"})
 _RETAIL_CLOCK_SYMBOLS = ("harness_tick", "harness_tick_size")
 # Default for `--retail-clock` (off until validated by repeated runs).
 DEFAULT_RETAIL_CLOCK = True
+DEFAULT_SHIM_JITTER_SPEC = "60,144,240,90,120,200,75,165"
+
+
+def normalize_shim_jitter(raw: str | None) -> str:
+    """Normalize a VIBQA_SHIM_JITTER specification ('' when disabled)."""
+    s = str(raw or "").strip()
+    if not s or s.lower() in ("0", "off", "false", "none"):
+        return ""
+    if s.lower() in ("1", "default", "true", "on"):
+        return DEFAULT_SHIM_JITTER_SPEC
+    rates: list[int] = []
+    for tok in s.split(","):
+        clean = tok.strip()
+        if not clean:
+            continue
+        try:
+            r = int(clean)
+        except ValueError as exc:
+            raise ValueError(f"Invalid shim_jitter rate {clean!r} in {raw!r}") from exc
+        if r < 1 or r > 1000:
+            raise ValueError(f"shim_jitter rates must be 1..1000 Hz, got {r}")
+        rates.append(r)
+    if not rates:
+        raise ValueError(f"shim_jitter specification has no valid rates: {raw!r}")
+    return ",".join(str(r) for r in rates)
+
+
+def parse_shim_jitter_rates(raw: str | None) -> list[int]:
+    norm = normalize_shim_jitter(raw)
+    return [int(tok) for tok in norm.split(",")] if norm else []
+
+
+def shim_jitter_mean_fps(rates: list[int]) -> float:
+    if not rates:
+        return 60.0
+    cycle_us = sum((1_000_000 + r // 2) // r for r in rates)
+    return (len(rates) * 1_000_000.0 / cycle_us) if cycle_us > 0 else 60.0
+
+
+def shim_jitter_frame_for_us(rates: list[int], target_us: float) -> int:
+    """Exact inverse of JitterCumUs(n) in vib_sdl2_shim.cpp."""
+    if not rates or target_us <= 0.0:
+        return 0
+    prefix = [0]
+    for r in rates:
+        prefix.append(prefix[-1] + (1_000_000 + r // 2) // r)
+    cycle_us = prefix[-1]
+    if cycle_us <= 0:
+        return 0
+    k = len(rates)
+    cycles = int(target_us // cycle_us)
+    rem = target_us - cycles * cycle_us
+    best_j = 0
+    best_err = abs(prefix[0] - rem)
+    for j in range(1, k + 1):
+        err = abs(prefix[j] - rem)
+        if err < best_err:
+            best_err = err
+            best_j = j
+    return cycles * k + best_j
+
+
+def effective_retail_clock(
+    retail_clock: bool,
+    *,
+    is_shim: bool,
+    shim_fps: int = 60,
+    shim_jitter: str = "",
+) -> bool:
+    """Auto-gate Retail 16/17 ms clock off whenever shim_fps != 60 or VRR jitter is active."""
+    return bool(is_shim and retail_clock and int(shim_fps) == 60 and not normalize_shim_jitter(shim_jitter))
 
 
 RETAIL_CLOCK_PHASE_ENV = "VIBQA_RETAIL_CLOCK_PHASE"
@@ -1644,6 +1747,7 @@ def run_viblivion_scenario(
     parity_fps: int = 0,
     harness_mode: str = "tier0",
     shim_fps: int = 60,
+    shim_jitter: str = "",
     ini_overrides: Any = None,
     validation_mode: str = "",
     weather_sync: bool = False,
@@ -1705,6 +1809,17 @@ def run_viblivion_scenario(
     shim_fps_i = int(shim_fps)
     if is_shim and (shim_fps_i < 1 or shim_fps_i > 1000):
         raise ValueError(f"shim_fps must be 1..1000, got {shim_fps!r}")
+    shim_jitter_norm = normalize_shim_jitter(shim_jitter) if is_shim else ""
+    jitter_rates = parse_shim_jitter_rates(shim_jitter_norm)
+    eff_retail_clock = effective_retail_clock(
+        retail_clock, is_shim=is_shim, shim_fps=shim_fps_i, shim_jitter=shim_jitter_norm
+    )
+    eff_fps_for_timeout = shim_jitter_mean_fps(jitter_rates) if jitter_rates else float(shim_fps_i)
+    eff_timeout_s = (
+        max(int(timeout_s), min(900, int(math.ceil(int(timeout_s) * (eff_fps_for_timeout / 60.0)))))
+        if (is_shim and int(timeout_s) <= 180 and eff_fps_for_timeout > 60.0)
+        else int(timeout_s)
+    )
     if is_shim and not cfg.shim_dll.is_file():
         raise FileNotFoundError(
             f"SDL2 proxy shim DLL missing: {cfg.shim_dll}. "
@@ -1853,10 +1968,17 @@ def run_viblivion_scenario(
                 f"not resolved next to {exe_src}",
                 flush=True,
             )
+        if is_shim and retail_clock and not eff_retail_clock:
+            jit_label = shim_jitter_norm or "off"
+            print(
+                f"[retail_clock] auto-disabled for {scenario_name}: "
+                f"shim_fps={shim_fps_i} shim_jitter={jit_label} (Retail ms clock is 60 Hz only)",
+                flush=True,
+            )
         use_retail_clock = bool(
-            is_shim and retail_clock and all(k in pdb_rvas for k in _RETAIL_CLOCK_SYMBOLS)
+            eff_retail_clock and all(k in pdb_rvas for k in _RETAIL_CLOCK_SYMBOLS)
         )
-        if is_shim and retail_clock and not use_retail_clock:
+        if eff_retail_clock and not use_retail_clock:
             print(
                 f"[retail_clock] inactive for {scenario_name}: PDB symbols {list(_RETAIL_CLOCK_SYMBOLS)} "
                 f"not resolved next to {exe_src}",
@@ -1874,6 +1996,7 @@ def run_viblivion_scenario(
             parity_fps=effective_parity_fps,
             harness_mode=mode_norm,
             shim_fps=shim_fps_i,
+            shim_jitter=shim_jitter_norm,
             emit_shim_face=use_shim_face,
             load_pause=use_load_pause,
             shots_report=shots_encoding,
@@ -1893,7 +2016,7 @@ def run_viblivion_scenario(
         main_menu_only = bool(scenario_eff.get("main_menu_only"))
         preworld_sync = (
             h121_preworld_sync_spec()
-            if (is_shim and retail_clock and not main_menu_only)
+            if (eff_retail_clock and not main_menu_only)
             else None
         )
         if preworld_sync:
@@ -1957,6 +2080,7 @@ def run_viblivion_scenario(
                     retail_state_samples=retail_samples,
                     retail_save_frames=retail_save_frames,
                     shim_fps=shim_fps_i,
+                    shim_jitter=shim_jitter_norm,
                     scenario_name=scenario_name,
                     emit_shim_face=use_shim_face,
                     load_pause=use_load_pause,
@@ -1969,7 +2093,11 @@ def run_viblivion_scenario(
                 (v for s, k, v in overrides if s == "General" and k == "fHarnessQuitAfter"),
                 "300",
             )
-            safety_exit_frames = int(math.ceil(float(quit_str) * shim_fps_i)) + 600
+            safety_exit_frames = (
+                shim_jitter_frame_for_us(jitter_rates, float(quit_str) * 1_000_000.0) + 600
+                if jitter_rates
+                else int(math.ceil(float(quit_str) * shim_fps_i)) + 600
+            )
             retail_world_frame = next(
                 (s.frame for s in retail_samples if s.world_frame == 0), None
             )
@@ -1977,6 +2105,8 @@ def run_viblivion_scenario(
                 retail_world_frame = int(scenario_eff.get("world_anchor_frame") or 750)
             env["VIBQA_SHIM_ENABLED"] = "1"
             env["VIBQA_SHIM_FPS"] = str(shim_fps_i)
+            if shim_jitter_norm:
+                env["VIBQA_SHIM_JITTER"] = shim_jitter_norm
             env["VIBQA_ANCHOR_MODE"] = "boot" if main_menu_only else "world"
             env["VIBQA_FILETIME_WORLD_FRAME"] = str(int(retail_world_frame))
             ft_shift = H121_PREWORLD_SHIFT_FRAMES if preworld_sync else 0
@@ -2040,8 +2170,8 @@ def run_viblivion_scenario(
                     kill_process_tree(proc)
                     break
                 elapsed = time.monotonic() - t0
-                if elapsed > timeout_s and not (
-                    elapsed < timeout_s + DUMP_GRACE_S and dump_watch.writing()
+                if elapsed > eff_timeout_s and not (
+                    elapsed < eff_timeout_s + DUMP_GRACE_S and dump_watch.writing()
                 ):
                     timed_out = True
                     kill_process_tree(proc)
@@ -2246,7 +2376,7 @@ def run_viblivion_scenario(
 
         parity_fps_i = int(effective_parity_fps)
         parity_profile = (
-            f"shim_{shim_fps_i}hz"
+            ("shim_vrr" if shim_jitter_norm else f"shim_{shim_fps_i}hz")
             if is_shim
             else (
                 "60hz_parity"
@@ -2257,6 +2387,11 @@ def run_viblivion_scenario(
                     else ("unlocked" if parity_fps_i == 0 else f"{parity_fps_i}hz")
                 )
             )
+        )
+        timing_mode_str = (
+            (f"shim_virtual_vrr_{shim_jitter_norm}" if shim_jitter_norm else f"shim_virtual_{shim_fps_i}hz")
+            if is_shim
+            else "unpaused_60hz"
         )
         summary: dict[str, Any] = {
             "scenario_name": scenario_name,
@@ -2273,9 +2408,10 @@ def run_viblivion_scenario(
             "save_checkpoints": saves_captured,
             "harness_mode": mode_norm,
             "shim_fps": shim_fps_i if is_shim else None,
+            **({"shim_jitter": shim_jitter_norm} if shim_jitter_norm else {}),
             "parity_fps": parity_fps_i,
             "parity_profile": parity_profile,
-            "timing_mode": f"shim_virtual_{shim_fps_i}hz" if is_shim else "unpaused_60hz",
+            "timing_mode": timing_mode_str,
             "weather_sync": bool(weather_sync),
             "weather_pin_events": pin_events,
             "force_high_va": bool(force_high_va and is_shim),
@@ -2302,7 +2438,7 @@ def run_viblivion_scenario(
                 {k: v for k, v in env.items() if k.upper().startswith("VIBQA_REAL_FRAME_")} if is_shim else {}
             ),
             # H-109: requested Retail ms game clock (run-config identity) and whether it ran.
-            "retail_clock": bool(retail_clock and is_shim),
+            "retail_clock": eff_retail_clock,
             "retail_clock_active": use_retail_clock,
             "retail_clock_phase": retail_clock_phase() if use_retail_clock else 0,
             # H-121 prototype: pre-world sync spec passed to the shim (None when off).

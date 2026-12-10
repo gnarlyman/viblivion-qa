@@ -1,0 +1,13 @@
+# ~~H-157: Retail Golden R#5559 of `s_self_shadow_bias` Is Broken: Console Toggle Dropped 18–20 Frames After a `moveto`~~
+
+| Field | Value |
+|---|---|
+| **ID** | `H-157` |
+| **Domain** | Harness / QA Runner & Scripts (scenario timing) |
+| **Category / Title** | Retail Golden R#5559 of `s_self_shadow_bias` Is Broken: Console Toggle Dropped 18–20 Frames After a `moveto` |
+| **Status** | ~~**FIXED (script)**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+viblivion plays the script as intended (guard at 550 and 280 u, then dialogue at 145 and 70 u, clear sun; V#5628 / V#5693 shots inspected). Retail: at f1887 the console is still open on an empty line after `player.moveto 000C536B 390 -390 0`, facing a wall; from f2317 a frozen "You cannot wait while in the air." box under cloudy weather (f2827 = f3397). Inferred from Retail's `input.log`: a console-toggle press was dropped 18–20 frames after the `moveto` Enter (other scripts leave 20–370), so the typed `fw…` / `player.moveto…` went into gameplay (`e` jumps, Space activates, `t` opens Wait). The 8% visual / 50% state are artifacts, not issue #31; to judge #31 compare viblivion builds (63 vs PR #81's build 72). Proposed fix (not applied, not validated): +60 frames after each of the five `moveto` Enters (`scratchpad\h153\s_self_shadow_bias.proposed.diff`; index `shot_frames` [1780, 2140, 2580, 3080], `exit_frame` 3180, new `source_sha256` 9099f2db…); needs one Retail recapture. Also: its end save fails ("You cannot save right now", dialogue still open). Related: the tracker still lists #31 as a non-bug suggestion while PR #81 (depth bias, #31) is open; reconcile. **Cause corrected (2026-12-08):** the console key was not dropped. `player.moveto` closes the console by itself, so the script's close key 18 frames later reopened it on Retail (R#5559 `state.log`: mode 1 at f1686, 3→5→2 at f1704); the weather pin's key at f1732 then closed it, so `fw` went into gameplay and every later console key was inverted. The viblivion runner removes such keys (`_find_redundant_autoclose_tilde_indices`), the Retail runner does not (H-168). Also Tab closes no dialogue on either engine, so the 70 u shot was inside the first dialogue and the end save failed. Fix: removed the close key after all five movetos; replaced each Tab with a click on the dialogue's Goodbye (X) button at (106, −33) from the bottom-left corner; +60 frames from f2430. Index `shot_frames` [1660, 1960, 2340, 2840], `exit_frame` 2990, sha `a90ad70e…`. Golden R#5778; V#5781 93.00 and V#5789 92.62 (was 36.49); console closed in every shot, no "cannot wait" box, guard at 553.8 / 282.8 u on both engines, end save works on both. Remaining gap: the guard's random greeting line.

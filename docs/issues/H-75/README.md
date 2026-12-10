@@ -1,0 +1,13 @@
+# H-75: QA Runner & Scripts — Four `unconfirmed` Scenarios Never Swept
+
+| Field | Value |
+|---|---|
+| **ID** | `H-75` |
+| **Domain** | Harness / QA |
+| **Category / Title** | QA Runner & Scripts — Four `unconfirmed` Scenarios Never Swept |
+| **Status** | **OPEN — 1 promoted, 1 script fix under test (H-25), 1 reviewed (H-77, G-54), 1 not Retail-comparable** |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+Worker w29: `unconfirmed` is a hand-set label (`db.py:16`; changed via `POST /api/scenarios/{name}/status`, `web/app.py:381`; `index.json` sets it only on first insert, `db.py:281-288`); full sweeps run only `confirmed`, but `sweep --scenarios` accepts any name (`cli.py:978-988`). Build-53 runs (two each, `sweep_b53_unc1`/`unc2`): ~~`s_render_material_decal_zoo_locked`~~ 99.23 / 99.23 against `R#2774` (old H-60 yaw and wolf-drift blockers no longer reproduce) — **promoted to `confirmed`** (DB and `index.json`). `s_crime_bounty_jail_stolen_confiscation` 77.83 / 79.06 against `R#2773`: bounty 80 vs 120, combat count and skill use flip in both directions between runs (H-25 guard race); script fix under way (worker w30). `s_hdr_aa_ic_marketplace` (Issue #70): first golden `R#3134`, 94.59 / 94.59 (state track exactly 75.0, HUD pixel gate failing on 20/20 shots: deterministic, under review by w30). `s_obse_core_runtime`: Retail has no OBSE loader and `index.json`'s `viblivion_only: true` is read by no code, so a Retail comparison would differ by design; keep it out of sweeps or add `viblivion_only` support (QA Runner). **hdr_aa review (worker w30):** the state track's 75.0 is one failed check, `max_pos_drift` 5.39 u, entirely in the idle after `coc ICMarketDistrict01` before `player.setpos` (Retail slides ~5 u, viblivion < 0.15 u; G-54); no shot is affected. Neither run had MSAA (`Multisample Type: 0`), so this comparison does not measure the Issue #70 shimmer; that needs a viblivion-only MSAA 4 vs 0 check. Kept `unconfirmed`. **Issue #70 A/B (build 53, 1920×1080 full screen, HDR on, `--weather-sync`; two runs per setting, pairs identical; pan-compensated shimmer metric by worker w39, `scratchpad\workers\w39\shimmer.py`):** edge shimmer MSAA 4 / MSAA 0 = 2.90 / 3.12 with blur shader off (`V#3209`/`3210` vs `V#3213`/`3214`) and 3.05 / 3.33 with it on (`V#3211`/`3212` vs `V#3215`/`3216`); bright-pillar shimmer 2.64 / 2.77 and 3.23 / 3.61. MSAA *lowers* shimmer by ~7–8% here, and bloom raises it (pillar +22–30%). Issue #70's claim (MSAA increases HDR shimmer) does not reproduce on this host (RTX 4090) at a 30-frame shot spacing; frame-to-frame flicker would need consecutive-frame shots. Build 39 showed the same direction (w39).
