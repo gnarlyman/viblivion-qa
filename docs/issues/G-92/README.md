@@ -1,6 +1,6 @@
 # G-92: High-FPS Physics (`bhkWindListener` / `hkMouseSpringAction`, Audit A-8) — Quadratic Wind Gusts & Stiff Grab Spring
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `bbf74f5`) — Ready for PR**
+- **Status:** **OPEN PR (`gnarlyman/viblivion#4`, branch `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-92` (Static Audit `A-8`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Wind Listener & Havok MouseSpring (Tier A) |
-| **Status** | **PREVIEW PR2 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`)** |
+| **Status** | **OPEN PR (`gnarlyman/viblivion#4`, branch `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`)** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof (`hkMouseSpringAction` Z-Grab)** + static algebraic proof for `bhkWindListener` hitch catch-ups |
 | **Source Location** | `src/BSHavok/bhkWindListener.cpp:38-45`, `src/Havok/sdk/include/physics/hkutilities/mousespring/hkMouseSpringAction.cpp:121-155` |
 | **Guarding Scenarios** | `s_phys_zgrab_spring_stiffness`, `s_havok_alchemy_traps`, `s_wave4_traps_hinges_oblivion_shaders` |
@@ -32,13 +32,13 @@
 2. `coc weye`, look at a tabletop bottle or bowl, hold `Z` (Grab) and flick the mouse left/right.
 3. **Broken behavior (before fix):** Under `bPhysicsInterpolation=0` at 240 FPS, grabbed items droop lower under the upward lift spring and snap stiffly with heavy damping compared to `iMaxFPS=60` or `bPhysicsInterpolation=1`.
 
-## Verification & Visual Evidence (`main #103` -> `PR2 #109`)
+## Verification & Visual Evidence (`main #103` -> `PR #4 #109`)
 
 - `s_phys_zgrab_spring_stiffness` (`f02990`, holding `Z` on Steel Helmet `0001C6D1` and pitching upward):
   - **main 240 Hz `bPhysicsInterpolation=0` (`#103` `V#7539`, BEFORE):** Helmet sags markedly lower (**`5,372 px`** diff vs Retail `R#7523`, **`5,317 px`** vs 60 Hz `V#7537`).
-  - **PR2 240 Hz `bPhysicsInterpolation=0` (`#109` `V#7545`, AFTER):** Helmet lifts back up to Retail/60 Hz equilibrium (**`2,653 px`** vs Retail, **`5,116 px`** diff vs BEFORE, and **`0 px`** difference vs `bPhysicsInterpolation=1` `V#7541`).
-- `s_havok_alchemy_traps` passes cleanly on PR2 `#109` (`V#7546` 60 Hz / `V#7548` 240 Hz).
-- **`bhkWindListener` hitch-gust check (`WeyeExterior`, `signwawnetinn.nif` with NIF `iFlags = 1` = `bhkRigidBody::WIND`):** Under `[HAVOK] bPhysicsInterpolation=1` and `fMaxTime=0.1000` at `iMaxFPS=12` (`5` Havok substeps/frame) during thunderstorm weather (`fw 00038EF2 1`), `main #103` vs `PR2 #109` differed by only `110–158 px` on the hanging Wawnet Inn sign crop over 4 s (rain streaks/foliage noise), showing no observable quadratic wind blow-out in vanilla gameplay; the `fscale = 1.0f` fix rests on algebraic protection under `bFixedStepInterp` rather than a runtime visual delta.
+  - **PR #4 240 Hz `bPhysicsInterpolation=0` (`#109` `V#7545`, AFTER):** Helmet lifts back up to Retail/60 Hz equilibrium (**`2,653 px`** vs Retail, **`5,116 px`** diff vs BEFORE, and **`0 px`** difference vs `bPhysicsInterpolation=1` `V#7541`).
+- `s_havok_alchemy_traps` passes cleanly on PR #4 `#109` (`V#7546` 60 Hz / `V#7548` 240 Hz).
+- **`bhkWindListener` hitch-gust check (`WeyeExterior`, `signwawnetinn.nif` with NIF `iFlags = 1` = `bhkRigidBody::WIND`):** Under `[HAVOK] bPhysicsInterpolation=1` and `fMaxTime=0.1000` at `iMaxFPS=12` (`5` Havok substeps/frame) during thunderstorm weather (`fw 00038EF2 1`), `main #103` vs `PR #4 #109` differed by only `110–158 px` on the hanging Wawnet Inn sign crop over 4 s (rain streaks/foliage noise), showing no observable quadratic wind blow-out in vanilla gameplay; the `fscale = 1.0f` fix rests on algebraic protection under `bFixedStepInterp` rather than a runtime visual delta.
 
 ![Bug G-92 Z-Grab Spring Stiffness Triptych](triptych_zgrab_spring_240hz.png)
 ![Bug G-92 Z-Grab Spring Stiffness Blink GIF](blink_zgrab_spring_240hz.gif)

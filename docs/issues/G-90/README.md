@@ -1,6 +1,6 @@
 # G-90: High-FPS Physics (`bhkBlendController` / `bhkBlendCollisionObject`, Audit A-6) — Ragdoll Knockdowns Drop to Zero & Blend Velocity Collapses
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `bbf74f5`) — Ready for PR**
+- **Status:** **OPEN PR (`gnarlyman/viblivion#4`, branch `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,8 +10,8 @@
 |---|---|
 | **ID** | `G-90` (Static Audit `A-6`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Ragdoll / Blend Collision Sync (Tier A) |
-| **Status** | **PREVIEW PR2 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`)** |
-| **Evidence Level** | **Direct Before -> After Runtime Quantitative & Visual Proof** (`s_phys_knockdown_ragdoll` across both `bPhysicsInterpolation=1` & `0` on `main #103` vs PR2 `#109` & Retail `R#7527`) |
+| **Status** | **OPEN PR (`gnarlyman/viblivion#4`, branch `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`)** |
+| **Evidence Level** | **Direct Before -> After Runtime Quantitative & Visual Proof** (`s_phys_knockdown_ragdoll` across both `bPhysicsInterpolation=1` & `0` on `main #103` vs PR #4 `#109` & Retail `R#7527`) |
 | **Source Location** | `src/BSHavok/bhkBlendController.cpp:367-375`, `src/BSHavok/bhkBlendCollisionObject.cpp:486-501` |
 | **Guarding Scenarios** | `s_phys_knockdown_ragdoll`, `s_combat_knockback_ragdoll_block`, `s_phys_traps_dps_pushback_ragdoll` |
 
@@ -32,12 +32,12 @@
 3. Close console briefly, re-open console on the Bandit, run `forceav fatigue -50`, close console, and observe the knockdown collapse.
 4. **Broken behavior (before fix):** With `0x1600` (`P_WEAPON`) attached and `DoKnockDown` / `hktoNiTransform` seeing `bhkWorld::fDeltaTime == 0.0f` on 3 out of 4 frames at 240 FPS, the Bandit violently rebounds/flings midair instead of collapsing straight down to his knees in place (`iMaxFPS=60` / Retail).
 
-## Verification & Visual Evidence (`main #103` -> `PR2 #109`)
+## Verification & Visual Evidence (`main #103` -> `PR #4 #109`)
 
 - `s_phys_knockdown_ragdoll` (`f02503` visual collapse & `f02470` peak throw log, deterministic weapon-bearing Bandit `forceav fatigue -50` knockdown):
-  - **60 Hz (`#103` `V#7530` & PR2 `#109` `V#7533`):** Bandit collapses cleanly onto his knees in place (`GetPos: (3.46, -16.71, -79.04)`).
+  - **60 Hz (`#103` `V#7530` & PR #4 `#109` `V#7533`):** Bandit collapses cleanly onto his knees in place (`GetPos: (3.46, -16.71, -79.04)`).
   - **main 240 Hz (`#103` `V#7531` `bPhysicsInterpolation=1`, BEFORE):** Bandit flings violently off-balance (`GetPos: (-0.63, -24.81, -79.17)`, **`27,139 px`** diff vs Retail `R#7527` at `f02503`, `46,930 px` at `f02470`). Under `bPhysicsInterpolation=0` (`V#7532`), horizontal throw worsens to `(-9.15, -25.95)`.
-  - **PR2 240 Hz (`#109` `V#7534` `bPhysicsInterpolation=1` & `V#7535` `bPhysicsInterpolation=0`, AFTER):** Bandit collapses cleanly onto his knees in place matching Retail/60 Hz (`GetPos: (3.41, -22.97, -79.17)` / `(3.47, -22.93, -79.17)` — **`0.06 u`** spread across interp modes; diff vs Retail drops **`27,139 -> 12,226 px`** at `f02503` with **`27,634 px`** shift vs BEFORE, and `46,930 -> 12,278 px` at `f02470`).
+  - **PR #4 240 Hz (`#109` `V#7534` `bPhysicsInterpolation=1` & `V#7535` `bPhysicsInterpolation=0`, AFTER):** Bandit collapses cleanly onto his knees in place matching Retail/60 Hz (`GetPos: (3.41, -22.97, -79.17)` / `(3.47, -22.93, -79.17)` — **`0.06 u`** spread across interp modes; diff vs Retail drops **`27,139 -> 12,226 px`** at `f02503` with **`27,634 px`** shift vs BEFORE, and `46,930 -> 12,278 px` at `f02470`).
 - *(Metric correction note: Previous `G-90` notes cited `s_combat_knockback_ragdoll_block`'s `27.33 u -> 0.08 u` Phase-3 change, which is dominated by live combat RNG (`startcombat` swing rolls) rather than an isolated deterministic `DoKnockDown` comparison; `s_phys_knockdown_ragdoll` above provides the deterministic, RNG-free repro.)*
 
 ![Bug G-90 Knockdown Ragdoll Triptych](triptych_knockdown_ragdoll_240hz.png)

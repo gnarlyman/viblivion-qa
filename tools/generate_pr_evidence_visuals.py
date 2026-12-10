@@ -415,7 +415,7 @@ def make_g96_chart(out_png: Path) -> None:
     draw.text(
         (48, 74),
         "player.GetLOS vs spawned Skingrad Guard (0002937e, d=250 u) after "
-        "'Heading 270 -> Heading 90' on isolated #103 vs PR4 #111.",
+        "'Heading 270 -> Heading 90' on isolated #103 vs PR #6 #111.",
         fill=MUTED,
         font=_font(22),
     )
@@ -462,13 +462,13 @@ def make_g96_chart(out_png: Path) -> None:
 
     panels = [
         (
-            "Baseline main #103 (BEFORE PR4 — 3/5 snaps fail at +8 ms)",
+            "Baseline main #103 (BEFORE PR #6 — 3/5 snaps fail at +8 ms)",
             snaps_before,
             C_BASE,
             (48, 136, 940, H - 52),
         ),
         (
-            "PR4 #111 (AFTER — 5/5 snaps pass immediately at +8 ms, 25/25)",
+            "PR #6 #111 (AFTER — 5/5 snaps pass immediately at +8 ms, 25/25)",
             snaps_after,
             C_FIXED,
             (980, 136, W - 48, H - 52),
@@ -530,7 +530,7 @@ def make_g96_chart(out_png: Path) -> None:
 
 
 def main() -> None:
-    # 1. G-86: Long-range arrow drop (PR1 #107 vs #108, Retail #7521)
+    # 1. G-86: Long-range arrow drop (PR #3 Base #107 vs #108, Retail #7521)
     crop_g86 = (290, 275, 435, 445)
     make_triptych_and_blink(
         ISSUES_DIR / "G-86" / "triptych_arrow_long_drop_240hz.png",
@@ -556,7 +556,7 @@ def main() -> None:
                     accent=C_BASE,
                     inset_label="2x Torso Pin",
                 ),
-                "Bug G-86 — PR92 Base 240 Hz (BEFORE PR1)",
+                "Bug G-86 — PR92 Base 240 Hz (BEFORE PR #3)",
                 "Skipped Frame-1 gravity -> shaft lands lower (V#7529)",
                 C_BASE,
             ),
@@ -568,14 +568,14 @@ def main() -> None:
                     accent=C_FIXED,
                     inset_label="2x Torso Pin",
                 ),
-                "Bug G-86 — PR1 240 Hz (AFTER Fix)",
+                "Bug G-86 — PR #3 240 Hz (AFTER Fix)",
                 "Restored onto chest/strap parity (941 px shaft lift, V#7538)",
                 C_FIXED,
             ),
         ],
     )
 
-    # 2. G-89: Slow creep stillness trap (PR1 #107 vs #108, Retail #7522)
+    # 2. G-89: Slow creep stillness trap (PR92 Base #107 vs #108, Retail #7522)
     make_triptych_and_blink(
         ISSUES_DIR / "G-89" / "triptych_slow_creep_240hz.png",
         ISSUES_DIR / "G-89" / "blink_slow_creep_240hz.gif",
@@ -588,13 +588,13 @@ def main() -> None:
             ),
             (
                 _load_with_inset(_run_shot(7543, 3640)),
-                "Bug G-89 — PR92 Base 240 Hz (BEFORE PR1)",
+                "Bug G-89 — PR92 Base 240 Hz (BEFORE PR #3)",
                 "bStill freezes slow speed (dX = -4.99 u, 85% stuck, V#7543)",
                 C_BASE,
             ),
             (
                 _load_with_inset(_run_shot(7547, 3640)),
-                "Bug G-89 — PR1 240 Hz (AFTER Fix)",
+                "Bug G-89 — PR #3 240 Hz (AFTER Fix)",
                 "Full forward creep restored (dX = -33.98 u vs 60 Hz, V#7547)",
                 C_FIXED,
             ),
@@ -672,7 +672,7 @@ def main() -> None:
         ],
     )
 
-    # 5a. G-93: Midair landing hover-ooze (PR1 #107 vs #108, Retail #7524)
+    # 5a. G-93: Midair landing hover-ooze (PR92 Base #107 vs #108, Retail #7524)
     make_triptych_and_blink(
         ISSUES_DIR / "G-93" / "triptych_hover_ooze_240hz.png",
         ISSUES_DIR / "G-93" / "blink_hover_ooze_240hz.gif",
@@ -685,20 +685,20 @@ def main() -> None:
             ),
             (
                 _load_with_inset(_run_shot(7553, 2477), hline_y=127),
-                "Bug G-93a — PR92 Base 240 Hz (BEFORE PR1)",
+                "Bug G-93a — PR92 Base 240 Hz (BEFORE PR #3)",
                 "Still hovering +6.26 u mid-1.04s ooze (tower lower, V#7553)",
                 C_BASE,
             ),
             (
                 _load_with_inset(_run_shot(7555, 2477), hline_y=127),
-                "Bug G-93a — PR1 240 Hz (AFTER Fix)",
+                "Bug G-93a — PR #3 240 Hz (AFTER Fix)",
                 "Clean touchdown dZ = 0.00 u matching Retail (V#7555)",
                 C_FIXED,
             ),
         ],
     )
 
-    # 5b. G-93: Walkable uphill slope drift (PR1 #107 vs #108, Retail #7525)
+    # 5b. G-93: Walkable uphill slope drift (PR92 Base #107 vs #108, Retail #7525)
     make_triptych_and_blink(
         ISSUES_DIR / "G-93" / "triptych_slope_uphill_240hz.png",
         ISSUES_DIR / "G-93" / "blink_slope_uphill_240hz.gif",
@@ -711,13 +711,13 @@ def main() -> None:
             ),
             (
                 _load_with_inset(_run_shot(7562, 2384)),
-                "Bug G-93b — PR92 Base 240 Hz (BEFORE PR1)",
+                "Bug G-93b — PR92 Base 240 Hz (BEFORE PR #3)",
                 "Overshoots +69.4 u uphill (+27.0 u higher Z, V#7562)",
                 C_BASE,
             ),
             (
                 _load_with_inset(_run_shot(7565, 2384)),
-                "Bug G-93b — PR1 240 Hz (AFTER Fix)",
+                "Bug G-93b — PR #3 240 Hz (AFTER Fix)",
                 "72% drift removed (within ~19 u / +8.3 u Z, V#7565)",
                 C_FIXED,
             ),
@@ -750,7 +750,7 @@ def main() -> None:
                 inset_label="2.2x Legs & Sandals",
             ),
             "Bug G-94 — 240 Hz (BEFORE PR5)",
-            "dx=8 px/frame -> fPCTurnScale 4x slow, stride lags behind (5,193 px diff)",
+            "dx=8 px/frame -> stride lags 4x behind (6,340 px crop delta)",
             C_BASE,
         ),
         (
@@ -898,7 +898,7 @@ def main() -> None:
                 _load_with_inset(
                     CUSTOM_PROBES / "g96_ael_pin_240_pr4" / "HarnessShot_49.404.png",
                 ),
-                "Bug G-96 — PR4 240 Hz (+4 ms After 180° Snap, AFTER)",
+                "Bug G-96 — PR #6 240 Hz (+4 ms After 180° Snap, AFTER)",
                 "Frustum updated on snap frame: GetLOS = TRUE immediately (5/5 snaps, #111)",
                 C_FIXED,
             ),

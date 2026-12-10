@@ -38,7 +38,7 @@ Standing inside continuous Ayleid poison-gas traps (`ARTrapGasCloud01`), magical
    player.placeatme 0004BC74 6 0 0
    ```
    *(Make sure God Mode `tgm` is off; `MaxHealth = Health_SetAV + 2 * Endurance = 10.00 HP`.)*
-3. Close the console, stand still inside the stacked gas clouds for ~2 seconds (`~23` gas-trap ticks), then inspect the red HUD health bar or run `player.GetAV Health` in the console.
+3. Close the console, stand still inside the stacked gas clouds for ~3.2 seconds (`3.3 s` until reopening console), then inspect the red HUD health bar or run `player.GetAV Health` in the console.
 4. **Broken behavior (before fix):** At 240 FPS, health only drops **~23.5%** (`10.00 -> 7.65 HP`, red HUD bar remains mostly full), compared to **~70.5%** (`10.00 -> 2.95 HP` at 60 Hz `iMaxFPS=60` and `2.96 HP` at 240 Hz after the fix, draining nearly three-quarters of the bar).
 
 ## Verification & Visual Evidence (`main #103` -> `PR #5 #110`, plus `b96 -> b102` Matrix)

@@ -1,6 +1,6 @@
 # G-87: High-FPS Physics (`bhkCharacterStateSwimming`, Audit A-3) — 4x Slower Water Surface Settle, Pitched Swim Drift & Dive Clamp
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `f9696bb`) — Ready for PR**
+- **Status:** **OPEN PR (`gnarlyman/viblivion#3`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, targeted at `main` with PR #92 `4b58ef2` folded in)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,8 +10,8 @@
 |---|---|
 | **ID** | `G-87` (Static Audit `A-3`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Swimming State (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `f9696bb`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **Direct Before -> After Runtime Quantitative Proof** (`s_water_swim_horse` & `s_phys_water_plunge_bob_arrow` across 60–240 Hz + VRR) |
+| **Status** | **OPEN PR (`gnarlyman/viblivion#3`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, targeted at `main` with PR #92 `4b58ef2` folded in)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_water_swim_horse` `#107` `V#7588` -> `#108` `V#7590` `f02296` Retail diff `59,478 -> 31,777 px`; `s_phys_water_plunge_bob_arrow` `#107` `V#7567` -> `#108` `V#7572` `f03945` Retail diff `17,742 -> 2,555 px`, `X: 3609.09 -> 3607.54`; plus `60–240 Hz + VRR` matrix) |
 | **Source Location** | `src/BSHavok/bhkCharacterStateSwimming.cpp:43, 78-92` |
 | **Guarding Scenarios** | `s_water_swim_horse`, `s_phys_water_plunge_bob_arrow` |
 
@@ -38,7 +38,11 @@
 3. Close the console without touching movement keys for `1.5` seconds while treading water, then open the console and run `player.GetPos Z`.
 4. **Broken behavior (before fix):** At 240 FPS, `player.GetPos Z` only reaches `~ -24` after `1.5s` (camera visibly sits ~`10 u` higher above the water horizon) instead of settling smoothly to `~ -34.3` as at 60 FPS (`iMaxFPS=60`).
 
-## Verification & Visual Evidence (`build_id=96` -> `build_id=102`)
+## Verification & Visual Evidence (`PR92 Base #107` -> `PR #3 #108`, plus `b96 -> b102` Matrix)
+
+- **Isolated PR #3 checks (`build_id=108` vs `PR92 Base #107`):**
+  - `s_water_swim_horse` (`f02296`, `240 Hz`): `PR92 Base #107` (`V#7588`) diverges `59,478 px` vs Retail `R#7185`; `PR #3 #108` (`V#7590`) cuts divergence nearly in half (`31,777 px`).
+  - `s_phys_water_plunge_bob_arrow` (`f03945`, `240 Hz`): `PR92 Base #107` (`V#7567`) drifts to `GetPos: X = 3609.09` (`17,742 px` vs Retail); `PR #3 #108` (`V#7572`) converges to `GetPos: X = 3607.54` (`2,555 px` vs Retail).
 
 - **Surface hands-off settle (`1.33s` from `Z = -20` in Lake Rumare):** 60 Hz settled to `Z = -34.27 u`; Baseline `b96` 240 Hz stalled at `Z = -24.19 u` (**`+10.08 u` error**); Fixed `b102` 240 Hz settled to **`Z = -34.35 u` (`-0.08 u` delta)**.
 - **Pitched shore-exit surface swimming (`SetAngle X -15` in `s_phys_water_plunge_bob_arrow`):** 240 Hz `GetPos: X` converged to **`3607.54` (`0.15 u` vs 60 Hz `3607.39`)**, and the full `1,557.0 u` plunge + dive + underwater shot trajectory passes all 6 rates (`60..240 Hz` + `VRR`) with `0.21–1.37 u` end drift (`< 0.09%`).

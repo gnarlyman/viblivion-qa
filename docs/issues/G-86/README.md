@@ -1,6 +1,6 @@
 # G-86: High-FPS Physics (`bhkCharacterStateProjectile`, Audit A-2) — Ballistic Arrow Drop Drift & Guided Gain
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `f9696bb`) — Ready for PR**
+- **Status:** **OPEN PR (`gnarlyman/viblivion#3`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, targeted at `main` with PR #92 `4b58ef2` folded in)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -11,7 +11,7 @@
 | **ID** | `G-86` (Static Audit `A-2`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Projectile Character Controller (Tier A) |
 | **Status** | **OPEN PR (`gnarlyman/viblivion#3`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, targeted at `main` with PR #92 `4b58ef2` folded in)** |
-| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_arrow_long_drop`: Retail `R#7521`, PR92 Base `#107` `V#7529` vs PR1 `#108` `V#7538` -> `941 px` arrow shaft restoration onto chest strap; `s_phys_ballistic_arrow_drop_push_cam` `#107` `V#7577` -> `#108` `V#7581` `105,198 -> 49,123 px` vs Retail `R#7185`) |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_arrow_long_drop`: Retail `R#7521`, PR92 Base `#107` `V#7529` vs PR #3 `#108` `V#7538` -> `941 px` arrow shaft restoration onto chest strap; `s_phys_ballistic_arrow_drop_push_cam` `#107` `V#7577` -> `#108` `V#7581` `105,198 -> 49,123 px` vs Retail `R#7185`) |
 | **Source Location** | `src/BSHavok/bhkCharacterController.cpp:2854-2874`, `src/BSHavok/bhkCharacterStateProjectile.cpp:78-87` |
 | **Guarding Scenarios** | `s_phys_arrow_long_drop`, `s_phys_ballistic_arrow_drop_push_cam`, `s_bow_staves`, `s_phys_water_plunge_bob_arrow` |
 
@@ -33,10 +33,10 @@ Over `1.5–2.0s` long-range bow shots, arrows drop `~4.8–6.4 u` lower at 240 
 2. Open the console (`` ` ``), equip a bow and arrows (`player.additem 000733d9 1`, `player.additem 00017829 20`, `player.equipitem 000733d9`, `player.equipitem 00017829`), `coc ICTalosBridge03`, fix aim pitch (`player.SetAngle Z 270`, `player.SetAngle X -3.6`), and fire an arrow down the bridge span toward a distant target.
 3. **Broken behavior (before fix):** At 240 FPS, long-flight arrows impact up to ~`5–6 u` lower on distant targets than an identical fixed-angle shot at 60 FPS (`iMaxFPS=60`).
 
-## Verification & Visual Evidence (`PR92 Base #107` -> `PR1 #108`)
+## Verification & Visual Evidence (`PR92 Base #107` -> `PR #3 #108`)
 
-- `s_phys_arrow_long_drop` (`f04645`, long-range ~`1,600 u` shot into restrained NPC `000281b2` on Talos Bridge): Before fix (`#107` `V#7529`), skipping Frame-1 gravity drops the pinned Steel Arrow lower on the NPC's leather apron; PR1 (`#108` `V#7538`) lifts the impact shaft back up to 60 Hz Retail parity (`R#7521`), showing **`941` px** difference strictly on the arrow shaft (`y=275..445, x=290..435`).
-- `s_phys_ballistic_arrow_drop_push_cam` (`f05220`): PR1 (`#108` `V#7581`) cuts 240 Hz visual divergence vs Retail (`R#7185`) from **`105,198 px` (`#107` `V#7577`) -> `49,123 px`**, while maintaining exact `4995.74–4995.81 HP` arrow hit parity across all 6 rates (`60..240 Hz + VRR`).
+- `s_phys_arrow_long_drop` (`f04645`, long-range ~`1,600 u` shot into restrained NPC `000281b2` on Talos Bridge): Before fix (`#107` `V#7529`), skipping Frame-1 gravity drops the pinned Steel Arrow lower on the NPC's leather apron; PR #3 (`#108` `V#7538`) lifts the impact shaft back up to 60 Hz Retail parity (`R#7521`), showing **`941` px** difference strictly on the arrow shaft (`y=275..445, x=290..435`).
+- `s_phys_ballistic_arrow_drop_push_cam` (`f05220`): PR #3 (`#108` `V#7581`) cuts 240 Hz visual divergence vs Retail (`R#7185`) from **`105,198 px` (`#107` `V#7577`) -> `49,123 px`**, while maintaining exact `4995.74–4995.81 HP` arrow hit parity across all 6 rates (`60..240 Hz + VRR`).
 - See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [G-88](../G-88/README.md).
 
 ![Bug G-86 Long-Range Arrow Drop Triptych](triptych_arrow_long_drop_240hz.png)
