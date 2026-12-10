@@ -1,12 +1,12 @@
 # High-FPS Physics, Movement & Havok Audit, Surgical Fixes & Multi-FPS Regression Report
 
-- **Staged Engine Branch (`viblivion`):** `E:\ViblivionQA\worktrees\wt_high_fps_physics` (branch `fix/high-fps-physics-audit` @ `6259d1d`) + **4 isolated preview branches pushed on `gnarlyman/viblivion`**:
-  - `preview/pr-high-fps-character-controller` @ `100b06d` (`gnarlyman/viblivion#3`, targeted at `main` `0b778b1` with PR `#92` `4b58ef2` / `868ee95` folded directly in — omits `G-91` `bhkCharacterStateFlying.cpp`)
+- **Staged Engine Branch (`viblivion`):** `E:\ViblivionQA\worktrees\wt_high_fps_physics` (branch `fix/high-fps-physics-audit` @ `6259d1d`) + **1 upstream PR (`new-coke/viblivion#92`) & 3 isolated preview branches pushed on `gnarlyman/viblivion`**:
+  - `fix/havok-fps-unlock-gates` @ `8adf67d` (`new-coke/viblivion#92`, targeted at `main` `0b778b1` with `gnarlyman/viblivion#3` folded directly in: `fbb59c8` + `8adf67d`, identical tree to `100b06d` — omits `G-91` `bhkCharacterStateFlying.cpp`)
   - `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb` (`gnarlyman/viblivion#4` on `main` `0b778b1`)
   - `preview/pr-high-fps-traps-camera-turn` @ `1d5173b` (`gnarlyman/viblivion#5` on `main` `0b778b1`)
   - `preview/pr-high-fps-frustum-facegen` @ `98983d9` (`gnarlyman/viblivion#6` on `main` `0b778b1`)
 - **QA Worktree (`viblivion-qa`):** `E:\ViblivionQA\worktrees\wt_qa_high_fps_physics` (branch `qa/high-fps-physics-evidence`)
-- **Registered QA Builds:** Combined matrix `build_id=96` -> `102`; isolated preview verification `build_id=103` (`main` `0b778b1`), `build_id=107` (`preview/pr92-havok-gates-base`), `build_id=108` (`PR #3`, also tested against Retail `build_id=100` on `s_g54_warehouse_moveto_probe` `V#7700`/`V#7701`), `build_id=109` (`PR #4`), `build_id=110` (`PR #5`, plus temporary `tmp_main_pr88` / `tmp_main_pr88_pr5` shadow-clean captures for `G-94`/`G-95`), `build_id=111` (`PR #6`) vs Retail `build_id=100`.
+- **Registered QA Builds:** Combined matrix `build_id=96` -> `102`; isolated preview verification `build_id=103` (`main` `0b778b1`), `build_id=107` (`preview/pr92-havok-gates-base`), `build_id=108` (`PR #92` unified tree `100b06d` == `8adf67d`, also tested against Retail `build_id=100` on `s_g54_warehouse_moveto_probe` `V#7700`/`V#7701`), `build_id=109` (`PR #4`), `build_id=110` (`PR #5`, plus temporary `tmp_main_pr88` / `tmp_main_pr88_pr5` shadow-clean captures for `G-94`/`G-95`), `build_id=111` (`PR #6`) vs Retail `build_id=100`.
 - **Static Audit Companion:** [`docs/reports/physics_fps_audit.md`](./physics_fps_audit.md)
 
 ---
@@ -142,7 +142,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
      player.SetPos Z 1950
      ```
   3. Close the console without touching movement keys and watch the camera as your character lands on the stone bridge deck.
-  4. **Broken behavior (before fix):** Right before reaching the cobblestones (`~8.7 u` in midair), your fall abruptly stops in thin air and visibly oozes downward for ~`1.05 seconds` before settling on the stones (vs instant clean touchdown at `iMaxFPS=60`). Similarly, riding Bay Horse `0004e28f` (`player.moveto 0004e28f`) uphill climbs ~`11.6 u` farther in `1.5s` at 240 FPS than at 60 FPS. *(Note: On `s_phys_slope_uphill_drift` on foot, PR #3 matches 60 Hz slope speed within `3.3 u` = `0.48%` over `683 u` of open hill before a 1-frame start-offset boulder edge clip.)*
+  4. **Broken behavior (before fix):** Right before reaching the cobblestones (`~8.7 u` in midair), your fall abruptly stops in thin air and visibly oozes downward for ~`1.05 seconds` before settling on the stones (vs instant clean touchdown at `iMaxFPS=60`). Similarly, riding Bay Horse `0004e28f` (`player.moveto 0004e28f`) uphill climbs ~`11.6 u` farther in `1.5s` at 240 FPS than at 60 FPS. *(Note: On `s_phys_slope_uphill_drift` on foot, PR #92 matches 60 Hz slope speed within `3.3 u` = `0.48%` over `683 u` of open hill before a 1-frame start-offset boulder edge clip.)*
 - **Guarding QA Scenarios:** `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope`
 
 ![Bug A-9 Midair Landing Hover-Ooze Triptych](../issues/G-93/triptych_hover_ooze_240hz.png)
@@ -157,9 +157,9 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **Classification:** **Game Issue** (`BSHavok` Projectile Character Controller — Tier A, Commit `f9696bb`, `src/BSHavok/bhkCharacterController.cpp:2835-2858`, `src/BSHavok/bhkCharacterStateProjectile.cpp:75-87`)
 - **What the player sees:** Over `1.5–2.0s` long-range bow shots, arrows drop `~4.8–6.4 u` lower at 240 FPS than at 60 FPS (and guided/acrobatics projectile gain `0 < m_gain < 1` steers ~4x faster).
 - **Root cause:** `bhkCharacterStateProjectile::Update` skips gravity on Frame 1 (`fVelocityX < -1e8f`), integrating `z(T) = v_{z0}*T + 0.5*g*T*(T - dt)`. PR #47 compensated `HK_CHARACTER_IN_AIR` (`!bStateOnly`) but missed the `bStateOnly` (`QProjectile()`) branch in `bhkCharacterController::Move`. Pre-shifting `rVelocity(2)` by `-0.5f * fGravZ * fGravity * (1/60 - dt)` during `MoveAsProjectile(dt)` above `fWaterHeight` and restoring `rVelocity(2)` afterward algebraically matches the 60 Hz ballistic parabola at all framerates while preserving exact velocity for impact/drag.
-- **Runtime proof (`s_phys_arrow_long_drop`, `PR92 Base #107` -> `PR #3 #108` & `s_phys_ballistic_arrow_drop_push_cam`):**
-  - Long-range ~`1,600 u` shot (`s_phys_arrow_long_drop` `f04645`): PR92 Base 240 Hz (`V#7529`) pins the arrow lower on the target NPC's chest apron than Retail (`R#7521`); PR #3 240 Hz (`V#7538`) lifts the arrow back onto chest-strap parity (`941 px` shaft difference vs BEFORE).
-  - `s_phys_ballistic_arrow_drop_push_cam` (`f05220`): PR #3 `#108` (`V#7581`) reduces Retail drift from `105,198 px` (`V#7577`) to `49,123 px`, while `660 u` ballistic bow shots (`SetAngle X -3.6`) hit persistent NPC `000281b2` identically across all 6 rates (`GetAV Health = 4995.78 / 4995.81 / 4995.74 / 4995.79 / 4995.76 / 4995.76 HP` from `5000.0 HP`).
+- **Runtime proof (`s_phys_arrow_long_drop`, `Base #107` -> `PR #92 #108` & `s_phys_ballistic_arrow_drop_push_cam`):**
+  - Long-range ~`1,600 u` shot (`s_phys_arrow_long_drop` `f04645`): Base 240 Hz (`V#7529`) pins the arrow lower on the target NPC's chest apron than Retail (`R#7521`); PR #92 240 Hz (`V#7538`) lifts the arrow back onto chest-strap parity (`941 px` shaft difference vs BEFORE).
+  - `s_phys_ballistic_arrow_drop_push_cam` (`f05220`): PR #92 `#108` (`V#7581`) reduces Retail drift from `105,198 px` (`V#7577`) to `49,123 px`, while `660 u` ballistic bow shots (`SetAngle X -3.6`) hit persistent NPC `000281b2` identically across all 6 rates (`GetAV Health = 4995.78 / 4995.81 / 4995.74 / 4995.79 / 4995.76 / 4995.76 HP` from `5000.0 HP`).
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
   2. Open the console (`` ` ``), equip a bow and arrows (`player.additem 000733d9 1`, `player.additem 00017829 20`, `player.equipitem 000733d9`, `player.equipitem 00017829`), `coc ICTalosBridge03`, fix aim pitch (`player.SetAngle Z 270`, `player.SetAngle X -3.6`), and fire an arrow down the bridge span toward a target.
@@ -175,7 +175,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **Classification:** **Game Issue** (`BSHavok` Character Stillness Gate — Tier A, Commit `f9696bb`, `src/BSHavok/bhkCharacterController.cpp:2713-2722`)
 - **What the player sees:** Light analog-stick tilt or heavy over-encumbrance creeping between `0.6 u/s` and `2.4 u/s` freezes the character completely in place at 240 FPS (`4.8 u/s` at 480 FPS).
 - **Root cause:** `CloseTo(Displacement, NiPoint3::ZERO, 0.0099999998f)` tested per-frame displacement `v * dt < 0.01 u` against an unscaled 60 Hz distance constant (`0.01 u / (1/60s) = 0.6 u/s`). Scaling the tolerance by `ftotalTime / (1/60s)` above 60 Hz preserves the exact `0.6 u/s` velocity deadzone at all framerates.
-- **Runtime proof (`s_phys_slow_creep_stillness`, `PR92 Base #107` -> `PR #3 #108`, `f03640`):** Over `18.4 s` at `1.5–1.8 u/s`, `60 Hz` (`V#7542`/`V#7544`) walks `dX = -33.33 u`; PR92 Base `240 Hz` (`V#7543`) freezes at `dX = -4.99 u` (`156,389 px` vs Retail `R#7522`), while PR #3 `240 Hz` (`V#7547`) restores **`dX = -33.98 u`** (`48,253 px` vs Retail, `155,594 px` improvement vs BEFORE).
+- **Runtime proof (`s_phys_slow_creep_stillness`, `Base #107` -> `PR #92 #108`, `f03640`):** Over `18.4 s` at `1.5–1.8 u/s`, `60 Hz` (`V#7542`/`V#7544`) walks `dX = -33.33 u`; Base `240 Hz` (`V#7543`) freezes at `dX = -4.99 u` (`156,389 px` vs Retail `R#7522`), while PR #92 `240 Hz` (`V#7547`) restores **`dX = -33.98 u`** (`48,253 px` vs Retail, `155,594 px` improvement vs BEFORE).
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
   2. Either slightly deflect an XInput analog thumbstick (`~1–2 u/s`), OR test on keyboard via console (`coc ICTalosBridge03`, `SetGS fMoveCharWalkMin 1.5`, `SetGS fMoveCharWalkMax 1.5`, `SetGS fMoveNoWeaponMult 1.0`, hold `W` for ~16s and inspect `player.GetPos X`).
@@ -206,9 +206,9 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 
 ---
 
-### Bug A-7 ([`G-91`](../issues/G-91/README.md)) — Flying Creature Acceleration, Steering Gain & Landing Impulse (`bhkCharacterStateFlying` — Omitted From PR #3)
-- **Classification:** **Game Issue** (`BSHavok` Flying State — Staged in `wt_high_fps_physics` @ `f9696bb`, **omitted from `gnarlyman/viblivion#3`**)
-- **Scope note:** Vanilla `Oblivion.esm` has **0 runtime callers** entering `HK_CHARACTER_FLYING` (even winged vanilla creatures use ground/air states), so `bhkCharacterStateFlying.cpp` was intentionally excluded from `preview/pr-high-fps-character-controller` (`PR #3`) rather than shipping untested code without runtime proof.
+### Bug A-7 ([`G-91`](../issues/G-91/README.md)) — Flying Creature Acceleration, Steering Gain & Landing Impulse (`bhkCharacterStateFlying` — Omitted From PR #92)
+- **Classification:** **Game Issue** (`BSHavok` Flying State — Staged in `wt_high_fps_physics` @ `f9696bb`, **omitted from `new-coke/viblivion#92`**)
+- **Scope note:** Vanilla `Oblivion.esm` has **0 runtime callers** entering `HK_CHARACTER_FLYING` (even winged vanilla creatures use ground/air states), so `bhkCharacterStateFlying.cpp` was intentionally excluded from `fix/havok-fps-unlock-gates` (`new-coke/viblivion#92`) rather than shipping untested code without runtime proof.
 - **Guarding QA Scenarios:** `s_exotic_creatures_weapons` (60 Hz parity), static algebraic verification only.
 
 ---
@@ -341,7 +341,7 @@ Measured via `FPSFrames.csv` and `FPSPhases.csv` (`in_world == 1`) with `--fps 0
 ## 5. Preview PR Branches (`gnarlyman/viblivion`) & QA Evidence Branch (`gnarlyman/viblivion-qa`)
 
 ### `viblivion` (`fork` = `gnarlyman/viblivion`)
-- **PR #3 (`preview/pr-high-fps-character-controller` @ `100b06d`, base `main` `0b778b1` with PR `#92` `4b58ef2` / `868ee95` folded directly in):** Incorporates PR `#92`'s high-FPS one-sided `(1/60) - dt > 1e-3f` Havok character-controller gates (`G-54` `PositionPlayer` `0.16s` push-out, `G-35` still-water swimmer sink, `G-68` horse `moveto` hover — `s_g54_warehouse_moveto_probe` `V#7700` 60 Hz `99.92%` Retail state memory & `V#7701` 240 Hz `0.281 u` max drift) plus character controller landing, walkable slope gravity, long-range arrow Frame-1 gravity, water settle & plunge braking, NPC push modifier carry-over & `fRotMod`, and `bStill` creep deadzone (`G-86`, `G-87`, `G-88`, `G-89`, `G-93`; **`G-91` `bhkCharacterStateFlying.cpp` omitted**, zero vanilla runtime callers).
+- **Upstream `new-coke/viblivion#92` (`fix/havok-fps-unlock-gates` @ `8adf67d`, base `main` `0b778b1` with `gnarlyman/viblivion#3` folded directly in & closed):** Combines the >64 Hz one-sided `(1/60) - dt > 1e-3f` Havok character-controller gates (`G-54` `PositionPlayer` `0.16s` push-out, `G-35` still-water swimmer sink, `G-68` horse `moveto` hover — `s_g54_warehouse_moveto_probe` `V#7700` 60 Hz `99.92%` Retail state memory & `V#7701` 240 Hz `0.281 u` max drift) with character controller landing, walkable slope gravity, long-range arrow Frame-1 gravity, water settle & plunge braking, NPC push modifier carry-over & `fRotMod`, and `bStill` creep deadzone (`G-86`, `G-87`, `G-88`, `G-89`, `G-93`; **`G-91` `bhkCharacterStateFlying.cpp` omitted**, zero vanilla runtime callers).
 - **PR #4 (`preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`, base `main` `0b778b1`):** `bhkBlendController::DoKnockDown` `QFixedStep()`, `bhkBlendCollisionObject::hktoNiTransform` sub-60 Hz delta, `bhkWindListener` hitch-gust fix, and `hkMouseSpringAction` Z-grab spring scaling (`G-90`, `G-92`).
 - **PR #5 (`preview/pr-high-fps-traps-camera-turn` @ `1d5173b`, base `main` `0b778b1`):** `Actor::DoTrap` continuous trap DPS & pushback, `PlayerCharacter` 3rd-person `fPCTurnScale`, and exponential arm/chase-cam/death-eye/horse-pitch smoothing (`G-85`, `G-94`, `G-95`).
 - **PR #6 (`preview/pr-high-fps-frustum-facegen` @ `98983d9`, base `main` `0b778b1`):** `BSFaceGenNiNode::UpdateDownwardPass` smooth 240 Hz NPC head/eye tracking and `NodeInFrustum` keyed on `Main::QFrameCount()` (`G-96`).

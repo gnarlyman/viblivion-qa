@@ -5,7 +5,7 @@
 | **ID** | `G-54` |
 | **Domain** | Game Issue (candidate) |
 | **Category / Title** | Havok — Push-Out After a Teleport Onto an Overlapping Actor Differs; Retail-Only Slide After `coc ICMarketDistrict01` (`s_hdr_aa_ic_marketplace`) |
-| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92)) & FOLDED INTO [`gnarlyman/viblivion#3`](https://github.com/gnarlyman/viblivion/pull/3)** (`tol` fix integrated into `preview/pr-high-fps-character-controller` @ `100b06d` vs `main`; `s_g54_warehouse_moveto_probe` `build_id=108`: 60 Hz `V#7700` `state_memory=99.92%` exact `(1523.763794, 2477.122070, 7059.411621)` & 240 Hz `V#7701` `max_pos_drift=0.2811 u`, `end_pos_drift=0.0576 u`, `0` cell mismatches) |
+| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92))** (`tol` fix rebased onto `main` `0b778b1` in `fix/havok-fps-unlock-gates` @ `8adf67d`, identical tree to verified `build_id=108` `100b06d`; `s_g54_warehouse_moveto_probe`: 60 Hz `V#7700` `state_memory=99.92%` exact `(1523.763794, 2477.122070, 7059.411621)` & 240 Hz `V#7701` `max_pos_drift=0.2811 u`, `end_pos_drift=0.0576 u`, `0` cell mismatches) |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log

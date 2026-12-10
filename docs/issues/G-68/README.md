@@ -5,7 +5,7 @@
 | **ID** | `G-68` |
 | **Domain** | Game Issue (candidate) / Havok 64-bit (character controller push-out) |
 | **Category / Title** | Player Hovers at Z 567.3 After `player.moveto` Next to a Horse on Retail; PR #47 Builds Rest at 529.6 |
-| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92)) & FOLDED INTO [`gnarlyman/viblivion#3`](https://github.com/gnarlyman/viblivion/pull/3)** (`preview/pr-high-fps-character-controller` @ `100b06d` vs `main`, verified `build_id=108` `V#7700`/`V#7701`; cured by G-54 `tol` fix) |
+| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92))** (`fix/havok-fps-unlock-gates` @ `8adf67d` on `main`, identical tree to verified `build_id=108` `100b06d` `V#7700`/`V#7701`; cured by G-54 `tol` fix) |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log
