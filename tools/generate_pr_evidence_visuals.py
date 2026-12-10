@@ -530,46 +530,49 @@ def make_g96_chart(out_png: Path) -> None:
 
 
 def main() -> None:
-    # 1. G-86: Long-range arrow drop (Base #107 vs unified PR #92 #108, Retail #7521)
-    crop_g86 = (290, 275, 435, 445)
+    # 1. G-86: Long-range arrow drop (Base #107 vs unified PR #92 #108, Retail #7711)
+    crop_g86 = (278, 280, 392, 415)
     make_triptych_and_blink(
         ISSUES_DIR / "G-86" / "triptych_arrow_long_drop_240hz.png",
         ISSUES_DIR / "G-86" / "blink_arrow_long_drop_240hz.gif",
         [
             (
                 _load_with_inset(
-                    _run_shot(7521, 4645),
+                    _run_shot(7711, 4365),
                     crop_box=crop_g86,
                     inset_scale=1.55,
                     accent=C_60,
-                    inset_label="2x Torso Pin",
+                    inset_label="1.55x Plank Drop",
+                    hline_y=321,
                 ),
                 "Bug G-86 (Arrow Drop) — Retail 60 Hz",
-                "Pinned at chest/strap height after ~1,600 u shot (R#7521)",
+                "Pins upper wooden plank cleanly above gap (4,550 u, R#7711)",
                 C_60,
             ),
             (
                 _load_with_inset(
-                    _run_shot(7529, 4645),
+                    _run_shot(7712, 4365),
                     crop_box=crop_g86,
                     inset_scale=1.55,
                     accent=C_BASE,
-                    inset_label="2x Torso Pin",
+                    inset_label="1.55x Plank Drop",
+                    hline_y=321,
                 ),
                 "Bug G-86 — Base 240 Hz (BEFORE)",
-                "Skipped Frame-1 gravity -> shaft lands lower (V#7529)",
+                "Skips Frame-1 gravity -> misses under upper plank (V#7712)",
                 C_BASE,
             ),
             (
                 _load_with_inset(
-                    _run_shot(7538, 4645),
+                    _run_shot(7713, 4365),
                     crop_box=crop_g86,
                     inset_scale=1.55,
                     accent=C_FIXED,
-                    inset_label="2x Torso Pin",
+                    inset_label="1.55x Plank Drop",
+                    hline_y=321,
                 ),
                 "Bug G-86 — PR #92 240 Hz (AFTER Fix)",
-                "Restored onto chest/strap parity (941 px shaft lift, V#7538)",
+                "Restored onto upper plank at 60 Hz parity (438 px diff, V#7713)",
                 C_FIXED,
             ),
         ],

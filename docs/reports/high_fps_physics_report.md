@@ -159,13 +159,47 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **What the player sees:** Over `1.5–2.0s` long-range bow shots, arrows drop `~4.8–6.4 u` lower at 240 FPS than at 60 FPS (and guided/acrobatics projectile gain `0 < m_gain < 1` steers ~4x faster).
 - **Root cause:** `bhkCharacterStateProjectile::Update` skips gravity on Frame 1 (`fVelocityX < -1e8f`), integrating `z(T) = v_{z0}*T + 0.5*g*T*(T - dt)`. PR #47 compensated `HK_CHARACTER_IN_AIR` (`!bStateOnly`) but missed the `bStateOnly` (`QProjectile()`) branch in `bhkCharacterController::Move`. Pre-shifting `rVelocity(2)` by `-0.5f * fGravZ * fGravity * (1/60 - dt)` during `MoveAsProjectile(dt)` above `fWaterHeight` and restoring `rVelocity(2)` afterward algebraically matches the 60 Hz ballistic parabola at all framerates while preserving exact velocity for impact/drag.
 - **Runtime proof (`s_phys_arrow_long_drop`, `Base #107` -> `PR #92 #108` & `s_phys_ballistic_arrow_drop_push_cam`):**
-  - Long-range ~`1,600 u` shot (`s_phys_arrow_long_drop` `f04645`): Base 240 Hz (`V#7529`) pins the arrow lower on the target NPC's chest apron than Retail (`R#7521`); PR #92 240 Hz (`V#7538`) lifts the arrow back onto chest-strap parity (`941 px` shaft difference vs BEFORE).
+  - Long-range `4,550 u` (`T ~ 3.06 s`, `Angle X -7.95`) full-draw bow shot onto a 100% static `TargetHeavy01` (`00000CED`) archery frame (`s_phys_arrow_long_drop` `f04365`): Retail 60 Hz (`R#7711`) and PR #92 60 Hz (`V#7714`) stick cleanly into the upper wooden plank (`10 px` target-zone diff) with the fletching hovering above the lower gap; Base 240 Hz (`V#7712`) drops `~2.96 u` (`~16.8 u` along the `-10°` descent path), **misses completely underneath the upper plank**, and lands onto the lower hanging plank (`443 px` diff vs `R#7711`); PR #92 240 Hz (`V#7713`) restores the shot back into the upper plank at exact 60 Hz alignment (`x_mean = 334.12 vs 334.01 px` — `0.11 px` horizontal delta, `438 px` restoration vs `V#7712`).
   - `s_phys_ballistic_arrow_drop_push_cam` (`f05220`): PR #92 `#108` (`V#7581`) reduces Retail drift from `105,198 px` (`V#7577`) to `49,123 px`, while `660 u` ballistic bow shots (`SetAngle X -3.6`) hit persistent NPC `000281b2` identically across all 6 rates (`GetAV Health = 4995.78 / 4995.81 / 4995.74 / 4995.79 / 4995.76 / 4995.76 HP` from `5000.0 HP`).
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Open the console (`` ` ``) from any save or New Game, equip a bow/arrows (`player.additem 000733d9 1`, `player.additem 00017829 20`, `player.equipitem 000733d9`, `player.equipitem 00017829`), `coc ICTalosBridge03`, `tai`, spawn/position target `000281b2` on the dry bridge (`prid 000281b2`, `enable`, `SetRestrained 1`, `SetPos X 5750`, `SetPos Y 63424`, `SetPos Z 1024`, `SetAngle Z 90`), and place the player onto the dry bridge (`player.SetPos X 7440`, `player.SetPos Y 63424`, `player.SetPos Z 1024`, `player.SetAngle Z 270`, `player.SetAngle X -2.2`).
-  3. Close the console without moving the mouse, draw Attack for ~`2s` and loose a Steel Arrow down the bridge, then walk/teleport near `X = 5790` to inspect the chest pin height.
-  4. **Broken behavior (before fix):** At 240 FPS, skipped Frame-1 projectile gravity drops long-flight arrows visibly lower (`~4.8–6.4 u` / chest apron vs chest-strap parity at `iMaxFPS=60`).
+  2. Open the console (`` ` ``) from any save or New Game, equip a bow and arrows (`Marksman=0`, `Luck=0`), warp to Talos Bridge (`coc ICTalosBridge03`), and move to the target placement spot:
+     ```text
+     tgm
+     player.additem 000733d9 1
+     player.additem 00017829 20
+     player.equipitem 000733d9
+     player.equipitem 00017829
+     player.setav marksman 0
+     player.setav luck 0
+     coc ICTalosBridge03
+     ```
+     Once loaded on Talos Bridge:
+     ```text
+     player.SetPos X 3500
+     player.SetPos Y 63424
+     player.SetPos Z 1024
+     player.SetAngle Z 0
+     player.SetAngle X 0
+     ```
+  3. Close the console briefly (`` ` ``) and reopen it (`` ` ``) so `player` attaches at `X = 3500`, then spawn the static archery target and move `4,550 u` east to fire:
+     ```text
+     player.placeatme 00000CED 1 0 0
+     player.SetPos X 8050
+     player.SetPos Y 63424
+     player.SetPos Z 1024
+     player.SetAngle Z 270
+     player.SetAngle X -7.95
+     ```
+  4. Close the console without moving the mouse, hold Attack for `>= 2.5 s` (full draw) and release, wait `~4 s`, then inspect up close:
+     ```text
+     player.SetPos X 3552
+     player.SetPos Y 63424
+     player.SetPos Z 1024
+     player.SetAngle Z 270
+     player.SetAngle X 24
+     ```
+  5. **Broken behavior (before fix):** At 240 FPS, the Iron Arrow misses completely underneath the upper hanging plank and drops onto the lower hanging plank, whereas at `iMaxFPS=60` (and after PR #92) it pierces the upper wooden plank cleanly at identical `(X, Y)` coordinates.
 - **Guarding QA Scenarios:** `s_phys_arrow_long_drop`, `s_phys_ballistic_arrow_drop_push_cam`, `s_bow_staves`, `s_phys_water_plunge_bob_arrow`
 
 ![Bug A-2 Long-Range Arrow Drop Triptych](../issues/G-86/triptych_arrow_long_drop_240hz.png)

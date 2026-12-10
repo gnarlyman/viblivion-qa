@@ -2664,17 +2664,17 @@
     {
       "name": "s_phys_arrow_long_drop",
       "subsystem": "Physics & Traps",
-      "intent": "G-86: Long-range (1,713 u) full-draw Daedric bow shot onto restrained Denyiir (000281b2) on Talos Bridge, verifying Frame-1 projectile gravity parity without GetClosestBody snap.",
+      "intent": "G-86: Long-range (4,550 u, Angle X -7.95, T~3.06 s) full-draw steel-bow Iron Arrow shot onto static TargetHeavy01 (00000CED) on Talos Bridge, verifying Frame-1 projectile gravity parity between upper plank stick and lower plank drop.",
       "status": "unconfirmed",
-      "exit_frame": 4710,
+      "exit_frame": 4430,
       "shot_frames": [
-        3710,
-        4645
+        3596,
+        4365
       ],
       "world_anchor_frame": 750,
       "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "e457c36d49c2615ecdec95cc298e41d3796fe3704e466b2135634de96c2e920b"
+      "source_sha256": "326534b62ecef6c335d84016f29f1a47507ccfbcd4a2fe84f04712542c7a4c39"
     },
     {
       "name": "s_phys_ballistic_arrow_drop_push_cam",
