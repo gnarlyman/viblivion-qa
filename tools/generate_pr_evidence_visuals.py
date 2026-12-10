@@ -543,7 +543,7 @@ def main() -> None:
         ],
     )
 
-    # 8. G-96: NodeInFrustum stale GetTickCount() chart + persistent-NPC +4ms snap visual (#103 vs #111)
+    # 8. G-96: NodeInFrustum chart + pinned persistent-NPC +4ms snap visual (#103 vs #111)
     make_g96_chart(ISSUES_DIR / "G-96" / "chart_frustum_stale_los_240hz.png")
     make_triptych_and_blink(
         ISSUES_DIR / "G-96" / "triptych_frustum_stale_los_240hz.png",
@@ -551,15 +551,15 @@ def main() -> None:
         [
             (
                 _load_with_inset(
-                    CUSTOM_PROBES / "g96_ael_snap_240_b103" / "HarnessShot_11.004.png",
+                    CUSTOM_PROBES / "g96_ael_pin_240_b103" / "HarnessShot_49.404.png",
                 ),
                 "Bug G-96 — main 240 Hz (+4 ms After 180° Snap, BEFORE)",
-                "Aelwin (00185fe1) in plain sight yet GetLOS = FALSE (3/5 snaps stale, #103)",
+                "Aelwin (00185fe1) pinned dead-center yet GetLOS = FALSE (5/5 snaps fail, #103)",
                 C_BASE,
             ),
             (
                 _load_with_inset(
-                    CUSTOM_PROBES / "g96_ael_snap_240_pr4" / "HarnessShot_11.004.png",
+                    CUSTOM_PROBES / "g96_ael_pin_240_pr4" / "HarnessShot_49.404.png",
                 ),
                 "Bug G-96 — PR4 240 Hz (+4 ms After 180° Snap, AFTER)",
                 "Frustum updated on snap frame: GetLOS = TRUE immediately (5/5 snaps, #111)",
