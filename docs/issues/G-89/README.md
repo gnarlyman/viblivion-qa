@@ -10,10 +10,10 @@
 |---|---|
 | **ID** | `G-89` (Static Audit `A-5`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Stillness Gate (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `f9696bb`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **Static / Algebraic Proof Only** (no isolated gamepad micro-creep probe in `s_phys_*`; 60 Hz & 240 Hz regression parity verified across 408 matrix runs + 73-scenario sweep) |
-| **Source Location** | `src/BSHavok/bhkCharacterController.cpp:2690-2716` |
-| **Guarding Scenarios** | `s_walk`, `s_g54_warehouse_moveto_probe`, `s_unlocked_fps_240hz_simulation_parity` |
+| **Status** | **PREVIEW PR1 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, stacked on PR #92 `4b58ef2`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_slow_creep_stillness`: PR92 Base `#107` `V#7543` stalls at `dX = -4.99 u` over 18.4 s (`156,389 px` vs Retail `R#7522`) -> PR1 `#108` `V#7547` restores `-33.98 u` matching 60 Hz `V#7544` `-33.33 u` & Retail) |
+| **Source Location** | `src/BSHavok/bhkCharacterController.cpp:2713-2722` |
+| **Guarding Scenarios** | `s_phys_slow_creep_stillness`, `s_walk`, `s_g54_warehouse_moveto_probe`, `s_unlocked_fps_240hz_simulation_parity` |
 
 ## What the Player Sees
 
@@ -26,6 +26,16 @@ Light analog-stick tilt or heavy over-encumbrance creeping between `0.6 u/s` and
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0`, `iMaxFPS=240`, and a connected XInput gamepad.
-2. Slightly deflect the left thumbstick just past the input deadzone so the character creeps at `~1–2 u/s`.
-3. **Broken behavior (before fix):** At 240 FPS, the character's feet animate slightly while translation stays locked (`bStill = true`) until stick deflection exceeds `2.4 u/s` (4x higher speed than at 60 FPS).
+1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
+2. Either use a light XInput gamepad analog-stick tilt (`~1–2 u/s`), OR test deterministically with keyboard `W` from any save/New Game via console (`coc ICTalosBridge03`, `SetGS fMoveCharWalkMin 1.5`, `SetGS fMoveCharWalkMax 1.5`, `SetGS fMoveNoWeaponMult 1.0`, walk `W` for ~16s and check `player.GetPos X`).
+3. **Broken behavior (before fix):** At 240 FPS, `bStill` locks character translation (`dX = -4.99 u` over 18.4 s in `s_phys_slow_creep_stillness` vs `-33.33 u` at 60 Hz) until speed exceeds `2.4 u/s` (4x higher than 60 Hz's `0.6 u/s` deadzone).
+
+## Verification & Visual Evidence (`PR92 Base #107` -> `PR1 #108`)
+
+- `s_phys_slow_creep_stillness` (`1.5–1.8 u/s` forward walk on Talos Bridge, `f03640`):
+  - **60 Hz (`#107` `V#7542` & PR1 `#108` `V#7544`):** `X: 6469.74 -> 6436.41` (**`dX = -33.33 u`**).
+  - **PR92 Base 240 Hz (`#107` `V#7543`, BEFORE):** `X: 6468.96 -> 6463.97` (**`dX = -4.99 u`**, 85% frozen; **`156,389 px`** diff vs Retail `R#7522`).
+  - **PR1 240 Hz (`#108` `V#7547`, AFTER):** `X: 6468.95 -> 6434.97` (**`dX = -33.98 u`**, restoring full creep speed; Retail diff drops to `48,253 px`, **`155,594 px`** improvement vs BEFORE).
+
+![Bug G-89 Slow Creep Stillness Triptych](triptych_slow_creep_240hz.png)
+![Bug G-89 Slow Creep Stillness Blink GIF](blink_slow_creep_240hz.gif)

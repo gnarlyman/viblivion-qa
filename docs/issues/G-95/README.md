@@ -10,10 +10,10 @@
 |---|---|
 | **ID** | `G-95` (Static Audit `B-2`) |
 | **Domain / Category** | Game Issue (`viblivion`) — Tier B Camera / Arm / Mount Smoothing |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `3abaeb8`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **240 Hz Matrix Executed (`b102`) Without Isolated `shim_state.jsonl` Camera-Lag Probe Delta** (matrix scenarios pass across 60–240 Hz + VRR; algebraic exponential conversion proof) |
-| **Source Location** | `src/Oblivion/AI/PlayerCharacter.cpp:8383, 8704, 8712, 10824`, `src/Oblivion/AI/MobileObject.cpp:923` |
-| **Guarding Scenarios** | `s_phys_mounted_horse_gallop_turn_jump_slope`, `s_phys_ballistic_arrow_drop_push_cam`, `s_look_around` |
+| **Status** | **PREVIEW PR3 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Chase-Camera Quantitative & Visual Proof** (`g95_pr3_*` & `s_phys_chase_cam_lerp` on isolated `main #103` vs PR3 `#110`, plus `g95_gnd_*` — quantified `~0.85 deg` / `4–10 px` screen shift during a 90° camera whip, while arm/eye/quadruped-pitch sites provide small exactness parity fixes) |
+| **Source Location** | `src/Oblivion/AI/PlayerCharacter.cpp:8388-8398, 8720-8750, 10861-10868`, `src/Oblivion/AI/MobileObject.cpp:923-933` |
+| **Guarding Scenarios** | `s_phys_chase_cam_lerp`, `s_phys_mounted_horse_gallop_turn_jump_slope`, `s_phys_ballistic_arrow_drop_push_cam`, `s_look_around` |
 
 ## What the Player Sees
 
@@ -29,7 +29,12 @@ Converted 1st-person attack/block arm follow (`10 * dt`), 3rd-person chase camer
 2. Enter 3rd-person (`R`), attack/block in 1st-person, move the camera, or ride a horse across steep slopes.
 3. **Broken behavior (before fix):** Linear Euler damping trajectories diverge slightly from `iMaxFPS=60` discrete smoothing curves.
 
-## Verification (`build_id=96` -> `build_id=102`)
+## Verification & Visual Evidence (`main #103` -> `PR3 #110`, plus `b96 -> b102` Matrix)
 
-- Algebraic exponential equivalence verified; `s_phys_mounted_horse_gallop_turn_jump_slope`, `s_phys_ballistic_arrow_drop_push_cam`, and `s_look_around` pass across all 6 rates (`60/90/120/144/240 Hz` + `VRR`) under both `bPhysicsInterpolation=1` & `0`, plus `0` regressions across the 73-scenario 60 Hz sweep.
+- **Honest magnitude assessment:** With `Oblivion.esm`'s `fChase3rdPersonXYMult = 4.0`, linear Euler `4 * dt` vs exponential `1 - powf(1 - 4/60, dt / (1/60))` differs by only `~0.94%` (`~0.85°` yaw / `4–10 px` screen shift during a sharp 90° whip) — a subtle follow-timing refinement rather than a game-breaking bug.
+- **Measured runtime proof (`g95_pr3_*` on `main #103` vs PR3 `#110`):** During a sudden 90° Talos Bridge camera swing, `main 240 Hz` lags `-4 px` right of the 60 Hz brazier reference at `26.313s` (`101,920 px` full-frame diff vs 60 Hz), whereas `PR3 240 Hz` converges cleanly to **`0 px` camera shift** (`98,697 px` frame diff vs `#103` `240 Hz`, shrinking `+10 -> +8 -> +5 -> +4 -> +3 -> +2 -> +1 px` along the analytical decay curve).
+- `s_phys_mounted_horse_gallop_turn_jump_slope` (`V#7591`/`V#7592` on PR3 `#110`), `s_phys_chase_cam_lerp` (`V#7564`/`V#7566`), and `s_look_around` (`V#7569`/`V#7570`) pass with zero regressions.
 - See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [physics_fps_audit.md](../../reports/physics_fps_audit.md).
+
+![Bug G-95 Chase Camera Follow Triptych](triptych_chase_camera_lag_240hz.png)
+![Bug G-95 Chase Camera Follow Blink GIF](blink_chase_camera_lag_240hz.gif)

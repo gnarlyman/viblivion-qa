@@ -10,10 +10,10 @@
 |---|---|
 | **ID** | `G-92` (Static Audit `A-8`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Wind Listener & Havok MouseSpring (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `bbf74f5`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **Static / Algebraic Proof Only** (`s_havok_alchemy_traps` & `s_wave4_traps_hinges_oblivion_shaders` verify 60 Hz parity; sub-60 Hz spring & multi-step hitch gust verified statically) |
-| **Source Location** | `src/BSHavok/bhkWindListener.cpp:36-45`, `src/Havok/sdk/include/physics/hkutilities/mousespring/hkMouseSpringAction.cpp:52-88` |
-| **Guarding Scenarios** | `s_havok_alchemy_traps`, `s_wave4_traps_hinges_oblivion_shaders` |
+| **Status** | **PREVIEW PR2 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof (`hkMouseSpringAction` Z-Grab)** + static algebraic proof for `bhkWindListener` hitch catch-ups |
+| **Source Location** | `src/BSHavok/bhkWindListener.cpp:38-45`, `src/Havok/sdk/include/physics/hkutilities/mousespring/hkMouseSpringAction.cpp:121-155` |
+| **Guarding Scenarios** | `s_phys_zgrab_spring_stiffness`, `s_havok_alchemy_traps`, `s_wave4_traps_hinges_oblivion_shaders` |
 
 ## What the Player Sees
 
@@ -30,4 +30,14 @@
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0`, `iMaxFPS=240`, and `[HAVOK] bPhysicsInterpolation=0`.
 2. `coc weye`, look at a tabletop bottle or bowl, hold `Z` (Grab) and flick the mouse left/right.
-3. **Broken behavior (before fix):** Under `bPhysicsInterpolation=0` at 240 FPS, grabbed items snap stiffly with heavy damping compared to `iMaxFPS=60` or `bPhysicsInterpolation=1`.
+3. **Broken behavior (before fix):** Under `bPhysicsInterpolation=0` at 240 FPS, grabbed items droop lower under the upward lift spring and snap stiffly with heavy damping compared to `iMaxFPS=60` or `bPhysicsInterpolation=1`.
+
+## Verification & Visual Evidence (`main #103` -> `PR2 #109`)
+
+- `s_phys_zgrab_spring_stiffness` (`f02990`, holding `Z` on Steel Helmet `0001C6D1` and pitching upward):
+  - **main 240 Hz `bPhysicsInterpolation=0` (`#103` `V#7539`, BEFORE):** Helmet sags markedly lower (**`5,372 px`** diff vs Retail `R#7523`, **`5,317 px`** vs 60 Hz `V#7537`).
+  - **PR2 240 Hz `bPhysicsInterpolation=0` (`#109` `V#7545`, AFTER):** Helmet lifts back up to Retail/60 Hz equilibrium (**`2,653 px`** vs Retail, **`5,116 px`** diff vs BEFORE, and **`0 px`** difference vs `bPhysicsInterpolation=1` `V#7541`).
+- `s_havok_alchemy_traps` passes cleanly on PR2 `#109` (`V#7546` 60 Hz / `V#7548` 240 Hz).
+
+![Bug G-92 Z-Grab Spring Stiffness Triptych](triptych_zgrab_spring_240hz.png)
+![Bug G-92 Z-Grab Spring Stiffness Blink GIF](blink_zgrab_spring_240hz.gif)

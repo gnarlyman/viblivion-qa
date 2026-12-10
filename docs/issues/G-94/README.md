@@ -10,9 +10,9 @@
 |---|---|
 | **ID** | `G-94` (Static Audit `B-1`) |
 | **Domain / Category** | Game Issue (`viblivion`) — Tier B Gameplay / Turn-In-Place Animation |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `3abaeb8`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **240 Hz Matrix Executed (`b102`) Without Isolated `shim_state.jsonl` Animation-Phase Probe Delta** (`s_look_around` & `s_phys_ballistic_arrow_drop_push_cam` pass 60–240 Hz + VRR; algebraic proof) |
-| **Source Location** | `src/Oblivion/AI/PlayerCharacter.cpp:5165` |
+| **Status** | **PREVIEW PR3 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`g94_pr3_*` continuous mouse turn at 60 Hz `dx=16` vs 240 Hz `dx=4` on isolated `main #103` vs PR3 `#110` -> `12,587 px` character crop stride restoration at `26.293s`; plus `s_look_around` & `s_phys_ballistic_arrow_drop_push_cam` 6-rate parity) |
+| **Source Location** | `src/Oblivion/AI/PlayerCharacter.cpp:5167-5170` |
 | **Guarding Scenarios** | `s_look_around`, `s_phys_ballistic_arrow_drop_push_cam` |
 
 ## What the Player Sees
@@ -29,7 +29,11 @@ In 3rd-person view, turning in place with the mouse or right thumbstick triggers
 2. Load any save or start a New Game, press `R` to enter 3rd-person view while standing still, and rotate the camera smoothly with the mouse or right stick.
 3. **Broken behavior (before fix):** 3rd-person turn-in-place footwork animation scales 4x smaller at 240 FPS than at `iMaxFPS=60`.
 
-## Verification (`build_id=96` -> `build_id=102`)
+## Verification & Visual Evidence (`main #103` -> `PR3 #110`, plus `b96 -> b102` Matrix)
 
-- Algebraic normalization verified (`fRefStep / afDelta`); `s_look_around` & `s_phys_ballistic_arrow_drop_push_cam` pass across all 6 rates (`60/90/120/144/240 Hz` + `VRR`) under both `bPhysicsInterpolation=1` & `0`, plus `0` regressions across the 73-scenario 60 Hz sweep.
+- Isolated 3rd-person continuous `960 px/s` horizontal mouse sweep (`g94_pr3_*` at `26.293s`): `60 Hz` (`dx=16 px/frame`, `#103`) drives a clear turning footwork stride, `main 240 Hz` (`dx=4 px/frame`, `#103` BEFORE) freezes the character's legs together, and `PR3 240 Hz` (`#110` AFTER) restores the wide footwork stride (**`12,587 px`** character-region shift vs `#103` `240 Hz`; **`13,316 px`** at `26.053s`).
+- `s_look_around` (`V#7569`/`V#7570` on PR3 `#110` and 6-rate `b102` matrix) passes cleanly across `60/90/120/144/240 Hz` + `VRR` with zero regressions across the 73-scenario 60 Hz sweep.
 - See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [physics_fps_audit.md](../../reports/physics_fps_audit.md).
+
+![Bug G-94 3rd-Person Turn-In-Place Footwork Triptych](triptych_3p_turn_in_place_240hz.png)
+![Bug G-94 3rd-Person Turn-In-Place Footwork Blink GIF](blink_3p_turn_in_place_240hz.gif)

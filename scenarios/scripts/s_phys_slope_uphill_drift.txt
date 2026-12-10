@@ -1,0 +1,80 @@
+# Probe G-93 walkable uphill slope drift (3rd person)
+# shot: slope_start @2259
+# shot: slope_end @2384
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+790 key_down 0x29
+794 key_up 0x29
+806 text tgm
+830 key_down 0x1C
+833 key_up 0x1C
+846 text fw 00038EEE 1
+888 key_down 0x1C
+891 key_up 0x1C
+904 text set gamehour to 12
+956 key_down 0x1C
+959 key_up 0x1C
+972 text stopquest Tutorials
+1026 key_down 0x1C
+1029 key_up 0x1C
+1042 text tai
+1066 key_down 0x1C
+1069 key_up 0x1C
+1082 text prid 00185fe1
+1124 key_down 0x1C
+1127 key_up 0x1C
+1140 text disable
+1170 key_down 0x1C
+1173 key_up 0x1C
+1186 text coc ICTalosBridge03
+1240 key_down 0x1C
+1243 key_up 0x1C
+1706 key_down 0x29
+1710 key_up 0x29
+1722 text fw 00038EEE 1
+1764 key_down 0x1C
+1767 key_up 0x1C
+1780 text set gamehour to 12
+1832 key_down 0x1C
+1835 key_up 0x1C
+1848 text player.SetPos X 3560
+1904 key_down 0x1C
+1907 key_up 0x1C
+1920 text player.SetPos Y 64260
+1978 key_down 0x1C
+1981 key_up 0x1C
+1994 text player.SetPos Z 80
+2046 key_down 0x1C
+2049 key_up 0x1C
+2062 text player.SetAngle Z 270
+2120 key_down 0x1C
+2123 key_up 0x1C
+2136 text player.SetAngle X 10
+2192 key_down 0x1C
+2195 key_up 0x1C
+2208 key_down 0x29
+2212 key_up 0x29
+2264 key_down 0x2A
+2266 key_down 0x11
+2386 key_up 0x11
+2388 key_up 0x2A
+2404 key_down 0x29
+2408 key_up 0x29
+2420 text player.GetPos X
+2466 key_down 0x1C
+2469 key_up 0x1C
+2482 text player.GetPos Z
+2528 key_down 0x1C
+2531 key_up 0x1C
+2544 key_down 0x29
+2548 key_up 0x29

@@ -10,10 +10,10 @@
 |---|---|
 | **ID** | `G-93` (Static Audit `A-9`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Landing & OnGround Slope Integration (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `f9696bb`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **Direct Before -> After Runtime Quantitative Proof** (`s_phys_jump_slope_fall_damage` & `s_phys_mounted_horse_gallop_turn_jump_slope` across 60–240 Hz + VRR) |
-| **Source Location** | `src/BSHavok/bhkCharacterController.h/.cpp:2830-2965`, `src/Oblivion/AI/MiddleHighProcess.cpp:3178`, `src/BSHavok/bhkCharacterStateOnGround.cpp:74-98` |
-| **Guarding Scenarios** | `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope` |
+| **Status** | **PREVIEW PR1 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, stacked on PR #92 `4b58ef2`)** |
+| **Evidence Level** | **Direct Before -> After Runtime Quantitative & Visual Proof** (`s_phys_hover_ooze_landing`, `s_phys_slope_uphill_drift`, `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope` across 60–240 Hz + VRR) |
+| **Source Location** | `src/BSHavok/bhkCharacterController.h:633-634`, `src/BSHavok/bhkCharacterController.cpp:837-840, 1586-1589, 2945-3036`, `src/Oblivion/AI/MiddleHighProcess.cpp:3459-3461`, `src/BSHavok/bhkCharacterStateOnGround.cpp:74-98` |
+| **Guarding Scenarios** | `s_phys_hover_ooze_landing`, `s_phys_slope_uphill_drift`, `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope` |
 
 ## What the Player Sees
 
@@ -39,7 +39,17 @@
 3. Close the console without touching movement keys and watch the camera as your character lands on the stone bridge deck.
 4. **Broken behavior (before fix):** Right before reaching the cobblestones (`~8.7 u` in midair), your fall abruptly stops in thin air and visibly oozes downward for ~`1.05 seconds` before settling on the stones (vs instant clean touchdown at `iMaxFPS=60`). Similarly, riding Bay Horse `0004e28f` uphill at `coc WeyeExterior` climbs ~`11.6 u` farther in `1.5s` at 240 FPS than at 60 FPS.
 
-## Verification & Visual Evidence (`build_id=96` -> `build_id=102`)
+## Verification & Visual Evidence (`PR92 Base #107` -> `PR1 #108`, plus 6-rate Matrix)
+
+- **Isolated Bridge Landing (`s_phys_hover_ooze_landing`, `Z = 1950 -> 1023.90`):** PR92 Base `#107` (`V#7553`) hovers for **`1.04 s`** (`27.17–28.21 s`, **`dZ = +8.41 u`** at `dt = 1.50 s`, **`+6.26 u`** at shot `f02477`, `122,352 px` vs Retail `R#7524`); PR1 `#108` (`V#7555`) touches down immediately at **`dZ = 0.00 u`** matching 60 Hz (`#108` `V#7554`) and Retail (`72,069 px` vs Retail, **`153,652 px`** difference vs BEFORE).
+- **Isolated Uphill Foot Slope Run (`s_phys_slope_uphill_drift`, `f02384`):** 60 Hz (`V#7560`/`V#7563`) stops at `(2279.34, 64282.96, 477.68)`; PR92 Base 240 Hz (`#107` `V#7562`) overshoots uphill to `(2209.95, 64280.32, 504.69)` (**`+69.39 u` horizontal / `+27.01 u` vertical**); PR1 240 Hz (`#108` `V#7565`) closes horizontal drift by **71.6%** to `(2259.61, 64280.50, 486.00)` (**`+8.32 u` Z**, `187,144 px` visual shift vs BEFORE).
+
+![Bug G-93a Midair Landing Hover-Ooze Triptych](triptych_hover_ooze_240hz.png)
+![Bug G-93a Midair Landing Hover-Ooze Blink GIF](blink_hover_ooze_240hz.gif)
+![Bug G-93b Uphill Slope Drift Triptych](triptych_slope_uphill_240hz.png)
+![Bug G-93b Uphill Slope Drift Blink GIF](blink_slope_uphill_240hz.gif)
+
+### Multi-FPS Matrix Summary (`build_id=96` -> `build_id=102`)
 
 - **Bridge fall (`Z = 1950 -> 1023.90` in `s_phys_jump_slope_fall_damage`):** Baseline `b96` 240 Hz braked in midair at `Z = 1032.56 u` (`GetPos: Z = 1027.27` still floating after `2.3s`, `max_pos_drift = 8.27 u`); Fixed `b102` 240 Hz touches down cleanly onto **`Z = 1023.90 u` (`0.00 u` touchdown error, `max_pos_drift = 3.99 u`)**.
 - **Mounted horse `28–32°` hill climb (`s_phys_mounted_horse_gallop_turn_jump_slope`):** Baseline `b96` drift climbed monotonically **`4.12 u` (90 Hz) -> `7.60 u` (120 Hz, FAIL) -> `9.34 u` (144 Hz, FAIL) -> `11.63 u` (240 Hz, FAIL)**; Fixed `b102` converged to **`0.39 / 1.45 / 1.09 / 1.27 / 1.14 u` (PASS across all 6 rates + VRR, ~9x reduction)**.

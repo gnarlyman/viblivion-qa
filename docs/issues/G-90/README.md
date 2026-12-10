@@ -10,10 +10,10 @@
 |---|---|
 | **ID** | `G-90` (Static Audit `A-6`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Ragdoll / Blend Collision Sync (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `bbf74f5`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **Direct Before -> After Runtime Quantitative Proof** (`s_combat_knockback_ragdoll_block` across both `bPhysicsInterpolation=1` and `0` at `60/90/120/144/240 Hz` + `VRR`) |
-| **Source Location** | `src/BSHavok/bhkBlendController.cpp:375-384`, `src/BSHavok/bhkBlendCollisionObject.cpp:488-499` |
-| **Guarding Scenarios** | `s_combat_knockback_ragdoll_block`, `s_phys_traps_dps_pushback_ragdoll` |
+| **Status** | **PREVIEW PR2 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-havok-ragdoll-spring` @ `1f824bb`)** |
+| **Evidence Level** | **Direct Before -> After Runtime Quantitative & Visual Proof** (`s_phys_knockdown_ragdoll` across both `bPhysicsInterpolation=1` & `0` on `main #103` vs PR2 `#109` & Retail `R#7527`) |
+| **Source Location** | `src/BSHavok/bhkBlendController.cpp:367-375`, `src/BSHavok/bhkBlendCollisionObject.cpp:486-501` |
+| **Guarding Scenarios** | `s_phys_knockdown_ragdoll`, `s_combat_knockback_ragdoll_block`, `s_phys_traps_dps_pushback_ragdoll` |
 
 ## What the Player Sees
 
@@ -28,9 +28,17 @@
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Open the console, spawn or target an NPC (`coc weye`, `prid 00185fe1`), and trigger repeated fatigue/push knockdowns (`PushActorAway 00185fe1 25` or `setav fatigue -50` during combat).
-3. **Broken behavior (before fix):** On 3 out of 4 frames at 240 FPS, `DoKnockDown`'s `0x1600` initial body force multiplies by `bhkWorld::fDeltaTime == 0.0f`, dropping the initial knockdown force impulse completely.
+2. Load any save or New Game, open the console (`` ` ``), enter an interior (e.g., `coc WeyeInn` / `weye`), spawn a weapon-equipped Bandit (`player.placeatme 0003DC47 1 110 0`), select him and equip an Iron Longsword + trigger combat (`additem 0000C0C 1`, `equipitem 0000C0C`, `setav health 5000`, `startcombat player`). *(Note: `setav fatigue -50` only alters base fatigue while current fatigue remains positive; use `forceav fatigue -50` to drop `Actor::GetFatigue() < 0` and immediately invoke `DoKnockDown` while his weapon is drawn.)*
+3. Close console briefly, re-open console on the Bandit, run `forceav fatigue -50`, close console, and observe the knockdown collapse.
+4. **Broken behavior (before fix):** With `0x1600` (`P_WEAPON`) attached and `DoKnockDown` / `hktoNiTransform` seeing `bhkWorld::fDeltaTime == 0.0f` on 3 out of 4 frames at 240 FPS, the Bandit violently rebounds/flings midair instead of slumping down in place (`iMaxFPS=60` / Retail).
 
-## Verification (`build_id=96` -> `build_id=102`)
+## Verification & Visual Evidence (`main #103` -> `PR2 #109`)
 
-- `s_combat_knockback_ragdoll_block` (`interp=1` & `0`): multi-FPS drift improved from **`27.33 u` (120 Hz) / `27.26 u` (240 Hz) / `27.20 u` (VRR)** on `build_id=96` down to **`0.08 u` (120 Hz) / `0.01 u` (240 Hz) / `0.05 u` (VRR)** on `build_id=102`.
+- `s_phys_knockdown_ragdoll` (`f02470`, deterministic weapon-bearing Bandit `forceav fatigue -50` knockdown):
+  - **60 Hz (`#103` `V#7530` & PR2 `#109` `V#7533`):** Bandit collapses cleanly onto his knees in place (`GetPos: (3.46, -16.71, -79.04)`).
+  - **main 240 Hz (`#103` `V#7531` `bPhysicsInterpolation=1`, BEFORE):** Bandit flings violently off the top of the frame (`GetPos: (-0.63, -24.81, -79.17)`, **`46,930 px`** diff vs Retail `R#7527`). Under `bPhysicsInterpolation=0` (`V#7532`), horizontal throw worsens to `(-9.15, -25.95)`.
+  - **PR2 240 Hz (`#109` `V#7534` `bPhysicsInterpolation=1` & `V#7535` `bPhysicsInterpolation=0`, AFTER):** Bandit collapses cleanly in place matching Retail/60 Hz (`GetPos: (3.41, -22.97, -79.17)` / `(3.47, -22.93, -79.17)` — **`0.06 u`** spread across interp modes; diff vs Retail drops **`46,930 -> 12,278 px`**, **`44,931 px`** vs BEFORE).
+- *(Metric correction note: Previous `G-90` notes cited `s_combat_knockback_ragdoll_block`'s `27.33 u -> 0.08 u` Phase-3 change, which is dominated by live combat RNG (`startcombat` swing rolls) rather than an isolated deterministic `DoKnockDown` comparison; `s_phys_knockdown_ragdoll` above provides the deterministic, RNG-free repro.)*
+
+![Bug G-90 Knockdown Ragdoll Triptych](triptych_knockdown_ragdoll_240hz.png)
+![Bug G-90 Knockdown Ragdoll Blink GIF](blink_knockdown_ragdoll_240hz.gif)

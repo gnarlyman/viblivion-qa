@@ -10,10 +10,10 @@
 |---|---|
 | **ID** | `G-86` (Static Audit `A-2`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Projectile Character Controller (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `f9696bb`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **240 Hz Matrix Executed (`b102`) Without Isolated `shim_state.jsonl` Projectile-Trajectory Probe Delta** (`s_phys_ballistic_arrow_drop_push_cam` `660 u` bow hit passes across all 6 rates; Frame-1 gravity cancellation & `m_gain` scaling backed by algebraic proof) |
-| **Source Location** | `src/BSHavok/bhkCharacterController.cpp:2811-2858`, `src/BSHavok/bhkCharacterStateProjectile.cpp:75-87` |
-| **Guarding Scenarios** | `s_phys_ballistic_arrow_drop_push_cam`, `s_bow_staves`, `s_phys_water_plunge_bob_arrow` |
+| **Status** | **PREVIEW PR1 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, stacked on PR #92 `4b58ef2`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_arrow_long_drop`: Retail `R#7521`, PR92 Base `#107` `V#7529` vs PR1 `#108` `V#7538` -> `941 px` arrow shaft restoration onto chest strap; `s_phys_ballistic_arrow_drop_push_cam` `#107` `V#7577` -> `#108` `V#7581` `105,198 -> 49,123 px` vs Retail `R#7185`) |
+| **Source Location** | `src/BSHavok/bhkCharacterController.cpp:2854-2874`, `src/BSHavok/bhkCharacterStateProjectile.cpp:78-87` |
+| **Guarding Scenarios** | `s_phys_arrow_long_drop`, `s_phys_ballistic_arrow_drop_push_cam`, `s_bow_staves`, `s_phys_water_plunge_bob_arrow` |
 
 ## What the Player Sees
 
@@ -33,7 +33,11 @@ Over `1.5–2.0s` long-range bow shots, arrows drop `~4.8–6.4 u` lower at 240 
 2. Open the console (`` ` ``), equip a bow and arrows (`player.additem 000733d9 1`, `player.additem 00017829 20`, `player.equipitem 000733d9`, `player.equipitem 00017829`), `coc ICTalosBridge03`, fix aim pitch (`player.SetAngle Z 270`, `player.SetAngle X -3.6`), and fire an arrow down the bridge span toward a distant target.
 3. **Broken behavior (before fix):** At 240 FPS, long-flight arrows impact up to ~`5–6 u` lower on distant targets than an identical fixed-angle shot at 60 FPS (`iMaxFPS=60`).
 
-## Verification
+## Verification & Visual Evidence (`PR92 Base #107` -> `PR1 #108`)
 
-- `s_phys_ballistic_arrow_drop_push_cam` (`build_id=102`): `660 u` ballistic bow shot (`SetAngle X -3.6`) hits persistent NPC `000281b2` identically across all 6 rates (`GetAV Health = 4995.78 / 4995.81 / 4995.74 / 4995.79 / 4995.76 / 4995.76 HP` from `5000.0 HP`).
+- `s_phys_arrow_long_drop` (`f04645`, long-range ~`1,600 u` shot into restrained NPC `000281b2` on Talos Bridge): Before fix (`#107` `V#7529`), skipping Frame-1 gravity drops the pinned Steel Arrow lower on the NPC's leather apron; PR1 (`#108` `V#7538`) lifts the impact shaft back up to 60 Hz Retail parity (`R#7521`), showing **`941` px** difference strictly on the arrow shaft (`y=275..445, x=290..435`).
+- `s_phys_ballistic_arrow_drop_push_cam` (`f05220`): PR1 (`#108` `V#7581`) cuts 240 Hz visual divergence vs Retail (`R#7185`) from **`105,198 px` (`#107` `V#7577`) -> `49,123 px`**, while maintaining exact `4995.74–4995.81 HP` arrow hit parity across all 6 rates (`60..240 Hz + VRR`).
 - See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [G-88](../G-88/README.md).
+
+![Bug G-86 Long-Range Arrow Drop Triptych](triptych_arrow_long_drop_240hz.png)
+![Bug G-86 Long-Range Arrow Drop Blink GIF](blink_arrow_long_drop_240hz.gif)

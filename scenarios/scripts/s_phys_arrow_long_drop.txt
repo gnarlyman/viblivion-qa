@@ -1,0 +1,154 @@
+# Probe G-86 long-range arrow wall drop
+# shot: arrow_aim @3710
+# shot: arrow_wall_closeup @4645
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+790 key_down 0x29
+794 key_up 0x29
+806 text stopquest Tutorials
+856 key_down 0x1C
+859 key_up 0x1C
+872 text fw 00038EEE 1
+916 key_down 0x1C
+919 key_up 0x1C
+932 text set gamehour to 12
+976 key_down 0x1C
+979 key_up 0x1C
+992 text stopquest Tutorials
+1036 key_down 0x1C
+1039 key_up 0x1C
+1042 text tai
+1066 key_down 0x1C
+1069 key_up 0x1C
+1082 text prid 00185fe1
+1124 key_down 0x1C
+1127 key_up 0x1C
+1140 text disable
+1170 key_down 0x1C
+1173 key_up 0x1C
+1186 text player.additem 000733d9 1
+1252 key_down 0x1C
+1255 key_up 0x1C
+1268 text player.additem 00017829 20
+1336 key_down 0x1C
+1339 key_up 0x1C
+1352 text player.equipitem 000733d9
+1418 key_down 0x1C
+1421 key_up 0x1C
+1434 text player.equipitem 00017829
+1500 key_down 0x1C
+1503 key_up 0x1C
+1516 text player.setav marksman 0
+1580 key_down 0x1C
+1583 key_up 0x1C
+1596 text player.setav luck 0
+1660 key_down 0x1C
+1663 key_up 0x1C
+1676 text coc ICTalosBridge03
+1730 key_down 0x1C
+1733 key_up 0x1C
+2196 key_down 0x29
+2200 key_up 0x29
+2212 text fw 00038EEE 1
+2254 key_down 0x1C
+2257 key_up 0x1C
+2270 text set gamehour to 12
+2322 key_down 0x1C
+2325 key_up 0x1C
+2338 text prid 000281b2
+2380 key_down 0x1C
+2383 key_up 0x1C
+2395 text enable
+2430 key_down 0x1C
+2433 key_up 0x1C
+2445 text moveto player -150 0 0
+2510 key_down 0x1C
+2513 key_up 0x1C
+2525 text setpos x 6240
+2575 key_down 0x1C
+2578 key_up 0x1C
+2590 text setpos y 63424
+2640 key_down 0x1C
+2643 key_up 0x1C
+2655 text setpos z 1024
+2705 key_down 0x1C
+2708 key_up 0x1C
+2720 text setangle z 90
+2770 key_down 0x1C
+2773 key_up 0x1C
+2785 text setav health 5000
+2835 key_down 0x1C
+2838 key_up 0x1C
+2850 text resethealth
+2900 key_down 0x1C
+2903 key_up 0x1C
+2915 text SetRestrained 1
+2965 key_down 0x1C
+2968 key_up 0x1C
+2980 text SetPos X 5750
+3035 key_down 0x1C
+3038 key_up 0x1C
+3050 text SetPos Y 63424
+3105 key_down 0x1C
+3108 key_up 0x1C
+3120 text SetPos Z 1024
+3175 key_down 0x1C
+3178 key_up 0x1C
+3190 text player.SetPos X 7440
+3250 key_down 0x1C
+3253 key_up 0x1C
+3265 text player.SetPos Y 63424
+3325 key_down 0x1C
+3328 key_up 0x1C
+3340 text player.SetPos Z 1024
+3400 key_down 0x1C
+3403 key_up 0x1C
+3415 text player.SetAngle Z 270
+3475 key_down 0x1C
+3478 key_up 0x1C
+3490 text player.SetAngle X -2.2
+3545 key_down 0x1C
+3548 key_up 0x1C
+3560 key_down 0x29
+3564 key_up 0x29
+3620 mouse_button 0 down
+3740 mouse_button 0 up
+3980 key_down 0x29
+3984 key_up 0x29
+4005 text prid 000281b2
+4050 key_down 0x1C
+4053 key_up 0x1C
+4065 text getav health
+4110 key_down 0x1C
+4113 key_up 0x1C
+4150 text player.SetPos X 5790
+4210 key_down 0x1C
+4213 key_up 0x1C
+4225 text player.SetPos Y 63424
+4285 key_down 0x1C
+4288 key_up 0x1C
+4300 text player.SetPos Z 1024
+4360 key_down 0x1C
+4363 key_up 0x1C
+4375 text player.SetAngle Z 270
+4435 key_down 0x1C
+4438 key_up 0x1C
+4450 text player.SetAngle X 4.5
+4505 key_down 0x1C
+4508 key_up 0x1C
+4520 key_down 0x29
+4524 key_up 0x29
+4549 key_down 0x21
+4553 key_up 0x21

@@ -10,8 +10,8 @@
 |---|---|
 | **ID** | `G-91` (Static Audit `A-7`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Flying Character State (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `f9696bb`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **Static / Algebraic Proof Only** (`s_exotic_creatures_weapons` verifies 60 Hz parity; flying state not isolated in multi-FPS matrix) |
+| **Status** | **OMITTED FROM PR1 (`wt_high_fps_physics` @ `f9696bb` only; zero vanilla callers)** |
+| **Evidence Level** | **Static / Algebraic Proof Only — Intentionally Omitted From Preview PR1** (vanilla `Oblivion.esm` has 0 runtime callers entering `HK_CHARACTER_FLYING`; `s_exotic_creatures_weapons` verifies 60 Hz parity only) |
 | **Source Location** | `src/BSHavok/bhkCharacterStateFlying.cpp:19-65` |
 | **Guarding Scenarios** | `s_exotic_creatures_weapons` (60 Hz parity) |
 
@@ -25,4 +25,4 @@ Actors using `HK_CHARACTER_FLYING` accelerate and steer up to 4x faster per seco
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Encounter flying creatures or modded flying actors at `iPresentInterval=0`, `iMaxFPS=240` vs `iMaxFPS=60`.
+No vanilla `Oblivion.esm` creature enters `HK_CHARACTER_FLYING` (even winged creatures such as Imps and Will-o-the-Wisps use `ON_GROUND` / `IN_AIR` states), so `bhkCharacterStateFlying.cpp` has **0 vanilla runtime callers** and was omitted from `preview/pr-high-fps-character-controller` (`PR1`) to avoid shipping un-exercised code without runtime verification. Reproducing requires a custom script/mod that forces `HK_CHARACTER_FLYING`.
