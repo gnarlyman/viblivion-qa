@@ -39,7 +39,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` in `Oblivion.ini`.
   2. Load any save (or start a New Game), open the console (`` ` ``), and set a `10.00 HP` max health pool (avoiding the `"Your Health is low"` `MQ01Script` stage-72 popup) inside stacked `ARTrapGasCloud01` (`0004BC74`) volumes:
      ```text
-     coc weye
+     coc Weye
      stopquest MQ01
      stopquest Tutorials
      player.setav endurance 1
@@ -52,9 +52,9 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   4. **Broken behavior (before fix):** At 240 FPS, health drops only **~23.5%** (`10.00 -> 7.65 HP`, red HUD bar remains mostly full), compared to **~70.5%** (`10.00 -> 2.95 HP` at 60 Hz `iMaxFPS=60` and `2.96 HP` at 240 Hz after the fix).
 - **Guarding QA Scenarios:** `s_phys_traps_dps_pushback_ragdoll`, `s_havok_alchemy_traps`
 
-![Bug A-1 Continuous Trap DPS Chart](../issues/G-85/plot_continuous_traps_dps.png)
-![Bug A-1 Gas Trap HUD Triptych](../issues/G-85/triptych_gas_trap_dps_240hz.png)
-![Bug A-1 Gas Trap HUD Blink GIF](../issues/G-85/blink_gas_trap_dps_240hz.gif)
+![Bug G-85 Continuous Trap DPS Chart](../issues/G-85/plot_continuous_traps_dps.png)
+![Bug G-85 Gas Trap HUD Triptych](../issues/G-85/triptych_gas_trap_dps_240hz.png)
+![Bug G-85 Gas Trap HUD Blink GIF](../issues/G-85/blink_gas_trap_dps_240hz.gif)
 
 ---
 
@@ -228,7 +228,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 ---
 
 ### Bug A-6 ([`G-90`](../issues/G-90/README.md)) — Ragdoll Knockdown Impulses Drop to Zero on 3/4 Frames at 240 FPS & Blend Rigid-Body Velocity Collapses Under `bPhysicsInterpolation=0`
-- **Classification:** **Game Issue** (`BSHavok` Ragdoll / Blend Collision Sync — Tier A, Commit `bbf74f5`, `src/BSHavok/bhkBlendController.cpp:367-375`, `src/BSHavok/bhkBlendCollisionObject.cpp:486-501`)
+- **Classification:** **Game Issue** (`BSHavok` Ragdoll / Blend Collision Sync — Tier A, Commit `bbf74f5`, `src/BSHavok/bhkBlendController.cpp:373-385`, `src/BSHavok/bhkBlendCollisionObject.cpp:486-501`)
 - **What the player sees:**
   1. Fatigue collapse, paralysis, or melee knockdown (`DoKnockDown`) on weapon-bearing actors sees `bhkWorld::fDeltaTime == 0.0f` on **75% of frames at 240 FPS** (`bPhysicsInterpolation=1`) or **50% of frames** (`bPhysicsInterpolation=0`), zeroing the `0x1600` weapon force and misaligning knockdown collapse.
   2. Under `bPhysicsInterpolation=0` at >120 FPS, animated blend ragdoll bones fall back to `finvDelta = 1.0f` (120x collapse) on non-stepping frames right before the next Havok step.
@@ -236,7 +236,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **Runtime proof (`s_phys_knockdown_ragdoll`, `main #103` -> `PR #99 #109`, `f02503` visual collapse & `f02470` peak throw):** On a deterministic `forceav fatigue -50` knockdown of a sword-bearing Bandit (`0003DC47` + `00000C0C`), `main 240 Hz` (`V#7531` `interp=1` & `V#7532` `interp=0`) flings the NPC violently midair (`(-0.63, -24.81)` / `(-9.15, -25.95)`, **`27,139 px`** vs Retail `R#7527` at `f02503`, `46,930 px` at `f02470`). `PR #99 #109` (`V#7534` / `V#7535`) restores clean in-place knee collapse (`(3.41, -22.97)` / `(3.47, -22.93)`, **`12,226 px`** vs Retail & **`27,634 px`** shift vs BEFORE at `f02503`; `12,278 px` vs Retail at `f02470`). *(Note: `s_combat_knockback_ragdoll_block`'s earlier `27.33 u -> 0.08 u` Phase-3 metric reflected live combat RNG swing rolls rather than deterministic `DoKnockDown` parity; `s_phys_knockdown_ragdoll` isolates `DoKnockDown` cleanly without RNG.)*
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Enter an interior (e.g., `coc Weye`), spawn and equip a hostile Bandit (`player.placeatme 0003DC47 1 110 0`, click him in console, `additem 00000C0C 1`, `equipitem 00000C0C`, `setav health 5000`, `startcombat player`).
+  2. Enter an interior (e.g., `coc Weye`), enable `tgm` so he doesn't kill a low-HP character while drawing his sword, spawn and equip a hostile Bandit (`player.placeatme 0003DC47 1 110 0`, click him in console, `additem 00000C0C 1`, `equipitem 00000C0C`, `setav health 5000`, `startcombat player`).
   3. Trigger knockdown via `forceav fatigue -50` (not `setav fatigue -50`, which leaves current fatigue positive).
   4. **Broken behavior (before fix):** At 240 FPS, the Bandit flings violently off-balance/midair instead of collapsing straight down to his knees as at `iMaxFPS=60`.
 - **Guarding QA Scenarios:** `s_phys_knockdown_ragdoll`, `s_combat_knockback_ragdoll_block`, `s_phys_traps_dps_pushback_ragdoll`
@@ -254,14 +254,14 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 ---
 
 ### Bug A-8 ([`G-92`](../issues/G-92/README.md)) — Quadratic Wind Catch-Up Gusts & Stiff Sub-60 Hz Grab / Telekinesis Spring (`bhkWindListener` & `hkMouseSpringAction`)
-- **Classification:** **Game Issue** (`BSHavok` Wind Listener & Havok MouseSpring — Tier A, Commit `bbf74f5`, `src/BSHavok/bhkWindListener.cpp:38-45`, `src/Havok/sdk/include/physics/hkutilities/mousespring/hkMouseSpringAction.cpp:121-155`)
+- **Classification:** **Game Issue** (`BSHavok` Wind Listener & Havok MouseSpring — Tier A, Commit `bbf74f5`, `src/BSHavok/bhkWindListener.cpp:38-45`, `src/Havok/sdk/include/physics/hkutilities/mousespring/hkMouseSpringAction.cpp:121-168`)
 - **What the player sees:**
   1. Under `bPhysicsInterpolation=1`, whenever a frame hitch triggers `N >= 2` Havok catch-up substeps (`afTime = N/60s`), `bhkWindListener` multiplied wind force by `N + 1` *on top of* `applyForce(afTime, ...)`, causing a sudden quadratic `N*(N+1)` wind spike on hanging signs and ragdolls.
   2. Under `bPhysicsInterpolation=0` above 120 FPS (when Havok steps at `dt = 1/120s`), Z-key object grabbing and Telekinesis (`hkMouseSpringAction`) applied unscaled per-step `m_objectDamping`, `m_springElasticity * invDt`, and `m_springDamping`, making grabbed clutter sag noticeably lower and over-damp compared to 60 Hz / `bPhysicsInterpolation=1`.
-- **Runtime proof (`s_phys_zgrab_spring_stiffness`, `main #103` -> `PR #99 #109`, `f02990`):** Lifting a Steel Helmet (`0001C6D1`) via `Z`-grab under `bPhysicsInterpolation=0` at 240 FPS sags sharply on `main #103` (`V#7539`, **`5,372 px`** vs Retail `R#7523`, `5,317 px` vs 60 Hz `V#7537`), while `PR #99 #109` (`V#7545`) lifts cleanly back to Retail/60 Hz parity (**`2,653 px`** vs Retail, **`5,116 px`** vs BEFORE, and **`0 px`** diff vs `bPhysicsInterpolation=1` `V#7541`). *(Note: A live `iMaxFPS=12` / `5`-substep thunderstorm `fw 00038EF2 1` check outside `WeyeExterior` on `signwawnetinn.nif` — confirmed `iFlags = 1` `WIND` in `Oblivion - Meshes.bsa` — showed no observable quadratic sign blow-out between `main #103` and `PR #99 #109`, leaving `bhkWindListener`'s `fscale = 1.0f` fix algebraically verified.)*
+- **Runtime proof (`s_phys_zgrab_spring_stiffness`, `main #103` -> `PR #99 #109`, `f02990`):** Lifting an Iron Cuirass (`0001C6D1`) via `Z`-grab under `bPhysicsInterpolation=0` at 240 FPS sags sharply on `main #103` (`V#7539`, **`5,372 px`** vs Retail `R#7523`, `5,317 px` vs 60 Hz `V#7537`), while `PR #99 #109` (`V#7545`) lifts cleanly back to Retail/60 Hz parity (**`2,653 px`** vs Retail, **`5,116 px`** vs BEFORE, and **`0 px`** diff vs `bPhysicsInterpolation=1` `V#7541`). *(Note: A live `iMaxFPS=12` / `5`-substep thunderstorm `fw 00038EF2 1` check outside `WeyeExterior` on `signwawnetinn.nif` — confirmed `iFlags = 1` `WIND` in `Oblivion - Meshes.bsa` — showed no observable quadratic sign blow-out between `main #103` and `PR #99 #109`, leaving `bhkWindListener`'s `fscale = 1.0f` fix algebraically verified.)*
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0`, `iMaxFPS=240`, and `[HAVOK] bPhysicsInterpolation=0`.
-  2. `coc weye`, look at a tabletop bottle or helmet (`player.placeatme 0001C6D1 1 55 0`), hold `Z` (Grab) and pitch/flick the camera upward.
+  2. `coc Weye`, look at a spawned Iron Cuirass (`player.placeatme 0001C6D1 1 55 0`) or tabletop clutter, hold `Z` (Grab) and pitch/flick the camera upward.
   3. **Broken behavior (before fix):** Under `bPhysicsInterpolation=0` at 240 FPS, grabbed objects hang lower and snap stiffly compared to `iMaxFPS=60` or `bPhysicsInterpolation=1`.
 - **Guarding QA Scenarios:** `s_phys_zgrab_spring_stiffness`, `s_havok_alchemy_traps`, `s_wave4_traps_hinges_oblivion_shaders`
 
@@ -279,7 +279,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
     - *Internal `NodeInFrustum` check (does NOT affect screen rendering or pop-in):* `NodeInFrustum` does not cause rendered geometry or shadows to pop in/out on screen (`Main::DrawWorld` already renders with current camera matrices); it only gates internal AI/script visibility checks (`player.GetLOS`) and frustum-culled animation/fade checks. Keying on `Main::QFrameCount()` fixes `5/5` dense snaps (`10/25` queries) + `3/3` `+4 ms` visual snaps failing `player.GetLOS 00185fe1` (`+4..+12 ms` on `main #103`) -> `5/5` + `3/3` (`100%`) passing immediately on `PR #101 #111`.
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save, or after starting a New Game and finishing character creation):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Enter 3rd-person (`R`) while standing still and sweep the mouse smoothly (`B-1` 4x slower turn-in-place footwork, `B-2` chase cam lag). For `B-3` continuous NPC head/eye tracking, leave AI active (`tai` off) beside an NPC outdoors and strafe sideways back and forth past them at 240 FPS while watching their head and eyes track you (`75.8%` frozen frames with coarse 64 Hz snaps Before vs smooth per-frame tracking After). For `B-3`'s `4–12 ms` internal `NodeInFrustum` `GetLOS` check (which does not affect screen rendering), open `~`, run `set gamehour to 12` and `coc WeyeExterior`, reopen `~`, pin Aelwin (`tai`, `prid 00185fe1`, `MoveTo player`, `SetPos X 570`, `SetPos Y 63033`, `SetPos Z 960`, `SetAngle Z 335`, `player.SetPos X 490`, `player.SetPos Y 63205`, `player.SetPos Z 965`, `player.SetAngle Z 155`), close `~`, turn 180° away (`player.SetAngle Z 335`, close `~`), and flick rapidly 180° back onto Aelwin while an active per-frame script/quest checks `GetLOS`.
+  2. Enter 3rd-person (`R`) while standing still and sweep the mouse smoothly (`B-1` 4x slower turn-in-place footwork, `B-2` chase cam lag). For `B-3` continuous NPC head/eye tracking, leave AI active (`tai` off) beside an NPC outdoors and strafe sideways back and forth past them at 240 FPS while watching their head and eyes track you (`75.8%` frozen frames with coarse 64 Hz snaps Before vs smooth per-frame tracking After). For `B-3`'s `4–12 ms` internal `NodeInFrustum` `GetLOS` check (which does not affect screen rendering), open `` ` ``, run `coc WeyeExterior`, reopen `` ` ``, pin Aelwin (`set gamehour to 12`, `tai`, `prid 00185fe1`, `MoveTo player`, `SetPos X 570`, `SetPos Y 63033`, `SetPos Z 960`, `SetAngle Z 335`, `player.SetPos X 490`, `player.SetPos Y 63205`, `player.SetPos Z 965`, `player.SetAngle Z 155`), close `` ` ``, reopen `` ` `` to turn 180° away (`player.SetAngle Z 335`, close `` ` ``), and flick rapidly 180° back onto Aelwin while an active per-frame script/quest checks `GetLOS`.
 - **Guarding QA Scenarios:** `s_phys_chase_cam_lerp`, `s_look_around`, `s_phys_ballistic_arrow_drop_push_cam`, `s_phys_mounted_horse_gallop_turn_jump_slope`, `s_facegen_racemenu_chargen`
 
 ![Bug B-1 3rd-Person Turn-In-Place Footwork Triptych](../issues/G-94/triptych_3p_turn_in_place_240hz.png)

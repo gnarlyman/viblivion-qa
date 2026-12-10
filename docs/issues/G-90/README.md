@@ -12,7 +12,7 @@
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Ragdoll / Blend Collision Sync (Tier A) |
 | **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#99`](https://github.com/new-coke/viblivion/pull/99), branch `fix/high-fps-havok-ragdoll-spring` @ `1f824bb`, promoted from `gnarlyman/viblivion#4`)** |
 | **Evidence Level** | **Direct Before -> After Runtime Quantitative & Visual Proof** (`s_phys_knockdown_ragdoll` across both `bPhysicsInterpolation=1` & `0` on `main #103` vs PR #99 `#109` & Retail `R#7527`) |
-| **Source Location** | `src/BSHavok/bhkBlendController.cpp:367-375`, `src/BSHavok/bhkBlendCollisionObject.cpp:486-501` |
+| **Source Location** | `src/BSHavok/bhkBlendController.cpp:373-385`, `src/BSHavok/bhkBlendCollisionObject.cpp:486-501` |
 | **Guarding Scenarios** | `s_phys_knockdown_ragdoll`, `s_combat_knockback_ragdoll_block`, `s_phys_traps_dps_pushback_ragdoll` |
 
 ## What the Player Sees
@@ -28,7 +28,7 @@
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Load any save or New Game, open the console (`` ` ``), enter an interior (e.g., `coc Weye`), spawn a weapon-equipped Bandit (`player.placeatme 0003DC47 1 110 0`), select him by clicking in console and equip an Iron Longsword + trigger combat (`additem 00000C0C 1`, `equipitem 00000C0C`, `setav health 5000`, `startcombat player`). *(Note: `setav fatigue -50` only alters base fatigue while current fatigue remains positive; use `forceav fatigue -50` to drop `Actor::GetFatigue() < 0` and immediately invoke `DoKnockDown` while his weapon is drawn.)*
+2. Load any save (or after starting a New Game and finishing character creation), open the console (`` ` ``), enter an interior (e.g., `coc Weye`), enable `tgm` so he doesn't kill a low-HP character while drawing his sword, spawn a weapon-equipped Bandit (`player.placeatme 0003DC47 1 110 0`), select him by clicking in console and equip an Iron Longsword + trigger combat (`additem 00000C0C 1`, `equipitem 00000C0C`, `setav health 5000`, `startcombat player`). *(Note: `setav fatigue -50` only alters base fatigue while current fatigue remains positive; use `forceav fatigue -50` to drop `Actor::GetFatigue() < 0` and immediately invoke `DoKnockDown` while his weapon is drawn.)*
 3. Close console briefly, re-open console on the Bandit, run `forceav fatigue -50`, close console, and observe the knockdown collapse.
 4. **Broken behavior (before fix):** With `0x1600` (`P_WEAPON`) attached and `DoKnockDown` / `hktoNiTransform` seeing `bhkWorld::fDeltaTime == 0.0f` on 3 out of 4 frames at 240 FPS, the Bandit violently rebounds/flings midair instead of collapsing straight down to his knees in place (`iMaxFPS=60` / Retail).
 

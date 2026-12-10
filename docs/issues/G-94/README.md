@@ -26,7 +26,7 @@ In 3rd-person view, turning in place with the mouse or right thumbstick triggers
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` in `Oblivion.ini`.
-2. Load any save or start a New Game, press `R` to enter 3rd-person view while standing still, and rotate the camera smoothly with the mouse or right stick.
+2. Load any save (or start a New Game and finish character creation), sheathe weapons, press `R` to enter 3rd-person view while standing still, and rotate the camera smoothly with the mouse or right stick.
 3. **Broken behavior (before fix):** 3rd-person turn-in-place footwork animation scales 4x smaller at 240 FPS than at `iMaxFPS=60`.
 
 ## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)

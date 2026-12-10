@@ -29,13 +29,13 @@ Because `BSTimer::UpdateHiRes()` intentionally keeps `appTimer.GetTime()` on 15.
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` (or `iMaxFPS=0`) under `[Display]` in `Oblivion.ini`.
-2. From any save (or after starting a New Game and finishing character creation), open the console (`~`), set daytime so Aelwin Merowald is outdoors, and teleport to `WeyeExterior`:
+2. From any save (or after starting a New Game and finishing character creation), open the console (`` ` ``) and teleport to `WeyeExterior`:
    ```text
-   set gamehour to 12
    coc WeyeExterior
    ```
-   `coc WeyeExterior` closes the console automatically while loading. Once in Weye, reopen the console (`~`) and pin Aelwin Merowald (`00185fe1`) dead-center in front of the player:
+   `coc WeyeExterior` closes the console automatically while loading. Once in Weye, reopen the console (`` ` ``), set daytime so Aelwin Merowald is outdoors, and pin Aelwin Merowald (`00185fe1`) dead-center in front of the player:
    ```text
+   set gamehour to 12
    tai
    prid 00185fe1
    MoveTo player
@@ -48,9 +48,9 @@ Because `BSTimer::UpdateHiRes()` intentionally keeps `appTimer.GetTime()` on 15.
    player.SetPos Z 965
    player.SetAngle Z 155
    ```
-   Close the console (`~`) so `UpdateCamera` centers Aelwin directly on the crosshair.
+   Close the console (`` ` ``) so `UpdateCamera` centers Aelwin directly on the crosshair.
 3. **For continuous NPC head & eye tracking (immediately visible at 240 FPS):** Spawn or stand beside an NPC outdoors with AI active (no `tai`) and strafe steadily back and forth across their field of view at 240 FPS while watching their face closely. On `main`, their head and eyes noticeably hold still for several frames and snap forward at 64 Hz; with PR #101, head and eye tracking glides smoothly every frame.
-4. **For internal `NodeInFrustum` / `GetLOS` timing (4–12 ms internal check only):** With Aelwin pinned above, turn 180° away (`player.SetAngle Z 335`, close `~`), then **flick the mouse rapidly 180° back onto Aelwin** at 240 FPS. *(Note: On-screen rendering is already unaffected because `Main::DrawWorld` does not use this cache to pop world objects in/out; only internal AI/script `GetLOS` and frustum-gated checks see `1–3` stale frames / `4–12 ms` inside a single `15.6 ms` `GetTickCount()` tick, so confirming `GetLOS` manually requires an active per-frame script/quest `GetLOS` check rather than opening `~` after the flick.)*
+4. **For internal `NodeInFrustum` / `GetLOS` timing (4–12 ms internal check only):** With Aelwin pinned above, reopen `` ` ``, turn 180° away (`player.SetAngle Z 335`, close `` ` ``), then **flick the mouse rapidly 180° back onto Aelwin** at 240 FPS. *(Note: On-screen rendering is already unaffected because `Main::DrawWorld` does not use this cache to pop world objects in/out; only internal AI/script `GetLOS` and frustum-gated checks see `1–3` stale frames / `4–12 ms` inside a single `15.6 ms` `GetTickCount()` tick, so confirming `GetLOS` manually requires an active per-frame script/quest `GetLOS` check rather than opening `` ` `` after the flick.)*
 5. **Broken behavior (before fix):** `BSFaceGenNiNode` steps NPC head/eye tracking on coarse `15.6 ms` 64 Hz `GetTickCount()` ticks (`75.8%` frozen frames at 240 FPS), and during fast 240 FPS flicks `NodeInFrustum` reuses pre-turn `cullPlanes` for `1–3` frames (`4–12 ms`) causing `player.GetLOS` / internal visibility queries to report an on-screen NPC as off-screen. **After fix:** `BSFaceGenNiNode` uses per-frame `appTimer.GetSeconds()` deltas above 60 Hz (`0%` frozen frames), and `NodeInFrustum` updates immediately on the snap frame (`Main::QFrameCount()`).
 
 ## Verification & Visual Evidence (`main #103` -> `PR #101 #111` + Tier-0 Trace)

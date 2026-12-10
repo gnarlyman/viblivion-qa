@@ -408,14 +408,14 @@ def make_g96_chart(out_png: Path) -> None:
 
     draw.text(
         (48, 28),
-        "Bug G-96 / B-3: NodeInFrustum GetTickCount() Stale Culling (240 FPS Tier-0)",
+        "Bug G-96: NodeInFrustum GetTickCount() Stale Culling (240 FPS Tier-0)",
         fill=TEXT,
         font=_font(33, bold=True),
     )
     draw.text(
         (48, 74),
         "player.GetLOS vs spawned Skingrad Guard (0002937e, d=250 u) after "
-        "'Heading 270 -> Heading 90' (main #103 vs Fixed #111).",
+        "'Heading 270 -> Heading 90' (main vs PR #101).",
         fill=MUTED,
         font=_font(22),
     )
@@ -462,13 +462,13 @@ def make_g96_chart(out_png: Path) -> None:
 
     panels = [
         (
-            "Baseline main #103 (BEFORE — 3/5 snaps fail at +8 ms)",
+            "Baseline main 240 Hz (BEFORE — 3/5 snaps fail at +8 ms)",
             snaps_before,
             C_BASE,
             (48, 136, 940, H - 52),
         ),
         (
-            "Fixed #111 (AFTER — 5/5 snaps pass at +8 ms, 25/25)",
+            "PR #101 240 Hz (AFTER — 5/5 snaps pass at +8 ms, 25/25)",
             snaps_after,
             C_FIXED,
             (980, 136, W - 48, H - 52),
@@ -722,10 +722,10 @@ def main() -> None:
                     crop_box=crop_g92,
                     inset_scale=1.65,
                     accent=C_60,
-                    inset_label="1.65x Helmet Hold",
+                    inset_label="1.65x Iron Cuirass Hold",
                 ),
                 "Bug G-92 (Z-Grab Spring) — Retail 60 Hz",
-                "Steel Helmet held high near crosshair (R#7523)",
+                "Iron Cuirass held high near crosshair (R#7523)",
                 C_60,
             ),
             (
@@ -734,7 +734,7 @@ def main() -> None:
                     crop_box=crop_g92,
                     inset_scale=1.65,
                     accent=C_BASE,
-                    inset_label="1.65x Helmet Hold",
+                    inset_label="1.65x Iron Cuirass Hold",
                 ),
                 "Bug G-92 — main 240 Hz bInterp=0 (BEFORE)",
                 "Unscaled spring sags low (5,372 px vs Retail, V#7539)",
@@ -746,7 +746,7 @@ def main() -> None:
                     crop_box=crop_g92,
                     inset_scale=1.65,
                     accent=C_FIXED,
-                    inset_label="1.65x Helmet Hold",
+                    inset_label="1.65x Iron Cuirass Hold",
                 ),
                 "Bug G-92 — Fixed 240 Hz bInterp=0 (AFTER)",
                 "Lifted back to Retail parity (0 px vs bInterp=1, V#7545)",
@@ -974,7 +974,7 @@ def main() -> None:
                     CUSTOM_PROBES / "g96_ael_pin_240_b103" / "HarnessShot_49.404.png",
                 ),
                 "Bug G-96 — main 240 Hz (+4 ms After 180° Snap, BEFORE)",
-                "Aelwin (00185fe1) pinned dead-center yet GetLOS = FALSE (5/5 snaps fail, #103)",
+                "Aelwin (00185fe1) pinned dead-center yet GetLOS = FALSE (5/5 snaps fail)",
                 C_BASE,
             ),
             (
@@ -982,7 +982,7 @@ def main() -> None:
                     CUSTOM_PROBES / "g96_ael_pin_240_pr4" / "HarnessShot_49.404.png",
                 ),
                 "Bug G-96 — Fixed 240 Hz (+4 ms After 180° Snap, AFTER)",
-                "Frustum updated on snap frame: GetLOS = TRUE immediately (5/5 snaps, #111)",
+                "Frustum updated on snap frame: GetLOS = TRUE immediately (PR #101, 5/5 snaps)",
                 C_FIXED,
             ),
         ],

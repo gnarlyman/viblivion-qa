@@ -29,7 +29,7 @@ Standing inside continuous Ayleid poison-gas traps (`ARTrapGasCloud01`), magical
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` in `Oblivion.ini`.
 2. Load any save (or start a New Game), open the console (`` ` ``), and set a clean `10.00 HP` max health pool (avoiding the `"Your Health is low"` `MQ01Script` stage-72 popup) inside a stack of `ARTrapGasCloud01` (`0004BC74`) volumes:
    ```text
-   coc weye
+   coc Weye
    stopquest MQ01
    stopquest Tutorials
    player.setav endurance 1
@@ -51,6 +51,6 @@ Standing inside continuous Ayleid poison-gas traps (`ARTrapGasCloud01`), magical
 - **`s_phys_traps_dps_pushback_ragdoll` (`bPhysicsInterpolation=0`):** Baseline `b96` **6.06 -> 6.07 -> 4.04 -> 3.03 -> 2.02 -> 4.49 HP**; Fixed `b102` **6.06 / 6.07 / 6.06 / 6.05 / 6.06 / 6.06 HP**.
 - **60 Hz Regression Parity:** `0` regressions across 73 scenarios (`build_id=96` vs `102`).
 
-![Bug A-1 Continuous Trap DPS Chart](plot_continuous_traps_dps.png)
-![Bug A-1 Gas Trap HUD Triptych](triptych_gas_trap_dps_240hz.png)
-![Bug A-1 Gas Trap HUD Blink GIF](blink_gas_trap_dps_240hz.gif)
+![Bug G-85 Continuous Trap DPS Chart](plot_continuous_traps_dps.png)
+![Bug G-85 Gas Trap HUD Triptych](triptych_gas_trap_dps_240hz.png)
+![Bug G-85 Gas Trap HUD Blink GIF](blink_gas_trap_dps_240hz.gif)

@@ -148,7 +148,7 @@ def generate_traps_bar_chart(
 
     draw.text(
         (48, 30),
-        "Bug A-1: Continuous Trap DPS & Barrier Damage Across Framerates (Before vs After)",
+        "Bug G-85: Continuous Trap DPS & Barrier Damage Across Framerates (Before vs After)",
         fill=TEXT,
         font=f_h1,
     )

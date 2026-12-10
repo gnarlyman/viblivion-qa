@@ -26,7 +26,7 @@ Converted 1st-person attack/block arm follow (`10 * dt`), 3rd-person chase camer
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` in `Oblivion.ini`.
-2. Enter 3rd-person (`R`), attack/block in 1st-person, move the camera, or ride a horse across steep slopes.
+2. Load any save (or start a New Game and finish character creation), enter 3rd-person (`R`) near a landmark and whip the camera ~90° (or attack/block in 1st-person, move the camera, or ride a horse across steep slopes).
 3. **Broken behavior (before fix):** Linear Euler damping trajectories diverge slightly from `iMaxFPS=60` discrete smoothing curves.
 
 ## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
