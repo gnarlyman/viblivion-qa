@@ -391,7 +391,7 @@ def make_g96_facegen_chart(out_png: Path) -> None:
         (48, 878),
         (
             "Source: Win32 DebugActiveProcess on base-main-0b778b1 (est. 240.1 FPS)"
-            " vs preview/pr-high-fps-frustum-facegen (est. 240.0 FPS)."
+            " vs fix/high-fps-facegen-frustum-cache (est. 240.0 FPS)."
         ),
         fill=MUTED,
         font=_font(16),
@@ -415,7 +415,7 @@ def make_g96_chart(out_png: Path) -> None:
     draw.text(
         (48, 74),
         "player.GetLOS vs spawned Skingrad Guard (0002937e, d=250 u) after "
-        "'Heading 270 -> Heading 90' on isolated #103 vs PR #6 #111.",
+        "'Heading 270 -> Heading 90' (main #103 vs Fixed #111).",
         fill=MUTED,
         font=_font(22),
     )
@@ -462,13 +462,13 @@ def make_g96_chart(out_png: Path) -> None:
 
     panels = [
         (
-            "Baseline main #103 (BEFORE PR #6 — 3/5 snaps fail at +8 ms)",
+            "Baseline main #103 (BEFORE — 3/5 snaps fail at +8 ms)",
             snaps_before,
             C_BASE,
             (48, 136, 940, H - 52),
         ),
         (
-            "PR #6 #111 (AFTER — 5/5 snaps pass immediately at +8 ms, 25/25)",
+            "Fixed #111 (AFTER — 5/5 snaps pass at +8 ms, 25/25)",
             snaps_after,
             C_FIXED,
             (980, 136, W - 48, H - 52),
@@ -684,7 +684,7 @@ def main() -> None:
         ],
     )
 
-    # 3. G-90: Knockdown ragdoll & weapon force (PR2 #103 vs #109, Retail #7527)
+    # 3. G-90: Knockdown ragdoll & weapon force (main #103 vs Fixed #109, Retail #7527)
     make_triptych_and_blink(
         ISSUES_DIR / "G-90" / "triptych_knockdown_ragdoll_240hz.png",
         ISSUES_DIR / "G-90" / "blink_knockdown_ragdoll_240hz.gif",
@@ -697,20 +697,20 @@ def main() -> None:
             ),
             (
                 _load_with_inset(_run_shot(7531, 2503)),
-                "Bug G-90 — main 240 Hz (BEFORE PR2)",
+                "Bug G-90 — main 240 Hz (BEFORE)",
                 "Weapon force skipped -> flung midair (27,139 px vs R, V#7531)",
                 C_BASE,
             ),
             (
                 _load_with_inset(_run_shot(7534, 2503)),
-                "Bug G-90 — PR2 240 Hz (AFTER Fix)",
+                "Bug G-90 — Fixed 240 Hz (AFTER)",
                 "Clean knee collapse matching 60 Hz (27,634 px vs Before, V#7534)",
                 C_FIXED,
             ),
         ],
     )
 
-    # 4. G-92: Telekinesis / Z-Grab spring stiffness (PR2 #103 vs #109, Retail #7523)
+    # 4. G-92: Telekinesis / Z-Grab spring stiffness (main #103 vs Fixed #109, Retail #7523)
     crop_g92 = (260, 270, 390, 405)
     make_triptych_and_blink(
         ISSUES_DIR / "G-92" / "triptych_zgrab_spring_240hz.png",
@@ -736,7 +736,7 @@ def main() -> None:
                     accent=C_BASE,
                     inset_label="1.65x Helmet Hold",
                 ),
-                "Bug G-92 — main 240 Hz bInterp=0 (BEFORE PR2)",
+                "Bug G-92 — main 240 Hz bInterp=0 (BEFORE)",
                 "Unscaled spring sags low (5,372 px vs Retail, V#7539)",
                 C_BASE,
             ),
@@ -748,7 +748,7 @@ def main() -> None:
                     accent=C_FIXED,
                     inset_label="1.65x Helmet Hold",
                 ),
-                "Bug G-92 — PR2 240 Hz bInterp=0 (AFTER Fix)",
+                "Bug G-92 — Fixed 240 Hz bInterp=0 (AFTER)",
                 "Lifted back to Retail parity (0 px vs bInterp=1, V#7545)",
                 C_FIXED,
             ),
@@ -832,7 +832,7 @@ def main() -> None:
                 accent=C_BASE,
                 inset_label="2.2x Legs & Sandals",
             ),
-            "Bug G-94 — 240 Hz (BEFORE PR5)",
+            "Bug G-94 — 240 Hz (BEFORE)",
             "dx=8 px/frame -> stride lags 4x behind (6,340 px crop delta)",
             C_BASE,
         ),
@@ -845,7 +845,7 @@ def main() -> None:
                 accent=C_FIXED,
                 inset_label="2.2x Legs & Sandals",
             ),
-            "Bug G-94 — 240 Hz (AFTER PR5)",
+            "Bug G-94 — Fixed 240 Hz (AFTER)",
             "Full stepping pose restored: left foot raised matching 60 Hz",
             C_FIXED,
         ),
@@ -893,7 +893,7 @@ def main() -> None:
                     inset_label="1.8x Brazier X=263",
                     vline_x=263,
                 ),
-                "Bug G-95 — 240 Hz (BEFORE PR5)",
+                "Bug G-95 — 240 Hz (BEFORE)",
                 "Linear k*dt lags behind: brazier shifted +17 px (+21 px scene lag)",
                 C_BASE,
             ),
@@ -907,7 +907,7 @@ def main() -> None:
                     inset_label="1.8x Brazier X=263",
                     vline_x=263,
                 ),
-                "Bug G-95 — 240 Hz (AFTER PR5)",
+                "Bug G-95 — Fixed 240 Hz (AFTER)",
                 "1 - exp(-k*dt): brazier back on X=263 px (-0.3 px / -1 px scene)",
                 C_FIXED,
             ),
@@ -942,7 +942,7 @@ def main() -> None:
                     accent=C_BASE,
                     inset_label="2.8x HUD Health Bar",
                 ),
-                "Bug G-85 — 240 Hz (BEFORE PR5)",
+                "Bug G-85 — 240 Hz (BEFORE)",
                 "Only 23.5% drained (7.65 / 10.00 HP left — 3x too weak, 56 px bar)",
                 C_BASE,
             ),
@@ -955,7 +955,7 @@ def main() -> None:
                     accent=C_FIXED,
                     inset_label="2.8x HUD Health Bar",
                 ),
-                "Bug G-85 — 240 Hz (AFTER PR5)",
+                "Bug G-85 — Fixed 240 Hz (AFTER)",
                 "70.4% drained (2.96 / 10.00 HP left — 23 px bar matches 60 Hz)",
                 C_FIXED,
             ),
@@ -981,7 +981,7 @@ def main() -> None:
                 _load_with_inset(
                     CUSTOM_PROBES / "g96_ael_pin_240_pr4" / "HarnessShot_49.404.png",
                 ),
-                "Bug G-96 — PR #6 240 Hz (+4 ms After 180° Snap, AFTER)",
+                "Bug G-96 — Fixed 240 Hz (+4 ms After 180° Snap, AFTER)",
                 "Frustum updated on snap frame: GetLOS = TRUE immediately (5/5 snaps, #111)",
                 C_FIXED,
             ),
