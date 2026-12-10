@@ -1,0 +1,13 @@
+# ~~G-41: Magic / Rendering — First-Person Arm Not Chameleon-Refracted After `cast 000a97cb` (`s_script_actor_queries`)~~
+
+| Field | Value |
+|---|---|
+| **ID** | `G-41` |
+| **Domain** | Game Issue (candidate) |
+| **Category / Title** | Magic / Rendering — First-Person Arm Not Chameleon-Refracted After `cast 000a97cb` (`s_script_actor_queries`) |
+| **Status** | ~~**NON-ISSUE (game) → Harness H-109**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+Worker w6: at `f4072` all 4 Retail goldens draw the raised arm as a refraction outline with two active-effect icons; V#2650 and V#2165 draw it solid with one icon. Either the effect applies later in viblivion (cf. G-36) or the refraction is not rendered. **Update (2026-12-08, worker aea4; probe `s_self_cast_timing`):** a self-cast Chameleon icon appears 39–42 frames after console close on Retail (`R#3357`) and at +42 (`R#3373`); on viblivion at +45–48 (`V#3366`) and +37 (`V#3377`). Retail is consistent at about +42 across both runs; viblivion is not. So this is run-to-run timing variance on viblivion, not a fixed lag (suspected H-81 type), and a shot at +42 sits on Retail's landing frame. The `addspell` notice ends 2 frames apart (+90 vs +92); Retail `BSTimer::Update` `0x0047D170` matches the source. **Caveat (2026-12-08):** the viblivion figures above come from shots that H-100 re-timed (0.05 s minimum spacing) but kept their requested labels. Re-measure them after H-100 is fixed. **Re-measured after H-100 (2026-12-08, worker ace9; one Retail run, two viblivion runs):** in `s_self_cast_timing` (`R#3373` vs `V#3439` / `V#3443`, 1-frame shots counted from the console close), the Chameleon icon and the arm refraction both land at +42 on Retail and at +43 on both viblivion runs. The arm animation is in phase before and after (+33…+41 match the same frame; +42…+49 viblivion matches Retail +1; from +86 back in step). The "Chameleon added." notice ends in (+90, +92] on all three runs. The earlier "+45–48 / +37 / +90 vs +92" figures were H-100 artifacts, and the refraction is not missing. What remains is a constant one-frame-later effect application; the cause is unproven and may be the same 0–3 frame convention as G-65 (H-74 / H-102). `s_script_actor_queries`'s `chameleon_detect_starlight` (script 4777 = +42) sat exactly on Retail's landing frame; it was moved to 4787. **Re-test 2026-12-08 (build 63, clean harness `f4d2d7c`, Retail clock, two passes):** Chameleon icon and arm refraction at +42 on both engines (`s_self_cast_timing` R#3373 vs V#4983/V#5098); `--no-retail-clock` V#5181 brings back +43.

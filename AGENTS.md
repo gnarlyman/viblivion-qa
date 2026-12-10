@@ -3,7 +3,7 @@
 Contract for all sessions and subagents working in this repository (`viblivion-qa`).
 
 ## 1. Issue Triage, Classification & Report Maintenance
-- **Maintainable backlog:** Track all open, PR-ready, resolved, and non-issue items in `docs/ISSUE_TRACKER.md`. Whenever an issue is proven fixed on `main`, covered by an open PR, fixed in the QA harness, or ruled a non-issue, **cross it out (`~~...~~`)** and record its status, related PR/Issue/commit SHA, affected scenarios, and verification evidence in both `docs/ISSUE_TRACKER.md` and any active sweep report.
+- **Maintainable backlog:** Keep `docs/ISSUE_TRACKER.md` as short, scannable 1-line rows linked to per-issue folders under `docs/issues/<ID>/README.md` (housing full details and co-located visual assets). Whenever an issue is proven fixed on `main`, covered by an open PR, fixed in the QA harness, or ruled a non-issue, **cross it out (`~~...~~`)** and record its status, related PR/Issue/commit SHA, affected scenarios, and verification evidence in both `docs/ISSUE_TRACKER.md` and any active sweep report.
 - **Always classify clearly:** Label every finding by domain and sub-category:
   - **Game Issue (`viblivion`):** e.g., `64-bit / x64` (pointer truncation, `.bss` sizing, `%p` formatting), `Havok 64-bit`, `Vanilla Byte-Match`, `Console / Script Dispatch`, `AI / Ownership`, `Rendering / Vulkan / Shader`, `UI / Menu / Input`.
   - **Harness / QA Issue:** `QA Shim` (`vib_sdl2_shim.cpp`), `QA Runner & Scripts` (`src/vibqa/runners/`, `scenarios/`), `QA Comparator` (`state_diff.py` / `ess_diff.py` / `subsystem_diff.py`), or `Retail Oracle` (`retail_oracle.py` / `standins`). *(Keep all harness fixes strictly inside `viblivion-qa` — NEVER submit harness changes to `new-coke/viblivion`.)*

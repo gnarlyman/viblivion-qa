@@ -1,0 +1,13 @@
+# ~~H-78: QA Runner & Scripts — Wave-4 Scenario Accuracy Fixes~~
+
+| Field | Value |
+|---|---|
+| **ID** | `H-78` |
+| **Domain** | Harness / QA |
+| **Category / Title** | QA Runner & Scripts — Wave-4 Scenario Accuracy Fixes |
+| **Status** | ~~**FIXED in `29a2403` — validated twice on build 53**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+From the wave-4 review (workers w25, w26, w28): `s_havok_alchemy_traps` `stopquest DLCOrrery`/`Tutorials` and the two homing clicks removed (they closed viblivion-only message boxes and turned Retail's camera in gameplay): 75.48 → 94.39 / 94.39 (`R#3145`). `s_console_world_cmds` `ForceWeather` Clear before the FOV/fog shot (a lightning flash, `Sky.cpp:1668-1699`, landed on it on viblivion), four malformed console commands fixed, console-history shots added: 95.43 → 97.58 / 98.68 (`R#3144`). `s_wave4_bound_summon_fog_saveload` Fire Storm shot +300 (explosion caught in some runs): 86.87 → 89.22 / 92.17 (`R#3143`). `s_combat_knockback_ragdoll_block` archer stopped and stagger finished before each phase reset (residual knockback carried over the `SetPos`): 85.56 → 86.90 / 92.15 (`R#3142`). **Reverted in `5253ca7`:** the `s_water_swim_horse` White Horse pin (47.2 / 47.2, state 20). Cause (worker w31): on viblivion, Space mounted Sshani's horse (`0003F6FE`, base `HorseWhite` "White Horse"), standing between the player and the pinned `HorsePCWhiteAnvilRef` (`0004E28E`, base "My White Horse", player-owned in the ESM); Retail mounted the pinned horse. SetPos/SetAngle/moveto land identically on both engines; the name difference is only which horse is under the crosshair (non-issue). Proposed next step: the pin plus `disable` on the two stable horses (`0003F6FE`, `0004E9A8`). **Not applied:** w25's `s_npc_brawl` rewrite (strips the six NPCs to longswords, which changes the scenario's content; the brawl diverges between viblivion runs even after H-74, so most of its loss is noise). **Horse re-fixed (`52aa598`, workers w31, w33):** the pin plus `disable` on the two stable horses beside it, so both engines mount `HorsePCWhiteAnvilRef`; `exit_frame` 3857 → 3990 because Retail refused the end save while the dismount was still running (vanilla `GetSavingAllowed` false under AI control, `TESSaveLoadGame.cpp:899-903`, `PlayerCharacter.cpp:1078`; in this golden the horse backed up 45 u first, so the dismount took 163 frames and the console opened 7 frames too early). Build 53: 67.22 → 71.28 / 71.28. Remaining: the mount-height difference (G-54) and the gallop path (Retail's horse jogs ~10 u sideways and backs up 45 u after stopping; viblivion's goes straight; cause unproven).

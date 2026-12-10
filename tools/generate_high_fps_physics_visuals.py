@@ -630,28 +630,67 @@ def generate_blink_and_triptych_gif(
     )
 
 
+def _asset_path(out_dir: Path | None, issues_dir: Path, issue_id: str, filename: str) -> Path:
+    if out_dir is not None:
+        return out_dir / filename
+    return issues_dir / issue_id / filename
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Generate Phase 4 high-FPS physics plots & blink GIFs")
     ap.add_argument("--db", type=Path, required=True)
     ap.add_argument("--baseline-json", type=Path, required=True)
     ap.add_argument("--fixed-json", type=Path, required=True)
-    ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument(
+        "--issues-dir",
+        type=Path,
+        default=Path("docs/issues"),
+        help="Root per-issue dossier directory (default: docs/issues); used when --out-dir is omitted.",
+    )
+    ap.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Optional flat output directory for all assets "
+            "(overrides per-issue placement under --issues-dir)."
+        ),
+    )
     args = ap.parse_args(argv)
 
     base_rep = json.loads(args.baseline_json.read_text(encoding="utf-8"))
     fixed_rep = json.loads(args.fixed_json.read_text(encoding="utf-8"))
-    out_dir = Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir: Path | None = Path(args.out_dir) if args.out_dir is not None else None
+    issues_dir = Path(args.issues_dir)
+    if out_dir is not None:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    else:
+        issues_dir.mkdir(parents=True, exist_ok=True)
 
     conn = sqlite3.connect(args.db)
     try:
-        generate_traps_bar_chart(base_rep, fixed_rep, out_dir / "plot_continuous_traps_dps.png")
-        generate_water_trajectory_plot(
-            conn, base_rep, fixed_rep, out_dir / "plot_water_surface_settle_dive.png"
+        generate_traps_bar_chart(
+            base_rep,
+            fixed_rep,
+            _asset_path(out_dir, issues_dir, "G-85", "plot_continuous_traps_dps.png"),
         )
-        generate_push_and_arrow_plot(conn, base_rep, fixed_rep, out_dir / "plot_actor_pushing_distance.png")
+        generate_water_trajectory_plot(
+            conn,
+            base_rep,
+            fixed_rep,
+            _asset_path(out_dir, issues_dir, "G-87", "plot_water_surface_settle_dive.png"),
+        )
+        generate_push_and_arrow_plot(
+            conn,
+            base_rep,
+            fixed_rep,
+            _asset_path(out_dir, issues_dir, "G-88", "plot_actor_pushing_distance.png"),
+        )
         generate_landing_and_slope_plot(
-            conn, base_rep, fixed_rep, out_dir / "plot_landing_hover_ooze_and_slope.png"
+            conn,
+            base_rep,
+            fixed_rep,
+            _asset_path(out_dir, issues_dir, "G-93", "plot_landing_hover_ooze_and_slope.png"),
         )
 
         # 1. Continuous Gas Trap HUD HP Drain Blink GIF + Triptych
@@ -674,8 +713,10 @@ def main(argv: list[str] | None = None) -> int:
             retail_sub=f"60 Hz damage: {r_gas:.2f} HP (visible HUD health drain)",
             base_sub=f"240 Hz damage: {b_gas:.2f} HP (only 25% DPS — health bar barely moves)",
             fixed_sub=f"240 Hz damage: {f_gas:.2f} HP (100% parity with 60 Hz Retail)",
-            out_gif=out_dir / "blink_gas_trap_dps_240hz.gif",
-            out_triptych_png=out_dir / "triptych_gas_trap_dps_240hz.png",
+            out_gif=_asset_path(out_dir, issues_dir, "G-85", "blink_gas_trap_dps_240hz.gif"),
+            out_triptych_png=_asset_path(
+                out_dir, issues_dir, "G-85", "triptych_gas_trap_dps_240hz.png"
+            ),
         )
 
         # 2. Actor Pushing / Talos Bridge Blink GIF + Triptych
@@ -693,8 +734,10 @@ def main(argv: list[str] | None = None) -> int:
             retail_sub="After 0.90s head-on push along Talos Bridge (Retail 60 Hz)",
             base_sub="Baseline 240 Hz (~39% slower NPC push due to 0.01s modifier carry-over)",
             fixed_sub="Fixed 240 Hz (matches 60 Hz & VRR pushed distance within ~2 u)",
-            out_gif=out_dir / "blink_actor_push_240hz.gif",
-            out_triptych_png=out_dir / "triptych_actor_push_240hz.png",
+            out_gif=_asset_path(out_dir, issues_dir, "G-88", "blink_actor_push_240hz.gif"),
+            out_triptych_png=_asset_path(
+                out_dir, issues_dir, "G-88", "triptych_actor_push_240hz.png"
+            ),
         )
 
         # 3. Water Surface Buoyancy Settle Blink GIF + Triptych
@@ -712,12 +755,15 @@ def main(argv: list[str] | None = None) -> int:
             retail_sub="Surface treading equilibrium Z = -34.27 u (Retail 60 Hz)",
             base_sub="Baseline 240 Hz Z = -24.19 u (+10.08 u too high — 4x slower settle)",
             fixed_sub="Fixed 240 Hz Z = -34.35 u (-0.08 u parity with 60 Hz Retail)",
-            out_gif=out_dir / "blink_water_surface_settle_240hz.gif",
-            out_triptych_png=out_dir / "triptych_water_surface_settle_240hz.png",
+            out_gif=_asset_path(out_dir, issues_dir, "G-87", "blink_water_surface_settle_240hz.gif"),
+            out_triptych_png=_asset_path(
+                out_dir, issues_dir, "G-87", "triptych_water_surface_settle_240hz.png"
+            ),
         )
     finally:
         conn.close()
-    print(f"Generated visual evidence in {out_dir}")
+    dest_desc = str(out_dir) if out_dir is not None else f"{issues_dir}/{{G-85,G-87,G-88,G-93}}"
+    print(f"Generated visual evidence in {dest_desc}")
     return 0
 
 

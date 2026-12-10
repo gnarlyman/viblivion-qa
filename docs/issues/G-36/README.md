@@ -1,0 +1,13 @@
+# ~~G-36: Magic — Self-Cast Night Eye Not Applied 42 Frames After the Cast Key (`s_wave3_particles_magic_effects`)~~
+
+| Field | Value |
+|---|---|
+| **ID** | `G-36` |
+| **Domain** | Game Issue (candidate) |
+| **Category / Title** | Magic — Self-Cast Night Eye Not Applied 42 Frames After the Cast Key (`s_wave3_particles_magic_effects`) |
+| **Status** | ~~**NON-ISSUE (game) → Harness H-109 (clock step)**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+Worker w4; screenshots re-checked by the lead. Shot `f02216` (`rain_nighteye_active`, 42 frames after `C` at script 2174): Retail (R#77, R#2111) shows the blue Night Eye tint and its active-effect icon; all 11 viblivion runs checked (V#121 … V#2653, builds 4–37) still show the green cast glow, no tint and no icon. By `f02795` both engines show the tint. Costs ~70 points on that shot. Candidates: cast-release / effect-apply timing (Vanilla Byte-Match) or input. To settle: a probe with shots every 6 frames after the cast on both engines; check on build 53. **Assembly check (worker a2, 2026-12-08):** the keypress lands on the same frame on both engines (Retail `input.log` dik 46 down 2174; viblivion `shim.log` rel 1432 + `ft_world` 742 = 2174). The cast/release chain matches 1.2.0416: cast key handling `0x006728A2-0x00672925` (`PlayerCharacter.cpp:5378-5396`), `Actor::StartCast` `0x005F3E00`, `Animation::Update` `0x00476D10` (cast groups 0x22-0x27 not speed-scaled, strict less-than action advance), release in `Actor::PickAnimations` `0x005FCE9C` → `ReleaseCast` `0x0069BEC0`, `PlayerCharacter::UpdateAnimation` `0x0065FF40`, `NiControllerSequence::Update` `0x006CA950`. Not checked: the cast animation's Hit time (in the BSA), and effect apply / HUD icon (`ActiveEffect.cpp:900-948`). No per-frame log records magicka or arm animation, so the landing frame is unmeasured. Next: probe `s_self_cast_timing` (shots every 2 frames, 30-50 frames after `C`) or add left-arm anim group/action to `shim_state`. **Re-test 2026-12-08 (build 63, clean harness `f4d2d7c`, Retail clock, two passes):** Night Eye tint and icon land at +42 on both engines in both passes (`s_gre_g36_keycast_probe` R#4994/V#5021, R#5132/V#5165). A `--no-retail-clock` run (V#5182) brings back the +43. `Animation::Update` (`src/TESShared/Animation.cpp`) accumulates `time += fSecondsPassed` in float and moves to the next action only when `GetTime(next) < dTime` (strict). Retail's 16/17 ms steps reach the 42-frame (0.7 s, inferred) edge on frame 42; the exact-1/60 clock fires one frame later. The "42" is this animation edge.

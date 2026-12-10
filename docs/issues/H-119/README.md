@@ -1,0 +1,13 @@
+# ~~H-119: `s_wave3_particles_magic_effects`, `s_spells_ranged_summon`, `s_combat_knockback_ragdoll_block`: Overlapping Spawns, Wandering or Dying Creatures, Archer Carry-Over~~
+
+| Field | Value |
+|---|---|
+| **ID** | `H-119` |
+| **Domain** | Harness / QA Runner & Scripts |
+| **Category / Title** | `s_wave3_particles_magic_effects`, `s_spells_ranged_summon`, `s_combat_knockback_ragdoll_block`: Overlapping Spawns, Wandering or Dying Creatures, Archer Carry-Over |
+| **Status** | ~~**FIXED / IMPROVED (scenario scripts)**~~ |
+| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
+
+## Summary & Triage Log
+
+(1) **particles:** the second `tai` was typed with the wisp selected ("Will-o-the-Wisp processing is Off"), so global AI stayed off and the atronachs never attacked on either engine, contrary to the header. Three atronachs spawned inside each other were pushed apart differently (G-72). Atronach IDs placed after a self-cast are not fixed (one run gave FF000913). The bandit's leveled gear differed (G-43). The Blackwood `moveto` onto SapPump01 slid about 2 u on PR #47 builds (build 39 matches Retail: 96.6 / 96.5 vs 81 / 80 on build 40). Fix: `removeallitems` on the bandit; all three atronachs placed and pinned in one console session (consecutive IDs FF00090E–910) and left frozen; `tdetect` plus `player.setpos` to a clear spot instead of the `moveto` (without `tdetect` one run had 3 vs 2 combatants, a hard gate). Score 90.96 / 90.96 → 95.21 / 94.73 (`R#3922` vs `V#3928` / `V#3925`; in `V#3925` the Blackwood shots were 88–89 instead of 96.8). Still low: the Detect Life glow (64–74), the bandit pose under spell hits (≈78) and hand-glow particles (≈82). (2) **spells_ranged_summon:** `tcai` left the creatures wandering, and the spells killed them (death ragdolls differ, G-66 family, inferred). Fix: global `tai`, both creatures pinned off the line of fire facing the player, `setav health 5000`. Score 91.40 / 91.40 → 93.55 / 93.46 (`R#3923` vs `V#3926` / `V#3929`). The rest is random area-spell particles and lightning shapes. (3) **knockback_ragdoll_block:** the archer's phase-1 position carried into phases 2 and 3, and the phase-3 sword hit lands in some runs and not in others. Fix: archer pinned before phases 2 and 3; phase 3 starts with the player against the wall. Score 90.58 / 86.80 → 91.69 / 91.17 (`R#3894` vs `V#3903` / `V#3917`). Phase-3 shots now score 94–96, up from 60–64. Still open: the phase-2 mid shot races the arrow hit (96.9 / 67.7; G-43 / H-81), and a save hard gate predates the change. Builds 39 and 40 pull the player forward about 92 u (`V#3873` / `V#3875`): out-of-date, issue #69, fixed by PR #74, which build 53 includes.
