@@ -27,7 +27,24 @@ Light analog-stick tilt or heavy over-encumbrance creeping between `0.6 u/s` and
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Either use a light XInput gamepad analog-stick tilt (`~1–2 u/s`), OR test deterministically with keyboard `W` from any save/New Game via console (`coc ICTalosBridge03`, `SetGS fMoveCharWalkMin 1.5`, `SetGS fMoveCharWalkMax 1.5`, `SetGS fMoveNoWeaponMult 1.0`, walk `W` for ~16s and check `player.GetPos X`).
+2. Either slightly tilt an XInput analog thumbstick (`~1–2 u/s`), OR test deterministically with keyboard via console (`New Game`, or hold `Shift+W` Walk so Always-Run doesn't override walk speed): first stand on the dry Talos Bridge (not in Lake Rumare water):
+   ```text
+   coc ICTalosBridge03
+   player.SetPos X 6500
+   player.SetPos Y 63424
+   player.SetPos Z 1030
+   player.SetAngle Z 270
+   ```
+   Close the console briefly (`~0.3s`) to land on the bridge cobblestones, then reopen `` ` `` and run:
+   ```text
+   SetGS fMoveCharWalkMin 1.5
+   SetGS fMoveCharWalkMax 1.5
+   SetGS fMoveNoWeaponMult 1.0
+   SetGS fMoveRunMult 1.0
+   SetGS fMoveRunAthleticsMult 0.0
+   player.GetPos X
+   ```
+   Close `` ` ``, hold Walk forward (`Shift+W` — or `W` on a fresh Level-1 `Speed 40` save) for `~16s`, then check `player.GetPos X`. *(If testing on a higher-Speed leveled save with Always-Run active, also set `player.SetAV Speed 40` or lower `fMoveCharWalkMin/Max` to `~0.8` so final speed stays inside the `0.6–2.4 u/s` band.)*
 3. **Broken behavior (before fix):** At 240 FPS, `bStill` locks character translation (`dX = -4.99 u` over 18.4 s in `s_phys_slow_creep_stillness` vs `-33.33 u` at 60 Hz) until speed exceeds `2.4 u/s` (4x higher than 60 Hz's `0.6 u/s` deadzone).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`)

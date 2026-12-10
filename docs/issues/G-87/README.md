@@ -35,18 +35,18 @@
    player.SetPos Y 63488
    player.SetPos Z -20
    ```
-3. Close the console without touching movement keys for `1.5` seconds while treading water, then open the console and run `player.GetPos Z`.
-4. **Broken behavior (before fix):** At 240 FPS, `player.GetPos Z` only reaches `~ -24` after `1.5s` (camera visibly sits ~`10 u` higher above the water horizon) instead of settling smoothly to `~ -34.3` as at 60 FPS (`iMaxFPS=60`).
+3. Close the console without touching movement keys for `1.5` seconds while treading water and watch the shoreline horizon drop against the bridge arch/rocks. *(Note: `player.GetPos Z` clamps to `GetWaterHeight() - 5.0 = -5.00` while near the water surface via `Actor::GetLocationOnReference()`, so surface buoyancy depth is observed visually against the shoreline rather than via `player.GetPos Z`; alternatively, run `player.SetPos X 3620`, `Y 63488`, `Z -25`, `Angle Z 270`, `Angle X -15`, close console, and swim forward `W` for `~2.1s` up onto the dry shore bank before checking `player.GetPos X`: `3609.09` Before vs `3607.54` After, matching 60 Hz `3607.39`.)*
+4. **Broken behavior (before fix):** At 240 FPS, surface settle runs 4x slower (`Data.Location.z` only reaches `-23.87 u` at `1.47s` vs `-33.09 u` Retail `60 Hz`), leaving the first-person camera visibly sitting ~`9–10 u` higher above the shoreline horizon than at `iMaxFPS=60`.
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`, plus `b96 -> b102` Matrix)
 
 - **Isolated PR #92 checks (`build_id=108` vs `Base #107`):**
-  - `s_water_swim_horse` (`f02296`, `240 Hz`): `Base #107` (`V#7588`) diverges `59,478 px` vs Retail `R#7185`; `PR #92 #108` (`V#7590`) cuts divergence nearly in half (`31,777 px`).
-  - `s_phys_water_plunge_bob_arrow` (`f03945`, `240 Hz`): `Base #107` (`V#7567`) drifts to `GetPos: X = 3609.09` (`17,742 px` vs Retail); `PR #92 #108` (`V#7572`) converges to `GetPos: X = 3607.54` (`2,555 px` vs Retail).
+  - `s_water_swim_horse` (`f02296`, `240 Hz`): `Base #107` (`V#7588`) diverges `59,478 px` vs Retail `R#6171` (`Z = -23.87 u` vs `-33.09 u` at `1.47s`); `PR #92 #108` (`V#7590`) settles to `Z = -33.19 u` and cuts divergence nearly in half (`31,777 px`).
+  - `s_phys_water_plunge_bob_arrow` (`f03945`, `240 Hz`): `Base #107` (`V#7567`) drifts to `GetPos: X = 3609.09` (`17,742 px` vs Retail `R#6516`); `PR #92 #108` (`V#7572`) converges to `GetPos: X = 3607.54` (`2,555 px` vs Retail).
 
 - **Surface hands-off settle (`1.33s` from `Z = -20` in Lake Rumare):** 60 Hz settled to `Z = -34.27 u`; Baseline `b96` 240 Hz stalled at `Z = -24.19 u` (**`+10.08 u` error**); Fixed `b102` 240 Hz settled to **`Z = -34.35 u` (`-0.08 u` delta)**.
 - **Pitched shore-exit surface swimming (`SetAngle X -15` in `s_phys_water_plunge_bob_arrow`):** 240 Hz `GetPos: X` converged to **`3607.54` (`0.15 u` vs 60 Hz `3607.39`)**, and the full `1,557.0 u` plunge + dive + underwater shot trajectory passes all 6 rates (`60..240 Hz` + `VRR`) with `0.21–1.37 u` end drift (`< 0.09%`).
 
-![Bug A-3 Water Surface Settle & Dive Plot](plot_water_surface_settle_dive.png)
-![Bug A-3 Water Surface Settle Triptych](triptych_water_surface_settle_240hz.png)
-![Bug A-3 Water Surface Settle Blink GIF](blink_water_surface_settle_240hz.gif)
+![Bug G-87 Water Surface Settle & Dive Plot](plot_water_surface_settle_dive.png)
+![Bug G-87 Water Surface Settle Triptych](triptych_water_surface_settle_240hz.png)
+![Bug G-87 Water Surface Settle Blink GIF](blink_water_surface_settle_240hz.gif)

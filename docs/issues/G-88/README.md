@@ -52,6 +52,6 @@ Walking or running into a peaceful NPC blocking a hallway, bridge, or tavern doo
 - **Baseline (`build_id=96`) NPC distance pushed (`0.90s`):** **212.27 u (60 Hz) / 211.27 u (90 Hz) -> drops sharply to 148.52 u (120 Hz) / 145.76 u (144 Hz) / 123.05 u (240 Hz) / 172.25 u (VRR)** (`max_pos_drift = 89.11 u`, **FAIL**).
 - **Fixed (`build_id=102`) NPC distance pushed:** **212.27 u (60 Hz) / 211.27 u (90 Hz) / 210.72 u (120 Hz) / 210.79 u (144 Hz) / 209.90 u (240 Hz) / 212.73 u (VRR)** — **PASS across all 6 rates including VRR!**
 
-![Bug A-4 Actor Pushing Trajectory & Step-Drop Chart](plot_actor_pushing_distance.png)
-![Bug A-4 Actor Pushing Talos Bridge Triptych](triptych_actor_push_240hz.png)
-![Bug A-4 Actor Pushing Talos Bridge Blink GIF](blink_actor_push_240hz.gif)
+![Bug G-88 Actor Pushing Trajectory & Step-Drop Chart](plot_actor_pushing_distance.png)
+![Bug G-88 Actor Pushing Talos Bridge Triptych](triptych_actor_push_240hz.png)
+![Bug G-88 Actor Pushing Talos Bridge Blink GIF](blink_actor_push_240hz.gif)

@@ -76,13 +76,13 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
      player.SetPos Y 63488
      player.SetPos Z -20
      ```
-  3. Close the console without touching movement keys for `1.5` seconds while treading water, then open the console and run `player.GetPos Z`.
-  4. **Broken behavior (before fix):** At 240 FPS, `player.GetPos Z` only reaches `~ -24` after `1.5s` (camera visibly sits ~`10 u` higher above the water horizon) instead of settling smoothly to `~ -34.3` as at 60 FPS (`iMaxFPS=60`).
+  3. Close the console without touching movement keys for `1.5` seconds while treading water and watch the shoreline horizon drop against the bridge arch/rocks. *(Note: `player.GetPos Z` clamps to `GetWaterHeight() - 5.0 = -5.00` near the water surface via `Actor::GetLocationOnReference()`, so surface buoyancy depth is observed visually against the shoreline; alternatively, set `player.SetPos X 3620`, `Y 63488`, `Z -25`, `Angle Z 270`, `Angle X -15` and swim forward `W` `~2.1s` up onto the dry bank before checking `player.GetPos X`: `3609.09` Before vs `3607.54` After, matching 60 Hz `3607.39`.)*
+  4. **Broken behavior (before fix):** At 240 FPS, surface settle runs 4x slower (`Data.Location.z` only reaches `-23.87 u` at `1.47s` vs `-33.09 u` Retail `60 Hz`), leaving the camera visibly ~`9–10 u` higher above the water horizon than at `iMaxFPS=60`.
 - **Guarding QA Scenarios:** `s_water_swim_horse`, `s_phys_water_plunge_bob_arrow`
 
-![Bug A-3 Water Surface Settle & Dive Plot](../issues/G-87/plot_water_surface_settle_dive.png)
-![Bug A-3 Water Surface Settle Triptych](../issues/G-87/triptych_water_surface_settle_240hz.png)
-![Bug A-3 Water Surface Settle Blink GIF](../issues/G-87/blink_water_surface_settle_240hz.gif)
+![Bug G-87 Water Surface Settle & Dive Plot](../issues/G-87/plot_water_surface_settle_dive.png)
+![Bug G-87 Water Surface Settle Triptych](../issues/G-87/triptych_water_surface_settle_240hz.png)
+![Bug G-87 Water Surface Settle Blink GIF](../issues/G-87/blink_water_surface_settle_240hz.gif)
 
 ---
 
@@ -114,9 +114,9 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   4. **Broken behavior (before fix):** Above 100 FPS (`iMaxFPS=120` or `240`), Aelwin is pushed ~30–42% less distance down the bridge than at 60 or 90 FPS (`iMaxFPS=60`).
 - **Guarding QA Scenarios:** `s_phys_ballistic_arrow_drop_push_cam`
 
-![Bug A-4 Actor Pushing Trajectory & Step-Drop Chart](../issues/G-88/plot_actor_pushing_distance.png)
-![Bug A-4 Actor Pushing Talos Bridge Triptych](../issues/G-88/triptych_actor_push_240hz.png)
-![Bug A-4 Actor Pushing Talos Bridge Blink GIF](../issues/G-88/blink_actor_push_240hz.gif)
+![Bug G-88 Actor Pushing Trajectory & Step-Drop Chart](../issues/G-88/plot_actor_pushing_distance.png)
+![Bug G-88 Actor Pushing Talos Bridge Triptych](../issues/G-88/triptych_actor_push_240hz.png)
+![Bug G-88 Actor Pushing Talos Bridge Blink GIF](../issues/G-88/blink_actor_push_240hz.gif)
 
 ---
 
@@ -133,23 +133,24 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   - Mounted horse `28–32°` hill climb (`s_phys_mounted_horse_gallop_turn_jump_slope`): Baseline drift climbed monotonically **`4.12 u` (90 Hz) -> `7.60 u` (120 Hz, FAIL) -> `9.34 u` (144 Hz, FAIL) -> `11.63 u` (240 Hz, FAIL)**; Fixed converged to **`0.39 / 1.45 / 1.09 / 1.27 / 1.14 u` (PASS across all 6 rates + VRR, ~9x reduction)**.
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Open the console (`` ` ``) from any save or New Game and run:
+  2. **Midair landing hover-ooze (`G-93a`):** Open the console (`` ` ``) from any save or New Game and first place the character on Talos Bridge before lifting them to `Z = 1950`:
      ```text
      coc ICTalosBridge03
      tgm
      player.SetPos X 6140
      player.SetPos Y 63424
-     player.SetPos Z 1950
+     player.SetPos Z 1030
      ```
-  3. Close the console without touching movement keys and watch the camera as your character lands on the stone bridge deck.
-  4. **Broken behavior (before fix):** Right before reaching the cobblestones (`~8.7 u` in midair), your fall abruptly stops in thin air and visibly oozes downward for ~`1.05 seconds` before settling on the stones (vs instant clean touchdown at `iMaxFPS=60`). Similarly, riding Bay Horse `0004e28f` (`player.moveto 0004e28f`) uphill climbs ~`11.6 u` farther in `1.5s` at 240 FPS than at 60 FPS. *(Note: On `s_phys_slope_uphill_drift` on foot, PR #92 matches 60 Hz slope speed within `3.3 u` = `0.48%` over `683 u` of open hill before a 1-frame start-offset boulder edge clip.)*
+     Close the console briefly (`~0.3s`) to land cleanly on the bridge stones (`Z = 1023.90`), reopen `` ` ``, run `player.SetPos Z 1950`, close the console without touching movement keys, and watch the touchdown.
+  3. **Walkable uphill slope drift (`G-93b`):** Open `` ` ``, run `coc ICTalosBridge03`, `tgm`, `player.SetPos X 3560`, `player.SetPos Y 64260`, `player.SetPos Z 80`, `player.SetAngle Z 270`, close `` ` `` to settle onto the Weye hillside, then sprint uphill (`Shift+W`) for `~1.8–2.0s` and check `player.GetPos Z` / `X` (or mount Bay Horse `0004e28f` via `prid 0004e28f`, `enable`, `moveto player`).
+  4. **Broken behavior (before fix):** Right before reaching the bridge cobblestones (`~8.7 u` in midair), your fall abruptly stops in thin air and visibly oozes downward for ~`1.05 seconds` before settling on the stones (vs instant clean touchdown at `iMaxFPS=60`). On uphill slopes, running/riding uphill climbs farther and higher (`+11.18 u` higher Z in `1.8s` standalone sprint; `+11.63 u` mounted drift over `1.5s`) than at `iMaxFPS=60`. *(Note: On `s_phys_slope_uphill_drift` on foot, PR #92 matches 60 Hz slope speed within `3.3 u` = `0.48%` over `683 u` of open hill before a 1-frame start-offset boulder edge clip.)*
 - **Guarding QA Scenarios:** `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope`
 
-![Bug A-9 Midair Landing Hover-Ooze Triptych](../issues/G-93/triptych_hover_ooze_240hz.png)
-![Bug A-9 Midair Landing Hover-Ooze Blink GIF](../issues/G-93/blink_hover_ooze_240hz.gif)
-![Bug A-9 Uphill Slope Drift Triptych](../issues/G-93/triptych_slope_uphill_240hz.png)
-![Bug A-9 Uphill Slope Drift Blink GIF](../issues/G-93/blink_slope_uphill_240hz.gif)
-![Bug A-9 Midair Landing Hover-Ooze & Walkable Slope Drift](../issues/G-93/plot_landing_hover_ooze_and_slope.png)
+![Bug G-93 Midair Landing Hover-Ooze Triptych](../issues/G-93/triptych_hover_ooze_240hz.png)
+![Bug G-93 Midair Landing Hover-Ooze Blink GIF](../issues/G-93/blink_hover_ooze_240hz.gif)
+![Bug G-93 Uphill Slope Drift Triptych](../issues/G-93/triptych_slope_uphill_240hz.png)
+![Bug G-93 Uphill Slope Drift Blink GIF](../issues/G-93/blink_slope_uphill_240hz.gif)
+![Bug G-93 Midair Landing Hover-Ooze & Walkable Slope Drift](../issues/G-93/plot_landing_hover_ooze_and_slope.png)
 
 ---
 
@@ -162,8 +163,9 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   - `s_phys_ballistic_arrow_drop_push_cam` (`f05220`): PR #92 `#108` (`V#7581`) reduces Retail drift from `105,198 px` (`V#7577`) to `49,123 px`, while `660 u` ballistic bow shots (`SetAngle X -3.6`) hit persistent NPC `000281b2` identically across all 6 rates (`GetAV Health = 4995.78 / 4995.81 / 4995.74 / 4995.79 / 4995.76 / 4995.76 HP` from `5000.0 HP`).
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Open the console (`` ` ``), equip a bow and arrows (`player.additem 000733d9 1`, `player.additem 00017829 20`, `player.equipitem 000733d9`, `player.equipitem 00017829`), `coc ICTalosBridge03`, fix aim pitch (`player.SetAngle Z 270`, `player.SetAngle X -3.6`), and fire an arrow down the bridge span toward a target.
-  3. **Broken behavior (before fix):** At 240 FPS, long-flight arrows impact up to ~`5–6 u` lower on distant targets than an identical fixed-angle shot at 60 FPS (`iMaxFPS=60`).
+  2. Open the console (`` ` ``) from any save or New Game, equip a bow/arrows (`player.additem 000733d9 1`, `player.additem 00017829 20`, `player.equipitem 000733d9`, `player.equipitem 00017829`), `coc ICTalosBridge03`, `tai`, spawn/position target `000281b2` on the dry bridge (`prid 000281b2`, `enable`, `SetRestrained 1`, `SetPos X 5750`, `SetPos Y 63424`, `SetPos Z 1024`, `SetAngle Z 90`), and place the player onto the dry bridge (`player.SetPos X 7440`, `player.SetPos Y 63424`, `player.SetPos Z 1024`, `player.SetAngle Z 270`, `player.SetAngle X -2.2`).
+  3. Close the console without moving the mouse, draw Attack for ~`2s` and loose a Steel Arrow down the bridge, then walk/teleport near `X = 5790` to inspect the chest pin height.
+  4. **Broken behavior (before fix):** At 240 FPS, skipped Frame-1 projectile gravity drops long-flight arrows visibly lower (`~4.8–6.4 u` / chest apron vs chest-strap parity at `iMaxFPS=60`).
 - **Guarding QA Scenarios:** `s_phys_arrow_long_drop`, `s_phys_ballistic_arrow_drop_push_cam`, `s_bow_staves`, `s_phys_water_plunge_bob_arrow`
 
 ![Bug A-2 Long-Range Arrow Drop Triptych](../issues/G-86/triptych_arrow_long_drop_240hz.png)
@@ -178,7 +180,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **Runtime proof (`s_phys_slow_creep_stillness`, `Base #107` -> `PR #92 #108`, `f03640`):** Over `18.4 s` at `1.5–1.8 u/s`, `60 Hz` (`V#7542`/`V#7544`) walks `dX = -33.33 u`; Base `240 Hz` (`V#7543`) freezes at `dX = -4.99 u` (`156,389 px` vs Retail `R#7522`), while PR #92 `240 Hz` (`V#7547`) restores **`dX = -33.98 u`** (`48,253 px` vs Retail, `155,594 px` improvement vs BEFORE).
 - **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
   1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Either slightly deflect an XInput analog thumbstick (`~1–2 u/s`), OR test on keyboard via console (`coc ICTalosBridge03`, `SetGS fMoveCharWalkMin 1.5`, `SetGS fMoveCharWalkMax 1.5`, `SetGS fMoveNoWeaponMult 1.0`, hold `W` for ~16s and inspect `player.GetPos X`).
+  2. Either slightly deflect an XInput analog thumbstick (`~1–2 u/s`), OR test on keyboard via console: first stand on the dry Talos Bridge (`coc ICTalosBridge03`, `player.SetPos X 6500`, `Y 63424`, `Z 1030`, `SetAngle Z 270`, close `` ` `` briefly to land on the cobblestones), then run `SetGS fMoveCharWalkMin 1.5`, `SetGS fMoveCharWalkMax 1.5`, `SetGS fMoveNoWeaponMult 1.0`, `SetGS fMoveRunMult 1.0`, `SetGS fMoveRunAthleticsMult 0.0`, and hold Walk (`Shift+W`, or `W` on a fresh Level-1 `Speed 40` save) for `~16s` before checking `player.GetPos X`.
   3. **Broken behavior (before fix):** At 240 FPS, character translation stays locked (`bStill = true`) until movement speed exceeds `2.4 u/s` (4x higher than 60 Hz).
 - **Guarding QA Scenarios:** `s_phys_slow_creep_stillness`, `s_walk`, `s_g54_warehouse_moveto_probe`, `s_unlocked_fps_240hz_simulation_parity`
 

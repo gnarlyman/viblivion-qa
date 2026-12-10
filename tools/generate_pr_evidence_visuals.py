@@ -575,6 +575,83 @@ def main() -> None:
         ],
     )
 
+    # 1b. G-87: Water surface settle (Base #107 vs unified PR #92 #108, Retail #6171)
+    crop_g87 = (35, 315, 200, 395)
+    make_triptych_and_blink(
+        ISSUES_DIR / "G-87" / "triptych_water_surface_settle_240hz.png",
+        ISSUES_DIR / "G-87" / "blink_water_surface_settle_240hz.gif",
+        [
+            (
+                _load_with_inset(
+                    _run_shot(6171, 2296),
+                    crop_box=crop_g87,
+                    inset_pos=(14, 14),
+                    inset_scale=1.65,
+                    accent=C_60,
+                    inset_label="1.65x Shoreline Level",
+                    hline_y=325,
+                ),
+                "Bug G-87 (Water Settle) — Retail 60 Hz",
+                "Surface treading equilibrium Z = -33.09 u @ 1.47 s (R#6171)",
+                C_60,
+            ),
+            (
+                _load_with_inset(
+                    _run_shot(7588, 2296),
+                    crop_box=crop_g87,
+                    inset_pos=(14, 14),
+                    inset_scale=1.65,
+                    accent=C_BASE,
+                    inset_label="1.65x Shoreline Level",
+                    hline_y=325,
+                ),
+                "Bug G-87 — Base 240 Hz (BEFORE)",
+                "4x slower settle: Z = -23.87 u (+9.22 u too high, V#7588)",
+                C_BASE,
+            ),
+            (
+                _load_with_inset(
+                    _run_shot(7590, 2296),
+                    crop_box=crop_g87,
+                    inset_pos=(14, 14),
+                    inset_scale=1.65,
+                    accent=C_FIXED,
+                    inset_label="1.65x Shoreline Level",
+                    hline_y=325,
+                ),
+                "Bug G-87 — PR #92 240 Hz (AFTER Fix)",
+                "Z = -33.19 u parity with 60 Hz Retail (31,777 vs 59,478 px, V#7590)",
+                C_FIXED,
+            ),
+        ],
+    )
+
+    # 1c. G-88: Head-on actor pushing (Base #107 vs unified PR #92 #108, Retail #7185)
+    make_triptych_and_blink(
+        ISSUES_DIR / "G-88" / "triptych_actor_push_240hz.png",
+        ISSUES_DIR / "G-88" / "blink_actor_push_240hz.gif",
+        [
+            (
+                _load_with_inset(_run_shot(7185, 5220), hline_y=53),
+                "Bug G-88 (NPC Pushing) — Retail 60 Hz",
+                "Full 0.90s push along Talos Bridge (tower top at Y=53, R#7185)",
+                C_60,
+            ),
+            (
+                _load_with_inset(_run_shot(7577, 5220), hline_y=53),
+                "Bug G-88 — Base 240 Hz (BEFORE)",
+                "42% shorter push (123.05 u; tower smaller below Y=53, V#7577)",
+                C_BASE,
+            ),
+            (
+                _load_with_inset(_run_shot(7581, 5220), hline_y=53),
+                "Bug G-88 — PR #92 240 Hz (AFTER Fix)",
+                "Restored 209.90 u push matching 60 Hz & Retail at Y=53 (V#7581)",
+                C_FIXED,
+            ),
+        ],
+    )
+
     # 2. G-89: Slow creep stillness trap (Base #107 vs unified PR #92 #108, Retail #7522)
     make_triptych_and_blink(
         ISSUES_DIR / "G-89" / "triptych_slow_creep_240hz.png",

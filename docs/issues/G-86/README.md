@@ -30,8 +30,29 @@ Over `1.5–2.0s` long-range bow shots, arrows drop `~4.8–6.4 u` lower at 240 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Open the console (`` ` ``), equip a bow and arrows (`player.additem 000733d9 1`, `player.additem 00017829 20`, `player.equipitem 000733d9`, `player.equipitem 00017829`), `coc ICTalosBridge03`, fix aim pitch (`player.SetAngle Z 270`, `player.SetAngle X -3.6`), and fire an arrow down the bridge span toward a distant target.
-3. **Broken behavior (before fix):** At 240 FPS, long-flight arrows impact up to ~`5–6 u` lower on distant targets than an identical fixed-angle shot at 60 FPS (`iMaxFPS=60`).
+2. Open the console (`` ` ``) from any save or New Game, equip a bow and arrows, place a stationary target down the dry Talos Bridge (`000281b2` at `X = 5750`), and move the player onto the bridge (`X = 7440`, out of Lake Rumare water so the bow can be drawn):
+   ```text
+   coc ICTalosBridge03
+   tai
+   player.additem 000733d9 1
+   player.additem 00017829 20
+   player.equipitem 000733d9
+   player.equipitem 00017829
+   prid 000281b2
+   enable
+   SetRestrained 1
+   SetPos X 5750
+   SetPos Y 63424
+   SetPos Z 1024
+   SetAngle Z 90
+   player.SetPos X 7440
+   player.SetPos Y 63424
+   player.SetPos Z 1024
+   player.SetAngle Z 270
+   player.SetAngle X -2.2
+   ```
+3. Close the console without moving the mouse, hold Attack for ~`2s` to draw to full power and loose a Steel Arrow down the bridge (`1,690 u`), then walk/teleport near `X = 5790` to inspect the chest impact height.
+4. **Broken behavior (before fix):** At 240 FPS, skipped Frame-1 projectile gravity drops long-flight arrows visibly lower (`~4.8–6.4 u` vertical drop / chest apron pin vs chest-strap parity at `iMaxFPS=60`).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`)
 

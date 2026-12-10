@@ -28,16 +28,27 @@
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Open the console (`` ` ``) from any save or New Game and run:
+2. **Midair landing hover-ooze (`G-93a`):** Open the console (`` ` ``) from any save or New Game and first place the character on Talos Bridge (out of Lake Rumare water) before lifting them to `Z = 1950`:
    ```text
    coc ICTalosBridge03
    tgm
    player.SetPos X 6140
    player.SetPos Y 63424
-   player.SetPos Z 1950
+   player.SetPos Z 1030
    ```
-3. Close the console without touching movement keys and watch the camera as your character lands on the stone bridge deck.
-4. **Broken behavior (before fix):** Right before reaching the cobblestones (`~8.7 u` in midair), your fall abruptly stops in thin air and visibly oozes downward for ~`1.05 seconds` before settling on the stones (vs instant clean touchdown at `iMaxFPS=60`). Similarly, riding Bay Horse `0004e28f` (`player.moveto 0004e28f`) uphill climbs ~`11.6 u` farther in `1.5s` at 240 FPS than at 60 FPS.
+   Close the console briefly (`~0.3s`) so the player lands cleanly on the stone deck (`Z = 1023.90`), reopen `` ` ``, run `player.SetPos Z 1950`, close the console without touching movement keys, and watch the landing.
+   - **Broken behavior (before fix):** Right before reaching the cobblestones (`~8.7 u` in midair), the fall abruptly stops and visibly oozes downward for `~1.05s` (`Z = 1032.56` -> `1023.90`) instead of snapping cleanly onto the deck as at `iMaxFPS=60`.
+3. **Walkable uphill slope drift (`G-93b`):** Open `` ` `` and run:
+   ```text
+   coc ICTalosBridge03
+   tgm
+   player.SetPos X 3560
+   player.SetPos Y 64260
+   player.SetPos Z 80
+   player.SetAngle Z 270
+   ```
+   Close `` ` `` to settle onto the Weye hillside, then sprint straight uphill (`Shift+W` or analog full-forward) for `~1.8–2.0s` and check `player.GetPos Z` / `X`. (Alternatively, mount Bay Horse `0004e28f` via `prid 0004e28f` -> `enable` -> `moveto player` and ride uphill.)
+   - **Broken behavior (before fix):** At 240 FPS, running/riding uphill climbs farther and higher (`+11.18 u` higher Z in `1.8s` standalone sprint; `+11.63 u` mounted drift over `1.5s`) than at `iMaxFPS=60`.
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`, plus 6-rate Matrix)
 
@@ -54,4 +65,4 @@
 - **Bridge fall (`Z = 1950 -> 1023.90` in `s_phys_jump_slope_fall_damage`):** Baseline `b96` 240 Hz braked in midair at `Z = 1032.56 u` (`GetPos: Z = 1027.27` still floating after `2.3s`, `max_pos_drift = 8.27 u`); Fixed `b102` 240 Hz touches down cleanly onto **`Z = 1023.90 u` (`0.00 u` touchdown error, `max_pos_drift = 3.99 u`)**.
 - **Mounted horse `28–32°` hill climb (`s_phys_mounted_horse_gallop_turn_jump_slope`):** Baseline `b96` drift climbed monotonically **`4.12 u` (90 Hz) -> `7.60 u` (120 Hz, FAIL) -> `9.34 u` (144 Hz, FAIL) -> `11.63 u` (240 Hz, FAIL)**; Fixed `b102` converged to **`0.39 / 1.45 / 1.09 / 1.27 / 1.14 u` (PASS across all 6 rates + VRR, ~9x reduction)**.
 
-![Bug A-9 Midair Landing Hover-Ooze & Walkable Slope Drift](plot_landing_hover_ooze_and_slope.png)
+![Bug G-93 Midair Landing Hover-Ooze & Walkable Slope Drift](plot_landing_hover_ooze_and_slope.png)
