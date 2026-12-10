@@ -530,49 +530,52 @@ def make_g96_chart(out_png: Path) -> None:
 
 
 def main() -> None:
-    # 1. G-86: Long-range arrow drop (Base #107 vs unified PR #92 #108, Retail #7711)
-    crop_g86 = (278, 280, 392, 415)
+    # 1. G-86: Long-range high-arc arrow drop (Base #107 vs unified PR #92 #108, Retail #7717)
+    crop_g86 = (290, 94, 372, 312)
     make_triptych_and_blink(
         ISSUES_DIR / "G-86" / "triptych_arrow_long_drop_240hz.png",
         ISSUES_DIR / "G-86" / "blink_arrow_long_drop_240hz.gif",
         [
             (
                 _load_with_inset(
-                    _run_shot(7711, 4365),
+                    _run_shot(7717, 5468),
                     crop_box=crop_g86,
-                    inset_scale=1.55,
+                    inset_pos=(12, 12),
+                    inset_scale=1.65,
                     accent=C_60,
-                    inset_label="1.55x Plank Drop",
-                    hline_y=321,
+                    inset_label="1.65x Target & Gap",
+                    hline_y=272,
                 ),
                 "Bug G-86 (Arrow Drop) — Retail 60 Hz",
-                "Pins upper wooden plank cleanly above gap (4,550 u, R#7711)",
+                "Pins center of top beam cleanly above y=272 (7,288 u, R#7717)",
                 C_60,
             ),
             (
                 _load_with_inset(
-                    _run_shot(7712, 4365),
+                    _run_shot(7718, 5468),
                     crop_box=crop_g86,
-                    inset_scale=1.55,
+                    inset_pos=(12, 12),
+                    inset_scale=1.65,
                     accent=C_BASE,
-                    inset_label="1.55x Plank Drop",
-                    hline_y=321,
+                    inset_label="1.65x Target & Gap",
+                    hline_y=272,
                 ),
                 "Bug G-86 — Base 240 Hz (BEFORE)",
-                "Skips Frame-1 gravity -> misses under upper plank (V#7712)",
+                "Misses top beam -> drops onto bridge below y=272 (V#7718)",
                 C_BASE,
             ),
             (
                 _load_with_inset(
-                    _run_shot(7713, 4365),
+                    _run_shot(7719, 5468),
                     crop_box=crop_g86,
-                    inset_scale=1.55,
+                    inset_pos=(12, 12),
+                    inset_scale=1.65,
                     accent=C_FIXED,
-                    inset_label="1.55x Plank Drop",
-                    hline_y=321,
+                    inset_label="1.65x Target & Gap",
+                    hline_y=272,
                 ),
                 "Bug G-86 — PR #92 240 Hz (AFTER Fix)",
-                "Restored onto upper plank at 60 Hz parity (438 px diff, V#7713)",
+                "Restored onto top beam at 60 Hz parity (841 px diff, V#7719)",
                 C_FIXED,
             ),
         ],

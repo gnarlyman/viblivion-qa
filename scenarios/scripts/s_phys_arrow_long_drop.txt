@@ -1,6 +1,15 @@
-# Probe G-86 long-range (4,550 u) full-draw arrow drop onto static TargetHeavy01 (00000CED)
-# shot: arrow_aim @3596
-# shot: arrow_wall_closeup @4365
+# G-86 (Bug A-2): High-arc long-range arrow drop onto static TargetHeavy01 (00000CED).
+# Base bhkCharacterController::step skips Frame-1 gravity in bhkCharacterStateProjectile,
+# removing 1 full tick (~1/240s vs ~1/60s vertical impulse delta) at launch. Over an ~18.76 s
+# high-arc flight (-75.0 deg, X=11588 -> 4300, ~7,288 u horizontal, Marksman=0, Luck=0,
+# Steel Bow 000733d9 + Iron Arrow 00017829), 240 Hz BEFORE loses ~18.1 u vertical elevation,
+# falling ~4.85 u short of the top wooden beam of TargetHeavy01 and dropping onto the bridge
+# cobblestones underneath, whereas Retail 60 Hz, PR #92 60 Hz, and PR #92 240 Hz AFTER all
+# impale the center of the top wooden beam identically.
+#
+# shot: arrow_aim @3424
+# shot: arrow_wall_closeup @5468
+
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -32,100 +41,94 @@
 1058 text set gamehour to 12
 1114 key_down 0x1C
 1117 key_up 0x1C
-1132 text prid 00185fe1
-1178 key_down 0x1C
-1181 key_up 0x1C
-1196 text disable
-1232 key_down 0x1C
-1235 key_up 0x1C
-1250 text player.additem 000733d9 1
-1320 key_down 0x1C
-1323 key_up 0x1C
-1338 text player.additem 00017829 30
-1410 key_down 0x1C
-1413 key_up 0x1C
-1428 text player.equipitem 000733d9
-1498 key_down 0x1C
-1501 key_up 0x1C
-1516 text player.equipitem 00017829
-1586 key_down 0x1C
-1589 key_up 0x1C
-1604 text player.setav marksman 0
-1670 key_down 0x1C
-1673 key_up 0x1C
-1688 text player.setav luck 0
-1746 key_down 0x1C
-1749 key_up 0x1C
-1764 text coc ICTalosBridge03
-1822 key_down 0x1C
-1825 key_up 0x1C
-2360 key_down 0x29
-2364 key_up 0x29
-2380 text fw 00038EEE 1
-2426 key_down 0x1C
-2429 key_up 0x1C
-2444 text set gamehour to 12
-2500 key_down 0x1C
-2503 key_up 0x1C
-2518 text player.SetPos X 3500
-2578 key_down 0x1C
-2581 key_up 0x1C
-2596 text player.SetPos Y 63424
-2658 key_down 0x1C
-2661 key_up 0x1C
-2676 text player.SetPos Z 1024
-2736 key_down 0x1C
-2739 key_up 0x1C
-2754 text player.SetAngle Z 0
-2812 key_down 0x1C
-2815 key_up 0x1C
-2830 text player.SetAngle X 0
-2888 key_down 0x1C
-2891 key_up 0x1C
-2906 key_down 0x29
-2910 key_up 0x29
-2926 key_down 0x29
-2930 key_up 0x29
-2946 text player.placeatme 00000CED 1 0 0
-3028 key_down 0x1C
-3031 key_up 0x1C
-3046 text player.SetPos X 8050
-3106 key_down 0x1C
-3109 key_up 0x1C
-3124 text player.SetPos Y 63424
-3186 key_down 0x1C
-3189 key_up 0x1C
-3204 text player.SetPos Z 1024
-3264 key_down 0x1C
-3267 key_up 0x1C
-3282 text player.SetAngle Z 270
-3344 key_down 0x1C
-3347 key_up 0x1C
-3362 text player.SetAngle X -7.95
-3428 key_down 0x1C
-3431 key_up 0x1C
-3446 key_down 0x29
-3450 key_up 0x29
-3471 mouse_button 0 down
-3621 mouse_button 0 up
-3881 key_down 0x29
-3885 key_up 0x29
-3901 text player.SetPos X 3552
-3961 key_down 0x1C
-3964 key_up 0x1C
-3979 text player.SetPos Y 63424
-4041 key_down 0x1C
-4044 key_up 0x1C
-4059 text player.SetPos Z 1024
-4119 key_down 0x1C
-4122 key_up 0x1C
-4137 text player.SetAngle Z 270
-4199 key_down 0x1C
-4202 key_up 0x1C
-4217 text player.SetAngle X 24
-4277 key_down 0x1C
-4280 key_up 0x1C
-4295 key_down 0x29
-4299 key_up 0x29
-4315 key_down 0x21
-4319 key_up 0x21
+1132 text player.additem 000733d9 1
+1202 key_down 0x1C
+1205 key_up 0x1C
+1220 text player.additem 00017829 30
+1292 key_down 0x1C
+1295 key_up 0x1C
+1310 text player.equipitem 000733d9
+1380 key_down 0x1C
+1383 key_up 0x1C
+1398 text player.equipitem 00017829
+1468 key_down 0x1C
+1471 key_up 0x1C
+1486 text player.setav marksman 0
+1552 key_down 0x1C
+1555 key_up 0x1C
+1570 text player.setav luck 0
+1628 key_down 0x1C
+1631 key_up 0x1C
+1646 text coc ICTalosBridge03
+1704 key_down 0x1C
+1707 key_up 0x1C
+2242 key_down 0x29
+2246 key_up 0x29
+2262 text fw 00038EEE 1
+2308 key_down 0x1C
+2311 key_up 0x1C
+2326 text set gamehour to 12
+2382 key_down 0x1C
+2385 key_up 0x1C
+2400 text player.SetPos X 4300
+2460 key_down 0x1C
+2463 key_up 0x1C
+2478 text player.SetPos Y 63424
+2540 key_down 0x1C
+2543 key_up 0x1C
+2558 text player.SetPos Z 1024
+2618 key_down 0x1C
+2621 key_up 0x1C
+2636 text player.SetAngle Z 0
+2694 key_down 0x1C
+2697 key_up 0x1C
+2712 text player.SetAngle X 0
+2770 key_down 0x1C
+2773 key_up 0x1C
+2788 key_down 0x29
+2792 key_up 0x29
+2808 key_down 0x29
+2812 key_up 0x29
+2828 text player.placeatme 00000CED 1 0 0
+2908 key_down 0x1C
+2911 key_up 0x1C
+2926 text player.SetPos X 11588
+2988 key_down 0x1C
+2991 key_up 0x1C
+3006 text player.SetPos Y 63424
+3068 key_down 0x1C
+3071 key_up 0x1C
+3086 text player.SetPos Z 1024
+3146 key_down 0x1C
+3149 key_up 0x1C
+3164 text player.SetAngle Z 270
+3224 key_down 0x1C
+3227 key_up 0x1C
+3242 text player.SetAngle X -75.0
+3306 key_down 0x1C
+3309 key_up 0x1C
+3324 key_down 0x29
+3328 key_up 0x29
+3444 mouse_button 0 down
+3594 mouse_button 0 up
+4944 key_down 0x29
+4948 key_up 0x29
+4964 text player.SetPos X 4354
+5024 key_down 0x1C
+5027 key_up 0x1C
+5042 text player.SetPos Y 63424
+5104 key_down 0x1C
+5107 key_up 0x1C
+5122 text player.SetPos Z 1024
+5182 key_down 0x1C
+5185 key_up 0x1C
+5200 text player.SetAngle Z 270
+5260 key_down 0x1C
+5263 key_up 0x1C
+5278 text player.SetAngle X 22
+5336 key_down 0x1C
+5339 key_up 0x1C
+5354 key_down 0x29
+5358 key_up 0x29
+5374 key_down 0x21
+5378 key_up 0x21
