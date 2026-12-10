@@ -795,6 +795,28 @@
       "source_sha256": "4242ea298c776ee71bd5b49b2a7886ba453b2686822298d9e83b7ced02cab1fd"
     },
     {
+      "name": "s_exterior_invisibility_chameleon_occlusion",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Exterior Invisibility and Chameleon depth-occlusion test in WeyeExterior: teleports to WeyeExterior, pins Clear weather (00038eee) and noon sunlight facing Lake Rumare and Imperial City (heading 65), freezes AI (tai), equips The Fork of Horripilation (00079c0d), and places an opaque foreground Spider Daedra (ff0008fd) partially overlapping a background Spider Daedra (ff0008fe). Captures a 3rd-person opaque reference, casts true Invisibility (Shadow Shape 00027354) on the player and sets 0.85 refraction on the background creature to test 3rd-person Invisibility + foreground depth occlusion with exterior sun shadows and water active, switches to 1st person (R) to test 1st-person Invisible weapon/hand refraction, then dispels Invisibility and equips the Grand Ring of Shadows (00091ab2) to test 1st-person Chameleon weapon/hand refraction in exterior daylight, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 3470,
+      "shot_frames": [
+        2695,
+        3047,
+        3114,
+        3420
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Exterior daylight + water + sun-shadow regression test for 3rd/1st-person Invisibility (Shadow Shape 00027354), Chameleon (Grand Ring of Shadows 00091ab2), drawn Fork of Horripilation, and foreground creature depth occlusion.",
+      "source": "viblivion-qa",
+      "recommended_ini_overrides": [
+        "Display:iMultiSample=4",
+        "BlurShaderHDR:bDoHighDynamicRange=0",
+        "BlurShader:bUseBlurShader=1"
+      ],
+      "source_sha256": "f26d6c499ce99914981b8e4cb22b9e603c28a0b7d80f4a4b8ed090c1c1dfe636"
+    },
+    {
       "name": "s_facegen_racemenu_chargen",
       "subsystem": "Menus & UI",
       "intent": "god mode with pinned Clear weather and noon GameHour, open ShowRaceMenu (RaceSexMenu), cycle Gender/Race in Race pane, adjust Face -> Shape -> GeneralFace sliders and Face -> Tone skin sliders (exercising BSFaceGenModel mesh morph and texturing), cycle Hair style and Eye color, confirm Done -> Yes cleanly back to mode=1 with deterministic attribute probes.",
