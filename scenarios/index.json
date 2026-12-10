@@ -257,6 +257,29 @@
       "source_sha256": "db730e6317cd3c199d3d1f7a42684e1360c3b26f4546a8c8448bddfc1ea66ccd"
     },
     {
+      "name": "s_bruma_quickload_staging_stall",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Regression test for PR #79 (Vulkan: avoid stalling the loader on pending staging copies): coc BrumaExterior, pin Clear weather, save bruma_qs, coc ChorrolExterior14 + pcb, load bruma_qs back into Bruma, then pcb + second load bruma_qs. Uses Display:iRHIWorkerThreads=1 and Display:iRHIStagingMB=4 / iRHIStagingMaxMB=8 to deterministically saturate the staging pool during loading-screen redraws.",
+      "status": "unconfirmed",
+      "exit_frame": 2900,
+      "shot_frames": [
+        1320,
+        1520,
+        2360,
+        2850
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Run in tier0 mode (without --shim) because --shim virtual-clock hooks are incompatible with Display:iRHIWorkerThreads=1.",
+      "source": "viblivion-qa",
+      "viblivion_ini_overrides": [
+        "Display:iRHIWorkerThreads=1",
+        "Display:iRHIStagingMB=4",
+        "Display:iRHIStagingMaxMB=8",
+        "Display:bVkProfile=1"
+      ],
+      "source_sha256": "21680d631890ce52d9408316b135b138ec0d657ab16a82ae420fceef2f76a0c2"
+    },
+    {
       "name": "s_cave_crackedwood",
       "subsystem": "World & Cells",
       "intent": "Cave: Cracked Wood Cave interior (22 creatures, 47 lights), walk forward and look around. Determinism: a global tai (no ref selected) before tdetect and the coc freezes AI, so the goblins stay where the cell places them; with live AI a Bloody Hand Goblin walked into the player's path on some clock phases (H-109) and blocked the walk.",

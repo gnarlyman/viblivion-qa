@@ -26,6 +26,7 @@ Contract for all sessions and subagents working in this repository (`viblivion-q
   - **Use a "Reproduced by" section,** for example:
     > **Reproduced by (viblivion-qa):** [`s_triangle_pick_distance_scaling`](https://github.com/gnarlyman/viblivion-qa/blob/<sha>/scenarios/scripts/s_triangle_pick_distance_scaling.txt), `R#597` vs `V#738`
   - **Existing PRs:** when updating an existing upstream PR, add this section if it is missing.
+- **Upstream PR authoring standard:** When creating or updating PRs against `new-coke/viblivion`, follow [`.agents/skills/viblivion-pr-authoring/SKILL.md`](.agents/skills/viblivion-pr-authoring/SKILL.md) (6-section plain-English structure without literal meta labels like `(Plain English)` in headings, inline Before/After/Retail blink GIFs, verified standalone `Oblivion64.exe` repro steps, and mandatory `gh pr view` + HTTP `200` read-back).
 
 ## 3. Running the Harness Efficiently (host: `i9-13900KF`, `64 GB`, `RTX 4090`)
 - **Batch, don't loop:** to run more than one scenario, use one `vibqa sweep --build-id <N> --shim --weather-sync --scenarios a,b,c --report-out <file>` (or no `--scenarios` for all confirmed), not a loop of `run-viblivion` / `run-ab` calls.

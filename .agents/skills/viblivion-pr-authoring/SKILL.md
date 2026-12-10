@@ -1,0 +1,73 @@
+---
+name: viblivion-pr-authoring
+description: >-
+  Use this skill whenever creating, updating, or reviewing pull requests for
+  new-coke/viblivion (including draft PRs). Enforces the standard 6-section
+  plain-English PR format, inline Before/After/Retail blink GIF hosting via
+  gnarlyman/viblivion-qa, verified standalone Oblivion64.exe repro steps,
+  and post-creation read-back verification.
+---
+
+# Viblivion PR Authoring Standard
+
+Follow this template and checklist for every PR opened against `new-coke/viblivion`.
+
+## 1. Required 6-Section PR Body Format
+
+Write naturally in plain English — **do not** put meta labels like `(Plain English)` in headings.
+
+```markdown
+### What This Fixes
+1–3 short sentences describing what the player actually sees broken and what this PR fixes.
+Use a short numbered list if the fix resolves 2–3 distinct user-visible symptoms.
+
+### Visual Evidence (Retail vs. Before vs. After)
+- Lead with animated Before/After (or Retail/Before/After) blink GIFs hosted on `gnarlyman/viblivion-qa`, with a 1-sentence callout explaining *what to watch* and exact quantitative deltas (MAE, pixel count, position coordinates).
+- Add side-by-side / `|Diff| x4` PNGs when helpful.
+- Prefer normal-gameplay captures; if a synthetic test script creates a visible artifact (e.g., spawn-frame floating heads), explicitly annotate why it is there and why it helps illustrate the bug.
+
+### Root Cause
+Concise technical explanation citing exact files, functions, and Retail 1.2.0416 addresses/behavior where applicable.
+Note any pre-existing out-of-scope caveats in a short parenthetical so reviewers don't flag them.
+
+### What Changed
+- **`src/path/File.cpp` (`FunctionName`, lines X–Y):**
+  - 1–2 concise bullets describing the minimal change.
+
+### Standalone Reproduction Steps (`Oblivion64.exe` only)
+Works from any save or new game:
+1. Exact INI settings (exact spelling, e.g. singular `iMultiSample=4` + `bDoHighDynamicRange=0` for MSAA) and console commands (`Oblivion64.exe` only — zero `vibqa`/harness tools).
+2. **Before:** Exact broken behavior (what the player sees or `player.getpos` output).
+3. **After:** Exact fixed behavior.
+
+### Verification & Performance
+- **Reproduced & verified with `viblivion-qa` scenarios:**
+  - Clickable GitHub blob links to each `scenarios/scripts/<name>.txt` at the verified commit SHA, with run IDs (`V#...` vs `R#...`), exact pillar metrics (never mix `headline_pct` with `visual_pct`), and honest status if any run hit a cap/timeout.
+- **Performance / VRAM:** Uncapped Tier-0 frame times (`FPSFrames.csv`) and VRAM deltas where applicable.
+- **Regression check:** Full confirmed-scenario sweep summary (honestly noting commit baseline and any transient retries).
+```
+
+## 2. Hosting Visual Evidence Cleanly
+
+1. Never dirty `C:\Users\mschon\repos\viblivion-qa`'s working tree.
+2. Create a temporary worktree on a dedicated branch (e.g. `assets/pr-<slug>`) from `origin/harness/h121-preworld` or `origin/main`:
+   ```powershell
+   git -C C:\Users\mschon\repos\viblivion-qa worktree add -B assets/pr-<slug> E:\ViblivionQA\worktrees\wt_qa_assets <base_sha>
+   ```
+3. Place labeled blink GIFs (with a top header bar outside the game frame so nothing is obscured) and PNGs in `docs/assets/`, inspect extracted frames visually, commit, push to `origin`, record `$ASSETS_SHA`, and remove the temporary worktree.
+4. Embed using permanent commit URLs:
+   - Images: `https://raw.githubusercontent.com/gnarlyman/viblivion-qa/<ASSETS_SHA>/docs/assets/<file>`
+   - Scenarios: `https://github.com/gnarlyman/viblivion-qa/blob/<ASSETS_SHA>/scenarios/scripts/<scenario>.txt`
+
+## 3. Pre-Publish & Post-Publish Verification Checklist
+
+1. **Upstream & Branch Hygiene:** Rebase onto latest `origin/main` in an isolated worktree under `E:\ViblivionQA\worktrees\`, verify `git diff --stat` and CRLF endings, and push to `fork` (`gnarlyman/viblivion`).
+2. **Standalone Repro Sanity Check:**
+   - Confirm every `coc <Cell>` EditorID actually exists in `Oblivion.esm`.
+   - Place `fw` / `set gamehour` **after** `coc` (`CenterOnCell` resets weather).
+   - If a `setini` toggle requires a world `Update*` tick (e.g., `UpdateWaterSystem`), explicitly instruct closing the console (`~`) between commands.
+   - Verify exact INI key names (e.g., singular `iMultiSample`, not `iMultiSamples`) and confirm in `RendererInfo.txt` that the intended mode actually ran.
+3. **PowerShell-Safe Submission:** Always pipe a single-quoted here-string (`@' ... '@`) into `gh pr create --draft ... --body-file -` (or `gh pr edit ... --body-file -`). Never pass markdown in double-quoted `--body "..."`.
+4. **Mandatory Read-Back:** Immediately run `gh pr view <N> --repo new-coke/viblivion` and verify:
+   - `mergeable == MERGEABLE`, balanced triple-backtick fences, and zero PowerShell escaping glitches.
+   - HTTP `HEAD` returns `200` for every embedded image URL and scenario link.
