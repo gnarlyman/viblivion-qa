@@ -685,3 +685,209 @@ def test_compare_state_tracks_still_counts_a_real_cell_divergence() -> None:
     assert res["metrics"]["cell_edge_pairs_skipped"] == 0
     assert res["metrics"]["max_pos_drift"] == 5000.0
     assert CELL_EDGE_KEYS < 10
+
+
+def test_cross_fps_and_vrr_time_normalized_trajectory_alignment(tmp_path: Path) -> None:
+    from vibqa.compare.state_diff import compare_multi_fps_trajectories
+
+    # Constant-velocity motion (300 u/s X, -100 u/s Z) over 2.0 seconds, with a 15-frame console pause
+    def _write_constant_fps_run(run_dir: Path, fps: int, *, z_bias_rate: float = 0.0) -> None:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        rows = []
+        active = 0
+        total_active = 2 * fps
+        f = 100
+        paused_emitted = False
+        while active <= total_active:
+            t = active / float(fps)
+            rows.append(
+                {
+                    "frame": f,
+                    "world_frame": f - 100,
+                    "mode": 1,
+                    "cell_id": "0x000313B2",
+                    "pos": [300.0 * t, 0.0, -100.0 * t + z_bias_rate * t],
+                    "rot": [0.0, 0.5 * t],
+                    "hp": 100.0 - 5.0 * t,
+                }
+            )
+            f += 1
+            if active == fps and not paused_emitted:
+                paused_emitted = True
+                # 15 frames paused in MenuConsole (mode=2): active time freezes at t = 1.0 s
+                for pf in range(15):
+                    rows.append(
+                        {
+                            "frame": f + pf,
+                            "world_frame": (f + pf) - 100,
+                            "mode": 2,
+                            "cell_id": "0x000313B2",
+                            "pos": [300.0 * t, 0.0, -100.0 * t + z_bias_rate * t],
+                            "rot": [0.0, 0.5 * t],
+                            "hp": 100.0 - 5.0 * t,
+                        }
+                    )
+                f += 15
+            active += 1
+        (run_dir / "shim_state.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+        )
+        (run_dir / "Harness.log").write_text("10.000 in world\n12.000 quit\n", encoding="utf-8")
+        (run_dir / "FPSFrames.csv").write_text(
+            "t_ms,frame_ms,in_world\n"
+            + "\n".join(f"{(i + 1) * 1000.0 / fps:.3f},{1000.0 / fps:.3f},1" for i in range(len(rows)))
+            + "\n",
+            encoding="utf-8",
+        )
+
+    # VRR run with cyclic dt_us steps and a 10-frame console pause
+    def _write_vrr_run(run_dir: Path) -> None:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        rates = [60, 144, 240, 90, 120, 200, 75, 165]
+        step_us = [(1_000_000 + r // 2) // r for r in rates]
+        rows = []
+        t_us = 0
+        f = 50
+        rows.append(
+            {
+                "frame": f,
+                "world_frame": 0,
+                "mode": 1,
+                "cell_id": "0x000313B2",
+                "pos": [0.0, 0.0, 0.0],
+                "rot": [0.0, 0.0],
+                "hp": 100.0,
+                "dt_us": step_us[0],
+            }
+        )
+        paused_done = False
+        idx = 0
+        while t_us < 2_050_000:
+            if not paused_done and t_us >= 1_000_000:
+                paused_done = True
+                t = t_us / 1_000_000.0
+                for _ in range(10):
+                    f += 1
+                    du = step_us[idx % len(step_us)]
+                    idx += 1
+                    rows.append(
+                        {
+                            "frame": f,
+                            "world_frame": f - 50,
+                            "mode": 2,
+                            "cell_id": "0x000313B2",
+                            "pos": [300.0 * t, 0.0, -100.0 * t],
+                            "rot": [0.0, 0.5 * t],
+                            "hp": 100.0 - 5.0 * t,
+                            "dt_us": du,
+                        }
+                    )
+            f += 1
+            du = step_us[idx % len(step_us)]
+            idx += 1
+            t_us += du
+            t = t_us / 1_000_000.0
+            rows.append(
+                {
+                    "frame": f,
+                    "world_frame": f - 50,
+                    "mode": 1,
+                    "cell_id": "0x000313B2",
+                    "pos": [300.0 * t, 0.0, -100.0 * t],
+                    "rot": [0.0, 0.5 * t],
+                    "hp": 100.0 - 5.0 * t,
+                    "dt_us": du,
+                }
+            )
+        (run_dir / "shim_state.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+        )
+        (run_dir / "Harness.log").write_text("10.000 in world\n12.000 quit\n", encoding="utf-8")
+        (run_dir / "FPSFrames.csv").write_text(
+            "t_ms,frame_ms,in_world\n10.0,8.5,1\n2010.0,8.5,1\n",
+            encoding="utf-8",
+        )
+
+    d60 = tmp_path / "r60"
+    _write_constant_fps_run(d60, 60)
+    cand_dirs: dict[str, tuple[Path, float]] = {}
+    for rate in (90, 120, 144, 240):
+        dr = tmp_path / f"r{rate}"
+        _write_constant_fps_run(dr, rate)
+        cand_dirs[f"{rate}hz"] = (dr, float(rate))
+    dvrr = tmp_path / "rvrr"
+    _write_vrr_run(dvrr)
+    cand_dirs["vrr"] = (dvrr, 118.0)
+
+    multi = compare_multi_fps_trajectories(d60, cand_dirs, pos_eps=1.0)
+    assert multi["all_passed"] is True
+    for label, entry in multi["rates"].items():
+        assert entry["aligned_by"] == "time_sec", label
+        assert entry["max_pos_drift"] < 0.01, (label, entry)
+        assert entry["end_pos_drift"] < 0.01, (label, entry)
+        assert entry["max_hp_drift"] < 0.01, (label, entry)
+
+    # Injecting a 2.5 u/s Z drift (5.0 u at 2.0 s) at 240 Hz must fail the multi-FPS gate cleanly
+    d240_bad = tmp_path / "r240_bad"
+    _write_constant_fps_run(d240_bad, 240, z_bias_rate=-2.5)
+    bad_cmp = compare_multi_fps_trajectories(
+        d60, {"240hz": (d240_bad, 240.0)}, pos_eps=2.0, rel_travel_eps=0.0
+    )
+    assert bad_cmp["all_passed"] is False
+    assert abs(bad_cmp["rates"]["240hz"]["max_pos_drift"] - 5.0) < 0.1
+
+
+def test_vrr_elided_pause_and_subframe_teleport_transient(tmp_path: Path) -> None:
+    # 1. Elided paused frames (span_f > 1 from mode=2 to mode=1) must only advance active_t_sec by 1 frame.
+    vrr_sparse = tmp_path / "vrr_sparse.jsonl"
+    vrr_sparse.write_text(
+        "\n".join(
+            json.dumps(r)
+            for r in [
+                {
+                    "frame": 10, "world_frame": 0, "mode": 1,
+                    "cell_id": "0x000313B2", "pos": [0.0, 0.0, 0.0], "dt_us": 10000,
+                },
+                {
+                    "frame": 11, "world_frame": 1, "mode": 2,
+                    "cell_id": "0x000313B2", "pos": [0.0, 0.0, 0.0], "dt_us": 10000,
+                },
+                # 25 paused console frames elided before mode=1 resumes at frame=36:
+                {
+                    "frame": 36, "world_frame": 26, "mode": 1,
+                    "cell_id": "0x000313B2", "pos": [5.0, 0.0, 0.0], "dt_us": 8000,
+                },
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    parsed = parse_shim_state_jsonl(vrr_sparse)
+    assert parsed[-1].extra["active_t_sec"] == 0.008
+
+    # 2. Sub-16.7ms 240 Hz intermediate teleport transient (-25 -> +97.25 = 122.25 u) between 60 Hz grid ticks
+    # must not interpolate across >100 u or report a false 122 u max_pos_drift spike.
+    ref_60 = [
+        StateSample(frame=i, world_frame=i, mode=1, cell_id="00007BC4", cflags=0, pos=p, rot=(0.0, 0.0))
+        for i, p in enumerate(
+            [(0.0, 0.0, -275.0)] * 5
+            + [(3620.0, 63488.0, -25.0), (3620.0, 63488.0, -25.1)]
+            + [(3620.0, 63488.0, 97.25)] * 8
+        )
+    ]
+    cand_240 = []
+    for j in range(60):
+        if j < 20:
+            p = (0.0, 0.0, -275.0)
+        elif j in (21, 22):  # sub-frame between j=20 (k=5) and j=24 (k=6)!
+            p = (3620.0, 63488.0, -25.0)
+        else:
+            p = (3620.0, 63488.0, 97.25)
+        cand_240.append(
+            StateSample(frame=j, world_frame=j, mode=1, cell_id="00007BC4", cflags=0, pos=p, rot=(0.0, 0.0))
+        )
+    cmp_res = compare_state_tracks(
+        ref_60, cand_240, align_unpaused=True, ref_fps=60.0, cand_fps=240.0, align_time=True
+    )
+    assert cmp_res["metrics"]["max_pos_drift"] < 0.2
+

@@ -3645,3 +3645,68 @@ def test_early_stop_note_explains_runs_that_quit_before_their_last_shot() -> Non
     assert early_stop_note("ok", True, 12, 7, 4750, log) == ""  # reached its scripted quit
     assert early_stop_note("ok", False, 12, 12, 9870, log) == ""  # every shot taken
     assert early_stop_note("failed", False, 12, 7, 4750, log) == ""  # crashes keep their own diagnostic
+
+
+def test_high_fps_and_vrr_shim_harness_guards() -> None:
+    from vibqa.runners.viblivion_runner import (
+        DEFAULT_SHIM_JITTER_SPEC,
+        effective_retail_clock,
+        extract_shim_script_from_retail_script,
+        normalize_shim_jitter,
+        parse_shim_jitter_rates,
+        shim_jitter_frame_for_us,
+    )
+
+    # 1. Retail clock auto-gates off whenever shim_fps != 60 or VRR jitter is enabled
+    assert effective_retail_clock(True, is_shim=True, shim_fps=60, shim_jitter="") is True
+    assert effective_retail_clock(False, is_shim=True, shim_fps=60, shim_jitter="") is False
+    assert effective_retail_clock(True, is_shim=False, shim_fps=60, shim_jitter="") is False
+    for hi_fps in (90, 120, 144, 240):
+        assert effective_retail_clock(True, is_shim=True, shim_fps=hi_fps, shim_jitter="") is False
+    assert effective_retail_clock(True, is_shim=True, shim_fps=60, shim_jitter="1") is False
+    assert normalize_shim_jitter("1") == DEFAULT_SHIM_JITTER_SPEC
+    assert normalize_shim_jitter("off") == ""
+
+    # 2. MainMenu 120 FPS cap bypass (iMaxFPS=1001) activates only for shim_fps > 120 or shim_jitter
+    sc = {
+        "name": "s_high_fps_probe",
+        "exit_frame": 1110,
+        "world_anchor_frame": 750,
+        "shot_frames": [810, 811, 930],
+    }
+    ov60, _ = build_tier0_harness_overrides(sc, harness_mode="shim", shim_fps=60)
+    ov120, _ = build_tier0_harness_overrides(sc, harness_mode="shim", shim_fps=120)
+    ov144, _ = build_tier0_harness_overrides(sc, harness_mode="shim", shim_fps=144)
+    ov240, _ = build_tier0_harness_overrides(sc, harness_mode="shim", shim_fps=240)
+    ov_vrr, _ = build_tier0_harness_overrides(sc, harness_mode="shim", shim_fps=60, shim_jitter="1")
+
+    assert dict((f"{s}:{k}", v) for s, k, v in ov60)["Display:iMaxFPS"] == "0"
+    assert dict((f"{s}:{k}", v) for s, k, v in ov120)["Display:iMaxFPS"] == "0"
+    assert dict((f"{s}:{k}", v) for s, k, v in ov144)["Display:iMaxFPS"] == "1001"
+    d240 = dict((f"{s}:{k}", v) for s, k, v in ov240)
+    assert d240["Display:iMaxFPS"] == "1001"
+    assert dict((f"{s}:{k}", v) for s, k, v in ov_vrr)["Display:iMaxFPS"] == "1001"
+
+    # Consecutive 60 Hz reference frames (810, 811) keep distinct sub-1/60s shot timestamps at 240 Hz
+    shots_240 = [float(x) for x in d240["General:sHarnessShots"].split(",")]
+    assert len(shots_240) == 3
+    assert shots_240[0] < shots_240[1] < shots_240[2]
+    assert abs((shots_240[1] - shots_240[0]) - (1.0 / 60.0)) < 0.002
+
+    # 3. Deterministic VRR jitter script mapping matches JitterCumUs(n) within half a frame
+    rates = parse_shim_jitter_rates("1")
+    step_us = [(1_000_000 + r // 2) // r for r in rates]
+    script = "810 key_down 0x11\n930 key_up 0x11\n"
+    vrr_script = extract_shim_script_from_retail_script(
+        script, world_anchor_frame=750, shim_fps=60, shim_jitter="1"
+    )
+    ev_lines = [ln for ln in vrr_script.splitlines() if ln and not ln.startswith("#")]
+    assert len(ev_lines) == 2
+    fr_1s = int(ev_lines[0].split()[0])
+    fr_3s = int(ev_lines[1].split()[0])
+    assert fr_1s == shim_jitter_frame_for_us(rates, 1_000_000.0)
+    assert fr_3s == shim_jitter_frame_for_us(rates, 3_000_000.0)
+    cum_1s = sum(step_us[i % len(step_us)] for i in range(fr_1s))
+    cum_3s = sum(step_us[i % len(step_us)] for i in range(fr_3s))
+    assert abs(cum_1s - 1_000_000) <= max(step_us)
+    assert abs(cum_3s - 3_000_000) <= max(step_us)

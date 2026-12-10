@@ -512,6 +512,7 @@ def parse_shim_state_jsonl(path: Path) -> list[StateSample]:
     prev_frame: int | None = None
     prev_mode = 1
     active_wf = 0
+    active_us: int | None = None
 
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         s = line.strip()
@@ -564,15 +565,29 @@ def parse_shim_state_jsonl(path: Path) -> list[StateSample]:
         explicit_wf = int(wf_raw) if wf_raw is not None else None
         in_world = (explicit_wf == 0) or (mode == 1 and _cell_populated(cell_id))
 
+        raw_dt_us = obj.get("dt_us")
+        dt_us_val: int | None = None
+        if raw_dt_us is not None and not isinstance(raw_dt_us, bool):
+            try:
+                dt_us_val = int(raw_dt_us)
+            except (TypeError, ValueError):
+                dt_us_val = None
+
         if in_world and world_start is None:
             world_start = (frame - explicit_wf) if explicit_wf is not None else frame
             prev_frame = frame
             prev_mode = mode
             active_wf = explicit_wf if explicit_wf is not None else 0
+            if dt_us_val is not None:
+                active_us = 0
         elif world_start is not None and prev_frame is not None:
             if frame > prev_frame:
+                span_f = frame - prev_frame
                 if prev_mode == 1:
-                    active_wf += frame - prev_frame
+                    active_wf += span_f
+                if mode == 1 and dt_us_val is not None:
+                    active_steps = span_f if prev_mode == 1 else 1
+                    active_us = (0 if active_us is None else active_us) + dt_us_val * active_steps
                 prev_frame = frame
                 prev_mode = mode
             elif frame == prev_frame:
@@ -595,6 +610,8 @@ def parse_shim_state_jsonl(path: Path) -> list[StateSample]:
         extra.setdefault("has_pitch", has_pitch)
         if world_start is not None:
             extra.setdefault("active_world_frame", active_wf)
+            if active_us is not None:
+                extra.setdefault("active_t_sec", round(active_us / 1_000_000.0, 6))
 
         raw_menus = obj.get("menus", [])
         menus = [str(m) for m in raw_menus] if isinstance(raw_menus, list) else []
@@ -862,15 +879,31 @@ def _pos_dist(a: StateSample, b: StateSample) -> float:
     return math.sqrt(dx * dx + dy * dy + dz * dz)
 
 
-def _near_samples(kmap: dict[int, StateSample], keys: list[int], k: int) -> list[StateSample]:
-    """Samples of one track within CELL_EDGE_KEYS keys of ``k`` (always includes ``k`` itself)."""
-    lo = bisect_left(keys, k - CELL_EDGE_KEYS)
+def _near_samples(
+    kmap: dict[int, StateSample], keys: list[int], k: int, span: int = CELL_EDGE_KEYS
+) -> list[StateSample]:
+    """Samples of one track within ``span`` keys of ``k`` (always includes ``k`` itself)."""
+    lo = bisect_left(keys, k - span)
     out: list[StateSample] = []
     for kk in keys[lo:]:
-        if kk > k + CELL_EDGE_KEYS:
+        if kk > k + span:
             break
         out.append(kmap[kk])
     return out or [kmap[k]]
+
+
+def _has_teleport_near(kmap: dict[int, StateSample], keys: list[int], k: int, span: int = 8) -> bool:
+    """True when consecutive samples within ``span`` keys of ``k`` jump > 100 u (same-cell SetPos)."""
+    lo = bisect_left(keys, k - span)
+    prev_s: StateSample | None = None
+    for kk in keys[lo:]:
+        if kk > k + span:
+            break
+        cur_s = kmap[kk]
+        if prev_s is not None and _pos_dist(prev_s, cur_s) > 100.0:
+            return True
+        prev_s = cur_s
+    return False
 
 
 def _cell_changes(kmap: dict[int, StateSample]) -> list[tuple[int, Any]]:
@@ -911,6 +944,118 @@ def _anchor_cell_segments(
     return out, offsets
 
 
+def _interp_opt_float(a: float | None, b: float | None, alpha: float) -> float | None:
+    if a is not None and b is not None:
+        return a + (b - a) * alpha
+    return a if alpha <= 0.5 else b
+
+
+def _interp_angle(a: float, b: float, alpha: float) -> float:
+    delta = (b - a + math.pi) % (2.0 * math.pi) - math.pi
+    return a + delta * alpha
+
+
+def _build_time_track(
+    samples: list[StateSample],
+    *,
+    fps: float,
+    align_unpaused: bool,
+    use_world: bool,
+) -> list[tuple[float, StateSample]]:
+    eff_fps = max(1e-3, float(fps))
+    unpaused_at: Any = None
+    if align_unpaused and use_world:
+        _ws, unpaused_at = build_unpaused_frame_lookup(samples)
+    has_mode1_world = any(s.world_frame is not None and s.mode == 1 for s in samples)
+    by_t: dict[int, tuple[float, StateSample]] = {}
+    for s in samples:
+        if align_unpaused and use_world and has_mode1_world:
+            if s.world_frame is None or s.mode != 1:
+                continue
+        elif use_world and s.world_frame is None:
+            continue
+
+        if "active_t_sec" in s.extra:
+            t_sec = float(s.extra["active_t_sec"])
+        elif align_unpaused and use_world:
+            if "active_world_frame" in s.extra:
+                t_sec = float(s.extra["active_world_frame"]) / eff_fps
+            elif unpaused_at is not None:
+                t_sec = float(unpaused_at(s.frame)) / eff_fps
+            else:
+                t_sec = float(s.world_frame or 0) / eff_fps
+        elif use_world:
+            t_sec = float(s.world_frame or 0) / eff_fps
+        else:
+            t_sec = float(s.frame) / eff_fps
+        us_key = int(round(t_sec * 1_000_000.0))
+        by_t[us_key] = (t_sec, s)
+    return [by_t[k] for k in sorted(by_t)]
+
+
+def _sample_track_at_time(
+    track: list[tuple[float, StateSample]],
+    times: list[float],
+    target_t: float,
+    *,
+    max_time_gap: float,
+) -> StateSample | None:
+    if not track:
+        return None
+    pos = bisect_left(times, target_t)
+    for idx in (pos - 1, pos):
+        if 0 <= idx < len(times) and abs(times[idx] - target_t) <= 1e-5:
+            return track[idx][1]
+    if 0 < pos < len(times):
+        t0, s0 = track[pos - 1]
+        t1, s1 = track[pos]
+        dt = t1 - t0
+        if (target_t - t0) <= max_time_gap and (t1 - target_t) <= max_time_gap and dt > 1e-9:
+            alpha = (target_t - t0) / dt
+            near = s0 if alpha <= 0.5 else s1
+            # Never interpolate across discrete teleports or cell transitions.
+            if _cells_compatible(s0.cell_id, s1.cell_id) is False or _pos_dist(s0, s1) > 100.0:
+                return near
+            pos_i = (
+                s0.pos[0] + (s1.pos[0] - s0.pos[0]) * alpha,
+                s0.pos[1] + (s1.pos[1] - s0.pos[1]) * alpha,
+                s0.pos[2] + (s1.pos[2] - s0.pos[2]) * alpha,
+            )
+            pitch_ok = s0.extra.get("has_pitch", True) and s1.extra.get("has_pitch", True)
+            pitch_i = _interp_angle(s0.rot[0], s1.rot[0], alpha) if pitch_ok else near.rot[0]
+            yaw_i = _interp_angle(s0.rot[1], s1.rot[1], alpha)
+            hr_i: float | None = None
+            if s0.game_hour is not None and s1.game_hour is not None:
+                d_hr = s1.game_hour - s0.game_hour
+                if d_hr > 12.0:
+                    d_hr -= 24.0
+                elif d_hr < -12.0:
+                    d_hr += 24.0
+                hr_i = (s0.game_hour + d_hr * alpha) % 24.0
+            else:
+                hr_i = near.game_hour
+            return replace(
+                near,
+                pos=pos_i,
+                rot=(pitch_i, yaw_i),
+                hp=_interp_opt_float(s0.hp, s1.hp, alpha),
+                mp=_interp_opt_float(s0.mp, s1.mp, alpha),
+                fatigue=_interp_opt_float(s0.fatigue, s1.fatigue, alpha),
+                game_hour=hr_i,
+            )
+    best_idx: int | None = None
+    best_dt = max_time_gap + 1.0
+    for idx in (pos - 1, pos):
+        if 0 <= idx < len(times):
+            d = abs(times[idx] - target_t)
+            if d < best_dt:
+                best_dt = d
+                best_idx = idx
+    if best_idx is not None and best_dt <= max_time_gap:
+        return track[best_idx][1]
+    return None
+
+
 def compare_state_tracks(
     ref_samples: list[StateSample],
     cand_samples: list[StateSample],
@@ -919,8 +1064,11 @@ def compare_state_tracks(
     angle_eps: float = 0.02,
     max_frame_gap: int = 15,
     align_unpaused: bool = False,
+    ref_fps: float = 60.0,
+    cand_fps: float = 60.0,
+    align_time: bool = False,
 ) -> dict[str, Any]:
-    """Compare two StateSample tracks aligned by world_frame (falling back to frame)."""
+    """Compare two StateSample tracks aligned by world_frame, frame, or normalized active seconds."""
     if not ref_samples or not cand_samples:
         return {
             "comparable": False,
@@ -935,65 +1083,109 @@ def compare_state_tracks(
     use_world = any(s.world_frame is not None for s in ref_samples) and any(
         s.world_frame is not None for s in cand_samples
     )
+    use_time_align = bool(
+        align_time
+        or abs(float(ref_fps) - float(cand_fps)) > 1e-6
+        or any("active_t_sec" in s.extra for s in ref_samples)
+        or any("active_t_sec" in s.extra for s in cand_samples)
+    )
     key_fn = (lambda s: s.world_frame) if use_world else (lambda s: s.frame)
 
-    if align_unpaused and use_world:
-        _ws, unpaused_at = build_unpaused_frame_lookup(ref_samples)
-        ref_map = {
-            (
-                int(s.extra["active_world_frame"])
-                if "active_world_frame" in s.extra
-                else unpaused_at(s.frame)
-            ): s
-            for s in ref_samples
-            if s.world_frame is not None and s.mode == 1
-        }
-        has_cand_pause_meta = any(
-            "active_world_frame" in s.extra or (s.world_frame is not None and s.mode != 1)
-            for s in cand_samples
+    cell_anchor_offsets: list[int] = []
+    paired: list[tuple[int, int, StateSample, StateSample]] = []
+    cand_track: list[tuple[float, StateSample]] = []
+    cand_times: list[float] = []
+    ref_time_by_key: dict[int, float] = {}
+
+    if use_time_align:
+        ref_track = _build_time_track(
+            ref_samples, fps=ref_fps, align_unpaused=align_unpaused, use_world=use_world
         )
-        if has_cand_pause_meta:
-            _cws, cand_unpaused_at = build_unpaused_frame_lookup(cand_samples)
-            cand_map = {
+        cand_track = _build_time_track(
+            cand_samples, fps=cand_fps, align_unpaused=align_unpaused, use_world=use_world
+        )
+        cand_times = [t for t, _ in cand_track]
+        min_fps = max(1.0, min(float(ref_fps), float(cand_fps)))
+        max_time_gap = max(0.0, float(max_frame_gap)) / min_fps
+        ref_map = {}
+        for t_ref, s_ref in ref_track:
+            rk = int(round(t_ref * 60.0))
+            ref_map[rk] = s_ref
+            ref_time_by_key[rk] = t_ref
+        cand_map = {}
+        if cand_track:
+            max_cand_k = int(math.ceil(cand_times[-1] * 60.0))
+            sample_keys = set(ref_map.keys()) | set(range(0, max_cand_k + 1))
+            for k in sorted(sample_keys):
+                t_q = ref_time_by_key.get(k, k / 60.0)
+                cs = _sample_track_at_time(
+                    cand_track, cand_times, t_q, max_time_gap=max(max_time_gap, 1.0 / 60.0)
+                )
+                if cs is not None:
+                    cand_map[k] = cs
+        if align_unpaused and use_world:
+            cand_map, cell_anchor_offsets = _anchor_cell_segments(ref_map, cand_map, max_frame_gap)
+        ref_keys = sorted(ref_map)
+        cand_keys = sorted(cand_map)
+        for rk in ref_keys:
+            if rk in cand_map:
+                paired.append((rk, rk, ref_map[rk], cand_map[rk]))
+    else:
+        if align_unpaused and use_world:
+            _ws, unpaused_at = build_unpaused_frame_lookup(ref_samples)
+            ref_map = {
                 (
                     int(s.extra["active_world_frame"])
                     if "active_world_frame" in s.extra
-                    else cand_unpaused_at(s.frame)
+                    else unpaused_at(s.frame)
                 ): s
-                for s in cand_samples
+                for s in ref_samples
                 if s.world_frame is not None and s.mode == 1
             }
+            has_cand_pause_meta = any(
+                "active_world_frame" in s.extra or (s.world_frame is not None and s.mode != 1)
+                for s in cand_samples
+            )
+            if has_cand_pause_meta:
+                _cws, cand_unpaused_at = build_unpaused_frame_lookup(cand_samples)
+                cand_map = {
+                    (
+                        int(s.extra["active_world_frame"])
+                        if "active_world_frame" in s.extra
+                        else cand_unpaused_at(s.frame)
+                    ): s
+                    for s in cand_samples
+                    if s.world_frame is not None and s.mode == 1
+                }
+            else:
+                cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
         else:
+            ref_map = {int(k): s for s in ref_samples if (k := key_fn(s)) is not None}
             cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
-    else:
-        ref_map = {int(k): s for s in ref_samples if (k := key_fn(s)) is not None}
-        cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
-    cell_anchor_offsets: list[int] = []
-    if align_unpaused and use_world:
-        cand_map, cell_anchor_offsets = _anchor_cell_segments(ref_map, cand_map, max_frame_gap)
-    ref_keys = sorted(ref_map)
-    cand_keys = sorted(cand_map)
+        if align_unpaused and use_world:
+            cand_map, cell_anchor_offsets = _anchor_cell_segments(ref_map, cand_map, max_frame_gap)
+        ref_keys = sorted(ref_map)
+        cand_keys = sorted(cand_map)
 
-    paired: list[tuple[int, int, StateSample, StateSample]] = []
-    if ref_keys and cand_keys:
-        for ck in cand_keys:
-            if ck in ref_map:
-                paired.append((ck, ck, ref_map[ck], cand_map[ck]))
-                continue
-            if max_frame_gap <= 0:
-                continue
-            pos = bisect_left(ref_keys, ck)
-            best_rk: int | None = None
-            best_gap = max_frame_gap + 1
-            for idx in (pos - 1, pos):
-                if 0 <= idx < len(ref_keys):
-                    rk = ref_keys[idx]
-                    gap = abs(rk - ck)
-                    if gap < best_gap:
-                        best_gap = gap
-                        best_rk = rk
-            if best_rk is not None and best_gap <= max_frame_gap:
-                paired.append((best_rk, ck, ref_map[best_rk], cand_map[ck]))
+        if ref_keys and cand_keys:
+            for ck in cand_keys:
+                if ck in ref_map:
+                    paired.append((ck, ck, ref_map[ck], cand_map[ck]))
+                    continue
+                if max_frame_gap <= 0:
+                    continue
+                pos = bisect_left(ref_keys, ck)
+                best_rk: int | None = None
+                best_gap = max_frame_gap + 1
+                for idx in (pos - 1, pos):
+                    if 0 <= idx < len(ref_keys):
+                        rk = ref_keys[idx]
+                        gap = abs(rk - ck)
+                        if gap < best_gap:
+                            best_gap = gap
+                            best_rk = rk
+                if best_rk is not None and best_gap <= max_frame_gap:
+                    paired.append((best_rk, ck, ref_map[best_rk], cand_map[ck]))
 
     ref_world_entry = next((s.frame for s in ref_samples if s.world_frame == 0), None)
     cand_world_entry = next((s.frame for s in cand_samples if s.world_frame == 0), None)
@@ -1077,8 +1269,25 @@ def compare_state_tracks(
         # (H-31 jitter), a step change (scripted 45.8 deg mouse turn, teleport) would otherwise
         # score its full size on one sample. Take the closest sample within CELL_EDGE_KEYS on
         # each side and keep the larger of the two; a lasting divergence still counts in full.
-        r_near = _near_samples(ref_map, ref_keys, rk)
-        c_near = _near_samples(cand_map, cand_keys, ck)
+        edge_span = (
+            8
+            if (
+                use_time_align
+                and raw_dist > 100.0
+                and (_has_teleport_near(ref_map, ref_keys, rk) or _has_teleport_near(cand_map, cand_keys, ck))
+            )
+            else CELL_EDGE_KEYS
+        )
+        r_near = _near_samples(ref_map, ref_keys, rk, span=edge_span)
+        c_near = _near_samples(cand_map, cand_keys, ck, span=edge_span)
+        if use_time_align and cand_track:
+            t_center = ref_time_by_key.get(rk, ck / 60.0)
+            t_win = edge_span / 60.0 + 1e-6
+            lo_t = bisect_left(cand_times, t_center - t_win)
+            for idx_t in range(lo_t, len(cand_times)):
+                if cand_times[idx_t] > t_center + t_win:
+                    break
+                c_near.append(cand_track[idx_t][1])
         dist = max(
             min(_pos_dist(rr, c) for rr in r_near), min(_pos_dist(r, cc) for cc in c_near)
         )
@@ -1180,14 +1389,26 @@ def compare_state_tracks(
 
     cand_sources = {str(s.extra.get("source")) for s in cand_samples if s.extra.get("source")}
     aligned_by = (
-        "unpaused_world_frame"
-        if (align_unpaused and use_world)
-        else ("world_frame" if use_world else "frame")
+        "time_sec"
+        if use_time_align
+        else (
+            "unpaused_world_frame"
+            if (align_unpaused and use_world)
+            else ("world_frame" if use_world else "frame")
+        )
+    )
+    end_pos_drift = float(all_rows[-1]["pos_drift"]) if all_rows else None
+    rms_pos_drift = (
+        math.sqrt(sum(float(r["pos_drift"]) ** 2 for r in all_rows) / len(all_rows))
+        if all_rows
+        else None
     )
     metrics: dict[str, Any] = {
         "cell_mismatches": cell_mismatches,
         "mode_mismatches": mode_mismatches,
         "start_pos_drift": round(start_pos_drift, 4) if start_pos_drift is not None else None,
+        "end_pos_drift": round(end_pos_drift, 4) if end_pos_drift is not None else None,
+        "rms_pos_drift": round(rms_pos_drift, 4) if rms_pos_drift is not None else None,
         "max_pos_drift": round(max_pos_drift, 4),
         "max_yaw_drift": round(max_yaw_drift, 5),
         "max_pitch_drift": round(max_pitch_drift, 5),
@@ -1242,6 +1463,9 @@ def compare_run_state(
     save_frames: dict[str, int] | None = None,
     align_shim: bool = False,
     loading_fade_frames: int = 0,
+    ref_fps: float = 60.0,
+    cand_fps: float = 60.0,
+    align_time: bool = False,
 ) -> dict[str, Any]:
     """Compare a Retail run against a Viblivion run using best available candidate telemetry.
 
@@ -1309,6 +1533,9 @@ def compare_run_state(
         angle_eps=angle_eps,
         max_frame_gap=max_frame_gap,
         align_unpaused=align_unpaused,
+        ref_fps=ref_fps,
+        cand_fps=cand_fps,
+        align_time=align_time,
     )
     if selected_source is not None:
         res["cand_source"] = selected_source
@@ -1317,3 +1544,159 @@ def compare_run_state(
     if used_shim_align and res.get("comparable") and res.get("aligned_by") == "world_frame":
         res["aligned_by"] = "shim_world_frame"
     return res
+
+
+def _summarize_fps_frames_csv(csv_path: Path | None) -> dict[str, Any]:
+    if csv_path is None or not csv_path.is_file():
+        return {"present": False, "total_frames": 0, "in_world_frames": 0}
+    total = 0
+    in_world = 0
+    first_world_t_ms: float | None = None
+    last_world_t_ms: float | None = None
+    try:
+        with csv_path.open(encoding="utf-8", errors="replace") as fh:
+            for row in csv.DictReader(fh):
+                total += 1
+                in_w = row.get("in_world", "0")
+                t_raw = row.get("t_ms")
+                if in_w not in ("0", "", None):
+                    in_world += 1
+                    if t_raw is not None:
+                        t_ms = float(t_raw)
+                        if first_world_t_ms is None:
+                            first_world_t_ms = t_ms
+                        last_world_t_ms = t_ms
+    except (OSError, ValueError):
+        return {"present": False, "total_frames": total, "in_world_frames": in_world}
+    world_span_s = (
+        round((last_world_t_ms - first_world_t_ms) / 1000.0, 4)
+        if (first_world_t_ms is not None and last_world_t_ms is not None)
+        else None
+    )
+    return {
+        "present": True,
+        "total_frames": total,
+        "in_world_frames": in_world,
+        "world_span_s": world_span_s,
+    }
+
+
+def _travel_distance(samples: list[StateSample]) -> float:
+    active = [s for s in samples if s.world_frame is not None and s.mode == 1]
+    if len(active) < 2:
+        return 0.0
+    total = 0.0
+    prev = active[0]
+    for cur in active[1:]:
+        step = _pos_dist(prev, cur)
+        # Exclude discrete teleports (> 100 u in a single frame) from continuous locomotion distance.
+        if step <= 100.0 and _cells_compatible(prev.cell_id, cur.cell_id) is not False:
+            total += step
+        prev = cur
+    return round(total, 4)
+
+
+def compare_multi_fps_trajectories(
+    ref_dir: Path,
+    cand_dirs: dict[str, tuple[Path, float]],
+    *,
+    ref_fps: float = 60.0,
+    ref_is_retail: bool = False,
+    pos_eps: float = 2.0,
+    rel_travel_eps: float = 0.01,
+    hp_eps: float = 1.0,
+) -> dict[str, Any]:
+    """Compare a 60 Hz reference run directory against multiple high-FPS / VRR run directories.
+
+    Checks ``shim_state.jsonl`` (or ``state.log`` / ``Harness.log`` fallback), ``Harness.log``
+    ``LogPlayerStats`` / console lines, and ``FPSFrames.csv`` frame counts across framerates.
+    """
+    from vibqa.compare.subsystem_diff import compare_console_assertions, parse_harness_audio_and_stats
+
+    if ref_is_retail and (ref_dir / "state.log").is_file():
+        ref_samples = parse_retail_state_log(ref_dir / "state.log")
+    elif (ref_dir / "shim_state.jsonl").is_file():
+        ref_samples = parse_shim_state_jsonl(ref_dir / "shim_state.jsonl")
+    else:
+        ref_samples = parse_viblivion_harness_log(
+            ref_dir / "Harness.log",
+            fps_frames_path=(ref_dir / "FPSFrames.csv") if (ref_dir / "FPSFrames.csv").is_file() else None,
+        )
+
+    travel_u = _travel_distance(ref_samples)
+    eff_pos_gate = max(float(pos_eps), travel_u * float(rel_travel_eps))
+    ref_harness = parse_harness_audio_and_stats(ref_dir / "Harness.log")
+    ref_fps_csv = _summarize_fps_frames_csv(ref_dir / "FPSFrames.csv")
+
+    per_rate: dict[str, Any] = {}
+    all_passed = True
+    for label, (c_dir, c_fps) in cand_dirs.items():
+        if (c_dir / "shim_state.jsonl").is_file():
+            c_samples = parse_shim_state_jsonl(c_dir / "shim_state.jsonl")
+        else:
+            c_samples = parse_viblivion_harness_log(
+                c_dir / "Harness.log",
+                fps_frames_path=(c_dir / "FPSFrames.csv") if (c_dir / "FPSFrames.csv").is_file() else None,
+                frame_sec=1.0 / max(1.0, float(c_fps)),
+            )
+        track_cmp = compare_state_tracks(
+            ref_samples,
+            c_samples,
+            pos_eps=eff_pos_gate,
+            align_unpaused=True,
+            ref_fps=ref_fps,
+            cand_fps=c_fps,
+            align_time=True,
+        )
+        c_harness = parse_harness_audio_and_stats(c_dir / "Harness.log")
+        ref_con = ref_harness.get("console_lines", [])
+        cand_con = c_harness.get("console_lines", [])
+        con_cmp = (
+            compare_console_assertions(ref_con, cand_con)
+            if (ref_con or cand_con)
+            else {"match": True}
+        )
+        c_fps_csv = _summarize_fps_frames_csv(c_dir / "FPSFrames.csv")
+        m = track_cmp.get("metrics") or {}
+        max_pos = float(m.get("max_pos_drift") or 0.0)
+        end_pos = float(m.get("end_pos_drift") or 0.0)
+        rms_pos = float(m.get("rms_pos_drift") or 0.0)
+        max_hp = float(m.get("max_hp_drift") or 0.0)
+        cell_mm = int(m.get("cell_mismatches") or 0)
+        pos_ok = max_pos <= eff_pos_gate or (
+            end_pos <= eff_pos_gate and rms_pos <= max(eff_pos_gate, 5.0)
+        )
+        passed = (
+            bool(track_cmp.get("comparable"))
+            and cell_mm == 0
+            and pos_ok
+            and max_hp <= hp_eps
+        )
+        if not passed:
+            all_passed = False
+        per_rate[label] = {
+            "cand_fps": c_fps,
+            "passed": passed,
+            "pos_gate_u": round(eff_pos_gate, 4),
+            "max_pos_drift": round(max_pos, 4),
+            "end_pos_drift": round(end_pos, 4),
+            "rms_pos_drift": m.get("rms_pos_drift"),
+            "max_yaw_drift_deg": round(math.degrees(float(m.get("max_yaw_drift") or 0.0)), 3),
+            "max_hp_drift": round(max_hp, 4) if m.get("max_hp_drift") is not None else None,
+            "cell_mismatches": cell_mm,
+            "shared_samples": track_cmp.get("shared_samples", 0),
+            "aligned_by": track_cmp.get("aligned_by"),
+            "console_match": bool(con_cmp.get("match", True)),
+            "fps_frames": c_fps_csv,
+            "player_stats": c_harness.get("player_stats"),
+        }
+
+    return {
+        "ref_fps": ref_fps,
+        "ref_travel_distance_u": travel_u,
+        "effective_pos_gate_u": round(eff_pos_gate, 4),
+        "ref_fps_frames": ref_fps_csv,
+        "ref_player_stats": ref_harness.get("player_stats"),
+        "all_passed": all_passed,
+        "rates": per_rate,
+    }

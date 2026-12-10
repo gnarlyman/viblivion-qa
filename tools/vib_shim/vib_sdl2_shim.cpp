@@ -249,6 +249,13 @@ static bool   g_enabled = false;
 static bool   g_bootAnchor = false;
 static DWORD  g_mainTid = 0;
 static LONG64 g_virtualFps = 60;
+static const int kMaxJitterRates = 64;
+static LONG64 g_jitterRates[kMaxJitterRates] = {};
+static LONG64 g_jitterStepUs[kMaxJitterRates] = {};
+static LONG64 g_jitterPrefixUs[kMaxJitterRates + 1] = {};
+static int    g_jitterCount = 0;
+static LONG64 g_jitterCycleUs = 0;
+static LONG64 g_jitterAnchorUs = 0;
 static LONGLONG g_realQpf = 10000000LL;
 static LONGLONG g_baseQpc = 100LL * 10000000LL;
 static ULONGLONG g_baseTick = 100000ULL;
@@ -693,7 +700,31 @@ static void LoadInputScript() {
 }
 
 // ---- Virtual FPS clock helpers ----
+static LONG64 JitterCumUs(LONG64 n) {
+    if (g_jitterCount <= 0 || n <= 0)
+        return 0;
+    LONG64 cycles = n / g_jitterCount;
+    int rem = (int)(n % g_jitterCount);
+    return cycles * g_jitterCycleUs + g_jitterPrefixUs[rem];
+}
+
+static LONG64 VirtualUsForFrame(LONG64 frame) {
+    if (frame <= 0)
+        return 0;
+    if (g_jitterCount > 0) {
+        if (g_worldAnchored && frame > g_worldAnchorFrame)
+            return g_jitterAnchorUs + JitterCumUs(frame - g_worldAnchorFrame);
+        return JitterCumUs(frame);
+    }
+    LONGLONG fps = g_virtualFps > 0 ? g_virtualFps : 60;
+    return (frame / fps) * 1000000LL + ((frame % fps) * 1000000LL) / fps;
+}
+
 static LONGLONG VirtualQpcForFrame(LONG64 frame) {
+    if (g_jitterCount > 0) {
+        LONG64 us = VirtualUsForFrame(frame);
+        return g_baseQpc + (us / 1000000LL) * g_realQpf + ((us % 1000000LL) * g_realQpf) / 1000000LL;
+    }
     // Exact N Hz without 64-bit overflow: (frame / fps) * freq + ((frame % fps) * freq) / fps
     LONGLONG fps  = g_virtualFps > 0 ? g_virtualFps : 60;
     LONGLONG secs = frame / fps;
@@ -702,6 +733,8 @@ static LONGLONG VirtualQpcForFrame(LONG64 frame) {
 }
 
 static ULONGLONG VirtualTickForFrame(LONG64 frame) {
+    if (g_jitterCount > 0)
+        return g_baseTick + (ULONGLONG)(VirtualUsForFrame(frame) / 1000LL);
     LONGLONG fps = g_virtualFps > 0 ? g_virtualFps : 60;
     return g_baseTick + (ULONGLONG)((frame * 1000LL) / fps);
 }
@@ -1417,6 +1450,17 @@ static ULONGLONG WINAPI HkGetTickCount64(void) {
 // matches Retail regardless of actual boot->world frame count.
 // Gives srand((UInt32)time(0)) in GlobalFunc.cpp a deterministic epoch matching Retail.
 static ULONGLONG VirtualFileTimeForFrame(LONG64 frame) {
+    if (g_jitterCount > 0) {
+        if (g_fileTimeWorldFrame >= 0 && g_worldAnchored && g_worldAnchorFrame >= 0) {
+            ULONGLONG baseWorldUs = 100000000ULL + ((ULONGLONG)g_fileTimeWorldFrame * 1000000ULL) / 60ULL;
+            ULONGLONG deltaUs = (frame > g_worldAnchorFrame) ? (ULONGLONG)JitterCumUs(frame - g_worldAnchorFrame) : 0ULL;
+            return 127900000000000000ULL + (baseWorldUs + deltaUs) * 10ULL;
+        }
+        ULONGLONG offFrames = (ULONGLONG)(g_fileTimeFrameOffset > 0 ? g_fileTimeFrameOffset : 0);
+        ULONGLONG preUs = 100000000ULL + (offFrames * 1000000ULL) / 60ULL
+                        + (ULONGLONG)JitterCumUs(frame > 0 ? frame : 0);
+        return 127900000000000000ULL + preUs * 10ULL;
+    }
     LONG64 eff = 0;
     if (g_fileTimeWorldFrame >= 0 && g_worldAnchored && g_worldAnchorFrame >= 0) {
         eff = g_fileTimeWorldFrame + (frame - g_worldAnchorFrame);
@@ -1717,9 +1761,17 @@ static void StepVirtualAudio() {
             s->state = SHIM_AL_STOPPED;
             continue;
         }
-        uint64_t num = (uint64_t)b->freq + s->sampleRem;
-        uint64_t samples = num / fps;
-        s->sampleRem = num % fps;
+        uint64_t samples = 0;
+        if (g_jitterCount > 0) {
+            uint64_t stepUs = (uint64_t)(VirtualUsForFrame(g_frame + 1) - VirtualUsForFrame(g_frame));
+            uint64_t num = (uint64_t)b->freq * stepUs + s->sampleRem;
+            samples = num / 1000000ULL;
+            s->sampleRem = num % 1000000ULL;
+        } else {
+            uint64_t num = (uint64_t)b->freq + s->sampleRem;
+            samples = num / fps;
+            s->sampleRem = num % fps;
+        }
         uint32_t bytesLeft = (uint32_t)(samples * b->blockAlign);
         while (bytesLeft > 0) {
             uint32_t chunk = bytesLeft > sizeof(scratch) ? (uint32_t)sizeof(scratch) : bytesLeft;
@@ -1742,6 +1794,7 @@ static void CheckWorldAnchor() {
     if (!g_enabled || g_worldAnchored)
         return;
     if (g_bootAnchor) {
+        g_jitterAnchorUs = JitterCumUs(g_frame);
         g_worldAnchored = true;
         g_worldAnchorFrame = g_frame;
         ShimLog("anchor: boot mode anchored at frame=%lld", (long long)g_worldAnchorFrame);
@@ -1766,6 +1819,7 @@ static void CheckWorldAnchor() {
         if (ReadFile(h, buf, sz, &rd, nullptr)) {
             buf[rd] = '\0';
             if (strstr(buf, " in world\n") || strstr(buf, " in world\r")) {
+                g_jitterAnchorUs = JitterCumUs(g_frame);
                 g_worldAnchored = true;
                 g_worldAnchorFrame = g_frame;
                 ShimLog("anchor: detected 'in world' in Harness.log at frame=%lld", (long long)g_worldAnchorFrame);
@@ -2329,6 +2383,11 @@ static void EmitStateTelemetry() {
     }
     if (s.hasGameHour && n < (int)sizeof(line) - 32) {
         int m = _snprintf_s(line + n, sizeof(line) - (size_t)n, _TRUNCATE, ",\"game_hour\":%.6f", (double)s.gameHour);
+        if (m > 0) n += m;
+    }
+    if (g_jitterCount > 0 && n < (int)sizeof(line) - 32) {
+        LONG64 dtUs = (curFrame > 0) ? (VirtualUsForFrame(curFrame) - VirtualUsForFrame(curFrame - 1)) : 0;
+        int m = _snprintf_s(line + n, sizeof(line) - (size_t)n, _TRUNCATE, ",\"dt_us\":%lld", (long long)dtUs);
         if (m > 0) n += m;
     }
     if (n >= (int)sizeof(line) - 3)
@@ -4272,6 +4331,38 @@ static void InitShim() {
         }
     }
 
+    char jitBuf[256] = {};
+    if (GetEnvironmentVariableA("VIBQA_SHIM_JITTER", jitBuf, sizeof(jitBuf)) > 0 && jitBuf[0] &&
+        strcmp(jitBuf, "0") != 0 && _stricmp(jitBuf, "off") != 0 && _stricmp(jitBuf, "false") != 0) {
+        const char* spec = (strcmp(jitBuf, "1") == 0 || _stricmp(jitBuf, "default") == 0)
+            ? "60,144,240,90,120,200,75,165"
+            : jitBuf;
+        const char* p = spec;
+        g_jitterCount = 0;
+        g_jitterPrefixUs[0] = 0;
+        while (*p && g_jitterCount < kMaxJitterRates) {
+            while (*p == ',' || *p == ' ' || *p == '\t') ++p;
+            if (!*p) break;
+            char* e = nullptr;
+            LONG64 r = _strtoi64(p, &e, 10);
+            if (e == p) break;
+            if (r >= 1 && r <= 1000) {
+                int idx = g_jitterCount++;
+                g_jitterRates[idx] = r;
+                g_jitterStepUs[idx] = (1000000LL + r / 2) / r;
+                g_jitterPrefixUs[idx + 1] = g_jitterPrefixUs[idx] + g_jitterStepUs[idx];
+            }
+            p = e;
+        }
+        g_jitterCycleUs = g_jitterPrefixUs[g_jitterCount];
+        if (g_jitterCount > 0 && g_jitterCycleUs > 0) {
+            ShimLog("jitter: enabled=1 count=%d cycle_us=%lld spec='%s'",
+                    g_jitterCount, (long long)g_jitterCycleUs, spec);
+        } else {
+            g_jitterCount = 0;
+        }
+    }
+
     LARGE_INTEGER freq = {};
     QueryPerformanceFrequency(&freq);
     g_realQpf = freq.QuadPart > 0 ? freq.QuadPart : 10000000LL;
@@ -4350,7 +4441,8 @@ static void InitShim() {
     }
 
     char rcBuf[16] = {};
-    if (GetEnvironmentVariableA("VIBQA_RETAIL_CLOCK", rcBuf, sizeof(rcBuf)) > 0 && strcmp(rcBuf, "1") == 0) {
+    if (g_jitterCount == 0 && g_virtualFps == 60 &&
+        GetEnvironmentVariableA("VIBQA_RETAIL_CLOCK", rcBuf, sizeof(rcBuf)) > 0 && strcmp(rcBuf, "1") == 0) {
         char phBuf[32] = {};
         if (GetEnvironmentVariableA("VIBQA_RETAIL_CLOCK_PHASE", phBuf, sizeof(phBuf)) > 0)
             g_rcPhase = _strtoi64(phBuf, nullptr, 10);
