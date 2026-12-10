@@ -325,6 +325,56 @@
       "source_sha256": "626c8370c6e0c6af6347979754e8432969f0193538719c85362d5b2f9378c7d4"
     },
     {
+      "name": "s_chameleon_refraction_depth",
+      "subsystem": "Rendering & Shaders",
+      "intent": "Chameleon and refraction depth-occlusion test in Weye: starts in 3rd person with fists already drawn; freezes AI (tai) and spawns two pinned Spider Daedras in front of the player -- an opaque foreground occluder (ff0008fd at X=4, Y=-10, Z=-79) and a background target (ff0008fe at X=-26, Y=55, Z=-79, half behind the opaque foreground creature and half in front of the candlelit brick wall and tapestry) -- captures an opaque reference shot, then applies 0.8 refraction to the background Spider Daedra and equips the Grand Ring of Shadows (00091ab2, 30% Chameleon) on the player. Captures 3rd-person player Chameleon shimmer + foreground-occluded refractive creature, switches to 1st person (R, keeping raised Chameleon fists up) to test 1st-person fist refraction + foreground depth occlusion, and shifts the camera (X=-18) across a second overlap angle, ending cleanly in mode=1.",
+      "status": "confirmed",
+      "exit_frame": 2614,
+      "shot_frames": [
+        780,
+        1992,
+        2325,
+        2392,
+        2564
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "Regression test for Vulkan depth StretchRect (single-sample copy, MSAA sample-0 resolve, and scaled-scene shared depth preservation) on 1st-person raised fists, 3rd-person Chameleon, and foreground depth occlusion.",
+      "source": "viblivion-qa",
+      "recommended_ini_overrides": [
+        "Display:iMultiSample=4",
+        "BlurShaderHDR:bDoHighDynamicRange=0",
+        "BlurShader:bUseBlurShader=1"
+      ],
+      "matrix_variants": [
+        {
+          "label": "640x480_msaa4_bloom",
+          "ini_overrides": [
+            "Display:iMultiSample=4",
+            "BlurShaderHDR:bDoHighDynamicRange=0",
+            "BlurShader:bUseBlurShader=1"
+          ]
+        },
+        {
+          "label": "640x480_msaa0_hdr",
+          "ini_overrides": [
+            "Display:iMultiSample=0",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        },
+        {
+          "label": "1280x720_msaa4_scale75_viblivion",
+          "ini_overrides": [
+            "Display:iSize W=1280",
+            "Display:iSize H=720",
+            "Display:iMultiSample=4",
+            "Display:iSceneScale=75",
+            "BlurShaderHDR:bDoHighDynamicRange=1"
+          ]
+        }
+      ],
+      "source_sha256": "2bbe90dfeffdc8e7ddac1a0c6907f7a87000c77fa9530d06d25d91f904a0d0bd"
+    },
+    {
       "name": "s_city_chorrol",
       "subsystem": "World & Cells",
       "intent": "City street: coc into a Chorrol street (many buildings, NPCs), walk forward, turn, walk again.",
