@@ -5,7 +5,7 @@
 | **ID** | `G-35` |
 | **Domain** | Game Issue |
 | **Category / Title** | Havok 64-bit / Vanilla Byte-Match — Still Swimmer Sinks `7.15` Units in Still Water (`bhkCharacterController::Move`), Introduced by PR #47 |
-| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92)) — cured by G-54 `tol` fix (measured, build 76); awaiting PR #92 merge** |
+| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92)) & FOLDED INTO [`gnarlyman/viblivion#3`](https://github.com/gnarlyman/viblivion/pull/3)** (`preview/pr-high-fps-character-controller` @ `100b06d` vs `main`, verified `build_id=108` `V#7700`/`V#7701`; cured by G-54 `tol` fix) |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log

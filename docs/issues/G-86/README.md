@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-86` (Static Audit `A-2`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Projectile Character Controller (Tier A) |
-| **Status** | **PREVIEW PR1 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, stacked on PR #92 `4b58ef2`)** |
+| **Status** | **OPEN PR (`gnarlyman/viblivion#3`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, targeted at `main` with PR #92 `4b58ef2` folded in)** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_arrow_long_drop`: Retail `R#7521`, PR92 Base `#107` `V#7529` vs PR1 `#108` `V#7538` -> `941 px` arrow shaft restoration onto chest strap; `s_phys_ballistic_arrow_drop_push_cam` `#107` `V#7577` -> `#108` `V#7581` `105,198 -> 49,123 px` vs Retail `R#7185`) |
 | **Source Location** | `src/BSHavok/bhkCharacterController.cpp:2854-2874`, `src/BSHavok/bhkCharacterStateProjectile.cpp:78-87` |
 | **Guarding Scenarios** | `s_phys_arrow_long_drop`, `s_phys_ballistic_arrow_drop_push_cam`, `s_bow_staves`, `s_phys_water_plunge_bob_arrow` |

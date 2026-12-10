@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-89` (Static Audit `A-5`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Stillness Gate (Tier A) |
-| **Status** | **PREVIEW PR1 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, stacked on PR #92 `4b58ef2`)** |
+| **Status** | **OPEN PR (`gnarlyman/viblivion#3`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, targeted at `main` with PR #92 `4b58ef2` folded in)** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_slow_creep_stillness`: PR92 Base `#107` `V#7543` stalls at `dX = -4.99 u` over 18.4 s (`156,389 px` vs Retail `R#7522`) -> PR1 `#108` `V#7547` restores `-33.98 u` matching 60 Hz `V#7544` `-33.33 u` & Retail) |
 | **Source Location** | `src/BSHavok/bhkCharacterController.cpp:2713-2722` |
 | **Guarding Scenarios** | `s_phys_slow_creep_stillness`, `s_walk`, `s_g54_warehouse_moveto_probe`, `s_unlocked_fps_240hz_simulation_parity` |

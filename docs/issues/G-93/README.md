@@ -1,6 +1,6 @@
 # G-93: High-FPS Physics (`bhkCharacterController` / `OnGround`, Audit A-9) — Midair Landing Hover-Ooze & Slope Speed Drift
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `f9696bb`) — Ready for PR**
+- **Status:** **OPEN PR (`gnarlyman/viblivion#3`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, targeted at `main` with PR #92 `4b58ef2` folded in)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-93` (Static Audit `A-9`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Landing & OnGround Slope Integration (Tier A) |
-| **Status** | **PREVIEW PR1 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, stacked on PR #92 `4b58ef2`)** |
+| **Status** | **OPEN PR (`gnarlyman/viblivion#3`, branch `preview/pr-high-fps-character-controller` @ `100b06d`, targeted at `main` with PR #92 `4b58ef2` folded in)** |
 | **Evidence Level** | **Direct Before -> After Runtime Quantitative & Visual Proof** (`s_phys_hover_ooze_landing`, `s_phys_slope_uphill_drift`, `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope` across 60–240 Hz + VRR) |
 | **Source Location** | `src/BSHavok/bhkCharacterController.h:633-634`, `src/BSHavok/bhkCharacterController.cpp:837-840, 1586-1589, 2945-3036`, `src/Oblivion/AI/MiddleHighProcess.cpp:3459-3461`, `src/BSHavok/bhkCharacterStateOnGround.cpp:74-98` |
 | **Guarding Scenarios** | `s_phys_hover_ooze_landing`, `s_phys_slope_uphill_drift`, `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope` |

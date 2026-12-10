@@ -1,6 +1,6 @@
 # G-94: High-FPS Gameplay (`PlayerCharacter`, Audit B-1) — 3rd-Person Turn-In-Place Animation Scale 4x Too Small
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `3abaeb8`) — Ready for PR**
+- **Status:** **OPEN PR (`gnarlyman/viblivion#5`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,8 +10,8 @@
 |---|---|
 | **ID** | `G-94` (Static Audit `B-1`) |
 | **Domain / Category** | Game Issue (`viblivion`) — Tier B Gameplay / Turn-In-Place Animation |
-| **Status** | **PREVIEW PR3 READY (`gnarlyman/viblivion`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)** |
-| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`g94_pr3_*` continuous mouse turn at 60 Hz `dx=16` vs 240 Hz `dx=4` on isolated `main #103` vs PR3 `#110` -> `6,121 px` torso/leg crop stride restoration at `25.933s`; plus `s_look_around` & `s_phys_ballistic_arrow_drop_push_cam` 6-rate parity) |
+| **Status** | **OPEN PR (`gnarlyman/viblivion#5`, branch `preview/pr-high-fps-traps-camera-turn` @ `1d5173b`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`g94_v7_*` continuous sheathed mouse turn at 60 Hz `dx=32` vs 240 Hz `dx=8` on `tmp_main_pr88` vs `tmp_main_pr88_pr5` -> 1:1 60 Hz frame parity across all 22 frames & **`5,193 px` leg-crop stride diff** at `32.967s` vs `240 Hz Before`; plus `s_look_around` & `s_phys_ballistic_arrow_drop_push_cam` 6-rate parity) |
 | **Source Location** | `src/Oblivion/AI/PlayerCharacter.cpp:5167-5170` |
 | **Guarding Scenarios** | `s_look_around`, `s_phys_ballistic_arrow_drop_push_cam` |
 
@@ -29,11 +29,11 @@ In 3rd-person view, turning in place with the mouse or right thumbstick triggers
 2. Load any save or start a New Game, press `R` to enter 3rd-person view while standing still, and rotate the camera smoothly with the mouse or right stick.
 3. **Broken behavior (before fix):** 3rd-person turn-in-place footwork animation scales 4x smaller at 240 FPS than at `iMaxFPS=60`.
 
-## Verification & Visual Evidence (`main #103` -> `PR3 #110`, plus `b96 -> b102` Matrix)
+## Verification & Visual Evidence (`main #103` -> `PR #5 #110`, plus `b96 -> b102` Matrix)
 
-- Isolated 3rd-person continuous `960 px/s` horizontal mouse sweep (`g94_pr3_*` at `25.933s`, identical ground shadow across all three captures): `60 Hz` (`dx=16 px/frame`, `#103`) drives a wide turning footwork stride, `main 240 Hz` (`dx=4 px/frame`, `#103` BEFORE) keeps the character's legs narrowly planted, and `PR3 240 Hz` (`#110` AFTER) restores the wide turning footwork stride (**`6,121 px`** character-crop diff `>15` vs `#103` `240 Hz`).
-- `s_look_around` (`V#7569`/`V#7570` on PR3 `#110` and 6-rate `b102` matrix) passes cleanly across `60/90/120/144/240 Hz` + `VRR` with zero regressions across the 73-scenario 60 Hz sweep.
+- Isolated 3rd-person continuous `1920 px/s` sheathed mouse turn (`g94_v7_*`, `tm`, `SetGS fVanityModeWheelMin 215`, `Angle X 5`, `dx=32 px/frame` @ 60 Hz vs `dx=8 px/frame` @ 240 Hz): **`60 Hz` and `240 Hz After` match frame-for-frame across all 22 capture shots**, executing the exact same turning footwork stride, while **`240 Hz Before` runs 4x slower** and leaves the feet trailing behind (`5,193 px` lower-body leg/sandal crop diff vs `240 Hz Before` at `32.967s`). The updated triptych (`32.967s`) and 15-frame animated turn GIF (`1198x345`) pair the full third-person view with a sharp **`2.2x Legs & Sandals` zoom inset**. *(Shadow note: these `g94_v7_*` capture builds temporarily include open PR `#88` (`-2 ULP` `SIMPLESHADOW` depth bias) so ground shadows render cleanly without unrelated shadow Z-fighting; PR `#5` itself contains no shader edits.)*
+- `s_look_around` (`V#7569`/`V#7570` on PR #5 `#110` and 6-rate `b102` matrix) passes cleanly across `60/90/120/144/240 Hz` + `VRR` with zero regressions across the 73-scenario 60 Hz sweep.
 - See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [physics_fps_audit.md](../../reports/physics_fps_audit.md).
 
 ![Bug G-94 3rd-Person Turn-In-Place Footwork Triptych](triptych_3p_turn_in_place_240hz.png)
-![Bug G-94 3rd-Person Turn-In-Place Footwork Blink GIF](blink_3p_turn_in_place_240hz.gif)
+![Bug G-94 3rd-Person Turn-In-Place Footwork Animated Turn GIF](blink_3p_turn_in_place_240hz.gif)

@@ -7,6 +7,8 @@ E:\\ViblivionQA\\scratch_probes\\var\\custom_probes.
 
 from __future__ import annotations
 
+import json
+import math
 import sqlite3
 from pathlib import Path
 
@@ -138,6 +140,265 @@ def make_triptych_and_blink(
         optimize=False,
     )
     print(f"Wrote {out_triptych.relative_to(REPO_ROOT)} & {out_gif.name}")
+
+
+def make_g94_animated_gif(out_gif: Path, crop_g94: tuple[int, int, int, int]) -> None:
+    times = [
+        "32.547", "32.607", "32.667", "32.727", "32.787", "32.847",
+        "32.907", "32.967", "33.027", "33.087", "33.147", "33.207",
+        "33.267", "33.327", "33.387",
+    ]
+    frames: list[Image.Image] = []
+    gap = 6
+    for t in times:
+        fn = f"HarnessShot_{t}.png"
+        p60 = CUSTOM_PROBES / "g94_v7_60" / fn
+        pb = CUSTOM_PROBES / "g94_v7_240_before" / fn
+        pa = CUSTOM_PROBES / "g94_v7_240_after" / fn
+        if not (p60.exists() and pb.exists() and pa.exists()):
+            continue
+        panels = [
+            _banner_frame(
+                _load_with_inset(
+                    p60,
+                    crop_box=crop_g94,
+                    inset_pos=(14, 152),
+                    inset_scale=2.2,
+                    accent=C_60,
+                    inset_label="2.2x Legs & Sandals",
+                ),
+                f"60 Hz Baseline (t={t}s)",
+                "Full turning step cycle (clean PR #88 shadows)",
+                C_60,
+            ),
+            _banner_frame(
+                _load_with_inset(
+                    pb,
+                    crop_box=crop_g94,
+                    inset_pos=(14, 152),
+                    inset_scale=2.2,
+                    accent=C_BASE,
+                    inset_label="2.2x Legs & Sandals",
+                ),
+                f"240 Hz BEFORE Fix (t={t}s)",
+                "fPCTurnScale 4x too small -> legs lag 4x behind",
+                C_BASE,
+            ),
+            _banner_frame(
+                _load_with_inset(
+                    pa,
+                    crop_box=crop_g94,
+                    inset_pos=(14, 152),
+                    inset_scale=2.2,
+                    accent=C_FIXED,
+                    inset_label="2.2x Legs & Sandals",
+                ),
+                f"240 Hz AFTER Fix (t={t}s)",
+                "Full footwork stride restored matching 60 Hz",
+                C_FIXED,
+            ),
+        ]
+        w = sum(b.width for b in panels) + gap * 2
+        h = max(b.height for b in panels)
+        canvas = Image.new("RGB", (w, h), BG)
+        x = 0
+        for b in panels:
+            canvas.paste(b, (x, 0))
+            x += b.width + gap
+        scaled = canvas.resize((int(round(w * 0.62)), int(round(h * 0.62))), Image.Resampling.LANCZOS)
+        frames.append(scaled.quantize(colors=256, method=Image.Quantize.MEDIANCUT))
+    if not frames:
+        raise RuntimeError("No frames assembled for G-94 animated GIF")
+    out_gif.parent.mkdir(parents=True, exist_ok=True)
+    frames[0].save(
+        out_gif,
+        save_all=True,
+        append_images=frames[1:],
+        duration=110,
+        loop=0,
+        optimize=False,
+    )
+    size_kb = out_gif.stat().st_size // 1024
+    print(f"Wrote {out_gif.relative_to(REPO_ROOT)} ({len(frames)} frames, {size_kb} KB)")
+
+
+def make_g96_facegen_chart(out_png: Path) -> None:
+    bef_raw = json.loads(
+        (CUSTOM_PROBES / "g96_curve_before_b103" / "facegen_trace.json").read_text(encoding="utf-8")
+    )
+    aft_raw = json.loads(
+        (CUSTOM_PROBES / "g96_curve_after_pr4" / "facegen_trace.json").read_text(encoding="utf-8")
+    )
+
+    def extract_sweep(rows: list[dict], ptr: str) -> list[dict]:
+        sub = [r for r in rows if r["fg_ptr"] == ptr]
+        return [r for r in sub if -44.99 < r["cur_head_h"] * 180.0 / math.pi < -12.0]
+
+    bef = extract_sweep(bef_raw, "0x1fd8dc0e2d0")
+    aft = extract_sweep(aft_raw, "0x241f66ad060")
+    bef_deg = [r["cur_head_h"] * 180.0 / math.pi for r in bef]
+    aft_deg = [r["cur_head_h"] * 180.0 / math.pi for r in aft]
+    bef_t = [r["t_ms"] - bef[0]["t_ms"] for r in bef]
+    aft_t = [r["t_ms"] - aft[0]["t_ms"] for r in aft]
+    bef_step = [0.0] + [abs(bef_deg[i] - bef_deg[i - 1]) for i in range(1, len(bef_deg))]
+    aft_step = [0.0] + [abs(aft_deg[i] - aft_deg[i - 1]) for i in range(1, len(aft_deg))]
+
+    W, H = 1920, 920
+    img = Image.new("RGB", (W, H), BG)
+    draw = ImageDraw.Draw(img)
+
+    draw.text(
+        (48, 28),
+        "Bug G-96: NPC Head & Eye Tracking 64 Hz Stutter vs Smooth 240 FPS (Real Tier-0 Trace)",
+        fill=TEXT,
+        font=_font(33, bold=True),
+    )
+    draw.text(
+        (48, 74),
+        (
+            "Skingrad Guard (0002937e) tracking player strafing past at 240.0 FPS"
+            " (no shim, no PNG stalls; 34 frames = 138 ms)"
+        ),
+        fill=MUTED,
+        font=_font(20),
+    )
+
+    # Panel A (Left): Head Yaw Curve
+    p1 = (48, 126, 940, 815)
+    p2 = (980, 126, 1872, 815)
+    for box, heading in [
+        (p1, "A. NPC Head Yaw Angle (fCurrentHeadHeading) While Player Strafes Past"),
+        (p2, "B. Frame-to-Frame Head Movement Step (|Delta Yaw| per 4.17 ms Frame)"),
+    ]:
+        draw.rounded_rectangle(box, radius=14, fill=PANEL_BG, outline=GRID, width=2)
+        draw.text((box[0] + 24, box[1] + 18), heading, fill=TEXT, font=_font(22, bold=True))
+
+    # Plot A coordinates
+    ax0, ay0, ax1, ay1 = p1[0] + 92, p1[1] + 76, p1[2] - 36, p1[3] - 74
+    max_t = 145.0
+    y_min_a, y_max_a = -46.0, -10.0
+
+    def pt_a(t_val: float, deg: float) -> tuple[float, float]:
+        px = ax0 + (t_val / max_t) * (ax1 - ax0)
+        py = ay0 + ((y_max_a - deg) / (y_max_a - y_min_a)) * (ay1 - ay0)
+        return px, py
+
+    for deg_tick in (-10, -15, -20, -25, -30, -35, -40, -45):
+        _, gy = pt_a(0.0, float(deg_tick))
+        draw.line((ax0, gy, ax1, gy), fill=GRID, width=1)
+        draw.text((p1[0] + 18, gy - 10), f"{deg_tick:3d}°", fill=MUTED, font=_font(16))
+    for t_tick in (0, 25, 50, 75, 100, 125):
+        gx, _ = pt_a(float(t_tick), y_min_a)
+        draw.line((gx, ay0, gx, ay1), fill=GRID, width=1)
+        draw.text((gx - 18, ay1 + 10), f"{t_tick} ms", fill=MUTED, font=_font(16))
+    draw.text(((ax0 + ax1) // 2 - 58, ay1 + 36), "Elapsed Time (ms)", fill=MUTED, font=_font(16))
+    draw.rectangle((ax0, ay0, ax1, ay1), outline=(95, 110, 138), width=2)
+
+    pts_bef = [pt_a(t, d) for t, d in zip(bef_t, bef_deg, strict=True)]
+    pts_aft = [pt_a(t, d) for t, d in zip(aft_t, aft_deg, strict=True)]
+    draw.line(pts_aft, fill=C_FIXED, width=4)
+    draw.line(pts_bef, fill=C_BASE, width=4)
+    for px, py in pts_aft:
+        draw.ellipse((px - 4, py - 4, px + 4, py + 4), fill=C_FIXED)
+    for px, py in pts_bef:
+        draw.ellipse((px - 4, py - 4, px + 4, py + 4), fill=C_BASE)
+
+    draw.rounded_rectangle(
+        (ax0 + 18, ay1 - 92, ax0 + 496, ay1 - 14),
+        radius=8,
+        fill=BG,
+        outline=GRID,
+        width=1,
+    )
+    draw.line((ax0 + 32, ay1 - 68, ax0 + 70, ay1 - 68), fill=C_BASE, width=4)
+    draw.text(
+        (ax0 + 82, ay1 - 78),
+        "Before: 64 Hz staircase (freezes 3 frames, snaps 3.7°)",
+        fill=C_BASE,
+        font=_font(15, bold=True),
+    )
+    draw.line((ax0 + 32, ay1 - 36, ax0 + 70, ay1 - 36), fill=C_FIXED, width=4)
+    draw.text(
+        (ax0 + 82, ay1 - 46),
+        "After: Smooth every 4.17 ms (~0.96°/frame)",
+        fill=C_FIXED,
+        font=_font(15, bold=True),
+    )
+
+    # Plot B coordinates (per-frame step delta)
+    bx0, by0, bx1, by1 = p2[0] + 92, p2[1] + 76, p2[2] - 36, p2[3] - 74
+    n_steps = max(len(bef_step), len(aft_step)) - 1
+    y_max_b = 5.0
+
+    def pt_b(idx: int, step_val: float) -> tuple[float, float]:
+        px = bx0 + ((idx - 0.5) / max(1, n_steps)) * (bx1 - bx0)
+        py = by1 - (step_val / y_max_b) * (by1 - by0)
+        return px, py
+
+    for s_tick in (0.0, 1.0, 2.0, 3.0, 4.0):
+        _, gy = pt_b(1, s_tick)
+        draw.line((bx0, gy, bx1, gy), fill=GRID, width=1)
+        draw.text((p2[0] + 22, gy - 10), f"{s_tick:.1f}°", fill=MUTED, font=_font(16))
+    for i_tick in (5, 10, 15, 20, 25, 30):
+        gx, _ = pt_b(i_tick, 0.0)
+        draw.line((gx, by0, gx, by1), fill=GRID, width=1)
+        draw.text((gx - 10, by1 + 10), str(i_tick), fill=MUTED, font=_font(16))
+    draw.text(((bx0 + bx1) // 2 - 58, by1 + 36), "240 FPS Frame Index", fill=MUTED, font=_font(16))
+    draw.rectangle((bx0, by0, bx1, by1), outline=(95, 110, 138), width=2)
+
+    bar_w = max(4, int((bx1 - bx0) / max(1, n_steps) * 0.42))
+    for idx in range(1, len(bef_step)):
+        cx, top_y = pt_b(idx, bef_step[idx])
+        draw.rectangle((cx - bar_w, top_y, cx, by1), fill=C_BASE)
+    for idx in range(1, len(aft_step)):
+        cx, top_y = pt_b(idx, aft_step[idx])
+        draw.rectangle((cx, top_y, cx + bar_w, by1), fill=C_FIXED)
+
+    zero_bef = sum(1 for x in bef_step[1:] if x == 0.0)
+    zero_aft = sum(1 for x in aft_step[1:] if x == 0.0)
+    draw.rounded_rectangle((bx0 + 18, by0 + 14, bx1 - 18, by0 + 96), radius=8, fill=BG, outline=GRID, width=1)
+    n_bef = len(bef_step) - 1
+    n_aft = len(aft_step) - 1
+    draw.text(
+        (bx0 + 34, by0 + 26),
+        (
+            f"Before Fix: {zero_bef}/{n_bef} frames frozen (0.00°) ->"
+            f" snaps up to {max(bef_step):.2f}°/frame"
+        ),
+        fill=C_BASE,
+        font=_font(17, bold=True),
+    )
+    draw.text(
+        (bx0 + 34, by0 + 58),
+        (
+            f"After Fix:  {zero_aft}/{n_aft} frames frozen ->"
+            f" steady ~0.96° every 4.17 ms (max {max(aft_step):.2f}°)"
+        ),
+        fill=C_FIXED,
+        font=_font(17, bold=True),
+    )
+
+    draw.text(
+        (48, 845),
+        (
+            "GetTickCount() freezes NPC head/eye rotation for 3 of every 4 frames at 240 FPS;"
+            " appTimer.GetSeconds() restores smooth per-frame tracking."
+        ),
+        fill=TEXT,
+        font=_font(20),
+    )
+    draw.text(
+        (48, 878),
+        (
+            "Source: Win32 DebugActiveProcess on base-main-0b778b1 (est. 240.1 FPS)"
+            " vs preview/pr-high-fps-frustum-facegen (est. 240.0 FPS)."
+        ),
+        fill=MUTED,
+        font=_font(16),
+    )
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_png)
+    print(f"Wrote {out_png.relative_to(REPO_ROOT)}")
 
 
 def make_g96_chart(out_png: Path) -> None:
@@ -463,88 +724,164 @@ def main() -> None:
         ],
     )
 
-    # 6. G-94: 3rd-person turn-in-place footwork (PR3 isolated #103 vs #110)
-    crop_g94 = (250, 275, 395, 445)
+    # 6. G-94: 3rd-person turn-in-place footwork (PR #88 shadow-clean, g94_v7 + 2.2x footwork zoom)
+    crop_g94 = (275, 326, 365, 466)
+    g94_trip_panels = [
+        (
+            _load_with_inset(
+                CUSTOM_PROBES / "g94_v7_60" / "HarnessShot_32.967.png",
+                crop_box=crop_g94,
+                inset_pos=(14, 152),
+                inset_scale=2.2,
+                accent=C_60,
+                inset_label="2.2x Legs & Sandals",
+            ),
+            "Bug G-94 (3rd-Person Turn) — Viblivion 60 Hz",
+            "dx=32 px/frame -> left heel lifted mid-stride (PR #88 shadows)",
+            C_60,
+        ),
+        (
+            _load_with_inset(
+                CUSTOM_PROBES / "g94_v7_240_before" / "HarnessShot_32.967.png",
+                crop_box=crop_g94,
+                inset_pos=(14, 152),
+                inset_scale=2.2,
+                accent=C_BASE,
+                inset_label="2.2x Legs & Sandals",
+            ),
+            "Bug G-94 — 240 Hz (BEFORE PR5)",
+            "dx=8 px/frame -> fPCTurnScale 4x slow, stride lags behind (5,193 px diff)",
+            C_BASE,
+        ),
+        (
+            _load_with_inset(
+                CUSTOM_PROBES / "g94_v7_240_after" / "HarnessShot_32.967.png",
+                crop_box=crop_g94,
+                inset_pos=(14, 152),
+                inset_scale=2.2,
+                accent=C_FIXED,
+                inset_label="2.2x Legs & Sandals",
+            ),
+            "Bug G-94 — 240 Hz (AFTER PR5)",
+            "Full stepping pose restored: left foot raised matching 60 Hz",
+            C_FIXED,
+        ),
+    ]
+    # Write static peak-stride triptych, plus multi-frame animated turn sequence GIF
+    g94_dummy_gif = ISSUES_DIR / "G-94" / "_tmp_blink.gif"
     make_triptych_and_blink(
         ISSUES_DIR / "G-94" / "triptych_3p_turn_in_place_240hz.png",
+        g94_dummy_gif,
+        g94_trip_panels,
+    )
+    g94_dummy_gif.unlink(missing_ok=True)
+    make_g94_animated_gif(
         ISSUES_DIR / "G-94" / "blink_3p_turn_in_place_240hz.gif",
-        [
-            (
-                _load_with_inset(
-                    CUSTOM_PROBES / "g94_pr3_60_b103" / "HarnessShot_25.933.png",
-                    crop_box=crop_g94,
-                    inset_scale=1.5,
-                    accent=C_60,
-                    inset_label="1.5x Footwork Stride",
-                ),
-                "Bug G-94 (3rd-Person Turn) — Viblivion 60 Hz",
-                "dx=16 px/frame -> wide turning footwork stride (main #103)",
-                C_60,
-            ),
-            (
-                _load_with_inset(
-                    CUSTOM_PROBES / "g94_pr3_240_b103" / "HarnessShot_25.933.png",
-                    crop_box=crop_g94,
-                    inset_scale=1.5,
-                    accent=C_BASE,
-                    inset_label="1.5x Footwork Stride",
-                ),
-                "Bug G-94 — main 240 Hz (BEFORE PR3)",
-                "dx=4 px/frame -> fPCTurnScale 4x small, narrow stance (#103)",
-                C_BASE,
-            ),
-            (
-                _load_with_inset(
-                    CUSTOM_PROBES / "g94_pr3_240_pr3" / "HarnessShot_25.933.png",
-                    crop_box=crop_g94,
-                    inset_scale=1.5,
-                    accent=C_FIXED,
-                    inset_label="1.5x Footwork Stride",
-                ),
-                "Bug G-94 — PR3 240 Hz (AFTER Fix)",
-                "Wide footwork stride restored (6,121 px crop diff, #110)",
-                C_FIXED,
-            ),
-        ],
+        crop_g94,
     )
 
-    # 7. G-95: UpdateChaseCamera exponential follow lag (PR3 isolated #103 vs #110)
+    # 7. G-95: UpdateChaseCamera exponential follow lag (PR #88 shadow-clean, 21 px lag vs -1 px parity)
+    crop_g95 = (225, 225, 345, 345)
     make_triptych_and_blink(
         ISSUES_DIR / "G-95" / "triptych_chase_camera_lag_240hz.png",
         ISSUES_DIR / "G-95" / "blink_chase_camera_lag_240hz.gif",
         [
             (
                 _load_with_inset(
-                    CUSTOM_PROBES / "g95_pr3_60_b103" / "HarnessShot_26.313.png",
-                    vline_x=50,
+                    CUSTOM_PROBES / "g95_pr88_60" / "HarnessShot_23.613.png",
+                    crop_box=crop_g95,
+                    inset_pos=(14, 14),
+                    inset_scale=1.8,
+                    accent=C_60,
+                    inset_label="1.8x Brazier X=263",
+                    vline_x=263,
                 ),
                 "Bug G-95 (Chase Camera) — Viblivion 60 Hz",
-                "Brazier flame aligned at dashed marker X=50 px (main #103)",
+                "Brazier flame centered on dashed X=263 px (clean PR #88 shadows)",
                 C_60,
             ),
             (
                 _load_with_inset(
-                    CUSTOM_PROBES / "g95_pr3_240_b103" / "HarnessShot_26.313.png",
-                    vline_x=50,
+                    CUSTOM_PROBES / "g95_pr88_240_before" / "HarnessShot_23.613.png",
+                    crop_box=crop_g95,
+                    inset_pos=(14, 14),
+                    inset_scale=1.8,
+                    accent=C_BASE,
+                    inset_label="1.8x Brazier X=263",
+                    vline_x=263,
                 ),
-                "Bug G-95 — main 240 Hz (BEFORE PR3)",
-                "Linear k*dt lags -4 px right (38,451 px top-half diff, #103)",
+                "Bug G-95 — 240 Hz (BEFORE PR5)",
+                "Linear k*dt lags behind: brazier shifted +17 px (+21 px scene lag)",
                 C_BASE,
             ),
             (
                 _load_with_inset(
-                    CUSTOM_PROBES / "g95_pr3_240_pr3" / "HarnessShot_26.313.png",
-                    vline_x=50,
+                    CUSTOM_PROBES / "g95_pr88_240_after" / "HarnessShot_23.613.png",
+                    crop_box=crop_g95,
+                    inset_pos=(14, 14),
+                    inset_scale=1.8,
+                    accent=C_FIXED,
+                    inset_label="1.8x Brazier X=263",
+                    vline_x=263,
                 ),
-                "Bug G-95 — PR3 240 Hz (AFTER Fix)",
-                "0 px shift on marker (12,706 px top-half vs 60 Hz, #110)",
+                "Bug G-95 — 240 Hz (AFTER PR5)",
+                "1 - exp(-k*dt): brazier back on X=263 px (-0.3 px / -1 px scene)",
                 C_FIXED,
             ),
         ],
     )
 
-    # 8. G-96: NodeInFrustum chart + pinned persistent-NPC +4ms snap visual (#103 vs #111)
+    # 8. G-85: Gas Trap continuous DPS with low max HP (10 HP) & 2.8x HUD health-bar zoom
+    crop_g85 = (36, 412, 152, 468)
+    make_triptych_and_blink(
+        ISSUES_DIR / "G-85" / "triptych_gas_trap_dps_240hz.png",
+        ISSUES_DIR / "G-85" / "blink_gas_trap_dps_240hz.gif",
+        [
+            (
+                _load_with_inset(
+                    CUSTOM_PROBES / "g85_vis7_60" / "HarnessShot_19.563.png",
+                    crop_box=crop_g85,
+                    inset_pos=(14, 240),
+                    inset_scale=2.8,
+                    accent=C_60,
+                    inset_label="2.8x HUD Health Bar",
+                ),
+                "Bug G-85 (Gas Trap DPS) — Viblivion 60 Hz",
+                "70.5% drained (2.95 / 10.00 HP left, 23 px red bar)",
+                C_60,
+            ),
+            (
+                _load_with_inset(
+                    CUSTOM_PROBES / "g85_vis7_240_before" / "HarnessShot_19.563.png",
+                    crop_box=crop_g85,
+                    inset_pos=(14, 240),
+                    inset_scale=2.8,
+                    accent=C_BASE,
+                    inset_label="2.8x HUD Health Bar",
+                ),
+                "Bug G-85 — 240 Hz (BEFORE PR5)",
+                "Only 23.5% drained (7.65 / 10.00 HP left — 3x too weak, 56 px bar)",
+                C_BASE,
+            ),
+            (
+                _load_with_inset(
+                    CUSTOM_PROBES / "g85_vis7_240_after" / "HarnessShot_19.563.png",
+                    crop_box=crop_g85,
+                    inset_pos=(14, 240),
+                    inset_scale=2.8,
+                    accent=C_FIXED,
+                    inset_label="2.8x HUD Health Bar",
+                ),
+                "Bug G-85 — 240 Hz (AFTER PR5)",
+                "70.4% drained (2.96 / 10.00 HP left — 23 px bar matches 60 Hz)",
+                C_FIXED,
+            ),
+        ],
+    )
+
+    # 9. G-96: NodeInFrustum chart + FaceGen 240 FPS head-tracking staircase chart + pinned NPC snap visual
     make_g96_chart(ISSUES_DIR / "G-96" / "chart_frustum_stale_los_240hz.png")
+    make_g96_facegen_chart(ISSUES_DIR / "G-96" / "chart_facegen_head_tracking_240hz.png")
     make_triptych_and_blink(
         ISSUES_DIR / "G-96" / "triptych_frustum_stale_los_240hz.png",
         ISSUES_DIR / "G-96" / "blink_frustum_stale_los_240hz.gif",
