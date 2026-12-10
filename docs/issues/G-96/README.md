@@ -29,11 +29,16 @@ Because `BSTimer::UpdateHiRes()` intentionally keeps `appTimer.GetTime()` on 15.
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
 1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` (or `iMaxFPS=0`) under `[Display]` in `Oblivion.ini`.
-2. From any save or a New Game, open the console (`` ` ``) and pin Aelwin Merowald (`00185fe1`) dead-center in `WeyeExterior`:
+2. From any save (or after starting a New Game and finishing character creation), open the console (`~`), set daytime so Aelwin Merowald is outdoors, and teleport to `WeyeExterior`:
    ```text
+   set gamehour to 12
    coc WeyeExterior
+   ```
+   `coc WeyeExterior` closes the console automatically while loading. Once in Weye, reopen the console (`~`) and pin Aelwin Merowald (`00185fe1`) dead-center in front of the player:
+   ```text
    tai
    prid 00185fe1
+   MoveTo player
    SetPos X 570
    SetPos Y 63033
    SetPos Z 960
@@ -43,10 +48,10 @@ Because `BSTimer::UpdateHiRes()` intentionally keeps `appTimer.GetTime()` on 15.
    player.SetPos Z 965
    player.SetAngle Z 155
    ```
-   Close the console (`` ` ``) so `UpdateCamera` faces Aelwin dead-center on the crosshair (reopening `` ` `` and running `player.GetLOS 00185fe1` prints `sees Aelwin Merowald`).
-3. Turn 180° away (`player.SetAngle Z 335`, close `` ` ``), then **flick the mouse rapidly 180° back onto Aelwin** (and nearby trees/animated exterior props; optionally enable `[GamePlay] bHealthBarShowing=1` in `Oblivion.ini` on an injured target). For `BSFaceGenNiNode` head/eye tracking, load near an active NPC with AI running (`coc WeyeExterior` without `tai`) and walk slowly sideways past the NPC while watching their head and eyes track you.
-   *(Note: Because `NodeInFrustum` stays stale for only `1–3` frames / `4–12 ms` inside one `15.6 ms` `GetTickCount()` tick, manually opening `` ` `` and typing `player.GetLOS 00185fe1` takes longer than `15.6 ms`; per-frame script `GetLOS` conditions or high-speed frame capture detect the `4–12 ms` failure directly, while live 240 FPS mouse flicks momentarily skip `Animation::UpdateMovementNoWorldUpdate` (`iVisFlags`), `BSFadeNode`, `BSTreeNode`, and `Actor::GetShowHealthBar` updates for `1–3` frames.)*
-4. **Broken behavior (before fix):** During fast 240 FPS turns, `NodeInFrustum` reuses pre-turn `cullPlanes` for `1–3` frames (`4–12 ms`) until `GetTickCount()` advances (causing `GetLOS` queries to falsely return `can't see Aelwin Merowald` even while he stands dead-center on screen and delaying frustum-gated animation/fade updates, while `Main::DrawWorld` still draws the NPC), and `BSFaceGenNiNode` head/eye tracking uses `15.6 ms` 64 Hz `GetTickCount()` steps. **After fix:** `NodeInFrustum` updates immediately on the snap frame (`Main::QFrameCount()`) and `BSFaceGenNiNode` uses per-frame `appTimer.GetSeconds()` deltas above 60 Hz.
+   Close the console (`~`) so `UpdateCamera` centers Aelwin directly on the crosshair.
+3. Turn 180° away (`player.SetAngle Z 335`, close `~`), then **flick the mouse rapidly 180° back onto Aelwin** (or nearby trees/animated exterior props) at 240 FPS. For the sibling `BSFaceGenNiNode` timer path, leave AI active (`tai` off in `WeyeExterior`) and strafe slowly sideways past an NPC while watching their head and eyes track you.
+   *(Timing note: Because `NodeInFrustum` stays stale for only `1–3` frames / `4–12 ms` inside one `15.6 ms` `GetTickCount()` tick, manually opening `~` and typing `player.GetLOS 00185fe1` exceeds `15.6 ms`; reproducing the `4–12 ms` `GetLOS` failure directly requires an active per-frame script/quest `GetLOS` condition during a rapid flick or high-speed frame-stepped input, while live 240 FPS mouse flicks briefly skip frustum-gated `Animation::UpdateMovementNoWorldUpdate` (`iVisFlags`), `BSFadeNode`, and `BSTreeNode` checks for `1–3` frames. `BSFaceGenNiNode` head/eye tracking behavior above 60 Hz is established by code inspection and RaceMenu `0 px` parity rather than runtime angle-curve capture.)*
+4. **Broken behavior (before fix):** During fast 240 FPS turns, `NodeInFrustum` reuses pre-turn `cullPlanes` for `1–3` frames (`4–12 ms`) until `GetTickCount()` advances (causing `GetLOS` queries to falsely return `can't see Aelwin Merowald` even while `Main::DrawWorld` renders him dead-center on screen, and delaying frustum-gated animation/fade checks), while `BSFaceGenNiNode` steps head/eye tracking on `15.6 ms` 64 Hz `GetTickCount()` ticks. **After fix:** `NodeInFrustum` updates immediately on the snap frame (`Main::QFrameCount()`) and `BSFaceGenNiNode` uses per-frame `appTimer.GetSeconds()` deltas above 60 Hz.
 
 ## Verification & Visual Evidence (`main #103` -> `PR4 #111`)
 
