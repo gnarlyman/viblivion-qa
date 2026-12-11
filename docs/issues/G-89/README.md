@@ -26,26 +26,46 @@ Light analog-stick tilt or heavy over-encumbrance creeping between `0.6 u/s` and
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Either slightly tilt an XInput analog thumbstick (`~1–2 u/s`), OR test deterministically with keyboard via console (`New Game`, or hold `Shift+W` Walk so Always-Run doesn't override walk speed): first stand on the dry Talos Bridge (not in Lake Rumare water):
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves (`no ~16 s manual walk or save-stat guesswork needed`):
+
+1. **Teleport onto dry Talos Bridge:** Open `` ` `` and paste (`Ctrl+V`):
    ```text
-   coc ICTalosBridge03
+   stopquest Tutorials
+   stopquest MQ01
+   tgm
+   fw 00038EEE 1
+   set gamehour to 12
+   player.PositionWorld 6500 63424 1030 270 Tamriel
+   ```
+   Wait `~1.5 s` with `` ` `` closed so Talos Bridge finishes loading and you land cleanly on the flagstones.
+2. **Pitch onto cobblestone seam & start hands-free `1.5 u/s` creep:** Reopen `` ` `` and paste (`Ctrl+V`, normalizes `Speed=40, Athletics=0` and all movement multipliers to `1.5 u/s`, aims down at `Angle X 55`, prints starting `X = 6500.00`, and holds `W` via `HoldKey 17`):
+   ```text
    player.SetPos X 6500
    player.SetPos Y 63424
-   player.SetPos Z 1030
    player.SetAngle Z 270
-   ```
-   Close the console briefly (`~0.3s`) to land on the bridge cobblestones, then reopen `` ` `` and run:
-   ```text
+   player.SetAngle X 55
+   player.SetAV Speed 40
+   player.SetAV Athletics 0
    SetGS fMoveCharWalkMin 1.5
    SetGS fMoveCharWalkMax 1.5
    SetGS fMoveNoWeaponMult 1.0
    SetGS fMoveRunMult 1.0
    SetGS fMoveRunAthleticsMult 0.0
+   SetGS fMoveEncumEffect 0.0
+   SetGS fMoveEncumEffectNoWea 0.0
+   SetGS fMoveSneakMult 1.0
+   player.GetPos X
+   HoldKey 17
+   ```
+   Close `` ` `` and watch the cobblestone seam directly under the crosshair (`+`) for just **`~3 seconds`** (hands-free!), then reopen `` ` `` and paste (`Ctrl+V`):
+   ```text
+   ReleaseKey 17
    player.GetPos X
    ```
-   Close `` ` ``, hold Walk forward (`Shift+W` — or `W` on a fresh Level-1 `Speed 40` save) for `~16s`, then check `player.GetPos X`. *(If testing on a higher-Speed leveled save with Always-Run active, also set `player.SetAV Speed 40` or lower `fMoveCharWalkMin/Max` to `~0.8` so final speed stays inside the `0.6–2.4 u/s` band.)*
-3. **Broken behavior (before fix):** At 240 FPS, `bStill` locks character translation (`dX = -4.99 u` over 18.4 s in `s_phys_slow_creep_stillness` vs `-33.33 u` at 60 Hz) until speed exceeds `2.4 u/s` (4x higher than 60 Hz's `0.6 u/s` deadzone).
+   *(Or slightly tilt an XInput analog thumbstick at `~1–2 u/s`.)*
+3. **Observed results:**
+   - **Before (`240 FPS`):** Character feet are **dead-frozen** on the cobblestones (`X: 6500.00 -> 6499.95–6499.96` in `3 s`; `dX = -4.99 u` over `18.4 s` in `s_phys_slow_creep_stillness`) until speed exceeds `2.4 u/s`.
+   - **After (`240 FPS`, matching `60 FPS`):** Cobblestone seams glide smoothly backward immediately (`X: 6500.00 -> 6494.66–6494.99` in `3 s`; `dX = -33.98 u` over `18.4 s` in `V#7547`).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`)
 

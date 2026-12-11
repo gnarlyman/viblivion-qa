@@ -27,33 +27,67 @@
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. **Midair landing hover-ooze (`G-93a`):** Open the console (`` ` ``) from any save or New Game and first place the character on Talos Bridge (out of Lake Rumare water) before lifting them to `Z = 1950`:
-   ```text
-   coc ICTalosBridge03
-   tgm
-   player.SetPos X 6140
-   player.SetPos Y 63424
-   player.SetPos Z 1030
-   ```
-   Close the console briefly (`~0.3s`) so the player lands cleanly on the stone deck (`Z = 1023.90`), reopen `` ` ``, run `player.SetPos Z 1950`, close the console without touching movement keys, and watch the landing.
-   - **Broken behavior (before fix):** Right before reaching the cobblestones (`~8.7 u` in midair), the fall abruptly stops and visibly oozes downward for `~1.05s` (`Z = 1032.56` -> `1023.90`) instead of snapping cleanly onto the deck as at `iMaxFPS=60`.
-3. **Walkable uphill slope drift (`G-93b`):** Open `` ` `` and run:
-   ```text
-   coc ICTalosBridge03
-   tgm
-   player.SetPos X 3560
-   player.SetPos Y 64260
-   player.SetPos Z 80
-   player.SetAngle Z 270
-   ```
-   Close `` ` `` to settle onto the Weye hillside, then sprint straight uphill (`Shift+W` or analog full-forward) for `~1.8–2.0s` and check `player.GetPos Z` / `X`. (Alternatively, mount Bay Horse `0004e28f` via `prid 0004e28f` -> `enable` -> `moveto player` and ride uphill.)
-   - **Broken behavior (before fix):** At 240 FPS, running/riding uphill climbs farther and higher (`+11.18 u` higher Z in `1.8s` standalone sprint; `+11.63 u` mounted drift over `1.5s`) than at `iMaxFPS=60`.
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both Level-1 New Game and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` with PR `#102`):
+
+1. **Midair landing hover-ooze (`G-93a`):**
+   - **(a)** Open `` ` `` and paste (`Ctrl+V` — warps onto dry sunlit Talos Bridge flagstones without entering Lake Rumare):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     tgm
+     fw 00038EEE 1
+     set gamehour to 12
+     player.PositionWorld 6140 63424 1030 270 Tamriel
+     ```
+     Wait `~1.5 s` with `` ` `` closed so `"Loading area..."` clears and your feet settle onto `Z = 1023.90`.
+   - **(b)** Reopen `` ` ``, paste (`Ctrl+V`), and close `` ` `` hands-off:
+     ```text
+     player.SetPos Z 1950
+     player.SetAngle Z 270
+     ```
+   - **(c) Observed results:**
+     - **Before (`240 FPS`):** Hits an invisible midair cushion `~8.7 u` above the deck (`Z = 1030.3–1032.6` at `1.9 s`) and oozes downward for `~1.04 s` before resting at `1023.90`.
+     - **After (`240 FPS`, matching `60 FPS`):** Falls cleanly straight onto the flagstones (`1023.90`) with `0.00 s` hover-ooze.
+
+2. **Walkable uphill slope drift (`G-93b` — wide-open Weye grassy hillside, zero walls/piers/rocks):**
+   - **(a)** Switch to 3rd-person view (`R` if needed) to watch the climb up toward Weye cottage. Open `` ` `` and paste (`Ctrl+V` — normalizes stats across ANY save and places you squarely at the bottom of the unobstructed grassy hillside):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     tgm
+     fw 00038EEE 1
+     set gamehour to 12
+     player.SetAV Speed 40
+     player.SetAV Athletics 0
+     SetGS fMoveNoWeaponMult 1.0
+     SetGS fMoveRunMult 1.5
+     SetGS fMoveRunAthleticsMult 0.0
+     SetGS fMoveEncumEffect 0.0
+     SetGS fMoveEncumEffectNoWea 0.0
+     player.PositionWorld 2280 64900 175 270 Tamriel
+     ```
+     Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish.
+   - **(b)** Reopen `` ` `` and paste (`Ctrl+V` — locks straight uphill `Angle Z 270` and climbs hands-free via `HoldKey 17`):
+     ```text
+     player.SetAngle Z 270
+     player.SetAngle X 8
+     HoldKey 17
+     ```
+     Let your character climb hands-free for **`~4 seconds`** toward Weye cottage, then reopen `` ` `` and paste (`Ctrl+V`):
+     ```text
+     ReleaseKey 17
+     player.GetPos X
+     player.GetPos Z
+     ```
+     *(Or mount Bay Horse `0004e28f` via `prid 0004e28f` -> `enable` -> `moveto player` and ride uphill.)*
+   - **(c) Observed results:**
+     - **Before (`240 FPS`):** Climbs noticeably faster and higher uphill (`s_phys_slope_uphill_drift` `V#7743`: **`X = 1935.25, Z = 444.39`**, **`+18.08 u` horizontal / `+13.21 u` vertical overshoot** vs. `60 Hz`; live unshimmed `240 Hz`: `X = 1919.5, Z = 452.2` vs. `60 Hz` `1936.2–1937.9, Z = 438.8–439.8`).
+     - **After (`240 FPS`, matching `60 FPS`):** Eliminates **`93.1%` horizontal / `95.6%` vertical drift** (`V#7745`: **`X = 1952.08, Z = 431.76`** vs. Retail `R#7741` & `60 Hz` `V#7744` `X = 1953.33, Z = 431.18`; live unshimmed `240 Hz`: `X = 1936.8–1937.2, Z = 439.2–439.4`, `96–98%` drift removed).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`, plus 6-rate Matrix)
 
 - **Isolated Bridge Landing (`s_phys_hover_ooze_landing`, `Z = 1950 -> 1023.90`):** Base `#107` (`V#7553`) hovers for **`1.04 s`** (`27.17–28.21 s`, **`dZ = +8.41 u`** at `dt = 1.50 s`, **`+6.26 u`** at shot `f02477`, `122,352 px` vs Retail `R#7524`); PR #92 `#108` (`V#7555`) touches down immediately at **`dZ = 0.00 u`** matching 60 Hz (`#108` `V#7554`) and Retail (`72,069 px` vs Retail, **`153,652 px`** difference vs BEFORE).
-- **Isolated Uphill Foot Slope Run (`s_phys_slope_uphill_drift`, `f02384`):** 60 Hz (`V#7560`/`V#7563`) stops at `(2279.34, 64282.96, 477.68)`; Base 240 Hz (`#107` `V#7562`) overshoots uphill to `(2209.95, 64280.32, 504.69)` (**`+69.39 u` horizontal / `+27.01 u` vertical**); PR #92 240 Hz (`#108` `V#7565`) closes horizontal drift by **71.6%** to `(2259.61, 64280.50, 486.00)` (**`+8.32 u` Z**, `187,144 px` visual shift vs BEFORE). *(Per-frame trajectory inspection confirms PR #92 240 Hz tracks 60 Hz slope speed within `3.3 u` = `0.48%` over the `683 u` open hillside climb before `60 Hz` clips a hillside boulder edge at `x=2490` for ~`1.5` extra frames due to a 1-frame initial key-start offset.)*
+- **Isolated Uphill Foot Slope Run (`s_phys_slope_uphill_drift`, unobstructed Weye hillside `f03174`, `Speed 40, Athletics 0`):** Retail `60 Hz` (`R#7741`), Base `60 Hz` (`V#7742`), and PR `#92` `60 Hz` (`V#7744`) all finish at **`(1953.33, 64911.66, 431.18)`**; Base `240 Hz BEFORE` (`V#7743`) overshoots uphill to **`(1935.25, 64901.94, 444.39)`** (**`+18.08 u` horizontal / `+13.21 u` vertical**, `222,979 px` vs Retail / `230,944 px` vs `60 Hz`); PR `#92` `240 Hz AFTER` (`V#7745`) closes drift by **93.1% X / 95.6% Z** to **`(1952.08, 64912.05, 431.76)`** (**`+1.25 u` X / `+0.58 u` Z**, `210,570 px` visual shift vs BEFORE, rock horizon restored from `y=176 px` back onto the `y=168 px` reference line).
 
 ![Bug G-93a Midair Landing Hover-Ooze Triptych](triptych_hover_ooze_240hz.png)
 ![Bug G-93a Midair Landing Hover-Ooze Blink GIF](blink_hover_ooze_240hz.gif)

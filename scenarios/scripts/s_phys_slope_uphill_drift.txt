@@ -1,6 +1,6 @@
-# Probe G-93 walkable uphill slope drift (3rd person)
-# shot: slope_start @2259
-# shot: slope_end @2384
+# Probe G-93 walkable uphill slope drift (3rd person, open unobstructed Weye hillside)
+# shot: slope_start @2930
+# shot: slope_end @3174
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -36,45 +36,64 @@
 1140 text disable
 1170 key_down 0x1C
 1173 key_up 0x1C
-1186 text coc ICTalosBridge03
+1186 text coc WeyeExterior
 1240 key_down 0x1C
 1243 key_up 0x1C
 1706 key_down 0x29
 1710 key_up 0x29
 1722 text fw 00038EEE 1
-1764 key_down 0x1C
-1767 key_up 0x1C
-1780 text set gamehour to 12
-1832 key_down 0x1C
-1835 key_up 0x1C
-1848 text player.SetPos X 3560
-1904 key_down 0x1C
-1907 key_up 0x1C
-1920 text player.SetPos Y 64260
-1978 key_down 0x1C
-1981 key_up 0x1C
-1994 text player.SetPos Z 80
-2046 key_down 0x1C
-2049 key_up 0x1C
-2062 text player.SetAngle Z 270
-2120 key_down 0x1C
-2123 key_up 0x1C
-2136 text player.SetAngle X 10
-2192 key_down 0x1C
-2195 key_up 0x1C
-2208 key_down 0x29
-2212 key_up 0x29
-2264 key_down 0x2A
-2266 key_down 0x11
-2386 key_up 0x11
-2388 key_up 0x2A
-2404 key_down 0x29
-2408 key_up 0x29
-2420 text player.GetPos X
-2466 key_down 0x1C
-2469 key_up 0x1C
-2482 text player.GetPos Z
-2528 key_down 0x1C
-2531 key_up 0x1C
-2544 key_down 0x29
-2548 key_up 0x29
+1768 key_down 0x1C
+1771 key_up 0x1C
+1786 text set gamehour to 12
+1842 key_down 0x1C
+1845 key_up 0x1C
+1860 text player.SetAV Speed 40
+1922 key_down 0x1C
+1925 key_up 0x1C
+1940 text player.SetAV Athletics 0
+2008 key_down 0x1C
+2011 key_up 0x1C
+2026 text SetGS fMoveNoWeaponMult 1.0
+2100 key_down 0x1C
+2103 key_up 0x1C
+2118 text SetGS fMoveRunMult 1.5
+2182 key_down 0x1C
+2185 key_up 0x1C
+2200 text SetGS fMoveRunAthleticsMult 0.0
+2282 key_down 0x1C
+2285 key_up 0x1C
+2300 text SetGS fMoveEncumEffect 0.0
+2372 key_down 0x1C
+2375 key_up 0x1C
+2390 text SetGS fMoveEncumEffectNoWea 0.0
+2472 key_down 0x1C
+2475 key_up 0x1C
+2490 text player.SetPos X 2280
+2546 key_down 0x1C
+2549 key_up 0x1C
+2564 text player.SetPos Y 64900
+2622 key_down 0x1C
+2625 key_up 0x1C
+2640 text player.SetPos Z 175
+2694 key_down 0x1C
+2697 key_up 0x1C
+2712 text player.SetAngle Z 270
+2774 key_down 0x1C
+2777 key_up 0x1C
+2792 text player.SetAngle X 8
+2850 key_down 0x1C
+2853 key_up 0x1C
+2868 key_down 0x29
+2872 key_up 0x29
+2936 key_down 0x11
+3176 key_up 0x11
+3192 key_down 0x29
+3196 key_up 0x29
+3210 text player.GetPos X
+3260 key_down 0x1C
+3263 key_up 0x1C
+3278 text player.GetPos Z
+3328 key_down 0x1C
+3331 key_up 0x1C
+3346 key_down 0x29
+3350 key_up 0x29

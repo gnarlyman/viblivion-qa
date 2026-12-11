@@ -35,21 +35,27 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   - `ARTrapGasCloud01` (`bPhysicsInterpolation=1`, `s_phys_traps_dps_pushback_ragdoll`): Baseline **6.06 HP (60 Hz) -> 4.04 HP (90 Hz) -> 3.03 HP (120 Hz) -> 2.52 HP (144 Hz) -> 1.51 HP (240 Hz) -> 3.93 HP (VRR)**; Fixed: **6.06 / 6.06 / 6.06 / 6.06 / 6.06 / 6.06 HP** (`0.00 HP` error across every framerate).
   - `ARTrapGasCloud01` (`bPhysicsInterpolation=0`): Baseline **6.06 -> 6.07 -> 4.04 -> 3.03 -> 2.02 -> 4.49 HP**; Fixed: **6.06 / 6.07 / 6.06 / 6.05 / 6.06 / 6.06 HP**.
   - **Low-HP HUD bar visual capture (`g85_vis7_*`, `HarnessShot_19.563.png`, `10.00 HP` max):** `60 Hz` drains **70.5%** (`10.00 -> 2.95 HP`, `23 px` red bar left), `240 Hz Before` (`main #103`) drains only **23.5%** (`10.00 -> 7.65 HP`, `56 px` bar left), and `240 Hz After` (`PR #100 #110`) restores **70.4%** drain (`10.00 -> 2.96 HP`, `23 px` bar left), shown with a `2.8x` HUD Health Bar zoom inset.
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` in `Oblivion.ini`.
-  2. Load any save (or start a New Game), open the console (`` ` ``), and set a `10.00 HP` max health pool (avoiding the `"Your Health is low"` `MQ01Script` stage-72 popup) inside stacked `ARTrapGasCloud01` (`0004BC74`) volumes:
+- **Standalone `Oblivion64.exe` Repro Steps (verified from Level-1 New Game and `weye` saves; `2+`-line blocks auto-run on `Ctrl+V` with PR `#102`):**
+  1. Ensure `tgm` is OFF, open `` ` ``, and paste (`Ctrl+V`, normalizes max HP to `10.00` without triggering the low-HP `MQ01Script` popup and loads `Weye`):
      ```text
-     coc Weye
      stopquest MQ01
      stopquest Tutorials
-     player.setav endurance 1
-     player.setav health 8
+     player.SetAV Endurance 1
+     player.SetAV Health 8
      player.ResetHealth
-     player.placeatme 0004BC74 6 0 0
+     coc Weye
      ```
-     *(Make sure God Mode `tgm` is off; `MaxHealth = Health_SetAV + 2 * Endurance = 10.00 HP`.)*
-  3. Close the console, stand still inside the green gas cloud for ~3.2 seconds (`3.3 s` until reopening console), and inspect the red HUD health bar or run `player.GetAV Health`.
-  4. **Broken behavior (before fix):** At 240 FPS, health drops only **~23.5%** (`10.00 -> 7.65 HP`, red HUD bar remains mostly full), compared to **~70.5%** (`10.00 -> 2.95 HP` at 60 Hz `iMaxFPS=60` and `2.96 HP` at 240 Hz after the fix).
+  2. Once Weye loads, reopen `` ` `` and paste (`Ctrl+V`, spawns 6 `ARTrapGasCloud01` volumes and prints starting `Health = 10.00`):
+     ```text
+     player.placeatme 0004BC74 6 0 0
+     player.GetAV Health
+     ```
+     Close `` ` ``, stand still inside the gas for `~3.2 s`, then reopen `` ` `` and paste (`Ctrl+V`):
+     ```text
+     player.GetAV Health
+     tgm
+     ```
+  3. **Before (`240 Hz`):** health drops only `~24–29%` (`10.00 -> 7.12` Level-1 / `7.52` `weye`, `7.65` in `g85_vis7_*`). **After (`240 Hz` / `60 Hz`):** drains `~70–80%` (`10.00 -> 2.03` Level-1 / `2.64` `weye`, `2.96` in `g85_vis7_*` vs. `2.95` at `60 Hz`).
 - **Guarding QA Scenarios:** `s_phys_traps_dps_pushback_ragdoll`, `s_havok_alchemy_traps`
 
 ![Bug G-85 Continuous Trap DPS Chart](../issues/G-85/plot_continuous_traps_dps.png)
@@ -67,17 +73,39 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **Runtime proof (`s_water_swim_horse` & `s_phys_water_plunge_bob_arrow`):**
   - Surface hands-off settle (`1.33s` from `Z = -20` in Lake Rumare): 60 Hz settled to `Z = -34.27 u`; Baseline 240 Hz stalled at `Z = -24.19 u` (**`+10.08 u` error**); Fixed 240 Hz settled to **`Z = -34.35 u` (`-0.08 u` delta)**.
   - Pitched shore-exit surface swimming (`SetAngle X -15` in `s_phys_water_plunge_bob_arrow`): 240 Hz `GetPos: X` converged to **`3607.54` (`0.15 u` vs 60 Hz `3607.39`)**, and the full `1,557.0 u` plunge + dive + underwater shot trajectory passes all 6 rates (`60..240 Hz` + `VRR`) with `0.21–1.37 u` end drift (`< 0.09%`).
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Open the console (`` ` ``) from any save or New Game and run:
+- **Standalone `Oblivion64.exe` Repro Steps (verified on Level-1 New Game and `weye` saves on unobstructed Weye sandy shore):**
+  1. Toggle 1st-person (`R` if in 3rd-person), open `` ` ``, and paste (`Ctrl+V`):
      ```text
+     stopquest Tutorials
+     stopquest MQ01
+     tgm
      coc ICTalosBridge03
-     player.SetPos X 3616
-     player.SetPos Y 63488
-     player.SetPos Z -20
      ```
-  3. Close the console without touching movement keys for `1.5` seconds while treading water and watch the shoreline horizon drop against the bridge arch/rocks. *(Note: `player.GetPos Z` clamps to `GetWaterHeight() - 5.0 = -5.00` near the water surface via `Actor::GetLocationOnReference()`, so surface buoyancy depth is observed visually against the shoreline; alternatively, set `player.SetPos X 3620`, `Y 63488`, `Z -25`, `Angle Z 270`, `Angle X -15` and swim forward `W` `~2.1s` up onto the dry bank before checking `player.GetPos X`: `3609.09` Before vs `3607.54` After, matching 60 Hz `3607.39`.)*
-  4. **Broken behavior (before fix):** At 240 FPS, surface settle runs 4x slower (`Data.Location.z` only reaches `-23.87 u` at `1.47s` vs `-33.09 u` Retail `60 Hz`), leaving the camera visibly ~`9–10 u` higher above the water horizon than at `iMaxFPS=60`.
+  2. Once loaded, reopen `` ` `` and paste (`Ctrl+V` — enters clear water at `(3650, 64600, -25)` facing `285°` toward the unobstructed sandy beach and swims hands-free via `HoldKey 17`; *use `SetPos Z -20` and `SetAngle X 0` without `HoldKey 17` for the `1.5 s` hands-off vertical settle check*):
+     ```text
+     fw 00038EEE 1
+     set gamehour to 12
+     player.SetPos X 3650
+     player.SetPos Y 64600
+     player.SetPos Z -25
+     player.SetAngle Z 285
+     player.SetAngle X -15
+     player.SetAV Speed 40
+     player.SetAV Athletics 0
+     SetGS fMoveRunMult 1.0
+     SetGS fMoveRunAthleticsMult 0.0
+     SetGS fMoveNoWeaponMult 1.0
+     SetGS fMoveEncumEffect 0.0
+     SetGS fMoveEncumEffectNoWea 0.0
+     HoldKey 17
+     ```
+     Close `` ` ``, swim hands-free for `~2.4 s`, then reopen `` ` `` and paste (`Ctrl+V`):
+     ```text
+     ReleaseKey 17
+     player.GetPos X
+     player.GetPos Y
+     ```
+  3. **Before (`240 Hz`):** settles 4x slower (`Z = -23.87 u` at `1.47 s` vs. `-33.09 u` Retail `60 Hz`, camera `~9–10 u` too high) and pitched shore-exit swims off-line (`3375.65, 64677.22` Level-1; `3375.18, 64677.12` `weye`). **After (`240 Hz` / `60 Hz`):** settles immediately (`-33.19 u`) and exits at `3381.80, 64687.45` (Level-1) / `3381.54, 64687.17` (`weye`), matching `60 Hz` (`3379.99–3381.50, 64688.61–64688.86`).
 - **Guarding QA Scenarios:** `s_water_swim_horse`, `s_phys_water_plunge_bob_arrow`
 
 ![Bug G-87 Water Surface Settle & Dive Plot](../issues/G-87/plot_water_surface_settle_dive.png)
@@ -93,25 +121,45 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **Runtime proof (`s_phys_ballistic_arrow_drop_push_cam` — `0.90s` head-on push of peaceful Aelwin Merowald `00185fe1`):**
   - Baseline (`build_id=96`) NPC distance pushed: **212.27 u (60 Hz) / 211.27 u (90 Hz) -> drops sharply to 148.52 u (120 Hz) / 145.76 u (144 Hz) / 123.05 u (240 Hz) / 172.25 u (VRR)** (`max_pos_drift = 89.11 u`, **FAIL**).
   - Fixed (`build_id=102`) NPC distance pushed: **212.27 u (60 Hz) / 211.27 u (90 Hz) / 210.72 u (120 Hz) / 210.79 u (144 Hz) / 209.90 u (240 Hz) / 212.73 u (VRR)** — **PASS across all 6 rates including VRR!**
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Open the console (`` ` ``) from any save or New Game and run:
+- **Standalone `Oblivion64.exe` Repro Steps (verified on Level-1 New Game and `weye` saves):**
+  1. Open `` ` `` and paste (`Ctrl+V`):
      ```text
-     coc ICTalosBridge03
+     stopquest Tutorials
+     stopquest MQ01
      tai
+     fw 00038EEE 1
+     set gamehour to 12
+     player.PositionWorld 6797 63424 1024 270 Tamriel
+     ```
+     Wait `~1.5 s` with `` ` `` closed for `"Loading area..."`.
+  2. Reopen `` ` `` and paste (`Ctrl+V` — normalizes speed, places Aelwin Merowald `00185fe1` directly ahead at `X = 6725`, and runs forward via `HoldKey 17`):
+     ```text
      player.SetPos X 6797
      player.SetPos Y 63424
      player.SetPos Z 1024
      player.SetAngle Z 270
+     player.SetAngle X 0
+     player.SetAV Speed 40
+     player.SetAV Athletics 0
+     SetGS fMoveNoWeaponMult 1.0
+     SetGS fMoveRunAthleticsMult 0.0
+     SetGS fMoveEncumEffect 0.0
+     SetGS fMoveEncumEffectNoWea 0.0
      prid 00185fe1
      enable
      moveto player
      SetPos X 6725
      SetPos Y 63424
      SetPos Z 1024
+     HoldKey 17
      ```
-  3. Close the console and hold `W` (Run forward) straight into Aelwin Merowald for 1–2 seconds along the bridge.
-  4. **Broken behavior (before fix):** Above 100 FPS (`iMaxFPS=120` or `240`), Aelwin is pushed ~30–42% less distance down the bridge than at 60 or 90 FPS (`iMaxFPS=60`).
+     Close `` ` `` for `~1.5 s`, then reopen `` ` `` and paste (`Ctrl+V`):
+     ```text
+     ReleaseKey 17
+     prid 00185fe1
+     GetPos X
+     ```
+  3. **Before (`240 Hz`, `>100 FPS` & VRR):** Aelwin moves `~30–42%` shorter distance (`6670–6679` vs. `6630` over `1.5 s`; `123.05 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`). **After (`240 Hz` / `60 Hz`):** pushes smoothly matching `60 Hz` (`6629.5–6630.1` over `1.5 s`; `209.90 u`).
 - **Guarding QA Scenarios:** `s_phys_ballistic_arrow_drop_push_cam`
 
 ![Bug G-88 Actor Pushing Trajectory & Step-Drop Chart](../issues/G-88/plot_actor_pushing_distance.png)
@@ -128,23 +176,56 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **Root cause:**
   1. `hkCharacterProxy::refreshManifold` (`hkCharacterProxy.cpp:378-380`) queries `m_shapePhantom->getClosestPoints` up to `1.25 m` (`~8.75 Ni u`), setting `SUPPORT2` (`0x200`) and switching `HK_CHARACTER_IN_AIR -> HK_CHARACTER_ON_GROUND` while `bsupported == false` (still airborne). At 60 Hz, that transition frame integrates `OutVelocity(2)` across a full `1/60s` (`16.67 ms`) step to reach the floor; at 240 Hz it only integrates `1/240s` (`4.17 ms`), and on the next frame `if (bStill && GetState() != 2) OutVelocity(2) = 0.0f` zeroes falling velocity `6–8.7 u` in midair. Carrying a bounded `fHighFpsLandingTime = 1/60s - dt` window across unsupported `SUPPORT2` transition substeps (cleared immediately on true floor contact, `SetPosition`, or `SetLinearVelocity`) eliminates the midair hover-ooze without disturbing `> 47°` steep-embankment `SUPPORT2` parking.
   2. In `bhkCharacterStateOnGround::Update`, `calculateMovement` (`m_gain = 1.0f`) outputs slope-tangent velocity `(V cos θ, 0, V sin θ)`, but line 80 overwrites `OutVelocity(2) = muInput.m_currentVelocity(2)` (`V_prev sin θ`) and adds `g * dt`. Projecting back onto the slope plane in `hkSimplexSolverSolve` yields steady-state speed `V_steady(dt) = V - |g| * (sin θ / cos^2 θ) * dt`. Preserving `fGravStep = 1/60s` on walkable slopes (`bMovingInput && bTrulySupported && fabsf(fSlopeDesiredVelZ) > 1e-3f`) above 60 Hz restores exact 60 Hz uphill/downhill speed.
-- **Runtime proof (`s_phys_jump_slope_fall_damage` & `s_phys_mounted_horse_gallop_turn_jump_slope`):**
-  - `Z = 1950 -> 1023.90` fall onto Talos Bridge (`s_phys_jump_slope_fall_damage`): Baseline 240 Hz braked in midair at `Z = 1032.56 u` (`GetPos: Z = 1027.27` still floating after `2.3s`, `max_pos_drift = 8.27 u`); Fixed 240 Hz touches down cleanly onto **`Z = 1023.90 u` (`0.00 u` touchdown error, `max_pos_drift = 3.99 u`)**.
+- **Runtime proof (`s_phys_hover_ooze_landing`, `s_phys_slope_uphill_drift`, `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope`):**
+  - `Z = 1950 -> 1023.90` fall onto Talos Bridge (`s_phys_jump_slope_fall_damage` / `s_phys_hover_ooze_landing`): Baseline 240 Hz braked in midair at `Z = 1032.56 u` (`1.04 s` hover, `dZ = +8.41 u` at `1.5 s`); Fixed 240 Hz touches down cleanly onto **`Z = 1023.90 u` (`0.00 u` touchdown error, `153,652 px` improvement vs Before)**.
+  - Unobstructed Weye hillside foot climb (`s_phys_slope_uphill_drift`, `4.0 s` climb at `Speed 40, Athletics 0`, `f03174`): Retail `60 Hz` (`R#7741`), Base `60 Hz` (`V#7742`), and PR `#92` `60 Hz` (`V#7744`) all finish at **`(1953.33, 64911.66, 431.18)`**; Base `240 Hz BEFORE` (`V#7743`) overshoots uphill to **`(1935.25, 64901.94, 444.39)`** (**`+18.08 u` X / `+13.21 u` Z**); PR `#92` `240 Hz AFTER` (`V#7745`) eliminates **`93.1%` X / `95.6%` Z drift**, landing at **`(1952.08, 64912.05, 431.76)`** (`+1.25 u` X / `+0.58 u` Z, `210,570 px` visual shift vs BEFORE).
   - Mounted horse `28–32°` hill climb (`s_phys_mounted_horse_gallop_turn_jump_slope`): Baseline drift climbed monotonically **`4.12 u` (90 Hz) -> `7.60 u` (120 Hz, FAIL) -> `9.34 u` (144 Hz, FAIL) -> `11.63 u` (240 Hz, FAIL)**; Fixed converged to **`0.39 / 1.45 / 1.09 / 1.27 / 1.14 u` (PASS across all 6 rates + VRR, ~9x reduction)**.
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. **Midair landing hover-ooze (`G-93a`):** Open the console (`` ` ``) from any save or New Game and first place the character on Talos Bridge before lifting them to `Z = 1950`:
+- **Standalone `Oblivion64.exe` Repro Steps (verified on Level-1 New Game and `weye` saves):**
+  1. **Midair landing hover-ooze (`G-93a`):** Open `` ` `` and paste (`Ctrl+V` — warps onto dry sunlit Talos Bridge flagstones):
      ```text
-     coc ICTalosBridge03
+     stopquest Tutorials
+     stopquest MQ01
      tgm
-     player.SetPos X 6140
-     player.SetPos Y 63424
-     player.SetPos Z 1030
+     fw 00038EEE 1
+     set gamehour to 12
+     player.PositionWorld 6140 63424 1030 270 Tamriel
      ```
-     Close the console briefly (`~0.3s`) to land cleanly on the bridge stones (`Z = 1023.90`), reopen `` ` ``, run `player.SetPos Z 1950`, close the console without touching movement keys, and watch the touchdown.
-  3. **Walkable uphill slope drift (`G-93b`):** Open `` ` ``, run `coc ICTalosBridge03`, `tgm`, `player.SetPos X 3560`, `player.SetPos Y 64260`, `player.SetPos Z 80`, `player.SetAngle Z 270`, close `` ` `` to settle onto the Weye hillside, then sprint uphill (`Shift+W`) for `~1.8–2.0s` and check `player.GetPos Z` / `X` (or mount Bay Horse `0004e28f` via `prid 0004e28f`, `enable`, `moveto player`).
-  4. **Broken behavior (before fix):** Right before reaching the bridge cobblestones (`~8.7 u` in midair), your fall abruptly stops in thin air and visibly oozes downward for ~`1.05 seconds` before settling on the stones (vs instant clean touchdown at `iMaxFPS=60`). On uphill slopes, running/riding uphill climbs farther and higher (`+11.18 u` higher Z in `1.8s` standalone sprint; `+11.63 u` mounted drift over `1.5s`) than at `iMaxFPS=60`. *(Note: On `s_phys_slope_uphill_drift` on foot, PR #92 matches 60 Hz slope speed within `3.3 u` = `0.48%` over `683 u` of open hill before a 1-frame start-offset boulder edge clip.)*
-- **Guarding QA Scenarios:** `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope`
+     Wait `~1.5 s` with `` ` `` closed to settle onto `Z = 1023.90`, reopen `` ` ``, paste (`Ctrl+V`), and close `` ` `` hands-off:
+     ```text
+     player.SetPos Z 1950
+     player.SetAngle Z 270
+     ```
+     **Before (`240 Hz`):** stops `~8.7 u` midair and oozes down for `~1.04 s`. **After (`240 Hz` / `60 Hz`):** drops cleanly onto `1023.90` with `0.00 s` hover.
+  2. **Walkable uphill slope drift (`G-93b` — wide-open Weye hillside, zero walls/piers/rocks):** Switch to 3rd-person (`R` if needed), open `` ` ``, and paste (`Ctrl+V` — normalizes stats across ANY save and spawns at the bottom of the unobstructed grass hillside):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     tgm
+     fw 00038EEE 1
+     set gamehour to 12
+     player.SetAV Speed 40
+     player.SetAV Athletics 0
+     SetGS fMoveNoWeaponMult 1.0
+     SetGS fMoveRunMult 1.5
+     SetGS fMoveRunAthleticsMult 0.0
+     SetGS fMoveEncumEffect 0.0
+     SetGS fMoveEncumEffectNoWea 0.0
+     player.PositionWorld 2280 64900 175 270 Tamriel
+     ```
+     Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish, reopen `` ` ``, and paste (`Ctrl+V`):
+     ```text
+     player.SetAngle Z 270
+     player.SetAngle X 8
+     HoldKey 17
+     ```
+     Let your character climb hands-free for `~4 s` toward Weye cottage, then reopen `` ` `` and paste (`Ctrl+V`):
+     ```text
+     ReleaseKey 17
+     player.GetPos X
+     player.GetPos Z
+     ```
+     **Before (`240 Hz`):** overshoots `+18.08 u` X / `+13.21 u` Z uphill (`1935.25, Z=444.39` lockstep; `1919.5, Z=452.2` live). **After (`240 Hz`):** restores `60 Hz` slope speed (`1952.08, Z=431.76` lockstep vs. `1953.33, Z=431.18`; `1936.8–1937.2, Z=439.2–439.4` live vs. `1936.2–1937.9, Z=438.8–439.8`).
+- **Guarding QA Scenarios:** `s_phys_hover_ooze_landing`, `s_phys_slope_uphill_drift`, `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope`
 
 ![Bug G-93 Midair Landing Hover-Ooze Triptych](../issues/G-93/triptych_hover_ooze_240hz.png)
 ![Bug G-93 Midair Landing Hover-Ooze Blink GIF](../issues/G-93/blink_hover_ooze_240hz.gif)
@@ -161,22 +242,21 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **Runtime proof (`s_phys_arrow_long_drop`, `Base #107` -> `PR #92 #108` & `s_phys_ballistic_arrow_drop_push_cam`):**
   - High-arc `7,288 u` (`T ~ 18.76 s`, `Angle X -75.0`) full-draw bow shot onto a 100% static `TargetHeavy01` (`00000CED`) archery frame at `(4300, 63424, 1024)` (`s_phys_arrow_long_drop` `f05468`): Retail 60 Hz (`R#7717`) and PR #92 60 Hz (`V#7720`) stick cleanly into the center of the top wooden beam (`0 px` ROI diff) above `y = 272`; Base 240 Hz (`V#7718`) loses `~18.1 u` elevation (`~4.85 u` shorter reach), **misses the entire top beam completely** (`0` arrow pixels above `y = 272`, `989 px` diff vs `R#7717`), and drops onto the bridge cobblestones inside the window below `y = 272`; PR #92 240 Hz (`V#7719`) restores the shot back onto the center of the top beam at exact 60 Hz parity (`x_mean = 328.96 vs 328.93 px` — `0.03 px` lateral delta vs `V#7720`, `841 px` restoration vs `V#7718`). Interactive standalone `Oblivion64.exe` (`Display:iMaxFPS=240`, real `SDL2.dll`, no `--shim`) confirms the same binary miss on `#107` (`g86_standalone_107`) vs center-beam hit on `#108` (`g86_standalone_108`), and unshimmed `tier0` (`V#7721`) spawns `00000CED` cleanly inside `ICTalosBridge03`.
   - `s_phys_ballistic_arrow_drop_push_cam` (`f05220`): PR #92 `#108` (`V#7581`) reduces Retail drift from `105,198 px` (`V#7577`) to `49,123 px`, while `660 u` ballistic bow shots (`SetAngle X -3.6`) hit persistent NPC `000281b2` identically across all 6 rates (`GetAV Health = 4995.78 / 4995.81 / 4995.74 / 4995.79 / 4995.76 / 4995.76 HP` from `5000.0 HP`).
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Open the console (`` ` ``) from any save or New Game, equip a Steel Bow + Iron Arrows (`Marksman=0`, `Luck=0`), and warp to Talos Bridge (`coc ICTalosBridge03`):
+- **Standalone `Oblivion64.exe` Repro Steps (verified on Level-1 New Game and `weye` saves):**
+  1. Ensure 1st-person view (`R` if in 3rd-person). Open `` ` `` and paste (`Ctrl+V`):
      ```text
      stopquest Tutorials
+     stopquest MQ01
      tai
-     tgm
      player.additem 000733d9 1
      player.additem 00017829 30
      player.equipitem 000733d9
      player.equipitem 00017829
-     player.setav marksman 0
-     player.setav luck 0
+     player.SetAV Marksman 0
+     player.SetAV Luck 0
      coc ICTalosBridge03
      ```
-     Once loaded on Talos Bridge, pin weather/noon and move to `(4300, 63424, 1024)`:
+  2. Once Talos Bridge loads, reopen `` ` `` and paste (`Ctrl+V`), then close and reopen `` ` `` briefly (`~0.3 s`) so the player settles at `(4300, 63424, 1023.90)`:
      ```text
      fw 00038EEE 1
      set gamehour to 12
@@ -186,7 +266,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
      player.SetAngle Z 0
      player.SetAngle X 0
      ```
-  3. Close the console briefly (`` ` ``) and reopen it (`` ` ``) so `player` attaches at `X = 4300`, then spawn the static archery target and move `7,288 u` east to fire at `-75.0°`:
+  3. Paste (`Ctrl+V` — spawns `TargetHeavy01` `00000CED` and aims `-75.0°` West from `11588`):
      ```text
      player.placeatme 00000CED 1 0 0
      player.SetPos X 11588
@@ -195,7 +275,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
      player.SetAngle Z 270
      player.SetAngle X -75.0
      ```
-  4. Close the console (`` ` ``) without moving the mouse, hold Attack for `>= 2.5 s` (full draw) and release, wait `~21 s`, then inspect up close (press `F` after closing to lower the bow):
+  4. Close `` ` `` and wait `~2 s` for `"Loading area..."`. Make sure the Steel Bow is drawn (press `F` once if sheathed), hold **Left Mouse Button for `>= 2.5 s`** (full draw) without moving the mouse, release, wait `~21 s`, then reopen `` ` `` and paste (`Ctrl+V`; press `F` after closing to lower bow):
      ```text
      player.SetPos X 4354
      player.SetPos Y 63424
@@ -203,7 +283,7 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
      player.SetAngle Z 270
      player.SetAngle X 22
      ```
-  5. **Broken behavior (before fix):** At 240 FPS, the top wooden beam of `TargetHeavy01` (`00000CED`) is completely empty because the Iron Arrow falls short and drops beneath onto the cobblestones inside the window, whereas at `iMaxFPS=60` (and after PR #92) it impales the center of the top wooden beam at identical `(X, Y)` coordinates.
+  5. **Before (`240 Hz`):** Top wooden beam is empty (`arrow drops onto bridge cobblestones beneath`). **After (`240 Hz` / `60 Hz`):** Iron Arrow impales dead-center on the top wooden beam with the `Iron Arrow` prompt active.
 - **Guarding QA Scenarios:** `s_phys_arrow_long_drop`, `s_phys_ballistic_arrow_drop_push_cam`, `s_bow_staves`, `s_phys_water_plunge_bob_arrow`
 
 ![Bug A-2 Long-Range Arrow Drop Triptych](../issues/G-86/triptych_arrow_long_drop_240hz.png)
@@ -216,10 +296,42 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
 - **What the player sees:** Light analog-stick tilt or heavy over-encumbrance creeping between `0.6 u/s` and `2.4 u/s` freezes the character completely in place at 240 FPS (`4.8 u/s` at 480 FPS).
 - **Root cause:** `CloseTo(Displacement, NiPoint3::ZERO, 0.0099999998f)` tested per-frame displacement `v * dt < 0.01 u` against an unscaled 60 Hz distance constant (`0.01 u / (1/60s) = 0.6 u/s`). Scaling the tolerance by `ftotalTime / (1/60s)` above 60 Hz preserves the exact `0.6 u/s` velocity deadzone at all framerates.
 - **Runtime proof (`s_phys_slow_creep_stillness`, `Base #107` -> `PR #92 #108`, `f03640`):** Over `18.4 s` at `1.5–1.8 u/s`, `60 Hz` (`V#7542`/`V#7544`) walks `dX = -33.33 u`; Base `240 Hz` (`V#7543`) freezes at `dX = -4.99 u` (`156,389 px` vs Retail `R#7522`), while PR #92 `240 Hz` (`V#7547`) restores **`dX = -33.98 u`** (`48,253 px` vs Retail, `155,594 px` improvement vs BEFORE).
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Either slightly deflect an XInput analog thumbstick (`~1–2 u/s`), OR test on keyboard via console: first stand on the dry Talos Bridge (`coc ICTalosBridge03`, `player.SetPos X 6500`, `Y 63424`, `Z 1030`, `SetAngle Z 270`, close `` ` `` briefly to land on the cobblestones), then run `SetGS fMoveCharWalkMin 1.5`, `SetGS fMoveCharWalkMax 1.5`, `SetGS fMoveNoWeaponMult 1.0`, `SetGS fMoveRunMult 1.0`, `SetGS fMoveRunAthleticsMult 0.0`, and hold Walk (`Shift+W`, or `W` on a fresh Level-1 `Speed 40` save) for `~16s` before checking `player.GetPos X`.
-  3. **Broken behavior (before fix):** At 240 FPS, character translation stays locked (`bStill = true`) until movement speed exceeds `2.4 u/s` (4x higher than 60 Hz).
+- **Standalone `Oblivion64.exe` Repro Steps (verified on Level-1 New Game and `weye` saves; zero manual walk guesswork):**
+  1. Open `` ` `` and paste (`Ctrl+V` — warps onto dry Talos Bridge flagstones):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     tgm
+     fw 00038EEE 1
+     set gamehour to 12
+     player.PositionWorld 6500 63424 1030 270 Tamriel
+     ```
+     Wait `~1.5 s` with `` ` `` closed to finish loading and land.
+  2. Reopen `` ` `` and paste (`Ctrl+V` — normalizes `Speed=40, Athletics=0` & movement GMSTs to exact `1.5 u/s`, pitches down onto a cobblestone seam, prints `X = 6500.00`, and starts hands-free `HoldKey 17`):
+     ```text
+     player.SetPos X 6500
+     player.SetPos Y 63424
+     player.SetAngle Z 270
+     player.SetAngle X 55
+     player.SetAV Speed 40
+     player.SetAV Athletics 0
+     SetGS fMoveCharWalkMin 1.5
+     SetGS fMoveCharWalkMax 1.5
+     SetGS fMoveNoWeaponMult 1.0
+     SetGS fMoveRunMult 1.0
+     SetGS fMoveRunAthleticsMult 0.0
+     SetGS fMoveEncumEffect 0.0
+     SetGS fMoveEncumEffectNoWea 0.0
+     SetGS fMoveSneakMult 1.0
+     player.GetPos X
+     HoldKey 17
+     ```
+     Close `` ` `` and watch the cobblestone seam for just `~3 s`, then reopen `` ` `` and paste (`Ctrl+V`):
+     ```text
+     ReleaseKey 17
+     player.GetPos X
+     ```
+  3. **Before (`240 Hz`):** dead-frozen (`6500.00 -> 6499.95–6499.96` in `3 s`; `dX = -4.99 u` over `18.4 s`). **After (`240 Hz` / `60 Hz`):** creeps smoothly (`6500.00 -> 6494.66–6494.99` in `3 s`; `dX = -33.98 u` over `18.4 s`).
 - **Guarding QA Scenarios:** `s_phys_slow_creep_stillness`, `s_walk`, `s_g54_warehouse_moveto_probe`, `s_unlocked_fps_240hz_simulation_parity`
 
 ![Bug A-5 Slow Creep Stillness Triptych](../issues/G-89/triptych_slow_creep_240hz.png)
@@ -234,11 +346,42 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   2. Under `bPhysicsInterpolation=0` at >120 FPS, animated blend ragdoll bones fall back to `finvDelta = 1.0f` (120x collapse) on non-stepping frames right before the next Havok step.
 - **Root cause:** `bhkBlendController::DoKnockDown` passed `bhkWorld::fDeltaTime` (`0.0f` on non-stepping render frames!) to `ApplyForce`, and `bhkBlendCollisionObject::hktoNiTransform` fell back to `finvDelta = 1.0f` whenever `fdelta == 0.0f && !bFixedStepInterp`. Passing `bhkWorld::QFixedStep()` in `DoKnockDown` and `1.0f / (bhkWorld::QFixedStep() * 0.5f)` for sub-60 Hz zero-step blend frames restores consistent knockdown physics.
 - **Runtime proof (`s_phys_knockdown_ragdoll`, `main #103` -> `PR #99 #109`, `f02503` visual collapse & `f02470` peak throw):** On a deterministic `forceav fatigue -50` knockdown of a sword-bearing Bandit (`0003DC47` + `00000C0C`), `main 240 Hz` (`V#7531` `interp=1` & `V#7532` `interp=0`) flings the NPC violently midair (`(-0.63, -24.81)` / `(-9.15, -25.95)`, **`27,139 px`** vs Retail `R#7527` at `f02503`, `46,930 px` at `f02470`). `PR #99 #109` (`V#7534` / `V#7535`) restores clean in-place knee collapse (`(3.41, -22.97)` / `(3.47, -22.93)`, **`12,226 px`** vs Retail & **`27,634 px`** shift vs BEFORE at `f02503`; `12,278 px` vs Retail at `f02470`). *(Note: `s_combat_knockback_ragdoll_block`'s earlier `27.33 u -> 0.08 u` Phase-3 metric reflected live combat RNG swing rolls rather than deterministic `DoKnockDown` parity; `s_phys_knockdown_ragdoll` isolates `DoKnockDown` cleanly without RNG.)*
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Enter an interior (e.g., `coc Weye`), enable `tgm` so he doesn't kill a low-HP character while drawing his sword, spawn and equip a hostile Bandit (`player.placeatme 0003DC47 1 110 0`, click him in console, `additem 00000C0C 1`, `equipitem 00000C0C`, `setav health 5000`, `startcombat player`).
-  3. Trigger knockdown via `forceav fatigue -50` (not `setav fatigue -50`, which leaves current fatigue positive).
-  4. **Broken behavior (before fix):** At 240 FPS, the Bandit flings violently off-balance/midair instead of collapsing straight down to his knees as at `iMaxFPS=60`.
+- **Standalone `Oblivion64.exe` Repro Steps (verified on Level-1 New Game and `weye` saves; zero mouse clicking required):**
+  1. Open `` ` `` and paste (`Ctrl+V`):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     tgm
+     fw 00038EEE 1
+     set gamehour to 12
+     player.PositionWorld 6200 63424 1024 270 Tamriel
+     ```
+     Wait `~1.5 s` with `` ` `` closed for `"Loading area..."`.
+  2. Reopen `` ` `` and paste (`Ctrl+V` — spawns, equips, and aggros persistent Aelwin `00185fe1`), then close `` ` `` for `~1 s` so he draws his sword:
+     ```text
+     player.SetPos X 6200
+     player.SetPos Y 63424
+     player.SetPos Z 1024
+     player.SetAngle Z 270
+     player.SetAngle X 0
+     prid 00185fe1
+     enable
+     moveto player
+     SetPos X 6060
+     SetPos Y 63424
+     SetPos Z 1024
+     SetAngle Z 90
+     additem 00000C0C 1
+     equipitem 00000C0C
+     setav health 5000
+     startcombat player
+     ```
+  3. Reopen `` ` `` and paste (`Ctrl+V` — triggers `DoKnockDown` automatically without clicking), then close `` ` ``:
+     ```text
+     prid 00185fe1
+     forceav fatigue -50
+     ```
+  4. **Before (`240 Hz`):** Aelwin violently flings midair before falling (`27,139 px` vs. `R#7527`). **After (`240 Hz` / `60 Hz`):** collapses straight down onto his knees in place.
 - **Guarding QA Scenarios:** `s_phys_knockdown_ragdoll`, `s_combat_knockback_ragdoll_block`, `s_phys_traps_dps_pushback_ragdoll`
 
 ![Bug A-6 Knockdown Ragdoll Triptych](../issues/G-90/triptych_knockdown_ragdoll_240hz.png)
@@ -259,10 +402,20 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   1. Under `bPhysicsInterpolation=1`, whenever a frame hitch triggers `N >= 2` Havok catch-up substeps (`afTime = N/60s`), `bhkWindListener` multiplied wind force by `N + 1` *on top of* `applyForce(afTime, ...)`, causing a sudden quadratic `N*(N+1)` wind spike on hanging signs and ragdolls.
   2. Under `bPhysicsInterpolation=0` above 120 FPS (when Havok steps at `dt = 1/120s`), Z-key object grabbing and Telekinesis (`hkMouseSpringAction`) applied unscaled per-step `m_objectDamping`, `m_springElasticity * invDt`, and `m_springDamping`, making grabbed clutter sag noticeably lower and over-damp compared to 60 Hz / `bPhysicsInterpolation=1`.
 - **Runtime proof (`s_phys_zgrab_spring_stiffness`, `main #103` -> `PR #99 #109`, `f02990`):** Lifting an Iron Cuirass (`0001C6D1`) via `Z`-grab under `bPhysicsInterpolation=0` at 240 FPS sags sharply on `main #103` (`V#7539`, **`5,372 px`** vs Retail `R#7523`, `5,317 px` vs 60 Hz `V#7537`), while `PR #99 #109` (`V#7545`) lifts cleanly back to Retail/60 Hz parity (**`2,653 px`** vs Retail, **`5,116 px`** vs BEFORE, and **`0 px`** diff vs `bPhysicsInterpolation=1` `V#7541`). *(Note: A live `iMaxFPS=12` / `5`-substep thunderstorm `fw 00038EF2 1` check outside `WeyeExterior` on `signwawnetinn.nif` — confirmed `iFlags = 1` `WIND` in `Oblivion - Meshes.bsa` — showed no observable quadratic sign blow-out between `main #103` and `PR #99 #109`, leaving `bhkWindListener`'s `fscale = 1.0f` fix algebraically verified.)*
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save or New Game):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0`, `iMaxFPS=240`, and `[HAVOK] bPhysicsInterpolation=0`.
-  2. `coc Weye`, look at a spawned Iron Cuirass (`player.placeatme 0001C6D1 1 55 0`) or tabletop clutter, hold `Z` (Grab) and pitch/flick the camera upward.
-  3. **Broken behavior (before fix):** Under `bPhysicsInterpolation=0` at 240 FPS, grabbed objects hang lower and snap stiffly compared to `iMaxFPS=60` or `bPhysicsInterpolation=1`.
+- **Standalone `Oblivion64.exe` Repro Steps (verified on Level-1 New Game and `weye` saves with `[HAVOK] bPhysicsInterpolation=0`):**
+  1. Open `` ` `` and paste (`Ctrl+V`):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     coc Weye
+     ```
+  2. Reopen `` ` ``, paste (`Ctrl+V` — spawns Iron Cuirass `0001C6D1` dead-center on the crosshair), and close `` ` ``:
+     ```text
+     player.placeatme 0001C6D1 1 75 0
+     player.SetAngle X 55
+     ```
+  3. Hold `Z` (Grab) on the Iron Cuirass and pitch upward (`~2–3 s`), then release `Z`.
+  4. **Before (`240 Hz, bPhysicsInterpolation=0`):** Iron Cuirass sags lower and snaps stiffly (`5,372 px` vs. `R#7523`). **After (`240 Hz` / `60 Hz` / `bPhysicsInterpolation=1`):** lifts smoothly at identical `60 Hz` height (`0 px` diff vs. `bPhysicsInterpolation=1`).
 - **Guarding QA Scenarios:** `s_phys_zgrab_spring_stiffness`, `s_havok_alchemy_traps`, `s_wave4_traps_hinges_oblivion_shaders`
 
 ![Bug A-8 Z-Grab Spring Stiffness Triptych](../issues/G-92/triptych_zgrab_spring_240hz.png)
@@ -277,9 +430,70 @@ Every reproduction sequence below depends **only on `Oblivion64.exe`** (from any
   - **B-3 ([`G-96`](../issues/G-96/README.md), `src/TESShared/GlobalFunc.cpp:1327-1334`, `src/Oblivion/Misc/Main.cpp:789-794`, `src/TESShared/FaceGen/BSFaceGenNiNode.cpp:421-457`):**
     - *Everyday player effect (continuous 64 Hz NPC head/eye tracking stutter):* When walking or strafing past NPCs above 60 FPS, `BSFaceGenNiNode` froze head/eye updates for 3–4 frames (`25/33` = **`75.8%`** of frames at `0.000°` in a live Tier-0 `240.0 FPS` `4.17 ms` Win32 `UpdateEyeTracking` trace over a `-12° -> -45°` strafe past Skingrad Guard `0002937e`) and snapped up to **`3.67°`/frame** at 64 Hz; switching to `appTimer.GetSeconds()` above 60 Hz reduces frozen frames to **`0/33` (`0%`)** with smooth `~0.955°` steps (`max 1.52°`).
     - *Internal `NodeInFrustum` check (does NOT affect screen rendering or pop-in):* `NodeInFrustum` does not cause rendered geometry or shadows to pop in/out on screen (`Main::DrawWorld` already renders with current camera matrices); it only gates internal AI/script visibility checks (`player.GetLOS`) and frustum-culled animation/fade checks. Keying on `Main::QFrameCount()` fixes `5/5` dense snaps (`10/25` queries) + `3/3` `+4 ms` visual snaps failing `player.GetLOS 00185fe1` (`+4..+12 ms` on `main #103`) -> `5/5` + `3/3` (`100%`) passing immediately on `PR #101 #111`.
-- **Standalone `Oblivion64.exe` Repro Steps (works from any save, or after starting a New Game and finishing character creation):**
-  1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-  2. Enter 3rd-person (`R`) while standing still and sweep the mouse smoothly (`B-1` 4x slower turn-in-place footwork, `B-2` chase cam lag). For `B-3` continuous NPC head/eye tracking, leave AI active (`tai` off) beside an NPC outdoors and strafe sideways back and forth past them at 240 FPS while watching their head and eyes track you (`75.8%` frozen frames with coarse 64 Hz snaps Before vs smooth per-frame tracking After). For `B-3`'s `4–12 ms` internal `NodeInFrustum` `GetLOS` check (which does not affect screen rendering), open `` ` ``, run `coc WeyeExterior`, reopen `` ` ``, pin Aelwin (`set gamehour to 12`, `tai`, `prid 00185fe1`, `MoveTo player`, `SetPos X 570`, `SetPos Y 63033`, `SetPos Z 960`, `SetAngle Z 335`, `player.SetPos X 490`, `player.SetPos Y 63205`, `player.SetPos Z 965`, `player.SetAngle Z 155`), close `` ` ``, reopen `` ` `` to turn 180° away (`player.SetAngle Z 335`, close `` ` ``), and flick rapidly 180° back onto Aelwin while an active per-frame script/quest checks `GetLOS`.
+- **Standalone `Oblivion64.exe` Repro Steps (verified on Level-1 New Game and `weye` saves):**
+  1. **3rd-person turn (`G-94`) & chase-cam lerp (`G-95`):** Toggle 3rd-person (`R` if needed, weapons sheathed for `G-94`), open `` ` ``, and paste (`Ctrl+V`):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     fw 00038EEE 1
+     set gamehour to 12
+     SetGS fVanityModeWheelMin 215
+     player.PositionWorld 6200 63424 1024 270 Tamriel
+     ```
+     Wait `~1.5 s` with `` ` `` closed, then sweep the mouse smoothly horizontally (`G-94`: legs shuffle 4x slower Before vs. 1:1 `60 Hz` stride After) or whip `~90°` quickly near a bridge brazier (`G-95`: `+17.1 px` brazier / `+21 px` scene lag Before vs. `-0.3 px` / `-1 px` After).
+  2. **Continuous NPC head/eye tracking (`G-96a`, immediately visible):** In 1st-person (`R` if in 3rd-person), paste Block 1 above (`PositionWorld 6200 ...`), wait `~1.5 s`, then paste (`Ctrl+V` — leaves AI active without `tai`, places restrained Aelwin `00185fe1` directly ahead, and glides smoothly right via `HoldKey 32`):
+     ```text
+     player.SetPos X 6200
+     player.SetPos Y 63424
+     player.SetPos Z 1024
+     player.SetAngle Z 270
+     player.SetAngle X 0
+     player.SetAV Speed 40
+     player.SetAV Athletics 0
+     prid 00185fe1
+     enable
+     moveto player
+     SetRestrained 1
+     SetPos X 6060
+     SetPos Y 63424
+     SetPos Z 1024
+     SetAngle Z 90
+     HoldKey 32
+     ```
+     Close `` ` `` and watch Aelwin's eyes/head track you for `~1.2 s` (`75.8%` frozen frames Before vs. smooth every-frame glide After), then reopen `` ` `` and paste (`Ctrl+V` — or swap `HoldKey 30` / `ReleaseKey 30` to glide left):
+     ```text
+     ReleaseKey 32
+     player.GetPos Y
+     ```
+  3. **Internal `NodeInFrustum` / `GetLOS` `4–12 ms` check (`G-96b`):** Paste (`Ctrl+V`), wait to load:
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     coc WeyeExterior
+     ```
+     Reopen `` ` `` and paste (`Ctrl+V` — pins Aelwin dead-center outside Weye cottage and prints `hero sees Aelwin Merowald`):
+     ```text
+     fw 00038EEE 1
+     set gamehour to 12
+     tai
+     prid 00185fe1
+     enable
+     MoveTo player
+     SetPos X 570
+     SetPos Y 63033
+     SetPos Z 960
+     SetAngle Z 335
+     player.SetPos X 490
+     player.SetPos Y 63205
+     SetPos Z 965
+     player.SetAngle Z 155
+     player.GetLOS 00185fe1
+     ```
+     Paste (`Ctrl+V` — turns 180° away and prints `hero can't see Aelwin Merowald`), close `` ` ``, and flick `180°` back onto Aelwin while a per-frame script/quest evaluates `GetLOS` (`5/5` snaps lag `4–12 ms` Before -> `100%` Frame-1 pass After; screen rendering unaffected):
+     ```text
+     player.SetAngle Z 335
+     player.GetLOS 00185fe1
+     ```
 - **Guarding QA Scenarios:** `s_phys_chase_cam_lerp`, `s_look_around`, `s_phys_ballistic_arrow_drop_push_cam`, `s_phys_mounted_horse_gallop_turn_jump_slope`, `s_facegen_racemenu_chargen`
 
 ![Bug B-1 3rd-Person Turn-In-Place Footwork Triptych](../issues/G-94/triptych_3p_turn_in_place_240hz.png)

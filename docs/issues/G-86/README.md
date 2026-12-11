@@ -45,23 +45,22 @@ On long-range high-arc bow shots (`~18.76 s` flight time, `-75.0°` elevation ac
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on standalone unshimmed `Oblivion64.exe` (`Display:iMaxFPS=240`, `Display:iPresentInterval=0`, real `SDL2.dll`) from any save or a New Game:
+Verified on standalone unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both a Level-1 New Game and `weye` saves (`2+`-line pastes auto-execute on `Ctrl+V` when PR `#102` is present):
 
-1. Launch standalone `Oblivion64.exe` with `Display:iMaxFPS=240` (`iPresentInterval=0`), load any save (or start a New Game), and toggle first-person view (`R` if needed).
-2. Open the console (`` ` ``) and prepare deterministic bow equipment and stats:
+1. **Equip bow & warp to Talos Bridge:** Toggle 1st-person view (`R` if in 3rd-person). Open the console (`` ` ``) and paste (`Ctrl+V`, equips Steel Bow + Iron Arrows with `Marksman=0, Luck=0` and loads `ICTalosBridge03`):
    ```text
    stopquest Tutorials
+   stopquest MQ01
    tai
-   tgm
    player.additem 000733d9 1
    player.additem 00017829 30
    player.equipitem 000733d9
    player.equipitem 00017829
-   player.setav marksman 0
-   player.setav luck 0
+   player.SetAV Marksman 0
+   player.SetAV Luck 0
    coc ICTalosBridge03
    ```
-3. Once Talos Bridge loads, open the console (`` ` ``), pin weather/noon, and move to the target anchor inside `ICTalosBridge03`:
+2. **Anchor target point (`X = 4300`):** Once Talos Bridge loads, reopen `` ` `` and paste (`Ctrl+V`), then close and reopen `` ` `` briefly (`~0.3 s`) so the player settles cleanly at `Z = 1023.90`:
    ```text
    fw 00038EEE 1
    set gamehour to 12
@@ -71,7 +70,7 @@ Verified on standalone unshimmed `Oblivion64.exe` (`Display:iMaxFPS=240`, `Displ
    player.SetAngle Z 0
    player.SetAngle X 0
    ```
-   Close and reopen the console briefly (`` ` `` twice) so `player` snaps onto `(4300, 63424, 1024)` before spawning `TargetHeavy01`, then place the static target and move to the high-arc firing line `7,288 u` east:
+3. **Place archery target & move to firing line (`X = 11588`):** Paste (`Ctrl+V`, places static `TargetHeavy01` `00000CED` and aims `-75.0°` West):
    ```text
    player.placeatme 00000CED 1 0 0
    player.SetPos X 11588
@@ -80,8 +79,7 @@ Verified on standalone unshimmed `Oblivion64.exe` (`Display:iMaxFPS=240`, `Displ
    player.SetAngle Z 270
    player.SetAngle X -75.0
    ```
-4. Close the console (`` ` ``), hold Left Mouse Button for `>= 2.5 s` (full draw), release cleanly, and wait `~21 s` for the `~18.76 s` high-arc flight to complete.
-5. Open the console (`` ` ``) and teleport directly in front of the target (press `F` after closing to lower the bow):
+4. **Fire & inspect:** Close `` ` `` and wait `~2 s` for `"Loading area..."` to finish. Make sure your Steel Bow is drawn in hand (press `F` once if sheathed), hold **Left Mouse Button for `>= 2.5 s`** (full draw) without moving the mouse, release cleanly, and wait `~21 s` for the `~18.76 s` high-arc flight to land. Reopen `` ` `` and paste (`Ctrl+V`; press `F` after closing to lower your bow):
    ```text
    player.SetPos X 4354
    player.SetPos Y 63424
@@ -89,9 +87,9 @@ Verified on standalone unshimmed `Oblivion64.exe` (`Display:iMaxFPS=240`, `Displ
    player.SetAngle Z 270
    player.SetAngle X 22
    ```
-- **Observed standalone result (`240 Hz`):**
-  - **Base `BEFORE` (`g86_standalone_107`):** Top beam of `TargetHeavy01` (`00000CED`) is empty; the arrow fell short beneath the beam (`rc=0`).
-  - **PR `#92` `AFTER` (`g86_standalone_108`):** The Iron Arrow cleanly impales the center of the top wooden beam with the `Iron Arrow` prompt active (`rc=0`), matching `60 Hz`.
+5. **Observed results:**
+   - **Before (`240 FPS`, `g86_standalone_107` / `V#7718`):** Top beam of `TargetHeavy01` (`00000CED`) is empty; the arrow fell `~18.1 u` lower / `~4.85 u` shorter onto the cobblestones below (`rc=0`).
+   - **After (`240 FPS`, `g86_standalone_108` / `V#7719`, matching `60 Hz`):** The Iron Arrow impales the dead center of the top wooden beam with the `Iron Arrow` pickup prompt active (`0 px` `60 Hz` diff vs. `R#7717`, `rc=0`), verified on both Level-1 New Game and `weye` saves.
 
 ---
 

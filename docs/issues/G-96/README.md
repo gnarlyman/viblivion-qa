@@ -28,30 +28,80 @@ Because `BSTimer::UpdateHiRes()` intentionally keeps `appTimer.GetTime()` on 15.
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` (or `iMaxFPS=0`) under `[Display]` in `Oblivion.ini`.
-2. From any save (or after starting a New Game and finishing character creation), open the console (`` ` ``) and teleport to `WeyeExterior`:
-   ```text
-   coc WeyeExterior
-   ```
-   `coc WeyeExterior` closes the console automatically while loading. Once in Weye, reopen the console (`` ` ``), set daytime so Aelwin Merowald is outdoors, and pin Aelwin Merowald (`00185fe1`) dead-center in front of the player:
-   ```text
-   set gamehour to 12
-   tai
-   prid 00185fe1
-   MoveTo player
-   SetPos X 570
-   SetPos Y 63033
-   SetPos Z 960
-   SetAngle Z 335
-   player.SetPos X 490
-   player.SetPos Y 63205
-   player.SetPos Z 965
-   player.SetAngle Z 155
-   ```
-   Close the console (`` ` ``) so `UpdateCamera` centers Aelwin directly on the crosshair.
-3. **For continuous NPC head & eye tracking (immediately visible at 240 FPS):** Spawn or stand beside an NPC outdoors with AI active (no `tai`) and strafe steadily back and forth across their field of view at 240 FPS while watching their face closely. On `main`, their head and eyes noticeably hold still for several frames and snap forward at 64 Hz; with PR #101, head and eye tracking glides smoothly every frame.
-4. **For internal `NodeInFrustum` / `GetLOS` timing (4–12 ms internal check only):** With Aelwin pinned above, reopen `` ` ``, turn 180° away (`player.SetAngle Z 335`, close `` ` ``), then **flick the mouse rapidly 180° back onto Aelwin** at 240 FPS. *(Note: On-screen rendering is already unaffected because `Main::DrawWorld` does not use this cache to pop world objects in/out; only internal AI/script `GetLOS` and frustum-gated checks see `1–3` stale frames / `4–12 ms` inside a single `15.6 ms` `GetTickCount()` tick, so confirming `GetLOS` manually requires an active per-frame script/quest `GetLOS` check rather than opening `` ` `` after the flick.)*
-5. **Broken behavior (before fix):** `BSFaceGenNiNode` steps NPC head/eye tracking on coarse `15.6 ms` 64 Hz `GetTickCount()` ticks (`75.8%` frozen frames at 240 FPS), and during fast 240 FPS flicks `NodeInFrustum` reuses pre-turn `cullPlanes` for `1–3` frames (`4–12 ms`) causing `player.GetLOS` / internal visibility queries to report an on-screen NPC as off-screen. **After fix:** `BSFaceGenNiNode` uses per-frame `appTimer.GetSeconds()` deltas above 60 Hz (`0%` frozen frames), and `NodeInFrustum` updates immediately on the snap frame (`Main::QFrameCount()`).
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` / uncapped `0`) from both Level-1 New Game and `weye` saves:
+
+1. **Continuous NPC head & eye tracking (`G-96a` — immediately visible at 240 FPS):**
+   - **(a)** Toggle 1st-person view (`R` if needed). Open `` ` `` and paste (`Ctrl+V`):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     fw 00038EEE 1
+     set gamehour to 12
+     player.PositionWorld 6200 63424 1024 270 Tamriel
+     ```
+     Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish.
+   - **(b)** Reopen `` ` `` and paste (`Ctrl+V` — keeps AI **active** without `tai`, places restrained Aelwin Merowald `00185fe1` directly in front of you in daylight, and strafes smoothly right via `HoldKey 32`):
+     ```text
+     player.SetPos X 6200
+     player.SetPos Y 63424
+     player.SetPos Z 1024
+     player.SetAngle Z 270
+     player.SetAngle X 0
+     player.SetAV Speed 40
+     player.SetAV Athletics 0
+     prid 00185fe1
+     enable
+     moveto player
+     SetRestrained 1
+     SetPos X 6060
+     SetPos Y 63424
+     SetPos Z 1024
+     SetAngle Z 90
+     HoldKey 32
+     ```
+     Close `` ` `` and watch Aelwin's **head and eyes** turn toward you while sliding right for `~1.2 s`, then reopen `` ` `` and paste (`Ctrl+V` — stops right strafe and prints `Y`, or swap `HoldKey 30` / `ReleaseKey 30` to glide back left):
+     ```text
+     ReleaseKey 32
+     player.GetPos Y
+     ```
+   - **(c) Observed results:**
+     - **Before (`240 FPS`):** Head and eyes freeze completely for `3/4` frames (**`75.8%` frozen frames**) and snap forward in coarse 64 Hz jumps up to `3.67°`.
+     - **After (`240 FPS`):** Head and eye tracking updates smoothly on **every rendered frame (`0%` freezes**, `~0.955°` / `4.17 ms`).
+
+2. **Internal `NodeInFrustum` / `GetLOS` `4–12 ms` snap check (`G-96b` — does NOT affect screen rendering):**
+   - **(a)** Open `` ` `` and paste (`Ctrl+V` — auto-runs and warps to Weye Exterior):
+     ```text
+     stopquest Tutorials
+     stopquest MQ01
+     coc WeyeExterior
+     ```
+   - **(b)** Once Weye loads, reopen `` ` `` and paste (`Ctrl+V` — pins Aelwin `00185fe1` dead-center outside Weye cottage and confirms `hero sees Aelwin Merowald`):
+     ```text
+     fw 00038EEE 1
+     set gamehour to 12
+     tai
+     prid 00185fe1
+     enable
+     MoveTo player
+     SetPos X 570
+     SetPos Y 63033
+     SetPos Z 960
+     SetAngle Z 335
+     player.SetPos X 490
+     player.SetPos Y 63205
+     player.SetPos Z 965
+     player.SetAngle Z 155
+     player.GetLOS 00185fe1
+     ```
+     To test a `180°` snap, paste (`Ctrl+V` — turns 180° away and prints `hero can't see Aelwin Merowald`), close `` ` ``, then flick rapidly 180° back onto Aelwin while an active per-frame script/quest checks `player.GetLOS 00185fe1`:
+     ```text
+     player.SetAngle Z 335
+     player.GetLOS 00185fe1
+     ```
+   - **(c) Observed results:**
+     - **Note:** On-screen rendering (`Main::DrawWorld`) is unaffected; only internal `GetLOS` and frustum-gated checks see the `4–12 ms` cache lag.
+     - **Before (`240 FPS`):** `NodeInFrustum` keeps stale pre-turn `cullPlanes` for `1–3` frames (`4–12 ms`), returning `0` (`FALSE`) on `5/5` snaps (`10/25` queries) even when Aelwin stands dead-center on screen.
+     - **After (`240 FPS`):** Updates on the exact snap frame (`Main::QFrameCount()`), passing `5/5` (`25/25`, `100%`) on Frame 1 (`+4 ms`).
 
 ## Verification & Visual Evidence (`main #103` -> `PR #101 #111` + Tier-0 Trace)
 

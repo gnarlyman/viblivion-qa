@@ -27,10 +27,47 @@
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Load any save (or after starting a New Game and finishing character creation), open the console (`` ` ``), enter an interior (e.g., `coc Weye`), enable `tgm` so he doesn't kill a low-HP character while drawing his sword, spawn a weapon-equipped Bandit (`player.placeatme 0003DC47 1 110 0`), select him by clicking in console and equip an Iron Longsword + trigger combat (`additem 00000C0C 1`, `equipitem 00000C0C`, `setav health 5000`, `startcombat player`). *(Note: `setav fatigue -50` only alters base fatigue while current fatigue remains positive; use `forceav fatigue -50` to drop `Actor::GetFatigue() < 0` and immediately invoke `DoKnockDown` while his weapon is drawn.)*
-3. Close console briefly, re-open console on the Bandit, run `forceav fatigue -50`, close console, and observe the knockdown collapse.
-4. **Broken behavior (before fix):** With `0x1600` (`P_WEAPON`) attached and `DoKnockDown` / `hktoNiTransform` seeing `bhkWorld::fDeltaTime == 0.0f` on 3 out of 4 frames at 240 FPS, the Bandit violently rebounds/flings midair instead of collapsing straight down to his knees in place (`iMaxFPS=60` / Retail).
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves (`uses persistent Aelwin Merowald 00185fe1 via prid — zero manual mouse clicking required`):
+
+1. **Teleport to sunlit Talos Bridge:** Open `` ` `` and paste (`Ctrl+V`, enables `tgm` so Aelwin cannot kill low-HP saves):
+   ```text
+   stopquest Tutorials
+   stopquest MQ01
+   tgm
+   fw 00038EEE 1
+   set gamehour to 12
+   player.PositionWorld 6200 63424 1024 270 Tamriel
+   ```
+   Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish.
+2. **Spawn, equip & aggro Aelwin:** Reopen `` ` `` and paste (`Ctrl+V`):
+   ```text
+   player.SetPos X 6200
+   player.SetPos Y 63424
+   player.SetPos Z 1024
+   player.SetAngle Z 270
+   player.SetAngle X 0
+   prid 00185fe1
+   enable
+   moveto player
+   SetPos X 6060
+   SetPos Y 63424
+   SetPos Z 1024
+   SetAngle Z 90
+   additem 00000C0C 1
+   equipitem 00000C0C
+   setav health 5000
+   startcombat player
+   ```
+   Close `` ` `` briefly (`~1 s`) so Aelwin draws his Iron Longsword (`P_WEAPON` attached).
+3. **Trigger knockdown (`DoKnockDown`):** Reopen `` ` `` and paste (`Ctrl+V` — auto-executes via `prid` without clicking; `forceav` is required because `setav` keeps current fatigue positive):
+   ```text
+   prid 00185fe1
+   forceav fatigue -50
+   ```
+   Close `` ` `` immediately and watch his collapse.
+4. **Observed results:**
+   - **Before (`240 FPS`):** Aelwin violently flings/rebounds upward midair (`s_phys_knockdown_ragdoll` `V#7531` `(-0.63, -24.81)`, `27,139 px` vs. Retail `R#7527`).
+   - **After (`240 FPS`, matching `60 FPS`):** Collapses straight down onto his knees in place (`(3.41, -22.97)` / `(3.47, -22.93)` across `bPhysicsInterpolation=1/0`, matching `60 Hz` & Retail).
 
 ## Verification & Visual Evidence (`main #103` -> `PR #99 #109`)
 

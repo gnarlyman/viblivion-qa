@@ -26,24 +26,48 @@ Walking or running into a peaceful NPC blocking a hallway, bridge, or tavern doo
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Open the console (`` ` ``) from any save or New Game and run:
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves:
+
+1. **Teleport to dry Talos Bridge:** Open `` ` `` and paste (`Ctrl+V`):
    ```text
-   coc ICTalosBridge03
+   stopquest Tutorials
+   stopquest MQ01
    tai
+   fw 00038EEE 1
+   set gamehour to 12
+   player.PositionWorld 6797 63424 1024 270 Tamriel
+   ```
+   Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish.
+2. **Spawn Aelwin & run hands-free push:** Reopen `` ` `` and paste (`Ctrl+V`, normalizes movement speed and places peaceful Aelwin Merowald `00185fe1` dead-center ahead at `X = 6725`, then starts running straight into him via `HoldKey 17`):
+   ```text
    player.SetPos X 6797
    player.SetPos Y 63424
    player.SetPos Z 1024
    player.SetAngle Z 270
+   player.SetAngle X 0
+   player.SetAV Speed 40
+   player.SetAV Athletics 0
+   SetGS fMoveNoWeaponMult 1.0
+   SetGS fMoveRunAthleticsMult 0.0
+   SetGS fMoveEncumEffect 0.0
+   SetGS fMoveEncumEffectNoWea 0.0
    prid 00185fe1
    enable
    moveto player
    SetPos X 6725
    SetPos Y 63424
    SetPos Z 1024
+   HoldKey 17
    ```
-3. Close the console and hold `W` (Run forward) straight into Aelwin Merowald for 1–2 seconds along the bridge.
-4. **Broken behavior (before fix):** Above 100 FPS (`iMaxFPS=120` or `240`), Aelwin is pushed ~30–42% less distance down the bridge than at 60 or 90 FPS (`iMaxFPS=60`).
+   Close `` ` `` and let your character push Aelwin along the bridge for **`~1.5 s`**, then reopen `` ` `` and paste (`Ctrl+V`, stops movement and prints Aelwin's final `X`):
+   ```text
+   ReleaseKey 17
+   prid 00185fe1
+   GetPos X
+   ```
+3. **Observed results:**
+   - **Before (`240 FPS`, `120+ FPS` & VRR):** Aelwin is pushed `~30–42%` shorter distance down the bridge (`X ~ 6670–6679` vs. `6630` over `~1.5 s`, or `6705.4` vs. `6694.5–6695.2` over `1.2 s` at `fMoveRunMult=1.5`; `123.05 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`).
+   - **After (`240 FPS`, matching `60 FPS`):** Pushes Aelwin smoothly at full `60 Hz` speed (`X = 6629.5–6630.1` over `1.5 s`, `209.90 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`, plus `b96 -> b102` Matrix)
 

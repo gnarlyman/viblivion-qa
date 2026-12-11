@@ -26,20 +26,30 @@ Standing inside continuous Ayleid poison-gas traps (`ARTrapGasCloud01`), magical
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` in `Oblivion.ini`.
-2. Load any save (or start a New Game), open the console (`` ` ``), and set a clean `10.00 HP` max health pool (avoiding the `"Your Health is low"` `MQ01Script` stage-72 popup) inside a stack of `ARTrapGasCloud01` (`0004BC74`) volumes:
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both a Level-1 New Game and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present; commands after `coc` stop because `coc` closes the console):
+
+1. **Setup & teleport into Weye:** Ensure God Mode (`tgm`) is OFF. Open the console (`` ` ``) and paste (`Ctrl+V` — auto-runs all lines, normalizes max HP to `10.00` without triggering the low-HP `MQ01Script` popup, and loads `Weye`):
    ```text
-   coc Weye
    stopquest MQ01
    stopquest Tutorials
-   player.setav endurance 1
-   player.setav health 8
+   player.SetAV Endurance 1
+   player.SetAV Health 8
    player.ResetHealth
-   player.placeatme 0004BC74 6 0 0
+   coc Weye
    ```
-   *(Make sure God Mode `tgm` is off; `MaxHealth = Health_SetAV + 2 * Endurance = 10.00 HP`.)*
-3. Close the console, stand still inside the stacked gas clouds for ~3.2 seconds (`3.3 s` until reopening console), then inspect the red HUD health bar or run `player.GetAV Health` in the console.
-4. **Broken behavior (before fix):** At 240 FPS, health only drops **~23.5%** (`10.00 -> 7.65 HP`, red HUD bar remains mostly full), compared to **~70.5%** (`10.00 -> 2.95 HP` at 60 Hz `iMaxFPS=60` and `2.96 HP` at 240 Hz after the fix, draining nearly three-quarters of the bar).
+2. **Spawn gas traps & run exposure:** Once Weye loads, reopen `` ` `` and paste (`Ctrl+V`, places 6 stacked `ARTrapGasCloud01` volumes and prints starting `Health = 10.00`):
+   ```text
+   player.placeatme 0004BC74 6 0 0
+   player.GetAV Health
+   ```
+   Close `` ` ``, stand still inside the glowing gas for `~3.2 s` while watching the red HUD health bar, then reopen `` ` `` and paste (`Ctrl+V`, prints remaining HP and enables `tgm` so you stay alive):
+   ```text
+   player.GetAV Health
+   tgm
+   ```
+3. **Observed results:**
+   - **Before (`240 FPS`):** loses only `~24–29%` HP (`10.00 -> 7.12` Level-1 / `7.52` `weye`, `7.65` in `g85_vis7_*`), leaving the HUD red bar mostly full.
+   - **After (`240 FPS`, matching `60 FPS`):** loses `~70–80%` HP (`10.00 -> 2.03` Level-1 / `2.64` `weye`, `2.96` in `g85_vis7_*` vs. `2.95` at `60 Hz`), draining most of the health bar.
 
 ## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
 

@@ -781,27 +781,27 @@ def main() -> None:
         ],
     )
 
-    # 5b. G-93: Walkable uphill slope drift (Base #107 vs unified PR #92 #108, Retail #7525)
+    # 5b. G-93: Walkable uphill slope drift (Base #107 vs unified PR #92 #108, Retail #7741, unobstructed Weye hillside)
     make_triptych_and_blink(
         ISSUES_DIR / "G-93" / "triptych_slope_uphill_240hz.png",
         ISSUES_DIR / "G-93" / "blink_slope_uphill_240hz.gif",
         [
             (
-                _load_with_inset(_run_shot(7525, 2384)),
+                _load_with_inset(_run_shot(7741, 3174), hline_y=168),
                 "Bug G-93b (Uphill Slope) — Retail 60 Hz",
-                "Baseline hill climb position below boulder (R#7525)",
+                "Open Weye hillside climb after 4.0 s: X=1953.33, Z=431.18 (R#7741)",
                 C_60,
             ),
             (
-                _load_with_inset(_run_shot(7562, 2384)),
+                _load_with_inset(_run_shot(7743, 3174), hline_y=168),
                 "Bug G-93b — Base 240 Hz (BEFORE)",
-                "Overshoots +69.4 u uphill (+27.0 u higher Z, V#7562)",
+                "Overshoots +18.08 u uphill (+13.21 u Z, rock drops below line, V#7743)",
                 C_BASE,
             ),
             (
-                _load_with_inset(_run_shot(7565, 2384)),
+                _load_with_inset(_run_shot(7745, 3174), hline_y=168),
                 "Bug G-93b — PR #92 240 Hz (AFTER Fix)",
-                "72% drift removed (within ~19 u / +8.3 u Z, V#7565)",
+                "93.1% X / 95.6% Z drift removed (X=1952.08, Z=431.76, V#7745)",
                 C_FIXED,
             ),
         ],

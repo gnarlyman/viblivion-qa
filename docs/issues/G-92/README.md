@@ -28,9 +28,23 @@
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0`, `iMaxFPS=240`, and `[HAVOK] bPhysicsInterpolation=0`.
-2. `coc Weye`, look at a spawned Iron Cuirass (`player.placeatme 0001C6D1 1 55 0`) or tabletop clutter, hold `Z` (Grab) and flick the mouse upward or left/right.
-3. **Broken behavior (before fix):** Under `bPhysicsInterpolation=0` at 240 FPS, grabbed items droop lower under the upward lift spring and snap stiffly with heavy damping compared to `iMaxFPS=60` or `bPhysicsInterpolation=1`.
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`, and `[HAVOK] bPhysicsInterpolation=0` in `Oblivion.ini`) from both Level-1 New Game and `weye` saves:
+
+1. **Enter Weye:** Open `` ` `` and paste (`Ctrl+V` — auto-runs and closes console):
+   ```text
+   stopquest Tutorials
+   stopquest MQ01
+   coc Weye
+   ```
+2. **Spawn Iron Cuirass (`0001C6D1`) directly in the crosshair:** Reopen `` ` ``, paste (`Ctrl+V`), and close `` ` ``:
+   ```text
+   player.placeatme 0001C6D1 1 75 0
+   player.SetAngle X 55
+   ```
+3. **Grab & lift:** Hold `Z` (Grab) on the Iron Cuirass right under the crosshair and pitch/flick the mouse upward (`~2–3 s`), then release `Z`.
+4. **Observed results:**
+   - **Before (`240 FPS, bPhysicsInterpolation=0`):** Iron Cuirass sags noticeably lower under the lift spring (`5,372 px` vs. `R#7523`) and snaps stiffly with over-damping compared to `60 Hz` or `bPhysicsInterpolation=1`.
+   - **After (`240 FPS, bPhysicsInterpolation=0`):** Lifts smoothly back to exact `60 Hz` / `bPhysicsInterpolation=1` height (`0 px` diff vs. `bPhysicsInterpolation=1` `V#7541`). *(Note: `bhkWindListener`'s `fscale = 1.0f` hitch-gust fix remains algebraically verified without a visual runtime diff.)*
 
 ## Verification & Visual Evidence (`main #103` -> `PR #99 #109`)
 

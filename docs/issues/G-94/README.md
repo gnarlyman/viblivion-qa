@@ -25,9 +25,22 @@ In 3rd-person view, turning in place with the mouse or right thumbstick triggers
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` in `Oblivion.ini`.
-2. Load any save (or start a New Game and finish character creation), sheathe weapons, press `R` to enter 3rd-person view while standing still, and rotate the camera smoothly with the mouse or right stick.
-3. **Broken behavior (before fix):** 3rd-person turn-in-place footwork animation scales 4x smaller at 240 FPS than at `iMaxFPS=60`.
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves *(uses smooth real-time mouse sweep or gamepad stick; OBSE `SetMouseSpeedX` quantizes to 64 Hz ticks and does not replicate smooth 240 Hz mouse turns)*:
+
+1. **Setup sunlit 3rd-person view on Talos Bridge:** Toggle 3rd-person view (`R` if in 1st-person) with weapons sheathed (`F` if raised). Open `` ` `` and paste (`Ctrl+V` — auto-runs all lines, zooms camera onto legs via `fVanityModeWheelMin`, and warps onto dry flagstones):
+   ```text
+   stopquest Tutorials
+   stopquest MQ01
+   fw 00038EEE 1
+   set gamehour to 12
+   SetGS fVanityModeWheelMin 215
+   player.PositionWorld 6200 63424 1024 270 Tamriel
+   ```
+   Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to clear (optional: run `tm` to hide HUD while inspecting).
+2. **Sweep smoothly in place:** Steadily move the mouse horizontally (or lightly deflect the right thumbstick) while watching the character's feet and sandals on the bridge stones.
+3. **Observed results:**
+   - **Before (`240 FPS`):** 3rd-person turn-in-place footwork plays **4x slower** / stalls in partial half-steps (`6,340 px` leg/sandal delta vs. After at `32.967 s`).
+   - **After (`240 FPS`, matching `60 FPS`):** Feet step briskly stride-for-stride matching `60 Hz` across all `22/22` capture frames.
 
 ## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
 
