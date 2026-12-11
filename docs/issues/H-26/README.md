@@ -12,6 +12,8 @@
 
 Default `vibqa sweep` (`cli.py:698,1702`, `worker.py:103`, `app.py:124`) runs **`66/66` (`63` confirmed) scenarios at `640x480` (`iSceneScale=100`, `iUIScale=100`)** (`s_display_widescreen_msaa_bloom_matrix` `recommended_ini_overrides` / `matrix_variants` aren't auto-run in sweeps), and `FollowsDrawable()` (`Renderer.cpp:656-660`) clamps windowed runs to desktop resolution unless `bFull Screen=1` + `bNativeResolution=0` or a shim `SDL_GetWindowSizeInPixels` override is used. **Plan:** add High-Res / Scaling Canary Matrix covering **`2560x1440`**, **`3840x2160`**, **`3440x1440` (`21:9`)**, **`iSceneScale=75` w/ `MSAA 0x` & `4x`**, and **`iUIScale=150`**
 
+**Correction (2026-12-08):** the harness does support other resolutions. Scenarios set `Display:iSize W/H` in `ini_overrides` (both engines) and viblivion-only keys such as `iSceneScale` in `viblivion_ini_overrides`. Only `s_display_widescreen_msaa_bloom_matrix` (1280x720) uses it, so the remaining gap is scenario coverage (no 2K/4K, `iSceneScale` or `iUIScale` scenario), not a missing harness feature. Not checked: whether the HUD masks and exemptions scale to other sizes.
+
 ## Evidence & References
 
 [cli.py:698,1702](../../../src/vibqa/cli.py#L698), [sandbox.py:328-341](../../../src/vibqa/sandbox.py#L328), [scenarios/index.json](../../../scenarios/index.json)

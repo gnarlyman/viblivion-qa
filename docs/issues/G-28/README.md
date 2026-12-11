@@ -27,3 +27,7 @@
 - **Standalone In-Game Reproduction (`Oblivion64.exe` on `main` `de4912a`):**
   1. Set `iSceneScale=75` under `[Display]` in `Oblivion.ini` (test both `iMultiSamples=0` and `iMultiSamples=4`) at `1080p` or `4K`, and load any save.
   2. Equip/cast Chameleon or approach an Oblivion Gate / refractive effect behind cover -> refraction outline shrinks/shifts top-left (`MSAA 4x`) or depth-occludes incorrectly (`MSAA 0x`).
+
+## Hand-off brief
+
+[`handoff_G-28_G-31.md`](handoff_G-28_G-31.md): code-audit findings for G-28 and G-31 and how to run the harness at other resolutions.
