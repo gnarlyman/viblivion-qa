@@ -20,7 +20,7 @@ Other ways to start one: `repro <file>` runs a script file, `repro` runs the cli
 
 **What gets put back afterwards:**
 - Held keys and the frame step.
-- Game and INI settings changed with `SetGS` / `SetNumericINISetting` / etc., including `iMaxFPS` and the time multiplier.
+- Game and INI settings changed with `SetGS` / `SetNumericINISetting` / etc., including `iMaxFPS` and the time multiplier. A script's change to `[HAVOK] bPhysicsInterpolation` takes effect at once (the game otherwise reads it only at startup), so a physics-mode bug needs no INI edit or restart.
 - Debug toggles (`tgm`, `tai`, `tcl`, `tdetect`, ...) and the camera view.
 - Last, the world itself, from a save the script makes before its first line. That save is deleted once the world is back; if the restore fails, it is kept and the console names it.
 
@@ -50,11 +50,14 @@ SetGS fMoveCharWalkMin 1.5                     <- remembered and put back afterw
 | `@view first` / `@view third` | Camera view. |
 | `@expect <expr> <op> <number> [+- <tol>]` | A check; counts as PASS or FAIL. `<` and `>` take no tolerance. |
 | `@let <name> = <expr>` | Keeps a value; later lines read it as `$name`. |
+| `@ref <name> = <expr>` | Keeps the reference an expression returns, such as an object it places: `@ref box = player.PlaceAtMe 0001C6D1 1 75 0`. `$box` then reads as its form ID, in expressions (`$box.GetPos Z`) and console lines (`prid $box`). |
 | `@print <expr>` / `@echo <text>` | Logs a value / text. |
 | `@screenshot <name>` | Saves the next frame as `Repro_<name>.png` beside the game. |
 | `@keep` | Leaves the world as the script left it (no restore). |
 
 **Expressions** are ordinary script expressions (`player.GetPos X`, `GetAV Health * 2`, `GetNumericINISetting "fDefaultFOV:Display"`). An expression may name one reference by form ID (`00185fe1.GetPos X`). Without one, it runs on the reference selected with `prid`, else on the player.
+
+**Runs repeat exactly.** Under `@fps`, every frame is exactly 1/N s of game time. At 240 FPS, physics steps on only some frames: one in four with interpolation on (1/60 s steps), one in two with it off (1/120 s steps). The runner lines the physics step up when the script starts, after each load and at each `@fps` change, so a line lands on the same physics frame every run however long the loads took. Combat AI is the exception: its timing still differs from run to run (see G-90 below).
 
 **Errors are found before anything runs:** every malformed line is reported with its line number, and the script does not start. A console line is compiled when it runs, because a reference such as a door only exists once an earlier line has loaded its cell. A line that does not compile stops the script, and teardown still runs.
 
@@ -91,8 +94,29 @@ Each was run at least three times, with identical numbers every time. One base r
 |---|---|
 | ![before](assets/g86_before_240.png) | ![after](assets/g86_after_240.png) |
 
+Re-checked on 2026-12-11 on the final engine branch (`feat/console-repro` `d68b49a`, which lines physics up after loads) + `#88`, with and without `#92`: all nine results are identical to the table above, digit for digit.
+
 **Notes, for the PR author:**
 
 1. **G-35:** the PR's standalone steps (drop in at `coc ICTalosBridge03` and wait) leave the player floating at the surface. `GetPos Z` reads `-5.00` there on every build, so nothing shows. A short dive followed by letting go shows the 240 FPS stop error, and `#92` fixes it (`7.2` u off before, `1.6` u after). In this dive the swimmer stops *higher* than at 60 FPS. The PR describes it sinking about 7 u deeper. That figure comes from the longer `s_water_swim_horse` sequence.
 2. **G-68:** the PR's standalone steps (`coc`, then `player.moveto 0004E28E -120 0 0`) give `529.6` on **both** builds, so they don't show the fix. The drop needs the swim that comes first in `s_water_horse_moveto_probe`. `3_g68.txt` includes it.
 3. **G-93a / G-93b / G-87 / G-88:** the PR's numbers come from the harness timeline, so the absolute values differ a little from these scripts. The before/after split is the same.
+
+## PR #99 Repros
+
+[`new-coke/viblivion#99`](https://github.com/new-coke/viblivion/pull/99) (`1f824bb`) fixes four high-FPS physics bugs. The scripts in [`pr99/`](pr99/) were run on plain `Oblivion64.exe`, no shim:
+
+- **Before:** `feat/console-repro` `d68b49a` + `#88`.
+- **After:** the same + `#99`.
+
+| Script | Bug | Before (base) | After (`#99`) | Notes |
+|---|---|---|---|---|
+| [`2_g92.txt`](pr99/2_g92.txt) | G-92 grab spring sag (240 FPS, `bPhysicsInterpolation=0`) | **FAIL** `67.72` | **PASS** `77.62` | Height of a grabbed cuirass above the player 0.1 s after the view levels. 60 FPS: `82.12`; 240 FPS with interpolation on: `81.05` on both builds. `#99` removes about 70% of the lag, not all of it. Same to 0.003 u over 3 runs each. |
+| [`1_g90.txt`](pr99/1_g90.txt) | G-90 knockdown fling (240 FPS) | thrown out of view in **2 of 7** runs | dropped in place in **7 of 7** | Screenshot check, **not reliable**: the bug needs Aelwin in combat, and combat AI timing differs from run to run (seeding the game's random numbers did not change that). Without combat (`SetAlert 1`) or with AI off, no build shows it. His position after the fall does not separate the builds either. |
+
+Not scripted: the wind fix in `bhkWindListener::Update`. The PR itself notes it could not be shown visually.
+
+**Notes, for the PR author:**
+
+1. **G-92:** in a script, `player.PlaceAtMe 0001C6D1 1 75 0` at Talos Bridge put the cuirass under the bridge deck and it fell into the river (every run); the script lifts it to `Z 1060` first. Raising the view by hand gives a different sag every try, so the script raises it in four fixed steps.
+2. **G-92 at 60 FPS:** with interpolation off, 60 FPS gives `82.12` on both builds, as expected (the fix is inactive at 60 Hz).

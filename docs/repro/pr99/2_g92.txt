@@ -1,0 +1,35 @@
+@repro G-92 grab spring sag at 240 FPS, physics interpolation off
+; Grab a cuirass with Z and raise the view. 0.1 s after the view levels, it is 82.1 units up at 60 FPS.
+; At 240 FPS with [HAVOK] bPhysicsInterpolation=0 it lags: 67.7 before PR #99, 77.6 after.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+tgm
+player.PositionWorld 6200 63424 1024 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetAngle Z 270
+player.SetAngle X 55
+SetNumericINISetting "bPhysicsInterpolation:HAVOK" 0
+@ref cuirass = player.PlaceAtMe 0001C6D1 1 75 0
+prid $cuirass
+SetPos X 6125
+SetPos Y 63424
+SetPos Z 1060
+@wait 1s
+@press grab
+@wait 0.25s
+player.SetAngle X 40
+@wait 50ms
+player.SetAngle X 25
+@wait 50ms
+player.SetAngle X 10
+@wait 50ms
+player.SetAngle X 0
+@wait 100ms
+@expect $cuirass.GetPos Z - player.GetPos Z > 72.7
