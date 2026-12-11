@@ -449,6 +449,24 @@
       "source_sha256": "6a370c07af686e1eab38990847207c5c9e72e8ebb0effd825bf0cf8f4336d8c8"
     },
     {
+      "name": "s_console_paste",
+      "subsystem": "Menus & UI",
+      "intent": "Verify console clipboard paste (Ctrl+V): single-line paste inserts at cursor without executing until Enter, mid-line paste with trailing CRLF inserts at cursor, and multi-line paste executes each non-empty line one by one (gold +350 total, speed 95, strength 88).",
+      "status": "unconfirmed",
+      "exit_frame": 1120,
+      "shot_frames": [
+        800,
+        850,
+        936,
+        990,
+        1095
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "viblivion-only console paste verification scenario",
+      "source": "viblivion-qa",
+      "source_sha256": "b4d3d75bbe94ef2511e79bfbbc2a29f826feb5c83769a01fdaf06cfd1a2e9aec"
+    },
+    {
       "name": "s_console_world_cmds",
       "subsystem": "Quests & Scripts",
       "intent": "Console & world commands: god mode, coc WeyeExterior, exercises hex-FormID faction/class/race/birthsign/ownership/effect/sound commands, ForceWeather (ThunderstormKvatch -> Clear), SetCameraFOV/ClipDist/Fog, Play/StopMagicShaderVisuals & MagicEffectVisuals, ToggleTrees, and exterior walk; no crash-prone debug commands (no OutputLocalMapPictures/ShowRenderPasses/GetAlarmed/SetOpenState/ReloadCurrentWeather).",
@@ -3396,6 +3414,70 @@
       "source_sha256": "f1a3c8fa4ca0f6908f8629c174e7afe6f0cf727555cb4f399652998d38b6e336"
     },
     {
+      "name": "s_showcase_battle",
+      "subsystem": "Menus & UI",
+      "intent": "Showcase #1: single multi-line paste two-army battle in ICArena.",
+      "status": "unconfirmed",
+      "exit_frame": 1420,
+      "shot_frames": [
+        1050,
+        1180,
+        1380
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "console paste showcase",
+      "source": "viblivion-qa",
+      "source_sha256": "7e39a7137da1b553567b9fa31a1ec74ebaf41cba4dfb88d4787bf38e736c2a5a"
+    },
+    {
+      "name": "s_showcase_pyramid",
+      "subsystem": "Menus & UI",
+      "intent": "Showcase #2: single multi-line paste 5-tier 3D physics pyramid in ICArena.",
+      "status": "unconfirmed",
+      "exit_frame": 1300,
+      "shot_frames": [
+        1050,
+        1140,
+        1240
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "console paste showcase",
+      "source": "viblivion-qa",
+      "source_sha256": "88ff297e3740f9a24898f44d4f7e7f51160f78abaadb05599955c904a1f565cd"
+    },
+    {
+      "name": "s_showcase_pyramid_ext_repro",
+      "subsystem": "Menus & UI",
+      "intent": "Repro: paste Example 2 (hardcoded setpos near 0,0) while standing in open exterior space (WeyeExterior).",
+      "status": "unconfirmed",
+      "exit_frame": 1320,
+      "shot_frames": [
+        1050,
+        1160,
+        1280
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "repro pyramid paste in exterior open space",
+      "source": "viblivion-qa",
+      "source_sha256": "7152e786ed6651a9f8380380e5e2301e5bfbc186e96a9bb79c3f84c37748b599"
+    },
+    {
+      "name": "s_showcase_pyramid_open",
+      "subsystem": "Menus & UI",
+      "intent": "Open-space safe Cheese Wheel & Watermelon Pyramid in WeyeExterior (relative to player, zero setpos).",
+      "status": "unconfirmed",
+      "exit_frame": 1320,
+      "shot_frames": [
+        1050,
+        1160,
+        1260
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "open-space safe pyramid showcase",
+      "source": "viblivion-qa",
+      "source_sha256": "f8fd402fb65d57a8b1ff42eeea40468912019b09ffbfe9e6d4d2c661f5cccae7"
+    },
+    {
       "name": "s_spawn_guard_fp",
       "subsystem": "World & Cells",
       "intent": "Spawn a guard, first person: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): exactly \"player.placeatme 0002937e 1 90 0\", close the console and stand still looking straight ahead (no turning); shots every 40 frames.",
@@ -3643,6 +3725,25 @@
       "world_anchor_frame": 750,
       "owner_note": "owner 2026-11-19: confirmed | earlier note: Swamp (replaces hanging VindaselExterior/BravilEntrance01): TelepeExterior. Intent: an exterior of this theme that loads; walk forward, turn. Pair cand-s_swamp_telepe-b0203 completed all 2725 frames, first swapped divergence at frame 2722 (not a scenario verdict). Needs owner look at the pictures; never confirmed by an agent.",
       "source_sha256": "02385356408313c263c311c57e8d2d4da4b7a296e43cb6cdc6ec535e2f674bee"
+    },
+    {
+      "name": "s_third_person_reticle",
+      "subsystem": "Menus & UI",
+      "intent": "Compare 3rd-person reticle/crosshair and interact/steal prompt visibility between Retail and viblivion: 3rd-person open space, 3rd-person vs 1st-person on unowned Guard NPC (talk prompt), and 3rd-person vs 1st-person on owned Iron Cuirass 0002FDA5 in ICMarketDistrictTheBestDefense (red steal hand prompt).",
+      "status": "confirmed",
+      "exit_frame": 2640,
+      "shot_frames": [
+        780,
+        1360,
+        1420,
+        2420,
+        2480,
+        2560
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "3rd-person crosshair/reticle and steal indicator parity test",
+      "source": "viblivion-qa",
+      "source_sha256": "56d1b28e7633aca5e21ac4a629a9bd9dbaee0b523d2f3a4adeaf413cd536fd17"
     },
     {
       "name": "s_triangle_pick_distance_scaling",

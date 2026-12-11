@@ -143,6 +143,10 @@ typedef const Uint8* (*PFN_SDL_GetKeyboardState)(int* numkeys);
 typedef Uint32 (*PFN_SDL_GetRelativeMouseState)(int* x, int* y);
 typedef Uint32 (*PFN_SDL_GetWindowFlags)(void* window);
 typedef void*  (*PFN_SDL_CreateWindow)(const char* title, int x, int y, int w, int h, Uint32 flags);
+typedef int    (*PFN_SDL_HasClipboardText)(void);
+typedef char*  (*PFN_SDL_GetClipboardText)(void);
+typedef int    (*PFN_SDL_SetClipboardText)(const char* text);
+typedef void*  (*PFN_SDL_malloc)(size_t size);
 
 static HMODULE g_hSelf = nullptr;
 static HMODULE g_hRealSdl = nullptr;
@@ -157,6 +161,10 @@ static PFN_SDL_GetKeyboardState                g_realSdlGetKeyboardState = nullp
 static PFN_SDL_GetRelativeMouseState           g_realSdlGetRelMouseState = nullptr;
 static PFN_SDL_GetWindowFlags                  g_realSdlGetWindowFlags = nullptr;
 static PFN_SDL_CreateWindow                    g_realSdlCreateWindow = nullptr;
+static PFN_SDL_HasClipboardText                g_realSdlHasClipboardText = nullptr;
+static PFN_SDL_GetClipboardText                g_realSdlGetClipboardText = nullptr;
+static PFN_SDL_SetClipboardText                g_realSdlSetClipboardText = nullptr;
+static PFN_SDL_malloc                          g_realSdlMalloc = nullptr;
 
 // Real Vulkan pointers
 static PFN_vkGetInstanceProcAddr g_realVkGetInstanceProcAddr = nullptr;
@@ -473,7 +481,14 @@ enum EvType {
     EV_MOUSE_BTN_UP   = 4,
     EV_ALT_F4   = 5,
     EV_FACE     = 6,
+    EV_CLIPBOARD = 7,
 };
+
+static const int kMaxClipTexts = 64;
+static char* g_clipTexts[kMaxClipTexts] = {};
+static int g_numClipTexts = 0;
+static const char* g_synthClipboard = nullptr;
+static char* g_synthClipboardOwned = nullptr;
 
 struct ScriptEv {
     LONG64 frame;
@@ -588,7 +603,7 @@ static void LoadInputScript() {
         ShimLog("script: failed to open '%s'", path);
         return;
     }
-    char line[1024];
+    static char line[16384];
     while (fgets(line, sizeof(line), f)) {
         char* p = line;
         while (*p == ' ' || *p == '\t') ++p;
@@ -645,6 +660,30 @@ static void LoadInputScript() {
         } else if (strcmp(verb, "face") == 0) {
             unsigned long formId = strtoul(p, nullptr, 16);
             AddEvent(adj, EV_FACE, (int)(uint32_t)formId, 0);
+        } else if (strcmp(verb, "clipboard") == 0) {
+            size_t len = strlen(p);
+            while (len > 0 && (p[len - 1] == '\n' || p[len - 1] == '\r'))
+                p[--len] = '\0';
+            if (g_numClipTexts < kMaxClipTexts) {
+                char* buf = (char*)malloc(len + 1);
+                if (buf) {
+                    size_t oi = 0;
+                    for (size_t i = 0; i < len; ++i) {
+                        if (p[i] == '\\' && i + 1 < len) {
+                            char nx = p[i + 1];
+                            if (nx == 'n') { buf[oi++] = '\n'; ++i; continue; }
+                            if (nx == 'r') { buf[oi++] = '\r'; ++i; continue; }
+                            if (nx == 't') { buf[oi++] = '\t'; ++i; continue; }
+                            if (nx == '\\') { buf[oi++] = '\\'; ++i; continue; }
+                        }
+                        buf[oi++] = p[i];
+                    }
+                    buf[oi] = '\0';
+                    int idx = g_numClipTexts++;
+                    g_clipTexts[idx] = buf;
+                    AddEvent(adj, EV_CLIPBOARD, idx, 0);
+                }
+            }
         } else if (strcmp(verb, "load_mark") == 0) {
             // Script frame at which Retail's cell-changing load began (H-23). Not an input:
             // UpdateLoadPause snaps the held clock to it when this run's load starts.
@@ -2607,6 +2646,13 @@ static void AdvanceInputScript() {
             }
         } else if (ev.type == EV_FACE) {
             DoFace((uint32_t)ev.a, relFrame);
+        } else if (ev.type == EV_CLIPBOARD) {
+            if (ev.a >= 0 && ev.a < g_numClipTexts) {
+                g_synthClipboard = g_clipTexts[ev.a];
+                ShimLog("IN f=%lld rel=%lld clipboard len=%zu",
+                        (long long)g_frame, (long long)relFrame,
+                        g_synthClipboard ? strlen(g_synthClipboard) : 0);
+            }
         }
     }
 }
@@ -4047,6 +4093,10 @@ static bool EnsureRealSdl() {
     g_realSdlGetRelMouseState = (PFN_SDL_GetRelativeMouseState)GetProcAddress(g_hRealSdl, "SDL_GetRelativeMouseState");
     g_realSdlGetWindowFlags   = (PFN_SDL_GetWindowFlags)GetProcAddress(g_hRealSdl, "SDL_GetWindowFlags");
     g_realSdlCreateWindow     = (PFN_SDL_CreateWindow)GetProcAddress(g_hRealSdl, "SDL_CreateWindow");
+    g_realSdlHasClipboardText = (PFN_SDL_HasClipboardText)GetProcAddress(g_hRealSdl, "SDL_HasClipboardText");
+    g_realSdlGetClipboardText = (PFN_SDL_GetClipboardText)GetProcAddress(g_hRealSdl, "SDL_GetClipboardText");
+    g_realSdlSetClipboardText = (PFN_SDL_SetClipboardText)GetProcAddress(g_hRealSdl, "SDL_SetClipboardText");
+    g_realSdlMalloc           = (PFN_SDL_malloc)GetProcAddress(g_hRealSdl, "SDL_malloc");
     return true;
 }
 
@@ -4203,6 +4253,46 @@ Uint32 Shim_SDL_GetWindowFlags(void* window) {
         flags &= ~SDL_WINDOW_MINIMIZED;
     }
     return flags;
+}
+
+int Shim_SDL_HasClipboardText(void) {
+    EnsureRealSdl();
+    if (g_enabled && g_synthClipboard != nullptr) {
+        return g_synthClipboard[0] != '\0' ? 1 : 0;
+    }
+    return g_realSdlHasClipboardText ? g_realSdlHasClipboardText() : 0;
+}
+
+char* Shim_SDL_GetClipboardText(void) {
+    EnsureRealSdl();
+    if (g_enabled && g_synthClipboard != nullptr) {
+        size_t len = strlen(g_synthClipboard);
+        char* out = g_realSdlMalloc ? (char*)g_realSdlMalloc(len + 1) : nullptr;
+        if (out) {
+            memcpy(out, g_synthClipboard, len + 1);
+            return out;
+        }
+    }
+    return g_realSdlGetClipboardText ? g_realSdlGetClipboardText() : nullptr;
+}
+
+int Shim_SDL_SetClipboardText(const char* text) {
+    EnsureRealSdl();
+    if (g_enabled) {
+        free(g_synthClipboardOwned);
+        g_synthClipboardOwned = nullptr;
+        if (text) {
+            size_t len = strlen(text);
+            g_synthClipboardOwned = (char*)malloc(len + 1);
+            if (g_synthClipboardOwned)
+                memcpy(g_synthClipboardOwned, text, len + 1);
+        }
+        g_synthClipboard = g_synthClipboardOwned ? g_synthClipboardOwned : "";
+        ShimLog("OUT f=%lld set_clipboard len=%zu text=[%s]",
+                (long long)g_frame, strlen(g_synthClipboard), g_synthClipboard);
+        return 0;
+    }
+    return g_realSdlSetClipboardText ? g_realSdlSetClipboardText(text) : -1;
 }
 
 } // extern "C"

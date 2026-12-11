@@ -26,6 +26,9 @@ WRAPPED_EXPORTS: dict[str, str] = {
     "SDL_GetKeyboardState": "Shim_SDL_GetKeyboardState",
     "SDL_GetRelativeMouseState": "Shim_SDL_GetRelativeMouseState",
     "SDL_GetWindowFlags": "Shim_SDL_GetWindowFlags",
+    "SDL_HasClipboardText": "Shim_SDL_HasClipboardText",
+    "SDL_GetClipboardText": "Shim_SDL_GetClipboardText",
+    "SDL_SetClipboardText": "Shim_SDL_SetClipboardText",
 }
 
 VSWHERE_DEFAULT = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")

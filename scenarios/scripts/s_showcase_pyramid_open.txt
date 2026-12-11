@@ -1,0 +1,34 @@
+# Showcase #2b (Open Space Safe): Wooden Box/Crate Formation in WeyeExterior (zero setpos)
+# shot: weye_loaded @1050
+# shot: boxes_spawned @1160
+# shot: boxes_settled @1260
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+825 text coc WeyeExterior
+860 key_down 0x1C
+864 key_up 0x1C
+880 key_down 0x29
+884 key_up 0x29
+1060 key_down 0x29
+1064 key_up 0x29
+1075 clipboard tgm\nplayer.setangle z 330\nplayer.placeatme 00022BE4 1 340 0\nplayer.setangle z 340\nplayer.placeatme 00022BE4 1 340 0\nplayer.setangle z 350\nplayer.placeatme 00022BE4 1 340 0\nplayer.setangle z 0\nplayer.placeatme 00022BE4 1 340 0\nplayer.setangle z 10\nplayer.placeatme 00022BE4 1 340 0\nplayer.setangle z 20\nplayer.placeatme 00022BE4 1 340 0\nplayer.setangle z 30\nplayer.placeatme 00022BE4 1 340 0\nplayer.setangle z 340\nplayer.placeatme 00022BE4 1 260 0\nplayer.setangle z 350\nplayer.placeatme 00022BE4 1 260 0\nplayer.setangle z 0\nplayer.placeatme 00022BE4 1 260 0\nplayer.setangle z 10\nplayer.placeatme 00022BE4 1 260 0\nplayer.setangle z 20\nplayer.placeatme 00022BE4 1 260 0\nplayer.setangle z 348\nplayer.placeatme 00022BE5 1 190 0\nplayer.setangle z 0\nplayer.placeatme 00022BE5 1 190 0\nplayer.setangle z 12\nplayer.placeatme 00022BE5 1 190 0\nplayer.setangle z 0
+1080 key_down 0x1D
+1082 key_down 0x2F
+1084 key_up 0x2F
+1086 key_up 0x1D
+1100 key_down 0x29
+1104 key_up 0x29
