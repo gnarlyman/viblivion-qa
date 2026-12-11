@@ -27,53 +27,59 @@
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both Level-1 New Game and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` with PR `#102`):
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both Level-1 New Game (even with Fortify Speed/Athletics buffs) and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present):
 
 1. **Midair landing hover-ooze (`G-93a`):**
-   - **(a)** Open `` ` `` and paste (`Ctrl+V` — warps onto dry sunlit Talos Bridge flagstones without entering Lake Rumare):
+   - **(a) Warp onto dry sunlit Talos Bridge flagstones, drop from `Z = 1950`, & observe touchdown:** Open `` ` ``, paste Block 1 (`sets midday & faces West `4.7124` rad`), wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`) until settled on `1023.90`, then paste Block 2 and close `` ` `` hands-off (optionally paste Block 3 after `~1.75 s` for a live `GetPos Z` readout):
+   - **(b) Console commands (`Ctrl+V`):**
      ```text
      stopquest Tutorials
      stopquest MQ01
      tgm
+     player.PositionWorld 6140 63424 1030 4.7124 Tamriel
      fw 00038EEE 1
      set gamehour to 12
-     player.PositionWorld 6140 63424 1030 270 Tamriel
      ```
-     Wait `~1.5 s` with `` ` `` closed so `"Loading area..."` clears and your feet settle onto `Z = 1023.90`.
-   - **(b)** Reopen `` ` ``, paste (`Ctrl+V`), and close `` ` `` hands-off:
+     Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, paste, and close `` ` `` hands-off:
      ```text
      player.SetPos Z 1950
      player.SetAngle Z 270
      ```
+     *(Optional after `~1.75 s` free-fall:)*
+     ```text
+     player.GetPos Z
+     player.GetPos X
+     ```
    - **(c) Observed results:**
-     - **Before (`240 FPS`):** Hits an invisible midair cushion `~8.7 u` above the deck (`Z = 1030.3–1032.6` at `1.9 s`) and oozes downward for `~1.04 s` before resting at `1023.90`.
-     - **After (`240 FPS`, matching `60 FPS`):** Falls cleanly straight onto the flagstones (`1023.90`) with `0.00 s` hover-ooze.
+     - **Before (`240 FPS`):** Hits an invisible midair cushion `~6–8.7 u` above the deck (`Z = 1029.48` live at `1.75 s`; `Z = 1032.56` in `s_phys_hover_ooze_landing`) and oozes slowly downward over `~1.04 s` before resting at `1023.90`.
+     - **After (`240 FPS`, matching `60 FPS`):** Drops cleanly straight onto the flagstones (`Z = 1023.90` at `1.75 s` on both `240 Hz` & `60 Hz`) with `0.00 s` hover-ooze.
 
 2. **Walkable uphill slope drift (`G-93b` — wide-open Weye grassy hillside, zero walls/piers/rocks):**
-   - **(a)** Switch to 3rd-person view (`R` if needed) to watch the climb up toward Weye cottage. Open `` ` `` and paste (`Ctrl+V` — normalizes stats across ANY save and places you squarely at the bottom of the unobstructed grassy hillside):
+   - **(a) Warp to bottom of unobstructed Weye hillside, normalize stats, & climb `4 s` hands-free:** Switch to **3rd-person (`R` if in 1st-person)**. Open `` ` ``, paste Block 1, wait `~2 s` (`until "Loading area..." clears`; `close ` `` ` `` ` if your save started outdoors`), then paste Block 2 (`HoldKey 17` climbs straight up toward Weye cottage), wait `~4 s`, then paste Block 3:
+   - **(b) Console commands (`Ctrl+V`):**
      ```text
      stopquest Tutorials
      stopquest MQ01
      tgm
-     fw 00038EEE 1
-     set gamehour to 12
-     player.SetAV Speed 40
-     player.SetAV Athletics 0
+     player.ForceAV Speed 40
+     player.ForceAV Athletics 0
      SetGS fMoveNoWeaponMult 1.0
      SetGS fMoveRunMult 1.5
      SetGS fMoveRunAthleticsMult 0.0
      SetGS fMoveEncumEffect 0.0
      SetGS fMoveEncumEffectNoWea 0.0
-     player.PositionWorld 2280 64900 175 270 Tamriel
+     SetGS fMoveSneakMult 1.0
+     player.PositionWorld 2280 64900 175 4.7124 Tamriel
+     fw 00038EEE 1
+     set gamehour to 12
      ```
-     Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish.
-   - **(b)** Reopen `` ` `` and paste (`Ctrl+V` — locks straight uphill `Angle Z 270` and climbs hands-free via `HoldKey 17`):
+     Wait `~2 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, and paste:
      ```text
      player.SetAngle Z 270
      player.SetAngle X 8
      HoldKey 17
      ```
-     Let your character climb hands-free for **`~4 seconds`** toward Weye cottage, then reopen `` ` `` and paste (`Ctrl+V`):
+     Let your character climb hands-free for **`~4 seconds`** toward Weye cottage, then reopen `` ` `` and paste:
      ```text
      ReleaseKey 17
      player.GetPos X
@@ -81,8 +87,8 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
      ```
      *(Or mount Bay Horse `0004e28f` via `prid 0004e28f` -> `enable` -> `moveto player` and ride uphill.)*
    - **(c) Observed results:**
-     - **Before (`240 FPS`):** Climbs noticeably faster and higher uphill (`s_phys_slope_uphill_drift` `V#7743`: **`X = 1935.25, Z = 444.39`**, **`+18.08 u` horizontal / `+13.21 u` vertical overshoot** vs. `60 Hz`; live unshimmed `240 Hz`: `X = 1919.5, Z = 452.2` vs. `60 Hz` `1936.2–1937.9, Z = 438.8–439.8`).
-     - **After (`240 FPS`, matching `60 FPS`):** Eliminates **`93.1%` horizontal / `95.6%` vertical drift** (`V#7745`: **`X = 1952.08, Z = 431.76`** vs. Retail `R#7741` & `60 Hz` `V#7744` `X = 1953.33, Z = 431.18`; live unshimmed `240 Hz`: `X = 1936.8–1937.2, Z = 439.2–439.4`, `96–98%` drift removed).
+     - **Before (`240 FPS`):** Climbs noticeably faster and higher uphill (`s_phys_slope_uphill_drift` `V#7743`: **`X = 1935.25, Z = 444.39`**, **`+18.08 u` horizontal / `+13.21 u` vertical overshoot** vs. `60 Hz`; live unshimmed `240 Hz`: `X = 1915.74–1916.15, Z = 453.34–453.49`).
+     - **After (`240 FPS`, matching `60 FPS`):** Eliminates **`93.1%` horizontal / `95.6%` vertical drift** (`V#7745`: **`X = 1952.08, Z = 431.76`** vs. Retail `R#7741` & `60 Hz` `V#7744` `X = 1953.33, Z = 431.18`; live unshimmed `240 Hz`: `X = 1933.90–1934.26, Z = 440.79–441.00`, matching `60 Hz` `1932.51, Z = 441.80`).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`, plus 6-rate Matrix)
 

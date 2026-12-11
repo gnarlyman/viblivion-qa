@@ -27,43 +27,42 @@
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves on wide-open unobstructed sandy beach north of the bridge (`0` shoreline boulders in the path):
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game (even with Fortify Speed/Athletics buffs) and `weye` saves on wide-open unobstructed sandy shore north of Talos Bridge (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present):
 
-1. **Warp to Talos Bridge:** Toggle 1st-person view (`R` if in 3rd-person). Open `` ` `` and paste (`Ctrl+V` — auto-runs and closes console):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   tgm
-   coc ICTalosBridge03
-   ```
-2. **Swim onto open sandy beach (or inspect hands-off buoyancy):** Reopen `` ` `` and paste (`Ctrl+V` — normalizes speed, enters clear open water at `(3650, 64600, -25)` facing `285°` toward the clean sandy shore, and swims hands-free via `HoldKey 17`; *for pure vertical hands-off settle, use `SetPos Z -20` and `SetAngle X 0` without `HoldKey 17` and watch the waterline horizon drop for `1.5 s`*):
-   ```text
-   fw 00038EEE 1
-   set gamehour to 12
-   player.SetPos X 3650
-   player.SetPos Y 64600
-   player.SetPos Z -25
-   player.SetAngle Z 285
-   player.SetAngle X -15
-   player.SetAV Speed 40
-   player.SetAV Athletics 0
-   SetGS fMoveRunMult 1.0
-   SetGS fMoveRunAthleticsMult 0.0
-   SetGS fMoveNoWeaponMult 1.0
-   SetGS fMoveEncumEffect 0.0
-   SetGS fMoveEncumEffectNoWea 0.0
-   HoldKey 17
-   ```
-   Close `` ` ``, let the character swim hands-free onto the open beach for **`~2.4 s`**, then reopen `` ` `` and paste (`Ctrl+V`):
-   ```text
-   ReleaseKey 17
-   player.GetPos X
-   player.GetPos Y
-   ```
-   *(Note: `player.GetPos Z` clamps to `GetWaterHeight() - 5.0 = -5.00` while near the water surface via `Actor::GetLocationOnReference()`, so surface buoyancy depth is observed visually against the shoreline or via `Data.Location.z`.)*
-3. **Observed results:**
-   - **Before (`240 FPS`):** Vertical settle runs 4x slower (`Z = -23.87 u` at `1.47 s` vs. `-33.09 u` Retail `60 Hz`, leaving the camera `~9–10 u` too high above the shoreline), and pitched shore-exit swimming drifts short/off-line (`X = 3375.65, Y = 64677.22` Level-1; `3375.18, 64677.12` `weye`).
-   - **After (`240 FPS`, matching `60 FPS`):** Settles promptly (`Z = -33.19 u`) and exits cleanly onto the beach at `X = 3381.80, Y = 64687.45` (Level-1) / `3381.54, 64687.17` (`weye`), matching `60 Hz` (`3379.99–3381.50, 64688.61–64688.86`).
+- **(a) Warp into open water in 1st-person, normalize swim stats, & swim hands-free onto the unobstructed beach:** Stay in **1st-person view (`R` if in 3rd-person)** so the camera stays clear in open water facing the sandy beach (`285°` = `4.9742` rad). Open `` ` ``, paste Block 1, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), paste Block 2 (`HoldKey 17`), watch shoreline/buoyancy for `~2.4 s`, then paste Block 3:
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tgm
+  player.PositionWorld 3650 64600 -25 4.9742 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, and paste *(for pure vertical hands-off settle, use `player.SetPos X 3650 / Y 64600 / Z -20` and `Angle X 0` without `HoldKey 17` and watch the waterline drop for `1.5 s`)*:
+  ```text
+  player.SetAngle Z 285
+  player.SetAngle X -15
+  player.ForceAV Speed 40
+  player.ForceAV Athletics 0
+  SetGS fMoveRunMult 1.0
+  SetGS fMoveRunAthleticsMult 0.0
+  SetGS fMoveNoWeaponMult 1.0
+  SetGS fMoveEncumEffect 0.0
+  SetGS fMoveEncumEffectNoWea 0.0
+  SetGS fMoveSneakMult 1.0
+  HoldKey 17
+  ```
+  Close `` ` ``, swim hands-free toward the open beach for **`~2.4 s`**, then reopen `` ` `` and paste:
+  ```text
+  ReleaseKey 17
+  player.GetPos X
+  player.GetPos Y
+  ```
+  *(Note: `player.GetPos Z` clamps to `GetWaterHeight() - 5.0 = -5.00` while near the water surface via `Actor::GetLocationOnReference()`, so surface buoyancy depth is observed against the beach slope or `state.log`.)*
+- **(c) Observed results:**
+  - **Before (`240 FPS`):** Vertical surface settle runs 4x slower (`Z = -23.87 u` at `1.47 s` vs. `-33.09 u` Retail `60 Hz`), leaving the swimmer higher (`Z = -58..-64 u`) and drifting `~18–20 u` farther west (`3478.90, 64666.76` Level-1 / `3463.71, 64674.42` `weye`).
+  - **After (`240 FPS`, matching `60 FPS`):** Settles promptly (`Z = -33.19 u` at surface; `-76..-77 u` here matching `-84 u` `60 Hz`) and converges onto `(3498.40, 64671.36)` Level-1 / `(3481.58, 64678.79)` `weye`, matching `60 Hz` (`3498.84, 64676.45`; `0.15 u` shore-exit parity in `s_phys_water_plunge_bob_arrow`).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`, plus `b96 -> b102` Matrix)
 

@@ -26,46 +26,46 @@ Light analog-stick tilt or heavy over-encumbrance creeping between `0.6 u/s` and
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves (`no ~16 s manual walk or save-stat guesswork needed`):
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game (even with Fortify Speed/Athletics buffs) and `weye` saves (`zero ~16 s manual walk or save-stat guesswork`):
 
-1. **Teleport onto dry Talos Bridge:** Open `` ` `` and paste (`Ctrl+V`):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   tgm
-   fw 00038EEE 1
-   set gamehour to 12
-   player.PositionWorld 6500 63424 1030 270 Tamriel
-   ```
-   Wait `~1.5 s` with `` ` `` closed so Talos Bridge finishes loading and you land cleanly on the flagstones.
-2. **Pitch onto cobblestone seam & start hands-free `1.5 u/s` creep:** Reopen `` ` `` and paste (`Ctrl+V`, normalizes `Speed=40, Athletics=0` and all movement multipliers to `1.5 u/s`, aims down at `Angle X 55`, prints starting `X = 6500.00`, and holds `W` via `HoldKey 17`):
-   ```text
-   player.SetPos X 6500
-   player.SetPos Y 63424
-   player.SetAngle Z 270
-   player.SetAngle X 55
-   player.SetAV Speed 40
-   player.SetAV Athletics 0
-   SetGS fMoveCharWalkMin 1.5
-   SetGS fMoveCharWalkMax 1.5
-   SetGS fMoveNoWeaponMult 1.0
-   SetGS fMoveRunMult 1.0
-   SetGS fMoveRunAthleticsMult 0.0
-   SetGS fMoveEncumEffect 0.0
-   SetGS fMoveEncumEffectNoWea 0.0
-   SetGS fMoveSneakMult 1.0
-   player.GetPos X
-   HoldKey 17
-   ```
-   Close `` ` `` and watch the cobblestone seam directly under the crosshair (`+`) for just **`~3 seconds`** (hands-free!), then reopen `` ` `` and paste (`Ctrl+V`):
-   ```text
-   ReleaseKey 17
-   player.GetPos X
-   ```
-   *(Or slightly tilt an XInput analog thumbstick at `~1–2 u/s`.)*
-3. **Observed results:**
-   - **Before (`240 FPS`):** Character feet are **dead-frozen** on the cobblestones (`X: 6500.00 -> 6499.95–6499.96` in `3 s`; `dX = -4.99 u` over `18.4 s` in `s_phys_slow_creep_stillness`) until speed exceeds `2.4 u/s`.
-   - **After (`240 FPS`, matching `60 FPS`):** Cobblestone seams glide smoothly backward immediately (`X: 6500.00 -> 6494.66–6494.99` in `3 s`; `dX = -33.98 u` over `18.4 s` in `V#7547`).
+- **(a) Warp onto dry Talos Bridge in 3rd-person, normalize to `1.5 u/s` creep, & measure `3 s` walk:** Switch to **3rd-person view (`R` if in 1st-person)**. Open `` ` `` and paste Block 1, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), then paste Block 2 (`aims down onto cobblestones, prints X = 6500.00, holds W hands-free`), watch `~3 s`, then paste Block 3:
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tgm
+  player.PositionWorld 6500 63424 1030 4.7124 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, and paste:
+  ```text
+  player.SetPos X 6500
+  player.SetPos Y 63424
+  player.SetAngle Z 270
+  player.SetAngle X 55
+  player.ForceAV Speed 40
+  player.ForceAV Athletics 0
+  SetGS fMoveCharWalkMin 1.5
+  SetGS fMoveCharWalkMax 1.5
+  SetGS fMoveNoWeaponMult 1.0
+  SetGS fMoveRunMult 1.0
+  SetGS fMoveRunAthleticsMult 0.0
+  SetGS fMoveEncumEffect 0.0
+  SetGS fMoveEncumEffectNoWea 0.0
+  SetGS fMoveSneakMult 1.0
+  player.GetPos X
+  HoldKey 17
+  ```
+  Close `` ` `` and watch your character's feet against the cobblestone seams for **`~3 s` hands-free**, then reopen `` ` `` and paste:
+  ```text
+  ReleaseKey 17
+  player.GetPos X
+  ```
+  *(Or tilt an XInput analog thumbstick slightly at `~1–2 u/s`.)*
+- **(c) Observed results:**
+  - **Before (`240 FPS`):** Character feet are **dead-frozen** on the cobblestones (`X: 6500.00 -> 6499.91–6500.00` over `3 s`; `dX = -4.99 u` over `18.4 s` in `s_phys_slow_creep_stillness`) until speed exceeds `2.4 u/s`.
+  - **After (`240 FPS`, matching `60 FPS`):** Creeps forward smoothly across the cobblestone mortar lines right away (`X: 6500.00 -> 6494.62` at `240 Hz` vs. `6494.52` at `60 Hz` over `3 s`; `dX = -33.98 u` over `18.4 s` in `V#7547`).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`)
 

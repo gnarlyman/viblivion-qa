@@ -25,22 +25,22 @@ In 3rd-person view, turning in place with the mouse or right thumbstick triggers
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves *(uses smooth real-time mouse sweep or gamepad stick; OBSE `SetMouseSpeedX` quantizes to 64 Hz ticks and does not replicate smooth 240 Hz mouse turns)*:
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves *(uses real-time mouse sweep or gamepad stick; OBSE `SetMouseSpeedX` quantizes to 64 Hz ticks and does not replicate smooth 240 Hz mouse turns)*:
 
-1. **Setup sunlit 3rd-person view on Talos Bridge:** Toggle 3rd-person view (`R` if in 1st-person) with weapons sheathed (`F` if raised). Open `` ` `` and paste (`Ctrl+V` — auto-runs all lines, zooms camera onto legs via `fVanityModeWheelMin`, and warps onto dry flagstones):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   fw 00038EEE 1
-   set gamehour to 12
-   SetGS fVanityModeWheelMin 215
-   player.PositionWorld 6200 63424 1024 270 Tamriel
-   ```
-   Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to clear (optional: run `tm` to hide HUD while inspecting).
-2. **Sweep smoothly in place:** Steadily move the mouse horizontally (or lightly deflect the right thumbstick) while watching the character's feet and sandals on the bridge stones.
-3. **Observed results:**
-   - **Before (`240 FPS`):** 3rd-person turn-in-place footwork plays **4x slower** / stalls in partial half-steps (`6,340 px` leg/sandal delta vs. After at `32.967 s`).
-   - **After (`240 FPS`, matching `60 FPS`):** Feet step briskly stride-for-stride matching `60 Hz` across all `22/22` capture frames.
+- **(a) Setup sunlit 3rd-person view on Talos Bridge:** Toggle **3rd-person view (`R` if in 1st-person)** with weapons sheathed (`F` if raised). Open `` ` ``, paste the setup block (`zooms chase cam close via fVanityModeWheelMin` and spawns at `4.7124` rad West), wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), tap **`W` once** to snap the camera directly behind your heels, then sweep the mouse smoothly horizontally:
+- **(b) Console commands (`Ctrl+V`) & action:**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  SetGS fVanityModeWheelMin 215
+  player.PositionWorld 6200 63424 1024 4.7124 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), tap `W` briefly once to align the 3rd-person camera behind your feet (optional: paste `tm` + `Enter` to hide HUD), then sweep the mouse steadily left/right (or hold steady thumbstick deflection) while watching your character's feet/sandals on the flagstones.
+- **(c) Observed results:**
+  - **Before (`240 FPS`):** 3rd-person turn-in-place footwork plays **4x slower** / stalls in partial half-steps (`6,340 px` leg/sandal delta vs. After at `32.967 s`).
+  - **After (`240 FPS`, matching `60 FPS`):** Feet step briskly stride-for-stride matching `60 Hz` across all `22/22` capture frames.
 
 ## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
 

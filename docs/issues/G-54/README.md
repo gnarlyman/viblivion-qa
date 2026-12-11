@@ -16,22 +16,23 @@ Worker w30: after `coc ICMarketDistrict01` both engines start at (32309.4, 69783
 
 Verified on unshimmed `Oblivion64.exe` from both Level-1 New Game and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present; `coc` and `player.moveto` close the console automatically):
 
-1. Open `` ` `` and paste (`Ctrl+V` — auto-runs and loads `WarehouseLock`):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   coc WarehouseLock
-   ```
-2. Once `WarehouseLock` loads, reopen `` ` `` and paste (`Ctrl+V` — `player.moveto` teleports onto the gate lock `0002B5C7` facing the stone wall and closes `` ` `` automatically):
-   ```text
-   tai
-   player.moveto 0002B5C7
-   ```
-3. Reopen `` ` `` and paste (`Ctrl+V`):
-   ```text
-   player.GetPos X
-   player.GetPos Y
-   ```
-4. **Observed results:**
-   - **Before (PR `#47` / Base):** Settles at `1522.71, 2473.63` (`3.65 u` off Retail).
-   - **After (PR `#92`, `60 Hz` & `240 Hz`):** Settles cleanly at `1523.76–1523.83, 2477.12–2477.36`, matching Retail (`1523.76, 2477.12`; `V#7700` `60 Hz`: `1523.7638, 2477.1221`, `V#7701` `240 Hz`: `0.058 u` end drift).
+- **(a) Warp into `WarehouseLock` & trigger gate push-out (`0002B5C7`):** Open `` ` ``, paste Block 1, then reopen `` ` `` once loaded and paste Block 2 (teleports directly onto gate lock `0002B5C7` flush against the wall to measure Havok's `PositionPlayer` depenetration push-out), then paste Block 3 to inspect coordinates:
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  coc WarehouseLock
+  ```
+  Wait for `WarehouseLock` to load, reopen `` ` ``, and paste:
+  ```text
+  tai
+  player.moveto 0002B5C7
+  ```
+  Reopen `` ` `` and paste:
+  ```text
+  player.GetPos X
+  player.GetPos Y
+  ```
+- **(c) Observed results:**
+  - **Before (PR `#47` / Base):** `PositionPlayer` `0.16 s` settle pushes out wrong (`1523.28, 2475.48` on Level-1 New Game; `1522.71, 2473.63` on `weye` — `1.96–3.65 u` off Retail).
+  - **After (PR `#92`, `60 Hz` & `240 Hz`):** Restores exact `60 Hz` / Retail push-out (`1523.83, 2477.36` on Level-1 at both `60 Hz` & `240 Hz`; `1523.76, 2477.12` on `weye` matching Retail `1523.76, 2477.12`, `V#7700` `60 Hz` & `V#7701` `240 Hz`).

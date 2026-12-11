@@ -14,16 +14,18 @@ Found by worker review of `s_water_swim_horse` (66.5%) and `s_wave3_underwater_s
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` from both Level-1 New Game and `weye` saves (`2+`-line block auto-executes on `Ctrl+V` when PR `#102` is present):
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present):
 
-1. Open the console (`` ` ``) and paste (`Ctrl+V` — auto-runs, drops into Lake Rumare deep water, and closes console):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   tgm
-   coc ICTalosBridge03
-   ```
-2. Stay hands-off for `~1–2 s` as the character drops into water (or dive downward in deep water and release `W`).
-3. **Observed results:**
-   - **Before (PR `#47` builds):** Unsupported swimmer misses the `bStill` stop and coasts `~6–7 u` deeper in `state.log` (`Z = -102.42`, slightly lower underwater camera view; `player.GetPos Z` clamps to `-5.00` near the surface via `Actor::GetLocationOnReference()`).
-   - **After (PR `#92`, `60 Hz` & `240 Hz`):** Stops cleanly at Retail depth (`-95.27` at `60 Hz` `V#7589` / `-93.97` at `240 Hz` `V#7590`, matching `main` & Retail).
+- **(a) Setup & warp into Lake Rumare:** Open `` ` `` and paste (`Ctrl+V` — auto-runs, sets midday hour, drops into deep water, and closes console automatically):
+- **(b) Console commands (`Ctrl+V`) & action:**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tgm
+  set gamehour to 12
+  coc ICTalosBridge03
+  ```
+  Wait `~1–2 s` hands-off after landing in water (or dive downward in deep water and release `W`; optionally reopen `` ` `` and paste `fw 00038EEE 1` + `player.GetPos Z` for clear sky).
+- **(c) Observed results:**
+  - **Before (PR `#47` builds, `60 Hz` & `240 Hz`):** Unsupported still swimmer misses `bStill` stop and coasts `~6–7 u` deeper in `state.log` (`Z = -102.42`, noticeably lower underwater camera waterline; `player.GetPos Z` clamps to `-5.00` via `Actor::GetLocationOnReference()`).
+  - **After (PR `#92`, `60 Hz` & `240 Hz`):** Stops cleanly at Retail depth (`-95.27` at `60 Hz` `V#7589` / `-93.97` at `240 Hz` `V#7590`, matching `main` & Retail).

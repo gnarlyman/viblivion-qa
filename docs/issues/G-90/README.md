@@ -27,47 +27,46 @@
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves (`uses persistent Aelwin Merowald 00185fe1 via prid — zero manual mouse clicking required`):
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves **under default `bPhysicsInterpolation=1` (as well as `=0`)** *(uses persistent Aelwin Merowald `00185fe1` via `prid` — zero manual console mouse clicking)*:
 
-1. **Teleport to sunlit Talos Bridge:** Open `` ` `` and paste (`Ctrl+V`, enables `tgm` so Aelwin cannot kill low-HP saves):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   tgm
-   fw 00038EEE 1
-   set gamehour to 12
-   player.PositionWorld 6200 63424 1024 270 Tamriel
-   ```
-   Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish.
-2. **Spawn, equip & aggro Aelwin:** Reopen `` ` `` and paste (`Ctrl+V`):
-   ```text
-   player.SetPos X 6200
-   player.SetPos Y 63424
-   player.SetPos Z 1024
-   player.SetAngle Z 270
-   player.SetAngle X 0
-   prid 00185fe1
-   enable
-   moveto player
-   SetPos X 6060
-   SetPos Y 63424
-   SetPos Z 1024
-   SetAngle Z 90
-   additem 00000C0C 1
-   equipitem 00000C0C
-   setav health 5000
-   startcombat player
-   ```
-   Close `` ` `` briefly (`~1 s`) so Aelwin draws his Iron Longsword (`P_WEAPON` attached).
-3. **Trigger knockdown (`DoKnockDown`):** Reopen `` ` `` and paste (`Ctrl+V` — auto-executes via `prid` without clicking; `forceav` is required because `setav` keeps current fatigue positive):
-   ```text
-   prid 00185fe1
-   forceav fatigue -50
-   ```
-   Close `` ` `` immediately and watch his collapse.
-4. **Observed results:**
-   - **Before (`240 FPS`):** Aelwin violently flings/rebounds upward midair (`s_phys_knockdown_ragdoll` `V#7531` `(-0.63, -24.81)`, `27,139 px` vs. Retail `R#7527`).
-   - **After (`240 FPS`, matching `60 FPS`):** Collapses straight down onto his knees in place (`(3.41, -22.97)` / `(3.47, -22.93)` across `bPhysicsInterpolation=1/0`, matching `60 Hz` & Retail).
+- **(a) Warp to sunlit Talos Bridge, spawn/aggro armed Aelwin (`00185fe1`), & trigger `DoKnockDown`:** Toggle **1st-person view (`R` if in 3rd-person)** so your character model never blocks Aelwin in front of you. Open `` ` ``, paste Block 1, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), paste Block 2 & close `` ` `` for `~1 s` so he draws his sword, then paste Block 3 (`auto-runs via prid`):
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tgm
+  player.PositionWorld 6200 63424 1024 4.7124 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, and paste:
+  ```text
+  player.SetPos X 6200
+  player.SetPos Y 63424
+  player.SetPos Z 1024
+  player.SetAngle Z 270
+  player.SetAngle X 0
+  prid 00185fe1
+  enable
+  SetRestrained 0
+  moveto player
+  SetPos X 6060
+  SetPos Y 63424
+  SetPos Z 1024
+  SetAngle Z 90
+  additem 00000C0C 1
+  equipitem 00000C0C
+  forceav health 5000
+  startcombat player
+  ```
+  Close `` ` `` briefly (`~1 s`) so Aelwin draws his Iron Longsword (`P_WEAPON` attached), then reopen `` ` ``, paste Block 3 (`forceav` is required because `setav` keeps current fatigue positive), and close `` ` `` right away:
+  ```text
+  prid 00185fe1
+  forceav fatigue -50
+  ```
+- **(c) Observed results:**
+  - **Before (`240 FPS`, `bPhysicsInterpolation=1` or `=0`):** Aelwin violently flings/leaps high into midair with arms & legs splayed (`s_phys_knockdown_ragdoll` `V#7531` `(-0.63, -24.81)`, `27,139 px` vs. Retail `R#7527`).
+  - **After (`240 FPS`, matching `60 FPS`):** Collapses smoothly straight onto his knees in place on the cobblestones (`(3.41, -22.97)` / `(3.47, -22.93)` across `bPhysicsInterpolation=1/0`, matching `60 Hz` & Retail).
 
 ## Verification & Visual Evidence (`main #103` -> `PR #99 #109`)
 

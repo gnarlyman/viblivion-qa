@@ -26,48 +26,51 @@ Walking or running into a peaceful NPC blocking a hallway, bridge, or tavern doo
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves:
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game (even with Fortify Speed/Athletics buffs) and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present):
 
-1. **Teleport to dry Talos Bridge:** Open `` ` `` and paste (`Ctrl+V`):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   tai
-   fw 00038EEE 1
-   set gamehour to 12
-   player.PositionWorld 6797 63424 1024 270 Tamriel
-   ```
-   Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish.
-2. **Spawn Aelwin & run hands-free push:** Reopen `` ` `` and paste (`Ctrl+V`, normalizes movement speed and places peaceful Aelwin Merowald `00185fe1` dead-center ahead at `X = 6725`, then starts running straight into him via `HoldKey 17`):
-   ```text
-   player.SetPos X 6797
-   player.SetPos Y 63424
-   player.SetPos Z 1024
-   player.SetAngle Z 270
-   player.SetAngle X 0
-   player.SetAV Speed 40
-   player.SetAV Athletics 0
-   SetGS fMoveNoWeaponMult 1.0
-   SetGS fMoveRunAthleticsMult 0.0
-   SetGS fMoveEncumEffect 0.0
-   SetGS fMoveEncumEffectNoWea 0.0
-   prid 00185fe1
-   enable
-   moveto player
-   SetPos X 6725
-   SetPos Y 63424
-   SetPos Z 1024
-   HoldKey 17
-   ```
-   Close `` ` `` and let your character push Aelwin along the bridge for **`~1.5 s`**, then reopen `` ` `` and paste (`Ctrl+V`, stops movement and prints Aelwin's final `X`):
-   ```text
-   ReleaseKey 17
-   prid 00185fe1
-   GetPos X
-   ```
-3. **Observed results:**
-   - **Before (`240 FPS`, `120+ FPS` & VRR):** Aelwin is pushed `~30–42%` shorter distance down the bridge (`X ~ 6670–6679` vs. `6630` over `~1.5 s`, or `6705.4` vs. `6694.5–6695.2` over `1.2 s` at `fMoveRunMult=1.5`; `123.05 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`).
-   - **After (`240 FPS`, matching `60 FPS`):** Pushes Aelwin smoothly at full `60 Hz` speed (`X = 6629.5–6630.1` over `1.5 s`, `209.90 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`).
+- **(a) Warp to dry Talos Bridge, spawn Aelwin (`00185fe1`) ahead, & push hands-free for `1.5 s`:** Open `` ` ``, paste Block 1, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), then paste Block 2 (`normalizes movement stats, unrestrains Aelwin, moves him to X = 6725, and runs straight through him via HoldKey 17`), let push run `~1.5 s`, then paste Block 3:
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tai
+  player.PositionWorld 6797 63424 1024 4.7124 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, and paste:
+  ```text
+  player.SetPos X 6797
+  player.SetPos Y 63424
+  player.SetPos Z 1024
+  player.SetAngle Z 270
+  player.SetAngle X 0
+  player.ForceAV Speed 40
+  player.ForceAV Athletics 0
+  SetGS fMoveNoWeaponMult 1.0
+  SetGS fMoveRunMult 1.5
+  SetGS fMoveRunAthleticsMult 0.0
+  SetGS fMoveEncumEffect 0.0
+  SetGS fMoveEncumEffectNoWea 0.0
+  SetGS fMoveSneakMult 1.0
+  prid 00185fe1
+  enable
+  SetRestrained 0
+  moveto player
+  SetPos X 6725
+  SetPos Y 63424
+  SetPos Z 1024
+  HoldKey 17
+  ```
+  Close `` ` `` and let your character push Aelwin for **`~1.5 s`**, then reopen `` ` `` and paste:
+  ```text
+  ReleaseKey 17
+  prid 00185fe1
+  GetPos X
+  ```
+- **(c) Observed results:**
+  - **Before (`240 FPS`, `120+ FPS` & VRR):** Aelwin is pushed `~34–45%` shorter distance down the bridge (`X = 6699.69` Level-1 / `6704.20` `weye`, only `~21–25 u` push in `1.5 s`; `123.05 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`).
+  - **After (`240 FPS`, matching `60 FPS`):** Pushes Aelwin smoothly at full `60 Hz` speed (`X = 6686.43–6686.48` at `240 Hz` matching `6685.90` at `60 Hz`, `~38.6 u` pushed — `+52%` faster; `209.90 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`).
 
 ## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`, plus `b96 -> b102` Matrix)
 

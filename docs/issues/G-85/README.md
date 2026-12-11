@@ -26,30 +26,32 @@ Standing inside continuous Ayleid poison-gas traps (`ARTrapGasCloud01`), magical
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both a Level-1 New Game and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present; commands after `coc` stop because `coc` closes the console):
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both Level-1 New Game (even with Fortify Health/Endurance effects active) and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present; `coc` closes console automatically):
 
-1. **Setup & teleport into Weye:** Ensure God Mode (`tgm`) is OFF. Open the console (`` ` ``) and paste (`Ctrl+V` — auto-runs all lines, normalizes max HP to `10.00` without triggering the low-HP `MQ01Script` popup, and loads `Weye`):
-   ```text
-   stopquest MQ01
-   stopquest Tutorials
-   player.SetAV Endurance 1
-   player.SetAV Health 8
-   player.ResetHealth
-   coc Weye
-   ```
-2. **Spawn gas traps & run exposure:** Once Weye loads, reopen `` ` `` and paste (`Ctrl+V`, places 6 stacked `ARTrapGasCloud01` volumes and prints starting `Health = 10.00`):
-   ```text
-   player.placeatme 0004BC74 6 0 0
-   player.GetAV Health
-   ```
-   Close `` ` ``, stand still inside the glowing gas for `~3.2 s` while watching the red HUD health bar, then reopen `` ` `` and paste (`Ctrl+V`, prints remaining HP and enables `tgm` so you stay alive):
-   ```text
-   player.GetAV Health
-   tgm
-   ```
-3. **Observed results:**
-   - **Before (`240 FPS`):** loses only `~24–29%` HP (`10.00 -> 7.12` Level-1 / `7.52` `weye`, `7.65` in `g85_vis7_*`), leaving the HUD red bar mostly full.
-   - **After (`240 FPS`, matching `60 FPS`):** loses `~70–80%` HP (`10.00 -> 2.03` Level-1 / `2.64` `weye`, `2.96` in `g85_vis7_*` vs. `2.95` at `60 Hz`), draining most of the health bar.
+- **(a) Normalize HP to `10.00` & enter Weye:** Ensure `tgm` is OFF. Open `` ` `` and paste Block 1, then once `Weye` loads, reopen `` ` `` and paste Block 2 (`spawns 6 stacked gas clouds & prints Health = 10.00`), close `` ` `` for `~3.2 s` while watching the HUD health bar, then paste Block 3:
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest MQ01
+  stopquest Tutorials
+  player.ForceAV Endurance 1
+  player.SetAV Health 8
+  player.ResetHealth
+  player.ForceAV Health 10
+  coc Weye
+  ```
+  Once Weye loads, reopen `` ` `` and paste:
+  ```text
+  player.placeatme 0004BC74 6 0 0
+  player.GetAV Health
+  ```
+  Close `` ` ``, stand inside the glowing green gas for `~3.2 s`, then reopen `` ` `` and paste:
+  ```text
+  player.GetAV Health
+  tgm
+  ```
+- **(c) Observed results:**
+  - **Before (`240 FPS`):** Loses only `~25%` HP over `3.2 s` (`10.00 -> 7.47`, `7.65` in `g85_vis7_*`), leaving the HUD red health bar mostly full.
+  - **After (`240 FPS`, matching `60 FPS`):** Loses **`~75%` HP** (`10.00 -> 2.56` at `240 Hz` vs. `2.48–2.49` at `60 Hz`; `2.96` vs. `2.95` in `g85_vis7_*`), draining most of the red health bar.
 
 ## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
 

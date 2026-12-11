@@ -28,23 +28,28 @@
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`, and `[HAVOK] bPhysicsInterpolation=0` in `Oblivion.ini`) from both Level-1 New Game and `weye` saves:
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`, and `[HAVOK] bPhysicsInterpolation=0` in `Oblivion.ini`) from both Level-1 New Game and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present):
 
-1. **Enter Weye:** Open `` ` `` and paste (`Ctrl+V` — auto-runs and closes console):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   coc Weye
-   ```
-2. **Spawn Iron Cuirass (`0001C6D1`) directly in the crosshair:** Reopen `` ` ``, paste (`Ctrl+V`), and close `` ` ``:
-   ```text
-   player.placeatme 0001C6D1 1 75 0
-   player.SetAngle X 55
-   ```
-3. **Grab & lift:** Hold `Z` (Grab) on the Iron Cuirass right under the crosshair and pitch/flick the mouse upward (`~2–3 s`), then release `Z`.
-4. **Observed results:**
-   - **Before (`240 FPS, bPhysicsInterpolation=0`):** Iron Cuirass sags noticeably lower under the lift spring (`5,372 px` vs. `R#7523`) and snaps stiffly with over-damping compared to `60 Hz` or `bPhysicsInterpolation=1`.
-   - **After (`240 FPS, bPhysicsInterpolation=0`):** Lifts smoothly back to exact `60 Hz` / `bPhysicsInterpolation=1` height (`0 px` diff vs. `bPhysicsInterpolation=1` `V#7541`). *(Note: `bhkWindListener`'s `fscale = 1.0f` hitch-gust fix remains algebraically verified without a visual runtime diff.)*
+- **(a) Warp onto dry sunlit Talos Bridge, drop Iron Cuirass (`0001C6D1`), & lift via `Z`-grab:** Ensure `bPhysicsInterpolation=0` under `[HAVOK]`. Open `` ` ``, paste Block 1, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), then paste Block 2 (`spawns Iron Cuirass right under the crosshair & aims down`), close `` ` ``, hold `Z` (`Grab`) and pitch/flick upward for `~2–3 s`:
+- **(b) Console commands (`Ctrl+V`) & action:**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tai
+  tgm
+  player.PositionWorld 6200 63424 1024 4.7124 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, paste, and close `` ` ``:
+  ```text
+  player.placeatme 0001C6D1 1 75 0
+  player.SetAngle X 55
+  ```
+  Wait `~0.5 s` for the Iron Cuirass to settle at your feet, hold **`Z` (Grab)** dead-center on it, pitch smoothly upward (`~2–3 s`), then release `Z`.
+- **(c) Observed results:**
+  - **Before (`240 FPS, bPhysicsInterpolation=0`):** Iron Cuirass sags visibly lower while being lifted/swung (`s_phys_zgrab_spring_stiffness` `V#7539` `5,372 px` vs. `R#7523`, `5,317 px` vs. `60 Hz`) and damps stiffly.
+  - **After (`240 FPS, bPhysicsInterpolation=0`):** Lifts smoothly at exact `60 Hz` / `bPhysicsInterpolation=1` height (`0 px` diff vs. `bPhysicsInterpolation=1` `V#7541`). *(Note: `bhkWindListener`'s `fscale = 1.0f` hitch-gust fix remains algebraically verified without a visual runtime diff.)*
 
 ## Verification & Visual Evidence (`main #103` -> `PR #99 #109`)
 

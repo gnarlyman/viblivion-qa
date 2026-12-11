@@ -27,20 +27,20 @@ Converted 1st-person attack/block arm follow (`10 * dt`), 3rd-person chase camer
 
 Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game and `weye` saves:
 
-1. **Setup sunlit 3rd-person view beside a bridge landmark:** Toggle 3rd-person view (`R` if in 1st-person). Open `` ` `` and paste (`Ctrl+V`):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   fw 00038EEE 1
-   set gamehour to 12
-   SetGS fVanityModeWheelMin 215
-   player.PositionWorld 6140 63424 1024 270 Tamriel
-   ```
-   Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to clear.
-2. **Trigger chase-cam whip:** Frame a stone bridge brazier or gatehouse pillar near screen edge and whip the mouse briskly `~90°` (`or swing weapons in 1st-person / ride a horse over steep terrain`).
-3. **Observed results:**
-   - **Before (`240 FPS`):** Linear Euler `4 * dt` smoothing lags behind `60 Hz` discrete curves (`+17.1 px` brazier / `+21 px` scene shift at `23.613 s`).
-   - **After (`240 FPS`, matching `60 FPS`):** Exact exponential decay `1 - powf(1 - g60, dt / (1/60))` aligns within `-0.3 px` brazier / `-1 px` scene of `60 Hz`.
+- **(a) Setup sunlit 3rd-person view beside Talos Bridge braziers & whip `~90°`:** Toggle **3rd-person view (`R` if in 1st-person)**. Open `` ` ``, paste the setup block, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), tap **`W` once** to align the camera behind your shoulders framing both stone braziers and gatehouse, then whip the mouse quickly `~90°`:
+- **(b) Console commands (`Ctrl+V`) & action:**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  SetGS fVanityModeWheelMin 215
+  player.PositionWorld 6140 63424 1024 4.7124 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), tap `W` once to snap the chase camera behind you, then whip the mouse briskly `~90°` toward a bridge brazier/pillar (`or optionally paste player.SetAngle Z 0` then close `` ` `` and tap `W`; also applies to 1st-person weapon-arm swings and horse slope pitch).
+- **(c) Observed results:**
+  - **Before (`240 FPS`):** Linear Euler `4 * dt` chase-cam smoothing lags behind `60 Hz` discrete curves (`+17.1 px` brazier / `+21 px` scene shift at `23.613 s`).
+  - **After (`240 FPS`, matching `60 FPS`):** Exact exponential decay `1 - powf(1 - g60, dt / (1/60))` aligns within `-0.3 px` brazier / `-1 px` scene of `60 Hz`.
 
 ## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
 

@@ -16,32 +16,35 @@
 
 Verified on unshimmed `Oblivion64.exe` from both Level-1 New Game and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present):
 
-1. Open `` ` `` and paste (`Ctrl+V` — auto-runs and warps to exterior `ICTalosBridge03`):
-   ```text
-   stopquest Tutorials
-   stopquest MQ01
-   tgm
-   coc ICTalosBridge03
-   ```
-2. Once loaded, reopen `` ` `` and paste (`Ctrl+V` — places White Horse `0004E28E` on the sloped Anvil stable bank, disables neighboring horses, and runs cross-cell `player.moveto`, closing `` ` `` automatically):
-   ```text
-   prid 0004E28E
-   enable
-   SetRestrained 1
-   SetPos X -191265.5
-   SetPos Y -26664.4
-   SetAngle Z 180
-   prid 0003F6FE
-   disable
-   prid 0004E9A8
-   disable
-   player.moveto 0004E28E -120 0 0
-   ```
-3. Wait `~2–3 s` hands-off after Horse Whisperer Stables finishes loading, then reopen `` ` `` and paste (`Ctrl+V`):
-   ```text
-   player.GetPos Z
-   player.GetPos X
-   ```
-4. **Observed results:**
-   - **Before (PR `#47` / Base):** Drops down onto the bank at **`Z = 529.55–529.60`**.
-   - **After (PR `#92`, `60 Hz` & `240 Hz`):** Stays hovering at Retail's exact **`Z = 567.30–567.31`** (`V#7589` / `V#7590`, matching `R#3417`).
+- **(a) Warp outdoors, place White Horse (`0004E28E`) on the Anvil road bank, & check `Z` hover:** Open `` ` ``, paste Block 1, reopen `` ` `` once loaded and paste Block 2 (`player.moveto` warps to Anvil Stables and closes `` ` ``), wait `~2–3 s` after `"Loading area..."`, then reopen `` ` `` and paste Block 3:
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tgm
+  coc ICTalosBridge03
+  ```
+  Once loaded, reopen `` ` `` and paste:
+  ```text
+  fw 00038EEE 1
+  set gamehour to 12
+  prid 0004E28E
+  enable
+  SetRestrained 1
+  SetPos X -191265.5
+  SetPos Y -26664.4
+  SetAngle Z 180
+  prid 0003F6FE
+  disable
+  prid 0004E9A8
+  disable
+  player.moveto 0004E28E -120 0 0
+  ```
+  Wait `~2–3 s` hands-off after Horse Whisperer Stables finishes loading, then reopen `` ` `` and paste:
+  ```text
+  player.GetPos Z
+  player.GetPos X
+  ```
+- **(c) Observed results:**
+  - **Before (PR `#47` / Base):** Player drops down onto the sloped grass at **`Z = 529.55`**.
+  - **After (PR `#92`, `60 Hz` & `240 Hz`):** Stays hovering cleanly above the bank beside the horse at Retail's exact **`Z = 567.31`** (`V#7589` / `V#7590`, matching `R#3417`).

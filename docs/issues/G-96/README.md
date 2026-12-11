@@ -28,27 +28,33 @@ Because `BSTimer::UpdateHiRes()` intentionally keeps `appTimer.GetTime()` on 15.
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` / uncapped `0`) from both Level-1 New Game and `weye` saves:
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` / uncapped `0`) from both Level-1 New Game (even with Fortify Speed/Athletics buffs) and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present):
 
 1. **Continuous NPC head & eye tracking (`G-96a` — immediately visible at 240 FPS):**
-   - **(a)** Toggle 1st-person view (`R` if needed). Open `` ` `` and paste (`Ctrl+V`):
+   - **(a)** Toggle **1st-person view (`R` if in 3rd-person)**. Open `` ` ``, paste Block 1, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), then paste Block 2 (`keeps AI active without tai, normalizes strafe speed, places restrained Aelwin 00185fe1 directly ahead, and glides smoothly right via HoldKey 32`), watch Aelwin's eyes/head for `~1.2 s`, then paste Block 3:
+   - **(b)** Console commands (`Ctrl+V`):
      ```text
      stopquest Tutorials
      stopquest MQ01
+     player.PositionWorld 6200 63424 1024 4.7124 Tamriel
      fw 00038EEE 1
      set gamehour to 12
-     player.PositionWorld 6200 63424 1024 270 Tamriel
      ```
-     Wait `~1.5 s` with `` ` `` closed for `"Loading area..."` to finish.
-   - **(b)** Reopen `` ` `` and paste (`Ctrl+V` — keeps AI **active** without `tai`, places restrained Aelwin Merowald `00185fe1` directly in front of you in daylight, and strafes smoothly right via `HoldKey 32`):
+     Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, and paste:
      ```text
      player.SetPos X 6200
      player.SetPos Y 63424
      player.SetPos Z 1024
      player.SetAngle Z 270
      player.SetAngle X 0
-     player.SetAV Speed 40
-     player.SetAV Athletics 0
+     player.ForceAV Speed 40
+     player.ForceAV Athletics 0
+     SetGS fMoveNoWeaponMult 1.0
+     SetGS fMoveRunMult 1.5
+     SetGS fMoveRunAthleticsMult 0.0
+     SetGS fMoveEncumEffect 0.0
+     SetGS fMoveEncumEffectNoWea 0.0
+     SetGS fMoveSneakMult 1.0
      prid 00185fe1
      enable
      moveto player
@@ -59,7 +65,7 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
      SetAngle Z 90
      HoldKey 32
      ```
-     Close `` ` `` and watch Aelwin's **head and eyes** turn toward you while sliding right for `~1.2 s`, then reopen `` ` `` and paste (`Ctrl+V` — stops right strafe and prints `Y`, or swap `HoldKey 30` / `ReleaseKey 30` to glide back left):
+     Close `` ` `` and watch Aelwin's **head and eyes** track you for `~1.2 s` (`Y` glides `63424 -> ~63543.5`), then reopen `` ` `` and paste *(or swap `HoldKey 30` / `ReleaseKey 30` to glide back left)*:
      ```text
      ReleaseKey 32
      player.GetPos Y
@@ -69,19 +75,21 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
      - **After (`240 FPS`):** Head and eye tracking updates smoothly on **every rendered frame (`0%` freezes**, `~0.955°` / `4.17 ms`).
 
 2. **Internal `NodeInFrustum` / `GetLOS` `4–12 ms` snap check (`G-96b` — does NOT affect screen rendering):**
-   - **(a)** Open `` ` `` and paste (`Ctrl+V` — auto-runs and warps to Weye Exterior):
+   - **(a)** Open `` ` ``, paste Block 1 (`sets 2.705 rad = 155° facing Weye cottage gate`), wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), paste Block 2 and close `` ` `` for `1+` unpaused frames (`so camera cullPlanes update`), then alternate Block 3 & Block 4 (`closing ` `` ` `` ` briefly between turns so unpaused frames update frustum planes`):
+   - **(b)** Console commands (`Ctrl+V`):
      ```text
      stopquest Tutorials
      stopquest MQ01
-     coc WeyeExterior
-     ```
-   - **(b)** Once Weye loads, reopen `` ` `` and paste (`Ctrl+V` — pins Aelwin `00185fe1` dead-center outside Weye cottage and confirms `hero sees Aelwin Merowald`):
-     ```text
+     tai
+     player.PositionWorld 490 63205 965 2.705 Tamriel
      fw 00038EEE 1
      set gamehour to 12
-     tai
+     ```
+     Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, paste, and close `` ` `` briefly (`~0.2 s` unpaused render frame):
+     ```text
      prid 00185fe1
      enable
+     SetRestrained 1
      MoveTo player
      SetPos X 570
      SetPos Y 63033
@@ -91,15 +99,19 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
      player.SetPos Y 63205
      player.SetPos Z 965
      player.SetAngle Z 155
-     player.GetLOS 00185fe1
      ```
-     To test a `180°` snap, paste (`Ctrl+V` — turns 180° away and prints `hero can't see Aelwin Merowald`), close `` ` ``, then flick rapidly 180° back onto Aelwin while an active per-frame script/quest checks `player.GetLOS 00185fe1`:
+     Reopen `` ` ``, paste Block 3 (`prints "<name> sees Aelwin Merowald"` and turns 180° away), close `` ` `` briefly (`~0.2 s`):
      ```text
-     player.SetAngle Z 335
      player.GetLOS 00185fe1
+     player.SetAngle Z 335
+     ```
+     Reopen `` ` `` and paste Block 4 (`prints "<name> can't see Aelwin Merowald"` and faces Aelwin again; to observe the live `4–12 ms` snap lag, flick rapidly 180° back onto Aelwin while a per-frame script/quest evaluates `player.GetLOS 00185fe1`):
+     ```text
+     player.GetLOS 00185fe1
+     player.SetAngle Z 155
      ```
    - **(c) Observed results:**
-     - **Note:** On-screen rendering (`Main::DrawWorld`) is unaffected; only internal `GetLOS` and frustum-gated checks see the `4–12 ms` cache lag.
+     - **Note:** On-screen rendering (`Main::DrawWorld`) is unaffected; only internal `GetLOS` and frustum-gated checks see the `4–12 ms` cache lag, and `cullPlanes` only refreshes on unpaused rendered frames (`closing ` `` ` `` ` briefly between SetAngle and GetLOS`).
      - **Before (`240 FPS`):** `NodeInFrustum` keeps stale pre-turn `cullPlanes` for `1–3` frames (`4–12 ms`), returning `0` (`FALSE`) on `5/5` snaps (`10/25` queries) even when Aelwin stands dead-center on screen.
      - **After (`240 FPS`):** Updates on the exact snap frame (`Main::QFrameCount()`), passing `5/5` (`25/25`, `100%`) on Frame 1 (`+4 ms`).
 
