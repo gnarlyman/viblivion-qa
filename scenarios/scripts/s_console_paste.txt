@@ -42,5 +42,20 @@
 967 key_down 0x2F
 969 key_up 0x2F
 971 key_up 0x1D
-1000 key_down 0x29
-1004 key_up 0x29
+992 key_down 0x1D
+994 key_down 0x2E
+996 key_up 0x2E
+998 key_up 0x1D
+1005 text player.getav speed
+1045 key_down 0x1D
+1047 key_down 0x2E
+1049 key_up 0x2E
+1051 key_up 0x1D
+1056 key_down 0x1C
+1060 key_up 0x1C
+1068 key_down 0x29
+1072 key_up 0x29
+1080 key_down 0x1D
+1082 key_down 0x2E
+1084 key_up 0x2E
+1086 key_up 0x1D
