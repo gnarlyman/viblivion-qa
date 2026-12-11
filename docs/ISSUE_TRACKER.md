@@ -14,14 +14,14 @@
 | --- | ---: | --- |
 | **Open Game Issues — Staged Only (`G-91`)** | **1** | `G-91` (omitted from `#92`, staged `wt_high_fps_physics`; zero vanilla runtime callers) |
 | **Open Game Issues — Upstream PRs (`#88`, `#92`, `#93`, `#99`, `#100`)** | **15** | `G-28` (`#93`), `G-35, G-54, G-68, G-86..G-89, G-93` (`#92` draft), `G-85, G-94, G-95` (`#100`), `G-90, G-92` (`#99` draft), `G-97` (`#88`) |
-| **Open / Investigating Game Issues (`G-*`, `I-06`)** | **23** | Remaining open/candidate `G-*` items (incl. `G-71`, `G-83`) + `I-06` |
+| **Open / Investigating Game Issues (`G-*`, `I-06`)** | **27** | Remaining open/candidate `G-*` items (incl. `G-71`, `G-83`, user-reported `G-99`, `G-100`, `G-101`, `G-103`) + `I-06` |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **62** | Strictly in `viblivion-qa` |
-| **~~Resolved / Merged / Non-Issue Game Items~~** | **88** | Merged upstream PRs, closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`), `GH-#30`, `GH-#31` |
-| **~~Resolved Harness / QA / Oracle Items~~** | **123** | Includes `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
+| **~~Resolved / Merged / Non-Issue Game Items~~** | **89** | Merged upstream PRs, closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-102`), `GH-#30`, `GH-#31` |
+| **~~Resolved Harness / QA / Oracle Items~~** | **124** | Includes `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 
 ---
 
-## Open & Staged Game Issues (40)
+## Open & Staged Game Issues (44)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -64,6 +64,10 @@
 | **[G-95](issues/G-95/README.md)** | Game Issue (`viblivion`) | **OPEN UPSTREAM — [PR #100](https://github.com/new-coke/viblivion/pull/100)** (`fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`) | 1st-person arm lerp, 3rd-person chase cam XY lag (`+17.1 px` brazier / `+21 px` scene whip lag -> `-0.3 px` / `-1 px`), dead eye-height drop & horse slope pitch used linear `k*dt` instead of exponential decay. | 2 assets; [PR #100](https://github.com/new-coke/viblivion/pull/100), Audit `B-2`, build `#110` (+ PR `#88` shadow-clean capture), `s_phys_chase_cam_lerp`, `s_phys_mounted_horse_gallop_turn_jump_slope` |
 | ~~**[G-96](issues/G-96/README.md)**~~ | Game Issue (`viblivion`) | **CLOSED UPSTREAM (Imperceptible / Won't Fix) — [PR #101](https://github.com/new-coke/viblivion/pull/101)** (`fix/high-fps-facegen-frustum-cache` @ `98983d9`) | `BSFaceGenNiNode` steps NPC head/eye tracking on 64 Hz ticks (`75.8%` frozen frames / `3.67°` snaps at 240 FPS -> `0%` freezes); `NodeInFrustum` lags internal `GetLOS` checks `4–12 ms` (`5/5` snaps). | 4 assets; [PR #101](https://github.com/new-coke/viblivion/pull/101), Audit `B-3`, build `#111`, `s_look_around`, `s_facegen_racemenu_chargen` |
 | **[G-97](issues/G-97/README.md)** | Game Issue (`viblivion`) | **OPEN UPSTREAM — [PR #88](https://github.com/new-coke/viblivion/pull/88)** | Removing `-0.0001f` depth bias in PR #81 (`GH-#31`) introduced clip-plane Z-fighting in IC Market District; PR #88 applies `-2 ULP` bias. | 1 asset; [PR #88](https://github.com/new-coke/viblivion/pull/88), `s_pr81_icmarket_flicker` |
+| **[G-99](issues/G-99/README.md)** | Game Issue / Rendering / Terrain Grass | **OPEN — recurring after PR #82 (`G-73` / `G-39`); needs triage** | Grass Still Looks Different on Retail Compared to viblivion After PR #82 | [PR #82](https://github.com/new-coke/viblivion/pull/82), `H-158` |
+| **[G-100](issues/G-100/README.md)** | Game Issue / Rendering / Shader (Self-Shadows) | **OPEN — needs motion-capture repro & triage (related to PR #81 / PR #88)** | Self-Shadows On Cause Jarring, Constantly Shifting Blocky Shadows and Banding on Faces Even at High Shadow Filtering | [PR #81](https://github.com/new-coke/viblivion/pull/81), [PR #88](https://github.com/new-coke/viblivion/pull/88) (`G-97`) |
+| **[G-101](issues/G-101/README.md)** | Game Issue (candidate) / Magic & Projectiles (Underwater) | **OPEN — needs Retail parity check** | Casting Fireball Underwater Stops Point-Blank and Fizzles Out | Reported 2026-12-10 |
+| **[G-103](issues/G-103/README.md)** | Game Issue (candidate) / Camera & Input (3rd-Person Zoom) | **OPEN — needs Retail parity & INI/camera check** | 3rd-Person Camera Zooms Out Farther Than Vanilla and Snaps to 1st-Person Without Interpolation on Fast Scroll-In | Reported 2026-12-10; `G-95` |
 | **[I-06](issues/I-06/README.md)** | Needs Triage | **OPEN — cause unknown, user-reported recurring** | Controls — Strafe Bindings Saved as `003F3F3F` (Strafing Stops Working) | - |
 
 ---
@@ -77,7 +81,7 @@
 | **[H-23](issues/H-23/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Cross-EXE Sync Dependency (`s_wave3_persuasion_alchemy_crafting`, Load-Paused Barrier Clock & Segment Alignment Plan) | `viblivion_runner.py`, `state_diff.py` |
 | **[H-24](issues/H-24/README.md)** | Harness / QA | **PARTLY RESOLVED: shot rounding fixed (`69d1141`, verified vs `R#1394`); horse drift rema...** | `sHarnessShots` `%.6g` Round-Up Past Same-Frame `key_up 0x13` (`bVanityMode` Exit) & `face 0004e28f` Horse Heading Drift (`s_wave3_underwater_stealth_mo... | `viblivion_runner.py`, `s_wave3_underwater_stealth_mounted.txt` |
 | **[H-25](issues/H-25/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Spawned Guard AI/Positioning Desync Before Arrest (`s_crime_bounty_jail_stolen_confiscation`, `f03607`/`f03821`/`f07618`) | `s_crime_bounty_jail_stolen_confiscation.txt` |
-| **[H-26](issues/H-26/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Coverage Blind Spot (`640x480` Only) — Missing High-Res, Ultrawide & Scaling Canary Matrix | `cli.py`, `sandbox.py` |
+| **[H-26](issues/H-26/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Coverage Gap — No High-Res, Ultrawide or Scaling Scenarios (the harness supports `iSize` / `iSceneScale` overrides; see README correction) | `cli.py`, `sandbox.py` |
 | **[H-28](issues/H-28/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Inter-Run Interference & Resource Contention | `viblivion_runner.py`, `sandbox.py` |
 | **[H-31](issues/H-31/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | viblivion `--shim` Run-to-Run Nondeterminism (Solo) | - |
 | **[H-43](issues/H-43/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Inter-Run Interference — viblivion Speed Varies ~10x Between Identical Runs at the Same Width | - |
@@ -137,7 +141,7 @@
 
 ---
 
-## Resolved, Merged & Non-Issue Game Items (88)
+## Resolved, Merged & Non-Issue Game Items (89)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -229,10 +233,11 @@
 | ~~**[R-14](issues/R-14/README.md)**~~ | Non-Issue (`viblivion` High-FPS Audit) | **NON-ISSUE (False Positive — callers already scale `fFallTime` by `afDelta`)** | Every caller (`ArrowProjectile`, `MagicFogProjectile`) already scales `fFallTime` by `afDelta`; `powf` there would square `dt`. | [physics_fps_audit.md](reports/physics_fps_audit.md) |
 | ~~**[R-15](issues/R-15/README.md)**~~ | Non-Issue (`viblivion` High-FPS Audit) | **NON-ISSUE (Harmless vanilla clamp — leave intact)** | Harmless vanilla ms-vs-s clamp; `BSTimer` already clamps `fDelta <= 0.166f * fGlobalTimeMultiplier` and `SetDeltaTime` caps `isteps`. | [physics_fps_audit.md](reports/physics_fps_audit.md) |
 | ~~**[R-16](issues/R-16/README.md)**~~ | Non-Issue (`viblivion` High-FPS Audit) | NON-ISSUE / REJECTED NAIVE FIX (causes steep-slope fall-through; use bounded G-93 window... | Preserving negative `OutVelocity(2)` indefinitely on `getManifold().getSize() == 0` breaks `>47°` steep-embankment parking (`s_phys_jump_slope_fall_damage`). | [physics_fps_audit.md](reports/physics_fps_audit.md), [G-93](issues/G-93/README.md) |
+| ~~**[G-102](issues/G-102/README.md)**~~ | Non-Issue / World & Scripting (Runestone Activation) | **CLOSED — NON-ISSUE (vanilla parity)** | Hestra Rune Stone Activates During the Day and Grants Bound Equipment | Closed 2026-12-10 |
 
 ---
 
-## Resolved Harness / QA / Oracle Items (123)
+## Resolved Harness / QA / Oracle Items (124)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -359,6 +364,7 @@
 | ~~**[H-183](issues/H-183/README.md)**~~ | Harness / QA Runner & Scripts | **RESOLVED IN `viblivion-qa` (`17ae834`)** | Disabled 60 Hz `VIBQA_RETAIL_CLOCK` whenever `shim_fps != 60` or `--shim-jitter` is active; raised `iMaxFPS=1001` & scaled timeouts. | `17ae834`, [viblivion_runner.py](../src/vibqa/runners/viblivion_runner.py), `test_runners.py` |
 | ~~**[H-184](issues/H-184/README.md)**~~ | Harness / QA Comparator | **RESOLVED IN `viblivion-qa` (`17ae834`)** | Added time-normalized `active_us` / `active_t_sec` alignment in `state_diff.py` across 60–240 Hz & VRR with elided paused-span & 100u teleport handling. | `17ae834`, [state_diff.py](../src/vibqa/compare/state_diff.py), `test_state_diff.py` |
 | ~~**[H-185](issues/H-185/README.md)**~~ | Harness / QA Shim | **RESOLVED IN `viblivion-qa` (`17ae834`)** | Added deterministic `VIBQA_SHIM_JITTER` VRR frame-time cycle (`60,144,240,90,120,200,75,165 Hz`) + per-frame `dt_us` telemetry in `shim_state.jsonl`. | `17ae834`, [vib_sdl2_shim.cpp](../tools/vib_shim/vib_sdl2_shim.cpp), `--shim-jitter` |
+| ~~**[H-186](issues/H-186/README.md)**~~ | Harness / QA Runner & Scripts | **RESOLVED IN `viblivion-qa`** | `test_load_safe_pins_change_no_confirmed_scenario` failed on `s_shadow_fade_gif` (added after H-142, so no pre-H-142 golden to protect); test now skips post-H-142 scenarios. | `tests/test_weather_sync.py` |
 
 ---
 
