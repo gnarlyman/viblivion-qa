@@ -36,3 +36,7 @@ Verified on unshimmed `Oblivion64.exe` from both Level-1 New Game and `weye` sav
 - **(c) Observed results:**
   - **Before (PR `#47` / Base):** `PositionPlayer` `0.16 s` settle pushes out wrong (`1523.28, 2475.48` on Level-1 New Game; `1522.71, 2473.63` on `weye` — `1.96–3.65 u` off Retail).
   - **After (PR `#92`, `60 Hz` & `240 Hz`):** Restores exact `60 Hz` / Retail push-out (`1523.83, 2477.36` on Level-1 at both `60 Hz` & `240 Hz`; `1523.76, 2477.12` on `weye` matching Retail `1523.76, 2477.12`, `V#7700` `60 Hz` & `V#7701` `240 Hz`).
+
+## Hand-off brief
+
+[`handoff.md`](handoff.md): the `tol` gate fix ([`tol_fix.diff`](tol_fix.diff)), validation across 11 scenarios and reproducing scenarios. Also cures G-35 and G-68.

@@ -14,12 +14,12 @@ Follow this template and checklist for every PR opened against `new-coke/viblivi
 
 ## 1. Required 6-Section PR Body Format
 
-Write naturally in plain English — **do not** put meta labels like `(Plain English)` in headings.
+Open the PR from a player's perspective in plain, everyday language, and **never** include meta text announcing that you are doing so (no `(Plain English)` in headings, and no *"In basic terms..."*, *"In simple terms..."*, or *"From a player's perspective..."* in prose — just write plainly).
 
 ```markdown
 ### What This Fixes
-1–3 short sentences describing what the player actually sees broken and what this PR fixes.
-Use a short numbered list if the fix resolves 2–3 distinct user-visible symptoms.
+1–3 short sentences (plus optional short bullets if 2–3 distinct symptoms are fixed) explaining from a player's perspective what looked or behaved wrong in the game and what players can expect after this change.
+STRICT JARGON BAN IN THIS TOP SECTION: No C++ class/function names, file paths, hex addresses, INI key names (`iMultiSample`, `iSceneScale`), Vulkan/D3D9/RHI API calls, render-target/buffer names, shader/UV/viewport internals, or x64/pointer terminology. Use normal player terms ("anti-aliasing", "resolution scaling below 100%", "first-person hands", "invisible enemies behind walls") and keep all technical details in `### Root Cause` and below.
 
 ### Visual Evidence (Retail vs. Before vs. After)
 - Lead with animated Before/After (or Retail/Before/After) blink GIFs hosted on `gnarlyman/viblivion-qa`, with a 1-sentence callout explaining *what to watch* and exact quantitative deltas (MAE, pixel count, position coordinates).
@@ -69,5 +69,6 @@ Works from any save or new game:
    - Verify exact INI key names (e.g., singular `iMultiSample`, not `iMultiSamples`) and confirm in `RendererInfo.txt` that the intended mode actually ran.
 3. **PowerShell-Safe Submission:** Always pipe a single-quoted here-string (`@' ... '@`) into `gh pr create --draft ... --body-file -` (or `gh pr edit ... --body-file -`). Never pass markdown in double-quoted `--body "..."`.
 4. **Mandatory Read-Back:** Immediately run `gh pr view <N> --repo new-coke/viblivion` and verify:
+   - The opening `### What This Fixes` section reads purely from a player's perspective with zero code/engine/API/INI jargon and zero meta text (`(Plain English)`, *"In basic terms..."*, *"From a player's perspective..."*).
    - `mergeable == MERGEABLE`, balanced triple-backtick fences, and zero PowerShell escaping glitches.
    - HTTP `HEAD` returns `200` for every embedded image URL and scenario link.

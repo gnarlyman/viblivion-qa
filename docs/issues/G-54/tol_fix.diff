@@ -1,0 +1,48 @@
+diff --git a/src/BSHavok/bhkCharacterController.cpp b/src/BSHavok/bhkCharacterController.cpp
+index bd72442..feee8d9 100644
+--- a/src/BSHavok/bhkCharacterController.cpp
++++ b/src/BSHavok/bhkCharacterController.cpp
+@@ -2881,7 +2881,7 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
+                 float fPreAirVelZ = 0.0f;
+                 float fPostAirRestoreZ = 0.0f;
+                 const float fRefAirStep = 1.0f / 60.0f;
+-                if (GetState() == HK_CHARACTER_IN_AIR && rStep.m_deltaTime > 0.0f && fRefAirStep - rStep.m_deltaTime > 1e-6f)
++                if (GetState() == HK_CHARACTER_IN_AIR && rStep.m_deltaTime > 0.0f && fRefAirStep - rStep.m_deltaTime > 1e-3f)
+                 {
+                     GethkWorld()->markForRead();
+                     const float fGravZ = GethkWorld()->getGravity()(2);
+@@ -2897,7 +2897,7 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
+                     ((hkCharacterProxy*)phkObject)->setLinearVelocity(rVelocity);
+                 brunIntegrate = true;
+ #ifdef TES4_FPS_UNLOCK
+-                if (bStill && GetState() != 2 && bsupported && pp->getManifold().getSize() <= LastManifold.getSize())
++                if (bStill && GetState() != 2 && (bsupported || !((1.0f / 60.0f) - rStep.m_deltaTime > 1e-3f)) && pp->getManifold().getSize() <= LastManifold.getSize())
+ #else
+                 if (bStill && GetState() != 2 && pp->getManifold().getSize() <= LastManifold.getSize())
+ #endif
+diff --git a/src/BSHavok/bhkCharacterStateInAir.cpp b/src/BSHavok/bhkCharacterStateInAir.cpp
+index 61afebf..7fdbf8f 100644
+--- a/src/BSHavok/bhkCharacterStateInAir.cpp
++++ b/src/BSHavok/bhkCharacterStateInAir.cpp
+@@ -103,7 +103,7 @@ void bhkCharacterStateInAir::Update(bhkCharacterController& arInput)
+ #ifdef TES4_FPS_UNLOCK
+         // Scale per-step air steering/drag gain exponentially so midair deceleration matches the 1/60s reference step at any FPS.
+         const float fRefStep = 1.0f / 60.0f;
+-        if (arInput.StepInfo.m_deltaTime > 0.0f && fabsf(arInput.StepInfo.m_deltaTime - fRefStep) > 1e-6f
++        if (arInput.StepInfo.m_deltaTime > 0.0f && fRefStep - arInput.StepInfo.m_deltaTime > 1e-3f
+             && fGain > 0.0f && fGain < 1.0f)
+         {
+             fGain = 1.0f - powf(1.0f - fGain, arInput.StepInfo.m_deltaTime / fRefStep);
+diff --git a/src/BSHavok/bhkCharacterStateOnGround.cpp b/src/BSHavok/bhkCharacterStateOnGround.cpp
+index 23f08f1..adb331c 100644
+--- a/src/BSHavok/bhkCharacterStateOnGround.cpp
++++ b/src/BSHavok/bhkCharacterStateOnGround.cpp
+@@ -83,7 +83,7 @@ void bhkCharacterStateOnGround::Update(bhkCharacterController& arInput)
+         const float fRefStep = 1.0f / 60.0f;
+         const bool bMovingInput = (arInput.iFlags & 8) != 0;
+         const bool bTrulySupported = arInput.m_supportedState == hkSurfaceInfo::SUPPORTED && !arInput.bAllSurfacesStopped;
+-        if (!bMovingInput && !bTrulySupported && fGravStep > 0.0f && fRefStep > fGravStep)
++        if (!bMovingInput && !bTrulySupported && fGravStep > 0.0f && fRefStep - fGravStep > 1e-3f)
+             fGravStep = fRefStep;
+         gravity.mul4(fGravStep);
+ #else

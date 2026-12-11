@@ -1,0 +1,23 @@
+diff --git a/src/BSShader/BSShaderLightingProperty.cpp b/src/BSShader/BSShaderLightingProperty.cpp
+index b6cda16..260218d 100644
+--- a/src/BSShader/BSShaderLightingProperty.cpp
++++ b/src/BSShader/BSShaderLightingProperty.cpp
+@@ -549,7 +549,8 @@ void SetLight3x(SInt32 aiSlot, ShadowSceneLight* apLight, float afScale)
+     afColor[0] *= fTint;
+     afColor[1] *= fTint;
+     afColor[2] *= fTint;
+-    if (BSShaderManager::bHDR)
++    // Same tail as SetLight1x2x: point lights take the black-out test, the sun takes the HDR sunlight dimmer.
++    if (bFlag)
+     {
+         if (fTint > 1.0f)
+         {
+@@ -558,7 +559,7 @@ void SetLight3x(SInt32 aiSlot, ShadowSceneLight* apLight, float afScale)
+             afColor[2] = NiColor::BLACK.b;
+         }
+     }
+-    else if (bFlag && !g_bHDRPassSelect)
++    else if (BSShaderManager::bHDR && !g_bHDRPassSelect)
+         *((NiColor*)afColor) = *((NiColor*)afColor) * BSShaderManager::fSunlightDimmer;
+     Lighting30Shader::SetLightColor(aiSlot, NiColorA(afColor[0], afColor[1], afColor[2], apLight->fShadowLODDimmerTarget));
+ }

@@ -27,3 +27,7 @@
 - **Standalone In-Game Reproduction (`Oblivion64.exe` on `main` `de4912a`):**
   1. Launch `Oblivion64.exe` near Lake Rumare (`coc WeyeExterior`) at `640x480` (creating `spReflectionTexture`), then switch display resolution upward in `Options -> Video` or set `iSceneScale=50` at `4K`.
   2. Observe water reflections continuing to render at the initial `640x480` size after upscale, or staying unscaled at `4K` despite `iSceneScale=50`.
+
+## Hand-off brief
+
+[`../G-28/handoff_G-28_G-31.md`](../G-28/handoff_G-28_G-31.md): shared brief with G-28.

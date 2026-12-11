@@ -689,6 +689,11 @@ def test_pin_after_a_coc_never_starts_inside_the_load_even_at_the_scripts_next_e
     assert shot_out["shot_frames"][0] >= tp["ready_frame"]
 
 
+# Confirmed scenarios added after H-142 (c05a3b4). Their goldens were always captured with the
+# load-safe pins, so there is no older golden for this test to protect (H-186).
+ADDED_AFTER_H142 = frozenset({"s_shadow_fade_gif"})
+
+
 def test_load_safe_pins_change_no_confirmed_scenario() -> None:
     """H-142 changes no confirmed scenario's injected inputs, so their goldens stay valid."""
     from vibqa.weather_sync import WEATHER_PIN_RULE, weather_pin_rule_for_script
@@ -698,6 +703,8 @@ def test_load_safe_pins_change_no_confirmed_scenario() -> None:
     checked = 0
     for sc in index:
         if sc.get("status") != "confirmed" or not (scripts_dir / f"{sc['name']}.txt").is_file():
+            continue
+        if sc["name"] in ADDED_AFTER_H142:
             continue
         text = (scripts_dir / f"{sc['name']}.txt").read_text(encoding="utf-8")
         shots = sc.get("shot_frames") or []
