@@ -29,3 +29,9 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 - **(c) Observed results:**
   - **Before (PR `#47` builds, `60 Hz` & `240 Hz`):** Unsupported still swimmer misses `bStill` stop and coasts `~6–7 u` deeper in `state.log` (`Z = -102.42`, noticeably lower underwater camera waterline; `player.GetPos Z` clamps to `-5.00` via `Actor::GetLocationOnReference()`).
   - **After (PR `#92`, `60 Hz` & `240 Hz`):** Stops cleanly at Retail depth (`-95.27` at `60 Hz` `V#7589` / `-93.97` at `240 Hz` `V#7590`, matching `main` & Retail).
+
+## In-Engine Repro Script (2026-12-11)
+
+[`docs/repro/pr92/2_g35.txt`](../../repro/pr92/2_g35.txt): paste it into the console. On plain `Oblivion64.exe` at 240 FPS it FAILS before PR `#92` (stops at `-58.94`) and PASSES after (`-64.54`). 60 FPS gives `-64.90` on both builds.
+
+The PR's standalone steps (`coc ICTalosBridge03`, then wait) leave the swimmer floating at the surface, where `GetPos Z` is `-5.00` on every build, so they show nothing. The script dives briefly and then lets go. In that case the 240 FPS swimmer stops about 7 u *higher* than at 60 FPS, not deeper as the PR text says (that figure comes from the longer `s_water_swim_horse` sequence). See [`docs/repro/README.md`](../../repro/README.md).

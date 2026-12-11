@@ -1,0 +1,33 @@
+@repro G-68 horse moveto height drop after a swim
+; Swim, then moveto the White Horse. Retail stands on the bank at about 567.3.
+; Before PR #92 the player drops to 529.6; after, 566.4.
+@fps 60
+stopquest Tutorials
+stopquest MQ01
+tgm
+coc ICTalosBridge03
+player.SetPos X 6144
+player.SetPos Y 63488
+player.SetPos Z -20
+@wait 1.4s
+player.SetAngle X 40
+@hold forward 1.8s
+player.SetAngle X -40
+@press forward
+@hold jump 1.2s
+@release all
+fw 00038EEE 1
+set gamehour to 12
+prid 0004E28E
+enable
+SetRestrained 1
+SetPos X -191265.5
+SetPos Y -26664.4
+SetAngle Z 180
+prid 0003F6FE
+disable
+prid 0004E9A8
+disable
+player.moveto 0004E28E -120 0 0
+@wait 2.5s
+@expect player.GetPos Z == 566.45 +- 1

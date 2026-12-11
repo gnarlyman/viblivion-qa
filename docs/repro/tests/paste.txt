@@ -1,0 +1,7 @@
+
+
+@repro paste: blank lines first
+@fps 60
+
+@wait 0.5s
+@expect player.IsInInterior == 1
