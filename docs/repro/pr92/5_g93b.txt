@@ -1,0 +1,25 @@
+@repro G-93b uphill slope speed drift at 240 FPS
+; Walk 4 s up the Weye hillside. At 60 FPS the player ends at X 1961.90, Z 425.58.
+; Before PR #92, at 240 FPS the player climbs 18 units farther and 13 higher; after, within 1.5.
+@fps 240
+@view third
+stopquest Tutorials
+stopquest MQ01
+tgm
+player.ForceAV Speed 40
+player.ForceAV Athletics 0
+SetGS fMoveNoWeaponMult 1.0
+SetGS fMoveRunMult 1.5
+SetGS fMoveRunAthleticsMult 0.0
+SetGS fMoveEncumEffect 0.0
+SetGS fMoveEncumEffectNoWea 0.0
+SetGS fMoveSneakMult 1.0
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 2s
+player.SetAngle Z 270
+player.SetAngle X 8
+@hold forward 4s
+@expect player.GetPos X == 1961.90 +- 3
+@expect player.GetPos Z == 425.58 +- 1.5

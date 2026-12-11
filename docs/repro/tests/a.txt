@@ -1,0 +1,17 @@
+@repro teardown A: change things
+@let x0 = player.GetPos X
+@echo start x=$x0
+tgm
+tai
+SetGS fMoveRunMult 3.5
+SetNumericINISetting "fDefaultFOV:Display" 50
+@fps 60
+SetNumericINISetting "iMaxFPS:Display" 77
+SetNumericINISetting "fGlobalTimeMultiplier:General" 2
+@view first
+coc ICTalosBridge03
+@print GetNumericINISetting "fDefaultFOV:Display"
+@print GetNumericINISetting "iMaxFPS:Display"
+@print GetNumericINISetting "fGlobalTimeMultiplier:General"
+@print player.IsThirdPerson
+@print GetGodMode

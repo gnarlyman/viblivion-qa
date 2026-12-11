@@ -1,0 +1,34 @@
+@repro G-88 pushing past an NPC slows down at 240 FPS
+; Walk into Aelwin for 1.5 s. At 60 FPS he is pushed 24.9 units.
+; Before PR #92, at 240 FPS only 18.6.
+@fps 240
+stopquest Tutorials
+stopquest MQ01
+tai
+player.PositionWorld 6797 63424 1024 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6797
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 270
+player.SetAngle X 0
+player.ForceAV Speed 40
+player.ForceAV Athletics 0
+SetGS fMoveNoWeaponMult 1.0
+SetGS fMoveRunMult 1.5
+SetGS fMoveRunAthleticsMult 0.0
+SetGS fMoveEncumEffect 0.0
+SetGS fMoveEncumEffectNoWea 0.0
+SetGS fMoveSneakMult 1.0
+prid 00185fe1
+enable
+SetRestrained 0
+moveto player
+SetPos X 6725
+SetPos Y 63424
+SetPos Z 1024
+@let start = 00185fe1.GetPos X
+@hold forward 1.5s
+@expect $start - 00185fe1.GetPos X >= 22

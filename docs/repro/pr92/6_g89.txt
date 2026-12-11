@@ -1,0 +1,29 @@
+@repro G-89 slow creep freezes at 240 FPS
+; Walk at 1.5 units/s for 3 s. At 60 FPS the player moves 4.9 units.
+; Before PR #92, at 240 FPS the player does not move at all.
+@fps 240
+@view third
+stopquest Tutorials
+stopquest MQ01
+tgm
+player.PositionWorld 6500 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6500
+player.SetPos Y 63424
+player.SetAngle Z 270
+player.SetAngle X 55
+player.ForceAV Speed 40
+player.ForceAV Athletics 0
+SetGS fMoveCharWalkMin 1.5
+SetGS fMoveCharWalkMax 1.5
+SetGS fMoveNoWeaponMult 1.0
+SetGS fMoveRunMult 1.0
+SetGS fMoveRunAthleticsMult 0.0
+SetGS fMoveEncumEffect 0.0
+SetGS fMoveEncumEffectNoWea 0.0
+SetGS fMoveSneakMult 1.0
+@let x0 = player.GetPos X
+@hold forward 3s
+@expect $x0 - player.GetPos X >= 4

@@ -1,0 +1,25 @@
+@repro G-87 water surface settle and swim drift at 240 FPS
+; Swim 2.4 s toward the Weye beach. At 60 FPS the player ends at X 3518.39, Z -77.98.
+; Before PR #92, at 240 FPS the player drifts 21 units west and stays 16 units higher.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tgm
+player.PositionWorld 3650 64600 -25 4.9742 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetAngle Z 285
+player.SetAngle X -15
+player.ForceAV Speed 40
+player.ForceAV Athletics 0
+SetGS fMoveRunMult 1.0
+SetGS fMoveRunAthleticsMult 0.0
+SetGS fMoveNoWeaponMult 1.0
+SetGS fMoveEncumEffect 0.0
+SetGS fMoveEncumEffectNoWea 0.0
+SetGS fMoveSneakMult 1.0
+@hold forward 2.4s
+@expect player.GetPos X == 3518.39 +- 3
+@expect player.GetPos Z == -77.98 +- 5

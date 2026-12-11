@@ -1,0 +1,10 @@
+@repro teardown B: all back
+@keep
+@expect player.GetPos X == -2.23 +- 0.5
+@expect player.GetPos Y == -147.05 +- 0.5
+@expect GetNumericINISetting "fDefaultFOV:Display" == 75 +- 0.01
+@expect GetNumericINISetting "iMaxFPS:Display" == 0
+@expect GetNumericINISetting "fGlobalTimeMultiplier:General" == 1
+@expect player.IsThirdPerson == 1
+@expect player.IsInInterior == 1
+@expect GetGodMode == 0

@@ -1,0 +1,11 @@
+@repro G-54 WarehouseLock moveto push-out
+; Retail lands at 1523.76, 2477.12. Before PR #92 the gate pushes the player out to 1522.71, 2473.63.
+@fps 60
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tai
+player.moveto 0002B5C7
+@wait 2s
+@expect player.GetPos X == 1523.76 +- 0.05
+@expect player.GetPos Y == 2477.12 +- 0.05
