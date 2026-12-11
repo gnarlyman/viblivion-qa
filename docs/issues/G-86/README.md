@@ -1,39 +1,100 @@
-# G-86: High-FPS Physics (`bhkCharacterStateProjectile`, Audit A-2) — Ballistic Arrow Drop Drift & Guided Gain
+# Bug G-86 — Long-Range High-Arc Arrow Drop (`bhkCharacterStateProjectile` Frame-1 Gravity & Drag)
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `f9696bb`) — Ready for PR**
-- **Domain:** Game Issue (`viblivion`)
-- **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
+## Issue Classification
 
-## Metadata
+- **Category:** Game Issue (`new-coke/viblivion`)
+- **Sub-Category:** High-FPS Physics / Havok Projectile Step (`bhkCharacterController` / `bhkCharacterStateProjectile`)
+- **Status:** **OPEN UPSTREAM — Fix submitted in [`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92)** (verified on unified branch `8adf67d` / `build_id=108` vs `preview-pr92-havok-gates-base` `4b58ef2` / `build_id=107`)
+- **Severity:** Gameplay / Combat Physics
+- **Evidence Level:** **Strong — Confirmed in `--shim` lockstep (`R#7717`, `V#7718`–`V#7720`) AND Interactive Standalone `Oblivion64.exe` (`240 Hz`, `g86_standalone_107` vs `g86_standalone_108`)**
 
-| Field | Value |
-|---|---|
-| **ID** | `G-86` (Static Audit `A-2`) |
-| **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Projectile Character Controller (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `f9696bb`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **240 Hz Matrix Executed (`b102`) Without Isolated `shim_state.jsonl` Projectile-Trajectory Probe Delta** (`s_phys_ballistic_arrow_drop_push_cam` `660 u` bow hit passes across all 6 rates; Frame-1 gravity cancellation & `m_gain` scaling backed by algebraic proof) |
-| **Source Location** | `src/BSHavok/bhkCharacterController.cpp:2811-2858`, `src/BSHavok/bhkCharacterStateProjectile.cpp:75-87` |
-| **Guarding Scenarios** | `s_phys_ballistic_arrow_drop_push_cam`, `s_bow_staves`, `s_phys_water_plunge_bob_arrow` |
+---
 
 ## What the Player Sees
 
-Over `1.5–2.0s` long-range bow shots, arrows drop `~4.8–6.4 u` lower at 240 FPS than at 60 FPS, and guided/acrobatics projectile gain (`0 < m_gain < 1`) steers ~4x faster per second.
+On long-range high-arc bow shots (`~18.76 s` flight time, `-75.0°` elevation across `~7,288 u` horizontal on Talos Bridge, `Marksman = 0`, `Luck = 0`, full-draw Steel Bow + Iron Arrow), a `240 Hz` player drops **`~18.1 u` lower vertically** (`~4.85 u` shorter horizontal range at `-75.0°` descent) than at `60 Hz`:
 
-## Root Cause & Surgical Fix
+- **`Retail 60 Hz` (`R#7717`) / `PR #92 60 Hz` (`V#7720`) / `PR #92 240 Hz AFTER` (`V#7719`):** All three impale the center of the upper horizontal beam of static `TargetHeavy01` (`00000CED`) identically above `y = 272` (`x_mean = 329.70` / `328.93` / `328.96 px`, towering upright from `y = 114..269`, `0 px` ROI diff between `R#7717` and `V#7720`, `0.03 px` lateral delta between `V#7720` and `V#7719`).
+- **`Base 240 Hz BEFORE` (`V#7718`):** Misses the entire top beam completely (`0` arrow pixels above `y = 272`, top beam empty, no `Iron Arrow` pickup prompt) and drops onto the bridge cobblestones seen below the top beam inside the target frame window (`y = 274..304` below `hline_y = 272`, **`841 px` diff vs `PR #92 240 Hz`** and **`989 px` diff vs `Retail 60 Hz`**).
 
-- **Root Cause:** `bhkCharacterStateProjectile::Update` skips gravity on Frame 1 (`fVelocityX < -1e8f`), integrating `z(T) = v_{z0}*T + 0.5*g*T*(T - dt)`. PR #47 compensated `HK_CHARACTER_IN_AIR` (`!bStateOnly`) but missed the `bStateOnly` (`QProjectile()`) branch in `bhkCharacterController::Move`. Additionally, `muInput.m_gain = arInput.fAcrobatics` at line 75 was unscaled per frame.
-- **Fix (`#ifdef TES4_FPS_UNLOCK`, commit `f9696bb`):**
-  1. Pre-shift `rVelocity(2)` by `-0.5f * fGravZ * fGravity * (1/60 - dt)` during `MoveAsProjectile(dt)` above `fWaterHeight` and restore `rVelocity(2)` afterward when `(1/60) - dt > 1e-3f`.
-  2. Scale `0 < m_gain < 1` via `1.0f - powf(1.0f - fGain, dt / fRefStep)`.
-  *(Note: `bhkCharacterStateProjectile.cpp:89` `mul4(fFallTime)` was proven to be a False Positive — see [R-14](../R-14/README.md).)*
+---
+
+## Visual Proof (60 Hz vs 240 Hz BEFORE vs 240 Hz AFTER)
+
+| Triptych (`1.65x Target & Gap` inset, `hline_y=272`) | Blink Comparison (`BEFORE` -> `AFTER` -> `Retail 60 Hz`) |
+| --- | --- |
+| ![G-86 Triptych](triptych_arrow_long_drop_240hz.png) | ![G-86 Blink](blink_arrow_long_drop_240hz.gif) |
+
+- Scenario: [`scenarios/scripts/s_phys_arrow_long_drop.txt`](../../../scenarios/scripts/s_phys_arrow_long_drop.txt) (`# shot: arrow_wall_closeup @5468`).
+- Runs (`640x480`):
+  - `R#7717` (`Retail 60 Hz`, `build_id=100`): pins center of top wooden beam (`x_mean = 329.70 px`, `y = 114..269`).
+  - `V#7718` (`Base 240 Hz BEFORE`, `build_id=107`, `--shim --shim-fps 240`): misses top beam completely (`0` px above `y = 272`), drops onto bridge cobblestones inside the window below `y = 272` (`841 px` diff vs `V#7719`, `989 px` vs `R#7717`, `913 px` vs `V#7720`).
+  - `V#7719` (`PR #92 240 Hz AFTER`, `build_id=108`, `--shim --shim-fps 240`): pins center of top wooden beam (`x_mean = 328.96 px`, `y = 119..269`, `0.03 px` horizontal offset vs `PR #92 60 Hz`).
+  - `V#7720` (`PR #92 60 Hz AFTER`, `build_id=108`, `--shim --shim-fps 60`): `0 px` ROI diff vs `Retail 60 Hz` (`x_mean = 328.93 px`).
+
+---
+
+## Root Cause & Fix
+
+- **Root Cause (`src/BSHavok/bhkCharacterController.cpp:2854-2874`, `src/BSHavok/bhkCharacterStateProjectile.cpp:78-87, 109-113`):**
+  - `bhkCharacterController::step` skips Frame-1 gravity in `bhkCharacterStateProjectile` (`z = v0*t + 0.5*g*t*(t - dt)`), creating a `dt`-proportional vertical velocity deficit of `0.5 * |g_arrow| * T * (dt_60 - dt_240)` over long flights (`~18.1 u` vertical drop over `T ~ 18.76 s` -> `~4.85 u` horizontal shortfall at `-75.0°`).
+  - In addition, `bhkCharacterStateProjectile`'s velocity-damping factor lacked frame-time exponent scaling (`powf(1.0f - fGain, dt / fRefStep)`).
+- **Upstream Fix (`new-coke/viblivion#92`):** Scales projectile velocity damping continuously to `1/60 s` and compensates the Frame-1 skipped gravity tick (`0.5 * |g| * (1/60 - dt)`) so 240 Hz projectile drop matches 60 Hz.
+
+---
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Open the console (`` ` ``), equip a bow and arrows (`player.additem 000733d9 1`, `player.additem 00017829 20`, `player.equipitem 000733d9`, `player.equipitem 00017829`), `coc ICTalosBridge03`, fix aim pitch (`player.SetAngle Z 270`, `player.SetAngle X -3.6`), and fire an arrow down the bridge span toward a distant target.
-3. **Broken behavior (before fix):** At 240 FPS, long-flight arrows impact up to ~`5–6 u` lower on distant targets than an identical fixed-angle shot at 60 FPS (`iMaxFPS=60`).
+Verified on standalone unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both Level-1 New Game and `weye` saves (`streamlined 2-paste setup + 1-paste inspect; 2+`-line pastes auto-execute on `Ctrl+V` when PR `#102` is present):
+
+- **(a) Equip bow (`tgm` OFF), place target at `X = 4300`, aim `-75.0°` from `X = 11649`, & fire full-draw shot:** Ensure 1st-person view (`R` if in 3rd-person) and `tgm` OFF. Open `` ` ``, paste Block 1, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), then paste Block 2 (`anchors static TargetHeavy01 00000CED at 4300 and aims West -75.0° from 11649`), draw/fire full shot, wait `~20.5 s` for impact, then paste Block 3 to inspect the target beam:
+- **(b) Console commands (`Ctrl+V`) & action:**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tai
+  player.additem 000733d9 1
+  player.additem 00017829 30
+  player.equipitem 000733d9
+  player.equipitem 00017829
+  player.SetAV Marksman 0
+  player.SetAV Luck 0
+  player.PositionWorld 4300 63424 1024 4.7124 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, and paste:
+  ```text
+  player.SetPos X 4300
+  player.SetPos Y 63424
+  player.SetPos Z 1024
+  player.SetAngle Z 0
+  player.SetAngle X 0
+  player.placeatme 00000CED 1 0 0
+  player.SetPos X 11649
+  player.SetPos Y 63424
+  player.SetPos Z 1024
+  player.SetAngle Z 270
+  player.SetAngle X -75.0
+  ```
+  Close `` ` `` and wait `~1.5 s` for `"Loading area..."`. Make sure the Steel Bow is raised in hand (press `F` once ONLY if sheathed), hold **Left Mouse Button for `>= 2.5 s`** (full draw) without moving the mouse, release, wait `~20.5 s` for impact, then reopen `` ` `` and paste:
+  ```text
+  player.SetPos X 4354
+  player.SetPos Y 63424
+  player.SetPos Z 1024
+  player.SetAngle Z 270
+  player.SetAngle X 22
+  ```
+- **(c) Observed results:**
+  - **Before (`240 FPS`, `Base #107` / `V#7718`):** Arrow loses `~18.1 u` vertical drop / `~4.85 u` horizontal reach, dropping short below the underside of `TargetHeavy01` (`00000CED`)'s top beam (`steel arrowhead dangling in empty air beneath the upper beam`).
+  - **After (`240 FPS`, `PR #92 #108` / `V#7719`, matching `60 Hz`):** Arrow impales cleanly dead-center into the upper face of the top wooden beam (`Iron Arrow` prompt active; `0 px` `60 Hz` diff vs. `R#7717` in `s_phys_arrow_long_drop` at `X = 11588`).
+
+---
 
 ## Verification
 
-- `s_phys_ballistic_arrow_drop_push_cam` (`build_id=102`): `660 u` ballistic bow shot (`SetAngle X -3.6`) hits persistent NPC `000281b2` identically across all 6 rates (`GetAV Health = 4995.78 / 4995.81 / 4995.74 / 4995.79 / 4995.76 / 4995.76 HP` from `5000.0 HP`).
-- See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [G-88](../G-88/README.md).
+- `s_phys_arrow_long_drop` (`640x480`, `f05468`):
+  - `R#7717` (`Retail 60 Hz`), `V#7720` (`PR #92 60 Hz`, `--shim`), `V#7719` (`PR #92 240 Hz AFTER`, `--shim`): `0 px` ROI diff between `R#7717` and `V#7720`; `274 px` along-shaft sub-step diff (`0.03 px` lateral delta) between `V#7720` and `V#7719`; all three pin the center of the top wooden beam above `y = 272`.
+  - `V#7718` (`Base 240 Hz BEFORE`, `--shim`): top beam completely empty (`0` arrow pixels above `y = 272`); dropped onto bridge cobblestones inside the window below `y = 272` (`841 px` diff vs `V#7719`, `989 px` vs `R#7717`).
+  - `V#7721` (`Base 240 Hz`, unshimmed `tier0`): confirmed `TargetHeavy01` (`00000CED`) spawns cleanly inside `ICTalosBridge03` (`cell (1,15)`) without interactive console toggles (automated bow release uses `--shim` or interactive input).
+  - Interactive unshimmed standalone `Oblivion64.exe` (`Display:iMaxFPS=240`, real `SDL2.dll`, `SendInput`): confirmed `g86_standalone_107` misses under the top beam while `g86_standalone_108` impales the top beam center (`rc=0`).

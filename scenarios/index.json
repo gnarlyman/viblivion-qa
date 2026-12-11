@@ -2662,9 +2662,24 @@
       }
     },
     {
+      "name": "s_phys_arrow_long_drop",
+      "subsystem": "Physics & Traps",
+      "intent": "G-86: High-arc long-range (7,288 u horizontal, Angle X -75.0, T~18.76 s) full-draw steel-bow Iron Arrow shot onto static TargetHeavy01 (00000CED) at (4300, 63424, 1024) on Talos Bridge, verifying Frame-1 projectile gravity parity where Retail 60 Hz, PR #92 60 Hz, and PR #92 240 Hz pin the top beam center identically while 240 Hz BEFORE loses ~18.1 u elevation, falls ~4.85 u short, and drops onto the bridge cobblestones underneath.",
+      "status": "unconfirmed",
+      "exit_frame": 5530,
+      "shot_frames": [
+        3424,
+        5468
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "08234ad6dfab80859586ebb9279def3ee35f96505dd9efaa809bf7023c2f7754"
+    },
+    {
       "name": "s_phys_ballistic_arrow_drop_push_cam",
       "subsystem": "Physics & Traps",
-      "intent": "High-FPS projectile, actor-push & camera regression on Talos Bridge: 1500u ballistic Daedric bow shot drop & hit registration on persistent NPC 00185fe1, 2.0s self-centering actor-vs-actor pushing distance, and 3rd-person turn/chase-camera smoothing.",
+      "intent": "High-FPS projectile, actor-push & camera regression on Talos Bridge: 1500u ballistic Daedric bow shot drop & hit registration on persistent NPC Denyiir (000281b2), 2.0s self-centering actor-vs-actor pushing distance on persistent NPC Aelwin Merowald (00185fe1), and 3rd-person turn/chase-camera smoothing.",
       "status": "unconfirmed",
       "exit_frame": 6034,
       "shot_frames": [
@@ -2678,6 +2693,43 @@
       "owner_note": "",
       "source": "viblivion-qa",
       "source_sha256": "11e1e5fadd613a760e30ca60c6f9ab237a4c3730c0e5ac9f61e61cdc3343c047"
+    },
+    {
+      "name": "s_phys_chase_cam_lerp",
+      "subsystem": "Physics & Traps",
+      "intent": "G-95: 3rd-person UpdateChaseCamera XY follow lag probe on Talos Bridge after 90-deg player yaw turn, verifying exponential decay parity across 60 Hz and 240 Hz.",
+      "status": "unconfirmed",
+      "exit_frame": 2390,
+      "shot_frames": [
+        2312,
+        2317,
+        2322,
+        2327,
+        2335,
+        2345
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "cdf7dc778b8e1ca1e5ff17d2011d3556b481eab98c304e2ad1f6ffcbaccd73b0"
+    },
+    {
+      "name": "s_phys_hover_ooze_landing",
+      "subsystem": "Physics & Traps",
+      "intent": "G-93: Midair landing hover-ooze probe (Z=1950 drop onto Talos Bridge) verifying immediate touchdown instead of ~0.7-1.05s midair braking at 120-240 FPS.",
+      "status": "unconfirmed",
+      "exit_frame": 2681,
+      "shot_frames": [
+        2477,
+        2487,
+        2499,
+        2515,
+        2552
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "07c64600f164cc3fdd5312976badfbb35575416cf761f73af31a47bc122171d6"
     },
     {
       "name": "s_phys_jump_slope_fall_damage",
@@ -2699,6 +2751,23 @@
       "source_sha256": "dc7a6f37a0ae00563f76dbc338df37d9011b2e80423ba13254f2c0840dc27279"
     },
     {
+      "name": "s_phys_knockdown_ragdoll",
+      "subsystem": "Physics & Traps",
+      "intent": "G-90: Fatigue knockdown DoKnockDown & bhkBlendCollisionObject collapse parity in Weye interior on armed Bandit Bowman (FF0008FD), comparing pre-knockdown parity and post-knockdown collapse across 60 Hz and 240 Hz.",
+      "status": "unconfirmed",
+      "exit_frame": 2770,
+      "shot_frames": [
+        2285,
+        2454,
+        2470,
+        2503
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "0b337db6599c1e07788b4f9b0c65711cc3ff7ffed39019477490e1c19c11c6f9"
+    },
+    {
       "name": "s_phys_mounted_horse_gallop_turn_jump_slope",
       "subsystem": "Physics & Traps",
       "intent": "High-FPS mounted horse physics regression in WeyeExterior (AI frozen with tai for zero pre-mount wander): moveto & mount Bay Horse (0004e28f), gallop speed, left/right turning radius (A/D), horse jump (E), quadruped slope pitch smoothing, and dismount settle.",
@@ -2716,6 +2785,36 @@
       "source": "viblivion-qa",
       "source_sha256": "d2ddabba5e4edbe216da6f3408baed905b3711cdb92a754c8588d1bf2675dcd5",
       "description": "High-FPS mounted horse physics regression in WeyeExterior (AI frozen with tai): mount Bay Horse (0004e28f), gallop speed, left/right turning radius (A/D), horse jump (E), walkable slope climb speed, and dismount settle."
+    },
+    {
+      "name": "s_phys_slope_uphill_drift",
+      "subsystem": "Physics & Traps",
+      "intent": "G-93: Unobstructed Weye open grassy hillside climb probe (Speed 40, Athletics 0) verifying 60 Hz uphill slope speed parity without positive slope-tangent velocity drift at 240 FPS.",
+      "status": "unconfirmed",
+      "exit_frame": 3395,
+      "shot_frames": [
+        2930,
+        3174
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "0eba923fff64717a1855ca8780f662b657bc155afc884d91e8a11a70e0bb83d9"
+    },
+    {
+      "name": "s_phys_slow_creep_stillness",
+      "subsystem": "Physics & Traps",
+      "intent": "G-89: Slow 1.5 u/s walk creep probe (fMoveCharWalkMin/Max=1.5) verifying bStill threshold scaling from 0.6 u/s instead of freezing movement up to 2.4 u/s at 240 FPS.",
+      "status": "unconfirmed",
+      "exit_frame": 3798,
+      "shot_frames": [
+        2689,
+        3640
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "ef254a7ad9c7d4882cdac0145786ccf20898c1f9be2dd41b01fd3a3d7044bb60"
     },
     {
       "name": "s_phys_traps_dps_pushback_ragdoll",
@@ -2751,6 +2850,22 @@
       "owner_note": "",
       "source": "viblivion-qa",
       "source_sha256": "5965319accccb4d9de814b9865cae2e733d8bd146d36c0894f5982eba71811c1"
+    },
+    {
+      "name": "s_phys_zgrab_spring_stiffness",
+      "subsystem": "Physics & Traps",
+      "intent": "G-92: Z-grab (hkMouseSpringAction) upward drag on Steel Helmet (0001C6D1) in Weye under bPhysicsInterpolation=0, verifying spring stiffness/damping scaling above 120 FPS.",
+      "status": "unconfirmed",
+      "exit_frame": 3147,
+      "shot_frames": [
+        2950,
+        2974,
+        2990
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "",
+      "source": "viblivion-qa",
+      "source_sha256": "16b97cca4daebe78e938b34a34d055043fa1c9fcd5ab3d60fc970ed7abf1e4a1"
     },
     {
       "name": "s_pr81_icmarket_flicker",

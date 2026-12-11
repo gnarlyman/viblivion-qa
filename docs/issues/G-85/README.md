@@ -1,6 +1,6 @@
 # G-85: High-FPS Physics (`Actor::DoTrap`, Audit A-1) — Continuous Traps Deal 75% Less DPS & 4x Weaker Pushback
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `3abaeb8`) — Ready for PR**
+- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,8 +10,8 @@
 |---|---|
 | **ID** | `G-85` (Static Audit `A-1`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `Oblivion/AI` vs `BSHavok` Fixed-Step Desync (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `3abaeb8`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **Direct Before -> After Runtime Quantitative Proof** (`2/2` sub-defects covered in `b96` vs `b102` matrix) |
+| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_traps_dps_pushback_ragdoll`: `6.06 -> 1.51 -> 6.06 HP`; `g85_vis7_*` 10 HP HUD bar test: **70.5% drained (`2.95 HP` left) at 60 Hz & 70.4% drained (`2.96 HP` left) at 240 Hz After** vs **23.5% drained (`7.65 HP` left) at 240 Hz Before**) |
 | **Source Location** | `src/Oblivion/AI/Actor.cpp:11364-11435` |
 | **Guarding Scenarios** | `s_phys_traps_dps_pushback_ragdoll`, `s_havok_alchemy_traps` |
 
@@ -26,23 +26,43 @@ Standing inside continuous Ayleid poison-gas traps (`ARTrapGasCloud01`), magical
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240` in `Oblivion.ini`.
-2. Load any save (or start a New Game), open the console (`` ` ``), and run:
-   ```text
-   coc weye
-   player.setav health 500
-   player.placeatme 0004BC74 1 0 0
-   ```
-   *(Spawns `ARTrapGasCloud01` (`0004BC74`) directly on the player.)*
-3. Close the console, stand still inside the green gas cloud for 3 seconds, then open the console and run `player.GetAV Health`.
-4. **Broken behavior (before fix):** At 240 FPS, health drops only ~`1.5 HP` (health bar barely moves), compared to ~`6.1 HP` at 60 FPS (`iMaxFPS=60`).
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60` in `Oblivion.ini`) from both Level-1 New Game (even with Fortify Health/Endurance effects active) and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present; `coc` closes console automatically):
 
-## Verification & Visual Evidence (`build_id=96` -> `build_id=102`)
+- **(a) Normalize HP to `10.00` & enter Weye:** Ensure `tgm` is OFF. Open `` ` `` and paste Block 1, then once `Weye` loads, reopen `` ` `` and paste Block 2 (`spawns 6 stacked gas clouds & prints Health = 10.00`), close `` ` `` for `~3.2 s` while watching the HUD health bar, then paste Block 3:
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest MQ01
+  stopquest Tutorials
+  player.ForceAV Endurance 1
+  player.SetAV Health 8
+  player.ResetHealth
+  player.ForceAV Health 10
+  coc Weye
+  ```
+  Once Weye loads, reopen `` ` `` and paste:
+  ```text
+  player.placeatme 0004BC74 6 0 0
+  player.GetAV Health
+  ```
+  Close `` ` ``, stand inside the glowing green gas for `~3.2 s`, then reopen `` ` `` and paste:
+  ```text
+  player.GetAV Health
+  tgm
+  ```
+- **(c) Observed results:**
+  - **Before (`240 FPS`):** Loses only `~25%` HP over `3.2 s` (`10.00 -> 7.47`, `7.65` in `g85_vis7_*`), leaving the HUD red health bar mostly full.
+  - **After (`240 FPS`, matching `60 FPS`):** Loses **`~75%` HP** (`10.00 -> 2.56` at `240 Hz` vs. `2.48–2.49` at `60 Hz`; `2.96` vs. `2.95` in `g85_vis7_*`), draining most of the red health bar.
+
+## Verification & Visual Evidence (`main #103` -> `PR #100 #110`, plus `b96 -> b102` Matrix)
+
+- **Low-HP HUD bar comparison (`g85_vis7_*`, `HarnessShot_19.563.png`, `10.00 HP` max):** `60 Hz` drains to **`2.95 HP`** (**70.5% drained**, `23 px` red bar remaining), `240 Hz Before` (`main #103`) drains only to **`7.65 HP`** (**23.5% drained**, `56 px` bar remaining), and `240 Hz After` (`PR #100 #110`) restores **`2.96 HP`** (**70.4% drained**, `23 px` bar remaining), shown with a **`2.8x` HUD Health Bar** zoom inset in both the triptych and blink GIF.
+- **High-HP scenario & sweep parity:** `s_phys_traps_dps_pushback_ragdoll` reproduces the exact 4x DPS deficit (`6.06 HP` drained @ 60 Hz -> `1.51 HP` @ 240 Hz Before -> `6.06 HP` @ 240 Hz After), and the 73-scenario 60 Hz Retail parity sweep passes with zero regressions.
+- See [high_fps_physics_report.md](../../reports/high_fps_physics_report.md) and [physics_fps_audit.md](../../reports/physics_fps_audit.md).
 
 - **`s_phys_traps_dps_pushback_ragdoll` (`bPhysicsInterpolation=1`):** Baseline `b96` **6.06 HP (60 Hz) -> 4.04 HP (90 Hz) -> 3.03 HP (120 Hz) -> 2.52 HP (144 Hz) -> 1.51 HP (240 Hz) -> 3.93 HP (VRR)**; Fixed `b102` **6.06 / 6.06 / 6.06 / 6.06 / 6.06 / 6.06 HP** (`0.00 HP` error across every framerate).
 - **`s_phys_traps_dps_pushback_ragdoll` (`bPhysicsInterpolation=0`):** Baseline `b96` **6.06 -> 6.07 -> 4.04 -> 3.03 -> 2.02 -> 4.49 HP**; Fixed `b102` **6.06 / 6.07 / 6.06 / 6.05 / 6.06 / 6.06 HP**.
 - **60 Hz Regression Parity:** `0` regressions across 73 scenarios (`build_id=96` vs `102`).
 
-![Bug A-1 Continuous Trap DPS Chart](plot_continuous_traps_dps.png)
-![Bug A-1 Gas Trap HUD Triptych](triptych_gas_trap_dps_240hz.png)
-![Bug A-1 Gas Trap HUD Blink GIF](blink_gas_trap_dps_240hz.gif)
+![Bug G-85 Continuous Trap DPS Chart](plot_continuous_traps_dps.png)
+![Bug G-85 Gas Trap HUD Triptych](triptych_gas_trap_dps_240hz.png)
+![Bug G-85 Gas Trap HUD Blink GIF](blink_gas_trap_dps_240hz.gif)

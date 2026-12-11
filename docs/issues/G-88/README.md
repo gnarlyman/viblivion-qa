@@ -1,6 +1,6 @@
 # G-88: High-FPS Physics (`bhkCharacterController`, Audit A-4) — NPC Pushing 30–42% Slower >100 FPS & `fRotMod` 4x Decay
 
-- **Status:** **STAGED (`wt_high_fps_physics` @ `f9696bb`) — Ready for PR**
+- **Status:** **OPEN UPSTREAM ([`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92), branch `fix/havok-fps-unlock-gates` @ `8adf67d`, folded from `gnarlyman/viblivion#3`)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,9 +10,9 @@
 |---|---|
 | **ID** | `G-88` (Static Audit `A-4`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Interaction & Rotation Modifier (Tier A) |
-| **Status** | **STAGED (`E:\ViblivionQA\worktrees\wt_high_fps_physics`, branch `fix/high-fps-physics-audit` @ `f9696bb`)** — Stacked on `origin/main` (`9147eb3`) + PR #92 (`868ee95`) |
-| **Evidence Level** | **Direct Before -> After Runtime Quantitative Proof** for NPC pushing (`s_phys_ballistic_arrow_drop_push_cam` across 60–240 Hz + VRR); static algebraic proof for `ApplyRotationModifier` `fRotMod` decay |
-| **Source Location** | `src/BSHavok/bhkCharacterController.cpp:1612-1620, 1792-1818` |
+| **Status** | **OPEN UPSTREAM ([`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92), branch `fix/havok-fps-unlock-gates` @ `8adf67d`, folded from `gnarlyman/viblivion#3`)** |
+| **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** for NPC pushing (`s_phys_ballistic_arrow_drop_push_cam`: `Base #107` `V#7577` `X = 6601.95` / `123.05 u` pushed -> `PR #92 #108` `V#7581` `X = 6515.10` / `209.90 u` pushed, `f05220` Retail diff `105,198 -> 49,123 px`, plus 6-rate matrix); static algebraic proof for `ApplyRotationModifier` `fRotMod` decay |
+| **Source Location** | `src/BSHavok/bhkCharacterController.cpp:1617-1628, 1805-1820` |
 | **Guarding Scenarios** | `s_phys_ballistic_arrow_drop_push_cam` |
 
 ## What the Player Sees
@@ -26,30 +26,59 @@ Walking or running into a peaceful NPC blocking a hallway, bridge, or tavern doo
 
 ## Standalone `Oblivion64.exe` Reproduction Steps
 
-1. Launch `Oblivion64.exe` with `iPresentInterval=0` and `iMaxFPS=240`.
-2. Open the console (`` ` ``) from any save or New Game and run:
-   ```text
-   coc ICTalosBridge03
-   tai
-   player.SetPos X 6797
-   player.SetPos Y 63424
-   player.SetPos Z 1024
-   player.SetAngle Z 270
-   prid 00185fe1
-   enable
-   moveto player
-   SetPos X 6725
-   SetPos Y 63424
-   SetPos Z 1024
-   ```
-3. Close the console and hold `W` (Run forward) straight into Aelwin Merowald for 1–2 seconds along the bridge.
-4. **Broken behavior (before fix):** Above 100 FPS (`iMaxFPS=120` or `240`), Aelwin is pushed ~30–42% less distance down the bridge than at 60 or 90 FPS (`iMaxFPS=60`).
+Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS=240` vs. `60`) from both Level-1 New Game (even with Fortify Speed/Athletics buffs) and `weye` saves (`2+`-line blocks auto-execute on `Ctrl+V` when PR `#102` is present):
 
-## Verification & Visual Evidence (`build_id=96` -> `build_id=102`)
+- **(a) Warp to dry Talos Bridge, spawn Aelwin (`00185fe1`) ahead, & push hands-free for `1.5 s`:** Open `` ` ``, paste Block 1, wait `~1.5 s` (`close ` `` ` `` ` if your save started outdoors`), then paste Block 2 (`normalizes movement stats, unrestrains Aelwin, moves him to X = 6725, and runs straight through him via HoldKey 17`), let push run `~1.5 s`, then paste Block 3:
+- **(b) Console commands (`Ctrl+V`):**
+  ```text
+  stopquest Tutorials
+  stopquest MQ01
+  tai
+  player.PositionWorld 6797 63424 1024 4.7124 Tamriel
+  fw 00038EEE 1
+  set gamehour to 12
+  ```
+  Wait `~1.5 s` (`close ` `` ` `` ` if outdoors`), reopen `` ` ``, and paste:
+  ```text
+  player.SetPos X 6797
+  player.SetPos Y 63424
+  player.SetPos Z 1024
+  player.SetAngle Z 270
+  player.SetAngle X 0
+  player.ForceAV Speed 40
+  player.ForceAV Athletics 0
+  SetGS fMoveNoWeaponMult 1.0
+  SetGS fMoveRunMult 1.5
+  SetGS fMoveRunAthleticsMult 0.0
+  SetGS fMoveEncumEffect 0.0
+  SetGS fMoveEncumEffectNoWea 0.0
+  SetGS fMoveSneakMult 1.0
+  prid 00185fe1
+  enable
+  SetRestrained 0
+  moveto player
+  SetPos X 6725
+  SetPos Y 63424
+  SetPos Z 1024
+  HoldKey 17
+  ```
+  Close `` ` `` and let your character push Aelwin for **`~1.5 s`**, then reopen `` ` `` and paste:
+  ```text
+  ReleaseKey 17
+  prid 00185fe1
+  GetPos X
+  ```
+- **(c) Observed results:**
+  - **Before (`240 FPS`, `120+ FPS` & VRR):** Aelwin is pushed `~34–45%` shorter distance down the bridge (`X = 6699.69` Level-1 / `6704.20` `weye`, only `~21–25 u` push in `1.5 s`; `123.05 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`).
+  - **After (`240 FPS`, matching `60 FPS`):** Pushes Aelwin smoothly at full `60 Hz` speed (`X = 6686.43–6686.48` at `240 Hz` matching `6685.90` at `60 Hz`, `~38.6 u` pushed — `+52%` faster; `209.90 u` vs. `212.27 u` in `s_phys_ballistic_arrow_drop_push_cam`).
+
+## Verification & Visual Evidence (`Base #107` -> `PR #92 #108`, plus `b96 -> b102` Matrix)
+
+- **Isolated PR #92 `240 Hz` NPC push (`s_phys_ballistic_arrow_drop_push_cam`):** `Base #107` (`V#7577`) stalls Aelwin at `GetPos: X = 6647.36 -> 6601.95` (`105,198 px` vs Retail at `f05220`); `PR #92 #108` (`V#7581`) pushes cleanly to `X = 6560.50 -> 6515.10` (`49,123 px` vs Retail, matching `60 Hz` `212.27 u` push distance at `209.90 u`).
 
 - **Baseline (`build_id=96`) NPC distance pushed (`0.90s`):** **212.27 u (60 Hz) / 211.27 u (90 Hz) -> drops sharply to 148.52 u (120 Hz) / 145.76 u (144 Hz) / 123.05 u (240 Hz) / 172.25 u (VRR)** (`max_pos_drift = 89.11 u`, **FAIL**).
 - **Fixed (`build_id=102`) NPC distance pushed:** **212.27 u (60 Hz) / 211.27 u (90 Hz) / 210.72 u (120 Hz) / 210.79 u (144 Hz) / 209.90 u (240 Hz) / 212.73 u (VRR)** — **PASS across all 6 rates including VRR!**
 
-![Bug A-4 Actor Pushing Trajectory & Step-Drop Chart](plot_actor_pushing_distance.png)
-![Bug A-4 Actor Pushing Talos Bridge Triptych](triptych_actor_push_240hz.png)
-![Bug A-4 Actor Pushing Talos Bridge Blink GIF](blink_actor_push_240hz.gif)
+![Bug G-88 Actor Pushing Trajectory & Step-Drop Chart](plot_actor_pushing_distance.png)
+![Bug G-88 Actor Pushing Talos Bridge Triptych](triptych_actor_push_240hz.png)
+![Bug G-88 Actor Pushing Talos Bridge Blink GIF](blink_actor_push_240hz.gif)
