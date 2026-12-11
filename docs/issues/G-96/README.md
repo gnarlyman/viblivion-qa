@@ -1,6 +1,6 @@
 # G-96: High-FPS Render/FaceGen (`NodeInFrustum` / `BSFaceGenNiNode`, Audit B-3) — 64 Hz Frustum Cache & Head-Tracking Stutter
 
-- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#101`](https://github.com/new-coke/viblivion/pull/101), branch `fix/high-fps-facegen-frustum-cache` @ `98983d9`, promoted from `gnarlyman/viblivion#6`)**
+- **Status:** **CLOSED UPSTREAM (Imperceptible / Won't Fix — [`new-coke/viblivion#101`](https://github.com/new-coke/viblivion/pull/101), branch `fix/high-fps-facegen-frustum-cache` @ `98983d9`, promoted from `gnarlyman/viblivion#6`)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-96` (Static Audit `B-3`) |
 | **Domain / Category** | Game Issue (`viblivion`) — Tier B FaceGen Head/Eye Tracking & Frustum Cache |
-| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#101`](https://github.com/new-coke/viblivion/pull/101), branch `fix/high-fps-facegen-frustum-cache` @ `98983d9`, promoted from `gnarlyman/viblivion#6`)** |
+| **Status** | **CLOSED UPSTREAM (Imperceptible / Won't Fix — [`new-coke/viblivion#101`](https://github.com/new-coke/viblivion/pull/101), branch `fix/high-fps-facegen-frustum-cache` @ `98983d9`, promoted from `gnarlyman/viblivion#6`)** |
 | **Evidence Level** | **Direct Tier-0 240.0 FPS Runtime Head-Tracking Curve (`BSFaceGenNiNode`) + 240 FPS `GetLOS` Proof (`NodeInFrustum`)** (live Win32 `UpdateEyeTracking` trace over a 34-frame `-12° -> -45°` strafe past Skingrad Guard `0002937e`: **`25/33` (`75.8%`) frozen frames with up to `3.67°` snaps on `main #103` -> `0/33` (`0%`) freezes & smooth `~0.955°` / `4.17 ms` frame (`max 1.52°`) on PR #101**; plus `g96_ael_pin_240_*`: **5/5 dense snaps + 3/3 `+4 ms` visual snaps fail `player.GetLOS` on `main #103` -> 5/5 + 3/3 (`100%`) pass on PR #101**) |
 | **Source Location** | `src/TESShared/GlobalFunc.cpp:1327-1334`, `src/Oblivion/Misc/Main.cpp:789-794`, `src/TESShared/FaceGen/BSFaceGenNiNode.cpp:421-457` |
 | **Guarding Scenarios** | `s_look_around`, `s_facegen_racemenu_chargen` |

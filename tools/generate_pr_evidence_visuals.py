@@ -781,7 +781,7 @@ def main() -> None:
         ],
     )
 
-    # 5b. G-93: Walkable uphill slope drift (Base #107 vs unified PR #92 #108, Retail #7741, unobstructed Weye hillside)
+    # 5b. G-93: Walkable uphill slope drift (Base #107 vs PR #92 #108, Retail #7741, open Weye hillside)
     make_triptych_and_blink(
         ISSUES_DIR / "G-93" / "triptych_slope_uphill_240hz.png",
         ISSUES_DIR / "G-93" / "blink_slope_uphill_240hz.gif",
