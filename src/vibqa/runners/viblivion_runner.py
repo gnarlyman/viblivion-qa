@@ -1477,6 +1477,23 @@ def shim_dll_identity(cfg: AppConfig) -> dict[str, Any]:
     return {"shim_dll": str(path), "shim_dll_sha256": sha, "shim_dll_custom": bool(cfg.shim_dll_is_custom)}
 
 
+def shim_headless() -> bool:
+    """Default to hidden Vulkan windows for shim runs, including workers and sweeps."""
+    return os.environ.get("VIBQA_HEADLESS", "1").strip() != "0"
+
+
+def shim_log_headless(shim_log: Path) -> bool | None:
+    """Old/custom proxies may ignore the request and omit the window mode."""
+    try:
+        with shim_log.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if line.startswith("window: headless="):
+                    return line.strip().endswith("=1")
+    except OSError:
+        return None
+    return None
+
+
 def shim_log_retail_clock_enabled(shim_log: Path) -> bool | None:
     """H-109: the shim's `retail_clock: enabled=<0|1>` init line, or None if it never logged one."""
     try:
@@ -2104,6 +2121,7 @@ def run_viblivion_scenario(
             if retail_world_frame is None:
                 retail_world_frame = int(scenario_eff.get("world_anchor_frame") or 750)
             env["VIBQA_SHIM_ENABLED"] = "1"
+            env["VIBQA_HEADLESS"] = "1" if shim_headless() else "0"
             env["VIBQA_SHIM_FPS"] = str(shim_fps_i)
             if shim_jitter_norm:
                 env["VIBQA_SHIM_JITTER"] = shim_jitter_norm
@@ -2276,6 +2294,10 @@ def run_viblivion_scenario(
             ("VkValidation.log", "vk_validation"),
             ("RendererInfo.txt", "renderer_info"),
             ("GuardHeap.log", "guard_heap_log"),
+            ("Repro.log", "repro_log"),
+            # Named in-engine captures have no harness frame number. Keep them
+            # separate from shot_png so they cannot shift paired comparisons.
+            *((p.name, "repro_png") for p in sorted(sandbox_dir.glob("Repro_*.png"))),
         )
         for log_name, kind in log_specs:
             src_log = sandbox_dir / log_name
@@ -2408,6 +2430,8 @@ def run_viblivion_scenario(
             "save_checkpoints": saves_captured,
             "harness_mode": mode_norm,
             "shim_fps": shim_fps_i if is_shim else None,
+            "headless": is_shim and env["VIBQA_HEADLESS"] == "1",
+            "headless_active": shim_log_headless(sandbox_dir / "shim.log") if is_shim else False,
             **({"shim_jitter": shim_jitter_norm} if shim_jitter_norm else {}),
             "parity_fps": parity_fps_i,
             "parity_profile": parity_profile,

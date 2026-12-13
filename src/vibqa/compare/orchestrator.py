@@ -1364,6 +1364,7 @@ def shim_variant_matches(
     harness_mode: str | None,
     retail_clock: bool | None = False,
     shim_dll_sha: str | None = "",
+    headless: bool | None = None,
     retail_clock_phase: int | None = 0,
     preworld_sync: str | None = "",
     drain_workers: bool | None = False,
@@ -1382,6 +1383,8 @@ def shim_variant_matches(
     eff_mode = harness_mode if harness_mode is not None else str(summary.get("harness_mode") or "tier0")
     if eff_mode != "shim":
         return True
+    if headless is not None and bool(summary.get("headless", False)) != headless:
+        return False
     if retail_clock is not None and bool(summary.get("retail_clock", False)) != bool(retail_clock):
         return False
     if retail_clock and retail_clock_phase is not None:
@@ -1416,6 +1419,7 @@ def _vib_run_matches_config(
     thread_sched: bool | None = None,
     retail_clock: bool | None = False,
     shim_dll_sha: str | None = "",
+    headless: bool | None = None,
     preworld_sync: str | None = "",
     drain_workers: bool | None = False,
     shim_jitter: str | None = "",
@@ -1425,6 +1429,7 @@ def _vib_run_matches_config(
         harness_mode=harness_mode,
         retail_clock=retail_clock,
         shim_dll_sha=shim_dll_sha,
+        headless=headless,
         preworld_sync=preworld_sync,
         drain_workers=drain_workers,
         shim_jitter=shim_jitter,
@@ -1482,6 +1487,7 @@ def find_matching_vib_run(
     thread_sched: bool | None = None,
     retail_clock: bool | None = False,
     shim_dll_sha: str | None = "",
+    headless: bool | None = None,
     preworld_sync: str | None = "",
     drain_workers: bool | None = False,
     shim_jitter: str | None = "",
@@ -1517,6 +1523,7 @@ def find_matching_vib_run(
             thread_sched=thread_sched,
             retail_clock=retail_clock,
             shim_dll_sha=shim_dll_sha,
+            headless=headless,
             preworld_sync=preworld_sync,
             drain_workers=drain_workers,
             shim_jitter=shim_jitter,

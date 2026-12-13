@@ -72,6 +72,7 @@ from vibqa.runners.viblivion_runner import (
     retail_clock_phase,
     run_viblivion_scenario,
     shim_dll_match_sha,
+    shim_headless,
     shim_jitter_mean_fps,
 )
 from vibqa.sandbox import (
@@ -441,6 +442,7 @@ def _find_resumable_comparison(
             harness_mode=harness_mode,
             retail_clock=eff_rc,
             shim_dll_sha=shim_dll_sha,
+            headless=shim_headless(),
             retail_clock_phase=retail_clock_phase(),
             preworld_sync=_preworld_match_spec(harness_mode, eff_rc),
             drain_workers=bool(drain_workers and harness_mode == "shim"),
@@ -518,6 +520,7 @@ def _find_matching_vib_run(
         thread_sched=thread_sched,
         retail_clock=eff_rc,
         shim_dll_sha=shim_dll_sha,
+        headless=shim_headless(),
         preworld_sync=_preworld_match_spec(harness_mode, eff_rc),
         drain_workers=bool(drain_workers and harness_mode == "shim"),
         shim_jitter=eff_jitter,
@@ -1863,7 +1866,7 @@ def main(argv: list[str] | None = None) -> int:
     rv.add_argument(
         "--shim",
         action="store_true",
-        help="Use Tier-2 SDL2 proxy shim (virtual fixed clock + raw input replay)",
+        help="Run headless with virtual clock and input replay (set VIBQA_HEADLESS=0 to show the window)",
     )
     rv.add_argument(
         "--shim-fps",

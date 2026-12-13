@@ -5,6 +5,7 @@
 // Activated only when VIBQA_SHIM_ENABLED=1. Otherwise acts as a transparent pass-through.
 //
 // Env vars:
+//   VIBQA_HEADLESS=0              Show the Vulkan window for interactive diagnosis (hidden by default).
 //   VIBQA_SHIM_ENABLED=1          Enable virtual clock + raw input replay
 //   VIBQA_SHIM_FPS=<n>            Virtual FPS rate in Hz (1..1000, default: 60)
 //   VIBQA_INPUT_SCRIPT=<path>     Frame-numbered input script (<frame> mouse_move|mouse_button|key_down|key_up|text)
@@ -62,6 +63,8 @@ enum {
     SDL_WINDOWEVENT_FOCUS_GAINED = 12,
     SDL_WINDOWEVENT_FOCUS_LOST   = 13,
 
+    SDL_WINDOW_SHOWN       = 0x00000004u,
+    SDL_WINDOW_HIDDEN      = 0x00000008u,
     SDL_WINDOW_MINIMIZED   = 0x00000040u,
     SDL_WINDOW_INPUT_FOCUS = 0x00000200u,
     SDL_WINDOW_MOUSE_FOCUS = 0x00000400u,
@@ -142,6 +145,7 @@ typedef int    (*PFN_SDL_PushEvent)(SDL_Event_Abi* event);
 typedef const Uint8* (*PFN_SDL_GetKeyboardState)(int* numkeys);
 typedef Uint32 (*PFN_SDL_GetRelativeMouseState)(int* x, int* y);
 typedef Uint32 (*PFN_SDL_GetWindowFlags)(void* window);
+typedef void   (*PFN_SDL_WindowAction)(void* window);
 typedef void*  (*PFN_SDL_CreateWindow)(const char* title, int x, int y, int w, int h, Uint32 flags);
 typedef int    (*PFN_SDL_HasClipboardText)(void);
 typedef char*  (*PFN_SDL_GetClipboardText)(void);
@@ -160,6 +164,8 @@ static PFN_SDL_PushEvent                       g_realSdlPushEvent = nullptr;
 static PFN_SDL_GetKeyboardState                g_realSdlGetKeyboardState = nullptr;
 static PFN_SDL_GetRelativeMouseState           g_realSdlGetRelMouseState = nullptr;
 static PFN_SDL_GetWindowFlags                  g_realSdlGetWindowFlags = nullptr;
+static PFN_SDL_WindowAction                     g_realSdlShowWindow = nullptr;
+static PFN_SDL_WindowAction                     g_realSdlRaiseWindow = nullptr;
 static PFN_SDL_CreateWindow                    g_realSdlCreateWindow = nullptr;
 static PFN_SDL_HasClipboardText                g_realSdlHasClipboardText = nullptr;
 static PFN_SDL_GetClipboardText                g_realSdlGetClipboardText = nullptr;
@@ -254,6 +260,7 @@ static VirtualAlSource g_alSrcs[kMaxVirtualAlSlots];
 
 // ---- Shim state ----
 static bool   g_enabled = false;
+static bool   g_headless = false;
 static bool   g_bootAnchor = false;
 static DWORD  g_mainTid = 0;
 static LONG64 g_virtualFps = 60;
@@ -1890,15 +1897,15 @@ struct FindHwndCtx {
 
 static BOOL CALLBACK EnumMainThreadWndProc(HWND hwnd, LPARAM lParam) {
     FindHwndCtx* ctx = (FindHwndCtx*)lParam;
-    if (!IsWindowVisible(hwnd))
+    if (!g_headless && !IsWindowVisible(hwnd))
         return TRUE;
     char cls[64] = {};
     GetClassNameA(hwnd, cls, (int)sizeof(cls));
-    if (_stricmp(cls, "Oblivion") == 0) {
+    if (_stricmp(cls, "Oblivion") == 0 || (g_headless && _stricmp(cls, "SDL_app") == 0)) {
         ctx->preferred = hwnd;
         return FALSE;
     }
-    if (!ctx->fallback)
+    if (!ctx->fallback && IsWindowVisible(hwnd))
         ctx->fallback = hwnd;
     return TRUE;
 }
@@ -4092,6 +4099,8 @@ static bool EnsureRealSdl() {
     g_realSdlGetKeyboardState = (PFN_SDL_GetKeyboardState)GetProcAddress(g_hRealSdl, "SDL_GetKeyboardState");
     g_realSdlGetRelMouseState = (PFN_SDL_GetRelativeMouseState)GetProcAddress(g_hRealSdl, "SDL_GetRelativeMouseState");
     g_realSdlGetWindowFlags   = (PFN_SDL_GetWindowFlags)GetProcAddress(g_hRealSdl, "SDL_GetWindowFlags");
+    g_realSdlShowWindow       = (PFN_SDL_WindowAction)GetProcAddress(g_hRealSdl, "SDL_ShowWindow");
+    g_realSdlRaiseWindow      = (PFN_SDL_WindowAction)GetProcAddress(g_hRealSdl, "SDL_RaiseWindow");
     g_realSdlCreateWindow     = (PFN_SDL_CreateWindow)GetProcAddress(g_hRealSdl, "SDL_CreateWindow");
     g_realSdlHasClipboardText = (PFN_SDL_HasClipboardText)GetProcAddress(g_hRealSdl, "SDL_HasClipboardText");
     g_realSdlGetClipboardText = (PFN_SDL_GetClipboardText)GetProcAddress(g_hRealSdl, "SDL_GetClipboardText");
@@ -4107,7 +4116,52 @@ void* Shim_SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint3
     EnsureRealSdl();
     if (g_enabled)
         g_mainTid = GetCurrentThreadId();
-    return g_realSdlCreateWindow ? g_realSdlCreateWindow(title, x, y, w, h, flags) : nullptr;
+    // Keep the real Vulkan surface and present clock, without mapping the SDL window.
+    if (g_headless)
+        flags = (flags & ~SDL_WINDOW_SHOWN) | SDL_WINDOW_HIDDEN;
+    void* window = g_realSdlCreateWindow ? g_realSdlCreateWindow(title, x, y, w, h, flags) : nullptr;
+    // Query SDL directly before the game-facing flag override below.
+    if (g_enabled && window && g_realSdlGetWindowFlags)
+        ShimLog("window: headless=%d", (g_realSdlGetWindowFlags(window) & SDL_WINDOW_HIDDEN) != 0);
+    return window;
+}
+
+void Shim_SDL_ShowWindow(void* window) {
+    EnsureRealSdl();
+    if (!g_headless && g_realSdlShowWindow)
+        g_realSdlShowWindow(window);
+}
+
+void Shim_SDL_RaiseWindow(void* window) {
+    EnsureRealSdl();
+    if (!g_headless && g_realSdlRaiseWindow)
+        g_realSdlRaiseWindow(window);
+}
+
+int Shim_SDL_SetWindowFullscreen(void* window, Uint32 flags) {
+    EnsureRealSdl();
+    using SetFullscreen = int (*)(void*, Uint32);
+    auto setFullscreen = (SetFullscreen)GetProcAddress(g_hRealSdl, "SDL_SetWindowFullscreen");
+    if (!setFullscreen)
+        return -1;
+
+    // SDL defers desktop sizing until a hidden window is shown. Give Vulkan the
+    // same drawable extent before entering borderless fullscreen. The game
+    // reapplies its windowed bounds on exit.
+    const Uint32 desktop = 0x00001001u; // SDL_WINDOW_FULLSCREEN_DESKTOP
+    if (g_headless && (flags & desktop) == desktop) {
+        struct SDL_Rect_Abi { int x, y, w, h; };
+        using DisplayIndex = int (*)(void*);
+        using DisplayBounds = int (*)(int, SDL_Rect_Abi*);
+        using SetSize = void (*)(void*, int, int);
+        auto displayIndex = (DisplayIndex)GetProcAddress(g_hRealSdl, "SDL_GetWindowDisplayIndex");
+        auto displayBounds = (DisplayBounds)GetProcAddress(g_hRealSdl, "SDL_GetDisplayBounds");
+        auto setSize = (SetSize)GetProcAddress(g_hRealSdl, "SDL_SetWindowSize");
+        SDL_Rect_Abi bounds = {};
+        if (displayIndex && displayBounds && setSize && displayBounds(displayIndex(window), &bounds) == 0)
+            setSize(window, bounds.w, bounds.h);
+    }
+    return setFullscreen(window, flags);
 }
 
 void* Shim_SDL_Vulkan_GetVkGetInstanceProcAddr(void) {
@@ -4251,6 +4305,9 @@ Uint32 Shim_SDL_GetWindowFlags(void* window) {
     if (g_enabled && window) {
         flags |= (SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_MOUSE_FOCUS);
         flags &= ~SDL_WINDOW_MINIMIZED;
+        // The game skips drawable-size updates when SDL reports a hidden window.
+        if (g_headless)
+            flags = (flags & ~SDL_WINDOW_HIDDEN) | SDL_WINDOW_SHOWN;
     }
     return flags;
 }
@@ -4362,6 +4419,10 @@ static void InitShim() {
         g_audioLog = audioLogBuf[0] == '2' ? 2 : 1;
     g_logFile = CreateFileA(logPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+    char headless[16] = {};
+    GetEnvironmentVariableA("VIBQA_HEADLESS", headless, sizeof(headless));
+    g_headless = headless[0] != '0';
 
     char anchorMode[32] = {};
     if (GetEnvironmentVariableA("VIBQA_ANCHOR_MODE", anchorMode, sizeof(anchorMode)) > 0) {

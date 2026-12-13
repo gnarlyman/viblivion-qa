@@ -594,6 +594,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     include_failed=True,
                     retail_clock=bool(rb_sum.get("retail_clock", False)),
                     shim_dll_sha=run_shim_dll_key(rb_sum),
+                    headless=bool(rb_sum.get("headless", False)),
                     preworld_sync=str(rb_sum.get("h121_preworld_sync") or ""),
                     drain_workers=bool(rb_sum.get("drain_workers", False)),
                 )

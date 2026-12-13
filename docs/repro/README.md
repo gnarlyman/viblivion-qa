@@ -2,7 +2,7 @@
 
 A repro script is a block of console lines plus a few `@` directives. Copy it from a PR, open the console in `Oblivion64.exe`, and press `Ctrl+V`. It runs the same way on every machine, checks the result, and then puts the game back the way it was. You don't need the QA harness, Python, or any other tool.
 
-- **Engine side:** fork branch [`gnarlyman/viblivion` `feat/console-repro`](https://github.com/gnarlyman/viblivion/tree/feat/console-repro) (`src/Repro.h`, `src/Repro.cpp`). It builds on the console clipboard paste of [`new-coke/viblivion#102`](https://github.com/new-coke/viblivion/pull/102). The format reference is the comment at the top of `src/Repro.h`.
+- **Engine side:** upstream [`new-coke/viblivion#104`](https://github.com/new-coke/viblivion/pull/104) (fork branch [`gnarlyman/viblivion` `feat/console-repro`](https://github.com/gnarlyman/viblivion/tree/feat/console-repro), `src/Repro.h`, `src/Repro.cpp`; buildable anytime via `vibqa build --ref origin/main --pr 104`). It builds on console clipboard copy/paste + multi-line execution from [`new-coke/viblivion#102`](https://github.com/new-coke/viblivion/pull/102) (`cad3226`), which is **merged on `main`** so multi-line console commands can already be pasted directly in `Oblivion64.exe`. The format reference is the comment at the top of `src/Repro.h`.
 - **Tracking:** [`H-187`](../issues/H-187/README.md).
 
 ## Using One
@@ -25,6 +25,15 @@ Other ways to start one: `repro <file>` runs a script file, `repro` runs the cli
 - Last, the world itself, from a save the script makes before its first line. That save is deleted once the world is back; if the restore fails, it is kept and the console names it.
 
 A `@keep` line skips the world restore. Purely visual toggles (`tfow`, `twf`, `tg`, `tt`, `ts`, `twr`) and `fov` are not tracked yet, so undo them on the script's last line.
+
+## Running through the QA harness
+
+Choose a build with #104 and a scenario that loads the world and leaves enough idle time for the script and its teardown. Avoid overlapping scenario input, especially console and menu events. Use the same virtual frame rate in the shim and the script.
+
+- In the UI select **Shim 60Hz** and add `General:sHarnessConsole=0.5:repro E:\QA\road.txt` to INI overrides. Substitute the absolute path to your script on the worker machine.
+- On the CLI add `--shim --ini 'General:sHarnessConsole=0.5:repro E:\QA\road.txt'` to `vibqa run-viblivion`. This starts the script half a second into the world. Use `--shim-fps 240` for an `@fps 240` test and allow enough scenario frames.
+- The shim hides the SDL window by default while retaining GPU rendering and presentation. Confirm `headless_active` in the run summary. Set `VIBQA_HEADLESS=0` in the launching process for a visible run. A Windows desktop session is still required.
+- Check the last verdict in `Repro.log` even when the job succeeds. The worker archives it and `Repro_*.png` as separate artifacts. Named captures have no paired Retail frame numbers. Use normal harness shots for Retail comparisons.
 
 ## Format
 

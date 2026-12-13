@@ -25,6 +25,7 @@ from vibqa.runners.viblivion_runner import (
     _fmt_sec_floor,
     build_tier0_harness_overrides,
     extract_tier0_actions_from_retail_script,
+    shim_headless,
 )
 from vibqa.sandbox import compute_retail_oracle_fingerprint
 from vibqa.scenarios import resolve_save_checkpoints
@@ -42,6 +43,7 @@ _SHIM_SUMMARY = {
     "load_pause": True,
     "retail_clock": True,
     "shim_dll_sha256": _TEST_SHIM_SHA,
+    "headless": shim_headless(),
 }
 
 
@@ -1682,6 +1684,9 @@ def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
                 captured["ini"] = (sb / "Oblivion.ini").read_text(encoding="latin-1")
                 (sb / "Harness.log").write_text("main menu up\nin world\nquit\n", encoding="utf-8")
                 (sb / "shim_state.jsonl").write_text(write_state, encoding="utf-8")
+                (sb / "shim.log").write_text(f"window: headless={env['VIBQA_HEADLESS']}\n")
+                (sb / "Repro.log").write_text("road: PASS\n")
+                (sb / "Repro_ahead.png").write_bytes(b"test capture")
                 self.returncode = 0
 
             def poll(self) -> int:
@@ -1689,6 +1694,7 @@ def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
 
         return _FakeProc
 
+    monkeypatch.delenv("VIBQA_HEADLESS", raising=False)
     monkeypatch.setattr(vr_mod.subprocess, "Popen", _make_popen(state_payload))
     r_ok = run_viblivion_scenario(cfg, db, "s_dialogue_barter", build_id=v_build, harness_mode="shim")
     env = captured["env"]
@@ -1699,14 +1705,21 @@ def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
     assert env["VIBQA_STATE_LOG"].endswith("shim_state.jsonl")
     assert "face 0001D20A" in str(captured["shim_input"])
     assert "Heading " not in str(captured["ini"])
-    assert any(a["kind"] == "shim_state_jsonl" for a in r_ok["artifacts"])
+    kinds = {a["kind"] for a in r_ok["artifacts"]}
+    assert {"shim_state_jsonl", "repro_log", "repro_png"} <= kinds
+    assert "shot_png" not in kinds
+    assert r_ok["summary"]["headless"] is True
+    assert r_ok["summary"]["headless_active"] is True
 
     # Empty 0-byte shim_state.jsonl must NOT be registered in db
+    monkeypatch.setenv("VIBQA_HEADLESS", "0")
     monkeypatch.setattr(vr_mod.subprocess, "Popen", _make_popen(""))
     r_empty = run_viblivion_scenario(
         cfg, db, "s_dialogue_barter", build_id=v_build, harness_mode="shim"
     )
     assert not any(a["kind"] == "shim_state_jsonl" for a in r_empty["artifacts"])
+    assert r_empty["summary"]["headless"] is False
+    assert r_empty["summary"]["headless_active"] is False
 
     # Invalid gpu_profile raises ValueError before creating a run
     with pytest.raises(ValueError, match="Unsupported gpu_profile"):
@@ -2552,6 +2565,7 @@ def test_compare_builds_cli_validation_and_no_run_classification(
                 # Real shim runs record the requested load_pause (default on, H-23).
                 "load_pause": harness_mode == "shim",
                 "shim_dll_sha256": _TEST_SHIM_SHA if harness_mode == "shim" else "",
+                "headless": harness_mode == "shim" and shim_headless(),
                 "guard_heap": guard_heap,
                 "gpu_profile": gpu_profile,
                 "shots_captured": 1 if status == "ok" else 0,
