@@ -209,6 +209,7 @@ def test_sweep_golden_from_pins_and_falls_back(
             "thread_sched": bool(kw.get("thread_sched")),
             "retail_clock": rc,
             "shim_dll_sha256": shim_dll_match_sha(cfg),
+            "headless": cli_mod.shim_headless(),
             "h121_preworld_sync": cli_mod._preworld_match_spec("shim", rc),
         }
         database.finish_run(vid, status="ok", summary=summary)

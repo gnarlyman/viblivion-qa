@@ -16,6 +16,8 @@ from vibqa.runners.viblivion_runner import (
     retail_clock_offsets,
     shim_dll_identity,
     shim_dll_match_sha,
+    shim_headless,
+    shim_log_headless,
     shim_log_retail_clock_enabled,
 )
 
@@ -85,10 +87,29 @@ def test_shim_dll_defaults_and_env_override(tmp_path: Path, monkeypatch: pytest.
     assert cfg.shim_dll == custom
 
 
+def test_headless_request_and_proxy_confirmation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("VIBQA_HEADLESS", raising=False)
+    assert shim_headless()
+    log = tmp_path / "shim.log"
+    log.write_text("init: enabled=1\n")
+    assert shim_log_headless(log) is None
+    log.write_text("window: headless=1\n")
+    assert shim_log_headless(log) is True
+    monkeypatch.setenv("VIBQA_HEADLESS", "0")
+    assert not shim_headless()
+    log.write_text("window: headless=0\n")
+    assert shim_log_headless(log) is False
+
+
 def test_shim_variant_keys_run_reuse() -> None:
     old = {"harness_mode": "shim"}  # runs from before H-109: default DLL, exact clock
     custom = {"harness_mode": "shim", "shim_dll_custom": True, "shim_dll_sha256": "AB", "retail_clock": True}
     assert shim_variant_matches(old, harness_mode="shim")
+    hidden = {**old, "headless": True}
+    assert shim_variant_matches(old, harness_mode="shim", headless=False)
+    assert not shim_variant_matches(old, harness_mode="shim", headless=True)
+    assert not shim_variant_matches(hidden, harness_mode="shim", headless=False)
+    assert shim_variant_matches(hidden, harness_mode="shim", headless=True)
     assert not shim_variant_matches(custom, harness_mode="shim")
     assert not shim_variant_matches(custom, harness_mode="shim", retail_clock=True)  # sha differs
     assert shim_variant_matches(custom, harness_mode="shim", retail_clock=True, shim_dll_sha="ab")

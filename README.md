@@ -153,6 +153,7 @@ uv run vibqa diff-images ref.png cand.png   # Standalone image comparator
 
 - **Tier-0 (Built-in Harness):** Uses `viblivion`'s native `Oblivion.ini` `[General]` harness keys (`sHarnessLoadSave`, `sHarnessConsole`, `sHarnessShots`, `fHarnessQuitAfter`). Zero DLL injection; exercises console/save/render scenarios.
 - **Tier-2 (`--shim` / `Shim 60Hz`):** Deploys `vib_sdl2_shim.dll` alongside `SDL2_real.dll` to intercept `QueryPerformanceCounter` / `SDL_GetTicks` at a deterministic virtual `60 Hz` step, replay keyboard/mouse input frame-for-frame, and capture aligned `state.log` telemetry. Recommended for full interactive scenarios (menus, combat, dialogue, stealth, physics).
+- **Headless rendering:** After `uv run vibqa build-shim`, CLI `--shim` runs, sweeps and UI **Shim 60Hz** jobs render into a hidden SDL window by default. Tier-0 stays visible. See [running in-engine repro scripts](docs/repro/README.md#running-through-the-qa-harness) for timed inputs and named screenshots. The normal Vulkan swapchain and present clock still run, so Windows requires a GPU and an interactive session. Set `$env:VIBQA_HEADLESS = '0'` before launching the runner to show the window for debugging. Remove the override with `Remove-Item Env:VIBQA_HEADLESS`. Check `headless_active` in the run summary for confirmation from the proxy.
 - **`--weather-sync` (`Weather sync`):** Pins deterministic Clear weather (`fw 00038EEE 1`) and noon `GameHour` (`12.0`) on both engines to eliminate random cloud/sky drift.
 
 ---

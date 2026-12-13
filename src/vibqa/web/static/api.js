@@ -327,6 +327,7 @@ export function profileTags(src) {
   const iniCnt = Object.keys(ini).length;
   return [
     isShim ? tag("Shim 60Hz", { tone: "info", title: "Tier-2 SDL2 proxy shim: virtual 60 Hz clock + raw input replay" }) : "",
+    isShim && run.headless_active === true ? tag("Headless", { title: "Hidden SDL window confirmed by the shim" }) : "",
     is60 ? tag("60 FPS", { tone: "info", title: "viblivion Display:iMaxFPS=60" }) : "",
     isWeatherSync ? tag("Weather sync", { tone: "info", title: "Deterministic Clear weather + noon GameHour" }) : "",
     iniCnt ? tag(`${iniCnt} INI`, { title: JSON.stringify(ini) }) : "",
@@ -979,7 +980,7 @@ export function runSettingsHtml(ids, { builds = null, compact = false, disabledF
           }>
           <span>60 FPS</span>
         </label>
-        <label class="toggle-pill" title="Tier-2 SDL2 proxy shim: virtual fixed 60 Hz clock + raw input replay">
+        <label class="toggle-pill" title="Run headless by default with the SDL2 shim, a virtual 60 Hz clock and raw input replay">
           <input id="${ids.shim}" type="checkbox" ${runSettings.useShim ? "checked" : ""} ${disabledFps ? "disabled" : ""}>
           <span>Shim 60Hz</span>
         </label>

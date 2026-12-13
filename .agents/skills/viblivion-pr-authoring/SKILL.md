@@ -36,11 +36,12 @@ Note any pre-existing out-of-scope caveats in a short parenthetical so reviewers
 
 ### Standalone Reproduction Steps (`Oblivion64.exe` only)
 Works from any save or new game:
-1. Exact INI settings (exact spelling, e.g. singular `iMultiSample=4` + `bDoHighDynamicRange=0` for MSAA) and console commands (`Oblivion64.exe` only — zero `vibqa`/harness tools).
+1. Give exact INI settings (e.g. singular `iMultiSample=4`) and standalone `Oblivion64.exe` steps. Prefer a paste-ready `@repro` block on builds containing [#104](https://github.com/new-coke/viblivion/pull/104). See [the repro guide](../../../docs/repro/README.md). Include a multi-line `Ctrl+V` console fallback for builds with [#102](https://github.com/new-coke/viblivion/pull/102) only. Split at loading screens and specify waits. Keep QA tooling out of player steps.
 2. **Before:** Exact broken behavior (what the player sees or `player.getpos` output).
 3. **After:** Exact fixed behavior.
 
 ### Verification & Performance
+- Prefer headless CLI `--shim` or UI **Shim 60Hz** for automated Viblivion comparisons. Confirm `headless_active` and actual renderer settings on both sides. With #104, check `Repro.log` for a passing verdict and cite the named captures. Use `VIBQA_HEADLESS=0` for visible checks. Report harness throughput separately from gameplay performance.
 - **Reproduced & verified with `viblivion-qa` scenarios:**
   - Clickable GitHub blob links to each `scenarios/scripts/<name>.txt` at the verified commit SHA, with run IDs (`V#...` vs `R#...`), exact pillar metrics (never mix `headline_pct` with `visual_pct`), and honest status if any run hit a cap/timeout.
 - **Performance / VRAM:** Uncapped Tier-0 frame times (`FPSFrames.csv`) and VRAM deltas where applicable.

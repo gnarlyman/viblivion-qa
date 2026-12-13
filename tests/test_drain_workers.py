@@ -248,7 +248,12 @@ def test_resumable_comparison_respects_drain(tmp_path: Path) -> None:
     db.finish_run(
         v_run,
         status="ok",
-        summary={"harness_mode": "shim", "shim_fps": 60, "drain_workers": True},
+        summary={
+            "harness_mode": "shim",
+            "shim_fps": 60,
+            "drain_workers": True,
+            "headless": cli_mod.shim_headless(),
+        },
     )
     with db.connect() as conn:
         conn.execute(

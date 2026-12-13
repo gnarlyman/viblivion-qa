@@ -18,6 +18,9 @@ from pathlib import Path
 
 WRAPPED_EXPORTS: dict[str, str] = {
     "SDL_CreateWindow": "Shim_SDL_CreateWindow",
+    "SDL_ShowWindow": "Shim_SDL_ShowWindow",
+    "SDL_RaiseWindow": "Shim_SDL_RaiseWindow",
+    "SDL_SetWindowFullscreen": "Shim_SDL_SetWindowFullscreen",
     "SDL_Vulkan_GetVkGetInstanceProcAddr": "Shim_SDL_Vulkan_GetVkGetInstanceProcAddr",
     "SDL_GetPerformanceCounter": "Shim_SDL_GetPerformanceCounter",
     "SDL_GetPerformanceFrequency": "Shim_SDL_GetPerformanceFrequency",
