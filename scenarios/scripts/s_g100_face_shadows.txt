@@ -1,0 +1,99 @@
+# s_g100_face_shadows: G-100 motion-capture parity scenario — Tertullian Verus (0001D20A, unhelmeted Imperial male) on sunny Talos Bridge at Clear 15:12 (fw 00038EEE 1, gamehour=15.2, SetAngle Z 180), captured across standing idle/head-tracking and Dialogue speaking/blinking/breathing motion on Retail 1.2.0416 and viblivion.
+# shot: stand_00 @1920
+# shot: stand_01 @1925
+# shot: stand_02 @1930
+# shot: stand_03 @1935
+# shot: stand_04 @1940
+# shot: stand_05 @1945
+# shot: stand_06 @1950
+# shot: stand_07 @1955
+# shot: stand_08 @1960
+# shot: stand_09 @1965
+# shot: stand_10 @1970
+# shot: stand_11 @1975
+# shot: dlg_00 @2060
+# shot: dlg_01 @2064
+# shot: dlg_02 @2068
+# shot: dlg_03 @2072
+# shot: dlg_04 @2076
+# shot: dlg_05 @2080
+# shot: dlg_06 @2084
+# shot: dlg_07 @2088
+# shot: dlg_08 @2092
+# shot: dlg_09 @2096
+# shot: dlg_10 @2100
+# shot: dlg_11 @2104
+# shot: dlg_12 @2108
+# shot: dlg_13 @2112
+# shot: dlg_14 @2116
+# shot: dlg_15 @2120
+# shot: dlg_16 @2124
+# shot: dlg_17 @2128
+# shot: dlg_18 @2132
+# shot: dlg_19 @2136
+# shot: dlg_20 @2140
+# shot: dlg_21 @2144
+# shot: dlg_22 @2148
+# shot: dlg_23 @2152
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+836 text tgm
+860 key_down 0x1C
+864 key_up 0x1C
+876 text player.PositionWorld 6200 63424 1030 0 Tamriel
+968 key_down 0x1C
+972 key_up 0x1C
+1150 key_down 0x29
+1154 key_up 0x29
+1178 text fw 00038EEE 1
+1220 key_down 0x1C
+1224 key_up 0x1C
+1236 text set gamehour to 15.2
+1286 key_down 0x1C
+1290 key_up 0x1C
+1302 text prid 0001D20A
+1344 key_down 0x1C
+1348 key_up 0x1C
+1360 text SetRestrained 1
+1402 key_down 0x1C
+1406 key_up 0x1C
+1418 text moveto player 0 110 0
+1476 key_down 0x1C
+1480 key_up 0x1C
+1492 text SetPos X 6200
+1534 key_down 0x1C
+1538 key_up 0x1C
+1550 text SetPos Y 63534
+1592 key_down 0x1C
+1596 key_up 0x1C
+1608 text SetAngle Z 180
+1650 key_down 0x1C
+1654 key_up 0x1C
+1666 text player.SetPos X 6200
+1710 key_down 0x1C
+1714 key_up 0x1C
+1726 text player.SetPos Y 63459
+1770 key_down 0x1C
+1774 key_up 0x1C
+1786 text fov 42
+1816 key_down 0x1C
+1820 key_up 0x1C
+1832 key_down 0x29
+1836 key_up 0x29
+1855 face 0001D20A
+2010 key_down 0x39
+2014 key_up 0x39

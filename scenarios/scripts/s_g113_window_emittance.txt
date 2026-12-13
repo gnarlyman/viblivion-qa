@@ -1,0 +1,105 @@
+# G-113 / G-112 / G-109: Interior Window Emittance & Glow across Time of Day (SkingradMagesGuild & WeynonPrioryChapel)
+# shot: skingrad_midnight @2066
+# shot: skingrad_noon @2394
+# shot: chapel_noon @3492
+# shot: chapel_sunset @3820
+# shot: chapel_midnight @4156
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+900 key_down 0x29
+904 key_up 0x29
+928 text tgm
+954 key_down 0x1C
+958 key_up 0x1C
+972 text tai
+998 key_down 0x1C
+1002 key_up 0x1C
+1016 text coc SkingradMagesGuild
+1072 key_down 0x1C
+1076 key_up 0x1C
+1090 key_down 0x29
+1094 key_up 0x29
+1414 key_down 0x29
+1418 key_up 0x29
+1442 text set gamehour to 0.9535
+1498 key_down 0x1C
+1502 key_up 0x1C
+1516 text player.SetPos X 125
+1566 key_down 0x1C
+1570 key_up 0x1C
+1584 text player.SetPos Y -35
+1634 key_down 0x1C
+1638 key_up 0x1C
+1652 text player.SetPos Z -83
+1702 key_down 0x1C
+1706 key_up 0x1C
+1720 text player.SetAngle Z -148
+1776 key_down 0x1C
+1780 key_up 0x1C
+1794 text player.SetAngle X 2
+1844 key_down 0x1C
+1848 key_up 0x1C
+1862 key_down 0x29
+1866 key_up 0x29
+2096 key_down 0x29
+2100 key_up 0x29
+2124 text set gamehour to 12
+2172 key_down 0x1C
+2176 key_up 0x1C
+2190 key_down 0x29
+2194 key_up 0x29
+2424 key_down 0x29
+2428 key_up 0x29
+2452 text coc WeynonPrioryChapel
+2508 key_down 0x1C
+2512 key_up 0x1C
+2526 key_down 0x29
+2530 key_up 0x29
+2850 key_down 0x29
+2854 key_up 0x29
+2878 text set gamehour to 12
+2926 key_down 0x1C
+2930 key_up 0x1C
+2944 text player.SetPos X 0
+2990 key_down 0x1C
+2994 key_up 0x1C
+3008 text player.SetPos Y -300
+3060 key_down 0x1C
+3064 key_up 0x1C
+3078 text player.SetPos Z -290
+3130 key_down 0x1C
+3134 key_up 0x1C
+3148 text player.SetAngle Z 0
+3198 key_down 0x1C
+3202 key_up 0x1C
+3216 text player.SetAngle X -12
+3270 key_down 0x1C
+3274 key_up 0x1C
+3288 key_down 0x29
+3292 key_up 0x29
+3522 key_down 0x29
+3526 key_up 0x29
+3550 text set gamehour to 18
+3598 key_down 0x1C
+3602 key_up 0x1C
+3616 key_down 0x29
+3620 key_up 0x29
+3850 key_down 0x29
+3854 key_up 0x29
+3878 text set gamehour to 0.9535
+3934 key_down 0x1C
+3938 key_up 0x1C
+3952 key_down 0x29
+3956 key_up 0x29
