@@ -1,4 +1,6 @@
-# G-53 | Scamp cleanup on exit
+# ~~G-53 | Scamp cleanup on exit~~
+
+Covered by [new-coke/viblivion#112](https://github.com/new-coke/viblivion/pull/112), [1515849](https://github.com/gnarlyman/viblivion/commit/15158495e994860af1cf04035a1f44e838168919). The four ordinary-heap mid-fade crashes did not recur on the fix. The original jail and dawn cases and the full run ledger follow.
 
 **Game issue / AI / Ownership.** A summoned Scamp can disappear from its physical cell while its persistent owner still has a reference to it. Exiting during the fade can then crash the game.
 

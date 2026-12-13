@@ -5,7 +5,7 @@
 | **ID** | `G-53` |
 | **Domain** | Game Issue / AI / Ownership (use-after-free class) |
 | **Category / Title** | Shutdown — Double Free of a Summoned Scamp in `TESObjectCELL::ClearRefList` (`0xC0000374`, `s_crime_bounty_jail_stolen_confiscation`) |
-| **Status** | Fix on fork, [1515849](https://github.com/gnarlyman/viblivion/commit/15158495e994860af1cf04035a1f44e838168919). [First deletion, matched tests and regression runs](validation.md). |
+| **Status** | ~~OPEN~~ Covered by [new-coke/viblivion#112](https://github.com/new-coke/viblivion/pull/112), [1515849](https://github.com/gnarlyman/viblivion/commit/15158495e994860af1cf04035a1f44e838168919). [First deletion, matched tests and regression runs](validation.md). |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Confirmed cause
