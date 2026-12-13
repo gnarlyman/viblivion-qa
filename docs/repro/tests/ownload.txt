@@ -1,0 +1,5 @@
+@repro own load: a script's own load keeps it running
+SetNumericINISetting "fDefaultFOV:Display" 60
+load weye
+@expect GetNumericINISetting "fDefaultFOV:Display" == 60
+@expect player.IsInInterior == 1

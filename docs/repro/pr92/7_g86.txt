@@ -1,0 +1,40 @@
+@repro G-86 long-range arrow drop at 240 FPS
+; Fire a full-draw arrow 7,300 units at a target, then look at the target.
+; Look at Repro_g86_target.png: after PR #92 the arrow sits in the top of the upper beam (as at 60 FPS);
+; before, it hangs below the beam.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+player.additem 000733d9 1
+player.additem 00017829 30
+player.equipitem 000733d9
+player.equipitem 00017829
+player.SetAV Marksman 0
+player.SetAV Luck 0
+player.PositionWorld 4300 63424 1024 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 4300
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 0
+player.SetAngle X 0
+player.placeatme 00000CED 1 0 0
+player.SetPos X 11649
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 270
+player.SetAngle X -75.0
+@wait 1.5s
+@hold attack 2.6s
+@wait 20.5s
+player.SetPos X 4354
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 270
+player.SetAngle X 22
+@wait 1s
+@screenshot g86_target

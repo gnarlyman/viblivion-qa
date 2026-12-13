@@ -1,0 +1,11 @@
+@repro validation: every mistake reported before anything runs
+@echo $early
+@fps 5
+@wait soon
+@hold forward
+@tap nosuchkey
+@expect player.GetPos X ~= 3
+@let 9bad = 1
+@frobnicate
+@view sideways
+@screenshot bad/name

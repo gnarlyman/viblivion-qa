@@ -48,3 +48,9 @@ Verified on unshimmed `Oblivion64.exe` from both Level-1 New Game and `weye` sav
 - **(c) Observed results:**
   - **Before (PR `#47` / Base):** Player drops down onto the sloped grass at **`Z = 529.55`**.
   - **After (PR `#92`, `60 Hz` & `240 Hz`):** Stays hovering cleanly above the bank beside the horse at Retail's exact **`Z = 567.31`** (`V#7589` / `V#7590`, matching `R#3417`).
+
+## In-Engine Repro Script (2026-12-11)
+
+[`docs/repro/pr92/3_g68.txt`](../../repro/pr92/3_g68.txt): paste it into the console. It FAILS before PR `#92` (`530.37`) and PASSES after (`566.45`; Retail `567.3`).
+
+**PR #92's standalone steps for this bug don't reproduce it.** `coc ICTalosBridge03` followed by the horse `player.moveto 0004E28E -120 0 0` gives `529.6` on **both** builds. The drop only happens after a swim, as in `s_water_horse_moveto_probe`, and the script includes that swim.

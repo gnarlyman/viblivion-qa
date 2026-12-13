@@ -1,0 +1,15 @@
+@repro G-93a midair landing hover-ooze at 240 FPS
+; Drop onto the Talos Bridge from 920 units up. At 60 FPS the player is down on the deck (1023.90) 2 s later.
+; Before PR #92, at 240 FPS the player hangs about 7.5 units above it and oozes down for a second.
+@fps 240
+stopquest Tutorials
+stopquest MQ01
+tgm
+player.PositionWorld 6140 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos Z 1950
+player.SetAngle Z 270
+@wait 2s
+@expect player.GetPos Z == 1023.90 +- 0.1

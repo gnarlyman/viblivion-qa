@@ -1,0 +1,18 @@
+@repro G-35 swimmer stops at the wrong depth at 240 FPS
+; Dive, let go, and see where the swimmer stops. At 60 FPS it stops at -64.90.
+; Before PR #92, at 240 FPS it stops about 6 units off (-58.94); after, within 0.4 (-64.54).
+@fps 240
+stopquest Tutorials
+stopquest MQ01
+tgm
+coc ICTalosBridge03
+fw 00038EEE 1
+set gamehour to 12
+player.SetPos X 6144
+player.SetPos Y 63488
+player.SetPos Z -20
+@wait 1.4s
+player.SetAngle X 20
+@hold forward 1s
+@wait 1.5s
+@expect player.GetPos Z == -64.90 +- 2.5
