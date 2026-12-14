@@ -1,0 +1,461 @@
+﻿diff --git a/src/BSShader/BSTextureManager.cpp b/src/BSShader/BSTextureManager.cpp
+index a2de31e..7e1d0e3 100644
+--- a/src/BSShader/BSTextureManager.cpp
++++ b/src/BSShader/BSTextureManager.cpp
+@@ -175,9 +175,16 @@ void BSTextureManager::PrecreateTextures(NiRenderer* apRenderer)
+     BSRenderedTexture* apTargets[13];
+     if (BSShaderManager::bHDR)
+     {
++#ifdef VIBLIVION
++        const UInt32 uiLumFmt = HDRShader::GetLuminanceFormat();
++        apTargets[0] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 1, 1, 0x24, 0x71, 0);
++        apTargets[1] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 1, 1, 0x24, uiLumFmt, 0);
++        apTargets[2] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 1, 1, 0x24, uiLumFmt, 0);
++#else
+         apTargets[0] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 1, 1, 0x24, 0x71, 0);
+         apTargets[1] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 1, 1, 0x24, 0x71, 0);
+         apTargets[2] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 1, 1, 0x24, 0x71, 0);
++#endif
+         apTargets[3] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 4, 4, 0x26, 0x71, 0);
+         apTargets[4] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 0x10, 0x10, 0x26, 0x71, 0);
+         apTargets[5] = BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 0x40, 0x40, 0x26, 0x71, 0);
+diff --git a/src/BSShader/HDRShader.cpp b/src/BSShader/HDRShader.cpp
+index 222bee1..bee3803 100644
+--- a/src/BSShader/HDRShader.cpp
++++ b/src/BSShader/HDRShader.cpp
+@@ -842,10 +842,15 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
+     }
+ #endif
+     BSRenderedTexture* pSaved = g_spHDRLuminanceTexture;
++#ifdef VIBLIVION
++    const UInt32 uiLumFmt = HDRShader::GetLuminanceFormat();
++#else
++    const UInt32 uiLumFmt = 0x71;
++#endif
+     if (!pSaved)
+     {
+         UInt32 uiFinalWidth = pFinal->GetWidth();
+-        BSRenderedTexture* pLum = BSShaderManager::pTextureManager->BorrowRenderedTexture(BSShaderManager::pRenderer, uiFinalWidth, 4, 0x71, 0);
++        BSRenderedTexture* pLum = BSShaderManager::pTextureManager->BorrowRenderedTexture(BSShaderManager::pRenderer, uiFinalWidth, 4, uiLumFmt, 0);
+         uiCurrentPass = 0xC;
+         SetRenderedTexture(pFinal);
+         HDR_RENDER(uiClear, pLum, 0);
+@@ -854,7 +859,7 @@ void HDRShader::Render(NiGeometry* apGeometry, BSRenderedTexture** appSource, BS
+     else
+     {
+         UInt32 uiPrevWidth = pSaved->GetWidth();
+-        BSRenderedTexture* pLum = BSShaderManager::pTextureManager->BorrowRenderedTexture(BSShaderManager::pRenderer, uiPrevWidth, 4, 0x71, 0);
++        BSRenderedTexture* pLum = BSShaderManager::pTextureManager->BorrowRenderedTexture(BSShaderManager::pRenderer, uiPrevWidth, 4, uiLumFmt, 0);
+         uiCurrentPass = 0xB;
+         SetRenderedTexture(g_spHDRLuminanceTexture);
+         spSourceTexture = pFinal->GetTexture();
+@@ -1128,6 +1133,24 @@ BSRenderedTexture* BSTextureManager::CreateRenderedTexture(NiRenderer* apRendere
+ 
+ // Per-format enable switches checked before falling back from D3DFMT_A16B16G16R16 to the float format.
+ extern bool g_abPassTypeEnabled[13];
++#ifdef VIBLIVION
++extern rhi::Instance* g_pkD3D9;
++
++// Use 32-bit float (0x74 = A32B32G32R32F) for g_spHDRLuminanceTexture so high-FPS (240+ Hz) eye-adaptation
++// lerps in HDR006.pso do not stall prematurely against FP16 10-bit mantissa quantization.
++UInt32 HDRShader::GetLuminanceFormat()
++{
++    static UInt32 s_uiFmt = 0;
++    if (!s_uiFmt)
++    {
++        const bool bFp32 = g_abPassTypeEnabled[11] && g_pkD3D9
++            && g_pkD3D9->CheckDeviceFormat(0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DUSAGE_RENDERTARGET, D3DRTYPE_TEXTURE,
++                   D3DFMT_A32B32G32R32F) >= 0;
++        s_uiFmt = bFp32 ? 0x74u : 0x71u;
++    }
++    return s_uiFmt;
++}
++#endif
+ // Name src: FNV PDB.
+ // FUNCTION PC1.2.1 F0x008000F0 XB1.2.1 ? PC1.2 F0x007BD5F0 PC1.1 F0x0085FF90 PC1.0 F0x00898D40 XB1.0 ?.
+ void HDRShader::ReloadShaders()
+diff --git a/src/BSShader/HDRShader.h b/src/BSShader/HDRShader.h
+index 3bb6498..913766a 100644
+--- a/src/BSShader/HDRShader.h
++++ b/src/BSShader/HDRShader.h
+@@ -97,6 +97,9 @@ public:
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 F0x00419750 XB1.2.1 ? PC1.2 F0x004195D0 PC1.1 F0x004185F0 PC1.0 F0x00802B80 XB1.0 ?.
+     virtual SInt32 GetShaderType();
++#ifdef VIBLIVION
++    static UInt32 GetLuminanceFormat();
++#endif
+ };
+ 
+ #endif
+diff --git a/src/FpsUnlock.cpp b/src/FpsUnlock.cpp
+index c45935b..8419df6 100644
+--- a/src/FpsUnlock.cpp
++++ b/src/FpsUnlock.cpp
+@@ -35,6 +35,7 @@ static LONGLONG Now()
+ #include "TESShared/TESGlobal.h"
+ #include "TESShared/TESScriptCompiler.h"
+ #include "TESShared/BSTimer.h"
++#include "TESShared/Renderer.h"
+ #include "Oblivion/Interface/FaderManager.h"
+ #include "BSHavok/bhkCharacterController.h"
+ #ifdef VIBLIVION_OBSE
+@@ -1254,7 +1255,7 @@ void FpsUnlock::HarnessTick()
+                         fprintf(stderr, "stats: mark %s\n", acCmd + 5);
+                     else if (!_strnicmp(acCmd, "Bloom ", 6))   // A/B tests: the blur shader on or off, mid-run
+                     {
+-                        BSShaderManager::bBlurShader = atoi(acCmd + 6) != 0 && !BSShaderManager::bHDR;
++                        BSShaderManager::bBlurShader = atoi(acCmd + 6) != 0 && (!BSShaderManager::bHDR || Renderer::GetBlurWithHDR());
+                         fprintf(stderr, "stats: bloom %d\n", (int)BSShaderManager::bBlurShader);
+                     }
+                     else if (!_stricmp(acCmd, "OpenVideoMenu"))
+diff --git a/src/Oblivion/Interface/Menus/VideoMenu.cpp b/src/Oblivion/Interface/Menus/VideoMenu.cpp
+index bb6c832..ed225ec 100644
+--- a/src/Oblivion/Interface/Menus/VideoMenu.cpp
++++ b/src/Oblivion/Interface/Menus/VideoMenu.cpp
+@@ -1542,7 +1542,14 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
+         Renderer::SetDoCanopyShadowPass(on);
+         break;
+     case 38:
+-#ifndef VIBLIVION // HDR, bloom and anti-aliasing combine freely
++#ifdef VIBLIVION // HDR and anti-aliasing combine freely; Bloom stays mutually exclusive unless bBlurWithHDR=1
++        if (this->bValidate && !Renderer::GetHighDynamicRange() && !Renderer::GetBlurWithHDR() && Renderer::GetUseBlurShader())
++        {
++            this->bValidate = 0;
++            DoClick(0x2F, pTiles[0x2E]);
++            this->bValidate = 1;
++        }
++#else // HDR, bloom and anti-aliasing combine freely
+         if (this->bValidate && !Renderer::GetHighDynamicRange())
+         {
+             if (this->eCurrentAntiAliasingLevel)
+@@ -1677,7 +1684,14 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
+         BSShaderManager::bDynamicWindowReflections = on;
+         break;
+     case 47:
+-#ifndef VIBLIVION // bloom runs after the HDR tone map
++#ifdef VIBLIVION // bloom runs alongside HDR only when bBlurWithHDR=1
++        if (this->bValidate && !Renderer::GetUseBlurShader() && Renderer::GetHighDynamicRange() && !Renderer::GetBlurWithHDR())
++        {
++            this->bValidate = 0;
++            DoClick(0x26, pTiles[0x25]);
++            this->bValidate = 1;
++        }
++#else // bloom runs after the HDR tone map
+         if (!Renderer::GetUseBlurShader() && Renderer::GetHighDynamicRange())
+         {
+             this->bValidate = 0;
+diff --git a/src/Oblivion/Misc/Main.cpp b/src/Oblivion/Misc/Main.cpp
+index e5c9a7d..77461f3 100644
+--- a/src/Oblivion/Misc/Main.cpp
++++ b/src/Oblivion/Misc/Main.cpp
+@@ -6308,7 +6308,7 @@ void Main::ApplyVideoSettings(bool abFromIni)
+     // Image space first: the device's multisampling depends on HDR.
+     bool bImageSpace = Renderer::QDoImageSpaceEffects() && BSShaderManager::eShaderLevel >= 2;
+     bool bHDR = Renderer::GetHighDynamicRange() && bImageSpace && Renderer::bFloatBlend;
+-    bool bBlur = bImageSpace && Renderer::GetUseBlurShader();   // bloom runs after the HDR tone map when both are on
++    bool bBlur = (!bHDR || Renderer::GetBlurWithHDR()) && bImageSpace && Renderer::GetUseBlurShader();
+     BSShaderManager::bBlurShader = bBlur;
+     // Only a changed setting swaps the shaders: startup may have resolved HDR differently (unsupported, say).
+     if (Renderer::GetHighDynamicRange() != s_bSnapHDRSetting)
+diff --git a/src/RHI/Vulkan/VkDevice.cpp b/src/RHI/Vulkan/VkDevice.cpp
+index cd543a2..1b6e7be 100644
+--- a/src/RHI/Vulkan/VkDevice.cpp
++++ b/src/RHI/Vulkan/VkDevice.cpp
+@@ -1384,7 +1384,9 @@ HRESULT VulkanDevice::W_Clear(DWORD Count, const D3DRECT* pRects, DWORD Flags, D
+                 a.clearValue.color.float32[0] = ((Color >> 16) & 0xFF) / 255.0f;
+                 a.clearValue.color.float32[1] = ((Color >> 8) & 0xFF) / 255.0f;
+                 a.clearValue.color.float32[2] = (Color & 0xFF) / 255.0f;
+-                a.clearValue.color.float32[3] = ((Color >> 24) & 0xFF) / 255.0f;
++                const bool bOpaqueAlpha =
++                    m_apRT[i]->m_pStorage->fmt && m_apRT[i]->m_pStorage->fmt->swizzle.a == VK_COMPONENT_SWIZZLE_ONE;
++                a.clearValue.color.float32[3] = bOpaqueAlpha ? 1.0f : ((Color >> 24) & 0xFF) / 255.0f;
+             }
+     }
+     if ((Flags & (D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL)) && m_pDS && m_pDS->m_pStorage->hasImage)
+diff --git a/src/RHI/Vulkan/VkDevice.h b/src/RHI/Vulkan/VkDevice.h
+index be644ca..ce0c161 100644
+--- a/src/RHI/Vulkan/VkDevice.h
++++ b/src/RHI/Vulkan/VkDevice.h
+@@ -897,6 +897,13 @@ public:
+     void W_SetGammaRamp(const D3DGAMMARAMP* pRamp, bool bIdentity);
+     bool EnsureGammaPass();
+     void DestroyGammaPass();
++    VkPipelineLayout m_hAlphaOnePipeLayout = VK_NULL_HANDLE;
++    VkPipeline m_hAlphaOnePipeline = VK_NULL_HANDLE;
++    VkFormat m_eAlphaOnePipeFormat = VK_FORMAT_UNDEFINED;
++    VkShaderModule m_hAlphaOneVS = VK_NULL_HANDLE, m_hAlphaOnePS = VK_NULL_HANDLE;
++    bool EnsureAlphaOnePass(VkFormat eFormat);
++    void DestroyAlphaOnePass();
++    void FillRectAlphaOne(VkCommandBuffer hCmd, VkSurfaceObj* pDst, const RECT& r);
+     bool CreateSwapchain();
+     void DestroySwapchain();
+     bool CreateBackBuffer(std::string& error);
+diff --git a/src/RHI/Vulkan/VkDraw.cpp b/src/RHI/Vulkan/VkDraw.cpp
+index e4ba323..6f1968c 100644
+--- a/src/RHI/Vulkan/VkDraw.cpp
++++ b/src/RHI/Vulkan/VkDraw.cpp
+@@ -279,6 +279,150 @@ void VulkanDevice::DestroyGammaPass()
+     m_hGammaSamplerNearest = VK_NULL_HANDLE;
+ }
+ 
++void VulkanDevice::DestroyAlphaOnePass()
++{
++    if (m_hAlphaOnePipeline)
++        vkDestroyPipeline(m_hDevice, m_hAlphaOnePipeline, 0);
++    m_hAlphaOnePipeline = VK_NULL_HANDLE;
++    m_eAlphaOnePipeFormat = VK_FORMAT_UNDEFINED;
++    if (m_hAlphaOnePipeLayout)
++        vkDestroyPipelineLayout(m_hDevice, m_hAlphaOnePipeLayout, 0);
++    m_hAlphaOnePipeLayout = VK_NULL_HANDLE;
++    if (m_hAlphaOneVS)
++        vkDestroyShaderModule(m_hDevice, m_hAlphaOneVS, 0);
++    m_hAlphaOneVS = VK_NULL_HANDLE;
++    if (m_hAlphaOnePS)
++        vkDestroyShaderModule(m_hDevice, m_hAlphaOnePS, 0);
++    m_hAlphaOnePS = VK_NULL_HANDLE;
++}
++
++bool VulkanDevice::EnsureAlphaOnePass(VkFormat eFormat)
++{
++    if (m_hAlphaOnePipeline && m_eAlphaOnePipeFormat == eFormat)
++        return true;
++    VkFormatProperties kProps = {};
++    vkGetPhysicalDeviceFormatProperties(m_hPhysical, eFormat, &kProps);
++    if (!(kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
++        return false;
++    if (m_hAlphaOnePipeline)
++    {
++        vkDestroyPipeline(m_hDevice, m_hAlphaOnePipeline, 0);
++        m_hAlphaOnePipeline = VK_NULL_HANDLE;
++    }
++    if (!m_hAlphaOnePipeLayout)
++    {
++        VkPipelineLayoutCreateInfo kLayout = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
++        if (vkCreatePipelineLayout(m_hDevice, &kLayout, 0, &m_hAlphaOnePipeLayout) != VK_SUCCESS)
++            return false;
++    }
++    if (!m_hAlphaOneVS)
++    {
++        static const char kVsGlsl[] =
++            "#version 450\n"
++            "void main() {\n"
++            "    vec2 p = vec2((gl_VertexIndex & 1) != 0 ? 3.0 : -1.0, (gl_VertexIndex & 2) != 0 ? 3.0 : -1.0);\n"
++            "    gl_Position = vec4(p, 0.0, 1.0);\n"
++            "}\n";
++        ShaderModule kMod;
++        if (!CompileModule(kVsGlsl, false, "alpha_one_vs", kMod, false))
++            return false;
++        m_hAlphaOneVS = kMod.module;
++    }
++    if (!m_hAlphaOnePS)
++    {
++        static const char kPsGlsl[] =
++            "#version 450\n"
++            "layout(location = 0) out vec4 outColor;\n"
++            "void main() {\n"
++            "    outColor = vec4(0.0, 0.0, 0.0, 1.0);\n"
++            "}\n";
++        ShaderModule kMod;
++        if (!CompileModule(kPsGlsl, true, "alpha_one_ps", kMod, false))
++            return false;
++        m_hAlphaOnePS = kMod.module;
++    }
++    VkPipelineShaderStageCreateInfo akStages[2] = {
++        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_VERTEX_BIT, m_hAlphaOneVS, "main"},
++        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_FRAGMENT_BIT, m_hAlphaOnePS, "main"},
++    };
++    VkPipelineVertexInputStateCreateInfo kVi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
++    VkPipelineInputAssemblyStateCreateInfo kIa = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
++    kIa.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
++    VkPipelineViewportStateCreateInfo kVp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
++    kVp.viewportCount = kVp.scissorCount = 1;
++    VkPipelineRasterizationStateCreateInfo kRs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
++    kRs.polygonMode = VK_POLYGON_MODE_FILL;
++    kRs.cullMode = VK_CULL_MODE_NONE;
++    kRs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
++    kRs.lineWidth = 1.0f;
++    VkPipelineMultisampleStateCreateInfo kMs = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
++    kMs.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
++    VkPipelineDepthStencilStateCreateInfo kDs = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
++    VkPipelineColorBlendAttachmentState kAtt = {};
++    kAtt.colorWriteMask = VK_COLOR_COMPONENT_A_BIT;
++    VkPipelineColorBlendStateCreateInfo kCb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
++    kCb.attachmentCount = 1;
++    kCb.pAttachments = &kAtt;
++    static const VkDynamicState akDyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
++    VkPipelineDynamicStateCreateInfo kDyn = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
++    kDyn.dynamicStateCount = 2;
++    kDyn.pDynamicStates = akDyn;
++    VkPipelineRenderingCreateInfo kRend = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
++    kRend.colorAttachmentCount = 1;
++    kRend.pColorAttachmentFormats = &eFormat;
++    VkGraphicsPipelineCreateInfo kInfo = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
++    kInfo.pNext = &kRend;
++    kInfo.stageCount = 2;
++    kInfo.pStages = akStages;
++    kInfo.pVertexInputState = &kVi;
++    kInfo.pInputAssemblyState = &kIa;
++    kInfo.pViewportState = &kVp;
++    kInfo.pRasterizationState = &kRs;
++    kInfo.pMultisampleState = &kMs;
++    kInfo.pDepthStencilState = &kDs;
++    kInfo.pColorBlendState = &kCb;
++    kInfo.pDynamicState = &kDyn;
++    kInfo.layout = m_hAlphaOnePipeLayout;
++    if (vkCreateGraphicsPipelines(m_hDevice, m_hPipelineCache, 1, &kInfo, 0, &m_hAlphaOnePipeline) != VK_SUCCESS)
++        return false;
++    m_eAlphaOnePipeFormat = eFormat;
++    return true;
++}
++
++void VulkanDevice::FillRectAlphaOne(VkCommandBuffer hCmd, VkSurfaceObj* pDst, const RECT& r)
++{
++    GpuImage& di = pDst->m_pStorage->img;
++    if (!(di.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))
++        return;
++    LONG iLeft = std::max<LONG>(0, r.left);
++    LONG iTop = std::max<LONG>(0, r.top);
++    LONG iRight = std::min<LONG>((LONG)pDst->Width(), r.right);
++    LONG iBottom = std::min<LONG>((LONG)pDst->Height(), r.bottom);
++    if (iRight <= iLeft || iBottom <= iTop || !EnsureAlphaOnePass(di.format))
++        return;
++    Transition(hCmd, di, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
++    VkRenderingAttachmentInfo kAtt = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
++    kAtt.imageView = pDst->AttachmentView();
++    kAtt.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++    kAtt.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
++    kAtt.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
++    VkRenderingInfo kPass = {VK_STRUCTURE_TYPE_RENDERING_INFO};
++    kPass.renderArea = {{0, 0}, {pDst->Width(), pDst->Height()}};
++    kPass.layerCount = 1;
++    kPass.colorAttachmentCount = 1;
++    kPass.pColorAttachments = &kAtt;
++    vkCmdBeginRendering(hCmd, &kPass);
++    vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_hAlphaOnePipeline);
++    VkViewport vp = {0.0f, 0.0f, (float)pDst->Width(), (float)pDst->Height(), 0.0f, 1.0f};
++    VkRect2D sc = {{(int32_t)iLeft, (int32_t)iTop}, {(uint32_t)(iRight - iLeft), (uint32_t)(iBottom - iTop)}};
++    vkCmdSetViewport(hCmd, 0, 1, &vp);
++    vkCmdSetScissor(hCmd, 0, 1, &sc);
++    vkCmdDraw(hCmd, 3, 1, 0, 0);
++    vkCmdEndRendering(hCmd);
++    m_hBoundPipeline = VK_NULL_HANDLE;
++    m_bDynValid = m_bPushValid = false;
++}
++
+ bool VulkanDevice::EnsureGammaPass()
+ {
+     if (m_hGammaPipeline && m_eGammaPipeFormat == m_eSwapFormat)
+@@ -420,6 +564,7 @@ void VulkanDevice::DestroyDrawResources()
+     SaveManifest();
+     StopPipelineWorker();
+     DestroyGammaPass();
++    DestroyAlphaOnePass();
+     if (m_kResolve.sampledView)
+         vkDestroyImageView(m_hDevice, m_kResolve.sampledView, 0);
+     if (m_kResolve.image)
+@@ -866,7 +1011,8 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
+             {
+                 ks.rtFormats[i] = m_apRT[i]->m_pStorage->img.format;
+                 if (i == 0)
+-                    bNoDstAlpha = m_apRT[0]->m_pStorage->d3dFormat == D3DFMT_X8R8G8B8;
++                    bNoDstAlpha = m_apRT[0]->m_pStorage->fmt &&
++                                  m_apRT[0]->m_pStorage->fmt->swizzle.a == VK_COMPONENT_SWIZZLE_ONE;
+             }
+         ks.dsFormat = (m_pDS && m_pDS->m_pStorage->hasImage) ? m_pDS->m_pStorage->img.format : VK_FORMAT_UNDEFINED;
+         ks.samples = (uint8_t)(m_apRT[0] && m_apRT[0]->m_pStorage->hasImage ? m_apRT[0]->m_pStorage->img.samples
+@@ -900,6 +1046,8 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
+             }
+         }
+         ks.writeMask[0] = (uint8_t)(m_adwRS[D3DRS_COLORWRITEENABLE] & 0xF);
++        if (bNoDstAlpha)
++            ks.writeMask[0] &= (uint8_t)~VK_COLOR_COMPONENT_A_BIT;
+         ks.writeMask[1] = (uint8_t)(m_adwRS[D3DRS_COLORWRITEENABLE1] & 0xF);
+         ks.writeMask[2] = (uint8_t)(m_adwRS[D3DRS_COLORWRITEENABLE2] & 0xF);
+         ks.writeMask[3] = (uint8_t)(m_adwRS[D3DRS_COLORWRITEENABLE3] & 0xF);
+diff --git a/src/RHI/Vulkan/VkResources.cpp b/src/RHI/Vulkan/VkResources.cpp
+index 33a1333..d86e3b0 100644
+--- a/src/RHI/Vulkan/VkResources.cpp
++++ b/src/RHI/Vulkan/VkResources.cpp
+@@ -1351,6 +1351,10 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
+         return D3DERR_INVALIDCALL;  // D3D9 only resolves into single-sample surfaces
+     if ((si.aspect | di.aspect) & VK_IMAGE_ASPECT_DEPTH_BIT)
+         return StretchDepth(s, d, sr, dr);
++    // D3D9 X8 formats carry opaque 1.0 alpha when resolved or copied into an alpha-carrying target (e.g. A8R8G8B8).
++    const bool bForceAlphaOne = s->m_pStorage->fmt && d->m_pStorage->fmt &&
++                                s->m_pStorage->fmt->swizzle.a == VK_COMPONENT_SWIZZLE_ONE &&
++                                d->m_pStorage->fmt->swizzle.a == VK_COMPONENT_SWIZZLE_IDENTITY;
+     bool bSameSize = (sr.right - sr.left) == (dr.right - dr.left) && (sr.bottom - sr.top) == (dr.bottom - dr.top);
+     if (si.samples > 1 && bSameSize && si.format == di.format)
+     {
+@@ -1365,6 +1369,8 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
+         r.extent = {(uint32_t)(sr.right - sr.left), (uint32_t)(sr.bottom - sr.top), 1};
+         vkCmdResolveImage(hCmd, si.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, di.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
++        if (bForceAlphaOne)
++            FillRectAlphaOne(hCmd, d, dr);
+         bool bWhole = r.extent.width == s->Width() && r.extent.height == s->Height() && d->Width() == s->Width() &&
+                       d->Height() == s->Height();
+         // A scaled scene: the back buffer's top-left corner resolved into the whole of a smaller target.
+@@ -1439,6 +1445,8 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
+             vkCmdBlitImage(hCmd, kSrcImg.image, eSrcL, di.image, eDstL, 1, &b, bLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+         }
+     }
++    if (!bSameImage && bForceAlphaOne)
++        FillRectAlphaOne(hCmd, d, dr);
+     if (bSameImage)
+         Transition(hCmd, si, SampledLayout(si));
+     else
+diff --git a/src/TESShared/Renderer.cpp b/src/TESShared/Renderer.cpp
+index 478f06e..62c4dcc 100644
+--- a/src/TESShared/Renderer.cpp
++++ b/src/TESShared/Renderer.cpp
+@@ -1398,7 +1398,13 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
+         || (pCaps->TextureCaps & D3DPTEXTURECAPS_NONPOW2CONDITIONAL);
+     BSShaderManager::bHDR = Renderer::GetHighDynamicRange() && Renderer::QDoImageSpaceEffects() && Renderer::bFloatBlend;
+ #ifdef VIBLIVION
+-    BSShaderManager::bBlurShader = Renderer::QDoImageSpaceEffects() && Renderer::GetUseBlurShader();   // with HDR too
++    // Stock Oblivion_default.ini omits bUseBlurShader (default true), and Retail persists
++    // bUseBlurShader=1 to Oblivion.ini even while HDR is active, relying on !BSShaderManager::bHDR
++    // to keep Bloom off. Suppress Bloom under HDR unless [BlurShader] bBlurWithHDR=1 opts in.
++    if (BSShaderManager::bHDR && !Renderer::GetBlurWithHDR())
++        Renderer::bUseBlurShader.uValue.b = false;
++    BSShaderManager::bBlurShader = (!BSShaderManager::bHDR || Renderer::GetBlurWithHDR())
++        && Renderer::QDoImageSpaceEffects() && Renderer::GetUseBlurShader();
+ #else
+     BSShaderManager::bBlurShader = !BSShaderManager::bHDR && Renderer::QDoImageSpaceEffects() && Renderer::GetUseBlurShader();
+ #endif
+@@ -1737,6 +1743,9 @@ SettingT<INISettingCollection> Renderer::iTexMipMapMinimum("iTexMipMapMinimum:Di
+ // DEST PC1.2.1 0x00A19050 XB1.2.1 ? PC1.2 0x00A18D70 PC1.1 0x009F05F0 PC1.0 0x009DEF90 XB1.0 ?.
+ // GLOBAL PC1.2.1 0x00B06D34 XB1.2.1 ? PC1.2 0x00B06D34 PC1.1 0x00AF0684 PC1.0 0x00AD95D4 XB1.0 ?. Name src: OR PDB
+ SettingT<INISettingCollection> Renderer::bUseBlurShader("bUseBlurShader:BlurShader", true);
++#ifdef VIBLIVION
++SettingT<INISettingCollection> Renderer::bBlurWithHDR("bBlurWithHDR:BlurShader", false);
++#endif
+ 
+ // INIT PC1.2.1 0x009DD5A0 XB1.2.1 ? PC1.2 0x009DD2C0 PC1.1 0x009A4300 PC1.0 0x0099D780 XB1.0 ?.
+ // DEST PC1.2.1 0x00A19080 XB1.2.1 ? PC1.2 0x00A18DA0 PC1.1 0x009F0600 PC1.0 0x009DEFA0 XB1.0 ?.
+diff --git a/src/TESShared/Renderer.h b/src/TESShared/Renderer.h
+index eaae878..45b5f11 100644
+--- a/src/TESShared/Renderer.h
++++ b/src/TESShared/Renderer.h
+@@ -69,6 +69,9 @@ public:
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     static bool GetUseBlurShader() { return bUseBlurShader.uValue.b; }
++#ifdef VIBLIVION
++    static bool GetBlurWithHDR() { return bBlurWithHDR.uValue.b; }
++#endif
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     static float GetSunlightDimmerHDR() { return fSunlightDimmerHDR.uValue.f; }
+@@ -387,6 +390,9 @@ protected:
+     static SettingT<INISettingCollection> bUseRefractionShader;
+     // GLOBAL PC1.2.1 0x00B06D34 XB1.2.1 ? PC1.2 0x00B06D34 PC1.1 0x00AF0684 PC1.0 0x00AD95D4 XB1.0 ?. Name src: OR PDB
+     static SettingT<INISettingCollection> bUseBlurShader;
++#ifdef VIBLIVION
++    static SettingT<INISettingCollection> bBlurWithHDR;
++#endif
+ public:
+     // GLOBAL PC1.2.1 0x00B06F14 XB1.2.1 ? PC1.2 0x00B06F14 PC1.1 0x00AF0360 PC1.0 0x00AD92B8 XB1.0 ?. Name src: OR PDB
+     static SettingT<INISettingCollection> bShadowsOnGrass;

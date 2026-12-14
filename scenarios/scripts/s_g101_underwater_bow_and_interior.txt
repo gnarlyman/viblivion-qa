@@ -1,0 +1,332 @@
+# G-101 underwater touch, bow/arrow (60 Hz vs 240 Hz vs build 108), cross-boundary arrows, and clean interior well: (3A) Flame Touch vs submerged Aelwin Merowald (00185fe1) with GetAV Health; (3B) Glass Bow + Glass Arrow fired horizontally at 00185fe1 (150 u away) with GetAV Health; (3C) Open-lake underwater arrow trajectory at 60 Hz vs 240 Hz; (3D) Bow & Arrow cross-boundary (above->water & underwater->air); (3E) CheydinhalMagesGuildWell static interior water cell (waterHeight=75): submerged Fireball/Shock/Frost.
+# shot: before_bow_interior @800
+# shot: 3a_underwater_touch_t28 @3731
+# shot: 3a_underwater_touch_t40 @3743
+# shot: 3b_arrow_horiz_drawn @4937
+# shot: 3b_arrow_horiz_t06 @4946
+# shot: 3b_arrow_horiz_t18 @4958
+# shot: 3b_arrow_horiz_t36 @4976
+# shot: 3c_arrow_open_t12 @5596
+# shot: 3c_arrow_open_t36 @5620
+# shot: 3c_arrow_open_t60 @5644
+# shot: 3d_arrow_in_water_t10 @6137
+# shot: 3d_arrow_in_water_t30 @6157
+# shot: 3d_arrow_exit_air_t10 @6658
+# shot: 3d_arrow_exit_air_t30 @6678
+# shot: 3e_well_fireball_t35 @7844
+# shot: 3e_well_fireball_t45 @7854
+# shot: 3e_well_shock_t35 @8076
+# shot: 3e_well_shock_t45 @8086
+# shot: 3e_well_frost_t35 @8308
+# shot: 3e_well_frost_t45 @8318
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+828 text tgm
+850 key_down 0x1C
+853 key_up 0x1C
+863 text tai
+885 key_down 0x1C
+888 key_up 0x1C
+898 text fw 00038EEE 1
+936 key_down 0x1C
+939 key_up 0x1C
+949 text set gamehour to 12
+997 key_down 0x1C
+1000 key_up 0x1C
+1010 text stopquest Tutorials
+1060 key_down 0x1C
+1063 key_up 0x1C
+1073 text player.setav magicka 5000
+1135 key_down 0x1C
+1138 key_up 0x1C
+1148 text player.setav health 5000
+1208 key_down 0x1C
+1211 key_up 0x1C
+1221 text player.setav destruction 100
+1289 key_down 0x1C
+1292 key_up 0x1C
+1302 text player.setav illusion 100
+1364 key_down 0x1C
+1367 key_up 0x1C
+1377 text player.setav marksman 100
+1439 key_down 0x1C
+1442 key_up 0x1C
+1452 text player.additem 00035e7a 1
+1514 key_down 0x1C
+1517 key_up 0x1C
+1527 text player.additem 00022be1 40
+1591 key_down 0x1C
+1594 key_up 0x1C
+1604 text player.addspell 000A97E7
+1664 key_down 0x1C
+1667 key_up 0x1C
+1677 text player.addspell 000A97F4
+1737 key_down 0x1C
+1740 key_up 0x1C
+1750 text player.addspell 000A97EC
+1810 key_down 0x1C
+1813 key_up 0x1C
+1823 text player.addspell 000A97E4
+1883 key_down 0x1C
+1886 key_up 0x1C
+1896 text coc ICTalosBridge03
+1946 key_down 0x1C
+1949 key_up 0x1C
+2437 key_down 0x29
+2441 key_up 0x29
+2457 text fw 00038EEE 1
+2495 key_down 0x1C
+2498 key_up 0x1C
+2508 text set gamehour to 12
+2556 key_down 0x1C
+2559 key_up 0x1C
+2569 text player.SetPos X 5120
+2621 key_down 0x1C
+2624 key_up 0x1C
+2634 text player.SetPos Y 61600
+2688 key_down 0x1C
+2691 key_up 0x1C
+2701 text player.SetPos Z -250
+2753 key_down 0x1C
+2756 key_up 0x1C
+2766 text player.SetAngle Z 180
+2820 key_down 0x1C
+2823 key_up 0x1C
+2833 text player.SetAngle X 0
+2883 key_down 0x1C
+2886 key_up 0x1C
+2896 text prid 00185fe1
+2934 key_down 0x1C
+2937 key_up 0x1C
+2947 text enable
+2971 key_down 0x1C
+2974 key_up 0x1C
+2984 text moveto player
+3022 key_down 0x1C
+3025 key_up 0x1C
+3043 key_down 0x29
+3047 key_up 0x29
+3090 key_down 0x29
+3094 key_up 0x29
+3110 text prid 00185fe1
+3148 key_down 0x1C
+3151 key_up 0x1C
+3161 text SetActorsAI 0
+3199 key_down 0x1C
+3202 key_up 0x1C
+3212 text SetRestrained 1
+3254 key_down 0x1C
+3257 key_up 0x1C
+3267 text setav health 5000
+3313 key_down 0x1C
+3316 key_up 0x1C
+3326 text SetPos X 5120
+3364 key_down 0x1C
+3367 key_up 0x1C
+3377 text SetPos Y 61530
+3417 key_down 0x1C
+3420 key_up 0x1C
+3430 text SetPos Z -250
+3468 key_down 0x1C
+3471 key_up 0x1C
+3481 text SetAngle Z 0
+3517 key_down 0x1C
+3520 key_up 0x1C
+3530 text GetAV Health
+3566 key_down 0x1C
+3569 key_up 0x1C
+3579 text SelectPlayerSpell 000A97E4
+3643 key_down 0x1C
+3646 key_up 0x1C
+3664 key_down 0x29
+3668 key_up 0x29
+3703 key_down 0x2E
+3709 key_up 0x2E
+3796 key_down 0x29
+3800 key_up 0x29
+3816 text prid 00185fe1
+3854 key_down 0x1C
+3857 key_up 0x1C
+3867 text GetAV Health
+3903 key_down 0x1C
+3906 key_up 0x1C
+3916 text setav health 5000
+3962 key_down 0x1C
+3965 key_up 0x1C
+3975 text SetPos X 5120
+4013 key_down 0x1C
+4016 key_up 0x1C
+4026 text SetPos Y 61450
+4066 key_down 0x1C
+4069 key_up 0x1C
+4079 text SetPos Z -250
+4117 key_down 0x1C
+4120 key_up 0x1C
+4130 text SetAngle Z 0
+4166 key_down 0x1C
+4169 key_up 0x1C
+4179 text player.SetPos X 5120
+4231 key_down 0x1C
+4234 key_up 0x1C
+4244 text player.SetPos Y 61600
+4298 key_down 0x1C
+4301 key_up 0x1C
+4311 text player.SetPos Z -250
+4363 key_down 0x1C
+4366 key_up 0x1C
+4376 text player.SetAngle Z 180
+4430 key_down 0x1C
+4433 key_up 0x1C
+4443 text player.SetAngle X 0
+4493 key_down 0x1C
+4496 key_up 0x1C
+4506 text player.equipitem 00035e7a 1
+4572 key_down 0x1C
+4575 key_up 0x1C
+4585 text player.equipitem 00022be1 1
+4651 key_down 0x1C
+4654 key_up 0x1C
+4664 text prid 00185fe1
+4702 key_down 0x1C
+4705 key_up 0x1C
+4715 text GetAV Health
+4751 key_down 0x1C
+4754 key_up 0x1C
+4772 key_down 0x29
+4776 key_up 0x29
+4796 key_down 0x21
+4800 key_up 0x21
+4875 mouse_button 0 down
+4940 mouse_button 0 up
+5023 key_down 0x29
+5027 key_up 0x29
+5043 text prid 00185fe1
+5081 key_down 0x1C
+5084 key_up 0x1C
+5094 text GetAV Health
+5130 key_down 0x1C
+5133 key_up 0x1C
+5143 text player.SetPos X 5400
+5195 key_down 0x1C
+5198 key_up 0x1C
+5208 text player.SetPos Y 61600
+5262 key_down 0x1C
+5265 key_up 0x1C
+5275 text player.SetPos Z -250
+5327 key_down 0x1C
+5330 key_up 0x1C
+5340 text player.SetAngle Z 180
+5394 key_down 0x1C
+5397 key_up 0x1C
+5407 text player.SetAngle X -5
+5459 key_down 0x1C
+5462 key_up 0x1C
+5480 key_down 0x29
+5484 key_up 0x29
+5519 mouse_button 0 down
+5584 mouse_button 0 up
+5672 key_down 0x29
+5676 key_up 0x29
+5692 text player.SetPos X 3570
+5744 key_down 0x1C
+5747 key_up 0x1C
+5757 text player.SetPos Y 63488
+5811 key_down 0x1C
+5814 key_up 0x1C
+5824 text player.SetPos Z 10
+5872 key_down 0x1C
+5875 key_up 0x1C
+5885 text player.SetAngle Z 90
+5937 key_down 0x1C
+5940 key_up 0x1C
+5950 text player.SetAngle X 23
+6002 key_down 0x1C
+6005 key_up 0x1C
+6023 key_down 0x29
+6027 key_up 0x29
+6062 mouse_button 0 down
+6127 mouse_button 0 up
+6185 key_down 0x29
+6189 key_up 0x29
+6205 text player.SetPos X 5400
+6257 key_down 0x1C
+6260 key_up 0x1C
+6270 text player.SetPos Y 61600
+6324 key_down 0x1C
+6327 key_up 0x1C
+6337 text player.SetPos Z -150
+6389 key_down 0x1C
+6392 key_up 0x1C
+6402 text player.SetAngle Z 180
+6456 key_down 0x1C
+6459 key_up 0x1C
+6469 text player.SetAngle X -45
+6523 key_down 0x1C
+6526 key_up 0x1C
+6544 key_down 0x29
+6548 key_up 0x29
+6583 mouse_button 0 down
+6648 mouse_button 0 up
+6698 key_down 0x21
+6702 key_up 0x21
+6755 key_down 0x29
+6759 key_up 0x29
+6775 text coc CheydinhalMagesGuildWell
+6843 key_down 0x1C
+6846 key_up 0x1C
+7334 key_down 0x29
+7338 key_up 0x29
+7354 text player.SetPos X 1824
+7406 key_down 0x1C
+7409 key_up 0x1C
+7419 text player.SetPos Y 1750
+7471 key_down 0x1C
+7474 key_up 0x1C
+7484 text player.SetPos Z -250
+7536 key_down 0x1C
+7539 key_up 0x1C
+7549 text player.SetAngle Z 0
+7599 key_down 0x1C
+7602 key_up 0x1C
+7612 text player.SetAngle X 0
+7662 key_down 0x1C
+7665 key_up 0x1C
+7675 text SelectPlayerSpell 000A97E7
+7739 key_down 0x1C
+7742 key_up 0x1C
+7760 key_down 0x29
+7764 key_up 0x29
+7809 key_down 0x2E
+7815 key_up 0x2E
+7912 key_down 0x29
+7916 key_up 0x29
+7932 text SelectPlayerSpell 000A97F4
+7996 key_down 0x1C
+7999 key_up 0x1C
+8017 key_down 0x29
+8021 key_up 0x29
+8041 key_down 0x2E
+8047 key_up 0x2E
+8144 key_down 0x29
+8148 key_up 0x29
+8164 text SelectPlayerSpell 000A97EC
+8228 key_down 0x1C
+8231 key_up 0x1C
+8249 key_down 0x29
+8253 key_up 0x29
+8273 key_down 0x2E
+8279 key_up 0x2E

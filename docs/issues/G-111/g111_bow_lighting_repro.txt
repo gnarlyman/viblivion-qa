@@ -1,0 +1,64 @@
+@repro G-111 Glass Bow (WeapGlassBow 00035e7a) exterior & underwater EnvMap2 parity
+@fps 60
+@view first
+tgm
+tai
+fw 00038EEE 1
+set gamehour to 12
+player.additem 00035e7a 1
+player.additem 00022be1 40
+player.equipitem 00035e7a 1
+player.equipitem 00022be1 1
+coc ICTalosBridge03
+@wait 2s
+fw 00038EEE 1
+set gamehour to 12
+; Note: draw the Glass Bow manually (default key F) when stepping interactively in Oblivion64.exe
+; Phase 1: Sunlit shore (X=3570, Y=63488, Z=10) - dark charcoal engraved collar on unfixed main
+player.SetPos X 3570
+player.SetPos Y 63488
+player.SetPos Z 10
+player.SetAngle Z 270
+player.SetAngle X 15
+@wait 2s
+@screenshot shore_shaded_west
+; Phase 2: Submerged open lake (Z=-250, Clear noon) - wait 2s then 14s so pWindowReflectionEnvMap refreshes (>10s)
+player.SetPos X 5400
+player.SetPos Y 61600
+player.SetPos Z -250
+player.SetAngle Z 180
+player.SetAngle X -5
+@wait 2s
+@screenshot underwater_2s
+@wait 12s
+@screenshot underwater_14s
+; Phase 3: Underwater looking up toward water surface (Z=-150, pitch=-45)
+player.SetPos Z -150
+player.SetAngle X -45
+@wait 2s
+@screenshot underwater_lookup
+; Phase 4: Back on shore (2s still holding underwater cubemap vs 14s after fSecondsBetweenWindowUpdate=10s refresh)
+player.SetPos X 3570
+player.SetPos Y 63488
+player.SetPos Z 10
+player.SetAngle Z 90
+player.SetAngle X 23
+@wait 2s
+@screenshot shore_2s_post_water
+@wait 12s
+@screenshot shore_14s_post_water
+; Phase 5: Third-person view (drawn bow + Glass Quiver)
+@view third
+@wait 2s
+@screenshot third_person_bow
+; Phase 6: Interior control (static g_spShaderReflectionMap, unaffecting bug baseline)
+@view first
+coc SkingradMagesGuild
+@wait 2s
+player.SetPos X 125
+player.SetPos Y -35
+player.SetPos Z -83
+player.SetAngle Z -70
+player.SetAngle X 15
+@wait 2s
+@screenshot interior_guild_bow

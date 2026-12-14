@@ -9,6 +9,7 @@
 //   VIBQA_SHIM_ENABLED=1          Enable virtual clock + raw input replay
 //   VIBQA_SHIM_FPS=<n>            Virtual FPS rate in Hz (1..1000, default: 60)
 //   VIBQA_INPUT_SCRIPT=<path>     Frame-numbered input script (<frame> mouse_move|mouse_button|key_down|key_up|text)
+//   pad_axis <0..3> <-32768..32767> controls virtual LX, LY, RX, RY (SDL Y grows down).
 //   VIBQA_ANCHOR_MODE=world|boot  "world" (default): script frames are 0-based since Harness.log "in world"
 //                                 "boot": script frames are 0-based since first presented frame
 //   VIBQA_RETAIL_WORLD_FRAME=<n>  Optional offset subtracted from script frames in world mode (default 0)
@@ -489,6 +490,7 @@ enum EvType {
     EV_ALT_F4   = 5,
     EV_FACE     = 6,
     EV_CLIPBOARD = 7,
+    EV_PAD_AXIS = 8,
 };
 
 static const int kMaxClipTexts = 64;
@@ -641,6 +643,14 @@ static void LoadInputScript() {
             int dx = (int)strtol(p, &e, 0);
             int dy = (int)strtol(e, nullptr, 0);
             AddEvent(adj, EV_MOUSE_MOVE, dx, dy);
+        } else if (strcmp(verb, "pad_axis") == 0) {
+            char* next = nullptr;
+            long axis = strtol(p, &e, 10);
+            long value = strtol(e, &next, 10);
+            if (p == e || next == e || axis < 0 || axis > 3 || value < -32768 || value > 32767)
+                ShimLog("pad: invalid axis event at rel=%lld", (long long)adj);
+            else
+                AddEvent(adj, EV_PAD_AXIS, (int)axis, (int)value);
         } else if (strcmp(verb, "mouse_button") == 0) {
             int b = (int)strtol(p, &e, 0);
             while (*e == ' ' || *e == '\t') ++e;
@@ -2586,6 +2596,36 @@ static void ApplyHarnessShots() {
     }
 }
 
+// Only pad scripts attach a device. Let the game discover it by hotplug
+// and poll it through both SDL APIs, including the game's own dead zones.
+static bool SetPadAxis(int axis, int value) {
+    using Attach = int (*)(int, int, int, int);
+    using Open = void* (*)(int);
+    using SetAxis = int (*)(void*, int, int16_t);
+    using Hint = int (*)(const char*, const char*);
+    static auto attach = (Attach)GetProcAddress(g_hRealSdl, "SDL_JoystickAttachVirtual");
+    static auto open = (Open)GetProcAddress(g_hRealSdl, "SDL_JoystickOpen");
+    static auto setAxis = (SetAxis)GetProcAddress(g_hRealSdl, "SDL_JoystickSetVirtualAxis");
+    static auto hint = (Hint)GetProcAddress(g_hRealSdl, "SDL_SetHint");
+    static bool attempted = false;
+    static void* pad = nullptr;
+    if (!attempted) {
+        attempted = true;
+        if (!attach || !open || !setAxis || !hint)
+            return false;
+        hint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+        // SDL_JOYSTICK_TYPE_GAMECONTROLLER, six axes and 21 buttons.
+        int slot = attach(1, 6, 21, 0);
+        ShimLog("pad: virtual device index=%d", slot);
+        if (slot != 0)
+            return false;  // Gameplay reads device zero. Never drive a physical pad.
+        void* device = open(slot);
+        if (device && !setAxis(device, 4, -32768) && !setAxis(device, 5, -32768))
+            pad = device;
+    }
+    return pad && setAxis(pad, axis, (int16_t)value) == 0;
+}
+
 static void AdvanceInputScript() {
     if (!g_enabled)
         return;
@@ -2596,6 +2636,7 @@ static void AdvanceInputScript() {
     LONG64 relFrame = ScriptRelFrame();
     Uint32 ts = (Uint32)VirtualTickForFrame(g_frame);
 
+    bool padChanged = false;
     while (g_evCursor < g_numEvents && g_events[g_evCursor].frame <= relFrame) {
         const ScriptEv& ev = g_events[g_evCursor++];
         if (ev.type == EV_KEY_DOWN || ev.type == EV_KEY_UP) {
@@ -2616,6 +2657,11 @@ static void AdvanceInputScript() {
                 ShimLog("IN f=%lld rel=%lld kbd dik=0x%02X sc=%u %s",
                         (long long)g_frame, (long long)relFrame, dik, (unsigned)sc, down ? "down" : "up");
             }
+        } else if (ev.type == EV_PAD_AXIS) {
+            bool ok = SetPadAxis(ev.a, ev.b);
+            padChanged |= ok;
+            ShimLog("IN f=%lld rel=%lld pad axis=%d value=%d ok=%d",
+                    (long long)g_frame, (long long)relFrame, ev.a, ev.b, (int)ok);
         } else if (ev.type == EV_MOUSE_MOVE) {
             g_mouseDx += ev.a;
             g_mouseDy += ev.b;
@@ -2661,6 +2707,13 @@ static void AdvanceInputScript() {
                         g_synthClipboard ? strlen(g_synthClipboard) : 0);
             }
         }
+    }
+    if (padChanged) {
+        // A virtual write is pending until SDL updates. Publish the complete
+        // axis set together before the game polls on this same frame.
+        static auto update = (void (*)())GetProcAddress(g_hRealSdl, "SDL_JoystickUpdate");
+        if (update) update();
+        else ShimLog("pad: SDL_JoystickUpdate unavailable");
     }
 }
 

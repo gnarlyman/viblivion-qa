@@ -2,6 +2,25 @@
 
 Contract for all sessions and subagents working in this repository (`viblivion-qa`).
 
+## Codex orchestration
+
+The primary Codex agent is the orchestrator. Use high reasoning for planning, interpretation, resolving conflicts and final decisions. Keep QA guidance and records in `viblivion-qa`. Workers must not delegate further.
+
+1. **Define success.** Identify the outcome, constraints, evidence needed and what would disprove the claim. Check existing artifacts before spending tokens or GPU time.
+2. **Delegate substantive tasks.** Check available models once per session. Spawn workers using the least expensive capable model or its available equivalent.
+   - **Luna, low** for PR metadata, code searches, prescribed commands and metric extraction.
+   - **Terra, low** for screenshots and UI checks.
+   - **Sol, medium** for code tracing, test design and scoped implementation.
+   - **Astra, high** for unresolved technical questions or conflicting evidence.
+3. **Limit context and contention.** Start workers with fresh context when possible. Give each one question, paths, revisions, permitted edits and a stopping condition. Request brief findings, uncertainties and artifact paths or run IDs. Keep raw logs and large diffs on disk. Reuse workers for follow-ups. Parallelize independent tasks with one owner per file and one coordinator for heavy runs under section 3.
+4. **Verify personally.** Inspect decisive evidence, check the intended behavior was exercised and resolve discrepancies with targeted tests. If delegation is unavailable, say so and apply the same checks locally.
+
+### When validating pull requests
+
+- Pin each repository, base SHA and PR head SHA. Define an expected result or failing control for each claim. Test each PR against its base independently. Isolate builds by revision and keep captures in separate run directories.
+- Match inputs, settings and test-only patches across builds. Verify effective runtime settings. For vanilla parity, compare actual captures with Retail. Follow sections 2 and 3 for repros, repeat runs and regression checks.
+- Report each claim as **passed**, **failed** or **unverified** with scenario, build and run IDs, measurements, artifact references and limitations. A successful job alone cannot prove a visual fix. Leave the PR unchanged unless the user requests edits.
+
 ## 1. Issue Triage, Classification & Report Maintenance
 - **Maintainable backlog:** Keep `docs/ISSUE_TRACKER.md` as short, scannable 1-line rows linked to per-issue folders under `docs/issues/<ID>/README.md` (housing full details and co-located visual assets). Whenever an issue is proven fixed on `main`, covered by an open PR, fixed in the QA harness, or ruled a non-issue, **cross it out (`~~...~~`)** and record its status, related PR/Issue/commit SHA, affected scenarios, and verification evidence in both `docs/ISSUE_TRACKER.md` and any active sweep report.
 - **Always classify clearly:** Label every finding by domain and sub-category:

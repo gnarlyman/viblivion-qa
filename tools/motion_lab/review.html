@@ -1,0 +1,391 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera motion · Viblivion</title>
+<style>
+*{box-sizing:border-box}body{background:#10171b;color:#eff4f2;font:16px/1.5 system-ui;margin:30px auto;padding:0 3%;max-width:1330px}
+h1{font-size:clamp(25px,4vw,38px);margin:.1em 0;letter-spacing:-.035em}small{color:#8ae2ca;font-weight:bold;letter-spacing:.08em}
+p,footer{color:#b5c6cd}main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+section{background:#202c33;overflow:hidden;border-radius:8px}.screen{width:100%;display:block;aspect-ratio:4/3}section select{width:100%;background:#202c33;color:white;white-space:normal;max-width:100%;min-height:46px}
+button,select{background:#253941;color:#fff;border:1px solid #536c7b;padding:9px 13px;border-radius:6px;font:inherit;cursor:pointer}
+button:first-of-type{background:#8ae2ca;color:#142022;font-weight:600;min-width:85px}
+nav select{max-width:100%}nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:18px 0}input{flex:1;accent-color:#8ae2ca}output{font-variant-numeric:tabular-nums}
+.plot{width:100%;height:86px;display:block}article{contain:layout paint;font-variant-numeric:tabular-nums;font-size:14px;padding:8px 12px}footer{font-size:14px}
+@media(max-width:740px){main{grid-template-columns:1fr}section .screen{max-height:34vh;object-fit:contain}}
+details{margin:22px 0;color:#d1e1ea}summary{font-weight:600;cursor:pointer}
+table{width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse}th,td{text-align:left;padding:6px 10px;border-bottom:1px solid #385057}td button{font-weight:500!important;min-width:0!important;padding:5px 8px!important;border:0!important;background:#244740!important;color:#a1f0d9!important}td button.warn{color:#ffc790!important;background:#46392b!important}.scroll{overflow:auto;max-height:55vh}thead{position:sticky;top:0;background:#1b2d33}#audit select{max-width:100%}
+
+/* Compact layout inside the QA application's Motion Lab tab. */
+html.embedded { color-scheme:dark; background:#10151f; scrollbar-color:#354866 #10151f }
+.embedded body{max-width:1470px;margin:0 auto;background:#10151f;color:#e5e9f0;padding:14px 18px;font:14px/1.45 system-ui}
+.embedded body>small,.embedded body>h1{display:none}
+.embedded body>p{margin:0 0 10px;color:#a3adbf}
+.embedded nav{margin:12px 0}
+.embedded section{background:#151b27;border:1px solid #2e3a4f}
+.embedded main{gap:14px}
+.embedded section .screen{max-height:52vh;object-fit:contain;background:#080b11}
+.embedded button,.embedded select{background:#1b2331;color:#e5e9f0;border:1px solid #354866;padding:6px 10px}
+.embedded button:first-of-type{background:#4cc2ff;color:#04121d;border-color:transparent}
+.embedded button:hover,.embedded select:hover{border-color:#4cc2ff}
+.embedded section select{border:none;min-height:38px;border-radius:0;font-size:13px}
+.embedded .plot{height:62px}
+.embedded article,.embedded footer{font-size:12px;color:#a3adbf}
+.embedded details{margin:14px 0}
+@media(max-width:740px){.embedded body{padding:10px}.embedded section .screen{max-height:30vh}.embedded .plot{height:38px}}
+.chart{position:relative}.cursor{position:absolute;inset:0 auto 0 0;width:2px;background:#ff95a6;pointer-events:none}
+#playStatus,#buffer,#stats{color:#8ae2ca;font-variant-numeric:tabular-nums}
+.readout{display:flex;gap:12px;min-height:23px;margin-bottom:6px}
+#num{min-width:9ch;text-align:right}.screen{background:#080b11}
+#ref{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;user-select:all;color:#bce3ff}
+#link{width:100%;background:#10171b;color:white;border:1px solid #536c7b;padding:6px}
+#referenceError{color:#ffc790}.readout{flex-wrap:wrap}
+</style>
+<script>if (window.parent !== window) document.documentElement.classList.add("embedded")</script>
+<small>VIBLIVION &nbsp; / &nbsp; MOTION LAB</small>
+<h1>How evenly does the world move?</h1>
+<p>Every frame slows playback to fit your screen. Choose 1&times; for the original speed. Click a chart to jump. Green bars show how far the scenery moved. Orange marks a missing measurement.</p>
+<nav><label for="preset">Compare</label>
+<select id="preset"><!--PRESETS--></select>
+<output id="ref"></output><button id="copy" disabled title="Pause and copy a link to this comparison and frame">Copy link</button></nav>
+<div id="referenceError" role="alert"></div><input id="link" aria-label="Link to current comparison" readonly hidden>
+<main><section></section><section></section></main>
+<nav><button id="play">Play</button><button id="back">Back</button><button id="next">Next</button>
+<select id="speed" aria-label="Playback rate"><option value="all">Every frame</option><option value="real">1&times; Real time</option><option value="half">&frac12;&times; Speed</option><option value="quarter">&frac14;&times; Speed</option><option value="20">20 FPS</option><option value="10">10 FPS</option><option value="5">5 FPS</option></select>
+<label><input type="checkbox" id="loop" checked> Loop</label>
+<input id="bar" aria-label="Frame" type="range" min="0" value="0"><output id="num"></output></nav>
+<div class="readout"><span id="buffer"></span><span id="playStatus" role="status"></span><span id="stats"></span></div>
+<nav id="handoff" style="display:none"><button id="entry">Enter free-look</button><button id="release">Release R</button><span>Starts one frame before the change. Press Next to see it.</span></nav>
+<footer>Headless Vulkan · Original 640 × 480 frames · Both sides follow the timing of the left recording. Timed playback can skip frames to keep time. The longest interval measures browser draws during playback. Slow down or step to inspect them. Bars show median tracked background motion in pixels with a shared scale. The pink line marks the selected frame. Natural changes in perspective, animation, deliberate stops and pitch limits also affect motion. These recordings do not measure monitor pacing or input-to-display delay.</footer>
+<details id="audit"><summary>Recorded movements and gaps</summary>
+<p>Each number counts recordings at that frame rate. A dash means the movement is unrecorded under the selected filters. Orange indicates at least one recording needs review. Choose a number to load the first and last matching recordings. This table measures coverage only.</p>
+<nav><label>View <select id="view"><option value="">All views</option><option value="fp">First person</option><option value="tp">Third person</option></select></label><label>Build <select id="build"><option value="">All builds</option></select></label><label><input type="checkbox" id="reviewOnly"> Only review flags</label></nav>
+<div class="scroll"><table><thead></thead><tbody></tbody></table></div></details>
+<script>
+const data=/*RUNS*/[],get=id=>document.getElementById(id), els=[...document.querySelectorAll('section')];
+const names={
+ 'npc fixed turn':'Walk and turn by standing NPCs','npc fixed strafe':'Strafe and turn by standing NPCs',
+ 'npc fixed diagonal':'Diagonal turn by standing NPCs','npc fixed pass':'Walk by standing NPCs',
+ 'npc turn':'Walk and turn with NPCs','npc strafe':'Strafe and turn with NPCs','npc diagonal':'Diagonal turn with NPCs','npc pass':'Walk past NPCs',orbit:'Turn while holding R','orbit hold':'Free-look right','orbit left':'Free-look left','orbit walk':'Free-look while walking','orbit back':'Free-look half-turn input','orbit pitch':'Free-look down',fp:'First person',tp:'Third person',yaw:'Steady turn',sparse:'Every other frame',arc:'Walk and turn',pitch:'Look down to limit',left:'Strafe left',slide:'Strafe and turn',diag:'Diagonal','diagonal turn':'Diagonal and turn','run turn':'Run and turn','gate turn':'Gate and turn','gate slide':'Gate and strafe',leap:'Moving jump'};
+const fmt=s=>{let parts=s.name.slice(9).split('_'),v=parts.shift(),m=parts.pop(),a=parts.filter(p=>p!=='sync').join(' ');return [s.rates?.length?s.rates.join('/')+' Hz cycle':s.fps+' FPS',names[v],names[a]||a,'M'+m,s.present_mode===2?'VSync':'', 'V#'+s.run].filter(Boolean).join(' · ')};
+let frame=0,requested=0,animation=0,limit=0,runs=[],playing=false,revision=0;
+const cache=new Map();
+const speed=r=>r.flow?Math.hypot(r.flow[0],r.flow[1]):0;
+function syncAddress(){
+ const ids=runs.map(r=>r.summary.run);
+ if(window.parent!==window){
+   window.parent.postMessage({type:'motion-selection',runs:ids,frame:frame+1},'*');
+ }else{
+   const hash='#pair='+ids.join(',')+'&frame='+(frame+1);
+   if(location.hash!==hash)history.replaceState(history.state,'',hash);
+ }
+}
+function stop(){
+  if(playing && !get('copy').disabled)syncAddress();
+  playing=false;
+  revision++;
+  cancelAnimationFrame(animation);
+  get("play").textContent="Play";
+  get("playStatus").textContent="";
+}
+function path(r,i){return '../artifacts/vib_run_'+r.summary.run+'/vib_f'+String(r.frames[i].label).padStart(5,'0')+'.png'}
+// Retain decoded pixels only for the selected comparison. An Image can drop
+// its decoded backing between refreshes. ImageBitmaps stay ready to draw.
+function loadPair(i){
+ if(!cache.has(i)){
+   const images=runs.map(async r=>{
+     const img=new Image();
+     img.src=path(r,i);
+     await img.decode();
+     return createImageBitmap(img);
+   });
+   const pair=Promise.allSettled(images).then(results=>{
+     if(results.every(r=>r.status==='fulfilled'))return results.map(r=>r.value);
+     for(const r of results)if(r.status==='fulfilled')r.value.close();
+     if(cache.get(i)===pair)cache.delete(i);
+     return null;
+   });
+   cache.set(i,pair);
+ }
+ return cache.get(i);
+}
+function draw(i,pair){
+ frame=requested=i;
+ for(let k=0;k<2;k++){
+   const r=runs[k], f=r.frames[i], el=els[k], c=el.querySelector('.screen');
+   c.getContext('2d').drawImage(pair[k],0,0,c.width,c.height);
+   c.dataset.label=f.label;
+   el.querySelector('.cursor').style.left=(i*100/r.frames.length)+'%';
+   el.querySelector('article').textContent=(f.flow?speed(f).toFixed(2)+' px':'No measurement')+'  ·  '+Math.round((f.time-r.frames[0].time)*1000)+' ms  ·  '+r.frames.length+' frames / Image '+f.label+(r.summary.build?' / Build '+r.summary.build:'')+(r.summary.flags?' / '+r.summary.flags:'');
+ }
+ get('ref').textContent='V#'+runs[0].summary.run+' / V#'+runs[1].summary.run+' \u00b7 Frame '+(i+1);
+ get('copy').disabled=false;
+ get('link').hidden=true;
+ get('bar').value=i;
+ get('num').textContent=(i+1)+' / '+(limit+1);
+ // Keep history writes out of the playback loop. Share the displayed
+ // frame after a seek, on pause, or when playback reaches the end.
+ if(!playing)syncAddress();
+}
+function failed(i){
+ stop();
+ requested=frame;
+ get('bar').value=frame;
+ get('playStatus').textContent='Could not load frame '+(i+1)+'. Select it again to retry.';
+}
+async function show(i){
+ const ticket=++revision;
+ const next=requested=Math.max(0,Math.min(i,limit));
+ const hint=setTimeout(()=>{
+   if(ticket===revision)get('playStatus').textContent='Buffering frame '+(next+1)+'...';
+ },180);
+ const pair=await loadPair(next);
+ clearTimeout(hint);
+ if(ticket!==revision)return;
+ get('playStatus').textContent='';
+ if(!pair){failed(next);return}
+ draw(next,pair);
+}
+function plotMotion(){
+ const scale=Math.max(.1,...runs.flatMap(r=>r.frames.map(speed)));
+ runs.forEach((r,k)=>{
+   const c=els[k].querySelector('.plot'),g=c.getContext('2d'),dx=c.width/r.frames.length;
+   g.clearRect(0,0,c.width,c.height);
+   r.frames.forEach((p,j)=>{
+     g.fillStyle=p.flow?'#82d8c1':'#ffa46d';
+     const h=p.flow?Math.max(1,speed(p)*75/scale):12;
+     g.fillRect(j*dx,c.height-h,Math.max(1,dx-.8),h);
+   });
+ });
+}
+function eventIndex(run,event){
+ const label=run.summary['orbit_'+event];
+ return run.frames.findIndex(f=>f.label===label)
+}
+function setupOrbit(){
+ let matched=true;
+ for(const event of ['entry','release']){
+   const [a,b]=runs.map(r=>eventIndex(r,event));
+   if(a<1||a!==b)matched=false;
+   get(event).onclick=()=>{stop();show(a-1)}
+ }
+ get('handoff').style.display=matched?'flex':'none'
+}
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.target.closest('input,select,button,summary,a'))return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();stop();show(requested+(e.key==='ArrowLeft'?-1:1))}
+ if(e.code==='Space'){e.preventDefault();get('play').click()}
+});
+function reset(initial=0){
+ stop();
+ clearTimeout(preloadTimer);
+ buffered=null;
+ get('ref').textContent=get('buffer').textContent='';
+ get('copy').disabled=true;
+ get('link').hidden=true;
+ for(const pending of cache.values())pending.then(pair=>pair?.forEach(img=>img.close()));
+ cache.clear();
+ runs=els.map(el=>data[+el.querySelector('select').value]);
+ limit=Math.min(...runs.map(r=>r.frames.length))-1;
+ frame=requested=0;
+ get('bar').max=limit;
+ get('bar').value=0;
+ get('num').textContent=get('stats').textContent='';
+ for(const el of els){
+   const screen=el.querySelector('.screen');
+   screen.getContext('2d',{alpha:false}).clearRect(0,0,screen.width,screen.height);
+   delete screen.dataset.label;
+   el.querySelector('article').textContent='';
+ }
+ plotMotion();
+ setupOrbit();
+ show(initial);
+ preloadTimer=setTimeout(()=>{if(!document.hidden)prepare()},180);
+}
+els.forEach((el,k)=>{el.innerHTML='<select aria-label="Recording '+(k+1)+'"></select><canvas class="screen" width="640" height="480" aria-label="In-game capture"></canvas><div class="chart"><canvas class="plot" width="900" height="86"></canvas><span class="cursor"></span></div><article></article>';
+const plot=el.querySelector('.plot');
+plot.title='Click to jump to a frame';
+plot.style.cursor='crosshair';
+plot.onclick=e=>{stop();show(Math.floor(e.offsetX*runs[k].frames.length/plot.clientWidth))};
+let s=el.querySelector('select');data.forEach((d,i)=>s.add(new Option(fmt(d.summary),i)));s.onchange=()=>{get('preset').selectedIndex=-1;reset()}});
+// Start once per selection. A short debounce avoids fetching every clip
+// while the user browses the list. Play joins the same pending work.
+let preloadTimer, buffered;
+function prepare(){
+ clearTimeout(preloadTimer);
+ if(!buffered)buffered=loadSelection(runs);
+ return buffered;
+}
+async function loadSelection(selection){
+ const pairs=[];
+ let done=0,next=0,missing=null;
+ const status=()=>get('buffer').textContent='Buffering '+done+' / '+(limit+1);
+ status();
+ async function fill(){
+   while(next<=limit && runs===selection && missing===null){
+     const i=next++,pair=await loadPair(i);
+     if(runs!==selection)return;
+     if(!pair){missing=i;return}
+     pairs[i]=pair;
+     if(++done%12===0)status();
+   }
+ }
+ await Promise.all(Array.from({length:4},fill));
+ if(runs!==selection)return;
+ if(missing!==null){
+   buffered=null;
+   get('buffer').textContent='';
+   failed(missing);
+   return;
+ }
+ get('buffer').textContent='Ready';
+ return pairs;
+}
+async function play(){
+ const ticket=++revision;
+ playing=true;
+ get('play').textContent='Pause';
+ get('stats').textContent=get('playStatus').textContent='';
+ const pairs=await prepare();
+ if(ticket!==revision || !pairs)return;
+ get('buffer').textContent='';
+ const rate=get('speed').value, multiplier={all:1,real:1,half:.5,quarter:.25}[rate];
+ const {summary,frames}=runs[0], count=limit+1;
+ const interval=1000/(multiplier?summary.fps*multiplier:Number(rate));
+ // Fixed cadence uses the exact rate. Only variable-rate captures need
+ // recorded timestamps (rounded to milliseconds in the original trace).
+ const times=Array.from({length:count},(_,i)=>multiplier&&summary.rates?.length?
+   (frames[i].time-frames[0].time)*1000/multiplier:i*interval);
+ const duration=times[limit]+interval;
+ const first=frame===limit?0:frame;
+ let start,previous=first,changes=0,skipped=0,reported=0,lastDraw=0,maxGap=0;
+ function tick(now){
+   if(revision!==ticket)return;
+   start??=now;
+   const elapsed=now-start, position=elapsed+times[first];
+   const local=position%duration;
+   let sample=0;
+   // Round to the nearest recorded instant to keep 60/120 Hz cadence
+   // stable even when browser timestamps differ by a fraction of a ms.
+   while(sample<limit && local>=(times[sample]+times[sample+1])/2)sample++;
+   const scheduled=Math.floor(position/duration)*count+sample;
+   // A 60 Hz browser drawing every other frame of a 120 FPS clip can
+   // completely hide an odd/even wobble. Never skip in inspection mode.
+   const target=rate==='all'?Math.min(scheduled,previous+1):scheduled;
+   const loop=get('loop').checked;
+   const last=(Math.floor(previous/count)+1)*count-1;
+   const end=!loop && target>=last;
+   const absolute=end?last:target;
+   const i=absolute%count, cycle=Math.floor(absolute/count);
+   if(i!==frame || !elapsed)draw(i,pairs[i]);
+   if(absolute>previous){
+     maxGap=Math.max(maxGap,elapsed-lastDraw);
+     lastDraw=elapsed;
+     changes++;
+     skipped+=absolute-previous-1;
+     previous=absolute;
+   }
+   if(elapsed>0 && (elapsed-reported>=250 || end)){
+     const fps=changes*1000/elapsed;
+     get('stats').textContent=Math.round(fps)+' FPS drawn'+(rate==='all'?' ('+(fps/summary.fps).toFixed(2)+'\u00d7)':'')+' · '+skipped+' source frames skipped \u00b7 Longest interval '+maxGap.toFixed(1)+' ms'+(loop?' · Loop '+(cycle+1):'');
+     reported=elapsed;
+   }
+   if(end){stop();return}
+   animation=requestAnimationFrame(tick);
+ }
+ animation=requestAnimationFrame(tick);
+}
+get('play').onclick=()=>{
+ if(playing){stop();requested=frame;return}
+ play();
+};
+get('speed').onchange=()=>{if(playing){stop();play()}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden && playing)stop()});
+get("bar").oninput=e=>{stop();show(+e.target.value)};
+get("back").onclick=()=>{stop();show(requested-1)};
+get("next").onclick=()=>{stop();show(requested+1)};
+function reviewLink(){
+ const link=new URL(location.href);
+ const pair=runs.map(r=>r.summary.run).join(',');
+ const params='pair='+pair+'&frame='+(frame+1);
+ const lab=link.pathname.match(/^\/api\/motion\/([^/]+)\/review\.html$/);
+ if(lab){
+   link.pathname='/';
+   link.hash='motion?lab='+lab[1]+'&'+params;
+ }else link.hash=params;
+ return link.href;
+}
+get('copy').onclick=()=>{
+ stop();
+ requested=frame;
+ const field=get('link');
+ field.value=reviewLink();
+ field.hidden=false;
+ field.select();
+ // The viewer runs in an opaque sandbox. Keep a selectable fallback
+ // without granting clipboard permissions to embedded reports.
+ let copied=false;
+ try{copied=document.execCommand('copy')}catch{}
+ field.hidden=copied;
+ if(copied)get('copy').focus();
+ get('playStatus').textContent=copied?'Link copied':'Press Ctrl+C to copy the selected link.';
+};
+function openReference(){
+ const params=new URLSearchParams(location.hash.slice(1));
+ if(!params.has('pair'))return false;
+ const pair=params.get('pair'),n=Number(params.get('frame')||1);
+ const ids=pair.split(',').map(id=>data.findIndex(d=>String(d.summary.run)===id));
+ if(ids.length!==2 || ids.some(i=>i<0) || !Number.isSafeInteger(n) || n<1 ||
+    ids.some(i=>data[i].frames.length<n)){
+   get('referenceError').textContent='Recording or frame unavailable. Showing the default comparison.';
+   return false;
+ }
+ get('preset').value=pair;
+ ids.forEach((v,k)=>els[k].querySelector('select').value=v);
+ reset(n-1);
+ return true;
+}
+function preset(){
+  const ids=get("preset").value.split(",").map(Number);
+  els.forEach((el,k)=>{el.querySelector("select").value=Math.max(0,data.findIndex(d=>d.summary.run===ids[k]))});
+  reset()
+}
+for(const opt of get("preset").options)opt.disabled=opt.value.split(",").some(n=>!data.some(d=>d.summary.run===Number(n)));
+get("preset").onchange=preset;
+get("preset").selectedIndex=Array.from(get("preset").options).findIndex(o=>!o.disabled);
+if(!openReference()){
+ if(get("preset").selectedIndex>=0)preset();
+ else {get("preset").hidden=true;reset()}
+}
+const summaries=data.map(d=>d.summary), rates=[...new Set(summaries.map(s=>s.fps))].sort((a,b)=>a-b);
+[...new Set(summaries.map(s=>s.build).filter(Boolean))].sort((a,b)=>a-b).forEach(b=>get("build").add(new Option(b,b)));
+function renderAudit(){
+ const groups=new Map();
+ summaries.forEach((s,i)=>{
+  let bits=s.name.slice(9).split('_'),v=bits.shift(),mode=bits.pop();
+  if(get('view').value && v!==get('view').value)return;
+  if(get('build').value && +get('build').value!==s.build)return;
+  if(get('reviewOnly').checked && !s.flags)return;
+  let label=[names[v]||v,names[bits.join(' ')]||bits.join(' '),s.rates?.length?s.rates.join('/')+' Hz cycle':'','M'+mode,s.present_mode===2?'VSync':''].filter(Boolean).join(' / ');
+  if(!groups.has(label))groups.set(label,new Map());
+  const g=groups.get(label);
+  if(!g.has(s.fps))g.set(s.fps,[]);
+  g.get(s.fps).push(i);
+ });
+ let body=document.querySelector('tbody');body.replaceChildren();
+ let head=document.querySelector('thead');head.replaceChildren();
+ const hr=head.insertRow();
+ ['Movement',...rates.map(n=>n+' FPS')].forEach(t=>{let th=document.createElement('th');th.textContent=t;hr.append(th)});
+ for(let label of [...groups.keys()].sort()){
+   const tr=body.insertRow();tr.insertCell().textContent=label;
+   for(const fps of rates){
+     let td=tr.insertCell(),ids=groups.get(label).get(fps);
+     if(!ids){td.textContent='-';continue}
+     const b=document.createElement('button');b.textContent=ids.length;
+     if(ids.some(i=>summaries[i].flags))b.className='warn';
+     b.title=ids.map(i=>'V#'+summaries[i].run+' '+(summaries[i].flags||'')).join(', ');
+     b.onclick=()=>{get('preset').selectedIndex=-1;els[0].querySelector('select').value=ids[0];els[1].querySelector('select').value=ids.at(-1);reset();window.scrollTo(0,0)};
+     td.append(b)
+   }
+ }
+}
+for(const id of ['view','build','reviewOnly'])get(id).onchange=renderAudit;
+renderAudit();
+</script></html>

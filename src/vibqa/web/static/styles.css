@@ -1506,3 +1506,14 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 
 /* H-42: live real frame rate on running jobs */
 .live-fps { color: var(--accent, inherit); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Motion Lab keeps a stable viewport while the two recordings play. */
+.motion-player {
+  display: block;
+  width: 100%;
+  height: max(640px, calc(100dvh - 104px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.motion-picker { max-width: min(280px, 65vw); }

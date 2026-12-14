@@ -57,6 +57,7 @@ from vibqa.sandbox import (
     normalize_ini_overrides,
 )
 from vibqa.scenarios import load_scenario_index
+from vibqa.web.motion import register_motion_routes
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -349,6 +350,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
     app.state.cfg = cfg
     app.state.db = db
+    register_motion_routes(app, cfg.artifacts_root)
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:

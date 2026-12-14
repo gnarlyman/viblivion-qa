@@ -1,0 +1,432 @@
+# G-101 submerged magic matrix in open ICTalosBridge03 Lake Rumare (Z=-250, bed=-768, water=0): tests tgm OFF ranged block vs Touch/Self underwater, and tgm ON Ball (Flare/Fire Ball/Illuminate horiz/down/up), Bolt (Shock/Shocking Burst), and Fog (Frost Bolt/Hail Storm).
+# shot: before_submerged_magic @800
+# shot: 1a_tgm_off_fireball_blocked @5360
+# shot: 1b_tgm_off_touch_t28 @5565
+# shot: 1b_tgm_off_touch_t38 @5575
+# shot: 1b_tgm_off_touch_t50 @5587
+# shot: 1b_tgm_off_self_protect_t38 @5807
+# shot: 1c_flare_ball_horiz_t35 @6406
+# shot: 1c_flare_ball_horiz_t45 @6416
+# shot: 1c_fireball_horiz_t35 @6643
+# shot: 1c_fireball_horiz_t45 @6653
+# shot: 1c_fireball_horiz_t60 @6668
+# shot: 1d_fireball_down_t35 @7234
+# shot: 1d_fireball_down_t45 @7244
+# shot: 1d_fireball_up_deep_t35 @7812
+# shot: 1d_fireball_up_deep_t45 @7822
+# shot: 1e_shock_bolt_t35 @8401
+# shot: 1e_shock_bolt_t45 @8411
+# shot: 1e_shocking_burst_t35 @8643
+# shot: 1e_shocking_burst_t45 @8653
+# shot: 1f_frost_fog_t35 @9237
+# shot: 1f_frost_fog_t45 @9247
+# shot: 1f_hail_storm_t35 @9479
+# shot: 1f_hail_storm_t45 @9489
+# shot: 1g_illuminate_ball_t35 @9721
+# shot: 1g_illuminate_ball_t45 @9731
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+828 text tai
+850 key_down 0x1C
+853 key_up 0x1C
+863 text fw 00038EEE 1
+901 key_down 0x1C
+904 key_up 0x1C
+914 text set gamehour to 12
+962 key_down 0x1C
+965 key_up 0x1C
+975 text stopquest Tutorials
+1025 key_down 0x1C
+1028 key_up 0x1C
+1038 text player.setav magicka 5000
+1100 key_down 0x1C
+1103 key_up 0x1C
+1113 text player.setav health 5000
+1173 key_down 0x1C
+1176 key_up 0x1C
+1186 text player.setav destruction 100
+1254 key_down 0x1C
+1257 key_up 0x1C
+1267 text player.setav restoration 100
+1335 key_down 0x1C
+1338 key_up 0x1C
+1348 text player.setav illusion 100
+1410 key_down 0x1C
+1413 key_up 0x1C
+1423 text player.setav mysticism 100
+1487 key_down 0x1C
+1490 key_up 0x1C
+1500 text player.addspell 000A97E7
+1560 key_down 0x1C
+1563 key_up 0x1C
+1573 text player.addspell 000A97F4
+1633 key_down 0x1C
+1636 key_up 0x1C
+1646 text player.addspell 0003C3D9
+1706 key_down 0x1C
+1709 key_up 0x1C
+1719 text player.addspell 000A97EC
+1779 key_down 0x1C
+1782 key_up 0x1C
+1792 text player.addspell 0003C3D6
+1852 key_down 0x1C
+1855 key_up 0x1C
+1865 text player.addspell 000A319D
+1925 key_down 0x1C
+1928 key_up 0x1C
+1938 text player.addspell 000A97E4
+1998 key_down 0x1C
+2001 key_up 0x1C
+2011 text player.addspell 000A97A7
+2071 key_down 0x1C
+2074 key_up 0x1C
+2084 text coc ICTalosBridge03
+2134 key_down 0x1C
+2137 key_up 0x1C
+2625 key_down 0x29
+2629 key_up 0x29
+2645 text fw 00038EEE 1
+2683 key_down 0x1C
+2686 key_up 0x1C
+2696 text set gamehour to 12
+2744 key_down 0x1C
+2747 key_up 0x1C
+2757 text prid 00185fe1
+2795 key_down 0x1C
+2798 key_up 0x1C
+2808 text disable
+2834 key_down 0x1C
+2837 key_up 0x1C
+2847 text prid 0002706A
+2885 key_down 0x1C
+2888 key_up 0x1C
+2898 text enable
+2922 key_down 0x1C
+2925 key_up 0x1C
+2935 text moveto player
+2973 key_down 0x1C
+2976 key_up 0x1C
+2986 text SetActorsAI 0
+3024 key_down 0x1C
+3027 key_up 0x1C
+3037 text SetRestrained 1
+3079 key_down 0x1C
+3082 key_up 0x1C
+3092 text setav health 5000
+3138 key_down 0x1C
+3141 key_up 0x1C
+3151 text SetPos X 4600
+3189 key_down 0x1C
+3192 key_up 0x1C
+3202 text SetPos Y 61540
+3242 key_down 0x1C
+3245 key_up 0x1C
+3255 text SetPos Z -250
+3293 key_down 0x1C
+3296 key_up 0x1C
+3306 text SetAngle Z 0
+3342 key_down 0x1C
+3345 key_up 0x1C
+3355 text prid 0002A2A8
+3393 key_down 0x1C
+3396 key_up 0x1C
+3406 text enable
+3430 key_down 0x1C
+3433 key_up 0x1C
+3443 text moveto player
+3481 key_down 0x1C
+3484 key_up 0x1C
+3494 text SetActorsAI 0
+3532 key_down 0x1C
+3535 key_up 0x1C
+3545 text SetRestrained 1
+3587 key_down 0x1C
+3590 key_up 0x1C
+3600 text setav health 5000
+3646 key_down 0x1C
+3649 key_up 0x1C
+3659 text SetPos X 5000
+3697 key_down 0x1C
+3700 key_up 0x1C
+3710 text SetPos Y 61380
+3750 key_down 0x1C
+3753 key_up 0x1C
+3763 text SetPos Z -250
+3801 key_down 0x1C
+3804 key_up 0x1C
+3814 text SetAngle Z 0
+3850 key_down 0x1C
+3853 key_up 0x1C
+3863 text prid 0002706B
+3901 key_down 0x1C
+3904 key_up 0x1C
+3914 text enable
+3938 key_down 0x1C
+3941 key_up 0x1C
+3951 text moveto player
+3989 key_down 0x1C
+3992 key_up 0x1C
+4002 text SetActorsAI 0
+4040 key_down 0x1C
+4043 key_up 0x1C
+4053 text SetRestrained 1
+4095 key_down 0x1C
+4098 key_up 0x1C
+4108 text setav health 5000
+4154 key_down 0x1C
+4157 key_up 0x1C
+4167 text SetPos X 5400
+4205 key_down 0x1C
+4208 key_up 0x1C
+4218 text SetPos Y 61380
+4258 key_down 0x1C
+4261 key_up 0x1C
+4271 text SetPos Z -250
+4309 key_down 0x1C
+4312 key_up 0x1C
+4322 text SetAngle Z 0
+4358 key_down 0x1C
+4361 key_up 0x1C
+4371 text prid 0002A2A9
+4409 key_down 0x1C
+4412 key_up 0x1C
+4422 text enable
+4446 key_down 0x1C
+4449 key_up 0x1C
+4459 text moveto player
+4497 key_down 0x1C
+4500 key_up 0x1C
+4510 text SetActorsAI 0
+4548 key_down 0x1C
+4551 key_up 0x1C
+4561 text SetRestrained 1
+4603 key_down 0x1C
+4606 key_up 0x1C
+4616 text setav health 5000
+4662 key_down 0x1C
+4665 key_up 0x1C
+4675 text SetPos X 5800
+4713 key_down 0x1C
+4716 key_up 0x1C
+4726 text SetPos Y 61380
+4766 key_down 0x1C
+4769 key_up 0x1C
+4779 text SetPos Z -250
+4817 key_down 0x1C
+4820 key_up 0x1C
+4830 text SetAngle Z 0
+4866 key_down 0x1C
+4869 key_up 0x1C
+4879 text player.SetPos X 4600
+4931 key_down 0x1C
+4934 key_up 0x1C
+4944 text player.SetPos Y 61600
+4998 key_down 0x1C
+5001 key_up 0x1C
+5011 text player.SetPos Z -250
+5063 key_down 0x1C
+5066 key_up 0x1C
+5076 text player.SetAngle Z 180
+5130 key_down 0x1C
+5133 key_up 0x1C
+5143 text player.SetAngle X 0
+5193 key_down 0x1C
+5196 key_up 0x1C
+5206 text SelectPlayerSpell 000A97E7
+5270 key_down 0x1C
+5273 key_up 0x1C
+5291 key_down 0x29
+5295 key_up 0x29
+5345 key_down 0x2E
+5351 key_up 0x2E
+5403 key_down 0x29
+5407 key_up 0x29
+5423 text SelectPlayerSpell 000A97E4
+5487 key_down 0x1C
+5490 key_up 0x1C
+5508 key_down 0x29
+5512 key_up 0x29
+5537 key_down 0x2E
+5543 key_up 0x2E
+5635 key_down 0x29
+5639 key_up 0x29
+5655 text SelectPlayerSpell 000A97A7
+5719 key_down 0x1C
+5722 key_up 0x1C
+5740 key_down 0x29
+5744 key_up 0x29
+5769 key_down 0x2E
+5775 key_up 0x2E
+5850 key_down 0x29
+5854 key_up 0x29
+5870 text tgm
+5892 key_down 0x1C
+5895 key_up 0x1C
+5905 text player.SetPos X 5000
+5957 key_down 0x1C
+5960 key_up 0x1C
+5970 text player.SetPos Y 61600
+6024 key_down 0x1C
+6027 key_up 0x1C
+6037 text player.SetPos Z -250
+6089 key_down 0x1C
+6092 key_up 0x1C
+6102 text player.SetAngle Z 180
+6156 key_down 0x1C
+6159 key_up 0x1C
+6169 text player.SetAngle X 0
+6219 key_down 0x1C
+6222 key_up 0x1C
+6232 text SelectPlayerSpell 000A97DF
+6296 key_down 0x1C
+6299 key_up 0x1C
+6317 key_down 0x29
+6321 key_up 0x29
+6371 key_down 0x2E
+6377 key_up 0x2E
+6474 key_down 0x29
+6478 key_up 0x29
+6494 text SelectPlayerSpell 000A97E7
+6558 key_down 0x1C
+6561 key_up 0x1C
+6579 key_down 0x29
+6583 key_up 0x29
+6608 key_down 0x2E
+6614 key_up 0x2E
+6726 key_down 0x29
+6730 key_up 0x29
+6746 text player.SetPos X 5000
+6798 key_down 0x1C
+6801 key_up 0x1C
+6811 text player.SetPos Y 61600
+6865 key_down 0x1C
+6868 key_up 0x1C
+6878 text player.SetPos Z -150
+6930 key_down 0x1C
+6933 key_up 0x1C
+6943 text player.SetAngle Z 180
+6997 key_down 0x1C
+7000 key_up 0x1C
+7010 text player.SetAngle X 25
+7062 key_down 0x1C
+7065 key_up 0x1C
+7075 text SelectPlayerSpell 000A97E7
+7139 key_down 0x1C
+7142 key_up 0x1C
+7160 key_down 0x29
+7164 key_up 0x29
+7199 key_down 0x2E
+7205 key_up 0x2E
+7302 key_down 0x29
+7306 key_up 0x29
+7322 text player.SetPos X 5000
+7374 key_down 0x1C
+7377 key_up 0x1C
+7387 text player.SetPos Y 61600
+7441 key_down 0x1C
+7444 key_up 0x1C
+7454 text player.SetPos Z -450
+7506 key_down 0x1C
+7509 key_up 0x1C
+7519 text player.SetAngle Z 180
+7573 key_down 0x1C
+7576 key_up 0x1C
+7586 text player.SetAngle X -20
+7640 key_down 0x1C
+7643 key_up 0x1C
+7653 text SelectPlayerSpell 000A97E7
+7717 key_down 0x1C
+7720 key_up 0x1C
+7738 key_down 0x29
+7742 key_up 0x29
+7777 key_down 0x2E
+7783 key_up 0x2E
+7880 key_down 0x29
+7884 key_up 0x29
+7900 text player.SetPos X 5400
+7952 key_down 0x1C
+7955 key_up 0x1C
+7965 text player.SetPos Y 61600
+8019 key_down 0x1C
+8022 key_up 0x1C
+8032 text player.SetPos Z -250
+8084 key_down 0x1C
+8087 key_up 0x1C
+8097 text player.SetAngle Z 180
+8151 key_down 0x1C
+8154 key_up 0x1C
+8164 text player.SetAngle X 0
+8214 key_down 0x1C
+8217 key_up 0x1C
+8227 text SelectPlayerSpell 000A97F4
+8291 key_down 0x1C
+8294 key_up 0x1C
+8312 key_down 0x29
+8316 key_up 0x29
+8366 key_down 0x2E
+8372 key_up 0x2E
+8474 key_down 0x29
+8478 key_up 0x29
+8494 text SelectPlayerSpell 0003C3D9
+8558 key_down 0x1C
+8561 key_up 0x1C
+8579 key_down 0x29
+8583 key_up 0x29
+8608 key_down 0x2E
+8614 key_up 0x2E
+8716 key_down 0x29
+8720 key_up 0x29
+8736 text player.SetPos X 5800
+8788 key_down 0x1C
+8791 key_up 0x1C
+8801 text player.SetPos Y 61600
+8855 key_down 0x1C
+8858 key_up 0x1C
+8868 text player.SetPos Z -250
+8920 key_down 0x1C
+8923 key_up 0x1C
+8933 text player.SetAngle Z 180
+8987 key_down 0x1C
+8990 key_up 0x1C
+9000 text player.SetAngle X 0
+9050 key_down 0x1C
+9053 key_up 0x1C
+9063 text SelectPlayerSpell 000A97EC
+9127 key_down 0x1C
+9130 key_up 0x1C
+9148 key_down 0x29
+9152 key_up 0x29
+9202 key_down 0x2E
+9208 key_up 0x2E
+9310 key_down 0x29
+9314 key_up 0x29
+9330 text SelectPlayerSpell 0003C3D6
+9394 key_down 0x1C
+9397 key_up 0x1C
+9415 key_down 0x29
+9419 key_up 0x29
+9444 key_down 0x2E
+9450 key_up 0x2E
+9552 key_down 0x29
+9556 key_up 0x29
+9572 text SelectPlayerSpell 000A319D
+9636 key_down 0x1C
+9639 key_up 0x1C
+9657 key_down 0x29
+9661 key_up 0x29
+9686 key_down 0x2E
+9692 key_up 0x2E

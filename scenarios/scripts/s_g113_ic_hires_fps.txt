@@ -1,0 +1,105 @@
+# G-113 Stage 2: Clean IC Market Noon Road (No NPCs), Night-to-Noon Eye Adaptation Curve (0.2s/0.9s/4.0s), & Skingrad Midnight Window
+# shot: ic_road_noon_settled @2160
+# shot: ic_road_midnight_adapted @2640
+# shot: ic_adapt_0_2s @2820
+# shot: ic_adapt_0_9s @2862
+# shot: ic_adapt_4_0s @3048
+# shot: skingrad_midnight_window @4200
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+900 key_down 0x29
+904 key_up 0x29
+928 text tgm
+954 key_down 0x1C
+958 key_up 0x1C
+972 text tai
+998 key_down 0x1C
+1002 key_up 0x1C
+1016 text coc ICMarketDistrict01
+1072 key_down 0x1C
+1076 key_up 0x1C
+1090 key_down 0x29
+1094 key_up 0x29
+1414 key_down 0x29
+1418 key_up 0x29
+1442 text fw 00038EEE 1
+1480 key_down 0x1C
+1484 key_up 0x1C
+1498 text set gamehour to 12
+1546 key_down 0x1C
+1550 key_up 0x1C
+1564 text player.SetPos X 32153
+1618 key_down 0x1C
+1622 key_up 0x1C
+1636 text player.SetPos Y 69471
+1690 key_down 0x1C
+1694 key_up 0x1C
+1708 text player.SetPos Z 3515
+1762 key_down 0x1C
+1766 key_up 0x1C
+1780 text player.SetAngle Z 206
+1834 key_down 0x1C
+1838 key_up 0x1C
+1852 text player.SetAngle X 26
+1904 key_down 0x1C
+1908 key_up 0x1C
+1922 key_down 0x29
+1926 key_up 0x29
+2200 key_down 0x29
+2204 key_up 0x29
+2228 text set gamehour to 0
+2274 key_down 0x1C
+2278 key_up 0x1C
+2292 key_down 0x29
+2296 key_up 0x29
+2680 key_down 0x29
+2684 key_up 0x29
+2708 text set gamehour to 12
+2756 key_down 0x1C
+2760 key_up 0x1C
+2774 text fw 00038EEE 1
+2798 key_down 0x1C
+2802 key_up 0x1C
+2804 key_down 0x29
+2808 key_up 0x29
+3080 key_down 0x29
+3084 key_up 0x29
+3108 text coc SkingradMagesGuild
+3164 key_down 0x1C
+3168 key_up 0x1C
+3182 key_down 0x29
+3186 key_up 0x29
+3506 key_down 0x29
+3510 key_up 0x29
+3534 text set gamehour to 0.9535
+3590 key_down 0x1C
+3594 key_up 0x1C
+3604 text player.SetPos X 125
+3654 key_down 0x1C
+3658 key_up 0x1C
+3668 text player.SetPos Y -35
+3718 key_down 0x1C
+3722 key_up 0x1C
+3732 text player.SetPos Z -83
+3782 key_down 0x1C
+3786 key_up 0x1C
+3796 text player.SetAngle Z -148
+3852 key_down 0x1C
+3856 key_up 0x1C
+3866 text player.SetAngle X 2
+3916 key_down 0x1C
+3920 key_up 0x1C
+3934 key_down 0x29
+3938 key_up 0x29

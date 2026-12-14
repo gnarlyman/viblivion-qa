@@ -1,0 +1,266 @@
+diff --git a/src/BSShader/ShadowSceneLight.cpp b/src/BSShader/ShadowSceneLight.cpp
+index 16eddbd..8c538e6 100644
+--- a/src/BSShader/ShadowSceneLight.cpp
++++ b/src/BSShader/ShadowSceneLight.cpp
+@@ -830,7 +830,24 @@ void ShadowSceneLight::RenderFrustumDepthMap(NiCullingProcess* arCuller)
+     }
+ 
+     NiTransform kLight = spLight->GetWorldTransform();
+-    NiPoint3 kDir = ((NiAVObject*)(NiRefObject*)spShadowScene)->GetWorldBound().m_kCenter - kLight.m_Translate;
++    NiAVObject* pShadowRoot = (NiAVObject*)(NiRefObject*)spShadowScene;
++    BSBound* pBound = pShadowRoot ? (BSBound*)pShadowRoot->GetExtraData(BSBound::pTag) : 0;
++    NiPoint3 kTargetCenter = pShadowRoot->GetWorldBound().m_kCenter;
++    float fRadius = pShadowRoot->GetWorldBound().m_fRadius;
++    if (bCastShadow && !bShadowSpotlight && pBound)
++    {
++        // Use the actor's stable BSBound center/extents (as ComputeWeightedShadowLight does) rather than
++        // animated per-frame vertex WorldBound jitter, expanding slightly so limbs do not clip.
++        kTargetCenter = pShadowRoot->GetWorldTranslate() + pBound->GetCenter();
++        NiPoint3 kExt = pBound->GetExtents();
++        float fMaxExt = kExt.x > kExt.y ? kExt.x : kExt.y;
++        if (kExt.z > fMaxExt)
++            fMaxExt = kExt.z;
++        float fStableRadius = fMaxExt * 1.12f * pShadowRoot->GetWorldScale();
++        if (fStableRadius > 1.0f)
++            fRadius = fStableRadius;
++    }
++    NiPoint3 kDir = kTargetCenter - kLight.m_Translate;
+     kDir.Unitize();
+     NiPoint3 kUp = -NiPoint3::UNIT_Z;
+     NiPoint3 kRight = kDir.UnitCross(kUp);
+@@ -842,8 +859,7 @@ void ShadowSceneLight::RenderFrustumDepthMap(NiCullingProcess* arCuller)
+ 
+     NiFrustum kFrustum(false);
+     kFrustum.m_bOrtho = false;
+-    float fRadius = ((NiAVObject*)(NiRefObject*)spShadowScene)->GetWorldBound().m_fRadius;
+-    NiPoint3 kDelta = spLight->GetWorldTranslate() - ((NiAVObject*)(NiRefObject*)spShadowScene)->GetWorldBound().m_kCenter;
++    NiPoint3 kDelta = spLight->GetWorldTranslate() - kTargetCenter;
+     float fDist = kDelta.Length();
+     float fAngle = fRadius / fDist * 110.0;
+     fSpotlightFOV = fAngle;
+@@ -870,11 +886,13 @@ void ShadowSceneLight::RenderFrustumDepthMap(NiCullingProcess* arCuller)
+             spShadowCamera = new NiCamera;
+         spShadowCamera->SetTranslate(kLight.m_Translate);
+         spShadowCamera->Update(0.0f, true);
+-        kPos = ((NiAVObject*)(NiRefObject*)spShadowScene)->GetWorldBound().m_kCenter;
+-        BSBound* pBound = (BSBound*)((NiAVObject*)(NiRefObject*)spShadowScene)->GetExtraData(BSBound::pTag);
+-        NiPoint3 kDim = pBound->GetExtents();
+-        if (kDim.z > kDim.x + kDim.y)
+-            kPos += NiPoint3::UNIT_Z * 10.0;
++        kPos = kTargetCenter;
++        if (pBound)
++        {
++            NiPoint3 kDim = pBound->GetExtents();
++            if (kDim.z > kDim.x + kDim.y)
++                kPos += NiPoint3::UNIT_Z * 10.0;
++        }
+         spShadowCamera->LookAtWorldPoint(kPos, kUp);
+         spShadowCamera->SetViewFrustum(kFrustum);
+         spShadowCamera->SetViewPort(kPort);
+@@ -884,7 +902,7 @@ void ShadowSceneLight::RenderFrustumDepthMap(NiCullingProcess* arCuller)
+         kDir = spShadowCamera->GetWorldDirection();
+         float fNear = kFrustum.m_fNear;
+         float fFar = kFrustum.m_fFar;
+-        spShadowCamera->FitNearAndFarToBound(((NiAVObject*)(NiRefObject*)spShadowScene)->GetWorldBound());
++        spShadowCamera->FitNearAndFarToBound(pShadowRoot->GetWorldBound());
+         kFrustum = spShadowCamera->GetViewFrustum();
+         kFrustum.m_fFar += 400.0;
+         ((NiFrustumPlanes*)kShadowCameraPlanes)->Set(kFrustum, spShadowCamera->GetWorldTransform());
+@@ -905,7 +923,7 @@ void ShadowSceneLight::RenderFrustumDepthMap(NiCullingProcess* arCuller)
+         kCuller.SetCamera(spShadowCamera);
+         kCuller.SetFrustum(kFrustum);
+         kCuller.m_kPlanes.DisableAllPlanes();
+-        NiDrawScene(spShadowCamera, (NiAVObject*)(NiRefObject*)spShadowScene, kCuller, 0);
++        NiDrawScene(spShadowCamera, pShadowRoot, kCuller, 0);
+         ((BSShaderAccumulator*)spAccum)->bDrawOnFinish = true;
+         spAccum->FinishAccumulating();
+         pRenderer->SetCameraData(NiPoint3::ZERO, kDir, kUp, kRight, kFrustum, *(const NiRect<float>*)&kPort);
+diff --git a/src/RHI/Vulkan/VkResources.cpp b/src/RHI/Vulkan/VkResources.cpp
+index 33a1333..993a3d3 100644
+--- a/src/RHI/Vulkan/VkResources.cpp
++++ b/src/RHI/Vulkan/VkResources.cpp
+@@ -2142,6 +2142,171 @@ bool VulkanDevice::CompileModule(const std::string& glsl, bool bPixel, const cha
+ 
+ // Translation and compilation run on the shader workers; the first draw that needs the shader waits for it (or
+ // builds it itself if no worker has started it). A shader that fails to build draws nothing.
++static bool PatchSimpleShadowGlsl(uint64_t uiDxsoHash, std::string& glsl)
++{
++    if (uiDxsoHash == 0x2804b015de96783cull || uiDxsoHash == 0x9d25345f0e96d71full)
++    {
++        // BSSM_DEPTHMAP caster (SLS2058/2059/2060/2061): add subtle texel slope-scale bias to R32F color depth
++        // so grazing curved actor triangles never acne-occlude neighbor PCF taps.
++        const bool bCasterAlpha = (uiDxsoHash == 0x9d25345f0e96d71full);
++        const size_t uiPos = glsl.find("void shader_main()");
++        const size_t uiMain = glsl.find("void main()", uiPos == std::string::npos ? 0 : uiPos);
++        if (uiPos == std::string::npos || uiMain == std::string::npos)
++            return false;
++        std::string kCaster = "void shader_main() {\n"
++                              "    float d = clamp(t1.z / t1.w, 0.0, 1.0);\n"
++                              "    float slope = abs(dFdx(d)) + abs(dFdy(d));\n"
++                              "    d = clamp(d + clamp(slope * 0.75, 0.0, 0.0050), 0.0, 1.0);\n";
++        if (bCasterAlpha)
++            kCaster += "    oC0 = vec4(d, d, d, texture(s0, t0.xy).a);\n";
++        else
++            kCaster += "    oC0 = vec4(d, d, d, 1.0);\n";
++        kCaster += "}\n\n";
++        glsl.replace(uiPos, uiMain - uiPos, kCaster);
++        return true;
++    }
++
++    int iMode = -1;     // 0=low, 1=med, 2=high
++    bool bAlpha = false;
++    bool bSm3Consts = false;
++    switch (uiDxsoHash)
++    {
++        case 0xbef6ba980685e64cull: iMode = 0; bAlpha = false; break; // SLS2076
++        case 0x99f8b180e6a71116ull: iMode = 0; bAlpha = true;  break; // SLS2077
++        case 0x00cd0bd89f22fd25ull: iMode = 1; bAlpha = false; break; // SLS2078
++        case 0x5fa6a9c84e7a1f60ull: iMode = 1; bAlpha = true;  break; // SLS2079
++        case 0x6348d1197b0a4c96ull: iMode = 2; bAlpha = false; break; // SLS2080
++        case 0x01e6c03291ad740full: iMode = 2; bAlpha = true;  break; // SLS2081
++        case 0xba37a3526e67b186ull:
++        case 0x4378ae149a7266e9ull: iMode = 2; bAlpha = true; bSm3Consts = true; break; // SM3023 (ps_2_x or ps_3_0)
++        default: return false;
++    }
++    const bool bPs3Regs = (glsl.find("// ps_3_") != std::string::npos);
++    const size_t uiPos = glsl.find("void shader_main()");
++    const size_t uiMain = glsl.find("void main()", uiPos == std::string::npos ? 0 : uiPos);
++    if (uiPos == std::string::npos || uiMain == std::string::npos)
++        return false;
++
++    const char* pSamp = bSm3Consts ? "s2" : "s6";
++    std::string kRepl;
++    kRepl += std::string("float g100_cmp(ivec2 ip, float recvDepth) {\n")
++           + "    float dm = texelFetch(" + pSamp + ", ip, 0).r;\n"
++           + "    return (dm >= 0.9999 || dm >= recvDepth) ? 1.0 : 0.0;\n"
++           + "}\n"
++           + "float g100_bilinear_pcf(vec2 sampleUV, vec2 texSize, float dRecvThresh) {\n"
++           + "    vec2 clampedUV = clamp(sampleUV, vec2(0.0), vec2(1.0));\n"
++           + "    vec2 p = clampedUV * texSize - 0.5;\n"
++           + "    vec2 f = fract(p);\n"
++           + "    ivec2 p0 = ivec2(floor(p));\n"
++           + "    ivec2 maxIdx = ivec2(texSize) - 1;\n"
++           + "    ivec2 i00 = clamp(p0, ivec2(0), maxIdx);\n"
++           + "    ivec2 i10 = clamp(p0 + ivec2(1, 0), ivec2(0), maxIdx);\n"
++           + "    ivec2 i01 = clamp(p0 + ivec2(0, 1), ivec2(0), maxIdx);\n"
++           + "    ivec2 i11 = clamp(p0 + ivec2(1, 1), ivec2(0), maxIdx);\n"
++           + "    float s00 = g100_cmp(i00, dRecvThresh);\n"
++           + "    float s10 = g100_cmp(i10, dRecvThresh);\n"
++           + "    float s01 = g100_cmp(i01, dRecvThresh);\n"
++           + "    float s11 = g100_cmp(i11, dRecvThresh);\n"
++           + "    return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);\n"
++           + "}\n"
++           + "void shader_main() {\n";
++    if (bPs3Regs)
++    {
++        kRepl += "    vec4 kClip = v2;\n"
++               + std::string("    vec3 kWorld = v1.xyz;\n")
++               + "    vec2 kAlphaUV = v0.xy;\n"
++               + "    float fFog = v3.w;\n";
++    }
++    else
++    {
++        kRepl += "    vec4 kClip = t1;\n"
++               + std::string("    vec3 kWorld = t6.xyz;\n")
++               + "    vec2 kAlphaUV = " + std::string(bAlpha ? "t0.xy" : "vec2(0.0)") + ";\n"
++               + "    float fFog = " + std::string(bSm3Consts ? "t2.w" : "t3.w") + ";\n";
++    }
++    if (bSm3Consts)
++    {
++        kRepl += "    vec4 kLight = psc.c[10];\n"
++               + std::string("    vec4 kColor = psc.c[9];\n");
++    }
++    else
++    {
++        kRepl += "    vec4 kLight = t2;\n"
++               + std::string("    vec4 kColor = psc.c[2];\n");
++    }
++    kRepl += "    vec2 ndc = kClip.xy / kClip.w;\n"
++           + std::string("    vec2 uv = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);\n")
++           + "    float dist = length(kWorld - kLight.xyz);\n"
++           + "    float atten = clamp(dist / (0.5 * kLight.w), 0.0, 1.0);\n"
++           + "    float dRecv = kClip.z / kLight.w;\n"
++           + "    vec2 texSize = vec2(textureSize(" + pSamp + ", 0));\n"
++           + "    vec2 invTex = 1.0 / texSize;\n"
++           + "    float baseBias = 0.00022 + 0.08 / texSize.x;\n"
++           + "    float dThresh = dRecv - baseBias;\n"
++           + "    float rTex = clamp(texSize.x * 0.0018, 1.0, 4.5);\n"
++           + "    vec2 rUV = vec2(rTex) * invTex;\n"
++           + "    float shadowLit = 1.0;\n";
++    if (iMode == 0)
++    {
++        kRepl += "    shadowLit = g100_bilinear_pcf(uv, texSize, dThresh);\n";
++    }
++    else if (iMode == 1)
++    {
++        kRepl += "    shadowLit = 0.28 * g100_bilinear_pcf(uv, texSize, dThresh)\n"
++               + std::string("              + 0.18 * g100_bilinear_pcf(uv + vec2( 0.65,  0.65) * rUV, texSize, dThresh)\n")
++               + "              + 0.18 * g100_bilinear_pcf(uv + vec2(-0.65,  0.65) * rUV, texSize, dThresh)\n"
++               + "              + 0.18 * g100_bilinear_pcf(uv + vec2( 0.65, -0.65) * rUV, texSize, dThresh)\n"
++               + "              + 0.18 * g100_bilinear_pcf(uv + vec2(-0.65, -0.65) * rUV, texSize, dThresh);\n";
++    }
++    else
++    {
++        // 16-tap deterministic Gaussian-weighted Poisson disk scaled by 1/textureSize
++        kRepl += "    const vec2 kTaps[16] = vec2[16](\n"
++               + std::string("        vec2(-0.94201624, -0.39906216), vec2( 0.94558609, -0.76890725),\n")
++               + "        vec2(-0.09418410, -0.92938870), vec2( 0.34495938,  0.29387760),\n"
++               + "        vec2(-0.91588581,  0.45771432), vec2(-0.81544232, -0.87912464),\n"
++               + "        vec2(-0.38277543,  0.27676845), vec2( 0.97484398,  0.75648379),\n"
++               + "        vec2( 0.44323325, -0.97511554), vec2( 0.53742981, -0.47373420),\n"
++               + "        vec2(-0.26496911, -0.41893023), vec2( 0.79197514,  0.19090188),\n"
++               + "        vec2(-0.24188840,  0.99706507), vec2(-0.81409955,  0.91437590),\n"
++               + "        vec2( 0.19984126,  0.78641367), vec2( 0.14383161, -0.14100790)\n"
++               + "    );\n"
++               + "    float acc = 0.0, wsum = 0.0;\n"
++               + "    for (int i = 0; i < 16; ++i) {\n"
++               + "        float r2 = dot(kTaps[i], kTaps[i]);\n"
++               + "        float w = exp(-1.2 * r2);\n"
++               + "        acc += w * g100_bilinear_pcf(uv + kTaps[i] * rUV, texSize, dThresh);\n"
++               + "        wsum += w;\n"
++               + "    }\n"
++               + "    shadowLit = acc / wsum;\n";
++    }
++    kRepl += "    float r0w = kColor.w * (shadowLit - 1.0) + 1.0;\n"
++           + std::string("    float r1w = 1.0 - r0w;\n")
++           + "    float r3w = r1w * 0.600000024;\n"
++           + "    vec3 r0xyz = r3w * (-kColor.rgb) + 1.0;\n"
++           + "    vec3 r1xyz = mix(r0xyz, vec3(1.0), atten * atten);\n";
++    if (bSm3Consts)
++    {
++        kRepl += "    oC0.xyz = mix(r1xyz, vec3(1.0), fFog);\n"
++               + std::string("    float aTex = (psc.c[5].w != 0.0) ? texture(s0, kAlphaUV).a : 1.0;\n")
++               + "    oC0.w = min(min(aTex, 1.0), r1w);\n";
++    }
++    else if (bAlpha)
++    {
++        kRepl += "    oC0.xyz = mix(r1xyz, vec3(1.0), fFog);\n"
++               + std::string("    float aTex = texture(s0, kAlphaUV).a;\n")
++               + "    oC0.w = min(min(aTex, 1.0), r1w);\n";
++    }
++    else
++    {
++        kRepl += "    oC0.xyz = mix(r1xyz, vec3(1.0), fFog);\n"
++               + std::string("    oC0.w = (-r0w >= 0.0) ? 1.0 : r1w;\n");
++    }
++    kRepl += "}\n\n";
++    glsl.replace(uiPos, uiMain - uiPos, kRepl);
++    return true;
++}
++
+ void VulkanDevice::BuildShader(ShaderModule& m, bool bCount)
+ {
+     const std::vector<DWORD>& kCode = *m.code;
+@@ -2153,8 +2318,11 @@ void VulkanDevice::BuildShader(ShaderModule& m, bool bCount)
+         Log("Vulkan: shader translation failed: %s", kError.c_str());
+         return;
+     }
++    const uint64_t uiDxsoHash = HashBytes(kCode.data(), kCode.size() * 4);
++    if (m.pixel)
++        PatchSimpleShadowGlsl(uiDxsoHash, kGlsl);
+     char acName[48];
+-    sprintf(acName, "%s_%016llx", m.pixel ? "ps" : "vs", (unsigned long long)HashBytes(kCode.data(), kCode.size() * 4));
++    sprintf(acName, "%s_%016llx", m.pixel ? "ps" : "vs", (unsigned long long)uiDxsoHash);
+     m.info = kInfo;
+     if (CompileModule(kGlsl, m.pixel, acName, m, bCount))
+     {
