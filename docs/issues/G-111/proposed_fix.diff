@@ -1,0 +1,16 @@
+diff --git a/src/BSShader/Lighting30ShaderProperty.cpp b/src/BSShader/Lighting30ShaderProperty.cpp
+index 85c1fe2..6cbb711 100644
+--- a/src/BSShader/Lighting30ShaderProperty.cpp
++++ b/src/BSShader/Lighting30ShaderProperty.cpp
+@@ -327,9 +327,9 @@ BSShaderProperty::RenderPassList* Lighting30ShaderProperty::GetRenderPasses(NiGe
+             {
+                 UInt16 usEnvType;
+                 if (g_bHDRPassSelect && !bGlow)
+-                    usEnvType = bShadow ? 0x14B + bVertexColors : 0x148 + 2 * bVertexColors;
++                    usEnvType = bSkinned ? 0x14B + bVertexColors : 0x148 + 2 * bVertexColors;
+                 else
+-                    usEnvType = bShadow ? 0x14B + bVertexColors : 0x147 + 2 * bVertexColors;
++                    usEnvType = bSkinned ? 0x14B + bVertexColors : 0x147 + 2 * bVertexColors;
+                 RenderPass* pEnv = new RenderPass(apGeom, BSSM_ZONLY, 0, 0, 0);
+                 pEnv->usPassEnum = usEnvType;
+                 pRenderPassList.AddTail(pEnv);

@@ -1,0 +1,86 @@
+@repro G-100 live side-lit face shadows in motion
+@fps 60
+@view first
+tgm
+SetNumericINISetting "bCrossHair:Gameplay" 0
+@wait 1s
+player.PositionWorld 6200 63424 1030 0 Tamriel
+@wait 2s
+fw 00038EEE 1
+set gamehour to 15.2
+@wait 2s
+prid 0001D20A
+SetRestrained 1
+moveto player 0 110 0
+@wait 1s
+SetPos X 6200
+SetPos Y 63534
+SetAngle Z 180
+player.SetPos X 6200
+player.SetPos Y 63459
+player.SetAngle Z 0
+player.SetAngle X -3.0
+fov 35
+@wait 2s
+; Phase 1: live idle breathing, blinking, head-tracking (12 frames)
+@screenshot m00
+@wait 3f
+@screenshot m01
+@wait 3f
+@screenshot m02
+@wait 3f
+@screenshot m03
+@wait 3f
+@screenshot m04
+@wait 3f
+@screenshot m05
+@wait 3f
+@screenshot m06
+@wait 3f
+@screenshot m07
+@wait 3f
+@screenshot m08
+@wait 3f
+@screenshot m09
+@wait 3f
+@screenshot m10
+@wait 3f
+@screenshot m11
+; Phase 2: smooth yaw turn across the half-lit shadow terminator while idle continues (12 frames)
+0001D20A.SetAngle Z 174
+@wait 3f
+@screenshot m12
+0001D20A.SetAngle Z 168
+@wait 3f
+@screenshot m13
+0001D20A.SetAngle Z 162
+@wait 3f
+@screenshot m14
+0001D20A.SetAngle Z 158
+@wait 3f
+@screenshot m15
+0001D20A.SetAngle Z 164
+@wait 3f
+@screenshot m16
+0001D20A.SetAngle Z 170
+@wait 3f
+@screenshot m17
+0001D20A.SetAngle Z 176
+@wait 3f
+@screenshot m18
+0001D20A.SetAngle Z 182
+@wait 3f
+@screenshot m19
+0001D20A.SetAngle Z 188
+@wait 3f
+@screenshot m20
+0001D20A.SetAngle Z 194
+@wait 3f
+@screenshot m21
+0001D20A.SetAngle Z 198
+@wait 3f
+@screenshot m22
+0001D20A.SetAngle Z 188
+@wait 3f
+@screenshot m23
+fov 75

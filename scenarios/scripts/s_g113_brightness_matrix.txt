@@ -1,0 +1,146 @@
+# G-113: Game-Wide Over-Exposure Matrix (IC Market noon roads, Bruma snow, Lake Rumare water glare, Skingrad torch+tableware)
+# shot: ic_market_road_noon @1960
+# shot: ic_market_plaza_noon @2272
+# shot: bruma_snow_noon @3150
+# shot: weye_water_glare_noon @4296
+# shot: skingrad_torch_tableware @5566
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+900 key_down 0x29
+904 key_up 0x29
+928 text tgm
+954 key_down 0x1C
+958 key_up 0x1C
+972 text tai
+998 key_down 0x1C
+1002 key_up 0x1C
+1016 text fw 00038EEE 1
+1054 key_down 0x1C
+1058 key_up 0x1C
+1072 text set gamehour to 12
+1120 key_down 0x1C
+1124 key_up 0x1C
+1138 text coc ICMarketDistrict01
+1194 key_down 0x1C
+1198 key_up 0x1C
+1212 key_down 0x29
+1216 key_up 0x29
+1536 key_down 0x29
+1540 key_up 0x29
+1564 text fw 00038EEE 1
+1602 key_down 0x1C
+1606 key_up 0x1C
+1620 text set gamehour to 12
+1668 key_down 0x1C
+1672 key_up 0x1C
+1686 text player.SetAngle X 28
+1738 key_down 0x1C
+1742 key_up 0x1C
+1756 key_down 0x29
+1760 key_up 0x29
+1990 key_down 0x29
+1994 key_up 0x29
+2018 text player.SetAngle X -6
+2070 key_down 0x1C
+2074 key_up 0x1C
+2088 key_down 0x29
+2092 key_up 0x29
+2302 key_down 0x29
+2306 key_up 0x29
+2330 text coc BrumaMainEntrance
+2384 key_down 0x1C
+2388 key_up 0x1C
+2402 key_down 0x29
+2406 key_up 0x29
+2726 key_down 0x29
+2730 key_up 0x29
+2754 text fw 00038EEE 1
+2792 key_down 0x1C
+2796 key_up 0x1C
+2810 text set gamehour to 12
+2858 key_down 0x1C
+2862 key_up 0x1C
+2876 text player.SetAngle X 12
+2928 key_down 0x1C
+2932 key_up 0x1C
+2946 key_down 0x29
+2950 key_up 0x29
+3180 key_down 0x29
+3184 key_up 0x29
+3208 text coc WeyeExterior
+3252 key_down 0x1C
+3256 key_up 0x1C
+3270 key_down 0x29
+3274 key_up 0x29
+3594 key_down 0x29
+3598 key_up 0x29
+3622 text fw 00038EEE 1
+3660 key_down 0x1C
+3664 key_up 0x1C
+3678 text set gamehour to 12
+3726 key_down 0x1C
+3730 key_up 0x1C
+3744 text player.SetPos X 4300
+3796 key_down 0x1C
+3800 key_up 0x1C
+3814 text player.SetPos Y 63000
+3868 key_down 0x1C
+3872 key_up 0x1C
+3886 text player.SetPos Z 220
+3936 key_down 0x1C
+3940 key_up 0x1C
+3954 text player.SetAngle Z 95
+4006 key_down 0x1C
+4010 key_up 0x1C
+4024 text player.SetAngle X 8
+4074 key_down 0x1C
+4078 key_up 0x1C
+4092 key_down 0x29
+4096 key_up 0x29
+4326 key_down 0x29
+4330 key_up 0x29
+4354 text coc SkingradMagesGuild
+4410 key_down 0x1C
+4414 key_up 0x1C
+4428 key_down 0x29
+4432 key_up 0x29
+4752 key_down 0x29
+4756 key_up 0x29
+4780 text set gamehour to 0.9535
+4836 key_down 0x1C
+4840 key_up 0x1C
+4854 text player.SetPos X 125
+4904 key_down 0x1C
+4908 key_up 0x1C
+4922 text player.SetPos Y -35
+4972 key_down 0x1C
+4976 key_up 0x1C
+4990 text player.SetPos Z -83
+5040 key_down 0x1C
+5044 key_up 0x1C
+5058 text player.SetAngle Z -148
+5114 key_down 0x1C
+5118 key_up 0x1C
+5132 text player.SetAngle X 16
+5184 key_down 0x1C
+5188 key_up 0x1C
+5202 text player.additem 0002CF9F 1
+5264 key_down 0x1C
+5268 key_up 0x1C
+5282 text player.equipitem 0002CF9F
+5344 key_down 0x1C
+5348 key_up 0x1C
+5362 key_down 0x29
+5366 key_up 0x29
