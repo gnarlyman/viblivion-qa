@@ -1,0 +1,241 @@
+# First person, bridge strafe with hand pose visible
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+790 key_down 0x29
+794 key_up 0x29
+807 clipboard tgm
+810 key_down 0x1D
+813 key_down 0x2F
+817 key_up 0x2F
+820 key_up 0x1D
+830 key_down 0x1C
+834 key_up 0x1C
+834 text fw 00038EEE 1
+888 key_down 0x1C
+892 key_up 0x1C
+933 clipboard set gamehour to 12
+936 key_down 0x1D
+939 key_down 0x2F
+943 key_up 0x2F
+946 key_up 0x1D
+956 key_down 0x1C
+960 key_up 0x1C
+1003 clipboard player.additem 00019171 1
+1006 key_down 0x1D
+1009 key_down 0x2F
+1013 key_up 0x2F
+1016 key_up 0x1D
+1026 key_down 0x1C
+1030 key_up 0x1C
+1053 clipboard player.equipitem 00019171
+1056 key_down 0x1D
+1059 key_down 0x2F
+1063 key_up 0x2F
+1066 key_up 0x1D
+1076 key_down 0x1C
+1080 key_up 0x1C
+1127 clipboard coc ICTalosBridge03
+1130 key_down 0x1D
+1133 key_down 0x2F
+1137 key_up 0x2F
+1140 key_up 0x1D
+1150 key_down 0x1C
+1154 key_up 0x1C
+1630 key_down 0x29
+1634 key_up 0x29
+1646 text fw 00038EEE 1
+1700 key_down 0x1C
+1704 key_up 0x1C
+1747 clipboard set gamehour to 12
+1750 key_down 0x1D
+1753 key_down 0x2F
+1757 key_up 0x2F
+1760 key_up 0x1D
+1770 key_down 0x1C
+1774 key_up 0x1C
+1815 clipboard player.SetPos X 6200
+1818 key_down 0x1D
+1821 key_down 0x2F
+1825 key_up 0x2F
+1828 key_up 0x1D
+1838 key_down 0x1C
+1842 key_up 0x1C
+1883 clipboard player.SetPos Y 63424
+1886 key_down 0x1D
+1889 key_down 0x2F
+1893 key_up 0x2F
+1896 key_up 0x1D
+1906 key_down 0x1C
+1910 key_up 0x1C
+1951 clipboard player.SetPos Z 1030
+1954 key_down 0x1D
+1957 key_down 0x2F
+1961 key_up 0x2F
+1964 key_up 0x1D
+1974 key_down 0x1C
+1978 key_up 0x1C
+2019 clipboard player.SetAngle Z 270
+2022 key_down 0x1D
+2025 key_down 0x2F
+2029 key_up 0x2F
+2032 key_up 0x1D
+2042 key_down 0x1C
+2046 key_up 0x1C
+2087 clipboard player.SetAngle X 4
+2090 key_down 0x1D
+2093 key_down 0x2F
+2097 key_up 0x2F
+2100 key_up 0x1D
+2110 key_down 0x1C
+2114 key_up 0x1C
+2165 clipboard player.GetWalkSpeed
+2168 key_down 0x1D
+2171 key_down 0x2F
+2175 key_up 0x2F
+2178 key_up 0x1D
+2188 key_down 0x1C
+2192 key_up 0x1C
+2243 clipboard player.GetWalkSpeed
+2246 key_down 0x1D
+2249 key_down 0x2F
+2253 key_up 0x2F
+2256 key_up 0x1D
+2266 key_down 0x1C
+2270 key_up 0x1C
+2321 clipboard player.GetWalkSpeed
+2324 key_down 0x1D
+2327 key_down 0x2F
+2331 key_up 0x2F
+2334 key_up 0x1D
+2344 key_down 0x1C
+2348 key_up 0x1C
+2397 clipboard player.GetWalkSpeed
+2400 key_down 0x1D
+2403 key_down 0x2F
+2407 key_up 0x2F
+2410 key_up 0x1D
+2420 key_down 0x1C
+2424 key_up 0x1C
+2483 clipboard player.GetWalkSpeed
+2486 key_down 0x1D
+2489 key_down 0x2F
+2493 key_up 0x2F
+2496 key_up 0x1D
+2506 key_down 0x1C
+2510 key_up 0x1C
+2569 clipboard player.GetWalkSpeed
+2572 key_down 0x1D
+2575 key_down 0x2F
+2579 key_up 0x2F
+2582 key_up 0x1D
+2592 key_down 0x1C
+2596 key_up 0x1C
+2611 clipboard prid 00185fe1
+2614 key_down 0x1D
+2617 key_down 0x2F
+2621 key_up 0x2F
+2624 key_up 0x1D
+2634 key_down 0x1C
+2638 key_up 0x1C
+2649 clipboard disable
+2652 key_down 0x1D
+2655 key_down 0x2F
+2659 key_up 0x2F
+2662 key_up 0x1D
+2672 key_down 0x1C
+2676 key_up 0x1C
+2699 clipboard SetRestrained 1
+2702 key_down 0x1D
+2705 key_down 0x2F
+2709 key_up 0x2F
+2712 key_up 0x1D
+2722 key_down 0x1C
+2726 key_up 0x1C
+2769 clipboard moveto player -120 48 0
+2772 key_down 0x1D
+2775 key_down 0x2F
+2779 key_up 0x2F
+2782 key_up 0x1D
+2792 key_down 0x1C
+2796 key_up 0x1C
+2819 clipboard SetPos X 6080
+2822 key_down 0x1D
+2825 key_down 0x2F
+2829 key_up 0x2F
+2832 key_up 0x1D
+2842 key_down 0x1C
+2846 key_up 0x1C
+2869 clipboard SetPos Y 63472
+2872 key_down 0x1D
+2875 key_down 0x2F
+2879 key_up 0x2F
+2882 key_up 0x1D
+2892 key_down 0x1C
+2896 key_up 0x1C
+2919 clipboard SetPos Z 1024
+2922 key_down 0x1D
+2925 key_down 0x2F
+2929 key_up 0x2F
+2932 key_up 0x1D
+2942 key_down 0x1C
+2946 key_up 0x1C
+2969 clipboard SetAngle Z 110
+2972 key_down 0x1D
+2975 key_down 0x2F
+2979 key_up 0x2F
+2982 key_up 0x1D
+2992 key_down 0x1C
+2996 key_up 0x1C
+3023 clipboard ToggleFirstPerson 1
+3026 key_down 0x1D
+3029 key_down 0x2F
+3033 key_up 0x2F
+3036 key_up 0x1D
+3056 key_down 0x1C
+3060 key_up 0x1C
+3072 key_down 0x29
+3076 key_up 0x29
+3240 key_down 0x1E
+3312 key_up 0x1E
+3408 key_down 0x29
+3412 key_up 0x29
+3431 clipboard player.GetPos X
+3434 key_down 0x1D
+3437 key_down 0x2F
+3441 key_up 0x2F
+3444 key_up 0x1D
+3454 key_down 0x1C
+3458 key_up 0x1C
+3481 clipboard player.GetPos Y
+3484 key_down 0x1D
+3487 key_down 0x2F
+3491 key_up 0x2F
+3494 key_up 0x1D
+3504 key_down 0x1C
+3508 key_up 0x1C
+3521 clipboard GetPos X
+3524 key_down 0x1D
+3527 key_down 0x2F
+3531 key_up 0x2F
+3534 key_up 0x1D
+3544 key_down 0x1C
+3548 key_up 0x1C
+3561 clipboard GetPos Y
+3564 key_down 0x1D
+3567 key_down 0x2F
+3571 key_up 0x2F
+3574 key_up 0x1D
+3584 key_down 0x1C
+3588 key_up 0x1C
+3600 key_down 0x29
+3604 key_up 0x29

@@ -4,6 +4,7 @@ import { renderCompare, patchCompareLive } from "./views/compare.js";
 import { renderDoctor } from "./views/doctor.js";
 import { renderLedger } from "./views/ledger.js";
 import { renderLive, patchLiveProgress, patchLiveEvents } from "./views/live.js";
+import { renderMotion } from "./views/motion.js";
 import { renderOverview, patchOverviewProgress } from "./views/overview.js";
 import { renderPerf } from "./views/perf.js";
 import { renderRuns } from "./views/runs.js";
@@ -13,6 +14,7 @@ const ROUTES = {
   overview: renderOverview,
   runs: renderRuns,
   compare: renderCompare,
+  motion: renderMotion,
   live: renderLive,
   scenarios: renderScenarios,
   ledger: renderLedger,
@@ -22,7 +24,7 @@ const ROUTES = {
 };
 
 // Views that fill the full main width (no max-width container).
-const WIDE_VIEWS = new Set(["compare"]);
+const WIDE_VIEWS = new Set(["compare", "motion"]);
 
 let activeTab = "overview";
 let viewRoot = null;
@@ -31,7 +33,7 @@ window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
 const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html",
-  ...["overview", "runs", "compare", "live", "scenarios", "ledger", "builds", "perf", "doctor"].map((v) => `/static/views/${v}.js`)];
+  ...["overview", "runs", "compare", "motion", "live", "scenarios", "ledger", "builds", "perf", "doctor"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {
   const tags = await Promise.all(
