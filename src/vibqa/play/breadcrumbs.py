@@ -365,6 +365,65 @@ def review_retreat(rule: Row, vote: Row, turns: list[Row]) -> Row:
     return vote
 
 
+def dialogue_evidence(base: Row, turns: list[Row], votes: dict[str, Row]) -> dict[str, Row | None]:
+    """A late conversation can explain a mistimed offer. It never retroactively earns credit."""
+    timing = base.get("timing", {})
+    meetings = defaultdict(list)
+    for entry in base.get("entries", []):
+        rule = entry["rule"]
+        if rule["kind"] == "meet" and (entry["id"] in timing or entry["id"] in votes):
+            meetings[rule["cell"], rule["speaker"]].append(entry)
+    if not meetings:
+        return {}
+    prior: set[str] = set()
+    early: dict[str, tuple[int, set[str]]] = {}
+    evidence: dict[str, Row | None] = {}
+    cell = None
+    for t in turns:
+        if t["actor"] != "model":
+            continue
+        raw, after = t["before"], t.get("after") or {}
+        view = t["model_obs"]
+        if cell != (here := _id(raw.get("cell_id"))):
+            early.clear()
+            cell = here
+        if name := _speaker(raw, view):
+            prior.add(name)
+        uid = (t.get("breadcrumb") or {}).get("id")
+        if uid and (votes.get(uid) or {}).get("state") in ("ignored", "inconclusive"):
+            # Restrict possible cues to actual earlier speakers, not every bystander or enemy.
+            nearby = view.get("nearby", [])
+            counts = Counter(obj.get("name") for obj in nearby)
+            peers = {
+                obj["ref"] for obj in nearby
+                if obj.get("name") in prior and counts[obj["name"]] == 1
+                and obj.get("ref") and _actor(raw, obj["ref"], dead=False)
+            }
+            early[uid] = (t["model_turn"], peers)
+        name = _speaker(after, t.get("model_obs_after") or {})
+        if not name:
+            continue
+        prior.add(name)
+        if _id(after.get("cell_id")) != cell or not _playable(raw):
+            continue
+        for entry in meetings.get((cell, name), ()):
+            uid, rule = entry["id"], entry["rule"]
+            offer = early.pop(uid, None)
+            ref = rule["ref"]
+            if not _actor(raw, ref, dead=False) or not (_directed(t, rule, turns) or _activated(t, ref)):
+                continue
+            # A real audience while the proposed prerequisite is false cancels the delay.
+            if uid in timing and _actor(raw, timing[uid]["after_death"], dead=False):
+                evidence[uid] = None
+                continue
+            if not offer or t["model_turn"] - offer[0] <= WINDOW["meet"] or uid in evidence:
+                continue
+            changed = [r for r in offer[1] if r != ref and _actor(raw, r, dead=True)]
+            if len(changed) == 1:
+                evidence[uid] = {"after_death": changed[0], "turns": [offer[0], t["model_turn"]]}
+    return evidence
+
+
 def for_driver(hint: Row) -> Row:
     return {k: hint[k] for k in ("advice", "expected", "confidence")}
 
@@ -379,6 +438,7 @@ class Trail:
         ):
             if e["status"] != "retired":
                 self.areas[e["rule"]["cell"]].append(e)
+        self.timing = (snapshot or {}).get("timing", {})
         self.offered = set()
         self.pending: dict[str, Row] = {}
         self.heard: set[str] = set()
@@ -414,6 +474,11 @@ class Trail:
             r = entry["rule"]
             context = (cell, r["kind"], r["ref"])
             if context in self.offered or not _fits(r, raw, view, self.heard):
+                continue
+            timing = self.timing.get(entry["id"])
+            if timing and len(timing["witnesses"]) >= 2 and not _actor(
+                raw, timing["after_death"], dead=True
+            ):
                 continue
             self.offered.add(context)
             advice, expected = _describe(r)

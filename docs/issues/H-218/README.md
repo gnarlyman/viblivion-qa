@@ -41,3 +41,29 @@ The reviewer replayed all three original journals after [correcting the treatmen
 ```powershell
 .\.venv\Scripts\python.exe -m vibqa.cli play breadcrumbs learn NG_v3_01 NG_v3_02 NG_v3_03 --base docs\issues\H-216\NG_nav_full_02_v3.json --out E:\ViblivionQA\ai_sessions\_breadcrumbs\NG_v3_review_v4.json
 ```
+
+## Learning when to offer a conversation
+
+The [offline learner](../../../src/vibqa/play/breadcrumbs.py) reviews a missed or inconclusive approach when the same player later reaches the intended dialogue in the same visit. It requires a delivered approach or activation and the correct speaker on a visible dialogue tile. It looks back at the earlier offer for living, nonhostile actors who spoke to the player earlier. A name must identify one nearby actor. Of those candidates, exactly one other actor must be explicitly dead before the later approach. This avoids inferring a condition from every nearby casualty.
+
+Two independently audited completions must agree on the actor. In `NG_v3_02` and `NG_v3_03`, the only qualifying speaker was Emperor Uriel Septim (`00032A18`). The recovery supplied no vote. The [timed v4 snapshot](NG_v3_review_v4_timed.json) adds this evidence to the [original v4](NG_v3_review_v4.json). All 13 entries, the 12 available suggestions, scores, history and parent are identical. No names, quest IDs, markers, coordinates or turn numbers were added to the runtime logic or driver instructions.
+
+The matcher waits for an explicit death observation and a living, friendly target in a playable state with enough health and no nearby threat. Unknown state or a missing body defers the hint. It does not consume the opportunity. The driver can still approach anyone independently. The normal 12-decision window starts only on delivery.
+
+### Same-input check
+
+[Replay](check_timing.py) applies both snapshots to the recorded inputs. These projections measure delivery timing on fixed observations. They do not change historical scores or predict what a driver would have done with different advice.
+
+| Trace | Original v4 offer | Timed v4 offer | Observed dialogue |
+| --- | ---: | ---: | ---: |
+| `NG_v3_02` | 163 | 190 | 190 |
+| `NG_v3_03` | 180 | 196 | 198 |
+| `20261215_113312_572a` (recovery) | 55 | 68 | 69 |
+| `NG_nav_full_02` | 211 | 226 | 226 |
+| `NG_full_03` | 154 | Withheld | 165 |
+
+The last trace shows a trade-off. Combat left no safe opportunity between the observed death and dialogue. The original hint would have fit its window there. A delayed hint may never appear.
+
+```powershell
+.\.venv\Scripts\python.exe docs\issues\H-218\check_timing.py E:\ViblivionQA\ai_sessions NG_nav_full_02 NG_v3_02 NG_v3_03 20261215_113312_572a NG_full_03
+```

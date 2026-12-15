@@ -384,3 +384,147 @@ def test_checkpoint_restores_prior_audiences_in_this_area_without_sharing_votes(
     old = Trail(batch)
     old.restore(None)
     assert expose(old, t)
+
+
+def audience(turn, name):
+    t = record("activate", turn)
+    t["before"] = scene(ft=35)
+    t["after"] = scene(ft=35, top_menu=1009, menu_tiles=[dict(s=name, v=True)])
+    t["model_obs_after"] = {"menu": {"kind": "dialogue", "text": [name]}}
+    return t
+
+
+def meeting():
+    t = audience(2, "Guide")
+    t["action"] = {"type": "go_to", "ref": "00000044"}
+    t["model_obs"]["target"]["name"] = "Guide"
+    t["result"]["skill_turns"] = [0, 0]
+    return mine("source", [step(), t])[0]
+
+
+def delayed(entry, *, gap=16, dead=1, change_cell=False, ambiguous=False):
+    prior = audience(0, "Companion")
+    prior["before"]["cell_id"] = prior["after"]["cell_id"] = "01"
+    early = record("listen", 1)
+    early["before"] = early["after"] = scene(ft=35)
+    early["breadcrumb"] = {"id": entry["id"]}
+    late = audience(1 + gap, "Guide")
+    for t, state in ((early, 0), (late, dead)):
+        for ref in (["00000123", "00000124"] if ambiguous else ["00000123"]):
+            t["before"]["nearby"].append(dict(ref=ref, ft=35, dead=state, hostile=0))
+            t["model_obs"].setdefault("nearby", []).append(dict(ref=ref, name="Companion", dead=bool(state)))
+    if change_cell:
+        late["before"]["cell_id"] = "04"
+    return [prior, early, late]
+
+
+def test_learn_dialogue_timing_from_two_late_conversations_and_keep_advice_unchanged():
+    entry = meeting()
+    uid = entry["id"]
+    base = {"entries": [entry]}
+    votes = {uid: {"state": "inconclusive"}}
+    turns = delayed(entry)
+    first = store.dialogue_evidence(base, turns, votes)
+    timing = store.merge_timing({}, {"a": first})
+    assert expose(Trail({**base, "timing": timing}), deepcopy(turns[1]))
+    assert store.merge_timing(timing, {"a": first}) == timing
+    paired = store.merge_timing(timing, {"b": first})
+    assert paired == store.merge_timing({}, {"b": first, "a": first})
+    assert paired[uid]["after_death"] == "00000123"
+    timed = {**base, "timing": paired}
+    control = expose(Trail(base), deepcopy(turns[1]))
+    tr = Trail(timed)
+    assert not expose(tr, deepcopy(turns[1]))
+    for change in ({"dead": None}, {"ft": 24}, {"ref": "00000018"}):
+        unknown = deepcopy(turns[-1])
+        unknown["before"]["nearby"][1].update(change)
+        assert not expose(tr, unknown)
+    danger = deepcopy(turns[-1])
+    danger["before"]["nearby"].append(dict(ref="56", ft=36, hostile=1, dead=0, pos=[1, 0, 0]))
+    assert not expose(tr, danger)
+    hint = expose(tr, turns[-1])
+    assert for_driver(hint) == for_driver(control)
+    assert hint["turn"] == 17 and hint["id"] == uid
+    assert not expose(tr, turns[-1])
+    # A live conversation before the change disproves the learned prerequisite.
+    contrary = store.dialogue_evidence(timed, [delayed(entry, dead=0)[-1]], {})
+    assert not store.merge_timing(paired, {"c": contrary})
+
+
+@pytest.mark.parametrize("fault", ["tie", "unknown", "early", "cell", "no speaker", "no input", "wrong menu"])
+def test_uncertain_or_unrelated_scene_changes_do_not_gate_a_conversation(fault):
+    entry = meeting()
+    ts = delayed(entry, ambiguous=fault == "tie", dead=None if fault == "unknown" else 1,
+                 gap=4 if fault == "early" else 16, change_cell=fault == "cell")
+    if fault == "no speaker":
+        ts.pop(0)
+    if fault == "no input":
+        ts[-1]["after"]["delivered"] = {}
+    if fault == "wrong menu":
+        ts[-1]["after"]["menu_tiles"] = []
+    clues = store.dialogue_evidence({"entries": [entry]}, ts, {entry["id"]: {"state": "ignored"}})
+    assert not store.merge_timing({}, {"a": clues, "b": clues})
+
+
+def test_only_independent_successful_sessions_can_supply_timing(tmp_path, monkeypatch):
+    entry = meeting()
+    uid = entry["id"]
+    manifest = dict(
+        goal="new_game", goal_sha256="goal", senses=3,
+        build=dict(id=135, git_sha="abc"), shim=dict(shim_dll_sha256="shim"),
+    )
+    base = store.snapshot(dict(
+        schema=1, entries=[entry], history={}, scope=store.scope(manifest, "exe"), parent=None,
+    ))
+
+    def attempt(folder, require_pass):
+        turns = delayed(entry)
+        expiry = record("listen", 13)
+        expiry["before"] = expiry["after"] = scene(ft=35)
+        turns.insert(2, expiry)
+        turns[-1]["after"]["world_frame"] = ord(folder.name)
+        trail = Trail(base)
+        for t in turns:
+            t.pop("breadcrumb", None)
+            expose(trail, t)
+            t["breadcrumb_events"] = trail.observe(t, turns)
+        result = dict(run={"exe_sha256": "exe"}, verdict="failed" if folder.name == "f" else "passed")
+        return dict(manifest, options={"breadcrumbs": base}), result, turns
+
+    monkeypatch.setattr(store, "load_attempt", attempt)
+    folders = [tmp_path / k for k in "abf"]
+    for folder in folders:
+        folder.mkdir()
+    out = tmp_path / "timed.json"
+    batch = store.learn(folders, out, base)
+    assert store.load(out) == batch
+    assert batch["entries"] == base["entries"]
+    assert batch["timing"] == {uid: {"after_death": "00000123", "witnesses": {"a": [1, 17], "b": [1, 17]}}}
+    assert batch["history"]["a"]["votes"][uid] == "ignored"
+    assert "timing" not in base
+    altered = deepcopy(batch)
+    del altered["sha256"]
+    altered["timing"][uid]["witnesses"] = {"a": [1, 17], "f": [1, 17]}
+    out.write_text(json.dumps(store.snapshot(altered)))
+    with pytest.raises(ValueError, match="timing evidence"):
+        store.load(out)
+
+
+def test_disagreeing_actors_abstain_and_a_held_offer_survives_reload():
+    entry = meeting()
+    uid = entry["id"]
+    first = {uid: {"after_death": "00000123", "turns": [1, 17]}}
+    other = {uid: {"after_death": "00000124", "turns": [1, 17]}}
+    assert not store.merge_timing({}, {"a": first, "b": first, "c": other})
+    batch = {"entries": [entry], "timing": store.merge_timing({}, {"a": first, "b": first})}
+    tr = Trail(batch)
+    _, early, late = delayed(entry)
+    assert not expose(tr, early)
+    saved = tr.checkpoint(early["before"])
+    branch = Trail(batch)
+    branch.restore(saved)
+    assert not expose(branch, early)
+    late["before"]["nearby"][0]["dead"] = 1
+    assert not expose(branch, late)
+    late["before"]["nearby"][0]["dead"] = 0
+    assert expose(branch, late)

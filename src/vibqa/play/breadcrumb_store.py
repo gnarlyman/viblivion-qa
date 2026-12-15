@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from statistics import median
 
 from vibqa.play import journal
 from vibqa.play.breadcrumb_audit import load_attempt
-from vibqa.play.breadcrumbs import Row, Trail, digest, for_driver, mine, review_retreat
+from vibqa.play.breadcrumbs import (
+    WINDOW,
+    Row,
+    Trail,
+    dialogue_evidence,
+    digest,
+    for_driver,
+    mine,
+    review_retreat,
+)
 
 
 def scope(manifest: Row, exe_sha256: str) -> Row:
@@ -55,9 +65,53 @@ def load(path: Path) -> Row:
                 or e != _update(e, [])
             ):
                 raise ValueError("invalid breadcrumb entry")
+        _validate_timing(data)
         return data
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("malformed breadcrumb snapshot") from exc
+
+
+def merge_timing(previous: Row, observations: dict[str, dict[str, Row | None]]) -> Row:
+    """Keep at most two independent witnesses. Conflicting observations lift a restriction."""
+    merged = dict(previous)
+    blocked = set()
+    for session, findings in sorted(observations.items()):
+        for uid, cue in findings.items():
+            last = merged.get(uid, {})
+            if cue is None or (last and last["after_death"] != cue["after_death"]):
+                merged.pop(uid, None)
+                blocked.add(uid)
+                continue
+            witnesses = dict(last.get("witnesses", {}))
+            if uid not in blocked and len(witnesses) < 2:
+                witnesses.setdefault(session, cue["turns"])
+                merged[uid] = {"after_death": cue["after_death"], "witnesses": witnesses}
+    return merged
+
+
+def _validate_timing(data: Row) -> None:
+    by_id = {e["id"]: e["rule"] for e in data["entries"]}
+    for uid, timing in data.get("timing", {}).items():
+        rule = by_id[uid]
+        ref, witnesses = timing["after_death"], timing["witnesses"]
+        if (
+            rule["kind"] != "meet"
+            or not re.fullmatch("[0-9A-F]{8}", ref)
+            or ref in (rule["ref"], "00000000")
+            or not 1 <= len(witnesses) <= 2
+        ):
+            raise ValueError("invalid dialogue timing")
+        for session, pair in witnesses.items():
+            attempt = data["history"][session]
+            if (
+                attempt["verdict"] != "passed"
+                or attempt["votes"].get(uid) not in ("ignored", "inconclusive")
+                or not isinstance(pair, list)
+                or len(pair) != 2
+                or not all(type(n) is int and n >= 0 for n in pair)
+                or pair[1] - pair[0] <= WINDOW["meet"]
+            ):
+                raise ValueError("invalid dialogue timing evidence")
 
 
 def _replay(turns: list[Row], base: Row | None) -> dict[str, Row]:
@@ -133,6 +187,7 @@ def learn(
     context = data.get("scope")
     history = dict(data.get("history", {}))
     outcomes: dict[Path, dict] = {}
+    observations = {}
     entries = {e["id"]: e for e in data.get("entries", [])}
     for folder in sorted(folders):
         manifest, result, turns = load_attempt(folder, require_pass=base is None)
@@ -157,6 +212,7 @@ def learn(
             "votes": {k: v["state"] for k, v in votes.items()},
         }
         if result["verdict"] == "passed":
+            observations[folder.name] = dialogue_evidence(data, turns, votes)
             for e in mine(folder.name, turns):
                 entries.setdefault(e["id"], e)
     for alternative in _alternatives(entries, outcomes):
@@ -166,6 +222,7 @@ def learn(
     updated = {
         k: _update(e, [v[k]["state"] for v in outcomes.values() if k in v]) for k, e in entries.items()
     }
+    timing = merge_timing(data.get("timing", {}), observations)
     batch = snapshot(
         {
             "schema": 1,
@@ -173,6 +230,7 @@ def learn(
             "parent": data.get("sha256"),
             "history": history,
             "entries": list(updated.values()),
+            **({"timing": timing} if timing else {}),
         }
     )
     reviews = {}

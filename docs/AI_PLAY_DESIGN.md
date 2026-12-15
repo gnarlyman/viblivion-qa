@@ -54,6 +54,12 @@ Keep the advice separate from the evidence used to score it. Store the place, ob
 
 Start candidates with limited exposure. Promote repeatedly confirmed advice to **permanent** retention so routine cleanup preserves it. Remove low-confidence advice from retrieval and prune obsolete versions while retaining the original QA traces. Permanent entries still face validation and can be suspended, superseded or demoted by contradictory evidence. Calibrate promotion and retirement against repeated runs. The first experiment uses a smoothed score of `(1 + verified) / (2 + verified + failed)`. A candidate starts at 50%. Three or more independent confirmations and a score of at least 80% promote it. A score of 25% or lower retires it. These thresholds are provisional. The score estimates how often the expected effect followed a matching action. It says little about whether the driver needed help.
 
+### Learning when to offer dialogue advice
+
+A target can be alive and nearby for a long time before a conversation is possible. Use the turn that opens the dialogue to look for an observable change between the early offer and the effect. Keep the original scoring window. A late success can teach timing without turning an expired suggestion into a win.
+
+[The first timing rule](issues/H-218/README.md#learning-when-to-offer-a-conversation) looks for a previous speaker who was alive when the offer was made and dead before the conversation opened. Require the same unambiguous change in two independent, verified completions. Check the current actor states and normal safety conditions before making the offer. A missing observation defers the hint. The driver can always act independently. A verified conversation with the other actor still alive is counterevidence. This association can improve when advice arrives. It does not establish how a quest is scripted.
+
 ### Protecting regression evidence
 
 A trusted action that suddenly fails on a new build is a QA lead. Preserve the pre-action save, attempted inputs, observed difference, screenshot and build. Separate confidence by compatible game and harness versions. Suspend the recommendation in the affected context while the driver explores another way through. Replay the original action on a known-good build and compare with Retail when appropriate. A successful workaround must leave the original discrepancy visible.
