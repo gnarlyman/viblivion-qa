@@ -310,3 +310,57 @@ def test_new_game_cli_selects_senses_three(fresh_launch, monkeypatch: pytest.Mon
     monkeypatch.setattr(S, "PlaySession", create_session)
     assert cli._start(cfg, args) == 1  # ending at the title does not satisfy the goal
     assert args.senses == 3
+
+
+def test_first_playable_cell_supplies_arrival_once_after_character_creation():
+    session = S.PlaySession.__new__(S.PlaySession)
+    session._entered_world = session._arrival = False
+    session._derive_body({"mode": 2, "cell_id": "0x00012345"})
+    session._derive_body({"mode": 1, "cell_id": "0x00000000"})
+    assert not session._entered_world and not session._arrival
+    session._derive_body({"mode": 1, "cell_id": "0x00012345"})
+    assert session._entered_world and session._arrival
+    session._arrival = False
+    session._derive_body({"mode": 1, "cell_id": "0x00012345"})
+    assert not session._arrival
+
+
+def test_locked_door_hint_is_delivered_once_across_a_menu_and_rearms_after_leaving(
+    fresh_launch, tmp_path, monkeypatch
+):
+    original = FreshGame._extra_obs
+    scenes = iter(["locked", "menu", "locked", "clear", "locked"])
+
+    def scene(game):
+        sample = original(game)
+        if game.menu == 0:
+            state = next(scenes, "locked")
+            if state == "menu":
+                sample.update(mode=2, top_menu=1001, menu_tiles=[])
+            elif state == "locked":
+                sample.update(
+                    target={"ref": "0x000000A1", "base": "0x000000B1", "form_type": 24},
+                    hud=["Needs a key"],
+                )
+        return sample
+
+    monkeypatch.setattr(FreshGame, "_extra_obs", scene)
+    guide = tmp_path / "guide.txt"
+    guide.write_text("Start a game.\n\nThe locked arch in North Hall leads to the garden.")
+    select = {"type": "menu_select", "option": 0}
+    wait = {"type": "wait", "ms": 100}
+    driver = MockDriver(
+        "fixed_list",
+        fixed_list=_replies(
+            select, select, {"type": "name_character", "name": "Ab"}, select, wait, wait, wait, wait
+        ),
+    )
+    session = _session(fresh_launch, driver, walkthrough=str(guide))
+    session.world = SimpleNamespace(place=lambda _: "North Hall")
+    session.names["000000A1"] = "Arch"
+    result = session.run()
+    assert result["stop_reason"] == "done", result["detail"]
+    views = [t["model_obs"] for t in load_turns(session.dir) if t["actor"] == "model"]
+    assert [v["turn"] for v in views if (v.get("walkthrough") or {}).get("reason") == "locked"] == [4, 8]
+    assert views[5]["mode"] == "menu"
+    assert views[6]["locked_door"] == "000000A1" and "walkthrough" not in views[6]

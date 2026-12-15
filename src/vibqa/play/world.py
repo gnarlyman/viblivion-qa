@@ -111,6 +111,22 @@ class World:
         cell = parse_hex_id(cell_id)
         return fmt_id(self._cells[cell].world) if cell is not None and cell in self._cells else None
 
+    def exits(self, cell_id: str, pos: list[float], previous: str | None, limit: int) -> list[dict]:
+        """Linked departures from this interior or worldspace, keeping return doors available."""
+        cell = parse_hex_id(cell_id)
+        if cell not in self._cells:
+            return []
+        edges = self._edges.get(self._space(cell), ())
+        ranked = nsmallest(
+            limit, edges,
+            key=lambda pair: (
+                bool(previous and self.door_destination(fmt_id(pair[1].ref)) == previous),
+                self._distance(pos, pair[1]),
+                pair[1].ref,
+            ),
+        )
+        return [self._describe(door) for _, door in ranked]
+
     def door_destination(self, ref: str) -> str | None:
         door = self._by_ref.get(parse_hex_id(ref))
         if door and not door.link:

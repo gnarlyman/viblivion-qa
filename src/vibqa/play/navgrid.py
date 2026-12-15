@@ -231,11 +231,19 @@ class NavGrid:
             for n in self.near(start[0], start[1], START_RADIUS)
             if n[1] not in banned and (zt is None or abs(self.pts[n[1]][2] - sz) <= zt)
         ][:START_LINKS]
+        # On a switchback a step overhead can be closer in XY than the landing.
+        # Prefer the connected climb from a nearby level anchor. Keep the steeper
+        # links available for a sparse or disconnected grid.
+        level_anchor = zt is not None and any(
+            d <= START_FREE and abs(self.pts[i][2] - sz) <= 48 for d, i in links
+        )
         for k, (d, i) in enumerate(links):
             # Only the nearest node is a free step; a longer leg off the graph may cross a wall the graph
             # goes round, so it costs like the leg to the goal.
             if k and d > START_FREE:
                 d *= off_factor
+            if level_anchor and (rise := abs(self.pts[i][2] - sz)) > 48:
+                d += rise * off_factor
             if d < dist.get(i, math.inf):
                 dist[i] = d
                 prev[i] = -1

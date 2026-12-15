@@ -12,6 +12,8 @@
 
 **Scale perception by answering questions.** Give the agent live local targets and a compact picture of its own condition. It can search the master file for distant doors, paths, actors, containers and items, then check the actual reference after arrival. A placement can be disabled, empty or out of date. Show current inventory, equipment, spells, timed effects and map details on demand. Use screenshots when text or geometry is ambiguous. Preserve deliberate aim and swimming while returning the walking view to level for observers.
 
+**Learn across runs with [breadcrumbs](#breadcrumbs).** Save useful decisions together with the conditions in which they worked and the game evidence that followed. Let future drivers reuse that experience, improve it, and discard advice that stops helping.
+
 **Treat setbacks as QA evidence.** Keep the failed branch, its last observations, player inputs, screenshots and cost. Recover at a quiet, verified checkpoint with a bounded budget and a record of what failed. Use the same checkpoint for a controlled retest of any missing capability. Keep external probes separate from autonomous results. Report continuous play and resumed branches separately. Only comparison with Retail can establish a parity discrepancy.
 
 Use dialogue, journal entries and the actual person, creature or item to choose a target. Show whether each actor is alive or dead. Keep compass hints off by default and label any assisted run. Preserve the history of ordinary saves so that mutually exclusive paths can be explored separately.
@@ -29,6 +31,34 @@ Track the systems, routes and outcomes still untested. One hit shows a function 
 Report new interactions, verified function hits retained by sweeps, reusable scenarios and confirmed port defects separately. Track GPU time and model spend so we can reserve model calls for exploration and use scripts for repeat checks.
 
 [PoC status and next steps](AI_PLAY_POC_SPEC.md#17-status-and-next-steps-15-december-2026) separates the current plan from earlier experiments with prepared saves. The original proposal and review passes follow.
+
+## Breadcrumbs
+
+**Opt-in for New Game in the [first implementation](issues/H-214/README.md).** A breadcrumb is a small piece of advice learned from playing. It answers three questions. When does this apply? What worked here? What change should I check for? The walkthrough supplies general knowledge, a checkpoint restores game state, and a breadcrumb carries experience across independent runs. The driver can follow, adapt or ignore any suggestion.
+
+### Learning what worked
+
+After a verified milestone, quest or scenario, look back through the trace for the shortest useful decisions that led to it. Reuse common evidence such as a named conversation opening, an item changing hands, a worn flag changing, a door taking the player to another area or a quest reward appearing. Prefer steps that recur across successes or explain why a failed approach recovered. Omit unrelated movement, unnecessary searches and discarded attempts. A successful ending gives us a trace worth studying. It cannot validate every intervening decision.
+
+For example, in [the prison opening](issues/H-210/README.md) the order to stand aside, the nearby cell gate and the unopened audience identify the situation. A useful suggestion is “Back away from the gate toward the opposite wall. Give the guards room and listen.” Check that the guards enter and the Emperor starts a conversation. All four opening trials reported **blocked** when the wall stopped the retreat. The Emperor spoke on the very next decision each time. Exact movement distance varied from 242 to 328 units. Encoding one distance, a frame count or a successful movement status would lose the lesson.
+
+Keep the advice separate from the evidence used to score it. Store the place, objective, relevant live facts, target identity or role, prerequisites, short suggestion, expected change, reasonable observation window and source session, turns, build and checkpoint. Record the failed alternatives as evidence too. A driver may propose a candidate. The harness checks the outcome against the game. If no reliable check exists, hold it for more evidence or optional review by a stronger model or a person. Review can refine the suggestion or propose a better check. Approval alone cannot establish a game outcome.
+
+### Following and scoring a trail
+
+1. Find candidates by objective, area and target. Check prerequisites against the current observation, including the actual actor's life state, inventory, threats and whether the outcome already happened. Exclude incompatible situations. A missing cue leaves the driver free to use the map, walkthrough and ordinary controls.
+2. Offer at most one short, relevant suggestion at the decision point. Make additional context available on request. Resolve live targets again. Never replay old option numbers, coordinates or timings blindly. An interrupted trail can be rejoined at any matching situation.
+3. Record whether the suggestion was shown, whether the delivered inputs followed it, and whether the expected change happened within the observation window. Keep those three facts separate. Count one comparable outcome per independent attempt. Replaying one checkpoint repeatedly cannot manufacture independent confirmations. A Load screen ends the current attempt even when the last sampled health was positive. Record any recovery as a separate branch. Reject traces with in-place reloads and recompute affected scores from the last trusted snapshot, preserving the earlier reports for audit.
+4. Raise confidence for a verified success. Lower confidence when the driver followed the advice under matching conditions and demonstrably failed or stalled. An ignored suggestion, a missing observation, an interrupted scene or an unrelated death is inconclusive. Repeated mismatches are a reason to improve the conditions for showing it.
+5. When the driver solves the problem another way, retain the failed evidence. Narrow the old conditions, propose a revised version, or add an alternative for a different situation. Test the new version independently. Keep its evidence and confidence separate from its predecessor.
+
+Start candidates with limited exposure. Promote repeatedly confirmed advice to **permanent** retention so routine cleanup preserves it. Remove low-confidence advice from retrieval and prune obsolete versions while retaining the original QA traces. Permanent entries still face validation and can be suspended, superseded or demoted by contradictory evidence. Calibrate promotion and retirement against repeated runs. The first experiment uses a smoothed score of `(1 + verified) / (2 + verified + failed)`. A candidate starts at 50%. Three or more independent confirmations and a score of at least 80% promote it. A score of 25% or lower retires it. These thresholds are provisional. The score estimates how often the expected effect followed a matching action. It says little about whether the driver needed help.
+
+### Protecting regression evidence
+
+A trusted action that suddenly fails on a new build is a QA lead. Preserve the pre-action save, attempted inputs, observed difference, screenshot and build. Separate confidence by compatible game and harness versions. Suspend the recommendation in the affected context while the driver explores another way through. Replay the original action on a known-good build and compare with Retail when appropriate. A successful workaround must leave the original discrepancy visible.
+
+Keep a versioned snapshot of advice for each evaluation batch so concurrent sessions cannot teach one another mid-test. Exclude assisted probes from autonomous confirmations. In the AI Sessions view, distinguish learned advice from walkthrough text. Show the source, confidence, exact suggestion, decision, expected effect, observed evidence and reason for any confidence change. The [PoC experiment](AI_PLAY_POC_SPEC.md#breadcrumb-experiment) tests whether the advice helps.
 
 ## Original proposal
 

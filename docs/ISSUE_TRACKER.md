@@ -15,9 +15,9 @@
 | **Open Game Issues — Staged Only (`G-91`)** | **1** | `G-91` (omitted from `#92`, staged `wt_high_fps_physics`; zero vanilla runtime callers) |
 | **Open Game Issues — Upstream PRs (`#92`, `#99`, `#112`)** | **11** | `G-53` (`#112` draft), `G-35, G-54, G-68, G-86..G-89, G-93` (`#92` draft), `G-90, G-92` (`#99` draft) |
 | **Open / Investigating Game Issues (`G-*`, `I-06`)** | **37** | Remaining open/candidate `G-*` items (incl. `G-71`, `G-83`, user-reported `G-100`, `G-104`..`G-107`, `G-109`..`G-110`, `G-112`..`G-119`) + `I-06` |
-| **Open Harness / QA / Oracle Issues (`H-*`)** | **66** | Strictly in `viblivion-qa` |
+| **Open Harness / QA / Oracle Issues (`H-*`)** | **67** | Strictly in `viblivion-qa` |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **100** | Merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
-| **~~Resolved Harness / QA / Oracle Items~~** | **139** | Includes `H-197..H-209` New Game harness fixes and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
+| **~~Resolved Harness / QA / Oracle Items~~** | **148** | Includes `H-197..H-217` and `H-219` New Game harness fixes and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 
 ---
 
@@ -78,10 +78,11 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (66)
+## Open Harness / QA / Oracle Issues (67)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| **[H-218](issues/H-218/README.md)** | Harness / QA Runner | **OPEN on build 135 (`5a9f1a0`).** | Learned dialogue advice expires before the conversation becomes available | [Baurus in all three v3 Sanctum visits](issues/H-218/README.md) |
 | **[H-21](issues/H-21/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | `--weather-sync` Collisions, Post-Shift Frame Hook Miss & Unpaused State-Track Skew | `weather_sync.py`, `viblivion_runner.py` |
 | **[H-22](issues/H-22/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Same-Frame Shot vs Console (`0x29`) Phase Offset (`--shim`) | `s_wave2_magic_vampire_shrine.txt` |
 | **[H-23](issues/H-23/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Cross-EXE Sync Dependency (`s_wave3_persuasion_alchemy_crafting`, Load-Paused Barrier Clock & Segment Alignment Plan) | `viblivion_runner.py`, `state_diff.py` |
@@ -263,12 +264,21 @@
 
 ---
 
-## Resolved Harness / QA / Oracle Items (139)
+## Resolved Harness / QA / Oracle Items (148)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| ~~**[H-219](issues/H-219/README.md)**~~ | Harness / QA Runner | **Fixed locally on build 135 (`5a9f1a0`).** | Failed CLI launch counted as an extra reply during breadcrumb audit | [NG_v3_02 turn 223 and controls](issues/H-219/README.md) |
+| ~~**[H-217](issues/H-217/README.md)**~~ | Harness / QA Runner | **Fixed locally on build 135 (`5a9f1a0`).** | A direct Load screen bypassed checkpoint recovery and admitted a reloaded run to breadcrumb scoring | [NG_crumb_01 and NG_nav_full_01, corrected review](issues/H-217/README.md) |
+| ~~**[H-216](issues/H-216/README.md)**~~ | Harness / QA Runner | **Fixed locally on build 135 (`5a9f1a0`).** | Track local gate interactions and approach stairs from the correct floor | [NG_nav_gate_01–03 and continuous NG_nav_full_02](issues/H-216/README.md#checkpoint-results) |
+| ~~**[H-215](issues/H-215/README.md)**~~ | Harness / QA Runner | **Fixed locally in trace replay on build 135. Repeated speech and tiny shifts can mask stalls.** | Stalled scripted scene | [NG_crumb_02 and NG_crumb_03](issues/H-215/README.md) |
+| ~~**[H-214](issues/H-214/README.md)**~~ | Harness / QA Runner and WebUI | **Implemented locally on build 135. Learn and score optional advice from audited play.** | No memory across independent runs | [NG_full_03 and NG_crumb_01..03](issues/H-214/README.md) |
+| ~~**[H-213](issues/H-213/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Reveal clipped choices and recheck the row before clicking.** | Wrong birthsign | [NG_full_03](issues/H-213/wrong.png), [NG_scroll_03](issues/H-213/confirmed.png) |
+| ~~**[H-212](issues/H-212/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Find linked exits and flag oscillating routes.** | Local gate mistaken for exit | [NG_full_02 replay](issues/H-212/README.md#checks), [NG_full_03](issues/H-212/README.md#fresh-retest) |
+| ~~**[H-211](issues/H-211/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Match locks by area, remember visits and surface unequipped gear.** | Repeated key searches | [NG_full_02](issues/H-211/door.png), [NG_open_04](issues/H-211/guide.png) |
+| ~~**[H-210](issues/H-210/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. First arrival and dialogue retrieve relevant passages.** | Opening window loop | [Four fresh starts](issues/H-210/README.md#evidence), [controls](issues/H-210/check_opening.py) |
 | ~~**[H-209](issues/H-209/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Focus the name field and verify the text after typing.** | Name entry loop | [NG_full_01](issues/H-209/rejected.png), [NG_full_02](issues/H-209/verified.png) |
-| ~~**[H-208](issues/H-208/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Return notifications to the driver and require ten fresh samples. Judge controls passed.** | Quest notification interrupted exit verification | [NG_reference_05](issues/H-208/notice.png) |
+| ~~**[H-208](issues/H-208/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Return notifications to the driver and require ten fresh samples. Judge controls passed.** | Quest notification interrupted exit verification | [NG_reference_05](issues/H-208/notice.png), [NG_full_03 verified exit](issues/H-208/README.md#first-verified-continuous-exit) |
 | ~~**[H-207](issues/H-207/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Plan to the floor beneath elevated objects.** | Wall collisions after path lookup failed | [NG_reference_05](issues/H-207/wall.png), [NG_wall_probe01](issues/H-207/gate.png), [replay](issues/H-207/walk.json) |
 | ~~**[H-206](issues/H-206/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Route around a barred gate and match a lock to a carried key.** | The Sanctum to Sewers | [NG_reference_03](issues/H-206/barred.png), [NG_reference_05](issues/H-206/grate.png) |
 | ~~**[H-205](issues/H-205/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135. Route to a door's floor landing indoors.** | AI turned away from a nearby load door | [NG_reference_02](issues/H-205/detour.png), [NG_reference_03](issues/H-205/party.png) |

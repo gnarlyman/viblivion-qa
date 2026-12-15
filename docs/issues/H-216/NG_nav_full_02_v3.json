@@ -1,0 +1,312 @@
+{
+ "schema": 1,
+ "scope": {
+  "goal": "new_game",
+  "goal_sha256": "d29cd12e1e9207108254c1adb3c6d11d7139f6cc51673784615967a2680b327c",
+  "build": 135,
+  "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+  "exe_sha256": "ada913a81c7fa1997e42e988044013507de8558ffa58ed0c0c44853ed8f31a75",
+  "shim_sha256": "fd38a11d8f97b386042f5b22af3e616a2b3f06ad17e84c9588c4409dc0819f21",
+  "senses": 3
+ },
+ "parent": "a0cef1e3ffd3a9701a93f3c600e946f29325e5390c7080cf82e135dbbe3a726b",
+ "history": {
+  "NG_full_03": {
+   "trace": "c496b5cba95174f323ba71ad0db728bf368bbab55c7c17d1c55c76aa5f0ccd39",
+   "verdict": "passed",
+   "votes": {}
+  },
+  "NG_crumb_02": {
+   "trace": "9f11186ea8a6e55941f0ff5567f3790697ed9d0c766267c9c143a7357dc49bfb",
+   "verdict": "failed",
+   "votes": {
+    "b9c2e1d4e326cc59": "failed",
+    "7770cecebd8a0b71": "verified",
+    "4d931cb10663aef8": "verified",
+    "6d1eb8a83423547a": "verified",
+    "6e8950a490e9325f": "verified",
+    "0258329348caaaac": "verified",
+    "7259b3f703824ac7": "ignored",
+    "6ee4d9ff7339b8f6": "inconclusive"
+   }
+  },
+  "NG_crumb_03": {
+   "trace": "0c0e70ee958e7e095ab3820b4d222e264242838c3ed435ec864dfe9c57fe6430",
+   "verdict": "unverified",
+   "votes": {
+    "b9c2e1d4e326cc59": "failed",
+    "7770cecebd8a0b71": "verified",
+    "4d931cb10663aef8": "verified",
+    "6d1eb8a83423547a": "verified",
+    "6e8950a490e9325f": "verified",
+    "0258329348caaaac": "verified",
+    "7259b3f703824ac7": "ignored",
+    "6ee4d9ff7339b8f6": "inconclusive",
+    "22147e3e3cc81a87": "verified",
+    "3e0188ffdbb5d170": "inconclusive"
+   }
+  },
+  "NG_nav_full_02": {
+   "trace": "bdafea0d1ea72f52e289e1dca5775ef4a939b39a1cd3b54ea4445ecfea34f864",
+   "verdict": "passed",
+   "votes": {
+    "7770cecebd8a0b71": "verified",
+    "4d931cb10663aef8": "verified",
+    "6d1eb8a83423547a": "verified",
+    "6e8950a490e9325f": "verified",
+    "0258329348caaaac": "verified",
+    "7259b3f703824ac7": "verified",
+    "6ee4d9ff7339b8f6": "verified",
+    "22147e3e3cc81a87": "verified",
+    "3e0188ffdbb5d170": "verified"
+   }
+  }
+ },
+ "entries": [
+  {
+   "id": "b9c2e1d4e326cc59",
+   "rule": {
+    "cell": "0001FBB9",
+    "ref": "0001FC44",
+    "name": "Gate",
+    "kind": "retreat",
+    "speaker": "Emperor Uriel Septim",
+    "phrases": [
+     "by the window now",
+     "over by the window"
+    ]
+   },
+   "confidence": 0.25,
+   "status": "retired",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 10,
+    "evidence_turn": 11,
+    "frame": "frames/t0056.png"
+   },
+   "wins": 0,
+   "losses": 2
+  },
+  {
+   "id": "7770cecebd8a0b71",
+   "rule": {
+    "cell": "0001FBB9",
+    "ref": "00032A17",
+    "name": "Baurus",
+    "kind": "escort",
+    "after_dialogue": "Emperor Uriel Septim"
+   },
+   "confidence": 0.8,
+   "status": "permanent",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 17,
+    "evidence_turn": 17,
+    "frame": "frames/t0129.png"
+   },
+   "wins": 3,
+   "losses": 0
+  },
+  {
+   "id": "4d931cb10663aef8",
+   "rule": {
+    "cell": "0001FBB9",
+    "ref": "0015985A",
+    "name": "Goblin Shaman",
+    "kind": "key",
+    "item": "00159826",
+    "item_name": "Iron Key",
+    "after_dialogue": "Emperor Uriel Septim"
+   },
+   "confidence": 0.8,
+   "status": "permanent",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 49,
+    "evidence_turn": 50,
+    "frame": "frames/t0393.png"
+   },
+   "wins": 3,
+   "losses": 0
+  },
+  {
+   "id": "6d1eb8a83423547a",
+   "rule": {
+    "cell": "0001FBB9",
+    "ref": "000248B2",
+    "name": "Door to Imperial Substructure",
+    "kind": "exit",
+    "dest": "00022FF6",
+    "destination": "Imperial Substructure",
+    "after_dialogue": "Emperor Uriel Septim",
+    "key": "00159826"
+   },
+   "confidence": 0.8,
+   "status": "permanent",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 56,
+    "evidence_turn": 56,
+    "frame": "frames/t0400.png"
+   },
+   "wins": 3,
+   "losses": 0
+  },
+  {
+   "id": "6e8950a490e9325f",
+   "rule": {
+    "cell": "00022FF6",
+    "ref": "000381B8",
+    "name": "Wood Door to Natural Caverns",
+    "kind": "exit",
+    "dest": "000380BD",
+    "destination": "Natural Caverns",
+    "after_dialogue": null,
+    "key": null
+   },
+   "confidence": 0.8,
+   "status": "permanent",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 86,
+    "evidence_turn": 86,
+    "frame": "frames/t0866.png"
+   },
+   "wins": 3,
+   "losses": 0
+  },
+  {
+   "id": "0258329348caaaac",
+   "rule": {
+    "cell": "000380BD",
+    "ref": "0003816C",
+    "name": "Door to Imperial Subterrane",
+    "kind": "exit",
+    "dest": "00022288",
+    "destination": "Imperial Subterrane",
+    "after_dialogue": null,
+    "key": null
+   },
+   "confidence": 0.8,
+   "status": "permanent",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 104,
+    "evidence_turn": 104,
+    "frame": "frames/t1274.png"
+   },
+   "wins": 3,
+   "losses": 0
+  },
+  {
+   "id": "7259b3f703824ac7",
+   "rule": {
+    "cell": "00022288",
+    "ref": "00032A18",
+    "name": "Emperor Uriel Septim",
+    "kind": "meet",
+    "speaker": "Emperor Uriel Septim"
+   },
+   "confidence": 0.6667,
+   "status": "candidate",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 112,
+    "evidence_turn": 112,
+    "frame": "frames/t1500.png"
+   },
+   "wins": 1,
+   "losses": 0
+  },
+  {
+   "id": "6ee4d9ff7339b8f6",
+   "rule": {
+    "cell": "00022288",
+    "ref": "000226A2",
+    "name": "Door to The Sanctum",
+    "kind": "exit",
+    "dest": "00022282",
+    "destination": "The Sanctum",
+    "after_dialogue": "Baurus",
+    "key": null
+   },
+   "confidence": 0.6667,
+   "status": "candidate",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 153,
+    "evidence_turn": 153,
+    "frame": "frames/t1837.png"
+   },
+   "wins": 1,
+   "losses": 0
+  },
+  {
+   "id": "22147e3e3cc81a87",
+   "rule": {
+    "cell": "00022282",
+    "ref": "000270E2",
+    "name": "Exit to Sewers",
+    "kind": "exit",
+    "dest": "000272F2",
+    "destination": "Sewers",
+    "after_dialogue": "Baurus",
+    "key": null
+   },
+   "confidence": 0.75,
+   "status": "candidate",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 188,
+    "evidence_turn": 188,
+    "frame": "frames/t2136.png"
+   },
+   "wins": 2,
+   "losses": 0
+  },
+  {
+   "id": "3e0188ffdbb5d170",
+   "rule": {
+    "cell": "000272F2",
+    "ref": "0004BED7",
+    "name": "Gate to City Isle",
+    "kind": "exit",
+    "dest": "00005E3D",
+    "destination": "00005E3D",
+    "after_dialogue": null,
+    "key": null
+   },
+   "confidence": 0.6667,
+   "status": "candidate",
+   "source": {
+    "session_id": "NG_full_03",
+    "turn": 212,
+    "evidence_turn": 212,
+    "frame": "frames/t2459.png"
+   },
+   "wins": 1,
+   "losses": 0
+  },
+  {
+   "id": "16bad7874f12779b",
+   "rule": {
+    "cell": "00022282",
+    "ref": "00032A17",
+    "name": "Baurus",
+    "kind": "meet",
+    "speaker": "Baurus"
+   },
+   "confidence": 0.5,
+   "status": "candidate",
+   "source": {
+    "session_id": "NG_nav_full_02",
+    "turn": 226,
+    "evidence_turn": 226,
+    "frame": "frames/t2634.png"
+   },
+   "wins": 0,
+   "losses": 0
+  }
+ ],
+ "sha256": "27044bae7e748a565732b709882390352fa3216682020d2c219b66af7b3535e2"
+}

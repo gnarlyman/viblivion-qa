@@ -21,6 +21,41 @@ _KINDS = {
 }
 
 
+def unarmed_choices(source: dict[str, Any], name_of: Any) -> list[str] | None:
+    """A short reminder only when the entire worn state is known, even if the HUD is hidden."""
+    if source.get("items_complete") is not True or "items" not in source:
+        return None
+    choices = []
+    for row in source.get("items", []):
+        if P.FORM_TYPES.get(row.get("ft")) != "WEAP" or row.get("count", 0) <= 0:
+            continue
+        if row.get("equipped") is not False:
+            return None
+        if len(choices) < 3 and (fid := P.fmt_id(P.parse_hex_id(row.get("id")))):
+            choices.append(name_of(None, fid) or fid)
+    return choices
+
+
+def annotate_unarmed(view: dict[str, Any], source: dict[str, Any], name_of: Any) -> None:
+    """Distinguish what is still on the container side from gear already in the backpack."""
+    menu = view.get("menu") or {}
+    loot = menu.get("kind") == "container" and menu.get("showing") == "container"
+    if view["mode"] != "game" and menu.get("kind") != "inventory" and not loot:
+        return
+    choices = unarmed_choices(source, name_of)
+    if choices is None:
+        return
+    if choices:
+        view["unarmed_carrying"] = choices
+    elif loot:
+        options = [
+            row["i"] for row in menu.get("options", [])
+            if row.get("category") == "Weapons" and (row.get("stats") or {}).get("condition") != 0
+        ]
+        if options:
+            view["unarmed_loot_options"] = options[:3]
+
+
 def _rows(session: Any, source: dict[str, Any], spells: bool):
     for item in source.get("spells" if spells else "items", []):
         fid = P.fmt_id(P.parse_hex_id(item.get("id")))

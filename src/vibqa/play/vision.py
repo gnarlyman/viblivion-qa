@@ -131,7 +131,15 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
     if term == "enemies":
         term = "enemy"
     hits: list[dict[str, Any]] = []
-    if term in ("path", "paths"):
+    if world and term in ("exit", "exits", "exit door", "exit doors"):
+        history = getattr(session, "area_history", [])
+        previous = history[-2] if len(history) > 1 else None
+        live_doors = {hit["ref"]: hit for hit in _live(session, "door")}
+        hits = [
+            live_doors.get(door["ref"], door)
+            for door in world.exits(cell, pos, previous, _LIMIT)
+        ]
+    elif term in ("path", "paths"):
         grid = skills.nav_for(session, obs)
         if grid:
             # Prefer junctions and endpoints beyond the immediate arrival radius.
@@ -235,7 +243,7 @@ def approach(session: Any, hit: dict[str, Any]) -> dict[str, Any]:
     ref = leg.get("ref")
     if ref and (not hit["static"] or leg["type"] == "DOOR"):
         if any(r["ref"] == ref for r in P.nearby_raw(session.cur)):
-            return skills.go_to(session, ref, open_gates=False)
+            return skills.go_to(session, ref, open_gates=bool(getattr(session, "navigation", None)))
     door = ref if leg["type"] == "DOOR" else None
     point = leg.get("approach") or leg["pos"]
     return skills.travel(session, point[:3], door=door)

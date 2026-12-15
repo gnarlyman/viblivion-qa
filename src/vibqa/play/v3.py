@@ -62,7 +62,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "heal": {"type": True},
     "consult": {"type": True, "topic": True, "query": False, "page": False},
     "retreat": {"type": True, "ref": True},
-    "inspect": {"type": True},
+    "inspect": {"type": True, "yaw_deg": False, "pitch_deg": False},
     "survey": {"type": True, "query": True},
     "travel": {"type": True, "option": True},
     "drop": {"type": True, "option": True},
@@ -95,7 +95,7 @@ MENU_NAMES = {
     1029: "birthsign",
     1030: "class",
     1031: "attributes",
-    1032: "skills",
+    1032: "birthsign",
     1033: "specialization",
     1034: "persuasion",
     1036: CHARACTER_CREATION_MENU,
@@ -160,6 +160,11 @@ def validate_reply_v3(
             out["marker"] = _index(action["marker"], n_markers, "marker", "compass")
     elif typ in ("attack", "retreat"):
         out["ref"] = _ref(action["ref"], nearby_refs)
+    elif typ == "inspect" and ("yaw_deg" in action or "pitch_deg" in action):
+        if menu_kind:
+            raise P.ActionError("turning to inspect requires game mode")
+        out["yaw_deg"] = P._num(action, "yaw_deg", -180, 180) if "yaw_deg" in action else 0.0
+        out["pitch_deg"] = P._num(action, "pitch_deg", -60, 60) if "pitch_deg" in action else 0.0
     elif typ == "consult":
         if action["topic"] not in TOPICS:
             raise P.ActionError(f"consult needs a topic from {TOPICS}")
@@ -418,6 +423,13 @@ def menu_of(
         cx, cy = (x + w / 2.0) * sx, (y + h / 2.0) * sy
         return 0 <= cx < width and 0 <= cy < height
 
+    # Some list rows are still marked visible outside their pane, even within the screen.
+    # Retain their identity for selection, but require scrolling before we can click them.
+    bars = {
+        t["n"]: t for t in tiles
+        if clean and not gear and str(t.get("n", "")).endswith("_list_scroll_bar")
+        and t.get("v") and t.get("tg") and on_screen(t)
+    }
     gear_headers = []
     gear_stat_names: dict[str, str] = {}
     used_text: set[int] = set()
@@ -476,7 +488,12 @@ def menu_of(
                 continue
         if clean and top == 1036 and t.get("n") == "race_name":
             lab = lab.strip(" |\x7f") or "Name (ready to type)"
-        if not lab or not on_screen(t):
+        pane = by_i.get(int(t.get("p", -1)), {})
+        pane_name = str(pane.get("n", ""))
+        bar = None
+        if bars and pane_name.endswith("_list_pane") and int(t.get("li", -1)) >= 0:
+            bar = bars.get(pane_name.removesuffix("_pane") + "_scroll_bar")
+        if not lab or (not on_screen(t) and not bar):
             continue
         x, y, w, h = (float(t.get(k, 0.0)) for k in ("x", "y", "w", "h"))
         # The name field is centered text. Its x is the anchor, unlike button rectangles.
@@ -495,6 +512,28 @@ def menu_of(
             "_px": [round((x + w / 2.0) * sx, 1), round((y + h / 2.0) * sy, 1)],
             "_tile": int(t["i"]),
         }
+        if bar:
+            first = float(pane.get("y", 0))
+            # The track is inset at both ends of the pane by the same amount.
+            last = bar["y"] + bar["h"] + (bar["y"] - first)
+            if not first <= y + h / 2 < last:
+                marker = next(
+                    (
+                        c for c in kids.get(bar["i"], [])
+                        if c.get("n") == "vertical_scroll_marker" and c.get("v")
+                    ),
+                    None,
+                )
+                if not marker or marker["h"] >= bar["h"]:
+                    continue
+                half = marker["h"] / 2
+                end = bar["y"] + (bar["h"] - half if y + h / 2 >= last else half)
+                opt["_scroll_px"] = [
+                    (marker["x"] + marker["w"] / 2) * sx, (marker["y"] + half) * sy, end * sy
+                ]
+            elif not on_screen(t):
+                continue
+            opt["_list_row"] = (pane_name, int(t["li"]))
         if gear and gear_children:
             stats = {}
             for child in gear_children:

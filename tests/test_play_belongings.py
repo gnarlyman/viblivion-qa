@@ -72,3 +72,42 @@ def test_active_effects_have_their_own_lifetime_and_provenance():
     result = belongings.query(s, q)
     assert result["matches"] == 1 and result["rows"][0]["remaining_s"] == 25.45 and result["complete"]
     assert belongings.query(s, dict(topic="effects", query="unknown"))["matches"] == 0
+
+
+def test_unarmed_reminder_requires_positive_counts_and_complete_unequipped_state():
+    def carried(rows, complete=True):
+        return belongings.unarmed_choices(
+            {"items": rows, "items_complete": complete}, lambda _, fid: "Test " + fid
+        )
+
+    item = dict(ft=33, count=1, id="00001234", equipped=False)
+    assert carried([item]) == ["Test 00001234"]
+    assert not carried([item], complete=False)
+    assert not carried([{**item, "count": 0}, {**item, "ft": 22}])
+    for worn in (None, True):
+        assert not carried([item] * 3 + [{**item, "equipped": worn}])
+
+
+def test_unarmed_loot_only_highlights_available_container_items_until_transferred():
+    menu = {
+        "kind": "container", "showing": "container",
+        "options": [
+            {"i": 0, "category": "Weapons", "stats": {"condition": 100}},
+            {"i": 1, "category": "Misc"},
+            {"i": 2, "category": "Weapons", "stats": {"condition": 0}},
+        ],
+    }
+
+    def sample(items, showing="container", complete=True):
+        view = {"mode": "menu", "menu": {**menu, "showing": showing}}
+        source = {"items": items, "items_complete": complete}
+        belongings.annotate_unarmed(view, source, lambda _, fid: fid)
+        return {key: value for key, value in view.items() if key.startswith("unarmed")}
+
+    assert sample([]) == {"unarmed_loot_options": [0]}
+    assert not sample([], complete=False)
+    assert not sample([], showing="inventory")
+    assert not sample([], showing=None)
+    transfer = dict(ft=33, count=1, id="00001234", equipped=False)
+    assert sample([transfer]) == {"unarmed_carrying": ["00001234"]}
+    assert not sample([{**transfer, "equipped": True}])

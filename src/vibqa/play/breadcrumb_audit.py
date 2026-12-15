@@ -1,0 +1,421 @@
+"""Read autonomous New Game evidence from completed session artifacts."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import datetime
+from pathlib import Path, PureWindowsPath
+from typing import Any
+
+from vibqa.play import protocol, store, v3
+from vibqa.play.judge import judge_for
+
+_GOAL = Path(__file__).parent / "goals" / "new_game.json"
+_ORIGIN = {"ok": True, "origin": "new_game", "menu": "title", "saves": 0}
+_PRISON_CELL = 0x0001FBB9
+_NATURAL_STOPS = {"exited", "done", "max_turns", "max_active_ms", "dead", "load_menu", "stalled", "give_up"}
+_HASH = re.compile(r"[0-9a-f]{64}")
+_INPUT_LINE = re.compile(
+    r"\d+ (?:key_(?:down|up) 0x[0-9a-f]{2}|mouse_move -?\d+ -?\d+|mouse_button [012] (?:down|up))",
+    re.IGNORECASE,
+)
+_FORBIDDEN_KEYS = {"0x29", "0x43"}  # grave (console), F9 (quickload)
+
+
+def _object(value: Any) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError("expected a JSON object")
+    return value
+
+
+def _read(path: Path) -> dict:
+    return _object(json.loads(path.read_bytes()))
+
+
+def _rows(path: Path) -> list[dict]:
+    # A finished attempt must have complete journals. The live reader tolerates torn and bad lines.
+    with path.open("rb") as stream:
+        rows = []
+        for line in stream:
+            if not line.endswith(b"\n"):
+                raise ValueError(f"incomplete {path.name} record")
+            rows.append(_object(json.loads(line)))
+    if not rows:
+        raise ValueError(f"empty {path.name}")
+    return rows
+
+
+def _start(folder: Path, manifest: dict, result: dict, goal_bytes: bytes) -> dict:
+    goal = _object(json.loads(goal_bytes))
+    options = _object(manifest["options"])
+    run = _object(result["run"])
+    build = _object(manifest["build"])
+    if (
+        not store.SESSION_ID_RE.fullmatch(folder.name)
+        or manifest["session_id"] != folder.name
+        or result["session_id"] != folder.name
+        or manifest["goal"] != "new_game"
+        or options["goal"] != "new_game"
+        or manifest["goal_text"] != goal["goal_text"]
+        or manifest["goal_sha256"] != hashlib.sha256(goal_bytes).hexdigest()
+        or manifest["driver"] != "claude-cli"
+        or result["driver"] != manifest["driver"]
+        or not isinstance(manifest["model"], str)
+        or not manifest["model"].strip()
+        or result["model"] != manifest["model"]
+        or manifest["prompt_file"] != "driver_clean.txt"
+        or not _HASH.fullmatch(manifest["prompt_sha256"])
+        or manifest["senses"] != 3
+        or options["senses"] != 3
+        or type(build["id"]) is not int
+        or build["id"] < 1
+        or not re.fullmatch(r"[0-9a-f]{40}", build["git_sha"])
+        or PureWindowsPath(build["exe_path"]).name.casefold() != "oblivion64.exe"
+        or not _HASH.fullmatch(run["exe_sha256"])
+        or run["symbols"]["exe_sha256"] != run["exe_sha256"]
+        or not _HASH.fullmatch(manifest["shim"]["shim_dll_sha256"])
+    ):
+        raise ValueError("attempt identity or clean New Game goal does not match")
+    if (
+        manifest["seed_save_sha256"] is not None
+        or manifest["from_node"] is not None
+        or manifest["lineage"] is not None
+        or manifest.get("origin_assisted", False) is not False
+        or result["from_node"] is not None
+        or options["start_seed"] is not None
+        or options["from_node"] != ""
+        or options.get("recovery") is not None
+        or options.get("hold_delays_s") != []
+        or result["preroll"] != []
+        or run.get("preroll", []) != []
+        or (folder / "control.jsonl").exists()
+    ):
+        raise ValueError("attempt was seeded, resumed, assisted or operator-controlled")
+    if result["first_obs_check"] != _ORIGIN or run["first_obs_check"] != _ORIGIN:
+        raise ValueError("first observation did not establish fresh title and empty saves")
+    launches = run["launches"]
+    if len(launches) != 1 or launches[0]["attempt"] != 0:
+        raise ValueError("expected one fresh game launch")
+    launch = launches[0]
+    env = _object(launch["env"])
+    ini = {(section.casefold(), key.casefold()): value for section, key, value in launch["ini_overrides"]}
+    if (
+        env.get("VIBQA_ANCHOR_MODE") != "boot"
+        or env.get("VIBQA_TURN_NEW_GAME") != "1"
+        or env.get("VIBQA_SHIM_ENABLED") != "1"
+        or PureWindowsPath(env["VIBQA_TURN_DIR"]).parts[-2:] != (folder.name, "mailbox")
+        or ini.get(("general", "sharnessloadsave")) != ""
+        or ini.get(("general", "ballowconsole")) != "0"
+        or ini.get(("general", "bharnessgodmode")) != "0"
+    ):
+        raise ValueError("launch settings do not establish a clean boot")
+    created, launched, finished = (
+        datetime.fromisoformat(value)
+        for value in (manifest["created_at"], launch["at"], result["finished_at"])
+    )
+    if created.tzinfo is None or not created <= launched <= finished:
+        raise ValueError("attempt timestamps do not agree")
+    final = _object(result["game"]["final"])
+    if (
+        result["stop_reason"] not in _NATURAL_STOPS
+        or final["clean_exit"] is not True
+        or final["killed"] is not False
+        or final["exit_code"] != 0
+        or result["oblivion_processes_after"] != []
+    ):
+        raise ValueError("attempt did not finish cleanly on its own")
+    return goal
+
+
+def _observation(mailbox: Path, sample: dict, seq: int) -> None:
+    raw = _read(mailbox / f"obs_{seq:06d}.json")
+    # Only the body annotation is derived before recording a raw shim sample.
+    if "underwater_flag" in (sample.get("body") or {}):
+        body = dict(sample["body"])
+        body["underwater"] = body.pop("underwater_flag")
+        body.pop("breath_max")
+        sample = {**sample, "body": body}
+    if sample != raw or type(raw["seq"]) is not int or raw["seq"] != seq:
+        raise ValueError(f"shim observation mismatch at sequence {seq}")
+
+
+def _trace(folder: Path, result: dict, turns: list[dict]) -> tuple[list[dict], int]:
+    seq = 0
+    models = []
+    harness = 0
+    entered_game = False
+    mailbox = folder / "mailbox"
+    current = _object(turns[0]["before"])
+    _observation(mailbox, current, 0)
+    menu = v3.menu_of(current)
+    if current["stop_reason"] != "start" or not menu or menu["kind"] != "title":
+        raise ValueError("trace did not start at the title screen")
+
+    for i, turn in enumerate(turns):
+        action = _object(turn["action"])
+        outcome = _object(turn["result"])
+        actor, phase, physical = turn["actor"], turn["phase"], turn["seq"]
+        if type(turn["turn"]) is not int or turn["turn"] != i or turn["attempt"] != 0:
+            raise ValueError(f"non-contiguous turn journal at record {i}")
+        if action["type"] == "raw" or "marker" in action:
+            raise ValueError(f"forbidden raw or marker input on turn {i}")
+        if actor == "model" and phase == "play":
+            if type(turn["model_turn"]) is not int or turn["model_turn"] != len(models):
+                raise ValueError(f"non-contiguous model decisions on turn {i}")
+            models.append(turn)
+        elif actor == "harness" and (
+            (phase == "confirm" and action["type"] == "wait")
+            or (
+                phase == "checkpoint"
+                and (action["type"] == "wait" or action == {"type": "press", "key": "quicksave"})
+            )
+        ):
+            harness += 1
+        elif actor != "skill" or action["type"] != "skill_step":
+            raise ValueError(f"unrecognized actor or phase on turn {i}")
+        if actor != "model" and (physical is None or turn.get("decision") is not None):
+            raise ValueError(f"invalid non-model input on turn {i}")
+
+        before = _object(turn["before"])
+        after = turn["after"]
+        if physical is None:
+            if action["type"] in ("done", "give_up"):
+                if i != len(turns) - 1 or action["type"] != result["stop_reason"] or after is not None:
+                    raise ValueError(f"invalid terminal action on turn {i}")
+                start = current
+            else:
+                span = outcome["skill_turns"]
+                if span and (
+                    len(span) != 2
+                    or not 0 <= span[0] <= span[1] == i - 1
+                    or any(t["actor"] != "skill" or t["phase"] != action["type"] for t in turns[span[0] : i])
+                ):
+                    raise ValueError(f"invalid skill span on turn {i}")
+                start = turns[span[0]]["before"] if span else current
+                if after != current:
+                    raise ValueError(f"skill observation mismatch on turn {i}")
+            if before != start or turn.get("compiled") is not None:
+                raise ValueError(f"invalid summary record on turn {i}")
+            continue
+
+        if protocol.at_load_menu(before):
+            raise ValueError(f"input from load menu at sequence {seq}")
+        compiled = turn["compiled"]
+        inputs = compiled.splitlines()
+        after = _object(after)
+        if (
+            type(physical) is not int
+            or physical != seq
+            or before != current
+            or _object(after.get("delivered")) != outcome["delivered"]
+            or after["frame"] <= before["frame"]
+            or any(outcome[key] != after[key] for key in ("stop_reason", "frames_run", "settle_frames"))
+            or not compiled.startswith(f"turn {seq}\n")
+            or inputs[-1] != "end"
+            or not re.fullmatch(r"frames [1-9]\d*", inputs[1])
+            or inputs[2] not in ("stop_on_target 0", "stop_on_target 1")
+            or any(
+                not _INPUT_LINE.fullmatch(line) or line.split()[-1].lower() in _FORBIDDEN_KEYS
+                for line in inputs[3:-1]
+            )
+            or compiled != (mailbox / f"act_{seq:06d}.txt").read_text(encoding="ascii")
+        ):
+            raise ValueError(f"physical input or observation mismatch at sequence {seq}")
+        seq += 1
+        _observation(mailbox, after, seq)
+        if not entered_game and after.get("mode") == 1 and after.get("cell_id"):
+            if protocol.parse_hex_id(after["cell_id"]) != _PRISON_CELL:
+                raise ValueError("first gameplay sample is outside the starting prison")
+            entered_game = True
+        current = after
+
+    if (
+        not models
+        or not seq
+        or (result["verdict"] == "passed" and not entered_game)
+        or (result["records"], result["model_turns"], result["harness_turns"])
+        != (len(turns), len(models), harness)
+    ):
+        raise ValueError("turn counts do not match the completed attempt")
+    if (mailbox / f"act_{seq:06d}.txt").exists() or (mailbox / f"obs_{seq + 1:06d}.json").exists():
+        raise ValueError("extra shim inputs follow the terminal trace")
+    return models, seq
+
+
+def _validated_reply(call: dict, obs: dict, seen: set, i: int) -> dict:
+    payload = _object(json.loads(call["raw"]))
+    call_id = payload["session_id"]
+    if (
+        not isinstance(call_id, str)
+        or not call_id
+        or call_id in seen
+        or payload.get("type") != "result"
+        or payload.get("is_error") is not False
+        or _object(call["usage"]) != payload["usage"]
+        or type(call["usage"].get("output_tokens")) is not int
+        or call["usage"]["output_tokens"] < 1
+    ):
+        raise ValueError(f"model response provenance mismatch on decision {i}")
+    seen.add(call_id)
+    raw = payload["structured_output"]
+    menu = obs.get("menu") or {}
+    nearby = list(obs.get("nearby") or [])
+    nearby.extend(x for x in obs.get("survey") or [] if x.get("static") is False)
+    return protocol.validate_reply(
+        json.loads(raw) if isinstance(raw, str) else raw,
+        senses=3,
+        clean=True,
+        nearby_refs={str(x["ref"]) for x in nearby if x.get("ref")},
+        menu_kind=menu.get("kind"),
+        n_options=len(menu.get("options") or []),
+        n_markers=0,
+        n_results=len(obs.get("survey") or []),
+    )
+
+
+def _model_calls(rows: list[dict]) -> list[dict]:
+    """A failed process launch has no reply. Require an immediate retry of that same request."""
+    fields = {"turn", "call", "transport_attempt", "at", "source", "error", "latency_s", "valid", "transport"}
+    calls = []
+    attempt = 0
+    for i, row in enumerate(rows):
+        if "transport" not in row:
+            calls.append(row)
+            attempt = 0
+            continue
+        if (
+            row.keys() != fields
+            or row["transport"] is not True
+            or row["source"] != "model"
+            or row["valid"] is not False
+            or not str(row["error"]).startswith("launch_failed: ")
+            or type(row["transport_attempt"]) is not int
+            or row["transport_attempt"] != attempt
+            or attempt >= protocol.TRANSPORT_RETRIES
+            or i + 1 == len(rows)
+            or any(type(row[k]) is not int or row[k] != rows[i + 1][k] for k in ("turn", "call"))
+        ):
+            raise ValueError("unverified driver transport retry")
+        attempt += 1
+    return calls
+
+
+def _decisions(folder: Path, manifest: dict, result: dict, models: list[dict]) -> None:
+    calls = _model_calls(_rows(folder / "driver_io.jsonl"))
+    events = _rows(folder / "events.jsonl")
+    if len(events) != len(models) or result["model_calls"] != len(calls):
+        raise ValueError("missing or repeated model calls")
+    seen = set()
+    cursor = 0
+    for i, (turn, event) in enumerate(zip(models, events, strict=True)):
+        decision = _object(turn["decision"])
+        if (
+            decision["source"] != "model"
+            or decision.get("fallback")
+            or len(decision["calls"]) not in (1, 2)
+            or event["actor"] != "model"
+            or event["model_turn"] != i
+            or event["action"] != turn["action"]
+            or event["why"] != decision["why"]
+            or event.get("note", "") != decision["note"]
+            or event["model_obs"] != (turn.get("model_obs_after") or turn["model_obs"])
+            or event.get("breadcrumb") != turn.get("breadcrumb")
+            or event.get("breadcrumb_events") != turn.get("breadcrumb_events")
+        ):
+            raise ValueError(f"invalid, assisted or inconsistent model decision {i}")
+        obs = _object(turn["model_obs"])
+        if obs.get("compass") or obs.get("markers"):
+            raise ValueError(f"marker advice was present on decision {i}")
+        prompt = calls[cursor]["prompt"].splitlines()
+        if (
+            len(prompt) != 4
+            or prompt[0] != f"Goal: {manifest['goal_text']}"
+            or (not prompt[3].startswith("Observation: ") or json.loads(prompt[3][13:]) != obs)
+        ):
+            raise ValueError(f"model prompt mismatch on decision {i}")
+        # A repair is another model call at the same gate. Reproduce the rejected action's
+        # exact validation error, then require the same prompt plus only that feedback.
+        reply = None
+        for j, meta in enumerate(decision["calls"]):
+            call = calls[cursor]
+            cursor += 1
+            if (
+                call["turn"] != i
+                or call["call"] != j
+                or call["source"] != "model"
+                or meta != {key: call[key] for key in ("call", "error", "latency_s", "source")}
+                or call["prompt"].splitlines() != prompt
+            ):
+                raise ValueError(f"model call mismatch on decision {i}")
+            try:
+                reply = _validated_reply(call, obs, seen, i)
+            except protocol.ActionError as exc:
+                if j or call["valid"] is not False or call["error"] != str(exc):
+                    raise ValueError(f"unverified model repair on decision {i}") from exc
+                prompt.append(
+                    f"Your previous reply was rejected: {exc}. Reply again with one valid JSON object."
+                )
+            else:
+                if call["valid"] is not True or call["error"] is not None or j + 1 != len(decision["calls"]):
+                    raise ValueError(f"unexpected model repair on decision {i}")
+        if reply != {"action": turn["action"], "why": decision["why"], "note": decision["note"]}:
+            raise ValueError(f"recorded action differs from model reply on decision {i}")
+    if cursor != len(calls):
+        raise ValueError("extra model calls after terminal decision")
+
+
+def load_attempt(folder: Path, *, require_pass: bool = True) -> tuple[dict, dict, list[dict]]:
+    """Return a finished attempt's manifest, result and full trace in turn order.
+
+    Reconcile the session, model and shim records before re-running the New Game judge. This detects
+    damage or disagreement between local artifacts. These artifacts carry no cryptographic attestation.
+    A clean non-pass may be reviewed for a failed suggestion when ``require_pass`` is false.
+    """
+    try:
+        manifest = _read(folder / "manifest.json")
+        result = _read(folder / "result.json")
+        goal = _start(folder, manifest, result, _GOAL.read_bytes())
+        if require_pass and result["verdict"] != "passed":
+            raise ValueError("attempt has no verified pass")
+        status_rows = _rows(folder / "status.jsonl")
+        status = status_rows[-1]
+        if (
+            any(row.get("control") or row["state"] == "paused" for row in status_rows)
+            or any(row["session_id"] != folder.name for row in status_rows)
+            or any(
+                status[key] != result[key]
+                for key in (
+                    "session_id",
+                    "driver",
+                    "model",
+                    "records",
+                    "verdict",
+                    "stop_reason",
+                    "model_calls",
+                )
+            )
+            or status["state"] != "finished"
+            or status["goal"] != "new_game"
+        ):
+            raise ValueError("status journal does not establish an autonomous finished attempt")
+        turns = sorted(_rows(folder / "turns.jsonl"), key=lambda record: record["turn"])
+        models, seq = _trace(folder, result, turns)
+        if (status["attempt"], status["turn"], status["seq"]) != (0, len(models), seq):
+            raise ValueError("terminal status does not match the trace")
+        _decisions(folder, manifest, result, models)
+        judge = judge_for("new_game", goal)
+        if judge is None:
+            raise ValueError("no independent judge for the New Game goal")
+        audit = judge(turns, goal, forced_stop=False)
+        checks = {**audit["checks"], "origin_verified": True, "assisted": False}
+        if (
+            result["verdict"] != audit["verdict"]
+            or result["judge_checks"] != checks
+            or result["verdict_reasons"] != audit["reasons"]
+        ):
+            raise ValueError("recorded verdict disagrees with the independent judge")
+        return manifest, result, turns
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+        raise ValueError(f"{folder.name}: {exc}") from exc

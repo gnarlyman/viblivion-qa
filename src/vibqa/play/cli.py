@@ -21,6 +21,7 @@ def add_play_parser(sub: Any) -> None:
 
     st = psub.add_parser("start", help="Start a session and run it to the end (foreground)")
     st.add_argument("--build-id", type=int, required=True)
+    st.add_argument("--breadcrumbs", type=Path, help="Frozen advice snapshot from play breadcrumbs learn")
     st.add_argument("--walkthrough", help="Walkthrough text, Markdown or JSON file, or off to disable")
     st.add_argument(
         "--goal", default="weye_exit", help="Goal ID. new_game starts at the title with clean senses."
@@ -64,7 +65,7 @@ def add_play_parser(sub: Any) -> None:
         type=int,
         choices=range(4),
         default=None,
-        help="Checkpoint retries after death or a stall in Claude New Game sessions (default: 1)",
+        help="New Game retries after death, a load screen or a stall (Claude default: 1)",
     )
     st.add_argument("--driver-timeout-s", type=float, default=None)
     st.add_argument("--wall-limit-s", type=float, default=4 * 3600.0)
@@ -105,6 +106,13 @@ def add_play_parser(sub: Any) -> None:
         action="store_true",
         help="Do not quicksave a save-tree node when a watched quest stage completes",
     )
+
+    bc = psub.add_parser("breadcrumbs", help="Learn optional advice from audited tutorial runs")
+    learn = bc.add_subparsers(dest="operation", required=True).add_parser("learn")
+    learn.add_argument("sessions", nargs="+", metavar="SESSION")
+    learn.add_argument("--out", type=Path, required=True, help="New immutable snapshot path")
+    learn.add_argument("--base", type=Path, help="Review runs that used this frozen snapshot")
+    learn.add_argument("--review-dir", type=Path, help="Save new reviews separately when re-auditing")
 
     nd = psub.add_parser("nodes", help="List save-tree nodes (milestone saves reached by play)")
     nd.add_argument("--goal", default=None)
@@ -213,8 +221,19 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     seed_raw = str(args.start_seed).strip().lower()
     seed = None if seed_raw in ("", "none", "null") else int(seed_raw)
     delays = [float(x) for x in args.hold_delays.split(",") if x.strip()]
+    batch = None
+    if getattr(args, "breadcrumbs", None):
+        from vibqa.play.breadcrumb_store import load
+
+        try:
+            batch = load(args.breadcrumbs)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        if batch["scope"]["goal"] != args.goal or batch["scope"]["build"] != build["id"]:
+            raise SystemExit("breadcrumb snapshot requires a matching goal and build")
     opt = PlayOptions(
         goal=args.goal,
+        breadcrumbs=batch,
         walkthrough=args.walkthrough,
         start_seed=seed,
         max_turns=args.max_turns if args.max_turns is not None else cfg.play.max_turns,
@@ -299,7 +318,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         active_remaining = initial.max_active_ms - active_ms
         if (
             len(attempts) > max_recoveries
-            or res.get("stop_reason") not in ("dead", "stalled")
+            or res.get("stop_reason") not in ("dead", "load_menu", "stalled")
             or res.get("oblivion_processes_after") != []
             or res.get("sandbox_removed") is not True
             or res.get("result_write_error")
@@ -359,6 +378,21 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
     cmd = args.play_cmd
     if cmd == "start":
         return _start(cfg, args)
+    if cmd == "breadcrumbs":
+        from vibqa.play import breadcrumb_store, store
+
+        if any(not store.SESSION_ID_RE.fullmatch(s) for s in args.sessions):
+            raise SystemExit("invalid session ID")
+        try:
+            base = breadcrumb_store.load(args.base) if args.base else None
+            batch = breadcrumb_store.learn(
+                [_session_dir(cfg, s) for s in args.sessions], args.out, base, review_dir=args.review_dir
+            )
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        summary = {"path": str(args.out), "sha256": batch["sha256"], "entries": len(batch["entries"])}
+        print(json.dumps(summary))
+        return 0
     if cmd == "nodes":
         from vibqa.play.checkpoints import list_nodes
         from vibqa.play.session import sessions_root

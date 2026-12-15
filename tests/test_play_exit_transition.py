@@ -170,3 +170,24 @@ def test_exterior_notice_requires_model_dismissal_and_ten_fresh_samples():
     assert judge([r for r in rows if r is not wrapper])["verdict"] != "passed"
     episode["top_menu"] = 1002
     assert judge(rows)["verdict"] != "passed"
+
+
+def test_direct_load_menu_interrupts_even_with_fractional_hp_and_a_later_valid_exit():
+    obs_low = obs(0, "0x000272F2", 1, hp=0.064)
+    after = obs(1, "0x000272F2", 1, hp=0.064, mode=2, top_menu=1038)
+    result = judge([turn(0, obs_low, after), *history()])
+    assert result["verdict"] == "failed" and result["checks"]["interrupted_turns"] == [0]
+    after["top_menu"] = 1001
+    assert judge([turn(0, obs_low, after), *history()])["verdict"] == "passed"
+
+
+def test_load_screen_severs_clean_save_history_without_menu_labels():
+    from vibqa.play.checkpoints import _verify_turn
+
+    screen = obs(0, "0x000272F2", 1, hp=0.329, mode=2, top_menu=1038)
+    record = turn(0, screen, obs(1, "0x000272F2", 1, mode=2, top_menu=1001))
+    record.update(attempt=0, actor="skill", action={"type": "skill_step", "kind": "click"})
+    with pytest.raises(ValueError, match="load menu"):
+        _verify_turn(record, 0)
+    screen["top_menu"] = 1001
+    assert _verify_turn(record, 0) == (1, False)

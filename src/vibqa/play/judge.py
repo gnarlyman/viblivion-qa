@@ -7,6 +7,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from vibqa.play.protocol import at_load_menu
+
 GOALS_DIR = Path(__file__).resolve().parent / "goals"
 
 
@@ -194,7 +196,9 @@ def judge_exit_transition(
     interrupted = []
     for t in ordered:
         obs = t.get("after") or {}
-        if str(obs.get("stop_reason", "")).startswith(("dead", "death", "interrupted")) or (
+        if at_load_menu(obs) or at_load_menu(t.get("before") or {}):
+            interrupted.append(t.get("turn"))
+        elif str(obs.get("stop_reason", "")).startswith(("dead", "death", "interrupted")) or (
             obs.get("mode") == 1
             and _sample_valid(obs)
             and isinstance(obs.get("hp"), (int, float))

@@ -195,7 +195,7 @@ def load_plan(path: Path) -> dict[str, Any]:
 
 
 class Walkthrough:
-    """One session's ordered guide. Progress is evidence of matched steps, separate from judging the goal."""
+    """Session-local reference index or legacy ordered guide, separate from judging the goal."""
 
     def __init__(self, plan: dict[str, Any]) -> None:
         if not isinstance(plan, dict) or type(plan.get("version")) is not int or plan["version"] != 1:
@@ -267,28 +267,84 @@ class Walkthrough:
         if not self.reference:
             self.pages = [instruction for _, instruction, _ in self._steps]
         self._words = [set(re.findall(r"\w+", text.casefold())) for text in self.pages]
+        # Only a distinctive phrase unique to one page can supply dialogue context.
+        # No progress or step state depends on matching a line.
+        self._phrases: dict[tuple[str, ...], int | None] = {}
+        self._by_word: dict[str, set[int]] = {}
+        for index, words in enumerate(self._words):
+            for word in words:
+                self._by_word.setdefault(word, set()).add(index)
+        if self.reference:
+            for page, text in enumerate(self.pages, 1):
+                for phrase in self._phrases_in(text):
+                    if self._phrases.setdefault(phrase, page) != page:
+                        self._phrases[phrase] = None
         self._matched: list[tuple[str, int | None]] = []
         self._last_seq: int | None = None
 
+    @staticmethod
+    def _phrases_in(text: str):
+        words = re.findall(r"\w+", text.casefold())
+        for i in range(len(words) - 3):
+            yield tuple(words[i : i + 4])
+
+    def match_speech(self, heard: list[str], place: str = "") -> dict[str, Any] | None:
+        """Look up a uniquely matching phrase from the most recent dialogue or notification."""
+        # A guard naming the room ("in the ...") can also match a much later paragraph.
+        location = re.compile(r"(?<!\w)" + re.escape(place) + r"(?!\w)", re.I) if place else None
+        for line in reversed(heard):
+            matches = {
+                page
+                for part in (location.split(line) if location else [line])
+                for phrase in self._phrases_in(part)
+                if (page := self._phrases.get(phrase))
+            }
+            if len(matches) == 1:
+                passage = self.read(page=matches.pop(), reason="speech")
+                if passage:
+                    return {**passage, "query": line[:160]}
+        return None
+
+    def match_lock(self, place: str, target: str | None) -> dict[str, Any] | None:
+        """Only offer unsolicited lock advice if one paragraph names both ends of the problem."""
+        if not self.reference or not place or not target or place.casefold() == target.casefold():
+            return None
+        names = [re.compile(r"(?<!\w)" + re.escape(s) + r"(?!\w)", re.I) for s in (place, target)]
+        words = re.findall(r"\w+", f"{place} {target}".casefold())
+        if not words:
+            return None
+        candidates = set.intersection(*(self._by_word.get(w, set()) for w in words))
+        hits = [
+            i + 1 for i in candidates
+            if self._words[i] & {"lock", "locked", "key", "barred"}
+            and all(pattern.search(self.pages[i]) for pattern in names)
+        ]
+        if len(hits) != 1:
+            return None
+        passage = self.read(page=hits[0], reason="locked")
+        return {**passage, "query": f"{place} / {target}"} if passage else None
+
     def read(
-        self, query: str = "", page: int | None = None, *, reason: str = "requested"
+        self, query: str = "", page: int | None = None, *, reason: str = "requested", place: str = ""
     ) -> dict[str, Any] | None:
         """Return one bounded passage. Reading ahead or back never records progress."""
         if page is None and query:
             words = set(re.findall(r"\w+", query.casefold()))
-            ranked = [
-                (
-                    text.casefold().startswith(query.casefold()),
-                    query.casefold() in text.casefold(),
-                    len(words & tokens),
+            candidates = set().union(*(self._by_word.get(w, set()) for w in words))
+            if not candidates:
+                return None
+
+            def rank(index: int) -> tuple:
+                text = self.pages[index].casefold()
+                return (
+                    text.startswith(query.casefold()),
+                    query.casefold() in text,
+                    len(words & self._words[index]),
+                    bool(place) and place.casefold() in text,
                     -index,
                 )
-                for index, (text, tokens) in enumerate(zip(self.pages, self._words, strict=True))
-                if words & tokens
-            ]
-            if not ranked:
-                return None
-            page = 1 - max(ranked)[-1]
+
+            page = 1 + max(candidates, key=rank)
         if page is None:
             page = min(len(self._matched) + 1, len(self.pages))
         if not 1 <= page <= len(self.pages):

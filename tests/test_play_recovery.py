@@ -114,11 +114,13 @@ def _output(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
     return records
 
 
+@pytest.mark.parametrize("reason", ["dead", "load_menu"])
 def test_default_recovers_latest_save_with_new_driver_and_shared_limits(
+    reason: str,
     launcher: FakeLaunches, capsys: pytest.CaptureFixture[str]
 ) -> None:
     launcher.results = [
-        _result(nodes=[{"node_id": "older"}, {"node_id": "latest"}, {"error": "save failed"}]),
+        _result(reason, nodes=[{"node_id": "older"}, {"node_id": "latest"}, {"error": "save failed"}]),
         _result("complete", model_turns=3, virtual_ms=4000, cost_usd=0.5),
     ]
     assert cli._start(launcher.cfg, _args("--skip-idle-check")) == 0
@@ -126,7 +128,7 @@ def test_default_recovers_latest_save_with_new_driver_and_shared_limits(
     assert first.skip_idle_check and not branch.skip_idle_check
     assert branch.from_node == "latest"
     assert (branch.max_turns, branch.max_active_ms, branch.wall_limit_s) == (16, 17000, 43.0)
-    assert branch.recovery == {"session_id": "first", "reason": "dead", "failure": {"target": "Rat"}}
+    assert branch.recovery == {"session_id": "first", "reason": reason, "failure": {"target": "Rat"}}
     assert launcher.events == [
         ("driver", "first"),
         ("created", "first"),
@@ -140,7 +142,7 @@ def test_default_recovers_latest_save_with_new_driver_and_shared_limits(
     _, announcement, summary = _output(capsys)
     assert announcement["recovery"] == branch.recovery and announcement["from_node"] == "latest"
     assert [run["session_id"] for run in summary["attempts"]] == ["first", "retry-1"]
-    assert [run["stop_reason"] for run in summary["attempts"]] == ["dead", "complete"]
+    assert [run["stop_reason"] for run in summary["attempts"]] == [reason, "complete"]
     assert summary["aggregate"] == {"model_turns": 7, "virtual_ms": 7000, "wall_s": 14.0, "cost_usd": 0.75}
 
 

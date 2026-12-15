@@ -70,3 +70,83 @@ def test_dialogue_without_choices_waits_then_stops_before_any_click(monkeypatch)
     assert result["lines"] == ["One", "Two", "Choose"] and result["outcome"] == "topics"
     assert len(steps) == 2 and all(not tf.lines for tf in steps)
     assert not skills.waiting_for_dialogue(session)
+
+
+def test_only_observed_container_opens_are_counted_by_live_reference_and_area():
+    progress = Progress()
+    body = {"ref": "123", "dead": True}
+    for i, kind in enumerate(["dialogue", "container", "container"]):
+        turn = record(i, menu={"kind": kind})
+        turn["action"] = {"type": "activate"}
+        turn["model_obs"] = {"cell": "a", "target": body}
+        progress.observe(turn)
+    view = {
+        "cell": "a",
+        "target": body.copy(),
+        "nearby": [{"ref": "321"}, {**body, "dead": False}],
+        "survey": [{**body, "static": True}, body.copy()],
+    }
+    progress.annotate_searches(view)
+    assert view["target"]["opened_before"] == view["survey"][1]["opened_before"] == 2
+    assert not any("opened_before" in obj for obj in [*view["nearby"], view["survey"][0]])
+    progress.annotate_searches({"cell": "b", "target": body})
+    assert "opened_before" not in body
+
+
+def test_route_cycle_uses_selected_ref_from_before_movement_and_allows_real_detours():
+    def walk(i, x, ref="AA"):
+        turn = record(i, pos=[x, 10, 0], last={"result": {"outcome": "timeout"}})
+        turn["action"] = {"type": "go_to", "ref": ref} if i % 2 else {"type": "travel", "option": 0}
+        turn["model_obs"] = {"survey": [{"i": 0, "ref": ref, "static": False}]}
+        turn["model_obs_after"]["survey"] = [{"i": 0, "ref": "CC"}]
+        return turn
+
+    progress = Progress()
+    progress.observe(walk(-1, -1000))
+    for i in range(8):
+        progress.observe(walk(i, (i % 2) * 600 + i * 4))
+        if i == 3:
+            assert "AA" in progress.alert and not progress.stalled
+    assert progress.stalled and "Survey exit" in progress.failure("stalled", None)["next_attempt"]
+    for mode in ("different", "progress", "detour"):
+        progress = Progress()
+        for i in range(10):
+            x = (i % 2) * 600 if mode == "different" or (mode == "detour" and i < 3) else i * 500
+            progress.observe(walk(i, x, "BB" if mode == "different" and i % 2 else "AA"))
+            assert not progress.alert and not progress.stalled
+
+
+def test_repeated_speech_and_tiny_shifts_do_not_mask_a_stall():
+    def repeated(i, **changes):
+        view = dict(
+            pos=[i % 5, 0, 0],
+            nearby=[{"ref": "a", "dist": 210 + i % 5, "dead": False, "health_pct": 100}],
+            heard=["Please make room"] if i % 3 == 0 else [],
+        )
+        turn = record(i, **{**view, **changes})
+        turn["action"] = {
+            "type": ["look", "retreat", "wait", "move", "inspect", "listen", "survey"][i % 7],
+            "dir": str(i),
+        }
+        return turn
+
+    p = Progress()
+    for i in range(24):
+        p.observe(repeated(i))
+        if i == 11:
+            assert p.alert and "sidestep" in p.alert and not p.stalled
+    assert p.stalled
+    for change in [
+        {"pos": [150, 0, 0]},
+        {"menu": {"kind": "dialogue"}},
+        {"hp": 65},
+        {"cell": "bb"},
+        {"heard": ["A new line", "Please make room"]},
+        {"nearby": [{"ref": "a", "dead": False, "dist": 80, "health_pct": 100}]},
+        {"nearby": [{"ref": "a", "dead": False, "dist": 210, "health_pct": 50}]},
+        {"nearby": [{"ref": "b", "dead": False, "dist": 210, "health_pct": 100}]},
+    ]:
+        p = Progress()
+        for i in range(24):
+            p.observe(repeated(i, **(change if i == 15 else {})))
+        assert not p.stalled and not p.alert

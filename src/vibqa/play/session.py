@@ -27,11 +27,13 @@ from vibqa.config import AppConfig
 from vibqa.play import (
     apparel,
     belongings,
+    breadcrumbs,
     care,
     checkpoints,
     journal,
     magic,
     navgrid,
+    passage,
     skills,
     store,
     vision,
@@ -90,7 +92,6 @@ PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this se
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
 TRANSPORT_ERRORS = ("launch_failed", "empty output")
-TRANSPORT_RETRIES = 3
 TRANSPORT_BACKOFF_S = 10.0
 FIRST_POS_TOLERANCE = 64.0
 PREROLL_ATTEMPTS = 3
@@ -127,6 +128,7 @@ class PlayOptions:
     checkpoints: bool = True  # quicksave a save-tree node when a watched quest stage completes
     recovery: dict[str, Any] | None = None
     walkthrough: str | None = None  # reviewed plan path, off, or the goal default
+    breadcrumbs: dict[str, Any] | None = None  # immutable batch, copied into the manifest
 
 
 def new_session_id() -> str:
@@ -330,7 +332,10 @@ class PlaySession:
         self.survey: list[dict[str, Any]] = []
         self.survey_query: str | None = None
         self.survey_cell: str | None = None
+        self.trail = breadcrumbs.Trail(options.breadcrumbs) if options.breadcrumbs else None
+        self.breadcrumb: dict[str, Any] | None = None
         self.guidance: dict[str, Any] | None = None
+        self._shown_lock: str | None = None
         self._arrival = False
         self.blocked_gates = {}
         self.failed_walk = None
@@ -348,6 +353,7 @@ class PlaySession:
             str(k).upper(): str(v) for k, v in (self.goal.get("names") or {}).items()
         }
         self.new_game = options.goal == "new_game"
+        self.navigation = passage.Navigation() if self.new_game else None
         self.fresh = self.new_game and not options.from_node
         self._entered_world = not self.fresh
         self.clean_origin: dict[str, Any] | None = None
@@ -394,6 +400,8 @@ class PlaySession:
                 self.node = checkpoints.load(sessions_root(cfg), options.from_node, verify=True)
                 if self.new_game:
                     self.clean_origin = checkpoints.clean_progress(sessions_root(cfg), self.node)
+                    if self.trail:
+                        self.trail.restore(self.node.get("breadcrumb_context"))
                     self.note = self.node.get("driver_note", "")
                     self.departure_note = self.node.get("departure_note", "")
                     self.area_history = list(self.node.get("recent_cells", []))[-5:]
@@ -481,6 +489,8 @@ class PlaySession:
             st["control"] = self._ctl_cmd
         if self.verdict:
             st["verdict"] = self.verdict.get("verdict")
+        if self.breadcrumb:
+            st["breadcrumb"] = self.breadcrumb
         if self.guidance:
             st["guidance"] = self.guidance
         st.update(extra)
@@ -489,6 +499,12 @@ class PlaySession:
     def _append_turn(self, rec: dict[str, Any]) -> None:
         """turns.jsonl takes complete records only, never rewritten. A failed append keeps the record in
         memory and is retried with the next one (the judge reads self.turns, not the file)."""
+        if self.trail and "model_turn" in rec:
+            if self.breadcrumb:
+                rec["breadcrumb"] = self.breadcrumb
+            if events := self.trail.observe(rec, self.turns):
+                rec["breadcrumb_events"] = events
+            self.breadcrumb = None
         self._unsaved_turns.append(rec)
         try:
             j = self._journal("turns.jsonl")
@@ -527,6 +543,9 @@ class PlaySession:
         }
         if sk.get("care") or (rec.get("action") or {}).get("type") == "heal":
             ev["care"] = sk.get("care", sk)
+        for key in ("breadcrumb", "breadcrumb_events"):
+            if key in rec:
+                ev[key] = rec[key]
         if self.guidance:
             ev["guidance"] = self.guidance
             if self.guide and self.guide.last_change != self.guidance["trigger"]:
@@ -565,6 +584,8 @@ class PlaySession:
                 visible["survey_query"] = self.survey_query
                 visible["survey"] = vision.compact(self.survey)
         if self.new_game:
+            self.progress.annotate_searches(visible)
+            belongings.annotate_unarmed(visible, obs.get("possessions") or {}, self.name_of)
             care.annotate(visible.get("menu"), self.magic)
             if self.apparel:
                 self.apparel.annotate(visible, obs.get("possessions") or {})
@@ -577,6 +598,8 @@ class PlaySession:
                     skills.remember_gate(self, obs)
                 elif (target := visible.get("target")) and target["type"] == "DOOR":
                     self.blocked_gates.pop(target["ref"], None)
+                if self.navigation and (route := self.navigation.view(obs, self.seq)):
+                    visible["navigation"] = route
                 previous = [s for s in self._scene_lines if s not in self.heard]
                 if previous:
                     visible["recent_speech_and_notices"] = previous
@@ -618,8 +641,19 @@ class PlaySession:
                     **last,
                     "result": {k: v for k, v in last["result"].items() if k != "passage"},
                 }
+            elif self.guide.reference and (match := self.guide.match_speech(self.heard, place)):
+                passage = match
+            elif (
+                visible.get("locked_door")
+                and visible["locked_door"] != self._shown_lock
+                and (match := self.guide.match_lock(place, (visible.get("target") or {}).get("name")))
+            ):
+                passage = match
             elif self.guide.reference and (
-                turn == 0 or self._arrival or ((last or {}).get("result") or {}).get("outcome") == "stuck"
+                turn == 0
+                or self._arrival
+                or ((last or {}).get("result") or {}).get("outcome") == "stuck"
+                or (self.progress.alert and ((last or {}).get("result") or {}).get("outcome") == "timeout")
             ):
                 if turn == 0 and self.fresh:
                     passage = self.guide.read(page=1, reason="start")
@@ -798,6 +832,8 @@ class PlaySession:
                 "departure_note": self.departure_note,
                 "scene_lines": list(self._scene_lines),
             }
+            if self.trail and (context := self.trail.checkpoint(self.cur)):
+                extra["breadcrumb_context"] = context
             if self._ck_event:
                 trigger["event"] = self._ck_event
         self._ck_due, self._ck_wait, self._ck_event = {}, None, None
@@ -978,8 +1014,6 @@ class PlaySession:
         next hold, record the turn. `defer`: the caller completes the record and appends it."""
         before = self.cur
         tf = turnfile if turnfile is not None else P.compile_action(action, self.seq)
-        if self.new_game and action["type"] == "activate":
-            self.failed_walk = None
         if self.new_game and turnfile is None and action["type"] == "move":
             tf = skills.level_move(before, tf)
         text = tf.text()
@@ -1011,6 +1045,7 @@ class PlaySession:
                         vision.enter(self.area_history, before["cell_id"])
                         vision.enter(self.area_history, after["cell_id"])
                         self._arrival = True
+                        self.navigation = passage.Navigation()
                         self.blocked_gates.clear()
                         self.failed_walk = None
                         self._ck_event = "area_changed"
@@ -1071,6 +1106,7 @@ class PlaySession:
             if obs.get("mode") != 1 or not P.parse_hex_id(obs.get("cell_id")):
                 return
             self._entered_world = True
+            self._arrival = True
         b = obs.get("body")
         if not isinstance(b, dict) or not isinstance(b.get("breath"), (int, float)):
             return
@@ -1219,7 +1255,7 @@ class PlaySession:
     def _call_driver(self, req: DecisionRequest, model_turn: int, call: int) -> Decision:
         """One driver call. Transport failures (the CLI could not start or printed nothing) are retried
         and never count as invalid replies; a call past the driver timeout ends the session (6.3 step 8)."""
-        for attempt in range(TRANSPORT_RETRIES + 1):
+        for attempt in range(P.TRANSPORT_RETRIES + 1):
             d: Decision = self.driver.decide(req)
             self._account(d)
             err = d.error or ""
@@ -1243,7 +1279,7 @@ class PlaySession:
                     "transport": True,
                 },
             )
-            if attempt < TRANSPORT_RETRIES:
+            if attempt < P.TRANSPORT_RETRIES:
                 self._honour_control()
                 time.sleep(TRANSPORT_BACKOFF_S)
         raise SessionEnd("driver_error", f"turn {model_turn}: {err}")
@@ -1405,12 +1441,19 @@ class PlaySession:
             if self._t_ms() > self.opt.max_active_ms:
                 return "max_active_ms"
             mobs = self._model_obs(self.cur, model_turn, last)
+            if self.trail:
+                self.breadcrumb = self.trail.offer(self.cur, mobs)
+                if self.breadcrumb:
+                    mobs["breadcrumb"] = breadcrumbs.for_driver(self.breadcrumb)
             if self.guide:
                 sent = mobs.get("walkthrough") or {}
+                if sent.get("reason") == "locked" or (mobs["mode"] == "game" and not mobs.get("locked_door")):
+                    self._shown_lock = mobs.get("locked_door")
                 self.guidance = self.guide.guidance(model_turn, sent if "page" in sent else None)
                 self.guidance["driver"] = self.driver.name
                 if mobs["mode"] == "game":
                     self._arrival = False
+            if self.guide or self.trail:
                 self._status(force=True)
             reply, dec = self._decide(
                 mobs,
@@ -1464,6 +1507,16 @@ class PlaySession:
                     action, actor=actor, phase="play", decision=dec, model_obs=mobs, defer=True
                 )
                 last = P.last_summary(action, before, self.cur)
+                if action["type"] == "activate" and self.navigation:
+                    target = before.get("target") or {}
+                    ref = skills._target_ref(before)
+                    if ref and (self.cur.get("delivered") or {}).get("key_down"):
+                        self.failed_walk = None
+                    if ref and target.get("form_type") == 24 and passage.local(self, ref):
+                        event = passage.activate(before, self.cur, "driver")
+                        last["gate"] = rec["result"]["gate"] = event
+                        if self.cur.get("cell_id") == before.get("cell_id"):
+                            self.navigation.record(event, before, self.seq)
                 after_obs = self.cur
             if self.opt.senses >= 3 and (
                 skills.waiting_for_dialogue(self) if self.new_game else V3.dialogue_speaking(self.cur)
@@ -1496,6 +1549,9 @@ class PlaySession:
                     and self.cur["hp"] <= 0
                 ):
                     reached = "dead"
+                elif self._entered_world and P.at_load_menu(self.cur):
+                    # Never let the driver reload in place, outside the audited save tree.
+                    reached = "load_menu"
                 elif self.progress.stalled and not reached:
                     reached = "stalled"
             if (
@@ -1506,7 +1562,7 @@ class PlaySession:
                 and self._entered_world
             ):
                 self._ck_event = "turn_limit"
-            node = None if reached in ("exited", "dead", "stalled") else self._maybe_checkpoint()
+            node = None if reached in ("exited", "dead", "load_menu", "stalled") else self._maybe_checkpoint()
             if node is not None:
                 if node.get("node_id"):
                     self._last_save_turn = model_turn
@@ -1542,7 +1598,7 @@ class PlaySession:
         if typ == "retreat":
             return lambda: skills.retreat(self, action["ref"])
         if typ == "inspect":
-            return lambda: {"outcome": "view", "steps": 0, "frames": 0}
+            return lambda: skills.inspect_view(self, action)
         if typ == "listen":
             return lambda: skills.listen(self)
         if typ == "heal":
@@ -1552,12 +1608,15 @@ class PlaySession:
             def consult() -> dict[str, Any]:
                 answer = {"topic": action["topic"], "frames": 0, "steps": 0}
                 if action["topic"] == "guide":
-                    passage = (
-                        self.guide.read(action.get("query", ""), action.get("page")) if self.guide else None
-                    )
+                    if not self.guide:
+                        return {**answer, "outcome": "unavailable"}
+                    place = ""
+                    if self.world and self._entered_world:
+                        place = self.world.place(self.cur.get("cell_id"))
+                    passage = self.guide.read(action.get("query", ""), action.get("page"), place=place)
                     if passage:
                         return {**answer, "outcome": "read", "passage": passage}
-                    return {**answer, "outcome": "no_match" if self.guide else "unavailable"}
+                    return {**answer, "outcome": "no_match"}
                 return {**answer, **belongings.query(self, action)}
 
             return consult
@@ -1567,7 +1626,13 @@ class PlaySession:
                 self.survey_query = action["query"]
                 self.survey_cell = self.cur.get("cell_id")
                 self.survey = vision.survey(self, action["query"])
-                return {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
+                result = {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
+                if not self.survey:
+                    result["hint"] = (
+                        "Scenery may be part of a larger surface. Step back and inspect the likely "
+                        "surface, including above or below eye level."
+                    )
+                return result
 
             return search
         if typ == "travel":
@@ -1693,6 +1758,11 @@ class PlaySession:
             assert self.symbols is not None
             self.manifest["symbols"] = self.symbols.to_json()
             self.manifest["exe_sha256"] = self.symbols.exe_sha256
+            if self.opt.breadcrumbs:
+                from vibqa.play.breadcrumb_store import scope
+
+                if self.opt.breadcrumbs["scope"] != scope(self.manifest, self.symbols.exe_sha256):
+                    raise ValueError("breadcrumb goal, build, senses or shim mismatch")
             attempts = PREROLL_ATTEMPTS if self.opt.start_seed is not None else 1
             accepted = False
             for a in range(attempts):
@@ -1787,7 +1857,7 @@ class PlaySession:
                 "failure_context": self.progress.failure(
                     stop_reason, self.guide.current() if self.guide else None
                 )
-                if self.new_game and stop_reason in ("dead", "stalled", "give_up", "max_turns")
+                if self.new_game and stop_reason in ("dead", "load_menu", "stalled", "give_up", "max_turns")
                 else None,
                 "walkthrough": self.guide.report() if self.guide else None,
                 "model_turns": sum(1 for t in self.turns if t.get("actor") in ("model", "human")),
