@@ -17,7 +17,7 @@
 | **Open / Investigating Game Issues (`G-*`, `I-06`)** | **37** | Remaining open/candidate `G-*` items (incl. `G-71`, `G-83`, user-reported `G-100`, `G-104`..`G-107`, `G-109`..`G-110`, `G-112`..`G-119`) + `I-06` |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **67** | Strictly in `viblivion-qa` |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **100** | Merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
-| **~~Resolved Harness / QA / Oracle Items~~** | **148** | Includes `H-197..H-217` and `H-219` New Game harness fixes and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
+| **~~Resolved Harness / QA / Oracle Items~~** | **149** | Includes `H-197..H-217` and `H-219` New Game harness fixes, `H-220` AI preview ordering and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 
 ---
 
@@ -264,11 +264,12 @@
 
 ---
 
-## Resolved Harness / QA / Oracle Items (148)
+## Resolved Harness / QA / Oracle Items (149)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
 | ~~**[H-219](issues/H-219/README.md)**~~ | Harness / QA Runner | **Fixed locally on build 135 (`5a9f1a0`).** | Failed CLI launch counted as an extra reply during breadcrumb audit | [NG_v3_02 turn 223 and controls](issues/H-219/README.md) |
+| ~~**[H-220](issues/H-220/README.md)**~~ | Harness / QA WebUI | **Fixed locally on build 135.** | Active AI previews changed places each poll and queued cards missed their first frame | [NG_v4_01..03, 36 frame matches and Chromium controls](issues/H-220/README.md) |
 | ~~**[H-217](issues/H-217/README.md)**~~ | Harness / QA Runner | **Fixed locally on build 135 (`5a9f1a0`).** | A direct Load screen bypassed checkpoint recovery and admitted a reloaded run to breadcrumb scoring | [NG_crumb_01 and NG_nav_full_01, corrected review](issues/H-217/README.md) |
 | ~~**[H-216](issues/H-216/README.md)**~~ | Harness / QA Runner | **Fixed locally on build 135 (`5a9f1a0`).** | Track local gate interactions and approach stairs from the correct floor | [NG_nav_gate_01–03 and continuous NG_nav_full_02](issues/H-216/README.md#checkpoint-results) |
 | ~~**[H-215](issues/H-215/README.md)**~~ | Harness / QA Runner | **Fixed locally in trace replay on build 135. Repeated speech and tiny shifts can mask stalls.** | Stalled scripted scene | [NG_crumb_02 and NG_crumb_03](issues/H-215/README.md) |

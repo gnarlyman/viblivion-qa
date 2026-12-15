@@ -98,30 +98,37 @@ function cardBody(s) {
 function cardHtml(s) {
   return `
     <a class="live-card ai-card" href="#ai?s=${encodeURIComponent(s.session_id)}" data-sid="${esc(s.session_id)}">
-      <div class="live-card-media">${
-        s.frame ? `<img class="live-frame" alt="Latest frame of ${esc(s.session_id)}">` : `<div class="live-frame is-empty">No frame yet</div>`
-      }${s.active && s.state === "playing" ? `<span class="live-chip"><span class="pulse-dot"></span>LIVE</span>` : ""}</div>
+      <div class="live-card-media">
+        <img class="live-frame hidden" alt="Latest frame of ${esc(s.session_id)}">
+        <div class="live-frame is-empty">No frame yet</div>
+        <span class="live-chip hidden"><span class="pulse-dot"></span>LIVE</span>
+      </div>
       <div class="live-card-body">${cardBody(s)}</div>
     </a>`;
 }
 
 function patchGrid(grid, sessions) {
-  const want = sessions.map((s) => s.session_id);
+  // The API is newest-update first. Keep existing previews in place as turns alternate.
+  // Append newcomers in ID order so a batch also starts in a predictable order on reload.
+  const want = new Set(sessions.map((s) => s.session_id));
   const have = new Map([...grid.querySelectorAll(".ai-card")].map((el) => [el.dataset.sid, el]));
-  for (const [sid, el] of have) if (!want.includes(sid)) el.remove();
-  sessions.forEach((s, i) => {
+  for (const [sid, el] of have) if (!want.has(sid)) el.remove();
+  [...sessions].sort((a, b) => a.session_id.localeCompare(b.session_id)).forEach((s) => {
     let el = have.get(s.session_id);
     if (!el) {
       const t = document.createElement("template");
       t.innerHTML = cardHtml(s).trim();
       el = t.content.firstElementChild;
+      grid.append(el);
     }
-    if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] || null);
     const body = el.querySelector(".live-card-body");
     const html = cardBody(s);
     if (body && body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
     const img = el.querySelector("img.live-frame");
-    if (img && s.frame) swapImage(img, thumb(s.frame, 320));
+    el.querySelector(".live-chip").classList.toggle("hidden", s.state !== "playing");
+    el.querySelector(".is-empty").classList.toggle("hidden", !!s.frame);
+    img.classList.toggle("hidden", !s.frame);
+    if (s.frame) swapImage(img, thumb(s.frame, 320));
   });
 }
 
