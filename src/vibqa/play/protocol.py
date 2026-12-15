@@ -403,15 +403,25 @@ def target_of(obs: dict[str, Any], names: dict[str, str]) -> dict[str, Any] | No
         if key and key in names:
             name = names[key]
             break
-    return {
+    out: dict[str, Any] = {
         "ref": fmt_id(ref),
         "type": FORM_TYPES.get(int(ftype)) if isinstance(ftype, int) else None,
         "name": name,
     }
+    if out["type"] in ("NPC_", "CREA"):  # every actor shown to the model says whether it is alive
+        for r in nearby_raw(obs):
+            if r["ref"] == out["ref"] and r.get("dead") is not None:
+                out["dead"] = bool(r["dead"])
+                break
+    return out
 
 
 # Senses v2 `nearby` (spec 14.2, tier P).
 NEARBY_RADIUS = 2000.0
+# Live creatures and hostile people are listed farther out (H-196): in Go Fish a fish killed one quest stage
+# early leaves every later marker on a corpse, and the live fish waits at the next spawn point, 3,939 units
+# on. 4000 is the shim's own `nearby` radius (kNearbyRadius), so nothing farther can be listed anyway.
+NEARBY_HOSTILE_RADIUS = 4000.0
 NEARBY_MAX = 12
 # Horizontal field of view of the first-person camera (fDefaultFOV, 75 degrees in the sandbox INI).
 VIEW_FOV_DEG = 75.0
@@ -483,7 +493,12 @@ def nearby_of(obs: dict[str, Any], name_of: Any) -> list[dict[str, Any]]:
     picked: list[dict[str, Any]] = []
     rest: list[dict[str, Any]] = []
     for r in nearby_raw(obs):
-        if r["dist"] > NEARBY_RADIUS or r["type"] is None:
+        if r["type"] is None:
+            continue
+        # The shim's `hostile` is set only once an actor is aware of the player (every far fish in S7_full_r3
+        # had 0), so far out the rule is: any live creature, or a person already hostile.
+        far_ok = not r.get("dead") and (r["type"] == "CREA" or (r["type"] == "NPC_" and r.get("hostile")))
+        if r["dist"] > (NEARBY_HOSTILE_RADIUS if far_ok else NEARBY_RADIUS):
             continue
         name = name_of(r["ref"], r["base"])
         if r["type"] in NEARBY_ALWAYS:

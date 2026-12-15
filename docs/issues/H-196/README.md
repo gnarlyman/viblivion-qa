@@ -1,6 +1,6 @@
 # H-196 Go Fish: Sonnet ran out of places to look once the only quest marker was on an already-looted fish
 
-**Domain:** Harness / QA Runner (AI play senses and prompt). No `Oblivion64.exe` defect. **Status:** open.
+**Domain:** Harness / QA Runner (AI play senses and prompt). No `Oblivion64.exe` defect. **Status:** fixed (wider sight for live creatures, below).
 
 ## What happened
 
@@ -11,16 +11,49 @@
 
 The senses were correct: the dead fish near the marker were the ones it had looted (`FF0008FF`, then `FF000901`). Pathing was not involved: no `stuck` walks after turn 46.
 
-## Why (likely)
+## Why (confirmed from the raw observations)
 
-- The quest marks the spawn targets (`SQ09SlaughterfishTarget01..12`, spec F5), not the fish. A fish that swam off is not marked, and the marker that is shown may be a spent spawn point.
-- The model has no memory of where it has searched. Its sweeps (3 s forward, then turn) circled the same stretch of the lake.
+- **SQ09 marks one spawn point at a time.** The stage goes up by 5 per scale (10 + 5 × scales). Each stage's script disables target N and enables target N+2, and each marker's condition is `GetStage SQ09 == <stage>`. A fish is spawned at each enabled target, for example `FF000901` at `SQ09RumareSlaughterfish` ref `0000A0CB` at (-1884, 76161).
+- **Run 3 killed the next spawn point's fish early.** It killed and looted `FF000901`, the fish at `A0CB`, at turns 164–170, while the quest still marked `A0C7` (stage 30). That loot was the 5th scale, which set stage 35, and stage 35 marks `A0CB`, whose fish was already dead. The marker stayed on a looted corpse for the rest of the run.
+  - In `S6_full_r2` the same fish was alive, 14 units from the `A0CB` marker, when stage 35 came.
+- **The rest of the fish were out of sight.** The model's `nearby` stops at 2000 units, and the next live fish the shim saw (`FF000801`) was 3,900 units from the player. Sonnet's search was 3 s moves with small turns, circling the same stretch of water.
 
-## Options (not built)
+## Fix tried: prompt (`driver_v3.txt`)
 
-1. **Searched places.** List the areas already swept in the observation, as the player would remember them, so the model can head for water it hasn't seen.
-2. **Prompt.** Say that a marker you are standing on with no live fish nearby is spent, and to search open water away from it.
-3. **Searched corpses.** Mark the dead creatures the player has looted (harness memory of its own `Take All`), so "already looted" is a fact rather than the model's guess.
+The prompt now says:
+- A marker can be spent: it may point at a creature you already killed.
+- How to tell: `already_here` with only searched corpses nearby.
+- What to do: search new ground in long legs on one heading, turning 90° or more between legs, and record the headings searched in the note.
+
+This is generic text, with nothing specific to Go Fish. The exact situation can't be set up on demand, because it needs the next spawn's fish killed early, so the check is the pass rate over 5 new runs (`S7_full_r1..r5`).
+
+**Result: 2/5.** The prompt worked as written: the model noted "Marker 0 spent" and swept in long legs. All 3 failures were the trap (`FF000901` killed at stage 30), and the live fish was out of sight in another direction. `S7_full_r2` and `r3` ran to 300 turns. `S7_full_r4` was stopped at 292.
+
+## Fix: wider sight for live creatures (`protocol.nearby_of`)
+
+The fix doesn't use the quest marker. Following the design rule that the model works from the real target, never the marker, the model now sees further:
+- **Live creatures:** `nearby` lists them out to 4000 units (`NEARBY_HOSTILE_RADIUS`, which is the shim's own `kNearbyRadius`).
+- **People:** listed that far only once hostile.
+- **Everything else:** still within 2000.
+
+The shim's `hostile` flag is 0 for a creature that isn't yet aware of the player; every far fish in `S7_full_r3` had 0. That's why the far rule covers any live creature.
+
+The crosshair `target` now also carries `dead` for an actor, so every actor the model is shown says whether it is alive. The prompt says how far `nearby` reaches.
+
+| Batch | Change | Passed | Turns (each) |
+|---|---|---|---|
+| S6 (`r1..r4`) | none | 3/4 | 176, 150, 201; r3 trapped |
+| S7 (`r1..r5`) | search prompt | 2/5 | 147, 161; r2, r3 and r4 trapped |
+| S8 (`r1..r5`) | + wider sight | **5/5** | 124, 115, 121, 156, 256 |
+| S9 (`r1`) | + `dead` on the target | 1/1 | 143 |
+
+`S8_full_r5` fell into the trap, with stage 35 marking a dead fish from turn 189, and still passed. Six markers in a row pointed at corpses, and each time it saw the next live fish 3,500–3,900 units off and went for it. That run took 256 turns against 115–156 for the rest.
+
+Tests (`tests/test_play_senses.py`):
+- `test_nearby_lists_live_creatures_farther_out`. Control, the 2000 radius: fails.
+- `test_target_says_whether_an_actor_is_alive`.
+
+Remaining limit: one gap between spawn points (targets 9 to 10) is 7,473 units, beyond what the shim reports. A trap that cascades that far would still need a search.
 
 ## Evidence
 

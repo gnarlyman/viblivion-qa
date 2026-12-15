@@ -159,7 +159,11 @@ class FakeGame:
 
     def _loop(self) -> None:
         if self.gate_error:
-            (self.mb / "gate_error.json").write_text(json.dumps({"error": self.gate_error}), encoding="utf-8")
+            # Whole, as the shim writes it (TurnWriteFile: tmp, then rename). An in-place write let the
+            # session read the file empty now and then (`detail` ''), failing this test under load.
+            tmp = self.mb / "gate_error.json.tmp"
+            tmp.write_text(json.dumps({"error": self.gate_error}), encoding="utf-8")
+            tmp.replace(self.mb / "gate_error.json")
             self._quit("gate_error")
             return
         self.frame = 90

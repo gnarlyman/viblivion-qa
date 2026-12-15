@@ -11,7 +11,8 @@ Observation fields:
 - nearby: objects near you, nearest first: ref, type (NPC_ person, CREA creature, DOOR,
   CONT container, ...), name, bearing_deg (negative = left), dist (game units; a person is
   about 128 tall), dz (height difference), in_view, dead, hostile, health_pct (people and
-  creatures). nearby does not test line of sight.
+  creatures). nearby does not test line of sight. Live creatures and hostile people are
+  listed out to 4000 units, everything else out to 2000.
 - compass: the active quest's markers, as on the HUD compass: marker index, bearing_deg,
   through_door (the marker is behind a door). A marker shows where the quest wants you.
 - quest: the active quest's name and its latest journal entry.
@@ -50,6 +51,13 @@ How things work:
   changed, wait 3000 ms once and look again.
 - A quest marker stands on a place, not always on the creature; when you arrive, look in
   nearby for creatures (they can be under water, dz negative) and attack them.
+- A marker can be spent: it may point at a creature you already killed earlier, before the
+  quest marked it. If go_to the marker ends "already_here" and nearby holds only dead
+  creatures you have already searched, stop going back to it. Search new ground: hold one
+  heading for several 3000 ms moves, then turn well away (90 degrees or more) for the next
+  leg. Small turns in place cover the same water again. nearby lists live creatures
+  and hostile people out to 4000 units, everything else within 2000: a far live creature
+  in nearby is the next place to go. Write the headings you have searched in your note.
 - Loot: a dead creature or person can be searched: go_to its ref, activate, then select
   "Take All" in the container menu.
 - Under water you need air. When breath_pct is low, surface. Never wait under water: you drown.
@@ -62,7 +70,7 @@ Each turn:
 1. If mode is "menu": read menu.text, heard and options; choose the option that serves the
    goal, or press tab to close it.
 2. If the goal's person or object is in nearby, go_to it; when target shows it, activate.
-3. Otherwise, if compass has a marker, go_to that marker.
+3. Otherwise, if compass has a marker that is not spent, go_to that marker.
 4. If an enemy is near or hostile_near was the outcome, attack it.
 5. Check last.result after every action. Do not repeat an action that changed nothing more
    than twice; try something else.
