@@ -59,9 +59,12 @@ class _Stub:
     """Just what PlaySession._wait_for_slot touches, writing real status lines."""
 
     SLOT_POLL_S = 0.01
+    _check_wall = PlaySession._check_wall
 
     def __init__(self, root: Path, sid: str, cap: int, wait_s: float) -> None:
         self.id = sid
+        self.t_start = time.monotonic()
+        self.opt = SimpleNamespace(wall_limit_s=60)
         self.dir = root / sid
         self.cfg = SimpleNamespace(
             artifacts_root=root.parent,
@@ -112,3 +115,11 @@ def test_concurrent_admission_fills_cap_exactly(tmp_path: Path) -> None:
         assert sorted(out.values()) == ["admitted"] * 3 + ["host_busy"] * 3, (k, out)
         assert time.monotonic() - t0 < 5, k
         assert not (tmp_path / f"round{k}" / "ai_sessions" / store.ADMISSION_LOCK).exists()
+
+
+def test_expired_session_cannot_reserve_a_slot(tmp_path: Path) -> None:
+    stub = _Stub(tmp_path / "ai_sessions", "expired", 1, 1)
+    stub.t_start -= 61
+    with pytest.raises(SessionEnd) as exc:
+        PlaySession._wait_for_slot(stub)
+    assert exc.value.reason == "wall_limit" and stub.state == "starting"

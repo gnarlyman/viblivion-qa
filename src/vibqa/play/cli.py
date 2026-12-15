@@ -6,8 +6,10 @@ import argparse
 import json
 import sys
 import uuid
+from dataclasses import replace
 from datetime import UTC
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from vibqa.config import AppConfig
@@ -19,7 +21,10 @@ def add_play_parser(sub: Any) -> None:
 
     st = psub.add_parser("start", help="Start a session and run it to the end (foreground)")
     st.add_argument("--build-id", type=int, required=True)
-    st.add_argument("--goal", default="weye_exit")
+    st.add_argument("--walkthrough", help="Walkthrough text, Markdown or JSON file, or off to disable")
+    st.add_argument(
+        "--goal", default="weye_exit", help="Goal ID. new_game starts at the title with clean senses."
+    )
     st.add_argument(
         "--driver",
         choices=("claude-cli", "mock", "external"),
@@ -54,6 +59,13 @@ def add_play_parser(sub: Any) -> None:
         "--stale-inner", default="scan_then_activate", help="Mock plan wrapped by --mock-plan stale"
     )
     st.add_argument("--max-turns", type=int, default=None)
+    st.add_argument(
+        "--recoveries",
+        type=int,
+        choices=range(4),
+        default=None,
+        help="Checkpoint retries after death or a stall in Claude New Game sessions (default: 1)",
+    )
     st.add_argument("--driver-timeout-s", type=float, default=None)
     st.add_argument("--wall-limit-s", type=float, default=4 * 3600.0)
     st.add_argument("--max-active-ms", type=int, default=15 * 60 * 1000)
@@ -137,7 +149,7 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
     if senses >= 3:
         from vibqa.play.v3 import reply_schema_v3
 
-        schema = reply_schema_v3()
+        schema = reply_schema_v3(clean=getattr(args, "goal", "") == "new_game")
     else:
         schema = reply_schema(senses)
 
@@ -173,11 +185,23 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
     raise SystemExit(f"unknown driver {provider!r}")
 
 
+def _recovery_node(result: dict[str, Any], from_node: str, retried: set[str]) -> str:
+    for node in reversed(result.get("nodes") or []):
+        if not isinstance(node, dict) or node.get("error"):
+            continue
+        nid = node.get("node_id")
+        if isinstance(nid, str) and nid and nid not in retried:
+            return nid
+    return from_node if from_node not in retried else ""
+
+
 def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     from vibqa.db import Database
     from vibqa.play.session import PlayOptions, PlaySession, new_session_id, rules_file, sessions_root
     from vibqa.runners.viblivion_runner import _pick_viblivion_build
 
+    if args.goal == "new_game":
+        args.senses = 3
     db = Database(cfg.db_path)
     try:
         build = dict(_pick_viblivion_build(db, args.build_id))
@@ -191,6 +215,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     delays = [float(x) for x in args.hold_delays.split(",") if x.strip()]
     opt = PlayOptions(
         goal=args.goal,
+        walkthrough=args.walkthrough,
         start_seed=seed,
         max_turns=args.max_turns if args.max_turns is not None else cfg.play.max_turns,
         driver_timeout_s=args.driver_timeout_s
@@ -208,25 +233,96 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         cross_build=bool(args.cross_build),
         checkpoints=not args.no_checkpoints,
     )
+    rules = rules_file(args.senses, goal=args.goal).read_text(encoding="utf-8")
+    claude_new_game = args.goal == "new_game" and (args.driver or cfg.play.driver_provider) == "claude-cli"
+    max_recoveries = (1 if args.recoveries is None else args.recoveries) if claude_new_game else 0
     sid = args.session_id or new_session_id()
-    sdir = sessions_root(cfg) / sid
-    sdir.mkdir(parents=True, exist_ok=True)
-    driver = _make_driver(cfg, args, sdir, rules_file(args.senses).read_text(encoding="utf-8"))
-    print(
-        json.dumps(
+    initial = opt
+    started = monotonic()
+    attempts: list[dict[str, Any]] = []
+    retried: set[str] = set()
+    model_turns = active_ms = 0
+    total_cost = 0.0
+    recovery: dict[str, Any] | None = None
+    refused: dict[str, Any] | None = None
+    while True:
+        sdir = sessions_root(cfg) / sid
+        sdir.mkdir(parents=True, exist_ok=True)
+        driver = _make_driver(cfg, args, sdir, rules)
+        if recovery is not None:
+            wall_remaining = initial.wall_limit_s - (monotonic() - started)
+            if wall_remaining <= 0:
+                break
+            opt = replace(opt, wall_limit_s=wall_remaining)
+        try:
+            sess = PlaySession(cfg, exe_path=exe, build=build, driver=driver, options=opt, session_id=sid)
+        except ValueError as exc:
+            if recovery is None:
+                raise
+            refused = {
+                "session_id": sid,
+                "from_node": opt.from_node,
+                "reason": str(exc),
+                "recovery": recovery,
+            }
+            break
+        announced = {
+            "session_id": sid,
+            "dir": str(sdir),
+            "timeline": str(sdir / "timeline.html"),
+            "build": build.get("id"),
+            "driver": driver.name,
+            "model": driver.model,
+        }
+        if recovery is not None:
+            announced.update(from_node=opt.from_node, recovery=recovery)
+        print(json.dumps(announced), flush=True)
+
+        res = sess.run()
+        attempts.append(
             {
                 "session_id": sid,
-                "dir": str(sdir),
-                "timeline": str(sdir / "timeline.html"),
-                "build": build.get("id"),
-                "driver": driver.name,
-                "model": driver.model,
+                "from_node": opt.from_node or None,
+                "stop_reason": res.get("stop_reason"),
+                "verdict": res.get("verdict"),
+                "cost_usd": res.get("cost_usd"),
+                "recovery": recovery,
             }
-        ),
-        flush=True,
-    )
-    sess = PlaySession(cfg, exe_path=exe, build=build, driver=driver, options=opt, session_id=sid)
-    res = sess.run()
+        )
+        turns, virtual_ms = res.get("model_turns"), res.get("virtual_ms")
+        accounted = type(turns) is int and turns >= 0 and type(virtual_ms) is int and virtual_ms >= 0
+        if accounted:
+            model_turns += turns
+            active_ms += virtual_ms
+        total_cost += res.get("cost_usd") or 0.0
+        turns_remaining = initial.max_turns - model_turns
+        active_remaining = initial.max_active_ms - active_ms
+        if (
+            len(attempts) > max_recoveries
+            or res.get("stop_reason") not in ("dead", "stalled")
+            or res.get("oblivion_processes_after") != []
+            or res.get("sandbox_removed") is not True
+            or res.get("result_write_error")
+            or not accounted
+            or turns_remaining <= 0
+            or active_remaining <= 0
+            or monotonic() - started >= initial.wall_limit_s
+        ):
+            break
+        nid = _recovery_node(res, opt.from_node, retried)
+        if not nid:
+            break
+        retried.add(nid)
+        recovery = {"session_id": sid, "reason": res["stop_reason"], "failure": res.get("failure_context")}
+        opt = replace(
+            opt,
+            from_node=nid,
+            skip_idle_check=False,
+            max_turns=turns_remaining,
+            max_active_ms=active_remaining,
+            recovery=recovery,
+        )
+        sid = new_session_id()
     keys = (
         "session_id",
         "stop_reason",
@@ -242,7 +338,20 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         "oblivion_processes_after",
         "sandbox_removed",
     )
-    print(json.dumps({k: res.get(k) for k in keys}, indent=1))
+    summary = {k: res.get(k) for k in keys}
+    if claude_new_game:
+        summary.update(
+            attempts=attempts,
+            aggregate={
+                "model_turns": model_turns,
+                "virtual_ms": active_ms,
+                "wall_s": round(monotonic() - started, 3),
+                "cost_usd": round(total_cost, 6),
+            },
+        )
+        if refused is not None:
+            summary["recovery_refused"] = refused
+    print(json.dumps(summary, indent=1))
     return 0 if res.get("verdict") == "passed" else 1
 
 

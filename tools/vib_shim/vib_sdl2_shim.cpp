@@ -37,6 +37,7 @@
 #include <tlhelp32.h>
 #include <math.h>
 #include <stdint.h>
+#include <atomic>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -521,6 +522,9 @@ static Uint32 g_mouseBtnMask = 0;
 // path checks it first, so scripted runs never execute any of it. Inputs delivered during a turn are
 // counted here by AdvanceInputScript and reported in the next observation.
 static bool g_turn = false;
+static bool g_turnNewGame = false;
+static bool g_turnVision = false;
+static std::atomic<bool> g_turnEnteredWorld{false};
 struct TurnDelivered {
     LONG64 keyDown, keyUp, mouseDx, mouseDy, btnDown, btnUp, forcedRelease;
 };
@@ -1465,6 +1469,9 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
                 TurnGate();   // AI play: may hold this frame until the next action arrives
         }
     }
+    // Startup movies need wall time between presents. Still run the input gate above.
+    if (g_turnNewGame && !g_turnEnteredWorld)
+        return g_realQPC(lpPerfCount);
     if (f != g_lastQpcFrame) {
         g_lastQpcFrame = f;
         g_sameFrameQpcCalls = 0;
@@ -1681,6 +1688,16 @@ static VirtualAlSource* FindAlSource(ALuint src, bool create) {
 }
 
 static void HkAlBufferCallbackSOFT(ALuint buffer, ALenum format, ALsizei freq, PFN_ALBufferCallbackSOFT callback, ALvoid* userptr) {
+    // The intro waits for consumed audio before presenting its next frame.
+    // Feed the null device in real time here. Per-present audio would stall it.
+    if (g_turnNewGame && !g_turnEnteredWorld && EnsureRealOpenAL() && g_realAlGetProcAddress) {
+        auto real = (PFN_alBufferCallbackSOFT)g_realAlGetProcAddress("alBufferCallbackSOFT");
+        if (real) {
+            ShimLog("TURN boot audio callback buffer=%u freq=%d", buffer, freq);
+            real(buffer, format, freq, callback, userptr);
+            return;
+        }
+    }
     EnterCriticalSection(&g_alCs);
     VirtualAlBuffer* b = FindAlBuffer(buffer, true);
     if (b) {
@@ -2067,6 +2084,47 @@ static PdbTelemetryConfig g_pdb = {
     0x2D4u, 0x3F4u, 0x514u, 0x518u, 0x51Cu, 0x520u,
     0x4Cu, 0x4Eu, 0xE8u, 0xF8u
 };
+// Possessions layouts are optional. Some real member offsets are zero.
+static struct PossessionsLayout {
+    uint32_t container = UINT32_MAX;
+    uint32_t spells = UINT32_MAX;
+    uint32_t extraHead = UINT32_MAX;
+    uint32_t selected = UINT32_MAX;
+    uint32_t magic = UINT32_MAX;
+    uint32_t baseCount = UINT32_MAX;
+    uint32_t baseForm = UINT32_MAX;
+    uint32_t changes = UINT32_MAX;
+    uint32_t changeList = UINT32_MAX;
+    uint32_t weight = UINT32_MAX;
+    uint32_t delta = UINT32_MAX;
+    uint32_t changeForm = UINT32_MAX;
+    uint32_t stackList = UINT32_MAX;
+    uint32_t extraType = UINT32_MAX;
+    uint32_t extraNext = UINT32_MAX;
+    uint32_t listNext = UINT32_MAX;
+    uint32_t listItem = UINT32_MAX;
+    uint32_t wornFlags = UINT32_MAX;
+    uint64_t defaultSpell = 0;
+    uint64_t capacityFn = 0;
+    uint64_t baseAvFn = 0;
+} g_possessions;
+static struct ActiveEffectsLayout {
+    uint32_t list = UINT32_MAX;
+    uint32_t next = UINT32_MAX;
+    uint32_t item = UINT32_MAX;
+    uint32_t elapsed = UINT32_MAX;
+    uint32_t spell = UINT32_MAX;
+    uint32_t effect = UINT32_MAX;
+    uint32_t started = UINT32_MAX;
+    uint32_t finished = UINT32_MAX;
+    uint32_t done = UINT32_MAX;
+    uint32_t magnitude = UINT32_MAX;
+    uint32_t duration = UINT32_MAX;
+    uint32_t type = UINT32_MAX;
+    uint32_t source = UINT32_MAX;
+    uint32_t code = UINT32_MAX;
+    uint64_t formIdFn = 0;
+} g_activeEffects;
 static bool             g_pdbHasRvas = false;
 static HANDLE           g_stateFile = INVALID_HANDLE_VALUE;
 static CRITICAL_SECTION g_stateCs;
@@ -2239,6 +2297,42 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_proc_breath") == 0) { g_pdb.offProcBreath = (uint32_t)val; return true; }
     if (_stricmp(key, "off_proc_weapon_drawn") == 0) { g_pdb.offProcWeaponDrawn = (uint32_t)val; return true; }
     if (_stricmp(key, "off_quest_stage") == 0) { g_pdb.offQuestStage = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_container") == 0) { g_possessions.container = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_spells") == 0) { g_possessions.spells = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_extra_head") == 0) { g_possessions.extraHead = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_selected") == 0) { g_possessions.selected = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_magic") == 0) { g_possessions.magic = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_base_count") == 0) { g_possessions.baseCount = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_base_form") == 0) { g_possessions.baseForm = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_changes") == 0) { g_possessions.changes = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_change_list") == 0) { g_possessions.changeList = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_weight") == 0) { g_possessions.weight = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_delta") == 0) { g_possessions.delta = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_change_form") == 0) { g_possessions.changeForm = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_stack_list") == 0) { g_possessions.stackList = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_extra_type") == 0) { g_possessions.extraType = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_extra_next") == 0) { g_possessions.extraNext = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_list_next") == 0) { g_possessions.listNext = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_list_item") == 0) { g_possessions.listItem = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_worn_flags") == 0) { g_possessions.wornFlags = (uint32_t)val; return true; }
+    if (_stricmp(key, "pos_default_spell") == 0) { g_possessions.defaultSpell = val; return true; }
+    if (_stricmp(key, "pos_capacity_fn") == 0) { g_possessions.capacityFn = val; return true; }
+    if (_stricmp(key, "pos_base_av_fn") == 0) { g_possessions.baseAvFn = val; return true; }
+    if (_stricmp(key, "ae_list") == 0) { g_activeEffects.list = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_next") == 0) { g_activeEffects.next = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_item") == 0) { g_activeEffects.item = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_elapsed") == 0) { g_activeEffects.elapsed = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_spell") == 0) { g_activeEffects.spell = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_effect") == 0) { g_activeEffects.effect = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_started") == 0) { g_activeEffects.started = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_finished") == 0) { g_activeEffects.finished = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_done") == 0) { g_activeEffects.done = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_magnitude") == 0) { g_activeEffects.magnitude = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_duration") == 0) { g_activeEffects.duration = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_type") == 0) { g_activeEffects.type = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_source") == 0) { g_activeEffects.source = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_code") == 0) { g_activeEffects.code = (uint32_t)val; return true; }
+    if (_stricmp(key, "ae_form_id_fn") == 0) { g_activeEffects.formIdFn = val; return true; }
     return false;
 }
 
@@ -3704,6 +3798,9 @@ static int      g_turnSettle = 0;
 static bool     g_turnSettleTimeout = false;
 static bool     g_turnStopOnTarget = false;
 static int      g_turnStartMode = 1;
+static int      g_turnStartMenu = 0;
+static LONG64   g_turnLastTick = -1;
+static LONG64   g_introSkipSeq = -1;
 static uint32_t g_turnStartCell = 0;
 static uint32_t g_turnStartTarget = 0;
 static char     g_turnStopReason[48] = "start";
@@ -3969,7 +4066,7 @@ static void NearbyAddCell(uintptr_t cell, const float* ppos) {
             continue;
         float dx = x - ppos[0], dy = y - ppos[1];
         float d2 = dx * dx + dy * dy;
-        if (d2 > kNearbyRadius * kNearbyRadius)
+        if (!g_turnVision && d2 > kNearbyRadius * kNearbyRadius)
             continue;
         NearbyEnt e;
         e.ref = *(volatile uint32_t*)(ref + g_pdb.offFormId);
@@ -4057,7 +4154,10 @@ static void TurnAddNearby(const TurnSample& t) {
     if (!ok)
         return;
     // Partial selection sort: nearest kNearbyOut.
-    int n = g_nearbyN < kNearbyOut ? g_nearbyN : kNearbyOut;
+    // Keep the ordinary observation compact. A map query can use the wider live
+    // sample without putting every loaded reference into the model prompt.
+    int limit = g_turnVision ? 256 : kNearbyOut;
+    int n = g_nearbyN < limit ? g_nearbyN : limit;
     for (int i = 0; i < n; ++i) {
         int m = i;
         for (int j = i + 1; j < g_nearbyN; ++j)
@@ -4273,18 +4373,501 @@ static void TurnAddWatch(const TurnSample& t) {
     TurnObsAdd("%s", tmp);
 }
 
+// Vision sessions get a read-only view of what the player owns. Inventory menu accessors
+// create InventoryChanges and the weight getter can fill a cache, so do not call them.
+static constexpr int kPossessionsRows = 512;
+static constexpr int kPossessionsScan = 1024;
+static constexpr int kPossessionsStacks = 256;
+static constexpr uint8_t kContainerChanges = 26; // ExtraDataList.h
+static constexpr uint8_t kWornMask = (1u << (27 % 8)) | (1u << (28 % 8)); // Worn / WornLeft
+
+struct PossessionItem {
+    uint32_t id;
+    int64_t count;
+    uint8_t formType;
+    bool inBase, hasChange, equipped, wornKnown;
+};
+struct PossessionSpell {
+    uint32_t id;
+    bool selected;
+};
+struct TurnPossessions {
+    PossessionItem items[kPossessionsRows];
+    PossessionSpell spells[kPossessionsRows];
+    int nItems, nSpells;
+    uint32_t selectedSpell;
+    float weight, capacity, maxHp, maxMp;
+    bool hasWeight, hasCapacity, hasMaxHp, hasMaxMp;
+};
+
+static uintptr_t PossessionPtr(uintptr_t base, uint32_t offset) {
+    return *(volatile uintptr_t*)(base + offset);
+}
+
+static PossessionItem* PossessionItemOf(TurnPossessions* out, uintptr_t form) {
+    if (!IsValidUserPtr(form))
+        return nullptr;
+    uint32_t id = *(volatile uint32_t*)(form + g_pdb.offFormId);
+    uint8_t type = *(volatile uint8_t*)(form + g_pdb.offFormType);
+    if (!id || !type || type == 37 || type == 43) // LVLC/LVLI are templates, not owned items
+        return nullptr;
+    for (int i = 0; i < out->nItems; ++i)
+        if (out->items[i].id == id)
+            return out->items[i].formType == type ? &out->items[i] : nullptr;
+    if (out->nItems == kPossessionsRows)
+        return nullptr;
+    PossessionItem* item = &out->items[out->nItems++];
+    item->id = id;
+    item->formType = type;
+    item->wornKnown = true;
+    return item;
+}
+
+static bool PossessionWorn(uintptr_t list, bool* worn) {
+    *worn = false;
+    const auto& off = g_possessions;
+    for (int i = 0; list && i < kPossessionsStacks; ++i) {
+        if (!IsValidUserPtr(list))
+            return false;
+        uintptr_t extra = PossessionPtr(list, off.listItem);
+        if (extra) {
+            if (!IsValidUserPtr(extra))
+                return false;
+            // BaseExtraList stores the worn markers as bits 27 and 28. GetWorn(false) tests both.
+            if (*(volatile uint8_t*)(extra + off.wornFlags + 27 / 8) & kWornMask) {
+                *worn = true;
+                return true;
+            }
+        }
+        list = PossessionPtr(list, off.listNext);
+    }
+    return !list;
+}
+
+static bool SamplePossessionItems(uintptr_t pl, uintptr_t npc, uintptr_t* inventory, TurnPossessions* out) {
+    const auto& off = g_possessions;
+    if (off.container == UINT32_MAX || off.listItem == UINT32_MAX || off.listNext == UINT32_MAX ||
+        off.baseCount == UINT32_MAX || off.baseForm == UINT32_MAX || off.extraHead == UINT32_MAX ||
+        off.extraType == UINT32_MAX || off.extraNext == UINT32_MAX || off.changes == UINT32_MAX ||
+        off.changeList == UINT32_MAX || off.delta == UINT32_MAX || off.changeForm == UINT32_MAX)
+        return false;
+
+    bool complete = true;
+    __try {
+        uintptr_t node = npc + off.container;
+        int scanned = 0;
+        while (node && scanned++ < kPossessionsScan) {
+            if (!IsValidUserPtr(node))
+                return false;
+            uintptr_t entry = PossessionPtr(node, off.listItem);
+            if (entry) {
+                if (!IsValidUserPtr(entry))
+                    return false;
+                auto* item = PossessionItemOf(out, PossessionPtr(entry, off.baseForm));
+                if (!item || item->inBase) {
+                    complete = false;
+                } else {
+                    int64_t count = *(volatile int32_t*)(entry + off.baseCount);
+                    item->count = count < 0 ? -count : count;
+                    item->inBase = true;
+                }
+            }
+            node = PossessionPtr(node, off.listNext);
+        }
+        complete &= !node;
+
+        // BaseExtraList::GetExtraData updates a lookup cache. Walk pHead directly instead.
+        uintptr_t extra = PossessionPtr(pl, off.extraHead);
+        scanned = 0;
+        for (; extra && scanned++ < kPossessionsScan; extra = PossessionPtr(extra, off.extraNext)) {
+            if (!IsValidUserPtr(extra))
+                return false;
+            if (*(volatile uint8_t*)(extra + off.extraType) == kContainerChanges) {
+                *inventory = PossessionPtr(extra, off.changes);
+                if (!IsValidUserPtr(*inventory))
+                    return false;
+                break;
+            }
+        }
+        if (!*inventory)
+            return complete && !extra;
+
+        node = PossessionPtr(*inventory, off.changeList);
+        scanned = 0;
+        while (node && scanned++ < kPossessionsScan) {
+            if (!IsValidUserPtr(node))
+                return false;
+            uintptr_t change = PossessionPtr(node, off.listItem);
+            if (change) {
+                if (!IsValidUserPtr(change))
+                    return false;
+                auto* item = PossessionItemOf(out, PossessionPtr(change, off.changeForm));
+                if (!item || item->hasChange) {
+                    complete = false;
+                } else {
+                    int32_t delta = *(volatile int32_t*)(change + off.delta);
+                    // InventoryChanges::GetObjectCount treats a zero/zero change entry as one item.
+                    item->count = !item->count && !delta ? 1 : item->count + delta;
+                    item->hasChange = true;
+                    item->wornKnown = off.stackList != UINT32_MAX && off.wornFlags != UINT32_MAX &&
+                        PossessionWorn(PossessionPtr(change, off.stackList), &item->equipped);
+                    complete &= item->wornKnown && item->count >= 0 && item->count <= INT32_MAX;
+                }
+            }
+            node = PossessionPtr(node, off.listNext);
+        }
+        return complete && !node;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+static bool SamplePossessionSpells(uintptr_t exeBase, uintptr_t pl, uintptr_t npc, TurnPossessions* out) {
+    const auto& off = g_possessions;
+    if (off.spells == UINT32_MAX || off.listNext == UINT32_MAX || off.listItem == UINT32_MAX ||
+        off.selected == UINT32_MAX || off.magic == UINT32_MAX)
+        return false;
+    bool complete = true;
+    __try {
+        uintptr_t selected = PossessionPtr(pl, off.selected);
+        if (!selected) {
+            // GetSelectedSpell falls back to this SpellItem global.
+            complete = off.defaultSpell != 0;
+            uintptr_t fallback = complete ? PossessionPtr(exeBase + (uintptr_t)off.defaultSpell, 0) : 0;
+            if (IsValidUserPtr(fallback) && *(volatile uint8_t*)(fallback + g_pdb.offFormType) == 16) {
+                out->selectedSpell = *(volatile uint32_t*)(fallback + g_pdb.offFormId);
+                selected = fallback + off.magic;
+            } else if (fallback) {
+                complete = false;
+            }
+        }
+        uintptr_t node = npc + off.spells;
+        int scanned = 0;
+        for (; node && scanned++ < kPossessionsScan; node = PossessionPtr(node, off.listNext)) {
+            if (!IsValidUserPtr(node))
+                return false;
+            uintptr_t spell = PossessionPtr(node, off.listItem);
+            if (!spell)
+                continue;
+            if (!IsValidUserPtr(spell) || *(volatile uint8_t*)(spell + g_pdb.offFormType) != 16)
+                return false;
+            uint32_t id = *(volatile uint32_t*)(spell + g_pdb.offFormId);
+            if (!id || out->nSpells == kPossessionsRows)
+                return false;
+            bool picked = selected == spell + off.magic;
+            if (picked)
+                out->selectedSpell = id;
+            out->spells[out->nSpells++] = {id, picked};
+        }
+        // Selected weapon enchantments, if any, are not part of the learned spell list.
+        return complete && !node && (!selected || out->selectedSpell);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+static void SamplePossessionCarry(uintptr_t exeBase, uintptr_t pl, uintptr_t inventory, TurnPossessions* out) {
+    const auto& off = g_possessions;
+    if (!off.capacityFn || !g_pdb.offPcMagicMod || !g_pdb.offPcScriptMod || !g_pdb.offPcGameMod)
+        return;
+    __try {
+        // The capacity query reads Strength only. GetInventoryEncumbrance also recaches the inventory.
+        typedef float (*GetCapacity)(void*);
+        auto getCapacity = (GetCapacity)(exeBase + (uintptr_t)off.capacityFn);
+        float capacity = getCapacity((void*)pl);
+        constexpr uint32_t encumbrance = 11u * sizeof(float);
+        float delta = *(volatile float*)(pl + g_pdb.offPcMagicMod + encumbrance) +
+                      *(volatile float*)(pl + g_pdb.offPcScriptMod + encumbrance) +
+                      *(volatile float*)(pl + g_pdb.offPcGameMod + encumbrance);
+        if (!IsFiniteFloat(delta))
+            return;
+        if (delta < 0.0f)
+            capacity -= delta;
+        if (IsFiniteFloat(capacity) && capacity >= 0.0f) {
+            out->capacity = capacity;
+            out->hasCapacity = true;
+        }
+        if (IsValidUserPtr(inventory) && off.weight != UINT32_MAX) {
+            float weight = *(volatile float*)(inventory + off.weight); // -1 means the cache is stale
+            if (!IsFiniteFloat(weight) || weight < 0.0f)
+                return;
+            if (delta > 0.0f)
+                weight += delta;
+            if (IsFiniteFloat(weight)) {
+                out->weight = weight;
+                out->hasWeight = true;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+}
+
+static void SamplePossessionMaxima(uintptr_t exeBase, uintptr_t pl, TurnPossessions* out) {
+    if (!g_possessions.baseAvFn || !g_pdb.offPcMagicMod)
+        return;
+    __try {
+        // StatsMenu uses base value + positive magic fortification for the displayed maxima.
+        typedef int32_t (*GetBaseAv)(void*, int);
+        auto getBaseAv = (GetBaseAv)(exeBase + (uintptr_t)g_possessions.baseAvFn);
+        constexpr int health = 8, magicka = 9;
+        float magHp = *(volatile float*)(pl + g_pdb.offPcMagicMod + health * sizeof(float));
+        float magMp = *(volatile float*)(pl + g_pdb.offPcMagicMod + magicka * sizeof(float));
+        if (IsFiniteFloat(magHp)) {
+            out->maxHp = (float)getBaseAv((void*)pl, health) + (magHp > 0.0f ? magHp : 0.0f);
+            out->hasMaxHp = IsFiniteFloat(out->maxHp) && out->maxHp >= 0.0f;
+        }
+        if (IsFiniteFloat(magMp)) {
+            out->maxMp = (float)getBaseAv((void*)pl, magicka) + (magMp > 0.0f ? magMp : 0.0f);
+            out->hasMaxMp = IsFiniteFloat(out->maxMp) && out->maxMp >= 0.0f;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+}
+
+static bool SamplePossessions(const TurnSample& t, TurnPossessions* out, bool* spellsComplete) {
+    *spellsComplete = false;
+    if (!t.s.hasPlayer || !t.s.hasCell)
+        return false;
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t pl = PossessionPtr(exeBase + (uintptr_t)g_pdb.rvaPlayer, 0);
+        if (!IsValidUserPtr(pl))
+            return false;
+        uintptr_t npc = PossessionPtr(pl, g_pdb.offRefBase);
+        if (!IsValidUserPtr(npc) || *(volatile uint8_t*)(npc + g_pdb.offFormType) != 35)
+            return false;
+        uintptr_t inventory = 0;
+        bool itemsComplete = SamplePossessionItems(pl, npc, &inventory, out);
+        *spellsComplete = SamplePossessionSpells(exeBase, pl, npc, out);
+        SamplePossessionCarry(exeBase, pl, inventory, out);
+        SamplePossessionMaxima(exeBase, pl, out);
+        return itemsComplete;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+static constexpr int kActiveEffectRows = 256;
+enum class ActiveEffectState { Inactive, Retired, Timed, Ongoing };
+struct TurnActiveEffect {
+    uint32_t code, spellId, sourceId;
+    float magnitude, duration, remaining;
+    ActiveEffectState state;
+};
+
+static bool SampleActiveEffectSpell(uintptr_t exeBase, uintptr_t effect, TurnActiveEffect* out) {
+    const auto& off = g_activeEffects;
+    __try {
+        if (off.spell != UINT32_MAX && off.formIdFn) {
+            uintptr_t magic = PossessionPtr(effect, off.spell);
+            if (magic) {
+                if (!IsValidUserPtr(magic))
+                    return false;
+                // This getter only casts to MagicItemForm or MagicItemObject and reads the form ID.
+                typedef uint32_t (*GetFormId)(void*);
+                auto getFormId = (GetFormId)(exeBase + (uintptr_t)off.formIdFn);
+                out->spellId = getFormId((void*)magic);
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+static bool SampleActiveEffects(const TurnSample& t, TurnActiveEffect* out, int* count, bool* valid) {
+    const auto& off = g_activeEffects;
+    if (!t.s.hasPlayer || !t.s.hasCell || off.list == UINT32_MAX || off.next == UINT32_MAX ||
+        off.item == UINT32_MAX || off.elapsed == UINT32_MAX || off.effect == UINT32_MAX ||
+        off.started == UINT32_MAX || off.finished == UINT32_MAX || off.done == UINT32_MAX ||
+        off.source == UINT32_MAX || off.magnitude == UINT32_MAX || off.duration == UINT32_MAX ||
+        off.type == UINT32_MAX || off.code == UINT32_MAX)
+        return false;
+    bool complete = true;
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t pl = PossessionPtr(exeBase + (uintptr_t)g_pdb.rvaPlayer, 0);
+        if (!IsValidUserPtr(pl))
+            return false;
+        uintptr_t node = PossessionPtr(pl, off.list);
+        if (!node) {
+            *valid = true;
+            return true;
+        }
+        int checked = 0;
+        for (; node && checked < kActiveEffectRows; node = PossessionPtr(node, off.next), ++checked) {
+            if (!IsValidUserPtr(node))
+                return false;
+            uintptr_t effect = PossessionPtr(node, off.item);
+            *valid = true;
+            if (!effect)
+                continue;
+            if (!IsValidUserPtr(effect))
+                return false;
+            uintptr_t item = PossessionPtr(effect, off.effect);
+            if (!IsValidUserPtr(item)) {
+                complete = false;
+                continue;
+            }
+            float magnitude = *(volatile float*)(effect + off.magnitude);
+            float duration = *(volatile float*)(effect + off.duration);
+            float elapsed = *(volatile float*)(effect + off.elapsed);
+            int32_t type = *(volatile int32_t*)(effect + off.type);
+            if (!IsFiniteFloat(magnitude) || !IsFiniteFloat(duration) || !IsFiniteFloat(elapsed) ||
+                duration < 0.0f || elapsed < 0.0f || type < 0 || type >= 10) {
+                complete = false;
+                continue;
+            }
+            uint32_t code = *(volatile uint32_t*)(item + off.code);
+            uint8_t finished = *(volatile uint8_t*)(effect + off.finished);
+            uint8_t done = *(volatile uint8_t*)(effect + off.done);
+            uint8_t started = *(volatile uint8_t*)(effect + off.started);
+            uintptr_t source = PossessionPtr(effect, off.source);
+            if (!code || code == UINT32_MAX || finished > 1 || done > 1 || started > 1 ||
+                (source && !IsValidUserPtr(source))) {
+                complete = false;
+                continue;
+            }
+            uint32_t sourceId = source ? *(volatile uint32_t*)(source + g_pdb.offFormId) : 0;
+            uint8_t sourceType = source ? *(volatile uint8_t*)(source + g_pdb.offFormType) : 0;
+            auto& row = out[(*count)++];
+            row.code = code;
+            row.sourceId = sourceId;
+            row.magnitude = magnitude;
+            row.duration = duration;
+            row.remaining = duration > elapsed ? duration - elapsed : 0.0f;
+            // FromWornEnchantment tests the source form (armor/clothing), not bWornEnchantment.
+            bool ongoing = type == 1 || type == 4 || sourceType == 20 || sourceType == 22;
+            if (finished || done)
+                row.state = ActiveEffectState::Retired;
+            else if (!started)
+                row.state = ActiveEffectState::Inactive;
+            else if (ongoing)
+                row.state = ActiveEffectState::Ongoing;
+            else if (row.remaining > 0.0f)
+                row.state = ActiveEffectState::Timed;
+            else
+                row.state = ActiveEffectState::Inactive;
+            complete &= SampleActiveEffectSpell(exeBase, effect, &row);
+        }
+        return complete && !node;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+static void TurnAddActiveEffects(const TurnSample& t, int rowLimit, bool* complete) {
+    TurnActiveEffect effects[kActiveEffectRows] = {};
+    int count = 0;
+    bool valid = false;
+    *complete = SampleActiveEffects(t, effects, &count, &valid);
+    TurnObsAdd(",\"effects\":[");
+    for (int i = 0; i < count; ++i) {
+        if (g_turnObsLen >= rowLimit) {
+            *complete = false;
+            break;
+        }
+        const auto& row = effects[i];
+        char code[11] = {};
+        bool readable = true;
+        for (int ch = 0; ch < 4; ++ch) {
+            char c = (char)(row.code >> (8 * ch));
+            code[ch] = c;
+            readable &= (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        }
+        if (!readable)
+            _snprintf_s(code, sizeof(code), _TRUNCATE, "0x%08X", (unsigned)row.code);
+        const char* state = "inactive";
+        bool active = false;
+        if (row.state == ActiveEffectState::Retired)
+            state = "retired";
+        else if (row.state == ActiveEffectState::Timed) {
+            state = "timed";
+            active = true;
+        } else if (row.state == ActiveEffectState::Ongoing) {
+            state = "ongoing";
+            active = true;
+        }
+        TurnObsAdd("%s{\"code\":\"%s\",\"state\":\"%s\",\"active\":%s,\"magnitude\":%.6g,\"duration_s\":%.6g",
+                   i ? "," : "", code, state, active ? "true" : "false", (double)row.magnitude, (double)row.duration);
+        if (row.state == ActiveEffectState::Timed)
+            TurnObsAdd(",\"remaining_s\":%.6g", (double)row.remaining);
+        else
+            TurnObsAdd(",\"remaining_s\":null");
+        if (row.spellId)
+            TurnObsAdd(",\"spell_id\":\"%08X\"", (unsigned)row.spellId);
+        if (row.sourceId)
+            TurnObsAdd(",\"source_id\":\"%08X\"", (unsigned)row.sourceId);
+        TurnObsAdd("}");
+    }
+    TurnObsAdd("],\"effects_valid\":%s,\"effects_complete\":%s",
+               valid ? "true" : "false", *complete ? "true" : "false");
+}
+
+static void TurnAddPossessions(const TurnSample& t) {
+    TurnPossessions sampled = {};
+    bool spellsComplete = false;
+    bool itemsComplete = SamplePossessions(t, &sampled, &spellsComplete);
+    // Preserve a closing tail for this object and the observation's delivery and validity fields.
+    constexpr int rowLimit = (int)sizeof(g_turnObsBuf) - 2048;
+    TurnObsAdd(",\"possessions\":{\"items\":[");
+    int emitted = 0;
+    for (int i = 0; i < sampled.nItems; ++i) {
+        const auto& item = sampled.items[i];
+        if (item.count <= 0 || item.count > INT32_MAX)
+            continue;
+        if (g_turnObsLen >= rowLimit) {
+            itemsComplete = false;
+            break;
+        }
+        const char* equipped = !item.wornKnown ? "null" : item.equipped ? "true" : "false";
+        TurnObsAdd("%s{\"id\":\"%08X\",\"ft\":%u,\"count\":%d,\"equipped\":%s}",
+                   emitted++ ? "," : "", (unsigned)item.id, (unsigned)item.formType, (int)item.count, equipped);
+    }
+    TurnObsAdd("],\"spells\":[");
+    for (int i = 0; i < sampled.nSpells; ++i) {
+        if (g_turnObsLen >= rowLimit) {
+            spellsComplete = false;
+            break;
+        }
+        const auto& spell = sampled.spells[i];
+        TurnObsAdd("%s{\"id\":\"%08X\",\"selected\":%s}",
+                   i ? "," : "", (unsigned)spell.id, spell.selected ? "true" : "false");
+    }
+    TurnObsAdd("]");
+    if (sampled.selectedSpell)
+        TurnObsAdd(",\"selected_spell\":\"%08X\"", (unsigned)sampled.selectedSpell);
+    if (sampled.hasWeight)
+        TurnObsAdd(",\"carry_weight\":%.3f", (double)sampled.weight);
+    if (sampled.hasCapacity)
+        TurnObsAdd(",\"carry_capacity\":%.3f", (double)sampled.capacity);
+    if (sampled.hasMaxHp)
+        TurnObsAdd(",\"max_hp\":%.3f", (double)sampled.maxHp);
+    if (sampled.hasMaxMp)
+        TurnObsAdd(",\"max_mp\":%.3f", (double)sampled.maxMp);
+    bool effectsComplete = false;
+    TurnAddActiveEffects(t, rowLimit, &effectsComplete);
+    bool vitalsComplete = sampled.hasWeight && sampled.hasCapacity && sampled.hasMaxHp && sampled.hasMaxMp;
+    TurnObsAdd(",\"items_complete\":%s,\"spells_complete\":%s,\"vitals_complete\":%s,\"complete\":%s}",
+               itemsComplete ? "true" : "false", spellsComplete ? "true" : "false",
+               vitalsComplete ? "true" : "false", itemsComplete && spellsComplete && vitalsComplete && effectsComplete ? "true" : "false");
+}
+
 // Menu tiles: the top menu's tile tree (Menu::xMenuList[top - 1001]) as the player sees it. Every tile that
 // has text (trait `string`) or a click id (trait `id` > 0) is listed with its position in menu units from the
 // top-left of the canvas (Tile::GetRealX/Y: a tile's x plus the x of every ancestor whose locus is set), its
 // size, visibility (trait `visible` 1 = false on it or an ancestor) and `target` (accepts clicks). The cursor
 // is InterfaceManager::sRealCursorPos in screen pixels. The session turns this into menu options.
 enum { kTrVisible = 4001, kTrLocus = 4006, kTrAlpha = 4007, kTrId = 4008, kTrListIndex = 4010, kTrY = 4012,
-       kTrX = 4013, kTrTarget = 4041, kTrHeight = 4042, kTrWidth = 4043, kTrString = 4062 };
+       kTrX = 4013, kTrTarget = 4041, kTrHeight = 4042, kTrWidth = 4043, kTrString = 4062,
+       kTrUser10 = 4024, kTrFilename = 4070 };
 struct MenuTileOut {
     int parent;
     int id, listIndex;
     float x, y, w, h, alpha;
-    int vis, visTrait, target, hasAlpha;
+    int vis, visTrait, target, hasAlpha, equipped;
     char name[48];
     char str[320];
 };
@@ -4362,7 +4945,8 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             uintptr_t tile = cur.tile;
             float x = 0, y = 0, w = 0, h = 0, locus = 0, alpha = 1, vis = 0, id = 0, tgt = 0, li = -1;
             int hasAlpha = 0, hasId = 0, hasLi = 0;
-            uintptr_t str = 0;
+            float user10 = 0;
+            uintptr_t str = 0, icon = 0;
             uintptr_t it = *(volatile uintptr_t*)(tile + g_pdb.offTileTraits + g_pdb.offListHead);
             for (int guard = 0; IsValidUserPtr(it) && guard < 512; ++guard) {
                 uintptr_t v = *(volatile uintptr_t*)(it + g_pdb.offItemElem);
@@ -4383,14 +4967,23 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
                 case kTrTarget: tgt = fv; break;
                 case kTrListIndex: li = fv; hasLi = 1; break;
                 case kTrString: str = *(volatile uintptr_t*)(v + g_pdb.offTvString); break;
+                case kTrUser10: user10 = fv; break;
+                case kTrFilename: icon = *(volatile uintptr_t*)(v + g_pdb.offTvString); break;
                 default: break;
                 }
             }
             // Only `visible` = 1 hides a subtree. Alpha is not inherited (a text child sets its own alpha,
             // often 255 under a layout tile with alpha 0), so it is reported per tile and judged by the session.
             int hidden = cur.hidden || (vis == 1.0f);
+            // Hundreds of invisible face sliders otherwise fill all 160 slots before
+            // the visible name field. The visibility trait hides the entire subtree.
+            if (g_turnVision && hidden)
+                continue;
             int outIdx = cur.parentOut;
             char sbuf[320];
+            // HUDMainMenu IDs 5 and 6 are the equipped item and selected spell icons.
+            if (top == 1004 && (id == 5.0f || id == 6.0f))
+                str = icon;
             CopyGameStr(str, sbuf, sizeof(sbuf));
             if ((sbuf[0] || (hasId && id > 0.0f)) && g_menuOutN < kMenuTilesOut) {
                 MenuTileOut& o = g_menuOut[g_menuOutN];
@@ -4403,6 +4996,8 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
                 o.h = h;
                 o.alpha = alpha;
                 o.hasAlpha = hasAlpha;
+                // InventoryMenu and MagicMenu set row user10 to 2 for worn/selected, 1 otherwise.
+                o.equipped = user10 == 2.0f ? 1 : user10 == 1.0f ? 0 : -1;
                 o.vis = hidden ? 0 : 1;
                 o.visTrait = (int)vis;
                 o.target = (tgt == 2.0f) ? 1 : 0;
@@ -4448,6 +5043,74 @@ static void TurnAddJsonStr(const char* s) {
     TurnObsAdd("%s", buf);
 }
 
+// General subtitles and transient notices can come and go entirely within a
+// walk or wait. Keep their order between physical turns. Only read visible
+// text from HUDSubtitleMenu and destination/lock text from HUDInfoMenu.
+// The compass and private quest data never feed these fields.
+static char g_hudNow[2][320] = {};
+static char g_hudSince[12][320] = {};
+static int g_hudSinceN = 0;
+
+static bool VisibleHudText(const MenuTileOut& o) {
+    return o.vis && (!o.hasAlpha || o.alpha > 0) && o.str[strspn(o.str, " \r\n\t")];
+}
+
+static void SampleTurnHud(const TurnSample& t) {
+    if (!g_pdb.rvaMenuList || !g_pdb.offTileTraits || !g_pdb.offTileChildren)
+        return;
+    int visited = 0, cls = 0;
+    const char* lines[2] = {"", ""};
+    if (t.imOk && t.im.hasIm && (t.im.mode == 1 || t.im.mode == 2) &&
+        SampleMenuTiles(1010, &visited, &cls)) {
+        for (int i = 0; i < g_menuOutN; ++i) {
+            const MenuTileOut& o = g_menuOut[i];
+            if (((o.id == 1 && t.im.mode == 1) || o.id == 2) && VisibleHudText(o))
+                lines[o.id - 1] = o.str;
+        }
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (strcmp(g_hudNow[i], lines[i]) == 0)
+            continue;
+        strcpy_s(g_hudNow[i], lines[i]);
+        if (*lines[i] && g_hudSinceN < (int)_countof(g_hudSince))
+            strcpy_s(g_hudSince[g_hudSinceN++], sizeof(g_hudSince[0]), lines[i]);
+    }
+}
+
+static void TurnAddHud(const TurnSample& t) {
+    TurnObsAdd(",\"hud_since\":[");
+    for (int i = 0; i < g_hudSinceN; ++i) {
+        if (i) TurnObsAdd(",");
+        TurnAddJsonStr(g_hudSince[i]);
+    }
+    TurnObsAdd("],\"hud\":[");
+    int n = 0, visited = 0, cls = 0;
+    for (const auto& line : g_hudNow) {
+        if (!line[0]) continue;
+        if (n++) TurnObsAdd(",");
+        TurnAddJsonStr(line);
+    }
+    if (t.valid && t.im.mode == 1 && g_pdb.rvaMenuList && g_pdb.offTileTraits &&
+        g_pdb.offTileChildren && SampleMenuTiles(1005, &visited, &cls)) {
+        for (int i = 0; i < g_menuOutN; ++i) {
+            const MenuTileOut& o = g_menuOut[i];
+            if ((o.id != 9 && o.id != 10) || !VisibleHudText(o)) continue;
+            if (n++) TurnObsAdd(",");
+            TurnAddJsonStr(o.str);
+        }
+    }
+    TurnObsAdd("]");
+    if (t.valid && g_pdb.rvaMenuList && g_pdb.offTileTraits && g_pdb.offTileChildren &&
+        SampleMenuTiles(1004, &visited, &cls)) {
+        for (int i = 0; i < g_menuOutN; ++i) {
+            const MenuTileOut& o = g_menuOut[i];
+            if ((o.id != 5 && o.id != 6) || !o.str[0]) continue;
+            TurnObsAdd(o.id == 5 ? ",\"equipment_icon\":" : ",\"spell_icon\":");
+            TurnAddJsonStr(o.str);
+        }
+    }
+}
+
 static void TurnAddMenu(const TurnSample& t) {
     if (!g_pdb.rvaMenuList || !g_pdb.offTileTraits || !g_pdb.offTileChildren || !t.im.hasIm)
         return;
@@ -4483,6 +5146,8 @@ static void TurnAddMenu(const TurnSample& t) {
                    o.target);
         if (o.hasAlpha)
             TurnObsAdd(",\"a\":%.0f", (double)o.alpha);
+        if (g_turnVision && (menuClass == 1002 || menuClass == 1022) && o.id > 0 && o.equipped >= 0)
+            TurnObsAdd(",\"equipped\":%s", o.equipped ? "true" : "false");
         if (o.str[0]) {
             TurnObsAdd(",\"s\":");
             TurnAddJsonStr(o.str);
@@ -4527,7 +5192,13 @@ static void TurnWriteObs(const TurnSample& t) {
     TurnAddMarkers(t);
     TurnAddBody(t);
     TurnAddWatch(t);
+    if (g_turnVision)
+        TurnAddHud(t);
     TurnAddMenu(t);
+    if (g_turnVision)
+        TurnAddPossessions(t);
+    if (g_introSkipSeq == g_turnSeq)
+        add(",\"opening_skip_requested\":true");
     if (g_turnObsLen >= (int)sizeof(g_turnObsBuf) - 512)
         add(",\"obs_truncated\":1");
     add(",\"delivered\":{\"key_down\":%lld,\"key_up\":%lld,\"mouse_dx\":%lld,\"mouse_dy\":%lld,\"btn_down\":%lld,"
@@ -4666,12 +5337,14 @@ static void TurnHold(const TurnSample& t) {
             int r = TurnParseAct(actPath, rel, &frames, &sot, &events, why, sizeof(why));
             if (r == 1) {
                 g_turnDel = {};
+                g_hudSinceN = 0;
                 g_turnBudget = frames;
                 g_turnFramesRun = 0;
                 g_turnSettle = 0;
                 g_turnSettleTimeout = false;
                 g_turnStopOnTarget = sot;
                 g_turnStartMode = t.im.mode;
+                g_turnStartMenu = t.im.top;
                 g_turnStartCell = t.s.cellId;
                 g_turnStartTarget = TurnTargetId(t);
                 vkcap::g_turnShotOk = -1;
@@ -4735,6 +5408,35 @@ static void TurnGate() {
     }
     TurnSample t;
     SampleTurn(&t);
+    if (g_turnNewGame && !g_turnEnteredWorld) {
+        // Title and confirmation menus have no loaded cell. Do not end a click on
+        // its first frame just because the player has not entered the world yet.
+        const bool menu = t.imOk && t.im.hasIm && t.im.mode == 2 && t.im.top > 0 && t.im.top != 1007;
+        // A movie can present many frames between two HarnessTicks. Never pair
+        // its first frame with an observation taken after playback finishes.
+        if (g_turnState == TS_CAPTURE && (g_frame != g_turnLastTick + 1 || !menu))
+            g_turnState = TS_SETTLE;
+        g_turnLastTick = g_frame;
+        if (g_turnSeq == 0 && !menu)
+            return;
+        if (menu)
+            t.valid = true;
+        else if (t.valid && t.im.mode == 1) {
+            LARGE_INTEGER now;
+            g_realQPC(&now);
+            // Resume frame-based timing without a jump back to the old epoch.
+            g_baseQpc += now.QuadPart - VirtualQpcForFrame(g_frame);
+            g_turnEnteredWorld = true;
+        } else {
+            if (g_turnState == TS_RUN) {
+                TurnEnd("menu_closed");
+                g_turnState = TS_SETTLE;
+            }
+            return;
+        }
+    }
+    if (g_turnVision && g_turnEnteredWorld)
+        SampleTurnHud(t);
     switch (g_turnState) {
     case TS_RUN: {
         ++g_turnFramesRun;
@@ -4797,6 +5499,10 @@ static void InitTurnGate() {
     g_turn = true;
     vkcap::g_turnHooks = true;
     char buf[64] = {};
+    g_turnNewGame = GetEnvironmentVariableA("VIBQA_TURN_NEW_GAME", buf, sizeof(buf)) == 1 && buf[0] == '1';
+    g_turnVision = g_turnNewGame ||
+        (GetEnvironmentVariableA("VIBQA_TURN_VISION", buf, sizeof(buf)) == 1 && buf[0] == '1');
+    g_turnEnteredWorld = g_turnVision && !g_turnNewGame;  // resuming a natural save
     if (GetEnvironmentVariableA("VIBQA_TURN_HOLD_TIMEOUT_S", buf, sizeof(buf)) > 0 && buf[0]) {
         LONG64 s = _strtoi64(buf, nullptr, 10);
         if (s >= 1 && s <= 86400)
@@ -4833,8 +5539,8 @@ static void InitTurnGate() {
         TurnSetError("offset_missing", "off_im_fade, off_im_activate_ref and off_im_enter_stack are required");
     else if (g_numEvents > 0)
         TurnSetError("input_script_set", "VIBQA_INPUT_SCRIPT must not be combined with turn mode");
-    else if (g_bootAnchor)
-        TurnSetError("boot_anchor", "turn mode needs VIBQA_ANCHOR_MODE=world");
+    else if (g_bootAnchor != g_turnNewGame)
+        TurnSetError("boot_anchor", "boot anchoring requires VIBQA_TURN_NEW_GAME=1 and vice versa");
 }
 
 // H-170 debug knob (env only, no runner flag): VIBQA_REAL_FRAME_US=<us> holds each present until <us> of
@@ -4870,7 +5576,10 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
         vkcap::CaptureBeforePresent(queue, (const vkcap::VkPresentInfoKHR*)pPresentInfo, vkPresNum);
     }
     if (g_turn) {
-        if (GetCurrentThreadId() != g_mainTid)
+        // Startup movies present on a decoder thread outside interactive turns.
+        // Refuse every off-main turn capture, including title and creation menus.
+        if (GetCurrentThreadId() != g_mainTid &&
+            (!g_turnNewGame || g_turnEnteredWorld || vkcap::g_turnShotArmed))
             g_turnPresentOffMain = true;   // TurnGate refuses: state and image would not be the same frame
         if (vkcap::g_turnShotArmed) {
             vkcap::g_turnShotArmed = false;
@@ -5543,6 +6252,8 @@ Uint64 Shim_SDL_GetPerformanceCounter(void) {
     if (g_enabled && IsSchedWorkerThread())
         return (Uint64)SchedWorkerQpc();
     if (g_enabled && GetCurrentThreadId() == g_mainTid) {
+        if (g_turnNewGame && !g_turnEnteredWorld && g_realSdlGetPerfCounter)
+            return g_realSdlGetPerfCounter();
         return (Uint64)GameQpcForFrame(g_frame);
     }
     return g_realSdlGetPerfCounter ? g_realSdlGetPerfCounter() : 0;
@@ -5642,6 +6353,19 @@ const Uint8* Shim_SDL_GetKeyboardState(int* numkeys) {
         AdvanceInputScript();
     if (numkeys)
         *numkeys = SDL_NUM_SCANCODES_VAL;
+    // After the title confirmation the movie polls controls and presents without
+    // HarnessTick. Offer Activate for a single poll, never during normal input or
+    // character creation. Leave the actual key state released for the next poll.
+    if (g_turnNewGame && !g_turnEnteredWorld && g_introSkipSeq < 0 &&
+        GetCurrentThreadId() == g_mainTid && g_turnStartMenu == 1001 && !g_turnStartCell &&
+        g_turnLastTick >= 0 && g_frame - g_turnLastTick >= 10) {
+        static Uint8 skip[SDL_NUM_SCANCODES_VAL];
+        memcpy(skip, g_keyState, sizeof(skip));
+        skip[g_dikToScancode[0x39]] = 1;
+        g_introSkipSeq = g_turnSeq;
+        ShimLog("TURN opening skip requested via Activate f=%lld seq=%lld", g_frame, g_turnSeq);
+        return skip;
+    }
     return g_keyState;
 }
 

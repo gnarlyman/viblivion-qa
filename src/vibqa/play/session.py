@@ -18,39 +18,71 @@ import time
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 from vibqa.compare.ess_diff import parse_ess
 from vibqa.config import AppConfig
-from vibqa.play import checkpoints, journal, navgrid, skills, store
+from vibqa.play import (
+    apparel,
+    belongings,
+    care,
+    checkpoints,
+    journal,
+    magic,
+    navgrid,
+    skills,
+    store,
+    vision,
+    world,
+)
 from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
 from vibqa.play.drivers import Decision, DecisionRequest, Driver
 from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import judge_for, load_goal
+from vibqa.play.progress import Progress
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, render_timeline
+from vibqa.play.walkthrough import Walkthrough, load_plan
 from vibqa.procinfo import own_process_identity, probe_process
 from vibqa.runners.common import kill_process_tree
 from vibqa.runners.viblivion_runner import pdb_rvas_env_value, shim_dll_identity
-from vibqa.sandbox import create_junction, safe_remove_sandbox, write_instance_ini
+from vibqa.sandbox import create_junction, get_ini_key, safe_remove_sandbox, write_instance_ini
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 RULES_FILE = PROMPTS_DIR / "driver_v1.txt"
 
 
-def rules_file(senses: int = 1) -> Path:
+def rules_file(senses: int = 1, *, goal: str = "") -> Path:
     """Driver system prompt: v1 (session 1), v2 (nearby and go_to, spec 14.4), v3 (Go Fish, spec 16)."""
+    if goal == "new_game":
+        return PROMPTS_DIR / "driver_clean.txt"
     return PROMPTS_DIR / {1: "driver_v1.txt", 2: "driver_v2.txt"}.get(int(senses), "driver_v3.txt")
 
 
 RECENT_TURNS = 8
 _STATIC_MANIFEST_KEYS = frozenset(
     (
-        "session_id", "created_at", "label", "goal", "goal_text", "goal_sha256", "build", "driver",
-        "model", "prompt_file", "senses", "prompt_sha256", "options", "shim", "seed_save_sha256",
-        "from_node", "lineage",
+        "session_id",
+        "created_at",
+        "label",
+        "goal",
+        "goal_text",
+        "goal_sha256",
+        "build",
+        "driver",
+        "model",
+        "prompt_file",
+        "senses",
+        "prompt_sha256",
+        "options",
+        "shim",
+        "seed_save_sha256",
+        "from_node",
+        "lineage",
+        "walkthrough",
     )
 )
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
@@ -93,6 +125,8 @@ class PlayOptions:
     from_node: str = ""  # start from this save-tree node (vibqa.play.checkpoints) instead of the goal's seed
     cross_build: bool = False  # allow a node saved on another build
     checkpoints: bool = True  # quicksave a save-tree node when a watched quest stage completes
+    recovery: dict[str, Any] | None = None
+    walkthrough: str | None = None  # reviewed plan path, off, or the goal default
 
 
 def new_session_id() -> str:
@@ -162,11 +196,23 @@ def host_busy(cfg: AppConfig) -> list[str]:
     return reasons
 
 
-def play_ini_overrides() -> list[tuple[str, str, str]]:
-    """Spec 6.3 step 3 (no fHarnessQuitAfter, sHarnessConsole or sHarnessShots)."""
+def play_ini_overrides(*, new_game_ini: Path | None = None) -> list[tuple[str, str, str]]:
+    """Sandbox startup settings. New Game needs a live HarnessTick without a load command."""
+    extra: list[tuple[str, str, str]] = []
+    if new_game_ini is not None:
+        # Undo the sandbox's menu shortcuts. Keep the authored startup sequence and disable the console.
+        lines = new_game_ini.read_text(encoding="latin-1").splitlines()
+        for key in ("SIntroSequence", "SMainMenuMovieIntro", "SMainMenuMovie"):
+            extra.append(("General", key, get_ini_key(lines, "General", key) or ""))
+        extra.append(("General", "bAllowConsole", "0"))
+        extra.append(("GamePlay", "bGeneralSubtitles", "1"))
+        # A dormant harness never reads its clock. A long safety timeout keeps the
+        # existing pre-input gate active without issuing a command or loading a save.
+        extra.append(("General", "fHarnessQuitAfter", "86400"))
     return [
-        ("General", "sHarnessLoadSave", "weye"),
-        ("General", "fHarnessLoadDelay", "1.5"),
+        *extra,
+        ("General", "sHarnessLoadSave", "" if new_game_ini is not None else "weye"),
+        ("General", "fHarnessLoadDelay", "0" if new_game_ini is not None else "1.5"),
         ("General", "bHarnessAlwaysActive", "1"),
         ("General", "bHarnessGodMode", "0"),
         ("General", "fHarnessGameHour", "-1"),
@@ -270,10 +316,47 @@ class PlaySession:
         self._popen = popen or subprocess.Popen
         self._symbol_check = symbol_check or check_symbols
         self.goal = load_goal(options.goal)
+        self.heard: list[str] = []
+        self.peak_hp = 0.0
+        self._scene_lines: list[str] = []
+        self.progress = Progress()
+        self.note = ""
+        self._ck_event: str | None = None
+        self._last_save_turn = 0
+        self._dialogue_pos: list[float] | None = None
+        self.world: world.World | None = None
+        self.magic = None
+        self.apparel: apparel.Catalog | None = None
+        self.survey: list[dict[str, Any]] = []
+        self.survey_query: str | None = None
+        self.survey_cell: str | None = None
+        self.guidance: dict[str, Any] | None = None
+        self._arrival = False
+        self.blocked_gates = {}
+        self.failed_walk = None
+        self.area_history: list[str] = []
+        self.departure_note = ""
+        self.guide: Walkthrough | None = None
+        self.guide_plan: dict[str, Any] | None = None
+        plan = options.walkthrough
+        if plan is None and self.goal.get("walkthrough"):
+            plan = str(Path(__file__).parent / "walkthroughs" / self.goal["walkthrough"])
+        if plan and plan != "off":
+            self.guide_plan = load_plan(Path(plan))
+            self.guide = Walkthrough(self.guide_plan)
         self.names: dict[str, str] = {
             str(k).upper(): str(v) for k, v in (self.goal.get("names") or {}).items()
         }
-        self.rules_path = rules_file(options.senses)
+        self.new_game = options.goal == "new_game"
+        self.fresh = self.new_game and not options.from_node
+        self._entered_world = not self.fresh
+        self.clean_origin: dict[str, Any] | None = None
+        if self.new_game:
+            if options.senses != 3:
+                raise ValueError("New Game requires --senses 3 for menus")
+            if options.start_seed is not None:
+                raise ValueError("New Game does not accept --start-seed")
+        self.rules_path = rules_file(options.senses, goal=options.goal)
         self.rules = self.rules_path.read_text(encoding="utf-8")
         self.names_index: NameIndex | None = None
         self.proc: Any = None
@@ -307,7 +390,32 @@ class PlaySession:
         # Save tree (vibqa.play.checkpoints): the node this session starts from, the nodes it saves.
         self.node: dict[str, Any] | None = None
         if options.from_node:
-            self.node = checkpoints.load(sessions_root(cfg), options.from_node, verify=True)
+            try:
+                self.node = checkpoints.load(sessions_root(cfg), options.from_node, verify=True)
+                if self.new_game:
+                    self.clean_origin = checkpoints.clean_progress(sessions_root(cfg), self.node)
+                    self.note = self.node.get("driver_note", "")
+                    self.departure_note = self.node.get("departure_note", "")
+                    self.area_history = list(self.node.get("recent_cells", []))[-5:]
+                    if not self.area_history:
+                        # Older saves have no travel history. Read preceding verified checkpoint cells.
+                        ancestors = []
+                        ancestor = self.node
+                        while len(ancestors) < 5 and not ancestor["parent"].startswith("new_game:"):
+                            ancestor = checkpoints.load(sessions_root(cfg), ancestor["parent"])
+                            vision.enter(ancestors, ancestor["cell_id"])
+                        self.area_history = list(reversed(ancestors))
+                    vision.enter(self.area_history, self.node.get("cell_id"))
+                    self._scene_lines = list(self.node.get("scene_lines", []))[-4:]
+                    self.peak_hp = self.node.get("observed_hp_peak", 0.0)
+                    if self.guide:
+                        self.guide.restore(
+                            self.clean_origin["matched"],
+                            self.clean_origin["plan"],
+                            self.clean_origin.get("skipped"),
+                        )
+            except ValueError as exc:
+                raise ValueError(f"--from-node {options.from_node}: {exc}") from exc
         if self.node is not None and options.start_seed is not None:
             raise ValueError("--from-node starts from the node's own pose: no --start-seed pre-roll")
         if self.node is not None:
@@ -373,6 +481,8 @@ class PlaySession:
             st["control"] = self._ctl_cmd
         if self.verdict:
             st["verdict"] = self.verdict.get("verdict")
+        if self.guidance:
+            st["guidance"] = self.guidance
         st.update(extra)
         self._append("status.jsonl", st)
 
@@ -415,6 +525,13 @@ class PlaySession:
             "model_obs": mo or None,  # what the model sees next: the WebUI's observation panel
             "checkpoint": rec.get("checkpoint"),
         }
+        if sk.get("care") or (rec.get("action") or {}).get("type") == "heal":
+            ev["care"] = sk.get("care", sk)
+        if self.guidance:
+            ev["guidance"] = self.guidance
+            if self.guide and self.guide.last_change != self.guidance["trigger"]:
+                ev["guide_change"] = self.guide.last_change
+                ev["next_hint"] = self.guide.current()
         self._append("events.jsonl", {k: v for k, v in ev.items() if v is not None})
 
     def _latest_frame(self) -> str | None:
@@ -438,10 +555,89 @@ class PlaySession:
         return self.names_index.name_of(ref, base) if self.names_index is not None else None
 
     def _model_obs(self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None) -> dict[str, Any]:
+        visible = self._senses(obs, turn, last, self.heard)
+        if self.survey_query and visible["mode"] == "game":
+            if obs.get("cell_id") != self.survey_cell:
+                self.survey_query = None
+                self.survey = []
+            else:
+                self.survey = vision.survey(self, self.survey_query)
+                visible["survey_query"] = self.survey_query
+                visible["survey"] = vision.compact(self.survey)
+        if self.new_game:
+            care.annotate(visible.get("menu"), self.magic)
+            if self.apparel:
+                self.apparel.annotate(visible, obs.get("possessions") or {})
+        if self.new_game and "hp" in visible:
+            if visible["mode"] == "game":
+                if block := skills.locked_target(obs):
+                    visible["locked_door"] = block
+                    if key := skills.lock_key(self, obs, block):
+                        visible["mapped_lock_key"] = key
+                    skills.remember_gate(self, obs)
+                elif (target := visible.get("target")) and target["type"] == "DOOR":
+                    self.blocked_gates.pop(target["ref"], None)
+                previous = [s for s in self._scene_lines if s not in self.heard]
+                if previous:
+                    visible["recent_speech_and_notices"] = previous
+                if last and (last.get("result") or {}).get("outcome") == "repeated_line":
+                    visible["stalled"] = "Repeated speech. Check whether you need to move or interact."
+            if isinstance(obs.get("mp"), (int, float)):
+                visible["mp"] = round(obs["mp"], 1)
+            resources = obs.get("possessions") or {}
+            for k in ("max_hp", "max_mp", "carry_weight", "carry_capacity"):
+                if k in resources:
+                    visible[k] = resources[k]
+            if self.peak_hp:
+                visible["observed_hp_peak"] = self.peak_hp
+                target = care.target_hp(obs, self.peak_hp)
+                if visible.get("hp") is not None and visible["hp"] < target - 0.5:
+                    visible["injury"] = {
+                        "missing_hp": round(target - visible["hp"], 1),
+                        "in_danger": bool(skills._hostiles(obs, skills.HOSTILE_NEAR)),
+                        "priority": "get safe"
+                        if skills._hostiles(obs, skills.HOSTILE_NEAR)
+                        else "heal before advancing",
+                    }
+        if self.new_game:
+            if self.progress.alert:
+                visible["stalled"] = self.progress.alert
+            if self.opt.recovery and (turn < 3 or self.progress.alert):
+                visible["previous_attempt"] = self.opt.recovery
+        place = self.world.place(obs.get("cell_id")) if self.world and self._entered_world else ""
+        if place:
+            visible["place"] = place
+            vision.orient(self, visible)
+            if self.departure_note and visible.get("revisit"):
+                visible["note_before_return"] = self.departure_note
+        if self.guide:
+            passage = ((last or {}).get("result") or {}).get("passage")
+            if passage:
+                # The guide is shown once, in the same field as automatically supplied advice.
+                visible["last"] = {
+                    **last,
+                    "result": {k: v for k, v in last["result"].items() if k != "passage"},
+                }
+            elif self.guide.reference and (
+                turn == 0 or self._arrival or ((last or {}).get("result") or {}).get("outcome") == "stuck"
+            ):
+                if turn == 0 and self.fresh:
+                    passage = self.guide.read(page=1, reason="start")
+                elif place and visible["mode"] == "game":
+                    passage = self.guide.read(
+                        place, reason="arrival" if self._arrival or not turn else "stuck"
+                    )
+            if passage or self.guide.current():
+                visible["walkthrough"] = passage or self.guide.current()
+        return visible
+
+    def _senses(
+        self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None, heard: list[str]
+    ) -> dict[str, Any]:
         assert self.model_world0 is not None
         if self.opt.senses >= 3:
             return V3.model_observation_v3(
-                obs,
+                obs if self._entered_world else {**obs, "body": None},
                 turn=turn,
                 world0=self.model_world0,
                 names=self.names,
@@ -451,7 +647,8 @@ class PlaySession:
                 items={str(k).upper(): str(v) for k, v in (self.goal.get("inventory_items") or {}).items()},
                 width=self.opt.width,
                 height=self.opt.height,
-                heard=self.heard,
+                heard=heard,
+                clean=self.new_game,
             )
         return P.model_observation(
             obs,
@@ -473,6 +670,7 @@ class PlaySession:
         cap = int(self.cfg.play.max_total_games)
         deadline = time.monotonic() + float(self.cfg.play.slot_wait_s)
         while True:
+            self._check_wall()
             # Check and take the slot under one host-wide lock: the `admitted` status line is what the next
             # session's count sees, so it is written before the lock is released.
             with store.AdmissionLock(sessions_root(self.cfg)):
@@ -515,7 +713,18 @@ class PlaySession:
                 self.names_index = load_index(esm, sessions_root(self.cfg) / "_cache")
                 if self.opt.senses >= 3:  # pathgrid routes for go_to {marker}
                     self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache")
+                    if self.new_game:
+                        self.world = world.load(esm, sessions_root(self.cfg) / "_cache")
+                        self.magic = magic.catalog(esm)
+                        self.apparel = apparel.load(esm)
             self.manifest["names_index"] = self.names_index.source if self.names_index else None
+
+    def _ini_overrides(self) -> list[tuple[str, str, str]]:
+        base = self.cfg.sandbox_config_dir / "Oblivion_default.ini"
+        overrides = play_ini_overrides(new_game_ini=base if self.fresh else None)
+        if self.new_game and not self.fresh:
+            overrides.extend([("General", "bAllowConsole", "0"), ("GamePlay", "bGeneralSubtitles", "1")])
+        return overrides
 
     def _stage_sandbox(self) -> None:
         if self.sandbox.exists():
@@ -534,14 +743,15 @@ class PlaySession:
         shutil.copy2(self.cfg.shim_dll, sdl)
         for name in ("Plugins.txt", "DLCList.txt"):
             shutil.copy2(self.cfg.sandbox_config_dir / name, sb / name)
-        shutil.copy2(self.seed_save(), sb / "Saves" / "weye.ess")
+        if not self.fresh:
+            shutil.copy2(self.seed_save(), sb / "Saves" / "weye.ess")
         write_instance_ini(
             self.cfg.sandbox_config_dir,
             sb,
             width=self.opt.width,
             height=self.opt.height,
             engine="viblivion",
-            extra_overrides=play_ini_overrides(),
+            extra_overrides=self._ini_overrides(),
         )
         create_junction(sb / "Data", self.cfg.game_dir / "Data")
 
@@ -551,6 +761,8 @@ class PlaySession:
         return self.cfg.sandbox_config_dir / "Saves" / str(self.goal.get("seed_save", "weye.ess"))
 
     def _parent_node(self) -> str:
+        if self.fresh:
+            return "new_game:" + self.id
         return self.node["node_id"] if self.node is not None else "seed:" + self.seed_save().name
 
     def _maybe_checkpoint(self) -> dict[str, Any] | None:
@@ -565,15 +777,37 @@ class PlaySession:
             for q, v in added.items():
                 self._ck_due[q] = sorted({*self._ck_due.get(q, []), *v})
             self._ck_sig = sig
-        if not self._ck_due:
+        if not self._ck_due and not self._ck_event:
             return None
         why = checkpoints.why_not_quiet(self.cur)
+        if not why and self._ck_event == "dialogue_ended" and self._dialogue_pos:
+            # A valid save in a running scene can still strand the actors after reload.
+            # Let the player leave the conversation before taking this optional checkpoint.
+            if not self.cur.get("pos") or math.dist(self.cur["pos"], self._dialogue_pos) < 500:
+                why = "still at conversation"
         if why is not None:
             self._ck_wait = why
             return None
         trigger = {"stages_done": self._ck_due, "deferred_by": self._ck_wait}
-        self._ck_due, self._ck_wait = {}, None
-        node = checkpoints.commit(self, sessions_root(self.cfg), trigger=trigger, parent=self._ck_parent)
+        extra = {}
+        if self.new_game:
+            extra = {
+                "driver_note": self.note,
+                "observed_hp_peak": self.peak_hp,
+                "recent_cells": self.area_history.copy(),
+                "departure_note": self.departure_note,
+                "scene_lines": list(self._scene_lines),
+            }
+            if self._ck_event:
+                trigger["event"] = self._ck_event
+        self._ck_due, self._ck_wait, self._ck_event = {}, None, None
+        node = checkpoints.commit(
+            self,
+            sessions_root(self.cfg),
+            trigger=trigger,
+            parent=self._ck_parent,
+            **({"extra": extra} if extra else {}),
+        )
         self.nodes.append(node)
         if "node_id" in node:
             self._ck_parent = node["node_id"]
@@ -603,6 +837,13 @@ class PlaySession:
                 "VIBQA_TURN_HOLD_TIMEOUT_S": str(int(self.opt.hold_timeout_s)),
             }
         )
+        if self.new_game:
+            env["VIBQA_TURN_VISION"] = "1"
+        if self.fresh:
+            env["VIBQA_ANCHOR_MODE"] = "boot"
+            env["VIBQA_TURN_NEW_GAME"] = "1"
+            # Movie decoding needs a running audio clock independent of frame presentation.
+            env["ALSOFT_DRIVERS"] = "null"
         watch = str((self.goal.get("private") or {}).get("watch") or "")
         if self.opt.senses >= 3 and watch:
             env["VIBQA_TURN_WATCH"] = watch
@@ -619,8 +860,10 @@ class PlaySession:
             {
                 "attempt": self.attempt,
                 "at": _now(),
-                "env": {k: v for k, v in env.items() if k.startswith(("VIBQA_", "TES4_"))},
-                "ini_overrides": play_ini_overrides(),
+                "env": {
+                    k: v for k, v in env.items() if k.startswith(("VIBQA_", "TES4_")) or k == "ALSOFT_DRIVERS"
+                },
+                "ini_overrides": self._ini_overrides(),
             }
         )
         out = (self.dir / "vib_stdout.log").open("ab")
@@ -692,6 +935,9 @@ class PlaySession:
                     "shim_rejected_action", rej.read_text(encoding="utf-8", errors="replace").strip()
                 )
             self._check_shim_end()
+            if self.new_game and (self.mailbox / "stop").exists() and self._control() == "stop":
+                self.forced_stop = True
+                raise SessionEnd("stopped", "stop requested while waiting for a frame")
             if self.proc is not None and self.proc.poll() is not None:
                 raise SessionEnd("game_exited", f"exit code {self.proc.poll()} before obs {seq}")
             self._check_wall()
@@ -732,6 +978,10 @@ class PlaySession:
         next hold, record the turn. `defer`: the caller completes the record and appends it."""
         before = self.cur
         tf = turnfile if turnfile is not None else P.compile_action(action, self.seq)
+        if self.new_game and action["type"] == "activate":
+            self.failed_walk = None
+        if self.new_game and turnfile is None and action["type"] == "move":
+            tf = skills.level_move(before, tf)
         text = tf.text()
         delays = self.opt.hold_delays_s
         if delays:  # one value: every hold; a list: one per act file in order
@@ -751,6 +1001,36 @@ class PlaySession:
         self.seq += 1
         self._derive_body(after)
         self.cur = after
+        if self.model_world0 is not None:
+            if self.new_game:
+                if self._entered_world and isinstance(after.get("hp"), (float, int)):
+                    self.peak_hp = max(self.peak_hp, after["hp"])
+                if after.get("cell_id") and before.get("cell_id") and self._entered_world:
+                    if skills._entered_other_space(after, before["cell_id"], P.is_interior(before)):
+                        self.departure_note = self.note
+                        vision.enter(self.area_history, before["cell_id"])
+                        vision.enter(self.area_history, after["cell_id"])
+                        self._arrival = True
+                        self.blocked_gates.clear()
+                        self.failed_walk = None
+                        self._ck_event = "area_changed"
+                        self._scene_lines.clear()
+                    elif V3.MENU_NAMES.get(before.get("top_menu")) == "dialogue" and after.get("mode") == 1:
+                        self._ck_event = "dialogue_ended"
+                        self._dialogue_pos = after.get("pos")
+                for line in after.get("hud_since") or []:
+                    if isinstance(line, str) and line.strip() and line.strip() not in self.heard:
+                        self.heard.append(line.strip())
+                        if phase != "checkpoint":
+                            self._scene_lines = [s for s in self._scene_lines if s != line.strip()][-3:] + [
+                                line.strip()[:240]
+                            ]
+            if self.guide and not self.guide.reference:
+                # Only this physical sample may advance the guide. Never re-use earlier
+                # speech, a model summary or a second copy of the skill's last frame.
+                milestone = self.guide.observe(after, self._senses(after, self.seq, None, []), seq=self.seq)
+                if milestone and self.new_game:
+                    self._ck_event = f"walkthrough:{milestone}"
         frame = self._frame_png(self.seq)
         rec = {
             "turn": self.turn_index,
@@ -786,6 +1066,11 @@ class PlaySession:
         """Out of water the game holds the breath timer at its full value (endurance-based, Actor.cpp:15842
         -15863); it only runs down with the head under water. So `underwater` is breath below the most seen
         this session, and breath_max is that most. Actor::bHasEnteredUnderWater is never kept up."""
+        if not getattr(self, "_entered_world", True):
+            # The placeholder at the title has a different endurance from the new character.
+            if obs.get("mode") != 1 or not P.parse_hex_id(obs.get("cell_id")):
+                return
+            self._entered_world = True
         b = obs.get("body")
         if not isinstance(b, dict) or not isinstance(b.get("breath"), (int, float)):
             return
@@ -806,6 +1091,13 @@ class PlaySession:
         return self.cur
 
     def _first_obs_check(self, obs: dict[str, Any]) -> dict[str, Any]:
+        if self.fresh:
+            menu = V3.menu_of(obs, width=self.opt.width, height=self.opt.height)
+            if not menu or menu["kind"] != "title" or any((self.sandbox / "Saves").iterdir()):
+                raise SessionEnd(
+                    "invalid_start", f"expected title and empty Saves, got {obs.get('top_menu')}"
+                )
+            return {"ok": True, "origin": "new_game", "menu": menu["kind"], "saves": 0}
         ess = parse_ess(self.seed_save())
         cell = P.parse_hex_id(obs.get("cell_id"))
         pos = obs.get("pos")
@@ -912,7 +1204,8 @@ class PlaySession:
 
     def _recent(self) -> list[dict[str, Any]]:
         out = []
-        for t in [t for t in self.turns if t.get("actor") in ("model", "human")][-RECENT_TURNS:]:
+        decisions = (t for t in reversed(self.turns) if t.get("actor") in ("model", "human"))
+        for t in reversed(list(islice(decisions, RECENT_TURNS))):
             out.append(
                 {
                     "turn": t.get("model_turn"),
@@ -967,8 +1260,21 @@ class PlaySession:
         """Ask the driver, validate, repair once; returns (reply, decision record). Counts invalid replies."""
         repair: str | None = None
         attempts: list[dict[str, Any]] = []
+        image = None
+        if self.new_game and self.driver.name == "claude-cli":
+            last = mobs.get("last") or {}
+            outcome = (last.get("result") or {}).get("outcome")
+            if (
+                last.get("action") == "inspect"
+                or outcome in ("stuck", "wrong_floor", "repeated_line")
+                or self.progress.alert
+            ):
+                frame = self._latest_frame()
+                if frame and (self.dir / frame).is_file():
+                    image = self.dir / frame
         for i in range(2):
             req = DecisionRequest(
+                screenshot=image,
                 goal_text=str(self.goal["goal_text"]),
                 rules_text=self.rules,
                 recent=self._recent(),
@@ -997,7 +1303,10 @@ class PlaySession:
                             parsed,
                             senses=self.opt.senses,
                             nearby_refs=nearby_refs,
-                            allow_raw=self.driver.name == "external",
+                            allow_raw=self.driver.name == "external" and not self.new_game,
+                            clean=self.new_game,
+                            n_results=len(mobs.get("survey", [])),
+                            menu_kind=(mobs.get("menu") or {}).get("kind") if self.new_game else None,
                             n_markers=n_markers,
                             n_options=n_options,
                         )
@@ -1009,6 +1318,7 @@ class PlaySession:
                 "at": _now(),
                 "source": d.source,
                 "prompt": d.prompt,
+                "screenshot": image.name if image else None,
                 "raw": d.raw[-20000:] if d.raw else d.raw,
                 "usage": d.usage,
                 "cost_usd": d.cost_usd,
@@ -1050,7 +1360,18 @@ class PlaySession:
         fn = judge_for(self.opt.goal, self.goal)
         if fn is None:
             return {"verdict": "unverified", "reasons": [f"no judge for {self.opt.goal}"]}
-        return fn(self.turns, self.goal, forced_stop=self.forced_stop)
+        verdict = fn(self.turns, self.goal, forced_stop=self.forced_stop)
+        if self.new_game:
+            assisted = bool((self.clean_origin or {}).get("assisted")) or self.driver.name in (
+                "mock",
+                "external",
+            )
+            valid = bool((self.manifest.get("first_obs_check") or {}).get("ok"))
+            verdict.setdefault("checks", {}).update(origin_verified=valid, assisted=assisted)
+            if verdict["verdict"] == "passed" and (assisted or not valid):
+                verdict["verdict"] = "unverified"
+                verdict["reasons"].append("assisted run" if assisted else "missing origin check")
+        return verdict
 
     def _exited(self) -> bool:
         v = self._judge()
@@ -1072,7 +1393,8 @@ class PlaySession:
         self.model_world0 = int(self.cur.get("world_frame", 0))
         self._ck_sig = checkpoints.quest_signature(self.cur)  # stages already done at the start save no node
         self._ck_parent = self._parent_node()
-        note = ""
+        if self.new_game and self._entered_world:
+            self.peak_hp = max(self.peak_hp, self.cur.get("hp") or 0)
         last: dict[str, Any] | None = None
         model_turn = 0
         while True:
@@ -1083,10 +1405,17 @@ class PlaySession:
             if self._t_ms() > self.opt.max_active_ms:
                 return "max_active_ms"
             mobs = self._model_obs(self.cur, model_turn, last)
+            if self.guide:
+                sent = mobs.get("walkthrough") or {}
+                self.guidance = self.guide.guidance(model_turn, sent if "page" in sent else None)
+                self.guidance["driver"] = self.driver.name
+                if mobs["mode"] == "game":
+                    self._arrival = False
+                self._status(force=True)
             reply, dec = self._decide(
                 mobs,
                 model_turn,
-                note,
+                self.note,
                 nearby_refs=self._nearby_refs(mobs),
                 n_markers=len(mobs.get("compass") or []) if self.opt.senses >= 3 else None,
                 n_options=len((mobs.get("menu") or {}).get("options") or [])
@@ -1094,7 +1423,7 @@ class PlaySession:
                 else None,
             )
             action = reply["action"]
-            note = reply.get("note") or ""
+            self.note = reply.get("note") or ""
             actor = "human" if dec.get("source") == "external" else "model"
             if action["type"] in ("done", "give_up"):
                 rec = {
@@ -1119,11 +1448,16 @@ class PlaySession:
                 self._event(rec)
                 return action["type"]
             before = self.cur
+            self.heard = []
             skill = self._skill_for(action)
             if skill is not None:
                 rec = self._run_go_to(action, actor=actor, decision=dec, model_obs=mobs, fn=skill)
                 last = P.last_summary(action, before, self.cur)
                 last["result"] = rec["result"]["go_to"]
+                if self.new_game and action["type"] in ("menu_select", "drop"):
+                    if changes := apparel.changes(before, self.cur, self.name_of):
+                        last["result"]["equipment_change"] = changes
+                last["frames"] = last["result"].get("frames", last["frames"])
                 after_obs = {**self.cur, "stop_reason": rec["result"]["stop_reason"]}
             else:
                 rec = self.execute(
@@ -1131,11 +1465,12 @@ class PlaySession:
                 )
                 last = P.last_summary(action, before, self.cur)
                 after_obs = self.cur
-            self.heard = []
-            if self.opt.senses >= 3 and V3.dialogue_speaking(self.cur):
+            if self.opt.senses >= 3 and (
+                skills.waiting_for_dialogue(self) if self.new_game else V3.dialogue_speaking(self.cur)
+            ):
                 self._skill_phase = "dialogue"
                 adv = skills.advance_dialogue(self)
-                self.heard = adv["lines"]
+                self.heard.extend(adv["lines"])
                 rec["result"]["dialogue"] = adv
                 after_obs = {**self.cur, "stop_reason": after_obs.get("stop_reason")}
             rec["model_turn"] = model_turn
@@ -1144,12 +1479,47 @@ class PlaySession:
             # (store.load_turns orders by `turn`).
             self._append_turn(rec)
             model_turn += 1
-            node = self._maybe_checkpoint()
+            reached = self._goal_reached()
+            if self.new_game:
+                self.progress.observe(rec)
+                if (
+                    not self._ck_event
+                    and action["type"] == "attack"
+                    and last["result"].get("outcome") == "killed"
+                    and not self.progress.alert
+                    and model_turn - self._last_save_turn >= 10
+                ):
+                    self._ck_event = "encounter_ended"
+                if (
+                    self._entered_world
+                    and isinstance(self.cur.get("hp"), (float, int))
+                    and self.cur["hp"] <= 0
+                ):
+                    reached = "dead"
+                elif self.progress.stalled and not reached:
+                    reached = "stalled"
+            if (
+                self.new_game
+                and model_turn >= self.opt.max_turns
+                and not self._ck_event
+                and not self.progress.alert
+                and self._entered_world
+            ):
+                self._ck_event = "turn_limit"
+            node = None if reached in ("exited", "dead", "stalled") else self._maybe_checkpoint()
             if node is not None:
+                if node.get("node_id"):
+                    self._last_save_turn = model_turn
                 rec["checkpoint"] = {k: node.get(k) for k in ("node_id", "trigger", "error")}
             self._status()
             self._event(rec)
-            reached = self._goal_reached()
+            if reached == "exited" and self.goal.get("private", {}).get("exit_transition"):
+                # A quest notification may appear after the first exterior frame.
+                # Give the normal driver its menu turn, then require a fresh streak.
+                self._confirm_outside()
+                if self._judge()["checks"].get("exterior_notice"):
+                    last = None
+                    continue
             if reached is not None:
                 return reached
 
@@ -1157,20 +1527,61 @@ class PlaySession:
     def _nearby_refs(mobs: dict[str, Any]) -> set[str] | None:
         if "nearby" not in mobs:
             return None
-        return {str(n.get("ref")) for n in mobs.get("nearby") or [] if n.get("ref")}
+        live = list(mobs.get("nearby") or [])
+        live.extend(n for n in mobs.get("survey") or [] if n.get("static") is False)
+        return {str(n["ref"]) for n in live if n.get("ref")}
 
     _skill_phase = "go_to"
-    heard: list[str] = []
     nav: navgrid.NavGrid | None = None
 
     def _skill_for(self, action: dict[str, Any]) -> Any:
         """The authored skill that runs an action as harness sub-turns, or None for a single physical turn."""
         typ = action["type"]
+        if typ == "name_character":
+            return lambda: skills.name_character(self, action["name"])
+        if typ == "retreat":
+            return lambda: skills.retreat(self, action["ref"])
+        if typ == "inspect":
+            return lambda: {"outcome": "view", "steps": 0, "frames": 0}
+        if typ == "listen":
+            return lambda: skills.listen(self)
+        if typ == "heal":
+            return lambda: care.heal(self)
+        if typ == "consult":
+
+            def consult() -> dict[str, Any]:
+                answer = {"topic": action["topic"], "frames": 0, "steps": 0}
+                if action["topic"] == "guide":
+                    passage = (
+                        self.guide.read(action.get("query", ""), action.get("page")) if self.guide else None
+                    )
+                    if passage:
+                        return {**answer, "outcome": "read", "passage": passage}
+                    return {**answer, "outcome": "no_match" if self.guide else "unavailable"}
+                return {**answer, **belongings.query(self, action)}
+
+            return consult
+        if typ == "survey":
+
+            def search() -> dict[str, Any]:
+                self.survey_query = action["query"]
+                self.survey_cell = self.cur.get("cell_id")
+                self.survey = vision.survey(self, action["query"])
+                return {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
+
+            return search
+        if typ == "travel":
+            hit = self.survey[action["option"]]
+            return lambda: vision.approach(self, hit)
+        if typ == "drop":
+            return lambda: skills.menu_select(self, action["option"], drop=True)
         if typ == "go_to":
             if "marker" in action:
                 return lambda: skills.go_to_marker(self, int(action["marker"]))
             return lambda: skills.go_to(self, action["ref"])
         if typ == "attack":
+            if self.new_game:
+                return lambda: care.attack(self, action["ref"])
             return lambda: skills.attack(self, action["ref"])
         if typ == "menu_select":
             return lambda: skills.menu_select(self, int(action["option"]))
@@ -1207,7 +1618,7 @@ class PlaySession:
             "result": {
                 "stop_reason": res["outcome"],
                 "go_to": res,
-                "skill_turns": [first_index, self.turn_index - 1],
+                "skill_turns": [first_index, self.turn_index - 1] if self.turn_index > first_index else [],
                 "change": _change(before, self.cur),
             },
             "frame": self._latest_frame(),
@@ -1219,8 +1630,13 @@ class PlaySession:
     def _confirm_outside(self) -> None:
         """The session's own waits after a cell change or `done`, so the judge has outside samples."""
         # At least OUTSIDE_CONFIRM_TURNS waits; more (capped) while a loading screen delays the samples.
-        need = int(self.goal.get("private", {}).get("outside_samples", OUTSIDE_CONFIRM_TURNS))
+        private = self.goal.get("private", {})
+        need = int((private.get("exit_transition") or private).get("outside_samples", OUTSIDE_CONFIRM_TURNS))
         for i in range(OUTSIDE_CONFIRM_CAP):
+            if private.get("exit_transition"):
+                checks = self._judge()["checks"]
+                if checks.get("exterior_notice") or checks.get("outside_valid_samples", 0) >= need:
+                    break
             self.execute({"type": "wait", "ms": 100.0}, actor="harness", phase="confirm")
             self._status()
             if i + 1 >= OUTSIDE_CONFIRM_TURNS:
@@ -1257,7 +1673,7 @@ class PlaySession:
             "prompt_sha256": _sha256_text(self.rules),
             "options": asdict(self.opt),
             "shim": shim_dll_identity(self.cfg),
-            "seed_save_sha256": _sha256_file(self.seed_save()),
+            "seed_save_sha256": None if self.fresh else _sha256_file(self.seed_save()),
             "from_node": self.node["node_id"] if self.node is not None else None,
             "lineage": checkpoints.lineage(sessions_root(self.cfg), self.node["node_id"])
             if self.node is not None
@@ -1265,6 +1681,10 @@ class PlaySession:
         }
         # The static part, once, before admission (the WebUI shows the label while a session waits). What is
         # learnt later (symbols, admission, launches, first obs, pre-rolls) lands in result.json "run".
+        if self.clean_origin:
+            self.manifest["origin_assisted"] = self.clean_origin["assisted"]
+        if self.guide:
+            self.manifest["walkthrough"] = self.guide_plan
         journal.write_once(self.dir / "manifest.json", self.manifest)
         self.state = "starting"
         self._status(force=True)
@@ -1279,6 +1699,7 @@ class PlaySession:
                 self.attempt = a
                 if a > 0:
                     game[f"attempt{a - 1}"] = self._stop_game()
+                self._check_wall()
                 self._launch()
                 self.cur = self._wait_obs(0, self.opt.obs_timeout_s)
                 self._derive_body(self.cur)
@@ -1295,7 +1716,7 @@ class PlaySession:
                 if self.opt.start_seed is None:
                     resumed_fp = self.node is not None and self.node.get("pov") == "first"
                     # First person, as the pre-roll does (spec 14.3); a node saved in v3 already is.
-                    if self.opt.senses >= 3 and not resumed_fp:
+                    if self.opt.senses >= 3 and not resumed_fp and not self.new_game:
                         self.execute({"type": "press", "key": "pov"}, actor="harness", phase="preroll")
                     accepted = True
                     break
@@ -1309,7 +1730,8 @@ class PlaySession:
                 raise SessionEnd("preroll_failed", f"{attempts} attempts")
             end_reason = self._play()
             # Outside samples for a goal judged by an exit (weye_exit: private exit_cell).
-            if end_reason in ("exited", "done") and (self.goal.get("private") or {}).get("exit_cell"):
+            private = self.goal.get("private") or {}
+            if end_reason in ("exited", "done") and private.get("exit_cell"):
                 self._confirm_outside()
             stop_reason = end_reason
         except SessionEnd as exc:
@@ -1362,6 +1784,12 @@ class PlaySession:
                 "verdict": self.verdict.get("verdict"),
                 "verdict_reasons": self.verdict.get("reasons"),
                 "judge_checks": self.verdict.get("checks"),
+                "failure_context": self.progress.failure(
+                    stop_reason, self.guide.current() if self.guide else None
+                )
+                if self.new_game and stop_reason in ("dead", "stalled", "give_up", "max_turns")
+                else None,
+                "walkthrough": self.guide.report() if self.guide else None,
                 "model_turns": sum(1 for t in self.turns if t.get("actor") in ("model", "human")),
                 "harness_turns": sum(1 for t in self.turns if t.get("actor") == "harness"),
                 "records": len(self.turns),

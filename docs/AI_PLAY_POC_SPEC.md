@@ -4,6 +4,8 @@
 
 This is the agreed first implementation that follows the three review passes in [AI_PLAY_DESIGN.md](AI_PLAY_DESIGN.md). It is a build specification. Where it differs from the design document, this file wins for session 1. Session 1 has been built; section 13 lists every place the implementation departs from the text below and why.
 
+**Project objective.** [AI play tests the Viblivion port against Retail Oblivion](AI_PLAY_DESIGN.md#what-ai-play-tests). Session 1 established control of the player. [Section 17](#17-status-and-next-steps-15-december-2026) describes how autonomous play can grow sweep coverage.
+
 ## 1. Goal and scope
 
 Launch one headless `Oblivion64.exe` in an isolated sandbox from a private copy of [weye.ess](../sandbox_config/Saves/weye.ess). Freeze the game between decisions. Let a configurable AI model choose one bounded physical action per turn from a small text observation. Deliver the action through the existing synthetic SDL input path, observe the result, and repeat until the AI leaves the Weye house through the front door.
@@ -640,7 +642,7 @@ All runs from `weye_fish.ess`, `--senses 3 --goal go_fish`, no human turns.
 
 | Driver | Runs | Passed | Turns (each) | Cost / wall |
 |---|---|---|---|---|
-| Bot (`MockDriver("go_fish")`), final walker (H-194) | X3_v3full1/2, X4_bot1 | 3/3 | 105, 105, 106 (X3 pair frame-identical) | 160–162 s |
+| Bot (`MockDriver("go_fish")`), final walker (H-194) | X3_v3full1/2, X4_bot1 | 3/3 | 105, 105, 106 (X3 pair took 940 and 928 physical turns) | 160–162 s |
 | Sonnet 5.5, walker before H-194 | S4_full_r1 | 1/1 | 165 | $2.07, 991 s |
 | Sonnet 5.5, final walker | S5_full_r1, S6_full_r1..r4 | **4/5** | 123, 176, 150, (r3 failed, stopped at 278), 201 | $1.46–$2.42 per pass, 607–945 s; the failure cost $4.22 |
 | Bot from save-tree node `X3_bot9_t02555` (12 scales) | X3_node2 | 1/1 | 9 | 145 s |
@@ -668,31 +670,55 @@ Every Sonnet run picked the right topic first time; the hand-in line paid out at
 
 Based on a design review by Fable (Claude Fable 5.2) against this spec, [AI_PLAY_DESIGN.md](AI_PLAY_DESIGN.md), H-191 to H-196 and the code.
 
+### Current priority from the owner
+
+Build an autonomous Viblivion playtester that starts at **New Game**, plays through the whole game using ordinary controls and [turns discoveries into sweep scenarios](AI_PLAY_DESIGN.md#what-ai-play-tests). The opening cinematic may be skipped with an ordinary player input. Record that input in the session. Preserve character creation, the tutorial, conversations, travel and item acquisition. No prepared saves, console commands, cheats, scripted shortcuts or skipped steps in this run. Defer deliberate sequence breaks. The earlier prepared quests, [wine comparison](#proposed-first-qa-check) and proposed quest benchmark below are separate experiments.
+
+1. **First checkpoint.** [H-197](issues/H-197/README.md) tracks the fresh launch. Observe the model choose New Game, confirm it, create a character and take control in the prison. Verify inputs and the resulting menus and world state in the trace. Report manual input probes separately. Reaching the prison leaves the tutorial and escape unverified.
+2. **Continue from play.** Follow instructions, find real targets, navigate, fight, gather and use items, and leave the sewers. Record where progress stops. Improve the missing general sense or action and retest there. Preserve save ancestry and distinguish uninterrupted model progress from assistance.
+3. **Expand sweeps.** Compare recorded function hits against earlier sweeps on a matching build. Link newly observed functions to a session and turn, isolate the triggering action with a control and save a repeatable scenario with an expected result. Check that a subsequent full sweep exercises it. Until runtime recording exists, label promising interactions as candidates. Static coverage estimates cannot establish a new hit.
+
+Report progress, newly exercised functions, scenarios retained in sweeps and confirmed port defects separately. Compare suspect outcomes with Retail and rule out harness errors and normal variation. A successful quest alone cannot establish parity or complete coverage.
+
+**First New Game result.** On build 135, Sonnet 5.5 chose New, created Hero, entered the prison, walked toward Valen Dreth and acknowledged the movement tutorial. [NG_model_01, trace and screenshots](issues/H-197/README.md#first-autonomous-opening) reached the ten-turn cap at the locked gate for $0.076. The shim requested the permitted movie skip. No human decisions or quest markers guided play. Later branches passed the prison scene, Natural Caverns, Imperial Subterrane and the audience in The Sanctum. Keep the opening pilot separate from that lineage.
+
+### Guided developer QA
+
+The first end-to-end check is to create a character at New Game and leave the sewers alive. The model may know the solution. Each quest supplies knowledge and checks as data. Reuse the same observation format, navigation, menus, care, save tree and recovery across areas. Keep model choice configurable. New Game uses no quest marker observations or marker travel. Label prepared starts and any assisted experiments separately.
+
+* **Reference.** The [tutorial](../src/vibqa/play/walkthroughs/tutorial.json) summarizes [TESGuides](https://tesguides.com/tes4/walkthru/tutorial.htm) and the [SuperCheats description of the hidden passage](https://www.supercheats.com/guides/the-elder-scrolls-iv-oblivion/tutorial). A blank line separates passages. A local text or Markdown guide works too. Offer a passage at startup, on arrival or after getting stuck. Search by place or let the driver ask for any topic or page. Include the next paragraph when both fit in 600 characters. A page lookup returns exactly that page. There is no required order. The [viewer](issues/H-198/README.md#searchable-reference) records the actual prompt excerpt, source, turn and reason. Historical ordered guides can still be replayed.
+* **Perception and action.** Query the world index and live observations by name, category or live reference. Return up to eight hits and a short path preview. Distinguish static placements, including spawn points, from live targets. Require a life state for every visible actor. Active combat indicates a threat. Lack of combat leaves disposition uncertain. Label return routes and allow backtracking. Use the game's pathgrids, paired door landings and local evidence of obstructions. Test uncertain links with ordinary movement and preserve the failed route if blocked. See [H-204](issues/H-204/README.md), [H-205](issues/H-205/README.md) and [H-206](issues/H-206/README.md).
+* **Player state.** Keep the walking [camera level](issues/H-201/README.md). Inspect inventory, equipment, spells, effects and resources on demand. Compare displaced armor before taking loot and verify actual worn flags after equipping. Check health and threats before advancing. Prefer a healing potion, then repeat suitable self-healing magic when safe. Verify each gain and stop on interruption. See [H-199](issues/H-199/README.md), [H-202](issues/H-202/README.md) and [H-203](issues/H-203/README.md).
+* **Recovery.** Preserve verified F5 saves and parent links. A [deferred conversation checkpoint](issues/H-200/README.md) reduces the risk of recording an unfinished scene. The New Game Claude CLI driver allows one automatic recovery by default on death or a detected stall. Use `--recoveries 0` to disable it. Only resume after cleanup, preserve each branch, carry recent failure evidence and share the original turn and wall budgets. A person choosing a saved branch for a retest must be reported separately.
+* **Exit check.** [The judge](../src/vibqa/play/judge.py) needs a delivered Activate on the sewer exit from the specified interior, permitted confirmation inputs, and ten consecutive valid gameplay samples alive in the expected exterior. It rejects forced stops and external inputs. The [goal file](../src/vibqa/play/goals/new_game.json) holds the private identifiers. Neither a quest popup nor a passage or model claim establishes escape.
+
+### Evidence from the prepared quests
+
 **Proven on build 135.**
 - **The stack works end to end:** the turn gate, senses v3, authored skills, data-driven judge and save tree.
-- **Go Fish:** Sonnet 5.5 passed 6/6 on the final code (H-196, PR #15): 115–156 turns for the five untrapped runs and 256 for the one that was trapped, $1.3–1.9 each for the five.
-- **A Venerable Vintage:** 6/6, in 8–10 turns at about $0.10 each.
+- **Go Fish.** Sonnet 5.5 passed 6/6 with wider sight (H-196, PR #15). Only S9 included `dead` on the crosshair target. The runs took 115–156 turns for the five untrapped runs and 256 for the one that was trapped, $1.3–1.9 each for the five.
+- **A Venerable Vintage.** 6/6 across two routing versions (3/3 each), in 8–10 turns at about $0.10 each.
 - **Gate R1:** 20/20.
 - **Resuming from the 12-scale node:** 9–12 turns.
-- **Repeatability:** under the gate the game runs the same each time; the paired X3 bot runs were frame-identical.
+- **Repeatability.** The two X3 bots made the same 105 decisions and both passed. State first differed at physical sequence 810, inputs at 811, and the runs finished 195 game frames apart ([H-194](issues/H-194/README.md#repeatability-check-on-the-archived-go-fish-bot-runs)).
 
 **Not proven.**
-- **The model's value.** On prepared quests the model adds nothing measurable: the scripted bot finishes Go Fish 3/3 in 105–106 turns. Its value can only show on quests nobody prepared.
+- **The model's value.** The scripted bot finishes Go Fish 3/3 in 105–106 turns. Completion alone cannot show what the model adds. Even from the same prepared save, the model may try a different interaction that exposes a port defect the script misses.
   - The bot (`MockDriver("go_fish")`, `MockDriver("venerable_vintage")`) is a control, not part of the model's runs. It is hand-written rules with the quest's steps built in, using the same observation and skills as the model.
-  - It shows whether the senses and skills are enough to finish the quest, so that a failed model run can be put down to the model.
-  - Sonnet's runs get only the goal sentence; every action is the model's.
+  - A bot pass establishes one workable route. Investigate a failed model run at the first point where progress stopped before assigning a cause.
+  - Sonnet chooses its actions from the goal, prompt and observations. Authored skills translate those decisions into physical inputs.
 - **QA value.** Play has not yet produced anything QA can use: no Retail check, no second build, no replay and no game finding. Design gates 5 and 6 (the Retail action check and the distilled comparison) were skipped.
-- **Natural play.** The Go Fish seed sets Health 3000, Blade 50 and a sword (F1), and the wine seed injects the six bottles. Results from these seeds are `injected` branches.
+- **Coverage before the save.** The Go Fish seed sets Health 3000, Blade 50 and a sword (F1). The wine seed supplies six bottles. Label these starts `injected` and report which later interactions they exercised. They leave ordinary combat survivability and wine acquisition unverified, respectively.
 - **Honest senses.** `inventory` only echoes the judge's watch list (`v3.py` `inventory_of`). It names the reward ("Jewel of the Rumare") before it is earned, and the model can't see anything else it picks up.
 - **Not run:** control 1 of section 14.6 (senses withheld) for Go Fish.
-- **Driver model.** The recent runs used Sonnet, not the Opus of owner decision 2, and this is not recorded as a departure.
+- **Driver model.** The recent runs used Sonnet 5.5, a departure from decision 2 for session 1. Generalization across models remains unverified.
 
 **Design rule (owner).** The model works from the real target (a person, creature or item), and every actor it sees carries alive or dead (done for `nearby` and the crosshair target, H-196). Quest markers are a hint at most.
 - The turn order in the prompt is already target first, then marker.
 - The conflict is structural: `go_to {marker}` is the only long-range travel skill, because `go_to {ref}` needs a ref in `nearby`.
 - Prompt lines on markers, looting and breath are Go Fish lessons in general wording, which is a risk of overfitting.
 
-**Next task: quest-ID goals and a held-out baseline.**
+**Fable’s proposed next task (pending review).** Generate goals by quest ID and measure a held-out baseline.
 
 `vibqa play start --quest <id>` builds the goal from `Oblivion.esm`:
 - all stages watched, success on the stage flagged complete;
@@ -726,7 +752,12 @@ Why first: inventory, memory and the skill ladder are guesses at what blocks arb
 
 **Evidence for "arbitrary quests":** the pass rate on the frozen set, with every failure triaged as an AI stall, a harness problem or a game defect, and zero preparation per quest.
 
-**Owner decisions needed.**
+**Owner feedback after the review**
+
+- Evaluation should default to compass off. Label optional hints separately. The New Game path hides markers and rejects marker travel. The original v3 quest runs still expose markers and accept `go_to {marker}`. Across `S8_full_r1..r5` and `S9_full_r1`, Sonnet used that action 12, 15, 14, 16, 19 and 17 times respectively. These passes leave marker independence unverified.
+- Aim for success with any reasonably capable model and minimize spend. No specific new driver or daily dollar limit was selected.
+
+**Questions and recommendations from the original review**
 1. Compass off by default in evaluation, with on as a labelled assist. Recommended: yes.
 2. Seed policy: are console seeds allowed only as labelled `injected` branches?
 3. The rule for choosing held-out quests, and the pass target.
@@ -734,13 +765,23 @@ Why first: inventory, memory and the skill ladder are guesses at what blocks arb
 5. Record Sonnet as the driver and amend decision 2. Trial a cheaper model only after the baseline.
 6. A daily spend cap. A failed 300-turn run costs about $4, so turn caps stay on.
 
-Suggested answers (Claude Opus 5.5, not yet decided by the owner):
+Original suggestions from Claude Opus 5.5, subject to the owner feedback above.
 1. Compass off by default.
 2. Console seeds only as labelled exceptions.
 3. Short side quests near the start, chosen by a fixed rule written down before any run.
 4. The told sentence taken from the quest's first journal entry.
 5. Sonnet as the driver.
 6. The spend cap is the owner's number.
+
+### Proposed first QA check
+
+**Deferred.** This would test an exchange in isolation. Verify that both engines load the prepared save with six bottles and the same quest state. Perform the exchange on each. Loading a post-payment save on Retail would only test save compatibility.
+
+Start with the archived `V2_sonnet_r1` wine hand-in on build 135. This injected save tests the exchange only. The current executable, play shim, seed and goal file match the archived SHA-256 hashes. The eight decisions used no marker travel. Of 46 log records, 41 have compiled inputs, starting with the camera toggle at sequence 0. The Wine click is sequence 36 and payment occurs during dialogue at sequence 40. Replay the compiled inputs once each in sequence, including the dialogue steps. Reissuing decisions through `fixed_list` would allow the skills to change the inputs. Report input delivery, the first state difference and the quest outcome separately.
+
+- **Offline evidence.** The original traces for `V2_sonnet_r1` and `S9_full_r1` passed their respective judges. In memory, setting the watched reward count to zero throughout each trace left stage 100 intact. A stage-only gate passed both altered traces. The existing judges rejected both. Keep independent reward checks when generating goals.
+- **Live check proposed.** Repeat on build 135 five times. Require at least four completions with stage 100, wine falling from six to zero and gold rising by 1,000. In a separate control, replace the Wine selection and following dialogue clicks with waits of equal duration. Require no payment and a failed verdict. Check a second pinned build only after qualifying the first. To claim Retail parity, perform the exchange on Retail from the same pre-action state.
+- **Quest generation limit.** `TurnParseWatch` tracks at most eight stages per quest. The cached v5 name index has 90 of 343 named quests with more than eight distinct journal stages. Detect unsupported coverage before claiming to watch every stage.
 
 **Open harness items carried forward:**
 - Attack timeouts on moving targets: about 10% of turns.

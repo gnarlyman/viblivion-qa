@@ -81,6 +81,115 @@ class NavGrid:
         out.sort()
         return out
 
+    def descent(self, start: list[float], goal: list[float], avoid: list[list[float]]) -> list[list[float]]:
+        """Try short, downward gaps only between disconnected indoor pathgrids.
+
+        NPCs cannot walk off every ledge that a player can. These are hypotheses, never
+        stored as map edges. Prefer real paths, never infer an ascent or a long fall.
+        """
+        if self.z_tol is None or len(start) < 3 or len(goal) < 3 or start[2] <= goal[2]:
+            return []
+
+        return self._indoor_path(start, goal, avoid, [])
+
+    def detour(self, start, goal, avoid, gates):
+        """Route around observed closed gates without mutating the shared graph."""
+        if not gates or self.z_tol is None:
+            return []
+        return self._indoor_path(start, goal, avoid, gates)
+
+    def _indoor_path(self, start, goal, avoid, gates):
+        blocked = {
+            i
+            for point in gates
+            for _, i in self.near(*point[:2], 105)
+            if abs(self.pts[i][2] - point[2]) <= 150
+        }
+        if gates and not blocked:
+            return []
+
+        def anchor(pos, tolerance):
+            return min(
+                (
+                    i
+                    for _, i in self.near(*pos[:2], 260)
+                    if i not in blocked and abs(self.pts[i][2] - pos[2]) <= tolerance
+                ),
+                key=lambda i: math.dist(self.pts[i], pos),
+                default=None,
+            )
+
+        first = anchor(start, self.z_tol)
+        last = anchor(goal, max(self.z_tol, GOAL_Z_BELOW) if gates else self.z_tol)
+        if first is None or last is None:
+            return []
+        component: dict[int, int] = {}
+        for i in range(len(self.pts)):
+            if i in component or i in blocked:
+                continue
+            component[i] = i
+            stack = [i]
+            while stack:
+                for j in self.adj[stack.pop()]:
+                    if j not in component and j not in blocked:
+                        component[j] = i
+                        stack.append(j)
+        if not gates and component[first] == component[last]:
+            return []
+        blocked.update(i for point in avoid for _, i in self.near(*point[:2], AVOID_RADIUS))
+
+        def aligned(i, j):
+            # A short break along an existing corridor can be a scripted opening.
+            # Require a dead end and continuing edges pointing in the same direction.
+            a, b = self.pts[i], self.pts[j]
+            v = (b[0] - a[0], b[1] - a[1])
+            for k in self.adj[i]:
+                if k in blocked:
+                    continue
+                p = self.pts[k]
+                u = (a[0] - p[0], a[1] - p[1])
+                if u[0] * v[0] + u[1] * v[1] > 0.9 * math.hypot(*u) * math.hypot(*v):
+                    return True
+            return False
+
+        def gap(i, j, d):
+            if j in blocked or component[i] == component[j] or d < 50:
+                return False
+            dz = self.pts[i][2] - self.pts[j][2]
+            if not gates:
+                return 100 <= dz <= 210
+            return (
+                abs(dz) <= 60
+                and min(len(self.adj[i]), len(self.adj[j])) == 1
+                and aligned(i, j)
+                and aligned(j, i)
+                and all(math.dist(self.pts[k][:2], g[:2]) > 260 for k in (i, j) for g in gates)
+            )
+
+        cost = {first: 0.0}
+        prev = {first: -1}
+        heap = [(0.0, first)]
+        while heap:
+            g, i = heapq.heappop(heap)
+            if g != cost[i]:
+                continue
+            if i == last:
+                path = []
+                while i != -1:
+                    path.append(list(self.pts[i]))
+                    i = prev[i]
+                return path[::-1]
+            p = self.pts[i]
+            candidates = [(j, 0) for j in self.adj[i]]
+            candidates.extend((j, 600) for d, j in self.near(*p[:2], 260 if gates else 210) if gap(i, j, d))
+            for j, penalty in candidates:
+                value = g + math.dist(p, self.pts[j]) + penalty
+                if j not in blocked and value < cost.get(j, math.inf):
+                    cost[j] = value
+                    prev[j] = i
+                    heapq.heappush(heap, (value, j))
+        return []
+
     def route(
         self,
         start: list[float],

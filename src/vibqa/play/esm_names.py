@@ -25,7 +25,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-INDEX_VERSION = 5  # 4: load_doors; 5: door_approach
+INDEX_VERSION = 6  # 4: load_doors; 5: door_approach; 6: lock_keys
 # Base record types whose FULL a player can see under the crosshair or in a list.
 NAMED_TYPES = {
     b"ACTI",
@@ -72,6 +72,7 @@ class NameIndex:
     # Load door -> [x, y, z, rot_z] where the game sets the player down when coming out through the paired
     # door (the pair's XTEL destination): a walkable spot just in front of this door, facing away from it.
     door_approach: dict[str, list[float]] = field(default_factory=dict)
+    lock_keys: dict[str, str] = field(default_factory=dict)
 
     def name_of(self, ref: str | None, base: str | None) -> str | None:
         for key in (ref, base):
@@ -110,6 +111,30 @@ def _record_data(buf: memoryview, off: int, size: int, flags: int) -> bytes:
     return body
 
 
+def group_records(
+    kinds: set[bytes], buf: memoryview, start: int, end: int
+) -> Iterator[tuple[bytes, int, bytes]]:
+    """Read selected top-level TES4 groups, ignoring deleted records."""
+    off = start
+    while off + _REC.size <= end:
+        if buf[off : off + 4] == b"GRUP":
+            _, size, label, group = _GRP.unpack_from(buf, off)
+            body, next_off = off + _GRP.size, off + size
+            if not body <= next_off <= end:
+                raise ValueError("Invalid TES4 group size")
+            if group == 0 and label in kinds:
+                yield from group_records(kinds, buf, body, next_off)
+        else:
+            kind, size, flags, form_id = _REC.unpack_from(buf, off)
+            body = off + _REC.size
+            next_off = body + size
+            if next_off > end:
+                raise ValueError("Invalid TES4 record size")
+            if kind in kinds and not flags & 0x20:  # deleted
+                yield kind, form_id, _record_data(buf, body, size, flags)
+        off = next_off
+
+
 def build_index(esm_path: Path) -> NameIndex:
     """Walk the master file once. Reads FULL of named base forms, cells and worldspaces, and the XTEL of
     every reference so that load doors can be captioned by their destination."""
@@ -121,6 +146,7 @@ def build_index(esm_path: Path) -> NameIndex:
     world_names: dict[int, str] = {}
     ref_cell: dict[int, int] = {}
     ref_xtel: dict[int, int] = {}
+    lock_keys: dict[str, str] = {}
     ref_xtel_pos: dict[int, tuple[float, float, float, float]] = {}
     ref_base: dict[int, int] = {}
     ref_pos: dict[int, tuple[float, float]] = {}
@@ -198,6 +224,10 @@ def build_index(esm_path: Path) -> NameIndex:
                 for k, v in _subrecords(rec):
                     if k == b"NAME" and len(v) >= 4:
                         ref_base[fid] = struct.unpack_from("<I", v)[0]
+                    elif k == b"XLOC" and len(v) >= 8:
+                        key_id = struct.unpack_from("<I", v, 4)[0]
+                        if key_id:
+                            lock_keys[f"{fid:08X}"] = f"{key_id:08X}"
                     elif k == b"XTEL" and len(v) >= 4:
                         ref_xtel[fid] = struct.unpack_from("<I", v)[0]
                         if len(v) >= 28:  # destination ref, x y z, rotation x y z
@@ -244,6 +274,7 @@ def build_index(esm_path: Path) -> NameIndex:
         quests=quests,
         load_doors={f"{ref:08X}" for ref in ref_xtel},
         door_approach=approach,
+        lock_keys=lock_keys,
     )
 
 
@@ -262,6 +293,7 @@ def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
             quests=doc.get("quests", {}),
             load_doors=set(doc.get("load_doors", [])),
             door_approach=doc.get("door_approach", {}),
+            lock_keys=doc.get("lock_keys", {}),
         )
     idx = build_index(p)
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -275,6 +307,7 @@ def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
                 "quests": idx.quests,
                 "load_doors": sorted(idx.load_doors),
                 "door_approach": idx.door_approach,
+                "lock_keys": idx.lock_keys,
             }
         ),
         encoding="utf-8",

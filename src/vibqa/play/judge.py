@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +127,258 @@ def judge_weye_exit(
 def _sample_valid(obs: dict[str, Any]) -> bool:
     v = obs.get("valid") or {}
     return bool(v.get("player") and v.get("cell") and v.get("im") and v.get("target"))
+
+
+def _physical_sample(t: dict[str, Any]) -> bool:
+    """A delivered turn has a shim sequence and matching adjacent observations."""
+    seq = t.get("seq")
+    before, after = t.get("before"), t.get("after")
+    return (
+        isinstance(seq, int)
+        and isinstance(before, dict)
+        and isinstance(after, dict)
+        and before.get("seq") == seq
+        and after.get("seq") == seq + 1
+        and isinstance(before.get("frame"), int)
+        and isinstance(after.get("frame"), int)
+        and after["frame"] > before["frame"]
+        and isinstance(t.get("compiled"), str)
+        and t["compiled"].startswith(f"turn {seq}\n")
+        and isinstance((t.get("result") or {}).get("delivered"), dict)
+        and after.get("delivered") == t["result"]["delivered"]
+        and isinstance(after.get("frames_run"), int)
+        and after["frames_run"] > 0
+        and t["result"].get("frames_run") == after["frames_run"]
+    )
+
+
+def _physical_activate(t: dict[str, Any]) -> bool:
+    if not _physical_sample(t) or (t.get("action") or {}).get("type") != "activate":
+        return False
+    text = t["compiled"]
+    delivered = t["result"]["delivered"]
+    lines = text.splitlines()
+    return bool(
+        len(lines) == 6
+        and re.fullmatch(r"frames \d+", lines[1])
+        and lines[2] == "stop_on_target 0"
+        and re.fullmatch(r"\d+ key_down 0x39", lines[3])
+        and re.fullmatch(r"\d+ key_up 0x39", lines[4])
+        and lines[5] == "end"
+        and (delivered.get("key_down") or 0) > 0
+        and ((delivered.get("key_up") or 0) > 0 or delivered.get("forced_release"))
+    )
+
+
+def judge_exit_transition(
+    turns: list[dict[str, Any]], goal: dict[str, Any], *, forced_stop: bool
+) -> dict[str, Any]:
+    """Verify a physical activation, any exit confirmation, and sustained exterior play.
+
+    Fresh-start and checkpoint ancestry are established separately by the session.
+    """
+    spec = goal["private"]["exit_transition"]
+    start, dest, door = (_hex(spec[k]) for k in ("start_cell", "exit_cell", "door_ref"))
+    need = max(2, int(spec.get("outside_samples", 10)))
+    menus = set(spec.get("confirmation_menus", []))
+    notices = set(spec.get("exterior_notice_menus", []))
+    ordered = sorted(turns, key=lambda t: int(t.get("turn", -1)))
+    humans = [t.get("turn") for t in ordered if t.get("actor") == "human"]
+    external = [
+        t.get("turn")
+        for t in ordered
+        if (t.get("decision") or {}).get("source") == "external"
+        or (t.get("action") or {}).get("type") == "raw"
+        or (t.get("action") or {}).get("key") in ("console", "quickload", "load", "f9")
+    ]
+    interrupted = []
+    for t in ordered:
+        obs = t.get("after") or {}
+        if str(obs.get("stop_reason", "")).startswith(("dead", "death", "interrupted")) or (
+            obs.get("mode") == 1
+            and _sample_valid(obs)
+            and isinstance(obs.get("hp"), (int, float))
+            and obs["hp"] <= 0
+        ):
+            interrupted.append(t.get("turn"))
+    checks: dict[str, Any] = {
+        "exit_turn": None,
+        "outside_valid_samples": 0,
+        "required_outside_samples": need,
+        "door_activations": [],
+        "human_turns": humans,
+        "external_turns": external,
+        "interrupted_turns": interrupted,
+        "forced_stop": forced_stop,
+    }
+    reasons: list[str] = []
+    if humans:
+        reasons.append(f"human input on turns {humans[:10]}")
+    if external:
+        reasons.append(f"external or forbidden input on turns {external[:10]}")
+    if interrupted:
+        reasons.append(f"death or interruption on turns {interrupted[:10]}")
+    if forced_stop:
+        reasons.append("forced stop")
+
+    # menu_select is a model decision spanning physical skill click records. The
+    # wrapper has no shim sequence, so only its linked substeps can supply evidence.
+    menu_steps: set[int] = set()
+    wrappers: set[int] = set()
+    for t in ordered:
+        action = t.get("action") or {}
+        span = (t.get("result") or {}).get("skill_turns") or []
+        if (
+            t.get("actor") == "model"
+            and (t.get("decision") or {}).get("source") == "model"
+            and action.get("type") == "menu_select"
+            and t.get("seq") is None
+            and len(span) == 2
+            and isinstance(span[0], int)
+            and isinstance(span[1], int)
+            and span[0] <= span[1] < t["turn"]
+            and (t.get("before") or {}).get("top_menu") in menus | notices
+        ):
+            menu_steps.update(range(span[0], span[1] + 1))
+            wrappers.add(t["turn"])
+
+    candidate: int | None = None
+    count = 0
+    last_seq: int | None = None
+    last_frame: int | None = None
+    pending_steps = 0
+    crossed = False
+    for t in ordered:
+        if t.get("turn") in wrappers:
+            continue
+        action = t.get("action") or {}
+        before = t.get("before") or {}
+        after = t.get("after") or {}
+        decision = t.get("decision") or {}
+        is_activate = (
+            t.get("actor") == "model"
+            and decision.get("source") == "model"
+            and t.get("phase") == "play"
+            and action.get("type") == "activate"
+        )
+        if is_activate:
+            target = before.get("target") or {}
+            ref = _hex(target.get("ref")) if isinstance(target, dict) else None
+            if ref == door:
+                checks["door_activations"].append(t.get("turn"))
+                if (
+                    _physical_activate(t)
+                    and _sample_valid(before)
+                    and before.get("mode") == 1
+                    and isinstance(before.get("cflags"), int)
+                    and before["cflags"] & 1
+                    and _hex(before.get("cell_id")) == start
+                    and isinstance(before.get("hp"), (int, float))
+                    and before["hp"] > 0
+                    and isinstance(target, dict)
+                    and target.get("form_type") == 24
+                ):
+                    candidate = int(t["turn"])
+                    crossed = False
+                    count = pending_steps = 0
+                    checks["exit_turn"] = None
+                    checks["outside_valid_samples"] = 0
+                    last_seq, last_frame = after.get("seq"), after.get("frame")
+                else:
+                    candidate = None
+                    count = 0
+                    continue
+            elif candidate is not None:
+                candidate = None
+                count = 0
+                continue
+        elif candidate is not None:
+            is_click = (
+                count == 0
+                and t.get("turn") in menu_steps
+                and t.get("actor") == "skill"
+                and t.get("phase") == "menu_select"
+                and action.get("kind") == "click"
+                and before.get("mode") == 2
+                and before.get("top_menu") in (notices if crossed else menus)
+                and "mouse_button 0 down" in str(t.get("compiled", ""))
+                and (t.get("result") or {}).get("delivered", {}).get("btn_down", 0) > 0
+            )
+            is_wait = (
+                action.get("type") == "wait"
+                and (
+                    (t.get("actor") == "harness" and t.get("phase") == "confirm")
+                    or (count == 0 and t.get("actor") == "model" and decision.get("source") == "model")
+                )
+                and not re.search(
+                    r"(?im)\b(?:key_down|mouse_button|mouse_move)\b", str(t.get("compiled", ""))
+                )
+            )
+            if not (
+                (is_click or is_wait)
+                and _physical_sample(t)
+                and t.get("seq") == last_seq
+                and before.get("frame") == last_frame
+            ):
+                candidate = None
+                count = 0
+                continue
+            last_seq, last_frame = after.get("seq"), after.get("frame")
+            pending_steps += 1
+        else:
+            continue
+
+        cell = _hex(after.get("cell_id"))
+        mode = after.get("mode")
+        menu = after.get("top_menu")
+        flags = after.get("cflags")
+        hp = after.get("hp")
+        # Once outside, only a known notification can interrupt the confirmation streak.
+        # The driver must dismiss it through a delivered menu click. Count again from zero.
+        notice = crossed and cell == dest and mode == 2 and menu in notices
+        allowed_menu = notice or (not crossed and mode == 2 and (menu == 0 or menu in menus))
+        if (
+            cell not in (start, dest)
+            or not isinstance(flags, int)
+            or (cell == start and not flags & 1)
+            or (cell == dest and flags & 1)
+            or (isinstance(hp, (int, float)) and hp <= 0)
+            or str(after.get("stop_reason", "")).startswith(("invalid", "dead", "death", "interrupted"))
+            or (mode != 1 and not allowed_menu)
+            or (mode == 1 and not _sample_valid(after))
+            or (crossed and (cell != dest or (mode != 1 and not notice)))
+            or (crossed and before.get("mode") == 2 and mode == 1 and not is_click)
+            or pending_steps > 30
+        ):
+            candidate = None
+            count = 0
+            continue
+        if cell == dest and mode == 1:
+            if not _sample_valid(after) or not isinstance(hp, (int, float)) or hp <= 0:
+                candidate = None
+                count = 0
+                continue
+            crossed = True
+            count += 1
+        elif notice:
+            count = 0
+        if crossed:
+            checks["exit_turn"] = candidate
+            checks["outside_valid_samples"] = count
+        if count >= need:
+            break
+
+    if candidate is None:
+        checks["exit_turn"] = None
+        checks["outside_valid_samples"] = 0
+    checks["exterior_notice"] = candidate is not None and crossed and count == 0
+    if reasons:
+        return {"verdict": "failed", "reasons": reasons, "checks": checks}
+    if checks["exit_turn"] is None:
+        reasons.append("no verified physical activation from the required interior to the exterior")
+    elif count < need:
+        reasons.append(f"only {count} valid exterior samples (need {need})")
+    return {"verdict": "unverified" if reasons else "passed", "reasons": reasons, "checks": checks}
 
 
 def _watch(obs: dict[str, Any] | None, key: str) -> Any:
@@ -343,6 +596,8 @@ def judge_for(goal_id: str, goal: dict[str, Any]) -> Any:
     fn = JUDGES.get(goal_id)
     if fn is not None:
         return fn
+    if isinstance((goal.get("private") or {}).get("exit_transition"), dict):
+        return judge_exit_transition
     if isinstance(goal.get("success"), dict):
         return judge_success
     return None

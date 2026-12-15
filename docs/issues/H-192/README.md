@@ -36,4 +36,8 @@ On Windows, renaming over a file that another process holds open fails. Opening 
 * `test_no_renames_or_deletes_of_session_files`: no rename, replace or delete in `vibqa.play` outside an allowlist.
 * Further tests: torn tails, `load_turns` order, a reused pid counting as lost, control lines and read errors, and the external driver round trip.
 * Full suite: 365 passed.
+
+### Follow-up on the external driver
+
+During the New Game work, `test_external_driver_round_trip` raised `PermissionError` while reading a newly visible reply on Windows. `test_external_reply_briefly_locked` reproduced this with a read denied once. It failed before the fix. The external driver now retries that read up to five times, checks cancellation between attempts and still raises on persistent denial. Both external driver tests passed after the change.
 * Live: X3_bot6 ran with the WebUI service and a monitor reading throughout (see H-191).

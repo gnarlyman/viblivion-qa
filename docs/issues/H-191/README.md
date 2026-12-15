@@ -10,6 +10,10 @@ uv run vibqa play start --build-id 135 --driver external      # then: uv run vib
 uv run vibqa play status|pause|resume|stop <id>
 ```
 
+## Developer QA from New Game
+
+See [the current objective and decision rules](../../AI_PLAY_POC_SPEC.md#guided-developer-qa). Build 135 has a verified [fresh start](../H-197/README.md) and a separate chain of model checkpoints through the [prison scene](../H-198/README.md), [Natural Caverns and the drop](../H-204/README.md), [Sanctum entrance](../H-205/README.md) and [the barred gate](../H-206/README.md). The [first crossing to City Isle](../H-208/README.md) came after a [navigation detour](../H-207/README.md). [Name entry](../H-209/README.md) now checks the value before continuing. Keep guided probes, model continuations and continuous results distinct. Port parity and incremental function coverage require separate evidence.
+
 ## Acceptance (sessions under `E:\ViblivionQA\ai_sessions`)
 
 | # | Result | Evidence |
@@ -94,5 +98,7 @@ Hand-driven exploration (`X3_explore1..13`, external driver) proved each step on
 
 ## Status and next steps
 
-See [spec section 17](../../AI_PLAY_POC_SPEC.md#17-status-and-next-steps-15-december-2026) (Fable's review, 15 December 2026). Next task: goals generated from a quest ID, a target-first prompt with a `--no-compass` switch, and a baseline on six unprepared quests.
+[AI play tests Viblivion against Retail](../../AI_PLAY_DESIGN.md#what-ai-play-tests). The quest passes above show which interactions the bots and models reached. The [current plan](../../AI_PLAY_POC_SPEC.md#current-priority-from-the-owner) starts at New Game and uses ordinary play to find missing interactions, identify which functions they exercise and add repeatable scenarios to full sweeps.
+
+The deferred [wine comparison](../../AI_PLAY_POC_SPEC.md#proposed-first-qa-check) starts from the prepared wine save. Replay the hand-in on Viblivion, then perform the same exchange on Retail. Compare the dialogue, six bottles removed and 1,000 gold received. This leaves bottle acquisition outside the test. Replay and Retail parity remain unverified.
 
