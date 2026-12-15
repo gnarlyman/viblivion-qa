@@ -36,14 +36,29 @@ Go Fish passed with the scripted bot (X3_bot8, X3_bot9) and with Sonnet (S4_full
 | X3_appr1/2 (approach point only) | 12-scale node | 3 walks: timeout, stuck, at_door; 6,745 frames | 8 turns, 111 s |
 | X3_walk1/2 (walker v2) | 12-scale node | 1 walk, at_door, 1,700 frames, 0 unstuck | 6 turns, 41 s |
 | X3_run1 (+ Run) | 12-scale node | 1 walk, at_door, 612 frames | 6 turns, 23 s |
-| X3_v3full1/2 (all fixes) | seed save | 1 walk, at_door, 977 frames | passed, 105 turns, 160 s; no walk `stuck` or `timeout` |
+| X3_v3full1/2 (all fixes) | seed save | 1 walk each, at_door, 976 and 977 frames | passed, 105 turns, 160 s; no walk `stuck` or `timeout` |
 | X3_bot9 (before) | seed save | 5 walks | passed, 141 turns, 523 s |
 | S4_full_r1, Sonnet (before) | seed save | timeouts, then stuck twice | passed, 165 turns, $2.07, 991 s |
 | S5_full_r1, Sonnet (all fixes) | seed save | 1 walk, at_door | passed, 123 turns, $1.46, 607 s; 44 `go_to`s, none `stuck` or `timeout`; 5 attack timeouts on moving fish |
 
-Paired runs were frame-for-frame identical.
+### Repeatability check on the archived Go Fish bot runs
 
-Unit tests (`tests/test_play_v3.py`):
+Both build 135 sessions completed the quest with the same 105 bot decisions. Their physical inputs and timing diverged during combat. The return walk still reached the door on the first attempt in both sessions. The cause of the combat variation is unverified.
+
+To check, read `E:\ViblivionQA\ai_sessions\<id>\turns.jsonl` in `turn` order with `store.load_turns`. Compare the bot's `action` on rows with a `model_turn`, then compare rows with a `compiled` input by zero-based `seq`. The manifests match on build (`5a9f1a0`), seed (`weye_fish.ess`), shim hash and play settings.
+
+| Evidence | X3_v3full1 | X3_v3full2 |
+| --- | --- | --- |
+| Physical turns | 940 | 928 |
+| First differing `after` state at sequence 810, world frame 15910 | [Frame 811](x3_v3full1_t0811.png) | [Frame 811](x3_v3full2_t0811.png) |
+| Position of fish `FF000922` at that hold | (1274.90, 55308.18, -21.05) | (1271.92, 55320.86, -19.60) |
+| First differing input at sequence 811, mouse delta | (-1, 0) | (87, -10) |
+| Final world frame | 18123 | 17928 |
+
+At sequence 810 the compiled inputs and delivery counts still matched. Only `after.pos` and `after.nearby` differed. The raw observations establish the position change. Both screenshots show the same target label. A comparison of bot decisions alone would miss this divergence.
+
+### Walker tests in `tests/test_play_v3.py`
+
 - Approach goal (control: without approach points the plan targets the door).
 - Edge aim.
 - Sliding detection.

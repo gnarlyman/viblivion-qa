@@ -18,19 +18,27 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import shutil
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from itertools import groupby, pairwise
 from pathlib import Path
 from struct import error as struct_error
 from typing import Any
 
 from vibqa.play import journal
+from vibqa.play.skills import DIALOGUE_MAX_LINES
+from vibqa.play.walkthrough import Walkthrough
 
 QUIET_HOSTILE_RANGE = 1500.0
 SAVE_WAIT_S = 20.0
 SAVE_WAIT_MS = 500  # one harness `wait` turn while the quicksave is written
 PLAYER_REF = 0x14
+_ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]+")
+_INPUT_VERBS = {"key_down", "key_up", "mouse_move", "mouse_button"}
+_SHORTCUT_KEYS = {0x29, 0x43}  # console, quickload (DIK)
 
 
 def nodes_root(sessions_root: Path) -> Path:
@@ -91,12 +99,15 @@ def _ref(raw: Any) -> int | None:
 def why_not_quiet(obs: dict[str, Any]) -> str | None:
     """None when a save is a stable start: a valid sample, no menu or fade, on land, no live hostile near.
     Otherwise the reason (the save waits for a later turn)."""
-    if not obs.get("valid", True):
+    valid = obs.get("valid", True)
+    if not valid or (isinstance(valid, dict) and not all(valid.values())):
         return "invalid sample"
     if int(obs.get("mode", 0)) != 1:
         return "menu"
     if obs.get("fade_lock"):
         return "fade"
+    if isinstance(obs.get("hp"), (int, float)) and obs["hp"] <= 0:
+        return "dead"
     body = obs.get("body") if isinstance(obs.get("body"), dict) else {}
     if body.get("in_water") or body.get("swimming"):
         return "in water"
@@ -115,6 +126,19 @@ def node_id(session_id: str, turn: int) -> str:
     return f"{session_id}_t{turn:05d}"
 
 
+def _clean_snapshot(session: Any) -> dict[str, Any]:
+    origin = getattr(session, "clean_origin", None) or {}
+    guide = getattr(session, "guide", None)
+    skipped = (guide.report() if guide else origin).get("skipped")
+    return {
+        "first_obs_check": session.manifest.get("first_obs_check"),
+        "launches": session.manifest.get("launches"),
+        "plan": session.guide_plan if guide is not None else origin.get("plan"),
+        **({"skipped": skipped} if skipped else {}),
+        "matched": guide.resolved() if guide is not None else origin.get("matched", []),
+    }
+
+
 def commit(
     session: Any,
     root: Path,
@@ -128,6 +152,7 @@ def commit(
     qs = session.sandbox / "Saves" / "quicksave.ess"
     before = qs.stat().st_mtime_ns if qs.is_file() else 0
     turn = session.turn_index
+    clean = _clean_snapshot(session) if session.opt.goal == "new_game" else None
     session.execute({"type": "press", "key": "quicksave"}, actor="harness", phase="checkpoint")
     deadline = time.monotonic() + SAVE_WAIT_S
     last: tuple[int, int] | None = None
@@ -172,6 +197,8 @@ def commit(
         "save_bytes": (d / "save.ess").stat().st_size,
         **(extra or {}),
     }
+    if clean is not None:
+        node["clean_progress"] = clean
     journal.write_once(d / "node.json", node)
     return node
 
@@ -201,6 +228,282 @@ def lineage(sessions_root: Path, nid: str, *, limit: int = 64) -> list[str]:
         except ValueError:
             break
     return out
+
+
+def _clean_chain(root: Path, nid: Any) -> list[dict[str, Any]]:
+    chain: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    while True:
+        if not isinstance(nid, str) or not _ARTIFACT_ID.fullmatch(nid) or nid in seen:
+            raise ValueError(f"invalid or cyclic New Game lineage at {nid!r}")
+        seen.add(nid)
+        node = load(root, nid, verify=True)
+        sid, turn = node.get("session_id"), node.get("turn")
+        if (
+            not isinstance(sid, str)
+            or not _ARTIFACT_ID.fullmatch(sid)
+            or type(turn) is not int
+            or turn < 1
+            or nid != node_id(sid, turn)
+            or node.get("node_id") != nid
+            or node.get("goal") != "new_game"
+            or not node.get("save_sha256")
+            or node.get("injected")
+        ):
+            raise ValueError(f"save-tree node {nid!r} lacks clean New Game provenance")
+        chain.append(node)
+        nid = node.get("parent")
+        if nid == f"new_game:{sid}":
+            return list(reversed(chain))
+
+
+def _selects_saved_game(row: dict[str, Any]) -> bool:
+    menu = (row.get("model_obs") or {}).get("menu") or {}
+    menu_kind = menu.get("kind")
+    if menu_kind not in ("title", "pause"):
+        return False
+    selection = row["action"].get("option")
+    for option in menu.get("options") or []:
+        if option.get("i") == selection:
+            label = str(option.get("label", "")).strip().casefold()
+            return label in ("load", "load game") or (menu_kind == "title" and label == "continue")
+    return False
+
+
+def _verify_turn(row: dict[str, Any], seq: int) -> tuple[int, bool]:
+    actor, action = row.get("actor"), row.get("action")
+    if actor not in ("model", "human", "skill", "harness") or not isinstance(action, dict):
+        raise ValueError("unrecognized input in New Game turn history")
+    assisted = actor == "human" or (row.get("decision") or {}).get("source") in ("external", "mock")
+    if row.get("attempt") != 0 or action.get("type") == "raw" or row.get("injected"):
+        raise ValueError("injected, raw or restarted input in New Game turn history")
+    if action.get("type") == "menu_select" and _selects_saved_game(row):
+        raise ValueError("loaded another save during New Game session")
+    if row.get("seq") is None:
+        return seq, assisted
+    if row["seq"] != seq or not isinstance(row.get("compiled"), str):
+        raise ValueError("incomplete physical input sequence in New Game session")
+    before, after = row.get("before"), row.get("after")
+    if (
+        not isinstance(before, dict)
+        or before.get("seq") != seq
+        or not isinstance(after, dict)
+        or after.get("seq") != seq + 1
+    ):
+        raise ValueError("incomplete physical observation sequence in New Game session")
+    for line in row["compiled"].splitlines():
+        fields = line.split()
+        if not fields or not fields[0].isdecimal():
+            continue
+        if len(fields) < 3 or fields[1] not in _INPUT_VERBS:
+            raise ValueError("non-physical input in New Game turn history")
+        if fields[1] in ("key_down", "key_up") and int(fields[2], 0) in _SHORTCUT_KEYS:
+            raise ValueError("console or quickload shortcut in New Game turn history")
+    return seq + 1, assisted
+
+
+def _checkpoint_turns(
+    path: Path,
+    checkpoints: list[int],
+    legacy_steps: list[dict[str, Any]],
+) -> Iterator[tuple[dict[str, Any], bool, int]]:
+    """Validate one journal scan, yielding cumulative evidence at each requested F5."""
+    first: dict[str, Any] = {}
+    pending: dict[int, dict[str, Any]] = {}
+    expected = seq = boundary = matched = 0
+    assisted = False
+    try:
+        with path.open("rb") as fh:
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    break
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError as exc:
+                    raise ValueError("malformed New Game turn history") from exc
+                turn = row.get("turn") if isinstance(row, dict) else None
+                fence = checkpoints[boundary]
+                if type(turn) is not int or turn < expected or turn in pending or turn > fence:
+                    raise ValueError("incomplete or duplicated New Game turn history")
+                if turn - expected > DIALOGUE_MAX_LINES:
+                    raise ValueError("incomplete New Game turn history beyond dialogue substeps")
+                pending[turn] = row
+                # A model action can be appended after its dialogue substeps. F5 is appended only after
+                # those records, so an unresolved gap at a checkpoint is missing evidence.
+                while expected in pending:
+                    current = pending.pop(expected)
+                    if expected == 0:
+                        before = current.get("before")
+                        if not isinstance(before, dict):
+                            raise ValueError("missing first physical observation for New Game session")
+                        first = {key: before.get(key) for key in ("mode", "top_menu", "cell_id")}
+                    seq, turn_assisted = _verify_turn(current, seq)
+                    assisted |= turn_assisted
+                    if expected == fence:
+                        if (
+                            current["actor"] != "harness"
+                            or current.get("phase") != "checkpoint"
+                            or current.get("seq") is None
+                            or current["action"] != {"type": "press", "key": "quicksave"}
+                        ):
+                            raise ValueError("New Game node is missing its physical quicksave turn")
+                        yield first, assisted, matched
+                        boundary += 1
+                        if boundary == len(checkpoints):
+                            return
+                    elif legacy_steps:
+                        matched = _legacy_match_count(legacy_steps, current, matched)
+                    expected += 1
+                if turn == fence and pending:
+                    raise ValueError("incomplete New Game turn history before quicksave")
+    except OSError as exc:
+        raise ValueError("unreadable New Game turn history") from exc
+    raise ValueError("incomplete New Game turn history")
+
+
+def _clean_start(
+    manifest: dict[str, Any],
+    node: dict[str, Any],
+    parent: dict[str, Any] | None,
+    first: dict[str, Any],
+    proof: dict[str, Any],
+) -> None:
+    opts = manifest.get("options") or {}
+    expected = parent["node_id"] if parent else None
+    seed_hash = parent["save_sha256"] if parent else None
+    if (
+        manifest.get("from_node") != expected
+        or (opts.get("from_node") or None) != expected
+        or opts.get("start_seed") is not None
+        or "seed_save_sha256" not in manifest
+        or manifest["seed_save_sha256"] != seed_hash
+    ):
+        raise ValueError(f"New Game node {node['node_id']!r} has unrelated or seeded ancestry")
+    check = proof.get("first_obs_check") or {}
+    if check.get("ok") is not True:
+        raise ValueError("New Game session lacks a verified first observation")
+    if parent is None:
+        if (
+            check.get("origin") != "new_game"
+            or check.get("menu") != "title"
+            or check.get("saves") != 0
+            or first.get("mode") != 2
+            or first.get("top_menu") != 1044
+            or first.get("cell_id")
+        ):
+            raise ValueError("New Game lineage did not start at a verified title with empty Saves")
+    elif first.get("mode") != 1 or (
+        parent.get("cell_id") and _ref(first.get("cell_id")) != _ref(parent["cell_id"])
+    ):
+        raise ValueError("New Game continuation did not start in the parent save's cell")
+    launches = proof.get("launches") or []
+    if len(launches) != 1:
+        raise ValueError("New Game session has no unique launch record")
+    launch = launches[0]
+    ini = {
+        (section.casefold(), key.casefold()): value for section, key, value in launch.get("ini_overrides", [])
+    }
+    if (
+        launch.get("env", {}).get("VIBQA_INPUT_SCRIPT")
+        or ini.get(("general", "sharnessconsole"))
+        or ini.get(("general", "bharnessgodmode")) != "0"
+        or ini.get(("general", "ballowconsole")) != "0"
+        or (parent is None and ini.get(("general", "sharnessloadsave")) != "")
+    ):
+        raise ValueError("New Game session launch allows seeded or injected input")
+
+
+def _legacy_match_count(steps: list[dict[str, Any]], row: dict[str, Any], matched: int) -> int:
+    # Old journals have the hint shown immediately after each model decision, but not its exact evidence
+    # sequence for skill substeps. Recover the prefix from those view snapshots, never from model reasons.
+    for key in ("model_obs", "model_obs_after"):
+        view = row.get(key)
+        if not isinstance(view, dict):
+            continue
+        hint = view.get("walkthrough")
+        if not isinstance(hint, dict):
+            continue
+        index = hint.get("step")
+        if (
+            type(index) is not int
+            or not 1 <= index <= len(steps)
+            or hint.get("total") != len(steps)
+            or hint.get("instruction") != steps[index - 1]["instruction"]
+            or index < matched + 1
+        ):
+            raise ValueError("inconsistent walkthrough history in legacy New Game session")
+        matched = index - 1
+    return matched
+
+
+def clean_progress(root: Path, node: dict[str, Any]) -> dict[str, Any]:
+    """Verify a saved New Game branch and return the guide prefix and human/mock attribution."""
+    parent: dict[str, Any] | None = None
+    plan: dict[str, Any] | None = None
+    matched: list[str] = []
+    assisted = False
+    skipped: list[str] = []
+    for sid, linked in groupby(
+        _clean_chain(root, node.get("node_id")), key=lambda saved: saved["session_id"]
+    ):
+        saved_nodes = list(linked)
+        session_dir = root / sid
+        manifest = _read_json(session_dir / "manifest.json")
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("session_id") != sid
+            or manifest.get("goal") != "new_game"
+        ):
+            raise ValueError(f"New Game session {sid!r} lacks its write-once session manifest")
+        turns = [saved["turn"] for saved in saved_nodes]
+        if any(earlier >= later for earlier, later in pairwise(turns)):
+            raise ValueError("New Game parent is not an earlier checkpoint in the session")
+        session_plan = manifest.get("walkthrough")
+        if session_plan is not None:
+            Walkthrough(session_plan)  # validate the embedded plan before using it
+        legacy = any(saved.get("clean_progress") is None for saved in saved_nodes)
+        legacy_proof: dict[str, Any] = {}
+        if legacy:
+            result = _read_json(session_dir / "result.json") or {}
+            legacy_proof = {
+                "first_obs_check": result.get("first_obs_check"),
+                "launches": (result.get("run") or {}).get("launches"),
+            }
+        legacy_steps = session_plan.get("steps", []) if legacy and session_plan is not None else []
+        evidence = _checkpoint_turns(session_dir / "turns.jsonl", turns, legacy_steps)
+        assisted |= manifest.get("driver") in ("external", "mock")
+        for saved, (first, input_assisted, legacy_count) in zip(saved_nodes, evidence, strict=True):
+            assisted |= input_assisted
+            snapshot = saved.get("clean_progress")
+            if snapshot is not None and (
+                not isinstance(snapshot, dict)
+                or "plan" not in snapshot
+                or not isinstance(snapshot.get("matched"), list)
+            ):
+                raise ValueError("invalid saved New Game checkpoint metadata")
+            if saved is saved_nodes[0]:
+                _clean_start(
+                    manifest, saved, parent, first, snapshot if snapshot is not None else legacy_proof
+                )
+            saved_plan = snapshot["plan"] if snapshot is not None else session_plan
+            if saved_plan != (session_plan if session_plan is not None else plan):
+                raise ValueError("saved guide differs from the session's recorded walkthrough")
+            expected = [step["id"] for step in saved_plan.get("steps", [])] if saved_plan is not None else []
+            saved_matches = snapshot["matched"] if snapshot is not None else expected[:legacy_count]
+            if saved_matches != expected[: len(saved_matches)]:
+                raise ValueError("invalid saved walkthrough prefix")
+            if saved_plan == plan and saved_matches[: len(matched)] != matched:
+                raise ValueError("saved walkthrough prefix regressed from its parent")
+            skipped = (snapshot or {}).get("skipped", [])
+            matched, plan, parent = saved_matches, saved_plan, saved
+    return {
+        "matched": matched,
+        "assisted": assisted,
+        "plan": plan,
+        **({"skipped": skipped} if skipped else {}),
+    }
 
 
 def list_nodes(sessions_root: Path, goal: str | None = None) -> list[dict[str, Any]]:

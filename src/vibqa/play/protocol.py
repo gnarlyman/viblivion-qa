@@ -36,6 +36,9 @@ KEY_DIK: dict[str, int] = {
     "jump": 0x12,
     "sneak": 0x1D,
     "tab": 0x0F,  # senses v3: closes the inventory, journal and container menus
+    "inventory": 0x3C,  # F2
+    "magic": 0x3D,  # F3
+    "cast": 0x2E,
     "map": 0x3E,  # senses v3: F4, the map menu (its tabs hold the journal)
     "run": 0x2A,  # left shift (harness walks only; HOLD_RUN experiment)
     "quicksave": 0x3F,  # F5, harness only (vibqa.play.checkpoints): never in a model's PRESS_KEYS
@@ -118,6 +121,9 @@ def validate_reply(
     senses: int = 1,
     nearby_refs: set[str] | None = None,
     allow_raw: bool = False,
+    clean: bool = False,
+    menu_kind: str | None = None,
+    n_results: int = 0,
     n_markers: int | None = None,
     n_options: int | None = None,
 ) -> dict[str, Any]:
@@ -126,12 +132,25 @@ def validate_reply(
     `senses` 1 is the session 1 protocol; 2 adds `go_to`, whose `ref` must be in `nearby_refs` (the refs
     of the observation's `nearby` list); 3 adds markers, menus, combat and swimming (spec section 16).
     `allow_raw` admits the development-only `raw` action (external driver only, never a model)."""
-    if allow_raw and isinstance(reply, dict) and (reply.get("action") or {}).get("type") == "raw":
+    if (
+        allow_raw
+        and not clean
+        and isinstance(reply, dict)
+        and (reply.get("action") or {}).get("type") == "raw"
+    ):
         return _validate_raw(reply)
     if senses >= 3:
         from vibqa.play.v3 import validate_reply_v3
 
-        return validate_reply_v3(reply, nearby_refs=nearby_refs, n_markers=n_markers, n_options=n_options)
+        return validate_reply_v3(
+            reply,
+            nearby_refs=nearby_refs,
+            n_markers=n_markers,
+            n_options=n_options,
+            clean=clean,
+            menu_kind=menu_kind,
+            n_results=n_results,
+        )
     if not isinstance(reply, dict):
         raise ActionError("reply must be a JSON object")
     extra = set(reply) - set(_REPLY_KEYS)
@@ -355,6 +374,26 @@ def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
             stop_on_target=False,
             lines=[f"0 key_down 0x{dik:02X}", f"{TAP_DOWN_FRAMES} key_up 0x{dik:02X}"],
         )
+    if typ == "name_character":
+        # The validator restricts this to the creation menu. Emit ordinary keyboard taps only.
+        name = action["name"]
+        if not name.isascii() or not name.isalpha() or len(name) > 16:
+            raise ValueError("character name must be 1-16 ASCII letters")
+        keys = {
+            c: code + i
+            for code, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm"))
+            for i, c in enumerate(row)
+        }
+        lines = []
+        for i, c in enumerate(name):
+            f = i * 6
+            if c.isupper():
+                lines.append(f"{f} key_down 0x2A")
+            dik = keys[c.lower()]
+            lines.extend((f"{f + 1} key_down 0x{dik:02X}", f"{f + 3} key_up 0x{dik:02X}"))
+            if c.isupper():
+                lines.append(f"{f + 4} key_up 0x2A")
+        return TurnFile(seq=seq, frames=len(name) * 6 + 6, stop_on_target=False, lines=lines)
     raise ValueError(f"{typ} actions are not compiled to input")
 
 
@@ -412,6 +451,8 @@ def target_of(obs: dict[str, Any], names: dict[str, str]) -> dict[str, Any] | No
         for r in nearby_raw(obs):
             if r["ref"] == out["ref"] and r.get("dead") is not None:
                 out["dead"] = bool(r["dead"])
+                if r.get("hostile") in (0, 1):
+                    out["hostile"] = bool(r["hostile"])
                 break
     return out
 

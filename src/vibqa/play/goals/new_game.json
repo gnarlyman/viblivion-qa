@@ -1,0 +1,16 @@
+{
+  "id": "new_game",
+  "goal_text": "Start a new game, create a character, and play through the tutorial. Follow what people tell you and the instructions you see. Explore, gather what you need, and exit the sewers into the outdoor world.",
+  "walkthrough": "tutorial.json",
+  "private": {
+    "watch": "q0001E723:10:15:20:36:70:90:120:150,q0001E724:10:20:30:40:50",
+    "exit_transition": {
+      "start_cell": "000272F2",
+      "exit_cell": "00005E3D",
+      "door_ref": "0004BED7",
+      "outside_samples": 10,
+      "exterior_notice_menus": [1011],
+      "confirmation_menus": [1001, 1029, 1030, 1031, 1032, 1033, 1036]
+    }
+  }
+}

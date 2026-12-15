@@ -134,6 +134,49 @@ SENSES3_SYMBOLS: dict[str, tuple[str, ...]] = {
 }
 
 
+# Read-only possessions are optional for older PDBs. Incomplete metadata is reported by the shim.
+POSSESSIONS_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("pos_container", "TESNPC", "^TESContainer.objectList"),
+    ("pos_spells", "TESNPC", "^TESSpellList.spellList"),
+    ("pos_extra_head", "TESObjectREFR", "m_Extra.^BaseExtraList.pHead"),
+    ("pos_selected", "PlayerCharacter", "pSelectedSpell"),
+    ("pos_magic", "SpellItem", "^MagicItem"),
+    ("pos_base_count", "ContainerObject", "i_count"),
+    ("pos_base_form", "ContainerObject", "pObj"),
+    ("pos_changes", "ExtraContainerChanges", "pChanges"),
+    ("pos_change_list", "InventoryChanges", "pListofChanges"),
+    ("pos_weight", "InventoryChanges", "fcontainerweight"),
+    ("pos_delta", "ItemChange", "iNumber"),
+    ("pos_change_form", "ItemChange", "pContainerObj"),
+    ("pos_stack_list", "ItemChange", "pExtraObjectList"),
+    ("pos_extra_type", "BSExtraData", "cEtype"),
+    ("pos_extra_next", "BSExtraData", "pNext"),
+    ("pos_list_next", "BSSimpleList<ItemChange *>", "m_pkNext"),
+    ("pos_list_item", "BSSimpleList<ItemChange *>", "m_item"),
+    ("pos_worn_flags", "ExtraDataList", "^BaseExtraList.iFlags"),
+    ("ae_list", "PlayerCharacter", "pActiveEffectList"),
+    ("ae_next", "BSSimpleList<ActiveEffect *>", "m_pkNext"),
+    ("ae_item", "BSSimpleList<ActiveEffect *>", "m_item"),
+    ("ae_elapsed", "ActiveEffect", "fElapsedSeconds"),
+    ("ae_spell", "ActiveEffect", "pSpell"),
+    ("ae_effect", "ActiveEffect", "pEffect"),
+    ("ae_started", "ActiveEffect", "bStarted"),
+    ("ae_finished", "ActiveEffect", "bFinished"),
+    ("ae_done", "ActiveEffect", "bDone"),
+    ("ae_magnitude", "ActiveEffect", "fMagnitude"),
+    ("ae_duration", "ActiveEffect", "fDuration"),
+    ("ae_type", "ActiveEffect", "eSpellType"),
+    ("ae_source", "ActiveEffect", "pSource"),
+    ("ae_code", "EffectItem", "data.iEffectID"),
+)
+POSSESSIONS_SYMBOLS: dict[str, tuple[str, ...]] = {
+    "pos_default_spell": ("MagicSystem::pDefaultPlayerSpell",),
+    "pos_capacity_fn": ("Actor::GetMaxEncumbrance",),
+    "pos_base_av_fn": ("Actor::GetBaseActorValue",),
+    "ae_form_id_fn": ("MagicItem::GetMagicItemFormID",),
+}
+
+
 class SymbolCheckError(RuntimeError):
     """Preflight refused to start; `reason` is a short machine-readable tag."""
 
@@ -592,9 +635,11 @@ def check_symbols(exe_path: Path, *, pdb_path: Path | None = None, senses: int =
     if senses >= 2:
         off_specs = SENSES_OFFSET_SPECS + (SENSES3_OFFSET_SPECS if senses >= 3 else ())
         sym_specs = {**SENSES_SYMBOLS, **(SENSES3_SYMBOLS if senses >= 3 else {})}
-        extra_off = resolve_member_offsets(pdb_p, off_specs)
+        optional_off = POSSESSIONS_OFFSET_SPECS if senses >= 3 else ()
+        extra_off = resolve_member_offsets(pdb_p, off_specs + optional_off)
         missing_off = [k for k, _, _ in off_specs if k not in extra_off]
-        extra_rva = resolve_symbol_rvas(pdb_p, sym_specs)
+        optional_symbols = POSSESSIONS_SYMBOLS if senses >= 3 else {}
+        extra_rva = resolve_symbol_rvas(pdb_p, {**sym_specs, **optional_symbols})
         missing_rva = [k for k in sym_specs if k not in extra_rva]
         if missing_off or missing_rva:
             raise SymbolCheckError("senses_symbol_missing", f"PDB lacks {missing_off + missing_rva}")

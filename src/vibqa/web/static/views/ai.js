@@ -78,6 +78,7 @@ function cardBody(s) {
   const stats = [
     s.turn !== undefined && s.turn !== null ? `turn ${s.turn}${s.max_turns ? "/" + s.max_turns : ""}` : "",
     s.hp !== undefined && s.hp !== null ? `hp ${Math.round(s.hp)}` : "",
+    s.guide_step ? `guide ${s.guide_step}` : "",
     s.t_ms ? `game ${fmtMs(s.t_ms)}` : "",
     s.cost_usd ? `$${Number(s.cost_usd).toFixed(2)}` : "",
   ].filter(Boolean);
@@ -174,15 +175,88 @@ async function renderList(root) {
 }
 
 // ---- one session ----
+function sourceLink(source) {
+  const label = source?.attribution || source?.file || "Walkthrough source";
+  try {
+    const url = new URL(source.url);
+    if (["http:", "https:"].includes(url.protocol)) {
+      return `<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`;
+    }
+  } catch { /* Older sessions may have no citation. */ }
+  return source?.attribution || source?.file ? esc(label) : "";
+}
+
+function pageOrigin(hint, driver) {
+  const origin = {start: "Session start", arrival: "Area entry", stuck: "Blocked route", requested: driver === "external" ? "Operator requested" : driver === "mock" ? "Script requested" : "AI requested"}[hint.reason] || "Reference";
+  return esc(origin) + (hint.query ? " · “" + esc(hint.query) + "”" : "");
+}
+
+function guidancePanel(g, archived, source, previous) {
+  const hint = g ? g.hint : archived;
+  if (!hint && g?.reference) return `<div class="ai-guide">
+    <div class="ai-guide-title"><strong>Walkthrough · on demand</strong><span>Turn ${esc(g.turn)}</span></div>
+    <div>No passage sent this turn</div>
+    ${previous ? `<div class="ai-cue">Last sent on turn ${esc(previous.turn)} · page ${esc(previous.hint.page)}</div>
+    <div>${pageOrigin(previous.hint, previous.driver)}</div>
+    <p>${esc(previous.hint.instruction)}</p>` : ""}
+    <div class="ai-guide-source">${sourceLink(g.source)}</div>
+  </div>`;
+  if (!hint) return g ? '<div class="ai-guide">Walkthrough finished · no further hints</div>' : "";
+  const timing = g ? `Sent for turn ${esc(g.turn)}` : "After last turn · archived";
+  if (hint.page) return `<section class="ai-guide">
+    <div class="ai-guide-title"><strong>Guide page ${esc(hint.page)} of ${esc(hint.total)}</strong><span>${timing}</span></div>
+    <div class="ai-cue">${pageOrigin(hint, g?.driver)}</div>
+    <p>${esc(hint.instruction)}</p>
+    <div class="ai-guide-source">${sourceLink(g?.source || source)}</div>
+  </section>`;
+  const trigger = g?.trigger;
+  const when = trigger ? `Observed at sample ${esc(trigger.seq)} · ${esc(trigger.evidence)}`
+    : g?.restored ? "Resumed from the saved objective" : g ? "Initial objective" : "";
+  return `<section class="ai-guide">
+    <div class="ai-guide-title"><strong>Walkthrough · ${esc(hint.step)} of ${esc(hint.total)}</strong>
+      <span>${timing}</span></div>
+    <progress value="${Number(hint.step) - 1}" max="${Number(hint.total)}" aria-label="Steps passed or skipped"></progress>
+    <p>${esc(hint.instruction)}</p>
+    ${g?.until ? `<div><b>Advance when</b> ${esc(g.until)}</div>` : ""}
+    ${when ? `<div class="ai-cue">${when}</div>` : ""}
+    ${trigger?.skipped?.length ? `<div class="ai-skipped">Skipped checks · ${esc(trigger.skipped.join(", "))}</div>` : ""}
+    <div class="ai-guide-source">${sourceLink(g?.source || source)}</div>
+  </section>`;
+}
+
+function hintHistory(ev) {
+  const g = ev.guidance;
+  const hint = g ? g.hint : ev.after_hint;
+  if (!hint) return "";
+  if (hint.page) return `<details class="ai-turn-guide">
+    <summary>${pageOrigin(hint, g?.driver || (ev.actor === "human" ? "external" : ""))} · page ${esc(hint.page)}/${esc(hint.total)}</summary>
+    <div>${esc(hint.instruction)}</div>
+    <div class="ai-guide-source">${sourceLink(g?.source)}</div>
+  </details>`;
+  const change = ev.guide_change;
+  return `<details class="ai-turn-guide">
+    <summary>${g ? "Hint sent" : "After turn"} · ${esc(hint.step)}/${esc(hint.total)}${change ? ` → ${ev.next_hint ? esc(ev.next_hint.step) : "end"}` : ""}</summary>
+    <div>${esc(hint.instruction)}</div>
+    ${g?.until ? `<div><b>Advance when</b> ${esc(g.until)}</div>` : ""}
+    ${change ? `<div class="ai-cue">Observed at sample ${esc(change.seq)} · ${esc(change.evidence)}</div>` : ""}
+    ${ev.next_hint ? `<div><b>Next hint</b> ${esc(ev.next_hint.instruction)}</div>` : ""}
+  </details>`;
+}
+
 function obsPanel(o) {
   if (!o) return "";
   const rows = [];
   if (o.quest?.name) rows.push(["Quest", `<b>${esc(o.quest.name)}</b><div class="ai-journal">${esc(o.quest.journal || "")}</div>`]);
-  if (o.target) rows.push(["Target", `${esc(o.target.name || "")} <span class="mono">${esc(o.target.ref || "")}</span>`]);
+  if (o.target) rows.push(["Target", `${esc(o.target.name || "")}${o.target.dead === true ? " · dead" : o.target.dead === false ? " · alive" : ""} <span class="mono">${esc(o.target.ref || "")}</span>`]);
+  if (o.recent_areas?.length) rows.push(["Route", esc(o.recent_areas.join(" → "))]);
+  if (o.stalled) rows.push(["Stall", esc(o.stalled)]);
+  if (o.hud?.length) rows.push(["HUD", esc(o.hud.join(" · "))]);
   if (o.compass?.length) rows.push(["Compass", o.compass.map((m) => `<span class="mono">#${m.marker} ${m.bearing_deg}°${m.through_door ? " door" : ""}</span>`).join(" ")]);
+  if (o.mp != null) rows.push(["Magicka", `${esc(o.mp)}${o.max_mp ? " / " + esc(o.max_mp) : ""}`]);
+  if (o.carry_weight != null) rows.push(["Carry", `${esc(o.carry_weight)}${o.carry_capacity ? " / " + esc(o.carry_capacity) : ""}`]);
   if (o.body) rows.push(["Body", Object.entries(o.body).map(([k, v]) => `<span class="mono">${esc(k)}=${esc(v)}</span>`).join(" ")]);
-  if (o.cell) rows.push(["Place", `<span class="mono">${esc(o.cell)}${o.interior ? " interior" : ""} ${o.pos ? o.pos.map((x) => Math.round(x)).join(", ") : ""}</span>`]);
-  if (o.menu) rows.push(["Menu", `<b>${esc(o.menu.kind)}</b>${(o.menu.options || []).map((op) => `<div class="mono">[${op.i}] ${esc(op.label)}</div>`).join("")}`]);
+  if (o.cell) rows.push(["Place", `${esc(o.place || "")} <span class="mono">${esc(o.cell)}${o.interior ? " interior" : ""} ${o.pos ? o.pos.map((x) => Math.round(x)).join(", ") : ""}</span>`]);
+  if (o.menu) rows.push(["Menu", `<b>${esc(o.menu.kind)}</b>${(o.menu.options || []).map((op) => `<div class="mono">[${op.i}] ${esc(op.label)}${op.equipped ? " · equipped" : ""}</div>`).join("")}`]);
   return `<dl class="ai-obs">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
 }
 
@@ -192,7 +266,7 @@ function eventRow(ev) {
     <td>${ev.frame_url ? `<img class="ai-ev-thumb" loading="lazy" src="${esc(ev.frame_url)}" alt="">` : ""}</td>
     <td class="mono">${esc(actionText(ev.action))}</td>
     <td><b>${esc(ev.outcome || "")}</b></td>
-    <td>${esc(ev.why || "")}${ev.heard ? `<div class="ai-heard">“${ev.heard.map(esc).join("” “")}”</div>` : ""}${ev.note ? `<div class="ai-note">note: ${esc(ev.note)}</div>` : ""}</td>
+    <td>${hintHistory(ev)}${ev.care ? `<div class="ai-heard">Recovery · ${esc(ev.care.hp_before)} → ${esc(ev.care.hp_after)} HP · ${esc(ev.care.outcome)}</div>` : ""}${esc(ev.why || "")}${ev.heard ? `<div class="ai-heard">“${ev.heard.map(esc).join("” “")}”</div>` : ""}${ev.note ? `<div class="ai-note">note: ${esc(ev.note)}</div>` : ""}</td>
     <td class="num mono">${ev.hp !== undefined ? Math.round(ev.hp) : ""}</td>
     <td class="mono">${ev.inventory ? invText(ev.inventory) : ""}</td>
   </tr>`;
@@ -202,7 +276,7 @@ async function renderDetail(root, sid) {
   root.innerHTML = `<div class="ai-detail-head"></div>
     <div class="ai-detail">
       <section class="card ai-view"><div class="ai-view-media"><img class="ai-live" alt="Latest frame"></div><div class="ai-view-meta mono"></div></section>
-      <section class="card ai-side"><div class="ai-stats"></div><div class="ai-obs-wrap"></div></section>
+      <section class="card ai-side"><div class="ai-stats"></div><div class="ai-guidance" hidden></div><div class="ai-obs-wrap"></div></section>
     </div>
     <section class="card">${cardHead("Turns", { sub: "newest first" })}
       <div class="table-wrap"><table class="data-table ai-events"><thead><tr><th class="num">#</th><th></th><th>Action</th><th>Outcome</th><th>Why</th><th class="num">HP</th><th>Items</th></tr></thead><tbody></tbody></table></div>
@@ -217,6 +291,9 @@ async function renderDetail(root, sid) {
   let headHtml = "";
   let obsHtml = "";
   let statsHtml = "";
+  const guide = root.querySelector(".ai-guidance");
+  let guideHtml = "";
+  let previousPassage;
   const apply = (d) => {
     const s = d.session;
     const h = pageHeader({
@@ -238,6 +315,17 @@ async function renderDetail(root, sid) {
       d.verdict ? `<div class="ai-card-line">Verdict ${stateBadge(s)} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${
       s.waiting_reason ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>` : ""}`;
     if (sh !== statsHtml) { stats.innerHTML = sh; statsHtml = sh; }
+    // Older servers pass the event fields through even before they expose live status hints.
+    const latest = d.events?.at(-1);
+    if (d.guidance || latest || d.observation?.walkthrough) {
+      const current = d.guidance || latest?.guidance;
+      for (const ev of d.events || []) {
+        if (ev.guidance?.hint?.page) previousPassage = {driver: s.driver, ...ev.guidance};
+      }
+      if (current?.hint?.page) previousPassage = {driver: s.driver, ...current};
+      const html = guidancePanel(current && {driver: s.driver, ...current}, d.observation?.walkthrough || latest?.after_hint, d.guide_source, previousPassage);
+      if (html !== guideHtml) { guide.innerHTML = html; guide.hidden = !html; guideHtml = html; }
+    }
     const oh = obsPanel(d.observation);
     if (oh !== obsHtml) { obs.innerHTML = oh; obsHtml = oh; }
     if (since < 0 && !d.events?.length && !tbody.rows.length) {

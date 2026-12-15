@@ -145,6 +145,7 @@ def _card(d: Path) -> dict[str, Any] | None:
         "hp": mo.get("hp"),
         "quest": (mo.get("quest") or {}).get("name") if isinstance(mo.get("quest"), dict) else None,
         "inventory": mo.get("inventory"),
+        "guide_step": ((st.get("guidance") or {}).get("hint") or {}).get("step"),
         "last_action": last.get("action"),
         "last_outcome": lres.get("outcome") or st.get("stop_reason"),
     }
@@ -256,17 +257,28 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         res = store.read_json_cached(d / "result.json")
         events = store.tail_events(d, since=int(since), limit=limit)
         for ev in events:
-            ev.pop("model_obs", None)  # shown once, in the observation panel
+            after = ev.pop("model_obs", None)  # shown once, in the observation panel
+            if "guidance" not in ev and isinstance(after, dict) and after.get("walkthrough"):
+                # Legacy events only contain the post-action observation. Never label it as delivered.
+                ev["after_hint"] = after["walkthrough"]
             ev["frame_url"] = _frame_url(sid, ev.get("frame"), 160)
         mo = _model_obs(d, st)
         body = {
             "session": card,
             "goal_text": man.get("goal_text") or st.get("goal_text"),
+            "guidance": st.get("guidance"),
+            "guide_source": (man.get("walkthrough") or {}).get("source"),
             "observation": {
                 k: mo.get(k)
                 for k in (
                     "mode",
                     "cell",
+                    "place",
+                    "recent_areas",
+                    "mp",
+                    "max_mp",
+                    "carry_weight",
+                    "carry_capacity",
                     "interior",
                     "pos",
                     "yaw_deg",
@@ -275,6 +287,10 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     "body",
                     "quest",
                     "menu",
+                    "walkthrough",
+                    "stalled",
+                    "hud",
+                    "heard",
                 )
                 if k in mo
             },

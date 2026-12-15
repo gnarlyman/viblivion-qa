@@ -2,6 +2,36 @@
 
 **Draft for independent review · 13 December 2026 · Harness / QA · QA Shim, QA Runner & Scripts, QA Comparator and WebUI**
 
+## What AI play tests
+
+**Build an autonomous playtester for Viblivion.** Let it play from New Game through the opening, tutorial and rest of the game using ordinary player controls. Give it the senses, memory and skills to find its own way, recover from mistakes and follow what the game tells it. Preserve normal progression. The opening cinematic may be skipped with normal controls. Record the skip in the trace. No console setup, injected items or stats, teleports, skipped interactions or human steering. When it gets stuck, identify what the player could see or do that the driver missed and test that capability at the same point. Leave deliberate sequence breaks and other experiments for later.
+
+**The driver is a developer QA agent.** Oblivion supplies the reference behavior. The question is whether Viblivion can execute the same interactions and reach the same outcomes. A driver can know the complete solution. Give it a short goal and a searchable walkthrough by default. Omit spoilers only when the experiment specifically calls for that constraint. Keep prepared saves for focused checks and label their setup. Only a fresh New Game and its verified descendants belong in the tutorial playthrough.
+
+**Keep knowledge in data.** A quest can bring prose, a source and independently checkable outcomes. The shared code supplies perception, interaction, navigation, memory and recovery. Avoid adding room-specific commands, paths, timing, NPC identifiers or progression triggers to those skills. A missed speech cue should leave the agent free to inspect the live state and search in either direction. A guide passage has no effect on the verdict. The [implementation and evidence](AI_PLAY_POC_SPEC.md#guided-developer-qa) describe the first working slice.
+
+**Scale perception by answering questions.** Give the agent live local targets and a compact picture of its own condition. It can search the master file for distant doors, paths, actors, containers and items, then check the actual reference after arrival. A placement can be disabled, empty or out of date. Show current inventory, equipment, spells, timed effects and map details on demand. Use screenshots when text or geometry is ambiguous. Preserve deliberate aim and swimming while returning the walking view to level for observers.
+
+**Treat setbacks as QA evidence.** Keep the failed branch, its last observations, player inputs, screenshots and cost. Recover at a quiet, verified checkpoint with a bounded budget and a record of what failed. Use the same checkpoint for a controlled retest of any missing capability. Keep external probes separate from autonomous results. Report continuous play and resumed branches separately. Only comparison with Retail can establish a parity discrepancy.
+
+Use dialogue, journal entries and the actual person, creature or item to choose a target. Show whether each actor is alive or dead. Keep compass hints off by default and label any assisted run. Preserve the history of ordinary saves so that mutually exclusive paths can be explored separately.
+
+**Use play to expand full sweeps.** A successful interaction can be valuable even when it reveals no defect. For example, a player who finds and collects the wine may exercise code that a hand-in with six bottles already in the inventory never touches.
+
+1. Compare functions observed during play with the union observed in earlier sweeps on the same instrumented build. Keep the build, symbol map, sweep IDs and recording limits. Mark functions without reliable instrumentation as unknown.
+2. For each new hit, save the preceding state, player action, turn range and resulting effect. Repeat the interaction and omit just the suspected trigger in a control. A function first seen during a turn may have run in the background.
+3. Reduce a confirmed trigger to a repeatable scenario. Verify the scenario exercises the same function and checks a player-visible result. Put it in the regular sweep and confirm the next sweep retains the coverage. Keep the link from the scenario back to the original play session.
+
+Track the systems, routes and outcomes still untested. One hit shows a function ran. Other branches and correctness still need checks. Retail Oblivion supplies the reference behavior for judging port differences.
+
+**Turn discoveries into regression tests.** Preserve the pre-action save, delivered inputs, effective settings, state changes and screenshots. Reduce the interaction to a shared scenario and repeat it on both engines from equivalent starting conditions. Compare the actual effects and inspect the captures. Check normal variation and rule out harness errors before attributing a difference to Viblivion. Behavior shared with Retail stays out of the port defect count.
+
+Report new interactions, verified function hits retained by sweeps, reusable scenarios and confirmed port defects separately. Track GPU time and model spend so we can reserve model calls for exploration and use scripts for repeat checks.
+
+[PoC status and next steps](AI_PLAY_POC_SPEC.md#17-status-and-next-steps-15-december-2026) separates the current plan from earlier experiments with prepared saves. The original proposal and review passes follow.
+
+## Original proposal
+
 **Goal.** Run several AI players at once, each with its own objective and method. Follow walkthroughs, test wiki claims, explore the world and surface functional and visual problems with reproducible evidence. Show live screenshots, inputs and progress for every session. Minimize model tokens and preserve normal scripted QA. This is a design proposal. No agent, new endpoint or UI has been built. All thresholds are provisional.
 
 **Recommendation.** Give the same task three ways to run. Make ordinary progression without menu busywork the default. Use a shared observer, evidence recorder and live WebUI from the first pilot. Try a generated `@repro` plan for fast coverage first. Build the live input route for human-style play independently. Compare a single policy with a supervised one before paying for continuous supervision.
@@ -292,7 +322,8 @@ Selected session   Goal → last verified milestone → next action
 * **Reload check.** A session started from a node appends its first-observation check (cell and position against the save) to the node's `loads.jsonl`. That is the design's "verify at once" check, made by the next session rather than an extra reload.
 * **Judging.** A branch is not a continuous playthrough. The judge marks it with `from_node`, and `lineage` in the manifest names its ancestry.
 * **Go Fish.** Stage 90 ("I've acquired 12 Rumare Slaughterfish Scales") yields the node for testing the return trip.
-* **Not yet built:** digest comparison after the reload, a game-time interval trigger, and saving on first entry to a cell.
+* **New Game extension (15 December).** Save after area transitions, watched milestones and safe opportunities after conversations or encounters. Defer a conversation save while the player is still beside the speaker. Validate the chain back to character creation and seed each continuation with the earlier note, recent places and speech. The CLI can recover a dead or stalled model attempt under shared time and turn limits. See [H-200](issues/H-200/README.md).
+* **Still pending.** Digest comparison after reloading and a game-time interval trigger.
 
 ## Replay and integration with existing QA
 

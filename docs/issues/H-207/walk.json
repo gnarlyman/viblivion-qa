@@ -1,0 +1,50 @@
+[
+  {
+    "action": {
+      "type": "survey",
+      "query": "path to Gate to City Isle"
+    },
+    "why": "Find the exterior gate"
+  },
+  {
+    "action": {
+      "type": "travel",
+      "option": 0
+    },
+    "why": "Approach via the stairs"
+  },
+  {
+    "action": {
+      "type": "travel",
+      "option": 0
+    },
+    "why": "Continue to the local gate"
+  },
+  {
+    "action": {
+      "type": "activate"
+    },
+    "why": "Open the local gate"
+  },
+  {
+    "action": {
+      "type": "survey",
+      "query": "path to 0006B8D4"
+    },
+    "why": "Preview the alternate gate"
+  },
+  {
+    "action": {
+      "type": "go_to",
+      "ref": "0006B8D4"
+    },
+    "why": "Test the elevated target"
+  },
+  {
+    "action": {
+      "type": "travel",
+      "option": 0
+    },
+    "why": "Confirm the same target via survey"
+  }
+]

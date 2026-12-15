@@ -266,6 +266,25 @@ def test_user_prompt_carries_no_goal_identities() -> None:
         assert secret not in text
 
 
+def test_external_reply_briefly_locked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "reply_0000_001.json"
+    path.write_text('{"action":{"type":"wait","ms":100}}', encoding="utf-8")
+    read_text = Path.read_text
+    attempts = 0
+
+    def busy_once(p: Path, *, encoding: str) -> str:
+        nonlocal attempts
+        if p == path:
+            attempts += 1
+            if attempts == 1:
+                raise PermissionError("reply still locked")
+        return read_text(p, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", busy_once)
+    decision = ExternalDriver(tmp_path, poll_s=0).decide(_req({}))
+    assert decision.reply["action"]["ms"] == 100 and attempts == 2
+
+
 def test_external_driver_round_trip(tmp_path: Path) -> None:
     import threading
 

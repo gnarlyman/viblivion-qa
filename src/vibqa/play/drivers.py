@@ -1,12 +1,13 @@
 """Drivers that choose one action per turn (spec section 8): mock, external, claude-cli.
 
-A driver sees only the DecisionRequest (goal text, fixed rules, recent turn summaries, its own note and
-the model-facing observation). It never sees the shim observation, the goal's private identities or
-the judge. Its reply is validated by the session (protocol.validate_reply), not here.
+A driver sees only the DecisionRequest (goal text, fixed rules, recent turn summaries, its own note,
+the model-facing observation and an optional screenshot). It never sees the shim observation, the
+goal's private identities or the judge. Its reply is validated by the session, not here.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -30,6 +31,7 @@ class DecisionRequest:
     turn: int
     repair_error: str | None = None
     cancel: Callable[[], bool] = field(default=lambda: False)
+    screenshot: Path | None = None
 
 
 @dataclass(slots=True)
@@ -481,13 +483,24 @@ class ExternalDriver:
         pending["reply_with"] = f"vibqa play act {self.dir.name} '<json>'"
         create_new(self.dir / f"pending_{key}.json", json.dumps(pending, indent=1))
         reply_path = self.dir / f"reply_{key}.json"
-        while not reply_path.is_file():
+        retries = 0
+        while True:
+            delay = self.poll_s
+            if reply_path.is_file():
+                try:
+                    raw = reply_path.read_text(encoding="utf-8")
+                    break
+                except PermissionError:
+                    # Windows can briefly deny reads after a file appears under its final name.
+                    if retries >= 5:
+                        raise
+                    retries += 1
+                    delay = 0.02 * retries
             if request.cancel():
                 return Decision(
                     reply=None, error="cancelled", source="external", latency_s=time.monotonic() - t0
                 )
-            time.sleep(self.poll_s)
-        raw = reply_path.read_text(encoding="utf-8")
+            time.sleep(delay)
         try:
             reply: Any = json.loads(raw)
         except json.JSONDecodeError:
@@ -554,6 +567,42 @@ def _child_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not k.upper().startswith(drop)}
 
 
+def _image_input(prompt: str, image_data: str) -> str:
+    """One SDK user-message line on stdin. Keep this separate from the text logged as the prompt."""
+    return (
+        json.dumps(
+            {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image",
+                            "source": {"type": "base64", "media_type": "image/png", "data": image_data},
+                        },
+                    ],
+                },
+                "parent_tool_use_id": None,
+            },
+            separators=(",", ":"),
+        )
+        + "\n"
+    )
+
+
+def _image_result(stream: str, image_data: str) -> str:
+    # Only the result is logged. Other events may contain an echo of the user message.
+    for line in reversed(stream.splitlines()):
+        try:
+            doc = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(doc, dict) and doc.get("type") == "result":
+            return line.replace(image_data, "[image omitted]")
+    return ""
+
+
 class ClaudeCliDriver:
     """One `claude -p` subprocess per turn, stateless prompts, structured output (spec section 8).
 
@@ -581,7 +630,7 @@ class ClaudeCliDriver:
         self.exe = exe or find_claude_exe()
         self.name = "claude-cli"
 
-    def command(self) -> list[str]:
+    def command(self, *, image: bool = False) -> list[str]:
         if self.exe is None:
             raise FileNotFoundError("claude CLI not found on PATH")
         return [
@@ -600,19 +649,35 @@ class ClaudeCliDriver:
             "--json-schema",
             json.dumps(self.schema, separators=(",", ":")),
             "--output-format",
-            "json",
+            "stream-json" if image else "json",
             "--no-session-persistence",
+            *(["--input-format", "stream-json", "--verbose", "--strict-mcp-config"] if image else []),
         ]
 
     def decide(self, request: DecisionRequest) -> Decision:
         prompt = user_prompt(request)
         t0 = time.monotonic()
+        image_data = None
+        stdin = prompt
+        if request.screenshot is not None:
+            try:
+                data = request.screenshot.read_bytes()
+            except OSError:
+                return Decision(
+                    reply=None, error="screenshot_unreadable", latency_s=time.monotonic() - t0, prompt=prompt
+                )
+            if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                return Decision(
+                    reply=None, error="screenshot_not_png", latency_s=time.monotonic() - t0, prompt=prompt
+                )
+            image_data = base64.b64encode(data).decode("ascii")
+            stdin = _image_input(prompt, image_data)
         if self.workdir is not None:
             self.workdir.mkdir(parents=True, exist_ok=True)
         try:
             res = subprocess.run(
-                self.command(),
-                input=prompt,
+                self.command(image=image_data is not None),
+                input=stdin,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -631,6 +696,15 @@ class ClaudeCliDriver:
             )
         lat = time.monotonic() - t0
         raw = res.stdout or ""
+        if image_data is not None:
+            raw = _image_result(raw, image_data)
+            if not raw:
+                return Decision(
+                    reply=None,
+                    error=f"missing stream result rc={res.returncode}",
+                    latency_s=lat,
+                    prompt=prompt,
+                )
         try:
             doc = json.loads(raw)
         except json.JSONDecodeError:

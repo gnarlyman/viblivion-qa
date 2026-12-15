@@ -12,11 +12,15 @@ menus show a player:
 * `body`: swimming, under water, breath left (the breath meter), weapon out.
 * `quest`: the active quest's name and its latest journal entry (Oblivion.esm), as the journal shows it.
 * `inventory`: the counts of the goal's listed items, as the inventory screen shows them.
+
+Clean sessions use actual menu, HUD and dialogue text in place of the compass, inferred journal and
+goal inventory. They use the same gameplay sensors, with actor life state required for each actor shown.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from vibqa.play import protocol as P
@@ -34,15 +38,40 @@ ACTION_TYPES_V3 = (
     "done",
     "give_up",
 )
+ACTION_TYPES_CLEAN = (
+    *ACTION_TYPES_V3,
+    "name_character",
+    "listen",
+    "heal",
+    "consult",
+    "survey",
+    "travel",
+    "drop",
+    "retreat",
+    "inspect",
+)
+CHARACTER_CREATION_MENU = "character_creation"
+_CHARACTER_NAME = r"[A-Za-z]{1,16}"
 _KEYS_V3: dict[str, dict[str, bool]] = {
     **{k: v for k, v in P._ACTION_KEYS.items() if k != "go_to"},
     "go_to": {"type": True, "ref": False, "marker": False},
     "attack": {"type": True, "ref": True},
     "menu_select": {"type": True, "option": True},
+    "name_character": {"type": True, "name": True},
+    "listen": {"type": True},
+    "heal": {"type": True},
+    "consult": {"type": True, "topic": True, "query": False, "page": False},
+    "retreat": {"type": True, "ref": True},
+    "inspect": {"type": True},
+    "survey": {"type": True, "query": True},
+    "travel": {"type": True, "option": True},
+    "drop": {"type": True, "option": True},
     "surface": {"type": True},
 }
 # tab closes the inventory, journal and container menus; map (F4) opens the map, whose tabs hold the journal.
 PRESS_KEYS_V3 = (*P.PRESS_KEYS, "tab", "map")
+TOPICS = ("guide", "inventory", "equipment", "spells", "effects", "body")
+PRESS_KEYS_CLEAN = (*PRESS_KEYS_V3, "inventory", "magic", "cast")
 KEY_DIK_V3 = {**P.KEY_DIK, "tab": 0x0F, "map": 0x3E}
 
 BREATH_MAX_S = 20.0  # fallback only: the session derives the real full breath (session._derive_body)
@@ -63,7 +92,14 @@ MENU_NAMES = {
     1025: "negotiate",
     1026: "book",
     1027: "level_up",
+    1029: "birthsign",
+    1030: "class",
+    1031: "attributes",
+    1032: "skills",
+    1033: "specialization",
     1034: "persuasion",
+    1036: CHARACTER_CREATION_MENU,
+    1044: "title",
 }
 
 
@@ -73,6 +109,9 @@ def validate_reply_v3(
     nearby_refs: set[str] | None = None,
     n_markers: int | None = None,
     n_options: int | None = None,
+    clean: bool = False,
+    menu_kind: str | None = None,
+    n_results: int = 0,
 ) -> dict[str, Any]:
     if not isinstance(reply, dict):
         raise P.ActionError("reply must be a JSON object")
@@ -92,9 +131,9 @@ def validate_reply_v3(
     if not isinstance(action, dict):
         raise P.ActionError("action must be an object")
     typ = action.get("type")
-    if typ not in ACTION_TYPES_V3:
+    if typ not in (ACTION_TYPES_CLEAN if clean else ACTION_TYPES_V3):
         raise P.ActionError(f"unknown action type {typ!r}")
-    spec = _KEYS_V3[typ]
+    spec = P._ACTION_KEYS["go_to"] if clean and typ == "go_to" else _KEYS_V3[typ]
     bad = set(action) - set(spec)
     if bad:
         raise P.ActionError(f"unknown keys for {typ}: {sorted(bad)}")
@@ -102,12 +141,15 @@ def validate_reply_v3(
         if req and k not in action:
             raise P.ActionError(f"action.{k} is required for {typ}")
     if typ == "press":
-        if action["key"] not in PRESS_KEYS_V3:
-            raise P.ActionError(f"action.key must be one of {list(PRESS_KEYS_V3)}")
+        keys = PRESS_KEYS_CLEAN if clean else PRESS_KEYS_V3
+        if action["key"] not in keys:
+            raise P.ActionError(f"action.key must be one of {list(keys)}")
         return {"action": {"type": "press", "key": action["key"]}, "why": why, "note": note}
     if typ in ("look", "move", "activate", "wait", "done", "give_up"):
         return P.validate_reply({"action": action, "why": why, "note": note}, senses=2)
     out: dict[str, Any] = {"type": typ}
+    if clean and nearby_refs is None:
+        nearby_refs = set()  # no nearby list while in a menu
     if typ == "go_to":
         has_ref, has_marker = "ref" in action, "marker" in action
         if has_ref == has_marker:
@@ -116,10 +158,47 @@ def validate_reply_v3(
             out["ref"] = _ref(action["ref"], nearby_refs)
         else:
             out["marker"] = _index(action["marker"], n_markers, "marker", "compass")
-    elif typ == "attack":
+    elif typ in ("attack", "retreat"):
         out["ref"] = _ref(action["ref"], nearby_refs)
-    elif typ == "menu_select":
+    elif typ == "consult":
+        if action["topic"] not in TOPICS:
+            raise P.ActionError(f"consult needs a topic from {TOPICS}")
+        out["topic"] = action["topic"]
+        if "query" in action:
+            q = action["query"]
+            if not isinstance(q, str) or not q.strip() or len(q) > 90:
+                raise P.ActionError("consult query must be 1 to 90 characters")
+            out["query"] = q.strip()
+        if "page" in action:
+            page = action["page"]
+            if type(page) is not int or not 1 <= page <= 100000:
+                raise P.ActionError("page must be a positive integer up to 100000")
+            if action["topic"] == "guide" and "query" in action:
+                raise P.ActionError("request a guide page or search by query")
+            out["page"] = page
+    elif typ in ("listen", "survey", "travel", "heal"):
+        if menu_kind and not (typ == "listen" and menu_kind == "dialogue"):
+            raise P.ActionError(f"{typ} requires game mode")
+        if typ == "survey":
+            query = action["query"]
+            if not isinstance(query, str) or not query.strip() or len(query) > 90:
+                raise P.ActionError("survey requires 1 to 90 characters")
+            out["query"] = query.strip()
+        elif typ == "travel":
+            if n_results == 0:
+                raise P.ActionError("No current route. Use survey with a query before travel.")
+            out["option"] = _index(action["option"], n_results, "option", "survey")
+    elif typ in ("menu_select", "drop"):
+        if typ == "drop" and menu_kind != "inventory":
+            raise P.ActionError("drop requires inventory")
         out["option"] = _index(action["option"], n_options, "option", "menu.options")
+    elif typ == "name_character":
+        if menu_kind != CHARACTER_CREATION_MENU:
+            raise P.ActionError("name_character requires the character creation menu")
+        name = action["name"]
+        if not isinstance(name, str) or re.fullmatch(_CHARACTER_NAME, name) is None:
+            raise P.ActionError("action.name must contain 1 to 16 ASCII letters")
+        out["name"] = name
     return {"action": out, "why": why, "note": note}
 
 
@@ -141,12 +220,20 @@ def _index(raw: Any, n: int | None, what: str, where: str) -> int:
     return int(raw)
 
 
-def reply_schema_v3() -> dict[str, Any]:
+def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
     sch = P.reply_schema(2)
     act = sch["properties"]["action"]["properties"]
-    act["type"]["enum"] = list(ACTION_TYPES_V3)
-    act["key"]["enum"] = list(PRESS_KEYS_V3)
-    act["marker"] = {"type": "integer", "minimum": 0}
+    act["type"]["enum"] = list(ACTION_TYPES_CLEAN if clean else ACTION_TYPES_V3)
+    act["key"]["enum"] = list(PRESS_KEYS_CLEAN if clean else PRESS_KEYS_V3)
+    if clean:
+        sch["required"].append("note")
+        sch["properties"]["note"]["minLength"] = 1
+        act["topic"] = {"type": "string", "enum": list(TOPICS)}
+        act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
+        act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
+        act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}
+    else:
+        act["marker"] = {"type": "integer", "minimum": 0}
     act["option"] = {"type": "integer", "minimum": 0}
     return sch
 
@@ -221,6 +308,37 @@ BUTTON_LABELS = {
     "map_tab_page_4_target": "Current quests tab",
     "map_tab_page_5_target": "Completed quests tab",
 }
+_GEAR_MENUS = {1002: "inv", 1008: "cont", 1022: "magic"}
+_ITEM_TABS = ("All items", "Weapons", "Armor and clothing", "Alchemy", "Miscellaneous")
+_GEAR_BUTTONS = {
+    **{f"inv_tabs_p{i}": f"{label} tab" for i, label in enumerate(_ITEM_TABS, 1)},
+    **{f"cont_p{i}_tab": f"{label} tab" for i, label in enumerate(_ITEM_TABS, 1)},
+    **{
+        f"magic_tabs_p{i}": f"{label} tab"
+        for i, label in enumerate(
+            ("All magic", "Target magic", "Touch magic", "Self magic", "Active effects"), 1
+        )
+    },
+    "cont_icon_inv_off": "Show your inventory",
+    "cont_icon_cont_off": "Show container contents",
+}
+_ITEM_STATS = {
+    "count": "count",
+    "cost": "value",
+    "weight": "weight",
+    "health": "condition",
+    "damage": "damage",
+}
+_SPELL_STATS = {"cost": "magicka_cost", "duration": "duration", "magnitude": "magnitude"}
+# The menu tree contains unexpanded control tokens. Use the same sandbox bindings
+# as P.KEY_DIK. Leave unknown tokens visible for follow-up instead of guessing.
+_CONTROL_LABELS = {
+    "&sUActnForward;": "push W",
+    "&sUActnBack;": "push S",
+    "&sUActnSldleft;": "push A",
+    "&sUActnSldright;": "push D",
+    "&sUActnRun;": "push L-Shift",
+}
 DETAIL_MAX = 300
 # Click targets that are not choices (the dialogue's full-screen "continue" layout; the session clicks it).
 NOT_OPTIONS = {"dialog_text_layout", "map_background"}
@@ -235,6 +353,13 @@ def _shown(t: dict[str, Any]) -> bool:
     return a is None or float(a) > 0
 
 
+def _shown_number(tile: dict[str, Any]) -> int | float | None:
+    value = str(tile.get("s", "")).strip()
+    if not _shown(tile) or re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value) is None:
+        return None
+    return float(value) if "." in value else int(value)
+
+
 def dialogue_speaking(obs: dict[str, Any]) -> bool:
     """DialogMenu hides its topic list (`dialog_topics` visible = 1) while the speaker talks; topics show
     again (visible = 2) once the lines are done. The headless game never finishes a voice line on its own,
@@ -247,7 +372,9 @@ def dialogue_speaking(obs: dict[str, Any]) -> bool:
     return False
 
 
-def menu_of(obs: dict[str, Any], *, width: int = 640, height: int = 480) -> dict[str, Any] | None:
+def menu_of(
+    obs: dict[str, Any], *, width: int = 640, height: int = 480, clean: bool = False
+) -> dict[str, Any] | None:
     """The model-facing menu and the session-side click points: {"kind", "text", "options"} where each
     option has "i", "label" (and privately "px" in screen pixels). None in game mode."""
     if int(obs.get("mode", 0)) == 1:
@@ -263,6 +390,7 @@ def menu_of(obs: dict[str, Any], *, width: int = 640, height: int = 480) -> dict
     for t in tiles:
         kids.setdefault(int(t.get("p", -1)), []).append(t)
     sx, sy = _px_scale(width, height)
+    gear = _GEAR_MENUS.get(top) if clean else None
 
     def label_of(t: dict[str, Any]) -> str:
         if t.get("s"):
@@ -290,15 +418,70 @@ def menu_of(obs: dict[str, Any], *, width: int = 640, height: int = 480) -> dict
         cx, cy = (x + w / 2.0) * sx, (y + h / 2.0) * sy
         return 0 <= cx < width and 0 <= cy < height
 
-    seen_labels: set[str] = set()
+    gear_headers = []
+    gear_stat_names: dict[str, str] = {}
     used_text: set[int] = set()
+    if gear:
+        visible = {t.get("n"): t for t in tiles if _shown(t) and on_screen(t)}
+        footer_y = visible.get(f"{gear}_encumberance_text", {}).get("y")
+        current = _shown_number(visible.get(f"{gear}_encumberance_text", {}))
+        capacity = _shown_number(visible.get(f"{gear}_encumberance_max", {}))
+        if current is not None and capacity is not None:
+            out["carry_weight"] = {"current": current, "max": capacity}
+            for field in ("text", "max", "slash"):
+                if tile := visible.get(f"{gear}_encumberance_{field}"):
+                    used_text.add(int(tile["i"]))
+        if top == 1008:
+            showing_inventory = "cont_icon_cont_off" in visible
+            if showing_inventory != ("cont_icon_inv_off" in visible):
+                out["showing"] = "inventory" if showing_inventory else "container"
+        gear_headers = sorted(
+            (float(t.get("y", 0)), str(t["s"]).strip())
+            for n, t in visible.items()
+            if isinstance(n, str)
+            and n.startswith(f"{gear}_")
+            and (n.endswith("_header_text") or n == "magic_active_header_top")
+            and t.get("s")
+        )
+        columns = _SPELL_STATS if top == 1022 else _ITEM_STATS
+        gear_stat_names = {f"{gear}_item_{column}": label for column, label in columns.items()}
+
+    seen_labels: set[str] = set()
     for t in tiles:
         if not t.get("v") or not t.get("tg") or int(t.get("id", -1)) <= 0 or t.get("n") in NOT_OPTIONS:
             continue
+        # The message background and prompt are hit targets too. Only its button tiles select an answer.
+        if clean and top == 1001 and not str(t.get("n", "")).startswith("button_"):
+            continue
         lab = label_of(t)
+        gear_children: list[dict[str, Any]] = []
+        gear_category = ""
+        if gear:
+            n = str(t.get("n", ""))
+            gear_children = [
+                child for child in kids.get(int(t["i"]), ()) if _shown(child) and on_screen(child)
+            ]
+            item_name = next((c for c in gear_children if c.get("n") == f"{gear}_item_name"), None)
+            if item_name is not None and item_name.get("s"):
+                lab = str(item_name["s"]).strip()
+                y = float(t.get("y", 0))
+                gear_category = next(
+                    (label for header_y, label in reversed(gear_headers) if header_y <= y), ""
+                )
+                if gear_category == "Active Effects":
+                    continue
+            elif n in _GEAR_BUTTONS:
+                lab = _GEAR_BUTTONS[n]
+            elif not n.startswith("cont_button_"):
+                continue
+        if clean and top == 1036 and t.get("n") == "race_name":
+            lab = lab.strip(" |\x7f") or "Name (ready to type)"
         if not lab or not on_screen(t):
             continue
         x, y, w, h = (float(t.get(k, 0.0)) for k in ("x", "y", "w", "h"))
+        # The name field is centered text. Its x is the anchor, unlike button rectangles.
+        if clean and top == 1036 and t.get("n") == "race_name":
+            x -= w / 2.0
         key = f"{lab}@{round(y)}"
         if key in seen_labels:
             continue
@@ -312,12 +495,38 @@ def menu_of(obs: dict[str, Any], *, width: int = 640, height: int = 480) -> dict
             "_px": [round((x + w / 2.0) * sx, 1), round((y + h / 2.0) * sy, 1)],
             "_tile": int(t["i"]),
         }
-        det = detail_of(t, lab)
+        if gear and gear_children:
+            stats = {}
+            for child in gear_children:
+                stat = gear_stat_names.get(str(child.get("n", "")))
+                if stat and (value := _shown_number(child)) is not None:
+                    if stat == "damage" and gear_category != "Weapons":
+                        stat = "armor" if gear_category in ("Apparel", "Armor") else "damage_or_armor"
+                    stats[stat] = value
+            if stats:
+                opt["stats"] = stats
+            if gear_category:
+                opt["category"] = gear_category
+                # The tile tree includes list entries behind the footer. A click there hits the
+                # carry-weight display or a tab instead of the item. Resolve via category first.
+                if footer_y and y + h / 2 >= footer_y:
+                    opt["_clipped"] = True
+            if top in (1002, 1022) and isinstance(t.get("equipped"), bool):
+                opt["equipped"] = t["equipped"]
+            det = " ".join(
+                str(c["s"]).strip()
+                for c in gear_children
+                if c.get("s") and c.get("n") not in gear_stat_names and str(c["s"]).strip() != lab
+            )[:DETAIL_MAX]
+        else:
+            det = detail_of(t, lab)
         if det:
             opt["detail"] = det
         out["options"].append(opt)
     for t in tiles:
         if not _shown(t) or not t.get("s") or int(t["i"]) in used_text:
+            continue
+        if gear and not on_screen(t):
             continue
         # A text tile inside an option (deeper than its direct children) still belongs to that option.
         p, inside = int(t.get("p", -1)), False
@@ -329,6 +538,9 @@ def menu_of(obs: dict[str, Any], *, width: int = 640, height: int = 480) -> dict
         if inside:
             continue
         s = str(t["s"]).strip()
+        if clean and "&sUActn" in s:
+            for token, label in _CONTROL_LABELS.items():
+                s = s.replace(token, label)
         if s and s not in out["text"]:
             out["text"].append(s)
     # Top to bottom, then left to right, as a player reads them.
@@ -344,7 +556,11 @@ def public_menu(menu: dict[str, Any] | None) -> dict[str, Any] | None:
     return {
         "kind": menu["kind"],
         "text": menu["text"],
-        "options": [{k: o[k] for k in ("i", "label", "detail") if k in o} for o in menu["options"]],
+        "options": [
+            {k: o[k] for k in ("i", "label", "detail", "stats", "category", "equipped") if k in o}
+            for o in menu["options"]
+        ],
+        **{k: menu[k] for k in ("carry_weight", "showing") if k in menu},
     }
 
 
@@ -376,6 +592,17 @@ def inventory_of(obs: dict[str, Any], items: dict[str, str]) -> dict[str, int]:
     return out
 
 
+def _clean_nearby(obs: dict[str, Any]) -> list[dict[str, Any]]:
+    """Keep actors with a sampled life state. The shim writes dead as the integer 0 or 1."""
+    out = []
+    for entry in obs.get("nearby") or []:
+        dead = entry.get("dead")
+        if entry.get("ft") in (35, 36) and not (isinstance(dead, int) and dead in (0, 1)):
+            continue
+        out.append(entry)
+    return out
+
+
 def model_observation_v3(
     obs: dict[str, Any],
     *,
@@ -389,15 +616,29 @@ def model_observation_v3(
     width: int = 640,
     height: int = 480,
     heard: list[str] | None = None,
+    clean: bool = False,
 ) -> dict[str, Any]:
+    if clean:
+        # Filter before v2 ranks and caps the list, so omitted actors don't crowd out usable targets.
+        obs = {**obs, "nearby": _clean_nearby(obs) if int(obs.get("mode", 0)) == 1 else []}
     base = P.model_observation(
         obs, turn=turn, world0=world0, names=names, last=None, senses=2, name_of=name_of
     )
-    out: dict[str, Any] = {"v": 3}
-    for k in ("turn", "stop_reason", "t_ms", "mode", "cell", "interior", "pos", "yaw_deg", "pitch_deg"):
-        if k in base:
-            out[k] = base[k]
-    menu = menu_of(obs, width=width, height=height)
+    out: dict[str, Any] = {"v": 3, **{k: base[k] for k in ("turn", "stop_reason", "t_ms", "mode")}}
+    # Character creation already has a cell but can still report a placeholder swimming state.
+    pregame = not P.parse_hex_id(obs.get("cell_id")) or obs.get("top_menu") == 1036
+    if not (clean and out["mode"] == "menu" and pregame):
+        for k in ("cell", "interior", "pos", "yaw_deg", "pitch_deg", "hp"):
+            if k in base:
+                out[k] = base[k]
+        body = body_of(obs)
+        if body is not None:
+            out["body"] = body
+            if clean:
+                for key in ("equipment_icon", "spell_icon"):
+                    if isinstance(path := obs.get(key), str) and path:
+                        body[key] = re.split(r"[\\/]", path)[-1].removesuffix(".dds")
+    menu = menu_of(obs, width=width, height=height, clean=clean)
     out["menu"] = public_menu(menu)
     if heard:
         # Everything the speaker said since the last action, in order (the session clicks through the lines).
@@ -406,18 +647,30 @@ def model_observation_v3(
         if out["menu"] is not None:
             out["menu"]["text"] = [t for t in out["menu"]["text"] if t not in heard]
     if out["mode"] == "game":
-        out["target"] = base.get("target")
+        target = base.get("target")
+        if clean and target and target["type"] in ("NPC_", "CREA") and "dead" not in target:
+            target = None
+        out["target"] = target
         out["nearby"] = base.get("nearby", [])
-        out["compass"] = compass_of(obs)
-    if "hp" in base:
-        out["hp"] = base["hp"]
-    body = body_of(obs)
-    if body is not None:
-        out["body"] = body
-    out["quest"] = quest_of(obs, quests)
-    if items:
-        out["inventory"] = inventory_of(obs, items)
-    out["last"] = last
+        if clean:
+            raw_hud = obs.get("hud")
+            if isinstance(raw_hud, list):
+                seen = {line.strip() for line in heard or []}
+                hud = []
+                for raw_line in raw_hud:
+                    line = raw_line.strip() if isinstance(raw_line, str) else ""
+                    if line and line not in seen:
+                        hud.append(line)
+                        seen.add(line)
+                if hud:
+                    out["hud"] = hud
+        else:
+            out["compass"] = compass_of(obs)
+    if not clean:
+        out["quest"] = quest_of(obs, quests)
+        if items:
+            out["inventory"] = inventory_of(obs, items)
+    out["last"] = None if clean and last and "marker" in last else last
     return out
 
 

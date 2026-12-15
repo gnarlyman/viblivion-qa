@@ -188,3 +188,31 @@ def test_timeline_sandboxed(tmp_path: Path) -> None:
     (d / "timeline.html").write_text("<html><script>x()</script></html>", encoding="utf-8")
     r = _client(tmp_path).get("/api/ai/sessions/s/timeline.html")
     assert r.status_code == 200 and "sandbox" in r.headers["content-security-policy"]
+
+
+def test_guide_distinguishes_delivery_from_legacy_after_observation(tmp_path: Path) -> None:
+    d = _session(tmp_path, "guide", turns=0)
+    sent = {"step": 1, "total": 2, "instruction": "Find the inn."}
+    later = {"step": 2, "total": 2, "instruction": "Ask the innkeeper."}
+    current = {"turn": 2, "hint": later}
+    status = d / "status.json"
+    status.write_text(json.dumps({**json.loads(status.read_bytes()), "guidance": current}), encoding="utf-8")
+    with (d / "events.jsonl").open("a", encoding="utf-8") as fh:
+        for event in [
+            {"model_turn": 0, "model_obs": {"walkthrough": sent}},
+            {
+                "model_turn": 1,
+                "guidance": {"turn": 1, "hint": sent},
+                "model_obs": {"walkthrough": later},
+                "guide_change": {"seq": 7, "evidence": "Entered the inn"},
+                "next_hint": later,
+            },
+        ]:
+            fh.write(json.dumps(event) + "\n")
+    client = _client(tmp_path)
+    result = client.get("/api/ai/sessions/guide").json()
+    old, now = result["events"]
+    assert old["after_hint"] == sent and "guidance" not in old
+    assert now["guidance"]["hint"] == sent and now["next_hint"] == later
+    assert result["guidance"] == current and result["observation"]["walkthrough"] == later
+    assert client.get("/api/ai/sessions/guide?since=1").json()["guidance"] == current

@@ -47,7 +47,12 @@ def nav_for(session: Any, obs: dict[str, Any]) -> Any:
     would match Tamriel nodes that are nowhere near. A graph without `for_cell` (a test double) is used as
     it is."""
     grid = getattr(session, "nav", None)
-    if grid is None or not P.is_interior(obs):
+    if grid is None:
+        return None
+    if not P.is_interior(obs):
+        world = getattr(session, "world", None)
+        if world and world.worldspace(obs.get("cell_id")) != "0000003C":
+            return None  # only Tamriel has a loaded exterior graph
         return grid
     pick = getattr(grid, "for_cell", None)
     if pick is None:
@@ -63,6 +68,69 @@ def _route(
         return grid.route(start, goal, avoid=avoid, **kw)[:-1]
     except TypeError:  # a route() without off_factor
         return grid.route(start, goal, avoid=avoid)[:-1]
+
+
+def _descent(
+    session: Any, grid: Any, start: list[float], goal: list[float], avoid: list[list[float]]
+) -> list[list[float]]:
+    if not getattr(session, "new_game", False) or not hasattr(grid, "descent"):
+        return []
+    return grid.descent(start, goal, avoid)
+
+
+def detour(session, grid, obs, goal, avoid, bypassing=None):
+    """Remember a locked approach in this area only. Never disable targeting the gate itself."""
+    if not getattr(session, "new_game", False) or not hasattr(grid, "detour"):
+        return []
+    here = obs["pos"]
+    gates = {}
+
+    def direction(p, point, side):
+        return sum((p[i] - point[i]) * side[i] for i in range(2))
+
+    for ref, (point, side) in getattr(session, "blocked_gates", {}).items():
+        if (
+            direction(here, point, side) > 0
+            and direction(goal, point, side) < 0
+            and _dist_xy(goal, point) > PICK_DIST
+        ):
+            gates[ref] = point
+    path = grid.detour(here, goal, avoid, list(gates.values())) if gates else []
+    if path and bypassing is not None:
+        bypassing.update(gates)
+    return path
+
+
+def lock_key(session, obs, ref):
+    """Static key association and live ownership. Only using the lock proves it worked."""
+    index = getattr(session, "names_index", None)
+    key = getattr(index, "lock_keys", {}).get(ref)
+    if not key:
+        return None
+    bag = obs.get("possessions") or {}
+    carried = any(
+        P.fmt_id(P.parse_hex_id(item.get("id"))) == key and item.get("count", 0) > 0
+        for item in bag.get("items", [])
+    )
+    complete = "items" in bag and bag.get("items_complete", bag.get("complete")) is True
+    return {
+        "id": key,
+        "name": session.name_of(None, key) or key,
+        "carried": carried if carried or complete else None,
+    }
+
+
+def remember_gate(session, obs):
+    """A lock prompt is evidence of a barrier from this direction, until the gate is used."""
+    ref = locked_target(obs)
+    if ref and (door := _find(obs, ref)) and door["type"] == "DOOR":
+        if not hasattr(session, "blocked_gates"):
+            session.blocked_gates = {}
+        if (lock_key(session, obs, ref) or {}).get("carried"):
+            session.blocked_gates.pop(ref, None)
+            return
+        point = door["pos"]
+        session.blocked_gates[ref] = (point, [obs["pos"][i] - point[i] for i in range(2)])
 
 
 def _find(obs: dict[str, Any], ref: str) -> dict[str, Any] | None:
@@ -206,6 +274,26 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
     return done(outcome, steps=steps, frames=frames, _obs=obs)
 
 
+def interaction_approach(session, ref, kind, pos):
+    """An elevated switch or gate is operable from a nearby floor, like a door landing."""
+    if landing := door_approach(session, ref):
+        return landing
+    if not getattr(session, "new_game", False) or kind not in ("ACTI", "DOOR", "CONT") or not pos:
+        return None
+    grid = nav_for(session, session.cur)
+    if not P.is_interior(session.cur) or not hasattr(grid, "near"):
+        return None
+    # Only correct elevated pivots. Preserve a known walkable level and never guess across a tall gap.
+    for _, i in grid.near(*pos[:2], PICK_DIST):
+        floor = grid.pts[i]
+        dz = pos[2] - floor[2]
+        if -60 <= dz <= EYE_HEIGHT:
+            return None
+        if EYE_HEIGHT < dz <= PICK_DIST:
+            return list(floor)
+    return None
+
+
 def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
     """Walk to `ref` until it is the activate target. Returns {"outcome", "steps", "frames", ...}.
 
@@ -218,7 +306,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
     hist: list[float] = []
     start_cell = session.cur.get("cell_id")
     start_interior = P.is_interior(session.cur)
-    obs = session.cur
+    start = obs = session.cur
     # Walk the pathgrid instead of a straight line into what stands between: indoors the cell's own graph
     # round the furniture (a bar, tables); outdoors Tamriel's round fences and walls, for a ref on land
     # farther than OUTDOOR_ROUTE_MIN (V1_sonnet_r1/r2: a straight walk from a Weye house to the inn door
@@ -226,7 +314,28 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
     grid = nav_for(session, obs)
     # A load door's own position is inside its wall: route to where the game sets a player down in front of
     # it (H-194), then the last stretch aims at the door itself.
-    approach = None if start_interior else door_approach(session, ref)
+    initial = _find(obs, ref) or {}
+    approach = interaction_approach(session, ref, initial.get("type"), initial.get("pos"))
+    # go_to and travel share the same walker. Don't retry a motion that already
+    # exhausted its replans at this position, even if the driver changed verbs.
+    failure = getattr(session, "failed_walk", None)
+    if (
+        failure
+        and failure["ref"] == ref
+        and failure["cell"] == start_cell
+        and initial.get("pos")
+        and _target_ref(obs) != ref
+        and 0 <= session.seq - failure["seq"] < 30
+        and math.dist(failure["pos"], obs["pos"]) < WAYPOINT_ARRIVE
+        and math.dist(failure["target"], initial["pos"]) < WAYPOINT_ARRIVE
+    ):
+        return {
+            "outcome": "same_blocked_route",
+            "steps": 0,
+            "frames": 0,
+            "ref": ref,
+            "hint": "Change position or interact with the obstacle before trying the same target.",
+        }
     replan_moved = REPLAN_REF_MOVED if start_interior else REPLAN_REF_MOVED_OUT
     wps: list[list[float]] = []
     avoid: list[list[float]] = []
@@ -239,11 +348,29 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
         planned_for = list(goal)
         seg_from = list(o["pos"])
         replans += 1
-        wps = _route(grid, o["pos"], goal, avoid, off_factor=OFF_GRID_LAND)
+        wps = (
+            detour(session, grid, o, goal, avoid, bypassing)
+            or _descent(session, grid, o["pos"], goal, avoid)
+            or _route(grid, o["pos"], goal, avoid, off_factor=OFF_GRID_LAND)
+        )
+        # A door pivot can be on another storey. Try the nearby landing directly before
+        # committing to a long detour. If obstructed the normal replan can still take it.
+        if approach and not bypassing and replans == 1 and abs(o["pos"][2] - goal[2]) <= ARRIVE_DIST:
+            distance = _dist_xy(o["pos"], goal)
+            if distance < OUTDOOR_ROUTE_MIN and any(
+                _dist_xy(w, goal) > distance + 2 * PICK_DIST for w in wps
+            ):
+                wps = []
 
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
         ent = _find(extra.pop("_obs", None) or obs, ref)
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
+        if outcome == "stuck" and ent and getattr(session, "new_game", False):
+            session.failed_walk = dict(
+                ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq
+            )
+        if bypassing:
+            out["detour_around"] = sorted(bypassing)
         if grid is not None:
             out["replans"] = replans
         if ent is not None:
@@ -253,7 +380,33 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
 
     confirms = 0
     gate_tries: dict[str, int] = {}
+    bypassing: set[str] = set()
     while True:
+        if getattr(session, "new_game", False):
+            if (block := locked_target(obs)) and block != ref:
+                goal_entry = _find(obs, ref)
+                if (
+                    goal_entry
+                    and block not in bypassing
+                    and abs(P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0, goal_entry["pos"])) < 40
+                ):
+                    remember_gate(session, obs)
+                    if (lock_key(session, obs, block) or {}).get("carried"):
+                        return done("locked_door", blocked_by=block)
+                    goal = approach or goal_entry["pos"]
+                    alt = detour(session, grid, obs, goal, avoid)
+                    if not alt:
+                        return done("locked_door", blocked_by=block)
+                    bypassing.add(block)
+                    wps, planned_for, seg_from = alt, list(goal), list(obs["pos"])
+                    replans += 1
+                    hist.clear()
+            if (
+                steps
+                and obs.get("mode") == 1
+                and _hostiles(obs, HOSTILE_NEAR) - _hostiles(start, HOSTILE_NEAR)
+            ):
+                return done("hostile_near")
         if _target_ref(obs) == ref:
             # A floating corpse drifts: hold still a moment and see that the crosshair is still on it.
             if confirms >= CONFIRM_MAX:
@@ -275,7 +428,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
             return done("cell_changed")
         if steps and sr.startswith(("menu_opened", "invalid_sample")):
             return done(sr.split("+")[0])
-        if frames >= MAX_FRAMES:
+        if frames >= (3 * MAX_FRAMES if bypassing else MAX_FRAMES):
             return done("timeout")
         ent = _find(obs, ref)
         if ent is None:
@@ -285,8 +438,12 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
         if d <= ARRIVE_DIST:
             return _aim(session, ref, obs, steps, frames, done)
         aim, prog = ent["pos"], d
-        routed = grid is not None and obs.get("pos") and (
-            start_interior or (d > OUTDOOR_ROUTE_MIN and not swimming(obs))
+        if approach and _dist_xy(obs["pos"], approach) > WAYPOINT_ARRIVE:
+            aim, prog = approach, _dist_xy(obs["pos"], approach)
+        routed = (
+            grid is not None
+            and obs.get("pos")
+            and (start_interior or (d > OUTDOOR_ROUTE_MIN and not swimming(obs)))
         )
         if routed:
             goal = approach if approach is not None else ent["pos"]
@@ -328,6 +485,8 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
                     frames += gres["frames"]
                     hist.clear()
                     rung = 0
+                    if gres["outcome"] == "locked_door":
+                        return done("locked_door", blocked_by=gate)
                     if gres["outcome"] in ("menu_opened", "cell_changed"):
                         return done(gres["outcome"])
                     continue
@@ -378,11 +537,29 @@ def swimming(obs: dict[str, Any]) -> bool:
     return b.get("swimming") == 1 or b.get("in_water") == 1
 
 
+def level_pitch(obs: dict[str, Any]) -> float:
+    """Return walking view to the horizon without disturbing underwater steering."""
+    pitch = P.pitch_deg_of(obs)
+    if swimming(obs) or pitch is None or abs(pitch) < 3 or obs.get("mode", 1) != 1:
+        return 0.0
+    return -pitch
+
+
+def level_move(obs: dict[str, Any], turn: P.TurnFile) -> P.TurnFile:
+    """Recenter before a manual move, retaining the requested key duration and heading."""
+    pitch = level_pitch(obs)
+    if not pitch:
+        return turn
+    correction, n = _mouse_lines(*P.look_counts(0, pitch))
+    shifted = [f"{_frame_of(line) + n} {line.split(' ', 1)[1]}" for line in turn.lines]
+    return P.TurnFile(turn.seq, turn.frames + n, turn.stop_on_target, correction + shifted)
+
+
 def swim_pitch(obs: dict[str, Any], pos: list[float], dist: float, aim_dz: float = 0.0) -> float:
     """When swimming, the pitch change that points the view at `pos` (+ aim_dz): swimming follows the view.
-    On land the pitch is left alone. Positive looks down."""
+    On land walk looking ahead. Positive looks down."""
     if not swimming(obs):
-        return 0.0
+        return level_pitch(obs)
     cur = P.pitch_deg_of(obs) or 0.0
     eye = float(obs["pos"][2]) + SWIM_EYE
     want = math.degrees(math.atan2(eye - (float(pos[2]) + aim_dz), max(dist, 1.0)))
@@ -433,6 +610,16 @@ def is_load_door(session: Any, ref: str) -> bool:
     return ref in idx.load_doors
 
 
+def locked_target(obs: dict[str, Any]) -> str | None:
+    """The *current* door prompt. An older failure must not veto a newly opened route."""
+    target = obs.get("target") or {}
+    if target.get("form_type") == 24 and any(
+        str(line).strip().casefold() in ("needs a key", "requires a key") for line in obs.get("hud") or ()
+    ):
+        return _target_ref(obs)
+    return None
+
+
 def gate_to_open(session: Any, obs: dict[str, Any], tries: dict[str, int]) -> str | None:
     """The nearest swing door or gate within GATE_REACH not yet tried GATE_TRIES times, or None."""
     for r in P.nearby_raw(obs):
@@ -448,7 +635,11 @@ def open_door(session: Any, ref: str) -> dict[str, Any]:
     """Walk to a swing door or gate, put the crosshair on it and activate it (the activate turn runs long
     enough for it to swing). Outcomes: `opened`, or go_to's outcome when the gate could not be reached or
     aimed at. Never used on load doors."""
+    if locked_target(session.cur) == ref:
+        return {"outcome": "locked_door", "blocked_by": ref, "steps": 0, "frames": 0}
     res = go_to(session, ref, open_gates=False)
+    if locked_target(session.cur) == ref:
+        return {**res, "outcome": "locked_door", "blocked_by": ref}
     if res["outcome"] != "arrived":
         return res
     obs = session.step(P.compile_action({"type": "activate"}, session.seq), "open_gate")
@@ -495,7 +686,7 @@ def _walk_heading(session: Any, heading_deg: float, frames: int) -> tuple[dict[s
     while done_f < frames:
         yaw = P.yaw_deg_of(obs) or 0.0
         b = P.wrap180(heading_deg - yaw)
-        obs = session.step(walk_step(session.seq, b), "detour")
+        obs = session.step(walk_step(session.seq, b, level_pitch(obs)), "detour")
         done_f += int(obs.get("frames_run", 0)) or STEP_FRAMES
         steps += 1
         sr = str(obs.get("stop_reason", ""))
@@ -722,6 +913,129 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
         frames += int(obs.get("frames_run", 0))
 
 
+TRAVEL_Z_TOL = 90.0
+
+
+def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[str, Any]:
+    """Walk to a fixed position, or the approach of the first door on the route.
+
+    Door activation is left to the caller. No compass data is needed. Positions must
+    be in the current space, or describe its first door when `door` is supplied.
+    """
+    obs = session.cur
+    frames = steps = rung = replans = 0
+    goal = door_approach(session, door) if door else None
+    if goal is None:
+        goal = pos
+    if len(goal) != 3 or not all(isinstance(v, (float, int)) and math.isfinite(v) for v in goal):
+        return {"outcome": "invalid_goal", "steps": 0, "frames": 0, "dist": None}
+    start_cell = obs.get("cell_id")
+    start_interior = P.is_interior(obs)
+    hp0 = obs.get("hp")
+    near0 = _hostiles(obs, HOSTILE_NEAR)
+    grid = nav_for(session, obs)
+    avoid: list[list[float]] = []
+    wps: list[list[float]] = []
+    seg_from: list[float] | None = None
+    need_plan = True
+    history: list[list[float]] = []
+
+    def done(outcome: str, **extra: Any) -> dict[str, Any]:
+        p = obs.get("pos")
+        valid = (
+            isinstance(p, (list, tuple))
+            and len(p) >= 3
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in p[:3])
+        )
+        d = round(_dist_xy(p, goal)) if valid else None
+        return {
+            "outcome": outcome,
+            "steps": steps,
+            "frames": frames,
+            "dist": d,
+            "replans": replans,
+            **extra,
+        }
+
+    while True:
+        sr = str(obs.get("stop_reason", ""))
+        if steps and _entered_other_space(obs, start_cell, start_interior):
+            return done("cell_changed")
+        if sr.startswith(("menu_opened", "invalid_sample")):
+            return done(sr.split("+")[0])
+        if int(obs.get("mode", 1)) != 1:
+            return done("menu_opened")
+        p = obs.get("pos")
+        if (
+            not isinstance(p, (list, tuple))
+            or len(p) != 3
+            or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in p)
+        ):
+            return done("invalid_sample")
+        hp = obs.get("hp")
+        if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and hp < hp0 * (1 - HP_DROP_FRAC):
+            return done("hp_drop")
+        new = _hostiles(obs, HOSTILE_NEAR) - near0
+        if new:
+            return done("hostile_near", hostile=sorted(new)[0])
+        bp = _breath_pct(obs)
+        if bp is not None and bp < LOW_BREATH_PCT:
+            return done("low_breath")
+        d = _dist_xy(p, goal)
+        if d <= ARRIVE_DIST and abs(p[2] - goal[2]) <= TRAVEL_Z_TOL:
+            return done("at_door" if door else "arrived", **({"door": door} if door else {}))
+        if frames >= MARKER_MAX_FRAMES or steps >= MARKER_MAX_FRAMES:
+            return done("timeout")
+        if need_plan:
+            seg_from = list(p)
+            if grid is not None and not swimming(obs):
+                land = bool(grid.near(goal[0], goal[1], LAND_GOAL_NODE)) if hasattr(grid, "near") else False
+                wps = (
+                    detour(session, grid, obs, goal, avoid)
+                    or _descent(session, grid, list(p), goal, avoid)
+                    or _route(grid, list(p), goal, avoid, **({"off_factor": OFF_GRID_LAND} if land else {}))
+                )
+                replans += 1
+            else:
+                wps = []
+            need_plan = False
+        while wps and (
+            (_dist_xy(p, wps[0]) <= WAYPOINT_ARRIVE and abs(p[2] - wps[0][2]) <= TRAVEL_Z_TOL)
+            or (
+                len(wps) > 1
+                and abs(p[2] - wps[1][2]) <= TRAVEL_Z_TOL
+                and _dist_xy(p, wps[1]) < _dist_xy(wps[0], wps[1])
+            )
+        ):
+            seg_from = wps.pop(0)
+        if d <= ARRIVE_DIST and abs(p[2] - goal[2]) > TRAVEL_Z_TOL and not wps:
+            return done("wrong_floor")
+        aim = edge_aim(list(p), seg_from, wps[0]) if wps and seg_from is not None else goal
+        b = P.bearing_deg(list(p), P.yaw_deg_of(obs) or 0.0, aim)
+        if abs(b) <= WALK_MAX_BEARING:
+            history.append(list(p))
+        else:
+            history.clear()
+        if len(history) > STUCK_STEPS and _dist_xy(history[-STUCK_STEPS - 1], p) < STUCK_MIN_PROGRESS:
+            if rung >= len(UNSTUCK):
+                return done("stuck")
+            if wps:
+                avoid.append(list(wps[0]))
+            elif seg_from is not None:
+                avoid.append(list(seg_from))
+            need_plan = True
+            history.clear()
+            rung += 1
+            tf = unstuck_step(session.seq, rung - 1)
+            kind = f"unstuck{rung}"
+        else:
+            tf = walk_step(session.seq, b, swim_pitch(obs, aim, _dist_xy(p, aim)))
+            kind = "walk"
+        obs = session.step(tf, kind)
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+
+
 def surface(session: Any) -> dict[str, Any]:
     """Look up and swim forward until the head is out of the water."""
     obs = session.cur
@@ -843,6 +1157,8 @@ def attack(session: Any, ref: str) -> dict[str, Any]:
         aim_z = float(ent["pos"][2]) + 20.0
         d3 = math.hypot(d, eye - aim_z)
         want_p = math.degrees(math.atan2(eye - aim_z, max(d, 1.0)))
+        if d > 2 * ATTACK_REACH and not swimming(obs):
+            want_p = 0.0
         dp = max(-ATTACK_MAX_PITCH, min(ATTACK_MAX_PITCH, want_p)) - (P.pitch_deg_of(obs) or 0.0)
         dx, dy = P.look_counts(b, max(-40.0, min(40.0, dp)))
         lines, n = _mouse_lines(dx, dy)
@@ -886,8 +1202,19 @@ def _dialogue_line(obs: dict[str, Any]) -> str | None:
     return None
 
 
+def waiting_for_dialogue(session: Any) -> bool:
+    """The boot-gated game plays voiced lines and omits hidden topic tiles."""
+    from vibqa.play import v3 as V3
+
+    obs = session.cur
+    if obs.get("mode") != 2 or obs.get("top_menu") != 1009 or not _dialogue_line(obs):
+        return False
+    menu = V3.menu_of(obs, width=session.opt.width, height=session.opt.height, clean=True)
+    return bool(menu and not menu["options"])
+
+
 def advance_dialogue(session: Any) -> dict[str, Any]:
-    """Click through the speaker's lines until the topic list shows (or the menu closes). The headless game
+    """Listen through voiced lines in New Game. Click through them in legacy sessions, where audio
     never ends a voice line on its own; a click on the full-screen text layout (DialogMenu id 4) moves to the
     next line, as a player would. A small cursor wiggle first makes the interface re-pick the tile under it.
     Returns {"lines": [...], "clicks": n, "outcome": "topics" | "closed" | "max_lines"}."""
@@ -901,7 +1228,19 @@ def advance_dialogue(session: Any) -> dict[str, Any]:
         if line and (not lines or lines[-1] != line):
             lines.append(line)
         if int(obs.get("mode", 0)) == 1 or int(obs.get("top_menu", 0) or 0) != 1009:
-            return {"lines": lines, "clicks": clicks, "outcome": "closed"}
+            return {
+                "lines": lines,
+                "waits" if getattr(session, "new_game", False) else "clicks": clicks,
+                "outcome": "closed",
+            }
+        if getattr(session, "new_game", False):
+            if not waiting_for_dialogue(session):
+                return {"lines": lines, "waits": clicks, "outcome": "topics"}
+            if clicks >= DIALOGUE_MAX_LINES:
+                return {"lines": lines, "waits": clicks, "outcome": "max_lines"}
+            obs = session.step(P.TurnFile(session.seq, 2 * P.SHIM_FPS, False), "dialogue")
+            clicks += 1
+            continue
         if not V3.dialogue_speaking(obs):
             return {"lines": lines, "clicks": clicks, "outcome": "topics"}
         if clicks >= DIALOGUE_MAX_LINES:
@@ -921,7 +1260,114 @@ def advance_dialogue(session: Any) -> dict[str, Any]:
         clicks += 1
 
 
-def menu_select(session: Any, option: int) -> dict[str, Any]:
+def retreat(session: Any, ref: str) -> dict[str, Any]:
+    """Back away from a selected live reference while facing it. Stop at cover or on danger."""
+    start = obs = session.cur
+    steps = frames = stalled = 0
+    while True:
+        ent = _find(obs, ref)
+        if obs.get("mode") != 1 or obs.get("cell_id") != start.get("cell_id"):
+            outcome = "interrupted"
+            break
+        if not ent:
+            outcome = "lost"
+            break
+        if (obs.get("hp") or 0) < (start.get("hp") or 0) or swimming(obs):
+            outcome = "danger"
+            break
+        if stalled >= 2 or frames >= 4 * P.SHIM_FPS:
+            outcome = "blocked" if stalled >= 2 else "retreated"
+            break
+        pos = obs["pos"]
+        angle = P.bearing_deg(pos, P.yaw_deg_of(obs) or 0, ent["pos"])
+        lines, n = _mouse_lines(*P.look_counts(angle, level_pitch(obs)))
+        length = max(18, n + 1)
+        moving = abs(angle) < 35
+        if moving:
+            key = P.KEY_DIK["back"]
+            lines.extend([f"0 key_down 0x{key:02X}", f"{length - 1} key_up 0x{key:02X}"])
+        obs = session.step(P.TurnFile(session.seq, length, False, sorted(lines, key=_frame_of)), "retreat")
+        steps += 1
+        frames += max(1, int(obs.get("frames_run", 0)))
+        stalled = stalled + 1 if moving and obs.get("pos") and _dist_xy(pos, obs["pos"]) < 5 else 0
+    return {
+        "outcome": outcome,
+        "steps": steps,
+        "frames": frames,
+        "moved": round(_dist_xy(start["pos"], obs["pos"])) if obs.get("pos") else None,
+    }
+
+
+def listen(session: Any) -> dict[str, Any]:
+    """Wait through unprompted speech, yielding on instructions, danger, silence or repetition."""
+    start = session.cur
+    guide = session.guide
+    expected = guide.current() if guide else None
+    frames = steps = quiet = 0
+    seen: set[str] = set()
+    obs = start
+
+    def done(outcome: str) -> dict[str, Any]:
+        return {"outcome": outcome, "steps": steps, "frames": frames}
+
+    while steps < 15:
+        if obs.get("mode") != 1:
+            return done("menu_opened")
+        if _hostiles(obs, HOSTILE_NEAR) or swimming(obs):
+            return done("danger")
+        obs = session.step(P.TurnFile(seq=session.seq, frames=4 * P.SHIM_FPS, stop_on_target=False), "listen")
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+        if obs.get("mode") != 1 or obs.get("stop_reason") in ("invalid_sample", "cell_changed"):
+            return done(obs.get("stop_reason") or "menu_opened")
+        if (obs.get("hp") or 0) < (start.get("hp") or 0):
+            return done("hp_drop")
+        if guide and guide.current() != expected:
+            return done("instruction_changed")
+        lines = set(obs.get("hud_since") or [])
+        if lines & seen:
+            return done("repeated_line")
+        seen.update(lines)
+        quiet = 0 if lines else quiet + 1
+        if quiet >= 3:
+            return done("quiet")
+    return done("time_limit")
+
+
+def name_character(session: Any, name: str) -> dict[str, Any]:
+    """Focus the visible field, type once, and verify the requested name on screen."""
+    from vibqa.play import v3 as V3
+
+    def field():
+        raw = session.cur
+        menu = V3.menu_of(raw, width=session.opt.width, height=session.opt.height, clean=True)
+        if not menu or menu["kind"] != "character_creation":
+            return None
+        tiles = {t["i"] for t in raw.get("menu_tiles", []) if t.get("n") == "race_name"}
+        return next((row for row in menu["options"] if row["_tile"] in tiles), None)
+
+    row = field()
+    result = {"steps": 0, "frames": 0}
+    if not row:
+        return {**result, "outcome": "no_name_field"}
+    if row["label"] == "Enter character name.":
+        result = menu_select(session, row["i"])
+        row = field()
+    if row and row["label"] == name:
+        return {**result, "outcome": "name_verified"}
+    if not row or row["label"] != "Name (ready to type)":
+        return {**result, "outcome": "name_not_ready"}
+    tf = P.compile_action({"type": "name_character", "name": name}, session.seq)
+    obs = session.step(tf, "type_name")
+    row = field()
+    return {
+        "outcome": "name_verified" if row and row["label"] == name else "name_unconfirmed",
+        "steps": result["steps"] + 1,
+        "frames": result["frames"] + int(obs.get("frames_run", 0)),
+    }
+
+
+def menu_select(session: Any, option: int, *, drop: bool = False) -> dict[str, Any]:
     """Move the menu cursor onto option `option` of the current menu and click it. The cursor moves one
     screen pixel per mouse count (InterfaceManager::UpdateCursor at heights up to 1080). Re-reads the cursor
     and clicks again once if the menu did not change. Ends `clicked` (the menu changed or closed),
@@ -930,9 +1376,64 @@ def menu_select(session: Any, option: int) -> dict[str, Any]:
 
     obs = session.cur
     frames = steps = 0
-    before = V3.public_menu(V3.menu_of(obs, width=session.opt.width, height=session.opt.height))
-    for _try in range(MENU_CLICK_TRIES):
-        menu = V3.menu_of(obs, width=session.opt.width, height=session.opt.height)
+
+    def read_menu(raw: dict[str, Any]) -> dict[str, Any] | None:
+        return V3.menu_of(
+            raw, width=session.opt.width, height=session.opt.height, clean=getattr(session, "new_game", False)
+        )
+
+    initial = read_menu(obs)
+    if initial and 0 <= option < len(initial["options"]):
+        requested = initial["options"][option]
+        if requested.get("_clipped"):
+            tab = {
+                "Weapons": "Weapons tab",
+                "Armor": "Armor and clothing tab",
+                "Apparel": "Armor and clothing tab",
+                "Potions": "Alchemy tab",
+                "Ingredients": "Alchemy tab",
+                "Food": "Alchemy tab",
+                "Misc": "Miscellaneous tab",
+                "Keys": "Miscellaneous tab",
+                "Books": "Miscellaneous tab",
+            }.get(requested["category"])
+            button = next(
+                (r for r in initial["options"] if r["label"] == tab and not r.get("_clipped")), None
+            )
+            if button is None:
+                return {"outcome": "outside_list", "steps": 0, "frames": 0}
+            opened = menu_select(session, button["i"])
+            current = read_menu(session.cur)
+            if (
+                not current
+                or current["kind"] != initial["kind"]
+                or current.get("showing") != initial.get("showing")
+            ):
+                return {**opened, "outcome": "menu_changed"}
+            matches = [
+                r
+                for r in current["options"]
+                if not r.get("_clipped")
+                and all(requested.get(k) == r.get(k) for k in ("category", "label", "stats", "equipped"))
+            ]
+            if len(matches) != 1:
+                return {**opened, "outcome": "recheck_list"}
+            selected = menu_select(session, matches[0]["i"], drop=drop)
+            return {
+                **selected,
+                "steps": opened["steps"] + selected["steps"],
+                "frames": opened["frames"] + selected["frames"],
+            }
+    before = V3.public_menu(initial)
+    # Equipment and spell selection can leave every sampled label unchanged.
+    # A second click can undo the first one or consume another item.
+    single = drop or bool(
+        getattr(session, "new_game", False)
+        and before
+        and before["kind"] in ("inventory", "container", "magic")
+    )
+    for _try in range(1 if single else MENU_CLICK_TRIES):
+        menu = read_menu(obs)
         if menu is None or not 0 <= option < len(menu["options"]):
             return {
                 "outcome": "no_option" if menu is not None else "menu_closed",
@@ -947,14 +1448,22 @@ def menu_select(session: Any, option: int) -> dict[str, Any]:
         if abs(dx) < 2 and abs(dy) < 2:
             dx = 2 if _try % 2 == 0 else -2  # the interface re-picks the tile only while the cursor moves
         lines, n = _mouse_lines(dx, dy)
+        if drop:
+            if menu["kind"] != "inventory" or not (
+                "category" in menu["options"][option] or "stats" in menu["options"][option]
+            ):
+                return {"outcome": "not_inventory", "frames": 0, "steps": 0}
+            lines.append(f"{n} key_down 0x2A")
         lines += [f"{n + 2} mouse_button {LMB} down", f"{n + 5} mouse_button {LMB} up"]
+        if drop:
+            lines.append(f"{n + 6} key_up 0x2A")
         obs = session.step(
             P.TurnFile(seq=session.seq, frames=n + 6 + MENU_SETTLE_FRAMES, stop_on_target=False, lines=lines),
             "click",
         )
         steps += 1
         frames += int(obs.get("frames_run", 0))
-        after = V3.public_menu(V3.menu_of(obs, width=session.opt.width, height=session.opt.height))
+        after = V3.public_menu(read_menu(obs))
         if int(obs.get("mode", 0)) == 1 or after != before:
             return {"outcome": "clicked", "steps": steps, "frames": frames}
-    return {"outcome": "no_change", "steps": steps, "frames": frames}
+    return {"outcome": "unconfirmed" if single else "no_change", "steps": steps, "frames": frames}
