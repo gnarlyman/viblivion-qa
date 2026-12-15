@@ -636,4 +636,30 @@ uv run vibqa play start --build-id 135 --senses 3 --goal go_fish --driver mock -
 
 ### 16.3 Results (build 135)
 
-RESULTS_PLACEHOLDER
+All runs from `weye_fish.ess`, `--senses 3 --goal go_fish`, no human turns.
+
+| Driver | Runs | Passed | Turns (each) | Cost / wall |
+|---|---|---|---|---|
+| Bot (`MockDriver("go_fish")`), final walker (H-194) | X3_v3full1/2, X4_bot1 | 3/3 | 105, 105, 106 (X3 pair frame-identical) | 160–162 s |
+| Sonnet 5.5, walker before H-194 | S4_full_r1 | 1/1 | 165 | $2.07, 991 s |
+| Sonnet 5.5, final walker | S5_full_r1, S6_full_r1..r4 | **4/5** | 123, 176, 150, (r3 failed, stopped at 278), 201 | $1.46–$2.42 per pass, 607–945 s; the failure cost $4.22 |
+| Bot from save-tree node `X3_bot9_t02555` (12 scales) | X3_node2 | 1/1 | 9 | 145 s |
+
+Failure seen: `S6_full_r3` reached 5 scales and then searched without finding a live fish. The only compass marker stood on a spawn point whose fish it had already killed and looted, and its sweeps of the lake did not bring another fish within the 2000-unit `nearby` range (H-196). Pathing did not cause it.
+
+### 16.4 Second goal: A Venerable Vintage (SQ08)
+
+Added to test the stack beyond Go Fish. The quest is indoors (the Wawnet Inn), uses dialogue and has no combat or marker. Seed: [s_play_seed_venerable_vintage](../scenarios/scripts/s_play_seed_venerable_vintage.txt) (`vib_run_8537`), `weye.ess` plus six Shadowbanish Wine and 10:00, saved as `weye_wine.ess`. The bottles set SQ08 stage 30 by themselves, which is vanilla: bottles found before meeting Nerussa count. The goal file is [venerable_vintage.json](../src/vibqa/play/goals/venerable_vintage.json), judged by the data-driven `success` gates (`judge_success`): stage 100, no wine left, gold up 1000.
+
+What it needed:
+- **Interior pathgrids.** `navgrid` builds one graph per interior cell (1,642 cells, `NAV_VERSION` 2), with floors kept apart.
+- **Pathgrid `go_to {ref}`.** It walks the pathgrid indoors, and outdoors for a ref on land more than 500 units away, aiming at a load door's exit point.
+- **Goal-generic code.** The judge and session no longer assume Go Fish (`judge_for`, `_goal_reached`, `preroll_accepts`), and there is a scripted bot, `MockDriver("venerable_vintage")`.
+
+| Driver | Runs | Passed | Turns | Cost / wall | Walks |
+|---|---|---|---|---|---|
+| Bot | V1_bot1 | 1/1 | 7 | 26 s | all `arrived`; inside the inn 10 steps, 0 unstuck |
+| Sonnet 5.5, straight outdoor `go_to {ref}` | V1_sonnet_r1..r3 | 3/3 | 10, 10, 8 | about $0.10, 44–51 s | 2 of 3 ended `stuck` once on the way to the inn door (25 steps, 3 unstuck), then arrived on retry |
+| Sonnet 5.5, routed outdoor `go_to {ref}` | V2_sonnet_r1..r3 | 3/3 | 8, 9, 9 | about $0.09, 40–44 s | all `arrived`: house to inn door 14 steps, 0 unstuck; inn door to Nerussa 10–11 steps, 0 unstuck |
+
+Every Sonnet run picked the right topic first time; the hand-in line paid out at once ("I'm at a loss for words. You actually found six!").

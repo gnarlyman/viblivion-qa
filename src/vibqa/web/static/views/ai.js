@@ -31,7 +31,7 @@ async function getIfChanged(url) {
 }
 
 const STATE_TONE = {
-  playing: "running", booting: "running", starting: "running", paused: "warn",
+  playing: "running", booting: "running", starting: "running", admitted: "running", paused: "warn",
   waiting_slot: "queued", stopping: "warn", finished: "ok", lost: "fail",
 };
 const VERDICT_TONE = { passed: "pass", failed: "fail", refused: "warn", unverified: "warn" };

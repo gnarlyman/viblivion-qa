@@ -28,7 +28,7 @@ from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
 from vibqa.play.drivers import Decision, DecisionRequest, Driver
 from vibqa.play.esm_names import NameIndex, load_index
-from vibqa.play.judge import JUDGES, load_goal
+from vibqa.play.judge import judge_for, load_goal
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, render_timeline
 from vibqa.procinfo import own_process_identity, probe_process
@@ -91,6 +91,7 @@ class PlayOptions:
     label: str = ""
     senses: int = 1  # 1: session 1; 2: nearby, hp, go_to (spec 14); 3: compass, menus, combat (spec 16)
     from_node: str = ""  # start from this save-tree node (vibqa.play.checkpoints) instead of the goal's seed
+    cross_build: bool = False  # allow a node saved on another build
     checkpoints: bool = True  # quicksave a save-tree node when a watched quest stage completes
 
 
@@ -202,6 +203,21 @@ def preroll_plan(seed: int) -> list[dict[str, Any]]:
     return steps
 
 
+def preroll_accepts(end: dict[str, Any], priv: dict[str, Any]) -> bool:
+    """A pre-roll's end is usable: in game mode, in the goal's start cell (when it names one) and, when the
+    goal names a door (weye_exit's door_ref), not already looking at it."""
+    if int(end.get("mode", 0)) != 1:
+        return False
+    if priv.get("start_cell") and P.fmt_id(P.parse_hex_id(end.get("cell_id"))) != priv["start_cell"]:
+        return False
+    door = priv.get("door_ref")
+    if door:
+        tgt = end.get("target") if isinstance(end.get("target"), dict) else None
+        if tgt and P.fmt_id(P.parse_hex_id(tgt.get("ref"))) == door:
+            return False
+    return True
+
+
 def _change(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if before.get("pos") and after.get("pos"):
@@ -289,11 +305,20 @@ class PlaySession:
         self._ctl_pos = 0
         self._ctl_cmd: str | None = None
         # Save tree (vibqa.play.checkpoints): the node this session starts from, the nodes it saves.
-        self.node: dict[str, Any] | None = (
-            checkpoints.load(sessions_root(cfg), options.from_node) if options.from_node else None
-        )
+        self.node: dict[str, Any] | None = None
+        if options.from_node:
+            self.node = checkpoints.load(sessions_root(cfg), options.from_node, verify=True)
         if self.node is not None and options.start_seed is not None:
             raise ValueError("--from-node starts from the node's own pose: no --start-seed pre-roll")
+        if self.node is not None:
+            nb = (self.node.get("build") or {}).get("id")
+            if nb is not None and nb != build.get("id") and not options.cross_build:
+                # A save carries the game state of the build that wrote it; on another build the test would
+                # mix two builds' play. Allowed on request, and recorded in the manifest and verdict.
+                raise ValueError(
+                    f"node {options.from_node} was saved on build {nb}, this session is build "
+                    f"{build.get('id')} (--cross-build to start from it anyway)"
+                )
         self.nodes: list[dict[str, Any]] = []
         self._ck_sig: dict[str, tuple[int, ...]] = {}
         self._ck_due: dict[str, list[int]] = {}
@@ -448,10 +473,15 @@ class PlaySession:
         cap = int(self.cfg.play.max_total_games)
         deadline = time.monotonic() + float(self.cfg.play.slot_wait_s)
         while True:
-            use = store.slots_in_use(sessions_root(self.cfg), self.cfg.db_path, exclude=self.id)
-            self.manifest["admission"] = {**use, "cap": cap, "at": _now()}
-            if use["in_use"] + 1 <= cap:
-                return
+            # Check and take the slot under one host-wide lock: the `admitted` status line is what the next
+            # session's count sees, so it is written before the lock is released.
+            with store.AdmissionLock(sessions_root(self.cfg)):
+                use = store.slots_in_use(sessions_root(self.cfg), self.cfg.db_path, exclude=self.id)
+                self.manifest["admission"] = {**use, "cap": cap, "at": _now()}
+                if use["in_use"] + 1 <= cap:
+                    self.state = "admitted"
+                    self._status(force=True)
+                    return
             why = (
                 f"{use['in_use']} of {cap} game slots in use ({use['processes']} Oblivion64 running, "
                 f"sweeps reserve {use['sweep_reserved']}, {len(use['play_sessions'])} play sessions)"
@@ -474,6 +504,9 @@ class PlaySession:
             raise SessionEnd("symbols_refused", f"{exc.reason}: {exc.detail}") from exc
         if not self.opt.skip_idle_check:
             self._wait_for_slot()
+        else:  # takes a slot unasked, but still counts for the sessions after it
+            self.state = "admitted"
+            self._status(force=True)
         if not self.cfg.shim_dll.is_file():
             raise SessionEnd("shim_missing", str(self.cfg.shim_dll))
         if self.opt.senses >= 2:
@@ -810,14 +843,9 @@ class PlaySession:
             self.execute(st, actor="harness", phase="preroll")
             self._status()
         end = self.cur
-        priv = self.goal["private"]
         tgt = end.get("target") if isinstance(end.get("target"), dict) else None
         tref = P.fmt_id(P.parse_hex_id(tgt.get("ref"))) if tgt else None
-        accept = (
-            int(end.get("mode", 0)) == 1
-            and P.fmt_id(P.parse_hex_id(end.get("cell_id"))) == priv["start_cell"]
-            and tref != priv["door_ref"]
-        )
+        accept = preroll_accepts(end, self.goal.get("private") or {})
         ess = parse_ess(self.seed_save())
         return {
             "seed": seed,
@@ -1019,7 +1047,7 @@ class PlaySession:
         self.cost += float(d.cost_usd or 0.0)
 
     def _judge(self) -> dict[str, Any]:
-        fn = JUDGES.get(self.opt.goal)
+        fn = judge_for(self.opt.goal, self.goal)
         if fn is None:
             return {"verdict": "unverified", "reasons": [f"no judge for {self.opt.goal}"]}
         return fn(self.turns, self.goal, forced_stop=self.forced_stop)
@@ -1027,6 +1055,16 @@ class PlaySession:
     def _exited(self) -> bool:
         v = self._judge()
         return v.get("checks", {}).get("exit_turn") is not None
+
+    def _goal_reached(self) -> str | None:
+        """The play loop's end on the goal: "complete" once the judge names a completion turn (go_fish and
+        every `success`-block goal), "exited" once it names an exit turn (weye_exit), else None."""
+        checks = self._judge().get("checks") or {}
+        if checks.get("complete_turn") is not None:
+            return "complete"
+        if checks.get("exit_turn") is not None:
+            return "exited"
+        return None
 
     def _play(self) -> str:
         """The model loop. Returns the end reason."""
@@ -1111,11 +1149,9 @@ class PlaySession:
                 rec["checkpoint"] = {k: node.get(k) for k in ("node_id", "trigger", "error")}
             self._status()
             self._event(rec)
-            if self.opt.goal == "go_fish":
-                if (self._judge().get("checks") or {}).get("complete_turn") is not None:
-                    return "complete"
-            elif self._exited():
-                return "exited"
+            reached = self._goal_reached()
+            if reached is not None:
+                return reached
 
     @staticmethod
     def _nearby_refs(mobs: dict[str, Any]) -> set[str] | None:
@@ -1272,7 +1308,8 @@ class PlaySession:
             if not accepted:
                 raise SessionEnd("preroll_failed", f"{attempts} attempts")
             end_reason = self._play()
-            if end_reason in ("exited", "done") and self.opt.goal == "weye_exit":
+            # Outside samples for a goal judged by an exit (weye_exit: private exit_cell).
+            if end_reason in ("exited", "done") and (self.goal.get("private") or {}).get("exit_cell"):
                 self._confirm_outside()
             stop_reason = end_reason
         except SessionEnd as exc:
@@ -1298,6 +1335,9 @@ class PlaySession:
                 # A branch from a node is not a continuous playthrough: the judge's gates before the node
                 # were met by the session that saved it (see the lineage).
                 self.verdict["checks"]["from_node"] = self.node["node_id"]
+                nb = (self.node.get("build") or {}).get("id")
+                if nb is not None and nb != self.build.get("id"):
+                    self.verdict["checks"]["node_build"] = nb  # a cross-build start (--cross-build)
             if stop_reason in ("symbols_refused", "host_busy", "shim_missing"):
                 self.verdict = {"verdict": "refused", "reasons": [stop_reason, detail]}
             # Only this session's game: other agents' sweeps and play sessions run alongside.
