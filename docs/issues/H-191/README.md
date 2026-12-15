@@ -70,7 +70,17 @@ Spec: [section 16](../../AI_PLAY_POC_SPEC.md). Run with `--senses 3 --goal go_fi
 
 Hand-driven exploration (`X3_explore1..13`, external driver) proved each step on build 135: Aelwin found and talked to (lines clicked through into `heard`); "How can I help?", "About those scales..." set stage 10; map key, "Current quests tab", "Go Fish" made it the active quest; `go_to marker` routed from Weye to the lake; `attack` killed a Rumare Slaughterfish Spawn in 8 swings; `go_to` the corpse, `activate`, "Take All" gave the first scale (stage 15). `X3_explore13` reached 12 scales (stage 90) and died on the way back.
 
-RESULTS_PLACEHOLDER
+**Results** (details in [spec 16.3–16.4](../../AI_PLAY_POC_SPEC.md)):
+
+| Goal | Driver | Passed | Notes |
+|---|---|---|---|
+| Go Fish | bot, final walker (X3_v3full1/2, X4_bot1) | 3/3 | 105–106 turns, about 160 s |
+| Go Fish | Sonnet 5.5, final walker (S5_full_r1, S6_full_r1..r4) | **4/5** | 123–201 turns, $1.46–$2.42 per pass. S6_full_r3 failed: it had no live fish to find once the only marker was spent ([H-196](../H-196/README.md)) |
+| Go Fish, return trip from node `X3_bot9_t02555` | bot (X3_node2), Sonnet (S4_ret_r1) | 2/2 | 9 and 12 turns |
+| A Venerable Vintage (SQ08) | bot (V1_bot1) | 1/1 | 7 turns, 26 s; inside the inn on the interior pathgrid |
+| A Venerable Vintage (SQ08) | Sonnet 5.5 (V1_sonnet_r1..r3, V2_sonnet_r1..r3) | **6/6** | 8–10 turns, about $0.10 each. V2 has the routed outdoor `go_to {ref}`: no `stuck` walks |
+
+![Nerussa pays for the wine, V1_bot1](v1_bot1_nerussa.png)
 
 ### Findings and fixes, session 2 part 2
 

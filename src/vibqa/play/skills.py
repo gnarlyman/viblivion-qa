@@ -22,6 +22,9 @@ WALK_MAX_BEARING = 45.0  # turn in place first when the ref is further off than 
 STUCK_STEPS = 3  # steps without STUCK_MIN_PROGRESS of approach count as blocked
 STUCK_MIN_PROGRESS = 10.0
 EYE_HEIGHT = 110.0  # camera above the reference position (feet), first person, approximate
+REPLAN_REF_MOVED = 150.0  # xy units: indoors, plan the route again when the ref has moved this far
+REPLAN_REF_MOVED_OUT = 400.0  # outdoors (a bigger graph; refs there are farther)
+OUTDOOR_ROUTE_MIN = 500.0  # xy units: outdoors, go_to {ref} walks the pathgrid only beyond this
 # Unstuck ladder (AI_PLAY_DESIGN.md): strafe, other strafe, back off then jump forward.
 UNSTUCK = (
     [("left", 24, True)],
@@ -36,6 +39,30 @@ def _entered_other_space(obs: dict[str, Any], start_cell: Any, start_interior: b
     if obs.get("cell_id") == start_cell:
         return False
     return bool(P.is_interior(obs)) or bool(start_interior)
+
+
+def nav_for(session: Any, obs: dict[str, Any]) -> Any:
+    """The pathgrid to route on where `obs` stands: the worldspace graph outdoors, the current cell's own
+    graph indoors (None when the cell has none). Never the worldspace graph indoors: interior coordinates
+    would match Tamriel nodes that are nowhere near. A graph without `for_cell` (a test double) is used as
+    it is."""
+    grid = getattr(session, "nav", None)
+    if grid is None or not P.is_interior(obs):
+        return grid
+    pick = getattr(grid, "for_cell", None)
+    if pick is None:
+        return grid
+    return pick(P.parse_hex_id(obs.get("cell_id")))
+
+
+def _route(
+    grid: Any, start: list[float], goal: list[float], avoid: list[list[float]], **kw: Any
+) -> list[list[float]]:
+    """Waypoints from `grid.route` without the goal itself."""
+    try:
+        return grid.route(start, goal, avoid=avoid, **kw)[:-1]
+    except TypeError:  # a route() without off_factor
+        return grid.route(start, goal, avoid=avoid)[:-1]
 
 
 def _find(obs: dict[str, Any], ref: str) -> dict[str, Any] | None:
@@ -192,10 +219,33 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
     start_cell = session.cur.get("cell_id")
     start_interior = P.is_interior(session.cur)
     obs = session.cur
+    # Walk the pathgrid instead of a straight line into what stands between: indoors the cell's own graph
+    # round the furniture (a bar, tables); outdoors Tamriel's round fences and walls, for a ref on land
+    # farther than OUTDOOR_ROUTE_MIN (V1_sonnet_r1/r2: a straight walk from a Weye house to the inn door
+    # ended `stuck`). Near refs and swimming stay straight walks (a fish, a corpse in the lake).
+    grid = nav_for(session, obs)
+    # A load door's own position is inside its wall: route to where the game sets a player down in front of
+    # it (H-194), then the last stretch aims at the door itself.
+    approach = None if start_interior else door_approach(session, ref)
+    replan_moved = REPLAN_REF_MOVED if start_interior else REPLAN_REF_MOVED_OUT
+    wps: list[list[float]] = []
+    avoid: list[list[float]] = []
+    planned_for: list[float] | None = None
+    seg_from: list[float] | None = None
+    replans = 0
+
+    def plan(o: dict[str, Any], goal: list[float]) -> None:
+        nonlocal wps, planned_for, seg_from, replans
+        planned_for = list(goal)
+        seg_from = list(o["pos"])
+        replans += 1
+        wps = _route(grid, o["pos"], goal, avoid, off_factor=OFF_GRID_LAND)
 
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
         ent = _find(extra.pop("_obs", None) or obs, ref)
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
+        if grid is not None:
+            out["replans"] = replans
         if ent is not None:
             out["dist"] = round(ent["dist"])
         out.update(extra)
@@ -231,16 +281,43 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
         if ent is None:
             return done("lost")
         yaw = P.yaw_deg_of(obs) or 0.0
-        b = P.bearing_deg(obs["pos"], yaw, ent["pos"])
         d = ent["dist"]
         if d <= ARRIVE_DIST:
             return _aim(session, ref, obs, steps, frames, done)
-        hist.append(d)
+        aim, prog = ent["pos"], d
+        routed = grid is not None and obs.get("pos") and (
+            start_interior or (d > OUTDOOR_ROUTE_MIN and not swimming(obs))
+        )
+        if routed:
+            goal = approach if approach is not None else ent["pos"]
+            if planned_for is None or _dist_xy(planned_for, goal) > replan_moved:
+                plan(obs, goal)
+            # Drop waypoints reached or passed (closer to the next one than this one is).
+            while wps and (
+                _dist_xy(obs["pos"], wps[0]) <= WAYPOINT_ARRIVE
+                or (len(wps) > 1 and _dist_xy(obs["pos"], wps[1]) < _dist_xy(wps[0], wps[1]))
+            ):
+                seg_from = wps.pop(0)
+            if wps:
+                aim = edge_aim(obs["pos"], seg_from, wps[0]) if seg_from is not None else wps[0]
+                # Progress is the way left along the route: it may lead away from the ref round the bar.
+                legs = [obs["pos"], *wps, ent["pos"]]
+                prog = sum(_dist_xy(a, c) for a, c in zip(legs, legs[1:], strict=False))
+        b = P.bearing_deg(obs["pos"], yaw, aim)
+        hist.append(prog)
         if (
             len(hist) > STUCK_STEPS
-            and hist[-STUCK_STEPS - 1] - d < STUCK_MIN_PROGRESS
+            and hist[-STUCK_STEPS - 1] - prog < STUCK_MIN_PROGRESS
             and abs(b) <= WALK_MAX_BEARING
         ):
+            if routed:
+                # The next plan goes round where this one got stuck: the waypoint ahead, or on the leg off
+                # the graph, the node it left from.
+                if wps:
+                    avoid.append(list(wps[0]))
+                elif seg_from is not None:
+                    avoid.append(list(seg_from))
+                planned_for = None
             if rung >= len(UNSTUCK):
                 gate = gate_to_open(session, obs, gate_tries) if open_gates else None
                 if gate is not None and gate != ref:
@@ -448,7 +525,7 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
     first = V3.markers_raw(obs)
     want = first[marker]["target"] if 0 <= marker < len(first) else None
     side0 = 1.0
-    grid = getattr(session, "nav", None)
+    grid = nav_for(session, obs)  # the cell's own graph indoors, the worldspace's outdoors
     wps: list[list[float]] = []
     avoid: list[list[float]] = []  # waypoints the walk got stuck short of: the next plan goes round them
     planned_for: list[float] | None = None
@@ -475,10 +552,7 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
             return
         land = bool(grid.near(goal[0], goal[1], LAND_GOAL_NODE)) if hasattr(grid, "near") else False
         kw = {"off_factor": OFF_GRID_LAND} if land else {}
-        try:
-            wps = grid.route(o["pos"], goal, avoid=avoid, **kw)[:-1]
-        except TypeError:  # a route() without off_factor
-            wps = grid.route(o["pos"], goal, avoid=avoid)[:-1]
+        wps = _route(grid, o["pos"], goal, avoid, **kw)
 
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung, "replans": replans}

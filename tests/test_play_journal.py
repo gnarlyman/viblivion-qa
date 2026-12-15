@@ -162,7 +162,7 @@ _FORBIDDEN = re.compile(
 # The places a rename or delete is right: the mailbox act file (the shim must see it whole), files created
 # under fresh names (tmp -> a name nothing holds yet), the sandbox, and caches outside any session.
 _ALLOWED = {
-    "store.py": ["os.replace(tmp, dst)"],
+    "store.py": ["os.replace(tmp, dst)", "os.unlink(self.path)"],  # + the admission lock, outside sessions
     "session.py": ["store.replace_retry(tmp, act)", "sdl.replace(", "shutil.rmtree(dst)"],
     "viewer.py": ["os.rename(tmp, out)"],
     "drivers.py": ["os.rename(tmp, p)"],

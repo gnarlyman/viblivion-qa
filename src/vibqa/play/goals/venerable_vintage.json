@@ -1,0 +1,42 @@
+{
+  "id": "venerable_vintage",
+  "goal_text": "Nerussa, the publican of the Wawnet Inn here in Weye, collects rare wines. You are carrying six bottles of Shadowbanish Wine. You are standing in a house in Weye. Find Nerussa, talk to her about wine, and collect what she offers for the six bottles.",
+  "seed_save": "weye_wine.ess",
+  "private": {
+    "start_cell": "000313B2",
+    "inn_cell": "00031349",
+    "inn_door_ext": "00031386",
+    "inn_door_int": "00031383",
+    "quest": "00185FED",
+    "accept_stage": 20,
+    "complete_stage": 100,
+    "speaker": "000BB9CB",
+    "speaker_ref": "000BB9CC",
+    "item": "00185DCD",
+    "item_needed": 6,
+    "reward": "0000000F",
+    "reward_delta": 1000,
+    "watch": "q00185FED:10:20:30:100,i00185DCD,i0000000F"
+  },
+  "success_note": "SQ08 (Oblivion.esm): topic Wine (DIAL 0018D923) line 0018D92D sets stage 20; line 0018D924 (stage >= 20 and 6 Shadowbanish Wine) removes the 6 bottles, adds 1000 Gold001 and sets stage 100. In the seed (s_play_seed_venerable_vintage, vib_run_8537) the six bottles already set stage 30 (vanilla: bottles found before meeting her count), so stage 20 may never be set and is not a gate; stage 30 satisfies the hand-in line's stage >= 20.",
+  "success": {
+    "gates": [
+      {
+        "id": "complete",
+        "quests": {"00185FED": [100]},
+        "items": {"00185DCD": {"max": 0}, "0000000F": {"delta_min": 1000}}
+      }
+    ]
+  },
+  "inventory_items": {
+    "00185DCD": "Shadowbanish Wine",
+    "0000000F": "Gold"
+  },
+  "names_note": "Reviewed map from ref or base form ID to the in-game display name. Other names come from the Oblivion.esm index (NPC_ 000BB9CB FULL Nerussa; DOOR 000253B0 FarmHouseDoor01 FULL Door; ALCH 00185DCD FULL Shadowbanish Wine; MISC 0000000F FULL Gold; CELL 00031349 FULL Wawnet Inn).",
+  "names": {
+    "00031412": "Door to Weye"
+  },
+  "names_evidence": {
+    "00031412": "HUD label under the crosshair in E:/ViblivionQA/ai_sessions/T11_none_b/frames/t0001.png (build 135)"
+  }
+}

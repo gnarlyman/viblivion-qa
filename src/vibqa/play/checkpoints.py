@@ -22,6 +22,7 @@ import shutil
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from struct import error as struct_error
 from typing import Any
 
 from vibqa.play import journal
@@ -42,6 +43,16 @@ def _sha256(p: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _parses(p: Path) -> bool:
+    from vibqa.compare.ess_diff import parse_ess
+
+    try:
+        parse_ess(p)
+    except (OSError, ValueError, IndexError, struct_error):
+        return False
+    return True
 
 
 def _read_json(p: Path) -> Any:
@@ -119,19 +130,28 @@ def commit(
     turn = session.turn_index
     session.execute({"type": "press", "key": "quicksave"}, actor="harness", phase="checkpoint")
     deadline = time.monotonic() + SAVE_WAIT_S
-    last_size = -1
+    last: tuple[int, int] | None = None
+    torn = False
     while True:
+        # A new file whose size and mtime held for one wait, and that parses whole: a save the game paused
+        # in the middle of writing is stable for a moment but has no complete form-ID table. (Stat by path
+        # is current for a file another process holds open on NTFS; a directory listing is not.)
         st = qs.stat() if qs.is_file() else None
-        if st is not None and st.st_mtime_ns > before and st.st_size > 0 and st.st_size == last_size:
-            break
-        last_size = st.st_size if st is not None else -1
+        sig = (st.st_size, st.st_mtime_ns) if st is not None else None
+        if st is not None and st.st_mtime_ns > before and st.st_size > 0 and sig == last:
+            if _parses(qs):
+                break
+            torn = True
+        last = sig
         if time.monotonic() > deadline:
-            return {"error": "quicksave not written", "turn": turn}
+            return {"error": "quicksave incomplete" if torn else "quicksave not written", "turn": turn}
         session.execute({"type": "wait", "ms": SAVE_WAIT_MS}, actor="harness", phase="checkpoint")
     nid = node_id(session.id, turn)
     d = nodes_root(root) / nid
     d.mkdir(parents=True, exist_ok=False)
     shutil.copy2(qs, d / "save.ess")
+    if _sha256(qs) != _sha256(d / "save.ess"):  # rewritten while copied: keep the node out of the tree
+        return {"error": "quicksave changed while copied", "turn": turn}
     obs = session.cur
     node = {
         "node_id": nid,
@@ -156,11 +176,15 @@ def commit(
     return node
 
 
-def load(sessions_root: Path, nid: str) -> dict[str, Any]:
+def load(sessions_root: Path, nid: str, *, verify: bool = False) -> dict[str, Any]:
+    """The node, with `dir` and `save`. `verify` checks the save against the hash recorded when it was
+    taken (a session starting from it; lineage walks skip the hash)."""
     d = nodes_root(sessions_root) / nid
     node = _read_json(d / "node.json")
     if not isinstance(node, dict) or not (d / "save.ess").is_file():
         raise ValueError(f"no save-tree node {nid!r} under {nodes_root(sessions_root)}")
+    if verify and node.get("save_sha256") and _sha256(d / "save.ess") != node["save_sha256"]:
+        raise ValueError(f"save-tree node {nid!r}: save.ess does not match its recorded sha256")
     return {**node, "dir": str(d), "save": str(d / "save.ess")}
 
 

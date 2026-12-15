@@ -35,7 +35,16 @@ def add_play_parser(sub: Any) -> None:
     st.add_argument(
         "--mock-plan",
         default="scan_then_activate",
-        choices=("noop", "fixed_list", "scan_then_activate", "stale", "bad_replies", "goto_door", "go_fish"),
+        choices=(
+            "noop",
+            "fixed_list",
+            "scan_then_activate",
+            "stale",
+            "bad_replies",
+            "goto_door",
+            "go_fish",
+            "venerable_vintage",
+        ),
     )
     st.add_argument("--mock-file", default=None, help="JSON list of replies for --mock-plan fixed_list")
     st.add_argument(
@@ -73,6 +82,11 @@ def add_play_parser(sub: Any) -> None:
         "--from-node",
         default="",
         help="Start from a save-tree node (`vibqa play nodes`) instead of the goal's seed save",
+    )
+    st.add_argument(
+        "--cross-build",
+        action="store_true",
+        help="Allow --from-node with a node saved on another build (recorded in the verdict)",
     )
     st.add_argument(
         "--no-checkpoints",
@@ -191,6 +205,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         label=args.label,
         senses=args.senses,
         from_node=args.from_node,
+        cross_build=bool(args.cross_build),
         checkpoints=not args.no_checkpoints,
     )
     sid = args.session_id or new_session_id()

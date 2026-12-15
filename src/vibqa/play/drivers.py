@@ -91,6 +91,7 @@ class MockDriver:
             "bad_replies",
             "goto_door",
             "go_fish",
+            "venerable_vintage",
         ):
             raise ValueError(f"unknown mock plan {plan!r}")
         if plan == "fixed_list" and fixed_list is None:
@@ -108,6 +109,7 @@ class MockDriver:
         self._first_obs: dict[str, Any] | None = None
         self._scanned = 0.0
         self._fish = _GoFishBot()
+        self._wine = _WineBot()
 
     def decide(self, request: DecisionRequest) -> Decision:
         t0 = time.monotonic()
@@ -160,6 +162,8 @@ class MockDriver:
             return d
         if self.plan == "go_fish":
             return self._fish.reply(obs)
+        if self.plan == "venerable_vintage":
+            return self._wine.reply(obs)
         if self.plan == "goto_door":
             # Senses v2 bot (spec 14.6 control 2): go_to the nearest DOOR in nearby, activate it once it
             # is the target, then done once outside. No model.
@@ -347,6 +351,98 @@ class _GoFishBot:
                 return pick(self.QUEST, "make it the active quest")
             if "Current quests tab" in labels:
                 return pick("Current quests tab", "list my quests")
+        elif labels and kind in ("message", "generic"):
+            return self._act({"type": "menu_select", "option": 0}, "dismiss the message")
+        return self._act({"type": "press", "key": "tab"}, "close the menu")
+
+
+class _WineBot:
+    """Senses v3 control for the venerable_vintage goal (SQ08 "A Venerable Vintage"): out of the Weye house,
+    into the Wawnet Inn, talk to Nerussa, ask about Wine (she takes the quest, stage 20), ask about Wine again
+    (with six bottles she buys them: stage 100, 1000 gold), say goodbye. Rules over the model-facing
+    observation alone (names a player reads: nearby names, the load door's `Door to <place>`, topic labels,
+    the inventory counts); no private goal data. Interior routing in the inn is go_to's (skills.py)."""
+
+    GIVER = "Nerussa"
+    INN = "Wawnet Inn"
+    TOPIC = "Wine"
+    WINE = "Shadowbanish Wine"
+    GOLD = "Gold"
+    REWARD_GOLD = 1000
+    MAX_TOPIC_ASKS = 3  # Wine twice is the quest; one spare in case a line is cut short
+    MAX_GO_TO = 8  # go_to calls on one ref before the bot gives up on it
+
+    def __init__(self) -> None:
+        self.gold0: int | None = None
+        self.asks = 0
+        self.entered_inn = False
+        self.goes: dict[str, int] = {}
+
+    @staticmethod
+    def _act(action: dict[str, Any], why: str) -> dict[str, Any]:
+        return {"action": action, "why": why}
+
+    def paid(self, obs: dict[str, Any]) -> bool:
+        inv = obs.get("inventory") or {}
+        gold = inv.get(self.GOLD)
+        return (
+            self.gold0 is not None
+            and isinstance(gold, int)
+            and gold - self.gold0 >= self.REWARD_GOLD
+            and not inv.get(self.WINE)
+        )
+
+    def _go(self, ref: str, why: str) -> dict[str, Any]:
+        self.goes[ref] = self.goes.get(ref, 0) + 1
+        if self.goes[ref] > self.MAX_GO_TO:
+            return self._act({"type": "give_up", "reason": f"could not reach {ref}"}, "bot")
+        return self._act({"type": "go_to", "ref": ref}, why)
+
+    def reply(self, obs: dict[str, Any]) -> dict[str, Any]:
+        inv = obs.get("inventory") or {}
+        if self.gold0 is None and isinstance(inv.get(self.GOLD), int):
+            self.gold0 = int(inv[self.GOLD])
+        menu = obs.get("menu")
+        if menu:
+            return self._menu(obs, menu)
+        if self.paid(obs):
+            return self._act({"type": "done", "claim": "Nerussa paid for the six bottles"}, "gold received")
+        near = obs.get("nearby") or []
+        tgt = (obs.get("target") or {}).get("ref")
+        giver = next((n for n in near if n.get("name") == self.GIVER), None)
+        if giver is not None:
+            if tgt == giver["ref"]:
+                return self._act({"type": "activate"}, "talk to her")
+            return self._go(giver["ref"], "walk to her")
+        doors = [n for n in near if n.get("type") == "DOOR"]
+        inn_door = next((n for n in doors if self.INN in str(n.get("name") or "")), None)
+        if inn_door is not None and not (obs.get("interior") and self.entered_inn):
+            if tgt == inn_door["ref"]:
+                self.entered_inn = True
+                return self._act({"type": "activate"}, "go into the inn")
+            return self._go(inn_door["ref"], "walk to the inn door")
+        if obs.get("interior") and self.entered_inn:
+            return self._act({"type": "give_up", "reason": "Nerussa is not in sight in the inn"}, "bot")
+        if obs.get("interior") and doors:
+            door = doors[0]
+            if tgt == door["ref"]:
+                return self._act({"type": "activate"}, "go outside")
+            return self._go(door["ref"], "walk to the door")
+        return self._act({"type": "give_up", "reason": "no way to the inn"}, "bot")
+
+    def _menu(self, obs: dict[str, Any], menu: dict[str, Any]) -> dict[str, Any]:
+        labels = [o.get("label") for o in menu.get("options") or []]
+
+        def pick(label: str, why: str) -> dict[str, Any]:
+            return self._act({"type": "menu_select", "option": labels.index(label)}, why)
+
+        kind = menu.get("kind")
+        if kind == "dialogue":
+            if not self.paid(obs) and self.TOPIC in labels and self.asks < self.MAX_TOPIC_ASKS:
+                self.asks += 1
+                return pick(self.TOPIC, "ask her about wine" if self.asks == 1 else "offer her the bottles")
+            if "Goodbye" in labels:
+                return pick("Goodbye", "nothing more to say")
         elif labels and kind in ("message", "generic"):
             return self._act({"type": "menu_select", "option": 0}, "dismiss the message")
         return self._act({"type": "press", "key": "tab"}, "close the menu")

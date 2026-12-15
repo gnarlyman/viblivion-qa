@@ -1,0 +1,331 @@
+"""Interior pathgrids for `go_to` (vibqa.play.navgrid interiors, skills.nav_for / go_to routing).
+
+Each claim has a control: the same scene without the interior graph (or without the floor filter) shows
+the failure the change removes.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import struct
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from vibqa.play import navgrid, skills
+from vibqa.play import protocol as P
+
+INN = 0x00031349
+CELL_HEX = "0x00031349"
+NPC = "000BB9CC"
+
+# ---- a synthetic master file ----
+
+
+def _sub(typ: bytes, data: bytes) -> bytes:
+    return typ + struct.pack("<H", len(data)) + data
+
+
+def _rec(typ: bytes, fid: int, data: bytes) -> bytes:
+    return struct.pack("<4sIII4x", typ, len(data), 0, fid) + data
+
+
+def _grup(label: bytes | int, gtype: int, body: bytes) -> bytes:
+    lab = label if isinstance(label, bytes) else struct.pack("<I", label)
+    return struct.pack("<4sI4sI4x", b"GRUP", 20 + len(body), lab, gtype) + body
+
+
+def _pgrd(fid: int, pts: list[tuple[float, float, float]], adj: list[list[int]]) -> bytes:
+    pgrp = b"".join(struct.pack("<fffB3x", *p, len(a)) for p, a in zip(pts, adj, strict=True))
+    pgrr = b"".join(struct.pack("<h", j) for a in adj for j in a)
+    return _rec(
+        b"PGRD", fid, _sub(b"DATA", struct.pack("<H", len(pts))) + _sub(b"PGRP", pgrp) + _sub(b"PGRR", pgrr)
+    )
+
+
+def _interior(cell: int, pts: list[tuple[float, float, float]], adj: list[list[int]]) -> bytes:
+    kids = _grup(cell, 6, _grup(cell, 9, _pgrd(cell + 1, pts, adj)))
+    return _rec(b"CELL", cell, b"") + kids
+
+
+def _esm(tmp: Path) -> Path:
+    ext_cell = 0x0000ABCD
+    ext = _grup(
+        b"WRLD",
+        0,
+        _rec(b"WRLD", navgrid.TAMRIEL, b"")
+        + _grup(
+            navgrid.TAMRIEL,
+            1,
+            _grup(
+                0,
+                4,
+                _grup(
+                    0,
+                    5,
+                    _rec(b"CELL", ext_cell, b"")
+                    + _grup(
+                        ext_cell,
+                        6,
+                        _grup(ext_cell, 9, _pgrd(0xABCE, [(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)], [[1], [0]])),
+                    ),
+                ),
+            ),
+        ),
+    )
+    inn = _interior(INN, [(10.0, 10.0, 900.0), (10.0, 300.0, 900.0), (200.0, 300.0, 900.0)], [[1], [2], []])
+    other = _interior(0x00099999, [(10.0, 10.0, 0.0), (40.0, 10.0, 0.0)], [[1], [0]])
+    cells = _grup(b"CELL", 0, _grup(0, 2, _grup(0, 3, inn + other)))
+    p = tmp / "Synthetic.esm"
+    p.write_bytes(_rec(b"TES4", 0, b"") + ext + cells)
+    return p
+
+
+def test_build_parses_interior_pathgrids_per_cell(tmp_path: Path) -> None:
+    g = navgrid.build(_esm(tmp_path))
+    # The worldspace graph holds only the exterior PGRD.
+    assert g.pts == [(0.0, 0.0, 0.0), (500.0, 0.0, 0.0)]
+    inn = g.for_cell(INN)
+    assert inn is not None and len(inn.pts) == 3 and inn.z_tol == navgrid.START_Z_TOL
+    assert [sorted(a) for a in inn.adj] == [[1], [0, 2], [1]]  # PGRR made two-way, local indexes
+    other = g.for_cell(0x00099999)
+    assert other is not None and len(other.pts) == 2
+    assert g.for_cell(0x00012345) is None and g.for_cell(None) is None
+    # Control: the exterior graph does not know the interior nodes (an interior in Tamriel's graph would
+    # put node (10, 10) of two different houses into one graph).
+    assert not any(p[2] == 900.0 for p in g.pts)
+
+
+def test_cache_round_trip_keeps_interiors(tmp_path: Path) -> None:
+    esm = _esm(tmp_path)
+    first = navgrid.load(esm, tmp_path / "cache")
+    files = list((tmp_path / "cache").glob("navgrid_*.json"))
+    assert len(files) == 1 and files[0].name.endswith(f"_v{navgrid.NAV_VERSION}.json")
+    assert navgrid.NAV_VERSION >= 2
+    again = navgrid.load(esm, tmp_path / "cache")  # from the cache
+    inn = again.for_cell(INN)
+    assert inn is not None and inn.pts == first.for_cell(INN).pts and inn.adj == first.for_cell(INN).adj
+    assert inn.z_tol == navgrid.START_Z_TOL and again.z_tol is None
+
+
+# ---- floors ----
+
+
+def _two_floor_grid(z_tol: float | None) -> navgrid.NavGrid:
+    """A main floor (z 914) from the door round to the goal; upstairs (z 1100) a gallery whose node 4 is
+    straight above the goal, reached by a stair from node 0."""
+    pts = [
+        (0.0, 0.0, 914.0),  # 0 by the door
+        (0.0, 600.0, 914.0),  # 1
+        (400.0, 600.0, 914.0),  # 2 next to the goal
+        (0.0, 100.0, 1100.0),  # 3 top of the stair
+        (380.0, 420.0, 1100.0),  # 4 gallery, above the goal
+    ]
+    adj = [[1, 3], [0, 2], [1], [0, 4], [3]]
+    return navgrid.NavGrid(pts=pts, adj=adj, z_tol=z_tol)
+
+
+def test_interior_route_stays_on_the_goals_floor() -> None:
+    start, goal = [0.0, -20.0, 914.0], [400.0, 420.0, 915.0]
+    route = _two_floor_grid(navgrid.START_Z_TOL).route(start, goal, off_factor=6.0)
+    assert [p[2] for p in route[:-1]] == [914.0, 914.0, 914.0]
+    assert route[-2] == [400.0, 600.0, 914.0]
+    # Control: without the floor filter the walk climbs the stair and leaves the gallery for the goal 185
+    # units below it.
+    naive = _two_floor_grid(None).route(start, goal, off_factor=6.0)
+    assert [380.0, 420.0, 1100.0] in naive
+
+
+def test_interior_route_never_straight_to_another_floor() -> None:
+    # Upstairs, the goal 20 units away in xy but on the floor below: the way is the stair, not a step off
+    # the gallery.
+    g = _two_floor_grid(navgrid.START_Z_TOL)
+    start, goal = [385.0, 430.0, 1100.0], [400.0, 420.0, 915.0]
+    route = g.route(start, goal, off_factor=6.0)
+    assert [0.0, 100.0, 1100.0] in route and [0.0, 0.0, 914.0] in route
+    # Control: an exterior-style graph (no floors) goes straight.
+    assert _two_floor_grid(None).route(start, goal, off_factor=6.0) == [goal]
+
+
+# ---- go_to round a bar ----
+
+BAR = (-60.0, 60.0, 190.0, 230.0)  # x0, x1, y0, y1: a counter between the door and the innkeeper
+
+
+def _blocked(a: list[float], b: list[float]) -> bool:
+    x0, x1, y0, y1 = BAR
+    for k in range(11):
+        t = k / 10.0
+        x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+        if x0 - 10 <= x <= x1 + 10 and y0 - 10 <= y <= y1 + 10:
+            return True
+    return False
+
+
+class _Room:
+    """A player who turns by the mouse counts of a turn file and walks 30 units a step while forward is
+    held, unless the step would enter the bar. The crosshair finds the innkeeper once aimed at."""
+
+    def __init__(self, nav: Any, *, interior: bool = True) -> None:
+        self.cur: dict[str, Any] = {
+            "pos": [0.0, 0.0, 914.0],
+            "rot": [0.0, 0.0, 0.0],
+            "cell_id": CELL_HEX,
+            "cflags": 1 if interior else 0,
+            "mode": 1,
+            "nearby": [{"ref": "0x" + NPC, "ft": 35, "pos": [0.0, 420.0, 915.0]}],
+            "markers": [],
+        }
+        self.seq = 1
+        self.nav = nav
+        self.sent: list[str] = []
+        self.path: list[list[float]] = [list(self.cur["pos"])]
+
+    def step(self, tf: P.TurnFile, kind: str) -> dict[str, Any]:
+        self.sent.append(kind)
+        self.seq += 1
+        obs = {**self.cur, "frames_run": tf.frames}
+        dx = sum(int(ln.split()[2]) for ln in tf.lines if ln.split()[1] == "mouse_move")
+        yaw = float(obs["rot"][1]) + dx / P.COUNTS_PER_RAD
+        obs["rot"] = [0.0, yaw, 0.0]
+        fwd = f"key_down 0x{P.KEY_DIK['forward']:02X}"
+        if kind == "walk" and any(fwd in ln for ln in tf.lines):
+            p = obs["pos"]
+            q = [p[0] + 30.0 * math.sin(yaw), p[1] + 30.0 * math.cos(yaw), p[2]]
+            if not _blocked(p, q):
+                obs["pos"] = q
+                self.path.append(q)
+        if kind in ("aim", "sweep"):
+            obs["target"] = {"ref": "0x" + NPC}
+        self.cur = obs
+        return obs
+
+
+def _bar_grid() -> navgrid.NavGrid:
+    pts = [(0.0, 40.0, 914.0), (-170.0, 100.0, 914.0), (-170.0, 330.0, 914.0), (-70.0, 390.0, 914.0)]
+    inner = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]], z_tol=navgrid.START_Z_TOL)
+    # The worldspace graph: a line of nodes that a wrong (exterior) route would follow.
+    ext = navgrid.NavGrid(pts=[(150.0, 0.0, 0.0), (150.0, 420.0, 0.0)], adj=[[1], [0]])
+    ext.interiors[INN] = inner
+    return ext
+
+
+def test_go_to_walks_round_the_bar_on_the_interior_graph() -> None:
+    room = _Room(_bar_grid())
+    out = skills.go_to(room, NPC)
+    assert out["outcome"] == "arrived", out
+    assert out["unstuck"] == 0 and out["replans"] >= 1
+    assert min(p[0] for p in room.path) < -100  # went round the west end of the bar
+    # Control: the same room without a pathgrid walks straight into the bar and ends stuck.
+    blind = _Room(None)
+    res = skills.go_to(blind, NPC)
+    assert res["outcome"] == "stuck" and max(p[1] for p in blind.path) < BAR[2]
+
+
+def test_go_to_outdoors_near_or_swimming_stays_a_straight_walk() -> None:
+    # A ref within OUTDOOR_ROUTE_MIN (the innkeeper at 420), or any ref while swimming: no routing.
+    calls: list[Any] = []
+
+    class Nav:
+        def route(self, *a: Any, **k: Any) -> list[list[float]]:
+            calls.append(a)
+            return [list(a[1])]
+
+    skills.go_to(_Room(Nav(), interior=False), NPC)
+    far = _Room(Nav(), interior=False)
+    far.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 35, "pos": [0.0, 900.0, 915.0]}]
+    far.cur["body"] = {"swimming": 1}
+    skills.go_to(far, NPC)
+    assert calls == []
+
+
+def test_go_to_outdoors_far_ref_routes_round_a_wall() -> None:
+    """V1_sonnet_r1/r2: go_to the inn door from a Weye house walked straight and ended `stuck`. A ref on
+    land beyond OUTDOOR_ROUTE_MIN now follows the worldspace graph round the wall."""
+    pts = [(0.0, 40.0, 0.0), (-170.0, 100.0, 0.0), (-170.0, 330.0, 0.0), (-70.0, 400.0, 0.0)]
+    ext = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]])
+    room = _Room(ext, interior=False)
+    room.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 35, "pos": [0.0, 900.0, 0.0]}]
+    out = skills.go_to(room, NPC)
+    assert out["outcome"] == "arrived" and out["unstuck"] == 0, out
+    assert min(p[0] for p in room.path) < -100
+    # Control: the same yard without a graph walks into the wall and ends stuck.
+    blind = _Room(None, interior=False)
+    blind.cur["nearby"] = room.cur["nearby"] = [{"ref": "0x" + NPC, "ft": 35, "pos": [0.0, 900.0, 0.0]}]
+    assert skills.go_to(blind, NPC)["outcome"] == "stuck"
+
+
+def test_nav_for_never_hands_the_worldspace_graph_indoors() -> None:
+    g = _bar_grid()
+    room = _Room(g)
+    assert skills.nav_for(room, room.cur) is g.interiors[INN]
+    assert skills.nav_for(room, {**room.cur, "cflags": 0}) is g
+    other = {**room.cur, "cell_id": "0x00012345"}
+    assert skills.nav_for(room, other) is None  # an interior without a pathgrid: straight walking
+    # Control: the session's graph as it is (what go_to_marker used before) is Tamriel's, indoors too, and
+    # routes onto its nodes at (150, y).
+    assert any(p[0] == 150.0 for p in g.route([0.0, 0.0, 914.0], [0.0, 420.0, 915.0], off_factor=6.0))
+
+
+def test_go_to_marker_indoors_routes_on_the_cells_graph_only() -> None:
+    ext_calls: list[Any] = []
+    int_calls: list[Any] = []
+
+    g = _bar_grid()
+    inner = g.interiors[INN]
+
+    def ext_route(*a: Any, **k: Any) -> list[list[float]]:
+        ext_calls.append(a)
+        return [list(a[1])]
+
+    def int_route(*a: Any, **k: Any) -> list[list[float]]:
+        int_calls.append(a)
+        return navgrid.NavGrid.route(inner, *a, **k)
+
+    class Ext:
+        route = staticmethod(ext_route)
+        near = staticmethod(g.near)
+
+        def for_cell(self, cell: int | None) -> Any:
+            return In() if cell == INN else None
+
+    class In:
+        route = staticmethod(int_route)
+        near = staticmethod(inner.near)
+
+    room = _Room(Ext())
+    room.cur["markers"] = [{"target": "0x" + NPC, "door": "0x00000000", "pos": [0.0, 420.0, 915.0]}]
+    skills.go_to_marker(room, 0)
+    assert int_calls and not ext_calls
+
+
+# ---- the real inn ----
+
+
+def _real_esm() -> Path | None:
+    env = os.environ.get("VIBQA_OBLIVION_ESM")
+    cands = [Path(env)] if env else []
+    cands.append(Path(r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion\Data\Oblivion.esm"))
+    return next((p for p in cands if p.is_file()), None)
+
+
+def test_real_wawnet_inn_route_goes_round_on_its_floors() -> None:
+    esm = _real_esm()
+    if esm is None:
+        pytest.skip("Oblivion.esm not present")
+    inn = navgrid.build(esm).for_cell(INN)
+    assert inn is not None and len(inn.pts) >= 40
+    start = [-434.0, 2300.0, 978.0]  # just inside the entry door 00031383 (-434, 2242, 1052)
+    nerussa = [-215.7, 2708.7, 915.0]  # ref 000BB9CC
+    route = inn.route(start, nerussa, off_factor=skills.OFF_GRID_LAND)
+    nodes = route[:-1]
+    assert len(nodes) > 3, route
+    assert all(900.0 <= p[2] <= 990.0 for p in nodes), route  # entry and main floor only
+    length = sum(math.dist(a[:2], b[:2]) for a, b in zip([start, *nodes], route, strict=True))
+    assert length > 1.5 * math.dist(start[:2], nerussa[:2])
+    # Control: without the floor filter the route climbs to the gallery above her and steps off it.
+    inn.z_tol = None
+    naive = inn.route(start, nerussa, off_factor=skills.OFF_GRID_LAND)
+    assert any(p[2] > 1050.0 for p in naive[:-1])

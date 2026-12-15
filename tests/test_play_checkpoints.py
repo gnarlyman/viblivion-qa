@@ -17,6 +17,7 @@ from vibqa.play.drivers import MockDriver
 
 REPO = Path(__file__).resolve().parents[1]
 Q = "q00185FEE"
+SAVE = (REPO / "sandbox_config" / "Saves" / "weye.ess").read_bytes()  # a real save: commit parses it
 
 
 def _obs(done: list[int], **kw: Any) -> dict[str, Any]:
@@ -39,7 +40,7 @@ class StubSession:
     """The surface checkpoints.commit and PlaySession._maybe_checkpoint use. F5 writes the quicksave, as
     the game does, after `lag` further turns."""
 
-    def __init__(self, tmp: Path, lag: int = 1, writes: bool = True) -> None:
+    def __init__(self, tmp: Path, lag: int = 1, writes: bool = True, torn_for: int = 0) -> None:
         self.id = "SESS"
         self.sandbox = tmp / "sb"
         (self.sandbox / "Saves").mkdir(parents=True)
@@ -51,6 +52,7 @@ class StubSession:
         self._lag = -1
         self.lag = lag
         self.writes = writes
+        self.torn_for = torn_for  # turns the save sits half written (the game paused mid-write)
 
     def execute(self, action: dict[str, Any], *, actor: str, phase: str) -> dict[str, Any]:
         assert actor == "harness" and phase == "checkpoint"
@@ -58,8 +60,11 @@ class StubSession:
         self.turn_index += 1
         if action == {"type": "press", "key": "quicksave"}:
             self._lag = self.lag
-        if self._lag == 0 and self.writes:
-            (self.sandbox / "Saves" / "quicksave.ess").write_bytes(b"TES4SAVEGAME" + b"\0" * 64)
+        qs = self.sandbox / "Saves" / "quicksave.ess"
+        if self.writes and self._lag == 0:
+            qs.write_bytes(SAVE[: len(SAVE) // 2] if self.torn_for else SAVE)
+        elif self.writes and self.torn_for and self._lag == -self.torn_for:
+            qs.write_bytes(SAVE)
         self._lag -= 1
         return {}
 
@@ -95,7 +100,7 @@ def test_commit_waits_for_a_fresh_quicksave_and_writes_a_node(tmp_path: Path) ->
     assert node["node_id"] == "SESS_t00007" and node["parent"] == "seed:weye_fish.ess"
     assert s.acts[0] == {"type": "press", "key": "quicksave"} and all(a["type"] == "wait" for a in s.acts[1:])
     d = C.nodes_root(root) / node["node_id"]
-    assert (d / "save.ess").read_bytes().startswith(b"TES4SAVEGAME")
+    assert (d / "save.ess").read_bytes() == SAVE
     on_disk = json.loads((d / "node.json").read_text(encoding="utf-8"))
     assert on_disk["watch"][Q]["done"] == [10, 15, 20, 90] and on_disk["pov"] == "first"
     assert on_disk["save_sha256"] == node["save_sha256"]
@@ -115,6 +120,21 @@ def test_commit_gives_up_without_ending_the_session(tmp_path: Path, monkeypatch:
     node = C.commit(s, tmp_path / "ai", trigger={}, parent=None)
     assert node["error"] == "quicksave not written"
     assert not C.nodes_root(tmp_path / "ai").exists()
+
+
+def test_commit_waits_out_a_half_written_save(tmp_path: Path) -> None:
+    # The half-written file holds its size and mtime for 3 waits; only the whole save becomes the node.
+    # Before the parse check, the stable half file was taken.
+    s = StubSession(tmp_path, lag=1, torn_for=4)
+    node = C.commit(s, tmp_path / "ai", trigger={}, parent=None)
+    assert "error" not in node, node
+    assert (C.nodes_root(tmp_path / "ai") / node["node_id"] / "save.ess").read_bytes() == SAVE
+
+
+def test_commit_reports_a_save_that_never_completes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(C, "SAVE_WAIT_S", 0.3)
+    s = StubSession(tmp_path, lag=1, torn_for=10_000)
+    assert C.commit(s, tmp_path / "ai", trigger={}, parent=None)["error"] == "quicksave incomplete"
 
 
 def _cfg(tmp_path: Path) -> AppConfig:
@@ -184,6 +204,37 @@ def test_session_from_a_node_uses_its_save(tmp_path: Path) -> None:
         _sess(cfg, from_node="X_t00042", start_seed=3)
     with pytest.raises(ValueError, match="no save-tree node"):
         _sess(cfg, from_node="missing")
+
+
+def _node(root: Path, nid: str, build_id: int, save: bytes = b"save") -> Path:
+    import hashlib
+
+    d = C.nodes_root(root) / nid
+    d.mkdir(parents=True)
+    (d / "save.ess").write_bytes(save)
+    sha = hashlib.sha256(save).hexdigest()
+    meta = {"node_id": nid, "parent": None, "build": {"id": build_id}, "save_sha256": sha}
+    (d / "node.json").write_text(json.dumps(meta), encoding="utf-8")
+    return d
+
+
+def test_node_from_another_build_needs_cross_build(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    root = S.sessions_root(cfg)
+    _node(root, "OLD_t00001", build_id=134)
+    with pytest.raises(ValueError, match="saved on build 134"):
+        _sess(cfg, from_node="OLD_t00001")  # this session is build 135
+    assert _sess(cfg, from_node="OLD_t00001", cross_build=True).node["build"]["id"] == 134
+    _node(root, "SAME_t00001", build_id=135)
+    assert _sess(cfg, from_node="SAME_t00001").node is not None
+
+
+def test_node_whose_save_changed_is_refused(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path)
+    d = _node(S.sessions_root(cfg), "X_t00001", build_id=135)
+    (d / "save.ess").write_bytes(b"something else")
+    with pytest.raises(ValueError, match="does not match its recorded sha256"):
+        _sess(cfg, from_node="X_t00001")
 
 
 def test_first_obs_check_accepts_an_exterior_save(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

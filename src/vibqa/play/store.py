@@ -24,7 +24,12 @@ from vibqa.procinfo import probe_process
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 FRAME_RE = re.compile(r"^t\d{4,6}\.png$")
-ACTIVE_STATES = {"waiting_slot", "starting", "booting", "playing", "paused", "stopping"}
+ACTIVE_STATES = {"waiting_slot", "starting", "admitted", "booting", "playing", "paused", "stopping"}
+# Active but not yet holding a game slot: a session that waits must not count against the others that wait,
+# or two sessions after the last free slot each see the other and both wait out `slot_wait_s`.
+UNADMITTED_STATES = {"starting", "waiting_slot"}
+ADMISSION_LOCK = "_admission.lock"
+ADMISSION_LOCK_STALE_S = 30.0
 
 REPLACE_TRIES = 40  # ~2 s in all
 
@@ -273,13 +278,83 @@ def slots_in_use(sessions_root: Path, db_path: Path, *, exclude: str | None = No
     procs = viblivion_processes()
     sweeps = sweep_reserved(db_path)
     plays = active_sessions(sessions_root, exclude=exclude)
-    reserved = sweeps + len(plays)
+    admitted = [p["session_id"] for p in plays if p["state"] not in UNADMITTED_STATES]
+    reserved = sweeps + len(admitted)
     return {
         "in_use": max(len(procs), reserved),
         "processes": len(procs),
         "sweep_reserved": sweeps,
-        "play_sessions": [p["session_id"] for p in plays],
+        "play_sessions": admitted,
+        "waiting_sessions": [p["session_id"] for p in plays if p["state"] in UNADMITTED_STATES],
     }
+
+
+class AdmissionLock:
+    """Host-wide mutex around "check the slots, then mark this session admitted", so two sessions never
+    both take the last slot. An `O_EXCL` file under the sessions root holding the owner's pid; a lock whose
+    owner is dead or that is older than ADMISSION_LOCK_STALE_S (a crashed holder) is broken. Held for
+    milliseconds: one slot count and one status line."""
+
+    def __init__(self, sessions_root: Path, *, timeout_s: float = 60.0, poll_s: float = 0.05) -> None:
+        self.path = sessions_root / ADMISSION_LOCK
+        self.timeout_s = timeout_s
+        self.poll_s = poll_s
+        self._fd: int | None = None
+
+    def _stale(self) -> bool:
+        import time
+
+        try:
+            st = self.path.stat()
+            raw = self.path.read_text(encoding="utf-8").split()
+        except OSError:
+            return False  # gone (released) or held exclusively: retry
+        if time.time() - st.st_mtime > ADMISSION_LOCK_STALE_S:
+            return True
+        try:
+            pid = int(raw[0])
+        except (IndexError, ValueError):
+            return False  # being written
+        return probe_process(pid)[0] != "alive"
+
+    def __enter__(self) -> AdmissionLock:
+        import time
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + self.timeout_s
+        while True:
+            try:
+                self._fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(self._fd, f"{os.getpid()} {time.time():.3f}\n".encode())
+                return self
+            except (FileExistsError, PermissionError) as exc:
+                # PermissionError: Windows refuses the create while a delete of the old file is pending.
+                if isinstance(exc, FileExistsError) and self._stale():
+                    self._remove()
+                    continue
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"admission lock {self.path} held") from None
+                time.sleep(self.poll_s)
+
+    def _remove(self) -> None:
+        """Delete the lock file. On Windows the delete fails while a waiter has the file open to read its
+        owner; retry, or the file outlives its holder and every waiter stalls until it is stale."""
+        import time
+
+        for _ in range(200):
+            try:
+                os.unlink(self.path)
+                return
+            except FileNotFoundError:
+                return
+            except PermissionError:
+                time.sleep(0.01)
+
+    def __exit__(self, *exc: object) -> None:
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+            self._remove()
 
 
 # ---- live feed for the WebUI ----

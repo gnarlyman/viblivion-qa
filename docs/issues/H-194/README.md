@@ -1,7 +1,7 @@
 # H-194: AI play walks timed out and got stuck on the way to doors (Go Fish return trip)
 
 - **Domain:** Harness / QA Runner (AI play skills: `src/vibqa/play/skills.py`, `navgrid.py`, `esm_names.py`, `drivers.py`)
-- **Status:** FIXED (uncommitted). Live checks: X3_walk1/2, X3_run1, X3_v3full1/2 (scripted bot), S5_full_r1 (Sonnet).
+- **Status:** FIXED (merged in PR #13 `3dcde72`; follow-up below uncommitted). Live checks: X3_walk1/2, X3_run1, X3_v3full1/2 (scripted bot), S5_full_r1 (Sonnet).
 - **Design review:** Fable, 2026-12-14 (diagnosis and ranked design; items 1–4 and 9 built, plus the Run key).
 
 ## Symptom
@@ -53,10 +53,19 @@ Unit tests (`tests/test_play_v3.py`):
 
 Final reward frame of the first passing run: [x3_bot8_reward.png](x3_bot8_reward.png).
 
+## Follow-up (15 December 2026, uncommitted)
+
+- **Interior pathgrids, now built.** `navgrid` keeps one graph per interior cell, with floors apart (`NAV_VERSION` 2). `go_to {ref}` indoors walks it, and `go_to {marker}` indoors no longer uses Tamriel's graph by mistake. Tests are in `tests/test_play_navgrid_interior.py`.
+- **`go_to {ref}` outdoors was still a straight walk.** It routed only for markers. In 2 of 3 Sonnet runs of the second goal, A Venerable Vintage (`V1_sonnet_r1`, `r2`), the walk from a Weye house to the inn door ended `stuck` (25 steps, 3 unstuck) before a retry arrived.
+  - Fix: for a ref on land beyond 500 units, `go_to {ref}` now walks the pathgrid to the door's exit point.
+  - Result: `V2_sonnet_r1..r3` arrived first time (14 steps, 0 unstuck).
+  - Go Fish is unchanged: the `X4_bot1` bot passed in 106 turns.
+  - Test: `test_go_to_outdoors_far_ref_routes_round_a_wall`. Control: without routing, the walk ends `stuck`.
+- **Go Fish pass rate on the final walker.** Sonnet passed 4 of 5 runs (`S5_full_r1` and `S6_full_r1`, `r2`, `r4`). The fifth, `S6_full_r3`, was a search failure, not a pathing one (H-196).
+
 ## Not built (Fable's remaining items)
 
 - Gates as pathgrid edge attributes.
 - Persisted per-cell blocks and crossings (`navmem`).
-- Interior pathgrids.
 - Slope costs.
 - Varying the step size.
