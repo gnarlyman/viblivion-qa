@@ -1,0 +1,17 @@
+[
+ {
+  "action": {
+   "type": "look",
+   "yaw_deg": -60,
+   "stop_on_target": false
+  },
+  "why": "T3 look -60"
+ },
+ {
+  "action": {
+   "type": "wait",
+   "ms": 500
+  },
+  "why": "T3 no-op"
+ }
+]

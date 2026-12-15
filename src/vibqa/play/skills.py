@@ -1,0 +1,886 @@
+"""Authored motor skills (spec section 14.3): the model chooses, the harness walks.
+
+`go_to {ref}` runs as a series of short harness turns through the same turn gate and synthetic input
+path as every other action (mouse counts and movement keys only; no position or camera writes). Each
+step re-reads the shim observation, re-aims at the ref's current position and holds forward. The skill
+knows nothing about goals: it only follows a ref the model picked from `nearby`.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from typing import Any
+
+from vibqa.play import protocol as P
+
+STEP_FRAMES = 10
+MAX_FRAMES = 8 * P.SHIM_FPS  # 8 s of game time
+ARRIVE_DIST = 110.0  # xy units: close enough to stop walking and aim
+PICK_DIST = 150.0  # the game's activate pick length
+WALK_MAX_BEARING = 45.0  # turn in place first when the ref is further off than this
+STUCK_STEPS = 3  # steps without STUCK_MIN_PROGRESS of approach count as blocked
+STUCK_MIN_PROGRESS = 10.0
+EYE_HEIGHT = 110.0  # camera above the reference position (feet), first person, approximate
+# Unstuck ladder (AI_PLAY_DESIGN.md): strafe, other strafe, back off then jump forward.
+UNSTUCK = (
+    [("left", 24, True)],
+    [("right", 48, True)],
+    [("back", 24, False), ("jump", 30, True)],
+)
+
+
+def _entered_other_space(obs: dict[str, Any], start_cell: Any, start_interior: bool | None) -> bool:
+    """A door was taken: the cell changed and the old or the new one is an interior. Walking over an
+    exterior cell border (one worldspace, one grid) is not a change of place."""
+    if obs.get("cell_id") == start_cell:
+        return False
+    return bool(P.is_interior(obs)) or bool(start_interior)
+
+
+def _find(obs: dict[str, Any], ref: str) -> dict[str, Any] | None:
+    for r in P.nearby_raw(obs):
+        if r["ref"] == ref:
+            return r
+    return None
+
+
+def _target_ref(obs: dict[str, Any]) -> str | None:
+    tgt = obs.get("target")
+    if not isinstance(tgt, dict) or int(obs.get("mode", 0)) != 1:
+        return None
+    return P.fmt_id(P.parse_hex_id(tgt.get("ref")))
+
+
+def _mouse_lines(dx: int, dy: int, start: int = 0) -> tuple[list[str], int]:
+    n = max(1, math.ceil(max(abs(dx), abs(dy)) / P.MAX_COUNTS_PER_FRAME))
+    lines = []
+    if dx or dy:
+        for i, (sx, sy) in enumerate(zip(P._spread(dx, n), P._spread(dy, n), strict=True)):
+            if sx or sy:
+                lines.append(f"{start + i} mouse_move {sx} {sy}")
+    return lines, n
+
+
+# Walks hold the Run key (the seed saves' character walks otherwise: X3_run1 reached the door in 612 frames,
+# walking took 1,700). VIBQA_PLAY_HOLD_RUN=0 walks.
+HOLD_RUN = os.environ.get("VIBQA_PLAY_HOLD_RUN", "1").strip() != "0"
+
+
+def walk_step(seq: int, bearing: float, dpitch: float = 0.0) -> P.TurnFile:
+    """Re-aim by `bearing` degrees (and `dpitch`, used when swimming) over the first frames; hold forward
+    unless the ref is far off-axis."""
+    dx, dy = P.look_counts(bearing, dpitch)
+    lines, n = _mouse_lines(dx, dy)
+    frames = max(STEP_FRAMES, n + 1)
+    if abs(bearing) <= WALK_MAX_BEARING:
+        fwd = P.KEY_DIK["forward"]
+        lines += [f"0 key_down 0x{fwd:02X}", f"{frames - 1} key_up 0x{fwd:02X}"]
+        if HOLD_RUN:  # the Run key held with forward (it would invert Always Run, which the saves leave off)
+            run = P.KEY_DIK["run"]
+            lines += [f"0 key_down 0x{run:02X}", f"{frames - 1} key_up 0x{run:02X}"]
+    return P.TurnFile(seq=seq, frames=frames, stop_on_target=False, lines=lines)
+
+
+def unstuck_step(seq: int, rung: int) -> P.TurnFile:
+    lines: list[str] = []
+    t = 0
+    for key, frames, with_fwd in UNSTUCK[rung]:
+        dik = P.KEY_DIK[key]
+        if key == "jump":
+            lines += [f"{t} key_down 0x{dik:02X}", f"{t + 3} key_up 0x{dik:02X}"]
+        else:
+            lines += [f"{t} key_down 0x{dik:02X}", f"{t + frames - 1} key_up 0x{dik:02X}"]
+        if with_fwd:
+            fwd = P.KEY_DIK["forward"]
+            lines += [f"{t} key_down 0x{fwd:02X}", f"{t + frames - 1} key_up 0x{fwd:02X}"]
+        t += frames
+    return P.TurnFile(
+        seq=seq, frames=t, stop_on_target=False, lines=sorted(lines, key=lambda s: int(s.split()[0]))
+    )
+
+
+def aim_pitch_deg(obs: dict[str, Any], ent: dict[str, Any], dist: float) -> float:
+    """Pitch change that levels the view on the ref's lower half (positive looks down)."""
+    cur = P.pitch_deg_of(obs) or 0.0
+    eye = float(obs["pos"][2]) + EYE_HEIGHT  # swimming too: the reference sits at the feet, head above water
+    # A person's middle; a creature (a fish, a corpse) lies low around its origin.
+    aim_z = float(ent["pos"][2]) + (60.0 if ent.get("type") == "NPC_" else 15.0)
+    want = math.degrees(math.atan2(eye - aim_z, max(dist, 1.0)))
+    return max(-60.0, min(60.0, want - cur))
+
+
+# Aim points around the ref, as (yaw, pitch) offsets in degrees from the line of sight to it.
+AIM_OFFSETS = ((0.0, 0.0), (-10.0, 0.0), (10.0, 0.0), (0.0, 12.0), (0.0, -12.0), (-20.0, 0.0), (20.0, 0.0))
+AIM_MAX_STEPS = 12
+CONFIRM_FRAMES = 6  # still frames after the crosshair finds the ref, to see that it stays on it
+CONFIRM_MAX = 4
+SWEEP_YAWS = (0.0, -15.0, 15.0)  # headings (off the line to the ref) of the fallback sweep
+SWEEP_PITCHES = (-60.0, 0.0, 60.0, 80.0)  # absolute pitches: start looking up, then down in stages
+
+
+def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, done: Any) -> dict[str, Any]:
+    """Face the ref and level the view on it, then try the points of AIM_OFFSETS. Every look is computed
+    from the current pose, so a look that a passing target stopped early is simply resumed."""
+    i = 0
+    n = 0
+    while i < len(AIM_OFFSETS) and n < AIM_MAX_STEPS:
+        ent = _find(obs, ref)
+        if ent is None:
+            return done("lost")
+        yaw = P.yaw_deg_of(obs) or 0.0
+        b = P.bearing_deg(obs["pos"], yaw, ent["pos"])
+        oy, op = AIM_OFFSETS[i]
+        dyaw = P.wrap180(b + oy)
+        dpitch = aim_pitch_deg(obs, ent, ent["dist"]) + op
+        dpitch = max(-60.0, min(60.0, dpitch))
+        if abs(dyaw) < 0.3 and abs(dpitch) < 0.3:
+            i += 1
+            continue
+        tf = P.compile_action(
+            {"type": "look", "yaw_deg": dyaw, "pitch_deg": dpitch, "stop_on_target": True}, session.seq
+        )
+        obs = session.step(tf, "aim")
+        n += 1
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+        if _target_ref(obs) == ref:
+            break
+        if not str(obs.get("stop_reason", "")).startswith("target_changed"):
+            i += 1  # reached this aim point without the ref: next point
+    # A corpse's reference position can sit well off where its body came to rest (a fish floats): sweep the
+    # view from high to low on a few headings; a look stops as soon as the crosshair crosses the ref.
+    for oy in SWEEP_YAWS:
+        if _target_ref(obs) == ref:
+            break
+        ent = _find(obs, ref)
+        if ent is None:
+            return done("lost")
+        yaw = P.yaw_deg_of(obs) or 0.0
+        dyaw = P.wrap180(P.bearing_deg(obs["pos"], yaw, ent["pos"]) + oy)
+        for k, target_pitch in enumerate(SWEEP_PITCHES):
+            dpitch = target_pitch - (P.pitch_deg_of(obs) or 0.0)
+            tf = P.compile_action(
+                {
+                    "type": "look",
+                    "yaw_deg": dyaw if k == 0 else 0.0,
+                    "pitch_deg": max(-70.0, min(70.0, dpitch)),
+                    "stop_on_target": k > 0,
+                },
+                session.seq,
+            )
+            obs = session.step(tf, "sweep")
+            steps += 1
+            frames += int(obs.get("frames_run", 0))
+            if _target_ref(obs) == ref:
+                break
+    # `done` reads the step and frame counts from the enclosing go_to through these extras.
+    outcome = "arrived" if _target_ref(obs) == ref else "arrived_no_target"
+    return done(outcome, steps=steps, frames=frames, _obs=obs)
+
+
+def go_to(session: Any, ref: str, *, open_gates: bool = True) -> dict[str, Any]:
+    """Walk to `ref` until it is the activate target. Returns {"outcome", "steps", "frames", ...}.
+
+    `session.step(turnfile, kind)` runs one harness turn and returns the new shim observation.
+    Outcomes: arrived, arrived_no_target, stuck, lost, timeout, cell_changed, menu_opened, invalid_sample.
+    """
+    frames = 0
+    steps = 0
+    rung = 0
+    hist: list[float] = []
+    start_cell = session.cur.get("cell_id")
+    start_interior = P.is_interior(session.cur)
+    obs = session.cur
+
+    def done(outcome: str, **extra: Any) -> dict[str, Any]:
+        ent = _find(extra.pop("_obs", None) or obs, ref)
+        out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
+        if ent is not None:
+            out["dist"] = round(ent["dist"])
+        out.update(extra)
+        return out
+
+    confirms = 0
+    gate_tries: dict[str, int] = {}
+    while True:
+        if _target_ref(obs) == ref:
+            # A floating corpse drifts: hold still a moment and see that the crosshair is still on it.
+            if confirms >= CONFIRM_MAX:
+                return done("arrived")
+            obs = session.step(
+                P.TurnFile(seq=session.seq, frames=CONFIRM_FRAMES, stop_on_target=False), "confirm"
+            )
+            steps += 1
+            frames += int(obs.get("frames_run", 0))
+            confirms += 1
+            if _target_ref(obs) == ref:
+                return done("arrived")
+            ent = _find(obs, ref)
+            if ent is not None and ent["dist"] <= ARRIVE_DIST:
+                return _aim(session, ref, obs, steps, frames, done)
+            continue
+        sr = str(obs.get("stop_reason", ""))
+        if steps and _entered_other_space(obs, start_cell, start_interior):
+            return done("cell_changed")
+        if steps and sr.startswith(("menu_opened", "invalid_sample")):
+            return done(sr.split("+")[0])
+        if frames >= MAX_FRAMES:
+            return done("timeout")
+        ent = _find(obs, ref)
+        if ent is None:
+            return done("lost")
+        yaw = P.yaw_deg_of(obs) or 0.0
+        b = P.bearing_deg(obs["pos"], yaw, ent["pos"])
+        d = ent["dist"]
+        if d <= ARRIVE_DIST:
+            return _aim(session, ref, obs, steps, frames, done)
+        hist.append(d)
+        if (
+            len(hist) > STUCK_STEPS
+            and hist[-STUCK_STEPS - 1] - d < STUCK_MIN_PROGRESS
+            and abs(b) <= WALK_MAX_BEARING
+        ):
+            if rung >= len(UNSTUCK):
+                gate = gate_to_open(session, obs, gate_tries) if open_gates else None
+                if gate is not None and gate != ref:
+                    gate_tries[gate] = gate_tries.get(gate, 0) + 1
+                    gres = open_door(session, gate)
+                    obs = session.cur
+                    steps += gres["steps"]
+                    frames += gres["frames"]
+                    hist.clear()
+                    rung = 0
+                    if gres["outcome"] in ("menu_opened", "cell_changed"):
+                        return done(gres["outcome"])
+                    continue
+                return done("stuck")
+            tf = unstuck_step(session.seq, rung)
+            rung += 1
+            hist.clear()
+            obs = session.step(tf, f"unstuck{rung}")
+        else:
+            obs = session.step(walk_step(session.seq, b, swim_pitch(obs, ent["pos"], d)), "walk")
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+
+
+# ---- senses v3 skills (spec section 16) ----
+
+SWIM_EYE = 20.0  # camera above the reference position while swimming, approximate
+MARKER_ARRIVE = 300.0  # xy units: a marker stands on a creature that moves; close enough to see it in nearby
+MARKER_MAX_FRAMES = 120 * P.SHIM_FPS  # hard cap; a walk that keeps gaining ground is not cut short
+NO_GAIN_FRAMES = 20 * P.SHIM_FPS  # ...but `timeout` after this long without getting NO_GAIN_UNITS closer (the
+# detour ladder alone runs ~750 frames: it ends `stuck` first)
+NO_GAIN_UNITS = 50.0
+WAYPOINT_ARRIVE = 120.0
+ARRIVED_IDLE_FRAMES = 3 * P.SHIM_FPS  # go_to a marker already reached: wait this long instead
+REPLAN_MARKER_MOVED = 800.0
+# xy units: a marker behind a door is walked to by the route (gates included) until this close, then the
+# door is aimed at. Further out a straight walk to it hits walls and fences (X3_bot7 at 571 units).
+DOOR_MARKER_REACH = 220.0
+HOSTILE_NEAR = 450.0
+LOW_BREATH_PCT = 30
+HP_DROP_FRAC = 0.25
+ATTACK_MAX_FRAMES = 10 * P.SHIM_FPS
+ATTACK_REACH = 140.0  # 3D distance at which a swing can land (fists or a short blade, approximate)
+ATTACK_CLOSE = 70.0  # keep moving in until this close
+FUTILE_SWINGS = 4  # swings in a row that neither hurt the target nor moved the player: something is between
+ATTACK_MAX_PITCH = 85.0  # a fish below or above: look nearly straight down or up
+SURFACE_MAX_FRAMES = 8 * P.SHIM_FPS
+LMB = 0  # turn-file button index of the left mouse button (shim ScriptBtnToSdlBtn: 0 left, 1 right)
+
+
+def _body(obs: dict[str, Any]) -> dict[str, Any]:
+    b = obs.get("body")
+    return b if isinstance(b, dict) else {}
+
+
+def swimming(obs: dict[str, Any]) -> bool:
+    b = _body(obs)
+    return b.get("swimming") == 1 or b.get("in_water") == 1
+
+
+def swim_pitch(obs: dict[str, Any], pos: list[float], dist: float, aim_dz: float = 0.0) -> float:
+    """When swimming, the pitch change that points the view at `pos` (+ aim_dz): swimming follows the view.
+    On land the pitch is left alone. Positive looks down."""
+    if not swimming(obs):
+        return 0.0
+    cur = P.pitch_deg_of(obs) or 0.0
+    eye = float(obs["pos"][2]) + SWIM_EYE
+    want = math.degrees(math.atan2(eye - (float(pos[2]) + aim_dz), max(dist, 1.0)))
+    want = max(-60.0, min(60.0, want))
+    return max(-30.0, min(30.0, want - cur))
+
+
+def _breath_pct(obs: dict[str, Any]) -> float | None:
+    b = _body(obs)
+    if b.get("underwater") != 1 or not isinstance(b.get("breath"), (int, float)) or b["breath"] < 0:
+        return None
+    bmax = float(b.get("breath_max") or 20.0)
+    return 100.0 * float(b["breath"]) / bmax
+
+
+def _hostiles(obs: dict[str, Any], radius: float) -> set[str]:
+    return {
+        r["ref"]
+        for r in P.nearby_raw(obs)
+        if r.get("hostile") == 1 and not r.get("dead") and r["dist"] <= radius
+    }
+
+
+GATE_REACH = 350.0  # xy units: a swing door or gate this close to where the walk is blocked may be the block
+# Activations per gate per walk: the shim cannot see open or shut, so a second one undoes a wrong toggle.
+GATE_TRIES = 2
+
+
+APPROACH_REACH = 120.0  # xy units from a load door's approach point: turn and walk the last bit to the door
+
+
+def door_approach(session: Any, ref: str | None) -> list[float] | None:
+    """Where the game sets the player down coming out through `ref`'s paired door (esm_names): walkable,
+    just in front of `ref` on the side the player uses it from. None when unknown."""
+    idx = getattr(session, "names_index", None)
+    if not ref or idx is None:
+        return None
+    p = (getattr(idx, "door_approach", None) or {}).get(ref)
+    return list(p[:3]) if p else None
+
+
+def is_load_door(session: Any, ref: str) -> bool:
+    """A door that changes place when activated (XTEL). Unknown (no master file index) counts as one, so the
+    skills never open a door they cannot classify."""
+    idx = getattr(session, "names_index", None)
+    if idx is None or not hasattr(idx, "load_doors"):
+        return True
+    return ref in idx.load_doors
+
+
+def gate_to_open(session: Any, obs: dict[str, Any], tries: dict[str, int]) -> str | None:
+    """The nearest swing door or gate within GATE_REACH not yet tried GATE_TRIES times, or None."""
+    for r in P.nearby_raw(obs):
+        if r["dist"] > GATE_REACH:
+            break
+        ref = r["ref"]
+        if r.get("type") == "DOOR" and tries.get(ref, 0) < GATE_TRIES and not is_load_door(session, ref):
+            return ref
+    return None
+
+
+def open_door(session: Any, ref: str) -> dict[str, Any]:
+    """Walk to a swing door or gate, put the crosshair on it and activate it (the activate turn runs long
+    enough for it to swing). Outcomes: `opened`, or go_to's outcome when the gate could not be reached or
+    aimed at. Never used on load doors."""
+    res = go_to(session, ref, open_gates=False)
+    if res["outcome"] != "arrived":
+        return res
+    obs = session.step(P.compile_action({"type": "activate"}, session.seq), "open_gate")
+    res["steps"] += 1
+    res["frames"] += int(obs.get("frames_run", 0))
+    res["outcome"] = "opened"
+    return res
+
+
+# Route following (Fable review of X3_bot8/9, 2026-12-14): of 1,077 return-trip steps only 395 walked
+# freely; 273 slid along fences at 4-12 units a step, unseen by a test of 20 units over 5 steps.
+REPLAN_OFF_GRID_STEPS = 18  # with no waypoints left, look for the graph again this often (3 s of steps)
+LAND_GOAL_NODE = 300.0  # a goal this close to a graph node is on land among paths: price legs off it high
+OFF_GRID_LAND = 6.0
+EDGE_LOOKAHEAD = 150.0  # aim this far along the current route edge, not at its far node
+SLOW_FRAC = 0.4  # progress below this share of the recent free speed is a block (sliding along a fence)
+SLOW_STEPS = 3
+FREE_SPEED0 = 25.0  # units per 10-frame step before any free walking was seen
+
+
+def edge_aim(pos: list[float], a: list[float], b: list[float], ahead: float = EDGE_LOOKAHEAD) -> list[float]:
+    """A point `ahead` units further along segment a->b than `pos`'s projection on it (clipped to b): the
+    walker keeps to the edge instead of cutting the corner from wherever it stands into a fence."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L2 = dx * dx + dy * dy
+    if L2 < 1e-6:
+        return list(b)
+    t = ((pos[0] - a[0]) * dx + (pos[1] - a[1]) * dy) / L2
+    t = min(1.0, max(0.0, t) + ahead / math.sqrt(L2))
+    return [a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t]
+
+
+# Detours when blocked on the way to a marker: (degrees off the line to the marker, frames of walking).
+# Sides alternate, starting with the side the marker lies on (a bug-style way round a wall or a house).
+DETOURS = ((70.0, 60), (70.0, 90), (100.0, 120), (100.0, 150), (140.0, 150), (140.0, 180))
+
+
+def _walk_heading(session: Any, heading_deg: float, frames: int) -> tuple[dict[str, Any], int, int]:
+    """Walk on a fixed absolute heading for about `frames` frames, re-aiming every step."""
+    obs = session.cur
+    start_cell = obs.get("cell_id")
+    start_interior = P.is_interior(obs)
+    done_f = steps = 0
+    while done_f < frames:
+        yaw = P.yaw_deg_of(obs) or 0.0
+        b = P.wrap180(heading_deg - yaw)
+        obs = session.step(walk_step(session.seq, b), "detour")
+        done_f += int(obs.get("frames_run", 0)) or STEP_FRAMES
+        steps += 1
+        sr = str(obs.get("stop_reason", ""))
+        if sr.startswith(("menu_opened", "invalid_sample")) or _entered_other_space(
+            obs, start_cell, start_interior
+        ):
+            break
+    return obs, done_f, steps
+
+
+def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
+    """Walk or swim toward compass marker `marker` (its position is re-read every step: the marker moves
+    with its creature). Ends `arrived` within MARKER_ARRIVE xy units, `at_door` with the crosshair on the
+    load door the marker lies behind (activate it to go through), or on `hostile_near` (a hostile that
+    was not near at the start comes within HOSTILE_NEAR), `hp_drop`, `low_breath`, `marker_gone`, `stuck`,
+    `timeout`, `cell_changed`, `menu_opened`; `already_here` (after a 3 s wait) when it starts
+    within reach."""
+    from vibqa.play import v3 as V3
+
+    obs = session.cur
+    start_cell = obs.get("cell_id")
+    start_interior = P.is_interior(obs)
+    hp0 = obs.get("hp")
+    near0 = _hostiles(obs, HOSTILE_NEAR)
+    frames = steps = rung = 0
+    hist: list[list[float]] = []
+    first = V3.markers_raw(obs)
+    want = first[marker]["target"] if 0 <= marker < len(first) else None
+    side0 = 1.0
+    grid = getattr(session, "nav", None)
+    wps: list[list[float]] = []
+    avoid: list[list[float]] = []  # waypoints the walk got stuck short of: the next plan goes round them
+    planned_for: list[float] | None = None
+    gate_tries: dict[str, int] = {}
+    gates: list[dict[str, Any]] = []  # gates opened on the way, reported with the outcome
+    seg_from: list[float] | None = None  # start of the route edge being walked
+    since_plan = 0
+    replans = 0
+    speeds: list[float] = []  # xy units per step of recent steps that faced the aim
+    free_speed = FREE_SPEED0
+    was_swimming = swimming(obs)
+    goal_prev: list[float] | None = None
+    best_d = math.inf
+    gain_at = 0
+
+    def plan(o: dict[str, Any], goal: list[float]) -> None:
+        nonlocal wps, planned_for, seg_from, since_plan, replans
+        planned_for = list(goal)
+        since_plan = 0
+        replans += 1
+        seg_from = list(o["pos"]) if o.get("pos") else None
+        if grid is None or not o.get("pos"):
+            wps = []
+            return
+        land = bool(grid.near(goal[0], goal[1], LAND_GOAL_NODE)) if hasattr(grid, "near") else False
+        kw = {"off_factor": OFF_GRID_LAND} if land else {}
+        try:
+            wps = grid.route(o["pos"], goal, avoid=avoid, **kw)[:-1]
+        except TypeError:  # a route() without off_factor
+            wps = grid.route(o["pos"], goal, avoid=avoid)[:-1]
+
+    def done(outcome: str, **extra: Any) -> dict[str, Any]:
+        out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung, "replans": replans}
+        if gates:
+            out["gates"] = gates
+        m = _marker(obs)
+        if m is not None:
+            out["dist"] = round(V3.dist_xy(obs["pos"], m["pos"]))
+        out.update(extra)
+        return out
+
+    def _marker(o: dict[str, Any]) -> dict[str, Any] | None:
+        ms = V3.markers_raw(o)
+        for m in ms:  # follow the same target when the list order changes
+            if want and m["target"] == want:
+                return m
+        return ms[marker] if 0 <= marker < len(ms) else None
+
+    while True:
+        sr = str(obs.get("stop_reason", ""))
+        if steps and _entered_other_space(obs, start_cell, start_interior):
+            return done("cell_changed")
+        if steps and sr.startswith(("menu_opened", "invalid_sample")):
+            return done(sr.split("+")[0])
+        m = _marker(obs)
+        if m is None:
+            return done("marker_gone")
+        gd = V3.dist_xy(obs["pos"], goal_prev) if goal_prev is not None else None
+        if gd is not None and gd < best_d - NO_GAIN_UNITS:
+            best_d, gain_at = gd, frames
+        if frames >= MARKER_MAX_FRAMES or frames - gain_at >= NO_GAIN_FRAMES:
+            return done("timeout")
+        if steps:
+            hp = obs.get("hp")
+            if (
+                isinstance(hp0, (int, float))
+                and isinstance(hp, (int, float))
+                and hp < hp0 * (1 - HP_DROP_FRAC)
+            ):
+                return done("hp_drop")
+            new = _hostiles(obs, HOSTILE_NEAR) - near0
+            if new:
+                return done("hostile_near", hostile=sorted(new)[0])
+            bp = _breath_pct(obs)
+            if bp is not None and bp < LOW_BREATH_PCT:
+                return done("low_breath")
+        d = V3.dist_xy(obs["pos"], m["pos"])
+        # A marker behind a load door: the walk's goal is the door's approach point (the spot outside it
+        # where the game puts a player coming out), not the door, whose position is inside the wall: aiming
+        # at it led round the back of Aelwin's house (X3_bot8/9 stuck 577 units away, same spot both runs).
+        appr = door_approach(session, m.get("door"))
+        goal = appr if appr is not None else m["pos"]
+        goal_prev = goal
+        near_door = (
+            V3.dist_xy(obs["pos"], appr) <= APPROACH_REACH if appr is not None else d <= DOOR_MARKER_REACH
+        )
+        if m.get("door") and near_door:
+            # The marker lies behind a load door (the compass then points at the door: X3_bot6 waited at
+            # Aelwin's house door for 40 turns). Walk to the door and leave the crosshair on it; the model
+            # activates it.
+            gres = go_to(session, m["door"])
+            obs = session.cur
+            steps += gres["steps"]
+            frames += gres["frames"]
+            if gres["outcome"] == "arrived":
+                return done("at_door", door=m["door"])
+            if gres["outcome"] in ("menu_opened", "cell_changed", "invalid_sample"):
+                return done(gres["outcome"])
+            return done("door_" + gres["outcome"], door=m["door"])
+        if d <= MARKER_ARRIVE and not m.get("door"):  # a door marker: keep walking until DOOR_MARKER_REACH
+            if not steps:
+                # Already here: let game time pass (quest scripts run every few seconds, and a marker moves
+                # on only when one has) rather than ending a turn with the game paused. Head above water
+                # first: idling under water drowns (X3_explore13 lost ~200 health that way).
+                if _body(obs).get("underwater") == 1:
+                    sres = surface(session)
+                    obs = session.cur
+                    steps += sres["steps"]
+                    frames += sres["frames"]
+                obs = session.step(
+                    P.TurnFile(seq=session.seq, frames=ARRIVED_IDLE_FRAMES, stop_on_target=False), "idle"
+                )
+                frames += int(obs.get("frames_run", 0))
+                return done("already_here")
+            return done("arrived")
+        swim_now = swimming(obs)
+        if (
+            planned_for is None
+            or V3.dist_xy(planned_for, goal) > REPLAN_MARKER_MOVED
+            or (was_swimming and not swim_now)  # ashore: the paths start here
+            or (not wps and since_plan >= REPLAN_OFF_GRID_STEPS)  # off the graph: is it in reach now?
+        ):
+            plan(obs, goal)
+        was_swimming = swim_now
+        since_plan += 1
+        # Drop waypoints reached or passed (closer to the next one than this one is).
+        while wps and (
+            V3.dist_xy(obs["pos"], wps[0]) <= WAYPOINT_ARRIVE
+            or (len(wps) > 1 and V3.dist_xy(obs["pos"], wps[1]) < V3.dist_xy(wps[0], wps[1]))
+        ):
+            seg_from = wps.pop(0)
+        if wps:
+            aim = edge_aim(obs["pos"], seg_from, wps[0]) if seg_from is not None else wps[0]
+        else:
+            aim = goal
+        yaw = P.yaw_deg_of(obs) or 0.0
+        b = P.bearing_deg(obs["pos"], yaw, aim)
+        # Blocked: progress far below the free walking speed over the last steps while facing the aim point
+        # (sliding along a fence counts; a route may lead away from the marker, so distance to it is no
+        # measure).
+        hist.append(obs["pos"])
+        if len(hist) >= 2 and abs(b) <= 45:
+            speeds.append(V3.dist_xy(hist[-2], hist[-1]))
+            if len(speeds) >= SLOW_STEPS and min(speeds[-SLOW_STEPS:]) >= SLOW_FRAC * free_speed:
+                free_speed = max(FREE_SPEED0 * 0.5, sorted(speeds[-8:])[len(speeds[-8:]) // 2])
+        elif abs(b) > 45:
+            speeds.clear()
+        slow = len(speeds) >= SLOW_STEPS and all(v < SLOW_FRAC * free_speed for v in speeds[-SLOW_STEPS:])
+        if slow or (
+            len(hist) > STUCK_STEPS + 2
+            and V3.dist_xy(hist[-STUCK_STEPS - 3], obs["pos"]) < 2 * STUCK_MIN_PROGRESS
+            and abs(b) <= 45
+        ):
+            speeds.clear()
+            # A shut gate or door across the way (Weye's garden gates, X3_bot3): open it before going round.
+            gate = gate_to_open(session, obs, gate_tries)
+            if gate is not None:
+                gate_tries[gate] = gate_tries.get(gate, 0) + 1
+                gres = open_door(session, gate)
+                obs = session.cur
+                steps += gres["steps"]
+                frames += gres["frames"]
+                gates.append({"ref": gate, "outcome": gres["outcome"]})
+                hist.clear()
+                if gres["outcome"] in ("menu_opened", "cell_changed"):
+                    return done(gres["outcome"])
+                plan(obs, goal)
+                continue
+            if rung >= len(DETOURS):
+                return done("stuck")
+            # Go round: first on the side the marker lies, then the other, wider each time.
+            if rung == 0:
+                side0 = 1.0 if b >= 0 else -1.0
+            ang, n = DETOURS[rung]
+            sign = side0 if rung % 2 == 0 else -side0
+            rung += 1
+            hist.clear()
+            if wps:
+                avoid.append(list(wps[0]))
+            elif seg_from is not None:  # blocked on the leg off the graph: leave it from another node
+                avoid.append(list(seg_from))
+            heading = (P.yaw_deg_of(obs) or 0.0) + b + sign * ang
+            obs, f, k = _walk_heading(session, heading, n)
+            frames += f
+            steps += k
+            plan(obs, goal)
+            continue
+        else:
+            # Swim level toward a marker far away (diving only near it); go_to/attack then use depth.
+            dp = (
+                swim_pitch(obs, [aim[0], aim[1], obs["pos"][2] - SWIM_EYE], d)
+                if d > 600 or wps
+                else (swim_pitch(obs, m["pos"], d))
+            )
+            obs = session.step(walk_step(session.seq, b, dp), "walk")
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+
+
+def surface(session: Any) -> dict[str, Any]:
+    """Look up and swim forward until the head is out of the water."""
+    obs = session.cur
+    frames = steps = 0
+    fwd = P.KEY_DIK["forward"]
+    jump = P.KEY_DIK["jump"]
+    while True:
+        if _body(obs).get("underwater") != 1:
+            return {"outcome": "surfaced" if steps else "not_underwater", "steps": steps, "frames": frames}
+        if frames >= SURFACE_MAX_FRAMES:
+            return {"outcome": "timeout", "steps": steps, "frames": frames}
+        cur = P.pitch_deg_of(obs) or 0.0
+        dx, dy = P.look_counts(0.0, max(-60.0, -60.0 - cur))
+        lines, n = _mouse_lines(dx, dy)
+        f = max(STEP_FRAMES * 2, n + 1)
+        lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
+        lines += [f"0 key_down 0x{jump:02X}", f"{f - 1} key_up 0x{jump:02X}"]
+        obs = session.step(
+            P.TurnFile(seq=session.seq, frames=f, stop_on_target=False, lines=sorted(lines, key=_frame_of)),
+            "surface",
+        )
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+
+
+def _dist_xy(a: list[float], b: list[float]) -> float:
+    return math.dist(a[:2], b[:2])
+
+
+def _frame_of(line: str) -> int:
+    return int(line.split()[0])
+
+
+def attack(session: Any, ref: str) -> dict[str, Any]:
+    """Ready the weapon (or fists), face the ref (yaw and pitch), close in and swing until it is dead.
+    Ends `killed`, `lost`, `hp_low` (health fell by half since the start), `low_breath`, `timeout`,
+    `stuck` (blocked closing in, after the detours), `menu_opened`, `cell_changed`."""
+    obs = session.cur
+    start_cell = obs.get("cell_id")
+    start_interior = P.is_interior(obs)
+    hp0 = obs.get("hp")
+    frames = steps = swings = 0
+    if _body(obs).get("weapon_out") != 1:
+        dik = P.KEY_DIK["ready"]
+        obs = session.step(
+            P.TurnFile(
+                seq=session.seq,
+                frames=45,
+                stop_on_target=False,
+                lines=[f"0 key_down 0x{dik:02X}", f"3 key_up 0x{dik:02X}"],
+            ),
+            "ready",
+        )
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+
+    def done(outcome: str) -> dict[str, Any]:
+        out: dict[str, Any] = {"outcome": outcome, "steps": steps, "frames": frames, "swings": swings}
+        ent = _find(obs, ref)
+        if ent is not None:
+            out["dist"] = round(ent["dist"])
+        return out
+
+    hist: list[list[float]] = []  # positions over the last close-in steps
+    rung = 0
+    # Swings that cannot land: in reach by distance, but a rock between (X3_walk_full1 swung 90 turns at
+    # static 00119F43 in front of a fish stranded on the shore, its health never moving).
+    swing_hist: list[tuple[list[float], Any]] = []
+    while True:
+        sr = str(obs.get("stop_reason", ""))
+        if steps and _entered_other_space(obs, start_cell, start_interior):
+            return done("cell_changed")
+        if steps and sr.startswith(("menu_opened", "invalid_sample")):
+            return done(sr.split("+")[0])
+        ent = _find(obs, ref)
+        if ent is None:
+            return done("lost")
+        if ent.get("dead"):
+            return done("killed")
+        # Blocked while closing in (a rock between the player and a fish in the shallows): go round it
+        # the way go_to {marker} does, then close in again.
+        futile = (
+            len(swing_hist) >= FUTILE_SWINGS
+            and swing_hist[-FUTILE_SWINGS][1] == ent.get("hp")
+            and _dist_xy(swing_hist[-FUTILE_SWINGS][0], obs["pos"]) < 2 * STUCK_MIN_PROGRESS
+        )
+        if futile or (
+            len(hist) > STUCK_STEPS + 2
+            and _dist_xy(hist[-STUCK_STEPS - 3], obs["pos"]) < 2 * STUCK_MIN_PROGRESS
+            and ent["dist"] > ATTACK_REACH
+        ):
+            swing_hist.clear()
+            if rung >= len(DETOURS):
+                return done("stuck")
+            yaw0 = P.yaw_deg_of(obs) or 0.0
+            b0 = P.bearing_deg(obs["pos"], yaw0, ent["pos"])
+            ang, n_f = DETOURS[rung]
+            sign = 1.0 if rung % 2 == 0 else -1.0
+            rung += 1
+            hist.clear()
+            obs, f_, k_ = _walk_heading(session, yaw0 + b0 + sign * ang, n_f)
+            frames += f_
+            steps += k_
+            continue
+        hp = obs.get("hp")
+        if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and hp < hp0 * 0.5:
+            return done("hp_low")
+        bp = _breath_pct(obs)
+        if bp is not None and bp < LOW_BREATH_PCT - 10:
+            return done("low_breath")
+        if frames >= ATTACK_MAX_FRAMES:
+            return done("timeout")
+        yaw = P.yaw_deg_of(obs) or 0.0
+        b = P.bearing_deg(obs["pos"], yaw, ent["pos"])
+        d = ent["dist"]
+        eye = (
+            float(obs["pos"][2]) + EYE_HEIGHT
+        )  # swimming too: the reference sits at the feet, head above water
+        aim_z = float(ent["pos"][2]) + 20.0
+        d3 = math.hypot(d, eye - aim_z)
+        want_p = math.degrees(math.atan2(eye - aim_z, max(d, 1.0)))
+        dp = max(-ATTACK_MAX_PITCH, min(ATTACK_MAX_PITCH, want_p)) - (P.pitch_deg_of(obs) or 0.0)
+        dx, dy = P.look_counts(b, max(-40.0, min(40.0, dp)))
+        lines, n = _mouse_lines(dx, dy)
+        fwd = P.KEY_DIK["forward"]
+        lined_up = abs(b) < 25 and abs(dp) < 25
+        if d3 > ATTACK_REACH or not lined_up:
+            f = max(STEP_FRAMES, n + 1)
+            if abs(b) <= WALK_MAX_BEARING and d3 > ATTACK_CLOSE:
+                lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
+                hist.append(list(obs["pos"]))  # only steps that push forward count towards "blocked"
+            else:
+                hist.clear()
+            kind = "close_in"
+        else:
+            hist.clear()
+            swing_hist.append((list(obs["pos"]), ent.get("hp")))
+            f = n + 30
+            lines += [f"{n} mouse_button {LMB} down", f"{n + 8} mouse_button {LMB} up"]
+            if d3 > ATTACK_CLOSE:  # a fish keeps moving: keep closing while the swing runs
+                lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
+            swings += 1
+            kind = "swing"
+        obs = session.step(
+            P.TurnFile(seq=session.seq, frames=f, stop_on_target=False, lines=sorted(lines, key=_frame_of)),
+            kind,
+        )
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+
+
+MENU_SETTLE_FRAMES = 30
+MENU_CLICK_TRIES = 2
+DIALOGUE_MAX_LINES = 16
+DIALOGUE_LINE_FRAMES = 30
+
+
+def _dialogue_line(obs: dict[str, Any]) -> str | None:
+    for t in obs.get("menu_tiles") or []:
+        if isinstance(t, dict) and t.get("n") == "dialog_text" and t.get("v") and t.get("s"):
+            return str(t["s"]).strip()
+    return None
+
+
+def advance_dialogue(session: Any) -> dict[str, Any]:
+    """Click through the speaker's lines until the topic list shows (or the menu closes). The headless game
+    never ends a voice line on its own; a click on the full-screen text layout (DialogMenu id 4) moves to the
+    next line, as a player would. A small cursor wiggle first makes the interface re-pick the tile under it.
+    Returns {"lines": [...], "clicks": n, "outcome": "topics" | "closed" | "max_lines"}."""
+    from vibqa.play import v3 as V3
+
+    lines: list[str] = []
+    clicks = 0
+    obs = session.cur
+    while True:
+        line = _dialogue_line(obs)
+        if line and (not lines or lines[-1] != line):
+            lines.append(line)
+        if int(obs.get("mode", 0)) == 1 or int(obs.get("top_menu", 0) or 0) != 1009:
+            return {"lines": lines, "clicks": clicks, "outcome": "closed"}
+        if not V3.dialogue_speaking(obs):
+            return {"lines": lines, "clicks": clicks, "outcome": "topics"}
+        if clicks >= DIALOGUE_MAX_LINES:
+            return {"lines": lines, "clicks": clicks, "outcome": "max_lines"}
+        # A net cursor move (alternating side so the cursor stays put over many lines): the interface
+        # picks the tile under the cursor only while it is in motion (InterfaceManager::Update).
+        step_px = 3 if clicks % 2 == 0 else -3
+        tl = [
+            f"0 mouse_move {step_px} 0",
+            f"3 mouse_button {LMB} down",
+            f"6 mouse_button {LMB} up",
+        ]
+        obs = session.step(
+            P.TurnFile(seq=session.seq, frames=DIALOGUE_LINE_FRAMES, stop_on_target=False, lines=tl),
+            "dialogue",
+        )
+        clicks += 1
+
+
+def menu_select(session: Any, option: int) -> dict[str, Any]:
+    """Move the menu cursor onto option `option` of the current menu and click it. The cursor moves one
+    screen pixel per mouse count (InterfaceManager::UpdateCursor at heights up to 1080). Re-reads the cursor
+    and clicks again once if the menu did not change. Ends `clicked` (the menu changed or closed),
+    `no_change`, `no_option`, `no_cursor`."""
+    from vibqa.play import v3 as V3
+
+    obs = session.cur
+    frames = steps = 0
+    before = V3.public_menu(V3.menu_of(obs, width=session.opt.width, height=session.opt.height))
+    for _try in range(MENU_CLICK_TRIES):
+        menu = V3.menu_of(obs, width=session.opt.width, height=session.opt.height)
+        if menu is None or not 0 <= option < len(menu["options"]):
+            return {
+                "outcome": "no_option" if menu is not None else "menu_closed",
+                "steps": steps,
+                "frames": frames,
+            }
+        cur = obs.get("cursor")
+        if not cur:
+            return {"outcome": "no_cursor", "steps": steps, "frames": frames}
+        px = menu["options"][option]["_px"]
+        dx, dy = int(round(px[0] - float(cur[0]))), int(round(px[1] - float(cur[1])))
+        if abs(dx) < 2 and abs(dy) < 2:
+            dx = 2 if _try % 2 == 0 else -2  # the interface re-picks the tile only while the cursor moves
+        lines, n = _mouse_lines(dx, dy)
+        lines += [f"{n + 2} mouse_button {LMB} down", f"{n + 5} mouse_button {LMB} up"]
+        obs = session.step(
+            P.TurnFile(seq=session.seq, frames=n + 6 + MENU_SETTLE_FRAMES, stop_on_target=False, lines=lines),
+            "click",
+        )
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
+        after = V3.public_menu(V3.menu_of(obs, width=session.opt.width, height=session.opt.height))
+        if int(obs.get("mode", 0)) == 1 or after != before:
+            return {"outcome": "clicked", "steps": steps, "frames": frames}
+    return {"outcome": "no_change", "steps": steps, "frames": frames}

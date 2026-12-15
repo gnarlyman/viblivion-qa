@@ -1,0 +1,49 @@
+# Seed save for the AI play goal go_fish (docs/AI_PLAY_POC_SPEC.md section 16): load weye.ess (the Weye
+# house start, level 1, prisoner clothes, no weapon), then by console give the test character a loadout that
+# can finish Go Fish: a Steel Longsword (000229BA) equipped, Blade 50, base Health 3000 (ResetHealth fills it;
+# about 3060 with Endurance). The level stays 1, so the leveled Rumare slaughterfish stay the "Spawn" (40
+# health, 15 per bite). Health does not regenerate, the quest takes 12 kills, and a fight costs about 50 (stray
+# fish join in; up to ~100 late on): 460 health ran out at 9 scales (X3_explore12), 1059 on the way back
+# with 12 (X3_explore13). The console closes, then
+# `save qa_weye_fish` writes the save that the runner keeps (saves/qa_weye_fish.ess); copy it to
+# sandbox_config/Saves/weye_fish.ess. This is a fixture, not play: the AI session starts after it.
+# shot: loaded @700
+# shot: after_console @1740
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+810 key_down 0x29
+814 key_up 0x29
+830 text player.additem 000229BA 1
+925 key_down 0x1C
+929 key_up 0x1C
+945 text player.equipitem 000229BA
+1040 key_down 0x1C
+1044 key_up 0x1C
+1060 text player.setav blade 50
+1143 key_down 0x1C
+1147 key_up 0x1C
+1163 text player.setav health 3000
+1255 key_down 0x1C
+1259 key_up 0x1C
+1275 text player.resethealth
+1349 key_down 0x1C
+1353 key_up 0x1C
+1369 key_down 0x29
+1373 key_up 0x29
+1449 key_down 0x29
+1453 key_up 0x29
+1469 text save qa_weye_fish
+1540 key_down 0x1C
+1544 key_up 0x1C
+1620 key_down 0x29
+1624 key_up 0x29

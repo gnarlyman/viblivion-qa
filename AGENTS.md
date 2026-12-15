@@ -61,6 +61,7 @@ The primary Codex agent is the orchestrator. Use high reasoning for planning, in
   - `--parallel-retail 4`.
   - `--parallel-compare max(2, ceil(viblivion / 2))`: comparisons run in separate processes, so they don't hold a game slot.
   - **Don't exceed 12 viblivion instances in total.** Above that the GPU saturates and frame timing drifts.
+  - **AI play sessions share that cap.** Each `vibqa play start` session is one game. It waits in `waiting_slot` while the host is full, and a sweep without an explicit `--parallel-viblivion` narrows its default width for active sessions. Watch them on the WebUI **AI Sessions** page (`#ai`), and find them in `GET /api/active` → `ai_sessions`.
 - **One heavy batch at a time:** each sweep sizes its pools on its own, so two concurrent sweeps double the load.
   - **Before launching,** check the Queue page or `GET /api/batches` and `GET /api/active` for running batches and games, plus `Get-Process Oblivion*`.
   - **If another batch is running,** wait for it, or keep the combined viblivion width at 12 or less.

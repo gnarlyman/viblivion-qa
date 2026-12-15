@@ -2,7 +2,7 @@
 
 **Approved by the repository owner on 13 December 2026 · Harness / QA · QA Shim, QA Runner & Scripts**
 
-This is the agreed first implementation that follows the three review passes in [AI_PLAY_DESIGN.md](AI_PLAY_DESIGN.md). It is a build specification. Where it differs from the design document, this file wins for session 1. Nothing here has been built or run yet.
+This is the agreed first implementation that follows the three review passes in [AI_PLAY_DESIGN.md](AI_PLAY_DESIGN.md). It is a build specification. Where it differs from the design document, this file wins for session 1. Session 1 has been built; section 13 lists every place the implementation departs from the text below and why.
 
 ## 1. Goal and scope
 
@@ -414,3 +414,226 @@ Not claimed by any test here: Retail parity, real-time play, menu handling.
 - Never change the default Retail stand-in bytes.
 - Log any defect noticed along the way in [ISSUE_TRACKER.md](ISSUE_TRACKER.md).
 - Verify with `.\.venv\Scripts\python.exe -m pytest -q` and `.\.venv\Scripts\ruff.exe check src tests`.
+
+## 13. Session 1 implementation notes and deviations
+
+Built and run on build 135 (`main-5a9f1a0-play`, fork main = upstream main `5a9f1a04a55175054060f31393f57e5cf2d162c3`, PDB `8B6E76D1-A35C-4A38-839E-3F5B5774B14C` age 1). Each change below is the smallest one that keeps the intent of the section it amends.
+
+| # | Section | Spec said | Implemented | Why |
+|---|---|---|---|---|
+| D1 | 5.2 step 3 | Events at `ScriptRelFrame() + 1 + offset`, delivered "on the next frame" | Events at `ScriptRelFrame() + offset` | `HarnessTick` (the gate) runs before `Controls::Poll` in the same frame (`Main.cpp`: LimitFrame → UpdateHiRes → `bhkWorld::SetDeltaTime` → FrameStats → HarnessTick → ProfMark → `Repro::Update` → OBSE → Poll), so offset 0 is already delivered in the gate's own frame. `+1` would waste a frame per turn and leave frame 0 of each turn input-free. T6: every `IN` line lands at its compiled offset. |
+| D2 | 5.2 step 6, 5.4 | Settle while `cMenuMode` is 3, 4, 5 or the fade lock is set; stop order not fixed | Also settle while the top menu is the loading menu (`eLoadingMenu`, 1007); `cell_changed` is checked before `menu_opened` | Walking through a load door changes the cell and shows the loading menu (mode 2) together. Without this the turn ended `menu_opened` and the model saw `"mode":"menu"` after a correct exit (first T11 run, `T11_none`). Matches "a turn that opens a load door ends at the first gate after the load". |
+| D3 | 9 | Ten consecutive valid mode-1 samples in `00007BC4` "followed" | The run starts at the first mode-1 sample after the exit turn; menu-mode samples in the exit cell before it are skipped. The session's confirm waits continue (cap 30) until ten exist | A loading screen still up at the first post-exit hold broke the run at once, so a correct exit was judged unverified (`T11_none`). A menu after the run has started still breaks it. |
+| D4 | 7.2 `look` | `mouse_move` at ≤100 counts per frame | Same, plus one neutral frame after the last motion | Gives the game one full frame at the final heading before the turn ends, so the activate target sampled at the hold reflects that heading. A design margin, not a measured engine requirement. |
+| D5 | 5.5 | Fields as listed | Added `settle_frames`, `capture{file, ok}`, `delivered.btn_down/btn_up`; `hp`/`mp` omitted (see H-189) | `settle_frames` and `capture` are needed to audit settle and capture; `hp`/`mp` cannot be read because the PDB resolver does not supply the GMST RVAs the shim needs. Omitting them is what 5.5 asks for unreadable fields. |
+| D6 | 5.2, 5.7 | `obs_<seq>.json`, `act_<seq>.txt`, `frame_<seq+1>.bmp` | Six-digit zero-padded names (`obs_000003.json`); the shim also writes `reject_<seq>.json` for a rejected act file and `shim_exit.json` (`reason`, `seq` = next hold's sequence number, `frame`, `released`) on every exit path | Sortable names; the session needs to tell a rejected file and the exit reason from a timeout. |
+| D7 | 5.1 | Gate errors for missing drain, harness tick range, RVAs, `iRHIWorkerThreads=0` | Also `offset_missing`, `input_script_set`, `boot_anchor`, `owner_not_found`; "effective `iRHIWorkerThreads=0`" is checked as `rhi_worker_present` (present called off the main thread) | The INI value is not readable from the shim; present-thread identity is the effective check. A startup input script or boot anchor would collide with turn events. |
+| D8 | 6.3 step 4 | `VIBQA_PDB_RVAS` | RVAs including thread procs and the PDB struct offsets (`off_im_mode`, `off_im_fade`, `off_im_activate_ref`, `off_im_enter_stack`, form and reference offsets); `harness_shots` excluded | Offsets come from the build's own PDB (dbghelp type info) rather than shim defaults; all matched the spec values on build 135. |
+| D9 | 7.2 | Keys "confirm against `controls.cpp` defaults" | Confirmed against `sandbox_config/Oblivion_default.ini` `[Controls]`, which the sandbox INI is built from | The INI is what the launched game actually reads; values match the table. Pitch sign checked in code (`ModLooking`: `Angle.x += dy·sens`) and at runtime (T6 turn 3: +10° gives more floor). |
+| D10 | 8 | `--disallowedTools "*" --max-turns 1` | `--tools "" --setting-sources "" --max-turns 2 --no-session-persistence`, plus `--model`, `--system-prompt`, `--json-schema`, `--output-format json`; `claude.exe` called directly with `CLAUDECODE*`, `CLAUDE_CODE_*`, `CLAUDE_PID` removed from the environment | `--disallowedTools "*"` also denies the structured-output tool, and structured output takes two model turns; `--setting-sources ""` keeps user and project memory files out of the model's context. |
+| D11 | 6.5 | `vibqa play stop` | Writes `control.json` and also the mailbox `stop` file; a stop that lands mid-turn ends the session `stopped` (forced) | `control.json` is only read between turns; T8 needs a stop during a held key. |
+| D12 | 6.3 step 6 | Restart with `start_seed + 1000` | Attempt *a* uses `start_seed + 1000·a`; each rejected attempt's mailbox, frames and shim log are archived as `*_attempt<a>` | Keeps every attempt's evidence; frames of a later attempt no longer overwrite an earlier one. |
+| D13 | 6.4 | Sessions under `<artifacts_root>/ai_sessions/` | Same; T4 adds `--hold-delays` (one value: every hold; a list: per act) and T13 adds `--stale-inner claude-cli` | Needed to run T4 and T13 through the CLI. |
+| D14 | 10 T5 | "No drift on the no-op" | The first no-op after a move shows the character's deceleration (2.77 units over 30 frames, `T5_b`); the second no-op moves 0.00 | Release is verified by the `IN` key-up inside the move turn and zero `forced_release`; residual motion is game deceleration, not a held key. |
+| D15 | 6.3 | Every exit path leaves a terminal `result.json` | Holds for normal ends, errors, `stop` and Ctrl+C. A hard-killed session process (T9) cannot write it or remove its sandbox; the game still quits by itself (`owner_died`) | Not possible from inside a killed process. Session 2: let `vibqa play status` mark such sessions and clean the sandbox. |
+
+### 13.1 Acceptance results (build 135)
+
+T1–T13 passed; T4 found no shift between 0, 0.5, 2 and 10 s holds (12 identical traces). T14 with `claude-opus-5-5`: 13 of 20 judged passed within 80 turns (provisional target 14), passes on every seed T11 misses, zero activations of anything but the door; $19.90 for 994 model turns. Details, session IDs and evidence: [H-191](issues/H-191/README.md).
+
+Fixes made during acceptance, beyond D1–D15: `claude-cli` creates its working directory; transport failures (launch failed, empty output) are retried three times and end the session `driver_error`, never counting as invalid replies; rejected pre-roll attempts keep their frames.
+
+## 14. Session 2 proposal: how the model knows where to go
+
+**Proposed on 14 December 2026. Build order steps 1–2 (senses, `go_to`, Gate R1) built the same day at the owner's request "complete the next phase"; section 15 records what was built, how it departs from this text, and the results. Steps 3–6 are not built. Items still marked *unverified* have not been checked in the shim or at runtime.**
+
+### 14.1 What session 1 showed
+
+All 7 failed T14 runs never had the door under the crosshair; all 13 passes activated it within two turns of first seeing it. About 85% of model turns were blind `look` scans. The model can act. It cannot find. Session 1 tested the sensing gap as an open question (section 11, first risk) instead of designing for it. Every step below therefore has to name the source that tells the model where to go, before it is built.
+
+### 14.2 The rule
+
+A human player finds things three ways: the HUD tells them (compass, quest marker, journal), they see it, or they were told (dialogue, a walkthrough). The model gets the same three, as text, each labelled by tier so a result always says what the model was given.
+
+| Tier | Source | What the model receives | Engine basis |
+|---|---|---|---|
+| H (HUD) | Compass quest markers | For each marker: bearing relative to the player's heading and `through_door` (the marker points at a load door on the way, the red arrow). No distance, as on the HUD. | The HUD builds its compass icons from `pPlayer->GetCurrentTargetList()`; a target in another cell is replaced by `GetClosestLoadDoor()`, found by the game's own pathfinder (`HUDMainMenu.cpp:724-782`, `PlayerCharacter.cpp:4258-4281`, `PlayerCharacter.h:1551-1552`). The shim reads the same list. *Unverified:* x64 offsets from the PDB. |
+| H | Bars and messages | `hp`, `mp`, `fatigue`, breath when underwater, the last HUD message ("Quest updated", item added). | Needs [H-189](issues/H-189/README.md) fixed first. Breath and message read *unverified*. |
+| H | Journal | Active quest name and current journal entry text, sent when it changes. | *Unverified* read. |
+| P (perception) | `nearby` | Interactable objects in the loaded cell within 2000 units: doors, actors, containers, activators, loose items. Each: `ref`, `type`, display name, bearing relative to heading, distance, `dz`, `in_view` (inside the camera's horizontal field of view), and for actors `dead` and `hostile`. No statics. Nearest 12, with quest-marker targets always included. | Walk the cell's reference list. *Unverified.* No line-of-sight test in the first version, so it can list an object behind a wall; record that as a limit. |
+| P | Body state | `in_water`, `underwater`, `weapon_out`, `sneaking`. | *Unverified.* |
+| T (told) | Goal text | One or two sentences a walkthrough would give, for example "Aelwin Merowald in Weye wants slaughterfish scales. Take his quest and finish it." | Goal file. |
+| S (screenshot) | `look_image` action | The current frame, on request. For menus the shim cannot read and for "what is this". | Frames already exist. Needs [H-190](issues/H-190/README.md) fixed. |
+
+Still withheld: form IDs of the goal, quest stages, the judge's conditions, positions of anything not in `nearby` or on the compass.
+
+Owner decisions needed: (a) widen decision 5 from "the object under the crosshair" to names of `nearby` objects; (b) accept tier P as "state preferred over screenshots" applied to perception; (c) accept `go_to` and `attack` below as authored motor skills.
+
+### 14.3 New actions
+
+The model chooses what to do. Authored code does the walking and swinging, because one model call per step or per sword swing cannot work (994 calls for 20 door runs).
+
+| Action | What the harness does | Ends when |
+|---|---|---|
+| `go_to {ref}` or `go_to {marker: n}` | Turns toward the bearing, holds forward, re-aims every few frames. In water it also pitches toward the target's depth. Uses the unstuck ladder from [AI_PLAY_DESIGN.md](AI_PLAY_DESIGN.md) (strafe, back-and-jump). No path grid in the first version. | Within 120 units with the ref under the crosshair (`arrived`); `stuck`; `hp_drop`; `hostile_near`; `cell_changed`; `menu_opened`; breath below 30%; 8 s of game time. |
+| `attack {ref}` | Draws the weapon if needed, faces the ref, closes to reach, swings. | Target dead; `hp` below a threshold the model sets; target lost; breath below 30%; 4 s of game time. |
+| `menu_select {index}` | Picks an entry from the `menu.options` list in the observation (dialogue topics, container rows, buttons). | Menu changes or closes. *Unverified:* reading tile text and positions from the menu tree. Fallback: `look_image`, then `click {x, y}`. |
+| `look_image` | Returns the frame with the next observation. | Immediately. |
+
+`look`, `move`, `activate`, `press`, `wait`, `done`, `give_up` stay. The pre-roll sets first person with `pov` and records it, closing the open third-person risk in section 11.
+
+### 14.4 What the model does each turn (driver prompt v2)
+
+1. If `mode` is `menu`: read `menu.options`, pick the one that advances the goal, or leave the menu.
+2. If `hp` is low or breath is low: get out (surface, back off to shore), then continue.
+3. If a hostile actor is in `nearby` and close: `attack` it, or move away if `hp` is low.
+4. If the thing the current step needs is in `nearby`: `go_to` it, then `activate` when it is the `target`.
+5. Otherwise, if the compass has a quest marker: `go_to` the marker. If it is `through_door`, expect a door in `nearby` on arrival and use it.
+6. Otherwise, the model does not know where to go. It says so in `note`, re-reads the journal and goal text, then explores: turn 90° and read `nearby`, or walk 3 s toward open ground. After 10 such turns in a row it ends with `give_up` and its reason. The harness counts these turns as `no_lead` so a run shows how often the model was guessing.
+7. After every `activate`, `attack` and `menu_select`: check that the expected change happened (cell, quest message, item message). If not, do not repeat the same action more than twice.
+
+### 14.5 The Weye door, redone
+
+| Step | How the model knows | Action |
+|---|---|---|
+| Where is the door | `nearby` lists `DOOR "Door to Weye"` with bearing and distance | `go_to {ref}` |
+| Is it the right thing | `target` shows the same ref and name | `activate` |
+| Did it work | `interior` false, cell changed | `done` |
+
+Expected about 4 model turns per run. **Gate R1:** the same five seeds, four runs each: at least 19 of 20, median 6 turns or fewer, zero `no_lead` turns. Control: the session 1 observation on the same seeds (13 of 20 already recorded). If R1 misses, stop and fix before anything below.
+
+### 14.6 Go Fish (`SQ09`), step by step
+
+Stage facts are from [AI_PLAY_DESIGN.md](AI_PLAY_DESIGN.md) pass 3: accepting sets stage 10; the quest script polls the scale count (1 scale sets 15, 12 set 90); turn-in removes 12 scales, gives the ring and sets 100. The twelve quest targets point at the fish.
+
+| # | Step | How the model knows where to go and what to do | Action | What can go wrong, and the answer |
+|---|---|---|---|---|
+| 1 | Find Aelwin | Goal text names him. `nearby` lists `NPC "Aelwin Merowald"`. Session 1 saw him as the crosshair target on leaving the house (`00185FE1`). | `go_to`, `activate` | He walks: `go_to` re-aims. He greets first and opens dialogue: handled as step 2. |
+| 2 | Take the quest | `menu.options` lists the topics; his reply text comes back in the observation | `menu_select` until the quest message appears | Menu text unreadable: `look_image` and `click`. |
+| 3 | Confirm | HUD message, journal entry, and quest markers appear on the compass | none | No markers: the quest is not the active one. Needs a journal-menu path or a pre-set active quest. *Unverified* which happens on a first quest. |
+| 4 | Reach a fish | Compass marker bearing. Close up, `nearby` lists `CREA "Rumare Slaughterfish"` with distance and `dz` | `go_to {marker}`, then `go_to {ref}` | It is underwater: `go_to` pitches down; breath stop sends the model up. The fish comes to the player: `hostile_near` ends the walk and step 5 starts. |
+| 5 | Kill it | `hostile`, distance, `hp` | `attack {ref}` in 4 s bursts, model sets the retreat threshold | `hp` low: back to shore, wait, return. Character too weak: see pre-checks. |
+| 6 | Take the scales | The corpse stays in `nearby` as `dead`; after `activate` the container list shows "Rumare Slaughterfish Scales" | `go_to` corpse, `activate`, `menu_select` | Corpse drifts or sinks: `go_to` uses `dz`. |
+| 7 | Count | HUD item message, journal update at 1, 2 and 12 scales; a marker disappears as each fish dies | none | Scale missed: the fish's marker is gone but the count did not move; go back to the `dead` ref. |
+| 8 | Repeat | Next compass marker | steps 4–7, twelve times | Fish far apart around the lake: long swims, more turns. |
+| 9 | Return | Journal says go back; marker points at Aelwin | `go_to {marker}`, `activate`, `menu_select` | He is indoors: marker is `through_door`; use the door in `nearby`. |
+| 10 | Finish | Quest-complete message, ring item message | `done` | |
+
+Rough budget: 12 fish at 6–10 model turns each, plus about 25 for dialogue and travel, so 100–150 turns and $2–3 a run at session 1's $0.02 a turn. `max_turns` rises to 300.
+
+**Gates, each run 5 times before the next is attempted:**
+
+| Gate | Passes when (private judge) | Tests |
+|---|---|---|
+| R2 | Stage 10 set through the natural conversation | Finding a moving NPC, menus |
+| R3 | One scale in inventory (stage 15) after a kill the model made | Marker following, water, combat, looting |
+| R4 | Stage 100, ring in inventory, 12 scales removed | Endurance, counting, return |
+
+**Controls for each gate:** (1) the same run with compass and `nearby` withheld, to show the senses are what make it work; (2) a no-model bot that runs `go_to` nearest marker, `attack`, `activate` in a fixed loop, to show what the model adds over the authored skills. If the bot matches the model, report that plainly: the PoC then shows the harness can play, not that the model can.
+
+### 14.7 Pre-checks before any Go Fish run
+
+- What `weye.ess` is: level, weapon, armour, health. If it cannot survive one slaughterfish, pick or make a natural save that can. No injected items.
+- Which quest is active after accepting, and whether markers appear without opening the journal.
+- Where the twelve fish are, how deep, and whether they come to a player standing in the shallows.
+- H-189 (`hp`) and H-190 (dark frames) fixed.
+- Each *unverified* read above proven with one scripted session before the model is involved, as T1–T7 did for the turn gate.
+
+### 14.8 Build order
+
+1. Shim reads: cell reference walk for `nearby`, quest target list, `hp`. Scripted proof.
+2. `go_to` with the unstuck ladder. Gate R1.
+3. Menu read and `menu_select`. Gate R2.
+4. Water state, `attack`, looting. Gate R3.
+5. Gate R4.
+6. Only if `stuck` ends more than one `go_to` in ten: add path-grid routing from the design document.
+
+## 15. Session 2 (part 1): senses v2, `go_to` and Gate R1
+
+Built on 14 December 2026 against build 135 (`main-5a9f1a0-play`; fork and upstream `main` still `5a9f1a0`). Covers build order steps 1–2 of section 14.8. Enabled per session with `vibqa play start --senses 2`. `--senses 1`, the default, keeps the session 1 observation, prompt and action set unchanged. The section 14.2 owner decisions (a)–(c) are taken as approved by the request to build this phase.
+
+```powershell
+$env:VIBQA_SHIM_DLL = 'E:\ViblivionQA\shims\play_s2\vib_sdl2_shim.dll'   # shim built from this tree
+uv run vibqa play start --build-id 135 --senses 2 --driver claude-cli --start-seed 3
+uv run vibqa play start --build-id 135 --senses 2 --driver mock --mock-plan goto_door --start-seed 3   # no-model bot
+```
+
+### 15.1 What was built
+
+| Part | Where | What it does |
+|---|---|---|
+| Shim reads | `TurnAddNearby` / `TurnAddMarkers` in [vib_sdl2_shim.cpp](../tools/vib_shim/vib_sdl2_shim.cpp) | At each hold only, inside an SEH guard, with workers drained. Walks `TESObjectCELL::listReferences` of the player's cell (interior) or of every cell in `tes->pGridCellA` (exterior). Skips deleted (`0x20`) and disabled (`0x800`) refs, statics, grass, trees, lights and furniture. Writes the nearest 64 within 4000 units: `ref`, `base`, base form type, position, and for actors `Actor::eLifeState` and membership of `pPlayerCombatList`. Also writes `pActiveQuest` and the `listQuestTargets` entries as the HUD reads them (target ref, `m_pClosestLoadDoor`, position). |
+| Symbols | [symbols.py](../src/vibqa/play/symbols.py) | `check_symbols(..., senses=2)` also resolves 22 struct offsets from the build's PDB (`^Base` steps into a base class, `@size` gives a type size) and the globals `tes`, `fPCBaseHealthMult` and `fPCBaseMagickaMult`. A missing one refuses the session (`senses_symbol_missing`). The `hp` offsets match the shim's compiled-in defaults on build 135. |
+| Names | [esm_names.py](../src/vibqa/play/esm_names.py) | Index of `Oblivion.esm`, built in about 2 s and cached under `ai_sessions/_cache`: `FULL` of named base forms, plus load-door captions built the way `HUDInfoMenu` builds them (`<door name> to <map name of the linked door>`; region map name for exteriors). The goal's reviewed `names` table still wins. |
+| Observation v2 | [protocol.py](../src/vibqa/play/protocol.py) `nearby_of` | `nearby`: doors, NPCs and creatures within 2000 units always; then the nearest named items, containers and activators; 12 in all, nearest first. Each entry has `ref`, `type`, `name`, `bearing_deg`, `dist`, `dz`, `in_view`, and `dead`/`hostile` for actors. `hp` is now present. |
+| `go_to {ref}` | [skills.py](../src/vibqa/play/skills.py) | Harness turns of 10 frames through the normal turn gate: re-aim at the ref's current bearing (mouse counts), hold forward when it is within 45°. Three steps with less than 10 units of approach climb an unstuck ladder: strafe left, strafe right, back and jump. Within 110 units it faces the ref, levels the view on it and tries seven aim points. It ends `arrived` (ref is the activate target), `arrived_no_target`, `stuck`, `lost`, `timeout` (8 s), `cell_changed` or `menu_opened`. Skill turns are recorded with `actor: "skill"`; the model turn spans them. |
+| Prompt v2 | [driver_v2.txt](../src/vibqa/play/prompts/driver_v2.txt) | Section 14.4 steps 1, 2, 6 and 7, shortened to what exists: no compass, combat or menu actions yet. |
+| Bot | `MockDriver("goto_door")` | Control (2) of section 14.6: `go_to` the nearest door in `nearby`, `activate` it when it is the target. No model. |
+
+### 15.2 Departures from section 14
+
+| # | Section 14 said | Built | Why |
+|---|---|---|---|
+| E1 | `nearby`: nearest 12 | Doors and actors within 2000 units are always listed, then named objects fill the rest up to 12. Unnamed objects are left out, because the HUD shows no prompt for them. | In the Weye house, 40 plates, cups and food items are nearer than the door from most starts. A plain nearest-12 list would hide the door. |
+| E2 | `go_to` holds forward and re-aims every few frames | 10-frame harness turns. Every key is released at each turn end (spec 7.2: no key stays down across turns), so the character stops for 1–2 frames between steps. | Keeps every input inside the existing turn gate and its audit trail; no new shim action type. |
+| E3 | Compass markers shown to the model (tier H) | Read and written to the shim observation (`active_quest`, `markers`), **not shown to the model** and *unverified*. At the Weye start the active quest is `0001E723` with no targets. | Nothing to prove them on in this goal. Proof belongs to Gate R2 with a quest that has targets. |
+| E4 | `in_view` inside the camera's horizontal FOV | `abs(bearing) <= 37.5°` | `fDefaultFOV` 75 is defined for 4:3 (`SceneGraph::SetCameraFOV`), and the sandbox runs at 640×480. Other aspect ratios would need the formula. |
+| E5 | `hp`, `mp`, `fatigue` after H-189 | Resolved by the play preflight only, not by the shared runner resolver. Values on `weye.ess`: `hp` 60, `mp` 150, `fatigue` 150. | Scripted-run telemetry is not changed (H-189 note). The values follow the engine formula and have not been cross-checked against an in-game number. |
+| E6 | Breath, journal, last HUD message, body state, `look_image`, `attack`, `menu_select` | Not built. | Build order steps 3–4. |
+| E7 | `no_lead` counted by the harness | Counted afterwards from `turns.jsonl`: model turns that are `look`, `move` or `wait`. | The model's own "I don't know" is free text. Exploration actions are the measurable part. |
+
+Name parity was checked on the HUD: "Door to Weye" under the crosshair in `S2_bot_s4/frames/t0019.png` equals the index caption for `00031412`.
+
+The shim change is inert without `VIBQA_TURN_DIR`: the new reads run only from `TurnWriteObs`, and the new keys apply only when supplied. The default DLL in `tools/vib_shim/out/` was not rebuilt in this session, because another agent was running sweeps with it. Play sessions use the copy in `E:\ViblivionQA\shims\play_s2`.
+
+### 15.3 Results (build 135)
+
+| Test | Result |
+|---|---|
+| Scripted proof of the reads | Passed: interior (`S2_proof_none`) and exterior (`R1_*` after the exit). Details in [H-191](issues/H-191/README.md). |
+| Control 2, no-model bot | 5/5 seeds (`S2_bot_s1..s5`), 2 decisions each. |
+| **Gate R1** | **20/20**, median 2 model turns (target ≤ 6), 0 exploration turns, 0 other activations; $0.54 for 40 model turns. |
+| Control 1, session 1 observation | 13/20 (T14, recorded). |
+
+The bot matches the model, so R1 shows that the harness can play this goal, not that the model can (section 14.6). Next: build order step 3 (menu read, `menu_select`) and Gate R2. Before that, the section 14.7 pre-checks: what `weye.ess` can survive, and whether accepting Go Fish puts markers on the compass. The marker read in E3 gets its scripted proof there.
+
+## 16. Session 2 (part 2): senses v3 and Go Fish
+
+Built on 14 December 2026 against build 135. Covers build order steps 3–6 of section 14.8. Enabled with `--senses 3` and `--goal go_fish`; the shim copy is `E:\ViblivionQA\shims\play_s3\vib_sdl2_shim.dll`.
+
+```powershell
+$env:VIBQA_SHIM_DLL = 'E:\ViblivionQA\shims\play_s3\vib_sdl2_shim.dll'
+uv run vibqa play start --build-id 135 --senses 3 --goal go_fish --driver claude-cli --model claude-sonnet-5-5 --max-turns 400
+uv run vibqa play start --build-id 135 --senses 3 --goal go_fish --driver mock --mock-plan go_fish --max-turns 600   # no-model bot
+```
+
+### 16.1 What was built
+
+| Part | Where | What it does |
+|---|---|---|
+| Menu read | shim `SampleMenuTiles`, [v3.py](../src/vibqa/play/v3.py) `menu_of` | The top menu's tile tree: text tiles become `menu.text`, clickable tiles `menu.options` (`i`, `label`, `detail`), top to bottom. Main menus (map, inventory, stats, magic) all report top menu 1; the shim names the shown one (`menu_class`). Alpha is per tile (a layout tile at alpha 0 still draws its text). Icon buttons get fixed labels ("Goodbye", the five map tabs). |
+| `menu_select` | [skills.py](../src/vibqa/play/skills.py) | Moves the cursor onto the option with a net mouse move (the menus take a click only while `bMouseInMotion` is set) and clicks the left button (turn-file button 0). |
+| Dialogue | session, `advance_dialogue` | While the speaker talks (`dialog_topics` visible trait 1) the session clicks each line away (the headless game never ends a voice line by itself) and collects the lines into `heard`. |
+| Compass, quest, inventory, body | `compass_of`, `quest_of`, `inventory_of`, `body_of` | Active quest markers as bearings; quest name and latest journal entry from `Oblivion.esm`; counts of the goal's items; swimming, under water, breath left, weapon out. |
+| Health of others | shim, `Script::GetActorValueConditionFunction` | `health_pct` for people and creatures in `nearby`. |
+| Pathgrid routing | [navgrid.py](../src/vibqa/play/navgrid.py) | Tamriel's `PGRD` records (360,834 nodes) parsed once and cached. A* from the player to the marker; leaving the graph costs twice the straight distance, so does a start leg longer than 200 units to any but the nearest node (a long start leg crossed Aelwin's yard wall). A waypoint the walker gets stuck short of is left out of the next plan. |
+| `go_to {marker}` | skills | Walks or swims the route, re-reading the marker every step. Ends `arrived`, `already_here` (it started there: surfaces if under water, then lets 3 s pass so quest scripts can run), `hostile_near`, `low_breath`, `hp_drop`, `stuck`, `timeout` (40 s), `cell_changed`, `menu_opened`. |
+| `attack {ref}`, `surface` | skills | Readies the weapon, faces the ref in yaw and pitch, closes to 70 units and swings while lined up; `surface` looks up and swims until the head is out. |
+| `go_to {ref}` fixes | skills | Creatures are aimed low (15 units above their origin, not 60); if the aim points fail, a vertical sweep finds a corpse whose reference position is off its body; the target must still be under the crosshair after 6 still frames before `arrived`. |
+| Prompt v3 | [driver_v3.txt](../src/vibqa/play/prompts/driver_v3.txt) | The new fields and actions, and how talking, the journal, markers, looting, breath and health work. Nothing about Go Fish itself. |
+| Bot | `MockDriver("go_fish")` | Control (2) of section 14.6: the whole quest by rules over the model-facing observation (labels a player reads). |
+| Seed | [s_play_seed_go_fish](../scenarios/scripts/s_play_seed_go_fish.txt) | `weye.ess` plus a Steel Longsword, Blade 50 and Health 3000, saved as `sandbox_config/Saves/weye_fish.ess`. |
+
+### 16.2 Departures from section 14
+
+| # | Section 14 said | Built | Why |
+|---|---|---|---|
+| F1 | No injected items (14.7) | The seed save gives a sword, Blade 50 and Health 3000 by console, then saves. The AI session itself injects nothing. | The level 1 prisoner (60 health, fists) dies to the first slaughterfish. Health does not regenerate; 460 health ran out at 9 scales (`X3_explore12`) and 1059 on the way back with 12 (`X3_explore13`): fights cost 45–75 (most swings miss a moving fish) and stray fish join in. |
+| F2 | Markers appear without the journal (open item) | They do not: the seed's active quest is Tutorial, and a new quest becomes active only when none is. The model must open the journal (map key, "Current quests tab", the quest). | Game behaviour; the prompt explains the journal path. |
+| F3 | Path-grid routing only if `stuck` is common | Built: straight-line walking stuck on Weye's houses and yard walls in most runs. | 14.8 step 6 condition met. |
+| F4 | `underwater` from the game flag | Breath below the most seen this session. | `Actor::bHasEnteredUnderWater` is never kept up; out of water the game holds breath at its maximum. |
+| F5 | Quest markers point at the fish | They point at the twelve placed spawn references (`SQ09SlaughterfishTarget01..12`), and the fish spawned there swim off. | `hostile_near` and `nearby` find the fish; the prompt says a marker marks a place. |
+
+### 16.3 Results (build 135)
+
+RESULTS_PLACEHOLDER

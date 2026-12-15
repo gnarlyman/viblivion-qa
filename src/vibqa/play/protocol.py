@@ -1,0 +1,603 @@
+"""Observation and action protocol for AI play (spec sections 5.3, 5.5, 7).
+
+Two layers:
+
+* the shim's mailbox protocol: `obs_<seq>.json` written by the shim at each hold, `act_<seq>.txt` (turn
+  files with the existing script verbs) written by the session;
+* the model-facing protocol: `vibqa.play.obs.v1` (a smaller observation in degrees, no pointers, no goal
+  identities) and `vibqa.play.act.v1` (one bounded physical action per reply).
+
+Everything here is pure (no I/O), so it is covered by unit tests without a game.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+SHIM_FPS = 60
+# Look is `counts * fMouseSensitivity` radians with no frame-time scaling (PlayerCharacter.cpp); the
+# sandbox INI pins fMouseSensitivity=0.0020, so 500 counts per radian.
+MOUSE_SENSITIVITY = 0.0020
+COUNTS_PER_RAD = 1.0 / MOUSE_SENSITIVITY
+MAX_COUNTS_PER_FRAME = 100
+MAX_TURN_FRAMES = 600
+
+# Default bindings of the sandbox INI ([Controls] in sandbox_config/Oblivion_default.ini), DIK codes.
+KEY_DIK: dict[str, int] = {
+    "forward": 0x11,
+    "back": 0x1F,
+    "left": 0x1E,
+    "right": 0x20,
+    "activate": 0x39,
+    "pov": 0x13,
+    "ready": 0x21,
+    "jump": 0x12,
+    "sneak": 0x1D,
+    "tab": 0x0F,  # senses v3: closes the inventory, journal and container menus
+    "map": 0x3E,  # senses v3: F4, the map menu (its tabs hold the journal)
+    "run": 0x2A,  # left shift (harness walks only; HOLD_RUN experiment)
+    "quicksave": 0x3F,  # F5, harness only (vibqa.play.checkpoints): never in a model's PRESS_KEYS
+}
+MOVE_DIRS = ("forward", "back", "left", "right")
+PRESS_KEYS = ("pov", "ready", "jump", "sneak")
+
+ACTIVATE_FRAMES = 180
+TAP_DOWN_FRAMES = 3  # key held for 3 frames on a tap (activate / press)
+PRESS_FRAMES = 30
+
+# TESFormDef.h ENUM_FORM_ID (the base form's cFormType) -> the record type shown to the model.
+FORM_TYPES: dict[int, str] = {
+    18: "ACTI",
+    19: "APPA",
+    20: "ARMO",
+    21: "BOOK",
+    22: "CLOT",
+    23: "CONT",
+    24: "DOOR",
+    25: "INGR",
+    26: "LIGH",
+    27: "MISC",
+    28: "STAT",
+    29: "GRAS",
+    30: "TREE",
+    31: "FLOR",
+    32: "FURN",
+    33: "WEAP",
+    34: "AMMO",
+    35: "NPC_",
+    36: "CREA",
+    38: "SLGM",
+    39: "KEYM",
+    40: "ALCH",
+    41: "SBSP",
+    42: "SGST",
+}
+
+ACTION_TYPES = ("look", "move", "activate", "wait", "press", "done", "give_up")
+# Senses v2 (spec section 14): the `nearby` list and the authored `go_to` skill.
+ACTION_TYPES_V2 = (*ACTION_TYPES[:-2], "go_to", *ACTION_TYPES[-2:])
+_ACTION_KEYS: dict[str, dict[str, bool]] = {
+    "go_to": {"type": True, "ref": True},
+    # key -> required
+    "look": {"type": True, "yaw_deg": False, "pitch_deg": False, "stop_on_target": False},
+    "move": {"type": True, "dir": True, "ms": True, "stop_on_target": False},
+    "activate": {"type": True},
+    "wait": {"type": True, "ms": True},
+    "press": {"type": True, "key": True},
+    "done": {"type": True, "claim": False},
+    "give_up": {"type": True, "reason": False},
+}
+_REPLY_KEYS = {"action": True, "why": True, "note": False}
+WHY_MAX_WORDS = 25
+NOTE_MAX_WORDS = 40
+TEXT_MAX_CHARS = 400
+
+
+class ActionError(ValueError):
+    """A model reply that does not satisfy vibqa.play.act.v1."""
+
+
+def _num(obj: dict[str, Any], key: str, lo: float, hi: float) -> float:
+    v = obj[key]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+        raise ActionError(f"action.{key} must be a number")
+    if not (lo <= float(v) <= hi):
+        raise ActionError(f"action.{key}={v} outside {lo:g}..{hi:g}")
+    return float(v)
+
+
+def _words(text: str) -> int:
+    return len(str(text).split())
+
+
+def validate_reply(
+    reply: Any,
+    *,
+    senses: int = 1,
+    nearby_refs: set[str] | None = None,
+    allow_raw: bool = False,
+    n_markers: int | None = None,
+    n_options: int | None = None,
+) -> dict[str, Any]:
+    """Validate a model reply; returns {"action": {...}, "why": str, "note": str}. Raises ActionError.
+
+    `senses` 1 is the session 1 protocol; 2 adds `go_to`, whose `ref` must be in `nearby_refs` (the refs
+    of the observation's `nearby` list); 3 adds markers, menus, combat and swimming (spec section 16).
+    `allow_raw` admits the development-only `raw` action (external driver only, never a model)."""
+    if allow_raw and isinstance(reply, dict) and (reply.get("action") or {}).get("type") == "raw":
+        return _validate_raw(reply)
+    if senses >= 3:
+        from vibqa.play.v3 import validate_reply_v3
+
+        return validate_reply_v3(reply, nearby_refs=nearby_refs, n_markers=n_markers, n_options=n_options)
+    if not isinstance(reply, dict):
+        raise ActionError("reply must be a JSON object")
+    extra = set(reply) - set(_REPLY_KEYS)
+    if extra:
+        raise ActionError(f"unknown reply keys {sorted(extra)}")
+    for k, req in _REPLY_KEYS.items():
+        if req and k not in reply:
+            raise ActionError(f"reply.{k} is required")
+    why = reply.get("why", "")
+    note = reply.get("note", "")
+    if not isinstance(why, str) or not isinstance(note, str):
+        raise ActionError("why and note must be strings")
+    if _words(why) > WHY_MAX_WORDS or len(why) > TEXT_MAX_CHARS:
+        raise ActionError(f"why longer than {WHY_MAX_WORDS} words")
+    if _words(note) > NOTE_MAX_WORDS or len(note) > TEXT_MAX_CHARS:
+        raise ActionError(f"note longer than {NOTE_MAX_WORDS} words")
+    action = reply["action"]
+    if not isinstance(action, dict):
+        raise ActionError("action must be an object")
+    typ = action.get("type")
+    allowed = ACTION_TYPES_V2 if senses >= 2 else ACTION_TYPES
+    if typ not in allowed:
+        raise ActionError(f"unknown action type {typ!r}")
+    spec = _ACTION_KEYS[typ]
+    extra = set(action) - set(spec)
+    if extra:
+        raise ActionError(f"unknown keys for {typ}: {sorted(extra)}")
+    for k, req in spec.items():
+        if req and k not in action:
+            raise ActionError(f"action.{k} is required for {typ}")
+    out: dict[str, Any] = {"type": typ}
+    if typ == "look":
+        out["yaw_deg"] = _num(action, "yaw_deg", -180, 180) if "yaw_deg" in action else 0.0
+        out["pitch_deg"] = _num(action, "pitch_deg", -60, 60) if "pitch_deg" in action else 0.0
+        out["stop_on_target"] = _bool(action, "stop_on_target", True)
+    elif typ == "move":
+        if action["dir"] not in MOVE_DIRS:
+            raise ActionError(f"action.dir must be one of {list(MOVE_DIRS)}")
+        out["dir"] = action["dir"]
+        out["ms"] = _num(action, "ms", 50, 3000)
+        out["stop_on_target"] = _bool(action, "stop_on_target", False)
+    elif typ == "wait":
+        out["ms"] = _num(action, "ms", 50, 5000)
+    elif typ == "press":
+        if action["key"] not in PRESS_KEYS:
+            raise ActionError(f"action.key must be one of {list(PRESS_KEYS)}")
+        out["key"] = action["key"]
+    elif typ == "go_to":
+        ref = action["ref"]
+        if not isinstance(ref, str) or parse_hex_id(ref) is None:
+            raise ActionError("action.ref must be a ref from nearby")
+        ref = fmt_id(parse_hex_id(ref))
+        if nearby_refs is not None and ref not in nearby_refs:
+            raise ActionError(f"action.ref {ref} is not in nearby")
+        out["ref"] = ref
+    elif typ in ("done", "give_up"):
+        k = "claim" if typ == "done" else "reason"
+        txt = action.get(k, "")
+        if not isinstance(txt, str) or len(txt) > TEXT_MAX_CHARS:
+            raise ActionError(f"action.{k} must be a string of at most {TEXT_MAX_CHARS} chars")
+        out[k] = txt
+    return {"action": out, "why": why, "note": note}
+
+
+def _validate_raw(reply: dict[str, Any]) -> dict[str, Any]:
+    """Development only: a hand-written turn file (`vibqa play act` with the external driver)."""
+    a = reply["action"]
+    frames = a.get("frames")
+    lines = a.get("lines") or []
+    if not isinstance(frames, int) or not 1 <= frames <= MAX_TURN_FRAMES:
+        raise ActionError("raw.frames must be an integer 1..600")
+    if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+        raise ActionError("raw.lines must be a list of strings")
+    out = {
+        "type": "raw",
+        "frames": frames,
+        "lines": list(lines),
+        "stop_on_target": bool(a.get("stop_on_target")),
+    }
+    return {"action": out, "why": str(reply.get("why", "")), "note": str(reply.get("note", ""))}
+
+
+def _bool(obj: dict[str, Any], key: str, default: bool) -> bool:
+    if key not in obj:
+        return default
+    v = obj[key]
+    if not isinstance(v, bool):
+        raise ActionError(f"action.{key} must be true or false")
+    return v
+
+
+# JSON schema handed to `claude -p --json-schema` (the reply shape validate_reply accepts).
+REPLY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "action": {
+            "type": "object",
+            "properties": {
+                "type": {"type": "string", "enum": list(ACTION_TYPES)},
+                "yaw_deg": {"type": "number", "minimum": -180, "maximum": 180},
+                "pitch_deg": {"type": "number", "minimum": -60, "maximum": 60},
+                "stop_on_target": {"type": "boolean"},
+                "dir": {"type": "string", "enum": list(MOVE_DIRS)},
+                "ms": {"type": "number", "minimum": 50, "maximum": 5000},
+                "key": {"type": "string", "enum": list(PRESS_KEYS)},
+                "claim": {"type": "string"},
+                "reason": {"type": "string"},
+            },
+            "required": ["type"],
+            "additionalProperties": False,
+        },
+        "why": {"type": "string"},
+        "note": {"type": "string"},
+    },
+    "required": ["action", "why"],
+    "additionalProperties": False,
+}
+
+
+def reply_schema(senses: int = 1) -> dict[str, Any]:
+    """The reply schema for a protocol version (v2 adds `go_to` and its `ref`)."""
+    if senses < 2:
+        return REPLY_SCHEMA
+    import copy
+
+    sch = copy.deepcopy(REPLY_SCHEMA)
+    act = sch["properties"]["action"]
+    act["properties"]["type"]["enum"] = list(ACTION_TYPES_V2)
+    act["properties"]["ref"] = {"type": "string"}
+    return sch
+
+
+@dataclass(slots=True)
+class TurnFile:
+    """A compiled action: the shim turn file for one turn."""
+
+    seq: int
+    frames: int
+    stop_on_target: bool
+    lines: list[str] = field(default_factory=list)
+
+    def text(self) -> str:
+        body = [
+            f"turn {self.seq}",
+            f"frames {self.frames}",
+            f"stop_on_target {1 if self.stop_on_target else 0}",
+        ]
+        return "\n".join([*body, *self.lines, "end"]) + "\n"
+
+
+def ms_to_frames(ms: float) -> int:
+    return max(1, int(round(float(ms) * SHIM_FPS / 1000.0)))
+
+
+def _spread(total: int, n: int) -> list[int]:
+    """Split `total` counts over n frames by cumulative rounding (exact sum)."""
+    out = []
+    prev = 0
+    for k in range(1, n + 1):
+        cur = int(round(total * k / n))
+        out.append(cur - prev)
+        prev = cur
+    return out
+
+
+def look_counts(yaw_deg: float, pitch_deg: float) -> tuple[int, int]:
+    """Mouse counts for a look. Positive yaw (mouse right) turns right; positive pitch (mouse down) looks
+    down, because the game adds dy * fMouseSensitivity to Angle.x (MobileObject::ModLooking)."""
+    dx = int(round(math.radians(yaw_deg) * COUNTS_PER_RAD))
+    dy = int(round(math.radians(pitch_deg) * COUNTS_PER_RAD))
+    return dx, dy
+
+
+def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
+    """Compile a validated physical action to a turn file. `done` / `give_up` are not compiled."""
+    typ = action["type"]
+    if typ == "raw":
+        return TurnFile(
+            seq=seq,
+            frames=int(action["frames"]),
+            stop_on_target=bool(action["stop_on_target"]),
+            lines=list(action["lines"]),
+        )
+    if typ == "look":
+        dx, dy = look_counts(action["yaw_deg"], action["pitch_deg"])
+        n = max(1, math.ceil(max(abs(dx), abs(dy)) / MAX_COUNTS_PER_FRAME))
+        lines: list[str] = []
+        if dx or dy:
+            for i, (sx, sy) in enumerate(zip(_spread(dx, n), _spread(dy, n), strict=True)):
+                if sx or sy:
+                    lines.append(f"{i} mouse_move {sx} {sy}")
+        # One more frame after the last motion, so the turn's pick result is seen before it ends.
+        return TurnFile(seq=seq, frames=n + 1, stop_on_target=bool(action["stop_on_target"]), lines=lines)
+    if typ == "move":
+        n = ms_to_frames(action["ms"])
+        n = max(2, n)
+        dik = KEY_DIK[action["dir"]]
+        return TurnFile(
+            seq=seq,
+            frames=n,
+            stop_on_target=bool(action["stop_on_target"]),
+            lines=[f"0 key_down 0x{dik:02X}", f"{n - 1} key_up 0x{dik:02X}"],
+        )
+    if typ == "activate":
+        dik = KEY_DIK["activate"]
+        return TurnFile(
+            seq=seq,
+            frames=ACTIVATE_FRAMES,
+            stop_on_target=False,
+            lines=[f"0 key_down 0x{dik:02X}", f"{TAP_DOWN_FRAMES} key_up 0x{dik:02X}"],
+        )
+    if typ == "wait":
+        return TurnFile(
+            seq=seq, frames=min(MAX_TURN_FRAMES, ms_to_frames(action["ms"])), stop_on_target=False
+        )
+    if typ == "press":
+        dik = KEY_DIK[action["key"]]
+        return TurnFile(
+            seq=seq,
+            frames=PRESS_FRAMES,
+            stop_on_target=False,
+            lines=[f"0 key_down 0x{dik:02X}", f"{TAP_DOWN_FRAMES} key_up 0x{dik:02X}"],
+        )
+    raise ValueError(f"{typ} actions are not compiled to input")
+
+
+def parse_hex_id(raw: Any) -> int | None:
+    if raw is None:
+        return None
+    try:
+        return int(str(raw), 16)
+    except ValueError:
+        return None
+
+
+def fmt_id(v: int | None) -> str | None:
+    return None if v is None else f"{v:08X}"
+
+
+def yaw_deg_of(obs: dict[str, Any]) -> float | None:
+    rot = obs.get("rot")
+    if not rot:
+        return None
+    return math.degrees(float(rot[1])) % 360.0
+
+
+def pitch_deg_of(obs: dict[str, Any]) -> float | None:
+    rot = obs.get("rot")
+    if not rot:
+        return None
+    return math.degrees(float(rot[0]))
+
+
+def wrap180(deg: float) -> float:
+    d = (deg + 180.0) % 360.0 - 180.0
+    return 180.0 if d == -180.0 else d
+
+
+def target_of(obs: dict[str, Any], names: dict[str, str]) -> dict[str, Any] | None:
+    """Model-facing target: ref, record type, reviewed display name (null when not in the names table)."""
+    tgt = obs.get("target")
+    if not isinstance(tgt, dict) or int(obs.get("mode", 0)) != 1:
+        return None
+    ref = parse_hex_id(tgt.get("ref"))
+    base = parse_hex_id(tgt.get("base"))
+    ftype = tgt.get("form_type")
+    name = None
+    for key in (fmt_id(ref), fmt_id(base)):
+        if key and key in names:
+            name = names[key]
+            break
+    return {
+        "ref": fmt_id(ref),
+        "type": FORM_TYPES.get(int(ftype)) if isinstance(ftype, int) else None,
+        "name": name,
+    }
+
+
+# Senses v2 `nearby` (spec 14.2, tier P).
+NEARBY_RADIUS = 2000.0
+NEARBY_MAX = 12
+# Horizontal field of view of the first-person camera (fDefaultFOV, 75 degrees in the sandbox INI).
+VIEW_FOV_DEG = 75.0
+# Always listed while within the radius: what a player navigates by.
+NEARBY_ALWAYS = ("DOOR", "NPC_", "CREA")
+# Listed (nearest first, up to NEARBY_MAX in all) when they have a display name.
+NEARBY_OTHER = (
+    "ACTI",
+    "CONT",
+    "FLOR",
+    "ALCH",
+    "AMMO",
+    "APPA",
+    "ARMO",
+    "BOOK",
+    "CLOT",
+    "INGR",
+    "KEYM",
+    "MISC",
+    "SGST",
+    "SLGM",
+    "WEAP",
+)
+PLAYER_REF = 0x14
+
+
+def bearing_deg(player_pos: list[float], yaw_deg: float, pos: list[float]) -> float:
+    """Bearing of `pos` relative to the player's heading: negative left, positive right (yaw is clockwise
+    from +y, heading vector (sin yaw, cos yaw))."""
+    dx, dy = float(pos[0]) - float(player_pos[0]), float(pos[1]) - float(player_pos[1])
+    return wrap180(math.degrees(math.atan2(dx, dy)) - yaw_deg)
+
+
+def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
+    """The shim's `nearby` entries with parsed IDs, record type and xy distance; the player is dropped."""
+    out = []
+    ppos = obs.get("pos")
+    if not ppos:
+        return out
+    for e in obs.get("nearby") or []:
+        ref = parse_hex_id(e.get("ref"))
+        if ref is None or ref == PLAYER_REF or not e.get("pos"):
+            continue
+        ft = e.get("ft")
+        out.append(
+            {
+                "ref": fmt_id(ref),
+                "base": fmt_id(parse_hex_id(e.get("base"))),
+                "type": FORM_TYPES.get(int(ft)) if isinstance(ft, int) else None,
+                "pos": [float(v) for v in e["pos"]],
+                "dist": math.dist(ppos[:2], e["pos"][:2]),
+                "dead": e.get("dead"),
+                "hostile": e.get("hostile"),
+                "hp": e.get("hp"),
+                "hp_base": e.get("hp_base"),
+            }
+        )
+    out.sort(key=lambda r: r["dist"])
+    return out
+
+
+def nearby_of(obs: dict[str, Any], name_of: Any) -> list[dict[str, Any]]:
+    """Model-facing `nearby`: doors and actors within NEARBY_RADIUS always, then the nearest named objects,
+    NEARBY_MAX in all, nearest first. `name_of(ref, base)` gives the display name or None."""
+    ppos = obs.get("pos")
+    yaw = yaw_deg_of(obs)
+    if not ppos or yaw is None:
+        return []
+    picked: list[dict[str, Any]] = []
+    rest: list[dict[str, Any]] = []
+    for r in nearby_raw(obs):
+        if r["dist"] > NEARBY_RADIUS or r["type"] is None:
+            continue
+        name = name_of(r["ref"], r["base"])
+        if r["type"] in NEARBY_ALWAYS:
+            picked.append({**r, "name": name})
+        elif r["type"] in NEARBY_OTHER and name:
+            rest.append({**r, "name": name})
+    picked = picked[:NEARBY_MAX]
+    picked += rest[: max(0, NEARBY_MAX - len(picked))]
+    picked.sort(key=lambda r: r["dist"])
+    out = []
+    for r in picked:
+        b = bearing_deg(ppos, yaw, r["pos"])
+        item: dict[str, Any] = {
+            "ref": r["ref"],
+            "type": r["type"],
+            "name": r["name"],
+            "bearing_deg": round(b, 1),
+            "dist": round(r["dist"]),
+            "dz": round(r["pos"][2] - float(ppos[2])),
+            "in_view": abs(b) <= VIEW_FOV_DEG / 2.0,
+        }
+        if r["type"] in ("NPC_", "CREA"):
+            if r.get("dead") is not None:
+                item["dead"] = bool(r["dead"])
+            if r.get("hostile") is not None:
+                item["hostile"] = bool(r["hostile"])
+            hp, hb = r.get("hp"), r.get("hp_base")
+            if isinstance(hp, (int, float)) and isinstance(hb, (int, float)) and hb > 0:
+                item["health_pct"] = int(round(100.0 * max(0.0, min(1.0, hp / hb))))  # the enemy health bar
+        out.append(item)
+    return out
+
+
+def is_interior(obs: dict[str, Any]) -> bool | None:
+    cf = obs.get("cflags")
+    return None if cf is None else bool(int(cf) & 1)
+
+
+def model_observation(
+    obs: dict[str, Any],
+    *,
+    turn: int,
+    world0: int,
+    names: dict[str, str],
+    last: dict[str, Any] | None,
+    senses: int = 1,
+    name_of: Any = None,
+) -> dict[str, Any]:
+    """vibqa.play.obs.v1 (senses 1) or v2 (adds `nearby`) from a shim observation. Never carries pointers,
+    goal identities or extra state. `name_of(ref, base)` names nearby objects (v2)."""
+    mode = int(obs.get("mode", 0))
+    out: dict[str, Any] = {
+        "v": 1,
+        "turn": turn,
+        "stop_reason": str(obs.get("stop_reason", "")),
+        "t_ms": int(round((int(obs.get("world_frame", world0)) - world0) * 1000.0 / SHIM_FPS)),
+        "mode": "game" if mode == 1 else "menu",
+        "menu": None if mode == 1 else (int(obs.get("top_menu", 0)) or None),
+        "cell": fmt_id(parse_hex_id(obs.get("cell_id"))),
+        "interior": is_interior(obs),
+    }
+    if obs.get("pos") is not None:
+        out["pos"] = [round(float(v), 1) for v in obs["pos"]]
+    yaw = yaw_deg_of(obs)
+    pitch = pitch_deg_of(obs)
+    if yaw is not None:
+        out["yaw_deg"] = round(yaw, 1)
+        out["pitch_deg"] = round(pitch or 0.0, 1)
+    out["target"] = target_of(obs, names)
+    if senses >= 2:
+        out["v"] = 2
+        if out["target"] is not None and out["target"]["name"] is None and name_of is not None:
+            tgt = obs.get("target") or {}
+            out["target"]["name"] = name_of(out["target"]["ref"], fmt_id(parse_hex_id(tgt.get("base"))))
+        out["nearby"] = nearby_of(obs, name_of or (lambda r, b: names.get(r or "") or names.get(b or "")))
+    if obs.get("hp") is not None:
+        out["hp"] = round(float(obs["hp"]), 1)
+    out["last"] = last
+    return out
+
+
+def last_summary(
+    action: dict[str, Any] | None, before: dict[str, Any], after: dict[str, Any]
+) -> dict[str, Any] | None:
+    """`last` for the next observation: what the previous action asked for and what actually happened."""
+    if action is None:
+        return None
+    out: dict[str, Any] = {"action": action["type"], "frames": int(after.get("frames_run", 0))}
+    yb, ya = yaw_deg_of(before), yaw_deg_of(after)
+    pb, pa = pitch_deg_of(before), pitch_deg_of(after)
+    if action["type"] == "look":
+        out["asked_yaw_deg"] = action.get("yaw_deg", 0.0)
+        out["asked_pitch_deg"] = action.get("pitch_deg", 0.0)
+        if yb is not None and ya is not None:
+            out["got_yaw_deg"] = round(wrap180(ya - yb), 1)
+        if pb is not None and pa is not None:
+            out["got_pitch_deg"] = round(pa - pb, 1)
+    elif action["type"] == "move":
+        out["dir"] = action["dir"]
+        out["asked_ms"] = action["ms"]
+        if before.get("pos") and after.get("pos"):
+            out["moved"] = round(math.dist(before["pos"][:2], after["pos"][:2]), 1)
+    elif action["type"] in ("go_to", "attack"):
+        for k in ("ref", "marker"):
+            if k in action:
+                out[k] = action[k]
+        if before.get("pos") and after.get("pos"):
+            out["moved"] = round(math.dist(before["pos"][:2], after["pos"][:2]), 1)
+        if after.get("go_to"):
+            out["result"] = after["go_to"]
+    elif action["type"] == "menu_select":
+        out["option"] = action["option"]
+    elif action["type"] == "press":
+        out["key"] = action["key"]
+    elif action["type"] == "wait":
+        out["asked_ms"] = action["ms"]
+    return out

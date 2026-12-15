@@ -1190,6 +1190,15 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     # H-28 width benchmark (24 scenarios, build 16): total throughput 370/490/591/625/596 frames/s
     # at widths 1/4/8/12/16, with GPU p90 94% at 8 and 100% at 12+. 8 reaches 95% of peak.
     default_pv = 8 if mode_norm == "shim" else 1
+    if raw_pv is None and mode_norm == "shim":
+        # Leave room for running AI play sessions under the host ceiling (AGENTS.md section 3); an explicit
+        # --parallel-viblivion is taken as given.
+        from vibqa.play import store as play_store
+
+        plays = len(play_store.active_sessions(cfg.artifacts_root / "ai_sessions"))
+        if plays:
+            default_pv = max(1, min(default_pv, int(cfg.play.max_total_games) - plays))
+            print(f"[sweep] {plays} AI play session(s) running: viblivion width {default_pv}", flush=True)
     parallel_viblivion = max(1, min(16, int(default_pv if raw_pv is None else raw_pv)))
     raw_pc = getattr(args, "parallel_compare", None)
     parallel_compare = max(
@@ -2380,8 +2389,15 @@ def main(argv: list[str] | None = None) -> int:
     wrk.add_argument("--once", action="store_true", help="Process at most one queued job and exit")
     wrk.add_argument("--poll-interval", type=float, default=1.0)
 
+    from vibqa.play.cli import add_play_parser, play_main
+
+    add_play_parser(sub)
+
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
+
+    if args.cmd == "play":
+        return play_main(cfg, args)
 
     if args.cmd in ("init", "setup"):
         return init_workspace(cfg, config_arg=args.config, skip_dlls=bool(args.no_build_dlls))

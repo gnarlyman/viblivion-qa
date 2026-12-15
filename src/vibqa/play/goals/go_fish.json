@@ -1,0 +1,26 @@
+{
+  "id": "go_fish",
+  "goal_text": "Aelwin Merowald, an old fisherman who lives in Weye, needs help. He is somewhere near his house, which you are standing in. Talk to him, take on the task he asks of you, carry it out, and return to him to finish it.",
+  "seed_save": "weye_fish.ess",
+  "private": {
+    "start_cell": "000313B2",
+    "quest": "00185FEE",
+    "accept_stage": 10,
+    "complete_stage": 100,
+    "speaker": "00185FE1",
+    "scales": "00185FE2",
+    "reward": "000C89CB",
+    "watch": "q00185FEE:10:15:20:65:90:100:110,i00185FE2,i000C89CB"
+  },
+  "inventory_items": {
+    "00185FE2": "Rumare Slaughterfish Scales",
+    "000C89CB": "Jewel of the Rumare"
+  },
+  "names_note": "Reviewed map from ref or base form ID to the in-game display name. Other names come from the Oblivion.esm index.",
+  "names": {
+    "00031412": "Door to Weye"
+  },
+  "names_evidence": {
+    "00031412": "HUD label under the crosshair in E:/ViblivionQA/ai_sessions/T11_none_b/frames/t0001.png (build 135)"
+  }
+}

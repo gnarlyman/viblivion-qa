@@ -1,0 +1,283 @@
+"""Display names from the master file (`Oblivion.esm`), for the `nearby` list (spec section 14.2, tier P).
+
+The shim reports form IDs only. This module maps them to the names a player sees on the HUD:
+
+* a base form's `FULL` (doors, NPCs, creatures, containers, activators, items);
+* a load door's caption, `<door name> to <place>`, as the HUD shows it under the crosshair
+  (`HUDInfoMenu.cpp:291-299`): the place is `TESObjectREFR::GetMapNameForLocation` of the linked door
+  (`TESObjectREFR.cpp:5641`): the `FULL` of an interior cell, or for an exterior the map name of the
+  region at the linked door's position (`TESWorldSpace.cpp:838-880`), falling back to the exterior
+  cell's `FULL`. Where several map regions cover a cell, the highest priority one is taken; the engine
+  asks the region list for derived data at the exact point, so on region borders the two can differ.
+
+Only `Oblivion.esm` (load index 00) is indexed. Forms from plugins (index 01 and up) get no name: the
+plugin load order is decided by file times at run time and is not read here. The index is built once
+(about 270 MB read, under a minute) and cached as JSON next to the session artifacts.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import struct
+import zlib
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+INDEX_VERSION = 5  # 4: load_doors; 5: door_approach
+# Base record types whose FULL a player can see under the crosshair or in a list.
+NAMED_TYPES = {
+    b"ACTI",
+    b"ALCH",
+    b"AMMO",
+    b"APPA",
+    b"ARMO",
+    b"BOOK",
+    b"CLOT",
+    b"CONT",
+    b"CREA",
+    b"DOOR",
+    b"FLOR",
+    b"FURN",
+    b"INGR",
+    b"KEYM",
+    b"LIGH",
+    b"MISC",
+    b"NPC_",
+    b"SGST",
+    b"SLGM",
+    b"WEAP",
+}
+_REC = struct.Struct("<4sIII4x")  # type, data size, flags, form ID, (vc info)
+_GRP = struct.Struct("<4sI4sI4x")  # "GRUP", size incl. header, label, group type, (stamp)
+_COMPRESSED = 0x00040000
+# Group types (TES4 format): 0 top, 1 world children, 2/3 interior blocks, 4/5 exterior blocks,
+# 6 cell children, 8/9/10 persistent / temporary / visible-distant children, 7 topic children.
+_CELL_CHILD_GROUPS = (6, 8, 9, 10)
+
+
+@dataclass(slots=True)
+class NameIndex:
+    """Form ID (uppercase 8-hex) -> name, and load-door ref -> `Door to <place>`."""
+
+    names: dict[str, str] = field(default_factory=dict)
+    door_names: dict[str, str] = field(default_factory=dict)
+    source: str = ""
+    # Quest ID -> {"name": FULL, "logs": {stage: journal text}} (senses v3 journal).
+    quests: dict[str, dict] = field(default_factory=dict)
+    # Every door reference with a teleport (XTEL), named or not: activating one changes place. A DOOR
+    # reference not in here (a gate, a cupboard door) only swings open.
+    load_doors: set[str] = field(default_factory=set)
+    # Load door -> [x, y, z, rot_z] where the game sets the player down when coming out through the paired
+    # door (the pair's XTEL destination): a walkable spot just in front of this door, facing away from it.
+    door_approach: dict[str, list[float]] = field(default_factory=dict)
+
+    def name_of(self, ref: str | None, base: str | None) -> str | None:
+        for key in (ref, base):
+            if key and key in self.door_names:
+                return self.door_names[key]
+        for key in (ref, base):
+            if key and key in self.names:
+                return self.names[key]
+        return None
+
+
+def _subrecords(data: bytes) -> Iterator[tuple[bytes, bytes]]:
+    i, n, big = 0, len(data), None
+    while i + 6 <= n:
+        typ = data[i : i + 4]
+        size = struct.unpack_from("<H", data, i + 4)[0]
+        i += 6
+        if big is not None:
+            size, big = big, None
+        if typ == b"XXXX":
+            big = struct.unpack_from("<I", data, i)[0]
+            i += size
+            continue
+        yield typ, data[i : i + size]
+        i += size
+
+
+def _zstr(raw: bytes) -> str:
+    return raw.split(b"\0", 1)[0].decode("cp1252", errors="replace").strip()
+
+
+def _record_data(buf: memoryview, off: int, size: int, flags: int) -> bytes:
+    body = bytes(buf[off : off + size])
+    if flags & _COMPRESSED:
+        return zlib.decompress(body[4:])
+    return body
+
+
+def build_index(esm_path: Path) -> NameIndex:
+    """Walk the master file once. Reads FULL of named base forms, cells and worldspaces, and the XTEL of
+    every reference so that load doors can be captioned by their destination."""
+    data = Path(esm_path).read_bytes()
+    buf = memoryview(data)
+    names: dict[str, str] = {}
+    cell_names: dict[int, str] = {}
+    cell_world: dict[int, int] = {}
+    world_names: dict[int, str] = {}
+    ref_cell: dict[int, int] = {}
+    ref_xtel: dict[int, int] = {}
+    ref_xtel_pos: dict[int, tuple[float, float, float, float]] = {}
+    ref_base: dict[int, int] = {}
+    ref_pos: dict[int, tuple[float, float]] = {}
+    cell_grid: dict[tuple[int, int, int], int] = {}  # (world, x, y) -> cell
+    cell_regions: dict[int, list[int]] = {}
+    region_map: dict[int, tuple[int, str]] = {}  # region -> (priority, map name)
+    quests: dict[str, dict] = {}
+
+    def walk(off: int, end: int, world: int | None, cell: int | None) -> None:
+        while off + 20 <= end:
+            typ = bytes(buf[off : off + 4])
+            if typ == b"GRUP":
+                _, gsize, label, gtype = _GRP.unpack_from(buf, off)
+                gend = off + gsize
+                lab = struct.unpack("<I", label)[0]
+                if gtype == 0:
+                    if label in (b"CELL", b"WRLD", b"REGN", b"QUST") or label in NAMED_TYPES:
+                        walk(off + 20, gend, None, None)
+                elif gtype == 1:
+                    walk(off + 20, gend, lab, None)
+                elif gtype in _CELL_CHILD_GROUPS:
+                    walk(off + 20, gend, world, lab)
+                elif gtype in (2, 3, 4, 5):
+                    walk(off + 20, gend, world, None)
+                off = gend
+                continue
+            rtype, size, flags, fid = _REC.unpack_from(buf, off)
+            body_off = off + 20
+            off = body_off + size
+            if rtype == b"QUST":
+                rec = _record_data(buf, body_off, size, flags)
+                qname, logs, stage = "", {}, None
+                for k, v in _subrecords(rec):
+                    if k == b"FULL":
+                        qname = _zstr(v)
+                    elif k == b"INDX" and len(v) >= 2:
+                        stage = struct.unpack_from("<h", v)[0]
+                    elif k == b"CNAM" and stage is not None and stage not in logs:
+                        logs[stage] = _zstr(v)
+                if qname:
+                    quests[f"{fid:08X}"] = {"name": qname, "logs": {str(k): t for k, t in logs.items()}}
+            elif rtype == b"REGN":
+                rec = _record_data(buf, body_off, size, flags)
+                cur_type, cur_prio = -1, 0
+                for k, v in _subrecords(rec):
+                    if k == b"RDAT" and len(v) >= 6:
+                        cur_type, cur_prio = struct.unpack_from("<I", v)[0], v[5]
+                    elif k == b"RDMP" and cur_type == 4:
+                        name = _zstr(v)
+                        if name and (fid not in region_map or cur_prio > region_map[fid][0]):
+                            region_map[fid] = (cur_prio, name)
+            elif rtype in NAMED_TYPES or rtype in (b"CELL", b"WRLD"):
+                rec = _record_data(buf, body_off, size, flags)
+                subs = list(_subrecords(rec))
+                full = next((_zstr(v) for k, v in subs if k == b"FULL"), "")
+                if rtype == b"CELL":
+                    if full:
+                        cell_names[fid] = full
+                    if world is not None:
+                        cell_world[fid] = world
+                        for k, v in subs:
+                            if k == b"XCLC" and len(v) >= 8:
+                                gx, gy = struct.unpack_from("<ii", v)
+                                cell_grid[(world, gx, gy)] = fid
+                            elif k == b"XCLR":
+                                cell_regions[fid] = list(struct.unpack_from(f"<{len(v) // 4}I", v))
+                elif rtype == b"WRLD":
+                    if full:
+                        world_names[fid] = full
+                elif full:
+                    names[f"{fid:08X}"] = full
+            elif rtype == b"REFR" and cell is not None:
+                rec = _record_data(buf, body_off, size, flags)
+                ref_cell[fid] = cell
+                for k, v in _subrecords(rec):
+                    if k == b"NAME" and len(v) >= 4:
+                        ref_base[fid] = struct.unpack_from("<I", v)[0]
+                    elif k == b"XTEL" and len(v) >= 4:
+                        ref_xtel[fid] = struct.unpack_from("<I", v)[0]
+                        if len(v) >= 28:  # destination ref, x y z, rotation x y z
+                            x, y, z, _rx, _ry, rz = struct.unpack_from("<6f", v, 4)
+                            ref_xtel_pos[fid] = (x, y, z, rz)
+                    elif k == b"DATA" and len(v) >= 8:
+                        ref_pos[fid] = struct.unpack_from("<ff", v)
+
+    # Skip the TES4 header record, then walk the top-level groups.
+    _, hsize, _, _ = _REC.unpack_from(buf, 0)
+    walk(20 + hsize, len(data), None, None)
+
+    def map_name(dest: int) -> str:
+        dcell = ref_cell.get(dest)
+        if dcell is None:
+            return ""
+        w = cell_world.get(dcell)
+        if w is None:  # interior: the cell's own name
+            return cell_names.get(dcell, "")
+        pos = ref_pos.get(dest)
+        if pos is None:
+            return ""
+        ext = cell_grid.get((w, math.floor(pos[0] / 4096.0), math.floor(pos[1] / 4096.0)))
+        if ext is None:
+            return ""
+        best = max((region_map[r] for r in cell_regions.get(ext, []) if r in region_map), default=None)
+        return best[1] if best else cell_names.get(ext, "")
+
+    door_names: dict[str, str] = {}
+    for ref, dest in ref_xtel.items():
+        base_name = names.get(f"{ref_base.get(ref, 0):08X}")
+        place = map_name(dest)
+        if base_name and place:
+            door_names[f"{ref:08X}"] = f"{base_name} to {place}"
+    approach: dict[str, list[float]] = {}
+    for ref, dest in ref_xtel.items():
+        back = ref_xtel_pos.get(dest) if ref_xtel.get(dest) == ref else None
+        if back is not None:
+            approach[f"{ref:08X}"] = [round(v, 3) for v in back]
+    return NameIndex(
+        names=names,
+        door_names=door_names,
+        source=str(esm_path),
+        quests=quests,
+        load_doors={f"{ref:08X}" for ref in ref_xtel},
+        door_approach=approach,
+    )
+
+
+def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
+    """The cached index for this master file (rebuilt when the file's size or time changes)."""
+    p = Path(esm_path)
+    st = p.stat()
+    key = f"{p.name}_{st.st_size}_{int(st.st_mtime)}_v{INDEX_VERSION}"
+    cache = Path(cache_dir) / f"esm_names_{key}.json"
+    if cache.is_file():
+        doc = json.loads(cache.read_text(encoding="utf-8"))
+        return NameIndex(
+            names=doc["names"],
+            door_names=doc["door_names"],
+            source=doc.get("source", ""),
+            quests=doc.get("quests", {}),
+            load_doors=set(doc.get("load_doors", [])),
+            door_approach=doc.get("door_approach", {}),
+        )
+    idx = build_index(p)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache.with_suffix(".tmp")
+    tmp.write_text(
+        json.dumps(
+            {
+                "names": idx.names,
+                "door_names": idx.door_names,
+                "source": idx.source,
+                "quests": idx.quests,
+                "load_doors": sorted(idx.load_doors),
+                "door_approach": idx.door_approach,
+            }
+        ),
+        encoding="utf-8",
+    )
+    tmp.replace(cache)
+    return idx

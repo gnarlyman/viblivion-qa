@@ -48,6 +48,7 @@ from vibqa.db import (
 )
 from vibqa.doctor import run_doctor
 from vibqa.perf import find_regressions, perf_rows
+from vibqa.play import store as play_store
 from vibqa.runners.viblivion_runner import register_viblivion_exe
 from vibqa.sandbox import (
     PINNED_FILES,
@@ -57,6 +58,7 @@ from vibqa.sandbox import (
     normalize_ini_overrides,
 )
 from vibqa.scenarios import load_scenario_index
+from vibqa.web.ai import register_ai_routes
 from vibqa.web.motion import register_motion_routes
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -351,6 +353,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
     app.state.cfg = cfg
     app.state.db = db
     register_motion_routes(app, cfg.artifacts_root)
+    register_ai_routes(app, cfg.artifacts_root, max_total_games=int(cfg.play.max_total_games))
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
@@ -950,6 +953,9 @@ def create_app(cfg: AppConfig) -> FastAPI:
             "worker": db.get_worker_status(),
             # The nav badge needs only these; it used to poll the much heavier /api/overview.
             "job_counts": db.job_counts(),
+            # AI play sessions are not DB runs (they must never pair with comparisons) but hold a game each;
+            # listed so agents checking the host before a sweep see them (AGENTS.md section 3).
+            "ai_sessions": play_store.active_sessions(cfg.artifacts_root / "ai_sessions"),
         }
 
     @app.post("/api/jobs")

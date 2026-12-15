@@ -1,0 +1,48 @@
+[
+ {
+  "action": {
+   "type": "look",
+   "yaw_deg": -90,
+   "stop_on_target": false
+  },
+  "why": "t4"
+ },
+ {
+  "action": {
+   "type": "move",
+   "dir": "forward",
+   "ms": 800
+  },
+  "why": "t4"
+ },
+ {
+  "action": {
+   "type": "wait",
+   "ms": 500
+  },
+  "why": "t4"
+ },
+ {
+  "action": {
+   "type": "look",
+   "yaw_deg": 60,
+   "stop_on_target": false
+  },
+  "why": "t4"
+ },
+ {
+  "action": {
+   "type": "move",
+   "dir": "forward",
+   "ms": 800
+  },
+  "why": "t4"
+ },
+ {
+  "action": {
+   "type": "wait",
+   "ms": 1000
+  },
+  "why": "t4"
+ }
+]

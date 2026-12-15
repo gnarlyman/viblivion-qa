@@ -1,0 +1,9 @@
+[
+ {
+  "action": {
+   "type": "wait",
+   "ms": 500
+  },
+  "why": "T2 no-op of 30 frames"
+ }
+]

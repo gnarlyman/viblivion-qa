@@ -54,7 +54,12 @@ def main(argv: list[str] | None = None) -> int:
         for route in args.pages:
             name = re.sub(r"[^A-Za-z0-9_-]+", "_", route).strip("_")
             try:
-                page.goto(f"{args.base.rstrip('/')}/#{route}", wait_until="networkidle", timeout=60_000)
+                page.goto(f"{args.base.rstrip('/')}/#{route}", wait_until="load", timeout=60_000)
+                try:
+                    # Live pages (AI Sessions polls 4x/s) never go network-idle: that is not a failure.
+                    page.wait_for_load_state("networkidle", timeout=10_000)
+                except Exception:  # noqa: BLE001
+                    pass
             except Exception as exc:  # noqa: BLE001 - report and continue with the next page
                 errors.append(f"goto {route}: {exc}")
             page.wait_for_timeout(args.wait_ms)
