@@ -365,19 +365,18 @@ def review_retreat(rule: Row, vote: Row, turns: list[Row]) -> Row:
     return vote
 
 
-def dialogue_evidence(base: Row, turns: list[Row], votes: dict[str, Row]) -> dict[str, Row | None]:
+def dialogue_evidence(base: Row, turns: list[Row], votes: dict[str, Row]) -> dict[str, Row]:
     """A late conversation can explain a mistimed offer. It never retroactively earns credit."""
-    timing = base.get("timing", {})
     meetings = defaultdict(list)
     for entry in base.get("entries", []):
         rule = entry["rule"]
-        if rule["kind"] == "meet" and (entry["id"] in timing or entry["id"] in votes):
+        if rule["kind"] == "meet" and entry["status"] != "retired":
             meetings[rule["cell"], rule["speaker"]].append(entry)
     if not meetings:
         return {}
     prior: set[str] = set()
     early: dict[str, tuple[int, set[str]]] = {}
-    evidence: dict[str, Row | None] = {}
+    evidence: dict[str, Row] = {}
     cell = None
     for t in turns:
         if t["actor"] != "model":
@@ -412,15 +411,17 @@ def dialogue_evidence(base: Row, turns: list[Row], votes: dict[str, Row]) -> dic
             ref = rule["ref"]
             if not _actor(raw, ref, dead=False) or not (_directed(t, rule, turns) or _activated(t, ref)):
                 continue
-            # A real audience while the proposed prerequisite is false cancels the delay.
-            if uid in timing and _actor(raw, timing[uid]["after_death"], dead=False):
-                evidence[uid] = None
-                continue
-            if not offer or t["model_turn"] - offer[0] <= WINDOW["meet"] or uid in evidence:
+            # Use the dialogue frame itself. An actor can die during a long approach.
+            # A sibling run may propose a delay we don't know about yet.
+            details = evidence.setdefault(uid, {"alive": {}})
+            for actor in after.get("nearby") or []:
+                if actor.get("ft") in (35, 36) and actor.get("dead") == 0:
+                    details["alive"].setdefault(_id(actor.get("ref")), t["model_turn"])
+            if not offer or t["model_turn"] - offer[0] <= WINDOW["meet"] or "after_death" in details:
                 continue
             changed = [r for r in offer[1] if r != ref and _actor(raw, r, dead=True)]
             if len(changed) == 1:
-                evidence[uid] = {"after_death": changed[0], "turns": [offer[0], t["model_turn"]]}
+                details.update(after_death=changed[0], turns=[offer[0], t["model_turn"]])
     return evidence
 
 
@@ -433,12 +434,27 @@ class Trail:
 
     def __init__(self, snapshot: Row | None):
         self.areas = defaultdict(list)
+        timing = (snapshot or {}).get("timing", {})
+        # Variants of a meeting share one offer. Hold all of them only for an unambiguous cue.
+        required = defaultdict(set)
+        rejected = defaultdict(set)
         for e in sorted(
             (snapshot or {}).get("entries", []), key=lambda e: (-e["confidence"], "revision_of" not in e)
         ):
-            if e["status"] != "retired":
-                self.areas[e["rule"]["cell"]].append(e)
-        self.timing = (snapshot or {}).get("timing", {})
+            if e["status"] == "retired":
+                continue
+            rule = e["rule"]
+            self.areas[rule["cell"]].append(e)
+            if cue := timing.get(e["id"]):
+                context = (rule["cell"], rule["kind"], rule["ref"])
+                rejected[context].update(cue.get("ruled_out", {}))
+                if len(cue.get("witnesses", {})) >= 2:
+                    required[context].add(cue["after_death"])
+        self.timing = {}
+        for context, refs in required.items():
+            remaining = refs - rejected[context]
+            if len(remaining) == 1:
+                self.timing[context] = remaining.pop()
         self.offered = set()
         self.pending: dict[str, Row] = {}
         self.heard: set[str] = set()
@@ -475,10 +491,8 @@ class Trail:
             context = (cell, r["kind"], r["ref"])
             if context in self.offered or not _fits(r, raw, view, self.heard):
                 continue
-            timing = self.timing.get(entry["id"])
-            if timing and len(timing["witnesses"]) >= 2 and not _actor(
-                raw, timing["after_death"], dead=True
-            ):
+            prerequisite = self.timing.get(context)
+            if prerequisite and not _actor(raw, prerequisite, dead=True):
                 continue
             self.offered.add(context)
             advice, expected = _describe(r)

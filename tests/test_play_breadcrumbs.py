@@ -447,8 +447,10 @@ def test_learn_dialogue_timing_from_two_late_conversations_and_keep_advice_uncha
     assert hint["turn"] == 17 and hint["id"] == uid
     assert not expose(tr, turns[-1])
     # A live conversation before the change disproves the learned prerequisite.
-    contrary = store.dialogue_evidence(timed, [delayed(entry, dead=0)[-1]], {})
-    assert not store.merge_timing(paired, {"c": contrary})
+    on_time = delayed(entry, dead=0)[-1]
+    on_time["after"]["nearby"].append(dict(ref="00000123", ft=35, dead=0, hostile=0))
+    contrary = store.dialogue_evidence(timed, [on_time], {})
+    assert store.merge_timing(paired, {"c": contrary})[uid] == {"ruled_out": {"00000123": ["c", 17]}}
 
 
 @pytest.mark.parametrize("fault", ["tie", "unknown", "early", "cell", "no speaker", "no input", "wrong menu"])
@@ -498,6 +500,7 @@ def test_only_independent_successful_sessions_can_supply_timing(tmp_path, monkey
     out = tmp_path / "timed.json"
     batch = store.learn(folders, out, base)
     assert store.load(out) == batch
+    assert batch["schema"] == 2  # Older readers must reject a timed batch.
     assert batch["entries"] == base["entries"]
     assert batch["timing"] == {uid: {"after_death": "00000123", "witnesses": {"a": [1, 17], "b": [1, 17]}}}
     assert batch["history"]["a"]["votes"][uid] == "ignored"
@@ -528,3 +531,36 @@ def test_disagreeing_actors_abstain_and_a_held_offer_survives_reload():
     assert not expose(branch, late)
     late["before"]["nearby"][0]["dead"] = 0
     assert expose(branch, late)
+
+
+def test_timing_is_checked_against_live_dialogue_in_same_and_later_batches():
+    entry = meeting()
+    uid = entry["id"]
+    base = {"entries": [entry]}
+    first = store.dialogue_evidence(base, delayed(entry), {uid: {"state": "ignored"}})
+    on_time = delayed(entry, dead=0)[-1]
+    on_time["after"]["nearby"].append(dict(ref="00000123", ft=35, dead=0, hostile=1))
+    negative = store.dialogue_evidence(base, [on_time], {})
+    merged = store.merge_timing({}, {"a": first, "b": first, "c": negative})
+    assert merged[uid] == {"ruled_out": {"00000123": ["c", 17]}}
+    assert store.merge_timing(merged, {"d": first, "e": first}) == merged
+    assert expose(Trail({**base, "timing": merged}), delayed(entry)[1])
+
+    # A long approach can start before the transition and end after it.
+    allowed = store.merge_timing({}, {"a": first, "b": first})
+    on_time["after"]["nearby"][-1]["dead"] = 1
+    no_conflict = store.dialogue_evidence({**base, "timing": allowed}, [on_time], {})
+    assert store.merge_timing(allowed, {"c": no_conflict}) == allowed
+
+
+def test_alternate_meeting_cannot_consume_the_same_offer_before_a_verified_cue():
+    entry = meeting()
+    variant = deepcopy(entry)
+    variant["rule"]["after_dialogue"] = "Companion"
+    variant["id"] = store.digest(variant["rule"])[:16]
+    cue = {entry["id"]: {"after_death": "00000123", "turns": [1, 17]}}
+    trail = Trail({"entries": [variant, entry], "timing": store.merge_timing({}, {"a": cue, "b": cue})})
+    trail.restore({"cell": "00000005", "speakers": ["Companion"]})
+    _, early, late = delayed(entry)
+    assert not expose(trail, early)
+    assert expose(trail, late)
