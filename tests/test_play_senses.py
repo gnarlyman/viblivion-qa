@@ -32,6 +32,37 @@ def test_bearing_convention_matches_movement() -> None:
     assert abs(P.bearing_deg([0, 0, 0], 0.0, [0, -100, 0])) == pytest.approx(180.0)
 
 
+def test_nearby_lists_live_creatures_farther_out() -> None:
+    """H-196: the next live fish waited 3,939 units off, past the 2000 radius, with `hostile` 0 (set only
+    once a creature is aware of the player). Live creatures and hostile people are listed to 4000."""
+    fish = {"ref": "0xFF000801", "base": "0x0000A0C4", "ft": 36, "pos": [0, 3900, -50], "hostile": 0}
+    dead = {**fish, "ref": "0xFF000901", "pos": [0, 3000, -50], "dead": 1}
+    bandit = {"ref": "0x00012345", "base": "0x00000AAB", "ft": 35, "pos": [3500, 0, 0], "hostile": 1}
+    villager = {**bandit, "ref": "0x00012346", "pos": [-3500, 0, 0], "hostile": 0}
+    far_door = {"ref": "0x" + DOOR, "base": "0x000253B0", "ft": 24, "pos": [0, -3000, 0]}
+    obs = _obs([0, 0, 0], 0.0, [fish, dead, bandit, villager, far_door])
+    refs = [n["ref"] for n in P.nearby_of(obs, lambda r, b: "x")]
+    assert refs == ["00012345", "FF000801"]  # the live fish and the hostile person; not the dead, the
+    # friendly person or the door, which stay within 2000
+    beyond = _obs([0, 0, 0], 0.0, [{**fish, "pos": [0, 4100, 0]}])
+    assert P.nearby_of(beyond, lambda r, b: "x") == []
+
+
+def test_target_says_whether_an_actor_is_alive() -> None:
+    """Every actor shown to the model carries `dead`: nearby entries did; the crosshair target now does too,
+    from the same ref's nearby entry. Objects (a door) carry none."""
+    fish = {"ref": "0xFF000901", "base": "0x0000A0C4", "ft": 36, "pos": [0, 80, -20], "dead": 1}
+    door = {"ref": "0x" + DOOR, "base": "0x000253B0", "ft": 24, "pos": [0, 90, 0]}
+    obs = _obs([0, 0, 0], 0.0, [fish, door])
+    obs["mode"] = 1
+    obs["target"] = {"ref": "0xFF000901", "base": "0x0000A0C4", "form_type": 36}
+    assert P.target_of(obs, {})["dead"] is True
+    obs["nearby"] = [{**fish, "dead": 0}, door]
+    assert P.target_of(obs, {})["dead"] is False
+    obs["target"] = {"ref": "0x" + DOOR, "base": "0x000253B0", "form_type": 24}
+    assert "dead" not in P.target_of(obs, {})
+
+
 def test_nearby_lists_doors_first_names_and_drops_unnamed_items() -> None:
     items = [
         {"ref": f"0x0000{i:04X}", "base": "0x00000AAA", "ft": 27, "pos": [10.0 * i, 50, 0]}

@@ -663,3 +663,88 @@ What it needed:
 | Sonnet 5.5, routed outdoor `go_to {ref}` | V2_sonnet_r1..r3 | 3/3 | 8, 9, 9 | about $0.09, 40–44 s | all `arrived`: house to inn door 14 steps, 0 unstuck; inn door to Nerussa 10–11 steps, 0 unstuck |
 
 Every Sonnet run picked the right topic first time; the hand-in line paid out at once ("I'm at a loss for words. You actually found six!").
+
+## 17. Status and next steps (15 December 2026)
+
+Based on a design review by Fable (Claude Fable 5.2) against this spec, [AI_PLAY_DESIGN.md](AI_PLAY_DESIGN.md), H-191 to H-196 and the code.
+
+**Proven on build 135.**
+- **The stack works end to end:** the turn gate, senses v3, authored skills, data-driven judge and save tree.
+- **Go Fish:** Sonnet 5.5 passed 6/6 on the final code (H-196, PR #15): 115–156 turns for the five untrapped runs and 256 for the one that was trapped, $1.3–1.9 each for the five.
+- **A Venerable Vintage:** 6/6, in 8–10 turns at about $0.10 each.
+- **Gate R1:** 20/20.
+- **Resuming from the 12-scale node:** 9–12 turns.
+- **Repeatability:** under the gate the game runs the same each time; the paired X3 bot runs were frame-identical.
+
+**Not proven.**
+- **The model's value.** On prepared quests the model adds nothing measurable: the scripted bot finishes Go Fish 3/3 in 105–106 turns. Its value can only show on quests nobody prepared.
+  - The bot (`MockDriver("go_fish")`, `MockDriver("venerable_vintage")`) is a control, not part of the model's runs. It is hand-written rules with the quest's steps built in, using the same observation and skills as the model.
+  - It shows whether the senses and skills are enough to finish the quest, so that a failed model run can be put down to the model.
+  - Sonnet's runs get only the goal sentence; every action is the model's.
+- **QA value.** Play has not yet produced anything QA can use: no Retail check, no second build, no replay and no game finding. Design gates 5 and 6 (the Retail action check and the distilled comparison) were skipped.
+- **Natural play.** The Go Fish seed sets Health 3000, Blade 50 and a sword (F1), and the wine seed injects the six bottles. Results from these seeds are `injected` branches.
+- **Honest senses.** `inventory` only echoes the judge's watch list (`v3.py` `inventory_of`). It names the reward ("Jewel of the Rumare") before it is earned, and the model can't see anything else it picks up.
+- **Not run:** control 1 of section 14.6 (senses withheld) for Go Fish.
+- **Driver model.** The recent runs used Sonnet, not the Opus of owner decision 2, and this is not recorded as a departure.
+
+**Design rule (owner).** The model works from the real target (a person, creature or item), and every actor it sees carries alive or dead (done for `nearby` and the crosshair target, H-196). Quest markers are a hint at most.
+- The turn order in the prompt is already target first, then marker.
+- The conflict is structural: `go_to {marker}` is the only long-range travel skill, because `go_to {ref}` needs a ref in `nearby`.
+- Prompt lines on markers, looting and breath are Go Fish lessons in general wording, which is a risk of overfitting.
+
+**Next task: quest-ID goals and a held-out baseline.**
+
+`vibqa play start --quest <id>` builds the goal from `Oblivion.esm`:
+- all stages watched, success on the stage flagged complete;
+- the data-driven judge and one "told" sentence;
+- no per-quest file and no `inventory_items`.
+
+Prompt v4 is target first, with the compass labelled as a hint and a `--no-compass` switch.
+
+Done when:
+1. Generated SQ09 and SQ08 goals give the same verdicts as the hand-written ones: 1 bot run and 3 Sonnet runs each.
+2. Go Fish is measured with no compass: 5 runs, pass rate reported whatever it is.
+3. Six unprepared quests, chosen by a rule from the ESM and frozen in advance, are each run 3 times with a 150-turn cap and no console seed. The report gives the pass rate and labels every failure by the capability it lacked.
+
+Size: 2–3 days, no shim change, about $40–60 of model time.
+
+Why first: inventory, memory and the skill ladder are guesses at what blocks arbitrary quests. The baseline ranks the real blockers, and freezing the set before more prompt edits guards against overfitting.
+
+**Then, in order.**
+1. **QA pipe.**
+   - What: a zero-token replay driver that reissues recorded actions, a second build, and one node save checked on Retail (`cross_save.py`, ESS diff).
+   - Exit: replay reproduces the verdict at least 4/5 on build 135, a second build reports its first divergence, and a failing control is flagged.
+2. **Honest character.**
+   - What: the full inventory shown as changes (needs a shim change), magicka and fatigue, retreat, rest and potion skills, and reloading from a node on death.
+   - Exit: Go Fish at least 3/5 with no console-set stats, or a documented level limit.
+3. **Capability ladder, ordered by the baseline's failures.**
+   - Likely first: travel to a named place with no marker, then wait or sleep, books and notes, and trading.
+   - Exit: at least 70% on a tuning set and 50% on a frozen set of 10 or more quests (3 runs each), zero per-quest files, median $2 or less per quest.
+4. **Scale.**
+   - What: quest-edge tickets from nodes, a trial of a cheaper model, and a continuous New Game (gate 8).
+   - Exit: the design's stop rule 3, yield per GPU-hour against scripted sweeps.
+
+**Evidence for "arbitrary quests":** the pass rate on the frozen set, with every failure triaged as an AI stall, a harness problem or a game defect, and zero preparation per quest.
+
+**Owner decisions needed.**
+1. Compass off by default in evaluation, with on as a labelled assist. Recommended: yes.
+2. Seed policy: are console seeds allowed only as labelled `injected` branches?
+3. The rule for choosing held-out quests, and the pass target.
+4. Who writes each goal's one "told" sentence: by hand, or from a walkthrough?
+5. Record Sonnet as the driver and amend decision 2. Trial a cheaper model only after the baseline.
+6. A daily spend cap. A failed 300-turn run costs about $4, so turn caps stay on.
+
+Suggested answers (Claude Opus 5.5, not yet decided by the owner):
+1. Compass off by default.
+2. Console seeds only as labelled exceptions.
+3. Short side quests near the start, chosen by a fixed rule written down before any run.
+4. The told sentence taken from the quest's first journal entry.
+5. Sonnet as the driver.
+6. The spend cap is the owner's number.
+
+**Open harness items carried forward:**
+- Attack timeouts on moving targets: about 10% of turns.
+- H-189 (scripted runs lack `hp`/`mp`) and H-190 (the first frame is darker).
+- Pathing items from H-194: gates as edge attributes, `navmem`, slope costs and step size.
+- Save tree: reload digest, cell-entry and interval triggers, and edges as replayable turn logs.
+- Admission age priorities.

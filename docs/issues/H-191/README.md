@@ -75,7 +75,8 @@ Hand-driven exploration (`X3_explore1..13`, external driver) proved each step on
 | Goal | Driver | Passed | Notes |
 |---|---|---|---|
 | Go Fish | bot, final walker (X3_v3full1/2, X4_bot1) | 3/3 | 105–106 turns, about 160 s |
-| Go Fish | Sonnet 5.5, final walker (S5_full_r1, S6_full_r1..r4) | **4/5** | 123–201 turns, $1.46–$2.42 per pass. S6_full_r3 failed: it had no live fish to find once the only marker was spent ([H-196](../H-196/README.md)) |
+| Go Fish | Sonnet 5.5, final walker (S5_full_r1, S6_full_r1..r4) | 4/5 | 123–201 turns, $1.46–$2.42 per pass. S6_full_r3 failed: it had no live fish to find once the only marker was spent ([H-196](../H-196/README.md)) |
+| Go Fish | Sonnet 5.5, wider sight + `dead` on the target (S8_full_r1..r5, S9_full_r1) | **6/6** | 115–156 turns, $1.34–$1.90; one trapped run recovered in 256 turns (H-196, PR #15) |
 | Go Fish, return trip from node `X3_bot9_t02555` | bot (X3_node2), Sonnet (S4_ret_r1) | 2/2 | 9 and 12 turns |
 | A Venerable Vintage (SQ08) | bot (V1_bot1) | 1/1 | 7 turns, 26 s; inside the inn on the interior pathgrid |
 | A Venerable Vintage (SQ08) | Sonnet 5.5 (V1_sonnet_r1..r3, V2_sonnet_r1..r3) | **6/6** | 8–10 turns, about $0.10 each. V2 has the routed outdoor `go_to {ref}`: no `stuck` walks |
@@ -90,3 +91,8 @@ Hand-driven exploration (`X3_explore1..13`, external driver) proved each step on
 - **Drowning while waiting** (`X3_explore13`, about 200 health): `already_here` idled under water. Fixed: it surfaces first; the prompt says never to wait under water.
 - **Fixture health** (`X3_explore12`, `X3_explore13`): 460 health ran out at 9 scales, 1059 with 12 on the way back. The seed now has 3000 (spec F1).
 - **Test isolation**: `test_goto_door_bot_exits_with_skill_turns` failed in the full suite only, because pytest imported `test_play_session` under two module names and the test patched the wrong one. Fixed in the test.
+
+## Status and next steps
+
+See [spec section 17](../../AI_PLAY_POC_SPEC.md#17-status-and-next-steps-15-december-2026) (Fable's review, 15 December 2026). Next task: goals generated from a quest ID, a target-first prompt with a `--no-compass` switch, and a baseline on six unprepared quests.
+
