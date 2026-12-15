@@ -1547,6 +1547,14 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .ai-turn-guide { margin-bottom: 4px; color: var(--text-2); font-size: 12px; max-width: 650px; white-space: normal; }
 .ai-turn-guide > div { margin: 5px 0; overflow-wrap: anywhere; }
 .ai-turn-guide summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.ai-breadcrumb { border-left-color: var(--violet); background: var(--surface-sunk); }
+.ai-breadcrumb .ai-guide-title strong, .ai-turn-breadcrumb summary, .ai-breadcrumb-review summary { color: var(--violet); }
+.ai-breadcrumb-info, .ai-breadcrumb-review li + li { margin-top: 5px; }
+.ai-breadcrumb-info > div + div { margin-top: 3px; }
+.ai-breadcrumb-review { cursor: auto; }
+.ai-breadcrumb-review summary { cursor: pointer; font-weight: 600; }
+.ai-breadcrumb-review ul { margin: 8px 0 0; padding-left: 16px; }
+.ai-breadcrumb + .ai-breadcrumb { margin-top: 10px; }
 .ai-events td { vertical-align: top; }
 .ai-events td:nth-child(3), .ai-events td:nth-child(5) { white-space: normal; overflow-wrap: anywhere; }
 .ai-events td:nth-child(3) { width: 20%; }

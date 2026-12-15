@@ -1,0 +1,246 @@
+[
+  {
+    "session_id": "NG_v3_01",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": null,
+    "stop_reason": "dead",
+    "local_gate": [],
+    "outside": {
+      "verdict": "failed",
+      "exit_turn": null,
+      "valid_samples": 0,
+      "required_samples": 10,
+      "reasons": [
+        "death or interruption on turns [1347, 1348]"
+      ]
+    }
+  },
+  {
+    "session_id": "NG_v3_02",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": null,
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 2911,
+        "model_turn": 232,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t2718.png",
+        "origin": [
+          353.14,
+          1695.68
+        ],
+        "route_attempts": [
+          {
+            "turn": 3129,
+            "model_turn": 239,
+            "from": [
+              -1073.23,
+              1360.49
+            ],
+            "outcome": "timeout",
+            "to": [
+              602.82,
+              236.5
+            ]
+          },
+          {
+            "turn": 3178,
+            "model_turn": 240,
+            "from": [
+              602.82,
+              236.5
+            ],
+            "outcome": "timeout",
+            "to": [
+              743.37,
+              2025.38
+            ]
+          },
+          {
+            "turn": 3227,
+            "model_turn": 241,
+            "from": [
+              743.37,
+              2025.38
+            ],
+            "outcome": "timeout",
+            "to": [
+              3583.58,
+              2042.41
+            ]
+          },
+          {
+            "turn": 3232,
+            "model_turn": 242,
+            "from": [
+              3583.58,
+              2042.41
+            ],
+            "outcome": "arrived",
+            "to": [
+              3769.54,
+              2046.31
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 2914,
+          "model_turn": 232,
+          "route_destination": "0006B8D4",
+          "position": [
+            389.27,
+            1856.11
+          ],
+          "frame": "frames/t2721.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 3236,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  },
+  {
+    "session_id": "NG_v3_03",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": null,
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 3096,
+        "model_turn": 260,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t2875.png",
+        "origin": [
+          353.3,
+          1695.42
+        ],
+        "route_attempts": [
+          {
+            "turn": 3115,
+            "model_turn": 260,
+            "from": [
+              353.3,
+              1695.42
+            ],
+            "outcome": "timeout",
+            "to": [
+              1125.57,
+              2037.11
+            ]
+          },
+          {
+            "turn": 3164,
+            "model_turn": 261,
+            "from": [
+              1125.57,
+              2037.11
+            ],
+            "outcome": "arrived",
+            "to": [
+              3743.37,
+              2045.22
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 3099,
+          "model_turn": 260,
+          "route_destination": "0004BED7",
+          "position": [
+            389.35,
+            1855.92
+          ],
+          "frame": "frames/t2878.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 3168,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  },
+  {
+    "session_id": "20261215_113312_572a",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": "NG_v3_01_t01197",
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 1293,
+        "model_turn": 103,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t1208.png",
+        "origin": [
+          353.15,
+          1696.3
+        ],
+        "route_attempts": [
+          {
+            "turn": 1312,
+            "model_turn": 103,
+            "from": [
+              353.15,
+              1696.3
+            ],
+            "outcome": "timeout",
+            "to": [
+              1123.12,
+              2037.47
+            ]
+          },
+          {
+            "turn": 1359,
+            "model_turn": 104,
+            "from": [
+              1123.12,
+              2037.47
+            ],
+            "outcome": "arrived",
+            "to": [
+              3739.11,
+              2045.28
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 1296,
+          "model_turn": 103,
+          "route_destination": "0004BED7",
+          "position": [
+            389.31,
+            1856.71
+          ],
+          "frame": "frames/t1211.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 1363,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  }
+]

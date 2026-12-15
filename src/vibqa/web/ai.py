@@ -255,6 +255,14 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         st = store.current_status(d) or {}
         man = store.read_json_cached(d / "manifest.json") or {}
         res = store.read_json_cached(d / "result.json")
+        snapshot = (man.get("options") or {}).get("breadcrumbs")
+        batch = None
+        if isinstance(snapshot, dict):
+            batch = {"sha256": snapshot.get("sha256"),
+                     "available": sum(1 for e in snapshot.get("entries", []) if e.get("status") != "retired")}
+        review_path = _local_file(root, sid, "breadcrumbs_review.json")
+        review_sig = _sig(review_path) if review_path else None
+        review = store.read_json_cached(review_path) if review_path else None
         events = store.tail_events(d, since=int(since), limit=limit)
         for ev in events:
             after = ev.pop("model_obs", None)  # shown once, in the observation panel
@@ -268,6 +276,9 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             "goal_text": man.get("goal_text") or st.get("goal_text"),
             "guidance": st.get("guidance"),
             "guide_source": (man.get("walkthrough") or {}).get("source"),
+            "breadcrumb_batch": batch,
+            "breadcrumb": st.get("breadcrumb"),
+            "breadcrumbs_review": review if isinstance(review, dict) else None,
             "observation": {
                 k: mo.get(k)
                 for k in (
@@ -305,7 +316,9 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                 f"/api/ai/sessions/{sid}/timeline.html" if (d / "timeline.html").is_file() else None
             ),
         }
-        tag = _etag(sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), since, limit)
+        tag = _etag(
+            sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, since, limit
+        )
         return _json(request, body, tag)
 
     @app.get("/api/ai/sessions/{sid}/frames/{name}")

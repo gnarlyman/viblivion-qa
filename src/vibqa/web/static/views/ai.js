@@ -187,7 +187,7 @@ function sourceLink(source) {
 }
 
 function pageOrigin(hint, driver) {
-  const origin = {start: "Session start", arrival: "Area entry", stuck: "Blocked route", requested: driver === "external" ? "Operator requested" : driver === "mock" ? "Script requested" : "AI requested"}[hint.reason] || "Reference";
+  const origin = {start: "Session start", arrival: "Area entry", speech: "Dialogue or notification match", locked: "Locked door in current area", stuck: "Blocked route", requested: driver === "external" ? "Operator requested" : driver === "mock" ? "Script requested" : "AI requested"}[hint.reason] || "Reference";
   return esc(origin) + (hint.query ? " · “" + esc(hint.query) + "”" : "");
 }
 
@@ -243,6 +243,57 @@ function hintHistory(ev) {
   </details>`;
 }
 
+function confidence(value) {
+  return Number.isFinite(value) ? `${Math.round(value * 1000) / 10}%` : "";
+}
+
+function breadcrumbDetails(hint) {
+  const sid = hint.source?.session_id;
+  const source = sid ? `<a class="mono" href="#ai?s=${encodeURIComponent(sid)}">${esc(sid)}</a>${
+    hint.source.turn == null ? "" : ` · turn ${esc(hint.source.turn)}`}` : "";
+  const level = confidence(hint.confidence);
+  return `<div>${esc(hint.advice)}</div>
+    ${hint.expected ? `<div><b>Expected</b> ${esc(hint.expected)}</div>` : ""}
+    ${source ? `<div><b>Source</b> ${source}</div>` : ""}
+    ${level ? `<div><b>Confidence</b> ${level}${hint.status ? ` · ${esc(hint.status)}` : ""}</div>` : ""}`;
+}
+
+function breadcrumbPanel(hint, review) {
+  const changes = Array.isArray(review?.changes) ? review.changes : [];
+  return `${hint?.advice ? `<section class="ai-guide ai-breadcrumb">
+    <div class="ai-guide-title"><strong>Learned advice</strong><span>Turn ${esc(hint.turn)}</span></div>
+    <div class="ai-breadcrumb-info">${breadcrumbDetails(hint)}</div>
+  </section>` : ""}${changes.length ? `<details class="ai-guide ai-breadcrumb ai-breadcrumb-review">
+    <summary>Breadcrumb review · ${changes.length} ${changes.length === 1 ? "update" : "updates"}</summary>
+    ${review.batch_size ? `<div>Confidence across ${esc(review.batch_size)} runs. Evidence below is from this run.</div>` : ""}
+    <ul>${changes.map((c) => `<li>${c.shown_turn == null ? "" : `<b>Turn ${esc(c.shown_turn)}</b> `}${c.advice ? `<div>${esc(c.advice)}</div>` : `<span class="mono">${esc(c.id)}</span> · `}${confidence(c.before) || "—"} → ${
+      confidence(c.after) || "—"}${c.status ? ` · ${esc(c.status)}` : ""}${c.live_state && c.live_state !== c.outcome ? `<div>Live result was ${esc(c.live_state)}.</div>` : ""}${c.reason ? `<div>${esc(c.reason)}</div>` : ""}</li>`).join("")}</ul>
+  </details>` : ""}`;
+}
+
+const BREADCRUMB_STATES = {
+  followed: "Advice followed",
+  verified: "Expected outcome verified",
+  failed: "Expected outcome failed",
+  ignored: "Advice ignored",
+  inconclusive: "Outcome inconclusive",
+};
+
+function breadcrumbHistory(ev) {
+  const updates = Array.isArray(ev.breadcrumb_events) ? ev.breadcrumb_events : [];
+  return `${ev.breadcrumb?.advice ? `<details class="ai-turn-guide ai-turn-breadcrumb">
+    <summary>Learned advice shown</summary>
+    <div class="ai-breadcrumb-info">${breadcrumbDetails(ev.breadcrumb)}</div>
+  </details>` : ""}${updates.map((event) => {
+    const state = Object.hasOwn(BREADCRUMB_STATES, event.state) ? BREADCRUMB_STATES[event.state] : "Breadcrumb update";
+    const reasonLabel = event.state === "verified" || event.state === "failed" ? "Evidence" : "Reason";
+    return `<details class="ai-turn-guide ai-turn-breadcrumb">
+      <summary>${state}${event.shown_turn == null ? "" : ` · shown on turn ${esc(event.shown_turn)}`}</summary>
+      <div class="ai-breadcrumb-info">${breadcrumbDetails(event)}${event.reason ? `<div><b>${reasonLabel}</b> ${esc(event.reason)}</div>` : ""}</div>
+    </details>`;
+  }).join("")}`;
+}
+
 function obsPanel(o) {
   if (!o) return "";
   const rows = [];
@@ -266,7 +317,7 @@ function eventRow(ev) {
     <td>${ev.frame_url ? `<img class="ai-ev-thumb" loading="lazy" src="${esc(ev.frame_url)}" alt="">` : ""}</td>
     <td class="mono">${esc(actionText(ev.action))}</td>
     <td><b>${esc(ev.outcome || "")}</b></td>
-    <td>${hintHistory(ev)}${ev.care ? `<div class="ai-heard">Recovery · ${esc(ev.care.hp_before)} → ${esc(ev.care.hp_after)} HP · ${esc(ev.care.outcome)}</div>` : ""}${esc(ev.why || "")}${ev.heard ? `<div class="ai-heard">“${ev.heard.map(esc).join("” “")}”</div>` : ""}${ev.note ? `<div class="ai-note">note: ${esc(ev.note)}</div>` : ""}</td>
+    <td>${hintHistory(ev)}${breadcrumbHistory(ev)}${ev.care ? `<div class="ai-heard">Recovery · ${esc(ev.care.hp_before)} → ${esc(ev.care.hp_after)} HP · ${esc(ev.care.outcome)}</div>` : ""}${esc(ev.why || "")}${ev.heard ? `<div class="ai-heard">“${ev.heard.map(esc).join("” “")}”</div>` : ""}${ev.note ? `<div class="ai-note">note: ${esc(ev.note)}</div>` : ""}</td>
     <td class="num mono">${ev.hp !== undefined ? Math.round(ev.hp) : ""}</td>
     <td class="mono">${ev.inventory ? invText(ev.inventory) : ""}</td>
   </tr>`;
@@ -276,7 +327,7 @@ async function renderDetail(root, sid) {
   root.innerHTML = `<div class="ai-detail-head"></div>
     <div class="ai-detail">
       <section class="card ai-view"><div class="ai-view-media"><img class="ai-live" alt="Latest frame"></div><div class="ai-view-meta mono"></div></section>
-      <section class="card ai-side"><div class="ai-stats"></div><div class="ai-guidance" hidden></div><div class="ai-obs-wrap"></div></section>
+      <section class="card ai-side"><div class="ai-stats"></div><div class="ai-guidance" hidden></div><div class="ai-breadcrumbs" hidden></div><div class="ai-obs-wrap"></div></section>
     </div>
     <section class="card">${cardHead("Turns", { sub: "newest first" })}
       <div class="table-wrap"><table class="data-table ai-events"><thead><tr><th class="num">#</th><th></th><th>Action</th><th>Outcome</th><th>Why</th><th class="num">HP</th><th>Items</th></tr></thead><tbody></tbody></table></div>
@@ -292,7 +343,9 @@ async function renderDetail(root, sid) {
   let obsHtml = "";
   let statsHtml = "";
   const guide = root.querySelector(".ai-guidance");
+  const breadcrumbs = root.querySelector(".ai-breadcrumbs");
   let guideHtml = "";
+  let breadcrumbHtml = "";
   let previousPassage;
   const apply = (d) => {
     const s = d.session;
@@ -313,6 +366,7 @@ async function renderDetail(root, sid) {
       statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
     ].join("")}</div>${s.inventory ? `<div class="ai-card-line">${invText(s.inventory)}</div>` : ""}${
       d.verdict ? `<div class="ai-card-line">Verdict ${stateBadge(s)} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${
+      d.breadcrumb_batch ? `<div class="ai-card-line">Breadcrumbs · ${esc(d.breadcrumb_batch.available)} available · batch <span class="mono">${esc(String(d.breadcrumb_batch.sha256).slice(0, 8))}</span></div>` : ""}${
       s.waiting_reason ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>` : ""}`;
     if (sh !== statsHtml) { stats.innerHTML = sh; statsHtml = sh; }
     // Older servers pass the event fields through even before they expose live status hints.
@@ -326,6 +380,8 @@ async function renderDetail(root, sid) {
       const html = guidancePanel(current && {driver: s.driver, ...current}, d.observation?.walkthrough || latest?.after_hint, d.guide_source, previousPassage);
       if (html !== guideHtml) { guide.innerHTML = html; guide.hidden = !html; guideHtml = html; }
     }
+    const bh = breadcrumbPanel(d.breadcrumb, d.breadcrumbs_review);
+    if (bh !== breadcrumbHtml) { breadcrumbs.innerHTML = bh; breadcrumbs.hidden = !bh; breadcrumbHtml = bh; }
     const oh = obsPanel(d.observation);
     if (oh !== obsHtml) { obs.innerHTML = oh; obsHtml = oh; }
     if (since < 0 && !d.events?.length && !tbody.rows.length) {

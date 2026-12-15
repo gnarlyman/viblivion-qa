@@ -1,0 +1,77 @@
+[
+  {
+    "action": {
+      "type": "go_to",
+      "ref": "00032A17"
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "go_to",
+      "ref": "00032A17"
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "go_to",
+      "ref": "00032A18"
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "heal"
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "go_to",
+      "ref": "000226A2"
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "heal"
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "go_to",
+      "ref": "000226A2"
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "go_to",
+      "ref": "00032A18"
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "menu_select",
+      "option": 0
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "menu_select",
+      "option": 13
+    },
+    "why": "Repeat the recorded approach and choice."
+  },
+  {
+    "action": {
+      "type": "menu_select",
+      "option": 13
+    },
+    "why": "Repeat the recorded approach and choice."
+  }
+]

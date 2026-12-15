@@ -240,3 +240,52 @@ def test_search_includes_a_short_continuation_without_treating_it_as_progress(tm
     assert guide.read(page=1)["instruction"] == "Tower ambush."
     assert guide.read("tunnel")["instruction"] == "Take the tunnel behind the ambusher."
     assert guide.resolved() == []
+
+
+def test_passage_for_speech_needs_unique_phrase_and_cannot_advance_the_guide():
+    guide = Walkthrough({
+        "version": 1, "source": SOURCE,
+        "text": "Go to the door. Look above the arch.\n\nGo to the door. Meet the innkeeper there.",
+    })
+    assert not guide.match_speech(["Go to the door!"])
+    assert not guide.match_speech(["Above the arch"])
+    hint = guide.match_speech(["Quiet.", "Stranger, LOOK above the arch!"])
+    assert hint["page"] == 1 and hint["reason"] == "speech"
+    assert hint["query"] == "Stranger, LOOK above the arch!"
+    assert guide.current() is None and guide.resolved() == []
+
+
+def test_lock_hint_needs_a_unique_place_and_target_and_lookup_stays_global():
+    guide = Walkthrough({
+        "version": 1, "source": SOURCE,
+        "text": "East Tower. The Gatehouse needs a key.\n\nWest Tower. The Gatehouse needs a key.",
+    })
+    assert not guide.match_lock("Tower", "Gatehouse")
+    assert not guide.match_lock("East Tower", "Gate")
+    assert not guide.match_lock("", "Gatehouse")
+    hint = guide.match_lock("west tower", "Gatehouse")
+    assert hint["reason"] == "locked" and hint["page"] == 2
+    assert guide.read("key", place="West Tower")["page"] == 2
+    assert guide.read("East Tower", place="West Tower")["page"] == 1
+    assert guide.resolved() == [] and guide.current() is None
+
+
+def test_prison_key_query_from_recorded_run_does_not_send_driver_to_later_quest():
+    from pathlib import Path
+
+    from vibqa.play.walkthrough import load_plan
+
+    path = Path(__file__).parents[1] / "src/vibqa/play/walkthroughs/tutorial.json"
+    guide = Walkthrough(load_plan(path))
+    target = "Door to Imperial Subterrane"
+    hint = guide.match_lock("Imperial Prison", target)
+    assert hint and "Goblin Shaman" in hint["instruction"]
+    assert guide.match_lock("The Sanctum", target) is None
+    assert guide.match_lock("Imperial Prison", "Gate") is None
+    assert not guide.match_speech(["An Imperial in the Imperial Prison."], "Imperial Prison")
+    assert guide.match_speech(["Prisoner! Get over by the window, now!"], "Imperial Prison")
+    query = guide.read("Renault key sewers door locked", place="Imperial Prison")
+    assert query["page"] == hint["page"]
+    assert "Baurus" not in query["instruction"]
+    caverns = guide.read("Natural Caverns gate pull rope", place="Natural Caverns")
+    assert caverns["instruction"].startswith("Natural Caverns.")

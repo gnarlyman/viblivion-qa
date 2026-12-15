@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 SHIM_FPS = 60
+TRANSPORT_RETRIES = 3  # driver launch retries at the same frozen observation
 # Look is `counts * fMouseSensitivity` radians with no frame-time scaling (PlayerCharacter.cpp); the
 # sandbox INI pins fMouseSensitivity=0.0020, so 500 counts per radian.
 MOUSE_SENSITIVITY = 0.0020
@@ -395,6 +396,11 @@ def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
                 lines.append(f"{f + 4} key_up 0x2A")
         return TurnFile(seq=seq, frames=len(name) * 6 + 6, stop_on_target=False, lines=lines)
     raise ValueError(f"{typ} actions are not compiled to input")
+
+
+def at_load_menu(obs: dict[str, Any]) -> bool:
+    """The game's save picker can appear directly from play with positive fractional HP."""
+    return obs.get("mode") == 2 and obs.get("top_menu") == 1038
 
 
 def parse_hex_id(raw: Any) -> int | None:

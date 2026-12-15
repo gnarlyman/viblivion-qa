@@ -216,3 +216,63 @@ def test_guide_distinguishes_delivery_from_legacy_after_observation(tmp_path: Pa
     assert now["guidance"]["hint"] == sent and now["next_hint"] == later
     assert result["guidance"] == current and result["observation"]["walkthrough"] == later
     assert client.get("/api/ai/sessions/guide?since=1").json()["guidance"] == current
+
+
+def test_breadcrumb_exposure_evidence_and_review_are_independent(tmp_path: Path) -> None:
+    d = _session(tmp_path, "crumbs", turns=0)
+    manifest = d / "manifest.json"
+    original = json.loads(manifest.read_bytes())
+    snapshot = {"sha256": "abc", "entries": [{"status": "retired"}, {"status": "candidate"}]}
+    manifest.write_text(json.dumps({**original, "options": {"breadcrumbs": snapshot}}), encoding="utf-8")
+    hint = {
+        "id": "prison-retreat",
+        "turn": 4,
+        "advice": "Back away from the gate.",
+        "expected": "The Emperor opens a conversation.",
+        "confidence": 0.4,
+        "status": "candidate",
+        "source": {"session_id": "NG_full_03", "turn": 2},
+    }
+    status = json.loads((d / "status.json").read_bytes())
+    journal = d / "status.jsonl"
+    journal.write_text(json.dumps({**status, "breadcrumb": hint}) + "\n", encoding="utf-8")
+    events = d / "events.jsonl"
+    events.write_text(json.dumps({"model_turn": 4, "breadcrumb": hint}) + "\n", encoding="utf-8")
+
+    client = _client(tmp_path)
+    url = "/api/ai/sessions/crumbs"
+    before = client.get(url).json()
+    assert before["breadcrumb_batch"] == {"sha256": "abc", "available": 1}
+    assert before["breadcrumb"] == hint
+    assert before["events"][0]["breadcrumb"] == hint
+    assert "breadcrumb_events" not in before["events"][0]
+    assert before["breadcrumbs_review"] is None
+
+    evidence = {
+        "id": hint["id"],
+        "turn": 5,
+        "shown_turn": 4,
+        "state": "verified",
+        "reason": "Dialogue opened with the Emperor.",
+        "confidence": 0.4,
+        "source": hint["source"],
+        "advice": hint["advice"],
+        "expected": hint["expected"],
+    }
+    with events.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"model_turn": 5, "breadcrumb_events": [evidence]}) + "\n")
+    with journal.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({**status, "turn": 5}) + "\n")
+    after = client.get(f"{url}?since=4").json()
+    assert after["breadcrumb"] is None
+    assert after["events"][0]["breadcrumb_events"] == [evidence]
+
+    end_url = f"{url}?since=5"
+    tag = client.get(end_url).headers["etag"]
+    change = {"id": hint["id"], "before": 0.4, "after": 0.6, "status": "candidate", "reason": "Verified"}
+    review = {"changes": [change]}
+    (d / "breadcrumbs_review.json").write_text(json.dumps(review), encoding="utf-8")
+    updated = client.get(end_url, headers={"If-None-Match": tag})
+    assert updated.status_code == 200 and updated.headers["etag"] != tag
+    assert updated.json()["breadcrumbs_review"] == review
+    assert updated.json()["events"] == []

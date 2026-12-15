@@ -28,7 +28,7 @@ from pathlib import Path
 from struct import error as struct_error
 from typing import Any
 
-from vibqa.play import journal
+from vibqa.play import journal, protocol
 from vibqa.play.skills import DIALOGUE_MAX_LINES
 from vibqa.play.walkthrough import Walkthrough
 
@@ -277,6 +277,8 @@ def _verify_turn(row: dict[str, Any], seq: int) -> tuple[int, bool]:
     assisted = actor == "human" or (row.get("decision") or {}).get("source") in ("external", "mock")
     if row.get("attempt") != 0 or action.get("type") == "raw" or row.get("injected"):
         raise ValueError("injected, raw or restarted input in New Game turn history")
+    if protocol.at_load_menu(row.get("before") or {}):
+        raise ValueError("input from load menu during New Game session")
     if action.get("type") == "menu_select" and _selects_saved_game(row):
         raise ValueError("loaded another save during New Game session")
     if row.get("seq") is None:

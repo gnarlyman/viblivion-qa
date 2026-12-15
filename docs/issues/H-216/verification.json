@@ -1,0 +1,434 @@
+[
+  {
+    "session_id": "20261215_093635_436e",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": "NG_crumb_02_t01944",
+    "stop_reason": "stalled",
+    "local_gate": [
+      {
+        "activation_turn": 1505,
+        "model_turn": 95,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t1419.png",
+        "origin": [
+          374.65,
+          1696.76
+        ],
+        "route_attempts": [],
+        "crossing": null,
+        "verdict": "unverified"
+      }
+    ],
+    "outside": {
+      "verdict": "unverified",
+      "exit_turn": null,
+      "valid_samples": 0,
+      "required_samples": 10,
+      "reasons": [
+        "no verified physical activation from the required interior to the exterior"
+      ]
+    }
+  },
+  {
+    "session_id": "NG_crumb_03",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": null,
+    "stop_reason": "max_turns",
+    "local_gate": [
+      {
+        "activation_turn": 3091,
+        "model_turn": 382,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t2815.png",
+        "origin": [
+          374.95,
+          1697.74
+        ],
+        "route_attempts": [],
+        "crossing": null,
+        "verdict": "unverified"
+      },
+      {
+        "activation_turn": 3100,
+        "model_turn": 390,
+        "actor": "model",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t2817.png",
+        "origin": [
+          374.96,
+          1696.62
+        ],
+        "route_attempts": [
+          {
+            "turn": 3123,
+            "model_turn": 392,
+            "from": [
+              374.91,
+              1696.49
+            ],
+            "outcome": "stuck",
+            "to": [
+              376.88,
+              1698.51
+            ]
+          }
+        ],
+        "crossing": null,
+        "verdict": "failed"
+      }
+    ],
+    "outside": {
+      "verdict": "unverified",
+      "exit_turn": null,
+      "valid_samples": 0,
+      "required_samples": 10,
+      "reasons": [
+        "no verified physical activation from the required interior to the exterior"
+      ]
+    }
+  },
+  {
+    "session_id": "NG_nav_gate_01",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": "NG_crumb_03_t03132",
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 6,
+        "model_turn": 3,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t0004.png",
+        "origin": [
+          360.18,
+          1701.14
+        ],
+        "route_attempts": [
+          {
+            "turn": 34,
+            "model_turn": 3,
+            "from": [
+              360.18,
+              1701.14
+            ],
+            "outcome": "timeout",
+            "to": [
+              1657.39,
+              2043.92
+            ]
+          },
+          {
+            "turn": 77,
+            "model_turn": 6,
+            "from": [
+              2293.04,
+              2304.93
+            ],
+            "outcome": "arrived",
+            "to": [
+              3751.28,
+              2045.8
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 9,
+          "model_turn": 3,
+          "route_destination": "0004BED7",
+          "position": [
+            393.42,
+            1861.17
+          ],
+          "frame": "frames/t0007.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 81,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  },
+  {
+    "session_id": "NG_nav_gate_02",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": "20261215_093635_436e_t01157",
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 315,
+        "model_turn": 10,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t0306.png",
+        "origin": [
+          362.94,
+          1697.31
+        ],
+        "route_attempts": [
+          {
+            "turn": 334,
+            "model_turn": 10,
+            "from": [
+              362.94,
+              1697.31
+            ],
+            "outcome": "timeout",
+            "to": [
+              1218.25,
+              2039.97
+            ]
+          },
+          {
+            "turn": 377,
+            "model_turn": 11,
+            "from": [
+              1218.25,
+              2039.97
+            ],
+            "outcome": "arrived",
+            "to": [
+              3765.65,
+              2046.56
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 318,
+          "model_turn": 10,
+          "route_destination": "0004BED7",
+          "position": [
+            394.13,
+            1864.51
+          ],
+          "frame": "frames/t0309.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 381,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  },
+  {
+    "session_id": "NG_nav_gate_03",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": "20261215_093635_436e_t01157",
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 78,
+        "model_turn": 2,
+        "actor": "model",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t0077.png",
+        "origin": [
+          349.65,
+          1578.47
+        ],
+        "route_attempts": [
+          {
+            "turn": 129,
+            "model_turn": 5,
+            "from": [
+              349.65,
+              1578.47
+            ],
+            "outcome": "timeout",
+            "to": [
+              2827.2,
+              2051.45
+            ]
+          },
+          {
+            "turn": 146,
+            "model_turn": 6,
+            "from": [
+              2827.2,
+              2051.45
+            ],
+            "outcome": "arrived",
+            "to": [
+              3759.5,
+              2045.35
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 86,
+          "model_turn": 5,
+          "route_destination": "0004BED7",
+          "position": [
+            391.7,
+            1879.22
+          ],
+          "frame": "frames/t0083.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 151,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  },
+  {
+    "session_id": "NG_nav_full_01",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": null,
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 2616,
+        "model_turn": 219,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t2427.png",
+        "origin": [
+          352.76,
+          1695.42
+        ],
+        "route_attempts": [
+          {
+            "turn": 2642,
+            "model_turn": 219,
+            "from": [
+              352.76,
+              1695.42
+            ],
+            "outcome": "timeout",
+            "to": [
+              1530.77,
+              2052.55
+            ]
+          },
+          {
+            "turn": 2681,
+            "model_turn": 220,
+            "from": [
+              1530.77,
+              2052.55
+            ],
+            "outcome": "arrived",
+            "to": [
+              3760.66,
+              2046.53
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 2619,
+          "model_turn": 219,
+          "route_destination": "0004BED7",
+          "position": [
+            389.15,
+            1855.92
+          ],
+          "frame": "frames/t2430.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "failed",
+      "exit_turn": 2685,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": [
+        "death or interruption on turns [1284, 1285, 1286]"
+      ]
+    }
+  },
+  {
+    "session_id": "NG_nav_full_02",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": null,
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 3167,
+        "model_turn": 262,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t2950.png",
+        "origin": [
+          352.58,
+          1697.39
+        ],
+        "route_attempts": [
+          {
+            "turn": 3186,
+            "model_turn": 262,
+            "from": [
+              352.58,
+              1697.39
+            ],
+            "outcome": "timeout",
+            "to": [
+              1167.32,
+              2038.51
+            ]
+          },
+          {
+            "turn": 3234,
+            "model_turn": 263,
+            "from": [
+              1174.88,
+              2035.93
+            ],
+            "outcome": "arrived",
+            "to": [
+              3772.4,
+              2046.31
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 3170,
+          "model_turn": 262,
+          "route_destination": "0004BED7",
+          "position": [
+            390.82,
+            1859.06
+          ],
+          "frame": "frames/t2953.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 3238,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  }
+]

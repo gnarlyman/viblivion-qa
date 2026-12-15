@@ -353,3 +353,73 @@ def test_character_name_never_types_blindly_or_twice(label, monkeypatch):
     s.step = lambda *_: pytest.fail("typing without a verified empty cursor")
     result = skills.name_character(s, "Hero")
     assert result["outcome"] == ("name_verified" if label == "Hero|" else "name_not_ready")
+
+
+def test_directed_inspection_uses_one_uninterrupted_look_then_requests_the_frame():
+    s = _scene()
+    reply = {"action": {"type": "inspect", "yaw_deg": 180, "pitch_deg": -32}, "why": "look up"}
+    action = v3.validate_reply_v3(reply, clean=True)["action"]
+    turns = []
+
+    def step(tf, kind):
+        turns.append((tf, kind))
+        return {"frames_run": tf.frames, "mode": 1}
+
+    s.step = step
+    assert skills.inspect_view(s, {"type": "inspect"})["frames"] == 0
+    result = skills.inspect_view(s, action)
+    assert len(turns) == 1 and turns[0][1] == "look"
+    tf = turns[0][0]
+    assert not tf.stop_on_target and tf.frames == result["frames"] > 0
+    assert all(" mouse_move " in line for line in tf.lines)
+    assert sum(int(line.split()[3]) for line in tf.lines) < 0
+    with pytest.raises(P.ActionError):
+        v3.validate_reply_v3(reply, clean=True, menu_kind="dialogue")
+    reply["action"]["pitch_deg"] = 90
+    with pytest.raises(P.ActionError):
+        v3.validate_reply_v3(reply, clean=True)
+
+
+@pytest.mark.parametrize(
+    "after_scroll, expected",
+    [("visible", "clicked"), ("same", "outside_list"), ("different", "recheck_list")],
+)
+def test_scroll_list_checks_pane_and_relocates_the_requested_row(after_scroll, expected):
+    def menu(y, label):
+        return {
+            "mode": 2, "top_menu": 1032, "cursor": [0, 0], "frames_run": 38,
+            "menu_tiles": [
+                dict(i=3, p=-1, n="skills_list_pane", v=1, y=205),
+                dict(i=4, p=3, n="row", v=1, tg=1, id=99, li=12, x=200, y=y, w=270, h=55),
+                dict(i=5, p=4, n="row_name", v=1, a=200, x=210, y=y+8, w=180, h=38, s=label),
+                dict(i=6, p=-1, n="skills_list_scroll_bar", v=1, tg=1, id=2, x=480, y=237, w=20, h=500),
+                dict(i=7, p=6, n="vertical_scroll_marker", v=1, tg=1, id=3, x=480, y=237, w=20, h=42),
+            ],
+        }
+
+    s = _scene()
+    s.new_game = True
+    s.opt = SimpleNamespace(width=640, height=480)
+    s.cur = menu(865, "Choice")
+    first = v3.menu_of(s.cur, clean=True)
+    assert first["kind"] == "birthsign"
+    assert first["options"][0]["_scroll_px"] == [245, 129, 358]
+    below = v3.menu_of(menu(1200, "Below"), clean=True)
+    assert below["options"][0]["_scroll_px"] == [245, 129, 358]
+    assert v3.public_menu(first)["options"] == [{"i": 0, "label": "Choice"}]
+    clicks = []
+
+    def step(tf, kind):
+        clicks.append(tf)
+        if len(clicks) == 1:
+            s.cur = menu(
+                865 if after_scroll == "same" else 700, "Other" if after_scroll == "different" else "Choice"
+            )
+        else:
+            s.cur = {"mode": 1}
+        return s.cur
+
+    s.step = step
+    result = skills.menu_select(s, 0)
+    assert result["outcome"] == expected
+    assert len(clicks) == (2 if expected == "clicked" else 1)

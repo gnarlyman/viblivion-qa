@@ -295,3 +295,28 @@ def test_lock_keys_are_static_links_and_check_carried_counts_separately(tmp_path
     assert skills.lock_key(session, obs, "00000110") == {
         "id": "00000072", "name": "Brass Key", "carried": True
     }
+
+
+def test_exit_door_search_uses_direct_links_prioritizing_onward_routes(atlas: world.World) -> None:
+    from types import SimpleNamespace
+
+    from vibqa.play import vision
+
+    session = SimpleNamespace(
+        cur={
+            "pos": [0, 0, 0], "cell_id": "00000120",
+            "nearby": [
+                {"ft": 24, "ref": "999", "pos": [1, 0, 0]},
+                {"ft": 24, "ref": "122", "pos": [29, 0, 0]},
+            ],
+        },
+        name_of=lambda ref, base: "Gate" if ref == "00000999" else "Door",
+        world=atlas, area_history=["00000100", "00000120"],
+    )
+    for query in ("exit door", "exits"):
+        exits = vision.compact(vision.survey(session, query))
+        assert [e["leads_to"] for e in exits] == ["One Way Room", "Armory"]
+        assert exits[0]["ref"] == "00000122" and not exits[0]["static"]
+        assert exits[1]["back_to_previous"] and exits[1]["static"] and "ref" not in exits[1]
+    assert atlas.exits("140", [0, 0, 0], None, 8) == []  # unpaired landing
+    assert atlas.exits("DEAD", [0, 0, 0], None, 8) == []
