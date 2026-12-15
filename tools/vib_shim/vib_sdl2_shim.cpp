@@ -517,6 +517,15 @@ static int    g_mouseDx = 0;
 static int    g_mouseDy = 0;
 static Uint32 g_mouseBtnMask = 0;
 
+// AI play turn gate (VIBQA_TURN_DIR). g_turn is false unless that variable is set; every turn-gate code
+// path checks it first, so scripted runs never execute any of it. Inputs delivered during a turn are
+// counted here by AdvanceInputScript and reported in the next observation.
+static bool g_turn = false;
+struct TurnDelivered {
+    LONG64 keyDown, keyUp, mouseDx, mouseDy, btnDown, btnUp, forcedRelease;
+};
+static TurnDelivered g_turnDel = {};
+
 // Synthetic SDL_Event ring queue (delivered via SDL_PeepEvents)
 static const int kSynthQueueCap = 256;
 static SDL_Event_Abi g_synthQ[kSynthQueueCap];
@@ -602,39 +611,44 @@ static void TextCharToDik(char c, int* dik, int* shift) {
     }
 }
 
-static void LoadInputScript() {
-    char path[MAX_PATH] = {};
-    DWORD n = GetEnvironmentVariableA("VIBQA_INPUT_SCRIPT", path, sizeof(path));
-    if (n == 0 || n >= sizeof(path))
-        return;
-    FILE* f = nullptr;
-    if (fopen_s(&f, path, "r") != 0 || !f) {
-        ShimLog("script: failed to open '%s'", path);
-        return;
-    }
-    static char line[16384];
-    while (fgets(line, sizeof(line), f)) {
-        char* p = line;
-        while (*p == ' ' || *p == '\t') ++p;
-        if (*p == '#' || *p == '\r' || *p == '\n' || !*p)
-            continue;
-        char* e = nullptr;
-        LONG64 fr = _strtoi64(p, &e, 10);
-        if (e == p)
-            continue;
-        p = e;
-        while (*p == ' ' || *p == '\t') ++p;
-        char verb[32] = {};
-        int vn = 0;
-        while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' && vn < 31)
-            verb[vn++] = *p++;
-        verb[vn] = '\0';
-        while (*p == ' ' || *p == '\t') ++p;
+// Verbs a turn file (VIBQA_TURN_DIR) may use: physical keys, mouse motion and mouse buttons only.
+static bool IsTurnVerb(const char* verb) {
+    return strcmp(verb, "key_down") == 0 || strcmp(verb, "key_up") == 0 ||
+           strcmp(verb, "mouse_move") == 0 || strcmp(verb, "mouse_button") == 0;
+}
 
-        LONG64 adj = g_bootAnchor ? fr : (fr - g_retailWorldOffset);
-        if (adj < 0)
-            continue;
+// One script line "<frame> <verb> <args>" -> events at frame (baseFrame + <frame>); lines whose frame
+// lands before 0 are dropped. Returns 1 when the line was a frame-numbered directive, 0 for comments
+// and non-numbered lines, and -1 when turnOnly is set and the verb is not a turn verb (nothing added).
+// The startup script passes baseFrame 0 (boot anchor) or -VIBQA_RETAIL_WORLD_FRAME (world anchor),
+// exactly the adjustment LoadInputScript always applied.
+static int ParseScriptLine(char* line, LONG64 baseFrame, bool turnOnly, LONG64* outRel = nullptr) {
+    char* p = line;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p == '#' || *p == '\r' || *p == '\n' || !*p)
+        return 0;
+    char* e = nullptr;
+    LONG64 fr = _strtoi64(p, &e, 10);
+    if (e == p)
+        return 0;
+    p = e;
+    while (*p == ' ' || *p == '\t') ++p;
+    char verb[32] = {};
+    int vn = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' && vn < 31)
+        verb[vn++] = *p++;
+    verb[vn] = '\0';
+    while (*p == ' ' || *p == '\t') ++p;
 
+    if (turnOnly && !IsTurnVerb(verb))
+        return -1;
+    if (outRel)
+        *outRel = fr;
+    LONG64 adj = baseFrame + fr;
+    if (adj < 0)
+        return 1;
+
+    {
         if (strcmp(verb, "key_down") == 0) {
             AddEvent(adj, EV_KEY_DOWN, (int)strtol(p, nullptr, 0), 0);
         } else if (strcmp(verb, "key_up") == 0) {
@@ -717,6 +731,23 @@ static void LoadInputScript() {
             }
         }
     }
+    return 1;
+}
+
+static void LoadInputScript() {
+    char path[MAX_PATH] = {};
+    DWORD n = GetEnvironmentVariableA("VIBQA_INPUT_SCRIPT", path, sizeof(path));
+    if (n == 0 || n >= sizeof(path))
+        return;
+    FILE* f = nullptr;
+    if (fopen_s(&f, path, "r") != 0 || !f) {
+        ShimLog("script: failed to open '%s'", path);
+        return;
+    }
+    static char line[16384];
+    const LONG64 base = g_bootAnchor ? 0 : -g_retailWorldOffset;
+    while (fgets(line, sizeof(line), f))
+        ParseScriptLine(line, base, false);
     fclose(f);
     for (int i = 1; i < g_rcNumOffsets; ++i) {
         LONG64 r = g_rcOffRel[i], v = g_rcOffVal[i];
@@ -1410,6 +1441,7 @@ static inline bool IsSchedWorkerThread() { return g_sched && t_sw != nullptr; }
 
 static bool g_drain = false;   // H-170 worker drain active (VIBQA_DRAIN=1; see InstallDrain)
 static void DrainWorkers();
+static void TurnGate();
 static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     if (g_enabled && IsSchedWorkerThread()) {
         if (lpPerfCount)
@@ -1429,6 +1461,8 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
         if (ret >= g_harnessTickLo && ret < g_harnessTickHi && s_drainFrame != f) {
             s_drainFrame = f;
             DrainWorkers();
+            if (g_turn)
+                TurnGate();   // AI play: may hold this frame until the next action arrives
         }
     }
     if (f != g_lastQpcFrame) {
@@ -1961,6 +1995,49 @@ struct PdbTelemetryConfig {
     uint32_t offNpcFatigue;    // TESActorBaseData::actorData.usFatigue (+0x4E)
     uint32_t offNpcHealth;     // TESHealthForm::iHealth (+0xE8)
     uint32_t offNpcAttr;       // TESAttributes::cAttribute (+0xF8)
+    // AI play turn gate only (no compiled-in default: 0 = not supplied; the session resolves them from the PDB)
+    uint32_t offImFade;        // InterfaceManager::bLockMenuModeForFade
+    uint32_t offImActivateRef; // InterfaceManager::pActivateRef
+    uint32_t offImEnterStack;  // InterfaceManager::iEnterStack[10]
+    // AI play senses v2 (`nearby`, compass); 0 = not supplied and the reads are skipped.
+    uint64_t rvaTes;           // TES* tes
+    uint32_t offTesGrid;       // TES::pGridCellA (GridCellArray*)
+    uint32_t offGridDim;       // GridCellArray -> GridArray::iDimension
+    uint32_t offGridCells;     // GridCellArray::pGridCellA (GridCell[dim*dim])
+    uint32_t sizeGridCell;     // sizeof(GridCell)
+    uint32_t offCellRefs;      // TESObjectCELL::listReferences (BSSimpleList<TESObjectREFR*> by value)
+    uint32_t offFormFlags;     // TESForm::iFormFlags
+    uint32_t offActorLife;     // Actor::eLifeState
+    uint32_t offPcCombatList;  // PlayerCharacter::pPlayerCombatList (BSSimpleList<TESObjectREFR*>*)
+    uint32_t offPcQuestTargets;// PlayerCharacter::listQuestTargets (BSSimpleList<TESQuestTarget*> by value)
+    uint32_t offPcActiveQuest; // PlayerCharacter::pActiveQuest
+    uint32_t offQtTargetRef;   // TESQuestTarget::m_pTargetRef
+    uint32_t offQtLoadDoor;    // TESQuestTarget::m_pClosestLoadDoor
+    // AI play senses v3 (menus, body state, watch list); 0 = not supplied and the reads are skipped.
+    uint64_t rvaMenuList;      // Menu::xMenuList (NiTArray<Tile*>, by value)
+    uint64_t rvaItemCount;     // Script::GetItemCountConditionFunction(ref, form, 0, double&)
+    uint64_t rvaAvCond;        // Script::GetActorValueConditionFunction(ref, (void*)av, 0, double&)
+    uint64_t rvaBaseAvCond;    // Script::GetBaseActorValueConditionFunction(ref, (void*)av, 0, double&)
+    uint64_t rvaQuestStageDone;// TESQuest::IsStageDone(this, UInt8)
+    uint32_t offArrBase;       // NiTArray::m_pBase
+    uint32_t offArrMax;        // NiTArray::m_usMaxSize (UInt16)
+    uint32_t offImCursorReal;  // InterfaceManager::sRealCursorPos (NiPoint3: x px, depth, z px from top)
+    uint32_t offTileName;      // Tile::xName (BSStringT: m_data first)
+    uint32_t offTileTraits;    // Tile::xTraits (NiTList<Value*>)
+    uint32_t offTileChildren;  // Tile::xChildren (NiTList<Tile*>)
+    uint32_t offListHead;      // NiTListBase::m_pkHead
+    uint32_t offItemNext;      // NiTListItem::m_pkNext
+    uint32_t offItemElem;      // NiTListItem::m_element
+    uint32_t offTvIndex;       // Tile::Value::iIndex (UInt16)
+    uint32_t offTvValue;       // Tile::Value::fValue
+    uint32_t offTvString;      // Tile::Value::xString (m_data first)
+    uint32_t offActorInWater;  // Actor::bInWater
+    uint32_t offActorUnderWater;// Actor::bHasEnteredUnderWater
+    uint32_t offActorProcess;  // MobileObject::pCurrentProcess
+    uint32_t offProcMoveMode;  // HighProcess::sMoveMode (UInt16; 0x800 swimming)
+    uint32_t offProcBreath;    // HighProcess::fBreathTimer
+    uint32_t offProcWeaponDrawn;// MiddleHighProcess::bWeaponDrawn
+    uint32_t offQuestStage;    // TESQuest::cCurrentStage (UInt8)
 };
 
 struct PdbSamplePod {
@@ -2122,6 +2199,46 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_npc_fatigue") == 0) { g_pdb.offNpcFatigue = (uint32_t)val; return true; }
     if (_stricmp(key, "off_npc_health") == 0) { g_pdb.offNpcHealth = (uint32_t)val; return true; }
     if (_stricmp(key, "off_npc_attr") == 0) { g_pdb.offNpcAttr = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_im_fade") == 0) { g_pdb.offImFade = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_im_activate_ref") == 0) { g_pdb.offImActivateRef = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_im_enter_stack") == 0) { g_pdb.offImEnterStack = (uint32_t)val; return true; }
+    if (_stricmp(key, "tes") == 0) { g_pdb.rvaTes = val; return true; }
+    if (_stricmp(key, "off_tes_grid") == 0) { g_pdb.offTesGrid = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_grid_dim") == 0) { g_pdb.offGridDim = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_grid_cells") == 0) { g_pdb.offGridCells = (uint32_t)val; return true; }
+    if (_stricmp(key, "size_grid_cell") == 0) { g_pdb.sizeGridCell = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_cell_refs") == 0) { g_pdb.offCellRefs = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_form_flags") == 0) { g_pdb.offFormFlags = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_actor_life") == 0) { g_pdb.offActorLife = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_pc_combat_list") == 0) { g_pdb.offPcCombatList = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_pc_quest_targets") == 0) { g_pdb.offPcQuestTargets = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_pc_active_quest") == 0) { g_pdb.offPcActiveQuest = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_qt_target_ref") == 0) { g_pdb.offQtTargetRef = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_qt_load_door") == 0) { g_pdb.offQtLoadDoor = (uint32_t)val; return true; }
+    if (_stricmp(key, "menu_list") == 0) { g_pdb.rvaMenuList = val; return true; }
+    if (_stricmp(key, "item_count_fn") == 0) { g_pdb.rvaItemCount = val; return true; }
+    if (_stricmp(key, "av_cond_fn") == 0) { g_pdb.rvaAvCond = val; return true; }
+    if (_stricmp(key, "base_av_cond_fn") == 0) { g_pdb.rvaBaseAvCond = val; return true; }
+    if (_stricmp(key, "quest_stage_done_fn") == 0) { g_pdb.rvaQuestStageDone = val; return true; }
+    if (_stricmp(key, "off_arr_base") == 0) { g_pdb.offArrBase = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_arr_max") == 0) { g_pdb.offArrMax = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_im_cursor_real") == 0) { g_pdb.offImCursorReal = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_tile_name") == 0) { g_pdb.offTileName = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_tile_traits") == 0) { g_pdb.offTileTraits = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_tile_children") == 0) { g_pdb.offTileChildren = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_list_head") == 0) { g_pdb.offListHead = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_item_next") == 0) { g_pdb.offItemNext = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_item_elem") == 0) { g_pdb.offItemElem = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_tv_index") == 0) { g_pdb.offTvIndex = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_tv_value") == 0) { g_pdb.offTvValue = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_tv_string") == 0) { g_pdb.offTvString = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_actor_in_water") == 0) { g_pdb.offActorInWater = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_actor_under_water") == 0) { g_pdb.offActorUnderWater = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_actor_process") == 0) { g_pdb.offActorProcess = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_proc_move_mode") == 0) { g_pdb.offProcMoveMode = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_proc_breath") == 0) { g_pdb.offProcBreath = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_proc_weapon_drawn") == 0) { g_pdb.offProcWeaponDrawn = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_quest_stage") == 0) { g_pdb.offQuestStage = (uint32_t)val; return true; }
     return false;
 }
 
@@ -2654,6 +2771,10 @@ static void AdvanceInputScript() {
                 sev.key.repeat = 0;
                 sev.key.keysym.scancode = (int32_t)sc;
                 PushSynthEvent(sev);
+                if (g_turn) {
+                    if (down) ++g_turnDel.keyDown;
+                    else ++g_turnDel.keyUp;
+                }
                 ShimLog("IN f=%lld rel=%lld kbd dik=0x%02X sc=%u %s",
                         (long long)g_frame, (long long)relFrame, dik, (unsigned)sc, down ? "down" : "up");
             }
@@ -2665,6 +2786,10 @@ static void AdvanceInputScript() {
         } else if (ev.type == EV_MOUSE_MOVE) {
             g_mouseDx += ev.a;
             g_mouseDy += ev.b;
+            if (g_turn) {
+                g_turnDel.mouseDx += ev.a;
+                g_turnDel.mouseDy += ev.b;
+            }
             ShimLog("IN f=%lld rel=%lld mouse dx=%d dy=%d",
                     (long long)g_frame, (long long)relFrame, ev.a, ev.b);
         } else if (ev.type == EV_MOUSE_BTN_DOWN || ev.type == EV_MOUSE_BTN_UP) {
@@ -2683,6 +2808,10 @@ static void AdvanceInputScript() {
                 sev.button.state = down ? 1 : 0;
                 sev.button.clicks = 1;
                 PushSynthEvent(sev);
+                if (g_turn) {
+                    if (down) ++g_turnDel.btnDown;
+                    else ++g_turnDel.btnUp;
+                }
                 ShimLog("IN f=%lld rel=%lld btn=%d sdl=%u %s",
                         (long long)g_frame, (long long)relFrame, ev.a, (unsigned)sdlBtn, down ? "down" : "up");
             }
@@ -3050,6 +3179,11 @@ typedef void    (__stdcall *PFN_vkUnmapMemory)(void* dev, uint64_t mem);
 static constexpr int kMaxShots = 1024;
 static LONG64   g_shots[kMaxShots];
 static int      g_shotCount = 0;
+// AI play turn gate (VIBQA_TURN_DIR): install the swapchain hooks and capture one armed present to a path.
+static bool     g_turnHooks = false;
+static bool     g_turnShotArmed = false;
+static char     g_turnShotPath[MAX_PATH] = {};
+static int      g_turnShotOk = -1;   // -1 none yet, 0 failed, 1 written
 static volatile LONG64 g_presentSeq = 0;
 static char     g_shotDir[MAX_PATH] = {};
 
@@ -3153,14 +3287,18 @@ static bool WriteBmp24(const char* path, const uint8_t* src, uint32_t w, uint32_
     return true;
 }
 
-static void CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64 presentNum) {
+// pathOverride: write there instead of <VIBQA_VK_SHOT_DIR>\vk_shot_<presentNum>.bmp (turn gate capture).
+// Returns true when the BMP was written.
+static bool CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64 presentNum,
+                                 const char* pathOverride = nullptr) {
+    bool wrote = false;
     if (!g_device || !g_physDev || !g_instance || !pi || pi->swapchainCount == 0 || !pi->pSwapchains || !pi->pImageIndices)
-        return;
+        return false;
     if (pi->pSwapchains[0] != g_swapchain || g_swapW == 0 || g_swapH == 0)
-        return;
+        return false;
     uint32_t idx = pi->pImageIndices[0];
     if (idx >= g_swapImageCount || !g_swapImages[idx])
-        return;
+        return false;
 
     auto getDev = [&](const char* name) { return g_realVkGetDeviceProcAddr(g_device, name); };
     auto getInst = [&](const char* name) { return g_realVkGetInstanceProcAddr(g_instance, name); };
@@ -3187,7 +3325,7 @@ static void CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64
         !pCopyImgToBuf || !pQueueSubmit || !pCreateBuf || !pGetBufReq || !pGetMemProps ||
         !pAllocMem || !pBindBufMem || !pMapMem || !pUnmapMem) {
         ShimLog("vkcap: missing Vulkan device function pointers");
-        return;
+        return false;
     }
 
     pQueueWaitIdle(queue);
@@ -3198,7 +3336,7 @@ static void CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64
     bci.size = byteSize;
     bci.usage = 0x00000002u; // VK_BUFFER_USAGE_TRANSFER_DST_BIT
     uint64_t buf = 0;
-    if (pCreateBuf(g_device, &bci, nullptr, &buf) != 0) return;
+    if (pCreateBuf(g_device, &bci, nullptr, &buf) != 0) return false;
 
     VkMemoryRequirements req = {};
     pGetBufReq(g_device, buf, &req);
@@ -3213,12 +3351,12 @@ static void CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64
         }
     }
     uint64_t mem = 0;
-    if (memIdx == ~0u) { pDestroyBuf(g_device, buf, nullptr); return; }
+    if (memIdx == ~0u) { pDestroyBuf(g_device, buf, nullptr); return false; }
     VkMemoryAllocateInfo mai = {};
     mai.sType = 5; // VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO
     mai.allocationSize = req.size;
     mai.memoryTypeIndex = memIdx;
-    if (pAllocMem(g_device, &mai, nullptr, &mem) != 0) { pDestroyBuf(g_device, buf, nullptr); return; }
+    if (pAllocMem(g_device, &mai, nullptr, &mem) != 0) { pDestroyBuf(g_device, buf, nullptr); return false; }
     pBindBufMem(g_device, buf, mem, 0);
 
     VkCommandPoolCreateInfo cpci = {};
@@ -3274,8 +3412,12 @@ static void CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64
                 if (pMapMem(g_device, mem, 0, byteSize, 0, &mapped) == 0 && mapped) {
                     bool isRgba = (g_swapFmt == 37 || g_swapFmt == 43); // R8G8B8A8_UNORM / SRGB
                     char outPath[MAX_PATH] = {};
-                    snprintf(outPath, sizeof(outPath), "%s\\vk_shot_%lld.bmp", g_shotDir, (long long)presentNum);
+                    if (pathOverride)
+                        lstrcpynA(outPath, pathOverride, sizeof(outPath));
+                    else
+                        snprintf(outPath, sizeof(outPath), "%s\\vk_shot_%lld.bmp", g_shotDir, (long long)presentNum);
                     bool ok = WriteBmp24(outPath, (const uint8_t*)mapped, g_swapW, g_swapH, isRgba);
+                    wrote = ok;
                     ShimLog("vkcap: present=%lld img=%u %ux%u fmt=%u -> '%s' (%s)",
                             (long long)presentNum, idx, g_swapW, g_swapH, g_swapFmt, outPath, ok ? "ok" : "FAIL");
                     pUnmapMem(g_device, mem);
@@ -3287,6 +3429,7 @@ static void CaptureBeforePresent(void* queue, const VkPresentInfoKHR* pi, LONG64
     }
     pFreeMem(g_device, mem, nullptr);
     pDestroyBuf(g_device, buf, nullptr);
+    return wrote;
 }
 
 static int32_t __stdcall HkCreateDevice(void* physDev, const VkDeviceCreateInfo* pCI, const void* pAlloc, void** pDev) {
@@ -3304,7 +3447,7 @@ static int32_t __stdcall HkCreateDevice(void* physDev, const VkDeviceCreateInfo*
 static int32_t __stdcall HkCreateSwapchainKHR(void* dev, const VkSwapchainCreateInfoKHR* pCI, const void* pAlloc, uint64_t* pSc) {
     VkSwapchainCreateInfoKHR ciCopy;
     const VkSwapchainCreateInfoKHR* useCI = pCI;
-    if (g_shotCount > 0 && pCI) {
+    if ((g_shotCount > 0 || g_turnHooks) && pCI) {
         ciCopy = *pCI;
         ciCopy.imageUsage |= 0x00000001u; // VK_IMAGE_USAGE_TRANSFER_SRC_BIT
         useCI = &ciCopy;
@@ -3539,6 +3682,1161 @@ static void DrainWorkers() {
     }
 }
 
+// ---- AI play turn gate (VIBQA_TURN_DIR; docs/AI_PLAY_POC_SPEC.md section 5) ----
+// Runs only when g_turn is set. TurnGate() is called once per frame from HkQPC at the first HarnessTick
+// clock read, right after the H-170 drain, so every worker is idle and the main thread holds no RHI lock.
+// HarnessTick runs before Controls::Poll, so the events a turn appends at ScriptRelFrame() + offset are
+// delivered by the normal AdvanceInputScript path in the same frame (offset 0) and the frames after.
+// Cycle: SETTLE (neutral frames while a menu fade or transition runs, <= 300) -> CAPTURE (this frame's
+// present is written to frame_<seq>.bmp) -> HOLD (the next gate: write obs_<seq>.json, wait for
+// act_<seq>.txt) -> RUN (budget of gate passes, stop conditions) -> SETTLE ... The held frame is not
+// run until an action arrives; the observation and the captured image describe the same frame.
+enum TurnState { TS_SETTLE = 0, TS_CAPTURE = 1, TS_HOLD = 2, TS_RUN = 3, TS_EXIT = 4 };
+static char     g_turnDir[MAX_PATH] = {};
+static HANDLE   g_turnOwner = nullptr;
+static DWORD    g_turnOwnerPid = 0;
+static DWORD    g_turnHoldTimeoutMs = 900000;
+static int      g_turnState = TS_SETTLE;
+static LONG64   g_turnSeq = 0;            // sequence number of the next observation / action
+static int      g_turnBudget = 0;
+static int      g_turnFramesRun = 0;
+static int      g_turnSettle = 0;
+static bool     g_turnSettleTimeout = false;
+static bool     g_turnStopOnTarget = false;
+static int      g_turnStartMode = 1;
+static uint32_t g_turnStartCell = 0;
+static uint32_t g_turnStartTarget = 0;
+static char     g_turnStopReason[48] = "start";
+static char     g_turnError[48] = {};
+static char     g_turnErrorDetail[240] = {};
+static bool     g_turnPresentOffMain = false;
+static const int kTurnSettleCap = 300;
+static const int kTurnMaxFrames = 600;
+
+struct TurnImPod {
+    bool hasIm;
+    int mode;
+    int fade;
+    int top;
+    bool targetPtrValid;   // pActivateRef is null or a valid user pointer whose reads succeeded
+    bool hasTarget;
+    uint32_t ref;
+    bool hasBase;
+    uint32_t base;
+    int formType;
+};
+
+struct TurnSample {
+    PdbSamplePod s;
+    bool podOk;
+    TurnImPod im;
+    bool imOk;
+    bool valid;
+};
+
+static bool SampleTurnImPod(uintptr_t exeBase, TurnImPod* o) {
+    memset(o, 0, sizeof(*o));
+    __try {
+        uintptr_t im = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaInterfaceMgr);
+        if (!IsValidUserPtr(im))
+            return true;   // hasIm stays false: an invalid sample
+        o->hasIm = true;
+        o->mode = (int)*(volatile uint8_t*)(im + g_pdb.offImMode);
+        o->fade = (int)*(volatile uint8_t*)(im + g_pdb.offImFade);
+        int32_t st[10];
+        for (int i = 0; i < 10; ++i)
+            st[i] = *(volatile int32_t*)(im + g_pdb.offImEnterStack + 4u * (uint32_t)i);
+        int a = 0;   // InterfaceManager::GetEnterStackTop
+        while (a < 10 && st[a])
+            ++a;
+        o->top = (a >= 10) ? st[9] : (a == 0 ? 0 : st[a - 1]);
+        uintptr_t ref = *(volatile uintptr_t*)(im + g_pdb.offImActivateRef);
+        if (ref == 0) {
+            o->targetPtrValid = true;
+            return true;
+        }
+        if (!IsValidUserPtr(ref))
+            return true;
+        o->ref = *(volatile uint32_t*)(ref + g_pdb.offFormId);
+        o->hasTarget = true;
+        o->targetPtrValid = true;
+        uintptr_t base = *(volatile uintptr_t*)(ref + g_pdb.offRefBase);
+        if (IsValidUserPtr(base)) {
+            o->base = *(volatile uint32_t*)(base + g_pdb.offFormId);
+            o->formType = (int)*(volatile uint8_t*)(base + g_pdb.offFormType);
+            o->hasBase = true;
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+static void SampleTurn(TurnSample* t) {
+    memset(t, 0, sizeof(*t));
+    uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+    t->podOk = SamplePdbStatePod(exeBase, &g_pdb, &t->s);
+    t->imOk = SampleTurnImPod(exeBase, &t->im);
+    t->valid = t->podOk && t->imOk && t->s.hasPlayer && t->s.hasCell && t->im.hasIm && t->im.targetPtrValid;
+}
+
+// The activate target the model may act on: only meaningful in game mode (stale in menus).
+static uint32_t TurnTargetId(const TurnSample& t) {
+    return (t.im.hasIm && t.im.mode == 1 && t.im.hasTarget) ? t.im.ref : 0u;
+}
+
+static void TurnPath(char* out, size_t n, const char* name) {
+    _snprintf_s(out, n, _TRUNCATE, "%s\\%s", g_turnDir, name);
+}
+
+// Write through a temp file and rename, so the reader never sees a partial file.
+static bool TurnWriteFile(const char* name, const char* data, size_t len) {
+    char fin[MAX_PATH], tmp[MAX_PATH];
+    TurnPath(fin, sizeof(fin), name);
+    _snprintf_s(tmp, sizeof(tmp), _TRUNCATE, "%s.tmp", fin);
+    HANDLE h = CreateFileA(tmp, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD wr = 0;
+    BOOL ok = WriteFile(h, data, (DWORD)len, &wr, nullptr) && wr == (DWORD)len;
+    CloseHandle(h);
+    if (!ok || !MoveFileExA(tmp, fin, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileA(tmp);
+        return false;
+    }
+    return true;
+}
+
+static bool TurnFileExists(const char* name) {
+    char p[MAX_PATH];
+    TurnPath(p, sizeof(p), name);
+    return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
+}
+
+// Key-up / button-up for everything still down and no pending mouse motion; returns how many released.
+static int TurnReleaseAll() {
+    Uint32 ts = (Uint32)VirtualTickForFrame(g_frame);
+    int n = 0;
+    for (int sc = 0; sc < SDL_NUM_SCANCODES_VAL; ++sc) {
+        if (!g_keyState[sc])
+            continue;
+        g_keyState[sc] = 0;
+        SDL_Event_Abi sev;
+        memset(&sev, 0, sizeof(sev));
+        sev.key.type = SDL_KEYUP_EVENT;
+        sev.key.timestamp = ts;
+        sev.key.windowID = 1;
+        sev.key.keysym.scancode = sc;
+        PushSynthEvent(sev);
+        ShimLog("TURN f=%lld release kbd sc=%d", (long long)g_frame, sc);
+        ++n;
+    }
+    for (Uint8 b = 1; b <= 5; ++b) {
+        Uint32 bit = 1u << (b - 1);
+        if (!(g_mouseBtnMask & bit))
+            continue;
+        g_mouseBtnMask &= ~bit;
+        SDL_Event_Abi sev;
+        memset(&sev, 0, sizeof(sev));
+        sev.button.type = SDL_MOUSEBUTTONUP_EVENT;
+        sev.button.timestamp = ts;
+        sev.button.windowID = 1;
+        sev.button.button = b;
+        sev.button.clicks = 1;
+        PushSynthEvent(sev);
+        ShimLog("TURN f=%lld release btn sdl=%u", (long long)g_frame, (unsigned)b);
+        ++n;
+    }
+    g_mouseDx = 0;
+    g_mouseDy = 0;
+    return n;
+}
+
+static void TurnExit(const char* reason) {
+    if (g_turnState == TS_EXIT)
+        return;
+    g_turnState = TS_EXIT;
+    vkcap::g_turnShotArmed = false;
+    g_numEvents = g_evCursor;   // drop every unfired event
+    int released = TurnReleaseAll();
+    ShimLog("TURN exit reason=%s f=%lld seq=%lld released=%d", reason, (long long)g_frame,
+            (long long)g_turnSeq, released);
+    char buf[256];
+    int n = _snprintf_s(buf, sizeof(buf), _TRUNCATE,
+                        "{\"v\":1,\"reason\":\"%s\",\"seq\":%lld,\"frame\":%lld,\"released\":%d}\n",
+                        reason, (long long)g_turnSeq, (long long)g_frame, released);
+    if (n > 0)
+        TurnWriteFile("shim_exit.json", buf, (size_t)n);
+    if (!g_exitSent && g_realSdlPushEvent) {
+        g_exitSent = true;
+        SDL_Event_Abi qe;
+        memset(&qe, 0, sizeof(qe));
+        qe.type = SDL_QUIT_EVENT;
+        g_realSdlPushEvent(&qe);
+        ShimLog("TURN exit: pushed SDL_QUIT");
+    }
+}
+
+static void TurnSetError(const char* reason, const char* detail) {
+    if (g_turnError[0])
+        return;
+    strncpy_s(g_turnError, sizeof(g_turnError), reason, _TRUNCATE);
+    strncpy_s(g_turnErrorDetail, sizeof(g_turnErrorDetail), detail ? detail : "", _TRUNCATE);
+    ShimLog("TURN gate_error reason=%s detail=%s", g_turnError, g_turnErrorDetail);
+    char buf[512];
+    int n = _snprintf_s(buf, sizeof(buf), _TRUNCATE, "{\"v\":1,\"error\":\"%s\",\"detail\":\"%s\"}\n",
+                        g_turnError, g_turnErrorDetail);
+    if (n > 0)
+        TurnWriteFile("gate_error.json", buf, (size_t)n);
+}
+
+// Exit conditions checked at every gate pass and every 2 ms of a hold; returns the reason or nullptr.
+static const char* TurnExitCheck() {
+    if (TurnFileExists("stop"))
+        return "stop_file";
+    if (g_turnOwner && WaitForSingleObject(g_turnOwner, 0) == WAIT_OBJECT_0)
+        return "owner_died";
+    return nullptr;
+}
+
+static char g_turnObsBuf[131072];
+static int  g_turnObsLen = 0;
+static void TurnObsAdd(const char* fmt, ...) {
+    if (g_turnObsLen < 0 || (size_t)g_turnObsLen >= sizeof(g_turnObsBuf) - 8)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    int m = _vsnprintf_s(g_turnObsBuf + g_turnObsLen, sizeof(g_turnObsBuf) - (size_t)g_turnObsLen, _TRUNCATE, fmt, ap);
+    va_end(ap);
+    if (m > 0)
+        g_turnObsLen += m;
+}
+
+// ---- senses v2: `nearby` and compass markers (spec section 14.2) ----
+// Read at the hold only, with every worker drained, inside an SEH guard. Lists every reference of the
+// player's cell (interior) or of the loaded exterior grid whose base form is not a static, sorted by xy
+// distance; the session decides what the model sees. Deleted (0x20) and disabled (0x800) refs are skipped.
+struct NearbyEnt {
+    uint32_t ref, base, refType;
+    int ft;
+    float pos[3];
+    float d2;
+    int life;      // Actor::eLifeState, -1 for non-actors
+    int hostile;   // in pPlayerCombatList: 1/0, -1 for non-actors or unknown
+    uintptr_t actor;   // the Actor (ACHR / ACRE), 0 otherwise: health is read for the listed ones only
+};
+static const int kNearbyCap = 1024;
+static const int kNearbyOut = 64;
+static const float kNearbyRadius = 4000.0f;
+static NearbyEnt g_nearby[kNearbyCap];
+static int g_nearbyN = 0;
+static int g_nearbyCells = 0;
+static uintptr_t g_combat[64];
+static int g_combatN = 0;
+
+static bool NearbyWanted(int ft) {
+    // ACTI..CREA except LIGH, STAT, GRAS, TREE, FURN; plus KEYM, ALCH, SGST, SLGM (TESFormDef.h ENUM_FORM_ID).
+    return (ft >= 18 && ft <= 36 && ft != 26 && ft != 28 && ft != 29 && ft != 30 && ft != 32) || ft == 38 ||
+           ft == 39 || ft == 40 || ft == 42;
+}
+
+static void NearbyAddCell(uintptr_t cell, const float* ppos) {
+    if (!IsValidUserPtr(cell))
+        return;
+    ++g_nearbyCells;
+    uintptr_t node = cell + g_pdb.offCellRefs;
+    for (int guard = 0; node && guard < 100000; ++guard) {
+        uintptr_t ref = *(volatile uintptr_t*)(node);
+        uintptr_t next = *(volatile uintptr_t*)(node + sizeof(uintptr_t));
+        if (!ref)
+            break;
+        node = IsValidUserPtr(next) ? next : 0;
+        if (!IsValidUserPtr(ref))
+            continue;
+        uint32_t flags = *(volatile uint32_t*)(ref + g_pdb.offFormFlags);
+        if (flags & (0x20u | 0x800u))
+            continue;
+        uintptr_t base = *(volatile uintptr_t*)(ref + g_pdb.offRefBase);
+        if (!IsValidUserPtr(base))
+            continue;
+        int ft = (int)*(volatile uint8_t*)(base + g_pdb.offFormType);
+        if (!NearbyWanted(ft))
+            continue;
+        float x = *(volatile float*)(ref + g_pdb.offPos + 0);
+        float y = *(volatile float*)(ref + g_pdb.offPos + 4);
+        float z = *(volatile float*)(ref + g_pdb.offPos + 8);
+        if (!IsFiniteFloat(x) || !IsFiniteFloat(y) || !IsFiniteFloat(z))
+            continue;
+        float dx = x - ppos[0], dy = y - ppos[1];
+        float d2 = dx * dx + dy * dy;
+        if (d2 > kNearbyRadius * kNearbyRadius)
+            continue;
+        NearbyEnt e;
+        e.ref = *(volatile uint32_t*)(ref + g_pdb.offFormId);
+        e.base = *(volatile uint32_t*)(base + g_pdb.offFormId);
+        e.refType = (uint32_t)*(volatile uint8_t*)(ref + g_pdb.offFormType);
+        e.ft = ft;
+        e.pos[0] = x; e.pos[1] = y; e.pos[2] = z;
+        e.d2 = d2;
+        e.life = -1;
+        e.hostile = -1;
+        e.actor = 0;
+        if ((e.refType == 50 || e.refType == 51) && g_pdb.offActorLife) {   // ACHR / ACRE
+            e.actor = ref;
+            e.life = (int)*(volatile int32_t*)(ref + g_pdb.offActorLife);
+            if (g_pdb.offPcCombatList) {
+                e.hostile = 0;
+                for (int i = 0; i < g_combatN; ++i)
+                    if (g_combat[i] == ref) e.hostile = 1;
+            }
+        }
+        if (g_nearbyN < kNearbyCap) {
+            g_nearby[g_nearbyN++] = e;
+        } else {   // full: replace the farthest
+            int farI = 0;
+            for (int i = 1; i < g_nearbyN; ++i)
+                if (g_nearby[i].d2 > g_nearby[farI].d2) farI = i;
+            if (d2 < g_nearby[farI].d2) g_nearby[farI] = e;
+        }
+    }
+}
+
+// Returns false when the walk faulted (the obs then carries "nearby_ok":0 and no list).
+static bool SampleNearby(const float* ppos) {
+    g_nearbyN = 0;
+    g_nearbyCells = 0;
+    g_combatN = 0;
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t pl = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaPlayer);
+        if (!IsValidUserPtr(pl))
+            return false;
+        if (g_pdb.offPcCombatList) {
+            uintptr_t node = *(volatile uintptr_t*)(pl + g_pdb.offPcCombatList);
+            for (int guard = 0; IsValidUserPtr(node) && guard < 4096 && g_combatN < 64; ++guard) {
+                uintptr_t a = *(volatile uintptr_t*)(node);
+                if (!a) break;
+                g_combat[g_combatN++] = a;
+                node = *(volatile uintptr_t*)(node + sizeof(uintptr_t));
+            }
+        }
+        uintptr_t cell = *(volatile uintptr_t*)(pl + g_pdb.offCell);
+        if (!IsValidUserPtr(cell))
+            return false;
+        uint8_t cflags = *(volatile uint8_t*)(cell + g_pdb.offCellFlags);
+        if (cflags & 1u) {
+            NearbyAddCell(cell, ppos);
+        } else if (g_pdb.rvaTes && g_pdb.offTesGrid && g_pdb.offGridCells && g_pdb.sizeGridCell) {
+            uintptr_t tes = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaTes);
+            uintptr_t grid = IsValidUserPtr(tes) ? *(volatile uintptr_t*)(tes + g_pdb.offTesGrid) : 0;
+            if (IsValidUserPtr(grid)) {
+                int dim = (int)*(volatile int32_t*)(grid + g_pdb.offGridDim);
+                uintptr_t cells = *(volatile uintptr_t*)(grid + g_pdb.offGridCells);
+                if (dim > 0 && dim <= 15 && IsValidUserPtr(cells)) {
+                    for (int i = 0; i < dim * dim; ++i)
+                        NearbyAddCell(*(volatile uintptr_t*)(cells + (uintptr_t)i * g_pdb.sizeGridCell), ppos);
+                }
+            }
+        } else {
+            NearbyAddCell(cell, ppos);
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_nearbyN = 0;
+        return false;
+    }
+}
+
+static void TurnObsAdd(const char* fmt, ...);
+
+static void TurnAddNearby(const TurnSample& t) {
+    if (!g_pdb.offCellRefs || !g_pdb.offFormFlags || !t.s.hasPlayer)
+        return;
+    bool ok = SampleNearby(t.s.pos);
+    TurnObsAdd(",\"nearby_ok\":%d,\"nearby_cells\":%d", ok ? 1 : 0, g_nearbyCells);
+    if (!ok)
+        return;
+    // Partial selection sort: nearest kNearbyOut.
+    int n = g_nearbyN < kNearbyOut ? g_nearbyN : kNearbyOut;
+    for (int i = 0; i < n; ++i) {
+        int m = i;
+        for (int j = i + 1; j < g_nearbyN; ++j)
+            if (g_nearby[j].d2 < g_nearby[m].d2) m = j;
+        if (m != i) { NearbyEnt tmp = g_nearby[i]; g_nearby[i] = g_nearby[m]; g_nearby[m] = tmp; }
+    }
+    TurnObsAdd(",\"nearby_total\":%d,\"nearby\":[", g_nearbyN);
+    for (int i = 0; i < n; ++i) {
+        const NearbyEnt& e = g_nearby[i];
+        TurnObsAdd("%s{\"ref\":\"0x%08X\",\"base\":\"0x%08X\",\"ft\":%d,\"pos\":[%.2f,%.2f,%.2f]", i ? "," : "",
+                   (unsigned)e.ref, (unsigned)e.base, e.ft, (double)e.pos[0], (double)e.pos[1], (double)e.pos[2]);
+        if (e.life >= 0)
+            TurnObsAdd(",\"life\":%d,\"dead\":%d", e.life, (e.life == 1 || e.life == 2) ? 1 : 0);
+        if (e.hostile >= 0)
+            TurnObsAdd(",\"hostile\":%d", e.hostile);
+        if (e.actor && g_pdb.rvaAvCond && g_pdb.rvaBaseAvCond) {
+            // Health (actor value 8) through the script condition functions, which dispatch the virtual
+            // Actor/Creature getters themselves. Main thread, at the hold.
+            typedef bool (*PFN_AvCond)(void*, void*, void*, double*);
+            double cur = -1.0, base = -1.0;
+            __try {
+                uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+                ((PFN_AvCond)(exeBase + (uintptr_t)g_pdb.rvaAvCond))((void*)e.actor, (void*)(uintptr_t)8, nullptr,
+                                                                      &cur);
+                ((PFN_AvCond)(exeBase + (uintptr_t)g_pdb.rvaBaseAvCond))((void*)e.actor, (void*)(uintptr_t)8,
+                                                                          nullptr, &base);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                cur = base = -1.0;
+            }
+            if (cur > -1.0 && base > 0.0)
+                TurnObsAdd(",\"hp\":%.1f,\"hp_base\":%.1f", cur, base);
+        }
+        TurnObsAdd("}");
+    }
+    TurnObsAdd("]");
+}
+
+// Compass quest markers: PlayerCharacter::listQuestTargets as the HUD reads it (HUDMainMenu.cpp:724-782).
+// The list is the one the HUD rebuilt for the last drawn frame; a load door stands in for a target
+// behind it. Null pActiveQuest means no markers.
+static void TurnAddMarkers(const TurnSample& t) {
+    if (!g_pdb.offPcQuestTargets || !g_pdb.offPcActiveQuest || !g_pdb.offQtTargetRef || !g_pdb.offQtLoadDoor ||
+        !t.s.hasPlayer)
+        return;
+    char tmp[2048];
+    int len = 0;
+    int count = 0;
+    bool ok = true;
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t pl = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaPlayer);
+        if (!IsValidUserPtr(pl)) {
+            ok = false;
+        } else {
+            uintptr_t quest = *(volatile uintptr_t*)(pl + g_pdb.offPcActiveQuest);
+            if (IsValidUserPtr(quest)) {
+                uint32_t qid = *(volatile uint32_t*)(quest + g_pdb.offFormId);
+                len += _snprintf_s(tmp + len, sizeof(tmp) - (size_t)len, _TRUNCATE, ",\"active_quest\":\"0x%08X\"",
+                                   (unsigned)qid);
+                if (g_pdb.offQuestStage)
+                    len += _snprintf_s(tmp + len, sizeof(tmp) - (size_t)len, _TRUNCATE, ",\"active_quest_stage\":%u",
+                                       (unsigned)*(volatile uint8_t*)(quest + g_pdb.offQuestStage));
+                len += _snprintf_s(tmp + len, sizeof(tmp) - (size_t)len, _TRUNCATE, ",\"markers\":[");
+                uintptr_t node = pl + g_pdb.offPcQuestTargets;
+                for (int guard = 0; node && guard < 64 && len < (int)sizeof(tmp) - 200; ++guard) {
+                    uintptr_t qt = *(volatile uintptr_t*)(node);
+                    uintptr_t next = *(volatile uintptr_t*)(node + sizeof(uintptr_t));
+                    if (!IsValidUserPtr(qt))
+                        break;
+                    node = IsValidUserPtr(next) ? next : 0;
+                    uintptr_t door = *(volatile uintptr_t*)(qt + g_pdb.offQtLoadDoor);
+                    uintptr_t tgt = *(volatile uintptr_t*)(qt + g_pdb.offQtTargetRef);
+                    uintptr_t at = IsValidUserPtr(door) ? door : tgt;
+                    if (!IsValidUserPtr(at))
+                        continue;
+                    float x = *(volatile float*)(at + g_pdb.offPos + 0);
+                    float y = *(volatile float*)(at + g_pdb.offPos + 4);
+                    float z = *(volatile float*)(at + g_pdb.offPos + 8);
+                    if (!IsFiniteFloat(x) || !IsFiniteFloat(y) || !IsFiniteFloat(z))
+                        continue;
+                    uint32_t tid = IsValidUserPtr(tgt) ? *(volatile uint32_t*)(tgt + g_pdb.offFormId) : 0u;
+                    uint32_t did = IsValidUserPtr(door) ? *(volatile uint32_t*)(door + g_pdb.offFormId) : 0u;
+                    len += _snprintf_s(tmp + len, sizeof(tmp) - (size_t)len, _TRUNCATE,
+                                       "%s{\"target\":\"0x%08X\",\"door\":\"0x%08X\",\"pos\":[%.2f,%.2f,%.2f]}",
+                                       count ? "," : "", (unsigned)tid, (unsigned)did, (double)x, (double)y, (double)z);
+                    ++count;
+                }
+                len += _snprintf_s(tmp + len, sizeof(tmp) - (size_t)len, _TRUNCATE, "]");
+            } else {
+                len += _snprintf_s(tmp + len, sizeof(tmp) - (size_t)len, _TRUNCATE, ",\"active_quest\":null,\"markers\":[]");
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    if (ok && len > 0)
+        TurnObsAdd("%s", tmp);
+    else
+        TurnObsAdd(",\"markers_ok\":0");
+}
+
+// ---- senses v3: body state, watch list, menu tiles (docs/AI_PLAY_POC_SPEC.md section 16) ----
+// Body: what the player feels and the HUD shows (breath meter, weapon in hand), from the player's
+// HighProcess. Read at the hold only, inside an SEH guard.
+static void TurnAddBody(const TurnSample& t) {
+    if (!g_pdb.offActorProcess || !g_pdb.offActorInWater || !t.s.hasPlayer)
+        return;
+    int inWater = -1, under = -1, swim = -1, weapon = -1;
+    float breath = -1.0f;
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t pl = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaPlayer);
+        if (!IsValidUserPtr(pl))
+            return;
+        inWater = *(volatile uint8_t*)(pl + g_pdb.offActorInWater) ? 1 : 0;
+        if (g_pdb.offActorUnderWater)
+            under = *(volatile uint8_t*)(pl + g_pdb.offActorUnderWater) ? 1 : 0;
+        uintptr_t proc = *(volatile uintptr_t*)(pl + g_pdb.offActorProcess);
+        if (IsValidUserPtr(proc)) {
+            if (g_pdb.offProcMoveMode)
+                swim = (*(volatile uint16_t*)(proc + g_pdb.offProcMoveMode) & 0x800u) ? 1 : 0;
+            if (g_pdb.offProcBreath) {
+                float b = *(volatile float*)(proc + g_pdb.offProcBreath);
+                if (IsFiniteFloat(b)) breath = b;
+            }
+            if (g_pdb.offProcWeaponDrawn)
+                weapon = *(volatile uint8_t*)(proc + g_pdb.offProcWeaponDrawn) ? 1 : 0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        TurnObsAdd(",\"body_ok\":0");
+        return;
+    }
+    TurnObsAdd(",\"body\":{\"in_water\":%d,\"underwater\":%d,\"swimming\":%d,\"breath\":%.3f,\"weapon_out\":%d}",
+               inWater, under, swim, (double)breath, weapon);
+}
+
+// Watch list (VIBQA_TURN_WATCH="q00185FEE:10:100,i00185FE2"): for the private judge (quest stages) and the
+// goal's inventory items. Quests report cCurrentStage and IsStageDone for the listed stages; items report
+// the player's count through the GetItemCount condition function. Called at the hold on the main thread.
+struct TurnWatch { char kind; uint32_t id; int nStages; uint8_t stages[8]; };
+static TurnWatch g_watch[16];
+static int g_watchN = 0;
+
+static void TurnParseWatch(const char* raw) {
+    g_watchN = 0;
+    for (const char* p = raw; p && *p && g_watchN < 16;) {
+        while (*p == ',' || *p == ' ') ++p;
+        if (!*p) break;
+        TurnWatch w = {};
+        w.kind = (char)tolower((unsigned char)*p++);
+        char* e = nullptr;
+        w.id = (uint32_t)strtoul(p, &e, 16);
+        p = e;
+        while (*p == ':' && w.nStages < 8) {
+            ++p;
+            w.stages[w.nStages++] = (uint8_t)strtoul(p, &e, 10);
+            p = e;
+        }
+        if ((w.kind == 'q' || w.kind == 'i') && w.id)
+            g_watch[g_watchN++] = w;
+        while (*p && *p != ',') ++p;
+    }
+}
+
+static void TurnAddWatch(const TurnSample& t) {
+    if (g_watchN == 0 || !g_pdb.rvaGetFormByNumericID || !t.s.hasPlayer)
+        return;
+    typedef void* (*PFN_GetForm)(uint32_t);
+    typedef bool (*PFN_ItemCount)(void*, void*, void*, double*);
+    typedef bool (*PFN_StageDone)(void*, uint8_t);
+    char tmp[1024];
+    int len = _snprintf_s(tmp, sizeof(tmp), _TRUNCATE, ",\"watch\":{");
+    int emitted = 0;
+    for (int i = 0; i < g_watchN; ++i) {
+        const TurnWatch& w = g_watch[i];
+        char one[256];
+        int ol = 0;
+        __try {
+            uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+            uintptr_t pl = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaPlayer);
+            PFN_GetForm getForm = (PFN_GetForm)(exeBase + (uintptr_t)g_pdb.rvaGetFormByNumericID);
+            uintptr_t form = (uintptr_t)getForm(w.id);
+            if (!IsValidUserPtr(form) || !IsValidUserPtr(pl)) {
+                ol = _snprintf_s(one, sizeof(one), _TRUNCATE, "\"%c%08X\":null", w.kind, (unsigned)w.id);
+            } else if (w.kind == 'q') {
+                int stage = g_pdb.offQuestStage ? (int)*(volatile uint8_t*)(form + g_pdb.offQuestStage) : -1;
+                ol = _snprintf_s(one, sizeof(one), _TRUNCATE, "\"q%08X\":{\"stage\":%d,\"done\":[", (unsigned)w.id,
+                                 stage);
+                if (g_pdb.rvaQuestStageDone) {
+                    PFN_StageDone done = (PFN_StageDone)(exeBase + (uintptr_t)g_pdb.rvaQuestStageDone);
+                    int nd = 0;
+                    for (int s = 0; s < w.nStages; ++s)
+                        if (done((void*)form, w.stages[s]))
+                            ol += _snprintf_s(one + ol, sizeof(one) - (size_t)ol, _TRUNCATE, "%s%u", nd++ ? "," : "",
+                                              (unsigned)w.stages[s]);
+                }
+                ol += _snprintf_s(one + ol, sizeof(one) - (size_t)ol, _TRUNCATE, "]}");
+            } else {
+                double cnt = -1.0;
+                if (g_pdb.rvaItemCount) {
+                    PFN_ItemCount fn = (PFN_ItemCount)(exeBase + (uintptr_t)g_pdb.rvaItemCount);
+                    fn((void*)pl, (void*)form, nullptr, &cnt);
+                }
+                ol = _snprintf_s(one, sizeof(one), _TRUNCATE, "\"i%08X\":%d", (unsigned)w.id, (int)cnt);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ol = _snprintf_s(one, sizeof(one), _TRUNCATE, "\"%c%08X\":\"fault\"", w.kind, (unsigned)w.id);
+        }
+        if (ol > 0 && len + ol + 4 < (int)sizeof(tmp))
+            len += _snprintf_s(tmp + len, sizeof(tmp) - (size_t)len, _TRUNCATE, "%s%s", emitted++ ? "," : "", one);
+    }
+    len += _snprintf_s(tmp + len, sizeof(tmp) - (size_t)len, _TRUNCATE, "}");
+    TurnObsAdd("%s", tmp);
+}
+
+// Menu tiles: the top menu's tile tree (Menu::xMenuList[top - 1001]) as the player sees it. Every tile that
+// has text (trait `string`) or a click id (trait `id` > 0) is listed with its position in menu units from the
+// top-left of the canvas (Tile::GetRealX/Y: a tile's x plus the x of every ancestor whose locus is set), its
+// size, visibility (trait `visible` 1 = false on it or an ancestor) and `target` (accepts clicks). The cursor
+// is InterfaceManager::sRealCursorPos in screen pixels. The session turns this into menu options.
+enum { kTrVisible = 4001, kTrLocus = 4006, kTrAlpha = 4007, kTrId = 4008, kTrListIndex = 4010, kTrY = 4012,
+       kTrX = 4013, kTrTarget = 4041, kTrHeight = 4042, kTrWidth = 4043, kTrString = 4062 };
+struct MenuTileOut {
+    int parent;
+    int id, listIndex;
+    float x, y, w, h, alpha;
+    int vis, visTrait, target, hasAlpha;
+    char name[48];
+    char str[320];
+};
+static const int kMenuTilesOut = 160;
+static MenuTileOut g_menuOut[kMenuTilesOut];
+static int g_menuOutN = 0;
+struct MenuStackEnt { uintptr_t tile; int parentOut; float ox, oy; int hidden; int depth; };
+static MenuStackEnt g_menuStack[512];
+
+static void CopyGameStr(uintptr_t p, char* out, size_t n) {
+    out[0] = '\0';
+    if (!IsValidUserPtr(p))
+        return;
+    size_t i = 0;
+    for (; i + 1 < n; ++i) {
+        char c = *(volatile char*)(p + i);
+        if (!c) break;
+        out[i] = c;
+    }
+    out[i] = '\0';
+}
+
+// A tile's own `visible` trait (0 when absent). Caller holds the SEH frame.
+static float TileVisibleTrait(uintptr_t tile) {
+    uintptr_t it = *(volatile uintptr_t*)(tile + g_pdb.offTileTraits + g_pdb.offListHead);
+    for (int guard = 0; IsValidUserPtr(it) && guard < 512; ++guard) {
+        uintptr_t v = *(volatile uintptr_t*)(it + g_pdb.offItemElem);
+        it = *(volatile uintptr_t*)(it + g_pdb.offItemNext);
+        if (IsValidUserPtr(v) && (int)*(volatile uint16_t*)(v + g_pdb.offTvIndex) == kTrVisible)
+            return *(volatile float*)(v + g_pdb.offTvValue);
+    }
+    return 0.0f;
+}
+
+// The menus of menu mode's main screen share top-menu id 1 (Interface::GetTopMenuID); the one shown is the
+// main menu whose root tile is not `visible` = false: map (journal) 1023, inventory 1002, stats 1003, magic 1022.
+static const int kMainMenus[] = {1023, 1002, 1003, 1022};
+
+static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
+    g_menuOutN = 0;
+    *outVisited = 0;
+    *outClass = top;
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t arr = exeBase + (uintptr_t)g_pdb.rvaMenuList;
+        uintptr_t base = *(volatile uintptr_t*)(arr + g_pdb.offArrBase);
+        int maxN = (int)*(volatile uint16_t*)(arr + g_pdb.offArrMax);
+        if (!IsValidUserPtr(base))
+            return false;
+        uintptr_t root = 0;
+        if (top == 1) {
+            for (int cls : kMainMenus) {
+                int i = cls - 1001;
+                if (i < 0 || i >= maxN) continue;
+                uintptr_t r = *(volatile uintptr_t*)(base + (uintptr_t)i * sizeof(uintptr_t));
+                if (IsValidUserPtr(r) && TileVisibleTrait(r) != 1.0f) {
+                    root = r;
+                    *outClass = cls;
+                    break;
+                }
+            }
+        } else {
+            int idx = top - 1001;
+            if (idx < 0 || idx >= maxN)
+                return false;
+            root = *(volatile uintptr_t*)(base + (uintptr_t)idx * sizeof(uintptr_t));
+        }
+        if (!IsValidUserPtr(root))
+            return false;
+        int sp = 0;
+        g_menuStack[sp++] = {root, -1, 0.0f, 0.0f, 0, 0};
+        while (sp > 0 && *outVisited < 4000) {
+            MenuStackEnt cur = g_menuStack[--sp];
+            ++*outVisited;
+            uintptr_t tile = cur.tile;
+            float x = 0, y = 0, w = 0, h = 0, locus = 0, alpha = 1, vis = 0, id = 0, tgt = 0, li = -1;
+            int hasAlpha = 0, hasId = 0, hasLi = 0;
+            uintptr_t str = 0;
+            uintptr_t it = *(volatile uintptr_t*)(tile + g_pdb.offTileTraits + g_pdb.offListHead);
+            for (int guard = 0; IsValidUserPtr(it) && guard < 512; ++guard) {
+                uintptr_t v = *(volatile uintptr_t*)(it + g_pdb.offItemElem);
+                it = *(volatile uintptr_t*)(it + g_pdb.offItemNext);
+                if (!IsValidUserPtr(v)) continue;
+                int ti = (int)*(volatile uint16_t*)(v + g_pdb.offTvIndex);
+                float fv = *(volatile float*)(v + g_pdb.offTvValue);
+                if (!IsFiniteFloat(fv)) fv = 0.0f;
+                switch (ti) {
+                case kTrX: x = fv; break;
+                case kTrY: y = fv; break;
+                case kTrWidth: w = fv; break;
+                case kTrHeight: h = fv; break;
+                case kTrLocus: locus = fv; break;
+                case kTrAlpha: alpha = fv; hasAlpha = 1; break;
+                case kTrVisible: vis = fv; break;
+                case kTrId: id = fv; hasId = 1; break;
+                case kTrTarget: tgt = fv; break;
+                case kTrListIndex: li = fv; hasLi = 1; break;
+                case kTrString: str = *(volatile uintptr_t*)(v + g_pdb.offTvString); break;
+                default: break;
+                }
+            }
+            // Only `visible` = 1 hides a subtree. Alpha is not inherited (a text child sets its own alpha,
+            // often 255 under a layout tile with alpha 0), so it is reported per tile and judged by the session.
+            int hidden = cur.hidden || (vis == 1.0f);
+            int outIdx = cur.parentOut;
+            char sbuf[320];
+            CopyGameStr(str, sbuf, sizeof(sbuf));
+            if ((sbuf[0] || (hasId && id > 0.0f)) && g_menuOutN < kMenuTilesOut) {
+                MenuTileOut& o = g_menuOut[g_menuOutN];
+                o.parent = cur.parentOut;
+                o.id = hasId ? (int)id : -1;
+                o.listIndex = hasLi ? (int)li : -1;
+                o.x = x + cur.ox;
+                o.y = y + cur.oy;
+                o.w = w;
+                o.h = h;
+                o.alpha = alpha;
+                o.hasAlpha = hasAlpha;
+                o.vis = hidden ? 0 : 1;
+                o.visTrait = (int)vis;
+                o.target = (tgt == 2.0f) ? 1 : 0;
+                CopyGameStr(*(volatile uintptr_t*)(tile + g_pdb.offTileName), o.name, sizeof(o.name));
+                memcpy(o.str, sbuf, sizeof(o.str));
+                outIdx = g_menuOutN++;
+            }
+            float cox = cur.ox + (locus != 0.0f ? x : 0.0f);
+            float coy = cur.oy + (locus != 0.0f ? y : 0.0f);
+            // Push children in reverse so they are visited in list order.
+            uintptr_t kids[256];
+            int nk = 0;
+            uintptr_t c = *(volatile uintptr_t*)(tile + g_pdb.offTileChildren + g_pdb.offListHead);
+            for (int guard = 0; IsValidUserPtr(c) && guard < 1024 && nk < 256; ++guard) {
+                uintptr_t ct = *(volatile uintptr_t*)(c + g_pdb.offItemElem);
+                c = *(volatile uintptr_t*)(c + g_pdb.offItemNext);
+                if (IsValidUserPtr(ct)) kids[nk++] = ct;
+            }
+            if (cur.depth < 24)
+                for (int k = nk - 1; k >= 0 && sp < 512; --k)
+                    g_menuStack[sp++] = {kids[k], outIdx, cox, coy, hidden, cur.depth + 1};
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_menuOutN = 0;
+        return false;
+    }
+}
+
+static void TurnAddJsonStr(const char* s) {
+    char buf[700];
+    int o = 0;
+    buf[o++] = '"';
+    for (const unsigned char* p = (const unsigned char*)s; *p && o < (int)sizeof(buf) - 8; ++p) {
+        unsigned char c = *p;
+        if (c == '"' || c == '\\') { buf[o++] = '\\'; buf[o++] = (char)c; }
+        else if (c == '\n') { buf[o++] = '\\'; buf[o++] = 'n'; }
+        else if (c < 0x20 || c >= 0x7F) o += _snprintf_s(buf + o, sizeof(buf) - (size_t)o, _TRUNCATE, "\\u%04x", c);
+        else buf[o++] = (char)c;
+    }
+    buf[o++] = '"';
+    buf[o] = '\0';
+    TurnObsAdd("%s", buf);
+}
+
+static void TurnAddMenu(const TurnSample& t) {
+    if (!g_pdb.rvaMenuList || !g_pdb.offTileTraits || !g_pdb.offTileChildren || !t.im.hasIm)
+        return;
+    if (g_pdb.offImCursorReal) {
+        float cx = 0, cz = 0;
+        bool ok = false;
+        __try {
+            uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+            uintptr_t im = *(volatile uintptr_t*)(exeBase + (uintptr_t)g_pdb.rvaInterfaceMgr);
+            if (IsValidUserPtr(im)) {
+                cx = *(volatile float*)(im + g_pdb.offImCursorReal + 0);
+                cz = *(volatile float*)(im + g_pdb.offImCursorReal + 8);
+                ok = IsFiniteFloat(cx) && IsFiniteFloat(cz);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ok = false;
+        }
+        if (ok)
+            TurnObsAdd(",\"cursor\":[%.1f,%.1f]", (double)cx, (double)cz);
+    }
+    if (t.im.mode == 1 || t.im.top == 0 || t.im.top == 1007)
+        return;
+    int visited = 0, menuClass = 0;
+    bool ok = SampleMenuTiles(t.im.top, &visited, &menuClass);
+    TurnObsAdd(",\"menu_class\":%d,\"menu_tiles_ok\":%d,\"menu_tiles_visited\":%d,\"menu_tiles\":[", menuClass,
+               ok ? 1 : 0, visited);
+    for (int i = 0; ok && i < g_menuOutN && g_turnObsLen < (int)sizeof(g_turnObsBuf) - 8192; ++i) {
+        const MenuTileOut& o = g_menuOut[i];
+        TurnObsAdd("%s{\"i\":%d,\"p\":%d,\"n\":", i ? "," : "", i, o.parent);
+        TurnAddJsonStr(o.name);
+        TurnObsAdd(",\"id\":%d,\"li\":%d,\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"v\":%d,\"vt\":%d,\"tg\":%d",
+                   o.id, o.listIndex, (double)o.x, (double)o.y, (double)o.w, (double)o.h, o.vis, o.visTrait,
+                   o.target);
+        if (o.hasAlpha)
+            TurnObsAdd(",\"a\":%.0f", (double)o.alpha);
+        if (o.str[0]) {
+            TurnObsAdd(",\"s\":");
+            TurnAddJsonStr(o.str);
+        }
+        TurnObsAdd("}");
+    }
+    TurnObsAdd("]");
+}
+
+static void TurnWriteObs(const TurnSample& t) {
+    g_turnObsLen = 0;
+#define add TurnObsAdd
+    LONG64 world = g_frame - g_worldAnchorFrame;
+    add("{\"v\":1,\"seq\":%lld,\"frame\":%lld,\"world_frame\":%lld,\"stop_reason\":\"%s%s\",\"frames_run\":%d,"
+        "\"settle_frames\":%d",
+        (long long)g_turnSeq, (long long)g_frame, (long long)world, g_turnStopReason,
+        g_turnSettleTimeout ? "+settle_timeout" : "", g_turnFramesRun, g_turnSettle);
+    if (t.im.hasIm)
+        add(",\"mode\":%d,\"fade_lock\":%d,\"top_menu\":%d", t.im.mode, t.im.fade ? 1 : 0, t.im.top);
+    if (t.s.hasCell)
+        add(",\"cell_id\":\"0x%08X\",\"cflags\":%u", (unsigned)t.s.cellId, (unsigned)t.s.cflags);
+    if (t.s.hasPlayer)
+        add(",\"pos\":[%.4f,%.4f,%.4f],\"rot\":[%.6f,%.6f]", (double)t.s.pos[0], (double)t.s.pos[1],
+            (double)t.s.pos[2], (double)t.s.rot[0], (double)t.s.rot[1]);
+    if (t.im.hasIm && t.im.targetPtrValid) {
+        if (TurnTargetId(t) == 0) {
+            add(",\"target\":null");
+        } else if (t.im.hasBase) {
+            add(",\"target\":{\"ref\":\"0x%08X\",\"base\":\"0x%08X\",\"form_type\":%d}", (unsigned)t.im.ref,
+                (unsigned)t.im.base, t.im.formType);
+        } else {
+            add(",\"target\":{\"ref\":\"0x%08X\"}", (unsigned)t.im.ref);
+        }
+    }
+    if (t.s.hasHp)
+        add(",\"hp\":%.3f", (double)t.s.hp);
+    if (t.s.hasMp)
+        add(",\"mp\":%.3f", (double)t.s.mp);
+    if (t.s.hasFatigue)
+        add(",\"fatigue\":%.3f", (double)t.s.fatigue);
+    TurnAddNearby(t);
+    TurnAddMarkers(t);
+    TurnAddBody(t);
+    TurnAddWatch(t);
+    TurnAddMenu(t);
+    if (g_turnObsLen >= (int)sizeof(g_turnObsBuf) - 512)
+        add(",\"obs_truncated\":1");
+    add(",\"delivered\":{\"key_down\":%lld,\"key_up\":%lld,\"mouse_dx\":%lld,\"mouse_dy\":%lld,\"btn_down\":%lld,"
+        "\"btn_up\":%lld,\"forced_release\":%lld}",
+        (long long)g_turnDel.keyDown, (long long)g_turnDel.keyUp, (long long)g_turnDel.mouseDx,
+        (long long)g_turnDel.mouseDy, (long long)g_turnDel.btnDown, (long long)g_turnDel.btnUp,
+        (long long)g_turnDel.forcedRelease);
+    add(",\"capture\":{\"file\":\"frame_%06lld.bmp\",\"ok\":%d}", (long long)g_turnSeq, vkcap::g_turnShotOk);
+    add(",\"valid\":{\"player\":%s,\"cell\":%s,\"im\":%s,\"target\":%s}}\n",
+        (t.podOk && t.s.hasPlayer) ? "true" : "false", (t.podOk && t.s.hasCell) ? "true" : "false",
+        (t.imOk && t.im.hasIm) ? "true" : "false", (t.imOk && t.im.targetPtrValid) ? "true" : "false");
+#undef add
+    char name[64];
+    _snprintf_s(name, sizeof(name), _TRUNCATE, "obs_%06lld.json", (long long)g_turnSeq);
+    if (g_turnObsLen <= 0 || !TurnWriteFile(name, g_turnObsBuf, (size_t)g_turnObsLen))
+        ShimLog("TURN f=%lld obs write FAILED seq=%lld", (long long)g_frame, (long long)g_turnSeq);
+}
+
+// Parse act_<seq>.txt. Returns 1 when the turn's events were appended, 0 when the file is incomplete
+// (no `end` line yet), -1 when it is rejected (why), -2 when it names another turn (ignored).
+static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outStopOnTarget, int* outEvents,
+                        char* why, size_t whyN) {
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    static char text[65536];
+    DWORD rd = 0;
+    BOOL ok = ReadFile(h, text, sizeof(text) - 1, &rd, nullptr);
+    CloseHandle(h);
+    if (!ok)
+        return 0;
+    text[rd] = '\0';
+    // Pass 1: header lines and the `end` marker.
+    LONG64 turn = -1;
+    long frames = -1;
+    long sot = 0;
+    bool haveEnd = false;
+    static char line[1024];
+    for (const char* p = text; *p;) {
+        const char* eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        size_t cl = len < sizeof(line) - 1 ? len : sizeof(line) - 1;
+        memcpy(line, p, cl);
+        line[cl] = '\0';
+        while (cl > 0 && (line[cl - 1] == '\r' || line[cl - 1] == ' ' || line[cl - 1] == '\t'))
+            line[--cl] = '\0';
+        const char* q = line;
+        while (*q == ' ' || *q == '\t') ++q;
+        if (strcmp(q, "end") == 0)
+            haveEnd = true;
+        else if (strncmp(q, "turn ", 5) == 0)
+            turn = _strtoi64(q + 5, nullptr, 10);
+        else if (strncmp(q, "frames ", 7) == 0)
+            frames = strtol(q + 7, nullptr, 10);
+        else if (strncmp(q, "stop_on_target ", 15) == 0)
+            sot = strtol(q + 15, nullptr, 10);
+        p = eol ? eol + 1 : p + len;
+    }
+    if (!haveEnd)
+        return 0;
+    if (turn != g_turnSeq) {
+        _snprintf_s(why, whyN, _TRUNCATE, "turn %lld != seq %lld", (long long)turn, (long long)g_turnSeq);
+        return -2;
+    }
+    if (frames < 1 || frames > kTurnMaxFrames) {
+        _snprintf_s(why, whyN, _TRUNCATE, "frames %ld outside 1..%d", frames, kTurnMaxFrames);
+        return -1;
+    }
+    // Pass 2: input lines through the script parser, turn verbs only; roll back on any rejection.
+    int saved = g_numEvents;
+    for (const char* p = text; *p;) {
+        const char* eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+        size_t cl = len < sizeof(line) - 1 ? len : sizeof(line) - 1;
+        memcpy(line, p, cl);
+        line[cl] = '\0';
+        p = eol ? eol + 1 : p + len;
+        LONG64 off = -1;
+        int r = ParseScriptLine(line, rel, true, &off);
+        if (r == 0)
+            continue;
+        if (r < 0) {
+            g_numEvents = saved;
+            _snprintf_s(why, whyN, _TRUNCATE, "verb not allowed: %.60s", line);
+            return -1;
+        }
+        if (off < 0 || off >= frames) {
+            g_numEvents = saved;
+            _snprintf_s(why, whyN, _TRUNCATE, "offset %lld outside 0..%ld", (long long)off, frames - 1);
+            return -1;
+        }
+    }
+    // Stable insertion sort of this turn's events by frame (the earlier ones have all fired).
+    for (int i = g_evCursor + 1; i < g_numEvents; ++i) {
+        ScriptEv x = g_events[i];
+        int j = i - 1;
+        while (j >= g_evCursor && g_events[j].frame > x.frame) {
+            g_events[j + 1] = g_events[j];
+            --j;
+        }
+        g_events[j + 1] = x;
+    }
+    *outFrames = (int)frames;
+    *outStopOnTarget = sot != 0;
+    *outEvents = g_numEvents - saved;
+    return 1;
+}
+
+static void TurnHold(const TurnSample& t) {
+    TurnWriteObs(t);
+    ShimLog("TURN hold seq=%lld f=%lld world=%lld reason=%s frames_run=%d settle=%d mode=%d cell=0x%08X target=0x%08X",
+            (long long)g_turnSeq, (long long)g_frame, (long long)(g_frame - g_worldAnchorFrame), g_turnStopReason,
+            g_turnFramesRun, g_turnSettle, t.im.mode, (unsigned)t.s.cellId, (unsigned)TurnTargetId(t));
+    char actName[64], actPath[MAX_PATH];
+    _snprintf_s(actName, sizeof(actName), _TRUNCATE, "act_%06lld.txt", (long long)g_turnSeq);
+    TurnPath(actPath, sizeof(actPath), actName);
+    ULONGLONG t0 = GetTickCount64();
+    ULONGLONG lastPump = t0;
+    for (;;) {
+        const char* reason = TurnExitCheck();
+        if (reason) {
+            TurnExit(reason);
+            return;
+        }
+        ULONGLONG now = GetTickCount64();
+        if (now - t0 > (ULONGLONG)g_turnHoldTimeoutMs) {
+            TurnExit("hold_timeout");
+            return;
+        }
+        if (GetFileAttributesA(actPath) != INVALID_FILE_ATTRIBUTES) {
+            int frames = 0, events = 0;
+            bool sot = false;
+            char why[160] = {};
+            LONG64 rel = ScriptRelFrame();
+            int r = TurnParseAct(actPath, rel, &frames, &sot, &events, why, sizeof(why));
+            if (r == 1) {
+                g_turnDel = {};
+                g_turnBudget = frames;
+                g_turnFramesRun = 0;
+                g_turnSettle = 0;
+                g_turnSettleTimeout = false;
+                g_turnStopOnTarget = sot;
+                g_turnStartMode = t.im.mode;
+                g_turnStartCell = t.s.cellId;
+                g_turnStartTarget = TurnTargetId(t);
+                vkcap::g_turnShotOk = -1;
+                ShimLog("TURN start seq=%lld f=%lld rel=%lld frames=%d events=%d stop_on_target=%d held_ms=%llu",
+                        (long long)g_turnSeq, (long long)g_frame, (long long)rel, frames, events, (int)sot,
+                        (unsigned long long)(now - t0));
+                ++g_turnSeq;
+                g_turnState = TS_RUN;
+                return;
+            }
+            if (r < 0) {
+                ShimLog("TURN %s act seq=%lld: %s", r == -2 ? "ignored" : "rejected", (long long)g_turnSeq, why);
+                char moved[MAX_PATH];
+                _snprintf_s(moved, sizeof(moved), _TRUNCATE, "%s.%s", actPath, r == -2 ? "ignored" : "rejected");
+                MoveFileExA(actPath, moved, MOVEFILE_REPLACE_EXISTING);
+                if (r == -1) {
+                    char buf[320];
+                    int n = _snprintf_s(buf, sizeof(buf), _TRUNCATE, "{\"v\":1,\"seq\":%lld,\"error\":\"%s\"}\n",
+                                        (long long)g_turnSeq, why);
+                    char rej[64];
+                    _snprintf_s(rej, sizeof(rej), _TRUNCATE, "reject_%06lld.json", (long long)g_turnSeq);
+                    if (n > 0)
+                        TurnWriteFile(rej, buf, (size_t)n);
+                }
+            }
+        }
+        if (now - lastPump >= 50 && g_realSdlPumpEvents) {
+            g_realSdlPumpEvents();   // keep the window responsive; real input is filtered at PeepEvents
+            lastPump = now;
+        }
+        Sleep(2);
+    }
+}
+
+static void TurnEnd(const char* reason) {
+    int unfired = g_numEvents - g_evCursor;
+    g_numEvents = g_evCursor;
+    int released = TurnReleaseAll();
+    g_turnDel.forcedRelease += released;
+    strncpy_s(g_turnStopReason, sizeof(g_turnStopReason), reason, _TRUNCATE);
+    g_turnSettle = 0;
+    ShimLog("TURN end seq=%lld f=%lld reason=%s frames_run=%d unfired=%d forced_release=%d",
+            (long long)(g_turnSeq - 1), (long long)g_frame, reason, g_turnFramesRun, unfired, released);
+}
+
+static void TurnGate() {
+    if (!g_turn || g_turnState == TS_EXIT || !g_worldAnchored)
+        return;
+    if (g_turnError[0]) {
+        TurnExit("gate_error");
+        return;
+    }
+    if (g_turnPresentOffMain) {
+        TurnSetError("rhi_worker_present", "vkQueuePresentKHR ran off the main thread (iRHIWorkerThreads != 0)");
+        TurnExit("gate_error");
+        return;
+    }
+    if (const char* reason = TurnExitCheck()) {
+        TurnExit(reason);
+        return;
+    }
+    TurnSample t;
+    SampleTurn(&t);
+    switch (g_turnState) {
+    case TS_RUN: {
+        ++g_turnFramesRun;
+        const char* stop = nullptr;
+        // A load door changes the cell and opens the loading menu together: report the cell change.
+        if (!t.valid)
+            stop = "invalid_sample";
+        else if (t.s.cellId != g_turnStartCell)
+            stop = "cell_changed";
+        else if (g_turnStartMode == 1 && t.im.mode != 1)
+            stop = "menu_opened";
+        else if (g_turnStartMode != 1 && t.im.mode == 1)
+            stop = "menu_closed";
+        else if (g_turnStopOnTarget && TurnTargetId(t) != g_turnStartTarget)
+            stop = "target_changed";
+        else if (g_turnFramesRun >= g_turnBudget)
+            stop = "completed";
+        if (!stop)
+            return;
+        TurnEnd(stop);
+        g_turnState = TS_SETTLE;
+    }
+        // fall through: this pass may already be settled
+    case TS_SETTLE: {
+        // The loading menu (eLoadingMenu, 1007) is not interactive: settle through it like a fade.
+        bool transitional = t.im.hasIm && (t.im.mode == 3 || t.im.mode == 4 || t.im.mode == 5 || t.im.fade ||
+                                           t.im.top == 1007);
+        if (transitional && g_turnSettle < kTurnSettleCap) {
+            ++g_turnSettle;
+            return;
+        }
+        if (transitional)
+            g_turnSettleTimeout = true;
+        char name[64];
+        _snprintf_s(name, sizeof(name), _TRUNCATE, "frame_%06lld.bmp", (long long)g_turnSeq);
+        TurnPath(vkcap::g_turnShotPath, sizeof(vkcap::g_turnShotPath), name);
+        vkcap::g_turnShotOk = -1;
+        vkcap::g_turnShotArmed = true;
+        g_turnState = TS_CAPTURE;
+        return;
+    }
+    case TS_CAPTURE:
+        g_turnState = TS_HOLD;
+        // fall through
+    case TS_HOLD:
+        TurnHold(t);
+        return;
+    default:
+        return;
+    }
+}
+
+// Called at the end of InitShim. Inert unless VIBQA_TURN_DIR is set.
+static void InitTurnGate() {
+    DWORD n = GetEnvironmentVariableA("VIBQA_TURN_DIR", g_turnDir, sizeof(g_turnDir));
+    if (n == 0 || n >= sizeof(g_turnDir) || !g_turnDir[0]) {
+        g_turnDir[0] = '\0';
+        return;
+    }
+    g_turn = true;
+    vkcap::g_turnHooks = true;
+    char buf[64] = {};
+    if (GetEnvironmentVariableA("VIBQA_TURN_HOLD_TIMEOUT_S", buf, sizeof(buf)) > 0 && buf[0]) {
+        LONG64 s = _strtoi64(buf, nullptr, 10);
+        if (s >= 1 && s <= 86400)
+            g_turnHoldTimeoutMs = (DWORD)(s * 1000);
+    }
+    {
+        char wbuf[512] = {};
+        DWORD wn = GetEnvironmentVariableA("VIBQA_TURN_WATCH", wbuf, sizeof(wbuf));
+        if (wn > 0 && wn < sizeof(wbuf)) {
+            TurnParseWatch(wbuf);
+            ShimLog("TURN watch '%s' entries=%d", wbuf, g_watchN);
+        }
+    }
+    memset(buf, 0, sizeof(buf));
+    if (GetEnvironmentVariableA("VIBQA_TURN_OWNER_PID", buf, sizeof(buf)) > 0 && buf[0]) {
+        g_turnOwnerPid = (DWORD)strtoul(buf, nullptr, 10);
+        g_turnOwner = OpenProcess(SYNCHRONIZE, FALSE, g_turnOwnerPid);
+        if (!g_turnOwner)
+            TurnSetError("owner_not_found", "VIBQA_TURN_OWNER_PID is not a running process");
+    }
+    ShimLog("TURN init dir='%s' owner_pid=%lu hold_timeout_ms=%lu drain=%d harness_tick=0x%llX im=0x%llX player=0x%llX "
+            "off_im(mode=0x%X fade=0x%X act=0x%X stack=0x%X) script_events=%d",
+            g_turnDir, (unsigned long)g_turnOwnerPid, (unsigned long)g_turnHoldTimeoutMs, (int)g_drain,
+            (unsigned long long)g_harnessTickLo, (unsigned long long)g_pdb.rvaInterfaceMgr,
+            (unsigned long long)g_pdb.rvaPlayer, g_pdb.offImMode, g_pdb.offImFade, g_pdb.offImActivateRef,
+            g_pdb.offImEnterStack, g_numEvents);
+    if (!g_drain)
+        TurnSetError("drain_inactive", "turn mode needs VIBQA_DRAIN=1 with thread_proc_* and harness_tick RVAs");
+    else if (!g_harnessTickLo)
+        TurnSetError("harness_tick_missing", "harness_tick / harness_tick_size RVAs not supplied");
+    else if (!g_pdb.rvaInterfaceMgr || !g_pdb.rvaPlayer)
+        TurnSetError("rva_missing", "im and pPlayer RVAs are required");
+    else if (!g_pdb.offImFade || !g_pdb.offImActivateRef || !g_pdb.offImEnterStack)
+        TurnSetError("offset_missing", "off_im_fade, off_im_activate_ref and off_im_enter_stack are required");
+    else if (g_numEvents > 0)
+        TurnSetError("input_script_set", "VIBQA_INPUT_SCRIPT must not be combined with turn mode");
+    else if (g_bootAnchor)
+        TurnSetError("boot_anchor", "turn mode needs VIBQA_ANCHOR_MODE=world");
+}
+
 // H-170 debug knob (env only, no runner flag): VIBQA_REAL_FRAME_US=<us> holds each present until <us> of
 // REAL time has passed since the previous one (a real frame-time floor; the virtual clock is untouched), to
 // imitate a loaded host. VIBQA_REAL_FRAME_FROM/TO limit it to world-relative frames [from, to) (default:
@@ -3570,6 +4868,19 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
     LONG64 vkPresNum = InterlockedIncrement64(&vkcap::g_presentSeq);
     if (vkcap::g_shotCount > 0 && vkcap::WantFrame(vkPresNum)) {
         vkcap::CaptureBeforePresent(queue, (const vkcap::VkPresentInfoKHR*)pPresentInfo, vkPresNum);
+    }
+    if (g_turn) {
+        if (GetCurrentThreadId() != g_mainTid)
+            g_turnPresentOffMain = true;   // TurnGate refuses: state and image would not be the same frame
+        if (vkcap::g_turnShotArmed) {
+            vkcap::g_turnShotArmed = false;
+            bool ok = vkcap::CaptureBeforePresent(queue, (const vkcap::VkPresentInfoKHR*)pPresentInfo, vkPresNum,
+                                                  vkcap::g_turnShotPath);
+            vkcap::g_turnShotOk = ok ? 1 : 0;
+            ShimLog("TURN capture f=%lld present=%lld ok=%d", (long long)g_frame, (long long)vkPresNum, (int)ok);
+        }
+        if (g_turnError[0] && !g_exitSent && g_turnState != TS_EXIT)
+            TurnExit("gate_error");   // an init-time gate error: quit through the normal exit path
     }
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
@@ -3647,7 +4958,7 @@ static PFN_vkVoidFunction __stdcall HkVkGetDeviceProcAddr(void* device, const ch
         g_realVkAcquireNextImageKHR = (PFN_vkAcquireNextImageKHR)fn;
         return (PFN_vkVoidFunction)HkVkAcquireNextImageKHR;
     }
-    if (vkcap::g_shotCount > 0) {
+    if (vkcap::g_shotCount > 0 || vkcap::g_turnHooks) {
         if (strcmp(pName, "vkCreateSwapchainKHR") == 0) {
             vkcap::g_realCreateSwapchain = (vkcap::PFN_vkCreateSwapchainKHR)fn;
             return (PFN_vkVoidFunction)vkcap::HkCreateSwapchainKHR;
@@ -3680,7 +4991,7 @@ static PFN_vkVoidFunction __stdcall HkVkGetInstanceProcAddr(void* instance, cons
         ShimLog("vk: hooked vkQueuePresentKHR via vkGetInstanceProcAddr");
         return (PFN_vkVoidFunction)HkVkQueuePresentKHR;
     }
-    if (vkcap::g_shotCount > 0 && strcmp(pName, "vkCreateDevice") == 0) {
+    if ((vkcap::g_shotCount > 0 || vkcap::g_turnHooks) && strcmp(pName, "vkCreateDevice") == 0) {
         vkcap::g_realCreateDevice = (vkcap::PFN_vkCreateDevice)fn;
         return (PFN_vkVoidFunction)vkcap::HkCreateDevice;
     }
@@ -4676,6 +5987,8 @@ static void InitShim() {
                     (long long)g_pwPostOff);
         }
     }
+
+    InitTurnGate();   // AI play; returns at once unless VIBQA_TURN_DIR is set
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {

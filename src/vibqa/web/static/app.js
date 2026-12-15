@@ -1,4 +1,5 @@
 import { apiGet, esc, openModal, parseHash, startSse } from "./api.js";
+import { renderAi } from "./views/ai.js";
 import { renderBuilds } from "./views/builds.js";
 import { renderCompare, patchCompareLive } from "./views/compare.js";
 import { renderDoctor } from "./views/doctor.js";
@@ -16,6 +17,7 @@ const ROUTES = {
   compare: renderCompare,
   motion: renderMotion,
   live: renderLive,
+  ai: renderAi,
   scenarios: renderScenarios,
   ledger: renderLedger,
   builds: renderBuilds,
@@ -24,7 +26,7 @@ const ROUTES = {
 };
 
 // Views that fill the full main width (no max-width container).
-const WIDE_VIEWS = new Set(["compare", "motion"]);
+const WIDE_VIEWS = new Set(["compare", "motion", "ai"]);
 
 let activeTab = "overview";
 let viewRoot = null;
@@ -33,7 +35,7 @@ window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
 const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html",
-  ...["overview", "runs", "compare", "motion", "live", "scenarios", "ledger", "builds", "perf", "doctor"].map((v) => `/static/views/${v}.js`)];
+  ...["overview", "runs", "compare", "motion", "live", "ai", "scenarios", "ledger", "builds", "perf", "doctor"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {
   const tags = await Promise.all(
@@ -254,6 +256,12 @@ async function refreshStatus() {
     const [h, act] = await Promise.all([apiGet("/api/health"), apiGet("/api/active").catch(() => ({}))]);
     applyWorkerPill(h.worker, act.active_runs || []);
     updateNavBadges({ job_counts: act.job_counts || {} }, act.active_runs || []);
+    const aiBadge = document.getElementById("nav-badge-ai");
+    const nAi = (act.ai_sessions || []).length;
+    if (aiBadge) {
+      aiBadge.textContent = String(nAi);
+      aiBadge.className = nAi ? "nav-count is-live" : "nav-count hidden";
+    }
   } catch {
     applyWorkerPill(null);
   } finally {

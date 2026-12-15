@@ -109,6 +109,36 @@ def _toml_escape(path_or_str: Path | str) -> str:
 
 
 @dataclass(slots=True)
+class PlayConfig:
+    """`[play]` table: AI play session limits and the driver role (docs/AI_PLAY_POC_SPEC.md 6.6)."""
+
+    max_turns: int = 80
+    driver_timeout_s: float = 120.0
+    driver_provider: str = "claude-cli"
+    driver_model: str = "claude-opus-5-5"
+    # Host-wide Viblivion game ceiling (AGENTS.md section 3) that a play session waits under: running
+    # Oblivion64 processes or, if larger, running sweeps' pool widths plus running play sessions.
+    max_total_games: int = 12
+    slot_wait_s: float = 1800.0
+
+
+def _parse_play(raw: object) -> PlayConfig:
+    if not isinstance(raw, dict):
+        return PlayConfig()
+    roles = raw.get("roles") if isinstance(raw.get("roles"), dict) else {}
+    drv = roles.get("driver") if isinstance(roles.get("driver"), dict) else {}
+    base = PlayConfig()
+    return PlayConfig(
+        max_turns=int(raw.get("max_turns", base.max_turns)),
+        driver_timeout_s=float(raw.get("driver_timeout_s", base.driver_timeout_s)),
+        driver_provider=str(drv.get("provider", base.driver_provider)),
+        driver_model=str(drv.get("model", base.driver_model)),
+        max_total_games=int(raw.get("max_total_games", base.max_total_games)),
+        slot_wait_s=float(raw.get("slot_wait_s", base.slot_wait_s)),
+    )
+
+
+@dataclass(slots=True)
 class AppConfig:
     repo_root: Path
     viblivion_repo: Path
@@ -125,6 +155,7 @@ class AppConfig:
     # Directory of the config.toml that was loaded (None when no file was found). Untracked build
     # outputs (shim DLL, stand-ins) fall back to it when repo_root lacks them (H-165).
     config_dir: Path | None = None
+    play: PlayConfig = field(default_factory=PlayConfig)
 
     def harness_output(self, *rel: str) -> Path:
         """An untracked harness build output (`tools/.../out/...`) under repo_root, else under config_dir.
@@ -331,4 +362,5 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         web_port=int(raw.get("web_port", 8770)),
         retail_frame_ms=int(raw.get("retail_frame_ms", 16)),
         config_dir=config_dir,
+        play=_parse_play(raw.get("play")),
     )

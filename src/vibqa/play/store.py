@@ -1,0 +1,317 @@
+"""The AI play session store (`<artifacts_root>/ai_sessions/<id>/`) as other processes see it: the WebUI's
+AI Sessions page, `/api/active`, sweeps sizing their pools and play sessions waiting for a game slot
+(docs/AI_PLAY_DESIGN.md, "Live AI Sessions page" and "Scheduling and isolation").
+
+Everything here only reads what the session writes: the tails of its append-only journals
+(`status.jsonl`, `events.jsonl`) and its write-once files (`manifest.json`, `result.json`). Nothing waits
+on, signals or slows the session or its game, and no read can make a session write fail (H-192). Reads are
+cached by file mtime and size, so a page polling every second costs a `stat` per session.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import threading
+from pathlib import Path
+from typing import Any
+
+from vibqa.play import journal
+from vibqa.procinfo import probe_process
+
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+FRAME_RE = re.compile(r"^t\d{4,6}\.png$")
+ACTIVE_STATES = {"waiting_slot", "starting", "booting", "playing", "paused", "stopping"}
+
+REPLACE_TRIES = 40  # ~2 s in all
+
+
+def replace_retry(tmp: Path, dst: Path) -> None:
+    """os.replace that survives a concurrent reader, for the one rename left in a session: the mailbox act
+    file, which the shim must see appear whole. Everything else a reader can see is append-only or
+    written once (vibqa.play.journal, H-192). On Windows a rename over a file another process holds open
+    fails with PermissionError; retry briefly."""
+    import time
+
+    for i in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, dst)
+            return
+        except PermissionError:
+            if i == REPLACE_TRIES - 1:
+                raise
+            time.sleep(0.005 * (i + 1) if i < 8 else 0.05)
+
+
+_cache_lock = threading.Lock()
+_json_cache: dict[str, tuple[tuple[int, int], Any]] = {}
+
+
+def read_json_cached(p: Path) -> Any:
+    """Parsed JSON of `p`, re-read only when its mtime or size changes; None if missing or unreadable
+    (a reader can meet a file mid-replace on Windows: the previous parse is kept)."""
+    key = str(p)
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    sig = (st.st_mtime_ns, st.st_size)
+    with _cache_lock:
+        hit = _json_cache.get(key)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return hit[1] if hit is not None else None
+    with _cache_lock:
+        if len(_json_cache) > 4096:
+            _json_cache.clear()
+        _json_cache[key] = (sig, doc)
+    return doc
+
+
+def owner_alive(status: dict[str, Any]) -> bool:
+    """The session process that wrote `status` still runs: its pid exists and, when the status records it,
+    with the same creation time (a reused pid is someone else)."""
+    pid = status.get("pid")
+    if not isinstance(pid, int):
+        return False
+    state, started = probe_process(pid)
+    if state != "alive":
+        return False
+    want = status.get("pid_started")
+    return not (isinstance(want, int) and isinstance(started, int) and started != want)
+
+
+STATUS_FILES = ("status.jsonl", "status.json")  # the journal; the single file of sessions before H-192
+
+_status_cache: dict[str, tuple[tuple[int, int], Any]] = {}
+
+
+def status_path(d: Path) -> Path | None:
+    for name in STATUS_FILES:
+        p = d / name
+        if p.is_file():
+            return p
+    return None
+
+
+def current_status(d: Path) -> dict[str, Any] | None:
+    """The session's current status: the last complete line of status.jsonl (only its tail is read, and
+    only when the file grew), or a legacy status.json."""
+    p = status_path(d)
+    if p is None:
+        return None
+    if p.name == "status.json":
+        doc = read_json_cached(p)
+        return doc if isinstance(doc, dict) else None
+    return _last_line_cached(p)
+
+
+def _last_line_cached(p: Path) -> dict[str, Any] | None:
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    sig = (st.st_mtime_ns, st.st_size)
+    key = str(p)
+    with _cache_lock:
+        hit = _status_cache.get(key)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    doc = journal.last_line(p)
+    if not isinstance(doc, dict):
+        return hit[1] if hit is not None else None
+    with _cache_lock:
+        if len(_status_cache) > 4096:
+            _status_cache.clear()
+        _status_cache[key] = (sig, doc)
+    return doc
+
+
+def session_dirs(root: Path) -> list[Path]:
+    """Session directories, newest first (by the status file's mtime)."""
+    out: list[tuple[int, Path]] = []
+    try:
+        it = os.scandir(root)
+    except OSError:
+        return []
+    with it:
+        for e in it:
+            if (
+                not e.is_dir(follow_symlinks=False)
+                or e.name.startswith("_")
+                or not SESSION_ID_RE.match(e.name)
+            ):
+                continue
+            m = None
+            for name in STATUS_FILES:
+                try:
+                    m = os.stat(os.path.join(e.path, name)).st_mtime_ns  # by path: current for open files
+                    break
+                except OSError:
+                    continue
+            if m is not None:
+                out.append((m, Path(e.path)))
+    out.sort(key=lambda x: x[0], reverse=True)
+    return [p for _, p in out]
+
+
+def is_active(d: Path, status: dict[str, Any] | None = None) -> bool:
+    """Running: no result.json yet, an active state and a live owner process (a killed session leaves
+    state `playing` behind; the pid check keeps it from holding a slot forever)."""
+    if (d / "result.json").is_file():
+        return False
+    st = status if status is not None else current_status(d)
+    if not isinstance(st, dict) or st.get("state") not in ACTIVE_STATES:
+        return False
+    return owner_alive(st)
+
+
+def last_event(d: Path) -> dict[str, Any] | None:
+    """The newest events.jsonl line (it carries the observation the model sees next); cached by size."""
+    return _last_line_cached(d / "events.jsonl")
+
+
+def load_turns(d: Path) -> list[dict[str, Any]]:
+    """turns.jsonl in turn order. Records are appended once complete, so a model turn's dialogue sub-steps
+    precede it on disk; a torn last line is skipped."""
+    rows = [r for r in journal.read_lines(d / "turns.jsonl") if isinstance(r, dict)]
+    return sorted(rows, key=lambda r: int(r.get("turn", 0)))
+
+
+def active_sessions(root: Path, *, exclude: str | None = None) -> list[dict[str, Any]]:
+    """Brief rows for the running sessions (for /api/active and admission)."""
+    out = []
+    for d in session_dirs(root):
+        if d.name == exclude:
+            continue
+        st = current_status(d)
+        if not isinstance(st, dict) or not is_active(d, st):
+            continue
+        out.append(
+            {
+                "session_id": d.name,
+                "state": st.get("state"),
+                "goal": st.get("goal"),
+                "model": st.get("model"),
+                "turn": st.get("turn"),
+                "game_pid": st.get("game_pid"),
+                "updated_at": st.get("updated_at"),
+            }
+        )
+    return out
+
+
+# ---- host-wide game slots ----
+
+
+def viblivion_processes() -> list[int]:
+    """PIDs of running Oblivion64.exe (every Viblivion game on the host: sweeps, runs, play sessions)."""
+    if os.name != "nt":
+        return []
+    try:
+        res = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq Oblivion64.exe", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    pids = []
+    for line in res.stdout.splitlines():
+        parts = [p.strip('"') for p in line.split('","')]
+        if len(parts) > 1 and parts[0].lower() == "oblivion64.exe":
+            try:
+                pids.append(int(parts[1]))
+            except ValueError:
+                pass
+    return pids
+
+
+def sweep_reserved(db_path: Path) -> int:
+    """Viblivion pool width the running sweeps were started with (a sweep between scenarios has fewer
+    games alive than it will start again). Read-only; 0 if the DB is absent or busy."""
+    if not db_path.is_file():
+        return 0
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2)
+    except sqlite3.Error:
+        return 0
+    try:
+        rows = con.execute(
+            "SELECT params_json, pid FROM batches WHERE status = 'running' "
+            "AND updated_at >= datetime('now', '-90 seconds')"
+        ).fetchall()
+    except sqlite3.Error:
+        return 0
+    finally:
+        con.close()
+    total = 0
+    for params_json, pid in rows:
+        if isinstance(pid, int) and probe_process(pid)[0] != "alive":
+            continue
+        try:
+            params = json.loads(params_json or "{}")
+        except ValueError:
+            continue
+        pv = params.get("parallel_viblivion")
+        if isinstance(pv, int) and pv > 0:
+            total += pv
+    return total
+
+
+def slots_in_use(sessions_root: Path, db_path: Path, *, exclude: str | None = None) -> dict[str, Any]:
+    """Games the host carries now: the larger of the live Oblivion64 count and what is reserved (running
+    sweeps' pool widths plus running play sessions). A play session counts as one game."""
+    procs = viblivion_processes()
+    sweeps = sweep_reserved(db_path)
+    plays = active_sessions(sessions_root, exclude=exclude)
+    reserved = sweeps + len(plays)
+    return {
+        "in_use": max(len(procs), reserved),
+        "processes": len(procs),
+        "sweep_reserved": sweeps,
+        "play_sessions": [p["session_id"] for p in plays],
+    }
+
+
+# ---- live feed for the WebUI ----
+
+
+def tail_events(d: Path, *, since: int = -1, limit: int = 40) -> list[dict[str, Any]]:
+    """The last `limit` lines of `events.jsonl` with model_turn > since. Reads only the file's tail."""
+    p = d / "events.jsonl"
+    try:
+        size = p.stat().st_size
+    except OSError:
+        return []
+    chunk = min(size, 64 * 1024)
+    out: list[dict[str, Any]] = []
+    with p.open("rb") as fh:
+        while True:
+            fh.seek(size - chunk)
+            raw = fh.read(chunk)
+            lines = raw.split(b"\n")
+            if chunk < size:
+                lines = lines[1:]  # first line may be cut
+            out = []
+            for ln in lines:
+                if not ln.strip():
+                    continue
+                try:
+                    ev = json.loads(ln)
+                except ValueError:
+                    continue
+                if int(ev.get("model_turn", -1)) > since:
+                    out.append(ev)
+            if len(out) >= limit or chunk >= size or (out and int(out[0].get("model_turn", 0)) <= since + 1):
+                break
+            chunk = min(size, chunk * 4)
+    return out[-limit:]

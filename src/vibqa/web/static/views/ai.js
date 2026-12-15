@@ -1,0 +1,287 @@
+/** AI Sessions: watch AI play sessions live (docs/AI_PLAY_DESIGN.md, "Live AI Sessions page").
+ *
+ * Cheap by design: one request at a time, conditional (ETag / 304), only while the tab is visible and
+ * this view is mounted. The overview polls once a second; the selected session four times a second.
+ * Images are immutable URLs (browser-cached JPEGs), preloaded before they replace the shown one, and a
+ * newer frame simply supersedes one still loading. Nothing here can slow a session or its game. */
+
+import { badge, cardHead, emptyState, esc, fmtRelative, pageHeader, parseHash, statTile } from "../api.js";
+
+const LIST_MS = 1000;
+const DETAIL_MS = 250;
+const FINISHED_MS = 10000;
+const HIDDEN_RETRY_MS = 1500;
+
+// Conditional GET: returns the parsed body, or null when the server answers 304 (nothing new).
+const etags = new Map();
+const lastBodies = new Map();
+async function getIfChanged(url) {
+  const headers = {};
+  const tag = etags.get(url);
+  if (tag) headers["If-None-Match"] = tag;
+  const res = await fetch(url, { cache: "no-store", headers });
+  if (res.status === 304) return null;
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  const body = await res.json();
+  const et = res.headers.get("etag");
+  if (et) etags.set(url, et);
+  lastBodies.set(url, body);
+  if (etags.size > 64) { etags.clear(); lastBodies.clear(); }
+  return body;
+}
+
+const STATE_TONE = {
+  playing: "running", booting: "running", starting: "running", paused: "warn",
+  waiting_slot: "queued", stopping: "warn", finished: "ok", lost: "fail",
+};
+const VERDICT_TONE = { passed: "pass", failed: "fail", refused: "warn", unverified: "warn" };
+
+function stateBadge(s) {
+  if (!s.active && s.verdict) return badge(VERDICT_TONE[s.verdict] || "neutral", s.verdict);
+  const label = s.state === "waiting_slot" ? "waiting for slot" : s.state || "unknown";
+  return badge(STATE_TONE[s.state] || "neutral", label);
+}
+
+function fmtMs(ms) {
+  if (ms === null || ms === undefined) return "";
+  const s = Math.round(ms / 1000);
+  return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+}
+
+function invText(inv) {
+  if (!inv || typeof inv !== "object") return "";
+  return Object.entries(inv).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ");
+}
+
+function actionText(a) {
+  if (!a || typeof a !== "object") return "";
+  const extra = Object.entries(a).filter(([k]) => k !== "type").map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  return `${a.type}${extra.length ? " " + extra.join(" ") : ""}`;
+}
+
+function thumb(url, w) {
+  return url ? `${url}?w=${w}` : "";
+}
+
+// ---- image swapping without flicker or pile-ups ----
+function swapImage(img, url) {
+  if (!img || !url || img.dataset.want === url) return;
+  img.dataset.want = url;
+  const pre = new Image();
+  pre.onload = () => { if (img.dataset.want === url) img.src = url; };
+  pre.src = url;
+}
+
+// ---- overview ----
+function cardBody(s) {
+  const title = s.label || s.session_id;
+  const stats = [
+    s.turn !== undefined && s.turn !== null ? `turn ${s.turn}${s.max_turns ? "/" + s.max_turns : ""}` : "",
+    s.hp !== undefined && s.hp !== null ? `hp ${Math.round(s.hp)}` : "",
+    s.t_ms ? `game ${fmtMs(s.t_ms)}` : "",
+    s.cost_usd ? `$${Number(s.cost_usd).toFixed(2)}` : "",
+  ].filter(Boolean);
+  const lastLine = s.waiting_reason && s.state === "waiting_slot"
+    ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>`
+    : s.last_action
+      ? `<div class="ai-card-line mono">${esc(actionText(s.last_action))}${s.last_outcome ? ` → <b>${esc(s.last_outcome)}</b>` : ""}</div>`
+      : "";
+  return `
+    <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${stateBadge(s)}</div>
+    <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}</div>
+    ${s.quest ? `<div class="ai-card-line">Quest <b>${esc(s.quest)}</b>${s.inventory ? ` · ${invText(s.inventory)}` : ""}</div>` : ""}
+    ${lastLine}
+    <div class="live-card-stats mono">${stats.map((x) => `<span>${esc(x)}</span>`).join("")}<span class="ai-age" data-at="${esc(s.updated_at || "")}">${esc(fmtRelative(s.updated_at))}</span></div>`;
+}
+
+function cardHtml(s) {
+  return `
+    <a class="live-card ai-card" href="#ai?s=${encodeURIComponent(s.session_id)}" data-sid="${esc(s.session_id)}">
+      <div class="live-card-media">${
+        s.frame ? `<img class="live-frame" alt="Latest frame of ${esc(s.session_id)}">` : `<div class="live-frame is-empty">No frame yet</div>`
+      }${s.active && s.state === "playing" ? `<span class="live-chip"><span class="pulse-dot"></span>LIVE</span>` : ""}</div>
+      <div class="live-card-body">${cardBody(s)}</div>
+    </a>`;
+}
+
+function patchGrid(grid, sessions) {
+  const want = sessions.map((s) => s.session_id);
+  const have = new Map([...grid.querySelectorAll(".ai-card")].map((el) => [el.dataset.sid, el]));
+  for (const [sid, el] of have) if (!want.includes(sid)) el.remove();
+  sessions.forEach((s, i) => {
+    let el = have.get(s.session_id);
+    if (!el) {
+      const t = document.createElement("template");
+      t.innerHTML = cardHtml(s).trim();
+      el = t.content.firstElementChild;
+    }
+    if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] || null);
+    const body = el.querySelector(".live-card-body");
+    const html = cardBody(s);
+    if (body && body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
+    const img = el.querySelector("img.live-frame");
+    if (img && s.frame) swapImage(img, thumb(s.frame, 320));
+  });
+}
+
+function recentTable(rows) {
+  if (!rows.length) return emptyState("No finished sessions yet");
+  return `<div class="table-wrap"><table class="data-table"><thead><tr>
+    <th>Session</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Cost</th><th>Finished</th>
+  </tr></thead><tbody>${rows.map((s) => `<tr>
+    <td><a class="mono" href="#ai?s=${encodeURIComponent(s.session_id)}">${esc(s.label || s.session_id)}</a></td>
+    <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}</td>
+    <td>${stateBadge(s)}</td><td class="mono">${esc(s.stop_reason || "")}</td><td>${esc(s.gate || "")}</td>
+    <td class="num mono">${esc(s.model_turns ?? s.turn ?? "")}</td>
+    <td class="num mono">${s.cost_usd ? "$" + Number(s.cost_usd).toFixed(2) : ""}</td>
+    <td>${esc(fmtRelative(s.finished_at || s.updated_at))}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function headerHtml(data) {
+  const sl = data?.slots || {};
+  const active = data?.active?.length ?? 0;
+  const sub = `Game slots ${sl.in_use ?? "?"} of ${sl.cap ?? 12} in use · ${sl.processes ?? "?"} Oblivion64 running · sweeps reserve ${sl.sweep_reserved ?? 0}`;
+  return pageHeader({ title: "AI Sessions", eyebrow: `${active} active`, subtitle: esc(sub) });
+}
+
+async function renderList(root) {
+  root.innerHTML = `
+    <div class="ai-head"></div>
+    <section class="card"><div class="ai-active-head"></div><div class="live-grid ai-grid"></div></section>
+    <section class="card">${cardHead("Recent sessions")}<div class="ai-recent"></div></section>`;
+  const head = root.querySelector(".ai-head");
+  const activeHead = root.querySelector(".ai-active-head");
+  const grid = root.querySelector(".ai-grid");
+  const recent = root.querySelector(".ai-recent");
+  const url = "/api/ai/sessions?recent=24";
+  let recentHtml = "";
+  const apply = (data) => {
+    head.innerHTML = headerHtml(data);
+    const n = data.active.length;
+    activeHead.innerHTML = cardHead("Active", { meta: `${n} session${n === 1 ? "" : "s"}` });
+    if (!n) grid.innerHTML = emptyState("No AI sessions running", "Start one with <code>vibqa play start</code>; it appears here within a second.");
+    else { if (grid.querySelector(".empty-state")) grid.innerHTML = ""; patchGrid(grid, data.active); }
+    const r = recentTable(data.recent);
+    if (r !== recentHtml) { recent.innerHTML = r; recentHtml = r; }
+  };
+  const first = await getIfChanged(url);
+  apply(first || lastBodies.get(url));
+  poll(root, LIST_MS, async () => {
+    const data = await getIfChanged(url);
+    if (data) apply(data);
+    root.querySelectorAll(".ai-age").forEach((el) => { el.textContent = fmtRelative(el.dataset.at); });
+  });
+}
+
+// ---- one session ----
+function obsPanel(o) {
+  if (!o) return "";
+  const rows = [];
+  if (o.quest?.name) rows.push(["Quest", `<b>${esc(o.quest.name)}</b><div class="ai-journal">${esc(o.quest.journal || "")}</div>`]);
+  if (o.target) rows.push(["Target", `${esc(o.target.name || "")} <span class="mono">${esc(o.target.ref || "")}</span>`]);
+  if (o.compass?.length) rows.push(["Compass", o.compass.map((m) => `<span class="mono">#${m.marker} ${m.bearing_deg}°${m.through_door ? " door" : ""}</span>`).join(" ")]);
+  if (o.body) rows.push(["Body", Object.entries(o.body).map(([k, v]) => `<span class="mono">${esc(k)}=${esc(v)}</span>`).join(" ")]);
+  if (o.cell) rows.push(["Place", `<span class="mono">${esc(o.cell)}${o.interior ? " interior" : ""} ${o.pos ? o.pos.map((x) => Math.round(x)).join(", ") : ""}</span>`]);
+  if (o.menu) rows.push(["Menu", `<b>${esc(o.menu.kind)}</b>${(o.menu.options || []).map((op) => `<div class="mono">[${op.i}] ${esc(op.label)}</div>`).join("")}`]);
+  return `<dl class="ai-obs">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+}
+
+function eventRow(ev) {
+  return `<tr data-turn="${esc(ev.model_turn)}">
+    <td class="num mono">${esc(ev.model_turn)}</td>
+    <td>${ev.frame_url ? `<img class="ai-ev-thumb" loading="lazy" src="${esc(ev.frame_url)}" alt="">` : ""}</td>
+    <td class="mono">${esc(actionText(ev.action))}</td>
+    <td><b>${esc(ev.outcome || "")}</b></td>
+    <td>${esc(ev.why || "")}${ev.heard ? `<div class="ai-heard">“${ev.heard.map(esc).join("” “")}”</div>` : ""}${ev.note ? `<div class="ai-note">note: ${esc(ev.note)}</div>` : ""}</td>
+    <td class="num mono">${ev.hp !== undefined ? Math.round(ev.hp) : ""}</td>
+    <td class="mono">${ev.inventory ? invText(ev.inventory) : ""}</td>
+  </tr>`;
+}
+
+async function renderDetail(root, sid) {
+  root.innerHTML = `<div class="ai-detail-head"></div>
+    <div class="ai-detail">
+      <section class="card ai-view"><div class="ai-view-media"><img class="ai-live" alt="Latest frame"></div><div class="ai-view-meta mono"></div></section>
+      <section class="card ai-side"><div class="ai-stats"></div><div class="ai-obs-wrap"></div></section>
+    </div>
+    <section class="card">${cardHead("Turns", { sub: "newest first" })}
+      <div class="table-wrap"><table class="data-table ai-events"><thead><tr><th class="num">#</th><th></th><th>Action</th><th>Outcome</th><th>Why</th><th class="num">HP</th><th>Items</th></tr></thead><tbody></tbody></table></div>
+    </section>`;
+  const head = root.querySelector(".ai-detail-head");
+  const img = root.querySelector(".ai-live");
+  const meta = root.querySelector(".ai-view-meta");
+  const stats = root.querySelector(".ai-stats");
+  const obs = root.querySelector(".ai-obs-wrap");
+  const tbody = root.querySelector(".ai-events tbody");
+  let since = -1;
+  let headHtml = "";
+  let obsHtml = "";
+  let statsHtml = "";
+  const apply = (d) => {
+    const s = d.session;
+    const h = pageHeader({
+      eyebrow: "AI Sessions",
+      title: s.label || s.session_id,
+      subtitle: `${esc(d.goal_text || "")}`,
+      actions: `${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>${
+        d.timeline_url ? ` <a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}`,
+    });
+    if (h !== headHtml) { head.innerHTML = h; headHtml = h; }
+    if (s.frame) swapImage(img, thumb(s.frame, 640));
+    meta.textContent = `${s.mode || ""}  turn ${s.turn ?? ""}  game ${fmtMs(s.t_ms)}  updated ${fmtRelative(s.updated_at)}`;
+    const sh = `<div class="stat-row">${[
+      statTile("Turn", esc(s.turn ?? "–"), s.max_turns ? `of ${esc(s.max_turns)}` : ""),
+      statTile("Health", s.hp !== undefined && s.hp !== null ? esc(Math.round(s.hp)) : "–"),
+      statTile("Cost", s.cost_usd ? "$" + Number(s.cost_usd).toFixed(2) : "$0"),
+      statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
+    ].join("")}</div>${s.inventory ? `<div class="ai-card-line">${invText(s.inventory)}</div>` : ""}${
+      d.verdict ? `<div class="ai-card-line">Verdict ${stateBadge(s)} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${
+      s.waiting_reason ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>` : ""}`;
+    if (sh !== statsHtml) { stats.innerHTML = sh; statsHtml = sh; }
+    const oh = obsPanel(d.observation);
+    if (oh !== obsHtml) { obs.innerHTML = oh; obsHtml = oh; }
+    if (since < 0 && !d.events?.length && !tbody.rows.length) {
+      tbody.innerHTML = `<tr class="ai-empty"><td colspan="7" class="muted">${
+        s.active ? "Waiting for the first model turn…" : "No turn log for this session (it predates events.jsonl)."}</td></tr>`;
+    }
+    if (d.events?.length) {
+      const fresh = d.events.filter((e) => Number(e.model_turn) > since);
+      if (fresh.length) {
+        tbody.querySelector(".ai-empty")?.remove();
+        tbody.insertAdjacentHTML("afterbegin", fresh.slice().reverse().map(eventRow).join(""));
+        since = Math.max(since, ...fresh.map((e) => Number(e.model_turn)));
+        while (tbody.rows.length > 300) tbody.deleteRow(tbody.rows.length - 1);
+      }
+    }
+  };
+  const url = () => `/api/ai/sessions/${encodeURIComponent(sid)}?since=${since}&limit=${since < 0 ? 120 : 40}`;
+  const first = (await getIfChanged(url())) || lastBodies.get(url());
+  if (first) apply(first);
+  // A finished session no longer changes: check it rarely (it could only be re-run under the same id).
+  let live = first?.session?.active !== false;
+  poll(root, () => (live ? DETAIL_MS : FINISHED_MS), async () => {
+    const d = await getIfChanged(url());
+    if (d) { apply(d); live = d.session?.active !== false; }
+  });
+}
+
+// ---- polling: one request at a time, only while mounted and visible ----
+function poll(root, everyMs, tick) {
+  const loop = async () => {
+    if (!root.isConnected) return;
+    if (document.hidden) { setTimeout(loop, HIDDEN_RETRY_MS); return; }
+    const t0 = performance.now();
+    try { await tick(); } catch { /* server restarting: try again next tick */ }
+    if (!root.isConnected) return;
+    const ms = typeof everyMs === "function" ? everyMs() : everyMs;
+    setTimeout(loop, Math.max(50, ms - (performance.now() - t0)));
+  };
+  setTimeout(loop, typeof everyMs === "function" ? everyMs() : everyMs);
+}
+
+export async function renderAi(root) {
+  const { params } = parseHash();
+  const sid = params?.s || params?.get?.("s");
+  if (sid) return renderDetail(root, sid);
+  return renderList(root);
+}

@@ -1,0 +1,20 @@
+{
+  "id": "weye_exit",
+  "goal_text": "Leave this house through its front door and stand outside.",
+  "seed_save": "weye.ess",
+  "private": {
+    "start_cell": "000313B2",
+    "exit_cell": "00007BC4",
+    "door_ref": "00031412",
+    "door_base": "000253B0",
+    "door_link": "00031571",
+    "outside_samples": 10
+  },
+  "names_note": "Reviewed map from ref or base form ID to the in-game display name the HUD shows under the crosshair. Each entry was read off a captured frame; an ID not listed gives name null.",
+  "names": {
+    "00031412": "Door to Weye"
+  },
+  "names_evidence": {
+    "00031412": "HUD label under the crosshair in E:/ViblivionQA/ai_sessions/T11_none_b/frames/t0001.png (build 135)"
+  }
+}

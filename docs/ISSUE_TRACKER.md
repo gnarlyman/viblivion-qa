@@ -15,7 +15,7 @@
 | **Open Game Issues — Staged Only (`G-91`)** | **1** | `G-91` (omitted from `#92`, staged `wt_high_fps_physics`; zero vanilla runtime callers) |
 | **Open Game Issues — Upstream PRs (`#92`, `#99`, `#112`)** | **11** | `G-53` (`#112` draft), `G-35, G-54, G-68, G-86..G-89, G-93` (`#92` draft), `G-90, G-92` (`#99` draft) |
 | **Open / Investigating Game Issues (`G-*`, `I-06`)** | **36** | Remaining open/candidate `G-*` items (incl. `G-71`, `G-83`, user-reported `G-100`, `G-104`..`G-110`, `G-112`..`G-117`) + `I-06` |
-| **Open Harness / QA / Oracle Issues (`H-*`)** | **63** | Strictly in `viblivion-qa` |
+| **Open Harness / QA / Oracle Issues (`H-*`)** | **66** | Strictly in `viblivion-qa` |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **98** | Merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`), `GH-#30`, `GH-#31` |
 | **~~Resolved Harness / QA / Oracle Items~~** | **125** | Includes `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 
@@ -77,7 +77,7 @@
 
 ---
 
-## Open Harness / QA / Oracle Issues (63)
+## Open Harness / QA / Oracle Issues (66)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -144,6 +144,12 @@
 | **[H-181](issues/H-181/README.md)** | Harness / QA Runner & Scripts | **OPEN** | `s_wave2_magic_vampire_shrine` Never Actually Sleeps in the Unowned Bed | - |
 | **[H-182](issues/H-182/README.md)** | Harness / QA Runner & Scripts (process) | **OPEN** | Uncommitted Scenario Edits Leak Into Concurrent Sweeps | - |
 | **[H-187](issues/H-187/README.md)** | QA tooling (fork engine feature `feat/console-repro`) | **WORKING — all 9 PR `#92` repros run; review fixes in (stop, quit, load, settings journal, frame-exact waits); open items** | In-Engine Repro Scripts: Paste a PR's `@repro` Script Into the Console, It Runs at a Fixed Step, Checks Itself and Tears Down | [`docs/repro/README.md`](repro/README.md), [`gnarlyman/viblivion` `feat/console-repro`](https://github.com/gnarlyman/viblivion/tree/feat/console-repro) |
+| **[H-189](issues/H-189/README.md)** | Harness / QA Shim & Runner | **OPEN (fixed for `vibqa play --senses 2` only; scripted runs still lack `hp`/`mp`)** | Shim Telemetry Never Reports `hp` / `mp`: the PDB Resolver Lacks the `fPCBaseHealthMult` / `fPCBaseMagickaMult` RVAs | AI play `T2_a`, build 135 |
+| ~~**[H-194](issues/H-194/README.md)**~~ | Harness / QA Runner (AI play skills) | **FIXED (QA Runner, uncommitted; Fable-reviewed; X3_v3full1/2 pass with no walk stuck/timeout, return trip 1 walk)** | AI Play Walks Timed Out and Got Stuck on the Way to Doors: Aimed Inside the Wall, Planned Once, Missed Fence Slides, Walked Instead of Ran | [reward](issues/H-194/x3_bot8_reward.png) |
+| ~~**[H-192](issues/H-192/README.md)**~~ | Harness / QA Runner (AI play) | **FIXED (QA Runner, uncommitted): append-only session store, Fable-reviewed; exclusive-reader test + failing control** | Watching an AI Session Could End It: Renames Over `status.json` / `turns.jsonl` Hit `PermissionError` While a Reader Held the File (X3_bot3, X3_bot4) | - |
+| ~~**[H-193](issues/H-193/README.md)**~~ | Harness / QA Runner (AI play skills) | **FIXED (QA Runner, uncommitted; live check X3_bot4)** | `go_to` Got Stuck at Shut Gates (Weye Garden Gate, X3_bot3): Skills Now Open Swing Doors, Never Load Doors | [stuck frame](issues/H-193/stuck-t3349.png) |
+| **[H-190](issues/H-190/README.md)** | Harness / QA Shim (turn gate) | **OPEN (cosmetic)** | First Play Hold Captures a Darker Frame Than the Next (Fade-In / Eye Adaptation Outlasts the Settle Check) | [hold 0](issues/H-190/hold0-t0000.png), [hold 1](issues/H-190/hold1-t0001.png) |
+| **[H-191](issues/H-191/README.md)** | Harness / QA Shim & Runner (AI play) | **WORKING — session 1 delivered (T14 13/20); session 2 part 1 (senses v2: `nearby`, `hp`, `go_to`) delivered: Gate R1 20/20, median 2 turns; the no-model bot also passes 5/5** | AI Play Proof of Concept: `vibqa play` Turn Gate, Drivers, Judge and Timeline; a Model Leaves the Weye House From Random Starts | [spec](AI_PLAY_POC_SPEC.md), [door](issues/H-191/t14_s1_r1_door.png), [outside](issues/H-191/t14_s1_r1_outside.png), [R1 outside](issues/H-191/r1_s3_r1_outside.png) |
 
 ---
 

@@ -1,0 +1,293 @@
+"""`vibqa play start|status|act|pause|resume|stop` (docs/AI_PLAY_POC_SPEC.md 6.5)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import uuid
+from datetime import UTC
+from pathlib import Path
+from typing import Any
+
+from vibqa.config import AppConfig
+
+
+def add_play_parser(sub: Any) -> None:
+    play = sub.add_parser("play", help="AI play proof of concept: one model-driven headless session")
+    psub = play.add_subparsers(dest="play_cmd", required=True)
+
+    st = psub.add_parser("start", help="Start a session and run it to the end (foreground)")
+    st.add_argument("--build-id", type=int, required=True)
+    st.add_argument("--goal", default="weye_exit")
+    st.add_argument(
+        "--driver",
+        choices=("claude-cli", "mock", "external"),
+        default=None,
+        help="Default: [play.roles.driver] provider",
+    )
+    st.add_argument("--model", default=None, help="Default: [play.roles.driver] model")
+    st.add_argument(
+        "--start-seed",
+        default="none",
+        help="Integer seed for the randomized pre-roll, or 'none' for the save's own spawn",
+    )
+    st.add_argument(
+        "--mock-plan",
+        default="scan_then_activate",
+        choices=("noop", "fixed_list", "scan_then_activate", "stale", "bad_replies", "goto_door", "go_fish"),
+    )
+    st.add_argument("--mock-file", default=None, help="JSON list of replies for --mock-plan fixed_list")
+    st.add_argument(
+        "--mock-no-activate", action="store_true", help="scan_then_activate waits instead (control)"
+    )
+    st.add_argument(
+        "--stale-inner", default="scan_then_activate", help="Mock plan wrapped by --mock-plan stale"
+    )
+    st.add_argument("--max-turns", type=int, default=None)
+    st.add_argument("--driver-timeout-s", type=float, default=None)
+    st.add_argument("--wall-limit-s", type=float, default=4 * 3600.0)
+    st.add_argument("--max-active-ms", type=int, default=15 * 60 * 1000)
+    st.add_argument("--hold-timeout-s", type=int, default=900)
+    st.add_argument(
+        "--hold-delays",
+        default="",
+        help="Comma list of real seconds to wait before each act file (T4 hold measurement)",
+    )
+    st.add_argument("--keep-sandbox", action="store_true")
+    st.add_argument(
+        "--skip-idle-check",
+        action="store_true",
+        help="Do not refuse to start when batches, runs or Oblivion processes are active",
+    )
+    st.add_argument(
+        "--senses",
+        type=int,
+        choices=(1, 2, 3),
+        default=1,
+        help="1: session 1; 2: nearby, hp, go_to (spec 14); 3: compass, menus, combat, swimming (spec 16)",
+    )
+    st.add_argument("--session-id", default=None)
+    st.add_argument("--label", default="")
+    st.add_argument(
+        "--from-node",
+        default="",
+        help="Start from a save-tree node (`vibqa play nodes`) instead of the goal's seed save",
+    )
+    st.add_argument(
+        "--no-checkpoints",
+        action="store_true",
+        help="Do not quicksave a save-tree node when a watched quest stage completes",
+    )
+
+    nd = psub.add_parser("nodes", help="List save-tree nodes (milestone saves reached by play)")
+    nd.add_argument("--goal", default=None)
+
+    for name, hlp in (
+        ("status", "Print the current status (or the result once finished)"),
+        ("pause", "Pause before the next model turn"),
+        ("resume", "Resume a paused session"),
+        ("stop", "Stop the session (mid-turn too)"),
+    ):
+        p = psub.add_parser(name, help=hlp)
+        p.add_argument("session_id")
+
+    act = psub.add_parser("act", help="Answer the pending turn of an external-driver session")
+    act.add_argument("session_id")
+    act.add_argument("reply", help='Reply JSON, e.g. \'{"action":{"type":"look","yaw_deg":-60}}\'')
+
+
+def _session_dir(cfg: AppConfig, sid: str) -> Path:
+    from vibqa.play.session import sessions_root
+
+    d = sessions_root(cfg) / sid
+    if not d.is_dir():
+        raise SystemExit(f"no session {sid} under {sessions_root(cfg)}")
+    return d
+
+
+def _control(d: Path, cmd: str) -> None:
+    """Append one command line; the session reads complete lines past its offset (vibqa.play.journal)."""
+    from datetime import datetime
+
+    line = {"id": uuid.uuid4().hex[:12], "cmd": cmd, "at": datetime.now(UTC).isoformat()}
+    with open(d / "control.jsonl", "ab") as fh:
+        fh.write((json.dumps(line) + "\n").encode("utf-8"))
+
+
+def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, rules: str) -> Any:
+    from vibqa.play.drivers import ClaudeCliDriver, ExternalDriver, MockDriver
+    from vibqa.play.protocol import reply_schema
+
+    senses = int(getattr(args, "senses", 1) or 1)
+    if senses >= 3:
+        from vibqa.play.v3 import reply_schema_v3
+
+        schema = reply_schema_v3()
+    else:
+        schema = reply_schema(senses)
+
+    provider = args.driver or cfg.play.driver_provider
+    timeout = args.driver_timeout_s if args.driver_timeout_s is not None else cfg.play.driver_timeout_s
+    if provider == "claude-cli":
+        return ClaudeCliDriver(
+            args.model or cfg.play.driver_model,
+            rules,
+            timeout_s=timeout,
+            workdir=session_dir / "driver_cwd",
+            schema=schema,
+        )
+    if provider == "external":
+        return ExternalDriver(session_dir)
+    if provider == "mock":
+        fixed = None
+        if args.mock_file:
+            fixed = json.loads(Path(args.mock_file).read_text(encoding="utf-8"))
+        inner: Any = None
+        if args.mock_plan == "stale":
+            if args.stale_inner == "claude-cli":  # T13: the real model, always shown the first observation
+                inner = ClaudeCliDriver(
+                    args.model or cfg.play.driver_model,
+                    rules,
+                    timeout_s=timeout,
+                    workdir=session_dir / "driver_cwd",
+                    schema=schema,
+                )
+            else:
+                inner = MockDriver(args.stale_inner, no_activate=args.mock_no_activate)
+        return MockDriver(args.mock_plan, fixed_list=fixed, no_activate=args.mock_no_activate, inner=inner)
+    raise SystemExit(f"unknown driver {provider!r}")
+
+
+def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
+    from vibqa.db import Database
+    from vibqa.play.session import PlayOptions, PlaySession, new_session_id, rules_file, sessions_root
+    from vibqa.runners.viblivion_runner import _pick_viblivion_build
+
+    db = Database(cfg.db_path)
+    try:
+        build = dict(_pick_viblivion_build(db, args.build_id))
+    finally:
+        close = getattr(db, "close", None)
+        if callable(close):
+            close()
+    exe = Path(str(build.get("exe_path") or ""))
+    seed_raw = str(args.start_seed).strip().lower()
+    seed = None if seed_raw in ("", "none", "null") else int(seed_raw)
+    delays = [float(x) for x in args.hold_delays.split(",") if x.strip()]
+    opt = PlayOptions(
+        goal=args.goal,
+        start_seed=seed,
+        max_turns=args.max_turns if args.max_turns is not None else cfg.play.max_turns,
+        driver_timeout_s=args.driver_timeout_s
+        if args.driver_timeout_s is not None
+        else cfg.play.driver_timeout_s,
+        wall_limit_s=args.wall_limit_s,
+        max_active_ms=args.max_active_ms,
+        hold_timeout_s=args.hold_timeout_s,
+        keep_sandbox=args.keep_sandbox,
+        skip_idle_check=args.skip_idle_check,
+        hold_delays_s=delays,
+        label=args.label,
+        senses=args.senses,
+        from_node=args.from_node,
+        checkpoints=not args.no_checkpoints,
+    )
+    sid = args.session_id or new_session_id()
+    sdir = sessions_root(cfg) / sid
+    sdir.mkdir(parents=True, exist_ok=True)
+    driver = _make_driver(cfg, args, sdir, rules_file(args.senses).read_text(encoding="utf-8"))
+    print(
+        json.dumps(
+            {
+                "session_id": sid,
+                "dir": str(sdir),
+                "timeline": str(sdir / "timeline.html"),
+                "build": build.get("id"),
+                "driver": driver.name,
+                "model": driver.model,
+            }
+        ),
+        flush=True,
+    )
+    sess = PlaySession(cfg, exe_path=exe, build=build, driver=driver, options=opt, session_id=sid)
+    res = sess.run()
+    keys = (
+        "session_id",
+        "stop_reason",
+        "detail",
+        "verdict",
+        "verdict_reasons",
+        "model_turns",
+        "harness_turns",
+        "tokens",
+        "cost_usd",
+        "virtual_ms",
+        "wall_s",
+        "oblivion_processes_after",
+        "sandbox_removed",
+    )
+    print(json.dumps({k: res.get(k) for k in keys}, indent=1))
+    return 0 if res.get("verdict") == "passed" else 1
+
+
+def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
+    cmd = args.play_cmd
+    if cmd == "start":
+        return _start(cfg, args)
+    if cmd == "nodes":
+        from vibqa.play.checkpoints import list_nodes
+        from vibqa.play.session import sessions_root
+
+        for n in list_nodes(sessions_root(cfg), args.goal):
+            loads = n.get("loads") or []
+            print(
+                json.dumps(
+                    {
+                        "node_id": n.get("node_id"),
+                        "parent": n.get("parent"),
+                        "goal": n.get("goal"),
+                        "build": (n.get("build") or {}).get("id"),
+                        "trigger": n.get("trigger"),
+                        "cell_id": n.get("cell_id"),
+                        "watch": n.get("watch"),
+                        "loads": len(loads),
+                        "loads_ok": sum(1 for x in loads if x.get("ok")),
+                    }
+                )
+            )
+        return 0
+    d = _session_dir(cfg, args.session_id)
+    if cmd == "status":
+        from vibqa.play import store
+
+        doc = store.read_json_cached(d / "result.json") or store.current_status(d) or {"state": "unknown"}
+        doc = {k: v for k, v in doc.items() if k not in ("model_obs", "run")}
+        print(json.dumps(doc, indent=1, default=str))
+        return 0
+    if cmd in ("pause", "resume"):
+        _control(d, "pause" if cmd == "pause" else "resume")
+        print(json.dumps({"session_id": args.session_id, "cmd": cmd}))
+        return 0
+    if cmd == "stop":
+        _control(d, "stop")
+        # The shim reads this between frames, so a turn in progress stops too (T8). One mailbox per launch
+        # attempt; a new file in each (creating a file never conflicts with a reader).
+        for mb in d.glob("mailbox*"):
+            if mb.is_dir() and not (mb / "stop").exists():
+                (mb / "stop").write_text("stop\n", encoding="ascii")
+        print(json.dumps({"session_id": args.session_id, "cmd": "stop"}))
+        return 0
+    if cmd == "act":
+        from vibqa.play.drivers import open_external_request, write_external_reply
+
+        pending = open_external_request(d)
+        if pending is None:
+            print(
+                "no pending turn (is this an external-driver session waiting for a reply?)", file=sys.stderr
+            )
+            return 2
+        p = write_external_reply(d, str(pending["key"]), args.reply)
+        print(json.dumps({"session_id": args.session_id, "turn": pending.get("turn"), "reply_file": str(p)}))
+        return 0
+    raise SystemExit(f"unknown play command {cmd}")
