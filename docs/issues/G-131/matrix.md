@@ -54,7 +54,7 @@ All runs use `--shim`. The `@repro` runs use `s_repro_idle_long --no-load-pause 
 | `s_door_exit` | **passed, with a small reproducible parity change**: −0.43 / −0.41 pp against Retail (direct 99.47% both times). It comes from whole-image lighting or flicker differences in the interior shots (`cmp_9995_9997/diff_f00968`–`f01323`) plus small tree differences outside. Gameplay, state and saves match (state 99.99%, save 99.99%) | V#9913 vs V#9914; V#9995 vs V#9997 |
 | `9_bravil_indoor_door_swing` @240 / @60 | **passed**: 6/6 checks in all 8 runs | 175: V#9949, V#9969, V#9950, V#9971. 180: V#9957, V#9982, V#9958, V#9983 |
 | `4_khajiit_dodge_and_waterjump` @240 / @60 | **passed**: 4/4 checks in all 8 runs | 175: V#9951, V#9973, V#9953, V#9974. 180: V#9964, V#9984, V#9965, V#9985 |
-| `6_ragdoll_corpse_fireball_blast` @240 / @60 | **unverified**: the game hangs right after `player.SelectPlayerSpell 000A97E9` on both builds. It stops at frame 1180 at 240 FPS and frame 309 at 60 FPS, in all 4 runs per build, with no verdict. #17 neither causes nor changes the hang | 175: V#9954, V#9980, V#9956, V#9981. 180: V#9967, V#9986, V#9968, V#9987 |
+| `6_ragdoll_corpse_fireball_blast` @240 / @60 | **passed without the shim** on 180 (V#10029–V#10032) and 175 (V#10024, V#10028). Under the shim it is **stalled**, not hung, on every #113 build ([H-280](../H-280/README.md)): the game hangs right after `player.SelectPlayerSpell 000A97E9` on both builds. It stops at frame 1180 at 240 FPS and frame 309 at 60 FPS, in all 4 runs per build, with no verdict. #17 neither causes nor changes the hang | 175: V#9954, V#9980, V#9956, V#9981. 180: V#9967, V#9986, V#9968, V#9987 |
 
 - **Comparison runs:** `compare-builds 175 180 --shim --weather-sync`, run twice (second with `--rerun`). Reports: `E:\ViblivionQA\scratch\g131\cb_175_180_r{1,2}.json`.
 - **Verdict:** I found no functional regression from #17.
@@ -90,6 +90,6 @@ All runs use `--shim`. The `@repro` runs use `s_repro_idle_long --no-load-pause 
 
 ## Limitations and surprises
 - **#17 does not rebase while running.** At about 640,000 s the float step is 0.0625 s, so a #17 door moves in about 16 Hz steps until the next save and load. It still reaches the right states on time: the remainder is carried, so the average speed is correct. I did not grade how smooth the motion looks.
-- **The PR115-6 ragdoll repro hangs on fork #16 at both FPS.** This is independent of #17, and the cause was not investigated. Worth its own tracker row; per instructions I did not edit `ISSUE_TRACKER.md`.
+- **The PR115-6 ragdoll repro stalls under the shim on every #113 build.** It is a harness virtual-clock problem ([H-280](../H-280/README.md)), not a game hang, and it passes without the shim.
 - **Retail repro script portability:** the 600k and 150k `@repro` scripts use `SetNumericINISetting`. That is fine on Viblivion. A Retail or vanilla-console version needs `SetINI "fAnimationMult:General" <n>`.
 - **Concurrency:** I ran up to 10 of my own games while other workers ran 1–2. The host total stayed at 12 or fewer. `@repro` verdicts are deterministic state checks, and every cell repeated.

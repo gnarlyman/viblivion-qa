@@ -57,7 +57,7 @@ All 32 runs matched the prediction. Verdicts were spot-checked in `Repro.log` by
   - **Unchanged:** `s_actor_script_cmds` is identical.
   - **Small, deterministic Retail-parity shifts:** `s_oblivion_plane` is +3 to +5 pp closer to Retail, and `s_door_exit` is −0.4 pp further, with interior light-flicker phase as the cause. #17 also carries the rounding remainder at ordinary uptimes, so ambient animation phase drifts slightly from Retail's float rounding.
   - **Repros:** `9_bravil_indoor_door_swing` and `4_khajiit_dodge_and_waterjump` pass 16/16.
-  - **Unverified:** `6_ragdoll_corpse_fireball_blast` hangs on both 175 and 180, independent of #17 (tracked as [G-135](../G-135/README.md)).
+  - **`6_ragdoll_corpse_fireball_blast`: passed without the shim**, 4/4 on 180 (V#10029–V#10032), matching 175 (V#10024, V#10028). Under the shim it stalls on every #113 build, which is a harness problem ([H-280](../H-280/README.md)).
 - **Scenario [`s_door_abomb_freeze`](../../../scenarios/scripts/s_door_abomb_freeze.txt):**
   - **Results:** Retail (R#9922, R#10012) and 175 (V#9925, V#10013) keep the door frozen shut. 180 (V#9926, V#10014) opens and closes it.
   - **Expected divergence:** #17 diverges from Retail by design, because Retail has the original bug.
