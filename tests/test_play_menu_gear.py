@@ -2,13 +2,65 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
+from vibqa.play import skills
 from vibqa.play.v3 import menu_of, public_menu
 
 
 def _tile(i: int, name: str, string: str = "", **traits: Any) -> dict[str, Any]:
     return {"i": i, "n": name, "s": string, "v": 1, "a": 255, **traits}
+
+
+@pytest.mark.parametrize("change", ["same", "name", "gold", "magicka", "missing", "money", "no_thumb"])
+def test_spell_vendor_selects_a_matching_offer_only_after_scrolling(change):
+    # L5_terra_92 t0297. The tenth spell is on screen geometrically but below the list.
+    def screen(scrolled):
+        tiles = [
+            _tile(0, "spell_background", id=1, tg=1),
+            _tile(1, "player_money_text", "95" if scrolled and change == "money" else "96", p=0, tg=1, id=7),
+            _tile(2, "spell_buy_list", x=110, y=160.5, h=1350, p=0, id=3),
+            _tile(3, "Spell_9", p=2, id=1009, li=9, x=110, y=460 if scrolled else 835.5,
+                  w=640, h=71, tg=1, a=0),
+            _tile(4, "spell_gold_cost", "75" if scrolled and change == "gold" else "73", p=3),
+            _tile(5, "spell_cost", "15" if scrolled and change == "magicka" else "14", p=3),
+            _tile(6, "effect_text", "Other" if scrolled and change == "name" else "Ward", p=3),
+            _tile(7, "spell_buy_list_scroll_bar", x=750, y=192.5, w=20, h=536, tg=1),
+            _tile(8, "vertical_scroll_marker", p=7, tg=int(change != "no_thumb"),
+                  x=750, y=430 if scrolled else 192.5, w=20, h=42),
+        ]
+        if scrolled and change == "missing":
+            tiles.pop(4)
+        return dict(mode=2, top_menu=1037, cursor=[148, 452], frames_run=40, menu_tiles=tiles)
+
+    session = SimpleNamespace(
+        new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=screen(False),
+    )
+    actions = []
+
+    def step(tf, kind):
+        actions.append(kind)
+        session.cur = screen(True) if len(actions) == 1 else dict(mode=2, top_menu=1001, frames_run=30)
+        return session.cur
+
+    session.step = step
+    menu = menu_of(session.cur, clean=True)
+    public = public_menu(menu)
+    assert public["kind"] == "spell_shop" and public["your_gold"] == 96
+    if change == "no_thumb":
+        assert not public["options"]
+        return
+    row, = public["options"]
+    assert row == {"i": 0, "label": "Ward", "stats": {"gold": 73, "magicka": 14}}
+    assert menu["options"][0]["_scroll_px"][0] == 380
+    outcome = skills.menu_select(session, 0)
+    assert len(actions) == (2 if change == "same" else 1)
+    assert outcome["outcome"] == ("clicked" if change == "same" else (
+        "menu_changed" if change == "money" else "recheck_list"
+    ))
 
 
 def test_clean_inventory_shows_item_stats_and_clickable_tabs() -> None:
@@ -51,6 +103,370 @@ def test_clean_inventory_shows_item_stats_and_clickable_tabs() -> None:
         "text": ["Apparel", "4", "/", "200"],
         "options": [{"i": 0, "label": "Sack Cloth Pants", "detail": "1 1"}],
     }
+
+
+def test_inventory_scroll_exposes_other_sections_without_selecting_an_item():
+    def inventory(marker_y=221, offset=0):
+        return dict(mode=2, menu_class=1002, cursor=[280, 200], frames_run=40, menu_tiles=[
+            _tile(0, "inv_list_contents", id=10, a=0, y=221 - offset),
+            _tile(1, "Hidden", p=0, li=9, id=1009, tg=1, a=0, x=67, y=861 - offset, w=650, h=81),
+            _tile(2, "inv_item_name", "Hidden", p=1, x=147, y=868 - offset),
+            _tile(3, "inv_scroll_bar", x=717, y=221, w=20, h=486),
+            _tile(4, "vertical_scroll_marker", p=3, tg=1, x=717, y=marker_y, w=20, h=42),
+            _tile(5, "inv_encumberance_text", "91", y=708),
+            _tile(6, "inv_misc_header_text", "Misc", y=1301),
+        ])
+
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=inventory())
+    assert public_menu(menu_of(s.cur, clean=True))["options"] == [
+        dict(i=0, label="Scroll down", detail="More below · Hidden, Misc"),
+    ]
+    assert "Hidden" not in menu_of(s.cur, clean=True)["text"]
+    assert not any(o["label"].startswith("Scroll") for o in menu_of(s.cur)["options"])
+    drags = []
+
+    def step(tf, kind):
+        drags.append(tf.lines)
+        s.cur = inventory(665, 400)
+        return s.cur
+
+    s.step = step
+    assert skills.menu_select(s, 0, drop=True)["outcome"] == "not_inventory"
+    assert not drags
+    assert skills.menu_select(s, 0)["outcome"] == "scrolled"
+    assert len(drags) == 1 and sum("mouse_button" in line for line in drags[0]) == 2
+    options = menu_of(s.cur, clean=True)["options"]
+    assert [o["label"] for o in options] == ["Hidden", "Scroll up"]
+    assert skills.menu_select(s, options[-1]["i"])["outcome"] == "no_change"
+    s.cur["menu_tiles"][4]["tg"] = 0
+    assert not any(o["label"].startswith("Scroll") for o in menu_of(s.cur, clean=True)["options"])
+
+
+@pytest.mark.parametrize("selling", [False, True])
+def test_browse_barter_beyond_sample_without_selecting_or_trading(selling):
+    def page(marker_y, offset=0):
+        side = "cont_icon_cont_off" if selling else "cont_icon_inv_off"
+        return dict(mode=2, top_menu=1008, cursor=[167, 313], frames_run=40, menu_tiles=[
+            _tile(1, side, id=42, tg=1, x=365, y=786, w=86, h=78),
+            _tile(2, "cont_list_contents", y=148 - offset),
+            _tile(3, "Cloth", p=2, li=10, id=51, tg=1, a=0, x=105, y=898 - offset, w=650, h=81),
+            _tile(4, "cont_item_name", "Cloth", p=3, x=185, y=905 - offset),
+            _tile(5, "cont_player_money_text", "145", x=181, y=641),
+            _tile(6, "cont_npc_money_text", "1000", x=680, y=641),
+            _tile(7, "cont_scroll_bar", x=764, y=148, w=20, h=480),
+            _tile(8, "vertical_scroll_marker", p=7, tg=1, x=764, y=marker_y, w=20, h=42),
+        ])
+
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=page(148))
+    menu = public_menu(menu_of(s.cur, clean=True))
+    assert menu["options"][-1]["label"] == "Scroll down"
+    assert menu["options"][-1]["detail"] == "More below · Cloth"
+    drags = []
+
+    def step(tf, kind):
+        drags.append(tf.lines)
+        s.cur = page(586, 400)
+        return s.cur
+
+    s.step = step
+    assert skills.menu_select(s, menu["options"][-1]["i"])["outcome"] == "scrolled"
+    assert len(drags) == 1 and sum("mouse_button" in line for line in drags[0]) == 2
+    assert public_menu(menu_of(s.cur, clean=True))["options"][-1]["label"] == "Scroll up"
+    assert not any(o["label"].startswith("Scroll") for o in menu_of(s.cur)["options"])
+    s.cur["menu_tiles"][-1]["tg"] = 0
+    assert not any(o["label"].startswith("Scroll") for o in menu_of(s.cur, clean=True)["options"])
+
+
+def _long_list_page(first, marker_y, *, gear="cont", side="container"):
+    # L5_terra_33 t993 showed a 480-unit track, a fixed 42-unit thumb and 81-unit rows.
+    tiles = [
+        _tile(1, f"{gear}_list_contents", y=148 - 81 * first, a=0),
+        _tile(2, f"{gear}_scroll_bar", x=764, y=148, w=20, h=480),
+        _tile(3, "vertical_scroll_marker", p=2, tg=1, x=764, y=marker_y, w=20, h=42),
+        _tile(4, f"{gear}_potions_header_text", "Potions", x=337, y=507 - 81 * first),
+    ]
+    if gear == "cont":
+        icon = "cont_icon_cont_off" if side == "inventory" else "cont_icon_inv_off"
+        tiles.extend([
+            _tile(5, icon, id=42, tg=1, x=365, y=786, w=86, h=78),
+            _tile(6, "cont_player_money_text", "145", x=181, y=641),
+            _tile(7, "cont_npc_money_text", "1000", x=680, y=641),
+        ])
+    for row in range(max(0, first - 2), first + 11):
+        i, y = 10 + 2 * row, 148 + 81 * (row - first)
+        name = "Potion of Healing" if row == 10 else f"Item {row}"
+        tiles.extend([
+            _tile(i, name, p=1, li=row, id=51, tg=1, a=0, x=105, y=y, w=650, h=81),
+            _tile(i + 1, f"{gear}_item_name", name, p=i, x=185, y=y + 8),
+        ])
+    return dict(mode=2, menu_class=1008 if gear == "cont" else 1002, cursor=[110, 452],
+                frames_run=43, menu_tiles=tiles)
+
+
+def _thumb_drag(tf):
+    down, up = [i for i, line in enumerate(tf.lines) if "mouse_button" in line]
+    held = [line.split() for line in tf.lines[down + 1:up]]
+    assert held and all(line[1:3] == ["mouse_move", "0"] for line in held)
+    return sum(int(line[3]) for line in held)
+
+
+@pytest.mark.parametrize("gear", ["cont", "inv"])
+def test_long_list_keeps_pages_overlapping_despite_fixed_thumb(gear):
+    marker = 148.0
+    first = 0
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480),
+                        cur=_long_list_page(first, marker, gear=gear))
+    observed = []
+
+    def step(tf, _):
+        nonlocal marker, first
+        delta = _thumb_drag(tf)
+        marker = min(586, max(148, marker + delta * (119.5 / 60)))
+        first = round((marker - 148) * 27 / 119.5)
+        observed.append(first)
+        s.cur = _long_list_page(first, marker, gear=gear)
+        return s.cur
+
+    def scroll(label):
+        options = menu_of(s.cur, clean=True)["options"]
+        choice = next(o["i"] for o in options if o["label"] == label)
+        return skills.menu_select(s, choice)
+
+    s.step = step
+    assert scroll("Scroll down")["outcome"] == "scrolled"
+    assert observed[0] == 27 and 1 <= first <= 5
+    first_page = first
+    assert scroll("Scroll down")["outcome"] == "scrolled"
+    assert 0 < first - first_page <= 5
+    assert any(o["label"] == "Potion of Healing" and not o.get("_scroll_px")
+               for o in menu_of(s.cur, clean=True)["options"])
+    lower_page = first
+    assert scroll("Scroll up")["outcome"] == "scrolled"
+    assert 0 < lower_page - first <= 5
+
+
+@pytest.mark.parametrize(("fault", "expected"), [
+    ("side", "menu_changed"), ("closed", "menu_changed"), ("missing", "recheck_list"),
+    ("only_thumb", "no_change"), ("wrong_direction", "recheck_list"),
+])
+def test_long_list_does_not_correct_unverified_drag(fault, expected):
+    initial = _long_list_page(5, 170)
+    after = _long_list_page(32, 289.5)
+    if fault == "side":
+        after = _long_list_page(32, 289.5, side="inventory")
+    elif fault == "closed":
+        after = {"mode": 1}
+    elif fault == "missing":
+        after["menu_tiles"][0].pop("y")
+    elif fault == "only_thumb":
+        after = _long_list_page(5, 289.5)
+    else:
+        after = _long_list_page(4, 289.5)
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=initial)
+    drags = []
+
+    def step(tf, _):
+        drags.append(_thumb_drag(tf))
+        return after
+
+    s.step = step
+    choice = next(o["i"] for o in menu_of(initial, clean=True)["options"] if o["label"] == "Scroll down")
+    assert skills.menu_select(s, choice)["outcome"] == expected
+    assert len(drags) == 1
+
+
+def test_long_list_does_not_drag_without_initial_content_measurement():
+    raw = _long_list_page(0, 148)
+    raw["menu_tiles"][0].pop("y")
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=raw)
+    s.step = lambda *_: pytest.fail("scroll with unmeasured content sent input")
+    opts = menu_of(raw, clean=True)["options"]
+    choice = next(o["i"] for o in opts if o["label"] == "Scroll down")
+    assert skills.menu_select(s, choice)["outcome"] == "recheck_list"
+
+
+@pytest.mark.parametrize("change", ["none", "condition", "identity", "no_thumb"])
+def test_repair_uses_track_bounds_and_rechecks_the_row(change):
+    def screen(scrolled):
+        # L5_terra_33 t1560. The pane itself extends behind the hammer count.
+        y = 570.5 if scrolled else 650.5
+        name = "Other" if scrolled and change == "identity" else "Iron Greaves"
+        condition = "73" if scrolled and change == "condition" else "68"
+        return dict(mode=2, top_menu=1035, cursor=[320, 240], frames_run=40, menu_tiles=[
+            _tile(0, "hammer_number_text", "1"), _tile(1, "rep_title", "Repair"),
+            _tile(3, "rep_scroll_bar", x=924, y=282.5, w=20, h=336, tg=0),
+            _tile(4, "vertical_scroll_marker", p=3, tg=int(change != "no_thumb"),
+                  x=924, y=576.5 if scrolled else 282.5, w=20, h=42),
+            _tile(5, "rep_list_pane", y=250.5, h=480),
+            _tile(6, "Greaves", p=5, id=56, li=5, x=320, y=y, w=584, h=80, tg=1, a=0),
+            _tile(7, "rep_item_name", name, p=6), _tile(8, "rep_item_health", condition, p=6),
+        ])
+
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=screen(False))
+    actions = []
+
+    def step(tf, kind):
+        actions.append(kind)
+        s.cur = screen(True) if len(actions) == 1 else dict(mode=1, frames_run=30)
+        return s.cur
+
+    s.step = step
+    choices = menu_of(s.cur, clean=True)["options"]
+    if change == "no_thumb":
+        assert not choices
+        return
+    assert choices[0]["_scroll_px"][-1] == pytest.approx(298.75)
+    result = skills.menu_select(s, 0)
+    assert result["outcome"] == ("clicked" if change == "none" else "recheck_list")
+    assert len(actions) == (2 if change == "none" else 1)
+
+
+@pytest.mark.parametrize("show_all", [True, False])
+def test_smith_repair_has_gold_and_prices_not_personal_hammers(show_all):
+    tiles = [
+        _tile(0, "hammer_number_text", "2"), _tile(1, "rep_title", "Repair"),
+        _tile(2, "rep_list_pane", y=251),
+        _tile(3, "Boots", p=2, id=1012, tg=1, a=0, x=320, y=340, w=580, h=60),
+        _tile(4, "rep_item_health", "72", p=3), _tile(5, "rep_item_name", "Iron Boots", p=3),
+        _tile(6, "rep_item_cost", "6", p=3),
+        _tile(7, "rep_button_repair_all", tg=0, v=int(show_all)),
+    ]
+    obs = dict(mode=2, top_menu=1035, menu_tiles=tiles)
+    menu = public_menu(menu_of(obs, clean=True))
+    assert "repair_hammers" not in menu
+    assert menu["repair_service"] == {"gold": 2, "personal_practice": False}
+    assert menu["options"][0]["stats"] == dict(condition=72, repair_gold=6)
+    tiles[6]["v"] = 0
+    if show_all:
+        assert "repair_hammers" not in public_menu(menu_of(obs, clean=True))
+
+
+def test_personal_repair_menu_shows_supplies_and_condition_only_on_verified_tiles():
+    obs = dict(mode=2, top_menu=1035, menu_tiles=[
+        _tile(0, "hammer_number_text", "3"),
+        _tile(1, "rep_title", "Repair"),
+        _tile(2, "rep_list_pane", y=251),
+        _tile(3, "Boots", p=2, id=1012, tg=1, a=0, x=320, y=340, w=580, h=60),
+        _tile(4, "rep_item_health", "85", p=3),
+        _tile(5, "rep_item_name", "Iron Boots", p=3),
+    ])
+    menu = public_menu(menu_of(obs, clean=True))
+    assert menu["repair_hammers"] == 3
+    assert menu["options"] == [dict(i=0, label="Iron Boots", stats=dict(condition=85))]
+    assert "repair_hammers" not in menu_of(obs)
+    obs["menu_tiles"][4]["v"] = 0
+    assert "stats" not in menu_of(obs, clean=True)["options"][0]
+    obs["menu_tiles"][0]["v"] = 0
+    assert "repair_hammers" not in menu_of(obs, clean=True)
+
+
+@pytest.mark.parametrize("change", ["none", "topic", "index", "speaker"])
+def test_hidden_topic_scrolls_before_clicking_over_service_icons(change):
+    def dialogue(y, moved=False):
+        topic = "Trade" if moved and change == "topic" else "Report"
+        return dict(mode=2, top_menu=1009, cursor=[106, 400], frames_run=39, menu_tiles=[
+            _tile(1, "dialog_topics_scroll_pane", x=121, y=632, w=1160, h=336, a=0),
+            _tile(2, topic, topic, p=1, li=4 if moved and change == "index" else 5, id=106,
+                  x=121, y=y, w=96, h=48, tg=1, a=0),
+            _tile(3, "topic_text", topic, p=2, x=121, y=y + 2, w=96, h=45),
+            _tile(4, "dialog_scroll_bar", x=70, y=632, w=16, h=240, tg=0),
+            _tile(5, "vertical_scroll_marker", p=4, tg=1, x=60, y=833 if moved else 632, w=34, h=39),
+            _tile(6, "dialog_persuade", tg=1, id=7, x=120, y=878, w=50, h=50),
+            _tile(7, "dialog_name", "Other" if moved and change == "speaker" else "Person"),
+        ])
+
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=dialogue(872))
+    first = menu_of(s.cur, clean=True)["options"][0]
+    assert first["label"] == "Report" and first["_list_row"] == ("dialog_topics_scroll_pane", 5)
+    assert first["_scroll_px"] == [38.5, 325.75, 337.45]
+    assert first["_scroll_edge_y"] == 426.25
+    attempts = []
+
+    def step(tf, kind):
+        attempts.append(tf.lines)
+        s.cur = dialogue(776, True) if len(attempts) == 1 else dict(mode=2, top_menu=1011, menu_tiles=[])
+        return s.cur
+
+    s.step = step
+    result = skills.menu_select(s, first["i"])
+    assert len(attempts) == (2 if change == "none" else 1)
+    assert (result["outcome"] == "clicked") is (change == "none")
+    missing = dialogue(872)
+    missing["menu_tiles"][4]["tg"] = 0
+    assert [o["label"] for o in menu_of(missing, clean=True)["options"]] == ["Persuasion"]
+
+
+def test_barter_gold_footer_protects_rows_under_the_tabs():
+    obs = {
+        "mode": 2, "top_menu": 1008,
+        "menu_tiles": [
+            _tile(1, "cont_icon_inv_off", id=42, tg=1, x=365, y=786, w=86, h=78),
+            _tile(2, "cont_potion_header_text", "Potions", x=337, y=399),
+            _tile(3, "Potion_of_Healing", id=51, tg=1, a=0, x=105, y=715, w=650, h=81),
+            _tile(4, "cont_item_name", "Potion of Healing", p=3, x=185, y=722),
+            _tile(5, "cont_player_money_text", "202", x=181, y=641),
+            _tile(6, "cont_npc_money_text", "800", x=680, y=641),
+        ],
+    }
+    menu = menu_of(obs, clean=True)
+    assert public_menu(menu)["barter"] == {"your_gold": 202, "merchant_gold": 800}
+    assert next(row for row in menu["options"] if row["label"] == "Potion of Healing")["_clipped"]
+    obs["menu_tiles"][2].update(p=7, li=7)
+    obs["menu_tiles"].extend([
+        _tile(7, "cont_list_contents", y=148),
+        _tile(8, "cont_scroll_bar", x=764, y=148, w=20, h=480),
+        _tile(9, "vertical_scroll_marker", p=8, tg=1, x=764, y=148, w=20, h=42),
+    ])
+    row = next(o for o in menu_of(obs, clean=True)["options"] if o["label"] == "Potion of Healing")
+    assert row["_list_row"] == ("cont_list_contents", 7)
+    x, start, end = row["_scroll_px"]
+    assert (x, start) == (387, 84.5) and 99 < end < 102
+    obs["menu_tiles"][5]["v"] = 0
+    assert "barter" not in public_menu(menu_of(obs, clean=True))
+    assert "barter" not in public_menu(menu_of(obs))
+
+
+@pytest.mark.parametrize("change", ["price", "side", "balance", "none"])
+@pytest.mark.parametrize("short_drag_ignored", [False, True])
+def test_merchant_scroll_revalidates_the_offer_before_selection(change, short_drag_ignored):
+    def menu(y, moved=False):
+        side = "cont_icon_cont_off" if moved and change == "side" else "cont_icon_inv_off"
+        price = "210" if moved and change == "price" else "161"
+        gold = "41" if moved and change == "balance" else "202"
+        return dict(mode=2, top_menu=1008, cursor=[112, 452], menu_tiles=[
+            _tile(1, side, id=42, tg=1, x=365, y=786, w=86, h=78),
+            _tile(2, "cont_list_contents", y=148),
+            _tile(3, "Potion_of_Healing", p=2, li=7, id=51, tg=1, a=0, x=105, y=y, w=650, h=81),
+            _tile(4, "cont_item_name", "Potion of Healing", p=3, x=185, y=y + 5),
+            _tile(5, "cont_item_cost", price, p=3, x=500, y=y + 5),
+            _tile(6, "cont_player_money_text", gold, x=181, y=641),
+            _tile(7, "cont_npc_money_text", "800", x=680, y=641),
+            _tile(8, "cont_scroll_bar", x=764, y=148, w=20, h=480),
+            _tile(9, "vertical_scroll_marker", p=8, tg=1, x=764, y=148, w=20, h=42),
+        ])
+
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=menu(715))
+    clicks = []
+
+    def step(tf, kind):
+        clicks.append(kind)
+        if short_drag_ignored and len(clicks) == 1:
+            s.cur["cursor"] = [387, 101]
+            return s.cur
+        if len(clicks) == 1 + short_drag_ignored:
+            if short_drag_ignored:
+                # Move back to the marker, then drag to the far end of the track.
+                dy = sum(int(line.split()[-1]) for line in tf.lines if "mouse_move" in line)
+                assert round(303.5 - 101) <= dy <= round(303.5 - 101) + 1
+            s.cur = menu(390, moved=True)
+        else:
+            s.cur = {"mode": 2, "top_menu": 1016}
+        return s.cur
+
+    s.step = step
+    result = skills.menu_select(s, 0)
+    assert len(clicks) == (2 if change == "none" else 1) + short_drag_ignored
+    assert (result["outcome"] == "clicked") == (change == "none")
 
 
 def test_clean_container_distinguishes_loot_from_the_hidden_inventory_side() -> None:
@@ -148,3 +564,23 @@ def test_equipment_state_is_taken_from_the_item_row_only():
         for state in (True, False):
             row["equipped"] = state
             assert public_menu(menu_of(raw, clean=True))["options"][0]["equipped"] is state
+
+
+def test_full_pack_cannot_click_greaves_behind_the_weight_display():
+    # MQ03_gear_02 turn 119 and MQ03_gear_03 turn 0. The rendered list ends
+    # before y=699, although the next row is still flagged visible by the game.
+    row = _tile(134, "Iron_Greaves", li=6, id=1007, tg=1, a=0, x=67, y=699, w=650, h=81, equipped=False)
+    name = _tile(135, "inv_item_name", "Iron Greaves", p=134, x=147, y=720.5, h=38)
+    overrun = [_tile(i, "other", li=i, y=1100 + i * 81, h=81) for i in range(158) if i not in (134, 135)]
+    tiles = [row, name, *overrun, _tile(158, "filler"), _tile(159, "filler")]
+    raw = {"mode": 2, "top_menu": 1, "menu_class": 1002, "menu_tiles": tiles}
+    assert len(tiles) == 160
+    assert menu_of(raw, clean=True)["options"] == []
+    raw["menu_tiles"] = [
+        row, name, _tile(138, "inv_apparel_header_text", "Apparel", y=495),
+        _tile(139, "inv_encumberance_text", "94", y=708),
+        _tile(140, "inv_tabs_p3", id=3, tg=1, x=370, y=770, w=70, h=78),
+    ]
+    gear, tab = menu_of(raw, clean=True)["options"]
+    assert gear["category"] == "Apparel" and gear["_clipped"] and gear["_px"] == [196.0, 369.8]
+    assert tab["label"] == "Armor and clothing tab"

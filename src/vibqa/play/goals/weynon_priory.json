@@ -1,0 +1,16 @@
+{
+  "id": "weynon_priory",
+  "requires_new_game_node": true,
+  "goal_text": "Return to Weynon Priory with Martin. Help Jauffre during the attack, then escort both of them to Cloud Ruler Temple near Bruma. End this leg after both arrive safely and you have control again. Follow ordinary road, dialogue and map cues. Do not use quest arrows.",
+  "walkthrough": "weynon_priory.txt",
+  "private": {
+    "watch": "q0001E725:50,q0001E726:10:20:25:30:50"
+  },
+  "success": {
+    "gates": [
+      {"id": "priory_attacked", "quests": {"0001E725": [50], "0001E726": [10]}},
+      {"id": "escort_agreed", "quests": {"0001E726": [10, 30]}},
+      {"id": "temple_arrival", "in_game": true, "quests": {"0001E725": [50], "0001E726": [10, 30, 50]}}
+    ]
+  }
+}

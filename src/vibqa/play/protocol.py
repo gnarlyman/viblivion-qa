@@ -37,6 +37,7 @@ KEY_DIK: dict[str, int] = {
     "ready": 0x21,
     "jump": 0x12,
     "sneak": 0x1D,
+    "wait_menu": 0x14,  # T opens the Wait menu. Confirming a duration is separate.
     "tab": 0x0F,  # senses v3: closes the inventory, journal and container menus
     "inventory": 0x3C,  # F2
     "magic": 0x3D,  # F3
@@ -53,6 +54,7 @@ TAP_DOWN_FRAMES = 3  # key held for 3 frames on a tap (activate / press)
 PRESS_FRAMES = 30
 
 # TESFormDef.h ENUM_FORM_ID (the base form's cFormType) -> the record type shown to the model.
+ITEM_TYPES = {"ALCH", "AMMO", "APPA", "ARMO", "BOOK", "CLOT", "INGR", "KEYM", "MISC", "SGST", "SLGM", "WEAP"}
 FORM_TYPES: dict[int, str] = {
     18: "ACTI",
     19: "APPA",
@@ -330,6 +332,17 @@ def look_counts(yaw_deg: float, pitch_deg: float) -> tuple[int, int]:
     return dx, dy
 
 
+def compile_move(action: dict[str, Any], seq: int, *, frames: int) -> TurnFile:
+    """Compile a movement pulse with both key edges inside its turn."""
+    dik = KEY_DIK[action["dir"]]
+    return TurnFile(
+        seq=seq,
+        frames=frames,
+        stop_on_target=bool(action["stop_on_target"]),
+        lines=[f"0 key_down 0x{dik:02X}", f"{frames - 1} key_up 0x{dik:02X}"],
+    )
+
+
 def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
     """Compile a validated physical action to a turn file. `done` / `give_up` are not compiled."""
     typ = action["type"]
@@ -351,15 +364,7 @@ def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
         # One more frame after the last motion, so the turn's pick result is seen before it ends.
         return TurnFile(seq=seq, frames=n + 1, stop_on_target=bool(action["stop_on_target"]), lines=lines)
     if typ == "move":
-        n = ms_to_frames(action["ms"])
-        n = max(2, n)
-        dik = KEY_DIK[action["dir"]]
-        return TurnFile(
-            seq=seq,
-            frames=n,
-            stop_on_target=bool(action["stop_on_target"]),
-            lines=[f"0 key_down 0x{dik:02X}", f"{n - 1} key_up 0x{dik:02X}"],
-        )
+        return compile_move(action, seq, frames=max(2, ms_to_frames(action["ms"])))
     if typ == "activate":
         dik = KEY_DIK["activate"]
         return TurnFile(
@@ -477,6 +482,9 @@ NEARBY_HOSTILE_RADIUS = 4000.0
 NEARBY_MAX = 12
 # Horizontal field of view of the first-person camera (fDefaultFOV, 75 degrees in the sandbox INI).
 VIEW_FOV_DEG = 75.0
+LOCK_PROMPTS = frozenset({
+    "very easy", "easy", "average", "hard", "very hard", "needs a key", "requires a key",
+})
 # Always listed while within the radius: what a player navigates by.
 NEARBY_ALWAYS = ("DOOR", "NPC_", "CREA")
 # Listed (nearest first, up to NEARBY_MAX in all) when they have a display name.
@@ -633,7 +641,11 @@ def model_observation(
 
 
 def last_summary(
-    action: dict[str, Any] | None, before: dict[str, Any], after: dict[str, Any]
+    action: dict[str, Any] | None,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    movement: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """`last` for the next observation: what the previous action asked for and what actually happened."""
     if action is None:
@@ -653,7 +665,10 @@ def last_summary(
         out["asked_ms"] = action["ms"]
         if before.get("pos") and after.get("pos"):
             out["moved"] = round(math.dist(before["pos"][:2], after["pos"][:2]), 1)
-    elif action["type"] in ("go_to", "attack"):
+        if movement is not None:
+            out["frames"] = movement["frames_run"]
+            out["result"] = movement
+    elif action["type"] in ("go_to", "attack", "follow"):
         for k in ("ref", "marker"):
             if k in action:
                 out[k] = action[k]

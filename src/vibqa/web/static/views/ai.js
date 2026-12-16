@@ -48,10 +48,6 @@ function fmtMs(ms) {
   return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s` : `${s}s`;
 }
 
-function fmtCost(cost) {
-  return cost == null ? "Unknown" : `$${Number(cost).toFixed(2)}`;
-}
-
 function invText(inv) {
   if (!inv || typeof inv !== "object") return "";
   return Object.entries(inv).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ");
@@ -59,6 +55,8 @@ function invText(inv) {
 
 function actionText(a) {
   if (!a || typeof a !== "object") return "";
+  if (a.type === "plan" && Array.isArray(a.goals)) return a.goals.length
+    ? `plan · ${a.goals.length} goal${a.goals.length === 1 ? "" : "s"}` : "clear plan";
   const extra = Object.entries(a).filter(([k]) => k !== "type").map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
   return `${a.type}${extra.length ? " " + extra.join(" ") : ""}`;
 }
@@ -84,7 +82,7 @@ function cardBody(s) {
     s.hp !== undefined && s.hp !== null ? `hp ${Math.round(s.hp)}` : "",
     s.guide_step ? `guide ${s.guide_step}` : "",
     s.t_ms ? `game ${fmtMs(s.t_ms)}` : "",
-    s.cost_usd == null ? "Cost unknown" : fmtCost(s.cost_usd),
+    `Level ${s.level ?? "–"}`,
   ].filter(Boolean);
   const lastLine = s.waiting_reason && s.state === "waiting_slot"
     ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>`
@@ -93,6 +91,8 @@ function cardBody(s) {
       : "";
   return `
     <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${stateBadge(s)}</div>
+    ${s.location ? `<div class="ai-location">${esc(s.location)}</div>` : ""}
+    ${s.priority ? `<div class="ai-priority"><span>Goal</span> ${esc(s.priority)}</div>` : ""}
     <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}${s.driver ? ` / <span class="mono">${esc(s.driver)}</span>` : ""}</div>
     ${s.quest ? `<div class="ai-card-line">Quest <b>${esc(s.quest)}</b>${s.inventory ? ` · ${invText(s.inventory)}` : ""}</div>` : ""}
     ${lastLine}
@@ -139,13 +139,14 @@ function patchGrid(grid, sessions) {
 function recentTable(rows) {
   if (!rows.length) return emptyState("No finished sessions yet");
   return `<div class="table-wrap"><table class="data-table"><thead><tr>
-    <th>Session</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Cost</th><th>Finished</th>
+    <th>Session</th><th>Location</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Level</th><th>Finished</th>
   </tr></thead><tbody>${rows.map((s) => `<tr>
     <td><a class="mono" href="#ai?s=${encodeURIComponent(s.session_id)}">${esc(s.label || s.session_id)}</a></td>
+    <td class="ai-recent-place">${esc(s.location || "–")}</td>
     <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}${s.driver ? ` / ${esc(s.driver)}` : ""}</td>
     <td>${stateBadge(s)}</td><td class="mono">${esc(s.stop_reason || "")}</td><td>${esc(s.gate || "")}</td>
     <td class="num mono">${esc(s.model_turns ?? s.turn ?? "")}</td>
-    <td class="num mono">${fmtCost(s.cost_usd)}</td>
+    <td class="num mono">${esc(s.level ?? "–")}</td>
     <td>${esc(fmtRelative(s.finished_at || s.updated_at))}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -305,6 +306,104 @@ function breadcrumbHistory(ev) {
   }).join("")}`;
 }
 
+function goalRow(g) {
+  const check = g.personal_check;
+  const name = ({healing: "Healing potions", level: "Level", gold: "Gold"})[check?.need] || check?.need;
+  const target = check && Number.isFinite(check.minimum)
+    ? `<div class="ai-goal-target${check.met === true ? " reached" : ""}">Personal target · ${esc(name)}
+         <strong>${esc(check.observed ?? "–")} / ${esc(check.minimum)}</strong>
+         ${check.met === true ? " · target met" : ""}${check.source ? ` · ${esc(check.source)}` : ""}
+       </div>` : "";
+  return `<li><div class="ai-goal-line"><strong>${esc(g.goal)}</strong>
+      <span class="ai-difficulty">${esc(g.difficulty)} difficulty</span></div>
+    <p><span class="ai-why">When planned</span> ${esc(g.reason)}</p>${target}</li>`;
+}
+
+function updateGoals(panel, plan, sid) {
+  const goals = plan?.goals || [];
+  panel.hidden = !goals.length;
+  if (!goals.length) return;
+  const from = plan.source_session;
+  const origin = from && from !== sid
+    ? `Inherited from <a href="#ai?s=${encodeURIComponent(from)}">${esc(from)}</a>`
+    : "Set in this session";
+  panel.querySelector("summary span").textContent = `${goals.length} goal${goals.length === 1 ? "" : "s"}`;
+  const groups = [["short", "Short term"], ["long", "Long term"]].map(([horizon, label]) => {
+    const rows = goals.filter(g => g.horizon === horizon);
+    return rows.length ? `<h4>${label}</h4><ol>${rows.map(goalRow).join("")}</ol>` : "";
+  });
+  panel.querySelector(".ai-sheet-body").innerHTML = `${groups.join("")}
+    <footer>${origin}${Number.isInteger(plan.model_turn) ? ` · turn ${esc(plan.model_turn)}` : ""}
+    <span>Priorities, difficulty and targets are the AI’s estimates.</span></footer>`;
+}
+
+function characterSections() {
+  return `<div class="ai-character">
+    ${[["stats", "Character stats"], ["records", "Guilds & records"]].map(([key, label]) =>
+      `<details class="ai-sheet" data-sheet="${key}">
+        <summary><strong>${label}</strong><span></span></summary>
+        <div class="ai-sheet-body"></div>
+      </details>`).join("")}
+  </div>`;
+}
+
+function sheetRows(title, entries, bonuses = {}) {
+  if (!entries.length) return "";
+  return `<h4>${esc(title)}</h4><dl class="ai-sheet-grid">${entries.map(([label, value]) =>
+    `<div><dt>${esc(label)}</dt><dd>${Number.isFinite(bonuses[label]) ? `<span class="ai-bonus">+${esc(bonuses[label])}</span>` : ""}${esc(typeof value === "number" ? value.toLocaleString() : value)}</dd></div>`
+  ).join("")}</dl>`;
+}
+
+function characterStats(c) {
+  const majors = new Set(c.major_skills || []);
+  const skills = Object.entries(c.skills || {});
+  const identity = [c.name, c.race, c.class_name, c.specialization && `${c.specialization} specialization`].filter(Boolean);
+  const progress = c.skill_advance_count;
+  const bonuses = c.bonuses || {};
+  return `${identity.length ? `<div class="ai-sheet-identity">${identity.map(esc).join(" · ")}</div>` : ""}
+    ${progress != null ? `<div class="ai-level-progress">
+      <span>${c.ready_to_level_up ? "Ready to level up" : "Major skill increases"}</span>
+      <b>${esc(progress)} / 10</b><progress value="${esc(progress)}" max="10" aria-label="Major skill increases"></progress>
+    </div>` : ""}
+    ${c.gold != null ? `<div class="ai-gold">Gold <b>${esc(c.gold.toLocaleString())}</b></div>` : ""}
+    ${sheetRows("Attributes", Object.entries(c.attributes || {}), bonuses)}
+    ${Object.keys(bonuses).length ? `<p><span class="ai-bonus">+ bonus</span>Estimated gain if chosen at level-up</p>` : ""}
+    ${majors.size ? sheetRows("Major skills", skills.filter(([name]) => majors.has(name))) : ""}
+    ${sheetRows(majors.size ? "Minor skills" : "Skills", skills.filter(([name]) => !majors.has(name)))}`;
+}
+
+function characterRecords(c) {
+  const guilds = c.guilds || [];
+  const records = Object.entries(c.records || {});
+  const combat = [], training = [], exploration = [];
+  for (const entry of records) {
+    if (/Killed|Bounty|Murder|Stolen|Pickpocket|Assault|Trespass|Jail|Fame|Infamy/i.test(entry[0])) combat.push(entry);
+    else if (/Skill|Training|Potions|Ingredients|Books|Souls|Lock/i.test(entry[0])) training.push(entry);
+    else exploration.push(entry);
+  }
+  return `<h4>Guild ranks</h4>
+    ${guilds.length ? `<dl class="ai-guilds">${guilds.map(g =>
+      `<div><dt>${esc(g.name)}</dt><dd>${esc(g.title || `Rank ${g.rank}`)}</dd></div>`
+    ).join("")}</dl>` : "<p>No recorded guild ranks.</p>"}
+    ${records.length ? sheetRows("Combat & crime", combat) + sheetRows("Training & crafts", training)
+      + sheetRows("Exploration & daily life", exploration) : "<p>General records are unavailable for this save.</p>"}`;
+}
+
+function updateCharacter(container, c) {
+  // Keep the native disclosure elements mounted. Polls and new saves must not steal focus or close them.
+  const info = c ? [c.name, c.class_name].filter(Boolean).join(" · ") : "";
+  const count = c?.guilds?.length ?? 0;
+  const caption = c ? `<footer>Last save · ${esc(c.location || c.node_id)}
+    <span class="mono">${esc(c.node_id)}</span></footer>` : "";
+  for (const panel of container.querySelectorAll("details")) {
+    const stats = panel.dataset.sheet === "stats";
+    panel.querySelector("summary span").textContent = stats ? info : count ? `${count} membership${count === 1 ? "" : "s"}` : "";
+    panel.querySelector(".ai-sheet-body").innerHTML = c
+      ? (stats ? characterStats(c) : characterRecords(c)) + caption
+      : "<p>No character save available for this session yet.</p>";
+  }
+}
+
 function obsPanel(o) {
   if (!o) return "";
   const rows = [];
@@ -338,7 +437,12 @@ async function renderDetail(root, sid) {
   root.innerHTML = `<div class="ai-detail-head"></div>
     <div class="ai-detail">
       <section class="card ai-view"><div class="ai-view-media"><img class="ai-live" alt="Latest frame"></div><div class="ai-view-meta mono"></div></section>
-      <section class="card ai-side"><div class="ai-stats"></div><div class="ai-guidance" hidden></div><div class="ai-breadcrumbs" hidden></div><div class="ai-obs-wrap"></div></section>
+      <section class="card ai-side"><div class="ai-stats"></div>${characterSections()}
+        <details class="ai-sheet ai-goals" hidden open>
+          <summary><strong>AI goals</strong><span></span></summary>
+          <div class="ai-sheet-body"></div>
+        </details>
+        <div class="ai-guidance" hidden></div><div class="ai-breadcrumbs" hidden></div><div class="ai-obs-wrap"></div></section>
     </div>
     <section class="card">${cardHead("Turns", { sub: "newest first" })}
       <div class="table-wrap"><table class="data-table ai-events"><thead><tr><th class="num">#</th><th></th><th>Action</th><th>Outcome</th><th>Why</th><th class="num">HP</th><th>Items</th></tr></thead><tbody></tbody></table></div>
@@ -347,6 +451,10 @@ async function renderDetail(root, sid) {
   const img = root.querySelector(".ai-live");
   const meta = root.querySelector(".ai-view-meta");
   const stats = root.querySelector(".ai-stats");
+  const character = root.querySelector(".ai-character");
+  const goals = root.querySelector(".ai-goals");
+  let planKey;
+  let characterKey;
   const obs = root.querySelector(".ai-obs-wrap");
   const tbody = root.querySelector(".ai-events tbody");
   let since = -1;
@@ -361,7 +469,7 @@ async function renderDetail(root, sid) {
   const apply = (d) => {
     const s = d.session;
     const h = pageHeader({
-      eyebrow: "AI Sessions",
+      eyebrow: ["AI Sessions", s.location || d.observation?.place].filter(Boolean).join(" · "),
       title: s.label || s.session_id,
       subtitle: `${esc(d.goal_text || "")}`,
       actions: `${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>${
@@ -371,15 +479,26 @@ async function renderDetail(root, sid) {
     if (s.frame) swapImage(img, thumb(s.frame, 640));
     meta.textContent = `${s.mode || ""}  turn ${s.turn ?? ""}  game ${fmtMs(s.t_ms)}  updated ${fmtRelative(s.updated_at)}`;
     const sh = `<div class="stat-row">${[
+      `<div class="ai-location ai-location-now"><span class="stat-label">Location</span><strong>${esc(s.location || d.observation?.place || "–")}</strong></div>`,
       statTile("Turn", esc(s.turn ?? "–"), s.max_turns ? `of ${esc(s.max_turns)}` : ""),
       statTile("Health", s.hp !== undefined && s.hp !== null ? esc(Math.round(s.hp)) : "–"),
-      statTile("Cost", fmtCost(s.cost_usd)),
+      statTile("Level", esc(s.level ?? "–"), d.character?.ready_to_level_up ? "Ready to level up" : ""),
       statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
     ].join("")}</div>${s.inventory ? `<div class="ai-card-line">${invText(s.inventory)}</div>` : ""}${
       d.verdict ? `<div class="ai-card-line">Verdict ${stateBadge(s)} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${
       d.breadcrumb_batch ? `<div class="ai-card-line">Breadcrumbs · ${esc(d.breadcrumb_batch.available)} available · batch <span class="mono">${esc(String(d.breadcrumb_batch.sha256).slice(0, 8))}</span></div>` : ""}${
       s.waiting_reason ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>` : ""}`;
     if (sh !== statsHtml) { stats.innerHTML = sh; statsHtml = sh; }
+    const plan = JSON.stringify(d.plan || null);
+    if (plan !== planKey) {
+      updateGoals(goals, d.plan, s.session_id);
+      planKey = plan;
+    }
+    const checkpoint = d.character?.node_id ?? null;
+    if (checkpoint !== characterKey) {
+      updateCharacter(character, d.character);
+      characterKey = checkpoint;
+    }
     // Older servers pass the event fields through even before they expose live status hints.
     const latest = d.events?.at(-1);
     if (d.guidance || latest || d.observation?.walkthrough) {

@@ -1,0 +1,208 @@
+"""Short-range spell selection with the game's own magic menu and live MP cost."""
+
+from __future__ import annotations
+
+import math
+
+from vibqa.play import danger, skills, v3
+from vibqa.play import protocol as P
+
+SHIELD_CODES = frozenset(("SHLD", "FISH", "FRSH", "LISH"))
+
+
+def active_shield(book: dict, fid: str, code: str) -> dict:
+    """Require a live, timed effect from this exact spell."""
+    if book.get("effects_valid") is not True or book.get("effects_complete") is not True:
+        return {}
+    for effect in book.get("effects") or []:
+        if (
+            effect.get("active") is True and effect.get("code") == code
+            and effect.get("spell_id") == fid and effect.get("state") == "timed"
+        ):
+            state = {"active": True}
+            for key in ("magnitude", "remaining_s"):
+                value = effect.get(key)
+                if type(value) in (float, int) and math.isfinite(value) and value >= 0:
+                    state[key] = value
+            return state
+    return {}
+
+
+def protection(session, obs: dict) -> dict:
+    """Surface one self-protection option under threat. Never take a turn or assume a cast succeeded."""
+    book = obs.get("possessions") or {}
+    hp, cap, mp = obs.get("hp"), book.get("max_hp"), obs.get("mp")
+    if (
+        obs.get("mode") != 1 or not session.magic or skills.swimming(obs)
+        or not all(type(n) in (float, int) and math.isfinite(n) and n > 0 for n in (hp, cap, mp))
+        or hp <= cap / 2 or book.get("effects_valid") is not True
+        or book.get("effects_complete") is not True or not isinstance(book.get("effects"), list)
+        or not any(
+            r["type"] in ("CREA", "NPC_") and r["hostile"] == 1 and r["dead"] == 0
+            and danger.within_reach(obs, r, 2 * skills.HOSTILE_NEAR) for r in P.nearby_raw(obs)
+        )
+    ):
+        return {}
+    choices = []
+    for row in book.get("spells") or []:
+        fid = row.get("id")
+        spell = session.magic.describe(fid)
+        effects = spell.get("effects") or []
+        if spell.get("kind") != "spell" or len(effects) != 1:
+            continue
+        effect = effects[0]
+        if (
+            effect.get("code") not in SHIELD_CODES
+            or effect.get("range") != "self" or effect.get("area") != 0
+            or effect.get("hostile") is not False or effect.get("detrimental") is not False
+            or not (effect.get("magnitude", 0) > 0 and effect.get("duration", 0) > 0)
+        ):
+            continue
+        info = dict(id=fid, spell=spell["name"], effect=effect["effect"], base_magnitude=effect["magnitude"])
+        if session.training and (skill := session.training.skill(spell)):
+            info["skill"] = skill
+            saved = getattr(session, "saved_stats", None)
+            if saved and (profile := session.training.profile(saved)):
+                info["major"] = skill in profile["major_skills"]
+        if state := active_shield(book, fid, effect["code"]):
+            return {**info, **state}
+        choices.append(dict(**info, selected=book.get("selected_spell") == fid, duration=effect["duration"]))
+    if not choices:
+        return {}
+    choice = next((item for item in choices if item["selected"]), choices[0])
+    if book.get("spells_complete") is True:
+        choice["action"] = "protect"
+    return {**choice, "check": "Optional before contact. Casting takes time. Preserve magicka for healing."}
+
+
+def protection_context(session, offer: dict, plan: dict) -> dict:
+    """Give the driver the earlier price and current training relevance before deciding to fight."""
+    if offer.get("action") != "protect":
+        return {}
+    info = {}
+    if price := session.progress.practice.shield_cost(offer["id"]):
+        info["previous_menu_cost"] = price
+    if offer.get("major") is not False:
+        return info
+    skill = offer.get("skill")
+    for name, subjects in plan.get("minor_skills_for_focus", {}).items():
+        needed = plan.get("minor_ranks_required_by_attribute", {}).get(name)
+        if skill in subjects and needed:
+            info.update(minor_for=name, minor_ranks_needed=needed)
+            if (pct := session.training.rank_progress(session.saved_stats, skill)) is not None:
+                info["saved_rank_progress_pct_estimate"] = pct
+            break
+    return info
+
+
+def _damage(effects: list[dict]) -> int:
+    """Only immediate, single-target damage. Ignore mixed, area, utility and timed effects."""
+    if len(effects) != 1:
+        return 0
+    effect = effects[0]
+    if (
+        effect.get("range") == "touch"
+        and effect.get("hostile")
+        and effect.get("detrimental")
+        and effect.get("code") in {"ABHE", "DGHE", "FRDG", "FIDG", "SHDG"}
+        and effect.get("area") == 0
+        and effect.get("duration") == 0
+    ):
+        return int(effect.get("magnitude", 0))
+    return 0
+
+
+def prepare(session, ref: str) -> tuple[dict | None, int, int]:
+    """Pick an affordable learned spell, verify selection, and leave unexpected menus alone."""
+    obs = session.cur
+    target = skills._find(obs, ref)
+    mp = obs.get("mp")
+    if (
+        not target
+        or not target["hostile"]
+        or target["dead"] != 0
+        or skills.chase_gap(obs, target)
+        or not session.magic
+        or not isinstance(mp, (float, int))
+        or not math.isfinite(mp)
+        or mp <= 0
+        or skills.swimming(obs)
+        or obs.get("mode") != 1
+    ):
+        return None, 0, 0
+    learned = {}
+    book = obs.get("possessions") or {}
+    known = {}
+    for item in book.get("spells", []):
+        spell = session.magic.describe(item.get("id"))
+        known[item.get("id")] = spell
+        if spell.get("kind") == "spell" and _damage(spell.get("effects", [])) > 0:
+            learned[item["id"]] = spell
+    if not learned:
+        return None, 0, 0
+
+    steps = frames = 0
+
+    def tap(key):
+        nonlocal steps, frames
+        sample = session.step(P.compile_action({"type": "press", "key": key}, session.seq), "battle_" + key)
+        steps += 1
+        frames += sample.get("frames_run", 0)
+
+    def menu():
+        opts = session.opt
+        view = v3.menu_of(session.cur, width=opts.width, height=opts.height, clean=True)
+        return view["options"] if view and view["kind"] == "magic" else []
+
+    def click(row):
+        nonlocal steps, frames
+        out = skills.menu_select(session, row["i"])
+        steps += out["steps"]
+        frames += out["frames"]
+
+    tap("magic")
+    rows = menu()
+    names = {s["name"] for s in learned.values()}
+    if not any(r["label"] in names for r in rows):
+        if tab := next((r for r in rows if r["label"] == "Touch magic tab"), None):
+            click(tab)
+            rows = menu()
+    candidates = []
+    for row in rows:
+        cost = (row.get("stats") or {}).get("magicka_cost")
+        if (
+            row.get("category") != "Spells"
+            or row["label"] not in names
+            or not isinstance(cost, (float, int))
+            or not 0 < cost <= mp
+        ):
+            continue
+        effects = session.magic.lookup(row["label"])
+        # Distinct spells may share a label in the entire game. A complete spellbook
+        # can disambiguate the one learned variant. Verify its ID again after selection.
+        if not effects and book.get("spells_complete") and all(s.get("name") for s in known.values()):
+            matches = [s for s in known.values() if s["name"] == row["label"]]
+            if len(matches) == 1:
+                effects = matches[0].get("effects", [])
+        if (hit := _damage(effects)) > 0:
+            # Prefer finishing in one cast or two affordable casts over a single stronger one.
+            score = (min(2, int(mp // cost)) * hit, hit, -cost)
+            candidates.append((score, row, cost, effects))
+    choice = None
+    if candidates:
+        _, row, cost, effects = max(candidates, key=lambda candidate: candidate[0])
+        if not row.get("equipped"):
+            click(row)
+        if any(r["label"] == row["label"] and r.get("equipped") for r in menu()):
+            choice = dict(name=row["label"], cost=cost, effects=effects)
+    if menu():
+        tap("tab")
+    selected = (session.cur.get("possessions") or {}).get("selected_spell")
+    if (
+        not choice
+        or selected not in learned
+        or learned[selected]["name"] != choice["name"]
+        or learned[selected].get("effects") != choice["effects"]
+    ):
+        return None, steps, frames
+    return dict(id=selected, name=choice["name"], cost=choice["cost"]), steps, frames

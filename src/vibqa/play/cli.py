@@ -15,6 +15,8 @@ from typing import Any
 
 from vibqa.config import AppConfig
 from vibqa.play.drivers import MODEL_DRIVERS
+from vibqa.play.judge import is_new_game_lineage
+from vibqa.play.recovery import MAX_RECOVERIES, recovery_node
 
 
 def add_play_parser(sub: Any) -> None:
@@ -22,23 +24,31 @@ def add_play_parser(sub: Any) -> None:
     psub = play.add_subparsers(dest="play_cmd", required=True)
 
     inv = psub.add_parser("investigate", help="Find and test a checkpoint interaction on both engines")
-    inv.add_argument("sessions", nargs="+", help="Fresh play session IDs to search")
+    inv.add_argument("sessions", nargs="+", help="Clean New Game or earned continuation sessions to search")
     inv.add_argument("--build-id", type=int, required=True)
     inv.add_argument(
         "--compare-build-id", type=int, help="Repeat on a second build against the same Retail captures"
     )
-    inv.add_argument("--kind", choices=("cell_change","inventory","dialogue","combat"),
-                     help="Restrict discovery to an interaction type")
+    inv.add_argument(
+        "--kind", choices=("cell_change", "inventory", "dialogue", "combat", "skill_book", "level_up",
+                           "greeting_reward", "keyed_door", "journal_update", "training", "barter"),
+        help="Restrict discovery to an interaction type",
+    )
     mode = inv.add_mutually_exclusive_group()
     mode.add_argument("--discover-only", action="store_true", help="Inspect local evidence without games")
     mode.add_argument("--promote", action="store_true", help="Register a verified case for ordinary sweeps")
+    inv.add_argument(
+        "--resume-comparison", metavar="ID", help="Run only an investigation's pending comparison"
+    )
 
     st = psub.add_parser("start", help="Start a session and run it to the end (foreground)")
     st.add_argument("--build-id", type=int, required=True)
     st.add_argument("--breadcrumbs", type=Path, help="Frozen advice snapshot from play breadcrumbs learn")
     st.add_argument("--walkthrough", help="Walkthrough text, Markdown or JSON file, or off to disable")
     st.add_argument(
-        "--goal", default="weye_exit", help="Goal ID. new_game starts at the title with clean senses."
+        "--goal",
+        default="weye_exit",
+        help="Goal ID. new_game starts at the title. deliver_amulet continues via --from-node.",
     )
     st.add_argument(
         "--driver",
@@ -54,7 +64,7 @@ def add_play_parser(sub: Any) -> None:
         "--driver-images",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Allow screenshot requests during New Game (disable for text-only models)",
+        help="Allow screenshot requests during New Game and its continuations (disable for text-only models)",
     )
     st.add_argument(
         "--start-seed",
@@ -86,9 +96,9 @@ def add_play_parser(sub: Any) -> None:
     st.add_argument(
         "--recoveries",
         type=int,
-        choices=range(4),
+        choices=range(MAX_RECOVERIES + 1),
         default=None,
-        help="New Game retries after death, a load screen or a stall (model drivers default to 1)",
+        help="New Game branch retries after death, a load screen or a stall (model drivers default to 1)",
     )
     st.add_argument("--driver-timeout-s", type=float, default=None)
     st.add_argument("--wall-limit-s", type=float, default=4 * 3600.0)
@@ -130,6 +140,11 @@ def add_play_parser(sub: Any) -> None:
         help="Do not quicksave a save-tree node when a watched quest stage completes",
     )
 
+    st.add_argument(
+        "--sample-interactions", action="store_true",
+        help="Save up to eight quiet approaches per New Game session for later replay investigation",
+    )
+
     bc = psub.add_parser("breadcrumbs", help="Learn optional advice from audited tutorial runs")
     learn = bc.add_subparsers(dest="operation", required=True).add_parser("learn")
     learn.add_argument("sessions", nargs="+", metavar="SESSION")
@@ -139,6 +154,10 @@ def add_play_parser(sub: Any) -> None:
 
     nd = psub.add_parser("nodes", help="List save-tree nodes (milestone saves reached by play)")
     nd.add_argument("--goal", default=None)
+
+    qualify = psub.add_parser("qualify", help="Verify all four level-ups from an earned checkpoint chain")
+    qualify.add_argument("start_node", help="Locked level 1 checkpoint")
+    qualify.add_argument("end_node", help="Last earned checkpoint of the campaign")
 
     for name, hlp in (
         ("status", "Print the current status (or the result once finished)"),
@@ -180,7 +199,7 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
     if senses >= 3:
         from vibqa.play.v3 import reply_schema_v3
 
-        schema = reply_schema_v3(clean=getattr(args, "goal", "") == "new_game")
+        schema = reply_schema_v3(clean=is_new_game_lineage(getattr(args, "goal", "")))
     else:
         schema = reply_schema(senses)
 
@@ -258,24 +277,17 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
     raise SystemExit(f"unknown driver {provider!r}")
 
 
-def _recovery_node(result: dict[str, Any], from_node: str, retried: set[str]) -> str:
-    for node in reversed(result.get("nodes") or []):
-        if not isinstance(node, dict) or node.get("error"):
-            continue
-        nid = node.get("node_id")
-        if isinstance(nid, str) and nid and nid not in retried:
-            return nid
-    return from_node if from_node not in retried else ""
-
-
 def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     from vibqa.db import Database
     from vibqa.play.session import PlayOptions, PlaySession, driver_rules, new_session_id, sessions_root
     from vibqa.play.store import SESSION_ID_RE
     from vibqa.runners.viblivion_runner import _pick_viblivion_build
 
-    if args.goal == "new_game":
+    clean = is_new_game_lineage(args.goal)
+    if clean:
         args.senses = 3
+        if args.goal != "new_game" and not args.from_node:
+            raise SystemExit(f"{args.goal} requires --from-node from a verified New Game session")
     db = Database(cfg.db_path)
     try:
         build = dict(_pick_viblivion_build(db, args.build_id))
@@ -317,10 +329,11 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         from_node=args.from_node,
         cross_build=bool(args.cross_build),
         checkpoints=not args.no_checkpoints,
+        sample_interactions=args.sample_interactions,
         driver_images=cfg.play.driver_images if args.driver_images is None else args.driver_images,
     )
     rules = driver_rules(opt)
-    model_new_game = args.goal == "new_game" and (args.driver or cfg.play.driver_provider) in MODEL_DRIVERS
+    model_new_game = clean and (args.driver or cfg.play.driver_provider) in MODEL_DRIVERS
     max_recoveries = (1 if args.recoveries is None else args.recoveries) if model_new_game else 0
     sid = args.session_id or new_session_id()
     if not SESSION_ID_RE.fullmatch(sid) or sid in (".", ".."):
@@ -401,7 +414,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
             or monotonic() - started >= initial.wall_limit_s
         ):
             break
-        nid = _recovery_node(res, opt.from_node, retried)
+        nid = recovery_node(res, opt.from_node, retried)
         if not nid:
             break
         retried.add(nid)
@@ -473,7 +486,15 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         summary = {"path": str(args.out), "sha256": batch["sha256"], "entries": len(batch["entries"])}
         print(json.dumps(summary))
         return 0
+    if cmd == "qualify":
+        from vibqa.play.qualification import assess
+        from vibqa.play.session import sessions_root
+
+        report = assess(sessions_root(cfg), args.start_node, args.end_node)
+        print(json.dumps(report, indent=2))
+        return 0 if report["passed"] else 1
     if cmd == "nodes":
+        from vibqa.play import advancement
         from vibqa.play.checkpoints import list_nodes
         from vibqa.play.session import sessions_root
 
@@ -489,6 +510,7 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
                         "trigger": n.get("trigger"),
                         "cell_id": n.get("cell_id"),
                         "watch": n.get("watch"),
+                        "advancement": advancement.summary(n.get("advancement") or {}),
                         "loads": len(loads),
                         "loads_ok": sum(1 for x in loads if x.get("ok")),
                     }

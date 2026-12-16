@@ -3,9 +3,9 @@ Sessions page").
 
 Built so that watching never costs the game or the WebUI anything noticeable:
 
-* Only the last line of the session's append-only `status.jsonl` and `events.jsonl` and its write-once
-  `manifest.json` / `result.json` are read, each again only when its size or mtime changes
-  (vibqa.play.store). `turns.jsonl` (megabytes of raw observations) is never read here. No read can make
+* Poll the session's status, event tail and write-once metadata. The detailed character sheet uses
+  a bounded cache of verified saves. The overview uses the much smaller level summaries.
+  `turns.jsonl` (megabytes of raw observations) is never read here. No read can make
   a session's write fail: the session never renames or replaces a file a reader can see (H-192).
 * Every JSON answer carries an ETag; a poll with `If-None-Match` that finds nothing new gets 304 with no
   body. The page polls only while visible, one request at a time.
@@ -19,17 +19,21 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import stat
+import struct
 import threading
 import time
 from collections import OrderedDict
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from vibqa.play import store
+from vibqa.play import advancement, agenda, checkpoints, protocol, store
+from vibqa.probe_saves import inventory_count
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _FRAME_LIMIT = 4 * 1024 * 1024
@@ -103,16 +107,190 @@ def _model_obs(d: Path, st: dict[str, Any]) -> dict[str, Any]:
     return mo if isinstance(mo, dict) else {}
 
 
+@lru_cache(maxsize=32)
+def _event_plan(d: Path, signature: tuple[int, int]) -> dict | None:
+    """Sessions started before status carried a plan. Never scan the raw observation log."""
+    checks = {}
+    for ev in reversed(store.tail_events(d, limit=400)):
+        action = ev.get("action") or {}
+        if isinstance(action, dict) and action.get("type") == "plan":
+            if ev.get("actor") != "model" or ev.get("outcome") != "planned":
+                continue
+            try:
+                goals = agenda.validate(action.get("goals"))
+            except protocol.ActionError:
+                return None
+            if not goals:
+                return None
+            for g in goals:
+                key = (g["horizon"], g["goal"], g["need"], g["minimum"])
+                need, minimum = g.pop("need"), g.pop("minimum")
+                if need != "none":
+                    g["personal_check"] = checks.get(key, {"need": need, "minimum": minimum})
+            return {"goals": goals, "source_session": d.name, "model_turn": ev.get("model_turn")}
+        view = ev.get("model_obs") or {}
+        summary = view.get("your_plan") if isinstance(view, dict) else None
+        if isinstance(summary, dict):
+            for horizon in ("short", "long"):
+                row = summary.get(horizon)
+                check = row.get("personal_check") if isinstance(row, dict) else None
+                if isinstance(check, dict) and isinstance(row.get("goal"), str) and (
+                    isinstance(check.get("need"), str) and type(check.get("minimum")) is int
+                ):
+                    key = (horizon, row["goal"], check["need"], check["minimum"])
+                    checks.setdefault(key, check)
+    return None
+
+
+def _session_plan(d: Path, st: dict) -> dict | None:
+    if "plan" not in st:
+        path = _local_file(d.parent, d.name, "events.jsonl")
+        return _event_plan(d, _sig(path)) if path else None
+    plan = st["plan"]
+    goals = plan.get("goals") if isinstance(plan, dict) else None
+    if isinstance(goals, list) and 0 < len(goals) <= 6 and all(
+        isinstance(g, dict) and isinstance(g.get("goal"), str) and g.get("horizon") in ("short", "long")
+        for g in goals
+    ):
+        return plan
+    return None
+
+
 def _status_sig(d: Path) -> tuple[int, int]:
     p = store.status_path(d)
     return _sig(p) if p is not None else (0, 0)
 
 
-def _card(d: Path) -> dict[str, Any] | None:
+_NODE = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]{0,79})_t([0-9]{5,12})")
+
+
+@lru_cache(maxsize=4)
+def _legacy_latest(folder: Path, signature: tuple[int, int]) -> dict[str, str]:
+    """Old running sessions have no checkpoint_id. Index just the names on directory changes."""
+    found = {}
+    try:
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or (
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            return {}
+        for child in folder.iterdir():
+            match = _NODE.fullmatch(child.name)
+            if match and (match[1] not in found or int(match[2]) > found[match[1]][0]):
+                found[match[1]] = int(match[2]), child.name
+    except OSError:
+        return {}
+    return {sid: entry[1] for sid, entry in found.items()}
+
+
+def _checkpoint(d: Path, st: dict, result: dict | None, manifest: dict) -> dict:
+    """Identify only this attempt's latest save or its explicitly pinned starting point."""
+    root = d.parent
+    if result is not None:
+        rows = result.get("nodes") or []
+        nid = next((n["node_id"] for n in reversed(rows) if isinstance(n, dict) and n.get("node_id")), None)
+    elif "checkpoint_id" in st:
+        nid = st["checkpoint_id"]
+    else:
+        folder = root / "_nodes"
+        nid = _legacy_latest(folder, _sig(folder)).get(d.name)
+    nid = nid or manifest.get("from_node")
+    match = _NODE.fullmatch(nid) if isinstance(nid, str) else None
+    if not match or checkpoints.node_id(match[1], int(match[2])) != nid:
+        return {}
+    path = _local_file(root, "_nodes", nid, "node.json")
+    node = store.read_json_cached(path) if path else None
+    if (
+        not isinstance(node, dict) or node.get("node_id") != nid or node.get("session_id") != match[1]
+        or node.get("turn") != int(match[2]) or not isinstance(node.get("save_sha256"), str)
+        or not re.fullmatch("[0-9a-f]{64}", node["save_sha256"])
+    ):
+        return {}
+    if d.name != match[1] and (
+        nid != manifest.get("from_node") or manifest.get("seed_save_sha256") != node["save_sha256"]
+    ):
+        return {}
+    return node
+
+
+def _read_character(root: Path, save: Path) -> dict:
+    from vibqa.compare.ess_diff import parse_ess
+    from vibqa.play import affiliations, records
+
+    stats = advancement.snapshot(save)
+    if not stats:
+        return {}
+    info = parse_ess(save)
+    report = advancement.attributes(stats)
+    gains = report.get("queued_gain_if_chosen_estimate") or {
+        k: v["gain_if_chosen"] for k, v in report.get("attributes", {}).items() if "gain_if_chosen" in v
+    }
+    body = {
+        **advancement.summary(stats), "name": info.pc_name, "location": info.pc_location,
+        "skills": stats.get("skills", {}), "attributes": stats.get("attributes", {}), "bonuses": gains,
+    }
+    try:
+        body["gold"] = inventory_count(save, "0000000F")
+    except ValueError:
+        pass
+    for read in (
+        lambda: affiliations.profile(root, save, stats), lambda: {"records": records.snapshot(save)},
+    ):
+        try:
+            body.update(read())
+        except (ValueError, IndexError, OSError, OverflowError, struct.error):
+            continue
+    return body
+
+
+@lru_cache(maxsize=96)
+def _saved_character(root: Path, path: Path, digest: str, signature: tuple[int, int]) -> dict:
+    try:
+        if not 0 < signature[1] <= 64 * 1024 * 1024:
+            return {}
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                return {}
+        sheet = _read_character(root, path)
+        return sheet if signature == _sig(path) else {}
+    except (OSError, ValueError, IndexError, OverflowError, struct.error):
+        return {}
+
+
+def _character(root: Path, node: dict) -> dict | None:
+    if not node or not (path := _local_file(root, "_nodes", node["node_id"], "save.ess")):
+        return None
+    if not (sheet := _saved_character(root, path, node["save_sha256"], _sig(path))):
+        return None
+    return {**sheet, "node_id": node["node_id"], "saved_at": node.get("created_at")}
+
+
+@lru_cache(maxsize=256)
+def _saved_header(save: Path, signature: tuple[int, int]) -> tuple[int | None, str]:
+    """Read only the TES4 header for location and levels on older sessions."""
+    from vibqa.compare.ess_diff import ESS_MAGIC, _read_bstr
+
+    try:
+        with save.open("rb") as stream:
+            header = stream.read(560)
+        if header.startswith(ESS_MAGIC):
+            # Magic, game version, executable time, header version/size/save number, name, level.
+            _, pos = _read_bstr(header, 12 + 2 + 16 + 12)
+            location, _ = _read_bstr(header, pos + 2)
+            return struct.unpack_from("<H", header, pos)[0] or None, location.strip()
+    except (OSError, ValueError, IndexError, struct.error):
+        pass
+    return None, ""
+
+
+def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[str, Any] | None:
     """What a session tile shows: the current status line, the newest event's observation, result.json and
     the manifest label."""
     st = store.current_status(d)
     if not isinstance(st, dict):
+        return None
+    active = store.is_active(d, st)
+    if active_only and not active:
         return None
     sid = d.name
     res = store.read_json_cached(d / "result.json")
@@ -121,7 +299,6 @@ def _card(d: Path) -> dict[str, Any] | None:
     mo = _model_obs(d, st)
     last = mo.get("last") if isinstance(mo.get("last"), dict) else {}
     lres = last.get("result") if isinstance(last.get("result"), dict) else {}
-    active = store.is_active(d, st)
     state = st.get("state")
     if not active and not isinstance(res, dict) and state != "finished":
         state = "lost"  # owner process gone without a result (killed)
@@ -162,6 +339,33 @@ def _card(d: Path) -> dict[str, Any] | None:
                 "cost_usd": res.get("cost_usd", card["cost_usd"]),
             }
         )
+    node = _checkpoint(d, st, res if isinstance(res, dict) else None, man if isinstance(man, dict) else {})
+    level = (node.get("advancement") or {}).get("level") or (mo.get("last_checkpoint") or {}).get("level")
+    card["level"] = level if type(level) is int and level > 0 else None
+    location = st.get("location") or mo.get("place")
+    saved_place = ""
+    if node and (not location or not card["level"]):
+        if path := _local_file(d.parent, "_nodes", node["node_id"], "save.ess"):
+            saved_level, saved_place = _saved_header(path, _sig(path))
+            card["level"] = card["level"] or saved_level
+    cell = mo.get("cell")
+    if not location and saved_place and cell and str(node.get("cell_id")).upper() == "0X" + str(cell).upper():
+        location = saved_place
+    if not location and mo.get("current_area") == "open world":
+        location = "Cyrodiil wilderness"
+    if not location and cell:
+        location = "Cell " + str(cell)
+    card["location"] = location or (f"Last save · {saved_place}" if saved_place else None)
+    plan = _session_plan(d, st) if active or details else None
+    if plan:
+        goals = plan["goals"]
+        card["priority"] = next((g["goal"] for g in goals if g["horizon"] == "short"), goals[0]["goal"])
+    if details:
+        card["_plan"] = plan
+        sheet = _character(d.parent, node)
+        if sheet:
+            card["level"] = sheet["level"]
+        card["_character"] = sheet
     return card
 
 
@@ -227,7 +431,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             sig: list[Any] = []
             for d in store.session_dirs(root):
                 st_sig = (_status_sig(d), _sig(d / "events.jsonl"))
-                card = _card(d)
+                card = _card(d, active_only=len(done) >= recent)
                 if card is None:
                     continue
                 if card["active"]:
@@ -236,7 +440,9 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     done.append(card)
                 else:
                     continue
-                sig.append((d.name, st_sig, _sig(d / "result.json"), card["active"]))
+                sig.append((
+                    d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"], card["location"],
+                ))
             hit = {"active": active, "recent": done, "_sig": sig}
             with lock:
                 list_cache.update(at=now, key=recent, value=hit)
@@ -249,7 +455,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
     def ai_session(request: Request, sid: str, since: int = -1, limit: int = 60) -> Response:
         d = session_dir(sid)
         limit = max(1, min(400, int(limit)))
-        card = _card(d)
+        card = _card(d, details=True)
         if card is None:
             raise HTTPException(404, "Session not found")
         st = store.current_status(d) or {}
@@ -271,8 +477,12 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                 ev["after_hint"] = after["walkthrough"]
             ev["frame_url"] = _frame_url(sid, ev.get("frame"), 160)
         mo = _model_obs(d, st)
+        character = card.pop("_character")
+        plan = card.pop("_plan")
         body = {
             "session": card,
+            "character": character,
+            "plan": plan,
             "goal_text": man.get("goal_text") or st.get("goal_text"),
             "guidance": st.get("guidance"),
             "guide_source": (man.get("walkthrough") or {}).get("source"),
@@ -317,7 +527,8 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             ),
         }
         tag = _etag(
-            sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, since, limit
+            sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig,
+            body["character"], plan, since, limit
         )
         return _json(request, body, tag)
 

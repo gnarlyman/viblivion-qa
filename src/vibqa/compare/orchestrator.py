@@ -34,7 +34,17 @@ from vibqa.compare.subsystem_diff import (
 )
 from vibqa.config import AppConfig
 from vibqa.db import Database
-from vibqa.probe_effects import combat_measured
+from vibqa.probe_effects import (
+    barter_measured,
+    book_measured,
+    book_start,
+    combat_measured,
+    journal_measured,
+    keyed_measured,
+    level_measured,
+    reward_measured,
+    training_measured,
+)
 from vibqa.probes import PREFIX as _PROBE_SCENARIO_PREFIX
 from vibqa.scenarios import load_scenario_index
 
@@ -46,12 +56,15 @@ from vibqa.scenarios import load_scenario_index
 COMPARE_REPORT_CACHE_VERSION = 10
 
 
-_PROBE_POLICY_VERSION = 2
+_PROBE_POLICY_VERSION = 5
 
 
-def _probe_gate(baseline: Any, candidate: Any) -> tuple[dict[str, Any], list[str]]:
+def _probe_gate(
+    baseline: Any, candidate: Any, *, expected_kind: str | None = None,
+) -> tuple[dict[str, Any], list[str]]:
     reasons: list[str] = []
     specs: list[dict[str, Any]] = []
+    book_starts = set()
     for side, evidence in (("baseline", baseline), ("candidate", candidate)):
         if evidence is None:
             reasons.append(f"Probe {side} evidence is missing")
@@ -65,13 +78,35 @@ def _probe_gate(baseline: Any, candidate: Any) -> tuple[dict[str, Any], list[str
             reasons.append(f"Probe {side} evidence is invalid")
             continue
         specs.append(evidence["spec"])
-        if evidence["spec"].get("kind") == "combat" and not combat_measured(evidence):
+        kind = evidence["spec"].get("kind")
+        if expected_kind is not None and kind != expected_kind:
+            reasons.append(f"Probe {side} evidence is for the wrong interaction kind")
+        elif kind == "combat" and not combat_measured(evidence):
             reasons.append(f"Probe {side} lacks consistent combat evidence")
+        elif kind == "level_up" and evidence["passed"] and not level_measured(evidence):
+            reasons.append(f"Probe {side} lacks consistent level-up evidence")
+        elif kind == "greeting_reward" and evidence["passed"] and not reward_measured(evidence):
+            reasons.append(f"Probe {side} lacks consistent greeting evidence")
+        elif kind == "keyed_door" and evidence["passed"] and not keyed_measured(evidence):
+            reasons.append(f"Probe {side} lacks consistent keyed door evidence")
+        elif kind == "training" and evidence["passed"] and not training_measured(evidence):
+            reasons.append(f"Probe {side} lacks consistent training evidence")
+        elif kind == "barter" and evidence["passed"] and not barter_measured(evidence):
+            reasons.append(f"Probe {side} lacks consistent barter evidence")
+        elif kind == "journal_update" and evidence["passed"] and not journal_measured(evidence):
+            reasons.append(f"Probe {side} lacks consistent journal update evidence")
+        elif kind == "skill_book" and evidence["passed"]:
+            if book_measured(evidence):
+                book_starts.add(book_start(evidence))
+            else:
+                reasons.append(f"Probe {side} lacks consistent skill book evidence")
         elif evidence["passed"] is False:
             reasons.append(f"Probe {side} failed: {evidence['reason']}")
 
     if len(specs) == 2 and specs[0] != specs[1]:
         reasons.append("Probe baseline and candidate specifications differ")
+    elif len(book_starts) > 1:
+        reasons.append("Probe baseline and candidate disagree on the skill book checkpoint")
 
     passed = not reasons
     status = "verified" if passed else "unverified"
@@ -81,6 +116,7 @@ def _probe_gate(baseline: Any, candidate: Any) -> tuple[dict[str, Any], list[str
         not passed
         and len(specs) == 2
         and specs[0] == specs[1]
+        and expected_kind in (None, "combat")
         and specs[0].get("control") is False
         and combat_measured(baseline)
         and combat_measured(candidate)
@@ -1119,7 +1155,17 @@ def compare_runs(
     hard_gate_reasons: list[str] = []
     probe: dict[str, Any] | None = None
     if scenario_name.startswith(_PROBE_SCENARIO_PREFIX):
-        probe, probe_failures = _probe_gate(base_summary.get("probe"), cand_summary.get("probe"))
+        expected_kind = next(
+            (k for k in (
+                "skill_book", "level_up", "greeting_reward", "keyed_door", "journal_update", "training",
+            )
+             if scenario_name.startswith(f"{_PROBE_SCENARIO_PREFIX}{k}_")),
+            None,
+        )
+        probe, probe_failures = _probe_gate(
+            base_summary.get("probe"), cand_summary.get("probe"),
+            expected_kind=expected_kind,
+        )
         hard_gate_reasons.extend(probe_failures)
     if stability_cmp["failed_count"] > 0:
         hard_gate_reasons.append(

@@ -35,6 +35,28 @@ def activate(before: Row, after: Row, source: str) -> Row:
     return event
 
 
+def realign(before: Row, after: Row, aim: list[float]) -> list[list[float]] | None:
+    """Move clear of a swinging door's free end before returning to the approach line."""
+    origin, landed = before.get("pos"), after.get("pos")
+    if (
+        not origin or not landed or after.get("mode") != 1
+        or before.get("cell_id") != after.get("cell_id")
+        or abs(landed[2] - origin[2]) > 60
+    ):
+        return None
+    length = math.dist(origin[:2], aim[:2])
+    if length < 1:
+        return None
+    dx, dy = (aim[0] - origin[0]) / length, (aim[1] - origin[1]) / length
+    x, y = landed[0] - origin[0], landed[1] - origin[1]
+    if x * dx + y * dy > 10 or abs(x * dy - y * dx) < 60 or math.hypot(x, y) > 180:
+        return None
+    return [
+        [landed[0] - 100 * dx, landed[1] - 100 * dy, landed[2]],
+        [origin[0] - 145 * dx, origin[1] - 145 * dy, origin[2]],
+    ]
+
+
 class Navigation:
     """One chosen departure and one recent interaction, bounded independently of map size."""
 

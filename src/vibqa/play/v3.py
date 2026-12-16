@@ -9,7 +9,7 @@ menus show a player:
   marker stands on a load door (the HUD's door arrow); no distance, as on the HUD.
 * `menu`: the top menu's visible text (`text`) and its clickable entries (`options`), read from the menu's
   own tile tree. Pixel positions stay in the session; the model picks an option index.
-* `body`: swimming, under water, breath left (the breath meter), weapon out.
+* `body`: swimming, under water, breath left (the breath meter), weapon out and sneak stance.
 * `quest`: the active quest's name and its latest journal entry (Oblivion.esm), as the journal shows it.
 * `inventory`: the counts of the goal's listed items, as the inventory screen shows them.
 
@@ -21,9 +21,17 @@ from __future__ import annotations
 
 import math
 import re
+from itertools import permutations
 from typing import Any
 
+from vibqa.play import agenda
 from vibqa.play import protocol as P
+
+
+def quest_notice(line: str) -> bool:
+    """A transient journal change, distinct from dialogue or an instruction."""
+    return line.strip().casefold().startswith(("quest updated:", "quest added:", "quest completed:"))
+
 
 ACTION_TYPES_V3 = (
     "look",
@@ -43,10 +51,18 @@ ACTION_TYPES_CLEAN = (
     "name_character",
     "listen",
     "heal",
+    "protect",
+    "recover_magicka",
+    "wait_hour",
+    "plan",
     "consult",
     "survey",
     "travel",
+    "fast_travel",
+    "set_hours",
+    "set_quantity",
     "drop",
+    "follow",
     "retreat",
     "inspect",
 )
@@ -60,18 +76,30 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "name_character": {"type": True, "name": True},
     "listen": {"type": True},
     "heal": {"type": True},
+    "protect": {"type": True},
+    "recover_magicka": {"type": True},
+    "wait_hour": {"type": True},
+    "plan": {"type": True, "goals": True},
     "consult": {"type": True, "topic": True, "query": False, "page": False},
     "retreat": {"type": True, "ref": True},
+    "follow": {"type": True, "ref": True},
     "inspect": {"type": True, "yaw_deg": False, "pitch_deg": False},
     "survey": {"type": True, "query": True},
     "travel": {"type": True, "option": True},
+    "fast_travel": {"type": True, "query": True},
+    "set_hours": {"type": True, "hours": True},
+    "set_quantity": {"type": True, "count": True},
     "drop": {"type": True, "option": True},
     "surface": {"type": True},
 }
 # tab closes the inventory, journal and container menus; map (F4) opens the map, whose tabs hold the journal.
 PRESS_KEYS_V3 = (*P.PRESS_KEYS, "tab", "map")
-TOPICS = ("guide", "inventory", "equipment", "spells", "effects", "body")
-PRESS_KEYS_CLEAN = (*PRESS_KEYS_V3, "inventory", "magic", "cast")
+TOPICS = (
+    "guide", "inventory", "equipment", "spells", "effects", "body", "destinations", "skills",
+    "alchemy", "supplies", "attributes", "completed", "opportunities", "briefings", "journal", "jobs",
+    "curiosity", "goals", "trade",
+)
+PRESS_KEYS_CLEAN = (*PRESS_KEYS_V3, "inventory", "magic", "cast", "wait_menu")
 KEY_DIK_V3 = {**P.KEY_DIK, "tab": 0x0F, "map": 0x3E}
 
 BREATH_MAX_S = 20.0  # fallback only: the session derives the real full breath (session._derive_body)
@@ -86,21 +114,74 @@ MENU_NAMES = {
     1011: "generic",
     1012: "sleep_wait",
     1013: "pause",
+    1014: "lockpick",
     1016: "quantity",
     1022: "magic",
     1023: "map",
     1025: "negotiate",
     1026: "book",
     1027: "level_up",
+    1028: "training",
     1029: "birthsign",
     1030: "class",
     1031: "attributes",
     1032: "birthsign",
     1033: "specialization",
     1034: "persuasion",
+    1035: "item_selection",
     1036: CHARACTER_CREATION_MENU,
+    1040: "alchemy",
     1044: "title",
 }
+
+
+def nearby_refs(view: dict[str, Any]) -> set[str]:
+    """Resolve the same disclosed live references during play and subsequent audit."""
+    if "nearby" not in view:
+        return set()
+    live = list(view.get("nearby") or [])
+    live.extend(n for n in view.get("survey") or [] if n.get("static") is False)
+    result = (view.get("last") or {}).get("result") or {}
+    if result.get("topic") == "curiosity":
+        live.extend(
+            n for n in result.get("people", []) if n.get("dead") is False and n.get("hostile") is False
+        )
+    if result.get("topic") == "jobs" and (lead := (result.get("curiosity") or {}).get("person")):
+        if lead.get("dead") is False and lead.get("hostile") is False:
+            live.append(lead)
+    if book := (view.get("local_training") or {}).get("book"):
+        live.append(book)
+    return {str(n["ref"]) for n in live if n.get("ref")}
+
+
+def resolve_survey_door(reply: Any, view: dict, manifest: dict) -> Any:
+    """A disclosed route entrance can name a travel leg. It grants no live target or activation."""
+    if manifest.get("survey_door_refs") is not True or view.get("mode") != "game" or view.get("menu"):
+        return reply
+    action = reply.get("action") if isinstance(reply, dict) else None
+    if (
+        not isinstance(action, dict) or action.get("type") != "go_to" or set(action) != {"type", "ref"}
+        or not isinstance(action["ref"], str)
+    ):
+        return reply
+    ref = P.fmt_id(P.parse_hex_id(action["ref"]))
+    if not ref or ref == "00000000" or ref in nearby_refs(view):
+        return reply
+    for i, hit in enumerate(view.get("survey") or []):
+        if hit.get("i") == i and hit.get("via_ref") == ref and not hit.get("no_route"):
+            return {**reply, "action": {"type": "travel", "option": i}}
+    return reply
+
+
+def action_keys(kind: str, *, clean: bool) -> dict[str, bool]:
+    """Required and optional fields shared by validation and structured-output drivers."""
+    if clean and kind == "go_to":
+        return P._ACTION_KEYS[kind]
+    if clean and kind == "attack":
+        return {**_KEYS_V3[kind], "style": False}
+    if clean and kind == "retreat":
+        return {**_KEYS_V3[kind], "heal": False}
+    return _KEYS_V3[kind]
 
 
 def validate_reply_v3(
@@ -133,7 +214,7 @@ def validate_reply_v3(
     typ = action.get("type")
     if typ not in (ACTION_TYPES_CLEAN if clean else ACTION_TYPES_V3):
         raise P.ActionError(f"unknown action type {typ!r}")
-    spec = P._ACTION_KEYS["go_to"] if clean and typ == "go_to" else _KEYS_V3[typ]
+    spec = action_keys(typ, clean=clean)
     bad = set(action) - set(spec)
     if bad:
         raise P.ActionError(f"unknown keys for {typ}: {sorted(bad)}")
@@ -144,6 +225,8 @@ def validate_reply_v3(
         keys = PRESS_KEYS_CLEAN if clean else PRESS_KEYS_V3
         if action["key"] not in keys:
             raise P.ActionError(f"action.key must be one of {list(keys)}")
+        if action["key"] == "wait_menu" and menu_kind:
+            raise P.ActionError("wait_menu requires game mode")
         return {"action": {"type": "press", "key": action["key"]}, "why": why, "note": note}
     if typ in ("look", "move", "activate", "wait", "done", "give_up"):
         return P.validate_reply({"action": action, "why": why, "note": note}, senses=2)
@@ -158,13 +241,30 @@ def validate_reply_v3(
             out["ref"] = _ref(action["ref"], nearby_refs)
         else:
             out["marker"] = _index(action["marker"], n_markers, "marker", "compass")
-    elif typ in ("attack", "retreat"):
+    elif typ in ("attack", "retreat", "follow"):
         out["ref"] = _ref(action["ref"], nearby_refs)
+        if "heal" in action:
+            if type(action["heal"]) is not bool:
+                raise P.ActionError("retreat heal must be a boolean")
+            out["heal"] = action["heal"]
+        if "style" in action:
+            if action["style"] not in ("auto", "melee", "guarded"):
+                raise P.ActionError("attack style must be auto, melee or guarded")
+            out["style"] = action["style"]
     elif typ == "inspect" and ("yaw_deg" in action or "pitch_deg" in action):
         if menu_kind:
             raise P.ActionError("turning to inspect requires game mode")
         out["yaw_deg"] = P._num(action, "yaw_deg", -180, 180) if "yaw_deg" in action else 0.0
         out["pitch_deg"] = P._num(action, "pitch_deg", -60, 60) if "pitch_deg" in action else 0.0
+    elif typ == "fast_travel":
+        if menu_kind != "map":
+            raise P.ActionError("Open the map and select the World map tab first")
+        query = action["query"]
+        if not isinstance(query, str) or not query.strip() or len(query) > 90:
+            raise P.ActionError("fast_travel requires a destination name up to 90 characters")
+        out["query"] = query.strip()
+    elif typ == "plan":
+        out["goals"] = agenda.validate(action["goals"])
     elif typ == "consult":
         if action["topic"] not in TOPICS:
             raise P.ActionError(f"consult needs a topic from {TOPICS}")
@@ -181,7 +281,7 @@ def validate_reply_v3(
             if action["topic"] == "guide" and "query" in action:
                 raise P.ActionError("request a guide page or search by query")
             out["page"] = page
-    elif typ in ("listen", "survey", "travel", "heal"):
+    elif typ in ("listen", "survey", "travel", "heal", "protect", "recover_magicka", "wait_hour"):
         if menu_kind and not (typ == "listen" and menu_kind == "dialogue"):
             raise P.ActionError(f"{typ} requires game mode")
         if typ == "survey":
@@ -193,6 +293,17 @@ def validate_reply_v3(
             if n_results == 0:
                 raise P.ActionError("No current route. Use survey with a query before travel.")
             out["option"] = _index(action["option"], n_results, "option", "survey")
+    elif typ == "set_quantity":
+        if menu_kind != "quantity" or type(action["count"]) is not int or not 1 <= action["count"] <= 999999:
+            raise P.ActionError("set_quantity requires a quantity menu and positive count up to 999999")
+        out["count"] = action["count"]
+    elif typ == "set_hours":
+        if menu_kind != "sleep_wait":
+            raise P.ActionError("set_hours requires the sleep or wait menu")
+        hours = action["hours"]
+        if type(hours) is not int or not 1 <= hours <= 24:
+            raise P.ActionError("hours must be an integer from 1 to 24")
+        out["hours"] = hours
     elif typ in ("menu_select", "drop"):
         if typ == "drop" and menu_kind != "inventory":
             raise P.ActionError("drop requires inventory")
@@ -234,7 +345,12 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
         sch["required"].append("note")
         sch["properties"]["note"]["minLength"] = 1
         act["topic"] = {"type": "string", "enum": list(TOPICS)}
+        act["goals"] = agenda.schema()
         act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
+        act["hours"] = {"type": "integer", "minimum": 1, "maximum": 24}
+        act["count"] = {"type": "integer", "minimum": 1, "maximum": 999999}
+        act["style"] = {"type": "string", "enum": ["auto", "melee", "guarded"]}
+        act["heal"] = {"type": "boolean"}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
         act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}
     else:
@@ -290,6 +406,8 @@ def body_of(obs: dict[str, Any]) -> dict[str, Any] | None:
         "underwater": b.get("underwater") == 1,
         "weapon_out": b.get("weapon_out") == 1,
     }
+    if type(b.get("sneaking")) is int and b["sneaking"] in (0, 1):
+        out["sneaking"] = bool(b["sneaking"])
     if out["underwater"] and isinstance(b.get("breath"), (int, float)) and b["breath"] >= 0:
         bmax = float(b.get("breath_max") or BREATH_MAX_S)
         out["breath_pct"] = int(round(100.0 * max(0.0, min(1.0, float(b["breath"]) / bmax))))
@@ -304,6 +422,14 @@ def _px_scale(width: int, height: int) -> tuple[float, float]:
 
 
 # Icon buttons with no text of their own.
+_DIALOG_SERVICES = {
+    "dialog_training": "Training",
+    "dialog_barter": "Barter",
+    "dialog_persuade": "Persuasion",
+    "dialog_repair": "Repair",
+    "dialog_recharge": "Recharge",
+    "dialog_spell_buy": "Buy spells",
+}
 BUTTON_LABELS = {
     "dialog_goodbye": "Goodbye",
     # MapMenu's tab strip (menus/map/map_menu.xml); the journal is the quest tabs of the map.
@@ -347,6 +473,8 @@ _CONTROL_LABELS = {
 DETAIL_MAX = 300
 # Click targets that are not choices (the dialogue's full-screen "continue" layout; the session clicks it).
 NOT_OPTIONS = {"dialog_text_layout", "map_background"}
+_SLEEP_BUTTONS = {"sleep_button_sleep_wait", "sleep_button_cancel"}
+_SLEEP_DURATION_TILES = ("rest_time_text", "rest_time_text2", "rest_time_text3")
 
 
 def _shown(t: dict[str, Any]) -> bool:
@@ -356,6 +484,35 @@ def _shown(t: dict[str, Any]) -> bool:
         return False
     a = t.get("a")
     return a is None or float(a) > 0
+
+
+def quest_popup(obs: dict) -> dict[str, str]:
+    if (obs.get("menu_class") or obs.get("top_menu")) != 1011:
+        return {}
+    return {
+        tile["n"]: tile["s"].strip() for tile in obs.get("menu_tiles") or []
+        if tile.get("n") in ("qadd_quest_message", "qadd_quest_name", "map_item_body")
+        and tile.get("s") and _shown(tile)
+    }
+
+
+def last_read_quest(previous: dict | None, obs: dict, menu: dict, heard: list[str]) -> dict | None:
+    """Keep one journal entry from visible text. A later notice retires stale instructions."""
+    if menu.get("kind") == "map" and "Active Quest" in menu.get("text", []):
+        return next((
+            {"name": row["label"], "entry": row["detail"]}
+            for row in menu.get("options", []) if row.get("label") and row.get("detail")
+        ), None)
+    if popup := quest_popup(obs):
+        # A quest popup can interrupt a skill with no matching HUD notice.
+        shown = {
+            key: value for key, value in popup.items() if value in menu.get("text", [])
+        }
+        if "qadd_quest_name" in shown or "qadd_quest_message" in shown:
+            if shown.get("qadd_quest_name") and shown.get("map_item_body"):
+                return {"name": shown["qadd_quest_name"], "entry": shown["map_item_body"][:DETAIL_MAX]}
+            return None
+    return None if any(quest_notice(s) for s in heard) else previous
 
 
 def _shown_number(tile: dict[str, Any]) -> int | float | None:
@@ -377,6 +534,217 @@ def dialogue_speaking(obs: dict[str, Any]) -> bool:
     return False
 
 
+def _inventory_scroll(track, marker, tiles, by_i, scale, gear):
+    """A sampled window may end before the next section. Preview off-pane items without clicking them."""
+    start, stop = track["y"], track["y"] + track["h"]
+    half = marker["h"] / 2
+    x, y = marker["x"] + marker["w"] / 2, marker["y"] + half
+    if not (0 < half and start + half <= y <= stop - half):
+        return [], None
+    contents = [
+        tile["y"] for tile in tiles if tile.get("n") == f"{gear}_list_contents" and tile.get("v")
+        and type(tile.get("y")) in (int, float) and math.isfinite(tile["y"])
+    ]
+    geometry = None
+    if len(contents) == 1:
+        geometry = {
+            "content_y": contents[0], "page": track["h"], "thumb": (x * scale, y * scale),
+            "bounds": ((start + half) * scale, (stop - half) * scale),
+        }
+    previews = []
+    for tile in tiles:
+        if not _shown(tile) or not tile.get("s"):
+            continue
+        name = str(tile.get("n", ""))
+        if name == f"{gear}_item_name":
+            row = by_i.get(tile.get("p"), {})
+            if by_i.get(row.get("p"), {}).get("n") != f"{gear}_list_contents":
+                continue
+            center = row["y"] + row["h"] / 2
+        elif name.startswith(f"{gear}_") and name.endswith("_header_text"):
+            center = tile["y"]
+        else:
+            continue
+        previews.append((center, str(tile["s"]).strip()))
+    options = []
+    # The thumb is fixed-size. Its height does not tell us the number of pages.
+    for sign, label in ((-1, "Scroll up"), (1, "Scroll down")):
+        end = min(stop - half, max(start + half, y + sign * (track["h"] / 4)))
+        if abs(end - y) * scale < 1:
+            continue
+        opt = {
+            "label": label, "_tile": marker["i"], "_px": [x * scale, y * scale],
+            "_scroll_px": [x * scale, y * scale, end * scale], "_scroll_only": True,
+        }
+        if sign > 0:
+            names = [s for pos, s in sorted(previews) if pos >= stop]
+            if names:
+                opt["detail"] = ("More below · " + ", ".join(names[:5]))[:DETAIL_MAX]
+        options.append(opt)
+    return options, geometry
+
+
+def persuasion_result(before: dict, option: int, after: dict, obs: dict) -> dict:
+    """Report the net round change only after the final wedge returns to Done."""
+    if before.get("kind") != "persuasion" or after.get("kind") != "persuasion" or "wheel" in after:
+        return {}
+    wheel = before.get("wheel", {})
+    wedges = [o for o in before["options"] if "reaction" in o]
+    if (
+        len(wedges) != 1 or wedges[0]["i"] != option or "change_since_start" not in wheel
+        or not any(o["label"] == "Done" for o in after["options"])
+    ):
+        return {}
+    shown = [t for t in obs.get("menu_tiles", []) if _shown(t)]
+    scores = [_shown_number(t) for t in shown if t.get("n") == "persuasion_disposition_text"]
+    names = [str(t.get("s", "")).strip() for t in shown if t.get("n") == "persuasion_NPC_name"]
+    if (
+        len(scores) != 1 or type(scores[0]) is not int or not 0 <= scores[0] <= 100
+        or len(names) != 1 or not names[0] or names[0] not in before["text"] or names[0] not in after["text"]
+    ):
+        return {}
+    start = wheel["disposition"] - wheel["change_since_start"]
+    change = scores[0] - start
+    return {
+        "start": start, "end": scores[0], "net": change,
+        **({"check": "No improvement. Consider Done and another approach."} if change <= 0 else {}),
+    }
+
+
+def _wedge_details(raw: Any, score: int, picked: list[bool]) -> dict[int, dict]:
+    """Require one consistent reading for the active wheel. Never carry sizes across clicks."""
+    if not isinstance(raw, dict) or type(raw.get("disposition")) is not int or raw["disposition"] != score:
+        return {}
+    rows = raw.get("wedges")
+    if not isinstance(rows, list) or len(rows) != 4:
+        return {}
+    labels = {1: "loves", 2: "likes", 3: "dislikes", 4: "hates"}
+    details = {}
+    for row in rows:
+        if not isinstance(row, dict) or any(
+            type(row.get(k)) is not int for k in ("quadrant", "action", "reaction", "size_pct")
+        ):
+            return {}
+        q = row["quadrant"]
+        if (
+            q not in range(1, 5) or row["action"] != q - 1 or row.get("picked") is not picked[q - 1]
+            or row["reaction"] not in labels or row["size_pct"] not in (25, 50, 75, 100)
+        ):
+            return {}
+        details[q] = {"reaction": labels[row["reaction"]], "size_pct": row["size_pct"]}
+    if any(len({v[k] for v in details.values()}) != 4 for k in ("reaction", "size_pct")):
+        return {}
+    return details
+
+
+def _wheel_openings(details: dict[int, dict], picked: list[bool]) -> list[int]:
+    """Compare up to 24 remaining orders by reaction and size, without predicting points."""
+    remaining = [q for q in range(1, 5) if not picked[q - 1]]
+    if not details or len(remaining) < 2:
+        return []
+    weights = {"loves": 2, "likes": 1, "dislikes": -1, "hates": -2}
+    best = {}
+    for order in permutations(remaining):
+        # Reactions stay in their positions. All four sizes rotate clockwise,
+        # including those beneath a previously selected response.
+        score = sum(
+            weights[details[q]["reaction"]] * details[(q - 1 - step) % 4 + 1]["size_pct"]
+            for step, q in enumerate(order)
+        )
+        first = order[0]
+        best[first] = max(best.get(first, score), score)
+    if len(set(best.values())) == 1:
+        return []
+    return [q for q, score in best.items() if score == max(best.values())]
+
+
+def _persuasion_wheel(out: dict, tiles: list[dict], sx: float, sy: float, raw: Any = None) -> None:
+    """The four pie slices share a zero-size image. Anchor them to the centered disposition."""
+    by_name = {t["n"]: t for t in tiles if t.get("n") and t.get("v")}
+    center = by_name.get("persuasion_disposition_text", {})
+    done = by_name.get("persuasion_exit_button", {})
+    image = by_name.get("Gradient_image", {})
+    score = _shown_number(center)
+    labels = {row["label"] for row in out["options"]}
+
+    def enabled(button: dict, label: str) -> bool:
+        if not button.get("v") or button.get("tg") != 1 or label not in labels:
+            return False
+        if _shown(button):
+            return True
+        # Hover can hide a button's image while its enabled hit target and label remain live.
+        return any(
+            row.get("label") == label and row.get("_tile") == button.get("i")
+            for row in out["options"]
+        ) and any(
+            child.get("p") == button.get("i") and _shown(child) and child.get("s") == label
+            for child in tiles
+        )
+
+    capped = by_name.get("persuasion_no_play_text", {})
+    maxed = _shown(capped) and capped.get("s") == "Disposition Maxed" and "Start" not in labels
+    if (
+        type(score) is int and 0 <= score <= 100 and "Done" in labels and ("Start" in labels or maxed)
+        and enabled(done, "Done")
+    ):
+        offer = out["persuasion"] = {
+            "disposition": score, "free_round": not maxed,
+            "choices": (
+                "Free persuasion is maxed. Done returns to dialogue without increasing disposition."
+                if maxed else "Start opens a free four-choice round. Check reactions and sizes. "
+                "Disposition can fall. Done returns to dialogue."
+            ),
+        }
+        button = by_name.get("persuasion_bribe_button", {})
+        cost = _shown_number(by_name.get("persuasion_bribe_amount", {}))
+        gain = _shown_number(by_name.get("persuasion_bribe_disposition_amount", {}))
+        if (
+            enabled(button, "Bribe")
+            and type(cost) is int and cost > 0 and type(gain) is int and 0 < gain <= 100
+        ):
+            offer["bribe"] = {"gold": cost, "disposition_bonus": gain}
+            offer["choices"] += " Bribe is available separately. Weigh the price against your reserves."
+        return
+    if (
+        type(score) is not int or not 0 <= score <= 100 or not image.get("tg")
+        or not done or done.get("tg") != 0 or not _shown(image)
+        or not all(f"Dimmer_{i}" in by_name and f"Gradient_{25 * i}" in by_name for i in range(1, 5))
+    ):
+        return
+    cx, cy = center.get("x", 0), center.get("y", 0) + center.get("h", 0) / 2
+    if cx < 100 or cy < 100:
+        return
+    choices = [("Admire", 0, -1), ("Joke", 1, 0), ("Coerce", 0, 1), ("Boast", -1, 0)]
+    picked = [_shown(by_name[f"Dimmer_{i}"]) for i in range(1, 5)]
+    details = _wedge_details(raw, score, picked)
+    for i, (label, dx, dy) in enumerate(choices, 1):
+        if picked[i - 1]:
+            continue
+        out["options"].append({
+            "label": label, "_tile": image["i"],
+            **details.get(i, {}),
+            "_px": [round((cx + dx * 76) * sx, 1), round((cy + dy * 76) * sy, 1)],
+        })
+    out["wheel"] = {
+        "disposition": score,
+        "round": "Select each remaining wedge once to enable Done. Bribe costs gold.",
+    }
+    if details:
+        out["wheel"]["strategy"] = (
+            "Sizes rotate clockwise after each pick. Save small wedges for bad reactions, "
+            "large for good ones. Check the net change before playing another round."
+        )
+        if openings := _wheel_openings(details, picked):
+            out["wheel"]["best_next_by_rotation"] = [choices[q - 1][0] for q in openings]
+            out["wheel"]["strategy"] = (
+                "Compared all remaining orders by reaction and clockwise wedge size. "
+                "Best next choices are estimates. Check the net change after the round."
+            )
+        start = raw.get("round_start")
+        if type(start) is int and 0 <= start <= 100:
+            out["wheel"]["change_since_start"] = score - start
+
+
 def menu_of(
     obs: dict[str, Any], *, width: int = 640, height: int = 480, clean: bool = False
 ) -> dict[str, Any] | None:
@@ -396,8 +764,18 @@ def menu_of(
         kids.setdefault(int(t.get("p", -1)), []).append(t)
     sx, sy = _px_scale(width, height)
     gear = _GEAR_MENUS.get(top) if clean else None
+    if clean and top == 1023 and any(t.get("n") == "map_world_map" and t.get("v") for t in tiles):
+        out["world_map"] = True
 
     def label_of(t: dict[str, Any]) -> str:
+        if clean and top == 1009 and t.get("n") in _DIALOG_SERVICES:
+            return _DIALOG_SERVICES[t["n"]] if _shown(t) else ""
+        if clean and top == 1040 and str(t.get("n", "")).startswith("ingredient_"):
+            # The hit target's own string is an invisible identifier.
+            for child in kids.get(int(t["i"]), ()):
+                if child.get("n") == t["n"] + "_text" and _shown(child) and child.get("s"):
+                    return str(child["s"]).strip()
+            return ""
         if t.get("s"):
             return str(t["s"]).strip() if _shown(t) or _shown_text_child(t) else ""
         texts = [k for k in kids.get(int(t["i"]), []) if _shown(k) and k.get("s")]
@@ -427,12 +805,62 @@ def menu_of(
     # Retain their identity for selection, but require scrolling before we can click them.
     bars = {
         t["n"]: t for t in tiles
-        if clean and not gear and str(t.get("n", "")).endswith("_list_scroll_bar")
-        and t.get("v") and t.get("tg") and on_screen(t)
+        if clean and not gear and t.get("v") and on_screen(t)
+        and (
+            (str(t.get("n", "")).endswith("_list_scroll_bar") and t.get("tg"))
+            or (top == 1009 and t.get("n") == "dialog_scroll_bar" and _shown(t))
+            or (top == 1035 and t.get("n") == "rep_scroll_bar" and _shown(t))
+        )
     }
     gear_headers = []
+    inventory_scroll = []
     gear_stat_names: dict[str, str] = {}
     used_text: set[int] = set()
+    spell_shop = clean and top == 1037
+    if spell_shop:
+        out["kind"] = "spell_shop"
+        for tile in tiles:
+            if tile.get("n") == "player_money_text" and type(gold := _shown_number(tile)) is int:
+                out["your_gold"] = gold
+                used_text.add(tile["i"])
+    if clean and top == 1014:
+        # The lockpick background is a hit target whose first text child is the skill value.
+        # Equal values for skill and remaining picks are distinct readings.
+        fields = {
+            "lockpick_playerlevel": "skill_shown", "lockpick_picks_left": "picks_left",
+            "lockpick_level_levelText": "difficulty",
+        }
+        lock = {}
+        for key, name in fields.items():
+            matches = [t for t in tiles if t.get("n") == key and _shown(t)]
+            if len(matches) != 1:
+                continue
+            t = matches[0]
+            if name == "difficulty":
+                if text := str(t.get("s", "")).strip():
+                    lock[name] = text
+            elif type(value := _shown_number(t)) is int and value >= 0:
+                lock[name] = value
+        if lock:
+            out["lock"] = lock
+            used_text.update(t["i"] for t in tiles if t.get("n") == "lockpick_background")
+    if clean and top == 1035 and any(
+        t.get("n") == "rep_title" and _shown(t) and t.get("s") == "Repair" for t in tiles
+    ):
+        # The same footer tile counts gold at a smith and hammers on personal repairs.
+        service = any(
+            t.get("n") in {"rep_button_repair_all", "rep_item_cost"} and _shown(t) for t in tiles
+        )
+        if service:
+            out["repair_service"] = {"personal_practice": False}
+        for tile in tiles:
+            if tile.get("n") == "hammer_number_text" and type(count := _shown_number(tile)) is int:
+                if service:
+                    out["repair_service"]["gold"] = count
+                else:
+                    out["repair_hammers"] = count
+                used_text.add(tile["i"])
+                break
     if gear:
         visible = {t.get("n"): t for t in tiles if _shown(t) and on_screen(t)}
         footer_y = visible.get(f"{gear}_encumberance_text", {}).get("y")
@@ -444,6 +872,13 @@ def menu_of(
                 if tile := visible.get(f"{gear}_encumberance_{field}"):
                     used_text.add(int(tile["i"]))
         if top == 1008:
+            # Barter uses the same list, with gold balances instead of carry weight.
+            if money := visible.get("cont_player_money_text"):
+                footer_y = money.get("y", footer_y)
+                player_gold = _shown_number(money)
+                merchant_gold = _shown_number(visible.get("cont_npc_money_text", {}))
+                if player_gold is not None and merchant_gold is not None:
+                    out["barter"] = {"your_gold": player_gold, "merchant_gold": merchant_gold}
             showing_inventory = "cont_icon_cont_off" in visible
             if showing_inventory != ("cont_icon_inv_off" in visible):
                 out["showing"] = "inventory" if showing_inventory else "container"
@@ -457,13 +892,33 @@ def menu_of(
         )
         columns = _SPELL_STATS if top == 1022 else _ITEM_STATS
         gear_stat_names = {f"{gear}_item_{column}": label for column, label in columns.items()}
+        if (top == 1002 or "barter" in out) and (track := visible.get(f"{gear}_scroll_bar")):
+            markers = [
+                t for t in kids.get(track["i"], [])
+                if t.get("n") == "vertical_scroll_marker" and t.get("tg") and _shown(t) and on_screen(t)
+            ]
+            if len(markers) == 1:
+                inventory_scroll, geometry = _inventory_scroll(track, markers[0], tiles, by_i, sy, gear)
+                if geometry:
+                    out["_scroll_state"] = geometry
 
     seen_labels: set[str] = set()
+    ingredient_list = clean and top == 1035 and any(
+        t.get("n") == "rep_button_filter" and t.get("v") and t.get("tg") for t in tiles
+    )
     for t in tiles:
         if not t.get("v") or not t.get("tg") or int(t.get("id", -1)) <= 0 or t.get("n") in NOT_OPTIONS:
             continue
         # The message background and prompt are hit targets too. Only its button tiles select an answer.
         if clean and top == 1001 and not str(t.get("n", "")).startswith("button_"):
+            continue
+        if clean and top == 1012 and t.get("n") not in _SLEEP_BUTTONS:
+            continue
+        if clean and top == 1016 and t.get("n") not in {"quantity_button_okay", "quantity_button_cancel"}:
+            continue
+        if clean and top == 1028 and t.get("n") not in {"train_button_train", "train_button_exit"}:
+            continue
+        if clean and top == 1014 and t.get("n") not in {"lockpick_auto_attempt", "lockpick_exit"}:
             continue
         lab = label_of(t)
         gear_children: list[dict[str, Any]] = []
@@ -475,6 +930,11 @@ def menu_of(
             ]
             item_name = next((c for c in gear_children if c.get("n") == f"{gear}_item_name"), None)
             if item_name is not None and item_name.get("s"):
+                # Legacy shims can fill the entire tile budget from the bottom
+                # of an inventory before reaching the footer and tabs (H-234).
+                # Screen coordinates alone cannot distinguish a row from a tab.
+                if top in (1002, 1008) and len(tiles) >= 160 and footer_y is None:
+                    continue
                 lab = str(item_name["s"]).strip()
                 y = float(t.get("y", 0))
                 gear_category = next(
@@ -490,12 +950,52 @@ def menu_of(
             lab = lab.strip(" |\x7f") or "Name (ready to type)"
         pane = by_i.get(int(t.get("p", -1)), {})
         pane_name = str(pane.get("n", ""))
+        spell_offer = spell_shop and pane_name == "spell_buy_list" and int(t.get("li", -1)) >= 0
+        if spell_shop and not spell_offer and t.get("n") not in ("spell_button_exit", "spell_button_haggle"):
+            continue
+        if spell_offer:
+            fields = {c["n"]: c for c in kids.get(t["i"], []) if _shown(c) and c.get("s")}
+            lab = str(fields.get("effect_text", {}).get("s", "")).strip()
+            cost = _shown_number(fields.get("spell_gold_cost", {}))
+            magicka = _shown_number(fields.get("spell_cost", {}))
+            if not lab or type(cost) is not int or type(magicka) is not int or not pane.get("v"):
+                continue
+        if ingredient_list and pane_name == "rep_list_pane" and lab and on_screen(t):
+            children = kids.get(int(t["i"]), [])
+            # The row still receives hover input when the ingredient is greyed out.
+            if any(
+                c.get("n") == "rep_item_name" and _shown(c) and c.get("a") == 128 for c in children
+            ):
+                out.setdefault("dimmed", []).append(lab)
+                used_text.update(c["i"] for c in children)
+                continue
         bar = None
         if bars and pane_name.endswith("_list_pane") and int(t.get("li", -1)) >= 0:
             bar = bars.get(pane_name.removesuffix("_pane") + "_scroll_bar")
+            if pane_name == "rep_list_pane" and ("repair_hammers" in out or "repair_service" in out):
+                # This pane extends behind the footer. The track and its two
+                # equal insets span the actual list of accessible rows.
+                bar = bars.get("rep_scroll_bar") or bar
+        if pane_name == "dialog_topics_scroll_pane" and int(t.get("li", -1)) >= 0:
+            # The pane includes topics hidden behind the service buttons. Only the thumb is draggable.
+            bar = bars.get("dialog_scroll_bar")
+        if gear and pane_name == "cont_list_contents" and "barter" in out and int(t.get("li", -1)) >= 0:
+            bar = visible.get("cont_scroll_bar")
+        if spell_offer:
+            bar = bars.get("spell_buy_list_scroll_bar")
+            if not bar:
+                # Some short lists have no thumb. Require the actual list bounds.
+                footer = next((k for k in tiles if k.get("n") == "spell_button_exit" and _shown(k)), None)
+                if not footer or not pane["y"] <= t["y"] + t["h"] / 2 < footer["y"]:
+                    continue
         if not lab or (not on_screen(t) and not bar):
             continue
         x, y, w, h = (float(t.get(k, 0.0)) for k in ("x", "y", "w", "h"))
+        if (
+            inventory_scroll and pane_name == "inv_list_contents"
+            and not track["y"] <= y + h / 2 < track["y"] + track["h"]
+        ):
+            continue
         # The name field is centered text. Its x is the anchor, unlike button rectangles.
         if clean and top == 1036 and t.get("n") == "race_name":
             x -= w / 2.0
@@ -513,14 +1013,14 @@ def menu_of(
             "_tile": int(t["i"]),
         }
         if bar:
-            first = float(pane.get("y", 0))
+            first = float(bar["y"] if gear or top == 1009 or spell_offer else pane.get("y", 0))
             # The track is inset at both ends of the pane by the same amount.
             last = bar["y"] + bar["h"] + (bar["y"] - first)
             if not first <= y + h / 2 < last:
                 marker = next(
                     (
                         c for c in kids.get(bar["i"], [])
-                        if c.get("n") == "vertical_scroll_marker" and c.get("v")
+                        if c.get("n") == "vertical_scroll_marker" and c.get("v") and c.get("tg")
                     ),
                     None,
                 )
@@ -528,13 +1028,25 @@ def menu_of(
                     continue
                 half = marker["h"] / 2
                 end = bar["y"] + (bar["h"] - half if y + h / 2 >= last else half)
+                if gear or top == 1009 or spell_offer:
+                    # Move toward the row, then recheck the topic or offer before clicking.
+                    opt["_scroll_edge_y"] = end * sy
+                    offset = y + h / 2 - (first + last) / 2
+                    ratio = marker["h"] / bar["h"]
+                    if spell_offer and pane.get("h", 0) > bar["h"]:
+                        ratio = (bar["h"] - marker["h"]) / (pane["h"] - bar["h"])
+                    desired = marker["y"] + half + offset * ratio
+                    end = max(first + half, min(last - half, desired))
                 opt["_scroll_px"] = [
                     (marker["x"] + marker["w"] / 2) * sx, (marker["y"] + half) * sy, end * sy
                 ]
             elif not on_screen(t):
                 continue
             opt["_list_row"] = (pane_name, int(t["li"]))
-        if gear and gear_children:
+        if spell_offer:
+            opt["stats"] = {"gold": cost, "magicka": magicka}
+            det = ""
+        elif gear and gear_children:
             stats = {}
             for child in gear_children:
                 stat = gear_stat_names.get(str(child.get("n", "")))
@@ -557,15 +1069,37 @@ def menu_of(
                 for c in gear_children
                 if c.get("s") and c.get("n") not in gear_stat_names and str(c["s"]).strip() != lab
             )[:DETAIL_MAX]
+        elif ("repair_hammers" in out or "repair_service" in out) and pane_name == "rep_list_pane":
+            det = ""
+            for child in kids.get(t["i"], []):
+                if child.get("n") == "rep_item_name" and _shown(child) and child.get("s"):
+                    opt["label"] = str(child["s"]).strip()
+                if child.get("n") == "rep_item_health" and (health := _shown_number(child)) is not None:
+                    opt.setdefault("stats", {})["condition"] = health
+                if child.get("n") == "rep_item_cost" and (cost := _shown_number(child)) is not None:
+                    opt.setdefault("stats", {})["repair_gold"] = cost
         else:
             det = detail_of(t, lab)
         if det:
             opt["detail"] = det
         out["options"].append(opt)
+    if clean and top == 1012:
+        duration = {
+            t["n"]: t for t in tiles if t.get("n") in _SLEEP_DURATION_TILES and _shown(t) and t.get("s")
+        }
+        count, unit, suffix = (str(duration.get(n, {}).get("s", "")).strip() for n in _SLEEP_DURATION_TILES)
+        if count and unit:
+            out["text"].append(f"{count} {unit}{suffix}")
+            used_text.update(int(t["i"]) for t in duration.values())
     for t in tiles:
         if not _shown(t) or not t.get("s") or int(t["i"]) in used_text:
             continue
+        if spell_shop and t.get("n") in ("effect_text", "spell_cost", "spell_gold_cost", "spell_menu_title"):
+            continue
         if gear and not on_screen(t):
+            continue
+        if inventory_scroll and str(t.get("n", "")).startswith("inv_item_"):
+            # Unselectable rows beyond the pane can overlap other on-screen UI.
             continue
         # A text tile inside an option (deeper than its direct children) still belongs to that option.
         p, inside = int(t.get("p", -1)), False
@@ -582,8 +1116,18 @@ def menu_of(
                 s = s.replace(token, label)
         if s and s not in out["text"]:
             out["text"].append(s)
-    # Top to bottom, then left to right, as a player reads them.
+    if clean and top == 1012:
+        clock = [
+            str(t["s"]).strip() for t in tiles
+            if t.get("n") == "game_info_1" and _shown(t) and t.get("s")
+        ]
+        if len(clock) == 1 and clock[0] in out["text"]:
+            out["_clock"] = clock[0]
+    if clean and top == 1034:
+        _persuasion_wheel(out, tiles, sx, sy, obs.get("persuasion_wheel"))
+    # Keep physical rows in reading order, with list navigation last.
     out["options"].sort(key=lambda o: (o["_px"][1], o["_px"][0]))
+    out["options"].extend(inventory_scroll)
     for i, o in enumerate(out["options"]):
         o["i"] = i
     return out
@@ -596,10 +1140,18 @@ def public_menu(menu: dict[str, Any] | None) -> dict[str, Any] | None:
         "kind": menu["kind"],
         "text": menu["text"],
         "options": [
-            {k: o[k] for k in ("i", "label", "detail", "stats", "category", "equipped") if k in o}
+            {k: o[k] for k in (
+                "i", "label", "detail", "stats", "category", "equipped", "reaction", "size_pct",
+            ) if k in o}
             for o in menu["options"]
         ],
-        **{k: menu[k] for k in ("carry_weight", "showing") if k in menu},
+        **{
+            k: menu[k] for k in (
+                "carry_weight", "showing", "world_map", "barter", "your_gold",
+                "repair_hammers", "repair_service", "dimmed", "wheel", "persuasion", "lock",
+            )
+            if k in menu
+        },
     }
 
 
@@ -642,6 +1194,25 @@ def _clean_nearby(obs: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _social_stance(obs: dict, target: dict, body: dict, last: dict) -> str:
+    """Explain social consequences at an interaction, without changing the player's stance."""
+    if (
+        target.get("type") != "NPC_" or target.get("dead") is not False
+        or target.get("hostile") is not False or obs.get("fade_lock")
+        or any(r.get("hostile") and not r.get("dead") for r in obs["nearby"])
+    ):
+        return ""
+    hints = []
+    if body.get("sneaking"):
+        hints.append("Sneaking can pickpocket. Press sneak to stand for conversation.")
+    if body.get("weapon_out"):
+        if last.get("action") == "press" and last.get("key") == "ready":
+            hints.append("Stance may still be changing. Try wait 1250 ms and recheck weapon_out.")
+        else:
+            hints.append("Drawn equipment can lower disposition. You can press ready to put it away.")
+    return " ".join(hints)
+
+
 def model_observation_v3(
     obs: dict[str, Any],
     *,
@@ -666,6 +1237,11 @@ def model_observation_v3(
     out: dict[str, Any] = {"v": 3, **{k: base[k] for k in ("turn", "stop_reason", "t_ms", "mode")}}
     # Character creation already has a cell but can still report a placeholder swimming state.
     pregame = not P.parse_hex_id(obs.get("cell_id")) or obs.get("top_menu") == 1036
+    if clean and not pregame and out["mode"] == "game" and not obs.get("fade_lock"):
+        hour = obs.get("game_hour")
+        if type(hour) in (float, int) and 0 <= hour < 24:
+            hh, mm = divmod(int(hour * 60), 60)
+            out["game_clock"] = f"{hh:02d}:{mm:02d}"
     if not (clean and out["mode"] == "menu" and pregame):
         for k in ("cell", "interior", "pos", "yaw_deg", "pitch_deg", "hp"):
             if k in base:
@@ -690,6 +1266,10 @@ def model_observation_v3(
         if clean and target and target["type"] in ("NPC_", "CREA") and "dead" not in target:
             target = None
         out["target"] = target
+        if clean and target and type(obs.get("crime_warning")) is bool:
+            target["crime_warning"] = obs["crime_warning"]
+        if clean and target and (hint := _social_stance(obs, target, out.get("body", {}), last or {})):
+            target["before_talking"] = hint
         out["nearby"] = base.get("nearby", [])
         if clean:
             raw_hud = obs.get("hud")
@@ -703,6 +1283,11 @@ def model_observation_v3(
                         seen.add(line)
                 if hud:
                     out["hud"] = hud
+                    if target and target["type"] in ("CONT", "DOOR"):
+                        for line in hud:
+                            if line.casefold() in P.LOCK_PROMPTS:
+                                target["lock_prompt"] = line
+                                break
         else:
             out["compass"] = compass_of(obs)
     if not clean:

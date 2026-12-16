@@ -1,6 +1,6 @@
-# H-221 — Injury advice reports no danger during repeated health loss
+# ~~H-221 — Injury advice reports no danger during repeated health loss~~
 
-**Open. Harness / QA Runner and Scripts.** Build 135 (`5a9f1a0`), Sonnet 5.5, [timed v4 tutorial runs](../H-218/README.md#v4-live-checks). The injury observation uses only the current distance to living hostiles. The 450-unit proximity test in [the session](../../../src/vibqa/play/session.py) can report `in_danger=false` and prioritize healing through consecutive losses of health. The source of each hit and the effect of the advice on the driver's choices remain unverified. No game defect is claimed.
+**Harness / QA Runner and Scripts. Advisory verified against archived captures.** Build 135 (`5a9f1a0`), Sonnet 5.5, [timed v4 tutorial runs](../H-218/README.md#v4-live-checks). The original injury observation used a 450-unit proximity test that reported `in_danger=false` while the player was losing health. The source of each hit and the effect of the advice on the driver's choices remain unverified.
 
 | Fresh start | Evidence in the Natural Caverns |
 | --- | --- |
@@ -11,4 +11,16 @@
 | --- | --- |
 | ![Death after waiting](caverns.png) | ![Load screen after waiting](load.png) |
 
-Check the model records in each session's `turns.jsonl`. Compare `model_obs.injury`, `nearby`, `action` and the raw before and after health fields. As a control, `NG_v4_02` turn 173 had three living hostiles within 226 units and reported danger correctly. A future check should distinguish recent damage from proximity and test both a continuing threat at range and a safe interval after combat.
+The [advisory](../../../src/vibqa/play/danger.py) keeps the proximity check and adds observed HP drops from the previous eight seconds of gameplay. It uses the raw before and after observations from physical turns, skips model summaries of the same turns, and stops at a cell transition or an observed kill that clears the known hostiles. After four damage-free gameplay seconds, older damage alone no longer signals danger. The advice still allows healing during danger.
+
+I re-evaluated each decision using physical observations available before it in the archived `turns.jsonl`.
+
+| Archived session | Decision | Health | Nearest flagged hostile | Previous advice | Revised advice |
+| --- | --- | --- | --- | --- | --- |
+| `NG_v4_01` | 136 | 4.9 HP | 989 units | Heal before advancing | In danger, 29.0 HP lost recently |
+| `NG_v4_03` | 123 | 1.0 HP | None | Heal before advancing | In danger, 31.0 HP lost recently |
+| `NG_v4_02` | 173 | 4.3 HP | 46 units | In danger | In danger |
+
+At decision 94 in `NG_v4_02`, the advisory reported danger and 10.0 HP of recent loss before combat finished. It cleared the warning after the observed kill. The [tests](../../../tests/test_play_danger.py) also cover a quiet interval, damage after a kill, and a healing gain between hits.
+
+**Fixed locally on build 135.** In [MQ03_terra_02](../H-229/README.md), turn 296, travel yielded at 94 HP. The nearest hostile was 776 units away, outside the old 450-unit threshold. The driver received `in_danger=true` and `recent_damage_hp=6`. At turn 388 it had killed the opponent, healed to 41 HP and received a clear advisory. This checks the signal. Further runs are needed to measure survival rates.

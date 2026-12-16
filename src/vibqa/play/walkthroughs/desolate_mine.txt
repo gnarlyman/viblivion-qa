@@ -1,0 +1,17 @@
+Weynon House. Before leaving, ask Jauffre for Assistance. Stand clear of Jauffre's Chest near his desk and wait several seconds while he walks over and unlocks it. A Hard lock means wait and give him room. Compare the armor, take useful pieces and healing and magicka potions. Equip the armor and check your supplies. Go outside.
+
+Weynon Priory. Use the world map outside. Consult destinations for Cheydinhal and fast travel to a city gate. Enter the city if outside. Keep your current quests. The Fighters Guild contract is a way to prepare for Kvatch.
+
+Cheydinhal. Survey for the door to Cheydinhal Fighter's Guild. Look for living Burz gro-Khash inside. If returning after clearing Desolate Mine, report to him for payment. To leave town, survey exit and use the western Cheydinhal City Door to the wilderness. A place shown on the map may still require discovering it on foot.
+
+Cheydinhal Fighter's Guild. Talk to Burz gro-Khash about joining the Fighters Guild. Accept membership. Ask for a Contract and agree to deliver the shipment to Desolate Mine. Verify you received the contract and leave the hall. On returning after clearing the mine, ask Burz about Contract again to receive your gold. Leave dialogue after payment.
+
+Desolate Mine entrance. Outside Cheydinhal survey Desolate Mine. It is northwest of town. Use your survey and travel there on foot if it has not been discovered. When safe, gather Cairn Bolete mushrooms in the mine or Lady's Mantle outside to keep for healing potions. Look for the Wood Door and enter.
+
+Desolate Mine. Talk to Rienna about the shipment first. Give her the bow. Talk to Brag gro-Bharg and give him the hammer. Give Elidor the sword. Check the journal and the Mine Key. Stay close to your guildmates, go through the inner Wood Door and help them clear out the goblins. Concentrate on isolated hostiles. Avoid hitting allies. Stay alive and keep them alive.
+
+Locked Wood Door or missing Mine Key. Check which shipment items you still carry. Speaking to Brag before Rienna does not deliver anything. Return to the guildmate who still needs their item and choose Weapons Shipment. When the last delivery is accepted, check for the key and journal update before trying the door.
+
+Clearing Desolate Mine. Check branches for remaining live goblins. The journal explicitly says the mine is clear and to return for payment. Until then check for living goblins beyond the first rooms, including those not in combat yet. Keep your guildmates safe.
+
+Returning for payment. Once the journal confirms the mine is clear, check defeated enemies for useful supplies, leave by the entrance to the exterior, and fast travel back to Cheydinhal. Report the Contract to Burz gro-Khash in the Fighters Guild and collect payment.

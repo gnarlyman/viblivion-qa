@@ -1,0 +1,15 @@
+{
+  "id": "find_heir",
+  "requires_new_game_node": true,
+  "goal_text": "Find Martin in Kvatch, break the siege and get him to agree to come with you. End this leg when Martin agrees and you have left dialogue. Continue from your current location. If still at Weynon Priory, prepare for combat and use the world map outside to reach Kvatch. Use the guide for the Oblivion Gate and towers. Survive with ordinary supplies and upgrades you find along the way. No grinding or quest arrows.",
+  "walkthrough": "find_heir.txt",
+  "private": {
+    "watch": "q0001E725:10:20:30:40:45:50:60:100,q000224D8:10:20:30:40:50:70:80:90,q0001E726:10"
+  },
+  "success": {
+    "gates": [
+      {"id": "gate_closed", "quests": {"000224D8": [50]}},
+      {"id": "martin_agreed", "in_game": true, "quests": {"0001E725": [50], "000224D8": [50]}}
+    ]
+  }
+}

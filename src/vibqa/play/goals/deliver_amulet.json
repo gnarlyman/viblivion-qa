@@ -1,0 +1,24 @@
+{
+  "id": "deliver_amulet",
+  "requires_new_game_node": true,
+  "goal_text": "Deliver the Amulet of Kings to Jauffre at Weynon Priory near Chorrol. Continue the conversation until he tells you where to find the heir, then leave dialogue. You may use ordinary world map fast travel to known places. Do not use quest arrows or follow a quest marker.",
+  "walkthrough": "deliver_amulet.txt",
+  "private": {
+    "watch": "q0001E724:10:20:25:30:40:42:50:100,q0001E725:10,i000250A0"
+  },
+  "success": {
+    "gates": [
+      {
+        "id": "delivered",
+        "quests": {"0001E724": [50]},
+        "items": {"000250A0": {"max": 0, "delta_max": -1}}
+      },
+      {
+        "id": "find_the_heir",
+        "in_game": true,
+        "quests": {"0001E724": [50, 100], "0001E725": [10]},
+        "items": {"000250A0": {"max": 0, "delta_max": -1}}
+      }
+    ]
+  }
+}

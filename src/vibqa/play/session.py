@@ -14,6 +14,7 @@ import os
 import random
 import shutil
 import subprocess
+import sys
 import time
 import urllib.request
 from dataclasses import asdict, dataclass, field
@@ -22,29 +23,42 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
+from vibqa import probe_saves
 from vibqa.compare.ess_diff import parse_ess
 from vibqa.config import AppConfig
 from vibqa.play import (
+    advancement,
     apparel,
     belongings,
     breadcrumbs,
     care,
     checkpoints,
+    combat_magic,
+    commerce,
+    curiosity,
+    danger,
+    falls,
+    hazards,
     journal,
     magic,
     navgrid,
+    opportunities,
     passage,
+    quest_log,
     skills,
     store,
+    supply_lists,
     vision,
+    work_history,
     world,
+    world_map,
 )
 from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
 from vibqa.play.drivers import MODEL_DRIVERS, RECENT_TURNS, Decision, DecisionRequest, Driver
 from vibqa.play.esm_names import NameIndex, load_index
-from vibqa.play.judge import judge_for, load_goal
-from vibqa.play.progress import Progress
+from vibqa.play.judge import is_new_game_lineage, judge_for, judge_level, load_goal
+from vibqa.play.progress import Progress, greeting_gold, opened_book, plant_attempt
 from vibqa.play.symbols import SymbolCheckError, SymbolManifest, check_symbols
 from vibqa.play.viewer import bmp_to_png, render_timeline
 from vibqa.play.walkthrough import Walkthrough, load_plan
@@ -59,7 +73,7 @@ RULES_FILE = PROMPTS_DIR / "driver_v1.txt"
 
 def rules_file(senses: int = 1, *, goal: str = "") -> Path:
     """Driver system prompt: v1 (session 1), v2 (nearby and go_to, spec 14.4), v3 (Go Fish, spec 16)."""
-    if goal == "new_game":
+    if is_new_game_lineage(goal):
         return PROMPTS_DIR / "driver_clean.txt"
     return PROMPTS_DIR / {1: "driver_v1.txt", 2: "driver_v2.txt"}.get(int(senses), "driver_v3.txt")
 
@@ -85,6 +99,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
         "from_node",
         "lineage",
         "walkthrough",
+        "opportunity_references",
     )
 )
 STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at most 4 a second (live view)
@@ -130,6 +145,7 @@ class PlayOptions:
     recovery: dict[str, Any] | None = None
     walkthrough: str | None = None  # reviewed plan path, off, or the goal default
     breadcrumbs: dict[str, Any] | None = None  # immutable batch, copied into the manifest
+    sample_interactions: bool = False
 
 
 def driver_rules(options: PlayOptions) -> str:
@@ -146,6 +162,16 @@ def new_session_id() -> str:
 def sessions_root(cfg: AppConfig) -> Path:
     # `<artifacts_root>/play` is already a manual-play install, so sessions live under ai_sessions/.
     return cfg.artifacts_root / "ai_sessions"
+
+
+def _guide_lock(view: dict[str, Any]) -> str | None:
+    """Include pickable locks in guide lookup without marking them as impassable doors."""
+    if blocked := view.get("locked_door"):
+        return blocked
+    target = view.get("target") or {}
+    if target.get("type") in ("CONT", "DOOR") and target.get("lock_prompt"):
+        return target.get("ref")
+    return None
 
 
 def _now() -> str:
@@ -328,25 +354,50 @@ class PlaySession:
         self.goal = load_goal(options.goal)
         self.heard: list[str] = []
         self.peak_hp = 0.0
+        self.saved_stats: dict[str, Any] = {}
+        self.saved_wear: dict[str, float] = {}
+        self.quest_catalog: dict[int, quest_log.Quest] = {}
+        self.saved_journal: quest_log.SavedJournal | None = None
+        self.quest_updates = quest_log.Updates()
+        self.training_focus: tuple[str, ...] = ()
+        self.pending_trade: dict[str, Any] = {}
+        self.inspecting_property = False
+        self._progress_event: str | None = None
+        self._skill_notices: dict[str, int] = {}
+        self._sampled_targets: set[str] = set()
+        self._bed_arrivals: set[tuple[int, str]] = set()
+        self.initial_level: int | None = None
+        self.prior_stats: dict[str, Any] = {}
         self._scene_lines: list[str] = []
+        self.last_read_quest: dict[str, str] | None = None
+        self.completed_quests: list[str] = []
+        self._saved_completions = 0
         self.progress = Progress()
         self.note = ""
         self._ck_event: str | None = None
+        self._level_menu_pending = False
         self._last_save_turn = 0
         self._dialogue_pos: list[float] | None = None
+        self.pursuit = danger.Pursuit()
         self.world: world.World | None = None
         self.magic = None
+        self.supply_lists = None
+        self.commerce = None
+        self.training = None
         self.apparel: apparel.Catalog | None = None
         self.survey: list[dict[str, Any]] = []
         self.survey_query: str | None = None
         self.survey_cell: str | None = None
+        self.crossing: dict | None = None
         self.trail = breadcrumbs.Trail(options.breadcrumbs) if options.breadcrumbs else None
         self.breadcrumb: dict[str, Any] | None = None
         self.guidance: dict[str, Any] | None = None
         self._shown_lock: str | None = None
         self._arrival = False
         self.blocked_gates = {}
+        self.paused_route: dict | None = None
         self.failed_walk = None
+        self.blocked_approaches = []
         self.area_history: list[str] = []
         self.departure_note = ""
         self.guide: Walkthrough | None = None
@@ -360,7 +411,10 @@ class PlaySession:
         self.names: dict[str, str] = {
             str(k).upper(): str(v) for k, v in (self.goal.get("names") or {}).items()
         }
-        self.new_game = options.goal == "new_game"
+        # New Game capabilities and input restrictions follow the save lineage across quests.
+        self.new_game = is_new_game_lineage(options.goal)
+        if self.goal.get("requires_new_game_node") and not options.from_node:
+            raise ValueError(f"{options.goal} requires --from-node from a verified New Game session")
         self.navigation = passage.Navigation() if self.new_game else None
         self.fresh = self.new_game and not options.from_node
         self._entered_world = not self.fresh
@@ -407,11 +461,22 @@ class PlaySession:
             try:
                 self.node = checkpoints.load(sessions_root(cfg), options.from_node, verify=True)
                 if self.new_game:
-                    self.clean_origin = checkpoints.clean_progress(sessions_root(cfg), self.node)
-                    if self.trail:
+                    self.clean_origin = checkpoints.clean_progress(
+                        sessions_root(cfg), self.node, visits=self.progress
+                    )
+                    self.completed_quests = list(self.clean_origin.get("completed_quests", []))
+                    self._saved_completions = len(self.completed_quests)
+                    self.saved_stats = advancement.snapshot(Path(self.node["save"]))
+                    self.saved_wear = probe_saves.worn_health(Path(self.node["save"]))
+                    self.initial_level = self.saved_stats.get("level")
+                    same_goal = self.node.get("goal") == self.opt.goal
+                    if self.trail and same_goal:
                         self.trail.restore(self.node.get("breadcrumb_context"))
-                    self.note = self.node.get("driver_note", "")
-                    self.departure_note = self.node.get("departure_note", "")
+                    if same_goal:
+                        self.note = self.node.get("driver_note", "")
+                        if self.initial_level and self.node.get("focus_level") == self.initial_level:
+                            self.training_focus = advancement.focus_names(self.node.get("training_focus"))
+                        self.departure_note = self.node.get("departure_note", "")
                     self.area_history = list(self.node.get("recent_cells", []))[-5:]
                     if not self.area_history:
                         # Older saves have no travel history. Read preceding verified checkpoint cells.
@@ -422,9 +487,11 @@ class PlaySession:
                             vision.enter(ancestors, ancestor["cell_id"])
                         self.area_history = list(reversed(ancestors))
                     vision.enter(self.area_history, self.node.get("cell_id"))
-                    self._scene_lines = list(self.node.get("scene_lines", []))[-4:]
+                    if same_goal:
+                        self._scene_lines = list(self.node.get("scene_lines", []))[-4:]
+                        self.last_read_quest = self.node.get("last_read_quest")
                     self.peak_hp = self.node.get("observed_hp_peak", 0.0)
-                    if self.guide:
+                    if self.guide and same_goal:
                         self.guide.restore(
                             self.clean_origin["matched"],
                             self.clean_origin["plan"],
@@ -488,11 +555,16 @@ class PlaySession:
             "cost_usd": round(self.cost, 6) if self.cost is not None else None,
             "model_calls": self.model_calls,
             "latest_frame": self._latest_frame(),
+            "checkpoint_id": self._ck_parent or None,
             "pid": os.getpid(),
             "pid_started": PID_STARTED,
             "game_pid": getattr(self.proc, "pid", None),
             "updated_at": _now(),
         }
+        if self.cur.get("cell_id") and hasattr(self.world, "location_label"):
+            st["location"] = self.world.location_label(self.cur["cell_id"], self.cur.get("pos"))
+        if self.new_game:
+            st["plan"] = self.progress.agenda.status(self)
         if self._ctl_cmd:
             st["control"] = self._ctl_cmd
         if self.verdict:
@@ -581,34 +653,111 @@ class PlaySession:
                 return self.names[key]
         return self.names_index.name_of(ref, base) if self.names_index is not None else None
 
-    def _model_obs(self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None) -> dict[str, Any]:
+    def _model_obs(
+        self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None,
+        *, decision_turn: dict | None = None,
+    ) -> dict[str, Any]:
         visible = self._senses(obs, turn, last, self.heard)
         if self.survey_query and visible["mode"] == "game":
-            if obs.get("cell_id") != self.survey_cell:
-                self.survey_query = None
-                self.survey = []
-            else:
-                self.survey = vision.survey(self, self.survey_query)
-                visible["survey_query"] = self.survey_query
-                visible["survey"] = vision.compact(self.survey)
+            vision.refresh_survey(self, visible)
         if self.new_game:
+            self.last_read_quest = V3.last_read_quest(
+                self.last_read_quest, obs, visible.get("menu") or {}, self.heard
+            )
+            if self.last_read_quest and visible["mode"] == "game":
+                visible["last_read_quest"] = self.last_read_quest
+            if self.completed_quests and visible["mode"] == "game":
+                visible["recently_completed"] = self.completed_quests[-3:]
+            if (visible.get("menu") or {}).get("kind") == "sleep_wait":
+                if preview := opportunities.wait_preview(visible["menu"], self.note, self.completed_quests):
+                    visible["wait_preview"] = preview
+            if (visible.get("menu") or {}).get("barter"):
+                if shelf := opportunities.empty_shelf(self.progress, visible["menu"]):
+                    visible["empty_category"] = shelf
+            elif (visible.get("menu") or {}).get("kind") == "dialogue":
+                if seen := self.progress.checked_shelf(visible.get("cell"), visible["menu"]):
+                    visible["merchant_visit"] = seen
+            if (
+                visible["mode"] == "game"
+                and (recent := self.progress.recent_briefing(resume=bool(self.node) and turn < 12))
+                and not any(V3.quest_notice(s) for s in self.heard)
+                and (self.last_read_quest or {}).get("name") != recent["quest"]
+            ):
+                visible["recent_quest_dialogue"] = recent
+            if self._progress_event and visible["mode"] == "menu":
+                visible["pending_checkpoint"] = {
+                    "event": self._progress_event,
+                    "check": "Skill queries still use the previous save. Finish here and return to safe "
+                             "gameplay to verify any gains.",
+                }
+                if self.training_focus:
+                    visible["pending_checkpoint"]["focus"] = list(self.training_focus)
+            if self.saved_stats and visible["mode"] == "game":
+                visible["last_checkpoint"] = advancement.summary(self.saved_stats, self.prior_stats)
+                if (self.goal.get("success") or {}).get("reach_level"):
+                    if shortage := belongings.healing_shortage(obs.get("possessions") or {}, self.magic):
+                        visible["healing_shortage"] = shortage
+                    visible["last_checkpoint"].update(
+                        advancement.training_progress(
+                            self.saved_stats, self.prior_stats, self.training_focus, self.training
+                        )
+                    )
+                if self.training and (profile := self.training.profile(self.saved_stats)):
+                    visible["last_checkpoint"]["class"] = profile["class"]
+            if visible["mode"] == "game" and self.pursuit.pending(obs):
+                visible["pursuit"] = "A nearby hostile may follow through the door. Check for pursuit."
+            if visible["mode"] == "game" and (lost := self.progress.encounter.missing(obs)):
+                visible["recent_encounter"] = lost
             self.progress.annotate_searches(visible)
+            if decision_turn is not None:
+                previous_menu = (decision_turn.get("model_obs") or {}).get("menu") or {}
+                action = decision_turn["action"]
+                result = (last or {}).get("result") or {}
+                response = (decision_turn["result"].get("dialogue") or {}).get("lines") or []
+                self.progress.remember_answer(
+                    previous_menu, visible.get("menu") or {}, action, result, response
+                )
+                self.pending_trade = belongings.pending_trade(previous_menu, action, result, obs)
+            self.progress.annotate_answers(visible.get("menu"))
+            advancement.annotate_level_menu(visible.get("menu"), self.saved_stats)
+            self.inspecting_property = belongings.inspect_property(
+                visible, self.inspecting_property, decision_turn
+            )
             belongings.annotate_unarmed(visible, obs.get("possessions") or {}, self.name_of)
+            belongings.show_trade(visible.get("menu"), self.pending_trade, obs)
+            commerce.annotate_sale(visible.get("menu"), obs.get("possessions") or {}, self.name_of)
             care.annotate(visible.get("menu"), self.magic)
+            if self.training:
+                self.training.annotate(visible.get("menu"), self.saved_stats)
+                if visible["mode"] == "game" and self.saved_stats:
+                    self.training.annotate_reading(visible, obs, self.saved_stats, self.progress.opened_books)
             if self.apparel:
                 self.apparel.annotate(visible, obs.get("possessions") or {})
         if self.new_game and "hp" in visible:
             if visible["mode"] == "game":
+                if shield := combat_magic.protection(self, obs):
+                    plan = visible.get("last_checkpoint") or {}
+                    shield.update(combat_magic.protection_context(self, shield, plan))
+                    visible["protection"] = shield
+                picked = hazards.picked(self, obs)
+                risks = hazards.nearby(self, obs, limit=1200)
+                if picked or risks:
+                    others = [h for h in risks if not picked or h["ref"] != picked["ref"]]
+                    visible["possible_hazards"] = ([picked] if picked else []) + [
+                        hazards.compact(h, obs) for h in others[:2 if picked else 3]
+                    ]
+                if aids := hazards.nearby(self, obs, limit=1200, restorative=True):
+                    visible["nearby_restoratives"] = [hazards.compact(h, obs) for h in aids[:2]]
                 if block := skills.locked_target(obs):
                     visible["locked_door"] = block
-                    if key := skills.lock_key(self, obs, block):
+                    if key := skills.lock_hint(self, obs, block):
                         visible["mapped_lock_key"] = key
                     skills.remember_gate(self, obs)
                 elif (target := visible.get("target")) and target["type"] == "DOOR":
                     self.blocked_gates.pop(target["ref"], None)
                 if self.navigation and (route := self.navigation.view(obs, self.seq)):
                     visible["navigation"] = route
-                previous = [s for s in self._scene_lines if s not in self.heard]
+                previous = [s for s in self._scene_lines if s not in self.heard and not V3.quest_notice(s)]
                 if previous:
                     visible["recent_speech_and_notices"] = previous
                 if last and (last.get("result") or {}).get("outcome") == "repeated_line":
@@ -625,35 +774,100 @@ class PlaySession:
                 if visible.get("hp") is not None and visible["hp"] < target - 0.5:
                     visible["injury"] = {
                         "missing_hp": round(target - visible["hp"], 1),
-                        "in_danger": bool(skills._hostiles(obs, skills.HOSTILE_NEAR)),
-                        "priority": "get safe"
-                        if skills._hostiles(obs, skills.HOSTILE_NEAR)
-                        else "heal before advancing",
+                        **danger.assess(obs, self.turns),
                     }
+                    belongings.advise_injury(visible, resources, self.magic, target)
+                    if (
+                        visible["injury"].get("in_danger") and visible.get("mode") == "game"
+                        and care.retreat_spells(obs, self.magic)
+                    ):
+                        visible["injury"]["moving_heal"] = (
+                            "retreat with hostile ref and heal=true can attempt one self-heal while "
+                            "backing away. Allow time for the cast before HP becomes critical."
+                        )
+        self_directed = self.new_game and self.goal.get("self_directed") is True
         if self.new_game:
+            if self_directed and visible.get("menu"):
+                if choice := opportunities.repair_choice(self, obs, visible["menu"]):
+                    visible["repair_choice"] = choice
+            inventory_open = (visible.get("menu") or {}).get("kind") == "inventory"
+            if (
+                (visible["mode"] == "game" or inventory_open) and self.saved_wear and not self._progress_event
+                and not visible.get("injury") and not visible.get("pursuit")
+                and not any(h.get("hostile") and not h.get("dead") for h in visible.get("nearby", ()))
+                and (wear := belongings.maintenance(
+                    self.saved_wear, self.training, obs.get("possessions") or {}
+                ))
+                and wear["worn_at_save"][0]["condition_pct"] < 50
+            ):
+                if inventory_open and wear["repair_hammers"]:
+                    labels = {o.get("label") for o in visible["menu"].get("options", ())}
+                    if "Repair Hammer" in labels:
+                        wear["check"] = "Repair Hammer opens the live list of eligible items and conditions."
+                    elif "Miscellaneous tab" in labels:
+                        wear["check"] = "Miscellaneous tab includes Repair Hammers."
+                    elif "Scroll down" in labels:
+                        wear["check"] = "Scroll down past Books and Keys to look for Repair Hammer in Misc."
+                visible["maintenance"] = wear
             if self.progress.alert:
                 visible["stalled"] = self.progress.alert
+            if lead := opportunities.local_lead(self, obs, visible):
+                visible["local_training"] = lead
+            elif turn == 0 and opportunities._planning(visible):
+                if offers := opportunities.lesson_budget(self):
+                    visible["lesson_budget"] = {**offers, "lessons": offers["lessons"][:1]}
+            if not self_directed and (self.goal.get("success") or {}).get("reach_level") and (
+                alternative := opportunities.other_work(self, visible)
+            ):
+                visible["other_journal_work"] = alternative
+            if (
+                (self.goal.get("success") or {}).get("reach_level") and opportunities._planning(visible)
+                and (review := self.progress.development.view(self.saved_stats))
+            ):
+                visible["development_review"] = review if self_directed else {
+                    **review, **opportunities.field_option(self)
+                }
+            if (
+                self_directed and (turn == 0 or "development_review" in visible)
+                and opportunities._planning(visible) and not visible.get("pending_checkpoint")
+                and (examples := opportunities.prior_practice(self, visible["last_checkpoint"]))
+            ):
+                visible["prior_practice"] = examples
+            if (
+                not self_directed and (turn == 0 or "development_review" in visible)
+                and (self.goal.get("success") or {}).get("reach_level")
+                and opportunities._planning(visible) and not visible.get("other_journal_work")
+                and not visible.get("pending_checkpoint")
+                and (ongoing := opportunities.ongoing_work(self))
+            ):
+                visible["ongoing_work"] = ongoing
+            if gap := opportunities.funding(self, visible):
+                visible["healing_shortage"].update(gap)
             if self.opt.recovery and (turn < 3 or self.progress.alert):
                 visible["previous_attempt"] = self.opt.recovery
         place = self.world.place(obs.get("cell_id")) if self.world and self._entered_world else ""
-        if place:
-            visible["place"] = place
+        if self.world and self._entered_world:
+            if place:
+                visible["place"] = place
             vision.orient(self, visible)
             if self.departure_note and visible.get("revisit"):
                 visible["note_before_return"] = self.departure_note
         if self.guide:
             passage = ((last or {}).get("result") or {}).get("passage")
             if passage:
-                # The guide is shown once, in the same field as automatically supplied advice.
+                # Return the passage once in the observation, even when it came from last.result.
                 visible["last"] = {
                     **last,
                     "result": {k: v for k, v in last["result"].items() if k != "passage"},
                 }
+            elif self_directed and self.guide.reference:
+                # A place name or overheard line is not a request to pursue a particular quest.
+                passage = None
             elif self.guide.reference and (match := self.guide.match_speech(self.heard, place)):
                 passage = match
             elif (
-                visible.get("locked_door")
-                and visible["locked_door"] != self._shown_lock
+                (locked := _guide_lock(visible))
+                and locked != self._shown_lock
                 and (match := self.guide.match_lock(place, (visible.get("target") or {}).get("name")))
             ):
                 passage = match
@@ -665,12 +879,56 @@ class PlaySession:
             ):
                 if turn == 0 and self.fresh:
                     passage = self.guide.read(page=1, reason="start")
-                elif place and visible["mode"] == "game":
+                elif turn == 0 and (reply := visible.get("recent_quest_dialogue")):
+                    passage = self.guide.from_dialogue(reply, reason="quest_dialogue")
+                if not passage and place and visible["mode"] == "game":
                     passage = self.guide.read(
                         place, reason="arrival" if self._arrival or not turn else "stuck"
                     )
+            if self.guide.reference and not self_directed:
+                result = (last or {}).get("result") or {}
+                reminder = self.guide.recent_request(
+                    turn, visible.get("cell"), passage,
+                    invalidate=bool(
+                        (result.get("topic") == "guide" and not passage)
+                        or any(V3.quest_notice(s) for s in self.heard)
+                        or V3.quest_popup(obs)
+                        or any(o.get("hostile") and not o.get("dead") for o in visible.get("nearby", []))
+                    ),
+                )
+                passage = passage or reminder
             if passage or self.guide.current():
                 visible["walkthrough"] = passage or self.guide.current()
+                if passage and self.saved_journal:
+                    title = passage.get("instruction", "").partition(".")[0].strip()
+                    if title and sum(
+                        q.title.casefold() == title.casefold() for q in self.quest_catalog.values()
+                    ) == 1:
+                        evidence = quest_log.query(
+                            self.quest_catalog, self.saved_journal, title, updates=self.quest_updates,
+                        )
+                        if evidence["outcome"] == "pending_checkpoint":
+                            visible["guide_check"] = {"quest": title, "warning": evidence["warning"]}
+                        elif evidence["outcome"] == "not_in_saved_log":
+                            visible["guide_check"] = {
+                                "quest": title, "source": evidence["source"],
+                                "warning": "No entry at the last save. Verify the assignment before "
+                                           "pursuing later steps.",
+                                **opportunities.assignment_start(title, self.completed_quests),
+                            }
+                        elif evidence["outcome"] == "read":
+                            entry = evidence["quests"][0]
+                            visible["guide_check"] = {
+                                "source": evidence["source"], **entry,
+                                **quest_log.earlier_entries(self.quest_catalog, self.saved_journal, entry),
+                            }
+        if self.new_game and (self.goal.get("success") or {}).get("reach_level"):
+            if check := opportunities.route_check(self, visible, arrival=self._arrival):
+                visible["guide_check"] = check
+        if self_directed and (priorities := self.progress.agenda.summary(self, visible, turn)):
+            visible["your_plan"] = priorities
+        elif not self_directed and (milestone := opportunities.milestone(visible)):
+            visible["next_milestone"] = milestone
         return visible
 
     def _senses(
@@ -757,7 +1015,20 @@ class PlaySession:
                     self.nav = navgrid.load(esm, sessions_root(self.cfg) / "_cache")
                     if self.new_game:
                         self.world = world.load(esm, sessions_root(self.cfg) / "_cache")
+                        if risk := falls.apply_retry(self, sessions_root(self.cfg)):
+                            self.manifest["prior_fall"] = risk
                         self.magic = magic.catalog(esm)
+                        if self.goal.get("self_directed"):
+                            self.supply_lists = supply_lists.SupplyLists.load(esm, self.magic)
+                        if self.node:
+                            self.magic = self.magic.with_saved_potions(Path(self.node["save"]))
+                        self.training = advancement.training(esm)
+                        self.commerce = commerce.catalog(esm)
+                        self.quest_catalog = quest_log.catalog(esm)
+                        if self.node and self.quest_catalog:
+                            self.saved_journal = quest_log.snapshot(
+                                Path(self.node["save"]), expected_sha256=self.node.get("save_sha256")
+                            )
                         self.apparel = apparel.load(esm)
             self.manifest["names_index"] = self.names_index.source if self.names_index else None
 
@@ -819,13 +1090,25 @@ class PlaySession:
             for q, v in added.items():
                 self._ck_due[q] = sorted({*self._ck_due.get(q, []), *v})
             self._ck_sig = sig
+        if self.new_game and self._progress_event and self._ck_event in (None, "dialogue_ended"):
+            self._ck_event = self._progress_event
+        if self.new_game and self.quest_updates.pending and not self._ck_event:
+            self._ck_event = "journal_update"
+        if self.new_game and len(self.completed_quests) > self._saved_completions:
+            # A confirmed quest hand-in merits the same quiet checkpoint as a goal.
+            self._ck_event = "quest_completed"
         if not self._ck_due and not self._ck_event:
             return None
         why = checkpoints.why_not_quiet(self.cur)
+        if not why and self.new_game and self.pursuit.pending(self.cur):
+            why = "possible pursuit"
         if not why and self._ck_event == "dialogue_ended" and self._dialogue_pos:
             # A valid save in a running scene can still strand the actors after reload.
             # Let the player leave the conversation before taking this optional checkpoint.
-            if not self.cur.get("pos") or math.dist(self.cur["pos"], self._dialogue_pos) < 500:
+            if (
+                not self.cur.get("pos")
+                or math.dist(self.cur["pos"], self._dialogue_pos) < checkpoints.DIALOGUE_CLEARANCE
+            ):
                 why = "still at conversation"
         if why is not None:
             self._ck_wait = why
@@ -839,7 +1122,10 @@ class PlaySession:
                 "recent_cells": self.area_history.copy(),
                 "departure_note": self.departure_note,
                 "scene_lines": list(self._scene_lines),
+                "last_read_quest": self.last_read_quest,
             }
+            if self.training_focus and self.saved_stats.get("level"):
+                extra.update(training_focus=list(self.training_focus), focus_level=self.saved_stats["level"])
             if self.trail and (context := self.trail.checkpoint(self.cur)):
                 extra["breadcrumb_context"] = context
             if self._ck_event:
@@ -854,7 +1140,30 @@ class PlaySession:
         )
         self.nodes.append(node)
         if "node_id" in node:
+            self._progress_event = None
             self._ck_parent = node["node_id"]
+            if self.new_game:
+                earned = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
+                self.saved_wear = probe_saves.worn_health(earned)
+                self.progress.practice.checkpoint(earned)
+                if self.quest_catalog:
+                    self.saved_journal = quest_log.snapshot(earned, expected_sha256=node.get("save_sha256"))
+                self.quest_updates.saved()
+            # A player-created potion gets its effect profile from the save
+            # that defines it. Do not rely on a name or require a new session.
+            if self.new_game and self.magic and any(
+                P.FORM_TYPES.get(item.get("ft")) == "ALCH"
+                and (fid := P.fmt_id(P.parse_hex_id(item.get("id"))))
+                and fid.startswith("FF") and not self.magic.describe(fid)
+                for item in (self.cur.get("possessions") or {}).get("items", [])
+            ):
+                save = checkpoints.nodes_root(sessions_root(self.cfg)) / self._ck_parent / "save.ess"
+                self.magic = self.magic.with_saved_potions(save)
+            self._saved_completions = len(self.completed_quests)
+            self.prior_stats = self.saved_stats or self.prior_stats
+            self.saved_stats = node.get("advancement", {})
+            if self.saved_stats.get("level") != self.prior_stats.get("level"):
+                self.training_focus = ()
         return node
 
     def _env(self) -> dict[str, str]:
@@ -1020,82 +1329,194 @@ class PlaySession:
     ) -> dict[str, Any]:
         """Compile one physical action (or run a prepared turn file), hand it to the shim, wait for the
         next hold, record the turn. `defer`: the caller completes the record and appends it."""
+        def deliver(
+            tf: P.TurnFile,
+            action: dict[str, Any],
+            *,
+            actor: str,
+            phase: str,
+            decision: dict[str, Any] | None = None,
+            model_obs: dict[str, Any] | None = None,
+            defer: bool = False,
+        ) -> dict[str, Any]:
+            before = self.cur
+            text = tf.text()
+            delays = self.opt.hold_delays_s
+            if delays:  # one value: every hold; a list: one per act file in order
+                delay = float(
+                    delays[0]
+                    if len(delays) == 1
+                    else (delays[self._hold_i] if self._hold_i < len(delays) else 0)
+                )
+                self._hold_i += 1
+                if delay > 0:
+                    time.sleep(delay)
+            act = self.mailbox / f"act_{self.seq:06d}.txt"
+            tmp = self.mailbox / f"act_{self.seq:06d}.tmp"
+            tmp.write_text(text, encoding="ascii")
+            store.replace_retry(tmp, act)  # the one rename left: the shim needs the act file to appear whole
+            t0 = time.monotonic()
+            after = self._wait_obs(self.seq + 1, self.opt.obs_timeout_s)
+            run_s = time.monotonic() - t0
+            self.seq += 1
+            self._derive_body(after)
+            self.cur = after
+            if self.model_world0 is not None:
+                if self.new_game:
+                    if self._entered_world and isinstance(after.get("hp"), (float, int)):
+                        self.peak_hp = max(self.peak_hp, after["hp"])
+                    if after.get("cell_id") and before.get("cell_id") and self._entered_world:
+                        if skills._entered_other_space(
+                            after, before["cell_id"], P.is_interior(before)
+                        ) or world_map.changed_area(before, after, self.world):
+                            self.pursuit.crossed(before, after, checkpoints.QUIET_HOSTILE_RANGE)
+                            self.departure_note = self.note
+                            vision.enter(self.area_history, before["cell_id"])
+                            vision.enter(self.area_history, after["cell_id"])
+                            self.crossing = None
+                            self._arrival = True
+                            self.navigation = passage.Navigation()
+                            self.blocked_gates.clear()
+                            self.failed_walk = None
+                            self.blocked_approaches.clear()
+                            self._ck_event = "area_changed"
+                            self._scene_lines.clear()
+                        elif (
+                            V3.MENU_NAMES.get(before.get("top_menu")) == "dialogue" and after.get("mode") == 1
+                        ):
+                            self._ck_event = "dialogue_ended"
+                            self._dialogue_pos = after.get("pos")
+                        self._level_menu_pending, level_menu_closed = advancement.level_menu_edge(
+                            before, after, self._level_menu_pending,
+                        )
+                        if level_menu_closed:
+                            self.prior_stats, self.saved_stats = self.saved_stats or self.prior_stats, {}
+                            self._ck_event = "level_menu_closed"
+                    if phase != "checkpoint":
+                        checkpoints.remember_completions(self.completed_quests, after)
+                        if (
+                            self.quest_catalog and self._entered_world
+                            and self.goal.get("requires_new_game_node")
+                        ):
+                            self.quest_updates.observe(after)
+                        if (
+                            (self.goal.get("success") or {}).get("reach_level")
+                            and advancement.skill_notice(after, self._skill_notices)
+                            and not self._progress_event
+                        ):
+                            self._progress_event = "skill_notice"
+                    for line in after.get("hud_since") or []:
+                        if isinstance(line, str) and line.strip() and line.strip() not in self.heard:
+                            self.heard.append(line.strip())
+                            if phase != "checkpoint":
+                                self._scene_lines = [
+                                    s for s in self._scene_lines if s != line.strip()
+                                ][-3:] + [line.strip()[:240]]
+                if self.guide and not self.guide.reference:
+                    # Only this physical sample may advance the guide. Never re-use earlier
+                    # speech, a model summary or a second copy of the skill's last frame.
+                    milestone = self.guide.observe(
+                        after, self._senses(after, self.seq, None, []), seq=self.seq
+                    )
+                    if milestone and self.new_game:
+                        self._ck_event = f"walkthrough:{milestone}"
+            frame = self._frame_png(self.seq)
+            rec = {
+                "turn": self.turn_index,
+                "attempt": self.attempt,
+                "seq": self.seq - 1,
+                "actor": actor,
+                "phase": phase,
+                "action": action,
+                "decision": decision,
+                "model_obs": model_obs,
+                "compiled": text,
+                "before": before,
+                "after": after,
+                "result": {
+                    "stop_reason": after.get("stop_reason"),
+                    "frames_run": after.get("frames_run"),
+                    "settle_frames": after.get("settle_frames"),
+                    "delivered": after.get("delivered"),
+                    "change": _change(before, after),
+                },
+                "frame": frame,
+                "wall": {"run_s": round(run_s, 3)},
+            }
+            self.turn_index += 1
+            self.turns.append(rec)
+            if not defer:
+                self._append_turn(rec)
+            return rec
+
         before = self.cur
         tf = turnfile if turnfile is not None else P.compile_action(action, self.seq)
-        if self.new_game and turnfile is None and action["type"] == "move":
-            tf = skills.level_move(before, tf)
-        text = tf.text()
-        delays = self.opt.hold_delays_s
-        if delays:  # one value: every hold; a list: one per act file in order
-            delay = float(
-                delays[0] if len(delays) == 1 else (delays[self._hold_i] if self._hold_i < len(delays) else 0)
+        manual_move = self.new_game and turnfile is None and action["type"] == "move"
+        # Interruptible movement keeps each key hold short while the character is exposed.
+        check_frames = P.SHIM_FPS // 4
+        bounded = False
+        if manual_move and actor == "model" and phase == "play" and before.get("mode") == 1:
+            if tf.frames > check_frames:
+                if skills.swimming(before):
+                    bounded = True
+                else:
+                    injury = danger.assess(before, self.turns)
+                    bounded = injury["in_danger"] and injury["recent_damage_hp"] > 0
+        if not bounded:
+            if manual_move:
+                tf = skills.level_move(before, tf)
+            return deliver(
+                tf, action, actor=actor, phase=phase, decision=decision, model_obs=model_obs, defer=defer
             )
-            self._hold_i += 1
-            if delay > 0:
-                time.sleep(delay)
-        act = self.mailbox / f"act_{self.seq:06d}.txt"
-        tmp = self.mailbox / f"act_{self.seq:06d}.tmp"
-        tmp.write_text(text, encoding="ascii")
-        store.replace_retry(tmp, act)  # the one rename left: the shim needs the act file to appear whole
-        t0 = time.monotonic()
-        after = self._wait_obs(self.seq + 1, self.opt.obs_timeout_s)
-        run_s = time.monotonic() - t0
-        self.seq += 1
-        self._derive_body(after)
-        self.cur = after
-        if self.model_world0 is not None:
-            if self.new_game:
-                if self._entered_world and isinstance(after.get("hp"), (float, int)):
-                    self.peak_hp = max(self.peak_hp, after["hp"])
-                if after.get("cell_id") and before.get("cell_id") and self._entered_world:
-                    if skills._entered_other_space(after, before["cell_id"], P.is_interior(before)):
-                        self.departure_note = self.note
-                        vision.enter(self.area_history, before["cell_id"])
-                        vision.enter(self.area_history, after["cell_id"])
-                        self._arrival = True
-                        self.navigation = passage.Navigation()
-                        self.blocked_gates.clear()
-                        self.failed_walk = None
-                        self._ck_event = "area_changed"
-                        self._scene_lines.clear()
-                    elif V3.MENU_NAMES.get(before.get("top_menu")) == "dialogue" and after.get("mode") == 1:
-                        self._ck_event = "dialogue_ended"
-                        self._dialogue_pos = after.get("pos")
-                for line in after.get("hud_since") or []:
-                    if isinstance(line, str) and line.strip() and line.strip() not in self.heard:
-                        self.heard.append(line.strip())
-                        if phase != "checkpoint":
-                            self._scene_lines = [s for s in self._scene_lines if s != line.strip()][-3:] + [
-                                line.strip()[:240]
-                            ]
-            if self.guide and not self.guide.reference:
-                # Only this physical sample may advance the guide. Never re-use earlier
-                # speech, a model summary or a second copy of the skill's last frame.
-                milestone = self.guide.observe(after, self._senses(after, self.seq, None, []), seq=self.seq)
-                if milestone and self.new_game:
-                    self._ck_event = f"walkthrough:{milestone}"
-        frame = self._frame_png(self.seq)
+
+        first = self.turn_index
+        frames_run = 0
+        hold_remaining = tf.frames - 1  # each pulse releases the key on its last frame
+        while hold_remaining:
+            self._honour_control()
+            self._check_wall()
+            previous = self.cur
+            held = min(check_frames - 1, hold_remaining)
+            pulse = P.compile_move(action, self.seq, frames=held + 1)
+            if self.turn_index == first:
+                pulse = skills.level_move(previous, pulse)
+            part = deliver(pulse, {"type": "skill_step", "kind": "move"}, actor="skill", phase="move")
+            frames_run += int(part["result"]["frames_run"] or 0)
+            reason = part["result"]["stop_reason"] or "invalid_sample"
+            if reason != "completed":
+                break
+            if hazard := danger.travel_hazard(previous, self.cur):
+                reason = hazard
+                break
+            if danger.travel_hazard(before, self.cur) == "hp_drop":
+                reason = "hp_drop"
+                break
+            if self.cur.get("mode") != 1:
+                reason = "menu_opened"
+                break
+            hold_remaining -= held
+        after = self.cur
+        movement = {"outcome": reason, "requested_frames": tf.frames, "frames_run": frames_run}
         rec = {
             "turn": self.turn_index,
             "attempt": self.attempt,
-            "seq": self.seq - 1,
+            "seq": None,
             "actor": actor,
             "phase": phase,
             "action": action,
             "decision": decision,
             "model_obs": model_obs,
-            "compiled": text,
+            "compiled": None,
             "before": before,
             "after": after,
             "result": {
-                "stop_reason": after.get("stop_reason"),
-                "frames_run": after.get("frames_run"),
-                "settle_frames": after.get("settle_frames"),
-                "delivered": after.get("delivered"),
+                "stop_reason": reason,
+                "frames_run": frames_run,
+                "movement": movement,
+                "skill_turns": [first, self.turn_index - 1],
                 "change": _change(before, after),
             },
-            "frame": frame,
-            "wall": {"run_s": round(run_s, 3)},
+            "frame": part["frame"],
         }
         self.turn_index += 1
         self.turns.append(rec)
@@ -1353,7 +1774,7 @@ class PlaySession:
                 if err is None:
                     try:
                         reply = P.validate_reply(
-                            parsed,
+                            V3.resolve_survey_door(parsed, mobs, getattr(self, "manifest", {})),
                             senses=self.opt.senses,
                             nearby_refs=nearby_refs,
                             allow_raw=self.driver.name == "external" and not self.new_game,
@@ -1417,7 +1838,13 @@ class PlaySession:
         fn = judge_for(self.opt.goal, self.goal)
         if fn is None:
             return {"verdict": "unverified", "reasons": [f"no judge for {self.opt.goal}"]}
-        verdict = fn(self.turns, self.goal, forced_stop=self.forced_stop)
+        if fn is judge_level:
+            verdict = judge_level(
+                self.turns, self.goal, forced_stop=self.forced_stop,
+                initial_level=self.initial_level, nodes=self.nodes,
+            )
+        else:
+            verdict = fn(self.turns, self.goal, forced_stop=self.forced_stop)
         if self.new_game:
             assisted = bool((self.clean_origin or {}).get("assisted")) or self.driver.name in (
                 "mock",
@@ -1444,6 +1871,52 @@ class PlaySession:
             return "exited"
         return None
 
+    @staticmethod
+    def _menu_transition(mode: int | None, action: str, after: dict) -> bool:
+        # During the fade into a menu the engine may still report gameplay.
+        return mode == 2 or bool(
+            action == "activate" and after.get("stop_reason") == "menu_opened"
+            and after.get("mode") == 1 and after.get("fade_lock")
+        )
+
+    def _settle_menu_exit(self) -> None:
+        """Wait for a pending menu or return of control. Never choose a follow-up for the driver."""
+        for _ in range(10):
+            if self.cur.get("mode") != 1 or not self.cur.get("fade_lock") or (self.cur.get("hp") or 0) <= 0:
+                return
+            self._honour_control()
+            self._check_wall()
+            self.execute({"type": "wait", "ms": 100.0}, actor="harness", phase="settle")
+
+    def _sample_arrival(self, rec: dict) -> str | None:
+        """Keep a pre-interaction save when the final look stops during a transient fade."""
+        start = self.cur
+        if not start.get("fade_lock"):
+            return checkpoints.interaction_target(rec, start, self._sampled_targets)
+        if not start.get("pos") or not start.get("rot"):
+            return None
+        for _ in range(4):
+            fading = bool(self.cur.get("fade_lock"))
+            if not checkpoints.interaction_target(rec, self.cur, self._sampled_targets, pending_fade=fading):
+                return None
+            self._honour_control()
+            self._check_wall()
+            before = self.cur["pos"]
+            self.execute({"type": "wait", "ms": 100.0 if fading else 500.0}, actor="harness", phase="settle")
+            if any(self.cur.get(k) != start.get(k) for k in ("cell_id", "target", "rot", "hp")):
+                return None
+            if (
+                self.progress.alert or self.pursuit.pending(self.cur)
+                or self._progress_event or self._ck_event
+            ):
+                return None
+            # Tiny residual motion can settle after walking. Never sample during it.
+            if not self.cur.get("pos") or math.dist(self.cur["pos"], start["pos"]) > 1.0:
+                return None
+            if not self.cur.get("fade_lock") and self.cur["pos"] == before:
+                return checkpoints.interaction_target(rec, self.cur, self._sampled_targets)
+        return None
+
     def _play(self) -> str:
         """The model loop. Returns the end reason."""
         self.state = "playing"
@@ -1468,8 +1941,9 @@ class PlaySession:
                     mobs["breadcrumb"] = breadcrumbs.for_driver(self.breadcrumb)
             if self.guide:
                 sent = mobs.get("walkthrough") or {}
-                if sent.get("reason") == "locked" or (mobs["mode"] == "game" and not mobs.get("locked_door")):
-                    self._shown_lock = mobs.get("locked_door")
+                locked = _guide_lock(mobs)
+                if sent.get("reason") == "locked" or (mobs["mode"] == "game" and not locked):
+                    self._shown_lock = locked
                 self.guidance = self.guide.guidance(model_turn, sent if "page" in sent else None)
                 self.guidance["driver"] = self.driver.name
                 if mobs["mode"] == "game":
@@ -1519,6 +1993,8 @@ class PlaySession:
                 last = P.last_summary(action, before, self.cur)
                 last["result"] = rec["result"]["go_to"]
                 if self.new_game and action["type"] in ("menu_select", "drop"):
+                    if delta := belongings.inventory_change(before, self.cur, self.name_of):
+                        last["result"]["inventory_change"] = delta
                     if changes := apparel.changes(before, self.cur, self.name_of):
                         last["result"]["equipment_change"] = changes
                 last["frames"] = last["result"].get("frames", last["frames"])
@@ -1527,12 +2003,20 @@ class PlaySession:
                 rec = self.execute(
                     action, actor=actor, phase="play", decision=dec, model_obs=mobs, defer=True
                 )
-                last = P.last_summary(action, before, self.cur)
+                last = P.last_summary(action, before, self.cur, movement=rec["result"].get("movement"))
+                if self.new_game and plant_attempt(rec):
+                    last["result"] = belongings.plant_result(before, self.cur, self.magic, self.name_of)
+                elif self.new_game and (income := greeting_gold(rec)):
+                    last["result"] = {"inventory_change": {"items": [income]}, "during": "greeting"}
+                elif self.new_game and action["type"] == "press" and action["key"] == "cast":
+                    if debit := belongings.cast_result(before, self.cur, self.magic, self.name_of):
+                        last["result"] = debit
                 if action["type"] == "activate" and self.navigation:
                     target = before.get("target") or {}
                     ref = skills._target_ref(before)
                     if ref and (self.cur.get("delivered") or {}).get("key_down"):
                         self.failed_walk = None
+                        self.blocked_approaches.clear()
                     if ref and target.get("form_type") == 24 and passage.local(self, ref):
                         event = passage.activate(before, self.cur, "driver")
                         last["gate"] = rec["result"]["gate"] = event
@@ -1547,15 +2031,54 @@ class PlaySession:
                 self.heard.extend(adv["lines"])
                 rec["result"]["dialogue"] = adv
                 after_obs = {**self.cur, "stop_reason": after_obs.get("stop_reason")}
+                if self.new_game:
+                    reply_result = belongings.after_reply(last, rec, after_obs, self.name_of)
+                    if reply_result or "result" in last:
+                        last["result"] = reply_result
             rec["model_turn"] = model_turn
-            rec["model_obs_after"] = self._model_obs(after_obs, model_turn + 1, last)
+            if self.new_game and (self.goal.get("success") or {}).get("reach_level"):
+                if event := belongings.progress_event(last.get("result") or {}):
+                    self._progress_event = event
+                elif belongings.repair_attempt(rec):
+                    self._progress_event = self._progress_event or "repair_attempt"
+                elif not self._progress_event and belongings.brewed(
+                    before, after_obs, (last.get("result") or {}).get("inventory_change") or {}
+                ):
+                    self._progress_event = "alchemy_product"
+            rec["model_obs_after"] = self._model_obs(after_obs, model_turn + 1, last, decision_turn=rec)
+            if (
+                self.new_game and (self.goal.get("success") or {}).get("reach_level")
+                and (bed := checkpoints.ready_bed(rec, self.cur, self.saved_stats))
+                and bed not in self._bed_arrivals and not self.pursuit.pending(self.cur)
+            ):
+                self._bed_arrivals.add(bed)
+                self._progress_event = self._progress_event or "ready_bed"
+            if (
+                self.new_game and not self._progress_event and self.training
+                and (self.goal.get("success") or {}).get("reach_level")
+                and (base := opened_book(rec)) and base in self.training.books
+                and base not in self.progress.opened_books
+            ):
+                # A quicksave message can occupy the HUD until long after a skill was learned.
+                self._progress_event = "skill_book"
             # Complete now: appended once. Its dialogue sub-steps are already on disk before it
             # (store.load_turns orders by `turn`).
             self._append_turn(rec)
             model_turn += 1
+            if self.goal.get("requires_new_game_node") and self._menu_transition(
+                before.get("mode"), action["type"], self.cur
+            ):
+                self._settle_menu_exit()
+                if self.cur.get("top_menu") == 1011:
+                    last = {**(last or {}), "resume_play": P.RESUME_PLAY}
             reached = self._goal_reached()
+            if reached == "complete" and self.new_game:
+                # At a verified handoff there is no later walk away to trigger the optional dialogue save.
+                self._ck_event = "goal_completed"
             if self.new_game:
                 self.progress.observe(rec)
+                if (self.goal.get("success") or {}).get("reach_level"):
+                    self.progress.development.observe(rec, self.saved_stats)
                 if (
                     not self._ck_event
                     and action["type"] == "attack"
@@ -1583,10 +2106,20 @@ class PlaySession:
                 and self._entered_world
             ):
                 self._ck_event = "turn_limit"
+            if (
+                self.new_game and self.opt.sample_interactions and self.opt.checkpoints
+                and not reached and not self._ck_event and not self._progress_event
+                and not self.progress.alert and not self.pursuit.pending(self.cur)
+                and (ref := self._sample_arrival(rec))
+            ):
+                self._sampled_targets.add(ref)
+                self._ck_event = f"approach:{ref}"
             node = None if reached in ("exited", "dead", "load_menu", "stalled") else self._maybe_checkpoint()
             if node is not None:
                 if node.get("node_id"):
                     self._last_save_turn = model_turn
+                    if (self.goal.get("success") or {}).get("reach_level") and not reached:
+                        reached = self._goal_reached()
                 rec["checkpoint"] = {k: node.get(k) for k in ("node_id", "trigger", "error")}
             self._status()
             self._event(rec)
@@ -1606,9 +2139,7 @@ class PlaySession:
     def _nearby_refs(mobs: dict[str, Any]) -> set[str] | None:
         if "nearby" not in mobs:
             return None
-        live = list(mobs.get("nearby") or [])
-        live.extend(n for n in mobs.get("survey") or [] if n.get("static") is False)
-        return {str(n["ref"]) for n in live if n.get("ref")}
+        return V3.nearby_refs(mobs)
 
     _skill_phase = "go_to"
     nav: navgrid.NavGrid | None = None
@@ -1616,29 +2147,173 @@ class PlaySession:
     def _skill_for(self, action: dict[str, Any]) -> Any:
         """The authored skill that runs an action as harness sub-turns, or None for a single physical turn."""
         typ = action["type"]
+        if (
+            typ == "wait" and self.new_game and self.cur.get("mode") == 1
+            and self.pursuit.pending(self.cur)
+        ):
+            return lambda: skills.watch_pursuit(self, action["ms"])
         if typ == "name_character":
             return lambda: skills.name_character(self, action["name"])
         if typ == "retreat":
+            if action.get("heal"):
+                return lambda: care.retreat_healing(self, action["ref"])
             return lambda: skills.retreat(self, action["ref"])
+        if typ == "follow":
+            return lambda: skills.follow(self, action["ref"])
         if typ == "inspect":
             return lambda: skills.inspect_view(self, action)
         if typ == "listen":
             return lambda: skills.listen(self)
         if typ == "heal":
             return lambda: care.heal(self)
+        if typ == "protect":
+            return lambda: care.protect(self)
+        if typ == "recover_magicka":
+            return lambda: care.recover_magicka(self)
+        if typ == "wait_hour":
+            return lambda: care.wait_hour(self)
+        if typ == "fast_travel":
+            return lambda: world_map.select(self, action["query"])
+        if typ == "set_hours":
+            return lambda: skills.set_hours(self, action["hours"])
+        if typ == "set_quantity":
+            return lambda: skills.set_quantity(self, action["count"])
+        if typ == "plan":
+            return lambda: {"outcome": "planned", "frames": 0, "steps": 0}
         if typ == "consult":
 
             def consult() -> dict[str, Any]:
                 answer = {"topic": action["topic"], "frames": 0, "steps": 0}
+                if action["topic"] == "goals":
+                    return {**answer, **self.progress.agenda.read(self, action.get("page", 1))}
+                if action["topic"] == "trade":
+                    return {**answer, **commerce.query(self, action)}
+                if action["topic"] == "curiosity":
+                    return {**answer, **curiosity.query(self, action.get("query", ""), action.get("page", 1))}
+                if action["topic"] == "journal":
+                    result = quest_log.query(
+                        self.quest_catalog, self.saved_journal, action.get("query", ""),
+                        updates=self.quest_updates, page=action.get("page", 1),
+                    )
+                    if (
+                        result["outcome"] == "pending_checkpoint"
+                        and getattr(self, "_ck_wait", None) == "still at conversation"
+                    ):
+                        result["warning"] = (
+                            "Newer quest notice. For the live entry press map and read the Active quest tab "
+                            "or Current quests tab. This saved journal refreshes after you move at least "
+                            f"{checkpoints.DIALOGUE_CLEARANCE} units from where dialogue ended and it is "
+                            "safe to save. Waiting here cannot refresh it."
+                        )
+                    return {**answer, **result}
+                if action["topic"] == "briefings":
+                    found = self.progress.briefings(action.get("query", ""), action.get("page", 1))
+                    return {**answer, **found}
+                if action["topic"] == "completed":
+                    query = action.get("query", "").casefold()
+                    titles = [q for q in reversed(self.completed_quests) if query in q.casefold()]
+                    page = action.get("page", 1)
+                    return {
+                        **answer, "outcome": "read", "source": "observed completion notices",
+                        "count": len(titles), "page": page, "quests": titles[8 * (page - 1):8 * page],
+                    }
+                if action["topic"] == "opportunities":
+                    return {**answer, **opportunities.query(self, action.get("query", ""))}
+                if action["topic"] == "jobs":
+                    matches = opportunities.jobs(self, action.get("query", ""), action.get("page", 1))
+                    if matches.get("local_search") and (leads := curiosity.preview(self)):
+                        matches["curiosity"] = leads
+                    return {**answer, **matches}
+                if action["topic"] == "attributes":
+                    query = action.get("query", "").casefold()
+                    if query.startswith("focus ") and (self.goal.get("success") or {}).get("reach_level"):
+                        names = advancement.focus_names([s.strip().title() for s in query[6:].split(",")])
+                        if not names or not self.saved_stats.get("level"):
+                            return {**answer, "outcome": "Choose three distinct attributes at a saved level."}
+                        self.training_focus = names
+                        return {
+                            **answer, "outcome": "focus_set", "source": "last checkpoint",
+                            **advancement.training_progress(self.saved_stats, None, names, self.training),
+                        }
+                    return {**answer, **advancement.attributes(self.saved_stats, self.training)}
+                if action["topic"] == "skills":
+                    stats = advancement.query(
+                        self.saved_stats, action.get("query", ""), action.get("page", 1), self.training,
+                        prior=self.prior_stats,
+                    )
+                    if self.training and stats.get("ranks"):
+                        if examples := belongings.training_examples(self, stats["ranks"]):
+                            stats["equipped_or_known_examples"] = examples
+                    return {**answer, **stats}
+                if action["topic"] == "destinations":
+                    matches = world_map.search(
+                        self.cur, action.get("query", ""), action.get("page", 1), self.world
+                    )
+                    return {**answer, **matches}
                 if action["topic"] == "guide":
                     if not self.guide:
                         return {**answer, "outcome": "unavailable"}
                     place = ""
                     if self.world and self._entered_world:
                         place = self.world.place(self.cur.get("cell_id"))
-                    passage = self.guide.read(action.get("query", ""), action.get("page"), place=place)
+                    query = action.get("query", "")
+                    page = action.get("page")
+                    evidence = self.progress.recent_briefing(resume=True)
+                    title = " ".join(query.casefold().split())
+                    exact_quest = bool(
+                        title and not page and self.guide.reference and sum(
+                            " ".join(q.title.casefold().split()) == title
+                            for q in getattr(self, "quest_catalog", {}).values()
+                        ) == 1
+                    )
+                    search_journal = (
+                        not page and self.guide.reference and getattr(self, "goal", {}).get("self_directed")
+                    )
+                    if search_journal and not exact_quest and (
+                        named := quest_log.qualified_title(self.quest_catalog, self.saved_journal, title)
+                    ):
+                        query, title, exact_quest = named, " ".join(named.casefold().split()), True
+                    passage = None
+                    if evidence and not page and query.strip().casefold() == evidence["quest"].casefold():
+                        passage = self.guide.from_dialogue(evidence)
+                    if not passage:
+                        recent = self.progress.recent_briefing() if query and not page else None
+                        passage = self.guide.read(
+                            query, page, place=place, reply=(recent or {}).get("reply", ""),
+                            named_place=exact_quest or bool(
+                                query and hasattr(self.world, "known_place") and self.world.known_place(query)
+                            ),
+                        )
+                        if not page and query and self.guide.reference:
+                            passage = opportunities.job_passage(query, passage)
                     if passage:
                         return {**answer, "outcome": "read", "passage": passage}
+                    mention = None
+                    if search_journal and not exact_quest:
+                        mention = quest_log.saved_mention(
+                            self.quest_catalog, self.saved_journal, title, self.completed_quests,
+                            self.quest_updates,
+                        )
+                    if exact_quest or mention:
+                        record = quest_log.query(
+                            self.quest_catalog, self.saved_journal, mention or query,
+                            updates=self.quest_updates,
+                        )
+                        if mention:
+                            record["saved_mention"] = query
+                            title = mention
+                        if (
+                            self.goal.get("self_directed")
+                            and record["outcome"] in ("read", "not_in_saved_log")
+                            and title not in {q.casefold() for q in self.completed_quests}
+                            and (possible := quest_log.possible_entries(
+                                self.quest_catalog, self.saved_journal, title
+                            ))
+                        ):
+                            record["possible_entries"] = possible
+                        if evidence and evidence["quest"].casefold() == title:
+                            record["witnessed_dialogue"] = evidence
+                        return {**answer, "guide_match": False, **record}
                     return {**answer, "outcome": "no_match"}
                 return {**answer, **belongings.query(self, action)}
 
@@ -1650,11 +2325,24 @@ class PlaySession:
                 self.survey_cell = self.cur.get("cell_id")
                 self.survey = vision.survey(self, action["query"])
                 result = {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
-                if not self.survey:
+                if access := vision.book_access(self.survey):
+                    result["book_access"] = access
+                if vision.remote_item_matches(self.survey):
                     result["hint"] = (
-                        "Scenery may be part of a larger surface. Step back and inspect the likely "
-                        "surface, including above or below eye level."
+                        "Only mapped items in other areas matched. If you expected one here, "
+                        "check its full name and confirm the assignment in your journal or briefings. "
+                        "Some items appear only after a quest update."
                     )
+                if not self.survey:
+                    memory = getattr(getattr(self, "progress", None), "curiosity", None)
+                    if memory and (meeting := memory.meeting(action["query"])):
+                        result["previous_meeting"] = meeting
+                    if seen := vision.last_seen_by_door(self, action["query"]):
+                        result["last_seen"] = seen
+                    elif schedule := vision.schedule_hint(self, action["query"]):
+                        result["schedule_leads"] = schedule
+                    else:
+                        result["hint"] = vision.empty_survey_hint(action["query"])
                 return result
 
             return search
@@ -1669,7 +2357,7 @@ class PlaySession:
             return lambda: skills.go_to(self, action["ref"])
         if typ == "attack":
             if self.new_game:
-                return lambda: care.attack(self, action["ref"])
+                return lambda: care.attack(self, action["ref"], action.get("style", "auto"))
             return lambda: skills.attack(self, action["ref"])
         if typ == "menu_select":
             return lambda: skills.menu_select(self, int(action["option"]))
@@ -1759,6 +2447,7 @@ class PlaySession:
             "prompt_file": str(self.rules_path.name),
             "reasoning_effort": getattr(self.driver, "effort", None),
             "senses": self.opt.senses,
+            "survey_door_refs": self.new_game,
             "prompt_sha256": _sha256_text(self.rules),
             "options": asdict(self.opt),
             "shim": shim_dll_identity(self.cfg),
@@ -1772,6 +2461,8 @@ class PlaySession:
         # learnt later (symbols, admission, launches, first obs, pre-rolls) lands in result.json "run".
         if self.clean_origin:
             self.manifest["origin_assisted"] = self.clean_origin["assisted"]
+        if self.new_game:
+            self.manifest["opportunity_references"] = opportunities.reference_sources()
         if self.guide:
             self.manifest["walkthrough"] = self.guide_plan
         journal.write_once(self.dir / "manifest.json", self.manifest)
@@ -1929,6 +2620,17 @@ class PlaySession:
                 pass
             for j in self._journals.values():
                 j.close()
+        if (
+            self.opt.sample_interactions and self.node and self.quest_catalog and self.nodes
+            and self.driver.name in MODEL_DRIVERS and (self.goal.get("success") or {}).get("reach_level")
+            and not result.get("result_write_error") and result.get("sandbox_removed") is True
+            and not result.get("oblivion_processes_after") and not self.forced_stop
+        ):
+            # Audit only the finished, closed recording. Leave the live reference frozen.
+            try:
+                work_history.capture_review(self.dir.parent, self.id, self.quest_catalog)
+            except (OSError, ValueError) as exc:
+                print(f"Could not archive work review for {self.id}: {exc}", file=sys.stderr)
         return result
 
     def _collect_logs(self) -> None:

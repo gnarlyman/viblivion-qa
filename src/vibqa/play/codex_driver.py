@@ -11,9 +11,10 @@ from itertools import combinations
 from pathlib import Path
 
 from vibqa.play.drivers import Decision, DecisionRequest, user_prompt
-from vibqa.play.protocol import _ACTION_KEYS
-from vibqa.play.v3 import _KEYS_V3
+from vibqa.play.v3 import action_keys
 from vibqa.runners.common import kill_process_tree
+
+_REDACTED_NOTICE = {"type": "error", "message": "[redacted]"}
 
 
 def strict_schema(schema: dict) -> dict:
@@ -21,9 +22,7 @@ def strict_schema(schema: dict) -> dict:
     props = schema["properties"]["action"]["properties"]
     variants = []
     for kind in props["type"]["enum"]:
-        spec = _KEYS_V3[kind]
-        if kind == "go_to" and "marker" not in props:
-            spec = _ACTION_KEYS[kind]
+        spec = action_keys(kind, clean="marker" not in props)
         required = [k for k, needed in spec.items() if needed]
         optional = [k for k, needed in spec.items() if not needed]
         for n in range(len(optional) + 1):
@@ -48,7 +47,9 @@ def parse_codex_response(raw: str) -> tuple[str, str, str, dict]:
     try:
         record = json.loads(raw)
         model = record["model"]
-        start, turn, message, done = record["events"]
+        start, turn, *notices, message, done = record["events"]
+        if len(notices) > 5 or any(event != _REDACTED_NOTICE for event in notices):
+            raise ValueError("unexpected Codex events")
         sid = start["thread_id"]
         item = message["item"]
         if (
@@ -201,6 +202,15 @@ class CodexCliDriver:
         events = []
         try:
             events = [json.loads(line) for line in output.splitlines() if line.strip()]
+            # A completed CLI turn may contain intermediate error notices before its one
+            # answer. Keep their positions for replay without retaining provider messages.
+            for i, event in enumerate(events):
+                if (
+                    isinstance(event, dict) and event.keys() == {"type", "message"}
+                    and event["type"] == "error" and isinstance(event["message"], str)
+                    and event["message"].strip()
+                ):
+                    events[i] = _REDACTED_NOTICE
             # Exec JSONL identifies the thread, not a resolved backend model. Keep the exact CLI argument.
             raw = json.dumps({"model": self.model, "events": events}, separators=(",", ":"))
             text, _, model_id, usage = parse_codex_response(raw)

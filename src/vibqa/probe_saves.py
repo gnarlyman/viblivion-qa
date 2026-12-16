@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import struct
 from pathlib import Path
@@ -29,6 +30,9 @@ _ARMOR_HASH = 0x20000000
 # The moved-reference data and fixed player-specific fields precede the optional
 # inventory changes. The armor hash is serialized later and leaves this offset unchanged.
 _PLAYER_INVENTORY_LAYOUT = 0x02000004
+# Present on both sides of the arrest in 20261216_033953_7a20. No extra bytes
+# precede the inventory. ExtraCrimeGold itself disappears when the sentence is served.
+_PLAYER_CRIME_CHANGE = 0x00000080
 _PLAYER_INVENTORY_OFFSET = 905
 
 
@@ -56,10 +60,46 @@ def _read_record(path: Path, form_id: int, types: tuple[int, ...]) -> tuple[EssS
 
 def inventory_count(path: Path, item: str) -> int:
     """Return the player's signed saved inventory change for one base FormID."""
-    item_id = _form_id(item)
+    _form_id(item)
+    return inventory_counts(path).get(item, 0)
+
+
+def inventory_counts(path: Path) -> dict[str, int]:
+    """Decode the signed inventory changes once, omitting zero entries."""
     save, record = _read_record(path, _PLAYER_REF, (50,))
+    return player_inventory(save, record)[0]
+
+
+def player_inventory(save: EssSaveData, record: ChangeRecord) -> tuple[dict[str, int], tuple]:
+    """Read the player inventory and adjacent reference extras from the same validated layout."""
+    items, extra = _player_contents(save, record)
+    return {f"{base:08X}": count for base, count, _ in items if count}, extra
+
+
+def worn_health(path: Path) -> dict[str, float]:
+    """Only single worn copies with explicit ExtraHealth. Missing data says nothing about wear."""
+    try:
+        items, _ = _player_contents(*_read_record(path, _PLAYER_REF, (50,)))
+    except (OSError, ValueError, IndexError, struct.error):
+        return {}
+    result = {}
+    for base, count, stacks in items:
+        if count != 1 or len(stacks) != 1:
+            continue
+        worn = [v for tag, v in stacks[0] if tag in (0x1B, 0x1C)]
+        health = [v for tag, v in stacks[0] if tag == 0x2B]
+        if worn == [True] and len(health) == 1 and math.isfinite(health[0]) and health[0] >= 0:
+            result[f"{base:08X}"] = health[0]
+    return result
+
+
+def _player_contents(save: EssSaveData, record: ChangeRecord) -> tuple[list, tuple]:
+    path = save.path
     if (
-        record.flags & ~(_ARMOR_HASH | CHANGE_REFR_INVENTORY_ONLY) != _PLAYER_INVENTORY_LAYOUT
+        record.form_id != _PLAYER_REF or record.form_type != 50 or record.version != _SAVE_VERSION
+        or record.flags & ~(
+            _ARMOR_HASH | _PLAYER_CRIME_CHANGE | CHANGE_REFR_INVENTORY_ONLY
+        ) != _PLAYER_INVENTORY_LAYOUT
         or len(record.data) < _PLAYER_INVENTORY_OFFSET + 2
         or _read_iref(record.data, 0, save.form_ids)[0] != save.pc_cell_id
     ):
@@ -75,7 +115,7 @@ def inventory_count(path: Path, item: str) -> int:
     ids = {base for base, _, _ in items}
     if extra is None or extra[1] >= len(record.data) or 0 in ids or len(ids) != len(items):
         raise ValueError(f"Invalid or ambiguous player inventory changes in {path}")
-    return next((count for base, count, _ in items if base == item_id), 0)
+    return items, extra[0]
 
 
 def _actor_tail(record: ChangeRecord, save: EssSaveData) -> dict[str, Any] | None:

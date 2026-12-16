@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
+import os
+import re
 import shutil
+import sqlite3
 import uuid
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -20,14 +25,31 @@ from vibqa.play.session import _sha256_file, host_busy, sessions_root
 from vibqa.runners.viblivion_runner import shim_headless
 from vibqa.scenarios import append_scenario, load_scenario_index
 
+_COMPARABLE = ("verified", "repeatable_difference", "replay_variation")
+
+
+class _ReadOnlyDatabase(Database):
+    @contextmanager
+    def connect(self):
+        with closing(sqlite3.connect(self.db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            yield conn
+
 
 def _name(candidate: dict) -> str:
     kind = candidate.get("kind", "cell_change")
     if kind == "cell_change":
         return f"s_probe_cell_{candidate['target']}_{candidate['destination']}".lower()
     suffix = candidate["source"]
-    if kind == "inventory":
-        signature = json.dumps(candidate["changes"], sort_keys=True).encode()
+    if kind == "journal_update":
+        suffix += f"_{candidate['quest']}_{candidate['stage']}_{candidate['entry']}"
+    if kind == "training":
+        suffix += "_" + candidate["skill"].replace(" ", "_") + f"_{candidate['cost']}"
+    if kind in ("inventory", "level_up", "greeting_reward", "barter"):
+        effect = candidate["changes"] if kind != "level_up" else (
+            candidate["from_level"], candidate["gains"]
+        )
+        signature = json.dumps(effect, sort_keys=True).encode()
         suffix += "_" + hashlib.sha256(signature).hexdigest()[:10]
     return f"s_probe_{kind}_{candidate['target']}_{suffix}".lower()
 
@@ -44,16 +66,33 @@ def _entry(name: str, case: dict, spec: dict, body: bytes, *, confirmed: bool) -
     else:
         outcome = {
             "inventory": "inventory changes",
+            "barter": f"one item exchanged for {abs((spec.get('changes') or {}).get('0000000F', 0))} gold",
+            "journal_update": f"one new saved journal entry for {spec.get('quest')} at stage "
+                              f"{spec.get('stage')} (entry {spec.get('entry')})",
             "dialogue": "dialogue with the recorded speaker",
+            "greeting_reward": "automatic dialogue closure and a saved payment of "
+                               f"{(spec.get('changes') or {}).get('0000000F')} gold",
             "combat": "the target's death",
+            "skill_book": f"a one-rank increase in {spec.get('skill')} without taking the book",
+            "training": f"one rank in {spec.get('skill')} in return for {spec.get('cost')} gold",
+            "keyed_door": f"the key notice and entry to {spec.get('destination')} after acknowledgement",
+            "level_up": f"sleep and a saved level increase with base gains {spec.get('gains')}",
         }[kind]
         intent = f"Check {outcome} for {case['label']} ({spec['target']}) in {spec['source']}."
-        if spec["control"]:
+        if spec.get("goodbye"):
+            intent = "Open dialogue and leave without asking the topic. Check the unchanged journal."
+        elif spec["control"]:
             intent = "Omit the recorded interaction. " + intent
+        elif "topic" in spec:
+            intent = f"Ask about {spec['topic']}. " + intent
     shots, exit_frame = probes.schedule(spec)
     return {
         "name": name,
-        "subsystem": {"inventory": "Inventory", "dialogue": "Dialogue", "combat": "Combat"}.get(
+        "subsystem": {
+            "inventory": "Inventory", "dialogue": "Dialogue", "combat": "Combat", "skill_book": "Skills",
+            "level_up": "Skills", "greeting_reward": "Dialogue", "journal_update": "Quests",
+            "training": "Skills", "barter": "Inventory",
+        }.get(
             kind, "World & Cells"
         ),
         "status": "confirmed" if confirmed else "unconfirmed",
@@ -63,7 +102,10 @@ def _entry(name: str, case: dict, spec: dict, body: bytes, *, confirmed: bool) -
         "shot_frames": shots,
         "disable_end_save": True,
         "source": "viblivion-qa",
-        "play_source": {k: case[k] for k in ("session_id", "node_id", "turn", "model_turn", "git_sha")},
+        "play_source": {
+            **{k: case[k] for k in ("session_id", "node_id", "turn", "model_turn", "git_sha")},
+            **({"exit_source": case["exit_source"]} if "exit_source" in case else {}),
+        },
         "source_sha256": hashlib.sha256(body).hexdigest(),
     }
 
@@ -79,27 +121,41 @@ def _store(path: Path, content: bytes) -> None:
             raise ValueError(f"Conflicting artifact at {path}") from None
 
 
-def _stage(cfg: AppConfig, case: dict, build: dict, work: Path) -> tuple[AppConfig, int, dict]:
-    # Keep controls, failed experiments, and their DB rows out of the owner's registry.
+def _trial_config(cfg: AppConfig, work: Path) -> AppConfig:
     trial = replace(cfg, repo_root=work, artifacts_root=work, config_dir=cfg.config_dir or cfg.repo_root)
     if trial.shim_dll.resolve() != cfg.shim_dll.resolve():
         raise ValueError("Use an absolute shim path to keep the trial and final sweep identical")
+    return trial
+
+
+def _plan(case: dict) -> tuple[dict, list[dict]]:
+    planned = {}
+    entries = []
+    variants = ("use", "omit", "goodbye") if "topic" in case else ("use", "omit")
+    for variant in variants:
+        spec = probes.make_spec(case, control=variant != "use")
+        if variant == "goodbye":
+            spec["goodbye"] = True
+        body = probes.script(spec).encode("ascii")
+        for repeat in (1, 2):
+            name = f"{_name(case)}_{variant}_{repeat}"
+            planned[name] = spec
+            entries.append(_entry(name, case, spec, body, confirmed=False))
+    return planned, entries
+
+
+def _stage(cfg: AppConfig, case: dict, build: dict, work: Path) -> tuple[AppConfig, int, dict]:
+    # Keep controls, failed experiments, and their DB rows out of the owner's registry.
+    trial = _trial_config(cfg, work)
     shutil.copytree(cfg.sandbox_config_dir, trial.sandbox_config_dir)
     fixture = checkpoints.load(sessions_root(cfg), case["node_id"], verify=True)
     if fixture["save_sha256"] != case["save_sha256"]:
         raise ValueError("Checkpoint changed after discovery")
     sc = trial.scenarios_dir
     _store(probes.fixture_path(sc, case), Path(fixture["save"]).read_bytes())
-    entries = []
-    planned = {}
-    for control in (False, True):
-        spec = probes.make_spec(case, control=control)
-        body = probes.script(spec).encode("ascii")
-        for repeat in (1, 2):
-            name = _name(case) + ("_omit_" if control else "_use_") + str(repeat)
-            planned[name] = spec
-            _store(sc / "scripts" / f"{name}.txt", body)
-            entries.append(_entry(name, case, spec, body, confirmed=False))
+    planned, entries = _plan(case)
+    for name, spec in planned.items():
+        _store(sc / "scripts" / f"{name}.txt", probes.script(spec).encode("ascii"))
     (sc / "index.json").write_text(json.dumps({"scenarios": entries}, indent=2), encoding="utf-8")
     trial.ensure_runtime_dirs()
     db = Database(trial.db_path)
@@ -127,10 +183,10 @@ def _require_capacity(cfg: AppConfig, count: int) -> None:
         raise RuntimeError(f"Host busy, retry when capacity is available: {slots} {busy}")
 
 
-def _sweep(cfg: AppConfig, build_id: int, planned: dict, path: Path, *, golden: Path | None = None) -> dict:
-    from vibqa.cli import _parser, _run_sweep_cmd
+def _sweep_args(build_id: int, planned: dict, path: Path, golden: Path | None) -> argparse.Namespace:
+    from vibqa.cli import _parser
 
-    args = _parser().parse_args(
+    return _parser().parse_args(
         [
             "sweep",
             "--build-id",
@@ -144,6 +200,12 @@ def _sweep(cfg: AppConfig, build_id: int, planned: dict, path: Path, *, golden: 
             str(path),
         ]
     )
+
+
+def _sweep(cfg: AppConfig, build_id: int, planned: dict, path: Path, *, golden: Path | None = None) -> dict:
+    from vibqa.cli import _run_sweep_cmd
+
+    args = _sweep_args(build_id, planned, path, golden)
     if _run_sweep_cmd(cfg, args):
         raise RuntimeError(f"Could not complete investigation sweep at {path}")
     return json.loads(path.read_bytes())
@@ -156,9 +218,17 @@ def assess(db: Database, planned: dict, sweep: dict, build_id: int, *, pinned: d
     rows = sweep.get("results", {})
     review = []
     similarity = []
-    variants = {json.dumps({**spec, "control": False}, sort_keys=True) for spec in planned.values()}
-    flags = [spec.get("control") for spec in planned.values()]
-    if len(variants) != 1 or sum(f is True for f in flags) != 2 or sum(f is False for f in flags) != 2:
+    variants = {
+        json.dumps({k: v for k, v in spec.items() if k not in ("control", "goodbye")}, sort_keys=True)
+        for spec in planned.values()
+    }
+    flags = [(s.get("control"), s.get("goodbye", False)) for s in planned.values()]
+    goodbye = 2 if any("topic" in spec for spec in planned.values()) else 0
+    if (
+        len(variants) != 1 or len(flags) != 4 + goodbye or flags.count((False, False)) != 2
+        or flags.count((True, False)) != 2 or flags.count((True, True)) != goodbye
+        or any(type(flag) is not bool for pair in flags for flag in pair)
+    ):
         reasons.append("expected two repeats each with and without the same input")
     if (
         not sweep.get("finished_at")
@@ -177,6 +247,7 @@ def assess(db: Database, planned: dict, sweep: dict, build_id: int, *, pinned: d
     complete = not reasons
     effects: dict[str, list[bool]] = {"retail": [], "viblivion": []}
     inventory_results: dict[str, dict[str, int]] = {}
+    book_starts = set()
     for name, spec in planned.items():
         row = rows.get(name, {})
         if row.get("verdict_label") in {"PARTIAL_MATCH", "DIVERGED"}:
@@ -224,7 +295,7 @@ def assess(db: Database, planned: dict, sweep: dict, build_id: int, *, pinned: d
                 or summary.get("weather_pin_events")
                 or summary.get("saves_captured")
                 or check.get("attack_delivered" if spec["kind"] == "combat" else "activate_delivered")
-                is not (not spec["control"])
+                is not probe_effects.interaction_started(spec)
                 or check.get("spec") != spec
                 or type(check.get("passed")) is not bool
                 or gate.get(side) != check
@@ -237,6 +308,32 @@ def assess(db: Database, planned: dict, sweep: dict, build_id: int, *, pinned: d
             if spec["kind"] == "combat" and not probe_effects.combat_measured(check):
                 complete = False
                 reasons.append(f"{name} {engine} #{rid} lacks consistent actor life states")
+            if spec["kind"] == "keyed_door" and not probe_effects.keyed_measured(check):
+                complete = False
+                reasons.append(f"{name} {engine} #{rid} lacks consistent key confirmation evidence")
+            if spec["kind"] == "level_up" and check["passed"] and not probe_effects.level_measured(check):
+                complete = False
+                reasons.append(f"{name} {engine} #{rid} lacks consistent level-up evidence")
+            if spec["kind"] == "training" and check["passed"] and not probe_effects.training_measured(check):
+                complete = False
+                reasons.append(f"{name} {engine} #{rid} lacks consistent training evidence")
+            if spec["kind"] == "barter" and check["passed"] and not probe_effects.barter_measured(check):
+                complete = False
+                reasons.append(f"{name} {engine} #{rid} lacks consistent barter evidence")
+            if (spec["kind"] == "journal_update" and check["passed"]
+                    and not probe_effects.journal_measured(check)):
+                complete = False
+                reasons.append(f"{name} {engine} #{rid} lacks consistent quest journal evidence")
+            if (spec["kind"] == "greeting_reward" and check["passed"]
+                    and not probe_effects.reward_measured(check)):
+                complete = False
+                reasons.append(f"{name} {engine} #{rid} lacks consistent greeting evidence")
+            if spec["kind"] == "skill_book" and check["passed"]:
+                if probe_effects.book_measured(check):
+                    book_starts.add(probe_effects.book_start(check))
+                else:
+                    complete = False
+                    reasons.append(f"{name} {engine} #{rid} lacks consistent skill book evidence")
             if spec["kind"] == "inventory":
                 changes = check.get("changes")
                 expected = dict.fromkeys(spec["changes"], 0) if spec["control"] else spec["changes"]
@@ -257,6 +354,9 @@ def assess(db: Database, planned: dict, sweep: dict, build_id: int, *, pinned: d
                     complete = False
             if not spec["control"]:
                 effects[engine].append(check["passed"])
+    if len(book_starts) > 1:
+        complete = False
+        reasons.append("Skill book captures disagree on the starting checkpoint")
     outcome = "verified" if not reasons else "inconclusive"
     priority = "none" if not reasons else "review"
     if complete and reasons and sorted(sum(v) for v in effects.values()) == [0, 2]:
@@ -357,9 +457,189 @@ def _combined_priority(primary: dict, other: dict | None) -> dict:
     return {"priority": "review", "outcome": "inconclusive"}
 
 
+def _check_source(cfg: AppConfig, case: dict, build: dict) -> None:
+    source = json.loads((sessions_root(cfg) / case["session_id"] / "result.json").read_bytes())
+    if build["git_sha"] != case["git_sha"] or build["exe_sha256"] != source["run"].get("exe_sha256"):
+        raise ValueError("Selected build no longer matches the play evidence")
+
+
+def _compare(trial: AppConfig, db: Database, work: Path, planned: dict, sweep: dict, second: dict, oid: int):
+    other = _sweep(trial, oid, planned, work / "comparison.json", golden=work / "sweep.json")
+    pins = {name: row["baseline_run_id"] for name, row in sweep["results"].items()}
+    return {
+        "build_id": second["id"],
+        "trial_build_id": oid,
+        "git_sha": second["git_sha"],
+        "exe_sha256": second["exe_sha256"],
+        "verification": assess(db, planned, other, oid, pinned=pins),
+    }
+
+
+def _comparison_request(args: argparse.Namespace, build: dict) -> dict:
+    return {
+        "sessions": sorted(set(args.sessions)), "kind": args.kind,
+        "build": {key: build[key] for key in ("id", "git_sha", "exe_sha256")},
+    }
+
+
+def _resume_work(root: Path, ident: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{32}", ident):
+        raise ValueError("Invalid investigation ID")
+    work = root.resolve() / ident
+    if not work.is_dir() or work.resolve() != work:
+        raise ValueError("Unknown investigation directory")
+    return work
+
+
+def _trial_path(work: Path, path: Path) -> Path:
+    if not path.resolve().is_relative_to(work):
+        raise ValueError(f"Investigation path is outside the trial: {path}")
+    return path
+
+
+def _validate_registrations(db: Database, report: dict, build: dict, second: dict, sweep: dict) -> int:
+    with db.connect() as conn:
+        registrations = conn.execute("SELECT id FROM builds WHERE engine_kind = 'viblivion' ORDER BY id")
+        ids = [row[0] for row in registrations]
+        runs = {row[0] for row in conn.execute("SELECT id FROM runs")}
+        batches = [tuple(row) for row in conn.execute("SELECT kind,status,total,done,failed FROM batches")]
+    by_id = sweep["results"]
+    expected = {row[f"{side}_run_id"] for row in by_id.values() for side in ("baseline", "candidate")}
+    if runs != expected or batches != [("sweep", "done", len(by_id), len(by_id), 0)]:
+        raise ValueError("The trial DB contains incomplete or additional sweep activity")
+    if len(ids) != 2 or ids[0] != report["trial_build_id"]:
+        raise ValueError("The trial lacks exactly the initial and pending comparison registrations")
+    for ident, original in zip(ids, (build, second), strict=True):
+        local = _build(db, ident)
+        if local["meta"].get("source_build") != original["id"] or any(
+            local[key] != original[key] for key in ("git_sha", "exe_path", "exe_sha256")
+        ):
+            raise ValueError("A trial build registration no longer matches the requested build")
+    return ids[1]
+
+
+def _verify_golden_pins(db: Database, trial: AppConfig, sweep: dict, other_id: int) -> None:
+    from vibqa.cli import (
+        _pinned_golden,
+        compute_retail_oracle_fingerprint,
+        effective_retail_clock,
+        shim_dll_match_sha,
+    )
+
+    work = trial.artifacts_root
+    defaults = _sweep_args(other_id, sweep["results"], work / "comparison.json", work / "sweep.json")
+    retail_clock = effective_retail_clock(defaults.retail_clock, is_shim=True, shim_fps=defaults.shim_fps)
+    settings = {
+        "shim_fps": defaults.shim_fps, "parity_fps": defaults.fps, "gpu_profile": defaults.gpu_profile,
+        "weather_sync": defaults.weather_sync, "load_pause": defaults.load_pause,
+        "thread_sched": defaults.thread_sched, "drain_workers": defaults.drain_workers,
+        "retail_clock": retail_clock, "shim_dll_sha256": shim_dll_match_sha(trial),
+    }
+    if any(sweep.get(key) != value for key, value in settings.items()):
+        raise ValueError("Capture settings no longer match the initial sweep")
+    fingerprint = compute_retail_oracle_fingerprint(
+        trial.sandbox_config_dir, width=640, height=480, ffdup=0, state_every=1, weather_sync=True,
+    )
+    for name, row in sweep["results"].items():
+        run, reason = _pinned_golden(db, trial, name, row["baseline_run_id"], fingerprint)
+        if not run:
+            raise ValueError(f"The pinned Retail run for {name} cannot be reused ({reason})")
+
+
+@contextmanager
+def _comparison_lock(work: Path):
+    lock = _trial_path(work.resolve(), work / "comparison-resume.lock")
+    # Keep the path stable so every process locks the same file. The lock is released on close or exit.
+    with lock.open("a+b", buffering=0) as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
+            raise RuntimeError(f"An investigation comparison is already in progress at {work}") from exc
+        yield
+
+
+def _resume_comparison(cfg: AppConfig, args: argparse.Namespace, root: Path) -> int:
+    if args.discover_only:
+        raise ValueError("--resume-comparison cannot be combined with --discover-only")
+    if args.compare_build_id is None or args.compare_build_id == args.build_id:
+        raise ValueError("Resuming a comparison requires a different --compare-build-id")
+    if not shim_headless():
+        raise ValueError("Investigation requires headless capture")
+    work = _resume_work(root, args.resume_comparison)
+    with _comparison_lock(work):
+        try:
+            return _resume_trial(cfg, args, root, work)
+        except sqlite3.Error as exc:
+            raise ValueError(f"Invalid investigation database: {exc}") from exc
+
+
+def _resume_trial(cfg: AppConfig, args: argparse.Namespace, root: Path, work: Path) -> int:
+    path = _trial_path(work, work / "investigation.json")
+    report = json.loads(path.read_bytes())
+    comparison = work / "comparison.json"
+    if {"comparison", "passed", "promoted"} & report.keys() or comparison.exists() or comparison.is_symlink():
+        raise ValueError("This investigation already completed or started its comparison")
+    if report["build_id"] != args.build_id:
+        raise ValueError("Initial build does not match the investigation")
+    case = report["selected"]
+    original = {key: value for key, value in case.items() if key != "previous_observation"}
+    recorded_sessions = {row["session_id"] for row in report["candidates"] + report["rejected"]}
+    builds = _ReadOnlyDatabase(cfg.db_path)
+    build = _build(builds, args.build_id)
+    second = _build(builds, args.compare_build_id)
+    request = report.get("comparison_request")
+    if request is not None:
+        if args.kind is None:
+            args = argparse.Namespace(**{**vars(args), "kind": request["kind"]})
+        if request != _comparison_request(args, second):
+            raise ValueError("Comparison request no longer matches the investigation")
+        recorded_sessions = set(request["sessions"])
+    if set(args.sessions) != recorded_sessions:
+        raise ValueError("Use the same source sessions as the original investigation")
+    fresh = discover(sessions_root(cfg), args.sessions, args.build_id, args.kind)
+    if original not in fresh["candidates"]:
+        raise ValueError("The original checkpoint and interaction were not rediscovered")
+    _check_source(cfg, case, build)
+    if build["exe_sha256"] != report["exe_sha256"]:
+        raise ValueError("Initial executable changed after the sweep")
+    trial = _trial_config(cfg, work)
+    sc = trial.scenarios_dir
+    planned, entries = _plan(case)
+    if json.loads(_trial_path(work, sc / "index.json").read_bytes()) != {"scenarios": entries}:
+        raise ValueError("The staged scenario index changed")
+    for name, spec in planned.items():
+        _trial_path(work, probes.fixture_path(sc, spec))
+        script = _trial_path(work, sc / "scripts" / f"{name}.txt")
+        if script.read_bytes() != probes.script(spec).encode("ascii") or probes.read_probe(sc, name) != spec:
+            raise ValueError(f"Staged input changed for {name}")
+    _trial_path(work, trial.sandbox_config_dir)
+    db = _ReadOnlyDatabase(_trial_path(work, trial.db_path))
+    sweep = json.loads(_trial_path(work, work / "sweep.json").read_bytes())
+    primary = assess(db, planned, sweep, report["trial_build_id"])
+    if primary != report["verification"] or primary["outcome"] not in _COMPARABLE:
+        raise ValueError("The initial sweep no longer supports a comparison")
+    other_id = _validate_registrations(db, report, build, second, sweep)
+    _verify_golden_pins(db, trial, sweep, other_id)
+    _require_capacity(cfg, len(planned))
+    report["comparison"] = _compare(trial, db, work, planned, sweep, second, other_id)
+    return _finish(cfg, args, root, work, trial, report)
+
+
 def investigate(cfg: AppConfig, args: argparse.Namespace) -> int:
-    report = discover(sessions_root(cfg), args.sessions, args.build_id, args.kind)
     root = cfg.artifacts_root / "ai_investigations"
+    if getattr(args, "resume_comparison", None):
+        return _resume_comparison(cfg, args, root)
+    report = discover(sessions_root(cfg), args.sessions, args.build_id, args.kind)
     report["candidates"] = _prioritize(root, report["candidates"], args.build_id, args.compare_build_id)
     existing = {s["name"] for s in load_scenario_index(cfg.scenarios_dir)}
     case = next((c for c in report["candidates"] if _name(c) not in existing), None)
@@ -376,9 +656,7 @@ def investigate(cfg: AppConfig, args: argparse.Namespace) -> int:
         if args.compare_build_id == args.build_id:
             raise ValueError("The comparison requires a different build")
         second = _build(builds, args.compare_build_id)
-    source = json.loads((sessions_root(cfg) / case["session_id"] / "result.json").read_bytes())
-    if build["git_sha"] != case["git_sha"] or build["exe_sha256"] != source["run"].get("exe_sha256"):
-        raise ValueError("Selected build no longer matches the play evidence")
+    _check_source(cfg, case, build)
     report["exe_sha256"] = build["exe_sha256"]
     work = root / uuid.uuid4().hex
     work.mkdir(parents=True)
@@ -391,28 +669,29 @@ def investigate(cfg: AppConfig, args: argparse.Namespace) -> int:
     db = Database(trial.db_path)
     verdict = assess(db, planned, sweep, local_id)
     report.update(verification=verdict, trial_build_id=local_id)
-    if second is not None and verdict["outcome"] in ("verified", "repeatable_difference", "replay_variation"):
-        path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-        other_id = _register_build(db, second)
-        _require_capacity(cfg, len(planned))
-        other = _sweep(trial, other_id, planned, work / "comparison.json", golden=work / "sweep.json")
-        pins = {k: row["baseline_run_id"] for k, row in sweep["results"].items()}
-        check = assess(db, planned, other, other_id, pinned=pins)
-        report["comparison"] = {
-            "build_id": second["id"],
-            "trial_build_id": other_id,
-            "git_sha": second["git_sha"],
-            "exe_sha256": second["exe_sha256"],
-            "verification": check,
-        }
-        if not check["passed"]:
-            verdict = check
+    if second is not None and verdict["outcome"] in _COMPARABLE:
+        with _comparison_lock(work):
+            report["comparison_request"] = _comparison_request(args, second)
+            path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+            other_id = _register_build(db, second)
+            _require_capacity(cfg, len(planned))
+            report["comparison"] = _compare(trial, db, work, planned, sweep, second, other_id)
+            return _finish(cfg, args, root, work, trial, report)
+    return _finish(cfg, args, root, work, trial, report)
+
+
+def _finish(
+    cfg: AppConfig, args: argparse.Namespace, root: Path, work: Path, trial: AppConfig, report: dict,
+) -> int:
+    case = report["selected"]
+    path = work / "investigation.json"
+    primary = report["verification"]
+    other = report.get("comparison", {}).get("verification")
+    verdict = other if other and not other["passed"] else primary
     report["passed"] = verdict["passed"]
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    primary = report["verification"]
     _record_priority(root, case, args.build_id, None, work.name, primary)
     if args.compare_build_id is not None:
-        other = report.get("comparison", {}).get("verification")
         hint = _combined_priority(primary, other)
         _record_priority(root, case, args.build_id, args.compare_build_id, work.name, hint)
     if args.promote and verdict["passed"]:

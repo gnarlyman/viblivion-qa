@@ -28,11 +28,14 @@ from pathlib import Path
 from struct import error as struct_error
 from typing import Any
 
-from vibqa.play import journal, protocol
+from vibqa.play import advancement, journal, protocol, v3
+from vibqa.play.judge import is_new_game_lineage
+from vibqa.play.progress import Progress
 from vibqa.play.skills import DIALOGUE_MAX_LINES
 from vibqa.play.walkthrough import Walkthrough
 
 QUIET_HOSTILE_RANGE = 1500.0
+DIALOGUE_CLEARANCE = 500
 SAVE_WAIT_S = 20.0
 SAVE_WAIT_MS = 500  # one harness `wait` turn while the quicksave is written
 PLAYER_REF = 0x14
@@ -96,6 +99,66 @@ def _ref(raw: Any) -> int | None:
         return None
 
 
+def ready_bed(rec: dict, obs: dict, saved: dict) -> tuple[int, str] | None:
+    """Before resting, preserve the actual bed pick independently of the optional approach samples."""
+    if saved.get("ready_to_level_up") is not True or type(saved.get("level")) is not int:
+        return None
+    from vibqa.play.vision import _is_bed
+
+    raw = obs.get("target") or {}
+    shown = (rec.get("model_obs_after") or {}).get("target") or {}
+    ref = protocol.fmt_id(_ref(raw.get("ref")))
+    if (
+        (rec.get("action") or {}).get("type") in ("travel", "go_to")
+        and (rec.get("result", {}).get("go_to") or {}).get("outcome") == "arrived"
+        and ref and shown.get("ref") == ref and raw.get("form_type") == 32 and _is_bed(shown)
+        and obs.get("crime_warning") is False and shown.get("crime_warning") is False
+        and not why_not_quiet(obs)
+    ):
+        return saved["level"], ref
+    return None
+
+
+def interaction_target(rec: dict, obs: dict, sampled: set[str], *, pending_fade: bool = False) -> str | None:
+    """Match a quiet arrival. A pending fade permits a neutral wait at a static target only."""
+    if len(sampled) >= 8 or (rec.get("result", {}).get("go_to") or {}).get("outcome") != "arrived":
+        return None
+    action = rec.get("action") or {}
+    if action.get("type") == "go_to":
+        intended = action.get("ref")
+    elif action.get("type") == "travel":
+        survey = (rec.get("model_obs") or {}).get("survey") or []
+        entry = next((hit for hit in survey if hit.get("i") == action.get("option")), {})
+        intended = entry.get("via_ref") or entry.get("ref")
+    else:
+        return None
+    raw = obs.get("target") or {}
+    target = (rec.get("model_obs_after") or {}).get("target") or {}
+    ref = protocol.fmt_id(_ref(raw.get("ref")))
+    kind = target.get("type")
+    if (
+        not ref or ref in sampled or ref != target.get("ref") or _ref(ref) != _ref(intended)
+        or kind != protocol.FORM_TYPES.get(raw.get("form_type"))
+        or target.get("crime_warning") or obs.get("crime_warning")
+        or why_not_quiet(obs) != ("fade" if pending_fade else None)
+        or (pending_fade and kind in ("NPC_", "CREA"))
+    ):
+        return None
+    if kind == "NPC_" and target.get("dead") is False and target.get("hostile") is False:
+        return ref
+    if (
+        (kind == "BOOK" or (kind == "ACTI" and target.get("name")))
+        and _ref(raw.get("base")) and target.get("crime_warning") is False
+        and obs.get("crime_warning") is False
+    ):
+        return ref
+    if kind in ("NPC_", "CREA") and target.get("dead") is True:
+        return ref
+    if kind == "CONT" or (kind == "DOOR" and target.get("leads_to")):
+        return ref
+    return None
+
+
 def why_not_quiet(obs: dict[str, Any]) -> str | None:
     """None when a save is a stable start: a valid sample, no menu or fade, on land, no live hostile near.
     Otherwise the reason (the save waits for a later turn)."""
@@ -104,8 +167,6 @@ def why_not_quiet(obs: dict[str, Any]) -> str | None:
         return "invalid sample"
     if int(obs.get("mode", 0)) != 1:
         return "menu"
-    if obs.get("fade_lock"):
-        return "fade"
     if isinstance(obs.get("hp"), (int, float)) and obs["hp"] <= 0:
         return "dead"
     body = obs.get("body") if isinstance(obs.get("body"), dict) else {}
@@ -119,6 +180,9 @@ def why_not_quiet(obs: dict[str, Any]) -> str | None:
             continue
         if pos and n.get("pos") and math.dist(pos, n["pos"]) <= QUIET_HOSTILE_RANGE:
             return "hostile near"
+    # Only a fade with no other hazard is eligible for an arrival wait.
+    if obs.get("fade_lock"):
+        return "fade"
     return None
 
 
@@ -152,7 +216,7 @@ def commit(
     qs = session.sandbox / "Saves" / "quicksave.ess"
     before = qs.stat().st_mtime_ns if qs.is_file() else 0
     turn = session.turn_index
-    clean = _clean_snapshot(session) if session.opt.goal == "new_game" else None
+    clean = _clean_snapshot(session) if is_new_game_lineage(session.opt.goal) else None
     session.execute({"type": "press", "key": "quicksave"}, actor="harness", phase="checkpoint")
     deadline = time.monotonic() + SAVE_WAIT_S
     last: tuple[int, int] | None = None
@@ -199,6 +263,8 @@ def commit(
     }
     if clean is not None:
         node["clean_progress"] = clean
+        if stats := advancement.snapshot(d / "save.ess"):
+            node["advancement"] = stats
     journal.write_once(d / "node.json", node)
     return node
 
@@ -239,6 +305,7 @@ def _clean_chain(root: Path, nid: Any) -> list[dict[str, Any]]:
         seen.add(nid)
         node = load(root, nid, verify=True)
         sid, turn = node.get("session_id"), node.get("turn")
+        goal = node.get("goal")
         if (
             not isinstance(sid, str)
             or not _ARTIFACT_ID.fullmatch(sid)
@@ -246,7 +313,8 @@ def _clean_chain(root: Path, nid: Any) -> list[dict[str, Any]]:
             or turn < 1
             or nid != node_id(sid, turn)
             or node.get("node_id") != nid
-            or node.get("goal") != "new_game"
+            or not isinstance(goal, str)
+            or not is_new_game_lineage(goal)
             or not node.get("save_sha256")
             or node.get("injected")
         ):
@@ -254,6 +322,8 @@ def _clean_chain(root: Path, nid: Any) -> list[dict[str, Any]]:
         chain.append(node)
         nid = node.get("parent")
         if nid == f"new_game:{sid}":
+            if goal != "new_game":
+                raise ValueError("New Game lineage must start with the new_game goal")
             return list(reversed(chain))
 
 
@@ -275,8 +345,15 @@ def _verify_turn(row: dict[str, Any], seq: int) -> tuple[int, bool]:
     if actor not in ("model", "human", "skill", "harness") or not isinstance(action, dict):
         raise ValueError("unrecognized input in New Game turn history")
     assisted = actor == "human" or (row.get("decision") or {}).get("source") in ("external", "mock")
+    # The shim may record markers privately. Only the model's input constitutes advice.
+    view = row.get("model_obs") or {}
+    if not isinstance(view, dict):
+        raise ValueError("invalid model observation in New Game turn history")
+    assisted |= bool(view.get("compass") or view.get("markers"))
     if row.get("attempt") != 0 or action.get("type") == "raw" or row.get("injected"):
         raise ValueError("injected, raw or restarted input in New Game turn history")
+    if "marker" in action:
+        raise ValueError("quest-marker input in New Game turn history")
     if protocol.at_load_menu(row.get("before") or {}):
         raise ValueError("input from load menu during New Game session")
     if action.get("type") == "menu_select" and _selects_saved_game(row):
@@ -304,10 +381,28 @@ def _verify_turn(row: dict[str, Any], seq: int) -> tuple[int, bool]:
     return seq + 1, assisted
 
 
+def remember_completions(titles: list[str], obs: dict[str, Any]) -> None:
+    """Keep unique completed titles from player-visible notifications, never driver claims."""
+    popup = v3.quest_popup(obs)
+    if popup.get("qadd_quest_message", "").casefold() == "quest completed":
+        title = popup.get("qadd_quest_name")
+        if title and title not in titles:
+            titles.append(title)
+    for line in obs.get("hud_since") or ():
+        if not isinstance(line, str):
+            continue
+        header, _, title = line.partition(":")
+        title = title.strip()
+        if header.strip().casefold() == "quest completed" and title and title not in titles:
+            titles.append(title)
+
+
 def _checkpoint_turns(
     path: Path,
     checkpoints: list[int],
     legacy_steps: list[dict[str, Any]],
+    completed: list[str] | None = None,
+    visits: Progress | None = None,
 ) -> Iterator[tuple[dict[str, Any], bool, int]]:
     """Validate one journal scan, yielding cumulative evidence at each requested F5."""
     first: dict[str, Any] = {}
@@ -343,6 +438,13 @@ def _checkpoint_turns(
                         first = {key: before.get(key) for key in ("mode", "top_menu", "cell_id")}
                     seq, turn_assisted = _verify_turn(current, seq)
                     assisted |= turn_assisted
+                    if visits is not None and current.get("model_turn") is not None:
+                        visits.remember_visit(current, source_session=path.parent.name)
+                    if (
+                        completed is not None and current.get("seq") is not None
+                        and current.get("phase") != "checkpoint"
+                    ):
+                        remember_completions(completed, current["after"])
                     if expected == fence:
                         if (
                             current["actor"] != "harness"
@@ -440,25 +542,25 @@ def _legacy_match_count(steps: list[dict[str, Any]], row: dict[str, Any], matche
     return matched
 
 
-def clean_progress(root: Path, node: dict[str, Any]) -> dict[str, Any]:
-    """Verify a saved New Game branch and return the guide prefix and human/mock attribution."""
+def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None = None) -> dict[str, Any]:
+    """Verify a branch rooted in New Game and return its guide prefix and human/mock attribution."""
     parent: dict[str, Any] | None = None
     plan: dict[str, Any] | None = None
     matched: list[str] = []
     assisted = False
     skipped: list[str] = []
+    completed: list[str] = []
     for sid, linked in groupby(
         _clean_chain(root, node.get("node_id")), key=lambda saved: saved["session_id"]
     ):
         saved_nodes = list(linked)
         session_dir = root / sid
         manifest = _read_json(session_dir / "manifest.json")
-        if (
-            not isinstance(manifest, dict)
-            or manifest.get("session_id") != sid
-            or manifest.get("goal") != "new_game"
-        ):
+        if not isinstance(manifest, dict) or manifest.get("session_id") != sid:
             raise ValueError(f"New Game session {sid!r} lacks its write-once session manifest")
+        goal = manifest.get("goal")
+        if any(saved["goal"] != goal for saved in saved_nodes):
+            raise ValueError(f"New Game session {sid!r} manifest goal does not match its checkpoints")
         turns = [saved["turn"] for saved in saved_nodes]
         if any(earlier >= later for earlier, later in pairwise(turns)):
             raise ValueError("New Game parent is not an earlier checkpoint in the session")
@@ -466,6 +568,8 @@ def clean_progress(root: Path, node: dict[str, Any]) -> dict[str, Any]:
         if session_plan is not None:
             Walkthrough(session_plan)  # validate the embedded plan before using it
         legacy = any(saved.get("clean_progress") is None for saved in saved_nodes)
+        if legacy and goal != "new_game":
+            raise ValueError(f"Continuation session {sid!r} lacks a clean checkpoint snapshot")
         legacy_proof: dict[str, Any] = {}
         if legacy:
             result = _read_json(session_dir / "result.json") or {}
@@ -474,7 +578,7 @@ def clean_progress(root: Path, node: dict[str, Any]) -> dict[str, Any]:
                 "launches": (result.get("run") or {}).get("launches"),
             }
         legacy_steps = session_plan.get("steps", []) if legacy and session_plan is not None else []
-        evidence = _checkpoint_turns(session_dir / "turns.jsonl", turns, legacy_steps)
+        evidence = _checkpoint_turns(session_dir / "turns.jsonl", turns, legacy_steps, completed, visits)
         assisted |= manifest.get("driver") in ("external", "mock")
         for saved, (first, input_assisted, legacy_count) in zip(saved_nodes, evidence, strict=True):
             assisted |= input_assisted
@@ -500,10 +604,13 @@ def clean_progress(root: Path, node: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("saved walkthrough prefix regressed from its parent")
             skipped = (snapshot or {}).get("skipped", [])
             matched, plan, parent = saved_matches, saved_plan, saved
+            if visits is not None:
+                visits.practice.checkpoint(Path(saved["save"]))
     return {
         "matched": matched,
         "assisted": assisted,
         "plan": plan,
+        **({"completed_quests": completed} if completed else {}),
         **({"skipped": skipped} if skipped else {}),
     }
 

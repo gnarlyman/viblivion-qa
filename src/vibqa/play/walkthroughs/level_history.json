@@ -1,0 +1,50 @@
+{
+  "examples": [
+    {
+      "actual_bonuses": {
+        "Endurance": 4,
+        "Intelligence": 4,
+        "Speed": 5
+      },
+      "class_id": "00023789",
+      "from_level": 1,
+      "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+      "majors_already_spent": 2,
+      "other_major_gains": {
+        "Blade": 1,
+        "Restoration": 2
+      },
+      "ranks_between_saves": {
+        "Endurance": {
+          "Armorer": 2,
+          "Block": 3,
+          "Heavy Armor": 3
+        },
+        "Intelligence": {
+          "Alchemy": 6,
+          "Conjuration": 1,
+          "Mysticism": 1
+        },
+        "Speed": {
+          "Acrobatics": 2,
+          "Athletics": 2,
+          "Light Armor": 11
+        }
+      },
+      "sources": [
+        {
+          "node_id": "MQ02_terra_04_t00193",
+          "save_sha256": "cc23dea990ee485f8a2d207f224610ceab93b9f68a438cb0fa7163ceebf55f1d"
+        },
+        {
+          "node_id": "L5_terra_39_t00088",
+          "save_sha256": "2047eff7740f6d6a8d03477b212ad210ce2d4a7024f016269df070c4f2fe664f"
+        },
+        {
+          "node_id": "L5_terra_39_t00105",
+          "save_sha256": "787a62a588866eef57098a741440b609c61de0e1fa06eb60f422c206bc187e5f"
+        }
+      ]
+    }
+  ]
+}

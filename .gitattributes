@@ -1,4 +1,5 @@
 # Preserve exact byte-for-byte SHA-256 hashes checked by `vibqa doctor` and `scenarios/index.json`
 sandbox_config/** binary
 scenarios/scripts/*.txt text eol=lf
+src/vibqa/play/goals/history/** binary
 *.ess binary

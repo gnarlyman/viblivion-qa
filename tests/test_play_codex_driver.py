@@ -129,12 +129,23 @@ def test_strict_variants_cover_the_selected_protocol(source):
     variants = result["properties"]["action"]["anyOf"]
     fields = source["properties"]["action"]["properties"]
     assert {s["properties"]["type"]["enum"][0] for s in variants} == set(fields["type"]["enum"])
+    assert {key for v in variants for key in v["properties"]} == set(fields)
     for v in variants:
         assert set(v["properties"]) == set(v["required"])
         assert not v["additionalProperties"]
         assert set(v["properties"]) <= set(fields)
     if "marker" not in fields:
         assert "marker" not in json.dumps(variants)
+    attacks = [v for v in variants if v["properties"]["type"]["enum"] == ["attack"]]
+    if "style" in fields:
+        assert {frozenset(v["required"]) for v in attacks} == {
+            frozenset(("type", "ref")), frozenset(("type", "ref", "style"))
+        }
+        assert all(
+            v["properties"]["style"]["enum"] == ["auto", "melee", "guarded"]
+            and v["properties"]["type"]["enum"] == ["attack"]
+            for v in variants if "style" in v["properties"]
+        )
 
 
 def _make(path: Path, *flags, role=None):
@@ -206,6 +217,41 @@ def test_session_shares_images_only_with_enabled_model_drivers(tmp_path, driver,
     assert bool(session._call_driver.call_args.args[0].screenshot) == expected
     log = session._append.call_args.args[1]
     assert log["driver"] == driver and log["model_id"] == "model" and bool(log["screenshot"]) == expected
+
+
+def test_completed_turn_preserves_pre_reply_error_count_without_provider_text(tmp_path, monkeypatch):
+    _, child = _process(monkeypatch)
+    events = _events()
+    events[2:2] = [{"type": "error", "message": "PRIVATE"} for _ in range(4)]
+    child.communicate.return_value = ("\n".join(map(json.dumps, events)), None)
+    decision = _driver(tmp_path).decide(DecisionRequest("Goal", "rules", [], "", {}, 0))
+    assert decision.reply == events[-2]["item"]["text"]
+    assert "PRIVATE" not in str(decision)
+    assert [e["type"] for e in json.loads(decision.raw)["events"][2:-2]] == ["error"] * 4
+    assert parse_codex_response(decision.raw) == (decision.reply, "test-1", "my-model", decision.usage)
+
+
+@pytest.mark.parametrize("fault", ["trailing", "tool", "extra", "many", "rc", "unfinished", "message"])
+def test_error_notices_never_excuse_ambiguous_codex_turns(tmp_path, monkeypatch, fault):
+    _, child = _process(monkeypatch)
+    events = _events()
+    note = {"type": "error", "message": "PRIVATE"}
+    events.insert(3 if fault == "trailing" else 2, note)
+    if fault == "tool":
+        events.insert(3, {"type": "item.completed", "item": {"type": "command_execution"}})
+    if fault == "extra":
+        note["item"] = {"type": "agent_message", "text": "PRIVATE"}
+    if fault == "many":
+        events[2:2] = [note] * 8
+    if fault == "rc":
+        child.returncode = 1
+    if fault == "unfinished":
+        events[-1]["type"] = "turn.failed"
+    if fault == "message":
+        note["message"] = {"type": "tool", "text": "PRIVATE"}
+    child.communicate.return_value = ("\n".join(map(json.dumps, events)), None)
+    decision = _driver(tmp_path).decide(DecisionRequest("Goal", "rules", [], "", {}, 0))
+    assert decision.reply is None and decision.error and "PRIVATE" not in str(decision)
 
 
 def test_unexpected_events_do_not_turn_into_actions_or_leak_tool_payloads(tmp_path, monkeypatch):

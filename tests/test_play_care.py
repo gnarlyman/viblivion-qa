@@ -13,13 +13,23 @@ def _effect(name="Restore Health", target="self"):
 
 def _session(monkeypatch, *, hp=56, mp=80, potion=False, gain=8, confirm=True):
     s = SimpleNamespace(
-        cur=dict(hp=hp, mp=mp, mode=1, nearby=[], pos=[0, 0, 0]),
+        cur=dict(
+            hp=hp,
+            mp=mp,
+            mode=1,
+            nearby=[],
+            nearby_ok=1,
+            pos=[0, 0, 0],
+            cell_id="0000003C",
+            valid={"player": True, "cell": True, "im": True},
+        ),
         seq=0,
         peak_hp=80,
         opt=SimpleNamespace(width=640, height=480),
         log=[],
         pending=0,
         selected=False,
+        new_game=True,
     )
     s.magic = SimpleNamespace(
         lookup=lambda label, potion: [_effect()] if label != "Fire" else [_effect("Fire Damage", "target")]
@@ -86,6 +96,49 @@ def test_repeat_casts_are_measured_until_recovered(monkeypatch):
     assert care.heal(s)["steps"] == 0
 
 
+@pytest.mark.parametrize("mode", ["clears", "permanent", "danger", "menu"])
+def test_after_magic_menu_only_wait_out_a_brief_safe_fade(monkeypatch, mode):
+    s = _session(monkeypatch, hp=72)
+    step = s.step
+
+    def flicker(tf, kind):
+        previous = s.cur.get("menu")
+        step(tf, kind)
+        if kind == "heal_tab" and previous == "magic":
+            s.cur["fade_lock"] = 1
+        if kind == "heal_menu_fade":
+            assert tf.frames == 6 and not tf.lines
+            if mode == "clears":
+                s.cur["fade_lock"] = 0
+            elif mode == "danger":
+                s.cur["hp"] -= 1
+            elif mode == "menu":
+                s.cur["mode"] = 2
+        return s.cur
+
+    s.step = flicker
+    result = care.heal(s)
+    assert s.log.count("heal_menu_fade") == (10 if mode == "permanent" else 1)
+    if mode == "clears":
+        assert result["outcome"] == "restored" and "heal_cast" in s.log
+    else:
+        assert result["outcome"] in ("interrupted", "unsafe") and "heal_cast" not in s.log
+
+
+def test_displacement_during_settle_returns_before_opening_menu(monkeypatch):
+    s = _session(monkeypatch)
+    step = s.step
+
+    def displaced(tf, kind):
+        outcome = step(tf, kind)
+        s.cur["pos"] = [-332, -218, -151]
+        return outcome
+
+    s.step = displaced
+    assert care.heal(s)["outcome"] == "displaced"
+    assert s.log == ["heal_settle"]
+
+
 def test_potion_before_magic_then_only_cover_the_remaining_injury(monkeypatch):
     s = _session(monkeypatch, hp=60, potion=True)
     result = care.heal(s)
@@ -93,6 +146,170 @@ def test_potion_before_magic_then_only_cover_the_remaining_injury(monkeypatch):
     assert [use["name"] for use in result["uses"]] == ["Potion", "Heal"]
     s = _session(monkeypatch, hp=68, potion=True)
     assert care.heal(s)["outcome"] == "restored" and "heal_magic" not in s.log
+
+
+def _learned_heal(s, *, complete=True, known=True, max_hp=80, kind="spell", effects=None):
+    fid = "00000136"
+    s.cur["possessions"] = {
+        "max_hp": max_hp,
+        "spells_complete": complete,
+        "spells": [{"id": fid}] if known else [],
+    }
+    description = {"name": "Heal", "kind": kind, "effects": [_effect()] if effects is None else effects}
+    s.magic.describe = lambda spell: description if spell == fid else {}
+
+
+@pytest.mark.parametrize("case", [
+    "partial", "restored", "no_gain", "no_air", "unknown", "wrong_selection", "hostile",
+    "incomplete", "hurt", "submerge", "menu", "timed", "legacy", "not_healing", "low_mp",
+])
+def test_surface_heal_only_taps_a_verified_selected_spell_once(monkeypatch, case):
+    s = _session(monkeypatch, hp=72 if case == "restored" else 56, potion=True,
+                 gain=0 if case == "no_gain" else 8)
+    _learned_heal(s, complete=case != "incomplete",
+                  effects=[_effect("Restore Fatigue")] if case == "not_healing" else None)
+    s.cur["body"] = dict(swimming=1, underwater=0, breath=20.2, breath_max=20.2)
+    s.cur["possessions"]["selected_spell"] = "00000008" if case == "wrong_selection" else "00000136"
+    s.selected = True
+    s.new_game = case != "legacy"
+    s.turns = []
+    if case == "no_air":
+        s.cur["body"].update(underwater=1, breath=18)
+    if case == "unknown":
+        del s.cur["body"]["breath_max"]
+    if case == "low_mp":
+        s.cur["mp"] = 0
+    if case == "hostile":
+        s.cur["nearby"] = [{"ref": "10", "ft": 36, "dead": 0, "hostile": 1, "pos": [50, 0, 0]}]
+    if case == "timed":
+        s.cur["possessions"]["effects"] = [dict(code="REHE", active=True, state="timed", remaining_s=2)]
+    raw_step = s.step
+
+    def step(tf, kind):
+        obs = raw_step(tf, kind)
+        if kind == "heal_cast":
+            if case == "hurt":
+                obs["hp"] -= 5
+            elif case == "submerge":
+                obs["body"] = dict(swimming=1, underwater=1, breath=19, breath_max=20.2)
+            elif case == "menu":
+                obs["mode"] = 2
+        return obs
+
+    s.step = step
+    result = care.heal(s)
+    if case in {"partial", "restored", "no_gain"}:
+        assert result["outcome"] == case
+        assert result["uses"][0]["hp"] == [s.cur["hp"] - (0 if case == "no_gain" else 8), s.cur["hp"]]
+        assert s.log.count("heal_cast") == 1 and set(s.log) == {"heal_cast", "heal_settle"}
+        assert result["frames"] <= 90
+    elif case in {"hurt", "submerge", "menu"}:
+        assert result["outcome"] in {"unsafe", "interrupted"} and s.log == ["heal_cast"]
+    else:
+        assert not s.log and not result["uses"]
+
+
+def test_safe_learned_heal_conserves_a_potion_by_using_magic_first(monkeypatch):
+    s = _session(monkeypatch, hp=72, potion=True)
+    _learned_heal(s)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "restored"
+    assert [use["name"] for use in result["uses"]] == ["Heal"]
+    assert s.log.count("heal_cast") == 1 and "heal_inventory" not in s.log
+
+
+def test_after_a_safe_kill_the_same_policy_preserves_emergency_potions(monkeypatch):
+    s = _session(monkeypatch, hp=72, potion=True)
+    _learned_heal(s)
+    monkeypatch.setattr(skills, "attack", lambda *_: {"outcome": "killed", "steps": 1, "frames": 20})
+
+    result = care.attack(s, "00000010")
+
+    assert result["care"]["outcome"] == "restored"
+    assert [use["name"] for use in result["care"]["uses"]] == ["Heal"]
+    assert "heal_inventory" not in s.log
+
+
+@pytest.mark.parametrize(
+    ("hp", "clean", "book"),
+    [
+        (40, True, {}),
+        (39, True, {}),
+        (72, False, {}),
+        (72, True, {"complete": False}),
+        (72, True, {"known": False}),
+        (72, True, {"max_hp": None}),
+        (72, True, {"kind": "ability"}),
+        (72, True, {"effects": [_effect(target="touch")]}),
+        (72, True, {"effects": [_effect(), _effect("Damage Health")]}),
+    ],
+)
+def test_critical_or_unconfirmed_cases_keep_the_potion_first(monkeypatch, hp, clean, book):
+    s = _session(monkeypatch, hp=hp, potion=True)
+    s.new_game = clean
+    _learned_heal(s, **book)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "restored"
+    assert result["uses"][0]["name"] == "Potion"
+    assert s.log.index("heal_inventory") == 1
+
+
+@pytest.mark.parametrize("options", [{"confirm": False}, {"mp": 0}, {"gain": 0}])
+def test_unusable_learned_spell_can_fall_back_to_potion(monkeypatch, options):
+    s = _session(monkeypatch, hp=72, potion=True, **options)
+    _learned_heal(s)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "restored" and result["uses"][-1]["name"] == "Potion"
+    assert s.log.index("heal_magic") < s.log.index("heal_inventory")
+
+
+def test_partial_renewable_heal_does_not_spend_potion_at_magicka_limit(monkeypatch):
+    s = _session(monkeypatch, hp=56, mp=19, potion=True)
+    _learned_heal(s)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "low_magicka"
+    assert result["hp_after"] == 64 and "heal_inventory" not in s.log
+
+
+def test_safety_recheck_blocks_potions_and_casts_on_new_danger(monkeypatch):
+    s = _session(monkeypatch, hp=72, potion=True)
+    _learned_heal(s)
+    step = s.step
+
+    def danger(tf, kind):
+        raw = step(tf, kind)
+        if kind == "heal_tab":
+            raw["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [50, 0, 0]}]
+        return raw
+
+    s.step = danger
+    assert care.heal(s)["outcome"] == "unsafe"
+    assert s.log[-1] == "heal_tab"
+    assert not {"heal_cast", "heal_inventory"} & set(s.log)
+
+
+def test_new_damage_during_cast_does_not_open_potion_menu(monkeypatch):
+    s = _session(monkeypatch, hp=72, potion=True)
+    _learned_heal(s)
+    step = s.step
+
+    def damage(tf, kind):
+        raw = step(tf, kind)
+        if kind == "heal_cast":
+            raw["hp"] -= 5
+        return raw
+
+    s.step = damage
+    assert care.heal(s)["outcome"] == "unsafe"
+    assert s.log[-1] == "heal_cast" and "heal_inventory" not in s.log
 
 
 @pytest.mark.parametrize(
@@ -143,6 +360,12 @@ def test_unknown_mixed_and_touch_effects_never_automatically_used(monkeypatch):
         assert "click" not in s.log
 
 
+def test_restore_health_profile_requires_complete_positive_effects():
+    assert care.restores_health([_effect()])
+    for effects in (None, [], _effect(), [None], [dict(_effect(), magnitude=None)]):
+        assert not care.restores_health(effects)
+
+
 def test_attack_only_recovers_after_a_safe_kill(monkeypatch):
     s = _session(monkeypatch)
     foe = dict(ref="10", ft=36, dead=0, hostile=1, pos=[100, 0, 0])
@@ -162,8 +385,9 @@ def test_attack_only_recovers_after_a_safe_kill(monkeypatch):
     assert result["care"]["hp_after"] == 80
 
 
-def test_heal_is_only_for_new_game_and_outside_menus():
-    reply = dict(action={"type": "heal"}, why="injured")
+@pytest.mark.parametrize("kind", ["heal", "recover_magicka", "wait_hour"])
+def test_heal_is_only_for_new_game_and_outside_menus(kind):
+    reply = dict(action={"type": kind}, why="injured")
     assert v3.validate_reply_v3(reply, clean=True)["action"] == reply["action"]
     for options in [{}, {"clean": True, "menu_kind": "magic"}]:
         with pytest.raises(protocol.ActionError):
@@ -175,6 +399,30 @@ def test_live_max_and_missing_potions_avoid_unneeded_inventory(monkeypatch):
     s.cur["possessions"] = dict(max_hp=64, items=[], items_complete=True)
     assert care.heal(s)["outcome"] == "restored"
     assert "heal_inventory" not in s.log and s.log.count("heal_cast") == 1
+
+
+@pytest.mark.parametrize("phase", ["safe", "damage", "unknown", "no_gain", "full", "limit"])
+def test_recover_magicka_is_passive_and_bounded(monkeypatch, phase):
+    s = _session(monkeypatch, hp=80, mp=80 if phase == "full" else 60)
+    s.cur["possessions"] = {} if phase == "unknown" else {"max_mp": 80}
+
+    def wait(tf, kind):
+        assert not tf.lines and tf.frames == protocol.SHIM_FPS
+        s.log.append(kind)
+        gain = {"no_gain": 0, "limit": 0.5}.get(phase, 5)
+        s.cur = dict(s.cur, mp=s.cur["mp"] + gain, frames_run=tf.frames, hp=76 if phase == "damage" else 80)
+        return s.cur
+
+    s.step = wait
+    result = care.recover_magicka(s)
+    assert set(s.log) <= {"heal_regen"}
+    assert (
+        result["steps"]
+        == {"safe": 4, "damage": 1, "unknown": 0, "no_gain": 2, "full": 0, "limit": care.MAX_REGEN_STEPS}[
+            phase
+        ]
+    )
+    assert (result["outcome"] == "restored") == (phase in ("safe", "full"))
 
 
 def test_repeat_cast_waits_after_health_change(monkeypatch):
@@ -191,3 +439,209 @@ def test_timed_healing_effect_delays_recasting_but_other_effects_do_not(monkeypa
     assert care.heal(s)["outcome"] == "effect_active" and not s.log
     effect["code"] = "CHML"
     assert care.heal(s)["outcome"] == "restored"
+
+
+def _regen(s, *, gain=0, change=None):
+    step = s.step
+
+    def observe(tf, kind):
+        raw = step(tf, kind)
+        if kind == "heal_regen":
+            assert s.selected and raw["mode"] == 1
+            assert tf.frames == protocol.SHIM_FPS and not tf.lines
+            raw["mp"] += gain
+            raw.update(change or {})
+        return raw
+
+    s.step = observe
+
+
+def test_waits_after_cast_cooldown_until_the_equipped_heal_is_affordable(monkeypatch):
+    s = _session(monkeypatch, hp=64, mp=19)
+    _regen(s, gain=10)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "restored"
+    assert [use["mp"][0] for use in result["uses"]] == [19, 20]
+    assert s.log.count("heal_magic") == 1
+    casts = [i for i, name in enumerate(s.log) if name == "heal_cast"]
+    assert s.log[casts[0] + 1 : casts[1]] == ["heal_settle", "heal_recover", "heal_regen", "heal_regen"]
+
+
+def test_recovery_budget_is_shared_across_casts(monkeypatch):
+    s = _session(monkeypatch, mp=18)
+    monkeypatch.setattr(care, "MAX_REGEN_STEPS", 3)
+    _regen(s, gain=10)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "low_magicka"
+    assert s.log.count("heal_regen") == 3
+    assert s.log.count("heal_cast") == 2
+
+
+def test_no_regeneration_returns_after_the_first_flat_poll(monkeypatch):
+    s = _session(monkeypatch, mp=19)
+    _regen(s)
+
+    assert care.heal(s)["outcome"] == "low_magicka"
+    assert s.log[-2:] == ["heal_recover", "heal_regen"]
+
+
+@pytest.mark.parametrize(
+    ("change", "outcome"),
+    [
+        ({"hp": 55}, "unsafe"),
+        ({"nearby": [{"ref": "10", "ft": 36, "dead": 0, "hostile": 1, "pos": [50, 0, 0]}]}, "unsafe"),
+        ({"body": {"swimming": 1}}, "unsafe"),
+        ({"mode": 2, "menu": "dialogue"}, "interrupted"),
+        ({"top_menu": 1011}, "interrupted"),
+        ({"fade_lock": 1}, "interrupted"),
+        ({"cell_id": "0000003D"}, "interrupted"),
+        ({"nearby_ok": 0}, "interrupted"),
+        ({"valid": {"player": False, "cell": True, "im": True}}, "interrupted"),
+        ({"mp": None}, "low_magicka"),
+        ({"possessions": {"selected_spell": "00000002"}}, "no_confirmed_spell"),
+    ],
+)
+def test_regen_stops_on_damage_danger_or_lost_evidence(monkeypatch, change, outcome):
+    s = _session(monkeypatch, mp=10)
+    s.cur["possessions"] = {"selected_spell": "00000136"}
+    _regen(s, gain=10, change=change)
+
+    assert care.heal(s)["outcome"] == outcome
+    assert s.log[-1] == "heal_regen" and "heal_cast" not in s.log
+
+
+@pytest.mark.parametrize(
+    ("options", "obs", "outcome"),
+    [
+        ({"confirm": False}, {}, "no_confirmed_spell"),
+        ({"mp": None}, {}, "low_magicka"),
+        ({"mp": float("nan")}, {}, "low_magicka"),
+        ({}, {"nearby_ok": 0}, "interrupted"),
+        ({}, {"possessions": {"max_mp": 12, "items": [], "items_complete": True}}, "low_magicka"),
+    ],
+)
+def test_regen_requires_confirmed_spell_and_safe_sample(monkeypatch, options, obs, outcome):
+    s = _session(monkeypatch, **{"mp": 10, **options})
+    s.cur.update(obs)
+
+    assert care.heal(s)["outcome"] == outcome
+    assert not {"heal_regen", "heal_cast"} & set(s.log)
+
+
+def _known_touch_spell(s, *, max_mp=80, known=True, **changes):
+    fid = "000A9367"
+    s.cur["possessions"] = {
+        "items": [],
+        "items_complete": True,
+        "spells": [{"id": fid}] if known else [],
+        "max_mp": max_mp,
+    }
+    description = {
+        "kind": "spell",
+        "effects": [
+            {
+                "code": "FIDG",
+                "range": "touch",
+                "hostile": True,
+                "detrimental": True,
+                "magnitude": 6,
+                **changes,
+            }
+        ],
+    }
+    s.magic.describe = lambda spell: description if spell == fid else {}
+
+
+@pytest.mark.parametrize(("max_mp", "target"), [(80, 38), (40, 20)])
+def test_heal_reserves_only_two_heals_or_half_capacity(monkeypatch, max_mp, target):
+    s = _session(monkeypatch, hp=72, mp=19)
+    _known_touch_spell(s, max_mp=max_mp)
+    _regen(s, gain=2)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "restored"
+    assert result["reserve"] == {"target_mp": target, "mp": [0, target], "gained_mp": target}
+    assert s.log.count("heal_regen") == target // 2
+    assert s.log.count("heal_cast") == 1 and s.log.count("heal_magic") == 1
+
+
+def test_post_heal_reserve_uses_only_the_remaining_wait_budget(monkeypatch):
+    s = _session(monkeypatch, hp=72, mp=9)
+    _known_touch_spell(s)
+    monkeypatch.setattr(care, "MAX_REGEN_STEPS", 3)
+    _regen(s, gain=10)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "restored"
+    assert result["reserve"] == {"target_mp": 38, "mp": [0, 20], "gained_mp": 20}
+    assert s.log.count("heal_regen") == 3
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"known": False},
+        {"range": "target"},
+        {"range": "self"},
+        {"hostile": False},
+        {"detrimental": False},
+        {"code": "ABFA"},
+        {"magnitude": 0},
+    ],
+)
+def test_reserve_requires_an_observed_hostile_touch_damage_spell(monkeypatch, options):
+    s = _session(monkeypatch, hp=72, mp=19)
+    _known_touch_spell(s, **options)
+    _regen(s, gain=10)
+
+    result = care.heal(s)
+
+    assert result["outcome"] == "restored" and "reserve" not in result
+    assert "heal_regen" not in s.log
+
+
+@pytest.mark.parametrize(("hp", "mp", "clean"), [(80, 19, True), (72, 57, True), (72, 19, False)])
+def test_reserve_does_not_wait_without_need_after_a_clean_cast(monkeypatch, hp, mp, clean):
+    s = _session(monkeypatch, hp=hp, mp=mp)
+    s.new_game = clean
+    _known_touch_spell(s)
+    _regen(s, gain=10)
+
+    assert care.heal(s)["outcome"] == "restored"
+    assert "heal_regen" not in s.log
+
+
+def test_reserve_stops_after_no_regeneration_or_new_danger(monkeypatch):
+    s = _session(monkeypatch, hp=72, mp=19)
+    _known_touch_spell(s)
+    _regen(s)
+
+    result = care.heal(s)
+    assert result["outcome"] == "restored" and "reserve" not in result
+    assert s.log.count("heal_regen") == 2  # One flat cooldown poll, then stop.
+
+    s = _session(monkeypatch, hp=72, mp=19)
+    _known_touch_spell(s)
+    _regen(
+        s, gain=1, change={"nearby": [{"ref": "10", "ft": 36, "dead": 0, "hostile": 1, "pos": [50, 0, 0]}]}
+    )
+
+    result = care.heal(s)
+    assert result["outcome"] == "restored" and result["reserve"]["gained_mp"] == 1
+    assert s.log.count("heal_regen") == 1
+
+
+def test_reserve_does_not_treat_new_injury_as_restored(monkeypatch):
+    s = _session(monkeypatch, hp=72, mp=19)
+    _known_touch_spell(s)
+    _regen(s, gain=1, change={"hp": 75})
+
+    result = care.heal(s)
+    assert result["outcome"] == "unsafe" and result["hp_after"] == 75
+    assert s.log.count("heal_regen") == 1

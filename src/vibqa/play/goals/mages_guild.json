@@ -1,0 +1,15 @@
+{
+  "id": "mages_guild",
+  "requires_new_game_node": true,
+  "goal_text": "Prepare for the next expedition. Join the Mages Guild and obtain a Novice Mortar & Pestle for alchemy. Prefer free equipment that members are allowed to take. Do not steal, trespass or accept a dangerous recommendation job. Check your current class, skills and supplies, and choose a sensible route. Finish in gameplay with the mortar in your inventory.",
+  "walkthrough": "mages_guild.txt",
+  "private": {
+    "watch": "q0002CD10:10:24:50:90:100,i000105E3,i0000000F"
+  },
+  "success": {
+    "gates": [
+      {"id": "member", "quests": {"0002CD10": [50]}},
+      {"id": "equipped_for_alchemy", "quests": {"0002CD10": [50]}, "items": {"000105E3": {"min": 1}}, "in_game": true}
+    ]
+  }
+}

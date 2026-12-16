@@ -212,3 +212,75 @@ def test_replay_variation_does_not_hide_a_crash(comparison):
     card = compare_runs(cfg, db, baseline_id, candidate_id)["scorecard"]
     assert card["hard_gate_failed"] and card["verdict_label"] == "STATE/SYSTEM FAILURE"
     assert any("Stability" in reason for reason in card["hard_gate_reasons"])
+
+
+def _reading(spec=None, *, control=False):
+    from vibqa.compare.ess_diff import ATTRIBUTE_NAMES
+
+    initial = {
+        **dict.fromkeys(ATTRIBUTE_NAMES, 0), "Skill Increases": 6, "Books Read": 5, "Skill Books Read": 2,
+    }
+    earned = {**initial, "Endurance": 1, "Skill Increases": 7, "Books Read": 6, "Skill Books Read": 3}
+    return {
+        "spec": spec or {"kind": "skill_book", "skill": "Armorer", "book_base": "000243D9",
+                         "control": control, "save_sha256": "a" * 64},
+        "activate_delivered": not control, "snapshot_sha256": "b" * 64, "passed": True, "reason": "verified",
+        "skill": "Armorer", "book_base": "000243D9", "level_before": 1, "level_after": 1,
+        "skill_before": 10, "skill_after": 10 if control else 11, "other_rank_changes": {},
+        "book_count_before": 0, "book_count_after": 0,
+        "credit_before": initial, "credit_after": dict(initial) if control else earned,
+    }
+
+
+@pytest.mark.parametrize("control", [False, True])
+def test_comparison_accepts_measured_skill_books_and_omissions(comparison, control):
+    cfg, db, baseline_id, candidate_id = comparison
+    _finish(db, baseline_id, _reading(control=control))
+    _finish(db, candidate_id, _reading(control=control))
+    card = compare_runs(cfg, db, baseline_id, candidate_id)["scorecard"]
+    assert card["probe"]["passed"] and not card["hard_gate_failed"]
+
+
+@pytest.mark.parametrize("control, field, value", [
+    (False, "skill", "Block"), (False, "book_base", "000243E8"), (False, "activate_delivered", False),
+    (False, "snapshot_sha256", "a" * 64), (False, "snapshot_sha256", None), (False, "skill_after", 10),
+    (False, "other_rank_changes", {"Blade": 1}), (False, "book_count_after", 1),
+    (False, "book_count_before", None), (False, "level_after", 2), (True, "skill_after", 11),
+    (True, "activate_delivered", True),
+    (False, "credit_before", None), (True, "credit_after", {}),
+])
+def test_book_comparison_rejects_uncorroborated_success(comparison, control, field, value):
+    cfg, db, baseline_id, candidate_id = comparison
+    evidence = _reading(control=control)
+    _finish(db, baseline_id, evidence)
+    _finish(db, candidate_id, {**evidence, field: value})
+    card = compare_runs(cfg, db, baseline_id, candidate_id)["scorecard"]
+    assert card["hard_gate_failed"] and not card["probe"]["passed"]
+    assert card["hard_gate_reasons"] == ["Probe candidate lacks consistent skill book evidence"]
+
+
+@pytest.mark.parametrize("comparison", ["s_probe_skill_book_armorer"], indirect=True)
+def test_book_comparison_rejects_two_passing_attestations_for_another_kind(comparison):
+    cfg, db, baseline_id, candidate_id = comparison
+    _finish(db, baseline_id, _fight(True))
+    _finish(db, candidate_id, _fight(True))
+    card = compare_runs(cfg, db, baseline_id, candidate_id)["scorecard"]
+    assert card["hard_gate_failed"] and not card["probe"]["passed"]
+    assert len(card["hard_gate_reasons"]) == 2
+    assert all("wrong interaction kind" in reason for reason in card["hard_gate_reasons"])
+
+
+@pytest.mark.parametrize("change", ["rank", "books", "attribute"])
+def test_book_comparison_requires_agreement_about_the_shared_seed(comparison, change):
+    cfg, db, baseline_id, candidate_id = comparison
+    _finish(db, baseline_id, _reading())
+    other = _reading()
+    if change == "rank":
+        other.update(skill_before=11, skill_after=12)
+    else:
+        for key in ("credit_before", "credit_after"):
+            other[key]["Books Read" if change == "books" else "Endurance"] += 1
+    _finish(db, candidate_id, other)
+    card = compare_runs(cfg, db, baseline_id, candidate_id)["scorecard"]
+    assert card["hard_gate_failed"] and not card["probe"]["passed"]
+    assert card["hard_gate_reasons"] == ["Probe baseline and candidate disagree on the skill book checkpoint"]

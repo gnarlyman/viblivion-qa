@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
+from vibqa.play import combat_magic, danger, skills, v3
 from vibqa.play import protocol as P
-from vibqa.play import skills, v3
 
 MAX_CASTS = 8
 MAX_WAIT_S = 6
+MAX_REGEN_STEPS = 24  # One second of ordinary gameplay per step, shared across one heal.
+
+
+def _number(value: Any) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
 
 
 def annotate(menu: dict[str, Any] | None, catalog: Any) -> None:
@@ -26,15 +32,29 @@ def annotate(menu: dict[str, Any] | None, catalog: Any) -> None:
 def _remedy(row: dict[str, Any], potion: bool) -> bool:
     if row.get("category") != ("Potions" if potion else "Spells"):
         return False
-    if not potion and not isinstance(row.get("stats", {}).get("magicka_cost"), (int, float)):
+    if not potion:
+        cost = row.get("stats", {}).get("magicka_cost")
+        if not _number(cost) or cost < 0:
+            return False
+    return restores_health(row.get("effects"))
+
+
+def restores_health(effects: Any) -> bool:
+    return self_restoration(effects, "Restore Health")
+
+
+def self_restoration(effects: Any, effect: str) -> bool:
+    """Verify a profile contains only the requested beneficial self effect."""
+    if not isinstance(effects, list) or not effects:
         return False
-    effects = row.get("effects")
-    return bool(effects) and all(
-        e.get("effect") == "Restore Health"
+    return all(
+        isinstance(e, dict)
+        and e.get("effect") == effect
         and e.get("range") == "self"
         and e.get("hostile") is False
         and e.get("detrimental") is False
-        and e.get("magnitude", 0) > 0
+        and _number(e.get("magnitude"))
+        and e["magnitude"] > 0
         for e in effects
     )
 
@@ -45,7 +65,7 @@ def target_hp(obs: dict[str, Any], peak: float) -> float:
 
 
 def risk(obs: dict[str, Any]) -> str | None:
-    if obs.get("mode") != 1 or not isinstance(obs.get("hp"), (int, float)) or obs["hp"] <= 0:
+    if obs.get("mode") != 1 or not _number(obs.get("hp")) or obs["hp"] <= 0:
         return "interrupted"
     if skills.swimming(obs) or skills._hostiles(obs, skills.HOSTILE_NEAR):
         return "unsafe"
@@ -53,12 +73,15 @@ def risk(obs: dict[str, Any]) -> str | None:
 
 
 class _Recovery:
-    def __init__(self, session: Any):
+    def __init__(self, session: Any, purpose: str = "heal"):
         self.s = session
+        self.purpose = purpose
         self.goal = target_hp(session.cur, session.peak_hp)
         self.hp = session.cur.get("hp")
         self.frames = self.steps = 0
+        self.regen_steps = 0
         self.uses: list[dict[str, Any]] = []
+        self.reserve: dict[str, Any] | None = None
 
     def step(self, key: str, frames: int = 0) -> None:
         turn = (
@@ -66,9 +89,68 @@ class _Recovery:
             if frames
             else P.compile_action({"type": "press", "key": key}, self.s.seq)
         )
-        obs = self.s.step(turn, "heal_" + key)
+        obs = self.s.step(turn, self.purpose + "_" + key)
         self.frames += int(obs.get("frames_run", 0))
         self.steps += 1
+
+    def wait_hour(self, maximum: float) -> str:
+        """Advance the clock only when explicitly requested and Wait offers one hour."""
+        start = self.s.cur
+        if reason := self.regen_status(after_heal=True):
+            return reason
+        if self.s.pursuit.pending(start) or danger.assess(start, self.s.turns)["in_danger"]:
+            return "unsafe"
+        self.step("wait_menu")
+
+        def menu():
+            return v3.menu_of(self.s.cur, width=self.s.opt.width, height=self.s.opt.height, clean=True)
+
+        prompt = menu()
+        if not prompt or prompt["kind"] != "sleep_wait":
+            return "wait_blocked"
+        buttons = [r for r in prompt["options"] if r["label"] == "Wait"]
+        if len(buttons) == 1 and "1 hour" not in prompt["text"]:
+            # The slider remembers a previous wait. Never accept that duration.
+            if self.s.cur.get("cell_id") != start["cell_id"] or self.s.cur.get("hp") != self.hp:
+                return "interrupted"
+            reset = skills.set_hours(self.s, 1)
+            self.frames += reset["frames"]
+            self.steps += reset["steps"]
+            prompt = menu()
+            if reset["outcome"] != "set" or not prompt or prompt["kind"] != "sleep_wait":
+                return "wait_unconfirmed"
+            buttons = [r for r in prompt["options"] if r["label"] == "Wait"]
+        if len(buttons) != 1 or "1 hour" not in prompt["text"]:
+            return "wait_unconfirmed"
+        if self.s.cur.get("cell_id") != start["cell_id"] or self.s.cur.get("hp") != self.hp:
+            return "interrupted"
+        self.click(buttons[0])
+        if self.s.cur.get("mode") == 2:
+            countdown = menu()
+            if not countdown or countdown["kind"] != "sleep_wait" or [
+                r["label"] for r in countdown["options"]
+            ] != ["Cancel"]:
+                return "wait_unconfirmed"
+            self.step("countdown", 4 * P.SHIM_FPS)
+        for _ in range(10):
+            obs = self.s.cur
+            if obs.get("mode") != 1 or obs.get("cell_id") != start["cell_id"]:
+                return "interrupted"
+            if risk(obs) or obs["hp"] < self.hp:
+                return "unsafe"
+            if not obs.get("fade_lock"):
+                break
+            self.step("menu_fade", P.SHIM_FPS // 10)
+        if reason := self.regen_status(after_heal=True):
+            return reason
+        after = self.s.cur.get("mp")
+        if not _number(after) or self.s.cur.get("cell_id") != start["cell_id"]:
+            return "interrupted"
+        if self.s.cur["hp"] < self.hp:
+            return "unsafe"
+        if after >= maximum:
+            return "restored"
+        return "partial" if after > start["mp"] else "no_gain"
 
     def click(self, row: dict[str, Any]) -> None:
         result = skills.menu_select(self.s, row["i"])
@@ -82,16 +164,20 @@ class _Recovery:
         annotate(menu, self.s.magic)
         return menu["options"]
 
-    def pick(self, potion: bool) -> dict[str, Any] | None:
+    def pick(self, potion: bool, *, learned: set[str] | None = None) -> dict[str, Any] | None:
         kind = "inventory" if potion else "magic"
         self.step(kind)
         rows = self.options(kind)
         tab = "Alchemy tab" if potion else "Self magic tab"
-        if not any(_remedy(row, potion) for row in rows):
+
+        def eligible(row: dict[str, Any]) -> bool:
+            return (learned is None or row["label"].casefold() in learned) and _remedy(row, potion)
+
+        if not any(eligible(row) for row in rows):
             if button := next((row for row in rows if row["label"] == tab), None):
                 self.click(button)
                 rows = self.options(kind)
-        candidates = [r for r in rows if _remedy(r, potion)]
+        candidates = [r for r in rows if eligible(r)]
         if not potion:
             candidates.sort(key=lambda r: r["stats"]["magicka_cost"])
         choice = next(iter(candidates), None)
@@ -134,11 +220,117 @@ class _Recovery:
         )
         if reason := self.stop():
             return reason
+        if after["hp"] < before["hp"]:
+            return "unsafe"
         if after["hp"] <= before["hp"]:
             return "no_gain"
         if seconds > MAX_WAIT_S:
             return "effect_active"
         return None
+
+    def regen_status(self, *, after_heal: bool) -> str | None:
+        obs = self.s.cur
+        valid = obs.get("valid") or {}
+        pos = obs.get("pos")
+        if (
+            obs.get("top_menu")
+            or obs.get("fade_lock")
+            or not all(valid.get(key) for key in ("player", "cell", "im"))
+            or not P.parse_hex_id(obs.get("cell_id"))
+            or not isinstance(pos, (tuple, list))
+            or len(pos) != 3
+            or not all(_number(value) for value in pos)
+            or not obs.get("nearby_ok")
+            or not isinstance(obs.get("nearby"), list)
+        ):
+            return "interrupted"
+        return risk(obs) if after_heal else self.stop()
+
+    def settle_controls(self) -> str | None:
+        """A menu may leave gameplay visible for a few frames before it accepts keys."""
+        for _ in range(10):
+            before = self.s.cur
+            if not before.get("fade_lock"):
+                return None
+            if reason := self.stop():
+                return reason
+            self.step("menu_fade", P.SHIM_FPS // 10)
+            if reason := self.stop():
+                return reason
+            if self.s.cur.get("cell_id") != before.get("cell_id"):
+                return "interrupted"
+            if self.s.cur["hp"] < before["hp"]:
+                return "unsafe"
+        return "interrupted" if self.s.cur.get("fade_lock") else None
+
+    def recover_magicka(self, target: float, selected: str | None, *, after_heal: bool = False) -> str | None:
+        cast_cooldown = after_heal
+        while True:
+            before = self.s.cur
+            mp = before.get("mp")
+            if not _number(mp):
+                return "low_magicka"
+            if selected and (before.get("possessions") or {}).get("selected_spell") != selected:
+                return "no_confirmed_spell"
+            if mp >= target:
+                return None
+            if reason := self.regen_status(after_heal=after_heal):
+                return reason
+            maximum = (before.get("possessions") or {}).get("max_mp")
+            if (_number(maximum) and maximum < target) or self.regen_steps >= MAX_REGEN_STEPS:
+                return "low_magicka"
+            hp = before["hp"]
+            cell = before.get("cell_id")
+            self.step("regen", P.SHIM_FPS)
+            self.regen_steps += 1
+            if self.s.cur.get("cell_id") != cell:
+                return "interrupted"
+            if reason := self.regen_status(after_heal=after_heal):
+                return reason
+            if self.s.cur["hp"] < hp:
+                return "unsafe"
+            now = self.s.cur.get("mp")
+            if not _number(now) or now < mp or (now == mp and not cast_cooldown):
+                return "low_magicka"
+            cast_cooldown = False
+
+    def has_damage_touch_spell(self, possessions: dict[str, Any]) -> bool:
+        for row in possessions.get("spells") or []:
+            fid = P.fmt_id(P.parse_hex_id(row.get("id")))
+            if fid is None:
+                continue
+            spell = self.s.magic.describe(fid)
+            if spell.get("kind") == "spell" and any(
+                effect.get("code") in {"DGHE", "FIDG", "FRDG", "SHDG"}
+                and effect.get("range") == "touch"
+                and effect.get("hostile") is True
+                and effect.get("detrimental") is True
+                and effect.get("magnitude", 0) > 0
+                for effect in spell.get("effects") or []
+            ):
+                return True
+        return False
+
+    def restore_reserve(self, heal_cost: float, selected: str | None) -> str:
+        if not getattr(self.s, "new_game", False) or self.regen_steps >= MAX_REGEN_STEPS:
+            return "restored"
+        possessions = self.s.cur.get("possessions") or {}
+        maximum = possessions.get("max_mp")
+        before = self.s.cur.get("mp")
+        if not _number(maximum) or not _number(before):
+            return "restored"
+        target = min(2 * heal_cost, maximum / 2)
+        if before >= target or not self.has_damage_touch_spell(possessions):
+            return "restored"
+
+        reason = self.recover_magicka(target, selected, after_heal=True)
+        after = self.s.cur.get("mp")
+        if _number(after) and after > before:
+            self.reserve = {"target_mp": target, "mp": [before, after], "gained_mp": round(after - before, 3)}
+        hp = self.s.cur.get("hp")
+        if _number(hp) and hp < self.goal - 0.5:
+            return reason or "unsafe"
+        return "restored"
 
     def may_have_potion(self) -> bool:
         source = self.s.cur.get("possessions") or {}
@@ -152,8 +344,110 @@ class _Recovery:
                 return True
         return False
 
-    def run(self) -> str:
+    def renewable_heals(self) -> set[str]:
+        source = self.s.cur.get("possessions") or {}
+        maximum = source.get("max_hp")
+        spells = source.get("spells")
+        if (
+            not getattr(self.s, "new_game", False)
+            or not _number(maximum)
+            or maximum <= 0
+            or self.s.cur["hp"] <= maximum / 2
+            or source.get("spells_complete") is not True
+            or not isinstance(spells, list)
+            or self.regen_status(after_heal=True)
+        ):
+            return set()
+        names = set()
+        for row in spells:
+            fid = P.fmt_id(P.parse_hex_id(row.get("id")))
+            if fid is None:
+                continue
+            known = self.s.magic.describe(fid)
+            name = known.get("name")
+            if known.get("kind") == "spell" and name and restores_health(known.get("effects")):
+                names.add(name.casefold())
+        return names
+
+    def drink_potion(self) -> str | None:
         if reason := self.stop():
+            return reason
+        before = self.s.cur
+        if self.may_have_potion() and (potion := self.pick(True)):
+            return self.measure(potion, before)
+        return self.stop()
+
+    def cast_heal(self, spell: dict[str, Any]) -> str:
+        if reason := self.settle_controls():
+            return reason
+        self.spell = {k: spell[k] for k in ("label", "effects", "stats")}
+        cost = spell["stats"]["magicka_cost"]
+        selected = (self.s.cur.get("possessions") or {}).get("selected_spell")
+        for attempt in range(MAX_CASTS):
+            # The heal can land before the previous cast's animation and cooldown end.
+            if attempt:
+                hp = self.s.cur["hp"]
+                self.step("recover", P.SHIM_FPS)
+                if reason := self.stop():
+                    return reason
+                if self.s.cur["hp"] < hp:
+                    return "unsafe"
+            if reason := self.recover_magicka(cost, selected):
+                return reason
+            before = self.s.cur
+            self.step("cast")
+            if reason := self.measure(spell, before):
+                return self.restore_reserve(cost, selected) if reason == "restored" else reason
+        return "cast_limit"
+
+    def surface_cast(self) -> str:
+        """One confirmed self spell at full breath. Never browse, spend a potion or wait for MP."""
+        before = self.s.cur
+        book = before.get("possessions") or {}
+        fid = book.get("selected_spell")
+
+        def clear(obs: dict) -> bool:
+            body = obs.get("body") or {}
+            air, full = body.get("breath"), body.get("breath_max")
+            return bool(
+                obs.get("mode") == 1 and not obs.get("fade_lock") and obs.get("nearby_ok")
+                and isinstance(obs.get("nearby"), list) and obs.get("cell_id") == before.get("cell_id")
+                and body.get("underwater") == 0 and _number(air) and _number(full) and full > 0
+                and air >= full - 0.05 and _number(obs.get("hp")) and obs["hp"] >= self.hp
+                and not danger.assess(obs, getattr(self.s, "turns", []))["in_danger"]
+            )
+
+        if not clear(before):
+            return "unsafe"
+        if not (
+            _number(before.get("mp")) and before["mp"] > 0 and fid and book.get("spells_complete") is True
+            and any(row.get("id") == fid for row in book.get("spells") or ())
+        ):
+            return "unsafe"
+        spell = self.s.magic.describe(fid)
+        if spell.get("kind") != "spell" or not spell.get("name") or not restores_health(spell.get("effects")):
+            return "unsafe"
+        self.step("cast")
+        for _ in range(4):
+            if not clear(self.s.cur) or self.s.cur["hp"] > self.hp:
+                break
+            self.step("settle", P.SHIM_FPS // 4)
+        after = self.s.cur
+        self.uses.append({
+            "name": spell["name"], "hp": [self.hp, after.get("hp")], "mp": [before["mp"], after.get("mp")],
+        })
+        if not clear(after):
+            return "unsafe"
+        if after["hp"] <= self.hp:
+            return "no_gain"
+        return "restored" if after["hp"] >= self.goal - 0.5 else "partial"
+
+    def run(self) -> str:
+        surface = (
+            getattr(self.s, "new_game", False) and skills.swimming(self.s.cur)
+            and self.s.cur.get("mode") == 1 and _number(self.hp) and 0 < self.hp < self.goal - 0.5
+        )
+        if not surface and (reason := self.stop()):
             return reason
         if not self.s.magic:
             return "effects_unknown"
@@ -165,36 +459,192 @@ class _Recovery:
             for e in (self.s.cur.get("possessions") or {}).get("effects", [])
         ):
             return "effect_active"
+        if surface:
+            return self.surface_cast()
         # Allow the last swing to finish. A key tap during the animation can be lost.
+        hp = self.s.cur["hp"]
+        start = self.s.cur.get("pos")
         self.step("settle", P.SHIM_FPS)
         if reason := self.stop():
             return reason
-        before = self.s.cur
-        if self.may_have_potion() and (potion := self.pick(True)):
-            if reason := self.measure(potion, before):
+        if self.s.cur["hp"] < hp:
+            return "unsafe"
+        if start and self.s.cur.get("pos") and math.dist(start, self.s.cur["pos"]) > skills.ARRIVE_DIST:
+            return "displaced"  # e.g. a hit knocked the player off a path while controls were idle
+        learned = self.renewable_heals()
+        if learned:
+            spell = self.pick(False, learned=learned)
+            if reason := self.stop():
                 return reason
-        if reason := self.stop():
+            if spell:
+                outcome = self.cast_heal(spell)
+                if outcome not in ("low_magicka", "no_confirmed_spell", "no_gain") or any(
+                    use["hp"][1] > use["hp"][0] for use in self.uses
+                ):
+                    return outcome
+                # A spell that never helped leaves the ordinary consumable fallback available.
+                return self.drink_potion() or outcome
+        if reason := self.drink_potion():
             return reason
         spell = self.pick(False)
         if reason := self.stop():
             return reason
-        if not spell:
-            return "no_confirmed_spell"
-        self.spell = {k: spell[k] for k in ("label", "effects", "stats")}
-        cost = spell["stats"]["magicka_cost"]
-        for attempt in range(MAX_CASTS):
-            # The health increase precedes the end of the casting animation.
-            if attempt:
-                self.step("recover", P.SHIM_FPS)
-                if reason := self.stop():
-                    return reason
-            if not isinstance(self.s.cur.get("mp"), (float, int)) or self.s.cur["mp"] < cost:
-                return "low_magicka"
-            before = self.s.cur
-            self.step("cast")
-            if reason := self.measure(spell, before):
-                return reason
-        return "cast_limit"
+        return self.cast_heal(spell) if spell else "no_confirmed_spell"
+
+
+def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
+    worker = _Recovery(session)
+    before = session.cur.get("mp")
+    maximum = (session.cur.get("possessions") or {}).get("max_mp")
+    reason = "unavailable"
+    if _number(maximum) and maximum > 0 and _number(before):
+        if advance_hour and before < maximum:
+            reason = worker.wait_hour(maximum)
+        else:
+            reason = worker.recover_magicka(maximum, None, after_heal=True) or "restored"
+    return dict(
+        outcome=reason,
+        steps=worker.steps,
+        frames=worker.frames,
+        mp_before=before,
+        mp_after=session.cur.get("mp"),
+        target_mp=maximum,
+    )
+
+
+def recover_magicka(session: Any) -> dict[str, Any]:
+    """Wait in ordinary gameplay for the observed magicka pool, with no casts or menu inputs."""
+    return _refill(session, advance_hour=False)
+
+
+def wait_hour(session: Any) -> dict[str, Any]:
+    """Use the game's Wait menu to recover magicka. Never activate a bed or retry a refusal."""
+    return _refill(session, advance_hour=True)
+
+
+def protect(session: Any) -> dict:
+    """Try one offered self shield. Return control on a hit or a change of threat or selection."""
+    start = session.cur
+    choice = combat_magic.protection(session, start)
+    if choice.get("action") != "protect":
+        return dict(outcome="already_active" if choice.get("active") else "unavailable", steps=0, frames=0)
+    worker = _Recovery(session, "protect")
+    fid, name = choice["id"], choice["spell"]
+    code = session.magic.describe(fid)["effects"][0]["code"]
+    result = dict(spell=name)
+
+    def finish(outcome):
+        return dict(**result, outcome=outcome, steps=worker.steps, frames=worker.frames)
+
+    def matches():
+        return [r for r in worker.options("magic") if r.get("category") == "Spells" and r["label"] == name]
+
+    worker.step("magic")
+    if not matches():
+        tabs = [r for r in worker.options("magic") if r["label"] == "Self magic tab"]
+        if len(tabs) == 1:
+            worker.click(tabs[0])
+    rows = matches()
+    if not worker.options("magic"):
+        return finish("interrupted")
+    row = rows[0] if len(rows) == 1 else {}
+    cost = (row.get("stats") or {}).get("magicka_cost")
+    if not _number(cost) or cost <= 0:
+        worker.step("tab")
+        return finish("unconfirmed_spell")
+    result.update(cost=cost)
+    if cost > start["mp"] / 2:
+        worker.step("tab")
+        return finish("low_magicka")
+    if not row.get("equipped"):
+        worker.click(row)
+    selected = matches()
+    if not worker.options("magic"):
+        return finish("interrupted")
+    worker.step("tab")
+    if len(selected) != 1 or not selected[0].get("equipped"):
+        return finish("unconfirmed_spell")
+    for _ in range(10):
+        now = session.cur
+        if (
+            now.get("mode") != 1 or now.get("cell_id") != start.get("cell_id")
+            or not _number(now.get("hp")) or now["hp"] < start["hp"]
+        ):
+            return finish("interrupted")
+        if not now.get("fade_lock"):
+            break
+        worker.step("menu_fade", P.SHIM_FPS // 10)
+    else:
+        return finish("interrupted")
+    offer = combat_magic.protection(session, now)
+    if (
+        offer.get("action") != "protect" or offer["id"] != fid or not offer["selected"]
+        or cost > now["mp"] / 2
+    ):
+        return finish("selection_changed")
+    worker.step("cast")
+    # A cast can land after key release. Never take a second shot or idle through damage.
+    for sample in range(5):
+        now = session.cur
+        result["mp"] = [start["mp"], now.get("mp")]
+        if now.get("mode") != 1 or now.get("cell_id") != start["cell_id"]:
+            break
+        if active := combat_magic.active_shield(now.get("possessions") or {}, fid, code):
+            result.update(active)
+            return finish("protected")
+        if sample == 4 or not _number(now.get("hp")) or now["hp"] < start["hp"]:
+            break
+        worker.step("settle", P.SHIM_FPS // 4)
+    return finish("cast_unconfirmed")
+
+
+def retreat_spells(obs: dict, magic: Any) -> dict[str, str]:
+    """Known, strictly restorative self spells. Only the live menu can confirm a price."""
+    book = obs.get("possessions") or {}
+    hp, maximum, mp = obs.get("hp"), book.get("max_hp"), obs.get("mp")
+    if (
+        not magic or book.get("spells_complete") is not True or obs.get("mode") != 1
+        or not (_number(hp) and _number(maximum) and 0 < hp < maximum - 0.5)
+        or not _number(mp) or mp <= 0 or skills.swimming(obs)
+    ):
+        return {}
+    choices = {}
+    for row in book.get("spells") or ():
+        if not (fid := P.fmt_id(P.parse_hex_id(row.get("id")))):
+            continue
+        spell = magic.describe(fid)
+        if spell.get("kind") == "spell" and spell.get("name") and restores_health(spell.get("effects")):
+            choices[fid] = spell["name"].casefold()
+    return choices
+
+
+def retreat_healing(session: Any, ref: str) -> dict:
+    """Try one self-heal during a requested retreat. Never wait for a cast or consume a potion."""
+    start = session.cur
+    actor = skills._find(start, ref)
+    if not (
+        actor and actor.get("hostile") == 1 and actor.get("dead") == 0
+        and (known := retreat_spells(start, session.magic))
+    ):
+        return skills.retreat(session, ref)
+    worker = _Recovery(session)
+    row = worker.pick(False, learned=set(known.values()))
+    prepared = None
+    now = session.cur
+    selected = (now.get("possessions") or {}).get("selected_spell")
+    if (
+        row and known.get(selected) == row["label"].casefold()
+        and selected in retreat_spells(now, session.magic)
+    ):
+        prepared = (selected, row["stats"]["magicka_cost"])
+    if now.get("cell_id") != start.get("cell_id") or now.get("mode") != 1:
+        return {"outcome": "interrupted", "steps": worker.steps, "frames": worker.frames}
+    result = skills.retreat(session, ref, healing_spell=prepared)
+    result["steps"] += worker.steps
+    result["frames"] += worker.frames
+    if "healing_attempt" not in result:
+        result["healing_skipped"] = True
+    return result
 
 
 def heal(session: Any) -> dict[str, Any]:
@@ -209,11 +659,22 @@ def heal(session: Any) -> dict[str, Any]:
         target_hp=recovery.goal,
         uses=recovery.uses,
         **({"spell": recovery.spell} if hasattr(recovery, "spell") else {}),
+        **({"reserve": recovery.reserve} if recovery.reserve is not None else {}),
     )
 
 
-def attack(session: Any, ref: str) -> dict[str, Any]:
-    result = skills.attack(session, ref)
+def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
+    spell, steps, frames = combat_magic.prepare(session, ref) if style == "auto" else (None, 0, 0)
+    if session.cur.get("mode") != 1:
+        return dict(outcome="menu_opened", steps=steps, frames=frames)
+    if style == "guarded":
+        result = skills.attack(session, ref, guarded=True)
+    else:
+        result = skills.attack(session, ref, spell) if spell else skills.attack(session, ref)
+    if style != "auto":
+        result["style"] = style
+    result["steps"] += steps
+    result["frames"] += frames
     if (
         result["outcome"] == "killed"
         and not risk(session.cur)
