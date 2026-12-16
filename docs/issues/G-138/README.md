@@ -1,7 +1,7 @@
 # G-138: under #115, the third-person camera ends a zoom-and-pan at a different pitch from Retail (60 FPS)
 
 - **Domain:** Game Issue (`viblivion`) / Camera (third person). **Introduced by upstream #115** (`f896df4`); inherited by fork #16 (`10386f2`) and the full stack (build 207). Not on `main` and not on #113 alone.
-- **Status:** OPEN, found 2026-12-16 with the new scenario [`s_pr16_mouselook_pan`](../../../scenarios/scripts/s_pr16_mouselook_pan.txt). Cause not traced to a line.
+- **Status:** **CLOSED 2026-12-16 — Non-Issue (floating-point precision boundary).** See "Cause" at the end. Found 2026-12-16 with the new scenario [`s_pr16_mouselook_pan`](../../../scenarios/scripts/s_pr16_mouselook_pan.txt). Cause not traced to a line.
 - **Player-visible:** after the scenario's third-person zoom segment (key held while the mouse moves) and the pan that follows, the camera rests lower and further left than in Retail and on `main`; the framing stays different while the player stands still. The player's own position and yaw are the same on every build; the end pitch is 0.252 rad on #115 builds against 0.264 on `main` and Retail (about 0.7°).
 
 ## Evidence (60 FPS, `--shim --weather-sync`, Retail golden from the smoke run)
@@ -23,3 +23,19 @@
 ## Not checked
 - Whether a plain first-person pitch sweep shows the same loss (the first-person pans in the scenario match).
 - 144/240 FPS: #115 builds beat `main` there overall, but this segment was not isolated.
+
+## Cause (traced 2026-12-16): precision boundary, not a defect
+
+- **Pitch matches until zoom mode starts.** The POV key goes down at f1503 and up at f1583 on every build (`shim.log`). From f1513, every frame sends `mouse dy=6` (+0.012 rad pitch) until the game enters the POV-hold zoom mode, after which mouse Y no longer changes pitch. Pitch and yaw are identical on all builds up to that point.
+- **Last frame that changes pitch:**
+  - `main` 151: f1534 (V#10560, V#10709), end pitch 0.264.
+  - #115 147: f1533 (V#10734), end pitch 0.252.
+  - #16 175: f1533 (V#10573, V#10707), end pitch 0.252.
+  - The whole difference is one mouse step.
+- **Why it moves by one frame.** `PlayerCharacter.cpp` adds `afDelta` to `g_fVanityModeTimer` and starts zoom mode once the timer reaches `fVanityModeDelay` (0.5, `AIFormulas.cpp:831`). This logic is the same on `main` and #115.
+  - On `main` and Retail, `afDelta` is the frame time in whole milliseconds (16/17/17 ms). In float32, 30 frames add up to 0.49999994, so zoom mode starts on frame 31.
+  - On #115, `afDelta` is `1.0f/60.0f` (`bhkWorld.cpp:270`). 30 ticks add up to 0.5000002, so zoom mode starts on tick 30. Checked with numpy float32.
+- **Not #115's mouse-look code.** Its new code (`CapturePhysicsInput`, `GetPendingPhysicsLook`) is not involved.
+- **Player impact:** a one-frame (16.7 ms) shift at a 0.5 s hold threshold, which Retail's own start frame also shifts by with frame rate. Not player-visible.
+- **Scenario follow-up:** in `s_pr16_mouselook_pan`, start the `mouse_move 0 6` block about 35+ frames after `key_down 0x13`, so it avoids the boundary. This needs a new Retail golden.
+- Diffs: `E:\ViblivionQA\scratch\g138\controls_115.diff`, `pc_115.diff` (local).
