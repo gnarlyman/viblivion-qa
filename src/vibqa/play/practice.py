@@ -146,11 +146,20 @@ class DevelopmentReview:
         detail = (
             rec["model_obs"].get("cell") if lead.get("scout_near") else lead.get("rank_progress_pct_estimate")
         )
-        self._leads.append((lead.get("skill"), detail))
+        self._leads.append(self._lead_key(lead.get("skill"), detail, lead.get("maintenance")))
         self._decisions += 1
 
-    def repeated(self, skill: str, detail: int | str) -> bool:
-        return self._leads.count((skill, detail)) >= 2
+    @staticmethod
+    def _lead_key(skill, detail, maintenance):
+        if not maintenance:
+            return skill, detail
+        # A prior price is a different opportunity from a tool already in the pack.
+        # Do not repeat the same suggestion for every point of additional wear.
+        gear = tuple(sorted(r["name"] for r in maintenance["worn_at_save"] if not r["enchanted"]))
+        return skill, detail, gear, bool(maintenance["repair_hammers"])
+
+    def repeated(self, skill: str, detail: int | str, maintenance: dict | None = None) -> bool:
+        return self._leads.count(self._lead_key(skill, detail, maintenance)) >= 2
 
     def view(self, saved: dict) -> dict:
         # Allow a few decisions to see the review outside menus. Never infer that a

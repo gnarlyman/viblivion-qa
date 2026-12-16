@@ -15,6 +15,7 @@ import struct
 import zlib
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Sequence
+from functools import lru_cache
 from heapq import heappop, heappush, nsmallest
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -25,8 +26,9 @@ from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 15
+_VERSION = 16
 _CELL_SIZE = 4096
+_SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
 _REGION_MAX_DOORS = 3
 _DELETED, _DISABLED = 0x20, 0x800
@@ -34,7 +36,7 @@ _FORM_TYPES = E.NAMED_TYPES | {b"LVLC"}
 _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
 _STRUCTURES = {b"CELL", b"WRLD"}
-_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"PACK"}
+_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"PACK", b"STAT"}
 _TYPE_QUERIES = {
     "actor": _ACTOR_TYPES,
     "container": {"CONT"},
@@ -89,6 +91,20 @@ class _Arrival(NamedTuple):
 
 def _words(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", text.casefold()))
+
+
+def _mesh_label(model: bytes) -> str:
+    """A readable description from the visible model, never a reference or quest editor ID."""
+    filename = E._zstr(model).replace("\\", "/").rsplit("/", 1)[-1]
+    if not filename.lower().endswith(".nif") or "marker" in filename.lower():
+        return ""
+    words = re.findall(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+", filename[:-4])
+    return " ".join(word for word in words if len(word) > 1)[:80]
+
+
+@lru_cache(maxsize=8)
+def _cell_scenery(data: str) -> dict:
+    return json.loads(data)
 
 
 def _services(aidt: bytes) -> list[str]:
@@ -168,7 +184,9 @@ class World:
         books: dict[str, tuple[str, str]] | None = None,
         owners: dict[str, list[int] | None] | None = None,
         schedules: dict[str, list] | None = None,
+        scenery: dict[str, str] | None = None,
     ) -> None:
+        self._scenery = scenery or {}
         self._owners = owners or {}
         self._schedules = schedules or {}
         self._people: dict[str, list[_Record]] = defaultdict(list)
@@ -640,6 +658,45 @@ class World:
             matches, source, self._space(source), position, limit, details=details, reachable_only=True,
         )
 
+    def scenery(self, query: str, cell_id: str, position: list[float], limit: int) -> list[dict]:
+        """Match a local landmark, including adjoining pieces of a multipart structure."""
+        cell = fmt_id(parse_hex_id(cell_id))
+        terms = [w for w in _words(query).split() if w not in ("a", "an", "the", "of")]
+        if not terms or cell not in self._scenery or limit <= 0:
+            return []
+        wanted = set(terms)
+        primary = terms[0]
+        parts = []
+        for name, points in _cell_scenery(self._scenery[cell]).items():
+            if overlap := wanted.intersection(name.casefold().split()):
+                parts.extend((name, p, overlap) for p in points)
+        # Require the head noun at the destination. Only accept a modifier on
+        # another model when that model is nearby in all three dimensions.
+        matches = []
+        for name, point, found in parts:
+            if primary not in found:
+                continue
+            if found != wanted:
+                other = min(
+                    ((math.dist(point, p), label) for label, p, words in parts if found | words == wanted),
+                    default=None,
+                )
+                if not other or other[0] > _SCENERY_RADIUS:
+                    continue
+                name = f"{name} near {other[1]}"
+            matches.append((found != wanted, math.dist(position[:3], point), name, point))
+        hits = []
+        for _, _, name, point in sorted(matches):
+            if any(h["name"] == name and math.dist(point, h["pos"]) < _SCENERY_RADIUS for h in hits):
+                continue
+            hits.append(dict(
+                type="SCENERY", static=True, cell=cell, name=name, pos=list(point),
+                check="Local scenery inferred from model names. Approach and verify nearby. No activation.",
+            ))
+            if len(hits) >= limit:
+                break
+        return hits
+
     def search(self, query: str, cell_id: str, position: list[float], limit: int = 6) -> list[dict[str, Any]]:
         """Search by name or type, prioritizing local placements and then reachable remote cells."""
         term = _words(query)
@@ -839,12 +896,13 @@ def _required_stages(fields) -> list[tuple[int, int, int]]:
 
 def _index(
     esm_path: Path,
-) -> tuple[dict[int, _Cell], dict[int, str], list[_Record], dict, dict, dict, dict, dict]:
+) -> tuple[dict[int, _Cell], dict[int, str], list[_Record], dict, dict, dict, dict, dict, dict]:
     buf = memoryview(esm_path.read_bytes())
     kind, header_size, _, _ = E._REC.unpack_from(buf)
     if kind != b"TES4":
         raise ValueError("Expected a TES4 master file")
     forms: dict[int, tuple[str, str]] = {}
+    meshes = {}
     cells: dict[int, _Cell] = {}
     worlds: dict[int, str] = {}
     placements: dict[int, _Placement] = {}
@@ -867,6 +925,10 @@ def _index(
         # Default city stops are enabled by a parent after the tutorial. Keep their
         # coordinates separate from searchable placements. Only the UI grants travel.
         if flags & _DISABLED and not (b"XMRK" in subs and b"XESP" in subs):
+            continue
+        if kind == b"STAT":
+            if label := _mesh_label(subs.get(b"MODL", b"")):
+                meshes[ref] = label
             continue
         if kind == b"PACK":
             if package := _daily_package(subs):
@@ -912,6 +974,7 @@ def _index(
 
     grids = {(info.world, *info.grid): cell for cell, info in cells.items() if info.grid is not None}
     records = []
+    scenery = defaultdict(lambda: defaultdict(list))
     location_cells = {}
     door_positions: dict[int, Point] = {}
     for ref, placed in placements.items():
@@ -926,6 +989,8 @@ def _index(
             if exterior is None:
                 continue
             cell = exterior
+        if placed.kind == "REFR" and (label := meshes.get(placed.base)) and ref not in parents:
+            scenery[fmt_id(cell)][label].append([round(v) for v in placed.pos])
         location_cells[ref] = cell
         kind_name, name = forms.get(placed.base, ("", ""))
         name = placed.name or name
@@ -978,7 +1043,10 @@ def _index(
             dest = location_cells.get(location) if kind == 0 else location if kind == 1 else record.cell
             if dest in cells:
                 schedules[fmt_id(record.ref)].append((start, duration, dest, conditional, conditions))
-    return cells, worlds, records, risks, providers, books, owners, schedules
+    # Keep hundreds of thousands of scenery pieces out of global name searches
+    # and expand only the cells the driver actually asks about.
+    packed = {key: json.dumps(group, separators=(",", ":")) for key, group in scenery.items()}
+    return cells, worlds, records, risks, providers, books, owners, schedules, packed
 
 
 def load(esm_path: Path, cache_dir: Path) -> World:
@@ -990,7 +1058,8 @@ def load(esm_path: Path, cache_dir: Path) -> World:
     if cache.is_file():
         try:
             with gzip.open(cache, "rt", encoding="utf-8") as stream:
-                cells, worlds, records, risks, providers, books, owners, schedules = json.load(stream)
+                data = json.load(stream)
+                cells, worlds, records, risks, providers, books, owners, schedules, scenery = data
             return World(
                 {int(ref): _Cell(*row) for ref, row in cells.items()},
                 {int(ref): name for ref, name in worlds.items()},
@@ -1000,17 +1069,18 @@ def load(esm_path: Path, cache_dir: Path) -> World:
                 books,
                 owners,
                 schedules,
+                scenery,
             )
         except (ValueError, TypeError, KeyError, AttributeError, OSError, EOFError, zlib.error):
             pass  # Regenerate an unreadable cache from the master file.
-    cells, worlds, records, risks, providers, books, owners, schedules = _index(p)
+    cells, worlds, records, risks, providers, books, owners, schedules, scenery = _index(p)
     cache.parent.mkdir(parents=True, exist_ok=True)
     # Competing sessions can build the same index. Publish a complete cache atomically.
     with NamedTemporaryFile(dir=cache.parent, delete=False) as stream:
         tmp = Path(stream.name)
     try:
         with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as stream:
-            data = [cells, worlds, records, risks, providers, books, owners, schedules]
+            data = [cells, worlds, records, risks, providers, books, owners, schedules, scenery]
             json.dump(data, stream, separators=(",", ":"))
         try:
             tmp.replace(cache)
@@ -1019,4 +1089,4 @@ def load(esm_path: Path, cache_dir: Path) -> World:
                 raise  # Windows may hold an existing cache open in another reader.
     finally:
         tmp.unlink(missing_ok=True)
-    return World(cells, worlds, records, risks, providers, books, owners, schedules)
+    return World(cells, worlds, records, risks, providers, books, owners, schedules, scenery)

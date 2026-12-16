@@ -596,6 +596,46 @@ def test_unavailable_recipe_and_repeated_percentage_do_not_crowd_out_leads(monke
     assert opportunities.local_lead(s, s.cur, view)["skill"] == "Alchemy"
 
 
+def test_armorer_reconsiders_new_wear_and_access_to_a_hammer(monkeypatch):
+    s = _session()
+    s.progress = Progress()
+    s.cur["nearby"].clear()
+    plan = dict(ranks_to_plus_4={"Endurance": 1}, minor_ranks_needed_at_least=1)
+    view = dict(mode="game", last_checkpoint=plan)
+    monkeypatch.setattr(advancement.Training, "rank_progress",
+                        lambda self, saved, key: 85 if key == "Armorer" else None)
+    wear = {}
+    monkeypatch.setattr(opportunities.belongings, "repair_options", lambda *args: wear.copy())
+
+    def lead():
+        return opportunities.local_lead(s, s.cur, view)
+
+    def see_twice(turn):
+        for t in range(turn, turn + 2):
+            row = lead()
+            assert row and row["rank_progress_pct_estimate"] == 85
+            s.progress.development.observe(
+                dict(model_turn=t, action={"type": "survey"}, result={}, model_obs={"local_training": row}),
+                s.saved_stats,
+            )
+        assert not lead()
+
+    see_twice(0)
+    wear.update(repair_hammers=0, worn_at_save=[dict(name="Boots", enchanted=False, condition_pct=93)])
+    assert not lead()
+    wear["previous_offer"] = dict(gold_each=19, gold_after_one=2)
+    assert lead()["maintenance"]["previous_offer"]["gold_each"] == 19
+    see_twice(2)
+    wear.pop("previous_offer")
+    wear["repair_hammers"] = 1
+    wear["worn_at_save"][0]["enchanted"] = True
+    assert not lead()
+    wear["worn_at_save"][0]["enchanted"] = False
+    assert lead()["maintenance"]["repair_hammers"] == 1
+    assert not opportunities.local_lead(s, s.cur, dict(view, mode="menu"))
+    see_twice(4)
+
+
 def test_local_lead_only_for_relevant_minor_with_a_gap_and_a_quiet_moment():
     s = _session()
     progress = {"ranks_to_plus_4": {"Endurance": 5}, "minor_ranks_needed_at_least": 3}

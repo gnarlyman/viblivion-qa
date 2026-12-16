@@ -65,6 +65,8 @@ to decide where to go. Read last before retrying a failed action. Change your ap
 if attempts stop making progress.
 
 Use survey to search the world by partial name or by category. Live actors have dead.
+For an unnamed landmark, survey "path to scenery <description>" in this cell.
+SCENERY is a clue from the shape's name. Travel to inspect the area, then check the journal.
 Survey hazards for nearby traps, their triggers and damaging plants. possible_hazards
 shows up to three. A script proximity_check is a distance condition, not proof of a hit
 or that the trap is armed. These are scenery. Give plants room, watch your HP, and

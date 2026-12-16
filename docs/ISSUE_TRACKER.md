@@ -18,7 +18,7 @@
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **72** | Strictly in `viblivion-qa` (adds `H-259` frame waits, `H-267` host capacity, `H-268` `@repro` line pacing, `H-271` motion-lab starting weather, `H-280` shim stall on #113 repros) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **104** | `G-128` and `G-130` closed as non-issues 2026-12-16; merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`, `#112` → `G-53`), `G-96` (closed as imperceptible), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
-| **~~Resolved Harness / QA / Oracle Items~~** | **337** | Includes `H-197..H-219` New Game harness fixes, `H-220` AI preview ordering, `H-221` injury advice, `H-223..H-226` AI play and comparator fixes, `H-227..H-258, H-260..H-266, H-269..H-270, H-272..H-279 and H-281..H-409` campaign and investigation fixes, and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
+| **~~Resolved Harness / QA / Oracle Items~~** | **339** | Includes `H-197..H-219` New Game harness fixes, `H-220` AI preview ordering, `H-221` injury advice, `H-223..H-226` AI play and comparator fixes, `H-227..H-258, H-260..H-266, H-269..H-270, H-272..H-279 and H-281..H-411` campaign and investigation fixes, and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 
 ---
 
@@ -297,7 +297,7 @@
 
 ---
 
-## Resolved Harness / QA / Oracle Items (337)
+## Resolved Harness / QA / Oracle Items (339)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -306,6 +306,8 @@
 | ~~**[H-194](issues/H-194/README.md)**~~ | Harness / QA Runner (AI play skills) | **FIXED (QA Runner, merged in PR #13 `3dcde72`; X3_v3full1/2 and S5_full_r1 passed in one return walk. X3 matched on 105 decisions, diverged at physical sequence 810)** | AI Play Walks Timed Out and Got Stuck on the Way to Doors: Aimed Inside the Wall, Planned Once, Missed Fence Slides, Walked Instead of Ran | [reward](issues/H-194/x3_bot8_reward.png) |
 | ~~**[H-192](issues/H-192/README.md)**~~ | Harness / QA Runner (AI play) | **FIXED (QA Runner, merged in PR #13 `3dcde72`): append-only session store, exclusive-reader control. Local follow-up retries locked external replies, two tests passed** | Watching an AI Session Could End It: Renames Over `status.json` / `turns.jsonl` Hit `PermissionError` While a Reader Held the File (X3_bot3, X3_bot4) | - |
 | ~~**[H-193](issues/H-193/README.md)**~~ | Harness / QA Runner (AI play skills) | **FIXED (QA Runner, merged in PR #13 `3dcde72`; live check X3_bot4)** | `go_to` Got Stuck at Shut Gates (Weye Garden Gate, X3_bot3): Skills Now Open Swing Doors, Never Load Doors | [stuck frame](issues/H-193/stuck-t3349.png) |
+| ~~**[H-411](issues/H-411/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** Build 135 `L5_terra_123_t00415` replay now pairs wear with an affordable prior quote even after repeated rank estimates. | [Evidence](issues/H-411/README.md) |
+| ~~**[H-410](issues/H-410/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** Build 135 `L5_terra_122` routed outside for a cave shrine. `L5_terra_124` found the local platform and walked deeper. | [Evidence](issues/H-410/README.md) |
 | ~~**[H-409](issues/H-409/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** Build 135 `L5_terra_122` and `123` guide replays recover the correct current instructions. | [Evidence](issues/H-409/README.md) |
 | ~~**[H-408](issues/H-408/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** Build 135 `L5_terra_121` replay flags a one-rank Willpower shortfall. The recovery’s 49-gold quest book has no built-in skill. | [Evidence](issues/H-408/README.md) |
 | ~~**[H-407](issues/H-407/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** `L5_terra_119` replay shows earlier cost and the relevant minor skill for an offered protective spell. | [Evidence](issues/H-407/README.md) |

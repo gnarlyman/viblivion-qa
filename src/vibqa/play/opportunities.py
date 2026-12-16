@@ -731,15 +731,23 @@ def local_lead(session: Any, obs: dict, visible: dict) -> dict | None:
         or _scouting_lead(visible, review)
     ):
         return {**skills["Sneak"], **scout}
+    maintenance = None
+    if "Armorer" in skills and (wear := belongings.repair_options(session, obs.get("possessions") or {})):
+        if (wear["repair_hammers"] or wear.get("previous_offer")) and any(
+            not row["enchanted"] for row in wear["worn_at_save"]
+        ):
+            maintenance = wear
     near = {
         skill: pct for skill in skills if skill != "Alchemy"
         if (pct := session.training.rank_progress(saved, skill)) is not None and pct >= 50
-        and not (review and review.repeated(skill, pct))
+        and not (review and review.repeated(skill, pct, maintenance if skill == "Armorer" else None))
     }
     if near:
         skill = max(near, key=near.get)
         lead = {**skills[skill], "rank_progress_pct_estimate": near[skill], "use": _USES[skill]}
-        if skill == "Armorer" and belongings.item_count(obs.get("possessions") or {}, 0xC) == 0:
+        if skill == "Armorer" and maintenance:
+            lead["maintenance"] = maintenance
+        elif skill == "Armorer" and belongings.item_count(obs.get("possessions") or {}, 0xC) == 0:
             lead["repair_hammers"] = 0
             if vision.supply_leads(session, "repair"):
                 lead["possible_supplies"] = "survey supplies repair"

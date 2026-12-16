@@ -451,6 +451,46 @@ def test_routed_walk_skirts_contact_trigger_but_stops_for_a_direct_approach():
     assert hazards.approaching(s, before, after, [500, 20, 0])
 
 
+def test_scenery_can_explain_a_local_destination_without_replacing_live_targets(tmp_path, monkeypatch):
+    master = tmp_path / "Test.esm"
+
+    def model(base, name):
+        return _rec(b"STAT", base, _sub(b"MODL", b"Architecture\\" + name + b".NIF\0"))
+
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"STAT", model(1, b"OldAltar01"), model(2, b"ShrinePlatform02"),
+                 model(3, b"StatueOfSpring01"), model(4, b"HorseMarker"), model(5, b"StatueOfWinter"))
+        + _group(0, b"ACTI", _rec(b"ACTI", 6, _full("Shrine of Spring")))
+        + _group(0, b"DOOR", _rec(b"DOOR", 7, _full("Wooden Door")))
+        + _group(0, b"CELL", _cell(0x100, "Hall",
+                 _placed(11, 1, (1200, 50, 0)), _placed(12, 2, (1250, 50, 0)),
+                 _placed(13, 3, (1650, 280, 260)), _placed(14, 4, (10, 0, 0)),
+                 _placed(15, 5, (2500, 50, 0)), _placed(16, 1, (10, 0, 0), flags=0x800),
+                 _placed(17, 1, (11, 0, 0), flags=0x20), _placed(18, 7, (50, 0, 0), link=19)),
+                 _cell(0x101, "Hills", _placed(19, 7, (120, 0, 0), link=18),
+                       _placed(22, 6, (6000, 0, 0)), _placed(21, 1, (1, 0, 0))))
+    )
+    s = SimpleNamespace(cur=dict(cell_id="100", pos=[0, 0, 0], nearby=[]), name_of=lambda *_: "Old Altar")
+    for _ in range(2):
+        s.world = world.load(master, tmp_path)
+        here, away = vision.compact(vision.survey(s, "path to Shrine of Spring"))
+        assert here["type"] == "SCENERY" and here["static"] and "ref" not in here
+        assert here["pos"] == [1250, 50, 0] and "Statue" in here["name"] and "via" not in here
+        assert away["type"] == "ACTI" and away["via_ref"] == "00000012"
+        hit, = vision.survey(s, "path to altar")
+        assert hit["pos"] == [1200, 50, 0]
+        assert not vision.survey(s, "scenery horse")
+        assert not vision.survey(s, "scenery shrine of winter")
+        assert not vision.survey(s, "living altar")
+        assert not s.world.search("altar", "100", [0, 0, 0])
+        assert not vision.survey(s, "scenery old altar boy")
+    monkeypatch.setattr(vision.skills, "travel", lambda session, point, door: (point, door))
+    assert vision.approach(s, hit) == ([1200, 50, 0], None)
+    s.cur["nearby"] = [dict(ref="21", base="6", ft=18, pos=[80, 0, 0])]
+    assert not vision.survey(s, "altar")[0]["static"]
+
+
 def test_restoring_activation_is_separate_from_a_trap():
     catalog = {"trapwell": "Restore Health", "better": "Restore Health"}
     script = "Begin OnActivate\nCast TrapWell Player\nCast Better player\n; cast TrapBad player"

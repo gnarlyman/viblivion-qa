@@ -703,6 +703,9 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
             hits.sort(key=lambda hit: (_discouraged(hit), hit.get("healing_seen") is not True))
     elif living:
         hits = [h for h in _live(session, term) if h.get("dead") is False]
+    elif term.startswith("scenery "):
+        if hasattr(world, "scenery"):
+            hits = world.scenery(term[8:], cell, pos, _LIMIT)
     elif term in ("trap", "traps", "hazard", "hazards"):
         hits = [dict(hit, static=False) for hit in hazards.nearby(session, obs)]
     elif term in ("restorative", "restoratives"):
@@ -753,12 +756,21 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
                 ):
                     continue
                 hits.append(hit)
+            # In an interior, a distant namesake can hide a local fixture that
+            # has no interaction name. Keep both choices and prefer live evidence.
+            if (
+                term not in _GROUPS and term not in ("spawn", "place")
+                and hasattr(world, "scenery") and world.area_kind(cell) == "interior"
+                and all(h["static"] and h.get("cell") != cell for h in hits)
+            ):
+                hits[:0] = world.scenery(term, cell, pos, 1)
     results = []
     for i, hit in enumerate(hits[:_LIMIT]):
         if i == 0:
             if hit.get("getting_there"):
                 _choose_exterior_gate(session, hit)
-            _interior_detour(session, hit, query)
+            if hit["type"] != "SCENERY":
+                _interior_detour(session, hit, query)
         elif i and hit.get("getting_there") and "_gate_estimate" in hits[0]:
             # Reuse the bounded graph search for other doors and deeper destinations
             # reached through the same crossing. Keep their individual final walks.
