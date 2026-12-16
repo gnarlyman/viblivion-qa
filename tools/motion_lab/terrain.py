@@ -87,6 +87,20 @@ ACTIONS = {
     "horse_close": "walk",
     "horse_early": "walk",
     "horse_late": "walk",
+    # G-124: still camera at the Bravil planter tree, night thunderstorm.
+    # Only the wind moves the scenery, so the image metrics measure sway.
+    "tree_storm": "still",
+    # Same spot at noon, looking up so the canopy fills the tracked region.
+    "tree_storm_canopy": "still",
+}
+
+# Exterior worldspace cells reached with `cow <world> <x> <y>` instead of `coc`.
+_WORLD_CELLS = {"tree_storm", "tree_storm_canopy"}
+# The bridge template's two `fw 00038EEE 1` lines stay in place, because
+# --weather-sync accepts them as its pins. Override them later, after placement.
+_STORM = {
+    "tree_storm": {2165: "fw 00038EF1 1", 2243: "set gamehour to 22"},
+    "tree_storm_canopy": {2165: "fw 00038EF1 1"},
 }
 
 # PositionWorld is unnecessary here. Keeping the same coc slot provides the
@@ -117,6 +131,9 @@ _STARTS = {
     **{k: ("ICMarketDistrict01", (31796, 69954, 3520), 115, 4) for k in _MARKET},
     **{k: ("ICTalosBridge03", (6200, 63424, 1030), 270, 4) for k in _PEDESTRIANS},
     **{k: ("ICTalosBridge03", (6200, 63424, 1030), 270, 0) for k in ACTIONS if k.startswith("horse")},
+    # docs/repro/bravil_bark: the trunk and canopy fill the upper middle of the view.
+    "tree_storm": ("BravilWorld 16 -9", (66219.25, -35017.63, 404.02), 250.11, -15),
+    "tree_storm_canopy": ("BravilWorld 16 -9", (66219.25, -35017.63, 404.02), 250.11, -40),
 }
 
 _STARTS.update(
@@ -173,7 +190,7 @@ def stage(script: str, setting: str) -> str:
     commands = {
         1003: "stopquest Tutorials",
         1053: "tai",  # Toggle global AI before selecting any reference.
-        1127: f"coc {cell}",
+        1127: f"cow {cell}" if setting in _WORLD_CELLS else f"coc {cell}",
         1815: f"player.SetPos X {x}",
         1883: f"player.SetPos Y {y}",
         1951: f"player.SetPos Z {z}",
@@ -219,6 +236,9 @@ def stage(script: str, setting: str) -> str:
         # The bridge run never modifies this setting. Match the uphill probe
         # in which both the weapon-out and empty-hand penalties are disabled.
         commands[2769] = "SetGS fMoveEncumEffect 0.0"
+
+    elif setting in _STORM:
+        commands.update(_STORM[setting])
 
     if setting.startswith("horse"):
         commands[1053] = "stopquest MQ01"

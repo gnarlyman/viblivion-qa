@@ -1,0 +1,111 @@
+@repro Bravil tree bark flashes a wrong blue-white texture after travel (uncapped FPS)
+; At night, stand in Bravil facing the planter tree, travel out to the wilderness, walk 6 s, travel back.
+; Four round trips; after each return, 8 screenshots of the tree two frames apart (Repro_back<N>_<k>.png).
+; What to look for: on the bug, the tree trunk is drawn with a blocky blue-white texture on some of the
+; frames (roughly one in three) and with normal brown bark on the others. A clean build shows brown bark in
+; every picture.
+; Run it with the frame rate uncapped ([Display] iMaxFPS=0) on a machine that renders well above 100 FPS here.
+; No @fps and no frame cap on purpose: the bug only shows while frames are drawn faster than about 100 a
+; second. On the buggy build it was clean in every picture with @fps 100, @fps 240 and with iMaxFPS 100.
+@view first
+set gamehour to 22
+fw 00038EEE
+cow BravilWorld 16 -9
+set gamehour to 22
+fw 00038EEE
+@wait 0.5s
+player.setpos x 66219.25
+player.setpos y -35017.63
+player.setpos z 404.02
+player.setangle x 0
+player.setangle z 250.11
+@wait 2s
+@screenshot start
+; --- trip 1 ---
+cow Tamriel 13 -8
+@wait 1s
+@hold forward 6s
+cow BravilWorld 16 -9
+set gamehour to 22
+fw 00038EEE
+@wait 0.5s
+player.setpos x 66219.25
+player.setpos y -35017.63
+player.setpos z 404.02
+player.setangle x 0
+player.setangle z 250.11
+@wait 1s
+@screenshot back1_1
+@screenshot back1_2
+@screenshot back1_3
+@screenshot back1_4
+@screenshot back1_5
+@screenshot back1_6
+@screenshot back1_7
+@screenshot back1_8
+; --- trip 2 ---
+cow Tamriel 10 -4
+@wait 1s
+@hold forward 6s
+cow BravilWorld 16 -9
+set gamehour to 22
+fw 00038EEE
+@wait 0.5s
+player.setpos x 66219.25
+player.setpos y -35017.63
+player.setpos z 404.02
+player.setangle x 0
+player.setangle z 250.11
+@wait 1s
+@screenshot back2_1
+@screenshot back2_2
+@screenshot back2_3
+@screenshot back2_4
+@screenshot back2_5
+@screenshot back2_6
+@screenshot back2_7
+@screenshot back2_8
+; --- trip 3 ---
+cow Tamriel 18 -12
+@wait 1s
+@hold forward 6s
+cow BravilWorld 16 -9
+set gamehour to 22
+fw 00038EEE
+@wait 0.5s
+player.setpos x 66219.25
+player.setpos y -35017.63
+player.setpos z 404.02
+player.setangle x 0
+player.setangle z 250.11
+@wait 1s
+@screenshot back3_1
+@screenshot back3_2
+@screenshot back3_3
+@screenshot back3_4
+@screenshot back3_5
+@screenshot back3_6
+@screenshot back3_7
+@screenshot back3_8
+; --- trip 4 ---
+cow Tamriel 8 -10
+@wait 1s
+@hold forward 6s
+cow BravilWorld 16 -9
+set gamehour to 22
+fw 00038EEE
+@wait 0.5s
+player.setpos x 66219.25
+player.setpos y -35017.63
+player.setpos z 404.02
+player.setangle x 0
+player.setangle z 250.11
+@wait 1s
+@screenshot back4_1
+@screenshot back4_2
+@screenshot back4_3
+@screenshot back4_4
+@screenshot back4_5
+@screenshot back4_6
+@screenshot back4_7
+@screenshot back4_8

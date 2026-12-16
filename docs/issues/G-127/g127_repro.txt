@@ -1,0 +1,45 @@
+@repro PR115 ambient particle cadence at 240 FPS (brazier flame)
+; A brazier in front of a still first-person camera; 16 consecutive frames.
+; Each frame's flame should differ from the last. If particle controllers only step with the 60 Hz simulation,
+; only every 4th frame changes at 240 FPS.
+@fps 240
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tai
+@view first
+@ref fire = player.PlaceAtMe 0001353F 1 140 0
+@wait 3s
+@screenshot b_0
+@wait 1f
+@screenshot b_1
+@wait 1f
+@screenshot b_2
+@wait 1f
+@screenshot b_3
+@wait 1f
+@screenshot b_4
+@wait 1f
+@screenshot b_5
+@wait 1f
+@screenshot b_6
+@wait 1f
+@screenshot b_7
+@wait 1f
+@screenshot b_8
+@wait 1f
+@screenshot b_9
+@wait 1f
+@screenshot b_10
+@wait 1f
+@screenshot b_11
+@wait 1f
+@screenshot b_12
+@wait 1f
+@screenshot b_13
+@wait 1f
+@screenshot b_14
+@wait 1f
+@screenshot b_15
+@wait 1f
+

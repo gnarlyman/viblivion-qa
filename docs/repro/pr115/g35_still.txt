@@ -1,0 +1,14 @@
+@repro G-35 still swimmer rest depth after coc ICTalosBridge03
+; Drop into the lake and wait without input. Retail 1.2.0416 and pre-#47 main rest at Z -95.27 (R#2785, V#2730).
+; PR #47 builds rest at -102.42. If GetPos Z reads -5.00 (surface clamp), read Z from the shim state track instead.
+@fps 60
+stopquest Tutorials
+stopquest MQ01
+tgm
+coc ICTalosBridge03
+fw 00038EEE 1
+set gamehour to 12
+@wait 10s
+@print player.GetPos X
+@print player.GetPos Y
+@expect player.GetPos Z == -95.27 +- 1

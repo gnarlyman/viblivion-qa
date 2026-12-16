@@ -1,0 +1,32 @@
+@repro Bone matrices read after the render-thread release (chameleon, first person, blood decals)
+@fps 60
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tgm
+player.additem 000229BA 1
+player.equipitem 000229BA
+@view first
+@wait 1s
+@ref npc = player.PlaceAtMe 000224E2 1 80 0
+tai
+@wait 1s
+@tap ready
+@wait 1s
+@hold attack 200ms
+@wait 1200ms
+@hold attack 200ms
+@wait 1200ms
+@hold attack 200ms
+@wait 3s
+player.addspell 000A97CB
+player.cast 000A97CB player
+@wait 1s
+@screenshot cham_0
+@hold attack 200ms
+@wait 1200ms
+@hold left 600ms
+@hold right 600ms
+@screenshot cham_1
+@wait 3s
+@screenshot cham_2

@@ -1,6 +1,6 @@
 # G-92: High-FPS Physics (`bhkWindListener` / `hkMouseSpringAction`, Audit A-8) — Quadratic Wind Gusts & Stiff Grab Spring
 
-- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#99`](https://github.com/new-coke/viblivion/pull/99), branch `fix/high-fps-havok-ragdoll-spring` @ `1f824bb`, promoted from `gnarlyman/viblivion#4`)**
+- **Status:** **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-92` (Static Audit `A-8`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Wind Listener & Havok MouseSpring (Tier A) |
-| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#99`](https://github.com/new-coke/viblivion/pull/99), branch `fix/high-fps-havok-ragdoll-spring` @ `1f824bb`, promoted from `gnarlyman/viblivion#4`)** |
+| **Status** | **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof (`hkMouseSpringAction` Z-Grab)** + static algebraic proof for `bhkWindListener` hitch catch-ups |
 | **Source Location** | `src/BSHavok/bhkWindListener.cpp:38-45`, `src/Havok/sdk/include/physics/hkutilities/mousespring/hkMouseSpringAction.cpp:121-168` |
 | **Guarding Scenarios** | `s_phys_zgrab_spring_stiffness`, `s_havok_alchemy_traps`, `s_wave4_traps_hinges_oblivion_shaders` |
@@ -61,3 +61,12 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 
 ![Bug G-92 Z-Grab Spring Stiffness Triptych](triptych_zgrab_spring_240hz.png)
 ![Bug G-92 Z-Grab Spring Stiffness Blink GIF](blink_zgrab_spring_240hz.gif)
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** — grab height `82.04` at 240 FPS (interp off) = 60 FPS (`main` 240 `66.45`). Reopens if #115 is not merged.
+- **Runs:** [`2_g92.txt`](../../repro/pr99/2_g92.txt): main V#9631 FAIL / 60 V#9651; #115 V#9632 PASS / 60 V#9654. Wind part not scripted.
+- **Second runs:** Repeats, identical: #115 V#9732, main V#9733. No verdict changed.
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.

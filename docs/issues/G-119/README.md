@@ -5,9 +5,9 @@
 | **ID** | `G-119` |
 | **Domain** | Game Issue / Vulkan RHI Shader & Pipeline Compilation Stall (`PrepareDraw` / `TrimmedOf`) |
 | **Category / Title** | First Scamp Summon & Mage Combat Spell Shaders Trigger `20–106 ms` Synchronous `PrepareDraw` Stutters in PR #113 (`TrimmedOf` `shaderc` `vs_trim` Compile + Cold `VkPipeline`; `6.6–8.9 ms` on `main`) |
-| **Status** | **OPEN — minor cold pipeline hitch on `origin/main` (`6.6–8.9 ms`, `0` frames `> 15 ms`); amplified `3x–10x` to `20.6–106.8 ms` in open upstream PR [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113) (`45bbd7e0`)** |
+| **Status** | **FIX ON FORK — `gnarlyman/viblivion` `codex/combined-pr113-pr115` (fork PR #16) `10386f2`: variant shaders and pipelines built off the draw thread; compile hitches over 5 ms 3/3/2 → 0/0/0 on #113 (see "Fix" below). Minor cold pipeline hitch on `origin/main` (`6.6–8.9 ms`) is unchanged ([`G-121`](../G-121/README.md)).** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
-| **Related** | [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113), [`G-118`](../G-118/README.md) |
+| **Related** | [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113), [`G-118`](../G-118/README.md), [`G-121`](../G-121/README.md) |
 
 ---
 
@@ -65,7 +65,44 @@ Testing a user report of *"a stutter anytime a scamp gets summoned"* in Yellow T
 
 ---
 
-## Suggested Fix for PR #113
+## Fix (fork PR #16 branch `codex/combined-pr113-pr115`, `10386f2`)
 
-Never run synchronous `shaderc` compilation (`TrimmedOf`) on the draw thread during `PrepareDraw`:
-- On a `m_kTrimOf` miss, immediately return the already-compiled `hNoClip` module (`k.noClip = 1`) so the draw completes without stalling, and push `(hNoClip, uiPsMask)` + its `PipelineKey` onto the background `VkPrewarm` thread queue (`PrewarmMain`), publishing the trimmed `VkShaderModule` into `m_kTrimOf` only once background compilation and pipeline creation finish.
+The no-clip and trimmed modules are new for #113, so they miss both the precompiled pre-raster library (only `m.module` is precompiled) and the shipped manifest (keyed with `noClip=0`). Each first sight therefore paid a `shaderc` compile plus a pipeline build on the draw thread.
+
+`PrepareDraw` now draws with the regular module (`noClip=0`, the pre-#113 key) until the variant pipeline exists. The variant (`TrimmedOf` + `CreatePrewarmPipeline`) goes to a worker thread, deduplicated per key, with its shader owners pinned while queued. It is published through the existing prewarm merge at `Present`. `PurgeModule` bumps a generation so stale results are destroyed rather than published. `VK_RHI_SYNC_VARIANTS=1` restores the old path (the harness strips `VK_RHI_` env, so it was not A/B'd here).
+
+**Verification** (`@repro` [`g119_repro.txt`](g119_repro.txt): `WarehouseLock`, three `player.cast 000AA05E player` scamp summons 5 s apart, then fire and frost `pms`; `--shim` 60 FPS, cold per-run cache, `Display:bVkProfile=1`, frames 500–1780 of `VkProfile.csv`):
+
+| Build | Runs | Frames > 5 ms that compiled a pipeline/shader | Worst | Draw-thread pipeline ms |
+|---|---|---|---|---|
+| #113 `45bbd7e` (b143) | V#9686, V#9704, V#9710 | 3, 3, 2 | 233.5, 67.5, 135.2 ms | 29.7, 14.3, 12.4 |
+| #113 + fix `d89a6e2` (b168) | V#9694, V#9711, V#9712 | **0, 0, 0** | — | 2.8, 6.8, 3.2 |
+| fork #16 head `b016f18` (b174) | V#9743, V#9744, V#9745 | 2, 2, 2 | 68.5, 67.8, 67.1 ms | 7.9, 7.8, 8.0 |
+| fork #16 head + fix `10386f2` (b175) | V#9738, V#9739, V#9740 | **0, 0, 0** | — | 6.4, 2.8, 2.8 |
+
+Both fixes are on the fork:
+- the fix on #113 alone (`d89a6e2`), on branch [`fix/g119-variant-async-pr113`](https://github.com/gnarlyman/viblivion/tree/fix/g119-variant-async-pr113);
+- the fix on the #113 + #115 stack (`10386f2`), on fork PR #16.
+
+On the fork stack (#113 + #115 + #16), runs are quiet apart from compiles (0 non-compile frames over 5 ms in all six runs). The remaining hitches are the 68 ms frame 1560 (fire hit) and the 11.6 ms frame 1319, both removed by the fix.
+
+### Multi-FPS check (144 and 240 FPS, 2 runs per build)
+
+Same script, `--shim --shim-fps 144/240`, cold per-run sandbox cache, `Display:bVkProfile=1`. The window is the 60 FPS window scaled by fps/60 (same game time): frames 1200–4272 at 144 and 2000–7120 at 240.
+
+**Method validity.** Under the shim the game's frame time is virtual. Effective FPS is exactly 144.0 / 240.0 and p99 is 6.94 / 4.17 ms in every run, so `FPSFrames.csv` cannot show a hitch. `VkProfile` `draw_cpu_ms` is draw-thread CPU time, and it is real. The medians are 0.22–0.25 ms, and the hitches land at the same game time as at 60 FPS (fire hit at 60-FPS frame 1560 → 3713–3722 at 144 and 6169–6186 at 240) with the same size. The metric is therefore the real stall the draw thread would add to a frame at that rate. Every hitch found is over 11 ms, which misses the 6.94 / 4.17 ms frame budget.
+
+| Build | FPS | Runs | Compile hitches > 5 ms | Hitches (ms) | Draw-thread pipeline ms |
+|---|---|---|---|---|---|
+| fork #16 head `b016f18` (b174) | 144 | V#9802, V#9803 | 2, 2 | 11.3 + 62.1; 12.0 + 64.9 | 7.5, 7.4 |
+| fork #16 + fix `10386f2` (b175) | 144 | V#9804, V#9805 | **0, 0** | — | 2.5, 2.6 |
+| fork #16 head (b174) | 240 | V#9806, V#9807 | 2, 2 | 11.3 + 69.7; 11.6 + 64.7 | 8.0, 7.7 |
+| fork #16 + fix (b175) | 240 | V#9808, V#9809 | **0, 0** | — | 2.8, 2.5 |
+| #113 `45bbd7e` (b143) | 144 | V#9810, V#9811 | 2, 2 | 12.1 + 77.8; 11.3 + 71.9 | 7.9, 7.9 |
+| #113 + fix `d89a6e2` (b168) | 144 | V#9812, V#9813 | **0, 0** | — | 9.4, 2.6 |
+| #113 (b143) | 240 | V#9814, V#9815 | 2, 2 | 11.6 + 69.2; 11.3 + 69.8 | 8.0, 9.3 |
+| #113 + fix (b168) | 240 | V#9816, V#9817 | **0, 0** | — | 2.5, 3.2 |
+
+There were no non-compile frames over 5 ms in any of the 16 runs (b168's 60 FPS noise did not recur). Verdict: **passed** at 144 and 240 on both stacks. One outlier: in b168 V#9812, 9.4 ms of pipeline work was spread over 5 compile frames, none of them over 5 ms.
+
+Limits: b168 still showed 4 and 8 non-compile frames over 5 ms in two runs (V#9711, V#9712; no pipelines or shaders in those frames), and #113 had 0–3 such frames per run. These look like host noise and are not caused by the fix, but they are unexplained. `main` (b164) cannot be compared here: its `VkProfile` timings under the shim are clock-virtualized (identical 150 ms `draw_cpu` in every frame, V#9702/V#9722/V#9723).

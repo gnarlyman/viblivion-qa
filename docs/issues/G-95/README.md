@@ -1,6 +1,6 @@
 # G-95: High-FPS Camera/Mount (`PlayerCharacter` / `MobileObject`, Audit B-2) — Linear Euler Arm, Chase Cam & Horse Pitch Lerps
 
-- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)**
+- **Status:** **MERGED on `main` via [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100) (`f10f8d6`); re-checked on #115 `f896df4` on 2026-12-15: still fixed (see below)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-95` (Static Audit `B-2`) |
 | **Domain / Category** | Game Issue (`viblivion`) — Tier B Camera / Arm / Mount Smoothing |
-| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)** |
+| **Status** | **MERGED on `main` via [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100) (`f10f8d6`); re-checked on #115 `f896df4` on 2026-12-15: still fixed (see below)** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Chase-Camera Quantitative & Visual Proof** (`g95_pr88_*` on shadow-clean `tmp_main_pr88` vs `tmp_main_pr88_pr5` + `s_phys_chase_cam_lerp` on PR #100 `#110` — at `23.613s` during a 90° whip, `240 Hz Before` lags **`+17.1 px` brazier / `+21 px` full scene** right of `60 Hz` (`cx=263.00 px -> 280.13 px`), while `240 Hz After` snaps cleanly back to **`-0.3 px` (`262.70 px`) / `-1 px` scene**) |
 | **Source Location** | `src/Oblivion/AI/PlayerCharacter.cpp:8388-8398, 8720-8750, 10861-10868`, `src/Oblivion/AI/MobileObject.cpp:923-933` |
 | **Guarding Scenarios** | `s_phys_chase_cam_lerp`, `s_phys_mounted_horse_gallop_turn_jump_slope`, `s_phys_ballistic_arrow_drop_push_cam`, `s_look_around` |
@@ -51,3 +51,12 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 
 ![Bug G-95 Chase Camera Follow Triptych](triptych_chase_camera_lag_240hz.png)
 ![Bug G-95 Chase Camera Follow Blink GIF](blink_chase_camera_lag_240hz.gif)
+
+## 2026-12-15: re-checked on #115 (`f896df4`): still fixed
+
+#115 removes #100's workaround for this bug. Builds: `163` (`04cedf5` + #115) vs `164` (`main` `04cedf5`).
+
+- **Test:** `s_phys_chase_cam_lerp` (3rd-person 90° whip on Talos Bridge), `--shim` at 240 and 60, 2 runs each. Each build's 240 FPS shots are compared with its 60 FPS shots.
+- **#115 (b163):** mean difference ≤1.09 (V#9765, V#9771 vs V#9766, V#9772); the brazier sits in the same place.
+- **main (b164, with #100):** mean difference 7.4–28.9 (V#9753, V#9759 vs V#9754, V#9760). On main at 240 FPS the camera still trails the 60 FPS position by about 25 px in the first shot after the whip. Repeat runs are pixel-identical.
+- **Verdict:** **still fixed on #115**, and better than main. The gap on main means #100's fix does not fully cover this console `SetAngle` whip; since tracked as [G-129](../G-129/README.md), resolved pending the merge of #115.

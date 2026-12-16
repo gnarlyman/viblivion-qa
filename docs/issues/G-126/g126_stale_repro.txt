@@ -1,0 +1,40 @@
+@repro Bone matrices of a skin that is not in the snapshot (chameleon, NPC facing the player, blood decal)
+; Copy of g126_repro.txt that forces the case seen in some runs only: Earana faces the player when the
+; post-Chameleon hit lands, which adds one skinned blood decal that is not in the render-thread snapshot.
+; (In the plain script her facing at that point varied run to run; the decal case appeared only when she faced the player.)
+@fps 144
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tgm
+player.additem 000229BA 1
+player.equipitem 000229BA
+@view first
+player.setangle z 0
+@wait 1s
+@ref npc = player.PlaceAtMe 000224E2 1 80 0
+tai
+$npc.setangle z 180
+@wait 1s
+@expect $npc.GetAngle Z == 180 +- 5
+@tap ready
+@wait 1s
+@hold attack 200ms
+@wait 1200ms
+@hold attack 200ms
+@wait 1200ms
+@hold attack 200ms
+@wait 3s
+$npc.setangle z 180
+player.addspell 000A97CB
+player.cast 000A97CB player
+@wait 1s
+@expect $npc.GetAngle Z == 180 +- 5
+@screenshot cham_0
+@hold attack 200ms
+@wait 1200ms
+@hold left 600ms
+@hold right 600ms
+@screenshot cham_1
+@wait 3s
+@screenshot cham_2

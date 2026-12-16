@@ -1,0 +1,95 @@
+# Repro: white/blue shimmer on tree bark in Bravil that appears at a distance and goes away up close
+# (user report 2026-12-15, suspected PR #113). Backs away from the tree in steps; 4 shots per step.
+# distances [0, 400, 800, 1200, 1800, 2600, 3600, 5000], camera rises 0.3 u per unit and pitches down to keep the tree centred
+# cow BravilWorld, not coc Bravil: coc lands in the persistent cell (000319D9)
+# shot: d0_0 @1531
+# shot: d0_1 @1533
+# shot: d0_2 @1535
+# shot: d0_3 @1537
+# shot: d400_0 @1950
+# shot: d400_1 @1952
+# shot: d400_2 @1954
+# shot: d400_3 @1956
+# shot: d800_0 @2369
+# shot: d800_1 @2371
+# shot: d800_2 @2373
+# shot: d800_3 @2375
+# shot: d1200_0 @2788
+# shot: d1200_1 @2790
+# shot: d1200_2 @2792
+# shot: d1200_3 @2794
+# shot: d1800_0 @3207
+# shot: d1800_1 @3209
+# shot: d1800_2 @3211
+# shot: d1800_3 @3213
+# shot: d2600_0 @3628
+# shot: d2600_1 @3630
+# shot: d2600_2 @3632
+# shot: d2600_3 @3634
+# shot: d3600_0 @4049
+# shot: d3600_1 @4051
+# shot: d3600_2 @4053
+# shot: d3600_3 @4055
+# shot: d5000_0 @4470
+# shot: d5000_1 @4472
+# shot: d5000_2 @4474
+# shot: d5000_3 @4476
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+825 paste cow BravilWorld 16 -9
+880 key_down 0x29
+884 key_up 0x29
+1040 key_down 0x29
+1044 key_up 0x29
+1055 paste tcl\nset gamehour to 12\nfw 00038EEE\nplayer.setpos x 66219.25\nplayer.setpos y -35017.63\nplayer.setpos z 404.02\nplayer.setangle x 0.00\nplayer.setangle z 250.11
+1437 key_down 0x29
+1441 key_up 0x29
+1551 key_down 0x29
+1555 key_up 0x29
+1566 paste player.setpos x 66595.39\nplayer.setpos y -34881.54\nplayer.setpos z 524.02\nplayer.setangle x 16.70\nplayer.setangle z 250.11
+1856 key_down 0x29
+1860 key_up 0x29
+1970 key_down 0x29
+1974 key_up 0x29
+1985 paste player.setpos x 66971.53\nplayer.setpos y -34745.46\nplayer.setpos z 644.02\nplayer.setangle x 16.70\nplayer.setangle z 250.11
+2275 key_down 0x29
+2279 key_up 0x29
+2389 key_down 0x29
+2393 key_up 0x29
+2404 paste player.setpos x 67347.67\nplayer.setpos y -34609.37\nplayer.setpos z 764.02\nplayer.setangle x 16.70\nplayer.setangle z 250.11
+2694 key_down 0x29
+2698 key_up 0x29
+2808 key_down 0x29
+2812 key_up 0x29
+2823 paste player.setpos x 67911.88\nplayer.setpos y -34405.24\nplayer.setpos z 944.02\nplayer.setangle x 16.70\nplayer.setangle z 250.11
+3113 key_down 0x29
+3117 key_up 0x29
+3227 key_down 0x29
+3231 key_up 0x29
+3242 paste player.setpos x 68664.15\nplayer.setpos y -34133.07\nplayer.setpos z 1184.02\nplayer.setangle x 16.70\nplayer.setangle z 250.11
+3534 key_down 0x29
+3538 key_up 0x29
+3648 key_down 0x29
+3652 key_up 0x29
+3663 paste player.setpos x 69604.50\nplayer.setpos y -33792.85\nplayer.setpos z 1484.02\nplayer.setangle x 16.70\nplayer.setangle z 250.11
+3955 key_down 0x29
+3959 key_up 0x29
+4069 key_down 0x29
+4073 key_up 0x29
+4084 paste player.setpos x 70920.99\nplayer.setpos y -33316.55\nplayer.setpos z 1904.02\nplayer.setangle x 16.70\nplayer.setangle z 250.11
+4376 key_down 0x29
+4380 key_up 0x29

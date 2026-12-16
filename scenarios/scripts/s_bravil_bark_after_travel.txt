@@ -1,0 +1,441 @@
+# Repro hunt: white/blue shimmer on tree bark in Bravil after playing a while (user report 2026-12-15,
+# suspected PR #113 PassCache / render thread). Looks at Bravil's trees, travels away and back 6 times
+# (cell streaming), looks again. Views: the user's spot (yaw 250) and four views from 900 u up.
+# shot: base_user @1601
+# shot: base_userb @1603
+# shot: base_user_up @1878
+# shot: base_user_upb @1880
+# shot: base_hi_n @2145
+# shot: base_hi_nb @2147
+# shot: base_hi_e @2414
+# shot: base_hi_eb @2416
+# shot: base_hi_s @2685
+# shot: base_hi_sb @2687
+# shot: base_hi_w @2956
+# shot: base_hi_wb @2958
+# shot: t1_user @4427
+# shot: t1_userb @4429
+# shot: t1_user_up @4704
+# shot: t1_user_upb @4706
+# shot: t1_hi_n @4971
+# shot: t1_hi_nb @4973
+# shot: t1_hi_e @5240
+# shot: t1_hi_eb @5242
+# shot: t1_hi_s @5511
+# shot: t1_hi_sb @5513
+# shot: t1_hi_w @5782
+# shot: t1_hi_wb @5784
+# shot: t2_user @7261
+# shot: t2_userb @7263
+# shot: t2_user_up @7538
+# shot: t2_user_upb @7540
+# shot: t2_hi_n @7805
+# shot: t2_hi_nb @7807
+# shot: t2_hi_e @8074
+# shot: t2_hi_eb @8076
+# shot: t2_hi_s @8345
+# shot: t2_hi_sb @8347
+# shot: t2_hi_w @8616
+# shot: t2_hi_wb @8618
+# shot: t3_user @10093
+# shot: t3_userb @10095
+# shot: t3_user_up @10370
+# shot: t3_user_upb @10372
+# shot: t3_hi_n @10637
+# shot: t3_hi_nb @10639
+# shot: t3_hi_e @10906
+# shot: t3_hi_eb @10908
+# shot: t3_hi_s @11177
+# shot: t3_hi_sb @11179
+# shot: t3_hi_w @11448
+# shot: t3_hi_wb @11450
+# shot: t4_user @12925
+# shot: t4_userb @12927
+# shot: t4_user_up @13202
+# shot: t4_user_upb @13204
+# shot: t4_hi_n @13469
+# shot: t4_hi_nb @13471
+# shot: t4_hi_e @13738
+# shot: t4_hi_eb @13740
+# shot: t4_hi_s @14009
+# shot: t4_hi_sb @14011
+# shot: t4_hi_w @14280
+# shot: t4_hi_wb @14282
+# shot: t5_user @15757
+# shot: t5_userb @15759
+# shot: t5_user_up @16034
+# shot: t5_user_upb @16036
+# shot: t5_hi_n @16301
+# shot: t5_hi_nb @16303
+# shot: t5_hi_e @16570
+# shot: t5_hi_eb @16572
+# shot: t5_hi_s @16841
+# shot: t5_hi_sb @16843
+# shot: t5_hi_w @17112
+# shot: t5_hi_wb @17114
+# shot: t6_user @18585
+# shot: t6_userb @18587
+# shot: t6_user_up @18862
+# shot: t6_user_upb @18864
+# shot: t6_hi_n @19129
+# shot: t6_hi_nb @19131
+# shot: t6_hi_e @19398
+# shot: t6_hi_eb @19400
+# shot: t6_hi_s @19669
+# shot: t6_hi_sb @19671
+# shot: t6_hi_w @19940
+# shot: t6_hi_wb @19942
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+823 paste cow BravilWorld 16 -9
+879 key_down 0x29
+883 key_up 0x29
+1103 key_down 0x29
+1107 key_up 0x29
+1118 paste tcl\nset gamehour to 12\nfw 00038EEE\nplayer.setpos x 66219.25\nplayer.setpos y -35017.63
+1334 key_down 0x29
+1338 key_up 0x29
+1358 key_down 0x29
+1362 key_up 0x29
+1373 paste player.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+1537 key_down 0x29
+1541 key_up 0x29
+1631 key_down 0x29
+1635 key_up 0x29
+1646 paste player.setpos z 404.02\nplayer.setangle x -15\nplayer.setangle z 250.11
+1814 key_down 0x29
+1818 key_up 0x29
+1908 key_down 0x29
+1912 key_up 0x29
+1923 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 0
+2081 key_down 0x29
+2085 key_up 0x29
+2175 key_down 0x29
+2179 key_up 0x29
+2190 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 90
+2350 key_down 0x29
+2354 key_up 0x29
+2444 key_down 0x29
+2448 key_up 0x29
+2459 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 180
+2621 key_down 0x29
+2625 key_up 0x29
+2715 key_down 0x29
+2719 key_up 0x29
+2730 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 270
+2892 key_down 0x29
+2896 key_up 0x29
+2986 key_down 0x29
+2990 key_up 0x29
+3001 paste cow Tamriel 0 0
+3045 key_down 0x29
+3049 key_up 0x29
+3309 key_down 0x29
+3313 key_up 0x29
+3324 paste cow Tamriel 8 -4
+3370 key_down 0x29
+3374 key_up 0x29
+3634 key_down 0x29
+3638 key_up 0x29
+3649 paste cow BravilWorld 16 -9
+3705 key_down 0x29
+3709 key_up 0x29
+3929 key_down 0x29
+3933 key_up 0x29
+3944 paste tcl\nset gamehour to 12\nfw 00038EEE\nplayer.setpos x 66219.25\nplayer.setpos y -35017.63
+4160 key_down 0x29
+4164 key_up 0x29
+4184 key_down 0x29
+4188 key_up 0x29
+4199 paste player.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+4363 key_down 0x29
+4367 key_up 0x29
+4457 key_down 0x29
+4461 key_up 0x29
+4472 paste player.setpos z 404.02\nplayer.setangle x -15\nplayer.setangle z 250.11
+4640 key_down 0x29
+4644 key_up 0x29
+4734 key_down 0x29
+4738 key_up 0x29
+4749 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 0
+4907 key_down 0x29
+4911 key_up 0x29
+5001 key_down 0x29
+5005 key_up 0x29
+5016 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 90
+5176 key_down 0x29
+5180 key_up 0x29
+5270 key_down 0x29
+5274 key_up 0x29
+5285 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 180
+5447 key_down 0x29
+5451 key_up 0x29
+5541 key_down 0x29
+5545 key_up 0x29
+5556 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 270
+5718 key_down 0x29
+5722 key_up 0x29
+5812 key_down 0x29
+5816 key_up 0x29
+5827 paste cow Tamriel -10 8
+5875 key_down 0x29
+5879 key_up 0x29
+6139 key_down 0x29
+6143 key_up 0x29
+6154 paste cow Tamriel 14 -12
+6204 key_down 0x29
+6208 key_up 0x29
+6468 key_down 0x29
+6472 key_up 0x29
+6483 paste cow BravilWorld 16 -9
+6539 key_down 0x29
+6543 key_up 0x29
+6763 key_down 0x29
+6767 key_up 0x29
+6778 paste tcl\nset gamehour to 12\nfw 00038EEE\nplayer.setpos x 66219.25\nplayer.setpos y -35017.63
+6994 key_down 0x29
+6998 key_up 0x29
+7018 key_down 0x29
+7022 key_up 0x29
+7033 paste player.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+7197 key_down 0x29
+7201 key_up 0x29
+7291 key_down 0x29
+7295 key_up 0x29
+7306 paste player.setpos z 404.02\nplayer.setangle x -15\nplayer.setangle z 250.11
+7474 key_down 0x29
+7478 key_up 0x29
+7568 key_down 0x29
+7572 key_up 0x29
+7583 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 0
+7741 key_down 0x29
+7745 key_up 0x29
+7835 key_down 0x29
+7839 key_up 0x29
+7850 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 90
+8010 key_down 0x29
+8014 key_up 0x29
+8104 key_down 0x29
+8108 key_up 0x29
+8119 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 180
+8281 key_down 0x29
+8285 key_up 0x29
+8375 key_down 0x29
+8379 key_up 0x29
+8390 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 270
+8552 key_down 0x29
+8556 key_up 0x29
+8646 key_down 0x29
+8650 key_up 0x29
+8661 paste cow Tamriel 20 5
+8707 key_down 0x29
+8711 key_up 0x29
+8971 key_down 0x29
+8975 key_up 0x29
+8986 paste cow Tamriel 16 -10
+9036 key_down 0x29
+9040 key_up 0x29
+9300 key_down 0x29
+9304 key_up 0x29
+9315 paste cow BravilWorld 16 -9
+9371 key_down 0x29
+9375 key_up 0x29
+9595 key_down 0x29
+9599 key_up 0x29
+9610 paste tcl\nset gamehour to 12\nfw 00038EEE\nplayer.setpos x 66219.25\nplayer.setpos y -35017.63
+9826 key_down 0x29
+9830 key_up 0x29
+9850 key_down 0x29
+9854 key_up 0x29
+9865 paste player.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+10029 key_down 0x29
+10033 key_up 0x29
+10123 key_down 0x29
+10127 key_up 0x29
+10138 paste player.setpos z 404.02\nplayer.setangle x -15\nplayer.setangle z 250.11
+10306 key_down 0x29
+10310 key_up 0x29
+10400 key_down 0x29
+10404 key_up 0x29
+10415 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 0
+10573 key_down 0x29
+10577 key_up 0x29
+10667 key_down 0x29
+10671 key_up 0x29
+10682 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 90
+10842 key_down 0x29
+10846 key_up 0x29
+10936 key_down 0x29
+10940 key_up 0x29
+10951 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 180
+11113 key_down 0x29
+11117 key_up 0x29
+11207 key_down 0x29
+11211 key_up 0x29
+11222 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 270
+11384 key_down 0x29
+11388 key_up 0x29
+11478 key_down 0x29
+11482 key_up 0x29
+11493 paste cow Tamriel -25 -5
+11543 key_down 0x29
+11547 key_up 0x29
+11807 key_down 0x29
+11811 key_up 0x29
+11822 paste cow Tamriel 3 20
+11868 key_down 0x29
+11872 key_up 0x29
+12132 key_down 0x29
+12136 key_up 0x29
+12147 paste cow BravilWorld 16 -9
+12203 key_down 0x29
+12207 key_up 0x29
+12427 key_down 0x29
+12431 key_up 0x29
+12442 paste tcl\nset gamehour to 12\nfw 00038EEE\nplayer.setpos x 66219.25\nplayer.setpos y -35017.63
+12658 key_down 0x29
+12662 key_up 0x29
+12682 key_down 0x29
+12686 key_up 0x29
+12697 paste player.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+12861 key_down 0x29
+12865 key_up 0x29
+12955 key_down 0x29
+12959 key_up 0x29
+12970 paste player.setpos z 404.02\nplayer.setangle x -15\nplayer.setangle z 250.11
+13138 key_down 0x29
+13142 key_up 0x29
+13232 key_down 0x29
+13236 key_up 0x29
+13247 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 0
+13405 key_down 0x29
+13409 key_up 0x29
+13499 key_down 0x29
+13503 key_up 0x29
+13514 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 90
+13674 key_down 0x29
+13678 key_up 0x29
+13768 key_down 0x29
+13772 key_up 0x29
+13783 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 180
+13945 key_down 0x29
+13949 key_up 0x29
+14039 key_down 0x29
+14043 key_up 0x29
+14054 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 270
+14216 key_down 0x29
+14220 key_up 0x29
+14310 key_down 0x29
+14314 key_up 0x29
+14325 paste cow Tamriel 12 -8
+14373 key_down 0x29
+14377 key_up 0x29
+14637 key_down 0x29
+14641 key_up 0x29
+14652 paste cow Tamriel 18 -9
+14700 key_down 0x29
+14704 key_up 0x29
+14964 key_down 0x29
+14968 key_up 0x29
+14979 paste cow BravilWorld 16 -9
+15035 key_down 0x29
+15039 key_up 0x29
+15259 key_down 0x29
+15263 key_up 0x29
+15274 paste tcl\nset gamehour to 12\nfw 00038EEE\nplayer.setpos x 66219.25\nplayer.setpos y -35017.63
+15490 key_down 0x29
+15494 key_up 0x29
+15514 key_down 0x29
+15518 key_up 0x29
+15529 paste player.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+15693 key_down 0x29
+15697 key_up 0x29
+15787 key_down 0x29
+15791 key_up 0x29
+15802 paste player.setpos z 404.02\nplayer.setangle x -15\nplayer.setangle z 250.11
+15970 key_down 0x29
+15974 key_up 0x29
+16064 key_down 0x29
+16068 key_up 0x29
+16079 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 0
+16237 key_down 0x29
+16241 key_up 0x29
+16331 key_down 0x29
+16335 key_up 0x29
+16346 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 90
+16506 key_down 0x29
+16510 key_up 0x29
+16600 key_down 0x29
+16604 key_up 0x29
+16615 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 180
+16777 key_down 0x29
+16781 key_up 0x29
+16871 key_down 0x29
+16875 key_up 0x29
+16886 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 270
+17048 key_down 0x29
+17052 key_up 0x29
+17142 key_down 0x29
+17146 key_up 0x29
+17157 paste cow Tamriel 5 5
+17201 key_down 0x29
+17205 key_up 0x29
+17465 key_down 0x29
+17469 key_up 0x29
+17480 paste cow Tamriel 15 -9
+17528 key_down 0x29
+17532 key_up 0x29
+17792 key_down 0x29
+17796 key_up 0x29
+17807 paste cow BravilWorld 16 -9
+17863 key_down 0x29
+17867 key_up 0x29
+18087 key_down 0x29
+18091 key_up 0x29
+18102 paste tcl\nset gamehour to 12\nfw 00038EEE\nplayer.setpos x 66219.25\nplayer.setpos y -35017.63
+18318 key_down 0x29
+18322 key_up 0x29
+18342 key_down 0x29
+18346 key_up 0x29
+18357 paste player.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+18521 key_down 0x29
+18525 key_up 0x29
+18615 key_down 0x29
+18619 key_up 0x29
+18630 paste player.setpos z 404.02\nplayer.setangle x -15\nplayer.setangle z 250.11
+18798 key_down 0x29
+18802 key_up 0x29
+18892 key_down 0x29
+18896 key_up 0x29
+18907 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 0
+19065 key_down 0x29
+19069 key_up 0x29
+19159 key_down 0x29
+19163 key_up 0x29
+19174 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 90
+19334 key_down 0x29
+19338 key_up 0x29
+19428 key_down 0x29
+19432 key_up 0x29
+19443 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 180
+19605 key_down 0x29
+19609 key_up 0x29
+19699 key_down 0x29
+19703 key_up 0x29
+19714 paste player.setpos z 1304.02\nplayer.setangle x 30\nplayer.setangle z 270
+19876 key_down 0x29
+19880 key_up 0x29

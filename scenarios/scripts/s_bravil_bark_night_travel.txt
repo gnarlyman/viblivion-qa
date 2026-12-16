@@ -1,0 +1,341 @@
+# Repro: night, Bravil planter tree; travel out, walk the wilderness 6 s, travel back (cow), 4 times.
+# Every frame of each 120-frame look at the trunk is a shot. Expected bug: the trunk drawn with a wrong
+# blue-white texture on some frames after returning (user recording 2026-12-15, suspected PR #113).
+# shot: looks @1645..7938 (600 frames)
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+823 paste set gamehour to 22\nfw 00038EEE
+905 key_down 0x29
+909 key_up 0x29
+939 key_down 0x29
+943 key_up 0x29
+954 paste cow BravilWorld 16 -9
+1010 key_down 0x29
+1014 key_up 0x29
+1254 key_down 0x29
+1258 key_up 0x29
+1269 paste player.setpos x 66219.25\nplayer.setpos y -35017.63\nplayer.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+1551 key_down 0x29
+1555 key_up 0x29
+1775 key_down 0x29
+1779 key_up 0x29
+1790 paste cow Tamriel 13 -8
+1838 key_down 0x29
+1842 key_up 0x29
+2102 key_down 0x11
+2462 key_up 0x11
+2102 mouse_move 4 0
+2108 mouse_move 4 0
+2114 mouse_move 4 0
+2120 mouse_move 4 0
+2126 mouse_move 4 0
+2132 mouse_move 4 0
+2138 mouse_move 4 0
+2144 mouse_move 4 0
+2150 mouse_move 4 0
+2156 mouse_move 4 0
+2162 mouse_move 4 0
+2168 mouse_move 4 0
+2174 mouse_move 4 0
+2180 mouse_move 4 0
+2186 mouse_move 4 0
+2192 mouse_move 4 0
+2198 mouse_move 4 0
+2204 mouse_move 4 0
+2210 mouse_move 4 0
+2216 mouse_move 4 0
+2222 mouse_move 4 0
+2228 mouse_move 4 0
+2234 mouse_move 4 0
+2240 mouse_move 4 0
+2246 mouse_move 4 0
+2252 mouse_move 4 0
+2258 mouse_move 4 0
+2264 mouse_move 4 0
+2270 mouse_move 4 0
+2276 mouse_move 4 0
+2282 mouse_move 4 0
+2288 mouse_move 4 0
+2294 mouse_move 4 0
+2300 mouse_move 4 0
+2306 mouse_move 4 0
+2312 mouse_move 4 0
+2318 mouse_move 4 0
+2324 mouse_move 4 0
+2330 mouse_move 4 0
+2336 mouse_move 4 0
+2342 mouse_move 4 0
+2348 mouse_move 4 0
+2354 mouse_move 4 0
+2360 mouse_move 4 0
+2366 mouse_move 4 0
+2372 mouse_move 4 0
+2378 mouse_move 4 0
+2384 mouse_move 4 0
+2390 mouse_move 4 0
+2396 mouse_move 4 0
+2402 mouse_move 4 0
+2408 mouse_move 4 0
+2414 mouse_move 4 0
+2420 mouse_move 4 0
+2426 mouse_move 4 0
+2432 mouse_move 4 0
+2438 mouse_move 4 0
+2444 mouse_move 4 0
+2450 mouse_move 4 0
+2456 mouse_move 4 0
+2482 key_down 0x29
+2486 key_up 0x29
+2497 paste cow BravilWorld 16 -9
+2553 key_down 0x29
+2557 key_up 0x29
+2797 key_down 0x29
+2801 key_up 0x29
+2812 paste player.setpos x 66219.25\nplayer.setpos y -35017.63\nplayer.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+3094 key_down 0x29
+3098 key_up 0x29
+3318 key_down 0x29
+3322 key_up 0x29
+3333 paste cow Tamriel 10 -4
+3381 key_down 0x29
+3385 key_up 0x29
+3645 key_down 0x11
+4005 key_up 0x11
+3645 mouse_move 4 0
+3651 mouse_move 4 0
+3657 mouse_move 4 0
+3663 mouse_move 4 0
+3669 mouse_move 4 0
+3675 mouse_move 4 0
+3681 mouse_move 4 0
+3687 mouse_move 4 0
+3693 mouse_move 4 0
+3699 mouse_move 4 0
+3705 mouse_move 4 0
+3711 mouse_move 4 0
+3717 mouse_move 4 0
+3723 mouse_move 4 0
+3729 mouse_move 4 0
+3735 mouse_move 4 0
+3741 mouse_move 4 0
+3747 mouse_move 4 0
+3753 mouse_move 4 0
+3759 mouse_move 4 0
+3765 mouse_move 4 0
+3771 mouse_move 4 0
+3777 mouse_move 4 0
+3783 mouse_move 4 0
+3789 mouse_move 4 0
+3795 mouse_move 4 0
+3801 mouse_move 4 0
+3807 mouse_move 4 0
+3813 mouse_move 4 0
+3819 mouse_move 4 0
+3825 mouse_move 4 0
+3831 mouse_move 4 0
+3837 mouse_move 4 0
+3843 mouse_move 4 0
+3849 mouse_move 4 0
+3855 mouse_move 4 0
+3861 mouse_move 4 0
+3867 mouse_move 4 0
+3873 mouse_move 4 0
+3879 mouse_move 4 0
+3885 mouse_move 4 0
+3891 mouse_move 4 0
+3897 mouse_move 4 0
+3903 mouse_move 4 0
+3909 mouse_move 4 0
+3915 mouse_move 4 0
+3921 mouse_move 4 0
+3927 mouse_move 4 0
+3933 mouse_move 4 0
+3939 mouse_move 4 0
+3945 mouse_move 4 0
+3951 mouse_move 4 0
+3957 mouse_move 4 0
+3963 mouse_move 4 0
+3969 mouse_move 4 0
+3975 mouse_move 4 0
+3981 mouse_move 4 0
+3987 mouse_move 4 0
+3993 mouse_move 4 0
+3999 mouse_move 4 0
+4025 key_down 0x29
+4029 key_up 0x29
+4040 paste cow BravilWorld 16 -9
+4096 key_down 0x29
+4100 key_up 0x29
+4340 key_down 0x29
+4344 key_up 0x29
+4355 paste player.setpos x 66219.25\nplayer.setpos y -35017.63\nplayer.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+4637 key_down 0x29
+4641 key_up 0x29
+4861 key_down 0x29
+4865 key_up 0x29
+4876 paste cow Tamriel 18 -12
+4926 key_down 0x29
+4930 key_up 0x29
+5190 key_down 0x11
+5550 key_up 0x11
+5190 mouse_move 4 0
+5196 mouse_move 4 0
+5202 mouse_move 4 0
+5208 mouse_move 4 0
+5214 mouse_move 4 0
+5220 mouse_move 4 0
+5226 mouse_move 4 0
+5232 mouse_move 4 0
+5238 mouse_move 4 0
+5244 mouse_move 4 0
+5250 mouse_move 4 0
+5256 mouse_move 4 0
+5262 mouse_move 4 0
+5268 mouse_move 4 0
+5274 mouse_move 4 0
+5280 mouse_move 4 0
+5286 mouse_move 4 0
+5292 mouse_move 4 0
+5298 mouse_move 4 0
+5304 mouse_move 4 0
+5310 mouse_move 4 0
+5316 mouse_move 4 0
+5322 mouse_move 4 0
+5328 mouse_move 4 0
+5334 mouse_move 4 0
+5340 mouse_move 4 0
+5346 mouse_move 4 0
+5352 mouse_move 4 0
+5358 mouse_move 4 0
+5364 mouse_move 4 0
+5370 mouse_move 4 0
+5376 mouse_move 4 0
+5382 mouse_move 4 0
+5388 mouse_move 4 0
+5394 mouse_move 4 0
+5400 mouse_move 4 0
+5406 mouse_move 4 0
+5412 mouse_move 4 0
+5418 mouse_move 4 0
+5424 mouse_move 4 0
+5430 mouse_move 4 0
+5436 mouse_move 4 0
+5442 mouse_move 4 0
+5448 mouse_move 4 0
+5454 mouse_move 4 0
+5460 mouse_move 4 0
+5466 mouse_move 4 0
+5472 mouse_move 4 0
+5478 mouse_move 4 0
+5484 mouse_move 4 0
+5490 mouse_move 4 0
+5496 mouse_move 4 0
+5502 mouse_move 4 0
+5508 mouse_move 4 0
+5514 mouse_move 4 0
+5520 mouse_move 4 0
+5526 mouse_move 4 0
+5532 mouse_move 4 0
+5538 mouse_move 4 0
+5544 mouse_move 4 0
+5570 key_down 0x29
+5574 key_up 0x29
+5585 paste cow BravilWorld 16 -9
+5641 key_down 0x29
+5645 key_up 0x29
+5885 key_down 0x29
+5889 key_up 0x29
+5900 paste player.setpos x 66219.25\nplayer.setpos y -35017.63\nplayer.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+6182 key_down 0x29
+6186 key_up 0x29
+6406 key_down 0x29
+6410 key_up 0x29
+6421 paste cow Tamriel 8 -10
+6469 key_down 0x29
+6473 key_up 0x29
+6733 key_down 0x11
+7093 key_up 0x11
+6733 mouse_move 4 0
+6739 mouse_move 4 0
+6745 mouse_move 4 0
+6751 mouse_move 4 0
+6757 mouse_move 4 0
+6763 mouse_move 4 0
+6769 mouse_move 4 0
+6775 mouse_move 4 0
+6781 mouse_move 4 0
+6787 mouse_move 4 0
+6793 mouse_move 4 0
+6799 mouse_move 4 0
+6805 mouse_move 4 0
+6811 mouse_move 4 0
+6817 mouse_move 4 0
+6823 mouse_move 4 0
+6829 mouse_move 4 0
+6835 mouse_move 4 0
+6841 mouse_move 4 0
+6847 mouse_move 4 0
+6853 mouse_move 4 0
+6859 mouse_move 4 0
+6865 mouse_move 4 0
+6871 mouse_move 4 0
+6877 mouse_move 4 0
+6883 mouse_move 4 0
+6889 mouse_move 4 0
+6895 mouse_move 4 0
+6901 mouse_move 4 0
+6907 mouse_move 4 0
+6913 mouse_move 4 0
+6919 mouse_move 4 0
+6925 mouse_move 4 0
+6931 mouse_move 4 0
+6937 mouse_move 4 0
+6943 mouse_move 4 0
+6949 mouse_move 4 0
+6955 mouse_move 4 0
+6961 mouse_move 4 0
+6967 mouse_move 4 0
+6973 mouse_move 4 0
+6979 mouse_move 4 0
+6985 mouse_move 4 0
+6991 mouse_move 4 0
+6997 mouse_move 4 0
+7003 mouse_move 4 0
+7009 mouse_move 4 0
+7015 mouse_move 4 0
+7021 mouse_move 4 0
+7027 mouse_move 4 0
+7033 mouse_move 4 0
+7039 mouse_move 4 0
+7045 mouse_move 4 0
+7051 mouse_move 4 0
+7057 mouse_move 4 0
+7063 mouse_move 4 0
+7069 mouse_move 4 0
+7075 mouse_move 4 0
+7081 mouse_move 4 0
+7087 mouse_move 4 0
+7113 key_down 0x29
+7117 key_up 0x29
+7128 paste cow BravilWorld 16 -9
+7184 key_down 0x29
+7188 key_up 0x29
+7428 key_down 0x29
+7432 key_up 0x29
+7443 paste player.setpos x 66219.25\nplayer.setpos y -35017.63\nplayer.setpos z 404.02\nplayer.setangle x 0\nplayer.setangle z 250.11
+7725 key_down 0x29
+7729 key_up 0x29

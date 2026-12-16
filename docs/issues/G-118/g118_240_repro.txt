@@ -1,0 +1,73 @@
+@repro G-118 effect-shader particles on the player at 240 FPS
+; Fire Damage (000852FE, particle life 0.5 s) and Frost Damage (0008982B, life 1.5 s) shaders on the player, 3rd person.
+; Screenshots from 1.25 s to 3 s after each starts, after the start-up burst has died. Bug: above ~72 FPS (frost) or
+; ~216 FPS (fire) the particles thin out or vanish; at 60 FPS they burn continuously.
+; burst_0..7: eight consecutive frames of the fire, to see whether the particles move every frame.
+@fps 240
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tai
+@view third
+@wait 2s
+@screenshot base
+player.pms 000852FE 6
+@wait 1s
+@wait 250ms
+@screenshot fire_0
+@wait 250ms
+@screenshot fire_1
+@wait 250ms
+@screenshot fire_2
+@wait 250ms
+@screenshot fire_3
+@wait 250ms
+@screenshot fire_4
+@wait 250ms
+@screenshot fire_5
+@wait 250ms
+@screenshot fire_6
+@wait 250ms
+@screenshot fire_7
+
+@screenshot burst_0
+@wait 1f
+@screenshot burst_1
+@wait 1f
+@screenshot burst_2
+@wait 1f
+@screenshot burst_3
+@wait 1f
+@screenshot burst_4
+@wait 1f
+@screenshot burst_5
+@wait 1f
+@screenshot burst_6
+@wait 1f
+@screenshot burst_7
+@wait 1f
+
+player.sms 000852FE
+@wait 3s
+@screenshot base2
+player.pms 0008982B 6
+@wait 1s
+@wait 250ms
+@screenshot frost_0
+@wait 250ms
+@screenshot frost_1
+@wait 250ms
+@screenshot frost_2
+@wait 250ms
+@screenshot frost_3
+@wait 250ms
+@screenshot frost_4
+@wait 250ms
+@screenshot frost_5
+@wait 250ms
+@screenshot frost_6
+@wait 250ms
+@screenshot frost_7
+
+player.sms 0008982B
+@wait 1s

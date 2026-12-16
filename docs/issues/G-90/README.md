@@ -1,6 +1,6 @@
 # G-90: High-FPS Physics (`bhkBlendController` / `bhkBlendCollisionObject`, Audit A-6) — Ragdoll Knockdowns Drop to Zero & Blend Velocity Collapses
 
-- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#99`](https://github.com/new-coke/viblivion/pull/99), branch `fix/high-fps-havok-ragdoll-spring` @ `1f824bb`, promoted from `gnarlyman/viblivion#4`)**
+- **Status:** **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-90` (Static Audit `A-6`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Ragdoll / Blend Collision Sync (Tier A) |
-| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#99`](https://github.com/new-coke/viblivion/pull/99), branch `fix/high-fps-havok-ragdoll-spring` @ `1f824bb`, promoted from `gnarlyman/viblivion#4`)** |
+| **Status** | **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below** |
 | **Evidence Level** | **Direct Before -> After Runtime Quantitative & Visual Proof** (`s_phys_knockdown_ragdoll` across both `bPhysicsInterpolation=1` & `0` on `main #103` vs PR #99 `#109` & Retail `R#7527`) |
 | **Source Location** | `src/BSHavok/bhkBlendController.cpp:373-385`, `src/BSHavok/bhkBlendCollisionObject.cpp:486-501` |
 | **Guarding Scenarios** | `s_phys_knockdown_ragdoll`, `s_combat_knockback_ragdoll_block`, `s_phys_traps_dps_pushback_ragdoll` |
@@ -78,3 +78,11 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 
 ![Bug G-90 Knockdown Ragdoll Triptych](triptych_knockdown_ragdoll_240hz.png)
 ![Bug G-90 Knockdown Ragdoll Blink GIF](blink_knockdown_ragdoll_240hz.gif)
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** — Aelwin flung midair in **6/6** `main` 240 FPS runs, **0/6** on #115 (drops in place, as at 60 FPS). Screenshots checked. Reopens if #115 is not merged.
+- **Runs:** [`1_g90.txt`](../../repro/pr99/1_g90.txt) 240: main V#9635/9637/9639/9641/9705/9707, #115 V#9636/9638/9640/9642/9706/9708; 60: V#9643 / V#9644
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.

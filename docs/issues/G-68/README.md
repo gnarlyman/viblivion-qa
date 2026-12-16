@@ -5,7 +5,7 @@
 | **ID** | `G-68` |
 | **Domain** | Game Issue (candidate) / Havok 64-bit (character controller push-out) |
 | **Category / Title** | Player Hovers at Z 567.3 After `player.moveto` Next to a Horse on Retail; PR #47 Builds Rest at 529.6 |
-| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92))** (`fix/havok-fps-unlock-gates` @ `8adf67d` on `main`, identical tree to verified `build_id=108` `100b06d`; `s_water_swim_horse` `V#7589` `60 Hz` `567.299` / `V#7590` `240 Hz` `567.308`; cured by G-54 `tol` fix) |
+| **Status** | **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log
@@ -54,3 +54,12 @@ Verified on unshimmed `Oblivion64.exe` from both Level-1 New Game and `weye` sav
 [`docs/repro/pr92/3_g68.txt`](../../repro/pr92/3_g68.txt): paste it into the console. It FAILS before PR `#92` (`530.37`) and PASSES after (`566.45`; Retail `567.3`).
 
 **PR #92's standalone steps for this bug don't reproduce it.** `coc ICTalosBridge03` followed by the horse `player.moveto 0004E28E -120 0 0` gives `529.6` on **both** builds. The drop only happens after a swim, as in `s_water_horse_moveto_probe`, and the script includes that swim.
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** — `566.45` after the swim (`main` `530.03`; Retail `567.3`). Reopens if #115 is not merged.
+- **Runs:** [`3_g68.txt`](../../repro/pr92/3_g68.txt) @60: main V#9609 FAIL, #115 V#9613 PASS
+- **Second runs:** Repeats, identical: #115 V#9726, main V#9727. No verdict changed.
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.

@@ -39,6 +39,7 @@ from vibqa.sandbox import (
     write_instance_ini,
 )
 from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
+from vibqa.script_paste import expand_paste
 from vibqa.weather_sync import apply_weather_pin_shifts
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
@@ -576,7 +577,7 @@ def run_retail_capture(
             scenario,
             config_path=cfg.scenarios_dir / "save_checkpoints.json",
         )
-        raw_script_txt = script_path.read_text(encoding="utf-8")
+        raw_script_txt = expand_paste(script_path.read_text(encoding="utf-8"), name=scenario_name)
         pin_events: list[dict[str, Any]] = []
         if weather_sync:
             ws = apply_weather_pin_shifts(

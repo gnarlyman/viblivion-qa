@@ -1,6 +1,6 @@
 # G-88: High-FPS Physics (`bhkCharacterController`, Audit A-4) — NPC Pushing 30–42% Slower >100 FPS & `fRotMod` 4x Decay
 
-- **Status:** **OPEN UPSTREAM ([`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92), branch `fix/havok-fps-unlock-gates` @ `8adf67d`, folded from `gnarlyman/viblivion#3`)**
+- **Status:** **OPEN — NOT FIXED BY #115 — see 2026-12-15 entry below**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-88` (Static Audit `A-4`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Interaction & Rotation Modifier (Tier A) |
-| **Status** | **OPEN UPSTREAM ([`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92), branch `fix/havok-fps-unlock-gates` @ `8adf67d`, folded from `gnarlyman/viblivion#3`)** |
+| **Status** | **OPEN — NOT FIXED BY #115 — see 2026-12-15 entry below** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** for NPC pushing (`s_phys_ballistic_arrow_drop_push_cam`: `Base #107` `V#7577` `X = 6601.95` / `123.05 u` pushed -> `PR #92 #108` `V#7581` `X = 6515.10` / `209.90 u` pushed, `f05220` Retail diff `105,198 -> 49,123 px`, plus 6-rate matrix); static algebraic proof for `ApplyRotationModifier` `fRotMod` decay |
 | **Source Location** | `src/BSHavok/bhkCharacterController.cpp:1617-1628, 1805-1820` |
 | **Guarding Scenarios** | `s_phys_ballistic_arrow_drop_push_cam` |
@@ -82,3 +82,11 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 ![Bug G-88 Actor Pushing Trajectory & Step-Drop Chart](plot_actor_pushing_distance.png)
 ![Bug G-88 Actor Pushing Talos Bridge Triptych](triptych_actor_push_240hz.png)
 ![Bug G-88 Actor Pushing Talos Bridge Blink GIF](blink_actor_push_240hz.gif)
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **OPEN — NOT FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** (`#92` closed unmerged). Push is still FPS-dependent, now the other way: `30.23 u` at 144 and 240 FPS vs `25.12 u` at 60 (+20%; `main` 240 `17.44 u`). Same value on 3 runs.
+- **Runs:** [`9_g88.txt`](../../repro/pr92/9_g88.txt): #115 V#9626/V#9692/V#9696 (240), V#9700 (144), V#9677 (60); main V#9625/V#9697 (240), V#9701 (144), V#9673 (60)
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.
