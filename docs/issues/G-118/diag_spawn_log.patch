@@ -1,0 +1,41 @@
+﻿From a213d2cddc25ccad8bc8c7286fcabb408cc8689e Mon Sep 17 00:00:00 2001
+From: Mike Schon <gnarlyman@proton.me>
+Date: Tue, 15 Dec 2026 22:15:13 -0700
+Subject: [PATCH] DIAG: log UpdateParticles spawn state (QA only)
+
+---
+ src/BSShader/ParticleShaderProperty.cpp | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/src/BSShader/ParticleShaderProperty.cpp b/src/BSShader/ParticleShaderProperty.cpp
+index 1d28168..3cba0d1 100644
+--- a/src/BSShader/ParticleShaderProperty.cpp
++++ b/src/BSShader/ParticleShaderProperty.cpp
+@@ -601,6 +601,24 @@ void ParticleShaderProperty::UpdateParticles(float afTime, bool abNeedsOffset, b
+     }
+     else
+         fSpawnTime = afTime;
++    {
++        // DIAG (viblivion-qa w3): first 4000 calls to ParticleDiag.log in TES4_USER_DIR
++        static int s_iDiag;
++        if (s_iDiag < 4000)
++        {
++            s_iDiag++;
++            char acPath[512];
++            const char* pDir = getenv("TES4_USER_DIR");
++            _snprintf(acPath, sizeof(acPath), "%s\\ParticleDiag.log", pDir && *pDir ? pDir : ".");
++            if (FILE* f = fopen(acPath, "a"))
++            {
++                fprintf(f, "%p t=%.5f timer=%.5f d=%.5f spawnT=%.5f ratio=%.3f life=%.3f lim=%d spawn=%d count=%d gen=%d\n",
++                    (void*)this, afTime, fTimer, fDelta, fSpawnTime, fMaxParticleRatio, fLifetime, iLimit, iSpawn,
++                    iParticleCount, (int)abGenerateNew);
++                fclose(f);
++            }
++        }
++    }
+ #endif
+     NiPoint3 offset = *(const NiPoint3*)((float*)&NiPoint3::ZERO.x);
+     if ((UInt8)abNeedsOffset)
+-- 
+2.56.0.windows.3
+

@@ -1,6 +1,13 @@
 # G-91: High-FPS Physics (`bhkCharacterStateFlying`, Audit A-7) — Flying Acceleration, Gain & Landing Impulse
 
-- **Status:** **OMITTED FROM `new-coke/viblivion#92` (`wt_high_fps_physics` @ `f9696bb` only; zero vanilla callers)**
+- **Status:** **RESOLVED PENDING [`new-coke/viblivion#115`](https://github.com/new-coke/viblivion/pull/115) MERGE (`f896df4`). Decided by reading the diff, not by a run, because no vanilla content reaches this state. Reopens if #115 is not merged.** `#92`, which omitted this fix, was closed without merge on 2026-12-15.
+
+## 2026-12-15: decided by reading the `#115` diff
+
+- **What `#115` (`f896df4`) does:** `Main.cpp`'s simulation loop sets `appTimer.fDelta = bhkWorld::QFixedStep()` (`1/60 s`) and `bhkWorld::SetClockStep(true)` (`fDeltaTime = 1/60`) for each tick. Frames between ticks run no simulation. `bhkCharacterController::Move` builds `StepInfo.m_deltaTime` from `pParams->fTime`, which is this fixed frame delta.
+- **What the flying state gets:** `bhkCharacterStateFlying` therefore always runs with `m_deltaTime = 1/60`. That is the step its hardcoded `m_maxVelocityDelta = 20`, `m_gain` and the `-dt*3` landing impulse assume, as on Retail at 60 FPS. `#115` leaves `bhkCharacterStateFlying.cpp` unchanged.
+- **Result:** the 240 FPS scaling error cannot happen, and the `f9696bb` compensation is not needed.
+- **Limit:** no runtime test is possible on vanilla content.
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +17,7 @@
 |---|---|
 | **ID** | `G-91` (Static Audit `A-7`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Flying Character State (Tier A) |
-| **Status** | **OMITTED FROM PR #92 (`wt_high_fps_physics` @ `f9696bb` only; zero vanilla callers)** |
+| **Status** | **RESOLVED PENDING #115 MERGE (decided by reading the diff; see below)** |
 | **Evidence Level** | **Static / Algebraic Proof Only — Intentionally Omitted From PR #92** (vanilla `Oblivion.esm` has 0 runtime callers entering `HK_CHARACTER_FLYING`; `s_exotic_creatures_weapons` verifies 60 Hz parity only) |
 | **Source Location** | `src/BSHavok/bhkCharacterStateFlying.cpp:19-65` |
 | **Guarding Scenarios** | `s_exotic_creatures_weapons` (60 Hz parity) |

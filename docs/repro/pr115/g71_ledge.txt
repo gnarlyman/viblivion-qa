@@ -1,0 +1,36 @@
+@repro G-71 still player slides off the FortHomestead tower ledge after a turn
+; Stand still on the ledge at the tower base, then turn. Retail and plain main (build 39) stay at Z ~797-799.
+; PR #47 builds slide about 0.13 u per frame and drop to ~779.
+@fps 60
+@view first
+stopquest Tutorials
+stopquest MQ01
+tgm
+tai
+coc FortHomesteadExterior
+fw 00038EEE 1
+set gamehour to 12
+@wait 2s
+player.SetPos X 22037.7
+player.SetPos Y 31662.5
+player.SetPos Z 801
+player.SetAngle Z 226
+@wait 2s
+@let z0 = player.GetPos Z
+@print $z0
+player.SetAngle Z 236
+@wait 3f
+player.SetAngle Z 246
+@wait 3f
+player.SetAngle Z 256
+@wait 3f
+player.SetAngle Z 246
+@wait 3f
+player.SetAngle Z 236
+@wait 3f
+player.SetAngle Z 226
+@wait 3s
+@print player.GetPos X
+@print player.GetPos Y
+@screenshot g71_after
+@expect player.GetPos Z >= 794

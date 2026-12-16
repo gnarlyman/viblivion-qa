@@ -1,6 +1,6 @@
 # G-93: High-FPS Physics (`bhkCharacterController` / `OnGround`, Audit A-9) — Midair Landing Hover-Ooze & Slope Speed Drift
 
-- **Status:** **OPEN UPSTREAM ([`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92), branch `fix/havok-fps-unlock-gates` @ `8adf67d`, folded from `gnarlyman/viblivion#3`)**
+- **Status:** **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-93` (Static Audit `A-9`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Landing & OnGround Slope Integration (Tier A) |
-| **Status** | **OPEN UPSTREAM ([`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92), branch `fix/havok-fps-unlock-gates` @ `8adf67d`, folded from `gnarlyman/viblivion#3`)** |
+| **Status** | **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below** |
 | **Evidence Level** | **Direct Before -> After Runtime Quantitative & Visual Proof** (`s_phys_hover_ooze_landing`, `s_phys_slope_uphill_drift`, `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope` across 60–240 Hz + VRR) |
 | **Source Location** | `src/BSHavok/bhkCharacterController.h:633-634`, `src/BSHavok/bhkCharacterController.cpp:837-840, 1586-1589, 2945-3036`, `src/Oblivion/AI/MiddleHighProcess.cpp:3459-3461`, `src/BSHavok/bhkCharacterStateOnGround.cpp:74-98` |
 | **Guarding Scenarios** | `s_phys_hover_ooze_landing`, `s_phys_slope_uphill_drift`, `s_phys_jump_slope_fall_damage`, `s_phys_mounted_horse_gallop_turn_jump_slope` |
@@ -106,3 +106,12 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 - **Mounted horse `28–32°` hill climb (`s_phys_mounted_horse_gallop_turn_jump_slope`):** Baseline `b96` drift climbed monotonically **`4.12 u` (90 Hz) -> `7.60 u` (120 Hz, FAIL) -> `9.34 u` (144 Hz, FAIL) -> `11.63 u` (240 Hz, FAIL)**; Fixed `b102` converged to **`0.39 / 1.45 / 1.09 / 1.27 / 1.14 u` (PASS across all 6 rates + VRR, ~9x reduction)**.
 
 ![Bug G-93 Midair Landing Hover-Ooze & Walkable Slope Drift](plot_landing_hover_ooze_and_slope.png)
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** — landing `1023.90` and slope `1961.90, 425.58` at 240 = 60 (`main` 240 `1031.70`; `1942.72, 439.45`). Reopens if #115 is not merged.
+- **Runs:** [`4_g93a.txt`](../../repro/pr92/4_g93a.txt): main V#9614 / 60 V#9655, #115 V#9615 / 60 V#9656 · [`5_g93b.txt`](../../repro/pr92/5_g93b.txt): main V#9616 / 60 V#9658, #115 V#9617 / 60 V#9659
+- **Second runs:** Repeats, identical: 93a #115 V#9734, main V#9735; 93b #115 V#9736, main V#9737. No verdict changed.
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.

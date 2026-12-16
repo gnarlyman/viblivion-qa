@@ -1,0 +1,26 @@
+@repro G-119 cold scamp summon and spell effects (first sight hitches)
+; Three Summon Scamp casts in a cell with no scamp, then a fire and a frost shader on the player.
+; Read VkProfile.csv (Display:bVkProfile=1): the first summon's frames show the cold shader / pipeline work.
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tgm
+tai
+@view third
+@wait 4s
+@echo summon1
+player.cast 000AA05E player
+@wait 5s
+@echo summon2
+player.cast 000AA05E player
+@wait 5s
+@echo summon3
+player.cast 000AA05E player
+@wait 5s
+@echo fire
+player.pms 000852FE 3
+@wait 4s
+@echo frost
+player.pms 0008982B 3
+@wait 4s
+@echo done

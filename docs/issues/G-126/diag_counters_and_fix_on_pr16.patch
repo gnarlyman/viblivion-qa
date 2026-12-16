@@ -1,0 +1,153 @@
+﻿From 7d9ca72bcb47c67ea5ba82a87952fc1813cd13aa Mon Sep 17 00:00:00 2001
+From: Mike Schon <gnarlyman@proton.me>
+Date: Tue, 15 Dec 2026 22:09:51 -0700
+Subject: [PATCH 1/2] DIAG: count skinning matrices read after the
+ render-thread release (BoneDiag.log); QA only, not for upstream
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nt6HpGgfXZmhnJXC6g5kiA
+---
+ .../CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp  | 58 +++++++++++++++++++
+ 1 file changed, 58 insertions(+)
+
+diff --git a/src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp b/src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp
+index 809e8a2..3e0b836 100644
+--- a/src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp
++++ b/src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp
+@@ -1021,6 +1021,61 @@ namespace
+     }
+ }
+ 
++
++#ifdef VIBLIVION
++// DIAG (viblivion-qa w3, not for upstream): skinning matrices read after RenderThreadRelease. Per 2 s to
++// BoneDiag.log in TES4_USER_DIR: full computes before release, frozen early returns of a skin computed in this
++// scene frame / in an older frame (stale), frozen live recomputes of a skin computed this scene frame (the #113
++// RenderNormals race) / of a skin not computed this frame.
++#include <unordered_map>
++#include <mutex>
++#include <windows.h>
++static std::unordered_map<const void*, UInt32> s_kBoneDiagGen;
++static std::mutex s_kBoneDiagMutex;
++static unsigned long long s_auiBoneDiag[6];
++static LARGE_INTEGER s_kBoneDiagLast;
++static void BoneDiagFlush()
++{
++    LARGE_INTEGER kNow, kFreq;
++    QueryPerformanceCounter(&kNow);
++    QueryPerformanceFrequency(&kFreq);
++    if (s_kBoneDiagLast.QuadPart && kNow.QuadPart - s_kBoneDiagLast.QuadPart < 2 * kFreq.QuadPart)
++        return;
++    s_kBoneDiagLast = kNow;
++    char acPath[512];
++    const char* pDir = getenv("TES4_USER_DIR");
++    _snprintf(acPath, sizeof(acPath), "%s\\BoneDiag.log", pDir && *pDir ? pDir : ".");
++    if (FILE* f = fopen(acPath, "a"))
++    {
++        fprintf(f, "gen=%u snap=%llu frozen_ret_now=%llu frozen_ret_STALE=%llu frozen_recalc_snapped=%llu frozen_recalc_unsnapped=%llu\n",
++            WorldSnap::uiGen, s_auiBoneDiag[1], s_auiBoneDiag[2], s_auiBoneDiag[3], s_auiBoneDiag[4], s_auiBoneDiag[5]);
++        fclose(f);
++    }
++}
++// abWillReturn: the frozen early return is taken. Returns nothing; counts.
++static void BoneDiag(const NiSkinInstance* skin, bool abWillReturn)
++{
++    if (!WorldSnap::bOn)
++        return;
++    std::lock_guard<std::mutex> kLock(s_kBoneDiagMutex);
++    UInt32& rGen = s_kBoneDiagGen[skin];
++    bool bNow = rGen == WorldSnap::uiGen;
++    if (!WorldSnap::bFrozen)
++    {
++        s_auiBoneDiag[1]++;
++        rGen = WorldSnap::uiGen;
++    }
++    else if (abWillReturn)
++        s_auiBoneDiag[bNow ? 2 : 3]++;
++    else
++    {
++        s_auiBoneDiag[bNow ? 4 : 5]++;
++        rGen = WorldSnap::uiGen;
++    }
++    BoneDiagFlush();
++}
++#endif
++
+ // Name src: Gamebryo 2.3.0.1. Locals src: Gamebryo 1.2.2.6.
+ // FUNCTION PC1.2.1 0x007655F0 XB1.2.1 0x825B8D08 PC1.2 0x0089E540 PC1.1 0x006CA2B0 PC1.0 0x006CA1B0 XB1.0 ?.
+ void NiDX9Renderer::CalculateBoneMatrices(const NiSkinInstance* skin,
+@@ -1029,6 +1084,9 @@ void NiDX9Renderer::CalculateBoneMatrices(const NiSkinInstance* skin,
+ {
+     if (skin->GetFrameID() == m_pkVBManager->GetFrameID())
+         return;
++#ifdef VIBLIVION
++    BoneDiag(skin, WorldSnap::bOn && WorldSnap::bFrozen && boneMatrixRegisters == 3 && bPalettizedBones && skin->GetBoneMatrices() != 0 && skin->GetSkinData() != 0 && skin->GetNumBoneMatrices() >= skin->GetSkinData()->GetBoneCount() && skin->GetBoneMatrixRegisters() == boneMatrixRegisters);
++#endif
+ 
+ #ifdef VIBLIVION
+     if (WorldSnap::bOn && WorldSnap::bFrozen && boneMatrixRegisters == 3 && bPalettizedBones
+-- 
+2.56.0.windows.3
+
+
+From 005d1537aeaf953a95d382ff77c3f5157ba6e3f7 Mon Sep 17 00:00:00 2001
+From: Mike Schon <gnarlyman@proton.me>
+Date: Tue, 15 Dec 2026 22:19:32 -0700
+Subject: [PATCH 2/2] NiDX9Renderer: keep snapshot bone matrices only for skins
+ made in this frame's snapshot at the same camera origin (#16 follow-up
+ prototype, with DIAG counters)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Nt6HpGgfXZmhnJXC6g5kiA
+---
+ .../CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp  | 31 +++++++++++++------
+ 1 file changed, 22 insertions(+), 9 deletions(-)
+
+diff --git a/src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp b/src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp
+index 3e0b836..fe46210 100644
+--- a/src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp
++++ b/src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp
+@@ -1085,18 +1085,31 @@ void NiDX9Renderer::CalculateBoneMatrices(const NiSkinInstance* skin,
+     if (skin->GetFrameID() == m_pkVBManager->GetFrameID())
+         return;
+ #ifdef VIBLIVION
+-    BoneDiag(skin, WorldSnap::bOn && WorldSnap::bFrozen && boneMatrixRegisters == 3 && bPalettizedBones && skin->GetBoneMatrices() != 0 && skin->GetSkinData() != 0 && skin->GetNumBoneMatrices() >= skin->GetSkinData()->GetBoneCount() && skin->GetBoneMatrixRegisters() == boneMatrixRegisters);
++
+ #endif
+ 
+ #ifdef VIBLIVION
+-    if (WorldSnap::bOn && WorldSnap::bFrozen && boneMatrixRegisters == 3 && bPalettizedBones
+-        && skin->GetBoneMatrices() != 0 && skin->GetSkinData() != 0
+-        && skin->GetNumBoneMatrices() >= skin->GetSkinData()->GetBoneCount()
+-        && skin->GetBoneMatrixRegisters() == boneMatrixRegisters)
+-    {
+-        ((NiSkinInstance*)skin)->SetFrameID(m_pkVBManager->GetFrameID());
+-        return;
+-    }
++    // The scene's matrices were made in SnapGeometry, before the render thread released main (the last computes
++    // with the snapshot unfrozen: their VB frame and camera origin). After the release an offscreen pass (refraction,
++    // RenderNormals) ends its own VB frame, so a skin made in the snapshot is seen as stale and would be recomputed
++    // from bones main is already animating for the next frame. Keep the snapshot's matrices only for a skin made in
++    // this frame's snapshot and a draw with the same camera origin; any other skin (not snapshotted this frame, or
++    // another origin) is computed as before rather than reusing matrices from an older frame.
++    static UInt32 s_uiSnapVBFrame;
++    static NiPoint3 s_kSnapOrigin;
++    bool bKeepSnapshot = false;
++    if (WorldSnap::bOn && !WorldSnap::bFrozen)
++    {
++        s_uiSnapVBFrame = m_pkVBManager->GetFrameID();
++        s_kSnapOrigin = NiRenderer::PosAdjust;
++    }
++    else if (WorldSnap::bOn && boneMatrixRegisters == 3 && bPalettizedBones && skin->GetBoneMatrices() != 0
++        && skin->GetBoneMatrixRegisters() == boneMatrixRegisters && skin->GetFrameID() == s_uiSnapVBFrame
++        && NiRenderer::PosAdjust == s_kSnapOrigin)
++        bKeepSnapshot = true;
++    BoneDiag(skin, bKeepSnapshot);
++    if (bKeepSnapshot)
++        return;  // the skin keeps its snapshot frame stamp, so later passes this frame find it too
+ #endif
+ 
+     ((NiSkinInstance*)skin)->SetFrameID(m_pkVBManager->GetFrameID());
+-- 
+2.56.0.windows.3
+

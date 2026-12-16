@@ -1,0 +1,99 @@
+﻿From 86372c4f52997f1e556f21193007a4bb93f5850a Mon Sep 17 00:00:00 2001
+From: QA Diag <qa@localhost>
+Date: Tue, 15 Dec 2026 19:54:17 -0700
+Subject: [PATCH] SpeedTree: publish the branch wind matrices at Swap so a
+ frame's tree passes share one wind (G-124)
+
+With the render thread (#113), main runs BSTreeManager::Update -> UpdateWindMatrices for the next frame while the render thread is still drawing this frame's passes. A tree's passes are drawn at different points of the frame (pass lists), so its later passes could see new wind matrices, miss the depth of its first pass, and leave the trunk drawn with the wrong pass mix (blue-white, speckled). Main now writes the next wind into a staging copy; it becomes the shader constants at the start of Swap, while main waits for the render thread's release (or on main, with the render thread idle).
+---
+ src/BSShader/SpeedTreeBranchShader.cpp | 22 ++++++++++++++++++++++
+ src/BSShader/SpeedTreeBranchShader.h   |  5 +++++
+ src/Oblivion/Misc/Main.cpp             |  4 ++++
+ 3 files changed, 31 insertions(+)
+
+diff --git a/src/BSShader/SpeedTreeBranchShader.cpp b/src/BSShader/SpeedTreeBranchShader.cpp
+index 3e1031c..149f6be 100644
+--- a/src/BSShader/SpeedTreeBranchShader.cpp
++++ b/src/BSShader/SpeedTreeBranchShader.cpp
+@@ -177,6 +177,12 @@ void SpeedTreeBranchShader::ReloadShaders()
+ float g_afSpeedTreeTreeData[4];
+ // GLOBAL PC1.2.1 0x00B467B8 XB1.2.1 0x82A8AED0 PC1.2 0x00BA2338 PC1.1 0x00B6C780 PC1.0 0x00B52AF8 XB1.0 ?. Name src: inferred
+ D3DXMATRIX g_akShaderSlotMatrices[4];
++#ifdef VIBLIVION
++// The wind matrices main sets for the next frame (SetMatrixRotation): a tree's passes are drawn at different points of
++// the frame, and each must see the same matrices, or its later passes miss the depth of the first.
++static D3DXMATRIX s_akShaderSlotMatricesNext[4];
++static bool s_bWindMatricesPending;
++#endif
+ 
+ // Name src: FNV PDB.
+ // FUNCTION PC1.2.1 0x007F16F0 XB1.2.1 0x8270A558 PC1.2 0x00800950 PC1.1 0x00895A60 PC1.0 0x008957C0 XB1.0 ?.
+@@ -807,10 +813,26 @@ bool SpeedTreeShader::SetMatrixRotation(UInt32 aiIndex, float afXRot, float afYR
+     D3DXMatrixIdentity(&kMatrix);
+     D3DXMatrixRotationYawPitchRoll(&kMatrix, afXRot, afYRot, 0.0f);
+     D3DXMatrixTranspose(&kMatrix, &kMatrix);
++#ifdef VIBLIVION
++    s_akShaderSlotMatricesNext[aiIndex] = kMatrix;
++    s_bWindMatricesPending = true;
++#else
+     g_akShaderSlotMatrices[aiIndex] = kMatrix;
++#endif
+     return true;
+ }
+ 
++#ifdef VIBLIVION
++void SpeedTreeShader::PublishWindMatrices()
++{
++    if (!s_bWindMatricesPending)
++        return;
++    s_bWindMatricesPending = false;
++    for (int i = 0; i < 4; i++)
++        g_akShaderSlotMatrices[i] = s_akShaderSlotMatricesNext[i];
++}
++#endif
++
+ // Name src: OR PDB.
+ // FUNCTION PC1.2.1 F0x00924E30 XB1.2.1 ? PC1.2 F0x006C07F0 PC1.1 F0x00686C40 PC1.0 F0x007A3C10 XB1.0 ?.
+ SInt32 SpeedTreeBranchShader::GetShaderType()
+diff --git a/src/BSShader/SpeedTreeBranchShader.h b/src/BSShader/SpeedTreeBranchShader.h
+index 6ab231a..5119271 100644
+--- a/src/BSShader/SpeedTreeBranchShader.h
++++ b/src/BSShader/SpeedTreeBranchShader.h
+@@ -171,6 +171,11 @@ public:
+     // Name src: FNV PDB.
+     // FUNCTION PC1.2.1 0x007F16F0 XB1.2.1 0x8270A558 PC1.2 0x00800950 PC1.1 0x00895A60 PC1.0 0x008957C0 XB1.0 ?.
+     static void SetShaderConstants(NiD3DShaderConstantMap* apMap, UInt32 auiRegister);
++#ifdef VIBLIVION
++    // Render thread: main sets the next frame's wind matrices while the render thread still draws this frame's tree
++    // passes; they reach the shader constants only here, at the start of a frame's Swap, while main waits.
++    static void PublishWindMatrices();
++#endif
+ };
+ 
+ class NiRefObject;
+diff --git a/src/Oblivion/Misc/Main.cpp b/src/Oblivion/Misc/Main.cpp
+index 9522e42..d747e52 100644
+--- a/src/Oblivion/Misc/Main.cpp
++++ b/src/Oblivion/Misc/Main.cpp
+@@ -3656,7 +3656,10 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
+ #ifdef VIBLIVION
+     RenderThreadTouch(RT_TOUCH_GENERAL);  // draws on main (menu backgrounds, captures) wait for the render thread; on it, no-op
+     if (std::this_thread::get_id() != g_kRtThreadId)
++    {
+         WorldSnap::Clear();  // else this draw reuses the render thread's frozen snapshot of last frame's transforms
++        SpeedTreeShader::PublishWindMatrices();
++    }
+ #endif
+     TESObjectCELL* pInterior = tes->GetInterior();
+ #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 addition
+@@ -4045,6 +4048,7 @@ void Main::Swap()
+         RenderThreadSync();
+     WorldSnap::bOn = FpsUnlock::bOptRenderThread;
+     WorldSnap::Clear();
++    SpeedTreeShader::PublishWindMatrices();  // main is waiting (or this is main): the frame's trees get one wind
+ #endif
+     SetDeviceThreadMode(3);
+     ResetAccumulatorStats();
+-- 
+2.56.0.windows.3
+

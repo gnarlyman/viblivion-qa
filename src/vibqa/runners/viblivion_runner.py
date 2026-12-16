@@ -69,6 +69,7 @@ from vibqa.sandbox import (
     write_instance_ini,
 )
 from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
+from vibqa.script_paste import expand_paste
 from vibqa.weather_sync import apply_weather_pin_shifts
 
 GITHUB_REPO = "new-coke/viblivion"
@@ -1946,7 +1947,7 @@ def run_viblivion_scenario(
         )
         script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
         script_txt = (
-            script_path.read_text(encoding="utf-8", errors="replace")
+            expand_paste(script_path.read_text(encoding="utf-8", errors="replace"), name=scenario_name)
             if script_path.is_file()
             else None
         )

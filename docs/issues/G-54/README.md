@@ -5,7 +5,7 @@
 | **ID** | `G-54` |
 | **Domain** | Game Issue (candidate) |
 | **Category / Title** | Havok — Push-Out After a Teleport Onto an Overlapping Actor Differs; Retail-Only Slide After `coc ICMarketDistrict01` (`s_hdr_aa_ic_marketplace`) |
-| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92))** (`tol` fix rebased onto `main` `0b778b1` in `fix/havok-fps-unlock-gates` @ `8adf67d`, identical tree to verified `build_id=108` `100b06d`; `s_g54_warehouse_moveto_probe`: 60 Hz `V#7700` `state_memory=99.92%` exact `(1523.763794, 2477.122070, 7059.411621)` & 240 Hz `V#7701` `max_pos_drift=0.2811 u`, `end_pos_drift=0.0576 u`, `0` cell mismatches) |
+| **Status** | **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log
@@ -40,3 +40,12 @@ Verified on unshimmed `Oblivion64.exe` from both Level-1 New Game and `weye` sav
 ## Hand-off brief
 
 [`handoff.md`](handoff.md): the `tol` gate fix ([`tol_fix.diff`](tol_fix.diff)), validation across 11 scenarios and reproducing scenarios. Also cures G-35 and G-68.
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** — Retail's `1523.76, 2477.12` exactly (`main` `1522.71, 2473.63`). Reopens if #115 is not merged.
+- **Runs:** [`1_g54.txt`](../../repro/pr92/1_g54.txt) @60: main V#9601/V#9605 FAIL, #115 V#9606 PASS
+- **Second runs:** Repeat, identical: #115 V#9724 PASS. No verdict changed.
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.

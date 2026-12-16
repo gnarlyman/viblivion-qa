@@ -5,7 +5,7 @@
 | **ID** | `G-118` |
 | **Domain** | Game Issue (`viblivion` High-FPS Parity — `TES4_FPS_UNLOCK`) / Rendering & Magic Shaders (`ParticleShaderProperty`) |
 | **Category / Title** | `ParticleShaderProperty::UpdateParticles` Integer Truncation Starves & Burst-Stutters NPC Spell Effect Shaders Above `72–216 FPS` (Amplified by PR #113 FPS Gains) |
-| **Status** | **OPEN — confirmed on `origin/main` (`b624331c`) and PR #113 (`45bbd7e0`) at `120–240 FPS`; amplified in gameplay by PR #113's `+41%–72%` frame-rate increase** |
+| **Status** | **FIX ON FORK — [`gnarlyman/viblivion` `fix/particle-spawn-high-fps`](https://github.com/gnarlyman/viblivion/tree/fix/particle-spawn-high-fps) `b0c26d4` (on `origin/main` `04cedf5`); verified 60/144/240 FPS (see "Fix" below). Still open on `main`. Not reproduced on #115 (fixed 60 Hz effect tick).** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 | **Related** | [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113) (amplifies exposure via higher combat FPS + [`G-119`](../G-119/README.md) combat shader-trim hitches) |
 
@@ -84,6 +84,33 @@ Live Conjurer mid-cast combat & defeat (`s_yt_combat_midcast`, `run 24` @ `60 FP
 
 ---
 
-## Suggested Fix (`#ifdef TES4_FPS_UNLOCK`)
+## Fix (fork branch `fix/particle-spawn-high-fps`, `b0c26d4`)
 
-Carry fractional elapsed time forward when `iSpawn == 0` (or keep a remainder fraction): only advance `fTimer` by `iSpawn * (fLifetime / (float)iLimit)` when `iLimit > 0 && fLifetime > 0.0f` (clamped if `afTime < fTimer` or after long pauses so delayed bursts cannot exceed `iLimit`), ensuring continuous steady-state emission rates at any FPS from `60` to `240+ Hz`.
+The earlier suggestion (hold `fTimer` back) does not work: `fTimer` is also the shader's time (`ParticleShader.cpp`, `fVars[0] = fTimer`), so it must advance every frame. The fix adds a separate `fSpawnTime` (`#ifdef VIBLIVION`; `TES4_FPS_UNLOCK` is not defined in `main`'s build, so a first prototype guarded by it compiled to nothing, build 167). For frames shorter than 15 ms, particles spawn on whole 1/60 s steps of the effect clock, each step spawning the vanilla 60 FPS count; the remainder carries in `fSpawnTime`. `InitParticleData` and `RewindTimer` keep it in step. Frames of 15 ms or longer take the vanilla path, so 60 FPS is unchanged.
+
+**Verification** (`@repro` [`g118_240_repro.txt`](g118_240_repro.txt), `WarehouseLock`, third person, `player.pms 000852FE 6` then `0008982B 6`, 640x480, `--shim`; fire = mean abs diff vs pre-cast frame, averaged over 8 shots 250 ms apart; burst = consecutive frames that changed):
+
+| Build | 60 FPS | 144 FPS | 240 FPS |
+|---|---|---|---|
+| `main` `04cedf5` (b164) | V#9663: 23.41, burst 7/7 | V#9664: 21.49 | V#9665: **1.52 (no fire), burst 0/7** |
+| fix `5f08dac` = `b0c26d4` tree (b173) | V#9718, V#9720: **23.41, bit-identical to main** | V#9721: 25.08 | V#9716, V#9719: **25.96, burst 7/7** |
+| #115 `f896df4` (b163) | V#9678: 23.34 | V#9679: 26.70 | V#9680: 24.30, burst 6/7 |
+
+| `main` @ 60 (V#9663) | `main` @ 240 (V#9665) | fix @ 240 (V#9716) | #115 @ 240 (V#9680) |
+|:---:|:---:|:---:|:---:|
+| ![](g118_v9663_main_60_fire3.png) | ![](g118_v9665_main_240_fire3.png) | ![](g118_v9716_fix_240_fire3.png) | ![](g118_v9680_pr115_240_fire3.png) |
+
+**#115:** its fixed 1/60 s simulation tick runs `UpdateTempEffects` with a 1/60 s delta, so effect particles spawn at the 60 FPS rate at any frame rate and the starvation does not occur. The fix is still needed on `main` and on any stack without #115; on top of #115 it is inert (deltas are never under 15 ms). Frost differences are too small to measure in this framing.
+
+Doubt: one run per FPS on main; fix runs repeat bit-identically (V#9716 = V#9719, V#9718 = V#9720).
+
+### Multi-FPS check (2 runs per cell)
+
+Same script and metric (scripts with `@fps 60/144/240`, `--shim --shim-fps` to match). Fire = mean abs diff vs the pre-cast frame over 8 shots; burst = consecutive frames that changed.
+
+| Build | 60 FPS | 144 FPS | 240 FPS |
+|---|---|---|---|
+| `main` `04cedf5` (b164) | V#9663, V#9786: 23.41, burst 7/7 | V#9664, V#9788: 21.49, burst 7/7 | V#9665, V#9785: **1.52, burst 0/7 (no fire)** |
+| fix `b0c26d4` tree (b173) | V#9718, V#9720: 23.41, burst 7/7 | V#9721, V#9787: 25.08, burst 7/7 | V#9716, V#9719: **25.96, burst 7/7** |
+
+Every repeat was bit-identical to its pair (same metrics and per-frame burst pixel counts), so run-to-run noise is zero under `@fps`. Verdict: **passed**. At 240 FPS the fix restores fire (1.52 → 25.96). At 60 FPS it is identical to `main`. At 144 FPS fire is slightly higher with the fix (25.08 vs 21.49), because `main` already loses some particles at 144. Frost stays near 2.3–2.7 in all cells, which is too small to judge in this framing.
