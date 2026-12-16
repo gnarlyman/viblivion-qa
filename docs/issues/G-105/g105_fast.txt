@@ -1,0 +1,46 @@
+@repro G-105 stress fast (no wait between teleports)
+; G-105 stress: 20 exterior PositionWorld teleports at 240 FPS.
+; A stuck loading screen shows as 'a load did not finish within 60 s (menu 1007 is open)'.
+@fps 240
+tgm
+player.PositionWorld 53130 151910 34520 3.927 Tamriel
+@echo tp 1 done
+player.PositionWorld 3650 64600 -25 4.9742 Tamriel
+@echo tp 2 done
+player.PositionWorld 14451 162880 32220 3.13 Tamriel
+@echo tp 3 done
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@echo tp 4 done
+player.PositionWorld 53130 151910 34520 3.927 Tamriel
+@echo tp 5 done
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@echo tp 6 done
+player.PositionWorld 14451 162880 32220 3.13 Tamriel
+@echo tp 7 done
+player.PositionWorld 3650 64600 -25 4.9742 Tamriel
+@echo tp 8 done
+player.PositionWorld 53130 151910 34520 3.927 Tamriel
+@echo tp 9 done
+player.PositionWorld 3650 64600 -25 4.9742 Tamriel
+@echo tp 10 done
+player.PositionWorld 14451 162880 32220 3.13 Tamriel
+@echo tp 11 done
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@echo tp 12 done
+player.PositionWorld 53130 151910 34520 3.927 Tamriel
+@echo tp 13 done
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@echo tp 14 done
+player.PositionWorld 14451 162880 32220 3.13 Tamriel
+@echo tp 15 done
+player.PositionWorld 3650 64600 -25 4.9742 Tamriel
+@echo tp 16 done
+player.PositionWorld 53130 151910 34520 3.927 Tamriel
+@echo tp 17 done
+player.PositionWorld 3650 64600 -25 4.9742 Tamriel
+@echo tp 18 done
+player.PositionWorld 14451 162880 32220 3.13 Tamriel
+@echo tp 19 done
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@echo tp 20 done
+@expect MenuMode == 0

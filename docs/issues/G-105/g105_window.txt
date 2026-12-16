@@ -1,0 +1,78 @@
+@repro G-105 window sweep: second teleport N frames after the first load's screen closes
+; PosWorld (alias) does not auto-wait for the load, so '@wait Nf' (counted only out of menu mode)
+; places the next teleport N frames after the loading screen closed (fade frame 1).
+@fps 240
+tgm
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 0f
+player.PosWorld 53130 151910 34520 3.927 Tamriel
+@wait load
+@wait 2s
+@echo N=0 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 1f
+player.PosWorld 14451 162880 32220 3.13 Tamriel
+@wait load
+@wait 2s
+@echo N=1 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 2f
+player.PosWorld 53130 151910 34520 3.927 Tamriel
+@wait load
+@wait 2s
+@echo N=2 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 3f
+player.PosWorld 14451 162880 32220 3.13 Tamriel
+@wait load
+@wait 2s
+@echo N=3 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 4f
+player.PosWorld 53130 151910 34520 3.927 Tamriel
+@wait load
+@wait 2s
+@echo N=4 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 5f
+player.PosWorld 14451 162880 32220 3.13 Tamriel
+@wait load
+@wait 2s
+@echo N=5 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 6f
+player.PosWorld 53130 151910 34520 3.927 Tamriel
+@wait load
+@wait 2s
+@echo N=6 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 7f
+player.PosWorld 14451 162880 32220 3.13 Tamriel
+@wait load
+@wait 2s
+@echo N=7 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 8f
+player.PosWorld 53130 151910 34520 3.927 Tamriel
+@wait load
+@wait 2s
+@echo N=8 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 9f
+player.PosWorld 14451 162880 32220 3.13 Tamriel
+@wait load
+@wait 2s
+@echo N=9 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 10f
+player.PosWorld 53130 151910 34520 3.927 Tamriel
+@wait load
+@wait 2s
+@echo N=10 done (menu mode cleared)
+player.PosWorld 3650 64600 -25 4.9742 Tamriel
+@wait 12f
+player.PosWorld 53130 151910 34520 3.927 Tamriel
+@wait load
+@wait 2s
+@echo N=12 done (menu mode cleared)
+@expect MenuMode == 0
