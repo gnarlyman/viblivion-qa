@@ -1,0 +1,405 @@
+[
+  {
+    "scenario": "s_wave2_crime_combat_havok",
+    "retail": 5512,
+    "viblivion": 9321,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      7638.3312,
+      7638.3312
+    ],
+    "max_pos_drift": [
+      7638.3312,
+      7638.3312
+    ],
+    "max_yaw_drift": [
+      0.35825,
+      0.35825
+    ],
+    "cell_mismatches": [
+      31,
+      32
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      2,
+      0
+    ]
+  },
+  {
+    "scenario": "s_wave3_persuasion_alchemy_crafting",
+    "retail": 5514,
+    "viblivion": 9325,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      61386.0372,
+      61386.0372
+    ],
+    "max_pos_drift": [
+      61386.0372,
+      61386.0372
+    ],
+    "max_yaw_drift": [
+      3.14159,
+      3.14159
+    ],
+    "cell_mismatches": [
+      109,
+      110
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      38,
+      34
+    ]
+  },
+  {
+    "scenario": "s_exotic_creatures_weapons",
+    "retail": 5516,
+    "viblivion": 9329,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      29.7577,
+      28.7061
+    ],
+    "max_pos_drift": [
+      29.7577,
+      28.7061
+    ],
+    "max_yaw_drift": [
+      0.0,
+      0.0
+    ],
+    "cell_mismatches": [
+      0,
+      0
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      150,
+      150
+    ]
+  },
+  {
+    "scenario": "s_wave2_services_progression_ui",
+    "retail": 5517,
+    "viblivion": 9330,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      828.6725,
+      828.6725
+    ],
+    "max_pos_drift": [
+      828.6725,
+      828.6725
+    ],
+    "max_yaw_drift": [
+      3.14159,
+      3.14159
+    ],
+    "cell_mismatches": [
+      112,
+      113
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      36,
+      35
+    ]
+  },
+  {
+    "scenario": "s_wave3_underwater_stealth_mounted",
+    "retail": 5507,
+    "viblivion": 9334,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      65666.0311,
+      65666.0311
+    ],
+    "max_pos_drift": [
+      65666.0311,
+      65666.0311
+    ],
+    "max_yaw_drift": [
+      1.86577,
+      1.86577
+    ],
+    "cell_mismatches": [
+      258,
+      259
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      127,
+      76
+    ]
+  },
+  {
+    "scenario": "s_wave4_traps_hinges_oblivion_shaders",
+    "retail": 5739,
+    "viblivion": 9337,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      63362.2135,
+      63362.2135
+    ],
+    "max_pos_drift": [
+      63362.002,
+      63362.0713
+    ],
+    "max_yaw_drift": [
+      0.04159,
+      0.04159
+    ],
+    "cell_mismatches": [
+      4,
+      5
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      3,
+      4
+    ]
+  },
+  {
+    "scenario": "s_havok_alchemy_traps",
+    "retail": 5740,
+    "viblivion": 9344,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      6476.4474,
+      6476.4564
+    ],
+    "max_pos_drift": [
+      6476.4201,
+      6476.4291
+    ],
+    "max_yaw_drift": [
+      0.04159,
+      0.04159
+    ],
+    "cell_mismatches": [
+      104,
+      105
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      11,
+      10
+    ]
+  },
+  {
+    "scenario": "s_dialogue_barter",
+    "retail": 5553,
+    "viblivion": 9360,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      247.8954,
+      247.8954
+    ],
+    "max_pos_drift": [
+      247.8954,
+      247.8954
+    ],
+    "max_yaw_drift": [
+      1.64159,
+      1.64159
+    ],
+    "cell_mismatches": [
+      1,
+      2
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      0,
+      0
+    ]
+  },
+  {
+    "scenario": "s_cave_crackedwood",
+    "retail": 5563,
+    "viblivion": 9373,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      4028.4975,
+      4028.4975
+    ],
+    "max_pos_drift": [
+      4028.4975,
+      4028.4975
+    ],
+    "max_yaw_drift": [
+      0.04159,
+      0.04159
+    ],
+    "cell_mismatches": [
+      116,
+      117
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      4,
+      4
+    ]
+  },
+  {
+    "scenario": "s_look_around",
+    "retail": 5573,
+    "viblivion": 9385,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      0.1488,
+      0.0
+    ],
+    "max_pos_drift": [
+      0.0,
+      0.0
+    ],
+    "max_yaw_drift": [
+      0.0,
+      0.0
+    ],
+    "cell_mismatches": [
+      0,
+      0
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      16,
+      0
+    ]
+  },
+  {
+    "scenario": "s_strafe",
+    "retail": 5493,
+    "viblivion": 9389,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      2.3331,
+      0.0003
+    ],
+    "max_pos_drift": [
+      0.0003,
+      0.0003
+    ],
+    "max_yaw_drift": [
+      0.0,
+      0.0
+    ],
+    "cell_mismatches": [
+      0,
+      0
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      176,
+      0
+    ]
+  },
+  {
+    "scenario": "s_walk",
+    "retail": 5492,
+    "viblivion": 9390,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      4.3774,
+      0.0005
+    ],
+    "max_pos_drift": [
+      0.0005,
+      0.0005
+    ],
+    "max_yaw_drift": [
+      0.0,
+      0.0
+    ],
+    "cell_mismatches": [
+      0,
+      0
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      165,
+      0
+    ]
+  },
+  {
+    "scenario": "s_look_around",
+    "retail": 5573,
+    "viblivion": 9396,
+    "build": 153,
+    "offset": 1,
+    "max_paired_pos_drift": [
+      0.1488,
+      0.0
+    ],
+    "max_pos_drift": [
+      0.0,
+      0.0
+    ],
+    "max_yaw_drift": [
+      0.0,
+      0.0
+    ],
+    "cell_mismatches": [
+      0,
+      0
+    ],
+    "mode_mismatches": [
+      0,
+      0
+    ],
+    "motion_edge_pairs_adjusted": [
+      16,
+      0
+    ]
+  }
+]

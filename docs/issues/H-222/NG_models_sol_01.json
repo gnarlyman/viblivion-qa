@@ -1,0 +1,71 @@
+{
+  "session": "NG_models_sol_01",
+  "driver": "codex-cli",
+  "model": "gpt-6.2-sol",
+  "effort": "low",
+  "build": 135,
+  "goal": "d29cd12e1e9207108254c1adb3c6d11d7139f6cc51673784615967a2680b327c",
+  "prompt": "d735b75d7e562bcb111ca244d4b33a506517e893311f64404312bcc7d303bc0f",
+  "shim": "fd38a11d8f97b386042f5b22af3e616a2b3f06ad17e84c9588c4409dc0819f21",
+  "snapshot": "3edd6cb152af17abacc1ce26002c030b1b69b7d0c9cd4a8c8ade801c8203af18",
+  "walkthrough_text": "ceec826a48c378d98c1f3059c181d1e0d0b1176c9435f214cb91851b76508ef3",
+  "images_enabled": true,
+  "max_decisions": 400,
+  "from_node": null,
+  "start": {
+    "ok": true,
+    "origin": "new_game",
+    "menu": "title",
+    "saves": 0
+  },
+  "areas": {
+    "Imperial Prison": 4,
+    "Imperial Substructure": 55,
+    "Natural Caverns": 108,
+    "Imperial Subterrane": 153
+  },
+  "decisions": 248,
+  "wall_s": 1667.5,
+  "game_ms": 993733,
+  "tokens": {
+    "input": 1454557,
+    "output": 22281,
+    "cache_read": 1256960,
+    "cache_write": 0
+  },
+  "cost_usd": null,
+  "median_call_s": 4.444,
+  "requests": 249,
+  "images": 31,
+  "errors": [
+    [
+      9,
+      0,
+      "codex_error: incomplete or unexpected event stream rc=0"
+    ]
+  ],
+  "offers": 7,
+  "effects": {
+    "verified": 4,
+    "inconclusive": 1,
+    "ignored": 1
+  },
+  "learning_audit": "NG_models_sol_01: missing or repeated model calls",
+  "verdict": "unverified",
+  "exterior_samples": 0,
+  "stop": "stalled",
+  "notices": [],
+  "final_frame": "frames/t2035.png",
+  "sandbox_removed": true,
+  "opening": {
+    "new": 0,
+    "name": 2,
+    "playable": 4,
+    "guards": 15,
+    "dialogue_closed": 19,
+    "passage": 22,
+    "frame": "frames/t0142.png",
+    "hp": 80.0,
+    "checkpoint": "NG_models_sol_01_t00163"
+  }
+}

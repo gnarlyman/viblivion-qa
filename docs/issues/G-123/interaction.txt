@@ -1,0 +1,118 @@
+# vibqa-probe {"action_frame":805,"control":false,"inputs":["0 mouse_move -97 -74","1 mouse_move -98 -74","2 mouse_move -97 -74","3 mouse_move -97 -74","4 mouse_move -98 -74","5 mouse_move -97 -74","11 key_down 0x11","11 key_down 0x2A","20 key_up 0x11","20 key_up 0x2A","22 mouse_move 9 0","22 key_down 0x11","22 key_down 0x2A","31 key_up 0x11","31 key_up 0x2A","33 mouse_move -1 0","33 key_down 0x11","33 key_down 0x2A","42 key_up 0x11","42 key_up 0x2A","44 mouse_move 1 0","44 key_down 0x11","44 key_down 0x2A","53 key_up 0x11","53 key_up 0x2A","55 mouse_move -93 0","55 key_down 0x11","55 key_down 0x2A","56 mouse_move -92 0","57 mouse_move -93 0","64 key_up 0x11","64 key_up 0x2A","66 mouse_move -7 0","66 key_down 0x11","66 key_down 0x2A","75 key_up 0x11","75 key_up 0x2A","77 mouse_move -81 0","77 key_down 0x11","78 mouse_move -80 0","79 mouse_move -81 0","86 key_up 0x11","88 mouse_move -2 0","88 key_down 
+# vibqa-probe 0x11","97 key_up 0x11","99 mouse_move -1 0","99 key_down 0x11","108 key_up 0x11","110 key_down 0x11","119 key_up 0x11","121 key_down 0x11","130 key_up 0x11","132 mouse_move -1 0","132 key_down 0x11","141 key_up 0x11","143 key_down 0x11","152 key_up 0x11","154 mouse_move 0 80","154 key_down 0x11","155 mouse_move 0 81","163 key_up 0x11","165 mouse_move 1 21","165 key_down 0x11","174 key_up 0x11","176 mouse_move -1 55","176 key_down 0x11","185 key_up 0x11","187 mouse_move -1 24","187 key_down 0x11","196 key_up 0x11","198 mouse_move 0 20","198 key_down 0x11","207 key_up 0x11","209 mouse_move -1 62","209 key_down 0x11","210 mouse_move -1 63","211 mouse_button 0 down","219 mouse_button 0 up","240 key_up 0x11","242 mouse_move -6 2","242 key_down 0x11","243 mouse_button 0 down","251 mouse_button 0 up","272 key_up 0x11","274 mouse_move -44 1","274 key_down 0x11","275 mouse_button 0 down","283 mou
+# vibqa-probe se_button 0 up","304 key_up 0x11","306 mouse_move -91 6","307 mouse_move -90 7","308 mouse_move -91 6","309 mouse_move -91 6","310 mouse_move -90 7","311 mouse_move -91 6","320 mouse_move 23 -22","320 key_down 0x11","321 mouse_button 0 down","329 mouse_button 0 up","350 key_up 0x11"],"kind":"combat","position":[-3046.3525,4467.5986,-261.0458],"save_sha256":"bb6a7e7c71c3df30594a987b090615183eb804364d2430f272b47e779cb91ff2","source":"00022FF6","target":"00159838","version":2}
+# Cross-save roundtrip: load staged seed save via Continue -> Yes
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+805 mouse_move -97 -74
+806 mouse_move -98 -74
+807 mouse_move -97 -74
+808 mouse_move -97 -74
+809 mouse_move -98 -74
+810 mouse_move -97 -74
+816 key_down 0x11
+816 key_down 0x2A
+825 key_up 0x11
+825 key_up 0x2A
+827 mouse_move 9 0
+827 key_down 0x11
+827 key_down 0x2A
+836 key_up 0x11
+836 key_up 0x2A
+838 mouse_move -1 0
+838 key_down 0x11
+838 key_down 0x2A
+847 key_up 0x11
+847 key_up 0x2A
+849 mouse_move 1 0
+849 key_down 0x11
+849 key_down 0x2A
+858 key_up 0x11
+858 key_up 0x2A
+860 mouse_move -93 0
+860 key_down 0x11
+860 key_down 0x2A
+861 mouse_move -92 0
+862 mouse_move -93 0
+869 key_up 0x11
+869 key_up 0x2A
+871 mouse_move -7 0
+871 key_down 0x11
+871 key_down 0x2A
+880 key_up 0x11
+880 key_up 0x2A
+882 mouse_move -81 0
+882 key_down 0x11
+883 mouse_move -80 0
+884 mouse_move -81 0
+891 key_up 0x11
+893 mouse_move -2 0
+893 key_down 0x11
+902 key_up 0x11
+904 mouse_move -1 0
+904 key_down 0x11
+913 key_up 0x11
+915 key_down 0x11
+924 key_up 0x11
+926 key_down 0x11
+935 key_up 0x11
+937 mouse_move -1 0
+937 key_down 0x11
+946 key_up 0x11
+948 key_down 0x11
+957 key_up 0x11
+959 mouse_move 0 80
+959 key_down 0x11
+960 mouse_move 0 81
+968 key_up 0x11
+970 mouse_move 1 21
+970 key_down 0x11
+979 key_up 0x11
+981 mouse_move -1 55
+981 key_down 0x11
+990 key_up 0x11
+992 mouse_move -1 24
+992 key_down 0x11
+1001 key_up 0x11
+1003 mouse_move 0 20
+1003 key_down 0x11
+1012 key_up 0x11
+1014 mouse_move -1 62
+1014 key_down 0x11
+1015 mouse_move -1 63
+1016 mouse_button 0 down
+1024 mouse_button 0 up
+1045 key_up 0x11
+1047 mouse_move -6 2
+1047 key_down 0x11
+1048 mouse_button 0 down
+1056 mouse_button 0 up
+1077 key_up 0x11
+1079 mouse_move -44 1
+1079 key_down 0x11
+1080 mouse_button 0 down
+1088 mouse_button 0 up
+1109 key_up 0x11
+1111 mouse_move -91 6
+1112 mouse_move -90 7
+1113 mouse_move -91 6
+1114 mouse_move -91 6
+1115 mouse_move -90 7
+1116 mouse_move -91 6
+1125 mouse_move 23 -22
+1125 key_down 0x11
+1126 mouse_button 0 down
+1134 mouse_button 0 up
+1155 key_up 0x11
+1255 key_down 0x3F
+1258 key_up 0x3F

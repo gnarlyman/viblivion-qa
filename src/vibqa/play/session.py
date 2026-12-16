@@ -41,7 +41,7 @@ from vibqa.play import (
 )
 from vibqa.play import protocol as P
 from vibqa.play import v3 as V3
-from vibqa.play.drivers import Decision, DecisionRequest, Driver
+from vibqa.play.drivers import MODEL_DRIVERS, RECENT_TURNS, Decision, DecisionRequest, Driver
 from vibqa.play.esm_names import NameIndex, load_index
 from vibqa.play.judge import judge_for, load_goal
 from vibqa.play.progress import Progress
@@ -64,7 +64,6 @@ def rules_file(senses: int = 1, *, goal: str = "") -> Path:
     return PROMPTS_DIR / {1: "driver_v1.txt", 2: "driver_v2.txt"}.get(int(senses), "driver_v3.txt")
 
 
-RECENT_TURNS = 8
 _STATIC_MANIFEST_KEYS = frozenset(
     (
         "session_id",
@@ -76,6 +75,7 @@ _STATIC_MANIFEST_KEYS = frozenset(
         "build",
         "driver",
         "model",
+        "reasoning_effort",
         "prompt_file",
         "senses",
         "prompt_sha256",
@@ -91,7 +91,7 @@ STATUS_MIN_S = 0.25  # status.jsonl lines without a state or turn change: at mos
 PID_STARTED = own_process_identity()[1]  # with pid: a reused pid is not this session's owner
 OUTSIDE_CONFIRM_TURNS = 10
 OUTSIDE_CONFIRM_CAP = 30
-TRANSPORT_ERRORS = ("launch_failed", "empty output")
+TRANSPORT_ERRORS = ("launch_failed", "empty output", "chat_transport_")
 TRANSPORT_BACKOFF_S = 10.0
 FIRST_POS_TOLERANCE = 64.0
 PREROLL_ATTEMPTS = 3
@@ -126,9 +126,17 @@ class PlayOptions:
     from_node: str = ""  # start from this save-tree node (vibqa.play.checkpoints) instead of the goal's seed
     cross_build: bool = False  # allow a node saved on another build
     checkpoints: bool = True  # quicksave a save-tree node when a watched quest stage completes
+    driver_images: bool = True
     recovery: dict[str, Any] | None = None
     walkthrough: str | None = None  # reviewed plan path, off, or the goal default
     breadcrumbs: dict[str, Any] | None = None  # immutable batch, copied into the manifest
+
+
+def driver_rules(options: PlayOptions) -> str:
+    """Render the same view capabilities for the provider and the session journal."""
+    text = rules_file(options.senses, goal=options.goal).read_text(encoding="utf-8")
+    mode = "requests a screenshot" if options.driver_images else "is text-only. Use survey for map details"
+    return text.replace("{inspect_mode}", mode)
 
 
 def new_session_id() -> str:
@@ -172,7 +180,7 @@ def oblivion_processes() -> list[str]:
     return out
 
 
-def host_busy(cfg: AppConfig) -> list[str]:
+def host_busy(cfg: AppConfig, *, include_processes: bool = True) -> list[str]:
     """Reasons the host is not idle: running batches or runs on the WebUI server, or Oblivion processes."""
     reasons: list[str] = []
     base = f"http://{cfg.web_host}:{cfg.web_port}"
@@ -192,7 +200,7 @@ def host_busy(cfg: AppConfig) -> list[str]:
             jobs = [j.get("id") for j in doc.get("jobs", []) if j.get("status") == "running"]
             if jobs:
                 reasons.append(f"jobs running: {jobs}")
-    procs = oblivion_processes()
+    procs = oblivion_processes() if include_processes else []
     if procs:
         reasons.append(f"Oblivion processes: {procs}")
     return reasons
@@ -363,7 +371,7 @@ class PlaySession:
             if options.start_seed is not None:
                 raise ValueError("New Game does not accept --start-seed")
         self.rules_path = rules_file(options.senses, goal=options.goal)
-        self.rules = self.rules_path.read_text(encoding="utf-8")
+        self.rules = driver_rules(options)
         self.names_index: NameIndex | None = None
         self.proc: Any = None
         self.seq = 0
@@ -375,7 +383,7 @@ class PlaySession:
         self.manifest: dict[str, Any] = {}
         self.symbols: SymbolManifest | None = None
         self.tokens = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
-        self.cost = 0.0
+        self.cost: float | None = None if self.driver.name in ("codex-cli", "openai-compatible") else 0.0
         self.model_calls = 0
         self.state = "starting"
         self.attempt = 0
@@ -477,7 +485,7 @@ class PlaySession:
             "attempt": self.attempt,
             "t_ms": self._t_ms(),
             "tokens": self.tokens,
-            "cost_usd": round(self.cost, 6),
+            "cost_usd": round(self.cost, 6) if self.cost is not None else None,
             "model_calls": self.model_calls,
             "latest_frame": self._latest_frame(),
             "pid": os.getpid(),
@@ -537,7 +545,7 @@ class PlaySession:
             "quest": (mo.get("quest") or {}).get("name") if isinstance(mo.get("quest"), dict) else None,
             "inventory": mo.get("inventory"),
             "heard": [str(x)[:300] for x in (dia.get("lines") or [])][:8] or None,
-            "cost_usd": round(self.cost, 4),
+            "cost_usd": round(self.cost, 4) if self.cost is not None else None,
             "model_obs": mo or None,  # what the model sees next: the WebUI's observation panel
             "checkpoint": rec.get("checkpoint"),
         }
@@ -1279,6 +1287,15 @@ class PlaySession:
                     "transport": True,
                 },
             )
+            if err.startswith("chat_transport_") and not err.startswith(
+                (
+                    "chat_transport_request_failed",
+                    "chat_transport_http_5",
+                    "chat_transport_http_408",
+                    "chat_transport_http_429",
+                )
+            ):
+                break
             if attempt < P.TRANSPORT_RETRIES:
                 self._honour_control()
                 time.sleep(TRANSPORT_BACKOFF_S)
@@ -1297,7 +1314,7 @@ class PlaySession:
         repair: str | None = None
         attempts: list[dict[str, Any]] = []
         image = None
-        if self.new_game and self.driver.name == "claude-cli":
+        if self.new_game and self.driver.name in MODEL_DRIVERS and self.opt.driver_images:
             last = mobs.get("last") or {}
             outcome = (last.get("result") or {}).get("outcome")
             if (
@@ -1341,6 +1358,7 @@ class PlaySession:
                             nearby_refs=nearby_refs,
                             allow_raw=self.driver.name == "external" and not self.new_game,
                             clean=self.new_game,
+                            resume_play=bool((mobs.get("last") or {}).get("resume_play")),
                             n_results=len(mobs.get("survey", [])),
                             menu_kind=(mobs.get("menu") or {}).get("kind") if self.new_game else None,
                             n_markers=n_markers,
@@ -1353,9 +1371,11 @@ class PlaySession:
                 "call": i,
                 "at": _now(),
                 "source": d.source,
+                "driver": self.driver.name,
+                "model_id": d.model_id,
                 "prompt": d.prompt,
                 "screenshot": image.name if image else None,
-                "raw": d.raw[-20000:] if d.raw else d.raw,
+                "raw": d.raw if self.driver.name == "openai-compatible" or not d.raw else d.raw[-20000:],
                 "usage": d.usage,
                 "cost_usd": d.cost_usd,
                 "latency_s": round(d.latency_s, 3),
@@ -1382,7 +1402,7 @@ class PlaySession:
         return fallback, {"why": "", "note": note, "source": "fallback", "calls": attempts, "fallback": True}
 
     def _account(self, d: Decision) -> None:
-        if d.source not in ("model",) or not d.usage:
+        if d.source != "model" or (not d.usage and (d.error or not d.raw)):
             return
         u = d.usage
         self.model_calls += 1
@@ -1390,7 +1410,8 @@ class PlaySession:
         self.tokens["output"] += int(u.get("output_tokens") or 0)
         self.tokens["cache_read"] += int(u.get("cache_read_input_tokens") or 0)
         self.tokens["cache_write"] += int(u.get("cache_creation_input_tokens") or 0)
-        self.cost += float(d.cost_usd or 0.0)
+        if self.cost is not None:
+            self.cost = self.cost + d.cost_usd if d.cost_usd is not None else None
 
     def _judge(self) -> dict[str, Any]:
         fn = judge_for(self.opt.goal, self.goal)
@@ -1574,7 +1595,9 @@ class PlaySession:
                 # Give the normal driver its menu turn, then require a fresh streak.
                 self._confirm_outside()
                 if self._judge()["checks"].get("exterior_notice"):
-                    last = None
+                    # Keep the prior action intact in the journal. The next request
+                    # explains why play resumed without revealing private judge data.
+                    last = {**(last or {}), "resume_play": P.RESUME_PLAY}
                     continue
             if reached is not None:
                 return reached
@@ -1734,6 +1757,7 @@ class PlaySession:
             "driver": self.driver.name,
             "model": self.driver.model,
             "prompt_file": str(self.rules_path.name),
+            "reasoning_effort": getattr(self.driver, "effort", None),
             "senses": self.opt.senses,
             "prompt_sha256": _sha256_text(self.rules),
             "options": asdict(self.opt),
@@ -1864,7 +1888,7 @@ class PlaySession:
                 "harness_turns": sum(1 for t in self.turns if t.get("actor") == "harness"),
                 "records": len(self.turns),
                 "tokens": self.tokens,
-                "cost_usd": round(self.cost, 6),
+                "cost_usd": round(self.cost, 6) if self.cost is not None else None,
                 "model_calls": self.model_calls,
                 "virtual_ms": self._t_ms(),
                 "wall_s": round(time.monotonic() - self.t_start, 1),

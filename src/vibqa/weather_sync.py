@@ -6,6 +6,8 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+from vibqa.probes import PREFIX as PROBE_PREFIX
+
 CLEAR_WEATHER_ID = "00038EEE"
 OBLIVION_WEATHER_ID = "00032E15"
 DEFAULT_GAME_HOUR = 12.0
@@ -129,7 +131,7 @@ def _format_game_hour(game_hour: float) -> str:
 def resolve_weather_policy(scenario_name: str | None, script_text: str) -> dict[str, Any]:
     """Resolve deterministic weather and GameHour pinning policy for a scenario."""
     name = (scenario_name or "").strip()
-    if name in WEATHER_PIN_OPTOUT_SCENARIOS:
+    if name.startswith(PROBE_PREFIX) or name in WEATHER_PIN_OPTOUT_SCENARIOS:
         return {
             "pin_weather": False,
             "weather_id": None,

@@ -1,0 +1,164 @@
+{
+  "session": "20261215_143633_6896",
+  "driver": "codex-cli",
+  "model": "gpt-6.2-sol",
+  "effort": "low",
+  "build": 135,
+  "goal": "d29cd12e1e9207108254c1adb3c6d11d7139f6cc51673784615967a2680b327c",
+  "prompt": "d735b75d7e562bcb111ca244d4b33a506517e893311f64404312bcc7d303bc0f",
+  "shim": "fd38a11d8f97b386042f5b22af3e616a2b3f06ad17e84c9588c4409dc0819f21",
+  "snapshot": "3edd6cb152af17abacc1ce26002c030b1b69b7d0c9cd4a8c8ade801c8203af18",
+  "walkthrough_text": "ceec826a48c378d98c1f3059c181d1e0d0b1176c9435f214cb91851b76508ef3",
+  "images_enabled": true,
+  "max_decisions": 152,
+  "from_node": "NG_models_sol_01_t02130",
+  "start": {
+    "save_cell": "00022288",
+    "save_pos": [
+      1569.918,
+      5580.636,
+      -987.251
+    ],
+    "obs_cell": "00022288",
+    "obs_pos": [
+      1569.887,
+      5580.6045,
+      -987.9564
+    ],
+    "dist": 0.706,
+    "valid": {
+      "player": true,
+      "cell": true,
+      "im": true,
+      "target": true
+    },
+    "save_worldspace": false,
+    "ok": true
+  },
+  "areas": {
+    "Imperial Subterrane": 0,
+    "The Sanctum": 41,
+    "Sewers": 80
+  },
+  "decisions": 99,
+  "wall_s": 644.8,
+  "game_ms": 461700,
+  "tokens": {
+    "input": 387242,
+    "output": 8347,
+    "cache_read": 687104,
+    "cache_write": 0
+  },
+  "cost_usd": null,
+  "median_call_s": 4.34,
+  "requests": 99,
+  "images": 3,
+  "errors": [],
+  "offers": 3,
+  "effects": {
+    "verified": 3
+  },
+  "learning_audit": "checkpoint branch, no vote",
+  "verdict": "passed",
+  "exterior_samples": 10,
+  "stop": "exited",
+  "notices": [],
+  "final_frame": "frames/t1006.png",
+  "sandbox_removed": true,
+  "timing": {
+    "session": "20261215_143633_6896",
+    "used_timed_v4": true,
+    "observed": {
+      "alive": 42,
+      "dead": 58,
+      "dialogue": 58,
+      "frame": "frames/t0446.png"
+    },
+    "projection_original_v4": {
+      "shown": 42,
+      "followed": 53,
+      "inconclusive": 54
+    },
+    "projection_timed_v4": {}
+  },
+  "passage": {
+    "session_id": "20261215_143633_6896",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": "NG_models_sol_01_t02130",
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 945,
+        "model_turn": 93,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t0893.png",
+        "origin": [
+          353.93,
+          1695.43
+        ],
+        "route_attempts": [
+          {
+            "turn": 964,
+            "model_turn": 93,
+            "from": [
+              353.93,
+              1695.43
+            ],
+            "outcome": "timeout",
+            "to": [
+              732.01,
+              2025.43
+            ]
+          },
+          {
+            "turn": 1013,
+            "model_turn": 94,
+            "from": [
+              732.01,
+              2025.43
+            ],
+            "outcome": "timeout",
+            "to": [
+              2466.18,
+              2051.95
+            ]
+          },
+          {
+            "turn": 1049,
+            "model_turn": 95,
+            "from": [
+              2466.18,
+              2051.95
+            ],
+            "outcome": "arrived",
+            "to": [
+              3727.6,
+              2045.69
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 949,
+          "model_turn": 93,
+          "route_destination": "0004BED7",
+          "position": [
+            387.57,
+            1829.88
+          ],
+          "frame": "frames/t0897.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 1053,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  }
+}

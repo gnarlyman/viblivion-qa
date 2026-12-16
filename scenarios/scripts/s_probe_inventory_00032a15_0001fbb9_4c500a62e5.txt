@@ -1,0 +1,23 @@
+# vibqa-probe {"action_frame":805,"changes":{"0002CF9F":1,"00047ABF":1},"control":false,"inputs":["0 key_down 0x39","3 key_up 0x39","65 mouse_move -74 58","66 mouse_move -75 59","67 mouse_move -74 58","70 mouse_button 0 down","73 mouse_button 0 up"],"kind":"inventory","position":[-228.7543,3242.0273,-834.1428],"save_sha256":"e0e70bea0ed7b2469ae1c646864c31acd79f256aa8a6a82d44ac282c6aeb1b73","source":"0001FBB9","target":"00032A15","version":2}
+# Cross-save roundtrip: load staged seed save via Continue -> Yes
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+805 key_down 0x39
+808 key_up 0x39
+870 mouse_move -74 58
+871 mouse_move -75 59
+872 mouse_move -74 58
+875 mouse_button 0 down
+878 mouse_button 0 up
+978 key_down 0x3F
+981 key_up 0x3F

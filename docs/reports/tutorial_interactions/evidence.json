@@ -1,0 +1,2015 @@
+{
+  "builds": {
+    "135": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "151": "30628bd659f600c9c8b2e403bf8643f12680f261"
+  },
+  "eligible": [
+    {
+      "kind": "inventory",
+      "node_id": "NG_nav_full_02_t03009",
+      "turn": 3012,
+      "model_turn": 248,
+      "target": "0002282E",
+      "source": "00022282",
+      "label": "Door",
+      "changes": {
+        "0001E702": -1
+      },
+      "repetitions": 5
+    },
+    {
+      "kind": "inventory",
+      "node_id": "NG_v3_02_t02680",
+      "turn": 2683,
+      "model_turn": 212,
+      "target": "0002282E",
+      "source": "00022282",
+      "label": "Door",
+      "changes": {
+        "0001E702": -1
+      },
+      "repetitions": 5
+    },
+    {
+      "kind": "inventory",
+      "node_id": "NG_crumb_03_t02845",
+      "turn": 2848,
+      "model_turn": 364,
+      "target": "0002282E",
+      "source": "00022282",
+      "label": "Door",
+      "changes": {
+        "0001E702": -1
+      },
+      "repetitions": 5
+    },
+    {
+      "kind": "inventory",
+      "node_id": "NG_full_03_t02282",
+      "turn": 2285,
+      "model_turn": 186,
+      "target": "0002282E",
+      "source": "00022282",
+      "label": "Door",
+      "changes": {
+        "0001E702": -1
+      },
+      "repetitions": 5
+    },
+    {
+      "kind": "inventory",
+      "node_id": "NG_models_terra_01_t02259",
+      "turn": 2262,
+      "model_turn": 226,
+      "target": "0002282E",
+      "source": "00022282",
+      "label": "Door",
+      "changes": {
+        "0001E702": -1
+      },
+      "repetitions": 5
+    },
+    {
+      "kind": "cell_change",
+      "node_id": "NG_crumb_03_t02491",
+      "turn": 2493,
+      "model_turn": 329,
+      "target": "000226A2",
+      "source": "00022288",
+      "label": "Door to The Sanctum",
+      "destination": "00022282",
+      "repetitions": 4
+    },
+    {
+      "kind": "cell_change",
+      "node_id": "NG_full_03_t01970",
+      "turn": 1972,
+      "model_turn": 153,
+      "target": "000226A2",
+      "source": "00022288",
+      "label": "Door to The Sanctum",
+      "destination": "00022282",
+      "repetitions": 4
+    },
+    {
+      "kind": "cell_change",
+      "node_id": "NG_nav_full_02_t02624",
+      "turn": 2626,
+      "model_turn": 210,
+      "target": "000226A2",
+      "source": "00022288",
+      "label": "Door to The Sanctum",
+      "destination": "00022282",
+      "repetitions": 4
+    },
+    {
+      "kind": "cell_change",
+      "node_id": "NG_v3_03_t02149",
+      "turn": 2151,
+      "model_turn": 179,
+      "target": "000226A2",
+      "source": "00022288",
+      "label": "Door to The Sanctum",
+      "destination": "00022282",
+      "repetitions": 4
+    },
+    {
+      "kind": "inventory",
+      "node_id": "NG_v3_03_t00321",
+      "turn": 324,
+      "model_turn": 42,
+      "target": "00032A15",
+      "source": "0001FBB9",
+      "label": "Captain Renault",
+      "changes": {
+        "0002CF9F": 1,
+        "00047ABF": 1
+      },
+      "repetitions": 2
+    },
+    {
+      "kind": "inventory",
+      "node_id": "NG_v4_01_t00440",
+      "turn": 443,
+      "model_turn": 48,
+      "target": "00032A15",
+      "source": "0001FBB9",
+      "label": "Captain Renault",
+      "changes": {
+        "0002CF9F": 1,
+        "00047ABF": 1
+      },
+      "repetitions": 2
+    },
+    {
+      "kind": "dialogue",
+      "node_id": "NG_crumb_03_t00580",
+      "turn": 582,
+      "model_turn": 173,
+      "target": "00032A17",
+      "source": "0001FBB9",
+      "label": "Baurus",
+      "repetitions": 2
+    },
+    {
+      "kind": "dialogue",
+      "node_id": "NG_crumb_02_t00313",
+      "turn": 315,
+      "model_turn": 100,
+      "target": "00032A17",
+      "source": "0001FBB9",
+      "label": "Baurus",
+      "repetitions": 2
+    },
+    {
+      "kind": "cell_change",
+      "node_id": "NG_v3_03_t01085",
+      "turn": 1087,
+      "model_turn": 114,
+      "target": "000381B8",
+      "source": "00022FF6",
+      "label": "Wood Door to Natural Caverns",
+      "destination": "000380BD",
+      "repetitions": 1
+    },
+    {
+      "kind": "inventory",
+      "node_id": "NG_nav_full_02_t00363",
+      "turn": 366,
+      "model_turn": 61,
+      "target": "00032A15",
+      "source": "0001FBB9",
+      "label": "Captain Renault",
+      "changes": {
+        "0002CF9F": 1,
+        "00047ABF": 1,
+        "00066C44": 1
+      },
+      "repetitions": 1
+    },
+    {
+      "kind": "dialogue",
+      "node_id": "NG_full_03_t01977",
+      "turn": 1980,
+      "model_turn": 156,
+      "target": "00032A17",
+      "source": "00022282",
+      "label": "Baurus",
+      "repetitions": 1
+    },
+    {
+      "kind": "dialogue",
+      "node_id": "NG_v3_02_t02184",
+      "turn": 2186,
+      "model_turn": 170,
+      "target": "00032A18",
+      "source": "00022282",
+      "label": "Emperor Uriel Septim",
+      "repetitions": 1
+    },
+    {
+      "kind": "combat",
+      "node_id": "NG_v4_03_t00847",
+      "turn": 873,
+      "model_turn": 89,
+      "target": "00159838",
+      "source": "00022FF6",
+      "label": "Rat",
+      "repetitions": 1,
+      "death_hp": -0.3
+    },
+    {
+      "kind": "combat",
+      "node_id": "NG_crumb_03_t01397",
+      "turn": 1427,
+      "model_turn": 233,
+      "target": "00159832",
+      "source": "00022FF6",
+      "label": "Rat",
+      "repetitions": 1,
+      "death_hp": -0.4
+    },
+    {
+      "kind": "combat",
+      "node_id": "NG_full_03_t00629",
+      "turn": 672,
+      "model_turn": 72,
+      "target": "00038176",
+      "source": "00022FF6",
+      "label": "Rat",
+      "repetitions": 1,
+      "death_hp": -0.4
+    },
+    {
+      "kind": "combat",
+      "node_id": "NG_crumb_02_t00891",
+      "turn": 917,
+      "model_turn": 170,
+      "target": "00038818",
+      "source": "00022FF6",
+      "label": "Rat",
+      "repetitions": 1,
+      "death_hp": 1.0
+    }
+  ],
+  "excluded": [
+    {
+      "session_id": "NG_auto_01",
+      "reason": "NG_auto_01: attempt identity or clean New Game goal does not match"
+    },
+    {
+      "session_id": "NG_crumb_01",
+      "reason": "NG_crumb_01: input from load menu at sequence 1490"
+    },
+    {
+      "session_id": "NG_crumb_control01",
+      "reason": "no qualifying checkpoint activation"
+    },
+    {
+      "session_id": "NG_full_02",
+      "reason": "NG_full_02: attempt was seeded, resumed, assisted or operator-controlled"
+    },
+    {
+      "session_id": "NG_guide_01",
+      "reason": "NG_guide_01: attempt identity or clean New Game goal does not match"
+    },
+    {
+      "session_id": "NG_models_sol_01",
+      "reason": "NG_models_sol_01: missing or repeated model calls"
+    },
+    {
+      "session_id": "NG_nav_full_01",
+      "reason": "NG_nav_full_01: input from load menu at sequence 1188"
+    },
+    {
+      "session_id": "NG_open_01",
+      "reason": "no qualifying checkpoint activation"
+    },
+    {
+      "session_id": "NG_open_02",
+      "reason": "no qualifying checkpoint activation"
+    },
+    {
+      "session_id": "NG_open_03",
+      "reason": "no qualifying checkpoint activation"
+    },
+    {
+      "session_id": "NG_open_04",
+      "reason": "no qualifying checkpoint activation"
+    },
+    {
+      "session_id": "NG_v3_01",
+      "reason": "no qualifying checkpoint activation"
+    },
+    {
+      "session_id": "NG_v4_02",
+      "reason": "no qualifying checkpoint activation"
+    }
+  ],
+  "trials": [
+    {
+      "investigation": "2d4860983e3849c6b534db6341da0ce1",
+      "checkpoint": "NG_nav_full_02_t03009",
+      "seed_sha256": "c6a4915f62bec35b9c1539cd8c636fa7641f6bf9fb3f9464f4a0a37efd6a2477",
+      "registered": "s_probe_inventory_0002282e_00022282_a6650ddc5c",
+      "builds": {
+        "135": {
+          "outcome": "verified",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                2,
+                6
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                1,
+                8
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                3,
+                7
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                4,
+                5
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        },
+        "151": {
+          "outcome": "verified",
+          "source": "comparison.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                2,
+                12
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                1,
+                9
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                3,
+                10
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                4,
+                11
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "changes": {
+            "0001E702": 0
+          },
+          "passed": true
+        },
+        "2": {
+          "changes": {
+            "0001E702": 0
+          },
+          "passed": true
+        },
+        "3": {
+          "changes": {
+            "0001E702": -1
+          },
+          "passed": true
+        },
+        "4": {
+          "changes": {
+            "0001E702": -1
+          },
+          "passed": true
+        },
+        "5": {
+          "changes": {
+            "0001E702": -1
+          },
+          "passed": true
+        },
+        "6": {
+          "changes": {
+            "0001E702": 0
+          },
+          "passed": true
+        },
+        "7": {
+          "changes": {
+            "0001E702": -1
+          },
+          "passed": true
+        },
+        "8": {
+          "changes": {
+            "0001E702": 0
+          },
+          "passed": true
+        },
+        "9": {
+          "changes": {
+            "0001E702": 0
+          },
+          "passed": true
+        },
+        "10": {
+          "changes": {
+            "0001E702": -1
+          },
+          "passed": true
+        },
+        "11": {
+          "changes": {
+            "0001E702": -1
+          },
+          "passed": true
+        },
+        "12": {
+          "changes": {
+            "0001E702": 0
+          },
+          "passed": true
+        }
+      }
+    },
+    {
+      "investigation": "f649c3ef2d194a17b880ff52bbd7f498",
+      "checkpoint": "NG_v3_03_t00321",
+      "seed_sha256": "e0e70bea0ed7b2469ae1c646864c31acd79f256aa8a6a82d44ac282c6aeb1b73",
+      "registered": "s_probe_inventory_00032a15_0001fbb9_4c500a62e5",
+      "builds": {
+        "135": {
+          "outcome": "verified",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                7
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.96,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                2,
+                6
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.96,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                3,
+                5
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.96,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                4,
+                8
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.96,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        },
+        "151": {
+          "outcome": "verified",
+          "source": "comparison.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                9
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.96,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                2,
+                10
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.96,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                3,
+                12
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.96,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                4,
+                11
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.96,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0
+          },
+          "passed": true
+        },
+        "2": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0
+          },
+          "passed": true
+        },
+        "3": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1
+          },
+          "passed": true
+        },
+        "4": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1
+          },
+          "passed": true
+        },
+        "5": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1
+          },
+          "passed": true
+        },
+        "6": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0
+          },
+          "passed": true
+        },
+        "7": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0
+          },
+          "passed": true
+        },
+        "8": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1
+          },
+          "passed": true
+        },
+        "9": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0
+          },
+          "passed": true
+        },
+        "10": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0
+          },
+          "passed": true
+        },
+        "11": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1
+          },
+          "passed": true
+        },
+        "12": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1
+          },
+          "passed": true
+        }
+      }
+    },
+    {
+      "investigation": "bbbd6ace4bca421aa9d04660d765915e",
+      "checkpoint": "NG_crumb_03_t00580",
+      "seed_sha256": "dfd9f3f7ff92360a02e2c366a0e97cb57f1361e06cd91bd08ddcf6c7353d6098",
+      "registered": "s_probe_dialogue_00032a17_0001fbb9",
+      "builds": {
+        "135": {
+          "outcome": "verified",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                7
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                4,
+                5
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 71.41,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                2,
+                6
+              ],
+              "verdict": "NEAR_MATCH",
+              "visual_pct": 99.21,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                3,
+                8
+              ],
+              "verdict": "NEAR_MATCH",
+              "visual_pct": 99.21,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        },
+        "151": {
+          "outcome": "verified",
+          "source": "comparison.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                12
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 82.81,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                4,
+                9
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.98,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                2,
+                10
+              ],
+              "verdict": "NEAR_MATCH",
+              "visual_pct": 99.21,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                3,
+                11
+              ],
+              "verdict": "NEAR_MATCH",
+              "visual_pct": 99.21,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "2": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "3": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "4": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "5": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "6": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "7": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "8": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "9": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "10": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "11": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "12": {
+          "speaker_shots": [],
+          "passed": true
+        }
+      }
+    },
+    {
+      "investigation": "a0a456f14b104597bf15508d986960fa",
+      "checkpoint": "NG_full_03_t00629",
+      "seed_sha256": "9f5a843492bd435484c0f589ae7f06f98b10200741711f6f9dfa7e88e254ab28",
+      "registered": "s_probe_combat_00038176_00022ff6",
+      "builds": {
+        "135": {
+          "outcome": "verified",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                8
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 83.99,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                3,
+                7
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 83.99,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                4,
+                5
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 73.72,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                2,
+                6
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 73.72,
+              "state_pct": 75.0,
+              "effect_passed": true
+            }
+          }
+        },
+        "151": {
+          "outcome": "verified",
+          "source": "comparison.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                9
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 83.99,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                3,
+                11
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 83.99,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                4,
+                10
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 73.72,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                2,
+                12
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 73.72,
+              "state_pct": 75.0,
+              "effect_passed": true
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "2": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "3": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "4": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "5": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "6": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "7": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "8": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "9": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "10": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "11": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "12": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        }
+      }
+    },
+    {
+      "investigation": "92544225726d4b9da55e8d08daf69716",
+      "checkpoint": "NG_v4_03_t00847",
+      "seed_sha256": "bb6a7e7c71c3df30594a987b090615183eb804364d2430f272b47e779cb91ff2",
+      "registered": null,
+      "builds": {
+        "135": {
+          "outcome": "repeatable_difference",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                5
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 92.43,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                3,
+                6
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 92.29,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                4,
+                8
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 87.76,
+              "state_pct": 75.0,
+              "effect_passed": false
+            },
+            "use_2": {
+              "runs": [
+                2,
+                7
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 88.34,
+              "state_pct": 75.0,
+              "effect_passed": false
+            }
+          }
+        },
+        "151": {
+          "outcome": "repeatable_difference",
+          "source": "recompared.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                9
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 92.29,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                3,
+                12
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 92.55,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                4,
+                10
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 88.54,
+              "state_pct": 75.0,
+              "effect_passed": false
+            },
+            "use_2": {
+              "runs": [
+                2,
+                11
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 88.34,
+              "state_pct": 75.0,
+              "effect_passed": false
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "2": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        },
+        "3": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "4": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        },
+        "5": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "6": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "7": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "8": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "9": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "10": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "11": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "12": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        }
+      }
+    },
+    {
+      "investigation": "6cd851074311470eb641a97ca5f59001",
+      "checkpoint": "NG_crumb_03_t01397",
+      "seed_sha256": "792477cae2004211887a228be1d21098dfb2bc30627443edcce7888f019f67ee",
+      "registered": null,
+      "builds": {
+        "135": {
+          "outcome": "inconclusive",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                2,
+                7
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 85.19,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                3,
+                6
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 85.19,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                4,
+                8
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 87.03,
+              "state_pct": 75.0,
+              "effect_passed": false
+            },
+            "use_2": {
+              "runs": [
+                1,
+                5
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 87.03,
+              "state_pct": 75.0,
+              "effect_passed": false
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        },
+        "2": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "3": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "4": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        },
+        "5": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        },
+        "6": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "7": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "8": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        }
+      }
+    },
+    {
+      "investigation": "7eec1a3a2f5c44b1991649d0da1322b4",
+      "checkpoint": "NG_crumb_02_t00891",
+      "seed_sha256": "93dafe2163e07a01277dcb8585b9ad3e81c89e8d8d66997d639886cbcf4858dc",
+      "registered": null,
+      "builds": {
+        "135": {
+          "outcome": "repeatable_difference",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                8
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 85.69,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                2,
+                5
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 85.69,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                4,
+                6
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 84.54,
+              "state_pct": 75.0,
+              "effect_passed": false
+            },
+            "use_2": {
+              "runs": [
+                3,
+                7
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 84.54,
+              "state_pct": 75.0,
+              "effect_passed": false
+            }
+          }
+        },
+        "151": {
+          "outcome": "repeatable_difference",
+          "source": "comparison.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                10
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 85.69,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                2,
+                11
+              ],
+              "verdict": "PARTIAL_MATCH",
+              "visual_pct": 85.69,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                4,
+                12
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 84.54,
+              "state_pct": 75.0,
+              "effect_passed": false
+            },
+            "use_2": {
+              "runs": [
+                3,
+                9
+              ],
+              "verdict": "STATE/SYSTEM FAILURE",
+              "visual_pct": 84.54,
+              "state_pct": 75.0,
+              "effect_passed": false
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "2": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "3": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "4": {
+          "dead_before": false,
+          "dead_after": true,
+          "passed": true
+        },
+        "5": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "6": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        },
+        "7": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        },
+        "8": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "9": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        },
+        "10": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "11": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": true
+        },
+        "12": {
+          "dead_before": false,
+          "dead_after": false,
+          "passed": false
+        }
+      }
+    },
+    {
+      "investigation": "97ff1d8be9754a558c3c9415e2042d20",
+      "checkpoint": "NG_v3_02_t02184",
+      "seed_sha256": "bad5a704945cc1928226d787e7cd4c9705f315364ff8ac2bd2679798d396dcc7",
+      "registered": null,
+      "builds": {
+        "135": {
+          "outcome": "verified",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                7
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 42.44,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                2,
+                6
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 42.44,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                3,
+                5
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 46.81,
+              "state_pct": 50.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                4,
+                8
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 46.81,
+              "state_pct": 50.0,
+              "effect_passed": true
+            }
+          }
+        },
+        "151": {
+          "outcome": "verified",
+          "source": "comparison.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                9
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 42.44,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                2,
+                12
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 42.44,
+              "state_pct": 75.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                3,
+                10
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 46.81,
+              "state_pct": 50.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                4,
+                11
+              ],
+              "verdict": "DIVERGED",
+              "visual_pct": 46.81,
+              "state_pct": 50.0,
+              "effect_passed": true
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "2": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "3": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "4": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "5": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "6": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "7": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "8": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "9": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "10": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "11": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "12": {
+          "speaker_shots": [],
+          "passed": true
+        }
+      }
+    },
+    {
+      "investigation": "ac02370a15ef40f6812bd2184f8fd11b",
+      "checkpoint": "NG_full_03_t01977",
+      "seed_sha256": "ea209b8cdb52a858023ba3250965a608a28cbe8a8d4da7f9bec4471ae2bf4659",
+      "registered": null,
+      "builds": {
+        "135": {
+          "outcome": "verified",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                8
+              ],
+              "verdict": "NEAR_MATCH",
+              "visual_pct": 98.6,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                4,
+                6
+              ],
+              "verdict": "NEAR_MATCH",
+              "visual_pct": 98.6,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                2,
+                7
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.94,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                3,
+                5
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.94,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        },
+        "151": {
+          "outcome": "verified",
+          "source": "comparison.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                1,
+                10
+              ],
+              "verdict": "NEAR_MATCH",
+              "visual_pct": 98.6,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                4,
+                11
+              ],
+              "verdict": "NEAR_MATCH",
+              "visual_pct": 98.6,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                2,
+                9
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.94,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                3,
+                12
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.94,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "2": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "3": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "4": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "5": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "6": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "7": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "8": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "9": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        },
+        "10": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "11": {
+          "speaker_shots": [],
+          "passed": true
+        },
+        "12": {
+          "speaker_shots": [
+            880,
+            935,
+            995
+          ],
+          "passed": true
+        }
+      }
+    },
+    {
+      "investigation": "6881515dcf5d4f78bf3294fb6b92de83",
+      "checkpoint": "NG_nav_full_02_t00363",
+      "seed_sha256": "ffb530987da1e8a0999406f0baee32ca3a317242f334618c4004f94a762b3c36",
+      "registered": null,
+      "builds": {
+        "135": {
+          "outcome": "verified",
+          "source": "sweep.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                4,
+                5
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.99,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                3,
+                8
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.99,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                2,
+                6
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.99,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                1,
+                7
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.99,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        },
+        "151": {
+          "outcome": "verified",
+          "source": "comparison.json",
+          "pairs": {
+            "omit_1": {
+              "runs": [
+                4,
+                11
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.99,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "omit_2": {
+              "runs": [
+                3,
+                9
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.99,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_1": {
+              "runs": [
+                2,
+                10
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.99,
+              "state_pct": 100.0,
+              "effect_passed": true
+            },
+            "use_2": {
+              "runs": [
+                1,
+                12
+              ],
+              "verdict": "CLEAN_MATCH",
+              "visual_pct": 99.99,
+              "state_pct": 100.0,
+              "effect_passed": true
+            }
+          }
+        }
+      },
+      "measurements_by_run": {
+        "1": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1,
+            "00066C44": 1
+          },
+          "passed": true
+        },
+        "2": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1,
+            "00066C44": 1
+          },
+          "passed": true
+        },
+        "3": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0,
+            "00066C44": 0
+          },
+          "passed": true
+        },
+        "4": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0,
+            "00066C44": 0
+          },
+          "passed": true
+        },
+        "5": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0,
+            "00066C44": 0
+          },
+          "passed": true
+        },
+        "6": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1,
+            "00066C44": 1
+          },
+          "passed": true
+        },
+        "7": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1,
+            "00066C44": 1
+          },
+          "passed": true
+        },
+        "8": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0,
+            "00066C44": 0
+          },
+          "passed": true
+        },
+        "9": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0,
+            "00066C44": 0
+          },
+          "passed": true
+        },
+        "10": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1,
+            "00066C44": 1
+          },
+          "passed": true
+        },
+        "11": {
+          "changes": {
+            "0002CF9F": 0,
+            "00047ABF": 0,
+            "00066C44": 0
+          },
+          "passed": true
+        },
+        "12": {
+          "changes": {
+            "0002CF9F": 1,
+            "00047ABF": 1,
+            "00066C44": 1
+          },
+          "passed": true
+        }
+      }
+    }
+  ],
+  "shared_151": {
+    "s_probe_inventory_0002282e_00022282_a6650ddc5c": {
+      "runs": [
+        9442,
+        9444
+      ],
+      "verdict": "CLEAN_MATCH",
+      "visual_pct": 99.98,
+      "state_pct": 100.0,
+      "effect_passed": true
+    },
+    "s_probe_inventory_00032a15_0001fbb9_4c500a62e5": {
+      "runs": [
+        9440,
+        9446
+      ],
+      "verdict": "CLEAN_MATCH",
+      "visual_pct": 99.96,
+      "state_pct": 100.0,
+      "effect_passed": true
+    },
+    "s_probe_combat_00038176_00022ff6": {
+      "runs": [
+        9443,
+        9445
+      ],
+      "verdict": "DIVERGED",
+      "visual_pct": 73.72,
+      "state_pct": 75.0,
+      "effect_passed": true
+    },
+    "s_probe_dialogue_00032a17_0001fbb9": {
+      "runs": [
+        9441,
+        9447
+      ],
+      "verdict": "NEAR_MATCH",
+      "visual_pct": 99.21,
+      "state_pct": 100.0,
+      "effect_passed": true
+    }
+  }
+}

@@ -105,7 +105,7 @@ Actions and their fields
   Partial results cannot establish absence. Consult spells for known spells and selection,
   effects for ongoing magic on your body and time left. Check the magic menu for current costs.
   Avoid reapplying a timed effect while it is still working.
-- inspect requests a screenshot. With no angles it costs no game time. Optional relative
+- inspect {inspect_mode}. With no angles it costs no game time. Optional relative
   yaw_deg and pitch_deg turn the camera first. Negative pitch looks up. For architectural
   features, consider their likely surface and height. Step back to see the whole surface.
   Check high on walls for openings and look down for floor fixtures.

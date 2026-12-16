@@ -4262,6 +4262,122 @@
       "world_anchor_frame": 750,
       "owner_note": "owner confirmed/restored in the Scenarios tab after looking at the pictures",
       "source_sha256": "f77ffcff9fb3fc46972430b35c41d0e585a53bf005e7974784b418f59126ece6"
+    },
+    {
+      "name": "s_probe_cell_000226a2_00022282",
+      "subsystem": "World & Cells",
+      "status": "confirmed",
+      "intent": "Activate Door to The Sanctum (000226A2) in 00022288 and confirm sustained gameplay in 00022282.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1260,
+      "shot_frames": [
+        855,
+        1110,
+        1200
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "NG_full_03",
+        "node_id": "NG_full_03_t01970",
+        "turn": 1972,
+        "model_turn": 153,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "b412bc86d31bd6bfa5290916504fb8c680ba794000316a978171ffd54ce06f66"
+    },
+    {
+      "name": "s_probe_inventory_0002282e_00022282_a6650ddc5c",
+      "subsystem": "Inventory",
+      "status": "confirmed",
+      "intent": "Check inventory changes for Door (0002282E) in 00022282.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1086,
+      "shot_frames": [
+        787,
+        850,
+        941
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "NG_nav_full_02",
+        "node_id": "NG_nav_full_02_t03009",
+        "turn": 3012,
+        "model_turn": 248,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "3d84c634a17dff41639d682236514719044158748236bbc0a5738db49e39fe60"
+    },
+    {
+      "name": "s_probe_inventory_00032a15_0001fbb9_4c500a62e5",
+      "subsystem": "Inventory",
+      "status": "confirmed",
+      "intent": "Check inventory changes for Captain Renault (00032A15) in 0001FBB9.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1088,
+      "shot_frames": [
+        787,
+        850,
+        943
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "NG_v3_03",
+        "node_id": "NG_v3_03_t00321",
+        "turn": 324,
+        "model_turn": 42,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "f6e388c72a64f9f8ca5345aa8b1b4a41dac8c1cbec83555576ae2572efa42906"
+    },
+    {
+      "name": "s_probe_dialogue_00032a17_0001fbb9",
+      "subsystem": "Dialogue",
+      "status": "confirmed",
+      "intent": "Check dialogue with the recorded speaker for Baurus (00032A17) in 0001FBB9.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1105,
+      "shot_frames": [
+        787,
+        880,
+        935,
+        995
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "NG_crumb_03",
+        "node_id": "NG_crumb_03_t00580",
+        "turn": 582,
+        "model_turn": 173,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "a208ee66ce8615c60fac33cf288a11a1fa95d7d139fd443b8a0b758c6c5ab440"
+    },
+    {
+      "name": "s_probe_combat_00038176_00022ff6",
+      "subsystem": "Combat",
+      "status": "confirmed",
+      "intent": "Check the target's death for Rat (00038176) in 00022FF6.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1541,
+      "shot_frames": [
+        787,
+        1227,
+        1396
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "NG_full_03",
+        "node_id": "NG_full_03_t00629",
+        "turn": 672,
+        "model_turn": 72,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "31cfa9556d2bc6174d682e04888e26c3ba56e6070bd4e6ccf9edefee713242bd"
     }
   ]
 }

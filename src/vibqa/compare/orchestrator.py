@@ -34,13 +34,60 @@ from vibqa.compare.subsystem_diff import (
 )
 from vibqa.config import AppConfig
 from vibqa.db import Database
+from vibqa.probe_effects import combat_measured
+from vibqa.probes import PREFIX as _PROBE_SCENARIO_PREFIX
 from vibqa.scenarios import load_scenario_index
 
 # 6: state compare skips cell-edge pairs (CELL_EDGE_KEYS, H-31).
 # 7: a save only Retail is missing is listed but not scored (H-36).
 # 8: HUD pixel gate checks only opaque HUD template pixels (H-77).
 # 9: no state track when neither run reached the world (main-menu-only scenarios, H-153).
-COMPARE_REPORT_CACHE_VERSION = 9
+# 10: compare fixed 60 Hz Retail and shim state at the same Present boundary (H-225).
+COMPARE_REPORT_CACHE_VERSION = 10
+
+
+_PROBE_POLICY_VERSION = 2
+
+
+def _probe_gate(baseline: Any, candidate: Any) -> tuple[dict[str, Any], list[str]]:
+    reasons: list[str] = []
+    specs: list[dict[str, Any]] = []
+    for side, evidence in (("baseline", baseline), ("candidate", candidate)):
+        if evidence is None:
+            reasons.append(f"Probe {side} evidence is missing")
+            continue
+        if (
+            not isinstance(evidence, dict)
+            or not isinstance(evidence.get("spec"), dict)
+            or not isinstance(evidence.get("passed"), bool)
+            or not isinstance(evidence.get("reason"), str)
+        ):
+            reasons.append(f"Probe {side} evidence is invalid")
+            continue
+        specs.append(evidence["spec"])
+        if evidence["spec"].get("kind") == "combat" and not combat_measured(evidence):
+            reasons.append(f"Probe {side} lacks consistent combat evidence")
+        elif evidence["passed"] is False:
+            reasons.append(f"Probe {side} failed: {evidence['reason']}")
+
+    if len(specs) == 2 and specs[0] != specs[1]:
+        reasons.append("Probe baseline and candidate specifications differ")
+
+    passed = not reasons
+    status = "verified" if passed else "unverified"
+    # Delivered attacks do not prove contact. A measured survival can invalidate
+    # the fixed replay without establishing that either engine malfunctioned.
+    if (
+        not passed
+        and len(specs) == 2
+        and specs[0] == specs[1]
+        and specs[0].get("control") is False
+        and combat_measured(baseline)
+        and combat_measured(candidate)
+    ):
+        status = "replay_variation" if baseline["dead_after"] != candidate["dead_after"] else "unreproduced"
+        reasons = []
+    return {"baseline": baseline, "candidate": candidate, "passed": passed, "status": status}, reasons
 
 
 def _banded_score(delta: float, pass_tol: float, fail_tol: float) -> float:
@@ -133,7 +180,7 @@ def compute_compare_cache_key(
     """Build a deterministic cache fingerprint from run metadata, artifacts, and exemptions."""
     ex_path = cfg.scenarios_dir / "exemptions.json"
     seed_path = cfg.sandbox_config_dir / "Saves" / "weye.ess"
-    return {
+    key: dict[str, Any] = {
         "v": COMPARE_REPORT_CACHE_VERSION,
         "base": {
             "id": int(base["id"]),
@@ -158,6 +205,13 @@ def compute_compare_cache_key(
         "exemptions_sig": _file_sig(ex_path),
         "seed_sig": _file_sig(seed_path),
     }
+    if str(cand.get("scenario_name", "")).startswith(_PROBE_SCENARIO_PREFIX):
+        key["probe"] = {
+            "policy": _PROBE_POLICY_VERSION,
+            "baseline": (base.get("summary") or {}).get("probe"),
+            "candidate": (cand.get("summary") or {}).get("probe"),
+        }
+    return key
 
 
 def _eval_with_cls_map(
@@ -1063,6 +1117,10 @@ def compare_runs(
         headline_pct = stability_rhi_pct
 
     hard_gate_reasons: list[str] = []
+    probe: dict[str, Any] | None = None
+    if scenario_name.startswith(_PROBE_SCENARIO_PREFIX):
+        probe, probe_failures = _probe_gate(base_summary.get("probe"), cand_summary.get("probe"))
+        hard_gate_reasons.extend(probe_failures)
     if stability_cmp["failed_count"] > 0:
         hard_gate_reasons.append(
             f"Stability/RHI gate failed ({stability_cmp['failed_count']} check(s))"
@@ -1085,6 +1143,8 @@ def compare_runs(
     hard_gate_failed = len(hard_gate_reasons) > 0
     if hard_gate_failed:
         verdict_label = "STATE/SYSTEM FAILURE"
+    elif probe and not probe["passed"]:
+        verdict_label = "DIVERGED" if probe["status"] == "replay_variation" else "INCONCLUSIVE"
     elif (
         headline_pct >= 98.0
         and verdict_counts["VISUAL_REGRESSION"] == 0
@@ -1255,6 +1315,8 @@ def compare_runs(
             },
         },
     }
+    if probe is not None:
+        scorecard["probe"] = probe
 
     if persist_observations:
         db.upsert_comparison_summary(
@@ -1737,7 +1799,7 @@ def classify_build_pair_scenario(
         and metrics["player_stats_diff_ok"] is not False
         and metrics["console_assertions_diff_ok"] is not False
     )
-    if is_identical:
+    if is_identical and (direct_report.get("scorecard", {}).get("probe") or {}).get("passed", True):
         return "IDENTICAL", metrics
 
     hd = retail_delta.get("headline_delta_pp")
@@ -1765,4 +1827,12 @@ def read_cached_compare_report(
     except (OSError, ValueError, TypeError):
         return None
     report = payload.get("report") if isinstance(payload, dict) else None
-    return report if isinstance(report, dict) else None
+    if not isinstance(report, dict):
+        return None
+    scenario_name = (report.get("candidate_run") or {}).get("scenario_name", "")
+    if str(scenario_name).startswith(_PROBE_SCENARIO_PREFIX):
+        cache_key = payload.get("cache_key") or {}
+        scorecard = report.get("scorecard") or {}
+        if (cache_key.get("probe") or {}).get("policy") != _PROBE_POLICY_VERSION or "probe" not in scorecard:
+            return None
+    return report

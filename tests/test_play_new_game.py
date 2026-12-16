@@ -364,3 +364,39 @@ def test_locked_door_hint_is_delivered_once_across_a_menu_and_rearms_after_leavi
     assert [v["turn"] for v in views if (v.get("walkthrough") or {}).get("reason") == "locked"] == [4, 8]
     assert views[5]["mode"] == "menu"
     assert views[6]["locked_door"] == "000000A1" and "walkthrough" not in views[6]
+
+
+def test_interrupted_arrival_rejects_premature_done_at_the_same_gate(fresh_launch, monkeypatch):
+    select = {"type": "menu_select", "option": 0}
+    driver = MockDriver("fixed_list", fixed_list=_replies(select, {"type": "done"}, select))
+    session = _session(fresh_launch, driver)
+    real_judge = session._judge
+
+    def judge():
+        # Reuse the fake's first modal as a notification. The transition judge
+        # itself is exercised with physical samples in test_play_exit_transition.
+        if session.cur.get("top_menu") == 1001:
+            return {"checks": {"exit_turn": 1, "exterior_notice": True}}
+        return real_judge()
+
+    monkeypatch.setattr(session, "_judge", judge)
+    result = session.run()
+    assert result["stop_reason"] == "done", result
+    decisions = [t for t in session.turns if t["actor"] == "model"]
+    assert [t["action"]["type"] for t in decisions] == ["menu_select", "menu_select", "done"]
+    assert decisions[1]["model_obs"]["last"]["resume_play"]
+    rejected, retry = decisions[1]["decision"]["calls"]
+    assert "resume play" in rejected["error"] and retry["error"] is None
+    assert "resume_play" not in decisions[2]["model_obs"]["last"]
+    assert len(decisions[2]["decision"]["calls"]) == 1
+    assert result["verdict"] != "passed"
+
+
+@pytest.mark.parametrize("images", [False, True])
+def test_driver_rules_describe_available_view_and_record_the_rendered_hash(fresh_launch, images):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]), driver_images=images)
+    assert ("requests a screenshot" in session.rules) == images
+    assert ("text-only" in session.rules) != images
+    assert "{inspect_mode}" not in session.rules
+    session.run()
+    assert session.manifest["prompt_sha256"] == S._sha256_text(session.rules)

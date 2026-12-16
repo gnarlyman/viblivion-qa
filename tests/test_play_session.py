@@ -404,3 +404,58 @@ def test_transport_failures_are_retried_not_invalid(
     assert sum(1 for r in io if r.get("transport")) == 2
     res = _session(env, FlakyDriver(100)).run()
     assert res["stop_reason"] == "driver_error", res
+
+
+@pytest.mark.parametrize("code", [200, 401, 503])
+def test_chat_http_provider_session(env, monkeypatch, code):
+    """Exercise a real loopback request and the runner, with a fake shim and no provider account."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from vibqa.play.chat_driver import ChatDriver
+
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            requests.append((self.path, json.loads(data)))
+            self.send_response(code)
+            self.end_headers()
+            response = {
+                "id": f"chat-{len(requests)}",
+                "model": "resolved-model",
+                "choices": [{
+                    "message": {"role": "assistant", "content": json.dumps({
+                        "action": {"type": "activate"}, "why": "Open the door."
+                    })},
+                    "finish_reason": "stop",
+                }],
+            }
+            self.wfile.write(json.dumps(response).encode())
+
+    monkeypatch.setattr(S, "TRANSPORT_BACKOFF_S", 0.0)
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            driver = ChatDriver(
+                "model:alias", "Rules", base_url=f"http://127.0.0.1:{server.server_port}/v1", api_key_env=None
+            )
+            sess = _session(env, driver, world={"yaw": math.radians(210)}, max_turns=2)
+            result = sess.run()
+        finally:
+            server.shutdown()
+            thread.join(5)
+    path, data = requests[0]
+    assert path == "/v1/chat/completions" and data["model"] == driver.model
+    assert result["sandbox_removed"] and result["cost_usd"] is None
+    calls = _lines(sess.dir / "driver_io.jsonl")
+    if code == 200:
+        assert result["verdict"] == "passed", result["detail"]
+        assert result["model_calls"] == len(requests) == 1
+        assert calls[0]["model_id"] == "resolved-model" and calls[0]["cost_usd"] is None
+        assert calls[0]["usage"] == {}
+    else:
+        assert len(requests) == (1 if code == 401 else 1 + S.P.TRANSPORT_RETRIES)
+        assert result["stop_reason"] == "driver_error" and result["model_calls"] == 0
+        assert all(c["transport"] for c in calls)

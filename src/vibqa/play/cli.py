@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import uuid
 from dataclasses import replace
@@ -13,11 +14,24 @@ from time import monotonic
 from typing import Any
 
 from vibqa.config import AppConfig
+from vibqa.play.drivers import MODEL_DRIVERS
 
 
 def add_play_parser(sub: Any) -> None:
     play = sub.add_parser("play", help="AI play proof of concept: one model-driven headless session")
     psub = play.add_subparsers(dest="play_cmd", required=True)
+
+    inv = psub.add_parser("investigate", help="Find and test a checkpoint interaction on both engines")
+    inv.add_argument("sessions", nargs="+", help="Fresh play session IDs to search")
+    inv.add_argument("--build-id", type=int, required=True)
+    inv.add_argument(
+        "--compare-build-id", type=int, help="Repeat on a second build against the same Retail captures"
+    )
+    inv.add_argument("--kind", choices=("cell_change","inventory","dialogue","combat"),
+                     help="Restrict discovery to an interaction type")
+    mode = inv.add_mutually_exclusive_group()
+    mode.add_argument("--discover-only", action="store_true", help="Inspect local evidence without games")
+    mode.add_argument("--promote", action="store_true", help="Register a verified case for ordinary sweeps")
 
     st = psub.add_parser("start", help="Start a session and run it to the end (foreground)")
     st.add_argument("--build-id", type=int, required=True)
@@ -28,11 +42,20 @@ def add_play_parser(sub: Any) -> None:
     )
     st.add_argument(
         "--driver",
-        choices=("claude-cli", "mock", "external"),
+        choices=(*MODEL_DRIVERS, "mock", "external"),
         default=None,
         help="Default: [play.roles.driver] provider",
     )
-    st.add_argument("--model", default=None, help="Default: [play.roles.driver] model")
+    st.add_argument("--model", help="Model ID for the selected provider, or [play.roles.driver] model")
+    st.add_argument("--reasoning-effort", help="Codex CLI reasoning effort, e.g. low or medium")
+    st.add_argument("--driver-base-url", help="OpenAI-compatible API base URL including version path")
+    st.add_argument("--driver-api-key-env", help="Name of the environment variable holding the API key")
+    st.add_argument(
+        "--driver-images",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Allow screenshot requests during New Game (disable for text-only models)",
+    )
     st.add_argument(
         "--start-seed",
         default="none",
@@ -65,7 +88,7 @@ def add_play_parser(sub: Any) -> None:
         type=int,
         choices=range(4),
         default=None,
-        help="New Game retries after death, a load screen or a stall (Claude default: 1)",
+        help="New Game retries after death, a load screen or a stall (model drivers default to 1)",
     )
     st.add_argument("--driver-timeout-s", type=float, default=None)
     st.add_argument("--wall-limit-s", type=float, default=4 * 3600.0)
@@ -163,9 +186,51 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
 
     provider = args.driver or cfg.play.driver_provider
     timeout = args.driver_timeout_s if args.driver_timeout_s is not None else cfg.play.driver_timeout_s
+    model = (
+        args.model
+        if args.model is not None
+        else (cfg.play.driver_model if provider == cfg.play.driver_provider else "")
+    )
+    if provider in MODEL_DRIVERS and (
+        not model or model != model.strip() or model.startswith("-") or any(ord(c) < 32 for c in model)
+    ):
+        raise SystemExit(f"Specify --model for {provider}")
+    if args.reasoning_effort and provider != "codex-cli":
+        raise SystemExit("--reasoning-effort requires --driver codex-cli")
+    if (args.driver_base_url or args.driver_api_key_env) and provider != "openai-compatible":
+        raise SystemExit("Endpoint options require --driver openai-compatible")
+    if provider == "codex-cli":
+        from vibqa.play.codex_driver import CodexCliDriver
+
+        return CodexCliDriver(
+            model,
+            rules,
+            workdir=session_dir / "driver_cwd",
+            schema=schema,
+            timeout_s=timeout,
+            effort=args.reasoning_effort or cfg.play.driver_reasoning_effort or None,
+        )
+    if provider == "openai-compatible":
+        from vibqa.play.chat_driver import ChatDriver
+
+        # Never carry a configured key over to a different endpoint supplied on the command line.
+        key_env = args.driver_api_key_env
+        if key_env is None and not args.driver_base_url:
+            key_env = cfg.play.driver_api_key_env
+        driver = ChatDriver(
+            model,
+            rules,
+            timeout_s=timeout,
+            base_url=args.driver_base_url or cfg.play.driver_base_url,
+            api_key_env=key_env or None,
+            schema=schema,
+        )
+        if key_env and not os.environ.get(key_env):
+            raise ValueError("The configured Chat API key environment variable is empty or missing")
+        return driver
     if provider == "claude-cli":
         return ClaudeCliDriver(
-            args.model or cfg.play.driver_model,
+            model,
             rules,
             timeout_s=timeout,
             workdir=session_dir / "driver_cwd",
@@ -205,7 +270,8 @@ def _recovery_node(result: dict[str, Any], from_node: str, retried: set[str]) ->
 
 def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     from vibqa.db import Database
-    from vibqa.play.session import PlayOptions, PlaySession, new_session_id, rules_file, sessions_root
+    from vibqa.play.session import PlayOptions, PlaySession, driver_rules, new_session_id, sessions_root
+    from vibqa.play.store import SESSION_ID_RE
     from vibqa.runners.viblivion_runner import _pick_viblivion_build
 
     if args.goal == "new_game":
@@ -251,23 +317,29 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         from_node=args.from_node,
         cross_build=bool(args.cross_build),
         checkpoints=not args.no_checkpoints,
+        driver_images=cfg.play.driver_images if args.driver_images is None else args.driver_images,
     )
-    rules = rules_file(args.senses, goal=args.goal).read_text(encoding="utf-8")
-    claude_new_game = args.goal == "new_game" and (args.driver or cfg.play.driver_provider) == "claude-cli"
-    max_recoveries = (1 if args.recoveries is None else args.recoveries) if claude_new_game else 0
+    rules = driver_rules(opt)
+    model_new_game = args.goal == "new_game" and (args.driver or cfg.play.driver_provider) in MODEL_DRIVERS
+    max_recoveries = (1 if args.recoveries is None else args.recoveries) if model_new_game else 0
     sid = args.session_id or new_session_id()
+    if not SESSION_ID_RE.fullmatch(sid) or sid in (".", ".."):
+        raise SystemExit("Specify a valid session ID using only letters, numbers, _, - or .")
     initial = opt
     started = monotonic()
     attempts: list[dict[str, Any]] = []
     retried: set[str] = set()
     model_turns = active_ms = 0
-    total_cost = 0.0
+    total_cost: float | None = 0.0
     recovery: dict[str, Any] | None = None
     refused: dict[str, Any] | None = None
     while True:
         sdir = sessions_root(cfg) / sid
         sdir.mkdir(parents=True, exist_ok=True)
-        driver = _make_driver(cfg, args, sdir, rules)
+        try:
+            driver = _make_driver(cfg, args, sdir, rules)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         if recovery is not None:
             wall_remaining = initial.wall_limit_s - (monotonic() - started)
             if wall_remaining <= 0:
@@ -313,7 +385,8 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         if accounted:
             model_turns += turns
             active_ms += virtual_ms
-        total_cost += res.get("cost_usd") or 0.0
+        cost = res.get("cost_usd")
+        total_cost = None if cost is None or total_cost is None else total_cost + cost
         turns_remaining = initial.max_turns - model_turns
         active_remaining = initial.max_active_ms - active_ms
         if (
@@ -358,14 +431,14 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         "sandbox_removed",
     )
     summary = {k: res.get(k) for k in keys}
-    if claude_new_game:
+    if model_new_game:
         summary.update(
             attempts=attempts,
             aggregate={
                 "model_turns": model_turns,
                 "virtual_ms": active_ms,
                 "wall_s": round(monotonic() - started, 3),
-                "cost_usd": round(total_cost, 6),
+                "cost_usd": round(total_cost, 6) if total_cost is not None else None,
             },
         )
         if refused is not None:
@@ -378,6 +451,13 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
     cmd = args.play_cmd
     if cmd == "start":
         return _start(cfg, args)
+    if cmd == "investigate":
+        from vibqa.play.investigation import investigate
+
+        try:
+            return investigate(cfg, args)
+        except (KeyError, OSError, ValueError, RuntimeError) as exc:
+            raise SystemExit(str(exc)) from exc
     if cmd == "breadcrumbs":
         from vibqa.play import breadcrumb_store, store
 

@@ -1,0 +1,396 @@
+{
+  "investigation": "92544225726d4b9da55e8d08daf69716",
+  "checkpoint": "NG_v4_03_t00847",
+  "seed_sha256": "bb6a7e7c71c3df30594a987b090615183eb804364d2430f272b47e779cb91ff2",
+  "target": "00159838",
+  "builds": {
+    "135": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "151": "30628bd659f600c9c8b2e403bf8643f12680f261"
+  },
+  "runs": [
+    {
+      "run": 1,
+      "engine": "Retail",
+      "condition": "omit_1",
+      "attack": false,
+      "dead": false,
+      "life_state": null,
+      "set_on_death": 0,
+      "snapshot_sha256": "c94bc29123bf1df206557c4ac81e68b855c53cd5dc6268721180bb95efd7aff8",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3477.92,
+          4232.25
+        ],
+        "305": [
+          -3481.56,
+          4228.09
+        ],
+        "384": [
+          -3527.67,
+          4203.5
+        ],
+        "482": [
+          -3557.4,
+          4181.71
+        ]
+      }
+    },
+    {
+      "run": 2,
+      "engine": "Retail",
+      "condition": "use_2",
+      "attack": true,
+      "dead": false,
+      "life_state": null,
+      "set_on_death": 0,
+      "snapshot_sha256": "bb082ed4a59970268037f656dbbfb5411097a4d024b29035734d339216127d21",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3477.92,
+          4232.25
+        ],
+        "305": [
+          -3483.61,
+          4224.22
+        ],
+        "384": [
+          -3486.02,
+          4168.34
+        ],
+        "482": [
+          -3434.66,
+          4104.14
+        ]
+      }
+    },
+    {
+      "run": 3,
+      "engine": "Retail",
+      "condition": "omit_2",
+      "attack": false,
+      "dead": false,
+      "life_state": null,
+      "set_on_death": 0,
+      "snapshot_sha256": "a2a51e9f84dbd5dfede04d693c3524ca8909316022a21198f255d00804c965f7",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3477.92,
+          4232.25
+        ],
+        "305": [
+          -3481.56,
+          4228.09
+        ],
+        "384": [
+          -3527.67,
+          4203.5
+        ],
+        "482": [
+          -3557.4,
+          4181.71
+        ]
+      }
+    },
+    {
+      "run": 4,
+      "engine": "Retail",
+      "condition": "use_1",
+      "attack": true,
+      "dead": false,
+      "life_state": null,
+      "set_on_death": 0,
+      "snapshot_sha256": "3c7cad677a7f2b3e39b50a662d3064739d06d6d481eaf22e8be811dad84461b9",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3477.92,
+          4232.25
+        ],
+        "305": [
+          -3483.61,
+          4224.22
+        ],
+        "384": [
+          -3486.02,
+          4168.34
+        ],
+        "482": [
+          -3434.66,
+          4104.14
+        ]
+      }
+    },
+    {
+      "run": 5,
+      "engine": "135",
+      "condition": "omit_1",
+      "attack": false,
+      "dead": false,
+      "life_state": null,
+      "set_on_death": 0,
+      "snapshot_sha256": "5e709d944456f5ddc87b20144fde7662c3879e86c7411b1a40c73b25c65bfc3c",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3478.78,
+          4230.81
+        ],
+        "305": [
+          -3481.07,
+          4230.15
+        ],
+        "384": [
+          -3532.15,
+          4202.71
+        ],
+        "482": [
+          -3559.0,
+          4174.69
+        ]
+      }
+    },
+    {
+      "run": 6,
+      "engine": "135",
+      "condition": "omit_2",
+      "attack": false,
+      "dead": false,
+      "life_state": null,
+      "set_on_death": 0,
+      "snapshot_sha256": "32241d93229a685e976aeea0ebc8c2e6c929c37ffbd51e6a0fdc48dcefa09f5a",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3478.78,
+          4230.81
+        ],
+        "305": [
+          -3481.07,
+          4230.15
+        ],
+        "384": [
+          -3532.15,
+          4202.71
+        ],
+        "482": [
+          -3559.0,
+          4174.69
+        ]
+      }
+    },
+    {
+      "run": 7,
+      "engine": "135",
+      "condition": "use_2",
+      "attack": true,
+      "dead": true,
+      "life_state": 2,
+      "set_on_death": 1,
+      "snapshot_sha256": "ef31ea461d8067ffb65447318f804b7f9a4414bf2cddeceb0e9112ec41cb9292",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3478.78,
+          4230.81
+        ],
+        "305": [
+          -3483.17,
+          4225.84
+        ],
+        "384": [
+          -3514.9,
+          4191.5
+        ],
+        "482": [
+          -3482.91,
+          4154.7
+        ]
+      }
+    },
+    {
+      "run": 8,
+      "engine": "135",
+      "condition": "use_1",
+      "attack": true,
+      "dead": true,
+      "life_state": 2,
+      "set_on_death": 1,
+      "snapshot_sha256": "98734199b38dc8bc81eba21ef6d81f9932c55d3c8603efbe8479971bbc17e6d3",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3478.78,
+          4230.81
+        ],
+        "305": [
+          -3483.17,
+          4225.84
+        ],
+        "384": [
+          -3514.9,
+          4191.5
+        ],
+        "482": [
+          -3482.91,
+          4154.7
+        ]
+      }
+    },
+    {
+      "run": 9,
+      "engine": "151",
+      "condition": "omit_1",
+      "attack": false,
+      "dead": false,
+      "life_state": null,
+      "set_on_death": 0,
+      "snapshot_sha256": "0296b5d6071351baca078289d9f8ee1011b7a4dcb27f78fd1277b115a40072a1",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3478.78,
+          4230.81
+        ],
+        "305": [
+          -3481.07,
+          4230.15
+        ],
+        "384": [
+          -3532.15,
+          4202.71
+        ],
+        "482": [
+          -3559.0,
+          4174.69
+        ]
+      }
+    },
+    {
+      "run": 10,
+      "engine": "151",
+      "condition": "use_1",
+      "attack": true,
+      "dead": true,
+      "life_state": 2,
+      "set_on_death": 1,
+      "snapshot_sha256": "be0753ec34341825080ef8fb141df18667642d7ae3ba2520b54eaad887775201",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3478.78,
+          4230.81
+        ],
+        "305": [
+          -3483.17,
+          4225.84
+        ],
+        "384": [
+          -3514.83,
+          4191.25
+        ],
+        "482": [
+          -3482.87,
+          4154.45
+        ]
+      }
+    },
+    {
+      "run": 11,
+      "engine": "151",
+      "condition": "use_2",
+      "attack": true,
+      "dead": true,
+      "life_state": 2,
+      "set_on_death": 1,
+      "snapshot_sha256": "24bc40350ac639fdd88f32e38363b2d732ca0cd7b57eab495aab1762c707a2b7",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3478.78,
+          4230.81
+        ],
+        "305": [
+          -3483.17,
+          4225.84
+        ],
+        "384": [
+          -3514.9,
+          4191.5
+        ],
+        "482": [
+          -3482.91,
+          4154.7
+        ]
+      }
+    },
+    {
+      "run": 12,
+      "engine": "151",
+      "condition": "omit_2",
+      "attack": false,
+      "dead": false,
+      "life_state": null,
+      "set_on_death": 0,
+      "snapshot_sha256": "96fde5b784824724dc2e2e34c92ae0810a8edc0938571bc0492c1a6ca228dcc4",
+      "player_xy_by_world_frame": {
+        "63": [
+          -3046.36,
+          4467.65
+        ],
+        "271": [
+          -3478.78,
+          4230.81
+        ],
+        "305": [
+          -3481.07,
+          4230.15
+        ],
+        "384": [
+          -3532.15,
+          4202.71
+        ],
+        "482": [
+          -3559.0,
+          4174.69
+        ]
+      }
+    }
+  ]
+}

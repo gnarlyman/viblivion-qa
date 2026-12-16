@@ -10,6 +10,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from vibqa.play import protocol, store, v3
+from vibqa.play.drivers import MODEL_DRIVERS, RECENT_TURNS, DecisionRequest, user_prompt
 from vibqa.play.judge import judge_for
 
 _GOAL = Path(__file__).parent / "goals" / "new_game.json"
@@ -60,7 +61,7 @@ def _start(folder: Path, manifest: dict, result: dict, goal_bytes: bytes) -> dic
         or options["goal"] != "new_game"
         or manifest["goal_text"] != goal["goal_text"]
         or manifest["goal_sha256"] != hashlib.sha256(goal_bytes).hexdigest()
-        or manifest["driver"] != "claude-cli"
+        or manifest["driver"] not in MODEL_DRIVERS
         or result["driver"] != manifest["driver"]
         or not isinstance(manifest["model"], str)
         or not manifest["model"].strip()
@@ -244,38 +245,81 @@ def _trace(folder: Path, result: dict, turns: list[dict]) -> tuple[list[dict], i
     return models, seq
 
 
-def _validated_reply(call: dict, obs: dict, seen: set, i: int) -> dict:
-    payload = _object(json.loads(call["raw"]))
-    call_id = payload["session_id"]
+def _model_output(call: dict, manifest: dict, seen: set[str], i: int) -> Any:
+    driver = manifest["driver"]
+    error = f"model response provenance mismatch on decision {i}"
+    if driver == "claude-cli":
+        payload = _object(json.loads(call["raw"]))
+        if (
+            call.get("driver", driver) != driver
+            or payload.get("type") != "result"
+            or payload.get("is_error") is not False
+        ):
+            raise ValueError(error)
+        call_id, usage, raw = payload["session_id"], payload["usage"], payload["structured_output"]
+    else:
+        if call.get("driver") != driver:
+            raise ValueError(error)
+        if driver == "codex-cli":
+            from vibqa.play.codex_driver import parse_codex_response
+
+            raw, call_id, model_id, usage = parse_codex_response(call["raw"])
+            if model_id != manifest["model"]:
+                raise ValueError(error)
+        else:
+            from vibqa.play.chat_driver import parse_chat_completion
+
+            completion = parse_chat_completion(call["raw"])
+            if completion.finish_reason != "stop":
+                raise ValueError(error)
+            raw = completion.content
+            call_id, model_id, usage = completion.completion_id, completion.model_id, completion.usage
+        if (
+            not isinstance(model_id, str)
+            or not model_id.strip()
+            or call.get("model_id") != model_id
+            or any(type(count) is not int for count in _object(call["usage"]).values())
+        ):
+            raise ValueError(error)
     if (
         not isinstance(call_id, str)
-        or not call_id
+        or not call_id.strip()
         or call_id in seen
-        or payload.get("type") != "result"
-        or payload.get("is_error") is not False
-        or _object(call["usage"]) != payload["usage"]
+        or _object(call["usage"]) != usage
         or type(call["usage"].get("output_tokens")) is not int
         or call["usage"]["output_tokens"] < 1
     ):
-        raise ValueError(f"model response provenance mismatch on decision {i}")
+        raise ValueError(error)
     seen.add(call_id)
-    raw = payload["structured_output"]
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError as exc:
+            if driver == "claude-cli":
+                raise
+            raise protocol.ActionError(f"malformed JSON: {exc.msg}") from exc
+    return raw
+
+
+def _validated_reply(call: dict, obs: dict, manifest: dict, seen: set[str], i: int) -> dict:
+    raw = _model_output(call, manifest, seen, i)
     menu = obs.get("menu") or {}
     nearby = list(obs.get("nearby") or [])
     nearby.extend(x for x in obs.get("survey") or [] if x.get("static") is False)
     return protocol.validate_reply(
-        json.loads(raw) if isinstance(raw, str) else raw,
+        raw,
         senses=3,
         clean=True,
         nearby_refs={str(x["ref"]) for x in nearby if x.get("ref")},
         menu_kind=menu.get("kind"),
+        resume_play=bool((obs.get("last") or {}).get("resume_play")),
         n_options=len(menu.get("options") or []),
         n_markers=0,
         n_results=len(obs.get("survey") or []),
     )
 
 
-def _model_calls(rows: list[dict]) -> list[dict]:
+def _model_calls(rows: list[dict], driver: str) -> list[dict]:
     """A failed process launch has no reply. Require an immediate retry of that same request."""
     fields = {"turn", "call", "transport_attempt", "at", "source", "error", "latency_s", "valid", "transport"}
     calls = []
@@ -286,7 +330,8 @@ def _model_calls(rows: list[dict]) -> list[dict]:
             attempt = 0
             continue
         if (
-            row.keys() != fields
+            driver == "openai-compatible"
+            or row.keys() != fields
             or row["transport"] is not True
             or row["source"] != "model"
             or row["valid"] is not False
@@ -303,12 +348,16 @@ def _model_calls(rows: list[dict]) -> list[dict]:
 
 
 def _decisions(folder: Path, manifest: dict, result: dict, models: list[dict]) -> None:
-    calls = _model_calls(_rows(folder / "driver_io.jsonl"))
+    calls = _model_calls(_rows(folder / "driver_io.jsonl"), manifest["driver"])
     events = _rows(folder / "events.jsonl")
     if len(events) != len(models) or result["model_calls"] != len(calls):
         raise ValueError("missing or repeated model calls")
     seen = set()
     cursor = 0
+    recent = []
+    note = ""
+    new_driver = manifest["driver"] != "claude-cli"
+    initial_model_id = calls[0].get("model_id")
     for i, (turn, event) in enumerate(zip(models, events, strict=True)):
         decision = _object(turn["decision"])
         if (
@@ -335,6 +384,19 @@ def _decisions(folder: Path, manifest: dict, result: dict, models: list[dict]) -
             or (not prompt[3].startswith("Observation: ") or json.loads(prompt[3][13:]) != obs)
         ):
             raise ValueError(f"model prompt mismatch on decision {i}")
+        if new_driver:
+            expected = user_prompt(
+                DecisionRequest(
+                    goal_text=manifest["goal_text"],
+                    rules_text="",
+                    recent=recent[-RECENT_TURNS:],
+                    note=note,
+                    observation=obs,
+                    turn=i,
+                )
+            )
+            if calls[cursor]["prompt"] != expected:
+                raise ValueError(f"model prompt mismatch on decision {i}")
         # A repair is another model call at the same gate. Reproduce the rejected action's
         # exact validation error, then require the same prompt plus only that feedback.
         reply = None
@@ -342,15 +404,18 @@ def _decisions(folder: Path, manifest: dict, result: dict, models: list[dict]) -
             call = calls[cursor]
             cursor += 1
             if (
-                call["turn"] != i
+                type(call["turn"]) is not int
+                or call["turn"] != i
+                or type(call["call"]) is not int
                 or call["call"] != j
                 or call["source"] != "model"
+                or (new_driver and call.get("model_id") != initial_model_id)
                 or meta != {key: call[key] for key in ("call", "error", "latency_s", "source")}
                 or call["prompt"].splitlines() != prompt
             ):
                 raise ValueError(f"model call mismatch on decision {i}")
             try:
-                reply = _validated_reply(call, obs, seen, i)
+                reply = _validated_reply(call, obs, manifest, seen, i)
             except protocol.ActionError as exc:
                 if j or call["valid"] is not False or call["error"] != str(exc):
                     raise ValueError(f"unverified model repair on decision {i}") from exc
@@ -362,6 +427,15 @@ def _decisions(folder: Path, manifest: dict, result: dict, models: list[dict]) -
                     raise ValueError(f"unexpected model repair on decision {i}")
         if reply != {"action": turn["action"], "why": decision["why"], "note": decision["note"]}:
             raise ValueError(f"recorded action differs from model reply on decision {i}")
+        recent.append(
+            {
+                "turn": i,
+                "action": turn["action"],
+                "stop_reason": (turn.get("result") or {}).get("stop_reason"),
+                "last": (turn.get("model_obs_after") or {}).get("last"),
+            }
+        )
+        note = decision["note"]
     if cursor != len(calls):
         raise ValueError("extra model calls after terminal decision")
 

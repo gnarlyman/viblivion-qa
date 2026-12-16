@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 SHIM_FPS = 60
+RESUME_PLAY = "Dismiss the notification and resume play before reporting completion"
 TRANSPORT_RETRIES = 3  # driver launch retries at the same frozen observation
 # Look is `counts * fMouseSensitivity` radians with no frame-time scaling (PlayerCharacter.cpp); the
 # sandbox INI pins fMouseSensitivity=0.0020, so 500 counts per radian.
@@ -124,6 +125,7 @@ def validate_reply(
     allow_raw: bool = False,
     clean: bool = False,
     menu_kind: str | None = None,
+    resume_play: bool = False,
     n_results: int = 0,
     n_markers: int | None = None,
     n_options: int | None = None,
@@ -143,7 +145,7 @@ def validate_reply(
     if senses >= 3:
         from vibqa.play.v3 import validate_reply_v3
 
-        return validate_reply_v3(
+        validated = validate_reply_v3(
             reply,
             nearby_refs=nearby_refs,
             n_markers=n_markers,
@@ -152,6 +154,9 @@ def validate_reply(
             menu_kind=menu_kind,
             n_results=n_results,
         )
+        if resume_play and validated["action"]["type"] == "done":
+            raise ActionError(RESUME_PLAY)
+        return validated
     if not isinstance(reply, dict):
         raise ActionError("reply must be a JSON object")
     extra = set(reply) - set(_REPLY_KEYS)

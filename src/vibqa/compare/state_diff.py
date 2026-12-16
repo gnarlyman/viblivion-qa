@@ -45,6 +45,11 @@ class FaceCheck:
 # most this many keys (menu-transition jitter, H-31) is skipped, not counted as a cell mismatch.
 CELL_EDGE_KEYS = 3
 
+# H-225: Retail increments its Present counter before writing ST. The shim writes
+# telemetry before incrementing. Input delivered at tick f can first affect ST f+1.
+# Keep all raw clocks unchanged for script scheduling and screenshot lookup.
+RETAIL_PRESENT_OFFSET = 1
+
 
 def _hex_dword_to_float(hex_str: str) -> float:
     raw = int(hex_str, 16) & 0xFFFFFFFF
@@ -172,6 +177,7 @@ def parse_retail_state_log(path: Path) -> list[StateSample]:
             {"active_world_frame": active_wf} if world_start is not None else {}
         )
         extra["has_pitch"] = has_pitch
+        extra["source"] = "retail_state_log"
 
         samples.append(
             StateSample(
@@ -607,6 +613,8 @@ def parse_shim_state_jsonl(path: Path) -> list[StateSample]:
 
         extra = dict(obj.get("extra", {})) if isinstance(obj.get("extra"), dict) else {}
         extra["source"] = "shim_state_jsonl"
+        if type(obj.get("script_frame")) is int:
+            extra["script_frame"] = obj["script_frame"]
         extra.setdefault("has_pitch", has_pitch)
         if world_start is not None:
             extra.setdefault("active_world_frame", active_wf)
@@ -1091,6 +1099,7 @@ def compare_state_tracks(
     )
     key_fn = (lambda s: s.world_frame) if use_world else (lambda s: s.frame)
 
+    retail_offset = 0
     cell_anchor_offsets: list[int] = []
     paired: list[tuple[int, int, StateSample, StateSample]] = []
     cand_track: list[tuple[float, StateSample]] = []
@@ -1162,6 +1171,18 @@ def compare_state_tracks(
         else:
             ref_map = {int(k): s for s in ref_samples if (k := key_fn(s)) is not None}
             cand_map = {int(k): s for s in cand_samples if (k := key_fn(s)) is not None}
+        # Only correct the known counter convention of fixed-rate, clocked
+        # Retail/shim pairs. Do this before anchoring cell transitions. The raw
+        # frame numbers stay on each sample for diagnosis (including frame 0).
+        if (
+            use_world
+            and ref_fps == cand_fps == 60
+            and ref_samples[0].extra.get("source") == "retail_state_log"
+            and cand_samples[0].extra.get("source") == "shim_state_jsonl"
+            and "script_frame" in cand_samples[0].extra
+        ):
+            retail_offset = RETAIL_PRESENT_OFFSET
+            ref_map = {k - retail_offset: s for k, s in ref_map.items() if k >= retail_offset}
         if align_unpaused and use_world:
             cand_map, cell_anchor_offsets = _anchor_cell_segments(ref_map, cand_map, max_frame_gap)
         ref_keys = sorted(ref_map)
@@ -1171,6 +1192,10 @@ def compare_state_tracks(
             for ck in cand_keys:
                 if ck in ref_map:
                     paired.append((ck, ck, ref_map[ck], cand_map[ck]))
+                    continue
+                # The last shim update may have no corresponding Retail Present.
+                # Do not duplicate an endpoint to fill that missing observation.
+                if retail_offset and not ref_keys[0] <= ck <= ref_keys[-1]:
                     continue
                 if max_frame_gap <= 0:
                     continue
@@ -1193,6 +1218,7 @@ def compare_state_tracks(
     cell_mismatches = 0
     mode_mismatches = 0
     max_pos_drift = 0.0
+    max_paired_pos_drift = 0.0
     start_pos_drift: float | None = None
     max_yaw_drift = 0.0
     max_pitch_drift = 0.0
@@ -1262,6 +1288,7 @@ def compare_state_tracks(
             if rw != cw:
                 weather_mismatches += 1
         raw_dist = _pos_dist(r, c)
+        max_paired_pos_drift = max(max_paired_pos_drift, raw_dist)
         raw_yaw_d = _angle_diff(r.rot[1], c.rot[1])
         pitch_ok = r.extra.get("has_pitch", True) and c.extra.get("has_pitch", True)
         raw_pitch_d = _angle_diff(r.rot[0], c.rot[0]) if pitch_ok else 0.0
@@ -1332,6 +1359,7 @@ def compare_state_tracks(
                 "cand_mode": c.mode,
                 "ref_pos": [round(v, 3) for v in r.pos],
                 "cand_pos": [round(v, 3) for v in c.pos],
+                "paired_pos_drift": round(raw_dist, 4),
                 "pos_drift": round(dist, 4),
                 "ref_yaw_deg": round(math.degrees(r.rot[1]) % 360.0, 2),
                 "cand_yaw_deg": round(math.degrees(c.rot[1]) % 360.0, 2),
@@ -1410,6 +1438,8 @@ def compare_state_tracks(
         "end_pos_drift": round(end_pos_drift, 4) if end_pos_drift is not None else None,
         "rms_pos_drift": round(rms_pos_drift, 4) if rms_pos_drift is not None else None,
         "max_pos_drift": round(max_pos_drift, 4),
+        "max_paired_pos_drift": round(max_paired_pos_drift, 4),
+        "retail_present_offset": retail_offset,
         "max_yaw_drift": round(max_yaw_drift, 5),
         "max_pitch_drift": round(max_pitch_drift, 5),
         "max_frame_gap_used": max_gap_used,

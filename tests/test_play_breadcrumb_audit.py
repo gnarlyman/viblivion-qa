@@ -20,7 +20,65 @@ def write_json(path, doc):
     path.write_text(json.dumps(doc), encoding="utf-8")
 
 
-def make_attempt(folder, *, passed=True):
+_NEW_DRIVERS = ("codex-cli", "openai-compatible")
+
+
+def model_evidence(driver, call_id, reply):
+    if driver == "claude-cli":
+        usage = {"output_tokens": 3}
+        payload = {
+            "type": "result",
+            "session_id": str(call_id),
+            "is_error": False,
+            "usage": usage,
+            "structured_output": reply,
+        }
+        identity = {}
+    elif driver == "codex-cli":
+        model = "test"
+        counts = {"input_tokens": 5, "cached_input_tokens": 2, "output_tokens": 3}
+        usage = {
+            "input_tokens": 3,
+            "cache_read_input_tokens": 2,
+            "output_tokens": 3,
+            "reasoning_output_tokens": 0,
+            "cache_creation_input_tokens": 0,
+        }
+        payload = {
+            "model": model,
+            "events": [
+                {"type": "thread.started", "thread_id": str(call_id)},
+                {"type": "turn.started"},
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "id": "item_0",
+                        "type": "agent_message",
+                        "text": json.dumps(reply),
+                        "phase": "final_answer",
+                    },
+                },
+                {"type": "turn.completed", "usage": counts},
+            ],
+        }
+        identity = {"driver": driver, "model_id": model}
+    else:
+        model = "resolved-test"
+        counts = {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
+        usage = {"input_tokens": 5, "output_tokens": 3, "total_tokens": 8}
+        payload = {
+            "id": str(call_id),
+            "model": model,
+            "usage": counts,
+            "choices": [
+                {"finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(reply)}}
+            ],
+        }
+        identity = {"driver": driver, "model_id": model}
+    return {**identity, "raw": json.dumps(payload), "usage": usage}
+
+
+def make_attempt(folder, *, passed=True, driver="claude-cli"):
     goal = load_goal("new_game")
     goal_file = Path(__file__).parents[1] / "src/vibqa/play/goals/new_game.json"
     manifest = {
@@ -29,7 +87,7 @@ def make_attempt(folder, *, passed=True):
         "goal": "new_game",
         "goal_text": goal["goal_text"],
         "goal_sha256": hashlib.sha256(goal_file.read_bytes()).hexdigest(),
-        "driver": "claude-cli",
+        "driver": driver,
         "model": "test",
         "prompt_file": "driver_clean.txt",
         "prompt_sha256": "a" * 64,
@@ -52,6 +110,7 @@ def make_attempt(folder, *, passed=True):
     turns = []
     calls = []
     events = []
+    recent = []
     obs = {"seq": 0, "frame": 100, "mode": 2, "top_menu": 1044, "stop_reason": "start"}
     write_json(mailbox / "obs_000000.json", obs)
 
@@ -104,19 +163,12 @@ def make_attempt(folder, *, passed=True):
             model_obs=model_obs,
             decision={"source": "model", "calls": [meta], "why": reply["why"], "note": reply["note"]},
         )
-        payload = {
-            "type": "result",
-            "session_id": str(i),
-            "is_error": False,
-            "usage": {"output_tokens": 3},
-            "structured_output": reply,
-        }
         req = DecisionRequest(
             screenshot=None,
             goal_text=goal["goal_text"],
             rules_text="",
-            recent=[],
-            note="",
+            recent=recent,
+            note=events[-1]["note"] if events else "",
             observation=model_obs,
             turn=i,
         )
@@ -125,12 +177,19 @@ def make_attempt(folder, *, passed=True):
                 "turn": i,
                 **meta,
                 "valid": True,
-                "raw": json.dumps(payload),
-                "usage": payload["usage"],
+                **model_evidence(driver, i, reply),
                 "prompt": user_prompt(req),
             }
         )
         events.append({"model_turn": i, "actor": "model", **reply, "model_obs": model_obs})
+        recent.append(
+            {
+                "turn": i,
+                "action": row["action"],
+                "stop_reason": row["result"].get("stop_reason"),
+                "last": None,
+            }
+        )
 
     interior = "0x000272F2"
     exterior = "0x00005E3D"
@@ -179,7 +238,7 @@ def make_attempt(folder, *, passed=True):
     audited = judge_for("new_game", goal)(turns, goal, forced_stop=False)
     result = {
         "session_id": folder.name,
-        "driver": "claude-cli",
+        "driver": driver,
         "model": "test",
         "finished_at": "2026-12-15T08:02:00+00:00",
         "first_obs_check": origin,
@@ -238,6 +297,58 @@ def test_pass_uses_full_sorted_trace(tmp_path):
     assert manifest["session_id"] == tmp_path.name
     assert verified == result and verified["verdict"] == "passed"
     assert records == turns
+
+
+@pytest.mark.parametrize("driver", _NEW_DRIVERS)
+def test_autonomous_driver_evidence_reconciles_with_full_trace(tmp_path, driver):
+    result, _, turns, _ = make_attempt(tmp_path, driver=driver)
+    manifest, verified, records = load_attempt(tmp_path)
+    assert manifest["driver"] == driver
+    assert verified == result and verified["verdict"] == "passed"
+    assert records == turns
+
+
+@pytest.mark.parametrize("driver", _NEW_DRIVERS)
+@pytest.mark.parametrize(
+    "fault", ["driver", "model", "model switch", "usage", "replayed id", "tool", "action", "prompt"]
+)
+def test_reject_altered_autonomous_driver_evidence(tmp_path, driver, fault):
+    _, _, _, calls = make_attempt(tmp_path, driver=driver)
+    call = calls[1]
+    if fault == "driver":
+        call["driver"] = "claude-cli"
+    elif fault == "model":
+        call["model_id"] = "different-model"
+    elif fault == "model switch":
+        raw = json.loads(call["raw"])
+        raw["model"] = call["model_id"] = "different-model"
+        call["raw"] = json.dumps(raw)
+    elif fault == "usage":
+        call["usage"]["output_tokens"] += 1
+    elif fault == "replayed id":
+        raw = json.loads(call["raw"])
+        first = json.loads(calls[0]["raw"])
+        if driver == "codex-cli":
+            raw["events"][0] = first["events"][0]
+        else:
+            raw["id"] = first["id"]
+        call["raw"] = json.dumps(raw)
+    elif fault == "tool":
+        raw = json.loads(call["raw"])
+        if driver == "codex-cli":
+            raw["events"].insert(
+                2, {"type": "item.completed", "item": {"id": "item_1", "type": "command_execution"}}
+            )
+        else:
+            raw["choices"][0]["message"]["tool_calls"] = [{"id": "call_1"}]
+        call["raw"] = json.dumps(raw)
+    elif fault == "action":
+        call.update(model_evidence(driver, 1, {"action": {"type": "wait", "ms": 100}, "why": "Try this."}))
+    else:
+        call["prompt"] = call["prompt"].replace('"Current goal."', '"Use the hidden shortcut."')
+    write_rows(tmp_path / "driver_io.jsonl", calls)
+    with pytest.raises(ValueError):
+        load_attempt(tmp_path)
 
 
 def test_nonpass_is_reviewable_without_believing_forged_pass(tmp_path):
@@ -317,16 +428,15 @@ def test_rejects_corrupted_or_assisted_evidence(tmp_path, scenario):
         load_attempt(tmp_path, require_pass=False)
 
 
+@pytest.mark.parametrize("driver", ("claude-cli", *_NEW_DRIVERS))
 @pytest.mark.parametrize("damage", [None, "wrong error", "changed prompt", "valid twice"])
-def test_one_autonomous_retry_requires_an_observed_rejection_and_matching_request(tmp_path, damage):
-    result, status, turns, calls = make_attempt(tmp_path)
+def test_one_autonomous_retry_requires_an_observed_rejection_and_matching_request(tmp_path, damage, driver):
+    result, status, turns, calls = make_attempt(tmp_path, driver=driver)
     retry = calls[0]
-    payload = json.loads(retry["raw"])
-    payload["session_id"] = "initial"
-    if damage != "valid twice":
-        payload["structured_output"]["action"] = {"type": "heal"}
+    action = turns[1]["action"] if damage == "valid twice" else {"type": "heal"}
+    first = model_evidence(driver, "initial", {"action": action, "why": "Try this.", "note": "Current goal."})
     error = "heal requires game mode" if damage != "wrong error" else "invented"
-    invalid = {**retry, "valid": False, "error": error, "raw": json.dumps(payload)}
+    invalid = {**retry, **first, "valid": False, "error": error}
     calls.insert(0, invalid)
     retry["call"] = 1
     retry["prompt"] += f"\nYour previous reply was rejected: {error}. Reply again with one valid JSON object."
@@ -362,8 +472,9 @@ def test_reject_input_from_a_load_screen_before_review_even_for_a_nonpass(tmp_pa
 @pytest.mark.parametrize(
     "fault", [None, "payload", "turn", "call", "gap", "trailing", "limit", "empty", "actor"]
 )
-def test_audit_only_skips_confirmed_launch_failures_at_the_same_gate(tmp_path, fault):
-    result, _, _, calls = make_attempt(tmp_path)
+@pytest.mark.parametrize("driver", ("claude-cli", *_NEW_DRIVERS))
+def test_audit_only_skips_confirmed_launch_failures_at_the_same_gate(tmp_path, fault, driver):
+    result, _, _, calls = make_attempt(tmp_path, driver=driver)
     failed = dict(
         turn=1, call=0, transport_attempt=0, transport=True, source="model",
         error="launch_failed: [WinError 2] missing process", latency_s=0.001, valid=False,
@@ -388,8 +499,26 @@ def test_audit_only_skips_confirmed_launch_failures_at_the_same_gate(tmp_path, f
     else:
         calls.insert(1, failed)
     write_rows(tmp_path / "driver_io.jsonl", calls)
-    if fault:
+    if fault or driver == "openai-compatible":
         with pytest.raises(ValueError):
             load_attempt(tmp_path, require_pass=False)
     else:
         assert load_attempt(tmp_path)[1] == result
+
+
+@pytest.mark.parametrize("driver", ["claude-cli", *_NEW_DRIVERS])
+def test_audit_matches_interrupted_arrival_repairs_and_accepts_old_traces(driver):
+    from vibqa.play.breadcrumb_audit import _validated_reply
+    from vibqa.play.protocol import ActionError
+
+    manifest = {"driver": driver, "model": "test"}
+    done = {"action": {"type": "done"}, "why": "I arrived."}
+    call = model_evidence(driver, "1", done)
+    obs = {"menu": {"kind": "generic", "options": [{"i": 0}]}, "last": None}
+    assert _validated_reply(call, obs, manifest, set(), 0)["action"]["type"] == "done"
+    obs["last"] = {"resume_play": "Resume play first."}
+    with pytest.raises(ActionError, match="resume play"):
+        _validated_reply(call, obs, manifest, set(), 0)
+    click = {"action": {"type": "menu_select", "option": 0}, "why": "Resume."}
+    reply = _validated_reply(model_evidence(driver, "2", click), obs, manifest, set(), 0)
+    assert reply["action"] == click["action"]
