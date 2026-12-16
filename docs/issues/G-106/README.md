@@ -31,7 +31,7 @@ Reported 2026-12-12; check relation to [PR #34](https://github.com/new-coke/vibl
   - Every hold and sweep is a single unbroken hit or miss.
 - **60 vs 240 FPS:**
   - At 240 FPS the right stalk is selectable over a smaller aim range (about 0.5° against 2.2°).
-  - An instrumented build (224, not pushed) shows the hit depends on the triangle at the edge of the cap and flips once at camera height ≈ 7113.65. At 240 FPS the first-person camera starts about 0.2 u higher after the pitch change.
+  - An instrumented build (224, not pushed) shows the hit depends on the triangle at the edge of the cap and flips once at camera height ≈ 7113.65. At 240 FPS the first-person camera seemed to start about 0.2 u higher after the pitch change. **Correction:** that was a script artifact. The exploration used frame waits, so at 240 FPS the pitch changed 0.21 s after `SetPos` against 0.83 s at 60, while the player was still settling. With game-time waits, 60 and 240 FPS match within 0.01 u (V#10995/V#10998 vs V#10996/V#10999), and `player.GetPos Z` is identical on `main` 164 (V#11001 vs V#11002).
   - This gives one clean switch, not flicker. The 0.2 u camera offset is not traced.
 - **Most likely explanation (code reading, original-game behaviour):** `HUDInfoMenu::SetInfoForRef` fades the name fully out on any one-frame miss before it fades back in, and the fade is timed in seconds. A ray grazing a thin branch while walking or turning blinks the prompt, in Retail too.
 - **Not tested:** walking head-bob. Without the user's FPS cap, location, plant and motion, the issue stays open as unreproduced.
