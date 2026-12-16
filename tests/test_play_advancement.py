@@ -412,14 +412,38 @@ def test_queued_offer_caps_each_attribute_by_its_saved_base(one_queued_level):
     assert (row["Intelligence"], row["Speed"], row["Endurance"], row["Luck"]) == (3, 1, 0, 1)
 
 
+def test_gain_after_tenth_major_belongs_to_following_level(one_queued_level):
+    saved = one_queued_level
+    carry, queued = saved["attribute_skill_counts"]
+    queued["Willpower"] = 7
+    carry["Willpower"] = 1
+    result = advancement.attributes(saved)
+    assert result["queued_gain_if_chosen_estimate"]["Willpower"] == 3
+    assert result["toward_following_level"] == {"Willpower": 1}
+    assert "following level" in result["note"]
+    focus = ("Willpower", "Speed", "Endurance")
+    plan = advancement.training_progress(saved, focus=focus)
+    assert plan["toward_following_level"] == {"Willpower": 1}
+    assert plan["queued_focus_below_plus_4"] == {"Willpower": 3}
+    assert not plan.keys() & {"major_gains_left", "ranks_to_plus_4"}
+    carry["Willpower"] = 0
+    assert "toward_following_level" not in advancement.attributes(saved)
+    assert advancement.training_progress(saved, focus=focus)["queued_focus_below_plus_4"] == {
+        "Willpower": 3,
+    }
+
+
 @pytest.mark.parametrize(
-    "fault", ["carry", "extra_row", "negative", "missing", "surplus", "not_ready", "base"],
+    "fault", ["invalid_carry", "missing_carry", "extra_row", "negative", "missing", "surplus",
+              "not_ready", "base"],
 )
 def test_ambiguous_queued_saves_do_not_make_a_projection(one_queued_level, fault):
     saved = one_queued_level
     rows = saved["attribute_skill_counts"]
-    if fault == "carry":
-        rows[0]["Intelligence"] = 1
+    if fault == "invalid_carry":
+        rows[0]["Intelligence"] = 128
+    elif fault == "missing_carry":
+        del rows[0]["Luck"]
     elif fault == "extra_row":
         rows.append(rows[-1].copy())
     elif fault == "negative":
@@ -483,6 +507,34 @@ def test_tenth_major_can_supply_the_last_gain_in_the_selected_focus(training_bud
     assert not closing()
     stats.update(skill_advance_count=10, ready_to_level_up=True)
     assert not closing()
+
+
+def test_next_major_warning_distinguishes_travel_from_a_useful_rank(training_budget, monkeypatch):
+    stats, training = training_budget
+    stats["skill_advance_count"] = 9
+    stats["attribute_skill_counts"][0].update(Endurance=8, Agility=10, Willpower=7)
+    estimates = {"Athletics": 96, "Restoration": 92, "Blade": 81}
+    monkeypatch.setattr(training, "rank_progress", lambda _, name: estimates.get(name))
+
+    def risk():
+        plan = advancement.training_progress(stats, focus=("Endurance", "Agility", "Willpower"),
+                                             training=training)
+        return plan.get("last_major_risk")
+
+    warning = risk()
+    assert warning["competing_skills_pct_estimate"] == {"Athletics": 96, "Blade": 81}
+    assert warning["would_leave_below_plus_4"] == {"Willpower": 3}
+    assert "running" in warning["activity"]
+    estimates["Athletics"] = 79
+    assert "activity" not in risk()
+    estimates.pop("Blade")
+    assert not risk()
+    estimates["Blade"] = 90
+    stats["attribute_skill_counts"][0]["Willpower"] = 8
+    assert not risk()
+    stats["attribute_skill_counts"][0]["Willpower"] = 7
+    stats["skill_advance_count"] = 8
+    assert not risk()
 
 
 def test_focus_respects_shared_major_budget_and_offers_possible_combinations(training_budget):

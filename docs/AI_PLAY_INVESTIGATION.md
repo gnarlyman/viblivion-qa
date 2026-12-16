@@ -93,6 +93,8 @@ The [tutorial investigation report](reports/tutorial_interactions/README.md) rec
 
 ### Reading a skill book
 
+Check [theft and bounty](issues/H-416/README.md) alongside the skill gain and inventory. Items Stolen, Current Bounty and Largest Bounty must stay unchanged on reads and omissions. Each starting value must match across repeats and engines. Recheck the archived saves or capture a fresh golden if the report predates these measurements.
+
 `play investigate --build-id 135 --compare-build-id 151 --kind skill_book --discover-only L5_terra_21 L5_terra_27` identifies [The Armorer's Challenge](issues/H-295/README.md). The registered scenario remains in the candidate list and is skipped for selection. Discovery needs a stable book activation between two verified saves. An [owned book](issues/H-414/README.md) is eligible when the live and displayed warnings agree. A red pick allows reading in place. Reject missing or inconsistent ownership evidence. Only a single base skill may rise by one. The level must stay the same. The menu must be closed with Exit, keeping the book in place.
 
 A sample taken during the transition can miss the visible page. If so the case must borrow an actual Exit click from another audited trace of the same copy on the same executable and at the same resolution. Its source is recorded separately. A witness contributes no repetition to the activation. The paired replay still has to open the menu, close it, write a fresh save and verify the resulting rank and inventory. The omission control skips the entire interaction and requires unchanged ranks. Failure to measure the result prevents promotion.

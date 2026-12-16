@@ -18,7 +18,7 @@
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **72** | Strictly in `viblivion-qa` (adds `H-259` frame waits, `H-267` host capacity, `H-268` `@repro` line pacing, `H-271` motion-lab starting weather, `H-280` shim stall on #113 repros) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **104** | `G-128` and `G-130` closed as non-issues 2026-12-16; merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`, `#112` → `G-53`), `G-96` (closed as imperceptible), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
-| **~~Resolved Harness / QA / Oracle Items~~** | **342** | Includes `H-197..H-219` New Game harness fixes, `H-220` AI preview ordering, `H-221` injury advice, `H-223..H-226` AI play and comparator fixes, `H-227..H-258, H-260..H-266, H-269..H-270, H-272..H-279 and H-281..H-414` campaign and investigation fixes, and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
+| **~~Resolved Harness / QA / Oracle Items~~** | **344** | Includes `H-197..H-219` New Game harness fixes, `H-220` AI preview ordering, `H-221` injury advice, `H-223..H-226` AI play and comparator fixes, `H-227..H-258, H-260..H-266, H-269..H-270, H-272..H-279 and H-281..H-416` campaign and investigation fixes, and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 
 ---
 
@@ -297,7 +297,7 @@
 
 ---
 
-## Resolved Harness / QA / Oracle Items (342)
+## Resolved Harness / QA / Oracle Items (344)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -306,6 +306,8 @@
 | ~~**[H-194](issues/H-194/README.md)**~~ | Harness / QA Runner (AI play skills) | **FIXED (QA Runner, merged in PR #13 `3dcde72`; X3_v3full1/2 and S5_full_r1 passed in one return walk. X3 matched on 105 decisions, diverged at physical sequence 810)** | AI Play Walks Timed Out and Got Stuck on the Way to Doors: Aimed Inside the Wall, Planned Once, Missed Fence Slides, Walked Instead of Ran | [reward](issues/H-194/x3_bot8_reward.png) |
 | ~~**[H-192](issues/H-192/README.md)**~~ | Harness / QA Runner (AI play) | **FIXED (QA Runner, merged in PR #13 `3dcde72`): append-only session store, exclusive-reader control. Local follow-up retries locked external replies, two tests passed** | Watching an AI Session Could End It: Renames Over `status.json` / `turns.jsonl` Hit `PermissionError` While a Reader Held the File (X3_bot3, X3_bot4) | - |
 | ~~**[H-193](issues/H-193/README.md)**~~ | Harness / QA Runner (AI play skills) | **FIXED (QA Runner, merged in PR #13 `3dcde72`; live check X3_bot4)** | `go_to` Got Stuck at Shut Gates (Weye Garden Gate, X3_bot3): Skills Now Open Swing Doors, Never Load Doors | [stuck frame](issues/H-193/stuck-t3349.png) |
+| ~~**[H-416](issues/H-416/README.md)**~~ | QA Comparator / Retail Oracle | **Fixed locally.** Rechecked 24 archived saves from H-295 and H-367 on Retail and builds 135 and 151. All preserved the crime counters. All 72 altered counter checks failed as expected. | [Evidence](issues/H-416/README.md) |
+| ~~**[H-415](issues/H-415/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** `L5_terra_125` and `127` spent the last major on Athletics. `L5_roll415_bed` confirmed an extra Willpower gain survived sleep on build 135. | [Evidence](issues/H-415/README.md) |
 | ~~**[H-414](issues/H-414/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** Build 135 `L5_read414_01` and `L5_read414_saves` raised Mysticism from 5 to 6 with no inventory, theft or bounty change. | [Evidence](issues/H-414/README.md) |
 | ~~**[H-413](issues/H-413/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** Build 135 `L5_shelf413_control`, `eye` and `route` from the same save. The last reached the verified book pick. | [Evidence](issues/H-413/README.md) |
 | ~~**[H-412](issues/H-412/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** `L5_terra_125` lacked a forecast for its last major. Checked the prior rollover and replayed both branches, build 135. | [Evidence](issues/H-412/README.md) |

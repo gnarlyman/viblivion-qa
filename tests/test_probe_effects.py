@@ -135,9 +135,12 @@ def test_each_engine_requires_the_expected_effect_and_every_input(tmp_path, monk
     monkeypatch.setattr(probe_effects.advancement, "snapshot", skill_snapshot)
     monkeypatch.setattr(
         probe_effects.records, "snapshot",
-        lambda p: dict.fromkeys(
-            ("Skill Increases", "Books Read", "Skill Books Read"), int(p == snapshot and observed),
-        ),
+        lambda p: {
+            **dict.fromkeys(
+                ("Skill Increases", "Books Read", "Skill Books Read"), int(p == snapshot and observed),
+            ),
+            "Items Stolen": 0, "Current Bounty": 0, "Largest Bounty": 0,
+        },
     )
     monkeypatch.setattr(
         probe_effects.quest_log, "snapshot",

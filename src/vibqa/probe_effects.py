@@ -584,6 +584,7 @@ def combat_measured(check: dict) -> bool:
 
 
 _READING_COUNTERS = ("Books Read", "Skill Books Read", "Skill Increases")
+_BOOK_STATS = (*_READING_COUNTERS, "Items Stolen", "Current Bounty", "Largest Bounty")
 
 
 def _book_credit(path: Path, saved: dict) -> dict:
@@ -597,7 +598,7 @@ def _book_credit(path: Path, saved: dict) -> dict:
     stats = records.snapshot(path)
     return {
         **{k: sum(row[k] for row in windows) for k in ATTRIBUTE_NAMES},
-        **{k: stats.get(k) for k in _READING_COUNTERS},
+        **{k: stats.get(k) for k in _BOOK_STATS},
     }
 
 
@@ -610,7 +611,7 @@ def _credited_reading(spec: dict, check: dict) -> bool:
     )
     if not governed:
         return False
-    for key in (*ATTRIBUTE_NAMES, *_READING_COUNTERS):
+    for key in (*ATTRIBUTE_NAMES, *_BOOK_STATS):
         previous, current = before.get(key), after.get(key)
         expected = int(not spec["control"] and (key == governed or key in _READING_COUNTERS))
         if (
@@ -625,7 +626,7 @@ def book_start(check: dict) -> tuple:
     """Values that must agree across repeats and engines after book_measured."""
     return (
         check["level_before"], check["skill_before"], check["book_count_before"],
-        *(check["credit_before"][k] for k in (*ATTRIBUTE_NAMES, *_READING_COUNTERS)),
+        *(check["credit_before"][k] for k in (*ATTRIBUTE_NAMES, *_BOOK_STATS)),
     )
 
 
@@ -698,7 +699,7 @@ def _check_book_ranks(spec: dict, seed: Path, after: Path, result: dict) -> str 
     result["credit_before"] = _book_credit(seed, before_save)
     result["credit_after"] = _book_credit(after, after_save)
     if not _credited_reading(spec, result):
-        return "missing or unexpected reading statistics or attribute credit"
+        return "missing or unexpected reading statistics, theft, bounty or attribute credit"
     return None
 
 

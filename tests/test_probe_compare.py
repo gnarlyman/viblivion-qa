@@ -219,6 +219,7 @@ def _reading(spec=None, *, control=False):
 
     initial = {
         **dict.fromkeys(ATTRIBUTE_NAMES, 0), "Skill Increases": 6, "Books Read": 5, "Skill Books Read": 2,
+        "Items Stolen": 1, "Current Bounty": 0, "Largest Bounty": 15,
     }
     earned = {**initial, "Endurance": 1, "Skill Increases": 7, "Books Read": 6, "Skill Books Read": 3}
     return {
@@ -270,7 +271,18 @@ def test_book_comparison_rejects_two_passing_attestations_for_another_kind(compa
     assert all("wrong interaction kind" in reason for reason in card["hard_gate_reasons"])
 
 
-@pytest.mark.parametrize("change", ["rank", "books", "attribute"])
+@pytest.mark.parametrize("control", [False, True])
+def test_inventory_neutral_reading_cannot_hide_a_theft(comparison, control):
+    cfg, db, baseline_id, candidate_id = comparison
+    _finish(db, baseline_id, _reading(control=control))
+    other = _reading(control=control)
+    other["credit_after"]["Items Stolen"] += 1
+    _finish(db, candidate_id, other)
+    card = compare_runs(cfg, db, baseline_id, candidate_id)["scorecard"]
+    assert card["hard_gate_failed"] and not card["probe"]["passed"]
+
+
+@pytest.mark.parametrize("change", ["rank", "Books Read", "Endurance", "Current Bounty"])
 def test_book_comparison_requires_agreement_about_the_shared_seed(comparison, change):
     cfg, db, baseline_id, candidate_id = comparison
     _finish(db, baseline_id, _reading())
@@ -279,7 +291,7 @@ def test_book_comparison_requires_agreement_about_the_shared_seed(comparison, ch
         other.update(skill_before=11, skill_after=12)
     else:
         for key in ("credit_before", "credit_after"):
-            other[key]["Books Read" if change == "books" else "Endurance"] += 1
+            other[key][change] += 1
     _finish(db, candidate_id, other)
     card = compare_runs(cfg, db, baseline_id, candidate_id)["scorecard"]
     assert card["hard_gate_failed"] and not card["probe"]["passed"]

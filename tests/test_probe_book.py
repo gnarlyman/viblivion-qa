@@ -8,6 +8,19 @@ import pytest
 from tests.test_probe_effects import _spec
 from vibqa import probe_effects, probes
 from vibqa.compare.ess_diff import ATTRIBUTE_NAMES, SKILL_NAMES
+from vibqa.runners.retail_oracle import capture_inputs_fingerprint, retail_inputs_current
+
+
+def test_old_goldens_without_theft_checks_expire_only_for_book_probes(tmp_path):
+    cfg = SimpleNamespace(scenarios_dir=tmp_path, standins_dir=tmp_path)
+    for kind, old_check in (("skill_book", 4), ("combat", 5), ("inventory", 4)):
+        name = f"s_probe_{kind}_test"
+        current = capture_inputs_fingerprint(cfg, name, probe=_spec(kind))
+        older = {**current, "probe_input_check": old_check}
+        run = dict(scenario_name=name, summary={"capture_inputs": older})
+        assert retail_inputs_current(cfg, run, current) == (kind != "skill_book")
+        run["summary"]["capture_inputs"] = current
+        assert retail_inputs_current(cfg, run, current)
 
 
 @pytest.mark.parametrize("control", [False, True])
@@ -54,6 +67,7 @@ def reading(tmp_path, monkeypatch):
     for i, saved in enumerate(state.values()):
         saved["attribute_skill_counts"] = [dict(dict.fromkeys(ATTRIBUTE_NAMES, 0), Endurance=4 + i)]
         saved["stats"] = {"Skill Increases": 6 + i, "Books Read": 5 + i, "Skill Books Read": 2 + i}
+        saved["stats"].update({"Items Stolen": 2, "Current Bounty": 5, "Largest Bounty": 20})
     monkeypatch.setattr(probe_effects.records, "snapshot", lambda path: state[path]["stats"])
     books = {seed: 0, after: 0}
     monkeypatch.setattr(probe_effects.advancement, "snapshot", state.__getitem__)
@@ -79,15 +93,17 @@ def test_book_fields_show_the_saved_rank_and_inventory_on_both_sides(reading):
         "skill": "Armorer", "book_base": "0000004F", "level_before": 1, "level_after": 1,
         "other_rank_changes": {},
         "credit_before": {**dict.fromkeys(ATTRIBUTE_NAMES, 0), "Endurance": 4,
+                          "Items Stolen": 2, "Current Bounty": 5, "Largest Bounty": 20,
                           "Skill Increases": 6, "Books Read": 5, "Skill Books Read": 2},
         "credit_after": {**dict.fromkeys(ATTRIBUTE_NAMES, 0), "Endurance": 5,
+                         "Items Stolen": 2, "Current Bounty": 5, "Largest Bounty": 20,
                          "Skill Increases": 7, "Books Read": 6, "Skill Books Read": 3},
     }
     assert not check(control=True)["passed"]
     state[after]["skills"]["Armorer"] = 10
     assert not check(control=True)["passed"]
     state[after]["attribute_skill_counts"][0]["Endurance"] = 4
-    state[after]["stats"] = {"Skill Increases": 6, "Books Read": 5, "Skill Books Read": 2}
+    state[after]["stats"].update({"Skill Increases": 6, "Books Read": 5, "Skill Books Read": 2})
     assert check(control=True)["passed"]
     assert "selected skill" in check()["reason"]
     assert "incomplete" in check(control=True, gap=830)["reason"]
@@ -115,7 +131,10 @@ def test_book_requires_exactly_one_rank_with_no_inventory_or_other_rank_change(r
     assert result["skill_before"] == 10 and result["book_count_after"] == books[after]
 
 
-@pytest.mark.parametrize("key", ["Skill Increases", "Books Read", "Skill Books Read", "Endurance", "Speed"])
+@pytest.mark.parametrize("key", [
+    "Skill Increases", "Books Read", "Skill Books Read", "Endurance", "Speed",
+    "Items Stolen", "Current Bounty", "Largest Bounty",
+])
 def test_book_rejects_wrong_credit_even_with_the_right_rank(reading, key):
     check, after, state, _ = reading
     saved = state[after]

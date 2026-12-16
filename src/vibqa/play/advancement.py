@@ -567,7 +567,13 @@ def training_progress(
         out["gain_if_chosen"] = projected
     if estimate := attribute_view.get("queued_gain_if_chosen_estimate"):
         out["queued_gain_if_chosen_estimate"] = estimate
+        if carry := attribute_view.get("toward_following_level"):
+            out["toward_following_level"] = carry
+        if short := {k: estimate[k] for k in focus if k in estimate and estimate[k] < 4}:
+            out["queued_focus_below_plus_4"] = short
+            out["bonus_timing"] = attribute_view["note"]
     major_left = _major_gains_left(saved)
+    near = {}
     if major_left is not None:
         out["major_gains_left"] = major_left
         if training:
@@ -600,6 +606,22 @@ def training_progress(
             if next_ranks:
                 out["ranks_to_next_bonus"] = next_ranks
             out.update(_focus_progress(focus, current, saved.get("skills") or {}, major_left))
+            if closing := out.get("tenth_major_can_complete_focus"):
+                # A minor skill could still fill the gap. Those plans have no
+                # reserved major, but an unrelated major now closes the window.
+                competing = {
+                    skill: pct for skill, pct in near.items()
+                    if pct >= 80 and skill not in closing["if_next_major_is"]
+                }
+                if competing:
+                    out["last_major_risk"] = {
+                        "competing_skills_pct_estimate": competing,
+                        "would_leave_below_plus_4": {
+                            k: projected[k] for k in focus if k in projected and projected[k] < 4
+                        },
+                    }
+                    if "Athletics" in competing:
+                        out["last_major_risk"]["activity"] = "Travel by running or swimming raises Athletics."
             if training and (reserved := out.get("major_ranks_reserved")):
                 margin = major_left - sum(reserved.values())
                 competing = {
@@ -631,14 +653,14 @@ def _queued_offer_estimate(saved: dict, rows: dict) -> dict[str, int]:
         or len(saved.get("attribute_skill_counts") or []) != 2
     ):
         return {}
-    # At exactly ten advances in the verified rollover, the first row starts empty
-    # and the second supplies the offers. Other queue shapes lack a measured control.
+    # At exactly ten advances the second row supplies the offers. H-415
+    # also verified that later minor gains in the first row survive sleep.
     offer = {}
     for name in ATTRIBUTE_NAMES:
         row = rows.get(name, {})
         pending = row.get("saved_rows", [])
         if (
-            "base" not in row or len(pending) != 2 or pending[0].get("gains") != 0
+            "base" not in row or len(pending) != 2 or not 0 <= pending[0].get("gains", -1) <= 127
             or not 0 <= pending[1].get("gains", -1) <= 127
         ):
             return {}
@@ -694,7 +716,12 @@ def attributes(saved: dict, training: Training | None = None) -> dict:
             result["specialization"] = profile["specialization"]
     if estimate := _queued_offer_estimate(saved, rows):
         result["queued_gain_if_chosen_estimate"] = estimate
-        result["note"] = "Estimated offers for the queued level. Confirm them in the level-up menu."
+        if carry := {k: v for k, v in counts[0].items() if k in ATTRIBUTE_NAMES and v}:
+            result["toward_following_level"] = carry
+        result["note"] = (
+            "The tenth major fixed the pending bonuses. Further gains count toward the following level. "
+            "Confirm the estimates in the level-up menu."
+        )
     elif len(counts) > 1:
         result["note"] = "Rows follow save order. Which row accepts new gains is unverified."
     return result
