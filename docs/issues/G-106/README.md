@@ -5,7 +5,7 @@
 | **ID** | `G-106` |
 | **Domain** | Game Issue (candidate) / UI & World Picking (Crosshair Activation) |
 | **Category / Title** | Activating Thin-Branched Alchemy Plants Rapidly Flickers Crosshair Indicator Between Plant and Nothing |
-| **Status** | **OPEN — user-reported; needs Retail parity & picking raycast/collision check** |
+| **Status** | **OPEN — NOT REPRODUCED 2026-12-16: `main` matches Retail frame for frame on held and swept aim at 60/240 FPS; needs the user's exact setup** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log
@@ -20,3 +20,20 @@ Candidate areas to check against Retail `1.2.0416`:
 ## Evidence & References
 
 Reported 2026-12-12; check relation to [PR #34](https://github.com/new-coke/viblivion/pull/34) (`G-22`) and [PR #76](https://github.com/new-coke/viblivion/pull/76) (`I-07`).
+
+## 2026-12-16 investigation: not reproduced; `main` matches Retail frame for frame
+
+- **Paired scenario:** `s_g106_wisp_burst` holds still for 40 frames, then sweeps the mouse 1 px per frame across two Wisp Stalks, with a screenshot every frame (181 shots).
+  - The prompt pattern is identical frame for frame on Retail (R#10930, R#10932) and `main` 164 (V#10929, V#10931).
+  - Each stalk gives one clean 3-frame "Wisp Stalks" prompt and no on/off flicker.
+- **Per-frame crosshair-target checks** (`@expect GetCrosshairRef`):
+  - Lavender, Wormwood, St. Jahn's Wort, Lady's Smock and Wisp Stalks, indoors and outdoors, with AI on and off, at 60 and 240 FPS: V#10910, V#10917, V#10918, V#10919, V#10936, V#10937.
+  - Every hold and sweep is a single unbroken hit or miss.
+- **60 vs 240 FPS:**
+  - At 240 FPS the right stalk is selectable over a smaller aim range (about 0.5° against 2.2°).
+  - An instrumented build (224, not pushed) shows the hit depends on the triangle at the edge of the cap and flips once at camera height ≈ 7113.65. At 240 FPS the first-person camera starts about 0.2 u higher after the pitch change.
+  - This gives one clean switch, not flicker. The 0.2 u camera offset is not traced.
+- **Most likely explanation (code reading, original-game behaviour):** `HUDInfoMenu::SetInfoForRef` fades the name fully out on any one-frame miss before it fades back in, and the fade is timed in seconds. A ray grazing a thin branch while walking or turning blinks the prompt, in Retail too.
+- **Not tested:** walking head-bob. Without the user's FPS cap, location, plant and motion, the issue stays open as unreproduced.
+- **Not related to G-132:** crosshair picking uses `ViewCaster::activatePick`, not the console pick.
+- Scratch files: `E:\ViblivionQA\scratch\g106\` (local).
