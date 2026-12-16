@@ -6632,7 +6632,7 @@
       "world_anchor_frame": 750,
       "owner_note": "G-131 rebase check: the door should continue its swing across the save/load in every engine. Retail and builds without #17 keep fCellAppTime ~100,000 s; #17 rebases it into [64, 4160) on load. Run without --weather-sync (interior).",
       "source": "viblivion-qa",
-      "source_sha256": "46620f41b3349cf4fc68e49d85a0a73d55462b97c98b1db20d50f0050e82ef65"
+      "source_sha256": "a2734de22c5a6aee60a60c64cb9fb7ce03748d4270c84ddbd153d272670da501"
     },
     {
       "name": "s_door_abomb_rebase_qs",
@@ -6693,7 +6693,7 @@
       "world_anchor_frame": 750,
       "owner_note": "G-131 rebase check (F5/F9 variant of s_door_abomb_rebase). Door should continue its swing across the quickload in every engine. #17 rebases fCellAppTime into [64, 4160) on load and does a full cell reload (loading screen); Retail does not. Run without --weather-sync.",
       "source": "viblivion-qa",
-      "source_sha256": "ef130ad4e1ce4cbd168d53be38c2e0fec896828ec97399487730bb630072b1d4"
+      "source_sha256": "2554bac3d3c4a8b15aabae435ca688297b6f357c31ce8f3a0c4b83100eb22579"
     }
   ]
 }
