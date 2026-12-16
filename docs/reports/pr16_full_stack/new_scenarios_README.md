@@ -44,3 +44,31 @@ Summary: at 240 FPS the stack and #16 beat main on all 9 (by 3 to 25 pp); at 144
 - `compare-builds --no-run` per FPS (the numbers come from the sweep reports, same runs).
 - Bisect of the 60 FPS camera offset to a #115 commit; images for 240/144 scenarios other than the 60 FPS ones; side-by-sides use Retail/main/175/207 at 60 FPS only.
 - Plain-exe (unshimmed) real-clock checks.
+
+## 60 FPS gaps traced (2026-12-16)
+
+All three gaps bisect to #115 alone:
+
+| Scenario | #113 alone (165) | #115 alone (147) | stack, 16667 µs tick (211) |
+|---|---|---|---|
+| dusk | 99.73 | 94.33 | 94.54 / 95.30 |
+| menu | 99.53 | 94.55 | 99.27 / 99.34 |
+| quicksave | 92.13 | 88.83 | 91.66 / 91.66 |
+
+Runs: V#10824–10826 (147), V#10827–10829 (165), V#10834–10839 (211). None is a game defect.
+
+- **Dusk walk, #115 tick placement:**
+  - On #115 the walk start needs 4 slow frames instead of 3, a 2.83 u lag. Main shows the same 4 frames on the second walk, when its 16/17/17/16 ms phase lines up.
+  - The 16667 µs tick does not change it.
+- **Menu mid-jump, systematic precision boundary (G-67/H-109 class):**
+  - The airborne speed from the take-off frame is 176 u/s on #115 against 180 on main and Retail. The gap is 1.0 u at Esc and 2.0 u after landing.
+  - The 16667 µs tick removes it.
+- **Quicksave while moving, same class:**
+  - The Fire Ball release runs about 2 frames late on #115 (shot f1939: the ball is still in the hand). That moves a one-frame movement stall from frame 1111 (main and Retail) to 1114, and from 1926 to 1929 after F9.
+  - A probe with no saves reproduces it (V#10832 vs V#10833).
+  - The 16667 µs tick restores 1111/1927.
+- **Shifting the input does not help:**
+  - Moving the jump, cast or W press by ±1 frame leaves #115 builds below main in every case. Retail goldens R#10843–10856; variants V#10857–10865 (147) and V#10869–10877 (164).
+  - The shifted scripts are kept locally in `E:\ViblivionQA\scratch\offsets\`.
+- **Likely mechanism (not instrumented):** animation blend lengths are multiples of 1/30 s (`Animation.cpp`). The end test is `fTime < m_fEndTime`, and sums of exact `1/60` steps tie with those ends.
+- **16667 µs tick:** not proposed as a fix. It matches the harness's stand-in Retail clock, so its gain may not hold on real displays. A tick slightly longer than a 60 Hz frame also drops one tick about every 14 minutes at 60 FPS. That is a design choice for #115's author.
