@@ -1,0 +1,74 @@
+# PR #16 (#113 LandFuse/LandFuseA/LandFuseP + PassCache): point lights on landscape at night. WeyeExterior 23:00 clear, torch in hand, first and third person, then Starlight on self; ground in every shot.
+# shot: fp_torch_level @1492
+# shot: fp_torch_look_down @1542
+# shot: fp_torch_after_walk @1702
+# shot: tp_torch @1800
+# shot: tp_torch_turned @1850
+# shot: tp_starlight @2026
+# shot: fp_starlight_look_down @2094
+# shot: fp_starlight_turned @2134
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\ntai\ncoc WeyeExterior
+970 key_down 0x29
+974 key_up 0x29
+1208 key_down 0x29
+1212 key_up 0x29
+1220 paste fw 00038EEE 1\nset gamehour to 23\nplayer.additem 0002CF9F 1\nplayer.equipitem 0002CF9F
+1426 key_down 0x29
+1430 key_up 0x29
+1492 mouse_move 0 30
+1493 mouse_move 0 30
+1494 mouse_move 0 30
+1495 mouse_move 0 30
+1496 mouse_move 0 30
+1497 mouse_move 0 30
+1498 mouse_move 0 30
+1499 mouse_move 0 30
+1500 mouse_move 0 30
+1501 mouse_move 0 30
+1542 key_down 0x11
+1662 key_up 0x11
+1702 key_down 0x13
+1706 key_up 0x13
+1800 mouse_move 40 0
+1801 mouse_move 40 0
+1802 mouse_move 40 0
+1803 mouse_move 40 0
+1804 mouse_move 40 0
+1805 mouse_move 40 0
+1806 mouse_move 40 0
+1807 mouse_move 40 0
+1808 mouse_move 40 0
+1809 mouse_move 40 0
+1850 key_down 0x29
+1854 key_up 0x29
+1862 paste player.cast 000A9825 player
+1930 key_down 0x29
+1934 key_up 0x29
+2026 key_down 0x13
+2030 key_up 0x13
+2094 mouse_move 40 0
+2095 mouse_move 40 0
+2096 mouse_move 40 0
+2097 mouse_move 40 0
+2098 mouse_move 40 0
+2099 mouse_move 40 0
+2100 mouse_move 40 0
+2101 mouse_move 40 0
+2102 mouse_move 40 0
+2103 mouse_move 40 0

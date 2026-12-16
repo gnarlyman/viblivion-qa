@@ -1,0 +1,53 @@
+# PR #16 (#113 render-thread sync on save, parked deletes; #115 world-replaced reset of the 60 Hz clock and interpolation): F5 while walking, F5 twice in quick succession, F5 with a Fire Ball in flight, then F9 twice, once with W held.
+# shot: walk_after_f5 @1552
+# shot: walk_after_f5_spam @1707
+# shot: fireball_after_f5 @1842
+# shot: walk_end @2060
+# shot: after_f9_a_240 @2402
+# shot: after_f9_a_250 @2412
+# shot: after_f9_a_270 @2432
+# shot: after_f9_a_330 @2492
+# shot: after_f9_b_240 @2882
+# shot: after_f9_b_250 @2892
+# shot: after_f9_b_270 @2912
+# shot: after_f9_b_330 @2972
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\ntai\ncoc WeyeExterior
+970 key_down 0x29
+974 key_up 0x29
+1208 key_down 0x29
+1212 key_up 0x29
+1220 paste fw 00038EEE 1\nset gamehour to 12\nplayer.addspell 000A97E7\nSelectPlayerSpell 000A97E7
+1426 key_down 0x29
+1430 key_up 0x29
+1462 key_down 0x11
+1522 key_down 0x3F
+1526 key_up 0x3F
+1662 key_down 0x3F
+1666 key_up 0x3F
+1677 key_down 0x3F
+1681 key_up 0x3F
+1782 key_down 0x2E
+1788 key_up 0x2E
+1827 key_down 0x3F
+1831 key_up 0x3F
+2062 key_up 0x11
+2162 key_down 0x43
+2166 key_up 0x43
+2582 key_down 0x11
+2642 key_down 0x43
+2646 key_up 0x43
+2972 key_up 0x11
