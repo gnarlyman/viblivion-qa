@@ -1,0 +1,62 @@
+@repro FC horse push turn (FPS 240)
+; Walk into the front or rear half of a standing horse. Measures how far the horse turns.
+@fps 240
+@view third
+stopquest Tutorials
+stopquest MQ01
+tai
+player.PositionWorld 6797 63424 1024 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.ForceAV Speed 40
+player.ForceAV Athletics 0
+SetGS fMoveNoWeaponMult 1.0
+SetGS fMoveRunMult 1.5
+SetGS fMoveRunAthleticsMult 0.0
+SetGS fMoveEncumEffect 0.0
+SetGS fMoveEncumEffectNoWea 0.0
+prid 0004E28E
+enable
+SetRestrained 0
+moveto player
+; --- A: contact ahead of the horse's middle (+Y)
+player.SetPos X 6797
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 270
+player.SetAngle X 0
+prid 0004E28E
+SetPos X 6700
+SetPos Y 63364
+SetPos Z 1024
+SetAngle Z 0
+@wait 1s
+@let a0 = 0004E28E.GetAngle Z
+@let ax0 = 0004E28E.GetPos X
+@screenshot A_before
+@hold forward 1.5s
+@wait 0.5s
+@screenshot A_after
+@print 0004E28E.GetAngle Z - $a0
+@print 0004E28E.GetPos X - $ax0
+; --- B: contact behind the horse's middle (-Y)
+player.SetPos X 6797
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 270
+player.SetAngle X 0
+prid 0004E28E
+SetPos X 6700
+SetPos Y 63484
+SetPos Z 1024
+SetAngle Z 0
+@wait 1s
+@let b0 = 0004E28E.GetAngle Z
+@let bx0 = 0004E28E.GetPos X
+@screenshot B_before
+@hold forward 1.5s
+@wait 0.5s
+@screenshot B_after
+@print 0004E28E.GetAngle Z - $b0
+@print 0004E28E.GetPos X - $bx0
