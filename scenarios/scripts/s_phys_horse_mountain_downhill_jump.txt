@@ -1,0 +1,168 @@
+# Mounted Bay Horse (0004e28f) steep downhill gallop, S-turn, mountain jump, fall-dmg & dismount on snowy Gnoll Mountain SW ridge (non-tgm).
+# shot: horse_mtn_ready @2745
+# shot: horse_mtn_mounted @3041
+# shot: horse_mtn_downhill_gallop @3156
+# shot: horse_mtn_jump_midair @3209
+# shot: horse_mtn_landed @3291
+# shot: horse_mtn_dismount @3743
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+790 key_down 0x13
+794 key_up 0x13
+810 key_down 0x29
+814 key_up 0x29
+828 text fw 00038EEE 1
+862 key_down 0x1C
+865 key_up 0x1C
+877 text set gamehour to 12
+921 key_down 0x1C
+924 key_up 0x1C
+936 text stopquest Tutorials
+982 key_down 0x1C
+985 key_up 0x1C
+997 text stopquest MQ01
+1033 key_down 0x1C
+1036 key_up 0x1C
+1048 text tdetect
+1070 key_down 0x1C
+1073 key_up 0x1C
+1085 text tg
+1107 key_down 0x1C
+1110 key_up 0x1C
+1122 text player.setav health 500
+1176 key_down 0x1C
+1179 key_up 0x1C
+1191 text player.ResetHealth
+1235 key_down 0x1C
+1238 key_up 0x1C
+1250 text player.PositionWorld 53130 151910 34520 3.927 Tamriel
+1364 key_down 0x1C
+1367 key_up 0x1C
+1452 key_down 0x29
+1456 key_up 0x29
+1776 key_down 0x29
+1780 key_up 0x29
+1794 text fw 00038EEE 1
+1828 key_down 0x1C
+1831 key_up 0x1C
+1843 text set gamehour to 12
+1887 key_down 0x1C
+1890 key_up 0x1C
+1902 text player.SetPos X 53130
+1952 key_down 0x1C
+1955 key_up 0x1C
+1967 text player.SetPos Y 151910
+2019 key_down 0x1C
+2022 key_up 0x1C
+2034 text player.SetPos Z 34510
+2084 key_down 0x1C
+2087 key_up 0x1C
+2099 text player.SetAngle Z 225
+2149 key_down 0x1C
+2152 key_up 0x1C
+2164 text player.SetAngle X 10
+2212 key_down 0x1C
+2215 key_up 0x1C
+2227 text prid 0004e28f
+2261 key_down 0x1C
+2264 key_up 0x1C
+2276 text enable
+2298 key_down 0x1C
+2301 key_up 0x1C
+2313 text moveto player
+2347 key_down 0x1C
+2350 key_up 0x1C
+2362 text SetRestrained 1
+2400 key_down 0x1C
+2403 key_up 0x1C
+2415 text setav health 500
+2455 key_down 0x1C
+2458 key_up 0x1C
+2470 text ResetHealth
+2500 key_down 0x1C
+2503 key_up 0x1C
+2515 text SetPos X 53090
+2551 key_down 0x1C
+2554 key_up 0x1C
+2566 text SetPos Y 151870
+2604 key_down 0x1C
+2607 key_up 0x1C
+2619 text SetPos Z 34485
+2655 key_down 0x1C
+2658 key_up 0x1C
+2670 text SetAngle Z 135
+2706 key_down 0x1C
+2709 key_up 0x1C
+2721 key_down 0x29
+2725 key_up 0x29
+2745 key_down 0x29
+2749 key_up 0x29
+2763 text prid 0004e28f
+2797 key_down 0x1C
+2800 key_up 0x1C
+2812 text SetRestrained 0
+2850 key_down 0x1C
+2853 key_up 0x1C
+2865 text Activate player 1
+2907 key_down 0x1C
+2910 key_up 0x1C
+2922 key_down 0x29
+2926 key_up 0x29
+3041 key_down 0x11
+3081 key_down 0x1E
+3116 key_up 0x1E
+3136 key_down 0x20
+3171 key_up 0x20
+3181 key_down 0x12
+3186 key_up 0x12
+3236 key_up 0x11
+3291 key_down 0x29
+3295 key_up 0x29
+3309 text player.GetPos X
+3347 key_down 0x1C
+3350 key_up 0x1C
+3362 text player.GetPos Y
+3400 key_down 0x1C
+3403 key_up 0x1C
+3415 text player.GetPos Z
+3453 key_down 0x1C
+3456 key_up 0x1C
+3468 text player.GetAV Health
+3514 key_down 0x1C
+3517 key_up 0x1C
+3529 text prid 0004e28f
+3563 key_down 0x1C
+3566 key_up 0x1C
+3578 text GetAV Health
+3610 key_down 0x1C
+3613 key_up 0x1C
+3625 key_down 0x29
+3629 key_up 0x29
+3643 key_down 0x39
+3648 key_up 0x39
+3743 key_down 0x29
+3747 key_up 0x29
+3761 text player.GetPos X
+3799 key_down 0x1C
+3802 key_up 0x1C
+3814 text player.GetPos Y
+3852 key_down 0x1C
+3855 key_up 0x1C
+3867 text player.GetPos Z
+3905 key_down 0x1C
+3908 key_up 0x1C
+3920 text player.GetAV Health
+3966 key_down 0x1C
+3969 key_up 0x1C
+3981 key_down 0x29
+3985 key_up 0x29

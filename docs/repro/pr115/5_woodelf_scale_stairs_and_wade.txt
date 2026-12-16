@@ -1,0 +1,36 @@
+@repro PR115-5 Reduced 0.90 scale Cloud Ruler Temple stairs sprint and shoreline swim at 240 FPS
+; Wood Elf 0.90 scale downhill sprint on steep snowy stone stairs at Cloud Ruler Temple plus Lake Rumare shore wade-to-swim.
+@fps 240
+@view third
+stopquest Tutorials
+stopquest MQ01
+tai
+player.SetScale 0.90
+player.SetAV Health 500
+player.ResetHealth
+player.ForceAV Speed 50
+player.ForceAV Athletics 30
+player.PositionWorld 14451 162880 32220 3.13 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetAngle Z 179
+player.SetAngle X 15
+@let y0 = player.GetPos Y
+@press run
+@hold forward 2.2s
+@release all
+@wait 0.6s
+@screenshot p5_crt_stairs
+@expect $y0 - player.GetPos Y > 35
+@expect player.GetScale == 0.90 +- 0.02
+player.PositionWorld 3830 63488 35 1.5708 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetAngle Z 90
+player.SetAngle X 10
+@hold forward 2.5s
+@screenshot p5_shore_swim
+@expect player.GetPos X > 3890
+@expect player.GetPos Z < 0

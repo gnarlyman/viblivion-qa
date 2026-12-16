@@ -1,0 +1,220 @@
+# Khajiit (tailed beast skeleton) Master Acrobatics (100): ShowRaceMenu switch to Khajiit (4 clicks from Breton), 3rd-person dodge backflip (Block+Back+Jump), and Lake Rumare water-surface jump bounce (bwaterJump).
+# shot: racemenu_selected @2891
+# shot: khajiit_3p_ready_pre_dodge @3379
+# shot: khajiit_dodge_backflip_mid @3399
+# shot: khajiit_dodge_landed @3474
+# shot: khajiit_water_jump_bounce @4090
+# shot: khajiit_water_jump_second @4130
+# shot: khajiit_water_settle @4212
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+790 key_down 0x29
+794 key_up 0x29
+808 text fw 00038EEE 1
+842 key_down 0x1C
+845 key_up 0x1C
+857 text set gamehour to 12
+901 key_down 0x1C
+904 key_up 0x1C
+916 text stopquest Tutorials
+962 key_down 0x1C
+965 key_up 0x1C
+977 text stopquest MQ01
+1013 key_down 0x1C
+1016 key_up 0x1C
+1028 text tai
+1050 key_down 0x1C
+1053 key_up 0x1C
+1065 text prid 00185fe1
+1099 key_down 0x1C
+1102 key_up 0x1C
+1114 text disable
+1136 key_down 0x1C
+1139 key_up 0x1C
+1151 text player.setav health 500
+1205 key_down 0x1C
+1208 key_up 0x1C
+1220 text player.setav fatigue 500
+1276 key_down 0x1C
+1279 key_up 0x1C
+1291 text player.forceav acrobatics 100
+1357 key_down 0x1C
+1360 key_up 0x1C
+1372 text player.forceav speed 50
+1426 key_down 0x1C
+1429 key_up 0x1C
+1441 text player.forceav athletics 30
+1503 key_down 0x1C
+1506 key_up 0x1C
+1518 text player.PositionWorld 6150 63424 1030 4.7124 Tamriel
+1628 key_down 0x1C
+1631 key_up 0x1C
+1716 key_down 0x29
+1720 key_up 0x29
+2040 key_down 0x29
+2044 key_up 0x29
+2058 text fw 00038EEE 1
+2092 key_down 0x1C
+2095 key_up 0x1C
+2107 text set gamehour to 12
+2151 key_down 0x1C
+2154 key_up 0x1C
+2166 text player.SetPos X 6150
+2214 key_down 0x1C
+2217 key_up 0x1C
+2229 text player.SetPos Y 63424
+2279 key_down 0x1C
+2282 key_up 0x1C
+2294 text player.SetPos Z 1030
+2342 key_down 0x1C
+2345 key_up 0x1C
+2357 text player.SetAngle Z 270
+2407 key_down 0x1C
+2410 key_up 0x1C
+2422 text player.SetAngle X 10
+2470 key_down 0x1C
+2473 key_up 0x1C
+2485 key_down 0x29
+2489 key_up 0x29
+2505 key_down 0x11
+2511 key_up 0x11
+2525 key_down 0x29
+2529 key_up 0x29
+2543 text ShowRaceMenu
+2575 key_down 0x1C
+2578 key_up 0x1C
+2590 key_down 0x29
+2594 key_up 0x29
+2638 mouse_move -400 400
+2641 mouse_move -400 400
+2644 mouse_move -400 400
+2650 mouse_move 175 -355
+2660 mouse_button 0 down
+2664 mouse_button 0 up
+2699 mouse_move -400 400
+2702 mouse_move -400 400
+2705 mouse_move -400 400
+2711 mouse_move 285 -309
+2721 mouse_button 0 down
+2725 mouse_button 0 up
+2747 mouse_move -400 400
+2750 mouse_move -400 400
+2753 mouse_move -400 400
+2759 mouse_move 285 -309
+2769 mouse_button 0 down
+2773 mouse_button 0 up
+2795 mouse_move -400 400
+2798 mouse_move -400 400
+2801 mouse_move -400 400
+2807 mouse_move 285 -309
+2817 mouse_button 0 down
+2821 mouse_button 0 up
+2843 mouse_move -400 400
+2846 mouse_move -400 400
+2849 mouse_move -400 400
+2855 mouse_move 285 -309
+2865 mouse_button 0 down
+2869 mouse_button 0 up
+2891 mouse_move -400 400
+2894 mouse_move -400 400
+2897 mouse_move -400 400
+2903 mouse_move 255 -77
+2913 mouse_button 0 down
+2917 mouse_button 0 up
+2952 mouse_move -400 400
+2955 mouse_move -400 400
+2958 mouse_move -400 400
+2964 mouse_move 255 -77
+2974 mouse_button 0 down
+2978 mouse_button 0 up
+3013 mouse_move -400 400
+3016 mouse_move -400 400
+3019 mouse_move -400 400
+3025 mouse_move 320 -214
+3035 mouse_button 0 down
+3039 mouse_button 0 up
+3104 key_down 0x29
+3108 key_up 0x29
+3122 text player.GetIsRace Khajiit
+3178 key_down 0x1C
+3181 key_up 0x1C
+3193 text player.GetIsRace HighElf
+3249 key_down 0x1C
+3252 key_up 0x1C
+3264 text player.GetScale
+3302 key_down 0x1C
+3305 key_up 0x1C
+3317 key_down 0x29
+3321 key_up 0x29
+3335 key_down 0x21
+3339 key_up 0x21
+3379 key_down 0x38
+3383 key_down 0x1F
+3387 key_down 0x12
+3392 key_up 0x12
+3414 key_up 0x1F
+3417 key_up 0x38
+3474 key_down 0x29
+3478 key_up 0x29
+3492 text player.GetPos X
+3530 key_down 0x1C
+3533 key_up 0x1C
+3545 text player.GetPos Z
+3583 key_down 0x1C
+3586 key_up 0x1C
+3598 text player.GetAV Fatigue
+3646 key_down 0x1C
+3649 key_up 0x1C
+3661 key_down 0x29
+3665 key_up 0x29
+3679 key_down 0x21
+3683 key_up 0x21
+3718 key_down 0x29
+3722 key_up 0x29
+3736 text player.SetPos X 4650
+3784 key_down 0x1C
+3787 key_up 0x1C
+3799 text player.SetPos Y 63488
+3849 key_down 0x1C
+3852 key_up 0x1C
+3864 text player.SetPos Z 35
+3908 key_down 0x1C
+3911 key_up 0x1C
+3923 text player.SetAngle Z 90
+3971 key_down 0x1C
+3974 key_up 0x1C
+3986 text player.SetAngle X 0
+4032 key_down 0x1C
+4035 key_up 0x1C
+4047 key_down 0x29
+4051 key_up 0x29
+4052 key_down 0x2A
+4053 key_down 0x11
+4064 key_down 0x12
+4069 key_up 0x12
+4074 key_down 0x12
+4079 key_up 0x12
+4112 key_down 0x12
+4117 key_up 0x12
+4167 key_up 0x11
+4169 key_up 0x2A
+4212 key_down 0x29
+4216 key_up 0x29
+4230 text player.GetPos X
+4268 key_down 0x1C
+4271 key_up 0x1C
+4283 text player.GetPos Z
+4321 key_down 0x1C
+4324 key_up 0x1C
+4336 key_down 0x29
+4340 key_up 0x29

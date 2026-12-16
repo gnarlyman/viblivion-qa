@@ -1,0 +1,55 @@
+@repro PR115-4 Acrobatics Master dodge backflip and water-surface bounce jump at 240 FPS
+; Verify Master Acrobatics dodge flip impulse and water-surface bounce transition across fixed-60 simulation at 240 FPS.
+@fps 240
+@view third
+stopquest Tutorials
+stopquest MQ01
+tai
+prid 00185fe1
+disable
+player.SetAV Health 500
+player.SetAV Fatigue 500
+player.ForceAV Acrobatics 100
+player.ForceAV Speed 50
+player.ForceAV Athletics 30
+player.PositionWorld 6150 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6150
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 0
+@wait 0.4s
+@let x0 = player.GetPos X
+@press ready
+@wait 0.6s
+@press block
+@press back
+@wait 0.1s
+@tap jump
+@wait 1.4s
+@release all
+@screenshot p4_dodge_land
+@expect player.GetPos X - $x0 > 5
+@expect player.GetPos Z == 1023.9 +- 4.0
+@tap ready
+@wait 0.5s
+player.SetPos X 4650
+player.SetPos Y 63488
+player.SetPos Z 35
+player.SetAngle Z 90
+player.SetAngle X 0
+@press run
+@press forward
+@wait 0.25s
+@tap jump
+@wait 0.25s
+@tap jump
+@wait 1.1s
+@release all
+@wait 0.4s
+@screenshot p4_water_swim
+@expect player.GetPos X > 4700
+@expect player.GetPos Z > -135

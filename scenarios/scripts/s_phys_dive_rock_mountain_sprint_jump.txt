@@ -1,0 +1,139 @@
+# Dive Rock steep Jerall Mountain downhill sprint on foot (non-tgm phantom bounce/fall-dmg check) followed by high mountain cliff running jump + midair steer onto lower ridge.
+# shot: dive_rock_summit_start @2287
+# shot: dive_rock_downhill_sprint @2382
+# shot: dive_rock_sprint_settle @2482
+# shot: dive_rock_cliff_jump_midair @3328
+# shot: dive_rock_cliff_landed @3470
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+790 key_down 0x29
+794 key_up 0x29
+808 text fw 00038EEE 1
+846 key_down 0x1C
+849 key_up 0x1C
+861 text set gamehour to 12
+909 key_down 0x1C
+912 key_up 0x1C
+924 text stopquest Tutorials
+974 key_down 0x1C
+977 key_up 0x1C
+989 text stopquest MQ01
+1029 key_down 0x1C
+1032 key_up 0x1C
+1044 text tai
+1068 key_down 0x1C
+1071 key_up 0x1C
+1083 text player.setav health 500
+1141 key_down 0x1C
+1144 key_up 0x1C
+1156 text player.ResetHealth
+1204 key_down 0x1C
+1207 key_up 0x1C
+1219 text player.forceav speed 55
+1277 key_down 0x1C
+1280 key_up 0x1C
+1292 text player.forceav athletics 30
+1358 key_down 0x1C
+1361 key_up 0x1C
+1373 text player.forceav acrobatics 50
+1441 key_down 0x1C
+1444 key_up 0x1C
+1456 text player.PositionWorld 137950 142550 34260 3.927 Tamriel
+1576 key_down 0x1C
+1579 key_up 0x1C
+1591 key_down 0x29
+1595 key_up 0x29
+1969 key_down 0x29
+1973 key_up 0x29
+1987 text fw 00038EEE 1
+2025 key_down 0x1C
+2028 key_up 0x1C
+2040 text set gamehour to 12
+2088 key_down 0x1C
+2091 key_up 0x1C
+2103 text player.SetAngle Z 225
+2157 key_down 0x1C
+2160 key_up 0x1C
+2172 text player.SetAngle X 22
+2224 key_down 0x1C
+2227 key_up 0x1C
+2239 key_down 0x29
+2243 key_up 0x29
+2287 key_down 0x2A
+2289 key_down 0x11
+2437 key_up 0x11
+2439 key_up 0x2A
+2482 key_down 0x29
+2486 key_up 0x29
+2500 text player.GetPos X
+2542 key_down 0x1C
+2545 key_up 0x1C
+2557 text player.GetPos Y
+2599 key_down 0x1C
+2602 key_up 0x1C
+2614 text player.GetPos Z
+2656 key_down 0x1C
+2659 key_up 0x1C
+2671 text player.GetAV Health
+2721 key_down 0x1C
+2724 key_up 0x1C
+2736 key_down 0x29
+2740 key_up 0x29
+2754 key_down 0x29
+2758 key_up 0x29
+2772 text player.ResetHealth
+2820 key_down 0x1C
+2823 key_up 0x1C
+2835 text player.SetPos X 137450
+2891 key_down 0x1C
+2894 key_up 0x1C
+2906 text player.SetPos Y 142050
+2962 key_down 0x1C
+2965 key_up 0x1C
+2977 text player.SetPos Z 33880
+3031 key_down 0x1C
+3034 key_up 0x1C
+3046 text player.SetAngle Z 225
+3100 key_down 0x1C
+3103 key_up 0x1C
+3115 text player.SetAngle X 20
+3167 key_down 0x1C
+3170 key_up 0x1C
+3182 key_down 0x29
+3186 key_up 0x29
+3250 key_down 0x2A
+3252 key_down 0x11
+3292 key_down 0x12
+3298 key_up 0x12
+3308 key_down 0x1E
+3335 key_up 0x1E
+3340 key_up 0x11
+3342 key_up 0x2A
+3470 key_down 0x29
+3474 key_up 0x29
+3488 text player.GetPos X
+3530 key_down 0x1C
+3533 key_up 0x1C
+3545 text player.GetPos Y
+3587 key_down 0x1C
+3590 key_up 0x1C
+3602 text player.GetPos Z
+3644 key_down 0x1C
+3647 key_up 0x1C
+3659 text player.GetAV Health
+3709 key_down 0x1C
+3712 key_up 0x1C
+3724 key_down 0x29
+3728 key_up 0x29

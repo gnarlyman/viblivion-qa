@@ -1,0 +1,50 @@
+@repro PR115-3 Gnoll Mountain Bay Horse downhill gallop S-turn and jump at 240 FPS
+; Mount Bay Horse (0004e28f) on snowy Gnoll Mountain ridge, gallop downhill with A/D S-turn, mountain jump, and dismount.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tdetect
+player.SetAV Health 500
+player.ResetHealth
+player.PositionWorld 53130 151910 34520 3.927 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 53130
+player.SetPos Y 151910
+player.SetPos Z 34510
+player.SetAngle Z 225
+player.SetAngle X 10
+prid 0004e28f
+enable
+moveto player
+SetRestrained 1
+setav health 500
+ResetHealth
+SetPos X 53090
+SetPos Y 151870
+SetPos Z 34485
+SetAngle Z 135
+@wait 0.4s
+prid 0004e28f
+SetRestrained 0
+Activate player 1
+@wait 2.0s
+@let hy0 = player.GetPos Y
+@let hz0 = player.GetPos Z
+@press forward
+@wait 0.65s
+@hold left 0.55s
+@wait 0.30s
+@hold right 0.55s
+@tap jump
+@wait 0.9s
+@release all
+@wait 0.8s
+@screenshot p3_horse_mtn
+@expect $hy0 - player.GetPos Y > 150
+@expect $hz0 - player.GetPos Z > 20
+@expect player.GetAV Health > 450
+@tap activate
+@wait 2.0s

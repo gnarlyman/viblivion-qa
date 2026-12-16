@@ -1,0 +1,70 @@
+@repro PR115-8 Telekinesis levitate throw and TestTraps logs pendulum impact at 240 FPS
+; TestTelekinesis (000340BF) levitates and throws Steel Cuirass; TestTraps rolling log trap and swinging mace activate cleanly.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+prid 00185fe1
+disable
+player.SetAV Health 500
+player.ResetHealth
+player.SetAV Magicka 5000
+player.SetAV Mysticism 100
+player.AddSpell 000340BF
+player.PositionWorld 6200 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 55
+player.SelectPlayerSpell 000340BF
+@ref cuir = player.PlaceAtMe 0001C6D1 1 75 0
+prid $cuir
+SetPos X 6125
+SetPos Y 63424
+SetPos Z 1060
+@wait 0.8s
+@let cz0 = $cuir.GetPos Z
+@let cx0 = $cuir.GetPos X
+@tap cast
+@wait 0.9s
+player.SetAngle X 35
+@wait 80ms
+player.SetAngle X 15
+@wait 80ms
+player.SetAngle X -5
+@wait 0.3s
+@screenshot p8_tele_levitated
+@expect $cuir.GetPos Z - $cz0 > 50
+@press attack
+@wait 0.4s
+@press block
+@wait 0.1s
+@release all
+@wait 0.6s
+@expect $cx0 - $cuir.GetPos X > 80
+coc TestTraps
+@wait 1.5s
+player.ResetHealth
+player.SetPos X 2780
+player.SetPos Y 1800
+player.SetPos Z 6165
+player.SetAngle Z 32
+player.SetAngle X -6
+prid 0003F25D
+Activate player 0
+@wait 0.9s
+@screenshot p8_traps_logs
+player.SetPos X 1093
+player.SetPos Y 1995
+player.SetPos Z 6176
+player.SetAngle Z 0
+player.SetAngle X -16
+prid 00053258
+Activate 0005325E 0
+@wait 0.6s
+@screenshot p8_traps_mace

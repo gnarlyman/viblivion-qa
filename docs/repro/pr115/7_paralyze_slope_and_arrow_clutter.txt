@@ -1,0 +1,62 @@
+@repro PR115-7 Steep hillside Paralyze ragdoll tumble and bow arrow clutter impulse at 240 FPS
+; Ruin's Paralysis (0005575D) on steep Weye slope collapses bandit down hillside; full-draw arrow knocks LowerCoveredPot01.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tgm
+tdetect
+player.SetAV Magicka 5000
+player.SetAV Illusion 100
+player.SetAV Marksman 100
+player.AddSpell 0005575D
+player.additem 000733d9 1
+player.additem 00017829 30
+player.PositionWorld 1960 64900 435 1.5708 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 1960
+player.SetPos Y 64900
+player.SetPos Z 435
+player.SetAngle Z 90
+player.SetAngle X 20
+@ref band = player.PlaceAtMe 000908B2 1 90 0
+prid $band
+SetRestrained 1
+player.SetAngle Z 110
+player.SetAngle X 28
+player.SelectPlayerSpell 0005575D
+@wait 0.3s
+prid $band
+SetRestrained 0
+@let bz0 = $band.GetPos Z
+@tap cast
+@wait 0.9s
+@screenshot p7_paralyze_tumble
+@wait 2.0s
+@expect $band.GetPos Z - $bz0 < 10
+player.PositionWorld 6200 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+prid 00185fe1
+disable
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 46
+player.equipitem 000733d9
+player.equipitem 00017829
+@ref pot = player.PlaceAtMe 000105DF 1 90 0
+prid $pot
+SetPos X 6110
+SetPos Y 63424
+SetPos Z 1050
+@wait 0.8s
+@let px0 = $pot.GetPos X
+@hold attack 1.5s
+@wait 0.7s
+@screenshot p7_arrow_pot
+@expect $px0 - $pot.GetPos X > 5
