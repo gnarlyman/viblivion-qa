@@ -68,6 +68,16 @@ The per-frame sky change on the fix matches `main`'s pattern: at 120 FPS the sma
 ## Notes and doubts
 - Sun, moons and sky colours still step at 60 Hz. They follow the game hour, and the calendar is simulation state, so they were left on the tick. This is invisible at the default timescale.
 - The lead is linear in the last tick's rate. When the wind or the weather changes, a frame between ticks can be off by a fraction of one tick's change. This is invisible, and the next tick corrects it.
-- Combined builds with #113's render thread (#16) need the restore to happen before the render thread reads the sky constants, like `SimInterp::ScopedPresentation::Restore()`. The constants are set while `DrawWorld` records the draw, so the restore at scope end should be safe. This is untested on #16.
+- Combined builds with #113's render thread (#16) need the restore to happen before the render thread reads the sky constants, like `SimInterp::ScopedPresentation::Restore()`. The constants are set while `DrawWorld` records the draw, so the restore at scope end should be safe. Tested on #16 on 2026-12-16; see below.
 - `bPhysicsInterpolation=0` was not tested. The lead uses the same alpha and the per-tick step measured on that clock, so it should work the same way.
 - Two early attempts at the 182 / 175 240 FPS runs used a broken script path and ran no script (V#9960–V#9963). One orphan run, V#9959, was killed and marked `cancelled`. None of these are used.
+
+## On #16 (#113 + #115), 2026-12-16
+Fork test PR [gnarlyman/viblivion#20](https://github.com/gnarlyman/viblivion/pull/20) stacks #18 on #16 (`b8008ec`, build 191) and adds #117 (`b4dd134`, build 188). #16 and #18 conflict in `Main::DrawWorld`; the merge keeps both #16's `bLocalInterp` and #18's `ScopedSkyVisualClock`.
+
+| Claim | Verdict | Runs |
+|---|---|---|
+| Rain and clouds move every display frame at 240 FPS (`g134_rain_steps.txt`) | **passed** | Rain pairs identical in the sky: #16 175 **4 of 7** (V#10159); #16 + #18 191 **0 of 7** (V#10119, V#10162); #16 + #117 + #18 188 **0 of 7** (V#10160). 191 and 188 give the same values (0.125–0.144 per pair) as `main`. |
+| Nothing changes at 60 FPS ([`g134_rain_steps_60.txt`](g134_rain_steps_60.txt)) | **passed** | V#10174 (175) vs V#10176 (188): the upper 55 % of all 16 pictures is bit-identical. |
+
+The clear-sky series still alternates (0.015/0.067) on 188 and 191: that is the sun and sky colour, which stay on the tick as noted above. The H-280 shim stall did not occur. Retail was not run, since Retail cannot execute `@repro`; `main` is the per-frame reference. Picture: [`g134_rain_pr16_175_vs_188.png`](g134_rain_pr16_175_vs_188.png).
