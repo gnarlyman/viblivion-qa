@@ -362,6 +362,7 @@ class PlaySession:
         self.training_focus: tuple[str, ...] = ()
         self.pending_trade: dict[str, Any] = {}
         self.inspecting_property = False
+        self.may_take_book = False
         self._progress_event: str | None = None
         self._skill_notices: dict[str, int] = {}
         self._sampled_targets: set[str] = set()
@@ -722,6 +723,9 @@ class PlaySession:
             advancement.annotate_level_menu(visible.get("menu"), self.saved_stats)
             self.inspecting_property = belongings.inspect_property(
                 visible, self.inspecting_property, decision_turn
+            )
+            self.may_take_book = belongings.book_permission(
+                visible, getattr(self, "may_take_book", False), decision_turn
             )
             belongings.annotate_unarmed(visible, obs.get("possessions") or {}, self.name_of)
             belongings.show_trade(visible.get("menu"), self.pending_trade, obs)
@@ -1773,6 +1777,8 @@ class PlaySession:
                         err = f"malformed JSON: {exc.msg}"
                 if err is None:
                     try:
+                        if self.new_game:
+                            belongings.check_book_action(mobs, parsed)
                         reply = P.validate_reply(
                             V3.resolve_survey_door(parsed, mobs, getattr(self, "manifest", {})),
                             senses=self.opt.senses,

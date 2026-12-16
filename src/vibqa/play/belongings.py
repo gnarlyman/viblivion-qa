@@ -241,6 +241,43 @@ def unarmed_choices(source: dict[str, Any], name_of: Any) -> list[str] | None:
     return choices
 
 
+def book_permission(view: dict, may_take: bool, decision: dict | None) -> bool:
+    """Carry a clear live pick only into the book menu opened by that activation."""
+    target = view.get("target") or {}
+    if target.get("type") == "BOOK":
+        target["inspection"] = "Activate to read in place even if owned. Exit without taking."
+    menu = view.get("menu") or {}
+    if menu.get("kind") != "book":
+        return False
+    if decision and decision["action"]["type"] == "activate":
+        before = decision.get("before") or {}
+        raw = before.get("target") or {}
+        seen = (decision.get("model_obs") or {}).get("target") or {}
+        ref = P.fmt_id(P.parse_hex_id(raw.get("ref")))
+        may_take = bool(
+            ref and ref == seen.get("ref") and raw.get("form_type") == 21 and seen.get("type") == "BOOK"
+            and before.get("crime_warning") is False and seen.get("crime_warning") is False
+        )
+    if not may_take:
+        menu["read_in_place"] = "Taking is unavailable. Choose Exit to leave the book here."
+    return may_take
+
+
+def check_book_action(view: dict, reply: Any) -> None:
+    """Keep the engine's option indices intact and reject transfers before dispatch."""
+    menu = view.get("menu") or {}
+    action = reply.get("action") if isinstance(reply, dict) else None
+    if menu.get("kind") != "book" or not menu.get("read_in_place") or not isinstance(action, dict):
+        return
+    if action.get("type") == "activate" or (
+        action.get("type") == "menu_select" and not any(
+            o.get("i") == action.get("option") and o.get("label") in ("Exit", "Next", "Previous")
+            for o in menu.get("options", [])
+        )
+    ):
+        raise P.ActionError("Read in place. Choose Exit without taking this book.")
+
+
 def inspect_property(view: dict, inspecting: bool, decision: dict | None = None) -> bool:
     """Carry an observed ownership warning into that container's open menu."""
     target = view.get("target") or {}

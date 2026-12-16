@@ -180,8 +180,9 @@ local_training can point out a nearby trainer, skill book or restorative for you
 Consult opportunities with query "lessons" to compare affordable minor lessons for
 your current focus. Verify the actual price, training limit and reserves before spending.
 Survey "skill book" or "skill book <skill>" for possible study along your route.
-Mapped owners and saved guild ranks only estimate access. Target the actual book and check crime_warning
-is false before reading. Exit without taking it and verify the gain in a save.
+You can activate and read a book in place even when owned or marked crime_warning.
+Choose Exit without taking an owned book. Respect door locks, trespass warnings
+and container ownership. Verify skill gains in a save.
 Consult alchemy by effect for ingredients in your pack or plants near you.
 Progress percentages estimate how full each skill bar was at the last save.
 Near the tenth major gain, check which majors are close before choosing a risky job.

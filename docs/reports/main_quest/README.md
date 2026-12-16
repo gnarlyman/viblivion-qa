@@ -22,6 +22,7 @@ Viblivion build 135 (`5a9f1a0`), Terra (`gpt-6.1-terra`, low), clean New Game an
 | `L5_terra_05_t00250` | A Rat Problem completed, 302 gold | Level 1, eight advances, Blade 38, Heavy Armor 43, Athletics 31, Speechcraft 16 |
 | `L5_terra_36_t02244` | Arena win, health restored, ready to level | Level 1, ten advances, Intelligence 8, Speed 15, Endurance 8 |
 | `L5_terra_39_t00105` | Collected Arena winnings and slept | Level 2, Intelligence 44 (+4), Speed 45 (+5), Endurance 54 (+4), 54 gold |
+| `L5_terra_128_t00132` | Read Withershins and slept in the Leyawiin Mages' Guild, via the `L5_terra_42` branch | [Level 3](level3_menu.png), Willpower 39 (+4), Speed 50 (+5), Endurance 58 (+4), 23 gold |
 
 Read these values from the saved character. Rank gains on abandoned branches do not accumulate. The first branch predates inline checkpoint statistics and was measured by reopening its saves. The [bedroll test](../../issues/H-230/README.md) used a separate operator-controlled branch. The judge correctly rejected it for autonomous credit.
 
@@ -257,3 +258,20 @@ Both branches began with only one major skill increase left. These development r
 
 * **Darkfathom Cave.** `L5_terra_121` from `120_t00037` ended at the decision limit (282 decisions, 1,653 s). The last save `121_t01943` (`d1a646f68768`) had 52 gold. `L5_terra_122` branched earlier, from `121_t00034`, and accepted the Everscamp staff. The driver repeatedly got directions to an outdoor shrine and the run was stopped after 203 decisions (1,364 s). After [indexing local scenery](../../issues/H-410/README.md), `L5_terra_124` from `122_t01277` (`498f6b152d87`) chose the cave platform and advanced until a hostile approached. Terra defeated one scamp, then died retreating from a second after 30 decisions (239 s). It had no healing potions. The altar remains unreached on this branch.
 * **Leyawiin.** `L5_terra_123` from `119_t01828` earned Alteration 9 after [using Protect](../../issues/H-407/README.md) and Armorer 14 after [repairing equipment](../../issues/H-411/README.md). At the decision limit (226 decisions, 1,520 s), `t01778` (`f45ef91fdfe3`) had 23 gold, no healing potion and nine major increases. Speed 14, Endurance 8 and Willpower 7 project +5, +4 and +3. One more Willpower skill increase is needed for +4.
+
+## Level 3 in Leyawiin
+
+Starting at `123_t01778`, `L5_terra_125` used the last major increase on Athletics. The queued level still had only seven Willpower gains. `L5_terra_126` considered the [tenth major forecast](../../issues/H-412/README.md) and found Withershins. The walker mistook the shelf for another floor. From the room entrance at `126_t00946`, `L5_terra_127` [cut a corner](../../issues/H-413/README.md) and later also advanced Athletics too soon. These branches stopped after 191, 118 and 75 decisions respectively (1,378, 722 and 566 seconds).
+
+`L5_terra_128` resumed from that same room entrance. Terra [read the book](../../issues/H-413/earned.png) and reached Restoration 31. Both reading counters rose by one, the inventory stayed unchanged and the tenth major skill gain qualified Willpower. This copy had a clear pick. The [owned-book controls](../../issues/H-414/README.md) used separate saves and earned no campaign credit.
+
+Terra found an accessible bed, slept for one hour, [selected three attributes](level3_menu.png) and [saved](level3_save.png). The first 13 decisions took 103 seconds from session start. No deaths or automatic recoveries through that save. Dollar cost unavailable. Remaining reserves were 23 gold and no healing potion.
+
+The audit from `MQ02_terra_04_t00193` to `L5_terra_128_t00132` verified the origin, no assistance and both transitions. The level 2 ancestor here is `L5_terra_42_t00105`, a sibling of the earlier `39` result. Level 4 and 5 are pending. These are development attempts with selected restarts. No formal trial credit.
+
+| Transition | Earned saves | Base attribute changes |
+| --- | --- | --- |
+| 1 → 2 | `L5_terra_42_t00088` → `t00105` | Intelligence 40 → 44, Speed 40 → 45, Endurance 50 → 54 |
+| 2 → 3 | `L5_terra_128_t00116` → `t00132` (`e03d4f54a7ae`) | Willpower 35 → 39, Speed 45 → 50, Endurance 54 → 58 |
+
+The [second verified example](../../../src/vibqa/play/walkthroughs/level_history.json) reconciles Alteration 4 and Restoration 4 for Willpower, Acrobatics 1, Athletics 3 and Light Armor 10 for Speed, and Armorer 2 with Block 6 for Endurance. Blade 3, Restoration 4 and Athletics 3 account for all ten major gains. Both saved examples are available for comparison by class, build and level.

@@ -70,26 +70,21 @@ def _trainers(session: Any, obs: dict, skills: set[str]) -> dict:
 
 
 def _books(session: Any, obs: dict, skills: set[str]) -> dict:
-    """Loaded copies only. Neither the master nor a nearby object can certify permission."""
+    """Loaded copies to read in place, including owned books."""
     if not session.training.books:
         return {}
     opened = getattr(getattr(session, "progress", None), "opened_books", ())
-    targeted = protocol.fmt_id(protocol.parse_hex_id((obs.get("target") or {}).get("ref")))
-    warned = vision.access_warnings(session, obs)
     found = {}
     for obj in protocol.nearby_raw(obs):
         skill = session.training.books.get(obj["base"])
         if (
             obj["type"] != "BOOK" or skill not in skills or skill in found or obj["base"] in opened
-            or obj["ref"] in warned
-            or vision.book_owner(session, obs, obj["ref"]) == "no confirmed match"
-            or (targeted == obj["ref"] and obs.get("crime_warning") is not False)
         ):
             continue
         found[skill] = {
             "ref": obj["ref"], "name": session.name_of(obj["ref"], obj["base"]) or "Book",
             "distance_xy": round(obj["dist"]),
-            "check": "Read in place only if targeted with crime_warning false. Close without taking. "
+            "check": "Read in place even if owned. Exit without taking. "
                      "Check the next save for a rank gain.",
         }
     return found
@@ -700,7 +695,6 @@ def local_lead(session: Any, obs: dict, visible: dict) -> dict | None:
         books = vision.skill_books(session, obs, set(study), limit=1)
         if (
             books and books[0].get("static") and not books[0].get("prior_crime_warning")
-            and books[0].get("mapped_owner") != "no confirmed match"
             and books[0].get("estimated_walk", 99999) <= 2200
         ):
             book = books[0]
@@ -761,7 +755,7 @@ def _book_hint(hit: dict) -> dict:
         **({"region": hit["region"]} if hit.get("region") else {}),
         **({"mapped_owner": hit["mapped_owner"]} if hit.get("mapped_owner") else {}),
         "estimated_walk": hit["estimated_walk"], "survey": f"skill book {hit['skill']}",
-        "check": "Mapped only. Verify access and target crime_warning before reading in place.",
+        "check": "Mapped only. Verify access to the room. Read even if owned and Exit without taking.",
     }
 
 
@@ -1017,7 +1011,6 @@ def query(session: Any, term: str = "") -> dict:
         for hit in vision.skill_books(session, session.cur, useful):
             if (
                 hit.get("static") and "estimated_walk" in hit and not hit.get("prior_crime_warning")
-                and hit.get("mapped_owner") != "no confirmed match"
             ):
                 hint = _book_hint(hit)
                 if hit["skill"] in majors:

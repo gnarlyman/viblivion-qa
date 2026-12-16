@@ -88,7 +88,7 @@ def test_crime_warning_belongs_only_to_the_current_valid_crosshair_target():
     assert view()["target"] is None
 
 
-def test_skill_book_order_preserves_other_copies_and_uses_the_latest_exact_check():
+def test_owned_books_can_be_read_and_only_doors_block_the_route():
     session = _scene()
     session.training = SimpleNamespace(books={"00000030": "Alchemy"})
     session.progress = SimpleNamespace(access_warnings={"00000031": "BOOK"}, opened_books=set())
@@ -102,10 +102,11 @@ def test_skill_book_order_preserves_other_copies_and_uses_the_latest_exact_check
         assert "prior_crime_warning" not in hit
         return hit["ref"]
 
-    assert first() == "00000032"
+    assert first() == "00000031"
     session.cur.update(target={"ref": "32", "form_type": 21}, crime_warning=True)
     warned, = vision.skill_books(session, session.cur, {"Alchemy"}, limit=1)
-    assert warned["ref"] == "00000031" and warned.get("prior_crime_warning")
+    assert warned["ref"] == "00000031" and "without taking" in warned["check"]
+    assert not warned.get("prior_crime_warning")
     session.cur.update(target={"ref": "31", "form_type": 21}, crime_warning=False)
     assert first() == "00000031"
     assert session.progress.access_warnings == {"00000031": "BOOK"}
@@ -178,8 +179,8 @@ def test_unconfirmed_ownership_is_not_as_strong_as_a_live_crime_warning():
 def test_skill_book_search_explains_when_all_results_have_access_caveats():
     hit = dict(type="BOOK", skill="Armorer", static=True)
     a, b = dict(hit, mapped_owner="no confirmed match"), dict(hit, prior_crime_warning="Door")
-    assert vision.book_access([a, b])["prior_warnings"] == 1
-    for control in ([], [a, hit], [a, dict(b, type="DOOR")], [dict(b, skill=None)]):
+    assert vision.book_access([b])["prior_warnings"] == 1
+    for control in ([], [a, b], [a, hit], [a, dict(b, type="DOOR")], [dict(b, skill=None)]):
         assert not vision.book_access(control)
 
 
@@ -688,6 +689,29 @@ def test_elevated_activator_routes_to_nearby_floor_and_keeps_live_target():
     assert [0, 400, 0] in grid.route(s.cur["pos"], floor, off_factor=skills.OFF_GRID_LAND)
     assert skills.interaction_approach(s, "00000081", "NPC_", target) is None
     assert skills.interaction_approach(s, "00000081", "ACTI", [500, 500, 300]) is None
+
+
+@pytest.mark.parametrize("height,picked,expected", [
+    (186, True, "arrived"), (186, False, "arrived_no_target"), (250, True, "wrong_floor"),
+])
+def test_upper_shelf_uses_eye_distance_only_when_no_route_remains(height, picked, expected):
+    s = _scene()
+    s.new_game = True
+    s.cur["nearby"] = [dict(ref="81", base="83", ft=21, pos=[0, 85, height])]
+    s.nav = NavGrid(interiors={0xAA: NavGrid([(0, -110, 0), (165, 0, 0)], [[1], [0]], z_tol=100)})
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        target = dict(ref="81", form_type=21) if picked else dict(ref="42", form_type=28)
+        return {**s.cur, "target": target, "frames_run": tf.frames}
+
+    s.step = step
+    assert skills.go_to(s, "00000081")["outcome"] == expected
+    if expected == "wrong_floor":
+        assert not sent
+    else:
+        assert sent[0] == "aim" and set(sent) <= {"aim", "sweep", "confirm"}
 
 
 def test_shelf_item_above_a_second_walkable_floor_uses_stairs_not_the_ceiling():

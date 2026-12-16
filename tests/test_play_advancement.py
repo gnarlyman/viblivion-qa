@@ -449,6 +449,42 @@ def training_budget():
     return stats, training
 
 
+def test_tenth_major_can_supply_the_last_gain_in_the_selected_focus(training_budget):
+    stats, training = training_budget
+    focus = ("Endurance", "Agility", "Willpower")
+    stats["skill_advance_count"] = 9
+    counts = stats["attribute_skill_counts"][0]
+    counts.update(Endurance=10, Agility=8, Willpower=7)
+
+    def closing():
+        return advancement.training_progress(stats, focus=focus, training=training).get(
+            "tenth_major_can_complete_focus"
+        )
+
+    assert closing() == {
+        "if_next_major_is": ["Restoration"],
+        "projected_gains": {"Endurance": 5, "Agility": 4, "Willpower": 4},
+    }
+    stats["skills"]["Restoration"] = 100
+    assert not closing()
+    stats["skills"].pop("Restoration")
+    assert not closing()
+    stats["skills"]["Restoration"] = 15
+    counts["Agility"] = 7
+    assert not closing()
+    counts.update(Agility=8, Willpower=6)
+    assert not closing()
+    counts.update(Willpower=8, Endurance=7)
+    assert closing()["if_next_major_is"] == ["Heavy Armor"]
+    stats["attributes"]["Endurance"] = 97
+    assert not closing()
+    stats["attributes"]["Endurance"] = 40
+    stats["skill_advance_count"] = 8
+    assert not closing()
+    stats.update(skill_advance_count=10, ready_to_level_up=True)
+    assert not closing()
+
+
 def test_focus_respects_shared_major_budget_and_offers_possible_combinations(training_budget):
     stats, training = training_budget
     focus = ("Strength", "Endurance", "Agility")

@@ -467,7 +467,7 @@ def _mark_access(session: Any, obs: dict, hits: list[dict]) -> list[dict]:
     marked = [dict(hit) for hit in hits]
     for hit in marked:
         route = hit.get("getting_there") or {}
-        if hit.get("ref") in warned or route.get("ref") in warned:
+        if (hit.get("type") != "BOOK" and hit.get("ref") in warned) or route.get("ref") in warned:
             hit["prior_crime_warning"] = "Target or route door. Recheck permission."
         elif route and hit.get("cell") in rooms and route.get("destination") != hit.get("cell"):
             hit["prior_crime_warning"] = "An entrance to this area. Check for legal access."
@@ -483,7 +483,8 @@ def last_service(session: Any, ref: str, label: str) -> bool | None:
 def _discouraged(hit: dict) -> bool:
     return (
         "prior_crime_warning" in hit or (hit.get("last_dialogue") or {}).get("shown") is False
-        or hit.get("mapped_owner") == "no confirmed match" or hit.get("healing_seen") is False
+        or (hit.get("type") != "BOOK" and hit.get("mapped_owner") == "no confirmed match")
+        or hit.get("healing_seen") is False
     )
 
 
@@ -528,31 +529,28 @@ def book_access(hits: list[dict]) -> dict:
     """Report the limits of a skill-book search without treating a placement as permission."""
     if not hits or not all(
         hit.get("type") == "BOOK" and hit.get("skill")
-        and (hit.get("prior_crime_warning") or hit.get("mapped_owner") == "no confirmed match")
+        and hit.get("prior_crime_warning")
         for hit in hits
     ):
         return {}
     return {
         "prior_warnings": sum(bool(hit.get("prior_crime_warning")) for hit in hits),
-        "check": "Every lead has an access warning or unresolved ownership. Check live permission. "
-                 "Compare practical use or lessons before retracing a blocked route.",
+        "check": "Every route has an entrance warning. Find legal access. "
+                 "Once inside you can read owned books without taking them.",
     }
 
 
 def skill_books(session: Any, obs: dict, skills: set[str], limit: int = _LIMIT) -> list[dict]:
-    """Search readable subjects. An unobserved copy is only a destination, never permission."""
+    """Rank copies by access to the room. Ownership restricts taking, not reading."""
     titles = getattr(getattr(session, "training", None), "books", {})
     if not titles or not skills:
         return []
     opened = getattr(getattr(session, "progress", None), "opened_books", set())
     live = {obj["ref"]: obj["base"] for obj in P.nearby_raw(obs)}
-    target = P.fmt_id(P.parse_hex_id((obs.get("target") or {}).get("ref")))
     hits = []
     for book in _live(session, "book"):
         base = live[book["ref"]]
         if book["type"] != "BOOK" or base in opened or titles.get(base) not in skills:
-            continue
-        if book["ref"] == target and obs.get("crime_warning") is not False:
             continue
         if owner := book_owner(session, obs, book["ref"]):
             book["mapped_owner"] = owner
@@ -568,7 +566,8 @@ def skill_books(session: Any, obs: dict, skills: set[str], limit: int = _LIMIT) 
                 hit["mapped_owner"] = owner
         return mapped
 
-    return _access_order(session, obs, hits, limit, static_books)
+    results = _access_order(session, obs, hits, limit, static_books)
+    return [dict(h, check="Read in place even if owned. Exit without taking.") for h in results]
 
 
 def _container_locks(session: Any, cell: str, pos) -> list[dict]:

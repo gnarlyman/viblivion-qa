@@ -281,10 +281,13 @@ def _book_base(row: dict) -> str | None:
     before = row["before"]
     target = before.get("target") or {}
     shown = (row.get("model_obs") or {}).get("target") or {}
+    warning = before.get("crime_warning")
+    ref = _form_id(target.get("ref"))
     if (
         target.get("form_type") == 21 and shown.get("type") == "BOOK"
-        and before.get("crime_warning") is False and shown.get("crime_warning") is False
-        and _form_id(shown.get("ref")) == _form_id(target.get("ref"))
+        # An ownership warning bars taking the book, not reading it and choosing Exit.
+        and type(warning) is bool and shown.get("crime_warning") is warning
+        and ref is not None and _form_id(shown.get("ref")) == ref
         and _inventory(before) is not None
     ):
         return _form_id(target.get("base"))

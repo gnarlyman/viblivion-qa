@@ -321,22 +321,25 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
     return done(outcome, steps=steps, frames=frames, _obs=obs)
 
 
-def _offset_approach(grid, pos, ent, avoid):
+def _offset_approach(grid, pos, ent, avoid, *, occluded=False):
     """After a blocked direct leg, approach a raised fixture via a nearby connected floor."""
     goal = ent["pos"]
+    ceiling = EYE_HEIGHT + PICK_DIST if occluded else PICK_DIST
     if (
         ent["type"] not in ("ACTI", "CONT") and ent["type"] not in P.ITEM_TYPES
-        or not EYE_HEIGHT < goal[2] - pos[2] <= PICK_DIST
+        or not EYE_HEIGHT < goal[2] - pos[2] <= ceiling
         or _dist_xy(pos, goal) > 3 * PICK_DIST or not hasattr(grid, "near")
     ):
         return []
     for d, i in grid.near(*goal[:2], PICK_DIST * 1.5)[:16]:
         floor = list(grid.pts[i])
         if (
-            d <= PICK_DIST or not EYE_HEIGHT < goal[2] - floor[2] <= PICK_DIST
+            d <= PICK_DIST or not EYE_HEIGHT < goal[2] - floor[2] <= ceiling
             or abs(pos[2] - floor[2]) > 48 or _dist_xy(pos, floor) <= WAYPOINT_ARRIVE
         ):
             continue
+        if occluded and sum((pos[k] - goal[k]) * (floor[k] - goal[k]) for k in (0, 1)) >= 0:
+            continue  # Another approach from this side is likely to hit the same wall.
         path = _route(grid, pos, floor, avoid, off_factor=OFF_GRID_LAND)
         if len(path) < 2 or path[-1] != floor or any(abs(p[2] - floor[2]) > 48 for p in path):
             continue
@@ -413,12 +416,13 @@ def _door_path_anchor(grid, door: list[float], landing: list[float] | None) -> l
 
 
 def waypoint_passed(
-    pos: list[float], path: list[list[float]], *, interior: bool, rejoined: bool = False
+    pos: list[float], path: list[list[float]], *, interior: bool, rejoined: bool = False,
+    detouring: bool = False,
 ) -> bool:
     """Do not cut across a landing or skip a waypoint on a floor overhead."""
     start = path[0]
     distance = _dist_xy(pos, start)
-    if rejoined:
+    if rejoined or (detouring and len(path) > 1):
         # The ordinary shortcut can skip the very turn taking us around a barrier.
         return distance <= 45 and abs(pos[2] - start[2]) <= TRAVEL_Z_TOL
     if interior:
@@ -655,6 +659,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
 
     confirms = 0
     tried_offset = False
+    offset_path = False
     gate_tries: dict[str, int] = {}
     bypassing: set[str] = set()
     previous = obs
@@ -809,12 +814,33 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
                 plan(obs, goal)
             # Drop waypoints reached or passed.
             while wps and waypoint_passed(
-                obs["pos"], wps, interior=bool(start_interior or door_anchor), rejoined=rejoined
+                obs["pos"], wps, interior=bool(start_interior or door_anchor), rejoined=rejoined,
+                detouring=offset_path,
             ):
                 seg_from = wps.pop(0)
             if wps:
                 aim = edge_aim(obs["pos"], seg_from, wps[0]) if seg_from is not None else wps[0]
         if other_floor and d <= ARRIVE_DIST and not wps:
+            # A shelf can sit above the reach measured from the feet. Only
+            # look for a live pick when no mapped landing or stair route remains.
+            if (
+                ent["type"] in P.ITEM_TYPES and approach is None
+                and math.hypot(d, ent["pos"][2] - obs["pos"][2] - EYE_HEIGHT) <= PICK_DIST
+            ):
+                result = _aim(session, ref, obs, steps, frames, done)
+                if (
+                    result["outcome"] == "arrived_no_target" and not tried_offset
+                    and (session.cur.get("target") or {}).get("form_type") == 28
+                    and (offset := _offset_approach(grid, session.cur["pos"], ent, avoid, occluded=True))
+                ):
+                    tried_offset = offset_path = True
+                    obs = session.cur
+                    frames, steps = result["frames"], result["steps"]
+                    wps, seg_from, planned_for = offset, list(obs["pos"]), list(ent["pos"])
+                    replans += 1
+                    hist.clear()
+                    continue
+                return result
             return done("wrong_floor", approach_dz=round(landing[2] - obs["pos"][2]))
         aim = gates.steer(obs["pos"], aim, steps, hist)
         b = P.bearing_deg(obs["pos"], yaw, aim)
@@ -841,6 +867,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
             ):
                 tried_offset = True
                 if offset := _offset_approach(grid, obs["pos"], ent, avoid):
+                    offset_path = True
                     wps, seg_from, planned_for = offset, list(obs["pos"]), list(ent["pos"])
                     replans += 1
                     hist.clear()

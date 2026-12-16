@@ -35,6 +35,33 @@ def test_payment_during_spoken_reply_is_counted_once_and_requests_a_save():
     assert net["inventory_change"]["items"][0]["delta"] == 205
 
 
+@pytest.mark.parametrize("warning", [True, None, False])
+def test_read_without_taking_keeps_the_book_menu_indices_and_allows_exit(warning):
+    book = dict(type="BOOK", ref="0000001D", crime_warning=warning)
+    look = dict(mode="game", target=book)
+    raw = dict(target=dict(form_type=21, ref="1D"), crime_warning=warning)
+    decision = dict(action=dict(type="activate"), before=raw, model_obs=look)
+    assert not belongings.book_permission(look, True, None)
+    assert "read" in book["inspection"].lower()
+    options = [dict(i=0, label="Take"), dict(i=1, label="Exit")]
+    view = dict(mode="menu", menu=dict(kind="book", options=options))
+    allowed = belongings.book_permission(view, False, decision)
+    assert allowed is (warning is False)
+    assert belongings.book_permission(view, allowed, None) is allowed
+    belongings.check_book_action(view, dict(action=dict(type="menu_select", option=1)))
+    take = dict(action=dict(type="menu_select", option=0))
+    if allowed:
+        belongings.check_book_action(view, take)
+        raw["target"]["ref"] = "2D"
+        assert not belongings.book_permission(view, False, decision)
+    else:
+        with pytest.raises(protocol.ActionError, match="Exit"):
+            belongings.check_book_action(view, take)
+        with pytest.raises(protocol.ActionError, match="Exit"):
+            belongings.check_book_action(view, dict(action=dict(type="activate")))
+    assert not belongings.book_permission(dict(mode="game"), allowed, None)
+
+
 def test_owned_container_preserves_inspection_context_until_exit():
     target = {"type": "CONT", "ref": "00001234", "crime_warning": True}
     look = {"mode": "game", "target": target}

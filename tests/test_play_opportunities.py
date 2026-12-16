@@ -357,7 +357,8 @@ def test_mapped_books_offer_routes_without_granting_permission_or_a_live_referen
     live, = vision.compact(vision.survey(s, "skill books"))
     assert live["ref"] == "0000000D" and not live["static"] and live["skill"] == "Armorer"
     s.cur.update(target=dict(ref="D"), crime_warning=True)
-    assert not vision.survey(s, "skill book")
+    owned, = vision.survey(s, "skill book")
+    assert owned["ref"] == "0000000D"
     s.cur.update(nearby=[], target=None)
     s.progress.opened_books.add("0000000C")
     assert not vision.survey(s, "skill book")
@@ -409,7 +410,9 @@ def test_live_study_lead_tracks_opened_titles_and_never_grants_a_rank():
     ]["book"]
     assert session.PlaySession._nearby_refs(dict(view, local_training=lead)) == {"0000000D"}
     s.cur.update(target=dict(ref="D", base="C", form_type=21), crime_warning=True)
-    assert not opportunities.local_lead(s, s.cur, view)
+    assert "without taking" in opportunities.local_lead(s, s.cur, view)["book"]["check"]
+    s.progress.access_warnings["0000000D"] = "BOOK"
+    assert opportunities.local_lead(s, s.cur, view)["book"]["ref"] == "0000000D"
     s.cur.update(crime_warning=False)
     record = dict(
         before=s.cur, model_obs=dict(target=dict(ref="0000000D", type="BOOK")),
@@ -442,6 +445,7 @@ def test_access_warning_follows_book_search_across_cells_until_rechecked():
     def query():
         return opportunities.query(s, "Endurance")
 
+    mapped["mapped_owner"] = "no confirmed match"
     assert query()["mapped_books"]["Armorer"]["region"] == "Port"
     s.cur.update(target=dict(form_type=24, ref="F"), crime_warning=True)
     assert not opportunities.local_lead(s, s.cur, view)

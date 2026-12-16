@@ -139,15 +139,19 @@ def interaction_target(rec: dict, obs: dict, sampled: set[str], *, pending_fade:
     if (
         not ref or ref in sampled or ref != target.get("ref") or _ref(ref) != _ref(intended)
         or kind != protocol.FORM_TYPES.get(raw.get("form_type"))
-        or target.get("crime_warning") or obs.get("crime_warning")
+        or (kind != "BOOK" and (target.get("crime_warning") or obs.get("crime_warning")))
         or why_not_quiet(obs) != ("fade" if pending_fade else None)
         or (pending_fade and kind in ("NPC_", "CREA"))
     ):
         return None
     if kind == "NPC_" and target.get("dead") is False and target.get("hostile") is False:
         return ref
+    if kind == "BOOK":
+        # Sample the approach for a read-and-Exit check. No transfer is authorized.
+        known = type(obs.get("crime_warning")) is bool and obs["crime_warning"] is target.get("crime_warning")
+        return ref if known and _ref(raw.get("base")) else None
     if (
-        (kind == "BOOK" or (kind == "ACTI" and target.get("name")))
+        kind == "ACTI" and target.get("name")
         and _ref(raw.get("base")) and target.get("crime_warning") is False
         and obs.get("crime_warning") is False
     ):

@@ -499,6 +499,22 @@ def _focus_progress(focus: tuple[str, ...], rows: dict, ranks: dict, major_left:
             out["minor_ranks_needed_at_least"] = sum(gaps.values()) - min(
                 sum(high for _, high in ranges.values()), major_left
             )
+            # The tenth major contributes to the level it closes. A zero minor
+            # minimum alone doesn't tell the driver which rank would do that.
+            if major_left == 1 and len(gaps) == 3 and sum(gaps.values()) == 1:
+                last = next(name for name, gap in gaps.items() if gap)
+                majors = [
+                    skill for skill in selected[last]["major"]
+                    if type(ranks.get(skill)) is int and 0 < ranks[skill] < 100
+                ]
+                if majors:
+                    out["tenth_major_can_complete_focus"] = {
+                        "if_next_major_is": majors,
+                        "projected_gains": {
+                            name: min(100 - row["base"], _attribute_bonus_mult(row["gains"] + gaps[name]))
+                            for name, row in selected.items()
+                        },
+                    }
             if min_major:
                 out["major_ranks_reserved"] = {name: lo for name, (lo, _) in ranges.items() if lo}
             if alternative := _closer_attribute(rows, ranks, gaps, ranges, major_left):

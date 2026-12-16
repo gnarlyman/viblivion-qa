@@ -197,7 +197,7 @@ def test_ready_bed_milestone_requires_matching_legal_live_pick():
     assert C.ready_bed(rec, obs, ready) is None
 
 
-def test_book_approach_needs_live_clear_crime_warning():
+def test_book_approach_needs_matching_live_ownership_signals_for_a_read_probe():
     target = dict(ref="000000AD", type="BOOK", crime_warning=False)
     arrival = dict(
         action=dict(type="go_to", ref=target["ref"]), result={"go_to": {"outcome": "arrived"}},
@@ -209,6 +209,9 @@ def test_book_approach_needs_live_clear_crime_warning():
         dict(crime_warning=True), dict(crime_warning=None), dict(target=dict(ref="AD", form_type=21)),
     ):
         assert C.interaction_target(arrival, {**obs, **change}, set()) is None
+    target["crime_warning"] = True
+    assert C.interaction_target(arrival, dict(obs, crime_warning=True), set()) == target["ref"]
+    assert C.interaction_target(arrival, obs, set()) is None
     target.pop("crime_warning")
     assert C.interaction_target(arrival, obs, set()) is None
 

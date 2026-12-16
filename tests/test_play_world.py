@@ -175,7 +175,7 @@ def test_service_search_keeps_placements_distinct_from_present_providers(tmp_pat
     assert not world._services(b"")
 
 
-def test_static_ownership_prefers_ranked_guild_copy_and_rechecks_live_target(tmp_path):
+def test_owned_books_stay_in_distance_order_and_keep_ownership_information(tmp_path):
     def owner(form, rank=0):
         return _sub(b"XOWN", struct.pack("<I", form)) + _sub(b"XRNK", struct.pack("<i", rank))
 
@@ -199,19 +199,20 @@ def test_static_ownership_prefers_ranked_guild_copy_and_rechecks_live_target(tmp
         world=world.load(master, tmp_path), cur=obs, name_of=lambda *_: "Manual",
     )
     [best] = vision.skill_books(s, obs, {"Block"}, limit=1)
-    assert best["ref"] == "00000013" and "crime_warning" not in best
-    assert best["mapped_owner"] == "saved faction rank matches"
+    assert best["ref"] == "00000011" and "crime_warning" not in best
+    assert best["mapped_owner"] == "no confirmed match"
     hits = vision.compact(vision.survey(s, "skill book Block"))
-    assert hits[1]["mapped_owner"] == hits[2]["mapped_owner"] == "no confirmed match"
+    assert hits[1]["mapped_owner"] == "no confirmed match"
+    assert hits[2]["mapped_owner"] == "saved faction rank matches"
     s.world = world.load(master, tmp_path)
     ranks["000000AA"] = 1
-    assert vision.skill_books(s, obs, {"Block"}, 1)[0]["ref"] == "00000012"
+    assert vision.skill_books(s, obs, {"Block"}, 2)[1]["mapped_owner"] == "saved faction rank matches"
     obs.update(nearby=[dict(ft=21, ref="11", base="1", pos=[5, 0, 0])],
                target=dict(ref="11", form_type=21), crime_warning=False)
     assert vision.skill_books(s, obs, {"Block"}, 1)[0]["ref"] == "00000011"
     obs.update(nearby=[dict(ft=21, ref="12", base="1", pos=[10, 0, 0])],
                target=dict(ref="12", form_type=21), crime_warning=True)
-    assert vision.skill_books(s, obs, {"Block"}, 1)[0]["ref"] == "00000013"
+    assert vision.skill_books(s, obs, {"Block"}, 1)[0]["ref"] == "00000012"
 
 
 def test_skill_book_locations_use_exact_loose_books_on_directed_routes(tmp_path, monkeypatch):

@@ -348,9 +348,13 @@ def _open_book(make_session):
     return turns
 
 
-def test_book_requires_a_live_lawful_activation_exit_and_no_transfer(make_session, tmp_path):
+@pytest.mark.parametrize("owned", [False, True])
+def test_book_requires_known_ownership_agreement_exit_and_no_transfer(make_session, tmp_path, owned):
     turns = _open_book(make_session)
     activation, click, model = turns[-3:]
+    activation["before"]["crime_warning"] = owned
+    turns[1]["after"]["crime_warning"] = owned
+    activation["model_obs"]["target"]["crime_warning"] = owned
 
     def find():
         return discovery._find(turns, 0, tmp_path, "skill_book")
@@ -358,7 +362,12 @@ def test_book_requires_a_live_lawful_activation_exit_and_no_transfer(make_sessio
     case = find()[0]
     assert case["book_base"] == "0002AABB" and case["turn"] == click["turn"]
     for obj, key, value in (
-        (activation["before"], "crime_warning", True),
+        (activation["before"], "crime_warning", not owned),
+        (activation["before"], "crime_warning", None),
+        (activation["before"], "crime_warning", int(owned)),
+        (activation["model_obs"]["target"], "crime_warning", not owned),
+        (activation["model_obs"]["target"], "crime_warning", None),
+        (activation["model_obs"]["target"], "crime_warning", int(owned)),
         (activation["before"]["target"], "form_type", 20),
         (click["after"]["possessions"], "items", [{"id": "2AABB", "count": 1}]),
         (model["action"], "option", 0),
