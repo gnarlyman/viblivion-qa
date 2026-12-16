@@ -70,7 +70,7 @@ from vibqa.sandbox import (
 )
 from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
 from vibqa.script_paste import expand_paste
-from vibqa.weather_sync import apply_weather_pin_shifts
+from vibqa.weather_sync import apply_weather_pin_shifts, repro_weather_pin_skip_reason
 
 GITHUB_REPO = "new-coke/viblivion"
 RETAIL_FRAME_SEC = 1.0 / 60.0  # Matches stand-in binkw32.cpp OBLIVION_FIXED_CLOCK=1 (60.0 Hz)
@@ -1959,7 +1959,21 @@ def run_viblivion_scenario(
         if _resolve_scenario_main_menu_only(cfg, scenario_name):
             scenario_eff["main_menu_only"] = True
         pin_events: list[dict[str, Any]] = []
-        if weather_sync and script_txt is not None:
+        # H-500: an in-engine `@repro` run owns its weather; runtime pins would stall its `@wait`.
+        weather_pin_skipped = (
+            repro_weather_pin_skip_reason(
+                [*_resolve_scenario_viblivion_ini_overrides(cfg, scenario_name), *user_overrides]
+            )
+            if weather_sync
+            else None
+        )
+        if weather_pin_skipped:
+            print(
+                f"[weather_sync] runtime weather pins skipped for {scenario_name}: "
+                f"{weather_pin_skipped} (H-500)",
+                flush=True,
+            )
+        if weather_sync and script_txt is not None and not weather_pin_skipped:
             ws = apply_weather_pin_shifts(
                 script_txt,
                 scenario_name=scenario_name,
@@ -2486,6 +2500,7 @@ def run_viblivion_scenario(
             "timing_mode": timing_mode_str,
             "weather_sync": bool(weather_sync),
             "weather_pin_events": pin_events,
+            **({"weather_pin_skipped": weather_pin_skipped} if weather_pin_skipped else {}),
             "force_high_va": bool(force_high_va and is_shim),
             # Requested setting (a run-config identity used for matching) and what actually ran.
         "load_pause": bool(load_pause and is_shim),
