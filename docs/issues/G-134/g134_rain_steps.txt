@@ -1,0 +1,41 @@
+@repro G-134 rain and clouds step at 60 Hz above 60 FPS
+; Stand still on Talos Bridge in steady rain and look at the sky, then save pictures 2 frames apart.
+; At 240 FPS a 60 Hz simulation step lands on every 4th frame. Pictures 2 frames apart then span one step,
+; then none, then one, and so on.
+; Look at Repro_g134_r0..r7.png: with the bug, every second pair is identical in the sky and the rain.
+; Fixed, and on main, every pair differs.
+; A clear-sky block follows (Repro_g134_c0..c7) for the clouds. Its high timescale also moves the sun.
+@fps 240
+@view first
+tai
+player.PositionWorld 4300 63424 1024 4.7124 Tamriel
+fw 00038EF2 1
+set gamehour to 13
+set timescale to 30
+@wait 1.5s
+player.SetAngle X -30
+player.SetAngle Z 0
+fw 00038EF2 1
+@wait 2s
+@screenshot g134_r0
+@screenshot g134_r1
+@screenshot g134_r2
+@screenshot g134_r3
+@screenshot g134_r4
+@screenshot g134_r5
+@screenshot g134_r6
+@screenshot g134_r7
+; Clear weather, fast clouds.
+fw 00038EEE 1
+set timescale to 2000
+player.SetAngle X -45
+@wait 2s
+@screenshot g134_c0
+@screenshot g134_c1
+@screenshot g134_c2
+@screenshot g134_c3
+@screenshot g134_c4
+@screenshot g134_c5
+@screenshot g134_c6
+@screenshot g134_c7
+set timescale to 30

@@ -1,0 +1,45 @@
+@repro G-88 push parity: walking into Aelwin pushes him as far at 240 FPS as at 60 FPS
+; Walk straight into Aelwin for 1.5 s and measure how far he is pushed along X.
+; Unlike pr92/9_g88.txt, Aelwin is placed in front of the player (moveto with an offset) instead of on top of
+; the player, and both settle for 0.5 s before the walk. In 9_g88.txt, `moveto player` overlaps the two
+; characters; at 60 FPS a physics step runs before the next SetPos line and pushes them ~1 unit apart sideways,
+; at 144/240 FPS it does not, so the walk starts off-centre at 60 FPS only. That setup difference, not the push
+; itself, made 9_g88.txt read 25.12 u at 60 FPS vs 30.23 u at 144/240 FPS on #115.
+; Expected (60 FPS, #115 f896df4, build 163): 32.43 u (V#9877; 144 and 240 FPS gave the same 32.4321, V#9878/V#9879). Run it again with `@fps 60` and `@fps 144`: all three
+; must give the same push. The tolerance is 1 u, so the 240-vs-60 gap of 5 u seen with 9_g88.txt would fail.
+@fps 240
+stopquest Tutorials
+stopquest MQ01
+tai
+player.PositionWorld 6797 63424 1024 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6797
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 270
+player.SetAngle X 0
+player.ForceAV Speed 40
+player.ForceAV Athletics 0
+SetGS fMoveNoWeaponMult 1.0
+SetGS fMoveRunMult 1.5
+SetGS fMoveRunAthleticsMult 0.0
+SetGS fMoveEncumEffect 0.0
+SetGS fMoveEncumEffectNoWea 0.0
+SetGS fMoveSneakMult 1.0
+prid 00185fe1
+enable
+SetRestrained 0
+moveto player -72 0 0
+SetPos X 6725
+SetPos Y 63424
+SetPos Z 1024
+@wait 0.5s
+@print player.GetPos Y
+@print 00185fe1.GetPos Y
+@let start = 00185fe1.GetPos X
+@print $start
+@hold forward 1.5s
+@print 00185fe1.GetPos Y
+@expect $start - 00185fe1.GetPos X == 32.43 +- 1

@@ -1,0 +1,53 @@
+# G-131 A-Bomb door freeze (frame-timed). From weye.ess: coc BravilMagesGuild2ndFloor, then
+# fAnimationMult 600000 held for 60 frames with the console closed (60 Hz shim: +10000 s per frame,
+# fCellAppTime ~600,000 s, past the float32 freeze point for 1/60 s steps, 524,288 s), then 1.
+# Then prid 0005101A + Activate player 1 opens the Mages Guild 2nd floor door and a second Activate
+# closes it. Frozen door (Retail, main, #115): stays closed in every shot. With #17: swings open and shut.
+# shot: weye_start @800
+# shot: door_closed_before @1734
+# shot: open_mid_a @1863
+# shot: open_mid_b @1893
+# shot: open_mid_c @1923
+# shot: open_after @2008
+# shot: close_mid @2131
+# shot: close_after @2246
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tai\nplayer.SetFactionRank 00022296 0\ncoc BravilMagesGuild2ndFloor
+982 key_down 0x29
+986 key_up 0x29
+1212 key_down 0x29
+1216 key_up 0x29
+1224 paste player.SetPos X 20\nplayer.SetPos Y 308.4\nplayer.SetPos Z -2\nplayer.SetAngle Z 90\nplayer.SetAngle X 0
+1466 paste SetINI "fAnimationMult:General" 600000
+1550 key_down 0x29
+1554 key_up 0x29
+1614 key_down 0x29
+1618 key_up 0x29
+1626 paste SetINI "fAnimationMult:General" 1
+1700 key_down 0x29
+1704 key_up 0x29
+1744 key_down 0x29
+1748 key_up 0x29
+1756 paste prid 0005101A\nActivate player 1
+1834 key_down 0x29
+1838 key_up 0x29
+2018 key_down 0x29
+2022 key_up 0x29
+2030 paste Activate player 1
+2072 key_down 0x29
+2076 key_up 0x29

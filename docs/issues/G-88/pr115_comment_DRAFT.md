@@ -51,9 +51,11 @@ Brazier and particle flames change only on frames that run a simulation tick, so
 
 Combined with #113, this PR makes #113's tree wind race much more frequent. Details are on #113.
 
-### Not related to this PR: door and activator animations freezing after long play (G-131)
+### Improved by this PR: doors and activators freezing after long play (G-131)
 
-Long sessions eventually freeze door, container and activator animations, and high frame rates make it happen sooner. The cause is the cell animation clock `fCellAppTime`, a 32-bit float. This PR doesn't cause or change it: `main` `04cedf5` and this PR's `f896df4` both declare `float fCellAppTime;` in `TES.cpp` and add to it the same way. It's listed here only so it isn't mistaken for a regression.
+Long sessions eventually freeze door, container and activator animations. The cause is the cell animation clock `fCellAppTime`, a 32-bit float that stops advancing once each step falls below its precision. On `main` the step is one frame, so at 240 FPS doors freeze after about 36 hours of play time. This PR advances the clock once per fixed 60 Hz tick (`UpdateCellAnimations` runs inside the tick loop), so at any frame rate the freeze point returns to the original game's, about 145 hours.
+
+That explains why the A-Bomb repro (`docs/repro/pr115/10_cell_apptime_abomb_door_freeze.txt`, which pushes the clock to about 150,000 s) freezes doors on `main` at 240 FPS and passes on this PR. The original game's 145-hour freeze remains. Fixing it needs the separate `fCellAppTime` precision fix, not this PR.
 
 ### Not checked
 
