@@ -1,0 +1,41 @@
+@repro PR115-2 Dive Rock steep mountain sprint and cliff jump at 240 FPS
+; Steep downhill sprint on Jerall Mountains without phantom high-FPS air-bounce damage, followed by running cliff jump.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+player.SetAV Health 500
+player.ResetHealth
+player.ForceAV Speed 55
+player.ForceAV Athletics 30
+player.ForceAV Acrobatics 50
+player.PositionWorld 137950 142550 34260 3.927 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetAngle Z 225
+player.SetAngle X 22
+@let x0 = player.GetPos X
+@let z0 = player.GetPos Z
+@press run
+@hold forward 2.5s
+@release run
+@expect $x0 - player.GetPos X > 300
+@expect $z0 - player.GetPos Z > 150
+@expect player.GetAV Health > 400
+player.ResetHealth
+player.SetPos X 137450
+player.SetPos Y 142050
+player.SetPos Z 33880
+player.SetAngle Z 225
+player.SetAngle X 15
+@press run
+@press forward
+@wait 0.4s
+@tap jump
+@wait 2.0s
+@release all
+@screenshot p2_dive_rock_land
+@expect player.GetPos Z < 33820
+@expect player.GetPos X < 137300

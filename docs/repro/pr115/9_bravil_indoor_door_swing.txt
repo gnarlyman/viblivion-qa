@@ -1,0 +1,42 @@
+@repro PR115-9 Bravil Mages Guild 2nd Floor indoor door Open Close and 240 FPS sub-tick interpolation
+; Verify BravilLoadDoorLowerINT03.NIF (1.9667s Open / 2.0000s Close) state progression & 4 consecutive 240 FPS interpolated frames.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+player.SetFactionRank 00022296 0
+coc BravilMagesGuild2ndFloor
+@wait 1.5s
+fw 00038EEE 1
+set gamehour to 12
+player.SetPos X 20
+player.SetPos Y 308.4
+player.SetPos Z -2
+player.SetAngle Z 90
+player.SetAngle X 0
+@wait 0.3s
+@expect 0005101A.GetOpenState == 3
+@tap activate
+@wait 0.35s
+@expect 0005101A.GetOpenState == 2
+@screenshot door240_t035
+@wait 0.50s
+@screenshot door240_f0
+@screenshot door240_f1
+@screenshot door240_f2
+@screenshot door240_f3
+@wait 0.60s
+@expect 0005101A.GetOpenState == 2
+@screenshot door240_t170
+@wait 0.65s
+@expect 0005101A.GetOpenState == 1
+@screenshot door240_open
+prid 0005101A
+Activate player 1
+@wait 1.00s
+@expect 0005101A.GetOpenState == 4
+@screenshot door240_close_mid
+@wait 1.25s
+@expect 0005101A.GetOpenState == 3
+@screenshot door240_closed
