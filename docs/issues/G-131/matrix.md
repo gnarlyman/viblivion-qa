@@ -93,3 +93,104 @@ All runs use `--shim`. The `@repro` runs use `s_repro_idle_long --no-load-pause 
 - **The PR115-6 ragdoll repro stalls under the shim on every #113 build.** It is a harness virtual-clock problem ([H-280](../H-280/README.md)), not a game hang, and it passes without the shim.
 - **Retail repro script portability:** the 600k and 150k `@repro` scripts use `SetNumericINISetting`. That is fine on Viblivion. A Retail or vanilla-console version needs `SetINI "fAnimationMult:General" <n>`.
 - **Concurrency:** I ran up to 10 of my own games while other workers ran 1–2. The host total stayed at 12 or fewer. `@repro` verdicts are deterministic state checks, and every cell repeated.
+
+## 5. Follow-up checks (2026-12-16)
+
+Same builds: 175 = fork #16 `10386f2`, 180 = #16 + #17 `c4d8085`. Retail runs are tagged build 181. Scratch files, scripts and logs are in `E:\ViblivionQA\scratch\g131c\`. No `status='running'` rows were left, and the host stayed at 12 games or fewer.
+
+### 5.1 PR #92 repros `6_g89` and `4_g93a`: **passed**, 180 = 175
+
+- **Scripts:** copies of `origin/main:docs/repro/pr92/6_g89.txt` and `4_g93a.txt` are saved as `{6_g89,4_g93a}_{240,60}.txt`. The `_60` copies change only `@fps 240` to `@fps 60`.
+- **Run form:** `s_repro_idle_long --shim --shim-fps <F> --no-load-pause --no-retail-clock`. `headless_active=true` in every run.
+- **H-280:** neither script stalled under the shim, so no unshimmed reruns were needed.
+
+| Script | FPS | 175 #16 | 180 #16+#17 | Measured (identical in all 4 runs) |
+|---|---|---|---|---|
+| `6_g89` slow creep | 60 | PASS V#10033, V#10047 | PASS V#10037, V#10054 | moved 4.9062 units (needs ≥ 4) |
+| `6_g89` slow creep | 240 | PASS V#10034, V#10048 | PASS V#10039, V#10055 | moved 4.9062 units |
+| `4_g93a` hover-ooze | 60 | PASS V#10035, V#10049 | PASS V#10040, V#10059 | Z = 1023.9003 (needs 1023.90 ± 0.1) |
+| `4_g93a` hover-ooze | 240 | PASS V#10036, V#10050 | PASS V#10041, V#10063 | Z = 1023.9003 |
+
+All 16 runs passed with byte-identical measured values, so #17 changes nothing here. The `timeout` status of the 240 FPS runs comes from `s_repro_idle_long` idling to the quit timer. The verdict was already in `Repro.log`.
+
+### 5.2 Sweep of 180 vs 175 (`--shim --weather-sync`, default widths): **passed**
+
+Both sweeps compare against the same Retail goldens: R#6011 (`s_door_exit`), R#5561 (`s_oblivion_plane`) and R#5513 (`s_actor_script_cmds`). Reports: `sweep_180.json`, `sweep_175.json`, `sweep_{180,175}_plane_r2.json`, and the direct comparison `cb_175_180_norun.json` (`compare-builds --no-run` on the first-sweep runs).
+
+| Scenario | 180 headline (vis / state) | 175 headline (vis / state) | Δ 180−175 | Direct 175↔180 (headline / state / save) | Earlier compare-builds (§3) |
+|---|---|---|---|---|---|
+| `s_door_exit` | 90.60% (85.60 / 93.71) V#10065 | 90.91% (86.22 / 93.71) V#10068 | **−0.31 pp** | 97.77 / 94.84 / 99.89 | −0.43 / −0.41 pp |
+| `s_oblivion_plane` run 1 | 83.53% (81.96 / 78.72) V#10066 | 79.96% (74.82 / 78.72) V#10067 | **+3.57 pp** | 91.22 / 95.37 / 99.99 (IMPROVED_VS_RETAIL), from rerun pair V#10071 vs V#10070 | +5.21 / +3.21 pp |
+| `s_oblivion_plane` rerun | 82.97% (80.83 / 78.72) V#10070 | 77.76% (70.42 / 78.72) V#10071 | **+5.21 pp** | | |
+| `s_actor_script_cmds` | 90.23% (94.53 / 79.9) V#10064 | 90.31% (94.68 / 79.9) V#10069 | **−0.08 pp** | 99.27 / 99.99 / 99.98 | identical, 100% direct |
+
+- **`s_oblivion_plane`:** this was the only delta over 1 pp, so I reran it. The rerun reproduced it: +3.57 and +5.21 pp, the same range as the +5.21 / +3.21 pp in §3. 180 scores 82.97% again, exactly as in §3.
+  - Both builds fail the same state hard gate (state 78.72% on both), so that failure predates #17.
+- **`s_door_exit` direct state 94.84%:** this is run-to-run noise, not #17. A same-build control of 180 V#9997 vs V#10065 gives state 94.90%, while 175 V#9995 vs V#10068 gives 99.93%. The 180 run in this sweep is simply a noisier run (H-31). Its score against Retail moved only −0.31 pp, in line with §3.
+- **`s_actor_script_cmds` direct 99.27%:** under 1 pp, so not rerun. The earlier 100% pair (V#9906/V#9907) cannot serve as a control: comparing old against new runs of the same build gives 19.87% with state 0, so those runs were taken under different settings or an older script.
+- **Verdict:** no regression from #17. The pattern from §3 repeats: `s_oblivion_plane` is better against Retail, `s_door_exit` is slightly lower, and `s_actor_script_cmds` is flat.
+- **Concurrency:** 1–2 AI play sessions were running during the sweeps, so the default width was 8.
+
+### 5.3 Retail comparison of the #17 load rebase: **passed** for the door swing, with two parity differences
+
+**Scenarios.** Both are registered with `vibqa.scenarios.append_scenario`. Each adds only its own entry to `scenarios/index.json` (status `unconfirmed`, `world_anchor_frame` 750). Both are run without `--weather-sync`.
+
+- **`s_door_abomb_rebase`** (sha `46620f41…`) is the form in the brief:
+  - It copies `s_door_abomb_freeze` up to the door activation, with `SetINI "fAnimationMult:General" 100000` instead of 600000.
+  - It then runs console `save qa_rb` with the door mid-swing, then `load qa_rb`, takes dense shots every 6 frames from 1998 to 2136, and closes the door from the console.
+  - **Name change:** the save is `qa_rb`, not `abomb_rb`. The runners keep only `qa_*.ess`, and the name was needed to read `fCellAppTime`.
+- **`s_door_abomb_rebase_qs`** (sha `ef130ad4…`) is a variant I added. The console `load` holds the door in Retail (see below), so the swing could not be compared after a load. This variant does this instead:
+  - console `save qa_rb` (for the timer value);
+  - close the console so the door swings again;
+  - **F5 quicksave at frame 1926**, mid-swing with the console closed;
+  - **F9 quickload at 1940**;
+  - shots every 5 frames from 1946 to 2121, then close the door.
+  - **Stale runs:** R#10051, V#10052 and V#10053 used an earlier version, in which `save qa_rb` lost its first characters because the console reopened only 8 frames after it closed. Ignore them.
+
+**`fCellAppTime`** (`ess_celltime.py`):
+
+| Engine | Console load runs | F5/F9 runs | `qa_rb.ess` (before load) | `qa_end.ess` (after load) |
+|---|---|---|---|---|
+| Retail | R#10042, R#10044 | R#10057, R#10062 | 107,735.05 / 107,734.37 | 107,742.74 (F5/F9). The console-load runs wrote no `qa_end`, because the console was still open |
+| 175 #16 | V#10043, V#10045 | V#10058, V#10061 | 107,701–107,703 | 107,702.9–107,709.3 (not rebased) |
+| 180 #16+#17 | V#10038, V#10046 | V#10056, V#10060 | 107,701.1–107,703.3 | **1,277.0–1,278.5**, in [64, 4160). That is `64 + fmod(t, 4096)` plus about 7 s of play |
+
+**Door swing across the F5/F9 load.** I measured the x-position (in a 640 px shot) of the door's leading edge in each shot. Both runs of each engine gave identical values.
+
+| Frame | 1924 | 1934 | 1946 | 1976 | 1981 | 1991 | 2001 | 2011 | 2021 | 2031 | 2041 | 2051 | 2061 | 2066+ |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Retail R#10057/R#10062 | 165 | 182 | 194 | 248 | 262 | 288 | 313 | 335 | 352 | 363 | 367 | 367 | 367 | 367 (open) |
+| 175 V#10058/V#10061 | 164 | 180 | 194 | 243 | 256 | 283 | 308 | 331 | 349 | 361 | 366 | 367 | 367 | 367 |
+| 180 V#10056/V#10060 | 166 | 185 | loading screen | black | 183 | 206 | 232 | 260 | 288 | 315 | 337 | 355 | 365 | 367 |
+
+Closed is 148 and fully open is 367.
+
+- **180 continues the swing correctly.** It reappears at 183, which is the angle around the quicksave (166–185). There is no jump, no snap shut, no restart from closed and no freeze.
+- **Same motion as Retail:** from the matching angle on, the curve and speed match Retail within about 2 px. Retail goes 248 → 262 → 275 → 288 → 301 → 313 → … → 367; 180 goes 246 → 260 → 274 → 288 → 302 → 315 → … → 367.
+- **0.5 s behind Retail:** 180 runs about 30 frames behind, because the door does not move during its loading screen. Retail keeps it moving through a short black fade.
+- **Opening and closing complete on all engines:** all three engines show the door fully open (2066–2190), mid-close (2420) and closed (2520).
+- **175 matches Retail** within a few pixels in every frame.
+
+**Two parity differences on 180.** Both happen only when the live timer is ≥ 16,384 s. They are side effects of #17's in-session load path (`LoadGlobalData` detaches the player and runs `ClearAllCells`, §2). They are not door bugs.
+
+1. **Same-cell load shows a full loading screen on 180.**
+   - Retail and 175 reload the same interior with only a black fade: frames 1951–1971 with F5/F9, and 1998–2022 with the console load.
+   - 180 shows the "Loading..." screen (1946–1961 and 1998–2010), then a fade.
+   - Every save/load after about 4.5 h of uptime therefore costs a visible loading screen and about 0.5 s more than vanilla.
+2. **Menu state after the load differs.**
+   - **Console `load`:** Retail and 175 keep the console open after "Game Loaded", so the door stays held in menu mode until the console closes. On 180 the console is closed after the load and the door resumes at once.
+   - **Effect on this scenario:** the scripted console toggle at 2240 closes the console on Retail and 175 but opens it on 180. The close-door command therefore runs only on 180. On Retail and 175 it is typed into the game and casts the equipped spell (Retail/175 shot 2380).
+   - **F5/F9:** 180 shows a HUD message after the load, "You can't Quickload while the game is paused." Retail and 175 do not (V#10056, frames 1981–2150).
+   - **Probable cause, not verified:** F9 is read a second time during 180's longer load, while the game is paused.
+
+**Shots** (inspected):
+
+- [`rebase_qs_side_by_side.png`](rebase_qs_side_by_side.png): F5/F9 variant. Rows are Retail R#10057, 175 V#10058 and 180 V#10056. Columns are the pre-save shots (1924, 1934), then the shots after the load.
+- [`rebase_console_side_by_side.png`](rebase_console_side_by_side.png): console-load form. Rows are Retail R#10042, 175 V#10043 and 180 V#10038.
+  - Retail and 175 keep the console open, and the door holds its pre-save angle from 1888 to 2220. 180 shows a loading screen at 2004 and resumes at the same angle (2028), then opens and closes.
+
+**Not checked:**
+
+- Loading a high-uptime save across engines, for example a 180 save loaded in Retail.
+- Loads from a different cell.
+- Whether the loading screen also appears on 180 when the timer is under 16,384 s. By the code it should not, but I did not run that case.

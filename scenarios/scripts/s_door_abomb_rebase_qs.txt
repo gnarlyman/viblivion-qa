@@ -1,0 +1,104 @@
+# G-131 / fork #17 load-rebase check, quicksave variant. Same as s_door_abomb_rebase up to the door
+# activation (fCellAppTime pushed to ~100,000 s: above #17's 16,384 s rebase threshold, below the 524,288 s
+# 60 Hz freeze point). Then: console `save qa_rb` (for the timer value; the console pauses cell animation),
+# close the console so the door swings again, F5 quicksave mid-swing with the console closed, F9 quickload,
+# dense shots after the load, then close the door from the console. Unlike a console `load`, which leaves the
+# Retail console open (door held in menu mode), F9 returns every engine straight to gameplay, so the
+# post-load swing can be compared shot for shot. Run without --weather-sync (interior).
+# shot: weye_start @800
+# shot: door_closed_before @1734
+# shot: qs_open_a @1844
+# shot: qs_console @1880
+# shot: qs_resumed @1918
+# shot: qs_pre_save @1924
+# shot: qs_after_quicksave @1934
+# shot: qs_post_load_00 @1946
+# shot: qs_post_load_01 @1951
+# shot: qs_post_load_02 @1956
+# shot: qs_post_load_03 @1961
+# shot: qs_post_load_04 @1966
+# shot: qs_post_load_05 @1971
+# shot: qs_post_load_06 @1976
+# shot: qs_post_load_07 @1981
+# shot: qs_post_load_08 @1986
+# shot: qs_post_load_09 @1991
+# shot: qs_post_load_10 @1996
+# shot: qs_post_load_11 @2001
+# shot: qs_post_load_12 @2006
+# shot: qs_post_load_13 @2011
+# shot: qs_post_load_14 @2016
+# shot: qs_post_load_15 @2021
+# shot: qs_post_load_16 @2026
+# shot: qs_post_load_17 @2031
+# shot: qs_post_load_18 @2036
+# shot: qs_post_load_19 @2041
+# shot: qs_post_load_20 @2046
+# shot: qs_post_load_21 @2051
+# shot: qs_post_load_22 @2056
+# shot: qs_post_load_23 @2061
+# shot: qs_post_load_24 @2066
+# shot: qs_post_load_25 @2071
+# shot: qs_post_load_26 @2076
+# shot: qs_post_load_27 @2081
+# shot: qs_post_load_28 @2086
+# shot: qs_post_load_29 @2091
+# shot: qs_post_load_30 @2096
+# shot: qs_post_load_31 @2101
+# shot: qs_post_load_32 @2106
+# shot: qs_post_load_33 @2111
+# shot: qs_post_load_34 @2116
+# shot: qs_post_load_35 @2121
+# shot: qs_late_a @2150
+# shot: qs_late_b @2190
+# shot: close_mid_a @2380
+# shot: close_mid_b @2420
+# shot: close_after @2520
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tai\nplayer.SetFactionRank 00022296 0\ncoc BravilMagesGuild2ndFloor
+982 key_down 0x29
+986 key_up 0x29
+1212 key_down 0x29
+1216 key_up 0x29
+1224 paste player.SetPos X 20\nplayer.SetPos Y 308.4\nplayer.SetPos Z -2\nplayer.SetAngle Z 90\nplayer.SetAngle X 0
+1466 paste SetINI "fAnimationMult:General" 100000
+1550 key_down 0x29
+1554 key_up 0x29
+1614 key_down 0x29
+1618 key_up 0x29
+1626 paste SetINI "fAnimationMult:General" 1
+1700 key_down 0x29
+1704 key_up 0x29
+1744 key_down 0x29
+1748 key_up 0x29
+1756 paste prid 0005101A\nActivate player 1
+1834 key_down 0x29
+1838 key_up 0x29
+1846 key_down 0x29
+1850 key_up 0x29
+1870 paste save qa_rb
+1910 key_down 0x29
+1914 key_up 0x29
+1926 key_down 0x3F
+1930 key_up 0x3F
+1940 key_down 0x43
+1944 key_up 0x43
+2240 key_down 0x29
+2244 key_up 0x29
+2252 paste prid 0005101A\nActivate player 1
+2340 key_down 0x29
+2344 key_up 0x29
