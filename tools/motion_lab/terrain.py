@@ -91,6 +91,9 @@ ACTIONS = {
     # Only the wind moves the scenery, so the image metrics measure sway.
     "tree_storm": "still",
     # Same spot at noon, looking up so the canopy fills the tracked region.
+    # G-130: the sway phase carries the wind of the weather picked at random
+    # before the first console opens. That pick varies with FPS, build and
+    # run, so compare sway paths only between runs with the same history.
     "tree_storm_canopy": "still",
 }
 

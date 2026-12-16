@@ -1,0 +1,80 @@
+From 43a0341e3fcb6d1608a04cbbf58239e4009c326a Mon Sep 17 00:00:00 2001
+From: Mike Schon <gnarlyman@proton.me>
+Date: Tue, 15 Dec 2026 23:46:43 -0700
+Subject: [PATCH] DIAG G-91: force player character controller into
+ HK_CHARACTER_FLYING (QA only, not for upstream)
+
+[HAVOK] iDiagForceFlying 0/1/2 forces the player's controller into bhkCharacterStateFlying, or requests the vanilla FLYING -> ON_GROUND landing once. Publishes fDiagFlyDt, fDiagFlyVelX/Y/Z, fDiagFlyLandDV and iDiagFlySteps as INI values for @repro reads.
+---
+ src/BSHavok/bhkCharacterController.cpp | 38 ++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/src/BSHavok/bhkCharacterController.cpp b/src/BSHavok/bhkCharacterController.cpp
+index 9c29614..c8d6f89 100644
+--- a/src/BSHavok/bhkCharacterController.cpp
++++ b/src/BSHavok/bhkCharacterController.cpp
+@@ -250,6 +250,7 @@
+ #include "TESShared/NiTreeCtrl.h"
+ #include "TESShared/TESScriptCompiler.h"
+ #include "TESShared/Settings/Setting.h"
++#include "TESShared/Settings/XINISetting.h"
+ #include "TESShared/Sky/Clouds.h"
+ #include "TESShared/Sky/Moon.h"
+ #include "TESShared/Sky/Precipitation.h"
+@@ -2679,6 +2680,18 @@ void bhkCharacterController::SetVelocityModifier(const NiPoint3& arVelocity, flo
+ // down. Returns 2 when a transient flag of 0xE0 is set.
+ // Name & args src: OR PDB.
+ // FUNCTION PC1.2.1 0x00896000 XB1.2.1 0x8279EAE8 PC1.2 0x006EE450 PC1.1 0x0071EA50 PC1.0 0x0071FD30 XB1.0 ?.
++// DIAG G-91 QA only (not for upstream): force the player's controller into HK_CHARACTER_FLYING so
++// bhkCharacterStateFlying::Update runs on vanilla content. [HAVOK] iDiagForceFlying: 0 off, 1 force flying on
++// every player step, 2 request the vanilla FLYING -> ON_GROUND transition once (landing impulse). Results are
++// published as INI values so an @repro script can read them with GetNumericINISetting.
++SettingT<INISettingCollection> iDiagForceFlying("iDiagForceFlying:HAVOK", 0);
++SettingT<INISettingCollection> fDiagFlyDt("fDiagFlyDt:HAVOK", 0.0f);
++SettingT<INISettingCollection> fDiagFlyVelX("fDiagFlyVelX:HAVOK", 0.0f);
++SettingT<INISettingCollection> fDiagFlyVelY("fDiagFlyVelY:HAVOK", 0.0f);
++SettingT<INISettingCollection> fDiagFlyVelZ("fDiagFlyVelZ:HAVOK", 0.0f);
++SettingT<INISettingCollection> fDiagFlyLandDV("fDiagFlyLandDV:HAVOK", 0.0f);
++SettingT<INISettingCollection> iDiagFlySteps("iDiagFlySteps:HAVOK", 0);
++
+ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
+ {
+     MoveData* pParams = &arData;
+@@ -2871,9 +2884,34 @@ MOVE_RESULTS bhkCharacterController::Move(MoveData& arData)
+                 else
+                     bOnGround = bsupported | (((uiFlags & 0x200) ? true : false));
+                 SetSupported(bOnGround);
++                // DIAG G-91 QA only.
++                const bool bDiagPlayer = pPlayer && pPlayer->GetCharController() == this;
++                bool bDiagLanding = false;
++                const float fDiagVz0 = rVelocity(2);
++                if (bDiagPlayer && iDiagForceFlying.uValue.i == 1)
++                {
++                    m_currentState = HK_CHARACTER_FLYING;
++                    eWantState = HK_CHARACTER_MAX_STATE_ID;
++                }
++                else if (bDiagPlayer && iDiagForceFlying.uValue.i == 2 && GetState() == HK_CHARACTER_FLYING)
++                {
++                    eWantState = HK_CHARACTER_ON_GROUND;
++                    bDiagLanding = true;
++                }
+                 HK_TIMER_BEGIN("update character state", HK_NULL);
+                 GetCurrentState()->Update(*this);
+                 HK_TIMER_END();
++                if (bDiagPlayer)
++                {
++                    fDiagFlyDt.uValue.f = rStep.m_deltaTime;
++                    fDiagFlyVelX.uValue.f = rVelocity(0);
++                    fDiagFlyVelY.uValue.f = rVelocity(1);
++                    fDiagFlyVelZ.uValue.f = rVelocity(2);
++                    if (iDiagForceFlying.uValue.i == 1)
++                        iDiagFlySteps.uValue.i++;
++                    if (bDiagLanding)
++                        fDiagFlyLandDV.uValue.f = rVelocity(2) - fDiagVz0;
++                }
+                 if (phkObject)
+                     ((hkCharacterProxy*)phkObject)->setLinearVelocity(rVelocity);
+                 brunIntegrate = true;
+-- 
+2.56.0.windows.3
+

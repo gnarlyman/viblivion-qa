@@ -1,0 +1,106 @@
+@repro G-128 brightness series after melee hits (60 FPS)
+; Same setup as the V#9652/V#9653 decal repro. One screenshot every 200 ms from before the first swing to 3 s after the last.
+@fps 60
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tgm
+tai
+player.additem 000229BA 1
+player.equipitem 000229BA
+@view first
+@wait 1s
+@ref npc = player.PlaceAtMe 000224E2 1 80 0
+@wait 1s
+@print $npc.GetAV Magicka
+@tap ready
+@wait 400ms
+@screenshot t00
+@wait 200ms
+@screenshot t01
+@wait 200ms
+@screenshot t02
+@wait 200ms
+@hold attack 200ms
+@screenshot t03
+@wait 200ms
+@screenshot t04
+@wait 200ms
+@screenshot t05
+@wait 200ms
+@screenshot t06
+@wait 200ms
+@screenshot t07
+@wait 200ms
+@screenshot t08
+@print $npc.GetAV Magicka
+@hold attack 200ms
+@screenshot t09
+@wait 200ms
+@screenshot t10
+@wait 200ms
+@screenshot t11
+@wait 200ms
+@screenshot t12
+@wait 200ms
+@screenshot t13
+@wait 200ms
+@screenshot t14
+@print $npc.GetAV Magicka
+@hold attack 200ms
+@screenshot t15
+@wait 200ms
+@screenshot t16
+@wait 200ms
+@screenshot t17
+@wait 200ms
+@screenshot t18
+@wait 200ms
+@screenshot t19
+@wait 200ms
+@screenshot t20
+@print $npc.GetAV Magicka
+@hold attack 200ms
+@screenshot t21
+@wait 200ms
+@screenshot t22
+@wait 200ms
+@screenshot t23
+@wait 200ms
+@screenshot t24
+@wait 200ms
+@screenshot t25
+@wait 200ms
+@screenshot t26
+@print $npc.GetAV Magicka
+@wait 200ms
+@screenshot t27
+@wait 200ms
+@screenshot t28
+@wait 200ms
+@screenshot t29
+@wait 200ms
+@screenshot t30
+@wait 200ms
+@screenshot t31
+@wait 200ms
+@screenshot t32
+@wait 200ms
+@screenshot t33
+@wait 200ms
+@screenshot t34
+@wait 200ms
+@screenshot t35
+@wait 200ms
+@screenshot t36
+@wait 200ms
+@screenshot t37
+@wait 200ms
+@screenshot t38
+@wait 200ms
+@screenshot t39
+@wait 200ms
+@screenshot t40
+@wait 200ms
+@screenshot t41
+@print $npc.GetAV Magicka

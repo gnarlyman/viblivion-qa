@@ -1,0 +1,88 @@
+# G-131 / fork #17 load-rebase check (frame-timed). Copy of s_door_abomb_freeze with the clock pushed to
+# ~100,000 s instead of 600,000 (SetINI "fAnimationMult:General" 100000 for 60 console-closed frames at 60 Hz).
+# That is above #17's 16,384 s load-rebase threshold but below the 60 Hz float32 freeze point (524,288 s),
+# so the door works on Retail and on every build. Open the Mages Guild 2nd floor door (prid 0005101A +
+# Activate player 1), save qa_rb mid-swing from the console (console pauses cell animation), load qa_rb,
+# then dense shots after the load to find the first gameplay frame in each engine, then close the door.
+# Expected: Retail and builds without #17 keep fCellAppTime ~100,000 s across the load; a #17 build rebases it
+# into [64, 4160) on load. The door should continue its swing from the saved angle in every engine.
+# shot: weye_start @800
+# shot: door_closed_before @1734
+# shot: rb_open_a @1868
+# shot: rb_pre_save @1888
+# shot: rb_console_open @1900
+# shot: rb_after_save @1960
+# shot: rb_post_load_00 @1998
+# shot: rb_post_load_01 @2004
+# shot: rb_post_load_02 @2010
+# shot: rb_post_load_03 @2016
+# shot: rb_post_load_04 @2022
+# shot: rb_post_load_05 @2028
+# shot: rb_post_load_06 @2034
+# shot: rb_post_load_07 @2040
+# shot: rb_post_load_08 @2046
+# shot: rb_post_load_09 @2052
+# shot: rb_post_load_10 @2058
+# shot: rb_post_load_11 @2064
+# shot: rb_post_load_12 @2070
+# shot: rb_post_load_13 @2076
+# shot: rb_post_load_14 @2082
+# shot: rb_post_load_15 @2088
+# shot: rb_post_load_16 @2094
+# shot: rb_post_load_17 @2100
+# shot: rb_post_load_18 @2106
+# shot: rb_post_load_19 @2112
+# shot: rb_post_load_20 @2118
+# shot: rb_post_load_21 @2124
+# shot: rb_post_load_22 @2130
+# shot: rb_post_load_23 @2136
+# shot: rb_post_load_late_a @2160
+# shot: rb_post_load_late_b @2190
+# shot: rb_post_load_late_c @2220
+# shot: close_mid_a @2380
+# shot: close_mid_b @2420
+# shot: close_after @2520
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tai\nplayer.SetFactionRank 00022296 0\ncoc BravilMagesGuild2ndFloor
+982 key_down 0x29
+986 key_up 0x29
+1212 key_down 0x29
+1216 key_up 0x29
+1224 paste player.SetPos X 20\nplayer.SetPos Y 308.4\nplayer.SetPos Z -2\nplayer.SetAngle Z 90\nplayer.SetAngle X 0
+1466 paste SetINI "fAnimationMult:General" 100000
+1550 key_down 0x29
+1554 key_up 0x29
+1614 key_down 0x29
+1618 key_up 0x29
+1626 paste SetINI "fAnimationMult:General" 1
+1700 key_down 0x29
+1704 key_up 0x29
+1744 key_down 0x29
+1748 key_up 0x29
+1756 paste prid 0005101A\nActivate player 1
+1834 key_down 0x29
+1838 key_up 0x29
+1890 key_down 0x29
+1894 key_up 0x29
+1902 paste save qa_rb
+1970 paste load qa_rb
+2240 key_down 0x29
+2244 key_up 0x29
+2252 paste prid 0005101A\nActivate player 1
+2340 key_down 0x29
+2344 key_up 0x29
