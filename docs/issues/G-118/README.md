@@ -5,7 +5,7 @@
 | **ID** | `G-118` |
 | **Domain** | Game Issue (`viblivion` High-FPS Parity — `TES4_FPS_UNLOCK`) / Rendering & Magic Shaders (`ParticleShaderProperty`) |
 | **Category / Title** | `ParticleShaderProperty::UpdateParticles` Integer Truncation Starves & Burst-Stutters NPC Spell Effect Shaders Above `72–216 FPS` (Amplified by PR #113 FPS Gains) |
-| **Status** | **FIX ON FORK — [`gnarlyman/viblivion` `fix/particle-spawn-high-fps`](https://github.com/gnarlyman/viblivion/tree/fix/particle-spawn-high-fps) `b0c26d4` (on `origin/main` `04cedf5`); verified 60/144/240 FPS (see "Fix" below). Still open on `main`. Not reproduced on #115 (fixed 60 Hz effect tick).** |
+| **Status** | **FORK PR OPEN — [`gnarlyman/viblivion#24`](https://github.com/gnarlyman/viblivion/pull/24) (2026-12-16). FIX ON FORK — [`gnarlyman/viblivion` `fix/particle-spawn-high-fps`](https://github.com/gnarlyman/viblivion/tree/fix/particle-spawn-high-fps) `b0c26d4` (on `origin/main` `04cedf5`); verified 60/144/240 FPS (see "Fix" below). Still open on `main`. Not reproduced on #115 (fixed 60 Hz effect tick).** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 | **Related** | [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113) (amplifies exposure via higher combat FPS + [`G-119`](../G-119/README.md) combat shader-trim hitches) |
 
