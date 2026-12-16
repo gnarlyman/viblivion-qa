@@ -48,6 +48,10 @@ function fmtMs(ms) {
   return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s` : `${s}s`;
 }
 
+function fmtCost(cost) {
+  return cost == null ? "Unknown" : `$${Number(cost).toFixed(2)}`;
+}
+
 function invText(inv) {
   if (!inv || typeof inv !== "object") return "";
   return Object.entries(inv).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ");
@@ -80,7 +84,7 @@ function cardBody(s) {
     s.hp !== undefined && s.hp !== null ? `hp ${Math.round(s.hp)}` : "",
     s.guide_step ? `guide ${s.guide_step}` : "",
     s.t_ms ? `game ${fmtMs(s.t_ms)}` : "",
-    s.cost_usd ? `$${Number(s.cost_usd).toFixed(2)}` : "",
+    s.cost_usd == null ? "Cost unknown" : fmtCost(s.cost_usd),
   ].filter(Boolean);
   const lastLine = s.waiting_reason && s.state === "waiting_slot"
     ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>`
@@ -89,7 +93,7 @@ function cardBody(s) {
       : "";
   return `
     <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${stateBadge(s)}</div>
-    <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}</div>
+    <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}${s.driver ? ` / <span class="mono">${esc(s.driver)}</span>` : ""}</div>
     ${s.quest ? `<div class="ai-card-line">Quest <b>${esc(s.quest)}</b>${s.inventory ? ` · ${invText(s.inventory)}` : ""}</div>` : ""}
     ${lastLine}
     <div class="live-card-stats mono">${stats.map((x) => `<span>${esc(x)}</span>`).join("")}<span class="ai-age" data-at="${esc(s.updated_at || "")}">${esc(fmtRelative(s.updated_at))}</span></div>`;
@@ -138,10 +142,10 @@ function recentTable(rows) {
     <th>Session</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Cost</th><th>Finished</th>
   </tr></thead><tbody>${rows.map((s) => `<tr>
     <td><a class="mono" href="#ai?s=${encodeURIComponent(s.session_id)}">${esc(s.label || s.session_id)}</a></td>
-    <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}</td>
+    <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}${s.driver ? ` / ${esc(s.driver)}` : ""}</td>
     <td>${stateBadge(s)}</td><td class="mono">${esc(s.stop_reason || "")}</td><td>${esc(s.gate || "")}</td>
     <td class="num mono">${esc(s.model_turns ?? s.turn ?? "")}</td>
-    <td class="num mono">${s.cost_usd ? "$" + Number(s.cost_usd).toFixed(2) : ""}</td>
+    <td class="num mono">${fmtCost(s.cost_usd)}</td>
     <td>${esc(fmtRelative(s.finished_at || s.updated_at))}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -369,7 +373,7 @@ async function renderDetail(root, sid) {
     const sh = `<div class="stat-row">${[
       statTile("Turn", esc(s.turn ?? "–"), s.max_turns ? `of ${esc(s.max_turns)}` : ""),
       statTile("Health", s.hp !== undefined && s.hp !== null ? esc(Math.round(s.hp)) : "–"),
-      statTile("Cost", s.cost_usd ? "$" + Number(s.cost_usd).toFixed(2) : "$0"),
+      statTile("Cost", fmtCost(s.cost_usd)),
       statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
     ].join("")}</div>${s.inventory ? `<div class="ai-card-line">${invText(s.inventory)}</div>` : ""}${
       d.verdict ? `<div class="ai-card-line">Verdict ${stateBadge(s)} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${

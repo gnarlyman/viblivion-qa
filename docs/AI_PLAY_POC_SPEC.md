@@ -4,6 +4,8 @@
 
 This is the agreed first implementation that follows the three review passes in [AI_PLAY_DESIGN.md](AI_PLAY_DESIGN.md). It is a build specification. Where it differs from the design document, this file wins for session 1. Session 1 has been built; section 13 lists every place the implementation departs from the text below and why.
 
+**Current model support.** See [selecting and evaluating a driver](AI_PLAY_MODELS.md). The session 1 driver list below describes the original implementation.
+
 **Project objective.** [AI play tests the Viblivion port against Retail Oblivion](AI_PLAY_DESIGN.md#what-ai-play-tests). Session 1 established control of the player. [Section 17](#17-status-and-next-steps-15-december-2026) describes how autonomous play can grow sweep coverage.
 
 ## 1. Goal and scope
@@ -680,6 +682,10 @@ Build an autonomous Viblivion playtester that starts at **New Game**, plays thro
 
 Report progress, newly exercised functions, scenarios retained in sweeps and confirmed port defects separately. Compare suspect outcomes with Retail and rule out harness errors and normal variation. A successful quest alone cannot establish parity or complete coverage.
 
+**First checkpoint investigation.** [The autonomous investigation workflow](AI_PLAY_INVESTIGATION.md) recovered the Sanctum door interaction from two independent plays, reproduced it with omission controls against Retail and retained it in the confirmed sweep registry. The door check passed on builds 135 and 151. The separate [Baurus positioning difference](issues/G-122/README.md) remains under investigation. This establishes behavioral coverage only.
+
+**Expanded checkpoint investigation.** [Tutorial findings](reports/tutorial_interactions/README.md) cover key consumption, Take All, spoken dialogue and attacks. Each promoted test has a measured effect and an omission control. Under the [functional parity policy](AI_PLAY_INVESTIGATION.md#functional-parity), the two rat encounters in [G-123](issues/G-123/README.md) are low-priority observations. They demonstrate replay divergence without establishing incorrect damage, a broken interaction or a progression block.
+
 **First New Game result.** On build 135, Sonnet 5.5 chose New, created Hero, entered the prison, walked toward Valen Dreth and acknowledged the movement tutorial. [NG_model_01, trace and screenshots](issues/H-197/README.md#first-autonomous-opening) reached the ten-turn cap at the locked gate for $0.076. The shim requested the permitted movie skip. No human decisions or quest markers guided play. Later branches passed the prison scene, Natural Caverns, Imperial Subterrane and the audience in The Sanctum. Keep the opening pilot separate from that lineage.
 
 ### Guided developer QA
@@ -706,7 +712,7 @@ The first end-to-end check is to create a character at New Game and leave the se
 
 `play breadcrumbs learn NG_full_03 --out <new-file>` audits a clean, autonomous title start and repeats the New Game judge. It extracts ten candidates from this session. The five supported effects are dialogue after making room, reaching an escort, approaching a speaker, obtaining a key from a body and crossing a door. The matcher uses live targets and local context, with one short offer per decision. It never selects an action. Only an explicit `play start --breadcrumbs <file>` sends advice. The session manifest carries the snapshot, and the model receives just the suggestion, expected change and confidence.
 
-`play breadcrumbs learn <fresh-session-ids> --base <file> --out <new-file>` verifies the prompts, inputs and outcomes against that snapshot, then scores once per independent run. Each session gets a review with its evidence and the score change across the batch. A stalled attempt can teach a local failure. Only a verified finish supplies new trace candidates. A measured contrast between successful and blocked attempts can propose a revision with no inherited votes. A recovery branch can use the same snapshot but cannot vote. The initial auditor supports the Claude CLI and the English New Game goal. Other drivers, goals and build changes need their own evidence checks.
+`play breadcrumbs learn <fresh-session-ids> --base <file> --out <new-file>` verifies the prompts, inputs and outcomes against that snapshot, then scores once per independent run. Each session gets a review with its evidence and the score change across the batch. A stalled attempt can teach a local failure. Only a verified finish supplies new trace candidates. A measured contrast between successful and blocked attempts can propose a revision with no inherited votes. A recovery branch can use the same snapshot but cannot vote. The English New Game auditor supports [Claude CLI, Codex CLI and compatible Chat Completions providers](AI_PLAY_MODELS.md). Providers must supply enough evidence to reconcile each response. A playable session may still be ineligible for learning. Other goals and build changes need their own evidence checks.
 
 For an expired dialogue hint, review can [learn a timing condition](issues/H-218/README.md#learning-when-to-offer-a-conversation) from repeated changes in a previous speaker's life state. The snapshot stores the evidence separately from advice and votes. At play time the harness checks the condition before using the one offer for that encounter. The driver gets the same short suggestion and can still solve the encounter without it.
 

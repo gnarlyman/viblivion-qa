@@ -1,4 +1,4 @@
-"""Drivers that choose one action per turn (spec section 8): mock, external, claude-cli.
+"""Drivers that choose one action per turn (spec section 8).
 
 A driver sees only the DecisionRequest (goal text, fixed rules, recent turn summaries, its own note,
 the model-facing observation and an optional screenshot). It never sees the shim observation, the
@@ -20,6 +20,9 @@ from typing import Any, Protocol
 
 from vibqa.play.protocol import REPLY_SCHEMA
 
+RECENT_TURNS = 8
+MODEL_DRIVERS = ("claude-cli", "codex-cli", "openai-compatible")
+
 
 @dataclass(slots=True)
 class DecisionRequest:
@@ -39,11 +42,12 @@ class Decision:
     reply: Any  # parsed reply object (or a raw string the session will reject)
     raw: str = ""
     usage: dict[str, Any] = field(default_factory=dict)
-    cost_usd: float = 0.0
+    cost_usd: float | None = 0.0
     latency_s: float = 0.0
     source: str = "model"  # model | mock | external
     error: str | None = None  # transport error (no reply)
     prompt: str = ""
+    model_id: str | None = None
 
 
 class Driver(Protocol):

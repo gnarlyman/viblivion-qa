@@ -1,0 +1,254 @@
+[
+  {
+    "investigation": "92544225726d4b9da55e8d08daf69716",
+    "node": "NG_v4_03_t00847",
+    "target": "00159838",
+    "captures": 12,
+    "builds": {
+      "135": {
+        "verification": {
+          "passed": false,
+          "reasons": [
+            "s_probe_combat_00159838_00022ff6_use_2 did not verify the recorded interaction",
+            "s_probe_combat_00159838_00022ff6_use_2 retail #2: target life state did not match the experimental condition",
+            "s_probe_combat_00159838_00022ff6_use_1 did not verify the recorded interaction",
+            "s_probe_combat_00159838_00022ff6_use_1 retail #4: target life state did not match the experimental condition"
+          ],
+          "similarity_differences": [
+            "s_probe_combat_00159838_00022ff6_omit_1",
+            "s_probe_combat_00159838_00022ff6_omit_2",
+            "s_probe_combat_00159838_00022ff6_use_2",
+            "s_probe_combat_00159838_00022ff6_use_1"
+          ],
+          "comparisons_for_review": [],
+          "priority": "low",
+          "interpretation": "The same inputs led to different life states. Contact was not established. Escalate only with evidence of a broken interaction or blocked progress.",
+          "outcome": "replay_variation",
+          "positive_passes": {
+            "retail": 0,
+            "viblivion": 2
+          }
+        },
+        "pairs": [
+          {
+            "condition": "omit_1",
+            "retail": 1,
+            "port": 5,
+            "verdict": "PARTIAL_MATCH",
+            "interaction": "verified",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "omit_2",
+            "retail": 3,
+            "port": 6,
+            "verdict": "PARTIAL_MATCH",
+            "interaction": "verified",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "use_1",
+            "retail": 4,
+            "port": 8,
+            "verdict": "DIVERGED",
+            "interaction": "replay_variation",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "use_2",
+            "retail": 2,
+            "port": 7,
+            "verdict": "DIVERGED",
+            "interaction": "replay_variation",
+            "hard_gate_failed": false
+          }
+        ]
+      },
+      "151": {
+        "verification": {
+          "passed": false,
+          "reasons": [
+            "s_probe_combat_00159838_00022ff6_use_2 did not verify the recorded interaction",
+            "s_probe_combat_00159838_00022ff6_use_2 retail #2: target life state did not match the experimental condition",
+            "s_probe_combat_00159838_00022ff6_use_1 did not verify the recorded interaction",
+            "s_probe_combat_00159838_00022ff6_use_1 retail #4: target life state did not match the experimental condition"
+          ],
+          "similarity_differences": [
+            "s_probe_combat_00159838_00022ff6_omit_2",
+            "s_probe_combat_00159838_00022ff6_use_2",
+            "s_probe_combat_00159838_00022ff6_use_1",
+            "s_probe_combat_00159838_00022ff6_omit_1"
+          ],
+          "comparisons_for_review": [],
+          "priority": "low",
+          "interpretation": "The same inputs led to different life states. Contact was not established. Escalate only with evidence of a broken interaction or blocked progress.",
+          "outcome": "replay_variation",
+          "positive_passes": {
+            "retail": 0,
+            "viblivion": 2
+          }
+        },
+        "pairs": [
+          {
+            "condition": "omit_1",
+            "retail": 1,
+            "port": 9,
+            "verdict": "PARTIAL_MATCH",
+            "interaction": "verified",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "omit_2",
+            "retail": 3,
+            "port": 12,
+            "verdict": "PARTIAL_MATCH",
+            "interaction": "verified",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "use_1",
+            "retail": 4,
+            "port": 10,
+            "verdict": "DIVERGED",
+            "interaction": "replay_variation",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "use_2",
+            "retail": 2,
+            "port": 11,
+            "verdict": "DIVERGED",
+            "interaction": "replay_variation",
+            "hard_gate_failed": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "investigation": "7eec1a3a2f5c44b1991649d0da1322b4",
+    "node": "NG_crumb_02_t00891",
+    "target": "00038818",
+    "captures": 12,
+    "builds": {
+      "135": {
+        "verification": {
+          "passed": false,
+          "reasons": [
+            "s_probe_combat_00038818_00022ff6_use_1 did not verify the recorded interaction",
+            "s_probe_combat_00038818_00022ff6_use_1 viblivion #6: target life state did not match the experimental condition",
+            "s_probe_combat_00038818_00022ff6_use_2 did not verify the recorded interaction",
+            "s_probe_combat_00038818_00022ff6_use_2 viblivion #7: target life state did not match the experimental condition"
+          ],
+          "similarity_differences": [
+            "s_probe_combat_00038818_00022ff6_omit_2",
+            "s_probe_combat_00038818_00022ff6_omit_1",
+            "s_probe_combat_00038818_00022ff6_use_1",
+            "s_probe_combat_00038818_00022ff6_use_2"
+          ],
+          "comparisons_for_review": [],
+          "priority": "low",
+          "interpretation": "The same inputs led to different life states. Contact was not established. Escalate only with evidence of a broken interaction or blocked progress.",
+          "outcome": "replay_variation",
+          "positive_passes": {
+            "retail": 2,
+            "viblivion": 0
+          }
+        },
+        "pairs": [
+          {
+            "condition": "omit_1",
+            "retail": 1,
+            "port": 8,
+            "verdict": "PARTIAL_MATCH",
+            "interaction": "verified",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "omit_2",
+            "retail": 2,
+            "port": 5,
+            "verdict": "PARTIAL_MATCH",
+            "interaction": "verified",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "use_1",
+            "retail": 4,
+            "port": 6,
+            "verdict": "DIVERGED",
+            "interaction": "replay_variation",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "use_2",
+            "retail": 3,
+            "port": 7,
+            "verdict": "DIVERGED",
+            "interaction": "replay_variation",
+            "hard_gate_failed": false
+          }
+        ]
+      },
+      "151": {
+        "verification": {
+          "passed": false,
+          "reasons": [
+            "s_probe_combat_00038818_00022ff6_use_1 did not verify the recorded interaction",
+            "s_probe_combat_00038818_00022ff6_use_1 viblivion #12: target life state did not match the experimental condition",
+            "s_probe_combat_00038818_00022ff6_use_2 did not verify the recorded interaction",
+            "s_probe_combat_00038818_00022ff6_use_2 viblivion #9: target life state did not match the experimental condition"
+          ],
+          "similarity_differences": [
+            "s_probe_combat_00038818_00022ff6_omit_1",
+            "s_probe_combat_00038818_00022ff6_omit_2",
+            "s_probe_combat_00038818_00022ff6_use_1",
+            "s_probe_combat_00038818_00022ff6_use_2"
+          ],
+          "comparisons_for_review": [],
+          "priority": "low",
+          "interpretation": "The same inputs led to different life states. Contact was not established. Escalate only with evidence of a broken interaction or blocked progress.",
+          "outcome": "replay_variation",
+          "positive_passes": {
+            "retail": 2,
+            "viblivion": 0
+          }
+        },
+        "pairs": [
+          {
+            "condition": "omit_1",
+            "retail": 1,
+            "port": 10,
+            "verdict": "PARTIAL_MATCH",
+            "interaction": "verified",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "omit_2",
+            "retail": 2,
+            "port": 11,
+            "verdict": "PARTIAL_MATCH",
+            "interaction": "verified",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "use_1",
+            "retail": 4,
+            "port": 12,
+            "verdict": "DIVERGED",
+            "interaction": "replay_variation",
+            "hard_gate_failed": false
+          },
+          {
+            "condition": "use_2",
+            "retail": 3,
+            "port": 9,
+            "verdict": "DIVERGED",
+            "interaction": "replay_variation",
+            "hard_gate_failed": false
+          }
+        ]
+      }
+    }
+  }
+]

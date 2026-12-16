@@ -64,3 +64,42 @@ def test_preview_identity_and_first_frame() -> None:
         assert poll(card("c", 2)) == ["c"]
         assert page.locator(".ai-grid .empty-state").count() == 0
         browser.close()
+
+
+def test_driver_and_cost_display() -> None:
+    pw = pytest.importorskip("playwright.sync_api")
+    static = Path(ai_web.__file__).with_name("static")
+    with pw.sync_playwright() as p:
+        if not Path(p.chromium.executable_path).exists():
+            pytest.skip("Install Playwright Chromium to run the AI overview check")
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
+        page.route("http://qa/views/ai.js", lambda r: r.fulfill(path=static / "views/ai.js"))
+        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        page.goto("http://qa/#ai")
+        page.evaluate("""async () => {
+            window.setTimeout = () => {};
+            window.fetch = async () => Response.json({
+                active: [{session_id: "a", driver: "codex-cli", cost_usd: null}],
+                recent: [{session_id: "b", driver: "openai-compatible", cost_usd: 0}]
+            });
+            await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+        }""")
+        assert "codex-cli" in page.locator(".ai-card").inner_text()
+        assert "Cost unknown" in page.locator(".ai-card").inner_text()
+        assert "openai-compatible" in page.locator(".ai-recent").inner_text()
+        assert "$0.00" in page.locator(".ai-recent").inner_text()
+        page.evaluate("""async () => {
+            location.hash = '#ai?s=a';
+            window.fetch = async () => Response.json({
+                session: {session_id: 'a', driver: 'codex-cli', cost_usd: null, active: false},
+                guidance: {turn: 1, hint: {page: 1, total: 1, reason: 'requested', instruction: 'Go'}},
+                events: []
+            });
+            await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+        }""")
+        assert "Unknown" in page.locator(".ai-stats").inner_text()
+        assert "codex-cli" in page.locator(".ai-stats").inner_text()
+        assert "AI requested" in page.locator(".ai-guidance").inner_text()
+        browser.close()

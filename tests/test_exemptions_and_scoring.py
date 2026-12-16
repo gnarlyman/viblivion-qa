@@ -600,7 +600,7 @@ def _make_orchestrator_cfg(tmp_path: Path) -> tuple[AppConfig, object]:
 
 
 def test_load_run_state_prioritizes_shim_state_jsonl_and_falls_back(tmp_path: Path) -> None:
-    assert COMPARE_REPORT_CACHE_VERSION == 9
+    assert COMPARE_REPORT_CACHE_VERSION == 10
     cfg, db = _make_orchestrator_cfg(tmp_path)
 
     r_bid = db.create_build(engine_kind="retail", label="retail")

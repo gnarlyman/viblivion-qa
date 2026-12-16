@@ -14,14 +14,15 @@
 | --- | ---: | --- |
 | **Open Game Issues — Staged Only (`G-91`)** | **1** | `G-91` (omitted from `#92`, staged `wt_high_fps_physics`; zero vanilla runtime callers) |
 | **Open Game Issues — Upstream PRs (`#92`, `#99`, `#112`)** | **11** | `G-53` (`#112` draft), `G-35, G-54, G-68, G-86..G-89, G-93` (`#92` draft), `G-90, G-92` (`#99` draft) |
-| **Open / Investigating Game Issues (`G-*`, `I-06`)** | **37** | Remaining open/candidate `G-*` items (incl. `G-71`, `G-83`, user-reported `G-100`, `G-104`..`G-107`, `G-109`..`G-110`, `G-112`..`G-119`) + `I-06` |
-| **Open Harness / QA / Oracle Issues (`H-*`)** | **67** | Strictly in `viblivion-qa` |
+| **Open / Investigating Game Issues (`G-*`, `I-06`)** | **38** | Remaining open/candidate `G-*` items (incl. `G-71`, `G-83`, user-reported `G-100`, `G-104`..`G-107`, `G-109`..`G-110`, `G-112`..`G-119`, `G-122`) + `I-06` |
+| **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
+| **Open Harness / QA / Oracle Issues (`H-*`)** | **68** | Strictly in `viblivion-qa` |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **100** | Merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
-| **~~Resolved Harness / QA / Oracle Items~~** | **150** | Includes `H-197..H-219` New Game harness fixes, `H-220` AI preview ordering and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
+| **~~Resolved Harness / QA / Oracle Items~~** | **154** | Includes `H-197..H-219` New Game harness fixes, `H-220` AI preview ordering and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 
 ---
 
-## Open & Staged Game Issues (49)
+## Open & Staged Game Issues (50)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -74,14 +75,24 @@
 | **[G-117](issues/G-117/README.md)** | Game Issue (candidate) / Audio (OpenAL output device, hardware change) | **OPEN — user-reported; likely cause by code reading: `alcOpenDevice(0)` once, never reopened** | Sound Does Not Follow a Change of Audio Output Device While the Game Is Running (`AudioOpenAL.cpp:706`; no `ALC_CONNECTED` / `alcReopenDeviceSOFT`) | Reported 2026-12-13 |
 | **[G-118](issues/G-118/README.md)** | Game Issue (`viblivion` High-FPS Parity) / Rendering & Magic Shaders (`ParticleShaderProperty`) | **OPEN — confirmed on `main` (`b624331c`) & [PR #113](https://github.com/new-coke/viblivion/pull/113) (`45bbd7e0`); amplified by PR #113 FPS gains** | `ParticleShaderProperty::UpdateParticles` Truncates `iSpawn` Without Remainder Accumulator, Starving/Stuttering NPC Fire/Frost Spell Shaders Above `72–216 FPS` | 4 assets (`YellowTickCave02`, `s_yt_particle_fps_shim`), [PR #113](https://github.com/new-coke/viblivion/pull/113), [`G-119`](issues/G-119/README.md) |
 | **[G-119](issues/G-119/README.md)** | Game Issue / Vulkan RHI Shader & Pipeline Compilation (`PrepareDraw` / `TrimmedOf`) | **OPEN — `6.6–8.9 ms` cold hitch on `main`; amplified `3x–10x` to `20.6–106.8 ms` in [PR #113](https://github.com/new-coke/viblivion/pull/113) (`45bbd7e0`)** | First Cold Scamp Summon & Mage Combat Spell Shaders Trigger `20–106 ms` Synchronous `TrimmedOf` `shaderc` + Cold `VkPipeline` Stutters (`Summon #2/#3` Hitch-Free) | `VkProfile.csv` / `FPSFrames.csv` (`s_weye_scamp_cold`, `s_yt_combat_live`), [PR #113](https://github.com/new-coke/viblivion/pull/113) |
+| **[G-122](issues/G-122/README.md)** | Game candidate / AI & cell transitions | **Investigating on main `30628bd`.** | Baurus obscures the Emperor after entering the Sanctum. Load timing remains a possible cause. | [s_probe_cell_000226a2_00022282, R#9438 / V#9439 and repeat controls](issues/G-122/README.md) |
 | **[I-06](issues/I-06/README.md)** | Needs Triage | **OPEN — cause unknown, user-reported recurring** | Controls — Strafe Bindings Saved as `003F3F3F` (Strafing Stops Working) | - |
 
 ---
 
-## Open Harness / QA / Oracle Issues (67)
+## Low-priority observations (1)
+
+| ID | Domain | Status | Observation | Evidence |
+| --- | --- | --- | --- | --- |
+| **[G-123](issues/G-123/README.md)** | Combat & movement | **Low priority, no defect established.** | Two rat encounters diverge as positions change. Reopen for blocked progression or a demonstrated combat rule violation. | [Both checkpoints, controls and corrected timing on builds 135 and 151](issues/G-123/README.md) |
+
+---
+
+## Open Harness / QA / Oracle Issues (68)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| **[H-222](issues/H-222/README.md)** | Harness / QA Runner | **OPEN on build 135 (`5a9f1a0`).** | Unexpected Codex CLI event made an otherwise recovered decision ineligible for learning | [Sol decision 9, Terra control and model trial](issues/H-222/README.md) |
 | **[H-221](issues/H-221/README.md)** | Harness / QA Runner | **OPEN on build 135 (`5a9f1a0`).** | Injury advice reports no danger during repeated health loss | [NG_v4_01 and NG_v4_03 in Natural Caverns](issues/H-221/README.md) |
 | **[H-21](issues/H-21/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | `--weather-sync` Collisions, Post-Shift Frame Hook Miss & Unpaused State-Track Skew | `weather_sync.py`, `viblivion_runner.py` |
 | **[H-22](issues/H-22/README.md)** | Harness / QA | **OPEN (`viblivion-qa` only)** | Same-Frame Shot vs Console (`0x29`) Phase Offset (`--shim`) | `s_wave2_magic_vampire_shrine.txt` |
@@ -264,10 +275,14 @@
 
 ---
 
-## Resolved Harness / QA / Oracle Items (150)
+## Resolved Harness / QA / Oracle Items (154)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| ~~**[H-226](issues/H-226/README.md)**~~ | Harness / QA Comparator & Runner | **Fixed locally, builds 135 and 151.** | Separate measured survival from system failures and reject incomplete combat evidence. | [G-123, 140 archived captures and adverse controls](issues/H-226/README.md) |
+| ~~**[H-225](issues/H-225/README.md)**~~ | Harness / QA Comparator | **Fixed locally, builds 135, 151 and 153.** | Retail and shim state counters labeled the same completed update one frame apart. | [Two rat encounters, movement controls and 140 archived probe captures](issues/H-225/README.md) |
+| ~~**[H-224](issues/H-224/README.md)**~~ | Harness / QA Comparator | **Fixed locally, builds 135 and 151.** | Late tutorial popup invalidated the Baurus dialogue control | [20 archived captures, popup and speaker controls](issues/H-224/README.md) |
+| ~~**[H-223](issues/H-223/README.md)**~~ | Harness / QA Runner | **Fixed locally, build 135.** | Premature completion during an interrupted arrival now gets a retry | [Terra decision 248 replay, three driver controls, separate checkpoint pass](issues/H-223/README.md) |
 | ~~**[H-220](issues/H-220/README.md)**~~ | Harness / QA WebUI | **Fixed locally on build 135.** | Active AI previews changed places each poll and queued cards missed their first frame | [NG_v4_01..03, 36 frame matches and Chromium controls](issues/H-220/README.md) |
 | ~~**[H-219](issues/H-219/README.md)**~~ | Harness / QA Runner | **Fixed locally on build 135 (`5a9f1a0`).** | Failed CLI launch counted as an extra reply during breadcrumb audit | [NG_v3_02 turn 223 and controls](issues/H-219/README.md) |
 | ~~**[H-218](issues/H-218/README.md)**~~ | Harness / QA Runner | **Fixed in harness on build 135 (`5a9f1a0`).** | Dialogue hints expired too early | [V4 replay and live suppression, positive delivery verified offline](issues/H-218/README.md#v4-live-checks) |

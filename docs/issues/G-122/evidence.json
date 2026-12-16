@@ -1,0 +1,267 @@
+{
+  "investigation": "e1cae43dcbe14a28b5b5047df6f057fb",
+  "scenario": "s_probe_cell_000226a2_00022282",
+  "source": {
+    "kind": "cell_change",
+    "turn": 1972,
+    "seq": 1836,
+    "model_turn": 153,
+    "target": "000226A2",
+    "source": "00022288",
+    "destination": "00022282",
+    "position": [
+      776.5345,
+      6453.4136,
+      -1186.0996
+    ],
+    "label": "Door to The Sanctum",
+    "key_frames": 3,
+    "session_id": "NG_full_03",
+    "node_id": "NG_full_03_t01970",
+    "save_sha256": "8bf571ab500b1c54092733bbf74029de84e870a1564cdb6fd81ef6eb8e9b7b49",
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "repetitions": 2
+  },
+  "script_sha256": "b412bc86d31bd6bfa5290916504fb8c680ba794000316a978171ffd54ce06f66",
+  "trial_build_map": {
+    "1": 135,
+    "5": 151
+  },
+  "build_git_sha": {
+    "135": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "151": "30628bd659f600c9c8b2e403bf8643f12680f261"
+  },
+  "pairs": [
+    {
+      "registry": "trial",
+      "build": 135,
+      "case": "omit_1",
+      "retail": {
+        "run": 2,
+        "input": false,
+        "observed": "00022288",
+        "error": 0.416,
+        "postload_start": null
+      },
+      "viblivion": {
+        "run": 7,
+        "input": false,
+        "observed": "00022288",
+        "error": 0.416,
+        "postload_start": null
+      },
+      "headline_pct": 99.69,
+      "visual_pct": 99.39,
+      "state_memory_pct": 100.0,
+      "verdict_label": "NEAR_MATCH"
+    },
+    {
+      "registry": "trial",
+      "build": 135,
+      "case": "omit_2",
+      "retail": {
+        "run": 3,
+        "input": false,
+        "observed": "00022288",
+        "error": 0.416,
+        "postload_start": null
+      },
+      "viblivion": {
+        "run": 8,
+        "input": false,
+        "observed": "00022288",
+        "error": 0.416,
+        "postload_start": null
+      },
+      "headline_pct": 99.69,
+      "visual_pct": 99.39,
+      "state_memory_pct": 100.0,
+      "verdict_label": "NEAR_MATCH"
+    },
+    {
+      "registry": "trial",
+      "build": 135,
+      "case": "use_1",
+      "retail": {
+        "run": 1,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 1014
+      },
+      "viblivion": {
+        "run": 6,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 178
+      },
+      "headline_pct": 85.98,
+      "visual_pct": 79.64,
+      "state_memory_pct": 89.03,
+      "verdict_label": "PARTIAL_MATCH"
+    },
+    {
+      "registry": "trial",
+      "build": 135,
+      "case": "use_2",
+      "retail": {
+        "run": 4,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 1014
+      },
+      "viblivion": {
+        "run": 5,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 178
+      },
+      "headline_pct": 85.98,
+      "visual_pct": 79.64,
+      "state_memory_pct": 89.03,
+      "verdict_label": "PARTIAL_MATCH"
+    },
+    {
+      "registry": "trial",
+      "build": 151,
+      "case": "omit_1",
+      "retail": {
+        "run": 2,
+        "input": false,
+        "observed": "00022288",
+        "error": 0.416,
+        "postload_start": null
+      },
+      "viblivion": {
+        "run": 10,
+        "input": false,
+        "observed": "00022288",
+        "error": 0.416,
+        "postload_start": null
+      },
+      "headline_pct": 99.69,
+      "visual_pct": 99.39,
+      "state_memory_pct": 100.0,
+      "verdict_label": "NEAR_MATCH"
+    },
+    {
+      "registry": "trial",
+      "build": 151,
+      "case": "omit_2",
+      "retail": {
+        "run": 3,
+        "input": false,
+        "observed": "00022288",
+        "error": 0.416,
+        "postload_start": null
+      },
+      "viblivion": {
+        "run": 12,
+        "input": false,
+        "observed": "00022288",
+        "error": 0.416,
+        "postload_start": null
+      },
+      "headline_pct": 99.69,
+      "visual_pct": 99.39,
+      "state_memory_pct": 100.0,
+      "verdict_label": "NEAR_MATCH"
+    },
+    {
+      "registry": "trial",
+      "build": 151,
+      "case": "use_1",
+      "retail": {
+        "run": 1,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 1014
+      },
+      "viblivion": {
+        "run": 11,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 178
+      },
+      "headline_pct": 85.98,
+      "visual_pct": 79.64,
+      "state_memory_pct": 89.03,
+      "verdict_label": "PARTIAL_MATCH"
+    },
+    {
+      "registry": "trial",
+      "build": 151,
+      "case": "use_2",
+      "retail": {
+        "run": 4,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 1014
+      },
+      "viblivion": {
+        "run": 9,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 178
+      },
+      "headline_pct": 85.98,
+      "visual_pct": 79.64,
+      "state_memory_pct": 89.03,
+      "verdict_label": "PARTIAL_MATCH"
+    },
+    {
+      "registry": "shared",
+      "build": 151,
+      "case": "permanent",
+      "retail": {
+        "run": 9436,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 1014
+      },
+      "viblivion": {
+        "run": 9437,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 178
+      },
+      "headline_pct": 85.98,
+      "visual_pct": 79.64,
+      "state_memory_pct": 89.03,
+      "verdict_label": "PARTIAL_MATCH"
+    },
+    {
+      "registry": "shared",
+      "build": 151,
+      "case": "permanent",
+      "retail": {
+        "run": 9438,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 1014
+      },
+      "viblivion": {
+        "run": 9439,
+        "input": true,
+        "observed": "00022282",
+        "error": 0.416,
+        "postload_start": 178
+      },
+      "headline_pct": 85.98,
+      "visual_pct": 79.64,
+      "state_memory_pct": 89.03,
+      "verdict_label": "PARTIAL_MATCH"
+    }
+  ],
+  "shim_sha256": "0263c4922638fa166f6eec03630d5153db9deda5fbe017a95578e7533a7c1ae8"
+}

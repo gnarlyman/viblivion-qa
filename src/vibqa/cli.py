@@ -39,6 +39,7 @@ from vibqa.config import (
 )
 from vibqa.db import Database
 from vibqa.doctor import REQUIRED_STANDINS, detect_vs2022, run_doctor
+from vibqa.probes import PREFIX as PROBE_PREFIX
 from vibqa.runners.cross_save import (
     DIRECTION_RETAIL_TO_VIB,
     DIRECTION_VIB_TO_RETAIL,
@@ -86,10 +87,15 @@ from vibqa.web.app import create_app
 from vibqa.worker import run_worker_loop
 
 
-def _confirmed_with_scripts(cfg: AppConfig, confirmed: list[dict[str, object]]) -> list[dict[str, object]]:
+def _confirmed_with_scripts(
+    cfg: AppConfig, confirmed: list[dict[str, object]], *, shim: bool = True
+) -> list[dict[str, object]]:
     """H-149: the default sweep set skips confirmed DB scenarios whose script file is gone."""
     kept: list[dict[str, object]] = []
     for sc in confirmed:
+        if not shim and str(sc["name"]).startswith(PROBE_PREFIX):
+            print(f"[sweep] skipping {sc['name']}: physical interaction requires --shim", flush=True)
+            continue
         if (cfg.scenarios_dir / "scripts" / f"{sc['name']}.txt").is_file():
             kept.append(sc)
         else:
@@ -662,7 +668,7 @@ def _compare_builds_impl(
                 return 1
             scenarios.append(sc)
     else:
-        scenarios = _confirmed_with_scripts(cfg, all_confirmed)
+        scenarios = _confirmed_with_scripts(cfg, all_confirmed, shim=mode_norm == "shim")
     # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
     scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
 
@@ -1257,7 +1263,7 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 return 1
             scenarios.append(sc)
     else:
-        scenarios = _confirmed_with_scripts(cfg, all_confirmed)
+        scenarios = _confirmed_with_scripts(cfg, all_confirmed, shim=mode_norm == "shim")
     # Longest first (LPT): long scenarios started last leave one instance running alone at the end (H-27).
     scenarios.sort(key=lambda s: (-int(s.get("exit_frame") or 1800), str(s["name"])))
 
@@ -1294,7 +1300,8 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 golden_fallbacks[sc_name] = why
-        if args.resume:
+        # Legacy compact comparison rows do not contain per-engine probe evidence.
+        if args.resume and not sc_name.startswith(PROBE_PREFIX):
             resumed = _find_resumable_comparison(
                 db,
                 sc_name,
@@ -1611,10 +1618,12 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
                 "audio_config_pct": (tracks.get("audio_config") or {}).get("pct"),
                 "stability_rhi_pct": (tracks.get("stability_rhi") or {}).get("pct"),
                 "hard_gate_failed": card.get("hard_gate_failed"),
+                **({"probe": card["probe"]} if "probe" in card else {}),
                 "verdict_label": card.get("verdict_label"),
             },
             (
                 f"{sc_name}: {card.get('verdict_label')} "
+                f"{'interaction=' + card['probe']['status'] + ' ' if 'probe' in card else ''}"
                 f"head={card.get('headline_pct')}% vis={(tracks.get('visual') or {}).get('pct')}% "
                 f"state={(tracks.get('state_memory') or {}).get('pct')}% "
                 f"R#{base_id} V#{cand_id} ({vs.get('wall_seconds')}s)"
@@ -1766,7 +1775,7 @@ def _parse_pr_numbers(raw_values: list[str]) -> list[int]:
     return out
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vibqa", description="viblivion differential QA harness")
     parser.add_argument("--config", help="Path to config.toml", default=None)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -2389,10 +2398,16 @@ def main(argv: list[str] | None = None) -> int:
     wrk.add_argument("--once", action="store_true", help="Process at most one queued job and exit")
     wrk.add_argument("--poll-interval", type=float, default=1.0)
 
-    from vibqa.play.cli import add_play_parser, play_main
+    from vibqa.play.cli import add_play_parser
 
     add_play_parser(sub)
+    return parser
 
+
+def main(argv: list[str] | None = None) -> int:
+    from vibqa.play.cli import play_main
+
+    parser = _parser()
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
 

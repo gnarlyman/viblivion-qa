@@ -1,0 +1,42 @@
+{
+  "source": "NG_models_terra_01",
+  "decision": 248,
+  "model": "gpt-6.1-terra",
+  "effort": "low",
+  "rules": "d735b75d7e562bcb111ca244d4b33a506517e893311f64404312bcc7d303bc0f",
+  "original_prompt_sha256": "2def1d8402d0d81250df0c8c3114bace280318535dacfd9b2081f475ade718cb",
+  "original_action": "done",
+  "original_last": null,
+  "menu": [
+    {
+      "i": 0,
+      "label": "Continue"
+    },
+    {
+      "i": 1,
+      "label": "Make this my active quest"
+    }
+  ],
+  "new_last": {
+    "action": "activate",
+    "frames": 1,
+    "resume_play": "Dismiss the notification and resume play before reporting completion"
+  },
+  "new_prompt_sha256": "fdb568d76702aabcd0d867372f75374c017c65431b021a00f13b7393b4f736ff",
+  "replay": [
+    {
+      "usage": {
+        "input_tokens": 2343,
+        "output_tokens": 54,
+        "cache_read_input_tokens": 7040,
+        "cache_creation_input_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "action": {
+        "type": "menu_select",
+        "option": 0
+      },
+      "repair_error": null
+    }
+  ]
+}

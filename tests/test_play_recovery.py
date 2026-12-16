@@ -60,6 +60,7 @@ class FakeLaunches:
         self.results: list[dict[str, Any]] = []
         self.events: list[tuple[str, str]] = []
         self.options: list[S.PlayOptions] = []
+        self.rules: list[str] = []
         self.time = 0.0
         self.refused_node = ""
         monkeypatch.setattr(cli, "monotonic", lambda: self.time)
@@ -71,6 +72,7 @@ class FakeLaunches:
         )
 
     def make_driver(self, cfg: AppConfig, args: argparse.Namespace, directory: Path, rules: str) -> Any:
+        self.rules.append(rules)
         self.events.append(("driver", directory.name))
         return SimpleNamespace(name=args.driver or cfg.play.driver_provider, model="example")
 
@@ -144,6 +146,26 @@ def test_default_recovers_latest_save_with_new_driver_and_shared_limits(
     assert [run["session_id"] for run in summary["attempts"]] == ["first", "retry-1"]
     assert [run["stop_reason"] for run in summary["attempts"]] == [reason, "complete"]
     assert summary["aggregate"] == {"model_turns": 7, "virtual_ms": 7000, "wall_s": 14.0, "cost_usd": 0.75}
+
+
+@pytest.mark.parametrize("provider", ["codex-cli", "openai-compatible"])
+def test_unpriced_drivers_recover_without_claiming_zero_cost(launcher, capsys, provider):
+    launcher.results = [_result(cost_usd=None), _result("complete", cost_usd=None)]
+    args = _args("--driver", provider, "--model", "model", "--no-driver-images")
+    assert cli._start(launcher.cfg, args) == 0
+    assert len(launcher.options) == 2
+    assert not any(o.driver_images for o in launcher.options)
+    assert len(launcher.rules) == 2 and all("text-only" in r for r in launcher.rules)
+    assert all("requests a screenshot" not in r for r in launcher.rules)
+    assert launcher.options[1].from_node == "save-1"
+    assert _output(capsys)[-1]["aggregate"]["cost_usd"] is None
+
+
+@pytest.mark.parametrize("sid", ["..", "../outside", "C:\\elsewhere"])
+def test_session_id_cannot_escape_session_root(launcher, sid):
+    with pytest.raises(SystemExit, match="session ID"):
+        cli._start(launcher.cfg, _args("--session-id", sid))
+    assert not launcher.events
 
 
 def test_recovery_falls_back_to_starting_node_at_most_once(launcher: FakeLaunches) -> None:

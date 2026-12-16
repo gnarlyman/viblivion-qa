@@ -36,6 +36,7 @@ from vibqa.compare.state_diff import (
     build_unpaused_frame_lookup,
     parse_retail_input_log,
     parse_retail_state_log,
+    parse_shim_state_jsonl,
 )
 from vibqa.config import AppConfig
 from vibqa.crash_dumps import (
@@ -47,12 +48,15 @@ from vibqa.crash_dumps import (
 )
 from vibqa.db import Database
 from vibqa.perf import LiveFps
+from vibqa.probe_effects import archive_snapshot
+from vibqa.probes import evaluate, load_probe
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.runners.console_autoclose import (
     AUTOCLOSE_CONSOLE_PREFIXES,
     find_redundant_autoclose_tilde_indices,
     is_autoclose_console_command,
 )
+from vibqa.runners.retail_oracle import capture_inputs_fingerprint, retail_inputs_current
 from vibqa.sandbox import (
     create_junction,
     diff_host_snapshots,
@@ -729,10 +733,20 @@ def _load_retail_reference_for_scenario(
     retail_run_id: int | None = None,
     weather_sync: bool = False,
     allow_weather_sync_mismatch: bool = False,
+    probe: dict[str, Any] | None = None,
 ) -> tuple[list[StateSample], dict[str, int], list[FaceCheck]]:
     """Load Retail StateSamples, save checkpoints, and FaceChecks for scenario alignment."""
+    inputs = capture_inputs_fingerprint(cfg, scenario_name, probe=probe) if probe is not None else None
     if retail_run_id is not None:
         full = db.get_run(int(retail_run_id))
+        if inputs is not None and (
+            not full
+            or full.get("status") != "ok"
+            or full.get("scenario_name") != scenario_name
+            or full.get("engine_kind") != "retail"
+            or not retail_inputs_current(cfg, full, inputs)
+        ):
+            raise ValueError(f"Retail reference run #{retail_run_id} does not match probe {scenario_name}")
         if full and full.get("status") == "ok":
             samples, save_frames, face_checks = _extract_retail_run_reference(cfg, full)
             if samples:
@@ -763,13 +777,13 @@ def _load_retail_reference_for_scenario(
     candidates = preferred if not allow_weather_sync_mismatch else (preferred or ok_runs)
     for r in candidates:
         full = db.get_run(int(r["id"]))
-        if not full:
+        if not full or (inputs is not None and not retail_inputs_current(cfg, full, inputs)):
             continue
         samples, save_frames, face_checks = _extract_retail_run_reference(cfg, full)
         if samples:
             return samples, save_frames, face_checks
 
-    if not weather_sync:
+    if not weather_sync and probe is None:
         fallback = cfg.golden_dir / scenario_name / "state.log"
         fallback_in = cfg.golden_dir / scenario_name / "input.log"
         if fallback.is_file():
@@ -1800,6 +1814,7 @@ def run_viblivion_scenario(
     scenario = get_current_scenario(db, cfg.scenarios_dir, scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
+    probe, probe_save = load_probe(cfg.scenarios_dir, scenario_name)
 
     _validate_retail_weather_sync_baseline(
         db,
@@ -1818,6 +1833,8 @@ def run_viblivion_scenario(
             f"Unsupported gpu_profile {gpu_profile!r}; expected one of {VALID_GPU_PROFILES}"
         )
     is_shim = mode_norm == "shim"
+    if probe is not None and not is_shim:
+        raise ValueError(f"Probe {scenario_name} requires --shim for physical input and telemetry")
     drain_conflict = check_drain_workers_conflict(
         drain_workers=bool(drain_workers and is_shim), thread_sched=bool(thread_sched and is_shim)
     )
@@ -1912,7 +1929,11 @@ def run_viblivion_scenario(
 
         for name in ("Plugins.txt", "DLCList.txt"):
             shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
-        shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
+        staged_save = sandbox_saves / "weye.ess"
+        if probe_save is None:
+            shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", staged_save)
+        else:
+            staged_save.write_bytes(probe_save)
 
         retail_samples, retail_save_frames, retail_face_checks = _load_retail_reference_for_scenario(
             cfg,
@@ -1921,6 +1942,7 @@ def run_viblivion_scenario(
             retail_run_id=retail_run_id,
             weather_sync=weather_sync,
             allow_weather_sync_mismatch=allow_weather_sync_mismatch,
+            probe=probe,
         )
         script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
         script_txt = (
@@ -2031,6 +2053,16 @@ def run_viblivion_scenario(
         if scenario_ini_overrides or user_overrides:
             overrides = [*overrides, *scenario_ini_overrides, *user_overrides]
         main_menu_only = bool(scenario_eff.get("main_menu_only"))
+        if probe is not None:
+            if main_menu_only:
+                raise ValueError(f"Probe {scenario_name} requires a loaded save")
+            overrides = [
+                *overrides,
+                ("General", "sHarnessLoadSave", "weye"),
+                ("General", "fHarnessLoadDelay", "1.5"),
+                ("General", "sHarnessConsole", ""),
+                ("General", "sHarnessPadScript", ""),
+            ]
         preworld_sync = (
             h121_preworld_sync_spec()
             if (eff_retail_clock and not main_menu_only)
@@ -2088,11 +2120,13 @@ def run_viblivion_scenario(
                 env["VK_RHI_VALIDATION"] = validation_mode
         if int(guard_heap) in (1, 2):
             env["TES4_GUARD_HEAP"] = str(int(guard_heap))
+        probe_trigger_frame = None
         if is_shim:
             shim_script_path = sandbox_dir / "shim_input.txt"
-            if script_txt is not None:
-                shim_script_txt = extract_shim_script_from_retail_script(
-                    script_txt,
+
+            def translate(text: str) -> str:
+                return extract_shim_script_from_retail_script(
+                    text,
                     world_anchor_frame=int(scenario_eff.get("world_anchor_frame") or 750),
                     retail_state_samples=retail_samples,
                     retail_save_frames=retail_save_frames,
@@ -2103,8 +2137,19 @@ def run_viblivion_scenario(
                     load_pause=use_load_pause,
                     retail_clock=use_retail_clock,
                 )
-            else:
-                shim_script_txt = "# empty shim input script\n"
+
+            shim_script_txt = (
+                translate(script_txt) if script_txt is not None else "# empty shim input script\n"
+            )
+            if probe is not None:
+                pattern = re.compile(r"^(\d+) key_down (?:0x39|57)$", re.IGNORECASE | re.MULTILINE)
+                activate = pattern.search(shim_script_txt)
+                if probe["control"] or probe["kind"]=="combat":
+                    if activate:
+                        raise ValueError("Control unexpectedly contains Activate")
+                    # Map the omitted key on exactly the same clock. Never send it to the game.
+                    activate = pattern.search(translate(f"{probe['action_frame']} key_down 0x39\n"))
+                probe_trigger_frame = int(activate[1]) if activate is not None else None
             shim_script_path.write_text(shim_script_txt, encoding="utf-8")
             quit_str = next(
                 (v for s, k, v in overrides if s == "General" and k == "fHarnessQuitAfter"),
@@ -2157,6 +2202,8 @@ def run_viblivion_scenario(
                     env_rvas, include_thread_procs=use_thread_sched or use_drain
                 )
                 env["VIBQA_STATE_LOG"] = str(sandbox_dir / "shim_state.jsonl")
+                if probe is not None:
+                    env["VIBQA_STATE_EVERY"] = "1"
             if full_shots:
                 env["VIBQA_HARNESS_SHOTS"] = full_shots
             if force_high_va:
@@ -2483,6 +2530,19 @@ def run_viblivion_scenario(
             "stopped_early": stopped_early,
             "crash_dump": crash_dump,
         }
+        if probe is not None:
+            snapshot = archive_snapshot(probe,sandbox_saves,art_out_dir)
+            if snapshot:
+                db.add_artifact(run_id=run_id,kind="probe_save",
+                    rel_path=str(snapshot.relative_to(cfg.artifacts_root)),sha256=file_sha256(snapshot))
+            summary["probe"] = evaluate(
+                probe,
+                parse_shim_state_jsonl(sandbox_dir / "shim_state.jsonl"),
+                shim=True,
+                trigger_frame=probe_trigger_frame,
+                input_log=sandbox_dir / "shim.log",
+                seed=staged_save,output=art_out_dir,
+            )
         from vibqa.console_errors import console_error_fields  # H-136: failed console references
 
         summary.update(console_error_fields(art_out_dir))
