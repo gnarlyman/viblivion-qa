@@ -90,3 +90,27 @@ Option B, by hand:
   - Against: in the Retail scenario the fix at 240 FPS stays at the base level (1.68-1.81 against Retail 2.67-2.72), in two scenario versions and with and without `--weather-sync`. The repro and the scenario differ only in how the player gets there (`PositionWorld` against `coc` and typed console commands); the cause is not proven (hypothesis in section 3).
 - **Recommendation:** treat the PR as not verified against Retail until the scenario passes; check the per-call accumulation first.
 - The metric is sensitive to the camera and the weather's random drops; it works for these fixed views only.
+
+## 6. Follow-up: second commit `8106004` (build 274) and the remaining gap (G-150)
+
+- **Diagnostic build 273 (`8ec09de`, local):** `fDelta` is always the frame time (0.0042 at 240 FPS).
+  - `Render` runs twice a frame after a `PositionWorld` teleport: rain once, wading once.
+  - It runs 3 times a frame after `coc ICTalosBridge03`: rain once, wading twice. The second wading call is a second wading actor.
+  - The per-pass accumulator of `17caf44` therefore advanced the wading pass by 50.8 s of ticks in 25.7 s of real time.
+- **`8106004`:** decides once per frame (`Main::iFrameCounter`) whether a tick is due. In a tick frame every call adds one tick; otherwise nothing is added.
+
+| Case | Runs | Ripple |
+|---|---|---|
+| Repro 240, build 274 | V#12127, V#12129, V#12130, V#12131 | 2.985, 2.941, 2.629, 2.911: PASS 4/4 |
+| Repro 60, 274 / 228 / base 164 | V#12132, V#12137 / V#12133 / V#12134–V#12136 | 2.911, 2.917 / 2.911 / 3.118, 2.919, 2.857 |
+| Scenario 240, build 274 | V#12138, V#12141 | 2.34, 2.34 (Retail 2.67, base 1.87, v1 1.68) |
+| Scenario 60, 274 / base 164 | V#12140 / V#12149 | 2.89 / 2.90 |
+
+**Remaining gap: G-150.**
+- The second wading entry belongs to the spawned actor `ff000801`.
+- At 240 FPS it rests at z −5.0 (not deep), so its entry never retires.
+- At 60 FPS it rests at z −11.2 (deep), so its entry retires after 10 s.
+- The extra wading pass shares `afUpdateTimer` with the rain pass: rain steps are 31.8/s at 240 FPS against 9.3/s at 60 FPS.
+- Logs are in `E:\ViblivionQA\scratch\g142v2\` (`wade_*.txt`, `actor_*.txt`, `steps_*.txt`).
+
+**Confidence: Medium.** The timer fix is proven by the repro and by the 60 FPS control. The scenario gap is explained by G-150.
