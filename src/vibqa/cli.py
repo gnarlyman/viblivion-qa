@@ -1157,7 +1157,8 @@ def _run_sweep_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
     db = _sync_db(cfg)
     builds = db.list_builds(limit=100)
     if args.build_id is not None:
-        target_build = next((b for b in builds if int(b["id"]) == int(args.build_id)), None)
+        # H-506: look the build up by id, not within the newest 100 builds.
+        target_build = get_build_by_id(db, int(args.build_id))
         if target_build is None:
             print(json.dumps({"error": f"Build #{args.build_id} not found"}))
             return 1
