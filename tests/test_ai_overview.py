@@ -66,7 +66,7 @@ def test_preview_identity_and_first_frame() -> None:
         browser.close()
 
 
-def test_driver_and_cost_display() -> None:
+def test_driver_level_and_location_display() -> None:
     pw = pytest.importorskip("playwright.sync_api")
     static = Path(ai_web.__file__).with_name("static")
     with pw.sync_playwright() as p:
@@ -81,25 +81,34 @@ def test_driver_and_cost_display() -> None:
         page.evaluate("""async () => {
             window.setTimeout = () => {};
             window.fetch = async () => Response.json({
-                active: [{session_id: "a", driver: "codex-cli", cost_usd: null}],
-                recent: [{session_id: "b", driver: "openai-compatible", cost_usd: 0}]
+                active: [{session_id: "a", driver: "codex-cli", cost_usd: null,
+                          level: 2, location: "Skingrad"}],
+                recent: [{session_id: "b", driver: "openai-compatible", cost_usd: 0,
+                          level: 4, location: "Near Chorrol"}]
             });
             await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
         }""")
         assert "codex-cli" in page.locator(".ai-card").inner_text()
-        assert "Cost unknown" in page.locator(".ai-card").inner_text()
+        assert "Cost" not in page.locator(".ai-card").inner_text()
+        assert "Level 2" in page.locator(".ai-card").inner_text()
+        assert page.locator(".ai-card .ai-location").inner_text() == "Skingrad"
         assert "openai-compatible" in page.locator(".ai-recent").inner_text()
-        assert "$0.00" in page.locator(".ai-recent").inner_text()
+        assert "$0.00" not in page.locator(".ai-recent").inner_text()
+        assert page.locator(".ai-recent-place").inner_text() == "Near Chorrol"
+        assert "4" in page.locator(".ai-recent tbody td").all_inner_texts()
         page.evaluate("""async () => {
             location.hash = '#ai?s=a';
             window.fetch = async () => Response.json({
-                session: {session_id: 'a', driver: 'codex-cli', cost_usd: null, active: false},
+                session: {session_id: 'a', driver: 'codex-cli', cost_usd: 1.5, active: false,
+                          level: 3, location: "Chorrol"},
                 guidance: {turn: 1, hint: {page: 1, total: 1, reason: 'requested', instruction: 'Go'}},
                 events: []
             });
             await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
         }""")
-        assert "Unknown" in page.locator(".ai-stats").inner_text()
+        stats = page.locator(".ai-stats").inner_text()
+        assert "Level" in stats and "3" in stats and "$1.50" not in stats
+        assert page.locator(".ai-location-now strong").inner_text() == "Chorrol"
         assert "codex-cli" in page.locator(".ai-stats").inner_text()
         assert "AI requested" in page.locator(".ai-guidance").inner_text()
         browser.close()

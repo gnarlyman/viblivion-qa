@@ -187,11 +187,17 @@ def load_plan(path: Path) -> dict[str, Any]:
     data = path.read_bytes().removeprefix(b"\xef\xbb\xbf")
     if path.suffix.lower() == ".json":
         return json.loads(data.decode("utf-8-sig"))
-    return {
+    plan = {
         "version": 1,
         "source": {"file": path.name, "sha256": hashlib.sha256(data).hexdigest()},
         "text": data.decode("utf-8-sig"),
     }
+    # Archive exactly the shared edition used by built-in prose guides. A custom
+    # file or an ordered tutorial must never silently acquire extra instructions.
+    shipped = Path(__file__).resolve().parent / "walkthroughs"
+    if path.resolve().parent == shipped and path.name != "shared.txt":
+        plan["supplement"] = load_plan(shipped / "shared.txt")
+    return plan
 
 
 class Walkthrough:
@@ -217,6 +223,7 @@ class Walkthrough:
         if not re.fullmatch(r"[0-9A-Fa-f]{64}", source["sha256"]):
             raise ValueError("walkthrough source.sha256 must contain 64 hex characters")
         self._source = dict(source) if local else {key: source[key] for key in _SOURCE_FIELDS}
+        self._request: tuple[int, str, dict[str, Any]] | None = None
         self._conditions: list[dict[str, Any]] = []
         self.last_change: dict[str, Any] | None = None
         self.pages: list[str] = []
@@ -271,7 +278,12 @@ class Walkthrough:
         # No progress or step state depends on matching a line.
         self._phrases: dict[tuple[str, ...], int | None] = {}
         self._by_word: dict[str, set[int]] = {}
+        self._headings: dict[str, list[int]] = {}
         for index, words in enumerate(self._words):
+            if self.reference:
+                title, _, body = self.pages[index].casefold().partition(".")
+                if body.strip() and title.strip():
+                    self._headings.setdefault(title.strip(), []).append(index)
             for word in words:
                 self._by_word.setdefault(word, set()).add(index)
         if self.reference:
@@ -281,12 +293,35 @@ class Walkthrough:
                         self._phrases[phrase] = None
         self._matched: list[tuple[str, int | None]] = []
         self._last_seq: int | None = None
+        self._supplement = None
+        if "supplement" in plan:
+            extra = plan["supplement"]
+            if (not self.reference or not isinstance(extra, dict)
+                    or "supplement" in extra or "text" not in extra):
+                raise ValueError("expected one shared reference guide")
+            self._supplement = Walkthrough(extra)
 
     @staticmethod
     def _phrases_in(text: str):
         words = re.findall(r"\w+", text.casefold())
         for i in range(len(words) - 3):
             yield tuple(words[i : i + 4])
+
+    def recent_request(
+        self, turn: int, cell: str | None, passage: dict | None, *, invalidate: bool = False,
+    ) -> dict | None:
+        """Keep one requested reference briefly. A reminder never extends its own lifetime."""
+        if not self.reference or not cell or invalidate:
+            self._request = None
+        elif passage:
+            self._request = (turn, cell, passage) if passage.get("reason") == "requested" else None
+        elif self._request:
+            when, origin, entry = self._request
+            if cell != origin or not 0 <= turn - when <= 6:
+                self._request = None
+            elif turn > when:
+                return {**entry, "reason": "recent_request", "requested_turn": when}
+        return None
 
     def match_speech(self, heard: list[str], place: str = "") -> dict[str, Any] | None:
         """Look up a uniquely matching phrase from the most recent dialogue or notification."""
@@ -319,28 +354,112 @@ class Walkthrough:
             if self._words[i] & {"lock", "locked", "key", "barred"}
             and all(pattern.search(self.pages[i]) for pattern in names)
         ]
+        if not hits and self._supplement:
+            other = self._supplement.match_lock(place, target)
+            return {**other, "source": self._supplement._source} if other else None
         if len(hits) != 1:
             return None
         passage = self.read(page=hits[0], reason="locked")
         return {**passage, "query": f"{place} / {target}"} if passage else None
 
+    def from_dialogue(self, evidence: dict, reason: str = "requested") -> dict | None:
+        """Qualify a broad quest request only with a unique topic from a witnessed update."""
+        if evidence.get("completed"):
+            return None
+        title, topic = evidence["quest"].casefold(), evidence["topic"].casefold()
+        pages = [
+            i for i in self._headings.get(topic, ())
+            if i - 1 in self._headings.get(title, ())
+        ]
+        if len(pages) != 1:
+            return None
+        page = self.read(page=pages[0] + 1, reason=reason)
+        return {**page, "query": evidence["quest"], "heard_topic": evidence["topic"]} if page else None
+
+    def _shared_topic(self, query: str, words: set[str], primary: set[int]) -> dict | None:
+        """Require a unique, stronger subject match. Keep the other guide's page boundaries."""
+        extra = self._supplement
+        terms = {w for w in words if len(w) > 2 and w not in {"the", "and", "how", "for", "from", "with"}}
+        if not extra or len(terms) < 2 or query.strip().casefold() in self._headings:
+            return None
+        best = max((len(self._words[i] & terms) for i in primary), default=0)
+        hits = set().union(*(extra._by_word.get(w, set()) for w in terms))
+        scores = {i: len(extra._words[i] & terms) for i in hits}
+        score = max(scores.values(), default=0)
+        if score < 2 or score <= best or list(scores.values()).count(score) != 1:
+            return None
+        result = extra.read(page=max(scores, key=scores.get) + 1)
+        return {**result, "query": query, "source": extra._source} if result else None
+
+    def _reply_matches(self, words: set[str], candidates: set[int], reply: str) -> set[int]:
+        """Prefer full subject coverage corroborated by distinctive terms from a recent reply."""
+        if not self.reference or not reply or len(words) < 2:
+            return candidates
+        heard = set(re.findall(r"\w+", reply.casefold()))
+        forms = [{w, w + "s"} if len(w) >= 4 else {w} for w in words]
+        if not all(term & heard for term in forms):
+            return candidates
+        context = {
+            word for word in heard.difference(*forms)
+            if len(word) >= 4 and 1 <= len(self._by_word.get(word, ())) <= 2
+        }
+        related = {
+            i for i in candidates
+            if all(term & self._words[i] for term in forms) and len(context & self._words[i]) >= 2
+        }
+        return related or candidates
+
     def read(
-        self, query: str = "", page: int | None = None, *, reason: str = "requested", place: str = ""
+        self, query: str = "", page: int | None = None, *, reason: str = "requested", place: str = "",
+        reply: str = "", named_place: bool = False,
     ) -> dict[str, Any] | None:
         """Return one bounded passage. Reading ahead or back never records progress."""
+        location = self.reference and query and (
+            named_place or reason in ("arrival", "stuck") or query.strip().casefold() == place.casefold()
+        )
         if page is None and query:
             words = set(re.findall(r"\w+", query.casefold()))
             candidates = set().union(*(self._by_word.get(w, set()) for w in words))
+            # Partial words in a place name can point to a completely different dungeon.
+            # Retain loose term ranking for questions, e.g. a topic with an extra qualifier.
+            if location:
+                name = re.compile(r"(?<!\w)" + re.escape(query.strip()) + r"(?!\w)", re.I)
+                candidates = {i for i in candidates if name.search(self.pages[i])}
+                if not candidates and self._supplement and reason == "requested":
+                    shared = self._supplement.read(query, named_place=True)
+                    if shared:
+                        return {**shared, "source": self._supplement._source}
+            elif reason == "requested" and (shared := self._shared_topic(query, words, candidates)):
+                return shared
             if not candidates:
                 return None
 
+            # A reader can qualify a specific topic with a broader chapter name.
+            # Only split two known, adjacent headings if the topic is unambiguous.
+            phrase = " ".join(query.casefold().split())
+            if not location and phrase not in self._headings:
+                specific = {
+                    i for gap, char in enumerate(phrase) if char == " " and phrase[:gap] in self._headings
+                    for i in self._headings.get(phrase[gap + 1:], [])
+                    if i - 1 in self._headings[phrase[:gap]]
+                }
+                if len(specific) == 1:
+                    candidates = specific
+                elif reason == "requested":
+                    candidates = self._reply_matches(words, candidates, reply)
+
             def rank(index: int) -> tuple:
                 text = self.pages[index].casefold()
+                # Guides often start a paragraph with a location or topic
+                # followed by a period. Break ties against passing mentions.
+                title, _, body = text.partition(".")
+                heading = set(re.findall(r"\w+", title)) if body.strip() else set()
                 return (
                     text.startswith(query.casefold()),
                     query.casefold() in text,
                     len(words & self._words[index]),
                     bool(place) and place.casefold() in text,
+                    len(heading) if heading <= words else 0,
                     -index,
                 )
 
@@ -352,7 +471,7 @@ class Walkthrough:
         instruction = self.pages[page - 1]
         # A search often matches the problem while the next paragraph explains the solution.
         # Explicit page lookups remain exact. Keep the combined excerpt within one page budget.
-        if query and self.reference and page < len(self.pages):
+        if query and self.reference and not location and page < len(self.pages):
             continuation = f" [Page {page + 1}] {self.pages[page]}"
             if len(instruction) + len(continuation) <= 600:
                 instruction += continuation
@@ -420,7 +539,7 @@ class Walkthrough:
             "hint": passage or self.current(),
             **({"reference": True} if self.reference or passage else {}),
             "until": describe_condition(self._conditions[index]) if index < len(self._steps) else None,
-            "source": self._source,
+            "source": (passage or {}).get("source", self._source),
             "trigger": self.last_change,
             "restored": bool(index and self._matched[-1][1] is None),
         }

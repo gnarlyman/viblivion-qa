@@ -87,6 +87,117 @@ def test_active_lost_and_finished(tmp_path: Path) -> None:
     assert next(c for c in body["recent"] if c["session_id"] == "done")["verdict"] == "passed"
 
 
+def _checkpoint(d, turn, level):
+    import hashlib
+
+    name = f"{d.name}_t{turn:05d}"
+    folder = d.parent / "_nodes" / name
+    folder.mkdir(parents=True)
+    data = f"test {name}".encode()
+    (folder / "save.ess").write_bytes(data)
+    receipt = dict(node_id=name, session_id=d.name, turn=turn, created_at="2026-12-16T12:01:02Z",
+                   advancement=dict(level=level), save_sha256=hashlib.sha256(data).hexdigest())
+    (folder / "node.json").write_text(json.dumps(receipt), encoding="utf-8")
+    return receipt
+
+
+def test_character_stays_with_its_session_and_persists_in_menus(tmp_path, monkeypatch):
+    d = _session(tmp_path, "a")
+    _checkpoint(_session(tmp_path, "a_t00001"), 500, 6)
+    client = _client(tmp_path)
+    base = "/api/ai/sessions/a"
+    first = client.get(base)
+    assert first.json()["character"] is None
+    receipt = _checkpoint(d, 1, 2)
+    calls = []
+
+    def read(root, path):
+        calls.append(path.parent.name)
+        return dict(level=2, name="T", records={"Murders": 0}, skills={"Blade": 37})
+
+    monkeypatch.setattr(ai_web, "_read_character", read)
+    second = client.get(base, headers={"If-None-Match": first.headers["ETag"]})
+    assert second.status_code == 200
+    body = second.json()
+    assert body["session"]["level"] == 2
+    assert body["character"]["records"]["Murders"] == 0
+    assert body["character"]["node_id"] == receipt["node_id"]
+    assert client.get(base, headers={"If-None-Match": second.headers["ETag"]}).status_code == 304
+    assert calls == ["a_t00001"]
+    cards = client.get("/api/ai/sessions").json()["active"]
+    assert {c["session_id"]: c["level"] for c in cards} == {"a": 2, "a_t00001": 6}
+    assert len(calls) == 1
+    (d.parent / "_nodes" / receipt["node_id"] / "save.ess").write_bytes(b"changed")
+    assert client.get(base).json()["character"] is None
+    assert len(calls) == 1
+
+
+def test_location_prefers_latest_live_status_then_visible_place_then_checkpoint(tmp_path):
+    d = _session(tmp_path, "pilot")
+    path = d / "status.json"
+    status = json.loads(path.read_bytes())
+    status["model_obs"]["place"] = "Market"
+    path.write_text(json.dumps(status), encoding="utf-8")
+    assert ai_web._card(d)["location"] == "Market"
+    status["location"] = "Near Priory"
+    path.write_text(json.dumps(status), encoding="utf-8")
+    assert ai_web._card(d)["location"] == "Near Priory"
+    status.pop("location")
+    status["model_obs"] = {"current_area": "open world", "cell": "00012345"}
+    path.write_text(json.dumps(status), encoding="utf-8")
+    assert ai_web._card(d)["location"] == "Cyrodiil wilderness"
+
+
+def test_only_verified_parent_can_supply_a_resumed_character(tmp_path, monkeypatch):
+    d = _session(tmp_path, "child")
+    receipt = _checkpoint(_session(tmp_path, "parent"), 3, 2)
+    monkeypatch.setattr(ai_web, "_read_character", lambda *_: {"level": 2})
+    client = _client(tmp_path)
+    for node, sha, expected in [
+        ("../parent_t00003", receipt["save_sha256"], None),
+        ("parent_t00003", "0" * 64, None),
+        ("parent_t00003", receipt["save_sha256"], 2),
+    ]:
+        manifest = {"from_node": node, "seed_save_sha256": sha}
+        (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        data = client.get("/api/ai/sessions/child").json()
+        assert (data["character"] or {}).get("level") == expected
+        assert data["session"]["level"] == expected
+
+
+def test_ai_plans_are_session_local_and_survive_a_menu_and_empty_poll(tmp_path):
+    d = _session(tmp_path, "first")
+    _session(tmp_path, "another")
+    client = _client(tmp_path)
+    base = "/api/ai/sessions/"
+    title = "Stock up <carefully>"
+    goal = dict(horizon="short", goal=title, reason="Lost supplies", difficulty="medium",
+                need="healing", minimum=2)
+    change = dict(model_turn=3, actor="model", outcome="planned", action=dict(type="plan", goals=[goal]))
+    check = dict(need="healing", minimum=2, observed=1, met=False, source="inventory")
+    with (d / "events.jsonl").open("a", encoding="utf-8") as writer:
+        for ev in (change, dict(model_turn=4, model_obs=dict(your_plan=dict(short=dict(
+                goal=title, personal_check=check)))), dict(model_turn=5, model_obs=dict(mode="menu"))):
+            writer.write(json.dumps(ev) + "\n")
+    res = client.get(base + "first?since=5")
+    body = res.json()
+    assert not body["events"] and body["session"]["priority"] == title
+    assert body["plan"]["goals"][0]["personal_check"] == check
+    assert body["plan"]["model_turn"] == 3 and body["plan"]["source_session"] == "first"
+    assert client.get(base + "another").json()["plan"] is None
+    cached = client.get(base + "first?since=5", headers={"If-None-Match": res.headers["etag"]})
+    assert cached.status_code == 304
+    with (d / "events.jsonl").open("a", encoding="utf-8") as writer:
+        writer.write(json.dumps({**change, "model_turn": 6, "action": dict(type="plan", goals=[])}) + "\n")
+    assert client.get(base + "first").json()["plan"] is None
+    status = json.loads((d / "status.json").read_bytes())
+    plan = dict(source_session="ancestor", model_turn=42, goals=[dict(horizon="long", goal="Reach the city",
+                reason="Find work", difficulty="unknown")])
+    (d / "status.json").write_text(json.dumps({**status, "plan": plan}))
+    assert client.get(base + "first").json()["plan"] == plan
+    assert client.get(base + "first").json()["session"]["priority"] == "Reach the city"
+
+
 def test_tail_events_since_and_limit(tmp_path: Path) -> None:
     d = _session(tmp_path, "s", turns=50)
     assert [e["model_turn"] for e in store.tail_events(d, limit=5)] == [45, 46, 47, 48, 49]

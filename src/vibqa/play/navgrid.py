@@ -5,10 +5,11 @@ world coordinates (`PGRP`: x, y, z float, connection count, 3 pad bytes), the co
 in order (`PGRR`: int16 point indexes) and the links into the neighbouring cells (`PGRI`: a local point
 index, 2 pad bytes and the x, y, z of the point it joins over the cell border).
 
-The graph of one worldspace (Tamriel) is built once from `Oblivion.esm` and cached as JSON. `route` runs
+Each exterior worldspace gets its own graph, built in one pass over `Oblivion.esm` and cached. `route` runs
 A* from the player's position to a goal that may be off the graph (a creature in the lake): leaving the
 graph for the goal costs OFF_GRID_FACTOR times the straight distance, so the route follows paths as far
-as they help and then heads straight for it. The skill walks the route's waypoints with the same
+as they help and then heads straight for it. Steep land routes first try a path with a level anchor at
+each end. The skill walks the route's waypoints with the same
 synthetic input as every other turn; the graph only chooses where to aim.
 
 Interior cells carry one `PGRD` each (in the cell's temporary children; no PGRI: an interior links to
@@ -24,17 +25,21 @@ import heapq
 import json
 import math
 import struct
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from vibqa.play.esm_names import _GRP, _REC, _record_data, _subrecords
 
-NAV_VERSION = 2  # v2: interior cell pathgrids
+NAV_VERSION = 3  # v3: independent exterior worldspaces
 TAMRIEL = 0x0000003C
 CELL = 4096.0
 OFF_GRID_FACTOR = 2.0  # a straight leg off the graph (water, open ground) costs this much per unit
 START_LINKS = 6  # nearest nodes the start joins
 START_RADIUS = 900.0
+LAND_ANCHOR = 300.0  # Long land routes should reach a node near their destination.
+INDOOR_ANCHOR = 120.0  # One waypoint's arrival radius. Longer jumps can cross partitions.
+EXTRA_EXPANSIONS = 6000  # Bound the search past the cheapest off-grid shortcut.
 START_FREE = 200.0  # start legs up to this long cost their length; longer ones (not the nearest) cost double
 AVOID_RADIUS = 60.0  # nodes this close to a point the walker could not reach are skipped on a replan
 LINK_SNAP = 48.0  # a PGRI foreign point matches the nearest node within this distance
@@ -50,9 +55,14 @@ GOAL_Z_ABOVE = 60.0
 class NavGrid:
     pts: list[tuple[float, float, float]] = field(default_factory=list)
     adj: list[list[int]] = field(default_factory=list)
-    # Off-graph legs only join nodes about level with their end (interiors); None: any height (exterior).
+    # Interiors always limit the height of off-grid legs. Exteriors do so during anchored searches.
     z_tol: float | None = None
     interiors: dict[int, NavGrid] = field(default_factory=dict)
+    exteriors: dict[int, NavGrid] = field(default_factory=dict)
+    primary: int = TAMRIEL
+    # Session-local travel costs for a dangerous approach observed on a failed branch.
+    # Never persist these in the shared ESM cache or remove a real connection.
+    risk: dict[tuple[int, int], float] = field(default_factory=dict)
     _buckets: dict[tuple[int, int], list[int]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -62,10 +72,33 @@ class NavGrid:
         """The pathgrid of interior cell `cell_id`, or None (no pathgrid, or not an interior cell)."""
         return None if cell_id is None else self.interiors.get(int(cell_id))
 
+    def for_world(self, world: int | None) -> NavGrid | None:
+        """Exterior coordinates can overlap across worldspaces. Never substitute another graph."""
+        if world is None:
+            return None
+        return self if world == self.primary else self.exteriors.get(world)
+
     def _index(self) -> None:
         self._buckets = {}
         for i, p in enumerate(self.pts):
             self._buckets.setdefault((math.floor(p[0] / 1024.0), math.floor(p[1] / 1024.0)), []).append(i)
+
+    def mark_risk(self, point: list[float], radius: float = 230.0) -> None:
+        """Prefer nearby alternatives, including when the danger is midway along an edge."""
+        for _, i in self.near(point[0], point[1], START_RADIUS + radius):
+            a = self.pts[i]
+            for j in self.adj[i]:
+                b = self.pts[j]
+                delta = [b[k] - a[k] for k in range(3)]
+                size = sum(d * d for d in delta)
+                if size == 0:
+                    continue
+                along = sum((point[k] - a[k]) * delta[k] for k in range(3)) / size
+                t = max(0.0, min(1.0, along))
+                distance = math.dist(point, [a[k] + t * delta[k] for k in range(3)])
+                if distance < radius:
+                    cost = 4 * (radius - distance)
+                    self.risk[i, j] = self.risk[j, i] = max(cost, self.risk.get((i, j), 0.0))
 
     def near(self, x: float, y: float, radius: float) -> list[tuple[float, int]]:
         """(xy distance, node) within `radius`, nearest first."""
@@ -205,36 +238,100 @@ class NavGrid:
         off the graph: high for a goal on land among buildings (a straight leg there meets walls the graph
         goes round), low for open water. With `z_tol` set (an interior), off-graph legs only join nodes
         level with their end, and a straight line to a goal on another floor is no option."""
+        if off_factor > OFF_GRID_FACTOR and (
+            (self.z_tol is not None and math.dist(start, goal) > INDOOR_ANCHOR)
+            or (
+                self.z_tol is None and len(start) > 2 and len(goal) > 2
+                and abs(start[2] - goal[2]) > START_Z_TOL and math.dist(start[:3], goal[:3]) > LAND_ANCHOR
+            )
+        ):
+            # Off-grid legs can jump across walls and between levels. Prefer
+            # the pathgrid when it connects level anchors at both ends.
+            path = self.anchored_route(start, goal, avoid=avoid, max_expand=max_expand, off_factor=off_factor)
+            if path:
+                return path
+        return self._search(start, goal, avoid, max_expand, off_factor, False)
+
+    def anchored_route(
+        self,
+        start: list[float],
+        goal: list[float],
+        *,
+        avoid: list[list[float]] | None = None,
+        max_expand: int = EXTRA_EXPANSIONS,
+        off_factor: float = OFF_GRID_FACTOR,
+    ) -> list[list[float]]:
+        """Join nearby level anchors by pathgrid edges. Return an empty path if none is found."""
+        return self._search(start, goal, avoid, min(max_expand, EXTRA_EXPANSIONS), off_factor, True)
+
+    def rejoin(self, start, goal, blocked, off_factor) -> list[list[float]]:
+        """Leave a blocked approach via a different nearby start on a connected route.
+
+        A failed straight approach says nothing about reaching the same node from
+        another side. Restrict just the first leg, leaving all graph edges usable.
+        """
+        radius = 2 * (LAND_ANCHOR if self.z_tol is None else INDOOR_ANCHOR)
+        links = []
+        for distance, i in self.near(*start[:2], radius):
+            x, y, z = self.pts[i]
+            if distance <= INDOOR_ANCHOR or abs(z - start[2]) > START_Z_TOL or not self.adj[i]:
+                continue
+            # Require at least 75 degrees of separation from each failed heading.
+            if any((x - start[0]) * dx + (y - start[1]) * dy > distance * 0.25882 for dx, dy in blocked):
+                continue
+            links.append((distance, i))
+            if len(links) == START_LINKS:
+                break
+        if not links:
+            return []
+        return self._search(start, goal, None, EXTRA_EXPANSIONS, off_factor, True, links)
+
+    def _search(self, start, goal, avoid, max_expand, off_factor, anchored, starts=None) -> list[list[float]]:
         gx, gy = goal[0], goal[1]
         banned: set[int] = set()
         for a in avoid or ():
             banned.update(i for _, i in self.near(a[0], a[1], AVOID_RADIUS))
         zt = self.z_tol
+        start_tol = START_Z_TOL if anchored and zt is None else zt
+        anchor_radius = LAND_ANCHOR if zt is None else INDOOR_ANCHOR
         gz = float(goal[2]) if len(goal) > 2 else 0.0
         sz = float(start[2]) if len(start) > 2 else 0.0
 
         def goal_level(z: float) -> bool:  # a floor at z can step off the graph to the goal
-            return zt is None or -GOAL_Z_ABOVE <= gz - z <= GOAL_Z_BELOW
+            return (zt is None and not anchored) or -GOAL_Z_ABOVE <= gz - z <= GOAL_Z_BELOW
 
         def h(i: int) -> float:
             p = self.pts[i]
             return math.hypot(p[0] - gx, p[1] - gy)
 
         straight = math.hypot(start[0] - gx, start[1] - gy)
-        best_cost = off_factor * straight if goal_level(sz) else math.inf
+        best_cost = off_factor * straight if not anchored and goal_level(sz) else math.inf
         best_node = -1
         dist: dict[int, float] = {}
         prev: dict[int, int] = {}
         heap: list[tuple[float, float, int]] = []
-        links = [
+        links = starts if starts is not None else [
             n
-            for n in self.near(start[0], start[1], START_RADIUS)
-            if n[1] not in banned and (zt is None or abs(self.pts[n[1]][2] - sz) <= zt)
+            for n in self.near(start[0], start[1], anchor_radius if anchored else START_RADIUS)
+            if n[1] not in banned and (start_tol is None or abs(self.pts[n[1]][2] - sz) <= start_tol)
         ][:START_LINKS]
+        if anchored:
+            if not links or not any(
+                i not in banned and goal_level(self.pts[i][2]) for _, i in self.near(gx, gy, anchor_radius)
+            ):
+                return []
+        # In a walled exterior even a very expensive straight leg can undercut the
+        # only path around the wall. Keep the usual partial route as a fallback
+        # for islands, disconnected grids, and searches that exhaust their budget.
+        prefer_connected = (
+            not anchored and zt is None and off_factor > OFF_GRID_FACTOR and straight > START_RADIUS
+            and links and links[0][0] <= LAND_ANCHOR and self.near(gx, gy, LAND_ANCHOR)
+        )
+        connected_cost, connected_node = math.inf, -1
         # On a switchback a step overhead can be closer in XY than the landing.
         # Prefer the connected climb from a nearby level anchor. Keep the steeper
         # links available for a sparse or disconnected grid.
-        level_anchor = zt is not None and any(
+        level_anchor = start_tol is not None and any(
             d <= START_FREE and abs(self.pts[i][2] - sz) <= 48 for d, i in links
         )
         for k, (d, i) in enumerate(links):
@@ -253,29 +350,35 @@ class NavGrid:
             f, g, i = heapq.heappop(heap)
             if g > dist.get(i, math.inf):
                 continue
-            if f >= best_cost:  # h never overestimates the cheapest way on to the goal
-                break
+            if f >= best_cost:
+                if not prefer_connected or f >= connected_cost:
+                    break
+                max_expand = min(max_expand, expanded + EXTRA_EXPANSIONS)
             expanded += 1
             pi = self.pts[i]
             leave = g + off_factor * h(i)
-            if leave < best_cost and goal_level(pi[2]):
+            if leave < best_cost and goal_level(pi[2]) and (not anchored or h(i) <= anchor_radius):
                 best_cost, best_node = leave, i
+            if prefer_connected and h(i) <= LAND_ANCHOR and leave < connected_cost:
+                connected_cost, connected_node = leave, i
             for j in self.adj[i]:
                 if j in banned:
                     continue
                 pj = self.pts[j]
-                ng = g + math.dist(pi, pj)
+                ng = g + math.dist(pi, pj) + self.risk.get((i, j), 0.0)
                 if ng < dist.get(j, math.inf):
                     dist[j] = ng
                     prev[j] = i
                     heapq.heappush(heap, (ng + h(j), ng, j))
         path: list[list[float]] = []
-        i = best_node
+        i = connected_node if connected_node >= 0 else best_node
+        if anchored and i < 0:
+            return []
         while i >= 0:
             path.append(list(self.pts[i]))
             i = prev[i]
         path.reverse()
-        path.append([float(goal[0]), float(goal[1]), float(goal[2])])
+        path.append([float(gx), float(gy), gz])
         return path
 
 
@@ -325,20 +428,22 @@ def _two_way(adj: list[list[int]]) -> None:
 
 
 def build(esm_path: Path, world: int = TAMRIEL) -> NavGrid:
-    """The pathgrid of worldspace `world`, with every interior cell's own pathgrid in `interiors`."""
+    """Collect cells by worldspace before resolving any cross-cell links."""
     data = Path(esm_path).read_bytes()
     buf = memoryview(data)
-    pts: list[tuple[float, float, float]] = []
-    adj: list[list[int]] = []
-    links: list[tuple[int, tuple[float, float, float]]] = []
+    worlds = {world: NavGrid(primary=world)}
+    links: dict[int, list[tuple[int, tuple[float, float, float]]]] = {}
     interiors: dict[int, NavGrid] = {}
 
-    def add_pgrd(rec: bytes) -> None:
+    def add_pgrd(space: int, rec: bytes) -> None:
         p, a, lk = _parse_pgrd(rec)
-        base = len(pts)
-        pts.extend(p)
-        adj.extend([base + j for j in js] for js in a)
-        links.extend((base + i, fp) for i, fp in lk)
+        if space not in worlds:
+            worlds[space] = NavGrid(primary=space)
+        grid = worlds[space]
+        base = len(grid.pts)
+        grid.pts.extend(p)
+        grid.adj.extend([base + j for j in js] for js in a)
+        links.setdefault(space, []).extend((base + i, fp) for i, fp in lk)
 
     def add_interior(cell: int, rec: bytes) -> None:
         p, a, _ = _parse_pgrd(rec)
@@ -346,7 +451,7 @@ def build(esm_path: Path, world: int = TAMRIEL) -> NavGrid:
             _two_way(a)
             interiors[cell] = NavGrid(pts=p, adj=a, z_tol=START_Z_TOL)
 
-    def walk(off: int, end: int, in_world: bool, cell: int | None) -> None:
+    def walk(off: int, end: int, space: int | None, cell: int | None) -> None:
         # `cell`: inside the children of this interior cell (top group CELL -> blocks -> cell children).
         while off + 20 <= end:
             if bytes(buf[off : off + 4]) == b"GRUP":
@@ -354,33 +459,43 @@ def build(esm_path: Path, world: int = TAMRIEL) -> NavGrid:
                 gend = off + gsize
                 lab = struct.unpack("<I", label)[0]
                 if gtype == 0 and label == b"WRLD":
-                    walk(off + 20, gend, False, None)
+                    walk(off + 20, gend, None, None)
                 elif gtype == 0 and label == b"CELL":
-                    walk(off + 20, gend, False, 0)
-                elif gtype == 1 and lab == world:
-                    walk(off + 20, gend, True, None)
-                elif in_world and gtype in (4, 5, 6, 8, 9, 10):
-                    walk(off + 20, gend, True, None)
+                    walk(off + 20, gend, None, 0)
+                elif gtype == 1:
+                    walk(off + 20, gend, lab, None)
+                elif space is not None and gtype in (4, 5, 6, 8, 9, 10):
+                    walk(off + 20, gend, space, None)
                 elif cell is not None and gtype in (2, 3):
-                    walk(off + 20, gend, False, 0)
+                    walk(off + 20, gend, None, 0)
                 elif cell is not None and gtype == 6:
-                    walk(off + 20, gend, False, lab)
+                    walk(off + 20, gend, None, lab)
                 elif cell and gtype in (8, 9, 10):
-                    walk(off + 20, gend, False, cell)
+                    walk(off + 20, gend, None, cell)
                 off = gend
                 continue
             rtype, size, flags, _fid = _REC.unpack_from(buf, off)
             body = off + 20
             off = body + size
             if rtype == b"PGRD":
-                if in_world:
-                    add_pgrd(_record_data(buf, body, size, flags))
+                if space is not None:
+                    add_pgrd(space, _record_data(buf, body, size, flags))
                 elif cell:
                     add_interior(cell, _record_data(buf, body, size, flags))
 
     _, hsize, _, _ = _REC.unpack_from(buf, 0)
-    walk(20 + hsize, len(data), False, None)
-    grid = NavGrid(pts=pts, adj=adj, interiors=interiors)
+    walk(20 + hsize, len(data), None, None)
+    for space, grid in worlds.items():
+        grid._index()
+        _join_cells(grid, links.get(space, []))
+    root = worlds.pop(world)
+    root.interiors = interiors
+    root.exteriors = worlds
+    return root
+
+
+def _join_cells(grid: NavGrid, links: list[tuple[int, tuple[float, float, float]]]) -> None:
+    pts, adj = grid.pts, grid.adj
     for i, fp in links:
         cand = grid.near(fp[0], fp[1], LINK_SNAP)
         cand = [(d, j) for d, j in cand if abs(pts[j][2] - fp[2]) <= LINK_SNAP * 2]
@@ -392,7 +507,6 @@ def build(esm_path: Path, world: int = TAMRIEL) -> NavGrid:
                 if i not in adj[j]:
                     adj[j].append(i)
     _two_way(adj)
-    return grid
 
 
 def _pts_doc(pts: list[tuple[float, float, float]]) -> list[list[float]]:
@@ -409,15 +523,29 @@ def load(esm_path: Path, cache_dir: Path) -> NavGrid:
             int(k, 16): NavGrid(pts=[tuple(x) for x in v["pts"]], adj=v["adj"], z_tol=START_Z_TOL)
             for k, v in (doc.get("interiors") or {}).items()
         }
-        return NavGrid(pts=[tuple(x) for x in doc["pts"]], adj=doc["adj"], interiors=interiors)
+        exteriors = {
+            int(k, 16): NavGrid(pts=[tuple(x) for x in v["pts"]], adj=v["adj"], primary=int(k, 16))
+            for k, v in doc["exteriors"].items()
+        }
+        return NavGrid(
+            pts=[tuple(x) for x in doc["pts"]], adj=doc["adj"], interiors=interiors, exteriors=exteriors
+        )
     grid = build(p)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    tmp = cache.with_suffix(".tmp")
+    tmp = cache.with_suffix(f".{uuid.uuid4().hex}.tmp")
     doc = {
         "pts": _pts_doc(grid.pts),
         "adj": grid.adj,
         "interiors": {f"{c:08X}": {"pts": _pts_doc(g.pts), "adj": g.adj} for c, g in grid.interiors.items()},
+        "exteriors": {f"{c:08X}": {"pts": _pts_doc(g.pts), "adj": g.adj} for c, g in grid.exteriors.items()},
     }
-    tmp.write_text(json.dumps(doc), encoding="utf-8")
-    tmp.replace(cache)
+    try:
+        tmp.write_text(json.dumps(doc), encoding="utf-8")
+        try:
+            tmp.replace(cache)
+        except PermissionError:
+            if not cache.is_file():
+                raise  # A concurrent reader can hold the published file open on Windows.
+    finally:
+        tmp.unlink(missing_ok=True)
     return grid

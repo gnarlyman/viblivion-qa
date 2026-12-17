@@ -2087,6 +2087,7 @@ struct PdbTelemetryConfig {
     // AI play turn gate only (no compiled-in default: 0 = not supplied; the session resolves them from the PDB)
     uint32_t offImFade;        // InterfaceManager::bLockMenuModeForFade
     uint32_t offImActivateRef; // InterfaceManager::pActivateRef
+    uint32_t offImReticle;     // InterfaceManager::pTargetReticle (optional)
     uint32_t offImEnterStack;  // InterfaceManager::iEnterStack[10]
     // AI play senses v2 (`nearby`, compass); 0 = not supplied and the reads are skipped.
     uint64_t rvaTes;           // TES* tes
@@ -2123,7 +2124,7 @@ struct PdbTelemetryConfig {
     uint32_t offActorInWater;  // Actor::bInWater
     uint32_t offActorUnderWater;// Actor::bHasEnteredUnderWater
     uint32_t offActorProcess;  // MobileObject::pCurrentProcess
-    uint32_t offProcMoveMode;  // HighProcess::sMoveMode (UInt16; 0x800 swimming)
+    uint32_t offProcMoveMode;  // HighProcess::sMoveMode (UInt16, 0x400 sneaking, 0x800 swimming)
     uint32_t offProcBreath;    // HighProcess::fBreathTimer
     uint32_t offProcWeaponDrawn;// MiddleHighProcess::bWeaponDrawn
     uint32_t offQuestStage;    // TESQuest::cCurrentStage (UInt8)
@@ -2156,6 +2157,24 @@ static PdbTelemetryConfig g_pdb = {
     0x2D4u, 0x3F4u, 0x514u, 0x518u, 0x51Cu, 0x520u,
     0x4Cu, 0x4Eu, 0xE8u, 0xF8u
 };
+// A missing offset is distinct from zero, which is valid for Wedge::eReaction.
+static struct PersuasionLayout {
+    uint32_t tileMenu = UINT32_MAX;
+    uint32_t menuRoot = UINT32_MAX;
+    uint32_t menuClass = UINT32_MAX;
+    uint32_t menuSize = UINT32_MAX;
+    uint32_t state = UINT32_MAX;
+    uint32_t disposition = UINT32_MAX;
+    uint32_t dispositionTile = UINT32_MAX;
+    uint32_t wedges = UINT32_MAX;
+    uint32_t wedgesEnd = UINT32_MAX;
+    uint32_t wedgeSize = UINT32_MAX;
+    uint32_t reaction = UINT32_MAX;
+    uint32_t action = UINT32_MAX;
+    uint32_t sizePct = UINT32_MAX;
+    uint32_t picked = UINT32_MAX;
+    uint32_t dimmer = UINT32_MAX;
+} g_persuasion;
 // Possessions layouts are optional. Some real member offsets are zero.
 static struct PossessionsLayout {
     uint32_t container = UINT32_MAX;
@@ -2339,6 +2358,7 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_npc_attr") == 0) { g_pdb.offNpcAttr = (uint32_t)val; return true; }
     if (_stricmp(key, "off_im_fade") == 0) { g_pdb.offImFade = (uint32_t)val; return true; }
     if (_stricmp(key, "off_im_activate_ref") == 0) { g_pdb.offImActivateRef = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_im_reticle") == 0) { g_pdb.offImReticle = (uint32_t)val; return true; }
     if (_stricmp(key, "off_im_enter_stack") == 0) { g_pdb.offImEnterStack = (uint32_t)val; return true; }
     if (_stricmp(key, "tes") == 0) { g_pdb.rvaTes = val; return true; }
     if (_stricmp(key, "off_tes_grid") == 0) { g_pdb.offTesGrid = (uint32_t)val; return true; }
@@ -2377,6 +2397,21 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_proc_breath") == 0) { g_pdb.offProcBreath = (uint32_t)val; return true; }
     if (_stricmp(key, "off_proc_weapon_drawn") == 0) { g_pdb.offProcWeaponDrawn = (uint32_t)val; return true; }
     if (_stricmp(key, "off_quest_stage") == 0) { g_pdb.offQuestStage = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_tile_menu") == 0) { g_persuasion.tileMenu = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_menu_root") == 0) { g_persuasion.menuRoot = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_menu_class") == 0) { g_persuasion.menuClass = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_menu_size") == 0) { g_persuasion.menuSize = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_state") == 0) { g_persuasion.state = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_disposition") == 0) { g_persuasion.disposition = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_disposition_tile") == 0) { g_persuasion.dispositionTile = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_wedges") == 0) { g_persuasion.wedges = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_wedges_end") == 0) { g_persuasion.wedgesEnd = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_wedge_size") == 0) { g_persuasion.wedgeSize = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_reaction") == 0) { g_persuasion.reaction = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_action") == 0) { g_persuasion.action = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_size_pct") == 0) { g_persuasion.sizePct = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_picked") == 0) { g_persuasion.picked = (uint32_t)val; return true; }
+    if (_stricmp(key, "pers_dimmer") == 0) { g_persuasion.dimmer = (uint32_t)val; return true; }
     if (_stricmp(key, "pos_container") == 0) { g_possessions.container = (uint32_t)val; return true; }
     if (_stricmp(key, "pos_spells") == 0) { g_possessions.spells = (uint32_t)val; return true; }
     if (_stricmp(key, "pos_extra_head") == 0) { g_possessions.extraHead = (uint32_t)val; return true; }
@@ -4345,7 +4380,7 @@ static void TurnAddMarkers(const TurnSample& t) {
 static void TurnAddBody(const TurnSample& t) {
     if (!g_pdb.offActorProcess || !g_pdb.offActorInWater || !t.s.hasPlayer)
         return;
-    int inWater = -1, under = -1, swim = -1, weapon = -1;
+    int inWater = -1, under = -1, swim = -1, weapon = -1, moveMode = -1;
     float breath = -1.0f;
     __try {
         uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
@@ -4357,8 +4392,10 @@ static void TurnAddBody(const TurnSample& t) {
             under = *(volatile uint8_t*)(pl + g_pdb.offActorUnderWater) ? 1 : 0;
         uintptr_t proc = *(volatile uintptr_t*)(pl + g_pdb.offActorProcess);
         if (IsValidUserPtr(proc)) {
-            if (g_pdb.offProcMoveMode)
-                swim = (*(volatile uint16_t*)(proc + g_pdb.offProcMoveMode) & 0x800u) ? 1 : 0;
+            if (g_pdb.offProcMoveMode) {
+                moveMode = *(volatile uint16_t*)(proc + g_pdb.offProcMoveMode);
+                swim = (moveMode & 0x800u) ? 1 : 0;
+            }
             if (g_pdb.offProcBreath) {
                 float b = *(volatile float*)(proc + g_pdb.offProcBreath);
                 if (IsFiniteFloat(b)) breath = b;
@@ -4370,8 +4407,11 @@ static void TurnAddBody(const TurnSample& t) {
         TurnObsAdd(",\"body_ok\":0");
         return;
     }
-    TurnObsAdd(",\"body\":{\"in_water\":%d,\"underwater\":%d,\"swimming\":%d,\"breath\":%.3f,\"weapon_out\":%d}",
+    TurnObsAdd(",\"body\":{\"in_water\":%d,\"underwater\":%d,\"swimming\":%d,\"breath\":%.3f,\"weapon_out\":%d",
                inWater, under, swim, (double)breath, weapon);
+    if (moveMode >= 0)
+        TurnObsAdd(",\"sneaking\":%d", (moveMode & 0x400u) ? 1 : 0);
+    TurnObsAdd("}");
 }
 
 // Watch list (VIBQA_TURN_WATCH="q00185FEE:10:100,i00185FE2"): for the private judge (quest stages) and the
@@ -4942,12 +4982,13 @@ static void TurnAddPossessions(const TurnSample& t) {
 // is InterfaceManager::sRealCursorPos in screen pixels. The session turns this into menu options.
 enum { kTrVisible = 4001, kTrLocus = 4006, kTrAlpha = 4007, kTrId = 4008, kTrListIndex = 4010, kTrY = 4012,
        kTrX = 4013, kTrTarget = 4041, kTrHeight = 4042, kTrWidth = 4043, kTrString = 4062,
-       kTrUser10 = 4024, kTrFilename = 4070 };
+       kTrUser1 = 4015, kTrUser6 = 4020, kTrUser10 = 4024, kTrFilename = 4070 };
 struct MenuTileOut {
+    uintptr_t sourceTile;  // Only for cross-checking menu-specific telemetry. Never serialized.
     int parent;
     int id, listIndex;
     float x, y, w, h, alpha;
-    int vis, visTrait, target, hasAlpha, equipped;
+    int vis, visTrait, target, hasAlpha, equipped, mapIconRow;
     char name[48];
     char str[320];
 };
@@ -4985,6 +5026,18 @@ static float TileVisibleTrait(uintptr_t tile) {
 // The menus of menu mode's main screen share top-menu id 1 (Interface::GetTopMenuID); the one shown is the
 // main menu whose root tile is not `visible` = false: map (journal) 1023, inventory 1002, stats 1003, magic 1022.
 static const int kMainMenus[] = {1023, 1002, 1003, 1022};
+
+// Gear lists can be emitted bottom first. Keep their off-canvas rows and all
+// child stat tiles out of the bounded sample so the tabs and footer still fit.
+// Other menus use offscreen rows for scroll-to-selection.
+static constexpr bool SkipOffscreenGearRow(int cls, float li, float y, float h) {
+    return (cls == 1002 || cls == 1008 || cls == 1022) && li >= 0 && h > 0 &&
+           (y >= 960.0f || y + h <= 0.0f);
+}
+static_assert(SkipOffscreenGearRow(1002, 29, 2562, 81), "offscreen inventory row");
+static_assert(!SkipOffscreenGearRow(1002, 6, 699, 81), "keep a row behind the footer for tab lookup");
+static_assert(!SkipOffscreenGearRow(1008, 1, -20, 81), "partially visible container row");
+static_assert(!SkipOffscreenGearRow(1003, 29, 2562, 81), "keep scrollable stats");
 
 static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
     g_menuOutN = 0;
@@ -5025,7 +5078,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             uintptr_t tile = cur.tile;
             float x = 0, y = 0, w = 0, h = 0, locus = 0, alpha = 1, vis = 0, id = 0, tgt = 0, li = -1;
             int hasAlpha = 0, hasId = 0, hasLi = 0;
-            float user10 = 0;
+            float user6 = 0, user10 = 0;
             uintptr_t str = 0, icon = 0;
             uintptr_t it = *(volatile uintptr_t*)(tile + g_pdb.offTileTraits + g_pdb.offListHead);
             for (int guard = 0; IsValidUserPtr(it) && guard < 512; ++guard) {
@@ -5047,6 +5100,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
                 case kTrTarget: tgt = fv; break;
                 case kTrListIndex: li = fv; hasLi = 1; break;
                 case kTrString: str = *(volatile uintptr_t*)(v + g_pdb.offTvString); break;
+                case kTrUser6: user6 = fv; break;
                 case kTrUser10: user10 = fv; break;
                 case kTrFilename: icon = *(volatile uintptr_t*)(v + g_pdb.offTvString); break;
                 default: break;
@@ -5059,6 +5113,8 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             // the visible name field. The visibility trait hides the entire subtree.
             if (g_turnVision && hidden)
                 continue;
+            if (g_turnVision && hasLi && SkipOffscreenGearRow(*outClass, li, y + cur.oy, h))
+                continue;
             int outIdx = cur.parentOut;
             char sbuf[320];
             // HUDMainMenu IDs 5 and 6 are the equipped item and selected spell icons.
@@ -5067,6 +5123,7 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
             CopyGameStr(str, sbuf, sizeof(sbuf));
             if ((sbuf[0] || (hasId && id > 0.0f)) && g_menuOutN < kMenuTilesOut) {
                 MenuTileOut& o = g_menuOut[g_menuOutN];
+                o.sourceTile = tile;
                 o.parent = cur.parentOut;
                 o.id = hasId ? (int)id : -1;
                 o.listIndex = hasLi ? (int)li : -1;
@@ -5078,6 +5135,9 @@ static bool SampleMenuTiles(int top, int* outVisited, int* outClass) {
                 o.hasAlpha = hasAlpha;
                 // InventoryMenu and MagicMenu set row user10 to 2 for worn/selected, 1 otherwise.
                 o.equipped = user10 == 2.0f ? 1 : user10 == 1.0f ? 0 : -1;
+                // The stock world map draws the icon from sprite row (user6 - 1).
+                // A location may be a visible mouse target in either state.
+                o.mapIconRow = user6 == 1.0f ? 1 : user6 == 2.0f ? 2 : 0;
                 o.vis = hidden ? 0 : 1;
                 o.visTrait = (int)vis;
                 o.target = (tgt == 2.0f) ? 1 : 0;
@@ -5157,7 +5217,50 @@ static void SampleTurnHud(const TurnSample& t) {
     }
 }
 
+// hud_reticle.xml marks criminal interactions with a red crosshair (user1).
+// Unknown or hidden controls cannot establish permission to take an item.
+static int ReticleCrimeWarning() {
+    if (!g_pdb.rvaInterfaceMgr || !g_pdb.offImReticle || !g_pdb.offTileName ||
+        !g_pdb.offTileTraits || !g_pdb.offTileChildren) return -1;
+    __try {
+        uintptr_t base = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t im = *(volatile uintptr_t*)(base + (uintptr_t)g_pdb.rvaInterfaceMgr);
+        if (!IsValidUserPtr(im)) return -1;
+        uintptr_t tile = *(volatile uintptr_t*)(im + g_pdb.offImReticle);
+        if (!IsValidUserPtr(tile) || TileVisibleTrait(tile) == 1.0f) return -1;
+        char name[64];
+        CopyGameStr(*(volatile uintptr_t*)(tile + g_pdb.offTileName), name, sizeof(name));
+        if (_stricmp(name, "HUDReticle") == 0) {
+            // The sneak eye is a sibling and may be first in the list.
+            uintptr_t child = *(volatile uintptr_t*)(tile + g_pdb.offTileChildren + g_pdb.offListHead);
+            for (int i = 0; IsValidUserPtr(child) && i < 32; ++i) {
+                tile = *(volatile uintptr_t*)(child + g_pdb.offItemElem);
+                child = *(volatile uintptr_t*)(child + g_pdb.offItemNext);
+                if (!IsValidUserPtr(tile)) continue;
+                CopyGameStr(*(volatile uintptr_t*)(tile + g_pdb.offTileName), name, sizeof(name));
+                if (_stricmp(name, "hudreticle_reticle") == 0) break;
+            }
+        }
+        if (_stricmp(name, "hudreticle_reticle") != 0 || TileVisibleTrait(tile) == 1.0f) return -1;
+        uintptr_t it = *(volatile uintptr_t*)(tile + g_pdb.offTileTraits + g_pdb.offListHead);
+        for (int guard = 0; IsValidUserPtr(it) && guard < 512; ++guard) {
+            uintptr_t v = *(volatile uintptr_t*)(it + g_pdb.offItemElem);
+            it = *(volatile uintptr_t*)(it + g_pdb.offItemNext);
+            if (!IsValidUserPtr(v) || *(volatile uint16_t*)(v + g_pdb.offTvIndex) != kTrUser1) continue;
+            float value = *(volatile float*)(v + g_pdb.offTvValue);
+            return value == 2.0f ? 1 : value == 1.0f ? 0 : -1;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+    return -1;
+}
+
 static void TurnAddHud(const TurnSample& t) {
+    if (t.valid && t.im.mode == 1 && t.im.hasTarget && t.im.targetPtrValid) {
+        int crime = ReticleCrimeWarning();
+        if (crime >= 0) TurnObsAdd(",\"crime_warning\":%s", crime ? "true" : "false");
+    }
     TurnObsAdd(",\"hud_since\":[");
     for (int i = 0; i < g_hudSinceN; ++i) {
         if (i) TurnObsAdd(",");
@@ -5189,6 +5292,107 @@ static void TurnAddHud(const TurnSample& t) {
             TurnAddJsonStr(o.str);
         }
     }
+}
+
+static constexpr int kPersuasionMenu = 1034;
+static constexpr int kPersuasionPlaying = 2;
+
+static bool PersuasionLayoutReady() {
+    const auto& p = g_persuasion;
+    auto fits = [](uint32_t off, uint32_t width, uint32_t size) { return off <= size && width <= size - off; };
+    return p.tileMenu < 1024 && p.menuSize <= 4096 && p.wedgeSize <= 256 &&
+           fits(p.menuRoot, sizeof(uintptr_t), p.menuSize) && fits(p.menuClass, 4, p.menuSize) &&
+           fits(p.state, 4, p.menuSize) && fits(p.disposition, 4, p.menuSize) &&
+           fits(p.dispositionTile, sizeof(uintptr_t), p.menuSize) &&
+           fits(p.wedges, 4 * p.wedgeSize, p.menuSize) && p.wedgesEnd == p.wedges + 4 * p.wedgeSize &&
+           fits(p.reaction, 4, p.wedgeSize) && fits(p.action, 4, p.wedgeSize) &&
+           fits(p.sizePct, 4, p.wedgeSize) && fits(p.picked, 1, p.wedgeSize) &&
+           fits(p.dimmer, sizeof(uintptr_t), p.wedgeSize);
+}
+
+static void TurnAddPersuasionWheel() {
+    if (!PersuasionLayoutReady() || g_turnObsLen >= (int)sizeof(g_turnObsBuf) - 512)
+        return;
+    struct Wedge { int action, reaction, sizePct; bool picked; };
+    Wedge wedges[4] = {};
+    int disposition = 0, roundStart = 0;
+    const auto& p = g_persuasion;
+    __try {
+        uintptr_t arr = (uintptr_t)GetModuleHandleA(nullptr) + (uintptr_t)g_pdb.rvaMenuList;
+        uintptr_t base = *(volatile uintptr_t*)(arr + g_pdb.offArrBase);
+        constexpr int index = kPersuasionMenu - 1001;
+        if (!IsValidUserPtr(base) || *(volatile uint16_t*)(arr + g_pdb.offArrMax) <= index)
+            return;
+        uintptr_t root = *(volatile uintptr_t*)(base + index * sizeof(uintptr_t));
+        if (!IsValidUserPtr(root) || TileVisibleTrait(root) == 1.0f)
+            return;
+        uintptr_t menu = *(volatile uintptr_t*)(root + p.tileMenu);
+        if (!IsValidUserPtr(menu) || *(volatile uintptr_t*)(menu + p.menuRoot) != root ||
+            *(volatile int32_t*)(menu + p.menuClass) != kPersuasionMenu ||
+            *(volatile int32_t*)(menu + p.state) != kPersuasionPlaying)
+            return;
+
+        // This field is the round baseline. The live center includes the player's choices.
+        roundStart = *(volatile int32_t*)(menu + p.disposition);
+        if (roundStart < 0 || roundStart > 100)
+            return;
+        uintptr_t center = *(volatile uintptr_t*)(menu + p.dispositionTile);
+        int centers = 0, images = 0;
+        for (int i = 0; i < g_menuOutN; ++i) {
+            const MenuTileOut& tile = g_menuOut[i];
+            if (!tile.vis || (tile.hasAlpha && tile.alpha <= 0.0f))
+                continue;
+            if (strcmp(tile.name, "persuasion_disposition_text") == 0) {
+                char* tail = nullptr;
+                long shown = strtol(tile.str, &tail, 10);
+                if (tile.sourceTile != center || tail == tile.str || *tail || shown < 0 || shown > 100)
+                    return;
+                disposition = (int)shown;
+                ++centers;
+            }
+            if (strcmp(tile.name, "Gradient_image") == 0 && tile.target)
+                ++images;
+        }
+        if (centers != 1 || images != 1 || disposition < 0 || disposition > 100)
+            return;
+
+        unsigned slots = 0, reactions = 0, actions = 0, sizes = 0;
+        for (int i = 0; i < 4; ++i) {
+            uintptr_t entry = menu + p.wedges + i * p.wedgeSize;
+            uintptr_t dimmer = *(volatile uintptr_t*)(entry + p.dimmer);
+            if (!IsValidUserPtr(dimmer))
+                return;
+            char name[16];
+            CopyGameStr(*(volatile uintptr_t*)(dimmer + g_pdb.offTileName), name, sizeof(name));
+            if (strncmp(name, "Dimmer_", 7) != 0 || name[7] < '1' || name[7] > '4' || name[8])
+                return;
+            int slot = name[7] - '1';
+            int action = *(volatile int32_t*)(entry + p.action);
+            int reaction = *(volatile int32_t*)(entry + p.reaction);
+            int size = *(volatile int32_t*)(entry + p.sizePct);
+            uint8_t picked = *(volatile uint8_t*)(entry + p.picked);
+            if (action < 0 || action > 3 || reaction < 1 || reaction > 4 ||
+                size < 25 || size > 100 || size % 25 != 0 || picked > 1)
+                return;
+            slots |= 1u << slot;
+            actions |= 1u << action;
+            reactions |= 1u << (reaction - 1);
+            sizes |= 1u << (size / 25 - 1);
+            wedges[slot] = {action, reaction, size, picked != 0};
+        }
+        if (slots != 15 || actions != 15 || reactions != 15 || sizes != 15)
+            return;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+    TurnObsAdd(",\"persuasion_wheel\":{\"disposition\":%d,\"round_start\":%d,\"wedges\":[",
+               disposition, roundStart);
+    for (int i = 0; i < 4; ++i) {
+        const Wedge& w = wedges[i];
+        TurnObsAdd("%s{\"quadrant\":%d,\"action\":%d,\"reaction\":%d,\"size_pct\":%d,\"picked\":%s}",
+                   i ? "," : "", i + 1, w.action, w.reaction, w.sizePct, w.picked ? "true" : "false");
+    }
+    TurnObsAdd("]}");
 }
 
 static void TurnAddMenu(const TurnSample& t) {
@@ -5228,6 +5432,8 @@ static void TurnAddMenu(const TurnSample& t) {
             TurnObsAdd(",\"a\":%.0f", (double)o.alpha);
         if (g_turnVision && (menuClass == 1002 || menuClass == 1022) && o.id > 0 && o.equipped >= 0)
             TurnObsAdd(",\"equipped\":%s", o.equipped ? "true" : "false");
+        if (g_turnVision && menuClass == 1023 && o.id == 43 && o.target && o.mapIconRow)
+            TurnObsAdd(",\"map_icon_row\":%d", o.mapIconRow);
         if (o.str[0]) {
             TurnObsAdd(",\"s\":");
             TurnAddJsonStr(o.str);
@@ -5235,6 +5441,8 @@ static void TurnAddMenu(const TurnSample& t) {
         TurnObsAdd("}");
     }
     TurnObsAdd("]");
+    if (g_turnVision && ok && menuClass == kPersuasionMenu)
+        TurnAddPersuasionWheel();
 }
 
 static void TurnWriteObs(const TurnSample& t) {
@@ -5249,6 +5457,8 @@ static void TurnWriteObs(const TurnSample& t) {
         add(",\"mode\":%d,\"fade_lock\":%d,\"top_menu\":%d", t.im.mode, t.im.fade ? 1 : 0, t.im.top);
     if (t.s.hasCell)
         add(",\"cell_id\":\"0x%08X\",\"cflags\":%u", (unsigned)t.s.cellId, (unsigned)t.s.cflags);
+    if (t.s.hasGameHour && t.s.gameHour >= 0.f && t.s.gameHour < 24.f)
+        add(",\"game_hour\":%.7f", (double)t.s.gameHour);
     if (t.s.hasPlayer)
         add(",\"pos\":[%.4f,%.4f,%.4f],\"rot\":[%.6f,%.6f]", (double)t.s.pos[0], (double)t.s.pos[1],
             (double)t.s.pos[2], (double)t.s.rot[0], (double)t.s.rot[1]);

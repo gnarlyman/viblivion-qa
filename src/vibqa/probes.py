@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,17 @@ def make_spec(candidate: dict, *, control: bool) -> dict:
     kind = candidate.get("kind", "cell_change")
     if kind in probe_effects.KINDS:
         fields = ("source", "target", "position", "save_sha256", "inputs")
-        extra = {"inventory": ("changes",), "dialogue": ("speaker",), "combat": ()}[kind]
+        extra = {
+            "inventory": ("changes",), "barter": ("changes",), "dialogue": ("speaker",), "combat": (),
+            "journal_update": ("quest", "stage", "entry"),
+            "training": ("skill", "cost", "tracked_items"),
+            "skill_book": ("skill", "book_base"),
+            "level_up": ("from_level", "attributes", "gains"),
+            "greeting_reward": ("speaker", "changes", "settled_frame"),
+            "keyed_door": ("key_id", "destination"),
+        }[kind]
+        if kind == "journal_update" and "topic" in candidate:
+            extra += ("topic", "speaker", "settle_frames", "goodbye_move")
         return {
             "version": 2,
             "kind": kind,
@@ -123,6 +134,24 @@ def load_probe(scenarios_dir: Path, name: str) -> tuple[dict | None, bytes | Non
     return spec, data
 
 
+def mapped_trigger(spec: dict, script: str, translate: Callable[[str], str]) -> int | None:
+    """The start of the interaction may precede Activate, e.g. putting gear away."""
+    pattern = re.compile(r"^(\d+) key_down (?:0x39|57)$", re.IGNORECASE | re.MULTILINE)
+    activate = pattern.search(script)
+    if not probe_effects.interaction_started(spec) or spec["kind"] == "combat":
+        if activate:
+            raise ValueError("Control unexpectedly contains Activate")
+        # Map an omitted key on exactly the same clock. Never send it to the game.
+        start = pattern.search(translate(f"{spec['action_frame']} key_down 0x39\n"))
+    elif spec["kind"] == "barter" and spec["inputs"][0] == "0 key_down 0x21":
+        if not activate:
+            return None
+        start = re.search(r"^(\d+) key_down (?:0x21|33)$", script, re.IGNORECASE | re.MULTILINE)
+    else:
+        start = activate
+    return int(start[1]) if start is not None else None
+
+
 def _delivered(path: Path, *, shim: bool, control: bool, frame: int) -> bool:
     """Require the actual Activate edges, or positive evidence of zero in-world input."""
     try:
@@ -202,7 +231,8 @@ def evaluate(
     else:
         trigger_frame = delivery
     result["first_post_frame"] = trigger_frame
-    result["attack_delivered" if spec["kind"] == "combat" else "activate_delivered"] = not spec["control"]
+    delivered = probe_effects.interaction_started(spec)
+    result["attack_delivered" if spec["kind"] == "combat" else "activate_delivered"] = delivered
     before = [(n, s) for n, s in stream if n < trigger_frame][-SAMPLES:]
     source = spec["source"]
     dest = spec.get("destination")

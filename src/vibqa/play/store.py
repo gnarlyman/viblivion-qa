@@ -252,7 +252,7 @@ def sweep_reserved(db_path: Path) -> int:
     try:
         rows = con.execute(
             "SELECT params_json, pid FROM batches WHERE status = 'running' "
-            "AND updated_at >= datetime('now', '-90 seconds')"
+            "AND datetime(updated_at) >= datetime('now', '-90 seconds')"
         ).fetchall()
     except sqlite3.Error:
         return 0

@@ -139,6 +139,86 @@ def _write_rows(session_dir: Path, rows: list[dict[str, Any]]) -> None:
     )
 
 
+def test_completion_popup_must_be_visible_and_complete():
+    titles = []
+    tiles = [
+        dict(v=1, n="qadd_quest_message", s="Quest completed"),
+        dict(v=0, n="qadd_quest_name", s="Hidden"),
+    ]
+    sample = dict(top_menu=1011, menu_tiles=tiles)
+    C.remember_completions(titles, sample)
+    assert not titles
+    tiles.append(dict(v=1, n="qadd_quest_name", s="A contract"))
+    C.remember_completions(titles, sample)
+    assert titles == ["A contract"]
+
+
+def test_completion_history_uses_only_physical_notices_on_the_selected_branch(tmp_path):
+    first, rows = _fixture(tmp_path, "fresh")
+    rows[0]["after"]["hud_since"] = ["Quest updated: Errand", "Quest completed: Old job"]
+    rows[0]["decision"] = {"note": "Quest completed: Imaginary"}
+    rows.append({"turn": 2, "after": {"hud_since": ["Quest completed: Later"]}})
+    _write_rows(tmp_path / "fresh", rows)
+    resumed, rows = _fixture(tmp_path, "resumed", parent=first)
+    rows[0]["after"]["hud_since"] = ["Quest completed: Old job", "Quest completed: New job"]
+    _write_rows(tmp_path / "resumed", rows)
+    assert C.clean_progress(tmp_path, resumed)["completed_quests"] == ["Old job", "New job"]
+    assert C.clean_progress(tmp_path, first)["completed_quests"] == ["Old job"]
+
+
+def test_service_history_stops_at_selected_checkpoint_and_does_not_inherit_stalls(tmp_path):
+    from vibqa.play.progress import Progress
+
+    first, rows = _fixture(tmp_path, "fresh")
+    person = {"ref": "AB", "dead": False}
+    rows[0].update(
+        action={"type": "activate"}, model_turn=0,
+        model_obs={"cell": "AA", "target": person},
+        model_obs_after={"menu": {"kind": "dialogue"}},
+    )
+    rows.append({**rows[0], "turn": 2, "model_turn": 1})
+    _write_rows(tmp_path / "fresh", rows)
+    visits = Progress()
+    C.clean_progress(tmp_path, first, visits=visits)
+    visits.annotate_searches({"cell": "AA", "target": person})
+    assert person["recent_visits"] == {"dialogues": 1, "barter_opened": 0}
+    assert not visits.recent and not visits.stalled
+    other = {"ref": "AB", "dead": False}
+    visits.annotate_searches({"cell": "BB", "target": other})
+    assert "recent_visits" not in other
+
+
+def test_plant_attempts_follow_delivered_input_only_up_to_the_selected_save(tmp_path):
+    from vibqa.play.progress import Progress
+
+    root, _ = _fixture(tmp_path, "fresh")
+    first, rows = _fixture(tmp_path, "continued", parent=root)
+    rows[0].update(
+        action={"type": "activate"}, model_turn=0,
+        compiled="turn 0\nframes 180\nstop_on_target 0\n0 key_down 0x39\n3 key_up 0x39\nend\n",
+        model_obs={"cell": "0001FBB9", "target": {"ref": "000000AB", "type": "FLOR"}},
+        before={**rows[0]["before"], "mode": 1, "cell_id": "0001FBB9", "world_frame": 10,
+                "target": {"ref": "0xAB", "form_type": 31}},
+        after={**rows[0]["after"], "world_frame": 190, "delivered": {"key_down": 1}},
+    )
+    rows.append({**rows[0], "turn": 2, "model_turn": 1})
+    _write_rows(tmp_path / "continued", rows)
+    visits = Progress()
+    C.clean_progress(tmp_path, first, visits=visits)
+    plant = {"ref": "000000AB", "type": "FLOR"}
+    other = {"ref": "000000AC", "type": "FLOR"}
+    visits.annotate_searches({"cell": "0001FBB9", "nearby": [plant, other]})
+    assert plant["recent_attempts"] == 1 and "recent_attempts" not in other
+    for update in (
+        {"action": {"type": "wait"}}, {"compiled": "turn 0\nend\n"},
+        {"after": {**rows[0]["after"], "delivered": {"key_down": 0}}},
+        {"after": {**rows[0]["after"], "world_frame": 10}},
+        {"before": {**rows[0]["before"], "target": {"ref": "0xAD", "form_type": 31}}},
+    ):
+        visits.remember_visit({**rows[0], **update})
+    assert list(visits.plants) == ["000000AB"]
+
+
 def test_legacy_restores_visible_guide_prefix_at_save_boundary(tmp_path: Path) -> None:
     node, rows = _fixture(tmp_path, "fresh", legacy=True)
     rows.append({"turn": 2, "actor": "human", "action": {"type": "raw"}})

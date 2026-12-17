@@ -1,0 +1,122 @@
+"""Continuation checkpoints must remain connected to a verified title start."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.test_play_checkpoints import StubSession
+from tests.test_play_clean_nodes import _append_checkpoint, _fixture, _write, _write_rows
+from vibqa.play import checkpoints
+from vibqa.play.session import PlayOptions
+
+_CONTINUATION = "deliver_amulet"
+
+
+def _node_path(root: Path, node: dict) -> Path:
+    return checkpoints.nodes_root(root) / node["node_id"] / "node.json"
+
+
+def _set_goal(root: Path, node: dict, goal: str) -> None:
+    manifest_path = root / node["session_id"] / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["goal"] = node["goal"] = goal
+    _write(manifest_path, manifest)
+    _write(_node_path(root, node), node)
+
+
+def test_continuation_accepts_multiple_checkpoints_and_can_resume_again(tmp_path: Path) -> None:
+    root, _ = _fixture(tmp_path, "title", plan=None)
+    first, rows = _fixture(tmp_path, "amulet", parent=root, plan=None)
+    _set_goal(tmp_path, first, _CONTINUATION)
+    followup = _append_checkpoint(tmp_path, first, rows)
+    _write_rows(tmp_path / "amulet", rows)
+    resumed, _ = _fixture(tmp_path, "amulet_resumed", parent=followup, plan=None)
+    _set_goal(tmp_path, resumed, _CONTINUATION)
+
+    assert checkpoints.clean_progress(tmp_path, resumed) == {
+        "matched": [],
+        "assisted": False,
+        "plan": None,
+    }
+
+
+def test_continuation_cannot_claim_a_title_root(tmp_path: Path) -> None:
+    root, _ = _fixture(tmp_path, "title", plan=None)
+    _set_goal(tmp_path, root, _CONTINUATION)
+
+    with pytest.raises(ValueError, match="must start with the new_game goal"):
+        checkpoints.clean_progress(tmp_path, root)
+
+
+def test_every_node_in_a_session_matches_its_manifest_goal(tmp_path: Path) -> None:
+    root, _ = _fixture(tmp_path, "title", plan=None)
+    first, rows = _fixture(tmp_path, "amulet", parent=root, plan=None)
+    _set_goal(tmp_path, first, _CONTINUATION)
+    followup = _append_checkpoint(tmp_path, first, rows)
+    _write_rows(tmp_path / "amulet", rows)
+    # Only the older of the two checkpoints claims a different goal.
+    first["goal"] = "new_game"
+    _write(_node_path(tmp_path, first), first)
+
+    with pytest.raises(ValueError, match="manifest goal does not match"):
+        checkpoints.clean_progress(tmp_path, followup)
+
+
+@pytest.mark.parametrize(
+    ("fault", "error"),
+    [("missing_snapshot", "clean checkpoint snapshot"), ("seed", "seeded ancestry"), ("marker", "marker")],
+)
+def test_continuation_rejects_incomplete_or_assisted_provenance(
+    tmp_path: Path, fault: str, error: str
+) -> None:
+    root, _ = _fixture(tmp_path, "title", plan=None)
+    node, rows = _fixture(tmp_path, "amulet", parent=root, plan=None)
+    _set_goal(tmp_path, node, _CONTINUATION)
+    if fault == "missing_snapshot":
+        del node["clean_progress"]
+        _write(_node_path(tmp_path, node), node)
+    elif fault == "seed":
+        path = tmp_path / "amulet" / "manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["options"]["start_seed"] = 12
+        _write(path, manifest)
+    elif fault == "marker":
+        rows[0]["action"] = {"type": "go_to", "marker": 1}
+        _write_rows(tmp_path / "amulet", rows)
+
+    with pytest.raises(ValueError, match=error):
+        checkpoints.clean_progress(tmp_path, node)
+
+
+@pytest.mark.parametrize("assisted_session", ["title", "amulet"])
+def test_continuation_preserves_assistance_attribution(tmp_path: Path, assisted_session: str) -> None:
+    root, _ = _fixture(
+        tmp_path, "title", actor="human" if assisted_session == "title" else "model", plan=None
+    )
+    node, _ = _fixture(
+        tmp_path, "amulet", parent=root, actor="human" if assisted_session == "amulet" else "model", plan=None
+    )
+    _set_goal(tmp_path, node, _CONTINUATION)
+
+    assert checkpoints.clean_progress(tmp_path, node)["assisted"] is True
+
+
+def test_commit_persists_continuation_proof(tmp_path: Path) -> None:
+    session = StubSession(tmp_path)
+    session.opt = PlayOptions(goal=_CONTINUATION, senses=3)
+    check, launches = {"ok": True}, [{"attempt": 0}]
+    session.manifest = {"first_obs_check": check, "launches": launches}
+    root = tmp_path / "tree"
+    node = checkpoints.commit(session, root, trigger={}, parent="title_t00001")
+
+    written = checkpoints.load(root, node["node_id"], verify=True)
+    assert written["goal"] == _CONTINUATION
+    assert written["clean_progress"] == {
+        "first_obs_check": check,
+        "launches": launches,
+        "plan": None,
+        "matched": [],
+    }

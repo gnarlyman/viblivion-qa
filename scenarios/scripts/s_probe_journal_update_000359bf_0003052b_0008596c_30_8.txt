@@ -1,0 +1,22 @@
+# vibqa-probe {"action_frame":805,"control":false,"entry":8,"goodbye_move":[-209,213],"inputs":["0 key_down 0x39","3 key_up 0x39","286 mouse_move -90 56","287 mouse_move -89 56","290 mouse_button 0 down","293 mouse_button 0 up"],"kind":"journal_update","position":[-211.3884,109.2396,-117.4187],"quest":"0008596C","save_sha256":"e84d2a0140de8b045c82e9712946b93ab6ca7ae42adbaff6cbcec1a6e3887cef","settle_frames":1913,"source":"0003052B","speaker":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABbAAQAAABIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHkABQAJAGgAAAAAAAAAAAAAAAAAAAAAAAAAAAAALQhkmi2cSLAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8IQSOJYBY8AAAAAAAAAAAAAAAAAAAAAAAAAAAADY5phslgEmwAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","stage":30,"target":"000359BF","topic":"Mazoga the Orc","version":2}
+# Cross-save roundtrip: load staged seed save via Continue -> Yes
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+805 key_down 0x39
+808 key_up 0x39
+1091 mouse_move -90 56
+1092 mouse_move -89 56
+1095 mouse_button 0 down
+1098 mouse_button 0 up
+2898 key_down 0x3F
+2901 key_up 0x3F

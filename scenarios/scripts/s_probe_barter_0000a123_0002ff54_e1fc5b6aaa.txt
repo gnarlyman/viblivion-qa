@@ -1,0 +1,52 @@
+# vibqa-probe {"action_frame":805,"changes":{"0000000F":28,"0003801B":-1},"control":false,"inputs":["0 key_down 0x21","3 key_up 0x21","90 key_down 0x39","93 key_up 0x39","690 mouse_move -70 71","691 mouse_move -70 70","692 mouse_move -70 71","695 mouse_button 0 down","698 mouse_button 0 up","815 mouse_move 94 -40","818 mouse_button 0 down","821 mouse_button 0 up","940 mouse_move 6 -78","941 mouse_move 5 -78","944 mouse_button 0 down","947 mouse_button 0 up","1065 mouse_move 52 -8","1066 mouse_move 53 -9","1069 mouse_button 0 down","1072 mouse_button 0 up","1190 mouse_move -36 87","1191 mouse_move -35 87","1194 mouse_button 0 down","1197 mouse_button 0 up","1315 mouse_move 44 -43","1318 mouse_button 0 down","1321 mouse_button 0 up","1440 mouse_move 74 45","1443 mouse_button 0 down","1446 mouse_button 0 up","1940 mouse_move -73 13","1941 mouse_move -72 12","1942 mouse_move -73 13","1945 mouse_button 0 d
+# vibqa-probe own","1948 mouse_button 0 up"],"kind":"barter","position":[71.4225,104.392,-520.8181],"save_sha256":"d4fec43b43623c759dc5889e6430a08e66bac46e0a7f010d4e558b42e88b960b","source":"0002FF54","target":"0000A123","version":2}
+# Cross-save roundtrip: load staged seed save via Continue -> Yes
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+805 key_down 0x21
+808 key_up 0x21
+895 key_down 0x39
+898 key_up 0x39
+1495 mouse_move -70 71
+1496 mouse_move -70 70
+1497 mouse_move -70 71
+1500 mouse_button 0 down
+1503 mouse_button 0 up
+1620 mouse_move 94 -40
+1623 mouse_button 0 down
+1626 mouse_button 0 up
+1745 mouse_move 6 -78
+1746 mouse_move 5 -78
+1749 mouse_button 0 down
+1752 mouse_button 0 up
+1870 mouse_move 52 -8
+1871 mouse_move 53 -9
+1874 mouse_button 0 down
+1877 mouse_button 0 up
+1995 mouse_move -36 87
+1996 mouse_move -35 87
+1999 mouse_button 0 down
+2002 mouse_button 0 up
+2120 mouse_move 44 -43
+2123 mouse_button 0 down
+2126 mouse_button 0 up
+2245 mouse_move 74 45
+2248 mouse_button 0 down
+2251 mouse_button 0 up
+2745 mouse_move -73 13
+2746 mouse_move -72 12
+2747 mouse_move -73 13
+2750 mouse_button 0 down
+2753 mouse_button 0 up
+2853 key_down 0x3F
+2856 key_up 0x3F

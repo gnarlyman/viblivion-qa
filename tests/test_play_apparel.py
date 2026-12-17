@@ -59,8 +59,46 @@ def test_equipping_and_looting_have_different_evidence():
     view = dict(mode="game")
     _catalog().annotate(view, taken)
     assert view["carried_armor_to_compare"] == ["Cuirass"]
+    assert view["armor_pieces_worn"] == 1
     assert delta(taken, after) == dict(put_on=["Cuirass"], removed=["Shirt"])
     assert not delta(taken, {**after, "items_complete": False})
+
+
+def test_no_armor_requires_a_complete_equipment_sample():
+    for source, count in [
+        (_snapshot("A"), 0),
+        (_snapshot("B", "C"), 2),
+        (_snapshot("UNKNOWN"), None),
+        ({**_snapshot("A"), "items_complete": False}, None),
+    ]:
+        view = dict(mode="game")
+        _catalog().annotate(view, source)
+        assert view.get("armor_pieces_worn") == count
+
+
+def test_loot_compares_the_pack_separately_before_equipping():
+    catalog = Catalog({
+        **_catalog().by_id,
+        "E": Piece("Light cuirass", 4, 6, 8, False),
+        "F": Piece("Boots", 32, 3, 4, False),
+    })
+    source = _snapshot("A")
+    for item_id in ("C", "E", "F", "B"):
+        source["items"].append(dict(id=item_id, ft=20, equipped=False))
+    view = _view("Light cuirass")
+    catalog.annotate(view, source)
+    comparison = view["menu"]["options"][0]["compare"]
+    assert comparison["base_armor_change"] == 6 and comparison["replaces"] == ["Shirt"]
+    assert comparison["carried_same_slots"] == {
+        "name": "Cuirass", "base_armor_change": -3, "weight": 30, "enchanted": False,
+    }
+    game = {"mode": "game"}
+    catalog.annotate(game, source)
+    assert game["carried_armor_to_compare"] == ["Cuirass", "Greaves", "Boots"]
+    for label, sample in [("Suit", source), ("Light cuirass", _snapshot("C"))]:
+        view = _view(label)
+        catalog.annotate(view, sample)
+        assert "carried_same_slots" not in view["menu"]["options"][0]["compare"]
 
 
 def test_uncertain_equipment_and_ambiguous_labels_are_not_upgrades():

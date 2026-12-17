@@ -116,6 +116,15 @@ class Catalog:
         worn = self.worn(source)
         if worn is None:
             return
+        # A transfer does not equip an item. Keep the strongest known base rating
+        # for each exact slot set separate from the observed worn comparison.
+        packed: dict[int, Piece] = {}
+        for item in source["items"]:
+            if item.get("ft") != 20 or item.get("equipped") is not False:
+                continue
+            piece = self.by_id.get(item["id"])
+            if piece and piece.base and (piece.mask not in packed or piece.base > packed[piece.mask].base):
+                packed[piece.mask] = piece
         if menu.get("kind") == "inventory" or loot:
             for row in menu.get("options", []):
                 if row.get("equipped") or row.get("category") not in ("Apparel", "Armor"):
@@ -127,14 +136,17 @@ class Catalog:
                         row["compare"] = self.compare(
                             piece, worn, source, loot=loot, stats=row.get("stats", {})
                         )
+                        if loot and (held := packed.get(piece.mask)):
+                            row["compare"]["carried_same_slots"] = {
+                                "name": held.name,
+                                "base_armor_change": round(piece.base - held.base, 2),
+                                "weight": held.weight,
+                                "enchanted": held.enchanted,
+                            }
         if view["mode"] == "game":
+            view["armor_pieces_worn"] = sum(piece.base > 0 for piece in worn)
             upgrades = []
-            for item in source["items"]:
-                if item.get("ft") != 20 or item.get("equipped") is not False:
-                    continue
-                piece = self.by_id.get(item["id"])
-                if not piece or not piece.base:
-                    continue
+            for piece in packed.values():
                 comparison = self.compare(piece, worn, source, loot=False, stats={})
                 if comparison["base_armor_change"] > 0:
                     upgrades.append((comparison["base_armor_change"], piece.name))

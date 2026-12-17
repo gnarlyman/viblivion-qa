@@ -133,6 +133,25 @@ SENSES3_SYMBOLS: dict[str, tuple[str, ...]] = {
     "base_av_cond_fn": ("Script::GetBaseActorValueConditionFunction",),
 }
 
+# Optional, read-only view of the four wedges owned by the active persuasion menu.
+PERSUASION_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("pers_tile_menu", "TileMenu", "pMenu"),
+    ("pers_menu_root", "Menu", "pMenu"),
+    ("pers_menu_class", "Menu", "iClass"),
+    ("pers_menu_size", "PersuasionMenu", "@size"),
+    ("pers_state", "PersuasionMenu", "ePersuasionState"),
+    ("pers_disposition", "PersuasionMenu", "iNPCDisposition"),
+    ("pers_disposition_tile", "PersuasionMenu", "pDispositionNumber"),
+    ("pers_wedges", "PersuasionMenu", "Persuasion.Wedges"),
+    ("pers_wedges_end", "PersuasionMenu", "Persuasion.Wedges.@size"),
+    ("pers_wedge_size", "PersuasionMenu::Wedge", "@size"),
+    ("pers_reaction", "PersuasionMenu::Wedge", "eReaction"),
+    ("pers_action", "PersuasionMenu::Wedge", "ePersuade"),
+    ("pers_size_pct", "PersuasionMenu::Wedge", "iPointPercentage"),
+    ("pers_picked", "PersuasionMenu::Wedge", "bPicked"),
+    ("pers_dimmer", "PersuasionMenu::Wedge", "pDimmer"),
+)
+
 
 # Read-only possessions are optional for older PDBs. Incomplete metadata is reported by the shim.
 POSSESSIONS_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
@@ -635,7 +654,14 @@ def check_symbols(exe_path: Path, *, pdb_path: Path | None = None, senses: int =
     if senses >= 2:
         off_specs = SENSES_OFFSET_SPECS + (SENSES3_OFFSET_SPECS if senses >= 3 else ())
         sym_specs = {**SENSES_SYMBOLS, **(SENSES3_SYMBOLS if senses >= 3 else {})}
-        optional_off = POSSESSIONS_OFFSET_SPECS if senses >= 3 else ()
+        optional_off = (
+            (
+                *POSSESSIONS_OFFSET_SPECS,
+                *PERSUASION_OFFSET_SPECS,
+                ("off_im_reticle", "InterfaceManager", "pTargetReticle"),
+            )
+            if senses >= 3 else ()
+        )
         extra_off = resolve_member_offsets(pdb_p, off_specs + optional_off)
         missing_off = [k for k, _, _ in off_specs if k not in extra_off]
         optional_symbols = POSSESSIONS_SYMBOLS if senses >= 3 else {}
@@ -643,6 +669,11 @@ def check_symbols(exe_path: Path, *, pdb_path: Path | None = None, senses: int =
         missing_rva = [k for k in sym_specs if k not in extra_rva]
         if missing_off or missing_rva:
             raise SymbolCheckError("senses_symbol_missing", f"PDB lacks {missing_off + missing_rva}")
+        persuasion_keys = {key for key, _, _ in PERSUASION_OFFSET_SPECS}
+        if not persuasion_keys <= extra_off.keys() or (
+            extra_off["pers_wedges_end"] - extra_off["pers_wedges"] != 4 * extra_off["pers_wedge_size"]
+        ):
+            extra_off = {key: val for key, val in extra_off.items() if key not in persuasion_keys}
         offsets = {**offsets, **extra_off}
         rvas = {**rvas, **extra_rva}
     checks: dict[str, Any] = {}

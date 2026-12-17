@@ -99,7 +99,8 @@ def capture_inputs_fingerprint(
     if probe is not None:
         out["save_sha256"] = probe["save_sha256"]
         # H-225 aligned the first post-input sample. Combat also checks the track through F5.
-        out["probe_input_check"] = 5 if probe["kind"] == "combat" else 4
+        # H-416 requires the saved theft count and both bounty values on reading probes.
+        out["probe_input_check"] = {"combat": 5, "skill_book": 6}.get(probe["kind"], 4)
     # H-57 / H-126: recorded only for scripts whose weather-sync injection a newer pin placement
     # changes (the newest such rule), so their older goldens stop counting as current and every
     # other golden stays valid. H-126 depends on the shot frames, which live in index.json.

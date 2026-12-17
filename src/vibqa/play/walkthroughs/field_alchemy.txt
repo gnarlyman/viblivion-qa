@@ -1,0 +1,9 @@
+Mages' Guild. Consult alchemy for Restore Health and Restore Magicka to see useful ingredients at your current rank and how many you carry. A novice needs two different ingredients sharing their first effect. Check inventory for apparatus. Guild members can look for a Retort and Calcinator. Take only legal items and leave duplicates behind.
+
+Restore Health. Cairn Bolete Cap and Lady's Mantle Leaves share this effect. Look for Cairn Bolete mushrooms in caves or the countryside and Lady's Mantle outside. Both grow west of Cheydinhal near Barren Cave. No need to enter the cave. A plant can yield nothing. Confirm each harvest in inventory and try a different plant if needed.
+
+Restore Magicka. A Steel-Blue Entoloma Cap and Flax Seeds work together. Check the guild hall for the caps, then survey Flax outside. For an easier practice potion, look for Cheese Wedge and Watermelon in the hall. Both restore fatigue. Avoid theft. Use ingredients in your pack when possible.
+
+Brewing. Open inventory and find the Novice Mortar & Pestle on the Alchemy tab. Select that apparatus to enter alchemy. Choose Add Ingredient twice and select different types with the same usable effect. Picking an ingredient directly from normal inventory eats it.
+
+Create. Check that the effect preview lists the intended benefit and no unwanted effects. Use Create once and confirm the result. Exit the alchemy and inventory menus. Verify the potion arrived and ingredients were used.

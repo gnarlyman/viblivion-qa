@@ -7125,6 +7125,314 @@
       "owner_note": "PR #16 change-coverage. Compare the state-track yaw with Retail and across 60/144/240.",
       "source": "viblivion-qa",
       "source_sha256": "16ec4ce526ad2c34e47356db205c6b3d6178a38402523520460fb2a9344e076e"
+    },
+    {
+      "name": "s_probe_dialogue_0002d06c_0002d068",
+      "subsystem": "Dialogue",
+      "status": "confirmed",
+      "intent": "Check dialogue with the recorded speaker for Felen Relas (0002D06C) in 0002D068.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1105,
+      "shot_frames": [
+        787,
+        880,
+        935,
+        995
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_shop_sample_01",
+        "node_id": "L5_shop_sample_01_t00025",
+        "turn": 27,
+        "model_turn": 5,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "64cbd2ab4f7a9ac69206293dd792a68b5d9017c9354e6d00bd5cb233399227af"
+    },
+    {
+      "name": "s_probe_cell_0002db89_00027d58",
+      "subsystem": "World & Cells",
+      "status": "confirmed",
+      "intent": "Activate Wooden Door to Skingrad Fighters Guild (0002DB89) in 0000A7C7 and confirm sustained gameplay in 00027D58.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1260,
+      "shot_frames": [
+        855,
+        1110,
+        1200
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_11",
+        "node_id": "L5_terra_11_t01328",
+        "turn": 1330,
+        "model_turn": 101,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "103d30360545a435ad6b91cd3c001f48129f6bf2392fc6bfdc614de2812bc0fb"
+    },
+    {
+      "name": "s_probe_skill_book_00060902_00030425",
+      "subsystem": "Skills",
+      "status": "confirmed",
+      "intent": "Check a one-rank increase in Armorer without taking the book for The Armorer's Challenge (00060902) in 00030425.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1088,
+      "shot_frames": [
+        787,
+        850,
+        943
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_27",
+        "node_id": "L5_terra_27_t00042",
+        "turn": 44,
+        "model_turn": 4,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+        "exit_source": {
+          "session_id": "L5_terra_21",
+          "turn": 208,
+          "model_turn": 27
+        }
+      },
+      "source_sha256": "00d357fae22b813264dd5a497debc3bf494a243f7c7ff44bd5befffd807bb829"
+    },
+    {
+      "name": "s_probe_level_up_00132a91_00037868_afac3e290c",
+      "subsystem": "Skills",
+      "status": "confirmed",
+      "intent": "Check sleep and a saved level increase with base gains {'Intelligence': 4, 'Speed': 5, 'Endurance': 4} for Bedroll (00132A91) in 00037868.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1459,
+      "shot_frames": [
+        787,
+        850,
+        1101,
+        1238,
+        1314
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_42",
+        "node_id": "L5_terra_42_t00088",
+        "turn": 102,
+        "model_turn": 11,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "86f1d4d693d80abda2ca5c2520fa1c7566c17dc0fd4449d43151ebfe97a591a4"
+    },
+    {
+      "name": "s_probe_greeting_reward_000234c7_00000804_290da301ad",
+      "subsystem": "Dialogue",
+      "status": "confirmed",
+      "intent": "Check automatic dialogue closure and a saved payment of 50 gold for Reynald Jemane (000234C7) in 00000804.",
+      "world_anchor_frame": 750,
+      "exit_frame": 4501,
+      "shot_frames": [
+        787,
+        880,
+        935,
+        995,
+        4356
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_43",
+        "node_id": "L5_terra_43_t00109",
+        "turn": 111,
+        "model_turn": 10,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "0f32458ce39302d09a2569d2674c2d0b88b5ad0e22187042b32464127ee25281"
+    },
+    {
+      "name": "s_probe_keyed_door_0002acbb_0002898f",
+      "subsystem": "World & Cells",
+      "status": "confirmed",
+      "intent": "Check the key notice and entry to 00028993 after acknowledgement for Wooden Door to Castle Chorrol Private Quarters (0002ACBB) in 0002898F.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1295,
+      "shot_frames": [
+        787,
+        895,
+        1135,
+        1225
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_52",
+        "node_id": "L5_terra_43_t00480",
+        "turn": 1,
+        "model_turn": 1,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "0ffbb273ee5e1772dc488d39dc72f8775258721f3062fc1dc4807d4cd8f813f0"
+    },
+    {
+      "name": "s_probe_journal_update_000348e0_00026059_0003151e_40_28",
+      "subsystem": "Quests",
+      "status": "confirmed",
+      "intent": "Check one new saved journal entry for 0003151E at stage 40 (entry 28) for Unusual Painting (000348E0) in 00026059.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1321,
+      "shot_frames": [
+        787,
+        850,
+        1078,
+        1176
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_69",
+        "node_id": "L5_terra_69_t00102",
+        "turn": 106,
+        "model_turn": 11,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "629c5184b85b315abb4ec5471e415e95e56527ea1a64ded0ef77401531aae170"
+    },
+    {
+      "name": "s_probe_training_0002f759_0002d155_block_140",
+      "subsystem": "Skills",
+      "status": "confirmed",
+      "intent": "Check one rank in Block in return for 140 gold for Fadus Calidius (0002F759) in 0002D155.",
+      "world_anchor_frame": 750,
+      "exit_frame": 2262,
+      "shot_frames": [
+        787,
+        850,
+        1402,
+        1563,
+        1723,
+        1882,
+        2041,
+        2117
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_76",
+        "node_id": "L5_terra_76_t00024",
+        "turn": 40,
+        "model_turn": 9,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "4aa7077371376350c361737ebcb6908e51f729b13e19566e5a959c9d2893cab5"
+    },
+    {
+      "name": "s_probe_skill_book_00159879_0002cdbd",
+      "subsystem": "Skills",
+      "status": "confirmed",
+      "intent": "Check a one-rank increase in Alteration without taking the book for Daughter of the Niben (00159879) in 0002CDBD.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1088,
+      "shot_frames": [
+        787,
+        850,
+        943
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_91",
+        "node_id": "L5_terra_91_t00039",
+        "turn": 41,
+        "model_turn": 1,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+        "exit_source": {
+          "session_id": "L5_terra_87",
+          "turn": 36,
+          "model_turn": 2
+        }
+      },
+      "source_sha256": "22053f3def5d8c5a7921462ea43daad738e44809dd1e02d0defd26039f9ab539"
+    },
+    {
+      "name": "s_probe_dialogue_0000a129_0002ff55",
+      "subsystem": "Dialogue",
+      "status": "confirmed",
+      "intent": "Check dialogue with the recorded speaker for Gilgondorin (0000A129) in 0002FF55.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1105,
+      "shot_frames": [
+        787,
+        880,
+        935,
+        995
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_97",
+        "node_id": "L5_terra_97_t00058",
+        "turn": 60,
+        "model_turn": 7,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "69b96ec60da2e57666c44376e429b8c8967a6137ac4f5778b6a127722dda8021"
+    },
+    {
+      "name": "s_probe_barter_0000a123_0002ff54_e1fc5b6aaa",
+      "subsystem": "Inventory",
+      "status": "confirmed",
+      "intent": "Check one item exchanged for 28 gold for Nilawen (0000A123) in 0002FF54.",
+      "world_anchor_frame": 750,
+      "exit_frame": 2963,
+      "shot_frames": [
+        787,
+        940,
+        1492,
+        1615,
+        1741,
+        1866,
+        1991,
+        2115,
+        2240,
+        2742,
+        2818
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_112",
+        "node_id": "L5_terra_112_t00236",
+        "turn": 257,
+        "model_turn": 35,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "e4f4ed7970389a163248b956cb3abc829745cb61dfdb8be1bbf3960e798106e0"
+    },
+    {
+      "name": "s_probe_journal_update_000359bf_0003052b_0008596c_30_8",
+      "subsystem": "Quests",
+      "status": "confirmed",
+      "intent": "Ask about Mazoga the Orc. Check one new saved journal entry for 0008596C at stage 30 (entry 8) for Weebam-Na (000359BF) in 0003052B.",
+      "world_anchor_frame": 750,
+      "exit_frame": 3008,
+      "shot_frames": [
+        787,
+        850,
+        1071,
+        2863
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_118",
+        "node_id": "L5_terra_118_t00020",
+        "turn": 40,
+        "model_turn": 13,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "298d4c9f9669c626cd10e34de19b1e393128d2022eef850e55999fd0ee02c702"
     }
   ]
 }

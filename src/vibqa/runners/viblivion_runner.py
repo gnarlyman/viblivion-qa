@@ -49,7 +49,7 @@ from vibqa.crash_dumps import (
 from vibqa.db import Database
 from vibqa.perf import LiveFps
 from vibqa.probe_effects import archive_snapshot
-from vibqa.probes import evaluate, load_probe
+from vibqa.probes import evaluate, load_probe, mapped_trigger
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.runners.console_autoclose import (
     AUTOCLOSE_CONSOLE_PREFIXES,
@@ -2192,14 +2192,7 @@ def run_viblivion_scenario(
                 translate(script_txt) if script_txt is not None else "# empty shim input script\n"
             )
             if probe is not None:
-                pattern = re.compile(r"^(\d+) key_down (?:0x39|57)$", re.IGNORECASE | re.MULTILINE)
-                activate = pattern.search(shim_script_txt)
-                if probe["control"] or probe["kind"]=="combat":
-                    if activate:
-                        raise ValueError("Control unexpectedly contains Activate")
-                    # Map the omitted key on exactly the same clock. Never send it to the game.
-                    activate = pattern.search(translate(f"{probe['action_frame']} key_down 0x39\n"))
-                probe_trigger_frame = int(activate[1]) if activate is not None else None
+                probe_trigger_frame = mapped_trigger(probe, shim_script_txt, translate)
             shim_script_path.write_text(shim_script_txt, encoding="utf-8")
             quit_str = next(
                 (v for s, k, v in overrides if s == "General" and k == "fHarnessQuitAfter"),

@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
+import sys
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests.test_probe_compare import _reading
 from vibqa import probes
 from vibqa.cli import _confirmed_with_scripts, _parser
 from vibqa.compare.state_diff import StateSample
@@ -96,10 +100,10 @@ def test_each_engine_has_to_establish_causality(tmp_path, shim):
         ]
 
 
-def _experiment():
+def _experiment(names=None):
     planned, rows, runs = {}, {}, {}
     for i in range(4):
-        name = f"s_probe_{i}"
+        name = names[i] if names else f"s_probe_{i}"
         spec = planned[name] = probes.make_spec(CASE, control=i >= 2)
         gate = {"passed": True}
         row = rows[name] = {
@@ -161,6 +165,39 @@ def test_only_repeated_paired_evidence_can_pass():
         obj[key] = saved
 
 
+@pytest.mark.parametrize("run_id, field", [
+    (2, "snapshot_sha256"), (4, "skill"), (8, "book_count_after"), (8, "different_seed"),
+    (2, "credit_before"), (6, "credit_after"), (8, "different_credit"),
+])
+def test_investigation_reassesses_book_measurements(run_id, field):
+    planned, sweep, runs = _experiment()
+    for spec in planned.values():
+        spec.update(kind="skill_book", skill="Armorer", book_base="000243D9")
+    for run in runs.values():
+        check = run["summary"]["probe"]
+        spec = check["spec"]
+        check.update(_reading(spec, control=spec["control"]))
+    db = SimpleNamespace(get_run=runs.get)
+    assert assess(db, planned, sweep, 7)["passed"]
+
+    # The run and sweep still agree on the purported result. Missing measurements
+    # must prevent promotion even when both marked this evidence as passing.
+    check = runs[run_id]["summary"]["probe"]
+    if field == "different_credit":
+        for key in ("credit_before", "credit_after"):
+            check[key]["Books Read"] += 1
+        reason = "disagree on the starting checkpoint"
+    elif field == "different_seed":
+        check.update(skill_before=12, skill_after=12)
+        reason = "disagree on the starting checkpoint"
+    else:
+        check.pop(field)
+        reason = "lacks consistent skill book evidence"
+    result = assess(db, planned, sweep, 7)
+    assert not result["passed"] and result["outcome"] == "inconclusive"
+    assert any(reason in item for item in result["reasons"])
+
+
 def test_promotion_rechecks_verified_bytes_and_registers_confirmed_shim_only(tmp_path: Path):
     cfg = AppConfig(tmp_path, tmp_path, tmp_path, tmp_path, tmp_path, tmp_path / "artifacts")
     trial = replace(cfg, repo_root=tmp_path / "trial")
@@ -205,6 +242,191 @@ def test_investigation_is_opt_in_before_writing():
     assert not _parser().parse_args(cmd).promote
     with pytest.raises(SystemExit):
         _parser().parse_args(cmd + ["--promote", "--discover-only"])
+    assert _parser().parse_args(cmd + ["--promote", "--resume-comparison", "a" * 32]).promote
+
+
+@pytest.fixture
+def pending_comparison(tmp_path, monkeypatch):
+    from vibqa.play import investigation as inv
+
+    cfg = AppConfig(tmp_path, tmp_path, tmp_path, tmp_path, tmp_path, tmp_path / "artifacts")
+    args = _parser().parse_args([
+        "play", "investigate", "--build-id", "135", "--compare-build-id", "151",
+        "--resume-comparison", "b" * 32, "fresh",
+    ])
+    work = cfg.artifacts_root / "ai_investigations" / args.resume_comparison
+    trial = replace(cfg, artifacts_root=work, repo_root=work)
+    sc = trial.scenarios_dir
+    planned, entries = inv._plan(CASE)
+    for name, spec in planned.items():
+        inv._store(sc / "scripts" / f"{name}.txt", probes.script(spec).encode("ascii"))
+    inv._store(probes.fixture_path(sc, CASE), SAVE)
+    (sc / "index.json").write_text(json.dumps({"scenarios": entries}), encoding="utf-8")
+    _, sweep, runs = _experiment(list(planned))
+    sweep["build_id"] = 1
+    for run in runs.values():
+        if run["engine_kind"] == "viblivion":
+            run["build_id"] = 1
+    db_rows = [(i,) for i in runs]
+    batches = [("sweep", "done", 4, 4, 0)]
+
+    @contextmanager
+    def connect():
+        def execute(sql):
+            if "FROM builds" in sql:
+                return [(1,), (6,)]
+            return db_rows if "FROM runs" in sql else batches
+
+        yield SimpleNamespace(execute=execute)
+
+    db = SimpleNamespace(get_run=runs.get, connect=connect)
+    report = {
+        "candidates": [CASE], "rejected": [], "selected": CASE, "build_id": 135, "trial_build_id": 1,
+        "exe_sha256": "initial", "verification": assess(db, planned, sweep, 1),
+    }
+    path = work / "investigation.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    (work / "sweep.json").write_text(json.dumps(sweep), encoding="utf-8")
+    source = inv.sessions_root(cfg) / "fresh" / "result.json"
+    inv._store(source, b'{"run":{"exe_sha256":"initial"}}')
+    builds = {
+        135: {"git_sha": CASE["git_sha"], "exe_path": "one", "exe_sha256": "initial"},
+        151: {"git_sha": "b" * 40, "exe_path": "two", "exe_sha256": "second"},
+    }
+
+    def get_build(db, ident):
+        origin = {1: 135, 6: 151}.get(ident, ident)
+        return {**builds[origin], "id": ident, "meta": {"source_build": origin}}
+
+    monkeypatch.setattr(inv, "_trial_config", lambda *_: trial)
+    monkeypatch.setattr(inv, "_ReadOnlyDatabase", lambda *_: db)
+    monkeypatch.setattr(inv, "_build", get_build)
+    monkeypatch.setattr(inv, "shim_headless", lambda: True)
+    monkeypatch.setattr(inv, "_verify_golden_pins", lambda *_: None)
+    discovery = {"candidates": [CASE]}
+    monkeypatch.setattr(inv, "discover", lambda *_: discovery)
+    return SimpleNamespace(
+        inv=inv, cfg=cfg, args=args, path=path, planned=planned, sweep=sweep, runs=runs,
+        sc=sc, db_rows=db_rows, discovery=discovery, source=source,
+    )
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_resume_promotes_only_with_verified_pins(pending_comparison, monkeypatch, fallback):
+    p = pending_comparison
+    p.args.promote = True
+    calls = []
+    promoted = []
+    monkeypatch.setattr(p.inv, "_require_capacity", lambda cfg, count: calls.append((cfg, count)))
+    monkeypatch.setattr(p.inv, "_promote", lambda cfg, case, *_: promoted.append(case) or _name(case))
+
+    def sweep(trial, build, planned, path, *, golden=None):
+        assert calls == [(p.cfg, 4)]
+        assert trial.artifacts_root == p.path.parent
+        assert (build, planned, path, golden) == (
+            6, p.planned, p.path.parent / "comparison.json", p.path.parent / "sweep.json",
+        )
+        rows = {}
+        for name, row in p.sweep["results"].items():
+            rid = row["candidate_run_id"]
+            p.runs[rid + 10] = {**p.runs[rid], "build_id": 6}
+            rows[name] = {**row, "candidate_run_id": rid + 10}
+        return {
+            **p.sweep, "build_id": 6, "results": rows,
+            "golden_pinned": {name: row["baseline_run_id"] for name, row in rows.items()},
+            "golden_pin_fallbacks": {next(iter(rows)): "stale"} if fallback else {},
+        }
+
+    monkeypatch.setattr(p.inv, "_sweep", sweep)
+    assert p.inv.investigate(p.cfg, p.args) == int(fallback)
+    updated = json.loads(p.path.read_bytes())
+    assert updated["passed"] is not fallback and updated["comparison"]["trial_build_id"] == 6
+    assert promoted == ([] if fallback else [CASE])
+    with pytest.raises(ValueError, match="already completed"):
+        p.inv.investigate(p.cfg, p.args)
+
+
+def test_busy_host_leaves_comparison_retryable(pending_comparison, monkeypatch):
+    p = pending_comparison
+    before = p.path.read_bytes()
+
+    def block(*_):
+        raise RuntimeError("Host busy")
+
+    monkeypatch.setattr(p.inv, "_require_capacity", block)
+    monkeypatch.setattr(p.inv, "_sweep", lambda *a, **kw: pytest.fail("busy host reached sweep"))
+    with pytest.raises(RuntimeError, match="Host busy"):
+        p.inv.investigate(p.cfg, p.args)
+    assert p.path.read_bytes() == before
+    with p.inv._comparison_lock(p.path.parent):
+        assert (p.path.parent / "comparison-resume.lock").is_file()
+
+
+def test_comparison_lock_excludes_other_processes_and_survives_abrupt_exit(tmp_path):
+    from vibqa.play.investigation import _comparison_lock
+
+    # An empty file from an earlier owner must neither block the new owner nor be removed.
+    lock = tmp_path / "comparison-resume.lock"
+    lock.write_bytes(b"")
+    child = """
+import os
+import sys
+from pathlib import Path
+from vibqa.play.investigation import _comparison_lock
+
+try:
+    with _comparison_lock(Path(sys.argv[1])):
+        os._exit(0)
+except RuntimeError as exc:
+    if 'already in progress' not in str(exc):
+        raise
+    raise SystemExit(13)
+"""
+    command = [sys.executable, "-c", child, str(tmp_path)]
+    with _comparison_lock(tmp_path):
+        assert subprocess.run(command, timeout=15, check=False).returncode == 13
+    subprocess.run(command, timeout=15, check=True)
+    with _comparison_lock(tmp_path):
+        assert lock.is_file()
+    assert lock.read_bytes() == b""
+
+
+@pytest.mark.parametrize("fault, reason", [
+    ("id", "Invalid investigation ID"), ("session", "same source sessions"),
+    ("selection", "were not rediscovered"), ("source", "matches the play evidence"),
+    ("script", "Staged input changed"), ("fixture", "changed probe checkpoint"),
+    ("evidence", "no longer supports a comparison"), ("run", "additional sweep activity"),
+    ("pin", "pinned Retail run"),
+    ("partial", "already completed or started"),
+])
+def test_resume_rejects_changed_or_partial_trials(pending_comparison, monkeypatch, fault, reason):
+    p = pending_comparison
+    if fault == "id":
+        p.args.resume_comparison = "../" + p.args.resume_comparison
+    elif fault == "session":
+        p.args.sessions = ["other"]
+    elif fault == "selection":
+        p.discovery["candidates"] = [{**CASE, "turn": CASE["turn"] + 1}]
+    elif fault == "source":
+        p.source.write_text('{"run":{"exe_sha256":"changed"}}', encoding="utf-8")
+    elif fault == "script":
+        next((p.sc / "scripts").iterdir()).write_text("changed", encoding="utf-8")
+    elif fault == "fixture":
+        probes.fixture_path(p.sc, CASE).write_bytes(b"changed")
+    elif fault == "evidence":
+        p.runs[1]["host_clean"] = False
+    elif fault == "run":
+        p.db_rows.append((9,))
+    elif fault == "pin":
+        def stale_pin(*_):
+            raise ValueError("The pinned Retail run cannot be reused")
+
+        monkeypatch.setattr(p.inv, "_verify_golden_pins", stale_pin)
+    else:
+        (p.path.parent / "comparison.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(p.inv, "_require_capacity", lambda *_: pytest.fail("invalid trial reached admission"))
+    with pytest.raises(ValueError, match=reason):
+        p.inv.investigate(p.cfg, p.args)
 
 
 def test_private_sweeps_check_the_shared_host_capacity(tmp_path, monkeypatch):

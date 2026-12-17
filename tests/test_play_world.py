@@ -5,10 +5,29 @@ from __future__ import annotations
 import struct
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import world
+from vibqa.play import hazards, navgrid, vision, world
+
+
+def test_named_location_and_nearest_landmark_stay_in_the_right_worldspace():
+    atlas = world.World(
+        {1: world._Cell("", 60, (0, 0)), 2: world._Cell("Inn", None, None),
+         3: world._Cell("City", 75, (0, 0)), 4: world._Cell("", 60, (1, 0))},
+        {60: "", 75: "City"}, [
+            world._Record(10, 4, "PLACE", "Priory", (4210, 0, 0)),
+            world._Record(11, 3, "PLACE", "Palace", (4000, 0, 0)),
+            world._Record(12, 1, "MAP_STOP", "Hidden Fort", (4001, 0, 0)),
+        ],
+    )
+    assert atlas.location_label("01", [4000, 0, 0]) == "Near Priory"
+    assert atlas.known_place("Priory") and not atlas.known_place("Old Priory")
+    assert atlas.location_label("02", [4000, 0, 0]) == "Inn"
+    assert atlas.location_label("03", [4000, 0, 0]) == "City"
+    assert atlas.location_label("01", [-20000, 0, 0]) == "Cyrodiil wilderness"
+    assert not atlas.location_label("FF", [0, 0, 0])
 
 
 def _sub(kind: bytes, body: bytes) -> bytes:
@@ -52,6 +71,460 @@ def _cell(ref: int, name: str, *refs: bytes, grid: tuple[int, int] | None = None
     if grid is not None:
         body += _sub(b"XCLC", struct.pack("<ii", *grid))
     return _rec(b"CELL", ref, body) + _group(6, ref, _group(8 if grid is None else 9, ref, *refs))
+
+
+def test_city_exit_and_last_sighting_do_not_claim_that_a_character_left():
+    cells = {1: world._Cell("", 42, (0, 0)), 2: world._Cell("", 0x3C, (-1, 0))}
+    atlas = world.World(cells, {42: "Port", 0x3C: ""}, [
+        world._Record(10, 1, "DOOR", "Gate", (0, 0, 100), 11),
+        world._Record(11, 2, "DOOR", "Gate", (0, 0, 100), 10),
+    ])
+    person = dict(ref="00000077", ft=35, dead=0, pos=[0, 25, 0])
+    gate = dict(ref="0000000A", ft=24, pos=[0, 0, 100])
+    current = dict(mode=1, cell_id="01", pos=[0, 10, 0], nearby=[gate], nearby_ok=True)
+    before = dict(current, nearby=[gate, person])
+    s = SimpleNamespace(
+        world=atlas, cur=current, turns=[dict(turn=12, seq=4, before=before)],
+        name_of=lambda *_: "Traveler Smith", area_history=[],
+    )
+    view = {"target": {"type": "DOOR", "ref": "0000000A"}}
+    vision.orient(s, view)
+    assert view["current_area"] == "separate exterior"
+    assert view["target"]["destination_area"] == "open world"
+    assert view["target"]["leads_to"] == "Tamriel"
+    hint = vision.last_seen_by_door(s, "path to living Traveler")
+    assert hint["near_door"] == gate["ref"] and hint["dead"] is False
+    assert hint["turn"] == 12 and "unconfirmed" in hint["hint"]
+    assert not vision.last_seen_by_door(s, "living Traveler Jones")
+    for change in (dict(dead=1), dict(dead=None), dict(pos=[0, 0, 800])):
+        before["nearby"] = [gate, dict(person, **change)]
+        assert not vision.last_seen_by_door(s, "living Traveler")
+    before["nearby"] = [gate, person]
+    current["nearby"] = [gate, dict(person, dead=1)]
+    assert not vision.last_seen_by_door(s, "living Traveler")
+    current.update(cell_id="02", nearby=[])
+    assert not vision.last_seen_by_door(s, "living Traveler")
+
+
+def test_service_search_compares_total_walk_across_different_door_counts():
+    cells = {
+        1: world._Cell("Shop", None, None), 2: world._Cell("", 60, (0, 0)),
+        3: world._Cell("Guild hall", None, None),
+    }
+    atlas = world.World(cells, {}, [
+        world._Record(10, 1, "DOOR", "Exit", (0, 0, 0), 11),
+        world._Record(11, 2, "DOOR", "Door", (100000, 0, 0), 10),
+        world._Record(12, 2, "DOOR", "Door", (101000, 0, 0), 13),
+        world._Record(13, 3, "DOOR", "Exit", (0, 0, 0), 12),
+        world._Record(14, 2, "NPC_", "Far", (150000, 0, 0)),
+        world._Record(15, 3, "NPC_", "Near", (0, 50, 0)),
+    ], providers={f"{i:08X}": {"offers": ["Potion merchant"]} for i in (14, 15)})
+    s = SimpleNamespace(world=atlas, cur=dict(cell_id="01", pos=[0, 0, 0], nearby=[]))
+    near, far = vision.compact(vision.survey(s, "potion merchant"))
+    assert near["name"] == "Near" and near["cell_name"] == "Guild hall"
+    assert near["estimated_walk"] == 1050 and near["doors"] == 2
+    assert far["estimated_walk"] == 50000 and far["doors"] == 1
+    assert near["dist"] == far["dist"] == 0
+    assert "ref" not in near and "dead" not in near
+    s.cur.update(cell_id="02", pos=[100000, 0, 0])
+    assert atlas.service_locations("potion merchant", "02", s.cur["pos"], [], 1)[0]["name"] == "Near"
+    assert not vision.survey(s, "living potion merchant")
+
+
+def test_service_search_keeps_placements_distinct_from_present_providers(tmp_path):
+    def actor(fid, name, flags, rank=40):
+        data = struct.pack("<4xIbB2x", flags, 3, rank)
+        return _rec(b"NPC_", fid, _full(name) + _sub(b"AIDT", data))
+
+    p = tmp_path / "Training.esm"
+    p.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(
+            0, b"NPC_", actor(1, "Mentor", 0x4000), actor(2, "Healer", 0x2000),
+            actor(3, "Citizen", 0), actor(4, "Inactive", 0x4000, 0),
+        )
+        + _group(
+            0, b"CELL", _cell(
+                0x100, "Guild", *[_placed(0x10 + i, i, (0, 20 * i, 0), kind=b"ACHR") for i in range(1, 5)]
+            )
+        )
+    )
+    for _ in range(2):  # first build, then the cache
+        atlas = world.load(p, tmp_path)
+        obs = dict(cell_id="00000100", mode=1, pos=[0, 0, 0], rot=[0, 0], nearby=[])
+        s = SimpleNamespace(world=atlas, cur=obs, name_of=lambda *_: "Mentor", new_game=True)
+        [spawn] = vision.compact(vision.survey(s, "trainer Block"))
+        assert spawn["type"] == "SPAWN" and "ref" not in spawn and "dead" not in spawn
+        assert spawn["possible_services"] == ["Trainer Block"]
+        s.progress = SimpleNamespace(service_menus={"00000011": frozenset({"Barter"})})
+        [lead] = vision.survey(s, "trainer Block")
+        assert lead["last_dialogue"] == {"service": "Training", "shown": False}
+        assert lead["ref"] is None and "_provider_ref" not in lead
+        assert "last_dialogue" not in vision.survey(s, "potion merchant")[0]
+        assert not vision.survey(s, "living trainer")
+        assert not vision.survey(s, "trainer Restoration")
+        assert [hit["name"] for hit in vision.survey(s, "potion merchant")] == ["Healer"]
+
+        live = dict(ft=35, ref="00000011", base="00000001", pos=[5, 10, 0], dead=0, hostile=0)
+        obs["nearby"] = [live]
+        [hit] = vision.compact(vision.survey(s, "living trainer Block"))
+        assert hit["ref"] == live["ref"] and hit["dead"] is False and hit["hostile"] is False
+        for change in (dict(dead=1), dict(dead=None), dict(hostile=1), dict(base="00000002")):
+            obs["nearby"] = [dict(live, **change)]
+            assert not vision.survey(s, "trainer")
+    assert not world._services(b"")
+
+
+def test_owned_books_stay_in_distance_order_and_keep_ownership_information(tmp_path):
+    def owner(form, rank=0):
+        return _sub(b"XOWN", struct.pack("<I", form)) + _sub(b"XRNK", struct.pack("<i", rank))
+
+    master = tmp_path / "Library.esm"
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"BOOK", _rec(
+            b"BOOK", 1, _full("Manual") + _sub(b"DATA", struct.pack("<BBIf", 0, 3, 1, 1)),
+        ))
+        + _group(0, b"CELL", _rec(b"CELL", 0x100, _full("Hall") + owner(0xAA, 1)),
+                 _group(6, 0x100, _group(
+                     8, 0x100, _placed(0x11, 1, (5, 0, 0), extra=owner(0xBB)),
+                     _placed(0x12, 1, (10, 0, 0)),
+                     _placed(0x13, 1, (15, 0, 0), extra=owner(0xAA)),
+                 )))
+    )
+    obs = dict(cell_id="100", pos=[0, 0, 0], nearby=[], nearby_ok=True, rot=[0, 0, 0])
+    ranks = {"000000AA": 0}
+    s = SimpleNamespace(
+        training=SimpleNamespace(books={"00000001": "Block"}), saved_stats={"faction_ranks": ranks},
+        world=world.load(master, tmp_path), cur=obs, name_of=lambda *_: "Manual",
+    )
+    [best] = vision.skill_books(s, obs, {"Block"}, limit=1)
+    assert best["ref"] == "00000011" and "crime_warning" not in best
+    assert best["mapped_owner"] == "no confirmed match"
+    hits = vision.compact(vision.survey(s, "skill book Block"))
+    assert hits[1]["mapped_owner"] == "no confirmed match"
+    assert hits[2]["mapped_owner"] == "saved faction rank matches"
+    s.world = world.load(master, tmp_path)
+    ranks["000000AA"] = 1
+    assert vision.skill_books(s, obs, {"Block"}, 2)[1]["mapped_owner"] == "saved faction rank matches"
+    obs.update(nearby=[dict(ft=21, ref="11", base="1", pos=[5, 0, 0])],
+               target=dict(ref="11", form_type=21), crime_warning=False)
+    assert vision.skill_books(s, obs, {"Block"}, 1)[0]["ref"] == "00000011"
+    obs.update(nearby=[dict(ft=21, ref="12", base="1", pos=[10, 0, 0])],
+               target=dict(ref="12", form_type=21), crime_warning=True)
+    assert vision.skill_books(s, obs, {"Block"}, 1)[0]["ref"] == "00000012"
+
+
+def test_skill_book_locations_use_exact_loose_books_on_directed_routes(tmp_path, monkeypatch):
+    def book(base, title, skill, flags=0):
+        body = _full(title) + _sub(b"DATA", struct.pack("<BBIf", flags, skill, 25, 1))
+        return _rec(b"BOOK", base, body)
+
+    master = tmp_path / "Study.esm"
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(
+            0, b"BOOK", book(1, "The Mirror", 3), book(2, "The Mirror", 255),
+            book(3, "Quiet Work", 19), book(4, "Teaching Scroll", 3, flags=1),
+        )
+        + _group(0, b"DOOR", _rec(b"DOOR", 5, _full("Door")))
+        + _group(
+            0, b"CELL",
+            _cell(0x100, "Guild", _placed(0x1000, 5, (10, 0, 0), link=0x2000),
+                  _placed(0x1001, 1, (20, 0, 0)), _placed(0x1002, 2, (2, 0, 0)),
+                  _placed(0x1003, 4, (3, 0, 0)), _placed(0x1004, 1, (4, 0, 0), flags=0x800)),
+            _cell(0x200, "Library", _placed(0x2000, 5, (0, 0, 0), link=0x1000),
+                  _placed(0x2001, 3, (5, 0, 0)), _placed(0x2002, 1, (8, 0, 0))),
+            _cell(0x300, "Warehouse", _placed(0x3000, 5, (0, 0, 0), link=0x2000),
+                  _placed(0x3001, 3, (0, 0, 0))),
+        )
+    )
+    atlas = world.load(master, tmp_path)
+    position = [0, 0, 0]
+    hits = atlas.skill_book_locations({"Block", "Sneak"}, "100", position, {"0x1001"}, set(), 5)
+    assert [(hit["ref"], hit["skill"], hit["book_base"]) for hit in hits] == [
+        ("00002001", "Sneak", "00000003"), ("00002002", "Block", "00000001"),
+    ]
+    assert hits[0]["static"] is True and hits[0]["type"] == "BOOK"
+    assert hits[0]["cell_name"] == "Library" and hits[0]["estimated_walk"] == 15 and hits[0]["doors"] == 1
+    assert hits[0]["getting_there"]["ref"] == "00001000" and "crime_warning" not in hits[0]
+    assert atlas.skill_book_locations({"Block", "Sneak"}, "100", position, set(), {"0x1"}, 1) == hits[:1]
+    assert atlas.skill_book_locations({"Block"}, "100", position, set(), {"00000001"}, 5) == []
+    assert atlas.skill_book_locations({"Block"}, "999", position, set(), set(), 5) == []
+
+    def unexpected_build(_):
+        pytest.fail("book placements should survive a cache round trip")
+
+    monkeypatch.setattr(world, "_index", unexpected_build)
+    cached = world.load(master, tmp_path)
+    assert cached.skill_book_locations({"Block", "Sneak"}, "100", position, {"00001001"}, set(), 5) == hits
+
+
+@pytest.fixture
+def region_atlas():
+    cells = {i: world._Cell(f"Room {i}", None, None) for i in range(1, 13)}
+    cells.update({
+        21: world._Cell("Quay", 40, (0, 0)), 22: world._Cell("Market", 41, (0, 0)),
+        23: world._Cell("Road", 0x3C, (0, 0)), 24: world._Cell("Camp", 42, (0, 0)),
+    })
+    books = [world._Record(100 + room, room, "BOOK", f"Study {room}", (0, 0, 0)) for room in cells]
+    doors = []
+    # 1 has a nearby clear region and a longer route to another region. 3 has
+    # conflicting exits at the same depth, and 6 cannot return through its only door.
+    for begin, end, reciprocal in (
+        (1, 2, True), (2, 21, True), (2, 7, True), (7, 22, True),
+        (3, 21, True), (3, 22, True), (4, 23, True), (5, 24, True), (6, 21, False),
+        (8, 9, True), (9, 10, True), (10, 11, True), (11, 22, True),
+    ):
+        ref = 200 + len(doors)
+        doors.extend((
+            world._Record(ref, begin, "DOOR", "Exit", (10, 0, 0), ref + 1),
+            world._Record(ref + 1, end, "DOOR", "Entry", (10, 0, 0), ref if reciprocal else None),
+        ))
+    return world.World(
+        cells, {40: "Port", 41: "Hill Town", 0x3C: "Tamriel", 42: ""},
+        [*doors, *books, world._Record(500, 1, "NPC_", "Merchant", (0, 0, 0))],
+        providers={"000001F4": {"offers": ["Potion merchant"]}},
+        books={f"{book.ref:08X}": ("00000001", "Block") for book in books},
+    )
+
+
+def test_static_book_and_service_leads_share_the_nearest_region(region_atlas, monkeypatch):
+    origin = [0, 0, 0]
+    [book] = region_atlas.skill_book_locations({"Block"}, "01", origin, set(), set(), 1)
+    assert book["name"] == "Study 1" and book["region"] == "Port"
+    monkeypatch.setattr(region_atlas, "_find_region", lambda *_: pytest.fail("region search was not cached"))
+    [provider] = region_atlas.service_locations("potion merchant", "01", origin, set(), 1)
+    assert provider["name"] == "Merchant" and provider["region"] == "Port"
+
+
+@pytest.mark.parametrize("cell, expected", [
+    (3, None), (4, None), (5, None), (6, None), (8, None), (21, "Port"), (23, None), (24, None),
+])
+def test_book_leads_do_not_guess_a_region_from_ambiguous_or_unsuitable_exits(region_atlas, cell, expected):
+    [book] = region_atlas.skill_book_locations({"Block"}, f"{cell:X}", [0, 0, 0], set(), set(), 1)
+    assert book["name"] == f"Study {cell}" and book.get("region") == expected
+
+
+def test_spell_merchant_matches_spells_and_schools_without_claiming_stock(tmp_path):
+    from tests.test_play_magic import _effect, _spell
+
+    spells = b"".join(_sub(b"SPLO", struct.pack("<I", i)) for i in (8, 9, 10, 11, 8))
+
+    def actor(fid, name, flags):
+        data = struct.pack("<4xIbB2x", flags, -1, 0)
+        return _rec(b"NPC_", fid, _full(name) + _sub(b"AIDT", data) + spells)
+
+    school = _sub(b"EDID", b"REHE\0") + _full("Restore Health") + _sub(b"DATA", struct.pack("<12xI", 5))
+    heal = _effect(b"REHE", 8, 0)
+    advanced = _rec(
+        b"SPEL", 9, _full("Remedy") + _sub(b"SPIT", struct.pack("<4I", 0, 45, 1, 0)) + heal
+    )
+    path = tmp_path / "Sellers.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"MGEF", _rec(b"MGEF", 7, school))
+        + _group(
+            0, b"SPEL", _spell(8, "Cure", heal), advanced, _spell(10, "Gift", heal, kind=2)
+        )
+        + _group(0, b"NPC_", actor(1, "Merchant", 0x800), actor(2, "Smith", 0x20003),
+                 actor(3, "Outfitter", 0x404), actor(4, "Bookseller", 0x008))
+        + _group(
+            0, b"CELL", _cell(0x100, "Guild", _placed(17, 1, (0, 20, 0), kind=b"ACHR"),
+                              _placed(18, 2, (20, 0, 0), kind=b"ACHR"),
+                              _placed(19, 3, (50, 0, 0), kind=b"ACHR"),
+                              _placed(21, 4, (75, 0, 0), kind=b"ACHR"))
+        )
+    )
+    for _ in range(2):
+        atlas = world.load(path, tmp_path)
+        cur = dict(cell_id="00000100", mode=1, pos=[0, 0, 0], rot=[0, 0], nearby=[])
+        s = SimpleNamespace(cur=cur, world=atlas, name_of=lambda *_: "Merchant", new_game=True)
+        for query in ("repair service", "armor merchant", "weapon merchant"):
+            assert [r["name"] for r in vision.survey(s, query)] == ["Smith"]
+        for query in ("general merchants", "clothing merchant"):
+            assert [r["name"] for r in vision.survey(s, query)] == ["Outfitter"]
+        assert [r["name"] for r in vision.survey(s, "book merchant")] == ["Bookseller"]
+        assert not vision.survey(s, "living book merchant")
+        assert not vision.survey(s, "living general merchant")
+        assert not vision.survey(s, "potion merchant")
+        [seller] = vision.compact(vision.survey(s, "spell merchant Restoration"))
+        assert "ref" not in seller and seller["possible_spells"] == [
+            dict(name="Cure", school="Restoration", base_min_skill=0),
+            dict(name="Remedy", school="Restoration", base_min_skill=25),
+        ]
+        [novice] = vision.survey(s, "spell merchant novice Restore Health")
+        assert novice["possible_spells"] == seller["possible_spells"][:1]
+        assert not vision.survey(s, "spell merchant novice Remedy")
+        assert not vision.survey(s, "spell merchant Gift")
+        assert not vision.survey(s, "spell merchant Conjuration")
+        npc = dict(ft=35, ref="00000011", base="00000001", pos=[5, 10, 0], dead=0, hostile=0)
+        cur["nearby"] = [npc]
+        [seller] = vision.compact(vision.survey(s, "living spell merchant Remedy"))
+        assert [spell["name"] for spell in seller["possible_spells"]] == ["Remedy"]
+        assert seller["dead"] is False
+        for change in ({"hostile": None}, {"hostile": 1}, {"dead": 1}, {"base": "00000002"}):
+            cur["nearby"] = [{**npc, **change}]
+            assert not vision.survey(s, "spell merchant Remedy")
+
+
+def test_scripted_hazards_need_active_script_and_matching_live_ref(tmp_path):
+    def scripted(kind, ref, label, script):
+        return _rec(kind, ref, _full(label) + _sub(b"SCRI", struct.pack("<I", script)))
+
+    p = tmp_path / "Traps.esm"
+    p.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(
+            0,
+            b"SCPT",
+            _rec(b"SCPT", 71, _sub(b"SCTX", b"if GetDistance Player < 250\nset fTrapDamage to 5")),
+            _rec(b"SCPT", 72, _sub(b"SCTX", b"; set fTrapDamage to 5\nset fTrapDamage to 0")),
+            _rec(b"SCPT", 73, _sub(b"SCTX", b"Begin OnTrigger Player\nset x to GetParentRef\nx.Activate")),
+        )
+        + _group(0, b"FLOR", scripted(b"FLOR", 1, "Thorn", 71), scripted(b"FLOR", 2, "Grass", 72))
+        + _group(0, b"ACTI", scripted(b"ACTI", 3, "Switch", 73))
+        + _group(
+            0,
+            b"CELL",
+            _cell(
+                0x100,
+                "Hall",
+                _placed(0x11, 1, (0, 400, 0)),
+                _placed(0x12, 2, (0, 120, 0)),
+                _placed(0x13, 3, (0, 650, 0), extra=_sub(b"XESP", struct.pack("<II", 0x11, 0))),
+                _placed(0x14, 3, (0, 100, 0), extra=_sub(b"XESP", struct.pack("<II", 0x12, 0))),
+                _placed(0x15, 1, (0, 280, 0)),
+                _placed(0x16, 1, (0, 200, 0)),
+            ),
+        )
+    )
+    obs = dict(
+        mode=1,
+        pos=[0, 0, 0],
+        cell_id="100",
+        rot=[0, 0, 0],
+        nearby=[
+            dict(ref="11", base="1", ft=31, pos=[0, 400, 0]),
+            dict(ref="12", base="2", ft=31, pos=[0, 120, 0]),
+            dict(ref="13", base="3", ft=18, pos=[0, 650, 0]),
+            dict(ref="14", base="3", ft=18, pos=[0, 100, 0]),
+            dict(ref="15", base="2", ft=31, pos=[0, 280, 0]),
+        ],
+    )
+    for _ in range(2):
+        atlas = world.load(p, tmp_path / "cache")
+        s = SimpleNamespace(world=atlas, cur=obs, name_of=lambda *_: None, new_game=True)
+        hits = vision.compact(vision.survey(s, "hazards"))
+        assert [h["name"] for h in hits] == ["Thorn", "Trigger for Thorn"]
+        assert hits[0]["proximity_check"] == 250 and "dead" not in hits[0]
+        assert hits[1]["linked_trap"] == "00000011"
+        assert vision.survey(s, "enemy") == []
+        assert not hazards.nearby(s, dict(obs, pos=[0, 400, 1300]), limit=1200)
+        near = dict(obs, pos=[0, 40, 0])
+        assert hazards.approaching(s, obs, near)["name"] == "Thorn"
+        assert hazards.approaching(s, near, near) is None  # can proceed, even inside a trap
+        assert hazards.approaching(s, near, obs) is None
+        grid = navgrid.NavGrid(pts=[(0, 0, 0), (0, 800, 0)], adj=[[1], [0]])
+        hazards.prepare(s, obs, grid)
+        assert grid.risk[0, 1] > 0
+
+
+def test_routed_walk_skirts_contact_trigger_but_stops_for_a_direct_approach():
+    script = "begin OnTrigger Player\r\n if active == 0\n cast TrapFlame Player\n endif\nend\n"
+    risk = hazards.classify(script)
+    assert risk == {"effect": "trap spell", "player_trigger": True}
+    for other in (script + "begin GameMode\ncast TrapFlame Player\nend",
+                  script.replace("OnTrigger Player", "OnActivate"), script + "if GetDistance player < 200"):
+        assert "player_trigger" not in hazards.classify(other)
+    info = dict(name="Flame", type="ACTI", base="00000001", **risk)
+    s = SimpleNamespace(world=SimpleNamespace(hazards={"00000011": info}))
+    before = dict(mode=1, pos=[0, 0, 0], rot=[0, 0, 0], nearby=[dict(ref="11", base="1", ft=18,
+                                                                      pos=[0, 430, 0])])
+    after = dict(before, pos=[0, 20, 0])
+    assert hazards.approaching(s, before, after)
+    assert hazards.approaching(s, before, after, [0, 500, 0])
+    assert not hazards.approaching(s, before, after, [0, 500, 500])
+    assert not hazards.approaching(s, before, after, [500, 20, 0])
+    assert hazards.approaching(s, after, dict(after, pos=[0, 260, 0]), [500, 260, 0])
+    target = {"ref": "11", "base": "1", "form_type": 18}
+    assert hazards.approaching(s, before, dict(after, target=target), [500, 20, 0])["on_crosshair"]
+    info.pop("player_trigger")
+    assert hazards.approaching(s, before, after, [500, 20, 0])
+
+
+def test_scenery_can_explain_a_local_destination_without_replacing_live_targets(tmp_path, monkeypatch):
+    master = tmp_path / "Test.esm"
+
+    def model(base, name):
+        return _rec(b"STAT", base, _sub(b"MODL", b"Architecture\\" + name + b".NIF\0"))
+
+    master.write_bytes(
+        _rec(b"TES4", 0)
+        + _group(0, b"STAT", model(1, b"OldAltar01"), model(2, b"ShrinePlatform02"),
+                 model(3, b"StatueOfSpring01"), model(4, b"HorseMarker"), model(5, b"StatueOfWinter"))
+        + _group(0, b"ACTI", _rec(b"ACTI", 6, _full("Shrine of Spring")))
+        + _group(0, b"DOOR", _rec(b"DOOR", 7, _full("Wooden Door")))
+        + _group(0, b"CELL", _cell(0x100, "Hall",
+                 _placed(11, 1, (1200, 50, 0)), _placed(12, 2, (1250, 50, 0)),
+                 _placed(13, 3, (1650, 280, 260)), _placed(14, 4, (10, 0, 0)),
+                 _placed(15, 5, (2500, 50, 0)), _placed(16, 1, (10, 0, 0), flags=0x800),
+                 _placed(17, 1, (11, 0, 0), flags=0x20), _placed(18, 7, (50, 0, 0), link=19)),
+                 _cell(0x101, "Hills", _placed(19, 7, (120, 0, 0), link=18),
+                       _placed(22, 6, (6000, 0, 0)), _placed(21, 1, (1, 0, 0))))
+    )
+    s = SimpleNamespace(cur=dict(cell_id="100", pos=[0, 0, 0], nearby=[]), name_of=lambda *_: "Old Altar")
+    for _ in range(2):
+        s.world = world.load(master, tmp_path)
+        here, away = vision.compact(vision.survey(s, "path to Shrine of Spring"))
+        assert here["type"] == "SCENERY" and here["static"] and "ref" not in here
+        assert here["pos"] == [1250, 50, 0] and "Statue" in here["name"] and "via" not in here
+        assert away["type"] == "ACTI" and away["via_ref"] == "00000012"
+        hit, = vision.survey(s, "path to altar")
+        assert hit["pos"] == [1200, 50, 0]
+        assert not vision.survey(s, "scenery horse")
+        assert not vision.survey(s, "scenery shrine of winter")
+        assert not vision.survey(s, "living altar")
+        assert not s.world.search("altar", "100", [0, 0, 0])
+        assert not vision.survey(s, "scenery old altar boy")
+    monkeypatch.setattr(vision.skills, "travel", lambda session, point, door: (point, door))
+    assert vision.approach(s, hit) == ([1200, 50, 0], None)
+    s.cur["nearby"] = [dict(ref="21", base="6", ft=18, pos=[80, 0, 0])]
+    assert not vision.survey(s, "altar")[0]["static"]
+
+
+def test_restoring_activation_is_separate_from_a_trap():
+    catalog = {"trapwell": "Restore Health", "better": "Restore Health"}
+    script = "Begin OnActivate\nCast TrapWell Player\nCast Better player\n; cast TrapBad player"
+    assert hazards.classify(script) == {"effect": "trap spell"}
+    spec = hazards.classify(script, catalog)
+    assert spec == {"restores": "Restore Health"}
+    assert hazards.classify(script.replace("Player", "NPC"), catalog) == {"effect": "trap spell"}
+    assert hazards.classify(script + "\ncast TrapBad player", catalog) == {"effect": "trap spell"}
+    assert hazards.classify(script + "\nset fTrapDamage to 5", catalog) == {"effect": "impact"}
+    assert not hazards.classify("cast TrapWell player", catalog)
+    data = hazards.catalog(
+        {10: SimpleNamespace(base=1), 11: SimpleNamespace(base=2)},
+        {11: 10},
+        {1: ("Well", "ACTI", 12), 2: ("Trigger", "ACTI", 13)},
+        {12: spec, 13: {"trigger": True}},
+    )
+    s = SimpleNamespace(world=world.World({}, {}, [], data))
+    item = dict(ref="A", base="1", ft=18, pos=[100, 0, 0])
+    obs = dict(pos=[0, 0, 0], mode=1, nearby=[item], target=dict(ref="A", base="1", form_type=18))
+    assert not s.world.hazards and not hazards.picked(s, obs)
+    assert hazards.nearby(s, obs, restorative=True)[0]["restores"] == "Restore Health"
+    s.cur = dict(obs, cell_id="100", rot=[0, 0, 0])
+    assert vision.compact(vision.survey(s, "restoratives"))[0]["restores"] == "Restore Health"
+    assert not vision.survey(s, "hazards")
+    assert not hazards.nearby(s, obs, restorative=True, limit=90)
+    assert not hazards.nearby(s, dict(obs, nearby=[dict(item, base="2")]), restorative=True)
+
+
+def test_script_clues_are_potential_hazards_only():
+    assert hazards.classify("Cast TrapCloud victim") == {"effect": "trap spell"}
+    assert not hazards.classify("; Cast TrapCloud victim\nset fTrapDamage to 0")
+    assert not hazards.classify("begin OnTrigger player\nactivate")
+    assert not hazards.classify("cast Heal player")
 
 
 @pytest.fixture
@@ -205,6 +678,212 @@ def test_type_search_keeps_source_priority_and_distance_name_ref_ties() -> None:
             assert [hit["ref"] for hit in atlas.search(query, "1", position, limit)] == expected[:limit]
 
 
+def test_exterior_land_route_does_not_abandon_connected_path_at_a_long_wall():
+    pts = [(0, 0, 0), (0, 8000, 0), (2000, 8000, 0), (2000, 0, 0)]
+    grid = navgrid.NavGrid(pts, [[1], [0, 2], [1, 3], [2]])
+    start, goal = list(pts[0]), list(pts[-1])
+    assert grid.route(start, goal) == [goal]  # open water
+    assert grid.route(start, goal, off_factor=6)[1:3] == [list(p) for p in pts[1:3]]
+    assert grid.route(start, goal, off_factor=6, max_expand=1) == [goal]
+    assert grid.route(start, goal, off_factor=6, avoid=[list(pts[2])]) == [goal]
+
+
+@pytest.mark.parametrize("query", ["path to Market", "Shopkeeper"])
+def test_survey_chooses_gate_by_walk_on_both_sides_of_city_wall(query):
+    cells = {
+        1: world._Cell("Town", 42, (0, 0)), 2: world._Cell("", 60, (0, 0)),
+        3: world._Cell("Market", None, None),
+    }
+    start, far, goal = (0, 0, 0), (4000, 0, 0), (2000, 0, 0)
+    atlas = world.World(cells, {}, [
+        world._Record(10, 1, "DOOR", "Gate", start, 11),
+        world._Record(11, 2, "DOOR", "Gate", start, 10),
+        world._Record(12, 1, "DOOR", "Gate", far, 13),
+        world._Record(13, 2, "DOOR", "Gate", far, 12),
+        world._Record(14, 2, "DOOR", "Door", goal, 15),
+        world._Record(15, 3, "DOOR", "Door", start, 14),
+        world._Record(16, 3, "NPC_", "Shopkeeper", start),
+    ])
+    s = SimpleNamespace(
+        world=atlas, cur=dict(mode=1, cell_id="01", pos=list(start), nearby=[], nearby_ok=True),
+    )
+    assert vision.survey(s, query)[0]["getting_there"]["ref"] == "0000000A"
+    city = navgrid.NavGrid([start, far], [[1], [0]])
+    s.nav = navgrid.NavGrid(
+        [start, (0, 8000, 0), (2000, 8000, 0), goal, far],
+        [[1], [0, 2], [1, 3], [2, 4], [3]], exteriors={42: city},
+    )
+    hit = vision.survey(s, query)[0]
+    assert hit["getting_there"]["ref"] == "0000000C"
+    row = vision.compact([hit])[0]
+    assert row["via_ref"] == "0000000C" and row["dist"] == 4000
+    assert row["walk_after_gate"] == 2000
+    if query == "Shopkeeper":
+        assert "ref" not in row and row["type"] == "SPAWN"
+    s.survey_query, s.survey_cell, s.survey = query, "01", [hit]
+    view = {"target": {"type": "DOOR", "ref": "0000000A"}}
+    vision.refresh_survey(s, view)
+    assert view["route_step"]["approach"] == {"type": "travel", "option": 0}
+    assert view["route_step"]["different_door_targeted"] == "0000000A"
+    view = {"target": {"type": "DOOR", "ref": "0000000C"}}
+    vision.refresh_survey(s, view)
+    assert view["route_step"]["at_gate"] == "0000000C"
+    assert "approach" not in view["route_step"]
+    # Crossing the gate must resolve the query again against the new world.
+    s.cur.update(cell_id="02", pos=list(far))
+    view = {}
+    vision.refresh_survey(s, view)
+    assert s.survey_cell == "02" and view["survey_query"] == query
+    assert view["survey"][0].get("via_ref") != "0000000C"
+    assert view["survey"][0]["dist"] == 2000
+    # Unrelated cell changes discard the query and all stale live options.
+    s.cur.update(cell_id="04")
+    view = {}
+    vision.refresh_survey(s, view)
+    assert not s.survey and not s.survey_query and not view
+
+
+@pytest.mark.parametrize(
+    "blocked", [None, "one_way", "interior", "onward", "direct", "distant_entry", "same_exit"],
+)
+def test_survey_can_cross_interior_to_reach_exterior_pathgrid(blocked, monkeypatch):
+    landing, street, gallery = (0, 0, 400), (0, 0, 0), (1800, 0, 0)
+    alternate = (400, 600, 0)
+    entry, exit_point = (0, 0, 10), (400, 0, 10)
+    records = [
+        world._Record(10, 1, "DOOR", "Door", landing, 11, landing),
+        world._Record(11, 2, "DOOR", "Door", entry, 10, entry),
+        world._Record(14, 1, "DOOR", "Door", gallery, 15, gallery),
+        world._Record(15, 3, "DOOR", "Door", entry, 14, entry),
+    ]
+    if blocked != "same_exit":
+        records.extend([
+            world._Record(12, 2, "DOOR", "Door", exit_point, 13, exit_point),
+            world._Record(13, 1, "DOOR", "Door", alternate, 11 if blocked == "one_way" else 12, alternate),
+        ])
+    atlas = world.World(
+        {
+            1: world._Cell("Town", navgrid.TAMRIEL, (0, 0)),
+            2: world._Cell("Shop", None, None),
+            3: world._Cell("Gallery", None, None),
+        },
+        {},
+        records,
+    )
+    inside_edges = [[], []] if blocked == "interior" else [[1], [0]]
+    inside = navgrid.NavGrid([entry, exit_point], inside_edges, z_tol=100)
+    points = [street, alternate, gallery]
+    edges = [[2], [], [0]] if blocked == "onward" else [[2], [2], [0, 1]]
+    if blocked == "direct":
+        points.append(landing)
+        edges.append([2])
+        edges[2].append(3)
+    outside = navgrid.NavGrid(
+        points, edges, interiors={2: inside},
+    )
+    session = SimpleNamespace(
+        world=atlas, nav=outside, name_of=lambda *_: "Door to Shop",
+        cur=dict(mode=1, cell_id="01", pos=[160, 0, 400] if blocked == "distant_entry" else list(landing),
+                 nearby=[dict(ref="0000000A", ft=24, pos=list(landing))]),
+        survey=[], survey_cell="01", survey_query="path to Gallery",
+    )
+
+    # Loaded actors and doors have no static placement cell. Their positions
+    # already refer to the current space.
+    nearby = vision.survey(session, "door")
+    assert nearby and nearby[0]["ref"] == "0000000A"
+    waypoint = dict(type="PATH", pos=[1000, 80, 0], static=False)
+    vision._interior_detour(session, waypoint, "path")
+    assert "getting_there" not in waypoint
+    session.survey = vision.survey(session, session.survey_query)
+    first = session.survey[0]
+    assert (first.get("getting_there") or first)["ref"] == ("0000000E" if blocked else "0000000A")
+    if blocked:
+        return
+
+    # A room and two doors beyond the same junction should share the crossing.
+    # Unrelated destinations must keep their own first leg.
+    with monkeypatch.context() as patch:
+        def choices(*args, **kwargs):
+            return [
+                dict(type="CELL", ref=f"{50 + i:08X}", name="Gallery", pos=gallery, cell="03",
+                     getting_there=dict(type="DOOR", ref="0000000E", static=True, cell="01", pos=gallery),
+                     static=True, onward=dict(ref=onward), doors=2, estimated_walk=2000 + i,
+                     walk_after_gate=200 + i, _walk_after_onward=10 + i)
+                for i, onward in enumerate(("11", "11", "11", "22"))
+            ]
+
+        patch.setattr(atlas, "search", choices)
+        hits = vision.survey(session, session.survey_query)
+        assert [h["getting_there"]["ref"] for h in hits] == ["0000000A"] * 3 + ["0000000E"]
+        assert hits[2]["estimated_walk"] == hits[0]["estimated_walk"] + 2
+        assert hits[2]["walk_after_gate"] == hits[0]["walk_after_gate"] + 2
+        assert [h["doors"] for h in hits] == [4, 4, 4, 2]
+
+    view = {}
+    vision.refresh_survey(session, view)
+    assert view["route_step"]["crossing"] == "Enter, then use a different exit toward the destination."
+    assert view["survey"][0]["path"] == "Door approach within reach. Check the target."
+
+    session.cur.update(cell_id="02", pos=list(entry), nearby=[], cflags=1)
+    view = {}
+    vision.refresh_survey(session, view)
+    assert view["route_step"]["via_ref"] == "0000000C"
+    assert view["route_step"]["crossing"] == "Use the other exit to continue toward the destination."
+    # Check for a live actor mid-crossing, then resume the original destination.
+    session.survey = vision.survey(session, "living Guide")
+    assert not session.survey
+    session.survey = vision.survey(session, session.survey_query)
+    assert session.survey[0]["getting_there"]["ref"] == "0000000C"
+    # The pilot can narrow the goal to a nearer doorway on the same route.
+    original = dict(session.survey[0], onward={"ref": "AA"}, _walk_after_onward=140)
+    vision._interior_detour(session, original, session.survey_query)
+    session.survey = [original]
+    room = dict(type="CELL", name="Another room", ref="CD", static=True, cell="99",
+                onward={"ref": "AA"}, _walk_after_onward=55)
+    other = dict(room, onward={"ref": "BB"})
+    vision._interior_detour(session, room, "path to room")
+    vision._interior_detour(session, other, "path to room")
+    assert "getting_there" not in other
+    assert room["getting_there"]["ref"] == "0000000C"
+    assert room["estimated_walk"] == original["estimated_walk"] - 85
+    session.progress = SimpleNamespace(access_warnings={"0000000C": "DOOR"})
+    assert not vision.survey(session, session.survey_query)[0].get("_interior_detour")
+    session.progress.access_warnings.clear()
+    session.cur.update(cell_id="01", pos=list(alternate), cflags=0)
+    view = {}
+    vision.refresh_survey(session, view)
+    first = session.survey[0]
+    assert (first.get("getting_there") or first)["ref"] == "0000000E"
+
+
+def test_remote_placements_include_the_walk_after_a_load_door() -> None:
+    atlas = world.World(
+        {
+            1: world._Cell("Shop", None, None),
+            2: world._Cell("Market", 2, (0, 0)),
+            3: world._Cell("Hills", 3, (0, 0)),
+        },
+        {},
+        [
+            world._Record(10, 1, "DOOR", "Exit", (1, 0, 0), 11),
+            world._Record(11, 2, "DOOR", "Shop", (8000, 0, 0), 10),
+            world._Record(12, 2, "DOOR", "East", (8100, 0, 0), 13),
+            world._Record(13, 3, "DOOR", "Town", (9000, 0, 0), 12),
+            world._Record(14, 2, "DOOR", "West", (7800, 0, 0), 15),
+            world._Record(15, 3, "DOOR", "Town", (-7000, 0, 0), 14),
+            world._Record(20, 3, "FLOR", "Mint", (10, 0, 0)),
+            world._Record(21, 3, "FLOR", "Mint", (-6990, 0, 0)),
+            world._Record(22, 3, "FLOR", "Mint", (9030, 0, 0)),
+        ],
+    )
+    hits = atlas.search("Mint", "1", [0, 0, 0], limit=2)
+    assert [h["pos"][0] for h in hits] == [9030, -6990]
+    assert {h["getting_there"]["ref"] for h in hits} == {"0000000A"}
+    hits = atlas.search("Mint", "2", [8000, 0, 0], limit=2)
+    assert [h["getting_there"]["name"] for h in hits] == ["East to Hills", "West to Hills"]
+
+
 def test_spawn_queries_are_historical_placements_without_actor_targets(atlas: world.World) -> None:
     npc = atlas.search("Ari the Smith", "100", [0, 0, 0])
     assert npc == atlas.search("NPC_", "100", [0, 0, 0])
@@ -279,9 +958,11 @@ def test_lock_keys_are_static_links_and_check_carried_counts_separately(tmp_path
     p.write_bytes(
         _rec(b"TES4", 0)
         + _group(0, b"KEYM", _rec(b"KEYM", 0x72, _full("Brass Key")))
+        + _group(0, b"CONT", _rec(b"CONT", 1, _full("Chest")))
         + _group(0, b"CELL", _cell(0x100, "Study", lock(0x110, 0x72), lock(0x111, 0)))
     )
     for _ in range(2):
+        assert [r.ref for r in world.load(p, tmp_path).lock_leads(0x100)] == [0x111]
         index = esm_names.load_index(p, tmp_path)
         assert index.lock_keys == {"00000110": "00000072"}
     session = SimpleNamespace(names_index=index, name_of=index.name_of)
@@ -293,8 +974,31 @@ def test_lock_keys_are_static_links_and_check_carried_counts_separately(tmp_path
     assert skills.lock_key(session, obs, "00000110")["carried"] is False
     bag["items"][0]["count"] = 1
     assert skills.lock_key(session, obs, "00000110") == {
-        "id": "00000072", "name": "Brass Key", "carried": True
+        "id": "00000072",
+        "name": "Brass Key",
+        "carried": True,
     }
+
+
+def test_city_departures_compete_with_nearby_shops_but_distant_cities_do_not():
+    cells = {
+        1: world._Cell("City", 50, (0, 0)),
+        2: world._Cell("Wilderness", 60, (0, 0)),
+        3: world._Cell("Shop", None, None),
+    }
+    doors = [
+        world._Record(i, 1, "DOOR", "Entrance", (i, 0, 0), 100 + i) for i in range(1, 12)
+    ] + [world._Record(100 + i, 3, "DOOR", "Exit", (0, 0, 0), i) for i in range(1, 12)]
+    for i, dist in enumerate([3500, 6000, 50000], start=20):
+        doors.extend([
+            world._Record(i, 1, "DOOR", "City Door", (dist, 0, 0), 100 + i),
+            world._Record(100 + i, 2, "DOOR", "Entry", (dist, 0, 0), i),
+        ])
+    atlas = world.World(cells, {}, doors)
+    exits = atlas.exits("1", [0, 0, 0], None, 8)
+    assert [int(e["ref"], 16) for e in exits] == [20, 21, 1, 2, 3, 4, 5, 6]
+    assert atlas.exits("1", [0, 0, 0], None, 1) == exits[:1]
+    assert len(atlas.exits("3", [0, 0, 0], None, 8)) == 8
 
 
 def test_exit_door_search_uses_direct_links_prioritizing_onward_routes(atlas: world.World) -> None:
@@ -304,14 +1008,16 @@ def test_exit_door_search_uses_direct_links_prioritizing_onward_routes(atlas: wo
 
     session = SimpleNamespace(
         cur={
-            "pos": [0, 0, 0], "cell_id": "00000120",
+            "pos": [0, 0, 0],
+            "cell_id": "00000120",
             "nearby": [
                 {"ft": 24, "ref": "999", "pos": [1, 0, 0]},
                 {"ft": 24, "ref": "122", "pos": [29, 0, 0]},
             ],
         },
         name_of=lambda ref, base: "Gate" if ref == "00000999" else "Door",
-        world=atlas, area_history=["00000100", "00000120"],
+        world=atlas,
+        area_history=["00000100", "00000120"],
     )
     for query in ("exit door", "exits"):
         exits = vision.compact(vision.survey(session, query))

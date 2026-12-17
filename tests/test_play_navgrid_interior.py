@@ -10,6 +10,7 @@ import math
 import os
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -110,6 +111,32 @@ def test_cache_round_trip_keeps_interiors(tmp_path: Path) -> None:
     assert inn.z_tol == navgrid.START_Z_TOL and again.z_tol is None
 
 
+def test_overlapping_worldspaces_join_only_their_own_cells(tmp_path: Path) -> None:
+    esm = _esm(tmp_path)
+    # Identical coordinates in Tamriel and a separate exterior. The second exterior
+    # record must resolve its PGRI link inside that world, including on cache hits.
+    one = _pgrd(43, [(0.0, 0.0, 0.0)], [[]])[20:]
+    one += _sub(b"PGRI", struct.pack("<H2xfff", 0, 500.0, 0.0, 0.0))
+    two = _pgrd(45, [(500.0, 2.0, 0.0)], [[]])
+    kids = _grup(42, 6, _grup(42, 9, _rec(b"PGRD", 43, one))) + _grup(44, 6, _grup(44, 9, two))
+    esm.write_bytes(esm.read_bytes() + _grup(b"WRLD", 0, _grup(99, 1, _grup(0, 4, kids))))
+    for _ in range(2):
+        root = navgrid.load(esm, tmp_path / "cache")
+        session = SimpleNamespace(
+            nav=root, world=SimpleNamespace(worldspace={"a": "00000063", "b": "3C"}.get)
+        )
+        second = skills.nav_for(session, {"cell_id": "a", "cflags": 0})
+        assert second is not root and second.pts[1][1] == 2.0
+        assert second.adj == [[1], [0]] and len(second.pts) == 2
+        assert skills.nav_for(session, {"cell_id": "b", "cflags": 0}) is root
+        assert len(root.pts) == 2 and root.pts[1][1] == 0.0
+        assert skills.nav_for(session, {"cell_id": "missing", "cflags": 0}) is None
+        assert root.for_world(100) is None
+    other_root = navgrid.build(esm, world=99)
+    assert other_root.for_world(99) is other_root
+    assert other_root.for_world(navgrid.TAMRIEL).pts == root.pts
+
+
 # ---- floors ----
 
 
@@ -125,6 +152,21 @@ def _two_floor_grid(z_tol: float | None) -> navgrid.NavGrid:
     ]
     adj = [[1, 3], [0, 2], [1], [0, 4], [3]]
     return navgrid.NavGrid(pts=pts, adj=adj, z_tol=z_tol)
+
+
+def test_nearby_interior_anchors_keep_both_ends_on_the_connected_corridor() -> None:
+    # Facing across a partition, reaching the other side requires walking away
+    # first. Either a long start link or a cheap final leg can skip the corridor.
+    pts = [(0, 0, 0), (0, 850, 0), (225, 850, 0), (225, 0, 0)]
+    grid = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]], z_tol=navgrid.START_Z_TOL)
+    start, goal = [0, 5, 0], [225, 5, 0]
+    expected = [list(p) for p in pts] + [goal]
+    assert grid.route(start, goal, off_factor=skills.OFF_GRID_LAND) == expected
+    assert grid.route(goal, start, off_factor=skills.OFF_GRID_LAND) == expected[-2::-1] + [start]
+    assert grid.route(start, goal) != expected  # open water
+    for options in ({"avoid": [[0, 850, 0]]}, {"max_expand": 1}):
+        fallback = grid.route(start, goal, off_factor=skills.OFF_GRID_LAND, **options)
+        assert fallback[-1] == goal and [0, 850, 0] not in fallback
 
 
 def test_interior_route_stays_on_the_goals_floor() -> None:
@@ -203,6 +245,31 @@ class _Room:
         return obs
 
 
+@pytest.mark.parametrize("route", ["go_to", "travel"])
+@pytest.mark.parametrize("hazard", ["hp_drop", "entered_liquid", None])
+def test_clean_walk_yields_after_hazardous_step(route: str, hazard: str | None) -> None:
+    class Walk(_Room):
+        new_game = True
+
+        def step(self, tf: P.TurnFile, kind: str) -> dict[str, Any]:
+            obs = super().step(tf, kind)
+            obs["world_frame"] += tf.frames
+            if hazard == "hp_drop":
+                obs["hp"] -= 6
+            elif hazard == "entered_liquid":
+                obs["pos"][2] -= 60
+                obs["body"] = {"in_water": 1, "swimming": 1}
+            return obs
+
+    room = Walk(None, interior=False)
+    room.cur.update(hp=100, body={"in_water": 0, "swimming": 0}, world_frame=10)
+    out = skills.go_to(room, NPC) if route == "go_to" else skills.travel(room, [0, 420, 914])
+    if hazard:
+        assert out["outcome"] == hazard and len(room.sent) == 1
+    else:
+        assert len(room.sent) > 1 and out["outcome"] not in ("hp_drop", "entered_liquid")
+
+
 def _bar_grid() -> navgrid.NavGrid:
     pts = [(0.0, 40.0, 914.0), (-170.0, 100.0, 914.0), (-170.0, 330.0, 914.0), (-70.0, 390.0, 914.0)]
     inner = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]], z_tol=navgrid.START_Z_TOL)
@@ -210,6 +277,57 @@ def _bar_grid() -> navgrid.NavGrid:
     ext = navgrid.NavGrid(pts=[(150.0, 0.0, 0.0), (150.0, 420.0, 0.0)], adj=[[1], [0]])
     ext.interiors[INN] = inner
     return ext
+
+
+@pytest.mark.parametrize("route", ["go_to", "travel"])
+def test_rejoin_connected_grid_when_nearest_starts_are_all_behind_obstruction(route):
+    # All six nearest nodes are on the far side of the counter. The actual
+    # path out begins in the opposite direction, past the standard search.
+    pts = [(0, 255 + 30 * i, 914) for i in range(6)]
+    pts += [(-185, 255, 914), (-185, -130, 914), (0, -130, 914), (0, 690, 914)]
+    adj = [[1, 6], [0, 2], [1, 3], [2, 4], [3, 5], [4, 9], [0, 7], [6, 8], [7], [5]]
+    for enabled in (False, True):
+        grid = navgrid.NavGrid(pts=pts, adj=adj)
+        room = _Room(grid, interior=False)
+        room.new_game = enabled
+        room.cur["pos"] = [0, 140, 914]
+        goal = room.cur["nearby"][0]["pos"] = [0, 690, 914]
+        result = skills.go_to(room, NPC) if route == "go_to" else skills.travel(room, goal)
+        if enabled:
+            assert result["outcome"] == "arrived", result
+            assert min(p[0] for p in room.path) < -120
+            assert result["rejoined"] is True
+        else:
+            assert result["outcome"] == "stuck"
+            assert "rejoined" not in result
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_follow_moving_actor_measures_own_progress_before_strafing(blocked):
+    # A faster companion runs ahead along a corridor, then stops. The route
+    # length grows even though every forward step is taking us closer to the bend.
+    class Chase(_Room):
+        new_game = True
+
+        def step(self, tf, kind):
+            prev = self.cur["pos"]
+            obs = super().step(tf, kind)
+            if blocked:
+                obs["pos"] = prev
+            if self.seq <= 9:
+                obs["nearby"][0]["pos"][1] += 54
+            return obs
+
+    room = Chase(_bar_grid())
+    room.cur["pos"] = [-170, 100, 914]
+    room.cur["nearby"][0]["pos"] = [-170, 420, 914]
+    result = skills.go_to(room, NPC)
+    if blocked:
+        assert result["outcome"] == "stuck"
+        assert "unstuck1" in room.sent
+    else:
+        assert result["outcome"] == "arrived"
+        assert not any(kind.startswith("unstuck") for kind in room.sent)
 
 
 def test_go_to_walks_round_the_bar_on_the_interior_graph() -> None:
@@ -239,6 +357,59 @@ def test_go_to_outdoors_near_or_swimming_stays_a_straight_walk() -> None:
     far.cur["body"] = {"swimming": 1}
     skills.go_to(far, NPC)
     assert calls == []
+
+
+def test_blocked_headings_apply_across_targets_then_expire_without_masking_graph_edges():
+    points = [(0, -200, 0), (300, -200, 0), (300, 200, 0), (0, 200, 0), (0, 600, 0)]
+    grid = navgrid.NavGrid(pts=points, adj=[[1], [0, 2], [1, 3], [2, 4], [3]])
+    obs = {"cell_id": CELL_HEX, "pos": [0, 0, 0]}
+    goal = [0, 600, 0]
+    for change in ("age", "cell", "distance", "floor", "gate", "water", None):
+        session = SimpleNamespace(new_game=True, seq=4)
+        assert not skills._rejoin(session, grid, obs, [0, 100, 0], [0, 500, 0])
+        session.seq += 90 if change == "age" else 1
+        next_view = dict(obs)
+        if change == "cell":
+            next_view["cell_id"] = "other"
+        if change == "distance":
+            next_view["pos"] = [-250, 0, 0]
+        if change == "floor":
+            next_view["pos"] = [0, 0, 100]
+        if change == "gate":
+            session.blocked_gates = {"gate": True}
+        if change == "water":
+            next_view["body"] = {"swimming": 1}
+        approach = skills._rejoin(session, grid, next_view, [0, 120, 0], goal)
+        if change is None:
+            assert approach[0] == [0, -200, 0] and [0, 200, 0] in approach
+        else:
+            assert not approach
+    off_grid = [0, 2000, 0]
+    assert not grid.rejoin(obs["pos"], off_grid, [(0, 1)], 6.0)
+    # A disconnected alternative cannot route through an invented link.
+    grid.adj[0] = []
+    grid.adj[1] = []
+    assert not grid.rejoin(obs["pos"], goal, [(0, 1)], 6.0)
+
+
+@pytest.mark.parametrize("route", ["go_to", "travel"])
+def test_shallow_water_keeps_the_walking_path_only_for_confirmed_wading(route):
+    goal = [0.0, 900.0, 914.0]
+    for sample, wading in [
+        ({"swimming": 0, "underwater": 0}, True),
+        ({"swimming": 1, "underwater": 0}, False),
+        ({"swimming": 0, "underwater": 1}, False),
+        ({}, False),
+    ]:
+        grid = _bar_grid().interiors[INN]
+        grid.z_tol = None
+        room = _Room(grid, interior=False)
+        room.new_game = True
+        room.cur["nearby"][0]["pos"] = goal
+        room.cur["body"] = dict(in_water=1, **sample)
+        out = skills.go_to(room, NPC) if route == "go_to" else skills.travel(room, goal)
+        assert out["outcome"] == ("arrived" if wading else "stuck"), out
+        assert skills.swimming(room.cur)  # Preserve conservative safety checks.
 
 
 def test_go_to_outdoors_far_ref_routes_round_a_wall() -> None:

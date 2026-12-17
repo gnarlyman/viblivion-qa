@@ -7,9 +7,32 @@ from pathlib import Path
 import pytest
 
 from vibqa.play import journal
-from vibqa.play.breadcrumb_audit import load_attempt
+from vibqa.play.breadcrumb_audit import _settle_wait, load_attempt
 from vibqa.play.drivers import DecisionRequest, user_prompt
 from vibqa.play.judge import judge_for, load_goal
+
+
+def test_long_arrival_wait_requires_the_correct_target_and_no_input():
+    target = dict(ref="000000AD", type="BOOK", crime_warning=False)
+    arrival = dict(
+        actor="model", phase="play", action=dict(type="go_to", ref=target["ref"]),
+        result={"go_to": {"outcome": "arrived"}}, model_obs_after=dict(target=target),
+        after=dict(mode=1, fade_lock=1, crime_warning=False, target=dict(ref="AD", form_type=21, base="15")),
+    )
+    first = dict(phase="settle", action={"type": "wait", "ms": 100.0})
+    rest = dict(phase="settle", action={"type": "wait", "ms": 500.0},
+                compiled="turn 9\nframes 30\nstop_on_target 0\nend\n", result={"delivered": {"key_down": 0}})
+    assert _settle_wait([arrival, first, rest], 2, 9)
+    assert _settle_wait([arrival, first, rest, rest, rest], 4, 9)
+    assert not _settle_wait([arrival, first, rest, rest, rest, rest], 5, 9)
+    assert not _settle_wait([arrival, rest], 1, 9)
+    assert not _settle_wait([arrival, first, rest], 2, 8)
+    for changed in (
+        dict(compiled=rest["compiled"].replace("30", "31")), dict(result={"delivered": {"key_down": 1}}),
+    ):
+        assert not _settle_wait([arrival, first, dict(rest, **changed)], 2, 9)
+    arrival["after"]["crime_warning"] = True
+    assert not _settle_wait([arrival, first, rest], 2, 9)
 
 
 def write_rows(path, rows):
@@ -507,6 +530,34 @@ def test_audit_only_skips_confirmed_launch_failures_at_the_same_gate(tmp_path, f
 
 
 @pytest.mark.parametrize("driver", ["claude-cli", *_NEW_DRIVERS])
+def test_audit_routes_only_a_current_disclosed_door_for_new_clean_runs(driver):
+    from vibqa.play.breadcrumb_audit import _validated_reply
+    from vibqa.play.protocol import ActionError
+
+    manifest = {"driver": driver, "model": "test"}
+    survey = [dict(i=0, via_ref="00000007"), dict(i=1, via_ref="000000DA")]
+    view = dict(mode="game", nearby=[], survey=survey)
+
+    def accept(action, **changes):
+        evidence = model_evidence(driver, "1", dict(action=action, why="Approach the second entrance."))
+        return _validated_reply(evidence, dict(view, **changes), manifest, set(), 0)["action"]
+
+    walk = dict(type="go_to", ref="000000DA")
+    with pytest.raises(ActionError, match="nearby"):
+        accept(walk)  # the same request was rejected in older sessions
+    manifest["survey_door_refs"] = True
+    assert accept(walk) == dict(type="travel", option=1)
+    assert accept(walk, nearby=[dict(ref="000000DA")]) == walk
+    blocked = [dict(i=0, via_ref="000000DA", no_route=True)]
+    for changes in (dict(mode="menu"), dict(survey=[]), dict(survey=blocked)):
+        with pytest.raises(ActionError):
+            accept(walk, **changes)
+    for action in (dict(walk, type="attack"), dict(walk, type="follow"), dict(walk, marker=0)):
+        with pytest.raises(ActionError):
+            accept(action)
+
+
+@pytest.mark.parametrize("driver", ["claude-cli", *_NEW_DRIVERS])
 def test_audit_matches_interrupted_arrival_repairs_and_accepts_old_traces(driver):
     from vibqa.play.breadcrumb_audit import _validated_reply
     from vibqa.play.protocol import ActionError
@@ -522,3 +573,9 @@ def test_audit_matches_interrupted_arrival_repairs_and_accepts_old_traces(driver
     click = {"action": {"type": "menu_select", "option": 0}, "why": "Resume."}
     reply = _validated_reply(model_evidence(driver, "2", click), obs, manifest, set(), 0)
     assert reply["action"] == click["action"]
+    walk = {"action": {"type": "go_to", "ref": "000000DA"}, "why": "Inspect book."}
+    disclosed = {"nearby": [], "local_training": {"book": {"ref": "000000DA"}}}
+    request = model_evidence(driver, "3", walk)
+    assert _validated_reply(request, disclosed, manifest, set(), 0)["action"] == walk["action"]
+    with pytest.raises(ActionError, match="nearby"):
+        _validated_reply(request, {"nearby": []}, manifest, set(), 0)

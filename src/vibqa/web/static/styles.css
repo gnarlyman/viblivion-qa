@@ -1532,6 +1532,53 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .ai-view-meta { padding: 8px 12px; font-size: 11.5px; color: var(--text-2); }
 .ai-side { display: flex; flex-direction: column; gap: 10px; }
 .ai-side .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ai-location { color: var(--accent); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.ai-location-now { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; grid-column: 1 / -1; }
+.ai-location-now strong { font-size: 15px; text-align: right; }
+.ai-priority { font-size: 13px; overflow-wrap: anywhere; line-height: 1.4; }
+.ai-priority span { color: var(--text-3); margin-right: 4px; }
+.ai-goals { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+.ai-goals .ai-sheet-body h4 { color: var(--accent); }
+.ai-goals ol { padding-left: 21px; margin: 0; }
+.ai-goals li { padding: 7px 0; line-height: 1.4; }
+.ai-goals li + li { border-top: 1px solid var(--border); }
+.ai-goals li::marker { font-weight: 600; color: var(--accent); }
+.ai-goal-line { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; color: var(--text); }
+.ai-goal-line strong { flex: 1 1 140px; }
+.ai-difficulty { color: var(--text-3); font-size: 11.5px; }
+.ai-goals .ai-sheet-body li p { margin: 3px 0 0; font-size: 12px; }
+.ai-why { color: var(--text-3); margin-right: 4px; }
+.ai-goal-target { color: var(--amber); margin-top: 4px; font-size: 12px; }
+.ai-goal-target.reached { color: var(--emerald); }
+.ai-goals .ai-sheet-body footer { border-top: 1px solid var(--border); padding-top: 9px; }
+.ai-recent td.ai-recent-place { white-space: normal; min-width: 9em; max-width: 20em; }
+.ai-side, .ai-stats .stat-tile { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 1101px) {
+  .ai-detail:has(.ai-sheet[open]) .ai-view { align-self: start; position: sticky; top: 12px; }
+}
+.ai-character { container-type: inline-size; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+.ai-sheet + .ai-sheet { border-top: 1px solid var(--border-strong); }
+.ai-sheet summary { cursor: pointer; display: flex; align-items: center; padding: 12px; gap: 9px; font-size: 13px; }
+.ai-sheet summary::before { content: ""; border: solid var(--accent); border-width: 0 2px 2px 0; width: 6px; height: 6px; transform: rotate(-45deg); }
+.ai-sheet[open] summary::before { transform: rotate(45deg); }
+.ai-sheet summary:hover, .ai-sheet[open] summary { background: var(--surface-2); }
+.ai-sheet summary strong { flex-shrink: 0; }
+.ai-sheet summary span { margin-left: auto; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-sheet-body { padding: 12px; font-size: 12.5px; color: var(--text-2); }
+.ai-sheet-body h4 { color: var(--text); font-size: 12.5px; margin: 15px 0 5px; }
+.ai-sheet-body h4:first-child { margin-top: 0; }
+.ai-sheet-body dl { margin: 0; }
+.ai-sheet-body dl > div, .ai-gold { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.ai-sheet-body dd { margin: 0; text-align: right; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ai-gold b { color: var(--amber); }
+.ai-guilds dd { color: var(--accent); }
+.ai-sheet-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+@container (max-width: 345px) { .ai-sheet-grid { grid-template-columns: minmax(0, 1fr); } }
+.ai-level-progress { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; justify-content: space-between; }
+.ai-level-progress progress { height: 5px; width: 100%; accent-color: var(--accent); }
+.ai-bonus { color: var(--emerald); font-weight: 500; margin-right: 7px; font-size: 11px; }
+.ai-sheet-body p, .ai-sheet-body footer { font-size: 11.5px; margin: 7px 0 0; }
+.ai-sheet-body footer span { display: block; margin-top: 2px; color: var(--text-3); }
 .ai-obs { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px 10px; margin: 0; font-size: 12.5px; }
 .ai-obs dt { color: var(--text-3); }
 .ai-obs dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

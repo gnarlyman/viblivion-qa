@@ -1,0 +1,23 @@
+{
+  "id": "desolate_mine",
+  "requires_new_game_node": true,
+  "goal_text": "Prepare for Kvatch through ordinary adventuring. Join the Fighters Guild in Cheydinhal and earn your first payment from Burz gro-Khash for The Desolate Mine. Protect your guildmates. Look for useful loot and choose supplies that suit your class. If still at Weynon House, collect free supplies first. Finish after Burz pays you and you leave dialogue. Use the guide, normal fast travel and local routes. No quest arrows.",
+  "walkthrough": "desolate_mine.txt",
+  "private": {
+    "watch": "q00024298:10:20:22:25:100,q00027F8E:10:20:30:40:100:110,i0000000F"
+  },
+  "success": {
+    "gates": [
+      {"id": "joined", "quests": {"00024298": [100]}},
+      {"id": "contract", "quests": {"00027F8E": [10]}},
+      {"id": "delivered", "quests": {"00027F8E": [20, 30]}},
+      {"id": "cleared", "quests": {"00027F8E": [40]}},
+      {
+        "id": "paid",
+        "any_stages": {"00027F8E": [100, 110]},
+        "items": {"0000000F": {"gain_min": 1}}
+      },
+      {"id": "reported", "in_game": true, "any_stages": {"00027F8E": [100, 110]}}
+    ]
+  }
+}

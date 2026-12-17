@@ -199,6 +199,29 @@ def test_hint_changes_only_after_actual_trigger_and_checkpoint_not_repeated():
     assert sent["hint"]["step"] == 1 and sent["trigger"] is None
 
 
+def test_recent_request_expires_without_becoming_progress(tmp_path):
+    from vibqa.play.walkthrough import load_plan
+
+    file = tmp_path / "notes.txt"
+    file.write_text("Keep. Speak to the captain.\n\nTunnel. Return the letter.")
+    guide = Walkthrough(load_plan(file))
+    entry = guide.read("Keep")
+    assert guide.recent_request(5, "A", entry) is None
+    assert guide.recent_request(5, "A", entry) is None
+    for turn in (6, 7, 11):
+        remembered = guide.recent_request(turn, "A", None)
+        assert remembered == {**entry, "reason": "recent_request", "requested_turn": 5}
+    assert entry["reason"] == "requested"
+    assert guide.recent_request(12, "A", None) is None
+    for cell, new, invalidate in [
+        ("B", None, False), ("A", guide.read("Tunnel", reason="speech"), False), ("A", None, True),
+    ]:
+        guide.recent_request(15, "A", entry)
+        assert guide.recent_request(16, cell, new, invalidate=invalidate) is None
+        assert guide.recent_request(17, "A", None) is None
+    assert guide.current() is None
+
+
 def test_reference_reads_in_either_direction_without_trigger_or_progress(tmp_path):
     from vibqa.play.walkthrough import load_plan
 
@@ -217,6 +240,61 @@ def test_reference_reads_in_either_direction_without_trigger_or_progress(tmp_pat
     assert guide.guidance(6)["hint"] is None
     with pytest.raises(ValueError):
         Walkthrough({**plan, "text": "changed"})
+
+
+def test_guide_resolves_chapter_plus_following_topic_without_inventing_progress(tmp_path):
+    from vibqa.play.walkthrough import load_plan
+
+    file = tmp_path / "guide.txt"
+    file.write_text(
+        "Old Road. Speak to a local before going to Hill Farm.\n\n"
+        "Hill Farm. Look in the barn for tracks.\n\nLantern. Find the merchant."
+    )
+    guide = Walkthrough(load_plan(file))
+    assert guide.read("Old Road Hill Farm")["page"] == 2
+    assert guide.read("Old Road")["page"] == 1
+    assert guide.read("Old Road Lantern")["page"] == 1
+    assert guide.read("Old Road Hill Farm", page=1)["page"] == 1
+    evidence = {"quest": "Old Road", "topic": "Hill Farm"}
+    passage = guide.from_dialogue(evidence)
+    assert passage["page"] == 2 and passage["heard_topic"] == "Hill Farm"
+    assert not guide.from_dialogue(dict(evidence, topic="Lantern"))
+    assert not guide.from_dialogue(dict(evidence, quest="Another Chapter"))
+    assert not guide.resolved()
+
+
+def test_location_lookups_require_the_place_and_leave_topic_search_flexible(tmp_path):
+    from vibqa.play.walkthrough import load_plan
+
+    file = tmp_path / "guide.txt"
+    file.write_text(
+        "Guild jobs. Take the courier contract to Old Mine.\n\n"
+        "North Gate. Find a crumbling wall and search the mine entrance.\n\n"
+        "Lost Minefield. Leave the area."
+    )
+    guide = Walkthrough(load_plan(file))
+    for reason in ("arrival", "stuck", "requested"):
+        assert guide.read("Crumbling Mine", place="Crumbling Mine", reason=reason) is None
+        assert guide.read("Old Mine", place="Old Mine", reason=reason)["page"] == 1
+    assert guide.read("Lost Mine", reason="arrival") is None
+    assert guide.read("Old Mine", reason="stuck")["page"] == 1
+    assert guide.read("Crumbling Mine", named_place=True) is None
+    assert guide.read("crumbling wall gate", place="Old Mine")["page"] == 2
+
+
+def test_guide_prefers_matching_heading_to_incidental_destination_mention(tmp_path):
+    from vibqa.play.walkthrough import load_plan
+
+    file = tmp_path / "guide.txt"
+    file.write_text(
+        "Town. Travel to North Keep.\n\nNorth Keep. Speak with the captain."
+        "\n\nTunnels. Look for the North Keep prisoners."
+    )
+    guide = Walkthrough(load_plan(file))
+    assert guide.read("North Keep siege")["page"] == 2
+    assert guide.read("North Keep prisoners")["page"] == 3
+    assert guide.read("North Keep siege", place="Town")["page"] == 1
+    assert not guide.resolved()
 
 
 def test_long_guide_is_chunked_and_only_best_passage_returned(tmp_path):

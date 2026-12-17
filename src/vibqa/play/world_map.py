@@ -1,0 +1,180 @@
+"""Browse named destinations and select one using physical world-map inputs."""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from typing import Any
+
+from vibqa.play import protocol, skills, v3
+
+_PAGE = 10
+_OPEN = {"outcome": "open_world_map", "hint": "Press map and select the World map tab."}
+
+
+def changed_area(before: dict, after: dict, world: Any = None) -> bool:
+    """Detect exterior portals and map travel, ignoring ordinary cell boundaries."""
+    if world and before.get("cell_id") != after.get("cell_id"):
+        src = world.worldspace(before.get("cell_id"))
+        dst = world.worldspace(after.get("cell_id"))
+        if src and dst and src != dst:
+            return True
+    return bool(
+        before.get("mode") == 2
+        and before.get("top_menu") == 1001
+        and after.get("mode") == 1
+        and before.get("pos")
+        and after.get("pos")
+        and math.dist(before["pos"], after["pos"]) > 4096  # one exterior grid square
+    )
+
+
+def _destinations(obs: dict) -> tuple[dict, list[tuple[str, dict]]] | None:
+    if obs.get("mode") != 2 or (obs.get("menu_class") or obs.get("top_menu")) != 1023:
+        return None
+    tiles = obs.get("menu_tiles") or []
+    window = next((t for t in tiles if t.get("n") == "map_world_map_window" and t.get("v")), None)
+    if not window:
+        return None
+    canvas = next(
+        (t for t in tiles if t.get("n") == "map_world_map" and t.get("p") == window["i"] and t.get("v")),
+        None,
+    )
+    if not canvas:
+        return None
+    # The location buttons and decorative arrows share tile ID 43. Only the former
+    # are named hit targets. Their coordinates include the current map scroll offset.
+    places = []
+    for t in tiles:
+        if t.get("p") != canvas["i"] or t.get("id") != 43 or not t.get("tg") or not v3._shown(t):
+            continue
+        name = str(t.get("n", "")).strip()
+        if not name or name.startswith("map_world_") or name == "player_set_marker":
+            continue
+        places.append((name.replace("_", " "), t))
+    return window, places
+
+
+def _access(tile: dict) -> str:
+    # Stock map_menu.xml selects its icon row from user6. Verified before
+    # and after discovering the same place. Older shims have no such evidence.
+    row = tile.get("map_icon_row")
+    return {1: "visit_on_foot", 2: "fast_travel"}.get(row, "unknown") if type(row) is int else "unknown"
+
+
+def _plan(obs, world, target, places):
+    counts = Counter(name.casefold() for name, _ in places)
+    if not target or not world or counts[target.casefold()] > 1:
+        return {}
+    stops = [n for n, t in places if counts[n.casefold()] == 1 and _access(t) == "fast_travel"]
+    estimate = world.walk_estimates(obs.get("cell_id"), obs.get("pos"), target, stops)
+    if not estimate:
+        return {}
+    here, distances = estimate
+    if not math.isfinite(here):
+        return {}
+    plan = {"target": target, "estimated_walk_from_here": round(here)}
+    if distances:
+        best = min(distances, key=distances.get)
+        if round(distances[best]) < round(here):
+            plan.update(fast_travel_to=best, estimated_walk_after=round(distances[best]))
+    return {"route": plan}
+
+
+def search(obs: dict, query: str, page: int, world: Any = None) -> dict:
+    state = _destinations(obs)
+    if state is None:
+        return dict(_OPEN)
+    matches = sorted(
+        (pair for pair in state[1] if query.casefold() in pair[0].casefold()),
+        key=lambda pair: pair[0].casefold(),
+    )
+    offset = (page - 1) * _PAGE
+    shown = matches[offset : offset + _PAGE]
+    return {
+        "outcome": "searched",
+        "places": [name for name, _ in shown],
+        "access": {name: _access(tile) for name, tile in shown},
+        "page": page,
+        "pages": math.ceil(len(matches) / _PAGE),
+        **_plan(obs, world, query, state[1]),
+    }
+
+
+def _center(t: dict) -> tuple[float, float]:
+    return t["x"] + t["w"] / 2, t["y"] + t["h"] / 2
+
+
+def _pan(window: dict, places: list, target: tuple[float, float]) -> tuple | None:
+    """Drag blank parchment toward the center. Keep both ends inside the clipped viewport."""
+    cx, cy = _center(window)
+    w, h = window["w"], window["h"]
+    dx = max(-0.64 * w, min(0.64 * w, cx - target[0]))
+    dy = max(-0.60 * h, min(0.60 * h, cy - target[1]))
+    for ax in (0, -0.1, 0.1):
+        for ay in (0, -0.13, 0.13):
+            x, y = cx - dx / 2 + ax * w, cy - dy / 2 + ay * h
+            if all(math.dist((x, y), _center(t)) > max(t["w"], t["h"]) for _, t in places):
+                return x, y, dx, dy
+    return None
+
+
+def select(session: Any, query: str) -> dict:
+    """Click an unambiguous location once. The model handles the game's confirmation or refusal."""
+    sx, sy = v3._px_scale(session.opt.width, session.opt.height)
+    frames = steps = 0
+    previous = None
+
+    def result(outcome: str, **extra: Any) -> dict:
+        return dict(outcome=outcome, destination=query, frames=frames, steps=steps, **extra)
+
+    for _ in range(24):
+        obs = session.cur
+        state = _destinations(obs)
+        if state is None:
+            return result(**_OPEN)
+        window, places = state
+        found = [t for name, t in places if name.casefold() == query.casefold()]
+        if len(found) != 1:
+            return result("ambiguous" if found else "no_match", places=search(obs, query, 1)["places"])
+        if _access(found[0]) == "visit_on_foot":
+            return result("visit_on_foot", **_plan(obs, getattr(session, "world", None), query, places))
+        cursor = obs.get("cursor")
+        if not cursor:
+            return result("no_cursor")
+        target = _center(found[0])
+        if previous is not None and math.dist(previous, target) < 1:
+            return result("pan_blocked")
+        previous = target
+        cx, cy = _center(window)
+        inside = abs(target[0] - cx) < window["w"] / 2 - 6 and abs(target[1] - cy) < window["h"] / 2 - 6
+        if inside:
+            x, y = target
+        else:
+            pan = _pan(window, places, target)
+            if pan is None:
+                return result("pan_blocked")
+            x, y, dx, dy = pan
+        mx, my = round(x * sx - cursor[0]), round(y * sy - cursor[1])
+        if mx == my == 0:
+            mx = 1
+        lines, n = skills._mouse_lines(mx, my)
+        lines.append(f"{n + 3} mouse_button 0 down")
+        if not inside:
+            drag, duration = skills._mouse_lines(round(dx * sx), round(dy * sy), n + 6)
+            lines.extend(drag)
+            n += duration + 4
+        lines.append(f"{n + 6} mouse_button 0 up")
+        after = session.step(
+            protocol.TurnFile(
+                seq=session.seq, frames=n + 6 + skills.MENU_SETTLE_FRAMES, stop_on_target=False, lines=lines
+            ),
+            "map_click" if inside else "map_pan",
+        )
+        frames += int(after.get("frames_run", 0))
+        steps += 1
+        if inside:
+            if _destinations(after) is not None:
+                return result("travel_unconfirmed", hint="Check the map or walk. No confirmation opened.")
+            return result("location_clicked")
+    return result("pan_limit")
