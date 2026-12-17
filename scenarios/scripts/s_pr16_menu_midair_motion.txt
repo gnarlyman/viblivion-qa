@@ -1,0 +1,63 @@
+# PR #16 (#115 menu-exit step clamp + SimInterp reset, #113 render thread stop/start at menus): open menus mid-fall, mid-jump and with a Fire Ball in flight, then close them; motion should continue as in Retail.
+# shot: fall_before_menu @1512
+# shot: fall_in_menu @1542
+# shot: fall_after_menu_1 @1577
+# shot: fall_after_menu_5 @1581
+# shot: fall_after_menu_15 @1591
+# shot: fall_after_menu_60 @1636
+# shot: jump_before_menu @1830
+# shot: jump_in_menu @1866
+# shot: jump_after_menu_1 @1897
+# shot: jump_after_menu_5 @1901
+# shot: jump_after_menu_15 @1911
+# shot: jump_after_menu_60 @1956
+# shot: fireball_cast_30 @2086
+# shot: fireball_cast_45 @2101
+# shot: fireball_before_menu @2115
+# shot: fireball_in_menu @2146
+# shot: fireball_after_menu_1 @2181
+# shot: fireball_after_menu_5 @2185
+# shot: fireball_after_menu_15 @2195
+# shot: fireball_after_menu_30 @2210
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\ntai\ncoc WeyeExterior
+970 key_down 0x29
+974 key_up 0x29
+1208 key_down 0x29
+1212 key_up 0x29
+1220 paste fw 00038EEE 1\nset gamehour to 12\nplayer.addspell 000A97E7\nSelectPlayerSpell 000A97E7\nplayer.setpos z 2165
+1476 key_down 0x29
+1480 key_up 0x29
+1512 key_down 0x0F
+1516 key_up 0x0F
+1572 key_down 0x0F
+1576 key_up 0x0F
+1776 key_down 0x11
+1816 key_down 0x12
+1820 key_up 0x12
+1832 key_down 0x01
+1836 key_up 0x01
+1836 key_up 0x11
+1892 key_down 0x01
+1896 key_up 0x01
+2046 key_down 0x11
+2056 key_down 0x2E
+2062 key_up 0x2E
+2116 key_down 0x0F
+2120 key_up 0x0F
+2126 key_up 0x11
+2176 key_down 0x0F
+2180 key_up 0x0F

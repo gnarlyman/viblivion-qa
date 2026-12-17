@@ -1,0 +1,22 @@
+@repro heapquit: standalone console steps as written for the PR (the harness quit replaces qqq)
+@fps 60
+player.PositionWorld 6797 63424 1024 0 Tamriel
+@wait load
+@wait 2s
+prid 00015D9A
+moveto player
+@wait 2s
+save hqA
+@wait 2s
+coc AnvilCastleGate
+@wait load
+@wait 2s
+prid 00015D9A
+moveto player
+@wait 2s
+@screenshot anvil
+load hqA
+@wait load
+@wait 3s
+@screenshot loaded
+@echo done
