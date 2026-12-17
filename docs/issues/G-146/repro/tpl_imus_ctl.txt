@@ -1,0 +1,26 @@
+@repro heapquit: persistent NPC moved to another worldspace, then a save is loaded, then quit
+; Imus the Dull (00015D9A) belongs to Tamriel's persistent cell. Save with him in Tamriel, move him into
+; Anvil's worldspace, load the save. Loading puts him back on Tamriel's persistent list twice, so the
+; game frees him twice when it quits (0xC0000374).
+@fps 60
+tai
+player.PositionWorld 6797 63424 1024 0 Tamriel
+@wait load
+@wait 2s
+prid 00015D9A
+moveto player
+@wait 2s
+@print 00015D9A.GetInWorldspace Tamriel
+save hqA
+@wait 2s
+coc AnvilCastleGate
+@wait load
+@wait 2s
+@wait 2s
+@print 00015D9A.GetInWorldspace AnvilWorld
+@screenshot anvil
+load hqA
+@wait load
+@wait 3s
+@print 00015D9A.GetInWorldspace Tamriel
+@echo done
