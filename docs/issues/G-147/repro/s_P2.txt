@@ -1,0 +1,20 @@
+@repro reflist P2: persistent vendor chest moved into AnvilWorld, its old Tamriel cell visited, then sent to a Bruma chair, quit
+; BatulVendorChestRef (00002902) is a persistent container in Tamriel.
+@fps 60
+@keep
+tai
+tgm
+coc AnvilCastleGate
+@wait load
+@wait 2s
+prid 00002902
+moveto player 0 300 0
+@wait 2s
+player.PositionWorld -145078 -28060 6600 0 Tamriel
+@wait load
+@wait 4s
+prid 00002902
+moveto 00003467 0 200 0
+@wait 3s
+@print 00002902.GetPos X
+@echo done

@@ -20,3 +20,13 @@
 
 - **Not fixed (Retail does the same):** moves within one worldspace also leave the entry under the old cell (V#11240), and loading a save clears it. Re-filing those moves made new stale entries after a load (V#11253), so the fix leaves them alone.
 - **Not tested:** Retail; PositionCell/PositionWorld on objects; fixed types other than this activator.
+
+**Follow-up 2026-12-16: other move paths** (scripts `repro/s_P1.txt`, `s_P2.txt`, `s_P3.txt`):
+
+| Case | 164 | Fix 250 | Diag |
+|---|---|---|---|
+| P1: altar moved by `PositionWorld` into AnvilWorld, old cell visited, back to Tamriel, into AnvilWorld again | 0xC0000374 (V#11274) | exit 0 (V#11269) | 247 V#11261: listed twice in Anvil's persistent cell |
+| P2: persistent container `00002902` moved by `MoveTo` (the C3 sequence) | 0xC0000374 (V#11275) | exit 0 (V#11272) | 247 V#11262: on the Bruma and Anvil lists |
+| P3: altar put in TestingHall with `PositionCell`, old Tamriel cell visited, back to the hall | `@expect GetInCell TestingHall` fails (V#11276): the object leaves the interior and is on no persistent list | n/a | 247 V#11263 fails; 251 (diag + fix) V#11273 passes, no anomalies |
+
+- **Not reached:** followers and horses. Imus with `FollowPlayer` never crossed the Anvil gate door (V#11279, V#11280, V#11282, V#11284, V#11287), so that path is unverified. Door transitions go through `MoveRefToNewSpace`, which [G-146](../G-146/README.md) covers (inference).
