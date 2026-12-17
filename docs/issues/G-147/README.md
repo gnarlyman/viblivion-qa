@@ -1,7 +1,7 @@
 # G-147: a persistent object moved to another worldspace stays filed under its old cell
 
 - **Domain:** Game Issue (`viblivion`) / Stability (teardown double free). Vanilla logic, byte-matched; the x64 build's heap catches the double free.
-- **Status:** FIX ON FORK PR (branch `fix/persistent-fixed-ref-key`, `8ad798b`). Found 2026-12-16 by the reference-list audit that followed [G-146](../G-146/README.md).
+- **Status:** FIX ON FORK PR [#35](https://github.com/gnarlyman/viblivion/pull/35) (branch `fix/persistent-fixed-ref-key`, `8ad798b`). Found 2026-12-16 by the reference-list audit that followed [G-146](../G-146/README.md).
 - **Where:** `TESWorldSpace::RemoveFromPersistentRefData` (`src/TESShared/TESWorldSpace.cpp:1813`).
   - The worldspace keeps a map of persistent fixed objects, keyed by the cell each one stands in.
   - `Script::MoveToFunctionBase` (`TESScriptFunctions.cpp:394`) sets the new position before it calls `MoveRefToNewSpace` (line 411). The removal therefore looks under the new cell, misses, and leaves the old entry behind.
