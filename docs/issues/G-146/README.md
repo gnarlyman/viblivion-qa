@@ -1,7 +1,7 @@
 # G-146: a persistent NPC listed twice after a load crashes the game on quit
 
 - **Domain:** Game Issue (`viblivion`) / Stability (teardown double free). Vanilla logic; the x64 build's heap catches it.
-- **Status:** FIX ON FORK PR (branch `fix/persistent-ref-world-move`, `424f86f`). Found 2026-12-16 while following up 0xC0000374 exits from the 64-bit audit.
+- **Status:** FIX ON FORK PR [#34](https://github.com/gnarlyman/viblivion/pull/34) (branch `fix/persistent-ref-world-move`, `424f86f`). Found 2026-12-16 while following up 0xC0000374 exits from the 64-bit audit.
 - **Effect:** loading a save can put a persistent NPC on his worldspace's persistent list twice. At quit, `~TESWorldSpace` → `TESObjectCELL::ClearRefList` deletes him twice, and the game exits with 0xC0000374 (heap corruption).
 - **Trigger:** a persistent NPC is standing in another worldspace (here Imus the Dull `00015D9A`, moved into Anvil's city worldspace) from the one the loaded save has him in (Tamriel).
 - **Root cause (line numbers at `04cedf5`):**
