@@ -10,6 +10,28 @@ The provider decides how to call a model. The model ID is passed through without
 
 `external` is an operator input channel. `mock` is for controls. Neither is eligible as autonomous learning evidence.
 
+## Start a run in the WebUI
+
+Open **AI Sessions → Start run**. Choose a ready Viblivion build and a goal. New Game can start at the title. Campaign goals need a checkpoint on the selected build. Search by session or checkpoint ID to find older saves. **Continue from save** on a campaign session pins the displayed checkpoint and preselects its build, goal and model when available. A new branch preserves the parent. The form uses the server’s default turn limit, so review limits before starting.
+
+Enter the model ID for the selected provider. For a text model, turn off screenshot requests. The OpenAI-compatible option uses the server’s `[play.roles.driver]` endpoint and key environment variable. Set them before starting the server. The form never accepts an endpoint or credentials. Anyone with access to the dashboard can start runs against the host’s accounts and request stops. Restrict access to trusted operators.
+
+The optional `[play] web_shim` setting selects a dedicated play DLL for WebUI launches. A relative path starts at the config file’s directory. Without it the ordinary shim setting applies. **Start run** launches the play CLI once and waits for the session’s first status. Check `<artifacts_root>/logs/play-<session_id>.log` for startup failures. **Stop run** requests normal teardown and keeps committed checkpoints. Recoveries share the original limits and get their own session IDs. The form uses the bundled guide. For a frozen breadcrumb file, custom walkthrough or an explicit cross-build experiment, use the CLI.
+
+### Run limits
+
+Choose **Limit type** before starting. Only the visible limits apply. A recovery uses the remaining budget and never turns a disabled limit back on.
+
+| WebUI choice | CLI example for `play start` | When the run stops |
+| --- | --- | --- |
+| First limit reached (default) | `--limit-mode combined` | The first of model turns, active play or elapsed time. Defaults are 80 turns, 15 active minutes and 240 elapsed minutes unless configured otherwise. |
+| Elapsed time | `--limit-mode wall --wall-limit-s 5400` | 90 real minutes including startup, slot waits, pauses and model responses. Shutdown and cleanup can take longer. |
+| Active play time | `--limit-mode active --max-active-ms 1800000` | 30 minutes of simulated play measured at turn boundaries. The final action can run past the threshold. Model thinking time is excluded. |
+| Model turns | `--limit-mode turns --max-turns 300` | 300 model decisions, with no time budget. |
+| Unlimited | `--limit-mode unlimited` | No turn or time budget. Use **Stop run** to end play manually. |
+
+All modes retain normal goal completion, recovery counts, stall detection, per-call timeouts and game safety checks. Unlimited can keep consuming model usage and disk space. It does not automatically restart a finished session. A time limit can interrupt a turn, so resume from the latest committed checkpoint.
+
 ## Reproduce the matched tutorial setup
 
 Run one command at a time after checking host capacity. Use a new session ID for every start. The default for New Game is one automatic recovery from an eligible checkpoint, sharing the original limits.

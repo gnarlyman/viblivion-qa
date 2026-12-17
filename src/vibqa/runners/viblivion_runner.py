@@ -1326,13 +1326,14 @@ def is_default_build(build: dict[str, Any]) -> bool:
 
 
 def _pick_viblivion_build(db: Database, build_id: int | None) -> dict[str, Any]:
-    builds = db.list_builds(limit=100)
     if build_id is not None:
-        for b in builds:
-            if int(b["id"]) == build_id:
-                return b
-        raise KeyError(f"Build #{build_id} not found")
-    for b in builds:
+        from vibqa.compare.orchestrator import get_build_by_id
+
+        build = get_build_by_id(db, build_id)
+        if build is None:
+            raise KeyError(f"Build #{build_id} not found")
+        return build
+    for b in db.list_builds(limit=100):
         if b["engine_kind"] == "viblivion" and b["status"] == "ready" and is_default_build(b):
             return b
     raise RuntimeError("No ready viblivion build registered. Run `vibqa fetch-release` first.")

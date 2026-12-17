@@ -184,7 +184,7 @@ class CodexCliDriver:
                 data = prompt
                 try:
                     while True:
-                        remaining = self.timeout_s - (time.monotonic() - start)
+                        remaining = request.time_left(self.timeout_s - (time.monotonic() - start))
                         if remaining <= 0 or request.cancel():
                             return failed("driver_timeout" if remaining <= 0 else "cancelled")
                         try:

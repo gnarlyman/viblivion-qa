@@ -92,6 +92,7 @@ class Progress:
         self.consumable_debits: OrderedDict[str, dict] = OrderedDict()
         self.plants: deque[str] = deque(maxlen=24)
         self.opened_books: set[str] = set()
+        self.tried_loose: set[str] = set()
         self.practice = Practice()
         self.development = DevelopmentReview()
         self.curiosity = Memory()
@@ -253,10 +254,18 @@ class Progress:
                 listings[name] = {key: quote[key] for key in ("vendor", "vendor_ref", "place", "gold_each")}
         return listings
 
-    def annotate_answers(self, menu: dict | None) -> None:
-        if not menu or menu.get("kind") != "dialogue":
+    def annotate_answers(self, menu: dict | None, possessions: dict | None = None) -> None:
+        if not menu or menu.get("kind") not in ("dialogue", "persuasion"):
             return
         self.curiosity.annotate(menu)
+        if menu.get("kind") == "persuasion":
+            quote = (menu.get("persuasion") or {}).get("bribe") or {}
+            price = quote.get("gold")
+            if type(price) is int and price > 0 and (possessions or {}).get("items_complete") is True:
+                gold = belongings.gold_count(possessions)
+                if gold is not None and gold >= price:
+                    quote["gold_if_paid"] = gold - price
+            return
         options = menu.get("options", [])
         if self.contacts and (key := self.contacts[-1]["key"]):
             quotes = self.past_prices(ref=key[1])
@@ -290,6 +299,8 @@ class Progress:
         if target.get("type") == "NPC_" and target.get("dead") is False:
             if previous := self.curiosity.contacts.get(target.get("ref")):
                 target["past_conversation"] = previous.get("quest_notice") or previous["outcome"]
+                if view.get("mode") == "game" and (topic := self.curiosity.repeated_topic(target)):
+                    target["repeated_topic"] = topic
         if not (self.opened or self.contacts or self.plants or self.lock_losses) or not view.get("cell"):
             return
         for row in [view.get("target"), *view.get("nearby", []), *view.get("survey", [])]:
@@ -518,15 +529,19 @@ class Progress:
         return None
 
     def briefings(self, query: str, page: int) -> dict:
-        """Last witnessed dialogue at an update for each quest, including earlier saves on this branch."""
+        """Quest replies first. A specific search can also recover hours heard without an update."""
         terms = query.casefold().split()
         matches = [
             row for row in reversed(self._briefings.values())
             if all(term in " ".join(v for v in row.values() if isinstance(v, str)).casefold()
                    for term in terms)
         ]
+        source = "dialogue heard with a quest notice"
+        if terms and not matches and (hours := self.curiosity.hours(query)):
+            matches = hours
+            source = "Hours mentioned in earlier dialogue on this branch. Verify availability."
         return {
-            "outcome": "read", "source": "dialogue heard with a quest notice",
+            "outcome": "read", "source": source,
             "count": len(matches), "page": page, "briefings": matches[2 * (page - 1):2 * page],
         }
 
@@ -566,7 +581,7 @@ class Progress:
         for key in ("model_obs", "model_obs_after"):
             seen = ((rec.get(key) or {}).get("target") or {})
             ref = seen.get("ref")
-            if ref and seen.get("type") in ("BOOK", "DOOR", "CONT"):
+            if ref and seen.get("type") in P.ACCESS_WARNING_TYPES:
                 if seen.get("crime_warning") is True:
                     self.access_warnings[ref] = seen["type"]
                 elif seen.get("crime_warning") is False:
@@ -577,6 +592,10 @@ class Progress:
         self.practice.observe(rec, base if base not in self.opened_books else None)
         if base:
             self.opened_books.add(base)
+        if action.get("type") == "activate":
+            target = before.get("target") or {}
+            if target.get("type") in ("ALCH", "MISC") and target.get("ref"):
+                self.tried_loose.add(target["ref"])
         if action.get("type") == "activate" and menu.get("kind") == "dialogue":
             person = before.get("target") or {}
             key = None

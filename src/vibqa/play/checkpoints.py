@@ -35,6 +35,7 @@ from vibqa.play.skills import DIALOGUE_MAX_LINES
 from vibqa.play.walkthrough import Walkthrough
 
 QUIET_HOSTILE_RANGE = 1500.0
+ARRIVAL_WAITS = 6  # one initial fade check and up to five half-second motion checks
 DIALOGUE_CLEARANCE = 500
 SAVE_WAIT_S = 20.0
 SAVE_WAIT_MS = 500  # one harness `wait` turn while the quicksave is written

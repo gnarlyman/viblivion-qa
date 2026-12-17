@@ -1,4 +1,4 @@
-"""Provisional container contents from static records, never live stock or permission."""
+"""Recognize loose supplies and estimate container contents. Neither grants permission."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ _KINDS = {b"CONT", b"LVLI", b"ALCH", b"MISC"}
 class SupplyLists:
     def __init__(self):
         self._compiled: dict[str, tuple[list[int], list[dict]]] = {}
+        self._items: dict[str, tuple[str, str]] = {}
 
     @classmethod
     def load(cls, master: Path, magic) -> SupplyLists:
@@ -128,6 +129,7 @@ class SupplyLists:
                     found[item] = True
             return found
 
+        result._items = {f"{fid:08X}": info for fid, info in items.items()}
         for base, entries in containers.items():
             try:
                 budget = [0]
@@ -153,6 +155,15 @@ class SupplyLists:
             except ValueError:
                 continue
         return result
+
+    def loose(self, base: str, form_type: str, kind: str) -> str | None:
+        """Require a matching live form and screened base, regardless of display name."""
+        item = self._items.get(base)
+        expected = "MISC" if kind == "repair" else "ALCH"
+        return item[1] if item and item[0] == kind and form_type == expected else None
+
+    def loose_bases(self, kind: str) -> set[str]:
+        return {base for base, (need, _) in self._items.items() if kind == need}
 
     def query(self, container_base: str, level: int, kind: str) -> dict:
         if (not isinstance(container_base, str) or not re.fullmatch(r"[0-9A-Fa-f]{8}", container_base)

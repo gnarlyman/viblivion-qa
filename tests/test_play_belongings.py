@@ -6,6 +6,26 @@ from vibqa.play import belongings, protocol, v3
 from vibqa.play.progress import Progress
 
 
+def test_trade_pick_requires_current_clear_permission_and_matching_target():
+    take = {"action": {"type": "activate"}}
+    target = dict(type="MISC", ref="00000027", crime_warning=False)
+    raw = dict(target=dict(ref="0x00000027", form_type=27), crime_warning=False, valid=dict(target=True))
+    view = dict(mode="game", target=target)
+    belongings.annotate_pickup(view, raw)
+    belongings.check_transfer_action(view, take)
+    for changed in [dict(target={}), dict(target=dict(ref="0x28", form_type=27)),
+                    dict(valid={}), dict(crime_warning=True), dict(crime_warning=None)]:
+        v = dict(view, target=dict(target))
+        belongings.annotate_pickup(v, dict(raw, **changed))
+        with pytest.raises(protocol.ActionError, match="permission"):
+            belongings.check_transfer_action(v, take)
+        belongings.check_transfer_action(v, {"action": {"type": "look"}})
+    for kind in ("BOOK", "CONT"):
+        v = dict(view, target=dict(target, type=kind, crime_warning=True))
+        belongings.annotate_pickup(v, dict(raw, crime_warning=True))
+        belongings.check_transfer_action(v, take)
+
+
 def test_payment_during_spoken_reply_is_counted_once_and_requests_a_save():
     def sample(n, portrait=1, complete=True):
         return {"cell_id": "AA", "top_menu": 1009, "possessions": {

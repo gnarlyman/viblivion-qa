@@ -83,11 +83,11 @@ def test_sleep_recovers_the_observed_level_up_and_replay_inputs(sleep_trace):
         "inputs": [
             *case["inputs"], "58 mouse_move 1 1", "65 mouse_move 21 73",
             "68 mouse_button 0 down", "71 mouse_button 0 up",
-            "300 mouse_move -61 -14", "301 mouse_move -61 -13", "304 mouse_button 0 down",
-            "307 mouse_button 0 up", "345 mouse_move 0 100", "348 mouse_button 0 down",
-            "351 mouse_button 0 up", "390 mouse_move 0 34", "393 mouse_button 0 down",
-            "396 mouse_button 0 up", "435 mouse_move 78 18", "436 mouse_move 78 18", "437 mouse_move 79 18",
-            "438 mouse_move 78 18", "441 mouse_button 0 down", "444 mouse_button 0 up",
+            "360 mouse_move -61 -14", "361 mouse_move -61 -13", "364 mouse_button 0 down",
+            "367 mouse_button 0 up", "405 mouse_move 0 100", "408 mouse_button 0 down",
+            "411 mouse_button 0 up", "450 mouse_move 0 34", "453 mouse_button 0 down",
+            "456 mouse_button 0 up", "495 mouse_move 78 18", "496 mouse_move 78 18", "497 mouse_move 79 18",
+            "498 mouse_move 78 18", "501 mouse_button 0 down", "504 mouse_button 0 up",
         ],
     }
 

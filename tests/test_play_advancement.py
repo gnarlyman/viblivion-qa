@@ -23,6 +23,31 @@ from vibqa.play.session import PlayOptions, PlaySession, sessions_root
 _SANCTUM = DEFAULT_REPO_ROOT / "docs" / "issues" / "G-108" / "sanctum.ess"
 
 
+def test_saved_power_timers_need_one_complete_actor_block():
+    save = SimpleNamespace(form_ids=(0, 0x1234, 0xABCD))
+
+    def block(*pairs):
+        return (
+            struct.pack("<fBBB I H", 12.5, 0, 0, 1, 92, len(pairs))
+            + b"".join(struct.pack("<If", *p) for p in pairs) + bytes(37)
+        )
+
+    def timers(data, **kw):
+        rec = SimpleNamespace(data=b"prefix" + data + b"other", flags=0x2A000004, version=125)
+        vars(rec).update(kw)
+        return advancement._recharging_powers(rec, save)
+
+    valid = block((1, 2700), (2, 30))
+    assert timers(valid) == ["00001234", "0000ABCD"]
+    assert not timers(valid, version=124)
+    assert not timers(valid, flags=0x2A008004)
+    assert not timers(valid + valid)
+    assert not timers(valid[:-10])
+    assert not timers(block((1, 4), (1, 3)))
+    for bad in [(0, 10), (3, 10), (1, -10), (1, float("nan")), (1, 0)]:
+        assert not timers(block(bad))
+
+
 def test_saved_standard_class_requires_named_tail_and_resolved_reference():
     save = SimpleNamespace(pc_name="A", form_ids=(0, 0x1234, 0xFF000001))
     tail = b"\x02A\0" + struct.pack("<II", 1, 0)

@@ -525,6 +525,22 @@ def _menu(kind: str, *labels: str) -> dict[str, Any]:
     return {"kind": kind, "text": [], "options": [{"i": i, "label": lab} for i, lab in enumerate(labels)]}
 
 
+def test_click_history_remembers_the_visible_label_from_that_menu_only() -> None:
+    def summary(menu, outcome="clicked", action="menu_select"):
+        last = dict(action=action, option=1, result=dict(outcome=outcome))
+        V3.annotate_click(last, menu)
+        return last.get("clicked_label")
+
+    choices = _menu("dialogue", "Rumors", "Persuasion")
+    assert summary(choices) == "Persuasion"
+    assert summary(_menu("persuasion", "Bribe", "Done")) == "Done"
+    assert summary(_menu("book", "Exit")) is None
+    assert summary(choices, "blocked") is None
+    assert summary(choices, action="travel") is None
+    choices["options"].append({"i": 1, "label": "Duplicate"})
+    assert summary(choices) is None
+
+
 def test_go_fish_bot_accepts_then_activates_the_quest_in_the_journal() -> None:
     bot = _GoFishBot()
     tutorial = {"name": "Tutorial", "journal": "..."}

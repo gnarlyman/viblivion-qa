@@ -34,7 +34,7 @@ let rerenderTimer = null;
 window.__vibqaEvents = [];
 
 // ---- Pick up UI updates without a manual reload -------------------------------------------
-const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html",
+const UI_FILES = ["/static/app.js", "/static/api.js", "/static/styles.css", "/static/index.html", "/static/views/ai_start.js",
   ...["overview", "runs", "compare", "motion", "live", "ai", "scenarios", "ledger", "builds", "perf", "doctor"].map((v) => `/static/views/${v}.js`)];
 let uiSignature = "";
 async function uiFilesSignature() {
@@ -122,7 +122,8 @@ async function renderCurrentInner() {
   // Each tab visit renders into its own wrapper (display: contents, so the layout is
   // unchanged). A slow render of the tab you just left then finishes into a detached
   // wrapper instead of replacing the tab you switched to.
-  if (prevTab !== activeTab || !viewRoot || !main.contains(viewRoot)) {
+  // AI list, launch form and session detail have independent polling lifetimes on the same tab.
+  if (prevTab !== activeTab || activeTab === "ai" || !viewRoot || !main.contains(viewRoot)) {
     viewRoot = document.createElement("div");
     viewRoot.className = "view-root";
     viewRoot.dataset.tab = activeTab;

@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from vibqa.play import checkpoints, protocol, store, v3
+from vibqa.play import agenda, belongings, checkpoints, protocol, store, v3
 from vibqa.play.drivers import MODEL_DRIVERS, RECENT_TURNS, DecisionRequest, user_prompt
 from vibqa.play.judge import judge_for
 
@@ -162,7 +162,7 @@ def _settle_wait(turns: list[dict], i: int, seq: int) -> bool:
         frames = 6
     elif row["action"] == {"type": "wait", "ms": 500.0}:
         start = i
-        while start and i - start < 3 and turns[start - 1]["phase"] == "settle":
+        while start and i - start < checkpoints.ARRIVAL_WAITS - 1 and turns[start - 1]["phase"] == "settle":
             start -= 1
         if not 0 < start < i or turns[start]["action"] != {"type": "wait", "ms": 100.0}:
             return False
@@ -350,6 +350,8 @@ def _model_output(call: dict, manifest: dict, seen: set[str], i: int) -> Any:
 
 def _validated_reply(call: dict, obs: dict, manifest: dict, seen: set[str], i: int) -> dict:
     raw = _model_output(call, manifest, seen, i)
+    agenda.check_planning_action(obs, raw)
+    belongings.check_transfer_action(obs, raw)
     menu = obs.get("menu") or {}
     return protocol.validate_reply(
         v3.resolve_survey_door(raw, obs, manifest),

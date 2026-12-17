@@ -206,8 +206,9 @@ def _sleep(turns: list[dict], i: int, case: dict) -> dict | None:
         return None
     gains: dict[str, int] = {}
     inputs = list(case["inputs"])
-    # Allow the first menu to open, then a full hour of sleep and the level-up fade.
-    offsets = (65, 300, 345, 390, 435)
+    # Retail can resume polling at +307 after sleep. Keep the first selection
+    # clear of that loading transition while preserving the recorded clicks.
+    offsets = (65, 360, 405, 450, 495)
     step = 0
     first = i + 1
     for j in range(i + 1, min(i + 30, len(turns) - 1)):

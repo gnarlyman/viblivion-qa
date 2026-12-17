@@ -41,6 +41,19 @@ def test_development_recovery_allows_independently_audited_prompt_revision():
     audit._recovery_edge(current, prior, result, set())
 
 
+@pytest.mark.parametrize("key", ["max_turns", "max_active_ms", "wall_limit_s"])
+def test_disabled_limit_cannot_be_changed_during_recovery(key):
+    current, prior, result = _edge()
+    current["options"][key] = None
+    with pytest.raises(ValueError):
+        audit._recovery_edge(current, prior, result, set())
+    prior["options"][key] = None
+    audit._recovery_edge(current, prior, result, set())
+    current["options"][key] = 20
+    with pytest.raises(ValueError):
+        audit._recovery_edge(current, prior, result, set())
+
+
 @pytest.mark.parametrize("change", [
     "failure", "reason", "model", "width", "turns", "active", "wall", "chronology",
     "branch", "leftover", "sandbox", "reused_node", "bool_budget", "write_error", "extra_recovery",

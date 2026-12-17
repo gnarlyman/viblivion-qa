@@ -56,6 +56,23 @@ def test_fixed_items_are_exact_catalog_effects_not_potion_name_matching(tmp_path
     assert index.query("00000065", 1, "healing") == {}
 
 
+def test_loose_supplies_use_the_same_effect_screen_and_require_the_right_form_type(tmp_path):
+    potion = dict(kind="potion", name="Health", effects=[dict(
+        code="REHE", range="self", magnitude=10, hostile=False, detrimental=False,
+    )])
+    index = load(tmp_path, rec(b"ALCH", 3, sub(b"SCRI", struct.pack("<I", 123))),
+                 rec(b"ALCH", 4), changes={3: potion, 4: {**potion, "effects": [
+                     {**potion["effects"][0], "detrimental": True},
+                 ]}})
+    assert index.loose("00000001", "ALCH", "healing") == "Unrelated label"
+    assert index.loose("00000002", "ALCH", "magicka") == "Blue"
+    assert index.loose("0000000C", "MISC", "repair") == "Repair Hammer"
+    for base in ("00000002", "00000003", "00000004", "0000000C", "bad"):
+        assert not index.loose(base, "ALCH", "healing")
+    assert not index.loose("00000001", "MISC", "healing")
+    assert not index.loose("0000000C", "ALCH", "repair")
+
+
 def test_nested_thresholds_highest_vs_all_levels_and_none_chance(tmp_path):
     index = load(tmp_path, container(100, 10), leveled(10, [(1, 11), (5, 2)]),
                  leveled(11, [(1, 1)], chance=50), container(101, 13),

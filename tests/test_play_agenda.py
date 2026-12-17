@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from vibqa.play import codex_driver, progress, protocol, quest_log, session, v3
+from vibqa.play.agenda import check_planning_action
 
 
 def _goal(name="Find supplies", **kwargs):
@@ -137,6 +138,129 @@ def test_recheck_pre_gain_plan_without_rewriting_the_branch_or_hiding_its_goals(
     assert "review" not in card({})
     agenda.observe({**rec, "model_obs": dict(last_checkpoint=after)})
     assert "review" not in card(after)
+
+
+def test_review_repeated_reads_only_on_the_current_unchanged_short_goal():
+    s = _session()
+    agenda = s.progress.agenda
+    action = _plan(_goal("Lost Sheep"), _goal("Collect payment"), _goal("Explore", horizon="long"))
+    rec = dict(action=action, result=dict(go_to=_run(s, action)), actor="model", phase="play", model_turn=0)
+    agenda.observe(rec, "prior")
+    view = dict(mode="game")
+
+    def act(i, page=1):
+        lookup = dict(type="consult", topic="journal", query="history Lost Sheep", page=page)
+        result = dict(topic="journal", outcome="read", page=page,
+                      quests=[dict(title="Lost Sheep", entries=["Look for tracks."])])
+        agenda.observe(dict(rec, model_turn=i, action=lookup, result=dict(go_to=result)), "prior")
+
+    for i in range(3):
+        act(i)
+    for i in range(3, 30):
+        act(i, page=2)
+    assert "review" not in agenda.summary(s, view, 0)
+    act(30)
+    review = agenda.summary(s, view, 0)
+    assert review["same_journal_entry"] == {"reads": 4, "decisions_since_first": 30}
+    assert review["other_short_goal"] == "Collect payment"
+    assert "review" in review and "reason" not in review["short"]
+    decision = dict(view, your_plan=review)
+    agenda.request_review(s, decision)
+    assert decision["planning_turn"]["goals"][1]["goal"] == "Collect payment"
+    with pytest.raises(protocol.ActionError, match="plan"):
+        check_planning_action(decision, {"action": {"type": "activate"}})
+    check_planning_action(decision, {"action": action})
+    check_planning_action(view, {"action": {"type": "activate"}})
+    check_planning_action(decision, {"action": {"type": "give_up"}})
+    for hold in ({"mode": "menu"}, {"pending_checkpoint": True}, {"stalled": "hazard"}):
+        normal = dict(view, your_plan=review, **hold)
+        agenda.request_review(s, normal)
+        assert "planning_turn" not in normal
+    assert _read(s)["goals"][0]["reason"] == "No healing left."
+    assert not agenda.summary(s, dict(view, injury=True), 1)
+    s.quest_updates.pending.add("lost sheep")
+    assert "review" not in agenda.summary(s, view, 1)
+    s.quest_updates.pending.clear()
+    s.quest_catalog[1] = quest_log.Quest("Lost Sheep", ((10, "Look for tracks."), (20, "Return home.")))
+    old = s.saved_journal
+    s.saved_journal = quest_log.SavedJournal(((1, 20, 0), *old.entries), 1)
+    assert "review" not in agenda.summary(s, view, 1)
+    s.saved_journal = old
+    agenda.observe(rec)
+    assert "review" not in agenda.summary(s, view, 1)
+    for i in range(5):
+        act(i)
+    assert "review" not in agenda.summary(s, view, 2)
+
+
+def test_repeated_check_of_a_lower_priority_quest_prompts_a_concrete_choice(monkeypatch):
+    from vibqa.play import opportunities
+
+    s = _session()
+    ag = s.progress.agenda
+    action = _plan(_goal("Find supplies"), _goal("Lost Sheep"))
+    rec = dict(action=action, result=dict(go_to=_run(s, action)), actor="model", phase="play", model_turn=0)
+    ag.observe(rec)
+    for turn in range(31):
+        if turn % 10:
+            ag.observe(dict(rec, model_turn=turn, action={"type": "move"}, result={}))
+        else:
+            read = dict(outcome="read", quests=[dict(title="Lost Sheep", entry="Look for tracks.")])
+            ag.observe(dict(rec, action=dict(type="consult", topic="journal", query="Lost Sheep"),
+                            model_turn=turn, result=dict(go_to=read)))
+    view = dict(mode="game")
+    card = ag.summary(s, view, 31)
+    assert card["same_journal_entry"]["reads"] == 4 and card["checked_quest"] == "Lost Sheep"
+    assert card["short"]["goal"] == "Find supplies" and "reason" in card["short"]
+    assert "other_short_goal" not in card
+    view["your_plan"] = card
+    s.training_focus = ("Agility", "Endurance", "Speed")
+    monkeypatch.setattr(opportunities, "field_option", lambda _: {"scouting_option": {"place": "Cave"}})
+    ag.request_review(s, view)
+    assert view["planning_turn"]["scouting_option"]["place"] == "Cave"
+    ag.observe(rec)
+    assert "review" not in ag.summary(s, dict(mode="game"), 32)
+
+
+def test_planning_distinguishes_attempts_at_the_same_object_from_quest_updates():
+    s = _session()
+    ag = s.progress.agenda
+    action = _plan(_goal("Lost Sheep"))
+    rec = dict(action=action, result=dict(go_to=_run(s, action)), actor="model", phase="play", model_turn=0)
+    ag.observe(rec)
+
+    def read(text):
+        result = dict(outcome="read", quests=[dict(title="Lost Sheep", entry=text)])
+        ag.observe(dict(rec, action=dict(type="consult", topic="journal", query="Lost Sheep"),
+                        result=dict(go_to=result)))
+
+    read("Look for tracks.")
+    target = dict(ref="00012345", name="Lever", type="ACTI")
+    pick = dict(ref="0x00012345", form_type=18)
+    before = dict(seq=4, mode=1, world_frame=23, target=pick, valid=dict(target=True, cell=True, player=True),
+                  cell_id="0x00001234")
+    after = dict(before, seq=5, world_frame=33, delivered=dict(key_down=1))
+    activate = dict(rec, model_obs={"target": target}, action=dict(type="activate"), seq=4, result={},
+                    compiled="0 key_down 0x39\n3 key_up 0x39", before=before, after=after)
+    for bad in [dict(after=dict(after, mode=2)), dict(after=dict(after, target={})),
+                dict(after=dict(after, delivered={})), dict(compiled=""), dict(actor="harness")]:
+        ag.observe(dict(activate, **bad))
+    for _ in range(2):
+        ag.observe(activate)
+    ag.observe(rec)  # The model changes its reasons but keeps the task.
+
+    def attempts():
+        return ag.summary(s, dict(mode="game"), 1).get("object_attempts")
+
+    assert attempts() == [dict(name="Lever", ref="00012345", inputs=2)]
+    s.quest_updates.pending.add("lost sheep")
+    assert not attempts()
+    s.quest_updates.pending.clear()
+    s.quest_catalog[1] = quest_log.Quest("Lost Sheep", ((20, "Return home."),))
+    s.saved_journal = quest_log.SavedJournal(((1, 20, 0),), 1)
+    assert not attempts()
+    read("Return home.")
+    assert not attempts()
 
 
 def test_distant_contact_trigger_keeps_completion_review_and_inherited_goals():

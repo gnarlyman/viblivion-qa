@@ -24,7 +24,8 @@ def test_long_arrival_wait_requires_the_correct_target_and_no_input():
                 compiled="turn 9\nframes 30\nstop_on_target 0\nend\n", result={"delivered": {"key_down": 0}})
     assert _settle_wait([arrival, first, rest], 2, 9)
     assert _settle_wait([arrival, first, rest, rest, rest], 4, 9)
-    assert not _settle_wait([arrival, first, rest, rest, rest, rest], 5, 9)
+    assert _settle_wait([arrival, first, *([rest] * 5)], 6, 9)
+    assert not _settle_wait([arrival, first, *([rest] * 6)], 7, 9)
     assert not _settle_wait([arrival, rest], 1, 9)
     assert not _settle_wait([arrival, first, rest], 2, 8)
     for changed in (

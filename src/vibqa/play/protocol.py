@@ -82,6 +82,8 @@ FORM_TYPES: dict[int, str] = {
     42: "SGST",
 }
 
+ACCESS_WARNING_TYPES = frozenset({"DOOR", "BOOK", "CONT", "ALCH", "MISC"})
+
 ACTION_TYPES = ("look", "move", "activate", "wait", "press", "done", "give_up")
 # Senses v2 (spec section 14): the `nearby` list and the authored `go_to` skill.
 ACTION_TYPES_V2 = (*ACTION_TYPES[:-2], "go_to", *ACTION_TYPES[-2:])

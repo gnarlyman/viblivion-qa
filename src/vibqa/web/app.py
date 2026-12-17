@@ -59,6 +59,7 @@ from vibqa.sandbox import (
 )
 from vibqa.scenarios import load_scenario_index
 from vibqa.web.ai import register_ai_routes
+from vibqa.web.ai_start import register_start_routes
 from vibqa.web.motion import register_motion_routes
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -354,6 +355,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
     app.state.db = db
     register_motion_routes(app, cfg.artifacts_root)
     register_ai_routes(app, cfg.artifacts_root, max_total_games=int(cfg.play.max_total_games))
+    register_start_routes(app, cfg, db)
 
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
