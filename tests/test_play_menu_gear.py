@@ -501,6 +501,46 @@ def test_clean_container_distinguishes_loot_from_the_hidden_inventory_side() -> 
     assert menu["text"] == ["Ingredients"]
 
 
+@pytest.mark.parametrize("change", ["same", "name", "cost", "index", "no_thumb"])
+def test_clipped_power_requires_scroll_and_same_spell_before_click(change):
+    def state(scrolled):
+        top = 245 if scrolled else -30
+        tiles = [
+            _tile(0, "magic_list_contents", id=10, a=0),
+            _tile(41, "Test_Power", p=0, id=1001, li=2 if scrolled and change == "index" else 1,
+                  tg=1, a=0, x=67, y=top, w=650, h=81),
+            _tile(42, "magic_item_cost", "3" if scrolled and change == "cost" else "0",
+                  p=41, x=667, y=top+21.5, w=17, h=38),
+            _tile(45, "magic_item_name", "Other" if scrolled and change == "name" else "Test Power",
+                  p=41, x=147, y=top+21.5, w=352, h=38),
+            _tile(50, "magic_scroll_bar", x=717, y=221, w=20, h=479),
+            _tile(51, "vertical_scroll_marker", p=50, tg=1, x=717, y=280 if scrolled else 512, w=20, h=42),
+        ]
+        if change == "no_thumb":
+            tiles.pop()
+        return dict(mode=2, top_menu=1, menu_class=1022, cursor=[320, 240], frames_run=40, menu_tiles=tiles)
+
+    session = SimpleNamespace(
+        new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=state(False),
+    )
+    actions = []
+
+    def step(tf, kind):
+        actions.append(kind)
+        session.cur = state(True) if len(actions) == 1 else dict(mode=1, frames_run=37)
+        return session.cur
+
+    session.step = step
+    options = menu_of(session.cur, clean=True)["options"]
+    if change == "no_thumb":
+        assert not options
+        return
+    assert options[0]["_scroll_px"][0] == 363.5
+    result = skills.menu_select(session, 0)
+    assert len(actions) == (2 if change == "same" else 1)
+    assert result["outcome"] == ("clicked" if change == "same" else "recheck_list")
+
+
 def test_clean_magic_reports_spell_costs_and_keeps_the_offscreen_header_out() -> None:
     # X3_explore8/obs_000337: visible magicka cost plus an out-of-bounds Scrolls section header.
     obs = {

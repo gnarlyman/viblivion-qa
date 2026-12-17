@@ -26,7 +26,7 @@ from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
 from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 16
+_VERSION = 17
 _CELL_SIZE = 4096
 _SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
 _OPEN_WORLDSPACE = 0x3C
@@ -78,6 +78,7 @@ class _Record(NamedTuple):
     link: int | None = None
     approach: tuple[float, float, float, float] | None = None
     mapped_lock: bool = False
+    loose_base: str | None = None
 
 
 class _Arrival(NamedTuple):
@@ -193,6 +194,7 @@ class World:
         self.providers = providers or {}
         self._providers = [r for r in records if r.kind == "NPC_" and fmt_id(r.ref) in self.providers]
         self._skill_books: dict[str, list[tuple[_Record, str]]] = defaultdict(list)
+        self._loose: dict[str, list[_Record]] = defaultdict(list)
         self.hazards = {ref: info for ref, info in (risks or {}).items() if "effect" in info}
         self.restoratives = {ref: info for ref, info in (risks or {}).items() if "restores" in info}
         self._cells = cells
@@ -206,6 +208,8 @@ class World:
         self._landmarks: dict[int, list[_Record]] = defaultdict(list)
         self._incoming: dict[int, list[tuple[_Record, _Record]]] = defaultdict(list)
         for record in records:
+            if record.loose_base:
+                self._loose[record.loose_base].append(record)
             if record.kind == "NPC_":
                 self._people[_words(record.name)].append(record)
             if record.kind == "BOOK" and books and (book := books.get(fmt_id(record.ref))):
@@ -368,6 +372,19 @@ class World:
             return ""  # a known in-place gate, distinct from a missing record
         other = self._by_ref.get(door.link) if door else None
         return fmt_id(other.cell) if other else None
+
+    def interior_link(self, cell_id: str, ref: str) -> tuple[str, Point, Point] | None:
+        """Walkable sides of a reciprocal door pair inside one interior, in travel order."""
+        door = self._by_ref.get(parse_hex_id(ref))
+        if not door or door.kind != "DOOR" or door.cell != parse_hex_id(cell_id) or not door.link:
+            return None
+        other = self._by_ref.get(door.link)
+        if (
+            not other or other.kind != "DOOR" or other.cell != door.cell or other.link != door.ref
+            or self._cells[door.cell].world is not None or not door.approach or not other.approach
+        ):
+            return None
+        return door.name, tuple(door.approach[:3]), tuple(other.approach[:3])
 
     def place(self, cell_id: str) -> str:
         cell = parse_hex_id(cell_id)
@@ -636,6 +653,37 @@ class World:
         }
         matches = [r for r in self._providers if r.ref in services]
         return self._rank_matches(matches, source, origin, position, limit, details=services)
+
+    def loose_locations(
+        self, bases: set[str], cell_id: str, position: list[float], excluded: set[str],
+        ranks: dict[str, int], limit: int, *, trade_values: dict[str, int] | None = None,
+    ) -> list[dict]:
+        """Rank a few mapped supplies. In the current room defer to the live sample."""
+        source = parse_hex_id(cell_id)
+        if source not in self._cells or limit <= 0:
+            return []
+        matches = []
+        details = {}
+        for base in bases:
+            for r in self._loose.get(base, ()):
+                if r.cell == source or not r.pos or fmt_id(r.ref) in excluded:
+                    continue
+                owner = self.owner_match(fmt_id(r.ref), fmt_id(r.cell), ranks)
+                if owner is False:
+                    continue
+                if trade_values is not None and (
+                    owner is not True or r.kind != "MISC" or base not in trade_values
+                ):
+                    continue
+                matches.append(r)
+                details[r.ref] = {"mapped_supply": True}
+                if trade_values is not None:
+                    details[r.ref]["base_value"] = trade_values[base]
+        ranked = self._rank_matches(
+            matches, source, self._space(source), position, limit,
+            details=details, reachable_only=True,
+        )
+        return [row for row in ranked if row.get("estimated_walk", math.inf) <= 12 * _CELL_SIZE]
 
     def skill_book_locations(
         self, skills: set[str], cell_id: str, position: list[float],
@@ -1023,6 +1071,7 @@ def _index(
             books[fmt_id(ref)] = (base, skills.books[base])
         records.append(_Record(
             ref, cell, kind_name, name, placed.pos, link, approach, kind_name == "CONT" and ref in locks,
+            fmt_id(placed.base) if kind_name in ("ALCH", "MISC") and ref not in parents else None,
         ))
 
     for cell, info in cells.items():

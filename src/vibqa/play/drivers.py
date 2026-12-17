@@ -35,6 +35,12 @@ class DecisionRequest:
     repair_error: str | None = None
     cancel: Callable[[], bool] = field(default=lambda: False)
     screenshot: Path | None = None
+    deadline: float | None = None
+
+    def time_left(self, timeout_s: float) -> float:
+        if self.deadline is None:
+            return timeout_s
+        return max(0.0, min(timeout_s, self.deadline - time.monotonic()))
 
 
 @dataclass(slots=True)
@@ -162,6 +168,7 @@ class MockDriver:
                 turn=request.turn,
                 repair_error=request.repair_error,
                 cancel=request.cancel,
+                deadline=request.deadline,
             )
             d = self.inner.decide(stale)
             d.source = "model"
@@ -688,7 +695,7 @@ class ClaudeCliDriver:
                 errors="replace",
                 env=_child_env(),
                 cwd=str(self.workdir) if self.workdir else None,
-                timeout=self.timeout_s,
+                timeout=request.time_left(self.timeout_s),
             )
         except subprocess.TimeoutExpired:
             return Decision(

@@ -219,8 +219,8 @@ class ChatDriver:
                 data.extend(chunk)
             return bytes(data)
 
-    async def _request(self, body: bytes, headers: dict[str, str]) -> bytes:
-        return await asyncio.wait_for(self._fetch(body, headers), timeout=self.timeout_s)
+    async def _request(self, body: bytes, headers: dict[str, str], request: DecisionRequest) -> bytes:
+        return await asyncio.wait_for(self._fetch(body, headers), timeout=request.time_left(self.timeout_s))
 
     def decide(self, request: DecisionRequest) -> Decision:
         t0 = time.monotonic()
@@ -274,7 +274,7 @@ class ChatDriver:
         if len(body) > _MAX_REQUEST_BYTES:
             return failed("chat_transport_request_too_large")
         try:
-            raw = asyncio.run(self._request(body, headers))
+            raw = asyncio.run(self._request(body, headers, request))
         except (TimeoutError, httpx.TimeoutException):
             return failed("driver_timeout")
         except _ChatTransportError as exc:

@@ -120,6 +120,13 @@ def _replies(*actions: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"action": action, "why": "offline input"} for action in actions]
 
 
+def test_unlimited_title_gate_outlives_the_shim_frame_clock(fresh_launch):
+    sess = _session(fresh_launch, MockDriver("noop"), max_turns=None, wall_limit_s=None, max_active_ms=None)
+    settings = {key: value for _, key, value in sess._ini_overrides()}
+    assert settings["sHarnessLoadSave"] == ""
+    assert float(settings["fHarnessQuitAfter"]) > 2**63
+
+
 def test_new_game_launch_selects_title_and_confirmation_before_typing_name(fresh_launch) -> None:
     select = {"type": "menu_select", "option": 0}
     driver = MockDriver(

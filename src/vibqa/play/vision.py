@@ -80,6 +80,10 @@ def door_context(world: Any, history: list[str], ref: str, *, memory=None) -> di
     if not dest:
         return {"passage": "local gate"} if dest == "" else {}
     out = {"leads_to": world.place(dest) or dest}
+    if hasattr(world, "interior_link") and (link := world.interior_link(dest, ref)):
+        _, entry, landing = link
+        if abs(landing[2] - entry[2]) > skills.PICK_DIST:
+            out["floor_change_dz"] = round(landing[2] - entry[2])
     if hasattr(world, "area_kind") and (kind := world.area_kind(dest)):
         out["destination_area"] = kind
         if kind == "open world" and out["leads_to"] == dest:
@@ -140,6 +144,7 @@ def preview(session: Any, point: list[float]) -> dict[str, Any]:
     ]
     return {
         "path": [[round(v) for v in p] for p in sample],
+        "route_length": skills.route_length(origin, path, point),
         **({"possible_one_way_drops": drops} if descent else {}),
         **({"possible_detour": True} if detour else {}),
     }
@@ -347,8 +352,7 @@ def _rank_door_routes(session: Any, hits: list[dict[str, Any]]) -> None:
             continue
         path = skills._route(grid, start, point, [], off_factor=skills.OFF_GRID_LAND)
         if path or abs(start[2] - point[2]) <= skills.TRAVEL_Z_TOL:
-            legs = [start, *path, point]
-            hit["route_length"] = round(sum(math.dist(a, b) for a, b in zip(legs, legs[1:], strict=False)))
+            hit["route_length"] = skills.route_length(start, path, point)
     ranked = sorted((hits[i] for i in slots), key=lambda h: h.get("route_length", math.inf))
     for i, hit in zip(slots, ranked, strict=True):
         hits[i] = hit
@@ -358,7 +362,7 @@ def remote_item_matches(hits: list[dict]) -> bool:
     """Similar names beyond a door are weak evidence for an item expected here."""
     return bool(hits) and all(
         hit.get("static") and hit.get("type") in _GROUPS["item"]
-        and not hit.get("skill") and hit.get("getting_there")
+        and not hit.get("skill") and not hit.get("mapped_supply") and hit.get("getting_there")
         for hit in hits
     )
 
@@ -373,17 +377,27 @@ def schedule_hint(session: Any, query: str) -> dict | None:
         }
         recent = getattr(session, "saved_journal", None)
         pending = getattr(getattr(session, "quest_updates", None), "pending", None)
-        return session.world.schedule(
+        schedule = session.world.schedule(
             term[7:].strip(), session.cur.get("game_hour"), stages,
             recent.script_only if recent and not pending else frozenset(),
         )
+        memory = getattr(getattr(session, "progress", None), "curiosity", None)
+        if schedule and memory and (hours := memory.hours_about(schedule.get("name", ""))):
+            schedule = dict(
+                schedule, reported_hours=hours,
+                check="Compare the spoken hours with your clock. A routine may be private. "
+                      "If safe, use press wait_menu to try another time and check for a live sighting.",
+            )
+        return schedule
     return None
 
 
 def empty_survey_hint(query: str) -> str:
     term = query.strip().casefold().removeprefix("path to ").strip()
+    if term == "trade goods":
+        return "No matching faction goods in this search. Check trade for spares you already carry."
     if term in ("supplies healing", "supplies magicka", "supplies repair"):
-        return "No matching unchecked containers in the loaded sample. Check shops or a different area."
+        return "No matches in the loaded sample or nearby mapped loose items. Try another area."
     if term == "living" or term.startswith("living "):
         return (
             "No matching living actor in the current sample. This does not establish death. "
@@ -448,7 +462,7 @@ def access_warnings(session: Any, obs: dict) -> dict[str, str]:
     target = obs.get("target") or {}
     ref = P.fmt_id(P.parse_hex_id(target.get("ref")))
     kind = P.FORM_TYPES.get(target.get("form_type"))
-    if ref and kind in ("DOOR", "BOOK", "CONT"):
+    if ref and kind in P.ACCESS_WARNING_TYPES:
         if obs.get("crime_warning") is True:
             warned[ref] = kind
         elif obs.get("crime_warning") is False:
@@ -590,8 +604,48 @@ def _container_locks(session: Any, cell: str, pos) -> list[dict]:
     return sorted(hits, key=lambda h: (h.get("lockpicks_spent", 0), math.dist(pos[:3], h["pos"][:3])))
 
 
-def supply_leads(session: Any, kind: str) -> list[dict]:
-    """Report a few unchecked loaded containers. A possible roll never establishes actual stock."""
+def trade_goods(session: Any) -> list[dict]:
+    """Compare loose valuables against earned membership. Never grant pickup rights from the map."""
+    goods = getattr(session, "commerce", None)
+    ranks = (getattr(session, "saved_stats", None) or {}).get("faction_ranks")
+    world = getattr(session, "world", None)
+    if not goods or not ranks or not hasattr(world, "loose_locations"):
+        return []
+    obs = session.cur
+    cell = P.fmt_id(P.parse_hex_id(obs.get("cell_id")))
+    if not cell or not obs.get("pos"):
+        return []
+    # Keep low-value clutter out of an income search. Prices still require a live offer.
+    values = {
+        fid: info["base_value"] for fid, info in goods.items()
+        if info.get("type") == "MISC" and info.get("scripted") is False
+        and info.get("enchanted") is False and (info.get("base_value") or 0) >= 20
+    }
+    exclude = set(access_warnings(session, obs))
+    exclude.update(getattr(getattr(session, "progress", None), "tried_loose", ()))
+    live, loaded = [], set()
+    for obj in P.nearby_raw(obs):
+        ref, base = obj["ref"], obj["base"]
+        loaded.add(ref)
+        if (
+            obj["type"] == "MISC" and base in values and ref not in exclude
+            and world.owner_match(ref, cell, ranks) is True
+        ):
+            live.append(dict(ref=ref, type="MISC", name=goods[base]["name"], pos=obj["pos"],
+                             static=False, base_value=values[base]))
+    mapped = world.loose_locations(
+        set(values), cell, obs["pos"], exclude | loaded, ranks, _LIMIT, trade_values=values,
+    )
+    hits = live + [r for r in _mark_access(session, obs, mapped) if "prior_crime_warning" not in r]
+    hits.sort(key=lambda r: (r["static"], -r["base_value"]))
+    for hit in hits[:3]:
+        hit["mapped_owner"] = "saved faction rank matches"
+        hit["check"] = "Verify access and live permission before taking. Check the buyer's actual price."
+    return hits[:3]
+
+
+def supply_leads(session: Any, kind: str, *, mapped: bool = False) -> list[dict]:
+    """Prefer observed loose supplies over possible contents of unchecked containers."""
     index = getattr(session, "supply_lists", None)
     level = (getattr(session, "saved_stats", None) or {}).get("level")
     if not index or type(level) is not int:
@@ -605,28 +659,81 @@ def supply_leads(session: Any, kind: str) -> list[dict]:
     hits = []
     for obj in P.nearby_raw(obs):
         ref = obj["ref"]
-        if obj["type"] != "CONT" or ref in warned or (cell, ref) in opened:
+        form = obj["type"]
+        if ref in warned or form not in ("CONT", "ALCH", "MISC"):
             continue
-        if not (stock := index.query(obj["base"], level, kind)):
+        hit = dict(ref=ref, type=form, pos=obj["pos"], static=False)
+        if form == "CONT":
+            if (cell, ref) in opened or not (stock := index.query(obj["base"], level, kind)):
+                continue
+            hit.update(
+                name=session.name_of(ref, obj["base"]) or "Container",
+                possible_stock=[dict(name=r["name"], source=r["source"]) for r in stock["potential"][:2]],
+            )
+        elif name := index.loose(obj["base"], form, kind):
+            hit["name"] = name
+        else:
             continue
         owner = book_owner(session, obs, ref, cell)
         if owner == "no confirmed match":
             continue
-        hit = dict(
-            ref=ref, type="CONT", name=session.name_of(ref, obj["base"]) or "Container",
-            pos=obj["pos"], static=False,
-            possible_stock=[dict(name=r["name"], source=r["source"]) for r in stock["potential"][:2]],
-        )
         if owner:
             hit["mapped_owner"] = owner
         hits.append(hit)
     hits.sort(key=lambda h: (
-        not any(item["source"] == "fixed" for item in h["possible_stock"]),
+        "possible_stock" in h,
+        not any(item["source"] == "fixed" for item in h.get("possible_stock", ())),
         math.dist(obs["pos"][:3], h["pos"][:3]),
     ))
     if hits:
-        hits[0]["check"] = "Stock and access unverified. Rolls may yield nothing. Check live crime warning."
+        hits[0]["check"] = (
+            "Check live permission before taking. Container stock is unverified and rolls may yield nothing."
+        )
+    if mapped and len(hits) < 3 and hasattr(session.world, "loose_locations"):
+        excluded = {o["ref"] for o in P.nearby_raw(obs)} | set(warned)
+        excluded.update(getattr(getattr(session, "progress", None), "tried_loose", ()))
+        ranks = session.saved_stats.get("faction_ranks", {})
+        placements = session.world.loose_locations(
+            index.loose_bases(kind), cell, obs["pos"], excluded, ranks, _LIMIT,
+        )
+        for hit in _mark_access(session, obs, placements):
+            if "prior_crime_warning" in hit:
+                continue
+            hit["check"] = "Mapped only. Presence, route and permission unverified. Check live before taking."
+            hits.append(hit)
+            if len(hits) == 3:
+                break
     return hits[:3]
+
+
+def _floor_crossing(session, cell, goal):
+    """A nearby door may join floors that share a cell but no pathgrid edge."""
+    origin = session.cur["pos"]
+    if (
+        not hasattr(session.world, "interior_link")
+        or abs(goal[2] - origin[2]) <= skills.PICK_DIST + skills.EYE_HEIGHT
+    ):
+        return None
+    choices = []
+    for door in P.nearby_raw(session.cur):
+        if door["type"] != "DOOR":
+            continue
+        link = session.world.interior_link(cell, door["ref"])
+        if not link:
+            continue
+        name, start, end = link
+        remaining = math.dist(end[:2], goal[:2])
+        if (
+            abs(start[2] - origin[2]) > skills.TRAVEL_Z_TOL
+            or abs(end[2] - goal[2]) > skills.PICK_DIST
+            or remaining > 3 * skills.PICK_DIST
+        ):
+            continue
+        choices.append((math.dist(start[:2], origin[:2]) + remaining, {
+            "ref": door["ref"], "name": name, "landing_dz": round(end[2] - origin[2]),
+            "remaining_xy": round(remaining),
+        }))
+    return min(choices, key=lambda option: option[0])[1] if choices else None
 
 
 def survey(session: Any, query: str) -> list[dict[str, Any]]:
@@ -655,8 +762,10 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         "weapon merchant", "clothing merchant", "book merchant", "general merchant",
     )
     service = term[:-1] if term.endswith("s") and term[:-1] in services else term
-    if not living and term in ("supplies healing", "supplies magicka", "supplies repair"):
-        hits = supply_leads(session, term.split()[1])
+    if not living and term == "trade goods":
+        hits = trade_goods(session)
+    elif not living and term in ("supplies healing", "supplies magicka", "supplies repair"):
+        hits = supply_leads(session, term.split()[1], mapped=True)
     elif not living and term in ("lock", "locks", "locked container", "locked containers"):
         hits = _container_locks(session, cell, pos)
     elif not living and (match := re.fullmatch(r"skill books?(?: (.+))?", term)):
@@ -810,6 +919,11 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
                     row["path"] = "Door approach within reach. Check the target."
                 else:
                     row.update(preview(session, point[:3]))
+            if (
+                i == 0 and not hit["static"]
+                and "route_length" not in row and (crossing := _floor_crossing(session, cell, point))
+            ):
+                row["possible_crossing"] = crossing
             row["leg_dist"] = round(math.dist(pos[:2], point[:2]))
             row["leg_bearing"] = round(P.bearing_deg(pos, P.yaw_deg_of(obs) or 0, point))
         results.append(row)
@@ -882,6 +996,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "healing_seen",
                 "possible_spells",
                 "possible_stock",
+                "base_value",
                 "check",
                 "skill",
                 "region",
@@ -909,12 +1024,16 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "path",
                 "possible_one_way_drops",
                 "possible_detour",
+                "possible_crossing",
+                "floor_change_dz",
             )
             if k in hit
         }
         if hit.get("ref") and not hit["static"]:
             row["ref"] = hit["ref"]
-        if (hit.get("possible_services") or hit.get("skill")) and hit.get("cell_name"):
+        if hit.get("cell_name") and (
+            hit.get("possible_services") or hit.get("skill") or hit.get("mapped_supply")
+        ):
             row["cell_name"] = hit["cell_name"]
         if hit["static"] and _is_bed(hit):
             row.pop("path", None)

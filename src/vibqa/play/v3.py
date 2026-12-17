@@ -52,6 +52,7 @@ ACTION_TYPES_CLEAN = (
     "listen",
     "heal",
     "protect",
+    "charm",
     "recover_magicka",
     "wait_hour",
     "plan",
@@ -77,6 +78,7 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "listen": {"type": True},
     "heal": {"type": True},
     "protect": {"type": True},
+    "charm": {"type": True, "ref": True},
     "recover_magicka": {"type": True},
     "wait_hour": {"type": True},
     "plan": {"type": True, "goals": True},
@@ -241,7 +243,7 @@ def validate_reply_v3(
             out["ref"] = _ref(action["ref"], nearby_refs)
         else:
             out["marker"] = _index(action["marker"], n_markers, "marker", "compass")
-    elif typ in ("attack", "retreat", "follow"):
+    elif typ in ("attack", "retreat", "follow", "charm"):
         out["ref"] = _ref(action["ref"], nearby_refs)
         if "heal" in action:
             if type(action["heal"]) is not bool:
@@ -582,6 +584,19 @@ def _inventory_scroll(track, marker, tiles, by_i, scale, gear):
                 opt["detail"] = ("More below · " + ", ".join(names[:5]))[:DETAIL_MAX]
         options.append(opt)
     return options, geometry
+
+
+def annotate_click(last: dict, menu: dict) -> None:
+    """Option indices are local to a menu. Preserve the displayed choice in recent turns."""
+    index = last.get("option")
+    if (
+        last.get("action") != "menu_select" or type(index) is not int
+        or (last.get("result") or {}).get("outcome") != "clicked"
+    ):
+        return
+    labels = [row.get("label") for row in menu.get("options", []) if row.get("i") == index]
+    if len(labels) == 1 and isinstance(labels[0], str) and labels[0].strip():
+        last["clicked_label"] = labels[0].strip()[:80]
 
 
 def persuasion_result(before: dict, option: int, after: dict, obs: dict) -> dict:
@@ -981,6 +996,10 @@ def menu_of(
             bar = bars.get("dialog_scroll_bar")
         if gear and pane_name == "cont_list_contents" and "barter" in out and int(t.get("li", -1)) >= 0:
             bar = visible.get("cont_scroll_bar")
+        if gear == "magic" and pane_name == "magic_list_contents" and int(t.get("li", -1)) >= 0:
+            # A spell can overlap the screen while entirely outside the spell list.
+            # Its track and thumb are separate tiles. Only the thumb is draggable.
+            bar = visible.get("magic_scroll_bar")
         if spell_offer:
             bar = bars.get("spell_buy_list_scroll_bar")
             if not bar:

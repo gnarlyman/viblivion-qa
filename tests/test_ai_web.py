@@ -87,6 +87,19 @@ def test_active_lost_and_finished(tmp_path: Path) -> None:
     assert next(c for c in body["recent"] if c["session_id"] == "done")["verdict"] == "passed"
 
 
+def test_run_limits_do_not_label_legacy_sessions_unlimited(tmp_path):
+    _session(tmp_path, "legacy")
+    for sid, wall in (("open", None), ("timed", 1800)):
+        d = _session(tmp_path, sid)
+        opts = dict(max_turns=None, max_active_ms=None, wall_limit_s=wall)
+        (d / "manifest.json").write_text(json.dumps({"options": opts}))
+    body = _client(tmp_path).get("/api/ai/sessions").json()
+    cards = {row["session_id"]: row for row in body["active"]}
+    assert cards["open"]["unlimited"]
+    assert not cards["legacy"]["unlimited"] and not cards["timed"]["unlimited"]
+    assert cards["timed"]["wall_limit_s"] == 1800
+
+
 def _checkpoint(d, turn, level):
     import hashlib
 
@@ -149,18 +162,20 @@ def test_location_prefers_latest_live_status_then_visible_place_then_checkpoint(
 
 
 def test_only_verified_parent_can_supply_a_resumed_character(tmp_path, monkeypatch):
-    d = _session(tmp_path, "child")
     receipt = _checkpoint(_session(tmp_path, "parent"), 3, 2)
     monkeypatch.setattr(ai_web, "_read_character", lambda *_: {"level": 2})
     client = _client(tmp_path)
-    for node, sha, expected in [
-        ("../parent_t00003", receipt["save_sha256"], None),
-        ("parent_t00003", "0" * 64, None),
-        ("parent_t00003", receipt["save_sha256"], 2),
+    # Real manifests are write-once. Distinct children avoid same-size rewrites
+    # within one filesystem timestamp tick hitting the previous cached manifest.
+    for child, node, sha, expected in [
+        ("escape", "../parent_t00003", receipt["save_sha256"], None),
+        ("mismatch", "parent_t00003", "0" * 64, None),
+        ("verified", "parent_t00003", receipt["save_sha256"], 2),
     ]:
+        d = _session(tmp_path, child)
         manifest = {"from_node": node, "seed_save_sha256": sha}
         (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        data = client.get("/api/ai/sessions/child").json()
+        data = client.get(f"/api/ai/sessions/{child}").json()
         assert (data["character"] or {}).get("level") == expected
         assert data["session"]["level"] == expected
 

@@ -29,6 +29,64 @@ def annotate(menu: dict[str, Any] | None, catalog: Any) -> None:
                 row["effects"] = effects
 
 
+def annotate_charm(view: dict, book: dict, catalog: Any, saved: dict | None = None) -> None:
+    """Surface one known temporary alternative when a social exchange has stalled."""
+    menu = view.get("menu") or {}
+    offer = menu.get("persuasion") or {}
+    target = view.get("target") or {}
+    repeat = (
+        view.get("mode") == "game" and target.get("type") == "NPC_"
+        and target.get("dead") is False and target.get("hostile") is False
+        and target.get("repeated_topic")
+    )
+    if not (
+        menu.get("persuasion_option") or offer.get("same_reply_after_gain")
+        or offer.get("free_round") is False or repeat
+    ):
+        return
+    if option := _known_charm(book, catalog, saved):
+        view["known_charm"] = option
+        if option.get("recharging_at_last_save"):
+            option["check"] = "Daily power spent at last save. Try another approach or return later."
+            return
+        option["check"] = "Temporary disposition boost. Availability unknown. Speak promptly if used."
+        if repeat and target.get("ref"):
+            option["action"] = {"type": "charm", "ref": target["ref"]}
+
+
+def _known_charm(book: dict, catalog: Any, saved: dict | None = None) -> dict | None:
+    if not catalog or book.get("spells_complete") is not True:
+        return None
+    spent = None
+    for row in book.get("spells") or ():
+        fid = P.fmt_id(P.parse_hex_id(row.get("id")))
+        spell = catalog.describe(fid) if fid else {}
+        effects = spell.get("effects") or []
+        if (
+            spell.get("kind") not in {"spell", "power", "lesser_power"}
+            or not spell.get("name") or len(effects) != 1
+        ):
+            continue
+        effect = effects[0]
+        if (
+            effect.get("code") == "CHRM" and effect.get("range") in ("target", "touch")
+            and effect.get("area") == 0 and effect.get("hostile") is False
+            and effect.get("detrimental") is False
+            and all(_number(effect.get(key)) and effect[key] > 0 for key in ("duration", "magnitude"))
+        ):
+            option = {
+                "id": fid, "name": spell["name"], "kind": spell["kind"], "range": effect["range"],
+                "magnitude": effect["magnitude"], "seconds": effect["duration"],
+            }
+            if type(row.get("selected")) is bool and row["selected"] == (book.get("selected_spell") == fid):
+                option["selected"] = row["selected"]
+            if spell["kind"] == "power" and fid in (saved or {}).get("recharging_powers", ()):
+                spent = dict(option, recharging_at_last_save=True)
+                continue
+            return option
+    return spent
+
+
 def _remedy(row: dict[str, Any], potion: bool) -> bool:
     if row.get("category") != ("Potions" if potion else "Spells"):
         return False
@@ -520,6 +578,94 @@ def recover_magicka(session: Any) -> dict[str, Any]:
 def wait_hour(session: Any) -> dict[str, Any]:
     """Use the game's Wait menu to recover magicka. Never activate a bed or retry a refusal."""
     return _refill(session, advance_hour=True)
+
+
+def charm(session: Any, ref: str) -> dict:
+    """Attempt one temporary Charm. Never talk or assume that the effect landed."""
+    start = session.cur
+    saved = getattr(session, "saved_stats", None)
+    offer = _known_charm(start.get("possessions") or {}, session.magic, saved)
+
+    def aligned(obs):
+        npc = skills._find(obs, ref)
+        return (
+            obs.get("nearby_ok") and npc and npc["type"] == "NPC_"
+            and npc["dead"] == 0 and npc["hostile"] == 0
+            and skills._target_ref(obs) == ref and obs["target"].get("form_type") == 35
+            and all((obs.get("valid") or {}).get(k) is True for k in ("player", "cell", "target", "im"))
+            and not risk(obs) and obs.get("cell_id") and obs["cell_id"] == start.get("cell_id")
+            and obs["hp"] >= start["hp"] and _number(obs.get("mp"))
+        )
+
+    if not offer or not aligned(start):
+        return dict(outcome="unavailable", steps=0, frames=0)
+    worker = _Recovery(session, "charm")
+
+    def finish(outcome):
+        return dict(spell=offer["name"], outcome=outcome, steps=worker.steps, frames=worker.frames)
+
+    worker.step("magic")
+    options = worker.options("magic")
+    if not options:
+        return finish("interrupted")
+    matches = [r for r in options if r["label"] == offer["name"]]
+    row = matches[0] if len(matches) == 1 else {}
+    cost = (row.get("stats") or {}).get("magicka_cost")
+    if not _number(cost) or cost < 0 or cost > start["mp"]:
+        worker.step("tab")
+        return finish("low_magicka" if _number(cost) and cost > start["mp"] else "unconfirmed_spell")
+    if not row.get("equipped"):
+        worker.click(row)
+    if not worker.options("magic"):
+        return finish("interrupted")
+    worker.step("tab")
+    for _ in range(10):
+        now = session.cur
+        if now.get("mode") != 1 or now.get("cell_id") != start["cell_id"] or risk(now):
+            return finish("interrupted")
+        if not now.get("fade_lock"):
+            break
+        worker.step("menu_fade", P.SHIM_FPS // 10)
+    else:
+        return finish("interrupted")
+    if not aligned(now):
+        return finish("target_changed")
+    # A close speaker can still be the activation pick while off to one side.
+    # Center the view and get a second position sample before spending the power.
+    npc = skills._find(now, ref)
+    yaw = P.yaw_deg_of(now)
+    if yaw is None or P.pitch_deg_of(now) is None:
+        return finish("unconfirmed_aim")
+    turn = P.compile_action({
+        "type": "look", "yaw_deg": P.bearing_deg(now["pos"], yaw, npc["pos"]),
+        "pitch_deg": skills.aim_pitch_deg(now, npc, npc["dist"]), "stop_on_target": False,
+    }, session.seq)
+    now = session.step(turn, "charm_aim")
+    worker.steps += 1
+    worker.frames += int(now.get("frames_run", 0))
+    if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
+        return finish("target_changed")
+    # Schedules resume after the menu closes. A moving speaker can cross
+    # the reticle during the cast animation even after a correct initial turn.
+    worker.step("speaker_check", P.SHIM_FPS)
+    now = session.cur
+    if not aligned(now) or now.get("fade_lock") or not now.get("frames_run"):
+        return finish("target_changed")
+    updated = skills._find(now, ref)
+    yaw = P.yaw_deg_of(now)
+    if (
+        yaw is None or P.pitch_deg_of(now) is None or math.dist(npc["pos"], updated["pos"]) > 12
+        or abs(P.bearing_deg(now["pos"], yaw, updated["pos"])) > 10
+        or abs(skills.aim_pitch_deg(now, updated, updated["dist"])) > 12
+    ):
+        return finish("unconfirmed_aim")
+    current = _known_charm(now.get("possessions") or {}, session.magic, saved)
+    if not current or current["id"] != offer["id"] or not current.get("selected") or now["mp"] < cost:
+        return finish("selection_changed")
+    worker.step("cast")
+    if not risk(session.cur) and session.cur.get("cell_id") == start["cell_id"]:
+        worker.step("settle", P.SHIM_FPS)
+    return finish("cast_unconfirmed")
 
 
 def protect(session: Any) -> dict:

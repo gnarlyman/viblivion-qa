@@ -17,6 +17,7 @@ from vibqa.compare.ess_diff import (
     ChangeRecord,
     EssSaveData,
     _attribute_bonus_mult,
+    _parse_actor_tail_fields,
     _parse_npc_change_record,
     _parse_player_achr_tail,
     parse_ess,
@@ -278,6 +279,43 @@ def _record(save: EssSaveData, form_id: int, form_type: int) -> ChangeRecord | N
     return record if record.form_type == form_type and len(record.data) == record.data_size else None
 
 
+def _recharging_powers(player: ChangeRecord, save: EssSaveData) -> list[str]:
+    """Positive evidence only. A missing or expired timer cannot establish readiness."""
+    if player.version != 125 or player.flags & (0x8000 | 0x00200000):
+        return []  # Unknown version or variable disposition/modifier lists.
+    # The player appends its own fields after Actor::SaveGame. Locate a unique
+    # actor block with a nonempty cast list and verify both sides of that list.
+    data = player.data
+    header = 7 + int(bool(player.flags & 0x40)) + 4 * int(bool(player.flags & 0x20000000))
+    found = []
+    for pos in range(header, len(data) - 46):
+        count = data[pos]
+        if not 1 <= count <= 64 or data[pos + 1]:
+            continue
+        end = pos + 2 + 8 * count + 37  # Fixed actor suffix in save version 125.
+        if end > len(data):
+            continue
+        timers = (struct.unpack_from("<f", data, pos + 6 + i * 8)[0] for i in range(count))
+        if not all(0.0001 < t <= 2880 for t in timers):
+            continue
+        tail = _parse_actor_tail_fields(
+            data[:end], pos - header, player.flags, save.form_ids, player.version, is_acre=False
+        )
+        if (
+            not tail or any(b not in (0, 1) for b in tail["flags_bytes"])
+            or tail["dead_flag"] or tail["set_on_death"] or tail["life_state"] not in (None, 0)
+            or tail["in_water"] not in (0, 1) or tail["quest_targ"] not in (0, 1)
+        ):
+            continue
+        ids = tail["cast_powers"]
+        if not all(ids) or len(set(ids)) != count:
+            continue
+        if found:
+            return []
+        found = [f"{fid:08X}" for fid in ids]
+    return found
+
+
 def snapshot(path: Path) -> dict[str, Any]:
     """Return available saved progression fields, or an empty mapping for an unreadable save.
 
@@ -311,6 +349,8 @@ def snapshot(path: Path) -> dict[str, Any]:
         except (ValueError, IndexError, StructError):
             progress = None
         if progress is not None:
+            if powers := _recharging_powers(player, save):
+                evidence["recharging_powers"] = powers
             if ref := _class_id(player.data, save):
                 evidence["class_id"] = ref
             evidence["ready_to_level_up"] = bool(progress["ready_to_level_up"])

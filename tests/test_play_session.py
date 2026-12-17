@@ -301,6 +301,35 @@ def test_no_activate_control_fails_at_max_turns(env: dict[str, Any]) -> None:
     assert res["judge_checks"]["exit_turn"] is None
 
 
+def test_unlimited_still_completes_and_preserves_null_limits(env):
+    sess = _session(env, MockDriver("scan_then_activate"), max_turns=None,
+                    max_active_ms=None, wall_limit_s=None)
+    res = sess.run()
+    assert res["stop_reason"] == "exited" and res["verdict"] == "passed"
+    opts = json.loads((sess.dir / "manifest.json").read_bytes())["options"]
+    assert all(opts[key] is None for key in ("max_turns", "max_active_ms", "wall_limit_s"))
+
+
+def test_active_time_only_stops_at_exact_boundary(env):
+    sess = _session(env, MockDriver("noop"), max_turns=None, max_active_ms=500, wall_limit_s=None)
+    res = sess.run()
+    assert res["stop_reason"] == "max_active_ms"
+    assert res["model_turns"] == 1 and res["virtual_ms"] == 500
+
+
+def test_wall_limit_expiring_during_model_call_discards_reply(env):
+    class Late(MockDriver):
+        def decide(self, request):
+            reply = super().decide(request)
+            sess.t_start -= 61
+            return reply
+
+    sess = _session(env, Late("noop"), max_turns=None, max_active_ms=None, wall_limit_s=60)
+    res = sess.run()
+    assert res["stop_reason"] == "wall_limit"
+    assert res["model_turns"] == 0 and res["sandbox_removed"] and not env["games"][0].acts
+
+
 def test_bad_replies_end_with_driver_invalid(env: dict[str, Any]) -> None:
     sess = _session(env, MockDriver("bad_replies"))
     res = sess.run()
@@ -311,8 +340,9 @@ def test_bad_replies_end_with_driver_invalid(env: dict[str, Any]) -> None:
     assert io[1]["call"] == 1
 
 
-def test_stop_control_ends_forced(env: dict[str, Any]) -> None:
-    sess = _session(env, MockDriver("noop"), max_turns=500)
+@pytest.mark.parametrize("turns", [500, None])
+def test_stop_control_ends_forced(env: dict[str, Any], turns) -> None:
+    sess = _session(env, MockDriver("noop"), max_turns=turns, max_active_ms=None, wall_limit_s=None)
 
     def stopper() -> None:
         for _ in range(1000):

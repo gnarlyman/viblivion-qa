@@ -75,6 +75,12 @@ def _route(
         return grid.route(start, goal, avoid=avoid)[:-1]
 
 
+def route_length(start, waypoints, goal) -> int:
+    """Estimate this leg along all waypoints, including the final approach."""
+    points = [start, *waypoints, goal]
+    return round(sum(math.dist(a[:3], b[:3]) for a, b in zip(points, points[1:], strict=False)))
+
+
 def _descent(
     session: Any, grid: Any, start: list[float], goal: list[float], avoid: list[list[float]]
 ) -> list[list[float]]:
@@ -269,6 +275,17 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
         else:
             oy, op = AIM_OFFSETS[i]
             dpitch = aim_pitch_deg(obs, ent, ent["dist"]) + op
+            if (
+                abs(oy) == 20 and getattr(session, "new_game", False)
+                and ent["type"] == "DOOR" and ent["dist"] <= ARRIVE_DIST
+                and (obs.get("target") or {}).get("form_type") == 28
+            ):
+                # A door pivot can lie on a static center post. Use the two
+                # outer looks to check either side at eye level. A fixed angle
+                # spans less and less of the door as the player gets closer.
+                side = math.degrees(math.atan2(64.0, ent["dist"]))
+                oy = math.copysign(min(65.0, side), oy)
+                dpitch = -(P.pitch_deg_of(obs) or 0.0)
         dyaw = P.wrap180(b + oy)
         dpitch = max(-60.0, min(60.0, dpitch))
         if abs(dyaw) < 0.3 and abs(dpitch) < 0.3:
@@ -614,8 +631,10 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
             gates.realign = paused.get("realign") or []
             gates.align_until = paused.get("align_steps", 0)
 
+    initial_length = None
+
     def plan(o: dict[str, Any], goal: list[float]) -> None:
-        nonlocal wps, planned_for, seg_from, replans
+        nonlocal wps, planned_for, seg_from, replans, initial_length
         planned_for = list(goal)
         seg_from = list(o["pos"])
         replans += 1
@@ -635,6 +654,8 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
                 _dist_xy(w, goal) > distance + 2 * PICK_DIST for w in wps
             ):
                 wps = []
+        if wps and replans == 1 and steps == 0 and initial.get("type") not in ("NPC_", "CREA"):
+            initial_length = route_length(o["pos"], wps, planned_for)
 
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
         ent = _find(extra.pop("_obs", None) or obs, ref)
@@ -652,6 +673,13 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
             out["replans"] = replans
         if ent is not None:
             out["dist"] = round(ent["dist"])
+            if (
+                outcome == "timeout" and initial_length and replans == 1 and wps
+                and planned_for and not offset_path and ent["pos"] == initial["pos"]
+            ):
+                out["route_progress"] = dict(
+                    start=initial_length, remaining=route_length(obs["pos"], wps, planned_for),
+                )
             if following and initial.get("pos"):
                 out["leader_moved"] = round(_dist_xy(initial["pos"], ent["pos"]))
         out.update(extra)
@@ -1411,6 +1439,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
     wps: list[list[float]] = []
     seg_from: list[float] | None = None
     need_plan = True
+    initial_length = None
     rejoined = False
     history: list[list[float]] = []
     previous = obs
@@ -1423,6 +1452,8 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             and all(isinstance(v, (int, float)) and math.isfinite(v) for v in p[:3])
         )
         d = round(_dist_xy(p, goal)) if valid else None
+        if outcome == "timeout" and valid and initial_length and replans == 1 and wps:
+            extra["route_progress"] = dict(start=initial_length, remaining=route_length(p, wps, goal))
         return {
             "outcome": outcome,
             "steps": steps,
@@ -1481,6 +1512,8 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
                     or _route(grid, list(p), goal, avoid, **({"off_factor": OFF_GRID_LAND} if land else {}))
                 )
                 replans += 1
+                if wps and replans == 1:
+                    initial_length = route_length(p, wps, goal)
             else:
                 wps = []
             need_plan = False

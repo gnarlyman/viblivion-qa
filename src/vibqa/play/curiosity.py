@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter, OrderedDict, defaultdict
 from dataclasses import dataclass
 from typing import Any
@@ -12,6 +13,11 @@ from vibqa.play import town_exploration, vision, world, world_map
 from vibqa.play.judge import _physical_activate, _sample_valid
 from vibqa.play.v3 import quest_notice
 
+_HOUR = re.compile(
+    r"\b(?:\d{1,2}(?::\d\d)?\s*(?:[ap]m|in the (?:morning|afternoon|evening)|at night)"
+    r"|midnight|noon|dawn|dusk)\b", re.I,
+)
+
 
 @dataclass
 class _Answer:
@@ -19,6 +25,7 @@ class _Answer:
     closed: bool
     count: int
     improved: tuple[int, int] | None = None
+    repeated_after_gain: tuple[int, int] | None = None
 
 
 def _disposition(rec: dict, name: str, menu: dict, following: dict) -> tuple[int, int] | None:
@@ -50,6 +57,26 @@ def _disposition(rec: dict, name: str, menu: dict, following: dict) -> tuple[int
     return None
 
 
+def _persuasion_offer(obs: dict, menu: dict, name: str) -> dict | None:
+    """Remember the last displayed terms, without the old purse or an inferred result."""
+    if (
+        obs.get("mode") != 2 or obs.get("top_menu") != 1034 or not _sample_valid(obs)
+        or menu.get("kind") != "persuasion" or (menu.get("text") or [None])[0] != name
+        or "wheel" in menu or not any(o.get("label") == "Bribe" for o in menu.get("options", []))
+    ):
+        return None
+    offer = menu.get("persuasion") or {}
+    bribe = offer.get("bribe") or {}
+    price, bonus = bribe.get("gold"), bribe.get("disposition_bonus")
+    score, free = offer.get("disposition"), offer.get("free_round")
+    if (
+        type(score) is int and 0 <= score <= 100 and type(free) is bool
+        and type(price) is int and price > 0 and type(bonus) is int and 0 < bonus <= 100
+    ):
+        return dict(disposition=score, free_round=free, bribe_gold=price, offered_bonus=bonus)
+    return None
+
+
 class Memory:
     """One record per person and interior on this save's ancestry, reconstructed from play turns."""
 
@@ -59,12 +86,45 @@ class Memory:
         self._speaker: str | None = None
         self._continuing = False
         self._answers: OrderedDict[tuple[str, str], _Answer] = OrderedDict()
+        self._hours: OrderedDict[tuple[str, str], dict[str, str]] = OrderedDict()
+
+    def repeated_topic(self, target: dict) -> dict | None:
+        """Recall at most one exchange with this exact speaker while outside dialogue."""
+        ref = target.get("ref")
+        if (
+            target.get("type") != "NPC_" or target.get("dead") is not False
+            or target.get("hostile") is not False or ref not in self.contacts
+            or self.contacts[ref]["person"] != target.get("name")
+        ):
+            return None
+        for (who, topic), answer in reversed(self._answers.items()):
+            if who != ref or (who, topic) in self._hours:
+                continue
+            if answer.repeated_after_gain or answer.count >= 2:
+                row = {"topic": topic, "reply": answer.text[:150], "count": answer.count}
+                if answer.repeated_after_gain:
+                    row["same_reply_after_gain"] = list(answer.repeated_after_gain)
+                if prior := self.contacts[ref].get("previous_persuasion"):
+                    row["previous_persuasion"] = prior
+                return row
+        return None
 
     def annotate(self, menu: dict) -> None:
         """Reopening dialogue can hide repeated refusals. Never remove an option."""
         if not self._speaker or (menu.get("text") or [None])[0] != self.contacts[self._speaker]["person"]:
             return
+        if menu.get("kind") == "persuasion":
+            offer = menu.get("persuasion") or {}
+            for (who, topic), prior in reversed(self._answers.items()):
+                pair = prior.repeated_after_gain
+                if who == self._speaker and pair and pair[1] == offer.get("disposition"):
+                    offer["same_reply_after_gain"] = {
+                        "topic": topic, "from": pair[0], "to": pair[1], "reply": prior.text[:150],
+                    }
+                    break
+            return
         labels = Counter(o.get("label") for o in menu.get("options", []))
+        revisit = False
         for row in menu.get("options", []):
             label = row.get("label")
             prior = self._answers.get((self._speaker, label))
@@ -72,9 +132,21 @@ class Memory:
                 continue
             if prior.improved:
                 row["disposition_since_reply"] = list(prior.improved)
-            elif prior.count >= 2:
-                row["same_reply_then_closed" if prior.closed else "same_reply_count"] = prior.count
                 row["last_reply"] = prior.text[:150]
+            elif prior.repeated_after_gain or prior.count >= 2 or (prior.closed and prior.count):
+                if prior.repeated_after_gain:
+                    row["same_reply_after_gain"] = list(prior.repeated_after_gain)
+                if prior.count >= 2:
+                    row["same_reply_then_closed" if prior.closed else "same_reply_count"] = prior.count
+                row["last_reply"] = prior.text[:150]
+                if label != "Persuasion" and (self._speaker, label) not in self._hours:
+                    revisit = True
+        if revisit and labels["Persuasion"] == 1:
+            menu["persuasion_option"] = {
+                "option": next(o["i"] for o in menu["options"] if o.get("label") == "Persuasion"),
+                "check": "If refused, inspect disposition with Persuasion. Start offers a free round "
+                         "when available. Disposition can fall. Bribe spends gold. Verify the next reply.",
+            }
 
     def observe(self, rec: dict) -> str | None:
         """Return the verified topic if a long reply continued during this decision."""
@@ -135,6 +207,8 @@ class Memory:
                 contact["game_clock"] = view["game_clock"]
             if old.get("quest_notice"):
                 contact["quest_notice"] = old["quest_notice"]
+            if old.get("person") == name and old.get("previous_persuasion"):
+                contact["previous_persuasion"] = old["previous_persuasion"]
             if topics:
                 self._speaker = ref
         elif self._speaker:
@@ -144,17 +218,21 @@ class Memory:
             if following.get("kind") == "dialogue" and (following.get("text") or [None])[0] != name:
                 self._speaker = None
                 return
+            if offer := _persuasion_offer(before, menu, name):
+                contact["previous_persuasion"] = offer
             if end.get("mode") == "game":
                 self._speaker = None
             clicked = action.get("type") == "menu_select" and result.get("stop_reason") == "clicked"
             if clicked and (change := _disposition(rec, name, menu, following)):
-                # Keep the last topic available across a checkpoint or a reopened conversation.
+                # Asking about something else need not resolve a topic that ended the conversation.
                 answers = [a for (who, _), a in self._answers.items() if who == ref]
+                closed = next((a for a in reversed(answers) if a.closed and (a.count or a.improved)), None)
                 for answer in answers:
                     answer.count = 0
                     answer.improved = None
+                    answer.repeated_after_gain = None
                 if answers and change[1] > change[0]:
-                    answers[-1].improved = change
+                    (closed or answers[-1]).improved = change
             if not (
                 menu.get("kind") == "dialogue" and (menu.get("text") or [None])[0] == name
                 and (continued or clicked)
@@ -174,12 +252,22 @@ class Memory:
                     return
                 topic = topics[0]
             contact.update(outcome="heard reply", topic=topic, reply=text[-250:])
+            # Topic replies can give visiting hours without starting or updating a quest.
+            if not continued:
+                self._hours.pop((ref, topic), None)
+            timed = [line for line in replies if _HOUR.search(line)]
+            if timed:
+                self._hours[ref, topic] = dict(speaker=name, topic=topic, reply=" ".join(timed)[:320])
+                if len(self._hours) > 64:
+                    self._hours.popitem(last=False)
             self._continuing = bool(self._speaker and dialogue.get("outcome") == "max_lines")
             old = self._answers.pop((ref, topic), None)
             if not notices and not self._continuing and not continued and len(text) <= 500:
                 closed = dialogue.get("outcome") == "closed" and end.get("mode") == "game"
-                count = 1 + (old.count if old and (old.text, old.closed) == (text, closed) else 0)
-                self._answers[ref, topic] = _Answer(text, closed, count)
+                same = old and (old.text, old.closed) == (text, closed)
+                count = 1 + (old.count if same else 0)
+                pair = (old.improved or old.repeated_after_gain) if same else None
+                self._answers[ref, topic] = _Answer(text, closed, count, repeated_after_gain=pair)
                 if len(self._answers) > 64:
                     self._answers.popitem(last=False)
         else:
@@ -187,6 +275,22 @@ class Memory:
         if len(notices) == 1:
             contact["quest_notice"] = notices.pop()
         return contact.get("topic") if continued else None
+
+    def hours(self, query: str) -> list[dict]:
+        terms = query.casefold().split()
+        return [
+            row for row in reversed(self._hours.values())
+            if terms and all(word in " ".join(row.values()).casefold() for word in terms)
+        ]
+
+    def hours_about(self, name: str) -> dict | None:
+        """Only match a named topic. Never infer a subject from the speaker alone."""
+        words = set(name.casefold().split())
+        for row in reversed(self._hours.values()):
+            subject = set(row["topic"].casefold().split())
+            if subject and (subject == words or len(subject) >= 2 and subject <= words):
+                return row
+        return None
 
     def meeting(self, query: str) -> dict:
         """A prior meeting can fill a schedule gap. Never make it a live sighting."""
@@ -197,7 +301,8 @@ class Memory:
         hits = [row for row in self.contacts.values() if row["person"].casefold() == name]
         if len(hits) != 1 or not hits[0].get("place"):
             return {}
-        return {k: hits[0][k] for k in ("person", "place", "game_clock") if k in hits[0]}
+        keys = ("person", "place", "game_clock", "previous_persuasion")
+        return {k: hits[0][k] for k in keys if k in hits[0]}
 
     def recall(self, term: str, page: int) -> dict:
         rows = [*reversed(self.contacts.values()), *({"entered": n} for n in reversed(self.visited.values()))]

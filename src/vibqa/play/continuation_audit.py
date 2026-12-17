@@ -195,6 +195,10 @@ def _recovery_edge(current: dict, prior: dict, result: dict, retried: set[str]) 
     } or new.get("skip_idle_check") is not False:
         raise ValueError("recovery changed run options")
     for budget, used in (("max_turns", "model_turns"), ("max_active_ms", "virtual_ms")):
+        if old[budget] is None and new[budget] is None:
+            if type(result[used]) is not int or result[used] < 0:
+                raise ValueError("recovery has invalid usage")
+            continue
         if (
             any(type(v) is not int or v < 0 for v in (old[budget], new[budget], result[used]))
             or new[budget] <= 0 or new[budget] != old[budget] - result[used]
@@ -203,14 +207,18 @@ def _recovery_edge(current: dict, prior: dict, result: dict, retried: set[str]) 
     created, finished, next_created = (
         datetime.fromisoformat(s) for s in (prior["created_at"], result["finished_at"], current["created_at"])
     )
-    walls = (old["wall_limit_s"], new["wall_limit_s"], result["wall_s"])
+    before, after, elapsed = old["wall_limit_s"], new["wall_limit_s"], result["wall_s"]
     if (
-        any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in walls)
+        type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed <= 0
         or any(t.tzinfo is None for t in (created, finished, next_created))
         or not created <= finished <= next_created
-        or not old["wall_limit_s"] - (next_created - created).total_seconds() - 2 <= new["wall_limit_s"]
-        or new["wall_limit_s"] > old["wall_limit_s"] - result["wall_s"] + 0.1
-        or new["wall_limit_s"] >= old["wall_limit_s"]
+        or (before is None) != (after is None)
+        or (before is not None and (
+            any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in (before, after))
+            or not before - (next_created - created).total_seconds() - 2 <= after
+            or after > before - elapsed + 0.1
+            or after >= before
+        ))
     ):
         raise ValueError("recovery timestamps or wall budget disagree")
     expected = recovery_node(result, prior["from_node"], retried)

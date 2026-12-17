@@ -337,8 +337,8 @@ def route_check(session: Any, view: dict, *, arrival: bool = False) -> dict:
     }
 
 
-def _early_income(session: Any, needs: set[str], shown: set[str]) -> dict:
-    """Offer a short funding alternative when the last known healing price is out of reach."""
+def _income_option(session: Any, needs: set[str], shown: set[str]) -> dict:
+    """Prefer early pay, then work payable on completion, without requiring a fight."""
     if not needs or not getattr(session, "saved_journal", None):
         return {}
     gap = belongings.healing_shortage(
@@ -353,7 +353,8 @@ def _early_income(session: Any, needs: set[str], shown: set[str]) -> dict:
     candidates = []
     for card in _job_reference()[0]:
         title = card["title"]
-        pay = int(card.get("early_noncombat_gold", "0"))
+        early = int(card.get("early_noncombat_gold", "0")) >= short
+        pay = int(card.get("early_noncombat_gold" if early else "completion_noncombat_gold", "0"))
         if pay < short or title.casefold() in done:
             continue
         if sum(q.title.casefold() == title.casefold() for q in session.quest_catalog.values()) != 1:
@@ -365,16 +366,21 @@ def _early_income(session: Any, needs: set[str], shown: set[str]) -> dict:
         if status["outcome"] != "not_in_saved_log":
             continue
         practice = sorted(_practice_skills(card) & needs)
-        candidates.append((len(practice), title in shown, pay, title, card, practice))
+        candidates.append((early, len(practice), title in shown, pay, title, card, practice))
     if not candidates:
         return {}
-    _, listed, _, _, card, practice = max(candidates, key=lambda choice: choice[:4])
+    early, _, listed, _, _, card, practice = max(candidates, key=lambda choice: choice[:5])
     if listed:
         return {}
-    return {"early_income_option": {
+    key = "early_income_option" if early else "completion_income_option"
+    return {key: {
         **{k: card[k] for k in ("title", "area", "start", "risk", "payment")},
         "possible_minor_practice": practice, "short_of_previous_healing_quote": short,
-        "check": "Early pay without required combat could cover the gap. Verify access, pay and stock.",
+        "check": (
+            "Early pay without required combat could cover the gap. Verify access, pay and stock."
+            if early else "No required fight. Payment depends on finishing and the outcome. "
+            "Compare travel and time to payment. Verify pay and stock."
+        ),
     }}
 
 
@@ -399,6 +405,7 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
         or practice[card["title"]] & subject
     ]
     matches.sort(key=lambda card: (card["area"].casefold() != region, -len(fits[card["title"]])))
+    agenda = getattr(getattr(session, "progress", None), "agenda", None)
     rows = []
     for card in matches[(page - 1) * 3:page * 3]:
         title = card["title"]
@@ -412,7 +419,9 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
                 status = check["quests"][0].get("entry", "in_saved_log")
             elif check["outcome"] in ("not_in_saved_log", "pending_checkpoint"):
                 status = check["outcome"]
-        row = {k: v for k, v in card.items() if k not in {"details", "activities", "early_noncombat_gold"}}
+        row = {k: card[k] for k in ("title", "area", "start", "risk", "payment")}
+        if agenda and (priority := agenda.lower_priority(title)):
+            row["your_plan"] = priority
         if needs:
             row["possible_minor_practice"] = fits[title]
         if subject:
@@ -422,7 +431,10 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
         if prior := work_history.examples(session, title):
             row["previous_save_intervals"] = prior
         rows.append({**row, "journal": status})
-    compare_work = not term and page == 1 and getattr(session, "training_focus", ())
+    local_review = (
+        term == region and not exact_title and any("your_plan" in row for row in rows)
+    )
+    compare_work = (not term or local_review) and page == 1 and getattr(session, "training_focus", ())
     result = {
         "source": "Paid work reference with last saved journal. Verify availability and pay in person.",
         "outcome": "read" if rows else "no_match", "jobs": rows,
@@ -450,7 +462,12 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
             "other work. An unfinished interval gives no final payout or completion time. "
             "Weigh the time and resources against your current needs."
         )
-    if needs and page == 1 and (not term or term in {card["area"].casefold() for card in available}):
+    area_search = unlisted or any(term == card["area"].casefold() for card in available)
+    if needs and page == 1 and (not term or area_search):
+        if getattr(session, "goal", {}).get("self_directed") and belongings.healing_shortage(
+            (session.cur or {}).get("possessions") or {}, getattr(session, "magic", None)
+        ):
+            result.update(guild_goods(session))
         # Preserve the requested local list and offer at most one unlisted alternative.
         titles = {row["title"] for row in rows}
         best = max((len(fits[t]) for t in titles), default=0)
@@ -458,8 +475,9 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
             card for card in available if card["area"].casefold() != (term or region)
             and card["title"] not in titles and len(fits[card["title"]]) >= max(1, best)
         ]
-        result.update(_early_income(session, needs, titles))
-        if alternatives and "early_income_option" not in result:
+        income = _income_option(session, needs, titles)
+        result.update(income)
+        if alternatives and not income and not (unlisted and term):
             other = max(alternatives, key=lambda card: len(fits[card["title"]]))
             result["compare_elsewhere"] = {
                 **{k: other[k] for k in ("title", "area", "start", "risk")},
@@ -476,6 +494,19 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
             "missing minor skills. Verify access, supplies and actual gains."
         )
     return result
+
+
+def guild_goods(session: Any) -> dict:
+    """Offer one possible source of goods, independently of quests or seller stock."""
+    hits = vision.trade_goods(session)
+    if not hits:
+        return {}
+    first = hits[0]
+    return {"possible_trade_goods": {
+        "area": first.get("cell_name") or "loaded area", "name": first["name"],
+        "base_value": first["base_value"], "survey": "trade goods",
+        "check": "Saved faction rank matches. Check access, live permission and a buyer's actual offer.",
+    }}
 
 
 def field_option(session: Any) -> dict:
@@ -912,7 +943,7 @@ def query(session: Any, term: str = "") -> dict:
         result = {
             "outcome": "read", **choices,
             **level_history.example(session),
-            **_early_income(session, _work_needs(session), set()),
+            **_income_option(session, _work_needs(session), set()),
             **field_option(session),
             "check": "These are possible uses of your resources. Choose work that helps you "
                      "survive and get paid. One rank or one fight cannot predict future gains.",

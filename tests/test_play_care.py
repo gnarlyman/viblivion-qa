@@ -11,6 +11,141 @@ def _effect(name="Restore Health", target="self"):
     return dict(effect=name, range=target, magnitude=8, duration=0, hostile=False, detrimental=False)
 
 
+def test_power_at_last_save_is_not_offered_again_and_does_not_hide_other_spells():
+    from vibqa.play import belongings
+
+    effect = dict(_effect("Charm", "target"), code="CHRM", area=0, duration=20)
+    power = dict(kind="power", name="Voice", effects=[effect])
+    spell = dict(power, kind="spell", name="Kind Words")
+    fid = "00012345"
+    saved = {"recharging_powers": [fid]}
+    magic = SimpleNamespace(describe=lambda key: power if key == fid else spell)
+    book = dict(spells=[dict(id=fid, selected=True)], selected_spell=fid, spells_complete=True)
+    npc = dict(ref="00011111", type="NPC_", dead=False, hostile=False, repeated_topic={"count": 2})
+
+    def hint(stats):
+        view = dict(mode="game", target=npc)
+        care.annotate_charm(view, book, magic, stats)
+        return view["known_charm"]
+
+    assert "action" in hint({})
+    assert hint(saved)["recharging_at_last_save"] and "action" not in hint(saved)
+    book["spells"].append(dict(id="00022345", selected=False))
+    assert hint(saved)["name"] == "Kind Words"
+    assert hint(saved)["action"] == {"type": "charm", "ref": npc["ref"]}
+    session = SimpleNamespace(magic=magic, saved_stats=saved)
+    rows = list(belongings._rows(session, book, True))
+    assert rows[0]["recharging_at_last_save"]
+    assert "recharging_at_last_save" not in rows[1]
+    assert hint({})["name"] == "Voice"
+
+
+def test_disposition_help_requires_a_known_single_safe_charm_and_a_relevant_exchange():
+    effect = dict(_effect("Charm", "target"), code="CHRM", area=0, duration=20)
+    spell = dict(kind="power", name="Calming Words", effects=[effect])
+    magic = SimpleNamespace(describe=lambda fid: spell if fid == "00012345" else {})
+    book = dict(spells=[dict(id="00012345")], spells_complete=True)
+
+    def hint(**offer):
+        view = dict(mode="menu", menu=dict(kind="persuasion", persuasion=offer))
+        care.annotate_charm(view, book, magic)
+        return view.get("known_charm")
+
+    assert not hint(free_round=True)
+    assert hint(free_round=False)["name"] == "Calming Words"
+    assert hint(free_round=True, same_reply_after_gain={"topic": "Work"})["seconds"] == 20
+    for changed in [
+        {"hostile": True}, {"detrimental": True}, {"code": "REHE"}, {"area": 5},
+        {"duration": 0}, {"range": "self"}, {"magnitude": None},
+    ]:
+        spell["effects"] = [dict(effect, **changed)]
+        assert not hint(free_round=False)
+    spell["effects"] = [effect, effect]
+    assert not hint(free_round=False)
+    spell.update(kind="ability", effects=[effect])
+    assert not hint(free_round=False)
+    spell.update(kind="spell")
+    view = dict(mode="menu", menu=dict(kind="dialogue", persuasion_option={"option": 2}))
+    care.annotate_charm(view, book, magic)
+    assert view["known_charm"]["magnitude"] == 8
+    speaker = dict(type="NPC_", ref="0000ABCD", dead=False, hostile=False, repeated_topic={"topic": "Work"})
+    book.update(selected_spell="00012345")
+    book["spells"][0]["selected"] = True
+    view = dict(mode="game", target=speaker)
+    care.annotate_charm(view, book, magic)
+    assert view["known_charm"]["selected"] is True
+    assert view["known_charm"]["action"] == {"type": "charm", "ref": "0000ABCD"}
+    for change in (dict(dead=True), dict(hostile=True), dict(repeated_topic=None)):
+        view = dict(mode="game", target=dict(speaker, **change))
+        care.annotate_charm(view, book, magic)
+        assert "known_charm" not in view
+    book["spells_complete"] = False
+    assert not hint(free_round=False)
+    book.update(spells_complete=True, spells=[dict(id="00054321")])
+    assert not hint(free_round=False)
+
+
+@pytest.mark.parametrize("case", [
+    "attempt", "hostile", "wrong", "dead", "lost", "cost", "changed", "motion", "sideways", "leaving",
+])
+def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeypatch, case):
+    from vibqa.play import session
+
+    ref, fid = "0000ABCD", "00012345"
+    action = {"type": "charm", "ref": ref}
+    reply = dict(action=action, why="Try Charm.")
+    assert v3.validate_reply_v3(reply, clean=True, nearby_refs={ref})["action"] == action
+    with pytest.raises(protocol.ActionError):
+        v3.validate_reply_v3(reply, clean=True, nearby_refs=set())
+    with pytest.raises(protocol.ActionError):
+        v3.validate_reply_v3(reply, clean=False, nearby_refs={ref})
+    power = dict(kind="power", name="Calming Words", effects=[
+        dict(_effect("Charm", "target"), code="CHRM", area=0, duration=20),
+    ])
+    npc = dict(ref=ref, pos=[0, 40, 0], ft=35, dead=int(case == "dead"), hostile=int(case == "hostile"))
+    raw = dict(
+        mode=1, hp=80, mp=40, pos=[0, 0, 0], rot=[0, 0], cell_id="01", nearby_ok=1, nearby=[npc],
+        valid=dict(target=True, player=True, cell=True, im=True),
+        target=dict(form_type=35, ref="00123456" if case == "wrong" else ref),
+        possessions=dict(spells_complete=True, spells=[dict(id=fid, selected=False)]),
+    )
+    s = SimpleNamespace(cur=raw, seq=0, peak_hp=80, magic=SimpleNamespace(describe=lambda _: power))
+    row = dict(i=1, label="Calming Words", stats=dict(magicka_cost=60 if case == "cost" else 0))
+    keys = []
+
+    def face(turn, purpose):
+        assert purpose == "charm_aim"
+        if case == "motion":
+            npc["pos"] = [0, 90, 0]
+        s.cur = dict(s.cur, rot=[0.88, 1 if case == "sideways" else 0], frames_run=5)
+        return s.cur
+
+    s.step = face
+
+    def step(worker, key, frames=0):
+        keys.append(key)
+        if key == "magic":
+            s.cur = dict(raw, mode=2)
+        elif key == "speaker_check" and case == "leaving":
+            s.cur = dict(s.cur, target=dict(form_type=24, ref="00000999"))
+        elif key == "tab":
+            selected = case != "changed"
+            s.cur = dict(raw, possessions=dict(
+                spells_complete=True, spells=[dict(id=fid, selected=selected)],
+                selected_spell=fid if selected else "00000136",
+            ))
+            if case == "lost":
+                s.cur["target"] = {}
+
+    monkeypatch.setattr(care._Recovery, "step", step)
+    monkeypatch.setattr(care._Recovery, "click", lambda self, option: option.update(equipped=True))
+    monkeypatch.setattr(care._Recovery, "options", lambda self, kind: [row])
+    result = session.PlaySession._skill_for(s, action)()
+    assert keys.count("cast") == int(case == "attempt")
+    assert (result["outcome"] == "cast_unconfirmed") == (case == "attempt")
+    assert "activate" not in keys
+
+
 def _session(monkeypatch, *, hp=56, mp=80, potion=False, gain=8, confirm=True):
     s = SimpleNamespace(
         cur=dict(

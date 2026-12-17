@@ -1,0 +1,250 @@
+"""WebUI play launches use the real play parser, with a fake process at the OS boundary."""
+
+import argparse
+import hashlib
+import json
+import os
+import threading
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from vibqa.config import load_config
+from vibqa.db import Database
+from vibqa.play.cli import add_play_parser
+from vibqa.web import ai, ai_start
+
+HEADERS = {"X-Vibqa-Action": "play"}
+NODE = "tuesday_t00025"
+
+
+@pytest.fixture()
+def launch(tmp_path, monkeypatch):
+    monkeypatch.delenv("VIBQA_HOME", raising=False)
+    monkeypatch.delenv("VIBQA_SHIM_DLL", raising=False)
+    path = tmp_path / "custom.toml"
+    path.write_text(
+        'artifacts_root="store"\n[play]\nweb_shim="play.dll"\n'
+        '[play.roles.driver]\nprovider="openai-compatible"\nmodel="vendor/id"\n'
+        'base_url="https://example.test/v1"\napi_key_env="TEST_API_KEY"\n'
+    )
+    cfg = load_config(path)
+    (tmp_path / "play.dll").touch()
+    monkeypatch.setenv("TEST_API_KEY", "private-test-value")
+    cfg.ensure_runtime_dirs()
+    db = Database(cfg.db_path)
+    db.init_schema()
+    exe = tmp_path / "Oblivion64.exe"
+    exe.touch()
+    exe.with_suffix(".pdb").touch()
+    for engine, status in (
+        ("viblivion", "ready"),
+        ("retail", "ready"),
+        ("viblivion", "failed"),
+        ("viblivion", "ready"),
+    ):
+        db.create_build(engine_kind=engine, status=status, exe_path=str(exe), label=f"Build {engine}")
+    root = cfg.artifacts_root / "ai_sessions"
+    node = root / "_nodes" / NODE
+    node.mkdir(parents=True)
+    (node / "save.ess").write_bytes(b"fixture")
+    (node / "node.json").write_text(
+        json.dumps(
+            {
+                "node_id": NODE,
+                "turn": 25,
+                "session_id": "tuesday",
+                "goal": "field_training",
+                "build": {"id": 1},
+                "advancement": {"level": 3},
+                "trigger": {"event": "level"},
+                "save_sha256": hashlib.sha256(b"fixture").hexdigest(),
+            }
+        )
+    )
+    app = FastAPI()
+    ai.register_ai_routes(app, cfg.artifacts_root)
+    ai_start.register_start_routes(app, cfg, db)
+    captured = []
+
+    def spawn(argv, **kwargs):
+        captured.append((argv, kwargs))
+        sid = argv[argv.index("--session-id") + 1]
+        folder = root / sid
+        folder.mkdir(exist_ok=True)
+        (folder / "status.jsonl").write_text(
+            json.dumps(
+                {
+                    "session_id": sid,
+                    "state": "waiting_slot",
+                    "pid": os.getpid(),
+                    "checkpoint_id": NODE,
+                }
+            )
+            + "\n"
+        )
+        return SimpleNamespace(poll=lambda: None, wait=lambda **kw: 0)
+
+    monkeypatch.setattr(ai_start.subprocess, "Popen", spawn)
+    body = dict(
+        goal="field_training",
+        build_id=1,
+        from_node=NODE,
+        driver="openai-compatible",
+        model="vendor/custom:8b",
+        max_turns=37,
+        recoveries=1,
+        images=False,
+        sample=True,
+    )
+    return SimpleNamespace(
+        client=TestClient(app), cfg=cfg, root=root, body=body, captured=captured, path=path
+    )
+
+
+def test_launch_and_stop(launch):
+    c = launch.client
+    options = c.get("/api/ai/start-options", params={"from_node": NODE})
+    assert options.status_code == 200
+    assert [b["id"] for b in options.json()["builds"]] == [4, 1]
+    assert options.json()["source"]["node_id"] == NODE
+    for secret in ("private-test-value", "TEST_API_KEY", "example.test", str(launch.path)):
+        assert secret not in options.text
+    for bid, q, count in [(1, "TUES", 1), (4, "", 0), (1, "other", 0)]:
+        saves = c.get("/api/ai/checkpoints", params={"build_id": bid, "q": q}).json()["nodes"]
+        assert len(saves) == count
+        if count:
+            assert saves[0]["level"] == 3 and "save_sha256" not in saves[0]
+    res = c.post("/api/ai/sessions", headers=HEADERS, json=launch.body)
+    assert res.status_code == 201, res.text
+    sid = res.json()["session_id"]
+    ((argv, kwargs),) = launch.captured
+    assert argv[3:5] == ["--config", str(launch.path)]
+    assert not kwargs.get("shell")
+    assert kwargs["env"]["VIBQA_SHIM_DLL"] == str(launch.path.parent / "play.dll")
+    assert "private-test-value" not in str(argv)
+    parser = argparse.ArgumentParser()
+    add_play_parser(parser.add_subparsers())
+    a = parser.parse_args(argv[5:])
+    assert (a.goal, a.from_node, a.senses, a.session_id) == ("field_training", NODE, 3, sid)
+    assert (a.model, a.max_turns, a.recoveries) == ("vendor/custom:8b", 37, 1)
+    assert not a.skip_idle_check and not a.driver_images and not a.cross_build and a.sample_interactions
+    assert c.get("/api/ai/sessions/" + sid).json()["session"]["state"] == "waiting_slot"
+    mailbox = launch.root / sid / "mailbox"
+    mailbox.mkdir()
+    stop = "/api/ai/sessions/" + sid + "/stop"
+    assert c.post(stop).status_code == 403
+    assert c.post(stop, headers=HEADERS).is_success
+    assert (mailbox / "stop").read_text().strip() == "stop"
+    assert json.loads((mailbox.parent / "control.jsonl").read_bytes())["cmd"] == "stop"
+
+
+def test_start_refuses_unsafe_or_incompatible_inputs(launch, monkeypatch):
+    c = launch.client
+    url = "/api/ai/sessions"
+    assert c.post(url, json=launch.body).status_code == 403
+    for change in (
+        dict(goal="../other"),
+        dict(build_id=2),
+        dict(build_id=3),
+        dict(build_id=4),
+        dict(from_node=""),
+        dict(from_node="../tuesday_t00025"),
+        dict(goal="go_fish"),
+        dict(model="--help"),
+        dict(model="bad&cmd"),
+        dict(driver="mock", model="stale"),
+        dict(driver="external"),
+        dict(max_turns=0),
+        dict(recoveries=4),
+        dict(base_url="https://example.org"),
+        dict(api_key_env="PATH"),
+        dict(skip_idle_check=True),
+        dict(session_id="override"),
+        dict(effort="high"),
+        dict(max_turns=True),
+    ):
+        r = c.post(url, json=launch.body | change, headers=HEADERS)
+        assert r.status_code == 422, (change, r.text)
+    monkeypatch.delenv("TEST_API_KEY")
+    assert c.post(url, json=launch.body, headers=HEADERS).status_code == 422
+    assert not launch.captured
+
+
+def test_failed_child_never_opens_a_missing_session(launch, monkeypatch):
+    def failed(argv, **kwargs):
+        kwargs["stdout"].write(b"private-test-value\n")
+        return SimpleNamespace(poll=lambda: 1)
+
+    monkeypatch.setattr(ai_start.subprocess, "Popen", failed)
+    response = launch.client.post("/api/ai/sessions", json=launch.body, headers=HEADERS)
+    assert response.status_code == 422
+    assert "private-test-value" not in response.text
+    assert ".log" in response.json()["detail"]
+
+
+def test_remote_credentials_and_mock_plan_must_fit_the_driver(launch):
+    url = "/api/ai/sessions"
+    bad = launch.body | dict(driver="mock", model="go_fish", recoveries=0)
+    assert launch.client.post(url, json=bad, headers=HEADERS).status_code == 422
+    launch.cfg.play.driver_api_key_env = ""
+    assert launch.client.post(url, json=launch.body, headers=HEADERS).status_code == 422
+    assert not launch.captured
+
+
+def test_fresh_starts_need_no_parent_and_stop_cannot_modify_finished_session(launch):
+    for goal, plan in (("new_game", "noop"), ("go_fish", "go_fish")):
+        body = dict(driver="mock", model=plan, max_turns=5, build_id=1, goal=goal)
+        res = launch.client.post("/api/ai/sessions", headers=HEADERS, json=body)
+        assert res.status_code == 201
+        sid = res.json()["session_id"]
+        argv = launch.captured[-1][0]
+        assert "--from-node" not in argv and "--mock-plan" in argv
+        (launch.root / sid / "result.json").write_text("{}")
+        r = launch.client.post(f"/api/ai/sessions/{sid}/stop", headers=HEADERS)
+        assert r.status_code == 409
+        assert not (launch.root / sid / "control.jsonl").exists()
+
+
+def test_long_checkpoint_verification_is_tracked(launch, monkeypatch):
+    done = threading.Event()
+    process = SimpleNamespace(poll=lambda: None, wait=lambda: done.wait(7))
+    monkeypatch.setattr(ai_start.subprocess, "Popen", lambda *a, **kw: process)
+    try:
+        r = launch.client.post("/api/ai/sessions", json=launch.body, headers=HEADERS)
+        assert r.status_code == 202
+        sid = r.json()["session_id"]
+        url = "/api/ai/start-status/" + sid
+        assert launch.client.get(url).status_code == 202
+        (launch.root / sid / "status.jsonl").write_text('{"state":"starting"}\n')
+        assert launch.client.get(url).status_code == 200
+        assert launch.client.get("/api/ai/start-status/other").status_code == 404
+    finally:
+        done.set()
+
+
+@pytest.mark.parametrize("mode, flags", [
+    ("wall", ["--wall-limit-s"]), ("active", ["--max-active-ms"]),
+    ("turns", ["--max-turns"]), ("unlimited", []),
+])
+def test_limit_mode_omits_irrelevant_budgets(launch, mode, flags):
+    body = launch.body | dict(limit_mode=mode, wall_minutes=90, active_minutes=5)
+    if mode != "turns":
+        del body["max_turns"]
+    r = launch.client.post("/api/ai/sessions", headers=HEADERS, json=body)
+    assert r.status_code == 201, r.text
+    argv = launch.captured[-1][0]
+    assert argv[argv.index("--limit-mode") + 1] == mode
+    assert [k for k in ("--wall-limit-s", "--max-active-ms", "--max-turns") if k in argv] == flags
+    if mode == "wall":
+        assert argv[argv.index("--wall-limit-s") + 1] == "5400"
+
+
+def test_bad_limit_mode_or_missing_turn_limit_does_not_launch(launch):
+    for mode in ("forever", "turns", "combined"):
+        body = launch.body | dict(limit_mode=mode)
+        del body["max_turns"]
+        assert launch.client.post("/api/ai/sessions", headers=HEADERS, json=body).status_code == 422
+    assert not launch.captured

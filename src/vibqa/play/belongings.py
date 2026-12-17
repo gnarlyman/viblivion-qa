@@ -263,6 +263,27 @@ def book_permission(view: dict, may_take: bool, decision: dict | None) -> bool:
     return may_take
 
 
+def annotate_pickup(view: dict, obs: dict) -> None:
+    """A mapped faction match is never enough to take a loose miscellaneous item."""
+    target, raw = view.get("target") or {}, obs.get("target") or {}
+    if view.get("mode") != "game" or target.get("type") != "MISC":
+        return
+    if not (
+        target.get("ref") and P.fmt_id(P.parse_hex_id(raw.get("ref"))) == target["ref"]
+        and raw.get("form_type") == 27 and (obs.get("valid") or {}).get("target") is True
+        and obs.get("crime_warning") is False and target.get("crime_warning") is False
+    ):
+        target["pickup_blocked"] = "No clear live permission. Leave this item."
+
+
+def check_transfer_action(view: dict, reply: Any) -> None:
+    action = reply.get("action") if isinstance(reply, dict) else None
+    blocked = (view.get("target") or {}).get("pickup_blocked")
+    if blocked and isinstance(action, dict) and action.get("type") == "activate":
+        raise P.ActionError(blocked)
+    check_book_action(view, reply)
+
+
 def check_book_action(view: dict, reply: Any) -> None:
     """Keep the engine's option indices intact and reject transfers before dispatch."""
     menu = view.get("menu") or {}
@@ -336,6 +357,10 @@ def _rows(session: Any, source: dict[str, Any], spells: bool):
             row["name"] = session.name_of(None, fid) or "unknown"
         if spells:
             row["selected"] = item.get("selected")
+            if row.get("kind") == "power" and fid in (getattr(session, "saved_stats", None) or {}).get(
+                "recharging_powers", ()
+            ):
+                row["recharging_at_last_save"] = True
             if "magicka_cost" in item:
                 row["magicka_cost"] = item["magicka_cost"]
         else:

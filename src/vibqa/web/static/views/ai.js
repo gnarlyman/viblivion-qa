@@ -5,7 +5,7 @@
  * Images are immutable URLs (browser-cached JPEGs), preloaded before they replace the shown one, and a
  * newer frame simply supersedes one still loading. Nothing here can slow a session or its game. */
 
-import { badge, cardHead, emptyState, esc, fmtRelative, pageHeader, parseHash, statTile } from "../api.js";
+import { badge, cardHead, emptyState, esc, fmtRelative, pageHeader, parseHash, showToast, statTile } from "../api.js";
 
 const LIST_MS = 1000;
 const DETAIL_MS = 250;
@@ -48,6 +48,17 @@ function fmtMs(ms) {
   return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s` : `${s}s`;
 }
 
+function timeLimits(s) {
+  if (s.unlimited) return "Unlimited";
+  const parts = [];
+  if (s.wall_limit_s) {
+    const elapsed = s.wall_s == null ? "" : `${fmtMs(s.wall_s * 1000)} / `;
+    parts.push(`Elapsed ${elapsed}${fmtMs(s.wall_limit_s * 1000)}`);
+  }
+  if (s.max_active_ms) parts.push(`Play ${fmtMs(s.t_ms ?? 0)} / ${fmtMs(s.max_active_ms)}`);
+  return parts.join(" · ");
+}
+
 function invText(inv) {
   if (!inv || typeof inv !== "object") return "";
   return Object.entries(inv).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ");
@@ -81,7 +92,8 @@ function cardBody(s) {
     s.turn !== undefined && s.turn !== null ? `turn ${s.turn}${s.max_turns ? "/" + s.max_turns : ""}` : "",
     s.hp !== undefined && s.hp !== null ? `hp ${Math.round(s.hp)}` : "",
     s.guide_step ? `guide ${s.guide_step}` : "",
-    s.t_ms ? `game ${fmtMs(s.t_ms)}` : "",
+    s.t_ms && !s.max_active_ms ? `game ${fmtMs(s.t_ms)}` : "",
+    timeLimits(s),
     `Level ${s.level ?? "–"}`,
   ].filter(Boolean);
   const lastLine = s.waiting_reason && s.state === "waiting_slot"
@@ -154,7 +166,8 @@ function headerHtml(data) {
   const sl = data?.slots || {};
   const active = data?.active?.length ?? 0;
   const sub = `Game slots ${sl.in_use ?? "?"} of ${sl.cap ?? 12} in use · ${sl.processes ?? "?"} Oblivion64 running · sweeps reserve ${sl.sweep_reserved ?? 0}`;
-  return pageHeader({ title: "AI Sessions", eyebrow: `${active} active`, subtitle: esc(sub) });
+  return pageHeader({ title: "AI Sessions", eyebrow: `${active} active`, subtitle: esc(sub),
+    actions: '<a class="btn btn-primary" href="#ai?start=1">Start run</a>' });
 }
 
 async function renderList(root) {
@@ -172,7 +185,7 @@ async function renderList(root) {
     head.innerHTML = headerHtml(data);
     const n = data.active.length;
     activeHead.innerHTML = cardHead("Active", { meta: `${n} session${n === 1 ? "" : "s"}` });
-    if (!n) grid.innerHTML = emptyState("No AI sessions running", "Start one with <code>vibqa play start</code>; it appears here within a second.");
+    if (!n) grid.innerHTML = emptyState("No AI sessions running", "Start a run above or continue from a saved session.");
     else { if (grid.querySelector(".empty-state")) grid.innerHTML = ""; patchGrid(grid, data.active); }
     const r = recentTable(data.recent);
     if (r !== recentHtml) { recent.innerHTML = r; recentHtml = r; }
@@ -448,6 +461,21 @@ async function renderDetail(root, sid) {
       <div class="table-wrap"><table class="data-table ai-events"><thead><tr><th class="num">#</th><th></th><th>Action</th><th>Outcome</th><th>Why</th><th class="num">HP</th><th>Items</th></tr></thead><tbody></tbody></table></div>
     </section>`;
   const head = root.querySelector(".ai-detail-head");
+  let stopping = false;
+  head.addEventListener("click", async (event) => {
+    const button = event.target.closest(".ai-stop");
+    if (!button || stopping || !confirm(`Stop ${sid}? Saved checkpoints will be kept.`)) return;
+    stopping = button.disabled = true;
+    button.textContent = "Stopping…";
+    try {
+      const { playRequest } = await import("./ai_start.js");
+      await playRequest(`/api/ai/sessions/${encodeURIComponent(sid)}/stop`, {});
+    } catch (err) {
+      stopping = button.disabled = false;
+      button.textContent = "Stop run";
+      showToast(err.message, "error");
+    }
+  });
   const img = root.querySelector(".ai-live");
   const meta = root.querySelector(".ai-view-meta");
   const stats = root.querySelector(".ai-stats");
@@ -472,12 +500,15 @@ async function renderDetail(root, sid) {
       eyebrow: ["AI Sessions", s.location || d.observation?.place].filter(Boolean).join(" · "),
       title: s.label || s.session_id,
       subtitle: `${esc(d.goal_text || "")}`,
-      actions: `${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>${
-        d.timeline_url ? ` <a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}`,
+      actions: `${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
+        ${d.timeline_url ? `<a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}
+        ${s.active ? `<button class="btn btn-danger-ghost ai-stop" ${stopping ? "disabled" : ""}>${stopping ? "Stopping…" : "Stop run"}</button>` : ""}
+        ${s.checkpoint_id && s.campaign ? `<a class="btn btn-primary" href="#ai?start=1&from=${encodeURIComponent(s.checkpoint_id)}">Continue from save</a>` : ""}`,
     });
     if (h !== headHtml) { head.innerHTML = h; headHtml = h; }
     if (s.frame) swapImage(img, thumb(s.frame, 640));
-    meta.textContent = `${s.mode || ""}  turn ${s.turn ?? ""}  game ${fmtMs(s.t_ms)}  updated ${fmtRelative(s.updated_at)}`;
+    meta.textContent = [s.mode, `turn ${s.turn ?? ""}`, s.max_active_ms ? "" : `game ${fmtMs(s.t_ms)}`,
+      timeLimits(s), `updated ${fmtRelative(s.updated_at)}`].filter(Boolean).join(" · ");
     const sh = `<div class="stat-row">${[
       `<div class="ai-location ai-location-now"><span class="stat-label">Location</span><strong>${esc(s.location || d.observation?.place || "–")}</strong></div>`,
       statTile("Turn", esc(s.turn ?? "–"), s.max_turns ? `of ${esc(s.max_turns)}` : ""),
@@ -555,6 +586,10 @@ function poll(root, everyMs, tick) {
 
 export async function renderAi(root) {
   const { params } = parseHash();
+  if (params.get("start")) {
+    const { renderStart } = await import("./ai_start.js");
+    return renderStart(root, params.get("from"));
+  }
   const sid = params?.s || params?.get?.("s");
   if (sid) return renderDetail(root, sid);
   return renderList(root);

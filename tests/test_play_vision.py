@@ -67,6 +67,38 @@ def test_supply_survey_is_a_lead_only_for_accessible_unsearched_live_containers(
     assert "loaded" in vision.empty_survey_hint(s.survey_query)
 
 
+@pytest.mark.parametrize("kind,form", [("healing", 40), ("magicka", 40), ("repair", 27)])
+def test_supply_survey_prioritizes_visible_loose_items_but_respects_ownership(kind, form):
+    from vibqa.play.progress import Progress
+
+    s = _scene()
+    s.cur["nearby"] = [dict(ft=form, ref=str(n), base="A", pos=[n, 0, 0]) for n in range(21, 25)]
+    s.cur["nearby"].append(dict(ft=23, ref="20", base="B", pos=[1, 0, 0]))
+    s.world = SimpleNamespace(owner_match=lambda ref, cell, ranks: False if ref.endswith("23") else None)
+    s.saved_stats = {"level": 3}
+    s.progress = Progress()
+    s.progress.remember_visit(dict(action={"type": "look"}, model_obs_after={"target": {
+        "ref": "00000021", "type": P.FORM_TYPES[form], "crime_warning": True,
+    }}))
+    s.cur.update(target=dict(form_type=form, ref="22"), crime_warning=True)
+    s.supply_lists = SimpleNamespace(
+        query=lambda *args: dict(potential=[dict(name="possible", source="fixed")]),
+        loose=lambda base, ft, need: "supply" if base == "0000000A" and need == kind else None,
+    )
+    query = "supplies " + kind
+    rows = vision.compact(vision.survey(s, query))
+    assert [r["ref"] for r in rows] == ["00000024", "00000020"]
+    assert rows[0]["name"] == "supply" and rows[0]["type"] == P.FORM_TYPES[form]
+    assert "possible_stock" not in rows[0] and "permission" in rows[0]["check"]
+    assert rows[1]["possible_stock"][0]["source"] == "fixed"
+    s.progress.remember_visit(dict(action={"type": "look"}, model_obs={"target": {
+        "ref": "00000022", "type": P.FORM_TYPES[form], "crime_warning": True,
+    }}))
+    s.cur["nearby"].pop(3)
+    s.cur.update(target=dict(form_type=form, ref="21"), crime_warning=False)
+    assert [r["ref"] for r in vision.survey(s, query)] == ["00000021", "00000020"]
+
+
 def test_crime_warning_belongs_only_to_the_current_valid_crosshair_target():
     session = _scene()
     session.cur["target"] = {"ref": "25", "form_type": 23}
@@ -265,8 +297,12 @@ def test_path_search_compares_duplicate_exits_by_their_walks(case):
     s.nav = SimpleNamespace(route=route)
     hits = vision.compact(vision.survey(s, "Gate" if case == "ordinary" else "path to Gate"))
     assert [h["i"] for h in hits] == [0, 1]
-    if case in ("ordinary", "other_cell"):
+    if case == "ordinary":
         assert hits[0]["ref"] == "00000081" and "route_length" not in hits[0]
+    elif case == "other_cell":
+        # Preview the first walk, but never rank different destinations against each other.
+        assert hits[0]["ref"] == "00000081" and hits[0]["route_length"] > 2000
+        assert hits[1]["ref"] == "00000082" and "route_length" not in hits[1]
     else:
         assert hits[0]["ref"] == "00000082" and hits[0]["route_length"] < 700
         assert ("route_length" in hits[1]) == (case != "unknown")
@@ -290,6 +326,26 @@ def test_remote_route_only_approaches_first_door(monkeypatch):
     monkeypatch.setattr(skills, "travel", lambda s, p, door: (p, door))
     assert vision.approach(s, hits[0]) == ([20, 0, 0], "00000077")
     assert vision.approach(s, hits[1])["outcome"] == "no_route"
+
+
+@pytest.mark.parametrize("action", ["go_to", "travel"])
+@pytest.mark.parametrize("routed", [False, True])
+def test_timeout_shows_grid_progress_while_direct_distance_increases(monkeypatch, action, routed):
+    s = _scene()
+    goal = [1000, 0, 0]
+    s.cur["nearby"] = [dict(ft=23, ref="81", pos=goal)]
+    s.nav = SimpleNamespace(route=lambda *a, **kw: [[0, 800, 0], [1000, 800, 0], goal]) if routed else None
+    monkeypatch.setattr(skills, "MAX_FRAMES", 1)
+    monkeypatch.setattr(skills, "MARKER_MAX_FRAMES", 1)
+    s.step = lambda tf, kind: dict(s.cur, pos=[0, 400, 0], frames_run=tf.frames)
+    preview = vision.preview(s, goal)
+    result = skills.go_to(s, "00000081") if action == "go_to" else skills.travel(s, goal)
+    assert result["outcome"] == "timeout" and result["dist"] > 1000
+    if routed:
+        assert preview["route_length"] == 2600
+        assert result["route_progress"] == {"start": 2600, "remaining": 2200}
+    else:
+        assert "route_progress" not in result and "route_length" not in preview
 
 
 def test_path_query_is_bounded_and_uses_correct_interior():
@@ -675,6 +731,39 @@ def test_path_search_and_action_validation_accept_current_live_survey_refs_only(
     assert PlaySession._nearby_refs(view) == {"00000022"}
     assert PlaySession._nearby_refs({"nearby": []}) == set()
     assert PlaySession._nearby_refs({"survey": hits}) is None
+
+
+@pytest.mark.parametrize("kind, blocker, pick, expected", [
+    (24, 28, "81", "arrived"), (24, 28, "82", "arrived_no_target"),
+    (24, 35, "81", "arrived_no_target"), (21, 28, "81", "arrived_no_target"),
+])
+def test_look_to_each_side_of_a_blocked_door_center(monkeypatch, kind, blocker, pick, expected):
+    s = _scene()
+    s.new_game = True
+    s.nav = None
+    s.cur.update(nearby=[dict(ref="81", base="83", ft=kind, pos=[0, 55, 123])],
+                 target=dict(ref="42", form_type=blocker))
+    compile_action = P.compile_action
+    looks = []
+
+    def capture(action, seq):
+        assert action["type"] == "look"
+        looks.append(action)
+        return compile_action(action, seq)
+
+    def step(tf, phase):
+        target = s.cur["target"]
+        if looks[-1]["yaw_deg"] >= 40 and abs(looks[-1]["pitch_deg"]) < 5:
+            target = dict(ref=pick, form_type=kind)
+        return {**s.cur, "target": target, "frames_run": tf.frames}
+
+    monkeypatch.setattr(P, "compile_action", capture)
+    s.step = step
+    assert skills.go_to(s, "00000081")["outcome"] == expected
+    wide = [action for action in looks if abs(action["yaw_deg"]) >= 40]
+    assert len(wide) == (2 if kind == 24 and blocker == 28 else 0)
+    if wide:
+        assert wide[0]["yaw_deg"] == -wide[1]["yaw_deg"]
 
 
 def test_elevated_activator_routes_to_nearby_floor_and_keeps_live_target():

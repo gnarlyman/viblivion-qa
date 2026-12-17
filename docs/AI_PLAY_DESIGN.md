@@ -106,6 +106,10 @@ A plan belongs to the character at a particular checkpoint. A continuation inher
 
 Let the model reconsider its plan after a setback, payment, skill gain or new journal entry. Supply compact current facts and let it request deeper evidence. A handbook can explain how to pursue a chosen quest. For open-ended play avoid sending a quest solution just because the character entered a town.
 
+If the driver repeatedly checks the [same journal entry](issues/H-436/README.md) over many decisions, use a safe planning turn. The driver can try a new method, continue useful work or defer the task. Show [prior activation attempts](issues/H-437/README.md) as inputs and recheck the current saved entry before carrying that evidence forward. Keep the driver’s [ordering and reasons](issues/H-438/README.md) alongside lower-ranked job listings. This lets it weigh an earlier decision against a new lead without losing access to the job.
+
+Distinguish learning a spell, selecting it, attempting a cast and observing an effect. For example a [temporary Charm](issues/H-431/README.md) can enable a new answer, while a [daily power](issues/H-435/README.md) can remain selected during its cooldown. Use saved evidence to qualify an offer. A fresh response or journal entry carries more weight than the driver's account of success.
+
 ## Original proposal
 
 **Goal.** Run several AI players at once, each with its own objective and method. Follow walkthroughs, test wiki claims, explore the world and surface functional and visual problems with reproducible evidence. Show live screenshots, inputs and progress for every session. Minimize model tokens and preserve normal scripted QA. This is a design proposal. No agent, new endpoint or UI has been built. All thresholds are provisional.
@@ -358,6 +362,8 @@ Use cheap rules first, reference comparisons when aligned captures exist, and op
 **Measure monitor quality.** Test on held-out historical failure/fix pairs plus clean runs and intentional fades. Inject a missing preview, dropped input, frozen image and incorrect state into offline copies only. Track per-class detections, misses, false alerts per hour, evidence completeness and time to first alert. Have a reviewer inspect a random sample of unflagged intervals. Evaluate game defects and harness faults separately.
 
 ## Live AI Sessions page
+
+The [launch form](AI_PLAY_MODELS.md#start-a-run-in-the-webui) starts one run from a bundled goal or branches from an earned checkpoint. It reuses CLI admission, save verification and recovery. A monitoring request never starts a game. The operator must explicitly submit the form. The detail page can request a normal stop.
 
 Add **AI Sessions** alongside Live and Queue, with a direct link to a session and incident. A dedicated page keeps concurrent players visible. A smaller alternative is an AI-only filter on Live. Both can reuse the [current view](../src/vibqa/web/static/views/live.js), [routing](../src/vibqa/web/static/app.js) and [FastAPI event stream](../src/vibqa/web/app.py). Mock values below illustrate layout only.
 

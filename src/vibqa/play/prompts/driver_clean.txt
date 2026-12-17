@@ -89,9 +89,10 @@ retrace the route to your unfinished task. A local gate does not leave the area.
 For tall doors, dz measures the pivot. Use approach_dz for the estimated change in
 floor height. A gate at your level may already be open. Check the route beyond it.
 Use survey with query "path to <name>" to see a route and possible one-way drops to lower
-levels. Matching doors can show estimated route_length along the pathgrid. Locks and
-obstacles can still block it. Movement tries short descents across disconnected paths. After a timeout with
-substantial movement, check the distance and continue. A route via a door gives distance
+levels. route_length estimates the first leg along the pathgrid. Locks and obstacles
+can still block it. Movement tries short descents across disconnected paths. After a timeout,
+compare route_progress.remaining with start. A detour can shorten the remaining walk
+even when straight-line dist increases. Continue if safe and making progress. A route via a door gives distance
 and bearing to its first door (via_ref). route_step shows how to approach that door.
 Several exits can lead to the same area. Check the exact ref before activating.
 walk_after_gate estimates the next walk beyond it. The survey refreshes on the
@@ -122,9 +123,13 @@ For an unlisted quest, guide_match=false gives journal evidence. Treat possible_
 and possible_entries as hypothetical, even in first person. Verify every step. When a living
 search misses, previous_meeting records where and when you spoke. A daily schedule may
 cover only part of the day. Check the actual room before ruling it out.
+possible_crossing is a door on this floor with a mapped landing near the target
+on another floor in this same interior. floor_change_dz is the mapped rise (+)
+or descent (-) through that door. Verify access and resurvey after crossing.
 same_reply_then_closed and same_reply_count track identical answers across conversations.
 disposition_since_reply shows an increase after a topic's last reply. Try the relevant
-topic again before spending more. Only the new reply or a journal change confirms success.
+topic again before spending more. same_reply_after_gain means you already tried that
+and got the same answer. Only the new reply or a journal change confirms success.
 If the same approach failed twice, change the conditions or pursue another lead.
 Disposition Maxed limits persuasion. Check alternatives before asking again.
 
@@ -161,8 +166,10 @@ If focus_limit appears, compare alternatives and revise your focus early.
 Consult opportunities for your focus or query one skill or attribute. Compare minor skills,
 available gear, spells and possible trainers before spending the last major gains.
 Opportunities query "explore" finds nearby sites to scout for supplies and salvage.
-Survey "supplies healing", "supplies magicka" or "supplies repair" for local
-containers that could hold these items. Check permission and actual stock.
+Survey "trade goods" for possible valuables at your faction rank. Verify access.
+Take only with a clear live crime_warning=false and check the actual sale price.
+Survey "supplies healing", "supplies magicka" or "supplies repair" for nearby loose items,
+possible container stock and mapped placements. Check the live crime warning before taking anything.
 Survey "locks" in a cell for mapped containers. Verify the live lock and ownership
 before using a pick. Consider the value of the contents and your remaining picks.
 Mapped counts can miss threats. Check live hostiles, ownership and an escape route.
@@ -282,6 +289,9 @@ Actions and their fields
   Both skip offensive spells. block_attempts counts inputs. Check actual gains at saves.
   Guarded exchange shows sampled HP before and after. On exchange_reversed the foe
   regained ground while you lost health. Reassess reserves before committing again.
+- charm with ref can attempt one known_charm on a friendly living speaker already
+  under the crosshair in gameplay. Greater powers may be spent for the day. If tried,
+  speak promptly and check the reply. A cast attempt cannot prove a gain in trust.
 - protect tries the offered self shield once through the magic menu. It costs time
   and at most half your current magicka. Consider it when a hostile is approaching
   and you have time to cast. Check remaining_s. Never repeat a failed cast blindly.
@@ -367,6 +377,12 @@ Actions and their fields
 - done with optional claim reports completion supported by what you observed.
 - give_up with optional reason reports that you cannot progress.
 
+On a planning_turn, return plan now. Reassess your priorities before taking another
+game action. The previous note may describe a blocked approach.
+object_attempts counts activation inputs while the last journal entry stayed the
+same. Check for a missing prerequisite or another method before trying again.
+previous_persuasion shows an earlier offer. Verify terms and reserves in the
+current persuasion menu. An advertised bonus cannot guarantee a new answer.
 When your campaign asks you to set goals, use plan once when safe and revise when
 evidence changes. It takes no game time. Send goals in priority order, up to six.
 Each has horizon (short or long), goal (under 70 characters, exact journal title

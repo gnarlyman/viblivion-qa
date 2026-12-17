@@ -259,11 +259,225 @@ def test_repeated_reply_retested_only_after_a_verified_improvement(round_result)
     p.remember_visit(refusal)
     assert "disposition_since_reply" not in topic()
     assert "same_reply_count" not in topic()
+    assert topic()["same_reply_after_gain"] == [47, 51]
+    assert topic()["last_reply"] == "No."
+
+    def history(score, name="Pat"):
+        menu = dict(kind="persuasion", text=[name], persuasion=dict(disposition=score))
+        p.annotate_answers(menu)
+        return menu["persuasion"].get("same_reply_after_gain")
+
+    assert history(51) == {"topic": "Rumors", "from": 47, "to": 51, "reply": "No."}
+    assert history(50) is None and history(51, name="Other") is None
     p.remember_visit(refusal)
     assert topic()["same_reply_count"] == 2
+    assert history(51)
     disposition(51, 60)
-    disposition(60, 50)
+    assert history(51) is None and "same_reply_after_gain" not in topic()
+    p.remember_visit(dict(
+        refusal, result=dict(stop_reason="clicked", dialogue=dict(lines=["Sure."], outcome="topics")),
+        model_obs_after=dict(view, heard=["Sure."]),
+    ))
+    assert not history(60) and "same_reply_after_gain" not in topic()
+    disposition(60, 65)
+    assert "disposition_since_reply" in topic()
+    disposition(65, 50)
     assert "disposition_since_reply" not in topic()
+
+
+def test_repeated_topic_is_visible_at_the_same_living_speaker_after_goodbye():
+    p = progress.Progress()
+    meeting = _talk()
+    view = meeting["model_obs_after"]
+    p.remember_visit(meeting)
+    reply = dict(
+        action=dict(type="menu_select", option=0), model_obs=view,
+        result=dict(stop_reason="clicked", dialogue=dict(lines=["No."], outcome="topics")),
+        model_obs_after=dict(view, heard=["No."]),
+    )
+
+    def report(**changes):
+        target = dict(meeting["model_obs"]["target"], **changes)
+        p.annotate_searches(dict(mode="game", target=target))
+        return target.get("repeated_topic")
+
+    p.remember_visit(reply)
+    assert not report()
+    p.remember_visit(reply)
+    p.remember_visit(dict(model_obs_after=dict(mode="game")))
+    assert report() == {"topic": "Rumors", "reply": "No.", "count": 2}
+    assert not report(ref="00000002") and not report(name="Alex")
+    assert not report(dead=True) and not report(hostile=True) and not report(hostile=None)
+    p.remember_visit(dict(model_obs_after=dict(mode="game", heard=["Quest updated: Mystery"])))
+    assert not report()
+
+
+def test_past_persuasion_is_a_quote_for_the_same_speaker_and_never_a_live_balance():
+    p = progress.Progress()
+    meeting = _talk()
+    view = meeting["model_obs_after"]
+    p.remember_visit(meeting)
+    reply = dict(
+        action=dict(type="menu_select", option=0), model_obs=view,
+        result=dict(stop_reason="clicked", dialogue=dict(lines=["No."], outcome="topics")),
+        model_obs_after=dict(view, heard=["No."]),
+    )
+    p.remember_visit(reply)
+    p.remember_visit(reply)
+    person = meeting["model_obs"]["target"]
+
+    def recalled():
+        return p.curiosity.repeated_topic(person).get("previous_persuasion")
+
+    offer = dict(disposition=51, free_round=False, bribe=dict(gold=12, disposition_bonus=8, gold_if_paid=3))
+    menu = dict(kind="persuasion", text=["Pat"], persuasion=offer, options=[dict(i=1, label="Bribe")])
+    quote = dict(model_obs=dict(menu=menu), before=dict(_obs(2), top_menu=1034), model_obs_after=view,
+                 action=dict(type="menu_select", option=0))
+    for invalid in [dict(text=["Other"]), dict(options=[]), dict(persuasion=dict(offer, disposition=200)),
+                    dict(persuasion=dict(offer, bribe=dict(gold=False, disposition_bonus=9)))]:
+        p.remember_visit(dict(quote, model_obs=dict(menu=dict(menu, **invalid))))
+        assert not recalled()
+    p.remember_visit(dict(quote, before=_obs(2)))
+    assert not recalled()
+    p.remember_visit(quote)
+    p.remember_visit(meeting)
+    assert recalled() == {"disposition": 51, "free_round": False, "bribe_gold": 12, "offered_bonus": 8}
+    assert p.curiosity.meeting("living Pat")["previous_persuasion"] == recalled()
+    assert not p.curiosity.meeting("living Pa")
+    assert not p.curiosity.repeated_topic(dict(person, name="Alex"))
+    assert not p.curiosity.repeated_topic(dict(person, dead=True))
+    p.remember_visit(dict(quote, model_obs=dict(menu=dict(menu, persuasion=dict(offer, disposition=55)))))
+    assert recalled()["disposition"] == 55
+
+
+def test_only_a_live_bribe_quote_and_complete_purse_show_the_projected_balance():
+    def offer(coins, complete=True, price=17):
+        option = {"gold": price, "disposition_bonus": 7}
+        menu = dict(kind="persuasion", persuasion=dict(bribe=option))
+        items = dict(items_complete=complete, items=[dict(id="0000000F", count=coins)])
+        progress.Progress().annotate_answers(menu, items)
+        return option
+
+    assert offer(23)["gold_if_paid"] == 6
+    assert offer(17)["gold_if_paid"] == 0
+    assert "gold_if_paid" not in offer(16)
+    assert "gold_if_paid" not in offer(23, complete=False)
+    assert "gold_if_paid" not in offer(23, price=None)
+
+
+def test_disposition_feedback_preserves_a_closed_topic_across_an_intervening_answer():
+    p = progress.Progress()
+    greeting = _talk()
+    view = greeting["model_obs_after"]
+    view["menu"]["options"].append(dict(i=2, label="Town"))
+    p.remember_visit(greeting)
+    p.remember_visit(dict(
+        model_obs=view, action=dict(type="menu_select", option=0),
+        result=dict(stop_reason="clicked", dialogue=dict(outcome="closed", lines=["I won't tell you."])),
+        model_obs_after=dict(mode="game", heard=["I won't tell you."]),
+    ))
+    p.remember_visit(greeting)
+    p.remember_visit(dict(
+        model_obs=view, action=dict(type="menu_select", option=2),
+        result=dict(stop_reason="clicked", dialogue=dict(outcome="topics", lines=["It's a pleasant town."])),
+        model_obs_after=dict(view, heard=["It's a pleasant town."]),
+    ))
+    menu = dict(kind="persuasion", text=["Pat"], options=[dict(i=0, label="Bribe")])
+    p.remember_visit(dict(
+        before=dict(_obs(2), top_menu=1034), after=dict(_obs(2, 2), top_menu=1034),
+        action=dict(type="menu_select", option=0),
+        result=dict(stop_reason="clicked", go_to={"outcome": "clicked"}),
+        model_obs=dict(menu=dict(menu, persuasion=dict(disposition=40))),
+        model_obs_after=dict(menu=dict(menu, persuasion=dict(disposition=50))),
+    ))
+    shown = dict(view["menu"], options=[dict(o) for o in view["menu"]["options"]])
+    p.annotate_answers(shown)
+    topic, _, town = shown["options"]
+    assert topic["disposition_since_reply"] == [40, 50] and topic["last_reply"] == "I won't tell you."
+    assert "disposition_since_reply" not in town
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_persuasion_is_an_option_when_the_same_answer_repeats_or_ends_the_exchange(closed):
+    p = progress.Progress()
+    greeting = _talk()
+    view = greeting["model_obs_after"]
+    view["menu"]["options"].append(dict(i=2, label="Persuasion"))
+    response = dict(
+        model_obs=view, action=dict(type="menu_select", option=0),
+        result=dict(stop_reason="clicked", dialogue=dict(
+            lines=["No."], outcome="closed" if closed else "topics",
+        )),
+        model_obs_after=dict(mode="game", heard=["No."]) if closed else dict(view, heard=["No."]),
+    )
+
+    def dialogue():
+        shown = dict(view["menu"], options=[dict(o) for o in view["menu"]["options"]])
+        p.annotate_answers(shown)
+        return shown
+
+    p.remember_visit(greeting)
+    assert "persuasion_option" not in dialogue()
+    p.remember_visit(response)
+    if closed:
+        p.remember_visit(greeting)
+    else:
+        assert "persuasion_option" not in dialogue()
+        p.remember_visit(response)
+    shown = dialogue()
+    assert shown["options"][0]["last_reply"] == "No."
+    option = shown["persuasion_option"]
+    assert "for_topic" not in option and option["option"] == 2
+    assert "free" in option["check"] and "can fall" in option["check"]
+    view["menu"]["options"].pop()
+    assert "persuasion_option" not in dialogue()
+    view["menu"]["options"].append(dict(i=2, label="Persuasion"))
+    p.remember_visit(dict(model_obs_after=dict(mode="game", heard=["Quest updated: Mystery"])))
+    p.remember_visit(greeting)
+    assert "persuasion_option" not in dialogue()
+
+
+def test_heard_hours_survive_without_a_quest_notice_and_qualify_a_schedule_miss():
+    s = _session()
+    r = _talk()
+    r["model_obs_after"]["menu"]["options"][0]["label"] = "Captain Holt"
+    r["model_obs_after"]["menu"]["options"].append(dict(i=2, label="Persuasion"))
+    hours = "The captain receives visitors from 8 in the morning until 5 in the evening."
+    lines = [hours, "You may wait here."]
+    response = dict(
+        model_obs=r["model_obs_after"], action=dict(type="menu_select", option=0),
+        result=dict(stop_reason="clicked", dialogue=dict(lines=lines, outcome="topics")),
+        model_obs_after=dict(r["model_obs_after"], heard=lines),
+    )
+    s.cur.update(nearby=[])
+    s.turns = []
+    s.world = SimpleNamespace(schedule=lambda *a: {
+        "name": "Captain Joan Holt", "possible_places": [{"place": "Inn", "hours": "20:00-00:00"}],
+    })
+    check = session.PlaySession._skill_for(s, dict(type="survey", query="living Captain Holt"))
+    ask = session.PlaySession._skill_for(s, dict(type="consult", topic="briefings", query="Pat"))
+    p = s.progress
+    p.remember_visit(response)  # no authenticated greeting
+    p.remember_visit(r)
+    p.remember_visit(dict(response, model_obs_after={**r["model_obs_after"], "heard": lines[1:]}))
+    assert not ask()["count"] and "reported_hours" not in check()["schedule_leads"]
+    p.remember_visit(response)
+    p.remember_visit(response)
+    p.annotate_answers(r["model_obs_after"]["menu"])
+    assert "persuasion_option" not in r["model_obs_after"]["menu"]
+    report = {"speaker": "Pat", "topic": "Captain Holt", "reply": hours}
+    assert ask()["briefings"] == [report] and "quest" not in ask()["source"]
+    assert p.briefings("captain holt", 1)["briefings"] == [report]
+    assert not p.briefings("", 1)["count"] and not p.recent_briefing()
+    leads = check()["schedule_leads"]
+    assert leads["reported_hours"] == report and "20:00" in leads["possible_places"][0]["hours"]
+    assert "wait_menu" in leads["check"]
+    s.world.schedule = lambda *a: {"name": "Captain Holtson"}
+    assert "reported_hours" not in check()["schedule_leads"]
+    s.world.schedule = lambda *a: {"name": "Captain Joan Holt"}
+    p.remember_visit(dict(response, model_obs_after={**r["model_obs_after"], "heard": ["Try tomorrow."]},
+                          result=dict(stop_reason="clicked", dialogue=dict(lines=["Try tomorrow."]))))
+    assert "reported_hours" not in check()["schedule_leads"] and not ask()["count"]
 
 
 def test_repeated_topic_closing_dialogue_survives_reopening_without_blocking_a_new_quest():

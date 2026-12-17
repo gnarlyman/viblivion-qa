@@ -33,6 +33,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from vibqa.play import advancement, agenda, checkpoints, protocol, store
+from vibqa.play.judge import is_new_game_lineage
 from vibqa.probe_saves import inventory_count
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -195,6 +196,16 @@ def _checkpoint(d: Path, st: dict, result: dict | None, manifest: dict) -> dict:
         folder = root / "_nodes"
         nid = _legacy_latest(folder, _sig(folder)).get(d.name)
     nid = nid or manifest.get("from_node")
+    node = checkpoint_metadata(root, nid)
+    if node and d.name != node["session_id"] and (
+        nid != manifest.get("from_node") or manifest.get("seed_save_sha256") != node["save_sha256"]
+    ):
+        return {}
+    return node
+
+
+def checkpoint_metadata(root: Path, nid: str | None) -> dict:
+    """Only read a canonical save-tree node consistent with its session and turn."""
     match = _NODE.fullmatch(nid) if isinstance(nid, str) else None
     if not match or checkpoints.node_id(match[1], int(match[2])) != nid:
         return {}
@@ -204,10 +215,6 @@ def _checkpoint(d: Path, st: dict, result: dict | None, manifest: dict) -> dict:
         not isinstance(node, dict) or node.get("node_id") != nid or node.get("session_id") != match[1]
         or node.get("turn") != int(match[2]) or not isinstance(node.get("save_sha256"), str)
         or not re.fullmatch("[0-9a-f]{64}", node["save_sha256"])
-    ):
-        return {}
-    if d.name != match[1] and (
-        nid != manifest.get("from_node") or manifest.get("seed_save_sha256") != node["save_sha256"]
     ):
         return {}
     return node
@@ -313,6 +320,12 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         "model": st.get("model"),
         "turn": st.get("turn"),
         "max_turns": opts.get("max_turns"),
+        "max_active_ms": opts.get("max_active_ms"),
+        "wall_limit_s": opts.get("wall_limit_s"),
+        "wall_s": st.get("wall_s"),
+        "unlimited": all(
+            k in opts and opts[k] is None for k in ("max_turns", "max_active_ms", "wall_limit_s")
+        ),
         "cost_usd": st.get("cost_usd"),
         "t_ms": st.get("t_ms"),
         "updated_at": st.get("updated_at"),
@@ -361,6 +374,8 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         goals = plan["goals"]
         card["priority"] = next((g["goal"] for g in goals if g["horizon"] == "short"), goals[0]["goal"])
     if details:
+        card["checkpoint_id"] = node.get("node_id")
+        card["campaign"] = bool(node) and is_new_game_lineage(node.get("goal"))
         card["_plan"] = plan
         sheet = _character(d.parent, node)
         if sheet:

@@ -12,6 +12,48 @@ import pytest
 from vibqa.play import hazards, navgrid, vision, world
 
 
+@pytest.mark.parametrize("case", ["linked", "same_floor", "missing", "other_cell", "unpaired", "exterior"])
+def test_floor_change_suggestion_requires_a_live_reciprocal_interior_connection(case):
+    origin = [0, 0, 500]
+    top = (175, 0, 500)
+    landing = (175, 0, 0)
+    target = [15, 0, 500 if case == "same_floor" else 90]
+    atlas = world.World(
+        {1: world._Cell("Hall", 60 if case == "exterior" else None, None),
+         2: world._Cell("Room", None, None)}, {}, [
+            world._Record(10, 1, "DOOR", "Hatch", top, 11, (*top, 0)),
+            world._Record(11, 2 if case == "other_cell" else 1, "DOOR", "Ladder", landing,
+                          None if case == "unpaired" else 10, (*landing, 0)),
+        ],
+    )
+    live = [dict(ref="0000000C", ft=18, pos=target), dict(ref="0000000B", ft=24, pos=landing)]
+    if case != "missing":
+        live.append(dict(ref="0000000A", ft=24, pos=top))
+    s = SimpleNamespace(
+        world=atlas, cur=dict(cell_id="01", pos=origin, nearby=live, nearby_ok=True),
+        name_of=lambda ref, base: "Bell" if ref == "0000000C" else "Door",
+    )
+    row = vision.compact(vision.survey(s, "path to Bell"))[0]
+    assert row["ref"] == "0000000C" and row["dist"] == 15
+    if case == "linked":
+        assert vision.door_context(atlas, [], "0000000A")["floor_change_dz"] == -500
+        assert vision.door_context(atlas, [], "0000000B")["floor_change_dz"] == 500
+        assert row["possible_crossing"] == dict(
+            ref="0000000A", name="Hatch", landing_dz=-500, remaining_xy=160,
+        )
+        # Looking for an exit above us after using the hatch must suggest the reverse link.
+        s.cur["pos"] = list(landing)
+        live[0].update(ft=24, pos=origin)
+        up = vision.compact(vision.survey(s, "path to Bell"))[0]
+        assert up["possible_crossing"] == dict(
+            ref="0000000B", name="Ladder", landing_dz=500, remaining_xy=175,
+        )
+    else:
+        assert "possible_crossing" not in row
+        if case in ("other_cell", "unpaired", "exterior"):
+            assert "floor_change_dz" not in vision.door_context(atlas, [], "0000000A")
+
+
 def test_named_location_and_nearest_landmark_stay_in_the_right_worldspace():
     atlas = world.World(
         {1: world._Cell("", 60, (0, 0)), 2: world._Cell("Inn", None, None),
@@ -71,6 +113,97 @@ def _cell(ref: int, name: str, *refs: bytes, grid: tuple[int, int] | None = None
     if grid is not None:
         body += _sub(b"XCLC", struct.pack("<ii", *grid))
     return _rec(b"CELL", ref, body) + _group(6, ref, _group(8 if grid is None else 9, ref, *refs))
+
+
+def test_trade_lead_requires_matching_rank_and_respects_live_warnings(tmp_path):
+    from vibqa.play import opportunities
+    from vibqa.play.progress import Progress
+
+    path = tmp_path / "goods.esm"
+    owner = _sub(b"XOWN", struct.pack("<I", 555)) + _sub(b"XRNK", struct.pack("<I", 1))
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"MISC", _rec(b"MISC", 16, _full("Gem")))
+        + _group(0, b"DOOR", _rec(b"DOOR", 13, _full("Door")))
+        + _group(0, b"CELL",
+                 _cell(1, "Hall", _placed(21, 13, (100, 0, 0), link=22)),
+                 _cell(2, "Guild", _placed(22, 13, (0, 0, 0), link=21),
+                       _placed(31, 16, (10, 0, 0)), _placed(32, 16, (80, 0, 0), extra=owner),
+                       _placed(33, 16, (100, 0, 0), extra=owner + _sub(b"XESP", struct.pack("<II", 77, 0)))))
+    )
+    entry = dict(type="MISC", base_value=80, name="Gem", enchanted=False, scripted=False)
+    s = SimpleNamespace(
+        cur=dict(cell_id="00000001", cflags=1, pos=[0, 0, 0], rot=[0, 0], nearby=[]),
+        world=world.load(path, tmp_path), commerce={"00000010": entry}, saved_stats={},
+        progress=Progress(), name_of=lambda *_: "Gem", nav=None,
+    )
+    assert not vision.survey(s, "trade goods")
+    s.saved_stats["faction_ranks"] = {"0000022B": 0}
+    assert not vision.survey(s, "trade goods")
+    s.saved_stats["faction_ranks"]["0000022B"] = 1
+    row, = vision.compact(vision.survey(s, "trade goods"))
+    assert row["static"] and row["cell_name"] == "Guild" and row["base_value"] == 80
+    assert "ref" not in row and "permission" in row["check"]
+    lead = opportunities.guild_goods(s)["possible_trade_goods"]
+    assert lead["name"] == "Gem" and lead["area"] == "Guild" and lead["survey"] == "trade goods"
+    s.progress.access_warnings["00000015"] = "DOOR"
+    assert not vision.survey(s, "trade goods")
+    s.progress.access_warnings.clear()
+    entry["scripted"] = True
+    assert not vision.survey(s, "trade goods")
+    entry["scripted"] = False
+    s.cur.update(cell_id="00000002", nearby=[dict(ft=27, ref="20", base="10", pos=[10, 0, 0])])
+    live, = vision.compact(vision.survey(s, "trade goods"))
+    assert live["ref"] == "00000020" and not live["static"]
+    s.cur.update(target=dict(ref="20", form_type=27), crime_warning=True)
+    assert not vision.survey(s, "trade goods")
+    s.cur.update(cell_id="00000001", nearby=[], target={}, crime_warning=False)
+    s.progress.tried_loose.add("00000020")
+    assert not vision.survey(s, "trade goods")
+
+
+def test_loose_supply_map_offers_only_nearby_untried_accessible_placements(tmp_path):
+    from vibqa.play.progress import Progress
+    from vibqa.play.supply_lists import SupplyLists
+
+    path = tmp_path / "supplies.esm"
+    path.write_bytes(
+        _rec(b"TES4", 0) + _group(0, b"MISC", _rec(b"MISC", 12, _full("Repair Hammer")))
+        + _group(0, b"DOOR", _rec(b"DOOR", 13, _full("Door")))
+        + _group(0, b"CELL",
+                 _cell(1, "Hall", _placed(21, 13, (100, 0, 0), link=22)),
+                 _cell(2, "Workshop", _placed(22, 13, (0, 0, 0), link=21),
+                       _placed(31, 12, (100, 0, 0)),
+                       _placed(32, 12, (80, 0, 0), extra=_sub(b"XOWN", struct.pack("<I", 555))),
+                       _placed(33, 12, (70, 0, 0), extra=_sub(b"XESP", struct.pack("<II", 777, 0))),
+                       _placed(34, 12, (100000, 0, 0))),
+                 _cell(3, "Unreachable", _placed(35, 12, (0, 0, 0))))
+    )
+    s = SimpleNamespace(
+        cur=dict(cell_id="00000001", cflags=1, pos=[0, 0, 0], rot=[0, 0], nearby=[]),
+        world=world.load(path, tmp_path), supply_lists=SupplyLists.load(path, None), saved_stats={"level": 3},
+        progress=Progress(), name_of=lambda *_: "Hammer", nav=None,
+    )
+    assert not vision.supply_leads(s, "repair")  # automatic hints stay local
+    for _ in range(2):
+        hits = vision.survey(s, "supplies repair")
+        assert [h["ref"] for h in hits] == ["0000001F"]
+        assert not vision.remote_item_matches(hits)  # an intentional supply lead, no quest required
+        row = vision.compact(hits)[0]
+        assert row["static"] and row["cell_name"] == "Workshop" and row["via_ref"] == "00000015"
+        assert "ref" not in row and "unverified" in row["check"]
+        s.world = world.load(path, tmp_path)
+    s.progress.access_warnings["00000015"] = "DOOR"
+    assert not vision.survey(s, "supplies repair")
+    s.progress.access_warnings.clear()
+    s.cur["nearby"] = [dict(ft=40, ref="1F", base="66", pos=[10, 0, 0])]
+    assert not vision.survey(s, "supplies repair")  # live evidence overrides the map
+    s.cur["nearby"] = []
+    s.progress.remember_visit(dict(action={"type": "activate"}, model_obs={
+        "target": {"ref": "0000001F", "type": "MISC"},
+    }))
+    assert not vision.survey(s, "supplies repair")
+    s.cur.update(cell_id="00000002", nearby=[dict(ft=27, ref="1F", base="C", pos=[10, 0, 0])])
+    assert vision.compact(vision.survey(s, "supplies repair"))[0]["ref"] == "0000001F"
 
 
 def test_city_exit_and_last_sighting_do_not_claim_that_a_character_left():

@@ -235,6 +235,18 @@ def test_http_errors_never_follow_redirects_or_expose_body(
     assert decision.reply is None and decision.prompt == user_prompt(_request())
 
 
+def test_session_deadline_limits_even_a_long_chat_timeout():
+    async def slow(request):
+        await asyncio.sleep(0.4)
+        pytest.fail("provider request outlived the session deadline")
+
+    driver = ChatDriver(_MODEL, "Rules", base_url="http://localhost:8000/v1", timeout_s=60,
+                        api_key_env=None, transport=httpx.MockTransport(slow))
+    request = _request()
+    request.deadline = chat.time.monotonic() + 0.02
+    assert driver.decide(request).error == "driver_timeout"
+
+
 def test_timeout_connection_failure_and_response_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PROVIDER_KEY", _KEY)
 

@@ -11,6 +11,7 @@
   },
   {
     "title": "Canvas the Castle",
+    "completion_noncombat_gold": "200",
     "activities": "interviews, persuasion",
     "area": "Chorrol",
     "start": "Ask Countess Valga in Castle Chorrol about the missing painting. Interview residents, examine the dining room carpet, West Tower and Chanel's lectern with permission. Gather evidence before accusing anyone.",

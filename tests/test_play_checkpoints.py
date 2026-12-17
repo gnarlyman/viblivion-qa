@@ -257,7 +257,12 @@ def test_sample_rechecks_a_fading_item_before_the_next_decision(tmp_path, change
 
 @pytest.mark.parametrize("drift, captured", [
     ([0.13, 0.48, 0.55, 0.55], True),
-    ([0.13, 0.48, 0.55, 0.56], False),
+    ([0.13, 0.48, 0.55, 0.56, 0.57, 0.58], False),
+    ([0.78, 2.43, 2.48, 2.48], True),
+    ([0.78, 2.43, 2.96, 3.31, 3.33, 3.33], True),
+    ([0.78, 2.43, 2.96, 3.31, 3.33, 3.34], False),
+    ([0.78, 2.90], False),
+    ([0.78, 2.43, 4.01], False),
     ([1.01], False),
 ])
 def test_arrival_waits_for_a_stationary_pick_after_a_small_drift(tmp_path, drift, captured):

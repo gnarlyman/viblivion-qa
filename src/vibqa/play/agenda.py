@@ -6,7 +6,7 @@ from typing import Any
 
 from vibqa.compare.ess_diff import SKILL_NAMES
 from vibqa.play import hazards
-from vibqa.play.protocol import ActionError
+from vibqa.play.protocol import KEY_DIK, ActionError, fmt_id, parse_hex_id
 
 _LIMIT = 6
 _CHOICES = {
@@ -57,6 +57,14 @@ def validate(goals: Any) -> list[dict]:
             raise ActionError(f"minimum must be 0 for none or 1 to {cap} for a personal target")
         result.append(row)
     return result
+
+
+def check_planning_action(view: dict, reply: Any) -> None:
+    if not view.get("planning_turn"):
+        return
+    action = reply.get("action") if isinstance(reply, dict) else None
+    if not isinstance(action, dict) or action.get("type") not in ("plan", "done", "give_up"):
+        raise ActionError("Planning turn. Submit plan with your ranked goals before taking another action.")
 
 
 def _values(session: Any, needs: set[str]) -> dict:
@@ -111,6 +119,46 @@ class Agenda:
         self.source_session: str | None = None
         self.model_turn: int | None = None
         self._when_planned: dict = {}
+        self._decisions = self._first_read = self._reads = 0
+        self._entry = ""
+        self._checked_quest = ""
+        self._attempts: dict[str, dict] = {}
+
+    def _short_title(self) -> str:
+        return next((g["goal"].casefold() for g in self.goals if g["horizon"] == "short"), "")
+
+    def lower_priority(self, title: str) -> dict:
+        short = [g for g in self.goals if g["horizon"] == "short"]
+        for rank, g in enumerate(short[1:], 2):
+            if g["goal"].casefold() == title.casefold():
+                return {"short_rank": rank, "reason": g["reason"], "first": short[0]["goal"]}
+        return {}
+
+    def _remember_activation(self, rec: dict) -> None:
+        """Count delivered inputs with the same live pick on both sides, never infer success."""
+        target = (rec.get("model_obs") or {}).get("target") or {}
+        a, b = rec.get("before") or {}, rec.get("after") or {}
+        if not (
+            target.get("type") == "ACTI" and target.get("ref") and target.get("name")
+            and type(rec.get("seq")) is int and a.get("seq") == rec["seq"] and b.get("seq") == rec["seq"] + 1
+            and a.get("cell_id") and a["cell_id"] == b.get("cell_id")
+            and a.get("mode") == b.get("mode") == 1
+            and (b.get("delivered") or {}).get("key_down") == 1
+            and f"0 key_down 0x{KEY_DIK['activate']:02X}" in (rec.get("compiled") or "").splitlines()
+        ):
+            return
+        ref = target["ref"]
+        for obs in (a, b):
+            pick = obs.get("target") or {}
+            if (
+                any((obs.get("valid") or {}).get(k) is not True for k in ("target", "cell", "player"))
+                or pick.get("form_type") != 18 or fmt_id(parse_hex_id(pick.get("ref"))) != ref
+            ):
+                return
+        prior = self._attempts.pop(ref, {})
+        self._attempts[ref] = dict(name=target["name"], ref=ref, inputs=prior.get("inputs", 0) + 1)
+        if len(self._attempts) > 8:
+            self._attempts.pop(next(iter(self._attempts)))
 
     def observe(self, rec: dict, source_session: str | None = None) -> None:
         """Use the accepted zero-frame decision on this checkpoint's actual prefix."""
@@ -121,6 +169,7 @@ class Agenda:
             and rec.get("seq") is None and result.get("outcome") == "planned"
             and result.get("frames") == result.get("steps") == 0
         ):
+            previous = self._short_title()
             self.goals = validate(action.get("goals"))
             self.source_session = source_session
             self.model_turn = rec.get("model_turn")
@@ -128,6 +177,88 @@ class Agenda:
             self._when_planned = {
                 key: saved[key] for key in ("level", "major_gains_left", "ranks_to_plus_4") if key in saved
             }
+            self._decisions = self._first_read = self._reads = 0
+            if previous != self._short_title() or not any(
+                g["horizon"] == "short" and g["goal"].casefold() == self._checked_quest.casefold()
+                for g in self.goals
+            ):
+                self._entry = ""
+                self._checked_quest = ""
+                self._attempts.clear()
+            return
+        if (
+            not self.goals or rec.get("actor") != "model" or rec.get("phase") != "play"
+            or type(rec.get("model_turn")) is not int
+        ):
+            return
+        self._decisions += 1
+        if action.get("type") == "activate" and self._entry:
+            self._remember_activation(rec)
+        if (
+            action.get("type") != "consult" or action.get("topic") != "journal"
+            or result.get("outcome") != "read" or result.get("page", 1) != 1
+            or len(result.get("quests") or ()) != 1
+        ):
+            return
+        row = result["quests"][0]
+        title = row.get("title", "").casefold()
+        query = " ".join(action.get("query", "").casefold().split())
+        if (
+            not title or (title != self._short_title() and not self.lower_priority(title))
+            or query not in (title, "history " + title)
+        ):
+            return
+        entry = row.get("entry") or (row.get("entries") or [""])[0]
+        if entry and not row.get("pending_checkpoint"):
+            if self._entry != entry or self._checked_quest.casefold() != title:
+                self._checked_quest = row["title"]
+                self._entry, self._reads = entry, 0
+                self._attempts.clear()
+            if not self._reads:
+                self._first_read = self._decisions
+            self._reads += 1
+
+    def _journal_review(self, session: Any, title: str) -> dict:
+        """Recheck against this branch's current journal. A quiet journal doesn't prove failure."""
+        elapsed = self._decisions - self._first_read
+        repeated = self._reads >= 4 and elapsed >= 24
+        if not title or not (repeated or self._attempts):
+            return {}
+        from vibqa.play import quest_log
+
+        latest = quest_log.query(
+            session.quest_catalog, session.saved_journal, title, updates=session.quest_updates,
+        )
+        rows = latest["quests"]
+        if latest["outcome"] == "read" and len(rows) == 1 and rows[0].get("entry") == self._entry:
+            advice = {}
+            if title.casefold() != self._short_title():
+                advice["checked_quest"] = title
+            if self._attempts:
+                advice["object_attempts"] = list(self._attempts.values())[-3:]
+            if repeated:
+                advice["same_journal_entry"] = {"reads": self._reads, "decisions_since_first": elapsed}
+            return advice
+        return {}
+
+    def request_review(self, session: Any, view: dict) -> None:
+        """Use one zero-frame decision to reconsider a repeated search while safe."""
+        if (
+            not (view.get("your_plan") or {}).get("same_journal_entry")
+            or view.get("mode") != "game" or view.get("pending_checkpoint") or view.get("stalled")
+        ):
+            return
+        from vibqa.play import opportunities
+
+        view["planning_turn"] = {
+            "goals": self._rows(session),
+            "action": "plan",
+            **(opportunities.guild_goods(session) if view.get("healing_shortage") else {}),
+            **(opportunities.field_option(session) if getattr(session, "training_focus", ()) else {}),
+            "task": "Choose a concrete next activity and place for your first short goal. "
+                    "Return to the repeated search only with new evidence or a different method. "
+                    "Keep deferred goals worth returning to. Update your note for the next turn.",
+        }
 
     def status(self, session: Any) -> dict | None:
         if self.goals:
@@ -190,8 +321,20 @@ class Agenda:
         if len(self.goals) > len(result):
             result["others"] = len(self.goals) - len(result)
         completed = {s.casefold() for s in session.completed_quests}
+        if not view.get("pending_checkpoint") and self._checked_quest.casefold() not in completed:
+            result.update(self._journal_review(session, self._checked_quest))
         if any(g["goal"].casefold() in completed for g in self.goals):
             result["review"] = "Observed a completion notice for a listed quest. Review your priorities."
+        elif result.get("same_journal_entry"):
+            if "checked_quest" not in result:
+                result["short"].pop("reason", None)
+                other = [g["goal"] for g in self.goals if g["horizon"] == "short"]
+                if len(other) > 1:
+                    result["other_short_goal"] = other[1]
+            result["review"] = (
+                "You keep reading the same entry. Use plan to choose a different short goal "
+                "or identify what changed that makes another attempt worthwhile."
+            )
         elif changed:
             result["review"] = "Skill or level targets changed since planning. Use last_checkpoint for gaps."
         elif view.get("development_review"):

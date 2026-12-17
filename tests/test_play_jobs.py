@@ -22,6 +22,37 @@ def _search(s, **kwargs):
     return reply
 
 
+def test_local_search_keeps_the_drivers_reason_for_lower_priority_and_a_field_option(monkeypatch):
+    from vibqa.play import progress
+
+    s = _reader()
+    s.progress = progress.Progress()
+    s.training_focus = ("Intelligence", "Strength", "Willpower")
+    s.saved_journal = quest_log.SavedJournal(((1, 10, 0),), 1)
+    s.quest_updates = quest_log.Updates()
+    s.progress.agenda.goals = [
+        dict(goal="Get supplies", horizon="short", reason="No reserves"),
+        dict(goal="Improve skills", horizon="long", reason="A harder job is ahead"),
+        dict(goal="Paranoia", horizon="short", reason="Come back with a new lead"),
+    ]
+    option = {"scouting_option": {"place": "Nearby cave"}}
+    monkeypatch.setattr(opportunities, "field_option", lambda _: option)
+    monkeypatch.setattr(opportunities, "_work_needs", lambda _: set())
+    result = _search(s, query="Skingrad")
+    row = next(r for r in result["jobs"] if r["title"] == "Paranoia")
+    assert row["your_plan"] == {
+        "short_rank": 2, "reason": "Come back with a new lead", "first": "Get supplies",
+    }
+    assert row["journal"] == "Meet at midnight."
+    assert result["scouting_option"]["place"] == "Nearby cave"
+    exact = _search(s, query="Paranoia")
+    assert exact["jobs"][0]["your_plan"] == row["your_plan"]
+    assert "scouting_option" not in exact
+    s.progress.agenda.goals.reverse()
+    assert "scouting_option" not in _search(s, query="Skingrad")
+    assert "your_plan" not in _search(s, query="Paranoia")["jobs"][0]
+
+
 def test_missing_local_reference_suggests_discovery_without_inventing_a_job():
     s = _reader()
     s.world.region = lambda _: "Rivertown"
@@ -128,6 +159,43 @@ def test_work_comparison_uses_open_minor_gaps_and_keeps_area_and_specific_querie
     result = _search(s, query="Chorrol")
     assert result["jobs"][0]["possible_minor_practice"] == ["Speechcraft"]
     assert "compare_elsewhere" not in result
+
+
+def test_income_comparison_keeps_unlisted_areas_local_and_distinguishes_late_pay(monkeypatch):
+    s = _reader()
+    s.world.region = lambda _: "River Town"
+    s.progress = SimpleNamespace(past_prices=lambda: [{"gold_each": 159}])
+    s.cur["possessions"] = {"items_complete": True, "items": [{"id": "0000000F", "count": 23}]}
+    s.magic = object()
+    s.quest_catalog[2] = quest_log.Quest("Canvas the Castle", ((10, "Find a portrait."),))
+    monkeypatch.setattr(opportunities, "_work_needs", lambda _: {"Block"})
+    page = _search(s, query="River Town")
+    assert page["outcome"] == "no_match" and not page["jobs"] and page["local_search"]
+    assert page["early_income_option"]["title"] == "Paranoia"
+    assert "completion_income_option" not in page
+    s.completed_quests.append("Paranoia")
+    page = _search(s, query="River Town")
+    other = page["completion_income_option"]
+    assert other["title"] == "Canvas the Castle" and other["area"] == "Chorrol"
+    assert "only at resolution" in other["risk"] and "200" in other["payment"]
+    assert other["short_of_previous_healing_quote"] == 136
+    assert other["possible_minor_practice"] == [] and "early_income_option" not in page
+    assert "compare_elsewhere" not in page
+    s.completed_quests.extend(["The Killing Field", "Legacy Lost", "Separated at Birth"])
+    listed = _search(s, query="Chorrol")
+    assert any(job["title"] == other["title"] for job in listed["jobs"])
+    assert "completion_income_option" not in listed
+    assert "completion_income_option" not in _search(s, query="River Town", page=2)
+    assert "completion_income_option" not in _search(s, query="Other Town")
+    assert "completion_income_option" not in _search(s, query="The Arena")
+    s.cur["possessions"]["items_complete"] = False
+    assert "completion_income_option" not in _search(s, query="River Town")
+    s.cur["possessions"]["items_complete"] = True
+    s.progress.past_prices = lambda: [{"gold_each": 250}]
+    assert "completion_income_option" not in _search(s, query="River Town")
+    s.progress.past_prices = lambda: [{"gold_each": 159}]
+    s.saved_journal = quest_log.SavedJournal(((2, 10, 0),), 1)
+    assert "completion_income_option" not in _search(s, query="River Town")
 
 
 def test_early_income_can_outweigh_skill_count_when_a_healing_quote_is_unaffordable(monkeypatch):

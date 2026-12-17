@@ -28,6 +28,7 @@ from vibqa.compare.ess_diff import parse_ess
 from vibqa.config import AppConfig
 from vibqa.play import (
     advancement,
+    agenda,
     apparel,
     belongings,
     breadcrumbs,
@@ -125,10 +126,10 @@ class SessionEnd(Exception):
 class PlayOptions:
     goal: str = "weye_exit"
     start_seed: int | None = None
-    max_turns: int = 80
+    max_turns: int | None = 80
     driver_timeout_s: float = 120.0
-    wall_limit_s: float = 4 * 3600.0
-    max_active_ms: int = 15 * 60 * 1000
+    wall_limit_s: float | None = 4 * 3600.0
+    max_active_ms: int | None = 15 * 60 * 1000
     hold_timeout_s: int = 900
     keep_sandbox: bool = False
     width: int = 640
@@ -232,7 +233,9 @@ def host_busy(cfg: AppConfig, *, include_processes: bool = True) -> list[str]:
     return reasons
 
 
-def play_ini_overrides(*, new_game_ini: Path | None = None) -> list[tuple[str, str, str]]:
+def play_ini_overrides(
+    *, new_game_ini: Path | None = None, long_play: bool = False,
+) -> list[tuple[str, str, str]]:
     """Sandbox startup settings. New Game needs a live HarnessTick without a load command."""
     extra: list[tuple[str, str, str]] = []
     if new_game_ini is not None:
@@ -242,9 +245,9 @@ def play_ini_overrides(*, new_game_ini: Path | None = None) -> list[tuple[str, s
             extra.append(("General", key, get_ini_key(lines, "General", key) or ""))
         extra.append(("General", "bAllowConsole", "0"))
         extra.append(("GamePlay", "bGeneralSubtitles", "1"))
-        # A dormant harness never reads its clock. A long safety timeout keeps the
-        # existing pre-input gate active without issuing a command or loading a save.
-        extra.append(("General", "fHarnessQuitAfter", "86400"))
+        # A dormant harness never reads its clock. Fresh starts need a positive value to gate
+        # input. For open-ended play put it beyond the shim's signed 64-bit frame clock.
+        extra.append(("General", "fHarnessQuitAfter", "1e20" if long_play else "86400"))
     return [
         *extra,
         ("General", "sHarnessLoadSave", "" if new_game_ini is not None else "weye"),
@@ -552,6 +555,7 @@ class PlaySession:
             "seq": self.seq,
             "attempt": self.attempt,
             "t_ms": self._t_ms(),
+            "wall_s": round(now - self.t_start, 1),
             "tokens": self.tokens,
             "cost_usd": round(self.cost, 6) if self.cost is not None else None,
             "model_calls": self.model_calls,
@@ -719,7 +723,7 @@ class PlaySession:
                     previous_menu, visible.get("menu") or {}, action, result, response
                 )
                 self.pending_trade = belongings.pending_trade(previous_menu, action, result, obs)
-            self.progress.annotate_answers(visible.get("menu"))
+            self.progress.annotate_answers(visible.get("menu"), obs.get("possessions"))
             advancement.annotate_level_menu(visible.get("menu"), self.saved_stats)
             self.inspecting_property = belongings.inspect_property(
                 visible, self.inspecting_property, decision_turn
@@ -731,6 +735,7 @@ class PlaySession:
             belongings.show_trade(visible.get("menu"), self.pending_trade, obs)
             commerce.annotate_sale(visible.get("menu"), obs.get("possessions") or {}, self.name_of)
             care.annotate(visible.get("menu"), self.magic)
+            care.annotate_charm(visible, obs.get("possessions") or {}, self.magic, self.saved_stats)
             if self.training:
                 self.training.annotate(visible.get("menu"), self.saved_stats)
                 if visible["mode"] == "game" and self.saved_stats:
@@ -790,6 +795,8 @@ class PlaySession:
                             "backing away. Allow time for the cast before HP becomes critical."
                         )
         self_directed = self.new_game and self.goal.get("self_directed") is True
+        if self_directed:
+            belongings.annotate_pickup(visible, obs)
         if self.new_game:
             if self_directed and visible.get("menu"):
                 if choice := opportunities.repair_choice(self, obs, visible["menu"]):
@@ -931,6 +938,10 @@ class PlaySession:
                 visible["guide_check"] = check
         if self_directed and (priorities := self.progress.agenda.summary(self, visible, turn)):
             visible["your_plan"] = priorities
+            guide = visible.get("guide_check") or {}
+            if lower := self.progress.agenda.lower_priority(guide.get("title", "")):
+                guide["your_plan"] = lower
+            self.progress.agenda.request_review(self, visible)
         elif not self_directed and (milestone := opportunities.milestone(visible)):
             visible["next_milestone"] = milestone
         return visible
@@ -1038,7 +1049,10 @@ class PlaySession:
 
     def _ini_overrides(self) -> list[tuple[str, str, str]]:
         base = self.cfg.sandbox_config_dir / "Oblivion_default.ini"
-        overrides = play_ini_overrides(new_game_ini=base if self.fresh else None)
+        overrides = play_ini_overrides(
+            new_game_ini=base if self.fresh else None,
+            long_play=self.opt.max_active_ms is None or self.opt.max_active_ms >= 86_400_000,
+        )
         if self.new_game and not self.fresh:
             overrides.extend([("General", "bAllowConsole", "0"), ("GamePlay", "bGeneralSubtitles", "1")])
         return overrides
@@ -1303,8 +1317,15 @@ class PlaySession:
             time.sleep(0.005)
 
     def _check_wall(self) -> None:
-        if time.monotonic() - self.t_start > self.opt.wall_limit_s:
+        if self.opt.wall_limit_s is not None and time.monotonic() - self.t_start >= self.opt.wall_limit_s:
             raise SessionEnd("wall_limit", f"{self.opt.wall_limit_s:.0f} s")
+
+    def _play_limit(self, turn: int) -> str | None:
+        if self.opt.max_turns is not None and turn >= self.opt.max_turns:
+            return "max_turns"
+        if self.opt.max_active_ms is not None and self._t_ms() >= self.opt.max_active_ms:
+            return "max_active_ms"
+        return None
 
     def _frame_png(self, seq: int) -> str | None:
         bmp = self.mailbox / f"frame_{seq:06d}.bmp"
@@ -1355,6 +1376,7 @@ class PlaySession:
                 self._hold_i += 1
                 if delay > 0:
                     time.sleep(delay)
+            self._check_wall()
             act = self.mailbox / f"act_{self.seq:06d}.txt"
             tmp = self.mailbox / f"act_{self.seq:06d}.tmp"
             tmp.write_text(text, encoding="ascii")
@@ -1667,6 +1689,8 @@ class PlaySession:
     def _cancelled(self) -> bool:
         return (
             self._control() == "stop"
+            or (self.opt.wall_limit_s is not None
+                and time.monotonic() - self.t_start >= self.opt.wall_limit_s)
             or (self.mailbox / "shim_exit.json").is_file()
             or (self.proc is not None and self.proc.poll() is not None)
         )
@@ -1688,9 +1712,13 @@ class PlaySession:
     def _call_driver(self, req: DecisionRequest, model_turn: int, call: int) -> Decision:
         """One driver call. Transport failures (the CLI could not start or printed nothing) are retried
         and never count as invalid replies; a call past the driver timeout ends the session (6.3 step 8)."""
+        if self.opt.wall_limit_s is not None:
+            req.deadline = self.t_start + self.opt.wall_limit_s
         for attempt in range(P.TRANSPORT_RETRIES + 1):
+            self._check_wall()
             d: Decision = self.driver.decide(req)
             self._account(d)
+            self._check_wall()  # A late reply is still billable, but must never become another action.
             err = d.error or ""
             if err == "driver_timeout":
                 raise SessionEnd(
@@ -1778,7 +1806,8 @@ class PlaySession:
                 if err is None:
                     try:
                         if self.new_game:
-                            belongings.check_book_action(mobs, parsed)
+                            agenda.check_planning_action(mobs, parsed)
+                            belongings.check_transfer_action(mobs, parsed)
                         reply = P.validate_reply(
                             V3.resolve_survey_door(parsed, mobs, getattr(self, "manifest", {})),
                             senses=self.opt.senses,
@@ -1901,8 +1930,10 @@ class PlaySession:
             return checkpoints.interaction_target(rec, start, self._sampled_targets)
         if not start.get("pos") or not start.get("rot"):
             return None
-        for _ in range(4):
+        for check in range(checkpoints.ARRIVAL_WAITS):
             fading = bool(self.cur.get("fade_lock"))
+            if fading and check >= 4:
+                return None
             if not checkpoints.interaction_target(rec, self.cur, self._sampled_targets, pending_fade=fading):
                 return None
             self._honour_control()
@@ -1916,8 +1947,13 @@ class PlaySession:
                 or self._progress_event or self._ck_event
             ):
                 return None
-            # Tiny residual motion can settle after walking. Never sample during it.
-            if not self.cur.get("pos") or math.dist(self.cur["pos"], start["pos"]) > 1.0:
+            # Residual motion can outlast the first 100 ms. Bound each wait and
+            # total drift independently. Only a stationary pair qualifies below.
+            if (
+                not self.cur.get("pos")
+                or math.dist(self.cur["pos"], before) > (1.0 if fading else 2.0)
+                or math.dist(self.cur["pos"], start["pos"]) > 4.0
+            ):
                 return None
             if not self.cur.get("fade_lock") and self.cur["pos"] == before:
                 return checkpoints.interaction_target(rec, self.cur, self._sampled_targets)
@@ -1936,10 +1972,8 @@ class PlaySession:
         while True:
             self._honour_control()
             self._check_wall()
-            if model_turn >= self.opt.max_turns:
-                return "max_turns"
-            if self._t_ms() > self.opt.max_active_ms:
-                return "max_active_ms"
+            if limit := self._play_limit(model_turn):
+                return limit
             mobs = self._model_obs(self.cur, model_turn, last)
             if self.trail:
                 self.breadcrumb = self.trail.offer(self.cur, mobs)
@@ -1999,6 +2033,7 @@ class PlaySession:
                 last = P.last_summary(action, before, self.cur)
                 last["result"] = rec["result"]["go_to"]
                 if self.new_game and action["type"] in ("menu_select", "drop"):
+                    V3.annotate_click(last, mobs.get("menu") or {})
                     if delta := belongings.inventory_change(before, self.cur, self.name_of):
                         last["result"]["inventory_change"] = delta
                     if changes := apparel.changes(before, self.cur, self.name_of):
@@ -2106,12 +2141,12 @@ class PlaySession:
                     reached = "stalled"
             if (
                 self.new_game
-                and model_turn >= self.opt.max_turns
+                and (limit := self._play_limit(model_turn))
                 and not self._ck_event
                 and not self.progress.alert
                 and self._entered_world
             ):
-                self._ck_event = "turn_limit"
+                self._ck_event = "turn_limit" if limit == "max_turns" else "active_time_limit"
             if (
                 self.new_game and self.opt.sample_interactions and self.opt.checkpoints
                 and not reached and not self._ck_event and not self._progress_event
@@ -2174,6 +2209,8 @@ class PlaySession:
             return lambda: care.heal(self)
         if typ == "protect":
             return lambda: care.protect(self)
+        if typ == "charm":
+            return lambda: care.charm(self, action["ref"])
         if typ == "recover_magicka":
             return lambda: care.recover_magicka(self)
         if typ == "wait_hour":
@@ -2578,7 +2615,9 @@ class PlaySession:
                 "failure_context": self.progress.failure(
                     stop_reason, self.guide.current() if self.guide else None
                 )
-                if self.new_game and stop_reason in ("dead", "load_menu", "stalled", "give_up", "max_turns")
+                if self.new_game and stop_reason in (
+                    "dead", "load_menu", "stalled", "give_up", "max_turns", "max_active_ms", "wall_limit"
+                )
                 else None,
                 "walkthrough": self.guide.report() if self.guide else None,
                 "model_turns": sum(1 for t in self.turns if t.get("actor") in ("model", "human")),

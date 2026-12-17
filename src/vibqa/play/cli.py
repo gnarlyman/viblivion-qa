@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import uuid
@@ -11,12 +12,14 @@ from dataclasses import replace
 from datetime import UTC
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import Any, Literal, get_args
 
 from vibqa.config import AppConfig
 from vibqa.play.drivers import MODEL_DRIVERS
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.play.recovery import MAX_RECOVERIES, recovery_node
+
+LimitMode = Literal["combined", "turns", "wall", "active", "unlimited"]
 
 
 def add_play_parser(sub: Any) -> None:
@@ -91,6 +94,10 @@ def add_play_parser(sub: Any) -> None:
     )
     st.add_argument(
         "--stale-inner", default="scan_then_activate", help="Mock plan wrapped by --mock-plan stale"
+    )
+    st.add_argument(
+        "--limit-mode", choices=get_args(LimitMode), default="combined",
+        help="Stop on the first configured limit (combined), one selected limit, or no run budget.",
     )
     st.add_argument("--max-turns", type=int, default=None)
     st.add_argument(
@@ -189,6 +196,14 @@ def _control(d: Path, cmd: str) -> None:
     line = {"id": uuid.uuid4().hex[:12], "cmd": cmd, "at": datetime.now(UTC).isoformat()}
     with open(d / "control.jsonl", "ab") as fh:
         fh.write((json.dumps(line) + "\n").encode("utf-8"))
+
+
+def request_stop(d: Path) -> None:
+    """Request normal teardown, including when the shim is in the middle of a turn."""
+    _control(d, "stop")
+    for mb in d.glob("mailbox*"):
+        if mb.is_dir() and not (mb / "stop").exists():
+            (mb / "stop").write_text("stop\n", encoding="ascii")
 
 
 def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, rules: str) -> Any:
@@ -309,17 +324,19 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
             raise SystemExit(str(exc)) from exc
         if batch["scope"]["goal"] != args.goal or batch["scope"]["build"] != build["id"]:
             raise SystemExit("breadcrumb snapshot requires a matching goal and build")
+    mode = args.limit_mode
+    turns = args.max_turns if args.max_turns is not None else cfg.play.max_turns
     opt = PlayOptions(
         goal=args.goal,
         breadcrumbs=batch,
         walkthrough=args.walkthrough,
         start_seed=seed,
-        max_turns=args.max_turns if args.max_turns is not None else cfg.play.max_turns,
+        max_turns=turns if mode in ("combined", "turns") else None,
         driver_timeout_s=args.driver_timeout_s
         if args.driver_timeout_s is not None
         else cfg.play.driver_timeout_s,
-        wall_limit_s=args.wall_limit_s,
-        max_active_ms=args.max_active_ms,
+        wall_limit_s=args.wall_limit_s if mode in ("combined", "wall") else None,
+        max_active_ms=args.max_active_ms if mode in ("combined", "active") else None,
         hold_timeout_s=args.hold_timeout_s,
         keep_sandbox=args.keep_sandbox,
         skip_idle_check=args.skip_idle_check,
@@ -332,6 +349,12 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         sample_interactions=args.sample_interactions,
         driver_images=cfg.play.driver_images if args.driver_images is None else args.driver_images,
     )
+    if (
+        (opt.max_turns is not None and opt.max_turns <= 0)
+        or (opt.max_active_ms is not None and opt.max_active_ms <= 0)
+        or (opt.wall_limit_s is not None and (not math.isfinite(opt.wall_limit_s) or opt.wall_limit_s <= 0))
+    ):
+        raise SystemExit("Limits must be finite and positive. Use --limit-mode unlimited to omit all.")
     rules = driver_rules(opt)
     model_new_game = clean and (args.driver or cfg.play.driver_provider) in MODEL_DRIVERS
     max_recoveries = (1 if args.recoveries is None else args.recoveries) if model_new_game else 0
@@ -353,7 +376,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
             driver = _make_driver(cfg, args, sdir, rules)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
-        if recovery is not None:
+        if recovery is not None and initial.wall_limit_s is not None:
             wall_remaining = initial.wall_limit_s - (monotonic() - started)
             if wall_remaining <= 0:
                 break
@@ -400,8 +423,8 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
             active_ms += virtual_ms
         cost = res.get("cost_usd")
         total_cost = None if cost is None or total_cost is None else total_cost + cost
-        turns_remaining = initial.max_turns - model_turns
-        active_remaining = initial.max_active_ms - active_ms
+        turns_remaining = None if initial.max_turns is None else initial.max_turns - model_turns
+        active_remaining = None if initial.max_active_ms is None else initial.max_active_ms - active_ms
         if (
             len(attempts) > max_recoveries
             or res.get("stop_reason") not in ("dead", "load_menu", "stalled")
@@ -409,9 +432,9 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
             or res.get("sandbox_removed") is not True
             or res.get("result_write_error")
             or not accounted
-            or turns_remaining <= 0
-            or active_remaining <= 0
-            or monotonic() - started >= initial.wall_limit_s
+            or (turns_remaining is not None and turns_remaining <= 0)
+            or (active_remaining is not None and active_remaining <= 0)
+            or (initial.wall_limit_s is not None and monotonic() - started >= initial.wall_limit_s)
         ):
             break
         nid = recovery_node(res, opt.from_node, retried)
@@ -530,12 +553,7 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         print(json.dumps({"session_id": args.session_id, "cmd": cmd}))
         return 0
     if cmd == "stop":
-        _control(d, "stop")
-        # The shim reads this between frames, so a turn in progress stops too (T8). One mailbox per launch
-        # attempt; a new file in each (creating a file never conflicts with a reader).
-        for mb in d.glob("mailbox*"):
-            if mb.is_dir() and not (mb / "stop").exists():
-                (mb / "stop").write_text("stop\n", encoding="ascii")
+        request_stop(d)
         print(json.dumps({"session_id": args.session_id, "cmd": "stop"}))
         return 0
     if cmd == "act":

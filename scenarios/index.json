@@ -7433,6 +7433,31 @@
         "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
       },
       "source_sha256": "298d4c9f9669c626cd10e34de19b1e393128d2022eef850e55999fd0ee02c702"
+    },
+    {
+      "name": "s_probe_level_up_0003904e_00030534_49700fb370",
+      "subsystem": "Skills",
+      "status": "confirmed",
+      "intent": "Check sleep and a saved level increase with base gains {'Willpower': 4, 'Speed': 5, 'Endurance': 4} for Bed (0003904E) in 00030534.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1519,
+      "shot_frames": [
+        787,
+        850,
+        1161,
+        1298,
+        1374
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "play_source": {
+        "session_id": "L5_terra_128",
+        "node_id": "L5_terra_128_t00116",
+        "turn": 129,
+        "model_turn": 12,
+        "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3"
+      },
+      "source_sha256": "c1d6161712746810604ccda4a8561937c3e1244af87d245a27ddf71c4e4da566"
     }
   ]
 }

@@ -7,6 +7,74 @@ import pytest
 from vibqa.web import ai as ai_web
 
 
+def test_start_form_pins_checkpoint_and_sends_explicit_limits() -> None:
+    pw = pytest.importorskip("playwright.sync_api")
+    static = Path(ai_web.__file__).with_name("static")
+    with pw.sync_playwright() as p:
+        if not Path(p.chromium.executable_path).exists():
+            pytest.skip("Install Playwright Chromium to run the AI start check")
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(2500)
+        page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
+        page.route("http://qa/views/*.js",
+                   lambda r: r.fulfill(path=static / "views" / r.request.url.split("/")[-1]))
+        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        old = dict(node_id="pilot_t00012", build_id=135, goal="field_training", location="Test inn",
+                   level=3, driver="codex-cli", model="test-pilot", images=False, effort="low")
+        options = dict(builds=[dict(id=135, label="Test build")], source=old,
+                       shim_ready=True, max_recoveries=3,
+                       goals=[dict(id="field_training", mode="save", text="Choose your own goals."),
+                              dict(id="new_game", mode="new", text="Begin.")],
+                       defaults=dict(driver="claude-cli", model="default", max_turns=80),
+                       drivers={"codex-cli": "", "claude-cli": "", "openai-compatible": "", "mock": ""})
+        page.route("**/api/ai/start-options*", lambda r: r.fulfill(json=options))
+        newer = old | dict(node_id="pilot_t00099")
+        page.route("**/api/ai/checkpoints*", lambda r: r.fulfill(json={"nodes": [newer]}))
+        sent = []
+
+        def send(route):
+            sent.append((route.request.post_data_json, route.request.headers.get("x-vibqa-action")))
+            if len(sent) == 1:
+                route.fulfill(status=422, json={"detail": "Checkpoint refused."})
+            else:
+                route.fulfill(status=202, json={"session_id": "child"})
+
+        page.route("**/api/ai/sessions", send)
+        page.route("**/api/ai/start-status/child", lambda r: r.fulfill(json={"session_id": "child"}))
+        page.goto("http://qa/#ai?start=1&from=pilot_t00012")
+        page.evaluate("""async () => {
+            await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+        }""")
+        assert page.locator('[name=model]').input_value() == "test-pilot"
+        assert page.locator('[name=from_node]').input_value() == old["node_id"]
+        page.locator('[name=driver]').select_option("openai-compatible")
+        page.locator('[name=model]').fill("vendor/other:8b")
+        page.locator('[name=limit_mode]').select_option("turns")
+        page.locator('[name=max_turns]').fill("16")
+        page.get_by_role("button", name="Start run").click()
+        page.get_by_text("Checkpoint refused.").wait_for()
+        body, header = sent[0]
+        assert header == "play" and body["from_node"] == old["node_id"]
+        assert body["model"] == "vendor/other:8b" and body["max_turns"] == 16 and not body.get("effort")
+        assert body["limit_mode"] == "turns" and "wall_minutes" not in body
+        page.locator('[name=limit_mode]').select_option("wall")
+        assert page.locator('[name=max_turns]').is_hidden()
+        assert page.locator('[name=wall_minutes]').is_visible()
+        assert page.locator('[name=active_minutes]').is_hidden()
+        page.locator('[name=limit_mode]').select_option("unlimited")
+        assert page.locator('[name=wall_minutes]').is_hidden()
+        assert page.locator('[name=recoveries]').is_visible()
+        page.locator('[name=goal]').select_option("new_game")
+        page.locator('[name=start]').select_option("new")
+        page.get_by_role("button", name="Start run").click()
+        page.wait_for_url("http://qa/#ai?s=child")
+        assert len(sent) == 2 and not sent[-1][0]["from_node"]
+        assert sent[-1][0]["limit_mode"] == "unlimited"
+        assert not {"wall_minutes", "active_minutes", "max_turns"} & sent[-1][0].keys()
+        browser.close()
+
+
 def test_preview_identity_and_first_frame() -> None:
     pw = pytest.importorskip("playwright.sync_api")
     static = Path(ai_web.__file__).with_name("static")

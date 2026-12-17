@@ -116,6 +116,31 @@ def _output(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
     return records
 
 
+@pytest.mark.parametrize("mode, expected", [
+    ("combined", (16, 17000, 43.0)), ("turns", (16, None, None)),
+    ("active", (None, 17000, None)), ("wall", (None, None, 43.0)),
+    ("unlimited", (None, None, None)),
+])
+def test_only_selected_limits_follow_recovery(launcher, mode, expected):
+    launcher.results = [_result(), _result("complete")]
+    assert cli._start(launcher.cfg, _args("--limit-mode", mode)) == 0
+    branch = launcher.options[1]
+    assert (branch.max_turns, branch.max_active_ms, branch.wall_limit_s) == expected
+
+
+def test_disabled_limits_do_not_exhaust_recovery(launcher):
+    launcher.results = [_result(model_turns=250, virtual_ms=70_000, elapsed=80), _result("complete")]
+    assert cli._start(launcher.cfg, _args("--limit-mode", "unlimited")) == 0
+    assert len(launcher.options) == 2
+
+
+@pytest.mark.parametrize("seconds", ["nan", "inf", "0", "-1"])
+def test_invalid_time_limit_cannot_become_unlimited(launcher, seconds):
+    with pytest.raises(SystemExit, match="positive"):
+        cli._start(launcher.cfg, _args("--limit-mode", "wall", "--wall-limit-s", seconds))
+    assert not launcher.events
+
+
 @pytest.mark.parametrize("reason", ["dead", "load_menu"])
 def test_default_recovers_latest_save_with_new_driver_and_shared_limits(
     reason: str,
