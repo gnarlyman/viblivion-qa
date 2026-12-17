@@ -20,3 +20,12 @@
 - **No commit is to blame yet:** an earlier one-run-per-build bisect (103/90 bright, 121/124/142 dark, 143 bright) is invalid because of the two modes.
 - **Lead (unverified):** on Retail, cdb shows the cloud emitter's 1.833 s lifespan scaled by 2.5 to 4.58 s. Dark runs lose the haze at about 1.83 s, as if the scaled lifespan never reaches the drawn particles; possibly a race with background loading. Even bright runs stay about 14 below Retail.
 - **Next:** log (no breakpoints) in `MagicFogProjectile::Init3D` / `AdjustParticles` and the per-frame emitter lifespan, over 6 or more runs of build 164.
+
+**2026-12-16 follow-up (logging builds, no breakpoints; local branch `diag/g82-fog`, builds 253 and 255):**
+- **Lifespan theory disproved.** In dark runs, `MagicFogProjectile::AdjustParticles` (`MagicFogProjectile.cpp:421`) does scale the drawn systems' lifespans from 1.83 to 4.58 s, and particles live about 4.7 s (V#11294 `FogDiag.log`).
+- **The mode is set before the cast.** At f968 dark and bright differ in 7722 pixels, all warm light from the left candle area. Within a mode, runs are bit-identical (dark: V#8482, V#11141, V#11278, V#11283, V#11291; bright: V#11286, V#11293). The "haze" is the fog light on room surfaces, which bright and Retail show and dark lacks.
+- **Bright is rare:** 1 of 15 runs (V#11293; dark V#11291-11296, V#11302-11304, V#11310-11312, V#11322, V#11325, V#11326).
+- **The light log is deterministic within a mode:** V#11302 vs V#11303 show 0 differences in 530 entries. One bright `LightDiag.log` (build 255) diffed against a dark one (`E:\ViblivionQA\scratch\openitems\lightcmp.py`) should show which light assignment differs.
+- **Lead (unproven):** light-to-object assignment depends on load order. Ties in `BSShaderLightingProperty::AttachLight` (about line 303) keep insertion order.
+- **Neither mode matches Retail.** Dark is closer at f968, bright at f4253.
+- **Parked:** too rare to chase cheaply. Images: `E:\ViblivionQA\scratch\openitems\g82_*.png` (local).
