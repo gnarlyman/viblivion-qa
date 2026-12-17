@@ -1,0 +1,218 @@
+diff --git a/src/BSShader/Lighting30Shader.cpp b/src/BSShader/Lighting30Shader.cpp
+index 8586376..74c7ce6 100644
+--- a/src/BSShader/Lighting30Shader.cpp
++++ b/src/BSShader/Lighting30Shader.cpp
+@@ -92,6 +92,7 @@
+ #include <math.h>
+ #include <new>
+ #include "Oblivion/BSFogProperty.h"
++void P117Diag_Note(const char*, const NiObjectNET*, NiProperty*);
+ #include "Oblivion/Magic/MagicShaderHitEffect.h"
+ #include "SDK/BSMemory/MemoryHeap.h"
+ #include <stdio.h>
+@@ -1025,6 +1026,7 @@ void Lighting30Shader::UpdateTexEffectConstants(NiGeometry* apGeometry, BSShader
+         BSFogProperty* pFog = (BSFogProperty*)pState->GetAt(NiProperty::FOG);
+         if (pFog)
+         {
++            if (!NiIsKindOf(BSFogProperty, pFog)) P117Diag_Note("Sshader-read-A(plain NiFogProperty!)", apGeometry, pFog);
+             float fStart = pFog->Start;
+             float fEnd = pFog->End;
+             if (fEnd != 0.0f || fStart != 0.0f)
+@@ -1706,6 +1708,7 @@ UInt32 Lighting30Shader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInst
+         BSFogProperty* pFog = (BSFogProperty*)apState->GetFog();
+         if (pFog)
+         {
++            if (!NiIsKindOf(BSFogProperty, pFog)) P117Diag_Note("Sshader-read-B(plain NiFogProperty!)", apGeometry, pFog);
+             float fStart = pFog->Start;
+             float fEnd = pFog->End;
+             if (fEnd == 0.0f && fStart == 0.0f)
+diff --git a/src/Gamebryo2.0/CORELIBS/NiMain/NiAVObject.cpp b/src/Gamebryo2.0/CORELIBS/NiMain/NiAVObject.cpp
+index 15ded39..7580f28 100644
+--- a/src/Gamebryo2.0/CORELIBS/NiMain/NiAVObject.cpp
++++ b/src/Gamebryo2.0/CORELIBS/NiMain/NiAVObject.cpp
+@@ -66,6 +66,8 @@
+ #include <math.h>
+ #include <new>
+ #include "Oblivion/BSFogProperty.h"
++void P117Diag_Note(const char*, const NiObjectNET*, NiProperty*);
++#include "Oblivion/BSFogProperty.h"
+ #include "Oblivion/Magic/MagicShaderHitEffect.h"
+ #include "SDK/BSMemory/MemoryHeap.h"
+ #include <stdio.h>
+@@ -256,6 +258,9 @@ NiPointer<NiPropertyState> NiAVObject::PushLocalProperties(NiPropertyState* pkPa
+         if (!property)
+             continue;
+         const int type = property->Type();
++#ifdef VIBLIVION
++        if (type == NiProperty::FOG && !NiIsKindOf(BSFogProperty, property)) P117Diag_Note("Pplain-in-list", this, property);
++#endif
+ #ifdef VIBLIVION
+         // Some NIFs carry a plain NiFogProperty. Keep the inherited scene fog
+         // since the lighting shaders read BSFogProperty's extra Start and End fields.
+diff --git a/src/Gamebryo2.0/CORELIBS/NiMain/NiFogProperty.cpp b/src/Gamebryo2.0/CORELIBS/NiMain/NiFogProperty.cpp
+index ea73944..2916dcb 100644
+--- a/src/Gamebryo2.0/CORELIBS/NiMain/NiFogProperty.cpp
++++ b/src/Gamebryo2.0/CORELIBS/NiMain/NiFogProperty.cpp
+@@ -6,6 +6,103 @@
+ #include "Gamebryo2.0/CORELIBS/NiSystem/NiSystem.h"
+ #include <string.h>
+ 
++#ifdef VIBLIVION
++// ---- P117 DIAG (test only, never pushed) ----
++#include <windows.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <new>
++#include "Oblivion/BSFogProperty.h"
++void P117Diag_Note(const char* apSite, const NiObjectNET* apOwner, NiProperty* apProp)
++{
++    static const void* s_seen[8192];
++    static int s_n = 0;
++    for (int i = 0; i < s_n; ++i)
++        if (s_seen[i] == (const void*)((size_t)apProp ^ (size_t)apSite[0]))
++            return;
++    static FILE* s_f = nullptr;
++    if (!s_f)
++    {
++        char path[260];
++        sprintf(path, "E:/ViblivionQA/notes/pr117_g134_pr16/diag/P117Diag_%lu.log", (unsigned long)GetCurrentProcessId());
++        s_f = fopen(path, "w");
++    }
++    if (!s_f || s_n >= 8192) return;
++    s_seen[s_n++] = (const void*)((size_t)apProp ^ (size_t)apSite[0]);
++    const bool bBS = NiIsKindOf(BSFogProperty, apProp);
++    const BSFogProperty* pB = (const BSFogProperty*)apProp;
++    NiFogProperty* pF = (NiFogProperty*)apProp;
++    fprintf(s_f, "%s prop=%p rtti=%s bsfog=%d sizeofNi=%zu sizeofBS=%zu depth=%g fog=%u owner='%s' StartEnd(read at BS offsets)=%g,%g\n",
++        apSite, (void*)apProp, apProp->GetRTTI()->GetName(), (int)bBS, sizeof(NiFogProperty), sizeof(BSFogProperty),
++        pF->GetDepth(), (unsigned)pF->GetFog(), apOwner && apOwner->GetName() ? apOwner->GetName() : "?", pB->Start, pB->End);
++    fflush(s_f);
++}
++#include <intrin.h>
++#include <dbghelp.h>
++static void P117Diag_Caller(void* apAddr, NiProperty* p)
++{
++    typedef BOOL (WINAPI *PFN_Init)(HANDLE, PCSTR, BOOL);
++    typedef BOOL (WINAPI *PFN_From)(HANDLE, DWORD64, PDWORD64, PSYMBOL_INFO);
++    static PFN_Init pInit; static PFN_From pFrom; static bool s_ok = false, s_tried = false;
++    if (!s_tried)
++    {
++        s_tried = true;
++        HMODULE h = LoadLibraryA("dbghelp.dll");
++        if (h)
++        {
++            pInit = (PFN_Init)GetProcAddress(h, "SymInitialize");
++            pFrom = (PFN_From)GetProcAddress(h, "SymFromAddr");
++            const char* path = getenv("P117_PDB");
++            s_ok = pInit && pFrom && pInit(GetCurrentProcess(), path, TRUE);
++        }
++    }
++    char name[300] = "?";
++    if (s_ok)
++    {
++        char buf[sizeof(SYMBOL_INFO) + 256];
++        SYMBOL_INFO* si = (SYMBOL_INFO*)buf;
++        memset(si, 0, sizeof(*si));
++        si->SizeOfStruct = sizeof(SYMBOL_INFO);
++        si->MaxNameLen = 255;
++        DWORD64 d = 0;
++        if (pFrom(GetCurrentProcess(), (DWORD64)apAddr, &d, si))
++            sprintf(name, "%s+0x%llx", si->Name, (unsigned long long)d);
++    }
++    else
++        sprintf(name, "addr=%p base=%p", apAddr, (void*)GetModuleHandleA(nullptr));
++    static char s_names[64][300]; static int s_nn = 0;
++    for (int i = 0; i < s_nn; ++i) if (!strcmp(s_names[i], name)) return;
++    if (s_nn >= 64) return;
++    strcpy(s_names[s_nn++], name);
++    P117Diag_Note("Scaller", nullptr, p);
++    char path2[260];
++    sprintf(path2, "E:/ViblivionQA/notes/pr117_g134_pr16/diag/P117Callers_%lu.log", (unsigned long)GetCurrentProcessId());
++    FILE* f = fopen(path2, "a");
++    if (f) { fprintf(f, "CALLER %s" "\n", name); fclose(f); }
++}
++void P117Diag_FogRead(NiProperty* p)
++{
++    if (p && strcmp(p->GetRTTI()->GetName(), "NiFogProperty") == 0)
++    {
++        P117Diag_Note("Sread-via-propertystate(plain NiFogProperty!)", nullptr, p);
++        P117Diag_Caller(_ReturnAddress(), p);
++    }
++}
++void* P117Diag_AllocFog()
++{
++    static int s_poison = -1;
++    if (s_poison < 0) s_poison = getenv("P117_POISON") ? 1 : 0;
++    if (!s_poison)
++        return nullptr;
++    void* m = ::operator new(sizeof(BSFogProperty));
++    memset(m, 0, sizeof(BSFogProperty));
++    BSFogProperty* b = (BSFogProperty*)m;
++    b->Start = 0.0f;
++    b->End = 1.0f;   // read past a plain NiFogProperty: everything fogged at distance 1
++    return m;
++}
++#endif
++
+ // INIT PC1.2.1 0x00A0A770 XB1.2.1 ? PC1.2 0x00A063A0 PC1.1 0x009EA8D0 PC1.0 0x009D9280 XB1.0 ?.
+ // GLOBAL PC1.2.1 0x00B401F4 XB1.2.1 0x82A85A78 PC1.2 0x00BA4EA4 PC1.1 0x00B671CC PC1.0 0x00B4D544 XB1.0 ?. Name src: Gamebryo 1.2.2.6
+ NiImplementRTTI(NiFogProperty, NiProperty);
+@@ -31,7 +128,12 @@ void NiFogProperty::CopyMembers(NiFogProperty* pkDest, NiCloningProcess& kClonin
+ // FUNCTION PC1.2.1 0x00740DC0 XB1.2.1 0x8263BDA8 PC1.2 0x008FF060 PC1.1 0x007E66E0 PC1.0 0x007E6510 XB1.0 ?.
+ NiObject* NiFogProperty::CreateClone(NiCloningProcess& kCloning)
+ {
++#ifdef VIBLIVION
++    void* pDiagMem = P117Diag_AllocFog();
++    NiFogProperty* pkDest = pDiagMem ? new (pDiagMem) NiFogProperty : new NiFogProperty;
++#else
+     NiFogProperty* pkDest = new NiFogProperty;
++#endif
+     CopyMembers(pkDest, kCloning);
+     return pkDest;
+ }
+@@ -40,6 +142,10 @@ NiObject* NiFogProperty::CreateClone(NiCloningProcess& kCloning)
+ // FUNCTION PC1.2.1 0x00740E90 XB1.2.1 ? PC1.2 0x008FF130 PC1.1 0x007E6780 PC1.0 0x007E65B0 XB1.0 ?.
+ NiObject* NiFogProperty::CreateObject()
+ {
++#ifdef VIBLIVION
++    if (void* pDiagMem = P117Diag_AllocFog())
++        return new (pDiagMem) NiFogProperty;
++#endif
+     return new NiFogProperty;
+ }
+ 
+diff --git a/src/Gamebryo2.0/CORELIBS/NiMain/NiPropertyState.h b/src/Gamebryo2.0/CORELIBS/NiMain/NiPropertyState.h
+index 5797530..f7ae3e6 100644
+--- a/src/Gamebryo2.0/CORELIBS/NiMain/NiPropertyState.h
++++ b/src/Gamebryo2.0/CORELIBS/NiMain/NiPropertyState.h
+@@ -19,6 +19,7 @@ class NiZBufferProperty;
+ // Oblivion's embedded property state owns ten intrusive property pointers.
+ // Type location src: OR PDB.
+ // CLASS NiPropertyState. Name src: EXE
++void P117Diag_FogRead(NiProperty*);
+ class NiPropertyState : public NiRefObject
+ {
+ public:
+@@ -51,6 +52,9 @@ public:
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     NiFogProperty* GetFog() const
+     {
++#ifdef VIBLIVION
++        P117Diag_FogRead(m_aspProps[NiProperty::FOG].m_pObject);
++#endif
+         return reinterpret_cast<NiFogProperty*>(
+             static_cast<NiProperty*>(m_aspProps[NiProperty::FOG]));
+     }
+@@ -102,7 +106,11 @@ public:
+     // Name src: inferred.
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     NiProperty* GetAt(UInt32 index) const
+-    { return index < PROPERTY_COUNT ? m_aspProps[index].m_pObject : 0; }
++    {
++#ifdef VIBLIVION
++        if (index == NiProperty::FOG) P117Diag_FogRead(m_aspProps[index].m_pObject);
++#endif
++        return index < PROPERTY_COUNT ? m_aspProps[index].m_pObject : 0; }
+     // Name src: Gamebryo 1.2.2.6.
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     NiPointer<NiProperty>& operator[](SInt32 index)

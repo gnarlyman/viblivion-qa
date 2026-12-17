@@ -1,0 +1,115 @@
+# G-135 check (v2: coc closes the console, so reopen it before the load): load into another cell with fCellAppTime ~100,000 s. Same as s_door_abomb_rebase_qs up to the
+# console save qa_rb (door mid-swing, console open), then coc RoxeyInn, then console load qa_rb (back into
+# BravilMagesGuild2ndFloor, which may still be in the interior buffer), close the console so the door swings
+# again, then close the door from the console. Compare loading screen, console state, door angle and clock.
+# shot: s800 @800
+# shot: s1734 @1734
+# shot: s1844 @1844
+# shot: s1880 @1880
+# shot: s1896 @1896
+# shot: s1920 @1920
+# shot: s1960 @1960
+# shot: s2000 @2000
+# shot: s2040 @2040
+# shot: s2076 @2076
+# shot: s2086 @2086
+# shot: s2094 @2094
+# shot: s2102 @2102
+# shot: s2110 @2110
+# shot: s2118 @2118
+# shot: s2126 @2126
+# shot: s2134 @2134
+# shot: s2142 @2142
+# shot: s2150 @2150
+# shot: s2158 @2158
+# shot: s2166 @2166
+# shot: s2174 @2174
+# shot: s2182 @2182
+# shot: s2190 @2190
+# shot: s2198 @2198
+# shot: s2206 @2206
+# shot: s2214 @2214
+# shot: s2222 @2222
+# shot: s2230 @2230
+# shot: s2238 @2238
+# shot: s2246 @2246
+# shot: s2254 @2254
+# shot: s2262 @2262
+# shot: s2270 @2270
+# shot: s2278 @2278
+# shot: s2286 @2286
+# shot: s2294 @2294
+# shot: s2306 @2306
+# shot: s2312 @2312
+# shot: s2318 @2318
+# shot: s2324 @2324
+# shot: s2330 @2330
+# shot: s2336 @2336
+# shot: s2342 @2342
+# shot: s2348 @2348
+# shot: s2354 @2354
+# shot: s2360 @2360
+# shot: s2366 @2366
+# shot: s2372 @2372
+# shot: s2378 @2378
+# shot: s2384 @2384
+# shot: s2390 @2390
+# shot: s2396 @2396
+# shot: s2402 @2402
+# shot: s2408 @2408
+# shot: s2414 @2414
+# shot: s2440 @2440
+# shot: s2480 @2480
+# shot: s2520 @2520
+# shot: s2640 @2640
+# shot: s2700 @2700
+# shot: s2780 @2780
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tai\nplayer.SetFactionRank 00022296 0\ncoc BravilMagesGuild2ndFloor
+982 key_down 0x29
+986 key_up 0x29
+1212 key_down 0x29
+1216 key_up 0x29
+1224 paste player.SetPos X 20\nplayer.SetPos Y 308.4\nplayer.SetPos Z -2\nplayer.SetAngle Z 90\nplayer.SetAngle X 0
+1466 paste SetINI "fAnimationMult:General" 100000
+1550 key_down 0x29
+1554 key_up 0x29
+1614 key_down 0x29
+1618 key_up 0x29
+1626 paste SetINI "fAnimationMult:General" 1
+1700 key_down 0x29
+1704 key_up 0x29
+1744 key_down 0x29
+1748 key_up 0x29
+1756 paste prid 0005101A\nActivate player 1
+1834 key_down 0x29
+1838 key_up 0x29
+1846 key_down 0x29
+1850 key_up 0x29
+1870 paste save qa_rb
+1900 paste coc RoxeyInn
+2060 key_down 0x29
+2064 key_up 0x29
+2072 paste load qa_rb
+2300 key_down 0x29
+2304 key_up 0x29
+2500 key_down 0x29
+2504 key_up 0x29
+2512 paste prid 0005101A\nActivate player 1
+2600 key_down 0x29
+2604 key_up 0x29

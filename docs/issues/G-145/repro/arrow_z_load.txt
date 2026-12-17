@@ -1,0 +1,15 @@
+@repro x64 stuck arrow with no saved target: load x64arrowZ
+; x64arrowZ.ess has one arrow stuck in Aelwin whose saved target ID resolves to 0
+; (as when the target's plugin is no longer loaded). Retail and a fixed build load it.
+@fps 60
+@wait 3s
+@echo loading x64arrowZ
+load x64arrowZ
+@wait load
+@wait 5s
+@echo loaded and still running
+@screenshot afterload
+player.SetAngle Z 270
+@wait 2s
+@screenshot afterload2
+@echo done

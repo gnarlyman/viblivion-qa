@@ -1,8 +1,8 @@
-# H-280 (was G-135): under the shim, `@fps` repro scripts stall on #113 builds (PR115-6 ragdoll repro)
+# H-280 (was G-135): the shim's frame clock is wrong on #113 render-thread builds: `@fps` repros stall, and state and screenshots are one frame off
 
 **Classification:** Harness / QA Issue: `QA Shim` (`vib_sdl2_shim.cpp` virtual clock), triggered by builds that contain [new-coke/viblivion#113](https://github.com/new-coke/viblivion/pull/113) (render thread). **Not a game hang:** `Oblivion64.exe` passes the same script when it runs without the shim.
 
-**Status:** open (harness). Not fixed. No game PR is needed.
+**Status:** **FIXED IN QA** on branch `qa/shim-main-thread-sampling` (`b79e94c`), 2026-12-16; see "Fix" below. No game PR is needed.
 
 ## Summary
 
@@ -59,6 +59,33 @@ Earlier passing runs: the DB holds no harness run of `6_ragdoll_corpse_fireball_
 - The 5 s per frame figure was not derived exactly from the valve arithmetic. The 240 FPS runs stall at about 2.5 s per frame.
 - The unshimmed passes (V#10024, V#10028) are single tier-0 runs at real-clock speed. Their timing is not deterministic.
 - Possible harness fixes, not implemented: have the shim advance virtual time in its `Sleep`/`SleepEx` hooks on the main thread, or make the repro runner force `iMaxFPS = 0` under `--shim`, since the shim already paces frames. A game-side note for #113, also not a bug in real time: `LimitFrame` assumes one present per main iteration on the main thread.
+
+## Second symptom: state and screenshots one frame off (found 2026-12-16 in the #16 sweep)
+- On #113 builds the shim recorded menu opens one frame late (175: 619 of 661 opens at +1 against #115-only 147; `main` 151: 1 of 543), while closes matched and the game clock stayed within one frame. The comparator counts unpaused frames, so every console use added one frame of misalignment: state-track scores fell to 25–50 % (`s_console_world_cmds` V#10105 50 % vs V#8947 100 % on the same Retail golden R#5821) and sweeps reported false STATE/SYSTEM FAILURE verdicts.
+- Harness screenshots were usually taken by the render thread's previous frame, so shots during motion or right after an input were one frame early (`s_spawn_guard_fp` f775 still in third person; `s_look_around` f1516 about 17° off).
+- Same root as the stall: #113 presents gameplay frames from its render thread, and the shim ended its frame at every present. Menu, loading and autosave frames still present on the main thread.
+
+## Fix (`b79e94c`)
+- The runner also resolves `WinMain` from the PDB (`main_loop`, `main_loop_size`). When the main loop's `SDL_PumpEvents` (return address inside `WinMain`) closes a frame that had no main-thread present, the shim ends the frame there, before the next frame's input. The first such frame switches the shim into "rt mode"; render-thread presents then only show the image. Builds that present every frame on the main thread never switch.
+- In rt mode the shim holds `HarnessTick` until the render thread has presented every frame handed to it, so a screenshot requested in frame N is taken by frame N's present. Trade-off: under the shim, the main thread's update no longer overlaps drawing of the previous frame after `HarnessTick`. Each wait times out after 1 s and the hold turns itself off after 5 timeouts (0 seen).
+- Switches: `VIBQA_MAIN_THREAD_CLOCK=0` turns the change off; `VIBQA_RT_SHOT_SYNC=0` turns off only the shot hold. The run summary gains `shim_main_thread_clock`.
+
+## Fix verification (isolated DLLs via `VIBQA_SHIM_DLL`, existing Retail goldens)
+| Scenario (build 175) | Old shim: run, track %, visual % | New shim: run, track %, visual % | `main` 151 visual % |
+|---|---|---|---|
+| `s_console_world_cmds` | V#10232, 50, 95.3 | V#10260, 100, 95.0 | 94.6 |
+| `s_door_exit` | V#10234, 84, 86.5 | V#10266, 98.9, 95.3 | 99.3 |
+| `s_havok_alchemy_traps` | V#10233, 25, 98.5 | V#10261, 98.0, 98.9 | 99.1 |
+| `s_look_around` | V#10235, 100, 71.0 | V#10267, 100, 97.7 | 98.2 |
+| `s_spawn_guard_fp` | V#10236, 100, 90.1 | V#10269, 100, 98.1 | 96.7 |
+| `s_world_weather_cmds` | V#10231, 25, 96.1 | V#10259, 98.5, 95.4 | 97.3 |
+
+- Menu-open shift on 175 is gone (all opens at +0 against 151); closes stay aligned.
+- `main` 151 with the new shim (V#10273–V#10280): the clock never switches; frames, modes and shot pixels match the old shim apart from scenes that already vary run to run.
+- **Stall:** with the new shim, V#10281 (175, `@fps 60` ragdoll repro) finished `ok`, 4/4, both screenshots written. Old-shim control V#10282 stalled at frame 332 and timed out. The main thread now advances the clock once per frame before the frame limiter runs.
+- Pictures: [`skew_spawn_guard_f775.png`](skew_spawn_guard_f775.png), [`skew_look_around_f1516.png`](skew_look_around_f1516.png).
+- **Not verified:** #113 alone (143/165) with the new shim (`WinMain` resolves there, same code path); one run per build and shim pair. If a future build moves the main loop out of `WinMain`, the shim stays on the old clock, and the run summary then shows rt mode off on a #113 build.
+- Remaining 175-vs-151 differences (`s_door_exit` f1323 torch light and f1853–1953 foliage, `s_world_weather_cmds` f2364 sky) show the same frame with different lighting, so they are rendering differences between builds, not frame offsets. Not investigated.
 
 ## Standalone Oblivion64.exe repro
 

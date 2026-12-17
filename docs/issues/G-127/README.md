@@ -4,7 +4,7 @@
 |---|---|
 | **ID** | `G-127` |
 | **Domain** | Game Issue (`viblivion`): Rendering / animation cadence (#115 fixed-step simulation) |
-| **Status** | **OPEN, minor: verified on #115 `f896df4` (b163) at 240 FPS; not on `main` `04cedf5` (b164)** |
+| **Status** | **FORK PR OPEN (see Fix below), minor: verified on #115 `f896df4` (b163) at 240 FPS; not on `main` `04cedf5` (b164)** |
 | **Related** | [`new-coke/viblivion#115`](https://github.com/new-coke/viblivion/pull/115) (read only), [`G-118`](../G-118/README.md) |
 
 ## Finding
@@ -31,3 +31,34 @@ Advance particle-system and effect-shader particle time by the frame delta outsi
 ## Doubts
 
 The test used 240 FPS only and has not been checked at 144 FPS. Camera, actor animation and UI cadence on #115 were not covered in the time box, apart from what these still-camera shots show.
+
+## Fix (fork branch `fix/g127-particles-per-frame-pr16`, `1651bea`, base #16 `10386f2`, build 223)
+
+- **The original repro showed no flame.** `SE32Brazier` 0001353F is an unlit bowl hidden under the HUD. Its "every 4th pair identical" result came from the first-person hands.
+- **New repro.** [`g127v2_240.txt`](g127v2_240.txt) (also [`_144`](g127v2_144.txt), [`_60`](g127v2_60.txt)): an open fire `ActivatorFlameNode6` 0006717F placed 150 u ahead, HUD hidden, 16 shots one frame step apart. The metric counts consecutive pairs whose fire box changes by under 20 levels.
+- **How the fix works:**
+  - During the tick, `NiPSysUpdateCtlr::Update` notes each particle system it updated, holding a reference.
+  - In `Main::OnIdle`, after `RenderThreadSync()` (render thread idle), main advances them with `Do_UpdateSystem` by `fInterpAlpha` of a tick.
+  - Emission stays on the tick, so spawn counts are unchanged.
+  - Effect-shader particles get the same lead added to the draw timer (`ParticleShader::fTimerLead`).
+  - The lead is off for frames of 15 ms or longer, in menus, and for tiny alphas.
+  - Size: +116 lines in 7 files, all under `#ifdef VIBLIVION`.
+
+| Claim | Verdict | Runs |
+|---|---|---|
+| 240 FPS fire changes every frame | **passed** | b175 V#10853, V#10861: 4/15 unchanged; fix b223 V#10901, V#10902: 0/15; main b164 V#10862: 0/15 |
+| 60 FPS unchanged vs #16 | **passed** | V#10908 (b223) vs V#10875 (b175): all 16 shots bit-identical |
+| Spell fire on an actor at 240 FPS (G-118 script) | **passed** | b175 V#10878: 29.40, 6/7 frames change; fix V#10909, V#10879, V#10822: 29.65–30.18, 7/7 |
+| No change at 60 FPS on 6 magic/particle scenarios | **passed** | b223 vs b175, all identical: V#10911–V#10916 |
+| 144 FPS | **unverified** | each 1-frame shot step there spans about 3 frames, so all builds show 0/15 |
+
+![fire strip 240 FPS](g127_fire_strip_240.png)
+
+The fire strip: rows are b175, fix b219 (the same lead before the 60 FPS gate was added) and main; columns are consecutive shots.
+
+**Not fixed, still at 60 Hz on #115/#16:**
+- first-person arms (4/15 unchanged pairs at 240 FPS on b175 and on the fix)
+- flipbook / texture-transform flame animation
+- fire-light flicker (not checked)
+
+The tests used the harness's `bPhysicsInterpolation=0`.
