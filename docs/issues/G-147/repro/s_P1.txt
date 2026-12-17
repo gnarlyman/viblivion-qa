@@ -1,0 +1,23 @@
+@repro reflist P1: wayshrine altar sent into AnvilWorld with PositionWorld, old Tamriel cell visited, put back in Tamriel, sent into AnvilWorld again, quit
+@fps 60
+@keep
+tai
+tgm
+coc AnvilCastleGate
+@wait load
+@wait 2s
+prid 00175EEA
+PositionWorld -186310 -36968 303 0 AnvilWorld
+@wait 2s
+player.PositionWorld -30314 -14660 5400 0 Tamriel
+@wait load
+@wait 4s
+prid 00175EEA
+PositionWorld -30314 -13660 5300 0 Tamriel
+@wait 2s
+@print 00175EEA.GetInWorldspace Tamriel
+prid 00175EEA
+PositionWorld -186310 -36968 303 0 AnvilWorld
+@wait 2s
+@print 00175EEA.GetInWorldspace AnvilWorld
+@echo done

@@ -1,0 +1,22 @@
+@repro reflist P3: wayshrine altar put in an interior with PositionCell, then its old Tamriel cell visited
+; Expected: the altar stays in TestingHall. Failing build: loading its old Tamriel cell pulls it out of the interior.
+@fps 60
+tai
+tgm
+coc TestingHall
+@wait load
+@wait 2s
+prid 00175EEA
+PositionCell 0 300 0 0 TestingHall
+@wait 2s
+@expect 00175EEA.GetInCell TestingHall == 1
+player.PositionWorld -30314 -14660 5400 0 Tamriel
+@wait load
+@wait 4s
+@print 00175EEA.GetInWorldspace Tamriel
+coc TestingHall
+@wait load
+@wait 3s
+@expect 00175EEA.GetInCell TestingHall == 1
+@screenshot hall
+@echo done
