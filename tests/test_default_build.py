@@ -34,6 +34,28 @@ def test_explicit_build_remains_available_after_a_hundred_new_registrations(tmp_
         _pick_viblivion_build(db, latest + 1)
 
 
+def test_sweep_finds_a_build_older_than_the_newest_hundred(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """H-506: `vibqa sweep --build-id` looked only at the newest 100 builds."""
+    import argparse
+
+    from vibqa import cli
+
+    db = Database(tmp_path / "vibqa.sqlite")
+    db.init_schema()
+    pinned = db.create_build(engine_kind="viblivion", label="old", status="ready")
+    for i in range(100):
+        db.create_build(engine_kind="viblivion", label=f"other-{i}", status="ready")
+    monkeypatch.setattr(cli, "_sync_db", lambda cfg: db)
+    # An invalid --shim-fps stops the sweep right after the build lookup, before any game starts.
+    args = argparse.Namespace(build_id=pinned, shim=True, shim_fps=0)
+    assert cli._run_sweep_cmd(None, args) == 1  # type: ignore[arg-type]
+    out = capsys.readouterr().out
+    assert "not found" not in out
+    assert "--shim-fps" in out
+
+
 def test_default_build_none_eligible(tmp_path: Path) -> None:
     db = Database(tmp_path / "vibqa.sqlite")
     db.init_schema()
