@@ -1,0 +1,156 @@
+@repro PR117 plain NiFogProperty props across Kvatch cells (tcl, fixed camera)
+@view first
+coc KvatchCastleRooms
+@wait load
+@wait 1s
+tcl
+player.moveto 00028765 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c0_28765_a
+@wait 20f
+@screenshot c0_28765_b
+player.moveto 0002ceb8 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c0_2ceb8_a
+@wait 20f
+@screenshot c0_2ceb8_b
+coc KvatchCastleSleepingQuarters
+@wait load
+@wait 1s
+player.moveto 00028a63 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c1_28a63_a
+@wait 20f
+@screenshot c1_28a63_b
+player.moveto 0002ceab -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c1_2ceab_a
+@wait 20f
+@screenshot c1_2ceab_b
+coc KvatchCastleDiningHall
+@wait load
+@wait 1s
+player.moveto 000289e6 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c2_289e6_a
+@wait 20f
+@screenshot c2_289e6_b
+player.moveto 0002ced7 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c2_2ced7_a
+@wait 20f
+@screenshot c2_2ced7_b
+coc KvatchCastleKingsQuarters
+@wait load
+@wait 1s
+player.moveto 00028a53 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c3_28a53_a
+@wait 20f
+@screenshot c3_28a53_b
+player.moveto 00028a41 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c3_28a41_a
+@wait 20f
+@screenshot c3_28a41_b
+coc KvatchCastle
+@wait load
+@wait 1s
+player.moveto 00007b92 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c4_7b92_a
+@wait 20f
+@screenshot c4_7b92_b
+coc KvatchCastlePassageway
+@wait load
+@wait 1s
+player.moveto 0002f9c7 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c5_2f9c7_a
+@wait 20f
+@screenshot c5_2f9c7_b
+coc KvatchMainPlaza
+@wait load
+@wait 1s
+player.moveto 00032b31 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c6_32b31_a
+@wait 20f
+@screenshot c6_32b31_b
+player.moveto 000294f2 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c6_294f2_a
+@wait 20f
+@screenshot c6_294f2_b
+coc KvatchEastEntrance
+@wait load
+@wait 1s
+player.moveto 0005cfcc -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c7_5cfcc_a
+@wait 20f
+@screenshot c7_5cfcc_b
+player.moveto 0005cfbc -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c7_5cfbc_a
+@wait 20f
+@screenshot c7_5cfbc_b
+player.moveto 0005cfb4 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c7_5cfb4_a
+@wait 20f
+@screenshot c7_5cfb4_b
+coc KvatchEastArena
+@wait load
+@wait 1s
+player.moveto 0005d163 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c8_5d163_a
+@wait 20f
+@screenshot c8_5d163_b
+player.moveto 0005d158 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c8_5d158_a
+@wait 20f
+@screenshot c8_5d158_b
+player.moveto 0005d157 -200 -200 110
+player.setangle x 15
+player.setangle z 45
+@wait 20f
+@screenshot c8_5d157_a
+@wait 20f
+@screenshot c8_5d157_b
