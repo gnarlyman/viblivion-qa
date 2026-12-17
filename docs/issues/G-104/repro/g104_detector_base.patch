@@ -1,0 +1,135 @@
+diff --git a/src/BSShader/BSShaderLightingProperty.cpp b/src/BSShader/BSShaderLightingProperty.cpp
+index b8fc0ae..490e84e 100644
+--- a/src/BSShader/BSShaderLightingProperty.cpp
++++ b/src/BSShader/BSShaderLightingProperty.cpp
+@@ -416,11 +416,80 @@ UInt16 BSShaderLightingProperty::GetNumberofLights()
+ 
+ // Name & args src: FNV PDB.
+ // FUNCTION PC1.2.1 0x007EE330 XB1.2.1 0x82706008 PC1.2 0x007FD530 PC1.1 0x0088F660 PC1.0 0x008802E0 XB1.0 ?.
++// G104-TEST (not for merge): detect two threads inside AttachLight at once and widen the race window.
++static volatile LONG s_lG104Owner = 0;
++static volatile LONG s_lG104Overlaps = 0;
++static volatile LONG s_lG104Calls = 0;
++volatile LONG g_lG104MainTid = 0;
++volatile LONG g_lG104MainCalls = 0;
++volatile LONG g_lG104OtherCalls = 0;
++volatile LONG g_lG104Overlaps = 0;
++void G104Log(const char* apMsg)
++{
++    char szPath[MAX_PATH];
++    _snprintf(szPath, sizeof(szPath), "E:\\ViblivionQA\\scratch\\g104\\inst\\g104_%lu.log", GetCurrentProcessId());
++    FILE* pFile = fopen(szPath, "a");
++    if (pFile)
++    {
++        fputs(apMsg, pFile);
++        fclose(pFile);
++    }
++}
++struct G104Guard
++{
++    LONG lMe;
++    bool bOwner;
++    G104Guard()
++    {
++        lMe = (LONG)GetCurrentThreadId();
++        LONG lPrev = InterlockedCompareExchange(&s_lG104Owner, lMe, 0);
++        bOwner = (lPrev == 0);
++        LONG lCalls = InterlockedIncrement(&s_lG104Calls);
++        if (lMe == g_lG104MainTid)
++            InterlockedIncrement(&g_lG104MainCalls);
++        else
++            InterlockedIncrement(&g_lG104OtherCalls);
++        if (!bOwner && lPrev != lMe)
++        {
++            LONG lN = InterlockedIncrement(&s_lG104Overlaps);
++            InterlockedIncrement(&g_lG104Overlaps);
++            if (lN <= 50 || (lN % 100) == 0)
++            {
++                char szMsg[256];
++                _snprintf(szMsg, sizeof(szMsg), "overlap n=%ld calls=%ld me=%ld other=%ld ssncrit=%d tick=%lu\n", lN, lCalls, lMe, lPrev,
++                    (int)ShadowSceneNode::bEnableSSNCrit, GetTickCount());
++                G104Log(szMsg);
++            }
++        }
++        if (lCalls == 1)
++            G104Log("start\n");
++    }
++    // widen the window between the list read and the insert: ~50 us busy wait
++    static void Spin()
++    {
++        LARGE_INTEGER kF, kA, kB;
++        QueryPerformanceFrequency(&kF);
++        QueryPerformanceCounter(&kA);
++        do
++        {
++            YieldProcessor();
++            QueryPerformanceCounter(&kB);
++        } while ((kB.QuadPart - kA.QuadPart) * 1000000 < kF.QuadPart * 50);
++    }
++    ~G104Guard()
++    {
++        if (bOwner)
++            InterlockedExchange(&s_lG104Owner, 0);
++    }
++};
++
+ void BSShaderLightingProperty::AttachLight(ShadowSceneLight* apSSLight, const NiBound* apObjBound)
+ {
++    G104Guard kG104Guard;
+     NiTListItem<ShadowSceneLight*>* pFarther;
+     if (!IsAttachedToLight(apSSLight, apObjBound, &pFarther))
+     {
++        G104Guard::Spin();
+         if (pFarther)
+             kLights.InsertBefore(pFarther, apSSLight);
+         else
+diff --git a/src/TESShared/TESSaveLoadGame.cpp b/src/TESShared/TESSaveLoadGame.cpp
+index 76b9b34..2ae0bc2 100644
+--- a/src/TESShared/TESSaveLoadGame.cpp
++++ b/src/TESShared/TESSaveLoadGame.cpp
+@@ -6975,6 +6975,12 @@ void TESSaveLoadGame::SaveHeader(BSFile* apFile, const char* apFileName)
+ 
+ // GLOBAL PC1.2.1 0x00B05BB4 XB1.2.1 ? PC1.2 0x00B05BB4 PC1.1 0x00AED968 PC1.0 0x00AD7868 XB1.0 ?. Name src: OR PDB
+ extern SettingT<INISettingCollection> sSaveGameSafeCellID;
++void G104Log(const char* apMsg); // G104-TEST (not for merge)
++extern volatile LONG g_lG104MainTid, g_lG104MainCalls, g_lG104OtherCalls, g_lG104Overlaps;
++// G104-TEST (not for merge): readable from a repro script with GetNumericINISetting
++SettingT<INISettingCollection> iG104Loads("iG104Loads:Debug", 0);
++SettingT<INISettingCollection> iG104Overlaps("iG104Overlaps:Debug", 0);
++SettingT<INISettingCollection> iG104OverlapLoads("iG104OverlapLoads:Debug", 0);
+ 
+ // Name & args src: OR PDB.
+ // FUNCTION PC1.2.1 F0x00446CB0 XB1.2.1 ? PC1.2 F0x00683580 PC1.1 F0x00423510 PC1.0 F0x00452C20 XB1.0 ?.
+@@ -6984,6 +6990,13 @@ void TESSaveLoadGame::InitForms(NiTLargeArray<FormAndFlags*>* apInitArray, FormA
+     if (!GetLoading())
+         return;
+     SetIniting(true);
++    { // G104-TEST (not for merge)
++        g_lG104MainTid = (LONG)GetCurrentThreadId();
++        g_lG104MainCalls = g_lG104OtherCalls = g_lG104Overlaps = 0;
++        char szG104[128];
++        _snprintf(szG104, sizeof(szG104), "initforms begin force=%d tick=%lu\n", (int)abForceLoadModels, GetTickCount());
++        G104Log(szG104);
++    }
+ #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 addition
+     if (abForceLoadModels)
+         pIOManager->eLoadingQueuedPriority = IO_TASK_PRIORITY_VERY_LOW;
+@@ -7170,6 +7183,18 @@ void TESSaveLoadGame::InitForms(NiTLargeArray<FormAndFlags*>* apInitArray, FormA
+         if (TESObjectCELL::ExteriorWorld())
+             ((bhkWorld*)TESObjectCELL::spExteriorWorld)->StopBatchingAdds(false);
+     }
++    { // G104-TEST (not for merge)
++        char szG104[128];
++        _snprintf(szG104, sizeof(szG104), "initforms end main=%ld other=%ld overlaps=%ld\n", g_lG104MainCalls, g_lG104OtherCalls, g_lG104Overlaps);
++        if (abForceLoadModels)
++        {
++            iG104Loads.uValue.i++;
++            iG104Overlaps.uValue.i += g_lG104Overlaps;
++            if (g_lG104Overlaps)
++                iG104OverlapLoads.uValue.i++;
++        }
++        G104Log(szG104);
++    }
+     SetIniting(false);
+ }
+ 

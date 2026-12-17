@@ -1,0 +1,27 @@
+# s_g84_point_light_fire (G-84): Roxey Inn common room, first person, standing in front of the lit fireplace (fire and candle point lights); AI off (tai) and the five persistent NPCs near the spawn disabled before the coc, as in s_inn_roxey; player pinned with setpos/setangle; shots of the fire-lit room.
+# G-84 changes the point-light black-out on darkened objects (forced darkness < 1, only set by the Darkness effect, which no vanilla record uses). In this vanilla scene nothing is darkened, so Retail, main and the fix must all show the same fire-lit room. The black-out itself is shown by the @repro script docs/issues/G-84/repro/g84_fire.txt on the forced-darkness test builds.
+# Console commands use paste lines (src/vibqa/script_paste.py)
+# shot: fire_a @1700
+# shot: fire_b @1760
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+825 paste tai\nprid 0002C8D0\ndisable\nprid 0002C8D1\ndisable\nprid 0002C8D2\ndisable\nprid 0002C8D3\ndisable\nprid 0018BA8D\ndisable\ncoc RoxeyInn
+1330 key_down 0x29
+1334 key_up 0x29
+1350 paste player.setpos x 2218.62\nplayer.setpos y 3049.56\nplayer.setpos z 7149.33\nplayer.setangle x 0\nplayer.setangle z 302.7
+1640 key_down 0x29
+1644 key_up 0x29

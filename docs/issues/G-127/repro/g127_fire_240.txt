@@ -1,0 +1,48 @@
+@repro G-127 open fire cadence at 240 FPS
+; Open fire (ActivatorFlameNode6, Fire/FireOpenMedium.nif, 0006717F) 150 units ahead, first person looking down at it, HUD hidden.
+; 16 shots one frame step apart: each pair should differ in the flame.
+; Bug (#115/#16 fixed 60 Hz tick): particle systems only advance on tick frames, so at 240 FPS about every 4th shot pair repeats the flame.
+; Run with [HAVOK] bPhysicsInterpolation=1 (game default). Verdict: g127_metric.py, PASS if no shot pair is unchanged in the flame box.
+@fps 240
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tai
+@view first
+@ref fire = player.PlaceAtMe 0006717F 1 150 0
+player.setangle x 20
+tm
+@wait 3s
+@screenshot b_0
+@wait 1f
+@screenshot b_1
+@wait 1f
+@screenshot b_2
+@wait 1f
+@screenshot b_3
+@wait 1f
+@screenshot b_4
+@wait 1f
+@screenshot b_5
+@wait 1f
+@screenshot b_6
+@wait 1f
+@screenshot b_7
+@wait 1f
+@screenshot b_8
+@wait 1f
+@screenshot b_9
+@wait 1f
+@screenshot b_10
+@wait 1f
+@screenshot b_11
+@wait 1f
+@screenshot b_12
+@wait 1f
+@screenshot b_13
+@wait 1f
+@screenshot b_14
+@wait 1f
+@screenshot b_15
+@wait 1f
+tm

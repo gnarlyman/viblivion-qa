@@ -696,7 +696,7 @@ def test_pin_after_a_coc_never_starts_inside_the_load_even_at_the_scripts_next_e
 
 # Confirmed scenarios added after H-142 (c05a3b4). Their goldens were always captured with the
 # load-safe pins, so there is no older golden for this test to protect (H-186).
-ADDED_AFTER_H142 = frozenset({"s_shadow_fade_gif"})
+ADDED_AFTER_H142 = frozenset({"s_shadow_fade_gif", "s_g147_altar_interior"})
 
 
 def test_load_safe_pins_change_no_confirmed_scenario() -> None:

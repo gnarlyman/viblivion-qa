@@ -1,0 +1,27 @@
+@repro G-147 P3 persistent altar put in an interior, its old Tamriel cell visited, then back to the interior
+; WayshrineAltarAkatosh01Ref (00175EEA) is a persistent activator in Tamriel. PositionCell puts it 300 units in
+; front of the TestingHall arrival point. Expected (Retail logic, fix): it stays in TestingHall. Bug: loading its
+; old Tamriel cell pulls it out of the interior (it is filed under that cell in Tamriel's fixed-ref map).
+; Verdict: the last two @expect lines (FAIL on the bug, PASS on the fix); the Repro_hall_return.png shows the altar or not.
+@fps 60
+tai
+tgm
+coc TestingHall
+@wait load
+@wait 2s
+prid 00175EEA
+PositionCell 255 -1362 -258 0 TestingHall
+@wait 2s
+@expect 00175EEA.GetInCell TestingHall == 1
+@screenshot hall_first
+player.PositionWorld -30314 -14660 5400 0 Tamriel
+@wait load
+fw 00038EEE 1
+@wait 4s
+coc TestingHall
+@wait load
+@wait 3s
+@expect 00175EEA.GetInCell TestingHall == 1
+@expect 00175EEA.GetInWorldspace Tamriel == 0
+@screenshot hall_return
+@echo done

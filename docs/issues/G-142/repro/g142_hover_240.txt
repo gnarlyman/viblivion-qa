@@ -1,0 +1,37 @@
+@repro G-142 rain ripples on water at 240 FPS
+; Hover over the river at Talos Bridge (collision off) in steady rain and look down at the water.
+; Raindrop ripples are spawned per frame as (int)(ripples-per-second * frame time) and the remainder is dropped,
+; and the rain and wading passes share one step timer, so above 60 FPS the rain rings fade almost at once.
+; Verdict: g142_metric.py, ripple contrast (mean |Laplacian| of the water area) over hover_0..3; PASS if >= 2.4 (60 FPS about 3.0, bug about 1.8).
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+player.PositionWorld 4300 63424 1024 4.7124 Tamriel
+fw 00038EF2 1
+set gamehour to 13
+@wait 1.5s
+fw 00038EF2 1
+tcl
+player.SetPos X 4900
+player.SetPos Y 64800
+player.SetPos Z 120
+player.SetAngle Z 270
+player.SetAngle X 55
+@wait 3s
+player.SetPos Z 120
+player.SetAngle X 55
+@wait 5s
+@print player.GetPos Z
+player.SetPos Z 120
+@wait 2f
+@screenshot hover_0
+@wait 250ms
+@screenshot hover_1
+@wait 250ms
+@screenshot hover_2
+@wait 250ms
+@screenshot hover_3
+@print player.GetPos Z
+tcl
