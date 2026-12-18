@@ -103,7 +103,8 @@ Run `uv run vibqa doctor` at any time (or open the **System** tab in the WebUI) 
 
 - **Board** — At-a-glance grid of every scenario's latest Retail vs. `viblivion` parity score, 4-track breakdown, and active queue strip.
 - **Runs** — Chronological timeline of every Retail and `viblivion` run with expandable screenshot strips and direct comparison links.
-- **Compare** — Side-by-side, blink, split-wipe, overlay, and `4x` amplified diff canvas with RGB pixel readout, ROI overlays, frame metrics, aligned telemetry samples, `.ess` binary save diffs, RHI/audio health, and Build-A-vs-Build-B comparison.
+- **Compare** — Select a scenario to open its latest saved comparison. Click the run pair to [browse earlier comparisons](docs/assets/compare_history.png) for Retail or build-to-build results with scores and timestamps. New results for that scenario open automatically, even while you’re viewing an earlier pair. The **⋯** menu next to the score holds the re-run and recompute controls.
+  Inspect frames side by side, blink, split-wipe, overlay or amplify differences by `4x`. The other tabs cover telemetry, `.ess` save diffs and RHI/audio health.
 - **Queue** — Live SSE job queue, single-scenario launcher, stored-run re-differ, and batch ETA tracking.
 - **Scenarios** — Full catalog of 66 scripted gameplay scenarios filterable by subsystem, coverage, and parity status.
 - **Annotations** — Per-check classification ledger (`MATCH`, `INTENTIONAL`, `KNOWN_BUG`, `NEW_DIFF`, `REGRESSION`) with notes, scoped `max_delta` waivers, and issue/PR links.

@@ -1112,7 +1112,8 @@ class Database:
         scorecard: dict[str, Any],
     ) -> None:
         """Persist computed multi-track scorecard for a Retail vs viblivion pair."""
-        now = utc_now()
+        # Comparisons can finish within the same second, including recomputes of older runs.
+        now = datetime.now(UTC).isoformat()
         tracks = scorecard.get("tracks") or {}
         visual_pct = tracks.get("visual", {}).get("pct")
         state_pct = tracks.get("state_memory", {}).get("pct")
@@ -1837,7 +1838,7 @@ class Database:
         self,
         *,
         scenario_name: str | None = None,
-        limit: int = 100,
+        limit: int | None = 100,
         expected_oracle_fp: dict[str, Any] | None = None,
         include_observations: bool = False,
         include_pair: tuple[int, int] | None = None,
@@ -1976,7 +1977,7 @@ class Database:
         comparisons = list(raw_comparisons[:limit])
         # Every scenario keeps its newest comparison even when it is older than the newest
         # ``limit`` overall; otherwise a scenario last compared long ago looked never compared.
-        if not scenario_name:
+        if not scenario_name and limit is not None:
             shown = {c["scenario_name"] for c in comparisons}
             comparisons.extend(
                 c
