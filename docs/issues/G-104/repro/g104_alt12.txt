@@ -1,0 +1,41 @@
+@repro G-104 light lists edited by two threads at once during save loads (detector build)
+; Alternates save loads between two places (the weye save and a save made in the Imperial City Market District),
+; 12 loads, so each load rebuilds its cell's lights (reloading the save of the cell you stand in keeps the cell).
+; While a save loads, the clone thread attaches lights while the main thread attaches models.
+; Needs a G104-TEST detector build (not for merge): it counts calls where two threads were inside
+; BSShaderLightingProperty::AttachLight at once, in the INI setting iG104Overlaps:Debug.
+; Base + detector: overlaps happen, the last check FAILS. Fix + detector: the lists are locked, 0 overlaps, PASS.
+; On a build without the detector all three settings read 0 and the checks prove nothing.
+@fps 60
+coc ICMarketDistrict01
+@wait 1s
+save G104Far
+@wait 1s
+load weye
+@wait 1s
+load G104Far
+@wait 1s
+load weye
+@wait 1s
+load G104Far
+@wait 1s
+load weye
+@wait 1s
+load G104Far
+@wait 1s
+load weye
+@wait 1s
+load G104Far
+@wait 1s
+load weye
+@wait 1s
+load G104Far
+@wait 1s
+load weye
+@wait 1s
+load G104Far
+@wait 1s
+@print GetNumericINISetting "iG104Loads:Debug"
+@print GetNumericINISetting "iG104OverlapLoads:Debug"
+@expect GetNumericINISetting "iG104Loads:Debug" >= 12
+@expect GetNumericINISetting "iG104Overlaps:Debug" == 0

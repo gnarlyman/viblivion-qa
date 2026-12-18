@@ -1,0 +1,1288 @@
+@repro G-140 scan v2: drop from standing on land into water at 64 FPS, physics interpolation off
+@fps 64
+@view third
+SetNumericINISetting "bPhysicsInterpolation:HAVOK" 0
+tgm
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 2s
+@echo H=40
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 40
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=42
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 42
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=44
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 44
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=46
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 46
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=48
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 48
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=50
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 50
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=52
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 52
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=54
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 54
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=56
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 56
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=58
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 58
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=60
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 60
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=62
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 62
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=64
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 64
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=66
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 66
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=68
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 68
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=70
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 70
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=72
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 72
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=74
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 74
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=76
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 76
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=78
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 78
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=80
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 80
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=82
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 82
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=84
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 84
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=86
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 86
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=88
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 88
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=90
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 90
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=92
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 92
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=94
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 94
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=96
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 96
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=98
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 98
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=100
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 100
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=102
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 102
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=104
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 104
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=106
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 106
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=108
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 108
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=110
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 110
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=112
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 112
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=114
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 114
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=116
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 116
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=118
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 118
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=120
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 120
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=122
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 122
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=124
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 124
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=126
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 126
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=128
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 128
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=130
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 130
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=132
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 132
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=134
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 134
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=136
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 136
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=138
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 138
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=140
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 140
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=142
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 142
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=144
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 144
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=146
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 146
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=148
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 148
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=150
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 150
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=152
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 152
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=154
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 154
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=156
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 156
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=158
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 158
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms
+@echo H=160
+player.PositionWorld 2280 64900 175 4.7124 Tamriel
+@wait 1s
+player.setpos x 3650
+player.setpos y 64600
+player.setpos z 160
+@wait 28f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetSoundPlaying "*plash*" 1000
+@wait 4f
+@print player.GetPos Z
+@wait 500ms

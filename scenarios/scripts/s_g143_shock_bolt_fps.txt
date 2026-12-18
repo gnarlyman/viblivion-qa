@@ -1,0 +1,134 @@
+# s_g143_shock_bolt_fps: G-143: the shock bolt's tail retracts once per frame, so above 60 FPS lightning vanishes early. Continue (third person), night, coc ICTalosBridge03, player at X 4300 Y 63424 facing east, White Horse 0004E28E at X 5350 Y 63254 (AI off); an XMarker placed at X 4600 Y 63594 (FF0008FD) casts 0004EFDE (Low-Damage Shock) at the horse, shots every 3 frames (50 ms) for 1.2 s. Retail and 60 FPS: bolt visible until about 850 ms; base at --shim-fps 240: gone after about 550 ms; fix: like 60 FPS.
+# shot: console_marker @3143
+# shot: base @3263
+# shot: s00_0000ms @3398
+# shot: s01_0050ms @3401
+# shot: s02_0100ms @3404
+# shot: s03_0150ms @3407
+# shot: s04_0200ms @3410
+# shot: s05_0250ms @3413
+# shot: s06_0300ms @3416
+# shot: s07_0350ms @3419
+# shot: s08_0400ms @3422
+# shot: s09_0450ms @3425
+# shot: s10_0500ms @3428
+# shot: s11_0550ms @3431
+# shot: s12_0600ms @3434
+# shot: s13_0650ms @3437
+# shot: s14_0700ms @3440
+# shot: s15_0750ms @3443
+# shot: s16_0800ms @3446
+# shot: s17_0850ms @3449
+# shot: s18_0900ms @3452
+# shot: s19_0950ms @3455
+# shot: s20_1000ms @3458
+# shot: s21_1050ms @3461
+# shot: s22_1100ms @3464
+# shot: s23_1150ms @3467
+# shot: s24_1200ms @3470
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+808 key_down 0x29
+812 key_up 0x29
+836 text fw 00038EEE 1
+881 key_down 0x1C
+885 key_up 0x1C
+895 text set gamehour to 23
+953 key_down 0x1C
+957 key_up 0x1C
+967 text tgm
+986 key_down 0x1C
+990 key_up 0x1C
+1000 text tai
+1019 key_down 0x1C
+1023 key_up 0x1C
+1033 text coc ICTalosBridge03
+1094 key_down 0x1C
+1098 key_up 0x1C
+1683 key_down 0x29
+1687 key_up 0x29
+1711 text fw 00038EEE 1
+1756 key_down 0x1C
+1760 key_up 0x1C
+1770 text set gamehour to 23
+1828 key_down 0x1C
+1832 key_up 0x1C
+1842 text player.SetPos X 4300
+1906 key_down 0x1C
+1910 key_up 0x1C
+1920 text player.SetPos Y 63424
+1986 key_down 0x1C
+1990 key_up 0x1C
+2000 text player.SetPos Z 1024
+2064 key_down 0x1C
+2068 key_up 0x1C
+2078 text player.SetAngle Z 90
+2142 key_down 0x1C
+2146 key_up 0x1C
+2156 text player.SetAngle X 0
+2217 key_down 0x1C
+2221 key_up 0x1C
+2231 text prid 0004E28E
+2276 key_down 0x1C
+2280 key_up 0x1C
+2290 text enable
+2317 key_down 0x1C
+2321 key_up 0x1C
+2331 text moveto player
+2376 key_down 0x1C
+2380 key_up 0x1C
+2390 text SetPos X 5350
+2435 key_down 0x1C
+2439 key_up 0x1C
+2449 text SetPos Y 63254
+2497 key_down 0x1C
+2501 key_up 0x1C
+2511 text SetPos Z 1024
+2556 key_down 0x1C
+2560 key_up 0x1C
+2570 text SetAngle Z 270
+2618 key_down 0x1C
+2622 key_up 0x1C
+2632 text fw 00038EEE 1
+2677 key_down 0x1C
+2681 key_up 0x1C
+2691 text player.PlaceAtMe 0000003B 1 300 0
+2788 key_down 0x1C
+2792 key_up 0x1C
+2802 text prid FF0008FD
+2847 key_down 0x1C
+2851 key_up 0x1C
+2861 text SetPos X 4600
+2906 key_down 0x1C
+2910 key_up 0x1C
+2920 text SetPos Y 63594
+2968 key_down 0x1C
+2972 key_up 0x1C
+2982 text SetPos Z 1114
+3027 key_down 0x1C
+3031 key_up 0x1C
+3041 text GetPos X
+3073 key_down 0x1C
+3077 key_up 0x1C
+3087 text GetPos Y
+3119 key_down 0x1C
+3123 key_up 0x1C
+3143 key_down 0x29
+3147 key_up 0x29
+3293 key_down 0x29
+3297 key_up 0x29
+3321 text cast 0004EFDE 0004E28E
+3390 key_down 0x1C
+3394 key_up 0x1C
+3398 key_down 0x29
+3402 key_up 0x29

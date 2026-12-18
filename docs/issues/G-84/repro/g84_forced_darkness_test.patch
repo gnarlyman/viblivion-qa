@@ -1,0 +1,66 @@
+diff --git a/src/BSShader/BSShaderAccumulator.cpp b/src/BSShader/BSShaderAccumulator.cpp
+index d1534fe..16882e4 100644
+--- a/src/BSShader/BSShaderAccumulator.cpp
++++ b/src/BSShader/BSShaderAccumulator.cpp
+@@ -800,6 +800,19 @@ void BSShaderAccumulator::AddAndUpdateBoundVolume(UInt32 auiReferenceID, const N
+ // GLOBAL PC1.2.1 0x00B42CC0 XB1.2.1 ? PC1.2 0x00B9E7F8 PC1.1 0x00B69190 PC1.0 0x00B4F510 XB1.0 ?. Name src: FNV PDB
+ UInt32 BSShaderAccumulator::lWaitForSunQueryFrames;
+ 
++// TEST ONLY (G-84): scale fForcedDarkness by VIBQA_TEST_FORCED_DARKNESS.
++#include <cstdlib>
++static float G84TestDarkness()
++{
++    static float s_f = -1.0f;
++    if (s_f < 0.0f)
++    {
++        const char* p = std::getenv("VIBQA_TEST_FORCED_DARKNESS");
++        s_f = p ? (float)std::atof(p) : 1.0f;
++    }
++    return s_f;
++}
++
+ extern void ResetLightSlots();
+ class ShadowSceneLight;
+ 
+@@ -815,7 +828,7 @@ void BSShaderAccumulator::DrawPass(void* apPass, UInt16 ausPass)
+     BSShaderLightingProperty* pProperty = (BSShaderLightingProperty*)pPass->pGeometry->GetProperty(NiProperty::SHADE);
+     if (pProperty && (SInt32)pProperty->GetShaderPropertyType() >= 1 && (SInt32)pProperty->GetShaderPropertyType() <= 10)
+     {
+-        float fValue = pProperty->fForcedDarkness;
++        float fValue = pProperty->fForcedDarkness * G84TestDarkness();
+         if ((usPass < BSSM_DEPTHMAP || usPass > BSSM_DEPTHMAP_SAt) && usPass != BSSM_3XDEPTHMAP && usPass != BSSM_3XDEPTHMAP_S)
+             ResetLightSlots();
+         for (UInt8 i = 0; i < pPass->ucMaxNumLights; i++)
+diff --git a/src/BSShader/ShadowLightShader.cpp b/src/BSShader/ShadowLightShader.cpp
+index ad6b58a..cc2914d 100644
+--- a/src/BSShader/ShadowLightShader.cpp
++++ b/src/BSShader/ShadowLightShader.cpp
+@@ -4075,6 +4075,19 @@ UInt32 ShadowLightShader::PreProcessPipeline(NiGeometry* pkGeometry, const NiSki
+     return 0;
+ }
+ 
++// TEST ONLY (G-84): scale fForcedDarkness by VIBQA_TEST_FORCED_DARKNESS.
++#include <cstdlib>
++static float G84TestDarkness()
++{
++    static float s_f = -1.0f;
++    if (s_f < 0.0f)
++    {
++        const char* p = std::getenv("VIBQA_TEST_FORCED_DARKNESS");
++        s_f = p ? (float)std::atof(p) : 1.0f;
++    }
++    return s_f;
++}
++
+ // Applies one light to a slot, picking the writer by the current mode.
+ void SetSceneLight(SInt32 aiSlot, ShadowSceneLight* apLight, float afScale);
+ 
+@@ -4083,7 +4096,7 @@ void SetSceneLight(SInt32 aiSlot, ShadowSceneLight* apLight, float afScale);
+ // FUNCTION PC1.2.1 0x007F60F0 XB1.2.1 0x82711748 PC1.2 0x00805350 PC1.1 0x008B8C20 PC1.0 0x008B8A10 XB1.0 ?.
+ void BSBatchRenderer::UpdatePassLights(UInt16 ausUnused, BSShaderProperty::RenderPass* apNew, BSShaderLightingProperty* apSource, BSShaderProperty::RenderPass* apOld)
+ {
+-    float fScale = apSource->fForcedDarkness;
++    float fScale = apSource->fForcedDarkness * G84TestDarkness();
+     for (UInt8 ucIndex = 0; ucIndex < apNew->ucMaxNumLights; ucIndex++)
+     {
+         ShadowSceneLight* pLight = apNew->ppSceneLights[ucIndex];
