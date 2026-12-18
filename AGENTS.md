@@ -67,7 +67,7 @@ The primary Codex agent is the orchestrator. Use high reasoning for planning, in
   - **If another batch is running,** wait for it, or keep the combined viblivion width at 12 or less.
 - **Build A vs build B:** use `vibqa compare-builds <A> <B> --shim --weather-sync`.
   - **No new runs:** add `--no-run` to compare only existing runs.
-  - **Results:** the report goes to `--report-out`, and the runs can be viewed side by side by choosing the other build in the WebUI Compare "against" picker.
+  - **Results:** the report goes to `--report-out`, and you can view the runs side by side in WebUI **Compare**. Select the scenario, click the run pair and choose the saved build-to-build comparison.
 - **Queued (background) work:** `POST /api/jobs` or the WebUI Queue page, executed by `vibqa worker`.
   - **More capacity:** start the server with `vibqa serve --workers N` (each worker runs one job at a time and shares the queue).
   - **Use the queue for** fire-and-forget runs you don't need to wait on; use the CLI when you need the result in this session.

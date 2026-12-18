@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -200,10 +201,10 @@ def _main_menu_only_without_world(
     return bool(entry and entry.get("main_menu_only"))
 
 
-def _file_sig(path: Path) -> tuple[int, int] | None:
+def _file_sig(path: Path) -> list[int] | None:
     try:
         st = path.stat()
-        return (st.st_mtime_ns, st.st_size)
+        return [st.st_mtime_ns, st.st_size]
     except OSError:
         return None
 
@@ -213,7 +214,7 @@ def compute_compare_cache_key(
     base: dict[str, Any],
     cand: dict[str, Any],
 ) -> dict[str, Any]:
-    """Build a deterministic cache fingerprint from run metadata, artifacts, and exemptions."""
+    """Use JSON-native lists so a saved report's key still matches after reading it back."""
     ex_path = cfg.scenarios_dir / "exemptions.json"
     seed_path = cfg.sandbox_config_dir / "Saves" / "weye.ess"
     key: dict[str, Any] = {
@@ -224,7 +225,7 @@ def compute_compare_cache_key(
             "frames_run": base.get("frames_run"),
             "finished_at": base.get("finished_at"),
             "artifacts": [
-                (a.get("id"), a.get("kind"), a.get("frame"), a.get("sha256"))
+                [a.get("id"), a.get("kind"), a.get("frame"), a.get("sha256")]
                 for a in base.get("artifacts", [])
             ],
         },
@@ -234,7 +235,7 @@ def compute_compare_cache_key(
             "frames_run": cand.get("frames_run"),
             "finished_at": cand.get("finished_at"),
             "artifacts": [
-                (a.get("id"), a.get("kind"), a.get("frame"), a.get("sha256"))
+                [a.get("id"), a.get("kind"), a.get("frame"), a.get("sha256")]
                 for a in cand.get("artifacts", [])
             ],
         },
@@ -340,12 +341,19 @@ def _report_cache_path(cfg: AppConfig, baseline_run_id: int, candidate_run_id: i
     )
 
 
-def _write_report_cache(path: Path, key: dict[str, Any], report: dict[str, Any]) -> None:
+def _write_report_cache(
+    path: Path, key: dict[str, Any], report: dict[str, Any], *, compared_at: str | None = None
+) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
+        payload = {
+            "cache_key": key,
+            "report": report,
+            "compared_at": compared_at or datetime.now(UTC).isoformat(),
+        }
         tmp.write_text(
-            json.dumps({"cache_key": key, "report": report}, separators=(",", ":")),
+            json.dumps(payload, separators=(",", ":")),
             encoding="utf-8",
         )
         tmp.replace(path)
@@ -397,11 +405,17 @@ def get_cached_or_compare_runs(
 
     key = compute_compare_cache_key(cfg, base, cand)
     cache_path = _report_cache_path(cfg, baseline_run_id, candidate_run_id)
+    compared_at = None
     if not force_recompute and not persist_observations and cache_path.is_file():
         try:
             payload = json.loads(cache_path.read_text(encoding="utf-8"))
-            if payload.get("cache_key") == key and isinstance(payload.get("report"), dict):
-                return refresh_report_classifications(db, payload["report"]), key
+            if isinstance(payload, dict) and isinstance(payload.get("report"), dict):
+                if payload.get("cache_key") == key:
+                    return refresh_report_classifications(db, payload["report"]), key
+                # Reading an old pair may refresh its cache. Keep its place in Compare history.
+                compared_at = payload.get("compared_at") or datetime.fromtimestamp(
+                    cache_path.stat().st_mtime, UTC
+                ).isoformat()
         except (OSError, ValueError, TypeError):
             pass
 
@@ -418,7 +432,7 @@ def get_cached_or_compare_runs(
     report["baseline_run"] = refreshed_base
     report["candidate_run"] = refreshed_cand
     fresh_key = compute_compare_cache_key(cfg, refreshed_base, refreshed_cand)
-    _write_report_cache(cache_path, fresh_key, report)
+    _write_report_cache(cache_path, fresh_key, report, compared_at=compared_at)
     return refresh_report_classifications(db, report), fresh_key
 
 

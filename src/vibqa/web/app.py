@@ -60,6 +60,7 @@ from vibqa.sandbox import (
 from vibqa.scenarios import load_scenario_index
 from vibqa.web.ai import register_ai_routes
 from vibqa.web.ai_start import register_start_routes
+from vibqa.web.comparison_history import ComparisonHistory
 from vibqa.web.motion import register_motion_routes
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -122,6 +123,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
     cfg.ensure_runtime_dirs()
     db = Database(cfg.db_path)
     db.init_schema()
+    comparison_history = ComparisonHistory(cfg, db)
     entries = load_scenario_index(cfg.scenarios_dir)
     if entries:
         db.sync_scenarios_from_index(entries)
@@ -786,7 +788,25 @@ def create_app(cfg: AppConfig) -> FastAPI:
         include_scenarios: bool = False,
         include_baseline: int | None = None,
         include_candidate: int | None = None,
+        history: bool = False,
+        history_version: str | None = None,
     ) -> Response:
+        if history:
+            # Compare needs the complete history of each scenario. Other views use the
+            # limited Retail index, including suggestions that have no saved report yet.
+            data = _list_comparisons(limit=None, include_scenarios=include_scenarios)
+            entries = comparison_history.completed(data.pop("comparisons"))
+            if scenario:
+                entries = [c for c in entries if c["scenario_name"] == scenario]
+                data["running"] = [r for r in data["running"] if r["scenario_name"] == scenario]
+            version = hashlib.blake2s(digest_size=16)
+            for c in entries:
+                version.update(f"{c['retail_run_id']}/{c['viblivion_run_id']}/{c['compared_at']}\n".encode())
+            data["history_version"] = version.hexdigest()
+            if history_version == data["history_version"]:
+                return _json({"history_version": history_version, "running": data["running"]})
+            data["comparisons"] = entries
+            return _json(data)
         pair = (
             (include_baseline, include_candidate)
             if (include_baseline is not None and include_candidate is not None)

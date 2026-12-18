@@ -5,7 +5,6 @@ import {
   badge,
   bindRunSettings,
   cmpHref,
-  enginePair,
   engineTag,
   fpsText,
   esc,
@@ -55,8 +54,8 @@ const RS_UNRUN_IDS = {
   iniReset: "cmp-unrun-ini-reset",
 };
 
-const cmpReportCache = new Map(); // "base_cand" -> report JSON
-const inflightReports = new Map(); // "base_cand" -> Promise
+const cmpReportCache = new Map(); // "base_cand@compared_at" -> report JSON
+const inflightReports = new Map(); // "base_cand@compared_at" -> Promise
 const preloadedImages = new Map(); // sha -> HTMLImageElement
 
 const viewState = {
@@ -75,6 +74,9 @@ const viewState = {
   overlayAlpha: 0.5,
   blinkTimer: null,
   liveRefreshTimer: null,
+  historyPoll: null,
+  historyVersion: "",
+  pageSeq: 0,
   hoverPrefetchTimer: null,
   imgA: null,
   imgB: null,
@@ -112,6 +114,8 @@ function clearListeners() {
     clearTimeout(viewState.liveRefreshTimer);
     viewState.liveRefreshTimer = null;
   }
+  clearInterval(viewState.historyPoll);
+  viewState.historyPoll = null;
   if (viewState.hoverPrefetchTimer) {
     clearTimeout(viewState.hoverPrefetchTimer);
     viewState.hoverPrefetchTimer = null;
@@ -135,6 +139,14 @@ function cacheKey(baseId, candId) {
   return `${baseId}_${candId}`;
 }
 
+function pairKey(item) {
+  return item ? cacheKey(item.retail_run_id, item.viblivion_run_id) : "";
+}
+
+function reportKey(item) {
+  return item ? `${pairKey(item)}@${item.compared_at}` : "";
+}
+
 function storeReportCache(key, data) {
   if (cmpReportCache.has(key)) cmpReportCache.delete(key);
   cmpReportCache.set(key, data);
@@ -144,8 +156,9 @@ function storeReportCache(key, data) {
   }
 }
 
-async function fetchComparisonReport(baseId, candId, { force = false } = {}) {
-  const key = cacheKey(baseId, candId);
+async function fetchComparisonReport(item, { force = false } = {}) {
+  const { retail_run_id: baseId, viblivion_run_id: candId } = item;
+  const key = reportKey(item);
   if (!force && cmpReportCache.has(key)) {
     return cmpReportCache.get(key);
   }
@@ -164,11 +177,8 @@ async function fetchComparisonReport(baseId, candId, { force = false } = {}) {
   return p;
 }
 
-function prefetchReport(baseId, candId) {
-  if (!baseId || !candId) return;
-  const key = cacheKey(baseId, candId);
-  if (cmpReportCache.has(key) || inflightReports.has(key)) return;
-  fetchComparisonReport(baseId, candId).catch(() => {});
+function prefetchReport(item) {
+  if (item) fetchComparisonReport(item).catch(() => {});
 }
 
 async function loadImageObj(sha) {
@@ -285,8 +295,6 @@ function buildScenarioGroups(scenarios, comparisons, running, allRuns = viewStat
     const failedRuns = newer.filter((r) => r.status !== "ok");
     groups.push({
       allRuns: scRuns,
-      // Newest comparison that has a score (the latest may be an UNDIFFED placeholder).
-      lastScored: runs.find((c) => !c.undiffed && (c.headline_pct ?? c.mean_ssim) != null) || null,
       pendingRuns,
       failedRuns,
       hasRuns: scRuns.length > 0,
@@ -385,8 +393,7 @@ async function buildPairItem(baseId, candId) {
     headline_pct: null,
     verdict_label: "",
     is_build_pair: isBuildPair,
-    is_adhoc_pair: true, // opened by hand: live refreshes must not replace it with the scenario's latest
-    is_latest_for_scenario: true,
+    is_adhoc_pair: true,
   };
 }
 
@@ -458,20 +465,9 @@ function renderActiveLiveNoticeHtml(live, activeItem, grp) {
   const isQueued = live.status === "queued";
   const target = Number(live.target_exit_frame || 0);
   const pct = target > 0 ? Math.min(100, Math.round((Number(live.frames_run || 0) * 100) / target)) : 0;
-  const pinned = activeItem && (activeItem.is_adhoc_pair || activeItem.is_build_pair);
-  const prevCompared = pinned
-    ? `Below is the pair you opened, ${enginePair(
-        activeItem.retail_run_id,
-        activeItem.viblivion_run_id,
-        activeItem.viblivion_run?.build_label || ""
-      )}; it stays open when this run finishes.`
-    : activeItem
-    ? `Frames and numbers below are from the <strong>previous comparison</strong> ${enginePair(
-        activeItem.retail_run_id,
-        activeItem.viblivion_run_id,
-        activeItem.viblivion_run?.build_label || ""
-      )} <span class="muted">compared ${esc(fmtRelative(activeItem.compared_at))}</span>. This view switches to the new comparison when the run finishes.`
-    : `Results will appear here when the run finishes.`;
+  const prevCompared = activeItem
+    ? `Showing ${pairLabels(activeItem)}. The new comparison will open automatically when ready.`
+    : "The first comparison will open automatically when ready.";
   const runningCount = (grp?.runs || []).length;
   return `
     <section class="live-notice ${isQueued ? "is-queued" : ""}" id="cmp-live-notice">
@@ -593,17 +589,6 @@ function renderSidebarListHtml() {
             ? `<span class="cmp-sc-subnote" title="Previous comparison">prev ${Number(latest.headline_pct).toFixed(1)}%</span>`
             : ""
         }`;
-      } else if (latest && latest.undiffed) {
-        // Newest viblivion run is not compared to Retail yet: show the last score, marked as old.
-        const prev = g.lastScored;
-        const prevPct = prev ? (prev.headline_pct ?? (prev.mean_ssim != null ? Number(prev.mean_ssim) * 100 : null)) : null;
-        statusDotCls = prev ? statusDotClass(prev) : "is-warn";
-        const why = `viblivion #${latest.viblivion_run_id} is not compared to Retail #${latest.retail_run_id} yet; open it to compute.` +
-          (prev ? ` Shown: previous score (R#${prev.retail_run_id} vs V#${prev.viblivion_run_id}).` : "");
-        rightHtml = `
-          ${prevPct != null ? `<span class="cmp-sc-pct mono muted" title="${esc(why)}">${Number(prevPct).toFixed(1)}%</span>` : `<span class="cmp-sc-pct mono muted" title="${esc(why)}">—</span>`}
-          <span class="cmp-sc-subnote is-new" title="${esc(why)}">pending</span>
-        `;
       } else if (latest) {
         const pct = latest.headline_pct;
         statusDotCls = statusDotClass(latest);
@@ -614,9 +599,7 @@ function renderSidebarListHtml() {
             : latest.mean_ssim !== null && latest.mean_ssim !== undefined
               ? `${(Number(latest.mean_ssim) * 100).toFixed(1)}%`
               : "—";
-        const newestRun = (g.allRuns || []).reduce((a, r) => (!a || Number(r.id) > Number(a.id) ? r : a), null);
-        const lastT = newestRun?.finished_at || newestRun?.started_at || latest.viblivion_run?.finished_at || latest.compared_at;
-        const runsNote = `<span class="cmp-sc-subnote" title="Last run ${esc(fmtTime(lastT))}">${esc(fmtRelative(lastT))}</span>`;
+        const runsNote = `<span class="cmp-sc-subnote" title="Compared ${esc(fmtTime(latest.compared_at))}">${esc(fmtRelative(latest.compared_at))}</span>`;
         rightHtml = `
           <span class="cmp-sc-pct mono" style="color:${pctColorVar(pct)};">${esc(pctStr)}</span>
           ${pendNote || runsNote}
@@ -628,8 +611,6 @@ function renderSidebarListHtml() {
           type="button"
           class="cmp-sc-item ${isSelected ? "active" : ""} ${!g.hasComparison && !g.hasRuns && !g.live ? "is-unrun" : ""}"
           data-sc-name="${esc(g.name)}"
-          data-pref-base="${latest?.retail_run_id || ""}"
-          data-pref-cand="${latest?.viblivion_run_id || ""}"
           title="${esc(g.intent || g.name)}"
         >
           <div class="cmp-sc-main">
@@ -650,11 +631,9 @@ function renderSidebarListHtml() {
 
   listEl.querySelectorAll(".cmp-sc-item").forEach((btn) => {
     btn.addEventListener("mouseenter", () => {
-      const b = Number(btn.dataset.prefBase) || 0;
-      const c = Number(btn.dataset.prefCand) || 0;
-      if (!b || !c) return;
+      const latest = visible.find((g) => g.name === btn.dataset.scName)?.latest;
       if (viewState.hoverPrefetchTimer) clearTimeout(viewState.hoverPrefetchTimer);
-      viewState.hoverPrefetchTimer = setTimeout(() => prefetchReport(b, c), 45);
+      viewState.hoverPrefetchTimer = setTimeout(() => prefetchReport(latest), 45);
     });
     btn.addEventListener("click", () => {
       const scName = btn.dataset.scName || "";
@@ -697,26 +676,14 @@ async function selectScenario(scenarioName, specificPair = null, scrollSidebar =
     viewState.boxIndex = -1;
   }
 
-  let nextItem = specificPair;
-  if (!nextItem) {
-    if (
-      !changedScenario &&
-      viewState.activeItem &&
-      viewState.activeItem.scenario_name === scenarioName
-    ) {
-      nextItem = viewState.activeItem;
-    } else {
-      nextItem = grp.latest || null;
-    }
-  }
-
+  const nextItem = specificPair || grp.latest;
   viewState.activeItem = nextItem;
   viewState.baseId = nextItem ? nextItem.retail_run_id : 0;
   viewState.candId = nextItem ? nextItem.viblivion_run_id : 0;
 
   updateSidebarActiveHighlight(scrollSidebar);
 
-  if (nextItem) {
+  if (specificPair && pairKey(nextItem) !== pairKey(grp.latest)) {
     replaceHashQuiet("compare", {
       baseline: nextItem.retail_run_id,
       candidate: nextItem.viblivion_run_id,
@@ -1685,7 +1652,7 @@ function runsTableHtml(runs) {
       if (cmps.length) {
         const c = cmps[0];
         cmpCell = `<a href="${cmpHref(c.retail_run_id, c.viblivion_run_id)}">${pctSpan(c.headline_pct)} <span class="muted small">vs #${
-          r.engine_kind === "retail" ? c.viblivion_run_id : c.retail_run_id
+          Number(r.id) === c.retail_run_id ? c.viblivion_run_id : c.retail_run_id
         }</span></a>${cmps.length > 1 ? ` <span class="muted small">+${cmps.length - 1}</span>` : ""}`;
       } else if (r.status === "ok") {
         const p = partnerFor(r, runs);
@@ -1858,17 +1825,8 @@ async function loadSoloCaptures(grp) {
   const kinds = new Set(ok.map((r) => r.engine_kind));
   const scope = kinds.size > 1 ? "not compared yet" : kinds.has("retail") ? "Retail only" : "viblivion only";
   const isRetail = run.engine_kind === "retail";
-  // Pairs this run can be compared in: Retail is always the baseline; between two viblivion runs
-  // the other run is build A and this one build B (the usual build-vs-build orientation).
-  const partners = ok.filter((r) => Number(r.id) !== Number(run.id) && !(isRetail && r.engine_kind === "retail"));
-  const pairHref = (o) => (o.engine_kind === "retail" || isRetail
-    ? cmpHref(isRetail ? run.id : o.id, isRetail ? o.id : run.id)
-    : cmpHref(o.id, run.id));
   const runOpts = ok
     .map((r) => `<option value="${r.id}" ${Number(r.id) === Number(run.id) ? "selected" : ""}>${esc(soloRunLabel(builds, r))}</option>`)
-    .join("");
-  const vsOpts = partners
-    .map((r) => `<option value="${esc(pairHref(r))}">${esc(soloRunLabel(builds, r))}</option>`)
     .join("");
   const cur = shots[viewState.soloShot];
   host.innerHTML = `
@@ -1878,13 +1836,6 @@ async function loadSoloCaptures(grp) {
       <span class="cmp-solo-pickers">
         <label class="cmp-against"><span class="muted small">run</span>
           <select id="cmp-solo-run" class="select select-sm mono">${runOpts}</select></label>
-        ${
-          vsOpts
-            ? `<label class="cmp-against" title="Open a comparison of this run with another run of the scenario">
-                 <span class="muted small">compare with</span>
-                 <select id="cmp-solo-vs" class="select select-sm mono"><option value="">choose a run…</option>${vsOpts}</select></label>`
-            : ""
-        }
       </span>
     </div>
     ${
@@ -1961,9 +1912,6 @@ async function loadSoloCaptures(grp) {
     host.style.minHeight = `${host.offsetHeight}px`; // keep the page still until the new image loads
     loadSoloCaptures(grp);
   });
-  document.getElementById("cmp-solo-vs")?.addEventListener("change", (e) => {
-    if (e.target.value) location.hash = e.target.value;
-  });
   viewState.soloStep = step;
   if (!viewState.soloKeysBound) {
     viewState.soloKeysBound = true;
@@ -2002,7 +1950,7 @@ function renderUnrunScenarioWorkspaceHtml(grp) {
     <section class="card">
       <div class="empty-state">
         <div class="empty-title">${grp.hasRuns ? esc(captureStateText(grp.allRuns)) : grp.live ? "First run in progress" : "No runs yet"}</div>
-        ${grp.hasRuns ? `<div class="muted small">A comparison appears once both a Retail and a viblivion run have finished.${grp.live ? " A run is in progress now." : ""}</div>` : ""}
+        ${grp.hasRuns ? `<div class="muted small">No saved comparisons yet. The first result will open here automatically.${grp.live ? " A run is in progress now." : ""}</div>` : ""}
         <div class="empty-body">
           An A/B test runs Retail (if no current golden exists) and viblivion with the same save and input script,
           then diffs screenshots, game state and <code>.ess</code> saves.
@@ -2020,62 +1968,37 @@ function renderUnrunScenarioWorkspaceHtml(grp) {
     ${runsCardShellHtml(grp)}`;
 }
 
+function pairLabels(item) {
+  const base = item.is_build_pair ? "viblivion" : "Retail";
+  return `<span class="cmp-pair-ids mono"><span class="${item.is_build_pair ? "vib-id" : "retail-id"}">${base} #${item.retail_run_id}</span> <span class="engine-vs">vs</span> <span class="vib-id">viblivion #${item.viblivion_run_id}</span></span>`;
+}
+
+function buildNames(item) {
+  return [item.is_build_pair && item.retail_run?.build_label, item.viblivion_run?.build_label]
+    .filter(Boolean).join(" vs ");
+}
+
+function historyListHtml(runs, selectedIndex) {
+  return `<div id="cmp-history" class="cmp-history" aria-label="Saved comparisons" role="group" hidden>
+    ${runs.map((r, i) => `
+      <button type="button" class="cmp-history-row" data-pair="${pairKey(r)}" aria-current="${i === selectedIndex}">
+        <span class="cmp-history-state">${i === 0 ? "Latest" : i === selectedIndex ? "Viewing" : ""}</span>
+        ${pairLabels(r)}
+        <span class="cmp-history-build" title="${esc(buildNames(r))}">${esc(buildNames(r))}</span>
+        <time datetime="${esc(r.compared_at)}" title="${esc(fmtTime(r.compared_at))}">${esc(fmtTime(r.compared_at))}</time>
+        ${pctSpan(r.headline_pct)}
+      </button>`).join("")}
+  </div>`;
+}
+
 function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
   const sc = cmp?.scorecard;
   const topHeadline = sc?.headline_pct ?? activeItem.headline_pct;
   const topVerdict = sc?.verdict_label || activeItem.verdict_label || activeItem.overall_status;
-  const buildLbl = activeItem.viblivion_run?.build_label || "viblivion";
-  const runs = grp?.runs || [activeItem];
-  const isLatest = Boolean(
-    runs[0]
-      ? runs[0].retail_run_id === activeItem.retail_run_id &&
-        runs[0].viblivion_run_id === activeItem.viblivion_run_id
-      : activeItem.is_latest_for_scenario
-  );
-
-  const runAge = (run) => {
-    const t = run?.finished_at || run?.started_at;
-    return t ? `<span class="run-age" title="Run finished ${esc(fmtTime(t))}">${esc(fmtRelative(t))}</span>` : "";
-  };
-  const bp = Boolean(activeItem.is_build_pair);
-  const pairWithAges = `<span class="engine-pair">${bp ? '<span class="pair-side-k">A</span>' : ""}${engineTag(
-    bp ? "viblivion" : "retail",
-    activeItem.retail_run_id,
-    bp ? activeItem.retail_run?.build_label || "" : ""
-  )}${runAge(activeItem.retail_run)}<span class="engine-vs">vs</span>${bp ? '<span class="pair-side-k">B</span>' : ""}${engineTag(
-    "viblivion",
-    activeItem.viblivion_run_id,
-    buildLbl
-  )}${runAge(activeItem.viblivion_run)}</span>`;
-  const againstSlot = `<span id="cmp-against-slot" class="cmp-against-slot"></span>`;
-  let runSelectorHtml;
-  if (bp) {
-    runSelectorHtml = `${pairWithAges}${againstSlot}`;
-  } else if (runs.length > 1) {
-    const opts = runs
-      .map((r, idx) => {
-        const sel =
-          r.retail_run_id === activeItem.retail_run_id && r.viblivion_run_id === activeItem.viblivion_run_id
-            ? "selected"
-            : "";
-        const p = r.headline_pct !== null && r.headline_pct !== undefined ? ` · ${Number(r.headline_pct).toFixed(1)}%` : "";
-        return `<option value="${r.retail_run_id}_${r.viblivion_run_id}" ${sel}>${idx === 0 ? "Latest" : `${idx + 1}/${runs.length}`} · Retail #${r.retail_run_id} vs vib #${r.viblivion_run_id} (${esc(
-          r.viblivion_run?.build_label || "viblivion"
-        )})${p} · ${esc(fmtRelative(r.compared_at))}</option>`;
-      })
-      .join("");
-    runSelectorHtml = `
-      ${pairWithAges}${againstSlot}
-      <select id="cmp-run-select" class="select select-sm mono" title="Switch to another comparison of this scenario">${opts}</select>
-      ${
-        !isLatest && runs[0]
-          ? `<button type="button" id="cmp-jump-latest" class="btn btn-sm btn-primary" data-base="${runs[0].retail_run_id}" data-cand="${runs[0].viblivion_run_id}">Jump to latest</button>`
-          : ""
-      }`;
-  } else {
-    runSelectorHtml = `${pairWithAges}${againstSlot}`;
-  }
-
+  const runs = grp?.runs || [];
+  const index = runs.findIndex((c) => pairKey(c) === pairKey(activeItem));
+  const isLatest = index === 0;
+  const status = isLatest ? "Latest" : index < 0 ? "Direct comparison" : "Earlier";
   return `
     <div class="cmp-top-card card">
       <div class="cmp-top-row">
@@ -2097,17 +2020,24 @@ function renderWorkspaceHeaderHtml(grp, activeItem, cmp) {
         </div>
         <div class="cmp-headline-box">
           ${pctSpan(topHeadline, { cls: "cmp-headline-num" })}
-          ${badge(activeItem.undiffed ? "UNDIFFED" : topVerdict)}
+          ${badge(topVerdict)}
+          <button type="button" id="cmp-actions-toggle" class="icon-btn" aria-label="Run and recompute options"
+            title="Run and recompute options" aria-expanded="false" aria-controls="cmp-actions">&#8943;</button>
         </div>
       </div>
       ${grp?.intent ? `<div class="cmp-intent-line">${esc(grp.intent)}</div>` : ""}
-      <div class="cmp-pair-row">
-        <div class="cmp-pair">${runSelectorHtml}</div>
-        <div class="cmp-top-actions">
-          ${runSettingsHtml(RS_HEADER_IDS, { builds: viewState.readyBuilds, compact: true })}
-          <button type="button" id="cmp-recompute-btn" class="btn btn-sm btn-ghost" title="Re-evaluate scorecard and save diffs from stored artifacts">↻ Recompute</button>
-          <button type="button" id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Queue a new Retail vs viblivion run for this scenario">▶ Re-run</button>
-        </div>
+      <button type="button" id="cmp-history-toggle" class="cmp-pair" aria-live="polite"
+        aria-expanded="false" aria-controls="cmp-history" ${runs.length ? "" : "disabled"}
+        title="${esc([buildNames(activeItem), activeItem.compared_at && fmtTime(activeItem.compared_at)].filter(Boolean).join(" / "))}">
+        <span class="cmp-freshness ${isLatest ? "is-latest" : ""}">${status}</span>
+        ${pairLabels(activeItem)}
+        <span class="cmp-history-count">${runs.length} <span>${runs.length === 1 ? "comparison" : "comparisons"}</span></span>
+      </button>
+      ${historyListHtml(runs, index)}
+      <div id="cmp-actions" hidden>
+        <button type="button" id="cmp-recompute-btn" class="btn btn-sm" title="Re-evaluate this comparison from stored artifacts">&#8635; Recompute</button>
+        ${runSettingsHtml(RS_HEADER_IDS, { builds: viewState.readyBuilds, compact: true })}
+        <button type="button" id="cmp-rerun-live" class="btn btn-sm btn-primary" title="Queue a new Retail vs viblivion run for this scenario">&#9654; Run A/B test</button>
       </div>
       ${(() => {
         // A run whose game exited before the scenario's end (older runs have no stopped_early flag).
@@ -2383,10 +2313,11 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
 
   const grp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
   const activeItem = viewState.activeItem;
+  const seq = ++viewState.loadSeq;
+  viewState.cmpData = null;
   setPairLabels(activeItem);
 
   if (!activeItem) {
-    viewState.cmpData = null;
     if (grp) {
       if (viewState.soloScenario !== grp.name) {
         viewState.soloScenario = grp.name;
@@ -2413,7 +2344,7 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
         <div id="cmp-live-banner" class="cmp-live-banner">${renderLiveBannerHtml(viewState.running)}</div>
         <div class="card">
           <div class="empty-state">
-            <p><strong>No completed Retail vs viblivion scenario comparisons yet.</strong></p>
+            <p><strong>No saved comparisons yet.</strong></p>
             <p>Pick any scenario on the left or open <a href="#scenarios">Scenarios</a> to launch your first test.</p>
           </div>
         </div>`;
@@ -2421,8 +2352,7 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
     return;
   }
 
-  const seq = ++viewState.loadSeq;
-  const key = cacheKey(activeItem.retail_run_id, activeItem.viblivion_run_id);
+  const key = reportKey(activeItem);
   let cmp = !forceFetch ? cmpReportCache.get(key) : null;
 
   if (!cmp) {
@@ -2436,14 +2366,16 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
       </div>`;
     wireHeaderEvents();
     try {
-      cmp = await fetchComparisonReport(activeItem.retail_run_id, activeItem.viblivion_run_id, {
+      cmp = await fetchComparisonReport(activeItem, {
         force: forceFetch,
       });
     } catch (err) {
       if (seq !== viewState.loadSeq) return;
       showToast(err.message || "Failed to load comparison details", "fail");
       ws.innerHTML = `
+        ${renderWorkspaceHeaderHtml(grp, activeItem, null)}
         <div class="card"><div class="empty-state">Failed to load comparison: ${esc(err.message)}</div></div>`;
+      wireHeaderEvents();
       return;
     }
     if (seq !== viewState.loadSeq) return;
@@ -2462,111 +2394,11 @@ async function renderWorkspaceForCurrentSelection({ forceFetch = false } = {}) {
     ${runsCardShellHtml(grp)}`;
 
   wireHeaderEvents();
-  fillAgainstPicker();
   loadRunsCard();
   await wireActiveSubPanelEvents();
   if (!viewState.keyHandler && document.getElementById("cmp-layout")) {
     bindGlobalCompareKeys();
   }
-}
-
-/**
- * "Compare against" picker next to the run pair: the candidate viblivion run is diffed against
- * Retail (default) or against the newest successful run of any other viblivion build of this scenario.
- */
-const runFramesCache = new Map(); // run id -> Promise<frame numbers of its screenshots>
-function runFrames(id) {
-  const k = Number(id);
-  if (!runFramesCache.has(k)) {
-    runFramesCache.set(
-      k,
-      apiGet(`/api/runs/${k}`)
-        .then((d) => (d.artifacts || []).filter((a) => a.kind === "shot_png").map((a) => Number(a.frame)))
-        .catch(() => [])
-    );
-  }
-  return runFramesCache.get(k);
-}
-
-async function fillAgainstPicker() {
-  const item = viewState.activeItem;
-  if (!item) return;
-  let runs;
-  let builds;
-  try {
-    [runs, builds] = await Promise.all([fetchScenarioRuns(item.scenario_name), buildsById()]);
-  } catch {
-    return;
-  }
-  const slot = document.getElementById("cmp-against-slot");
-  if (!slot || viewState.activeItem !== item) return;
-  const candId = Number(item.viblivion_run_id);
-  const baseId = Number(item.retail_run_id);
-  const cand = runs.find((r) => Number(r.id) === candId);
-  const candBuild = Number(cand?.build_id ?? item.viblivion_run?.build_id);
-  // Per other build: the newest successful run whose screenshots line up with this run's frames
-  // (older runs often used a different capture schedule, which leaves nothing to diff visually).
-  const byBuild = new Map();
-  for (const r of runs) {
-    if (r.engine_kind !== "viblivion" || r.status !== "ok" || Number(r.id) === candId || Number(r.build_id) === candBuild) continue;
-    const list = byBuild.get(Number(r.build_id)) || [];
-    list.push(r);
-    byBuild.set(Number(r.build_id), list);
-  }
-  const candFrames = new Set(await runFrames(candId));
-  const overlapOf = async (r) => (await runFrames(r.id)).filter((f) => candFrames.has(f)).length;
-  const perBuild = new Map();
-  await Promise.all(
-    [...byBuild.entries()].map(async ([k, list]) => {
-      list.sort((a, b) => Number(b.id) - Number(a.id));
-      let pick = null;
-      for (const r of list.slice(0, 4)) {
-        const ov = await overlapOf(r);
-        if (!pick || ov > pick.ov) pick = { r, ov };
-        if (ov >= candFrames.size && ov > 0) break;
-      }
-      perBuild.set(k, pick);
-    })
-  );
-  const base = runs.find((r) => Number(r.id) === baseId);
-  if (item.is_build_pair && base) perBuild.set(Number(base.build_id), { r: base, ov: await overlapOf(base) });
-  if (viewState.activeItem !== item || !document.getElementById("cmp-against-slot")) return;
-  if (!perBuild.size) {
-    slot.innerHTML = "";
-    return;
-  }
-  const n = candFrames.size;
-  const opts = [...perBuild.values()]
-    .sort((a, b) => (b.ov > 0) - (a.ov > 0) || Number(b.r.id) - Number(a.r.id))
-    .map(({ r, ov }) => {
-      const sel = item.is_build_pair && Number(r.id) === baseId ? "selected" : "";
-      const match = ov > 0 ? `${ov}/${n} frames` : "no shared frames";
-      return `<option value="${r.id}" ${sel}>${esc(buildLabelOf(builds, r.build_id))} · #${r.id} · ${match}</option>`;
-    })
-    .join("");
-  slot.innerHTML = `<label class="cmp-against" title="Diff this viblivion run against Retail or against another viblivion build">
-      <span class="muted small">against</span>
-      <select id="cmp-against" class="select select-sm mono">
-        <option value="retail" ${item.is_build_pair ? "" : "selected"}>Retail</option>
-        <optgroup label="Other viblivion builds (newest run with matching frames)">${opts}</optgroup>
-      </select>
-    </label>`;
-  document.getElementById("cmp-against")?.addEventListener("change", async (e) => {
-    const v = e.target.value;
-    if (v === "retail") {
-      const grp = viewState.scenarioGroups.find((g) => g.name === item.scenario_name);
-      const hit = viewState.comparisons.find((c) => c.viblivion_run_id === candId) || grp?.latest;
-      if (hit) {
-        history.replaceState(null, "", cmpHref(hit.retail_run_id, hit.viblivion_run_id));
-        selectScenario(hit.scenario_name, hit);
-      }
-      return;
-    }
-    const bp = await buildPairItem(Number(v), candId).catch(() => null);
-    if (!bp) return;
-    history.replaceState(null, "", cmpHref(bp.retail_run_id, bp.viblivion_run_id));
-    selectScenario(bp.scenario_name, bp);
-  });
 }
 
 function bindUnrunWorkspaceEvents() {
@@ -2602,40 +2434,39 @@ function wireHeaderEvents() {
   document.getElementById("cmp-prev-sc")?.addEventListener("click", () => stepScenario(-1));
   document.getElementById("cmp-next-sc")?.addEventListener("click", () => stepScenario(1));
 
-  document.getElementById("cmp-run-select")?.addEventListener("change", (e) => {
-    const [bStr, cStr] = String(e.target.value || "").split("_");
-    const b = Number(bStr) || 0;
-    const c = Number(cStr) || 0;
-    const hit = viewState.comparisons.find(
-      (item) => item.retail_run_id === b && item.viblivion_run_id === c
-    );
-    if (hit) {
-      selectScenario(hit.scenario_name, hit);
-    }
+  for (const id of ["cmp-history-toggle", "cmp-actions-toggle"]) {
+    document.getElementById(id)?.addEventListener("click", (e) => {
+      const button = e.currentTarget;
+      const panel = document.getElementById(button.getAttribute("aria-controls"));
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) {
+        const other = document.getElementById(id === "cmp-history-toggle" ? "cmp-actions-toggle" : "cmp-history-toggle");
+        other.setAttribute("aria-expanded", "false");
+        document.getElementById(other.getAttribute("aria-controls")).hidden = true;
+      }
+      button.setAttribute("aria-expanded", String(!panel.hidden));
+    });
+  }
+  document.getElementById("cmp-history")?.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-pair]");
+    if (!row) return;
+    const item = viewState.comparisons.find((c) => pairKey(c) === row.dataset.pair);
+    if (item) selectScenario(item.scenario_name, item);
   });
-
-  document.getElementById("cmp-jump-latest")?.addEventListener("click", (e) => {
-    const b = Number(e.currentTarget.dataset.base) || 0;
-    const c = Number(e.currentTarget.dataset.cand) || 0;
-    const hit = viewState.comparisons.find(
-      (item) => item.retail_run_id === b && item.viblivion_run_id === c
-    );
-    if (hit) selectScenario(hit.scenario_name, hit);
-  });
-
   document.getElementById("cmp-recompute-btn")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     btn.textContent = "Recomputing...";
     try {
+      const item = viewState.activeItem;
       const fresh = await apiPost(
-        `/api/comparisons/${viewState.baseId}/${viewState.candId}/recompute`,
+        `/api/comparisons/${item.retail_run_id}/${item.viblivion_run_id}/recompute`,
         {}
       );
-      storeReportCache(cacheKey(viewState.baseId, viewState.candId), fresh);
+      storeReportCache(reportKey(item), fresh);
       showToast("Scorecard recomputed and saved", "ok");
-      await refreshComparisonsIndexQuiet();
-      await renderWorkspaceForCurrentSelection();
+      if (btn.isConnected) await renderWorkspaceForCurrentSelection();
+      patchCompareLive("compare_finished");
     } catch (err) {
       showToast(err.message || "Recompute failed", "fail");
       btn.disabled = false;
@@ -2777,123 +2608,104 @@ async function wireActiveSubPanelEvents() {
   preloadNeighborShots(shots, viewState.shotIndex);
 }
 
-async function refreshComparisonsIndexQuiet() {
-  const cmpQs = new URLSearchParams({ limit: "500", include_scenarios: "true" });
-  if (viewState.baseId && viewState.candId) {
-    cmpQs.set("include_baseline", String(viewState.baseId));
-    cmpQs.set("include_candidate", String(viewState.candId));
-  }
-  const [payload, runsPayload] = await Promise.all([
-    apiGet(`/api/comparisons?${cmpQs.toString()}`),
-    apiGet("/api/runs?limit=500").catch(() => null),
-  ]);
+function applyIndex(payload, runsPayload) {
   viewState.running = payload.running || [];
-  viewState.comparisons = payload.comparisons || [];
-  if (runsPayload) viewState.allRuns = runsPayload.runs || [];
-  scenarioRunsCache.delete(viewState.activeScenario);
-  if (payload.scenarios) viewState.scenarios = payload.scenarios;
-  viewState.scenarioGroups = buildScenarioGroups(
-    viewState.scenarios,
-    viewState.comparisons,
-    viewState.running
-  );
-  if (viewState.activeItem) {
-    const refreshed = viewState.comparisons.find(
-      (c) =>
-        c.retail_run_id === viewState.activeItem.retail_run_id &&
-        c.viblivion_run_id === viewState.activeItem.viblivion_run_id
-    );
-    if (refreshed) viewState.activeItem = refreshed;
+  if (payload.comparisons) {
+    // A server started before the history API may still be serving the new static files.
+    viewState.comparisons = payload.comparisons.filter((c) => !c.undiffed);
+    viewState.historyVersion = payload.history_version || "";
   }
-  renderSidebarListHtml();
+  if (runsPayload) viewState.allRuns = runsPayload.runs || [];
+  if (payload.scenarios) viewState.scenarios = payload.scenarios;
+  viewState.scenarioGroups = buildScenarioGroups(viewState.scenarios, viewState.comparisons, viewState.running);
 }
 
-let pendingFollow = null; // { base, cand } of a just-finished comparison for the active scenario
+function historyUrl(version = "") {
+  const qs = new URLSearchParams({ history: "true", limit: "500", include_scenarios: "true" });
+  if (version) qs.set("history_version", version);
+  return `/api/comparisons?${qs}`;
+}
 
-export function patchCompareLive(topic, payload = {}) {
-  if (topic === "compare_finished" && payload.baseline_run_id && payload.candidate_run_id) {
-    cmpReportCache.delete(cacheKey(payload.baseline_run_id, payload.candidate_run_id));
-    // Follow automatically when the user is looking at the latest comparison of the scenario that just finished.
-    const viewingLatest = !viewState.activeItem || Boolean(viewState.activeItem.is_latest_for_scenario);
-    if (viewingLatest) pendingFollow = { base: Number(payload.baseline_run_id), cand: Number(payload.candidate_run_id) };
-    showToast(`New comparison ready \u00b7 Retail #${payload.baseline_run_id} vs viblivion #${payload.candidate_run_id}`, "ok", {
-      label: "View \u2192",
-      href: `#compare?baseline=${payload.baseline_run_id}&candidate=${payload.candidate_run_id}`,
-    });
+// Refresh one index at a time. If a completion arrives during the request, check again
+// afterwards. The saved order, not the order of SSE notifications, decides what to open.
+let refreshing = false;
+let refreshQueued = false;
+let runsChanged = false;
+
+async function refreshComparisonsIndexQuiet() {
+  if (refreshing) {
+    refreshQueued = true;
+    return;
   }
+  refreshing = true;
+  const page = viewState.pageSeq;
+  const refreshRuns = runsChanged;
+  runsChanged = false;
+  try {
+    const [payload, runsPayload] = await Promise.all([
+      apiGet(historyUrl(viewState.historyVersion)),
+      refreshRuns ? apiGet("/api/runs?limit=500").catch(() => null) : null,
+    ]);
+    if (page !== viewState.pageSeq || !document.getElementById("cmp-layout")) return;
+    if (!payload.comparisons && !refreshRuns && !payload.running?.length && !viewState.running.length) return;
+    const name = viewState.activeScenario;
+    const prev = viewState.scenarioGroups.find((g) => g.name === name);
+    applyIndex(payload, runsPayload);
+    if (refreshRuns) scenarioRunsCache.delete(name);
+    renderSidebarListHtml();
 
+    const grp = viewState.scenarioGroups.find((g) => g.name === name);
+    const latest = grp?.latest;
+    const active = viewState.activeItem;
+    const current = grp?.runs.find((c) => pairKey(c) === pairKey(active));
+    const newLatest = latest && reportKey(latest) !== reportKey(prev?.latest);
+    if (newLatest || (active && !current && !active.is_adhoc_pair)) {
+      await selectScenario(name);
+      return;
+    }
+    if (!active && refreshRuns) {
+      await renderWorkspaceForCurrentSelection();
+      return;
+    }
+    if (current) viewState.activeItem = current;
+    const historyChanged = grp?.runs.length !== prev?.runs.length ||
+      grp?.runs.some((c, i) => reportKey(c) !== reportKey(prev?.runs[i]));
+    if (historyChanged && active) {
+      await renderWorkspaceForCurrentSelection();
+      return;
+    }
+    const banner = document.getElementById("cmp-live-banner");
+    if (banner) {
+      banner.innerHTML = renderLiveBannerHtml(viewState.running);
+      wireLiveBanner();
+    }
+    if (refreshRuns) loadRunsCard({ force: true });
+  } finally {
+    refreshing = false;
+    if (refreshQueued) {
+      refreshQueued = false;
+      patchCompareLive("refresh");
+    }
+  }
+}
+
+export function patchCompareLive(topic) {
+  if (!viewState.historyPoll) return;
+  if (topic === "run_finished" || topic === "job_finished") runsChanged = true;
   if (viewState.liveRefreshTimer) return;
-  viewState.liveRefreshTimer = setTimeout(async () => {
+  viewState.liveRefreshTimer = setTimeout(() => {
     viewState.liveRefreshTimer = null;
     if (!document.getElementById("cmp-layout")) return;
-    try {
-      const prevGrp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
-      const prevRunsCount = (prevGrp?.runs || []).length;
-      const prevPairKey = viewState.activeItem
-        ? cacheKey(viewState.activeItem.retail_run_id, viewState.activeItem.viblivion_run_id)
-        : "";
-      const wasViewingLatest =
-        !viewState.activeItem ||
-        (!viewState.activeItem.is_build_pair &&
-          (prevGrp?.latest
-            ? cacheKey(prevGrp.latest.retail_run_id, prevGrp.latest.viblivion_run_id) === prevPairKey
-            : Boolean(viewState.activeItem.is_latest_for_scenario)));
-
-      await refreshComparisonsIndexQuiet();
-      if (pendingFollow) {
-        const hit = viewState.comparisons.find(
-          (c) => c.retail_run_id === pendingFollow.base && c.viblivion_run_id === pendingFollow.cand
-        );
-        pendingFollow = null;
-        if (hit && hit.scenario_name === viewState.activeScenario) {
-          await selectScenario(hit.scenario_name, hit);
-          return;
-        }
-      }
-      const activeGrp = viewState.scenarioGroups.find((g) => g.name === viewState.activeScenario);
-      const latest = activeGrp?.latest || null;
-      if (latest && !viewState.activeItem?.is_build_pair && !viewState.activeItem?.is_adhoc_pair) {
-        const latestKey = cacheKey(latest.retail_run_id, latest.viblivion_run_id);
-        const stillInGroup =
-          !prevPairKey ||
-          (activeGrp?.runs || []).some(
-            (r) => cacheKey(r.retail_run_id, r.viblivion_run_id) === prevPairKey
-          );
-        if ((wasViewingLatest && latestKey !== prevPairKey) || !stillInGroup) {
-          await selectScenario(activeGrp.name, latest);
-          return;
-        }
-        const nowLatest = latestKey === prevPairKey;
-        const headerHost = document.getElementById("cmp-header-host");
-        if (
-          headerHost &&
-          viewState.activeItem &&
-          ((activeGrp?.runs || []).length !== prevRunsCount || nowLatest !== wasViewingLatest)
-        ) {
-          headerHost.innerHTML = renderWorkspaceHeaderHtml(activeGrp, viewState.activeItem, viewState.cmpData);
-          wireHeaderEvents();
-          fillAgainstPicker();
-        }
-      }
-      if (!viewState.activeItem && (topic === "run_finished" || topic === "job_finished")) {
-        // Unpaired scenario: a finished run changes what the workspace shows (runs list, wording).
-        await renderWorkspaceForCurrentSelection();
-        return;
-      }
-      const bannerEl = document.getElementById("cmp-live-banner");
-      if (bannerEl) {
-        bannerEl.innerHTML = renderLiveBannerHtml(viewState.running);
-        wireLiveBanner();
-      }
-      if (topic === "run_finished" || topic === "job_finished") loadRunsCard({ force: true });
-    } catch {
-      // Transient SSE refresh error; next event retries cleanly.
-    }
-  }, 300);
+    refreshComparisonsIndexQuiet().catch(() => {
+      // The periodic check also covers missed events and reports saved by the CLI.
+    });
+  }, topic === "run_progress" ? 1200 : 300);
 }
 
 export async function renderCompare(root) {
   clearListeners();
+  const page = ++viewState.pageSeq;
+  ++viewState.loadSeq;
   const { params } = parseHash();
   const qBase = Number(params.get("baseline")) || 0;
   const qCand = Number(params.get("candidate")) || 0;
@@ -2941,43 +2753,28 @@ export async function renderCompare(root) {
     });
   }
 
-  const cmpQs = new URLSearchParams({ limit: "500", include_scenarios: "true" });
-  if (qBase && qCand) {
-    cmpQs.set("include_baseline", String(qBase));
-    cmpQs.set("include_candidate", String(qCand));
-  }
-
-  // Fire initial pair report fetch in parallel if baseline & candidate are already in URL!
-  const parallelReportPromise =
-    qBase && qCand ? fetchComparisonReport(qBase, qCand).catch(() => null) : null;
-
   const [payload, runsPayload, buildsMap] = await Promise.all([
-    apiGet(`/api/comparisons?${cmpQs.toString()}`),
+    apiGet(historyUrl()),
     apiGet("/api/runs?limit=500").catch(() => ({ runs: [] })),
     buildsById().catch(() => new Map()),
   ]);
-  if (parallelReportPromise) await parallelReportPromise;
+  if (page !== viewState.pageSeq || !root.isConnected) return;
 
   viewState.readyBuilds = [...buildsMap.values()]
     .filter((b) => b.engine_kind === "viblivion" && b.status === "ready")
     .sort((a, b) => Number(b.id) - Number(a.id));
   reconcileRunBuild(viewState.readyBuilds);
 
-  viewState.allRuns = runsPayload.runs || [];
-  viewState.running = payload.running || [];
-  viewState.comparisons = payload.comparisons || [];
-  viewState.scenarios = payload.scenarios || [];
-  viewState.scenarioGroups = buildScenarioGroups(
-    viewState.scenarios,
-    viewState.comparisons,
-    viewState.running
-  );
-
+  applyIndex(payload, runsPayload);
+  if (!payload.history_version) {
+    showToast("Restart the QA server to load complete comparison history. Only recent Retail results are available.", "info");
+  }
   let sel = resolveInitialSelection(viewState.comparisons, viewState.scenarioGroups, params);
   if (qBase && qCand && !(sel.item && sel.item.retail_run_id === qBase && sel.item.viblivion_run_id === qCand)) {
     const bp = await buildPairItem(qBase, qCand).catch(() => null);
     if (bp) sel = { scenario: bp.scenario_name, item: bp, fellBack: false };
   }
+  if (page !== viewState.pageSeq || !root.isConnected) return;
   viewState.activeScenario = sel.scenario;
   viewState.activeItem = sel.item;
   viewState.baseId = sel.item ? sel.item.retail_run_id : 0;
@@ -2990,8 +2787,12 @@ export async function renderCompare(root) {
   }
 
   renderSidebarListHtml();
+  viewState.historyPoll = setInterval(() => {
+    if (!root.isConnected) return clearListeners();
+    if (!document.hidden && !refreshing) patchCompareLive("poll");
+  }, 5000);
   await renderWorkspaceForCurrentSelection();
-
+  if (page !== viewState.pageSeq || !root.isConnected) return;
   if (qFrame && viewState.cmpData?.shots) {
     const fIdx = viewState.cmpData.shots.findIndex((s) => Number(s.frame) === qFrame);
     if (fIdx >= 0) {
@@ -2999,13 +2800,6 @@ export async function renderCompare(root) {
       await switchShot(fIdx);
     }
   }
-
-  // Pre-warm the top 3 latest scenario reports silently in idle background so clicking them is 0ms
-  setTimeout(() => {
-    for (const g of viewState.scenarioGroups.filter((x) => x.latest).slice(0, 4)) {
-      if (g.latest) prefetchReport(g.latest.retail_run_id, g.latest.viblivion_run_id);
-    }
-  }, 120);
 
   bindGlobalCompareKeys();
 }
@@ -3026,6 +2820,7 @@ function bindGlobalCompareKeys() {
       return;
     }
     const tag = document.activeElement?.tagName;
+    if (tag === "BUTTON" && ev.code === "Space") return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
       if (ev.key === "Escape") document.activeElement.blur();
       return;
@@ -3195,11 +2990,13 @@ async function loadActiveShotImages(shot) {
     drawActiveShot();
     return;
   }
+  const seq = viewState.loadSeq;
   const [imA, imB, imDiff] = await Promise.all([
     loadImageObj(shot.ref_sha256),
     loadImageObj(shot.cand_sha256),
     loadImageObj(shot.diff_sha256),
   ]);
+  if (seq !== viewState.loadSeq || shot !== viewState.cmpData?.shots?.[viewState.shotIndex]) return;
   viewState.imgA = imA;
   viewState.imgB = imB;
   viewState.imgDiff = imDiff;
@@ -3673,7 +3470,6 @@ function openClassifyModal({ signatureId, label, initialStatus = "", initialDelt
     note: initialNote,
     prUrl: initialPr,
     onSaved: async () => {
-      await refreshComparisonsIndexQuiet();
       await renderWorkspaceForCurrentSelection({ forceFetch: true });
     },
   });
