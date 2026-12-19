@@ -49,9 +49,14 @@ def validate(goals: Any) -> list[dict]:
                 raise ActionError(f"invalid plan {key}, choose from {options}")
         for key, n in _TEXT.items():
             text = row[key]
-            if not isinstance(text, str) or not text.strip() or not text.isprintable() or len(text) > n:
+            # AI-297: DeepSeek v15cv ended driver_invalid on a plan reason a few characters too long.
+            # Collapse whitespace and trim a long text at a word, as the note is (AI-281).
+            text = " ".join(text.split()) if isinstance(text, str) else text
+            if isinstance(text, str) and len(text) > n:
+                text = text[:n].rsplit(" ", 1)[0] if " " in text[:n] else text[:n]
+            if not isinstance(text, str) or not text or not text.isprintable():
                 raise ActionError(f"plan {key} needs 1 to {n} printable characters")
-            row[key] = " ".join(text.split())
+            row[key] = text
         name = row["goal"].casefold()
         if name in seen:
             raise ActionError("use distinct goals")

@@ -211,6 +211,7 @@ def action_keys(kind: str, *, clean: bool) -> dict[str, bool]:
 # Keys a model adds that restate what the action already does; dropped, not rejected (AI-281).
 _HARMLESS_ACTION_KEYS: dict[str, tuple[str, ...]] = {
     "go_to": ("stop_on_target",),
+    "plan": ("page",),  # AI-297: copied from consult goals paging
 }
 
 

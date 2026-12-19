@@ -542,3 +542,15 @@ def test_rut_review_that_keeps_the_same_goal_asks_again_sooner(monkeypatch):
     again = dict(mode="game", nearby=[])
     ag.request_review(s, again)
     assert "Canvas the Castle" in again["planning_turn"]["kept_after_last_review"]
+
+
+def test_a_long_plan_reason_is_trimmed_at_a_word_and_a_stray_page_key_is_dropped():
+    """AI-297: DeepSeek v15cv ended driver_invalid on plan reasons over 120 characters and a `page` key."""
+    long = "Gear up, recover, heal fully, brew five potions, repair the mace and shield, then rescue the " \
+           "trapped survivor inside the Oblivion Gate at Kvatch."
+    row = _plan(_goal(reason=long))["goals"][0]
+    assert len(row["reason"]) <= 120 and long.startswith(row["reason"]) and not row["reason"].endswith(" ")
+    reply = v3.validate_reply_v3(
+        dict(action=dict(type="plan", goals=[_goal()], page=1), why="Restate goals"), clean=True,
+    )
+    assert "page" not in reply["action"]
