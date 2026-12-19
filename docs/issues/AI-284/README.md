@@ -38,6 +38,7 @@ A first version of the water hint ("You are swimming ... get out first") used `i
 ## Remaining question
 
 Why the journal does not open is unknown. It may be a quest script that blocks activation until a later stage or until Maglir is present. It may also be a Viblivion defect. Classify it only after Retail `Oblivion.exe` is checked from the same save at the same journal.
+
 ## Verification
 
 `tests/test_play_retreat_chase.py::test_an_activation_that_never_does_anything_is_refused_after_three_tries`. Live check pending.
