@@ -2254,13 +2254,17 @@ def advance_dialogue(session: Any) -> dict[str, Any]:
 
 
 RETREAT_STALLS = 4  # stalled steps (two per side) before a retreat reports "blocked"
+RETREAT_CAST_TRIES = 3  # heal presses per retreat until the magicka is spent (AI-303)
+RETREAT_CAST_GAP = 3  # steps between presses: a cast that started takes time to spend it
 
 
 def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None = None) -> dict[str, Any]:
     """Back away from a selected live reference while facing it. Stop at cover or on danger."""
     start = obs = session.cur
     steps = frames = stalled = 0
-    cast = False
+    cast = landed = False
+    cast_mp = None
+    presses: list[int] = []
     while True:
         ent = _find(obs, ref)
         if obs.get("mode") != 1 or obs.get("cell_id") != start.get("cell_id"):
@@ -2289,7 +2293,14 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
                 side = P.KEY_DIK["left" if stalled % 2 else "right"]
                 lines.extend([f"0 key_down 0x{side:02X}", f"{length - 1} key_up 0x{side:02X}"])
             # A closing menu accepts movement before it accepts a fresh spell key.
-            if healing_spell and not cast and not obs.get("fade_lock"):
+            # AI-303: 175 of 446 retreat heals never left the hand (magicka did not drop), often
+            # after a hit. Press again, a few steps apart, until the magicka is spent.
+            if healing_spell and isinstance(obs.get("mp"), (int, float)) and cast_mp is not None:
+                landed = landed or obs["mp"] < cast_mp - healing_spell[1] / 2
+            if (
+                healing_spell and not landed and len(presses) < RETREAT_CAST_TRIES
+                and (not presses or steps - presses[-1] >= RETREAT_CAST_GAP) and not obs.get("fade_lock")
+            ):
                 selected, cost = healing_spell
                 book = obs.get("possessions") or {}
                 if (
@@ -2299,6 +2310,9 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
                 ):
                     lines.extend(P.compile_action({"type": "press", "key": "cast"}, session.seq).lines)
                     cast = True
+                    presses.append(steps)
+                    if cast_mp is None:
+                        cast_mp = obs.get("mp")
         obs = session.step(P.TurnFile(session.seq, length, False, sorted(lines, key=_frame_of)), "retreat")
         steps += 1
         frames += max(1, int(obs.get("frames_run", 0)))
@@ -2322,7 +2336,11 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
         **escape,
         **({"healing_attempt": {
             "hp": [start.get("hp"), obs.get("hp")], "mp": [start.get("mp"), obs.get("mp")],
-        }} if cast else {}),
+            "presses": len(presses), "cast_landed": landed or (
+                isinstance(obs.get("mp"), (int, float)) and cast_mp is not None
+                and obs["mp"] < cast_mp - healing_spell[1] / 2
+            ),
+        }} if cast and healing_spell else {}),
     }
 
 

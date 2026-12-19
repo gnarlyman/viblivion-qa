@@ -549,11 +549,41 @@ def test_retreat_only_casts_an_affordable_verified_self_heal_while_moving(monkey
     result = care.retreat_healing(s, "00000022")
     assert result["outcome"] == "blocked"
     taps = [t for t in turns if f"0 key_down 0x{P.KEY_DIK['cast']:02X}" in t.lines]
-    assert len(taps) == int(condition in ("ready", "fade"))
+    # AI-303: magicka never dropped, so the press is retried a few steps later.
+    assert len(taps) == (2 if condition in ("ready", "fade") else 0)
     if taps:
-        assert taps[0] is turns[int(condition == "fade")]
+        first = int(condition == "fade")
+        assert taps[0] is turns[first] and taps[1] is turns[first + skills.RETREAT_CAST_GAP]
         assert f"0 key_down 0x{P.KEY_DIK['back']:02X}" in taps[0].lines
         assert result["healing_attempt"]["mp"] == [20, 20]
+        assert result["healing_attempt"]["presses"] == 2 and not result["healing_attempt"]["cast_landed"]
+
+
+def test_a_retreat_heal_that_spends_magicka_is_not_pressed_again(monkeypatch):
+    from vibqa.play import care
+
+    s = _scene()
+    s.cur["nearby"][0]["pos"] = [0, 100, 0]
+    effect = dict(effect="Restore Health", range="self", hostile=False, detrimental=False, magnitude=8)
+    s.peak_hp = 100
+    s.magic = SimpleNamespace(describe=lambda key: dict(kind="spell", name="Recovery", effects=[effect]))
+    s.cur.update(mp=20, hp=60, possessions=dict(
+        max_hp=100, spells_complete=True, spells=[dict(id="0000000A")], selected_spell="0000000A",
+    ))
+    monkeypatch.setattr(care._Recovery, "pick", lambda self, potion, **kw: dict(
+        label="Recovery", effects=[effect], stats=dict(magicka_cost=10)))
+    turns = []
+
+    def step(tf, kind):
+        turns.append(tf)
+        spent = 10 if any("0x" + f"{P.KEY_DIK['cast']:02X}" in line for t in turns for line in t.lines) else 0
+        s.cur = dict(s.cur, frames_run=tf.frames, pos=[0, -20, 0], mp=20 - spent)
+        return s.cur
+
+    s.step = step
+    result = care.retreat_healing(s, "00000022")
+    taps = [t for t in turns if f"0 key_down 0x{P.KEY_DIK['cast']:02X}" in t.lines]
+    assert len(taps) == 1 and result["healing_attempt"]["cast_landed"]
 
 
 def test_retreat_faces_reference_and_stops_at_obstacle():

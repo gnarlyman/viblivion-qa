@@ -942,6 +942,12 @@ def retreat_healing(session: Any, ref: str) -> dict:
     result["frames"] += worker.frames
     if "healing_attempt" not in result:
         result["healing_skipped"] = True
+    elif not result["healing_attempt"].get("cast_landed"):
+        # AI-303: say so when the heal never left the hand; the HP change alone hid it.
+        result["healing_attempt"]["note"] = (
+            "Your heal did not go off: magicka was not spent. Hits can interrupt a cast. Get out of "
+            "reach first, or drink a healing potion."
+        )
     return result
 
 
