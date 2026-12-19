@@ -37,7 +37,7 @@ Now, after one try that opened nothing while the player is in water, a non-door 
 
 ## Remaining question
 
-Why the journal does not open is unknown. It may be a quest script that blocks the activation until a later stage or until Maglir is present. It may also be a Viblivion defect in scripted book activation. Classify it only after Retail `Oblivion.exe` is checked from the same save at the same journal.
+Being in the water is the likely cause, but nobody has tested it. Before ruling this a Non-Issue, check on Retail `Oblivion.exe`, from the same save, that the journal does not open from the water but does open from the ledge. If it opens from the water on Retail but not on Viblivion, it is a game issue.
 
 ## Verification
 
