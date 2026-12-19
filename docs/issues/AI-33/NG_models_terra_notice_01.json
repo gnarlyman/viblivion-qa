@@ -1,0 +1,133 @@
+{
+  "session": "NG_models_terra_notice_01",
+  "driver": "codex-cli",
+  "model": "gpt-6.1-terra",
+  "effort": "low",
+  "build": 135,
+  "goal": "d29cd12e1e9207108254c1adb3c6d11d7139f6cc51673784615967a2680b327c",
+  "prompt": "d735b75d7e562bcb111ca244d4b33a506517e893311f64404312bcc7d303bc0f",
+  "shim": "fd38a11d8f97b386042f5b22af3e616a2b3f06ad17e84c9588c4409dc0819f21",
+  "snapshot": "3edd6cb152af17abacc1ce26002c030b1b69b7d0c9cd4a8c8ade801c8203af18",
+  "walkthrough_text": "ceec826a48c378d98c1f3059c181d1e0d0b1176c9435f214cb91851b76508ef3",
+  "images_enabled": true,
+  "max_decisions": 38,
+  "from_node": "NG_models_terra_01_t02415",
+  "start": {
+    "save_cell": "000272F2",
+    "save_pos": [
+      434.421,
+      120.416,
+      6539.894
+    ],
+    "obs_cell": "000272F2",
+    "obs_pos": [
+      434.4214,
+      120.4155,
+      6539.2793
+    ],
+    "dist": 0.614,
+    "valid": {
+      "player": true,
+      "cell": true,
+      "im": true,
+      "target": true
+    },
+    "save_worldspace": false,
+    "ok": true
+  },
+  "areas": {
+    "Sewers": 0
+  },
+  "decisions": 11,
+  "wall_s": 79.1,
+  "game_ms": 27000,
+  "tokens": {
+    "input": 28875,
+    "output": 668,
+    "cache_read": 77440,
+    "cache_write": 0
+  },
+  "cost_usd": null,
+  "median_call_s": 3.808,
+  "requests": 11,
+  "images": 0,
+  "errors": [],
+  "offers": 1,
+  "effects": {
+    "verified": 1
+  },
+  "learning_audit": "checkpoint branch, no vote",
+  "verdict": "passed",
+  "exterior_samples": 10,
+  "stop": "exited",
+  "notices": [],
+  "final_frame": "frames/t0127.png",
+  "sandbox_removed": true,
+  "passage": {
+    "session_id": "NG_models_terra_notice_01",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": "NG_models_terra_01_t02415",
+    "stop_reason": "exited",
+    "local_gate": [
+      {
+        "activation_turn": 55,
+        "model_turn": 6,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t0050.png",
+        "origin": [
+          353.25,
+          1695.48
+        ],
+        "route_attempts": [
+          {
+            "turn": 80,
+            "model_turn": 6,
+            "from": [
+              353.25,
+              1695.48
+            ],
+            "outcome": "timeout",
+            "to": [
+              1365.36,
+              2042.94
+            ]
+          },
+          {
+            "turn": 122,
+            "model_turn": 7,
+            "from": [
+              1365.36,
+              2042.94
+            ],
+            "outcome": "arrived",
+            "to": [
+              3768.17,
+              2046.51
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 58,
+          "model_turn": 6,
+          "route_destination": "0004BED7",
+          "position": [
+            389.22,
+            1855.62
+          ],
+          "frame": "frames/t0053.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "passed",
+      "exit_turn": 126,
+      "valid_samples": 10,
+      "required_samples": 10,
+      "reasons": []
+    }
+  }
+}

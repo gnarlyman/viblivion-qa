@@ -139,6 +139,86 @@ def _write_rows(session_dir: Path, rows: list[dict[str, Any]]) -> None:
     )
 
 
+def test_completion_popup_must_be_visible_and_complete():
+    titles = []
+    tiles = [
+        dict(v=1, n="qadd_quest_message", s="Quest completed"),
+        dict(v=0, n="qadd_quest_name", s="Hidden"),
+    ]
+    sample = dict(top_menu=1011, menu_tiles=tiles)
+    C.remember_completions(titles, sample)
+    assert not titles
+    tiles.append(dict(v=1, n="qadd_quest_name", s="A contract"))
+    C.remember_completions(titles, sample)
+    assert titles == ["A contract"]
+
+
+def test_completion_history_uses_only_physical_notices_on_the_selected_branch(tmp_path):
+    first, rows = _fixture(tmp_path, "fresh")
+    rows[0]["after"]["hud_since"] = ["Quest updated: Errand", "Quest completed: Old job"]
+    rows[0]["decision"] = {"note": "Quest completed: Imaginary"}
+    rows.append({"turn": 2, "after": {"hud_since": ["Quest completed: Later"]}})
+    _write_rows(tmp_path / "fresh", rows)
+    resumed, rows = _fixture(tmp_path, "resumed", parent=first)
+    rows[0]["after"]["hud_since"] = ["Quest completed: Old job", "Quest completed: New job"]
+    _write_rows(tmp_path / "resumed", rows)
+    assert C.clean_progress(tmp_path, resumed)["completed_quests"] == ["Old job", "New job"]
+    assert C.clean_progress(tmp_path, first)["completed_quests"] == ["Old job"]
+
+
+def test_service_history_stops_at_selected_checkpoint_and_does_not_inherit_stalls(tmp_path):
+    from vibqa.play.progress import Progress
+
+    first, rows = _fixture(tmp_path, "fresh")
+    person = {"ref": "AB", "dead": False}
+    rows[0].update(
+        action={"type": "activate"}, model_turn=0,
+        model_obs={"cell": "AA", "target": person},
+        model_obs_after={"menu": {"kind": "dialogue"}},
+    )
+    rows.append({**rows[0], "turn": 2, "model_turn": 1})
+    _write_rows(tmp_path / "fresh", rows)
+    visits = Progress()
+    C.clean_progress(tmp_path, first, visits=visits)
+    visits.annotate_searches({"cell": "AA", "target": person})
+    assert person["recent_visits"] == {"dialogues": 1, "barter_opened": 0}
+    assert not visits.recent and not visits.stalled
+    other = {"ref": "AB", "dead": False}
+    visits.annotate_searches({"cell": "BB", "target": other})
+    assert "recent_visits" not in other
+
+
+def test_plant_attempts_follow_delivered_input_only_up_to_the_selected_save(tmp_path):
+    from vibqa.play.progress import Progress
+
+    root, _ = _fixture(tmp_path, "fresh")
+    first, rows = _fixture(tmp_path, "continued", parent=root)
+    rows[0].update(
+        action={"type": "activate"}, model_turn=0,
+        compiled="turn 0\nframes 180\nstop_on_target 0\n0 key_down 0x39\n3 key_up 0x39\nend\n",
+        model_obs={"cell": "0001FBB9", "target": {"ref": "000000AB", "type": "FLOR"}},
+        before={**rows[0]["before"], "mode": 1, "cell_id": "0001FBB9", "world_frame": 10,
+                "target": {"ref": "0xAB", "form_type": 31}},
+        after={**rows[0]["after"], "world_frame": 190, "delivered": {"key_down": 1}},
+    )
+    rows.append({**rows[0], "turn": 2, "model_turn": 1})
+    _write_rows(tmp_path / "continued", rows)
+    visits = Progress()
+    C.clean_progress(tmp_path, first, visits=visits)
+    plant = {"ref": "000000AB", "type": "FLOR"}
+    other = {"ref": "000000AC", "type": "FLOR"}
+    visits.annotate_searches({"cell": "0001FBB9", "nearby": [plant, other]})
+    assert plant["recent_attempts"] == 1 and "recent_attempts" not in other
+    for update in (
+        {"action": {"type": "wait"}}, {"compiled": "turn 0\nend\n"},
+        {"after": {**rows[0]["after"], "delivered": {"key_down": 0}}},
+        {"after": {**rows[0]["after"], "world_frame": 10}},
+        {"before": {**rows[0]["before"], "target": {"ref": "0xAD", "form_type": 31}}},
+    ):
+        visits.remember_visit({**rows[0], **update})
+    assert list(visits.plants) == ["000000AB"]
+
+
 def test_legacy_restores_visible_guide_prefix_at_save_boundary(tmp_path: Path) -> None:
     node, rows = _fixture(tmp_path, "fresh", legacy=True)
     rows.append({"turn": 2, "actor": "human", "action": {"type": "raw"}})
@@ -340,3 +420,61 @@ def test_clean_scan_reorders_deferred_dialogue_before_quicksave(
             C.clean_progress(tmp_path, selected)
     else:
         assert C.clean_progress(tmp_path, selected) == {"matched": ["create"], "assisted": True, "plan": PLAN}
+
+
+def test_failed_go_to_toward_a_plant_counts_as_an_attempt():
+    from vibqa.play import progress as PR
+
+    plant = {"ref": "00090FA0", "type": "FLOR", "name": "Milk Thistle"}
+    rec = {
+        "actor": "model", "action": {"type": "go_to", "ref": "00090FA0"},
+        "result": {"go_to": {"outcome": "stuck"}}, "model_obs": {"nearby": [plant]},
+    }
+    assert PR.failed_plant_approach(rec) == "00090FA0"
+    assert PR.failed_plant_approach({**rec, "result": {"go_to": {"outcome": "same_blocked_route"}}})
+    for control in (
+        {**rec, "result": {"go_to": {"outcome": "arrived"}}},
+        {**rec, "model_obs": {"nearby": [{**plant, "type": "NPC_"}]}},
+        {**rec, "actor": "skill"},
+    ):
+        assert PR.failed_plant_approach(control) is None
+
+
+def test_parents_failed_walks_carry_into_a_continued_session():
+    from vibqa.play.progress import Progress
+
+    p = Progress()
+    failed = dict(go_to=dict(outcome="arrived_no_target"))
+    rec = dict(action=dict(type="go_to", ref="000A915D"), result=failed)
+    for _ in range(3):
+        p.remember_visit(rec, source_session="parent")
+    p.remember_visit(rec)  # live records are counted by the walker, not twice here
+    p.remember_visit(dict(rec, result=dict(go_to=dict(outcome="arrived"))), source_session="parent")
+    assert p.failed_targets == {"000A915D": 3}
+
+
+def test_parents_fight_verdicts_and_kills_carry_into_a_continued_session():
+    # v15aw restarted beside the ogres that had killed v15aq and attacked them again.
+    from vibqa.play.progress import Progress
+
+    p = Progress()
+    ogre = {"ref": "0xFF00178D", "base": "00094076", "hp": 60, "hp_base": 60}
+    lost = dict(
+        action=dict(type="attack", ref="FF00178D", style="guarded"),
+        result=dict(go_to=dict(outcome="timeout", fight_odds=dict(you_lost_hp=34, it_lost_pct=19))),
+        before={"hp": 127, "nearby": [ogre]}, after={"hp": 92, "nearby": [ogre]},
+        model_obs_after={"nearby": [{"ref": "0xFF00178D", "name": "Ogre Groundling"}]},
+    )
+    wolf = {"ref": "0xFF0016CC", "base": "0006E912", "hp": 20, "hp_base": 20}
+    won = dict(
+        action=dict(type="attack", ref="FF0016CC"), result=dict(go_to=dict(outcome="killed")),
+        before={"hp": 136, "nearby": [wolf]}, after={"hp": 122, "nearby": []},
+        model_obs={"nearby": [{"ref": "0xFF0016CC", "name": "Wolf"}]},
+    )
+    p.remember_visit(lost, source_session="parent")
+    p.remember_visit(won, source_session="parent")
+    assert p.too_strong == {"00094076": {"name": "Ogre Groundling", "you_lost": 34, "it_lost_pct": 19}}
+    assert p.beaten == {"0006E912": {"name": "Wolf", "hp_base": 20, "you_lost": 14}}
+    live = Progress()
+    live.remember_visit(lost)  # live fights are recorded by the session itself
+    assert not live.too_strong

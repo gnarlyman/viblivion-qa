@@ -5,7 +5,7 @@
 | **ID** | `G-35` |
 | **Domain** | Game Issue |
 | **Category / Title** | Havok 64-bit / Vanilla Byte-Match — Still Swimmer Sinks `7.15` Units in Still Water (`bhkCharacterController::Move`), Introduced by PR #47 |
-| **Status** | **OPEN UPSTREAM ([PR #92](https://github.com/new-coke/viblivion/pull/92))** (`fix/havok-fps-unlock-gates` @ `8adf67d` on `main`, identical tree to verified `build_id=108` `100b06d`; `s_water_swim_horse` `V#7589` `60 Hz` `-95.27` / `V#7590` `240 Hz` `-93.97`; cured by G-54 `tol` fix) |
+| **Status** | **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 
 ## Summary & Triage Log
@@ -35,3 +35,12 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 [`docs/repro/pr92/2_g35.txt`](../../repro/pr92/2_g35.txt): paste it into the console. On plain `Oblivion64.exe` at 240 FPS it FAILS before PR `#92` (stops at `-58.94`) and PASSES after (`-64.54`). 60 FPS gives `-64.90` on both builds.
 
 The PR's standalone steps (`coc ICTalosBridge03`, then wait) leave the swimmer floating at the surface, where `GetPos Z` is `-5.00` on every build, so they show nothing. The script dives briefly and then lets go. In that case the 240 FPS swimmer stops about 7 u *higher* than at 60 FPS, not deeper as the PR text says (that figure comes from the longer `s_water_swim_horse` sequence). See [`docs/repro/README.md`](../../repro/README.md).
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** — still swimmer rests at Retail's `-95.267` (`main` `-102.419`) at 60 and 240 FPS; dive stop 240 = 60 within `0.06 u`. Reopens if #115 is not merged.
+- **Runs:** [`g35_still.txt`](../../repro/pr115/g35_still.txt) (Z from shim state; `GetPos` clamps to -5): main V#9681/V#9683, #115 V#9682/V#9687 · [`2_g35.txt`](../../repro/pr92/2_g35.txt): main V#9607 `-61.59` vs 60 V#9649 `-67.47`; #115 V#9608/V#9709 `-67.54` vs 60 V#9650 `-67.47` (script's `-64.90` target is stale)
+- **Second runs:** Repeats, identical: dive main V#9741 `-61.59`; still swimmer main V#9742 `-102.419`, #115 V#9746 `-95.267`. No verdict changed.
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.

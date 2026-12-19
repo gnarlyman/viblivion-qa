@@ -1,0 +1,14 @@
+{
+  "id": "field_alchemy",
+  "requires_new_game_node": true,
+  "goal_text": "Prepare for Kvatch by gathering useful ingredients and brewing a restorative potion with your own alchemy equipment. Prefer Restore Health, then Restore Magicka. If neither is feasible, practice with a useful Restore Fatigue potion. Choose a safe, legal source of ingredients. Verify your creation, keep the potion and return to gameplay.",
+  "walkthrough": "field_alchemy.txt",
+  "private": {
+    "watch": "i000105E3"
+  },
+  "success": {
+    "gates": [
+      {"id": "brewed", "brew": true, "items": {"000105E3": {"min": 1}}, "in_game": true}
+    ]
+  }
+}

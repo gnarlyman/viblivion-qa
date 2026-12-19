@@ -81,6 +81,18 @@ def test_claude_without_screenshot_keeps_plain_text_transport(monkeypatch: pytes
     assert decision.reply == _REPLY and decision.raw == raw and decision.error is None
 
 
+def test_claude_long_rules_go_through_a_file_and_effort_is_passed(tmp_path: Path) -> None:
+    rules = "R" * 60_000  # over Windows' 32 KB command-line limit (WinError 206)
+    driver = ClaudeCliDriver("test-model", rules, exe=Path("claude.exe"), workdir=tmp_path, effort="low")
+    args = driver.command()
+    assert "--system-prompt" not in args
+    path = Path(args[args.index("--system-prompt-file") + 1])
+    assert path.read_text(encoding="utf-8") == rules
+    assert args[args.index("--effort") + 1] == "low"
+    assert sum(len(a) for a in args) < 32_000
+    assert "--effort" not in ClaudeCliDriver("m", "Rules", exe=Path("claude.exe"), workdir=tmp_path).command()
+
+
 @pytest.mark.parametrize("missing_result", [True, False])
 def test_claude_image_errors_do_not_log_image_data(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_result: bool

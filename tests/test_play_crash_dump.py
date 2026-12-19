@@ -1,0 +1,32 @@
+"""A crashed play game keeps its WER dump in the session folder (G-137)."""
+
+from types import SimpleNamespace
+
+from vibqa.play import session
+
+
+def _stopper(tmp_path, code, monkeypatch, dump):
+    proc = SimpleNamespace(args=["C:/game/Oblivion64.exe", "-x"], pid=4242, poll=lambda: code)
+    s = SimpleNamespace(proc=proc, mailbox=tmp_path / "mailbox", dir=tmp_path / "sess")
+    s.dir.mkdir()
+    s._keep_crash_dump = lambda p: session.PlaySession._keep_crash_dump(s, p)
+    monkeypatch.setattr(session, "find_crash_dump", lambda exe, pid: dump if (exe, pid) == (
+        "Oblivion64.exe", 4242) else None)
+    return s
+
+
+def test_crash_exit_moves_the_dump_into_the_session(tmp_path, monkeypatch):
+    dump = tmp_path / "dumps" / "Oblivion64.exe.4242.dmp"
+    dump.parent.mkdir()
+    dump.write_bytes(b"MDMP")
+    s = _stopper(tmp_path, 3221225477, monkeypatch, dump)
+    info = session.PlaySession._stop_game(s, timeout_s=0.1)
+    kept = s.dir / "crash" / "Oblivion64.exe.4242.dmp"
+    assert info["crash_dump"] == str(kept) and kept.read_bytes() == b"MDMP" and not dump.exists()
+    assert info["clean_exit"] is False and s.proc is None
+
+
+def test_normal_exit_looks_for_no_dump(tmp_path, monkeypatch):
+    s = _stopper(tmp_path, 0, monkeypatch, None)
+    info = session.PlaySession._stop_game(s, timeout_s=0.1)
+    assert "crash_dump" not in info and info["clean_exit"] is True

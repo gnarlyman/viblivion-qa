@@ -301,6 +301,35 @@ def test_no_activate_control_fails_at_max_turns(env: dict[str, Any]) -> None:
     assert res["judge_checks"]["exit_turn"] is None
 
 
+def test_unlimited_still_completes_and_preserves_null_limits(env):
+    sess = _session(env, MockDriver("scan_then_activate"), max_turns=None,
+                    max_active_ms=None, wall_limit_s=None)
+    res = sess.run()
+    assert res["stop_reason"] == "exited" and res["verdict"] == "passed"
+    opts = json.loads((sess.dir / "manifest.json").read_bytes())["options"]
+    assert all(opts[key] is None for key in ("max_turns", "max_active_ms", "wall_limit_s"))
+
+
+def test_active_time_only_stops_at_exact_boundary(env):
+    sess = _session(env, MockDriver("noop"), max_turns=None, max_active_ms=500, wall_limit_s=None)
+    res = sess.run()
+    assert res["stop_reason"] == "max_active_ms"
+    assert res["model_turns"] == 1 and res["virtual_ms"] == 500
+
+
+def test_wall_limit_expiring_during_model_call_discards_reply(env):
+    class Late(MockDriver):
+        def decide(self, request):
+            reply = super().decide(request)
+            sess.t_start -= 61
+            return reply
+
+    sess = _session(env, Late("noop"), max_turns=None, max_active_ms=None, wall_limit_s=60)
+    res = sess.run()
+    assert res["stop_reason"] == "wall_limit"
+    assert res["model_turns"] == 0 and res["sandbox_removed"] and not env["games"][0].acts
+
+
 def test_bad_replies_end_with_driver_invalid(env: dict[str, Any]) -> None:
     sess = _session(env, MockDriver("bad_replies"))
     res = sess.run()
@@ -311,8 +340,9 @@ def test_bad_replies_end_with_driver_invalid(env: dict[str, Any]) -> None:
     assert io[1]["call"] == 1
 
 
-def test_stop_control_ends_forced(env: dict[str, Any]) -> None:
-    sess = _session(env, MockDriver("noop"), max_turns=500)
+@pytest.mark.parametrize("turns", [500, None])
+def test_stop_control_ends_forced(env: dict[str, Any], turns) -> None:
+    sess = _session(env, MockDriver("noop"), max_turns=turns, max_active_ms=None, wall_limit_s=None)
 
     def stopper() -> None:
         for _ in range(1000):
@@ -404,3 +434,58 @@ def test_transport_failures_are_retried_not_invalid(
     assert sum(1 for r in io if r.get("transport")) == 2
     res = _session(env, FlakyDriver(100)).run()
     assert res["stop_reason"] == "driver_error", res
+
+
+@pytest.mark.parametrize("code", [200, 401, 503])
+def test_chat_http_provider_session(env, monkeypatch, code):
+    """Exercise a real loopback request and the runner, with a fake shim and no provider account."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from vibqa.play.chat_driver import ChatDriver
+
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            data = self.rfile.read(int(self.headers["Content-Length"]))
+            requests.append((self.path, json.loads(data)))
+            self.send_response(code)
+            self.end_headers()
+            response = {
+                "id": f"chat-{len(requests)}",
+                "model": "resolved-model",
+                "choices": [{
+                    "message": {"role": "assistant", "content": json.dumps({
+                        "action": {"type": "activate"}, "why": "Open the door."
+                    })},
+                    "finish_reason": "stop",
+                }],
+            }
+            self.wfile.write(json.dumps(response).encode())
+
+    monkeypatch.setattr(S, "TRANSPORT_BACKOFF_S", 0.0)
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            driver = ChatDriver(
+                "model:alias", "Rules", base_url=f"http://127.0.0.1:{server.server_port}/v1", api_key_env=None
+            )
+            sess = _session(env, driver, world={"yaw": math.radians(210)}, max_turns=2)
+            result = sess.run()
+        finally:
+            server.shutdown()
+            thread.join(5)
+    path, data = requests[0]
+    assert path == "/v1/chat/completions" and data["model"] == driver.model
+    assert result["sandbox_removed"] and result["cost_usd"] is None
+    calls = _lines(sess.dir / "driver_io.jsonl")
+    if code == 200:
+        assert result["verdict"] == "passed", result["detail"]
+        assert result["model_calls"] == len(requests) == 1
+        assert calls[0]["model_id"] == "resolved-model" and calls[0]["cost_usd"] is None
+        assert calls[0]["usage"] == {}
+    else:
+        assert len(requests) == (1 if code == 401 else 1 + S.P.TRANSPORT_RETRIES)
+        assert result["stop_reason"] == "driver_error" and result["model_calls"] == 0
+        assert all(c["transport"] for c in calls)

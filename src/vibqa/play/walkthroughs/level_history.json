@@ -1,0 +1,93 @@
+{
+  "examples": [
+    {
+      "actual_bonuses": {
+        "Endurance": 4,
+        "Intelligence": 4,
+        "Speed": 5
+      },
+      "class_id": "00023789",
+      "from_level": 1,
+      "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+      "majors_already_spent": 2,
+      "other_major_gains": {
+        "Blade": 1,
+        "Restoration": 2
+      },
+      "ranks_between_saves": {
+        "Endurance": {
+          "Armorer": 2,
+          "Block": 3,
+          "Heavy Armor": 3
+        },
+        "Intelligence": {
+          "Alchemy": 6,
+          "Conjuration": 1,
+          "Mysticism": 1
+        },
+        "Speed": {
+          "Acrobatics": 2,
+          "Athletics": 2,
+          "Light Armor": 11
+        }
+      },
+      "sources": [
+        {
+          "node_id": "MQ02_terra_04_t00193",
+          "save_sha256": "cc23dea990ee485f8a2d207f224610ceab93b9f68a438cb0fa7163ceebf55f1d"
+        },
+        {
+          "node_id": "L5_terra_39_t00088",
+          "save_sha256": "2047eff7740f6d6a8d03477b212ad210ce2d4a7024f016269df070c4f2fe664f"
+        },
+        {
+          "node_id": "L5_terra_39_t00105",
+          "save_sha256": "787a62a588866eef57098a741440b609c61de0e1fa06eb60f422c206bc187e5f"
+        }
+      ]
+    },
+    {
+      "actual_bonuses": {
+        "Endurance": 4,
+        "Speed": 5,
+        "Willpower": 4
+      },
+      "class_id": "00023789",
+      "from_level": 2,
+      "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+      "majors_already_spent": 0,
+      "other_major_gains": {
+        "Blade": 3
+      },
+      "ranks_between_saves": {
+        "Endurance": {
+          "Armorer": 2,
+          "Block": 6
+        },
+        "Speed": {
+          "Acrobatics": 1,
+          "Athletics": 3,
+          "Light Armor": 10
+        },
+        "Willpower": {
+          "Alteration": 4,
+          "Restoration": 4
+        }
+      },
+      "sources": [
+        {
+          "node_id": "L5_terra_42_t00105",
+          "save_sha256": "6d5c0d67cf69a365faa4dbb2c1b5bd56f65068148c2c2bddbd2271c3c764316d"
+        },
+        {
+          "node_id": "L5_terra_128_t00116",
+          "save_sha256": "28129fe083c7e55cd24e601ed04cbccbf648d67f22a7f1114d1af11608001605"
+        },
+        {
+          "node_id": "L5_terra_128_t00132",
+          "save_sha256": "e03d4f54a7aee6f583eb25798ce4d83958c2e21ced385516abf79695d9eac656"
+        }
+      ]
+    }
+  ]
+}

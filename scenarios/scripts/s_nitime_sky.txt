@@ -1,0 +1,22 @@
+# Seeded clock probe for cloud scroll, rain, wind, leaf motion, FaceGen, actor, magic and particle time. Weye exterior with stable weather commands and no automatic weather sync.
+# shot: clear @960
+# shot: rain @996
+# shot: cast @1020
+# shot: hit @1050
+# shot: shield @1080
+# shot: late @1110
+# shot: after @1150
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13

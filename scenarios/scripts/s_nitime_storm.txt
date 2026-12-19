@@ -1,0 +1,49 @@
+# Weye clear, rain with self effects, F5/F9, then thunderstorm. Inspect precipitation, magic overlays, trees and sky before and after reload.
+# shot: clear @1600
+# shot: rain_a @2060
+# shot: rain_b @2120
+# shot: rain_save @2220
+# shot: rain_after @2350
+# shot: load_a @2650
+# shot: load_b @2790
+# shot: storm_a @3140
+# shot: storm_b @3320
+# shot: storm_c @3510
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\ncoc WeyeExterior
+990 key_down 0x29
+994 key_up 0x29
+1200 key_down 0x29
+1204 key_up 0x29
+1212 paste fw 00038EEE 1\nset GameHour to 12\nplayer.SetAngle X 0\nplayer.SetAngle Z 90
+1410 key_down 0x29
+1414 key_up 0x29
+1720 key_down 0x29
+1724 key_up 0x29
+1732 paste fw 00038ef2 1\nset GameHour to 12\nplayer.setav magicka 6000\nplayer.cast 000a97da player\nplayer.cast 000a9826 player
+2010 key_down 0x29
+2014 key_up 0x29
+2230 key_down 0x3F
+2234 key_up 0x3F
+2400 key_down 0x43
+2404 key_up 0x43
+2900 key_down 0x29
+2904 key_up 0x29
+2912 paste fw 00038ef1 1\nset GameHour to 12
+3040 key_down 0x29
+3044 key_up 0x29

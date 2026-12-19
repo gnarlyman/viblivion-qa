@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
+from vibqa import probes
 from vibqa.config import DEFAULT_REPO_ROOT
 from vibqa.runners.viblivion_runner import (
     build_tier0_harness_overrides,
@@ -279,7 +280,11 @@ def test_scenarios_index_checkpoints_quest_stages_fix_and_draft_scenarios() -> N
         expected_sha = hashlib.sha256(raw).hexdigest()
         assert entry["source_sha256"] == expected_sha, f"SHA mismatch for {name}"
         cps = resolve_save_checkpoints(entry, checkpoints_cfg=cp_cfg)
-        if name not in cp_cfg["disable_end_save_scenarios"]:
+        if name.startswith(probes.PREFIX):
+            # An automatic console save would change the recorded player input.
+            assert entry["disable_end_save"] is True and cps == []
+            assert probes.read_probe(scenarios_dir, name)["control"] is False
+        elif name not in cp_cfg["disable_end_save_scenarios"]:
             assert any(cp["name"] == "qa_end" for cp in cps), f"Missing qa_end for {name}"
 
     # Verify H-12 s_quest_stages fix keeps confirmed status & adds post-3181 Continue modal dismissal

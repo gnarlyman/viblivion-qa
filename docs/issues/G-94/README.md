@@ -1,6 +1,6 @@
 # G-94: High-FPS Gameplay (`PlayerCharacter`, Audit B-1) — 3rd-Person Turn-In-Place Animation Scale 4x Too Small
 
-- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)**
+- **Status:** **MERGED on `main` via [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100) (`f10f8d6`); re-checked on #115 `f896df4` on 2026-12-15: still fixed (see below)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-94` (Static Audit `B-1`) |
 | **Domain / Category** | Game Issue (`viblivion`) — Tier B Gameplay / Turn-In-Place Animation |
-| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)** |
+| **Status** | **MERGED on `main` via [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100) (`f10f8d6`); re-checked on #115 `f896df4` on 2026-12-15: still fixed (see below)** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`g94_v7_*` continuous sheathed mouse turn at 60 Hz `dx=32` vs 240 Hz `dx=8` on `tmp_main_pr88` vs `tmp_main_pr88_pr5` -> matching 60 Hz turning stride pose across all 22 shots & **`6,340 px` leg-crop delta** (`max-channel > 12` in the `90x140` inset) at `32.967s` vs `240 Hz Before`; plus `s_look_around` & `s_phys_ballistic_arrow_drop_push_cam` 6-rate parity) |
 | **Source Location** | `src/Oblivion/AI/PlayerCharacter.cpp:5167-5170` |
 | **Guarding Scenarios** | `s_look_around`, `s_phys_ballistic_arrow_drop_push_cam` |
@@ -50,3 +50,12 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 
 ![Bug G-94 3rd-Person Turn-In-Place Footwork Triptych](triptych_3p_turn_in_place_240hz.png)
 ![Bug G-94 3rd-Person Turn-In-Place Footwork Animated Turn GIF](blink_3p_turn_in_place_240hz.gif)
+
+## 2026-12-15: re-checked on #115 (`f896df4`): still fixed
+
+#115 removes #100's workaround for this bug. Builds: `163` (`04cedf5` + #115) vs `164` (`main` `04cedf5`).
+
+- **Test:** `s_look_around` (3rd person, 8 mouse turns in Weye), `--shim` at 240 and 60, 2 runs each. Each build's 240 FPS shots are compared with its 60 FPS shots (mean grey-level difference / pixels >40).
+- **#115 (b163):** 0.33–1.89 / 0–33 px (V#9767, V#9773 vs V#9768, V#9774).
+- **main (b164, with #100):** 1.19–2.52 / 65–286 px (V#9755, V#9761 vs V#9756, V#9762). Repeat runs are pixel-identical.
+- **Verdict:** **still fixed on #115**; its 240 FPS turns are closer to 60 FPS than main's.

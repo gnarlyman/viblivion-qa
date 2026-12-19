@@ -1,0 +1,238 @@
+"""One isolated, tool-free Codex CLI turn per decision, with a replayable JSON event record."""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import subprocess
+import time
+from itertools import combinations
+from pathlib import Path
+
+from vibqa.play.drivers import Decision, DecisionRequest, user_prompt
+from vibqa.play.v3 import action_keys
+from vibqa.runners.common import kill_process_tree
+
+_REDACTED_NOTICE = {"type": "error", "message": "[redacted]"}
+
+
+def strict_schema(schema: dict) -> dict:
+    """Expand optional action keys into closed alternatives for strict structured output."""
+    props = schema["properties"]["action"]["properties"]
+    variants = []
+    for kind in props["type"]["enum"]:
+        spec = action_keys(kind, clean="marker" not in props)
+        required = [k for k, needed in spec.items() if needed]
+        # An older protocol's schema may lack a newer optional field (press count).
+        optional = [k for k, needed in spec.items() if not needed and k in props]
+        for n in range(len(optional) + 1):
+            for extra in combinations(optional, n):
+                keys = required + list(extra)
+                if kind == "go_to" and len(keys) != 2:
+                    continue
+                fields = {k: props[k] for k in keys}
+                fields["type"] = {"type": "string", "enum": [kind]}
+                variants.append(
+                    {"type": "object", "properties": fields, "additionalProperties": False, "required": keys}
+                )
+    return {
+        **schema,
+        "properties": {**schema["properties"], "action": {"anyOf": variants}},
+        "required": list(schema["properties"]),
+    }
+
+
+def parse_codex_response(raw: str) -> tuple[str, str, str, dict]:
+    """Require one fresh thread, one model message, no tools, and a completed turn."""
+    try:
+        record = json.loads(raw)
+        model = record["model"]
+        start, turn, *notices, message, done = record["events"]
+        if len(notices) > 5 or any(event != _REDACTED_NOTICE for event in notices):
+            raise ValueError("unexpected Codex events")
+        sid = start["thread_id"]
+        item = message["item"]
+        if (
+            start["type"] != "thread.started"
+            or turn["type"] != "turn.started"
+            or message["type"] != "item.completed"
+            or item["type"] != "agent_message"
+            or item.get("phase") not in ("final_answer", None)
+            or done["type"] != "turn.completed"
+            or not all(isinstance(s, str) and s.strip() for s in (sid, model, item["text"]))
+        ):
+            raise ValueError("invalid Codex turn")
+        u = done["usage"]
+        counts = {
+            "input_tokens": u["input_tokens"],
+            "output_tokens": u["output_tokens"],
+            "cache_read_input_tokens": u.get("cached_input_tokens", 0),
+            "cache_creation_input_tokens": u.get("cache_write_input_tokens", 0),
+            "reasoning_output_tokens": u.get("reasoning_output_tokens", 0),
+        }
+        if not all(type(n) is int and n >= 0 for n in counts.values()):
+            raise ValueError("invalid Codex token counts")
+        counts["input_tokens"] -= counts["cache_read_input_tokens"]
+        if counts["input_tokens"] < 0 or not counts["output_tokens"]:
+            raise ValueError("inconsistent Codex token counts")
+        return item["text"], sid, model, counts
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("malformed Codex response") from exc
+
+
+class CodexCliDriver:
+    name = "codex-cli"
+
+    def __init__(
+        self,
+        model: str,
+        rules_text: str,
+        *,
+        workdir: Path,
+        schema: dict,
+        timeout_s: float = 120.0,
+        effort: str | None = None,
+        exe: str | None = None,
+    ):
+        if not math.isfinite(timeout_s) or timeout_s <= 0:
+            raise ValueError("Codex timeout must be finite and positive")
+        self.model = model
+        self.workdir = workdir.resolve()
+        self.exe = exe or shutil.which("codex")
+        if not self.exe:
+            raise ValueError("codex CLI not found on PATH")
+        self.timeout_s = timeout_s
+        self.effort = effort
+        self.rules_file = self.workdir / "rules.txt"
+        self.schema_file = self.workdir / "reply.schema.json"
+        self.rules = rules_text
+        self.schema = strict_schema(schema)
+        self._prepared = False
+
+    def _prepare(self) -> None:
+        # The session checks for reused IDs before decide(). Never overwrite another run's files.
+        if self._prepared:
+            return
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        with self.rules_file.open("x", encoding="utf-8") as fh:
+            fh.write(self.rules)
+        with self.schema_file.open("x", encoding="utf-8") as fh:
+            json.dump(self.schema, fh)
+        self._prepared = True
+
+    def command(self, image: Path | None) -> list[str]:
+        args = [
+            self.exe,
+            "exec",
+            "--json",
+            "--ephemeral",
+            "--ignore-user-config",
+            "--skip-git-repo-check",
+            "--sandbox",
+            "read-only",
+            "-c",
+            'approval_policy="never"',
+            "-c",
+            'web_search="disabled"',
+            "-c",
+            "project_doc_max_bytes=0",
+            "-c",
+            "model_instructions_file=" + json.dumps(str(self.rules_file)),
+            "--model",
+            self.model,
+            "--output-schema",
+            str(self.schema_file),
+        ]
+        for flag in ("shell_tool", "unified_exec", "apps", "multi_agent"):
+            args.extend(["--disable", flag])
+        if self.effort:
+            args.extend(["-c", "model_reasoning_effort=" + json.dumps(self.effort)])
+        if image:
+            args.extend(["--image", str(image.resolve())])
+        return [*args, "-"]
+
+    def decide(self, request: DecisionRequest) -> Decision:
+        prompt = user_prompt(request)
+        start = time.monotonic()
+
+        def failed(reason: str) -> Decision:
+            return Decision(
+                None, prompt=prompt, cost_usd=None, latency_s=time.monotonic() - start, error=reason
+            )
+
+        if request.cancel():
+            return failed("cancelled")
+        if request.screenshot:
+            try:
+                with request.screenshot.open("rb") as image:
+                    if image.read(8) != b"\x89PNG\r\n\x1a\n":
+                        return failed("screenshot_not_png")
+            except OSError:
+                return failed("screenshot_unreadable")
+        try:
+            self._prepare()
+            with subprocess.Popen(
+                self.command(request.screenshot),
+                cwd=self.workdir,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ) as proc:
+                data = prompt
+                try:
+                    while True:
+                        remaining = request.time_left(self.timeout_s - (time.monotonic() - start))
+                        if remaining <= 0 or request.cancel():
+                            return failed("driver_timeout" if remaining <= 0 else "cancelled")
+                        try:
+                            output, _ = proc.communicate(data, timeout=min(remaining, 0.5))
+                            break
+                        except subprocess.TimeoutExpired:
+                            data = None
+                finally:
+                    if proc.poll() is None:
+                        kill_process_tree(proc)
+        except OSError as exc:
+            return failed(f"launch_failed: {exc}")
+        if not output.strip():
+            return failed(f"empty output rc={proc.returncode}")
+        events = []
+        try:
+            events = [json.loads(line) for line in output.splitlines() if line.strip()]
+            # A completed CLI turn may contain intermediate error notices before its one
+            # answer. Keep their positions for replay without retaining provider messages.
+            for i, event in enumerate(events):
+                if (
+                    isinstance(event, dict) and event.keys() == {"type", "message"}
+                    and event["type"] == "error" and isinstance(event["message"], str)
+                    and event["message"].strip()
+                ):
+                    events[i] = _REDACTED_NOTICE
+            # Exec JSONL identifies the thread, not a resolved backend model. Keep the exact CLI argument.
+            raw = json.dumps({"model": self.model, "events": events}, separators=(",", ":"))
+            text, _, model_id, usage = parse_codex_response(raw)
+            if proc.returncode or len(raw) > 20000:
+                raise ValueError("incomplete response")
+        except (ValueError, RecursionError):
+            # Do not save arbitrary tool payloads, echoed prompts or provider error messages.
+            kinds = []
+            for event in events[:12]:
+                if isinstance(event, dict):
+                    item = event.get("item")
+                    kind = item.get("type") if isinstance(item, dict) else event.get("type")
+                    if isinstance(kind, str) and kind.replace(".", "").replace("_", "").isalpha():
+                        kinds.append(kind[:32])
+            return failed(f"codex_error: unexpected events {kinds} rc={proc.returncode}")
+        return Decision(
+            text,
+            raw=raw,
+            prompt=prompt,
+            model_id=model_id,
+            cost_usd=None,
+            usage=usage,
+            latency_s=time.monotonic() - start,
+        )

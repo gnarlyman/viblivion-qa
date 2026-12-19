@@ -33,8 +33,10 @@ def test_validate_look_defaults_and_bounds() -> None:
     assert r["note"] == ""
     with pytest.raises(P.ActionError):
         P.validate_reply({"action": {"type": "look", "yaw_deg": 181}, "why": ""})
+    tilted = P.validate_reply({"action": {"type": "look", "pitch_deg": -70}, "why": ""})
+    assert tilted["action"]["pitch_deg"] == -60.0  # clamped to the limit (AI-251 v15b)
     with pytest.raises(P.ActionError):
-        P.validate_reply({"action": {"type": "look", "pitch_deg": -61}, "why": ""})
+        P.validate_reply({"action": {"type": "look", "pitch_deg": -91}, "why": ""})
 
 
 @pytest.mark.parametrize(

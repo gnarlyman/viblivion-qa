@@ -1,0 +1,23 @@
+# vibqa-probe {"action_frame":805,"book_base":"000243D9","control":false,"inputs":["0 key_down 0x39","3 key_up 0x39","65 mouse_move 80 60","66 mouse_move 80 60","67 mouse_move 80 60","70 mouse_button 0 down","73 mouse_button 0 up"],"kind":"skill_book","position":[1573.8705,1846.7269,6867.2051],"save_sha256":"3ff2cfecbc6dc7571c4c0a237d250303e22cf86ca389ae6f81ff810c3d6e7686","skill":"Armorer","source":"00030425","target":"00060902","version":2}
+# Cross-save roundtrip: load staged seed save via Continue -> Yes
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+805 key_down 0x39
+808 key_up 0x39
+870 mouse_move 80 60
+871 mouse_move 80 60
+872 mouse_move 80 60
+875 mouse_button 0 down
+878 mouse_button 0 up
+978 key_down 0x3F
+981 key_up 0x3F

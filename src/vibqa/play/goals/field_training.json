@@ -1,0 +1,11 @@
+{
+  "id": "field_training",
+  "requires_new_game_node": true,
+  "self_directed": true,
+  "goal_text": "Prepare to advance the main story at Kvatch. Reach saved level 5 with at least +4 to three useful attributes at EVERY level. Set your own short and long term goals with plan. Use your journal, discoveries and experience to decide what to do. Keep a feasible attribute focus before the tenth major gain. Stay alive, maintain reserves and play to your class. No grinding, theft or quest arrows. Sleep legally and verify gains.",
+  "walkthrough": "field_training.txt",
+  "private": {
+    "watch": "q00035713:10:20:30:40:50:55:60:65:70:80:90:100:105:110:200,q00035714:10:20:30:100,q000E0C91:10:20:40:50:100,i0000000F"
+  },
+  "success": {"reach_level": 5}
+}

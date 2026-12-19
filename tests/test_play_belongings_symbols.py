@@ -32,9 +32,11 @@ def test_active_effect_offsets_include_real_zero_values_for_vision_metadata(
     monkeypatch.setattr(symbols, "resolve_symbol_rvas", lambda _path, specs: dict.fromkeys(specs, 1))
     wire = symbols.check_symbols(verified_pair, senses=senses).shim_rvas()
     if senses == 3:
+        assert wire["off_im_reticle"] == 1
         assert wire["ae_item"] == wire["ae_code"] == 0
         assert wire["ae_list"] == wire["ae_form_id_fn"] == 1
     else:
+        assert "off_im_reticle" not in wire
         assert not any(key.startswith("ae_") for key in wire)
 
 
@@ -42,7 +44,7 @@ def test_missing_active_effect_metadata_does_not_disable_existing_senses(
     verified_pair: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def offsets(_path, specs):
-        return {key: 1 for key, _, _ in specs if not key.startswith("ae_")}
+        return {key: 1 for key, _, _ in specs if not key.startswith(("ae_", "off_im_reticle"))}
 
     def rvas(_path, specs):
         return {key: 1 for key in specs if not key.startswith("ae_")}
@@ -50,5 +52,5 @@ def test_missing_active_effect_metadata_does_not_disable_existing_senses(
     monkeypatch.setattr(symbols, "resolve_member_offsets", offsets)
     monkeypatch.setattr(symbols, "resolve_symbol_rvas", rvas)
     wire = symbols.check_symbols(verified_pair, senses=3).shim_rvas()
-    assert not any(key.startswith("ae_") for key in wire)
+    assert not any(key.startswith(("ae_", "off_im_reticle")) for key in wire)
     assert wire["pos_change_list"] == wire["menu_list"] == 1

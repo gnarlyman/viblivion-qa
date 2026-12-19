@@ -1,0 +1,16 @@
+# vibqa-probe {"action_frame":900,"control":false,"destination":"00022282","key_frames":3,"kind":"cell_change","position":[776.5345,6453.4136,-1186.0996],"save_sha256":"8bf571ab500b1c54092733bbf74029de84e870a1564cdb6fd81ef6eb8e9b7b49","source":"00022288","target":"000226A2","version":1}
+# Cross-save roundtrip: load staged seed save via Continue -> Yes
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+900 key_down 0x39
+903 key_up 0x39

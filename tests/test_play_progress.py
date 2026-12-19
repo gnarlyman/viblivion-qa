@@ -33,6 +33,138 @@ def test_unchanged_scene_with_alternating_actions_produces_bounded_recovery_evid
     assert not progress.stalled and not progress.alert
 
 
+def test_jumping_in_place_is_acrobatics_practice_with_its_own_limit():
+    def jump(i):
+        row = record(i, target={"ref": "0003787D", "dead": False})
+        row["action"] = {"type": "press", "key": "jump"}
+        return row
+
+    p = Progress()
+    for i in range(59):
+        p.observe(jump(i))
+        assert not p.stalled and not p.alert
+    p.observe(jump(59))
+    assert p.stalled and "practice" in p.alert
+    p = Progress()
+    for i in range(30):
+        p.observe(jump(i))
+    p.observe(record(30))
+    assert not p.stalled
+
+
+def test_failed_escapes_with_falling_hp_raise_a_trapped_alert_across_doors():
+    # AI-251 v15p/v15q at Gweden Farm: locked exits, heals refused, HP 44 to 22 without a blow.
+    def flee(i, typ, outcome, hp, cell):
+        row = record(i, hp=hp, cell=cell, last={"result": {"outcome": outcome, "frames": 10}})
+        row["action"] = {"type": typ, "ref": "0003AA86"} if typ in ("retreat", "go_to") else {"type": typ}
+        return row
+
+    p = Progress()
+    plan = [("retreat", "danger", 44), ("heal", "unsafe", 42), ("go_to", "arrived", 40),
+            ("activate", "cell_changed", 38), ("retreat", "danger", 35), ("go_to", "arrived", 33)]
+    for i, (typ, outcome, hp) in enumerate(plan):
+        p.observe(flee(i, typ, outcome, hp, "aa" if i % 2 else "bb"))
+    assert p.alert and p.alert.startswith("Trapped") and "guarded" in p.alert and not p.stalled
+    attack = flee(6, "attack", "hp_low", 30, "aa")
+    p.observe(attack)
+    assert not (p.alert or "").startswith("Trapped")
+    calm = Progress()
+    for i in range(8):
+        calm.observe(flee(i, "go_to", "arrived", 100, "aa"))
+    assert not (calm.alert or "").startswith("Trapped")
+
+
+def test_empty_repair_list_is_remembered_until_the_player_is_hurt():
+    p = Progress()
+    row = record(0, hp=126, menu={"kind": "item_selection", "options": [], "nothing_to_repair": "x"})
+    p.observe(row)
+    assert p.gear_full_hp == 126
+    p.observe(record(1, hp=126))
+    assert p.gear_full_hp == 126
+    p.observe(record(2, hp=90))
+    assert p.gear_full_hp is None
+
+
+def test_casting_in_place_with_skill_checks_between_is_practice():
+    # AI-251 v15n: Shield casts with a skills or effects check between them ended as "same action".
+    def cast(i):
+        row = record(i)
+        row["action"] = {"type": "press", "key": "cast"}
+        return row
+
+    def check(i, topic):
+        row = record(i, last={"result": {"frames": 0, "outcome": "read"}})
+        row["action"] = {"type": "consult", "topic": topic, "query": "Alteration"}
+        return row
+
+    p = Progress()
+    for i in range(0, 40, 4):
+        p.observe(cast(i))
+        p.observe(cast(i + 1))
+        p.observe(check(i + 2, "skills"))
+        p.observe(check(i + 3, "effects"))
+        assert not p.stalled
+
+
+def test_research_is_not_failed_movement_and_has_its_own_limit():
+    def read(i, query):
+        row = record(i, last={"result": {"frames": 0, "outcome": "read"}})
+        row["action"] = {"type": "consult", "topic": "guide", "query": query}
+        return row
+
+    p = Progress()
+    for i in range(10):
+        p.observe(read(i, str(i)))
+        assert not p.alert and not p.stalled
+    view = {"cell": "aa"}
+    p.annotate_searches(view)
+    assert view["consecutive_lookups"] == 10
+    p.observe(record(11))
+    assert not p.alert and not p.stalled
+    view = {"cell": "aa"}
+    p.annotate_searches(view)
+    assert "consecutive_lookups" not in view
+    for i in range(16):
+        p.observe(read(i, str(i)))
+    assert p.stalled and "lookups" in p.alert
+
+    p = Progress()
+    for i in range(10):
+        row = read(i, "repeat")
+        row["action"]["type"] = "survey"
+        p.observe(row)
+    assert p.stalled and p.alert
+
+    p = Progress()
+    for i in range(10):
+        p.observe(record(i))
+        if i < 9:
+            p.observe(read(i, str(i)))
+    assert p.stalled and "movement" in p.alert
+
+
+def test_scroll_progress_does_not_treat_constant_menu_header_as_a_stuck_list():
+    def scroll(p, i, label, result="scrolled"):
+        menu = dict(kind="inventory", text=["Books", "52", "5"],
+                    options=[dict(label=label), dict(label="Scroll down")])
+        data = record(i, mode="menu", menu=menu, last=dict(result=dict(outcome=result)))
+        data["action"] = {"type": "menu_select", "option": 10}
+        p.observe(data)
+
+    p = Progress()
+    for i in range(12):
+        scroll(p, i, f"Book {i}")
+        assert not p.alert and not p.stalled
+    for i in range(12, 24):
+        scroll(p, i, f"Repeat {i % 2}")
+    assert p.alert and p.stalled
+    assert "scroll_page" not in str(p.failure("stalled", None))
+    p = Progress()
+    for i in range(9):
+        scroll(p, i, "Book", "recheck_list")
+    assert p.alert and p.stalled
+
+
 def test_new_speech_movement_or_damage_is_progress():
     for change in (
         lambda i: {"heard": [f"Line {i}"]},
@@ -91,6 +223,102 @@ def test_only_observed_container_opens_are_counted_by_live_reference_and_area():
     assert not any("opened_before" in obj for obj in [*view["nearby"], view["survey"][0]])
     progress.annotate_searches({"cell": "b", "target": body})
     assert "opened_before" not in body
+
+
+def test_container_memory_needs_the_open_menu_after_a_lock_and_keeps_live_warnings():
+    p = Progress()
+
+    def step(action, prior, after, target=None, cell="a"):
+        p.remember_visit(dict(
+            action={"type": action}, model_obs=dict(cell=cell, target=target, menu={"kind": prior}),
+            model_obs_after=dict(cell=cell, menu={"kind": after}),
+        ))
+
+    chest = {"ref": "123", "type": "CONT", "crime_warning": True}
+    step("look", None, None, chest)
+    assert p.access_warnings == {"123": "CONT"}
+    step("activate", None, "lockpick", dict(chest, crime_warning=False))
+    assert not p.access_warnings and not p.opened
+    step("menu_select", "lockpick", "lockpick")
+    assert not p.opened
+    step("menu_select", "lockpick", "container")
+    assert list(p.opened) == [("a", "123")]
+    step("activate", None, "lockpick", chest)
+    step("menu_select", "lockpick", None)
+    step("menu_select", "lockpick", "container")
+    step("activate", None, "lockpick", chest)
+    step("menu_select", "lockpick", "container", cell="b")
+    assert list(p.opened) == [("a", "123")]
+
+
+def test_reopening_a_lock_shows_picks_already_spent_on_this_container():
+    p = Progress()
+    target = dict(type="CONT", ref="c")
+    p.remember_visit(dict(
+        model_obs=dict(cell="a", target=target), action={"type": "activate"},
+        model_obs_after=dict(cell="a", menu={"kind": "lockpick"}),
+    ))
+    attempt = dict(
+        model_obs=dict(cell="a", menu={"kind": "lockpick"}), action={"type": "menu_select"},
+        result=dict(go_to=dict(inventory_change={"items": [{"id": "0000000A", "delta": -1}]})),
+        model_obs_after=dict(cell="a", menu={"kind": "lockpick"}),
+    )
+    p.remember_visit(attempt)
+    p.remember_visit(attempt)
+    p.remember_visit(dict(attempt, result={}, model_obs_after=dict(cell="a")))
+    view = dict(cell="a", target=target.copy(), nearby=[dict(type="CONT", ref="d")])
+    p.annotate_searches(view)
+    assert view["target"]["lockpicks_spent"] == 2
+    assert "lockpicks_spent" not in view["nearby"][0]
+    assert not p.opened
+
+
+def test_remember_answer_tracks_label_through_reordering_and_queries_only_in_same_dialogue():
+    p = Progress()
+    action = dict(type="menu_select", option=1)
+    menu = dict(kind="dialogue", text=["Speaker"], options=[dict(i=1, label="Job")])
+    result = dict(outcome="clicked")
+    for _ in range(2):
+        p.remember_answer(menu, menu, action, result, ["Find a book."])
+    p.remember_answer(menu, menu, {"type": "consult"}, {}, [])
+    p.remember_answer(menu, menu, action, dict(outcome="missed"), ["Unrelated."])
+    changed = dict(menu, options=[dict(i=1, label="More"), dict(i=0, label="Job")])
+    p.annotate_answers(changed)
+    assert "answered" not in changed["options"][0]
+    assert changed["options"][1] == dict(
+        i=0, label="Job", answered=2, last_reply="Find a book.", repeated_reply=True,
+    )
+    p.remember_answer(menu, menu, action, result, ["Here is another job.", "Find a book."])
+    fresh = dict(menu, options=[dict(i=1, label="Job")])
+    p.annotate_answers(fresh)
+    assert "repeated_reply" not in fresh["options"][0]
+    duplicate = dict(menu, options=[dict(i=1, label="Job"), dict(i=2, label="Job")])
+    p.annotate_answers(duplicate)
+    assert all("answered" not in row for row in duplicate["options"])
+    p.remember_answer(menu, {"kind": "container"}, action, result, [])
+    p.annotate_answers(menu)
+    assert "answered" not in menu["options"][0]
+
+
+def test_service_history_tracks_live_contacts_and_real_barter_openings():
+    p = Progress()
+    target = dict(ref="abc", type="NPC_", dead=False)
+    for i in (2, 4):
+        before = dict(cell="aa", target=target)
+        enter = record(i, mode="menu", menu={"kind": "dialogue"})
+        p.observe(dict(enter, model_obs=before))
+        if i == 2:
+            trade = record(i + 1, mode="menu", menu={"kind": "container", "barter": {"your_gold": 100}})
+            p.observe(dict(trade, model_obs=enter["model_obs_after"]))
+        p.observe(record(i + 1))
+    others = [dict(target, ref="def"), dict(target, dead=True), dict(target, static=True)]
+    view = dict(cell="aa", target=target, survey=others)
+    p.annotate_searches(view)
+    assert target["recent_visits"] == {"dialogues": 2, "barter_opened": 1}
+    assert not any("recent_visits" in other for other in others)
+    other = dict(others[0], ref="abc")
+    p.annotate_searches(dict(cell="bb", target=other))
+    assert "recent_visits" not in other
 
 
 def test_route_cycle_uses_selected_ref_from_before_movement_and_allows_real_detours():

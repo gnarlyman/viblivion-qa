@@ -1,0 +1,159 @@
+{
+  "session": "NG_models_terra_01",
+  "driver": "codex-cli",
+  "model": "gpt-6.1-terra",
+  "effort": "low",
+  "build": 135,
+  "goal": "d29cd12e1e9207108254c1adb3c6d11d7139f6cc51673784615967a2680b327c",
+  "prompt": "d735b75d7e562bcb111ca244d4b33a506517e893311f64404312bcc7d303bc0f",
+  "shim": "fd38a11d8f97b386042f5b22af3e616a2b3f06ad17e84c9588c4409dc0819f21",
+  "snapshot": "3edd6cb152af17abacc1ce26002c030b1b69b7d0c9cd4a8c8ade801c8203af18",
+  "walkthrough_text": "ceec826a48c378d98c1f3059c181d1e0d0b1176c9435f214cb91851b76508ef3",
+  "images_enabled": true,
+  "max_decisions": 400,
+  "from_node": null,
+  "start": {
+    "ok": true,
+    "origin": "new_game",
+    "menu": "title",
+    "saves": 0
+  },
+  "areas": {
+    "Imperial Prison": 4,
+    "Imperial Substructure": 64,
+    "Natural Caverns": 100,
+    "Imperial Subterrane": 145,
+    "The Sanctum": 183,
+    "Sewers": 228
+  },
+  "decisions": 249,
+  "wall_s": 1515.1,
+  "game_ms": 1233900,
+  "tokens": {
+    "input": 818781,
+    "output": 16378,
+    "cache_read": 1689600,
+    "cache_write": 0
+  },
+  "cost_usd": null,
+  "median_call_s": 3.783,
+  "requests": 249,
+  "images": 2,
+  "errors": [],
+  "offers": 9,
+  "effects": {
+    "verified": 9
+  },
+  "learning_audit": "verified",
+  "verdict": "unverified",
+  "exterior_samples": 0,
+  "stop": "done",
+  "notices": [
+    {
+      "decision": 248,
+      "exit_turn": 2540,
+      "samples_before_notice": 9,
+      "last_play_frame": "frames/t2349.png",
+      "notice_frame": "frames/t2350.png",
+      "resume_play": false,
+      "action": "done"
+    }
+  ],
+  "final_frame": "frames/t2350.png",
+  "sandbox_removed": true,
+  "opening": {
+    "new": 0,
+    "name": 2,
+    "playable": 4,
+    "guards": 14,
+    "dialogue_closed": 19,
+    "passage": 22,
+    "frame": "frames/t0121.png",
+    "hp": 80.0,
+    "checkpoint": "NG_models_terra_01_t00137"
+  },
+  "timing": {
+    "session": "NG_models_terra_01",
+    "used_timed_v4": true,
+    "observed": {
+      "alive": 184,
+      "dead": 204,
+      "dialogue": 204,
+      "frame": "frames/t1914.png"
+    },
+    "projection_original_v4": {
+      "shown": 184,
+      "ignored": 196
+    },
+    "projection_timed_v4": {}
+  },
+  "passage": {
+    "session_id": "NG_models_terra_01",
+    "build_id": 135,
+    "git_sha": "5a9f1a04a55175054060f31393f57e5cf2d162c3",
+    "from_node": null,
+    "stop_reason": "done",
+    "local_gate": [
+      {
+        "activation_turn": 2470,
+        "model_turn": 243,
+        "actor": "skill",
+        "crosshair": "00066686",
+        "activate_key_down": 1,
+        "frame": "frames/t2274.png",
+        "origin": [
+          352.85,
+          1695.42
+        ],
+        "route_attempts": [
+          {
+            "turn": 2489,
+            "model_turn": 243,
+            "from": [
+              352.85,
+              1695.42
+            ],
+            "outcome": "timeout",
+            "to": [
+              1148.46,
+              2047.36
+            ]
+          },
+          {
+            "turn": 2536,
+            "model_turn": 244,
+            "from": [
+              1148.46,
+              2047.36
+            ],
+            "outcome": "arrived",
+            "to": [
+              3769.5,
+              2046.55
+            ]
+          }
+        ],
+        "crossing": {
+          "turn": 2473,
+          "model_turn": 243,
+          "route_destination": "0004BED7",
+          "position": [
+            387.73,
+            1854.97
+          ],
+          "frame": "frames/t2277.png"
+        },
+        "verdict": "passed"
+      }
+    ],
+    "outside": {
+      "verdict": "unverified",
+      "exit_turn": null,
+      "valid_samples": 0,
+      "required_samples": 10,
+      "reasons": [
+        "no verified physical activation from the required interior to the exterior"
+      ]
+    }
+  }
+}

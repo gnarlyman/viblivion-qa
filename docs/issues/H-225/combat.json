@@ -1,0 +1,312 @@
+{
+  "00159838": {
+    "investigation": "92544225726d4b9da55e8d08daf69716",
+    "checkpoint": "NG_v4_03_t00847",
+    "attack_frames": [
+      274,
+      306,
+      338,
+      384
+    ],
+    "pairs": [
+      {
+        "build": 135,
+        "retail_run": 1,
+        "viblivion_run": 5,
+        "condition": "omit_1",
+        "pre_attack_mean_xy_before": 2.62261,
+        "pre_attack_mean_xy_aligned": 0.00839,
+        "xy_at_attack_ticks": [
+          1.776,
+          2.13,
+          3.093,
+          4.214
+        ],
+        "dead_or_dying": [
+          false,
+          false
+        ],
+        "max_paired_xyz": 14.1633
+      },
+      {
+        "build": 135,
+        "retail_run": 3,
+        "viblivion_run": 6,
+        "condition": "omit_2",
+        "pre_attack_mean_xy_before": 2.62261,
+        "pre_attack_mean_xy_aligned": 0.00839,
+        "xy_at_attack_ticks": [
+          1.776,
+          2.13,
+          3.093,
+          4.214
+        ],
+        "dead_or_dying": [
+          false,
+          false
+        ],
+        "max_paired_xyz": 14.1633
+      },
+      {
+        "build": 135,
+        "retail_run": 4,
+        "viblivion_run": 8,
+        "condition": "use_1",
+        "pre_attack_mean_xy_before": 2.62261,
+        "pre_attack_mean_xy_aligned": 0.00839,
+        "xy_at_attack_ticks": [
+          1.776,
+          2.057,
+          1.127,
+          38.957
+        ],
+        "dead_or_dying": [
+          false,
+          true
+        ],
+        "max_paired_xyz": 133.7262
+      },
+      {
+        "build": 135,
+        "retail_run": 2,
+        "viblivion_run": 7,
+        "condition": "use_2",
+        "pre_attack_mean_xy_before": 2.62261,
+        "pre_attack_mean_xy_aligned": 0.00839,
+        "xy_at_attack_ticks": [
+          1.776,
+          2.057,
+          1.127,
+          38.957
+        ],
+        "dead_or_dying": [
+          false,
+          true
+        ],
+        "max_paired_xyz": 133.7262
+      },
+      {
+        "build": 151,
+        "retail_run": 1,
+        "viblivion_run": 9,
+        "condition": "omit_1",
+        "pre_attack_mean_xy_before": 2.62261,
+        "pre_attack_mean_xy_aligned": 0.00839,
+        "xy_at_attack_ticks": [
+          1.776,
+          2.13,
+          3.093,
+          4.214
+        ],
+        "dead_or_dying": [
+          false,
+          false
+        ],
+        "max_paired_xyz": 14.1633
+      },
+      {
+        "build": 151,
+        "retail_run": 3,
+        "viblivion_run": 12,
+        "condition": "omit_2",
+        "pre_attack_mean_xy_before": 2.62261,
+        "pre_attack_mean_xy_aligned": 0.00839,
+        "xy_at_attack_ticks": [
+          1.776,
+          2.13,
+          3.093,
+          4.214
+        ],
+        "dead_or_dying": [
+          false,
+          false
+        ],
+        "max_paired_xyz": 14.1633
+      },
+      {
+        "build": 151,
+        "retail_run": 4,
+        "viblivion_run": 10,
+        "condition": "use_1",
+        "pre_attack_mean_xy_before": 2.62261,
+        "pre_attack_mean_xy_aligned": 0.00839,
+        "xy_at_attack_ticks": [
+          1.776,
+          2.057,
+          1.223,
+          38.741
+        ],
+        "dead_or_dying": [
+          false,
+          true
+        ],
+        "max_paired_xyz": 133.504
+      },
+      {
+        "build": 151,
+        "retail_run": 2,
+        "viblivion_run": 11,
+        "condition": "use_2",
+        "pre_attack_mean_xy_before": 2.62261,
+        "pre_attack_mean_xy_aligned": 0.00839,
+        "xy_at_attack_ticks": [
+          1.776,
+          2.057,
+          1.127,
+          38.957
+        ],
+        "dead_or_dying": [
+          false,
+          true
+        ],
+        "max_paired_xyz": 133.7262
+      }
+    ]
+  },
+  "00038818": {
+    "investigation": "7eec1a3a2f5c44b1991649d0da1322b4",
+    "checkpoint": "NG_crumb_02_t00891",
+    "attack_frames": [
+      311,
+      344
+    ],
+    "pairs": [
+      {
+        "build": 135,
+        "retail_run": 1,
+        "viblivion_run": 8,
+        "condition": "omit_1",
+        "pre_attack_mean_xy_before": 2.12377,
+        "pre_attack_mean_xy_aligned": 0.00029,
+        "xy_at_attack_ticks": [
+          0.0,
+          45.165
+        ],
+        "dead_or_dying": [
+          false,
+          false
+        ],
+        "max_paired_xyz": 168.2846
+      },
+      {
+        "build": 135,
+        "retail_run": 2,
+        "viblivion_run": 5,
+        "condition": "omit_2",
+        "pre_attack_mean_xy_before": 2.12377,
+        "pre_attack_mean_xy_aligned": 0.00029,
+        "xy_at_attack_ticks": [
+          0.0,
+          45.165
+        ],
+        "dead_or_dying": [
+          false,
+          false
+        ],
+        "max_paired_xyz": 168.2846
+      },
+      {
+        "build": 135,
+        "retail_run": 4,
+        "viblivion_run": 6,
+        "condition": "use_1",
+        "pre_attack_mean_xy_before": 2.12377,
+        "pre_attack_mean_xy_aligned": 0.00029,
+        "xy_at_attack_ticks": [
+          0.0,
+          34.054
+        ],
+        "dead_or_dying": [
+          true,
+          false
+        ],
+        "max_paired_xyz": 82.6716
+      },
+      {
+        "build": 135,
+        "retail_run": 3,
+        "viblivion_run": 7,
+        "condition": "use_2",
+        "pre_attack_mean_xy_before": 2.12377,
+        "pre_attack_mean_xy_aligned": 0.00029,
+        "xy_at_attack_ticks": [
+          0.0,
+          34.054
+        ],
+        "dead_or_dying": [
+          true,
+          false
+        ],
+        "max_paired_xyz": 82.6716
+      },
+      {
+        "build": 151,
+        "retail_run": 1,
+        "viblivion_run": 10,
+        "condition": "omit_1",
+        "pre_attack_mean_xy_before": 2.12377,
+        "pre_attack_mean_xy_aligned": 0.00029,
+        "xy_at_attack_ticks": [
+          0.0,
+          45.165
+        ],
+        "dead_or_dying": [
+          false,
+          false
+        ],
+        "max_paired_xyz": 168.2846
+      },
+      {
+        "build": 151,
+        "retail_run": 2,
+        "viblivion_run": 11,
+        "condition": "omit_2",
+        "pre_attack_mean_xy_before": 2.12377,
+        "pre_attack_mean_xy_aligned": 0.00029,
+        "xy_at_attack_ticks": [
+          0.0,
+          45.165
+        ],
+        "dead_or_dying": [
+          false,
+          false
+        ],
+        "max_paired_xyz": 168.2846
+      },
+      {
+        "build": 151,
+        "retail_run": 4,
+        "viblivion_run": 12,
+        "condition": "use_1",
+        "pre_attack_mean_xy_before": 2.12377,
+        "pre_attack_mean_xy_aligned": 0.00029,
+        "xy_at_attack_ticks": [
+          0.0,
+          34.054
+        ],
+        "dead_or_dying": [
+          true,
+          false
+        ],
+        "max_paired_xyz": 82.6716
+      },
+      {
+        "build": 151,
+        "retail_run": 3,
+        "viblivion_run": 9,
+        "condition": "use_2",
+        "pre_attack_mean_xy_before": 2.12377,
+        "pre_attack_mean_xy_aligned": 0.00029,
+        "xy_at_attack_ticks": [
+          0.0,
+          34.054
+        ],
+        "dead_or_dying": [
+          true,
+          false
+        ],
+        "max_paired_xyz": 82.6716
+      }
+    ]
+  }
+}

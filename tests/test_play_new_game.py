@@ -120,6 +120,13 @@ def _replies(*actions: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"action": action, "why": "offline input"} for action in actions]
 
 
+def test_unlimited_title_gate_outlives_the_shim_frame_clock(fresh_launch):
+    sess = _session(fresh_launch, MockDriver("noop"), max_turns=None, wall_limit_s=None, max_active_ms=None)
+    settings = {key: value for _, key, value in sess._ini_overrides()}
+    assert settings["sHarnessLoadSave"] == ""
+    assert float(settings["fHarnessQuitAfter"]) > 2**63
+
+
 def test_new_game_launch_selects_title_and_confirmation_before_typing_name(fresh_launch) -> None:
     select = {"type": "menu_select", "option": 0}
     driver = MockDriver(
@@ -325,8 +332,9 @@ def test_first_playable_cell_supplies_arrival_once_after_character_creation():
     assert not session._arrival
 
 
-def test_locked_door_hint_is_delivered_once_across_a_menu_and_rearms_after_leaving(
-    fresh_launch, tmp_path, monkeypatch
+@pytest.mark.parametrize("form_type,prompt", [(24, "Needs a key"), (23, "Hard"), (24, "Average")])
+def test_lock_hint_is_delivered_once_across_a_menu_and_rearms_after_leaving(
+    fresh_launch, tmp_path, monkeypatch, form_type, prompt
 ):
     original = FreshGame._extra_obs
     scenes = iter(["locked", "menu", "locked", "clear", "locked"])
@@ -339,8 +347,8 @@ def test_locked_door_hint_is_delivered_once_across_a_menu_and_rearms_after_leavi
                 sample.update(mode=2, top_menu=1001, menu_tiles=[])
             elif state == "locked":
                 sample.update(
-                    target={"ref": "0x000000A1", "base": "0x000000B1", "form_type": 24},
-                    hud=["Needs a key"],
+                    target={"ref": "0x000000A1", "base": "0x000000B1", "form_type": form_type},
+                    hud=[prompt],
                 )
         return sample
 
@@ -363,4 +371,352 @@ def test_locked_door_hint_is_delivered_once_across_a_menu_and_rearms_after_leavi
     views = [t["model_obs"] for t in load_turns(session.dir) if t["actor"] == "model"]
     assert [v["turn"] for v in views if (v.get("walkthrough") or {}).get("reason") == "locked"] == [4, 8]
     assert views[5]["mode"] == "menu"
-    assert views[6]["locked_door"] == "000000A1" and "walkthrough" not in views[6]
+    assert "walkthrough" not in views[6] and views[6]["target"]["lock_prompt"] == prompt
+    assert views[6].get("locked_door") == ("000000A1" if form_type == 24 else None)
+
+
+def test_completed_jobs_stay_bounded_with_a_searchable_history(fresh_launch):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    session._senses = lambda *a: {"mode": "game"}
+    session.completed_quests = [f"Job {i}" for i in range(50)]
+    assert session._model_obs({}, 2, None)["recently_completed"] == ["Job 47", "Job 48", "Job 49"]
+    action = dict(type="consult", topic="completed", query="job 2")
+    result = session._skill_for(action)()
+    assert result["count"] == 11 and result["quests"][0] == "Job 29"
+    assert session._skill_for(dict(action, page=2))()["quests"] == ["Job 21", "Job 20", "Job 2"]
+    assert not session._skill_for(dict(action, query="unused"))()["quests"]
+
+
+def test_critical_saved_wear_shows_only_in_safe_play_and_clears_during_repair(fresh_launch):
+    s = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    view = dict(mode="game")
+    s._senses = lambda *a: dict(view)
+    s.goal = S.load_goal("field_training")
+    s.training = S.advancement.Training({}, {}, {}, durability={"00000001": ("ARMO", "Buckler", 100, False)})
+    s.saved_wear = {"00000001": 5}
+    obs = {"possessions": dict(items_complete=True, items=[
+        dict(id="00000001", count=1, ft=20, equipped=True), dict(id="0000000C", count=2, ft=27),
+    ])}
+    assert s._model_obs(obs, 0, None)["maintenance"]["repair_hammers"] == 2
+    view.update(mode="menu", menu=dict(kind="inventory", options=[dict(i=3, label="Scroll down")]))
+    assert "Scroll down" in s._model_obs(obs, 1, None)["maintenance"]["check"]
+    view["menu"]["options"].append(dict(i=7, label="Miscellaneous tab"))
+    assert "Miscellaneous tab" in s._model_obs(obs, 1, None)["maintenance"]["check"]
+    view["menu"]["options"].append(dict(i=4, label="Repair Hammer"))
+    assert "Scroll" not in s._model_obs(obs, 1, None)["maintenance"]["check"]
+    view["menu"]["kind"] = "item_selection"
+    assert "maintenance" not in s._model_obs(obs, 1, None)
+    view["menu"]["kind"] = "inventory"
+    view["menu"]["options"].clear()
+    assert "Scroll" not in s._model_obs(obs, 1, None)["maintenance"]["check"]
+    view.pop("menu")
+    view.update(mode="game")
+    view.update(nearby=[dict(hostile=True, dead=False)])
+    assert "maintenance" not in s._model_obs(obs, 1, None)
+    view.pop("nearby")
+    s._progress_event = "repair_attempt"
+    assert "maintenance" not in s._model_obs(obs, 2, None)
+    s._progress_event = None
+    s.saved_wear["00000001"] = 80
+    assert "maintenance" not in s._model_obs(obs, 3, None)
+
+
+def test_self_directed_campaign_only_delivers_quest_walkthroughs_on_request(fresh_launch):
+    s = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    s._senses = lambda *a: {"mode": "game"}
+    s.goal = S.load_goal("field_training")
+    s.guide = S.Walkthrough(S.load_plan(Path(S.__file__).parent / "walkthroughs/field_training.txt"))
+    shown = s._model_obs({}, 0, None)
+    assert "walkthrough" not in shown and "choose" in shown["your_plan"]
+    lookup = s._skill_for(dict(type="consult", topic="guide", query="Anvil Fighters Guild"))()
+    requested = s._model_obs({}, 1, dict(action="consult", result=lookup))
+    assert "Azzan" in requested["walkthrough"]["instruction"]
+    assert "walkthrough" not in s._model_obs({}, 2, None)
+    s.goal.pop("self_directed")
+    assert s._model_obs({}, 0, None)["walkthrough"]["reason"] == "start"
+
+
+def test_reference_guide_checked_only_against_saved_journal_by_exact_title(fresh_launch):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    session._senses = lambda *a: {"mode": "game"}
+    session.guide = S.Walkthrough(S.load_plan(Path(S.__file__).parent / "walkthroughs/field_training.txt"))
+    session.quest_catalog = {
+        1: S.quest_log.Quest("Lost Sheep", ((10, "Find the flock."), (20, "Return to the farmer."))),
+        2: S.quest_log.Quest("Other job", ((10, "Find the merchant."),)),
+    }
+    consult = session._skill_for(dict(type="consult", topic="journal", query="Lost Sheep"))
+
+    def check(title):
+        passage = {"instruction": f"{title}. Bring the flock home.", "page": 2, "reason": "requested"}
+        last = {"result": {"passage": passage}}
+        return session._model_obs({}, 1, last).get("guide_check")
+
+    assert consult()["outcome"] == "unavailable" and not check("Lost Sheep")
+    session.saved_journal = S.quest_log.SavedJournal(((2, 10, 0),), 2)
+    assert consult()["outcome"] == "not_in_saved_log" and "warning" in check("Lost Sheep")
+    assert not check("Lost") and not check("Unrelated")
+    session.saved_journal = S.quest_log.SavedJournal(((1, 10, 0), (2, 10, 0)), 2)
+    assert check("Lost Sheep")["entry"] == "Find the flock."
+    assert consult()["quests"][0]["active"] is False
+    session.saved_journal = S.quest_log.SavedJournal(((1, 20, 1), (2, 10, 0), (1, 10, 0)), 2)
+    assert check("Lost Sheep")["earlier_saved_excerpts"] == ["Find the flock."]
+    session.quest_updates.pending.add("lost sheep")
+    assert "earlier_saved_excerpts" not in check("Lost Sheep")
+    session.quest_updates.saved()
+    session.quest_catalog[3] = session.quest_catalog[1]
+    assert not check("Lost Sheep")
+
+
+def test_guide_looks_up_a_unique_saved_mention_without_resurrecting_old_instructions(fresh_launch):
+    s = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    s.guide = S.Walkthrough(S.load_plan(Path(S.__file__).parent / "walkthroughs/field_training.txt"))
+    s.goal["self_directed"] = True
+    s.quest_catalog = {
+        1: S.quest_log.Quest("The Errand", ((10, "Ask Miriam first."), (15, "Talk to SecretName."),
+                                           (20, "Visit Oak Cottage."), (30, "I got paid."))),
+        2: S.quest_log.Quest("Post", ((10, "Find Miriam."),)),
+    }
+    s.saved_journal = S.quest_log.SavedJournal(((1, 20, 2), (1, 10, 0)), 1)
+    def lookup(term):
+        return s._skill_for(dict(type="consult", topic="guide", query=term))()
+
+    result = lookup("Miriam")
+    assert result["outcome"] == "read" and result["guide_match"] is False
+    # A word like Rock in an unrelated cave chapter must not win a qualified title.
+    specific = lookup("The Errand Fisherman's Rock")
+    assert "passage" not in specific and specific["quests"] == result["quests"]
+    assert result["quests"][0]["entry"] == "Visit Oak Cottage."
+    assert result["quests"][0]["title"] == "The Errand"
+    assert result["possible_entries"]["excerpts"] == ["I got paid."]
+    assert "passage" not in result
+    for query in ("Miri", "SecretName"):
+        assert "quests" not in lookup(query)
+    s.quest_updates.pending.add("the errand")
+    assert "quests" not in lookup("Miriam")
+    s.quest_updates.saved()
+    s.completed_quests.append("The Errand")
+    assert "quests" not in lookup("Miriam")
+    s.completed_quests.clear()
+    s.saved_journal = S.quest_log.SavedJournal(((2, 10, 0), (1, 20, 2), (1, 10, 0)), 1)
+    assert "quests" not in lookup("Miriam")
+
+
+def test_newly_discovered_quest_with_no_chapter_uses_the_journal_instead_of_a_common_word(fresh_launch):
+    s = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    s.guide = S.Walkthrough(S.load_plan(Path(S.__file__).parent / "walkthroughs/field_training.txt"))
+    title = "The Bronze Lantern"
+    s.quest_catalog = {1: S.quest_log.Quest(title, ((10, "Call on Pat at the Inn."),))}
+    s.saved_journal = S.quest_log.SavedJournal(((1, 10, 0),), 1)
+    read = s._skill_for(dict(type="consult", topic="guide", query=title))
+    result = read()
+    assert "passage" not in result and result["guide_match"] is False
+    assert result["quests"][0]["entry"] == "Call on Pat at the Inn."
+    s.goal["self_directed"] = True
+    s.quest_catalog[1] = S.quest_log.Quest(title, (
+        (10, "Call on Pat at the Inn."), (10, "Another opening."),
+        (20, "I delivered the parcel."), (20, "Pat turned me away."), (30, "Closed."),
+    ))
+    view = read()
+    assert view["quests"] == result["quests"]
+    possible = view["possible_entries"]
+    assert "reference" in possible["source"] and "branches" in possible["check"]
+    assert possible["excerpts"] == ["I delivered the parcel.", "Pat turned me away."]
+    assert not any(k in possible for k in ("stage", "target", "ref"))
+    s.saved_journal = S.quest_log.SavedJournal(((1, 20, 0),), 1)
+    assert "possible_entries" not in read()
+    s.saved_journal = S.quest_log.SavedJournal((), 0)
+    assert read()["possible_entries"]["excerpts"] == ["Call on Pat at the Inn.", "Another opening."]
+    s.saved_journal = S.quest_log.SavedJournal(((1, 10, 0),), 1)
+    s.quest_updates.observe(dict(hud_since=["Quest updated: The Bronze Lantern"]))
+    pending = read()
+    assert "possible_entries" not in pending
+    assert pending["outcome"] == "pending_checkpoint" and not pending["quests"]
+    assert s._skill_for(dict(type="consult", topic="guide", page=1))()["passage"]["page"] == 1
+    # An exact reviewed chapter still takes precedence.
+    s.quest_catalog[2] = S.quest_log.Quest("Canvas the Castle", ((10, "A portrait."),))
+    chapter = s._skill_for(dict(type="consult", topic="guide", query="Canvas the Castle"))()
+    assert chapter["passage"]["instruction"].startswith("Canvas the Castle.")
+
+
+def test_newer_quest_notice_hides_old_assignment_until_safe_save(fresh_launch):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    session._senses = lambda *a: {"mode": "game"}
+    session.guide = S.Walkthrough(S.load_plan(Path(S.__file__).parent / "walkthroughs/field_training.txt"))
+    session.quest_catalog = {
+        1: S.quest_log.Quest("Lost Sheep", ((10, "Find the flock."), (20, "Return home."))),
+        2: S.quest_log.Quest("Market", ((10, "Find the merchant."),)),
+    }
+    session.saved_journal = S.quest_log.SavedJournal(((1, 10, 0), (2, 10, 0)), 2)
+    read = session._skill_for(dict(type="consult", topic="journal", query="Lost Sheep"))
+    other = session._skill_for(dict(type="consult", topic="journal", query="Market"))
+    assert "Find the flock" in read()["quests"][0]["entry"]
+    obs = dict(hud_since=["Quest updated: Lost Sheep", "Goodbye."])
+    session.quest_updates.observe(obs)
+    assert read()["outcome"] == "pending_checkpoint" and not read()["quests"]
+    assert other()["quests"][0]["entry"] == "Find the merchant."
+    last = dict(result=dict(passage=dict(instruction="Lost Sheep. Find the flock.", page=2)))
+    shown = session._model_obs({}, 1, last)["guide_check"]
+    assert "warning" in shown and "entry" not in shown
+    session.saved_journal = S.quest_log.SavedJournal(((1, 20, 1), (1, 10, 0), (2, 10, 0)), 2)
+    session.quest_updates.saved()
+    session.quest_updates.observe(obs)
+    assert read()["quests"][0]["entry"] == "Return home."
+    session.quest_updates.observe({})
+    session.quest_updates.observe(obs)
+    assert read()["outcome"] == "pending_checkpoint"
+
+
+def test_recent_quest_reply_survives_a_different_active_journal_and_fades_to_search(fresh_launch):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    session._senses = lambda *a: {"mode": "game"}
+    notice, line = "Quest updated: Lost Sheep", "Check the meadow tonight."
+    rec = {
+        "action": {"type": "menu_select", "option": 1},
+        "model_obs": {"menu": {
+            "kind": "dialogue", "text": ["Farmer"], "options": [{"i": 1, "label": "Stray"}],
+        }},
+        "model_obs_after": {"heard": [notice, line]},
+        "result": {"stop_reason": "clicked", "dialogue": {"lines": [line]}},
+    }
+    visits = session.progress
+    search = session._skill_for(dict(type="consult", topic="briefings", query="farmer stray"))
+    visits.remember_visit(dict(rec, result={}))
+    assert not search()["count"]
+    visits.remember_visit(rec)
+    visits.remember_visit({"model_obs_after": {"heard": [notice, "Goodbye."]}})
+    session.last_read_quest = {"name": "Go Home", "entry": "Return to town."}
+    shown = session._model_obs({}, 1, None)
+    assert shown["recent_quest_dialogue"] == {
+        "speaker": "Farmer", "quest": "Lost Sheep", "topic": "Stray", "reply": line,
+    }
+    assert shown["last_read_quest"]["name"] == "Go Home"
+    for _ in range(12):
+        visits.remember_visit({"action": {"type": "consult"}})
+    assert "recent_quest_dialogue" not in session._model_obs({}, 13, None)
+    session.node = {"node_id": "resume"}
+    assert session._model_obs({}, 0, None)["recent_quest_dialogue"] == shown["recent_quest_dialogue"]
+    assert search()["briefings"] == [shown["recent_quest_dialogue"]]
+    visits.remember_visit({"model_obs_after": {"heard": [notice]}})
+    assert not search()["count"]
+    visits.remember_visit(rec)
+    visits.remember_visit({"model_obs_after": {"heard": ["Quest completed: Lost Sheep"]}})
+    assert not search()["count"] and not visits.recent_briefing()
+    visits.remember_visit(dict(rec, model_obs_after={"heard": ["Quest completed: Lost Sheep", line]}))
+    completed = visits.recent_briefing()
+    assert completed["completed"] and completed["reply"] == line
+    assert search()["briefings"] == [completed]
+
+
+def test_pending_progress_distinguishes_live_menu_from_saved_ranks(fresh_launch):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    view = {"mode": "menu", "menu": {"kind": "inventory", "options": []}}
+    session._senses = lambda *args: dict(view)
+    session.training_focus = ("Strength", "Speed", "Agility")
+    assert "pending_checkpoint" not in session._model_obs({}, 1, None)
+    session._progress_event = "skill_notice"
+    shown = session._model_obs({}, 2, None)
+    assert shown["pending_checkpoint"]["event"] == "skill_notice"
+    assert shown["pending_checkpoint"]["focus"] == list(session.training_focus)
+    assert "last_checkpoint" not in shown
+    assert "pending_checkpoint" in session._model_obs({}, 3, None)
+    view.clear()
+    view.update(mode="game")
+    assert "pending_checkpoint" not in session._model_obs({}, 4, None)
+    session._progress_event = None
+    view.update(mode="menu")
+    assert "pending_checkpoint" not in session._model_obs({}, 5, None)
+
+
+def test_remember_only_the_entry_read_in_the_active_quest_menu(fresh_launch):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    session._scene_lines = ["Quest updated: Test", "Stay here."]
+    view = {"mode": "game", "hp": 100}
+    session._senses = lambda *a: dict(view)
+
+    def observe():
+        return session._model_obs({}, 1, None)
+
+    assert observe().get("recent_speech_and_notices") == ["Stay here."]
+    entries = [{"label": "Test", "detail": "Keep watch."}, {"label": "Test", "detail": "Find shop."}]
+    menu = {"kind": "map", "text": ["Completed Quests"], "options": entries}
+    view.update(mode="menu", menu=menu)
+    observe()
+    assert not session.last_read_quest
+    menu["text"] = ["Active Quest", "10:42 pm"]
+    observe()
+    view.clear()
+    view.update(mode="game")
+    session.heard = ["Goodbye."]
+    assert observe()["last_read_quest"] == {"name": "Test", "entry": "Keep watch."}
+    session.heard = ["Quest updated: Test"]
+    assert "last_read_quest" not in observe()
+    session.heard.clear()
+    assert "last_read_quest" not in observe()
+    # A journal popup can interrupt an action without any accompanying HUD line.
+    session.last_read_quest = {"name": "Test", "entry": "Keep watch."}
+    view.update(mode="menu", menu={"kind": "generic", "text": ["Report back.", "Test", "Quest updated"]})
+    tiles = [
+        dict(v=1, n="qadd_quest_name", s="Test"), dict(v=1, n="map_item_body", s="Report back."),
+        dict(v=0, n="map_item_body", s="Hidden."),
+    ]
+    session._model_obs(dict(menu_class=1011, menu_tiles=tiles), 2, None)
+    assert session.last_read_quest == {"name": "Test", "entry": "Report back."}
+    tiles[1]["v"] = 0
+    session._model_obs(dict(menu_class=1011, menu_tiles=tiles), 3, None)
+    assert not session.last_read_quest
+
+
+def test_interrupted_arrival_rejects_premature_done_at_the_same_gate(fresh_launch, monkeypatch):
+    select = {"type": "menu_select", "option": 0}
+    driver = MockDriver("fixed_list", fixed_list=_replies(select, {"type": "done"}, select))
+    session = _session(fresh_launch, driver)
+    real_judge = session._judge
+
+    def judge():
+        # Reuse the fake's first modal as a notification. The transition judge
+        # itself is exercised with physical samples in test_play_exit_transition.
+        if session.cur.get("top_menu") == 1001:
+            return {"checks": {"exit_turn": 1, "exterior_notice": True}}
+        return real_judge()
+
+    monkeypatch.setattr(session, "_judge", judge)
+    result = session.run()
+    assert result["stop_reason"] == "done", result
+    decisions = [t for t in session.turns if t["actor"] == "model"]
+    assert [t["action"]["type"] for t in decisions] == ["menu_select", "menu_select", "done"]
+    assert decisions[1]["model_obs"]["last"]["resume_play"]
+    rejected, retry = decisions[1]["decision"]["calls"]
+    assert "resume play" in rejected["error"] and retry["error"] is None
+    assert "resume_play" not in decisions[2]["model_obs"]["last"]
+    assert len(decisions[2]["decision"]["calls"]) == 1
+    assert result["verdict"] != "passed"
+
+
+@pytest.mark.parametrize("images", [False, True])
+def test_driver_rules_describe_available_view_and_record_the_rendered_hash(fresh_launch, images):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]), driver_images=images)
+    assert ("requests a screenshot" in session.rules) == images
+    assert ("text-only" in session.rules) != images
+    assert "{inspect_mode}" not in session.rules
+    assert '{"type":"activate"}' in session.rules and "never add ref" in session.rules
+    session.run()
+    assert session.manifest["prompt_sha256"] == S._sha256_text(session.rules)
+
+
+def test_tutorial_journal_tip_explains_it_is_optional_and_not_a_loop(fresh_launch):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    session.quest_catalog = {
+        1: S.quest_log.Quest(
+            "Tutorial",
+            ((36, "Click on the spell icon at the bottom of the journal to bring up the magic tab."),),
+        )
+    }
+    session.saved_journal = S.quest_log.SavedJournal(((1, 36, 0),), 1)
+    result = session._skill_for(dict(type="consult", topic="journal", query="Tutorial"))()
+    assert result["outcome"] == "read" and result["quests"][0]["entry"].startswith("Click on")
+    assert "optional lesson tips" in result["tutorial_note"]
+    assert "two honest attempts" in result["tutorial_note"]
+    session.quest_catalog = {1: S.quest_log.Quest("Lost Sheep", ((10, "Find the flock."),))}
+    session.saved_journal = S.quest_log.SavedJournal(((1, 10, 0),), 1)
+    other = session._skill_for(dict(type="consult", topic="journal", query="Lost Sheep"))()
+    assert "tutorial_note" not in other

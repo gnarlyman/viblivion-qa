@@ -1,0 +1,13 @@
+{
+  "id": "kvatch_prep",
+  "requires_new_game_node": true,
+  "self_directed": true,
+  "goal_text": "Prepare to break the siege of Kvatch. Your last try at the Oblivion Gate failed: you went in with no healing potion and a Dremora Churl killed you. Before you go back, stock healing you made yourself: scour the landscape for ingredients, especially those that restore health, harvesting every plant you pass, and brew Restore Health potions with your own mortar. Carry at least five. Meanwhile train in the field and reach saved level 6 with at least +4 to three useful attributes. Set your own short and long term goals with plan. Stay alive, keep reserves and play to your class. No grinding, theft or quest arrows. Sleep legally and verify gains.",
+  "walkthrough": "field_training.txt",
+  "private": {
+    "watch": "q00035713:10:20:30:40:50:55:60:65:70:80:90:100:105:110:200,q00035714:10:20:30:100,q000E0C91:10:20:40:50:100,i0000000F"
+  },
+  "success": {
+    "reach_level": 6
+  }
+}

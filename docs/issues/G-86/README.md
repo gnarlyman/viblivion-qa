@@ -4,7 +4,7 @@
 
 - **Category:** Game Issue (`new-coke/viblivion`)
 - **Sub-Category:** High-FPS Physics / Havok Projectile Step (`bhkCharacterController` / `bhkCharacterStateProjectile`)
-- **Status:** **OPEN UPSTREAM — Fix submitted in [`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92)** (verified on unified branch `8adf67d` / `build_id=108` vs `preview-pr92-havok-gates-base` `4b58ef2` / `build_id=107`)
+- **Status:** **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below**
 - **Severity:** Gameplay / Combat Physics
 - **Evidence Level:** **Strong — Confirmed in `--shim` lockstep (`R#7717`, `V#7718`–`V#7720`) AND Interactive Standalone `Oblivion64.exe` (`240 Hz`, `g86_standalone_107` vs `g86_standalone_108`)**
 
@@ -98,3 +98,11 @@ Verified on standalone unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0
   - `V#7718` (`Base 240 Hz BEFORE`, `--shim`): top beam completely empty (`0` arrow pixels above `y = 272`); dropped onto bridge cobblestones inside the window below `y = 272` (`841 px` diff vs `V#7719`, `989 px` vs `R#7717`).
   - `V#7721` (`Base 240 Hz`, unshimmed `tier0`): confirmed `TargetHeavy01` (`00000CED`) spawns cleanly inside `ICTalosBridge03` (`cell (1,15)`) without interactive console toggles (automated bow release uses `--shim` or interactive input).
   - Interactive unshimmed standalone `Oblivion64.exe` (`Display:iMaxFPS=240`, real `SDL2.dll`, `SendInput`): confirmed `g86_standalone_107` misses under the top beam while `g86_standalone_108` impales the top beam center (`rc=0`).
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** — 240 FPS arrow frame matches 60 FPS (26 px differ; `main` 240 vs 60: ~2,500 px); `main` 60 and #115 60 are pixel-identical; repeat runs identical. The README's "arrow in the top of the beam" picture is not reproduced on either build, so the visual criterion is stale. Reopens if #115 is not merged.
+- **Runs:** [`7_g86.txt`](../../repro/pr92/7_g86.txt): main V#9620/V#9690 (240), V#9662 (60); #115 V#9622/V#9691 (240), V#9666 (60)
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.

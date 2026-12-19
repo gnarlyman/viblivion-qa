@@ -23,3 +23,26 @@ standins_dir = ".\\tools\\retail_standins\\out"
 # WebUI bind address and port (use "0.0.0.0" or a Tailscale IP for LAN/remote access)
 web_host = "127.0.0.1"
 web_port = 8770
+
+# Optional defaults for vibqa play. See docs/AI_PLAY_MODELS.md.
+# [play]
+# web_shim = 'E:\ViblivionQA\shims\play_wheel2\vib_sdl2_shim.dll'  # WebUI play launches only
+#
+# [play.roles.driver]
+# provider = "codex-cli"
+# model = "gpt-6.2-sol"
+# reasoning_effort = "low"
+# images = true
+#
+# For provider = "openai-compatible", use the endpoint's model ID and set
+# base_url = "http://127.0.0.1:1234/v1"
+# api_key_env = "VIBQA_MODEL_KEY"  # name only, omit for an anonymous loopback model
+#
+# For provider = "deepseek", use a DeepSeek model ID such as "deepseek-flash" or
+# "deepseek-v4-pro". The official endpoint (https://api.deepseek.com) reads
+# DEEPSEEK_API_KEY by default. Set base_url and api_key_env to use a compatible
+# gateway; a custom remote endpoint requires its own api_key_env. reasoning_effort
+# is optional (low/high/max; none disables thinking) and images depend on the
+# chosen model (deepseek-flash accepts screenshots, deepseek-v4-pro is text-only).
+# The WebUI AI Sessions form can save a key for WebUI-launched runs; it is kept
+# under <artifacts_root>/secrets/play_keys/ and overrides the environment there.

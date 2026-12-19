@@ -1,0 +1,26 @@
+# Load an externally supplied Bravil clock checkpoint using tools/nitime121_resume.py. Hold still, activate door 0005101A, and verify the position before and after. The default Weye seed is not a valid fixture.
+# shot: enter @810
+# shot: loaded @900
+# shot: before @1030
+# shot: resume @1130
+# shot: early @1160
+# shot: mid @1190
+# shot: late @1240
+# shot: after @1350
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1034 key_down 0x29
+1038 key_up 0x29
+1046 paste prid 0005101A\nActivate player 1
+1128 key_down 0x29
+1132 key_up 0x29

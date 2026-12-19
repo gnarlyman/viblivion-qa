@@ -5,7 +5,7 @@
  * Images are immutable URLs (browser-cached JPEGs), preloaded before they replace the shown one, and a
  * newer frame simply supersedes one still loading. Nothing here can slow a session or its game. */
 
-import { badge, cardHead, emptyState, esc, fmtRelative, pageHeader, parseHash, statTile } from "../api.js";
+import { badge, cardHead, emptyState, esc, fmtRelative, pageHeader, parseHash, showToast, statTile } from "../api.js";
 
 const LIST_MS = 1000;
 const DETAIL_MS = 250;
@@ -48,6 +48,17 @@ function fmtMs(ms) {
   return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s` : `${s}s`;
 }
 
+function timeLimits(s) {
+  if (s.unlimited) return "Unlimited";
+  const parts = [];
+  if (s.wall_limit_s) {
+    const elapsed = s.wall_s == null ? "" : `${fmtMs(s.wall_s * 1000)} / `;
+    parts.push(`Elapsed ${elapsed}${fmtMs(s.wall_limit_s * 1000)}`);
+  }
+  if (s.max_active_ms) parts.push(`Play ${fmtMs(s.t_ms ?? 0)} / ${fmtMs(s.max_active_ms)}`);
+  return parts.join(" · ");
+}
+
 function invText(inv) {
   if (!inv || typeof inv !== "object") return "";
   return Object.entries(inv).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ");
@@ -55,6 +66,8 @@ function invText(inv) {
 
 function actionText(a) {
   if (!a || typeof a !== "object") return "";
+  if (a.type === "plan" && Array.isArray(a.goals)) return a.goals.length
+    ? `plan · ${a.goals.length} goal${a.goals.length === 1 ? "" : "s"}` : "clear plan";
   const extra = Object.entries(a).filter(([k]) => k !== "type").map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
   return `${a.type}${extra.length ? " " + extra.join(" ") : ""}`;
 }
@@ -79,8 +92,9 @@ function cardBody(s) {
     s.turn !== undefined && s.turn !== null ? `turn ${s.turn}${s.max_turns ? "/" + s.max_turns : ""}` : "",
     s.hp !== undefined && s.hp !== null ? `hp ${Math.round(s.hp)}` : "",
     s.guide_step ? `guide ${s.guide_step}` : "",
-    s.t_ms ? `game ${fmtMs(s.t_ms)}` : "",
-    s.cost_usd ? `$${Number(s.cost_usd).toFixed(2)}` : "",
+    s.t_ms && !s.max_active_ms ? `game ${fmtMs(s.t_ms)}` : "",
+    timeLimits(s),
+    `Level ${s.level ?? "–"}`,
   ].filter(Boolean);
   const lastLine = s.waiting_reason && s.state === "waiting_slot"
     ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>`
@@ -89,7 +103,9 @@ function cardBody(s) {
       : "";
   return `
     <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${stateBadge(s)}</div>
-    <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}</div>
+    ${s.location ? `<div class="ai-location">${esc(s.location)}</div>` : ""}
+    ${s.priority ? `<div class="ai-priority"><span>Goal</span> ${esc(s.priority)}</div>` : ""}
+    <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}${s.driver ? ` / <span class="mono">${esc(s.driver)}</span>` : ""}</div>
     ${s.quest ? `<div class="ai-card-line">Quest <b>${esc(s.quest)}</b>${s.inventory ? ` · ${invText(s.inventory)}` : ""}</div>` : ""}
     ${lastLine}
     <div class="live-card-stats mono">${stats.map((x) => `<span>${esc(x)}</span>`).join("")}<span class="ai-age" data-at="${esc(s.updated_at || "")}">${esc(fmtRelative(s.updated_at))}</span></div>`;
@@ -135,13 +151,14 @@ function patchGrid(grid, sessions) {
 function recentTable(rows) {
   if (!rows.length) return emptyState("No finished sessions yet");
   return `<div class="table-wrap"><table class="data-table"><thead><tr>
-    <th>Session</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Cost</th><th>Finished</th>
+    <th>Session</th><th>Location</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Level</th><th>Finished</th>
   </tr></thead><tbody>${rows.map((s) => `<tr>
     <td><a class="mono" href="#ai?s=${encodeURIComponent(s.session_id)}">${esc(s.label || s.session_id)}</a></td>
-    <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}</td>
+    <td class="ai-recent-place">${esc(s.location || "–")}</td>
+    <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}${s.driver ? ` / ${esc(s.driver)}` : ""}</td>
     <td>${stateBadge(s)}</td><td class="mono">${esc(s.stop_reason || "")}</td><td>${esc(s.gate || "")}</td>
     <td class="num mono">${esc(s.model_turns ?? s.turn ?? "")}</td>
-    <td class="num mono">${s.cost_usd ? "$" + Number(s.cost_usd).toFixed(2) : ""}</td>
+    <td class="num mono">${esc(s.level ?? "–")}</td>
     <td>${esc(fmtRelative(s.finished_at || s.updated_at))}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -149,7 +166,8 @@ function headerHtml(data) {
   const sl = data?.slots || {};
   const active = data?.active?.length ?? 0;
   const sub = `Game slots ${sl.in_use ?? "?"} of ${sl.cap ?? 12} in use · ${sl.processes ?? "?"} Oblivion64 running · sweeps reserve ${sl.sweep_reserved ?? 0}`;
-  return pageHeader({ title: "AI Sessions", eyebrow: `${active} active`, subtitle: esc(sub) });
+  return pageHeader({ title: "AI Sessions", eyebrow: `${active} active`, subtitle: esc(sub),
+    actions: '<a class="btn btn-primary" href="#ai?start=1">Start run</a>' });
 }
 
 async function renderList(root) {
@@ -167,7 +185,7 @@ async function renderList(root) {
     head.innerHTML = headerHtml(data);
     const n = data.active.length;
     activeHead.innerHTML = cardHead("Active", { meta: `${n} session${n === 1 ? "" : "s"}` });
-    if (!n) grid.innerHTML = emptyState("No AI sessions running", "Start one with <code>vibqa play start</code>; it appears here within a second.");
+    if (!n) grid.innerHTML = emptyState("No AI sessions running", "Start a run above or continue from a saved session.");
     else { if (grid.querySelector(".empty-state")) grid.innerHTML = ""; patchGrid(grid, data.active); }
     const r = recentTable(data.recent);
     if (r !== recentHtml) { recent.innerHTML = r; recentHtml = r; }
@@ -301,6 +319,104 @@ function breadcrumbHistory(ev) {
   }).join("")}`;
 }
 
+function goalRow(g) {
+  const check = g.personal_check;
+  const name = ({healing: "Healing potions", level: "Level", gold: "Gold"})[check?.need] || check?.need;
+  const target = check && Number.isFinite(check.minimum)
+    ? `<div class="ai-goal-target${check.met === true ? " reached" : ""}">Personal target · ${esc(name)}
+         <strong>${esc(check.observed ?? "–")} / ${esc(check.minimum)}</strong>
+         ${check.met === true ? " · target met" : ""}${check.source ? ` · ${esc(check.source)}` : ""}
+       </div>` : "";
+  return `<li><div class="ai-goal-line"><strong>${esc(g.goal)}</strong>
+      <span class="ai-difficulty">${esc(g.difficulty)} difficulty</span></div>
+    <p><span class="ai-why">When planned</span> ${esc(g.reason)}</p>${target}</li>`;
+}
+
+function updateGoals(panel, plan, sid) {
+  const goals = plan?.goals || [];
+  panel.hidden = !goals.length;
+  if (!goals.length) return;
+  const from = plan.source_session;
+  const origin = from && from !== sid
+    ? `Inherited from <a href="#ai?s=${encodeURIComponent(from)}">${esc(from)}</a>`
+    : "Set in this session";
+  panel.querySelector("summary span").textContent = `${goals.length} goal${goals.length === 1 ? "" : "s"}`;
+  const groups = [["short", "Short term"], ["long", "Long term"]].map(([horizon, label]) => {
+    const rows = goals.filter(g => g.horizon === horizon);
+    return rows.length ? `<h4>${label}</h4><ol>${rows.map(goalRow).join("")}</ol>` : "";
+  });
+  panel.querySelector(".ai-sheet-body").innerHTML = `${groups.join("")}
+    <footer>${origin}${Number.isInteger(plan.model_turn) ? ` · turn ${esc(plan.model_turn)}` : ""}
+    <span>Priorities, difficulty and targets are the AI’s estimates.</span></footer>`;
+}
+
+function characterSections() {
+  return `<div class="ai-character">
+    ${[["stats", "Character stats"], ["records", "Guilds & records"]].map(([key, label]) =>
+      `<details class="ai-sheet" data-sheet="${key}">
+        <summary><strong>${label}</strong><span></span></summary>
+        <div class="ai-sheet-body"></div>
+      </details>`).join("")}
+  </div>`;
+}
+
+function sheetRows(title, entries, bonuses = {}) {
+  if (!entries.length) return "";
+  return `<h4>${esc(title)}</h4><dl class="ai-sheet-grid">${entries.map(([label, value]) =>
+    `<div><dt>${esc(label)}</dt><dd>${Number.isFinite(bonuses[label]) ? `<span class="ai-bonus">+${esc(bonuses[label])}</span>` : ""}${esc(typeof value === "number" ? value.toLocaleString() : value)}</dd></div>`
+  ).join("")}</dl>`;
+}
+
+function characterStats(c) {
+  const majors = new Set(c.major_skills || []);
+  const skills = Object.entries(c.skills || {});
+  const identity = [c.name, c.race, c.class_name, c.specialization && `${c.specialization} specialization`].filter(Boolean);
+  const progress = c.skill_advance_count;
+  const bonuses = c.bonuses || {};
+  return `${identity.length ? `<div class="ai-sheet-identity">${identity.map(esc).join(" · ")}</div>` : ""}
+    ${progress != null ? `<div class="ai-level-progress">
+      <span>${c.ready_to_level_up ? "Ready to level up" : "Major skill increases"}</span>
+      <b>${esc(progress)} / 10</b><progress value="${esc(progress)}" max="10" aria-label="Major skill increases"></progress>
+    </div>` : ""}
+    ${c.gold != null ? `<div class="ai-gold">Gold <b>${esc(c.gold.toLocaleString())}</b></div>` : ""}
+    ${sheetRows("Attributes", Object.entries(c.attributes || {}), bonuses)}
+    ${Object.keys(bonuses).length ? `<p><span class="ai-bonus">+ bonus</span>Estimated gain if chosen at level-up</p>` : ""}
+    ${majors.size ? sheetRows("Major skills", skills.filter(([name]) => majors.has(name))) : ""}
+    ${sheetRows(majors.size ? "Minor skills" : "Skills", skills.filter(([name]) => !majors.has(name)))}`;
+}
+
+function characterRecords(c) {
+  const guilds = c.guilds || [];
+  const records = Object.entries(c.records || {});
+  const combat = [], training = [], exploration = [];
+  for (const entry of records) {
+    if (/Killed|Bounty|Murder|Stolen|Pickpocket|Assault|Trespass|Jail|Fame|Infamy/i.test(entry[0])) combat.push(entry);
+    else if (/Skill|Training|Potions|Ingredients|Books|Souls|Lock/i.test(entry[0])) training.push(entry);
+    else exploration.push(entry);
+  }
+  return `<h4>Guild ranks</h4>
+    ${guilds.length ? `<dl class="ai-guilds">${guilds.map(g =>
+      `<div><dt>${esc(g.name)}</dt><dd>${esc(g.title || `Rank ${g.rank}`)}</dd></div>`
+    ).join("")}</dl>` : "<p>No recorded guild ranks.</p>"}
+    ${records.length ? sheetRows("Combat & crime", combat) + sheetRows("Training & crafts", training)
+      + sheetRows("Exploration & daily life", exploration) : "<p>General records are unavailable for this save.</p>"}`;
+}
+
+function updateCharacter(container, c) {
+  // Keep the native disclosure elements mounted. Polls and new saves must not steal focus or close them.
+  const info = c ? [c.name, c.class_name].filter(Boolean).join(" · ") : "";
+  const count = c?.guilds?.length ?? 0;
+  const caption = c ? `<footer>Last save · ${esc(c.location || c.node_id)}
+    <span class="mono">${esc(c.node_id)}</span></footer>` : "";
+  for (const panel of container.querySelectorAll("details")) {
+    const stats = panel.dataset.sheet === "stats";
+    panel.querySelector("summary span").textContent = stats ? info : count ? `${count} membership${count === 1 ? "" : "s"}` : "";
+    panel.querySelector(".ai-sheet-body").innerHTML = c
+      ? (stats ? characterStats(c) : characterRecords(c)) + caption
+      : "<p>No character save available for this session yet.</p>";
+  }
+}
+
 function obsPanel(o) {
   if (!o) return "";
   const rows = [];
@@ -334,15 +450,39 @@ async function renderDetail(root, sid) {
   root.innerHTML = `<div class="ai-detail-head"></div>
     <div class="ai-detail">
       <section class="card ai-view"><div class="ai-view-media"><img class="ai-live" alt="Latest frame"></div><div class="ai-view-meta mono"></div></section>
-      <section class="card ai-side"><div class="ai-stats"></div><div class="ai-guidance" hidden></div><div class="ai-breadcrumbs" hidden></div><div class="ai-obs-wrap"></div></section>
+      <section class="card ai-side"><div class="ai-stats"></div>${characterSections()}
+        <details class="ai-sheet ai-goals" hidden open>
+          <summary><strong>AI goals</strong><span></span></summary>
+          <div class="ai-sheet-body"></div>
+        </details>
+        <div class="ai-guidance" hidden></div><div class="ai-breadcrumbs" hidden></div><div class="ai-obs-wrap"></div></section>
     </div>
     <section class="card">${cardHead("Turns", { sub: "newest first" })}
       <div class="table-wrap"><table class="data-table ai-events"><thead><tr><th class="num">#</th><th></th><th>Action</th><th>Outcome</th><th>Why</th><th class="num">HP</th><th>Items</th></tr></thead><tbody></tbody></table></div>
     </section>`;
   const head = root.querySelector(".ai-detail-head");
+  let stopping = false;
+  head.addEventListener("click", async (event) => {
+    const button = event.target.closest(".ai-stop");
+    if (!button || stopping || !confirm(`Stop ${sid}? Saved checkpoints will be kept.`)) return;
+    stopping = button.disabled = true;
+    button.textContent = "Stopping…";
+    try {
+      const { playRequest } = await import("./ai_start.js");
+      await playRequest(`/api/ai/sessions/${encodeURIComponent(sid)}/stop`, {});
+    } catch (err) {
+      stopping = button.disabled = false;
+      button.textContent = "Stop run";
+      showToast(err.message, "error");
+    }
+  });
   const img = root.querySelector(".ai-live");
   const meta = root.querySelector(".ai-view-meta");
   const stats = root.querySelector(".ai-stats");
+  const character = root.querySelector(".ai-character");
+  const goals = root.querySelector(".ai-goals");
+  let planKey;
+  let characterKey;
   const obs = root.querySelector(".ai-obs-wrap");
   const tbody = root.querySelector(".ai-events tbody");
   let since = -1;
@@ -357,25 +497,39 @@ async function renderDetail(root, sid) {
   const apply = (d) => {
     const s = d.session;
     const h = pageHeader({
-      eyebrow: "AI Sessions",
+      eyebrow: ["AI Sessions", s.location || d.observation?.place].filter(Boolean).join(" · "),
       title: s.label || s.session_id,
       subtitle: `${esc(d.goal_text || "")}`,
-      actions: `${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>${
-        d.timeline_url ? ` <a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}`,
+      actions: `${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
+        ${d.timeline_url ? `<a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}
+        ${s.active ? `<button class="btn btn-danger-ghost ai-stop" ${stopping ? "disabled" : ""}>${stopping ? "Stopping…" : "Stop run"}</button>` : ""}
+        ${s.checkpoint_id && s.campaign ? `<a class="btn btn-primary" href="#ai?start=1&from=${encodeURIComponent(s.checkpoint_id)}">Continue from save</a>` : ""}`,
     });
     if (h !== headHtml) { head.innerHTML = h; headHtml = h; }
     if (s.frame) swapImage(img, thumb(s.frame, 640));
-    meta.textContent = `${s.mode || ""}  turn ${s.turn ?? ""}  game ${fmtMs(s.t_ms)}  updated ${fmtRelative(s.updated_at)}`;
+    meta.textContent = [s.mode, `turn ${s.turn ?? ""}`, s.max_active_ms ? "" : `game ${fmtMs(s.t_ms)}`,
+      timeLimits(s), `updated ${fmtRelative(s.updated_at)}`].filter(Boolean).join(" · ");
     const sh = `<div class="stat-row">${[
+      `<div class="ai-location ai-location-now"><span class="stat-label">Location</span><strong>${esc(s.location || d.observation?.place || "–")}</strong></div>`,
       statTile("Turn", esc(s.turn ?? "–"), s.max_turns ? `of ${esc(s.max_turns)}` : ""),
       statTile("Health", s.hp !== undefined && s.hp !== null ? esc(Math.round(s.hp)) : "–"),
-      statTile("Cost", s.cost_usd ? "$" + Number(s.cost_usd).toFixed(2) : "$0"),
+      statTile("Level", esc(s.level ?? "–"), d.character?.ready_to_level_up ? "Ready to level up" : ""),
       statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
     ].join("")}</div>${s.inventory ? `<div class="ai-card-line">${invText(s.inventory)}</div>` : ""}${
       d.verdict ? `<div class="ai-card-line">Verdict ${stateBadge(s)} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${
       d.breadcrumb_batch ? `<div class="ai-card-line">Breadcrumbs · ${esc(d.breadcrumb_batch.available)} available · batch <span class="mono">${esc(String(d.breadcrumb_batch.sha256).slice(0, 8))}</span></div>` : ""}${
       s.waiting_reason ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>` : ""}`;
     if (sh !== statsHtml) { stats.innerHTML = sh; statsHtml = sh; }
+    const plan = JSON.stringify(d.plan || null);
+    if (plan !== planKey) {
+      updateGoals(goals, d.plan, s.session_id);
+      planKey = plan;
+    }
+    const checkpoint = d.character?.node_id ?? null;
+    if (checkpoint !== characterKey) {
+      updateCharacter(character, d.character);
+      characterKey = checkpoint;
+    }
     // Older servers pass the event fields through even before they expose live status hints.
     const latest = d.events?.at(-1);
     if (d.guidance || latest || d.observation?.walkthrough) {
@@ -432,6 +586,10 @@ function poll(root, everyMs, tick) {
 
 export async function renderAi(root) {
   const { params } = parseHash();
+  if (params.get("start")) {
+    const { renderStart } = await import("./ai_start.js");
+    return renderStart(root, params.get("from"));
+  }
   const sid = params?.s || params?.get?.("s");
   if (sid) return renderDetail(root, sid);
   return renderList(root);

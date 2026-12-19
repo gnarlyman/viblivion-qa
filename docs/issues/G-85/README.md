@@ -1,6 +1,6 @@
 # G-85: High-FPS Physics (`Actor::DoTrap`, Audit A-1) — Continuous Traps Deal 75% Less DPS & 4x Weaker Pushback
 
-- **Status:** **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)**
+- **Status:** **MERGED on `main` via [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100) (`f10f8d6`); re-checked on #115 `f896df4` on 2026-12-15: still fixed (see below)**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-85` (Static Audit `A-1`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `Oblivion/AI` vs `BSHavok` Fixed-Step Desync (Tier A) |
-| **Status** | **OPEN UPSTREAM (Draft — [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100), branch `fix/high-fps-traps-camera-turn` @ `1d5173b`, promoted from `gnarlyman/viblivion#5`)** |
+| **Status** | **MERGED on `main` via [`new-coke/viblivion#100`](https://github.com/new-coke/viblivion/pull/100) (`f10f8d6`); re-checked on #115 `f896df4` on 2026-12-15: still fixed (see below)** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_phys_traps_dps_pushback_ragdoll`: `6.06 -> 1.51 -> 6.06 HP`; `g85_vis7_*` 10 HP HUD bar test: **70.5% drained (`2.95 HP` left) at 60 Hz & 70.4% drained (`2.96 HP` left) at 240 Hz After** vs **23.5% drained (`7.65 HP` left) at 240 Hz Before**) |
 | **Source Location** | `src/Oblivion/AI/Actor.cpp:11364-11435` |
 | **Guarding Scenarios** | `s_phys_traps_dps_pushback_ragdoll`, `s_havok_alchemy_traps` |
@@ -66,3 +66,13 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 ![Bug G-85 Continuous Trap DPS Chart](plot_continuous_traps_dps.png)
 ![Bug G-85 Gas Trap HUD Triptych](triptych_gas_trap_dps_240hz.png)
 ![Bug G-85 Gas Trap HUD Blink GIF](blink_gas_trap_dps_240hz.gif)
+
+## 2026-12-15: re-checked on #115 (`f896df4`): still fixed
+
+#115 removes #100's workaround for this bug. Builds: `163` (`04cedf5` + #115) vs `164` (`main` `04cedf5`).
+
+- **Test:** new [`g85_gas.txt`](../../repro/pr115/g85_gas.txt). The player starts with 260 health, stands in six gas clouds for 3.2 s, and the script measures the health lost.
+- **#115 (b163):** `6.80` lost at 240 FPS (V#9779, V#9781) vs `6.76` at 60 FPS (V#9780, V#9782).
+- **main (b164, with #100):** `6.80` (V#9775, V#9777) vs `6.76` (V#9776, V#9778).
+- **Verdict:** **still fixed on #115**; the 240 FPS damage equals 60 FPS. Before #100 the README measured about a third.
+- **Limits:** no pre-#100 build with `@repro` was run as a positive control. An earlier 10-health version (V#9747..V#9770) killed the player on every build, so it is not used.

@@ -1,0 +1,29 @@
+# Weye exterior. Hold the camera still for trees, wind, clouds and water. Time real wall-clock presentation windows with no input or captures between frames 1800 and 6100.
+# shot: weye @800
+# shot: landscape @1460
+# shot: wind @1740
+# shot: late @6240
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\ncoc WeyeExterior
+990 key_down 0x29
+994 key_up 0x29
+1200 key_down 0x29
+1204 key_up 0x29
+1212 paste fw 00038EEE 1\nset GameHour to 12\nplayer.SetAngle X 0\nplayer.SetAngle Z 90
+1410 key_down 0x29
+1414 key_up 0x29

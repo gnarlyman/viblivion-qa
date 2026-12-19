@@ -44,7 +44,7 @@ def test_build_ini_retail_and_viblivion_parity() -> None:
 
     vib_lines = build_ini_lines(base_ini, width=640, height=480, engine="viblivion")
     vib_text = "\n".join(vib_lines)
-    assert "bPhysicsInterpolation=0" in vib_text
+    assert "bPhysicsInterpolation=1" in vib_text
     assert "bNativeResolution=0" in vib_text
     assert "iSceneScale=100" in vib_text
     assert "iUIScale=100" in vib_text

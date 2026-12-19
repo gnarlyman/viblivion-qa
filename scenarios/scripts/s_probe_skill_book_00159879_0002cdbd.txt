@@ -1,0 +1,23 @@
+# vibqa-probe {"action_frame":805,"book_base":"000243D4","control":false,"inputs":["0 key_down 0x39","3 key_up 0x39","65 mouse_move 80 60","66 mouse_move 80 60","67 mouse_move 80 60","70 mouse_button 0 down","73 mouse_button 0 up"],"kind":"skill_book","position":[562.2243,-58.4429,-420.2851],"save_sha256":"2aacfc90c0a12b46a018257467612f77fa4980a96594e7d20aa46005d4fa9686","skill":"Alteration","source":"0002CDBD","target":"00159879","version":2}
+# Cross-save roundtrip: load staged seed save via Continue -> Yes
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+805 key_down 0x39
+808 key_up 0x39
+870 mouse_move 80 60
+871 mouse_move 80 60
+872 mouse_move 80 60
+875 mouse_button 0 down
+878 mouse_button 0 up
+978 key_down 0x3F
+981 key_up 0x3F

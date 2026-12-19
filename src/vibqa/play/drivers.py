@@ -1,4 +1,4 @@
-"""Drivers that choose one action per turn (spec section 8): mock, external, claude-cli.
+"""Drivers that choose one action per turn (spec section 8).
 
 A driver sees only the DecisionRequest (goal text, fixed rules, recent turn summaries, its own note,
 the model-facing observation and an optional screenshot). It never sees the shim observation, the
@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -19,6 +20,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from vibqa.play.protocol import REPLY_SCHEMA
+
+RECENT_TURNS = 8
+MODEL_DRIVERS = ("claude-cli", "codex-cli", "openai-compatible", "deepseek")
+# Drivers backed by ChatDriver and its OpenAI/DeepSeek-compatible Chat Completions evidence format.
+CHAT_DRIVERS = ("openai-compatible", "deepseek")
 
 
 @dataclass(slots=True)
@@ -32,6 +38,12 @@ class DecisionRequest:
     repair_error: str | None = None
     cancel: Callable[[], bool] = field(default=lambda: False)
     screenshot: Path | None = None
+    deadline: float | None = None
+
+    def time_left(self, timeout_s: float) -> float:
+        if self.deadline is None:
+            return timeout_s
+        return max(0.0, min(timeout_s, self.deadline - time.monotonic()))
 
 
 @dataclass(slots=True)
@@ -39,11 +51,12 @@ class Decision:
     reply: Any  # parsed reply object (or a raw string the session will reject)
     raw: str = ""
     usage: dict[str, Any] = field(default_factory=dict)
-    cost_usd: float = 0.0
+    cost_usd: float | None = 0.0
     latency_s: float = 0.0
     source: str = "model"  # model | mock | external
     error: str | None = None  # transport error (no reply)
     prompt: str = ""
+    model_id: str | None = None
 
 
 class Driver(Protocol):
@@ -158,6 +171,7 @@ class MockDriver:
                 turn=request.turn,
                 repair_error=request.repair_error,
                 cancel=request.cancel,
+                deadline=request.deadline,
             )
             d = self.inner.decide(stale)
             d.source = "model"
@@ -456,7 +470,7 @@ class _WineBot:
 class ExternalDriver:
     """Writes pending_<turn>_<call>.json and waits for `vibqa play act` to supply the matching
     reply_<turn>_<call>.json. Every file is created once under a fresh name and read in place: nothing is
-    renamed over or deleted, so a reader never breaks the session (H-192)."""
+    renamed over or deleted, so a reader never breaks the session (AI-3)."""
 
     def __init__(self, session_dir: Path, *, poll_s: float = 0.2) -> None:
         self.dir = Path(session_dir)
@@ -621,6 +635,7 @@ class ClaudeCliDriver:
         workdir: Path | None = None,
         exe: Path | None = None,
         schema: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> None:
         self.model = model
         self.schema = schema or REPLY_SCHEMA
@@ -628,7 +643,19 @@ class ClaudeCliDriver:
         self.timeout_s = float(timeout_s)
         self.workdir = Path(workdir) if workdir else None
         self.exe = exe or find_claude_exe()
+        self.effort = effort or None
         self.name = "claude-cli"
+        self._rules_file: Path | None = None
+
+    def rules_file(self) -> Path:
+        """The rules go in a file: on the command line they pass Windows' 32 KB limit (WinError 206)."""
+        if self._rules_file is None or not self._rules_file.is_file():
+            folder = self.workdir or Path(tempfile.mkdtemp(prefix="vibqa_claude_"))
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / "system_prompt.txt"
+            path.write_text(self.rules, encoding="utf-8", newline="\n")
+            self._rules_file = path
+        return self._rules_file
 
     def command(self, *, image: bool = False) -> list[str]:
         if self.exe is None:
@@ -638,8 +665,9 @@ class ClaudeCliDriver:
             "-p",
             "--model",
             self.model,
-            "--system-prompt",
-            self.rules,
+            *(["--effort", self.effort] if self.effort else []),
+            "--system-prompt-file",
+            str(self.rules_file()),
             "--tools",
             "",
             "--setting-sources",
@@ -684,7 +712,7 @@ class ClaudeCliDriver:
                 errors="replace",
                 env=_child_env(),
                 cwd=str(self.workdir) if self.workdir else None,
-                timeout=self.timeout_s,
+                timeout=request.time_left(self.timeout_s),
             )
         except subprocess.TimeoutExpired:
             return Decision(

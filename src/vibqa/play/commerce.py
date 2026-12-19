@@ -1,0 +1,264 @@
+"""Static values for inspecting spare gear, never merchant offers or permission to sell."""
+
+from __future__ import annotations
+
+import math
+import mmap
+import re
+import struct
+from collections import Counter
+from pathlib import Path
+
+from vibqa.play import esm_names as E
+from vibqa.play import magic
+from vibqa.play import protocol as P
+
+# Exact classic DATA sizes; armor rating precedes value, weapons have four leading fields.
+_LAYOUTS = {b"ARMO": (14, 2, 10), b"CLOT": (8, 0, 4), b"WEAP": (30, 16, 24), b"MISC": (8, 0, 4)}
+_BUYERS = {
+    "ARMO": "armor merchant", "CLOT": "clothing merchant",
+    "WEAP": "weapon merchant", "MISC": "general merchant",
+    "BOOK": "book merchant",
+}
+_KEEP = {0xF, 0xA, 0xC}  # Gold, lockpicks, repair hammers.
+
+
+def catalog(esm: Path) -> dict[str, dict]:
+    """Index named master-file gear and modeled misc goods; exclude permanent tools and currency."""
+    result = {}
+    scrolls, enchantments = {}, set()
+    seen = set()
+    with esm.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
+        with memoryview(mapping) as buf:
+            if len(buf) < E._REC.size or E._REC.unpack_from(buf)[0] != b"TES4":
+                raise ValueError("commerce catalog requires a TES4 master")
+            for kind, fid, data in E.group_records(set(_LAYOUTS) | {b"BOOK", b"ENCH"}, buf, 0, len(buf)):
+                key = f"{fid:08X}"
+                if key in seen:
+                    result.pop(key, None)
+                    scrolls.pop(key, None)
+                    enchantments.discard(fid)
+                    continue
+                seen.add(key)
+                if not fid or fid >> 24 or fid in _KEEP:
+                    continue
+                pairs = list(E._subrecords(data))
+                counts = Counter(k for k, _ in pairs)
+                subs = dict(pairs)
+                if kind == b"ENCH":
+                    enit = subs.get(b"ENIT", b"")
+                    if (counts[b"ENIT"] == 1 and len(enit) == 16 and b"SCRI" not in subs
+                            and struct.unpack_from("<I", enit)[0] == 0 and magic._effect_entries(pairs)):
+                        enchantments.add(fid)
+                    continue
+                if any(counts[k] != 1 for k in (b"FULL", b"DATA")):
+                    continue
+                name, raw = E._zstr(subs[b"FULL"]), subs[b"DATA"]
+                if kind == b"BOOK":
+                    link = subs.get(b"ENAM", b"")
+                    if (not name or len(raw) != 10 or raw[0] != 1 or raw[1] != 255
+                            or b"SCRI" in subs or counts[b"ENAM"] != 1 or len(link) != 4):
+                        continue
+                    weight = struct.unpack_from("<f", raw, 6)[0]
+                    if not math.isfinite(weight) or not 0 <= weight < 1e5:
+                        continue
+                    scrolls[key] = (struct.unpack("<I", link)[0], dict(
+                        name=name, type="BOOK", kind="scroll", consumable=True, base_value=None,
+                        weight=round(weight, 2), enchanted=True, scripted=False,
+                        price_check="Consumable. Verify the shop offer before selling.",
+                    ))
+                    continue
+                size, value_at, weight_at = _LAYOUTS[kind]
+                if not name or len(raw) != size:
+                    continue
+                if kind == b"MISC" and (b"SCRI" in subs or not E._zstr(subs.get(b"MODL", b""))):
+                    continue
+                value = struct.unpack_from("<i" if kind == b"MISC" else "<I", raw, value_at)[0]
+                weight = struct.unpack_from("<f", raw, weight_at)[0]
+                if not 0 < value < 1e8 or not math.isfinite(weight) or not 0 <= weight < 1e5:
+                    continue
+                if kind == b"MISC" and weight == 0:
+                    continue
+                result[key] = dict(
+                    name=name, type=kind.decode(), base_value=value, weight=round(weight, 2),
+                    enchanted=b"ENAM" in subs, scripted=b"SCRI" in subs,
+                )
+    result.update({key: row for key, (link, row) in scrolls.items() if link in enchantments})
+    return result
+
+
+def annotate_sale(menu: dict | None, held: dict, name_of, heal_spell: str = "") -> None:
+    """Check the sell pane and the final question independently against current possessions."""
+    if not menu or held.get("items_complete") is not True or not isinstance(held.get("items"), list):
+        return
+    selling = menu.get("kind") == "container" and menu.get("barter") and menu.get("showing") == "inventory"
+    buying = menu.get("kind") == "container" and menu.get("barter") and menu.get("showing") == "container"
+    if buying or menu.get("kind") == "message":
+        _annotate_purchase(menu, held, name_of, buying, heal_spell)
+    if not selling and menu.get("kind") != "message":
+        return
+    gear: dict[str, list[dict]] = {}
+    weapons = 0
+    for item in held["items"]:
+        kind = P.FORM_TYPES.get(item.get("ft"))
+        if kind not in ("WEAP", "ARMO", "CLOT"):
+            continue
+        count = item.get("count")
+        if type(count) is not int or count <= 0:
+            return
+        if kind == "WEAP":
+            weapons += count
+        fid = P.fmt_id(P.parse_hex_id(item.get("id")))
+        if fid and (name := name_of(None, fid)):
+            gear.setdefault(name.casefold(), []).append(item)
+
+    def status(label: str) -> dict:
+        matches = gear.get(label.casefold())
+        if not matches:
+            return {}
+        item = matches[0]
+        if len(matches) != 1 or item["count"] != 1 or type(item.get("equipped")) is not bool:
+            return {"sale_warning": "Cannot identify a spare. Check equipped gear before selling."}
+        worn = item["equipped"]
+        if P.FORM_TYPES[item["ft"]] == "WEAP" and weapons == 1:
+            return {"equipped": worn, "sale_warning": "Your only weapon. Selling leaves you unarmed."}
+        if worn:
+            return {"equipped": True, "sale_warning": "Currently equipped. Selling removes it."}
+        return {"equipped": False}
+
+    if selling:
+        for row in menu.get("options", ()):
+            if row.get("category") in ("Weapons", "Apparel"):
+                row.update(status(row["label"]))
+    else:
+        for line in menu.get("text", ()):
+            match = re.fullmatch(r"Sell (.+) for [0-9,]+ gold\?", line)
+            if match and (info := status(match[1])):
+                menu["sale"] = {"item": match[1], **info}
+                break
+
+
+_APPARATUS_KINDS = ("mortar", "retort", "alembic", "calcinator")
+
+
+def _annotate_purchase(menu: dict, held: dict, name_of, buying: bool, heal_spell: str = "") -> None:
+    """Show what the player already carries before a purchase. One tool of each kind is enough.
+
+    A known heal spell makes healing potions a reserve: AI-251 v9 sold loot to buy them in town.
+    """
+    carried: Counter = Counter()
+    tools: set[str] = set()
+    for item in held["items"]:
+        count = item.get("count")
+        fid = P.fmt_id(P.parse_hex_id(item.get("id")))
+        if type(count) is not int or count <= 0 or not fid or not (name := name_of(None, fid)):
+            continue
+        carried[name.casefold()] += count
+        if P.FORM_TYPES.get(item.get("ft")) == "APPA":
+            tools.add(name.casefold())
+
+    def kind(name: str) -> str | None:
+        return next((k for k in _APPARATUS_KINDS if k in name.casefold()), None)
+
+    owned_kinds = {k: name for name in tools if (k := kind(name))}
+
+    def status(label: str) -> dict:
+        have = carried.get(label.casefold(), 0)
+        row = {"you_carry": have} if have else {}
+        if have and label.casefold() in tools:
+            row["buy_warning"] = "You already own this apparatus. One of each kind is enough."
+        elif (k := kind(label)) and k in owned_kinds:
+            # AI-251 v15n sold its potions to buy a second mortar while carrying one.
+            row["buy_warning"] = (
+                f"You already carry a {k} ({owned_kinds[k]}). It is enough to brew; another grade only "
+                "makes potions somewhat stronger. Don't sell supplies to buy it."
+            )
+        elif heal_spell and re.search(r"\b(healing|restore health)\b", label, re.IGNORECASE):
+            row["buy_warning"] = (
+                f"{heal_spell} already heals you between fights for free. Buy healing potions only "
+                "right before a planned dangerous fight, never to fill a reserve in town."
+            )
+        elif re.search(r"\b(repair hammer|lockpick)\b", label, re.IGNORECASE):
+            # AI-251 v15b bought a hammer with 20 of its 29 gold without looking for a loose one.
+            row["buy_warning"] = (
+                "Often found free in barrels, crates and dungeons. Survey \"supplies repair\" first "
+                "and buy only if nothing reachable is listed."
+            )
+        return row
+
+    if buying:
+        for row in menu.get("options", ()):
+            if row.get("stats") and row.get("label"):
+                row.update(status(row["label"]))
+        return
+    for line in menu.get("text", ()):
+        match = re.fullmatch(r"Buy (.+) for [0-9,]+ gold\?", line)
+        if match and (info := status(match[1])):
+            menu["purchase"] = {"item": match[1], **info}
+            break
+
+
+def assess(session, query: str = "", page: int = 1) -> dict:
+    """Show a page of carried goods without selecting or selling them."""
+    source = session.cur.get("possessions") or {}
+    items = source.get("items")
+    static = getattr(session, "commerce", None)
+    if not isinstance(items, list) or static is None:
+        return {"outcome": "unavailable"}
+    ids = [P.fmt_id(P.parse_hex_id(r.get("id"))) if isinstance(r, dict) else None for r in items]
+    duplicates = Counter(ids)
+    rows = []
+    term = query.strip().casefold()
+    for item, fid in zip(items, ids, strict=True):
+        if not fid or duplicates[fid] != 1 or not isinstance(item, dict):
+            continue
+        count = item.get("count")
+        info = static.get(fid)
+        if (
+            not info or item.get("equipped") is not False or type(count) is not int or count <= 0
+            or P.FORM_TYPES.get(item.get("ft")) != info["type"]
+            or info["type"] not in _BUYERS
+            or (info["type"] == "BOOK" and (
+                info.get("kind") != "scroll" or info.get("consumable") is not True
+            ))
+        ):
+            continue
+        category = _BUYERS.get(info["type"], "")
+        if term and not any(term in word.casefold() for word in (
+            info["name"], fid, category, info["type"], info.get("kind", ""),
+            "scrolls consumables" if info.get("kind") == "scroll" else "",
+        )):
+            continue
+        rows.append(dict(id=fid, count=count, **info))
+    rows.sort(key=lambda row: (
+        row["base_value"] is None, -(row["base_value"] or 0) * row["count"], row["id"],
+    ))
+    selected = rows[6 * (page - 1):6 * page]
+    return {
+        "outcome": "read", "complete": source.get("items_complete") is True,
+        "rows": selected, "page": page, "more": len(rows) > 6 * page,
+        "buyer_terms": sorted({_BUYERS[r["type"]] for r in selected}),
+        "check": "Recognized unequipped goods across all buyers. Base values per item are not offers. "
+                 "Check ownership, quest restrictions, enchantments and condition. Keep useful spares. "
+                 "Verify buyer, price and gold transfer in barter.",
+    }
+
+
+def query(session, action: dict) -> dict:
+    """Offer one lead per category without changing the driver's travel choices."""
+    from vibqa.play import vision
+
+    answer = assess(session, action.get("query", ""), action.get("page", 1))
+    if session.cur.get("mode") != 1 or not getattr(session, "world", None):
+        return answer
+    for term in answer.get("buyer_terms", ()):
+        for hit in vision.survey(session, term):
+            if (hit.get("last_dialogue") or {}).get("shown") is False:
+                continue
+            buyer = {k: hit[k] for k in (
+                "name", "static", "cell_name", "region", "distance", "estimated_walk"
+            ) if k in hit}
+            buyer.update(survey=term, dead=hit.get("dead"))
+            answer.setdefault("possible_buyers", []).append(buyer)
+            break
+    return answer

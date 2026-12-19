@@ -1,0 +1,10 @@
+{
+  "id": "field_training",
+  "requires_new_game_node": true,
+  "goal_text": "Prepare for Kvatch. Reach level 5 through useful work suited to your class. Earn at least +4 on each of three useful attributes EVERY level. Consult attributes, set a feasible focus and find work for the needed minor skills before the tenth major gain. Revise an impossible plan early. Choose jobs, tactics, training and gear. Maintain healing reserves and income. Consult the guide for opportunities. Keep your current job and next step in note. Stay alive and sleep in a legal bed when eligible. No grinding, theft or quest arrows. Verify gains after sleep and continue to saved level 5.",
+  "walkthrough": "field_training.txt",
+  "private": {
+    "watch": "q00035713:10:20:30:40:50:55:60:65:70:80:90:100:105:110:200,q00035714:10:20:30:100,q000E0C91:10:20:40:50:100,i0000000F"
+  },
+  "success": {"reach_level": 5}
+}

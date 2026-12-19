@@ -32,6 +32,200 @@ def _scene():
     )
 
 
+@pytest.mark.parametrize("kind", ["healing", "magicka", "repair"])
+def test_supply_survey_is_a_lead_only_for_accessible_unsearched_live_containers(kind):
+    s = _scene()
+    s.cur["nearby"] = [
+        dict(ft=23, ref=str(n), base=str(n), pos=[n, 0, 0]) for n in range(20, 26)
+    ]
+    s.world = SimpleNamespace(owner_match=lambda ref, cell, ranks: False if ref.endswith("23") else None)
+    s.saved_stats = {"level": 3}
+    s.progress = SimpleNamespace(opened={("000000AA", "00000020")}, access_warnings={"00000021": "CONT"})
+    s.cur.update(target=dict(form_type=23, ref="22"), crime_warning=True)
+
+    def potential(base, level, need):
+        if level == 3 and need == kind:
+            return dict(potential=[dict(name="test", source="fixed" if base.endswith("25") else "leveled")])
+        return {}
+
+    s.supply_lists = SimpleNamespace(query=potential)
+    s.survey_query = "supplies " + kind
+    s.survey_cell = s.cur["cell_id"]
+    s.survey = vision.survey(s, s.survey_query)
+    rows = vision.compact(s.survey)
+    assert [r["ref"] for r in rows] == ["00000025", "00000024"]
+    assert rows[0]["possible_stock"] == [{"source": "fixed", "name": "test"}]
+    assert "unverified" in rows[0]["check"]
+    s.progress.opened.add(("000000AA", "00000025"))
+    s.progress.access_warnings["00000022"] = "CONT"  # recorded by Progress between observations
+    s.cur.update(target=dict(form_type=23, ref="23"), crime_warning=False)
+    visible = {}
+    vision.refresh_survey(s, visible)
+    assert [r["ref"] for r in visible["survey"]] == ["00000023", "00000024"]
+    s.saved_stats = {}
+    assert not vision.survey(s, s.survey_query)
+    assert "loaded" in vision.empty_survey_hint(s.survey_query)
+
+
+@pytest.mark.parametrize("kind,form", [("healing", 40), ("magicka", 40), ("repair", 27)])
+def test_supply_survey_prioritizes_visible_loose_items_but_respects_ownership(kind, form):
+    from vibqa.play.progress import Progress
+
+    s = _scene()
+    s.cur["nearby"] = [dict(ft=form, ref=str(n), base="A", pos=[n, 0, 0]) for n in range(21, 25)]
+    s.cur["nearby"].append(dict(ft=23, ref="20", base="B", pos=[1, 0, 0]))
+    s.world = SimpleNamespace(owner_match=lambda ref, cell, ranks: False if ref.endswith("23") else None)
+    s.saved_stats = {"level": 3}
+    s.progress = Progress()
+    s.progress.remember_visit(dict(action={"type": "look"}, model_obs_after={"target": {
+        "ref": "00000021", "type": P.FORM_TYPES[form], "crime_warning": True,
+    }}))
+    s.cur.update(target=dict(form_type=form, ref="22"), crime_warning=True)
+    s.supply_lists = SimpleNamespace(
+        query=lambda *args: dict(potential=[dict(name="possible", source="fixed")]),
+        loose=lambda base, ft, need: "supply" if base == "0000000A" and need == kind else None,
+    )
+    query = "supplies " + kind
+    rows = vision.compact(vision.survey(s, query))
+    assert [r["ref"] for r in rows] == ["00000024", "00000020"]
+    assert rows[0]["name"] == "supply" and rows[0]["type"] == P.FORM_TYPES[form]
+    assert "possible_stock" not in rows[0] and "permission" in rows[0]["check"]
+    assert rows[1]["possible_stock"][0]["source"] == "fixed"
+    s.progress.remember_visit(dict(action={"type": "look"}, model_obs={"target": {
+        "ref": "00000022", "type": P.FORM_TYPES[form], "crime_warning": True,
+    }}))
+    s.cur["nearby"].pop(3)
+    s.cur.update(target=dict(form_type=form, ref="21"), crime_warning=False)
+    assert [r["ref"] for r in vision.survey(s, query)] == ["00000021", "00000020"]
+
+
+def test_crime_warning_belongs_only_to_the_current_valid_crosshair_target():
+    session = _scene()
+    session.cur["target"] = {"ref": "25", "form_type": 23}
+
+    def view(clean=True):
+        return v3.model_observation_v3(
+            session.cur, turn=1, world0=0, names={}, last=None, name_of=session.name_of, clean=clean
+        )
+
+    for value in (True, False):
+        session.cur["crime_warning"] = value
+        assert view()["target"]["crime_warning"] is value
+        assert all("crime_warning" not in row for row in view()["nearby"])
+        assert "crime_warning" not in view(False)["target"]
+    for unknown in (None, -1, "false"):
+        session.cur["crime_warning"] = unknown
+        assert "crime_warning" not in view()["target"]
+    session.cur.update(crime_warning=True, target=None)
+    assert view()["target"] is None
+
+
+def test_owned_books_can_be_read_and_only_doors_block_the_route():
+    session = _scene()
+    session.training = SimpleNamespace(books={"00000030": "Alchemy"})
+    session.progress = SimpleNamespace(access_warnings={"00000031": "BOOK"}, opened_books=set())
+    session.cur["nearby"] = [
+        dict(ref=ref, base="30", ft=21, pos=[distance, 0, 0])
+        for ref, distance in (("31", 10), ("32", 20))
+    ]
+
+    def first():
+        hit, = vision.skill_books(session, session.cur, {"Alchemy"}, limit=1)
+        assert "prior_crime_warning" not in hit
+        return hit["ref"]
+
+    assert first() == "00000031"
+    session.cur.update(target={"ref": "32", "form_type": 21}, crime_warning=True)
+    warned, = vision.skill_books(session, session.cur, {"Alchemy"}, limit=1)
+    assert warned["ref"] == "00000031" and "without taking" in warned["check"]
+    assert not warned.get("prior_crime_warning")
+    session.cur.update(target={"ref": "31", "form_type": 21}, crime_warning=False)
+    assert first() == "00000031"
+    assert session.progress.access_warnings == {"00000031": "BOOK"}
+
+
+@pytest.mark.parametrize("query", ["skill book Alchemy", "trainer Alchemy"])
+def test_survey_fills_page_with_unwarned_destinations_from_later_results(query):
+    session = _scene()
+    session.cur["nearby"] = []
+    session.training = SimpleNamespace(books={"00000030": "Alchemy"})
+    session.progress = SimpleNamespace(access_warnings={"000000D1": "DOOR"}, opened_books=set())
+    requests = []
+    atlas = [
+        {
+            "ref": f"{i:08X}" if query.startswith("skill") else None,
+            "type": "BOOK" if query.startswith("skill") else "SPAWN",
+            "name": f"Lead {i}", "cell": "000000CC", "pos": [0, 0, 0], "static": True,
+            "getting_there": {
+                "type": "DOOR", "ref": "000000D1" if i <= 8 else "000000D2",
+                "destination": "000000CC", "cell": "000000AA", "pos": [10, 0, 0],
+            },
+        }
+        for i in range(1, 11)
+    ]
+
+    def lookup(*args):
+        requests.append(args[-1])
+        return atlas[: args[-1]]
+
+    session.world = SimpleNamespace(
+        skill_book_locations=lookup, service_locations=lookup,
+        door_destination=lambda ref: "000000CC", place=lambda cell: "Guild Hall",
+    )
+    results = vision.survey(session, query)
+    assert requests == [8, 16]
+    assert [hit["name"] for hit in results] == ["Lead 9", "Lead 10", *[f"Lead {i}" for i in range(1, 7)]]
+    assert [bool(hit.get("prior_crime_warning")) for hit in results] == [False] * 2 + [True] * 6
+    assert all("prior_crime_warning" not in hit for hit in atlas)
+
+    requests.clear()
+    session.cur.update(target={"ref": "D1", "form_type": 24}, crime_warning=False)
+    assert [hit["name"] for hit in vision.survey(session, query)] == [f"Lead {i}" for i in range(1, 9)]
+    assert requests == [8]
+
+
+def test_unconfirmed_ownership_is_not_as_strong_as_a_live_crime_warning():
+    session = _scene()
+    session.progress = SimpleNamespace(access_warnings={"000000D1": "DOOR"})
+    session.world = SimpleNamespace(door_destination=lambda ref: "000000CC")
+    atlas = [
+        dict(name=name, mapped_owner="no confirmed match", cell=cell,
+             getting_there=dict(ref=ref, destination=dest))
+        for name, cell, ref, dest in (
+            ("Warned", "000000CC", "000000D1", "000000CC"),
+            ("Entrance warned", "000000CC", "000000D2", "000000BB"),
+            ("Unchecked", "000000DD", "000000D3", "000000DD"),
+        )
+    ]
+
+    def first():
+        result, = vision._access_order(session, session.cur, [], 1, lambda n: atlas[:n])
+        assert result["mapped_owner"] == "no confirmed match"
+        return result["name"]
+
+    assert first() == "Unchecked"
+    session.cur.update(target=dict(ref="D1", form_type=24), crime_warning=False)
+    assert first() == "Warned"
+
+
+def test_skill_book_search_explains_when_all_results_have_access_caveats():
+    hit = dict(type="BOOK", skill="Armorer", static=True)
+    a, b = dict(hit, mapped_owner="no confirmed match"), dict(hit, prior_crime_warning="Door")
+    assert vision.book_access([b])["prior_warnings"] == 1
+    for control in ([], [a, b], [a, hit], [a, dict(b, type="DOOR")], [dict(b, skill=None)]):
+        assert not vision.book_access(control)
+
+
+def test_remote_books_are_not_reported_as_local_quest_matches():
+    remote = dict(type="BOOK", static=True, getting_there={"type": "DOOR"})
+    assert vision.remote_item_matches([remote, remote])
+    assert not vision.remote_item_matches([])
+    assert not vision.remote_item_matches([remote, dict(type="BOOK", static=True)])
+    assert not vision.remote_item_matches([remote, dict(type="BOOK", static=False)])
+    assert not vision.remote_item_matches([dict(remote, type="SPAWN")])
+    assert not vision.remote_item_matches([dict(remote, skill="Block")])
+
+
 def test_survey_handles_live_state_and_filters_unknown():
     session = _scene()
     assert [r["dead"] for r in vision.survey(session, "actor")] == [True, False]
@@ -40,6 +234,79 @@ def test_survey_handles_live_state_and_filters_unknown():
     assert not vision.survey(session, "name 00000024")
     assert not vision.survey(session, "item")
     assert vision.compact(vision.survey(session, "corpse"))[0]["dead"] is True
+
+
+def test_named_target_search_does_not_hide_survivors_behind_corpses():
+    s = _scene()
+    s.name_of = lambda *_: "Cave Rat"
+    s.cur["nearby"] = [
+        dict(ref=f"{i:08X}", ft=36, dead=int(i <= 9), hostile=0, pos=[0, i * 100, 0])
+        for i in range(1, 11)
+    ]
+    for term in ("rat", "path to Cave Rat", "creature"):
+        hits = vision.compact(vision.survey(s, term))
+        assert len(hits) == 8
+        assert hits[0]["ref"] == "0000000A" and hits[0]["dead"] is False
+        assert hits[0]["hostile"] is False
+    assert len(vision.survey(s, "living Cave Rat")) == 1
+    assert not vision.survey(s, "enemy")
+    assert all(r["dead"] for r in vision.survey(s, "corpse"))
+    assert vision.survey(s, "00000001")[0]["dead"] is True
+    s.cur["nearby"] = s.cur["nearby"][:-1]
+    assert not vision.survey(s, "path to living rat")
+
+
+@pytest.mark.parametrize("label", ["Gate", "Gate to Foothills"])
+def test_live_door_search_keeps_destination_matches_ahead_of_other_cells(label):
+    s = _scene()
+    s.cur["nearby"] = [dict(ref="81", ft=24, pos=[0, 300, 0]), dict(ref="82", ft=24, pos=[0, 80, 0])]
+    s.name_of = lambda ref, base: label if ref.endswith("81") else "Gate"
+    local = dict(type="DOOR", cell="000000AA", name="Gate to Foothills", static=True, ref="00000081")
+    remote = dict(local, ref="00000091", cell="000000CC", pos=[120, 200, 0])
+    s.world = SimpleNamespace(
+        door_destination=lambda ref: "000000BB" if ref.endswith("81") else "",
+        place=lambda cid: "Foothills",
+        search=lambda *a, **k: [local, remote],
+        same_space=lambda *a: False,
+    )
+    for term in ("path to Gate to Foothills", "Foothills"):
+        hits = vision.compact(vision.survey(s, term))
+        assert len(hits) == 2 and hits[0]["ref"] == "00000081" and hits[0]["name"] == "Gate to Foothills"
+        assert hits[1]["static"] and "ref" not in hits[1]
+    assert not vision.survey(s, "Other destination")
+
+
+@pytest.mark.parametrize("case", ["detour", "unknown", "other_cell", "same_world", "ordinary"])
+def test_path_search_compares_duplicate_exits_by_their_walks(case):
+    s = _scene()
+    s.cur["nearby"] = [dict(ref="81", ft=24, pos=[0, 300, 450]), dict(ref="82", ft=24, pos=[0, 700, 280])]
+    s.name_of = lambda *_: "Gate"
+    s.names_index = SimpleNamespace(door_approach={"00000081": [0, 250, 300], "00000082": [0, 650, 180]})
+    s.world = SimpleNamespace(
+        door_destination=lambda ref: ref if case in ("same_world", "other_cell") else "000000BB",
+        same_space=lambda *_: case == "same_world",
+        place=lambda _: "Outside",
+        search=lambda *a, **k: [],
+    )
+
+    def route(start, point, **kwargs):
+        if point[1] == 250:
+            return [point] if case == "unknown" else [[1000, 0, 150], point]
+        return [[0, 300, 100], point]
+
+    s.nav = SimpleNamespace(route=route)
+    hits = vision.compact(vision.survey(s, "Gate" if case == "ordinary" else "path to Gate"))
+    assert [h["i"] for h in hits] == [0, 1]
+    if case == "ordinary":
+        assert hits[0]["ref"] == "00000081" and "route_length" not in hits[0]
+    elif case == "other_cell":
+        # Preview the first walk, but never rank different destinations against each other.
+        assert hits[0]["ref"] == "00000081" and hits[0]["route_length"] > 2000
+        assert hits[1]["ref"] == "00000082" and "route_length" not in hits[1]
+    else:
+        assert hits[0]["ref"] == "00000082" and hits[0]["route_length"] < 700
+        assert ("route_length" in hits[1]) == (case != "unknown")
+        assert hits[0]["path"] == [[0, 300, 100]]
 
 
 def test_remote_route_only_approaches_first_door(monkeypatch):
@@ -59,6 +326,48 @@ def test_remote_route_only_approaches_first_door(monkeypatch):
     monkeypatch.setattr(skills, "travel", lambda s, p, door: (p, door))
     assert vision.approach(s, hits[0]) == ([20, 0, 0], "00000077")
     assert vision.approach(s, hits[1])["outcome"] == "no_route"
+
+
+def test_loose_item_behind_a_wall_is_not_reported_as_arrived(monkeypatch):
+    # AI-255: travel stops on straight-line distance. A Repair Hammer 44 units away through a wall
+    # was "arrived" every time with zero steps, and the model nudged at the wall until it stalled.
+    s = _scene()
+    s.cur["nearby"] = []
+    hammer = dict(
+        name="Repair Hammer", type="MISC", ref="000000AB", static=False, pos=[40, 0, 0], can_approach=True
+    )
+    arrived = {"outcome": "arrived", "steps": 0, "frames": 0, "dist": 40}
+    monkeypatch.setattr(skills, "travel", lambda s, p, door: arrived)
+    out = vision.approach(s, hammer)
+    assert out["outcome"] == "not_reachable_here" and "Repair Hammer" in out["hint"]
+    s.cur["nearby"] = [dict(ref="AB", ft=31, pos=[600, 0, 0])]
+    monkeypatch.setattr(skills, "go_to", lambda s, ref, open_gates: {"outcome": "arrived", "ref": ref})
+    assert vision.approach(s, hammer) == {"outcome": "arrived", "ref": "000000AB"}
+    # A world-data placement of the same item (static, not seen live) is also not reached...
+    s.cur["nearby"] = []
+    assert vision.approach(s, {**hammer, "static": True})["outcome"] == "not_reachable_here"
+    # ...while places and furniture keep plain travel arrival.
+    assert vision.approach(s, {**hammer, "static": True, "type": "STAT"})["outcome"] == "arrived"
+
+
+@pytest.mark.parametrize("action", ["go_to", "travel"])
+@pytest.mark.parametrize("routed", [False, True])
+def test_timeout_shows_grid_progress_while_direct_distance_increases(monkeypatch, action, routed):
+    s = _scene()
+    goal = [1000, 0, 0]
+    s.cur["nearby"] = [dict(ft=23, ref="81", pos=goal)]
+    s.nav = SimpleNamespace(route=lambda *a, **kw: [[0, 800, 0], [1000, 800, 0], goal]) if routed else None
+    monkeypatch.setattr(skills, "MAX_FRAMES", 1)
+    monkeypatch.setattr(skills, "MARKER_MAX_FRAMES", 1)
+    s.step = lambda tf, kind: dict(s.cur, pos=[0, 400, 0], frames_run=tf.frames)
+    preview = vision.preview(s, goal)
+    result = skills.go_to(s, "00000081") if action == "go_to" else skills.travel(s, goal)
+    assert result["outcome"] == "timeout" and result["dist"] > 1000
+    if routed:
+        assert preview["route_length"] == 2600
+        assert result["route_progress"] == {"start": 2600, "remaining": 2200}
+    else:
+        assert "route_progress" not in result and "route_length" not in preview
 
 
 def test_path_query_is_bounded_and_uses_correct_interior():
@@ -136,16 +445,115 @@ def test_menu_click_never_double_uses_an_item(monkeypatch, kind):
         assert any("key_down 0x2A" in line for line in turns[-1].lines)
 
 
-def test_prompt_under_crosshair_stops_walk_without_opening_gate():
+@pytest.mark.parametrize("lock", ["Needs a key", "Requires a key", "Very Easy", "Easy",
+                                  "Average", "Hard", "Very Hard"])
+def test_prompt_under_crosshair_stops_walk_without_opening_gate(lock):
     s = _scene()
     s.new_game = True
-    s.cur.update(target={"form_type": 24, "ref": "99"}, hud=["Needs a key"], rot=[0, 1.57])
+    s.cur.update(target={"form_type": 24, "ref": "99"}, hud=[lock], rot=[0, 1.57])
     assert skills.go_to(s, "00000022")["blocked_by"] == "00000099"
     assert skills.open_door(s, "00000099")["outcome"] == "locked_door"
     s.cur["hud"] = []
     assert skills.locked_target(s.cur) is None
-    s.cur.update(target={"form_type": 35, "ref": "22"}, hud=["Needs a key"])
+    s.cur.update(target={"form_type": 35, "ref": "22"}, hud=[lock])
     assert skills.locked_target(s.cur) is None
+
+
+@pytest.mark.parametrize("load_doors", [None, set(), {"00000099"}])
+def test_locked_entrance_is_not_a_gate_on_a_walk_to_another_door(load_doors):
+    s = _scene()
+    s.new_game = True
+    s.names_index = SimpleNamespace(load_doors=load_doors) if load_doors is not None else None
+    s.cur.update(target={"form_type": 24, "ref": "99"}, hud=["Very Easy"], rot=[0, 1.57])
+    s.cur["nearby"] = [
+        dict(ref="99", ft=24, pos=[100, 0, 0]), dict(ref="22", ft=24, pos=[1000, 250, 0]),
+    ]
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        return dict(s.cur, mode=2, stop_reason="menu_opened", frames_run=tf.frames)
+
+    s.step = step
+    skills.remember_gate(s, s.cur)
+    result = skills.go_to(s, "00000022")
+    if load_doors:
+        assert sent == ["walk"]
+        assert not getattr(s, "blocked_gates", {})
+        assert result["outcome"] == "menu_opened"
+    else:
+        assert not sent and result["blocked_by"] == "00000099"
+    assert skills.locked_target(s.cur) == "00000099"
+    assert skills.open_door(s, "00000099")["outcome"] == "locked_door"
+    assert "open_gate" not in sent
+
+
+def test_aim_at_a_living_actor_reports_a_newly_visible_lock_without_sweeping():
+    s = _scene()
+    s.new_game = True
+    actions = []
+
+    def step(tf, kind):
+        actions.append(kind)
+        s.cur = dict(s.cur, frames_run=tf.frames, target=dict(ref="99", form_type=24), hud=["Very Easy"])
+        return s.cur
+
+    s.step = step
+    assert skills.go_to(s, "00000022")["blocked_by"] == "00000099"
+    assert actions == ["aim"]
+
+
+def test_retreat_heal_is_optional_and_limited_to_retreat():
+    for kind, value in (("attack", True), ("retreat", "true"), ("retreat", 1), ("retreat", True)):
+        action = dict(type=kind, ref="00000022", heal=value)
+        reply = dict(action=action, why="Avoid harm", note="Wounded")
+        if kind == "retreat" and value is True:
+            assert v3.validate_reply_v3(reply, clean=True, nearby_refs={"00000022"})["action"] == action
+        else:
+            with pytest.raises(P.ActionError):
+                v3.validate_reply_v3(reply, clean=True, nearby_refs={"00000022"})
+
+
+@pytest.mark.parametrize("condition", ["ready", "fade", "stale", "mixed", "unaffordable", "full", "unknown"])
+def test_retreat_only_casts_an_affordable_verified_self_heal_while_moving(monkeypatch, condition):
+    from vibqa.play import care
+
+    s = _scene()
+    s.cur["nearby"][0]["pos"] = [0, 100, 0]
+    effect = dict(effect="Restore Health", range="self", hostile=False, detrimental=False, magnitude=8)
+    effects = [effect, dict(effect, hostile=True)] if condition == "mixed" else [effect]
+    spell = dict(kind="spell", name="Recovery", effects=effects)
+    s.peak_hp = 100
+    s.magic = SimpleNamespace(describe=lambda key: spell if key == "0000000A" else {})
+    s.cur.update(mp=20, hp=100 if condition == "full" else 60, possessions=dict(
+        max_hp=100, spells_complete=condition != "unknown", spells=[dict(id="0000000A")],
+        selected_spell="0000000B" if condition == "stale" else "0000000A",
+    ))
+
+    def pick(self, potion, **kw):
+        assert not potion and kw["learned"] == {"recovery"}
+        return dict(label="Recovery", effects=[effect], stats=dict(
+            magicka_cost=21 if condition == "unaffordable" else 10,
+        ))
+
+    monkeypatch.setattr(care._Recovery, "pick", pick)
+    turns = []
+
+    def step(tf, kind):
+        turns.append(tf)
+        s.cur = dict(s.cur, frames_run=tf.frames, pos=[0, -20, 0], fade_lock=0)
+        return s.cur
+
+    s.step = step
+    s.cur["fade_lock"] = int(condition == "fade")
+    result = care.retreat_healing(s, "00000022")
+    assert result["outcome"] == "blocked"
+    taps = [t for t in turns if f"0 key_down 0x{P.KEY_DIK['cast']:02X}" in t.lines]
+    assert len(taps) == int(condition in ("ready", "fade"))
+    if taps:
+        assert taps[0] is turns[int(condition == "fade")]
+        assert f"0 key_down 0x{P.KEY_DIK['back']:02X}" in taps[0].lines
+        assert result["healing_attempt"]["mp"] == [20, 20]
 
 
 def test_retreat_faces_reference_and_stops_at_obstacle():
@@ -191,6 +599,36 @@ def test_walk_relevels_in_both_directions_without_steering_swimming_or_manual_ai
     assert skills.swim_pitch({**obs, "body": {"swimming": 1}}, [0, 40, -500], 40) != pitch
 
 
+@pytest.mark.parametrize("after", ["surface", "menu", "missing", "submerge"])
+def test_surface_finishes_level_only_after_reaching_air(after):
+    wet = {"swimming": 1, "underwater": 1}
+    s = SimpleNamespace(cur=dict(mode=1, rot=[0, 1], body=wet), seq=0)
+    sent = []
+
+    def step(turn, kind):
+        sent.append(turn)
+        s.seq += 1
+        level = len(sent) == 2
+        body = dict(wet, underwater=int(level and after == "submerge"))
+        s.cur = dict(mode=2 if after == "menu" else 1, frames_run=turn.frames,
+                     body={} if after == "missing" else body, rot=[0 if level else -1.046866, 1])
+        return s.cur
+
+    s.step = step
+    result = skills.surface(s)
+    assert result["frames"] == sum(t.frames for t in sent)
+    assert result["steps"] == len(sent)
+    if after in ("menu", "missing"):
+        assert len(sent) == 1 and result["outcome"] == "interrupted"
+        return
+    assert len(sent) == 2 and sent[1].seq == 1
+    assert all(line.split()[1:3] == ["mouse_move", "0"] for line in sent[1].lines)
+    assert sum(int(line.split()[-1]) for line in sent[1].lines) == 523
+    assert result["outcome"] == ("interrupted" if after == "submerge" else "surfaced")
+    if after == "surface":
+        assert skills.surface(s)["outcome"] == "not_underwater" and len(sent) == 2
+
+
 def test_return_door_is_visible_and_still_usable():
     s = _scene()
     s.area_history = []
@@ -206,6 +644,11 @@ def test_return_door_is_visible_and_still_usable():
     assert view["nearby"][0]["back_to_previous"] and view["nearby"][0]["leads_to"] == "BB"
     assert view["nearby"][1]["passage"] == "local gate"
     assert "passage" not in view["nearby"][2]
+    s.area_history = ["000000AA"]
+    s.progress = SimpleNamespace(curiosity=SimpleNamespace(visited={"000000BB": "Inn"}))
+    view = {"nearby": [{"type": "DOOR", "ref": "1"}]}
+    vision.orient(s, view)
+    assert view["nearby"][0] == dict(type="DOOR", ref="1", leads_to="BB", visited=True)
 
 
 def test_disconnected_indoor_levels_get_only_short_one_way_descent_hypotheses():
@@ -312,6 +755,39 @@ def test_path_search_and_action_validation_accept_current_live_survey_refs_only(
     assert PlaySession._nearby_refs({"survey": hits}) is None
 
 
+@pytest.mark.parametrize("kind, blocker, pick, expected", [
+    (24, 28, "81", "arrived"), (24, 28, "82", "arrived_no_target"),
+    (24, 35, "81", "arrived_no_target"), (21, 28, "81", "arrived_no_target"),
+])
+def test_look_to_each_side_of_a_blocked_door_center(monkeypatch, kind, blocker, pick, expected):
+    s = _scene()
+    s.new_game = True
+    s.nav = None
+    s.cur.update(nearby=[dict(ref="81", base="83", ft=kind, pos=[0, 55, 123])],
+                 target=dict(ref="42", form_type=blocker))
+    compile_action = P.compile_action
+    looks = []
+
+    def capture(action, seq):
+        assert action["type"] == "look"
+        looks.append(action)
+        return compile_action(action, seq)
+
+    def step(tf, phase):
+        target = s.cur["target"]
+        if looks[-1]["yaw_deg"] >= 40 and abs(looks[-1]["pitch_deg"]) < 5:
+            target = dict(ref=pick, form_type=kind)
+        return {**s.cur, "target": target, "frames_run": tf.frames}
+
+    monkeypatch.setattr(P, "compile_action", capture)
+    s.step = step
+    assert skills.go_to(s, "00000081")["outcome"] == expected
+    wide = [action for action in looks if abs(action["yaw_deg"]) >= 40]
+    assert len(wide) == (2 if kind == 24 and blocker == 28 else 0)
+    if wide:
+        assert wide[0]["yaw_deg"] == -wide[1]["yaw_deg"]
+
+
 def test_elevated_activator_routes_to_nearby_floor_and_keeps_live_target():
     s = _scene()
     s.new_game = True
@@ -324,6 +800,144 @@ def test_elevated_activator_routes_to_nearby_floor_and_keeps_live_target():
     assert [0, 400, 0] in grid.route(s.cur["pos"], floor, off_factor=skills.OFF_GRID_LAND)
     assert skills.interaction_approach(s, "00000081", "NPC_", target) is None
     assert skills.interaction_approach(s, "00000081", "ACTI", [500, 500, 300]) is None
+
+
+@pytest.mark.parametrize("height,picked,expected", [
+    (186, True, "arrived"), (186, False, "arrived_no_target"), (250, True, "wrong_floor"),
+])
+def test_upper_shelf_uses_eye_distance_only_when_no_route_remains(height, picked, expected):
+    s = _scene()
+    s.new_game = True
+    s.cur["nearby"] = [dict(ref="81", base="83", ft=21, pos=[0, 85, height])]
+    s.nav = NavGrid(interiors={0xAA: NavGrid([(0, -110, 0), (165, 0, 0)], [[1], [0]], z_tol=100)})
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        target = dict(ref="81", form_type=21) if picked else dict(ref="42", form_type=28)
+        return {**s.cur, "target": target, "frames_run": tf.frames}
+
+    s.step = step
+    assert skills.go_to(s, "00000081")["outcome"] == expected
+    if expected == "wrong_floor":
+        assert not sent
+    else:
+        assert sent[0] == "aim" and set(sent) <= {"aim", "sweep", "confirm"}
+
+
+def test_shelf_item_above_a_second_walkable_floor_uses_stairs_not_the_ceiling():
+    s = _scene()
+    s.new_game = True
+    s.cur["nearby"] = [dict(ref="81", base="83", ft=21, pos=[0, 75, 349])]
+    grid = NavGrid(
+        [(0, 0, 0), (0, 360, 20), (0, 460, 130), (0, 370, 220), (0, 85, 220)],
+        [[1], [0, 2], [1, 3], [2, 4], [3]], z_tol=100,
+    )
+    s.nav = NavGrid(interiors={0xAA: grid})
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        return {**s.cur, "target": dict(ref="81", form_type=21), "frames_run": tf.frames}
+
+    s.step = step
+    assert skills.go_to(s, "00000081")["outcome"] == "arrived"
+    assert sent[0] == "walk"
+    assert skills.interaction_approach(s, "00000081", "BOOK", [0, 75, 349]) == [0, 85, 220]
+    assert skills.interaction_approach(s, "00000081", "INGR", [0, 75, 349]) == [0, 85, 220]
+    assert skills.interaction_approach(s, "00000081", "BOOK", [0, 75, 35]) is None
+
+
+def _high_gate_scene(extra_floor=False):
+    s = _scene()
+    s.new_game = True
+    s.names_index = SimpleNamespace(load_doors=set(), door_approach={})
+    points = [(0, 0, 0), (0, 250, 128), (0, 500, 248), (248, 500, 248), (0, 748, 248)]
+    links = [[1], [0, 2], [1, 3, 4], [2], [2]]
+    if extra_floor:
+        points += [(20, 500, 332), (260, 500, 332), (20, 740, 332)]
+        links += [[6, 7], [5], [5]]
+    grid = NavGrid(points, links, z_tol=100)
+    s.nav = NavGrid(interiors={0xAA: grid})
+    return s, grid
+
+
+def test_tall_local_gate_uses_supported_floor_to_preview_climb():
+    s, grid = _high_gate_scene()
+    target = [0, 530, 496]
+    start = s.cur["pos"]
+
+    assert grid.route(start, target, off_factor=skills.OFF_GRID_LAND) == [target]
+    floor = skills.interaction_approach(s, "00000081", "DOOR", target)
+    assert floor == [0, 500, 248]
+    assert [0, 250, 128] in grid.route(start, floor, off_factor=skills.OFF_GRID_LAND)
+
+
+def test_tall_local_gate_requires_unambiguous_corridor_evidence():
+    s, grid = _high_gate_scene(extra_floor=True)
+    ref = "00000081"
+    assert skills.interaction_approach(s, ref, "DOOR", [0, 530, 496]) is None
+    s, grid = _high_gate_scene()
+    assert skills.interaction_approach(s, ref, "DOOR", [0, 530, 600]) is None
+    assert skills.interaction_approach(s, ref, "DOOR", [0, 605, 496]) is None
+    assert skills.interaction_approach(s, ref, "CONT", [0, 530, 496]) is None
+    grid.adj[2] = [1, 3]  # stair and one level link do not prove a corridor
+    assert skills.interaction_approach(s, ref, "DOOR", [0, 530, 496]) is None
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_tall_gate_reports_the_approach_floor_separately_from_its_pivot(ambiguous):
+    s, _ = _high_gate_scene(extra_floor=ambiguous)
+    s.area_history = []
+    s.cur.update(pos=[0, 400, 247], nearby=[dict(ref="81", ft=24, pos=[0, 530, 496])])
+    view = {"nearby": [dict(type="DOOR", ref="00000081", dz=249)]}
+    vision.orient(s, view)
+    live = view["nearby"][0]
+    survey = vision.compact(vision.survey(s, "door"))[0]
+    assert live["dz"] == 249 and survey["pos"][2] == 496
+    if ambiguous:
+        assert "approach_dz" not in live and "approach_dz" not in survey
+    else:
+        assert live["approach_dz"] == survey["approach_dz"] == 1
+
+
+@pytest.mark.parametrize("case", ["overhead", "stairs", "floor", "picked"])
+def test_walking_below_another_storey_cannot_claim_door_arrival(case):
+    s = _scene()
+    s.new_game = True
+    s.cur["nearby"] = [dict(ref="81", ft=24, pos=[0, 72, 890])]
+    landing = [0, 50, 0 if case == "floor" else 740, 0]
+    s.names_index = SimpleNamespace(door_approach={"00000081": landing})
+    if case == "stairs":
+        s.nav = SimpleNamespace(route=lambda *a, **kw: [[0, 400, 0], landing[:3]])
+    target = dict(ref="81", form_type=24)
+    if case == "picked":
+        s.cur["target"] = target
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        return {**s.cur, "target": target, "frames_run": tf.frames}
+
+    s.step = step
+    result = skills.go_to(s, "00000081")
+    if case == "overhead":
+        assert not sent and result["outcome"] == "wrong_floor" and result["approach_dz"] == 740
+    else:
+        assert result["outcome"] == "arrived"
+        assert sent[0] == {"floor": "aim", "stairs": "walk", "picked": "confirm"}[case]
+
+
+def test_paired_approach_wins_and_unknown_doors_do_not_use_the_tall_fallback():
+    s, _ = _high_gate_scene()
+    ref = "00000081"
+    target = [0, 530, 496]
+    s.names_index.load_doors.add(ref)
+    assert skills.interaction_approach(s, ref, "DOOR", target) is None
+    s.names_index.door_approach[ref] = [25, 450, 250, 0]
+    assert skills.interaction_approach(s, ref, "DOOR", target) == [25, 450, 250]
+    s.names_index = None
+    assert skills.interaction_approach(s, ref, "DOOR", target) is None
 
 
 def test_travel_and_go_to_share_failed_approach_until_the_world_changes():
@@ -375,7 +989,7 @@ def test_directed_inspection_uses_one_uninterrupted_look_then_requests_the_frame
     assert sum(int(line.split()[3]) for line in tf.lines) < 0
     with pytest.raises(P.ActionError):
         v3.validate_reply_v3(reply, clean=True, menu_kind="dialogue")
-    reply["action"]["pitch_deg"] = 90
+    reply["action"]["pitch_deg"] = 120
     with pytest.raises(P.ActionError):
         v3.validate_reply_v3(reply, clean=True)
 
@@ -423,3 +1037,48 @@ def test_scroll_list_checks_pane_and_relocates_the_requested_row(after_scroll, e
     result = skills.menu_select(s, 0)
     assert result["outcome"] == expected
     assert len(clicks) == (2 if expected == "clicked" else 1)
+
+
+def test_a_road_sign_named_after_a_town_is_labelled_and_ranked_last():
+    # Haiku v17ak t46-t52 kept travelling to the "Chorrol" sign outside the town.
+    from types import SimpleNamespace
+
+    from vibqa.play import vision
+
+    obs = {"pos": [0.0, 0.0, 0.0], "nearby": [
+        {"ref": "0006557C", "base": "00012345", "pos": [100.0, 0.0, 0.0],
+         "ft": next(k for k, v in P.FORM_TYPES.items() if v == "ACTI")},
+    ]}
+    s = SimpleNamespace(
+        cur=obs, name_of=lambda ref, base: "Chorrol",
+        world=SimpleNamespace(known_place=lambda name: name == "Chorrol"),
+    )
+    hits = vision._live(s, "chorrol")
+    assert hits and hits[0]["signpost"] is True and hits[0]["name"] == "Road sign: Chorrol"
+
+
+def test_road_signs_are_labelled_in_nearby_and_cannot_be_walked_to(monkeypatch):
+    # Haiku v17aq saw the arms "Cheydinhal", "Bruma" and "Chorrol" in nearby and kept going back.
+    from types import SimpleNamespace
+
+    from vibqa.play import session as play_session
+    from vibqa.play import skills
+
+    PS = play_session.PlaySession
+    s = SimpleNamespace(world=SimpleNamespace(known_place=lambda name: name in ("Bruma", "Chorrol")),
+                        cur={"target": {"ref": "0006557F"}})
+    visible = {
+        "target": {"ref": "0006557F", "type": "ACTI", "name": "Bruma"},
+        "nearby": [{"ref": "0006557D", "type": "ACTI", "name": "Chorrol"},
+                   {"ref": "00012345", "type": "ACTI", "name": "Lever"},
+                   # v17ar: World.known_place misses Skingrad, and this sign is spelt "SkinGrad".
+                   {"ref": "0006556A", "type": "ACTI", "name": "SkinGrad"}],
+    }
+    PS._label_road_signs(s, visible)
+    assert visible["target"]["name"] == "Road sign: Bruma" and visible["nearby"][0]["signpost"]
+    assert visible["nearby"][1]["name"] == "Lever"
+    assert visible["nearby"][2]["name"] == "Road sign: SkinGrad"
+    assert PS._road_sign_target(s, {"type": "go_to", "ref": "0006557D"})["outcome"] == "refused"
+    assert PS._road_sign_target(s, {"type": "go_to", "ref": "00012345"}) is None
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: (obs.get("target") or {}).get("ref"))
+    assert PS._road_sign_target(s, {"type": "activate"})["outcome"] == "refused"

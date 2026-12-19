@@ -6,7 +6,9 @@ import math
 from types import SimpleNamespace
 from typing import Any
 
-from vibqa.play import navgrid, skills
+import pytest
+
+from vibqa.play import navgrid, navguide, skills
 from vibqa.play import protocol as P
 from vibqa.play import session as S
 from vibqa.play import v3 as V3
@@ -33,6 +35,49 @@ def test_route_follows_the_graph_rather_than_a_long_start_leg() -> None:
     assert route[-1] == [0.0, 1400.0, 0.0]
 
 
+def test_sneaking_uses_current_stance_independently_of_movement_and_equipment() -> None:
+    for raw in (1, 0, 1):
+        body = V3.body_of({"body": {"sneaking": raw, "swimming": 0, "weapon_out": 1}})
+        assert body["sneaking"] is bool(raw)
+    for old_or_invalid in [{}, {"sneaking": -1}, {"sneaking": "1"}, {"swimming": 1}]:
+        assert "sneaking" not in V3.body_of({"body": old_or_invalid})
+
+
+def _conversation_view(
+    *, drawn=1, sneak=0, dead=0, hostile=0, threat=False, clean=True, last=None, fade_lock=0
+):
+    actor = {"ref": "00000123", "ft": 35, "pos": [0, 6, 0], "dead": dead, "hostile": hostile}
+    nearby = [actor]
+    if threat:
+        nearby.append({**actor, "ref": "00000234", "hostile": 1})
+    obs = {
+        "mode": 1, "cell_id": "00000159", "pos": [0, 0, 0], "rot": [0, 0, 0],
+        "nearby": nearby, "target": {"ref": actor["ref"], "form_type": actor["ft"]},
+        "body": {"sneaking": sneak, "weapon_out": drawn},
+        "fade_lock": fade_lock,
+    }
+    return V3.model_observation_v3(
+        obs, turn=1, world0=0, names={}, last=last, name_of=lambda *_: None, clean=clean
+    )
+
+
+def test_social_stance_reports_risk_and_allows_the_animation_to_finish():
+    assert "disposition" in _conversation_view()["target"]["before_talking"]
+    pending = _conversation_view(last={"action": "press", "key": "ready", "frames": 30})
+    assert "wait" in pending["target"]["before_talking"]
+    assert "press ready" not in pending["target"]["before_talking"]
+    assert "pickpocket" in _conversation_view(drawn=0, sneak=1)["target"]["before_talking"]
+    for args in ({"dead": 1}, {"hostile": 1}, {"hostile": None}, {"threat": True},
+                 {"clean": False}, {"drawn": 0}):
+        assert "before_talking" not in _conversation_view(**args)["target"]
+
+
+def test_clean_observation_reports_when_controls_are_still_in_transition():
+    assert "busy" not in _conversation_view()
+    busy = _conversation_view(fade_lock=1)["busy"]
+    assert "wait" in busy.lower() and "invalid_sample" in busy
+
+
 def test_route_avoids_points_the_walker_got_stuck_on() -> None:
     g = _yard_grid()
     # With node 1 avoided (stuck short of it), the path through 1 is gone; a long start leg is the only way.
@@ -52,6 +97,43 @@ def _tile(i: int, p: int, **kw: Any) -> dict[str, Any]:
     t = {"i": i, "p": p, "v": 1, "x": 100.0, "y": 100.0, "w": 100.0, "h": 30.0}
     t.update(kw)
     return t
+
+
+def test_visible_dialogue_service_icons_are_selectable_only_in_clean_dialogue() -> None:
+    tiles = [
+        _tile(1, 0, n="dialog_training", id=9, tg=1, x=195),
+        _tile(2, 0, n="dialog_persuade", id=7, tg=1, x=120),
+        _tile(3, 0, n="dialog_barter", id=8, tg=1, x=270),
+        _tile(4, 0, n="dialog_repair", id=11, tg=1, v=0),
+        _tile(5, 0, n="dialog_recharge", id=12, tg=1, a=0),
+        _tile(6, 0, n="dialog_spell_buy", id=10, tg=0),
+    ]
+    obs = {"mode": 2, "top_menu": 1009, "menu_tiles": tiles}
+    menu = V3.menu_of(obs, clean=True)
+    assert [(o["label"], o["_tile"]) for o in menu["options"]] == [
+        ("Persuasion", 2), ("Training", 1), ("Barter", 3)
+    ]
+    assert not V3.menu_of(obs)["options"]
+    assert not V3.menu_of(dict(obs, top_menu=1012), clean=True)["options"]
+
+
+@pytest.mark.parametrize("enabled", [0, 1])
+def test_training_separates_price_and_rank_from_buttons(enabled: int) -> None:
+    obs = {"mode": 2, "top_menu": 1028, "menu_tiles": [
+        _tile(0, -1, n="Training_background", id=1, tg=1),
+        _tile(1, 0, n="gold_text", s="Your Gold: 202"),
+        _tile(2, 0, n="cost_text", s="Cost: 350"),
+        _tile(3, 0, n="skill_name_Text", s="Blunt"),
+        _tile(4, 0, n="train_button_train", tg=enabled, id=6),
+        _tile(5, 4, n="cont_button_exit_text", s="Training"),
+        _tile(6, 0, n="train_button_exit", tg=1, id=7, x=310),
+        _tile(7, 6, n="cont_button_exit_text", s="Exit"),
+    ]}
+    menu = V3.menu_of(obs, clean=True)
+    assert menu["kind"] == "training"
+    assert {"Your Gold: 202", "Cost: 350", "Blunt"} <= set(menu["text"])
+    buttons = [o["label"] for o in menu["options"]]
+    assert buttons == (["Training", "Exit"] if enabled else ["Exit"])
 
 
 def test_menu_of_dialogue_options_sorted_and_layout_excluded() -> None:
@@ -86,6 +168,50 @@ def test_menu_of_uses_menu_class_for_main_menus() -> None:
     obs = {"mode": 2, "top_menu": 1, "menu_class": 1023, "menu_tiles": []}
     assert V3.menu_of(obs) == {"kind": "map", "text": [], "options": []}
     assert V3.menu_of({"mode": 1}) is None
+
+
+def test_alchemy_menu_exposes_whether_create_is_enabled() -> None:
+    """The Create button is greyed and not an option row when a pair has no effect."""
+    tiles = [
+        _tile(0, -1, n="alchemy_root"),
+        _tile(1, 0, n="alchemy_button_create", id=14, tg=0, a=128, x=300.0, y=730.0),
+        _tile(2, 1, s="Create", a=128),
+    ]
+    obs = {"mode": 2, "top_menu": 1040, "menu_tiles": tiles}
+    m = V3.menu_of(obs, clean=True)
+    assert m["kind"] == "alchemy" and m["alchemy_create"]["enabled"] is False
+    assert "different ingredient pair" in m["alchemy_create"]["note"]
+    pub = V3.public_menu(m)
+    assert pub["alchemy_create"]["enabled"] is False
+    # Enabled tile (as when the mixture has an effect): no warning, and the
+    # Create control is listed as a normal clickable option.
+    tiles[1].update(tg=1, a=255)
+    tiles[2]["a"] = 255
+    m = V3.menu_of(obs, clean=True)
+    assert m["alchemy_create"] == {"enabled": True}
+    assert any(o.get("label") == "Create" for o in m["options"])
+
+
+def test_clean_main_menus_include_the_clickable_hud_icons() -> None:
+    obs = {
+        "mode": 2, "top_menu": 1, "menu_class": 1023, "menu_tiles": [],
+        "hud_targets": [
+            {"id": 10, "name": "hudmain_weapon_cover", "x": 600.0, "y": 800.0, "w": 72.0, "h": 80.0},
+            {"id": 11, "name": "hudmain_magic_cover", "x": 700.0, "y": 800.0, "w": 72.0, "h": 80.0},
+            {"id": 13, "name": "not_a_click_target", "x": 10.0, "y": 10.0, "w": 72.0, "h": 80.0},
+        ],
+    }
+    menu = V3.menu_of(obs, clean=True, width=640, height=480)
+    assert [(o["label"], o["_px"]) for o in menu["options"]] == [
+        ("Inventory icon", [318.0, 420.0]),
+        ("Spell icon", [368.0, 420.0]),
+    ]
+    assert [o["i"] for o in menu["options"]] == [0, 1]
+    public = V3.public_menu(menu)
+    assert [o["label"] for o in public["options"]] == ["Inventory icon", "Spell icon"]
+    assert all("_px" not in o and "_hud_target" not in o for o in public["options"])
+    assert not V3.menu_of(obs)["options"]
+    assert not V3.menu_of({**obs, "menu_class": 1009}, clean=True)["options"]
 
 
 def test_heard_lines_leave_the_menu_text() -> None:
@@ -145,6 +271,354 @@ def _fish_obs(**kw: Any) -> dict[str, Any]:
     return obs
 
 
+def test_follow_is_an_explicit_clean_action_using_only_a_live_ref():
+    reply = {"action": {"type": "follow", "ref": "00000234"}, "why": "Escort", "note": "Follow"}
+    validate = V3.validate_reply_v3
+    assert validate(reply, clean=True, nearby_refs={"00000234"})["action"] == reply["action"]
+    for opts in ({"clean": False}, {"clean": True, "nearby_refs": set()}):
+        with pytest.raises(P.ActionError):
+            validate(reply, **opts)
+    with pytest.raises(P.ActionError):
+        validate({**reply, "action": {"type": "follow", "marker": 0}}, clean=True)
+
+
+def test_activate_with_extra_fields_returns_the_exact_allowed_shape():
+    reply = {"action": {"type": "activate", "ref": "FF000835"}, "why": "Take the shield.", "note": "Shield"}
+    with pytest.raises(P.ActionError) as exc:
+        V3.validate_reply_v3(reply, clean=True)
+    message = str(exc.value)
+    assert "unknown keys for activate: ['ref']" in message
+    assert "allowed keys: ['type']" in message
+    assert '{"type":"activate"} only' in message
+    assert V3.validate_reply_v3(
+        {**reply, "action": {"type": "activate"}}, clean=True
+    )["action"] == {"type": "activate"}
+
+
+def test_fast_travel_accepts_destination_and_reason_aliases():
+    reply = {
+        "action": {"type": "fast_travel", "name": "Kvatch", "reason": "Go to Kvatch."},
+        "reason": "Travel to Kvatch from the map.",
+    }
+    got = V3.validate_reply_v3(reply, clean=True, menu_kind="map")
+    assert got["action"] == {"type": "fast_travel", "query": "Kvatch"}
+    assert got["why"] == "Travel to Kvatch from the map."
+    canonical = {"action": {"type": "fast_travel", "query": "Kvatch"}, "why": "Go to Kvatch."}
+    assert V3.validate_reply_v3(canonical, clean=True, menu_kind="map")["action"]["query"] == "Kvatch"
+
+
+def test_long_why_is_trimmed_but_long_note_is_still_rejected():
+    words = " ".join(f"w{i}" for i in range(40))
+    got = V3.validate_reply_v3({"action": {"type": "wait", "ms": 250}, "why": words}, clean=True)
+    assert got["why"].split() == words.split()[: P.WHY_MAX_WORDS]
+    with pytest.raises(P.ActionError, match="note longer"):
+        V3.validate_reply_v3(
+            {"action": {"type": "wait", "ms": 250}, "why": "ok", "note": "n " * (P.NOTE_MAX_WORDS + 5)},
+            clean=True,
+        )
+
+
+def test_console_action_is_clean_only_and_restricted_to_tcl():
+    reply = {"action": {"type": "console", "command": "tcl"}, "why": "Recover from the ledge."}
+    got = V3.validate_reply_v3(reply, clean=True)
+    assert got["action"] == {"type": "console", "command": "tcl"}
+    with pytest.raises(P.ActionError):
+        V3.validate_reply_v3(
+            {"action": {"type": "console", "command": "tgm"}, "why": "No."}, clean=True
+        )
+    with pytest.raises(P.ActionError):
+        V3.validate_reply_v3(reply, clean=False)
+    with pytest.raises(P.ActionError):
+        V3.validate_reply_v3(reply, clean=True, menu_kind="inventory")
+
+    turn = P.compile_action(got["action"], 7)
+    assert turn.frames > 30
+    assert "0 key_down 0x29" in turn.lines
+    assert any("key_down 0x14" in line for line in turn.lines)
+    assert any("key_down 0x2E" in line for line in turn.lines)
+    assert any("key_down 0x26" in line for line in turn.lines)
+    assert any("0x1C" in line and "key_down" in line for line in turn.lines)
+
+
+def test_console_tcl_only_advertised_when_explicitly_allowed():
+    normal = S.driver_rules(S.PlayOptions(senses=3, goal="find_heir"))
+    allowed = S.driver_rules(S.PlayOptions(senses=3, goal="find_heir", allow_console=True))
+    assert '"command":"tcl"' not in normal
+    assert '"command":"tcl"' not in allowed
+    assert '{"type":"snap_pathgrid"}' in allowed
+    assert "pathgrid.nearest_node" in allowed
+    assert "never targets a door" in allowed
+
+
+def test_snap_pathgrid_is_a_clean_game_mode_action_without_arguments():
+    reply = {"action": {"type": "snap_pathgrid"}, "why": "Knocked off the grid at low HP."}
+    allowed = V3.validate_reply_v3(reply, clean=True)
+    assert allowed["action"] == {"type": "snap_pathgrid"}
+    with pytest.raises(P.ActionError):
+        V3.validate_reply_v3(reply, clean=False)
+    with pytest.raises(P.ActionError):
+        V3.validate_reply_v3(reply, clean=True, menu_kind="inventory")
+    with pytest.raises(P.ActionError):
+        V3.validate_reply_v3(
+            {"action": {"type": "snap_pathgrid", "x": 1}, "why": "No arbitrary positions."},
+            clean=True,
+        )
+
+
+def test_new_game_guidance_prefers_practical_readiness_over_an_early_gate():
+    fresh = S.driver_rules(S.PlayOptions(senses=3, goal="new_game"))
+    assert "practical readiness plan" in fresh
+    assert "Reach saved level 5" in fresh
+    assert "at least +4 in each of three useful attributes" in fresh
+    assert "do not enter an Oblivion Gate under-leveled" in fresh
+    for goal in ("deliver_amulet", "find_heir", "weynon_priory"):
+        assert "Reach saved level 5" in S.driver_rules(S.PlayOptions(senses=3, goal=goal))
+    training = S.driver_rules(S.PlayOptions(senses=3, goal="field_training"))
+    assert "Reach saved level 5" not in training
+    assert "an optional lead, not your assignment" in training
+    # AI-261: field practice first; dungeons only on a held job with a healing potion.
+    assert "Train in the field, not with paid lessons" in training
+    assert "when a held job sends you there and you carry a healing potion" in training
+    assert "Do not enter a cave" not in training
+    assert "Use class skills as preparation engines" in training
+    assert "keep owned apparatus instead of selling it" in training
+    assert "free Novice Mortar & Pestle" in training
+    alchemy = S.driver_rules(S.PlayOptions(senses=3, goal="field_alchemy"))
+    assert "not completion of every quest" not in alchemy
+
+
+def test_trade_guidance_requires_a_concrete_transaction_not_endless_tabbing():
+    rules = S.driver_rules(S.PlayOptions(senses=3, goal="field_training"))
+    assert "changing tabs" in rules and "is not a transaction" in rules
+    assert "check that gold or the item count actually changed" in rules
+    assert "stop cycling tabs" in rules
+
+
+def test_console_set_pos_uses_only_the_given_node_and_keeps_collision():
+    class FakeConsoleSession:
+        def __init__(self, allowed=True):
+            self.opt = SimpleNamespace(allow_console=allowed)
+            self.cur = {"mode": 1}
+            self.seq = 0
+            self.calls = []
+
+        def step(self, turnfile, kind):
+            self.calls.append((kind, turnfile))
+            self.seq += 1
+            self.cur = {"mode": (2 if len(self.calls) < 3 else 1), "frames_run": 5}
+            return self.cur
+
+    session = FakeConsoleSession()
+    got = skills.console_set_pos(session, [2087.3542, 1476.9172, 520.2942])
+    assert got["outcome"] == "snapped"
+    assert got["target"] == [2087.354, 1476.917, 520.294]
+    assert len(session.calls) == 3 and all(kind == "console" for kind, _ in session.calls)
+    typed = session.calls[1][1].text()
+    decoded = ""
+    reverse = {v: chr(k) for k, v in skills._CONSOLE_DIK.items()}
+    for line in typed.splitlines():
+        if " key_down " in line and "key_down 0x29" not in line:
+            code = int(line.rsplit("0x", 1)[1], 16)
+            decoded += "{ENTER}" if code == 0x1C else reverse.get(code, "")
+    assert decoded == (
+        "player.setpos z 520.294{ENTER}player.setpos x 2087.354{ENTER}"
+        "player.setpos y 1476.917{ENTER}"
+    )
+    assert session.calls[0][1].text().count("key_down 0x29") == 1
+    assert session.calls[2][1].text().count("key_down 0x29") == 1
+
+
+def test_snap_pathgrid_refuses_an_on_grid_player_and_uses_the_live_nearest_node(monkeypatch):
+    class FakeSnapSession:
+        def __init__(self):
+            self.cur = {"mode": 1, "pos": [100.0, 100.0, 10.0]}
+            self.opt = SimpleNamespace(allow_console=True)
+            self.allow_console = True
+            self.snapped_to = None
+
+        def step(self, tf, kind):
+            self.cur = {"mode": 1, "pos": list(self.snapped_to), "frames_run": 5}
+            return self.cur
+
+    session = FakeSnapSession()
+    states = iter([
+        {"on_pathgrid": True, "distance_to_path": 1.0},
+        {"on_pathgrid": False, "nearest_node": [120.0, 130.0, 11.0], "distance_to_path": 80.0},
+        {"on_pathgrid": True, "distance_to_path": 0.0},
+    ])
+    monkeypatch.setattr(navguide, "path_status", lambda _session, _obs: next(states))
+    assert navguide.snap_pathgrid(session) == {"outcome": "already_on_path", "steps": 0, "frames": 0}
+    monkeypatch.setattr(skills, "console_set_pos", lambda s, target: (
+        setattr(s, "snapped_to", target) or {
+            "outcome": "snapped", "target": list(target), "steps": 3, "frames": 15,
+        }
+    ))
+    got = navguide.snap_pathgrid(session)
+    assert got["outcome"] == "snapped" and got["on_pathgrid"] is True
+    assert got["target"] == [120.0, 130.0, 11.0] and got["from_pos"] == [100.0, 100.0, 10.0]
+
+    # Live regression (b9e6 turns 148-149): the console accepted input and
+    # closed, but the character never moved and stayed off the grid. Never
+    # report that silent no-op as a successful snap.
+    stuck = FakeSnapSession()
+    silent = iter([
+        {"on_pathgrid": False, "nearest_node": [120.0, 130.0, 11.0], "distance_to_path": 80.0},
+        {"on_pathgrid": False, "distance_to_path": 80.0},
+    ])
+    monkeypatch.setattr(navguide, "path_status", lambda _session, _obs: next(silent))
+    got = navguide.snap_pathgrid(stuck)
+    assert got["outcome"] == "no_effect" and got["on_pathgrid"] is False
+    assert "did not reach the pathgrid" in got["warning"]
+    assert "Do not repeat this snap blindly" in got["warning"]
+
+
+def test_v3_lifts_nested_reply_metadata_used_by_models_in_dialogue():
+    """DeepSeek Flash has put why/note inside action.plan when re-planning during dialogue."""
+    plan = {
+        "horizon": "short", "difficulty": "low", "goal": "Obtain healing potions",
+        "reason": "No verified instant healing supply yet.", "need": "healing", "minimum": 3,
+    }
+    reply = {
+        "action": {"type": "plan", "goals": [plan], "why": "Set supplies first.", "note": "In dialogue."},
+    }
+    got = V3.validate_reply_v3(reply, clean=True, menu_kind="dialogue")
+    assert got["action"]["type"] == "plan" and got["action"]["goals"] == [plan]
+    assert "why" not in got["action"] and "note" not in got["action"]
+    assert got["why"] == "Set supplies first." and got["note"] == "In dialogue."
+    # Explicit top-level values win over accidental duplicates inside the action.
+    both = {"action": {"type": "wait", "ms": 250, "why": "nested"}, "why": "top", "note": "keep"}
+    got = V3.validate_reply_v3(both, clean=True)
+    assert got == {"action": {"type": "wait", "ms": 250}, "why": "top", "note": "keep"}
+
+
+def test_console_tcl_skill_toggles_through_console_menu_and_restores_game_mode():
+    class FakeConsoleSession:
+        def __init__(self, allowed=True):
+            self.opt = SimpleNamespace(allow_console=allowed)
+            self.cur = {"mode": 1}
+            self.seq = 0
+            self.calls = []
+
+        def step(self, turnfile, kind):
+            self.calls.append((kind, turnfile))
+            self.seq += 1
+            self.cur = {"mode": (2 if len(self.calls) < 3 else 1), "frames_run": 5}
+            return self.cur
+
+    session = FakeConsoleSession()
+    got = skills.console_tcl(session)
+    assert got["outcome"] == "toggled"
+    assert session.tcl_enabled is True
+    assert len(session.calls) == 3
+    assert all(kind == "console" for kind, _ in session.calls)
+    assert "0 key_down 0x29" in session.calls[0][1].text()
+    typed = session.calls[1][1].text()
+    assert all(token in typed for token in ("key_down 0x14", "key_down 0x2E", "key_down 0x26"))
+    assert "0x1C" in typed and "key_down" in typed
+    assert "0 key_down 0x29" in session.calls[2][1].text()
+    refused = FakeConsoleSession(allowed=False)
+    assert skills.console_tcl(refused)["outcome"] == "console_not_allowed"
+    assert refused.calls == []
+
+
+class _Escort(_Session):
+    def __init__(self, *, change=None, speed=70, **actor):
+        leader = dict(ref="00000234", ft=35, pos=[0, 100, -100], dead=0, hostile=0)
+        super().__init__(_fish_obs(mode=1, nearby=[{**leader, **actor}], body={"sneaking": 1}))
+        self.new_game = True
+        self.speed, self.change = speed, change
+
+    def step(self, tf, kind):
+        obs = super().step(tf, kind)
+        leader = obs["nearby"][0]
+        y = leader["pos"][1] + self.speed * tf.frames / P.SHIM_FPS
+        obs["nearby"] = [{**leader, "pos": [0, y, -100]}]
+        if kind == "walk":
+            obs["pos"] = [0, obs["pos"][1] + 35, -100]
+        if self.change:
+            obs.update(self.change)
+        return obs
+
+
+def test_follow_holds_a_gap_and_preserves_sneak_without_interaction():
+    s = _Escort()
+    before = s.cur
+    action = {"type": "follow", "ref": "00000234"}
+    result = S.PlaySession._skill_for(s, action)()
+    assert result["outcome"] == "followed" and result["leader_moved"] >= 700
+    assert result["frames"] <= 12 * P.SHIM_FPS and 200 < result["dist"] < 500
+    assert {k for k, _ in s.sent} == {"watch", "walk"}
+    assert P.last_summary(action, before, s.cur)["moved"] > 300
+    assert s.cur["body"]["sneaking"] == 1
+
+
+def test_follow_returns_control_on_a_stop_threat_or_unconfirmed_actor():
+    for args, outcome in [
+        ({"speed": 0}, "stationary"), ({"change": {"nearby": []}}, "lost"),
+        ({"change": {"hp": 490}}, "hp_drop"), ({"change": {"mode": 2}}, "menu_opened"),
+        ({"dead": 1}, "unsuitable_leader"), ({"hostile": 1}, "unsuitable_leader"),
+        ({"hostile": None}, "unsuitable_leader"), ({"ft": 24}, "unsuitable_leader"),
+    ]:
+        game = _Escort(**args)
+        result = skills.follow(game, "00000234")
+        assert result["outcome"] == outcome
+        assert result["frames"] <= 3 * P.SHIM_FPS
+        assert not any(tf.lines for _, tf in game.sent)
+
+
+@pytest.mark.parametrize("case", ["door", "nearby", "lost", "swimming", "picked", "actor"])
+def test_outdoor_door_keeps_its_remaining_path_when_the_last_corner_is_close(monkeypatch, case):
+    ref = "00000234"
+    door = dict(ref=ref, ft=24, pos=[0, 600, 105])
+    first = [0, 160, 0] if case == "nearby" else [0, 0, 0]
+    s = _Session(_fish_obs(mode=1, pos=first, nearby=[door]))
+    s.new_game = True
+    s.names_index = SimpleNamespace(load_doors={ref}, door_approach={ref: [0, 520, 0, 0]})
+    if case == "actor":
+        s.names_index = None
+        door.update(ft=35, dead=0, hostile=0)
+    bearings = []
+    plans = []
+
+    def route(start, goal, **options):
+        plans.append(goal)
+        return [[0, 160, 0], [250, 160, 0], [250, 520, 0], goal]
+
+    def step(tf, kind):
+        obs = _Session.step(s, tf, kind)
+        obs["pos"] = [0, 160, 0]
+        if case == "swimming":
+            obs["body"] = {"swimming": 1}
+        if case == "actor":
+            obs["nearby"] = [{**door, "pos": [0, 540, 0]}]
+        if case == "picked":
+            obs["target"] = {"ref": ref}
+        if case == "lost" or len(s.sent) >= 2:
+            obs["nearby"] = []
+        return obs
+
+    walk = skills.walk_step
+
+    def observe(seq, bearing, pitch):
+        bearings.append(round(bearing))
+        return walk(seq, bearing, pitch)
+
+    s.step = step
+    s.nav = SimpleNamespace(route=route)
+    monkeypatch.setattr(skills, "walk_step", observe)
+    result = skills.go_to(s, ref)
+    if case == "picked":
+        assert result["outcome"] == "arrived" and bearings == [0]
+    elif case == "lost":
+        assert result["outcome"] == "lost" and bearings == [0]
+    elif case == "door":
+        assert bearings == [0, 90] and plans == [[0, 520, 0]]
+    else:
+        assert bearings == [0, 0]
+        if case == "nearby":
+            assert not plans
+
+
 def test_go_to_marker_already_here_lets_time_pass() -> None:
     sess = _Session(_fish_obs())
     out = skills.go_to_marker(sess, 0)
@@ -165,6 +639,33 @@ def test_aim_pitch_lower_for_creatures_than_people() -> None:
     person = skills.aim_pitch_deg(obs, {"type": "NPC_", "pos": [100.0, 0.0, 0.0]}, 100.0)
     fish = skills.aim_pitch_deg(obs, {"type": "CREA", "pos": [100.0, 0.0, 0.0]}, 100.0)
     assert 0 < person < fish  # both below the eye; the fish further down
+
+
+@pytest.mark.parametrize(("form", "side"), [(21, -1), (27, 1)])
+def test_nearby_narrow_item_uses_the_visible_face_and_confirms_its_identity(monkeypatch, form, side):
+    # A roughly six-unit-wide object among neighbors. Its visible edge is
+    # closer than the item's reference origin. The larger yaw sweep misses it.
+    obs = dict(
+        pos=[0, 0, 0], rot=[0, 0], mode=1, nearby=[dict(ref="10", ft=form, pos=[0, 44, 53])],
+    )
+    monkeypatch.setattr(P, "compile_action", lambda action, seq: action)
+    calls = []
+
+    def step(action, phase):
+        calls.append(action)
+        pitch, yaw = obs["rot"]
+        pitch += math.radians(action["pitch_deg"])
+        yaw += math.radians(action["yaw_deg"])
+        obs["rot"] = [pitch, yaw]
+        x, z = math.tan(yaw) * 36, skills.EYE_HEIGHT - math.tan(pitch) * 36
+        hit = 1 <= x * side <= 5 and 48 <= z <= 58
+        obs["target"] = dict(ref="10" if hit else "11")
+        return obs
+
+    s = SimpleNamespace(seq=1, new_game=True, step=step)
+    result = skills._aim(s, "00000010", obs, 0, 0, lambda outcome, **kw: outcome)
+    assert result == "arrived"
+    assert len(calls) <= 6 and all(action["type"] == "look" for action in calls)
 
 
 class _GateSession(_Session):
@@ -316,6 +817,22 @@ def _menu(kind: str, *labels: str) -> dict[str, Any]:
     return {"kind": kind, "text": [], "options": [{"i": i, "label": lab} for i, lab in enumerate(labels)]}
 
 
+def test_click_history_remembers_the_visible_label_from_that_menu_only() -> None:
+    def summary(menu, outcome="clicked", action="menu_select"):
+        last = dict(action=action, option=1, result=dict(outcome=outcome))
+        V3.annotate_click(last, menu)
+        return last.get("clicked_label")
+
+    choices = _menu("dialogue", "Rumors", "Persuasion")
+    assert summary(choices) == "Persuasion"
+    assert summary(_menu("persuasion", "Bribe", "Done")) == "Done"
+    assert summary(_menu("book", "Exit")) is None
+    assert summary(choices, "blocked") is None
+    assert summary(choices, action="travel") is None
+    choices["options"].append({"i": 1, "label": "Duplicate"})
+    assert summary(choices) is None
+
+
 def test_go_fish_bot_accepts_then_activates_the_quest_in_the_journal() -> None:
     bot = _GoFishBot()
     tutorial = {"name": "Tutorial", "journal": "..."}
@@ -404,7 +921,7 @@ def test_go_fish_bot_retries_a_skipped_fish_when_idle_at_the_marker() -> None:
 
 
 def test_go_to_marker_already_here_surfaces_before_waiting() -> None:
-    sess = _Session(_fish_obs(body={"underwater": 1, "swimming": 1, "breath": 5.0}))
+    sess = _Session(_fish_obs(mode=1, body={"underwater": 1, "swimming": 1, "breath": 5.0}))
     real_step = sess.step
 
     def step(tf: P.TurnFile, kind: str) -> dict[str, Any]:
@@ -417,6 +934,13 @@ def test_go_to_marker_already_here_surfaces_before_waiting() -> None:
     out = skills.go_to_marker(sess, 0)
     assert out["outcome"] == "already_here"
     assert [k for k, _ in sess.sent] == ["surface", "idle"]
+
+
+def test_interrupted_ascent_does_not_idle_underwater():
+    sess = _Session(_fish_obs(mode=1, body={"underwater": 1, "swimming": 1, "breath": 5.0}))
+    out = skills.go_to_marker(sess, 0)
+    assert out["outcome"] == "timeout"
+    assert {k for k, _ in sess.sent} == {"surface"}
 
 
 # ---- judge ----
@@ -532,3 +1056,18 @@ def test_go_fish_bot_stops_forgiving_a_fish_it_cannot_reach() -> None:
             res = {"action": act["type"], "result": {"outcome": "completed"}}
         obs = {**obs, "last": res}
     assert 3 < attacks <= 9, attacks  # 3 tries, then 2 second chances of 3
+
+
+def test_engagement_fights_a_lone_foe_and_separates_a_group():
+    from vibqa.play import danger
+
+    foe = {"ref": "FF000DC6", "name": "Bandit Hedge Wizard", "hostile": True, "dead": False,
+           "dist": 433, "health_pct": 100}
+    view = {"hp": 106.0, "max_hp": 126.0, "nearby": [foe]}
+    one = danger.engagement(view)
+    assert one["hostiles"] == 1 and "attack" in one["advice"] and one["nearest"]["ref"] == "FF000DC6"
+    group = danger.engagement(dict(view, nearby=[foe, dict(foe, ref="B", dist=900)]))
+    assert "Several" in group["advice"]
+    assert "Low HP" in danger.engagement(dict(view, hp=40.0))["advice"]
+    assert danger.engagement(dict(view, nearby=[dict(foe, dist=3000)])) is None
+    assert danger.engagement(dict(view, nearby=[dict(foe, dead=True)])) is None

@@ -1,0 +1,39 @@
+# vibqa-probe {"action_frame":805,"attributes":{"Agility":30,"Endurance":50,"Intelligence":40,"Luck":50,"Personality":50,"Speed":40,"Strength":55,"Willpower":35},"control":false,"from_level":1,"gains":{"Endurance":4,"Intelligence":4,"Speed":5},"inputs":["0 key_down 0x39","3 key_up 0x39","58 mouse_move 1 1","65 mouse_move 21 73","68 mouse_button 0 down","71 mouse_button 0 up","300 mouse_move -61 -14","301 mouse_move -61 -13","304 mouse_button 0 down","307 mouse_button 0 up","345 mouse_move 0 100","348 mouse_button 0 down","351 mouse_button 0 up","390 mouse_move 0 34","393 mouse_button 0 down","396 mouse_button 0 up","435 mouse_move 78 18","436 mouse_move 78 18","437 mouse_move 79 18","438 mouse_move 78 18","441 mouse_button 0 down","444 mouse_button 0 up"],"kind":"level_up","position":[1991.5463,1471.7581,6057.6904],"save_sha256":"fd96cce90de37aefe2b72a4180ef6daeb3182bbd8daaa020f3f8a961687360ae","sourc
+# vibqa-probe e":"00037868","target":"00132A91","version":2}
+# Cross-save roundtrip: load staged seed save via Continue -> Yes
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+805 key_down 0x39
+808 key_up 0x39
+863 mouse_move 1 1
+870 mouse_move 21 73
+873 mouse_button 0 down
+876 mouse_button 0 up
+1105 mouse_move -61 -14
+1106 mouse_move -61 -13
+1109 mouse_button 0 down
+1112 mouse_button 0 up
+1150 mouse_move 0 100
+1153 mouse_button 0 down
+1156 mouse_button 0 up
+1195 mouse_move 0 34
+1198 mouse_button 0 down
+1201 mouse_button 0 up
+1240 mouse_move 78 18
+1241 mouse_move 78 18
+1242 mouse_move 79 18
+1243 mouse_move 78 18
+1246 mouse_button 0 down
+1249 mouse_button 0 up
+1349 key_down 0x3F
+1352 key_up 0x3F

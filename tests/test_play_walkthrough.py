@@ -199,6 +199,39 @@ def test_hint_changes_only_after_actual_trigger_and_checkpoint_not_repeated():
     assert sent["hint"]["step"] == 1 and sent["trigger"] is None
 
 
+def test_recent_request_expires_without_becoming_progress(tmp_path):
+    from vibqa.play.walkthrough import load_plan
+
+    file = tmp_path / "notes.txt"
+    file.write_text("Keep. Speak to the captain.\n\nTunnel. Return the letter.")
+    guide = Walkthrough(load_plan(file))
+    entry = guide.read("Keep")
+    assert guide.recent_request(5, "A", entry) is None
+    assert guide.recent_request(5, "A", entry) is None
+    for turn in (6, 7, 11):
+        remembered = guide.recent_request(turn, "A", None)
+        assert remembered == {**entry, "reason": "recent_request", "requested_turn": 5}
+    assert entry["reason"] == "requested"
+    assert guide.recent_request(12, "A", None) is None
+    guide.recent_request(15, "A", entry)
+    assert guide.recent_request(16, "B", None) is None
+    assert guide.recent_request(17, "A", None) is None
+    guide.recent_request(15, "A", entry)
+    assert guide.recent_request(16, "A", None, invalidate=True) is None
+    assert guide.recent_request(17, "A", None) is None
+    speech = guide.read("Tunnel", reason="speech")
+    guide.recent_request(15, "A", entry)
+    assert guide.recent_request(16, "A", speech) is None
+    assert guide.recent_request(17, "A", None) == {
+        **speech, "reason": "recent_request", "requested_turn": 16
+    }
+    assert guide.recent_request(22, "A", None) == {
+        **speech, "reason": "recent_request", "requested_turn": 16
+    }
+    assert guide.recent_request(23, "A", None) is None
+    assert guide.current() is None
+
+
 def test_reference_reads_in_either_direction_without_trigger_or_progress(tmp_path):
     from vibqa.play.walkthrough import load_plan
 
@@ -217,6 +250,61 @@ def test_reference_reads_in_either_direction_without_trigger_or_progress(tmp_pat
     assert guide.guidance(6)["hint"] is None
     with pytest.raises(ValueError):
         Walkthrough({**plan, "text": "changed"})
+
+
+def test_guide_resolves_chapter_plus_following_topic_without_inventing_progress(tmp_path):
+    from vibqa.play.walkthrough import load_plan
+
+    file = tmp_path / "guide.txt"
+    file.write_text(
+        "Old Road. Speak to a local before going to Hill Farm.\n\n"
+        "Hill Farm. Look in the barn for tracks.\n\nLantern. Find the merchant."
+    )
+    guide = Walkthrough(load_plan(file))
+    assert guide.read("Old Road Hill Farm")["page"] == 2
+    assert guide.read("Old Road")["page"] == 1
+    assert guide.read("Old Road Lantern")["page"] == 1
+    assert guide.read("Old Road Hill Farm", page=1)["page"] == 1
+    evidence = {"quest": "Old Road", "topic": "Hill Farm"}
+    passage = guide.from_dialogue(evidence)
+    assert passage["page"] == 2 and passage["heard_topic"] == "Hill Farm"
+    assert not guide.from_dialogue(dict(evidence, topic="Lantern"))
+    assert not guide.from_dialogue(dict(evidence, quest="Another Chapter"))
+    assert not guide.resolved()
+
+
+def test_location_lookups_require_the_place_and_leave_topic_search_flexible(tmp_path):
+    from vibqa.play.walkthrough import load_plan
+
+    file = tmp_path / "guide.txt"
+    file.write_text(
+        "Guild jobs. Take the courier contract to Old Mine.\n\n"
+        "North Gate. Find a crumbling wall and search the mine entrance.\n\n"
+        "Lost Minefield. Leave the area."
+    )
+    guide = Walkthrough(load_plan(file))
+    for reason in ("arrival", "stuck", "requested"):
+        assert guide.read("Crumbling Mine", place="Crumbling Mine", reason=reason) is None
+        assert guide.read("Old Mine", place="Old Mine", reason=reason)["page"] == 1
+    assert guide.read("Lost Mine", reason="arrival") is None
+    assert guide.read("Old Mine", reason="stuck")["page"] == 1
+    assert guide.read("Crumbling Mine", named_place=True) is None
+    assert guide.read("crumbling wall gate", place="Old Mine")["page"] == 2
+
+
+def test_guide_prefers_matching_heading_to_incidental_destination_mention(tmp_path):
+    from vibqa.play.walkthrough import load_plan
+
+    file = tmp_path / "guide.txt"
+    file.write_text(
+        "Town. Travel to North Keep.\n\nNorth Keep. Speak with the captain."
+        "\n\nTunnels. Look for the North Keep prisoners."
+    )
+    guide = Walkthrough(load_plan(file))
+    assert guide.read("North Keep siege")["page"] == 2
+    assert guide.read("North Keep prisoners")["page"] == 3
+    assert guide.read("North Keep siege", place="Town")["page"] == 1
+    assert not guide.resolved()
 
 
 def test_long_guide_is_chunked_and_only_best_passage_returned(tmp_path):
@@ -289,3 +377,49 @@ def test_prison_key_query_from_recorded_run_does_not_send_driver_to_later_quest(
     assert "Baurus" not in query["instruction"]
     caverns = guide.read("Natural Caverns gate pull rope", place="Natural Caverns")
     assert caverns["instruction"].startswith("Natural Caverns.")
+
+
+def test_prison_window_orders_explain_the_scenery_and_short_retreat():
+    from pathlib import Path
+
+    from vibqa.play.walkthrough import load_plan
+
+    path = Path(__file__).parents[1] / "src/vibqa/play/walkthroughs/tutorial.json"
+    guide = Walkthrough(load_plan(path))
+    assert len(guide.pages) == 15
+    for line in (
+        "Prisoner! Stand away from the door! Over by the window, now!",
+        "Prisoner! Get over by the window, now!",
+        "You! Prisoner! Stand aside. Over by the window. Stay out of the way, and you won't get hurt.",
+    ):
+        hint = guide.match_speech([line], "Imperial Prison")
+        assert hint and hint["page"] == 3
+        text = hint["instruction"]
+        assert "not a targetable object" in text
+        assert "roughly 320 units" in text and "about 80 units" in text and "sidestep" in text
+        assert "do not survey or inspect for a window" in text
+
+
+def test_cavern_route_guidance_does_not_confuse_substructure_and_subterrane():
+    from pathlib import Path
+
+    from vibqa.play.walkthrough import load_plan
+
+    path = Path(__file__).parents[1] / "src/vibqa/play/walkthroughs/tutorial.json"
+    guide = Walkthrough(load_plan(path))
+    ambush = guide.read(page=7)["instruction"]
+    assert "Glenroy opens the barred iron doorway himself" in ambush
+    assert "do not look for its key on the bodies" in ambush
+    breach = guide.read(page=8)["instruction"]
+    assert "Ignore the locked Door to Imperial Subterrane at the top of the ramp" in breach
+    assert "the closed iron doorway behind you" in breach
+    assert "Door to Imperial Substructure" in breach
+    substructure = guide.read(page=10)["instruction"]
+    assert "The bow and spell lessons are optional" in substructure
+    assert "do not swap away from a reliable melee weapon" in substructure
+    assert "switch back to your melee weapon before traveling through rat passages" in substructure
+    caverns = guide.read(page=11)["instruction"]
+    assert "prefer the travel route whose first door is the Door to Imperial Subterrane" in caverns
+    assert "Wood Door to Imperial Substructure goes back" in caverns
+    subterrane = guide.read(page=12)["instruction"]
+    assert "This is not Imperial Substructure" in subterrane

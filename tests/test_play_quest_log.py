@@ -1,0 +1,207 @@
+"""Saved quest history only exposes entries identified by the player journal."""
+
+from __future__ import annotations
+
+import hashlib
+import struct
+from dataclasses import replace
+
+import pytest
+
+from tests.test_play_magic import _group, _rec, _sub
+from vibqa.compare.ess_diff import parse_ess
+from vibqa.config import DEFAULT_REPO_ROOT
+from vibqa.play import quest_log
+
+
+def test_guide_history_requires_the_actual_current_entry_and_excludes_unrecorded_variants():
+    entries = tuple((10, f"Person {i} reported " + "news " * 80) for i in range(8))
+    master = {1: quest_log.Quest("Interview", entries)}
+    saved = quest_log.SavedJournal(tuple((1, 10, i) for i in (7, 6, 6, 4, 3, 2, 1)), 1)
+    row = quest_log.query(master, saved, "Interview")["quests"][0]
+    summary = quest_log.earlier_entries(master, saved, row)
+    assert summary["more_history"] and len(summary["earlier_saved_excerpts"]) == 4
+    assert [s.split()[1] for s in summary["earlier_saved_excerpts"]] == ["6", "4", "3", "2"]
+    assert all(len(s) <= 85 for s in summary["earlier_saved_excerpts"])
+    assert not quest_log.earlier_entries(master, saved, dict(row, entry="wrong"))
+    assert not quest_log.earlier_entries(master, replace(saved, entries=((20, 7, 7),)), row)
+    assert not quest_log.earlier_entries({**master, 2: master[1]}, saved, row)
+
+
+def test_order_free_findings_name_what_is_still_missing_then_move_to_the_next_set():
+    # AI-257: Canvas the Castle repeats each witness account at stages 20-35 and each clue at 40-60.
+    people = ["Ann", "Bo", "Cy"]
+    clues = ["carpet", "lectern", "tower"]
+    entries = [(10, "Find the painting.")]
+    entries += [(s, f"{p} told me about that night.") for s in (20, 30) for p in people]
+    entries += [(s, f"I found the {c}.") for s in (40, 50) for c in clues]
+    entries += [(s, f"Alternative {n}.") for n in ("one", "two") for s in (60, 70)]
+    master = {1: quest_log.Quest("Canvas", tuple(entries))}
+    saved = quest_log.SavedJournal(((1, 20, 2), (1, 10, 0)), 1)
+    row = quest_log.query(master, saved, "Canvas")["quests"][0]
+    found = row["findings_set"]
+    assert [s.split()[0] for s in found["done"]] == ["Bo"]
+    assert [s.split()[0] for s in found["still_missing"]] == ["Ann", "Cy"]
+    # All three accounts recorded at different stages: the clue set comes next.
+    saved = quest_log.SavedJournal(((1, 30, 6), (1, 20, 1), (1, 20, 2)), 1)
+    found = quest_log.query(master, saved, "Canvas")["quests"][0]["findings_set"]
+    assert found["done"] == [] and len(found["still_missing"]) == 3 and "carpet" in found["still_missing"][0]
+    # A pair is not a set (often alternatives), and the unfiltered journal view stays compact.
+    saved = quest_log.SavedJournal(((1, 60, 13), (1, 50, 10), (1, 50, 11), (1, 50, 12)), 1)
+    assert "findings_set" not in quest_log.query(master, saved, "Canvas")["quests"][0]
+    unfiltered = quest_log.query(master, quest_log.SavedJournal(((1, 20, 2),), 1))
+    assert "findings_set" not in unfiltered["quests"][0]
+
+
+def _stage(number, *items):
+    return _sub(b"INDX", struct.pack("<H", number)) + b"".join(items)
+
+
+def _item(text=None, *, conditional=False):
+    data = _sub(b"QSDT", b"\0")
+    if conditional:
+        data += _sub(b"CTDA", b"\0" * 24)
+    return data + (_sub(b"CNAM", text.encode("ascii") + b"\0") if text else b"")
+
+
+def _quest(form, title, *stages):
+    return _rec(b"QUST", form, _sub(b"FULL", title.encode("ascii") + b"\0") + b"".join(stages))
+
+
+@pytest.fixture
+def master(tmp_path):
+    path = tmp_path / "Oblivion.esm"
+    path.write_bytes(_rec(b"TES4", 0) + _group(
+        b"QUST",
+        _quest(
+            0x401, "Unfinished Business", _stage(5, _item("Check in at the guild.")),
+            _stage(10, _item()),
+            _stage(20, _item("First choice.", conditional=True), _item("Second choice.", conditional=True)),
+            _stage(40, _item("A later outcome.")),
+        ),
+        _quest(0x402, "More Unfinished Business", _stage(10, _item("Another assignment."))),
+        _quest(0x403, "Ambiguous entry", _stage(10, _item("First text.") + _sub(b"CNAM", b"Another text\0"))),
+        _quest(0x404, "Duplicate quest", _stage(10, _item("One."))),
+        _quest(0x404, "Duplicate quest", _stage(10, _item("Two."))),
+        _quest(0x01000405, "Plugin quest", _stage(10, _item("Plugin text."))),
+    ))
+    return quest_log.catalog(path)
+
+
+def test_item_ordinal_selects_the_saved_conditional_variant(master):
+    saved = quest_log.SavedJournal(((0x401, 20, 3), (0x401, 5, 0), (0x402, 10, 0)), 0x401)
+    out = quest_log.query(master, saved, " Unfinished  BUSINESS ")
+    assert out["active_quest"] == "Unfinished Business"
+    assert out["quests"] == [{"title": "Unfinished Business", "active": True, "entry": "Second choice."}]
+    assert "stage" not in str(out) and "First choice" not in str(out) and "A later outcome" not in str(out)
+
+
+def test_first_recorded_item_wins_even_when_an_older_stage_is_numerically_higher(master):
+    saved = quest_log.SavedJournal(((0x401, 5, 0), (0x401, 40, 4)), 0x401)
+    row, = quest_log.query(master, saved, "Unfinished Business")["quests"]
+    assert row["entry"] == "Check in at the guild."
+
+
+@pytest.mark.parametrize("stage,item", [(5, 3), (20, 9), (10, 1)])
+def test_mismatched_or_empty_latest_item_does_not_reuse_earlier_text(master, stage, item):
+    saved = quest_log.SavedJournal(((0x401, stage, item), (0x401, 5, 0)), 0)
+    assert quest_log.query(master, saved, "unfinished")["quests"] == [
+        {"title": "Unfinished Business", "active": False},
+    ]
+
+
+def test_partial_matches_do_not_choose_a_quest_and_absence_is_scoped(master):
+    saved = quest_log.SavedJournal(((0x402, 10, 0), (0x401, 5, 0)), 0)
+    out = quest_log.query(master, saved, "business", limit=1)
+    assert out["outcome"] == "ambiguous" and out["more"]
+    assert out["quests"] == [{"title": "More Unfinished Business", "active": False}]
+    only = replace(saved, entries=((0x402, 10, 0),))
+    assert quest_log.query(master, only, "Unfinished Business")["outcome"] == "not_in_saved_log"
+    assert quest_log.query(master, only, "Another topic")["outcome"] == "not_in_saved_log"
+    assert quest_log.query(master, None, "Unfinished Business")["outcome"] == "unavailable"
+
+
+def test_plugin_and_ambiguous_records_do_not_supply_titles_or_text(master):
+    saved = quest_log.SavedJournal(((0x01000405, 10, 0), (0x403, 10, 0), (0x404, 10, 0)), 0x01000405)
+    out = quest_log.query(master, saved)
+    assert out["quests"] == [{"title": "Ambiguous entry"}]
+    assert "active_quest" not in out
+
+
+def test_history_uses_saved_order_and_paginates_verified_entries(master):
+    saved = quest_log.SavedJournal(
+        ((0x401, 20, 3), (0x402, 10, 0), (0x401, 5, 0), (0x401, 40, 4), (0x401, 20, 2)), 0x401,
+    )
+    first = quest_log.query(master, saved, " HISTORY  Unfinished  Business ")
+    assert first["page"] == 1 and first["more"] is True
+    assert first["quests"] == [{
+        "title": "Unfinished Business", "active": True,
+        "entries": ["Second choice.", "Check in at the guild.", "A later outcome."],
+    }]
+    second = quest_log.query(master, saved, "history Unfinished Business", page=2)
+    assert second["page"] == 2 and "more" not in second
+    assert second["quests"][0]["entries"] == ["First choice."]
+    assert quest_log.query(master, saved, "history Unfinished Business", page=3)["quests"][0]["entries"] == []
+    latest = quest_log.query(master, saved, "Unfinished Business", page=2)
+    assert latest["quests"][0] == {"title": "Unfinished Business", "active": True, "entry": "Second choice."}
+
+
+def test_history_requires_an_exact_saved_title_and_does_not_cross_a_pending_update(master):
+    saved = quest_log.SavedJournal(((0x401, 20, 3), (0x401, 5, 0)), 0)
+    for title in ("history Unfinished", "history More Unfinished Business", "history Plugin quest"):
+        result = quest_log.query(master, saved, title)
+        assert result["outcome"] == "not_in_saved_log" and not result["quests"]
+    updates = quest_log.Updates()
+    updates.observe({"hud_since": ["Quest updated: Unfinished Business"]})
+    for page in (1, 2):
+        pending = quest_log.query(master, saved, "history Unfinished Business", updates=updates, page=page)
+        assert pending["outcome"] == "pending_checkpoint" and not pending["quests"]
+        assert "warning" in pending
+    updates.saved()
+    cleared = quest_log.query(master, saved, "history Unfinished Business", updates=updates)
+    assert cleared["quests"][0]["entries"] == ["Second choice.", "Check in at the guild."]
+
+
+def test_history_omits_unproved_older_items_on_every_page(master):
+    saved = quest_log.SavedJournal(
+        ((0x401, 20, 3), (0x401, 5, 0), (0x401, 20, 2), (0x401, 15, 4), (0x401, 40, 500), (0x401, 10, 1)), 0,
+    )
+    result = quest_log.query(master, saved, "history Unfinished Business")
+    assert result["quests"][0]["entries"] == ["Second choice.", "Check in at the guild.", "First choice."]
+    assert "more" not in result
+    assert quest_log.query(master, saved, "history Unfinished Business", page=2)["quests"][0]["entries"] == []
+
+
+def test_history_does_not_render_two_quests_with_the_same_exact_title(master):
+    saved = quest_log.SavedJournal(((0x401, 20, 3), (0x402, 10, 0)), 0)
+    master[0x402] = replace(master[0x402], title=master[0x401].title)
+    result = quest_log.query(master, saved, "history Unfinished Business")
+    assert result["outcome"] == "ambiguous"
+    assert all("entry" not in row and "entries" not in row for row in result["quests"])
+
+
+def test_literal_history_prefix_in_a_quest_title_still_selects_its_latest_entry(master):
+    master[0x402] = replace(master[0x402], title="History Unfinished Business")
+    saved = quest_log.SavedJournal(((0x401, 20, 3), (0x402, 10, 0)), 0)
+    row, = quest_log.query(master, saved, "History Unfinished Business")["quests"]
+    assert row["entry"] == "Another assignment." and "entries" not in row
+
+
+def test_checkpoint_digest_and_player_record_are_checked(monkeypatch):
+    path = DEFAULT_REPO_ROOT / "docs" / "issues" / "G-108" / "sanctum.ess"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    saved = quest_log.snapshot(path, expected_sha256=digest)
+    assert saved is not None and saved.entries
+    assert quest_log.snapshot(path, expected_sha256="0" * 64) is None
+    ess = parse_ess(path)
+    player = next(rec for rec in ess.change_records if rec.form_id == 0x14)
+    assert any(form in ess.form_ids for form, _, _ in saved.entries if form < 0xFF000000)
+    for damaged in (
+        replace(ess, parse_complete=False),
+        replace(ess, plugins=["Other.esm"]),
+        replace(ess, change_records=[player, player]),
+        replace(ess, change_records=[replace(player, version=0x7C)]),
+        replace(ess, change_records=[replace(player, data_size=player.data_size + 1)]),
+    ):
+        monkeypatch.setattr(quest_log, "parse_ess", lambda _, save=damaged: save)
+        assert quest_log.snapshot(path) is None

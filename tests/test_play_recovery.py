@@ -60,6 +60,7 @@ class FakeLaunches:
         self.results: list[dict[str, Any]] = []
         self.events: list[tuple[str, str]] = []
         self.options: list[S.PlayOptions] = []
+        self.rules: list[str] = []
         self.time = 0.0
         self.refused_node = ""
         monkeypatch.setattr(cli, "monotonic", lambda: self.time)
@@ -71,6 +72,7 @@ class FakeLaunches:
         )
 
     def make_driver(self, cfg: AppConfig, args: argparse.Namespace, directory: Path, rules: str) -> Any:
+        self.rules.append(rules)
         self.events.append(("driver", directory.name))
         return SimpleNamespace(name=args.driver or cfg.play.driver_provider, model="example")
 
@@ -114,6 +116,31 @@ def _output(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
     return records
 
 
+@pytest.mark.parametrize("mode, expected", [
+    ("combined", (16, 17000, 43.0)), ("turns", (16, None, None)),
+    ("active", (None, 17000, None)), ("wall", (None, None, 43.0)),
+    ("unlimited", (None, None, None)),
+])
+def test_only_selected_limits_follow_recovery(launcher, mode, expected):
+    launcher.results = [_result(), _result("complete")]
+    assert cli._start(launcher.cfg, _args("--limit-mode", mode)) == 0
+    branch = launcher.options[1]
+    assert (branch.max_turns, branch.max_active_ms, branch.wall_limit_s) == expected
+
+
+def test_disabled_limits_do_not_exhaust_recovery(launcher):
+    launcher.results = [_result(model_turns=250, virtual_ms=70_000, elapsed=80), _result("complete")]
+    assert cli._start(launcher.cfg, _args("--limit-mode", "unlimited")) == 0
+    assert len(launcher.options) == 2
+
+
+@pytest.mark.parametrize("seconds", ["nan", "inf", "0", "-1"])
+def test_invalid_time_limit_cannot_become_unlimited(launcher, seconds):
+    with pytest.raises(SystemExit, match="positive"):
+        cli._start(launcher.cfg, _args("--limit-mode", "wall", "--wall-limit-s", seconds))
+    assert not launcher.events
+
+
 @pytest.mark.parametrize("reason", ["dead", "load_menu"])
 def test_default_recovers_latest_save_with_new_driver_and_shared_limits(
     reason: str,
@@ -144,6 +171,40 @@ def test_default_recovers_latest_save_with_new_driver_and_shared_limits(
     assert [run["session_id"] for run in summary["attempts"]] == ["first", "retry-1"]
     assert [run["stop_reason"] for run in summary["attempts"]] == [reason, "complete"]
     assert summary["aggregate"] == {"model_turns": 7, "virtual_ms": 7000, "wall_s": 14.0, "cost_usd": 0.75}
+
+
+@pytest.mark.parametrize("provider", ["codex-cli", "openai-compatible", "deepseek"])
+def test_unpriced_drivers_recover_without_claiming_zero_cost(launcher, capsys, provider):
+    launcher.results = [_result(cost_usd=None), _result("complete", cost_usd=None)]
+    args = _args("--driver", provider, "--model", "model", "--no-driver-images")
+    assert cli._start(launcher.cfg, args) == 0
+    assert len(launcher.options) == 2
+    assert not any(o.driver_images for o in launcher.options)
+    assert len(launcher.rules) == 2 and all("text-only" in r for r in launcher.rules)
+    assert all("requests a screenshot" not in r for r in launcher.rules)
+    assert launcher.options[1].from_node == "save-1"
+    assert _output(capsys)[-1]["aggregate"]["cost_usd"] is None
+
+
+def test_deepseek_text_only_model_disables_screenshots_and_rejects_an_explicit_flag(launcher, capsys):
+    launcher.results = [_result("complete")]
+    args = _args("--driver", "deepseek", "--model", "deepseek-v4-pro")
+    assert cli._start(launcher.cfg, args) == 0
+    assert len(launcher.options) == 1 and not launcher.options[0].driver_images
+    assert "text-only" in launcher.rules[0]
+    with pytest.raises(SystemExit, match="text-only"):
+        cli._start(
+            launcher.cfg,
+            _args("--driver", "deepseek", "--model", "deepseek-v4-pro", "--driver-images"),
+        )
+    assert len(launcher.options) == 1
+
+
+@pytest.mark.parametrize("sid", ["..", "../outside", "C:\\elsewhere"])
+def test_session_id_cannot_escape_session_root(launcher, sid):
+    with pytest.raises(SystemExit, match="session ID"):
+        cli._start(launcher.cfg, _args("--session-id", sid))
+    assert not launcher.events
 
 
 def test_recovery_falls_back_to_starting_node_at_most_once(launcher: FakeLaunches) -> None:

@@ -19,6 +19,18 @@ def load_goal(goal_id: str) -> dict[str, Any]:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def is_new_game_lineage(goal_id: str) -> bool:
+    """Clean play starts at the title or continues from an audited branch of that run."""
+    if not isinstance(goal_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", goal_id):
+        return False
+    if goal_id == "new_game":
+        return True
+    try:
+        return load_goal(goal_id).get("requires_new_game_node") is True
+    except FileNotFoundError:
+        return False
+
+
 def _hex(raw: Any) -> str | None:
     if raw is None:
         return None
@@ -476,11 +488,29 @@ JUDGES = {"weye_exit": judge_weye_exit, "go_fish": judge_go_fish}
 #
 # A gate holds on a turn when, in that turn's `after` watch sample, every listed quest stage is done
 # (`q<quest>.done`) and every item bound holds: `min`/`max` on the count (`i<item>`), `delta_min`/`delta_max`
-# on the count minus its baseline (the first watch sample of the session, a `before`). Gates are latched in
+# on the count minus its baseline (the first watch sample of the session, a `before`). A gain_min bound
+# checks the increase on the actual turn of the gate, independent of earlier loot or spending.
+# any_stages accepts any listed outcome per quest. Gates are latched in
 # order: a gate counts only on or after the turn of the gate before it. Every quest and item a gate names
-# must be on the goal's private watch list (validate_success checks this).
+# must be on the goal's private watch list (validate_success checks this). Optional in_game gates
+# require a living player back in gameplay after menus and transitions.
 
-_ITEM_BOUNDS = ("min", "max", "delta_min", "delta_max")
+_ITEM_BOUNDS = ("min", "max", "delta_min", "delta_max", "gain_min")
+
+
+def _quest_requirements(gate: dict, gid: str, field: str, watched: set[str]) -> dict[str, list[int]]:
+    entries = gate.get(field, {})
+    if not isinstance(entries, dict):
+        raise ValueError(f"gate {gid}: invalid {field}")
+    quests = {}
+    for q, stages in entries.items():
+        qid = _hex(q)
+        if qid is None or not isinstance(stages, list) or not stages:
+            raise ValueError(f"gate {gid}: bad quest {q!r}")
+        if f"Q{qid}" not in watched:
+            raise ValueError(f"gate {gid}: quest {qid} is not on the watch list")
+        quests[qid] = [int(s) for s in stages]
+    return quests
 
 
 def validate_success(goal: dict[str, Any]) -> list[dict[str, Any]]:
@@ -496,14 +526,8 @@ def validate_success(goal: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(g, dict):
             raise ValueError(f"gate {i} is not an object")
         gid = str(g.get("id") or f"G{i + 1}")
-        quests: dict[str, list[int]] = {}
-        for q, stages in (g.get("quests") or {}).items():
-            qid = _hex(q)
-            if qid is None or not isinstance(stages, list) or not stages:
-                raise ValueError(f"gate {gid}: bad quest {q!r}")
-            if f"Q{qid}" not in watched:
-                raise ValueError(f"gate {gid}: quest {qid} is not on the watch list")
-            quests[qid] = [int(s) for s in stages]
+        quests = _quest_requirements(g, gid, "quests", watched)
+        alternatives = _quest_requirements(g, gid, "any_stages", watched)
         items: dict[str, dict[str, int]] = {}
         for it, bounds in (g.get("items") or {}).items():
             iid = _hex(it)
@@ -512,17 +536,79 @@ def validate_success(goal: dict[str, Any]) -> list[dict[str, Any]]:
             if f"I{iid}" not in watched:
                 raise ValueError(f"gate {gid}: item {iid} is not on the watch list")
             items[iid] = {k: int(v) for k, v in bounds.items()}
-        if not quests and not items:
+        if "brew" in g and g["brew"] is not True:
+            raise ValueError(f"gate {gid}: brew must be true")
+        if not quests and not alternatives and not items and not g.get("brew"):
             raise ValueError(f"gate {gid} has no condition")
-        out.append({"id": gid, "quests": quests, "items": items})
+        normalized = {"id": gid, "quests": quests, "items": items}
+        if g.get("brew"):
+            normalized["brew"] = True
+        if alternatives:
+            normalized["any_stages"] = alternatives
+        if "in_game" in g:
+            if type(g["in_game"]) is not bool:
+                raise ValueError(f"gate {gid}: in_game must be a boolean")
+            normalized["in_game"] = g["in_game"]
+        out.append(normalized)
     return out
 
 
-def _gate_holds(gate: dict[str, Any], after: dict[str, Any], base: dict[str, int]) -> bool:
+def _alchemy_counts(obs: dict) -> dict[tuple[int, int], int] | None:
+    sample = obs.get("possessions") or {}
+    if sample.get("items_complete") is not True or not isinstance(sample.get("items"), list):
+        return None
+    counts = {}
+    for item in sample["items"]:
+        ft = item.get("ft")
+        if ft not in (25, 40):  # INGR, ALCH
+            continue
+        fid = _hex(item.get("id"))
+        n = item.get("count")
+        if not fid or len(fid) != 8 or type(n) is not int or n < 0:
+            return None
+        key = ft, int(fid, 16)
+        counts[key] = counts.get(key, 0) + n
+    return counts
+
+
+def _brew_product(before: dict, after: dict) -> tuple[int, int] | None:
+    """Verify one multi-ingredient craft. Effect and potency need separate evidence."""
+    if (before.get("menu_class") or before.get("top_menu")) != 1040:
+        return None
+    old, new = _alchemy_counts(before), _alchemy_counts(after)
+    if old is None or new is None:
+        return None
+    used = [key for key, n in old.items() if key[0] == 25 and n > new.get(key, 0)]
+    products = [
+        key for key, n in new.items()
+        if key[0] == 40 and key[1] >= 0xFF000000 and n > old.get(key, 0)
+    ]
+    if len(used) < 2 or len(products) != 1:
+        return None
+    key = products[0]
+    return key[1], old.get(key, 0)
+
+
+def _gate_holds(
+    gate: dict[str, Any], after: dict[str, Any], base: dict[str, int], before: dict | None = None,
+    brewed: dict[int, int] | None = None,
+) -> bool:
+    if gate.get("brew"):
+        counts = _alchemy_counts(after)
+        if not brewed or not counts or not any(counts.get((40, fid), 0) > n for fid, n in brewed.items()):
+            return False
+    if gate.get("in_game") and (
+        after.get("mode") != 1 or after.get("fade_lock") or (after.get("hp") or 0) <= 0
+    ):
+        return False
     for qid, stages in gate["quests"].items():
         q = _watch(after, f"q{qid}")
         done = set(q.get("done") or []) if isinstance(q, dict) else set()
         if not all(s in done for s in stages):
+            return False
+    for qid, stages in gate.get("any_stages", {}).items():
+        q = _watch(after, f"q{qid}")
+        if not isinstance(q, dict) or not set(stages).intersection(q.get("done") or []):
             return False
     for iid, b in gate["items"].items():
         n = _watch(after, f"i{iid}")
@@ -532,6 +618,10 @@ def _gate_holds(gate: dict[str, Any], after: dict[str, Any], base: dict[str, int
             return False
         if "max" in b and n > b["max"]:
             return False
+        if "gain_min" in b:
+            old = _watch(before, f"i{iid}")
+            if type(old) is not int or old < 0 or n - old < b["gain_min"]:
+                return False
         if "delta_min" in b or "delta_max" in b:
             if iid not in base:
                 return False
@@ -549,7 +639,8 @@ def judge_success(turns: list[dict[str, Any]], goal: dict[str, Any], *, forced_s
     each gate (`gate_turns`), the highest gate (`gate`) and `complete_turn` (the last gate's turn), which the
     session reads to end the play loop."""
     gates = validate_success(goal)
-    keys = {f"q{q}" for g in gates for q in g["quests"]} | {f"i{i}" for g in gates for i in g["items"]}
+    keys = {f"q{q}" for g in gates for field in ("quests", "any_stages") for q in g.get(field, {})}
+    keys.update(f"i{i}" for g in gates for i in g["items"])
     base: dict[str, int] = {}
     for t in turns:  # the baseline: each item's first valid count, from the earliest sample
         for obs in (t.get("before"), t.get("after")):
@@ -558,6 +649,8 @@ def judge_success(turns: list[dict[str, Any]], goal: dict[str, Any], *, forced_s
                 if iid not in base and isinstance(n, int) and n >= 0:
                     base[iid] = n
     gate_turns: dict[str, int | None] = {g["id"]: None for g in gates}
+    check_brew = any(g.get("brew") for g in gates)
+    brewed: dict[int, int] = {}
     faults = 0
     k = 0  # the next gate to reach
     for t in turns:
@@ -567,7 +660,9 @@ def judge_success(turns: list[dict[str, Any]], goal: dict[str, Any], *, forced_s
         if any(_watch(after, key) == "fault" for key in keys):
             faults += 1
             continue
-        while k < len(gates) and _gate_holds(gates[k], after, base):
+        if check_brew and (product := _brew_product(t.get("before") or {}, after)):
+            brewed.setdefault(*product)
+        while k < len(gates) and _gate_holds(gates[k], after, base, t.get("before"), brewed):
             gate_turns[gates[k]["id"]] = int(t.get("turn", -1))
             k += 1
     last = next((t["after"] for t in reversed(turns) if isinstance(t.get("after"), dict)), {})
@@ -582,7 +677,15 @@ def judge_success(turns: list[dict[str, Any]], goal: dict[str, Any], *, forced_s
     humans = [t["turn"] for t in turns if t.get("actor") == "human"]
     checks["human_turns"] = humans
     checks["forced_stop"] = forced_stop
+    if check_brew:
+        checks["brewed_forms"] = [f"{fid:08X}" for fid in brewed]
     reasons: list[str] = []
+    if goal.get("requires_new_game_node") and turns:
+        # A previous leg may have earned intermediate stages. Only the last gate
+        # must still be outstanding when the driver receives control.
+        initial = turns[0].get("before") or {}
+        if _gate_holds(gates[-1], initial, base):
+            reasons.append("goal already complete at checkpoint")
     if humans:
         reasons.append(f"human act on turns {humans[:10]}")
     if forced_stop:
@@ -594,6 +697,46 @@ def judge_success(turns: list[dict[str, Any]], goal: dict[str, Any], *, forced_s
     return {"verdict": "failed" if reasons else "passed", "reasons": reasons, "checks": checks}
 
 
+def judge_level(
+    turns: list[dict], goal: dict, *, forced_stop: bool, initial_level: int | None = None,
+    nodes: list[dict] | None = None,
+) -> dict:
+    """A level is earned at a new, completed checkpoint. Menu selections alone prove nothing."""
+    target = goal["success"]["reach_level"]
+    if type(target) is not int or target < 2 or set(goal["success"]) != {"reach_level"}:
+        raise ValueError("reach_level must be a standalone integer goal of at least 2")
+    saves = {
+        t["turn"] for t in turns
+        if t.get("actor") == "harness" and t.get("phase") == "checkpoint"
+        and t.get("action") == {"type": "press", "key": "quicksave"}
+    }
+    levels = [
+        {"node": n["node_id"], "turn": n["turn"], "level": n["advancement"]["level"]}
+        for n in nodes or []
+        if n.get("node_id") and not n.get("error") and n.get("turn") in saves
+        and type((n.get("advancement") or {}).get("level")) is int
+    ]
+    complete = next((s["turn"] for s in levels if s["level"] >= target), None)
+    humans = [t["turn"] for t in turns if t.get("actor") == "human"]
+    reasons = []
+    if type(initial_level) is not int or not 1 <= initial_level < target:
+        reasons.append("starting level unknown or goal already reached")
+        complete = None
+    if humans:
+        reasons.append("human actions present")
+    if forced_stop:
+        reasons.append("forced stop")
+    if complete is None:
+        reasons.append("target level unconfirmed in a new save")
+    return {
+        "verdict": "failed" if reasons else "passed", "reasons": reasons,
+        "checks": dict(
+            initial_level=initial_level, target_level=target, complete_turn=complete,
+            saved_levels=levels, human_turns=humans, forced_stop=forced_stop,
+        ),
+    }
+
+
 def judge_for(goal_id: str, goal: dict[str, Any]) -> Any:
     """The goal's judge: a bespoke one (JUDGES) first, else the data-driven one when the goal has a
     `success` block, else None."""
@@ -603,5 +746,7 @@ def judge_for(goal_id: str, goal: dict[str, Any]) -> Any:
     if isinstance((goal.get("private") or {}).get("exit_transition"), dict):
         return judge_exit_transition
     if isinstance(goal.get("success"), dict):
+        if "reach_level" in goal["success"]:
+            return judge_level
         return judge_success
     return None

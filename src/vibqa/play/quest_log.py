@@ -1,0 +1,418 @@
+"""Saved journal evidence and separate, optional reference text. No quest targets."""
+
+from __future__ import annotations
+
+import hashlib
+import mmap
+import re
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from struct import error as StructError
+from typing import Any
+
+from vibqa.compare.ess_diff import CHANGE_QUEST_SCRIPT_ONLY, _parse_player_achr_tail, parse_ess
+from vibqa.play import esm_names, v3
+
+_SOURCE = "saved player journal (Oblivion.esm only)"
+_PLAYER = 0x14
+_PLAYER_RECORD = 50  # ACHR
+_PLAYER_VERSION = 0x7D
+_ENTRY_LIMIT = 600
+_HISTORY_PAGE_SIZE = 3
+
+
+@dataclass(frozen=True, slots=True)
+class Quest:
+    title: str
+    # The item byte is a zero-based ordinal across every QSDT in this quest, including
+    # entries without text. Retain the stage for a second check against the save.
+    entries: tuple[tuple[int | None, str | None], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SavedJournal:
+    entries: tuple[tuple[int, int, int], ...]
+    active: int
+    script_only: frozenset[int] = frozenset()
+
+
+class Updates:
+    """Retire superseded journal text immediately. A notification can't supply its replacement."""
+
+    def __init__(self) -> None:
+        self.pending: set[str] = set()
+        self._showing: set[str] = set()
+
+    def observe(self, obs: dict) -> None:
+        showing = {
+            line.partition(":")[2].strip().casefold() for line in obs.get("hud_since") or []
+            if isinstance(line, str) and v3.quest_notice(line)
+        }
+        if title := v3.quest_popup(obs).get("qadd_quest_name"):
+            showing.add(title.casefold())
+        showing.discard("")
+        self.pending.update(showing - self._showing)
+        self._showing = showing
+
+    def saved(self) -> None:
+        self.pending.clear()
+
+
+def _read_quest(record: bytes) -> Quest | None:
+    names = []
+    entries: list[tuple[int | None, str | None]] = []
+    stage = None
+    item = None
+    for tag, raw in esm_names._subrecords(record):
+        if tag == b"FULL":
+            names.append(esm_names._zstr(raw).strip())
+        elif tag == b"INDX":
+            stage = int.from_bytes(raw, "little") if len(raw) == 2 else None
+            item = None
+        elif tag == b"QSDT":
+            entries.append((stage if len(raw) == 1 else None, None))
+            item = len(entries) - 1
+            seen_text = False
+        elif tag == b"CNAM" and item is not None:
+            if seen_text:
+                entries[item] = None, None
+            else:
+                text = " ".join(esm_names._zstr(raw).split())
+                entries[item] = entries[item][0], text or None
+                seen_text = True
+        elif tag == b"QSTA":
+            item = None
+            stage = None
+    if len(names) != 1 or not names[0]:
+        return None
+    return Quest(names[0], tuple(entries) if len(entries) <= 256 else ())
+
+
+def catalog(master_path: Path) -> dict[int, Quest]:
+    """Index the base master once. Duplicate quest form definitions are omitted."""
+    quests = {}
+    seen = set()
+    with master_path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as mapped:
+        with memoryview(mapped) as buf:
+            if buf[:4] != b"TES4":
+                raise ValueError("Expected an Oblivion master file")
+            for _, form, record in esm_names.group_records({b"QUST"}, buf, 0, len(buf)):
+                if not 0 < form < 0x01000000:
+                    continue
+                if form in seen:
+                    quests.pop(form, None)
+                    continue
+                seen.add(form)
+                if quest := _read_quest(record):
+                    quests[form] = quest
+    return quests
+
+
+def snapshot(save_path: Path, *, expected_sha256: str | None = None) -> SavedJournal | None:
+    """Read one archived save. The caller supplies earned provenance or its recorded digest."""
+    try:
+        if expected_sha256 is not None:
+            with save_path.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected_sha256:
+                    return None
+        save = parse_ess(save_path)
+        if not save.parse_complete or not save.plugins or save.plugins[0].casefold() != "oblivion.esm":
+            return None
+        players = [rec for rec in save.change_records if rec.form_id == _PLAYER]
+        if len(players) != 1:
+            return None
+        player = players[0]
+        if (
+            player.form_type != _PLAYER_RECORD or player.version != _PLAYER_VERSION
+            or len(player.data) != player.data_size
+        ):
+            return None
+        tail = _parse_player_achr_tail(player, save)
+        if tail is None or any(form == 0 for form, _, _ in tail["quest_log"]):
+            return None
+    except (OSError, ValueError, IndexError, OverflowError, StructError):
+        return None
+    script_only = frozenset(
+        rec.form_id for rec in save.change_records
+        if rec.form_type == 59 and rec.flags == CHANGE_QUEST_SCRIPT_ONLY
+    ).difference(form for form, _, _ in tail["quest_log"])
+    return SavedJournal(tail["quest_log"], tail["active_quest"], script_only)
+
+
+def _entry_text(quest: Quest, stage: int, item: int) -> str | None:
+    if not 0 <= item < len(quest.entries):
+        return None
+    item_stage, text = quest.entries[item]
+    if stage != item_stage or not text:
+        return None
+    if len(text) > _ENTRY_LIMIT:
+        return text[:_ENTRY_LIMIT].rsplit(" ", 1)[0] + "…"
+    return text
+
+
+def _reference_text(quest: Quest, after: int = -1) -> list[str]:
+    """Return variants at the lowest later stage with text, regardless of branch."""
+    candidates = [
+        (stage, text) for stage, text in quest.entries if stage is not None and stage > after and text
+    ]
+    if not candidates:
+        return []
+    first = min(stage for stage, _ in candidates)
+    return list(dict.fromkeys(text for stage, text in candidates if stage == first))
+
+
+def _excerpt(text: str) -> str:
+    return text if len(text) <= 300 else text[:299].rsplit(" ", 1)[0] + "…"
+
+
+def local_leads(
+    master: dict[int, Quest], saved: SavedJournal | None, region: str, exclude: set[str], page: int,
+) -> dict:
+    """Search opening text only. No inference that the player has met an NPC or can earn a reward."""
+    if not saved or not region or page < 1:
+        return {}
+    known = {form for form, _, _ in saved.entries}
+    names = Counter(q.title.casefold() for q in master.values())
+    place = re.compile(r"(?<!\w)" + re.escape(region) + r"(?!\w)", re.I)
+    found = []
+    for form, quest in master.items():
+        title = quest.title.casefold()
+        if form in known or not title or title in exclude or names[title] != 1:
+            continue
+        match = next((s for s in _reference_text(quest) if place.search(s)), None)
+        if not match:
+            continue
+        # The first record of a guild assignment can assume considerable prior work.
+        # Prefer reports, introductions and requests for help over orders or purchases.
+        rumor = bool(re.search(r"\b(?:heard|hearing|rumou?r|seems|looking for help)\b", match, re.I))
+        if not rumor and not re.search(
+            r"\b(?:met|offered me|asking for help|seeking help|needs? my help|looking for assistance)\b",
+            match, re.I,
+        ):
+            continue
+        pay = bool(re.search(r"\b(?:reward|pay|payment|gold)\b", match, re.I))
+        found.append((not pay, not rumor, quest.title, _excerpt(match)))
+    start = (page - 1) * 2
+    rows = [dict(title=title, opening=text) for _, _, title, text in sorted(found)[start:start + 2]]
+    if not rows:
+        return {}
+    return {
+        "source": "Oblivion.esm reference. Possible openings mentioning this area.",
+        "check": "Unverified leads. First-person text can assume unmet prerequisites. "
+                 "Verify contacts, access and any payment. Consult guide by title for context.",
+        "rows": rows, "more": len(found) > start + 2,
+    }
+
+
+def qualified_title(master: dict[int, Quest], saved: SavedJournal | None, term: str) -> str | None:
+    """Find one complete recorded title in a question that also names a subtopic."""
+    if not saved or not term:
+        return None
+    words = " ".join(re.findall(r"\w+", term.casefold()))
+    matches = []
+    for form in {f for f, _, _ in saved.entries}:
+        if quest := master.get(form):
+            title = " ".join(re.findall(r"\w+", quest.title.casefold()))
+            if " " in title and f" {title} " in f" {words} ":
+                matches.append(quest.title)
+    if len(matches) == 1 and sum(q.title.casefold() == matches[0].casefold() for q in master.values()) == 1:
+        return matches[0]
+    return None
+
+
+def saved_mention(
+    master: dict[int, Quest], saved: SavedJournal | None, term: str, completed: list[str], updates: Updates,
+) -> str | None:
+    """Resolve a guide miss using only text actually recorded on this branch."""
+    if not saved or len(term) < 3 or not any(c.isalpha() for c in term):
+        return None
+    pattern = re.compile(r"(?<!\w)" + re.escape(term) + r"(?!\w)", re.I)
+    matches = set()
+    for form, stage, item in saved.entries:
+        if (quest := master.get(form)) and (text := _entry_text(quest, stage, item)) and pattern.search(text):
+            matches.add(form)
+            if len(matches) > 1:
+                return None
+    if not matches:
+        return None
+    title = " ".join(master[matches.pop()].title.casefold().split())
+    if (
+        not title or title in updates.pending or title in {s.casefold() for s in completed}
+        or sum(" ".join(q.title.casefold().split()) == title for q in master.values()) != 1
+    ):
+        return None
+    return title
+
+
+def possible_entries(master: dict[int, Quest], saved: SavedJournal | None, title: str) -> dict:
+    """Keep unsatisfied branches strictly separate from the saved journal and guide chapters."""
+    matches = [f for f, q in master.items() if " ".join(q.title.casefold().split()) == title]
+    if not saved or len(matches) != 1:
+        return {}
+    form = matches[0]
+    quest = master[form]
+    entries = [(s, i) for fid, s, i in saved.entries if fid == form]
+    if entries and not _entry_text(quest, *entries[0]):
+        return {}
+    possible = _reference_text(quest, entries[0][0] if entries else -1)
+    if not possible:
+        return {}
+    return {
+        "source": "Oblivion.esm reference. " + ("Later entries." if entries else "Possible opening."),
+        "check": "Hypothetical branches may include failure or skipped events. "
+                 "Use the actual journal and dialogue to verify progress.",
+        "excerpts": [_excerpt(s) for s in possible[:2]],
+    }
+
+
+def _finding_key(text: str) -> str:
+    return " ".join(text.casefold().split())[:60]
+
+
+def findings(quest: Quest, recorded: list[tuple[int, int]]) -> dict:
+    """Order-free findings: the same journal text repeated at several stages, one per finding.
+
+    AI-257: Canvas the Castle records five witness accounts (each at stages 20-35) and three clues
+    (each at 40-60) in any order. Models lost track of which accounts were still missing. The save
+    lists which entry items were recorded, so name the current set's done and missing members.
+    """
+    stages: dict[str, set[int]] = {}
+    for stage, text in quest.entries:
+        if stage is not None and text:
+            stages.setdefault(_finding_key(text), set()).add(stage)
+    groups: dict[frozenset[int], list[str]] = {}
+    for key, seen in stages.items():
+        if len(seen) >= 2:
+            groups.setdefault(frozenset(seen), []).append(key)
+    # Pairs are often alternatives (Paranoia: meet Glarthir at midnight, or after the killings).
+    groups = {span: keys for span, keys in groups.items() if len(keys) >= 3}
+    if not groups or not recorded:
+        return {}
+    labels: dict[str, str] = {}
+    for _stage, text in quest.entries:
+        if text and (key := _finding_key(text)) not in labels:
+            labels[key] = text if len(text) <= 90 else text[:90].rsplit(" ", 1)[0] + "…"
+    done = {
+        _finding_key(text) for stage, item in recorded
+        if 0 <= item < len(quest.entries) and quest.entries[item][0] == stage
+        and (text := quest.entries[item][1])
+    }
+    latest = max(stage for stage, _ in recorded)
+    for span in sorted(groups, key=min):
+        keys = groups[span]
+        missing = [k for k in keys if k not in done]
+        if not missing or max(span) < latest:
+            continue
+        return {
+            "findings_set": {
+                "done": [labels[k] for k in keys if k in done],
+                "still_missing": [labels[k] for k in missing],
+                "note": "This quest records these findings in any order, one journal entry each, as of "
+                        "the last save. Pursue the missing ones; each person or object has its own hours "
+                        "or place.",
+            }
+        }
+    return {}
+
+
+def earlier_entries(master: dict[int, Quest], saved: SavedJournal, row: dict) -> dict:
+    """Attach bounded, older journal excerpts to a verified current guide entry."""
+    title, current = row.get("title"), row.get("entry")
+    if not title or not current or row.get("pending_checkpoint"):
+        return {}
+    matches = [form for form, quest in master.items() if quest.title.casefold() == title.casefold()]
+    if len(matches) != 1:
+        return {}
+    form = matches[0]
+    entries = [
+        _entry_text(master[form], stage, item)
+        for fid, stage, item in saved.entries if fid == form
+    ]
+    if not entries or entries[0] != current:
+        return {}
+    past = list(dict.fromkeys(text for text in entries[1:] if text and text != current))
+    if not past:
+        return {}
+    return {
+        "earlier_saved_excerpts": [
+            text if len(text) <= 84 else text[:84].rsplit(" ", 1)[0] + "…" for text in past[:4]
+        ],
+        **({"more_history": True} if len(past) > 4 else {}),
+    }
+
+
+def query(
+    master: dict[int, Quest], saved: SavedJournal | None, title: str = "", *, limit: int = 5,
+    updates: Updates | None = None, page: int = 1,
+) -> dict[str, Any]:
+    """Read the latest entries, or page through recorded history for one exact quest title."""
+    response: dict[str, Any] = {"source": _SOURCE}
+    if saved is None or not master:
+        return {**response, "outcome": "unavailable", "quests": []}
+    if saved.active in master:
+        response["active_quest"] = master[saved.active].title
+    elif saved.active == 0:
+        response["active_quest"] = None
+    term = " ".join(title.casefold().split())
+    titles = {form: " ".join(quest.title.casefold().split()) for form, quest in master.items()}
+    # Preserve a literal exact title if it already begins with "history ".
+    history = term.startswith("history ") and term not in titles.values()
+    if history:
+        term = term.removeprefix("history ")
+    exact = {form for form, name in titles.items() if term and name == term}
+    matches = exact if history else exact or {form for form, name in titles.items() if term in name}
+    pending = updates.pending if updates else set()
+    if any(titles[form] in pending for form in matches):
+        response["warning"] = (
+            "Newer quest notice. Check recent dialogue and briefings, step away safely after conversation "
+            "and consult the journal again after a checkpoint."
+        )
+        if term and all(titles[form] in pending for form in matches):
+            return {**response, "outcome": "pending_checkpoint", "quests": []}
+    latest = {}
+    for form, stage, item in saved.entries:
+        if form in matches:
+            latest.setdefault(form, (stage, item))
+    if not latest:
+        return {**response, "outcome": "not_in_saved_log", "quests": []}
+
+    ambiguous = len(latest) > 1 and bool(term)
+    if history and not ambiguous:
+        form = next(iter(latest))
+        quest = master[form]
+        # The save supplies chronological order and the ordinal of each recorded
+        # variant. Validate every item independently, then paginate only proved text.
+        entries = [
+            text for form_id, stage, item in saved.entries
+            if form_id == form and (text := _entry_text(quest, stage, item))
+        ]
+        page = max(1, page) if type(page) is int else 1
+        start = (page - 1) * _HISTORY_PAGE_SIZE
+        end = start + _HISTORY_PAGE_SIZE
+        row = {"title": quest.title, "entries": entries[start:end]}
+        if "active_quest" in response:
+            row["active"] = form == saved.active
+        return {
+            **response, "outcome": "read", "quests": [row], "page": page,
+            **({"more": True} if len(entries) > end else {}),
+        }
+
+    page_size = min(8, max(1, limit))
+    rows = []
+    for form, (stage, item) in list(latest.items())[:page_size]:
+        quest = master[form]
+        row = {"title": quest.title}
+        if "active_quest" in response:
+            row["active"] = form == saved.active
+        if titles[form] in pending:
+            row["pending_checkpoint"] = True
+        elif not ambiguous and (text := _entry_text(quest, stage, item)):
+            row["entry"] = text
+            if term:
+                row.update(findings(quest, [(s, i) for fid, s, i in saved.entries if fid == form]))
+        rows.append(row)
+    return {
+        **response, "outcome": "ambiguous" if ambiguous else "read", "quests": rows,
+        **({"more": True} if len(latest) > page_size else {}),
+    }

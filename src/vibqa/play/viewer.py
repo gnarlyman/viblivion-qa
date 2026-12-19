@@ -61,6 +61,8 @@ def render_timeline(
         )
     cur_obs = (last or {}).get("model_obs_after") or status.get("model_obs")
     tokens = status.get("tokens") or {}
+    cost = status.get("cost_usd")
+    cost_text = "Unknown" if cost is None else f"${cost:.4f}"
     head = (
         f"<b>Goal:</b> {html.escape(str(status.get('goal_text', '')))}<br>"
         f"<b>Session:</b> {html.escape(str(status.get('session_id')))} &middot; "
@@ -71,7 +73,7 @@ def render_timeline(
         f"<b>Virtual time:</b> {status.get('t_ms', 0) / 1000:.2f} s &middot; "
         f"<b>Tokens:</b> in {tokens.get('input', 0)} / out {tokens.get('output', 0)} "
         f"(cache r {tokens.get('cache_read', 0)}, w {tokens.get('cache_write', 0)}) &middot; "
-        f"<b>Cost:</b> ${status.get('cost_usd', 0.0):.4f}"
+        f"<b>Cost:</b> {cost_text}"
     )
     if status.get("verdict"):
         reasons = html.escape(str(status.get("verdict_reasons") or ""))

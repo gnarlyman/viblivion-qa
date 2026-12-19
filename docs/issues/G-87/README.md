@@ -1,6 +1,6 @@
 # G-87: High-FPS Physics (`bhkCharacterStateSwimming`, Audit A-3) — 4x Slower Water Surface Settle, Pitched Swim Drift & Dive Clamp
 
-- **Status:** **OPEN UPSTREAM ([`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92), branch `fix/havok-fps-unlock-gates` @ `8adf67d`, folded from `gnarlyman/viblivion#3`)**
+- **Status:** **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below**
 - **Domain:** Game Issue (`viblivion`)
 - **Backlog:** [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md)
 
@@ -10,7 +10,7 @@
 |---|---|
 | **ID** | `G-87` (Static Audit `A-3`) |
 | **Domain / Category** | Game Issue (`viblivion`) — `BSHavok` Character Swimming State (Tier A) |
-| **Status** | **OPEN UPSTREAM ([`new-coke/viblivion#92`](https://github.com/new-coke/viblivion/pull/92), branch `fix/havok-fps-unlock-gates` @ `8adf67d`, folded from `gnarlyman/viblivion#3`)** |
+| **Status** | **RESOLVED PENDING #115 MERGE — see 2026-12-15 entry below** |
 | **Evidence Level** | **Direct 240 Hz Before -> After Runtime Quantitative & Visual Proof** (`s_water_swim_horse` `#107` `V#7588` -> `#108` `V#7590` `f02296` Retail diff `59,478 -> 31,777 px`; `s_phys_water_plunge_bob_arrow` `#107` `V#7567` -> `#108` `V#7572` `f03945` Retail diff `17,742 -> 2,555 px`, `X: 3609.09 -> 3607.54`; plus `60–240 Hz + VRR` matrix) |
 | **Source Location** | `src/BSHavok/bhkCharacterStateSwimming.cpp:43, 78-92` |
 | **Guarding Scenarios** | `s_water_swim_horse`, `s_phys_water_plunge_bob_arrow` |
@@ -76,3 +76,12 @@ Verified on unshimmed `Oblivion64.exe` (`[Display] iPresentInterval=0`, `iMaxFPS
 ![Bug G-87 Water Surface Settle & Dive Plot](plot_water_surface_settle_dive.png)
 ![Bug G-87 Water Surface Settle Triptych](triptych_water_surface_settle_240hz.png)
 ![Bug G-87 Water Surface Settle Blink GIF](blink_water_surface_settle_240hz.gif)
+
+## 2026-12-15: tested against new-coke/viblivion#115
+
+- `#92` and `#99`, which carried the earlier fix, were closed without merge on 2026-12-15. [#115](https://github.com/new-coke/viblivion/pull/115) (fixed-60 Hz simulation) replaces them.
+- Builds: `163` = `main` `04cedf5` + `#115` `f896df4`; control `164` = `main` `04cedf5`. `s_repro_idle_long`, `--shim` at the script's FPS.
+- **Result:** **FIXED BY [#115](https://github.com/new-coke/viblivion/pull/115) `f896df4`** — 240 FPS `3518.40, -77.98` = 60 FPS (`main` 240 `3496.66, -61.98`). Reopens if #115 is not merged.
+- **Runs:** [`8_g87.txt`](../../repro/pr92/8_g87.txt): main V#9623 FAIL / 60 V#9671; #115 V#9624 PASS / 60 V#9672
+- **Second runs:** Repeats, identical: #115 V#9728, main V#9729. No verdict changed.
+- **Re-verify on merge:** rerun on the merged `main` when `#115` merges or its head changes.

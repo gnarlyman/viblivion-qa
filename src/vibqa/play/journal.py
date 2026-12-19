@@ -1,4 +1,4 @@
-"""Append-only session files (H-192 redesign, docs/AI_PLAY_DESIGN.md "Live AI Sessions page").
+"""Append-only session files (AI-3 redesign, docs/AI_PLAY_DESIGN.md "Live AI Sessions page").
 
 A play session never renames, deletes or reopens a file a reader can see. Every live file is an append-only
 JSON-lines journal the session opens once and holds open, so a reader in another process (the WebUI, an

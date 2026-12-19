@@ -1,0 +1,46 @@
+@repro PR #118 Tree canopy shadows and off-grid mask locks survive renderer reset
+; Stands in Bruma forest cell (6, 38) (active 5x5 grid x=[4..8], y=[36..40]) where border trees
+; in (4, 38) spill canopy shadow discs into off-grid cell (3, 38) and leave its lock open.
+;
+; Standalone Oblivion64.exe usage (from any loaded save, no external tools required):
+;   1. Open console (`) and paste this script with Ctrl+V (or run: repro <path-to-this-file>).
+;   2. During the 8s pause after Repro_1_before_reset.png, drag-resize or maximize/restore the
+;      game window to trigger NiDX9Renderer::Recreate().
+;   3. Compare Repro_1_before_reset.png, Repro_2_after_reset_ongrid.png, and
+;      Repro_3_after_reset_offgrid_spill.png:
+;      - Base (before PR #118): on-grid tree canopy shadows vanish after reset (2), and off-grid
+;        cell (3, 38) loses its backing texture while retaining a dangling pRect->pBits lock (3).
+;      - PR #118: both on-grid canopy shadows (2) and the spilled off-grid cell mask (3) survive.
+@fps 60
+@view third
+tgm
+tai
+tcl
+cow Tamriel 6 38
+fw 00038EEE 1
+set gamehour to 13
+tg
+player.SetPos X 26524
+player.SetPos Y 155900
+player.SetPos Z 26420
+player.SetAngle X 28
+player.SetAngle Z 0
+@wait 3s
+@expect player.GetPos X == 26524 +- 10
+@expect player.GetPos Y == 155900 +- 10
+@screenshot 1_before_reset
+@echo Resize or maximize/restore window now (within 8s) to trigger renderer reset...
+@wait 8s
+@screenshot 2_after_reset_ongrid
+player.SetPos X 21500
+@wait 2s
+player.SetPos X 16620
+player.SetPos Y 156480
+player.SetPos Z 27420
+player.SetAngle X 30
+player.SetAngle Z 315
+@wait 4s
+@expect player.GetPos X == 16620 +- 10
+@expect player.GetPos Y == 156480 +- 10
+@screenshot 3_after_reset_offgrid_spill
+tg

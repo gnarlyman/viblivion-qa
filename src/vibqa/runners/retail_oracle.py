@@ -18,6 +18,8 @@ from vibqa.config import AppConfig
 from vibqa.console_errors import console_error_fields
 from vibqa.db import Database
 from vibqa.perf import LiveFps
+from vibqa.probe_effects import archive_snapshot
+from vibqa.probes import evaluate, load_probe, read_probe
 from vibqa.runners.common import kill_process_tree, try_ingest_shot
 from vibqa.runners.console_autoclose import (
     console_autoclose_rule_for_script,
@@ -37,6 +39,7 @@ from vibqa.sandbox import (
     write_instance_ini,
 )
 from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
+from vibqa.script_paste import expand_paste
 from vibqa.weather_sync import apply_weather_pin_shifts
 
 STANDIN_DLLS = ("d3d9.dll", "dinput8.dll", "binkw32.dll", "dsound.dll")
@@ -79,7 +82,9 @@ def _file_sha16(path: Path) -> str:
     return _SHA_CACHE[key]
 
 
-def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, Any]:
+def capture_inputs_fingerprint(
+    cfg: AppConfig, scenario_name: str, *, probe: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Hash what a Retail capture depends on beyond its settings: the scenario script and stand-ins (H-33)."""
     script = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
     out: dict[str, Any] = {
@@ -89,6 +94,13 @@ def capture_inputs_fingerprint(cfg: AppConfig, scenario_name: str) -> dict[str, 
             for dll in STANDIN_DLLS
         },
     }
+    if probe is None:
+        probe = read_probe(cfg.scenarios_dir, scenario_name)
+    if probe is not None:
+        out["save_sha256"] = probe["save_sha256"]
+        # H-225 aligned the first post-input sample. Combat also checks the track through F5.
+        # AI-222 requires the saved theft count and both bounty values on reading probes.
+        out["probe_input_check"] = {"combat": 5, "skill_book": 6}.get(probe["kind"], 4)
     # H-57 / H-126: recorded only for scripts whose weather-sync injection a newer pin placement
     # changes (the newest such rule), so their older goldens stop counting as current and every
     # other golden stays valid. H-126 depends on the shot frames, which live in index.json.
@@ -227,6 +239,7 @@ def retail_inputs_current(
         or "console_autoclose_rule" in cur
         or "save_inputs" in cur
         or "weather_pin_optout" in cur
+        or "save_sha256" in cur
         or name in _SCHEDULE_CHANGED_SINCE_LEGACY
     ):
         return False
@@ -489,12 +502,13 @@ def run_retail_capture(
     scenario = get_current_scenario(db, cfg.scenarios_dir, scenario_name)
     if scenario is None:
         raise KeyError(f"Unknown scenario: {scenario_name}")
+    probe, probe_save = load_probe(cfg.scenarios_dir, scenario_name)
     if not cfg.retail_exe.is_file():
         raise FileNotFoundError(f"Configured retail_exe not found: {cfg.retail_exe}")
     for dll in STANDIN_DLLS:
         if not (cfg.standins_dir / dll).is_file():
             raise FileNotFoundError(f"Required stand-in DLL missing: {cfg.standins_dir / dll}")
-    capture_inputs = capture_inputs_fingerprint(cfg, scenario_name)
+    capture_inputs = capture_inputs_fingerprint(cfg, scenario_name, probe=probe)
 
     script_path = cfg.scenarios_dir / "scripts" / f"{scenario_name}.txt"
     if not script_path.is_file():
@@ -540,7 +554,11 @@ def run_retail_capture(
             shutil.copy2(cfg.standins_dir / dll, sandbox_dir / dll)
         for name in ("Plugins.txt", "DLCList.txt"):
             shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
-        shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", sandbox_saves / "weye.ess")
+        staged_save = sandbox_saves / "weye.ess"
+        if probe_save is None:
+            shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", staged_save)
+        else:
+            staged_save.write_bytes(probe_save)
         (sandbox_dir / "steam_appid.txt").write_text(f"{OBLIVION_STEAM_APPID}\n", encoding="ascii")
         write_instance_ini(
             cfg.sandbox_config_dir,
@@ -560,7 +578,7 @@ def run_retail_capture(
             scenario,
             config_path=cfg.scenarios_dir / "save_checkpoints.json",
         )
-        raw_script_txt = script_path.read_text(encoding="utf-8")
+        raw_script_txt = expand_paste(script_path.read_text(encoding="utf-8"), name=scenario_name)
         pin_events: list[dict[str, Any]] = []
         if weather_sync:
             ws = apply_weather_pin_shifts(
@@ -835,6 +853,15 @@ def run_retail_capture(
             "host_changed": host_changed,
             "diagnostic": diag_note,
         }
+        if probe is not None:
+            snapshot = archive_snapshot(probe,sandbox_saves,golden_dir)
+            if snapshot:
+                db.add_artifact(run_id=run_id,kind="probe_save",
+                    rel_path=str(snapshot.relative_to(cfg.artifacts_root)),sha256=file_sha256(snapshot))
+            summary["probe"] = evaluate(
+                probe, state_samples, shim=False, input_log=sandbox_dir / "input.log",
+                seed=staged_save,output=golden_dir,
+            )
         # H-136: failed console references (Retail's stand-ins write no console log yet: not scanned).
         summary.update(console_error_fields(golden_dir))
         (golden_dir / "manifest.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

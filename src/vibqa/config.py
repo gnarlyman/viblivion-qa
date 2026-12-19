@@ -116,6 +116,11 @@ class PlayConfig:
     driver_timeout_s: float = 120.0
     driver_provider: str = "claude-cli"
     driver_model: str = "claude-opus-5-5"
+    driver_base_url: str = ""
+    driver_api_key_env: str = ""
+    driver_reasoning_effort: str = ""
+    driver_images: bool = True
+    web_shim: str = ""  # Optional play-only DLL for launches from AI Sessions.
     # Host-wide Viblivion game ceiling (AGENTS.md section 3) that a play session waits under: running
     # Oblivion64 processes or, if larger, running sweeps' pool widths plus running play sessions.
     max_total_games: int = 12
@@ -128,11 +133,18 @@ def _parse_play(raw: object) -> PlayConfig:
     roles = raw.get("roles") if isinstance(raw.get("roles"), dict) else {}
     drv = roles.get("driver") if isinstance(roles.get("driver"), dict) else {}
     base = PlayConfig()
+    provider = str(drv.get("provider", base.driver_provider))
+    default_model = base.driver_model if provider == base.driver_provider else ""
     return PlayConfig(
         max_turns=int(raw.get("max_turns", base.max_turns)),
         driver_timeout_s=float(raw.get("driver_timeout_s", base.driver_timeout_s)),
-        driver_provider=str(drv.get("provider", base.driver_provider)),
-        driver_model=str(drv.get("model", base.driver_model)),
+        driver_provider=provider,
+        driver_model=str(drv.get("model", default_model)),
+        driver_base_url=str(drv.get("base_url", "")),
+        driver_api_key_env=str(drv.get("api_key_env", "")),
+        driver_reasoning_effort=str(drv.get("reasoning_effort", "")),
+        driver_images=bool(drv.get("images", True)),
+        web_shim=str(raw.get("web_shim", "")),
         max_total_games=int(raw.get("max_total_games", base.max_total_games)),
         slot_wait_s=float(raw.get("slot_wait_s", base.slot_wait_s)),
     )
@@ -156,6 +168,7 @@ class AppConfig:
     # outputs (shim DLL, stand-ins) fall back to it when repo_root lacks them (H-165).
     config_dir: Path | None = None
     play: PlayConfig = field(default_factory=PlayConfig)
+    config_file: Path | None = None  # Preserve even a nonstandard --config filename for child CLIs.
 
     def harness_output(self, *rel: str) -> Path:
         """An untracked harness build output (`tools/.../out/...`) under repo_root, else under config_dir.
@@ -362,5 +375,6 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         web_port=int(raw.get("web_port", 8770)),
         retail_frame_ms=int(raw.get("retail_frame_ms", 16)),
         config_dir=config_dir,
+        config_file=cfg_file.resolve() if cfg_file else None,
         play=_parse_play(raw.get("play")),
     )

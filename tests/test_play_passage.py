@@ -56,6 +56,58 @@ class Hall:
         return after
 
 
+@pytest.mark.parametrize("intervening_turn", [True, False])
+def test_hazard_pause_keeps_stair_route_until_player_moves(monkeypatch, intervening_turn):
+    s = Hall()
+    s.cur.update(nearby=[dict(ref=EXIT, ft=35, pos=[0, 640, 230])], target=None)
+    s.nav = object()
+    s.open = True
+    plans = []
+
+    def route(grid, start, goal, *args, **kwargs):
+        plans.append(start)
+        return [[0, 220, 160], [0, 520, 230]]
+
+    monkeypatch.setattr(skills, "_route", route)
+    monkeypatch.setattr(skills.hazards, "approaching", lambda *args: {"ref": "00000011"})
+    assert skills.go_to(s, EXIT)["outcome"] == "hazard_near"
+    if intervening_turn:
+        s.seq += 1
+    assert skills.go_to(s, EXIT)["outcome"] == "hazard_near"
+    assert len(plans) == (2 if intervening_turn else 1)
+
+
+def test_realign_only_after_substantial_sideways_door_displacement():
+    before = dict(pos=[0, 0, 10], mode=1, cell_id="09")
+    aim = [0, 150, 10]
+    moved = dict(before, pos=[92, -50, 10])
+    assert passage.realign(before, moved, aim) == [[92, -150, 10], [0, -145, 10]]
+    for other in (dict(mode=2), dict(cell_id="10"), dict(pos=[92, 55, 10]),
+                  dict(pos=[10, 0, 10]), dict(pos=[92, -50, 250]), dict(pos=None)):
+        assert passage.realign(before, {**moved, **other}, aim) is None
+
+
+def test_gate_recovery_steers_clear_then_rejoins_even_if_the_second_leg_is_blocked():
+    s = Hall()
+    gate = skills._GateWalk(s, EXIT)
+    goal = [0, 200, 0]
+    history = [0, 0]
+    gate.realign = [[90, -150, 0], [0, -145, 0]]
+    gate.align_until = 6
+    assert gate.steer([90, -50, 0], goal, 1, history) == [90, -150, 0]
+    assert gate.steer([90, -140, 0], goal, 4, history) == [0, -145, 0]
+    assert not history
+    assert gate.steer([90, -140, 0], goal, 9, history) == goal
+
+
+@pytest.mark.parametrize("ft", [35, 36])
+def test_actor_above_the_ceiling_does_not_trigger_aim_without_a_route(ft):
+    s = Hall()
+    s.cur.update(nearby=[dict(ref=EXIT, ft=ft, pos=[0, 25, 260])], target=None)
+    assert skills.go_to(s, EXIT)["outcome"] == "wrong_floor"
+    assert not s.inputs
+
+
 def approach(s):
     return vision.approach(s, {"can_approach": True, "ref": EXIT, "type": "DOOR", "static": False})
 
@@ -154,6 +206,16 @@ def test_do_not_join_stairs_mid_flight_when_a_floor_approach_is_available():
     assert list(pts[3]) in grid.route([0, 0, 0], [-100, 90, 230], off_factor=6)
 
 
+def test_short_indoor_links_keep_the_walker_on_the_landing():
+    # The railing separates the top of a flight from the parallel return path.
+    path = [[24, 71, 0], [92, 74, 0], [156, 36, 0]]
+    assert not skills.waypoint_passed([14, -35, -26], path, interior=True)
+    assert not skills.waypoint_passed([52, -3, 2], path[1:], interior=True)
+    assert skills.waypoint_passed([22, 54, 0], path, interior=True)
+    assert skills.waypoint_passed([77, 70, 0], path, interior=True)
+    assert skills.waypoint_passed([14, -35, -26], path, interior=False)
+
+
 @pytest.mark.parametrize(
     "after",
     [
@@ -183,3 +245,37 @@ def test_exit_survives_a_detour_until_the_driver_selects_a_different_exit():
     assert s.navigation.view(s.cur, 21) == {
         "last_exit_selected": {"ref": "000000C3", "leads_to": "Garden"}
     }
+
+
+def test_third_stuck_walk_to_one_target_says_it_is_likely_walled_off():
+    s = Hall()
+    s.blocked = True
+    s.stuck_targets = {}
+    first = skills.go_to(s, EXIT)
+    assert first["outcome"] == "stuck" and "repeated_stuck" not in first
+    assert s.stuck_targets == {EXIT: 1}
+    s.stuck_targets[EXIT] = 2  # two earlier tries from other spots, as after a rejoin
+    s.seq += 31
+    third = skills.go_to(s, EXIT)
+    assert third["outcome"] == "stuck" and third["repeated_stuck"]["count"] == 3
+    assert "another way" in third["repeated_stuck"]["hint"]
+
+
+def test_fourth_failed_target_is_refused_without_moving():
+    s = Hall()
+    s.names_index = SimpleNamespace(load_doors=set())
+    s.stuck_targets = {EXIT: skills.TARGET_GIVE_UP}
+    result = skills.go_to(s, EXIT)
+    assert result["outcome"] == "target_given_up" and result["steps"] == 0 and not s.inputs
+    s.stuck_targets[EXIT] = skills.TARGET_GIVE_UP - 1
+    assert skills.go_to(s, EXIT)["outcome"] != "target_given_up"
+
+
+def test_failed_load_door_is_not_given_up_unless_seen_locked():
+    s = Hall()
+    s.names_index = SimpleNamespace(load_doors={EXIT})  # AI-251 v15e: a tent's only exit
+    s.stuck_targets = {EXIT: skills.TARGET_GIVE_UP}
+    assert skills.go_to(s, EXIT)["outcome"] != "target_given_up"
+    locked = Hall()
+    locked.stuck_targets, locked.locked_refs = {EXIT: skills.TARGET_GIVE_UP}, {EXIT}
+    assert skills.go_to(locked, EXIT)["outcome"] == "target_given_up"

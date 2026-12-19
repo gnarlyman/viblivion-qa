@@ -5,8 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from pathlib import Path
 from typing import Any
+
+from vibqa.probes import PREFIX as PROBE_PREFIX
 
 SUBSYSTEM_MAP: dict[str, str] = {
     "s_fight": "Combat",
@@ -190,6 +193,23 @@ def import_confirmed_scenarios(source_repo: Path, scenarios_dir: Path) -> list[d
     return entries
 
 
+def append_scenario(scenarios_dir: Path, entry: dict, *, original: bytes) -> None:
+    """Publish a new scenario only if the registry still matches the reviewed snapshot."""
+    index_path = scenarios_dir / "index.json"
+    index = json.loads(original)
+    if any(row["name"] == entry["name"] for row in index["scenarios"]):
+        raise ValueError(f"Refusing to replace existing scenario {entry['name']}")
+    index["scenarios"].append(entry)
+    temp = index_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        temp.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+        if index_path.read_bytes() != original:
+            raise ValueError("Scenario registry changed during promotion")
+        temp.replace(index_path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def load_scenario_index(scenarios_dir: Path) -> list[dict[str, object]]:
     """Read scenarios/index.json if present."""
     index_path = scenarios_dir / "index.json"
@@ -255,11 +275,13 @@ def resolve_save_checkpoints(
     config_path: Path | None = None,
 ) -> list[dict[str, object]]:
     """Resolve situational + mandatory end-of-run save checkpoints without colliding with shots."""
+    name = str(scenario.get("name", ""))
+    if name.startswith(PROBE_PREFIX):
+        return []
     if checkpoints_cfg is None and config_path is not None:
         checkpoints_cfg = load_save_checkpoints_config(config_path)
     cfg_dict = checkpoints_cfg or {"default_end_save": True, "scenarios": {}}
     per_sc = cfg_dict.get("scenarios") or {}
-    name = str(scenario.get("name", ""))
     raw_list = scenario.get("save_checkpoints")
     if raw_list is None and isinstance(per_sc, dict):
         raw_list = per_sc.get(name, [])

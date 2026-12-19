@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 SHIM_FPS = 60
+RESUME_PLAY = "Dismiss the notification and resume play before reporting completion"
 TRANSPORT_RETRIES = 3  # driver launch retries at the same frozen observation
 # Look is `counts * fMouseSensitivity` radians with no frame-time scaling (PlayerCharacter.cpp); the
 # sandbox INI pins fMouseSensitivity=0.0020, so 500 counts per radian.
@@ -36,10 +37,19 @@ KEY_DIK: dict[str, int] = {
     "ready": 0x21,
     "jump": 0x12,
     "sneak": 0x1D,
+    "wait_menu": 0x14,  # T opens the Wait menu. Confirming a duration is separate.
     "tab": 0x0F,  # senses v3: closes the inventory, journal and container menus
     "inventory": 0x3C,  # F2
     "magic": 0x3D,  # F3
     "cast": 0x2E,
+    "quick1": 0x02,
+    "quick2": 0x03,
+    "quick3": 0x04,
+    "quick4": 0x05,
+    "quick5": 0x06,
+    "quick6": 0x07,
+    "quick7": 0x08,
+    "quick8": 0x09,
     "map": 0x3E,  # senses v3: F4, the map menu (its tabs hold the journal)
     "run": 0x2A,  # left shift (harness walks only; HOLD_RUN experiment)
     "quicksave": 0x3F,  # F5, harness only (vibqa.play.checkpoints): never in a model's PRESS_KEYS
@@ -50,8 +60,17 @@ PRESS_KEYS = ("pov", "ready", "jump", "sneak")
 ACTIVATE_FRAMES = 180
 TAP_DOWN_FRAMES = 3  # key held for 3 frames on a tap (activate / press)
 PRESS_FRAMES = 30
+# A press of jump or cast with a count repeats it this many frames apart: enough to land between
+# jumps, or to finish a cast animation (a cast pressed 30 frames after the last one is ignored;
+# AI-251 v15n landed about one Shield in three; at 100 frames apart v15o's magicka fell by one cost
+# per two presses). The counts fill one turn (MAX_TURN_FRAMES).
+REPEAT_FRAMES = {"jump": 60, "cast": 150}
+MAX_REPEAT = {"jump": 10, "cast": 4}
+JUMP_REPEAT_FRAMES = REPEAT_FRAMES["jump"]
+MAX_JUMP_COUNT = MAX_REPEAT["jump"]
 
 # TESFormDef.h ENUM_FORM_ID (the base form's cFormType) -> the record type shown to the model.
+ITEM_TYPES = {"ALCH", "AMMO", "APPA", "ARMO", "BOOK", "CLOT", "INGR", "KEYM", "MISC", "SGST", "SLGM", "WEAP"}
 FORM_TYPES: dict[int, str] = {
     18: "ACTI",
     19: "APPA",
@@ -78,6 +97,8 @@ FORM_TYPES: dict[int, str] = {
     41: "SBSP",
     42: "SGST",
 }
+
+ACCESS_WARNING_TYPES = frozenset({"DOOR", "BOOK", "CONT", "ALCH", "MISC"})
 
 ACTION_TYPES = ("look", "move", "activate", "wait", "press", "done", "give_up")
 # Senses v2 (spec section 14): the `nearby` list and the authored `go_to` skill.
@@ -112,8 +133,23 @@ def _num(obj: dict[str, Any], key: str, lo: float, hi: float) -> float:
     return float(v)
 
 
+def _pitch(obj: dict[str, Any]) -> float:
+    """Pitch up to straight up or down is clamped to the 60-degree limit: the view stops there anyway,
+    and three -70 requests in a row ended AI-251 v15b. Past 90 degrees the request is still invalid."""
+    v = _num(obj, "pitch_deg", -90, 90)
+    return max(-60.0, min(60.0, v))
+
+
 def _words(text: str) -> int:
     return len(str(text).split())
+
+
+def action_key_error(typ: str, extra: set[str], spec: dict[str, bool]) -> str:
+    """A repair hint that names the allowed action shape, not just the unexpected key."""
+    message = f"unknown keys for {typ}: {sorted(extra)}; allowed keys: {sorted(spec)}"
+    if typ == "activate":
+        message += '; send {"type":"activate"} only and use the current crosshair target'
+    return message
 
 
 def validate_reply(
@@ -124,6 +160,7 @@ def validate_reply(
     allow_raw: bool = False,
     clean: bool = False,
     menu_kind: str | None = None,
+    resume_play: bool = False,
     n_results: int = 0,
     n_markers: int | None = None,
     n_options: int | None = None,
@@ -143,7 +180,7 @@ def validate_reply(
     if senses >= 3:
         from vibqa.play.v3 import validate_reply_v3
 
-        return validate_reply_v3(
+        validated = validate_reply_v3(
             reply,
             nearby_refs=nearby_refs,
             n_markers=n_markers,
@@ -152,6 +189,9 @@ def validate_reply(
             menu_kind=menu_kind,
             n_results=n_results,
         )
+        if resume_play and validated["action"]["type"] == "done":
+            raise ActionError(RESUME_PLAY)
+        return validated
     if not isinstance(reply, dict):
         raise ActionError("reply must be a JSON object")
     extra = set(reply) - set(_REPLY_KEYS)
@@ -178,14 +218,14 @@ def validate_reply(
     spec = _ACTION_KEYS[typ]
     extra = set(action) - set(spec)
     if extra:
-        raise ActionError(f"unknown keys for {typ}: {sorted(extra)}")
+        raise ActionError(action_key_error(typ, extra, spec))
     for k, req in spec.items():
         if req and k not in action:
             raise ActionError(f"action.{k} is required for {typ}")
     out: dict[str, Any] = {"type": typ}
     if typ == "look":
         out["yaw_deg"] = _num(action, "yaw_deg", -180, 180) if "yaw_deg" in action else 0.0
-        out["pitch_deg"] = _num(action, "pitch_deg", -60, 60) if "pitch_deg" in action else 0.0
+        out["pitch_deg"] = _pitch(action) if "pitch_deg" in action else 0.0
         out["stop_on_target"] = _bool(action, "stop_on_target", True)
     elif typ == "move":
         if action["dir"] not in MOVE_DIRS:
@@ -325,6 +365,17 @@ def look_counts(yaw_deg: float, pitch_deg: float) -> tuple[int, int]:
     return dx, dy
 
 
+def compile_move(action: dict[str, Any], seq: int, *, frames: int) -> TurnFile:
+    """Compile a movement pulse with both key edges inside its turn."""
+    dik = KEY_DIK[action["dir"]]
+    return TurnFile(
+        seq=seq,
+        frames=frames,
+        stop_on_target=bool(action["stop_on_target"]),
+        lines=[f"0 key_down 0x{dik:02X}", f"{frames - 1} key_up 0x{dik:02X}"],
+    )
+
+
 def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
     """Compile a validated physical action to a turn file. `done` / `give_up` are not compiled."""
     typ = action["type"]
@@ -346,15 +397,7 @@ def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
         # One more frame after the last motion, so the turn's pick result is seen before it ends.
         return TurnFile(seq=seq, frames=n + 1, stop_on_target=bool(action["stop_on_target"]), lines=lines)
     if typ == "move":
-        n = ms_to_frames(action["ms"])
-        n = max(2, n)
-        dik = KEY_DIK[action["dir"]]
-        return TurnFile(
-            seq=seq,
-            frames=n,
-            stop_on_target=bool(action["stop_on_target"]),
-            lines=[f"0 key_down 0x{dik:02X}", f"{n - 1} key_up 0x{dik:02X}"],
-        )
+        return compile_move(action, seq, frames=max(2, ms_to_frames(action["ms"])))
     if typ == "activate":
         dik = KEY_DIK["activate"]
         return TurnFile(
@@ -369,6 +412,14 @@ def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
         )
     if typ == "press":
         dik = KEY_DIK[action["key"]]
+        count = int(action.get("count", 1))
+        if count > 1:  # repeated jumps or casts (skill practice), one landing or cast apart
+            gap = REPEAT_FRAMES[action["key"]]
+            lines = []
+            for i in range(count):
+                t = i * gap
+                lines += [f"{t} key_down 0x{dik:02X}", f"{t + TAP_DOWN_FRAMES} key_up 0x{dik:02X}"]
+            return TurnFile(seq=seq, frames=count * gap, stop_on_target=False, lines=lines)
         return TurnFile(
             seq=seq,
             frames=PRESS_FRAMES,
@@ -395,6 +446,32 @@ def compile_action(action: dict[str, Any], seq: int) -> TurnFile:
             if c.isupper():
                 lines.append(f"{f + 4} key_up 0x2A")
         return TurnFile(seq=seq, frames=len(name) * 6 + 6, stop_on_target=False, lines=lines)
+    if typ == "console":
+        # Console recovery is deliberately limited by validate_reply_v3 to `tcl`.
+        # Open the console with the grave key, type the ASCII command with physical
+        # DIK taps, execute it with Enter, then close the console again.
+        if action.get("command") != "tcl":
+            raise ValueError("console input here is restricted to tcl")
+        console_keys = {"t": 0x14, "c": 0x2E, "l": 0x26}
+        lines: list[str] = []
+        f = 0
+
+        def tap(dik: int, extra: int = 0) -> None:
+            nonlocal f
+            lines.append(f"{f} key_down 0x{dik:02X}")
+            lines.append(f"{f + 1} key_up 0x{dik:02X}")
+            f += 3 + extra
+
+        tap(0x29)
+        f += 8
+        for char in "tcl":
+            tap(console_keys[char])
+            f += 1
+        f += 8
+        tap(0x1C)
+        f += 12
+        tap(0x29)
+        return TurnFile(seq=seq, frames=f + 8, stop_on_target=False, lines=lines)
     raise ValueError(f"{typ} actions are not compiled to input")
 
 
@@ -465,13 +542,16 @@ def target_of(obs: dict[str, Any], names: dict[str, str]) -> dict[str, Any] | No
 
 # Senses v2 `nearby` (spec 14.2, tier P).
 NEARBY_RADIUS = 2000.0
-# Live creatures and hostile people are listed farther out (H-196): in Go Fish a fish killed one quest stage
+# Live creatures and hostile people are listed farther out (AI-7): in Go Fish a fish killed one quest stage
 # early leaves every later marker on a corpse, and the live fish waits at the next spawn point, 3,939 units
 # on. 4000 is the shim's own `nearby` radius (kNearbyRadius), so nothing farther can be listed anyway.
 NEARBY_HOSTILE_RADIUS = 4000.0
 NEARBY_MAX = 12
 # Horizontal field of view of the first-person camera (fDefaultFOV, 75 degrees in the sandbox INI).
 VIEW_FOV_DEG = 75.0
+LOCK_PROMPTS = frozenset({
+    "very easy", "easy", "average", "hard", "very hard", "needs a key", "requires a key",
+})
 # Always listed while within the radius: what a player navigates by.
 NEARBY_ALWAYS = ("DOOR", "NPC_", "CREA")
 # Listed (nearest first, up to NEARBY_MAX in all) when they have a display name.
@@ -628,7 +708,11 @@ def model_observation(
 
 
 def last_summary(
-    action: dict[str, Any] | None, before: dict[str, Any], after: dict[str, Any]
+    action: dict[str, Any] | None,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    movement: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """`last` for the next observation: what the previous action asked for and what actually happened."""
     if action is None:
@@ -648,7 +732,10 @@ def last_summary(
         out["asked_ms"] = action["ms"]
         if before.get("pos") and after.get("pos"):
             out["moved"] = round(math.dist(before["pos"][:2], after["pos"][:2]), 1)
-    elif action["type"] in ("go_to", "attack"):
+        if movement is not None:
+            out["frames"] = movement["frames_run"]
+            out["result"] = movement
+    elif action["type"] in ("go_to", "attack", "follow"):
         for k in ("ref", "marker"):
             if k in action:
                 out[k] = action[k]

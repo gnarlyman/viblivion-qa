@@ -13,31 +13,36 @@ import math
 import re
 import struct
 import zlib
-from collections import defaultdict, deque
-from collections.abc import Iterator
-from heapq import nsmallest
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterator, Sequence
+from functools import lru_cache
+from heapq import heappop, heappush, nsmallest
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, NamedTuple
 
+from vibqa.compare.ess_diff import SKILL_NAMES
+from vibqa.play import advancement, hazards, magic
 from vibqa.play import esm_names as E
-from vibqa.play.protocol import fmt_id, parse_hex_id
+from vibqa.play.protocol import ITEM_TYPES, fmt_id, parse_hex_id
 
-_VERSION = 1
+_VERSION = 17
 _CELL_SIZE = 4096
-_UNAVAILABLE = 0x20 | 0x800  # deleted or initially disabled
+_SCENERY_RADIUS = 640  # Allow for pivots at different heights within one structure.
+_OPEN_WORLDSPACE = 0x3C
+_REGION_MAX_DOORS = 3
+_DELETED, _DISABLED = 0x20, 0x800
 _FORM_TYPES = E.NAMED_TYPES | {b"LVLC"}
 _PLACED_TYPES = {b"REFR", b"ACHR", b"ACRE"}
 _ACTOR_TYPES = {"NPC_", "CREA", "LVLC"}
 _STRUCTURES = {b"CELL", b"WRLD"}
-_TOP_GROUPS = _FORM_TYPES | _STRUCTURES
-_ITEM_TYPES = {"ALCH", "AMMO", "APPA", "ARMO", "BOOK", "CLOT", "INGR", "KEYM", "MISC", "SGST", "SLGM", "WEAP"}
+_TOP_GROUPS = _FORM_TYPES | _STRUCTURES | {b"SCPT", b"PACK", b"STAT"}
 _TYPE_QUERIES = {
     "actor": _ACTOR_TYPES,
     "container": {"CONT"},
     "creature": {"CREA", "LVLC"},
     "door": {"DOOR"},
-    "item": _ITEM_TYPES,
+    "item": ITEM_TYPES,
     "npc": {"NPC_"},
     "person": {"NPC_"},
     "place": {"CELL", "PLACE"},
@@ -72,28 +77,158 @@ class _Record(NamedTuple):
     pos: Point | None
     link: int | None = None
     approach: tuple[float, float, float, float] | None = None
+    mapped_lock: bool = False
+    loose_base: str | None = None
+
+
+class _Arrival(NamedTuple):
+    transitions: int
+    first: _Record
+    landing: _Record
+    walk: float
+    second_ref: int = 0
+    walk_to_second: float = 0
 
 
 def _words(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", text.casefold()))
 
 
+def _mesh_label(model: bytes) -> str:
+    """A readable description from the visible model, never a reference or quest editor ID."""
+    filename = E._zstr(model).replace("\\", "/").rsplit("/", 1)[-1]
+    if not filename.lower().endswith(".nif") or "marker" in filename.lower():
+        return ""
+    words = re.findall(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+", filename[:-4])
+    return " ".join(word for word in words if len(word) > 1)[:80]
+
+
+@lru_cache(maxsize=8)
+def _cell_scenery(data: str) -> dict:
+    return json.loads(data)
+
+
+def _services(aidt: bytes) -> list[str]:
+    """TES4 NPC_ AI data. Capabilities do not imply stock, hours or willingness."""
+    if len(aidt) != 12:
+        return []
+    flags, skill, cap = struct.unpack_from("<IbB", aidt, 4)
+    offers = []
+    if flags & (1 << 14) and 0 <= skill < len(SKILL_NAMES) and 0 < cap <= 100:
+        offers.append("Trainer " + SKILL_NAMES[skill])
+    if flags & (1 << 13):
+        offers.append("Potion merchant")
+    if flags & (1 << 11):
+        offers.append("Spell merchant")
+    if flags & (1 << 17):
+        offers.append("Repair service")
+    for bit, category in ((0, "Weapon"), (1, "Armor"), (2, "Clothing"), (3, "Book"), (10, "General")):
+        if flags & (1 << bit):
+            offers.append(category + " merchant")
+    return offers
+
+
+def offers_service(offers: list[str], term: str) -> bool:
+    return any(o.casefold() == term or (term == "trainer" and o.startswith("Trainer ")) for o in offers)
+
+
+def service_info(provider: dict, term: str) -> dict:
+    """A provider's spell list is a search lead. Only the live menu can confirm a sale."""
+    offers = provider["offers"]
+    if term.startswith("spell merchant ") and "Spell merchant" in offers:
+        query = term.removeprefix("spell merchant ").strip()
+        novice = query == "novice" or query.startswith("novice ")
+        if novice:
+            query = query[6:].strip()
+        matches = [
+            {k: v for k, v in spell.items() if k != "effects" and v != ""}
+            for spell in provider.get("spells", [])
+            if (not novice or spell.get("base_min_skill") == 0)
+            and any(query in word.casefold() for word in (spell["name"], spell["school"], *spell["effects"]))
+        ]
+        if matches:
+            matches.sort(key=lambda spell: (spell.get("base_min_skill", 101), spell["name"]))
+            return {"possible_services": offers, "possible_spells": matches[:3]}
+    if offers_service(offers, term):
+        return {"possible_services": offers}
+    return {}
+
+
+def _seller_spells(data: bytes, catalog: magic.Catalog, skills: advancement.Training) -> list[dict]:
+    spells = []
+    for field, raw in E._subrecords(data):
+        if field != b"SPLO" or len(raw) != 4:
+            continue
+        form = fmt_id(struct.unpack("<I", raw)[0])
+        spell = catalog.describe(form)
+        if spell.get("kind") != "spell" or not spell.get("name"):
+            continue
+        entry = {"name": spell["name"], "school": skills.skill(spell) or ""}
+        entry["effects"] = [effect["effect"] for effect in spell.get("effects", [])]
+        if form in skills.spell_min_skill:
+            entry["base_min_skill"] = skills.spell_min_skill[form]
+        if entry not in spells:
+            spells.append(entry)
+    return spells
+
+
 class World:
     """An index of master-file placements. Static search results are never live action targets."""
 
-    def __init__(self, cells: dict[int, _Cell], worlds: dict[int, str], records: list[_Record]) -> None:
+    def __init__(
+        self,
+        cells: dict[int, _Cell],
+        worlds: dict[int, str],
+        records: list[_Record],
+        risks: dict[str, dict] | None = None,
+        providers: dict[str, dict] | None = None,
+        books: dict[str, tuple[str, str]] | None = None,
+        owners: dict[str, list[int] | None] | None = None,
+        schedules: dict[str, list] | None = None,
+        scenery: dict[str, str] | None = None,
+    ) -> None:
+        self._scenery = scenery or {}
+        self._owners = owners or {}
+        self._schedules = schedules or {}
+        self._people: dict[str, list[_Record]] = defaultdict(list)
+        self.providers = providers or {}
+        self._providers = [r for r in records if r.kind == "NPC_" and fmt_id(r.ref) in self.providers]
+        self._skill_books: dict[str, list[tuple[_Record, str]]] = defaultdict(list)
+        self._loose: dict[str, list[_Record]] = defaultdict(list)
+        self.hazards = {ref: info for ref, info in (risks or {}).items() if "effect" in info}
+        self.restoratives = {ref: info for ref, info in (risks or {}).items() if "restores" in info}
         self._cells = cells
         self._worlds = worlds
         self._by_ref = {r.ref: r for r in records if r.kind == "DOOR"}
         self._by_name: dict[str, list[_Record]] = defaultdict(list)
         self._by_type: dict[str, dict[int, list[_Record]]] = defaultdict(lambda: defaultdict(list))
         self._edges: dict[Space, list[tuple[Space, _Record]]] = defaultdict(list)
+        self._regions: dict[Space, str] = {}
+        self._map_points: dict[str, list[_Record]] = defaultdict(list)
+        self._landmarks: dict[int, list[_Record]] = defaultdict(list)
+        self._incoming: dict[int, list[tuple[_Record, _Record]]] = defaultdict(list)
         for record in records:
+            if record.loose_base:
+                self._loose[record.loose_base].append(record)
+            if record.kind == "NPC_":
+                self._people[_words(record.name)].append(record)
+            if record.kind == "BOOK" and books and (book := books.get(fmt_id(record.ref))):
+                base, skill = book
+                self._skill_books[skill].append((record, base))
+            if record.kind in ("PLACE", "MAP_STOP"):
+                self._map_points[_words(record.name)].append(record)
+                if record.kind == "MAP_STOP":
+                    continue  # Parent-controlled. Only resolve when named by the live map.
+                if record.pos and record.name and (where := cells.get(record.cell)) and where.world:
+                    self._landmarks[where.world].append(record)
             self._by_name[_words(self._name(record))].append(record)
             self._by_type[record.kind][record.cell].append(record)
             dest = self._by_ref.get(record.link) if record.link is not None else None
             if dest is not None and self._space(record.cell) != self._space(dest.cell):
                 self._edges[self._space(record.cell)].append((self._space(dest.cell), record))
+                target_world = self._cells[dest.cell].world
+                if target_world is not None and self._cells[record.cell].world is not None:
+                    self._incoming[target_world].append((record, dest))
 
     def _space(self, cell: int) -> Space:
         world = self._cells[cell].world
@@ -111,15 +246,119 @@ class World:
         cell = parse_hex_id(cell_id)
         return fmt_id(self._cells[cell].world) if cell is not None and cell in self._cells else None
 
+    def area_kind(self, cell_id: str) -> str | None:
+        """The open world and a walled city are both outdoors but separated by load doors."""
+        cell = self._cells.get(parse_hex_id(cell_id))
+        if not cell:
+            return None
+        if cell.world is None:
+            return "interior"
+        return "open world" if cell.world == _OPEN_WORLDSPACE else "separate exterior"
+
+    def _region(self, cell: int) -> str:
+        space = self._space(cell)
+        if space not in self._regions:
+            self._regions[space] = self._find_region(space)
+        return self._regions[space]
+
+    def _find_region(self, origin: Space) -> str:
+        def name(world: int) -> str:
+            return self._worlds.get(world, "").strip() if world != _OPEN_WORLDSPACE else ""
+
+        exterior, ref = origin
+        if exterior:
+            return name(ref)
+        visited = {origin}
+        frontier = {origin}
+        for _ in range(_REGION_MAX_DOORS):
+            next_rooms = set()
+            exits = set()
+            for room in frontier:
+                for dest, door in self._edges.get(room, ()):
+                    if dest in visited or self._by_ref[door.link].link != door.ref:
+                        continue
+                    if dest[0]:
+                        if name(dest[1]):
+                            exits.add(dest[1])
+                    else:
+                        next_rooms.add(dest)
+            if exits:
+                return name(next(iter(exits))) if len(exits) == 1 else ""
+            if not next_rooms:
+                break
+            visited.update(next_rooms)
+            frontier = next_rooms
+        return ""
+
+    def walk_estimates(
+        self, cell_id: str, pos: list[float], target: str, stops: list[str]
+    ) -> tuple[float, dict[str, float]] | None:
+        """Estimate remaining walks from here and from eligible map stops.
+
+        Work backwards from the destination through directed exterior gates. Distances
+        are straight lines within a worldspace. No coordinates cross a loading door.
+        """
+        cell = parse_hex_id(cell_id)
+        if cell not in self._cells or not pos or self._cells[cell].world is None:
+            return None
+        matches = self._map_points.get(_words(target), ())
+        if len(matches) != 1 or not matches[0].pos:
+            return None
+        goal = matches[0]
+        world = self._cells[goal.cell].world
+        if world is None:
+            return None
+        todo = [(0.0, goal.ref, goal)]
+        settled = set()
+        legs: dict[int, list[tuple[float, Point]]] = defaultdict(list)
+        while todo:
+            cost, ref, point = heappop(todo)
+            if ref in settled or point.pos is None:
+                continue
+            settled.add(ref)
+            space = self._cells[point.cell].world
+            assert space is not None
+            legs[space].append((cost, point.pos))
+            for door, landing in self._incoming[space]:
+                if door.ref not in settled and landing.pos:
+                    heappush(todo, (cost + math.dist(landing.pos[:2], point.pos[:2]), door.ref, door))
+
+        def distance(origin, xy):
+            return min((cost + math.dist(xy[:2], end[:2]) for cost, end in legs.get(origin, ())),
+                       default=math.inf)
+
+        here = distance(self._cells[cell].world, pos)
+        estimates = {}
+        for name in stops:
+            points = self._map_points.get(_words(name), ())
+            if len(points) == 1 and points[0].pos:
+                d = distance(self._cells[points[0].cell].world, points[0].pos)
+                if math.isfinite(d):
+                    estimates[name] = d
+        return here, estimates
+
     def exits(self, cell_id: str, pos: list[float], previous: str | None, limit: int) -> list[dict]:
         """Linked departures from this interior or worldspace, keeping return doors available."""
         cell = parse_hex_id(cell_id)
         if cell not in self._cells:
             return []
-        edges = self._edges.get(self._space(cell), ())
+        origin = self._space(cell)
+        edges = self._edges.get(origin, ())
+        # From a city the nearest eight loading doors may all enter houses. Preserve
+        # nearby exits to other exterior spaces, without promoting distant cities
+        # across the wilderness. Keep room for local doors and intentional returns.
+        departures = []
+        if origin[0]:
+            departures = nsmallest(
+                min(2, limit),
+                (door for space, door in edges if space[0] and self._distance(pos, door) <= 3 * _CELL_SIZE),
+                key=lambda door: (self._distance(pos, door), door.ref),
+            )
         ranked = nsmallest(
-            limit, edges,
+            limit,
+            edges,
             key=lambda pair: (
+                pair[1] not in departures,
                 bool(previous and self.door_destination(fmt_id(pair[1].ref)) == previous),
                 self._distance(pos, pair[1]),
                 pair[1].ref,
@@ -134,9 +373,176 @@ class World:
         other = self._by_ref.get(door.link) if door else None
         return fmt_id(other.cell) if other else None
 
+    def interior_link(self, cell_id: str, ref: str) -> tuple[str, Point, Point] | None:
+        """Walkable sides of a reciprocal door pair inside one interior, in travel order."""
+        door = self._by_ref.get(parse_hex_id(ref))
+        if not door or door.kind != "DOOR" or door.cell != parse_hex_id(cell_id) or not door.link:
+            return None
+        other = self._by_ref.get(door.link)
+        if (
+            not other or other.kind != "DOOR" or other.cell != door.cell or other.link != door.ref
+            or self._cells[door.cell].world is not None or not door.approach or not other.approach
+        ):
+            return None
+        return door.name, tuple(door.approach[:3]), tuple(other.approach[:3])
+
     def place(self, cell_id: str) -> str:
         cell = parse_hex_id(cell_id)
         return self._cell_name(cell) if cell is not None and cell in self._cells else ""
+
+    def known_place(self, name: str) -> bool:
+        """Exact atlas name, independent of discovery or travel permission."""
+        key = _words(name)
+        return bool(key and (
+            key in self._map_points or any(r.kind == "CELL" for r in self._by_name.get(key, ()))
+        ))
+
+    def location_label(self, cell_id: str, pos: list[float] | None) -> str:
+        """A viewer label. A nearby landmark does not establish entry, discovery or travel access."""
+        cell = self._cells.get(parse_hex_id(cell_id))
+        if not cell:
+            return ""
+        if cell.name or cell.world != _OPEN_WORLDSPACE:
+            return self.place(cell_id)
+        if pos and len(pos) >= 2 and all(type(v) in (float, int) and math.isfinite(v) for v in pos[:2]):
+            distance, name = min(
+                ((math.dist(pos[:2], r.pos[:2]), r.name) for r in self._landmarks[cell.world]),
+                default=(float("inf"), ""),
+            )
+            if distance <= 8192:
+                return "Near " + name
+        return "Cyrodiil wilderness"
+
+    def schedule(
+        self, name: str, hour: float | None, stages: dict[int, int] | None = None,
+        script_only: frozenset[int] = frozenset(),
+    ) -> dict | None:
+        """Daily package locations, ordered by time match then original package order."""
+        key = _words(name)
+        if len(key) < 3:
+            return None
+        matches = self._people.get(key) or [
+            record for who, records in self._people.items() if set(key.split()) <= set(who.split())
+            for record in records
+        ]
+        if len(matches) != 1:
+            return None
+        person = matches[0]
+        options = []
+        starts: list[tuple[bool, bool, int]] = []
+        known_hour = type(hour) in (int, float) and 0 <= hour < 24
+        for start, duration, cell, conditional, conditions in self._schedules.get(fmt_id(person.ref), []):
+            if cell not in self._cells or not (place := self._cell_name(cell)):
+                continue
+            if any(
+                type(stage := (stages or {}).get(form)) is int and not _matches(stage, op, limit)
+                for form, op, limit in conditions
+            ):
+                continue
+            # Script locals alone give no evidence of reaching a later stage.
+            # Prefer competing leads, but never eliminate one from this hint.
+            uncertain = any(
+                form in script_only and form not in (stages or {}) and not _matches(0, op, limit)
+                for form, op, limit in conditions
+            )
+            window = f"{start:02d}:00-{(start + duration) % 24:02d}:00"
+            active = known_hour and (hour - start) % 24 < duration
+            hit = {"place": place, "hours": window, "conditional": conditional}
+            if known_hour:
+                hit["now"] = bool(active)
+            if (uncertain, active, hit) not in options:
+                options.append((uncertain, active, hit))
+                starts.append((uncertain, conditional, start))
+        if not options:
+            return None
+        options.sort(key=lambda item: (item[0], not item[1]))
+        out = {
+            "name": person.name, "possible_places": [v for _, _, v in options[:4]],
+            "source": "Daily schedules only. Conditions, travel and other plans may override them. "
+                      "Check the journal and survey for a live sighting.",
+        }
+        if known_hour:
+            out["game_time"] = f"{int(hour):02d}:{int(hour % 1 * 60):02d}"
+            later = sorted(
+                (s for u, c, s in starts if not u and not c and (s - hour) % 24 > 0),
+                key=lambda s: (s - hour) % 24,
+            )
+            if any(active for _, active, _ in options) and later:
+                # AI-251 v17d: at 06:47 the Countess's 06:00-08:00 place was empty (still on her way
+                # after a 6-hour wait). Haiku made 2-second waits until the stall detector ended the
+                # run, with her 08:00 throne window an hour off.
+                nxt = later[0]
+                wait = math.ceil((nxt - hour) % 24)
+                place = next((h["place"] for _, _, h in options if h["hours"].startswith(f"{nxt:02d}:")), "")
+                out["if_not_seen_now"] = {
+                    "next_window_starts": f"{nxt:02d}:00", "hours_to_wait": wait,
+                    "hint": (
+                        "This survey is where they should be now. Short waits of a few seconds do not "
+                        "move a schedule: people may still be on their way or held by something else. "
+                        f"Do something useful nearby, or press wait_menu and wait about {wait} hours, "
+                        f"then look {'in ' + place if place else 'again'} after {nxt:02d}:00."
+                    ),
+                }
+            if not any(active for _, active, _ in options):
+                # AI-257: at night both models searched for Orgnolf and Chanel ten times each, room to
+                # room, while no daily routine placed them anywhere; they were in private quarters.
+                firm = [s for u, c, s in starts if not u and not c] or [s for u, _, s in starts if not u] or [
+                    s for _, _, s in starts
+                ]
+                nxt = min(firm, key=lambda s: (s - hour) % 24)
+                wait = math.ceil((nxt - hour) % 24) or 24
+                out["not_scheduled_now"] = {
+                    "next_window_starts": f"{nxt:02d}:00",
+                    "hours_to_wait": wait,
+                    "hint": (
+                        f"No recorded routine places {person.name} anywhere at this hour: they may be "
+                        "asleep, in a private and often locked room, or on a routine the map does not "
+                        "record. If a survey here does not show them, stop searching room to room. Do "
+                        "other nearby tasks, or in a safe place press wait_menu and wait about "
+                        f"{wait} hours, then look in the place whose hours start at {nxt:02d}:00."
+                    ),
+                }
+        # A conditional package applies only while its unknown condition holds; otherwise the
+        # person keeps the unconditional one. AI-251 v16o searched Orgnolf's conditional Great Hall
+        # entry until it stalled, while his unconditional place was the Private Quarters.
+        places = out["possible_places"]
+        if places and places[0]["conditional"]:
+            plain = [h for u, a, h in options if not h["conditional"] and not u and a] or [
+                h for u, _, h in options if not h["conditional"] and not u
+            ]
+            if plain:
+                out["if_not_found"] = {
+                    **plain[0],
+                    "hint": "The conditional places apply only while their conditions hold. If the person "
+                            "is not there, look here next instead of searching the same place again.",
+                }
+        return out
+
+    def region(self, cell_id: str) -> str:
+        """Named exterior associated with this cell, including connected interiors."""
+        cell = parse_hex_id(cell_id)
+        return self._region(cell) if cell in self._cells else ""
+
+    def lock_leads(self, cell: int) -> list[_Record]:
+        """Unkeyed container placements with no explicit or inherited ownership record."""
+        if fmt_id(cell) in self._owners:
+            return []
+        return [
+            r for r in self._by_type.get("CONT", {}).get(cell, ())
+            if r.mapped_lock and r.pos is not None and fmt_id(r.ref) not in self._owners
+        ]
+
+    def owner_match(self, ref: str, cell_id: str, ranks: dict[str, int]) -> bool | None:
+        """Static reference overrides its cell. A match never establishes live permission."""
+        ref_id = parse_hex_id(ref)
+        if not ref_id or ref_id >= 0x01000000:
+            return None
+        entry = self._owners.get(fmt_id(ref_id), self._owners.get(fmt_id(parse_hex_id(cell_id))))
+        if not entry:
+            return None
+        owner, required = entry
+        rank = ranks.get(fmt_id(owner))
+        return type(rank) is int and rank >= required
 
     def _cell_name(self, cell: int) -> str:
         info = self._cells[cell]
@@ -174,35 +580,93 @@ class World:
         return hit
 
     @staticmethod
-    def _distance(position: list[float], record: _Record) -> float:
+    def _distance(position: Sequence[float], record: _Record) -> float:
         if len(position) < 2 or record.pos is None:
             return math.inf
         axes = min(len(position), 3)
         return math.dist(position[:axes], record.pos[:axes])
 
     def _routes(
-        self, cell: int, position: list[float], destinations: set[Space]
-    ) -> dict[Space, tuple[int, _Record]]:
+        self, cell: int, position: list[float], destinations: set[Space], *, nearest_first: bool = False
+    ) -> dict[Space, list[_Arrival]]:
+        """Keep each landing at minimum door depth. Compare distances only within one space."""
         if not destinations:
             return {}
         origin = self._space(cell)
-        edges = sorted(
-            self._edges.get(origin, ()), key=lambda edge: (self._distance(position, edge[1]), edge[1].ref)
-        )
-        todo = deque([(dest, 1, door) for dest, door in edges])
-        routes: dict[Space, tuple[int, _Record]] = {}
+        frontier = {origin}
         visited = {origin}
-        while todo:
-            space, steps, door = todo.popleft()
-            if space in visited:
-                continue
-            visited.add(space)
-            if space in destinations:
-                routes[space] = (steps, door)
-                if len(routes) == len(destinations):
-                    break
-            todo.extend((dest, steps + 1, door) for dest, _ in self._edges.get(space, ()))
+        routes: dict[Space, list[_Arrival]] = defaultdict(list)
+        depth = 0
+        while frontier and not destinations.issubset(visited):
+            depth += 1
+            following = set()
+            for space in frontier:
+                for dest, door in self._edges.get(space, ()):
+                    if dest in visited or door.link is None:
+                        continue
+                    if space == origin:
+                        cost, first = self._distance(position, door), door
+                        second_ref, walk_to_second = 0, 0.0
+                    else:
+                        # One best approach per outgoing door bounds the search even
+                        # when several gates lead into the same city.
+                        cost, first, second_ref, walk_to_second = min(
+                            (
+                                a.walk if nearest_first
+                                else a.walk + self._distance(a.landing.pos or (), door),
+                                a.first, a.second_ref, a.walk_to_second,
+                            )
+                            for a in routes[space]
+                        )
+                        if depth == 2:
+                            second_ref, walk_to_second = door.ref, cost
+                    routes[dest].append(_Arrival(
+                        depth, first, self._by_ref[door.link], cost, second_ref, walk_to_second,
+                    ))
+                    following.add(dest)
+            frontier = following
+            visited.update(frontier)
         return routes
+
+    def parallel_gates(self, ref: str) -> list[tuple[dict, dict]]:
+        """All reciprocal passages between the same two exterior worldspaces."""
+        door = self._by_ref.get(parse_hex_id(ref))
+        landing = door and self._by_ref.get(door.link)
+        if not door or not landing or landing.link != door.ref:
+            return []
+        source, dest = self._space(door.cell), self._space(landing.cell)
+        if not source[0] or not dest[0] or source == dest:
+            return []
+        return [
+            (self._describe(gate), self._describe(other))
+            for space, gate in self._edges[source]
+            if space == dest and (other := self._by_ref.get(gate.link)) and other.link == gate.ref
+        ]
+
+    def interior_crossings(self, ref: str, limit: int) -> list[tuple[dict, dict, dict, dict]]:
+        """Reciprocal door pairs that cross one interior and return to the same worldspace."""
+        entrance = self._by_ref.get(parse_hex_id(ref))
+        arrival = entrance and self._by_ref.get(entrance.link)
+        if not entrance or not arrival or arrival.link != entrance.ref:
+            return []
+        exterior, interior = self._space(entrance.cell), self._space(arrival.cell)
+        if not exterior[0] or interior[0] or entrance.approach is None or arrival.approach is None:
+            return []
+        crossings = []
+        for space, exit_door in self._edges[interior]:
+            landing = self._by_ref.get(exit_door.link)
+            if (
+                space == exterior and exit_door.ref != arrival.ref
+                and landing and landing.link == exit_door.ref
+                and exit_door.approach is not None and landing.approach is not None
+            ):
+                crossings.append((
+                    self._describe(entrance), self._describe(arrival),
+                    self._describe(exit_door), self._describe(landing),
+                ))
+                if len(crossings) >= limit:
+                    break
+        return crossings
 
     def first_door(
         self, cell_id: str, destination_cell_id: str, position: list[float]
@@ -215,8 +679,10 @@ class World:
         if self._space(source) == self._space(destination):
             return None
         target_space = self._space(destination)
-        route = self._routes(source, position, {target_space}).get(target_space)
-        return self._describe(route[1]) if route else None
+        routes = self._routes(source, position, {target_space}, nearest_first=True).get(target_space)
+        if not routes:
+            return None
+        return self._describe(min(routes, key=lambda a: (a.walk, a.first.ref)).first)
 
     def _typed_matches(
         self, groups: list[dict[int, list[_Record]]], source: int | None, origin: Space | None, limit: int
@@ -237,6 +703,180 @@ class World:
                     return local
         return [record for group in groups for records in group.values() for record in records]
 
+    def service_locations(self, service, cell_id, position, loaded, limit):
+        """Search unobserved placements. Never resurrect a loaded actor as a static match."""
+        source = parse_hex_id(cell_id)
+        origin = self._space(source) if source is not None and source in self._cells else None
+        services = {
+            r.ref: {**info, "_provider_ref": fmt_id(r.ref)}
+            for r in self._providers if fmt_id(r.ref) not in loaded
+            and (info := service_info(self.providers[fmt_id(r.ref)], service))
+        }
+        matches = [r for r in self._providers if r.ref in services]
+        return self._rank_matches(matches, source, origin, position, limit, details=services)
+
+    def loose_locations(
+        self, bases: set[str], cell_id: str, position: list[float], excluded: set[str],
+        ranks: dict[str, int], limit: int, *, trade_values: dict[str, int] | None = None,
+    ) -> list[dict]:
+        """Rank a few mapped supplies. In the current room defer to the live sample."""
+        source = parse_hex_id(cell_id)
+        if source not in self._cells or limit <= 0:
+            return []
+        matches = []
+        details = {}
+        for base in bases:
+            for r in self._loose.get(base, ()):
+                if r.cell == source or not r.pos or fmt_id(r.ref) in excluded:
+                    continue
+                owner = self.owner_match(fmt_id(r.ref), fmt_id(r.cell), ranks)
+                if owner is False:
+                    continue
+                if trade_values is not None and (
+                    owner is not True or r.kind != "MISC" or base not in trade_values
+                ):
+                    continue
+                matches.append(r)
+                details[r.ref] = {"mapped_supply": True}
+                if trade_values is not None:
+                    details[r.ref]["base_value"] = trade_values[base]
+        ranked = self._rank_matches(
+            matches, source, self._space(source), position, limit,
+            details=details, reachable_only=True,
+        )
+        return [row for row in ranked if row.get("estimated_walk", math.inf) <= 12 * _CELL_SIZE]
+
+    def skill_book_locations(
+        self, skills: set[str], cell_id: str, position: list[float],
+        loaded: Collection[str], opened: Collection[str], limit: int,
+    ) -> list[dict[str, Any]]:
+        """Find reachable loose skill-book placements. Availability and ownership are live checks."""
+        source = parse_hex_id(cell_id)
+        if source is None or source not in self._cells or limit <= 0:
+            return []
+        loaded_refs = {parse_hex_id(ref) for ref in loaded}
+        opened_bases = {fmt_id(parse_hex_id(base)) for base in opened}
+        matches = []
+        details = {}
+        for skill in skills:
+            for record, base in self._skill_books.get(skill, ()):
+                if record.ref not in loaded_refs and base not in opened_bases:
+                    matches.append(record)
+                    details[record.ref] = {"skill": skill, "book_base": base}
+        return self._rank_matches(
+            matches, source, self._space(source), position, limit, details=details, reachable_only=True,
+        )
+
+    def plant_grounds(
+        self, wanted: dict[str, str], cell_id: str, position: list[float], limit: int = 3,
+        max_dist: float = 60 * _CELL_SIZE,
+    ) -> list[dict[str, Any]]:
+        """Rank exterior areas (3x3 cells) by how many unowned plants of the wanted kinds grow there.
+
+        `wanted` maps a plant name to the ingredient it yields. An area must hold at least two
+        ingredients, since a potion needs two that share the effect. Placements are static: a plant
+        can be picked bare or respawn later, so this is where to look, not a promise of a yield.
+        """
+        source = parse_hex_id(cell_id)
+        here = self._cells.get(source) if source is not None else None
+        if here is None or here.world is None or not wanted or limit <= 0:
+            return []
+        names = {name.casefold(): ingredient for name, ingredient in wanted.items()}
+        cells: dict[tuple[int, int], Counter] = defaultdict(Counter)
+        sample: dict[tuple[int, int], list[float]] = {}
+        for cell, records in self._by_type.get("FLOR", {}).items():
+            info = self._cells.get(cell)
+            if info is None or info.world != here.world or info.grid is None:
+                continue
+            for record in records:
+                ingredient = names.get(record.name.casefold())
+                if not ingredient or not record.pos or self._owners.get(fmt_id(record.ref)):
+                    continue
+                grid = (int(info.grid[0]), int(info.grid[1]))
+                cells[grid][ingredient] += 1
+                sample.setdefault(grid, list(record.pos))
+        areas = []
+        for (gx, gy) in cells:
+            total: Counter = Counter()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    total.update(cells.get((gx + dx, gy + dy), Counter()))
+            if len(total) < 2:
+                continue
+            centre = [(gx + 0.5) * _CELL_SIZE, (gy + 0.5) * _CELL_SIZE]
+            dist = math.dist(position[:2], centre)
+            if dist > max_dist:
+                continue
+            pair = sum(sorted(total.values(), reverse=True)[:2])
+            areas.append((-(pair / (1 + dist / (8 * _CELL_SIZE))), dist, (gx, gy), total))
+        areas.sort()
+        out: list[dict[str, Any]] = []
+        for _, dist, grid, total in areas:
+            centre = [(grid[0] + 0.5) * _CELL_SIZE, (grid[1] + 0.5) * _CELL_SIZE]
+            if any(math.dist(centre, row["_centre"]) < 3 * _CELL_SIZE for row in out):
+                continue
+            cell = self._grid_cell(here.world, grid)
+            out.append({
+                "_centre": centre,
+                "near": self.location_label(fmt_id(cell), sample.get(grid)) if cell is not None else "",
+                "plants": dict(total.most_common(4)),
+                "dist": round(dist),
+                "pos": [round(v) for v in sample.get(grid, centre)],
+            })
+            if len(out) >= limit:
+                break
+        for row in out:
+            row.pop("_centre")
+        return out
+
+    def _grid_cell(self, world: int, grid: tuple[int, int]) -> int | None:
+        index = self.__dict__.get("_grid_index")
+        if index is None:
+            index = {
+                (c.world, *map(int, c.grid)): ref for ref, c in self._cells.items() if c.grid is not None
+            }
+            self._grid_index = index
+        return index.get((world, *grid))
+
+    def scenery(self, query: str, cell_id: str, position: list[float], limit: int) -> list[dict]:
+        """Match a local landmark, including adjoining pieces of a multipart structure."""
+        cell = fmt_id(parse_hex_id(cell_id))
+        terms = [w for w in _words(query).split() if w not in ("a", "an", "the", "of")]
+        if not terms or cell not in self._scenery or limit <= 0:
+            return []
+        wanted = set(terms)
+        primary = terms[0]
+        parts = []
+        for name, points in _cell_scenery(self._scenery[cell]).items():
+            if overlap := wanted.intersection(name.casefold().split()):
+                parts.extend((name, p, overlap) for p in points)
+        # Require the head noun at the destination. Only accept a modifier on
+        # another model when that model is nearby in all three dimensions.
+        matches = []
+        for name, point, found in parts:
+            if primary not in found:
+                continue
+            if found != wanted:
+                other = min(
+                    ((math.dist(point, p), label) for label, p, words in parts if found | words == wanted),
+                    default=None,
+                )
+                if not other or other[0] > _SCENERY_RADIUS:
+                    continue
+                name = f"{name} near {other[1]}"
+            matches.append((found != wanted, math.dist(position[:3], point), name, point))
+        hits = []
+        for _, _, name, point in sorted(matches):
+            if any(h["name"] == name and math.dist(point, h["pos"]) < _SCENERY_RADIUS for h in hits):
+                continue
+            hits.append(dict(
+                type="SCENERY", static=True, cell=cell, name=name, pos=list(point),
+                check="Local scenery inferred from model names. Approach and verify nearby. No activation.",
+            ))
+            if len(hits) >= limit:
+                break
+        return hits
+
     def search(self, query: str, cell_id: str, position: list[float], limit: int = 6) -> list[dict[str, Any]]:
         """Search by name or type, prioritizing local placements and then reachable remote cells."""
         term = _words(query)
@@ -256,20 +896,38 @@ class World:
             ]
         else:
             return []
+        return self._rank_matches(matches, source, origin, position, limit)
+
+    def _rank_matches(self, matches, source, origin, position, limit, *, details=None, reachable_only=False):
         if not matches:
             return []
         spaces = {cell: self._space(cell) for cell in {record.cell for record in matches}}
         routes = {}
         if origin is not None and source is not None:
             local = [record for record in matches if spaces[record.cell] == origin]
-            if len(local) >= limit:
+            if len(local) >= limit and not details:
                 matches = local
             else:
                 routes = self._routes(source, position, set(spaces.values()) - {origin})
-        route_distances = {space: self._distance(position, door) for space, (_, door) in routes.items()}
+        if reachable_only:
+            reachable = {origin, *routes}
+            matches = [record for record in matches if spaces[record.cell] in reachable]
+
+        def approach(record: _Record) -> tuple[float, _Arrival]:
+            return min(
+                (a.walk + self._distance(a.landing.pos or (), record), a)
+                for a in routes[spaces[record.cell]]
+            )
 
         def rank(record: _Record) -> tuple[int, float, float, str, int]:
             space = spaces[record.cell]
+            # A short walk across a loading door can beat a long trip in the same space.
+            if details:
+                if space == origin:
+                    return (0, self._distance(position, record), 0, record.name, record.ref)
+                if routes.get(space):
+                    distance, arrival = approach(record)
+                    return (0, distance, arrival.transitions, record.name, record.ref)
             if space == origin:
                 return (
                     int(record.cell != source),
@@ -278,15 +936,35 @@ class World:
                     record.name,
                     record.ref,
                 )
-            if route := routes.get(space):
-                return (2, route[0], route_distances[space], record.name, record.ref)
+            if arrivals := routes.get(space):
+                return (2, arrivals[0].transitions, approach(record)[0], record.name, record.ref)
             return (3, math.inf, math.inf, record.name, record.ref)
 
         out = []
         for record in nsmallest(limit, matches, key=rank):
             hit = self._describe(record)
-            if route := routes.get(spaces[record.cell]):
-                hit["getting_there"] = self._describe(route[1])
+            if details:
+                hit.update(details[record.ref])
+                if region := self._region(record.cell):
+                    hit["region"] = region
+                if spaces[record.cell] == origin:
+                    distance = self._distance(position, record)
+                    if math.isfinite(distance):
+                        hit.update(estimated_walk=round(distance), doors=0)
+            if routes.get(spaces[record.cell]):
+                distance, arrival = approach(record)
+                hit["getting_there"] = self._describe(arrival.first)
+                hit["doors"] = arrival.transitions
+                if math.isfinite(distance):
+                    # The route sums straight-line legs within each space and excludes teleports.
+                    first_leg = self._distance(position, arrival.first)
+                    hit.update(estimated_walk=round(distance), walk_after_gate=round(distance - first_leg))
+                if arrival.second_ref:
+                    onward = self._by_ref[arrival.second_ref]
+                    if self._by_ref[onward.link].link == onward.ref:
+                        hit["onward"] = self._describe(onward)
+                        if math.isfinite(distance):
+                            hit["_walk_after_onward"] = max(0.0, distance - arrival.walk_to_second)
             out.append(hit)
         return out
 
@@ -343,25 +1021,129 @@ def _placement(kind: bytes, cell: int, subs: dict[bytes, bytes]) -> _Placement |
     )
 
 
-def _index(esm_path: Path) -> tuple[dict[int, _Cell], dict[int, str], list[_Record]]:
+def _lock_hint(data: bytes) -> bool:
+    # TES4 REFR/XLOC. Older records omit four bytes before the flags. Exclude keys,
+    # broken records and out-of-range levels. Only a live inspection establishes access.
+    if len(data) not in (12, 16) or any(data[4:8]) or data[0] > 100:
+        return False
+    return data[0] > 0 or bool(data[-4] & 4)
+
+
+def _ownership(subs: dict[bytes, bytes]) -> list[int] | None:
+    raw, rank = subs.get(b"XOWN", b""), subs.get(b"XRNK", bytes(4))
+    if len(raw) != 4 or len(rank) != 4 or b"XGLB" in subs:
+        return None
+    owner = int.from_bytes(raw, "little")
+    required = int.from_bytes(rank, "little", signed=True)
+    return [owner, required] if owner and 0 <= required <= 127 else None
+
+
+def _daily_package(subs: dict[bytes, bytes]) -> tuple | None:
+    """Only bounded daily windows with a specific place, never a guessed object-type target."""
+    schedule, place = subs.get(b"PSDT", b""), subs.get(b"PLDT", b"")
+    if len(schedule) != 8 or len(place) != 12:
+        return None
+    month, day, date, start, duration = struct.unpack("<bbBbi", schedule)
+    kind, location, _ = struct.unpack("<iIi", place)
+    if (
+        (month, day, date) != (-1, -1, 0) or not 0 <= start < 24 or not 0 < duration < 24
+        or kind not in (0, 1, 3) or (kind != 3 and not location)
+    ):
+        return None
+    return start, duration, kind, location, b"CTDA" in subs or b"CTDT" in subs
+
+
+def _matches(stage: int, op: int, n: int) -> bool:
+    return (stage == n, stage != n, stage > n, stage >= n, stage < n, stage <= n)[op]
+
+
+def _required_stages(fields) -> list[tuple[int, int, int]]:
+    """Read only a direct GetStage compared to a literal, with no disjunctions."""
+    checks = []
+    for tag, value in fields:
+        if tag not in (b"CTDA", b"CTDT"):
+            continue
+        if len(value) != 24 or value[0] & 1:
+            return []
+        flags, limit, fn, form = struct.unpack_from("<B3xfII", value)
+        if (
+            fn == 58 and flags & 31 == 0 and flags >> 5 <= 5
+            and 0 < form < 0x01000000 and 0 <= limit <= 255 and limit.is_integer()
+        ):
+            checks.append((form, flags >> 5, int(limit)))
+    return checks
+
+
+def _index(
+    esm_path: Path,
+) -> tuple[dict[int, _Cell], dict[int, str], list[_Record], dict, dict, dict, dict, dict, dict]:
     buf = memoryview(esm_path.read_bytes())
     kind, header_size, _, _ = E._REC.unpack_from(buf)
     if kind != b"TES4":
         raise ValueError("Expected a TES4 master file")
     forms: dict[int, tuple[str, str]] = {}
+    meshes = {}
     cells: dict[int, _Cell] = {}
     worlds: dict[int, str] = {}
     placements: dict[int, _Placement] = {}
+    parents, scripted, scripts = {}, {}, {}
+    services, providers = {}, {}
+    packages, routines = {}, {}
+    books = {}
+    owners = {}
+    locks = set()
+    catalog = magic.catalog(esm_path)
+    restorative_spells = catalog.restorative_spells
+    skills = advancement.training(esm_path)
     for kind, flags, ref, world, cell, body, size in _records(buf, E._REC.size + header_size, len(buf)):
-        if flags & _UNAVAILABLE or ref == 0x14:  # player reference
+        if flags & _DELETED or ref == 0x14:  # deleted or player reference
             continue
-        subs = dict(E._subrecords(E._record_data(buf, body, size, flags)))
+        if flags & _DISABLED and kind != b"REFR":
+            continue
+        raw = E._record_data(buf, body, size, flags)
+        subs = dict(E._subrecords(raw))
+        # Default city stops are enabled by a parent after the tutorial. Keep their
+        # coordinates separate from searchable placements. Only the UI grants travel.
+        if flags & _DISABLED and not (b"XMRK" in subs and b"XESP" in subs):
+            continue
+        if kind == b"STAT":
+            if label := _mesh_label(subs.get(b"MODL", b"")):
+                meshes[ref] = label
+            continue
+        if kind == b"PACK":
+            if package := _daily_package(subs):
+                packages[ref] = (*package, _required_stages(E._subrecords(raw)))
+            continue
+        if kind == b"NPC_" and b"PKID" in subs:
+            routines[ref] = [
+                struct.unpack("<I", data)[0] for tag, data in E._subrecords(raw)
+                if tag == b"PKID" and len(data) == 4
+            ]
+        if kind == b"SCPT":
+            if risk := hazards.classify(E._zstr(subs.get(b"SCTX", b"")), restorative_spells):
+                scripts[ref] = risk
+            continue
+        if kind in (b"CELL", b"REFR") and (b"XOWN" in subs or b"XRNK" in subs or b"XGLB" in subs):
+            owners[fmt_id(ref)] = _ownership(subs)
         if kind in _PLACED_TYPES:
             assert cell is not None
             if placed := _placement(kind, cell, subs):
+                if flags & _DISABLED:
+                    placed = placed._replace(kind="MAP_STOP")
                 placements[ref] = placed
+                if kind == b"REFR" and _lock_hint(subs.get(b"XLOC", b"")):
+                    locks.add(ref)
+                if len(parent := subs.get(b"XESP", b"")) >= 4:
+                    parents[ref] = struct.unpack_from("<I", parent)[0]
             continue
         name = E._zstr(subs.get(b"FULL", b""))
+        if kind == b"NPC_" and (offers := _services(subs.get(b"AIDT", b""))):
+            services[ref] = {"base": fmt_id(ref), "offers": offers}
+            if "Spell merchant" in offers:
+                services[ref]["spells"] = _seller_spells(raw, catalog, skills)
+        if kind in (b"ACTI", b"FLOR") and len(script := subs.get(b"SCRI", b"")) == 4:
+            label = name or E._zstr(subs.get(b"EDID", b"")) or "Scripted object"
+            scripted[ref] = (label[:64], kind.decode("ascii"), struct.unpack("<I", script)[0])
         if kind == b"CELL":
             grid = subs.get(b"XCLC", b"")
             cells[ref] = _Cell(name, world, struct.unpack_from("<ii", grid) if len(grid) >= 8 else None)
@@ -372,6 +1154,8 @@ def _index(esm_path: Path) -> tuple[dict[int, _Cell], dict[int, str], list[_Reco
 
     grids = {(info.world, *info.grid): cell for cell, info in cells.items() if info.grid is not None}
     records = []
+    scenery = defaultdict(lambda: defaultdict(list))
+    location_cells = {}
     door_positions: dict[int, Point] = {}
     for ref, placed in placements.items():
         cell = placed.cell
@@ -385,10 +1169,13 @@ def _index(esm_path: Path) -> tuple[dict[int, _Cell], dict[int, str], list[_Reco
             if exterior is None:
                 continue
             cell = exterior
+        if placed.kind == "REFR" and (label := meshes.get(placed.base)) and ref not in parents:
+            scenery[fmt_id(cell)][label].append([round(v) for v in placed.pos])
+        location_cells[ref] = cell
         kind_name, name = forms.get(placed.base, ("", ""))
         name = placed.name or name
-        if placed.kind == "PLACE":
-            kind_name = "PLACE"
+        if placed.kind in ("PLACE", "MAP_STOP"):
+            kind_name = placed.kind
         elif placed.kind in ("ACHR", "ACRE"):
             if kind_name not in _ACTOR_TYPES:
                 continue
@@ -410,13 +1197,37 @@ def _index(esm_path: Path) -> tuple[dict[int, _Cell], dict[int, str], list[_Reco
         link = placed.link if kind_name == "DOOR" else None
         other = placements.get(link) if link is not None else None
         approach = other.teleport if other and other.link == ref else None
-        records.append(_Record(ref, cell, kind_name, name, placed.pos, link, approach))
+        if kind_name == "NPC_" and placed.base in services:
+            providers[fmt_id(ref)] = services[placed.base]
+        if kind_name == "BOOK" and (base := fmt_id(placed.base)) in skills.books:
+            books[fmt_id(ref)] = (base, skills.books[base])
+        records.append(_Record(
+            ref, cell, kind_name, name, placed.pos, link, approach, kind_name == "CONT" and ref in locks,
+            fmt_id(placed.base) if kind_name in ("ALCH", "MISC") and ref not in parents else None,
+        ))
 
     for cell, info in cells.items():
         if info.name:
             # An interior has no global origin. Report an actual doorway when one is recorded.
             records.append(_Record(cell, cell, "CELL", info.name, door_positions.get(cell)))
-    return cells, worlds, records
+    risks = hazards.catalog(placements, parents, scripted, scripts)
+    schedules: dict[str, list] = defaultdict(list)
+    for record in records:
+        if record.kind != "NPC_":
+            continue
+        for pid in routines.get(placements[record.ref].base, ()):
+            if pid not in packages:
+                continue
+            start, duration, kind, location, conditional, conditions = packages[pid]
+            # PLDT 3 uses the actor's editor location. Persistent exterior
+            # references use the grid at their coordinates, not their parent group.
+            dest = location_cells.get(location) if kind == 0 else location if kind == 1 else record.cell
+            if dest in cells:
+                schedules[fmt_id(record.ref)].append((start, duration, dest, conditional, conditions))
+    # Keep hundreds of thousands of scenery pieces out of global name searches
+    # and expand only the cells the driver actually asks about.
+    packed = {key: json.dumps(group, separators=(",", ":")) for key, group in scenery.items()}
+    return cells, worlds, records, risks, providers, books, owners, schedules, packed
 
 
 def load(esm_path: Path, cache_dir: Path) -> World:
@@ -428,22 +1239,30 @@ def load(esm_path: Path, cache_dir: Path) -> World:
     if cache.is_file():
         try:
             with gzip.open(cache, "rt", encoding="utf-8") as stream:
-                cells, worlds, records = json.load(stream)
+                data = json.load(stream)
+                cells, worlds, records, risks, providers, books, owners, schedules, scenery = data
             return World(
                 {int(ref): _Cell(*row) for ref, row in cells.items()},
                 {int(ref): name for ref, name in worlds.items()},
                 [_Record(*row) for row in records],
+                risks,
+                providers,
+                books,
+                owners,
+                schedules,
+                scenery,
             )
         except (ValueError, TypeError, KeyError, AttributeError, OSError, EOFError, zlib.error):
             pass  # Regenerate an unreadable cache from the master file.
-    cells, worlds, records = _index(p)
+    cells, worlds, records, risks, providers, books, owners, schedules, scenery = _index(p)
     cache.parent.mkdir(parents=True, exist_ok=True)
     # Competing sessions can build the same index. Publish a complete cache atomically.
     with NamedTemporaryFile(dir=cache.parent, delete=False) as stream:
         tmp = Path(stream.name)
     try:
         with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as stream:
-            json.dump([cells, worlds, records], stream, separators=(",", ":"))
+            data = [cells, worlds, records, risks, providers, books, owners, schedules, scenery]
+            json.dump(data, stream, separators=(",", ":"))
         try:
             tmp.replace(cache)
         except PermissionError:
@@ -451,4 +1270,4 @@ def load(esm_path: Path, cache_dir: Path) -> World:
                 raise  # Windows may hold an existing cache open in another reader.
     finally:
         tmp.unlink(missing_ok=True)
-    return World(cells, worlds, records)
+    return World(cells, worlds, records, risks, providers, books, owners, schedules, scenery)

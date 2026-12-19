@@ -4,7 +4,7 @@ AI Sessions page, `/api/active`, sweeps sizing their pools and play sessions wai
 
 Everything here only reads what the session writes: the tails of its append-only journals
 (`status.jsonl`, `events.jsonl`) and its write-once files (`manifest.json`, `result.json`). Nothing waits
-on, signals or slows the session or its game, and no read can make a session write fail (H-192). Reads are
+on, signals or slows the session or its game, and no read can make a session write fail (AI-3). Reads are
 cached by file mtime and size, so a page polling every second costs a `stat` per session.
 """
 
@@ -37,7 +37,7 @@ REPLACE_TRIES = 40  # ~2 s in all
 def replace_retry(tmp: Path, dst: Path) -> None:
     """os.replace that survives a concurrent reader, for the one rename left in a session: the mailbox act
     file, which the shim must see appear whole. Everything else a reader can see is append-only or
-    written once (vibqa.play.journal, H-192). On Windows a rename over a file another process holds open
+    written once (vibqa.play.journal, AI-3). On Windows a rename over a file another process holds open
     fails with PermissionError; retry briefly."""
     import time
 
@@ -92,7 +92,7 @@ def owner_alive(status: dict[str, Any]) -> bool:
     return not (isinstance(want, int) and isinstance(started, int) and started != want)
 
 
-STATUS_FILES = ("status.jsonl", "status.json")  # the journal; the single file of sessions before H-192
+STATUS_FILES = ("status.jsonl", "status.json")  # the journal; the single file of sessions before AI-3
 
 _status_cache: dict[str, tuple[tuple[int, int], Any]] = {}
 
@@ -252,7 +252,7 @@ def sweep_reserved(db_path: Path) -> int:
     try:
         rows = con.execute(
             "SELECT params_json, pid FROM batches WHERE status = 'running' "
-            "AND updated_at >= datetime('now', '-90 seconds')"
+            "AND datetime(updated_at) >= datetime('now', '-90 seconds')"
         ).fetchall()
     except sqlite3.Error:
         return 0

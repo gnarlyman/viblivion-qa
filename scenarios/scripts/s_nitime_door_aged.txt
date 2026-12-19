@@ -1,0 +1,61 @@
+# Bravil door, 60 Hz. Apply fAnimationMult 36000000 for 60 script frames, restore 1, activate, save qa_rb and F5 during opening, F9, then close. Check saved clock and continued motion.
+# shot: closed @1734
+# shot: opening @1844
+# shot: before_save @1924
+# shot: saved @1934
+# shot: load_a @1956
+# shot: load_b @1986
+# shot: load_c @2016
+# shot: load_d @2046
+# shot: open @2190
+# shot: closing @2380
+# shot: closed_again @2520
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tai\nplayer.SetFactionRank 00022296 0\ncoc BravilMagesGuild2ndFloor
+982 key_down 0x29
+986 key_up 0x29
+1212 key_down 0x29
+1216 key_up 0x29
+1224 paste player.SetPos X 20\nplayer.SetPos Y 308.4\nplayer.SetPos Z -2\nplayer.SetAngle Z 90\nplayer.SetAngle X 0
+1463 paste SetINI "fAnimationMult:General" 36000000
+1550 key_down 0x29
+1554 key_up 0x29
+1614 key_down 0x29
+1618 key_up 0x29
+1626 paste SetINI "fAnimationMult:General" 1
+1700 key_down 0x29
+1704 key_up 0x29
+1744 key_down 0x29
+1748 key_up 0x29
+1756 paste prid 0005101A\nActivate player 1
+1834 key_down 0x29
+1838 key_up 0x29
+1846 key_down 0x29
+1850 key_up 0x29
+1870 paste save qa_rb
+1910 key_down 0x29
+1914 key_up 0x29
+1926 key_down 0x3F
+1930 key_up 0x3F
+1940 key_down 0x43
+1944 key_up 0x43
+2240 key_down 0x29
+2244 key_up 0x29
+2252 paste prid 0005101A\nActivate player 1
+2340 key_down 0x29
+2344 key_up 0x29

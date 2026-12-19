@@ -891,3 +891,39 @@ def test_vrr_elided_pause_and_subframe_teleport_transient(tmp_path: Path) -> Non
     )
     assert cmp_res["metrics"]["max_pos_drift"] < 0.2
 
+
+
+def test_present_phase_pairs_the_same_completed_update_without_retiming_input(tmp_path):
+    # Retail numbers state after incrementing the Present counter. An input at
+    # tick zero first appears in Retail ST 1 and in the shim's state row 0.
+    st = tmp_path / "state.log"
+    st.write_text("\n".join(
+        f"ST frame={n} mode=1 cellid=00000001 f2c={_fhex(float(5 * n))}"
+        for n in range(17)
+    ))
+    shim = tmp_path / "shim_state.jsonl"
+    shim.write_text("\n".join(json.dumps({
+        "frame": 44 + n, "world_frame": n, "script_frame": n, "mode": 1,
+        "cell_id": "00000001", "pos": [5 * (n + 1), 0, 0], "rot": [0, 0],
+    }) for n in range(17)))
+    ref, cand = parse_retail_state_log(st), parse_shim_state_jsonl(shim)
+    for unpaused in (False, True):
+        cmp = compare_state_tracks(ref, cand, align_unpaused=unpaused)
+        pairs = [(s["ref_frame"], s["cand_frame"]) for s in cmp["matched_samples"]]
+        assert pairs == [(i + 1, i + 44) for i in range(16)]
+        assert cmp["metrics"]["retail_present_offset"] == 1
+        assert cmp["metrics"]["max_paired_pos_drift"] == 0
+        assert cmp["metrics"]["motion_edge_pairs_adjusted"] == 0
+    # No mutation, double adjustment, or data-dependent search for a better match.
+    assert ref[0].world_frame == cand[0].world_frame == 0
+    assert build_shim_frame_lookup(ref)[1](10) == 10
+    for left, right in [(ref, ref), (cand, cand)]:
+        cmp = compare_state_tracks(left, right)
+        assert cmp["shared_samples"] == 17 and cmp["metrics"]["retail_present_offset"] == 0
+    assert compare_state_tracks(ref, cand, cand_fps=120)["metrics"]["retail_present_offset"] == 0
+    assert compare_state_tracks(ref, cand, align_time=True)["metrics"]["retail_present_offset"] == 0
+    for sample in cand[4:]:
+        sample.pos = (600, 0, 0)
+    drift = compare_state_tracks(ref, cand)["metrics"]
+    assert drift["max_pos_drift"] > 500
+    assert drift["max_paired_pos_drift"] == 575

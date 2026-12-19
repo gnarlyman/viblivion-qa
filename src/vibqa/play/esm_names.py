@@ -21,11 +21,13 @@ import json
 import math
 import struct
 import zlib
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-INDEX_VERSION = 6  # 4: load_doors; 5: door_approach; 6: lock_keys
+# 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys; 8: open_by_default (removed)
+INDEX_VERSION = 8
 # Base record types whose FULL a player can see under the crosshair or in a list.
 NAMED_TYPES = {
     b"ACTI",
@@ -73,6 +75,7 @@ class NameIndex:
     # door (the pair's XTEL destination): a walkable spot just in front of this door, facing away from it.
     door_approach: dict[str, list[float]] = field(default_factory=dict)
     lock_keys: dict[str, str] = field(default_factory=dict)
+    reciprocal_lock_keys: dict[str, str] = field(default_factory=dict)
 
     def name_of(self, ref: str | None, base: str | None) -> str | None:
         for key in (ref, base):
@@ -82,6 +85,13 @@ class NameIndex:
             if key and key in self.names:
                 return self.names[key]
         return None
+
+
+def reciprocal_key(index: NameIndex | None, ref: str) -> str | None:
+    """Prefer a direct lock key, with a reciprocal-door key as advisory evidence."""
+    if index is None:
+        return None
+    return index.lock_keys.get(ref) or index.reciprocal_lock_keys.get(ref)
 
 
 def _subrecords(data: bytes) -> Iterator[tuple[bytes, bytes]]:
@@ -147,6 +157,11 @@ def build_index(esm_path: Path) -> NameIndex:
     ref_cell: dict[int, int] = {}
     ref_xtel: dict[int, int] = {}
     lock_keys: dict[str, str] = {}
+    key_forms: set[str] = set()
+    door_bases: set[int] = set()
+    ambiguous_refs: set[int] = set()
+    xtel_counts: Counter[int] = Counter()
+    lock_counts: Counter[int] = Counter()
     ref_xtel_pos: dict[int, tuple[float, float, float, float]] = {}
     ref_base: dict[int, int] = {}
     ref_pos: dict[int, tuple[float, float]] = {}
@@ -202,6 +217,11 @@ def build_index(esm_path: Path) -> NameIndex:
                 rec = _record_data(buf, body_off, size, flags)
                 subs = list(_subrecords(rec))
                 full = next((_zstr(v) for k, v in subs if k == b"FULL"), "")
+                if not flags & 0x20:  # Deleted forms give no advisory evidence.
+                    if rtype == b"DOOR":
+                        door_bases.add(fid)
+                    elif rtype == b"KEYM":
+                        key_forms.add(f"{fid:08X}")
                 if rtype == b"CELL":
                     if full:
                         cell_names[fid] = full
@@ -220,16 +240,25 @@ def build_index(esm_path: Path) -> NameIndex:
                     names[f"{fid:08X}"] = full
             elif rtype == b"REFR" and cell is not None:
                 rec = _record_data(buf, body_off, size, flags)
+                if fid in ref_cell or flags & 0x20:
+                    ambiguous_refs.add(fid)
                 ref_cell[fid] = cell
                 for k, v in _subrecords(rec):
-                    if k == b"NAME" and len(v) >= 4:
-                        ref_base[fid] = struct.unpack_from("<I", v)[0]
-                    elif k == b"XLOC" and len(v) >= 8:
-                        key_id = struct.unpack_from("<I", v, 4)[0]
-                        if key_id:
-                            lock_keys[f"{fid:08X}"] = f"{key_id:08X}"
-                    elif k == b"XTEL" and len(v) >= 4:
-                        ref_xtel[fid] = struct.unpack_from("<I", v)[0]
+                    if k == b"NAME":
+                        if fid in ref_base or len(v) < 4:
+                            ambiguous_refs.add(fid)
+                        if len(v) >= 4:
+                            ref_base[fid] = struct.unpack_from("<I", v)[0]
+                    elif k == b"XLOC":
+                        lock_counts[fid] += 1
+                        if len(v) >= 8:
+                            key_id = struct.unpack_from("<I", v, 4)[0]
+                            if key_id:
+                                lock_keys[f"{fid:08X}"] = f"{key_id:08X}"
+                    elif k == b"XTEL":
+                        xtel_counts[fid] += 1
+                        if len(v) >= 4:
+                            ref_xtel[fid] = struct.unpack_from("<I", v)[0]
                         if len(v) >= 28:  # destination ref, x y z, rotation x y z
                             x, y, z, _rx, _ry, rz = struct.unpack_from("<6f", v, 4)
                             ref_xtel_pos[fid] = (x, y, z, rz)
@@ -267,6 +296,21 @@ def build_index(esm_path: Path) -> NameIndex:
         back = ref_xtel_pos.get(dest) if ref_xtel.get(dest) == ref else None
         if back is not None:
             approach[f"{ref:08X}"] = [round(v, 3) for v in back]
+    # Store only corroborated hints for the unkeyed side. A local XLOC, including a
+    # keyless or unreadable one, rules out borrowing the other side's key.
+    reciprocal_lock_keys = {}
+    for ref, dest in ref_xtel.items():
+        if (
+            not ref or not dest or ref == dest or ref_xtel.get(dest) != ref
+            or ref in ambiguous_refs or dest in ambiguous_refs
+            or xtel_counts[ref] != 1 or xtel_counts[dest] != 1
+            or ref not in ref_xtel_pos or dest not in ref_xtel_pos
+            or ref_base.get(ref) not in door_bases or ref_base.get(dest) not in door_bases
+            or lock_counts[ref] or lock_counts[dest] != 1
+        ):
+            continue
+        if (key := lock_keys.get(f"{dest:08X}")) in key_forms:
+            reciprocal_lock_keys[f"{ref:08X}"] = key
     return NameIndex(
         names=names,
         door_names=door_names,
@@ -275,6 +319,7 @@ def build_index(esm_path: Path) -> NameIndex:
         load_doors={f"{ref:08X}" for ref in ref_xtel},
         door_approach=approach,
         lock_keys=lock_keys,
+        reciprocal_lock_keys=reciprocal_lock_keys,
     )
 
 
@@ -294,6 +339,7 @@ def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
             load_doors=set(doc.get("load_doors", [])),
             door_approach=doc.get("door_approach", {}),
             lock_keys=doc.get("lock_keys", {}),
+            reciprocal_lock_keys=doc.get("reciprocal_lock_keys", {}),
         )
     idx = build_index(p)
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -308,6 +354,7 @@ def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
                 "load_doors": sorted(idx.load_doors),
                 "door_approach": idx.door_approach,
                 "lock_keys": idx.lock_keys,
+                "reciprocal_lock_keys": idx.reciprocal_lock_keys,
             }
         ),
         encoding="utf-8",

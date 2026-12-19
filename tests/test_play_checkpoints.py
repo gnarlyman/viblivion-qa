@@ -158,6 +158,330 @@ def _sess(cfg: AppConfig, **opts: Any) -> S.PlaySession:
     )
 
 
+def test_sample_only_the_live_intended_target_once_and_while_quiet():
+    person = dict(ref="0002D06C", type="NPC_", dead=False, hostile=False)
+    arrival = dict(
+        action=dict(type="go_to", ref=person["ref"]), result={"go_to": {"outcome": "arrived"}},
+        model_obs_after=dict(target=person),
+    )
+    obs = dict(mode=1, hp=100, target=dict(ref="0x0002D06C", form_type=35))
+    assert C.interaction_target(arrival, obs, set()) == person["ref"]
+    assert C.interaction_target(arrival, obs, {person["ref"]}) is None
+    assert C.interaction_target(arrival, obs, {str(i) for i in range(8)}) is None
+    for override in (dict(mode=2), dict(fade_lock=True), dict(target={}), dict(hp=0)):
+        assert C.interaction_target(arrival, {**obs, **override}, set()) is None
+    for change in (dict(hostile=True), dict(dead=None), dict(crime_warning=True), dict(ref="0002D06D")):
+        data = {**arrival, "model_obs_after": dict(target={**person, **change})}
+        assert C.interaction_target(data, obs, set()) is None
+    arrival["action"]["ref"] = "00000011"
+    assert C.interaction_target(arrival, obs, set()) is None
+
+
+def test_ready_bed_milestone_requires_matching_legal_live_pick():
+    raw = dict(ref="0x000000AD", form_type=32, base="15")
+    obs = dict(mode=1, crime_warning=False, target=raw)
+    target = dict(ref="000000AD", type="FURN", name="Bedroll", crime_warning=False)
+    rec = dict(
+        action=dict(type="travel", option=0), result={"go_to": {"outcome": "arrived"}},
+        model_obs_after=dict(target=target),
+    )
+    ready = {"ready_to_level_up": True, "level": 1}
+    assert C.ready_bed(rec, obs, ready) == (1, "000000AD")
+    assert C.ready_bed(rec, obs, {}) is None
+    assert C.ready_bed(rec, dict(obs, crime_warning=True), ready) is None
+    assert C.ready_bed(rec, dict(obs, target={**raw, "ref": "AE"}), ready) is None
+    for change in ({"crime_warning": None}, {"name": "Chair"}, {"type": "DOOR"}):
+        other = dict(rec, model_obs_after=dict(target={**target, **change}))
+        assert C.ready_bed(other, obs, ready) is None
+    rec["result"]["go_to"]["outcome"] = "arrived_no_target"
+    assert C.ready_bed(rec, obs, ready) is None
+
+
+def test_book_approach_needs_matching_live_ownership_signals_for_a_read_probe():
+    target = dict(ref="000000AD", type="BOOK", crime_warning=False)
+    arrival = dict(
+        action=dict(type="go_to", ref=target["ref"]), result={"go_to": {"outcome": "arrived"}},
+        model_obs_after=dict(target=target),
+    )
+    obs = dict(mode=1, crime_warning=False, target=dict(ref="AD", form_type=21, base="15"))
+    assert C.interaction_target(arrival, obs, set()) == target["ref"]
+    for change in (
+        dict(crime_warning=True), dict(crime_warning=None), dict(target=dict(ref="AD", form_type=21)),
+    ):
+        assert C.interaction_target(arrival, {**obs, **change}, set()) is None
+    target["crime_warning"] = True
+    assert C.interaction_target(arrival, dict(obs, crime_warning=True), set()) == target["ref"]
+    assert C.interaction_target(arrival, obs, set()) is None
+    target.pop("crime_warning")
+    assert C.interaction_target(arrival, obs, set()) is None
+
+
+@pytest.mark.parametrize("change, wait_count, captured", [
+    ({}, 1, True),
+    ({"fade_lock": 1}, 4, False),
+    ({"target": dict(ref="AC", form_type=21, base="15")}, 1, False),
+    ({"cell_id": "BB"}, 1, False),
+    ({"crime_warning": True}, 1, False),
+    ({"mode": 2}, 1, False),
+    ({"hp": 99}, 1, False),
+    ({"nearby": [dict(hostile=1, pos=[1127, 55274, -144])]}, 1, False),
+])
+def test_sample_rechecks_a_fading_item_before_the_next_decision(tmp_path, change, wait_count, captured):
+    s = _sess(_cfg(tmp_path), sample_interactions=True)
+    target = dict(ref="000000AD", type="BOOK", crime_warning=False)
+    rec = dict(action=dict(type="go_to", ref=target["ref"]), result={"go_to": {"outcome": "arrived"}},
+               model_obs_after=dict(target=target))
+    s.cur = _obs([], hp=100, fade_lock=1, crime_warning=False, target=dict(ref="AD", form_type=21, base="15"))
+    waits = []
+
+    def wait(action, *, actor, phase):
+        assert actor == "harness" and phase == "settle"
+        assert action == {"type": "wait", "ms": 100.0}
+        waits.append(action)
+        s.cur = {**s.cur, "fade_lock": 0, **change}
+
+    s.execute = wait
+    s._honour_control = s._check_wall = lambda: None
+    original = s.cur
+    for override in ({"crime_warning": True}, {"hp": 0}, {"mode": 2}, {"nearby": [
+        dict(hostile=1, pos=[1127, 55274, -144]),
+    ]}):
+        s.cur = {**original, **override}
+        assert s._sample_arrival(rec) is None
+    assert not waits
+    s.cur = original
+    assert s._sample_arrival(rec) == (target["ref"] if captured else None)
+    assert len(waits) == wait_count
+    assert original["fade_lock"] == 1
+
+
+@pytest.mark.parametrize("drift, captured", [
+    ([0.13, 0.48, 0.55, 0.55], True),
+    ([0.13, 0.48, 0.55, 0.56, 0.57, 0.58], False),
+    ([0.78, 2.43, 2.48, 2.48], True),
+    ([0.78, 2.43, 2.96, 3.31, 3.33, 3.33], True),
+    ([0.78, 2.43, 2.96, 3.31, 3.33, 3.34], False),
+    ([0.78, 2.90], False),
+    ([0.78, 2.43, 4.01], False),
+    ([1.01], False),
+])
+def test_arrival_waits_for_a_stationary_pick_after_a_small_drift(tmp_path, drift, captured):
+    s = _sess(_cfg(tmp_path), sample_interactions=True)
+    target = dict(ref="000000AD", type="BOOK", crime_warning=False)
+    rec = dict(action=dict(type="go_to", ref=target["ref"]), result={"go_to": {"outcome": "arrived"}},
+               model_obs_after=dict(target=target))
+    s.cur = _obs([], hp=100, fade_lock=1, crime_warning=False, target=dict(ref="AD", form_type=21, base="15"))
+    waits = []
+
+    def wait(action, *, actor, phase):
+        assert actor == "harness" and phase == "settle" and action["type"] == "wait"
+        dist = drift[len(waits)]
+        waits.append(action["ms"])
+        s.cur = {**s.cur, "fade_lock": 0, "pos": [1127 + dist, 55274.0, -145.0]}
+
+    s.execute = wait
+    s._honour_control = s._check_wall = lambda: None
+    assert s._sample_arrival(rec) == (target["ref"] if captured else None)
+    assert waits == [100.0, *([500.0] * (len(drift) - 1))]
+
+
+def test_sample_quiet_named_activator_with_live_permission():
+    target = dict(ref="000000AD", type="ACTI", name="Study", crime_warning=False)
+    rec = dict(action=dict(type="go_to", ref="000000AD"), result={"go_to": {"outcome": "arrived"}},
+               model_obs_after=dict(target=target))
+    obs = dict(mode=1, crime_warning=False, target=dict(ref="AD", form_type=18, base="15"))
+    assert C.interaction_target(rec, obs, set()) == target["ref"]
+    for changes in (dict(crime_warning=True), dict(crime_warning=None), dict(mode=2)):
+        assert not C.interaction_target(rec, {**obs, **changes}, set())
+    target["name"] = ""
+    assert not C.interaction_target(rec, obs, set())
+
+
+def test_sample_uses_the_door_from_the_selected_route_before_movement():
+    target = dict(ref="00030968", type="DOOR", leads_to="Anvil")
+    arrival = dict(
+        action=dict(type="travel", option=0), result={"go_to": {"outcome": "arrived"}},
+        model_obs=dict(survey=[dict(i=0, ref="000308D5", via_ref=target["ref"])]),
+        model_obs_after=dict(target=target, survey=[]),
+    )
+    obs = dict(mode=1, target=dict(ref=target["ref"], form_type=24))
+    assert C.interaction_target(arrival, obs, set()) == target["ref"]
+    arrival["action"]["option"] = 2
+    assert C.interaction_target(arrival, obs, set()) is None
+    arrival["action"]["option"] = 0
+    arrival["result"]["go_to"]["outcome"] = "stuck"
+    assert C.interaction_target(arrival, obs, set()) is None
+
+
+def test_payment_coalesces_to_one_quiet_save_when_leaving_a_shop(tmp_path, monkeypatch):
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess._ck_parent = "source"
+    sess._progress_event = "inventory_exchange"
+    sess.cur = dict(mode=2, pos=[100, 0, 0], hp=100, nearby=[])
+    monkeypatch.setattr(C, "commit", lambda *a, trigger, **kw: {"node_id": "safe", "trigger": trigger})
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "menu"
+    sess._ck_event = "dialogue_ended"
+    sess._dialogue_pos = [100, 0, 0]
+    sess.cur.update(mode=1)
+    assert sess._maybe_checkpoint()["trigger"]["event"] == "inventory_exchange"
+    assert sess._maybe_checkpoint() is None
+
+
+def test_confirmed_completion_saves_after_dialogue_without_waiting_for_a_walk(tmp_path, monkeypatch):
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess._ck_event = "dialogue_ended"
+    sess._ck_parent = "source"
+    sess._dialogue_pos = [100, 0, 0]
+    sess.cur = dict(mode=1, pos=[100, 0, 0], hp=100, nearby=[])
+    monkeypatch.setattr(C, "commit", lambda *a, trigger, **kw: {"node_id": "safe", "trigger": trigger})
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "still at conversation"
+    sess.completed_quests.append("New job")
+    sess.cur.update(mode=2)
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "menu"
+    sess.cur.update(mode=1)
+    assert sess._maybe_checkpoint()["trigger"]["event"] == "quest_completed"
+    assert sess._maybe_checkpoint() is None
+
+
+def test_unwatched_journal_progress_respects_dialogue_and_quiet_save(tmp_path, monkeypatch):
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess.cur = _obs([], pos=[100, 0, 0])
+    sess.quest_updates.observe(dict(hud_since=["Quest updated: Another job"]))
+    sess._ck_event = "dialogue_ended"
+    sess._dialogue_pos = [100, 0, 0]
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "still at conversation"
+    sess.cur["pos"] = [800, 0, 0]
+    commits = []
+
+    def commit(*args, trigger, **kwargs):
+        commits.append(trigger)
+        return {"node_id": "N1"}
+
+    monkeypatch.setattr(C, "commit", commit)
+    sess._maybe_checkpoint()
+    assert len(commits) == 1 and not sess.quest_updates.pending
+    sess.quest_updates.observe(dict(hud_since=["Quest added: A new job"]))
+    sess._maybe_checkpoint()
+    assert commits[-1]["event"] == "journal_update"
+    assert sess._maybe_checkpoint() is None and len(commits) == 2
+
+
+def test_pending_journal_explains_when_live_quest_tabs_can_help(tmp_path):
+    from vibqa.play import quest_log
+
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess.cur = _obs([], pos=[100, 0, 0])
+    sess.quest_catalog = {1: quest_log.Quest("Another job", ((10, "Old directions."),))}
+    sess.saved_journal = quest_log.SavedJournal(((1, 10, 0),), 1)
+    sess.quest_updates.observe(dict(hud_since=["Quest updated: Another job"]))
+    sess._ck_event = "dialogue_ended"
+    sess._dialogue_pos = [100, 0, 0]
+    consult = sess._skill_for(dict(type="consult", topic="journal", query="Another job"))
+    for pos in ([100, 0, 0], [599, 0, 0]):
+        sess.cur["pos"] = pos
+        assert sess._maybe_checkpoint() is None
+        result = consult()
+        assert result["outcome"] == "pending_checkpoint" and not result["quests"]
+        assert "500" in result["warning"] and "Active quest tab" in result["warning"]
+        assert result["frames"] == 0 and result["steps"] == 0
+    sess.cur["nearby"].append(dict(ref="0x00000100", hostile=1, dead=0, pos=[600, 0, 0]))
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "hostile near"
+    assert "500" not in consult()["warning"]
+    sess.quest_updates.saved()
+    assert consult()["quests"][0]["entry"] == "Old directions."
+    assert "warning" not in consult()
+
+
+def test_new_potion_refreshes_its_catalog_only_after_a_successful_checkpoint(tmp_path, monkeypatch):
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess.cur = _obs([], possessions=dict(items=[dict(ft=40, id="FF000984", count=1)]))
+    refreshed = []
+
+    class Catalog:
+        def describe(self, fid):
+            return {"name": "Recovered"} if refreshed else {}
+
+        def with_saved_potions(self, path):
+            refreshed.append(path)
+            return Catalog()
+
+    original = sess.magic = Catalog()
+    results = iter([{}, dict(node_id="N1"), dict(node_id="N2")])
+    monkeypatch.setattr(C, "commit", lambda *_a, **_k: next(results))
+    sess._ck_event = "skill_notice"
+    sess._maybe_checkpoint()
+    assert sess.magic is original and not refreshed
+    for _ in range(2):
+        sess._ck_event = "area_changed"
+        sess._maybe_checkpoint()
+    assert sess.magic is not original
+    assert refreshed == [C.nodes_root(S.sessions_root(sess.cfg)) / "N1" / "save.ess"]
+
+
+def test_door_followers_delay_non_arrival_saves(tmp_path, monkeypatch):
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess._ck_event = "quest_completed"
+    sess._ck_parent = "source"
+    before = dict(
+        mode=1, cflags=1, cell_id="0001D0C8", pos=[0, 0, 0],
+        nearby=[dict(ref="FF000991", ft=36, hostile=1, dead=0, pos=[211, 0, 0])],
+    )
+    sess.cur = dict(before, cell_id="0001D0C7", world_frame=41503, nearby=[], hp=29)
+    sess.pursuit.crossed(before, sess.cur, C.QUIET_HOSTILE_RANGE)
+    commits = []
+
+    def commit(*args, trigger, **kwargs):
+        commits.append(trigger)
+        return {"node_id": "safe", "trigger": trigger}
+
+    monkeypatch.setattr(C, "commit", commit)
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "possible pursuit"
+    sess.cur.update(world_frame=41626, nearby=before["nearby"])
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "hostile near"
+    sess.cur.update(world_frame=41800)
+    assert sess._maybe_checkpoint() is None and not commits
+    sess.cur.update(nearby=[])
+    assert sess._maybe_checkpoint()["node_id"] == "safe" and len(commits) == 1
+
+
+def test_area_change_saves_when_current_area_is_clear_even_if_a_follower_is_remembered(
+    tmp_path, monkeypatch
+):
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess._ck_event = "area_changed"
+    sess._ck_parent = "source"
+    before = dict(
+        mode=1, cflags=1, cell_id="0001D0C8", pos=[0, 0, 0],
+        nearby=[dict(ref="FF000991", ft=36, hostile=1, dead=0, pos=[211, 0, 0])],
+    )
+    sess.cur = dict(before, cell_id="0001D0C7", world_frame=41503, nearby=[], hp=29)
+    sess.pursuit.crossed(before, sess.cur, C.QUIET_HOSTILE_RANGE)
+    commits = []
+
+    def commit(*args, trigger, **kwargs):
+        commits.append(trigger)
+        return {"node_id": "arrival", "trigger": trigger}
+
+    monkeypatch.setattr(C, "commit", commit)
+    # A newly entered area with no hostile currently listed is worth preserving.
+    # The old rule let follower memory alone block the save until a chaser showed
+    # up in range, losing every deeper-area gain on death.
+    assert sess._maybe_checkpoint()["node_id"] == "arrival"
+    assert len(commits) == 1
+    # A hostile actually listed in the arrival sample still delays the save.
+    sess._ck_event = "area_changed"
+    sess.cur.update(nearby=before["nearby"])
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "hostile near"
+    assert len(commits) == 1
+
+
 def test_maybe_checkpoint_saves_once_per_new_stage_on_a_quiet_turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

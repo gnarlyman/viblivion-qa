@@ -7,6 +7,172 @@ import pytest
 from vibqa.web import ai as ai_web
 
 
+def test_start_form_pins_checkpoint_and_sends_explicit_limits() -> None:
+    pw = pytest.importorskip("playwright.sync_api")
+    static = Path(ai_web.__file__).with_name("static")
+    with pw.sync_playwright() as p:
+        if not Path(p.chromium.executable_path).exists():
+            pytest.skip("Install Playwright Chromium to run the AI start check")
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(2500)
+        page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
+        page.route("http://qa/views/*.js",
+                   lambda r: r.fulfill(path=static / "views" / r.request.url.split("/")[-1]))
+        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        old = dict(node_id="pilot_t00012", build_id=135, goal="field_training", location="Test inn",
+                   level=3, driver="codex-cli", model="test-pilot", images=False, effort="low")
+        options = dict(builds=[dict(id=135, label="Test build")], source=old,
+                       shim_ready=True, max_recoveries=3,
+                       goals=[dict(id="field_training", mode="save", text="Choose your own goals."),
+                              dict(id="new_game", mode="new", text="Begin.")],
+                       defaults=dict(driver="claude-cli", model="default", max_turns=80),
+                       drivers={"codex-cli": "", "claude-cli": "", "openai-compatible": "",
+                                "deepseek": "", "mock": ""})
+        page.route("**/api/ai/start-options*", lambda r: r.fulfill(json=options))
+        newer = old | dict(node_id="pilot_t00099")
+        page.route("**/api/ai/checkpoints*", lambda r: r.fulfill(json={"nodes": [newer]}))
+        sent = []
+
+        def send(route):
+            sent.append((route.request.post_data_json, route.request.headers.get("x-vibqa-action")))
+            if len(sent) == 1:
+                route.fulfill(status=422, json={"detail": "Checkpoint refused."})
+            else:
+                route.fulfill(status=202, json={"session_id": "child"})
+
+        page.route("**/api/ai/sessions", send)
+        page.route("**/api/ai/start-status/child", lambda r: r.fulfill(json={"session_id": "child"}))
+        page.goto("http://qa/#ai?start=1&from=pilot_t00012")
+        page.evaluate("""async () => {
+            await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+        }""")
+        assert page.locator('[name=model]').input_value() == "test-pilot"
+        assert page.locator('[name=from_node]').input_value() == old["node_id"]
+        page.locator('[name=driver]').select_option("openai-compatible")
+        page.locator('[name=model]').fill("vendor/other:8b")
+        page.locator('[name=limit_mode]').select_option("turns")
+        page.locator('[name=max_turns]').fill("16")
+        page.get_by_role("button", name="Start run").click()
+        page.get_by_text("Checkpoint refused.").wait_for()
+        body, header = sent[0]
+        assert header == "play" and body["from_node"] == old["node_id"]
+        assert body["model"] == "vendor/other:8b" and body["max_turns"] == 16 and not body.get("effort")
+        assert body["limit_mode"] == "turns" and "wall_minutes" not in body
+        page.locator('[name=limit_mode]').select_option("wall")
+        assert page.locator('[name=max_turns]').is_hidden()
+        assert page.locator('[name=wall_minutes]').is_visible()
+        assert page.locator('[name=active_minutes]').is_hidden()
+        page.locator('[name=limit_mode]').select_option("unlimited")
+        assert page.locator('[name=wall_minutes]').is_hidden()
+        assert page.locator('[name=recoveries]').is_visible()
+        page.locator('[name=goal]').select_option("new_game")
+        page.locator('[name=start]').select_option("new")
+        page.get_by_role("button", name="Start run").click()
+        page.wait_for_url("http://qa/#ai?s=child")
+        assert len(sent) == 2 and not sent[-1][0]["from_node"]
+        assert sent[-1][0]["limit_mode"] == "unlimited"
+        assert not {"wall_minutes", "active_minutes", "max_turns"} & sent[-1][0].keys()
+        browser.close()
+
+
+def test_start_form_offers_deepseek_models_images_and_effort() -> None:
+    pw = pytest.importorskip("playwright.sync_api")
+    static = Path(ai_web.__file__).with_name("static")
+    with pw.sync_playwright() as p:
+        if not Path(p.chromium.executable_path).exists():
+            pytest.skip("Install Playwright Chromium to run the AI start check")
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(2500)
+        page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
+        page.route(
+            "http://qa/views/*.js",
+            lambda r: r.fulfill(path=static / "views" / r.request.url.split("/")[-1]),
+        )
+        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        missing = "The DeepSeek API key is missing. Set it in AI Sessions or in the server environment."
+        no_key = {"required": True, "saved": False, "environment": False, "available": False}
+        options = dict(
+            builds=[dict(id=135, label="Test build")],
+            source=None,
+            shim_ready=True,
+            max_recoveries=1,
+            goals=[dict(id="new_game", mode="new", text="Begin.")],
+            defaults=dict(driver="claude-cli", model="default", max_turns=80),
+            drivers={"codex-cli": "", "claude-cli": "", "openai-compatible": "",
+                     "deepseek": missing,
+                     "mock": ""},
+            key_status={
+                "deepseek": no_key,
+                "openai-compatible": dict(required=True, saved=False, environment=True, available=True),
+            },
+        )
+        page.route("**/api/ai/start-options*", lambda r: r.fulfill(json=options))
+        key_calls = []
+
+        def key_api(route):
+            request = route.request
+            key_calls.append((request.method, request.post_data_json, request.headers.get("x-vibqa-action")))
+            if request.method == "POST":
+                assert request.post_data_json == {"api_key": "sk-ui-test-secret"}
+                route.fulfill(json={
+                    "driver": "deepseek",
+                    "key_status": {"required": True, "saved": True, "environment": False, "available": True},
+                    "driver_error": "",
+                })
+            else:
+                route.fulfill(json={
+                    "driver": "deepseek",
+                    "key_status": no_key,
+                    "driver_error": missing,
+                })
+
+        page.route("**/api/ai/keys/deepseek", key_api)
+        page.goto("http://qa/#ai?start=1")
+        page.evaluate("""async () => {
+            await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+        }""")
+        assert page.locator('[name=driver] option[value=deepseek]').inner_text() == "DeepSeek API"
+        page.locator('[name=driver]').select_option("deepseek")
+        assert page.locator('[name=model]').input_value() == "deepseek-flash"
+        ids = page.locator("#ai-models option").evaluate_all("els => els.map(e => e.value)")
+        assert ids[:2] == ["deepseek-flash", "deepseek-v4-pro"]
+        assert page.locator('[name=effort]').is_visible()
+        assert page.locator('[name=images]').is_visible()
+        assert "DeepSeek" in page.locator(".ai-driver-note").inner_text()
+        assert "DEEPSEEK_API_KEY" in page.locator(".ai-driver-note").inner_text()
+        page.locator('[name=effort]').select_option("none")
+        assert page.locator('[name=effort]').input_value() == "none"
+        page.locator('[name=model]').fill("deepseek-v4-pro")
+        assert page.locator('[name=images]').is_hidden()
+        page.locator('[name=model]').fill("deepseek-flash")
+        assert page.locator('[name=images]').is_visible()
+        assert page.locator(".ai-key-box").is_visible()
+        assert page.locator(".ai-key-status").inner_text() == "Not set"
+        assert page.locator(".ai-launch-warning").inner_text() == options["drivers"]["deepseek"]
+        page.locator("[name=api_key]").fill("sk-ui-test-secret")
+        page.locator(".ai-key-save").click()
+        page.get_by_text("API key saved on the server.").wait_for()
+        assert page.locator("[name=api_key]").input_value() == ""
+        assert page.locator(".ai-key-status").inner_text() == "Saved on server"
+        assert "DeepSeek API key is missing" not in page.locator(".ai-launch-warning").inner_text()
+        assert "sk-ui-test-secret" not in page.content()
+        page.locator(".ai-key-clear").click()
+        page.get_by_text("Saved key cleared.").wait_for()
+        assert page.locator(".ai-key-status").inner_text() == "Not set"
+        assert "DeepSeek API key is missing" in page.locator(".ai-launch-warning").inner_text()
+        assert key_calls == [
+            ("POST", {"api_key": "sk-ui-test-secret"}, "play"),
+            ("DELETE", None, "play"),
+        ]
+        page.locator('[name=driver]').select_option("codex-cli")
+        assert page.locator('[name=effort]').input_value() == ""
+        assert page.locator('[name=effort] option[value=none]').is_disabled()
+        assert page.locator(".ai-key-box").is_hidden()
+        browser.close()
+
+
 def test_preview_identity_and_first_frame() -> None:
     pw = pytest.importorskip("playwright.sync_api")
     static = Path(ai_web.__file__).with_name("static")
@@ -63,4 +229,52 @@ def test_preview_identity_and_first_frame() -> None:
         assert poll() == []
         assert poll(card("c", 2)) == ["c"]
         assert page.locator(".ai-grid .empty-state").count() == 0
+        browser.close()
+
+
+def test_driver_level_and_location_display() -> None:
+    pw = pytest.importorskip("playwright.sync_api")
+    static = Path(ai_web.__file__).with_name("static")
+    with pw.sync_playwright() as p:
+        if not Path(p.chromium.executable_path).exists():
+            pytest.skip("Install Playwright Chromium to run the AI overview check")
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
+        page.route("http://qa/views/ai.js", lambda r: r.fulfill(path=static / "views/ai.js"))
+        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        page.goto("http://qa/#ai")
+        page.evaluate("""async () => {
+            window.setTimeout = () => {};
+            window.fetch = async () => Response.json({
+                active: [{session_id: "a", driver: "codex-cli", cost_usd: null,
+                          level: 2, location: "Skingrad"}],
+                recent: [{session_id: "b", driver: "openai-compatible", cost_usd: 0,
+                          level: 4, location: "Near Chorrol"}]
+            });
+            await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+        }""")
+        assert "codex-cli" in page.locator(".ai-card").inner_text()
+        assert "Cost" not in page.locator(".ai-card").inner_text()
+        assert "Level 2" in page.locator(".ai-card").inner_text()
+        assert page.locator(".ai-card .ai-location").inner_text() == "Skingrad"
+        assert "openai-compatible" in page.locator(".ai-recent").inner_text()
+        assert "$0.00" not in page.locator(".ai-recent").inner_text()
+        assert page.locator(".ai-recent-place").inner_text() == "Near Chorrol"
+        assert "4" in page.locator(".ai-recent tbody td").all_inner_texts()
+        page.evaluate("""async () => {
+            location.hash = '#ai?s=a';
+            window.fetch = async () => Response.json({
+                session: {session_id: 'a', driver: 'codex-cli', cost_usd: 1.5, active: false,
+                          level: 3, location: "Chorrol"},
+                guidance: {turn: 1, hint: {page: 1, total: 1, reason: 'requested', instruction: 'Go'}},
+                events: []
+            });
+            await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+        }""")
+        stats = page.locator(".ai-stats").inner_text()
+        assert "Level" in stats and "3" in stats and "$1.50" not in stats
+        assert page.locator(".ai-location-now strong").inner_text() == "Chorrol"
+        assert "codex-cli" in page.locator(".ai-stats").inner_text()
+        assert "AI requested" in page.locator(".ai-guidance").inner_text()
         browser.close()

@@ -1,0 +1,128 @@
+[
+  {
+    "title": "Separated at Birth",
+    "early_noncombat_gold": "50",
+    "activities": "interviews",
+    "area": "Chorrol",
+    "start": "Ask about Rumors and speak with Reynald Jemane about sightings in Cheydinhal. Ask there about Guilbert Jemane and help the brothers meet.",
+    "payment": "50 gold up front on accepting the inquiry. Finish the investigation.",
+    "details": "Find Reynald in The Grey Mare. Meet Guilbert at Newlands Lodge in Cheydinhal. Allow several hours for travel. Let them talk without interrupting. A journal entry confirming the reunion precedes the final thanks. If Guilbert still says he is on his way, leave room for the meeting and do other work before returning. The payment was up front.",
+    "risk": "Interviews in two towns. No required fight."
+  },
+  {
+    "title": "Canvas the Castle",
+    "completion_noncombat_gold": "200",
+    "activities": "interviews, persuasion",
+    "area": "Chorrol",
+    "start": "Ask Countess Valga in Castle Chorrol about the missing painting. Interview residents, examine the dining room carpet, West Tower and Chanel's lectern with permission. Gather evidence before accusing anyone.",
+    "payment": "The well-supported resolution can pay 200 gold plus gems at level 1. Other outcomes pay less.",
+    "details": "Ask the Countess about Castle Residents and check for the private area key. First get five Gather Clues accounts from Orgnolf, Chanel, Orok gro-Ghoth, Bittneld and Laythe Wavrick. Check each against saved journal history. A reluctant witness may need disposition around 60. Orok gro-Ghoth gives his account only at disposition 60 or more (from the game data); below that he always says he doesn't trust you. If the persuasion screen shows \"Disposition Maxed\" below 60, persuasion cannot add more: leave Orok for later and come back after Speechcraft or Personality improve, rather than asking him again. While the journal still says to question suspects, pursue missing accounts. After the fifth, the journal says to concentrate on gathering clues. Then inspect the clue objects by their exact names: the \"Paint Stained Carpet\" in the dining area (survey \"Paint Stained Carpet\"; ordinary rugs, candlesticks and other decor are not clues and cannot be used), the \"Lectern\" container that belongs to Chanel, and the painting reached through the West Tower trap door behind boxes. Verify each clue in the journal. A verified run then confronted Chanel; she asked for trust first, so it raised her disposition with persuasion, asked again, got her confession and the portrait, and reported to Countess Valga in the Great Hall during public hours.",
+    "risk": "Lengthy interviews, persuasion and evidence. No required fight. Payment only at resolution."
+  },
+  {
+    "title": "The Killing Field",
+    "activities": "exploration, combat, equipment upkeep",
+    "area": "Chorrol",
+    "start": "Ask Valus Odiil about Sons at The Grey Mare. Prepare before meeting the brothers at Weynon Priory.",
+    "payment": "Report to Valus. Both sons surviving earns Chillrend. A lesser reward is possible with one survivor. None if both die.",
+    "details": "Tell Rallus Odiil at Weynon Priory that his father cannot come. Offer help and follow Rallus and Antus to Odiil Farm. Defend both brothers from successive groups of goblins. Watch their targets, avoid friendly fire and check the journal before leaving. Report the outcome to Valus at The Grey Mare in Chorrol.",
+    "risk": "Group combat with allies at risk. Bring healing and serviceable gear before setting out. No guaranteed cash."
+  },
+  {
+    "title": "The Desolate Mine",
+    "activities": "scouting, combat, equipment upkeep",
+    "area": "Cheydinhal",
+    "start": "Fighters Guild. Ask Burz gro-Khash in Cheydinhal for Contracts. Deliver supplies to guildmates and support them against goblins.",
+    "payment": "Report to Burz after clearing the mine. A previous level 1 trip earned 200 gold with everyone alive.",
+    "details": "Join the Fighters Guild if needed. Leave Cheydinhal by the west gate. Check the journal, deliver to Rienna first, then Elidor and Brag via Weapons Shipment. Confirm that all three items left your pack, check for the key and protect your allies. Search branches for living goblins until the journal confirms the mine is clear. Return to Burz.",
+    "risk": "Group combat with allies. Bring healing and avoid injuring guildmates."
+  },
+  {
+    "title": "A Rat Problem",
+    "activities": "scouting, combat, equipment upkeep",
+    "area": "Anvil",
+    "start": "Ask Azzan in Anvil Fighters Guild for Contracts. Join first if needed. Arvena needs her pet rats protected.",
+    "payment": "Gold after protecting the rats and investigating the attacks. Check the offer of a skill reward.",
+    "risk": "Mountain lions, including one in a confined basement. Keep the pets alive."
+  },
+  {
+    "title": "Paranoia",
+    "early_noncombat_gold": "150",
+    "activities": "scouting, interviews",
+    "area": "Skingrad",
+    "start": "Glarthir may approach near his house. If invited, meet behind the Great Chapel at midnight. His first inquiry concerns Bernadette Peneles near his home from 6 am. Report what you observe behind the chapel at midnight.",
+    "payment": "The first report can pay 150 gold.",
+    "details": "Watch in public around dawn. The question is whether she is spying. No interview, entry to a private house or journal change is needed to report what you saw. If you have no evidence of spying, meet Glarthir outside behind the chapel at midnight and tell him so. Check the Wait menu clock for the next meeting. Further inquiries concern Toutius Sextius and Davide Surilie.",
+    "risk": "Observation at specific hours. Later accusations can endanger people. Avoid false claims and protect bystanders."
+  },
+  {
+    "title": "Unfriendly Competition",
+    "activities": "scouting, combat, interviews",
+    "area": "Imperial City Market District",
+    "start": "Ask Jensine at Good as New Merchandise about Thoronir. He closes around 8 pm. Investigate his late-night meeting in the Market District and return the proof.",
+    "details": "Thoronir can spend hours in The Merchants Inn. Check the Wait menu clock. Around 11 pm to midnight, look in the garden behind The Copious Coinpurse in the Market District. Stay in that district. Sneak close enough to overhear Thoronir and Agarmir. Check the journal for the handoff before looking for Agarmir's house in Talos Plaza. The basement ledger names the dead. Respect locks and ownership. If lawful access is unavailable, defer this job. Later objectives include showing Thoronir the ledger, checking the Trentius Family Mausoleum and returning evidence.",
+    "payment": "100 gold at level 1 after the investigation.",
+    "risk": "Can require entry to a locked private basement and a difficult fight. Poor for urgent lawful income."
+  },
+  {
+    "title": "A Venerable Vintage",
+    "activities": "scouting, exploration",
+    "area": "Weye",
+    "start": "Ask Nerussa at the Wawnet Inn about wine.",
+    "payment": "1000 gold after delivering six Shadowbanish Wine bottles.",
+    "risk": "Collecting bottles can require dangerous ruins."
+  },
+  {
+    "title": "Legacy Lost",
+    "activities": "scouting, combat, equipment upkeep",
+    "area": "Chorrol",
+    "start": "After the Jemane reunion, ask Guilbert about Weatherleah. Ask locals and consult Sabine Laul at the Chorrol Fighters Guild for directions.",
+    "payment": "Gold after the estate is safe and the brothers reach it.",
+    "details": "The estate is south of Chorrol and north of Fort Carmala. Scout before committing. Report the ogres to Guilbert. Confirm the estate is clear in the journal before offering to escort the brothers. Return to the estate with them and speak with Guilbert.",
+    "risk": "Several ogres can overwhelm an inexperienced adventurer. Consider postponing the fight to train, improve protection and stock up on healing."
+  },
+  {
+    "title": "The Collector",
+    "activities": "scouting, exploration",
+    "area": "Imperial City Talos Plaza",
+    "start": "Bring an Ayleid statue to Umbacano or follow Jollring's invitation after selling one.",
+    "payment": "500 gold for a statue handed to Umbacano.",
+    "risk": "Requires rare loot from dangerous ruins."
+  },
+  {
+    "title": "Seeking Your Roots",
+    "activities": "exploration",
+    "area": "Skingrad",
+    "start": "Show Nirnroot to an alchemist. Consult Sinderion in the West Weald Inn cellar.",
+    "payment": "Elixirs for research batches of 10, 20, 30 and 40 roots. Gold only after research ends, 250 for ten extra roots.",
+    "risk": "Long gathering commitment. Poor for urgent income."
+  },
+  {
+    "title": "The Arena",
+    "activities": "combat, equipment upkeep",
+    "area": "Imperial City Arena",
+    "start": "Ask Owyn in the Arena Bloodworks about joining or the next match. Verify your raiment and supplies first.",
+    "payment": "Speak to Owyn after a win to collect pay and check advancement.",
+    "details": "During the day, wear the chosen battle raiment and ask for a match. A shield and guarded melee can help against a single nearby opponent. The pit is locked until one side dies, and heal is refused while the opponent is within reach, so a heal spell does not help during the match. After the match use the Basin of Renewal if needed. Check injuries, gear condition and saved gains before deciding whether to continue.",
+    "risk": "Fatal without instant healing: there is no escape and no safe moment to cast a heal. Accept a match only at full health, carrying healing potions, after winning a similar fight outside without dropping below half health."
+  },
+  {
+    "title": "The Unfortunate Shopkeeper",
+    "activities": "scouting, combat, equipment upkeep",
+    "area": "Anvil",
+    "start": "After A Rat Problem ask Azzan for Contracts at the Fighters Guild. Meet Norbert Lelles at Lelles' Quality Merchandise on the docks.",
+    "payment": "Report success to Lelles at The Flowing Bowl.",
+    "details": "After he leaves for the inn, stay in the shop and watch for burglars between 11 pm and 4 am. Confirm hostility. The burglars may have individual names. Avoid being surrounded.",
+    "risk": "Three opponents can overwhelm one defender. Bring healing and check escape routes."
+  },
+  {
+    "title": "The Siren's Deception",
+    "completion_noncombat_gold": "100",
+    "activities": "interviews, combat, equipment upkeep",
+    "area": "Anvil",
+    "start": "Ask about the gang at Gogan's House in Anvil. Speak with Maelona, then Gogan.",
+    "payment": "Maelona pays 100 gold after the gang at the Gweden farmhouse is dealt with.",
+    "details": "After Maelona and Gogan, go to The Flowing Bowl in Anvil and stay inside. Faustina Cartia approaches you there and invites you to the farmhouse at Gweden, a settlement just outside Anvil, around 11 pm. Other rumors at the inn are unrelated, so do not follow them first. Travel to Gweden, wait until about 11 pm, then enter the main farmhouse. Faustina asks you to set aside your weapons and armor: refuse, keep them on, and fight the armed gang that enters. Separate them at the door and heal between foes. Maelona and Gogan arrive afterwards and pay. Killing a gang member before the farmhouse spoils the plan.",
+    "risk": "Several armed gang members at once indoors. Keep your armor and weapon on and carry a way to heal."
+  }
+]

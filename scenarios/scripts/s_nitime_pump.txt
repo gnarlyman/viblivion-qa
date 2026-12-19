@@ -1,0 +1,41 @@
+# Blackwood pump particle loop, fixed observer. Allow 15 s to warm, F5/F9 in the pump room and inspect the first visible frames and recovery.
+# shot: early @1540
+# shot: warm @2150
+# shot: before @2330
+# shot: saved @2440
+# shot: load_a @2520
+# shot: load_b @2550
+# shot: load_c @2580
+# shot: load_d @2610
+# shot: load_e @2650
+# shot: load_f @2730
+# shot: late @3050
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\ntai\ncoc LeyawiinBlackwoodTreeRoom
+990 key_down 0x29
+994 key_up 0x29
+1200 key_down 0x29
+1204 key_up 0x29
+1212 paste tdetect\nplayer.setpos x -60\nplayer.setpos y -40\nplayer.setpos z 1\nprid 000b166f\nSetPos X 104\nSetPos Y 323
+1500 key_down 0x29
+1504 key_up 0x29
+1520 face 0008978d
+2340 key_down 0x3F
+2344 key_up 0x3F
+2500 key_down 0x43
+2504 key_up 0x43

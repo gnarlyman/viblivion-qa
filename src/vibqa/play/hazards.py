@@ -1,0 +1,163 @@
+"""Identify potential environmental hazards from scripted scenery and live references.
+
+Scripts describe capability, never the current state of a trap or the source of a hit.
+No quest, cell or form IDs are special. Script text never reaches the driver.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+
+from vibqa.play import protocol as P
+
+
+def classify(source: str, restorative_spells: dict[str, str] | None = None) -> dict:
+    """Recognize damage and restorative activations. Ignore comments and disarm-only assignments."""
+    code = re.sub(r";[^\r\n]*", "", source.casefold())
+    risk = {}
+    if re.search(r"\bset\s+ftrapdamage\s+to\s*[1-9]\d*\b", code):
+        risk["effect"] = "impact"
+    elif casts := re.findall(r"\bcast\s+(\w+)(?:[ \t,]+(\w+))?", code):
+        # A script can use the trap mechanism to restore a player's health.
+        # Require every cast to be understood before suppressing a warning.
+        effects = {(restorative_spells or {}).get(spell) for spell, _ in casts}
+        if len(effects) == 1 and None not in effects and all(who == "player" for _, who in casts):
+            if re.search(r"\bbegin\s+onactivate\b", code):
+                return {"restores": effects.pop()}
+            return {}
+        if any(spell.startswith("trap") for spell, _ in casts):
+            risk["effect"] = "trap spell"
+            # A player-triggered cast has no implied area of effect around
+            # the placed origin. Only narrow the warning if every cast is
+            # inside an explicit player trigger, never for mixed scripts.
+            outside = re.sub(r"(?ms)^\s*begin\s+ontrigger\s+player\s*$.*?^\s*end\s*$", "", code)
+            if not re.search(r"\bcast\b", outside) and "getdistance" not in code:
+                risk["player_trigger"] = True
+    elif re.search(r"\bbegin\s+ontrigger\s+player\b", code) and "getparentref" in code and "activate" in code:
+        return {"trigger": True}
+    if risk:
+        distances = re.findall(r"\bgetdistance\s+player\s*<=?\s*(\d+)\b", code)
+        if len(distances) == 1:
+            risk["proximity_check"] = int(distances[0])
+    return risk
+
+
+def catalog(placements, parents, forms, scripts) -> dict[str, dict]:
+    """Associate trigger volumes only when they activate a known hazardous parent."""
+    out = {}
+    for ref, placed in placements.items():
+        spec = forms.get(placed.base)
+        if not spec:
+            continue
+        name, kind, script = spec
+        risk = scripts.get(script)
+        if not risk or risk.get("trigger"):
+            continue
+        out[P.fmt_id(ref)] = dict(base=P.fmt_id(placed.base), name=name, type=kind, **risk)
+    for ref, parent in parents.items():
+        spec = forms.get(placements[ref].base)
+        target = out.get(P.fmt_id(parent))
+        if target and "effect" in target and spec and scripts.get(spec[2], {}).get("trigger"):
+            out[P.fmt_id(ref)] = dict(
+                name="Trigger for " + target["name"],
+                type=spec[1],
+                base=P.fmt_id(placements[ref].base),
+                effect=target["effect"],
+                linked_trap=P.fmt_id(parent),
+            )
+    return out
+
+
+def picked(session, obs: dict) -> dict | None:
+    """The live crosshair can hit moving geometry far from its placed origin."""
+    target = obs.get("target")
+    if obs.get("mode") != 1 or not isinstance(target, dict) or target.get("form_type") != 18:
+        return None
+    ref = P.fmt_id(P.parse_hex_id(target.get("ref")))
+    base = P.fmt_id(P.parse_hex_id(target.get("base")))
+    index = getattr(getattr(session, "world", None), "hazards", None)
+    hit = index.get(ref) if ref and index else None
+    if not hit or hit["type"] != "ACTI" or not base or hit["base"] != base or "linked_trap" in hit:
+        return None
+    return dict(ref=ref, name=hit["name"], effect=hit["effect"], on_crosshair=True)
+
+
+def newly_picked(session, before: dict, after: dict) -> dict | None:
+    hit = picked(session, after)
+    if hit and hit != picked(session, before):
+        return hit
+    return None
+
+
+def nearby(session, obs: dict, *, limit: float = math.inf, restorative: bool = False) -> list[dict]:
+    """Only live observations qualify. Use full 3D distance to separate stacked floors."""
+    index = getattr(getattr(session, "world", None), "restoratives" if restorative else "hazards", None)
+    if not index or not obs.get("pos"):
+        return []
+    found = []
+    for obj in P.nearby_raw(obs):
+        info = index.get(obj["ref"])
+        if not info or obj["base"] != info["base"] or obj["type"] != info["type"]:
+            continue
+        dist = math.dist(obs["pos"], obj["pos"])
+        if dist <= limit:
+            found.append(dict(info, ref=obj["ref"], pos=obj["pos"], distance=round(dist)))
+    return sorted(found, key=lambda x: x["distance"])
+
+
+def compact(hit: dict, obs: dict) -> dict:
+    row = {k: v for k, v in hit.items() if k not in ("base", "pos")}
+    row["bearing_deg"] = round(P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0, hit["pos"]))
+    row["dz"] = round(hit["pos"][2] - obs["pos"][2])
+    return row
+
+
+def prepare(session, obs: dict, grid) -> None:
+    """Bias local routes around contact plants. An activation volume can be mandatory."""
+    if not getattr(session, "new_game", False) or not hasattr(grid, "mark_risk"):
+        return
+    for hit in nearby(session, obs, limit=2200):
+        radius = hit.get("proximity_check", 0)
+        if hit["type"] == "FLOR" and 0 < radius <= 500:
+            grid.mark_risk(hit["pos"], radius + 50)
+
+
+def _near_leg(pos, start, end) -> bool:
+    """A warning margin for a path segment, not a measurement of the trigger volume."""
+    delta = [b - a for a, b in zip(start, end, strict=True)]
+    length2 = sum(x * x for x in delta)
+    along = sum((p - a) * d for p, a, d in zip(pos, start, delta, strict=True))
+    t = min(1, max(0, along / length2)) if length2 else 0
+    return math.dist(pos, [a + t * d for a, d in zip(start, delta, strict=True)]) <= _CONTACT_MARGIN
+
+
+_CONTACT_MARGIN = 192
+
+
+def distant_trigger(hit: dict) -> bool:
+    """A distant contact-only warning can coexist with planning. Never dismiss picked geometry."""
+    return (
+        hit.get("type") == "ACTI" and hit.get("player_trigger") is True
+        and "proximity_check" not in hit and type(hit.get("distance")) is int
+        and hit["distance"] > _CONTACT_MARGIN
+    )
+
+
+def approaching(session, before: dict, after: dict, waypoint=None) -> dict | None:
+    """Yield on entering a new hazard's vicinity. Continuing from inside is allowed."""
+    if not before.get("pos") or after.get("mode") != 1 or not after.get("pos"):
+        return None
+    if hit := newly_picked(session, before, after):
+        return hit
+    for hit in nearby(session, after, limit=900):
+        radius = min(900, hit.get("proximity_check", 300) + 125)
+        # A stair turn can repeatedly skirt the broad warning sphere of
+        # a trigger on another floor. Keep the early warning for a leg
+        # heading into it and a close warning even if we drift off path.
+        if waypoint is not None and hit.get("player_trigger") and hit["type"] == "ACTI":
+            if hit["distance"] <= _CONTACT_MARGIN or not _near_leg(hit["pos"], after["pos"], waypoint):
+                radius = _CONTACT_MARGIN
+        if hit["distance"] <= radius < round(math.dist(before["pos"], hit["pos"])):
+            return compact(hit, after)
+    return None
