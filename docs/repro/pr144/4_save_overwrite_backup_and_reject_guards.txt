@@ -1,0 +1,43 @@
+@repro PR #144 multi-generation save overwrite and gold checkpoint rollback
+; Exercises staged .pending/.rollback overwrite and multi-generation backup rotation
+; (iSaveGameBackupCount=3) across 4 overwrites of pr144_rot_slot plus a mid checkpoint.
+; Uses console save/load commands only (no F9 quickload key).
+@fps 60
+SetNumericINISetting "iSaveGameBackupCount:General" 3
+@let g0 = player.GetItemCount 0000000F
+@echo baseline gold=$g0
+
+; Overwrite 1 (+100 -> $g0 + 100)
+player.additem 0000000F 100
+save pr144_rot_slot
+@wait 0.5s
+
+; Overwrite 2 (+200 -> $g0 + 300), also saved as separate mid checkpoint
+player.additem 0000000F 200
+save pr144_rot_mid
+save pr144_rot_slot
+@wait 0.5s
+
+; Overwrite 3 (+300 -> $g0 + 600)
+player.additem 0000000F 300
+save pr144_rot_slot
+@wait 0.5s
+
+; Overwrite 4 (+400 -> $g0 + 1000)
+player.additem 0000000F 400
+save pr144_rot_slot
+@wait 0.5s
+
+; Reload mid checkpoint and verify gold == $g0 + 300
+load pr144_rot_mid
+@wait load
+@wait 0.5s
+@print player.GetItemCount 0000000F
+@expect player.GetItemCount 0000000F - $g0 == 300
+
+; Reload final overwritten slot and verify gold == $g0 + 1000
+load pr144_rot_slot
+@wait load
+@wait 0.5s
+@print player.GetItemCount 0000000F
+@expect player.GetItemCount 0000000F - $g0 == 1000

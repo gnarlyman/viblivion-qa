@@ -1,0 +1,71 @@
+@repro PR #144 dropped weapon zero-delta inventory count and checkpoint reloads
+; Tests InventoryChanges::GetObjectCount (0x00486A1A) when base TESContainer count is 0 and
+; ItemChange delta is 0 with ExtraLeveledItem (plevelextra != nullptr) retained after death drop
+; (iDeathDropWeaponChance=100). NO RemoveAllItems is called on either actor.
+; - Spawned KvatchCastleWallDremoraArcher (0001466D): CNTO LVLI 000872A8 has 1 entry (chanceNone=0)
+;   -> 100% deterministically DremoraBow1Light (000872A9) across ALL player levels.
+; - Preplaced Jalbert (000C80FE, base 000C80FD, Vilverin04): CNTO LVLI 0003ABBF (chanceNone=0)
+;   -> WeapIronDagger (00019171) at player level 1 (pcLevelOffset=True, level=0).
+; Also checks player Silver Spoon (00023C1B) add/drop counts and console save/load round-trip.
+; Uses console save/load (never F9 / key:0x43) to avoid Repro::OnWorldReplaced() early stop.
+@fps 60
+@view first
+tgm
+tlb
+tdetect
+set gamehour to 12
+setgs iDeathDropWeaponChance 100
+coc Vilverin04
+@wait load
+@wait 0.5s
+player.moveto 000C80FE 110 0 0
+player.SetAngle Z 270
+player.SetAngle X 10
+prid 000C80FE
+setav aggression 0
+stopcombat
+EquipItem 00019171
+SetAlert 1
+SetAngle Z 90
+@ref archer = player.PlaceAtMe 0001466D 1 110 0
+prid $archer
+setav aggression 0
+stopcombat
+EquipItem 000872A9
+SetAlert 1
+SetPos X -152
+SetPos Y -2570
+SetPos Z -498
+SetAngle Z 90
+@wait 1s
+@expect 000C80FE.GetDead == 0
+@expect 000C80FE.GetItemCount 00019171 == 1
+@expect $archer.GetDead == 0
+@expect $archer.GetItemCount 000872A9 == 1
+prid 000C80FE
+kill
+prid $archer
+kill
+@wait 1s
+@screenshot pr144_corpse_drop
+@expect 000C80FE.GetDead == 1
+@expect 000C80FE.GetItemCount 00019171 == 0
+@expect $archer.GetDead == 1
+@expect $archer.GetItemCount 000872A9 == 0
+player.additem 00023C1B 2
+@expect player.GetItemCount 00023C1B == 2
+player.drop 00023C1B 1
+@expect player.GetItemCount 00023C1B == 1
+player.drop 00023C1B 1
+@expect player.GetItemCount 00023C1B == 0
+save pr144_drop_chk
+@wait 0.5s
+load pr144_drop_chk
+@wait load
+@wait 0.5s
+@screenshot pr144_after_load
+@expect 000C80FE.GetDead == 1
+@expect 000C80FE.GetItemCount 00019171 == 0
+@expect $archer.GetDead == 1
+@expect $archer.GetItemCount 000872A9 == 0
+@expect player.GetItemCount 00023C1B == 0

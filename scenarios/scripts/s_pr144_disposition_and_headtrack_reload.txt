@@ -1,0 +1,102 @@
+# s_pr144_disposition_and_headtrack_reload (PR #144): ExtraDataList::SetHeadTrackTargetExtra(nullptr) empty 0x4F churn, disposition separation across reloads, and death-retry F9 quickload.
+# Uses ICMarketDistrictThreeBrothersTradeGoods and merchant Tertullian Verus (0001D20A) with live AI (no tai, no tgm) so head-tracking engages and player.kill always dies cleanly.
+# Runs 4 F5/F9 quickload cycles around Look player / StopLook head-tracking transitions.
+# Saves pr144_disp_low and pr144_disp_high (+25 disposition), alternates load low -> high -> low querying GetDisposition player, then F5 -> player.kill -> wait 90 -> F9 -> player.GetDead check ending in mode=1.
+# Console commands use paste lines (src/vibqa/script_paste.py).
+# shot: headtrack_engaged @1600
+# shot: after_4_headtrack_f5_f9_cycles @3562
+# shot: disp_low_saved_console @3744
+# shot: disp_high_saved_console @3932
+# shot: disp_low_reloaded_1 @4404
+# shot: disp_high_reloaded @4878
+# shot: disp_low_reloaded_2 @5350
+# shot: player_dead_before_f9 @5586
+# shot: after_death_f9_getdead_console @5978
+# shot: final_world_mode1 @6018
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste fw 00038EEE 1\nset gamehour to 12\ncoc ICMarketDistrictThreeBrothersTradeGoods
+1074 key_down 0x29
+1078 key_up 0x29
+1338 key_down 0x29
+1342 key_up 0x29
+1350 paste player.moveto 0001D20A -43 -9 0\nprid 0001D20A\nLook player
+1504 key_down 0x29
+1508 key_up 0x29
+1610 key_down 0x3F
+1614 key_up 0x3F
+1668 key_down 0x29
+1672 key_up 0x29
+1680 paste prid 0001D20A\nStopLook
+1754 key_down 0x29
+1758 key_up 0x29
+1805 key_down 0x43
+1809 key_up 0x43
+2113 key_down 0x3F
+2117 key_up 0x3F
+2171 key_down 0x29
+2175 key_up 0x29
+2183 paste prid 0001D20A\nLook player\nStopLook
+2289 key_down 0x29
+2293 key_up 0x29
+2340 key_down 0x43
+2344 key_up 0x43
+2648 key_down 0x3F
+2652 key_up 0x3F
+2706 key_down 0x29
+2710 key_up 0x29
+2718 paste prid 0001D20A\nStopLook
+2792 key_down 0x29
+2796 key_up 0x29
+2843 key_down 0x43
+2847 key_up 0x43
+3151 key_down 0x3F
+3155 key_up 0x3F
+3254 key_down 0x43
+3258 key_up 0x43
+3572 key_down 0x29
+3576 key_up 0x29
+3584 paste prid 0001D20A\nGetDisposition player\nsave pr144_disp_low
+3748 paste ModDisposition player 25\nGetDisposition player\nsave pr144_disp_high
+3936 paste load pr144_disp_low
+4280 key_down 0x29
+4284 key_up 0x29
+4292 paste prid 0001D20A\nGetDisposition player
+4408 paste load pr144_disp_high
+4754 key_down 0x29
+4758 key_up 0x29
+4766 paste prid 0001D20A\nGetDisposition player
+4882 paste load pr144_disp_low
+5226 key_down 0x29
+5230 key_up 0x29
+5238 paste prid 0001D20A\nGetDisposition player
+5354 key_down 0x29
+5358 key_up 0x29
+5370 key_down 0x3F
+5374 key_up 0x3F
+5438 key_down 0x29
+5442 key_up 0x29
+5450 paste player.kill
+5490 key_down 0x29
+5494 key_up 0x29
+5596 key_down 0x43
+5600 key_up 0x43
+5904 key_down 0x29
+5908 key_up 0x29
+5916 paste player.GetDead
+5982 key_down 0x29
+5986 key_up 0x29
