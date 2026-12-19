@@ -85,6 +85,13 @@ function swapImage(img, url) {
   pre.src = url;
 }
 
+// The game build a session runs: "build 323" with its label and commit in the tooltip.
+function buildBadge(s) {
+  if (s.build_id === undefined || s.build_id === null) return "";
+  const tip = [s.build_label, s.build_sha].filter(Boolean).join(" · ");
+  return `<span class="ai-build mono" title="${esc(tip)}">build ${esc(s.build_id)}</span>`;
+}
+
 // ---- overview ----
 function cardBody(s) {
   const title = s.label || s.session_id;
@@ -102,7 +109,7 @@ function cardBody(s) {
       ? `<div class="ai-card-line mono">${esc(actionText(s.last_action))}${s.last_outcome ? ` → <b>${esc(s.last_outcome)}</b>` : ""}</div>`
       : "";
   return `
-    <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${stateBadge(s)}</div>
+    <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${buildBadge(s)}${stateBadge(s)}</div>
     ${s.location ? `<div class="ai-location">${esc(s.location)}</div>` : ""}
     ${s.priority ? `<div class="ai-priority"><span>Goal</span> ${esc(s.priority)}</div>` : ""}
     <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}${s.driver ? ` / <span class="mono">${esc(s.driver)}</span>` : ""}</div>
@@ -151,9 +158,10 @@ function patchGrid(grid, sessions) {
 function recentTable(rows) {
   if (!rows.length) return emptyState("No finished sessions yet");
   return `<div class="table-wrap"><table class="data-table"><thead><tr>
-    <th>Session</th><th>Location</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Level</th><th>Finished</th>
+    <th>Session</th><th>Build</th><th>Location</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Level</th><th>Finished</th>
   </tr></thead><tbody>${rows.map((s) => `<tr>
     <td><a class="mono" href="#ai?s=${encodeURIComponent(s.session_id)}">${esc(s.label || s.session_id)}</a></td>
+    <td>${buildBadge(s) || "–"}</td>
     <td class="ai-recent-place">${esc(s.location || "–")}</td>
     <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}${s.driver ? ` / ${esc(s.driver)}` : ""}</td>
     <td>${stateBadge(s)}</td><td class="mono">${esc(s.stop_reason || "")}</td><td>${esc(s.gate || "")}</td>
@@ -500,7 +508,7 @@ async function renderDetail(root, sid) {
       eyebrow: ["AI Sessions", s.location || d.observation?.place].filter(Boolean).join(" · "),
       title: s.label || s.session_id,
       subtitle: `${esc(d.goal_text || "")}`,
-      actions: `${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
+      actions: `${buildBadge(s)} ${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
         ${d.timeline_url ? `<a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}
         ${s.active ? `<button class="btn btn-danger-ghost ai-stop" ${stopping ? "disabled" : ""}>${stopping ? "Stopping…" : "Stop run"}</button>` : ""}
         ${s.checkpoint_id && s.campaign ? `<a class="btn btn-primary" href="#ai?start=1&from=${encodeURIComponent(s.checkpoint_id)}">Continue from save</a>` : ""}`,
@@ -515,6 +523,7 @@ async function renderDetail(root, sid) {
       statTile("Health", s.hp !== undefined && s.hp !== null ? esc(Math.round(s.hp)) : "–"),
       statTile("Level", esc(s.level ?? "–"), d.character?.ready_to_level_up ? "Ready to level up" : ""),
       statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
+      statTile("Build", esc(s.build_id ?? "–"), esc([s.build_label, s.build_sha].filter(Boolean).join(" · "))),
     ].join("")}</div>${s.inventory ? `<div class="ai-card-line">${invText(s.inventory)}</div>` : ""}${
       d.verdict ? `<div class="ai-card-line">Verdict ${stateBadge(s)} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${
       d.breadcrumb_batch ? `<div class="ai-card-line">Breadcrumbs · ${esc(d.breadcrumb_batch.available)} available · batch <span class="mono">${esc(String(d.breadcrumb_batch.sha256).slice(0, 8))}</span></div>` : ""}${

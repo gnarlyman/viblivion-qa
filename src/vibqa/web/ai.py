@@ -309,11 +309,17 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     state = st.get("state")
     if not active and not isinstance(res, dict) and state != "finished":
         state = "lost"  # owner process gone without a result (killed)
+    build = (man or {}).get("build") if isinstance(man, dict) else None
+    if not isinstance(build, dict):
+        build = {"id": st.get("build_id") or opts.get("build_id"), "label": build}
     card: dict[str, Any] = {
         "session_id": sid,
         "active": active,
         "state": state,
         "label": opts.get("label") or None,
+        "build_id": build.get("id"),
+        "build_label": build.get("label"),
+        "build_sha": (build.get("git_sha") or "")[:10] or None,
         "goal": st.get("goal"),
         "senses": opts.get("senses"),
         "driver": st.get("driver"),

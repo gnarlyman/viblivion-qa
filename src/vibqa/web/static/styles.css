@@ -1597,6 +1597,8 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .ai-location-now { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; grid-column: 1 / -1; }
 .ai-location-now strong { font-size: 15px; text-align: right; }
 .ai-priority { font-size: 13px; overflow-wrap: anywhere; line-height: 1.4; }
+.ai-build { display: inline-block; margin: 0 6px; padding: 1px 7px; border: 1px solid var(--border-strong);
+  border-radius: 999px; font-size: 11px; color: var(--text-2); white-space: nowrap; vertical-align: middle; }
 .ai-priority span { color: var(--text-3); margin-right: 4px; }
 .ai-goals { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
 .ai-goals .ai-sheet-body h4 { color: var(--accent); }
