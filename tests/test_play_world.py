@@ -574,15 +574,20 @@ def test_routed_walk_skirts_contact_trigger_but_stops_for_a_direct_approach():
     before = dict(mode=1, pos=[0, 0, 0], rot=[0, 0, 0], nearby=[dict(ref="11", base="1", ft=18,
                                                                       pos=[0, 430, 0])])
     after = dict(before, pos=[0, 20, 0])
-    assert hazards.approaching(s, before, after)
-    assert hazards.approaching(s, before, after, [0, 500, 0])
-    assert not hazards.approaching(s, before, after, [0, 500, 500])
-    assert not hazards.approaching(s, before, after, [500, 20, 0])
-    assert hazards.approaching(s, after, dict(after, pos=[0, 260, 0]), [500, 260, 0])
+
+    def approaching(*args):
+        s.__dict__.pop("_hazards_warned", None)  # AI-304: each check here is a fresh approach
+        return hazards.approaching(s, *args)
+
+    assert approaching(before, after)
+    assert approaching(before, after, [0, 500, 0])
+    assert not approaching(before, after, [0, 500, 500])
+    assert not approaching(before, after, [500, 20, 0])
+    assert approaching(after, dict(after, pos=[0, 260, 0]), [500, 260, 0])
     target = {"ref": "11", "base": "1", "form_type": 18}
-    assert hazards.approaching(s, before, dict(after, target=target), [500, 20, 0])["on_crosshair"]
+    assert approaching(before, dict(after, target=target), [500, 20, 0])["on_crosshair"]
     info.pop("player_trigger")
-    assert hazards.approaching(s, before, after, [500, 20, 0])
+    assert approaching(before, after, [500, 20, 0])
 
 
 def test_scenery_can_explain_a_local_destination_without_replacing_live_targets(tmp_path, monkeypatch):

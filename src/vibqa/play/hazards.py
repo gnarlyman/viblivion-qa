@@ -150,6 +150,10 @@ def approaching(session, before: dict, after: dict, waypoint=None) -> dict | Non
         return None
     if hit := newly_picked(session, before, after):
         return hit
+    warned = session.__dict__.setdefault("_hazards_warned", {})
+    for key, where in list(warned.items()):
+        if len(where) != len(after["pos"]) or math.dist(where, after["pos"]) >= HAZARD_REWARN_DIST:
+            del warned[key]  # far from where it was reported: warn again on the next approach
     for hit in nearby(session, after, limit=900):
         radius = min(900, hit.get("proximity_check", 300) + 125)
         # A stair turn can repeatedly skirt the broad warning sphere of
@@ -159,5 +163,15 @@ def approaching(session, before: dict, after: dict, waypoint=None) -> dict | Non
             if hit["distance"] <= _CONTACT_MARGIN or not _near_leg(hit["pos"], after["pos"], waypoint):
                 radius = _CONTACT_MARGIN
         if hit["distance"] <= radius < round(math.dist(before["pos"], hit["pos"])):
+            # AI-304: DeepSeek v15dc was stopped 9 times by one flame trap 415 units off its route
+            # outside Skingrad. Unstuck moves rocked it across the warning edge, and it never moved on.
+            # Warn once per trap until the player has been well away from it.
+            key = hit.get("ref") or tuple(hit["pos"])
+            if key in warned:
+                continue
+            warned[key] = list(after["pos"])
             return compact(hit, after)
     return None
+
+
+HAZARD_REWARN_DIST = 1500.0

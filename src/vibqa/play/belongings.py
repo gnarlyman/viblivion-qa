@@ -477,6 +477,47 @@ def healing_shortage(source: dict, catalog: Any) -> dict:
     return shortage
 
 
+def point_to_remedies(menu: dict | None, obs: dict, source: dict, catalog: Any) -> None:
+    """In the open inventory, say which row is the potion to drink, or that it is further down.
+
+    AI-305: Haiku v17cc opened the inventory eight times to drink a Weak Potion of Sorcery and
+    closed it each time. The menu was already on Potions, the potion was below the visible rows,
+    and the hint spoke of an "Alchemy tab" that the options did not list.
+    """
+    if not menu or menu.get("kind") != "inventory" or not catalog:
+        return
+    hp, mp = obs.get("hp"), obs.get("mp")
+    full_hp, full_mp = source.get("max_hp"), source.get("max_mp")
+    wanted = []
+    if isinstance(hp, (int, float)) and isinstance(full_hp, (int, float)) and hp < full_hp * 0.9:
+        wanted.append(("Restore Health", emergency_potion(source, catalog)))
+    if isinstance(mp, (int, float)) and isinstance(full_mp, (int, float)) and mp < full_mp / 2:
+        wanted.append(("Restore Magicka", emergency_potion(source, catalog, effect="Restore Magicka")))
+    options = menu.get("options") or []
+    out = []
+    for effect, potion in wanted:
+        if not potion:
+            continue
+        name = potion["name"].casefold()
+        row = next((o for o in options if str(o.get("label", "")).casefold() == name), None)
+        if row is not None:
+            out.append({"potion": potion["name"], "effect": effect, "choose_option": row["i"],
+                        "how": "menu_select this option to drink it."})
+            continue
+        scroll = next((o for o in options if o.get("label") == "Scroll down"
+                       and name in str(o.get("detail", "")).casefold()), None)
+        tab = next((o for o in options if o.get("label") == "Alchemy tab"), None)
+        if scroll is not None:
+            out.append({"potion": potion["name"], "effect": effect, "choose_option": scroll["i"],
+                        "how": "It is further down this list: menu_select Scroll down, then pick it. "
+                               "Do not close the inventory."})
+        elif tab is not None:
+            out.append({"potion": potion["name"], "effect": effect, "choose_option": tab["i"],
+                        "how": "menu_select the Alchemy tab, then pick it."})
+    if out:
+        menu["drink_now"] = out
+
+
 def advise_injury(
     view: dict, source: dict, catalog: Any, target_hp: float, heal_cost: float | None = None,
 ) -> None:
@@ -503,7 +544,7 @@ def advise_injury(
             # two Weak Potions of Sorcery unused. "Consider using it" did not connect the two.
             potion["then"] = (
                 f"Your heal costs {heal_cost:.0f} magicka and you have {mp:.0f}: it cannot be cast. Drink "
-                f"{potion['name']} now (open inventory, Alchemy tab, select it), then heal."
+                f"{potion['name']} now: open inventory and follow menu.drink_now, then heal."
             )
 
 

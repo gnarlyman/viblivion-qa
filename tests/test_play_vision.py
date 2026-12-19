@@ -1115,3 +1115,25 @@ def test_road_signs_are_labelled_in_nearby_and_cannot_be_walked_to(monkeypatch):
     assert PS._road_sign_target(s, {"type": "go_to", "ref": "00012345"}) is None
     monkeypatch.setattr(skills, "_target_ref", lambda obs: (obs.get("target") or {}).get("ref"))
     assert PS._road_sign_target(s, {"type": "activate"})["outcome"] == "refused"
+
+
+def test_one_trap_warns_once_until_the_player_has_been_well_away(monkeypatch):
+    # AI-304: unstuck moves rocked DeepSeek v15dc across a flame trap's warning edge 9 times.
+    from vibqa.play import hazards
+
+    trap = {"ref": "0000345B", "name": "ActivatorFlameNode2", "type": "ACTI", "pos": [0, 0, 0],
+            "proximity_check": 300}
+
+    def nearby(session, obs, limit):
+        return [dict(trap, distance=round(((obs["pos"][0]) ** 2 + obs["pos"][1] ** 2) ** 0.5))]
+
+    monkeypatch.setattr(hazards, "nearby", nearby)
+    monkeypatch.setattr(hazards, "newly_picked", lambda *a: None)
+    monkeypatch.setattr(hazards, "compact", lambda hit, obs: {"ref": hit["ref"]})
+    s = SimpleNamespace()
+    out, inside = {"mode": 1, "pos": [500, 0, 0]}, {"mode": 1, "pos": [400, 0, 0]}
+    assert hazards.approaching(s, out, inside) == {"ref": "0000345B"}
+    assert hazards.approaching(s, out, inside) is None
+    far = {"mode": 1, "pos": [2500, 0, 0]}
+    assert hazards.approaching(s, inside, far) is None
+    assert hazards.approaching(s, out, inside) == {"ref": "0000345B"}

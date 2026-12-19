@@ -925,6 +925,7 @@ class PlaySession:
                 belongings.free_remedies(obs.get("possessions") or {}, self.magic).get("heal_spell", ""),
             )
             care.annotate(visible.get("menu"), self.magic)
+            belongings.point_to_remedies(visible.get("menu"), obs, obs.get("possessions") or {}, self.magic)
             care.annotate_charm(visible, obs.get("possessions") or {}, self.magic, self.saved_stats)
             if self.training:
                 self.training.annotate(visible.get("menu"), self.saved_stats)

@@ -292,7 +292,8 @@ When a mapped objective door is within roughly 1000 route units and HP is at lea
 directly to that door instead of starting fights, detouring, or waiting; passing through the
 door is how you escape pursuit in these towers.
 At low HP, injury.emergency_potion identifies a carried instant self heal. In combat,
-open inventory, choose the Alchemy tab, then select the potion row. Changing tabs alone
+open inventory and follow menu.drink_now: it names the option to choose (the potion row,
+Scroll down, or the Alchemy tab). Otherwise choose the Alchemy tab, then the potion row. Changing tabs alone
 uses nothing. Check the gain and count. injury.gradual_heal takes time. If you have
 only gradual healing or no healing potions, stop checking for instant heals until
 you get new supplies. Enemies resume attacking when you close inventory.

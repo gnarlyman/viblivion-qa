@@ -562,3 +562,24 @@ def test_unarmed_loot_only_highlights_available_container_items_until_transferre
     transfer = dict(ft=33, count=1, id="00001234", equipped=False)
     assert sample([transfer]) == {"unarmed_carrying": ["00001234"]}
     assert not sample([{**transfer, "equipped": True}])
+
+
+def test_the_open_inventory_points_at_the_potion_to_drink():
+    # AI-305: Haiku v17cc closed the inventory eight times; the Sorcery potion was below the rows shown.
+    effect = dict(effect="Restore Magicka", code="RESP", magnitude=50, duration=0,
+                  range="self", hostile=False, detrimental=False)
+    source = dict(max_mp=78, max_hp=134, items_complete=True, items=[dict(ft=40, id="00000041", count=2)])
+    catalog = SimpleNamespace(describe=lambda _: dict(kind="potion", name="Weak Potion of Sorcery",
+                                                      effects=[effect]))
+    menu = dict(kind="inventory", options=[
+        dict(i=0, label="Potion of Speed"), dict(i=1, label="All items tab"),
+        dict(i=2, label="Scroll down", detail="More below · Weak Potion of Sorcery, Ingredients"),
+    ])
+    belongings.point_to_remedies(menu, dict(hp=57, mp=4.5), source, catalog)
+    assert menu["drink_now"][0]["choose_option"] == 2 and "Scroll down" in menu["drink_now"][0]["how"]
+    menu["options"].insert(0, dict(i=3, label="Weak Potion of Sorcery"))
+    belongings.point_to_remedies(menu, dict(hp=57, mp=4.5), source, catalog)
+    assert menu["drink_now"][0]["choose_option"] == 3
+    calm = dict(kind="inventory", options=list(menu["options"]))
+    belongings.point_to_remedies(calm, dict(hp=134, mp=70), source, catalog)
+    assert "drink_now" not in calm
