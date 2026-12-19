@@ -889,6 +889,17 @@ def test_last_stand_heals_once_with_the_foe_in_reach_when_nearly_dead(monkeypatc
     assert result["outcome"] == "partial" and "Last stand" in result["emergency"]
 
 
+def test_a_standoff_heal_refused_in_striking_reach_says_refused(monkeypatch):
+    """AI-283: Haiku v17be was told "Healed" seven times while each heal was refused."""
+    s = _session(monkeypatch, hp=82, mp=200)
+    s.cur["nearby"] = [_wolf(123.0)]
+    s.__dict__["_heal_refused"] = (82.0, 123.0)
+    result = care.heal(s)
+    assert result["outcome"] == "unsafe" and "heal_cast" not in s.log
+    assert "standoff" not in result and "Heal refused" in result["refused"]
+    assert "123 units" in result["refused"]
+
+
 def test_a_heal_refused_while_the_foe_stands_off_is_allowed_next_time():
     """Haiku v17av asked to heal five times while a Boar stood still 274 units away."""
     from types import SimpleNamespace

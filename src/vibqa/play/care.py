@@ -916,7 +916,16 @@ def heal(session: Any) -> dict[str, Any]:
     session.__dict__["_heal_refused"] = (
         (session.cur.get("hp"), _nearest_hostile(session.cur)) if new_game and outcome == "unsafe" else None
     )
-    if standoff:
+    if standoff and outcome == "unsafe":
+        # AI-283: Haiku v17be (`20261219_012106_c8ca` t182-t188) healed seven times with two Ogres
+        # 123 units away. Each heal was refused, but the old text said "Healed", so it stalled.
+        dist = _nearest_hostile(session.cur)
+        near = f" {dist:.0f} units away" if _number(dist) else ""
+        extra = {"refused": (
+            f"Heal refused: a foe is{near}, within striking reach. Healing stays refused while it is "
+            "this close. Fight it (attack), or move away first (retreat, or leave by a door), then heal."
+        )}
+    elif standoff:
         extra = {"standoff": (
             "Healed although a foe is in view: your last heal was refused, and since then it has "
             "not come closer and you have lost no health. Watch it; fight or leave if it moves in."
