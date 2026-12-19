@@ -233,8 +233,10 @@ def aim_pitch_deg(obs: dict[str, Any], ent: dict[str, Any], dist: float) -> floa
     """Pitch change that levels the view on the ref's lower half (positive looks down)."""
     cur = P.pitch_deg_of(obs) or 0.0
     eye = float(obs["pos"][2]) + EYE_HEIGHT  # swimming too: the reference sits at the feet, head above water
-    # A person's middle; a creature (a fish, a corpse) lies low around its origin.
-    aim_z = float(ent["pos"][2]) + (60.0 if ent.get("type") == "NPC_" else 15.0)
+    # A person's middle; a creature (a fish, a corpse) lies low around its origin. A door's reference
+    # sits at its base: AI-316 aimed 15 units above it from 48 away and pitched the view 80 degrees down.
+    rise = {"NPC_": 60.0, "DOOR": DOOR_AIM_RISE}.get(ent.get("type"), 15.0)
+    aim_z = float(ent["pos"][2]) + rise
     want = math.degrees(math.atan2(eye - aim_z, max(dist, 1.0)))
     return max(-60.0, min(60.0, want - cur))
 
@@ -246,6 +248,8 @@ CONFIRM_FRAMES = 6  # still frames after the crosshair finds the ref, to see tha
 CONFIRM_MAX = 4
 SWEEP_YAWS = (0.0, -15.0, 15.0)  # headings (off the line to the ref) of the fallback sweep
 SWEEP_PITCHES = (-60.0, 0.0, 60.0, 80.0)  # absolute pitches: start looking up, then down in stages
+DOOR_AIM_RISE = 64.0  # about the middle of a door, above its base reference point
+LEVEL_AFTER_MISS = 30.0  # a missed aim steeper than this is levelled before control returns
 
 
 LOW_FIXTURE_REACH = PICK_DIST - 8.0  # eye-to-center distance to stop at for a low activator
@@ -374,6 +378,17 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
             frames += int(obs.get("frames_run", 0))
             if _target_ref(obs) == ref:
                 break
+    if _target_ref(obs) != ref and abs(P.pitch_deg_of(obs) or 0.0) > LEVEL_AFTER_MISS:
+        # AI-316: Haiku v17cs (`20261219_150623_f3eb` t156-t161) was left looking at the floor after the
+        # sweep missed a door, with four imps attacking; it spent turns on look before it could act.
+        tf = P.compile_action(
+            {"type": "look", "yaw_deg": 0.0, "stop_on_target": True,
+             "pitch_deg": max(-70.0, min(70.0, -(P.pitch_deg_of(obs) or 0.0)))},
+            session.seq,
+        )
+        obs = session.step(tf, "level")
+        steps += 1
+        frames += int(obs.get("frames_run", 0))
     # `done` reads the step and frame counts from the enclosing go_to through these extras.
     outcome = "arrived" if _target_ref(obs) == ref else "arrived_no_target"
     return done(outcome, steps=steps, frames=frames, _obs=obs)

@@ -964,6 +964,8 @@ class PlaySession:
                     skills.remember_gate(self, obs)
                 elif (target := visible.get("target")) and target["type"] == "DOOR":
                     self.blocked_gates.pop(target["ref"], None)
+                if note := PlaySession._lock_level_note(self, visible.get("target")):
+                    visible["target"] = {**visible["target"], "lock_note": note}
                 if self.navigation and (route := self.navigation.view(obs, self.seq)):
                     visible["navigation"] = route
                 previous = [s for s in self._scene_lines if s not in self.heard and not V3.quest_notice(s)]
@@ -2932,6 +2934,77 @@ class PlaySession:
                     "to it, or do something else here: gather, fight, or enter a door.",
         }
 
+    TRAPPED_REFUSED = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "look")
+
+    def _trapped_flight(self, action: dict[str, Any]) -> dict | None:
+        """AI-317: once escapes keep failing while HP falls (Progress.trapped) and a hostile is still
+        near, running is refused and the turn goes to the fight. Haiku v17cs ignored the trapped alert
+        eleven times and died running from imps and a troll without one swing. A walk to a door that
+        leads to another area stays allowed: leaving the area can end a pursuit."""
+        if action.get("type") not in PlaySession.TRAPPED_REFUSED or not getattr(self, "new_game", False):
+            return None
+        progress = getattr(self, "progress", None)
+        trapped = progress.trapped() if progress is not None and hasattr(progress, "trapped") else None
+        cur = getattr(self, "cur", None) or {}
+        near = skills._hostiles(cur, skills.HOSTILE_NEAR)
+        if not trapped or not near:
+            return None
+        ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
+        if action.get("type") == "go_to" and getattr(self, "names_index", None) is not None and (
+            skills.is_load_door(self, ref)
+        ):
+            return None
+        foes = sorted(
+            (r for r in P.nearby_raw(cur) if r["ref"] in near), key=lambda r: r.get("dist", 1e9)
+        )
+        foe = foes[0] if foes else {}
+        name = self.name_of(foe.get("ref"), foe.get("base")) if foe and hasattr(self, "name_of") else None
+        health = foe.get("hp"), foe.get("hp_base")
+        pct = (f" at {100 * health[0] / health[1]:.0f}% health"
+               if all(isinstance(v, (int, float)) for v in health) and health[1] else "")
+        failed, n, first, last = trapped
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": f"Running is not working: {failed} of your last {n} escapes or heals failed and HP fell "
+                    f"from {first:.0f} to {last:.0f}. It is faster than you. Fight: attack "
+                    f"{(name or 'the nearest foe')} ({foe.get('ref', '')}){pct} with style guarded "
+                    "(or backpedal against a fast biter), and drink a healing potion when HP is low. "
+                    "Leaving through a door to another area is still allowed.",
+        }
+
+    WEDGED_WINDOW, WEDGED_WALKS, WEDGED_RADIUS = 8, 6, 500.0
+
+    def _wedged_in_water(self, action: dict[str, Any]) -> dict | None:
+        """AI-315: DeepSeek v15ds (`20261219_150623_28a4` t156-t197) swam into Anvil harbor at night and
+        sent travel and go_to to the Anvil door 40 times. Each ended `timeout` 1748 units away at the
+        same spot by the harbor wall, and the session ended stalled. travel is not one of the circling
+        walk types, and a timeout reads like slow progress; in the water it means a bank too steep to
+        climb."""
+        cur = getattr(self, "cur", None) or {}
+        if not getattr(self, "new_game", False) or not skills.swimming(cur):
+            return None
+        recent = [
+            row for row in (getattr(self, "turns", None) or []) if row.get("actor") == "model"
+        ][-PlaySession.WEDGED_WINDOW:]
+        walk_types = (*PlaySession._WALK_TYPES, "travel", "snap_pathgrid")
+        walks = [r for r in recent if (r.get("action") or {}).get("type") in walk_types]
+        if len(recent) < PlaySession.WEDGED_WINDOW or len(walks) < PlaySession.WEDGED_WALKS:
+            return None
+        pos = [p for r in recent if (p := (r.get("after") or {}).get("pos"))]
+        if len(pos) < PlaySession.WEDGED_WALKS:
+            return None
+        spread = max(math.dist(a[:2], b[:2]) for a in pos for b in pos)
+        if spread > PlaySession.WEDGED_RADIUS:
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"You are swimming, and your last {len(walks)} walks all stopped within {round(spread)} "
+                    "units of here: the bank or wall in front of you is too steep to climb out. Walking "
+                    "the same route again will stop at the same place. Swim along the shore with move "
+                    "(turn first with inspect yaw_deg 90 or -90), away from walls and docks, until you "
+                    "reach a low sandy bank or steps, then leave the water and survey a route again.",
+        }
+
     BREW_STOCK = 10  # of each ingredient in the mixture, before the first Create of a batch
 
     def _brew_unstocked(self, action: dict[str, Any]) -> dict | None:
@@ -2971,6 +3044,55 @@ class PlaySession:
                     f"crafting, then brew the whole batch at once. You carry {listed}. Exit the menu "
                     "and gather more: consult alchemy for where these plants grow.",
         }
+
+    # Security needed before Auto Attempt is worth a lockpick, by the game's lock levels and skill tiers
+    # (Apprentice 25, Journeyman 50, Expert 75). Very Hard locks need a Master's touch.
+    LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
+
+    def _lock_beyond_skill(self, action: dict[str, Any]) -> dict | None:
+        """AI-314: at Security 7-8 DeepSeek v15dl and v15do (`20261219_123331_ce4d`, `20261219_133106_c321`)
+        sent Auto Attempt at Hard locks five times: every try broke a lockpick, none opened, and it ran out
+        of picks. Very Easy and Easy locks opened at Security 6. Auto Attempt succeeds by skill, so a lock
+        above the character's tier only costs picks. The lock's level, Security and picks left are read
+        from the game's lockpick menu."""
+        menu = getattr(self, "_shown_menu", None) or {}
+        if menu.get("kind") != "lockpick":
+            return None
+        choice = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
+        if choice.get("label") != "Auto Attempt":
+            return None
+        lock = menu.get("lock") or {}
+        level = str(lock.get("difficulty") or "").casefold()
+        skill, picks = lock.get("skill_shown"), lock.get("picks_left")
+        need = PlaySession.LOCK_SKILL.get(level)
+        if type(skill) is not int or need is None:
+            return None
+        if skill < need:
+            why = (f"This {lock['difficulty']} lock needs about Security {need} for Auto Attempt and "
+                   f"yours is {skill}: each try breaks a lockpick and almost never opens it.")
+        elif type(picks) is int and picks <= 1 and level != "very easy":
+            why = "This is your last lockpick: keep it for a Very Easy lock or one that blocks your way."
+        else:
+            return None
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": why + " Close the lock and leave it. Look for its key instead (the owner or a nearby "
+                    "chest or body may carry it), open other containers, or come back once your Security is "
+                    "higher: it rises by opening Very Easy and Easy locks, and a Security trainer can teach "
+                    "it once you have gold to spare.",
+        }
+
+    def _lock_level_note(self, target: dict[str, Any] | None) -> str | None:
+        """AI-314: say before the lock opens that it is beyond the character, by the lock level the game
+        prints under the crosshair and Security from the last save."""
+        if not target or target.get("type") not in ("CONT", "DOOR"):
+            return None
+        need = PlaySession.LOCK_SKILL.get(str(target.get("lock_prompt") or "").casefold())
+        skill = ((getattr(self, "saved_stats", None) or {}).get("skills") or {}).get("Security")
+        if need is None or type(skill) is not int or skill >= need:
+            return None
+        return (f"{target['lock_prompt']} lock: Auto Attempt needs about Security {need}, yours is {skill} "
+                "(last save). Trying only breaks lockpicks; find the key or leave it.")
 
     def _lesson_below_reserve(self, action: dict[str, Any]) -> dict | None:
         """Refuse buying a lesson that would leave less than the gold reserve (AI-261). Lessons are
@@ -3561,8 +3683,10 @@ class PlaySession:
             return lambda: refusal
         if typ == "go_to" and (
             refusal := self._unaffordable_trainer(action) or self._destroyed_ref(action)
-            or self._locked_exit_in_fight(action)
+            or PlaySession._locked_exit_in_fight(self, action)
         ):
+            return lambda: refusal
+        if typ == "menu_select" and (refusal := PlaySession._lock_beyond_skill(self, action)):
             return lambda: refusal
         if typ == "menu_select" and (refusal := self._lesson_below_reserve(action)):
             return lambda: refusal
@@ -3582,6 +3706,12 @@ class PlaySession:
         if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
         if typ == "retreat" and (refusal := self._finish_instead(action)):
+            return lambda: refusal
+        if refusal := PlaySession._trapped_flight(self, action):
+            return lambda: refusal
+        if typ in (*PlaySession._WALK_TYPES, "travel") and (
+            refusal := PlaySession._wedged_in_water(self, action)
+        ):
             return lambda: refusal
         if typ in PlaySession._WALK_TYPES and (refusal := self._circling(action)):
             return lambda: refusal

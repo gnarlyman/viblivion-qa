@@ -1185,3 +1185,90 @@ def test_live_gold_reads_the_watched_count_then_the_possessions():
     assert play.PlaySession._live_gold({"possessions": bag}) == 42
     assert play.PlaySession._live_gold({"possessions": {"items": [], "items_complete": True}}) == 0
     assert play.PlaySession._live_gold({}) is None
+
+def test_auto_attempt_is_refused_above_the_characters_security():
+    # AI-314: at Security 7-8 every Auto Attempt on a Hard lock broke a pick and none opened.
+    from vibqa.play import session as play
+
+    def menu(level, skill, picks):
+        options = [{"i": 0, "label": "Auto Attempt"}, {"i": 1, "label": "Close"}]
+        return {"kind": "lockpick", "options": options,
+                "lock": {"difficulty": level, "skill_shown": skill, "picks_left": picks}}
+
+    pick = {"type": "menu_select", "option": 0}
+    s = SimpleNamespace(_shown_menu=menu("Hard", 7, 5))
+    refused = play.PlaySession._lock_beyond_skill(s, pick)
+    assert refused["outcome"] == "refused" and "Security 50" in refused["hint"]
+    s._shown_menu = menu("Easy", 7, 5)
+    assert play.PlaySession._lock_beyond_skill(s, pick) is None
+    s._shown_menu = menu("Hard", 55, 5)
+    assert play.PlaySession._lock_beyond_skill(s, pick) is None
+    s._shown_menu = menu("Easy", 7, 1)  # the last pick waits for a Very Easy lock
+    assert "last lockpick" in play.PlaySession._lock_beyond_skill(s, pick)["hint"]
+    s._shown_menu = menu("Very Easy", 7, 1)
+    assert play.PlaySession._lock_beyond_skill(s, pick) is None
+    s._shown_menu = menu("Hard", 7, 5)
+    assert play.PlaySession._lock_beyond_skill(s, {"type": "menu_select", "option": 1}) is None  # Close
+
+
+def test_a_lock_beyond_security_is_noted_on_the_target():
+    from vibqa.play import session as play
+
+    s = SimpleNamespace(saved_stats={"skills": {"Security": 8}})
+    door = {"ref": "00094F86", "type": "DOOR", "name": "Wooden Door", "lock_prompt": "Hard"}
+    assert "Security 50" in play.PlaySession._lock_level_note(s, door)
+    assert play.PlaySession._lock_level_note(s, {**door, "lock_prompt": "Easy"}) is None
+    assert play.PlaySession._lock_level_note(s, {**door, "lock_prompt": "Needs a key"}) is None
+
+def test_a_door_is_aimed_at_its_middle_not_its_base():
+    # AI-316: from 48 units the old aim at a door's base +15 pitched Haiku's view 80 degrees to the floor.
+    from vibqa.play import skills
+
+    obs = {"pos": [-646.5, 3776.1, -8666.1], "rot": [0.0, 0.0]}
+    door = {"type": "DOOR", "pos": [-648.0, 3824.0, -8648.0]}
+    crate = {"type": "CONT", "pos": [-648.0, 3824.0, -8648.0]}
+    assert skills.aim_pitch_deg(obs, door, 48.0) < skills.aim_pitch_deg(obs, crate, 48.0)
+    assert abs(skills.aim_pitch_deg(obs, door, 48.0)) < 45.0
+
+
+def test_walks_that_keep_stopping_in_the_water_are_refused():
+    # AI-315: DeepSeek v15ds sent travel to the Anvil door 40 times from one spot in the harbor.
+    from vibqa.play import session as play
+
+    spot = {"pos": [-187722.0, -35499.0, -97.0]}
+    turns = [{"actor": "model", "action": {"type": "travel", "option": 0}, "after": spot} for _ in range(8)]
+    wet = {"pos": spot["pos"], "body": {"in_water": 1, "swimming": 1}}
+    s = SimpleNamespace(new_game=True, cur=wet, turns=turns)
+    refused = play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0})
+    assert refused["outcome"] == "refused" and "too steep" in refused["hint"]
+    s.cur = {"pos": spot["pos"], "body": {"in_water": 0, "swimming": 0}}  # ashore: no refusal
+    assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+    moving = [{**t, "after": {"pos": [-187722.0 + 400 * i, -35499.0, -97.0]}} for i, t in enumerate(turns)]
+    s.cur, s.turns = wet, moving
+    assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+
+def test_running_is_refused_once_escapes_keep_failing_with_a_foe_near():
+    # AI-317: Haiku v17cs ignored the trapped alert eleven times and died running without a swing.
+    from collections import deque
+
+    from vibqa.play import progress as pr
+    from vibqa.play import session as play
+
+    flight = deque([("hostile_near", 135.0), ("hostile_near", 135.0), ("unsafe", 135.0),
+                    ("hp_drop", 121.0), ("arrived_no_target", 114.0), ("unsafe", 107.0)], maxlen=10)
+    prog = SimpleNamespace(_flight=flight)
+    prog.trapped = lambda: pr.Progress.trapped(prog)
+    imp = {"ref": "0xFF001BD3", "base": "0x00012345", "ft": 35, "pos": [200.0, 0.0, 0.0], "life": 0,
+           "dead": 0, "hostile": 1, "hp": 60.0, "hp_base": 60.0}
+    s = SimpleNamespace(new_game=True, progress=prog, name_of=lambda r, b: "Imp", names_index=None,
+                        cur={"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [imp]})
+    refused = play.PlaySession._trapped_flight(s, {"type": "evade", "option": 0})
+    assert refused["outcome"] == "refused" and "attack Imp (FF001BD3)" in refused["hint"]
+    assert play.PlaySession._trapped_flight(s, {"type": "attack", "ref": "FF001BD3"}) is None
+    assert play.PlaySession._trapped_flight(s, {"type": "heal"}) is None  # care decides heals
+    s.cur = {**s.cur, "nearby": []}  # nobody near any more: walking is fine
+    assert play.PlaySession._trapped_flight(s, {"type": "evade", "option": 0}) is None
+    flight.clear()
+    flight.extend([("arrived", 135.0)] * 6)
+    s.cur["nearby"] = [imp]
+    assert play.PlaySession._trapped_flight(s, {"type": "go_to", "ref": "0001DBFB"}) is None
