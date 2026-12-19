@@ -1283,3 +1283,37 @@ def test_a_goal_to_buy_gear_points_to_looting_it():
     assert not agenda._buys_gear("Repair worn weapon and shield at a smith")
     assert not agenda._buys_gear("Earn gold from Fighters Guild contracts for repairs")
     assert not agenda._buys_gear("Find a better weapon, shield and armor by looting bandits")
+
+
+def test_a_door_into_a_place_that_beat_you_carries_the_danger():
+    # AI-320: DeepSeek b8e0 took Fort Strand's door to shelter from the sun and died to its Marauders.
+    from types import SimpleNamespace
+
+    from vibqa.play.session import PlaySession
+
+    strong = {"0003DC62": {"name": "Marauder", "you_lost": 66, "it_lost_pct": 11, "cells": ["00015E3C"]}}
+    world = SimpleNamespace(door_destination=lambda ref: "0x00015E3C" if ref == "0003EC70" else "0x00000001")
+    fake = SimpleNamespace(too_strong=strong, world=world)
+    visible = {"nearby": [{"ref": "0x0003EC70", "type": "DOOR"}, {"ref": "0x0003EC71", "type": "DOOR"}],
+               "target": None}
+    PlaySession._flag_dangerous_places(fake, visible)
+    assert "Marauders beat you here before" in visible["nearby"][0]["danger"]
+    assert "danger" not in visible["nearby"][1]
+    assert "cell" not in visible["nearby"][0]
+
+
+def test_a_remembered_foe_is_recognized_whichever_way_its_id_is_written():
+    # AI-321: memory saved "0001E5F6" (nearby_raw) while the shim reports "0x0001E5F6", so
+    # beat_you_before never fired and the memory file filled with duplicates.
+    from types import SimpleNamespace
+
+    from vibqa.play.session import PlaySession
+
+    strong = {"0001E5F6": {"name": "Timber Wolf", "you_lost": 58, "it_lost_pct": 0, "cells": []}}
+    fake = SimpleNamespace(too_strong=strong, beaten={}, cfg=None, driver=None)
+    obs = {"cell_id": "0x00007BA0",
+           "nearby": [{"ref": "0xFF001BF0", "base": "0x0001E5F6", "hostile": 1, "dead": 0}]}
+    visible = {"nearby": [{"ref": "FF001BF0", "hostile": True, "dead": False}]}
+    PlaySession._compare_to_beaten(fake, visible, obs)
+    assert "Timber Wolf" in visible["nearby"][0]["beat_you_before"]
+    assert strong["0001E5F6"]["cells"] == ["00007BA0"]

@@ -2346,7 +2346,8 @@ class PlaySession:
             return
         level = getattr(self, "initial_level", None)
         strong = self.__dict__.setdefault("too_strong", {})
-        for base, entry in remembered.items():
+        for raw_base, entry in remembered.items():
+            base = P.fmt_id(P.parse_hex_id(raw_base)) or raw_base  # AI-321: older files hold both forms
             then = entry.get("level")
             known = isinstance(level, int) and isinstance(then, int)
             if known and level >= then + PlaySession.FIGHT_MEMORY_LEVELS:
@@ -2386,10 +2387,19 @@ class PlaySession:
                 by_cell.setdefault(cell, []).append(entry)
         if not by_cell:
             return
-        for row in visible.get("survey") or ():
-            if not isinstance(row, dict):
-                continue
-            found = by_cell.get(PlaySession._cell_key(row.get("cell")) or "")
+        # AI-320: a door into such a place carries the warning too. DeepSeek b8e0 took Fort Strand's
+        # door to shelter from the sun (t12) and died to its Marauders, which had killed it twice.
+        world = getattr(self, "world", None)
+        doors = [*(visible.get("nearby") or ()), visible.get("target")]
+        rows = [(r, r.get("cell")) for r in visible.get("survey") or () if isinstance(r, dict)]
+        if world is not None and hasattr(world, "door_destination"):
+            for item in doors:
+                if isinstance(item, dict) and item.get("type") == "DOOR" and item.get("ref"):
+                    ref = str(item["ref"]).upper().replace("0X", "").zfill(8)
+                    if dest := world.door_destination(ref):
+                        rows.append((item, dest))
+        for row, cell in rows:
+            found = by_cell.get(PlaySession._cell_key(cell) or "")
             if not found:
                 continue
             worst = max(found, key=lambda e: e.get("you_lost", 0))
@@ -2447,8 +2457,9 @@ class PlaySession:
             if not item.get("hostile") or item.get("dead"):
                 continue
             e = raw.get(str(item.get("ref", "")).upper().replace("0X", ""))
-            if seen := strong.get((e or {}).get("base")):
-                PlaySession._note_danger_cell(self, e["base"], PlaySession._cell_key(obs.get("cell_id")))
+            base = P.fmt_id(P.parse_hex_id((e or {}).get("base")))  # AI-321: one key form
+            if base and (seen := strong.get(base)):
+                PlaySession._note_danger_cell(self, base, PlaySession._cell_key(obs.get("cell_id")))
                 item["beat_you_before"] = (
                     f"A {seen['name']} like this one took {seen['you_lost']} HP from you while losing "
                     f"{seen['it_lost_pct']}% of its health. Keep your distance and leave the area; "

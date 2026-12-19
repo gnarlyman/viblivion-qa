@@ -591,7 +591,8 @@ class Progress:
                          if str(e.get("ref", "")).upper().replace("0X", "") == key), {})
         raw = find(rec.get("before") or {})
         shown = find(rec.get("model_obs_after") or {}) or find(rec.get("model_obs") or {})
-        base, name = raw.get("base"), shown.get("name") or "creature"
+        # AI-321: the shim writes "0x0001E5F6", nearby_raw "0001E5F6"; key memory by one form.
+        base, name = P.fmt_id(P.parse_hex_id(raw.get("base"))), shown.get("name") or "creature"
         if not base:
             return
         if odds := go.get("fight_odds"):

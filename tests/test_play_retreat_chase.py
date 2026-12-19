@@ -248,7 +248,7 @@ def test_fight_memory_seeds_same_model_only(tmp_path):
 
     same = SimpleNamespace(cfg=cfg, driver=haiku, initial_level=6, too_strong={})
     P._load_fight_memory(same)
-    assert same.too_strong == {"0x00012345": {"name": "Ogre", "you_lost": 60, "it_lost_pct": 8, "level": 5}}
+    assert same.too_strong == {"00012345": {"name": "Ogre", "you_lost": 60, "it_lost_pct": 8, "level": 5}}
 
     other = SimpleNamespace(cfg=cfg, driver=SimpleNamespace(name="deepseek", model="deepseek-flash"),
                             initial_level=5, too_strong={})
@@ -287,7 +287,7 @@ def test_survey_rows_into_a_place_that_beat_you_are_flagged(tmp_path):
     assert "danger" not in visible["survey"][1]
     later = SimpleNamespace(cfg=cfg, driver=s.driver, initial_level=6, too_strong={})
     P._load_fight_memory(later)
-    assert later.too_strong["0x00094076"]["cells"] == ["00007C15", "0000F406"]
+    assert later.too_strong["00094076"]["cells"] == ["00007C15", "0000F406"]
 
 
 def test_aimless_forward_walking_is_refused_after_most_recent_turns():
