@@ -157,6 +157,8 @@ def _observation(mailbox: Path, sample: dict, seq: int) -> None:
         body["underwater"] = body.pop("underwater_flag")
         body.pop("breath_max")
         sample = {**sample, "body": body}
+    if "hp_raw" in sample:  # a dead player's health is recorded as 0 (AI-285)
+        sample = {k: v for k, v in sample.items() if k != "hp_raw"} | {"hp": sample["hp_raw"]}
     if sample != raw or type(raw["seq"]) is not int or raw["seq"] != seq:
         raise ValueError(f"shim observation mismatch at sequence {seq}")
 

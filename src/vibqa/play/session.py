@@ -84,6 +84,14 @@ PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 RULES_FILE = PROMPTS_DIR / "driver_v1.txt"
 
 
+def player_dead(obs: dict[str, Any]) -> bool:
+    """The player's own nearby row (ref 00000014) says dead: life state dying or dead, dead flag set."""
+    for row in obs.get("nearby") or ():
+        if isinstance(row, dict) and str(row.get("ref") or "").upper().replace("0X", "").endswith("00000014"):
+            return row.get("dead") == 1
+    return False
+
+
 def rules_file(senses: int = 1, *, goal: str = "") -> Path:
     """Driver system prompt: v1 (session 1), v2 (nearby and go_to, spec 14.4), v3 (Go Fish, spec 16)."""
     if is_new_game_lineage(goal):
@@ -962,6 +970,8 @@ class PlaySession:
             for k in ("max_hp", "max_mp", "carry_weight", "carry_capacity"):
                 if k in resources:
                     visible[k] = resources[k]
+            if vampire := care.vampirism(obs):
+                visible["vampirism"] = vampire
             if self.peak_hp:
                 visible["observed_hp_peak"] = self.peak_hp
                 target = care.target_hp(obs, self.peak_hp)
@@ -1830,6 +1840,11 @@ class PlaySession:
                 return
             self._entered_world = True
             self._arrival = True
+        if player_dead(obs) and obs.get("hp") != 0:
+            # AI-285: a dead player can still read full health (DeepSeek v15cg/v15ch read 138 while
+            # lying dead), so every `hp <= 0` death check missed it. Keep the raw value for audits.
+            obs["hp_raw"] = obs.get("hp")
+            obs["hp"] = 0.0
         b = obs.get("body")
         if not isinstance(b, dict) or not isinstance(b.get("breath"), (int, float)):
             return
@@ -2564,6 +2579,25 @@ class PlaySession:
                        "It is occupied or cannot be used. ")
                     + "Do not try it again. Find a bed nobody is in (survey 'bed' and pick another), "
                       "rent a room at an inn, or wait (or keep busy) until morning when sleepers get up.",
+        }
+
+    def _sun_wait(self, action: dict[str, Any]) -> dict | None:
+        """Refuse an outdoor wait that a vampire would spend partly in daylight (AI-285)."""
+        if action.get("type") != "set_hours" or not getattr(self, "new_game", False):
+            return None
+        cur = self.cur or {}
+        hours, hour = action.get("hours"), cur.get("game_hour")
+        if not care.vampirism(cur) or P.is_interior(cur) is not False:
+            return None
+        if not isinstance(hours, (int, float)) or not isinstance(hour, (int, float)):
+            return None
+        if not any(care.daylight(hour + h / 4) for h in range(int(hours * 4) + 1)):
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": "You are a vampire and outdoors: waiting here would run into daylight, and the sun "
+                    "would burn you, maybe to death. Go inside a building (an inn, shop or guild hall) "
+                    "and wait there, or wait only until before 5:30.",
         }
 
     INERT_TRIES = 3
@@ -3307,6 +3341,8 @@ class PlaySession:
         if typ in ("go_to", "activate") and (refusal := self._road_sign_target(action)):
             return lambda: refusal
         if typ == "activate" and (refusal := self._unusable_bed(action) or self._inert_activation(action)):
+            return lambda: refusal
+        if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
         if typ == "retreat" and (refusal := self._finish_instead(action)):
             return lambda: refusal

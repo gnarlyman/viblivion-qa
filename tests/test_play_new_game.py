@@ -332,6 +332,19 @@ def test_first_playable_cell_supplies_arrival_once_after_character_creation():
     assert not session._arrival
 
 
+def test_a_dead_player_reading_full_health_is_recorded_at_zero():
+    """AI-285: DeepSeek v15cg/v15ch lay dead in Anvil while hp read 138, so no death check fired."""
+    session = S.PlaySession.__new__(S.PlaySession)
+    session._entered_world = True
+    me = {"ref": "0x00000014", "life": 2, "dead": 1, "hp": 138.0, "hp_base": 138.0}
+    obs = {"mode": 1, "cell_id": "0x0000AC07", "hp": 138.0, "nearby": [me]}
+    session._derive_body(obs)
+    assert obs["hp"] == 0.0 and obs["hp_raw"] == 138.0
+    alive = {"mode": 1, "cell_id": "0x0000AC07", "hp": 98.0, "nearby": [{**me, "life": 0, "dead": 0}]}
+    session._derive_body(alive)
+    assert alive["hp"] == 98.0 and "hp_raw" not in alive
+
+
 @pytest.mark.parametrize("form_type,prompt", [(24, "Needs a key"), (23, "Hard"), (24, "Average")])
 def test_lock_hint_is_delivered_once_across_a_menu_and_rearms_after_leaving(
     fresh_launch, tmp_path, monkeypatch, form_type, prompt

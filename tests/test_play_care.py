@@ -889,6 +889,28 @@ def test_last_stand_heals_once_with_the_foe_in_reach_when_nearly_dead(monkeypatc
     assert result["outcome"] == "partial" and "Last stand" in result["emergency"]
 
 
+def test_a_vampire_is_told_and_an_outdoor_wait_into_daylight_is_refused():
+    """AI-285: DeepSeek v15cg/v15ch waited 12 hours outside an Anvil smithy and the sun killed it."""
+    from types import SimpleNamespace
+
+    from vibqa.play import session as S
+
+    effects = [
+        {"code": "SUDG", "active": True, "magnitude": 4}, {"code": "VAMP", "active": True, "magnitude": 75}
+    ]
+    night_out = {"game_hour": 21.3, "cflags": 16, "possessions": {"effects": effects}}
+    view = care.vampirism(night_out)
+    assert view["stage_percent"] == 75 and "vampire" in view["rule"] and "now" not in view
+    assert "now" in care.vampirism({**night_out, "game_hour": 12.0})
+    assert care.vampirism({**night_out, "possessions": {"effects": effects[:1]}}) is None
+    s = SimpleNamespace(new_game=True, cur=night_out)
+    out = S.PlaySession._sun_wait(s, {"type": "set_hours", "hours": 12})
+    assert out["outcome"] == "refused" and "daylight" in out["hint"]
+    assert S.PlaySession._sun_wait(s, {"type": "set_hours", "hours": 3}) is None  # ends at 0:18
+    s.cur = {**night_out, "cflags": 17}  # indoors
+    assert S.PlaySession._sun_wait(s, {"type": "set_hours", "hours": 12}) is None
+
+
 def test_a_standoff_heal_refused_in_striking_reach_says_refused(monkeypatch):
     """AI-283: Haiku v17be was told "Healed" seven times while each heal was refused."""
     s = _session(monkeypatch, hp=82, mp=200)

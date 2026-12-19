@@ -17,6 +17,37 @@ def _number(value: Any) -> bool:
     return type(value) in (int, float) and math.isfinite(value)
 
 
+SUN_UP = (6.0, 20.0)  # game hours when the sun burns a vampire outdoors (with a margin each side below)
+
+
+def daylight(hour: Any, margin: float = 0.5) -> bool:
+    return _number(hour) and SUN_UP[0] - margin <= hour % 24 < SUN_UP[1] + margin
+
+
+def vampirism(obs: dict[str, Any]) -> dict[str, Any] | None:
+    """The player is a vampire: say so, with the sun rule, every turn.
+
+    AI-285: DeepSeek v15cg and v15ch (Vampirism 75, Sun Damage 4) waited 12 hours outside an Anvil
+    smithy for it to open. The sun killed it both times, and nothing in its view said it was a vampire.
+    """
+    effects = (obs.get("possessions") or {}).get("effects") or []
+    active = {e.get("code"): e for e in effects if isinstance(e, dict) and e.get("active")}
+    vamp, sun = active.get("VAMP"), active.get("SUDG")
+    if not vamp:
+        return None
+    hour = obs.get("game_hour")
+    outdoors = P.is_interior(obs) is False
+    out = {
+        "stage_percent": vamp.get("magnitude"),
+        "rule": "You are a vampire. Sunlight burns you outdoors from about 6:00 to 20:00 and can kill you. "
+                "By day stay indoors; never wait, sleep or stand outside then. Wait or rest inside a "
+                "building, and travel at night. Fire hurts you more. A cure exists (ask a mage or priest).",
+    }
+    if sun and outdoors and daylight(hour, 0.0):
+        out["now"] = "You are outdoors in daylight and burning. Go inside a building now."
+    return out
+
+
 def annotate(menu: dict[str, Any] | None, catalog: Any) -> None:
     """The menu proves availability and cost. The master file only supplies effect descriptions."""
     if not menu or not catalog:
