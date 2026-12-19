@@ -1873,6 +1873,17 @@ def _live_opponent_hp(actor: dict[str, Any] | None) -> float | None:
 
 
 NEARLY_DEAD = 0.25  # a foe at or below this health share is finished, not fled from
+# ...but only while the player keeps this share of max health. Haiku v17bb (`20261219_000153_6723`
+# t1716-t1728) fought a bear cub at 22-30% from 34 HP down to 14 on that rule and then died.
+FINISH_HP_FLOOR = 0.25
+
+
+def can_finish(obs: dict[str, Any]) -> bool:
+    hp, cap = obs.get("hp"), (obs.get("possessions") or {}).get("max_hp")
+    return (
+        isinstance(hp, (int, float)) and isinstance(cap, (int, float)) and cap > 0
+        and hp >= cap * FINISH_HP_FLOOR
+    )
 
 
 def _nearly_dead(ent: dict[str, Any] | None) -> bool:
@@ -1986,7 +1997,7 @@ def attack(
             # Haiku v17ba (`20261218_234505_594b` t688-t709): two attacks on an Imp stopped at hp_low
             # with the Imp at 46% and then 11%. Haiku then ran, and the Imp killed it at range.
             # A foe this close to death is finished, not left.
-            if (hp < hp0 * 0.5 or hp <= half_health < hp0) and not _nearly_dead(ent):
+            if (hp < hp0 * 0.5 or hp <= half_health < hp0) and not (_nearly_dead(ent) and can_finish(obs)):
                 return done("hp_low")
         if getattr(session, "new_game", False) and (hit := hazards.newly_picked(session, prior, obs)):
             return dict(done("hazard_near"), hazard=hit)

@@ -349,7 +349,8 @@ def test_running_from_a_nearly_dead_close_foe_is_refused():
     """Haiku v17ba ran from an Imp at 11% with 7 HP and died to its spells."""
     imp = {"ref": "0xFF0012DF", "ft": 36, "dead": 0, "hostile": 1, "hp": 3, "hp_base": 28,
            "pos": [83, 0, 0]}
-    s = SimpleNamespace(new_game=True, cur={"hp": 7, "pos": [0, 0, 0], "nearby": [imp]})
+    s = SimpleNamespace(new_game=True, cur={"hp": 60, "pos": [0, 0, 0], "nearby": [imp],
+                                          "possessions": {"max_hp": 144}})
     out = session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"})
     assert out["outcome"] == "refused" and "11% health" in out["hint"]
     imp["hp"] = 14

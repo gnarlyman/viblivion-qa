@@ -2513,6 +2513,7 @@ class PlaySession:
         here, there = (self.cur or {}).get("pos"), (ent or {}).get("pos")
         if (
             not ent or ent.get("hostile") != 1 or not skills._nearly_dead(ent) or not here or not there
+            or not skills.can_finish(self.cur or {})
             or math.dist(here[:2], there[:2]) > RETREAT_CLOSE
         ):
             return None
