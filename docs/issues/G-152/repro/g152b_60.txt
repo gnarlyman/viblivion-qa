@@ -1,0 +1,50 @@
+@repro g152
+@fps 60
+stopquest Tutorials
+stopquest MQ01
+tai
+@view first
+tm
+coc WeyeExterior
+set gamehour to 12
+fw 00038EEE 1
+set timescale to 30
+player.SetPos X 3233
+player.SetPos Y 62523
+player.SetPos Z 340
+player.SetAngle Z -154
+player.SetAngle X 10
+@wait 4s
+@screenshot w_0
+@wait 1f
+@screenshot w_1
+@wait 1f
+@screenshot w_2
+@wait 1f
+@screenshot w_3
+@wait 1f
+@screenshot w_4
+@wait 1f
+@screenshot w_5
+@wait 1f
+@screenshot w_6
+@wait 1f
+@screenshot w_7
+@wait 1f
+@screenshot w_8
+@wait 1f
+@screenshot w_9
+@wait 1f
+@screenshot w_10
+@wait 1f
+@screenshot w_11
+@wait 1f
+@screenshot w_12
+@wait 1f
+@screenshot w_13
+@wait 1f
+@screenshot w_14
+@wait 1f
+@screenshot w_15
+@wait 1f
+

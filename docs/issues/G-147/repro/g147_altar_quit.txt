@@ -1,0 +1,30 @@
+@repro G-147 C3 persistent altar moved into AnvilWorld, its old Tamriel cell visited, sent to a Bruma chair, then quit
+; Verdict = process exit code at the quit that follows this script: 0xC0000374 (double free in
+; ~TESWorldSpace -> ClearRefList) on the bug, 0 on the fix. @keep: no world restore, so the quit
+; tears down exactly this state. The @expect lines check the moves happened (same on both builds).
+; WayshrineAltarAkatosh01Ref (00175EEA) is a persistent activator in Tamriel. Moving it into AnvilWorld
+; leaves a stale entry in Tamriel's fixed persistent-ref map; loading its old Tamriel cell makes that
+; cell its parent although AnvilWorld's persistent cell owns it. Sending it on to BrumaWorld then leaves
+; it on two persistent lists, and both delete it at quit.
+@fps 60
+@keep
+tai
+tgm
+coc AnvilCastleGate
+@wait load
+fw 00038EEE 1
+@wait 2s
+prid 00175EEA
+moveto player 0 400 0
+@wait 2s
+@expect 00175EEA.GetInWorldspace AnvilWorld == 1
+player.PositionWorld -30314 -14660 5400 0 Tamriel
+@wait load
+fw 00038EEE 1
+@wait 4s
+prid 00175EEA
+moveto 00003467 0 200 0
+@wait 3s
+@expect 00175EEA.GetInWorldspace BrumaWorld == 1
+@expect 00175EEA.GetInWorldspace AnvilWorld == 0
+@echo done

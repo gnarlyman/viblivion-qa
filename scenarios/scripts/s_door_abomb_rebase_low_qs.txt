@@ -1,0 +1,100 @@
+# G-135 control: s_door_abomb_rebase_qs with fAnimationMult 10000 instead of 100000, so fCellAppTime is about
+# 10,800 s at the F5/F9 quickload, under #17's 16,384 s rebase threshold. No build should rebase or rebuild the
+# cell here: every engine should fade through black, keep the console state and continue the door swing.
+# shot: s800 @800
+# shot: s1734 @1734
+# shot: s1844 @1844
+# shot: s1880 @1880
+# shot: s1918 @1918
+# shot: s1924 @1924
+# shot: s1934 @1934
+# shot: s1946 @1946
+# shot: s1951 @1951
+# shot: s1956 @1956
+# shot: s1961 @1961
+# shot: s1966 @1966
+# shot: s1971 @1971
+# shot: s1976 @1976
+# shot: s1981 @1981
+# shot: s1986 @1986
+# shot: s1991 @1991
+# shot: s1996 @1996
+# shot: s2001 @2001
+# shot: s2006 @2006
+# shot: s2011 @2011
+# shot: s2016 @2016
+# shot: s2021 @2021
+# shot: s2026 @2026
+# shot: s2031 @2031
+# shot: s2036 @2036
+# shot: s2041 @2041
+# shot: s2046 @2046
+# shot: s2051 @2051
+# shot: s2056 @2056
+# shot: s2061 @2061
+# shot: s2066 @2066
+# shot: s2071 @2071
+# shot: s2076 @2076
+# shot: s2081 @2081
+# shot: s2086 @2086
+# shot: s2091 @2091
+# shot: s2096 @2096
+# shot: s2101 @2101
+# shot: s2106 @2106
+# shot: s2111 @2111
+# shot: s2116 @2116
+# shot: s2121 @2121
+# shot: s2150 @2150
+# shot: s2190 @2190
+# shot: s2380 @2380
+# shot: s2420 @2420
+# shot: s2520 @2520
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tai\nplayer.SetFactionRank 00022296 0\ncoc BravilMagesGuild2ndFloor
+982 key_down 0x29
+986 key_up 0x29
+1212 key_down 0x29
+1216 key_up 0x29
+1224 paste player.SetPos X 20\nplayer.SetPos Y 308.4\nplayer.SetPos Z -2\nplayer.SetAngle Z 90\nplayer.SetAngle X 0
+1466 paste SetINI "fAnimationMult:General" 10000
+1550 key_down 0x29
+1554 key_up 0x29
+1614 key_down 0x29
+1618 key_up 0x29
+1626 paste SetINI "fAnimationMult:General" 1
+1700 key_down 0x29
+1704 key_up 0x29
+1744 key_down 0x29
+1748 key_up 0x29
+1756 paste prid 0005101A\nActivate player 1
+1834 key_down 0x29
+1838 key_up 0x29
+1846 key_down 0x29
+1850 key_up 0x29
+1870 paste save qa_rb
+1910 key_down 0x29
+1914 key_up 0x29
+1926 key_down 0x3F
+1930 key_up 0x3F
+1940 key_down 0x43
+1944 key_up 0x43
+2240 key_down 0x29
+2244 key_up 0x29
+2252 paste prid 0005101A\nActivate player 1
+2340 key_down 0x29
+2344 key_up 0x29

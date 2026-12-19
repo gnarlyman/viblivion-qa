@@ -1443,9 +1443,73 @@ static ULONGLONG SchedWorkerTick() {
 
 static inline bool IsSchedWorkerThread() { return g_sched && t_sw != nullptr; }
 
+// ---- H-280: main-thread frame clock for render-thread builds (new-coke/viblivion#113) ----
+// The shim's frame (g_frame: virtual clock, input script, state sample, anchor, load pause) ends at each
+// vkQueuePresentKHR. With #113 the gameplay frames' Swap and present run on the game's render thread while
+// the main thread goes on with the next frame, so those frame ends fell at an arbitrary point of the main
+// thread's frame: state was sampled one frame off around menu opens, and FpsUnlock::LimitFrame could wait
+// for virtual time that only the render thread advanced (H-280's @fps stall). Menu, loading and autosave
+// frames still present on the main thread. Given WinMain's and HarnessTick's ranges, the main loop's
+// SDL_PumpEvents that closes a Main::OnIdle (a HarnessTick QPC read since the previous main-loop pump)
+// without a main-thread present ends that frame on the main thread instead. The first such pump latches
+// "rt mode": from then on off-main presents only show (and capture) images, and every frame ends on the
+// main thread at one fixed point. Builds whose every OnIdle presents on the main thread never latch and
+// keep the present-driven clock unchanged. VIBQA_MAIN_THREAD_CLOCK=0 turns it off.
+static bool      g_mtClock = false;          // ranges known and not turned off
+static uint64_t  g_rvaMainLoop = 0, g_mainLoopSize = 0;
+static uintptr_t g_mainLoopLo = 0, g_mainLoopHi = 0;
+static uintptr_t g_mtHarnessLo = 0, g_mtHarnessHi = 0;
+static volatile LONG g_rtMode = 0;           // latched by the main thread
+static CRITICAL_SECTION g_frameEndCs;        // one frame end at a time (only contended before the latch)
+static bool      g_mtIdleOpen = false;       // main thread: a HarnessTick ran since the last main-loop pump
+static LONG64    g_mtMainEnds = 0;           // main thread: main-thread frame ends since the last main-loop pump
+static LONG64    g_mtAllEnds = 0;            // frame ends since the last main-loop pump (under g_frameEndCs)
+static LONG64    g_mtPumpEnds = 0;           // frames ended at a main-loop pump
+static LONG64    g_mtPumps = 0;              // main-loop pumps seen
+static volatile LONG64 g_mtRtPresents = 0;   // off-main presents in rt mode (image only)
+// Image pairing in rt mode. The game's harness shot (rhi::RequestScreenshot, made in HarnessTick) is written by
+// the next Vulkan present that reaches W_Present. With #113 that is often the render thread's present of the
+// previous frame, still in flight when the main thread runs the next HarnessTick, so the image was one frame
+// early. In rt mode the main thread therefore waits at HarnessTick until every render-thread job it handed off
+// has reached vkQueuePresentKHR (W_Present takes the request before it), so a request made in frame N is taken
+// by frame N's present. Jobs are counted on the main thread (OnIdles closed without a main-thread present),
+// presents on the render thread. VIBQA_RT_SHOT_SYNC=0 turns the wait off; it also turns itself off after
+// kRtSyncMaxTimeouts waits that time out (e.g. a job that never presents).
+static bool      g_rtSync = true;
+static LONG64    g_rtJobs = 0;               // main thread: render-thread jobs handed off since the latch
+static LONG64    g_rtSyncWaits = 0, g_rtSyncTimeouts = 0;
+static const int kRtSyncMaxTimeouts = 5;
+static const ULONGLONG kRtSyncTimeoutMs = 1000;
+
 static bool g_drain = false;   // H-170 worker drain active (VIBQA_DRAIN=1; see InstallDrain)
 static void DrainWorkers();
 static void TurnGate();
+
+// H-280 (main thread, rt mode, at HarnessTick): wait until the render thread has presented every job handed off.
+static void RtShotSync() {
+    if (g_mtRtPresents >= g_rtJobs)
+        return;
+    ++g_rtSyncWaits;
+    ULONGLONG t0 = GetTickCount64();
+    for (int spin = 0; g_mtRtPresents < g_rtJobs; ++spin) {
+        if (GetTickCount64() - t0 >= kRtSyncTimeoutMs) {
+            ++g_rtSyncTimeouts;
+            ShimLog("main_thread_clock: shot sync timeout f=%lld jobs=%lld presents=%lld timeouts=%lld%s",
+                    (long long)g_frame, (long long)g_rtJobs, (long long)g_mtRtPresents,
+                    (long long)g_rtSyncTimeouts, g_rtSyncTimeouts >= kRtSyncMaxTimeouts ? " (sync off)" : "");
+            g_rtJobs = g_mtRtPresents;   // resync the counts
+            if (g_rtSyncTimeouts >= kRtSyncMaxTimeouts)
+                g_rtSync = false;
+            return;
+        }
+        if (spin < 64)
+            YieldProcessor();
+        else if (spin < 256)
+            SwitchToThread();
+        else
+            Sleep(1);
+    }
+}
 static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
     if (g_enabled && IsSchedWorkerThread()) {
         if (lpPerfCount)
@@ -1467,6 +1531,14 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
             DrainWorkers();
             if (g_turn)
                 TurnGate();   // AI play: may hold this frame until the next action arrives
+        }
+    }
+    if (g_mtClock) {
+        uintptr_t ret = (uintptr_t)_ReturnAddress();
+        if (ret >= g_mtHarnessLo && ret < g_mtHarnessHi && !g_mtIdleOpen) {
+            g_mtIdleOpen = true;   // H-280: a Main::OnIdle has started
+            if (g_rtMode && g_rtSync)
+                RtShotSync();
         }
     }
     // Startup movies need wall time between presents. Still run the input gate above.
@@ -2208,6 +2280,14 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     }
     if (_stricmp(key, "harness_tick_size") == 0) {
         g_harnessTickSize = val;
+        return true;
+    }
+    if (_stricmp(key, "main_loop") == 0 || _stricmp(key, "WinMain") == 0) {
+        g_rvaMainLoop = val;
+        return true;
+    }
+    if (_stricmp(key, "main_loop_size") == 0) {
+        g_mainLoopSize = val;
         return true;
     }
     if (_stricmp(key, "harness_shots") == 0 || _stricmp(key, "sHarnessShots") == 0) {
@@ -5796,6 +5876,128 @@ static void RealFrameFloor() {
     }
 }
 
+// One shim frame ends: the per-frame work, then g_frame advances. Called under g_frameEndCs at a present
+// (the main thread's, or any thread's before rt mode) or, in rt mode (H-280), at the main loop's pump.
+static void EndShimFrame() {
+    ApplyHarnessShots();
+    CheckWorldAnchor();
+    StepVirtualAudio();
+    EmitStateTelemetry();
+    UpdateLoadPause();
+    if (g_realQuitDelivered && !g_exitSent) {
+        ++g_postQuitPresents;
+        ShimLog("post_quit_present: f=%lld rel=%lld quit_frame=%lld count=%d",
+                (long long)g_frame,
+                (long long)(g_worldAnchored ? g_frame - g_worldAnchorFrame : -1),
+                (long long)g_quitDeliveredFrame, g_postQuitPresents);
+    }
+    SchedOnPresent();
+    AdvanceRetailClock(g_frame + 1);
+    LONG64 nextFrame = InterlockedIncrement64(&g_frame);
+    ++g_mtAllEnds;
+    if (GetCurrentThreadId() == g_mainTid)
+        ++g_mtMainEnds;
+    if (g_worldAnchored && g_exitFrame >= 0 && !g_exitSent) {
+        LONG64 rel = nextFrame - g_worldAnchorFrame - g_pausedFrames;
+        if (rel >= g_exitFrame) {
+            g_exitSent = true;
+            ShimLog("exit: reached rel=%lld >= exit_frame=%lld, pushing SDL_QUIT",
+                    (long long)rel, (long long)g_exitFrame);
+            if (g_realSdlPushEvent) {
+                SDL_Event_Abi qe;
+                memset(&qe, 0, sizeof(qe));
+                qe.type = SDL_QUIT_EVENT;
+                g_realSdlPushEvent(&qe);
+            }
+        }
+    }
+}
+
+// H-280: is this SDL_PumpEvents call the main loop's (WinMain -> port::PumpEvents -> SDL_PumpEvents)?
+// `callers` are the return addresses of the caller of Shim_SDL_PumpEvents and of its caller; WinMain is the
+// first or the second depending on whether port::PumpEvents was inlined. Pumps inside a frame (loading,
+// model loader waits, message boxes) are reached through Main::OnIdle and never return into WinMain directly.
+static bool IsMainLoopPump(void* const* callers, USHORT n) {
+    static int s_logged = 0;
+    bool hit = false;
+    for (USHORT i = 0; i < n; ++i) {
+        uintptr_t a = (uintptr_t)callers[i];
+        if (a >= g_mainLoopLo && a < g_mainLoopHi)
+            hit = true;
+    }
+    if (s_logged < 12) {
+        static uintptr_t s_seen[12][2];
+        uintptr_t base = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t c0 = n > 0 ? (uintptr_t)callers[0] - base : 0, c1 = n > 1 ? (uintptr_t)callers[1] - base : 0;
+        bool known = false;
+        for (int i = 0; i < s_logged; ++i)
+            if (s_seen[i][0] == c0 && s_seen[i][1] == c1)
+                known = true;
+        if (!known) {
+            s_seen[s_logged][0] = c0;
+            s_seen[s_logged][1] = c1;
+            ++s_logged;
+            ShimLog("main_thread_clock: pump caller rva=0x%llX,0x%llX main_loop=%d f=%lld",
+                    (unsigned long long)c0, (unsigned long long)c1, (int)hit, (long long)g_frame);
+        }
+    }
+    return hit;
+}
+
+// H-280, main thread, at the main loop's pump: end the OnIdle that just finished if no present ended it.
+static void MainLoopPump() {
+    ++g_mtPumps;
+    EnterCriticalSection(&g_frameEndCs);
+    if (g_mtIdleOpen && g_mtMainEnds == 0) {
+        if (!g_rtMode) {
+            // This OnIdle's job counts unless its present already ran (and ended the frame) before the latch.
+            g_rtJobs = 0;
+            InterlockedExchange64(&g_mtRtPresents, 0);
+            InterlockedExchange(&g_rtMode, 1);
+            ShimLog("main_thread_clock: rt mode from f=%lld rel=%lld (Main::OnIdle ended without a main-thread "
+                    "present; off-main frame end already=%d)",
+                    (long long)g_frame, (long long)(g_worldAnchored ? g_frame - g_worldAnchorFrame : -1),
+                    (int)(g_mtAllEnds != 0));
+        }
+        // Before the latch the render thread may already have ended this OnIdle's frame at its present.
+        if (g_mtAllEnds == 0) {
+            ++g_rtJobs;
+            EndShimFrame();
+            if ((++g_mtPumpEnds % 1000) == 0)
+                ShimLog("main_thread_clock: f=%lld pump_ends=%lld pumps=%lld rt_presents=%lld jobs=%lld "
+                        "shot_sync_waits=%lld timeouts=%lld",
+                        (long long)g_frame, (long long)g_mtPumpEnds, (long long)g_mtPumps,
+                        (long long)g_mtRtPresents, (long long)g_rtJobs, (long long)g_rtSyncWaits,
+                        (long long)g_rtSyncTimeouts);
+        }
+    }
+    g_mtIdleOpen = false;
+    g_mtMainEnds = 0;
+    g_mtAllEnds = 0;
+    LeaveCriticalSection(&g_frameEndCs);
+}
+
+static void InitMainThreadClock() {
+    char buf[16] = {};
+    bool off = GetEnvironmentVariableA("VIBQA_MAIN_THREAD_CLOCK", buf, sizeof(buf)) > 0 && buf[0] == '0';
+    uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+    if (g_rvaMainLoop && g_mainLoopSize) {
+        g_mainLoopLo = exeBase + (uintptr_t)g_rvaMainLoop;
+        g_mainLoopHi = g_mainLoopLo + (uintptr_t)g_mainLoopSize;
+    }
+    if (g_rvaHarnessTick && g_harnessTickSize) {
+        g_mtHarnessLo = exeBase + (uintptr_t)g_rvaHarnessTick;
+        g_mtHarnessHi = g_mtHarnessLo + (uintptr_t)g_harnessTickSize;
+    }
+    g_mtClock = g_enabled && !off && g_mainLoopLo && g_mtHarnessLo;
+    char sbuf[16] = {};
+    g_rtSync = !(GetEnvironmentVariableA("VIBQA_RT_SHOT_SYNC", sbuf, sizeof(sbuf)) > 0 && sbuf[0] == '0');
+    ShimLog("main_thread_clock: enabled=%d%s shot_sync=%d main_loop=0x%llX..0x%llX harness_tick=0x%llX..0x%llX",
+            (int)g_mtClock, off ? " (VIBQA_MAIN_THREAD_CLOCK=0)" : "", (int)g_rtSync,
+            (unsigned long long)g_mainLoopLo, (unsigned long long)g_mainLoopHi,
+            (unsigned long long)g_mtHarnessLo, (unsigned long long)g_mtHarnessHi);
+}
+
 static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentInfo) {
     if (g_enabled) RealFrameFloor();
     LONG64 vkPresNum = InterlockedIncrement64(&vkcap::g_presentSeq);
@@ -5844,34 +6046,19 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
             g_presentInSum = g_presentInMax = g_presentPeriodSum = 0;
         }
         g_sawVkPresent = true;
-        ApplyHarnessShots();
-        CheckWorldAnchor();
-        StepVirtualAudio();
-        EmitStateTelemetry();
-        UpdateLoadPause();
-        if (g_realQuitDelivered && !g_exitSent) {
-            ++g_postQuitPresents;
-            ShimLog("post_quit_present: f=%lld rel=%lld quit_frame=%lld count=%d",
-                    (long long)g_frame,
-                    (long long)(g_worldAnchored ? g_frame - g_worldAnchorFrame : -1),
-                    (long long)g_quitDeliveredFrame, g_postQuitPresents);
-        }
-        SchedOnPresent();
-        AdvanceRetailClock(g_frame + 1);
-        LONG64 nextFrame = InterlockedIncrement64(&g_frame);
-        if (g_worldAnchored && g_exitFrame >= 0 && !g_exitSent) {
-            LONG64 rel = nextFrame - g_worldAnchorFrame - g_pausedFrames;
-            if (rel >= g_exitFrame) {
-                g_exitSent = true;
-                ShimLog("exit: reached rel=%lld >= exit_frame=%lld, pushing SDL_QUIT",
-                        (long long)rel, (long long)g_exitFrame);
-                if (g_realSdlPushEvent) {
-                    SDL_Event_Abi qe;
-                    memset(&qe, 0, sizeof(qe));
-                    qe.type = SDL_QUIT_EVENT;
-                    g_realSdlPushEvent(&qe);
-                }
-            }
+        if (GetCurrentThreadId() == g_mainTid) {
+            EnterCriticalSection(&g_frameEndCs);
+            EndShimFrame();
+            LeaveCriticalSection(&g_frameEndCs);
+        } else if (g_rtMode) {
+            InterlockedIncrement64(&g_mtRtPresents);   // H-280: the main thread ends this frame
+        } else {
+            EnterCriticalSection(&g_frameEndCs);
+            if (g_rtMode)
+                InterlockedIncrement64(&g_mtRtPresents);
+            else
+                EndShimFrame();
+            LeaveCriticalSection(&g_frameEndCs);
         }
     }
     return r;
@@ -6496,13 +6683,20 @@ Uint64 Shim_SDL_GetPerformanceFrequency(void) {
 
 void Shim_SDL_PumpEvents(void) {
     EnsureRealSdl();
+    void* callers[2] = {};
+    USHORT nCallers = 0;
+    if (g_mtClock && GetCurrentThreadId() == g_mainTid)
+        nCallers = RtlCaptureStackBackTrace(1, 2, callers, nullptr);
     if (g_realSdlPumpEvents)
         g_realSdlPumpEvents();
     if (g_enabled && GetCurrentThreadId() == g_mainTid) {
+        // H-280: end the previous frame here, before this frame's input, as a main-thread present would have.
+        if (nCallers && IsMainLoopPump(callers, nCallers))
+            MainLoopPump();
         AdvanceInputScript();
         if (!g_sawVkPresent)
             EmitStateTelemetry();
-        if (g_presentOffMain && SchedActive()) {
+        if (g_presentOffMain && SchedActive() && !g_rtMode) {
             // Present runs on another thread (RHI worker on): hand the baton over once per pumped frame.
             for (int r = 0; r < g_schedRounds; ++r) {
                 InterlockedIncrement64(&g_schedPresentRounds);
@@ -6711,6 +6905,7 @@ static void InitShim() {
     InitializeCriticalSection(&g_logCs);
     InitializeCriticalSection(&g_alCs);
     InitializeCriticalSection(&g_stateCs);
+    InitializeCriticalSection(&g_frameEndCs);
     EnsureRealSdl();
 
     vkcap::InitFromEnv();
@@ -6884,6 +7079,7 @@ static void InitShim() {
     InstallThreadSched();
     InstallDrain();
     LoadInputScript();
+    InitMainThreadClock();
 
     char lpBuf[16] = {};
     if (GetEnvironmentVariableA("VIBQA_LOAD_PAUSE", lpBuf, sizeof(lpBuf)) > 0 && strcmp(lpBuf, "1") == 0) {

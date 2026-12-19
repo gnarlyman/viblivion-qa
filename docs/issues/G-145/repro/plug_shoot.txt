@@ -1,0 +1,36 @@
+@repro x64 plugin target: shoot an arrow into the plugin's actor and save
+; x64ArrowTarget.esp adds one actor (0B000800 in this load order) to WarehouseLock.
+@fps 60
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+player.additem 000733d9 1
+player.additem 00017829 30
+player.equipitem 000733d9
+player.equipitem 00017829
+coc WarehouseLock
+@wait load
+@wait 2s
+player.SetAngle Z 0
+player.SetAngle X 8
+prid 0B000800
+SetRestrained 0
+ForceAV Health 5000
+moveto player
+SetPos X 1664
+SetPos Y 1850
+SetPos Z 7059
+SetAngle Z 180
+@wait 1s
+@print 0B000800.GetAV Health
+@tap ready
+@wait 1.5s
+@hold attack 1.5s
+@wait 1.5s
+@print player.GetItemCount 00017829
+@print 0B000800.GetAV Health
+@screenshot stuck
+save x64plug
+@wait 2s
+@echo saved x64plug

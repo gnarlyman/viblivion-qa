@@ -1,0 +1,16 @@
+@repro G-145 load a save with an arrow stuck in an actor whose plugin is no longer loaded
+; x64plug.ess (this folder) was saved by build 164 with x64ArrowTarget.esp loaded (build_esp.py, plug_shoot.txt):
+; one arrow is stuck in the plugin's actor 0B000800 in WarehouseLock. Run this without that plugin.
+; Verdict: the bug crashes during the load (0xC0000005 at ArrowProjectile.cpp:1035), so no DONE line is
+; written; the fix loads the save, the @expect lines pass and the game exits 0 at the harness quit.
+@fps 60
+@wait 3s
+; the run starts from weye.ess, not from x64plug
+@expect player.GetInCell WarehouseLock == 0
+load x64plug
+@wait load
+@wait 5s
+@expect player.GetInCell WarehouseLock == 1
+@expect player.GetItemCount 00017829 < 30
+@screenshot afterload
+@echo done

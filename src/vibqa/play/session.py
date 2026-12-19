@@ -1517,7 +1517,7 @@ class PlaySession:
         return info
 
     def _keep_crash_dump(self, proc: Any) -> str | None:
-        """Move this process's WER dump into the session folder (G-137). WER keeps only DumpCount
+        """Move this process's WER dump into the session folder (G-154). WER keeps only DumpCount
         dumps in its folder and replaces the oldest, so the 2026-12-16 crashes lost theirs."""
         args = proc.args if isinstance(proc.args, (list, tuple)) else [proc.args]
         exe = Path(str(args[0])).name if args else "Oblivion64.exe"

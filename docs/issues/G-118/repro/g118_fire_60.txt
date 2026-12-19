@@ -1,0 +1,49 @@
+@repro G-118 Fire Damage shader particles on the player at 60 FPS (control)
+; Fire Damage effect shader (000852FE, particle life 0.5 s) on the player, 3rd person, in WarehouseLock.
+; Eight screenshots from 1.25 s to 3 s after it starts, after the start-up burst has died, then eight consecutive frames.
+; Bug: above about 216 FPS no new flame particles spawn, so only the faint orange glow is left.
+; At 60 FPS (and with the fix at 240 FPS) the flames burn continuously.
+; Verdict: g118_metric.py, fire = mean abs diff of fire_0..7 vs the pre-cast frame; PASS if >= 10 (60 FPS: about 23, bug: about 1.5).
+@fps 60
+stopquest Tutorials
+stopquest MQ01
+coc WarehouseLock
+tai
+@view third
+@wait 2s
+@screenshot base
+player.pms 000852FE 6
+@wait 1s
+@wait 250ms
+@screenshot fire_0
+@wait 250ms
+@screenshot fire_1
+@wait 250ms
+@screenshot fire_2
+@wait 250ms
+@screenshot fire_3
+@wait 250ms
+@screenshot fire_4
+@wait 250ms
+@screenshot fire_5
+@wait 250ms
+@screenshot fire_6
+@wait 250ms
+@screenshot fire_7
+@screenshot burst_0
+@wait 1f
+@screenshot burst_1
+@wait 1f
+@screenshot burst_2
+@wait 1f
+@screenshot burst_3
+@wait 1f
+@screenshot burst_4
+@wait 1f
+@screenshot burst_5
+@wait 1f
+@screenshot burst_6
+@wait 1f
+@screenshot burst_7
+player.sms 000852FE
+@wait 1s

@@ -53,7 +53,7 @@ SetGS fMoveCharWalkMin 1.5                     <- remembered and put back afterw
 |---|---|
 | `@repro <title>` | First line. Names the run. |
 | `@fps <N>` / `@fps off` | Fixed game step of 1/N s per frame, and the same frame cap (10–1000). |
-| `@wait 1.5s` / `250ms` / `90f` / `load` | Waits for game time, frames, or a pending load. Under `@fps`, a time wait is a whole number of frames (`1s` at `@fps 60` is 60 frames). |
+| `@wait 1.5s` / `250ms` / `90f` / `load` | Waits for game time, frames, or a pending load. Under `@fps`, a time wait is a whole number of frames (`1s` at `@fps 60` is 60 frames). **When comparing frame rates, use time waits:** `30f` is 0.5 s at `@fps 60` but 0.125 s at `@fps 240`, so the two scripts act at different game times. That made a 0.2 u camera-height "difference" appear in G-106. |
 | `@hold <input> <time>` | Holds a control for that long: `forward back left right attack activate block cast ready sneak run autorun automove jump pov grab`, or `key:<DIK>` / `mouse:<button>`. |
 | `@press` / `@release <input>` / `@release all` / `@tap <input>` | Held until released / one frame. |
 | `@view first` / `@view third` | Camera view. |

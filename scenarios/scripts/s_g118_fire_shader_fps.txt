@@ -1,0 +1,56 @@
+# s_g118_fire_shader_fps: G-118: Fire Damage effect shader (000852FE) on the player stops spawning flame particles above about 216 FPS. Continue (third person), tgm, tai, coc WarehouseLock; base shot; player.pms 000852FE 20; shots from 1.25 s to 3 s after it starts (every 250 ms) and at 5/8/12 s. Retail and 60 FPS: continuous flames; base at --shim-fps 240: only the faint glow; fix: flames.
+# shot: base @1860
+# shot: fire_1250ms @2070
+# shot: fire_1500ms @2085
+# shot: fire_1750ms @2100
+# shot: fire_2000ms @2115
+# shot: fire_2250ms @2130
+# shot: fire_2500ms @2145
+# shot: fire_2750ms @2160
+# shot: fire_3000ms @2175
+# shot: fire_5s @2295
+# shot: fire_8s @2475
+# shot: fire_12s @2715
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+808 key_down 0x29
+812 key_up 0x29
+836 text fw 00038EEE 1
+881 key_down 0x1C
+885 key_up 0x1C
+895 text set gamehour to 12
+953 key_down 0x1C
+957 key_up 0x1C
+967 text tgm
+986 key_down 0x1C
+990 key_up 0x1C
+1000 text tai
+1019 key_down 0x1C
+1023 key_up 0x1C
+1033 text coc WarehouseLock
+1089 key_down 0x1C
+1093 key_up 0x1C
+1683 key_down 0x29
+1687 key_up 0x29
+1711 text fw 00038EEE 1
+1756 key_down 0x1C
+1760 key_up 0x1C
+1770 key_down 0x29
+1774 key_up 0x29
+1890 key_down 0x29
+1894 key_up 0x29
+1918 text player.pms 000852FE 20
+1987 key_down 0x1C
+1991 key_up 0x1C
+1995 key_down 0x29
+1999 key_up 0x29

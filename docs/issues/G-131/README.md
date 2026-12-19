@@ -4,7 +4,7 @@ Game Issue — animation timing. The world animation clock can stop advancing on
 
 ## Upstream verification
 
-**Covered by open [#121](https://github.com/new-coke/viblivion/pull/121) at `6145aa7`.** Clean builds 307 and 311 gave V#12681/12683 for the 600k case and V#12682/12680 for aged save/load, repeated on V#12719. [Five rates](../../reports/nitime121/double_rates.jpg) · [door and quickload](../../reports/nitime121/double_door.jpg) · [audit](../../reports/nitime121/README.md). The separate Retail compatibility failure is [G-138](../G-138/README.md).
+**Covered by open [#121](https://github.com/new-coke/viblivion/pull/121) at `6145aa7`.** Clean builds 307 and 311 gave V#12681/12683 for the 600k case and V#12682/12680 for aged save/load, repeated on V#12719. [Five rates](../../reports/nitime121/double_rates.jpg) · [door and quickload](../../reports/nitime121/double_door.jpg) · [audit](../../reports/nitime121/README.md). The separate Retail compatibility failure is [G-155](../G-155/README.md).
 
 ## Previous revision
 

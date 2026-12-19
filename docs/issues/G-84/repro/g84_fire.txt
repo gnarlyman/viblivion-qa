@@ -1,0 +1,18 @@
+@repro G-84 point lights on darkened objects (needs the forced-darkness test build)
+; Stands in the Roxey Inn common room facing the fireplace and takes one picture.
+; Only a Darkness effect makes an object's forced darkness (afScale) drop below 1, and no vanilla record uses it,
+; so this runs on the test-only builds 213 (main + patch) / 214 (fix + patch), started with VIBQA_TEST_FORCED_DARKNESS=0.5,
+; which scale every object's forced darkness by 0.5.
+; Verdict: g84_metric.py on Repro_g84_fire.png (mean brightness of the room outside the flame).
+;   main + patch: the fire and candles still light the room (dimmed). Fix + patch: point lights black out, as Retail's code does.
+; On a normal build (no patch) both main and the fix show the normally lit room.
+@fps 60
+@view third
+tai
+coc RoxeyInn
+player.setpos x 2218.62
+player.setpos y 3049.56
+player.setpos z 7149.33
+player.setangle z 302.7
+@wait 1s
+@screenshot g84_fire

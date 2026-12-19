@@ -1,0 +1,39 @@
+@repro G-131 strong: CellAppTime A-Bomb past the 1/60 s freeze point at 60 FPS
+; Advance fCellAppTime to ~600,000 s (166.7 h), past the freeze point for 1/60 s steps (524,288 s), so doors freeze on main at any FPS AND on #115 / fork #16 (fixed 60 Hz ticks). Only a build with #17 should pass. Then swing Bravil Mages Guild 2nd floor door 0005101A mid-way, save, reload to verify LoadGame rebase, then finish swing and close.
+@fps 60
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+player.SetFactionRank 00022296 0
+coc BravilMagesGuild2ndFloor
+@wait 1.5s
+fw 00038EEE 1
+set gamehour to 12
+SetNumericINISetting "fAnimationMult:General" 600000
+@wait 1.0s
+SetNumericINISetting "fAnimationMult:General" 1
+@wait 0.2s
+player.SetPos X 20
+player.SetPos Y 308.4
+player.SetPos Z -2
+player.SetAngle Z 90
+player.SetAngle X 0
+@wait 0.3s
+@expect 0005101A.GetOpenState == 3
+@tap activate
+@wait 0.85s
+@expect 0005101A.GetOpenState == 2
+save abomb600_mid
+@wait 0.2s
+load abomb600_mid
+@expect 0005101A.GetOpenState == 2
+@wait 1.5s
+@screenshot door_abomb_after_load
+@expect 0005101A.GetOpenState == 1
+prid 0005101A
+Activate player 1
+@wait 1.0s
+@expect 0005101A.GetOpenState == 4
+@wait 1.3s
+@expect 0005101A.GetOpenState == 3

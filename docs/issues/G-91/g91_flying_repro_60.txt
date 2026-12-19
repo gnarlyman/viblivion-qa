@@ -1,0 +1,58 @@
+@repro G-91 forced flying state at 60 FPS (needs DIAG iDiagForceFlying build)
+; QA only: needs the DIAG patch in this folder (diag_force_flying_*.patch), which adds [HAVOK] iDiagForceFlying.
+; No vanilla content puts a character into HK_CHARACTER_FLYING, so the patch forces the player into it.
+; Walk west at a fixed 200 u/s with Acrobatics 20 (flying gain 0.2 per step), release, then take the
+; vanilla FLYING -> ON_GROUND landing once. Speeds are Havok velocities (u/s / 69.99) after the state update.
+; 60 FPS copy of g91_flying_repro.txt (only the title and @fps line differ).
+@fps 60
+@view third
+stopquest Tutorials
+stopquest MQ01
+tgm
+player.PositionWorld 6500 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6500
+player.SetPos Y 63424
+player.SetAngle Z 270
+player.SetAngle X 0
+player.ForceAV Speed 40
+player.ForceAV Athletics 0
+player.ForceAV Acrobatics 20
+SetGS fMoveCharWalkMin 200
+SetGS fMoveCharWalkMax 200
+SetGS fMoveNoWeaponMult 1.0
+SetGS fMoveRunMult 1.0
+SetGS fMoveRunAthleticsMult 0.0
+SetGS fMoveEncumEffect 0.0
+SetGS fMoveEncumEffectNoWea 0.0
+SetGS fMoveSneakMult 1.0
+@wait 0.5s
+SetNumericINISetting "iDiagForceFlying:HAVOK" 1
+@wait 0.5s
+@expect GetNumericINISetting "iDiagFlySteps:HAVOK" > 0
+@print GetNumericINISetting "fDiagFlyDt:HAVOK"
+@let x0 = player.GetPos X
+; (a) acceleration: speed 50 ms and 100 ms into the hold, distance after 1 s
+@press forward
+@wait 50ms
+@print GetNumericINISetting "fDiagFlyVelX:HAVOK"
+@wait 50ms
+@print GetNumericINISetting "fDiagFlyVelX:HAVOK"
+@wait 900ms
+@print GetNumericINISetting "fDiagFlyVelX:HAVOK"
+@let x1 = player.GetPos X
+@print $x0 - $x1
+; (b) deceleration: speed 50 ms after release, coast distance over 1 s
+@release forward
+@wait 50ms
+@print GetNumericINISetting "fDiagFlyVelX:HAVOK"
+@wait 950ms
+@let x2 = player.GetPos X
+@print $x1 - $x2
+; (c) landing: vertical velocity change of the FLYING -> ON_GROUND step (-dt*3 gravity term plus dt gravity)
+SetNumericINISetting "iDiagForceFlying:HAVOK" 2
+@wait 100ms
+@print GetNumericINISetting "fDiagFlyLandDV:HAVOK"
+@print GetNumericINISetting "fDiagFlyDt:HAVOK"

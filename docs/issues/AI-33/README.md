@@ -16,7 +16,7 @@ The [Codex driver](../../../src/vibqa/play/codex_driver.py) now records bounded 
 
 One fresh start for each model with [the same settings](../../AI_PLAY_MODELS.md#reproduce-the-matched-tutorial-setup). Both used low reasoning effort, 400 decisions, 45 minutes of game time, one hour of wall time and one automatic recovery within those limits. The build, New Game goal, model-facing rules, walkthrough, dedicated play shim and [timed v4 breadcrumbs](../AI-29/NG_v3_review_v4_timed.json) were held fixed. No human or external driver was used. Codex is identified by the explicit model argument. The event stream has no independent backend identity or dollar cost.
 
-[Both active sessions](both.png) · [Sol detail](sol.png) · [Terra detail](terra.png). A separate server with workers disabled passed the overview and both detail routes in Playwright Chromium. Both appeared with their own model, provider, preview and unknown cost.
+[Both completed trial records](both.png) · [Sol detail](sol.png) · [Terra detail](terra.png). A separate server with workers disabled passed the overview and both detail routes in Playwright Chromium. The overview uses just these two archived session records and shows the driver, model and unknown cost. The detail captures show their individual live previews.
 
 ### Milestones
 

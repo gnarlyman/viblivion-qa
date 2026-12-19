@@ -70,7 +70,7 @@ from vibqa.sandbox import (
 )
 from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
 from vibqa.script_paste import expand_paste
-from vibqa.weather_sync import apply_weather_pin_shifts
+from vibqa.weather_sync import apply_weather_pin_shifts, repro_weather_pin_skip_reason
 
 GITHUB_REPO = "new-coke/viblivion"
 RETAIL_FRAME_SEC = 1.0 / 60.0  # Matches stand-in binkw32.cpp OBLIVION_FIXED_CLOCK=1 (60.0 Hz)
@@ -1355,6 +1355,9 @@ _PDB_SYMBOL_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("thread_proc_bstask", ("BSTaskThreadProc",)),  # IOManager x2 + BackgroundCloneThread
     ("thread_proc_bsthread", ("cThreadProc",)),  # BSThread (background loader)
     ("thread_proc_voice", ("VoiceDecoder::Run",)),  # voice decode worker
+    # H-280: the main loop. On render-thread builds (#113) the shim ends each frame at the main loop's
+    # SDL_PumpEvents, told apart from in-frame pumps by a return address inside WinMain.
+    ("main_loop", ("WinMain",)),
 )
 # H-69 thread scheduler: allowlisted thread start routines, and the one it cannot run without.
 _THREAD_SCHED_PROC_KEYS = ("thread_proc_bstask", "thread_proc_bsthread", "thread_proc_voice")
@@ -1373,7 +1376,7 @@ LOAD_PAUSE_CAP_FRAMES = 120
 # Default for `--load-pause` in the CLI, queue jobs and WebUI-launched runs (H-23 Layer 1).
 DEFAULT_LOAD_PAUSE = True
 # Function symbols whose byte size is also passed to the shim (as "<key>_size").
-_PDB_SIZED_SYMBOLS = frozenset({"harness_tick"})
+_PDB_SIZED_SYMBOLS = frozenset({"harness_tick", "main_loop"})
 # H-109 Retail game clock (VIBQA_RETAIL_CLOCK=1): the game's QPC / GetTickCount step in whole ms like
 # Retail's stand-in clock, while HarnessTick keeps the exact 1/60 s clock; it needs HarnessTick's range.
 _RETAIL_CLOCK_SYMBOLS = ("harness_tick", "harness_tick_size")
@@ -1756,6 +1759,38 @@ def shim_log_thread_sched_free_run(shim_log: Path) -> bool | None:
     return "thread_sched: free_run" in txt
 
 
+_MT_CLOCK_INIT_RE = re.compile(r"main_thread_clock: enabled=(\d)")
+_MT_CLOCK_RT_RE = re.compile(r"main_thread_clock: rt mode from f=(-?\d+) rel=(-?\d+)")
+
+
+def shim_log_main_thread_clock(shim_log: Path) -> dict[str, Any] | None:
+    """What the shim's H-280 main-thread frame clock reported (None: no log or a DLL without it).
+
+    `rt_mode` is True when frames ended on the main thread because the build presents gameplay frames
+    from its render thread (#113); `rt_from_rel` is the world-relative frame it latched at (-1: before
+    the world anchor). In rt mode the shim also holds HarnessTick until the render thread's previous
+    present, so a harness screenshot shows the frame that requested it; `shot_sync_timeouts` counts the
+    holds that gave up.
+    """
+    if not shim_log.is_file():
+        return None
+    try:
+        txt = shim_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m_init = _MT_CLOCK_INIT_RE.search(txt)
+    if m_init is None:
+        return None
+    m_rt = _MT_CLOCK_RT_RE.search(txt)
+    return {
+        "enabled": m_init.group(1) == "1",
+        "rt_mode": m_rt is not None,
+        "rt_from_rel": int(m_rt.group(2)) if m_rt else None,
+        # Waits for the render thread's present at HarnessTick that timed out (image pairing gave up there).
+        "shot_sync_timeouts": txt.count("main_thread_clock: shot sync timeout"),
+    }
+
+
 def shim_log_harness_shots_applied(shim_log: Path) -> bool:
     """True when the shim pointed sHarnessShots at the full list (H-87)."""
     try:
@@ -1960,7 +1995,21 @@ def run_viblivion_scenario(
         if _resolve_scenario_main_menu_only(cfg, scenario_name):
             scenario_eff["main_menu_only"] = True
         pin_events: list[dict[str, Any]] = []
-        if weather_sync and script_txt is not None:
+        # H-500: an in-engine `@repro` run owns its weather; runtime pins would stall its `@wait`.
+        weather_pin_skipped = (
+            repro_weather_pin_skip_reason(
+                [*_resolve_scenario_viblivion_ini_overrides(cfg, scenario_name), *user_overrides]
+            )
+            if weather_sync
+            else None
+        )
+        if weather_pin_skipped:
+            print(
+                f"[weather_sync] runtime weather pins skipped for {scenario_name}: "
+                f"{weather_pin_skipped} (H-500)",
+                flush=True,
+            )
+        if weather_sync and script_txt is not None and not weather_pin_skipped:
             ws = apply_weather_pin_shifts(
                 script_txt,
                 scenario_name=scenario_name,
@@ -2480,6 +2529,7 @@ def run_viblivion_scenario(
             "timing_mode": timing_mode_str,
             "weather_sync": bool(weather_sync),
             "weather_pin_events": pin_events,
+            **({"weather_pin_skipped": weather_pin_skipped} if weather_pin_skipped else {}),
             "force_high_va": bool(force_high_va and is_shim),
             # Requested setting (a run-config identity used for matching) and what actually ran.
         "load_pause": bool(load_pause and is_shim),
@@ -2512,6 +2562,10 @@ def run_viblivion_scenario(
             # What the shim reported (None: no `retail_clock:` line, e.g. a DLL without H-109).
             "retail_clock_shim_enabled": (
                 shim_log_retail_clock_enabled(sandbox_dir / "shim.log") if use_retail_clock else None
+            ),
+            # H-280: whether frames ended on the main thread (render-thread builds); None without the report.
+            "shim_main_thread_clock": (
+                shim_log_main_thread_clock(sandbox_dir / "shim.log") if is_shim else None
             ),
             # Which shim DLL ran (path, sha256, not the default DLL); runs are reused by this sha.
             **shim_ident,

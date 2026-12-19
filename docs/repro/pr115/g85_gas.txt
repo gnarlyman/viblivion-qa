@@ -1,0 +1,25 @@
+@repro G-85 continuous gas trap damage per second
+; Stand in six stacked Ayleid gas clouds for 3.2 s (200 health, so the player survives and the loss is not capped).
+; Measures health lost. Before PR #100, 240 FPS lost about a third of the 60 FPS amount.
+@fps 240
+@view third
+stopquest Tutorials
+stopquest MQ01
+tai
+player.PositionWorld 6200 63424 1024 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAV Health 200
+player.ResetHealth
+@wait 0.5s
+@let h0 = player.GetAV Health
+player.placeatme 0004BC74 6 0 0
+@wait 3.2s
+@let h1 = player.GetAV Health
+@print $h0
+@print $h1
+@expect $h0 - $h1 > 5

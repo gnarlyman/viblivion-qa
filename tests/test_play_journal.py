@@ -164,7 +164,7 @@ _FORBIDDEN = re.compile(
 _ALLOWED = {
     "store.py": ["os.replace(tmp, dst)", "os.unlink(self.path)"],  # + the admission lock, outside sessions
     # bmp.unlink(): the shim's raw mailbox frame once its PNG is written (no viewer reads the mailbox;
-    # keeping both filled 418 GB). found.replace(target): a WER dump moved in under a fresh name (G-137).
+    # keeping both filled 418 GB). found.replace(target): a WER dump moved in under a fresh name (G-154).
     "session.py": [
         "store.replace_retry(tmp, act)", "sdl.replace(", "shutil.rmtree(dst)", "bmp.unlink()",
         "found.replace(target)",

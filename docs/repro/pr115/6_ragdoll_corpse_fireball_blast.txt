@@ -1,0 +1,86 @@
+@repro PR115-6 Flame Tempest corpse blast and Fire Ball lethal kill-launch at 240 FPS
+; Flame Tempest (000A97E9) ExplodeRigidBody flings collapsed ragdoll corpses + cuirass; Fire Ball (000A97E7) kill-launches bandit.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+tgm
+prid 00185fe1
+disable
+player.SetAV Magicka 5000
+player.SetAV Destruction 100
+player.AddSpell 000A97E9
+player.AddSpell 000A97E7
+player.PositionWorld 6250 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos X 6250
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 28
+@ref c1 = player.PlaceAtMe 0006BFA4 1 180 0
+@ref c2 = player.PlaceAtMe 00071716 1 180 0
+@ref arm = player.PlaceAtMe 0001C6D1 1 180 0
+@ref mob = player.PlaceAtMe 0006C35D 1 180 0
+prid $c1
+SetPos X 6060
+SetPos Y 63406
+SetPos Z 1032
+Kill
+prid $c2
+SetPos X 6060
+SetPos Y 63442
+SetPos Z 1032
+Kill
+prid $arm
+SetPos X 6070
+SetPos Y 63424
+SetPos Z 1034
+prid $mob
+SetRestrained 1
+setav aggression 0
+forceav health 5
+SetPos X 6050
+SetPos Y 63424
+SetPos Z 1030
+SetAngle Z 90
+disable
+player.SelectPlayerSpell 000A97E9
+@wait 1.2s
+@let c1x = $c1.GetPos X
+@let armx = $arm.GetPos X
+@tap cast
+@wait 1.3s
+@screenshot p6_tempest_flung
+@print $c1.GetPos X
+@print $arm.GetPos X
+@expect $c1.GetPos X != $c1x
+@expect $arm.GetPos X != $armx
+player.SetPos X 6250
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 12
+prid $mob
+enable
+SetRestrained 1
+setav aggression 0
+forceav health 5
+SetPos X 6050
+SetPos Y 63424
+SetPos Z 1030
+SetAngle Z 90
+player.SelectPlayerSpell 000A97E7
+@wait 0.6s
+@let mx0 = $mob.GetPos X
+@tap cast
+@wait 0.6s
+player.SetAngle X 20
+@tap cast
+@wait 1.2s
+@screenshot p6_fireball_launch
+@expect $mob.GetDead == 1
+@expect $mx0 - $mob.GetPos X > 25

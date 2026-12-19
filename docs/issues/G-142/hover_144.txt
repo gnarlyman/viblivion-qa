@@ -1,0 +1,36 @@
+@repro HFPS rain ripples on water at 144 FPS
+; Hover over the river at Talos Bridge (collision off) in steady rain and look down at the water.
+; Raindrop ripples are spawned per frame as (int)(ripples-per-second * frame time) and the remainder is dropped,
+; so above ~ripples-per-second FPS no ripples appear. Compare Repro_hover_*.png with the 60 FPS run.
+@fps 144
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+player.PositionWorld 4300 63424 1024 4.7124 Tamriel
+fw 00038EF2 1
+set gamehour to 13
+@wait 1.5s
+fw 00038EF2 1
+tcl
+player.SetPos X 4900
+player.SetPos Y 64800
+player.SetPos Z 120
+player.SetAngle Z 270
+player.SetAngle X 55
+@wait 3s
+player.SetPos Z 120
+player.SetAngle X 55
+@wait 5s
+@print player.GetPos Z
+player.SetPos Z 120
+@wait 2f
+@screenshot hover_0
+@wait 250ms
+@screenshot hover_1
+@wait 250ms
+@screenshot hover_2
+@wait 250ms
+@screenshot hover_3
+@print player.GetPos Z
+tcl

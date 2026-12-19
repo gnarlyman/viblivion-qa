@@ -1,0 +1,33 @@
+@repro G-146 persistent NPC moved to another worldspace, save loaded, then quit
+; Verdict = process exit code at the quit that follows this script: 0xC0000374 (heap corruption,
+; double free in ~TESWorldSpace -> ClearRefList) on the bug, 0 on the fix.
+; The @expect lines check the world state the crash needs (same on both builds).
+; Imus the Dull (00015D9A) belongs to Tamriel's persistent cell. Save with him in Tamriel, move him into
+; Anvil's worldspace, load the save. The load puts him on Tamriel's persistent list twice.
+@fps 60
+tai
+player.PositionWorld 6797 63424 1024 0 Tamriel
+@wait load
+fw 00038EEE 1
+@wait 2s
+prid 00015D9A
+moveto player
+@wait 2s
+@expect 00015D9A.GetInWorldspace Tamriel == 1
+save g146a
+@wait 2s
+coc AnvilCastleGate
+@wait load
+@wait 2s
+prid 00015D9A
+moveto player
+@wait 2s
+@expect 00015D9A.GetInWorldspace AnvilWorld == 1
+@screenshot anvil
+load g146a
+@wait load
+@wait 3s
+@expect 00015D9A.GetInWorldspace Tamriel == 1
+@expect 00015D9A.GetInWorldspace AnvilWorld == 0
+@screenshot loaded
+@echo done

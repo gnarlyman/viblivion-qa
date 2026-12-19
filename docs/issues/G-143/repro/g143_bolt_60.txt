@@ -1,0 +1,88 @@
+@repro G-143 shock bolt tail at 60 FPS
+; The player casts a target shock spell (Low-Damage Shock, 1 pt) from a marker 300 u ahead at a bandit ~820 u further (AI off), at night.
+; Screenshots every ~50 ms of game time after the cast show how long the lightning bolt stays on screen.
+; Bug: above 60 FPS the bolt's tail retracts one segment per frame, so at 240 FPS it is gone about 300 ms early.
+; Verdict: g143_metric.py, end of the first continuous run of shots with >= 200 bright blue bolt pixels; PASS if at or after 700 ms (60 FPS: 850 ms, bug: 550 ms).
+@fps 60
+@view third
+stopquest Tutorials
+stopquest MQ01
+player.PositionWorld 4300 63424 1024 0 Tamriel
+fw 00038EEE 1
+set gamehour to 23
+@wait 1.5s
+fw 00038EEE 1
+tai
+tgm
+player.SetAngle Z 90
+player.SetAngle X 0
+@let ax = player.GetPos X + 300
+@let bx = player.GetPos X + 1050
+@let ay = player.GetPos Y + 170
+@let by = player.GetPos Y - 170
+@let pz = player.GetPos Z
+@let az = player.GetPos Z + 90
+@ref t = player.PlaceAtMe 00069AD1 1 300 0
+@ref m = player.PlaceAtMe 0000003B 1 300 0
+$t.SetPos X $bx
+$t.SetPos Y $by
+$t.SetPos Z $pz
+$m.SetPos X $ax
+$m.SetPos Y $ay
+$m.SetPos Z $az
+@wait 2s
+@print GetDistance $t
+@screenshot base
+@wait 1f
+@print $t.GetAV Health
+$m.cast 0004EFDE $t
+@screenshot s01_0050ms
+@wait 1f
+@screenshot s02_0100ms
+@wait 1f
+@screenshot s03_0150ms
+@wait 1f
+@screenshot s04_0200ms
+@wait 1f
+@screenshot s05_0250ms
+@wait 1f
+@screenshot s06_0300ms
+@wait 1f
+@screenshot s07_0350ms
+@wait 1f
+@screenshot s08_0400ms
+@wait 1f
+@screenshot s09_0450ms
+@wait 1f
+@screenshot s10_0500ms
+@wait 1f
+@screenshot s11_0550ms
+@wait 1f
+@screenshot s12_0600ms
+@wait 1f
+@screenshot s13_0650ms
+@wait 1f
+@screenshot s14_0700ms
+@wait 1f
+@screenshot s15_0750ms
+@wait 1f
+@screenshot s16_0800ms
+@wait 1f
+@screenshot s17_0850ms
+@wait 1f
+@screenshot s18_0900ms
+@wait 1f
+@screenshot s19_0950ms
+@wait 1f
+@screenshot s20_1000ms
+@wait 1f
+@screenshot s21_1050ms
+@wait 1f
+@screenshot s22_1100ms
+@wait 1f
+@screenshot s23_1150ms
+@wait 1f
+@screenshot s24_1200ms
+@wait 1f
+@print GetDistance $t
+@print $t.GetAV Health

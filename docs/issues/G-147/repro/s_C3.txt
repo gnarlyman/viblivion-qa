@@ -1,0 +1,22 @@
+@repro reflist C3: wayshrine altar moved into AnvilWorld, its old Tamriel cell visited, then sent to a Bruma chair, then quit
+; WayshrineAltarAkatosh01Ref (00175EEA) is a persistent activator in Tamriel. Moving it into AnvilWorld leaves a stale
+; entry in Tamriel's fixed persistent-ref map; loading its old Tamriel cell makes that cell its parent although
+; AnvilWorld's persistent cell owns it. Sending it on to BrumaWorld then leaves it on two persistent lists.
+@fps 60
+@keep
+tai
+tgm
+coc AnvilCastleGate
+@wait load
+@wait 2s
+prid 00175EEA
+moveto player 0 400 0
+@wait 2s
+player.PositionWorld -30314 -14660 5400 0 Tamriel
+@wait load
+@wait 4s
+prid 00175EEA
+moveto 00003467 0 200 0
+@wait 3s
+@print 00175EEA.GetPos X
+@echo done

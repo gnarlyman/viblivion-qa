@@ -9,7 +9,7 @@ _Formerly H-448._
 
 Found by the AI-play save audit (2026-12-18). In `PlaySession` startup (`src/vibqa/play/session.py`), `checkpoints.record_load` ran in the `finally` around `_first_obs_check`. `_launch()` and `_wait_obs(0, ...)` came before that `try`, so a crash or timeout before the first observation wrote no row to the node's `loads.jsonl`.
 
-- **Example:** `_nodes/L5_terra_92_t02248/loads.jsonl` shows 2 of 2 loads OK. It has no row for the `L5_terra_100` crash ([G-137](../G-137/README.md)).
+- **Example:** `_nodes/L5_terra_92_t02248/loads.jsonl` shows 2 of 2 loads OK. It has no row for the `L5_terra_100` crash ([G-154](../G-154/README.md)).
 - **Scope:** across all 486 sessions started from a node, only `L5_terra_100` lacks a record because of this. `QA_L5_wheel_03` also lacks one, but it stopped while waiting for a slot, which is benign.
 
 `first_check` was also set once outside the pre-roll retry loop, so a failed retry could have recorded an earlier attempt's `ok: true`. This never happened: no session combines `from_node` and `start_seed`.

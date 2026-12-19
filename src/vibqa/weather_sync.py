@@ -57,6 +57,25 @@ _CELL_CHANGE_CMD_RE = re.compile(
 )
 
 
+_REPRO_CONSOLE_CMD_RE = re.compile(r"^(?:\d+(?:\.\d*)?:)?\s*repro\b", re.IGNORECASE)
+
+
+def repro_weather_pin_skip_reason(ini_overrides: Sequence[tuple[str, str, str]]) -> str | None:
+    """Return ``"repro"`` if an INI override starts an in-engine `@repro` script, else None (H-500).
+
+    `General:sHarnessConsole=0.5:repro <file>` hands the run to the game's `repro` command. Runtime
+    weather pins type into the console while the script is in `@wait`, leave a menu open and stall
+    it; the repro guide makes scripts set their own weather and time, so such runs skip the pins.
+    """
+    for sec, key, val in ini_overrides:
+        if (str(sec).lower(), str(key).lower()) != ("general", "sharnessconsole"):
+            continue
+        for cmd in str(val).split(";"):
+            if _REPRO_CONSOLE_CMD_RE.match(cmd.strip()):
+                return "repro"
+    return None
+
+
 def _post_teleport_load_safe_gap(teleport_cmd: str) -> int:
     """Frames after a teleport's Enter before a pin can open the console (H-126, H-57).
 

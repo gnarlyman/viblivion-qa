@@ -184,7 +184,7 @@ def main() -> None:
         report["runs"].append(entry)
         return entry
 
-    # 1. Bravil 10,000-hour door + particle checkpoint + F5/F9 (produces qa_rb.ess for Retail G-138 test!)
+    # 1. Bravil 10,000-hour door + particle checkpoint + F5/F9 (produces qa_rb.ess for Retail G-155 test!)
     r_bravil = run_vib("s_nitime_door_aged", 60, timeout_s=180, tag="bravil_10kh_60Hz")
     bravil_art = Path(r_bravil["artifact_dir"])
     qa_rb_candidates = list(bravil_art.rglob("qa_rb.ess"))
@@ -194,7 +194,7 @@ def main() -> None:
     report["bravil_qa_rb_ess"] = inspect_bravil_ess(qa_rb_path)
     print(f"[ESS] qa_rb.ess -> {report['bravil_qa_rb_ess']}", flush=True)
 
-    # 2. G-138 LIVE TWO-WAY ROUND-TRIP: Load Viblivion's 10,000h Bravil qa_rb.ess in REAL 32-bit Retail Oblivion.exe!
+    # 2. G-155 LIVE TWO-WAY ROUND-TRIP: Load Viblivion's 10,000h Bravil qa_rb.ess in REAL 32-bit Retail Oblivion.exe!
     with tempfile.TemporaryDirectory(dir=cfg.artifacts_root) as tmp_ret:
         sb_ret = Path(tmp_ret) / "sandbox_config"
         shutil.copytree(cfg.sandbox_config_dir, sb_ret)
@@ -223,7 +223,7 @@ def main() -> None:
             "shots": ret_metrics,
         }
         print(
-            f"[RETAIL G-138] run={ret_entry['run_id']} status={ret_entry['status']} "
+            f"[RETAIL G-155] run={ret_entry['run_id']} status={ret_entry['status']} "
             f"wall={ret_wall}s shots={ret_metrics['shot_count']} max_mad={ret_metrics['max_mad']}",
             flush=True,
         )

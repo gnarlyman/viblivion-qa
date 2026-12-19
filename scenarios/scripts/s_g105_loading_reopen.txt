@@ -1,0 +1,29 @@
+# s_g105_loading_reopen (G-105 no-change check): three console cell changes between two exteriors (coc Wilderness02, coc OldBridgeExterior, coc Wilderness02, as in s_cell_tour), each loading screen must close and the player stands in the world. (A first version used far player.PositionWorld targets; Retail hung while loading the mountain-top one, R#11909.)
+# G-105 itself (a teleport started in the 10 black frames after a load leaves the loading screen up for good) needs the second teleport within 10 frames of the previous load; typed console input (2 frames a character, the console closes on each load) cannot reach that window on either engine, so this scenario only checks that normal back-to-back console cell changes behave the same on Retail, main and the fix. The bug itself is shown by the @repro script docs/issues/G-105/repro/g105_fast60.txt.
+# Console commands use `paste` lines (src/vibqa/script_paste.py)
+# shot: at_b @1150
+# shot: at_a @1480
+# shot: at_b2 @1800
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+825 paste coc Wilderness02
+1180 key_down 0x29
+1184 key_up 0x29
+1200 paste coc OldBridgeExterior
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste coc Wilderness02

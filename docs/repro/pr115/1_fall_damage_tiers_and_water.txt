@@ -1,0 +1,62 @@
+@repro PR115-1 Fall damage skill tiers and Lake Rumare water plunge at 240 FPS
+; Sub-threshold fall (Z=1170) deals 0 dmg; height-proportional damage at Z=1650 (~39.97) and Z=1900 (~68.28); Lake Rumare plunge deals 0 dmg.
+@fps 240
+@view first
+stopquest Tutorials
+stopquest MQ01
+tai
+prid 00185fe1
+disable
+player.SetAV Health 500
+player.SetAV Endurance 50
+player.ResetHealth
+player.ForceAV Acrobatics 25
+player.PositionWorld 6200 63424 1030 4.7124 Tamriel
+fw 00038EEE 1
+set gamehour to 12
+@wait 1.5s
+player.SetPos Z 1030
+@hold forward 0.1s
+player.ResetHealth
+@let hp0 = player.GetAV Health
+player.SetPos Z 1170
+@tap forward
+@wait 1.5s
+@expect player.GetPos Z == 1023.9 +- 0.5
+@expect $hp0 - player.GetAV Health == 0 +- 0.5
+@tap forward
+player.ResetHealth
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1650
+@tap forward
+@wait 2.5s
+@let dmg1650 = $hp0 - player.GetAV Health
+@print $dmg1650
+@expect player.GetPos Z == 1023.9 +- 0.5
+@expect $dmg1650 == 39.97 +- 2.0
+@tap forward
+player.ForceAV Acrobatics 100
+player.ResetHealth
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1900
+@tap forward
+@wait 2.5s
+@let dmg1900 = $hp0 - player.GetAV Health
+@print $dmg1900
+@expect player.GetPos Z == 1023.9 +- 0.5
+@expect $dmg1900 == 68.28 +- 3.0
+@expect $dmg1900 > $dmg1650
+@tap forward
+player.ResetHealth
+player.SetPos X 4900
+player.SetPos Y 64800
+player.SetPos Z 1400
+player.SetAngle Z 270
+player.SetAngle X 20
+@tap forward
+@wait 3.2s
+@screenshot p1_fall_water
+@expect player.GetPos Z < 0
+@expect $hp0 - player.GetAV Health == 0 +- 0.5

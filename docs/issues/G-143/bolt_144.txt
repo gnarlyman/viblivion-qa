@@ -1,0 +1,86 @@
+@repro FPSLEADS shock bolt tail 144
+; The player casts a target shock spell (Low-Damage Shock, 1 pt) from a marker 300 u ahead at a bandit ~820 u further (AI off), at night.
+; Screenshots every ~50 ms of game time after the cast show how long the lightning bolt stays on screen.
+@fps 144
+@view third
+stopquest Tutorials
+stopquest MQ01
+player.PositionWorld 4300 63424 1024 0 Tamriel
+fw 00038EEE 1
+set gamehour to 23
+@wait 1.5s
+fw 00038EEE 1
+tai
+tgm
+player.SetAngle Z 90
+player.SetAngle X 0
+@let ax = player.GetPos X + 300
+@let bx = player.GetPos X + 1050
+@let ay = player.GetPos Y + 170
+@let by = player.GetPos Y - 170
+@let pz = player.GetPos Z
+@let az = player.GetPos Z + 90
+@ref t = player.PlaceAtMe 00069AD1 1 300 0
+@ref m = player.PlaceAtMe 0000003B 1 300 0
+$t.SetPos X $bx
+$t.SetPos Y $by
+$t.SetPos Z $pz
+$m.SetPos X $ax
+$m.SetPos Y $ay
+$m.SetPos Z $az
+@wait 2s
+@print GetDistance $t
+@screenshot base
+@wait 5f
+@print $t.GetAV Health
+$m.cast 0004EFDE $t
+@screenshot s01_0049ms
+@wait 5f
+@screenshot s02_0097ms
+@wait 5f
+@screenshot s03_0146ms
+@wait 5f
+@screenshot s04_0194ms
+@wait 5f
+@screenshot s05_0243ms
+@wait 5f
+@screenshot s06_0292ms
+@wait 5f
+@screenshot s07_0340ms
+@wait 5f
+@screenshot s08_0389ms
+@wait 5f
+@screenshot s09_0438ms
+@wait 5f
+@screenshot s10_0486ms
+@wait 5f
+@screenshot s11_0535ms
+@wait 5f
+@screenshot s12_0583ms
+@wait 5f
+@screenshot s13_0632ms
+@wait 5f
+@screenshot s14_0681ms
+@wait 5f
+@screenshot s15_0729ms
+@wait 5f
+@screenshot s16_0778ms
+@wait 5f
+@screenshot s17_0826ms
+@wait 5f
+@screenshot s18_0875ms
+@wait 5f
+@screenshot s19_0924ms
+@wait 5f
+@screenshot s20_0972ms
+@wait 5f
+@screenshot s21_1021ms
+@wait 5f
+@screenshot s22_1069ms
+@wait 5f
+@screenshot s23_1118ms
+@wait 5f
+@screenshot s24_1167ms
+@wait 5f
+@print GetDistance $t
+@print $t.GetAV Health

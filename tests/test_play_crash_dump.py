@@ -1,4 +1,4 @@
-"""A crashed play game keeps its WER dump in the session folder (G-137)."""
+"""A crashed play game keeps its WER dump in the session folder (G-154)."""
 
 from types import SimpleNamespace
 

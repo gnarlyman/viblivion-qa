@@ -1,0 +1,698 @@
+﻿
+************* Path validation summary **************
+Response                         Time (ms)     Location
+OK                                             E:\ViblivionQA\scratch\g135\sym175
+
+************* Preparing the environment for Debugger Extensions Gallery repositories **************
+   ExtensionRepository : Implicit
+   UseExperimentalFeatureForNugetShare : true
+   AllowNugetExeUpdate : true
+   NonInteractiveNuget : true
+   AllowNugetMSCredentialProviderInstall : true
+   AllowParallelInitializationOfLocalRepositories : true
+
+   -- Configuring repositories
+      ----> Repository : LocalInstalled, Enabled: true
+      ----> Repository : UserExtensions, Enabled: true
+
+>>>>>>>>>>>>> Preparing the environment for Debugger Extensions Gallery repositories completed, duration 0.000 seconds
+
+************* Waiting for Debugger Extensions Gallery to Initialize **************
+
+>>>>>>>>>>>>> Waiting for Debugger Extensions Gallery to Initialize completed, duration 0.031 seconds
+   ----> Repository : UserExtensions, Enabled: true, Packages count: 0
+   ----> Repository : LocalInstalled, Enabled: true, Packages count: 46
+
+Microsoft (R) Windows Debugger Version 10.0.29680.1004 AMD64
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+*** wait with pending attach
+
+************* Path validation summary **************
+Response                         Time (ms)     Location
+OK                                             E:\ViblivionQA\scratch\g135\sym175
+Symbol search path is: E:\ViblivionQA\scratch\g135\sym175
+Executable search path is: 
+WARNING: Process 22656 is not attached as a debuggee
+         The process can be examined but debug events will not be received
+................................................................
+...................................
+Loading unloaded module list
+.............
+(5880.5960): Wake debugger - code 80000007 (first chance)
+
++------------------------------------------------------------------------+
+| This target supports Hardware-enforced Stack Protection. A HW based    |
+| "Shadow Stack" may be available to assist in debugging and analysis.   |
+| See aka.ms/userhsp for more info.                                      |
+|                                                                        |
+| dps @ssp                                                               |
+|                                                                        |
++------------------------------------------------------------------------+
+
+ntdll!NtDelayExecution+0x14:
+00007ffc`e8cc1444 c3              ret
+0:000> cdb: Reading initial command '.symopt+0x40; .reload /f Oblivion64.exe; ~*k 20; qd'
+Symbol options are 0xB0367:
+  0x00000001 - SYMOPT_CASE_INSENSITIVE
+  0x00000002 - SYMOPT_UNDNAME
+  0x00000004 - SYMOPT_DEFERRED_LOADS
+  0x00000020 - SYMOPT_OMAP_FIND_NEAREST
+  0x00000040 - SYMOPT_LOAD_ANYTHING
+  0x00000100 - SYMOPT_NO_UNQUALIFIED_LOADS
+  0x00000200 - SYMOPT_FAIL_CRITICAL_ERRORS
+  0x00010000 - SYMOPT_AUTO_PUBLICS
+  0x00020000 - SYMOPT_NO_IMAGE_SEARCH
+  0x00080000 - SYMOPT_NO_PROMPTS
+*** WARNING: Unable to verify checksum for E:\ViblivionQA\sandboxes\vib_run_10020\Oblivion64.exe
+
+.  0  Id: 5880.5960 Suspend: 1 Teb: 0000006a`925a2000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`926ff2c8 00007ffc`e8c33924     ntdll!NtDelayExecution+0x14
+0000006a`926ff2d0 00007ffc`e5edbb01     ntdll!RtlDelayExecution+0x34
+0000006a`926ff300 00007ff7`8bd696f2     KERNELBASE!SleepEx+0x91
+0000006a`926ff390 00007ff7`8bb55e94     Oblivion64!FpsUnlock::LimitFrame+0x142
+0000006a`926ff3f0 00007ff7`8bb5e52c     Oblivion64!Main::OnIdle+0xd4
+0000006a`926ff510 00007ff7`8c180f12     Oblivion64!WinMain+0x146c
+(Inline Function) --------`--------     Oblivion64!invoke_main+0x21
+0000006a`926ffa40 00007ffc`e7b6cd87     Oblivion64!__scrt_common_main_seh+0x106
+0000006a`926ffa80 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`926ffab0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   1  Id: 5880.5584 Suspend: 1 Teb: 0000006a`925a4000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`927ff518 00007ffc`e8b7a65e     ntdll!ZwWaitForWorkViaWorkerFactory+0x14
+0000006a`927ff520 00007ffc`e7b6cd87     ntdll!TpCallbackMayRunLong+0x1a0e
+0000006a`927ff880 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`927ff8b0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   2  Id: 5880.7268 Suspend: 1 Teb: 0000006a`925a6000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`928ff788 00007ffc`e8b7a65e     ntdll!ZwWaitForWorkViaWorkerFactory+0x14
+0000006a`928ff790 00007ffc`e7b6cd87     ntdll!TpCallbackMayRunLong+0x1a0e
+0000006a`928ffaf0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`928ffb20 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   3  Id: 5880.44c8 Suspend: 1 Teb: 0000006a`925a8000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`929ff768 00007ffc`e8b7a65e     ntdll!ZwWaitForWorkViaWorkerFactory+0x14
+0000006a`929ff770 00007ffc`e7b6cd87     ntdll!TpCallbackMayRunLong+0x1a0e
+0000006a`929ffad0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`929ffb00 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   4  Id: 5880.583c Suspend: 1 Teb: 0000006a`925ae000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`92aff628 00007ffc`e8b7a65e     ntdll!ZwWaitForWorkViaWorkerFactory+0x14
+0000006a`92aff630 00007ffc`e7b6cd87     ntdll!TpCallbackMayRunLong+0x1a0e
+0000006a`92aff990 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`92aff9c0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   5  Id: 5880.617c Suspend: 1 Teb: 0000006a`925b0000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`92cfef78 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`92cfef80 00007ffc`e2933638     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`92cff270 00007ffc`e2933313     CoreMessaging!CoreUICallSend+0x9758
+0000006a`92cff360 00007ffc`e2932f6e     CoreMessaging!CoreUICallSend+0x9433
+0000006a`92cff430 00007ffc`e2940f2c     CoreMessaging!CoreUICallSend+0x908e
+0000006a`92cff4f0 00007ffc`e29404b7     CoreMessaging!CoreUICallSend+0x1704c
+0000006a`92cff5c0 00007ffc`e2938804     CoreMessaging!CoreUICallSend+0x165d7
+0000006a`92cff6b0 00007ffc`e293839d     CoreMessaging!CoreUICallSend+0xe924
+0000006a`92cff7b0 00007ffc`e2939208     CoreMessaging!CoreUICallSend+0xe4bd
+0000006a`92cff820 00007ffc`e299b6f6     CoreMessaging!CoreUICallSend+0xf328
+0000006a`92cff900 00007ffc`e299480f     CoreMessaging!CoreUICallCreateEndpointHost+0x3406
+0000006a`92cff990 00007ffc`e297110b     CoreMessaging!CoreUICreate+0x157f
+0000006a`92cff9c0 00007ffc`b754a77d     CoreMessaging!CoreUICreateEx+0x4f7b
+0000006a`92cffa00 00007ffc`b7541089     inputhost!SetInputFocus+0x67ed
+0000006a`92cffa50 00007ffc`e7b6cd87     inputhost!CreateInputDeviceWatcher+0x1839
+0000006a`92cffa80 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`92cffab0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   6  Id: 5880.b0c Suspend: 1 Teb: 0000006a`925b2000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`92dff4f8 00007ffc`e8b7a65e     ntdll!ZwWaitForWorkViaWorkerFactory+0x14
+0000006a`92dff500 00007ffc`e7b6cd87     ntdll!TpCallbackMayRunLong+0x1a0e
+0000006a`92dff860 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`92dff890 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   7  Id: 5880.3538 Suspend: 1 Teb: 0000006a`925b4000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`92eff4f8 00007ffc`e8c33924     ntdll!NtDelayExecution+0x14
+0000006a`92eff500 00007ffc`e5edbb01     ntdll!RtlDelayExecution+0x34
+0000006a`92eff530 00007ffc`dcb9f8a7     KERNELBASE!SleepEx+0x91
+0000006a`92eff5c0 00007ffc`dcb9f9ec     Windows_Gaming_Input!DllGetClassObject+0x44c87
+0000006a`92eff850 00007ffc`e7b6cd87     Windows_Gaming_Input!DllGetClassObject+0x44dcc
+0000006a`92eff880 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`92eff8b0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   8  Id: 5880.1e4c Suspend: 1 Teb: 0000006a`925b6000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`92fff678 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`92fff680 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`92fff970 00007ffc`5c4a96d9     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`92fff9b0 00007ffc`5c4a997d     OpenAL32!alcCaptureStart+0xbec19
+0000006a`92fffa10 00007ffc`5c4aa026     OpenAL32!alcCaptureStart+0xbeebd
+0000006a`92fffa80 00007ffc`5c43745f     OpenAL32!alcCaptureStart+0xbf566
+0000006a`92fffb40 00007ffc`5c5df16f     OpenAL32!alcCaptureStart+0x4c99f
+0000006a`92fffcc0 00007ffc`5c4ac05c     OpenAL32!alcCaptureStart+0x1f46af
+0000006a`92fffd00 00007ffc`e85af0ad     OpenAL32!alcCaptureStart+0xc159c
+0000006a`92fffd40 00007ffc`e85af17c     msvcrt!beginthreadex+0x12d
+0000006a`92fffd70 00007ffc`e7b6cd87     msvcrt!endthreadex+0xac
+0000006a`92fffda0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`92fffdd0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+   9  Id: 5880.5650 Suspend: 1 Teb: 0000006a`925b8000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`930ff948 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`930ff950 00007ffc`5c432f7f     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`930ff9f0 00007ffc`5c5df16f     OpenAL32!alcCaptureStart+0x484bf
+0000006a`930ffc60 00007ffc`5c4ac05c     OpenAL32!alcCaptureStart+0x1f46af
+0000006a`930ffca0 00007ffc`e85af0ad     OpenAL32!alcCaptureStart+0xc159c
+0000006a`930ffce0 00007ffc`e85af17c     msvcrt!beginthreadex+0x12d
+0000006a`930ffd10 00007ffc`e7b6cd87     msvcrt!endthreadex+0xac
+0000006a`930ffd40 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`930ffd70 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  10  Id: 5880.4e40 Suspend: 1 Teb: 0000006a`925ba000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`931ff278 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`931ff280 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`931ff570 00007ffc`5c4a96d9     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`931ff5b0 00007ffc`5c4a997d     OpenAL32!alcCaptureStart+0xbec19
+0000006a`931ff610 00007ffc`5c4aa026     OpenAL32!alcCaptureStart+0xbeebd
+0000006a`931ff680 00007ffc`5c5ce0b2     OpenAL32!alcCaptureStart+0xbf566
+0000006a`931ff740 00007ffc`5c3a972c     OpenAL32!alcCaptureStart+0x1e35f2
+0000006a`931ff7e0 00007ffc`5c5df16f     OpenAL32!alEventCallbackSOFT+0xcec
+0000006a`931ff900 00007ffc`5c4ac05c     OpenAL32!alcCaptureStart+0x1f46af
+0000006a`931ff940 00007ffc`e85af0ad     OpenAL32!alcCaptureStart+0xc159c
+0000006a`931ff980 00007ffc`e85af17c     msvcrt!beginthreadex+0x12d
+0000006a`931ff9b0 00007ffc`e7b6cd87     msvcrt!endthreadex+0xac
+0000006a`931ff9e0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`931ffa10 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  11  Id: 5880.6cac Suspend: 1 Teb: 0000006a`925bc000 Unfrozen "music"
+Child-SP          RetAddr               Call Site
+0000006a`932ff8c8 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`932ff8d0 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+*** WARNING: Unable to verify checksum for E:\ViblivionQA\sandboxes\vib_run_10020\viblivion\SDL2_real.dll
+0000006a`932ff970 00007ffc`75732d3c     KERNELBASE!SleepConditionVariableSRW+0x38
+0000006a`932ff9b0 00007ff7`8bd6110c     SDL2_real!SDL_wcsstr+0x83c8c
+0000006a`932ff9e0 00007ffc`7573294f     Oblivion64!port::Worker+0x11c
+0000006a`932ffa20 00007ffc`757337df     SDL2_real!SDL_wcsstr+0x8389f
+0000006a`932ffa50 00007ff7`8c18a393     SDL2_real!SDL_wcsstr+0x8472f
+0000006a`932ffa80 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`932ffab0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`932ffae0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  12  Id: 5880.30a0 Suspend: 1 Teb: 0000006a`925be000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`933ff4d8 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`933ff4e0 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`933ff7d0 00007ffc`601c1597     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`933ff810 00007ffc`601c0b18     nvoglv64!DrvPresentBuffers+0xee77
+0000006a`933ff840 00007ffc`e7b6cd87     nvoglv64!DrvPresentBuffers+0xe3f8
+0000006a`933ff870 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`933ff8a0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  13  Id: 5880.4f54 Suspend: 1 Teb: 0000006a`925c0000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`934ff978 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`934ff980 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`934ffc70 00007ffc`601c1597     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`934ffcb0 00007ffc`601c0b18     nvoglv64!DrvPresentBuffers+0xee77
+0000006a`934ffce0 00007ffc`e7b6cd87     nvoglv64!DrvPresentBuffers+0xe3f8
+0000006a`934ffd10 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`934ffd40 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  14  Id: 5880.5d70 Suspend: 1 Teb: 0000006a`925c2000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`935ffcb8 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`935ffcc0 00007ffc`6018cd8a     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`935ffd60 00007ffc`606886e2     nvoglv64!DrvValidateVersion+0xc0da
+0000006a`935ffd90 00007ffc`6018ecc8     nvoglv64!vkGetInstanceProcAddr+0x101592
+0000006a`935ffe50 00007ffc`e7b6cd87     nvoglv64!DrvValidateVersion+0xe018
+0000006a`935ffe80 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`935ffeb0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  15  Id: 5880.5738 Suspend: 1 Teb: 0000006a`925c4000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`936ff938 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`936ff940 00007ffc`6018cd8a     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`936ff9e0 00007ffc`60698972     nvoglv64!DrvValidateVersion+0xc0da
+0000006a`936ffa10 00007ffc`6018ecc8     nvoglv64!vkGetInstanceProcAddr+0x111822
+0000006a`936ffa90 00007ffc`e7b6cd87     nvoglv64!DrvValidateVersion+0xe018
+0000006a`936ffac0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`936ffaf0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  16  Id: 5880.4c68 Suspend: 1 Teb: 0000006a`925c6000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`937ffc48 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`937ffc50 00007ffc`6018cd8a     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`937ffcf0 00007ffc`606b32b0     nvoglv64!DrvValidateVersion+0xc0da
+0000006a`937ffd20 00007ffc`6018ecc8     nvoglv64!vkGetInstanceProcAddr+0x12c160
+0000006a`937ffdb0 00007ffc`e7b6cd87     nvoglv64!DrvValidateVersion+0xe018
+0000006a`937ffde0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`937ffe10 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  17  Id: 5880.3b8c Suspend: 1 Teb: 0000006a`925c8000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`938ff7c8 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`938ff7d0 00007ffc`6018cd8a     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`938ff870 00007ffc`60685edd     nvoglv64!DrvValidateVersion+0xc0da
+0000006a`938ff8a0 00007ffc`6018ecc8     nvoglv64!vkGetInstanceProcAddr+0xfed8d
+0000006a`938ff8f0 00007ffc`e7b6cd87     nvoglv64!DrvValidateVersion+0xe018
+0000006a`938ff920 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`938ff950 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  18  Id: 5880.4a70 Suspend: 1 Teb: 0000006a`925ca000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`939ff9c8 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`939ff9d0 00007ffc`6018cd8a     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`939ffa70 00007ffc`607c8736     nvoglv64!DrvValidateVersion+0xc0da
+0000006a`939ffaa0 00007ffc`607beed8     nvoglv64!vk_icdNegotiateLoaderICDInterfaceVersion+0xd2ca6
+0000006a`939ffbb0 00007ffc`6018ecc8     nvoglv64!vk_icdNegotiateLoaderICDInterfaceVersion+0xc9448
+0000006a`939ffbe0 00007ffc`e7b6cd87     nvoglv64!DrvValidateVersion+0xe018
+0000006a`939ffc10 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`939ffc40 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  19  Id: 5880.43b8 Suspend: 1 Teb: 0000006a`925cc000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`93aff998 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`93aff9a0 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`93affa40 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`93affa80 00007ff7`8c12c152     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x22
+0000006a`93affab0 00007ff7`8c12a881     Oblivion64!rhi::vk::VulkanDevice::OptimizerThread+0x92
+(Inline Function) --------`--------     Oblivion64!rhi::vk::VulkanDevice::StartPipelineWorker::__l4::<lambda_f8fdb52d75c1df3eac5af7b0977e51d6>::operator()+0x8
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x8
+0000006a`93affd90 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_f8fdb52d75c1df3eac5af7b0977e51d6> >,0>+0x11
+0000006a`93affdc0 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`93affdf0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`93affe20 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  20  Id: 5880.738c Suspend: 1 Teb: 0000006a`925ce000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`93bff338 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`93bff340 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`93bff3e0 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`93bff420 00007ff7`8c12d742     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x22
+0000006a`93bff450 00007ff7`8c12a851     Oblivion64!rhi::vk::VulkanDevice::VariantThread+0x92
+(Inline Function) --------`--------     Oblivion64!rhi::vk::VulkanDevice::StartPipelineWorker::__l2::<lambda_b5057fceba10c507123fcf8af90db3d8>::operator()+0x8
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x8
+0000006a`93bff730 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b5057fceba10c507123fcf8af90db3d8> >,0>+0x11
+0000006a`93bff760 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`93bff790 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`93bff7c0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  21  Id: 5880.62dc Suspend: 1 Teb: 0000006a`925d0000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`93cff738 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`93cff740 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`93cff7e0 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`93cff820 00007ff7`8c130515     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x21
+0000006a`93cff850 00007ff7`8c12f77e     Oblivion64!<lambda_b779791cf85d024608baac1795603f62>::operator()+0x85
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x5
+0000006a`93cff8a0 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b779791cf85d024608baac1795603f62> >,0>+0xe
+0000006a`93cff8d0 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`93cff900 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`93cff930 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  22  Id: 5880.6208 Suspend: 1 Teb: 0000006a`925d2000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`93dff6b8 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`93dff6c0 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`93dff760 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`93dff7a0 00007ff7`8c130515     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x21
+0000006a`93dff7d0 00007ff7`8c12f77e     Oblivion64!<lambda_b779791cf85d024608baac1795603f62>::operator()+0x85
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x5
+0000006a`93dff820 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b779791cf85d024608baac1795603f62> >,0>+0xe
+0000006a`93dff850 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`93dff880 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`93dff8b0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  23  Id: 5880.20ec Suspend: 1 Teb: 0000006a`925d4000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`93eff688 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`93eff690 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`93eff730 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`93eff770 00007ff7`8c130515     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x21
+0000006a`93eff7a0 00007ff7`8c12f77e     Oblivion64!<lambda_b779791cf85d024608baac1795603f62>::operator()+0x85
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x5
+0000006a`93eff7f0 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b779791cf85d024608baac1795603f62> >,0>+0xe
+0000006a`93eff820 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`93eff850 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`93eff880 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  24  Id: 5880.2320 Suspend: 1 Teb: 0000006a`925d6000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`93fffd28 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`93fffd30 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`93fffdd0 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`93fffe10 00007ff7`8c130515     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x21
+0000006a`93fffe40 00007ff7`8c12f77e     Oblivion64!<lambda_b779791cf85d024608baac1795603f62>::operator()+0x85
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x5
+0000006a`93fffe90 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b779791cf85d024608baac1795603f62> >,0>+0xe
+0000006a`93fffec0 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`93fffef0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`93ffff20 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  25  Id: 5880.52f8 Suspend: 1 Teb: 0000006a`925d8000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`940ff888 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`940ff890 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`940ff930 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`940ff970 00007ff7`8c130515     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x21
+0000006a`940ff9a0 00007ff7`8c12f77e     Oblivion64!<lambda_b779791cf85d024608baac1795603f62>::operator()+0x85
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x5
+0000006a`940ff9f0 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b779791cf85d024608baac1795603f62> >,0>+0xe
+0000006a`940ffa20 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`940ffa50 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`940ffa80 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  26  Id: 5880.d14 Suspend: 1 Teb: 0000006a`925da000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`941ffcb8 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`941ffcc0 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`941ffd60 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`941ffda0 00007ff7`8c130515     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x21
+0000006a`941ffdd0 00007ff7`8c12f77e     Oblivion64!<lambda_b779791cf85d024608baac1795603f62>::operator()+0x85
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x5
+0000006a`941ffe20 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b779791cf85d024608baac1795603f62> >,0>+0xe
+0000006a`941ffe50 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`941ffe80 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`941ffeb0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  27  Id: 5880.6f68 Suspend: 1 Teb: 0000006a`925dc000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`942ffce8 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`942ffcf0 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`942ffd90 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`942ffdd0 00007ff7`8c130515     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x21
+0000006a`942ffe00 00007ff7`8c12f77e     Oblivion64!<lambda_b779791cf85d024608baac1795603f62>::operator()+0x85
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x5
+0000006a`942ffe50 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b779791cf85d024608baac1795603f62> >,0>+0xe
+0000006a`942ffe80 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`942ffeb0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`942ffee0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  28  Id: 5880.6eb8 Suspend: 1 Teb: 0000006a`925de000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`943ff9f8 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`943ffa00 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`943ffaa0 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`943ffae0 00007ff7`8c130515     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0xf
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x21
+0000006a`943ffb10 00007ff7`8c12f77e     Oblivion64!<lambda_b779791cf85d024608baac1795603f62>::operator()+0x85
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x5
+0000006a`943ffb60 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_b779791cf85d024608baac1795603f62> >,0>+0xe
+0000006a`943ffb90 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`943ffbc0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`943ffbf0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  29  Id: 5880.2944 Suspend: 1 Teb: 0000006a`925e0000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`944ff808 00007ffc`e8c33924     ntdll!NtDelayExecution+0x14
+0000006a`944ff810 00007ffc`e5edbb01     ntdll!RtlDelayExecution+0x34
+0000006a`944ff840 00007ff7`8c0f342b     KERNELBASE!SleepEx+0x91
+0000006a`944ff8d0 00007ff7`8c0efee1     Oblivion64!rhi::vk::VulkanDevice::PrewarmMain+0x123b
+(Inline Function) --------`--------     Oblivion64!rhi::vk::VulkanDevice::StartPrewarm::__l2::<lambda_20ba2f702e8aab57e72c003d02cc1c34>::operator()+0x8
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x8
+0000006a`944ffb80 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<<lambda_20ba2f702e8aab57e72c003d02cc1c34> >,0>+0x11
+0000006a`944ffbb0 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`944ffbe0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`944ffc10 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  30  Id: 5880.3cc8 Suspend: 1 Teb: 0000006a`925e6000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`946ffc98 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`946ffca0 00007ffc`cd31b031     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`946ffd40 00007ffc`cd88e09a     nvwgf2umx!NVDEV_Thunk+0x234e1
+0000006a`946ffd80 00007ffc`e7b6cd87     nvwgf2umx!NVDEV_Thunk+0x59654a
+0000006a`946ffdb0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`946ffde0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  31  Id: 5880.fd4 Suspend: 1 Teb: 0000006a`925e8000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`947ff438 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`947ff440 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`947ff730 00007ffc`ccb0c5b6     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`947ff770 00007ffc`cd88e09a     nvwgf2umx!NVAPI_DirectMethods+0x25406
+0000006a`947ff800 00007ffc`e7b6cd87     nvwgf2umx!NVDEV_Thunk+0x59654a
+0000006a`947ff830 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`947ff860 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  32  Id: 5880.7298 Suspend: 1 Teb: 0000006a`925ea000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`948ff748 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`948ff750 00007ffc`cd36625f     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`948ff7f0 00007ffc`cd88e09a     nvwgf2umx!NVDEV_Thunk+0x6e70f
+0000006a`948ff950 00007ffc`e7b6cd87     nvwgf2umx!NVDEV_Thunk+0x59654a
+0000006a`948ff980 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`948ff9b0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  33  Id: 5880.1ab0 Suspend: 1 Teb: 0000006a`925ec000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`923bfb78 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`923bfb80 00007ffc`cd0da1b6     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`923bfc20 00007ffc`cd0da169     nvwgf2umx!OpenAdapter10+0xfe656
+0000006a`923bfc60 00007ffc`cd88e09a     nvwgf2umx!OpenAdapter10+0xfe609
+0000006a`923bfc90 00007ffc`e7b6cd87     nvwgf2umx!NVDEV_Thunk+0x59654a
+0000006a`923bfcc0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`923bfcf0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  34  Id: 5880.15ec Suspend: 1 Teb: 0000006a`925ee000 Unfrozen "D3D Background Thread 0"
+Child-SP          RetAddr               Call Site
+0000006a`945ffc18 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`945ffc20 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`945ffcc0 00007ffc`e6473d2d     KERNELBASE!SleepConditionVariableSRW+0x38
+0000006a`945ffd00 00007ffc`e646f4a9     msvcp_win!std::time_put<char,std::ostreambuf_iterator<char,std::char_traits<char> > >::_Getcat+0xbbd
+0000006a`945ffd30 00007ffc`77f6e07a     msvcp_win!Cnd_wait+0x19
+0000006a`945ffd60 00007ffc`7800e964     D3D12Core!D3D12GetInterface+0x1963a
+0000006a`945ffe70 00007ffc`e631cd30     D3D12Core!D3D12GetInterface+0xb9f24
+0000006a`945ffea0 00007ffc`e7b6cd87     ucrtbase!wcsrchr+0x150
+0000006a`945ffed0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`945fff00 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  35  Id: 5880.ebc Suspend: 1 Teb: 0000006a`925f0000 Unfrozen "D3D Background Thread 1"
+Child-SP          RetAddr               Call Site
+0000006a`949ffb28 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`949ffb30 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`949ffbd0 00007ffc`e6473d2d     KERNELBASE!SleepConditionVariableSRW+0x38
+0000006a`949ffc10 00007ffc`e646f4a9     msvcp_win!std::time_put<char,std::ostreambuf_iterator<char,std::char_traits<char> > >::_Getcat+0xbbd
+0000006a`949ffc40 00007ffc`77f6e07a     msvcp_win!Cnd_wait+0x19
+0000006a`949ffc70 00007ffc`7800e964     D3D12Core!D3D12GetInterface+0x1963a
+0000006a`949ffd80 00007ffc`e631cd30     D3D12Core!D3D12GetInterface+0xb9f24
+0000006a`949ffdb0 00007ffc`e7b6cd87     ucrtbase!wcsrchr+0x150
+0000006a`949ffde0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`949ffe10 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  36  Id: 5880.668c Suspend: 1 Teb: 0000006a`925f2000 Unfrozen "D3D Background Thread 2"
+Child-SP          RetAddr               Call Site
+0000006a`94affab8 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`94affac0 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`94affb60 00007ffc`e6473d2d     KERNELBASE!SleepConditionVariableSRW+0x38
+0000006a`94affba0 00007ffc`e646f4a9     msvcp_win!std::time_put<char,std::ostreambuf_iterator<char,std::char_traits<char> > >::_Getcat+0xbbd
+0000006a`94affbd0 00007ffc`77f6e07a     msvcp_win!Cnd_wait+0x19
+0000006a`94affc00 00007ffc`7800e964     D3D12Core!D3D12GetInterface+0x1963a
+0000006a`94affd10 00007ffc`e631cd30     D3D12Core!D3D12GetInterface+0xb9f24
+0000006a`94affd40 00007ffc`e7b6cd87     ucrtbase!wcsrchr+0x150
+0000006a`94affd70 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`94affda0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  37  Id: 5880.5754 Suspend: 1 Teb: 0000006a`925f4000 Unfrozen "D3D Background Thread 3"
+Child-SP          RetAddr               Call Site
+0000006a`94bff598 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`94bff5a0 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`94bff640 00007ffc`e6473d2d     KERNELBASE!SleepConditionVariableSRW+0x38
+0000006a`94bff680 00007ffc`e646f4a9     msvcp_win!std::time_put<char,std::ostreambuf_iterator<char,std::char_traits<char> > >::_Getcat+0xbbd
+0000006a`94bff6b0 00007ffc`77f6e07a     msvcp_win!Cnd_wait+0x19
+0000006a`94bff6e0 00007ffc`7800e964     D3D12Core!D3D12GetInterface+0x1963a
+0000006a`94bff7f0 00007ffc`e631cd30     D3D12Core!D3D12GetInterface+0xb9f24
+0000006a`94bff820 00007ffc`e7b6cd87     ucrtbase!wcsrchr+0x150
+0000006a`94bff850 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`94bff880 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  38  Id: 5880.3e88 Suspend: 1 Teb: 0000006a`925f6000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`94cff698 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`94cff6a0 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`94cff990 00007ffc`ccb0c5b6     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`94cff9d0 00007ffc`cd88e09a     nvwgf2umx!NVAPI_DirectMethods+0x25406
+0000006a`94cffa60 00007ffc`e7b6cd87     nvwgf2umx!NVDEV_Thunk+0x59654a
+0000006a`94cffa90 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`94cffac0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  39  Id: 5880.5ab8 Suspend: 1 Teb: 0000006a`925f8000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`94dff728 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`94dff730 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`94dffa20 00007ffc`60556f54     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`94dffa60 00007ffc`6018ecc8     nvoglv64!vk_gr2608GetInstanceProcAddr+0x43c54
+0000006a`94dffaa0 00007ffc`e7b6cd87     nvoglv64!DrvValidateVersion+0xe018
+0000006a`94dffad0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`94dffb00 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  40  Id: 5880.6ef4 Suspend: 1 Teb: 0000006a`925fa000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`94effb08 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`94effb10 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`94effe00 00007ffc`605569b0     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`94effe40 00007ffc`6018ecc8     nvoglv64!vk_gr2608GetInstanceProcAddr+0x436b0
+0000006a`94efff30 00007ffc`e7b6cd87     nvoglv64!DrvValidateVersion+0xe018
+0000006a`94efff60 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`94efff90 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  41  Id: 5880.64f0 Suspend: 1 Teb: 0000006a`925fc000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`94fffe28 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`94fffe30 00007ffc`cd110fb2     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`94fffed0 00007ffc`cd88e09a     nvwgf2umx!OpenAdapter10+0x135452
+0000006a`94ffff00 00007ffc`e7b6cd87     nvwgf2umx!NVDEV_Thunk+0x59654a
+0000006a`94ffff30 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`94ffff60 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  42  Id: 5880.448c Suspend: 1 Teb: 0000006a`925fe000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`923cf718 00007ffc`e5e72773     ntdll!NtWaitForMultipleObjects+0x14
+0000006a`923cf720 00007ffc`e5e72641     KERNELBASE!WaitForMultipleObjectsEx+0x123
+0000006a`923cfa10 00007ffc`cd361927     KERNELBASE!WaitForMultipleObjects+0x11
+0000006a`923cfa50 00007ffc`cd45952a     nvwgf2umx!NVDEV_Thunk+0x69dd7
+0000006a`923cfb40 00007ffc`cd88e09a     nvwgf2umx!NVDEV_Thunk+0x1619da
+0000006a`923cfb70 00007ffc`e7b6cd87     nvwgf2umx!NVDEV_Thunk+0x59654a
+0000006a`923cfba0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`923cfbd0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  43  Id: 5880.61f0 Suspend: 1 Teb: 0000006a`92400000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`950ff998 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`950ff9a0 00007ff7`8ba00d4d     KERNELBASE!WaitForSingleObjectEx+0xaf
+(Inline Function) --------`--------     Oblivion64!NiSemaphore::Wait+0x16
+(Inline Function) --------`--------     Oblivion64!BSTaskThread::WaitSemaphore+0x23
+0000006a`950ffa40 00007ff7`8ba889da     Oblivion64!BSTaskManagerThread<__int64>::ThreadUpdate+0x3d
+0000006a`950ffad0 00007ffc`e7b6cd87     Oblivion64!BSTaskThreadProc+0xa
+0000006a`950ffb00 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`950ffb30 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  44  Id: 5880.1034 Suspend: 1 Teb: 0000006a`92402000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`951ffa78 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`951ffa80 00007ff7`8ba21ef0     KERNELBASE!WaitForSingleObjectEx+0xaf
+(Inline Function) --------`--------     Oblivion64!NiSemaphore::Wait+0xf
+(Inline Function) --------`--------     Oblivion64!BSTaskThread::WaitSemaphore+0xf
+0000006a`951ffb20 00007ff7`8ba889da     Oblivion64!BackgroundCloneThread::ThreadUpdate+0x30
+0000006a`951ffb70 00007ffc`e7b6cd87     Oblivion64!BSTaskThreadProc+0xa
+0000006a`951ffba0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`951ffbd0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  45  Id: 5880.735c Suspend: 1 Teb: 0000006a`92404000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`952ffc08 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`952ffc10 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`952ffcb0 00007ff7`8c17cd14     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x1b
+0000006a`952ffcf0 00007ff7`8bd651e1     Oblivion64!_Cnd_timedwait_for_impl+0x54
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait_until+0xdb
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait_for+0x10d
+0000006a`952ffd30 00007ff7`8bd6408b     Oblivion64!AsyncWriterMain+0x1b1
+(Inline Function) --------`--------     Oblivion64!std::invoke+0x2
+0000006a`952ffdd0 00007ff7`8c18a393     Oblivion64!std::thread::_Invoke<std::tuple<void (__cdecl*)(void)>,0>+0xb
+0000006a`952ffe00 00007ffc`e7b6cd87     Oblivion64!thread_start<unsigned int (__cdecl*)(void *),1>+0x4f
+0000006a`952ffe30 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`952ffe60 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  46  Id: 5880.6814 Suspend: 1 Teb: 0000006a`92406000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`953ff798 00007ffc`e5e6be9f     ntdll!NtWaitForSingleObject+0x14
+0000006a`953ff7a0 00007ff7`8bd467f2     KERNELBASE!WaitForSingleObjectEx+0xaf
+0000006a`953ff840 00007ffc`e7b6cd87     Oblivion64!SoundPrefetch::Run+0x82
+0000006a`953ff900 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`953ff930 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  47  Id: 5880.5590 Suspend: 1 Teb: 0000006a`92408000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`95bff948 00007ffc`e8c0298e     ntdll!ZwWaitForAlertByThreadId+0x14
+0000006a`95bff950 00007ffc`e5e72a58     ntdll!RtlSleepConditionVariableSRW+0x1de
+0000006a`95bff9f0 00007ff7`8c17cba8     KERNELBASE!SleepConditionVariableSRW+0x38
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait_for+0x15
+(Inline Function) --------`--------     Oblivion64!_Primitive_wait+0x15
+0000006a`95bffa30 00007ff7`8bb4b836     Oblivion64!_Cnd_wait+0x28
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x13
+(Inline Function) --------`--------     Oblivion64!std::condition_variable::wait+0x26
+(Inline Function) --------`--------     Oblivion64!?A0x68197f6c::RenderThreadMain+0x7b
+0000006a`95bffa60 00007ffc`e7b6cd87     Oblivion64!<lambda_927261f4f20a3da5e9186b575d5ad4a1>::operator()+0xa6
+0000006a`95bffb10 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`95bffb40 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  48  Id: 5880.4a88 Suspend: 1 Teb: 0000006a`9240a000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`95cffd98 00007ffc`e8c33924     ntdll!NtDelayExecution+0x14
+0000006a`95cffda0 00007ffc`e5edbb01     ntdll!RtlDelayExecution+0x34
+0000006a`95cffdd0 00007ff7`8bb4987a     KERNELBASE!SleepEx+0x91
+0000006a`95cffe60 00007ff7`8bb5abe0     Oblivion64!std::this_thread::sleep_until<std::chrono::steady_clock,std::chrono::duration<__int64,std::ratio<1,1000000000> > >+0x11a
+(Inline Function) --------`--------     Oblivion64!std::this_thread::sleep_for+0x30
+0000006a`95cffe90 00007ffc`e7b6cd87     Oblivion64!RtWatchdogMain+0x90
+0000006a`95cffef0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`95cfff20 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  49  Id: 5880.6894 Suspend: 1 Teb: 0000006a`9240c000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`95dffb48 00007ffc`e8b7a65e     ntdll!ZwWaitForWorkViaWorkerFactory+0x14
+0000006a`95dffb50 00007ffc`e7b6cd87     ntdll!TpCallbackMayRunLong+0x1a0e
+0000006a`95dffeb0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`95dffee0 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+
+  50  Id: 5880.c54 Suspend: 1 Teb: 0000006a`9240e000 Unfrozen
+Child-SP          RetAddr               Call Site
+0000006a`95eff878 00007ffc`e8b7a65e     ntdll!ZwWaitForWorkViaWorkerFactory+0x14
+0000006a`95eff880 00007ffc`e7b6cd87     ntdll!TpCallbackMayRunLong+0x1a0e
+0000006a`95effbe0 00007ffc`e8c0caec     KERNEL32!BaseThreadInitThunk+0x17
+0000006a`95effc10 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+quit:
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\atlmfc.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\concurrency.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\cpp_rest.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\ObjectiveC.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\stl.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\Windows.Data.Json.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\Windows.Devices.Geolocation.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\Windows.Devices.Sensors.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\Windows.Media.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\windows.natvis'
+NatVis script unloaded from 'C:\Program Files\WindowsApps\Microsoft.WinDbg_1.2611.4001.0_x64__8wekyb3d8bbwe\amd64\Visualizers\winrt.natvis'
