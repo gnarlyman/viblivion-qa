@@ -1,6 +1,6 @@
-﻿# AI-287: travel walked off a cliff and lost 131 of 144 HP
+# AI-287: travel walked off a cliff and lost 131 of 144 HP
 
-**AI Play Issue / navigation.** Open.
+**AI Play Issue / navigation.** Fall stop in place; route avoidance still open.
 
 ## Problem
 
@@ -14,8 +14,15 @@ Earlier (turn 2417), Haiku had turned down a survey route option because it "dro
 
 Haiku then rested to full health. It died later to three Sharp Tooth goblins with no potions (turns 2850-2967), which was a separate fight it lost.
 
-## Next steps
+## Change
 
-- The walker should stop and report `fell` after a speeding-up drop, instead of walking on.
+`danger.travel_hazard` (`src/vibqa/play/danger.py`) now returns `fell` when one travel step drops faster than 500 units/s onto dry ground. That is airborne: walking steps on that hillside dropped at most 19 units. A drop into water is still left to the liquid checks. The walk stops, and the result carries a hint: this way goes over a cliff, survey again and pick another option, or turn back to a road.
+
+Replayed on this run, it stops the walk at turn 2649, during the first (harmless) fall and before the fatal second one. Across about 33,000 walk steps from the 30 most recent sessions, it fires only on this incident.
+
+Verification: `tests/test_play_danger.py::test_travel_hazard_stops_a_walk_off_a_cliff`. Live check pending.
+
+## Still open
+
 - Check whether these segments followed pathgrid edges or a straight line toward a waypoint across the terrain.
 - Mark the cliff on the route so the next travel avoids it.

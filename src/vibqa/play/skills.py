@@ -1080,6 +1080,10 @@ ATTACK_MAX_FRAMES = 10 * P.SHIM_FPS
 # In live traces another cast at 61â€“73 frames often had no magicka cost.
 # Allow a little under two seconds from the prior successful input.
 TOUCH_INTERVAL = 7 * P.SHIM_FPS // 4
+FELL_HINT = (
+    "You walked off a drop and fell (AI-287). This way goes over a cliff and the next drop may kill "
+    "you. Do not repeat this route: survey again and pick another option, or turn back to a road."
+)
 ATTACK_REACH = 140.0  # 3D distance at which a swing can land (fists or a short blade, approximate)
 ATTACK_CLOSE = 70.0  # keep moving in until this close
 BACKPEDAL_CLOSING = 15.0  # backpedal: the foe came at least this much closer since the last step
@@ -1691,7 +1695,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             return done("menu_opened")
         if steps and getattr(session, "new_game", False):
             if hazard := danger.travel_hazard(previous, obs):
-                return done(hazard)
+                return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
             leg = (wps[0] if wps else goal) if start_interior and grid is not None else None
             if risk := hazards.approaching(session, previous, obs, leg):
                 return done("hazard_near", hazard=risk)

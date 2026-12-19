@@ -12,6 +12,7 @@ _HISTORY_ROWS = 64
 _DAMAGE_WINDOW = 8 * SHIM_FPS
 _QUIET_INTERVAL = 4 * SHIM_FPS
 _FALL_INTO_LIQUID_DEPTH = 48.0
+FALL_SPEED = 500.0  # units per second downward: airborne (running downhill stays well under this)
 
 
 class EncounterMemory:
@@ -162,9 +163,22 @@ def travel_hazard(start: dict, obs: dict) -> str | None:
         if loss >= 5 or loss >= max(1, hp_before * 0.25):
             return "hp_drop"
 
+    # Falling: dropping faster than anyone can run down a slope. Haiku v17bj (AI-287) walked off two
+    # drops during one travel, 440 then 1,600 units (up to 223 units in a 10-frame step), and lost
+    # 131 of 144 HP. Walking steps on that hillside dropped at most 19 units.
+    # A drop into water is left to the liquid checks below.
     before, after = start.get("body"), obs.get("body")
     if not isinstance(before, dict) or not isinstance(after, dict):
         return None
+    first, last = start.get("world_frame"), obs.get("world_frame")
+    height_before, height_after = _height(start), _height(obs)
+    if (
+        after.get("in_water") == 0 and after.get("swimming") == 0
+        and type(first) is int and type(last) is int and 0 < last - first <= SHIM_FPS
+        and height_before is not None and height_after is not None
+        and (height_before - height_after) / ((last - first) / SHIM_FPS) >= FALL_SPEED
+    ):
+        return "fell"
     # Contact with the liquid can precede the first swimming sample by a step.
     if not (
         before.get("swimming") == 0

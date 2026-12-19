@@ -242,6 +242,14 @@ def test_travel_hazard_handles_material_damage_at_low_health():
     assert danger.travel_hazard(travel_sample(100, hp=2), travel_sample(111, hp=1.5)) is None
 
 
+def test_travel_hazard_stops_a_walk_off_a_cliff():
+    """AI-287: Haiku v17bj fell 440 then 1,600 units in one travel; steps dropped up to 223 units."""
+    walking = travel_sample(100, z=8102)
+    assert danger.travel_hazard(walking, travel_sample(111, z=8083)) is None  # 19 down: a slope
+    assert danger.travel_hazard(travel_sample(100, z=7835), travel_sample(111, z=7729)) == "fell"
+    assert danger.travel_hazard(travel_sample(100, z=7835), travel_sample(111, z=7729, wet=1)) is None
+
+
 def test_travel_hazard_ignores_cell_and_menu_transitions():
     dry = travel_sample(100, z=100)
     assert danger.travel_hazard(dry, travel_sample(111, hp=10, mode=2, wet=1, swimming=1)) is None
