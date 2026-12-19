@@ -1130,3 +1130,15 @@ def test_a_cure_disease_spell_beyond_the_players_restoration_points_to_a_chapel(
     s.saved_stats["skills"]["Restoration"] = 80
     assert play.PlaySession._cure_spell_note(s, "spell merchant cure disease", hits) is None
     assert play.PlaySession._cure_spell_note(s, "potion merchant", hits) is None
+
+
+def test_a_side_altar_message_points_to_the_altar_of_the_nine():
+    # AI-310: Haiku v17cm activated Skingrad's side altars ten times for a cure.
+    menu = {"kind": "message", "options": [{"i": 0, "label": "Done"}], "text": [
+        "Make a pilgrimage to a Wayshrine of Julianos, and henceforth receive a blessing at Julianos' "
+        "holy altars."]}
+    care.annotate_altar(menu)
+    assert "Altar of the Nine" in menu["note"]
+    other = {"kind": "message", "text": ["Travel to Skingrad?"], "options": []}
+    care.annotate_altar(other)
+    assert "note" not in other

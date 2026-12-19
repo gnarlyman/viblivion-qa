@@ -64,6 +64,24 @@ DISEASE_CURE = (
     "chapel's main altar (activate it; the side altars of single gods bless only after a pilgrimage to "
     "their wayshrine). An altar marked destroyed, like those of the desecrated Anvil chapel, cannot be used."
 )
+SIDE_ALTAR_TEXT = "make a pilgrimage to a wayshrine of"
+SIDE_ALTAR_NOTE = (
+    "This is the side altar of one god: it blesses only after a pilgrimage to that god's wayshrine and does "
+    "not cure diseases. The cure is the chapel's main altar, the Altar of the Nine, usually at the far end "
+    "of the nave beyond the side altars: survey \"Altar of the Nine\", go to it and activate it."
+)
+
+
+def annotate_altar(menu: dict | None) -> None:
+    """AI-310: Haiku v17cm (`20261219_123331_f72d` t508-t606) activated the Altars of Julianos, Akatosh and
+    Arkay in Skingrad's chapel ten times for a cure; the Altar of the Nine (base 00064DAD) was beyond its
+    `nearby` list at the end of the nave."""
+    if menu and menu.get("kind") == "message" and any(
+        SIDE_ALTAR_TEXT in str(t).casefold() for t in menu.get("text") or ()
+    ):
+        menu["note"] = SIDE_ALTAR_NOTE
+
+
 PORPHYRIC_HEMOPHILIA = "0003DB3D"
 _SOURCE_KINDS = {"disease": "disease", "poison": "poison", "ability": "ability", "potion": "potion",
                  "food": "food", "spell": "spell", "power": "power", "lesser_power": "power"}
