@@ -429,8 +429,29 @@ def schedule_hint(session: Any, query: str) -> dict | None:
                 check="Compare the spoken hours with your clock. A routine may be private. "
                       "If safe, use press wait_menu to try another time and check for a live sighting.",
             )
-        return schedule
+        return _in_another_town(session, schedule)
     return None
+
+
+def _in_another_town(session: Any, schedule: dict | None) -> dict | None:
+    # AI-299: Haiku v17bx read "town: Chorrol" for Modryn Oreyn, but the hint still said to wait,
+    # so it waited in Skingrad's guild until the stall detector ended the run.
+    if not schedule:
+        return schedule
+    towns = {p.get("town") for p in schedule.get("possible_places") or ()}
+    here = ""
+    if (region := getattr(session.world, "region", None)) and session.cur.get("cell_id"):
+        here = region(session.cur["cell_id"])
+    if len(towns) != 1 or None in towns or not here or here.casefold() == next(iter(towns)).casefold():
+        return schedule
+    town = next(iter(towns))
+    out = {k: v for k, v in schedule.items() if k not in ("if_not_seen_now", "not_scheduled_now")}
+    out["elsewhere"] = {
+        "town": town, "you_are_in": here,
+        "hint": f"{schedule.get('name', 'They')} keeps to {town}, not {here}. Waiting or searching here will "
+                f"not find them. Travel to {town} (fast_travel if it is eligible), then survey again.",
+    }
+    return out
 
 
 def empty_survey_hint(query: str) -> str:
