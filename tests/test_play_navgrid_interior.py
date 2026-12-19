@@ -330,6 +330,26 @@ def test_follow_moving_actor_measures_own_progress_before_strafing(blocked):
         assert not any(kind.startswith("unstuck") for kind in room.sent)
 
 
+@pytest.mark.parametrize("route", ["go_to", "travel"])
+def test_a_walk_stuck_after_meeting_a_locked_door_says_locked_door(route):
+    """AI-288: Haiku v17bl walked to inn beds behind locked room doors twelve times, each 'stuck'."""
+    class Locked(_Room):
+        def step(self, tf, kind):
+            obs = super().step(tf, kind)
+            if self.seq == 3:  # the lock prompt crosses the crosshair once, early in the walk
+                obs["target"], obs["hud"] = {"ref": "0x0002EEE0", "form_type": 24}, ["Hard"]
+            else:
+                obs["target"], obs["hud"] = None, []
+            return obs
+
+    room = Locked(None)
+    room.new_game = True
+    goal = room.cur["nearby"][0]["pos"]
+    res = skills.go_to(room, NPC) if route == "go_to" else skills.travel(room, goal)
+    assert res["outcome"] == "locked_door", res
+    assert res["blocked_by"] == "0002EEE0" and "rent it" in res["hint"]
+
+
 def test_go_to_walks_round_the_bar_on_the_interior_graph() -> None:
     room = _Room(_bar_grid())
     out = skills.go_to(room, NPC)

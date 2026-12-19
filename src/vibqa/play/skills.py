@@ -791,12 +791,13 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
     offset_path = False
     gate_tries: dict[str, int] = {}
     bypassing: set[str] = set()
+    locks_met: set[str] = set()  # locked doors under the crosshair at any step of this walk (AI-288)
     previous = obs
     while True:
         gates.observe(obs)
         if getattr(session, "new_game", False):
             if steps and (hazard := danger.travel_hazard(previous, obs)):
-                return done(hazard)
+                return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
             leg = None
             if start_interior and obs.get("cell_id") == start_cell:
                 leg = wps[0] if wps else planned_for
@@ -810,6 +811,8 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
                     return done("hazard_near", hazard=risk, route_paused=True)
                 return done("hazard_near", hazard=risk)
             previous = obs
+            if (met := locked_target(obs)) and met != ref:
+                locks_met.add(met)
             if (block := _locked_passage(session, obs)) and block != ref:
                 goal_entry = _find(obs, ref)
                 if (
@@ -819,11 +822,11 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
                 ):
                     remember_gate(session, obs)
                     if (lock_key(session, obs, block) or {}).get("carried"):
-                        return done("locked_door", blocked_by=block)
+                        return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)
                     goal = door_anchor or approach or goal_entry["pos"]
                     alt = detour(session, grid, obs, goal, avoid)
                     if not alt:
-                        return done("locked_door", blocked_by=block)
+                        return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)
                     bypassing.add(block)
                     wps, planned_for, seg_from = alt, list(goal), list(obs["pos"])
                     replans += 1
@@ -1029,10 +1032,14 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
                     hist.clear()
                     rung = 0
                     if gres["outcome"] == "locked_door":
-                        return done("locked_door", blocked_by=gate)
+                        return done("locked_door", blocked_by=gate, hint=LOCKED_ROUTE_HINT)
                     if gres["outcome"] in ("menu_opened", "cell_changed"):
                         return done(gres["outcome"])
                     continue
+                if block := locked_target(obs) or next(iter(sorted(locks_met | bypassing)), None):
+                    # AI-288: Haiku v17bl travelled to inn beds behind locked room doors twelve times;
+                    # every walk ended "stuck" after meeting the lock prompt (or detouring round it).
+                    return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)
                 return done("stuck")
             tf = unstuck_step(session.seq, rung)
             if following and frames + tf.frames > 12 * P.SHIM_FPS:
@@ -1080,6 +1087,11 @@ ATTACK_MAX_FRAMES = 10 * P.SHIM_FPS
 # In live traces another cast at 61â€“73 frames often had no magicka cost.
 # Allow a little under two seconds from the prior successful input.
 TOUCH_INTERVAL = 7 * P.SHIM_FPS // 4
+LOCKED_ROUTE_HINT = (
+    "A locked door blocks this route, so walking there again will fail the same way. An inn room "
+    "opens only after you rent it from the innkeeper (Rent in their dialogue). Otherwise use its key, "
+    "or pick another destination."
+)
 FELL_HINT = (
     "You walked off a drop and fell (AI-287). This way goes over a cliff and the next drop may kill "
     "you. Do not repeat this route: survey again and pick another option, or turn back to a road."
@@ -1684,8 +1696,11 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             **extra,
         }
 
+    locks_met: set[str] = set()  # locked doors under the crosshair at any step of this walk (AI-288)
     while True:
         gates.observe(obs)
+        if (met := locked_target(obs)) and met != door:
+            locks_met.add(met)
         sr = str(obs.get("stop_reason", ""))
         if steps and _entered_other_space(obs, start_cell, start_interior):
             return done("cell_changed")
@@ -1773,6 +1788,8 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
                 history.clear()
                 continue
             if rung >= len(UNSTUCK):
+                if block := locked_target(obs) or next(iter(sorted(locks_met)), None):
+                    return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)  # AI-288
                 return done("stuck")
             if wps:
                 avoid.append(list(wps[0]))
