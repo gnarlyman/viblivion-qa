@@ -982,7 +982,9 @@ class PlaySession:
                         "missing_hp": round(target - visible["hp"], 1),
                         **danger.assess(obs, self.turns),
                     }
-                    belongings.advise_injury(visible, resources, self.magic, target)
+                    belongings.advise_injury(
+                        visible, resources, self.magic, target, getattr(self, "heal_cost", None),
+                    )
                     if (
                         visible["injury"].get("in_danger") and visible.get("mode") == "game"
                         and care.retreat_spells(obs, self.magic)

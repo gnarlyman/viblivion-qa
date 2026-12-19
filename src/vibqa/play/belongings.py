@@ -477,7 +477,9 @@ def healing_shortage(source: dict, catalog: Any) -> dict:
     return shortage
 
 
-def advise_injury(view: dict, source: dict, catalog: Any, target_hp: float) -> None:
+def advise_injury(
+    view: dict, source: dict, catalog: Any, target_hp: float, heal_cost: float | None = None,
+) -> None:
     if view["hp"] <= 0:
         return
     injury = view["injury"]
@@ -496,6 +498,13 @@ def advise_injury(view: dict, source: dict, catalog: Any, target_hp: float) -> N
         and (potion := emergency_potion(source, catalog, effect="Restore Magicka"))
     ):
         injury["magicka_potion"] = potion
+        if isinstance(heal_cost, (int, float)) and mp < heal_cost:
+            # AI-302: Haiku v17ca died to two bandits at 0.4 magicka, its heal unaffordable, with
+            # two Weak Potions of Sorcery unused. "Consider using it" did not connect the two.
+            potion["then"] = (
+                f"Your heal costs {heal_cost:.0f} magicka and you have {mp:.0f}: it cannot be cast. Drink "
+                f"{potion['name']} now (open inventory, Alchemy tab, select it), then heal."
+            )
 
 
 _QUERY_FILLER = {"a", "an", "and", "any", "my", "of", "or", "the"}

@@ -305,8 +305,8 @@ trapped: running only loses HP for nothing. Then turn and fight at once while yo
 have HP, with attack style guarded so you block between blows, rather than trying the same
 doors again.
 If injured and low on magic in a fight,
-injury.magicka_potion can fuel more spells. Consider using it before the next attack.
-It cannot directly heal a wound. Avoid a long retreat while exposed to incoming spells.
+injury.magicka_potion can fuel more spells. If you know a heal spell, it pays for the heal:
+drink it, then heal. When injury.magicka_potion.then is shown, do that first. Avoid a long retreat while exposed to incoming spells.
 Play to your class's strengths during useful work. At the start of a leg or when rethinking
 your approach, consult skills with query "major" for your class, major ranks and
 examples from worn gear and known spells. Query one skill for its description.

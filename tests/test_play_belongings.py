@@ -342,6 +342,13 @@ def test_magicka_reminder_needs_danger_low_magic_and_a_verified_instant_potion()
         return view["injury"]
 
     assert advise()["magicka_potion"] == dict(name="Sorcery", count=2, magnitude=50)
+    # AI-302: an unaffordable heal says to drink the magicka potion first.
+    view = dict(mode="game", hp=52, mp=1, injury=dict(in_danger=True))
+    belongings.advise_injury(view, source, catalog, 100, heal_cost=16.0)
+    assert "costs 16 magicka and you have 1" in view["injury"]["magicka_potion"]["then"]
+    view = dict(mode="game", hp=52, mp=20, injury=dict(in_danger=True))
+    belongings.advise_injury(view, source, catalog, 100, heal_cost=16.0)
+    assert "then" not in view["injury"]["magicka_potion"]
     assert "emergency_potion" not in advise(hp=25)
     for control in (advise(mp=41), advise(mp=None), advise(False), advise(mode="menu"), advise(hp=0)):
         assert "magicka_potion" not in control
