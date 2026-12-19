@@ -42,6 +42,10 @@ def vampirism(obs: dict[str, Any]) -> dict[str, Any] | None:
         "rule": "You are a vampire. Sunlight burns you outdoors from about 6:00 to 20:00 and can kill you. "
                 "By day stay indoors; never wait, sleep or stand outside then. Wait or rest inside a "
                 "building, and travel at night. Fire hurts you more. A cure exists (ask a mage or priest).",
+        # AI-294: at full stage people will not talk; feeding lowers the stage.
+        "feeding": "Feeding on a sleeping person lowers the stage; at the highest stage people refuse to "
+                   "talk. Nearby people marked asleep are sleeping (survey \"sleeping\"): go to one, "
+                   "sneak, activate them and choose Feed. People sleep at home or in an inn at night.",
     }
     if sun and outdoors and daylight(hour, 0.0):
         out["now"] = "You are outdoors in daylight and burning. Go inside a building now."

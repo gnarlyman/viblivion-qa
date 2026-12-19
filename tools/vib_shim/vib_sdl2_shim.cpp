@@ -2128,6 +2128,9 @@ struct PdbTelemetryConfig {
     uint32_t offProcBreath;    // HighProcess::fBreathTimer
     uint32_t offProcWeaponDrawn;// MiddleHighProcess::bWeaponDrawn
     uint32_t offQuestStage;    // TESQuest::cCurrentStage (UInt8)
+    uint32_t offProcSitSleep;  // MiddleHighProcess::cSitSleepState (UInt8), AI-294
+    uint64_t rvaVtMidHighProc; // MiddleHighProcess::`vftable'
+    uint64_t rvaVtHighProc;    // HighProcess::`vftable'
 };
 
 struct PdbSamplePod {
@@ -2397,6 +2400,9 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_proc_breath") == 0) { g_pdb.offProcBreath = (uint32_t)val; return true; }
     if (_stricmp(key, "off_proc_weapon_drawn") == 0) { g_pdb.offProcWeaponDrawn = (uint32_t)val; return true; }
     if (_stricmp(key, "off_quest_stage") == 0) { g_pdb.offQuestStage = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_proc_sit_sleep") == 0) { g_pdb.offProcSitSleep = (uint32_t)val; return true; }
+    if (_stricmp(key, "vt_mid_high_proc") == 0) { g_pdb.rvaVtMidHighProc = val; return true; }
+    if (_stricmp(key, "vt_high_proc") == 0) { g_pdb.rvaVtHighProc = val; return true; }
     if (_stricmp(key, "pers_tile_menu") == 0) { g_persuasion.tileMenu = (uint32_t)val; return true; }
     if (_stricmp(key, "pers_menu_root") == 0) { g_persuasion.menuRoot = (uint32_t)val; return true; }
     if (_stricmp(key, "pers_menu_class") == 0) { g_persuasion.menuClass = (uint32_t)val; return true; }
@@ -4304,6 +4310,26 @@ static void TurnAddNearby(const TurnSample& t) {
             }
             if (cur > -1.0 && base > 0.0)
                 TurnObsAdd(",\"hp\":%.1f,\"hp_base\":%.1f", cur, base);
+        }
+        if (e.actor && g_pdb.offActorProcess && g_pdb.offProcSitSleep && g_pdb.rvaVtMidHighProc &&
+            g_pdb.rvaVtHighProc) {
+            // AI-294: sit/sleep state, read only from a middle-high or high process (the byte is beyond the
+            // end of a low process). A vampire feeds on a sleeper; nothing else said who was asleep.
+            int sit = -1;
+            __try {
+                uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+                uintptr_t proc = *(volatile uintptr_t*)(e.actor + g_pdb.offActorProcess);
+                if (IsValidUserPtr(proc)) {
+                    uintptr_t vt = *(volatile uintptr_t*)proc;
+                    if (vt == exeBase + (uintptr_t)g_pdb.rvaVtMidHighProc ||
+                        vt == exeBase + (uintptr_t)g_pdb.rvaVtHighProc)
+                        sit = (int)*(volatile uint8_t*)(proc + g_pdb.offProcSitSleep);
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                sit = -1;
+            }
+            if (sit >= 0)
+                TurnObsAdd(",\"sit_sleep\":%d", sit);
         }
         TurnObsAdd("}");
     }

@@ -974,3 +974,25 @@ def test_a_vampire_fast_travel_into_daylight_is_refused_and_burning_opens_arena_
     arena.cur = {**burning, "game_hour": 22.0}
     arena.cur["target"] = {"ref": "0x00037873"}
     assert S.PlaySession._arena_pit_unready(arena)["outcome"] == "refused"  # not burning: guarded
+
+
+def test_a_sleeping_person_is_marked_asleep_and_found_by_survey():
+    """AI-294: DeepSeek v15cr, a vampire at full stage, searched the Anvil guild for sleepers by guess."""
+    from types import SimpleNamespace
+
+    from vibqa.play import protocol as P
+    from vibqa.play import vision
+
+    def npc(n, x, **state):
+        return {"ref": f"0x0000BC7{n}", "base": f"0x0000A28{n}", "ft": 35, "pos": [x, 0.0, 0.0], "dead": 0,
+                "hostile": 0, **state}
+
+    obs = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0],
+           "nearby": [npc(6, 100.0, sit_sleep=9), npc(7, 200.0, sit_sleep=4), npc(8, 300.0)]}
+    rows = {r["ref"]: r for r in P.nearby_of(obs, lambda ref, base: f"Person {ref}")}
+    assert rows["0000BC76"]["asleep"] is True and "sitting" not in rows["0000BC76"]
+    assert rows["0000BC77"]["sitting"] is True and "asleep" not in rows["0000BC77"]
+    assert "asleep" not in rows["0000BC78"] and "sitting" not in rows["0000BC78"]
+    s = SimpleNamespace(cur=obs, name_of=lambda ref, base: f"Person {ref}", world=None)
+    hits = vision._live(s, "sleeping")
+    assert [h["ref"] for h in hits] == ["0000BC76"] and hits[0]["asleep"] is True

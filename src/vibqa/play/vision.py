@@ -42,6 +42,9 @@ def is_road_sign(world: Any, name: str) -> bool:
     return key in CITY_SIGNS or bool(hasattr(world, "known_place") and world.known_place(name))
 
 
+SLEEP_QUERIES = frozenset({"sleeping", "asleep", "sleeper", "sleepers"})
+
+
 def _live(session: Any, query: str) -> list[dict[str, Any]]:
     matches = []
     group = _GROUPS.get(query)
@@ -59,7 +62,11 @@ def _live(session: Any, query: str) -> list[dict[str, Any]]:
             dest = door_context(session.world, [], obj["ref"]).get("leads_to")
             if dest and dest.casefold() not in name.casefold():
                 name = f"{name} to {dest}"
-        if group:
+        if query in SLEEP_QUERIES:
+            # AI-294: "who is asleep here" (a vampire feeds on a sleeper), from the process state.
+            if not actor or obj["dead"] or not P.rest_state(obj).get("asleep"):
+                continue
+        elif group:
             if kind not in group:
                 continue
             if query in ("loot", "corpse") and actor and not obj["dead"]:
@@ -84,6 +91,7 @@ def _live(session: Any, query: str) -> list[dict[str, Any]]:
             hit["dead"] = bool(obj["dead"])
             if obj["hostile"] is not None:
                 hit["hostile"] = bool(obj["hostile"])
+            hit.update(P.rest_state(obj))
         matches.append(hit)
     return sorted(matches, key=lambda hit: math.dist(session.cur["pos"], hit["pos"]))
 
