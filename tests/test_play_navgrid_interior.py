@@ -350,6 +350,19 @@ def test_a_walk_stuck_after_meeting_a_locked_door_says_locked_door(route):
     assert res["blocked_by"] == "0002EEE0" and "rent it" in res["hint"]
 
 
+def test_arriving_at_a_door_under_the_crosshair_says_to_activate_it():
+    """AI-289: Haiku v17bm took 'arrived' at the Chorrol gate for stopping short and never activated."""
+    room = _Room(_bar_grid())
+    room.new_game = True
+    room.cur["nearby"][0]["ft"] = 24  # the target is a door
+    out = skills.go_to(room, NPC)
+    assert out["outcome"] == "arrived", out
+    assert "activate it now" in out["next"]
+    person = _Room(_bar_grid())
+    person.new_game = True
+    assert "next" not in skills.go_to(person, NPC)
+
+
 def test_go_to_walks_round_the_bar_on_the_interior_graph() -> None:
     room = _Room(_bar_grid())
     out = skills.go_to(room, NPC)

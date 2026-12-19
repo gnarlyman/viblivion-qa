@@ -754,6 +754,13 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
                     }
         case = last.get("target") if isinstance(last, dict) else None
         if (
+            outcome == "arrived" and ent and ent.get("type") == "DOOR" and _target_ref(last) == ref
+            and getattr(session, "new_game", False)
+        ):
+            # AI-289: Haiku v17bm took "arrived" 63-76 units from the Chorrol gate for stopping short and
+            # sent go_to and forward moves eleven times until the run stalled. It never activated.
+            out["next"] = "You are at this door and it is under the crosshair: activate it now."
+        if (
             outcome == "arrived_no_target" and ent and ent.get("type") not in ("NPC_", "CREA", "DOOR", "CONT")
             and isinstance(case, dict) and case.get("form_type") == 23
         ):
