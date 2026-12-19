@@ -1116,3 +1116,17 @@ def test_destroyed_altars_are_remembered_and_marked_in_a_later_survey():
     s.cur = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": []}  # outside, the altar not loaded
     refused = play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C3FF"})
     assert refused["outcome"] == "refused" and "potion merchant" in refused["hint"]
+
+
+def test_a_cure_disease_spell_beyond_the_players_restoration_points_to_a_chapel():
+    # AI-310: Haiku v17cl (`20261219_122104_1210` t478) found Cure Disease sellers; the spell needs 75.
+    from vibqa.play import session as play
+
+    hits = [{"name": "Tumindil", "possible_spells": [
+        {"name": "Cure Disease", "school": "Restoration", "base_min_skill": 75}]}]
+    s = SimpleNamespace(saved_stats={"skills": {"Restoration": 41}})
+    note = play.PlaySession._cure_spell_note(s, "spell merchant cure disease", hits)
+    assert "Restoration 75" in note and "yours is 41" in note and "Skingrad" in note
+    s.saved_stats["skills"]["Restoration"] = 80
+    assert play.PlaySession._cure_spell_note(s, "spell merchant cure disease", hits) is None
+    assert play.PlaySession._cure_spell_note(s, "potion merchant", hits) is None

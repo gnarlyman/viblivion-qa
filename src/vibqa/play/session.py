@@ -2732,12 +2732,32 @@ class PlaySession:
     DESECRATED_ALTARS = (
         "Destroyed altars belong to a desecrated chapel: the Anvil Chapel of Dibella (and later in the "
         "Knights of the Nine quests the Bravil chapel) has every altar destroyed, the main Altar of the Nine "
-        "included, so there is no cure or blessing anywhere in it until those quests restore it. "
+        "included, so there is no cure or blessing anywhere in it until those quests restore it. Its "
+        "priests were killed in that attack: waiting there for them does not bring them back. "
         "To cure a disease instead: buy a Cure Disease spell (survey \"spell merchant cure disease\"), "
         "or a Cure Disease potion if a potion merchant's Barter list shows one, "
         "or travel to another town's chapel and activate its main altar, "
         "for example the Great Chapel of Julianos in Skingrad or the Great Chapel of Stendarr in Chorrol."
     )
+
+    def _cure_spell_note(self, query: str, hits: list[dict[str, Any]]) -> str | None:
+        """AI-310: Haiku v17cl found Cure Disease sellers, but the spell needs Restoration 75 to cast."""
+        if "cure disease" not in query.casefold():
+            return None
+        needs = [
+            spell["base_min_skill"] for hit in hits for spell in hit.get("possible_spells") or []
+            if "cure disease" in spell.get("name", "").casefold()
+            and isinstance(spell.get("base_min_skill"), int)
+        ]
+        rank = ((getattr(self, "saved_stats", None) or {}).get("skills") or {}).get("Restoration")
+        if not needs or not isinstance(rank, int) or rank >= min(needs):
+            return None
+        return (
+            f"Casting Cure Disease needs Restoration {min(needs)}; yours is {rank} (last save), so a bought "
+            "copy would not cast. Cure at another town's chapel instead: activate its main altar (free), for "
+            "example the Great Chapel of Julianos in Skingrad. A Cure Disease potion also works if a Barter "
+            "list shows one."
+        )
 
     def _note_destroyed(self) -> dict[str, str]:
         """Destroyed references seen this session (ref -> name). AI-308: Haiku v17ci came back to the
@@ -3716,12 +3736,14 @@ class PlaySession:
                 self.survey = vision.survey(self, action["query"])
                 result = {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
                 destroyed = PlaySession._note_destroyed(self)
-                marked = False
+                marked = any(r.get("destroyed") for r in P.nearby_raw(self.cur or {}))  # in that chapel
                 for hit in self.survey:
                     if str(hit.get("ref") or "").upper().replace("0X", "") in destroyed:
                         hit["destroyed"] = marked = True
                 if marked:
                     result["destroyed_note"] = PlaySession.DESECRATED_ALTARS
+                if note := PlaySession._cure_spell_note(self, action["query"], self.survey):
+                    result["cure_note"] = note
                 if access := vision.book_access(self.survey):
                     result["book_access"] = access
                 if quotes := PlaySession._lesson_quotes(self, self.survey):

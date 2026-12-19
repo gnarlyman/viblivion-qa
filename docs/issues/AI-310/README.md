@@ -14,6 +14,11 @@
 - Any survey whose query contains "cure disease" is read as `spell merchant cure disease`, which searches the spell merchants' spell lists by name, school and effect (`world.service_info`).
 - `care.DISEASE_CURE` and the destroyed-altar hint name that query, and say a potion counts only if a Barter list shows one.
 
+## Follow-up (v17cl, `20261219_122104_1210`)
+
+- The query now worked (t478: Tumindil, Orag gra-Bargol and Uravasa Othrelas sell Cure Disease), but the spell needs Restoration 75. Haiku instead waited hours in the desecrated chapel for its priest Trevaia (`survey "living Trevaia"` empty, t455-t593); Knights of the Nine's NDPilgrim disables the chapel's living priests along with destroying the altars.
+- A cure-disease survey now adds `cure_note` when the spell's minimum skill is above the player's Restoration (last save), pointing to another town's chapel altar. Any survey inside a chapel with destroyed altars adds `destroyed_note`, which now says the priests were killed and waiting does not bring them back.
+
 ## Verification
 
-- `tests/test_play_world.py::test_spell_merchant_matches_spells_and_schools_without_claiming_stock` (new assertion). Live check pending.
+- `tests/test_play_world.py::test_spell_merchant_matches_spells_and_schools_without_claiming_stock` (new assertion); `tests/test_play_care.py::test_a_cure_disease_spell_beyond_the_players_restoration_points_to_a_chapel`. Live check pending.
