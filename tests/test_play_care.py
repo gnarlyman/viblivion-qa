@@ -1085,3 +1085,20 @@ def test_a_locked_home_is_not_retried_until_hours_have_passed():
     assert play.PlaySession._locked_home(s, {"type": "activate"}) is None
     other = SimpleNamespace(cur={"game_hour": 1.6, "target": door}, turns=[])
     assert play.PlaySession._locked_home(other, {"type": "activate"}) is None
+
+def test_a_destroyed_altar_is_shown_and_not_walked_to():
+    # AI-308: Knights of the Nine desecrates the Anvil chapel and SetDestroyed's its altars; the shim
+    # reports form flag 0x2000 as "destroyed" and the agent stops walking to them for a cure.
+    from vibqa.play import protocol as P
+    from vibqa.play import session as play
+
+    obs = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [
+        {"ref": "0x0006C404", "base": "0x0006A8E7", "ft": 18, "pos": [100.0, 0.0, 0.0], "destroyed": 1},
+        {"ref": "0x0006C403", "base": "0x0006A8E8", "ft": 18, "pos": [200.0, 0.0, 0.0]},
+    ]}
+    rows = P.nearby_of(obs, lambda ref, base: "Altar")
+    assert [r.get("destroyed") for r in rows] == [True, None]
+    s = SimpleNamespace(cur=obs, name_of=lambda ref, base: "Altar of Kynareth")
+    refused = play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C404"})
+    assert refused["outcome"] == "refused" and "another town" in refused["hint"]
+    assert play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C403"}) is None

@@ -4142,6 +4142,7 @@ struct NearbyEnt {
     int life;      // Actor::eLifeState, -1 for non-actors
     int hostile;   // in pPlayerCombatList: 1/0, -1 for non-actors or unknown
     uintptr_t actor;   // the Actor (ACHR / ACRE), 0 otherwise: health is read for the listed ones only
+    int destroyed;     // TESForm::SetDestroyed (form flag 0x2000): cannot be activated, e.g. a desecrated altar
 };
 static const int kNearbyCap = 1024;
 static const int kNearbyOut = 64;
@@ -4199,6 +4200,7 @@ static void NearbyAddCell(uintptr_t cell, const float* ppos) {
         e.life = -1;
         e.hostile = -1;
         e.actor = 0;
+        e.destroyed = (flags & 0x2000u) ? 1 : 0;
         if ((e.refType == 50 || e.refType == 51) && g_pdb.offActorLife) {   // ACHR / ACRE
             e.actor = ref;
             e.life = (int)*(volatile int32_t*)(ref + g_pdb.offActorLife);
@@ -4294,6 +4296,8 @@ static void TurnAddNearby(const TurnSample& t) {
             TurnObsAdd(",\"life\":%d,\"dead\":%d", e.life, (e.life == 1 || e.life == 2) ? 1 : 0);
         if (e.hostile >= 0)
             TurnObsAdd(",\"hostile\":%d", e.hostile);
+        if (e.destroyed)
+            TurnObsAdd(",\"destroyed\":1");
         if (e.actor && g_pdb.rvaAvCond && g_pdb.rvaBaseAvCond) {
             // Health (actor value 8) through the script condition functions, which dispatch the virtual
             // Actor/Creature getters themselves. Main thread, at the hold.

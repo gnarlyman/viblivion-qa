@@ -2714,6 +2714,25 @@ class PlaySession:
                     "something else. Picking the lock of a home is trespassing.",
         }
 
+    def _destroyed_ref(self, action: dict[str, Any]) -> dict | None:
+        """AI-308: Haiku v17cg/v17ch (`20261219_102530_8513`, `20261219_104003_3f79`) walked to the Anvil
+        chapel altars again and again to cure a disease. Knights of the Nine's NDPilgrim desecrates that
+        chapel when the tutorial ends and calls SetDestroyed on all ten altars, so the game never offers
+        to activate them until the questline restores them."""
+        ref = str(action.get("ref") or "").upper().replace("0X", "")
+        if not ref:
+            return None
+        row = next((r for r in P.nearby_raw(self.cur or {}) if r["ref"] == ref), None)
+        if not row or not row.get("destroyed"):
+            return None
+        name = self.name_of(row["ref"], row["base"]) or "That object"
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": f"{name} is destroyed (desecrated): the game will not let anyone use it. If you wanted a "
+                    "chapel altar's cure or blessing, go to the chapel of another town; the Anvil chapel's "
+                    "altars stay unusable until the Knights of the Nine quests restore them.",
+        }
+
     def _inert_activation(self, action: dict[str, Any]) -> dict | None:
         """Refuse activating a target that already opened nothing, changed nothing, and stayed put.
 
@@ -3448,7 +3467,7 @@ class PlaySession:
             self._trainer_refused = None  # the override is the very next action only
         if typ == "activate" and (refusal := self._arena_pit_unready()):
             return lambda: refusal
-        if typ == "go_to" and (refusal := self._unaffordable_trainer(action)):
+        if typ == "go_to" and (refusal := self._unaffordable_trainer(action) or self._destroyed_ref(action)):
             return lambda: refusal
         if typ == "menu_select" and (refusal := self._lesson_below_reserve(action)):
             return lambda: refusal

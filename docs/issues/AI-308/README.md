@@ -1,7 +1,7 @@
-# AI-308: chapel altar activation missed: aimed at the rim, beyond reach of the bowl
+# AI-308: Anvil chapel altars never worked: desecrated by Knights of the Nine, and the agent could not tell
 
-- **Domain:** AI Play / aiming (`src/vibqa/play/skills.py::low_fixture_reach`, go_to arrival)
-- **Status:** **Reach fix in place but NOT the cause.** Reopened 2026-12-19 10:50; see "Correction" below.
+- **Domain:** AI Play / senses (shim `nearby` flag, `go_to` refusal). The game behaviour itself is a **Non-Issue** (vanilla Knights.esp).
+- **Status:** **Fixed in harness, verified live** (`20261219_112026_a0a3`). Root cause found 2026-12-19 11:20; see "Root cause" at the end. The reach theory below was wrong.
 - **Seen in:** Haiku v17cg `20261219_102530_8513`, build 135, Anvil Chapel of Dibella, t453-t597. It was trying to cure Wither, Helljoint and Witbane.
 
 ## What happened
@@ -47,3 +47,40 @@ Open causes, not yet separated:
 Next experiment: load `20261219_104003_3f79`'s latest node at the altar and use the console (`prid 6C404`, then `activate player`) to force the script; repeat with the pre-08:00 shim backup (`vib_sdl2_shim.dll.bak_pre_sit_sleep`); then try the same save on Retail.
 
 The reach change stays: it is harmless and keeps the bowl inside the 150-unit pick.
+## Root cause (2026-12-19 11:20)
+
+Console lab runs (`--lab --allow-console`, mock `fixed_list`, build 135), each forcing the altar's OnActivate with `prid <ref>` and `activate player 1`. Plain `activate player` does not run OnActivate, so it is no test.
+
+| Save | Altar | Shim | Result | Session |
+|---|---|---|---|---|
+| `20261219_102530_8513_t01158` (Haiku) | Anvil Kynareth `6C404` | current | no message | `20261219_105648_1898` |
+| same | same, `activate player` | pre-08:00 backup | no message | `20261219_105205_5223` |
+| `20261218_170516_83a8_t01105` | Skingrad Julianos `14ED4` | current | "Make a pilgrimage…" | `20261219_105529_efbe` |
+| `20261218_170516_83a8_t01105`, `player.moveto 6c404` | Anvil Kynareth | current | no message | `20261219_110019_f977` |
+| `NG_models_terra_01_t00020` (tutorial), `moveto 6c404` | Anvil Kynareth | current | "Make a pilgrimage…" | `20261219_110240_5853` |
+| `20261218_170516_83a8_t01237` (after a Skingrad chapel visit), `coc` | Skingrad Julianos | current | "Make a pilgrimage…" | `20261219_110939_e191` |
+
+So neither the shim, the aim nor a save round trip is involved. The Anvil chapel fails in every save after a point in the lineage. A bisect over the 2589-node save chain (forced Anvil test at each probe) gives:
+
+- last good: `NG_models_terra_01_t01952`
+- first bad: `NG_models_terra_01_t02259`, saved after the tutorial's last dialogue (`0001E724` stages 10, 20), just before the sewer exit.
+
+`Knights.esp` (installed with the game) explains it:
+
+- quest `NDPilgrim` (`0x01002D41`) enables `NDAnvilDesecrationMarker` (the blood and bodies in the chapel), sets `ND00.AnvilChapelDesecrated` to 1 and runs `AnvilAltar*.setdestroyed 1` on all ten Anvil altars;
+- quest `ND10` (`0x01002D37`) later sets them back with `setdestroyed 0`, and does the same for the Bravil chapel, which is desecrated during the questline.
+
+`TESForm::SetDestroyed` sets form flag `0x2000`; a destroyed reference gets no activate prompt and its OnActivate does not run. That matches every failure, including the HUD without a hand icon. The shim's `pActivateRef` still named the altar, which is why `target` looked fine.
+
+## Fix
+
+- Shim: `nearby` entries carry `"destroyed":1` when form flag `0x2000` is set (`NearbyAddCell`). Installed in `E:\ViblivionQA\shims\play_wheel2\` (previous DLL kept as `vib_sdl2_shim.dll.bak_pre_destroyed`).
+- `protocol.nearby_raw` / `nearby_of`: non-actor rows show `destroyed: true`.
+- `PlaySession._destroyed_ref`: `go_to` to a destroyed reference is refused with a hint to use another town's chapel.
+- `care.DISEASE_CURE`: the chapel's main altar cures; side altars bless only after a wayshrine pilgrimage; destroyed altars cannot be used.
+- Lab console allows `prid`, `activate player [1]`, `player.moveto <ref>` and `coc <EditorID>` for this kind of experiment.
+
+## Verification
+
+- `tests/test_play_care.py::test_a_destroyed_altar_is_shown_and_not_walked_to`. Full suite passed; ruff clean.
+- Live: `20261219_112026_a0a3` from Haiku's save in the Anvil chapel. `nearby` lists the Altars of Kynareth, Mara, Julianos and Zenithar as `destroyed`, and `go_to 0006C404` is refused with the hint.

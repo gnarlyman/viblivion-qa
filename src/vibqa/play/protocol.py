@@ -605,6 +605,7 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
                 "hp": e.get("hp"),
                 "hp_base": e.get("hp_base"),
                 "sit_sleep": e.get("sit_sleep"),
+                "destroyed": e.get("destroyed") == 1,
             }
         )
     out.sort(key=lambda r: r["dist"])
@@ -673,6 +674,10 @@ def nearby_of(obs: dict[str, Any], name_of: Any) -> list[dict[str, Any]]:
             if isinstance(hp, (int, float)) and isinstance(hb, (int, float)) and hb > 0:
                 item["health_pct"] = int(round(100.0 * max(0.0, min(1.0, hp / hb))))  # the enemy health bar
             item.update(rest_state(r))
+        elif r.get("destroyed"):
+            # SetDestroyed (AI-308): the game will not activate it, e.g. Knights of the Nine's
+            # desecrated altars.
+            item["destroyed"] = True
         out.append(item)
     return out
 
