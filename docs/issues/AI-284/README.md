@@ -39,6 +39,11 @@ A first version of the water hint ("You are swimming ... get out first") used `i
 
 Why the journal does not open is unknown. It may be a quest script that blocks activation until a later stage or until Maglir is present. It may also be a Viblivion defect. Classify it only after Retail `Oblivion.exe` is checked from the same save at the same journal.
 
+## Game data check (2026-12-19)
+
+In `Oblivion.esm`, the journal's base record `0002A577` is `FGD01BrenusAstisJournal`. It has no script (no `SCRI`), and its `DATA` flags are 0, so it can be taken. Nothing in the record blocks activation, so a Viblivion defect is now more likely than a quest script. The Retail check is still the deciding test.
+
+Haiku v17bn (`20261219_041057_b0b4`, turns 1910-1934) reached the journal a third time. It was refused, then kept edging forward until the run stalled. After six failed tries, the refusal now tells the agent to stop, set the task aside in a plan, and do other paid work.
 ## Verification
 
 `tests/test_play_retreat_chase.py::test_an_activation_that_never_does_anything_is_refused_after_three_tries`. Live check pending.

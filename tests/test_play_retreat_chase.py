@@ -360,6 +360,8 @@ def test_an_activation_that_never_does_anything_is_refused_after_three_tries():
     s.turns.append(inert)
     out = session.PlaySession._inert_activation(s, act)
     assert out["outcome"] == "refused" and "3 times and nothing happened" in out["hint"]
+    s.turns = [inert] * 6  # still trying: say to set the task aside
+    assert "set this task aside" in session.PlaySession._inert_activation(s, act)["hint"]
     s.turns = [inert, inert, worked, inert]  # it opened once since: only later failures count
     assert session.PlaySession._inert_activation(s, act) is None
     s.turns = [inert]  # one try from the water: say to get out first

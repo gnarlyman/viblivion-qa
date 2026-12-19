@@ -2652,6 +2652,14 @@ class PlaySession:
             }
         if tries < PlaySession.INERT_TRIES:
             return None
+        if tries >= 2 * PlaySession.INERT_TRIES:
+            # AI-284: Haiku v17bn went on edging toward the Fallen Rock Cave journal for 20 more turns.
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": f"{name} has failed {tries} times. It cannot be used from here, and walking closer "
+                        "will not change that. Stop now: set this task aside in a plan and do other paid "
+                        "work, or ask the quest giver about it.",
+            }
         return {
             "outcome": "refused", "frames": 0, "steps": 0,
             "hint": f"You activated {name} {tries} times and nothing happened: no menu opened, it is still "
