@@ -485,3 +485,23 @@ def test_dialogue_marks_unheard_topics_that_lead_to_work():
     menu["options"][0].pop("work_topic")
     opportunities.annotate_work_topics(s, menu)
     assert "work_topic" not in menu["options"][0]
+
+
+def test_a_job_finished_on_an_earlier_branch_is_not_offered_again():
+    # AI-291: completed_quests was empty after a restart, so a paid, finished job kept being
+    # listed and the driver went back to its giver over and over.
+    s = _reader()
+    s.quest_updates = quest_log.Updates()
+    s.quest_catalog = {
+        1: quest_log.Quest("Paranoia", ((10, "Meet at midnight."), (100, "He paid me.")), frozenset({1})),
+    }
+    s.saved_journal = quest_log.SavedJournal(((1, 10, 0),), 1)
+    assert not quest_log.finished(s.quest_catalog, s.saved_journal, "Paranoia")
+    assert any(r["title"] == "Paranoia" for r in _search(s, query="Skingrad")["jobs"])
+    s.saved_journal = quest_log.SavedJournal(((1, 100, 1), (1, 10, 0)), 1)
+    assert quest_log.finished(s.quest_catalog, s.saved_journal, "Paranoia")
+    result = _search(s, query="Skingrad")
+    assert not any(r["title"] == "Paranoia" for r in result["jobs"])
+    assert result["already_finished"] == ["Paranoia"] and "do not ask again" in result["finished_note"]
+    journal = quest_log.query(s.quest_catalog, s.saved_journal, "Paranoia")
+    assert journal["quests"][0]["finished"] is True
