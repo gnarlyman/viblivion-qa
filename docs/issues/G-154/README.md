@@ -41,3 +41,28 @@ Since 2026-12-18 a play session moves its game's dump into `<session>/crash/` on
 3. Run the same quit loop on Retail `Oblivion.exe`. Vanilla Oblivion is known to crash on exit sometimes, so a Retail match would make the quit crashes a non-issue.
 
 The audit scripts and outputs are in the session scratchpad (`save_audit/crashes.json`). Load records missing for crashes are tracked separately in [AI-253](../AI-253/README.md).
+
+## Dumps captured 2026-12-19 (build 135 `main-5a9f1a0-play`)
+
+On 2026-12-19, nine play sessions wrote a crash dump to `<session>/crash/` within about 3 s of the game being shut down (session stop, stall or driver failure; never mid-play). All are `0xC0000005`.
+
+| Crash site (RVA) | Count | Sessions | Source |
+|---|---|---|---|
+| `Oblivion64+0x6aecc` | 8 | `20261219_005800_409d`, `012106_c8ca`, `021940_8ecc`, `033035_8819`, `033035_d0b3`, `062656_cc91`, `080919_b9ab`, `095342_6fd9` | `NiSmartPointer.h:37` (NiPointer release, `mov rcx,[rcx]` on a freed object) |
+| `Oblivion64+0x2518bd` | 1 | `20261219_071205_f6db` | `FaderManager.cpp:201`: this is [G-137](../G-137/README.md) (fix in fork PR #23) |
+
+Stack of the `0x6aecc` crash (`20261219_095342_6fd9`, `Oblivion64.exe.26528.dmp`; lines resolved with dbghelp against the build PDB):
+
+```
+00 Oblivion64+0x6aecc   NiSmartPointer.h:37            NiPointer<T> release (object already freed)
+01 Oblivion64+0x7e22f2  (no public symbol)             compiler-generated dynamic atexit destructor of a global NiPointer
+02 Oblivion64+0x80bd96  ucrt onexit.cpp:204
+04 Oblivion64+0x80be71  ucrt onexit.cpp:160
+05 Oblivion64+0x80af0a  ucrt exit.cpp:230
+07 Oblivion64+0x80b007  ucrt exit.cpp:199
+08 Oblivion64+0x7e3044  exe_common.inl:295             main returned, CRT runs static destructors
+```
+
+**Reading:** after `WinMain` returns, the CRT destroys a global `NiPointer<...>` whose object has already been freed during engine teardown (static-destruction order). This is a quit-time crash, the same class as G-137. Players see a crash (WER) on exit; it does not affect play.
+
+**Next:** name the global (resolve frame 01's private symbol, e.g. `ln` with a PDB-loaded cdb session or a `SymEnumSymbols` scan near RVA `0x7e22f2`), and compare quitting on Retail `Oblivion.exe` (vanilla is known to crash on exit sometimes).
