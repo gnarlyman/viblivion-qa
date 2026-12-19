@@ -448,6 +448,10 @@ class World:
             window = f"{start:02d}:00-{(start + duration) % 24:02d}:00"
             active = known_hour and (hour - start) % 24 < duration
             hit = {"place": place, "hours": window, "conditional": conditional}
+            # AI-298: "Fighters Guild" is in every town. Haiku v17bw waited in Skingrad's for Modryn
+            # Oreyn, whose guild is Chorrol's. Name the town when the place does not.
+            if (town := self._region(cell)) and town.casefold() not in place.casefold():
+                hit["town"] = town
             if known_hour:
                 hit["now"] = bool(active)
             if (uncertain, active, hit) not in options:
