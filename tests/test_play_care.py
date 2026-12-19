@@ -504,6 +504,21 @@ def test_safety_recheck_blocks_potions_and_casts_on_new_danger(monkeypatch):
     assert not {"heal_cast", "heal_inventory"} & set(s.log)
 
 
+@pytest.mark.parametrize("potion", [True, False])
+def test_a_potion_is_drunk_with_a_foe_near_because_the_inventory_pauses(monkeypatch, potion):
+    # AI-323: Haiku 269e had heal refused as unsafe five times with a potion in its pack and gave up.
+    s = _session(monkeypatch, hp=60, potion=potion)
+    s.new_game, s.turns = True, []
+    s.cur["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [200, 0, 0]}]
+    result = care.heal(s)
+    if potion:
+        assert result["uses"] and result["uses"][0]["name"] == "Potion"
+        assert result["outcome"] in ("restored", "partial")
+        assert "heal_cast" not in s.log
+    else:
+        assert result["outcome"] == "unsafe" and not result["uses"]
+
+
 def test_new_damage_during_cast_does_not_open_potion_menu(monkeypatch):
     s = _session(monkeypatch, hp=72, potion=True)
     _learned_heal(s)
@@ -1325,3 +1340,20 @@ def test_a_remembered_foe_is_recognized_whichever_way_its_id_is_written():
     PlaySession._compare_to_beaten(fake, visible, obs)
     assert "Timber Wolf" in visible["nearby"][0]["beat_you_before"]
     assert strong["0001E5F6"]["cells"] == ["00007BA0"]
+
+
+def test_a_placeholder_give_up_or_one_in_a_fight_is_refused_once():
+    # AI-323: Haiku 269e sent give_up "placeholder" at 32 HP meaning to drink a potion.
+    from vibqa.play import session as play
+
+    s = SimpleNamespace(new_game=True, turns=[], cur={"hp": 32.0, "pos": [0.0, 0.0, 0.0], "nearby": []})
+    refused = play.PlaySession._hasty_give_up(s, {"type": "give_up", "reason": "placeholder"})
+    assert refused["outcome"] == "refused" and "use heal" in refused["hint"]
+    real = {"type": "give_up", "reason": "The quest cannot be finished from this save: Kvatch is gone."}
+    assert play.PlaySession._hasty_give_up(s, real) is None
+    s.cur["nearby"] = [{"ref": "0xFF000010", "base": "0x00012345", "ft": 36, "pos": [200.0, 0.0, 0.0],
+                        "dead": 0, "hostile": 1}]
+    assert play.PlaySession._hasty_give_up(s, real)["outcome"] == "refused"
+    s.turns = [{"actor": "model", "action": {"type": "give_up", "reason": "placeholder"}}]
+    assert play.PlaySession._hasty_give_up(s, real) is None  # asked twice
+    assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None

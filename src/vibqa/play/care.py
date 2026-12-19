@@ -568,6 +568,20 @@ class _Recovery:
             return self.measure(potion, before)
         return self.stop()
 
+    def potion_under_fire(self) -> str:
+        """AI-323: drink with a foe near. The inventory pauses the game, so a potion is safe where
+        a cast is not. Haiku 269e (t58-t66) had heal refused as unsafe five times with a Weak Potion
+        of Healing in its pack, the Ringleader 200 units off, and gave up at 32 of 164 HP."""
+        saved, self.radius = self.radius, -1.0  # no foe distance stops the drink
+        drunk = len(self.uses)
+        try:
+            outcome = self.drink_potion()
+        finally:
+            self.radius = saved
+        if len(self.uses) > drunk:
+            return outcome or "partial"
+        return "unsafe"
+
     def cast_heal(self, spell: dict[str, Any]) -> str:
         if reason := self.settle_controls():
             return reason
@@ -642,6 +656,11 @@ class _Recovery:
             getattr(self.s, "new_game", False) and skills.swimming(self.s.cur)
             and self.s.cur.get("mode") == 1 and _number(self.hp) and 0 < self.hp < self.goal - 0.5
         )
+        if (
+            not surface and getattr(self.s, "new_game", False) and self.stop() == "unsafe"
+            and not skills.swimming(self.s.cur) and self.s.magic and self.may_have_potion()
+        ):
+            return self.potion_under_fire()
         if not surface and (reason := self.stop()):
             return reason
         if not self.s.magic:

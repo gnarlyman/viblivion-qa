@@ -2994,6 +2994,36 @@ class PlaySession:
 
     WEDGED_WINDOW, WEDGED_WALKS, WEDGED_RADIUS = 8, 6, 500.0
 
+    PLACEHOLDER_REASONS = ("placeholder", "none", "n/a", "na", "tbd", "todo", "reason", "-")
+
+    def _hasty_give_up(self, action: dict[str, Any]) -> dict | None:
+        """AI-323: give_up ends the whole session. Refuse it once when it has no real reason or a
+        foe is close; a second give_up in a row goes through. Haiku 269e (t66) sent give_up with
+        reason "placeholder" while its `why` said it would drink a Weak Potion of Healing."""
+        if action.get("type") != "give_up" or not getattr(self, "new_game", False):
+            return None
+        cur = getattr(self, "cur", None) or {}
+        hp = cur.get("hp")
+        if not isinstance(hp, (int, float)) or hp <= 0:
+            return None
+        turns = getattr(self, "turns", None) or []
+        last = next((r for r in reversed(turns) if r.get("actor") == "model"), {})
+        if (last.get("action") or {}).get("type") == "give_up":
+            return None  # asked twice: it means it
+        reason = str(action.get("reason") or "").strip()
+        placeholder = len(reason) < 12 or reason.casefold() in PlaySession.PLACEHOLDER_REASONS
+        near = skills._hostiles(cur, skills.HOSTILE_NEAR)
+        if not placeholder and not near:
+            return None
+        why = "a foe is close" if near else f"the reason ({reason or 'empty'}) explains nothing"
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": f"give_up ends this whole session for good, and {why}. You are alive at {hp:.0f} HP. "
+                    "To drink a potion, use heal: it drinks one even with a foe near, since the "
+                    "inventory pauses the game. Otherwise attack, retreat or leave by a door. Send "
+                    "give_up again next turn only if you really mean to stop playing.",
+        }
+
     WEDGED_ROUTES = ("go_to", "travel", "rejoin_path", "snap_pathgrid")
 
     @staticmethod
@@ -3512,7 +3542,8 @@ class PlaySession:
             action = reply["action"]
             self.note = reply.get("note") or ""
             actor = "human" if dec.get("source") == "external" else "model"
-            if action["type"] in ("done", "give_up"):
+            hasty = PlaySession._hasty_give_up(self, action) if actor == "model" else None
+            if action["type"] in ("done", "give_up") and not hasty:
                 rec = {
                     "turn": self.turn_index,
                     "attempt": self.attempt,
@@ -3539,7 +3570,7 @@ class PlaySession:
             self._shown_menu = mobs.get("menu") or {}
             if self._shown_menu.get("kind") != "alchemy":
                 self._brew_batch = None  # a batch lasts while the alchemy menu stays open
-            skill = self._skill_for(action)
+            skill = (lambda refusal=hasty: refusal) if hasty else self._skill_for(action)
             if skill is not None:
                 rec = self._run_go_to(action, actor=actor, decision=dec, model_obs=mobs, fn=skill)
                 last = P.last_summary(action, before, self.cur)
