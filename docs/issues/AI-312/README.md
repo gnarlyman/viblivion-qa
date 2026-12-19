@@ -13,4 +13,4 @@
 
 ## Verification
 
-- `tests/test_play_care.py::test_fast_travel_from_the_game_opens_the_map_first`. Live check pending.
+- `tests/test_play_care.py::test_fast_travel_from_the_game_opens_the_map_first`. Live check passed: DeepSeek v15dq (`20261219_140648_28fc`) t134 replied `fast_travel` from gameplay; the harness pressed map, and at t136 it fast-travelled to Fallen Rock Cave.
