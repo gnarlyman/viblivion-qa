@@ -1,7 +1,7 @@
 # AI-294: nothing said which people were asleep, so a vampire could not find someone to feed on
 
 - **Domain:** AI Play / senses (QA Shim `tools/vib_shim/vib_sdl2_shim.cpp`, `src/vibqa/play/symbols.py`, `protocol.py`, `vision.py`, `care.py`)
-- **Status:** Shim and harness fix in place; live check pending.
+- **Status:** FIXED in the QA harness (`15ee436`), verified live.
 - **Seen in:** DeepSeek v15cr, `20261219_062656_bb4a`, model turns 291-607 (build 135, goal `kvatch_gear`).
 
 ## What happened
@@ -26,6 +26,5 @@
 
 - `tests/test_play_care.py::test_a_sleeping_person_is_marked_asleep_and_found_by_survey`.
 - Shim rebuilt (`vibqa build-shim`) and installed into the WebUI play shim path `E:\ViblivionQA\shims\play_wheel2\vib_sdl2_shim.dll` (sha256 `ea3312a1…`). The old DLL is kept as `.bak_pre_sit_sleep`.
-- Live, DeepSeek v15ct (`20261219_071747_bd7e`): the first observations carry `sit_sleep` 0 (8 rows) and 4 (2 seated people). Still to see: 9 on a sleeper at night.
-
-- **Verified live:** DeepSeek v15ct (20261219_071747_bd7e) read 427 sleeper rows (sit_sleep 9). It found sleeping patrons with `survey "sleeping"` in The Count's Arms, left the locked private rooms alone, fed, and Vampirism dropped from 100 to 50 by model turn 284.
+- Live, DeepSeek v15ct (`20261219_071747_bd7e`): the first observations carry `sit_sleep` 0 (8 rows) and 4 (2 seated people).
+- **Verified live:** the same run read 427 sleeper rows (`sit_sleep` 9). It found sleeping patrons with `survey "sleeping"` in The Count's Arms, left the locked private rooms alone, fed, and Vampirism dropped from 100 to 50 by model turn 284.
