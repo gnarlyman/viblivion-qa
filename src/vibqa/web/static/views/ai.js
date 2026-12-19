@@ -92,6 +92,12 @@ function buildBadge(s) {
   return `<span class="ai-build mono" title="${esc(tip)}">build ${esc(s.build_id)}</span>`;
 }
 
+// Gold carried now, from the session's live status.
+function goldBadge(s) {
+  if (!Number.isFinite(s.gold)) return "";
+  return `<span class="ai-gold-pill mono" title="Gold carried now">${esc(s.gold.toLocaleString())} gold</span>`;
+}
+
 // ---- overview ----
 function cardBody(s) {
   const title = s.label || s.session_id;
@@ -109,7 +115,7 @@ function cardBody(s) {
       ? `<div class="ai-card-line mono">${esc(actionText(s.last_action))}${s.last_outcome ? ` → <b>${esc(s.last_outcome)}</b>` : ""}</div>`
       : "";
   return `
-    <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${buildBadge(s)}${stateBadge(s)}</div>
+    <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${goldBadge(s)}${buildBadge(s)}${stateBadge(s)}</div>
     ${s.location ? `<div class="ai-location">${esc(s.location)}</div>` : ""}
     ${s.priority ? `<div class="ai-priority"><span>Goal</span> ${esc(s.priority)}</div>` : ""}
     <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}${s.driver ? ` / <span class="mono">${esc(s.driver)}</span>` : ""}</div>
@@ -508,7 +514,7 @@ async function renderDetail(root, sid) {
       eyebrow: ["AI Sessions", s.location || d.observation?.place].filter(Boolean).join(" · "),
       title: s.label || s.session_id,
       subtitle: `${esc(d.goal_text || "")}`,
-      actions: `${buildBadge(s)} ${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
+      actions: `${goldBadge(s)} ${buildBadge(s)} ${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
         ${d.timeline_url ? `<a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}
         ${s.active ? `<button class="btn btn-danger-ghost ai-stop" ${stopping ? "disabled" : ""}>${stopping ? "Stopping…" : "Stop run"}</button>` : ""}
         ${s.checkpoint_id && s.campaign ? `<a class="btn btn-primary" href="#ai?start=1&from=${encodeURIComponent(s.checkpoint_id)}">Continue from save</a>` : ""}`,
@@ -521,6 +527,7 @@ async function renderDetail(root, sid) {
       `<div class="ai-location ai-location-now"><span class="stat-label">Location</span><strong>${esc(s.location || d.observation?.place || "–")}</strong></div>`,
       statTile("Turn", esc(s.turn ?? "–"), s.max_turns ? `of ${esc(s.max_turns)}` : ""),
       statTile("Health", s.hp !== undefined && s.hp !== null ? esc(Math.round(s.hp)) : "–"),
+      statTile("Gold", Number.isFinite(s.gold) ? `<span class="ai-gold-value">${esc(s.gold.toLocaleString())}</span>` : "\u2013", "carried now"),
       statTile("Level", esc(s.level ?? "–"), d.character?.ready_to_level_up ? "Ready to level up" : ""),
       statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
       statTile("Build", esc(s.build_id ?? "–"), esc([s.build_label, s.build_sha].filter(Boolean).join(" · "))),

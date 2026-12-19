@@ -746,6 +746,8 @@ class PlaySession:
         }
         if self.cur.get("cell_id") and hasattr(self.world, "location_label"):
             st["location"] = self.world.location_label(self.cur["cell_id"], self.cur.get("pos"))
+        if (gold := PlaySession._live_gold(self.cur)) is not None:
+            st["gold"] = gold  # shown on the AI Sessions cards and session header
         if self.new_game:
             st["plan"] = self.progress.agenda.status(self)
         if self._ctl_cmd:
@@ -3011,6 +3013,19 @@ class PlaySession:
                         entry["practice_free"] = how
             out.append(entry)
         return out
+
+    @staticmethod
+    def _live_gold(obs: dict[str, Any] | None) -> int | None:
+        """Gold carried now: the shim's watched count of item 0000000F, else the possessions list."""
+        obs = obs or {}
+        watched = (obs.get("watch") or {}).get("i0000000F")
+        if type(watched) is int:
+            return watched
+        bag = obs.get("possessions") or {}
+        for item in bag.get("items") or ():
+            if P.fmt_id(P.parse_hex_id(item.get("id"))) == "0000000F" and type(item.get("count")) is int:
+                return item["count"]
+        return 0 if bag.get("items_complete") is True else None
 
     @staticmethod
     def _map_first(parsed: Any, mobs: dict[str, Any]) -> Any:

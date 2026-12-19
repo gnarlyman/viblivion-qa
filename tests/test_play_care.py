@@ -1176,3 +1176,12 @@ def test_fast_travel_from_the_game_opens_the_map_first():
     assert play.PlaySession._map_first(parsed, on_map) is parsed
     walk = {"action": {"type": "go_to", "ref": "0001DBFB"}, "why": "", "note": ""}
     assert play.PlaySession._map_first(walk, {"mode": "game", "menu": None}) is walk
+
+def test_live_gold_reads_the_watched_count_then_the_possessions():
+    from vibqa.play import session as play
+
+    assert play.PlaySession._live_gold({"watch": {"i0000000F": 160}}) == 160
+    bag = {"items": [{"id": "0x0000000F", "count": 42}], "items_complete": True}
+    assert play.PlaySession._live_gold({"possessions": bag}) == 42
+    assert play.PlaySession._live_gold({"possessions": {"items": [], "items_complete": True}}) == 0
+    assert play.PlaySession._live_gold({}) is None

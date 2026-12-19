@@ -361,6 +361,7 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     node = _checkpoint(d, st, res if isinstance(res, dict) else None, man if isinstance(man, dict) else {})
     level = (node.get("advancement") or {}).get("level") or (mo.get("last_checkpoint") or {}).get("level")
     card["level"] = level if type(level) is int and level > 0 else None
+    card["gold"] = st.get("gold") if type(st.get("gold")) is int else None  # live, from the session status
     location = st.get("location") or mo.get("place")
     saved_place = ""
     if node and (not location or not card["level"]):
