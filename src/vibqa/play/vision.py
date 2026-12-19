@@ -818,6 +818,10 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         term = term[:-1]
     if term == "enemies":
         term = "enemy"
+    if "cure disease" in term and not term.startswith("spell merchant"):
+        # AI-310: Haiku v17ck surveyed "potion merchant Cure Disease" (no hits) for 100 turns; the spell
+        # lists of spell merchants are searchable by effect.
+        term = "spell merchant cure disease"
     hits: list[dict[str, Any]] = []
     services = (
         "trainer", "potion merchant", "armor merchant", "repair service", "spell merchant",

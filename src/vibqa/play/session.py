@@ -2733,8 +2733,9 @@ class PlaySession:
         "Destroyed altars belong to a desecrated chapel: the Anvil Chapel of Dibella (and later in the "
         "Knights of the Nine quests the Bravil chapel) has every altar destroyed, the main Altar of the Nine "
         "included, so there is no cure or blessing anywhere in it until those quests restore it. "
-        "To cure a disease instead: buy a Cure Disease potion from an alchemist or potion merchant "
-        "(survey \"potion merchant\"), or travel to another town's chapel and activate its main altar, "
+        "To cure a disease instead: buy a Cure Disease spell (survey \"spell merchant cure disease\"), "
+        "or a Cure Disease potion if a potion merchant's Barter list shows one, "
+        "or travel to another town's chapel and activate its main altar, "
         "for example the Great Chapel of Julianos in Skingrad or the Great Chapel of Stendarr in Chorrol."
     )
 

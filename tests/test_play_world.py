@@ -490,6 +490,9 @@ def test_spell_merchant_matches_spells_and_schools_without_claiming_stock(tmp_pa
         assert not vision.survey(s, "spell merchant novice Remedy")
         assert not vision.survey(s, "spell merchant Gift")
         assert not vision.survey(s, "spell merchant Conjuration")
+        # AI-310: a cure query in any wording searches the spell merchants' lists.
+        cure = vision.survey(s, "spell merchant cure disease")
+        assert vision.survey(s, "potion merchant Cure Disease") == cure
         npc = dict(ft=35, ref="00000011", base="00000001", pos=[5, 10, 0], dead=0, hostile=0)
         cur["nearby"] = [npc]
         [seller] = vision.compact(vision.survey(s, "living spell merchant Remedy"))

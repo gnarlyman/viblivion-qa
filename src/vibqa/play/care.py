@@ -59,7 +59,8 @@ def vampirism(obs: dict[str, Any]) -> dict[str, Any] | None:
 
 
 DISEASE_CURE = (
-    "Diseases do not wear off. Cure one with a Cure Disease potion or spell, or by praying at a "
+    "Diseases do not wear off. Cure one with a Cure Disease spell (survey \"spell merchant cure disease\" "
+    "finds who sells one; it is Restoration), a Cure Disease potion, or by praying at a "
     "chapel's main altar (activate it; the side altars of single gods bless only after a pilgrimage to "
     "their wayshrine). An altar marked destroyed, like those of the desecrated Anvil chapel, cannot be used."
 )

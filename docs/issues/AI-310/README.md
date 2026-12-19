@@ -1,0 +1,19 @@
+# AI-310: a disease cure search found nothing, and Haiku circled Anvil for 100 turns
+
+- **Domain:** AI Play / survey (`src/vibqa/play/vision.py::survey`, `care.DISEASE_CURE`)
+- **Status:** **Harness fix in place; live check pending.**
+- **Seen in:** Haiku v17ck `20261219_115927_aea9`, build 323, t80-t187, with Wither, Helljoint and Witbane.
+
+## What happened
+
+- After the AI-308 refusal (Anvil's altars are destroyed) Haiku planned to cure with a potion or spell.
+- `survey "potion merchant Cure Disease"` returned 0 hits; `survey "potion merchant"` listed Felen Relas and Wilbur, whom it had already bartered with. It went back to the desecrated chapel to look for a priest, waited, visited the Mages Guild and a house, and surveyed again.
+
+## Fix
+
+- Any survey whose query contains "cure disease" is read as `spell merchant cure disease`, which searches the spell merchants' spell lists by name, school and effect (`world.service_info`).
+- `care.DISEASE_CURE` and the destroyed-altar hint name that query, and say a potion counts only if a Barter list shows one.
+
+## Verification
+
+- `tests/test_play_world.py::test_spell_merchant_matches_spells_and_schools_without_claiming_stock` (new assertion). Live check pending.
