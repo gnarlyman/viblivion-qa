@@ -25,4 +25,5 @@
 ## Verification
 
 - `tests/test_play_care.py::test_a_sleeping_person_is_marked_asleep_and_found_by_survey`.
-- Shim rebuilt (`vibqa build-shim`). A live check is pending: `sit_sleep` 9 on a sleeper at night.
+- Shim rebuilt (`vibqa build-shim`) and installed into the WebUI play shim path `E:\ViblivionQA\shims\play_wheel2\vib_sdl2_shim.dll` (sha256 `ea3312a1…`). The old DLL is kept as `.bak_pre_sit_sleep`.
+- Live, DeepSeek v15ct (`20261219_071747_bd7e`): the first observations carry `sit_sleep` 0 (8 rows) and 4 (2 seated people). Still to see: 9 on a sleeper at night.
