@@ -2599,10 +2599,22 @@ class PlaySession:
                 tries += 1
             else:
                 tries = 0  # it worked at least once since: count only the failures after that
+        target = (self.cur or {}).get("target") or {}
+        name = (
+            self.name_of(target.get("ref"), target.get("base"))
+            or self.name_of(key(target.get("ref")) or None, key(target.get("base")) or None)
+            or target.get("name") or "the target"
+        )
+        if tries and skills.swimming(self.cur or {}) and target.get("form_type") != 24:
+            # AI-284: the journal sat on a ledge 48 units above the water; every try was from the water.
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": f"You are swimming, and {name} did not respond from the water. Get out first: go to "
+                        "dry ground next to it (survey for a shore, ledge or path), or jump at a low edge, "
+                        "then stand by it and activate.",
+            }
         if tries < PlaySession.INERT_TRIES:
             return None
-        name = self.name_of(((self.cur or {}).get("target") or {}).get("ref"),
-                            ((self.cur or {}).get("target") or {}).get("base")) or "this"
         return {
             "outcome": "refused", "frames": 0, "steps": 0,
             "hint": f"You activated {name} {tries} times and nothing happened: no menu opened, it is still "

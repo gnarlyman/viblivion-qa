@@ -29,7 +29,13 @@ Replayed on the 25 most recent sessions, it fires only on true repeats:
 - an occupied bed (`20261218_233931_0d79`, also caught by the bed guard),
 - an already harvested Viper's Bugloss (`20261219_000153_6723` t326).
 
-## Open question
+## Cause found in the next run
+
+Haiku v17bg (`20261219_020506_668b`, model turns 196-217) went back to the journal with the guard on. Its own reasons show it was in the water the whole time (`body.in_water` 1): the journal sits on a ledge about 48 units above it. Every activation came from the water, so the journal never opened. The guard refused correctly, but its hint did not mention the water, and the run stalled again.
+
+Now, after one try that opened nothing while the player is in water, a non-door activate is refused with "You are swimming ... Get out first: go to dry ground next to it, or jump at a low edge, then stand by it and activate."
+
+## Remaining question
 
 Why the journal does not open is unknown. It may be a quest script that blocks the activation until a later stage or until Maglir is present. It may also be a Viblivion defect in scripted book activation. Classify it only after Retail `Oblivion.exe` is checked from the same save at the same journal.
 
