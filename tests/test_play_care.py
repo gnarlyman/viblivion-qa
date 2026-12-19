@@ -936,3 +936,41 @@ def test_a_heal_refused_while_the_foe_stands_off_is_allowed_next_time():
     boar["pos"] = [274.0, 0.0, 0.0]
     s.cur["hp"] = 30.0  # something is hurting you
     assert not care._standoff(s)
+
+
+def test_a_vampire_fast_travel_into_daylight_is_refused_and_burning_opens_arena_doors():
+    """AI-292: DeepSeek v15cq fast travelled at 1:30 to the Arena, arrived at 8:31 and burned to death
+    at Arena District doors the pit guard refused."""
+    from types import SimpleNamespace
+
+    from vibqa.play import session as S
+
+    effects = [
+        {"code": "SUDG", "active": True, "magnitude": 4}, {"code": "VAMP", "active": True, "magnitude": 75}
+    ]
+    cur = {"game_hour": 1.5, "cflags": 16, "cell_id": "0x0000AC08", "pos": [0, 0, 0],
+           "possessions": {"effects": effects}}
+    far = SimpleNamespace(walk_estimates=lambda *a: (191490.0, {}))
+    near = SimpleNamespace(walk_estimates=lambda *a: (30000.0, {}))
+    s = SimpleNamespace(new_game=True, cur=cur, world=far, FAST_TRAVEL_UNITS_PER_HOUR=25000.0,
+                        FAST_TRAVEL_UNKNOWN_HOURS=12.0)
+    action = {"type": "fast_travel", "query": "Imperial City Arena"}
+    out = S.PlaySession._sun_travel(s, action)
+    assert out["outcome"] == "refused" and "daylight" in out["hint"] and "09:" in out["hint"]
+    s.world = near  # 1.2 hours: arrives before dawn
+    assert S.PlaySession._sun_travel(s, action) is None
+    s.world = None  # no estimate: assume a long trip
+    assert S.PlaySession._sun_travel(s, action)["outcome"] == "refused"
+    s.cur = {**cur, "possessions": {"effects": []}}
+    assert S.PlaySession._sun_travel(s, action) is None
+
+    burning = {**cur, "game_hour": 8.6, "hp": 50.0, "mode": 1, "target": {"ref": "0x00037873"}}
+    arena = SimpleNamespace(cur=burning, peak_hp=158.0, magic=None,
+                            ARENA_PIT_GATES=S.PlaySession.ARENA_PIT_GATES,
+                            ARENA_FIGHT_GATES=S.PlaySession.ARENA_FIGHT_GATES)
+    assert S.PlaySession._arena_pit_unready(arena) is None  # district door: shelter
+    arena.cur = {**burning, "target": {"ref": "0x00127671"}}
+    assert S.PlaySession._arena_pit_unready(arena)["outcome"] == "refused"  # the fight door stays shut
+    arena.cur = {**burning, "game_hour": 22.0}
+    arena.cur["target"] = {"ref": "0x00037873"}
+    assert S.PlaySession._arena_pit_unready(arena)["outcome"] == "refused"  # not burning: guarded

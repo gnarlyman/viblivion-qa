@@ -872,6 +872,7 @@ def retreat_healing(session: Any, ref: str) -> dict:
         and selected in retreat_spells(now, session.magic)
     ):
         prepared = (selected, row["stats"]["magicka_cost"])
+        session.heal_cost = float(row["stats"]["magicka_cost"])  # AI-292 attack reserve
     if now.get("cell_id") != start.get("cell_id") or now.get("mode") != 1:
         return {"outcome": "interrupted", "steps": worker.steps, "frames": worker.frames}
     result = skills.retreat(session, ref, healing_spell=prepared)

@@ -2093,7 +2093,7 @@ def attack(
             spell and lined_up and ent["hostile"] and ent["dead"] == 0 and _target_ref(obs) == ref
             and (d3 <= ATTACK_REACH or math.dist(obs["pos"], ent["pos"]) <= PICK_DIST)
             and (obs.get("possessions") or {}).get("selected_spell") == spell["id"]
-            and (obs.get("mp") or 0) >= spell["cost"] and not swimming(obs)
+            and (obs.get("mp") or 0) >= spell["cost"] + spell.get("reserve", 0.0) and not swimming(obs)
         )
         if can_cast and _touch_bystander(obs, ref):
             can_cast = False

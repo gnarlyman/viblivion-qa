@@ -632,3 +632,32 @@ def test_lab_console_commands_need_a_lab_session():
     assert v3.LAB_COMMAND.fullmatch("player.placeatme 0005b2a8 1")
     assert v3.LAB_COMMAND.fullmatch("player.restoreav health 200")
     assert not v3.LAB_COMMAND.fullmatch("player.additem 0000000f 1000")
+
+
+HEAL = dict(effect="Restore Health", range="self", magnitude=10, duration=0, area=0, hostile=False,
+            detrimental=False)
+
+
+@pytest.mark.parametrize("mp, chosen", [(30, False), (40, True)])
+def test_an_attack_spell_leaves_magicka_for_one_heal(monkeypatch, mp, chosen):
+    # AI-292: Haiku v17bq spent its magicka on Cold Touch against a Timber Wolf, then could not heal.
+    s = _fighter()
+    s.cur["mp"] = mp
+    s.cur["possessions"]["selected_spell"] = SPELL
+    s.magic.lookup = lambda label, **_: [HEAL] if label == "Heal" else [EFFECT]
+    rows = [
+        dict(i=1, label="Heal", stats={"magicka_cost": 12}, category="Spells"),
+        dict(i=2, label="Cold", stats={"magicka_cost": 26}, category="Spells", equipped=True),
+    ]
+
+    def step(tf, kind):
+        s.cur.update(mode=2 if kind == "battle_magic" else 1, frames_run=tf.frames)
+        return s.cur
+
+    s.step = step
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **k: dict(kind="magic", options=rows))
+    choice, _, _ = combat_magic.prepare(s, REF)
+    assert s.heal_cost == 12.0
+    assert bool(choice) == chosen
+    if choice:
+        assert choice["reserve"] == 12.0

@@ -2018,14 +2018,20 @@ class PlaySession:
     # Arena District entrances are closed to an unprepared fighter too.
     # v15m tried a third Arena door 00037872 and the Arena Entrance gate 0003787C.
     ARENA_PIT_GATES = frozenset({"00127671", "00091B7E", "00037873", "00037874", "00037872", "0003787C"})
+    ARENA_FIGHT_GATES = frozenset({"00127671", "00091B7E"})  # Bloodworks "Door to Arena" and pit gate
 
     def _arena_pit_unready(self) -> dict | None:
         """Refuse the pit gate without an instant healing potion or at reduced health. AI-251 v15c
         died to a Pit Dog with heals refused, and v15f walked back toward a match with no potions."""
         obs = self.cur
-        if skills._target_ref(obs) not in self.ARENA_PIT_GATES:
+        target = skills._target_ref(obs)
+        if target not in self.ARENA_PIT_GATES:
             return None
-        potion = belongings.emergency_potion(obs.get("possessions") or {}, getattr(self, "magic", None))
+        # AI-292: a vampire burning in the Arena District sun tried these doors for shelter five
+        # times and died outside. The pit's own gates stay closed; the district doors lead indoors.
+        if target not in PlaySession.ARENA_FIGHT_GATES and ((care.vampirism(obs) or {}).get("now")):
+            return None
+        potion =belongings.emergency_potion(obs.get("possessions") or {}, getattr(self, "magic", None))
         peak = getattr(self, "peak_hp", None)
         hp = obs.get("hp")
         healthy = isinstance(hp, (int, float)) and isinstance(peak, (int, float)) and hp >= 0.95 * peak
@@ -2602,6 +2608,38 @@ class PlaySession:
             "hint": "You are a vampire and outdoors: waiting here would run into daylight, and the sun "
                     "would burn you, maybe to death. Go inside a building (an inn, shop or guild hall) "
                     "and wait there, or wait only until before 5:30.",
+        }
+
+    # AI-292: DeepSeek v15cq fast travelled Anvil to the Imperial City Arena, about 191,000 units,
+    # and the clock went from 1:30 to 8:31. Use a lower rate so the estimate errs long.
+    FAST_TRAVEL_UNITS_PER_HOUR = 25000.0
+    FAST_TRAVEL_UNKNOWN_HOURS = 12.0
+
+    def _sun_travel(self, action: dict[str, Any]) -> dict | None:
+        """Refuse a vampire's fast travel that would land outdoors in daylight (AI-292)."""
+        if action.get("type") != "fast_travel" or not getattr(self, "new_game", False):
+            return None
+        cur = self.cur or {}
+        hour = cur.get("game_hour")
+        if not care.vampirism(cur) or not isinstance(hour, (int, float)):
+            return None
+        hours = self.FAST_TRAVEL_UNKNOWN_HOURS
+        world = getattr(self, "world", None)
+        try:
+            est = world.walk_estimates(cur.get("cell_id"), cur.get("pos"), action.get("query", ""), []) \
+                if world else None
+        except (AttributeError, KeyError, TypeError, ValueError):
+            est = None
+        if est and math.isfinite(est[0]):
+            hours = est[0] / self.FAST_TRAVEL_UNITS_PER_HOUR
+        arrive = (hour + hours) % 24
+        if not care.daylight(arrive):
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"You are a vampire: fast travel passes time, and you would arrive outdoors around "
+                    f"{int(arrive):02d}:{int(arrive % 1 * 60):02d}, in daylight, where the sun burns you. "
+                    "Go nearer on foot at night, or wait indoors until evening and travel then.",
         }
 
     INERT_TRIES = 3
@@ -3405,7 +3443,7 @@ class PlaySession:
         if typ == "wait_hour":
             return lambda: care.wait_hour(self)
         if typ == "fast_travel":
-            if refusal := self._kvatch_too_early(action["query"]):
+            if refusal := self._kvatch_too_early(action["query"]) or self._sun_travel(action):
                 return lambda: refusal
             return lambda: world_map.select(self, action["query"])
         if typ == "set_hours":
