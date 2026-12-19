@@ -1,7 +1,7 @@
-﻿# AI-304: one trap off the route stopped travel over and over
+# AI-304: one trap off the route stopped travel over and over
 
 - **Domain:** AI Play / hazards (`src/vibqa/play/hazards.py::approaching`)
-- **Status:** Harness fix in place; live check pending.
+- **Status:** Harness fix in place; verified live (see the tracker row).
 - **Seen in:** DeepSeek v15dc `20261219_094034_3f8e`, build 135. Outside Skingrad at night it ended `stalled` at t361.
 
 ## What happened

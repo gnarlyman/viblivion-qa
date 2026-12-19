@@ -281,6 +281,7 @@ def assess(obs: dict, turns: list[dict]) -> dict:
 
 
 ENGAGE_RANGE = 2000.0
+RANGED_DIST = 600.0  # a foe this far that still hurts you is shooting (AI-306)
 
 
 def engagement(visible: dict) -> dict | None:
@@ -296,7 +297,16 @@ def engagement(visible: dict) -> dict | None:
     foes.sort(key=lambda a: a["dist"])
     first = foes[0]
     out = {"hostiles": len(foes), "nearest": {k: first.get(k) for k in ("ref", "name", "dist", "health_pct")}}
-    if hp / top < 0.5:
+    if hp / top < 0.5 and first["dist"] >= RANGED_DIST:
+        # AI-306: Haiku v17ce healed in the open 10+ times at 11-22 HP while a Bandit Bowman ~1000
+        # units away hit it for about as much as each heal returned.
+        out["advice"] = (
+            f"Low HP, and the nearest hostile is {first['dist']:.0f} units away: if you still lose HP, it is "
+            "shooting. Healing in its sight loses as fast as it gains. First break its line of sight: go "
+            "indoors, or behind a building, rock or hill (evade lists cover), or get well out of range. "
+            "Then heal."
+        )
+    elif hp / top < 0.5:
         out["advice"] = (
             "Low HP with a hostile near. Heal if a cast can land, otherwise leave along the way you "
             "came, toward safety, not deeper into unknown ground."

@@ -1056,3 +1056,14 @@ def test_conditions_list_sources_and_call_out_a_disease_that_becomes_vampirism()
     assert care.conditions({"possessions": {"effects_valid": False, "effects": effects}}, catalog) is None
     vamp = care.vampirism({"possessions": {"effects": [{"code": "VAMP", "active": True, "magnitude": 50}]}})
     assert "guards may attack" in vamp["feeding"] and "Raminus Polus" in vamp["cure"]
+
+
+def test_low_hp_with_a_far_foe_says_break_line_of_sight_before_healing():
+    # AI-306: Haiku v17ce healed in the open while a Bandit Bowman ~1000 units away kept hitting it.
+    from vibqa.play import danger
+
+    bowman = dict(ref="FF00174F", name="Bandit Bowman", dist=996, hostile=True, dead=False, health_pct=100)
+    far = danger.engagement(dict(hp=17, max_hp=134, nearby=[bowman]))
+    assert "line of sight" in far["advice"] and "996" in far["advice"]
+    near = danger.engagement(dict(hp=17, max_hp=134, nearby=[dict(bowman, dist=200)]))
+    assert near["advice"].startswith("Low HP with a hostile near")

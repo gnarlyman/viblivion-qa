@@ -1,7 +1,7 @@
-﻿# AI-305: the open inventory did not show where the potion to drink was
+# AI-305: the open inventory did not show where the potion to drink was
 
 - **Domain:** AI Play / menus (`src/vibqa/play/belongings.py::point_to_remedies`, `driver_clean.txt`)
-- **Status:** Harness fix in place; live check pending.
+- **Status:** Harness fix in place; verified live (see the tracker row).
 - **Seen in:** Haiku v17cc `20261219_094034_def6`, build 135. Fighting the Fort Strand Bandits, it ended `stalled` at t958.
 
 ## What happened
