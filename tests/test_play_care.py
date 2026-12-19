@@ -1272,3 +1272,14 @@ def test_running_is_refused_once_escapes_keep_failing_with_a_foe_near():
     flight.extend([("arrived", 135.0)] * 6)
     s.cur["nearby"] = [imp]
     assert play.PlaySession._trapped_flight(s, {"type": "go_to", "ref": "0001DBFB"}) is None
+
+def test_a_goal_to_buy_gear_points_to_looting_it():
+    # AI-318: Haiku kept "Earn gold from lawful work for repairs and a shield" first.
+    from vibqa.play import agenda
+
+    assert agenda._buys_gear("Earn gold from lawful work for repairs and a shield")
+    assert agenda._buys_gear("Buy a Steel Cuirass from the smith")
+    assert agenda._buys_gear("Earn gold for a Leather Shield upgrade and leg armor")
+    assert not agenda._buys_gear("Repair worn weapon and shield at a smith")
+    assert not agenda._buys_gear("Earn gold from Fighters Guild contracts for repairs")
+    assert not agenda._buys_gear("Find a better weapon, shield and armor by looting bandits")

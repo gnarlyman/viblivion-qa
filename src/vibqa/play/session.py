@@ -2233,14 +2233,23 @@ class PlaySession:
             "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
         }
         PlaySession._save_fight_memory(self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
+        progress = getattr(self, "progress", None)
+        trapped = progress.trapped() if progress is not None and hasattr(progress, "trapped") else None
+        losing = (f"You are losing this fight: you lost {round(row['you_lost'])} HP while the {name} lost "
+                  f"{round(100 * row['it_lost'])}% of its health. ")
+        if trapped:
+            # AI-319: "break off" contradicted the trapped refusal (AI-317) and Haiku 0b3f spent its
+            # last turns between the two until a Timber Wolf killed it.
+            advice = ("Running has already failed, so do not run again: attack guarded, heal or drink a "
+                      "potion the moment it backs off, or take a door to another area if one is close.")
+        else:
+            advice = ("Break off now toward a door, town gate, guards or deep water, and heal out of its "
+                      "reach. Practice on weaker creatures: rats, mudcrabs, wolves.")
         result["fight_odds"] = {
             "you_lost_hp": round(row["you_lost"]), "it_lost_pct": round(100 * row["it_lost"]),
             "its_health_pct": round(100 * it1), "your_hp": round(hp1),
             "verdict": "losing",
-            "hint": f"You cannot win this fight: you lost {round(row['you_lost'])} HP while the {name} lost "
-                    f"{round(100 * row['it_lost'])}% of its health. Break off now toward a door, town gate, "
-                    "guards or deep water, and heal out of its reach. "
-                    "Practice on weaker creatures: rats, mudcrabs, wolves.",
+            "hint": losing + advice,
         }
         return result
 

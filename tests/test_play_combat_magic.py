@@ -557,7 +557,9 @@ def test_touch_uses_a_confirmed_close_pick_on_a_slope(control):
 
     s.step = step
     skills.attack(s, REF, dict(id=SPELL, cost=16, name="Cold"))
-    assert sent == (["touch_cast"] if control == "picked" else ["close_in"])
+    # AI-319: body-to-body reach puts 134 units within a blow, so with no cast the turn swings.
+    want = {"picked": "touch_cast", "far": "close_in"}.get(control, "swing")
+    assert sent == [want]
 
 
 @pytest.mark.parametrize("change", ["none", "different_pick", "killed", "menu", "injury"])
@@ -661,3 +663,20 @@ def test_an_attack_spell_leaves_magicka_for_one_heal(monkeypatch, mp, chosen):
     assert bool(choice) == chosen
     if choice:
         assert choice["reserve"] == 12.0
+
+
+def test_a_wolf_pressed_against_you_is_within_reach():
+    # AI-319: Haiku 0b3f measured reach from its eyes to a point near a Timber Wolf's feet; at 110
+    # units (bodies touching) that came to 142, beyond the 140 reach, so it kept closing in and died.
+    s = _fighter()
+    s.cur["nearby"][0]["pos"] = [0, 110, 0]
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        s.cur = dict(s.cur, nearby=[], frames_run=tf.frames)
+        return s.cur
+
+    s.step = step
+    skills.attack(s, REF, None)
+    assert sent == ["swing"]

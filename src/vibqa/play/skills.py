@@ -1151,6 +1151,10 @@ BACKPEDAL_MAX_WAIT = 4
 GUARD_APPROACH = 2.5 * ATTACK_REACH  # guarded: hold block while a hostile is this close but out of reach
 FUTILE_SWINGS = 4  # swings in a row that neither hurt the target nor moved the player: something is between
 ATTACK_MAX_PITCH = 85.0  # a fish below or above: look nearly straight down or up
+MELEE_AIM_RISE = {"NPC_": 70.0}  # aim at a person's chest, above the reference at the feet
+MELEE_AIM_RISE_CREATURE = 35.0  # a wolf, rat or crab: about the middle of its body
+MELEE_BODY_OVERLAP = 60.0  # feet this close in height stand on the same level: no vertical gap to reach
+MELEE_MAX_DOWN = 30.0  # same level: never look further down than this at a foe (AI-319)
 SURFACE_MAX_FRAMES = 8 * P.SHIM_FPS
 LMB = 0  # turn-file button index of the left mouse button (shim ScriptBtnToSdlBtn: 0 left, 1 right)
 
@@ -2114,9 +2118,18 @@ def attack(
         eye = (
             float(obs["pos"][2]) + EYE_HEIGHT
         )  # swimming too: the reference sits at the feet, head above water
-        aim_z = float(ent["pos"][2]) + 20.0
-        d3 = math.hypot(d, eye - aim_z)
+        aim_z = float(ent["pos"][2]) + MELEE_AIM_RISE.get(ent.get("type"), MELEE_AIM_RISE_CREATURE)
         want_p = math.degrees(math.atan2(eye - aim_z, max(d, 1.0)))
+        feet_dz = abs(float(obs["pos"][2]) - float(ent["pos"][2]))
+        if swimming(obs):
+            d3 = math.hypot(d, eye - aim_z)  # a fish: from the eyes, which sit at the water's surface
+        else:
+            # AI-319: reach is body to body. Measuring from the eyes to a point near a wolf's feet
+            # put a wolf pressed against Haiku 0b3f (108 units apart) beyond the 140-unit reach:
+            # 3 swings in 3 fights, 0 damage, and the view pitched 40 degrees into the floor.
+            d3 = math.hypot(d, max(0.0, feet_dz - MELEE_BODY_OVERLAP))
+            if feet_dz < MELEE_BODY_OVERLAP:
+                want_p = min(want_p, MELEE_MAX_DOWN)
         if d > 2 * ATTACK_REACH and not swimming(obs):
             want_p = 0.0
         dp = max(-ATTACK_MAX_PITCH, min(ATTACK_MAX_PITCH, want_p)) - (P.pitch_deg_of(obs) or 0.0)

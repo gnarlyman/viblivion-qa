@@ -155,6 +155,26 @@ def _journal(session: Any, page: int) -> dict:
     return {"journal": rows}
 
 
+_GEAR = r"(?:shield|armou?r|weapon|sword|blade|mace|axe|bow|cuirass|greaves|helmet|boots|gauntlets|gear)"
+_BUY_GEAR = re.compile(
+    rf"\b(?:gold|coin|money|afford|save)\b.*\b{_GEAR}\b|\bbuy\b.*\b{_GEAR}\b", re.IGNORECASE
+)
+
+
+def _buys_gear(goal: str) -> bool:
+    """A goal to earn gold for gear or to buy it. Repairs alone are fine: they need a smith."""
+    return bool(_BUY_GEAR.search(goal))
+
+
+# AI-318: Haiku v17cs/v17ct kept "Earn gold from lawful work for repairs and a shield" first after the
+# goal said gear comes free from defeated enemies; the user: most things can be had by looting them.
+BUY_GEAR_HINT = (
+    "Gear does not need gold: bandits, marauders and other armed enemies carry weapons, shields and armor. "
+    "Defeat them, search their bodies and unowned chests, and equip anything better than yours. Keep gold "
+    "for repairs, and buy a piece only when looting has not turned one up."
+)
+
+
 class Agenda:
     def __init__(self) -> None:
         self.goals: list[dict] = []
@@ -387,6 +407,8 @@ class Agenda:
                 # showed the mortar.
                 row["already_carried"] = owned
                 row["hint"] = f"You already carry {owned}. This goal is done: replace it with your next goal."
+            elif _buys_gear(goal["goal"]):
+                row["hint"] = BUY_GEAR_HINT
             need = goal["need"]
             if need != "none":
                 check = row["personal_check"] = {
