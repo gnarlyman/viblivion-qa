@@ -47,6 +47,7 @@ class StartRun(BaseModel):
     wall_minutes: int = Field(default=240, ge=1, le=1440)
     label: str = Field(default="", max_length=80, pattern=r"^[^\x00-\x1f]*$")
     allow_console: bool = False
+    cross_build: bool = False  # continue a checkpoint saved on another build (e.g. a newer game build)
 
 
 class PlayKeySetting(BaseModel):
@@ -281,8 +282,11 @@ def _arguments(cfg: AppConfig, db: Database, body: StartRun) -> list[str]:
                 422, f"{body.model} is text-only. Turn off screenshot requests or choose deepseek-flash."
             )
     if body.from_node:
-        if goal["mode"] == "seed" or not _summary(sessions_root(cfg), body.from_node, body.build_id):
+        node_build = None if body.cross_build else body.build_id
+        if goal["mode"] == "seed" or not _summary(sessions_root(cfg), body.from_node, node_build):
             raise HTTPException(422, "Choose a New Game checkpoint on the selected build.")
+    elif body.cross_build:
+        raise HTTPException(422, "A cross-build start needs a checkpoint.")
     elif goal["mode"] == "save":
         raise HTTPException(422, "This goal requires a New Game checkpoint.")
     if goal["mode"] == "seed" and (body.sample or body.recoveries or body.images):
@@ -335,6 +339,8 @@ def _arguments(cfg: AppConfig, db: Database, body: StartRun) -> list[str]:
         argv.append(f"--label={body.label}")
     if body.allow_console:
         argv.append("--allow-console")
+    if body.cross_build:
+        argv.append("--cross-build")
     return argv
 
 

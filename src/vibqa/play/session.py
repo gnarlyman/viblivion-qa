@@ -2720,18 +2720,33 @@ class PlaySession:
         chapel when the tutorial ends and calls SetDestroyed on all ten altars, so the game never offers
         to activate them until the questline restores them."""
         ref = str(action.get("ref") or "").upper().replace("0X", "")
-        if not ref:
+        known = PlaySession._note_destroyed(self)
+        if not ref or ref not in known:
             return None
-        row = next((r for r in P.nearby_raw(self.cur or {}) if r["ref"] == ref), None)
-        if not row or not row.get("destroyed"):
-            return None
-        name = self.name_of(row["ref"], row["base"]) or "That object"
         return {
             "outcome": "refused", "steps": 0, "frames": 0,
-            "hint": f"{name} is destroyed (desecrated): the game will not let anyone use it. If you wanted a "
-                    "chapel altar's cure or blessing, go to the chapel of another town; the Anvil chapel's "
-                    "altars stay unusable until the Knights of the Nine quests restore them.",
+            "hint": f"{known[ref]} is destroyed (desecrated): the game will not let anyone use it. "
+                    + PlaySession.DESECRATED_ALTARS,
         }
+
+    DESECRATED_ALTARS = (
+        "Destroyed altars belong to a desecrated chapel: the Anvil Chapel of Dibella (and later in the "
+        "Knights of the Nine quests the Bravil chapel) has every altar destroyed, the main Altar of the Nine "
+        "included, so there is no cure or blessing anywhere in it until those quests restore it. "
+        "To cure a disease instead: buy a Cure Disease potion from an alchemist or potion merchant "
+        "(survey \"potion merchant\"), or travel to another town's chapel and activate its main altar, "
+        "for example the Great Chapel of Julianos in Skingrad or the Great Chapel of Stendarr in Chorrol."
+    )
+
+    def _note_destroyed(self) -> dict[str, str]:
+        """Destroyed references seen this session (ref -> name). AI-308: Haiku v17ci came back to the
+        Anvil chapel 280 turns after a refusal and tried the same altar, so the knowledge outlives the
+        cell and marks `survey` hits from anywhere."""
+        known = self.__dict__.setdefault("destroyed_refs", {})
+        for row in P.nearby_raw(self.cur or {}):
+            if row.get("destroyed"):
+                known[row["ref"]] = self.name_of(row["ref"], row["base"]) or "That object"
+        return known
 
     def _inert_activation(self, action: dict[str, Any]) -> dict | None:
         """Refuse activating a target that already opened nothing, changed nothing, and stayed put.
@@ -3699,6 +3714,13 @@ class PlaySession:
                 self.survey_cell = self.cur.get("cell_id")
                 self.survey = vision.survey(self, action["query"])
                 result = {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
+                destroyed = PlaySession._note_destroyed(self)
+                marked = False
+                for hit in self.survey:
+                    if str(hit.get("ref") or "").upper().replace("0X", "") in destroyed:
+                        hit["destroyed"] = marked = True
+                if marked:
+                    result["destroyed_note"] = PlaySession.DESECRATED_ALTARS
                 if access := vision.book_access(self.survey):
                     result["book_access"] = access
                 if quotes := PlaySession._lesson_quotes(self, self.survey):

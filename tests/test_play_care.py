@@ -1102,3 +1102,17 @@ def test_a_destroyed_altar_is_shown_and_not_walked_to():
     refused = play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C404"})
     assert refused["outcome"] == "refused" and "another town" in refused["hint"]
     assert play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C403"}) is None
+
+def test_destroyed_altars_are_remembered_and_marked_in_a_later_survey():
+    # AI-308: Haiku v17ci (`20261219_112713_0c9f`) was refused at the Altar of Dibella at t3, left, and
+    # came back at t285 to try it again.
+    from vibqa.play import session as play
+
+    inside = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [
+        {"ref": "0x0006C3FF", "base": "0x0006A8E6", "ft": 18, "pos": [100.0, 0.0, 0.0], "destroyed": 1},
+    ]}
+    s = SimpleNamespace(cur=inside, name_of=lambda ref, base: "Altar of Dibella")
+    assert play.PlaySession._note_destroyed(s) == {"0006C3FF": "Altar of Dibella"}
+    s.cur = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": []}  # outside, the altar not loaded
+    refused = play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C3FF"})
+    assert refused["outcome"] == "refused" and "potion merchant" in refused["hint"]

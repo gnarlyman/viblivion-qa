@@ -1529,6 +1529,11 @@ static BOOL WINAPI HkQPC(LARGE_INTEGER* lpPerfCount) {
         if (ret >= g_harnessTickLo && ret < g_harnessTickHi && s_drainFrame != f) {
             s_drainFrame = f;
             DrainWorkers();
+            // Default settings (RenderThread on): the render thread presents the frame main handed off. Wait
+            // until it has, so the turn's screenshot is written and the render thread is idle before the gate
+            // samples the state and holds; image and state are then the same frame, as on the main thread.
+            if (g_turn && g_rtMode && g_rtSync)
+                RtShotSync();
             if (g_turn)
                 TurnGate();   // AI play: may hold this frame until the next action arrives
         }
@@ -5734,7 +5739,9 @@ static void TurnGate() {
         TurnExit("gate_error");
         return;
     }
-    if (g_turnPresentOffMain) {
+    // In rt mode (the game's render thread, default settings) off-main presents are expected and paired by
+    // RtShotSync before this gate; anything else off main (no main-loop clock, RHI workers) is refused.
+    if (g_turnPresentOffMain && !(g_rtMode && g_rtSync)) {
         TurnSetError("rhi_worker_present", "vkQueuePresentKHR ran off the main thread (iRHIWorkerThreads != 0)");
         TurnExit("gate_error");
         return;
