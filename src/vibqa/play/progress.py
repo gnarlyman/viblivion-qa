@@ -7,6 +7,7 @@ import re
 from collections import Counter, OrderedDict, deque
 from typing import Any
 
+from vibqa.compare.ess_diff import SKILL_NAMES
 from vibqa.play import agenda, belongings, care
 from vibqa.play import protocol as P
 from vibqa.play.curiosity import Memory
@@ -35,6 +36,23 @@ def greeting_gold(rec: dict) -> dict:
         return {}
     delta = belongings.inventory_change(a, b, lambda *_: "Gold")
     return next((row for row in delta.get("items", []) if row["id"] == "0000000F"), {})
+
+
+_FAILED_APPROACH = {"stuck", "timeout", "same_blocked_route"}
+
+
+def failed_plant_approach(rec: dict) -> str | None:
+    """A model go_to toward a visible plant that ended without arriving counts as an attempt."""
+    action = rec.get("action") or {}
+    outcome = ((rec.get("result") or {}).get("go_to") or {}).get("outcome")
+    if rec.get("actor") != "model" or action.get("type") != "go_to" or outcome not in _FAILED_APPROACH:
+        return None
+    ref = P.fmt_id(P.parse_hex_id(action.get("ref")))
+    seen = rec.get("model_obs") or {}
+    rows = [seen.get("target"), *(seen.get("nearby") or []), *(seen.get("survey") or [])]
+    if ref and any(r and r.get("type") == "FLOR" and r.get("ref") == ref for r in rows):
+        return ref
+    return None
 
 
 def plant_attempt(rec: dict) -> str | None:
@@ -92,6 +110,12 @@ class Progress:
         self.consumable_debits: OrderedDict[str, dict] = OrderedDict()
         self.plants: deque[str] = deque(maxlen=24)
         self.opened_books: set[str] = set()
+        self.failed_targets: dict[str, int] = {}
+        # Fight memory replayed from the parents: kinds of foe that proved too strong, and the
+        # toughest beaten. Shared with PlaySession (too_strong, beaten). DeepSeek v15aw
+        # (`20261218_174911_ece1`) restarted beside the ogres that had killed v15aq and died again.
+        self.too_strong: dict[str, dict] = {}
+        self.beaten: dict[str, dict] = {}
         self.tried_loose: set[str] = set()
         self.practice = Practice()
         self.development = DevelopmentReview()
@@ -100,6 +124,11 @@ class Progress:
         self.encounter = EncounterMemory()
         self.access_warnings: dict[str, str] = {}
         self.service_menus: dict[str, frozenset[str]] = {}
+        # Trainer ref -> last posted lesson {skill, cost}. AI-251: both models walked back to the
+        # same unaffordable trainer up to six times to read the price again.
+        self.lesson_prices: dict[str, dict[str, Any]] = {}
+        self.gear_full_hp: float | None = None  # HP when a repair list was last seen empty
+        self._flight: deque = deque(maxlen=10)  # (outcome, hp) of recent non-attack actions
         self._prices: OrderedDict[tuple[str, str], dict] = OrderedDict()
         self.contacts: deque[dict[str, Any]] = deque(maxlen=24)
         self._answers: deque[tuple[str, tuple[str, ...]]] = deque(maxlen=8)
@@ -115,6 +144,7 @@ class Progress:
         self.recent: deque[dict[str, Any]] = deque(maxlen=12)
         self._physical: deque[dict[str, Any]] = deque(maxlen=10)
         self._lookups = 0
+        self._jumps = 0
         self._scene: deque[dict[str, Any]] = deque(maxlen=24)
         self.alert: str | None = None
         self.stalled = False
@@ -259,7 +289,7 @@ class Progress:
             return
         self.curiosity.annotate(menu)
         if menu.get("kind") == "persuasion":
-            quote = (menu.get("persuasion") or {}).get("bribe") or {}
+            quote = (menu.get("persuasion") or menu.get("wheel") or {}).get("bribe") or {}
             price = quote.get("gold")
             if type(price) is int and price > 0 and (possessions or {}).get("items_complete") is True:
                 gold = belongings.gold_count(possessions)
@@ -316,6 +346,13 @@ class Progress:
                     row["recent_visits"] = {
                         "dialogues": len(contacts), "barter_opened": sum(c["barter"] for c in contacts)
                     }
+                    if len(contacts) >= 3 and row is view.get("target"):
+                        # DeepSeek re-asked a Fighters Guild Porter five times for work he never had (AI-251).
+                        row["repeat_check"] = (
+                            f"{len(contacts)} recent conversations here. Unless something changed since "
+                            "(a quest update, a new level, a new day), another one will say the same. "
+                            "Try another person, place or activity."
+                        )
                 continue
             if spent := self.lock_losses.get((view["cell"], row.get("ref"))):
                 row["lockpicks_spent"] = spent
@@ -545,9 +582,38 @@ class Progress:
             "count": len(matches), "page": page, "briefings": matches[2 * (page - 1):2 * page],
         }
 
+    def _remember_fight(self, rec: dict[str, Any], ref: str) -> None:
+        go = (rec.get("result") or {}).get("go_to") or {}
+        key = ref.upper().replace("0X", "")
+
+        def find(obs: dict) -> dict:
+            return next((e for e in obs.get("nearby") or ()
+                         if str(e.get("ref", "")).upper().replace("0X", "") == key), {})
+        raw = find(rec.get("before") or {})
+        shown = find(rec.get("model_obs_after") or {}) or find(rec.get("model_obs") or {})
+        base, name = raw.get("base"), shown.get("name") or "creature"
+        if not base:
+            return
+        if odds := go.get("fight_odds"):
+            self.too_strong[base] = {"name": name, "you_lost": odds.get("you_lost_hp", 0),
+                                     "it_lost_pct": odds.get("it_lost_pct", 0)}
+        elif go.get("outcome") == "killed" and isinstance(raw.get("hp_base"), (int, float)):
+            before, after = (rec.get("before") or {}).get("hp"), (rec.get("after") or {}).get("hp")
+            lost = round(max(0.0, before - after)) if isinstance(before, (int, float)) and isinstance(
+                after, (int, float)) else 0
+            if raw["hp_base"] >= (self.beaten.get(base) or {}).get("hp_base", 0):
+                self.beaten[base] = {"name": name, "hp_base": raw["hp_base"], "you_lost": lost}
+
     def remember_visit(self, rec: dict[str, Any], *, source_session: str | None = None) -> None:
         """Replay visible interactions up to a save without carrying over a stalled attempt."""
         action = rec.get("action") or {}
+        if source_session is not None and action.get("type") == "go_to" and action.get("ref"):
+            # Parents' failed walks; live ones are counted by the walker into the same dict.
+            outcome = ((rec.get("result") or {}).get("go_to") or {}).get("outcome")
+            if outcome in ("stuck", "arrived_no_target", "locked_door"):
+                self.failed_targets[action["ref"]] = self.failed_targets.get(action["ref"], 0) + 1
+        if source_session is not None and action.get("type") == "attack" and action.get("ref"):
+            self._remember_fight(rec, str(action["ref"]))
         a, b = rec.get("before") or {}, rec.get("after") or {}
         if (
             action.get("type") == "press" and action.get("key") == "cast"
@@ -573,6 +639,13 @@ class Progress:
                 self.consumable_debits.popitem(last=False)
         menu = (rec.get("model_obs_after") or {}).get("menu") or {}
         before = rec.get("model_obs") or {}
+        # An empty repair list proves every item is at full condition until the player is hurt
+        # again (gear wears in combat). AI-251 v16r kept returning to hammer practice.
+        hp = (rec.get("model_obs_after") or {}).get("hp")
+        if menu.get("nothing_to_repair"):
+            self.gear_full_hp = hp if isinstance(hp, (int, float)) else float("inf")
+        elif self.gear_full_hp is not None and isinstance(hp, (int, float)) and hp < self.gear_full_hp:
+            self.gear_full_hp = None
         continued = self.curiosity.observe(rec)
         self.agenda.observe(rec, source_session)
         self._remember_briefing(rec, continued)
@@ -586,7 +659,7 @@ class Progress:
                     self.access_warnings[ref] = seen["type"]
                 elif seen.get("crime_warning") is False:
                     self.access_warnings.pop(ref, None)
-        if ref := plant_attempt(rec):
+        if ref := plant_attempt(rec) or failed_plant_approach(rec):
             self.plants.append(ref)
         base = opened_book(rec)
         self.practice.observe(rec, base if base not in self.opened_books else None)
@@ -615,6 +688,14 @@ class Progress:
             self.contacts.append(dict(key=key, name=person.get("name"), barter=False))
         elif self.contacts and menu.get("barter") and (before.get("menu") or {}).get("kind") == "dialogue":
             self.contacts[-1]["barter"] = True
+        if menu.get("kind") == "training" and self.contacts and self.contacts[-1].get("key"):
+            lines = menu.get("text") or []
+            skills = [s for s in lines if s in SKILL_NAMES]
+            costs = [
+                int(m[1]) for s in lines if isinstance(s, str) and (m := re.fullmatch(r"Cost: ([1-9]\d*)", s))
+            ]
+            if len(skills) == 1 and len(costs) == 1:
+                self.lesson_prices[self.contacts[-1]["key"][1]] = {"skill": skills[0], "cost": costs[0]}
         self._record_prices(rec.get("model_obs_after") or {}, menu)
         # Retain the aimed container through attempts. Only seeing the contents
         # confirms it opened. Leaving the lock screen for any other reason clears it.
@@ -641,6 +722,28 @@ class Progress:
             elif kind == "container" and action.get("type") == "menu_select" and not menu.get("barter"):
                 self.opened.append(pending)
                 self.lock_losses.pop(pending, None)
+
+    def _trapped_alert(self, action: dict[str, Any], attempt: dict[str, Any]) -> None:
+        """AI-251 v15p and v15q fled Signy at Gweden Farm for 40 turns: locked exits, a basement
+        door that looped back, heals refused with her in reach and HP falling all the way. Kept
+        across cells, because the loop itself crosses doors."""
+        if action["type"] == "attack":
+            self._flight.clear()
+            return
+        if action["type"] in ("consult", "survey", "plan"):
+            return
+        self._flight.append((attempt["outcome"], attempt["hp"]))
+        failed = sum(1 for outcome, _ in self._flight if outcome in ("danger", "unsafe"))
+        first, last = self._flight[0][1], attempt["hp"]
+        if (
+            len(self._flight) >= 6 and failed >= 3
+            and isinstance(first, (int, float)) and isinstance(last, (int, float)) and last < 0.85 * first
+        ):
+            self.alert = (
+                f"Trapped: {failed} of your last {len(self._flight)} escape or heal attempts failed "
+                f"with a hostile in reach, and HP fell from {first:.0f} to {last:.0f}. Running is "
+                "costing HP for nothing. Fight now: attack the pursuer with style guarded."
+            )
 
     def observe(self, rec: dict[str, Any]) -> None:
         self.remember_visit(rec)
@@ -685,6 +788,7 @@ class Progress:
                 self._physical.clear()
                 self._lookups = 0
         self.recent.append(attempt)
+        self._trapped_alert(action, attempt)
         # The gate stays frozen for research. Repeated identical queries still go
         # through the action loop detector below. Separate physical attempts so
         # alternating a failed walk and a lookup cannot hide the failed walk.
@@ -694,6 +798,22 @@ class Progress:
             self.alert = "Sixteen lookups without acting. Choose an action from the information found."
             self.stalled = True
             return
+        # Jumping in place trains Acrobatics with every jump, so a run of jumps is practice,
+        # not a failed retry (AI-251 v15f was stopped while earning its last Speed gain).
+        # A long run with no other action still ends the session.
+        # Casting in place trains the spell's school the same way (AI-251 v15n stalled on Shield casts).
+        # Checking skills or effects between practice presses does not end the run.
+        jump = action["type"] == "press" and action.get("key") in ("jump", "cast")
+        if jump:
+            self._jumps += 1
+            if self._jumps >= 60:
+                self.alert = (
+                    "Sixty practice presses in a row. Check the skill's progress and choose another action."
+                )
+                self.stalled = True
+            return
+        if not lookup:
+            self._jumps = 0
         if not lookup:
             self._physical.append(attempt)
 

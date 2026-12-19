@@ -328,6 +328,28 @@ def test_remote_route_only_approaches_first_door(monkeypatch):
     assert vision.approach(s, hits[1])["outcome"] == "no_route"
 
 
+def test_loose_item_behind_a_wall_is_not_reported_as_arrived(monkeypatch):
+    # AI-255: travel stops on straight-line distance. A Repair Hammer 44 units away through a wall
+    # was "arrived" every time with zero steps, and the model nudged at the wall until it stalled.
+    s = _scene()
+    s.cur["nearby"] = []
+    hammer = dict(
+        name="Repair Hammer", type="MISC", ref="000000AB", static=False, pos=[40, 0, 0], can_approach=True
+    )
+    arrived = {"outcome": "arrived", "steps": 0, "frames": 0, "dist": 40}
+    monkeypatch.setattr(skills, "travel", lambda s, p, door: arrived)
+    out = vision.approach(s, hammer)
+    assert out["outcome"] == "not_reachable_here" and "Repair Hammer" in out["hint"]
+    s.cur["nearby"] = [dict(ref="AB", ft=31, pos=[600, 0, 0])]
+    monkeypatch.setattr(skills, "go_to", lambda s, ref, open_gates: {"outcome": "arrived", "ref": ref})
+    assert vision.approach(s, hammer) == {"outcome": "arrived", "ref": "000000AB"}
+    # A world-data placement of the same item (static, not seen live) is also not reached...
+    s.cur["nearby"] = []
+    assert vision.approach(s, {**hammer, "static": True})["outcome"] == "not_reachable_here"
+    # ...while places and furniture keep plain travel arrival.
+    assert vision.approach(s, {**hammer, "static": True, "type": "STAT"})["outcome"] == "arrived"
+
+
 @pytest.mark.parametrize("action", ["go_to", "travel"])
 @pytest.mark.parametrize("routed", [False, True])
 def test_timeout_shows_grid_progress_while_direct_distance_increases(monkeypatch, action, routed):
@@ -967,7 +989,7 @@ def test_directed_inspection_uses_one_uninterrupted_look_then_requests_the_frame
     assert sum(int(line.split()[3]) for line in tf.lines) < 0
     with pytest.raises(P.ActionError):
         v3.validate_reply_v3(reply, clean=True, menu_kind="dialogue")
-    reply["action"]["pitch_deg"] = 90
+    reply["action"]["pitch_deg"] = 120
     with pytest.raises(P.ActionError):
         v3.validate_reply_v3(reply, clean=True)
 
@@ -1015,3 +1037,48 @@ def test_scroll_list_checks_pane_and_relocates_the_requested_row(after_scroll, e
     result = skills.menu_select(s, 0)
     assert result["outcome"] == expected
     assert len(clicks) == (2 if expected == "clicked" else 1)
+
+
+def test_a_road_sign_named_after_a_town_is_labelled_and_ranked_last():
+    # Haiku v17ak t46-t52 kept travelling to the "Chorrol" sign outside the town.
+    from types import SimpleNamespace
+
+    from vibqa.play import vision
+
+    obs = {"pos": [0.0, 0.0, 0.0], "nearby": [
+        {"ref": "0006557C", "base": "00012345", "pos": [100.0, 0.0, 0.0],
+         "ft": next(k for k, v in P.FORM_TYPES.items() if v == "ACTI")},
+    ]}
+    s = SimpleNamespace(
+        cur=obs, name_of=lambda ref, base: "Chorrol",
+        world=SimpleNamespace(known_place=lambda name: name == "Chorrol"),
+    )
+    hits = vision._live(s, "chorrol")
+    assert hits and hits[0]["signpost"] is True and hits[0]["name"] == "Road sign: Chorrol"
+
+
+def test_road_signs_are_labelled_in_nearby_and_cannot_be_walked_to(monkeypatch):
+    # Haiku v17aq saw the arms "Cheydinhal", "Bruma" and "Chorrol" in nearby and kept going back.
+    from types import SimpleNamespace
+
+    from vibqa.play import session as play_session
+    from vibqa.play import skills
+
+    PS = play_session.PlaySession
+    s = SimpleNamespace(world=SimpleNamespace(known_place=lambda name: name in ("Bruma", "Chorrol")),
+                        cur={"target": {"ref": "0006557F"}})
+    visible = {
+        "target": {"ref": "0006557F", "type": "ACTI", "name": "Bruma"},
+        "nearby": [{"ref": "0006557D", "type": "ACTI", "name": "Chorrol"},
+                   {"ref": "00012345", "type": "ACTI", "name": "Lever"},
+                   # v17ar: World.known_place misses Skingrad, and this sign is spelt "SkinGrad".
+                   {"ref": "0006556A", "type": "ACTI", "name": "SkinGrad"}],
+    }
+    PS._label_road_signs(s, visible)
+    assert visible["target"]["name"] == "Road sign: Bruma" and visible["nearby"][0]["signpost"]
+    assert visible["nearby"][1]["name"] == "Lever"
+    assert visible["nearby"][2]["name"] == "Road sign: SkinGrad"
+    assert PS._road_sign_target(s, {"type": "go_to", "ref": "0006557D"})["outcome"] == "refused"
+    assert PS._road_sign_target(s, {"type": "go_to", "ref": "00012345"}) is None
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: (obs.get("target") or {}).get("ref"))
+    assert PS._road_sign_target(s, {"type": "activate"})["outcome"] == "refused"

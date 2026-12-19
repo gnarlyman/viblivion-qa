@@ -7758,6 +7758,296 @@
       "owner_note": "G-149 crash repro (crash hunt 2026-12-16): main 164 crashes 3/3 (V#12105, V#12107, V#12108); fix build 271 exits cleanly 3/3 (V#12110-V#12112).",
       "source": "viblivion-qa",
       "source_sha256": "a20e0418d9c99629afb9426c5d7ac08892754f0dece443d2d3210a7af38097f9"
+    },
+    {
+      "name": "s_tree_canopy_shadow_reset",
+      "subsystem": "Rendering & Shaders",
+      "status": "unconfirmed",
+      "intent": "PR #118 regression test: loads Bruma forest cell (6, 38) (5x5 grid x=[4..8], y=[36..40]) where border trees in (4, 38) spill canopy shadow masks into off-grid cell (3, 38) and leave its mask locked. Captures pre_reset_canopy, toggles WindowMode 1->0 under bNativeResolution=1 to force NiDX9Renderer::Recreate/VulkanDevice::Reset, captures post_reset_ongrid, then moves into (4, 38) to bring (3, 38) into the active grid and capture post_reset_offgrid_spill across the (4, 38)/(3, 38) seam.",
+      "world_anchor_frame": 750,
+      "exit_frame": 2960,
+      "shot_frames": [
+        1820,
+        1940,
+        2900
+      ],
+      "disable_end_save": true,
+      "source": "viblivion-qa",
+      "viblivion_ini_overrides": [
+        "Display:bFull Screen=0",
+        "Display:bNativeResolution=1",
+        "Display:bDoCanopyShadowPass=1",
+        "General:sHarnessConsole=18.2:WindowMode 1;18.7:WindowMode 0;19.0:LogDisplay"
+      ],
+      "source_sha256": "468fb7fe4f05c8e27507e30421b70db504d85fba4e0e68d732fb710f218cd28d"
+    },
+    {
+      "name": "s_nitime_door_fresh",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Bravil door, 60 Hz. Apply fAnimationMult 1 for 60 script frames, restore 1, activate, save qa_rb and F5 during opening, F9, then close. Check saved clock and continued motion.",
+      "world_anchor_frame": 750,
+      "exit_frame": 2580,
+      "shot_frames": [
+        1734,
+        1844,
+        1924,
+        1934,
+        1956,
+        1986,
+        2016,
+        2046,
+        2190,
+        2380,
+        2520
+      ],
+      "source": "viblivion-qa",
+      "source_sha256": "ed36c398f69518fe7c693d483b804bf7be5e3e988e9b12fc6c15fb03a725d182"
+    },
+    {
+      "name": "s_nitime_door_aged",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Bravil door, 60 Hz. Apply fAnimationMult 36000000 for 60 script frames, restore 1, activate, save qa_rb and F5 during opening, F9, then close. Check saved clock and continued motion.",
+      "world_anchor_frame": 750,
+      "exit_frame": 2580,
+      "shot_frames": [
+        1734,
+        1844,
+        1924,
+        1934,
+        1956,
+        1986,
+        2016,
+        2046,
+        2190,
+        2380,
+        2520
+      ],
+      "source": "viblivion-qa",
+      "source_sha256": "45ff3996ec9c04098405e9041d6f0dbf43c59abd4f91b180bcc4e3cae163d2f7"
+    },
+    {
+      "name": "s_nitime_door_fast",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Quick Bravil clock stress at any shim FPS using timed commands. Run without automatic weather sync to keep the console closed. Check placement, activation and final pose.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1120,
+      "shot_frames": [
+        816,
+        846,
+        952,
+        970,
+        991,
+        1030,
+        1080
+      ],
+      "source": "viblivion-qa",
+      "source_sha256": "cb2a1f172dc27c20c5c6728718d092f4abccb2985a05ef563e70e4ec02bf0469",
+      "disable_end_save": true,
+      "viblivion_ini_overrides": [
+        "General:sHarnessConsole=0.1:tai;0.15:player.SetFactionRank 00022296 0;0.2:coc BravilMagesGuild2ndFloor;0.55:player.SetPos X 20;0.6:player.SetPos Y 308.4;0.65:player.SetPos Z -2;0.7:player.SetAngle Z 90;0.75:player.SetAngle X 0;0.8:set GameHour to 12;1.2:SetINI \"fAnimationMult:General\" 180000000;1.4:SetINI \"fAnimationMult:General\" 1;4.5:LogPlayerStats",
+        "General:fHarnessQuitAfter=7.5"
+      ]
+    },
+    {
+      "name": "s_nitime_outdoor",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Weye exterior. Hold the camera still for trees, wind, clouds and water. Time real wall-clock presentation windows with no input or captures between frames 1800 and 6100.",
+      "world_anchor_frame": 750,
+      "exit_frame": 6320,
+      "shot_frames": [
+        800,
+        1460,
+        1740,
+        6240
+      ],
+      "source": "viblivion-qa",
+      "source_sha256": "9be21006e521c5b26d7c9bf23721169225e146cf676d30a18e8e5e54c8a1bee1"
+    },
+    {
+      "name": "s_nitime_storm",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Weye clear, rain with self effects, F5/F9, then thunderstorm. Inspect precipitation, magic overlays, trees and sky before and after reload.",
+      "world_anchor_frame": 750,
+      "exit_frame": 3600,
+      "shot_frames": [
+        1600,
+        2060,
+        2120,
+        2220,
+        2350,
+        2650,
+        2790,
+        3140,
+        3320,
+        3510
+      ],
+      "source": "viblivion-qa",
+      "source_sha256": "93e81f457a0dfb3d04fec0e5582251677a91f50561bd154c816d72532a2f324c"
+    },
+    {
+      "name": "s_nitime_pump",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Blackwood pump particle loop, fixed observer. Allow 15 s to warm, F5/F9 in the pump room and inspect the first visible frames and recovery.",
+      "world_anchor_frame": 750,
+      "exit_frame": 3110,
+      "shot_frames": [
+        1540,
+        2150,
+        2330,
+        2440,
+        2520,
+        2550,
+        2580,
+        2610,
+        2650,
+        2730,
+        3050
+      ],
+      "source": "viblivion-qa",
+      "source_sha256": "6d51998c83c336c18ffb2af358ec761aa6eacdc0d136fe8dbf049b3c0436896d"
+    },
+    {
+      "name": "s_nitime_door_30",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "30 Hz Bravil clock stress. Text replay costs two actual frames per character, so space Enter and console close accordingly. Run without automatic weather sync.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1420,
+      "shot_frames": [
+        1056,
+        1086,
+        1270,
+        1290,
+        1310,
+        1340,
+        1390
+      ],
+      "source": "viblivion-qa",
+      "source_sha256": "c8748dd9c365a28bc201437986e37cb78b0559199bea41d014d5dd6fcc924bcd",
+      "disable_end_save": true,
+      "viblivion_ini_overrides": [
+        "General:sHarnessConsole=1.6:tai;1.65:player.SetFactionRank 00022296 0;1.7:coc BravilMagesGuild2ndFloor;4.55:player.SetPos X 20;4.6:player.SetPos Y 308.4;4.65:player.SetPos Z -2;4.7:player.SetAngle Z 90;4.75:player.SetAngle X 0;4.8:set GameHour to 12;5.2:SetINI \"fAnimationMult:General\" 180000000;5.4:SetINI \"fAnimationMult:General\" 1;8.5:LogPlayerStats",
+        "General:fHarnessQuitAfter=12"
+      ]
+    },
+    {
+      "name": "s_nitime_resume",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Load an externally supplied Bravil clock checkpoint using tools/nitime121_resume.py. Hold still, activate door 0005101A, and verify the position before and after. The default Weye seed is not a valid fixture.",
+      "exit_frame": 1410,
+      "shot_frames": [
+        810,
+        900,
+        1030,
+        1130,
+        1160,
+        1190,
+        1240,
+        1350
+      ],
+      "world_anchor_frame": 750,
+      "source": "viblivion-qa",
+      "source_sha256": "b24ee93f6c590fced9e9bc48a8e70252e217e54ded9cb3dd39f8853b7633f2d1"
+    },
+    {
+      "name": "s_nitime_sky",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Seeded clock probe for cloud scroll, rain, wind, leaf motion, FaceGen, actor, magic and particle time. Weye exterior with stable weather commands and no automatic weather sync.",
+      "exit_frame": 1180,
+      "shot_frames": [
+        960,
+        996,
+        1020,
+        1050,
+        1080,
+        1110,
+        1150
+      ],
+      "world_anchor_frame": 750,
+      "source": "viblivion-qa",
+      "viblivion_ini_overrides": [
+        "General:sHarnessConsole=1.5:tgm;1.7:coc WeyeExterior;3:fw 00038EEE 1;3.05:set GameHour to 12;3.1:player.SetAngle X 0;3.15:player.SetAngle Z 90;3.3:player.setav magicka 6000;3.8:fw 00038ef2 1;4:player.cast 000a97da player;4.7:player.cast 000a9826 player;6.8:save qa_end",
+        "General:fHarnessQuitAfter=8.2"
+      ],
+      "source_sha256": "b038943b86c3afc5874b19c1e640e24c02f474ec7f28346c806e6bc6bf49b567"
+    },
+    {
+      "name": "s_nitime_water_rain_10kh",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Weye Lake Rumare water + trees at 10,000+ hours (240 Hz / any FPS): accumulate dry clear-weather wading frames, age fCellAppTime to 36,000,000 s, switch abruptly to Rain and Thunderstorm while wading into water with self magic hit shaders, F5/F9 save/load, and exterior walk.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1560,
+      "shot_frames": [
+        900,
+        1020,
+        1080,
+        1140,
+        1220,
+        1340,
+        1440,
+        1520
+      ],
+      "source": "viblivion-qa",
+      "viblivion_ini_overrides": [
+        "General:sHarnessConsole=0.2:tgm;0.3:coc WeyeExterior;1.2:fw 00038EEE 1;1.25:set GameHour to 12;1.35:player.SetAngle X 12;1.4:player.SetAngle Z 95;1.6:SetINI \"fAnimationMult:General\" 36000000;1.8:SetINI \"fAnimationMult:General\" 1;1.9:SetINI \"fGlobalTimeMultiplier:General\" 2000;2.1:SetINI \"fGlobalTimeMultiplier:General\" 1;3.8:fw 00038EF2 1;3.85:player.setav magicka 6000;4.0:player.cast 000a97da player;4.2:player.cast 000a9826 player;10.5:fw 00038EF1 1;10.55:set GameHour to 12;12.8:save qa_end",
+        "General:fHarnessQuitAfter=15"
+      ],
+      "source_sha256": "67394dbb45738731ecdfc7a805242182cbe92aeb4736f2641b07f9f40afb98f7"
+    },
+    {
+      "name": "s_nitime_combat_proj_100ks",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "AI ProcessLists 100,000 s clock wrap + 10,000 h cell clock combat, MagicBoltProjectile shock/fire/fog projectiles, summon cap eviction, and hit decals at any shim FPS.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1540,
+      "shot_frames": [
+        900,
+        1015,
+        1045,
+        1135,
+        1245,
+        1380,
+        1490
+      ],
+      "source": "viblivion-qa",
+      "viblivion_ini_overrides": [
+        "General:sHarnessConsole=0.2:tgm;0.3:coc WeyeExterior;1.1:fw 00038EEE 1;1.15:set GameHour to 12;1.2:SetINI \"fAnimationMult:General\" 36000000;1.4:SetINI \"fAnimationMult:General\" 1;1.45:SetINI \"fGlobalTimeMultiplier:General\" 200000;2.0:SetINI \"fGlobalTimeMultiplier:General\" 1;2.1:player.setav magicka 9000;2.12:player.setav destruction 100;2.14:player.setav conjuration 100;2.16:player.addspell 000A97F4;2.18:player.addspell 000A97E7;2.2:player.addspell 0007F395;2.22:player.addspell 000AA05F;2.24:player.addspell 000AA05A;2.3:player.placeatme 000bb9db 1 220 0;2.35:player.placeatme 0009db09 1 280 0;2.4:SelectPlayerSpell 000A97F4;5.5:SelectPlayerSpell 000A97E7;7.5:SelectPlayerSpell 0007F395;8.9:SelectPlayerSpell 000AA05F;9.8:SelectPlayerSpell 000AA05A;12.6:save qa_end",
+        "General:fHarnessQuitAfter=15"
+      ],
+      "source_sha256": "88a11dbe9cf615ed70d303eb576ce3c3c3911e5aef940752702ad59ecba09172"
+    },
+    {
+      "name": "s_nitime_oblivion_particles_10kh",
+      "subsystem": "Animation & timing",
+      "status": "unconfirmed",
+      "intent": "Oblivion plane (OblivionRD003Entrance) at 10,000 hours (36,000,000 s) & 100,000 hours (360,000,000 s): lava animated UVs, electrical storm sky, NiPSysUpdateCtlr smoke/fire, and GPU ParticleShaderProperty embers across F5/F9 save/load.",
+      "world_anchor_frame": 750,
+      "exit_frame": 1420,
+      "shot_frames": [
+        930,
+        990,
+        1050,
+        1140,
+        1200,
+        1300,
+        1360
+      ],
+      "source": "viblivion-qa",
+      "viblivion_ini_overrides": [
+        "General:sHarnessConsole=0.2:tgm;0.25:tdetect;0.3:coc OblivionRD003Entrance;1.8:SetINI \"fAnimationMult:General\" 36000000;2.0:SetINI \"fAnimationMult:General\" 1;7.6:SetINI \"fAnimationMult:General\" 324000000;7.8:SetINI \"fAnimationMult:General\" 1;10.6:save qa_end",
+        "General:fHarnessQuitAfter=13"
+      ],
+      "source_sha256": "805287b1b3d4f986d6fc9511d8b40a4fd2b65722f8ae978467b02c6007be482c"
     }
   ]
 }

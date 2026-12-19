@@ -28,6 +28,31 @@ def test_guide_history_requires_the_actual_current_entry_and_excludes_unrecorded
     assert not quest_log.earlier_entries({**master, 2: master[1]}, saved, row)
 
 
+def test_order_free_findings_name_what_is_still_missing_then_move_to_the_next_set():
+    # AI-257: Canvas the Castle repeats each witness account at stages 20-35 and each clue at 40-60.
+    people = ["Ann", "Bo", "Cy"]
+    clues = ["carpet", "lectern", "tower"]
+    entries = [(10, "Find the painting.")]
+    entries += [(s, f"{p} told me about that night.") for s in (20, 30) for p in people]
+    entries += [(s, f"I found the {c}.") for s in (40, 50) for c in clues]
+    entries += [(s, f"Alternative {n}.") for n in ("one", "two") for s in (60, 70)]
+    master = {1: quest_log.Quest("Canvas", tuple(entries))}
+    saved = quest_log.SavedJournal(((1, 20, 2), (1, 10, 0)), 1)
+    row = quest_log.query(master, saved, "Canvas")["quests"][0]
+    found = row["findings_set"]
+    assert [s.split()[0] for s in found["done"]] == ["Bo"]
+    assert [s.split()[0] for s in found["still_missing"]] == ["Ann", "Cy"]
+    # All three accounts recorded at different stages: the clue set comes next.
+    saved = quest_log.SavedJournal(((1, 30, 6), (1, 20, 1), (1, 20, 2)), 1)
+    found = quest_log.query(master, saved, "Canvas")["quests"][0]["findings_set"]
+    assert found["done"] == [] and len(found["still_missing"]) == 3 and "carpet" in found["still_missing"][0]
+    # A pair is not a set (often alternatives), and the unfiltered journal view stays compact.
+    saved = quest_log.SavedJournal(((1, 60, 13), (1, 50, 10), (1, 50, 11), (1, 50, 12)), 1)
+    assert "findings_set" not in quest_log.query(master, saved, "Canvas")["quests"][0]
+    unfiltered = quest_log.query(master, quest_log.SavedJournal(((1, 20, 2),), 1))
+    assert "findings_set" not in unfiltered["quests"][0]
+
+
 def _stage(number, *items):
     return _sub(b"INDX", struct.pack("<H", number)) + b"".join(items)
 

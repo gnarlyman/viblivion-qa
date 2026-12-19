@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from vibqa.compare.ess_diff import SKILL_NAMES
+from vibqa.compare.ess_diff import ATTRIBUTE_NAMES, SKILL_NAMES
 from vibqa.play import hazards
 from vibqa.play.protocol import KEY_DIK, ActionError, fmt_id, parse_hex_id
 
@@ -12,9 +13,13 @@ _LIMIT = 6
 _CHOICES = {
     "horizon": ("short", "long"),
     "difficulty": ("unknown", "low", "medium", "high"),
-    "need": ("none", "level", "gold", "healing", *SKILL_NAMES),
+    "need": ("none", "level", "gold", "healing", *SKILL_NAMES, *ATTRIBUTE_NAMES),
 }
 _TEXT = {"goal": 70, "reason": 120}
+# Model decisions without any saved gain before a planning turn asks for a different place (AI-251 v9
+# cycled the same Leyawiin guilds and plants for ~150 decisions).
+RUT_DECISIONS = 120
+RUT_RECHECK = 40  # decisions before asking again when the review kept the same first short goal
 
 
 def schema() -> dict:
@@ -52,7 +57,11 @@ def validate(goals: Any) -> list[dict]:
             raise ActionError("use distinct goals")
         seen.add(name)
         n, need = row["minimum"], row["need"]
-        cap = 100 if need in SKILL_NAMES else 999999
+        if n == 0 and type(n) is int and need != "none":
+            # AI-251 v15i: a goal with need "healing" and minimum 0 ended the session after three
+            # rejections. A zero minimum names no personal target, so keep the goal without one.
+            need = row["need"] = "none"
+        cap =100 if need in (*SKILL_NAMES, *ATTRIBUTE_NAMES) else 999999
         if type(n) is not int or not (0 <= n <= cap) or (need == "none") != (n == 0):
             raise ActionError(f"minimum must be 0 for none or 1 to {cap} for a personal target")
         result.append(row)
@@ -70,7 +79,7 @@ def check_planning_action(view: dict, reply: Any) -> None:
 def _values(session: Any, needs: set[str]) -> dict:
     """Use the same live supply definitions as the driver's consult. Missing evidence stays unknown."""
     saved = session.saved_stats or {}
-    values = {**(saved.get("skills") or {}), "level": saved.get("level")}
+    values = {**(saved.get("skills") or {}), **(saved.get("attributes") or {}), "level": saved.get("level")}
     if needs & {"healing", "gold"}:
         from vibqa.play import belongings
 
@@ -81,7 +90,35 @@ def _values(session: Any, needs: set[str]) -> dict:
                 supplies = belongings.query(session, {"topic": "supplies"})
                 if supplies.get("complete") and not supplies.get("unresolved_bottles"):
                     values["healing"] = sum(supplies["known_self_potions"]["health"].values())
+                free = belongings.free_remedies(inventory, getattr(session, "magic", None))
+                if spell := free.get("heal_spell"):
+                    values["heal_spell"] = spell
     return values
+
+
+_ACQUIRE = re.compile(r"^\s*(obtain|get|buy|acquire|find|purchase|secure|collect)\b", re.IGNORECASE)
+
+
+def _carried_names(session: Any) -> list[str]:
+    """Names of items in a complete inventory sample; nothing when the sample is partial."""
+    from vibqa.play import belongings
+
+    source = (getattr(session, "cur", None) or {}).get("possessions") or {}
+    if source.get("items_complete") is not True or not isinstance(source.get("items"), list):
+        return []
+    try:
+        rows = list(belongings._rows(session, source, False))
+    except (AttributeError, KeyError, TypeError):
+        return []
+    return [r["name"] for r in rows if isinstance(r.get("name"), str) and len(r["name"]) >= 6]
+
+
+def _goal_item_owned(goal: str, held: list[str]) -> str:
+    """The carried item an acquisition goal names, if any."""
+    if not held or not _ACQUIRE.match(goal):
+        return ""
+    text = goal.casefold()
+    return next((name for name in sorted(held, key=len, reverse=True) if name.casefold() in text), "")
 
 
 def _journal(session: Any, page: int) -> dict:
@@ -123,6 +160,33 @@ class Agenda:
         self._entry = ""
         self._checked_quest = ""
         self._attempts: dict[str, dict] = {}
+        self._progress_key: tuple | None = None
+        self._since_progress = 0
+        self._places: list[str] = []
+        self._rut_requested = False
+        self._rut_session: str | None = None
+        self._rut_kept = ""
+
+    def _note_progress(self, rec: dict, source_session: str | None) -> None:
+        """Count decisions since the last saved gain in level or focus ranks, within one session.
+
+        A continued branch replays its parents' records; their idle stretch is not this run's rut.
+        """
+        if source_session != self._rut_session:
+            self._rut_session, self._progress_key = source_session, None
+        obs = rec.get("model_obs") or {}
+        saved = obs.get("last_checkpoint") or {}
+        gaps = saved.get("ranks_to_plus_4")
+        if saved.get("level") is None and not isinstance(gaps, dict):
+            return
+        key = (saved.get("level"), sum(v for v in (gaps or {}).values() if isinstance(v, int)))
+        if key != self._progress_key:
+            self._progress_key, self._since_progress, self._places = key, 0, []
+            self._rut_kept = ""
+            return
+        self._since_progress += 1
+        if (area := obs.get("place") or obs.get("current_area")) and area not in self._places:
+            self._places.append(area)
 
     def _short_title(self) -> str:
         return next((g["goal"].casefold() for g in self.goals if g["horizon"] == "short"), "")
@@ -178,6 +242,16 @@ class Agenda:
                 key: saved[key] for key in ("level", "major_gains_left", "ranks_to_plus_4") if key in saved
             }
             self._decisions = self._first_read = self._reads = 0
+            if self._rut_requested:
+                # Keeping the same first short goal after a rut review does not reset the full count:
+                # AI-251 v16f Haiku kept "Canvas the Castle" in Castle Chorrol at t144 and chased a
+                # missing witness for 60 more turns. Ask again sooner, naming the repeat.
+                kept = bool(previous) and previous == self._short_title()
+                self._since_progress = RUT_DECISIONS - RUT_RECHECK if kept else 0
+                self._rut_kept = next(
+                    (g["goal"] for g in self.goals if g["horizon"] == "short"), ""
+                ) if kept else ""
+                self._rut_requested, self._places = False, []
             if previous != self._short_title() or not any(
                 g["horizon"] == "short" and g["goal"].casefold() == self._checked_quest.casefold()
                 for g in self.goals
@@ -192,6 +266,7 @@ class Agenda:
         ):
             return
         self._decisions += 1
+        self._note_progress(rec, source_session)
         if action.get("type") == "activate" and self._entry:
             self._remember_activation(rec)
         if (
@@ -243,6 +318,7 @@ class Agenda:
 
     def request_review(self, session: Any, view: dict) -> None:
         """Use one zero-frame decision to reconsider a repeated search while safe."""
+        self._request_rut_review(session, view)
         if (
             not (view.get("your_plan") or {}).get("same_journal_entry")
             or view.get("mode") != "game" or view.get("pending_checkpoint") or view.get("stalled")
@@ -260,6 +336,35 @@ class Agenda:
                     "Keep deferred goals worth returning to. Update your note for the next turn.",
         }
 
+    def _request_rut_review(self, session: Any, view: dict) -> None:
+        """After many decisions without a saved gain, ask for a different place or activity."""
+        if (
+            self._since_progress < RUT_DECISIONS or view.get("mode") != "game" or view.get("injury")
+            or view.get("pending_checkpoint") or view.get("planning_turn")
+            or any(r.get("hostile") and not r.get("dead") for r in view.get("nearby", ()))
+        ):
+            return
+        from vibqa.play import opportunities
+
+        listed = opportunities.jobs(session).get("jobs") or []
+        self._rut_requested = True
+        view["planning_turn"] = {
+            "rut": {"decisions_without_saved_gain": self._since_progress, "places": self._places[-6:]},
+            "goals": self._rows(session),
+            "action": "plan",
+            **({"listed_work": [
+                {k: row[k] for k in ("title", "area", "risk") if k in row} for row in listed
+            ]} if listed else {}),
+            "task": "Your recent activity here has not produced a saved gain. Do not repeat the same "
+                    "conversations, searches or errands. Choose a concrete activity in a different place "
+                    "that trains your missing focus skills or pays, travel there, and update your note.",
+        }
+        if self._rut_kept:
+            view["planning_turn"]["kept_after_last_review"] = (
+                f"Last review you kept \"{self._rut_kept}\" first and it has still produced nothing. "
+                "Set it aside as a long goal and put a different activity first."
+            )
+
     def status(self, session: Any) -> dict | None:
         if self.goals:
             return {"goals": self._rows(session), "source_session": self.source_session or session.id,
@@ -268,9 +373,15 @@ class Agenda:
 
     def _rows(self, session: Any) -> list[dict]:
         values = _values(session, {goal["need"] for goal in self.goals})
+        held = _carried_names(session)
         rows = []
         for goal in self.goals:
             row = {k: goal[k] for k in ("horizon", "goal", "difficulty", "reason")}
+            if owned := _goal_item_owned(goal["goal"], held):
+                # AI-251 v15d: "Obtain a Novice Mortar & Pestle" stayed first after two inventory reads
+                # showed the mortar.
+                row["already_carried"] = owned
+                row["hint"] = f"You already carry {owned}. This goal is done: replace it with your next goal."
             need = goal["need"]
             if need != "none":
                 check = row["personal_check"] = {
@@ -279,6 +390,13 @@ class Agenda:
                 }
                 if type(value := values.get(need)) is int:
                     check.update(observed=value, met=value >= goal["minimum"])
+                if need == "healing" and check.get("met") is False and (spell := values.get("heal_spell")):
+                    # An unmet potion count kept DeepSeek chasing unreachable recipes, then browsing shop
+                    # potions in v15b despite an "optional" note (AI-251). A heal spell meets the need.
+                    check.update(met=True, met_by=spell, optional=(
+                        f"{spell} already heals you. Potions are a reserve, not a blocker: brew "
+                        "Restore Health from gathered plants or loot them; do not shop for them."
+                    ))
             rows.append(row)
         return rows
 
@@ -325,6 +443,8 @@ class Agenda:
             result.update(self._journal_review(session, self._checked_quest))
         if any(g["goal"].casefold() in completed for g in self.goals):
             result["review"] = "Observed a completion notice for a listed quest. Review your priorities."
+        elif (result.get("short") or {}).get("already_carried"):
+            result["review"] = "Your first short goal is already met. Use plan to set the next one."
         elif result.get("same_journal_entry"):
             if "checked_quest" not in result:
                 result["short"].pop("reason", None)

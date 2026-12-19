@@ -59,7 +59,7 @@ def _session(
 def _client(root: Path) -> TestClient:
     app = FastAPI()
     ai_web.register_ai_routes(app, root)
-    return TestClient(app)
+    return TestClient(app, base_url="http://127.0.0.1")
 
 
 @pytest.fixture(autouse=True)

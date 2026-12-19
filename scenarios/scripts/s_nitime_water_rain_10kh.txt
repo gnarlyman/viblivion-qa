@@ -1,0 +1,31 @@
+# Weye Lake Rumare water + trees at 10,000+ hours (240 Hz / any FPS): accumulate dry clear-weather wading frames, age fCellAppTime to 36,000,000 s, switch abruptly to Rain and Thunderstorm while wading into water with self magic hit shaders, F5/F9 save/load, and exterior walk.
+# shot: dry_aged @900
+# shot: rain_start @1020
+# shot: rain_wading_a @1080
+# shot: rain_wading_b @1140
+# shot: before_quickload @1220
+# shot: after_quickload @1340
+# shot: storm_a @1440
+# shot: storm_b @1520
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+920 key_down 0x11
+1180 key_up 0x11
+1230 key_down 0x3F
+1234 key_up 0x3F
+1270 key_down 0x43
+1274 key_up 0x43
+1360 key_down 0x11
+1530 key_up 0x11

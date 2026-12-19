@@ -1,0 +1,358 @@
+"""A retreat that keeps losing health to a pursuer that keeps pace says to fight back."""
+
+from types import SimpleNamespace
+
+from vibqa.play import session
+
+BOAR = "FF00118E"
+
+
+def _replay(hps, dist=150.0, ref=BOAR):
+    s = SimpleNamespace(cur={})
+    results = []
+    for hp in hps:
+        def run(sess, target, hp=hp):
+            sess.cur = {"hp": hp, "pos": [0, 0, 0], "nearby": [
+                {"ref": BOAR, "dead": 0, "hostile": 1, "pos": [dist, 0, 0]}]}
+            return {"outcome": "retreated"}
+        results.append(session.PlaySession._watch_retreat(s, ref, run))
+    return results
+
+
+def test_haiku_v17o_boar_chase_is_flagged_once_health_falls_well_below_its_best():
+    # v17o t22-t31: heals won a few points back between hits, then the boar took them all.
+    hps = [41, 47, 53, 59, 65, 42.8, 48.8, 26.5, 26.5, 4]
+    flags = [("retreat_failing" in r) for r in _replay(hps)]
+    assert flags == [False, False, False, False, False, True, True, True, True, True]
+    hint = _replay(hps)[5]["retreat_failing"]
+    assert hint["best_hp_in_chase"] == 65 and "guarded" in hint["hint"]
+
+
+def test_a_retreat_that_gains_ground_or_loses_the_pursuer_is_not_flagged():
+    assert not any("retreat_failing" in r for r in _replay([40, 45, 50, 55, 60]))
+    assert not any("retreat_failing" in r for r in _replay([65, 40, 20], dist=900.0))
+
+
+def _fight(s, you, it_hp, hostile=1):
+    s.cur = {"hp": you, "pos": [0, 0, 0], "nearby": [
+        {"ref": BOAR, "base": "00023A8E", "type": "CREA", "dead": 0, "hostile": hostile,
+         "hp": it_hp, "hp_base": 100, "pos": [100, 0, 0]}]}
+
+
+def test_v17p_boar_fight_is_called_lost_after_one_exchange_and_the_next_boar_is_left_alone():
+    # v17p t75: 140 -> 64 HP for the player, 100% -> 90% for the boar.
+    s = SimpleNamespace(name_of=lambda ref, base: "Boar")
+    _fight(s, 140.3, 100, hostile=0)
+
+    def exchange():
+        _fight(s, 63.9, 90)
+        return {"outcome": "hp_low"}
+    result = session.PlaySession._watch_fight(s, BOAR, exchange)
+    odds = result["fight_odds"]
+    assert odds["verdict"] == "losing" and odds["you_lost_hp"] == 76 and odds["it_lost_pct"] == 10
+    assert "Break off" in odds["hint"] and s.too_strong["00023A8E"]["name"] == "Boar"
+    _fight(s, 140, 100, hostile=0)  # a peaceful boar of the same kind, later
+    refused = session.PlaySession._known_too_strong(s, BOAR)
+    assert refused["outcome"] == "refused" and "too strong" in refused["hint"]
+    _fight(s, 140, 100, hostile=1)  # but defending yourself is never refused
+    assert session.PlaySession._known_too_strong(s, BOAR) is None
+
+
+def test_a_winning_exchange_gets_no_verdict():
+    s = SimpleNamespace(name_of=lambda ref, base: "Rat")
+    _fight(s, 140, 100)
+
+    def exchange():
+        _fight(s, 125, 40)
+        return {"outcome": "hit"}
+    assert "fight_odds" not in session.PlaySession._watch_fight(s, BOAR, exchange)
+
+
+SHIELD, SWORD = "00025056", "00047ABF"
+
+
+def _gear(shield_on):
+    return {"items": [{"id": SHIELD, "ft": 20, "count": 1, "equipped": shield_on},
+                      {"id": SWORD, "ft": 33, "count": 1, "equipped": True}]}
+
+
+def test_v17r_shield_that_breaks_mid_fight_is_reported_until_worn_again():
+    # v17r t288: the Fur Shield fell off during a block; nothing told the model.
+    durability = {SHIELD: ("ARMO", "Fur Shield", 75, False), SWORD: ("WEAP", "Steel Shortsword", 144, False)}
+    s = SimpleNamespace(name_of=lambda ref, base: "Boar", training=SimpleNamespace(durability=durability))
+    _fight(s, 72, 29)
+    s.cur["possessions"] = _gear(True)
+
+    def exchange():
+        _fight(s, 54, 29)
+        s.cur["possessions"] = _gear(False)
+        return {"outcome": "hp_low"}
+    result = session.PlaySession._watch_fight(s, BOAR, exchange)
+    assert result["gear_broke"]["items"] == ["Fur Shield"]
+    assert "no longer blocks" in result["gear_broke"]["hint"]
+    still = session.PlaySession._broken_gear_reminder(s, {"possessions": _gear(False)})
+    assert still["items"] == ["Fur Shield"]
+    assert session.PlaySession._broken_gear_reminder(s, {"possessions": _gear(True)}) is None
+    assert not s.broken_gear
+
+
+def test_a_failing_retreat_from_a_fight_already_lost_does_not_say_turn_and_fight():
+    s = SimpleNamespace(cur={}, too_strong={"00023A8E": {"name": "Boar"}})
+    hps = [65, 42.8, 30, 20]
+    hint = None
+    for hp in hps:
+        def run(sess, target, hp=hp):
+            sess.cur = {"hp": hp, "pos": [0, 0, 0], "nearby": [
+                {"ref": BOAR, "base": "00023A8E", "dead": 0, "hostile": 1, "pos": [150, 0, 0]}]}
+            return {}
+        hint = session.PlaySession._watch_retreat(s, BOAR, run).get("retreat_failing") or hint
+    assert hint and "Do not turn and fight" in hint["hint"] and "guarded" not in hint["hint"]
+
+
+def test_a_failing_retreat_from_a_badly_hurt_pursuer_says_finish_it():
+    """Haiku v17as ran six times from a Clannfear Runt at 41-29% health and died."""
+    s = SimpleNamespace(cur={}, too_strong={"00023A8E": {"name": "Clannfear Runt"}})
+    hint = None
+    for hp in [62, 54, 46, 33]:
+        def run(sess, target, hp=hp):
+            sess.cur = {"hp": hp, "pos": [0, 0, 0], "nearby": [
+                {"ref": BOAR, "base": "00023A8E", "dead": 0, "hostile": 1, "pos": [150, 0, 0],
+                 "hp": 31.0, "hp_base": 75.0}]}
+            return {}
+        hint = session.PlaySession._watch_retreat(s, BOAR, run).get("retreat_failing") or hint
+    assert hint and "badly hurt (41% health)" in hint["hint"] and "guarded" in hint["hint"]
+
+
+def test_v17t_a_badly_wounded_creature_of_a_too_strong_kind_is_not_refused():
+    # Ledger 76 HP per 10%: finishing one at 10% costs about 76 of 144 HP, which is affordable.
+    # At 19% (v17t t200) it would cost about 144, so that refusal stands.
+    s = SimpleNamespace(too_strong={"00023A8E": {"name": "Boar", "you_lost": 76, "it_lost_pct": 10}})
+    _fight(s, 144, 10, hostile=0)
+    assert session.PlaySession._known_too_strong(s, BOAR) is None
+    _fight(s, 144, 19, hostile=0)
+    assert session.PlaySession._known_too_strong(s, BOAR)["outcome"] == "refused"
+    _fight(s, 144, 5, hostile=0)
+    assert session.PlaySession._known_too_strong(s, BOAR) is None
+    _fight(s, 144, 60, hostile=0)
+    assert session.PlaySession._known_too_strong(s, BOAR)["outcome"] == "refused"
+
+
+def test_v15aq_ogre_is_marked_tougher_than_the_wolves_already_beaten():
+    names = {"0006E912": "Wolf", "00094076": "Ogre Groundling"}
+    s = SimpleNamespace(name_of=lambda ref, base: names.get(base))
+    wolf = {"ref": "0xFF0016CC", "base": "0006E912", "dead": 0, "hostile": 1, "hp": 20, "hp_base": 20,
+            "pos": [100, 0, 0]}
+    s.cur = {"hp": 136, "pos": [0, 0, 0], "nearby": [dict(wolf)]}
+
+    def kill():
+        s.cur = {"hp": 122, "pos": [0, 0, 0], "nearby": [{**wolf, "dead": 1, "hp": 0}]}
+        return {"outcome": "killed"}
+    session.PlaySession._watch_fight(s, "FF0016CC", kill)
+    assert s.beaten["0006E912"] == {"name": "Wolf", "hp_base": 20, "you_lost": 14}
+    raw = {"nearby": [{"ref": "0xFF00178D", "base": "00094076", "hp": 60, "hp_base": 60},
+                      {"ref": "0xFF001800", "base": "0006E912", "hp": 20, "hp_base": 20}]}
+    visible = {"nearby": [{"ref": "0xFF00178D", "hostile": True, "dead": False, "health_pct": 100},
+                          {"ref": "0xFF001800", "hostile": True, "dead": False, "health_pct": 100}]}
+    session.PlaySession._compare_to_beaten(s, visible, raw)
+    ogre, other_wolf = visible["nearby"]
+    assert "3.0x" in ogre["tougher_than_beaten"] and "Wolf" in ogre["tougher_than_beaten"]
+    assert "tougher_than_beaten" not in other_wolf
+
+
+def test_v17w_sword_damage_is_compared_with_known_touch_spells():
+    spells = {
+        "000A97EF": {"kind": "spell", "name": "Cold Touch",
+                     "effects": [{"code": "FRDG", "range": "touch", "magnitude": 15}]},
+        "00000136": {"kind": "spell", "name": "Heal Minor Wounds",
+                     "effects": [{"code": "REHE", "range": "self", "magnitude": 8}]},
+    }
+    s = SimpleNamespace(name_of=lambda ref, base: "Timber Wolf",
+                        magic=SimpleNamespace(describe=lambda fid: spells.get(fid, {})))
+    wolf = "FF0012B2"
+
+    def at(you, it):
+        s.cur = {"hp": you, "pos": [0, 0, 0],
+                 "possessions": {"spells": [{"id": "000A97EF"}, {"id": "00000136"}]},
+                 "nearby": [{"ref": wolf, "base": "0003DB27", "dead": 0, "hostile": 1, "hp": it,
+                             "hp_base": 60, "pos": [100, 0, 0]}]}
+    at(144, 60)
+
+    def exchange():
+        at(79.6, 53.8)  # v17w t927: two swings, 6.2 of 60 health
+        return {"outcome": "hp_low", "swings": 2}
+    better = session.PlaySession._watch_fight(s, wolf, exchange)["spells_hit_harder"]
+    assert better["spell"] == "Cold Touch" and better["spell_damage"] == 15
+    assert better["sword_per_swing"] == 3.1 and 'style "guarded"' in better["hint"]
+
+    at(144, 60)
+
+    def cast_fight():
+        at(130, 30)
+        return {"outcome": "hp_low", "swings": 1, "casts": [{"spell": "Cold Touch"}]}
+    assert "spells_hit_harder" not in session.PlaySession._watch_fight(s, wolf, cast_fight)
+
+
+def test_v17y_switching_to_spells_starts_a_fresh_fight_record():
+    s = SimpleNamespace(name_of=lambda ref, base: "Timber Wolf",
+                        magic=SimpleNamespace(describe=lambda fid: {}))
+    wolf = "FF0012B2"
+
+    def at(you, it):
+        s.cur = {"hp": you, "pos": [0, 0, 0], "nearby": [
+            {"ref": wolf, "base": "0003DB27", "dead": 0, "hostile": 1, "hp": it, "hp_base": 60,
+             "pos": [100, 0, 0]}]}
+    at(144, 60)
+
+    def sword():
+        at(69, 50.9)  # v17y t377: 75 HP for 15%
+        return {"outcome": "hp_low", "swings": 4}
+    assert session.PlaySession._watch_fight(s, wolf, sword)["fight_odds"]["verdict"] == "losing"
+    at(75.5, 50.9)
+
+    def cold_touch():
+        at(62.3, 40.9)  # t432: one cast, 13 HP for 17%
+        return {"outcome": "hp_low", "swings": 0, "casts": [{"name": "Cold Touch"}]}
+    odds = session.PlaySession._watch_fight(s, wolf, cold_touch)["fight_odds"]
+    # Only the spell exchange counts now; at 62 HP it is still too close to call a win.
+    assert odds["you_lost_hp"] == 13 and odds["it_lost_pct"] == 17
+
+
+def test_v17z_many_short_forward_walks_suggest_travel():
+    walk = {"actor": "model", "action": {"type": "move", "dir": "forward", "ms": 3000.0}}
+    skill = {"actor": "skill", "action": {"type": "skill_step"}}
+    calm = {"mode": "game", "nearby": [{"ref": "horse", "hostile": False}]}
+    turns = [{"actor": "model", "action": {"type": "travel"}}] + [walk, skill] * 6
+    nudge = session.PlaySession._road_walk_nudge(turns, calm)
+    assert nudge["forward_moves_in_a_row"] == 6 and "travel" in nudge["hint"]
+    assert session.PlaySession._road_walk_nudge(turns[:-4], calm) is None
+    foe = {"mode": "game", "nearby": [{"ref": "wolf", "hostile": True, "dead": False}]}
+    assert session.PlaySession._road_walk_nudge(turns, foe) is None
+
+
+def test_a_hostile_of_a_kind_that_beat_you_is_marked_even_without_kills():
+    s = SimpleNamespace(beaten={}, too_strong={"00094076": {"name": "Ogre Groundling", "you_lost": 34,
+                                                             "it_lost_pct": 19}})
+    raw = {"nearby": [{"ref": "0xFF001790", "base": "00094076", "hp": 60, "hp_base": 60}]}
+    visible = {"nearby": [{"ref": "0xFF001790", "hostile": True, "dead": False}]}
+    session.PlaySession._compare_to_beaten(s, visible, raw)
+    assert "took 34 HP" in visible["nearby"][0]["beat_you_before"]
+
+def test_fight_memory_seeds_same_model_only(tmp_path):
+    """A lost fight is remembered by the next session of the same driver and model only,
+    and stops applying three levels later (Weatherleah ogres, AI-266)."""
+    P = session.PlaySession
+    cfg = SimpleNamespace(artifacts_root=tmp_path)
+    haiku = SimpleNamespace(name="claude-cli", model="claude-haiku-5-5")
+    loser = SimpleNamespace(cfg=cfg, driver=haiku, initial_level=5, id="s1")
+    P._save_fight_memory(loser, "0x00012345", {"name": "Ogre", "you_lost": 60, "it_lost_pct": 8})
+
+    same = SimpleNamespace(cfg=cfg, driver=haiku, initial_level=6, too_strong={})
+    P._load_fight_memory(same)
+    assert same.too_strong == {"0x00012345": {"name": "Ogre", "you_lost": 60, "it_lost_pct": 8, "level": 5}}
+
+    other = SimpleNamespace(cfg=cfg, driver=SimpleNamespace(name="deepseek", model="deepseek-flash"),
+                            initial_level=5, too_strong={})
+    P._load_fight_memory(other)
+    assert other.too_strong == {}
+
+    stronger = SimpleNamespace(cfg=cfg, driver=haiku, initial_level=8, too_strong={})
+    P._load_fight_memory(stronger)
+    assert stronger.too_strong == {}
+
+
+def test_a_kill_forgets_the_remembered_loss(tmp_path):
+    P = session.PlaySession
+    cfg = SimpleNamespace(artifacts_root=tmp_path)
+    haiku = SimpleNamespace(name="claude-cli", model="claude-haiku-5-5")
+    s = SimpleNamespace(cfg=cfg, driver=haiku, initial_level=3, id="s1")
+    P._save_fight_memory(s, "0x00097A17", {"name": "Boar", "you_lost": 81, "it_lost_pct": 11})
+    P._save_fight_memory(s, "0x00097A17", None)
+    later = SimpleNamespace(cfg=cfg, driver=haiku, initial_level=3, too_strong={})
+    P._load_fight_memory(later)
+    assert later.too_strong == {}
+
+def test_survey_rows_into_a_place_that_beat_you_are_flagged(tmp_path):
+    """Haiku v17ae walked back to Weatherleah from its own old note and died (AI-266)."""
+    P = session.PlaySession
+    cfg = SimpleNamespace(artifacts_root=tmp_path)
+    ogre = {"name": "Ogre Groundling", "you_lost": 47, "it_lost_pct": 16, "cells": ["00007C15"]}
+    s = SimpleNamespace(cfg=cfg, driver=SimpleNamespace(name="claude-cli", model="m"), initial_level=5,
+                        id="s", too_strong={"0x00094076": ogre})
+    P._note_danger_cell(s, "0x00094076", P._cell_key("0x0000F406"))
+    assert s.too_strong["0x00094076"]["cells"] == ["00007C15", "0000F406"]
+    visible = {"survey": [{"name": "Weatherleah", "type": "PLACE", "cell": "0000F406"},
+                          {"name": "Chorrol", "type": "PLACE", "cell": "000008F6"}]}
+    P._flag_dangerous_places(s, visible)
+    assert "Ogre Groundlings beat you here" in visible["survey"][0]["danger"]
+    assert "danger" not in visible["survey"][1]
+    later = SimpleNamespace(cfg=cfg, driver=s.driver, initial_level=6, too_strong={})
+    P._load_fight_memory(later)
+    assert later.too_strong["0x00094076"]["cells"] == ["00007C15", "0000F406"]
+
+
+def test_aimless_forward_walking_is_refused_after_most_recent_turns():
+    """Haiku v17an walked the same mountain road back and forth for 120 turns."""
+    P = session.PlaySession
+    walk = {"actor": "model", "action": {"type": "move", "dir": "forward"}}
+    back = {"actor": "model", "action": {"type": "move", "dir": "back"}}
+    rejoin = {"actor": "model", "action": {"type": "rejoin_path"}}
+    other = {"actor": "model", "action": {"type": "survey"}}
+    s = SimpleNamespace(new_game=True, cur={"nearby": []}, turns=[walk] * 14 + [other] * 6)
+    assert P._aimless_walk(s, {"type": "move", "dir": "forward"}) is None
+    s.turns = [walk] * 15 + [other] * 5
+    refused = P._aimless_walk(s, {"type": "move", "dir": "forward"})
+    assert refused["outcome"] == "refused" and "travel" in refused["hint"]
+    # Haiku v17ap: forward, back and rejoin_path mixed together count as well.
+    s.turns = [walk] * 8 + [back] * 4 + [rejoin] * 3 + [other] * 5
+    assert P._aimless_walk(s, {"type": "move", "dir": "back"})["outcome"] == "refused"
+    hostile = {"pos": [0.0, 0.0, 0.0],
+               "nearby": [{"ref": "00000A01", "pos": [500.0, 0.0, 0.0], "hostile": 1, "dead": False}]}
+    with_foe = SimpleNamespace(new_game=True, cur=hostile, turns=s.turns)
+    assert P._aimless_walk(with_foe, {"type": "move", "dir": "back"}) is None
+
+
+def test_walking_in_one_small_area_is_refused():
+    """Haiku v17ao kept going to the Bruma map marker and stepping off it for 12 turns."""
+    P = session.PlaySession
+
+    def row(typ, x):
+        return {"actor": "model", "action": {"type": typ}, "after": {"pos": [x, 0.0, 0.0]}}
+
+    near = [row("go_to", 10.0 * i) for i in range(10)] + [row("activate", 0.0)] * 2
+    s = SimpleNamespace(new_game=True, cur={"nearby": []}, turns=near)
+    refused = P._circling(s, {"type": "go_to", "ref": "0006557F"})
+    assert refused["outcome"] == "refused" and "map marker" in refused["hint"]
+    assert P._circling(s, {"type": "travel", "query": "Chorrol"}) is None
+    s.turns = [row("go_to", 100.0 * i) for i in range(10)] + [row("activate", 0.0)] * 2
+    assert P._circling(s, {"type": "go_to", "ref": "x"}) is None  # 900 units covered
+    s.turns = near[:11]
+    assert P._circling(s, {"type": "go_to", "ref": "x"}) is None  # too few turns yet
+
+def test_a_bed_that_never_opens_the_rest_menu_is_refused_and_a_sleeper_is_named():
+    """DeepSeek v15bx activated two occupied Fighters Guild beds nine times and stalled."""
+    bed = {"ref": "0x00009BBC", "base": "0x0002ED06", "form_type": 32}
+    cur = {"mode": 1, "pos": [298, -694, -254], "target": bed, "nearby": [
+        {"ref": "0x0000BC89", "ft": 35, "dead": 0, "hostile": 0, "pos": [235, -714, -252]}]}
+    tried = {"actor": "model", "action": {"type": "activate"}, "before": {"target": bed},
+             "after": {"mode": 1, "top_menu": None}}
+    s = SimpleNamespace(new_game=True, cur=cur, turns=[tried],
+                        name_of=lambda ref, base: "Bed")
+    act = {"type": "activate"}
+    assert session.PlaySession._unusable_bed(s, act) is None
+    s.turns.append(tried)
+    out = session.PlaySession._unusable_bed(s, act)
+    assert out["outcome"] == "refused" and "Someone is lying in it" in out["hint"]
+    s.name_of = lambda ref, base: "Chair"
+    assert session.PlaySession._unusable_bed(s, act) is None
+
+def test_running_from_a_nearly_dead_close_foe_is_refused():
+    """Haiku v17ba ran from an Imp at 11% with 7 HP and died to its spells."""
+    imp = {"ref": "0xFF0012DF", "ft": 36, "dead": 0, "hostile": 1, "hp": 3, "hp_base": 28,
+           "pos": [83, 0, 0]}
+    s = SimpleNamespace(new_game=True, cur={"hp": 7, "pos": [0, 0, 0], "nearby": [imp]})
+    out = session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"})
+    assert out["outcome"] == "refused" and "11% health" in out["hint"]
+    imp["hp"] = 14
+    assert session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"}) is None
+    imp.update(hp=3, pos=[900, 0, 0])
+    assert session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"}) is None

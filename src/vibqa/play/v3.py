@@ -66,8 +66,19 @@ ACTION_TYPES_CLEAN = (
     "follow",
     "retreat",
     "inspect",
+    "evade",
+    "rejoin_path",
+    "snap_pathgrid",
+    "bind_hotkey",
+    "console",
+    "gather",
 )
 CHARACTER_CREATION_MENU = "character_creation"
+# Fight-lab setup commands (AI-276). The session refuses them unless it was started with `lab`.
+LAB_COMMAND = re.compile(
+    r"player\.placeatme [0-9A-Fa-f]{6,8} [1-3]|player\.restoreav (health|magicka|fatigue) \d{1,4}"
+    r"|player\.additem [0-9A-Fa-f]{6,8} 1|player\.equipitem [0-9A-Fa-f]{6,8}"
+)
 _CHARACTER_NAME = r"[A-Za-z]{1,16}"
 _KEYS_V3: dict[str, dict[str, bool]] = {
     **{k: v for k, v in P._ACTION_KEYS.items() if k != "go_to"},
@@ -93,6 +104,12 @@ _KEYS_V3: dict[str, dict[str, bool]] = {
     "set_quantity": {"type": True, "count": True},
     "drop": {"type": True, "option": True},
     "surface": {"type": True},
+    "evade": {"type": True, "option": True},
+    "rejoin_path": {"type": True},
+    "snap_pathgrid": {"type": True},
+    "bind_hotkey": {"type": True, "option": True, "slot": True},
+    "console": {"type": True, "command": True},
+    "gather": {"type": True, "query": False},
 }
 # tab closes the inventory, journal and container menus; map (F4) opens the map, whose tabs hold the journal.
 PRESS_KEYS_V3 = (*P.PRESS_KEYS, "tab", "map")
@@ -101,7 +118,10 @@ TOPICS = (
     "alchemy", "supplies", "attributes", "completed", "opportunities", "briefings", "journal", "jobs",
     "curiosity", "goals", "trade",
 )
-PRESS_KEYS_CLEAN = (*PRESS_KEYS_V3, "inventory", "magic", "cast", "wait_menu")
+PRESS_KEYS_CLEAN = (
+    *PRESS_KEYS_V3, "inventory", "magic", "cast", "wait_menu",
+    "quick1", "quick2", "quick3", "quick4", "quick5", "quick6", "quick7", "quick8",
+)
 KEY_DIK_V3 = {**P.KEY_DIK, "tab": 0x0F, "map": 0x3E}
 
 BREATH_MAX_S = 20.0  # fallback only: the session derives the real full breath (session._derive_body)
@@ -183,6 +203,8 @@ def action_keys(kind: str, *, clean: bool) -> dict[str, bool]:
         return {**_KEYS_V3[kind], "style": False}
     if clean and kind == "retreat":
         return {**_KEYS_V3[kind], "heal": False}
+    if clean and kind == "press":
+        return {**_KEYS_V3[kind], "count": False}
     return _KEYS_V3[kind]
 
 
@@ -198,6 +220,33 @@ def validate_reply_v3(
 ) -> dict[str, Any]:
     if not isinstance(reply, dict):
         raise P.ActionError("reply must be a JSON object")
+    # Some otherwise-valid replies put the explanation inside the action
+    # (for example {"action":{"type":"plan","goals":[...],"why":"..."}}).
+    # These are reply metadata, never action fields: lift them to the reply
+    # envelope instead of burning a turn on a wording mistake. Keep explicit
+    # top-level values authoritative when both are present.
+    action_obj = reply.get("action")
+    lift_reason = (
+        isinstance(action_obj, dict) and "reason" in action_obj
+        and "why" not in reply and "reason" not in reply
+    )
+    if isinstance(action_obj, dict) and (any(k in action_obj for k in ("why", "note")) or lift_reason):
+        action_obj = dict(action_obj)
+        reply = dict(reply)
+        reply["action"] = action_obj
+        if "why" not in reply:
+            for alias in ("why", "reason") if lift_reason else ("why",):
+                if isinstance(action_obj.get(alias), str) and action_obj[alias].strip():
+                    reply["why"] = action_obj[alias]
+                    break
+        if "note" not in reply and isinstance(action_obj.get("note"), str):
+            reply["note"] = action_obj["note"]
+        for alias in (("why", "reason", "note") if lift_reason else ("why", "note")):
+            action_obj.pop(alias, None)
+    if "why" not in reply and isinstance(reply.get("reason"), str):
+        # Models sometimes use the naturally named field instead of `why`.
+        # Accept the synonym rather than burning all repair attempts on it.
+        reply = {**{k: v for k, v in reply.items() if k != "reason"}, "why": reply["reason"]}
     extra = set(reply) - set(P._REPLY_KEYS)
     if extra:
         raise P.ActionError(f"unknown reply keys {sorted(extra)}")
@@ -207,7 +256,9 @@ def validate_reply_v3(
     if not isinstance(why, str) or not isinstance(note, str):
         raise P.ActionError("why and note must be strings")
     if P._words(why) > P.WHY_MAX_WORDS or len(why) > P.TEXT_MAX_CHARS:
-        raise P.ActionError(f"why longer than {P.WHY_MAX_WORDS} words")
+        # An over-long reason does not make a valid action wrong: keep the first words, so a wordy
+        # model is not stopped for it (v16b Haiku: three long reasons in a row ended the session).
+        why = " ".join(why.split()[: P.WHY_MAX_WORDS])[: P.TEXT_MAX_CHARS]
     if P._words(note) > P.NOTE_MAX_WORDS or len(note) > P.TEXT_MAX_CHARS:
         raise P.ActionError(f"note longer than {P.NOTE_MAX_WORDS} words")
     action = reply["action"]
@@ -216,10 +267,22 @@ def validate_reply_v3(
     typ = action.get("type")
     if typ not in (ACTION_TYPES_CLEAN if clean else ACTION_TYPES_V3):
         raise P.ActionError(f"unknown action type {typ!r}")
+    if typ == "fast_travel":
+        action = dict(action)
+        # `query` is the canonical field, but a destination name is an obvious
+        # synonym. A stray reason inside the action is harmless justification;
+        # keep validation strict for every other action type.
+        if "query" not in action:
+            for alias in ("name", "destination", "target"):
+                if isinstance(action.get(alias), str) and action[alias].strip():
+                    action["query"] = action[alias]
+                    break
+        for alias in ("name", "destination", "target", "reason"):
+            action.pop(alias, None)
     spec = action_keys(typ, clean=clean)
     bad = set(action) - set(spec)
     if bad:
-        raise P.ActionError(f"unknown keys for {typ}: {sorted(bad)}")
+        raise P.ActionError(P.action_key_error(typ, bad, spec))
     for k, req in spec.items():
         if req and k not in action:
             raise P.ActionError(f"action.{k} is required for {typ}")
@@ -229,7 +292,19 @@ def validate_reply_v3(
             raise P.ActionError(f"action.key must be one of {list(keys)}")
         if action["key"] == "wait_menu" and menu_kind:
             raise P.ActionError("wait_menu requires game mode")
-        return {"action": {"type": "press", "key": action["key"]}, "why": why, "note": note}
+        out_press: dict[str, Any] = {"type": "press", "key": action["key"]}
+        if "count" in action:
+            count = action["count"]
+            top = P.MAX_REPEAT.get(action["key"])
+            if top is None:
+                raise P.ActionError("action.count repeats jump or cast only")
+            if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= top:
+                raise P.ActionError(f"action.count must be an integer 1..{top} for {action['key']}")
+            if menu_kind:
+                raise P.ActionError(f"repeated {action['key']} requires game mode")
+            if count > 1:
+                out_press["count"] = count
+        return {"action": out_press, "why": why, "note": note}
     if typ in ("look", "move", "activate", "wait", "done", "give_up"):
         return P.validate_reply({"action": action, "why": why, "note": note}, senses=2)
     out: dict[str, Any] = {"type": typ}
@@ -250,14 +325,14 @@ def validate_reply_v3(
                 raise P.ActionError("retreat heal must be a boolean")
             out["heal"] = action["heal"]
         if "style" in action:
-            if action["style"] not in ("auto", "melee", "guarded"):
+            if action["style"] not in ("auto", "melee", "guarded", "backpedal"):
                 raise P.ActionError("attack style must be auto, melee or guarded")
             out["style"] = action["style"]
     elif typ == "inspect" and ("yaw_deg" in action or "pitch_deg" in action):
         if menu_kind:
             raise P.ActionError("turning to inspect requires game mode")
         out["yaw_deg"] = P._num(action, "yaw_deg", -180, 180) if "yaw_deg" in action else 0.0
-        out["pitch_deg"] = P._num(action, "pitch_deg", -60, 60) if "pitch_deg" in action else 0.0
+        out["pitch_deg"] = P._pitch(action) if "pitch_deg" in action else 0.0
     elif typ == "fast_travel":
         if menu_kind != "map":
             raise P.ActionError("Open the map and select the World map tab first")
@@ -295,6 +370,39 @@ def validate_reply_v3(
             if n_results == 0:
                 raise P.ActionError("No current route. Use survey with a query before travel.")
             out["option"] = _index(action["option"], n_results, "option", "survey")
+    elif typ == "evade":
+        if menu_kind:
+            raise P.ActionError("evade requires game mode")
+        out["option"] = _index(action["option"], None, "option", "cover_candidates")
+    elif typ == "rejoin_path":
+        if menu_kind:
+            raise P.ActionError("rejoin_path requires game mode")
+    elif typ == "snap_pathgrid":
+        if menu_kind:
+            raise P.ActionError("snap_pathgrid requires game mode")
+    elif typ == "gather":
+        if menu_kind:
+            raise P.ActionError("gather requires game mode")
+        if "query" in action:
+            query = action["query"]
+            if not isinstance(query, str) or not 1 <= len(query.strip()) <= 90:
+                raise P.ActionError("gather query must be a plant name of 1 to 90 characters")
+            out["query"] = query.strip()
+    elif typ == "bind_hotkey":
+        if menu_kind != "magic":
+            raise P.ActionError("bind_hotkey requires the Magic menu; press magic first")
+        out["option"] = _index(action["option"], n_options, "option", "menu.options")
+        slot = action["slot"]
+        if type(slot) is not int or not 1 <= slot <= 8:
+            raise P.ActionError("hotkey slot must be an integer from 1 to 8")
+        out["slot"] = slot
+    elif typ == "console":
+        if menu_kind or not clean:
+            raise P.ActionError("console requires game mode with the console-enabled play option")
+        command = action["command"]
+        if command != "tcl" and not LAB_COMMAND.fullmatch(str(command)):
+            raise P.ActionError("console action is restricted to tcl (toggle collision)")
+        out["command"] = command
     elif typ == "set_quantity":
         if menu_kind != "quantity" or type(action["count"]) is not int or not 1 <= action["count"] <= 999999:
             raise P.ActionError("set_quantity requires a quantity menu and positive count up to 999999")
@@ -351,10 +459,12 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
         act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
         act["hours"] = {"type": "integer", "minimum": 1, "maximum": 24}
         act["count"] = {"type": "integer", "minimum": 1, "maximum": 999999}
-        act["style"] = {"type": "string", "enum": ["auto", "melee", "guarded"]}
+        act["style"] = {"type": "string", "enum": ["auto", "melee", "guarded", "backpedal"]}
         act["heal"] = {"type": "boolean"}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
         act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}
+        act["slot"] = {"type": "integer", "minimum": 1, "maximum": 8}
+        act["command"] = {"type": "string", "enum": ["tcl"]}
     else:
         act["marker"] = {"type": "integer", "minimum": 0}
     act["option"] = {"type": "integer", "minimum": 0}
@@ -440,6 +550,14 @@ BUTTON_LABELS = {
     "map_tab_page_3_target": "Active quest tab",
     "map_tab_page_4_target": "Current quests tab",
     "map_tab_page_5_target": "Completed quests tab",
+}
+# Clickable covers on the HUD behind an open main menu. Their tile ids are the
+# interface callback ids, not the icon image ids.
+_HUD_TARGET_LABELS = {
+    9: "Status bars",
+    10: "Inventory icon",
+    11: "Spell icon",
+    12: "Map icon",
 }
 _GEAR_MENUS = {1002: "inv", 1008: "cont", 1022: "magic"}
 _ITEM_TABS = ("All items", "Weapons", "Armor and clothing", "Alchemy", "Miscellaneous")
@@ -673,6 +791,15 @@ def _wheel_openings(details: dict[int, dict], picked: list[bool]) -> list[int]:
     return [q for q, score in best.items() if score == max(best.values())]
 
 
+BRIBE_WORTH = (
+    "A bribe raises disposition by the bonus shown, to disposition_if_paid. Many people hold back an "
+    "answer or service until disposition reaches a threshold, often 60, 70 or 80; a bribe that gets "
+    "past it unlocks the answer. Pay when someone you need still gives the same refusal after free "
+    "persuasion, free persuasion is maxed, and the gold is not needed for training or supplies. Do not "
+    "pay when they already answered or nothing you need is being held back."
+)
+
+
 def _persuasion_wheel(out: dict, tiles: list[dict], sx: float, sy: float, raw: Any = None) -> None:
     """The four pie slices share a zero-size image. Anchor them to the centered disposition."""
     by_name = {t["n"]: t for t in tiles if t.get("n") and t.get("v")}
@@ -717,7 +844,10 @@ def _persuasion_wheel(out: dict, tiles: list[dict], sx: float, sy: float, raw: A
             enabled(button, "Bribe")
             and type(cost) is int and cost > 0 and type(gain) is int and 0 < gain <= 100
         ):
-            offer["bribe"] = {"gold": cost, "disposition_bonus": gain}
+            offer["bribe"] = {
+                "gold": cost, "disposition_bonus": gain, "disposition_if_paid": min(100, score + gain),
+                "worth_it": BRIBE_WORTH,
+            }
             offer["choices"] += " Bribe is available separately. Weigh the price against your reserves."
         return
     if (
@@ -744,6 +874,15 @@ def _persuasion_wheel(out: dict, tiles: list[dict], sx: float, sy: float, raw: A
         "disposition": score,
         "round": "Select each remaining wedge once to enable Done. Bribe costs gold.",
     }
+    # The bribe label's numbers arrive as loose text fragments ("4", "gp for", "21"); a model read
+    # "4 gp" when the price was 21 gold for +4. Give the parsed terms, as on the Start/Done screen.
+    cost = _shown_number(by_name.get("persuasion_bribe_amount", {}))
+    gain = _shown_number(by_name.get("persuasion_bribe_disposition_amount", {}))
+    if "Bribe" in labels and type(cost) is int and cost > 0 and type(gain) is int and 0 < gain <= 100:
+        out["wheel"]["bribe"] = {
+            "gold": cost, "disposition_bonus": gain, "disposition_if_paid": min(100, score + gain),
+            "worth_it": BRIBE_WORTH,
+        }
     if details:
         out["wheel"]["strategy"] = (
             "Sizes rotate clockwise after each pick. Save small wedges for bad reactions, "
@@ -946,7 +1085,7 @@ def menu_of(
             item_name = next((c for c in gear_children if c.get("n") == f"{gear}_item_name"), None)
             if item_name is not None and item_name.get("s"):
                 # Legacy shims can fill the entire tile budget from the bottom
-                # of an inventory before reaching the footer and tabs (H-234).
+                # of an inventory before reaching the footer and tabs (AI-44).
                 # Screen coordinates alone cannot distinguish a row from a tab.
                 if top in (1002, 1008) and len(tiles) >= 160 and footer_y is None:
                     continue
@@ -1144,12 +1283,80 @@ def menu_of(
             out["_clock"] = clock[0]
     if clean and top == 1034:
         _persuasion_wheel(out, tiles, sx, sy, obs.get("persuasion_wheel"))
+    if clean and top in (1002, 1003, 1022, 1023):
+        # The bottom HUD icons stay clickable while the journal or another main
+        # menu is open. The tutorial's "click the spell icon" step uses this
+        # path, which keyboard shortcuts do not satisfy.
+        seen_hud: set[int] = set()
+        for target in obs.get("hud_targets") or []:
+            if not isinstance(target, dict):
+                continue
+            target_id = target.get("id")
+            label = _HUD_TARGET_LABELS.get(target_id)
+            if not label or target_id in seen_hud:
+                continue
+            try:
+                x, y, w, h = (float(target[k]) for k in ("x", "y", "w", "h"))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if w <= 0 or h <= 0:
+                continue
+            px, py = round((x + w / 2.0) * sx, 1), round((y + h / 2.0) * sy, 1)
+            if not (0 <= px < width and 0 <= py < height):
+                continue
+            seen_hud.add(target_id)
+            out["options"].append({
+                "i": 0, "label": label, "_px": [px, py], "_hud_target": target_id,
+            })
     # Keep physical rows in reading order, with list navigation last.
     out["options"].sort(key=lambda o: (o["_px"][1], o["_px"][0]))
     out["options"].extend(inventory_scroll)
     for i, o in enumerate(out["options"]):
         o["i"] = i
+    if top == 1040:
+        # Create is a button tile, not an option row. When the current pair
+        # yields no effect it is greyed (tg=0) and was omitted entirely, so
+        # the model saw "Create" in text and could not tell it was disabled.
+        create = next((t for t in tiles if t.get("n") == "alchemy_button_create"), None)
+        if create is not None:
+            enabled = bool(create.get("tg")) and int(create.get("a", 255)) > 128
+            out["alchemy_create"] = {
+                "enabled": enabled,
+                **({} if enabled else {
+                    "note": "Create is unavailable for this mixture; try a different ingredient pair.",
+                }),
+            }
+    _note_empty_repair(out)
     return out
+
+
+PAID_REPAIR = (
+    "The smith repairs your gear for gold. It never trains your Armorer skill; only your own "
+    "Repair Hammer on worn gear does."
+)
+
+
+def _note_empty_repair(menu: dict[str, Any]) -> None:
+    """AI-251 v15p and v16p reopened an empty hammer list again and again for Armorer practice."""
+    if menu.get("kind") == "dialogue":
+        # AI-251 v17c walked back to a smith for "Armorer practice" after reading the note below.
+        for o in menu.get("options", []):
+            if o.get("label") == "Repair" and "detail" not in o:
+                o["detail"] = PAID_REPAIR
+        return
+    if [o["label"] for o in menu.get("options", [])] != ["Exit"]:
+        return
+    if "repair_hammers" in menu:
+        menu["nothing_to_repair"] = (
+            "Every item you carry is at full condition, so the hammer has nothing to repair and Armorer "
+            "cannot be practiced this way now. Gear wears in combat; choose another skill or task."
+        )
+    elif "repair_service" in menu:
+        # AI-251 v16q reopened a smith's empty list as "the Armorer training route".
+        menu["nothing_to_repair"] = (
+            "Every item you carry is at full condition. A smith's paid repair never trains your Armorer "
+            "skill; only your own Repair Hammer on worn gear does. Choose another skill or task."
+        )
 
 
 def public_menu(menu: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1168,6 +1375,7 @@ def public_menu(menu: dict[str, Any] | None) -> dict[str, Any] | None:
             k: menu[k] for k in (
                 "carry_weight", "showing", "world_map", "barter", "your_gold",
                 "repair_hammers", "repair_service", "dimmed", "wheel", "persuasion", "lock",
+                "alchemy_create", "nothing_to_repair",
             )
             if k in menu
         },
@@ -1313,6 +1521,13 @@ def model_observation_v3(
         out["quest"] = quest_of(obs, quests)
         if items:
             out["inventory"] = inventory_of(obs, items)
+    if clean and out["mode"] == "game" and obs.get("fade_lock"):
+        out["busy"] = (
+            "Controls are still locked while a dialogue or menu transition finishes. Use wait "
+            "with ms 250 to 1000 before follow or movement; follow can reject with invalid_sample "
+            "until this clears. After waiting, act on the instruction you heard. If activate repeats "
+            "the same line already in heard, do not reopen the conversation: follow or go_to instead."
+        )
     out["last"] = None if clean and last and "marker" in last else last
     return out
 

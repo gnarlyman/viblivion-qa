@@ -213,12 +213,22 @@ def test_recent_request_expires_without_becoming_progress(tmp_path):
         assert remembered == {**entry, "reason": "recent_request", "requested_turn": 5}
     assert entry["reason"] == "requested"
     assert guide.recent_request(12, "A", None) is None
-    for cell, new, invalidate in [
-        ("B", None, False), ("A", guide.read("Tunnel", reason="speech"), False), ("A", None, True),
-    ]:
-        guide.recent_request(15, "A", entry)
-        assert guide.recent_request(16, cell, new, invalidate=invalidate) is None
-        assert guide.recent_request(17, "A", None) is None
+    guide.recent_request(15, "A", entry)
+    assert guide.recent_request(16, "B", None) is None
+    assert guide.recent_request(17, "A", None) is None
+    guide.recent_request(15, "A", entry)
+    assert guide.recent_request(16, "A", None, invalidate=True) is None
+    assert guide.recent_request(17, "A", None) is None
+    speech = guide.read("Tunnel", reason="speech")
+    guide.recent_request(15, "A", entry)
+    assert guide.recent_request(16, "A", speech) is None
+    assert guide.recent_request(17, "A", None) == {
+        **speech, "reason": "recent_request", "requested_turn": 16
+    }
+    assert guide.recent_request(22, "A", None) == {
+        **speech, "reason": "recent_request", "requested_turn": 16
+    }
+    assert guide.recent_request(23, "A", None) is None
     assert guide.current() is None
 
 
@@ -367,3 +377,49 @@ def test_prison_key_query_from_recorded_run_does_not_send_driver_to_later_quest(
     assert "Baurus" not in query["instruction"]
     caverns = guide.read("Natural Caverns gate pull rope", place="Natural Caverns")
     assert caverns["instruction"].startswith("Natural Caverns.")
+
+
+def test_prison_window_orders_explain_the_scenery_and_short_retreat():
+    from pathlib import Path
+
+    from vibqa.play.walkthrough import load_plan
+
+    path = Path(__file__).parents[1] / "src/vibqa/play/walkthroughs/tutorial.json"
+    guide = Walkthrough(load_plan(path))
+    assert len(guide.pages) == 15
+    for line in (
+        "Prisoner! Stand away from the door! Over by the window, now!",
+        "Prisoner! Get over by the window, now!",
+        "You! Prisoner! Stand aside. Over by the window. Stay out of the way, and you won't get hurt.",
+    ):
+        hint = guide.match_speech([line], "Imperial Prison")
+        assert hint and hint["page"] == 3
+        text = hint["instruction"]
+        assert "not a targetable object" in text
+        assert "roughly 320 units" in text and "about 80 units" in text and "sidestep" in text
+        assert "do not survey or inspect for a window" in text
+
+
+def test_cavern_route_guidance_does_not_confuse_substructure_and_subterrane():
+    from pathlib import Path
+
+    from vibqa.play.walkthrough import load_plan
+
+    path = Path(__file__).parents[1] / "src/vibqa/play/walkthroughs/tutorial.json"
+    guide = Walkthrough(load_plan(path))
+    ambush = guide.read(page=7)["instruction"]
+    assert "Glenroy opens the barred iron doorway himself" in ambush
+    assert "do not look for its key on the bodies" in ambush
+    breach = guide.read(page=8)["instruction"]
+    assert "Ignore the locked Door to Imperial Subterrane at the top of the ramp" in breach
+    assert "the closed iron doorway behind you" in breach
+    assert "Door to Imperial Substructure" in breach
+    substructure = guide.read(page=10)["instruction"]
+    assert "The bow and spell lessons are optional" in substructure
+    assert "do not swap away from a reliable melee weapon" in substructure
+    assert "switch back to your melee weapon before traveling through rat passages" in substructure
+    caverns = guide.read(page=11)["instruction"]
+    assert "prefer the travel route whose first door is the Door to Imperial Subterrane" in caverns
+    assert "Wood Door to Imperial Substructure goes back" in caverns
+    subterrane = guide.read(page=12)["instruction"]
+    assert "This is not Imperial Substructure" in subterrane

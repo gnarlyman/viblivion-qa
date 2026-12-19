@@ -698,5 +698,25 @@ def test_driver_rules_describe_available_view_and_record_the_rendered_hash(fresh
     assert ("requests a screenshot" in session.rules) == images
     assert ("text-only" in session.rules) != images
     assert "{inspect_mode}" not in session.rules
+    assert '{"type":"activate"}' in session.rules and "never add ref" in session.rules
     session.run()
     assert session.manifest["prompt_sha256"] == S._sha256_text(session.rules)
+
+
+def test_tutorial_journal_tip_explains_it_is_optional_and_not_a_loop(fresh_launch):
+    session = _session(fresh_launch, MockDriver("fixed_list", fixed_list=[]))
+    session.quest_catalog = {
+        1: S.quest_log.Quest(
+            "Tutorial",
+            ((36, "Click on the spell icon at the bottom of the journal to bring up the magic tab."),),
+        )
+    }
+    session.saved_journal = S.quest_log.SavedJournal(((1, 36, 0),), 1)
+    result = session._skill_for(dict(type="consult", topic="journal", query="Tutorial"))()
+    assert result["outcome"] == "read" and result["quests"][0]["entry"].startswith("Click on")
+    assert "optional lesson tips" in result["tutorial_note"]
+    assert "two honest attempts" in result["tutorial_note"]
+    session.quest_catalog = {1: S.quest_log.Quest("Lost Sheep", ((10, "Find the flock."),))}
+    session.saved_journal = S.quest_log.SavedJournal(((1, 10, 0),), 1)
+    other = session._skill_for(dict(type="consult", topic="journal", query="Lost Sheep"))()
+    assert "tutorial_note" not in other

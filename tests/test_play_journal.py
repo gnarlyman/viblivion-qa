@@ -1,4 +1,4 @@
-"""Append-only session files (H-192): no reader can make a session write fail, torn tails are ignored,
+"""Append-only session files (AI-3): no reader can make a session write fail, torn tails are ignored,
 control survives read errors, and nothing in vibqa.play renames or deletes what a reader may hold."""
 
 from __future__ import annotations
@@ -163,7 +163,12 @@ _FORBIDDEN = re.compile(
 # under fresh names (tmp -> a name nothing holds yet), the sandbox, and caches outside any session.
 _ALLOWED = {
     "store.py": ["os.replace(tmp, dst)", "os.unlink(self.path)"],  # + the admission lock, outside sessions
-    "session.py": ["store.replace_retry(tmp, act)", "sdl.replace(", "shutil.rmtree(dst)"],
+    # bmp.unlink(): the shim's raw mailbox frame once its PNG is written (no viewer reads the mailbox;
+    # keeping both filled 418 GB). found.replace(target): a WER dump moved in under a fresh name (G-154).
+    "session.py": [
+        "store.replace_retry(tmp, act)", "sdl.replace(", "shutil.rmtree(dst)", "bmp.unlink()",
+        "found.replace(target)",
+    ],
     "viewer.py": ["os.rename(tmp, out)"],
     "drivers.py": ["os.rename(tmp, p)"],
     "esm_names.py": ["tmp.replace(cache)"],
@@ -179,5 +184,5 @@ def test_no_renames_or_deletes_of_session_files() -> None:
             if _FORBIDDEN.search(line) and not any(a in line for a in _ALLOWED.get(f.name, [])):
                 bad.append(f"{f.name}:{i}: {line.strip()}")
     assert not bad, (
-        "rename/replace/delete in vibqa.play (H-192: append or write once instead):\n" + "\n".join(bad)
+        "rename/replace/delete in vibqa.play (AI-3: append or write once instead):\n" + "\n".join(bad)
     )

@@ -57,12 +57,14 @@ def test_observed_listing_identifies_one_ingredient_without_claiming_a_pair_is_f
         "effect": "Restore Health", "mortar_held": True, "missing_distinct_ingredients": 2,
         "without_observed_source": 1,
         "ingredients": [
-            {"name": _LEAF, "count": 0, "past_merchant_listing": {
+            {"name": _LEAF, "count": 0, "harvest_from": ["Lady's Mantle"], "past_merchant_listing": {
                 "place": "Three Brothers Trade Goods", "vendor": "Tertullian Verus",
                 "vendor_ref": "0001D20A", "gold_each": 10,
             }},
-            {"name": "Cairn Bolete Cap", "count": 0},
+            {"name": "Cairn Bolete Cap", "count": 0, "harvest_from": ["Cairn Bolete"]},
         ],
+        "gather": "Free source: survey \"Lady's Mantle\" to find one nearby, go_to it and activate to "
+                  "harvest. A plant can yield nothing; try another. Buy only if no plant is reachable.",
     }
     session.cur["possessions"]["items"].append(dict(ft=25, id="00000011", count=3))
     assert _recipe(session)["recipe"]["missing_distinct_ingredients"] == 1
@@ -114,6 +116,74 @@ def test_loaded_plant_is_separate_from_a_historical_listing():
     }
     session.progress.plants.append("00000091")
     assert _recipe(session)["recipe"]["without_observed_source"] == 1
+
+
+def test_recipe_prefers_wild_plants_over_shop_only_or_unsourced_ingredients():
+    session = _session()
+    _merchant(session, label="Void Essence")
+    # Void Essence has no plant. Only a shop sells it, so the wild pair wins.
+    session.magic.ingredients["00000014"] = ("Void Essence", [_EFFECT], [])
+    names = [row["name"] for row in _recipe(session)["recipe"]["ingredients"]]
+    assert sorted(names) == ["Cairn Bolete Cap", _LEAF]
+
+
+def test_distant_wild_plants_are_out_of_reach_and_not_a_gather_errand(monkeypatch):
+    from vibqa.play import vision
+
+    session = _session()
+    session.world = object()
+    walks = {"lady's mantle": 2500, "cairn bolete": 190000}
+
+    def survey(_session, plant):
+        return [dict(type="FLOR", name=plant, estimated_walk=walks[plant.casefold()])]
+
+    monkeypatch.setattr(vision, "survey", survey)
+    recipe = _recipe(session)["recipe"]
+    rows = {row["name"]: row for row in recipe["ingredients"]}
+    assert rows["Cairn Bolete Cap"]["nearest_plant_walk"] == 190000
+    assert "Lady's Mantle" in recipe["gather"] and "out_of_reach" in recipe
+    walks["cairn bolete"] = 3000
+    session._plant_walks.clear()
+    assert "out_of_reach" not in _recipe(session)["recipe"]
+
+
+def test_carried_pairs_list_what_can_be_brewed_now():
+    fatigue = dict(_EFFECT, effect="Restore Fatigue", code="REFA")
+    harm = dict(_EFFECT, effect="Damage Health", code="DGHE", hostile=True, detrimental=True)
+    ingredients = {
+        "01": ("Aloe Vera Leaves", [fatigue], []),
+        "02": ("Potato", [fatigue], []),
+        "03": ("Nightshade", [harm], []),
+        "04": ("Deathbell", [harm], []),
+        "05": ("Lavender Sprig", [dict(_EFFECT, effect="Resist Fire", code="RSFI")], []),
+    }
+    counts = dict.fromkeys(ingredients, 1)
+    pairs = belongings.carried_pairs(ingredients, counts, 1)
+    assert pairs == [{"ingredients": ["Aloe Vera Leaves", "Potato"], "effects": ["Restore Fatigue"]}]
+    session = _session()
+    reply = _recipe(session)
+    assert reply["carried_pairs"] == "No two carried ingredients share an effect you know yet."
+
+
+def test_carried_pairs_do_not_match_different_restore_attribute_targets():
+    agility = dict(_EFFECT, effect="Restore Attribute", code="REST", attribute="Agility")
+    personality = dict(_EFFECT, effect="Restore Attribute", code="REST", attribute="Personality")
+    fatigue = dict(_EFFECT, effect="Restore Fatigue", code="REFA")
+    ingredients = {
+        "01": ("Fly Amanita Cap", [agility], []),
+        "02": ("Lavender Sprig", [personality], []),
+        "03": ("Aloe Vera Leaves", [fatigue], []),
+        "04": ("Potato", [fatigue], []),
+    }
+    counts = dict.fromkeys(ingredients, 1)
+    assert belongings.carried_pairs(ingredients, counts, 2) == [
+        {"ingredients": ["Aloe Vera Leaves", "Potato"], "effects": ["Restore Fatigue"]},
+    ]
+    # The same targeted attribute is a genuine match and keeps its target in the preview.
+    ingredients["04"] = ("Potato", [dict(agility)], [])
+    assert belongings.carried_pairs(ingredients, counts, 2) == [
+        {"ingredients": ["Fly Amanita Cap", "Potato"], "effects": ["Restore Attribute Agility"]},
+    ]
 
 
 def test_inventory_category_search_uses_the_item_type():

@@ -173,7 +173,7 @@ def test_default_recovers_latest_save_with_new_driver_and_shared_limits(
     assert summary["aggregate"] == {"model_turns": 7, "virtual_ms": 7000, "wall_s": 14.0, "cost_usd": 0.75}
 
 
-@pytest.mark.parametrize("provider", ["codex-cli", "openai-compatible"])
+@pytest.mark.parametrize("provider", ["codex-cli", "openai-compatible", "deepseek"])
 def test_unpriced_drivers_recover_without_claiming_zero_cost(launcher, capsys, provider):
     launcher.results = [_result(cost_usd=None), _result("complete", cost_usd=None)]
     args = _args("--driver", provider, "--model", "model", "--no-driver-images")
@@ -184,6 +184,20 @@ def test_unpriced_drivers_recover_without_claiming_zero_cost(launcher, capsys, p
     assert all("requests a screenshot" not in r for r in launcher.rules)
     assert launcher.options[1].from_node == "save-1"
     assert _output(capsys)[-1]["aggregate"]["cost_usd"] is None
+
+
+def test_deepseek_text_only_model_disables_screenshots_and_rejects_an_explicit_flag(launcher, capsys):
+    launcher.results = [_result("complete")]
+    args = _args("--driver", "deepseek", "--model", "deepseek-v4-pro")
+    assert cli._start(launcher.cfg, args) == 0
+    assert len(launcher.options) == 1 and not launcher.options[0].driver_images
+    assert "text-only" in launcher.rules[0]
+    with pytest.raises(SystemExit, match="text-only"):
+        cli._start(
+            launcher.cfg,
+            _args("--driver", "deepseek", "--model", "deepseek-v4-pro", "--driver-images"),
+        )
+    assert len(launcher.options) == 1
 
 
 @pytest.mark.parametrize("sid", ["..", "../outside", "C:\\elsewhere"])

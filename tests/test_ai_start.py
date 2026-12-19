@@ -100,7 +100,8 @@ def launch(tmp_path, monkeypatch):
         sample=True,
     )
     return SimpleNamespace(
-        client=TestClient(app), cfg=cfg, root=root, body=body, captured=captured, path=path
+        client=TestClient(app, base_url="http://127.0.0.1"), cfg=cfg, root=root, body=body,
+        captured=captured, path=path,
     )
 
 
@@ -136,6 +137,9 @@ def test_launch_and_stop(launch):
     mailbox.mkdir()
     stop = "/api/ai/sessions/" + sid + "/stop"
     assert c.post(stop).status_code == 403
+    rebound = {**HEADERS, "Host": "rebind.example:8770"}
+    assert c.post(stop, headers=rebound).status_code == 403
+    assert c.post("/api/ai/sessions", headers=rebound, json=launch.body).status_code == 403
     assert c.post(stop, headers=HEADERS).is_success
     assert (mailbox / "stop").read_text().strip() == "stop"
     assert json.loads((mailbox.parent / "control.jsonl").read_bytes())["cmd"] == "stop"
@@ -248,3 +252,153 @@ def test_bad_limit_mode_or_missing_turn_limit_does_not_launch(launch):
         del body["max_turns"]
         assert launch.client.post("/api/ai/sessions", headers=HEADERS, json=body).status_code == 422
     assert not launch.captured
+
+
+def test_deepseek_launch_uses_reasoning_effort_and_reports_a_missing_key(launch, monkeypatch):
+    url = "/api/ai/sessions"
+    body = launch.body | {"driver": "deepseek", "model": "deepseek-flash", "effort": "high"}
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    options = launch.client.get("/api/ai/start-options")
+    assert "deepseek" in options.json()["drivers"] and options.json()["drivers"]["deepseek"]
+    refused = launch.client.post(url, json=body, headers=HEADERS)
+    assert refused.status_code == 422 and "DeepSeek" in refused.json()["detail"]
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "private-test-deepseek-value")
+    options = launch.client.get("/api/ai/start-options")
+    assert options.json()["drivers"]["deepseek"] == ""
+    assert "private-test-deepseek-value" not in options.text
+    assert "DEEPSEEK_API_KEY" not in options.text
+    res = launch.client.post(url, json=body, headers=HEADERS)
+    assert res.status_code == 201, res.text
+    argv, kwargs = launch.captured[-1]
+    assert res.json()["session_id"] in argv
+    assert "private-test-deepseek-value" not in str(argv) and not kwargs.get("shell")
+    parser = argparse.ArgumentParser()
+    add_play_parser(parser.add_subparsers())
+    a = parser.parse_args(argv[5:])
+    assert (a.driver, a.model, a.reasoning_effort) == ("deepseek", "deepseek-flash", "high")
+
+
+def test_deepseek_text_only_images_are_refused_but_none_effort_is_available(launch, monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "private-test-deepseek-value")
+    url = "/api/ai/sessions"
+    body = launch.body | {"driver": "deepseek", "model": "deepseek-v4-pro", "images": True}
+    refused = launch.client.post(url, json=body, headers=HEADERS)
+    assert refused.status_code == 422 and "text-only" in refused.json()["detail"]
+    assert not launch.captured
+    body = body | {"images": False, "effort": "none"}
+    res = launch.client.post(url, json=body, headers=HEADERS)
+    assert res.status_code == 201, res.text
+    argv = launch.captured[-1][0]
+    parser = argparse.ArgumentParser()
+    add_play_parser(parser.add_subparsers())
+    a = parser.parse_args(argv[5:])
+    assert (a.driver, a.model, a.reasoning_effort) == ("deepseek", "deepseek-v4-pro", "none")
+    assert not a.driver_images
+
+
+def test_deepseek_key_can_be_saved_rotated_cleared_and_used_for_launches(launch, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    c = launch.client
+    options = c.get("/api/ai/start-options")
+    assert options.json()["key_status"]["deepseek"] == {
+        "required": True,
+        "saved": False,
+        "environment": False,
+        "available": False,
+    }
+    assert options.json()["drivers"]["deepseek"]
+    url = "/api/ai/keys/deepseek"
+    key = "sk-test-deepseek-secret-1"
+    assert c.post(url, json={"api_key": key}).status_code == 403
+    saved = c.post(url, headers=HEADERS, json={"api_key": key})
+    assert saved.status_code == 200, saved.text
+    assert key not in saved.text
+    assert saved.json()["driver_error"] == ""
+    assert saved.json()["key_status"] == {
+        "required": True,
+        "saved": True,
+        "environment": False,
+        "available": True,
+    }
+    secret_file = launch.cfg.artifacts_root / "secrets" / "play_keys" / "DEEPSEEK_API_KEY.key"
+    assert secret_file.read_text(encoding="utf-8") == key
+    if os.name != "nt":
+        assert secret_file.stat().st_mode & 0o077 == 0
+    options = c.get("/api/ai/start-options")
+    assert key not in options.text and options.json()["drivers"]["deepseek"] == ""
+    assert options.json()["key_status"]["deepseek"]["saved"] is True
+
+    body = launch.body | {"driver": "deepseek", "model": "deepseek-flash", "effort": "high"}
+    res = c.post("/api/ai/sessions", headers=HEADERS, json=body)
+    assert res.status_code == 201, res.text
+    argv, kwargs = launch.captured[-1]
+    assert kwargs["env"]["DEEPSEEK_API_KEY"] == key
+    assert key not in " ".join(argv)
+
+    new_key = "sk-test-deepseek-secret-2"
+    rotated = c.post(url, headers=HEADERS, json={"api_key": new_key})
+    assert rotated.status_code == 200 and new_key not in rotated.text
+    assert secret_file.read_text(encoding="utf-8") == new_key
+    assert c.post("/api/ai/sessions", headers=HEADERS, json=body).status_code == 201
+    assert launch.captured[-1][1]["env"]["DEEPSEEK_API_KEY"] == new_key
+
+    bad = c.post(url, headers=HEADERS, json={"api_key": "sk-bad key\nline"})
+    assert bad.status_code == 422 and "sk-bad" not in bad.text
+    assert secret_file.read_text(encoding="utf-8") == new_key
+
+    cleared = c.delete(url, headers=HEADERS)
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["key_status"] == {
+        "required": True,
+        "saved": False,
+        "environment": False,
+        "available": False,
+    }
+    assert cleared.json()["driver_error"].startswith("The DeepSeek API key is missing")
+    assert not secret_file.exists()
+    assert c.post("/api/ai/sessions", headers=HEADERS, json=body).status_code == 422
+
+
+def test_saved_key_overrides_server_environment_for_webui_launches(launch, monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "env-deepseek-key")
+    c = launch.client
+    url = "/api/ai/keys/deepseek"
+    options = c.get("/api/ai/start-options")
+    assert options.json()["key_status"]["deepseek"] == {
+        "required": True,
+        "saved": False,
+        "environment": True,
+        "available": True,
+    }
+    assert c.post(url, headers=HEADERS, json={"api_key": "saved-deepseek-key"}).status_code == 200
+    options = c.get("/api/ai/start-options")
+    assert options.json()["key_status"]["deepseek"] == {
+        "required": True,
+        "saved": True,
+        "environment": True,
+        "available": True,
+    }
+    body = launch.body | {"driver": "deepseek", "model": "deepseek-flash"}
+    assert c.post("/api/ai/sessions", headers=HEADERS, json=body).status_code == 201
+    assert launch.captured[-1][1]["env"]["DEEPSEEK_API_KEY"] == "saved-deepseek-key"
+    cleared = c.delete(url, headers=HEADERS)
+    assert cleared.status_code == 200 and cleared.json()["driver_error"] == ""
+    assert cleared.json()["key_status"]["environment"] is True
+    assert c.post("/api/ai/sessions", headers=HEADERS, json=body).status_code == 201
+    assert launch.captured[-1][1]["env"]["DEEPSEEK_API_KEY"] == "env-deepseek-key"
+
+
+def test_openai_compatible_key_can_be_saved_and_other_drivers_reject_it(launch):
+    c = launch.client
+    key = "sk-test-openai-compatible-secret"
+    saved = c.post("/api/ai/keys/openai-compatible", headers=HEADERS, json={"api_key": key})
+    assert saved.status_code == 200 and key not in saved.text
+    assert saved.json()["driver_error"] == ""
+    secret_file = launch.cfg.artifacts_root / "secrets" / "play_keys" / "TEST_API_KEY.key"
+    assert secret_file.read_text(encoding="utf-8") == key
+    res = c.post("/api/ai/sessions", headers=HEADERS, json=launch.body)
+    assert res.status_code == 201, res.text
+    assert launch.captured[-1][1]["env"]["TEST_API_KEY"] == key
+    assert c.post("/api/ai/keys/codex-cli", headers=HEADERS, json={"api_key": key}).status_code == 404
+    assert c.delete("/api/ai/keys/mock", headers=HEADERS).status_code == 404
+    assert c.delete("/api/ai/keys/openai-compatible").status_code == 403

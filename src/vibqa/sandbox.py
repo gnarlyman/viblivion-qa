@@ -48,7 +48,7 @@ DETERMINISM_INI_SETTINGS: tuple[tuple[str, str, str], ...] = (
 )
 
 VIBLIVION_PARITY_SETTINGS: tuple[tuple[str, str, str], ...] = (
-    ("HAVOK", "bPhysicsInterpolation", "0"),
+    ("HAVOK", "bPhysicsInterpolation", "1"),
     ("Display", "bNativeResolution", "0"),
     ("Display", "iSceneScale", "100"),
     ("Display", "iUIScale", "100"),

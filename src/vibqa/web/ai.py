@@ -6,7 +6,7 @@ Built so that watching never costs the game or the WebUI anything noticeable:
 * Poll the session's status, event tail and write-once metadata. The detailed character sheet uses
   a bounded cache of verified saves. The overview uses the much smaller level summaries.
   `turns.jsonl` (megabytes of raw observations) is never read here. No read can make
-  a session's write fail: the session never renames or replaces a file a reader can see (H-192).
+  a session's write fail: the session never renames or replaces a file a reader can see (AI-3).
 * Every JSON answer carries an ETag; a poll with `If-None-Match` that finds nothing new gets 304 with no
   body. The page polls only while visible, one request at a time.
 * Frames are immutable once written, so their URLs are cached by the browser. Thumbnails and the live view

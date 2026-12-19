@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import progress, session, v3, vision, world
+from vibqa.play import curiosity, progress, session, v3, vision, world
 
 
 def _obs(mode=1, seq=1, cell="000000A0"):
@@ -269,6 +269,15 @@ def test_repeated_reply_retested_only_after_a_verified_improvement(round_result)
 
     assert history(51) == {"topic": "Rumors", "from": 47, "to": 51, "reply": "No."}
     assert history(50) is None and history(51, name="Other") is None
+    # AI-258: a maxed, still-refused topic marks the bribe as the remaining way past the threshold.
+    maxed = dict(kind="persuasion", text=["Pat"], persuasion=dict(
+        disposition=51, free_round=False, bribe=dict(gold=21, disposition_bonus=6, disposition_if_paid=57),
+    ))
+    p.annotate_answers(maxed)
+    assert "to 57" in maxed["persuasion"]["bribe"]["likely_worth_it"]
+    free = dict(maxed, persuasion=dict(maxed["persuasion"], free_round=True, bribe=dict(gold=21)))
+    p.annotate_answers(free)
+    assert "likely_worth_it" not in free["persuasion"]["bribe"]
     p.remember_visit(refusal)
     assert topic()["same_reply_count"] == 2
     assert history(51)
@@ -283,6 +292,33 @@ def test_repeated_reply_retested_only_after_a_verified_improvement(round_result)
     assert "disposition_since_reply" in topic()
     disposition(65, 50)
     assert "disposition_since_reply" not in topic()
+
+
+def test_already_heard_topics_are_marked_for_a_new_speaker_too():
+    """Some shared dialogue topics are greyed after an earlier NPC answered them."""
+    memory = curiosity.Memory()
+    memory.contacts.update({
+        "00000001": {"person": "Tsavi"},
+        "00000002": {"person": "Dagail"},
+    })
+    memory._answers["00000001", "Rumors"] = curiosity._Answer(
+        "The Emperor and his sons are dead.", closed=False, count=1
+    )
+    memory._speaker = "00000002"
+    menu = {"kind": "dialogue", "text": ["Dagail"], "options": [
+        {"i": 0, "label": "Rumors"}, {"i": 1, "label": "Visions"}, {"i": 2, "label": "Goodbye"},
+    ]}
+    memory.annotate(menu)
+    rumors, visions, goodbye = menu["options"]
+    assert rumors["already_heard"] is True and rumors["heard_before"] == 1
+    assert rumors["heard_from"] == ["Tsavi"]
+    assert "heard_from_this_npc" not in rumors
+    assert visions == {"i": 1, "label": "Visions"} and goodbye == {"i": 2, "label": "Goodbye"}
+    memory._speaker = "00000001"
+    same = {"kind": "dialogue", "text": ["Tsavi"], "options": [{"i": 0, "label": "Rumors"}]}
+    memory.annotate(same)
+    assert same["options"][0]["already_heard"] is True
+    assert same["options"][0]["heard_from_this_npc"] is True
 
 
 def test_repeated_topic_is_visible_at_the_same_living_speaker_after_goodbye():

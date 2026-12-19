@@ -4,4 +4,4 @@
 
 The explicit selection path searched only the 100 most recent rows. Use the existing primary-key lookup for an explicit build ID. Automatic selection continues to consider the newest eligible builds. An unknown ID must still raise an error.
 
-`tests/test_default_build.py` reproduced the error for build 1 after 100 newer registrations. The regression now passes. The [targeted runs](../H-431/README.md) and autonomous `L5_terra_135` successfully launched the pinned build. No game change.
+`tests/test_default_build.py` reproduced the error for build 1 after 100 newer registrations. The regression now passes. The [targeted runs](../AI-237/README.md) and autonomous `L5_terra_135` successfully launched the pinned build. No game change.

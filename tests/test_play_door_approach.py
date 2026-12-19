@@ -53,6 +53,28 @@ def _walk(*, grid=True, pick=True, hazard=False, exhausted=False, start=START, l
     return skills.go_to(session, REF), trace
 
 
+@pytest.mark.parametrize("case_ft", [23, 28])
+def test_item_behind_a_container_points_to_the_container(case_ft):
+    book, case = "000A551D", "000A5500"
+    session = SimpleNamespace(
+        new_game=True, seq=0, nav=None, stuck_targets={},
+        cur=dict(pos=[0.0, 0.0, 0.0], rot=[0.0, 0.0], mode=1, cflags=0, cell_id="0002C16E", hp=100,
+                 nearby=[dict(ref=book, ft=21, pos=[0.0, 60.0, 150.0])]),
+    )
+
+    def step(tf, kind):
+        session.seq += 1
+        session.cur = {**session.cur, "target": dict(ref=case, form_type=case_ft), "frames_run": tf.frames}
+        return session.cur
+
+    session.step = step
+    result = skills.go_to(session, book)
+    assert result["outcome"] == "arrived_no_target"
+    assert ("inside_container" in result) == (case_ft == 23)
+    if case_ft == 23:
+        assert result["inside_container"]["ref"] == case
+
+
 @pytest.mark.parametrize("pick", [True, False])
 def test_separated_landing_routes_to_door_side_anchor_then_checks_exact_pick(pick):
     result, trace = _walk(pick=pick)
@@ -89,3 +111,26 @@ def test_door_path_does_not_override_travel_hazards():
 def test_door_path_does_not_extend_the_walk_timeout():
     result, trace = _walk(exhausted=True)
     assert result["outcome"] == "timeout" and len(trace) == 1
+
+
+def test_tent_door_with_its_point_above_the_centre_pole_is_found_by_looking_around():
+    # v15ay: Savlian Matius's tent exit sat 126 above the player at 30 units; every look hit the pole.
+    door, pole = "0002A5D8", "0002A5CD"
+    session = SimpleNamespace(
+        new_game=True, seq=0, nav=None, stuck_targets={},
+        cur=dict(pos=[0.0, 0.0, 0.0], rot=[0.0, 0.0], mode=1, cflags=1, cell_id="0002A5C0", hp=100,
+                 nearby=[dict(ref=door, ft=24, pos=[0.0, 30.0, 126.0])]),
+    )
+    kinds = []
+
+    def step(tf, kind):
+        kinds.append(kind)
+        session.seq += 1
+        found = kinds.count("ring") >= 4
+        target = dict(ref=door, form_type=24) if found else dict(ref=pole, form_type=28)
+        session.cur = {**session.cur, "target": target, "frames_run": tf.frames}
+        return session.cur
+
+    session.step = step
+    result = skills.go_to(session, door)
+    assert result["outcome"] == "arrived" and kinds.count("ring") == 4

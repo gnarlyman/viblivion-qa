@@ -16,7 +16,7 @@
     "area": "Chorrol",
     "start": "Ask Countess Valga in Castle Chorrol about the missing painting. Interview residents, examine the dining room carpet, West Tower and Chanel's lectern with permission. Gather evidence before accusing anyone.",
     "payment": "The well-supported resolution can pay 200 gold plus gems at level 1. Other outcomes pay less.",
-    "details": "Ask the Countess about Castle Residents and check for the private area key. First get five Gather Clues accounts from Orgnolf, Chanel, Orok gro-Ghoth, Bittneld and Laythe Wavrick. Check each against saved journal history. A reluctant witness may need disposition around 60. While the journal still says to question suspects, pursue missing accounts. After the fifth, the journal says to concentrate on gathering clues. Then inspect the unusual painting via the West Tower trap door behind boxes, Chanel's lectern and the dining room rug. Verify each clue in the journal before accusing anyone and reporting to the Countess.",
+    "details": "Ask the Countess about Castle Residents and check for the private area key. First get five Gather Clues accounts from Orgnolf, Chanel, Orok gro-Ghoth, Bittneld and Laythe Wavrick. Check each against saved journal history. A reluctant witness may need disposition around 60. Orok gro-Ghoth gives his account only at disposition 60 or more (from the game data); below that he always says he doesn't trust you. If the persuasion screen shows \"Disposition Maxed\" below 60, persuasion cannot add more: leave Orok for later and come back after Speechcraft or Personality improve, rather than asking him again. While the journal still says to question suspects, pursue missing accounts. After the fifth, the journal says to concentrate on gathering clues. Then inspect the clue objects by their exact names: the \"Paint Stained Carpet\" in the dining area (survey \"Paint Stained Carpet\"; ordinary rugs, candlesticks and other decor are not clues and cannot be used), the \"Lectern\" container that belongs to Chanel, and the painting reached through the West Tower trap door behind boxes. Verify each clue in the journal. A verified run then confronted Chanel; she asked for trust first, so it raised her disposition with persuasion, asked again, got her confession and the portrait, and reported to Countess Valga in the Great Hall during public hours.",
     "risk": "Lengthy interviews, persuasion and evidence. No required fight. Payment only at resolution."
   },
   {
@@ -103,8 +103,8 @@
     "area": "Imperial City Arena",
     "start": "Ask Owyn in the Arena Bloodworks about joining or the next match. Verify your raiment and supplies first.",
     "payment": "Speak to Owyn after a win to collect pay and check advancement.",
-    "details": "During the day, wear the chosen battle raiment and ask for a match. A shield and guarded melee can help against a single nearby opponent. Keep enough magicka to heal. After the match use the Basin of Renewal if needed. Check injuries, gear condition and saved gains before deciding whether to continue.",
-    "risk": "A difficult match can be fatal and spend several major ranks. Check protection and instant healing before committing."
+    "details": "During the day, wear the chosen battle raiment and ask for a match. A shield and guarded melee can help against a single nearby opponent. The pit is locked until one side dies, and heal is refused while the opponent is within reach, so a heal spell does not help during the match. After the match use the Basin of Renewal if needed. Check injuries, gear condition and saved gains before deciding whether to continue.",
+    "risk": "Fatal without instant healing: there is no escape and no safe moment to cast a heal. Accept a match only at full health, carrying healing potions, after winning a similar fight outside without dropping below half health."
   },
   {
     "title": "The Unfortunate Shopkeeper",
@@ -114,5 +114,15 @@
     "payment": "Report success to Lelles at The Flowing Bowl.",
     "details": "After he leaves for the inn, stay in the shop and watch for burglars between 11 pm and 4 am. Confirm hostility. The burglars may have individual names. Avoid being surrounded.",
     "risk": "Three opponents can overwhelm one defender. Bring healing and check escape routes."
+  },
+  {
+    "title": "The Siren's Deception",
+    "completion_noncombat_gold": "100",
+    "activities": "interviews, combat, equipment upkeep",
+    "area": "Anvil",
+    "start": "Ask about the gang at Gogan's House in Anvil. Speak with Maelona, then Gogan.",
+    "payment": "Maelona pays 100 gold after the gang at the Gweden farmhouse is dealt with.",
+    "details": "After Maelona and Gogan, go to The Flowing Bowl in Anvil and stay inside. Faustina Cartia approaches you there and invites you to the farmhouse at Gweden, a settlement just outside Anvil, around 11 pm. Other rumors at the inn are unrelated, so do not follow them first. Travel to Gweden, wait until about 11 pm, then enter the main farmhouse. Faustina asks you to set aside your weapons and armor: refuse, keep them on, and fight the armed gang that enters. Separate them at the door and heal between foes. Maelona and Gogan arrive afterwards and pay. Killing a gang member before the farmhouse spoils the plan.",
+    "risk": "Several armed gang members at once indoors. Keep your armor and weapon on and carry a way to heal."
   }
 ]

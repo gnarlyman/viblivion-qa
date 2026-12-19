@@ -12,7 +12,7 @@ The Unfortunate Shopkeeper. Ask Azzan about Contracts after the rat job. Find No
 
 Arena. The Imperial City Arena Bloodworks is the training area below the arena. Speak to Owyn about fighting, choose a raiment suited to your skills, put it on and ask for a match during the day. Use the passage to the arena, survive the bout and collect pay from Owyn. The Basin of Renewal in the Bloodworks helps recovery. Consider the risk before another bout.
 
-Supplies. Consider specialist alchemy shops or a local healer for Restore Health potions. Check the ingredients or potions tab during barter. Compare the gold and bottle counts before and after a purchase. Keep funds for emergency healing. Search only lawful sources and loot defeated foes when safe.
+Supplies. Get healing without spending first. Cast a known heal spell between fights. With a mortar and pestle, gather Restore Health ingredients from plants along the road and brew them. Loot defeated foes and unowned containers. Only before a planned dangerous fight with no free remedy, consider an alchemy shop or a local healer. Check you already carry none, compare the gold and bottle counts after a purchase and never sell your tools or useful supplies to pay for it.
 
 Journeyman advancement. The first three contracts are The Desolate Mine in Cheydinhal and A Rat Problem and The Unfortunate Shopkeeper in Anvil. Once all three are complete, ask Azzan in Anvil or Burz gro-Khash in Cheydinhal for Fighters Guild advancement to Journeyman. For more duties, visit the Chorrol Fighters Guild. Speak with Vilena Donton and Modryn Oreyn about Unfinished Business.
 

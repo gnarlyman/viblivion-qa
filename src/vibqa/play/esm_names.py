@@ -26,7 +26,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-INDEX_VERSION = 7  # 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys
+# 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys; 8: open_by_default (removed)
+INDEX_VERSION = 8
 # Base record types whose FULL a player can see under the crosshair or in a list.
 NAMED_TYPES = {
     b"ACTI",

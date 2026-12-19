@@ -1,0 +1,159 @@
+run,build,scenario,status,hz,frames,headless,hdr,bloom,msaa,shots,expected,script_errors,reference_errors,door_activations,game_hour_reversals,exclusion,artifacts
+12583,307,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,3,0,2386,,E:\ViblivionQA\artifacts\vib_run_12583
+12584,308,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,3,0,2386,,E:\ViblivionQA\artifacts\vib_run_12584
+12585,308,s_wave4_bound_summon_fog_saveload,ok,60,7315,True,yes,no,0,11,11,5,2,0,1724 4682 6616,,E:\ViblivionQA\artifacts\vib_run_12585
+12586,308,s_wave4_traps_hinges_oblivion_shaders,ok,60,7663,True,yes,no,0,9,9,4,4,0,1222,,E:\ViblivionQA\artifacts\vib_run_12586
+12587,307,s_nitime_outdoor,failed,,0,,,,,,,,,0,,discarded paste overlap,E:\ViblivionQA\artifacts\vib_run_12587
+12588,308,s_nitime_outdoor,failed,,0,,,,,,,,,0,,discarded paste overlap,E:\ViblivionQA\artifacts\vib_run_12588
+12589,307,s_wave4_bound_summon_fog_saveload,ok,60,7315,True,yes,no,0,11,11,5,2,0,1726 4682 6616,,E:\ViblivionQA\artifacts\vib_run_12589
+12590,307,s_wave4_traps_hinges_oblivion_shaders,ok,60,7663,True,yes,no,0,9,9,4,4,0,1222,,E:\ViblivionQA\artifacts\vib_run_12590
+12591,308,s_spells_ranged_summon,ok,60,6016,True,yes,no,0,26,26,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12591
+12592,307,s_spells_ranged_summon,ok,60,6016,True,yes,no,0,26,26,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12592
+12593,307,s_water_swim_horse,ok,60,3784,True,yes,no,0,8,8,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12593
+12594,308,s_water_swim_horse,ok,60,3784,True,yes,no,0,8,8,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12594
+12595,308,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12595
+12596,307,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12596
+12597,307,s_dialogue_barter,ok,60,3016,True,yes,no,0,9,9,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12597
+12598,308,s_dialogue_barter,ok,60,3016,True,yes,no,0,9,9,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12598
+12599,307,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12599
+12600,308,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12600
+12601,307,s_inn_roxey,ok,60,2398,True,yes,no,0,8,8,3,1,0,300,,E:\ViblivionQA\artifacts\vib_run_12601
+12602,308,s_inn_roxey,ok,60,2398,True,yes,no,0,8,8,3,1,0,300,,E:\ViblivionQA\artifacts\vib_run_12602
+12603,307,s_city_chorrol,ok,60,2339,True,yes,no,0,8,8,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12603
+12604,308,s_city_chorrol,ok,60,2339,True,yes,no,0,8,8,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12604
+12605,307,s_nitime_door_aged,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12605
+12606,308,s_nitime_door_aged,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12606
+12607,307,s_nitime_door_fresh,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12607
+12608,308,s_nitime_door_fresh,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12608
+12609,307,s_door_abomb_freeze,ok,60,2107,True,yes,no,0,8,8,0,0,2,300,,E:\ViblivionQA\artifacts\vib_run_12609
+12610,308,s_door_abomb_freeze,ok,60,2107,True,yes,no,0,8,8,0,0,2,300,,E:\ViblivionQA\artifacts\vib_run_12610
+12611,309,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12611
+12612,309,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,8,0,2386,,E:\ViblivionQA\artifacts\vib_run_12612
+12613,309,s_dialogue_barter,ok,60,3016,True,yes,no,0,9,9,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12613
+12614,310,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,3,0,2386,,E:\ViblivionQA\artifacts\vib_run_12614
+12615,309,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12615
+12616,310,s_dialogue_barter,ok,60,3016,True,yes,no,0,9,9,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12616
+12617,310,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12617
+12618,310,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12618
+12619,309,s_inn_roxey,ok,60,2398,True,yes,no,0,8,8,3,1,0,300,,E:\ViblivionQA\artifacts\vib_run_12619
+12620,310,s_inn_roxey,ok,60,2398,True,yes,no,0,8,8,3,1,0,300,,E:\ViblivionQA\artifacts\vib_run_12620
+12621,309,s_nitime_door_fresh,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12621
+12622,310,s_nitime_door_fresh,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12622
+12623,308,s_nitime_door_fast,ok,240,2846,True,yes,no,0,7,7,0,1,0,638,discarded invalid activation,E:\ViblivionQA\artifacts\vib_run_12623
+12624,307,s_nitime_door_fast,ok,240,2846,True,yes,no,0,7,7,0,1,0,638,discarded invalid activation,E:\ViblivionQA\artifacts\vib_run_12624
+12625,308,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,3,0,2386,,E:\ViblivionQA\artifacts\vib_run_12625
+12626,307,s_wave4_bound_summon_fog_saveload,ok,60,7315,True,yes,no,0,11,11,5,2,0,1725 4682 6616,,E:\ViblivionQA\artifacts\vib_run_12626
+12627,307,s_spells_ranged_summon,ok,60,6016,True,yes,no,0,26,26,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12627
+12628,307,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,3,0,2386,,E:\ViblivionQA\artifacts\vib_run_12628
+12629,307,s_water_swim_horse,ok,60,3784,True,yes,no,0,8,8,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12629
+12630,308,s_spells_ranged_summon,ok,60,6016,True,yes,no,0,26,26,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12630
+12631,308,s_wave4_bound_summon_fog_saveload,ok,60,7315,True,yes,no,0,11,11,5,2,0,1726 4682 6616,,E:\ViblivionQA\artifacts\vib_run_12631
+12632,308,s_water_swim_horse,ok,60,3784,True,yes,no,0,8,8,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12632
+12633,307,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12633
+12634,308,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12634
+12635,308,s_nitime_door_fast,ok,240,2246,True,yes,no,0,7,7,0,0,1,638,,E:\ViblivionQA\artifacts\vib_run_12635
+12636,307,s_nitime_door_fast,ok,240,2246,True,yes,no,0,7,7,0,0,1,638,,E:\ViblivionQA\artifacts\vib_run_12636
+12637,307,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12637
+12638,308,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12638
+12639,307,s_nitime_door_aged,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12639
+12640,308,s_nitime_door_aged,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12640
+12641,307,s_nitime_door_fast,ok,1000,9315,True,yes,no,0,7,7,0,0,1,2615,,E:\ViblivionQA\artifacts\vib_run_12641
+12642,308,s_nitime_door_fast,ok,1000,9315,True,yes,no,0,7,7,0,0,1,2615,,E:\ViblivionQA\artifacts\vib_run_12642
+12643,307,s_nitime_door_fast,ok,30,297,True,yes,no,0,7,7,1,1,0,,discarded text cadence,E:\ViblivionQA\artifacts\vib_run_12643
+12644,308,s_nitime_door_fast,ok,30,297,True,yes,no,0,7,7,1,1,0,,discarded text cadence,E:\ViblivionQA\artifacts\vib_run_12644
+12645,307,s_nitime_door_fast,ok,120,1130,True,yes,no,0,7,7,0,0,1,326,,E:\ViblivionQA\artifacts\vib_run_12645
+12646,308,s_nitime_door_fast,ok,120,1130,True,yes,no,0,7,7,0,0,1,326,,E:\ViblivionQA\artifacts\vib_run_12646
+12647,307,s_nitime_door_fast,ok,60,572,True,yes,no,0,7,7,0,0,1,170,,E:\ViblivionQA\artifacts\vib_run_12647
+12648,308,s_nitime_door_fast,ok,60,572,True,yes,no,0,7,7,0,0,1,170,,E:\ViblivionQA\artifacts\vib_run_12648
+12649,308,s_nitime_door_30,ok,30,297,True,yes,no,0,7,7,0,0,1,,discarded loading screen,E:\ViblivionQA\artifacts\vib_run_12649
+12650,307,s_nitime_door_30,ok,30,297,True,yes,no,0,7,7,0,0,1,,discarded loading screen,E:\ViblivionQA\artifacts\vib_run_12650
+12651,307,s_nitime_door_30,ok,30,432,True,yes,no,0,7,7,0,0,1,216,,E:\ViblivionQA\artifacts\vib_run_12651
+12652,308,s_nitime_door_30,ok,30,432,True,yes,no,0,7,7,0,0,1,216,,E:\ViblivionQA\artifacts\vib_run_12652
+12653,307,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12653
+12654,308,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12654
+12655,308,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12655
+12656,307,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12656
+12657,307,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12657
+12658,308,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12658
+12659,308,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12659
+12660,307,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12660
+12661,309,s_probe_dialogue_0002d06c_0002d068,timeout,60,0,True,yes,no,0,0,4,0,0,0,,,E:\ViblivionQA\artifacts\vib_run_12661
+12662,310,s_probe_dialogue_00032a17_0001fbb9,ok,60,722,True,yes,no,0,4,4,0,0,0,,,E:\ViblivionQA\artifacts\vib_run_12662
+12663,309,s_probe_dialogue_0000a129_0002ff55,timeout,60,0,True,yes,no,0,0,4,0,0,0,,,E:\ViblivionQA\artifacts\vib_run_12663
+12664,310,s_probe_dialogue_0000a129_0002ff55,ok,60,724,True,yes,no,0,4,4,0,0,0,,,E:\ViblivionQA\artifacts\vib_run_12664
+12665,309,s_probe_dialogue_00032a17_0001fbb9,ok,60,722,True,yes,no,0,4,4,0,0,0,,,E:\ViblivionQA\artifacts\vib_run_12665
+12666,310,s_probe_dialogue_0002d06c_0002d068,ok,60,722,True,yes,no,0,4,4,0,0,0,,,E:\ViblivionQA\artifacts\vib_run_12666
+12667,309,s_nitime_sky,ok,240,2414,True,yes,no,0,7,7,0,0,0,1178,,E:\ViblivionQA\artifacts\vib_run_12667
+12668,310,s_nitime_sky,ok,240,2414,True,yes,no,0,7,7,0,0,0,1178,,E:\ViblivionQA\artifacts\vib_run_12668
+12669,309,s_nitime_sky,ok,1000,10015,True,yes,no,0,7,7,0,0,0,4865,,E:\ViblivionQA\artifacts\vib_run_12669
+12670,310,s_nitime_sky,ok,1000,10015,True,yes,no,0,7,7,0,0,0,4865,,E:\ViblivionQA\artifacts\vib_run_12670
+12671,309,s_nitime_sky,ok,30,318,True,yes,no,0,7,7,0,0,0,164,,E:\ViblivionQA\artifacts\vib_run_12671
+12672,310,s_nitime_sky,ok,30,318,True,yes,no,0,7,7,0,0,0,164,,E:\ViblivionQA\artifacts\vib_run_12672
+12673,309,s_nitime_sky,ok,120,1214,True,yes,no,0,7,7,0,0,0,596,,E:\ViblivionQA\artifacts\vib_run_12673
+12674,310,s_nitime_sky,ok,120,1214,True,yes,no,0,7,7,0,0,0,596,,E:\ViblivionQA\artifacts\vib_run_12674
+12675,310,s_nitime_sky,ok,60,614,True,yes,no,0,7,7,0,0,0,305,,E:\ViblivionQA\artifacts\vib_run_12675
+12676,309,s_nitime_sky,ok,60,614,True,yes,no,0,7,7,0,0,0,305,,E:\ViblivionQA\artifacts\vib_run_12676
+12677,308,s_nitime_resume,ok,60,932,True,yes,no,0,8,8,0,0,1,,,E:\ViblivionQA\artifacts\vib_run_12677
+12678,308,s_nitime_resume,ok,60,932,True,yes,no,0,8,8,0,0,1,,,E:\ViblivionQA\artifacts\vib_run_12678
+12679,311,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12679
+12680,311,s_nitime_door_aged,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12680
+12681,307,s_door_abomb_freeze,ok,60,2107,True,yes,no,0,8,8,0,0,2,300,,E:\ViblivionQA\artifacts\vib_run_12681
+12682,307,s_nitime_door_aged,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12682
+12683,311,s_door_abomb_freeze,ok,60,2107,True,yes,no,0,8,8,0,0,2,300,,E:\ViblivionQA\artifacts\vib_run_12683
+12684,307,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12684
+12685,311,s_nitime_door_fresh,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12685
+12686,307,s_nitime_door_fresh,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12686
+12687,307,s_nitime_door_fast,ok,240,2246,True,yes,no,0,7,7,0,0,1,638,,E:\ViblivionQA\artifacts\vib_run_12687
+12688,311,s_nitime_door_fast,ok,240,2246,True,yes,no,0,7,7,0,0,1,638,,E:\ViblivionQA\artifacts\vib_run_12688
+12689,311,s_nitime_door_fast,ok,1000,9315,True,yes,no,0,7,7,0,0,1,2615,,E:\ViblivionQA\artifacts\vib_run_12689
+12690,307,s_nitime_door_fast,ok,1000,9315,True,yes,no,0,7,7,0,0,1,2615,,E:\ViblivionQA\artifacts\vib_run_12690
+12691,311,s_nitime_resume,ok,60,932,True,yes,no,0,8,8,0,0,1,,,E:\ViblivionQA\artifacts\vib_run_12691
+12692,311,s_nitime_resume,ok,60,932,True,yes,no,0,8,8,0,0,1,,,E:\ViblivionQA\artifacts\vib_run_12692
+12693,307,s_nitime_door_30,ok,30,432,True,yes,no,0,7,7,0,0,1,216,,E:\ViblivionQA\artifacts\vib_run_12693
+12694,311,s_nitime_door_30,ok,30,432,True,yes,no,0,7,7,0,0,1,216,,E:\ViblivionQA\artifacts\vib_run_12694
+12695,307,s_nitime_door_fast,ok,60,572,True,yes,no,0,7,7,0,0,1,170,,E:\ViblivionQA\artifacts\vib_run_12695
+12696,311,s_nitime_door_fast,ok,60,572,True,yes,no,0,7,7,0,0,1,170,,E:\ViblivionQA\artifacts\vib_run_12696
+12697,311,s_nitime_door_fast,ok,120,1130,True,yes,no,0,7,7,0,0,1,326,,E:\ViblivionQA\artifacts\vib_run_12697
+12698,307,s_nitime_door_fast,ok,120,1130,True,yes,no,0,7,7,0,0,1,326,,E:\ViblivionQA\artifacts\vib_run_12698
+12699,311,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,3,0,2386,,E:\ViblivionQA\artifacts\vib_run_12699
+12700,311,s_inn_roxey,ok,60,2398,True,yes,no,0,8,8,3,1,0,300,,E:\ViblivionQA\artifacts\vib_run_12700
+12701,311,s_dialogue_barter,ok,60,3016,True,yes,no,0,9,9,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12701
+12702,311,s_wave4_bound_summon_fog_saveload,ok,60,7315,True,yes,no,0,11,11,5,2,0,1724 4682 6616,,E:\ViblivionQA\artifacts\vib_run_12702
+12703,311,s_wave4_traps_hinges_oblivion_shaders,ok,60,7663,True,yes,no,0,9,9,4,4,0,1222,,E:\ViblivionQA\artifacts\vib_run_12703
+12704,311,s_water_swim_horse,ok,60,3784,True,yes,no,0,8,8,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12704
+12705,311,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12705
+12706,311,s_spells_ranged_summon,ok,60,6016,True,yes,no,0,26,26,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12706
+12707,311,s_city_chorrol,ok,60,2339,True,yes,no,0,8,8,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12707
+12708,309,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12708
+12709,312,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,3,0,2386,,E:\ViblivionQA\artifacts\vib_run_12709
+12710,309,s_dialogue_barter,ok,60,3016,True,yes,no,0,9,9,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12710
+12711,312,s_dialogue_barter,ok,60,3016,True,yes,no,0,9,9,0,0,0,300,,E:\ViblivionQA\artifacts\vib_run_12711
+12712,312,s_nitime_storm,ok,60,3220,True,yes,no,0,10,10,0,0,0,880 1480 1869 2510,,E:\ViblivionQA\artifacts\vib_run_12712
+12713,309,s_wave3_particles_magic_effects,ok,60,8961,True,yes,no,0,14,14,6,8,0,2386,,E:\ViblivionQA\artifacts\vib_run_12713
+12714,309,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12714
+12715,312,s_nitime_pump,ok,60,2923,True,yes,no,0,11,11,0,0,0,292 2162,,E:\ViblivionQA\artifacts\vib_run_12715
+12716,309,s_inn_roxey,ok,60,2398,True,yes,no,0,8,8,3,1,0,300,,E:\ViblivionQA\artifacts\vib_run_12716
+12717,312,s_inn_roxey,ok,60,2398,True,yes,no,0,8,8,3,1,0,300,,E:\ViblivionQA\artifacts\vib_run_12717
+12718,309,s_nitime_door_fresh,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12718
+12719,311,s_nitime_door_aged,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12719
+12720,312,s_nitime_door_fresh,ok,60,2392,True,yes,no,0,11,11,0,0,2,292 1602,,E:\ViblivionQA\artifacts\vib_run_12720
+12721,309,s_probe_dialogue_00032a17_0001fbb9,ok,60,722,True,yes,no,0,4,4,0,0,0,,,E:\ViblivionQA\artifacts\vib_run_12721
+12722,312,s_probe_dialogue_00032a17_0001fbb9,ok,60,722,True,yes,no,0,4,4,0,0,0,,,E:\ViblivionQA\artifacts\vib_run_12722
+12723,309,s_nitime_sky,ok,240,2414,True,yes,no,0,7,7,0,0,0,1178,,E:\ViblivionQA\artifacts\vib_run_12723
+12724,312,s_nitime_sky,ok,240,2414,True,yes,no,0,7,7,0,0,0,1178,,E:\ViblivionQA\artifacts\vib_run_12724
+12725,309,s_nitime_sky,ok,1000,10015,True,yes,no,0,7,7,0,0,0,4865,,E:\ViblivionQA\artifacts\vib_run_12725
+12726,312,s_nitime_sky,ok,1000,10015,True,yes,no,0,7,7,0,0,0,4865,,E:\ViblivionQA\artifacts\vib_run_12726
+12727,309,s_nitime_sky,ok,120,1214,True,yes,no,0,7,7,0,0,0,596,,E:\ViblivionQA\artifacts\vib_run_12727
+12728,312,s_nitime_sky,ok,120,1214,True,yes,no,0,7,7,0,0,0,596,,E:\ViblivionQA\artifacts\vib_run_12728
+12729,309,s_nitime_sky,ok,60,614,True,yes,no,0,7,7,0,0,0,305,,E:\ViblivionQA\artifacts\vib_run_12729
+12730,312,s_nitime_sky,ok,60,614,True,yes,no,0,7,7,0,0,0,305,,E:\ViblivionQA\artifacts\vib_run_12730
+12731,309,s_nitime_sky,ok,30,318,True,yes,no,0,7,7,0,0,0,164,,E:\ViblivionQA\artifacts\vib_run_12731
+12732,312,s_nitime_sky,ok,30,318,True,yes,no,0,7,7,0,0,0,164,,E:\ViblivionQA\artifacts\vib_run_12732
+12733,307,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12733
+12734,311,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12734
+12735,311,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12735
+12736,307,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12736
+12737,307,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12737
+12738,311,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12738
+12739,311,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12739
+12740,307,s_nitime_outdoor,ok,60,5947,True,yes,no,0,4,4,0,0,0,888,,E:\ViblivionQA\artifacts\vib_run_12740

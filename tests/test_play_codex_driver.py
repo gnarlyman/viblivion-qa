@@ -142,7 +142,7 @@ def test_strict_variants_cover_the_selected_protocol(source):
             frozenset(("type", "ref")), frozenset(("type", "ref", "style"))
         }
         assert all(
-            v["properties"]["style"]["enum"] == ["auto", "melee", "guarded"]
+            v["properties"]["style"]["enum"] == ["auto", "melee", "guarded", "backpedal"]
             and v["properties"]["type"]["enum"] == ["attack"]
             for v in variants if "style" in v["properties"]
         )
@@ -192,7 +192,9 @@ def test_does_not_replace_evidence_in_an_existing_directory(tmp_path):
     assert (existing / "rules.txt").read_text() == "old rules"
 
 
-@pytest.mark.parametrize("driver", ["codex-cli", "openai-compatible", "claude-cli", "external", "mock"])
+@pytest.mark.parametrize(
+    "driver", ["codex-cli", "openai-compatible", "deepseek", "claude-cli", "external", "mock"]
+)
 @pytest.mark.parametrize("enabled", [False, True])
 def test_session_shares_images_only_with_enabled_model_drivers(tmp_path, driver, enabled):
     from vibqa.play.drivers import Decision

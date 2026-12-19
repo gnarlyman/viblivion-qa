@@ -27,6 +27,21 @@ _GROUPS = {
 }
 
 
+# The road-sign arms (`CitySigns*` activators) carry the bare city name. `World.known_place` misses
+# most cities (Skingrad, Bruma, Chorrol, Cheydinhal, Leyawiin...), and one sign is spelt "SkinGrad".
+CITY_SIGNS = frozenset({
+    "anvil", "bravil", "bruma", "cheydinhal", "chorrol", "imperial city", "kvatch", "leyawiin", "skingrad",
+})
+
+
+def is_road_sign(world: Any, name: str) -> bool:
+    """An activator named exactly after a city or a known place: a road sign pointing there."""
+    key = " ".join(str(name or "").casefold().split())
+    if not key:
+        return False
+    return key in CITY_SIGNS or bool(hasattr(world, "known_place") and world.known_place(name))
+
+
 def _live(session: Any, query: str) -> list[dict[str, Any]]:
     matches = []
     group = _GROUPS.get(query)
@@ -58,6 +73,13 @@ def _live(session: Any, query: str) -> list[dict[str, Any]]:
         ):
             continue
         hit = dict(ref=obj["ref"], type=kind, name=name, pos=obj["pos"], static=False)
+        world = getattr(session, "world", None)
+        if kind == "ACTI" and is_road_sign(world, name):
+            # A road sign's activator is named after the town it points to. Haiku v17ak
+            # (`20261218_202744_4ef3` t46-t52) travelled to the "Chorrol" sign outside the town
+            # again and again and arrived with nothing to do.
+            hit.update(name=f"Road sign: {name}", signpost=True,
+                       note=f"A road sign pointing toward {name}, not {name} itself. Nothing to do here.")
         if actor:
             hit["dead"] = bool(obj["dead"])
             if obj["hostile"] is not None:
@@ -119,6 +141,17 @@ def orient(session: Any, visible: dict[str, Any]) -> None:
         if item and item.get("type") == "DOOR":
             ref = item.get("ref")
             item.update(door_context(session.world, history, ref, memory=memory))
+            if item.get("passage") == "local gate" and (note := skills.swing_note(session, ref)):
+                # v15an t25-29: marked shut 38 units away with its centre 48 above, the gate was
+                # no longer under the crosshair and the driver pitched the view until it stalled.
+                if (
+                    note.startswith("shut") and isinstance(item.get("dist"), (int, float))
+                    and item["dist"] < skills.GATE_TARGET_MIN
+                    and (visible.get("target") or {}).get("ref") != ref
+                ):
+                    note += (" You are too close to aim at it: move back about one step, face it, "
+                             "then activate.")
+                item["swing"] = note
             if getattr(session, "new_game", False) and ref:
                 if doors is None:
                     doors = {e["ref"]: e["pos"] for e in P.nearby_raw(session.cur) if e["type"] == "DOOR"}
@@ -872,6 +905,7 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
                 and all(h["static"] and h.get("cell") != cell for h in hits)
             ):
                 hits[:0] = world.scenery(term, cell, pos, 1)
+    hits.sort(key=lambda hit: hit.get("signpost") is True)  # real places and doors first
     results = []
     for i, hit in enumerate(hits[:_LIMIT]):
         if i == 0:
@@ -1026,6 +1060,7 @@ def compact(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "possible_detour",
                 "possible_crossing",
                 "floor_change_dz",
+                "note",
             )
             if k in hit
         }
@@ -1128,4 +1163,22 @@ def approach(session: Any, hit: dict[str, Any]) -> dict[str, Any]:
     result = skills.travel(session, point[:3], door=door)
     if hit["static"] and leg is hit and _is_bed(hit) and result["outcome"] == "arrived":
         return _aim_at_bed(session, hit, result)
+    if (
+        leg is hit
+        and ref
+        and hit.get("type") in P.ITEM_TYPES
+        and result["outcome"] == "arrived"
+        and not any(r["ref"] == ref for r in P.nearby_raw(session.cur))
+    ):
+        # AI-255: travel stops by straight-line distance. A loose item (live, or a world-data placement)
+        # the game does not list as nearby from here is behind a wall or already gone: not reached.
+        return {
+            **result,
+            "outcome": "not_reachable_here",
+            "hint": (
+                f"{hit.get('name') or 'The item'} is close in a straight line but the game does not show it "
+                "from here: it is behind a wall or in another room, or someone already took it. Walking "
+                "closer here will not reach it. Find the doorway into its room, or choose another source."
+            ),
+        }
     return result

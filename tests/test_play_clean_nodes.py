@@ -420,3 +420,61 @@ def test_clean_scan_reorders_deferred_dialogue_before_quicksave(
             C.clean_progress(tmp_path, selected)
     else:
         assert C.clean_progress(tmp_path, selected) == {"matched": ["create"], "assisted": True, "plan": PLAN}
+
+
+def test_failed_go_to_toward_a_plant_counts_as_an_attempt():
+    from vibqa.play import progress as PR
+
+    plant = {"ref": "00090FA0", "type": "FLOR", "name": "Milk Thistle"}
+    rec = {
+        "actor": "model", "action": {"type": "go_to", "ref": "00090FA0"},
+        "result": {"go_to": {"outcome": "stuck"}}, "model_obs": {"nearby": [plant]},
+    }
+    assert PR.failed_plant_approach(rec) == "00090FA0"
+    assert PR.failed_plant_approach({**rec, "result": {"go_to": {"outcome": "same_blocked_route"}}})
+    for control in (
+        {**rec, "result": {"go_to": {"outcome": "arrived"}}},
+        {**rec, "model_obs": {"nearby": [{**plant, "type": "NPC_"}]}},
+        {**rec, "actor": "skill"},
+    ):
+        assert PR.failed_plant_approach(control) is None
+
+
+def test_parents_failed_walks_carry_into_a_continued_session():
+    from vibqa.play.progress import Progress
+
+    p = Progress()
+    failed = dict(go_to=dict(outcome="arrived_no_target"))
+    rec = dict(action=dict(type="go_to", ref="000A915D"), result=failed)
+    for _ in range(3):
+        p.remember_visit(rec, source_session="parent")
+    p.remember_visit(rec)  # live records are counted by the walker, not twice here
+    p.remember_visit(dict(rec, result=dict(go_to=dict(outcome="arrived"))), source_session="parent")
+    assert p.failed_targets == {"000A915D": 3}
+
+
+def test_parents_fight_verdicts_and_kills_carry_into_a_continued_session():
+    # v15aw restarted beside the ogres that had killed v15aq and attacked them again.
+    from vibqa.play.progress import Progress
+
+    p = Progress()
+    ogre = {"ref": "0xFF00178D", "base": "00094076", "hp": 60, "hp_base": 60}
+    lost = dict(
+        action=dict(type="attack", ref="FF00178D", style="guarded"),
+        result=dict(go_to=dict(outcome="timeout", fight_odds=dict(you_lost_hp=34, it_lost_pct=19))),
+        before={"hp": 127, "nearby": [ogre]}, after={"hp": 92, "nearby": [ogre]},
+        model_obs_after={"nearby": [{"ref": "0xFF00178D", "name": "Ogre Groundling"}]},
+    )
+    wolf = {"ref": "0xFF0016CC", "base": "0006E912", "hp": 20, "hp_base": 20}
+    won = dict(
+        action=dict(type="attack", ref="FF0016CC"), result=dict(go_to=dict(outcome="killed")),
+        before={"hp": 136, "nearby": [wolf]}, after={"hp": 122, "nearby": []},
+        model_obs={"nearby": [{"ref": "0xFF0016CC", "name": "Wolf"}]},
+    )
+    p.remember_visit(lost, source_session="parent")
+    p.remember_visit(won, source_session="parent")
+    assert p.too_strong == {"00094076": {"name": "Ogre Groundling", "you_lost": 34, "it_lost_pct": 19}}
+    assert p.beaten == {"0006E912": {"name": "Wolf", "hp_base": 20, "you_lost": 14}}
+    live = Progress()
+    live.remember_visit(lost)  # live fights are recorded by the session itself
+    assert not live.too_strong

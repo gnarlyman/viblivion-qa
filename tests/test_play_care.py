@@ -146,6 +146,41 @@ def test_charm_checks_selection_and_the_same_speaker_after_closing_magic(monkeyp
     assert "activate" not in keys
 
 
+def test_charm_opens_the_matching_tab_when_the_power_is_scrolled_out_of_view(monkeypatch):
+    effect = dict(_effect("Charm", "target"), code="CHRM", area=0, duration=20)
+    power = dict(kind="power", name="Voice of the Emperor", effects=[effect])
+    ref, fid = "0000ABCD", "00012345"
+    npc = dict(ref=ref, pos=[0, 40, 0], ft=35, dead=0, hostile=0)
+    raw = dict(
+        mode=1, hp=80, mp=40, pos=[0, 0, 0], rot=[0, 0], cell_id="01", nearby_ok=1, nearby=[npc],
+        valid=dict(target=True, player=True, cell=True, im=True), target=dict(form_type=35, ref=ref),
+        possessions=dict(spells_complete=True, spells=[dict(id=fid, selected=False)]),
+    )
+    s = SimpleNamespace(cur=raw, seq=0, peak_hp=80, magic=SimpleNamespace(describe=lambda _: power))
+    full = [
+        dict(i=0, label="Heal Minor Wounds", stats=dict(magicka_cost=14)),
+        dict(i=1, label="Target magic tab"),
+    ]
+    tab = [dict(i=0, label="Voice of the Emperor", stats={})]
+    shown = {"rows": full}
+    clicked = []
+
+    def click(self, option):
+        clicked.append(option["label"])
+        if option["label"] == "Target magic tab":
+            shown["rows"] = tab
+        else:
+            option["equipped"] = True
+
+    monkeypatch.setattr(care._Recovery, "step", lambda self, key, frames=0: None)
+    monkeypatch.setattr(care._Recovery, "click", click)
+    monkeypatch.setattr(care._Recovery, "options", lambda self, kind: shown["rows"])
+    s.step = lambda turn, purpose: dict(s.cur, rot=[0.88, 0], frames_run=5)
+    result = care.charm(s, ref)
+    assert clicked[:2] == ["Target magic tab", "Voice of the Emperor"]
+    assert result["outcome"] != "unconfirmed_spell"
+
+
 def _session(monkeypatch, *, hp=56, mp=80, potion=False, gain=8, confirm=True):
     s = SimpleNamespace(
         cur=dict(
@@ -162,6 +197,7 @@ def _session(monkeypatch, *, hp=56, mp=80, potion=False, gain=8, confirm=True):
         peak_hp=80,
         opt=SimpleNamespace(width=640, height=480),
         log=[],
+        frame_log=[],
         pending=0,
         selected=False,
         new_game=True,
@@ -172,6 +208,7 @@ def _session(monkeypatch, *, hp=56, mp=80, potion=False, gain=8, confirm=True):
 
     def step(tf, kind):
         s.log.append(kind)
+        s.frame_log.append((kind, tf.frames))
         s.cur = {**s.cur, "frames_run": tf.frames}
         if kind in ("heal_inventory", "heal_magic"):
             s.cur.update(mode=2, menu=kind[5:])
@@ -229,6 +266,42 @@ def test_repeat_casts_are_measured_until_recovered(monkeypatch):
     assert s.log.count("heal_cast") == 3 and result["steps"] == len(s.log)
     assert result["spell"]["effects"] == [_effect()]
     assert care.heal(s)["steps"] == 0
+
+
+def test_critical_heal_uses_a_short_settle_before_casting(monkeypatch):
+    s = _session(monkeypatch, hp=20, mp=200)
+    result = care.heal(s)
+    assert result["outcome"] == "partial"
+    assert result["uses"][0]["hp"][0] == 20 and result["uses"][0]["hp"][1] > 20
+    assert ("heal_settle", 6) in s.frame_log
+    normal = _session(monkeypatch, hp=56)
+    normal.turns = [{"actor": "model", "action": {"type": "attack"}}]
+    assert care.heal(normal)["outcome"] == "restored"
+    assert ("heal_settle", 60) in normal.frame_log
+    after_evade = _session(monkeypatch, hp=56)
+    after_evade.turns = [{"actor": "model", "action": {"type": "evade"}}]
+    assert care.heal(after_evade)["outcome"] == "restored"
+    assert ("heal_settle", 6) in after_evade.frame_log
+
+
+def test_heal_reports_partial_when_hp_rises_before_a_hostile_returns(monkeypatch):
+    s = _session(monkeypatch, hp=56, mp=100)
+    base_step = s.step
+    cast = False
+
+    def step(tf, kind):
+        nonlocal cast
+        if kind == "heal_cast":
+            cast = True
+        out = base_step(tf, kind)
+        if cast and kind == "heal_settle":
+            s.cur["nearby"] = [{"ref": "10", "ft": 36, "dead": 0, "hostile": 1, "pos": [50, 0, 0]}]
+        return out
+
+    s.step = step
+    result = care.heal(s)
+    assert result["outcome"] == "partial"
+    assert result["uses"][0]["hp"] == [56, 64]
 
 
 @pytest.mark.parametrize("mode", ["clears", "permanent", "danger", "menu"])
@@ -454,7 +527,7 @@ def test_new_damage_during_cast_does_not_open_potion_menu(monkeypatch):
         (dict(gain=0), "no_gain", 1),
         (dict(confirm=False), "no_confirmed_spell", 0),
         (dict(hp=0), "interrupted", 0),
-        (dict(hp=1, gain=1, mp=999), "cast_limit", care.MAX_CASTS),
+        (dict(hp=30, gain=1, mp=999), "cast_limit", care.MAX_CASTS),
     ],
 )
 def test_stop_conditions(monkeypatch, options, expected, casts):
@@ -510,7 +583,7 @@ def test_attack_only_recovers_after_a_safe_kill(monkeypatch):
         ("killed", [], True),
     ]:
         monkeypatch.setattr(
-            skills, "attack", lambda *_args, outcome=outcome: dict(outcome=outcome, frames=20, steps=1)
+            skills, "attack", lambda *_args, outcome=outcome, **_kw: dict(outcome=outcome, frames=20, steps=1)
         )
         s.cur["nearby"] = enemies
         result = care.attack(s, "00000010")
@@ -780,3 +853,53 @@ def test_reserve_does_not_treat_new_injury_as_restored(monkeypatch):
     result = care.heal(s)
     assert result["outcome"] == "unsafe" and result["hp_after"] == 75
     assert s.log.count("heal_regen") == 1
+
+
+def _wolf(dist):
+    return dict(ref="FF0012B2", base="0003DB27", ft=36, type="CREA", dead=0, hostile=1,
+                hp=10, hp_base=23, pos=[dist, 0, 0])
+
+
+def test_critical_health_heals_once_with_a_foe_in_view_but_not_in_reach(monkeypatch):
+    # Haiku v17v t19-t30: heal refused as unsafe five times at 10-16 of 144 HP, wolf 150-230 away.
+    s = _session(monkeypatch, hp=20, mp=200)
+    s.cur["nearby"] = [_wolf(320.0)]
+    result = care.heal(s)
+    assert s.log.count("heal_cast") == 1
+    assert result["outcome"] == "partial" and "emergency" in result
+    assert result["uses"][0]["hp"][1] > 20
+
+
+def test_no_emergency_heal_with_the_foe_in_striking_reach_or_at_moderate_health(monkeypatch):
+    close = _session(monkeypatch, hp=20, mp=200)
+    close.cur["nearby"] = [_wolf(180.0)]  # v17w: a wolf bit from 141-197 units
+    assert care.heal(close)["outcome"] == "unsafe" and "heal_cast" not in close.log
+    moderate = _session(monkeypatch, hp=56, mp=200)
+    moderate.cur["nearby"] = [_wolf(200.0)]
+    result = care.heal(moderate)
+    assert result["outcome"] == "unsafe" and "emergency" not in result
+
+
+def test_last_stand_heals_once_with_the_foe_in_reach_when_nearly_dead(monkeypatch):
+    # DeepSeek v15bb t92-t96: refused at 19.6 of 148 HP with a chasing Timber Wolf, then died.
+    s = _session(monkeypatch, hp=10, mp=200)
+    s.cur["nearby"] = [_wolf(120.0)]
+    result = care.heal(s)
+    assert s.log.count("heal_cast") == 1
+    assert result["outcome"] == "partial" and "Last stand" in result["emergency"]
+
+
+def test_a_heal_refused_while_the_foe_stands_off_is_allowed_next_time():
+    """Haiku v17av asked to heal five times while a Boar stood still 274 units away."""
+    from types import SimpleNamespace
+
+    boar = {"ref": "FF0012A7", "pos": [274.0, 0.0, 0.0], "hostile": 1, "dead": 0}
+    s = SimpleNamespace(cur={"hp": 42.4, "pos": [0.0, 0.0, 0.0], "nearby": [boar], "mode": 1})
+    assert not care._standoff(s)
+    s._heal_refused = (42.4, 274.0)
+    assert care._standoff(s)
+    boar["pos"] = [200.0, 0.0, 0.0]  # it is closing in
+    assert not care._standoff(s)
+    boar["pos"] = [274.0, 0.0, 0.0]
+    s.cur["hp"] = 30.0  # something is hurting you
+    assert not care._standoff(s)

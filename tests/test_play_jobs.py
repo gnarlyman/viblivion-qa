@@ -452,3 +452,36 @@ def test_wait_preview_keeps_times_for_the_job_named_in_the_note():
     assert not opportunities.wait_preview({**menu, "options": [{"label": "Cancel"}]}, note, [])
     for text in ([], ["11 hours", "10:65 pm"], ["0 hours", "10:55 pm"], menu["text"] + ["3 hours"]):
         assert not opportunities.wait_preview({**menu, "text": text}, note, [])
+
+
+def test_repeated_empty_local_search_names_the_towns_that_list_work():
+    s = _reader()
+    s.world.region = lambda _: "Leyawiin"
+    first = _search(s, query="Leyawiin")
+    assert first["outcome"] == "no_match" and "repeat_check" not in first
+    again = _search(s, query="Leyawiin")
+    assert "2 times" in again["repeat_check"] and "Anvil" in again["repeat_check"]
+    assert "Leyawiin" not in again["repeat_check"].split("elsewhere:")[1]
+    assert "repeat_check" not in _search(s, query="Anvil")
+
+
+def test_dialogue_marks_unheard_topics_that_lead_to_work():
+    s = _reader()
+    s.quest_catalog[2] = quest_log.Quest("Unfinished Business", ((10, "Ask Modryn."),))
+    menu = {"kind": "dialogue", "text": ["Lum gro-Baroth"], "options": [
+        {"i": 0, "label": "Weatherleah"}, {"i": 1, "label": "Contracts"}, {"i": 2, "label": "Chorrol"},
+        {"i": 3, "label": "Unfinished Business"}, {"i": 4, "label": "Rumors"},
+        {"i": 7, "label": "Nirnroot", "already_heard": True}, {"i": 8, "label": "Fighters Guild"},
+        {"i": 5, "label": "Glarthir", "already_heard": True, "heard_from_this_npc": True},
+        {"i": 6, "label": "Goodbye"},
+    ]}
+    opportunities.annotate_work_topics(s, menu)
+    rows = {o["label"]: o.get("work_topic") for o in menu["options"]}
+    assert rows["Weatherleah"] == "Legacy Lost" and rows["Contracts"] == "guild or paid work"
+    assert rows["Unfinished Business"] == "Unfinished Business"
+    assert rows["Chorrol"] is None and rows["Rumors"] is None and rows["Goodbye"] is None
+    assert rows["Glarthir"] is None and rows["Nirnroot"] is None and rows["Fighters Guild"] is None
+    s.completed_quests = ["Legacy Lost"]
+    menu["options"][0].pop("work_topic")
+    opportunities.annotate_work_topics(s, menu)
+    assert "work_topic" not in menu["options"][0]

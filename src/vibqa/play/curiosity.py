@@ -121,12 +121,40 @@ class Memory:
                     offer["same_reply_after_gain"] = {
                         "topic": topic, "from": pair[0], "to": pair[1], "reply": prior.text[:150],
                     }
+                    bribe = offer.get("bribe")
+                    if offer.get("free_round") is False and isinstance(bribe, dict):
+                        # AI-258: Orgnolf refused "Investigation" at 54 and again at 59, maxed. The model
+                        # declined a 21-gold bribe to 65, the one way left past his threshold.
+                        bribe["likely_worth_it"] = (
+                            f"{topic} was still refused after disposition rose {pair[0]} to {pair[1]}, and "
+                            f"free persuasion is maxed. A bribe is the remaining way to raise it, to "
+                            f"{bribe.get('disposition_if_paid')}. If you need this answer and can spare the "
+                            f"gold, pay, then ask {topic} again at once."
+                        )
                     break
             return
         labels = Counter(o.get("label") for o in menu.get("options", []))
         revisit = False
         for row in menu.get("options", []):
             label = row.get("label")
+            if labels[label] == 1:
+                # The game greys topics the player has already heard, including
+                # some shared topics with another speaker. Mirror that memory
+                # from verified replies on this branch so the driver need not
+                # rediscover it by clicking every option again.
+                prior_rows = [
+                    (who, answer) for (who, topic), answer in self._answers.items()
+                    if topic.casefold() == label.casefold() and who in self.contacts
+                ]
+                if prior_rows:
+                    speakers = list(dict.fromkeys(
+                        self.contacts[who]["person"] for who, _ in prior_rows
+                    ))
+                    row["already_heard"] = True
+                    row["heard_before"] = sum(answer.count for _, answer in prior_rows)
+                    row["heard_from"] = speakers
+                    if self._speaker in {who for who, _ in prior_rows}:
+                        row["heard_from_this_npc"] = True
             prior = self._answers.get((self._speaker, label))
             if labels[label] != 1 or not prior:
                 continue

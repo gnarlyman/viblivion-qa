@@ -44,7 +44,7 @@ def write_json(path, doc):
     path.write_text(json.dumps(doc), encoding="utf-8")
 
 
-_NEW_DRIVERS = ("codex-cli", "openai-compatible")
+_NEW_DRIVERS = ("codex-cli", "openai-compatible", "deepseek")
 
 
 def model_evidence(driver, call_id, reply):
@@ -523,7 +523,7 @@ def test_audit_only_skips_confirmed_launch_failures_at_the_same_gate(tmp_path, f
     else:
         calls.insert(1, failed)
     write_rows(tmp_path / "driver_io.jsonl", calls)
-    if fault or driver == "openai-compatible":
+    if fault or driver in ("openai-compatible", "deepseek"):
         with pytest.raises(ValueError):
             load_attempt(tmp_path, require_pass=False)
     else:

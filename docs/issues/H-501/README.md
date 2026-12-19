@@ -1,6 +1,6 @@
 # H-501: the harness disables #115's frame interpolation on every run
 
-- **Domain:** Harness / QA Runner & Scripts (parity settings). This ID is chosen high to avoid the other session's H-281+ range.
+- **Domain:** Harness / QA Runner & Scripts (parity settings). This ID is chosen high to avoid the other session's AI-87+ range.
 - **Status:** OPEN, found 2026-12-16 while checking G-141.
 - **Finding:**
   - `src/vibqa/sandbox.py` `VIBLIVION_PARITY_SETTINGS` writes `[HAVOK] bPhysicsInterpolation=0` into every viblivion sandbox.

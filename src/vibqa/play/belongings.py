@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from itertools import combinations
 from typing import Any
@@ -454,7 +455,26 @@ def healing_shortage(source: dict, catalog: Any) -> dict:
         item["count"] for item in source["items"]
         if P.parse_hex_id(item.get("id")) == 0xF and type(item.get("count")) is int and item["count"] > 0
     )
-    return {"healing_potions": status, "gold": gold}
+    shortage: dict[str, Any] = {"healing_potions": status, "gold": gold}
+    free = free_remedies(source, catalog)
+    if free:
+        ways = []
+        if "heal_spell" in free:
+            ways.append(f"cast {free['heal_spell']} between fights")
+        if free.get("mortar"):
+            ways.append("brew Restore Health from gathered ingredients (consult alchemy Restore Health)")
+        advice = (
+            "Without spending gold you can " + " or ".join(ways) + ". Loot defeated foes and "
+            "unowned containers for potions. Buy only if none of these works before a planned "
+            "dangerous fight."
+        )
+        if "heal_spell" in free:
+            advice += (
+                " With a heal spell, potions are an optional reserve. Don't make finding them your main "
+                "goal. Spend your time on skill practice and work that advances your level."
+            )
+        shortage["free_sources"] = {**free, "advice": advice}
+    return shortage
 
 
 def advise_injury(view: dict, source: dict, catalog: Any, target_hp: float) -> None:
@@ -478,15 +498,52 @@ def advise_injury(view: dict, source: dict, catalog: Any, target_hp: float) -> N
         injury["magicka_potion"] = potion
 
 
-def _matches(query: str, row: dict[str, Any]) -> bool:
+_QUERY_FILLER = {"a", "an", "and", "any", "my", "of", "or", "the"}
+# The game's Alchemy tab holds apparatus, ingredients and potions.
+_KIND_WORDS = {
+    "apparatus": "alchemy apparatus tool", "ingredient": "alchemy", "potion": "alchemy",
+    "alchemy": "potion",
+}
+
+
+def _words(text: str) -> set[str]:
+    """Casefolded words with a plural s removed, so "Mortar Pestle" finds "Mortar & Pestle"."""
+    words = re.findall(r"[a-z0-9]+", text.casefold())
+    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words}
+
+
+def _matches(query: str, row: dict[str, Any], *, any_word: bool = False) -> bool:
     terms = [row["id"], row["name"], row.get("kind", ""), row.get("skill", "")]
+    terms.append(_KIND_WORDS.get(row.get("kind", ""), ""))
     if "major" in row:
         terms.append("major" if row["major"] else "minor")
     for effect in row.get("effects", []):
         terms.extend([effect["effect"], effect["range"]])
         if row.get("kind") == "scroll":
             terms.append(effect["effect"] + " scroll")
-    return query in " ".join(terms).casefold()
+    text = " ".join(terms).casefold()
+    if query in text:
+        return True
+    words = _words(query) - _QUERY_FILLER
+    have = _words(text)
+    return bool(words) and (any if any_word else all)(w in have for w in words)
+
+
+def free_remedies(source: dict[str, Any], catalog: Any) -> dict[str, Any]:
+    """Healing the player can get without spending: a known self heal spell or a carried mortar."""
+    found: dict[str, Any] = {}
+    if not catalog:
+        return found
+    if source.get("spells_complete") is True and isinstance(source.get("spells"), list):
+        for row in source["spells"]:
+            fid = P.fmt_id(P.parse_hex_id(row.get("id")))
+            info = catalog.describe(fid) if fid else {}
+            if info.get("kind") == "spell" and info.get("name") and care.restores_health(info.get("effects")):
+                found["heal_spell"] = info["name"]
+                break
+    if _mortar_held(source, catalog):
+        found["mortar"] = True
+    return found
 
 
 def item_count(source: dict, base: int) -> int | None:
@@ -625,6 +682,36 @@ def _ingredient_counts(source: dict) -> dict[str, int]:
     return counts
 
 
+def carried_pairs(ingredients: dict, counts: dict[str, int], slots: int, limit: int = 4) -> list[dict]:
+    """Pairs in the pack that share an effect visible at this rank, with no shared harmful effect."""
+    def identity(effect: dict) -> tuple:
+        # Restore Attribute is one effect code for several distinct attributes.
+        # Agility and Personality are NOT a shared effect (the game greys out
+        # Create for Fly Amanita Cap + Lavender Sprig). Include the target.
+        return (effect["code"], effect.get("skill"), effect.get("attribute"))
+
+    def label(effect: dict) -> str:
+        target = effect.get("skill") or effect.get("attribute")
+        return f"{effect['effect']} {target}" if target else effect["effect"]
+
+    known = {}
+    for fid in counts:
+        if item := ingredients.get(fid):
+            name, effects, _ = item
+            known[fid] = (name, {identity(e): e for e in effects[:slots]})
+    pairs = []
+    for (_, (a, ea)), (_, (b, eb)) in combinations(sorted(known.items()), 2):
+        shared = ea.keys() & eb.keys()
+        if a.casefold() == b.casefold() or not shared:
+            continue
+        if any(ea[k]["hostile"] or ea[k]["detrimental"] for k in shared):
+            continue
+        pairs.append({"ingredients": [a, b], "effects": sorted(label(ea[k]) for k in shared)})
+    # Restoratives first, then alphabetical for a stable answer.
+    pairs.sort(key=lambda p: (not any(e.startswith("Restore") for e in p["effects"]), p["ingredients"]))
+    return pairs[:limit]
+
+
 def _nearby_plants(session, obs: dict) -> dict[str, dict]:
     """Bind a loaded plant to its base record. Presence alone cannot establish yield or ownership."""
     plants = {}
@@ -707,10 +794,20 @@ def field_recipe(session, obs: dict) -> dict | None:
 
 def _recipe_sources(candidates: list[tuple[dict, dict]], effect: str, has_mortar: bool) -> dict:
     """Match two distinct, rank-visible ingredients and prefer grounded sources."""
-    def has_source(row: dict) -> bool:
+    def local_plant(row: dict) -> bool:
         plant = row.get("possible_harvest")
-        untried_plant = plant and not plant.get("recent_attempts")
-        return bool(row["count"] or row.get("past_merchant_listing") or untried_plant)
+        return bool(plant and not plant.get("recent_attempts"))
+
+    def wild(row: dict) -> bool:
+        # A wild plant counts only when the nearest mapped one is a short walk, or distance is unknown.
+        return bool(row.get("harvest_from")) and row.get("nearest_plant_walk", 0) <= REACHABLE_PLANT_WALK
+
+    def free(row: dict) -> bool:
+        return bool(row["count"] or local_plant(row) or wild(row))
+
+    def has_source(row: dict) -> bool:
+        """Observed: carried, a plant seen nearby or a past shop listing (a wild species is not observed)."""
+        return bool(row["count"] or local_plant(row) or row.get("past_merchant_listing"))
 
     best = min(
         (
@@ -722,25 +819,42 @@ def _recipe_sources(candidates: list[tuple[dict, dict]], effect: str, has_mortar
             )
         ),
         key=lambda pair: (
-            sum(not row["count"] for row in pair),
+            sum(not (free(row) or has_source(row)) for row in pair),
+            sum(not free(row) for row in pair),
             sum(not has_source(row) for row in pair),
-            sum(bool(row.get("past_merchant_listing")) and not row["count"] for row in pair),
+            sum(not row["count"] for row in pair),
+            sum(not row["count"] and not local_plant(row) for row in pair),
         ),
         default=None,
     )
     if best is None:
         return {"effect": effect, "status": "no_known_pair"}
-    return {
+    recipe = {
         "effect": effect,
         "mortar_held": has_mortar,
         "missing_distinct_ingredients": sum(not row["count"] for row in best),
         "without_observed_source": sum(not has_source(row) for row in best),
         "ingredients": [
-            {key: row[key] for key in ("name", "count", "possible_harvest", "past_merchant_listing")
-             if key in row}
+            {key: row[key] for key in (
+                "name", "count", "possible_harvest", "harvest_from", "nearest_plant_walk",
+                "past_merchant_listing",
+            ) if key in row}
             for row in best
         ],
     }
+    missing = [row for row in best if not row["count"] and not local_plant(row)]
+    if plants := [row["harvest_from"][0] for row in missing if wild(row)]:
+        recipe["gather"] = (
+            f"Free source: survey \"{plants[0]}\" to find one nearby, go_to it and activate to harvest. "
+            "A plant can yield nothing; try another. Buy only if no plant is reachable."
+        )
+    if any(not wild(row) for row in missing):
+        recipe["out_of_reach"] = (
+            "No reachable free source for every ingredient of this effect here. Don't make a long trip "
+            "or a purchase just for this. A known heal spell already covers healing between fights. "
+            "Brew whatever pair your carried or nearby ingredients allow for Alchemy practice instead."
+        )
+    return recipe
 
 
 def _alchemy(session, source: dict, action: dict) -> dict:
@@ -790,18 +904,99 @@ def _alchemy(session, source: dict, action: dict) -> dict:
         matches.append(row)
     matches.sort(key=lambda r: (
         not r["count"], r.get("possible_harvest", {}).get("distance", math.inf),
-        "past_merchant_listing" not in r, "harvest_from" not in r, r["name"],
+        "harvest_from" not in r, "past_merchant_listing" not in r, r["name"],
     ))
     start = (page - 1) * _PAGE_SIZE
     result = dict(
         outcome="read", saved_alchemy=rank, inventory_complete=complete, page=page,
         matches=len(matches), more=len(matches) > start + _PAGE_SIZE, rows=matches[start:start + _PAGE_SIZE],
     )
+    if complete and rank is not None and page == 1:
+        # Answers "what can I brew right now" without trial and error in the alchemy menu.
+        pairs = carried_pairs(ingredients, counts, slots)
+        result["carried_pairs"] = pairs or "No two carried ingredients share an effect you know yet."
     if candidates:
+        for row, _ in candidates:
+            if not row["count"] and "possible_harvest" not in row and row.get("harvest_from"):
+                walk = _nearest_plant_walk(session, row["harvest_from"][0])
+                if walk is not None:
+                    row["nearest_plant_walk"] = walk
         result["recipe"] = _recipe_sources(
             candidates, action["query"].strip(), _mortar_held(source, session.magic),
         )
+        recipe = result["recipe"]
+        if recipe.get("missing_distinct_ingredients") or recipe.get("status") == "no_known_pair":
+            new = sorted(
+                name for name, effects, _ in ingredients.values()
+                if _gives(effects, term, slots + 1) and not _gives(effects, term, slots)
+            ) if slots < 4 else []
+            if new and (later := _gathering_grounds(session, ingredients, term, slots + 1)):
+                if new := [n for n in new if any(n in row["plants"] for row in later)]:
+                    # DeepSeek v15bh (`20261218_201509_ee1c`, Alchemy 16) saw only Lady's Mantle and
+                    # Cairn Bolete for Restore Health and called Aloe Vera "not a healing ingredient".
+                    recipe["next_rank_unlocks"] = {
+                        "at_alchemy": 25 * slots, "also_count": new, "gathering_grounds": later,
+                        "hint": f"At Alchemy {25 * slots} you see one more effect per ingredient, and "
+                                f"{', '.join(new)} also give {action['query'].strip()}. Brewing trains "
+                                "Alchemy toward that rank: stock 10 of each ingredient of a pair, then "
+                                "brew the batch.",
+                    }
+            if grounds := _gathering_grounds(session, ingredients, term, slots):
+                recipe["gathering_grounds"] = grounds
+                if term == "restore health":
+                    recipe.pop("out_of_reach", None)
+                    recipe["gather_trip"] = (
+                        "Healing potions are what keep you alive in Oblivion gates and dungeons, so a "
+                        "gathering trip is worth it: travel to one of these areas, survey each plant "
+                        "name there, and harvest every one you find. Plants picked bare regrow later."
+                    )
     return result
+
+
+def _gives(effects: list, term: str, slots: int) -> bool:
+    return any(
+        e["effect"].casefold() == term and not (e["hostile"] or e["detrimental"]) for e in effects[:slots]
+    )
+
+
+def _gathering_grounds(session: Any, ingredients: dict, term: str, slots: int) -> list[dict]:
+    """Where in the world the plants for this effect grow thickest (AI-274)."""
+    world, cur = getattr(session, "world", None), session.cur or {}
+    if not hasattr(world, "plant_grounds") or not cur.get("cell_id") or not cur.get("pos"):
+        return []
+    wanted = {
+        plant: name for name, effects, plants in ingredients.values()
+        if _gives(effects, term, slots) for plant in plants
+    }
+    return world.plant_grounds(wanted, cur["cell_id"], cur["pos"])
+
+
+# About six exterior cells. Farther plants are a journey, not a free errand.
+REACHABLE_PLANT_WALK = 24000
+
+
+def _nearest_plant_walk(session: Any, plant: str) -> int | None:
+    """Estimated walk to the closest mapped plant of this kind, cached per cell. None if unknown."""
+    if not getattr(session, "world", None):
+        return None
+    cache = getattr(session, "_plant_walks", None)
+    if cache is None:
+        cache = {}
+        try:
+            session._plant_walks = cache
+        except AttributeError:
+            pass
+    key = (session.cur.get("cell_id"), plant.casefold())
+    if key not in cache:
+        from vibqa.play import vision
+
+        walks = [
+            hit["estimated_walk"] for hit in vision.survey(session, plant)
+            if hit.get("type") == "FLOR" and str(hit.get("name", "")).casefold() == plant.casefold()
+            and isinstance(hit.get("estimated_walk"), (int, float))
+        ]
+        cache[key] = round(min(walks)) if walks else None
+    return cache[key]
 
 
 def _spent_scrolls(session: Any, source: dict, term: str, category: str | None) -> list[dict]:
@@ -882,6 +1077,7 @@ def query(session: Any, action: dict[str, Any]) -> dict[str, Any]:
                 row["source"] = session.name_of(None, item) or item
             if term in " ".join([code, row["name"], row.get("source", ""), row["state"]]).casefold():
                 rows.append(row)
+    partial: list[dict] = []
     for spells in () if topic == "effects" else (False, True):
         if topic != "equipment" and spells != (topic == "spells"):
             continue
@@ -895,6 +1091,12 @@ def query(session: Any, action: dict[str, Any]) -> dict[str, Any]:
             matches = row.get("kind") == category if category else _matches(term, row)
             if matches:
                 rows.append(row)
+            elif not category and _matches(term, row, any_word=True):
+                partial.append(row)
+    # A multi-word query rarely names one row. Show rows matching any word rather than "nothing carried".
+    loose = not rows and bool(partial)
+    if loose:
+        rows = partial
     page = action.get("page", 1)
     start = (page - 1) * _PAGE_SIZE
     reply = {
@@ -905,6 +1107,8 @@ def query(session: Any, action: dict[str, Any]) -> dict[str, Any]:
         "more": len(rows) > start + _PAGE_SIZE,
         "rows": rows[start : start + _PAGE_SIZE],
     }
+    if loose:
+        reply["partial_match"] = "No row matched every word. These rows match at least one word."
     if topic == "inventory" and (spent := _spent_scrolls(session, source, term, category)):
         reply["spent_consumables"] = spent
     if topic == "equipment" and page == 1 and (wear := repair_options(session, source)):

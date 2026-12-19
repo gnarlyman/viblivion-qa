@@ -1566,6 +1566,15 @@ canvas.shot-canvas.wipe-interactive { cursor: ew-resize; }
 .ai-launch-footer .btn { min-width: 120px; }
 .ai-launch-summary, .ai-launch-place, .ai-driver-note { color: var(--text-2); font-size: 12.5px; }
 .ai-launch-warning { color: var(--amber); }
+.ai-key-box { display: flex; flex-direction: column; gap: 8px; padding: 11px 12px; background: var(--surface-sunk); border: 1px solid var(--border); border-radius: 8px; }
+.ai-key-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ai-key-status { font-size: 12px; color: var(--text-2); }
+.ai-key-status.is-ready { color: var(--emerald); }
+.ai-key-status.is-missing { color: var(--amber); }
+.ai-key-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.ai-key-row .input { flex: 1 1 170px; min-width: 0; }
+.ai-key-msg { min-height: 16px; }
+.ai-key-msg.is-error { color: var(--coral); }
 .ai-limit-help { font-size: 12.5px; }
 .ai-limit-help.ai-limit-open { color: var(--amber); }
 .ai-limit-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); }

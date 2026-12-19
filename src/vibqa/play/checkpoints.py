@@ -254,6 +254,7 @@ def commit(
         "session_id": session.id,
         "turn": turn,
         "goal": session.opt.goal,
+        "archetype": session.opt.archetype,
         "build": {k: session.build.get(k) for k in ("id", "label", "git_sha")},
         "senses": session.opt.senses,
         "pov": "first" if session.opt.senses >= 3 else "save",
@@ -345,11 +346,18 @@ def _selects_saved_game(row: dict[str, Any]) -> bool:
     return False
 
 
-def _verify_turn(row: dict[str, Any], seq: int) -> tuple[int, bool]:
+def _verify_turn(row: dict[str, Any], seq: int, *, allow_console: bool = False) -> tuple[int, bool]:
     actor, action = row.get("actor"), row.get("action")
     if actor not in ("model", "human", "skill", "harness") or not isinstance(action, dict):
         raise ValueError("unrecognized input in New Game turn history")
-    assisted = actor == "human" or (row.get("decision") or {}).get("source") in ("external", "mock")
+    uses_console = allow_console and (
+        action.get("type") == "console"
+        or (action.get("type") == "skill_step" and action.get("kind") == "console")
+    )
+    assisted = (
+        actor == "human" or (row.get("decision") or {}).get("source") in ("external", "mock")
+        or uses_console
+    )
     # The shim may record markers privately. Only the model's input constitutes advice.
     view = row.get("model_obs") or {}
     if not isinstance(view, dict):
@@ -381,7 +389,10 @@ def _verify_turn(row: dict[str, Any], seq: int) -> tuple[int, bool]:
             continue
         if len(fields) < 3 or fields[1] not in _INPUT_VERBS:
             raise ValueError("non-physical input in New Game turn history")
-        if fields[1] in ("key_down", "key_up") and int(fields[2], 0) in _SHORTCUT_KEYS:
+        if (
+            fields[1] in ("key_down", "key_up") and int(fields[2], 0) in _SHORTCUT_KEYS
+            and not (uses_console and int(fields[2], 0) == 0x29)
+        ):
             raise ValueError("console or quickload shortcut in New Game turn history")
     return seq + 1, assisted
 
@@ -408,6 +419,7 @@ def _checkpoint_turns(
     legacy_steps: list[dict[str, Any]],
     completed: list[str] | None = None,
     visits: Progress | None = None,
+    allow_console: bool = False,
 ) -> Iterator[tuple[dict[str, Any], bool, int]]:
     """Validate one journal scan, yielding cumulative evidence at each requested F5."""
     first: dict[str, Any] = {}
@@ -441,7 +453,10 @@ def _checkpoint_turns(
                         if not isinstance(before, dict):
                             raise ValueError("missing first physical observation for New Game session")
                         first = {key: before.get(key) for key in ("mode", "top_menu", "cell_id")}
-                    seq, turn_assisted = _verify_turn(current, seq)
+                    if allow_console:
+                        seq, turn_assisted = _verify_turn(current, seq, allow_console=True)
+                    else:
+                        seq, turn_assisted = _verify_turn(current, seq)
                     assisted |= turn_assisted
                     if visits is not None and current.get("model_turn") is not None:
                         visits.remember_visit(current, source_session=path.parent.name)
@@ -480,6 +495,7 @@ def _clean_start(
     proof: dict[str, Any],
 ) -> None:
     opts = manifest.get("options") or {}
+    console_allowed = opts.get("allow_console") is True
     expected = parent["node_id"] if parent else None
     seed_hash = parent["save_sha256"] if parent else None
     if (
@@ -518,7 +534,7 @@ def _clean_start(
         launch.get("env", {}).get("VIBQA_INPUT_SCRIPT")
         or ini.get(("general", "sharnessconsole"))
         or ini.get(("general", "bharnessgodmode")) != "0"
-        or ini.get(("general", "ballowconsole")) != "0"
+        or ini.get(("general", "ballowconsole")) != ("1" if console_allowed else "0")
         or (parent is None and ini.get(("general", "sharnessloadsave")) != "")
     ):
         raise ValueError("New Game session launch allows seeded or injected input")
@@ -583,7 +599,10 @@ def clean_progress(root: Path, node: dict[str, Any], *, visits: Progress | None 
                 "launches": (result.get("run") or {}).get("launches"),
             }
         legacy_steps = session_plan.get("steps", []) if legacy and session_plan is not None else []
-        evidence = _checkpoint_turns(session_dir / "turns.jsonl", turns, legacy_steps, completed, visits)
+        evidence = _checkpoint_turns(
+            session_dir / "turns.jsonl", turns, legacy_steps, completed, visits,
+            allow_console=(manifest.get("options") or {}).get("allow_console") is True,
+        )
         assisted |= manifest.get("driver") in ("external", "mock")
         for saved, (first, input_assisted, legacy_count) in zip(saved_nodes, evidence, strict=True):
             assisted |= input_assisted

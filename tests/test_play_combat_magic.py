@@ -30,7 +30,10 @@ def test_physical_styles_preserve_magicka_and_defend_only_when_chosen(monkeypatc
     s = _fighter()
     s.new_game, s.peak_hp = True, 100
     sent = []
-    monkeypatch.setattr(combat_magic, "prepare", lambda *_: pytest.fail("opened the magic menu"))
+    if style == "melee":
+        monkeypatch.setattr(combat_magic, "prepare", lambda *_: pytest.fail("opened the magic menu"))
+    else:  # guarded casts too (AI-266 v15bb); with no damage spell it blocks and swings
+        monkeypatch.setattr(combat_magic, "prepare", lambda *_: (None, 0, 0))
 
     def step(tf, kind):
         sent.append(kind)
@@ -360,7 +363,10 @@ def test_stacked_floors_do_not_interrupt_walking_or_start_a_chase(dz):
     assert not skills._hostiles(s.cur, skills.HOSTILE_NEAR)
     assert not danger.assess(s.cur, [])["in_danger"]
     assert care.risk(s.cur) is None
-    assert care.attack(s, REF) == dict(outcome="wrong_floor", dz=dz, steps=0, frames=0, swings=0)
+    result = care.attack(s, REF)
+    assert result.pop("style") == "backpedal (auto against a creature)"  # AI-276: auto vs a hostile creature
+    assert {k: v for k, v in result.items() if k != "block_attempts"} == dict(
+        outcome="wrong_floor", dz=dz, steps=0, frames=0, swings=0)
     ent["pos"][2] = 90
     assert skills._hostiles(s.cur, skills.HOSTILE_NEAR) == {REF}
     assert danger.assess(s.cur, [])["in_danger"] and care.risk(s.cur) == "unsafe"
@@ -591,3 +597,38 @@ def test_touch_waits_out_cast_recovery_then_rechecks_live_state(change):
     assert sent[:2] == ["touch_cast", "touch_recover"]
     assert sent[2:] == {"none": ["touch_cast"], "different_pick": ["swing"]}.get(change, [])
     assert result["outcome"] == {"menu": "menu_opened", "injury": "hp_low"}.get(change, "killed")
+
+
+def test_guarded_touch_casts_and_holds_block_while_the_next_cast_recovers():
+    """AI-266 v15bb: guarded fights use the damage spell, shield up between casts."""
+    s = _fighter()
+    s.cur["world_frame"] = 200
+    sent, held = [], []
+
+    def step(tf, kind):
+        sent.append(kind)
+        foe = s.cur["nearby"][0].copy()
+        new = dict(s.cur, nearby=[foe], frames_run=tf.frames, world_frame=s.cur["world_frame"] + tf.frames)
+        if kind == "touch_cast":
+            foe["hp"] -= 15 if sent.count("touch_cast") == 1 else foe["hp"]
+            new["mp"] -= 16
+        elif kind == "touch_recover":
+            held.append([line.split()[1:] for line in tf.lines])
+        foe["dead"] = int(not foe["hp"])
+        s.cur = new
+        return new
+
+    s.step = step
+    result = skills.attack(s, REF, dict(id=SPELL, cost=16, name="Cold"), guarded=True)
+    assert sent == ["touch_cast", "touch_recover", "touch_cast"]
+    assert held == [[["mouse_button", "1", "down"], ["mouse_button", "1", "up"]]]
+    assert result["outcome"] == "killed" and result.get("block_attempts") == 1
+
+
+def test_lab_console_commands_need_a_lab_session():
+    """AI-276: fight-lab setup goes through console; ordinary sessions keep tcl only."""
+    from vibqa.play import v3
+
+    assert v3.LAB_COMMAND.fullmatch("player.placeatme 0005b2a8 1")
+    assert v3.LAB_COMMAND.fullmatch("player.restoreav health 200")
+    assert not v3.LAB_COMMAND.fullmatch("player.additem 0000000f 1000")

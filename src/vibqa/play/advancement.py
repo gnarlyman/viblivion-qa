@@ -693,7 +693,7 @@ def _queued_offer_estimate(saved: dict, rows: dict) -> dict[str, int]:
         or len(saved.get("attribute_skill_counts") or []) != 2
     ):
         return {}
-    # At exactly ten advances the second row supplies the offers. H-415
+    # At exactly ten advances the second row supplies the offers. AI-221
     # also verified that later minor gains in the first row survive sleep.
     offer = {}
     for name in ATTRIBUTE_NAMES:

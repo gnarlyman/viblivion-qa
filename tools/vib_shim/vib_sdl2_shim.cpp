@@ -5291,6 +5291,23 @@ static void TurnAddHud(const TurnSample& t) {
             TurnObsAdd(o.id == 5 ? ",\"equipment_icon\":" : ",\"spell_icon\":");
             TurnAddJsonStr(o.str);
         }
+        bool targets = false;
+        for (int i = 0; i < g_menuOutN; ++i) {
+            const MenuTileOut& o = g_menuOut[i];
+            if (!o.target || !o.vis || o.id < 9 || o.id > 12) continue;
+            if (!targets) {
+                TurnObsAdd(",\"hud_targets\":[");
+                targets = true;
+            } else {
+                TurnObsAdd(",");
+            }
+            TurnObsAdd("{\"id\":%d,\"name\":", o.id);
+            TurnAddJsonStr(o.name);
+            TurnObsAdd(",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f}",
+                       (double)o.x, (double)o.y, (double)o.w, (double)o.h);
+        }
+        if (targets)
+            TurnObsAdd("]");
     }
 }
 

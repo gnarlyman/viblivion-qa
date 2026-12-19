@@ -87,11 +87,14 @@ def catalog(esm: Path) -> dict[str, dict]:
     return result
 
 
-def annotate_sale(menu: dict | None, held: dict, name_of) -> None:
+def annotate_sale(menu: dict | None, held: dict, name_of, heal_spell: str = "") -> None:
     """Check the sell pane and the final question independently against current possessions."""
     if not menu or held.get("items_complete") is not True or not isinstance(held.get("items"), list):
         return
     selling = menu.get("kind") == "container" and menu.get("barter") and menu.get("showing") == "inventory"
+    buying = menu.get("kind") == "container" and menu.get("barter") and menu.get("showing") == "container"
+    if buying or menu.get("kind") == "message":
+        _annotate_purchase(menu, held, name_of, buying, heal_spell)
     if not selling and menu.get("kind") != "message":
         return
     gear: dict[str, list[dict]] = {}
@@ -133,6 +136,66 @@ def annotate_sale(menu: dict | None, held: dict, name_of) -> None:
             if match and (info := status(match[1])):
                 menu["sale"] = {"item": match[1], **info}
                 break
+
+
+_APPARATUS_KINDS = ("mortar", "retort", "alembic", "calcinator")
+
+
+def _annotate_purchase(menu: dict, held: dict, name_of, buying: bool, heal_spell: str = "") -> None:
+    """Show what the player already carries before a purchase. One tool of each kind is enough.
+
+    A known heal spell makes healing potions a reserve: AI-251 v9 sold loot to buy them in town.
+    """
+    carried: Counter = Counter()
+    tools: set[str] = set()
+    for item in held["items"]:
+        count = item.get("count")
+        fid = P.fmt_id(P.parse_hex_id(item.get("id")))
+        if type(count) is not int or count <= 0 or not fid or not (name := name_of(None, fid)):
+            continue
+        carried[name.casefold()] += count
+        if P.FORM_TYPES.get(item.get("ft")) == "APPA":
+            tools.add(name.casefold())
+
+    def kind(name: str) -> str | None:
+        return next((k for k in _APPARATUS_KINDS if k in name.casefold()), None)
+
+    owned_kinds = {k: name for name in tools if (k := kind(name))}
+
+    def status(label: str) -> dict:
+        have = carried.get(label.casefold(), 0)
+        row = {"you_carry": have} if have else {}
+        if have and label.casefold() in tools:
+            row["buy_warning"] = "You already own this apparatus. One of each kind is enough."
+        elif (k := kind(label)) and k in owned_kinds:
+            # AI-251 v15n sold its potions to buy a second mortar while carrying one.
+            row["buy_warning"] = (
+                f"You already carry a {k} ({owned_kinds[k]}). It is enough to brew; another grade only "
+                "makes potions somewhat stronger. Don't sell supplies to buy it."
+            )
+        elif heal_spell and re.search(r"\b(healing|restore health)\b", label, re.IGNORECASE):
+            row["buy_warning"] = (
+                f"{heal_spell} already heals you between fights for free. Buy healing potions only "
+                "right before a planned dangerous fight, never to fill a reserve in town."
+            )
+        elif re.search(r"\b(repair hammer|lockpick)\b", label, re.IGNORECASE):
+            # AI-251 v15b bought a hammer with 20 of its 29 gold without looking for a loose one.
+            row["buy_warning"] = (
+                "Often found free in barrels, crates and dungeons. Survey \"supplies repair\" first "
+                "and buy only if nothing reachable is listed."
+            )
+        return row
+
+    if buying:
+        for row in menu.get("options", ()):
+            if row.get("stats") and row.get("label"):
+                row.update(status(row["label"]))
+        return
+    for line in menu.get("text", ()):
+        match = re.fullmatch(r"Buy (.+) for [0-9,]+ gold\?", line)
+        if match and (info := status(match[1])):
+            menu["purchase"] = {"item": match[1], **info}
+            break
 
 
 def assess(session, query: str = "", page: int = 1) -> dict:

@@ -1,6 +1,6 @@
 # H-502: typed console commands lose characters when Enter comes too soon
 
-- **Domain:** Harness / QA Runner & Scripts (console `text` input). This ID is chosen high to avoid the other session's H-281+ range.
+- **Domain:** Harness / QA Runner & Scripts (console `text` input). This ID is chosen high to avoid the other session's AI-87+ range.
 - **Status:** OPEN, found 2026-12-16 during [G-106](../G-106/README.md).
 - **Finding:**
   - Scenario `text` events reach the console at about one character per 2.5 frames.

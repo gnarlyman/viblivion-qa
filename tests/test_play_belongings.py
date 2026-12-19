@@ -369,6 +369,47 @@ def test_show_preparation_shortage_before_injury_only_when_known():
     assert belongings.healing_shortage(inventory, catalog)["gold"] == 0
 
 
+def test_shortage_lists_free_healing_before_any_shop():
+    heal = dict(
+        effect="Restore Health", magnitude=8, duration=0, range="self", hostile=False, detrimental=False
+    )
+    known = {"00000136": dict(kind="spell", name="Heal Minor Wounds", effects=[heal])}
+    catalog = SimpleNamespace(describe=lambda fid: known.get(fid, {}), mortars={"000105E3"})
+    inventory = dict(
+        items_complete=True, items=[dict(id="0000000F", ft=27, count=73)],
+        spells_complete=True, spells=[dict(id="136")],
+    )
+    free = belongings.healing_shortage(inventory, catalog)["free_sources"]
+    assert free["heal_spell"] == "Heal Minor Wounds" and "mortar" not in free
+    inventory["items"].append(dict(id="000105E3", ft=19, count=1))
+    assert belongings.healing_shortage(inventory, catalog)["free_sources"]["mortar"] is True
+    # Unknown spell lists stay silent; no free source means no free_sources key.
+    inventory.update(spells_complete=False, items=[dict(id="0000000F", ft=27, count=73)])
+    assert "free_sources" not in belongings.healing_shortage(inventory, catalog)
+
+
+def test_inventory_search_matches_words_not_one_literal_phrase():
+    s = _player()
+    names = {"000105E3": "Novice Mortar & Pestle", "00000021": "Lady's Mantle Leaves"}
+    kinds = {"000105E3": "apparatus", "00000021": "ingredient"}
+    s.magic = SimpleNamespace(
+        describe=lambda fid: dict(name=names[fid], kind=kinds[fid]) if fid in names else {}
+    )
+    s.cur["possessions"].update(items_complete=True, items=[
+        dict(id="000105E3", ft=19, count=1), dict(id="00000021", ft=25, count=2),
+    ])
+
+    def ids(query):
+        result = belongings.query(s, dict(topic="inventory", query=query))
+        return [r["id"] for r in result["rows"]], "partial_match" in result
+
+    assert ids("Mortar Pestle") == (["000105E3"], False)
+    assert ids("alchemy") == (["000105E3", "00000021"], False)
+    assert ids("mortar pestle ingredients potions") == (["000105E3", "00000021"], True)
+    assert ids("pestle OR potion") == (["000105E3"], True)
+    assert ids("calcinator") == ([], False)
+
+
 def test_only_report_no_healing_potions_for_fully_observed_known_stock():
     potion = {"kind": "potion", "effects": [{"code": "RESP", "duration": 0}]}
     catalog = SimpleNamespace(describe=lambda key: potion)

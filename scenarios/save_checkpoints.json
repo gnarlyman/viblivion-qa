@@ -3,6 +3,9 @@
   "disable_end_save_scenarios": [
     "s_alt_f4_quit_flash",
     "s_main_menu_movie_reset_flash",
+    "s_nitime_door_30",
+    "s_nitime_door_fast",
+    "s_tree_canopy_shadow_reset",
     "s_startup_main_menu"
   ],
   "scenarios": {

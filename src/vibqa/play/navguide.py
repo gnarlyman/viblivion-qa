@@ -1,0 +1,395 @@
+"""Pathgrid position/recovery and geometry-derived cover candidates for clean play.
+
+The game does not expose a collision-mesh raycast to this harness. Cover candidates therefore use a
+conservative pathgrid heuristic: a reachable node whose walk-graph distance from a nearby hostile is
+much longer than its straight-line distance is likely around geometry. They are hints to try, not a
+line-of-sight oracle. Actual damage after each move remains the authority.
+"""
+
+from __future__ import annotations
+
+import heapq
+import math
+from typing import Any
+
+from vibqa.play import protocol as P
+from vibqa.play import skills
+
+ON_PATH_DISTANCE = 40.0
+ON_PATH_DZ = 50.0
+FAR_OFF_PATH = 250.0  # Indoors, beyond this a raw move may be walled off; nearer is beside a person.
+COVER_LIMIT = 3
+COVER_MAX_NODES = 3000
+COVER_HOSTILE_RADIUS = 1800.0
+COVER_MIN_ROUTE = 90.0
+COVER_MAX_ROUTE = 3000.0
+COVER_MIN_CLEARANCE = 110.0
+HEAL_DANGER_MARGIN = 60.0
+
+
+def _nearest_segment(grid: Any, pos: list[float]) -> dict[str, Any] | None:
+    """Nearest point on a pathgrid edge (or node) to the player, in world coordinates."""
+    pts = getattr(grid, "pts", None)
+    adj = getattr(grid, "adj", None)
+    if not pts or not adj or len(pos) < 3:
+        return None
+    best: tuple[float, list[float]] | None = None
+    rank = math.inf
+    for i, a in enumerate(pts):
+        for j in adj[i]:
+            if j <= i or j >= len(pts):
+                continue
+            b = pts[j]
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            length2 = dx * dx + dy * dy
+            t = 0.0 if length2 == 0 else max(
+                0.0, min(1.0, ((pos[0] - a[0]) * dx + (pos[1] - a[1]) * dy) / length2)
+            )
+            point = [a[0] + t * dx, a[1] + t * dy, a[2] + t * (b[2] - a[2])]
+            dxy = math.hypot(pos[0] - point[0], pos[1] - point[1])
+            # Rank in 3D: on an upper floor the edge straight below is nearer in plan view
+            # than the floor's own edge (AI-251 v11: dz 436 read as off-grid, 18 rejoins).
+            score = math.hypot(dxy, float(pos[2]) - point[2])
+            if score < rank:
+                best, rank = (dxy, point), score
+    if best is None and hasattr(grid, "near"):
+        near = grid.near(pos[0], pos[1], 100000)
+        if near:
+            best = (near[0][0], list(pts[near[0][1]]))
+    if best is None:
+        return None
+    point = best[1]
+    return {
+        "distance": best[0],
+        "dz": abs(float(pos[2]) - point[2]),
+        "point": point,
+    }
+
+
+def _nearest_node(grid: Any, pos: list[float]) -> int | None:
+    pts = getattr(grid, "pts", None)
+    if not pts:
+        return None
+    z_tol = getattr(grid, "z_tol", None)
+    near = grid.near(pos[0], pos[1], 900.0) if hasattr(grid, "near") else []
+    choices = [i for _, i in near]
+    if not choices:
+        choices = list(range(len(pts)))
+    if z_tol is not None:
+        same = [i for i in choices if abs(pts[i][2] - pos[2]) <= z_tol]
+        if same:
+            choices = same
+    return min(choices, key=lambda i: math.dist(pts[i], pos[:3]))
+
+
+def _on_path(point: dict[str, Any] | None) -> bool:
+    return bool(
+        point is not None
+        and point["distance"] <= ON_PATH_DISTANCE
+        and point["dz"] <= ON_PATH_DZ
+    )
+
+
+def path_status(session: Any, obs: dict[str, Any]) -> dict[str, Any] | None:
+    """Whether the player is on the pathgrid, and how to find the nearest node if not."""
+    pos = obs.get("pos")
+    if not isinstance(pos, list) or len(pos) < 3:
+        return None
+    grid = skills.nav_for(session, obs)
+    if grid is None or not getattr(grid, "pts", None):
+        return None
+    point = _nearest_segment(grid, pos)
+    if point is None:
+        return None
+    info: dict[str, Any] = {
+        "on_pathgrid": _on_path(point),
+        "distance_to_path": round(point["distance"], 1),
+        "dz_to_path": round(point["dz"], 1),
+    }
+    if info["on_pathgrid"]:
+        return info
+    idx = _nearest_node(grid, pos)
+    if idx is not None:
+        node = grid.pts[idx]
+        yaw = P.yaw_deg_of(obs) or 0.0
+        info.update(
+            nearest_node=[round(float(v), 1) for v in node],
+            nearest_node_distance=round(math.dist(pos[:3], node), 1),
+            nearest_node_bearing_deg=round(P.bearing_deg(pos, yaw, node), 1),
+            nearest_node_dz=round(node[2] - pos[2], 1),
+        )
+    far = point["distance"] > FAR_OFF_PATH or point["dz"] > ON_PATH_DZ
+    if P.is_interior(obs) is not False and far:
+        info["warning"] = (
+            "You are off the pathgrid. Raw move and retreat can be blocked by the terrain here. "
+            "Use rejoin_path to follow the pathgrid back to the nearest node before other movement; "
+            "travel and go_to also follow pathgrid routes."
+        )
+    elif P.is_interior(obs) is not False:
+        # Standing beside a person or a counter is a little off the grid. Snapping back after
+        # every conversation wasted many turns (AI-251 v7).
+        info["note"] = (
+            "Slightly off the pathgrid, which is normal beside people and furniture. go_to and travel "
+            "find their own route. Use rejoin_path only if a raw move or retreat was blocked here."
+        )
+    else:
+        # Outdoors, standing beside a plant or a body is normal. Snapping back after each one wastes turns.
+        info["note"] = (
+            "Off the pathgrid, which is normal in open country. go_to and travel find their own route. "
+            "Use rejoin_path only if a raw move or retreat was blocked here."
+        )
+    return info
+
+
+def _dijkstra(grid: Any, start: int) -> dict[int, float]:
+    pts = grid.pts
+    dist: dict[int, float] = {start: 0.0}
+    heap: list[tuple[float, int]] = [(0.0, start)]
+    while heap:
+        cur, i = heapq.heappop(heap)
+        if cur != dist.get(i):
+            continue
+        for j in grid.adj[i]:
+            nd = cur + math.dist(pts[i], pts[j])
+            if nd < dist.get(j, math.inf):
+                dist[j] = nd
+                heapq.heappush(heap, (nd, j))
+    return dist
+
+
+def _path_points(grid: Any, start: list[float], goal: list[float]) -> list[list[float]]:
+    try:
+        path = grid.route(list(start), list(goal), off_factor=skills.OFF_GRID_LAND)
+    except Exception:
+        return []
+    if not path:
+        return []
+    return [list(p) for p in path]
+
+
+def cover_candidates(
+    session: Any, obs: dict[str, Any], *, limit: int = COVER_LIMIT
+) -> list[dict[str, Any]]:
+    """Reachable pathgrid nodes likely to be around geometry from an aware nearby hostile."""
+    pos = obs.get("pos")
+    if int(obs.get("mode", 0) or 0) != 1 or not isinstance(pos, list) or len(pos) < 3:
+        return []
+    grid = skills.nav_for(session, obs)
+    pts = getattr(grid, "pts", None) if grid is not None else None
+    if (
+        grid is None or not pts or not getattr(grid, "adj", None)
+        or len(pts) > COVER_MAX_NODES or getattr(grid, "z_tol", None) is None
+    ):
+        return []
+    hostiles = [
+        row for row in P.nearby_raw(obs)
+        if row.get("type") in ("NPC_", "CREA")
+        and row.get("hostile") == 1 and not row.get("dead")
+        and isinstance(row.get("pos"), list)
+        and row.get("dist", math.inf) <= COVER_HOSTILE_RADIUS
+    ]
+    if not hostiles:
+        return []
+    hostiles.sort(key=lambda row: row.get("dist", math.inf))
+    start = _nearest_node(grid, pos)
+    if start is None or start not in range(len(pts)):
+        return []
+    from_player = _dijkstra(grid, start)
+    threats = []
+    for row in hostiles[:2]:
+        idx = _nearest_node(grid, row["pos"])
+        if idx is None:
+            continue
+        threats.append((row, row["pos"], _dijkstra(grid, idx)))
+    if not threats:
+        return []
+
+    heal_safe_distance = skills.HOSTILE_NEAR + HEAL_DANGER_MARGIN
+    scored: list[tuple[bool, float, float, int]] = []
+    for i, pt in enumerate(pts):
+        if i == start or i not in from_player:
+            continue
+        if abs(pt[2] - pos[2]) > 180:
+            continue
+        if not COVER_MIN_ROUTE <= from_player[i] <= COVER_MAX_ROUTE:
+            continue
+        ratios = []
+        hidden = False
+        for _, enemy_pos, enemy_dist in threats:
+            if abs(pt[2] - enemy_pos[2]) > 220:
+                continue
+            direct = max(1.0, math.hypot(pt[0] - enemy_pos[0], pt[1] - enemy_pos[1]))
+            graph = enemy_dist.get(i)
+            # A node in a disconnected part of the pathgrid has no evidence for a
+            # detour; do not turn a missing graph distance into detour_ratio=inf.
+            if graph is None or not math.isfinite(graph):
+                continue
+            ratio = graph / direct
+            ratios.append(ratio)
+            if graph > direct * 1.25 + 80:
+                hidden = True
+        if not hidden or not ratios:
+            continue
+        safe = all(math.dist(pt[:3], enemy_pos[:3]) >= heal_safe_distance for _, enemy_pos, _ in threats)
+        scored.append((safe, from_player[i], -max(ratios), i))
+    if not scored:
+        return []
+    scored.sort(key=lambda row: (not row[0], row[1], row[2]))
+
+    out: list[dict[str, Any]] = []
+    for safe, _, neg_ratio, i in scored[: max(limit * 10, 30)]:
+        goal = [float(v) for v in pts[i]]
+        path = _path_points(grid, pos, goal)
+        points = [[float(v) for v in pos[:3]], *path, goal]
+        if any(
+            math.dist(point[:3], enemy_pos[:3]) < COVER_MIN_CLEARANCE
+            for point in points
+            for _, enemy_pos, _ in threats
+        ):
+            continue
+        if any(math.dist(goal[:3], enemy_pos[:3]) < 250 for _, enemy_pos, _ in threats):
+            continue
+        route_length = round(
+            sum(math.dist(a[:3], b[:3]) for a, b in zip(points, points[1:], strict=False))
+        )
+        yaw = P.yaw_deg_of(obs) or 0.0
+        out.append({
+            "i": len(out),
+            "bearing_deg": round(P.bearing_deg(pos, yaw, goal), 1),
+            "dist": round(math.hypot(goal[0] - pos[0], goal[1] - pos[1])),
+            "dz": round(goal[2] - pos[2]),
+            "route_length": route_length,
+            "node": [round(v, 1) for v in goal],
+            "likely_from": [row["ref"] for row, _, _ in threats],
+            "detour_ratio": round(-neg_ratio, 2),
+            "outside_heal_danger_range": safe,
+            "confidence": "likely_from_pathgrid_detour",
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _is_on_path(session: Any, obs: dict[str, Any]) -> bool:
+    info = path_status(session, obs)
+    return bool(info and info.get("on_pathgrid"))
+
+
+REJOIN_MAX_DZ = 100.0  # a nearest node further above or below than this is another floor or ledge
+
+
+def rejoin_path(session: Any) -> dict[str, Any]:
+    """Follow the pathgrid route from off-grid terrain back to its nearest node."""
+    obs = session.cur
+    if int(obs.get("mode", 1) or 0) != 1:
+        return {"outcome": "menu_opened", "steps": 0, "frames": 0}
+    info = path_status(session, obs)
+    if info is None:
+        return {"outcome": "no_pathgrid", "steps": 0, "frames": 0}
+    if info.get("on_pathgrid"):
+        return {"outcome": "already_on_path", "steps": 0, "frames": 0}
+    grid = skills.nav_for(session, obs)
+    idx = _nearest_node(grid, obs["pos"]) if grid is not None else None
+    if grid is None or idx is None:
+        return {"outcome": "no_pathgrid", "steps": 0, "frames": 0}
+    nearest = [float(v) for v in grid.pts[idx]]
+    dz = nearest[2] - float(obs["pos"][2])
+    if abs(dz) > REJOIN_MAX_DZ:
+        # DeepSeek v15bd (`20261218_192133_9c65` t225) was off-grid on an Oblivion walkway with
+        # the nearest node 170 above it. Walking straight at it went 351 units sideways off the
+        # edge, dropped about 1500 units over the next turns, and the fall killed it.
+        return {
+            "outcome": "node_on_other_floor", "steps": 0, "frames": 0, "dz": round(dz),
+            "via_node": [round(v, 1) for v in nearest],
+            "hint": "The nearest path node is on another level: walking straight to it can take you "
+                    "off a ledge. Go back the way you came, or travel to a mapped door or target.",
+        }
+    # travel() stops within ARRIVE_DIST (110) of its goal, while a position is off-grid
+    # beyond 40. Routing only to the nearest node can therefore return "arrived" with
+    # zero frames and still be off-grid. Aim at an adjacent node beyond that radius so
+    # the pathgrid route actually walks through the nearest node and lands on an edge.
+    neighbours = [
+        j for j in getattr(grid, "adj", [[]])[idx]
+        if isinstance(j, int) and 0 <= j < len(grid.pts)
+    ]
+    target_idx = (
+        max(neighbours, key=lambda j: math.dist(obs["pos"][:3], grid.pts[j]))
+        if neighbours else idx
+    )
+    target = [float(v) for v in grid.pts[target_idx]]
+    result = skills.travel(session, target)
+    after = path_status(session, session.cur) or {}
+    result.update(
+        via_node=[round(v, 1) for v in nearest],
+        target=[round(v, 1) for v in target],
+        rejoined=bool(after.get("on_pathgrid")),
+    )
+    return result
+
+
+def snap_pathgrid(session: Any) -> dict[str, Any]:
+    """Recover from off-grid terrain by placing the player on the nearest node.
+
+    This is deliberately narrower than a movement command: it is only valid
+    when the live observation says the player is off the pathgrid, and the
+    destination is the game's own nearest node from that observation. It is
+    never a way to reach a door, NPC or arbitrary coordinate.
+    """
+    obs = session.cur
+    if int(obs.get("mode", 1) or 0) != 1:
+        return {"outcome": "menu_opened", "steps": 0, "frames": 0}
+    info = path_status(session, obs)
+    if info is None:
+        return {"outcome": "no_pathgrid", "steps": 0, "frames": 0}
+    if info.get("on_pathgrid"):
+        return {"outcome": "already_on_path", "steps": 0, "frames": 0}
+    node = info.get("nearest_node")
+    if not isinstance(node, list) or len(node) < 3:
+        return {"outcome": "no_pathgrid", "steps": 0, "frames": 0}
+    result = skills.console_set_pos(session, [float(v) for v in node[:3]])
+    after = path_status(session, session.cur) or {}
+    on_grid = bool(after.get("on_pathgrid"))
+    result.update(
+        from_pos=[round(float(v), 4) for v in obs.get("pos", [])[:3]],
+        on_pathgrid=on_grid,
+        distance_to_path=after.get("distance_to_path"),
+        observed_pos=[round(float(v), 4) for v in session.cur.get("pos", [])[:3]],
+    )
+    if result.get("outcome") == "snapped" and not on_grid:
+        # Closing the console proves only that input was sent, not that the
+        # game accepted the position commands. A silent no-op has happened in
+        # live play; never present it as a successful snap or encourage a
+        # blind retry of the same coordinates.
+        result["outcome"] = "no_effect"
+        result["warning"] = (
+            "The console closed but the player did not reach the pathgrid. "
+            "Do not repeat this snap blindly; re-read the observation and try "
+            "rejoin_path, a mapped go_to/travel, or a different approach."
+        )
+    return result
+
+
+def evade(session: Any, option: int) -> dict[str, Any]:
+    """Walk the pathgrid route to one of the current observation's cover candidates."""
+    obs = session.cur
+    if int(obs.get("mode", 1) or 0) != 1:
+        return {"outcome": "menu_opened", "steps": 0, "frames": 0}
+    candidates = cover_candidates(session, obs)
+    if not 0 <= option < len(candidates):
+        return {"outcome": "no_option", "steps": 0, "frames": 0, "options": len(candidates)}
+    goal = [float(v) for v in candidates[option]["node"]]
+    result = skills.travel(session, goal)
+    result.update(candidate=option, cover_goal=candidates[option]["node"])
+    return result
+
+
+def annotate(session: Any, visible: dict[str, Any], obs: dict[str, Any]) -> None:
+    """Add pathgrid status and geometry-derived cover hints to a clean game observation."""
+    if int(obs.get("mode", 0) or 0) != 1:
+        return
+    status = path_status(session, obs)
+    if status is not None:
+        visible["pathgrid"] = status
+    candidates = cover_candidates(session, obs)
+    if candidates:
+        visible["cover_candidates"] = candidates

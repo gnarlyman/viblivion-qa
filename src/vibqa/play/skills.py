@@ -333,6 +333,27 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
             frames += int(obs.get("frames_run", 0))
             if _target_ref(obs) == ref:
                 break
+    # A tent's exit door can have its reference point at the peak above the centre pole while the
+    # flap is at eye level on the wall. DeepSeek v15ay (`20261218_181043_b0e3`) stood under Savlian
+    # Matius's tent door (dz 126, 30 units away) for 12 turns, every look landing on the pole.
+    # Turn a full circle at eye level and stop as soon as the crosshair crosses the door.
+    ent = _find(obs, ref)
+    if (
+        _target_ref(obs) != ref and getattr(session, "new_game", False) and ent
+        and ent.get("type") == "DOOR" and float(ent["pos"][2]) - float(obs["pos"][2]) > ELEVATED_DOOR_DZ
+    ):
+        level = -(P.pitch_deg_of(obs) or 0.0)
+        for k in range(RING_LOOKS):
+            tf = P.compile_action(
+                {"type": "look", "yaw_deg": 360.0 / RING_LOOKS, "pitch_deg": level if k == 0 else 0.0,
+                 "stop_on_target": True},
+                session.seq,
+            )
+            obs = session.step(tf, "ring")
+            steps += 1
+            frames += int(obs.get("frames_run", 0))
+            if _target_ref(obs) == ref:
+                break
     # `done` reads the step and frame counts from the enclosing go_to through these extras.
     outcome = "arrived" if _target_ref(obs) == ref else "arrived_no_target"
     return done(outcome, steps=steps, frames=frames, _obs=obs)
@@ -491,6 +512,8 @@ class _GateWalk:
             or is_load_door(self.session, gate)
             or locked_target(obs)
             or gate in getattr(self.session, "blocked_gates", {})
+            # Known open: activating it now would swing it shut in our face.
+            or gate_state(self.session, gate) == "open"
             or _hostiles(obs, HOSTILE_NEAR)
             or (obs.get("hp") or 0) <= 0
             or abs(P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0, aim)) > WALK_MAX_BEARING
@@ -559,6 +582,24 @@ def follow(session: Any, ref: str) -> dict[str, Any]:
     return go_to(session, ref, open_gates=False, following=True)
 
 
+TARGET_GIVE_UP = 4
+MOVER_FAIL_RADIUS = 400.0  # a person's failed approach counts only while they stand about where it failed
+
+
+def given_up(session: Any, ref: str, kind: str | None, pos: list[float] | None) -> int:
+    """Failed approaches that still count against `ref`. People and creatures move: a failure recorded
+    with them somewhere else (or replayed from a parent session, where no position is kept) is no
+    evidence that they cannot be reached now (bb60 v15y: refused Chanel with a mapped 2,037 route)."""
+    stuck = getattr(session, "stuck_targets", None)
+    n = stuck.get(ref, 0) if isinstance(stuck, dict) else 0
+    if not n or kind not in ("NPC_", "CREA"):
+        return n
+    where = (getattr(session, "stuck_where", None) or {}).get(ref) or []
+    if not pos:
+        return 0
+    return sum(1 for p in where if math.dist(p[:2], pos[:2]) <= MOVER_FAIL_RADIUS)
+
+
 def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False) -> dict[str, Any]:
     """Walk to `ref` until it is the activate target. Returns {"outcome", "steps", "frames", ...}.
 
@@ -580,7 +621,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
     grid = nav_for(session, obs)
     hazards.prepare(session, obs, grid)
     # A load door's own position is inside its wall: route to where the game sets a player down in front of
-    # it (H-194), then the last stretch aims at the door itself.
+    # it (AI-5), then the last stretch aims at the door itself.
     open_gates = open_gates and not following
     gates = _GateWalk(session, ref, enabled=open_gates)
     resume_until = 0
@@ -593,6 +634,27 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
     rejoined = False
     # go_to and travel share the same walker. Don't retry a motion that already
     # exhausted its replans at this position, even if the driver changed verbs.
+    tries = getattr(getattr(session, "progress", None), "plants", ())
+    if initial.get("type") == "FLOR" and _target_ref(obs) != ref and list(tries).count(ref) >= 2:
+        # Plants are optional. Two approaches or harvests already failed or emptied this one.
+        return {
+            "outcome": "plant_given_up", "steps": 0, "frames": 0, "ref": ref,
+            "hint": "Already tried twice. Survey for another plant of this kind or a different ingredient.",
+        }
+    counted = given_up(session, ref, initial.get("type"), initial.get("pos"))
+    if (
+        counted >= TARGET_GIVE_UP and _target_ref(obs) != ref
+        and getattr(session, "new_game", False)
+        # A load door may be the only way out (AI-251 v15e: a tent exit was refused). Give up on one
+        # only after it was seen locked.
+        and (not is_load_door(session, ref) or ref in (getattr(session, "locked_refs", None) or ()))
+    ):
+        # Hints were not enough: v14 returned to a book in a locked case after 8 failures.
+        return {
+            "outcome": "target_given_up", "steps": 0, "frames": 0, "ref": ref,
+            "failed_approaches": counted,
+            "hint": "Unreachable this session. Drop it from your plan and choose another goal.",
+        }
     failure = getattr(session, "failed_walk", None)
     if (
         failure
@@ -658,12 +720,51 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
             initial_length = route_length(o["pos"], wps, planned_for)
 
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
-        ent = _find(extra.pop("_obs", None) or obs, ref)
+        last = extra.pop("_obs", None) or obs
+        ent = _find(last, ref)
         out = {"outcome": outcome, "steps": steps, "frames": frames, "unstuck": rung}
         if outcome == "stuck" and ent and getattr(session, "new_game", False):
             session.failed_walk = dict(
                 ref=ref, cell=start_cell, pos=obs["pos"], target=ent["pos"], seq=session.seq
             )
+        failed = outcome in ("stuck", "arrived_no_target", "locked_door")
+        if outcome == "locked_door" and getattr(session, "new_game", False):
+            locked = getattr(session, "locked_refs", None)
+            if not isinstance(locked, set):
+                locked = set()
+                session.locked_refs = locked
+            locked.add(ref)
+        if failed and ent and getattr(session, "new_game", False):
+            # Rejoining the grid between tries dodges same_blocked_route; count per target instead.
+            # AI-251 v9 spent ~60 turns on a lever behind a closed gate this way.
+            stuck = getattr(session, "stuck_targets", None)
+            if isinstance(stuck, dict):
+                stuck[ref] = stuck.get(ref, 0) + 1
+                if ent.get("pos") and isinstance(where := getattr(session, "stuck_where", None), dict):
+                    where.setdefault(ref, []).append(list(ent["pos"]))
+                if (count := given_up(session, ref, ent.get("type"), ent.get("pos"))) >= 3:
+                    out["repeated_stuck"] = {
+                        "count": count,
+                        "hint": (
+                            "Failed to reach or aim at this target from several spots. It is likely "
+                            "behind a locked door, bars, a gate or a wall, or too high on a shelf, so more "
+                            "tries will fail. Look for another way (a different lever, door or "
+                            "passage), consult the guide for this place, or set it aside."
+                        ),
+                    }
+        case = last.get("target") if isinstance(last, dict) else None
+        if (
+            outcome == "arrived_no_target" and ent and ent.get("type") not in ("NPC_", "CREA", "DOOR", "CONT")
+            and isinstance(case, dict) and case.get("form_type") == 23
+        ):
+            # AI-251 v15j: a skill book behind the glass of a Display Case took ten look turns.
+            # The container under the crosshair is what can be opened.
+            out["inside_container"] = {
+                "ref": P.fmt_id(P.parse_hex_id(case.get("ref"))),
+                "hint": "The crosshair stops on a container in front of this item, so the item is "
+                        "inside or behind it. Activate the container to open it (check the crime "
+                        "warning first) instead of aiming again.",
+            }
         out.update(gates.summary(obs))
         if rejoined:
             out["rejoined"] = True
@@ -973,12 +1074,19 @@ DOOR_MARKER_REACH = 220.0
 HOSTILE_NEAR = 450.0
 LOW_BREATH_PCT = 30
 HP_DROP_FRAC = 0.25
+BLIND_DROP_MAX = 300.0  # with no grid route, a goal this far below...
+BLIND_DROP_SLOPE = 0.5  # ...and steeper than this drop per unit of ground distance is not walked
 ATTACK_MAX_FRAMES = 10 * P.SHIM_FPS
-# In live traces another cast at 61–73 frames often had no magicka cost.
+# In live traces another cast at 61â€“73 frames often had no magicka cost.
 # Allow a little under two seconds from the prior successful input.
 TOUCH_INTERVAL = 7 * P.SHIM_FPS // 4
 ATTACK_REACH = 140.0  # 3D distance at which a swing can land (fists or a short blade, approximate)
 ATTACK_CLOSE = 70.0  # keep moving in until this close
+BACKPEDAL_CLOSING = 15.0  # backpedal: the foe came at least this much closer since the last step
+# ... but wait at most this many steps in a row. AI-276 lab: a Boar circled just out of reach and
+# backpedal waited 25 steps until the attack timed out without striking back.
+BACKPEDAL_MAX_WAIT = 4
+GUARD_APPROACH = 2.5 * ATTACK_REACH  # guarded: hold block while a hostile is this close but out of reach
 FUTILE_SWINGS = 4  # swings in a row that neither hurt the target nor moved the player: something is between
 ATTACK_MAX_PITCH = 85.0  # a fish below or above: look nearly straight down or up
 SURFACE_MAX_FRAMES = 8 * P.SHIM_FPS
@@ -1105,6 +1213,113 @@ def is_load_door(session: Any, ref: str) -> bool:
     if idx is None or not hasattr(idx, "load_doors"):
         return True
     return ref in idx.load_doors
+
+
+def gate_state(session: Any, ref: str | None) -> str | None:
+    """`open` or `shut` for a swing door (never a load door) when the player has proof: walking into it
+    and not moving shows it shut, and each activation since flips that. None when unknown. The game
+    reports neither: saves keep doors as left, and people open and shut them (AI-259 v17f: counting from
+    the master file said "open" for a door an earlier session had left open, after one activation shut it)."""
+    if not ref or is_load_door(session, ref):
+        return None
+    return (getattr(session, "gate_known", None) or {}).get(ref)
+
+
+def swing_note(session: Any, ref: str | None) -> str | None:
+    """What the player knows about a swing door this session, or None when it never touched it."""
+    if ref and (getattr(session, "gate_blocked_open", None) or {}).get(ref):
+        return (
+            "not passable from here: it stopped you even after you had opened it, so the gate is not "
+            "what blocks you (a step, a ledge or its open leaf). Do not activate it again; take another "
+            "route or exit."
+        )
+    if gate_state(session, ref) == "open":
+        return "open: it stopped you while shut, and you activated it once since. Walk through it now."
+    if gate_state(session, ref) == "shut":
+        return "shut: walking into it did not move you. Activate it once, then walk through."
+    if (getattr(session, "gate_toggles", None) or {}).get(ref) and not is_load_door(session, ref):
+        return (
+            "Each activation swings it open or shut, and it may have started either way. If walking "
+            "into it does not move you, it is shut: activate it once, then walk through."
+        )
+    return None
+
+
+def gate_toggled(session: Any, before: dict[str, Any], after: dict[str, Any], compiled: str) -> str | None:
+    """The swing door this delivered activation toggled, or None. A locked door, a lock-pick menu, a
+    teleport or an undelivered key toggles nothing."""
+    ref = _target_ref(before)
+    if (
+        not ref or (before.get("target") or {}).get("form_type") != 24
+        or f"key_down 0x{P.KEY_DIK['activate']:02X}" not in compiled
+        or not (after.get("delivered") or {}).get("key_down")
+        or int(after.get("mode", 0) or 0) != 1 or after.get("cell_id") != before.get("cell_id")
+        or locked_target(before) == ref or locked_target(after) == ref
+        or is_load_door(session, ref)
+    ):
+        return None
+    return ref
+
+
+GATE_CLEARS_WITHIN = 1500.0  # xy units from the player: targets an opened door may have made reachable
+GATE_TARGET_MIN = 60.0  # closer than this, a tall gate can drop out of the crosshair
+ELEVATED_DOOR_DZ = 100.0  # a door reference this far above the player: look around at eye level
+RING_LOOKS = 12
+GATE_BUMP_REACH = 90.0  # xy units: a swing door this close ahead stops a forward walk only when shut
+GATE_BUMP_CONE = 40.0  # degrees either side of the facing
+GATE_BUMP_MOVED = 3.0  # xy units: less than this over a forward walk is a stop
+
+
+def gate_bumped(session: Any, before: dict[str, Any], after: dict[str, Any], compiled: str) -> str | None:
+    """The swing door a forward walk ran into and stopped at, or None (v17f: 0.2 units per try)."""
+    if (
+        f"key_down 0x{P.KEY_DIK['forward']:02X}" not in compiled
+        or int(before.get("mode", 0) or 0) != 1 or int(after.get("mode", 0) or 0) != 1
+        or after.get("cell_id") != before.get("cell_id")
+        or int(after.get("frames_run", 0) or 0) < 15
+        or not before.get("pos") or not after.get("pos")
+        or _dist_xy(before["pos"], after["pos"]) >= GATE_BUMP_MOVED
+    ):
+        return None
+    yaw = P.yaw_deg_of(before) or 0.0
+    for r in P.nearby_raw(before):
+        if r["dist"] > GATE_BUMP_REACH:
+            break
+        if (
+            r.get("type") == "DOOR" and not is_load_door(session, r["ref"])
+            and abs(P.bearing_deg(before["pos"], yaw, r["pos"])) <= GATE_BUMP_CONE
+        ):
+            return r["ref"]
+    return None
+
+
+def note_gate_toggle(session: Any, before: dict[str, Any], after: dict[str, Any], compiled: str) -> None:
+    """Learn from one delivered turn: a forward walk stopped at a swing door proves it shut; an
+    activation flips a known state. Opening a door changes the routes here, so earlier failures to reach
+    what is near it stop counting (bb60 t1691 refused Chanel, in view behind the door it had just
+    opened, on four failures from before)."""
+    known = getattr(session, "gate_known", None)
+    if isinstance(known, dict) and (bumped := gate_bumped(session, before, after, compiled)):
+        if known.get(bumped) == "open":
+            # Stopped by a gate believed open: something else blocks this way. DeepSeek v15at
+            # (`20261218_170516_83a8`) opened a raised Iron Gate outside Skingrad, was stopped
+            # again, and shut and reopened it until the stall check ended the run.
+            blocked = session.__dict__.setdefault("gate_blocked_open", {})
+            blocked[bumped] = blocked.get(bumped, 0) + 1
+        known[bumped] = "shut"
+    gate = gate_toggled(session, before, after, compiled)
+    toggles = getattr(session, "gate_toggles", None)
+    if not gate or not isinstance(toggles, dict):
+        return
+    toggles[gate] = toggles.get(gate, 0) + 1
+    if isinstance(known, dict) and gate in known:
+        known[gate] = "open" if known[gate] == "shut" else "shut"
+    stuck = getattr(session, "stuck_targets", None)
+    if gate_state(session, gate) != "shut" and isinstance(stuck, dict):
+        here = {r["ref"] for r in P.nearby_raw(after) if r["dist"] <= GATE_CLEARS_WITHIN}
+        for ref in [r for r in stuck if r in here]:
+            del stuck[ref]
+            (getattr(session, "stuck_where", None) or {}).pop(ref, None)
 
 
 def locked_target(obs: dict[str, Any]) -> str | None:
@@ -1517,6 +1732,15 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             else:
                 wps = []
             need_plan = False
+            drop = p[2] - goal[2]
+            if not wps and drop > BLIND_DROP_MAX and drop > BLIND_DROP_SLOPE * _dist_xy(p, goal):
+                # DeepSeek v15be (`20261218_194408_28a5` t2) walked straight at a portal 2071 below
+                # and 880 away with "no grid route confirmed", off an Oblivion walkway, and died.
+                return done(
+                    "no_safe_route", dz=round(-drop),
+                    hint="The target is far below with no mapped path: walking straight at it means a "
+                         "fatal fall. Follow the walkway or ramp you came by, or pick another target.",
+                )
         while wps and waypoint_passed(p, wps, interior=bool(start_interior), rejoined=rejoined):
             seg_from = wps.pop(0)
         if d <= ARRIVE_DIST and abs(p[2] - goal[2]) > TRAVEL_Z_TOL and not wps:
@@ -1648,15 +1872,34 @@ def _live_opponent_hp(actor: dict[str, Any] | None) -> float | None:
     return None
 
 
-def attack(session: Any, ref: str, spell: dict | None = None, *, guarded: bool = False) -> dict[str, Any]:
+NEARLY_DEAD = 0.25  # a foe at or below this health share is finished, not fled from
+
+
+def _nearly_dead(ent: dict[str, Any] | None) -> bool:
+    hp, base = (ent or {}).get("hp"), (ent or {}).get("hp_base")
+    return (
+        isinstance(hp, (int, float)) and isinstance(base, (int, float)) and base > 0
+        and (ent or {}).get("dead") == 0 and 0 < hp <= base * NEARLY_DEAD
+    )
+
+
+def attack(
+    session: Any, ref: str, spell: dict | None = None, *, guarded: bool = False, backpedal: bool = False,
+) -> dict[str, Any]:
     """Ready the weapon (or fists), face the ref (yaw and pitch), close in and swing until it is dead.
+    A foe at NEARLY_DEAD health or less is fought on past the hp_low stop.
+    `backpedal` (implies `guarded`) steps back during each swing and lets a closing foe come into the
+    blade with the shield up, the way a person fights a fast biter, instead of walking into its lunge.
     Ends `killed`, `lost`, `hp_low` (half lost or crossed half health), `low_breath`, `timeout`,
     `stuck` (blocked closing in, after the detours), `menu_opened`, `cell_changed`, or
     `exchange_reversed` (the opponent recovered the ground lost while the player took damage)."""
+    guarded = guarded or backpedal
     obs = session.cur
     start_cell = obs.get("cell_id")
     start_interior = P.is_interior(obs)
     hp0 = obs.get("hp")
+    prev_d = None  # foe distance on the last step, to tell a closing foe
+    waited = 0  # backpedal: steps spent waiting behind the shield in a row
     player_start = _measured_hp(hp0) if guarded else None
     opponent_start = _live_opponent_hp(_find(obs, ref)) if guarded else None
     opponent_low = opponent_start
@@ -1740,7 +1983,10 @@ def attack(session: Any, ref: str, spell: dict | None = None, *, guarded: bool =
         # Let the driver use emergency supplies even when the fight started
         # injured. A deliberate second attack below half is still allowed.
         if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)):
-            if hp < hp0 * 0.5 or hp <= half_health < hp0:
+            # Haiku v17ba (`20261218_234505_594b` t688-t709): two attacks on an Imp stopped at hp_low
+            # with the Imp at 46% and then 11%. Haiku then ran, and the Imp killed it at range.
+            # A foe this close to death is finished, not left.
+            if (hp < hp0 * 0.5 or hp <= half_health < hp0) and not _nearly_dead(ent):
                 return done("hp_low")
         if getattr(session, "new_game", False) and (hit := hazards.newly_picked(session, prior, obs)):
             return dict(done("hazard_near"), hazard=hit)
@@ -1800,6 +2046,8 @@ def attack(session: Any, ref: str, spell: dict | None = None, *, guarded: bool =
         lines, n = _mouse_lines(dx, dy)
         fwd = P.KEY_DIK["forward"]
         lined_up = abs(b) < 25 and abs(dp) < 25
+        closing = prev_d is not None and d < prev_d - BACKPEDAL_CLOSING
+        prev_d = d
         # On slopes the distance from our eyes to a point near an actor's
         # feet can overstate the gap. Preserve a verified close pick for touch.
         can_cast = (
@@ -1819,6 +2067,9 @@ def attack(session: Any, ref: str, spell: dict | None = None, *, guarded: bool =
                 # One bounded rest only if another cast is possible. The next
                 # iteration checks injury, menus, target, spell and MP again.
                 kind, lines, f = "touch_recover", [], min(P.SHIM_FPS, TOUCH_INTERVAL - elapsed)
+                if guarded and f > 2:  # shield up while the next cast recovers
+                    lines = ["0 mouse_button 1 down", f"{f - 1} mouse_button 1 up"]
+                    guards += 1
                 last_cast = None
             else:
                 key = P.KEY_DIK["cast"]
@@ -1838,12 +2089,24 @@ def attack(session: Any, ref: str, spell: dict | None = None, *, guarded: bool =
             kind = "block"
         elif d3 > ATTACK_REACH or not lined_up:
             f = max(STEP_FRAMES, n + 1)
-            if abs(b) <= WALK_MAX_BEARING and d3 > ATTACK_CLOSE:
+            # Guarded: keep the shield up while a hostile is about to close. Haiku v17p took four
+            # boar hits of 18 HP in the approach steps between its few explicit blocks.
+            shielded = (
+                guarded and ent.get("hostile") == 1 and ent.get("dead") == 0
+                and d3 <= GUARD_APPROACH and not swimming(obs)
+            )
+            if shielded:
+                lines.extend(["0 mouse_button 1 down", f"{f - 1} mouse_button 1 up"])
+            if backpedal and shielded and closing and waited < BACKPEDAL_MAX_WAIT:
+                hist.clear()  # it is coming: wait for it behind the shield, do not walk into the lunge
+                waited += 1
+            elif abs(b) <= WALK_MAX_BEARING and d3 > ATTACK_CLOSE:
+                waited = 0
                 lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
                 # Match overland travel speed while pursuing a retreating opponent.
                 # Release Run before fine positioning, guarding or swinging.
                 if (
-                    HOLD_RUN and getattr(session, "new_game", False) and d > ATTACK_REACH
+                    HOLD_RUN and not shielded and getattr(session, "new_game", False) and d > ATTACK_REACH
                     and ent.get("hostile") == 1 and ent.get("dead") == 0
                     and not swimming(obs) and _body(obs).get("sneaking") == 0
                 ):
@@ -1858,7 +2121,10 @@ def attack(session: Any, ref: str, spell: dict | None = None, *, guarded: bool =
             swing_hist.append((list(obs["pos"]), ent.get("hp")))
             f = n + 30
             lines += [f"{n} mouse_button {LMB} down", f"{n + 8} mouse_button {LMB} up"]
-            if d3 > ATTACK_CLOSE:  # a fish keeps moving: keep closing while the swing runs
+            if backpedal and not swimming(obs):
+                back = P.KEY_DIK["back"]  # swing while stepping back out of its reach
+                lines += [f"0 key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
+            elif d3 > ATTACK_CLOSE:  # a fish keeps moving: keep closing while the swing runs
                 lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
             swings += 1
             kind = "swing"
@@ -1998,6 +2264,176 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
         **({"healing_attempt": {
             "hp": [start.get("hp"), obs.get("hp")], "mp": [start.get("mp"), obs.get("mp")],
         }} if cast else {}),
+    }
+
+
+def console_tcl(session: Any) -> dict[str, Any]:
+    """Toggle collision clipping using the game console's ``tcl`` command.
+
+    A console overlay changes game mode, so opening it, typing the command and
+    closing it are three harness turns. The console is only reachable when the
+    session was explicitly launched with ``allow_console=True``.
+    """
+    # Without the opt-in the key press would still be recorded and break checkpoint verification.
+    if not getattr(session.opt, "allow_console", False):
+        return {"outcome": "console_not_allowed", "steps": 0, "frames": 0}
+    steps = frames = 0
+
+    def tap(dik: int) -> None:
+        nonlocal steps, frames
+        tf = P.TurnFile(
+            seq=session.seq,
+            frames=5,
+            stop_on_target=False,
+            lines=[f"0 key_down 0x{dik:02X}", f"1 key_up 0x{dik:02X}"],
+        )
+        session.step(tf, "console")
+        steps += 1
+        frames += int(session.cur.get("frames_run", 0) or 0)
+
+    start = session.cur
+    if int(start.get("mode", 0) or 0) == 1:
+        tap(0x29)  # open the console overlay
+        if int(session.cur.get("mode", 0) or 0) != 2:
+            return {"outcome": "console_not_opened", "steps": steps, "frames": frames}
+    elif int(start.get("mode", 0) or 0) != 2:
+        return {"outcome": "not_in_game", "steps": 0, "frames": 0}
+
+    # Already in a menu: assume the explicitly-allowed console is open and type
+    # the restricted recovery command. Physical DIK taps keep this in the same
+    # shim vocabulary as every other play action.
+    lines: list[str] = []
+    f = 0
+    for dik in (0x14, 0x2E, 0x26):  # t c l
+        lines.append(f"{f} key_down 0x{dik:02X}")
+        lines.append(f"{f + 1} key_up 0x{dik:02X}")
+        f += 3
+    f += 6
+    lines.append(f"{f} key_down 0x1C")
+    lines.append(f"{f + 1} key_up 0x1C")
+    f += 12
+    session.step(
+        P.TurnFile(seq=session.seq, frames=f + 4, stop_on_target=False, lines=lines),
+        "console",
+    )
+    steps += 1
+    frames += int(session.cur.get("frames_run", 0) or 0)
+
+    # Enter executes tcl; the console usually remains open. Close it with the
+    # same grave key. If the game already closed it, don't reopen it.
+    if int(session.cur.get("mode", 0) or 0) == 2:
+        tap(0x29)
+    outcome = "toggled" if int(session.cur.get("mode", 0) or 0) == 1 else "console_still_open"
+    if outcome == "toggled":
+        session.tcl_enabled = not bool(getattr(session, "tcl_enabled", False))
+    return {
+        "outcome": outcome,
+        "tcl_enabled": bool(getattr(session, "tcl_enabled", False)),
+        "steps": steps,
+        "frames": frames,
+    }
+
+
+_CONSOLE_DIK = {
+    **{ord(c): code + i for code, row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm"))
+       for i, c in enumerate(row)},
+    **{ord(c): code for code, c in enumerate("1234567890", start=2)},
+    ord(" "): 0x39,
+    ord("-"): 0x0C,
+    ord("."): 0x34,
+}
+
+
+def _console_line(lines: list[str], frame: int, text: str) -> int:
+    """Queue physical key taps for one ASCII console command and its Enter."""
+    for char in text:
+        dik = _CONSOLE_DIK[ord(char)]
+        lines.append(f"{frame} key_down 0x{dik:02X}")
+        lines.append(f"{frame + 1} key_up 0x{dik:02X}")
+        frame += 3
+    lines.append(f"{frame} key_down 0x1C")
+    lines.append(f"{frame + 1} key_up 0x1C")
+    return frame + 12
+
+
+def console_run(session: Any, command: str) -> dict[str, Any]:
+    """Type one whitelisted fight-lab console command (AI-276), then close the console."""
+    if not getattr(session.opt, "allow_console", False):
+        return {"outcome": "console_not_allowed", "steps": 0, "frames": 0}
+    steps = frames = 0
+
+    def tap(dik: int) -> None:
+        nonlocal steps, frames
+        session.step(P.TurnFile(seq=session.seq, frames=5, stop_on_target=False,
+                                lines=[f"0 key_down 0x{dik:02X}", f"1 key_up 0x{dik:02X}"]), "console")
+        steps += 1
+        frames += int(session.cur.get("frames_run", 0) or 0)
+
+    if int(session.cur.get("mode", 0) or 0) == 1:
+        tap(0x29)
+        if int(session.cur.get("mode", 0) or 0) != 2:
+            return {"outcome": "console_not_opened", "steps": steps, "frames": frames}
+    lines: list[str] = []
+    frame = _console_line(lines, 0, command.lower())
+    session.step(P.TurnFile(seq=session.seq, frames=frame + 4, stop_on_target=False, lines=lines), "console")
+    steps += 1
+    frames += int(session.cur.get("frames_run", 0) or 0)
+    if int(session.cur.get("mode", 0) or 0) == 2:
+        tap(0x29)
+    outcome = "ran" if int(session.cur.get("mode", 0) or 0) == 1 else "console_still_open"
+    return {"outcome": outcome, "command": command, "steps": steps, "frames": frames}
+
+
+def console_set_pos(session: Any, target: list[float]) -> dict[str, Any]:
+    """Place the player at a pathgrid node with the console's ``player.setpos``.
+
+    This is recovery only, not a movement command. The caller determines the
+    target from the live nearest pathgrid node. ``allow_console`` is the
+    explicit session opt-in; collision clipping is not toggled.
+    """
+    if not getattr(session.opt, "allow_console", False):
+        return {"outcome": "console_not_allowed", "steps": 0, "frames": 0}
+    steps = frames = 0
+
+    def tap(dik: int) -> None:
+        nonlocal steps, frames
+        tf = P.TurnFile(
+            seq=session.seq,
+            frames=5,
+            stop_on_target=False,
+            lines=[f"0 key_down 0x{dik:02X}", f"1 key_up 0x{dik:02X}"],
+        )
+        session.step(tf, "console")
+        steps += 1
+        frames += int(session.cur.get("frames_run", 0) or 0)
+
+    if int(session.cur.get("mode", 0) or 0) == 1:
+        tap(0x29)
+        if int(session.cur.get("mode", 0) or 0) != 2:
+            return {"outcome": "console_not_opened", "steps": steps, "frames": frames}
+    elif int(session.cur.get("mode", 0) or 0) != 2:
+        return {"outcome": "not_in_game", "steps": 0, "frames": 0}
+
+    # Z first, then the horizontal coordinates. Keep three decimals: enough
+    # precision to land on the game's own node without exponent notation.
+    lines: list[str] = []
+    frame = 0
+    for axis, value in zip(("z", "x", "y"), (target[2], target[0], target[1]), strict=True):
+        frame = _console_line(lines, frame, f"player.setpos {axis} {float(value):.3f}")
+    session.step(
+        P.TurnFile(seq=session.seq, frames=frame + 4, stop_on_target=False, lines=lines),
+        "console",
+    )
+    steps += 1
+    frames += int(session.cur.get("frames_run", 0) or 0)
+    if int(session.cur.get("mode", 0) or 0) == 2:
+        tap(0x29)
+    outcome = "snapped" if int(session.cur.get("mode", 0) or 0) == 1 else "console_still_open"
+    return {
+        "outcome": outcome,
+        "target": [round(float(v), 3) for v in target[:3]],
+        "steps": steps,
+        "frames": frames,
     }
 
 

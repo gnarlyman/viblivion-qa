@@ -141,7 +141,10 @@ def compare(session: Any) -> dict:
     sources = _work_sources(session, obs, usable)
     leads = {}
     for skill in usable:
-        if (price := training.lesson_estimate(usable[skill])) and gold is not None and price <= gold:
+        if (
+            (price := training.lesson_estimate(usable[skill])) and gold is not None and price <= gold
+            and opportunities.lesson_ok(session, gold, price)  # AI-261: lessons keep the gold reserve
+        ):
             leads[skill] = {"skill": skill, "lesson_gold_estimate": price}
     trainers = opportunities._trainers(session, obs, leads.keys())
     leads = {
@@ -180,7 +183,13 @@ def compare(session: Any) -> dict:
                 "lockpicks": picks, "survey": "locks",
                 "check": "Check access and remaining picks before opening a useful container.",
             }
-        if "Armorer" in wanted:
+        gear_full = getattr(getattr(session, "progress", None), "gear_full_hp", None) is not None
+        if "Armorer" in wanted and gear_full:
+            result.setdefault("tool_leads", {})["Armorer"] = {
+                "nothing_to_repair": "Your repair list was empty: all gear is at full condition. Armorer "
+                                     "practice waits until gear wears in combat.",
+            }
+        elif "Armorer" in wanted:
             if wear := belongings.repair_options(session, purse):
                 result.setdefault("tool_leads", {})["Armorer"] = wear
             elif hammers := belongings.item_count(purse, 0xC):

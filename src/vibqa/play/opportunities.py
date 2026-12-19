@@ -11,6 +11,7 @@ from typing import Any
 
 from vibqa.play import (
     advancement,
+    apparel,
     belongings,
     focus_options,
     level_history,
@@ -45,6 +46,233 @@ _USES = {
     "Mercantile": "Sell surplus loot or buy needed supplies.",
     "Speechcraft": "Improve disposition when a contact is reluctant to help.",
 }
+
+
+# What raises each skill in play, with no gold spent. A lesson buys one rank; these
+# uses keep counting for as long as the player does them (AI-260).
+FREE_USES = {
+    "Armorer": "Repair your own worn gear with a repair hammer. Each repair counts.",
+    "Block": "Hold block while an enemy swings at you. Every hit you block counts.",
+    "Blunt": "Land hits on hostile creatures with a blunt weapon.",
+    "Blade": "Land hits on hostile creatures with a blade.",
+    "Hand To Hand": "Land unarmed hits on hostile creatures.",
+    "Heavy Armor": "Take hits while wearing heavy armor. Every hit taken counts.",
+    "Light Armor": "Take hits while wearing light armor. Every hit taken counts.",
+    "Athletics": "Run and swim on foot between places instead of waiting or fast travel.",
+    "Acrobatics": "Jump while you travel on foot.",
+    "Sneak": "Move in sneak mode near people or creatures who have not noticed you.",
+    "Security": "Pick locks you may legally open, such as dungeon chests.",
+    "Marksman": "Hit hostile creatures with arrows.",
+    "Alchemy": "Gather ingredients from wild plants and brew potions with your mortar and pestle.",
+    "Alteration": "Cast an Alteration spell you know, such as a shield before a fight.",
+    "Conjuration": "Summon a creature with a spell you know.",
+    "Destruction": "Cast a Destruction spell you know at hostile creatures.",
+    "Illusion": "Cast an Illusion spell you know, such as a light.",
+    "Mysticism": "Cast a Mysticism spell you know, such as Detect Life.",
+    "Restoration": "Cast healing spells you know on yourself after fights.",
+    "Mercantile": "Sell loot you do not need to merchants.",
+    "Speechcraft": "Use the persuasion wheel with people you talk to.",
+}
+# Besides combat skills, these are exercised by travel outside town.
+_OUTDOORS = {"Athletics", "Acrobatics", "Sneak", "Hand To Hand", "Alchemy"}
+
+
+def free_practice(session: Any, skill: str) -> dict:
+    """A gold-free way to raise one skill, joined to a journal or listed job that exercises it.
+
+    AI-260: with a lesson in sight, both drivers spent their gold on single ranks and then
+    searched for more pay, while a held job outside town would have practiced the same skill.
+    """
+    how = FREE_USES.get(skill)
+    if not how:
+        return {}
+    lead: dict[str, Any] = {"skill": skill, "how": how, "costs_gold": 0}
+    catalog = getattr(session, "quest_catalog", None) or {}
+    saved = getattr(session, "saved_journal", None)
+    done = {name.casefold() for name in getattr(session, "completed_quests", ())}
+    held, open_jobs = [], []
+    for card in _job_reference()[0]:
+        title = card["title"]
+        if title.casefold() in done or skill not in _practice_skills(card):
+            continue
+        if sum(q.title.casefold() == title.casefold() for q in catalog.values()) != 1:
+            continue
+        status = quest_log.query(catalog, saved, title, updates=getattr(session, "quest_updates", None)) \
+            if saved else {"outcome": "not_in_saved_log"}
+        row = {k: card[k] for k in ("title", "area", "risk", "payment")}
+        if status.get("outcome") == "read":
+            held.append(row)
+        elif status.get("outcome") == "not_in_saved_log":
+            open_jobs.append({**row, "start": card["start"]})
+    if held:
+        lead["your_jobs"] = held[:2]
+    elif open_jobs:
+        lead["jobs_to_take"] = open_jobs[:1]
+    if skill in _OUTDOORS or skill in _WORK["combat"]:
+        lead["outdoors"] = (
+            "Travel outside town on foot, on a job or to a mapped site (opportunities query explore). "
+            "Roads and ruins bring fights and climbs that practice this for free."
+        )
+    lead["check"] = (
+        "A lesson buys one rank. Practice keeps counting while you work, and the work pays. "
+        "Keep gold for healing and gear"
+        + (", and carry healing before seeking fights." if skill in _WORK["combat"] else ".")
+    )
+    return lead
+
+
+# Paid lessons are for a rich character. A lesson is offered, and may be bought, only when this
+# much gold is still left after paying. Below it, skills are raised by use in the field (AI-261).
+LESSON_GOLD_RESERVE = 3000
+
+
+def lesson_reserve(session: Any) -> int:
+    return getattr(session, "lesson_gold_reserve", LESSON_GOLD_RESERVE)
+
+
+def lesson_ok(session: Any, gold: int | None, price: int) -> bool:
+    """A lesson keeps the reserve. Unknown gold never qualifies when a reserve applies."""
+    reserve = lesson_reserve(session)
+    if gold is None:
+        return not reserve
+    return gold - price >= reserve
+
+
+def reserve_note(session: Any, skill: str) -> dict:
+    """Why a lesson is held back, with the free use of the same skill in its place."""
+    reserve = lesson_reserve(session)
+    return {
+        "lessons_held_back": f"Lessons wait until you keep {reserve} gold after paying. Do not save up for "
+                             "one, and do not hunt for gold to afford one.",
+        **({"practice_free": how} if (how := FREE_USES.get(skill)) else {}),
+    }
+
+
+def lesson_quote(menu: dict) -> tuple[str, int, int | None] | None:
+    """The sole skill, posted cost and gold shown in an open trainer menu."""
+    if menu.get("kind") != "training":
+        return None
+    lines = menu.get("text") or []
+    skills = [s for s in lines if s in advancement.SKILL_NAMES]
+    costs = [int(m[1]) for s in lines if isinstance(s, str) and (m := re.fullmatch(r"Cost: ([1-9]\d*)", s))]
+    gold = [int(m[1]) for s in lines if isinstance(s, str) and (m := re.fullmatch(r"Your Gold: (\d+)", s))]
+    if len(skills) != 1 or len(costs) != 1:
+        return None
+    return skills[0], costs[0], gold[0] if len(gold) == 1 else None
+
+
+_FIELD_SITE = re.compile(
+    r"\b(cave|caves|mine|fort|ruin|ruins|camp|tomb|barrow|grotto|den|lair|ayleid|estate|wilderness)\b", re.I,
+)
+
+
+def _beat_you(session: Any) -> list[tuple[str, str]]:
+    """Words naming each kind of foe that proved too strong (too_strong), with its full name."""
+    out = []
+    for seen in (getattr(session, "too_strong", None) or {}).values():
+        name = str(seen.get("name") or "")
+        for word in re.findall(r"[a-z]{4,}", name.casefold()):
+            out.append((word, name))
+    return out
+
+
+def field_leads(session: Any, skills: set[str]) -> dict:
+    """Concrete places to practice fighting skills for free: held jobs and one mapped outdoor site.
+
+    AI-261 v15ai t79-90: with lessons held back, DeepSeek read "Hold block while an enemy swings"
+    and still circled the guild hall, because nothing named where to go. Its journal already sent
+    it to Fallen Rock Cave (Unfinished Business), a quest outside the job reference.
+    """
+    fighting = sorted(skills & _WORK["combat"])
+    if not fighting:
+        return {}
+    lead: dict[str, Any] = {"skills": fighting}
+    jobs = {}
+    for skill in fighting:
+        for row in free_practice(session, skill).get("your_jobs", ()):
+            jobs.setdefault(row["title"], {k: row[k] for k in ("title", "area", "risk")})
+    catalog = getattr(session, "quest_catalog", None)
+    saved = getattr(session, "saved_journal", None)
+    if catalog and saved:
+        done = {name.casefold() for name in getattr(session, "completed_quests", ())}
+        recent = quest_log.query(catalog, saved, limit=8, updates=getattr(session, "quest_updates", None))
+        for row in recent.get("quests", ()):
+            entry = row.get("entry") or ""
+            if row["title"].casefold() not in done and row["title"] not in jobs and _FIELD_SITE.search(entry):
+                jobs[row["title"]] = {"title": row["title"], "saved_entry": entry[:240]}
+    if jobs and (feared := _beat_you(session)):
+        # Haiku v17ac (`20261218_181043_5547`) and DeepSeek v15aq/v15aw followed Legacy Lost to
+        # Weatherleah, a quest to clear out ogres, and died to them at level 5 with no potion.
+        for job in jobs.values():
+            text = f"{job['title']} {job.get('saved_entry', '')} {job.get('risk', '')}".casefold()
+            if hit := next((name for word, name in feared if re.search(rf"\b{re.escape(word)}", text)), None):
+                job["deferred"] = (
+                    f"This job pits you against foes like the {hit} that already beat you. "
+                    "Leave it until you are stronger, carry healing potions, or bring a better way to fight."
+                )
+        jobs = dict(sorted(jobs.items(), key=lambda kv: "deferred" in kv[1]))
+    if jobs:
+        lead["held_jobs"] = list(jobs.values())[:3]
+        # v15aj t41: the held jobs named first were ogres and an armed gang, and the agent
+        # stayed in town. The road to a held job is the gentle option: wildlife fights on the
+        # way practice Block and armor, and the trip also trains Athletics.
+        cell = (session.cur or {}).get("cell_id")
+        world = getattr(session, "world", None)
+        here = " ".join(
+            str(fn(cell) or "") for name in ("region", "place") if cell and (fn := getattr(world, name, None))
+        ).casefold()
+        away = [
+            job["area"] for job in jobs.values()
+            if here.strip() and job.get("area") and job["area"].casefold() not in here
+            and "deferred" not in job
+        ]
+        if away:
+            lead["walk_the_road"] = (
+                f"Walk on foot to {away[0]} for your job there, not fast travel. Creatures on the road "
+                "attack lone travellers: block their hits, then finish them. Each blocked hit counts."
+            )
+    sites = outings.query(session).get("outings") or []
+    # A site with mapped creatures near the entry gives fights; an empty one gives none.
+    if site := next((s for s in sites if s.get("mapped_spawns_near_entry")), None):
+        lead["nearby_site"] = site
+    if len(lead) == 1:
+        return {}
+    # v17o: Haiku went out with no potion and died to a boar once its magicka ran dry.
+    if not belongings.emergency_potion(
+        (session.cur or {}).get("possessions") or {}, getattr(session, "magic", None)
+    ):
+        lead["before_you_go"] = (
+            "You carry no healing potion. Brew one from ingredients (consult alchemy) or loot one "
+            "before seeking fights; a heal spell alone fails once magicka runs out."
+        )
+    catalog = getattr(session, "apparel", None)
+    ranks = (getattr(session, "saved_stats", None) or {}).get("skills") or {}
+    if catalog and (gear := apparel.gaps(catalog, (session.cur or {}).get("possessions") or {}, ranks)):
+        lead["gear"] = gear  # AI-264: dress for the fight before looking for one
+    lead["check"] = (
+        "These skills only rise in real fights, and lessons are held back. Staying in town will not "
+        "raise them. Start small: walk the road, fight what attacks you, and retreat when hurt. "
+        "Take on a held job when ready. Carry healing and wear your armor."
+    )
+    return lead
+
+
+def lesson_alternative(session: Any, menu: dict) -> dict:
+    """In an open trainer menu, set the posted price beside the free way to practice the same skill."""
+    if not (quote := lesson_quote(menu)) or not (lead := free_practice(session, quote[0])):
+        return {}
+    skill, cost, gold = quote
+    lead = {"lesson_cost": cost, **lead}
+    if gold is not None:
+        lead["gold_after_lesson"] = gold - cost
+    if not lesson_ok(session, gold, cost):
+        lead["lesson_allowed"] = False
+        lead["keep_in_reserve"] = lesson_reserve(session)
+        lead["check"] = (
+            f"Buying this lesson would leave less than {lesson_reserve(session)} gold, the reserve kept for "
+            "emergencies, so Training is refused. Exit and practice the skill by use: " + lead["how"]
+        )
+    return lead
 
 
 def _trainers(session: Any, obs: dict, skills: set[str]) -> dict:
@@ -344,7 +572,7 @@ def _income_option(session: Any, needs: set[str], shown: set[str]) -> dict:
     gap = belongings.healing_shortage(
         (session.cur or {}).get("possessions") or {}, getattr(session, "magic", None)
     )
-    if not gap or not (quotes := session.progress.past_prices()):
+    if not gap or gap.get("free_sources") or not (quotes := session.progress.past_prices()):
         return {}
     short = quotes[0]["gold_each"] - gap["gold"]
     if short <= 0:
@@ -488,12 +716,74 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
             "No listing matches in this reference. Other opportunities may exist. Try jobs without a "
             "filter, curiosity for local leads or trade for spare goods and buyers."
         )
+    if not rows and page == 1:
+        _repeat_empty_search(session, term, available, result)
     if needs and rows:
         result["practice_check"] = (
             "Conditional on tactics and gear. An empty list means no clear practice for your "
             "missing minor skills. Verify access, supplies and actual gains."
         )
     return result
+
+
+_WORK_TOPICS = {"contracts", "duties", "advancement", "recommendation", "bounty", "work", "job", "jobs"}
+_PLAIN_TOPICS = {"goodbye", "persuasion", "rumors", "training", "barter", "repair", "spells", "recharge",
+                 "directions", "services", "latest rumors", "buy a house in town"}
+# Every town is a dialogue topic of its own; a town name matches job text without meaning work there.
+_TOWN_TOPICS = {"anvil", "bravil", "bruma", "cheydinhal", "chorrol", "kvatch", "leyawiin", "skingrad",
+                "imperial city", "weye", "pell's gate", "aleswell", "hackdirt", "water's edge",
+                "fighters guild", "mages guild", "thieves guild", "dark brotherhood"}
+
+
+def annotate_work_topics(session: Any, menu: dict | None) -> None:
+    """Mark unheard dialogue topics that likely lead to paid work or an open quest (AI-251 v13)."""
+    if not menu or menu.get("kind") != "dialogue":
+        return
+    completed = {name.casefold() for name in getattr(session, "completed_quests", ())}
+    cards = [c for c in _job_reference()[0] if c["title"].casefold() not in completed]
+    catalog = getattr(session, "quest_catalog", None) or {}
+    open_titles = {q.title.casefold(): q.title for q in catalog.values()} if catalog else {}
+    for row in menu.get("options", ()):
+        label = " ".join(str(row.get("label") or "").split())
+        key = label.casefold()
+        if not key or key in _PLAIN_TOPICS or key in _TOWN_TOPICS or row.get("heard_from_this_npc"):
+            continue
+        if key in _WORK_TOPICS:
+            row["work_topic"] = "guild or paid work"
+            continue
+        if row.get("already_heard"):
+            continue  # a shared topic heard from anyone repeats the same lead
+        match = next((
+            c["title"] for c in cards if key == c["title"].casefold() or (
+                len(key) >= 5 and re.search(rf"\b{re.escape(key)}\b",
+                                            f"{c['start']} {c.get('details', '')}", re.IGNORECASE)
+            )
+        ), None)
+        if match:
+            row["work_topic"] = match
+        elif key in open_titles and key not in completed:
+            row["work_topic"] = open_titles[key]
+
+
+def _repeat_empty_search(session: Any, term: str, available: list[dict], result: dict) -> None:
+    """Point a repeated empty search at the towns that do list work, instead of the same answer."""
+    seen = getattr(session, "_empty_job_searches", None)
+    if not isinstance(seen, dict):
+        seen = {}
+        try:
+            session._empty_job_searches = seen
+        except AttributeError:
+            return
+    seen[term] = seen.get(term, 0) + 1
+    if seen[term] < 2:
+        return
+    areas = sorted({card["area"] for card in available if card["area"].casefold() != term})
+    result["repeat_check"] = (
+        f"Searched {seen[term]} times with the same empty result; asking again will not change it. "
+        + (f"Listed work is elsewhere: {', '.join(areas)}. Search jobs with one of these areas or no "
+           "filter, then fast_travel if a job fits, " if areas else "")
+        + "or spend the time on free practice, gathering or brewing instead."
+    )
 
 
 def guild_goods(session: Any) -> dict:
@@ -559,8 +849,12 @@ def empty_shelf(progress, menu: dict) -> dict:
 
 def funding(session: Any, visible: dict) -> dict | None:
     """A historical quote gives scale to a shortage. It doesn't establish today's price or stock."""
-    gold = (visible.get("healing_shortage") or {}).get("gold")
+    shortage = visible.get("healing_shortage") or {}
+    gold = shortage.get("gold")
     if type(gold) is not int or not _planning(visible):
+        return None
+    if shortage.get("free_sources"):
+        # A shop quote would turn a free remedy into a fundraising goal.
         return None
     recall = getattr(session.progress, "alternative_remedy", None)
     if recall and (offer := recall(gold)):
@@ -569,8 +863,10 @@ def funding(session: Any, visible: dict) -> dict | None:
     if prices and (missing := prices[0]["gold_each"] - gold) > 0:
         return {
             "short_of_previous_healing_quote": missing,
-            "options": "Consult trade for spare goods and buyers, jobs for pay or opportunities query "
-                       "explore for local scouting and salvage. Consider risks before entering.",
+            "options": "First look for free supplies: loot defeated foes and unowned containers, or learn "
+                       "a healing spell or alchemy. To earn gold, sell loot you don't need (never your "
+                       "tools or useful supplies), consult jobs for pay or opportunities query explore "
+                       "for local scouting and salvage. Consider risks before entering.",
         }
     return None
 
@@ -699,6 +995,37 @@ def repair_choice(session: Any, obs: dict, menu: dict) -> dict:
     return result
 
 
+JOURNEYMAN_ARMORER = 50
+
+
+def mark_magic_repairs(session: Any, obs: dict, menu: dict) -> None:
+    """In the personal Repair list, mark enchanted gear that the saved Armorer rank cannot repair.
+
+    The game only refuses after the click ("Only a journeyman armorer or higher may repair magic
+    items."). DeepSeek v15ag t53 and v15ah t131-138 picked the enchanted Arena Light Raiment again
+    and again as Armorer practice.
+    """
+    if (
+        menu.get("kind") != "item_selection" or menu.get("text") != ["Repair"] or menu.get("repair_service")
+        or "repair_hammers" not in menu
+    ):
+        return
+    rank = ((getattr(session, "saved_stats", None) or {}).get("skills") or {}).get("Armorer")
+    if type(rank) is not int or rank >= JOURNEYMAN_ARMORER:
+        return
+    gear = getattr(getattr(session, "training", None), "durability", {}) or {}
+    carried = {item.get("id") for item in (obs.get("possessions") or {}).get("items") or ()}
+    magic = {row[1] for key, row in gear.items() if key in carried and row[3]}
+    plain = {row[1] for key, row in gear.items() if key in carried and not row[3]}
+    for option in menu.get("options") or ():
+        if option.get("label") in magic and option["label"] not in plain:
+            option["repairable"] = False
+            option["why"] = (
+                f"Enchanted. Repairing magic items needs Armorer {JOURNEYMAN_ARMORER}; yours is {rank}. "
+                "Practice Armorer on plain gear worn down in fights."
+            )
+
+
 def local_lead(session: Any, obs: dict, visible: dict) -> dict | None:
     """Expose one nearby opportunity without picking a task or changing focus."""
     if not _planning(visible):
@@ -741,10 +1068,13 @@ def local_lead(session: Any, obs: dict, visible: dict) -> dict | None:
                 lead["lesson_gold_estimate"] = price
             inventory = obs.get("possessions") or {}
             gold = belongings.gold_count(inventory)
-            if inventory.get("items_complete") is True and gold is not None:
-                if price and price > gold:
+            known = gold if inventory.get("items_complete") is True else None
+            if price and not lesson_ok(session, known, price):
+                continue  # AI-261: no lesson below the reserve; nor when the purse is unknown
+            if known is not None:
+                if price and price > known:
                     continue
-                lead["gold"] = gold
+                lead["gold"] = known
             return {**lead, "possible_trainer": person}
     if "Alchemy" in skills and (recipe := belongings.field_recipe(session, obs)):
         return {**skills["Alchemy"], **recipe}
@@ -762,8 +1092,10 @@ def local_lead(session: Any, obs: dict, visible: dict) -> dict | None:
             not row["enchanted"] for row in wear["worn_at_save"]
         ):
             maintenance = wear
+    gear_full = getattr(getattr(session, "progress", None), "gear_full_hp", None) is not None
     near = {
         skill: pct for skill in skills if skill != "Alchemy"
+        if not (skill == "Armorer" and gear_full)  # nothing to repair until gear wears again
         if (pct := session.training.rank_progress(saved, skill)) is not None and pct >= 50
         and not (review and review.repeated(skill, pct, maintenance if skill == "Armorer" else None))
     }
@@ -838,6 +1170,7 @@ def lesson_budget(session: Any) -> dict:
         prices = session.progress.past_prices()
         if prices:
             reserve = prices[0]["gold_each"]
+    floor = lesson_reserve(session)
     local = _trainers(session, obs, needs)
     loaded = {obj["ref"] for obj in protocol.nearby_raw(obs)}
     lookup = getattr(session.world, "service_locations", None)
@@ -867,10 +1200,28 @@ def lesson_budget(session: Any) -> dict:
             lead.update(mapped_place=site["cell_name"], region=site.get("region"), estimated_walk=distance)
         else:
             continue
-        if price + reserve > gold:
+        if price + reserve + floor > gold:
             shortfalls.append(lead)
         else:
             choices.append(((skill not in local, distance, price, skill), lead))
+    if floor and not choices and shortfalls:
+        # AI-261: below the reserve a lesson is not a goal. A gold target here sent both drivers
+        # hunting for pay in town while the same skills rise for free in the field.
+        cheapest = min(row["lesson_gold_estimate"] for row in shortfalls)
+        free = [
+            lead for skill in sorted({row["skill"] for row in shortfalls})
+            if (lead := free_practice(session, skill))
+        ]
+        return {
+            "gold": gold, "lessons": [], "keep_in_reserve": floor,
+            "lessons_from_gold": cheapest + floor + reserve,
+            **({"free_practice": free[:3]} if free else {}),
+            **({"field_practice": field} if (field := field_leads(
+                session, {row["skill"] for row in shortfalls}
+            )) else {}),
+            "check": f"Paid lessons wait until you keep {floor} gold after paying. Do not save up for one "
+                     "and do not hunt for gold to afford one. Raise these skills by use, on work that pays.",
+        }
     if not choices and shortfalls:
         cheapest = min(shortfalls, key=lambda row: row["lesson_gold_estimate"])
         price = cheapest["lesson_gold_estimate"]
@@ -885,12 +1236,15 @@ def lesson_budget(session: Any) -> dict:
                 "Gap covers both a lesson and a previous healing quote. Weigh the risk of spending reserves. "
                 if reserve else "Short of the cheapest known lesson. "
             ) + "Check access, price and allowance. Compare practical use, paid work or consult trade.",
+            **({"free_practice": free} if (free := free_practice(session, cheapest["skill"])) else {}),
         }
     if not choices:
         return {}
+    lessons = [lead for _, lead in sorted(choices)[:3]]
     return {
         "gold": gold, "reserved_for_prior_healing_quote": reserve,
-        "lessons": [lead for _, lead in sorted(choices)[:3]],
+        "lessons": lessons,
+        **({"free_practice": free} if (free := free_practice(session, lessons[0]["skill"])) else {}),
         "check": "Alternatives for one minor rank. Verify legal access, trainer, price and remaining "
                  "lessons in person. Mapped places may be private or empty. Keep supplies for the next job.",
     }
@@ -903,6 +1257,9 @@ def _prior_minor_work(session: Any, choices: dict, practice) -> list[dict]:
     rows = advancement.attributes(session.saved_stats, session.training)["attributes"]
     cards = [choices.get("current", {}), *choices["options"]]
     active = {k for card in cards for k, gap in card.get("ranks_to_plus_4", {}).items() if gap}
+    purse = session.cur.get("possessions") or {}
+    gold = belongings.gold_count(purse) if purse.get("items_complete") is True else None
+    lessons_open = lesson_ok(session, gold, 0)
     methods = []
     for name, row in rows.items():
         if name not in active:
@@ -911,6 +1268,8 @@ def _prior_minor_work(session: Any, choices: dict, practice) -> list[dict]:
             if session.saved_stats["skills"][skill] >= 100:
                 continue
             for method, entry in practice.history(session.training, skill).items():
+                if method == "paid lessons" and not lessons_open:
+                    continue  # AI-261: below the reserve a past lesson is not a method to repeat
                 if entry["ranks_gained"]:
                     methods.append({
                         "skill": skill, "attribute": name, "activity": method,
@@ -933,6 +1292,16 @@ def query(session: Any, term: str = "") -> dict:
                                                   session.training)
             if alternatives := prior_practice(session, plan):
                 offers["prior_practice"] = alternatives
+        if not offers.get("lessons") and not offers.get("free_practice"):
+            # AI-260 v15ae t304: no lesson in reach answered "no_match", and the driver went on
+            # hopping between guild halls. The skills still rise with use.
+            free = [lead for skill in sorted(_work_needs(session)) if (lead := free_practice(session, skill))]
+            if free:
+                offers["free_practice"] = free[:3]
+                offers.setdefault(
+                    "check",
+                    "No lesson you can reach and afford. Every skill below rises with use, for no gold.",
+                )
         return {"outcome": "read" if offers else "no_match", **offers}
     if term.strip().casefold() == "explore":
         leads = outings.query(session)
@@ -999,18 +1368,39 @@ def query(session: Any, term: str = "") -> dict:
                 if skill not in planned:
                     continue
                 option = {"rank": skills[skill], "use": _USES[skill]}
-                if skill == "Armorer":
+                if skill == "Armorer" and getattr(
+                    getattr(session, "progress", None), "gear_full_hp", None
+                ) is not None:
+                    option["nothing_to_repair"] = "All gear was at full condition; wait for combat wear."
+                elif skill == "Armorer":
                     inventory = session.cur.get("possessions") or {}
                     if (count := belongings.item_count(inventory, 0xC)) is not None:
                         option["repair_hammers"] = count
                     if wear := belongings.repair_options(session, inventory):
                         option["worn_at_save"] = wear["worn_at_save"]
+                        if skills[skill] < JOURNEYMAN_ARMORER and all(
+                            row["enchanted"] for row in wear["worn_at_save"]
+                        ):
+                            option["nothing_to_repair"] = (
+                                f"Only enchanted gear is worn, and magic items need Armorer "
+                                f"{JOURNEYMAN_ARMORER}. Wear plain gear into fights, then repair it."
+                            )
                         if "previous_offer" in wear:
                             option.update(previous_offer=wear["previous_offer"], check=wear["check"])
                 if practice and (history := practice.history(session.training, skill)):
                     option["prior_save_intervals"] = history
                 if price := session.training.lesson_estimate(skills[skill]):
                     option["lesson_gold_estimate"] = price
+                    purse = session.cur.get("possessions") or {}
+                    if purse.get("items_complete") is True and not lesson_ok(
+                        session, belongings.gold_count(purse), price
+                    ):
+                        option.update(reserve_note(session, skill))
+                        # v15ag t195: "paid lessons 3 ranks in 3 saves" next to "guarding 2 in 6"
+                        # made the held-back lesson look like the better deal.
+                        history = option.pop("prior_save_intervals", {})
+                        if rest := {k: v for k, v in history.items() if k != "paid lessons"}:
+                            option["prior_save_intervals"] = rest
                 if (pct := session.training.rank_progress(saved, skill)) is not None:
                     option["rank_progress_pct_estimate"] = pct
                 if skill in examples:
@@ -1030,6 +1420,12 @@ def query(session: Any, term: str = "") -> dict:
         "outcome": "read", "source": "Last saved ranks, current gear, spells and loaded people.",
         "opportunities": opportunities,
     }
+    held_back = {
+        skill for entry in opportunities.values() for group in ("minor", "major")
+        for skill, option in entry.get(group, {}).items() if "lessons_held_back" in option
+    }
+    if field := field_leads(session, held_back):
+        result["field_practice"] = field
     if session.cur.get("cell_id") and hasattr(session.world, "skill_book_locations"):
         useful = {
             skill for name in focus if attrs[name].get("gains_to_4", 0) > 0

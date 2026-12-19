@@ -18,6 +18,7 @@ def session():
     spells = {"00000012": {"name": "Heal Wounds", "kind": "spell", "effects": [{"code": "RSHE"}]}}
     return SimpleNamespace(
         training=training,
+        lesson_gold_reserve=0,
         training_focus=("Intelligence", "Speed", "Endurance"),
         saved_stats={
             "class_id": "C",

@@ -13,7 +13,7 @@ import math
 import re
 import struct
 import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterator, Sequence
 from functools import lru_cache
 from heapq import heappop, heappush, nsmallest
@@ -429,6 +429,8 @@ class World:
             return None
         person = matches[0]
         options = []
+        starts: list[tuple[bool, bool, int]] = []
+        known_hour = type(hour) in (int, float) and 0 <= hour < 24
         for start, duration, cell, conditional, conditions in self._schedules.get(fmt_id(person.ref), []):
             if cell not in self._cells or not (place := self._cell_name(cell)):
                 continue
@@ -444,18 +446,77 @@ class World:
                 for form, op, limit in conditions
             )
             window = f"{start:02d}:00-{(start + duration) % 24:02d}:00"
+            active = known_hour and (hour - start) % 24 < duration
             hit = {"place": place, "hours": window, "conditional": conditional}
-            active = type(hour) in (int, float) and 0 <= hour < 24 and (hour - start) % 24 < duration
+            if known_hour:
+                hit["now"] = bool(active)
             if (uncertain, active, hit) not in options:
                 options.append((uncertain, active, hit))
+                starts.append((uncertain, conditional, start))
         if not options:
             return None
         options.sort(key=lambda item: (item[0], not item[1]))
-        return {
+        out = {
             "name": person.name, "possible_places": [v for _, _, v in options[:4]],
             "source": "Daily schedules only. Conditions, travel and other plans may override them. "
                       "Check the journal and survey for a live sighting.",
         }
+        if known_hour:
+            out["game_time"] = f"{int(hour):02d}:{int(hour % 1 * 60):02d}"
+            later = sorted(
+                (s for u, c, s in starts if not u and not c and (s - hour) % 24 > 0),
+                key=lambda s: (s - hour) % 24,
+            )
+            if any(active for _, active, _ in options) and later:
+                # AI-251 v17d: at 06:47 the Countess's 06:00-08:00 place was empty (still on her way
+                # after a 6-hour wait). Haiku made 2-second waits until the stall detector ended the
+                # run, with her 08:00 throne window an hour off.
+                nxt = later[0]
+                wait = math.ceil((nxt - hour) % 24)
+                place = next((h["place"] for _, _, h in options if h["hours"].startswith(f"{nxt:02d}:")), "")
+                out["if_not_seen_now"] = {
+                    "next_window_starts": f"{nxt:02d}:00", "hours_to_wait": wait,
+                    "hint": (
+                        "This survey is where they should be now. Short waits of a few seconds do not "
+                        "move a schedule: people may still be on their way or held by something else. "
+                        f"Do something useful nearby, or press wait_menu and wait about {wait} hours, "
+                        f"then look {'in ' + place if place else 'again'} after {nxt:02d}:00."
+                    ),
+                }
+            if not any(active for _, active, _ in options):
+                # AI-257: at night both models searched for Orgnolf and Chanel ten times each, room to
+                # room, while no daily routine placed them anywhere; they were in private quarters.
+                firm = [s for u, c, s in starts if not u and not c] or [s for u, _, s in starts if not u] or [
+                    s for _, _, s in starts
+                ]
+                nxt = min(firm, key=lambda s: (s - hour) % 24)
+                wait = math.ceil((nxt - hour) % 24) or 24
+                out["not_scheduled_now"] = {
+                    "next_window_starts": f"{nxt:02d}:00",
+                    "hours_to_wait": wait,
+                    "hint": (
+                        f"No recorded routine places {person.name} anywhere at this hour: they may be "
+                        "asleep, in a private and often locked room, or on a routine the map does not "
+                        "record. If a survey here does not show them, stop searching room to room. Do "
+                        "other nearby tasks, or in a safe place press wait_menu and wait about "
+                        f"{wait} hours, then look in the place whose hours start at {nxt:02d}:00."
+                    ),
+                }
+        # A conditional package applies only while its unknown condition holds; otherwise the
+        # person keeps the unconditional one. AI-251 v16o searched Orgnolf's conditional Great Hall
+        # entry until it stalled, while his unconditional place was the Private Quarters.
+        places = out["possible_places"]
+        if places and places[0]["conditional"]:
+            plain = [h for u, a, h in options if not h["conditional"] and not u and a] or [
+                h for u, _, h in options if not h["conditional"] and not u
+            ]
+            if plain:
+                out["if_not_found"] = {
+                    **plain[0],
+                    "hint": "The conditional places apply only while their conditions hold. If the person "
+                            "is not there, look here next instead of searching the same place again.",
+                }
+        return out
 
     def region(self, cell_id: str) -> str:
         """Named exterior associated with this cell, including connected interiors."""
@@ -705,6 +766,77 @@ class World:
         return self._rank_matches(
             matches, source, self._space(source), position, limit, details=details, reachable_only=True,
         )
+
+    def plant_grounds(
+        self, wanted: dict[str, str], cell_id: str, position: list[float], limit: int = 3,
+        max_dist: float = 60 * _CELL_SIZE,
+    ) -> list[dict[str, Any]]:
+        """Rank exterior areas (3x3 cells) by how many unowned plants of the wanted kinds grow there.
+
+        `wanted` maps a plant name to the ingredient it yields. An area must hold at least two
+        ingredients, since a potion needs two that share the effect. Placements are static: a plant
+        can be picked bare or respawn later, so this is where to look, not a promise of a yield.
+        """
+        source = parse_hex_id(cell_id)
+        here = self._cells.get(source) if source is not None else None
+        if here is None or here.world is None or not wanted or limit <= 0:
+            return []
+        names = {name.casefold(): ingredient for name, ingredient in wanted.items()}
+        cells: dict[tuple[int, int], Counter] = defaultdict(Counter)
+        sample: dict[tuple[int, int], list[float]] = {}
+        for cell, records in self._by_type.get("FLOR", {}).items():
+            info = self._cells.get(cell)
+            if info is None or info.world != here.world or info.grid is None:
+                continue
+            for record in records:
+                ingredient = names.get(record.name.casefold())
+                if not ingredient or not record.pos or self._owners.get(fmt_id(record.ref)):
+                    continue
+                grid = (int(info.grid[0]), int(info.grid[1]))
+                cells[grid][ingredient] += 1
+                sample.setdefault(grid, list(record.pos))
+        areas = []
+        for (gx, gy) in cells:
+            total: Counter = Counter()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    total.update(cells.get((gx + dx, gy + dy), Counter()))
+            if len(total) < 2:
+                continue
+            centre = [(gx + 0.5) * _CELL_SIZE, (gy + 0.5) * _CELL_SIZE]
+            dist = math.dist(position[:2], centre)
+            if dist > max_dist:
+                continue
+            pair = sum(sorted(total.values(), reverse=True)[:2])
+            areas.append((-(pair / (1 + dist / (8 * _CELL_SIZE))), dist, (gx, gy), total))
+        areas.sort()
+        out: list[dict[str, Any]] = []
+        for _, dist, grid, total in areas:
+            centre = [(grid[0] + 0.5) * _CELL_SIZE, (grid[1] + 0.5) * _CELL_SIZE]
+            if any(math.dist(centre, row["_centre"]) < 3 * _CELL_SIZE for row in out):
+                continue
+            cell = self._grid_cell(here.world, grid)
+            out.append({
+                "_centre": centre,
+                "near": self.location_label(fmt_id(cell), sample.get(grid)) if cell is not None else "",
+                "plants": dict(total.most_common(4)),
+                "dist": round(dist),
+                "pos": [round(v) for v in sample.get(grid, centre)],
+            })
+            if len(out) >= limit:
+                break
+        for row in out:
+            row.pop("_centre")
+        return out
+
+    def _grid_cell(self, world: int, grid: tuple[int, int]) -> int | None:
+        index = self.__dict__.get("_grid_index")
+        if index is None:
+            index = {
+                (c.world, *map(int, c.grid)): ref for ref, c in self._cells.items() if c.grid is not None
+            }
+            self._grid_index = index
+        return index.get((world, *grid))
 
     def scenery(self, query: str, cell_id: str, position: list[float], limit: int) -> list[dict]:
         """Match a local landmark, including adjoining pieces of a multipart structure."""

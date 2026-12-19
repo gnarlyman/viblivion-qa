@@ -93,7 +93,15 @@ def _usage(value: Any) -> dict[str, int]:
         return {}
     details = value.get("prompt_tokens_details")
     cached = _tokens(details.get("cached_tokens")) if isinstance(details, dict) else None
+    # DeepSeek historically reported cache hits only at the top level. Accept both shapes.
+    if cached is None:
+        cached = _tokens(value.get("prompt_cache_hit_tokens"))
     prompt = _tokens(value.get("prompt_tokens"))
+    if prompt is None:
+        hit = _tokens(value.get("prompt_cache_hit_tokens"))
+        miss = _tokens(value.get("prompt_cache_miss_tokens"))
+        if hit is not None and miss is not None:
+            prompt = hit + miss
     if cached is not None and prompt is not None and cached > prompt:
         cached = None
     numbers = {
@@ -126,7 +134,7 @@ def parse_chat_completion(raw: str | bytes) -> ChatCompletion:
         raise _UnusableCompletion("chat_tool_reply", doc)
     if reason == "content_filter" or message.get("refusal"):
         raise _UnusableCompletion("chat_refusal", doc)
-    if reason == "length":
+    if reason in ("length", "insufficient_system_resource", "aborted"):
         raise _UnusableCompletion("chat_truncated_reply", doc)
     content = _text(message.get("content"))
     if content is None:
@@ -190,6 +198,12 @@ class ChatDriver:
             and (self.url.host != "api.openai.com" or self.url.port not in (None, 443))
         ):
             raise ValueError("OPENAI_API_KEY is reserved for https://api.openai.com")
+        if (
+            api_key_env
+            and api_key_env.upper() == "DEEPSEEK_API_KEY"
+            and (self.url.host != "api.deepseek.com" or self.url.port not in (None, 443))
+        ):
+            raise ValueError("DEEPSEEK_API_KEY is reserved for https://api.deepseek.com")
         self.model = model
         self.rules = rules_text
         if schema:
@@ -221,6 +235,14 @@ class ChatDriver:
 
     async def _request(self, body: bytes, headers: dict[str, str], request: DecisionRequest) -> bytes:
         return await asyncio.wait_for(self._fetch(body, headers), timeout=request.time_left(self.timeout_s))
+
+    def _request_payload(self, content: str | list[dict[str, Any]]) -> dict[str, Any]:
+        """The JSON body sent to the endpoint. Subclasses may add provider-specific parameters."""
+        return {
+            "model": self.model,
+            "messages": [{"role": "system", "content": self.rules}, {"role": "user", "content": content}],
+            "stream": False,
+        }
 
     def decide(self, request: DecisionRequest) -> Decision:
         t0 = time.monotonic()
@@ -263,14 +285,7 @@ class ChatDriver:
                 {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image_data}"}},
             ]
 
-        body = json.dumps(
-            {
-                "model": self.model,
-                "messages": [{"role": "system", "content": self.rules}, {"role": "user", "content": content}],
-                "stream": False,
-            },
-            separators=(",", ":"),
-        ).encode("ascii")
+        body = json.dumps(self._request_payload(content), separators=(",", ":")).encode("ascii")
         if len(body) > _MAX_REQUEST_BYTES:
             return failed("chat_transport_request_too_large")
         try:

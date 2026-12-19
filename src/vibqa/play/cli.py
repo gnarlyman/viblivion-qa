@@ -54,14 +54,22 @@ def add_play_parser(sub: Any) -> None:
         help="Goal ID. new_game starts at the title. deliver_amulet continues via --from-node.",
     )
     st.add_argument(
+        "--archetype",
+        default="",
+        help="Per-session build preference appended to the model's goal text "
+        "(for example a class and birthsign).",
+    )
+    st.add_argument(
         "--driver",
         choices=(*MODEL_DRIVERS, "mock", "external"),
         default=None,
         help="Default: [play.roles.driver] provider",
     )
     st.add_argument("--model", help="Model ID for the selected provider, or [play.roles.driver] model")
-    st.add_argument("--reasoning-effort", help="Codex CLI reasoning effort, e.g. low or medium")
-    st.add_argument("--driver-base-url", help="OpenAI-compatible API base URL including version path")
+    st.add_argument("--reasoning-effort", help="Codex CLI or DeepSeek reasoning effort, e.g. low or high")
+    st.add_argument(
+        "--driver-base-url", help="OpenAI-compatible or DeepSeek API base URL including version path"
+    )
     st.add_argument("--driver-api-key-env", help="Name of the environment variable holding the API key")
     st.add_argument(
         "--driver-images",
@@ -117,6 +125,17 @@ def add_play_parser(sub: Any) -> None:
         help="Comma list of real seconds to wait before each act file (T4 hold measurement)",
     )
     st.add_argument("--keep-sandbox", action="store_true")
+    st.add_argument(
+        "--allow-console",
+        action="store_true",
+        help="Explicitly allow the restricted tcl console action (needed only for off-path recovery).",
+    )
+    st.add_argument(
+        "--lab",
+        action="store_true",
+        help="Fight lab (AI-276): also allow console 'player.placeatme <id> <n>' and "
+        "'player.restoreav <stat> <n>' for setting up repeatable fights. Implies --allow-console.",
+    )
     st.add_argument(
         "--skip-idle-check",
         action="store_true",
@@ -229,10 +248,22 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
         not model or model != model.strip() or model.startswith("-") or any(ord(c) < 32 for c in model)
     ):
         raise SystemExit(f"Specify --model for {provider}")
-    if args.reasoning_effort and provider != "codex-cli":
-        raise SystemExit("--reasoning-effort requires --driver codex-cli")
-    if (args.driver_base_url or args.driver_api_key_env) and provider != "openai-compatible":
-        raise SystemExit("Endpoint options require --driver openai-compatible")
+    if provider == "deepseek" and getattr(args, "driver_images", None):
+        from vibqa.play.deepseek_driver import deepseek_accepts_images
+
+        if not deepseek_accepts_images(model):
+            raise SystemExit(
+                f"{model} is text-only: use --no-driver-images or choose deepseek-flash"
+            )
+    if args.reasoning_effort and provider not in ("codex-cli", "deepseek", "claude-cli"):
+        raise SystemExit("--reasoning-effort requires --driver codex-cli, deepseek or claude-cli")
+    if provider == "claude-cli" and args.reasoning_effort in ("none", "minimal"):
+        raise SystemExit("claude-cli accepts --reasoning-effort low, medium, high, xhigh or max")
+    if (args.driver_base_url or args.driver_api_key_env) and provider not in (
+        "openai-compatible",
+        "deepseek",
+    ):
+        raise SystemExit("Endpoint options require --driver openai-compatible or deepseek")
     if provider == "codex-cli":
         from vibqa.play.codex_driver import CodexCliDriver
 
@@ -262,6 +293,30 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
         if key_env and not os.environ.get(key_env):
             raise ValueError("The configured Chat API key environment variable is empty or missing")
         return driver
+    if provider == "deepseek":
+        from vibqa.play.deepseek_driver import DeepSeekDriver
+
+        configured = provider == cfg.play.driver_provider
+        key_env = args.driver_api_key_env
+        if key_env is None and configured and not args.driver_base_url:
+            key_env = cfg.play.driver_api_key_env or None
+        driver = DeepSeekDriver(
+            model,
+            rules,
+            timeout_s=timeout,
+            base_url=args.driver_base_url or (cfg.play.driver_base_url if configured else "") or None,
+            api_key_env=key_env or None,
+            schema=schema,
+            effort=args.reasoning_effort
+            or (cfg.play.driver_reasoning_effort if configured else "")
+            or None,
+        )
+        if driver.api_key_env and not os.environ.get(driver.api_key_env):
+            raise ValueError(
+                f"The configured DeepSeek API key environment variable {driver.api_key_env} "
+                "is empty or missing"
+            )
+        return driver
     if provider == "claude-cli":
         return ClaudeCliDriver(
             model,
@@ -269,6 +324,7 @@ def _make_driver(cfg: AppConfig, args: argparse.Namespace, session_dir: Path, ru
             timeout_s=timeout,
             workdir=session_dir / "driver_cwd",
             schema=schema,
+            effort=args.reasoning_effort or None,
         )
     if provider == "external":
         return ExternalDriver(session_dir)
@@ -326,8 +382,25 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
             raise SystemExit("breadcrumb snapshot requires a matching goal and build")
     mode = args.limit_mode
     turns = args.max_turns if args.max_turns is not None else cfg.play.max_turns
+    provider = args.driver or cfg.play.driver_provider
+    selected_model = (
+        args.model
+        if args.model is not None
+        else (cfg.play.driver_model if provider == cfg.play.driver_provider else "")
+    )
+    driver_images = cfg.play.driver_images if args.driver_images is None else args.driver_images
+    if provider == "deepseek":
+        from vibqa.play.deepseek_driver import deepseek_accepts_images
+
+        if not deepseek_accepts_images(selected_model):
+            if args.driver_images:
+                raise SystemExit(
+                    f"{selected_model} is text-only: use --no-driver-images or choose deepseek-flash"
+                )
+            driver_images = False
     opt = PlayOptions(
         goal=args.goal,
+        archetype=args.archetype,
         breadcrumbs=batch,
         walkthrough=args.walkthrough,
         start_seed=seed,
@@ -347,7 +420,9 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         cross_build=bool(args.cross_build),
         checkpoints=not args.no_checkpoints,
         sample_interactions=args.sample_interactions,
-        driver_images=cfg.play.driver_images if args.driver_images is None else args.driver_images,
+        driver_images=driver_images,
+        allow_console=args.allow_console or bool(getattr(args, "lab", False)),
+        lab=bool(getattr(args, "lab", False)),
     )
     if (
         (opt.max_turns is not None and opt.max_turns <= 0)
@@ -359,8 +434,9 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
     model_new_game = clean and (args.driver or cfg.play.driver_provider) in MODEL_DRIVERS
     max_recoveries = (1 if args.recoveries is None else args.recoveries) if model_new_game else 0
     sid = args.session_id or new_session_id()
-    if not SESSION_ID_RE.fullmatch(sid) or sid in (".", ".."):
-        raise SystemExit("Specify a valid session ID using only letters, numbers, _, - or .")
+    # Names starting with "_" are reserved store folders (such as _nodes) and never count as sessions.
+    if not SESSION_ID_RE.fullmatch(sid) or sid in (".", "..") or sid.startswith("_"):
+        raise SystemExit("Specify a valid session ID using letters, numbers, _, - or . (not starting with _)")
     initial = opt
     started = monotonic()
     attempts: list[dict[str, Any]] = []

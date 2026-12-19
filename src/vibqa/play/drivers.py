@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -21,7 +22,9 @@ from typing import Any, Protocol
 from vibqa.play.protocol import REPLY_SCHEMA
 
 RECENT_TURNS = 8
-MODEL_DRIVERS = ("claude-cli", "codex-cli", "openai-compatible")
+MODEL_DRIVERS = ("claude-cli", "codex-cli", "openai-compatible", "deepseek")
+# Drivers backed by ChatDriver and its OpenAI/DeepSeek-compatible Chat Completions evidence format.
+CHAT_DRIVERS = ("openai-compatible", "deepseek")
 
 
 @dataclass(slots=True)
@@ -467,7 +470,7 @@ class _WineBot:
 class ExternalDriver:
     """Writes pending_<turn>_<call>.json and waits for `vibqa play act` to supply the matching
     reply_<turn>_<call>.json. Every file is created once under a fresh name and read in place: nothing is
-    renamed over or deleted, so a reader never breaks the session (H-192)."""
+    renamed over or deleted, so a reader never breaks the session (AI-3)."""
 
     def __init__(self, session_dir: Path, *, poll_s: float = 0.2) -> None:
         self.dir = Path(session_dir)
@@ -632,6 +635,7 @@ class ClaudeCliDriver:
         workdir: Path | None = None,
         exe: Path | None = None,
         schema: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> None:
         self.model = model
         self.schema = schema or REPLY_SCHEMA
@@ -639,7 +643,19 @@ class ClaudeCliDriver:
         self.timeout_s = float(timeout_s)
         self.workdir = Path(workdir) if workdir else None
         self.exe = exe or find_claude_exe()
+        self.effort = effort or None
         self.name = "claude-cli"
+        self._rules_file: Path | None = None
+
+    def rules_file(self) -> Path:
+        """The rules go in a file: on the command line they pass Windows' 32 KB limit (WinError 206)."""
+        if self._rules_file is None or not self._rules_file.is_file():
+            folder = self.workdir or Path(tempfile.mkdtemp(prefix="vibqa_claude_"))
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / "system_prompt.txt"
+            path.write_text(self.rules, encoding="utf-8", newline="\n")
+            self._rules_file = path
+        return self._rules_file
 
     def command(self, *, image: bool = False) -> list[str]:
         if self.exe is None:
@@ -649,8 +665,9 @@ class ClaudeCliDriver:
             "-p",
             "--model",
             self.model,
-            "--system-prompt",
-            self.rules,
+            *(["--effort", self.effort] if self.effort else []),
+            "--system-prompt-file",
+            str(self.rules_file()),
             "--tools",
             "",
             "--setting-sources",

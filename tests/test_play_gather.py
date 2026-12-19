@@ -1,0 +1,74 @@
+"""The gather action: one model turn sweeps nearby wild plants (AI-274)."""
+
+from types import SimpleNamespace
+
+from vibqa.play import gather, skills
+from vibqa.play import protocol as P
+
+FLOR = next(k for k, v in P.FORM_TYPES.items() if v == "FLOR")
+
+
+def test_gather_visits_each_unpicked_plant_nearest_first_and_counts_the_yield(monkeypatch):
+    plants = [
+        {"ref": "00000B01", "base": "0000F001", "ft": FLOR, "pos": [300.0, 0.0, 0.0]},
+        {"ref": "00000B02", "base": "0000F001", "ft": FLOR, "pos": [100.0, 0.0, 0.0]},
+        {"ref": "00000B03", "base": "0000F002", "ft": FLOR, "pos": [9000.0, 0.0, 0.0]},  # too far
+    ]
+    items = {"count": 0}
+
+    def cur():
+        return {"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": plants, "target": None,
+                "possessions": {"items": [{"id": "000A7924", "ft": 25, "count": items["count"]}]}}
+
+    s = SimpleNamespace(seq=1, cur=cur(), magic=SimpleNamespace(
+        harvests={"0000F001": ("000A7924", "Aloe Vera"), "0000F002": ("000A7924", "Aloe Vera")},
+        ingredients={"000A7924": ("Aloe Vera Leaves", [], ["Aloe Vera"])},
+    ))
+    order = []
+
+    def go_to(session, ref):
+        order.append(ref)
+        session.cur = {**cur(), "target": {"ref": ref}}
+        return {"outcome": "arrived", "steps": 1, "frames": 10}
+
+    def step(turn, kind):
+        items["count"] += 1
+        s.cur = {**cur(), "frames_run": 5}
+        return s.cur
+
+    monkeypatch.setattr(skills, "go_to", go_to)
+    monkeypatch.setattr(skills, "_target_ref", lambda obs: (obs.get("target") or {}).get("ref"))
+    monkeypatch.setattr(gather, "_next_ground", lambda session: None)
+    s.step = step
+    result = gather.gather(s)
+    assert order == ["00000B02", "00000B01"]
+    assert result["harvested"] == 2 and result["gained"] == {"Aloe Vera Leaves": 2}
+    assert result["outcome"] == "none_left"
+    assert gather.gather(s)["outcome"] == "no_plants"  # picked plants are not revisited
+
+
+def test_an_empty_gather_walks_to_the_next_ground_and_sweeps_there(monkeypatch):
+    """DeepSeek v15bn was told to travel to Gottshaw Inn while standing there."""
+    plant = {"ref": "00000C01", "base": "0000F001", "ft": FLOR, "pos": [8000.0, 0.0, 0.0]}
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [],
+                                    "possessions": {"items": []}},
+                        magic=SimpleNamespace(harvests={"0000F001": ("000A7924", "Aloe Vera")},
+                                              ingredients={}))
+    ground = {"near": "Near Gottshaw Inn", "pos": [8000, 0, 0], "dist": 8000, "plants": {}}
+    monkeypatch.setattr(gather, "_next_ground", lambda session: ground)
+    walks = []
+
+    def travel(session, pos, door=None):
+        walks.append(pos)
+        x = 4000.0 if len(walks) == 1 else 7900.0  # the first walk stops partway
+        session.cur = {**session.cur, "pos": [x, 0.0, 0.0], "nearby": [plant] if x > 7000 else []}
+        return {"outcome": "timeout" if x < 7000 else "arrived", "steps": 3, "frames": 30}
+
+    monkeypatch.setattr(skills, "travel", travel)
+    monkeypatch.setattr(skills, "go_to", lambda session, ref: {"outcome": "timeout"})
+    first = gather.gather(s)
+    assert first["outcome"] == "walking_to_ground" and first["walked_to_ground"]["left"] == 4000
+    assert s.gather_ground is ground  # the goal is kept, not re-chosen from the new spot
+    second = gather.gather(s)
+    assert second["walked_to_ground"]["outcome"] == "arrived" and second["plants_visited"] == 1
+    assert s.gather_ground is None and s.swept_grounds == [[8000, 0, 0]]

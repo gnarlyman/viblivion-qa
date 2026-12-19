@@ -245,3 +245,37 @@ def test_exit_survives_a_detour_until_the_driver_selects_a_different_exit():
     assert s.navigation.view(s.cur, 21) == {
         "last_exit_selected": {"ref": "000000C3", "leads_to": "Garden"}
     }
+
+
+def test_third_stuck_walk_to_one_target_says_it_is_likely_walled_off():
+    s = Hall()
+    s.blocked = True
+    s.stuck_targets = {}
+    first = skills.go_to(s, EXIT)
+    assert first["outcome"] == "stuck" and "repeated_stuck" not in first
+    assert s.stuck_targets == {EXIT: 1}
+    s.stuck_targets[EXIT] = 2  # two earlier tries from other spots, as after a rejoin
+    s.seq += 31
+    third = skills.go_to(s, EXIT)
+    assert third["outcome"] == "stuck" and third["repeated_stuck"]["count"] == 3
+    assert "another way" in third["repeated_stuck"]["hint"]
+
+
+def test_fourth_failed_target_is_refused_without_moving():
+    s = Hall()
+    s.names_index = SimpleNamespace(load_doors=set())
+    s.stuck_targets = {EXIT: skills.TARGET_GIVE_UP}
+    result = skills.go_to(s, EXIT)
+    assert result["outcome"] == "target_given_up" and result["steps"] == 0 and not s.inputs
+    s.stuck_targets[EXIT] = skills.TARGET_GIVE_UP - 1
+    assert skills.go_to(s, EXIT)["outcome"] != "target_given_up"
+
+
+def test_failed_load_door_is_not_given_up_unless_seen_locked():
+    s = Hall()
+    s.names_index = SimpleNamespace(load_doors={EXIT})  # AI-251 v15e: a tent's only exit
+    s.stuck_targets = {EXIT: skills.TARGET_GIVE_UP}
+    assert skills.go_to(s, EXIT)["outcome"] != "target_given_up"
+    locked = Hall()
+    locked.stuck_targets, locked.locked_refs = {EXIT: skills.TARGET_GIVE_UP}, {EXIT}
+    assert skills.go_to(locked, EXIT)["outcome"] == "target_given_up"

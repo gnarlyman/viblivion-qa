@@ -423,10 +423,10 @@ def test_new_potion_refreshes_its_catalog_only_after_a_successful_checkpoint(tmp
     assert refreshed == [C.nodes_root(S.sessions_root(sess.cfg)) / "N1" / "save.ess"]
 
 
-def test_door_followers_delay_saves_without_advancing_the_game(tmp_path, monkeypatch):
+def test_door_followers_delay_non_arrival_saves(tmp_path, monkeypatch):
     sess = _sess(_cfg(tmp_path))
     sess.new_game = True
-    sess._ck_event = "area_changed"
+    sess._ck_event = "quest_completed"
     sess._ck_parent = "source"
     before = dict(
         mode=1, cflags=1, cell_id="0001D0C8", pos=[0, 0, 0],
@@ -448,6 +448,38 @@ def test_door_followers_delay_saves_without_advancing_the_game(tmp_path, monkeyp
     assert sess._maybe_checkpoint() is None and not commits
     sess.cur.update(nearby=[])
     assert sess._maybe_checkpoint()["node_id"] == "safe" and len(commits) == 1
+
+
+def test_area_change_saves_when_current_area_is_clear_even_if_a_follower_is_remembered(
+    tmp_path, monkeypatch
+):
+    sess = _sess(_cfg(tmp_path))
+    sess.new_game = True
+    sess._ck_event = "area_changed"
+    sess._ck_parent = "source"
+    before = dict(
+        mode=1, cflags=1, cell_id="0001D0C8", pos=[0, 0, 0],
+        nearby=[dict(ref="FF000991", ft=36, hostile=1, dead=0, pos=[211, 0, 0])],
+    )
+    sess.cur = dict(before, cell_id="0001D0C7", world_frame=41503, nearby=[], hp=29)
+    sess.pursuit.crossed(before, sess.cur, C.QUIET_HOSTILE_RANGE)
+    commits = []
+
+    def commit(*args, trigger, **kwargs):
+        commits.append(trigger)
+        return {"node_id": "arrival", "trigger": trigger}
+
+    monkeypatch.setattr(C, "commit", commit)
+    # A newly entered area with no hostile currently listed is worth preserving.
+    # The old rule let follower memory alone block the save until a chaser showed
+    # up in range, losing every deeper-area gain on death.
+    assert sess._maybe_checkpoint()["node_id"] == "arrival"
+    assert len(commits) == 1
+    # A hostile actually listed in the arrival sample still delays the save.
+    sess._ck_event = "area_changed"
+    sess.cur.update(nearby=before["nearby"])
+    assert sess._maybe_checkpoint() is None and sess._ck_wait == "hostile near"
+    assert len(commits) == 1
 
 
 def test_maybe_checkpoint_saves_once_per_new_stage_on_a_quiet_turn(

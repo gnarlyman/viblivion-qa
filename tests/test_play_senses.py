@@ -33,7 +33,7 @@ def test_bearing_convention_matches_movement() -> None:
 
 
 def test_nearby_lists_live_creatures_farther_out() -> None:
-    """H-196: the next live fish waited 3,939 units off, past the 2000 radius, with `hostile` 0 (set only
+    """AI-7: the next live fish waited 3,939 units off, past the 2000 radius, with `hostile` 0 (set only
     once a creature is aware of the player). Live creatures and hostile people are listed to 4000."""
     fish = {"ref": "0xFF000801", "base": "0x0000A0C4", "ft": 36, "pos": [0, 3900, -50], "hostile": 0}
     dead = {**fish, "ref": "0xFF000901", "pos": [0, 3000, -50], "dead": 1}

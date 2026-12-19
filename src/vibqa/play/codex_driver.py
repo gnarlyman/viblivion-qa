@@ -24,7 +24,8 @@ def strict_schema(schema: dict) -> dict:
     for kind in props["type"]["enum"]:
         spec = action_keys(kind, clean="marker" not in props)
         required = [k for k, needed in spec.items() if needed]
-        optional = [k for k, needed in spec.items() if not needed]
+        # An older protocol's schema may lack a newer optional field (press count).
+        optional = [k for k, needed in spec.items() if not needed and k in props]
         for n in range(len(optional) + 1):
             for extra in combinations(optional, n):
                 keys = required + list(extra)

@@ -33,7 +33,7 @@ Three further cases verified on all three engines or builds. They ran without `-
 | `NG_full_03_t01977` | Baurus in the Sanctum showed different dialogue from the prison case. | [R2](baurus-retail.png) | [V9](baurus-vib.png) |
 | `NG_v3_02_t02184` | Both engines showed Emperor Uriel Septim in all three post-input captures per trial. | [R3](emperor-retail.png) | [V10](emperor-vib.png) |
 
-The Emperor's background differs. The repeated positive pairs scored 46.81% visual and 50% state similarity on both builds. Both Sanctum conversations start inside the cell, so they do not resolve the earlier [door arrival difference](../../issues/G-122/README.md). The speaker check verifies entry into dialogue, without testing the exact line or a response choice. [H-224](../../issues/H-224/README.md) covers an unrelated tutorial notification that initially caused a false rejection in a prison control.
+The Emperor's background differs. The repeated positive pairs scored 46.81% visual and 50% state similarity on both builds. Both Sanctum conversations start inside the cell, so they do not resolve the earlier [door arrival difference](../../issues/G-122/README.md). The speaker check verifies entry into dialogue, without testing the exact line or a response choice. [AI-35](../../issues/AI-35/README.md) covers an unrelated tutorial notification that initially caused a false rejection in a prison control.
 
 ## Combat differences and controls
 
@@ -49,7 +49,7 @@ The investigator kept approach and aim inputs in both conditions, removing attac
 
 ## Functional review
 
-The [updated investigation rules](../../AI_PLAY_INVESTIGATION.md#functional-parity) were applied to these ten cases and the two earlier door cases. The original `repeatable_difference` labels and `STATE/SYSTEM FAILURE` verdicts in the archived JSON describe the earlier comparator. [H-226](../../issues/H-226/README.md) records the corrected classification. All seven verified effects here and both door effects retained their results. Both G-123 encounters moved behind the remaining candidates in a discovery-only check for builds 135 and 151.
+The [updated investigation rules](../../AI_PLAY_INVESTIGATION.md#functional-parity) were applied to these ten cases and the two earlier door cases. The original `repeatable_difference` labels and `STATE/SYSTEM FAILURE` verdicts in the archived JSON describe the earlier comparator. [AI-36](../../issues/AI-36/README.md) records the corrected classification. All seven verified effects here and both door effects retained their results. Both G-123 encounters moved behind the remaining candidates in a discovery-only check for builds 135 and 151.
 
 ## Timing recheck
 

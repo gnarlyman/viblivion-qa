@@ -1,6 +1,6 @@
 # H-500: `--weather-sync` stalls `@repro` scripts
 
-- **Domain:** Harness / QA Runner & Scripts (`@repro` × weather pin). This ID is chosen high to avoid the other session's H-281+ range.
+- **Domain:** Harness / QA Runner & Scripts (`@repro` × weather pin). This ID is chosen high to avoid the other session's AI-87+ range.
 - **Status:** ~~Open~~ Fixed on main by [#26](https://github.com/gnarlyman/viblivion-qa/pull/26) (`f6449ab`).
 - **Finding:**
   - With `--weather-sync`, the runner's weather pin types into the console while an `@repro` script (run through `s_repro_idle_long`) is inside `@wait`.

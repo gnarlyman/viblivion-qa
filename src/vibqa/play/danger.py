@@ -264,3 +264,38 @@ def assess(obs: dict, turns: list[dict]) -> dict:
         "priority": "get safe and heal if needed" if in_danger else "heal before advancing",
         "recent_damage_hp": round(damage, 1),
     }
+
+
+ENGAGE_RANGE = 2000.0
+
+
+def engagement(visible: dict) -> dict | None:
+    """Advise fighting a lone foe instead of backing away inside its range (AI-251 v8 died that way)."""
+    foes = [
+        a for a in visible.get("nearby") or ()
+        if a.get("hostile") and not a.get("dead") and isinstance(a.get("dist"), (int, float))
+        and a["dist"] <= ENGAGE_RANGE
+    ]
+    hp, top = visible.get("hp"), visible.get("max_hp") or visible.get("observed_hp_peak")
+    if not foes or not isinstance(hp, (int, float)) or not isinstance(top, (int, float)) or top <= 0:
+        return None
+    foes.sort(key=lambda a: a["dist"])
+    first = foes[0]
+    out = {"hostiles": len(foes), "nearest": {k: first.get(k) for k in ("ref", "name", "dist", "health_pct")}}
+    if hp / top < 0.5:
+        out["advice"] = (
+            "Low HP with a hostile near. Heal if a cast can land, otherwise leave along the way you "
+            "came, toward safety, not deeper into unknown ground."
+        )
+    elif len(foes) == 1:
+        out["advice"] = (
+            "One hostile. Backing away from a caster or archer keeps you in its range while it hits "
+            "you, and a long retreat can pull in its allies. If your class fights, attack it with its "
+            "ref (guarded style if it hits hard) and heal after the kill."
+        )
+    else:
+        out["advice"] = (
+            "Several hostiles. Do not fight them together: back away along the way you came so the "
+            "nearest follows alone, then attack it. Leave if more keep coming."
+        )
+    return out

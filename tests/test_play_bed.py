@@ -186,7 +186,7 @@ def test_wait_hour_is_fixed_and_validates_actual_mp_after_countdown_and_fade():
 @pytest.mark.parametrize(
     "state,outcome",
     [
-        ({"mp": 80}, "restored"), ({"possessions": {}}, "unavailable"),
+        ({"mp": 80}, "mp_full"), ({"possessions": {}}, "unavailable"),
         ({"mp": None}, "unavailable"), ({"nearby_ok": False}, "interrupted"),
         ({"body": {"swimming": 1}}, "unsafe"),
         ({"nearby": [{"ref": "00000098", "pos": [50, 0, 0], "hostile": 1, "dead": 0}]}, "unsafe"),

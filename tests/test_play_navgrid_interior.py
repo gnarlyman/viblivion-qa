@@ -500,3 +500,15 @@ def test_real_wawnet_inn_route_goes_round_on_its_floors() -> None:
     inn.z_tol = None
     naive = inn.route(start, nerussa, off_factor=skills.OFF_GRID_LAND)
     assert any(p[2] > 1050.0 for p in naive[:-1])
+
+
+def test_travel_refuses_a_blind_walk_toward_a_goal_far_below():
+    # DeepSeek v15be t2: portal 2071 below and 880 away, no grid route; the walk fell to its death.
+    room = _Room(None, interior=False)
+    room.cur["pos"] = [0, 0, 4382]
+    out = skills.travel(room, [0, 880, 2311])
+    assert out["outcome"] == "no_safe_route" and out["dz"] == -2071
+    assert room.cur["pos"] == [0, 0, 4382]
+    gentle = _Room(None, interior=False)
+    gentle.cur["pos"] = [0, 0, 1214]
+    assert skills.travel(gentle, [0, 420, 914])["outcome"] != "no_safe_route"

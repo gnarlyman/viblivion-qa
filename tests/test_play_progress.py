@@ -33,6 +33,79 @@ def test_unchanged_scene_with_alternating_actions_produces_bounded_recovery_evid
     assert not progress.stalled and not progress.alert
 
 
+def test_jumping_in_place_is_acrobatics_practice_with_its_own_limit():
+    def jump(i):
+        row = record(i, target={"ref": "0003787D", "dead": False})
+        row["action"] = {"type": "press", "key": "jump"}
+        return row
+
+    p = Progress()
+    for i in range(59):
+        p.observe(jump(i))
+        assert not p.stalled and not p.alert
+    p.observe(jump(59))
+    assert p.stalled and "practice" in p.alert
+    p = Progress()
+    for i in range(30):
+        p.observe(jump(i))
+    p.observe(record(30))
+    assert not p.stalled
+
+
+def test_failed_escapes_with_falling_hp_raise_a_trapped_alert_across_doors():
+    # AI-251 v15p/v15q at Gweden Farm: locked exits, heals refused, HP 44 to 22 without a blow.
+    def flee(i, typ, outcome, hp, cell):
+        row = record(i, hp=hp, cell=cell, last={"result": {"outcome": outcome, "frames": 10}})
+        row["action"] = {"type": typ, "ref": "0003AA86"} if typ in ("retreat", "go_to") else {"type": typ}
+        return row
+
+    p = Progress()
+    plan = [("retreat", "danger", 44), ("heal", "unsafe", 42), ("go_to", "arrived", 40),
+            ("activate", "cell_changed", 38), ("retreat", "danger", 35), ("go_to", "arrived", 33)]
+    for i, (typ, outcome, hp) in enumerate(plan):
+        p.observe(flee(i, typ, outcome, hp, "aa" if i % 2 else "bb"))
+    assert p.alert and p.alert.startswith("Trapped") and "guarded" in p.alert and not p.stalled
+    attack = flee(6, "attack", "hp_low", 30, "aa")
+    p.observe(attack)
+    assert not (p.alert or "").startswith("Trapped")
+    calm = Progress()
+    for i in range(8):
+        calm.observe(flee(i, "go_to", "arrived", 100, "aa"))
+    assert not (calm.alert or "").startswith("Trapped")
+
+
+def test_empty_repair_list_is_remembered_until_the_player_is_hurt():
+    p = Progress()
+    row = record(0, hp=126, menu={"kind": "item_selection", "options": [], "nothing_to_repair": "x"})
+    p.observe(row)
+    assert p.gear_full_hp == 126
+    p.observe(record(1, hp=126))
+    assert p.gear_full_hp == 126
+    p.observe(record(2, hp=90))
+    assert p.gear_full_hp is None
+
+
+def test_casting_in_place_with_skill_checks_between_is_practice():
+    # AI-251 v15n: Shield casts with a skills or effects check between them ended as "same action".
+    def cast(i):
+        row = record(i)
+        row["action"] = {"type": "press", "key": "cast"}
+        return row
+
+    def check(i, topic):
+        row = record(i, last={"result": {"frames": 0, "outcome": "read"}})
+        row["action"] = {"type": "consult", "topic": topic, "query": "Alteration"}
+        return row
+
+    p = Progress()
+    for i in range(0, 40, 4):
+        p.observe(cast(i))
+        p.observe(cast(i + 1))
+        p.observe(check(i + 2, "skills"))
+        p.observe(check(i + 3, "effects"))
+        assert not p.stalled
+
+
 def test_research_is_not_failed_movement_and_has_its_own_limit():
     def read(i, query):
         row = record(i, last={"result": {"frames": 0, "outcome": "read"}})

@@ -91,7 +91,8 @@ def test_maxed_free_round_can_still_have_a_separate_live_bribe_quote():
         v3._persuasion_wheel(result, tiles, 1, 1)
         return result["persuasion"]
 
-    assert offer("Done", "Bribe")["bribe"] == {"gold": 17, "disposition_bonus": 10}
+    terms = {"gold": 17, "disposition_bonus": 10, "disposition_if_paid": 64, "worth_it": v3.BRIBE_WORTH}
+    assert offer("Done", "Bribe")["bribe"] == terms
     assert offer("Done", "Bribe")["free_round"] is False
     assert "bribe" not in offer("Done")
     tiles[-1]["tg"] = 0
@@ -130,7 +131,9 @@ def test_hovered_persuasion_buttons_need_enabled_target_visible_child_and_actual
         v3._persuasion_wheel(out, tiles, 1, 1)
         return out.get("persuasion", {})
 
-    assert offer()["bribe"] == {"gold": 17, "disposition_bonus": 7}
+    assert offer()["bribe"] == {
+        "gold": 17, "disposition_bonus": 7, "disposition_if_paid": 71, "worth_it": v3.BRIBE_WORTH,
+    }
     for field, value in (("tg", 0), ("v", 0)):
         tiles[3][field] = value
         assert "bribe" not in offer()
@@ -142,6 +145,23 @@ def test_hovered_persuasion_buttons_need_enabled_target_visible_child_and_actual
     assert "bribe" not in offer()
     tiles[1]["tg"] = 0
     assert not offer()
+
+
+def test_wheel_gives_parsed_bribe_terms_instead_of_loose_text_fragments():
+    # AI-256: mid-round, the text showed "4", "gp for", "21" and DeepSeek paid 21 gold thinking it was 4.
+    raw = _round()
+    raw["menu_tiles"] += [
+        dict(i=40, n="persuasion_bribe_amount", s="21", v=1),
+        dict(i=41, n="persuasion_bribe_disposition_amount", s="4", v=1),
+        dict(i=42, id=30, n="persuasion_bribe_button", s="Bribe", v=1, tg=1, a=255, x=10, y=10, w=40, h=20),
+    ]
+    view = v3.public_menu(v3.menu_of(raw, clean=True))
+    assert "Bribe" in [o["label"] for o in view["options"]]
+    assert view["wheel"]["bribe"] == {
+        "gold": 21, "disposition_bonus": 4, "disposition_if_paid": 46, "worth_it": v3.BRIBE_WORTH,
+    }
+    raw["menu_tiles"][-3]["s"] = "?"
+    assert "bribe" not in v3.public_menu(v3.menu_of(raw, clean=True))["wheel"]
 
 
 def test_compare_rotated_sizes_over_whole_round_without_committing_to_a_click():

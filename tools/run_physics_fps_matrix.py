@@ -265,7 +265,7 @@ def run_matrix(
     pending_jobs: list[tuple[str, int, str, int, str]] = []
 
     for interp in interp_modes:
-        ini_list = [("HAVOK", "bPhysicsInterpolation", str(int(interp)))] if int(interp) == 1 else []
+        ini_list = [("HAVOK", "bPhysicsInterpolation", "0")] if int(interp) == 0 else []
         ini_dict = ini_overrides_dict(ini_list)
         for sc_name in scenarios:
             r_ref = retail_runs.get(sc_name)
@@ -331,7 +331,7 @@ def run_matrix(
             shim_jitter_mean_fps(parse_shim_jitter_rates(jit_spec)) if jit_spec else float(fps_val)
         )
         timeout_s = min(1800, max(180, int(exit_f * 0.06 * max(1.0, eff_rate / 60.0)) + 180))
-        ini_list = [("HAVOK", "bPhysicsInterpolation", "1")] if int(interp) == 1 else None
+        ini_list = [("HAVOK", "bPhysicsInterpolation", "0")] if int(interp) == 0 else None
         r_ref = retail_runs.get(sc_name)
         r_id = int(r_ref["id"]) if (r_ref and r_ref.get("status") == "ok") else None
         sc_ws = bool(((r_ref or {}).get("summary") or {}).get("weather_sync", False))

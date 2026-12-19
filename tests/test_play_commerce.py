@@ -356,3 +356,70 @@ def test_books_letters_scripted_skill_or_unresolved_scrolls_are_not_trade_candid
     index = _scroll_master(tmp_path, **change)
     source = _session(index, [dict(id="000888BF", ft=21, count=1, equipped=False)])
     assert commerce.assess(source)["rows"] == []
+
+def test_purchase_shows_what_you_already_carry():
+    held = dict(items_complete=True, items=[
+        dict(id="000105E3", ft=19, count=1), dict(id="0000000F", ft=27, count=44),
+    ])
+    names = {"000105E3": "Novice Mortar & Pestle", "0000000F": "Gold"}
+
+    def name_of(_, fid):
+        return names.get(fid)
+
+    stock = dict(kind="container", showing="container", barter=dict(your_gold=44), options=[
+        dict(i=0, label="Novice Mortar & Pestle", stats=dict(value=44, count=2)),
+        dict(i=1, label="Novice Calcinator", stats=dict(value=88)),
+        dict(i=2, label="Exit"),
+    ])
+    commerce.annotate_sale(stock, held, name_of)
+    mortar, calcinator, leave = stock["options"]
+    assert mortar["you_carry"] == 1 and "buy_warning" in mortar
+    assert "you_carry" not in calcinator and "you_carry" not in leave
+    question = dict(kind="message", text=["Buy Novice Mortar & Pestle for 44 gold?"], options=[])
+    commerce.annotate_sale(question, held, name_of)
+    assert question["purchase"]["you_carry"] == 1
+    other = dict(kind="message", text=["Buy Novice Calcinator for 88 gold?"], options=[])
+    commerce.annotate_sale(other, held, name_of)
+    assert "purchase" not in other
+
+
+def test_healing_potion_purchase_warns_when_a_heal_spell_is_known():
+    held = dict(items_complete=True, items=[dict(id="0000000F", ft=27, count=90)])
+
+    def name_of(_, fid):
+        return {"0000000F": "Gold"}.get(fid)
+
+    stock = dict(kind="container", showing="container", barter=dict(your_gold=90), options=[
+        dict(i=0, label="Light Potion of Healing", stats=dict(value=30)),
+        dict(i=1, label="Potion of Fortify Speed", stats=dict(value=40)),
+    ])
+    commerce.annotate_sale(stock, held, name_of, "Heal Minor Wounds")
+    potion, other = stock["options"]
+    assert "Heal Minor Wounds" in potion["buy_warning"] and "you_carry" not in potion
+    assert "buy_warning" not in other
+    question = dict(kind="message", text=["Buy Light Potion of Healing for 30 gold?"], options=[])
+    commerce.annotate_sale(question, held, name_of, "Heal Minor Wounds")
+    assert "planned dangerous fight" in question["purchase"]["buy_warning"]
+    plain = dict(kind="message", text=["Buy Light Potion of Healing for 30 gold?"], options=[])
+    commerce.annotate_sale(plain, held, name_of)
+    assert "purchase" not in plain
+
+
+def test_another_grade_of_a_carried_apparatus_is_warned_against():
+    held = dict(items_complete=True, items=[
+        dict(id="000105E3", ft=19, count=1), dict(id="0000000F", ft=27, count=11),
+    ])
+    names = {"000105E3": "Apprentice Mortar & Pestle", "0000000F": "Gold"}
+    question = dict(kind="message", text=["Buy Novice Mortar and Pestle for 11 gold?"], options=[])
+    commerce.annotate_sale(question, held, lambda _, fid: names.get(fid))
+    assert "already carry a mortar" in question["purchase"]["buy_warning"]
+    other = dict(kind="message", text=["Buy Novice Retort for 30 gold?"], options=[])
+    commerce.annotate_sale(other, held, lambda _, fid: names.get(fid))
+    assert "purchase" not in other
+
+
+def test_repair_hammer_purchase_says_to_look_for_a_free_one_first():
+    held = dict(items_complete=True, items=[dict(id="0000000F", ft=27, count=29)])
+    question = dict(kind="message", text=["Buy Repair Hammer for 20 gold?"], options=[])
+    commerce.annotate_sale(question, held, lambda _, fid: {"0000000F": "Gold"}.get(fid))
+    assert 'Survey "supplies repair"' in question["purchase"]["buy_warning"]

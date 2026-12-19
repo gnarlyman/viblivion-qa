@@ -22,6 +22,7 @@ def _session():
         world=SimpleNamespace(providers={"0000000A": {"base": "0000000B", "offers": ["Trainer Block"]}}),
         training_focus=(),
         magic=None,
+        lesson_gold_reserve=0,  # these tests cover affordability; AI-261 reserve separately
         cur={
             "pos": [0, 0, 0], "nearby": [person],
             "possessions": {"items": [dict(ft=20, id="10", equipped=True, count=1)]},
@@ -172,7 +173,8 @@ def test_minor_lesson_budget_filters_unavailable_work_and_preserves_healing_rese
     assert opportunities.query(s, "lessons")["lessons"][0]["skill"] == "Block"
     assert "lesson_without_reserve" not in opportunities.query(s, "lessons")
     s.cur["possessions"]["items_complete"] = False
-    assert opportunities.query(s, "lessons") == {"outcome": "no_match"}
+    unknown_gold = opportunities.query(s, "lessons")  # no priced lessons, but practice is still free (AI-260)
+    assert "lessons" not in unknown_gold and unknown_gold["free_practice"]
 
 
 def test_checked_potion_shelves_preserve_uncertainty_and_offer_a_previous_quote():
@@ -679,3 +681,24 @@ def test_live_trainers_require_identity_and_known_safe_status(change):
     assert "possible_trainer" not in row["minor"]["Block"]
     s.saved_stats.pop("class_id")
     assert opportunities.query(s)["outcome"] == "unavailable"
+
+
+def test_a_held_back_lesson_hides_its_paid_lesson_history_and_shows_free_practice(monkeypatch):
+    """AI-261 v15ag t195: past lesson ranks beside past guarding made the held-back lesson look better."""
+    s = _session()
+    s.lesson_gold_reserve = 3000
+    s.progress = Progress()
+    s.training.use_settings["ftrainingcostmult"] = 10
+    s.cur["possessions"].update(items_complete=True, items=[dict(id="F", count=500)])
+    record = dict(intervals=3, with_progress=3, ranks_gained=3)
+    monkeypatch.setattr(s.progress.practice, "history", lambda t, skill: {
+        "paid lessons": record, "guarding in combat": record,
+    } if skill == "Block" else {"paid lessons": record} if skill == "Armorer" else {})
+    minor = opportunities.query(s, "Endurance")["opportunities"]["Endurance"]["minor"]
+    assert list(minor["Block"]["prior_save_intervals"]) == ["guarding in combat"]
+    assert "3000" in minor["Block"]["lessons_held_back"] and minor["Block"]["practice_free"]
+    assert "prior_save_intervals" not in minor["Armorer"]
+    s.cur["possessions"]["items"][0]["count"] = 5000
+    minor = opportunities.query(s, "Endurance")["opportunities"]["Endurance"]["minor"]
+    assert "paid lessons" in minor["Block"]["prior_save_intervals"]
+    assert "lessons_held_back" not in minor["Block"]

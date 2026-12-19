@@ -310,11 +310,20 @@ class Walkthrough:
     def recent_request(
         self, turn: int, cell: str | None, passage: dict | None, *, invalidate: bool = False,
     ) -> dict | None:
-        """Keep one requested reference briefly. A reminder never extends its own lifetime."""
+        """Keep the last offered reference briefly. A reminder never extends its own lifetime.
+
+        Guard orders and arrival reminders are one-shot inputs. Keeping them visible for the next
+        few turns lets the driver compare the result of the action they prompted with their
+        success condition (for example a retreat that stopped short of the wall).
+        """
         if not self.reference or not cell or invalidate:
             self._request = None
         elif passage:
-            self._request = (turn, cell, passage) if passage.get("reason") == "requested" else None
+            self._request = (
+                (turn, cell, passage)
+                if passage.get("reason") in ("requested", "speech", "arrival")
+                else None
+            )
         elif self._request:
             when, origin, entry = self._request
             if cell != origin or not 0 <= turn - when <= 6:

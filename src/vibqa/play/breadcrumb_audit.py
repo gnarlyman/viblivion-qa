@@ -10,7 +10,13 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from vibqa.play import agenda, belongings, checkpoints, protocol, store, v3
-from vibqa.play.drivers import MODEL_DRIVERS, RECENT_TURNS, DecisionRequest, user_prompt
+from vibqa.play.drivers import (
+    CHAT_DRIVERS,
+    MODEL_DRIVERS,
+    RECENT_TURNS,
+    DecisionRequest,
+    user_prompt,
+)
 from vibqa.play.judge import judge_for
 
 _GOAL = Path(__file__).parent / "goals" / "new_game.json"
@@ -377,7 +383,7 @@ def _model_calls(rows: list[dict], driver: str) -> list[dict]:
             attempt = 0
             continue
         if (
-            driver == "openai-compatible"
+            driver in CHAT_DRIVERS
             or row.keys() != fields
             or row["transport"] is not True
             or row["source"] != "model"

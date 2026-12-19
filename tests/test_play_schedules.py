@@ -43,6 +43,58 @@ def test_daily_cell_and_reference_schedules_are_conditional_leads(tmp_path):
         assert vision.schedule_hint(sample, "living Mira Vale")["possible_places"][0]["place"] == "Old Inn"
 
 
+def test_conditional_lead_names_the_unconditional_place_to_try_next():
+    # AI-251 v16o: Orgnolf's conditional Great Hall entry came before his unconditional Private Quarters.
+    cells = {n: world._Cell(place, None, None) for n, place in enumerate(["", "Quarters", "Hall"])}
+    person = world._Record(99, 1, "NPC_", "Orgnolf Hairy-Legs", (0, 0, 0))
+    schedules = {"00000063": [(6, 18, 2, True, []), (6, 18, 1, False, [])]}
+    atlas = world.World(cells, {}, [person], schedules=schedules)
+    leads = atlas.schedule("Orgnolf Hairy-Legs", 15)
+    assert leads["possible_places"][0]["place"] == "Hall"
+    assert leads["if_not_found"]["place"] == "Quarters" and not leads["if_not_found"]["conditional"]
+    plain = world.World(cells, {}, [person], schedules={"00000063": [(6, 18, 1, False, [])]})
+    assert "if_not_found" not in plain.schedule("Orgnolf Hairy-Legs", 15)
+
+
+def test_off_hours_say_wait_for_the_next_window_instead_of_searching():
+    # AI-257: both models searched for Orgnolf room to room at night, when no routine placed him anywhere.
+    cells = {n: world._Cell(place, None, None) for n, place in enumerate(["", "Quarters", "Hall", "Town"])}
+    person = world._Record(99, 1, "NPC_", "Orgnolf Hairy-Legs", (0, 0, 0))
+    schedules = {"00000063": [(6, 18, 2, True, []), (6, 18, 1, False, []), (16, 4, 3, True, [])]}
+    atlas = world.World(cells, {}, [person], schedules=schedules)
+    night = atlas.schedule("Orgnolf Hairy-Legs", 1.5)
+    assert night["game_time"] == "01:30"
+    assert not any(p["now"] for p in night["possible_places"])
+    assert night["not_scheduled_now"]["next_window_starts"] == "06:00"
+    assert night["not_scheduled_now"]["hours_to_wait"] == 5
+    day = atlas.schedule("Orgnolf Hairy-Legs", 17.0)
+    assert "not_scheduled_now" not in day
+    assert {p["place"] for p in day["possible_places"] if p["now"]} == {"Hall", "Quarters", "Town"}
+    # The unconditional routine sets the time to return; a conditional one may never start.
+    routine = {"00000063": [(3, 1, 2, True, []), (8, 10, 1, False, [])]}
+    late = world.World(cells, {}, [person], schedules=routine)
+    assert late.schedule("Orgnolf Hairy-Legs", 1.0)["not_scheduled_now"]["next_window_starts"] == "08:00"
+    unknown = atlas.schedule("Orgnolf Hairy-Legs", None)
+    assert "game_time" not in unknown and "not_scheduled_now" not in unknown
+    assert "now" not in unknown["possible_places"][0]
+
+
+def test_an_empty_current_place_points_to_the_next_firm_window_not_short_waits():
+    # AI-251 v17d: Countess Valga's 06:00-08:00 dining place was empty at 06:47; the throne opens at 08:00.
+    cells = {n: world._Cell(place, None, None) for n, place in enumerate(["", "Quarters", "Hall", "Throne"])}
+    person = world._Record(99, 1, "NPC_", "Arriana Valga", (0, 0, 0))
+    schedules = {"00000063": [(8, 10, 3, False, []), (6, 2, 2, False, []), (0, 6, 1, False, [])]}
+    atlas = world.World(cells, {}, [person], schedules=schedules)
+    dawn = atlas.schedule("Arriana Valga", 6.8)
+    assert [p["place"] for p in dawn["possible_places"] if p["now"]] == ["Hall"]
+    assert dawn["if_not_seen_now"]["next_window_starts"] == "08:00"
+    assert dawn["if_not_seen_now"]["hours_to_wait"] == 2
+    assert "in Throne after 08:00" in dawn["if_not_seen_now"]["hint"]
+    soon = atlas.schedule("Arriana Valga", 7.5)["if_not_seen_now"]
+    assert (soon["next_window_starts"], soon["hours_to_wait"]) == ("08:00", 1)
+    assert "if_not_seen_now" not in atlas.schedule("Arriana Valga", None)
+
+
 def test_package_prerequisites_filter_only_known_direct_stage_conflicts():
     cells = {n: world._Cell(place, None, None) for n, place in enumerate(["", "Home", "Farm", "Inn"])}
     inn = world._Record(99, 1, "NPC_", "Mira Vale", (0, 0, 0))

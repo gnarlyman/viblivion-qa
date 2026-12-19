@@ -1,4 +1,4 @@
-/** Explicit, single-run launches. Only the server chooses executable paths, endpoints and credentials. */
+/** Explicit, single-run launches. Only the server chooses executable paths, endpoints and stored credentials. */
 import { cardHead, esc, fmtRelative, pageHeader } from "../api.js";
 
 export async function playRequest(path, body) {
@@ -15,9 +15,24 @@ export async function playRequest(path, body) {
   return { ...data, pending: response.status === 202 };
 }
 
+async function keyRequest(path, method, body) {
+  const response = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Vibqa-Action": "play" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data.detail;
+    throw new Error(Array.isArray(detail) ? detail.map(e => `${e.loc.at(-1)} · ${e.msg}`).join(" / ")
+      : detail || "The server could not update the API key.");
+  }
+  return data;
+}
+
 const providers = {
   "codex-cli": "Codex CLI", "claude-cli": "Claude CLI",
-  "openai-compatible": "OpenAI-compatible API", mock: "Scripted control",
+  "openai-compatible": "OpenAI-compatible API", deepseek: "DeepSeek API", mock: "Scripted control",
 };
 const choices = (values) => values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
 const title = id => id.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -41,6 +56,7 @@ export async function renderStart(root, from) {
     return;
   }
   const { builds, goals, drivers, source, defaults, max_recoveries } = options;
+  options.key_status ||= {};
   const group = (mode, label) => `<optgroup label="${label}">${goals.filter(g => g.mode === mode)
     .map(g => `<option value="${esc(g.id)}">${esc(title(g.id))}</option>`).join("")}</optgroup>`;
   panel.innerHTML = `<form class="ai-launch-form">
@@ -67,9 +83,22 @@ export async function renderStart(root, from) {
         ${field("model", "Model ID", '<input name="model" class="input mono" required list="ai-models" maxlength="200" autocomplete="off" placeholder="Enter a model ID">')}
         <datalist id="ai-models"></datalist>
         ${select("plan", "Scripted plan", "")}
-        ${select("effort", "Reasoning effort", '<option value="">Server default</option>' + choices(["minimal", "low", "medium", "high", "xhigh", "max"]))}
+        ${select("effort", "Reasoning effort", '<option value="">Server default</option><option value="none" data-deepseek-only>None (non-thinking)</option>' + choices(["minimal", "low", "medium", "high", "xhigh", "max"]))}
       </div>
       <div class="ai-driver-note muted"></div>
+      <div class="ai-key-box" hidden>
+        <div class="ai-key-head">
+          <span class="field-label ai-key-title">API key</span>
+          <span class="ai-key-status"></span>
+        </div>
+        <div class="ai-key-row">
+          <input class="input mono" type="password" name="api_key" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="Paste a new API key">
+          <button type="button" class="btn btn-sm btn-primary ai-key-save">Save key</button>
+          <button type="button" class="btn btn-sm btn-ghost ai-key-clear">Clear saved key</button>
+        </div>
+        <div class="ai-key-help muted small"></div>
+        <div class="ai-key-msg muted small" role="status"></div>
+      </div>
       <label class="ai-toggle"><input type="checkbox" name="images"> Allow the model to request screenshots</label>
       ${field("label", "Run label (optional)", '<input name="label" class="input" maxlength="80" placeholder="Use the generated session ID">')}
     </section>
@@ -95,10 +124,15 @@ export async function renderStart(root, from) {
   </form>`;
   const form = panel.querySelector("form");
   const el = form.elements;
-  const submit = form.querySelector("button");
+  const submit = form.querySelector('button[type="submit"]');
   const error = form.querySelector('[role="alert"]');
   const hint = form.querySelector(".ai-launch-place");
   const saveBox = form.querySelector(".ai-launch-saves");
+  const keyBox = form.querySelector(".ai-key-box");
+  const keyInput = el.api_key;
+  const keySave = form.querySelector(".ai-key-save");
+  const keyClear = form.querySelector(".ai-key-clear");
+  const keyMessage = form.querySelector(".ai-key-msg");
   const fieldVisible = (name, visible) => {
     el[name].disabled = !visible;
     el[name].closest("label").hidden = !visible;
@@ -113,15 +147,70 @@ export async function renderStart(root, from) {
   const selectedGoal = () => goals.find(g => g.id === el.goal.value);
   const scripted = () => el.driver.value === "mock";
   const usingSave = () => el.start.value === "save";
-  let busy = false, searchId = 0, matches = [], timer;
+  let busy = false, keyBusy = false, searchId = 0, matches = [], timer;
+
+  function updateKeyBox() {
+    const driver = el.driver.value;
+    const info = options.key_status?.[driver];
+    const show = Boolean(info?.required) && !scripted();
+    keyBox.hidden = !show;
+    if (!show) return;
+    keyBox.querySelector(".ai-key-title").textContent =
+      driver === "deepseek" ? "DeepSeek API key" : "API key";
+    const status = keyBox.querySelector(".ai-key-status");
+    status.className = "ai-key-status " + (info.available ? "is-ready" : "is-missing");
+    status.textContent = info.saved ? "Saved on server"
+      : info.environment ? "From server environment" : "Not set";
+    keyBox.querySelector(".ai-key-help").textContent = info.saved
+      ? `Using the saved key.${info.environment ? " It overrides the server environment value for WebUI runs." : ""} The key is never shown again.`
+      : info.environment ? "Using the server environment value. Save a key here to override it for WebUI runs."
+      : "No API key is set. Save one here to start runs.";
+    keyInput.placeholder = info.saved ? "Paste a replacement API key" : "Paste a new API key";
+    keySave.disabled = keyBusy || !keyInput.value.trim();
+    keyClear.disabled = keyBusy || !info.saved;
+  }
+
+  async function changeKey(clear) {
+    const driver = el.driver.value;
+    const info = options.key_status?.[driver];
+    if (!info?.required || keyBusy) return;
+    keyMessage.textContent = "";
+    keyMessage.classList.remove("is-error");
+    if (!clear && !keyInput.value.trim()) {
+      keyMessage.textContent = "Enter a new API key first.";
+      keyMessage.classList.add("is-error");
+      return;
+    }
+    keyBusy = true;
+    updateKeyBox();
+    try {
+      const data = await keyRequest(`/api/ai/keys/${encodeURIComponent(driver)}`,
+        clear ? "DELETE" : "POST", clear ? null : { api_key: keyInput.value });
+      options.key_status = { ...options.key_status, [driver]: data.key_status };
+      drivers[driver] = data.driver_error || "";
+      keyInput.value = "";
+      keyMessage.textContent = clear ? "Saved key cleared." : "API key saved on the server.";
+    } catch (err) {
+      keyMessage.textContent = err.message || "Could not update the API key.";
+      keyMessage.classList.add("is-error");
+    } finally {
+      keyBusy = false;
+      update();
+    }
+  }
 
   function update() {
     const seed = el.start.value === "seed";
     const driver = el.driver.value;
-    fieldVisible("effort", driver === "codex-cli");
+    const noneEffort = el.effort.querySelector('option[value="none"]');
+    noneEffort.hidden = noneEffort.disabled = driver !== "deepseek";
+    if (driver !== "deepseek" && el.effort.value === "none") el.effort.value = "";
+    fieldVisible("effort", driver === "codex-cli" || driver === "deepseek" || driver === "claude-cli");
     fieldVisible("plan", scripted());
     fieldVisible("model", !scripted());
-    fieldVisible("images", !seed && !scripted());
+    const textOnly = driver === "deepseek" && el.model.value.trim() === "deepseek-v4-pro";
+    fieldVisible("images", !seed && !scripted() && !textOnly);
+    if (textOnly) el.images.checked = false;
     fieldVisible("sample", !seed);
     fieldVisible("recoveries", !seed && !scripted());
     const mode = el.limit_mode.value;
@@ -141,6 +230,9 @@ export async function renderStart(root, from) {
       ? selectedGoal().planning ? "This control only waits. A required planning turn will end it."
         : "Runs a fixed plan with no model calls."
       : driver === "openai-compatible" ? "Uses the endpoint and credentials configured on the server."
+      : driver === "deepseek" ? (defaults.driver === "deepseek"
+        ? "Uses the server’s configured DeepSeek endpoint and key. DeepSeek Flash accepts screenshots; V4 Pro is text-only."
+        : "Uses DeepSeek’s official API with DEEPSEEK_API_KEY. DeepSeek Flash accepts screenshots; V4 Pro is text-only.")
       : "Uses the server’s CLI login. You can enter any model ID it supports.";
     const save = matches.find(n => n.node_id === el.from_node.value);
     hint.textContent = save ? [save.level && `Level ${save.level}`, save.location, save.event,
@@ -154,13 +246,15 @@ export async function renderStart(root, from) {
       seed ? "Prepared QA save · Compass hints available" : "Quest markers off",
       usingSave() ? "New branch" : "", scripted() ? "No model cost" : "Model usage may incur charges",
     ].filter(Boolean).join(" · ");
+    updateKeyBox();
     submit.disabled = busy || !!warning || (usingSave() && !save);
   }
 
   function driverChanged() {
     const d = el.driver.value;
     const suggestions = { "codex-cli": ["gpt-6.1-terra", "gpt-6.2-sol"],
-      "claude-cli": ["claude-sonnet-5-5"], "openai-compatible": [] };
+      "claude-cli": ["claude-sonnet-5-5"], "openai-compatible": [],
+      deepseek: ["deepseek-flash", "deepseek-v4-pro"] };
     const ids = [...new Set([source?.driver === d && source.model, defaults.driver === d && defaults.model,
       ...(suggestions[d] || [])].filter(Boolean))];
     form.querySelector("datalist").innerHTML = choices(ids);
@@ -215,11 +309,28 @@ export async function renderStart(root, from) {
   }
   el.driver.addEventListener("change", () => {
     el.images.checked = el.driver.value === defaults.driver && defaults.images;
+    keyInput.value = "";
+    keyMessage.textContent = "";
+    keyMessage.classList.remove("is-error");
     driverChanged();
   });
   el.goal.addEventListener("change", goalChanged);
   el.start.addEventListener("change", search);
   el.build_id.addEventListener("change", search);
+  el.model.addEventListener("input", update);
+  keySave.addEventListener("click", () => changeKey(false));
+  keyClear.addEventListener("click", () => changeKey(true));
+  keyInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      changeKey(false);
+    }
+  });
+  keyInput.addEventListener("input", () => {
+    keyMessage.textContent = "";
+    keyMessage.classList.remove("is-error");
+    updateKeyBox();
+  });
   el.search.addEventListener("input", () => {
     ++searchId;
     matches = [];

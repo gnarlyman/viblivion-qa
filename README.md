@@ -117,7 +117,7 @@ Press `?` anywhere in the WebUI to view keyboard shortcuts (`1`–`7` view modes
 
 ## CLI Reference
 
-[Autonomous AI play](docs/AI_PLAY_MODELS.md) supports Claude CLI, Codex CLI and local or hosted OpenAI-compatible Chat Completions endpoints. Select a provider and model per session with `vibqa play start --driver ... --model ...`.
+[Autonomous AI play](docs/AI_PLAY_MODELS.md) supports Claude CLI, Codex CLI, DeepSeek and local or hosted OpenAI-compatible Chat Completions endpoints. Select a provider and model per session with `vibqa play start --driver ... --model ...`.
 
 [Investigate tutorial checkpoints](docs/AI_PLAY_INVESTIGATION.md) with `vibqa play investigate`. It selects an interaction, repeats it on Retail and Viblivion with an omission control, and can register a verified case for shim sweeps.
 

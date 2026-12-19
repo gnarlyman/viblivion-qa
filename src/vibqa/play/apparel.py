@@ -38,18 +38,59 @@ class Piece:
     base: float
     weight: float
     enchanted: bool
+    heavy: bool = False  # BMDT general flag 0x80 (Iron, Steel, Dwarven ... are heavy)
 
     def slots(self) -> list[str]:
         return [slot for i, slot in enumerate(_SLOTS) if (1 << i) & self.mask]
 
 
+_WEAPON_KINDS = ("Blade", "Blade", "Blunt", "Blunt", "Staff", "Marksman")
+
+
+@dataclass(frozen=True)
+class Weapon:
+    name: str
+    skill: str  # Blade, Blunt, Staff or Marksman
+    two_handed: bool  # a two-handed weapon leaves no hand for a shield
+    damage: int
+    speed: float
+    health: int
+    weight: float
+    enchanted: bool
+
+    @property
+    def rating(self) -> float:
+        """Base damage per swing times swing speed: a rough damage-per-second for comparing."""
+        return round(self.damage * self.speed, 1)
+
+
+def _weapon(subs: dict, label: str) -> Weapon | None:
+    raw = subs.get(b"DATA", b"")
+    if not label or len(raw) != 30:
+        return None
+    kind, speed = struct.unpack_from("<If", raw, 0)
+    health, weight = struct.unpack_from("<If", raw, 20)
+    damage = struct.unpack_from("<H", raw, 28)[0]
+    if kind >= len(_WEAPON_KINDS) or not damage or not 0 < speed < 10:
+        return None
+    return Weapon(
+        label, _WEAPON_KINDS[kind], kind in (1, 3, 4), damage, round(speed, 2), health,
+        round(weight, 2), b"ENAM" in subs,
+    )
+
+
 def load(path: Path) -> Catalog:
     by_id = {}
+    weapons = {}
     with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapping:
         with memoryview(mapping) as buf:
-            for kind, fid, data in E.group_records({b"ARMO", b"CLOT"}, buf, 0, len(buf)):
+            for kind, fid, data in E.group_records({b"ARMO", b"CLOT", b"WEAP"}, buf, 0, len(buf)):
                 subs = dict(E._subrecords(data))
                 label = E._zstr(subs.get(b"FULL", b""))
+                if kind == b"WEAP":
+                    if weapon := _weapon(subs, label):
+                        weapons[f"{fid:08X}"] = weapon
+                    continue
                 raw = subs.get(b"DATA", b"")
                 biped = subs.get(b"BMDT", b"")
                 if not label or len(biped) < 2 or len(raw) != (14 if kind == b"ARMO" else 8):
@@ -58,16 +99,109 @@ def load(path: Path) -> Catalog:
                 rating = int.from_bytes(raw[:2], "little") / 100 if kind == b"ARMO" else 0
                 weight = struct.unpack_from("<f", raw, len(raw) - 4)[0]
                 if slots and 0 <= weight < 1e5:
-                    by_id[f"{fid:08X}"] = Piece(label, slots, rating, round(weight, 2), b"ENAM" in subs)
-    return Catalog(by_id)
+                    heavy = kind == b"ARMO" and len(biped) > 2 and bool(biped[2] & 0x80)
+                    by_id[f"{fid:08X}"] = Piece(
+                        label, slots, rating, round(weight, 2), b"ENAM" in subs, heavy
+                    )
+    return Catalog(by_id, weapons)
 
 
 class Catalog:
-    def __init__(self, by_id: dict[str, Piece]):
+    def __init__(self, by_id: dict[str, Piece], weapons: dict[str, Weapon] | None = None):
         self.by_id = by_id
         self.by_name: dict[str, set[Piece]] = defaultdict(set)
         for piece in by_id.values():
             self.by_name[piece.name.casefold()].add(piece)
+        self.weapons = weapons or {}
+        self.weapons_by_name: dict[str, set[Weapon]] = defaultdict(set)
+        for weapon in self.weapons.values():
+            self.weapons_by_name[weapon.name.casefold()].add(weapon)
+
+    def wielded(self, source: dict[str, Any]) -> tuple[Weapon | None, list[Weapon]]:
+        """The equipped weapon and the other carried weapons, from a complete item sample."""
+        held, spare = None, []
+        for row in source.get("items") or ():
+            weapon = self.weapons.get(str(row.get("id")))
+            if not weapon or weapon.skill == "Marksman":
+                continue
+            if row.get("equipped") is True:
+                held = weapon
+            elif row.get("equipped") is False:
+                spare.append(weapon)
+        return held, spare
+
+    @staticmethod
+    def weapon_compare(weapon: Weapon, held: Weapon | None, ranks: dict[str, int]) -> dict[str, Any]:
+        result: dict[str, Any] = dict(
+            skill=weapon.skill, base_damage=weapon.damage, speed=weapon.speed, rating=weapon.rating,
+        )
+        if held:
+            result["rating_change"] = round(weapon.rating - held.rating, 1)
+            result["replaces"] = held.name
+        if weapon.two_handed:
+            result["two_handed"] = "no shield can be worn with it"
+        if type(rank := ranks.get(weapon.skill)) is int:
+            result["your_skill"] = rank
+            if held and type(old := ranks.get(held.skill)) is int and old - rank >= 10:
+                result["weaker_skill"] = f"your {held.skill} is {old}; damage scales with skill"
+        if weapon.enchanted:
+            result["enchanted"] = True
+        return result
+
+    def priorities(self, source: dict[str, Any], ranks: dict[str, int]) -> dict[str, Any] | None:
+        """Gear in order of value in a fight: a good weapon, then a shield, then armor.
+
+        AI-276 lab: a level-5 Crusader with a Steel Shortsword (about 3 per swing) lost every fight
+        with a Mountain Lion, and blocking with a bare sword lost about 20 HP per boar hit.
+        """
+        worn = self.worn(source)
+        if worn is None:
+            return None
+        held, spare = self.wielded(source)
+        out: dict[str, Any] = {}
+        weapon: dict[str, Any] = {}
+        if held:
+            weapon["wielding"] = f"{held.name} ({held.skill}, base damage {held.damage}, speed {held.speed})"
+        else:
+            weapon["wielding"] = "nothing: you fight bare-handed"
+        better = sorted(
+            (w for w in spare if w.rating > (held.rating if held else 0)),
+            key=lambda w: w.rating, reverse=True,
+        )
+        if better:
+            weapon["carried_better"] = [
+                {"name": w.name, **self.weapon_compare(w, held, ranks)} for w in better[:2]
+            ]
+        out["1_weapon"] = weapon
+        shield = next((p for p in worn if "shield" in p.slots()), None)
+        if shield:
+            out["2_shield"] = {"wearing": shield.name, "base_armor": shield.base}
+        elif held and held.two_handed:
+            out["2_shield"] = {"wearing": None, "note": "a two-handed weapon leaves no hand for a shield"}
+        else:
+            carried = next(
+                (self.by_id[str(i.get("id"))] for i in source["items"]
+                 if i.get("equipped") is False and str(i.get("id")) in self.by_id
+                 and "shield" in self.by_id[str(i.get("id"))].slots()), None,
+            )
+            out["2_shield"] = {"wearing": None, "carried": carried.name if carried else None}
+        armor = gaps(self, source, ranks)
+        armor.pop("check", None)
+        if armor.get("bare_armor_slots"):
+            armor["bare_armor_slots"] = [s for s in armor["bare_armor_slots"] if s != "shield"]
+            if not armor["bare_armor_slots"]:
+                armor.pop("bare_armor_slots")
+        out["3_armor"] = armor or "every armor slot is covered"
+        no_shield = not shield and not (held and held.two_handed)
+        if better or no_shield or armor:
+            out["check"] = (
+                "Better gear wins fights that skill alone cannot. Seek a stronger weapon first "
+                "(higher rating, in a skill you are good at), then a shield (blocking without one "
+                "stops far less), then armor for every bare slot. Take them from enemies you "
+                "defeat, unowned chests, or a smith's Barter. A broken item (0% condition) will "
+                "not equip: pay a smith to repair it (Repair in their dialogue)."
+            )
+        return out
 
     def worn(self, source: dict[str, Any]) -> list[Piece] | None:
         if not source.get("items_complete") or "items" not in source:
@@ -110,12 +244,27 @@ class Catalog:
             result["broken"] = True
         return result
 
-    def annotate(self, view: dict[str, Any], source: dict[str, Any]) -> None:
+    def annotate(
+        self, view: dict[str, Any], source: dict[str, Any], ranks: dict[str, int] | None = None
+    ) -> None:
         menu = view.get("menu") or {}
         loot = menu.get("kind") == "container" and menu.get("showing") == "container"
         worn = self.worn(source)
         if worn is None:
             return
+        ranks = ranks or {}
+        if self.weapons and (menu.get("kind") == "inventory" or loot):
+            held, _ = self.wielded(source)
+            for row in menu.get("options", []):
+                if row.get("equipped") or row.get("category") != "Weapons":
+                    continue
+                choices = self.weapons_by_name.get(str(row.get("label", "")).casefold(), set())
+                # Steel Longsword has two records that differ only in health: same fight value.
+                kinds = {(w.skill, w.two_handed, w.damage, w.speed) for w in choices}
+                if len(kinds) == 1 and (weapon := next(iter(choices))).skill != "Marksman":
+                    row["compare"] = self.weapon_compare(weapon, held, ranks)
+                    if (row.get("stats") or {}).get("condition") == 0:
+                        row["compare"]["broken"] = "0% condition: a smith must repair it before use"
         # A transfer does not equip an item. Keep the strongest known base rating
         # for each exact slot set separate from the observed worn comparison.
         packed: dict[int, Piece] = {}
@@ -152,6 +301,67 @@ class Catalog:
                     upgrades.append((comparison["base_armor_change"], piece.name))
             if upgrades:
                 view["carried_armor_to_compare"] = [name for _, name in sorted(upgrades, reverse=True)[:3]]
+            # AI-276 lab: Haiku's Fur Shield broke in v17r and stayed in the pack through every later
+            # session, so each "block" was made with a bare sword (about 20 HP lost per boar hit).
+            # The broken-gear note only lived in the session where it broke.
+            if not any("shield" in piece.slots() for piece in worn) and (
+                shield := next((p for p in packed.values() if "shield" in p.slots()), None)
+            ):
+                view["shield_not_worn"] = {
+                    "name": shield.name,
+                    "hint": f"You carry a {shield.name} but wear no shield, so blocking uses your weapon and "
+                            "stops far less. Equip it from Inventory, Armor. If it will not equip it is "
+                            "broken (0% condition): pay a smith to repair it (Repair in their dialogue), "
+                            "or buy another shield.",
+                }
+            if self.weapons and (gear := self.priorities(source, ranks)):
+                view["gear_priorities"] = gear
+
+
+_ARMOR_SLOTS = ("head", "torso", "legs", "hands", "feet", "shield")
+
+
+def gaps(catalog: Catalog, source: dict[str, Any], ranks: dict[str, int]) -> dict[str, Any]:
+    """Bare armor slots and armor that does not suit the character's better armor skill.
+
+    AI-264: a Crusader with Heavy Armor 45 fought a boar in fur pieces and a light raiment,
+    with nothing on its legs, feet or hands, and lost 18 HP to each hit.
+    """
+    worn = catalog.worn(source)
+    if worn is None:
+        return {}
+    armor = [piece for piece in worn if piece.base > 0]
+    covered = {slot for piece in armor for slot in piece.slots()}
+    if "hair" in covered:  # most helmets, the Fur Helmet included, use the hair slot
+        covered.add("head")
+    bare = [slot for slot in _ARMOR_SLOTS if slot not in covered]
+    result: dict[str, Any] = {}
+    if bare:
+        result["bare_armor_slots"] = bare
+    heavy, light = ranks.get("Heavy Armor"), ranks.get("Light Armor")
+    if type(heavy) is int and type(light) is int and abs(heavy - light) >= 10:
+        better = "Heavy Armor" if heavy > light else "Light Armor"
+        fitting = sum(piece.heavy == (better == "Heavy Armor") for piece in armor)
+        if fitting < len(armor) / 2 or not armor:
+            result["base_armor_total"] = round(sum(piece.base for piece in armor), 1)
+            result["armor_skill_unused"] = {
+                "skill": better, "rank": max(heavy, light),
+                "pieces_of_that_kind_worn": fitting, "armor_pieces_worn": len(armor),
+            }
+    carried = []
+    for item in source.get("items") or ():
+        piece = catalog.by_id.get(item.get("id"))
+        if item.get("equipped") is False and piece and piece.base > 0 and set(piece.slots()) & set(bare):
+            carried.append(piece.name)
+    if carried:
+        result["carried_pieces_for_bare_slots"] = sorted(set(carried))[:4]
+    if result:
+        result["check"] = (
+            "Every bare slot and every piece of the wrong kind lets hits through and trains nothing. "
+            "Wear carried pieces first. Then take armor from bandits and marauders you defeat, or from "
+            "unowned chests, before choosing harder fights."
+        )
+    return result
 
 
 def changes(before: dict[str, Any], after: dict[str, Any], name_of: Any) -> dict[str, list[str]]:

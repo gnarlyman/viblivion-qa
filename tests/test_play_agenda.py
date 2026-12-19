@@ -84,6 +84,141 @@ def test_goal_evidence_refreshes_without_judging_the_quest_or_reordering_choices
     assert all("met" not in row["personal_check"] for row in _read(s)["goals"])
 
 
+def test_unmet_potion_target_is_optional_when_a_heal_spell_is_known(monkeypatch):
+    from vibqa.play import belongings
+
+    s = _session()
+    a = _plan(_goal("Brew healing", need="healing", minimum=2))
+    s.progress.remember_visit(dict(action=a, result=dict(go_to=_run(s, a)), actor="model", phase="play"))
+    assert "optional" not in _read(s)["goals"][0]["personal_check"]
+    monkeypatch.setattr(belongings, "free_remedies", lambda *_: {"heal_spell": "Heal Minor Wounds"})
+    check = _read(s)["goals"][0]["personal_check"]
+    assert check["met"] is True and check["met_by"] == "Heal Minor Wounds"
+    assert check["observed"] == 0 and "do not shop" in check["optional"]
+
+
+def test_goal_to_obtain_a_carried_item_is_shown_as_done(monkeypatch):
+    from vibqa.play import agenda, belongings
+
+    held = ["Novice Mortar & Pestle", "Gold"]
+    assert agenda._goal_item_owned("Obtain a Novice Mortar & Pestle", held) == "Novice Mortar & Pestle"
+    assert agenda._goal_item_owned("Brew with the Novice Mortar & Pestle", held) == ""
+    assert agenda._goal_item_owned("Buy a Repair Hammer", held) == ""
+    s = _session()
+    monkeypatch.setattr(belongings, "_rows", lambda *_: [dict(name="Novice Mortar & Pestle")])
+    a = _plan(_goal("Obtain a Novice Mortar & Pestle"), _goal("Lost Sheep"))
+    s.progress.remember_visit(dict(action=a, result=dict(go_to=_run(s, a)), actor="model", phase="play"))
+    first = _read(s)["goals"][0]
+    assert first["already_carried"] == "Novice Mortar & Pestle" and "done" in first["hint"]
+    assert "already_carried" not in _read(s)["goals"][1]
+
+
+def test_fast_travel_to_kvatch_is_refused_before_the_level_goal():
+    def fake(level, directed=True):
+        return SimpleNamespace(saved_stats=dict(level=level),
+                               goal=dict(self_directed=directed, success=dict(reach_level=5)))
+
+    early = session.PlaySession._kvatch_too_early(fake(3), "Kvatch")
+    assert early["outcome"] == "refused" and "level 5" in early["hint"]
+    assert session.PlaySession._kvatch_too_early(fake(3), "Anvil Main Gate") is None
+    assert session.PlaySession._kvatch_too_early(fake(5), "Kvatch") is None
+    assert session.PlaySession._kvatch_too_early(fake(3, directed=False), "Kvatch") is None
+
+
+def test_seen_lesson_price_is_shown_against_carried_gold_in_a_survey():
+    p = progress.Progress()
+    p.contacts.append(dict(key=("0002350C", "0002350E"), name="Lum gro-Baroth", barter=False))
+    rec = {
+        "model_turn": 5, "frame": "frames/t0005.png", "action": {"type": "menu_select", "option": 4},
+        "model_obs_after": {"mode": "menu", "cell": "0002350C", "pos": [0, 0, 0], "hp": 126,
+                            "stop_reason": "clicked",
+                            "menu": {"kind": "training", "text": ["Block", "Cost: 190", "Your Gold: 12"]}},
+    }
+    p.observe(rec)
+    assert p.lesson_prices["0002350E"] == {"skill": "Block", "cost": 190}
+    s = SimpleNamespace(progress=p, lesson_gold_reserve=0, cur={"possessions": {"items_complete": True,
+                                                       "items": [{"id": "0000000F", "ft": 15, "count": 12}]}})
+    rows = [{"ref": "0002350E", "name": "Lum gro-Baroth"}, {"ref": "00011111", "name": "Other"}]
+    quotes = session.PlaySession._lesson_quotes(s, rows)
+    assert len(quotes) == 1 and quotes[0]["cost"] == 190 and quotes[0]["gold"] == 12
+    assert "Not a lesson for now" in quotes[0]["hint"] and "by use" in quotes[0]["hint"]
+
+
+def test_fenced_or_wrapped_reply_object_is_recovered():
+    reply = {"action": {"type": "survey", "query": "trainer Armorer"}, "why": "Find one."}
+    fenced = "\n\n```json\n" + __import__("json").dumps(reply) + "\n```"
+    assert session._loads_reply(fenced) == reply
+    assert session._loads_reply("Sure: " + __import__("json").dumps(reply) + " done") == reply
+    with pytest.raises(ValueError):
+        session._loads_reply("I'll look at my carried items first.")
+    short = '{"action":{"type":"plan","goals":[{"goal":"Rest"}],"why":"Replan.","note":"At the inn."}'
+    repaired = session._loads_reply(short)
+    assert repaired == {"action": {"type": "plan", "goals": [{"goal": "Rest"}]}, "why": "Replan.",
+                        "note": "At the inn."}
+    with pytest.raises(ValueError):
+        session._loads_reply('{"action":{"type":"wait"]}')
+
+
+def test_personal_need_with_zero_minimum_is_kept_as_a_goal_without_a_target():
+    goals = _plan(_goal("Keep healing reserves", need="healing", minimum=0))["goals"]
+    assert goals[0]["need"] == "none" and goals[0]["minimum"] == 0
+    with pytest.raises(protocol.ActionError):
+        _plan(_goal("Pick some flowers", need="none", minimum=3))
+
+
+def test_arena_pit_gate_needs_an_instant_potion_and_full_health(monkeypatch):
+    from vibqa.play import belongings
+
+    gates = session.PlaySession.ARENA_PIT_GATES
+    gate = "00127671"
+    potion = {"name": "Potion of Healing"}
+
+    def fake(ref, hp, has_potion):
+        monkeypatch.setattr(belongings, "emergency_potion", lambda *a, **k: potion if has_potion else None)
+        s = SimpleNamespace(cur=dict(mode=1, hp=hp, target=dict(ref=ref)), peak_hp=126, magic=object(),
+                            ARENA_PIT_GATES=gates)
+        return session.PlaySession._arena_pit_unready(s)
+
+    assert fake("00091B7E", 126, False)["outcome"] == "refused"
+    refused = fake(gate, 126, False)
+    assert refused["outcome"] == "refused" and "Restore Health potion" in refused["hint"]
+    assert "full health" in fake(gate, 60, True)["hint"]
+    assert fake(gate, 126, True) is None
+    assert fake("0002C395", 60, False) is None
+
+
+def test_walk_to_a_trainer_already_known_unaffordable_is_refused_once(monkeypatch):
+    from vibqa.play import belongings
+
+    gold = {"n": 12}
+    monkeypatch.setattr(belongings, "gold_count", lambda *_: gold["n"])
+    s = SimpleNamespace(
+        cur={"possessions": {}}, lesson_gold_reserve=0,
+        progress=SimpleNamespace(lesson_prices={"0002350E": {"skill": "Block", "cost": 190}}),
+    )
+    walk = {"type": "go_to", "ref": "0002350E"}
+    refused = session.PlaySession._unaffordable_trainer(s, walk)
+    assert refused["outcome"] == "refused" and "190" in refused["hint"] and "12" in refused["hint"]
+    assert session.PlaySession._unaffordable_trainer(s, walk) is None  # repeated: needed for something else
+    assert session.PlaySession._unaffordable_trainer(s, walk)["outcome"] == "refused"
+    assert session.PlaySession._unaffordable_trainer(s, {"type": "go_to", "ref": "00012345"}) is None
+    gold["n"] = 200
+    assert session.PlaySession._unaffordable_trainer(s, walk) is None
+
+
+def test_retry_plan_without_goals_keeps_the_current_goals():
+    current = [_goal("Finish Canvas the Castle")]
+    fake = SimpleNamespace(progress=SimpleNamespace(agenda=SimpleNamespace(goals=current)))
+    bare = {"action": {"type": "plan"}, "why": "replan"}
+    kept = session.PlaySession._keep_goals(fake, bare)
+    assert kept["action"]["goals"] == current and "goals" not in bare["action"]
+    assert v3.validate_reply_v3(kept, clean=True)["action"]["goals"][0]["goal"] == "Finish Canvas the Castle"
+    other = {"action": {"type": "activate"}, "why": "go"}
+    assert session.PlaySession._keep_goals(fake, other) is other
+    empty = SimpleNamespace(progress=SimpleNamespace(agenda=SimpleNamespace(goals=[])))
+    assert session.PlaySession._keep_goals(empty, bare) is bare
+
+
 def test_plan_is_clean_only_and_supported_in_structured_model_replies():
     schema = codex_driver.strict_schema(v3.reply_schema_v3(clean=True))
     variants = schema["properties"]["action"]["anyOf"]
@@ -316,3 +451,94 @@ def test_goals_paginate_the_branch_journal_even_outside_the_guide():
 def test_invalid_or_unbounded_plans_are_rejected(bad):
     with pytest.raises(protocol.ActionError):
         _plan(*bad)
+
+
+def test_plan_need_accepts_an_attribute_focus_and_reads_saved_attributes():
+    """Models plan around Willpower/Speed/Endurance targets, not only skill names."""
+    action = _plan(_goal("Build Willpower toward +4", need="Willpower", minimum=43))
+    assert action["goals"][0]["need"] == "Willpower"
+    s = _session()
+    s.saved_stats["attributes"] = {"Willpower": 39}
+    receipt = _run(s, action)
+    s.progress.remember_visit(
+        dict(action=action, result=dict(go_to=receipt), actor="model", phase="play", seq=None)
+    )
+    check = _read(s)["goals"][0]["personal_check"]
+    assert check == {"need": "Willpower", "minimum": 43, "observed": 39, "source": "last save", "met": False}
+    with pytest.raises(protocol.ActionError):
+        _plan(_goal("Beyond the cap", need="Willpower", minimum=101))
+
+
+def test_long_run_without_a_saved_gain_asks_for_a_different_place(monkeypatch):
+    from vibqa.play import agenda, opportunities
+
+    s = _session()
+    ag = s.progress.agenda
+    ag.goals = [dict(_goal(), horizon="short")]
+    monkeypatch.setattr(opportunities, "jobs", lambda _s: {"jobs": [
+        {"title": "The Arena", "area": "Imperial City Arena", "risk": "A difficult match", "payment": "x"},
+    ]})
+    saved = dict(level=3, ranks_to_plus_4=dict(Speed=4, Endurance=8))
+
+    def decide(area="Leyawiin", gaps=saved, source="run"):
+        ag.observe(dict(actor="model", phase="play", model_turn=1, action=dict(type="wait"),
+                        model_obs=dict(last_checkpoint=gaps, place=area, current_area="interior")), source)
+
+    for _ in range(agenda.RUT_DECISIONS + 5):
+        decide(source="parent")  # a parent branch's idle stretch does not count for this run
+
+    decide()
+    for _ in range(agenda.RUT_DECISIONS - 1):
+        decide()
+    view = dict(mode="game", nearby=[])
+    ag.request_review(s, view)
+    assert "planning_turn" not in view
+    decide("Fighter's Guild")
+    ag.request_review(s, view)
+    rut = view["planning_turn"]
+    assert rut["rut"]["decisions_without_saved_gain"] == agenda.RUT_DECISIONS
+    assert rut["rut"]["places"] == ["Leyawiin", "Fighter's Guild"]
+    arena = {"title": "The Arena", "area": "Imperial City Arena", "risk": "A difficult match"}
+    assert rut["listed_work"] == [arena]
+    hostile = dict(mode="game", nearby=[dict(hostile=True, dead=False)])
+    ag.request_review(s, hostile)
+    assert "planning_turn" not in hostile
+    action = _plan(_goal("Fight in the Arena"))
+    s.progress.remember_visit(dict(action=action, result=dict(go_to=_run(s, action)),
+                                   actor="model", phase="play", seq=None))
+    after = dict(mode="game", nearby=[])
+    ag.request_review(s, after)
+    assert "planning_turn" not in after
+    decide(gaps=dict(level=3, ranks_to_plus_4=dict(Speed=3, Endurance=8)))
+    assert ag._since_progress == 0
+
+
+def test_rut_review_that_keeps_the_same_goal_asks_again_sooner(monkeypatch):
+    from vibqa.play import agenda, opportunities
+
+    s = _session()
+    ag = s.progress.agenda
+    monkeypatch.setattr(opportunities, "jobs", lambda _s: {})
+    first = _plan(_goal("Canvas the Castle"))
+    s.progress.remember_visit(dict(action=first, result=dict(go_to=_run(s, first)), actor="model",
+                                   phase="play", seq=None))
+    saved = dict(level=3, ranks_to_plus_4=dict(Speed=4))
+
+    def decide():
+        ag.observe(dict(actor="model", phase="play", model_turn=1, action=dict(type="wait"),
+                        model_obs=dict(last_checkpoint=saved, place="Castle Chorrol")), "run")
+
+    for _ in range(agenda.RUT_DECISIONS + 1):
+        decide()
+    view = dict(mode="game", nearby=[])
+    ag.request_review(s, view)
+    assert "kept_after_last_review" not in view["planning_turn"]
+    same = _plan(_goal("Canvas the Castle"))
+    s.progress.remember_visit(dict(action=same, result=dict(go_to=_run(s, same)), actor="model",
+                                   phase="play", seq=None))
+    assert ag._since_progress == agenda.RUT_DECISIONS - agenda.RUT_RECHECK
+    for _ in range(agenda.RUT_RECHECK):
+        decide()
+    again = dict(mode="game", nearby=[])
+    ag.request_review(s, again)
+    assert "Canvas the Castle" in again["planning_turn"]["kept_after_last_review"]

@@ -266,6 +266,56 @@ def possible_entries(master: dict[int, Quest], saved: SavedJournal | None, title
     }
 
 
+def _finding_key(text: str) -> str:
+    return " ".join(text.casefold().split())[:60]
+
+
+def findings(quest: Quest, recorded: list[tuple[int, int]]) -> dict:
+    """Order-free findings: the same journal text repeated at several stages, one per finding.
+
+    AI-257: Canvas the Castle records five witness accounts (each at stages 20-35) and three clues
+    (each at 40-60) in any order. Models lost track of which accounts were still missing. The save
+    lists which entry items were recorded, so name the current set's done and missing members.
+    """
+    stages: dict[str, set[int]] = {}
+    for stage, text in quest.entries:
+        if stage is not None and text:
+            stages.setdefault(_finding_key(text), set()).add(stage)
+    groups: dict[frozenset[int], list[str]] = {}
+    for key, seen in stages.items():
+        if len(seen) >= 2:
+            groups.setdefault(frozenset(seen), []).append(key)
+    # Pairs are often alternatives (Paranoia: meet Glarthir at midnight, or after the killings).
+    groups = {span: keys for span, keys in groups.items() if len(keys) >= 3}
+    if not groups or not recorded:
+        return {}
+    labels: dict[str, str] = {}
+    for _stage, text in quest.entries:
+        if text and (key := _finding_key(text)) not in labels:
+            labels[key] = text if len(text) <= 90 else text[:90].rsplit(" ", 1)[0] + "…"
+    done = {
+        _finding_key(text) for stage, item in recorded
+        if 0 <= item < len(quest.entries) and quest.entries[item][0] == stage
+        and (text := quest.entries[item][1])
+    }
+    latest = max(stage for stage, _ in recorded)
+    for span in sorted(groups, key=min):
+        keys = groups[span]
+        missing = [k for k in keys if k not in done]
+        if not missing or max(span) < latest:
+            continue
+        return {
+            "findings_set": {
+                "done": [labels[k] for k in keys if k in done],
+                "still_missing": [labels[k] for k in missing],
+                "note": "This quest records these findings in any order, one journal entry each, as of "
+                        "the last save. Pursue the missing ones; each person or object has its own hours "
+                        "or place.",
+            }
+        }
+    return {}
+
+
 def earlier_entries(master: dict[int, Quest], saved: SavedJournal, row: dict) -> dict:
     """Attach bounded, older journal excerpts to a verified current guide entry."""
     title, current = row.get("title"), row.get("entry")
@@ -359,6 +409,8 @@ def query(
             row["pending_checkpoint"] = True
         elif not ambiguous and (text := _entry_text(quest, stage, item)):
             row["entry"] = text
+            if term:
+                row.update(findings(quest, [(s, i) for fid, s, i in saved.entries if fid == form]))
         rows.append(row)
     return {
         **response, "outcome": "ambiguous" if ambiguous else "read", "quests": rows,

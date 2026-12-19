@@ -122,3 +122,27 @@ def test_pursuit_uses_travel_speed_until_close(monkeypatch, control):
         assert running == [f"0 key_down {run}", f"{turn.frames - 1} key_up {run}"]
     else:
         assert not running
+
+
+@pytest.mark.parametrize("guarded, dist, shield", [
+    (True, 200, True), (True, 406, False), (False, 200, False),
+])
+def test_guarded_approach_keeps_the_shield_up_near_a_hostile(guarded, dist, shield):
+    """Haiku v17p took four 18 HP boar hits in approach steps between explicit blocks."""
+    start = _sample(140, 100)
+    start.update(pos=[0, 0, 0], rot=[0, 0], target=None)
+    start["nearby"][0]["pos"][1] = dist
+    s = SimpleNamespace(cur=start, seq=1, new_game=True, peak_hp=144)
+    sent = []
+
+    def first(turn, kind):
+        sent.append(turn)
+        return _sample(140, 0, dead=1)
+
+    s.step = first
+    skills.attack(s, REF, guarded=guarded)
+    turn, = sent
+    assert ("0 mouse_button 1 down" in turn.lines) is shield
+    if shield:
+        assert f"{turn.frames - 1} mouse_button 1 up" in turn.lines
+        assert not any(line.endswith(f"0x{KEY_DIK['run']:02X}") for line in turn.lines)

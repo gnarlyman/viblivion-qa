@@ -341,6 +341,36 @@ def test_smith_repair_has_gold_and_prices_not_personal_hammers(show_all):
         assert "repair_hammers" not in public_menu(menu_of(obs, clean=True))
 
 
+def test_empty_personal_repair_list_says_there_is_nothing_to_repair():
+    from vibqa.play.v3 import _note_empty_repair
+
+    empty = dict(kind="item_selection", text=["Repair"], repair_hammers=2, options=[dict(i=0, label="Exit")])
+    _note_empty_repair(empty)
+    assert "nothing to repair" in public_menu(empty)["nothing_to_repair"]
+    worn = dict(empty, options=[dict(i=0, label="Iron Boots"), dict(i=1, label="Exit")])
+    worn.pop("nothing_to_repair")
+    _note_empty_repair(worn)
+    assert "nothing_to_repair" not in worn
+    smith = dict(kind="item_selection", repair_service={"gold": 2}, options=[dict(i=0, label="Exit")])
+    _note_empty_repair(smith)
+    assert "never trains your Armorer" in smith["nothing_to_repair"]
+    other = dict(kind="item_selection", options=[dict(i=0, label="Exit")])
+    _note_empty_repair(other)
+    assert "nothing_to_repair" not in other
+
+
+def test_a_smiths_repair_topic_says_it_does_not_train_armorer_before_it_is_chosen():
+    # AI-251 v17c walked back to Rasheda for "Armorer practice" after the empty-list note.
+    from vibqa.play.v3 import _note_empty_repair
+
+    labels = ["Chorrol", "Barter", "Repair", "Training", "Goodbye"]
+    talk = dict(kind="dialogue", text=["Rasheda"], options=[dict(i=i, label=x) for i, x in enumerate(labels)])
+    _note_empty_repair(talk)
+    shown = public_menu(talk)["options"]
+    assert "never trains your Armorer" in shown[2]["detail"]
+    assert all("detail" not in o for i, o in enumerate(shown) if i != 2)
+
+
 def test_personal_repair_menu_shows_supplies_and_condition_only_on_verified_tiles():
     obs = dict(mode=2, top_menu=1035, menu_tiles=[
         _tile(0, "hammer_number_text", "3"),

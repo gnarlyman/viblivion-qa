@@ -122,12 +122,22 @@ def target_hp(obs: dict[str, Any], peak: float) -> float:
     return maximum if isinstance(maximum, (int, float)) and maximum > 0 else peak
 
 
-def risk(obs: dict[str, Any]) -> str | None:
+def risk(obs: dict[str, Any], radius: float | None = None) -> str | None:
     if obs.get("mode") != 1 or not _number(obs.get("hp")) or obs["hp"] <= 0:
         return "interrupted"
-    if skills.swimming(obs) or skills._hostiles(obs, skills.HOSTILE_NEAR):
+    if skills.swimming(obs) or skills._hostiles(obs, skills.HOSTILE_NEAR if radius is None else radius):
         return "unsafe"
     return None
+
+
+EMERGENCY_HP_FRAC = 0.35  # at or below this share of full health, a heal may start with a foe in view
+# ... but never with one close enough to strike. A lunging wolf bit from 141-197 units during
+# emergency casts in Haiku v17w (`20261218_165156_0854` t1101-t1112), so allow twice melee reach.
+EMERGENCY_RADIUS = 2 * skills.ATTACK_REACH
+# At or below this share, one heal is tried even with the foe in striking reach. DeepSeek v15bb
+# (`20261218_185342_52e7` t92-t96) was refused at 19.6 of 148 HP while a Timber Wolf chased it
+# down the Anvil road, and died: a wolf cannot be outrun, so a bitten cast beats none.
+LAST_STAND_HP_FRAC = 0.15
 
 
 class _Recovery:
@@ -140,6 +150,7 @@ class _Recovery:
         self.regen_steps = 0
         self.uses: list[dict[str, Any]] = []
         self.reserve: dict[str, Any] | None = None
+        self.radius: float | None = None  # hostile radius that makes healing unsafe; None is the default
 
     def step(self, key: str, frames: int = 0) -> None:
         turn = (
@@ -253,7 +264,7 @@ class _Recovery:
         return choice
 
     def stop(self) -> str | None:
-        if reason := risk(self.s.cur):
+        if reason := risk(self.s.cur, self.radius):
             return reason
         if self.s.cur["hp"] >= self.goal - 0.5:
             return "restored"
@@ -276,11 +287,20 @@ class _Recovery:
                 "mp": [before.get("mp"), after.get("mp")],
             }
         )
-        if reason := self.stop():
+        reason = self.stop()
+        gained = after["hp"] > before["hp"]
+        if gained and after["hp"] >= self.goal - 0.5:
+            return "restored"
+        # A cast that landed is still useful when a pursuer re-enters the danger radius
+        # right after it. Reporting unsafe here made the model abandon a working heal;
+        # keep the gain explicit so it can recast or move before the next threat.
+        if gained and reason == "unsafe":
+            return "partial"
+        if reason:
             return reason
         if after["hp"] < before["hp"]:
             return "unsafe"
-        if after["hp"] <= before["hp"]:
+        if not gained:
             return "no_gain"
         if seconds > MAX_WAIT_S:
             return "effect_active"
@@ -302,7 +322,7 @@ class _Recovery:
             or not isinstance(obs.get("nearby"), list)
         ):
             return "interrupted"
-        return risk(obs) if after_heal else self.stop()
+        return risk(obs, self.radius) if after_heal else self.stop()
 
     def settle_controls(self) -> str | None:
         """A menu may leave gameplay visible for a few frames before it accepts keys."""
@@ -456,6 +476,10 @@ class _Recovery:
             self.step("cast")
             if reason := self.measure(spell, before):
                 return self.restore_reserve(cost, selected) if reason == "restored" else reason
+            if self.hp <= self.goal * 0.3 or self.radius is not None:
+                # A critical-health cast that landed must not spend the next second
+                # waiting through a recovery tick while pursuers close again.
+                return "partial"
         return "cast_limit"
 
     def surface_cast(self) -> str:
@@ -519,10 +543,24 @@ class _Recovery:
             return "effect_active"
         if surface:
             return self.surface_cast()
-        # Allow the last swing to finish. A key tap during the animation can be lost.
+        # Allow a previous swing to finish. A key tap during the animation can be lost,
+        # but a full-second wind-down after an evade/travel lets pursuers cross the safety
+        # radius before the cast starts. At critical health always start responding promptly.
         hp = self.s.cur["hp"]
         start = self.s.cur.get("pos")
-        self.step("settle", P.SHIM_FPS)
+        critical = _number(self.goal) and self.goal > 0 and hp <= self.goal * 0.3
+        last_type = next(
+            (
+                (row.get("action") or {}).get("type")
+                for row in reversed(getattr(self.s, "turns", []) or [])
+                if row.get("actor") == "model"
+            ),
+            None,
+        )
+        self.step(
+            "settle",
+            P.SHIM_FPS // 10 if critical or last_type not in ("attack", "retreat") else P.SHIM_FPS,
+        )
         if reason := self.stop():
             return reason
         if self.s.cur["hp"] < hp:
@@ -577,7 +615,16 @@ def recover_magicka(session: Any) -> dict[str, Any]:
 
 def wait_hour(session: Any) -> dict[str, Any]:
     """Use the game's Wait menu to recover magicka. Never activate a bed or retry a refusal."""
-    return _refill(session, advance_hour=True)
+    out = _refill(session, advance_hour=True)
+    if out["outcome"] == "restored" and not out["steps"]:
+        # Full magicka passes no time. "restored" here led Haiku to believe an hour had passed while
+        # it waited for an NPC's schedule (AI-251 v16e).
+        out["outcome"] = "mp_full"
+        out["hint"] = (
+            "No time passed: wait_hour is only for low magicka. To pass hours for a schedule, "
+            "press wait_menu in a safe place, then set_hours and select Wait."
+        )
+    return out
 
 
 def charm(session: Any, ref: str) -> dict:
@@ -609,8 +656,19 @@ def charm(session: Any, ref: str) -> dict:
     if not options:
         return finish("interrupted")
     matches = [r for r in options if r["label"] == offer["name"]]
+    if not matches:
+        # AI-251 v16i: the full list was scrolled past the powers at its top, so the
+        # charm row was never visible and every attempt ended before the cast.
+        tab = f"{offer['range'].capitalize()} magic tab"
+        tabs = [r for r in options if r["label"] == tab]
+        if len(tabs) == 1:
+            worker.click(tabs[0])
+            options = worker.options("magic")
+            matches = [r for r in options if r["label"] == offer["name"]]
     row = matches[0] if len(matches) == 1 else {}
     cost = (row.get("stats") or {}).get("magicka_cost")
+    if cost is None and row and offer["kind"] in ("power", "lesser_power"):
+        cost = 0
     if not _number(cost) or cost < 0 or cost > start["mp"]:
         worker.step("tab")
         return finish("low_magicka" if _number(cost) and cost > start["mp"] else "unconfirmed_spell")
@@ -793,10 +851,89 @@ def retreat_healing(session: Any, ref: str) -> dict:
     return result
 
 
+def emergency(obs: dict[str, Any], goal: float) -> bool:
+    """Critical health, foes in view but none in striking reach.
+
+    Haiku v17v (`20261218_164412_ec8a` t19-t30) and DeepSeek v15aq (`20261218_160217_8aed`) both died
+    after `heal` was refused as unsafe five to ten times in a row, at 10-25% health with no potion,
+    while the foe was 150-230 units away. Never healing is worse than one cast with a foe in view.
+    """
+    hp = obs.get("hp")
+    return bool(
+        _number(hp) and _number(goal) and goal > 0 and 0 < hp <= goal * EMERGENCY_HP_FRAC
+        and risk(obs) == "unsafe" and not skills.swimming(obs) and risk(obs, EMERGENCY_RADIUS) is None
+    )
+
+
+def last_stand(obs: dict[str, Any], goal: float) -> bool:
+    """Near death with a foe in striking reach: one heal is still better than none."""
+    hp = obs.get("hp")
+    return bool(
+        _number(hp) and _number(goal) and goal > 0 and 0 < hp <= goal * LAST_STAND_HP_FRAC
+        and risk(obs) == "unsafe" and not skills.swimming(obs)
+    )
+
+
+STANDOFF_CLOSER = 25.0  # the foe came at least this much closer since the refused heal
+
+
+def _nearest_hostile(obs: dict[str, Any]) -> float | None:
+    dists = [r["dist"] for r in P.nearby_raw(obs) if r.get("hostile") == 1 and r.get("dead") == 0]
+    return min(dists) if dists else None
+
+
+def _standoff(session: Any) -> bool:
+    """A refused heal, then no health lost and the foe no closer: it is not coming.
+
+    Haiku v17av (`20261218_230515_f8ca` t4-t8) asked to heal five times at 42 of 144 HP while a
+    Boar stood still 274 units away and lower down; every heal was refused and the run stalled.
+    """
+    before = getattr(session, "__dict__", {}).get("_heal_refused")
+    if not before:
+        return False
+    hp0, dist0 = before
+    hp, dist = session.cur.get("hp"), _nearest_hostile(session.cur)
+    return bool(
+        _number(hp) and _number(hp0) and hp >= hp0 - 0.5
+        and dist is not None and dist0 is not None and dist >= dist0 - STANDOFF_CLOSER
+        and not skills.swimming(session.cur)
+    )
+
+
 def heal(session: Any) -> dict[str, Any]:
     recovery = _Recovery(session)
+    new_game = getattr(session, "new_game", False)
+    urgent = new_game and emergency(session.cur, recovery.goal)
+    desperate = not urgent and new_game and last_stand(session.cur, recovery.goal)
+    standoff = not urgent and not desperate and new_game and _standoff(session)
+    if urgent:
+        recovery.radius = EMERGENCY_RADIUS
+    elif desperate:
+        recovery.radius = -1.0  # no foe distance stops this one cast
+    elif standoff:
+        recovery.radius = skills.ATTACK_REACH  # it is not coming: heal unless it is in striking reach
     outcome = recovery.run()
-    return dict(
+    session.__dict__["_heal_refused"] = (
+        (session.cur.get("hp"), _nearest_hostile(session.cur)) if new_game and outcome == "unsafe" else None
+    )
+    if standoff:
+        extra = {"standoff": (
+            "Healed although a foe is in view: your last heal was refused, and since then it has "
+            "not come closer and you have lost no health. Watch it; fight or leave if it moves in."
+        )}
+    elif urgent:
+        extra = {"emergency": (
+            "Healed with a foe in view because your health was critical. One cast or potion only: "
+            "it may close in again. Keep moving toward help or deep water, or fight if it is weak."
+        )}
+    elif desperate:
+        extra = {"emergency": (
+            "Last stand: healed with the foe in striking reach because you were nearly dead. "
+            "One cast or potion only. Now fight it with your damage spells, or reach guards or water."
+        )}
+    else:
+        extra = {}
+    return dict(**extra,
         outcome=outcome,
         steps=recovery.steps,
         frames=recovery.frames,
@@ -810,11 +947,30 @@ def heal(session: Any) -> dict[str, Any]:
 
 
 def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
-    spell, steps, frames = combat_magic.prepare(session, ref) if style == "auto" else (None, 0, 0)
+    # Guarded casts damage spells too, with the shield up between casts. DeepSeek v15bb
+    # (`20261218_185342_52e7` t69) trained Block with a 4-damage sword swing against a 60-health
+    # Timber Wolf while carrying Cold Touch (15), lost 52 HP for 18% of the wolf and fled.
+    use_magic = style in ("auto", "guarded", "backpedal")
+    spell, steps, frames = combat_magic.prepare(session, ref) if use_magic else (None, 0, 0)
     if session.cur.get("mode") != 1:
         return dict(outcome="menu_opened", steps=steps, frames=frames)
-    if style == "guarded":
-        result = skills.attack(session, ref, guarded=True)
+    # Fight lab (AI-276), Clannfear Runt from Haiku v17as's save, 4 trials per style: melee lost every
+    # time (21 of 144 HP left), guarded won with 117 left, backpedal won with 130-131 left and
+    # fastest. So "auto" fights a creature with backpedal; people and other targets keep the old way.
+    foe = skills._find(session.cur, ref) or {}
+    if (
+        style == "auto" and getattr(session, "new_game", False) and foe.get("type") == "CREA"
+        and foe.get("hostile") == 1 and foe.get("dead") == 0 and not skills.swimming(session.cur)
+    ):  # backpedal refuses a target that is not hostile (fish, a grazing deer)
+        style_used = "backpedal"
+    else:
+        style_used = style
+    if style_used == "guarded":
+        result = skills.attack(session, ref, spell, guarded=True)
+    elif style_used == "backpedal":
+        result = skills.attack(session, ref, spell, backpedal=True)
+        if style == "auto":
+            result["style"] = "backpedal (auto against a creature)"
     else:
         result = skills.attack(session, ref, spell) if spell else skills.attack(session, ref)
     if style != "auto":

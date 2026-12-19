@@ -1,0 +1,32 @@
+# AI ProcessLists 100,000 s clock wrap + 10,000 h cell clock combat, MagicBoltProjectile shock/fire/fog projectiles, summon cap eviction, and hit decals at any shim FPS.
+# shot: arena_ready @900
+# shot: shock_flight @1015
+# shot: shock_impact @1045
+# shot: fireball_flight @1135
+# shot: fog_cloud @1245
+# shot: summon_evict @1380
+# shot: post_wrap_combat @1490
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+1000 key_down 0x2E
+1006 key_up 0x2E
+1120 key_down 0x2E
+1126 key_up 0x2E
+1230 key_down 0x2E
+1236 key_up 0x2E
+1310 key_down 0x2E
+1316 key_up 0x2E
+1360 key_down 0x2E
+1366 key_up 0x2E
