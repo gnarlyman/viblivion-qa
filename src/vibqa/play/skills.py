@@ -1149,6 +1149,7 @@ BACKPEDAL_CLOSING = 15.0  # backpedal: the foe came at least this much closer si
 # backpedal waited 25 steps until the attack timed out without striking back.
 BACKPEDAL_MAX_WAIT = 4
 GUARD_APPROACH = 2.5 * ATTACK_REACH  # guarded: hold block while a hostile is this close but out of reach
+GUARD_RUN_IN = 1.4 * ATTACK_REACH  # ... and further out only while it closes; otherwise run in unshielded
 FUTILE_SWINGS = 4  # swings in a row that neither hurt the target nor moved the player: something is between
 ATTACK_MAX_PITCH = 85.0  # a fish below or above: look nearly straight down or up
 MELEE_AIM_RISE = {"NPC_": 70.0}  # aim at a person's chest, above the reference at the feet
@@ -2137,6 +2138,7 @@ def attack(
         lines, n = _mouse_lines(dx, dy)
         fwd = P.KEY_DIK["forward"]
         lined_up = abs(b) < 25 and abs(dp) < 25
+        unknown_pace = prev_d is None  # first look: assume it may be charging
         closing = prev_d is not None and d < prev_d - BACKPEDAL_CLOSING
         prev_d = d
         # On slopes the distance from our eyes to a point near an actor's
@@ -2185,6 +2187,9 @@ def attack(
             shielded = (
                 guarded and ent.get("hostile") == 1 and ent.get("dead") == 0
                 and d3 <= GUARD_APPROACH and not swimming(obs)
+                # AI-319: only while it comes at us or is about to reach us. A raised shield also
+                # stops Run: DeepSeek 5538 walked behind it for 30 steps while a Marauder kept 200 away.
+                and (closing or unknown_pace or d3 <= GUARD_RUN_IN)
             )
             if shielded:
                 lines.extend(["0 mouse_button 1 down", f"{f - 1} mouse_button 1 up"])

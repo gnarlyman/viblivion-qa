@@ -146,3 +146,28 @@ def test_guarded_approach_keeps_the_shield_up_near_a_hostile(guarded, dist, shie
     if shield:
         assert f"{turn.frames - 1} mouse_button 1 up" in turn.lines
         assert not any(line.endswith(f"0x{KEY_DIK['run']:02X}") for line in turn.lines)
+
+
+def test_guarded_approach_runs_in_unshielded_while_a_foe_keeps_its_distance():
+    """AI-319: DeepSeek 5538 walked behind a raised shield for 30 steps; a Marauder kept 200 away."""
+    start = _sample(140, 100)
+    start.update(pos=[0, 0, 0], rot=[0, 0], target=None)
+    start["nearby"][0]["pos"][1] = 200
+    s = SimpleNamespace(cur=start, seq=1, new_game=True, peak_hp=144)
+    sent = []
+
+    def step(turn, kind):
+        sent.append(turn)
+        if len(sent) == 1:
+            nxt = _sample(140, 100)
+            nxt.update(pos=[0, 0, 0], rot=[0, 0], target=None, body={"weapon_out": 1, "sneaking": 0})
+            nxt["nearby"][0]["pos"][1] = 205  # backing off
+            return nxt
+        return _sample(140, 0, dead=1)
+
+    s.step = step
+    skills.attack(s, REF, guarded=True)
+    first, second = sent[:2]
+    assert "0 mouse_button 1 down" in first.lines
+    assert "0 mouse_button 1 down" not in second.lines
+    assert any(line.endswith(f"0x{KEY_DIK['run']:02X}") for line in second.lines)

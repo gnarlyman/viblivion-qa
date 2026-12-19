@@ -15,9 +15,10 @@
 - Reach is measured body to body: `hypot(xy, max(0, |feet dz| - 60))`. A fish while swimming keeps the eye-based measure.
 - The aim point rises to a person's chest (+70) or a creature's middle (+35).
 - On the same level (feet within 60), the view looks at most 30 degrees down.
+- Guarded approach: the shield stays up (which also stops Run) only on the first look, while the foe closes, or within 1.4x reach. DeepSeek `20261219_155804_5538` (model turn 42) walked behind it for 30 steps while a Marauder kept about 200 units away. Test: `test_guarded_approach_runs_in_unshielded_while_a_foe_keeps_its_distance`.
 - When `Progress.trapped()` holds, the losing-fight hint says to attack guarded, heal or drink a potion when the foe backs off, or take a nearby door to another area. It no longer says break off.
 - Tests: `tests/test_play_combat_magic.py::test_a_wolf_pressed_against_you_is_within_reach` (it fails on the old code), plus the slope-touch test updated for the new reach.
 
 ## Status
 
-Harness fix in place; live check pending.
+Harness fix in place. Live, partly: in DeepSeek `5538` blows landed with the new reach (a Marauder went from 66 to 7 HP and then died), but it still died to two Marauders at Fort Strand.
