@@ -41,14 +41,72 @@ def vampirism(obs: dict[str, Any]) -> dict[str, Any] | None:
         "stage_percent": vamp.get("magnitude"),
         "rule": "You are a vampire. Sunlight burns you outdoors from about 6:00 to 20:00 and can kill you. "
                 "By day stay indoors; never wait, sleep or stand outside then. Wait or rest inside a "
-                "building, and travel at night. Fire hurts you more. A cure exists (ask a mage or priest).",
+                "building, and travel at night. Fire hurts you more.",
         # AI-294: at full stage people will not talk; feeding lowers the stage.
-        "feeding": "Feeding on a sleeping person lowers the stage; at the highest stage people refuse to "
-                   "talk. Nearby people marked asleep are sleeping (survey \"sleeping\"): go to one, "
-                   "sneak, activate them and choose Feed. People sleep at home or in an inn at night.",
+        # AI-301: say why feeding matters and that the stage climbs on its own.
+        "feeding": "Vampires feed on people. Every day without feeding raises the stage. At the highest "
+                   "stage most people refuse to talk and guards may attack you on sight. Feeding on a "
+                   "sleeping person lowers the stage. Nearby people marked asleep are sleeping (survey "
+                   "\"sleeping\"): go to one, sneak, activate them and choose Feed. People sleep at home "
+                   "or in an inn at night. Feeding is a crime if someone sees it.",
+        "cure": "Vampirism can be cured through a quest if you choose to stop being one. Ask a Mages "
+                "Guild member about a cure for vampirism; it leads to Raminus Polus at the Arcane "
+                "University in the Imperial City. Being a vampire is allowed; curing it is your choice.",
     }
     if sun and outdoors and daylight(hour, 0.0):
         out["now"] = "You are outdoors in daylight and burning. Go inside a building now."
+    return out
+
+
+DISEASE_CURE = (
+    "Diseases do not wear off. Cure one with a Cure Disease potion or spell, or by praying at a "
+    "chapel altar or wayside shrine (activate it)."
+)
+PORPHYRIC_HEMOPHILIA = "0003DB3D"
+_SOURCE_KINDS = {"disease": "disease", "poison": "poison", "ability": "ability", "potion": "potion",
+                 "food": "food", "spell": "spell", "power": "power", "lesser_power": "power"}
+
+
+def conditions(obs: dict[str, Any], catalog: Any) -> dict[str, Any] | None:
+    """What is on the player now, grouped by source, with diseases called out.
+
+    AI-301: DeepSeek caught Porphyric Hemophilia (a disease that turns into Vampirism) and became a
+    vampire without knowing. The effect was in possessions.effects, but only consult effects showed
+    it, with no word that it was a disease.
+    """
+    source = obs.get("possessions") or {}
+    if not source.get("effects_valid"):
+        return None
+    groups: dict[str, dict[str, Any]] = {}
+    for effect in source.get("effects") or []:
+        if not isinstance(effect, dict) or not effect.get("active") or not effect.get("code"):
+            continue
+        fid = effect.get("spell_id") or effect.get("source_id") or ""
+        row = groups.get(fid)
+        if row is None:
+            doc = catalog.describe(fid) if catalog and fid else {}
+            kind = _SOURCE_KINDS.get(str(doc.get("kind") or ""), "effect")
+            row = groups[fid] = {"source": doc.get("name") or "a potion, spell or enchantment",
+                                 "kind": kind, "effects": []}
+        name = catalog.effect_name(effect["code"]) if catalog else effect["code"]
+        label = f"{name} {abs(effect['magnitude'])}" if effect.get("magnitude") else name
+        if effect.get("remaining_s"):
+            label += f" ({int(effect['remaining_s'])}s left)"
+        if label not in row["effects"]:
+            row["effects"].append(label)
+    if not groups:
+        return None
+    rows = sorted(groups.items(), key=lambda kv: (kv[1]["kind"] != "disease", kv[1]["kind"] == "ability"))
+    out: dict[str, Any] = {"on_you": [row for _, row in rows]}
+    diseases = [row["source"] for _, row in rows if row["kind"] == "disease"]
+    if diseases:
+        out["diseases"] = diseases
+        out["cure"] = DISEASE_CURE
+    if PORPHYRIC_HEMOPHILIA in groups:
+        out["warning"] = (
+            "Porphyric Hemophilia turns into Vampirism after about three days unless cured. Cure it now "
+            "if you do not want to become a vampire."
+        )
     return out
 
 

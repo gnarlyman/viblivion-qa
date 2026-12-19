@@ -972,6 +972,8 @@ class PlaySession:
                     visible[k] = resources[k]
             if vampire := care.vampirism(obs):
                 visible["vampirism"] = vampire
+            if state := care.conditions(obs, getattr(self, "magic", None)):
+                visible["conditions"] = state
             if self.peak_hp:
                 visible["observed_hp_peak"] = self.peak_hp
                 target = care.target_hp(obs, self.peak_hp)

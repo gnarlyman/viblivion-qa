@@ -1030,3 +1030,29 @@ def test_feeding_waits_out_the_animation_and_a_sleeping_trainer_is_not_refused(m
     assert S.PlaySession._unaffordable_trainer(t, action) is None  # asleep: going to feed
     t.cur = {**t.cur, "nearby": [{**row, "sit_sleep": 0}]}
     assert S.PlaySession._unaffordable_trainer(t, action)["outcome"] == "refused"
+
+def test_conditions_list_sources_and_call_out_a_disease_that_becomes_vampirism():
+    # AI-301: DeepSeek caught Porphyric Hemophilia and turned into a vampire without knowing it.
+    names = {"DRFA": "Drain Fatigue", "FOAT": "Fortify Attribute", "DRAT": "Drain Attribute"}
+    docs = {"0003DB3D": {"name": "Porphyric Hemophilia", "kind": "disease"},
+            "00022A6E": {"name": "Warrior Birthsign", "kind": "ability"},
+            "00008B72": {"name": "BrainRot", "kind": "disease"}}
+    catalog = SimpleNamespace(effect_name=lambda c: names.get(c, c), describe=lambda f: docs.get(f, {}))
+    effects = [
+        {"code": "FOAT", "active": True, "magnitude": 10, "spell_id": "00022A6E"},
+        {"code": "FOAT", "active": True, "magnitude": 10, "spell_id": "00022A6E"},
+        {"code": "DRFA", "active": True, "magnitude": 10, "spell_id": "0003DB3D"},
+        {"code": "DRAT", "active": False, "magnitude": 1, "spell_id": "00008B72"},
+        {"code": "FOAT", "active": True, "magnitude": 5, "remaining_s": 42.0, "spell_id": "FF000976"},
+    ]
+    obs = {"possessions": {"effects_valid": True, "effects": effects}}
+    got = care.conditions(obs, catalog)
+    first, *rest = got["on_you"]
+    assert first == {"source": "Porphyric Hemophilia", "kind": "disease", "effects": ["Drain Fatigue 10"]}
+    assert rest[-1] == {"source": "Warrior Birthsign", "kind": "ability", "effects": ["Fortify Attribute 10"]}
+    assert rest[0]["effects"] == ["Fortify Attribute 5 (42s left)"]
+    assert got["diseases"] == ["Porphyric Hemophilia"] and "altar" in got["cure"]
+    assert "Vampirism" in got["warning"]
+    assert care.conditions({"possessions": {"effects_valid": False, "effects": effects}}, catalog) is None
+    vamp = care.vampirism({"possessions": {"effects": [{"code": "VAMP", "active": True, "magnitude": 50}]}})
+    assert "guards may attack" in vamp["feeding"] and "Raminus Polus" in vamp["cure"]

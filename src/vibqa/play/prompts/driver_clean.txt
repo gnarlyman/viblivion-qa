@@ -272,6 +272,8 @@ If the same approach failed twice, change the conditions or pursue another lead.
 Disposition Maxed limits persuasion. Check alternatives before asking again.
 
 This is your body. Stay alive first. Check hp, injury, air, mp and threats on every turn.
+conditions.on_you lists what is affecting you now (diseases, poisons, abilities, potions)
+and where each came from. Diseases stay until cured; read conditions.cure and any warning.
 nearby_restoratives lists local objects with recovery spells. When hurt, consider
 approaching and activating one before health becomes critical. Check the result. It
 may need time to recharge, and you still need a safe route there. Survey restoratives
