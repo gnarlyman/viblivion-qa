@@ -3012,6 +3012,19 @@ class PlaySession:
             out.append(entry)
         return out
 
+    @staticmethod
+    def _map_first(parsed: Any, mobs: dict[str, Any]) -> Any:
+        """AI-312: DeepSeek v15dp (`20261219_133921_11df` t387) sent fast_travel from the game three times
+        after the AI-286 message and the session ended as driver_invalid. In plain gameplay the harness
+        opens the map for it; the model then sends fast_travel on the open map."""
+        action = parsed.get("action") if isinstance(parsed, dict) else None
+        if (
+            not isinstance(action, dict) or action.get("type") != "fast_travel"
+            or mobs.get("mode") != "game" or mobs.get("menu")
+        ):
+            return parsed
+        return {**parsed, "action": {"type": "press", "key": "map"}}
+
     def _keep_goals(self, parsed: Any) -> Any:
         """On a retry, a plan without goals keeps the current goals. AI-251 v16c and v16d: Haiku
         answered planning turns with a bare plan until three rejections ended the session."""
@@ -3125,7 +3138,7 @@ class PlaySession:
                             # rather than three rejections ending the session.
                             # AI-251 v16k: bare plans on first attempts still ended a session,
                             # so a bare plan always keeps the current goals.
-                            parsed = self._keep_goals(parsed)
+                            parsed = PlaySession._map_first(self._keep_goals(parsed), mobs)
                             if i == 0:
                                 agenda.check_planning_action(mobs, parsed)
                             belongings.check_transfer_action(mobs, parsed)

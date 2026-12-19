@@ -1164,3 +1164,15 @@ def test_a_locked_exit_is_refused_while_enemies_are_close():
     s.keyed_doors = {"0003D4F9"}
     refused = play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"})
     assert refused["outcome"] == "refused"
+
+def test_fast_travel_from_the_game_opens_the_map_first():
+    # AI-312: DeepSeek v15dp sent fast_travel from the game three times and the session ended.
+    from vibqa.play import session as play
+
+    parsed = {"action": {"type": "fast_travel", "query": "Skingrad"}, "why": "go", "note": "n"}
+    opened = play.PlaySession._map_first(parsed, {"mode": "game", "menu": None})
+    assert opened["action"] == {"type": "press", "key": "map"} and opened["why"] == "go"
+    on_map = {"mode": "menu", "menu": {"kind": "map"}}
+    assert play.PlaySession._map_first(parsed, on_map) is parsed
+    walk = {"action": {"type": "go_to", "ref": "0001DBFB"}, "why": "", "note": ""}
+    assert play.PlaySession._map_first(walk, {"mode": "game", "menu": None}) is walk
