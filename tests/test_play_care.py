@@ -996,3 +996,37 @@ def test_a_sleeping_person_is_marked_asleep_and_found_by_survey():
     s = SimpleNamespace(cur=obs, name_of=lambda ref, base: f"Person {ref}", world=None)
     hits = vision._live(s, "sleeping")
     assert [h["ref"] for h in hits] == ["0000BC76"] and hits[0]["asleep"] is True
+
+
+def test_feeding_waits_out_the_animation_and_a_sleeping_trainer_is_not_refused(monkeypatch):
+    """AI-295: DeepSeek v15ct fed on Huurwen, then pressed sneak six times inside the feeding animation."""
+    from types import SimpleNamespace
+
+    from vibqa.play import progress, skills
+    from vibqa.play import session as S
+    from vibqa.play import v3 as V3
+
+    steps = []
+    s = SimpleNamespace(cur={"mode": 2}, opt=SimpleNamespace(width=640, height=480), seq=0,
+                        FEED_SETTLE_FRAMES=S.PlaySession.FEED_SETTLE_FRAMES)
+    s.step = lambda tf, kind: steps.append((kind, tf.frames)) or {"frames_run": tf.frames}
+    menu = {"kind": "message", "options": [{"i": 0, "label": "Feed"}, {"i": 1, "label": "Pickpocket"}]}
+    monkeypatch.setattr(V3, "menu_of", lambda *a, **k: menu)
+    monkeypatch.setattr(skills, "menu_select", lambda _s, i: {"outcome": "clicked", "steps": 1, "frames": 22})
+    out = S.PlaySession._menu_select_then_settle(s, 0)
+    assert steps == [("feed_settle", S.PlaySession.FEED_SETTLE_FRAMES)] and "fed" in out
+    steps.clear()
+    assert "fed" not in S.PlaySession._menu_select_then_settle(s, 1) and not steps
+
+    t = SimpleNamespace(progress=progress.Progress(), _trainer_refused=None)
+    t.progress.lesson_prices = {"0000BC8D": {"skill": "Block", "cost": 200}}
+    gold = {"items": [{"id": "0000000F", "count": 122}], "items_complete": True}
+    row = {"ref": "0x0000BC8D", "ft": 35, "pos": [50.0, 0.0, 0.0], "dead": 0, "hostile": 0}
+    t.cur = {"mode": 1, "pos": [0.0, 0.0, 0.0], "possessions": gold, "nearby": [{**row, "sit_sleep": 9}]}
+    monkeypatch.setattr(S.opportunities, "lesson_ok", lambda *a: False)
+    monkeypatch.setattr(S.opportunities, "lesson_reserve", lambda *a: 3000)
+    monkeypatch.setattr(S.opportunities, "free_practice", lambda *a: None)
+    action = {"type": "go_to", "ref": "0000BC8D"}
+    assert S.PlaySession._unaffordable_trainer(t, action) is None  # asleep: going to feed
+    t.cur = {**t.cur, "nearby": [{**row, "sit_sleep": 0}]}
+    assert S.PlaySession._unaffordable_trainer(t, action)["outcome"] == "refused"

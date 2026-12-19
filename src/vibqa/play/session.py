@@ -2047,6 +2047,28 @@ class PlaySession:
                     "potions, or train and work elsewhere.",
         }
 
+    FEED_SETTLE_FRAMES = 8 * P.SHIM_FPS
+
+    def _menu_select_then_settle(self, option: int) -> dict:
+        """Choose a menu option; after Feed, let the feeding animation end before the next turn.
+
+        AI-295: DeepSeek v15ct (`20261219_071747_bd7e` t347-t356) fed on Huurwen, then pressed sneak six
+        times. Each press ran 30 frames inside the feeding animation, which locks the controls, so sneaking
+        stayed off and the run stalled.
+        """
+        view = V3.menu_of(self.cur or {}, width=self.opt.width, height=self.opt.height, clean=True) or {}
+        label = next((o.get("label") for o in view.get("options") or [] if o.get("i") == option), None)
+        result = skills.menu_select(self, option)
+        if label == "Feed" and result.get("outcome") == "clicked":
+            obs = self.step(
+                P.TurnFile(seq=self.seq, frames=self.FEED_SETTLE_FRAMES, stop_on_target=False, lines=[]),
+                "feed_settle",
+            )
+            result = {**result, "frames": result.get("frames", 0) + int(obs.get("frames_run", 0)),
+                      "steps": result.get("steps", 0) + 1,
+                      "fed": "You fed. Your vampirism stage drops; the feeding animation has finished."}
+        return result
+
     def _unaffordable_trainer(self, action: dict[str, Any]) -> dict | None:
         """Refuse walking to a trainer whose lesson price was already read and is above the gold carried.
         AI-251 v16n walked back to Lum gro-Baroth five times and read 190 gold against 12 each time.
@@ -2055,7 +2077,12 @@ class PlaySession:
         prices = getattr(getattr(self, "progress", None), "lesson_prices", None) or {}
         quote = prices.get(ref) if action["type"] == "go_to" and ref else None
         gold = belongings.gold_count((self.cur or {}).get("possessions") or {})
-        if not quote or not isinstance(gold, int) or opportunities.lesson_ok(self, gold, quote["cost"]):
+        # AI-295: DeepSeek v15ct walked to sleeping Huurwen to feed, and this lesson gate refused it.
+        asleep = P.rest_state(skills._find(self.cur or {}, ref) or {}).get("asleep") if quote else False
+        if (
+            not quote or asleep or not isinstance(gold, int)
+            or opportunities.lesson_ok(self, gold, quote["cost"])
+        ):
             self._trainer_refused = None
             return None
         if getattr(self, "_trainer_refused", None) == ref:
@@ -3666,7 +3693,7 @@ class PlaySession:
                 )
             return lambda: skills.attack(self, action["ref"])
         if typ == "menu_select":
-            return lambda: skills.menu_select(self, int(action["option"]))
+            return lambda: self._menu_select_then_settle(int(action["option"]))
         if typ == "surface":
             return lambda: skills.surface(self)
         return None
