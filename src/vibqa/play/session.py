@@ -1849,6 +1849,10 @@ class PlaySession:
         if not isinstance(b, dict) or not isinstance(b.get("breath"), (int, float)):
             return
         br = float(b["breath"])
+        if b.get("in_water") == 0:
+            # Out of water the timer sits at full, so this *is* the full value. AI-290: Haiku v17bo's full
+            # breath fell from 22.9 to 19.9 (an Endurance change) and it was "underwater" for 4,800 turns.
+            self.breath_max = br
         self.breath_max = max(self.breath_max, br)
         b["underwater_flag"] = b.get("underwater")
         b["underwater"] = 1 if self.breath_max > 0 and br < self.breath_max - 0.05 else 0

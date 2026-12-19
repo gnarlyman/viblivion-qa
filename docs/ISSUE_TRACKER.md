@@ -17,7 +17,7 @@
 | **~~Resolved Pending PR `#115` Merge~~ (contingent)** | **13** | `G-35`, `G-54`, `G-68`, `G-71`, `G-86`..`G-93` (`G-88` re-verified 2026-12-16 with `g88_push_parity.txt`), and `G-129` (a `main` camera lag found during the G-95 re-check). Not counted as open. They return to open if `#115` is not merged. |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **74** | Strictly in `viblivion-qa` (adds `H-259` frame waits, `H-268` `@repro` line pacing, `H-271` motion-lab starting weather, `H-501..H-504` coverage follow-ups) |
-| **Open AI Play Issues (`AI-*`)** | **14** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
+| **Open AI Play Issues (`AI-*`)** | **15** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **105** | `G-128`, `G-130` and `G-138` closed as non-issues 2026-12-16; merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`, `#112` → `G-53`), `G-96` (closed as imperceptible), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
 | **~~Resolved Harness / QA / Oracle Items~~** | **130** | Includes `H-280` (frame clock, #23), `H-500` (weather pins, #26) and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
@@ -212,7 +212,7 @@
 
 ---
 
-## Open AI Play Issues (14)
+## Open AI Play Issues (15)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -232,6 +232,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-287](issues/AI-287/README.md)** | AI Play / navigation | **Fall stop in place; route avoidance open.** | Haiku v17bj (`20261219_023806_d6b0` t2500-t2667) walked off two drops during one travel toward the Derelict Mine, about 440 and 1,600 units, and lost 131 of 144 HP. A travel step dropping faster than 500 units/s onto dry ground now stops the walk with `fell` and a hint to pick another route. Replayed, it stops at the first fall; it fires on nothing else in 33,000 walk steps. | [README](issues/AI-287/README.md) |
 | **[AI-288](issues/AI-288/README.md)** | AI Play / navigation | **Harness fix in place; live check pending.** | Haiku v17bl (`20261219_030653_c4a7` t144-t156) travelled twelve times to West Weald Inn beds behind locked room doors it had not rented. Every walk ended `stuck` without naming the lock. A walk that met a locked door and then gets stuck now ends `locked_door`, with a hint to rent the room, use its key, or pick another destination. | [README](issues/AI-288/README.md) |
 | **[AI-289](issues/AI-289/README.md)** | AI Play / navigation feedback | **Harness fix in place; live check pending.** | Haiku v17bm (`20261219_033035_8819` t4591-t4602) got `arrived` 63-76 units from the Chorrol Town Gate six times, read it as stopping short, and never activated the gate. The run stalled. Arriving at a door under the crosshair now adds `next`: activate it now. | [README](issues/AI-289/README.md) |
+| **[AI-290](issues/AI-290/README.md)** | AI Play / body state | **Harness fix in place; live check pending.** | Haiku v17bo (`20261219_042739_e85a`) was marked underwater from turn 98 to the end of the run, with the game's `in_water` flag at 0 throughout. Its full breath had dropped 22.9 to 19.9, and "underwater" meant "below the highest breath seen". The run stalled trying to surface on land. Out of water, the current breath now resets the full-breath baseline. | [README](issues/AI-290/README.md) |
 
 ## Resolved, Merged & Non-Issue Game Items (102)
 

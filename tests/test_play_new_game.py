@@ -250,6 +250,16 @@ def test_new_game_breath_starts_in_the_world(fresh_launch) -> None:
         assert body.get("underwater") == underwater
 
 
+def test_a_lower_full_breath_out_of_water_is_not_underwater(fresh_launch) -> None:
+    """AI-290: Haiku v17bo's full breath fell 22.9 -> 19.9 on dry land; it read as underwater for good."""
+    sess = _session(fresh_launch, MockDriver("noop"))
+    samples = [(22.9, 0, 0), (19.9, 0, 0), (19.9, 0, 0), (18.0, 1, 1), (19.9, 0, 0)]
+    for breath, in_water, underwater in samples:
+        body = {"breath": breath, "in_water": in_water}
+        sess._derive_body({"mode": 1, "cell_id": "0001FBB9", "body": body})
+        assert body["underwater"] == underwater, (breath, in_water)
+
+
 def test_new_game_waiting_at_title_does_not_enter_game(fresh_launch) -> None:
     driver = MockDriver("fixed_list", fixed_list=_replies({"type": "wait", "ms": 500}))
     sess = _session(fresh_launch, driver)
