@@ -1246,6 +1246,14 @@ def test_walks_that_keep_stopping_in_the_water_are_refused():
     moving = [{**t, "after": {"pos": [-187722.0 + 400 * i, -35499.0, -97.0]}} for i, t in enumerate(turns)]
     s.cur, s.turns = wet, moving
     assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+    # AI-322: the way out is a swim along the shore: move is never refused, and refused turns
+    # do not count as walks (DeepSeek f7c3 stalled with every move refused too).
+    s.turns = turns
+    assert play.PlaySession._wedged_in_water(s, {"type": "move", "dir": "right", "ms": 3000}) is None
+    refused_rows = [{**t, "result": {"outcome": "refused"}} for t in turns]
+    s.turns = refused_rows
+    assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+
 
 def test_running_is_refused_once_escapes_keep_failing_with_a_foe_near():
     # AI-317: Haiku v17cs ignored the trapped alert eleven times and died running without a swing.

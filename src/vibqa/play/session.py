@@ -2994,6 +2994,13 @@ class PlaySession:
 
     WEDGED_WINDOW, WEDGED_WALKS, WEDGED_RADIUS = 8, 6, 500.0
 
+    WEDGED_ROUTES = ("go_to", "travel", "rejoin_path", "snap_pathgrid")
+
+    @staticmethod
+    def _outcome_of(row: dict) -> Any:
+        r = row.get("result") or {}
+        return (r.get("go_to") or {}).get("outcome") or r.get("outcome") or r.get("stop_reason")
+
     def _wedged_in_water(self, action: dict[str, Any]) -> dict | None:
         """AI-315: DeepSeek v15ds (`20261219_150623_28a4` t156-t197) swam into Anvil harbor at night and
         sent travel and go_to to the Anvil door 40 times. Each ended `timeout` 1748 units away at the
@@ -3001,13 +3008,19 @@ class PlaySession:
         walk types, and a timeout reads like slow progress; in the water it means a bank too steep to
         climb."""
         cur = getattr(self, "cur", None) or {}
+        # AI-322: never `move`, the way out this hint names. DeepSeek f7c3 (t130-t139) had every move
+        # refused as well and stalled in Anvil harbor. Refused turns are not walks either.
+        if action.get("type") not in PlaySession.WEDGED_ROUTES:
+            return None
         if not getattr(self, "new_game", False) or not skills.swimming(cur):
             return None
         recent = [
             row for row in (getattr(self, "turns", None) or []) if row.get("actor") == "model"
         ][-PlaySession.WEDGED_WINDOW:]
-        walk_types = (*PlaySession._WALK_TYPES, "travel", "snap_pathgrid")
-        walks = [r for r in recent if (r.get("action") or {}).get("type") in walk_types]
+        walks = [
+            r for r in recent if (r.get("action") or {}).get("type") in (*PlaySession._WALK_TYPES, "travel")
+            and PlaySession._outcome_of(r) != "refused"
+        ]
         if len(recent) < PlaySession.WEDGED_WINDOW or len(walks) < PlaySession.WEDGED_WALKS:
             return None
         pos = [p for r in recent if (p := (r.get("after") or {}).get("pos"))]
@@ -3729,7 +3742,7 @@ class PlaySession:
             return lambda: refusal
         if refusal := PlaySession._trapped_flight(self, action):
             return lambda: refusal
-        if typ in (*PlaySession._WALK_TYPES, "travel") and (
+        if typ in PlaySession.WEDGED_ROUTES and (
             refusal := PlaySession._wedged_in_water(self, action)
         ):
             return lambda: refusal
