@@ -926,6 +926,7 @@ class PlaySession:
             )
             care.annotate(visible.get("menu"), self.magic)
             belongings.point_to_remedies(visible.get("menu"), obs, obs.get("possessions") or {}, self.magic)
+            self._note_locked_home(visible.get("menu"))
             care.annotate_charm(visible, obs.get("possessions") or {}, self.magic, self.saved_stats)
             if self.training:
                 self.training.annotate(visible.get("menu"), self.saved_stats)
@@ -2676,6 +2677,43 @@ class PlaySession:
 
     INERT_TRIES = 3
 
+    LOCKED_HOME_TEXT = "no one seems to be home"
+    LOCKED_HOME_RETRY_HOURS = 2.0
+
+    def _note_locked_home(self, menu: dict | None) -> None:
+        """Remember a door that said it is locked with no one home, and when (AI-307)."""
+        if not menu or menu.get("kind") != "message":
+            return
+        if not any(PlaySession.LOCKED_HOME_TEXT in str(t).casefold() for t in menu.get("text") or ()):
+            return
+        last = (getattr(self, "turns", None) or [{}])[-1]
+        if (last.get("action") or {}).get("type") != "activate":
+            return
+        ref = str(((last.get("before") or {}).get("target") or {}).get("ref") or "").upper().replace("0X", "")
+        if ref:
+            self.__dict__.setdefault("locked_homes", {})[ref] = (self.cur or {}).get("game_hour")
+
+    def _locked_home(self, action: dict[str, Any]) -> dict | None:
+        """AI-307: Haiku v17cf (`20261219_101221_7905` t1262-t1282) activated the locked Gweden Farm
+        door six times; each time the game said it was locked and no one was home, and the run stalled."""
+        target = (self.cur or {}).get("target") or {}
+        ref = str(target.get("ref") or "").upper().replace("0X", "")
+        homes = getattr(self, "locked_homes", None) or {}
+        if action.get("type") != "activate" or ref not in homes:
+            return None
+        then, now = homes[ref], (self.cur or {}).get("game_hour")
+        if isinstance(then, (int, float)) and isinstance(now, (int, float)):
+            if (now - then) % 24 >= PlaySession.LOCKED_HOME_RETRY_HOURS:
+                return None
+        name = target.get("name") or "this door"
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": f"{name} already said it is locked and no one is home. Trying again now gives the same "
+                    "message. Check the journal for where and when to go: the people you need may be "
+                    "elsewhere or come later. Wait a few hours (wait_menu), look around outside, or do "
+                    "something else. Picking the lock of a home is trespassing.",
+        }
+
     def _inert_activation(self, action: dict[str, Any]) -> dict | None:
         """Refuse activating a target that already opened nothing, changed nothing, and stayed put.
 
@@ -3422,7 +3460,10 @@ class PlaySession:
             return lambda: refusal
         if typ in ("go_to", "activate") and (refusal := self._road_sign_target(action)):
             return lambda: refusal
-        if typ == "activate" and (refusal := self._unusable_bed(action) or self._inert_activation(action)):
+        if typ == "activate" and (
+            refusal := self._unusable_bed(action) or self._inert_activation(action)
+            or self._locked_home(action)
+        ):
             return lambda: refusal
         if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal

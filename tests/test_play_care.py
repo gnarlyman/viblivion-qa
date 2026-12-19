@@ -1067,3 +1067,21 @@ def test_low_hp_with_a_far_foe_says_break_line_of_sight_before_healing():
     assert "line of sight" in far["advice"] and "996" in far["advice"]
     near = danger.engagement(dict(hp=17, max_hp=134, nearby=[dict(bowman, dist=200)]))
     assert near["advice"].startswith("Low HP with a hostile near")
+
+
+def test_a_locked_home_is_not_retried_until_hours_have_passed():
+    # AI-307: Haiku v17cf activated the locked Gweden Farm door six times and the run stalled.
+    from vibqa.play import session as play
+
+    door = {"ref": "0x00092637", "name": "Wooden Door to Gweden Farm", "type": "DOOR"}
+    s = SimpleNamespace(cur={"game_hour": 1.6, "target": door},
+                        turns=[{"action": {"type": "activate"}, "before": {"target": door}}])
+    message = {"kind": "message", "text": ["The door is locked and no one seems to be home."], "options": []}
+    play.PlaySession._note_locked_home(s, message)
+    assert s.locked_homes == {"00092637": 1.6}
+    refused = play.PlaySession._locked_home(s, {"type": "activate"})
+    assert refused["outcome"] == "refused" and "no one is home" in refused["hint"]
+    s.cur = dict(s.cur, game_hour=4.0)
+    assert play.PlaySession._locked_home(s, {"type": "activate"}) is None
+    other = SimpleNamespace(cur={"game_hour": 1.6, "target": door}, turns=[])
+    assert play.PlaySession._locked_home(other, {"type": "activate"}) is None
