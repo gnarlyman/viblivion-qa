@@ -363,10 +363,12 @@ def test_an_activation_that_never_does_anything_is_refused_after_three_tries():
     s.turns = [inert, inert, worked, inert]  # it opened once since: only later failures count
     assert session.PlaySession._inert_activation(s, act) is None
     s.turns = [inert]  # one try from the water: say to get out first
-    s.cur = {**cur, "body": {"in_water": 1, "swimming": 0}}
+    s.cur = {**cur, "body": {"in_water": 1, "swimming": 1}}
     out = session.PlaySession._inert_activation(s, act)
     assert out["outcome"] == "refused" and "You are swimming" in out["hint"]
     assert "Brenus Astis' Journal" in out["hint"]
+    s.cur = {**cur, "body": {"in_water": 1, "swimming": 0}}  # wading in shallows is not swimming
+    assert session.PlaySession._inert_activation(s, act) is None
     s.cur = cur
     taken = {**inert, "after": {"mode": 1, "top_menu": 0, "target": None, "cell_id": "0x1"}}
     s.turns = [taken] * 4  # picked up each time: the target went away

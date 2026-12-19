@@ -29,16 +29,15 @@ Replayed on the 25 most recent sessions, it fires only on true repeats:
 - an occupied bed (`20261218_233931_0d79`, also caught by the bed guard),
 - an already harvested Viper's Bugloss (`20261219_000153_6723` t326).
 
-## Cause found in the next run
+## Water: shallow, not the cause
 
-Haiku v17bg (`20261219_020506_668b`, model turns 196-217) went back to the journal with the guard on. Its own reasons show it was in the water the whole time (`body.in_water` 1): the journal sits on a ledge about 48 units above it. Every activation came from the water, so the journal never opened. The guard refused correctly, but its hint did not mention the water, and the run stalled again.
+Haiku v17bg (`20261219_020506_668b`) and v17bh (`20261219_021044_3919`) went back to the journal with the guard on. The cave floor there is shallow water. Along the walk, `body.in_water` switched between 0 and 1 while `swimming` and `underwater` stayed 0 (v17bf t2507-t2550). The player was wading, not swimming. The journal is about 47 units above the feet, the height of a slab or table.
 
-Now, after one try that opened nothing while the player is in water, a non-door activate is refused with "You are swimming ... Get out first: go to dry ground next to it, or jump at a low edge, then stand by it and activate."
+A first version of the water hint ("You are swimming ... get out first") used `in_water`. It sent v17bh forward into the cave wall for 35 turns until the run stalled. The water hint now needs `swimming` or `underwater`. A wading agent gets the general refusal instead.
 
 ## Remaining question
 
-Being in the water is the likely cause, but nobody has tested it. Before ruling this a Non-Issue, check on Retail `Oblivion.exe`, from the same save, that the journal does not open from the water but does open from the ledge. If it opens from the water on Retail but not on Viblivion, it is a game issue.
-
+Why the journal does not open is unknown. It may be a quest script that blocks activation until a later stage or until Maglir is present. It may also be a Viblivion defect. Classify it only after Retail `Oblivion.exe` is checked from the same save at the same journal.
 ## Verification
 
 `tests/test_play_retreat_chase.py::test_an_activation_that_never_does_anything_is_refused_after_three_tries`. Live check pending.

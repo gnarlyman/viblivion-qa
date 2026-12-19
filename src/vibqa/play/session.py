@@ -2605,8 +2605,11 @@ class PlaySession:
             or self.name_of(key(target.get("ref")) or None, key(target.get("base")) or None)
             or target.get("name") or "the target"
         )
-        if tries and skills.swimming(self.cur or {}) and target.get("form_type") != 24:
-            # AI-284: the journal sat on a ledge 48 units above the water; every try was from the water.
+        body = (self.cur or {}).get("body") or {}
+        swimming = body.get("swimming") == 1 or body.get("underwater") == 1
+        if tries and swimming and target.get("form_type") != 24:
+            # Only real swimming: AI-284's cave floor is shallow water (in_water 1, swimming 0), and
+            # telling a wading agent to leave the water sent Haiku v17bh into a wall.
             return {
                 "outcome": "refused", "frames": 0, "steps": 0,
                 "hint": f"You are swimming, and {name} did not respond from the water. Get out first: go to "
