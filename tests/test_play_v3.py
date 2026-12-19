@@ -330,6 +330,11 @@ def test_fast_travel_accepts_destination_and_reason_aliases():
     assert got["why"] == "Travel to Kvatch from the map."
     canonical = {"action": {"type": "fast_travel", "query": "Kvatch"}, "why": "Go to Kvatch."}
     assert V3.validate_reply_v3(canonical, clean=True, menu_kind="map")["action"]["query"] == "Kvatch"
+    # AI-300: DeepSeek v15cy wrote {"claim": "Anvil"} three times and the run ended as driver_invalid.
+    claim = {"action": {"type": "fast_travel", "claim": "Anvil"}, "why": "Night permits travel."}
+    assert V3.validate_reply_v3(claim, clean=True, menu_kind="map")["action"] == {
+        "type": "fast_travel", "query": "Anvil",
+    }
 
 
 def test_long_why_and_long_note_are_trimmed():

@@ -17,7 +17,7 @@
 | **~~Resolved Pending PR `#115` Merge~~ (contingent)** | **13** | `G-35`, `G-54`, `G-68`, `G-71`, `G-86`..`G-93` (`G-88` re-verified 2026-12-16 with `g88_push_parity.txt`), and `G-129` (a `main` camera lag found during the G-95 re-check). Not counted as open. They return to open if `#115` is not merged. |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **74** | Strictly in `viblivion-qa` (adds `H-259` frame waits, `H-268` `@repro` line pacing, `H-271` motion-lab starting weather, `H-501..H-504` coverage follow-ups) |
-| **Open AI Play Issues (`AI-*`)** | **22** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
+| **Open AI Play Issues (`AI-*`)** | **23** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **105** | `G-128`, `G-130` and `G-138` closed as non-issues 2026-12-16; merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`, `#112` → `G-53`), `G-96` (closed as imperceptible), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
 | **~~Resolved Harness / QA / Oracle Items~~** | **130** | Includes `H-280` (frame clock, #23), `H-500` (weather pins, #26) and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
@@ -212,7 +212,7 @@
 
 ---
 
-## Open AI Play Issues (22)
+## Open AI Play Issues (23)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -242,6 +242,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-297](issues/AI-297/README.md)** | AI Play / driver protocol | **Harness fix in place; live check pending.** | DeepSeek v15cv (`20261219_080919_b9ab` t193) ended `driver_invalid` after three plan replies in a row. Two had a goal `reason` over 120 characters; one had a stray `page` key. A plan text field is now whitespace-collapsed and trimmed at a word when too long, as the note is (AI-281), and `page` on a plan is dropped. Empty or non-printable text is still rejected. | [README](issues/AI-297/README.md) |
 | **[AI-298](issues/AI-298/README.md)** | AI Play / schedules | **Harness fix in place; live check pending.** | Haiku v17bv-v17bw (`20261219_080919_7ed4`, `20261219_083104_04f6`) waited and searched in the Skingrad Fighters Guild for Modryn Oreyn over 100+ turns. His schedule read "Fighters Guild" with no town, and his guild is Chorrol's. Schedule places now add `town` (from the cell's region) when the place name does not already include it. Live data: every Modryn place reads `town: Chorrol`. | [README](issues/AI-298/README.md) |
 | **[AI-299](issues/AI-299/README.md)** | AI Play / schedules | **Harness fix in place; live check pending.** | Haiku v17bx (`20261219_084334_4717`) read `town: Chorrol` for Modryn Oreyn but the hint still said "wait about 6 hours"; it waited in Skingrad's guild until the run stopped as `stalled` at turn 17. A living survey whose places all lie in one other town now returns `elsewhere` (town, you_are_in, travel hint) and drops the wait hints. | [README](issues/AI-299/README.md) |
+| **[AI-300](issues/AI-300/README.md)** | AI Play / driver validation | **Harness fix in place; live check pending.** | DeepSeek v15cy (`20261219_084912_3e9d`) sent `{"type":"fast_travel","claim":"Anvil"}` three times in a row, and the run ended `driver_invalid` at turn 177. `claim`, `place` and `to` now join `name`/`destination`/`target` as fast_travel destination aliases mapped to `query`. | [README](issues/AI-300/README.md) |
 
 ## Resolved, Merged & Non-Issue Game Items (102)
 

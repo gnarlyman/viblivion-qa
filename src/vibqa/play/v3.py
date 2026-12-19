@@ -208,6 +208,9 @@ def action_keys(kind: str, *, clean: bool) -> dict[str, bool]:
     return _KEYS_V3[kind]
 
 
+# Keys a model uses for a fast_travel destination instead of `query`.
+FAST_TRAVEL_ALIASES = ("name", "destination", "target", "claim", "place", "to")
+
 # Keys a model adds that restate what the action already does; dropped, not rejected (AI-281).
 _HARMLESS_ACTION_KEYS: dict[str, tuple[str, ...]] = {
     "go_to": ("stop_on_target",),
@@ -288,11 +291,12 @@ def validate_reply_v3(
         # synonym. A stray reason inside the action is harmless justification;
         # keep validation strict for every other action type.
         if "query" not in action:
-            for alias in ("name", "destination", "target"):
+            # AI-300: DeepSeek v15cy wrote {"claim": "Anvil"} three times and the run ended.
+            for alias in FAST_TRAVEL_ALIASES:
                 if isinstance(action.get(alias), str) and action[alias].strip():
                     action["query"] = action[alias]
                     break
-        for alias in ("name", "destination", "target", "reason"):
+        for alias in (*FAST_TRAVEL_ALIASES, "reason"):
             action.pop(alias, None)
     spec = action_keys(typ, clean=clean)
     bad = set(action) - set(spec)
