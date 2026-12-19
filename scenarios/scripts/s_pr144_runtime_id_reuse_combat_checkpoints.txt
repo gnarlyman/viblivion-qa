@@ -1,20 +1,14 @@
-# PR #144 regression test (runtime FFxxxxxx form ID reuse across divergent multi-checkpoint saves).
-# No hardcoded FFxxxxxx IDs: pr144_base gives 6 Silver Spoons (00023C1B). Branch A (pr144_ckpt_a + F5 Quicksave) drops 3 spoons separately then spawns Bandit 00069AD1 (count 3). Branch B (pr144_ckpt_b) reloads pr144_base, spawns Bandit 00069AD5 + Wolf 0006E912 first then drops 2 spoons separately (count 4), mapping the same FF allocation slots to different base types.
-# Alternates load pr144_ckpt_a -> load pr144_ckpt_b -> F9 (Branch A Quicksave), checking player.GetItemCount 00023C1B after each reload, ending in mode=1.
-# Console commands use paste lines (src/vibqa/script_paste.py); no redundant console close after coc/load.
-# shot: base_ready @1610
-# shot: branch_a_console @1934
-# shot: branch_a_world @2082
-# shot: branch_a_after_f5 @2176
-# shot: branch_b_console @2890
-# shot: branch_b_world @3038
-# shot: reload_a_world @3410
-# shot: reload_a_console @3496
-# shot: reload_b_world @3856
-# shot: reload_b_console @3942
-# shot: after_f9_world @4304
-# shot: after_f9_console @4390
-# shot: end_runtime_id_reuse @4438
+# s_pr144_runtime_id_reuse_combat_checkpoints (PR #144): runtime FFxxxxxx form ID reuse across divergent cross-cell saves.
+# Saves pr144_base in WeyeExterior with 6 Silver Spoons (00023C1B). Branch A (Tamriel -7,19: pr144_ckpt_a + F5) drops 3 spoons (FF+0..2) then spawns Bandit 00069AD1 (FF+3). Branch B (WeyeExterior: pr144_ckpt_b) reloads pr144_base, spawns Bandit 00069AD5 + Wolf 0006E912 (FF+0..1) then drops 2 spoons (FF+2..3).
+# Alternates cross-cell load pr144_ckpt_a (3 spoons) -> load pr144_ckpt_b (4 spoons) -> F9 (3 spoons), ending in mode=1.
+# shot: base_6_spoons_console @1466
+# shot: branch_a_3_spoons_console @2208
+# shot: branch_a_world @2252
+# shot: branch_b_4_spoons_console @3148
+# shot: reload_a_3_spoons_console @3668
+# shot: reload_b_4_spoons_console @4188
+# shot: after_f9_3_spoons_console @4706
+# shot: end_runtime_id_reuse_mode1 @4770
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -31,46 +25,38 @@
 774 key_up 0x13
 808 key_down 0x29
 812 key_up 0x29
-820 paste tgm\ntai\nfw 00038EEE 1\nset gamehour to 12\ncoc WarehouseCreatures
-1304 key_down 0x29
-1308 key_up 0x29
-1316 paste tlb\ntdetect\nplayer.additem 00023C1B 6\nplayer.GetItemCount 00023C1B
-1486 paste save pr144_base
-1562 key_down 0x29
-1566 key_up 0x29
-1610 key_down 0x29
-1614 key_up 0x29
-1622 paste player.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B\nplayer.placeatme 00069AD1 1 200 0
-1934 paste save pr144_ckpt_a
-2014 key_down 0x29
-2018 key_up 0x29
-2082 key_down 0x3F
-2086 key_up 0x3F
-2176 key_down 0x29
-2180 key_up 0x29
-2188 paste load pr144_base
-2544 key_down 0x29
-2548 key_up 0x29
-2556 paste player.placeatme 00069AD5 1 180 0\nplayer.placeatme 0006E912 1 240 0\nplayer.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B
-2890 paste save pr144_ckpt_b
-2970 key_down 0x29
-2974 key_up 0x29
-3038 key_down 0x29
-3042 key_up 0x29
-3050 paste load pr144_ckpt_a
-3410 key_down 0x29
-3414 key_up 0x29
-3422 paste player.GetItemCount 00023C1B
-3496 paste load pr144_ckpt_b
-3856 key_down 0x29
-3860 key_up 0x29
-3868 paste player.GetItemCount 00023C1B
-3942 key_down 0x29
-3946 key_up 0x29
-3980 key_down 0x43
-3984 key_up 0x43
-4304 key_down 0x29
-4308 key_up 0x29
-4316 paste player.GetItemCount 00023C1B
-4390 key_down 0x29
-4394 key_up 0x29
+820 paste tgm\ntai\ntdetect\nfw 00038EEE 1\nset gamehour to 12\ncoc WeyeExterior
+1276 key_down 0x29
+1280 key_up 0x29
+1288 paste player.additem 00023C1B 6\nplayer.GetItemCount 00023C1B\nsave pr144_base
+1476 paste cow Tamriel -7 19
+1796 key_down 0x29
+1800 key_up 0x29
+1808 paste tai\ntdetect\nplayer.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B\nplayer.placeatme 00069AD1 1 200 0\nsave pr144_ckpt_a
+2218 key_down 0x29
+2222 key_up 0x29
+2262 key_down 0x3F
+2266 key_up 0x3F
+2326 key_down 0x29
+2330 key_up 0x29
+2338 paste load pr144_base
+2714 key_down 0x29
+2718 key_up 0x29
+2726 paste tai\ntdetect\nplayer.placeatme 00069AD5 1 180 0\nplayer.placeatme 0006E912 1 240 0\nplayer.drop 00023C1B 1\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B\nsave pr144_ckpt_b
+3158 paste load pr144_ckpt_a
+3538 key_down 0x29
+3542 key_up 0x29
+3550 paste tai\ntdetect\nplayer.GetItemCount 00023C1B
+3678 paste load pr144_ckpt_b
+4058 key_down 0x29
+4062 key_up 0x29
+4070 paste tai\ntdetect\nplayer.GetItemCount 00023C1B
+4198 key_down 0x29
+4202 key_up 0x29
+4232 key_down 0x43
+4236 key_up 0x43
+4576 key_down 0x29
+4580 key_up 0x29
+4588 paste tai\ntdetect\nplayer.GetItemCount 00023C1B
+4716 key_down 0x29
+4720 key_up 0x29

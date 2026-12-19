@@ -1,16 +1,13 @@
-# PR #144 regression test (InventoryChanges::GetObjectCount zero-base + zero-delta LVLI dropped weapon bug, 0x00486A1A).
-# RemoveItem only retains a zero-delta ItemChange entry when plevelextra != nullptr (ExtraLeveledItem from LVLI in static CNTO, NO RemoveAllItems!).
-# Enters Vilverin04 without global tai so preplaced Jalbert (000C80FE, base 000C80FD, essential=False, pcLevelOffset=True level=0, CNTO LVLI 0003ABBF -> WeapIronDagger 00019171 at player level 1) draws and drops his LVLI dagger under iDeathDropWeaponChance=100.
-# Checks GetItemCount 00019171 alive (1), after kill + drop (vanilla bug returns 1, PR #144 returns 0), after save/load pr144_corpse, and checks player Silver Spoon (00023C1B) add/drop counts (2 -> 1 -> 0). Ends in mode=1.
-# Console commands use paste lines (src/vibqa/script_paste.py); no redundant console close after coc/load.
-# shot: jalbert_alive_lvli_armed @1872
-# shot: count_alive_console @2004
-# shot: jalbert_corpse_dropped_dagger @2202
-# shot: count_after_kill_console @2334
-# shot: after_load_corpse_world @2774
-# shot: count_after_load_console @2906
-# shot: spoon_drop_counts_console @3280
-# shot: end_dropped_weapon_and_spoons @3348
+# s_pr144_dropped_weapon_inventory_count (PR #144): InventoryChanges::GetObjectCount zero-base + zero-delta LVLI dropped weapon count (0x00486A1A).
+# Enters Vilverin04 with preplaced Jalbert (000C80FE, CNTO LVLI 0003ABBF -> WeapIronDagger 00019171 with ExtraLeveledItem, no RemoveAllItems), equips and alerts so dagger drops on kill under iDeathDropWeaponChance=100.
+# Queries GetItemCount 00019171 alive (1), after kill (base returns 1, PR #144 returns 0), after F5/F9 quickload round-trip, and player Silver Spoon (00023C1B) add/drop counts (2 -> 1 -> 0), ending in mode=1.
+# shot: count_alive_console @1956
+# shot: jalbert_alive_world @2020
+# shot: jalbert_corpse_dropped_dagger @2198
+# shot: count_after_kill_console @2344
+# shot: after_f9_corpse_world @2776
+# shot: count_after_f9_and_spoons_console @3288
+# shot: end_dropped_weapon_mode1 @3352
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -28,28 +25,30 @@
 808 key_down 0x29
 812 key_up 0x29
 820 paste tgm\nfw 00038EEE 1\nset gamehour to 12\ncoc Vilverin04
-1272 key_down 0x29
-1276 key_up 0x29
-1284 paste tlb\ntdetect\nsetgs iDeathDropWeaponChance 100
-1402 paste prid 000C80FE\nsetav aggression 0\nstopcombat\nEquipItem 00019171\nSetAlert 1\nSetAngle Z 90
-1630 paste player.moveto 000C80FE 80 0 0\nplayer.SetAngle Z 270\nplayer.SetAngle X 10
-1804 key_down 0x29
-1808 key_up 0x29
-1872 key_down 0x29
-1876 key_up 0x29
-1884 paste prid 000C80FE\nGetItemCount 00019171\nGetDead
-2004 paste save pr144_alive
-2082 paste kill
+1212 key_down 0x29
+1216 key_up 0x29
+1224 paste tlb\ntdetect\nsetgs iDeathDropWeaponChance 100\nprid 000C80FE\nsetav aggression 0\nstopcombat\nEquipItem 00019171\nSetAlert 1\nSetAngle Z 90\nplayer.moveto 000C80FE 100 0 0
+1718 key_down 0x29
+1722 key_up 0x29
+1730 paste player.SetAngle Z 270\nplayer.SetAngle X 10\nprid 000C80FE\nGetItemCount 00019171\nGetDead
+1966 key_down 0x29
+1970 key_up 0x29
+2030 key_down 0x29
+2034 key_up 0x29
+2042 paste prid 000C80FE\nkill
 2104 key_down 0x29
 2108 key_up 0x29
-2202 key_down 0x29
-2206 key_up 0x29
-2214 paste prid 000C80FE\nGetItemCount 00019171\nGetDead
-2334 paste save pr144_corpse
-2414 paste load pr144_corpse
-2774 key_down 0x29
-2778 key_up 0x29
-2786 paste prid 000C80FE\nGetItemCount 00019171\nGetDead
-2906 paste player.additem 00023C1B 2\nplayer.GetItemCount 00023C1B\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B
-3280 key_down 0x29
-3284 key_up 0x29
+2208 key_down 0x29
+2212 key_up 0x29
+2220 paste prid 000C80FE\nGetItemCount 00019171\nGetDead
+2354 key_down 0x29
+2358 key_up 0x29
+2388 key_down 0x3F
+2392 key_up 0x3F
+2452 key_down 0x43
+2456 key_up 0x43
+2786 key_down 0x29
+2790 key_up 0x29
+2798 paste prid 000C80FE\nGetItemCount 00019171\nGetDead\nplayer.additem 00023C1B 2\nplayer.GetItemCount 00023C1B\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B\nplayer.drop 00023C1B 1\nplayer.GetItemCount 00023C1B
+3298 key_down 0x29
+3302 key_up 0x29

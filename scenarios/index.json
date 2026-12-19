@@ -4729,46 +4729,41 @@
     {
       "name": "s_pr144_disposition_and_headtrack_reload",
       "subsystem": "AI & NPCs",
-      "intent": "PR #144 regression test (head-track 0x4F churn, disposition separation, death-retry quickload): enter ICMarketDistrictThreeBrothersTradeGoods with live AI (no tai, no tgm), move beside Tertullian Verus (0001D20A), engage and clear head-tracking (Look player / StopLook) across 4 F5/F9 quickload pairs; save pr144_disp_low, ModDisposition player 25, save pr144_disp_high, alternate load low -> high -> low querying GetDisposition player; F5 living checkpoint, player.kill, wait 90 frames, F9 quickload death-retry, verify player.GetDead == 0 in console, end cleanly in mode=1.",
+      "intent": "PR #144 regression test for ExtraDataList::SetHeadTrackTargetExtra(nullptr) empty 0x4F head-track extra-data churn across 4 F5/F9 cycles with live NPC Tertullian Verus (0001D20A) plus disposition checkpoint rollback and recovery; ends in mode=1.",
       "status": "unconfirmed",
-      "exit_frame": 6078,
+      "exit_frame": 4799,
       "shot_frames": [
-        1600,
-        3562,
-        3744,
-        3932,
-        4404,
-        4878,
-        5350,
-        5586,
-        5978,
-        6018
+        1508,
+        3679,
+        3849,
+        4167,
+        4665,
+        4729
       ],
       "world_anchor_frame": 750,
-      "owner_note": "PR #144 head-track 0x4F churn, disposition separation across reloads, and death-retry F9 quickload scenario.",
+      "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "e3b88f9ea64d8ef96e664e37debe8114ff6999819d7289f227b734509103c9eb"
+      "source_sha256": "d9bcc938793ad3693860cc8544e1f74c0c600ccf19d0974361e43c2acc009e26"
     },
     {
       "name": "s_pr144_dropped_weapon_inventory_count",
       "subsystem": "Items & Inventory",
-      "intent": "PR #144 regression test (InventoryChanges::GetObjectCount zero-base + zero-delta dropped LVLI equipment count): in Vilverin04 (tgm, tlb, tdetect, noon, Clear, iDeathDropWeaponChance=100, live AI so SetAlert draws and death-drop physics runs), keep preplaced non-essential Jalbert's (000C80FE, base 000C80FD) static CNTO LVLI 0003ABBF -> WeapIronDagger (00019171 at player level 1, ExtraLeveledItem / plevelextra != nullptr, iBase == 0) intact with NO RemoveAllItems. EquipItem 00019171 + SetAlert 1, verify GetItemCount 00019171 is 1 alive, save pr144_alive, kill him so the dagger drops leaving a zero-delta ExtraLeveledItem entry, query GetItemCount 00019171 immediately and after save/load pr144_corpse (pre-fix returns 1, PR #144 returns 0), then verify player Silver Spoon (00023C1B) additem 2 / drop 1 / drop 1 transitions (2 -> 1 -> 0), ending cleanly in mode=1.",
+      "intent": "PR #144 regression test for InventoryChanges::GetObjectCount zero-base + zero-delta ExtraLeveledItem tombstone after death weapon drop on Jalbert (000C80FE -> 00019171) in Vilverin04 across kill and F5/F9 reload, plus player Silver Spoon (00023C1B) drop counts; ends in mode=1.",
       "status": "unconfirmed",
-      "exit_frame": 3408,
+      "exit_frame": 3422,
       "shot_frames": [
-        1872,
-        2004,
-        2202,
-        2334,
-        2774,
-        2906,
-        3280,
-        3348
+        1956,
+        2020,
+        2198,
+        2344,
+        2776,
+        3288,
+        3352
       ],
       "world_anchor_frame": 750,
-      "owner_note": "PR #144 LVLI dropped-weapon zero-delta GetItemCount scenario (NO RemoveAllItems); inspect console-history shots count_alive_console, count_after_kill_console, count_after_load_console, and spoon_drop_counts_console.",
+      "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "7893598f41fcf251348740d2988cec2c177d9f7e0ccd9d281e0b79018f213244"
+      "source_sha256": "332802a0e2672774982327172236d4c6bb797744b963c55668219450f84c9803"
     },
     {
       "name": "s_pr144_moved_npc_cross_load",
@@ -4796,28 +4791,23 @@
     {
       "name": "s_pr144_runtime_id_reuse_combat_checkpoints",
       "subsystem": "World & Cells",
-      "intent": "PR #144 regression test (runtime FF form ID reuse across multi-checkpoint reloads): in WarehouseCreatures (tgm, tai, tlb, tdetect, Clear, noon), save pr144_base with 6 Silver Spoons (00023C1B). Branch A (save pr144_ckpt_a + F5 Quicksave) drops 3 individual spoons (FF+0..2) then spawns BanditMeleeMale4B (00069AD1, FF+3), leaving count 3. Reload pr144_base and create Branch B (save pr144_ckpt_b): spawn BanditMeleeFemale4B (00069AD5, FF+0) + Wolf (0006E912, FF+1) then drop 2 individual spoons (FF+2..3), leaving count 4 so the same FF slots hold different base types across A and B. Cycle load pr144_ckpt_a (count 3) -> load pr144_ckpt_b (count 4) -> F9 quickload (Branch A, count 3) with console/world shots, ending cleanly in mode=1.",
+      "intent": "PR #144 regression test for runtime FFxxxxxx dynamic form ID slot reuse across divergent multi-checkpoint saves (dropped 00023C1B spoons vs spawned 00069AD1/00069AD5/0006E912 actors) in WeyeExterior across console load and F9 transitions; ends in mode=1.",
       "status": "unconfirmed",
-      "exit_frame": 4498,
+      "exit_frame": 4840,
       "shot_frames": [
-        1610,
-        1934,
-        2082,
-        2176,
-        2890,
-        3038,
-        3410,
-        3496,
-        3856,
-        3942,
-        4304,
-        4390,
-        4438
+        1466,
+        2208,
+        2252,
+        3148,
+        3668,
+        4188,
+        4706,
+        4770
       ],
       "world_anchor_frame": 750,
-      "owner_note": "PR #144 divergent FF form ID reuse checkpoint scenario; inspect console-history shots for player.GetItemCount 00023C1B (A=3, B=4, F9=3) and world shots for spoon/actor swaps.",
+      "owner_note": "",
       "source": "viblivion-qa",
-      "source_sha256": "f8db9905dc1bdc284859a24561edd3d1f10e0bc7705ff6ca46ce6d7a82fe49ef"
+      "source_sha256": "a12b2d8021948b784f027025a2e24f06d0c7d4d53e662d1cae06b50ef418cc08"
     },
     {
       "name": "s_pr144_save_overwrite_backup_quickload",

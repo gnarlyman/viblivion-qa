@@ -1,49 +1,104 @@
 @repro PR #144 cross-save moved NPC restoration across reloads
-; Verifies outgoing numeric ID table resolution in both LoadGame (west -> dest)
-; and RevertCurrentChanges (west -> here) when Highwayman (000C5362) has an
-; unloaded outgoing CHANGE_REFR_MOVE record in the prior save.
-; Always uses console save/load commands (never F5/F9) so Repro does not abort.
+; Pure in-engine reproduction of the cross-save numeric ID table collision (zero external Python patching):
+; 1. Save baseline pr144_r_base0 before visiting Vilverin04 (000463F3).
+; 2. Branch A (pr144_r_moved): enter Vilverin04 (assigning 000463F3 to numeric ID table slot N),
+;    move nonpersistent preplaced Jalbert (000C80FE) out to WarehouseCreatures (00028808), then
+;    return to WeyeExterior + PurgeCellBuffers so 000C80FE unloads into m_pChanges with
+;    CHANGE_REFR_MOVE (0x80000000) and iOriginalLocationID = slot N.
+; 3. Branch B (pr144_r_nochange & pr144_r_changed): reload pr144_r_base0 (freeing slot N), add 20
+;    previously unseen MISC items so slots N..N+19 map to non-cell MISC forms instead of 000463F3,
+;    then enter Vilverin04 (assigning 000463F3 to slot >= N+20) facing Jalbert's spawn spot.
+; 4. Loading pr144_r_moved -> pr144_r_changed (LoadGame incoming pass) or pr144_r_moved -> pr144_r_nochange
+;    (RevertCurrentChanges pass) resolves slot N against Branch B's table on pre-fix builds (MISC item,
+;    skipping recreation so 000C80FE vanishes) and against outgoingIDs on PR #144 (000463F3, restoring 000C80FE).
 @fps 60
 @view first
-cow Tamriel -7 19
+tgm
 tai
-fw 00038EEE 1
-set gamehour to 12
-@wait 2s
-@expect 000C5362.GetDead == 0
-save pr144_r_here
+tlb
+tdetect
+save pr144_r_base0
+@wait 0.3s
+
+; Branch A: visit Vilverin04 first so 000463F3 claims the first new numeric ID table slot
+coc Vilverin04
+@wait load
 @wait 0.5s
-prid 000C5362
-SetPos X -37179.6
-SetPos Y 78678.2
-SetPos Z 8892.1
-cow Tamriel -1 19
-@wait 2s
+coc WarehouseCreatures
+@wait load
+@wait 0.5s
+000C80FE.MoveTo player
+@wait 0.3s
+coc WeyeExterior
+@wait load
+@wait 0.5s
 PurgeCellBuffers
+@wait 0.3s
+coc Vilverin04
+@wait load
 @wait 0.5s
-save pr144_r_west
+save pr144_r_moved
+@wait 0.3s
+
+; Branch B: revert to base0, occupy the first 20 new numeric ID slots with MISC forms, then enter Vilverin04
+load pr144_r_base0
+@wait load
 @wait 0.5s
-load pr144_r_here
-@wait 1s
-player.additem 00033681 1
-player.removeitem 00033681 1
-prid 000C5362
-SetPos X -36336.0
+tai
+tlb
+tdetect
+player.additem 0009761B 1
+player.additem 0009761A 1
+player.additem 00097619 1
+player.additem 00097618 1
+player.additem 00097617 1
+player.additem 00097616 1
+player.additem 00097615 1
+player.additem 00097614 1
+player.additem 0008EBFF 1
+player.additem 00083F60 1
+player.additem 0008241C 1
+player.additem 0008241B 1
+player.additem 0008241A 1
+player.additem 00082419 1
+player.additem 000823C4 1
+player.additem 000823C3 1
+player.additem 000823C2 1
+player.additem 000823C1 1
+player.additem 000823C0 1
+player.additem 00081E61 1
+coc Vilverin04
+@wait load
 @wait 0.5s
-save pr144_r_dest
+player.SetPos X -42
+player.SetPos Y -2630
+player.SetPos Z -498
+player.SetAngle Z 270
+player.SetAngle X 6
+@wait 0.3s
+save pr144_r_nochange
+@wait 0.3s
+000C80FE.SetAngle Z 90
+@wait 0.2s
+save pr144_r_changed
+@wait 0.3s
+
+; Test 1: LoadGame incoming record pass (000C80FE has an ordinary angle change in pr144_r_changed)
+load pr144_r_moved
+@wait load
 @wait 0.5s
-; LoadGame incoming record pass resolving outgoing move against outgoingIDs
-load pr144_r_west
-@wait 1s
-load pr144_r_dest
-@wait 1s
-@expect 000C5362.GetDead == 0
-@expect 000C5362.GetPos X == -36336.0 +- 5.0
-@screenshot pr144_west_to_dest
-; RevertCurrentChanges pass resolving outgoing move against outgoingIDs
-load pr144_r_west
-@wait 1s
-load pr144_r_here
-@wait 1s
-@expect 000C5362.GetDead == 0
-@screenshot pr144_west_to_here
+load pr144_r_changed
+@wait load
+@wait 0.5s
+@screenshot pr144_moved_to_changed
+@expect 000C80FE.GetDead == 0
+
+; Test 2: RevertCurrentChanges pass (000C80FE has no change record in pr144_r_nochange)
+load pr144_r_moved
+@wait load
+@wait 0.5s
+load pr144_r_nochange
+@wait load
+@wait 0.5s
+@screenshot pr144_moved_to_nochange
+@expect 000C80FE.GetDead == 0
