@@ -569,7 +569,10 @@ def test_retreat_faces_reference_and_stops_at_obstacle():
     assert skills.retreat(s, "00000000")["outcome"] == "lost" and not turns
     result = skills.retreat(s, "00000022")
     assert result["outcome"] == "blocked" and result["moved"] == 90
-    assert len(turns) == 3 and all("key_down 0x1F" in tf.text() for tf in turns)
+    # AI-296: after the first stalled step it backs away diagonally, left then right.
+    assert len(turns) == 5 and all("key_down 0x1F" in tf.text() for tf in turns)
+    assert "key_down 0x1E" not in turns[1].text() and "key_down 0x1E" in turns[2].text()
+    assert "key_down 0x20" in turns[3].text()
 
 
 def test_cli_schema_always_requests_working_memory_only_for_clean_sessions():

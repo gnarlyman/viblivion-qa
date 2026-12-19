@@ -2253,6 +2253,9 @@ def advance_dialogue(session: Any) -> dict[str, Any]:
         clicks += 1
 
 
+RETREAT_STALLS = 4  # stalled steps (two per side) before a retreat reports "blocked"
+
+
 def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None = None) -> dict[str, Any]:
     """Back away from a selected live reference while facing it. Stop at cover or on danger."""
     start = obs = session.cur
@@ -2269,8 +2272,8 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
         if (obs.get("hp") or 0) < (start.get("hp") or 0) or swimming(obs):
             outcome = "danger"
             break
-        if stalled >= 2 or frames >= 4 * P.SHIM_FPS:
-            outcome = "blocked" if stalled >= 2 else "retreated"
+        if stalled >= RETREAT_STALLS or frames >= 4 * P.SHIM_FPS:
+            outcome = "blocked" if stalled >= RETREAT_STALLS else "retreated"
             break
         pos = obs["pos"]
         angle = P.bearing_deg(pos, P.yaw_deg_of(obs) or 0, ent["pos"])
@@ -2278,8 +2281,13 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
         length = max(18, n + 1)
         moving = abs(angle) < 35
         if moving:
+            # AI-296: straight back hits a cave wall. After a stalled step, back away diagonally,
+            # first to one side, then the other, still facing the foe.
             key = P.KEY_DIK["back"]
             lines.extend([f"0 key_down 0x{key:02X}", f"{length - 1} key_up 0x{key:02X}"])
+            if stalled:
+                side = P.KEY_DIK["left" if stalled % 2 else "right"]
+                lines.extend([f"0 key_down 0x{side:02X}", f"{length - 1} key_up 0x{side:02X}"])
             # A closing menu accepts movement before it accepts a fresh spell key.
             if healing_spell and not cast and not obs.get("fade_lock"):
                 selected, cost = healing_spell
@@ -2295,11 +2303,23 @@ def retreat(session: Any, ref: str, *, healing_spell: tuple[str, float] | None =
         steps += 1
         frames += max(1, int(obs.get("frames_run", 0)))
         stalled = stalled + 1 if moving and obs.get("pos") and _dist_xy(pos, obs["pos"]) < 5 else 0
+    escape = {}
+    if outcome == "blocked" and obs.get("pos"):
+        # AI-296: name the nearest door. Going through a load door ends the chase.
+        doors = [r for r in P.nearby_raw(obs) if r["type"] == "DOOR"]
+        if doors:
+            door = doors[0]
+            name = session.name_of(door["ref"], door["base"]) if hasattr(session, "name_of") else None
+            where = {"ref": door["ref"], "name": name or "door", "dist": round(door["dist"])}
+            escape = {"escape_door": where,
+                      "hint": "Walls block backing away. go_to this door and activate it: a door "
+                              "to another area ends the chase, and you can heal on the other side."}
     return {
         "outcome": outcome,
         "steps": steps,
         "frames": frames,
         "moved": round(_dist_xy(start["pos"], obs["pos"])) if obs.get("pos") else None,
+        **escape,
         **({"healing_attempt": {
             "hp": [start.get("hp"), obs.get("hp")], "mp": [start.get("mp"), obs.get("mp")],
         }} if cast else {}),
