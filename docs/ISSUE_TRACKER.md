@@ -212,7 +212,7 @@
 
 ---
 
-## Open AI Play Issues (4)
+## Open AI Play Issues (5)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -222,6 +222,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-33](issues/AI-33/README.md)** <br>(was H-222) | Harness / QA Runner | **OPEN on build 135 (`5a9f1a0`).** | Unexpected Codex CLI event made an otherwise recovered decision ineligible for learning | [Sol decision 9, Terra control and model trial](issues/AI-33/README.md) |
 | **[AI-1](issues/AI-1/README.md)** <br>(was H-190) | Harness / QA Shim (turn gate) | **OPEN (cosmetic)** | First Play Hold Captures a Darker Frame Than the Next (Fade-In / Eye Adaptation Outlasts the Settle Check) | [hold 0](issues/AI-1/hold0-t0000.png), [hold 1](issues/AI-1/hold1-t0001.png) |
 | **[AI-2](issues/AI-2/README.md)** <br>(was H-191) | Harness / QA Shim & Runner (AI play) | **WORKING — build 135, Gate R1 20/20, seeded Go Fish and A Venerable Vintage 6/6 each. [First outdoor crossing via checkpoints](issues/AI-19/README.md). Port defect detection unverified.** | AI Play Proof of Concept: `vibqa play` Turn Gate, Drivers, Judge and Timeline; a Model Leaves the Weye House From Random Starts | [spec](AI_PLAY_POC_SPEC.md), [door](issues/AI-2/t14_s1_r1_door.png), [outside](issues/AI-2/t14_s1_r1_outside.png), [R1 outside](issues/AI-2/r1_s3_r1_outside.png) |
+| **[AI-280](issues/AI-280/README.md)** | AI Play / gathering | **Harness fix in place; live check pending.** | Haiku v17bc (`20261219_003437_ac51` t130-t168) called gather eight times from inside Skingrad for a Nirnroot ground near Gottshaw Inn, 106,646 units away; every walk ended stuck with the same distance left. Gather no longer walks to a ground more than 20,000 units away (`ground_too_far`: travel there first). It drops a ground whose walk gains under 200 units (`ground_unreachable`). The `kvatch_gear` goal now asks for gold from work that pays soon, not long collecting quests. | [README](issues/AI-280/README.md) |
 
 ## Resolved, Merged & Non-Issue Game Items (102)
 
