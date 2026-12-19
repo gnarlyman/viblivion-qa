@@ -1137,3 +1137,15 @@ def test_one_trap_warns_once_until_the_player_has_been_well_away(monkeypatch):
     far = {"mode": 1, "pos": [2500, 0, 0]}
     assert hazards.approaching(s, inside, far) is None
     assert hazards.approaching(s, out, inside) == {"ref": "0000345B"}
+
+
+def test_a_low_activator_is_approached_within_reach_of_its_center():
+    # AI-308: Haiku stopped ~100 units from Anvil's floor-level Altar of the Nine; its bowl was out of reach.
+    me = {"pos": [1058.0, 0.0, -555.0]}
+    altar = {"type": "ACTI", "pos": [960.0, 0.0, -583.0]}
+    reach = skills.low_fixture_reach(me, altar)
+    assert skills.LOW_FIXTURE_MIN <= reach < 80 < skills.ARRIVE_DIST
+    eye_drop = me["pos"][2] + skills.EYE_HEIGHT - (altar["pos"][2] + 15)
+    assert (reach**2 + eye_drop**2) ** 0.5 < skills.PICK_DIST
+    assert skills.low_fixture_reach(me, dict(altar, type="DOOR")) == skills.ARRIVE_DIST
+    assert skills.low_fixture_reach(me, dict(altar, pos=[960.0, 0.0, -450.0])) == skills.ARRIVE_DIST

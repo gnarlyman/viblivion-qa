@@ -248,6 +248,26 @@ SWEEP_YAWS = (0.0, -15.0, 15.0)  # headings (off the line to the ref) of the fal
 SWEEP_PITCHES = (-60.0, 0.0, 60.0, 80.0)  # absolute pitches: start looking up, then down in stages
 
 
+LOW_FIXTURE_REACH = PICK_DIST - 8.0  # eye-to-center distance to stop at for a low activator
+LOW_FIXTURE_MIN = 45.0  # never ask to stand closer than this (a fixture's own body is in the way)
+
+
+def low_fixture_reach(obs: dict, ent: dict) -> float:
+    """How close (xy) to walk before aiming at an activator below eye level.
+
+    AI-308: Haiku v17cg stopped about 100 units from Anvil's Altar of the Nine, a floor-level
+    octagon. Its central bowl was then ~169 units from the eye, beyond the 150-unit activate pick, so
+    the aim fell back to a steep sweep that landed on the rim: the HUD showed no prompt and activate
+    did nothing. The run that worked stood ~70 units away with the crosshair on the bowl.
+    """
+    if ent.get("type") != "ACTI" or not obs.get("pos"):
+        return ARRIVE_DIST
+    drop = float(obs["pos"][2]) + EYE_HEIGHT - (float(ent["pos"][2]) + 15.0)
+    if drop <= 0 or drop >= LOW_FIXTURE_REACH:
+        return ARRIVE_DIST
+    return max(LOW_FIXTURE_MIN, min(ARRIVE_DIST, math.sqrt(LOW_FIXTURE_REACH**2 - drop**2)))
+
+
 def _fine_aim(obs: dict, ent: dict, side: int) -> tuple[float, float]:
     """Probe the near face of a small item at its own height, a few units either side."""
     dist = max(1.0, ent["dist"])
@@ -917,7 +937,8 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
             and abs(obs["pos"][2] - door_anchor[2]) <= TRAVEL_Z_TOL / 2
         )
         if not following and (
-            (at_anchor and d <= PICK_DIST) or (not door_anchor and d <= ARRIVE_DIST and not other_floor)
+            (at_anchor and d <= PICK_DIST)
+            or (not door_anchor and d <= low_fixture_reach(obs, ent) and not other_floor)
         ):
             return _aim(session, ref, obs, steps, frames, done)
         aim = door_anchor or ent["pos"]
@@ -988,6 +1009,9 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
             and sum(hist[-STUCK_STEPS:]) < STUCK_MIN_PROGRESS
             and abs(b) <= WALK_MAX_BEARING
         ):
+            if ent["type"] == "ACTI" and d <= ARRIVE_DIST and not following:
+                # AI-308: the fixture's own body stops us short of low_fixture_reach. Aim from here.
+                return _aim(session, ref, obs, steps, frames, done)
             if (after := gates.attempt(obs, aim, steps)) is not None:
                 obs = after
                 steps += 1

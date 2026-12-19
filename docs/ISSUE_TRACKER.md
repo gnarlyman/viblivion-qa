@@ -17,7 +17,7 @@
 | **~~Resolved Pending PR `#115` Merge~~ (contingent)** | **13** | `G-35`, `G-54`, `G-68`, `G-71`, `G-86`..`G-93` (`G-88` re-verified 2026-12-16 with `g88_push_parity.txt`), and `G-129` (a `main` camera lag found during the G-95 re-check). Not counted as open. They return to open if `#115` is not merged. |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **74** | Strictly in `viblivion-qa` (adds `H-259` frame waits, `H-268` `@repro` line pacing, `H-271` motion-lab starting weather, `H-501..H-504` coverage follow-ups) |
-| **Open AI Play Issues (`AI-*`)** | **30** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
+| **Open AI Play Issues (`AI-*`)** | **31** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **105** | `G-128`, `G-130` and `G-138` closed as non-issues 2026-12-16; merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`, `#112` → `G-53`), `G-96` (closed as imperceptible), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
 | **~~Resolved Harness / QA / Oracle Items~~** | **130** | Includes `H-280` (frame clock, #23), `H-500` (weather pins, #26) and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
@@ -212,7 +212,7 @@
 
 ---
 
-## Open AI Play Issues (30)
+## Open AI Play Issues (31)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -250,6 +250,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-305](issues/AI-305/README.md)** | AI Play / menus | **Harness fix in place; verified live:** Haiku v17ce (`20261219_095957_45b0` t1006-t1010) followed `drink_now` (Alchemy tab, Scroll down, potion row) and drank the Sorcery potion (2 to 1). | Haiku v17cc (`20261219_094034_def6`) followed the AI-302 hint and opened the inventory eight times to drink a Weak Potion of Sorcery, but closed it each time and ended `stalled`. The menu was already on Potions, the potion was below the visible rows (only named in Scroll down's detail), and the hint spoke of an "Alchemy tab" that was not listed. The open inventory now carries `drink_now`: the potion and the option to choose (its row, Scroll down, or the Alchemy tab). | [README](issues/AI-305/README.md) |
 | **[AI-306](issues/AI-306/README.md)** | AI Play / combat care | **Harness fix in place; live check pending.** | Haiku v17ce (`20261219_095957_45b0`) healed in the open more than 10 times at 11-22 HP while a Bandit Bowman about 1000 units away hit it for about as much as each heal returned. The low-HP engagement advice said "Heal if a cast can land". When the nearest hostile is 600 or more units away, the advice now says it is shooting: break line of sight (indoors, behind a building, rock or hill, or use evade) or get out of range, then heal. | [README](issues/AI-306/README.md) |
 | **[AI-307](issues/AI-307/README.md)** | AI Play / interaction | **Harness fix in place; live check pending.** | Haiku v17cf (`20261219_101221_7905`) activated the Gweden Farm door six times at 01:38. Each time the game said "The door is locked and no one seems to be home", and the run ended `stalled`. The message opened a menu, so the AI-284 inert-activation check counted each try as a success. The harness now remembers a door that gave this message, and refuses activating it again for 2 game hours with a hint: check the journal, wait, or do something else. | [README](issues/AI-307/README.md) |
+| **[AI-308](issues/AI-308/README.md)** | AI Play / aiming | **Harness fix in place; live check pending.** | Haiku v17cg (`20261219_102530_8513`) tried to cure its diseases at Anvil's chapel altars: 7 activations, none worked, and 3 more were refused as inert. It stopped about 100 units from the floor-level Altar of the Nine, so the central bowl was about 169 units from the eye, beyond the 150-unit activate pick. The aim sweep settled at 80° down on the rim. The shim reported the altar as target, but the HUD showed no prompt and activate did nothing. The one success (`20261218_170516_83a8` t1186) stood about 70 units away with the crosshair on the bowl. `go_to` now walks a low activator in until its center is within reach (`low_fixture_reach`), and aims from where it stalls if the fixture blocks the way. | [README](issues/AI-308/README.md) |
 
 ## Resolved, Merged & Non-Issue Game Items (102)
 
