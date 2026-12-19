@@ -80,7 +80,7 @@ LAB_COMMAND = re.compile(
     r"|player\.additem [0-9A-Fa-f]{6,8} 1|player\.equipitem [0-9A-Fa-f]{6,8}"
     # AI-308 lab: select a reference and run its OnActivate as the player, to tell a pick failure
     # from a script that does not run.
-    r"|prid [0-9A-Fa-f]{5,8}|activate player"
+    r"|prid [0-9A-Fa-f]{5,8}|activate player( 1)?|player\.moveto [0-9A-Fa-f]{5,8}|coc [A-Za-z]{3,40}"
 )
 _CHARACTER_NAME = r"[A-Za-z]{1,16}"
 _KEYS_V3: dict[str, dict[str, bool]] = {
