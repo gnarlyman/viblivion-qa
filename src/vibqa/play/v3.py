@@ -208,6 +208,12 @@ def action_keys(kind: str, *, clean: bool) -> dict[str, bool]:
     return _KEYS_V3[kind]
 
 
+# Keys a model adds that restate what the action already does; dropped, not rejected (AI-281).
+_HARMLESS_ACTION_KEYS: dict[str, tuple[str, ...]] = {
+    "go_to": ("stop_on_target",),
+}
+
+
 def validate_reply_v3(
     reply: Any,
     *,
@@ -260,13 +266,21 @@ def validate_reply_v3(
         # model is not stopped for it (v16b Haiku: three long reasons in a row ended the session).
         why = " ".join(why.split()[: P.WHY_MAX_WORDS])[: P.TEXT_MAX_CHARS]
     if P._words(note) > P.NOTE_MAX_WORDS or len(note) > P.TEXT_MAX_CHARS:
-        raise P.ActionError(f"note longer than {P.NOTE_MAX_WORDS} words")
+        # Same for a wordy note: keep its first words (AI-281: Haiku ended driver_invalid on it).
+        note = " ".join(note.split()[: P.NOTE_MAX_WORDS])[: P.TEXT_MAX_CHARS]
     action = reply["action"]
     if not isinstance(action, dict):
         raise P.ActionError("action must be an object")
     typ = action.get("type")
     if typ not in (ACTION_TYPES_CLEAN if clean else ACTION_TYPES_V3):
         raise P.ActionError(f"unknown action type {typ!r}")
+    harmless = [k for k in _HARMLESS_ACTION_KEYS.get(typ, ()) if k in action]
+    if typ != "give_up" and "reason" in action:
+        harmless.append("reason")
+    if harmless:
+        # Commentary, or a flag that only restates what the action already does, is not a
+        # different action: drop it instead of rejecting the reply (AI-281).
+        action = {k: v for k, v in action.items() if k not in harmless}
     if typ == "fast_travel":
         action = dict(action)
         # `query` is the canonical field, but a destination name is an obvious
