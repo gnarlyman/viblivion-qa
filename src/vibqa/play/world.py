@@ -397,6 +397,13 @@ class World:
             key in self._map_points or any(r.kind == "CELL" for r in self._by_name.get(key, ()))
         ))
 
+    def known_town(self, name: str) -> bool:
+        """A place the map knows only by its parts: "Anvil" has "Anvil Main Gate" and "Castle Anvil"."""
+        key = _words(name)
+        return bool(key) and (self.known_place(name) or any(
+            point.startswith(key + " ") or point.endswith(" " + key) for point in self._map_points
+        ))
+
     def location_label(self, cell_id: str, pos: list[float] | None) -> str:
         """A viewer label. A nearby landmark does not establish entry, discovery or travel access."""
         cell = self._cells.get(parse_hex_id(cell_id))

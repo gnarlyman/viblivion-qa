@@ -798,6 +798,19 @@ def _floor_crossing(session, cell, goal):
     return min(choices, key=lambda option: option[0])[1] if choices else None
 
 
+# Portable things a player carries: a "path to Anvil" survey is never after a book titled "Guide to Anvil".
+_ITEM_TYPES = frozenset(
+    {"BOOK", "ALCH", "INGR", "MISC", "WEAP", "ARMO", "CLOT", "KEYM", "SGST", "SLGM", "AMMO", "APPA"}
+)
+
+
+def _named_item(hit: dict[str, Any], term: str) -> bool:
+    """AI-313: Haiku v17cr surveyed "path to Anvil" in Chorrol and got five "Guide to Anvil" books; it
+    walked back into the Fighters Guild and read one twice. An item matches a path query only by its
+    exact name."""
+    return hit.get("type") in _ITEM_TYPES and str(hit.get("name") or "").casefold() != term
+
+
 def survey(session: Any, query: str) -> list[dict[str, Any]]:
     """Live hits first, then master-file destinations. A path query samples nearby graph branches."""
     obs, world = session.cur, session.world
@@ -915,13 +928,20 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         if term not in ("loot", "corpse") and (path_query or len(hits) > _LIMIT or term not in _GROUPS):
             hits.sort(key=lambda hit: hit.get("dead") is True)
         if path_query:
+            hits = [h for h in hits if not _named_item(h, term)]
             _rank_door_routes(session, hits)
         if world and len(hits) < _LIMIT and term not in ("enemy", "corpse", "loot"):
             live = {obj["ref"] for obj in P.nearby_raw(obs)}
             actors = {h["name"].casefold() for h in hits if "dead" in h}
-            for hit in world.search(term, cell, pos, limit=_LIMIT):
+            # AI-313: a path to a town wants its doors; books and smithing anvils nearer by filled the page.
+            town = path_query and hasattr(world, "known_town") and world.known_town(term)
+            for hit in world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT):
                 if hit.get("ref") in live or (hit["type"] == "SPAWN" and hit["name"].casefold() in actors):
                     continue
+                if path_query and _named_item(hit, term) or town and hit["type"] not in ("DOOR", "CELL"):
+                    continue
+                if len(hits) >= _LIMIT:
+                    break
                 if (
                     term not in _GROUPS
                     and term not in ("spawn", "place")

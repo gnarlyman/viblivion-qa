@@ -1167,3 +1167,11 @@ def test_exit_door_search_uses_direct_links_prioritizing_onward_routes(atlas: wo
         assert exits[1]["back_to_previous"] and exits[1]["static"] and "ref" not in exits[1]
     assert atlas.exits("140", [0, 0, 0], None, 8) == []  # unpaired landing
     assert atlas.exits("DEAD", [0, 0, 0], None, 8) == []
+
+def test_a_path_query_skips_items_named_after_the_place():
+    # AI-313: "path to Anvil" in Chorrol returned five "Guide to Anvil" books.
+    from vibqa.play import vision
+
+    assert vision._named_item({"type": "BOOK", "name": "Guide to Anvil"}, "anvil")
+    assert not vision._named_item({"type": "BOOK", "name": "Guide to Anvil"}, "guide to anvil")
+    assert not vision._named_item({"type": "DOOR", "name": "Door to Anvil"}, "anvil")
