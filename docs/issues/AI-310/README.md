@@ -26,4 +26,4 @@
 
 ## Verification
 
-- `tests/test_play_world.py::test_spell_merchant_matches_spells_and_schools_without_claiming_stock` (new assertion); `tests/test_play_care.py::test_a_cure_disease_spell_beyond_the_players_restoration_points_to_a_chapel`. `tests/test_play_care.py::test_a_side_altar_message_points_to_the_altar_of_the_nine`. Live check pending.
+- `tests/test_play_world.py::test_spell_merchant_matches_spells_and_schools_without_claiming_stock` (new assertion); `tests/test_play_care.py::test_a_cure_disease_spell_beyond_the_players_restoration_points_to_a_chapel`. `tests/test_play_care.py::test_a_side_altar_message_points_to_the_altar_of_the_nine`. Live check passed: Haiku v17cn (`20261219_124451_c08e`, build 323) went to `00027DBE` (t70), activated it (t71-t73, "afflictions banished"), and from t75 no disease was listed; max HP rose 134 to 154.
