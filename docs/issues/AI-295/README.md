@@ -1,7 +1,7 @@
 # AI-295: sneak presses inside the feeding animation did nothing, and the run stalled
 
 - **Domain:** AI Play / interaction (`src/vibqa/play/session.py`)
-- **Status:** Harness fix in place; live check pending.
+- **Status:** FIXED in the QA harness (`af09c1f`), verified live.
 - **Seen in:** DeepSeek v15ct, `20261219_071747_bd7e`, model turns 345-357 (build 135, goal `kvatch_gear`). The run ended `stalled`.
 
 ## What happened
@@ -19,3 +19,4 @@
 ## Verification
 
 - Test: `tests/test_play_care.py::test_feeding_waits_out_the_animation_and_a_sleeping_trainer_is_not_refused`.
+- **Verified live:** DeepSeek v15cu (`20261219_074607_c95d`) fed with the settle in place; `fed` appears in 4 of its turn records, and Vampirism went 50 -> 25 by model turn 135. It then went back to paid work.
