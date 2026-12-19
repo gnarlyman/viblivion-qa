@@ -17,7 +17,7 @@
 | **~~Resolved Pending PR `#115` Merge~~ (contingent)** | **13** | `G-35`, `G-54`, `G-68`, `G-71`, `G-86`..`G-93` (`G-88` re-verified 2026-12-16 with `g88_push_parity.txt`), and `G-129` (a `main` camera lag found during the G-95 re-check). Not counted as open. They return to open if `#115` is not merged. |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **74** | Strictly in `viblivion-qa` (adds `H-259` frame waits, `H-268` `@repro` line pacing, `H-271` motion-lab starting weather, `H-501..H-504` coverage follow-ups) |
-| **Open AI Play Issues (`AI-*`)** | **8** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
+| **Open AI Play Issues (`AI-*`)** | **9** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **105** | `G-128`, `G-130` and `G-138` closed as non-issues 2026-12-16; merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`, `#112` → `G-53`), `G-96` (closed as imperceptible), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
 | **~~Resolved Harness / QA / Oracle Items~~** | **130** | Includes `H-280` (frame clock, #23), `H-500` (weather pins, #26) and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
@@ -212,7 +212,7 @@
 
 ---
 
-## Open AI Play Issues (8)
+## Open AI Play Issues (9)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -226,6 +226,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-281](issues/AI-281/README.md)** | AI Play / driver protocol | **Harness fix in place; live check pending.** | Haiku v17bd (`20261219_005800_409d` t131) ended `driver_invalid` after three replies in a row with harmless slips: `stop_on_target` on go_to, a note over 40 words, and a `reason` inside go_to. Long notes are now trimmed, and `reason` (except in give_up) and go_to `stop_on_target` are dropped. Keys that change an action stay rejected. | [README](issues/AI-281/README.md) |
 | **AI-282** | AI Play / claude-cli driver | **OPEN (watch).** | Haiku v17be (`20261219_012106_c8ca`, driver_io line 56) got one `launch_failed: [WinError 216] This version of %1 is not compatible` when starting the Claude CLI. The next turn launched normally. Possibly the CLI updating itself mid-run; investigate if it repeats. | driver_io.jsonl |
 | **[AI-283](issues/AI-283/README.md)** | AI Play / healing | **Harness fix in place; live check pending.** | Haiku v17be (`20261219_012106_c8ca` t182-t188) asked to heal seven times with two hostiles 123 units away and stalled. Each standoff heal was refused (foe inside the 140-unit striking reach), but the result said "Healed although a foe is in view". A refused standoff heal now says "Heal refused", gives the distance, and says to fight or move away first. | [README](issues/AI-283/README.md) |
+| **[AI-284](issues/AI-284/README.md)** | AI Play / interaction | **Harness guard in place; cause of the inert journal unverified (Retail check needed).** | Haiku v17bf (`20261219_014722_fd11` t2578-t2597) activated Brenus Astis' Journal in Fallen Rock Cave twelve times. No menu opened, the journal stayed, and the driver saw only `frames: 1`, so it stalled (v17be hit the same journal). An activate is now refused after three tries that opened nothing, left the target in place and kept the cell. The refusal names likely blockers. | [README](issues/AI-284/README.md) |
 
 ## Resolved, Merged & Non-Issue Game Items (102)
 

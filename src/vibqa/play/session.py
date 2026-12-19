@@ -2566,6 +2566,52 @@ class PlaySession:
                       "rent a room at an inn, or wait (or keep busy) until morning when sleepers get up.",
         }
 
+    INERT_TRIES = 3
+
+    def _inert_activation(self, action: dict[str, Any]) -> dict | None:
+        """Refuse activating a target that already opened nothing, changed nothing, and stayed put.
+
+        AI-284: Haiku v17bf (`20261219_014722_fd11` t2578-t2597) activated Brenus Astis' Journal in
+        Fallen Rock Cave twelve times. No book menu opened, the journal stayed on the table, and the
+        driver only saw `{"action": "activate", "frames": 1}`, so it kept trying until the run stalled.
+        """
+        if action.get("type") != "activate" or not getattr(self, "new_game", False):
+            return None
+
+        def key(ref: Any) -> str:
+            return str(ref or "").upper().replace("0X", "")
+
+        ref = key(((self.cur or {}).get("target") or {}).get("ref"))
+        if not ref:
+            return None
+        tries = 0
+        for row in getattr(self, "turns", None) or []:
+            before, after = row.get("before") or {}, row.get("after") or {}
+            if (row.get("action") or {}).get("type") != "activate":
+                continue
+            if key((before.get("target") or {}).get("ref")) != ref:
+                continue
+            if (
+                after.get("mode") == 1 and not after.get("top_menu")
+                and key((after.get("target") or {}).get("ref")) == ref
+                and after.get("cell_id") == before.get("cell_id")
+            ):
+                tries += 1
+            else:
+                tries = 0  # it worked at least once since: count only the failures after that
+        if tries < PlaySession.INERT_TRIES:
+            return None
+        name = self.name_of(((self.cur or {}).get("target") or {}).get("ref"),
+                            ((self.cur or {}).get("target") or {}).get("base")) or "this"
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"You activated {name} {tries} times and nothing happened: no menu opened, it is still "
+                    "there and you did not move. Trying again will not help. A harvested plant stays empty "
+                    "until it regrows. Otherwise something blocks it: a quest step that must come first, a "
+                    "script, or a companion who must be with you. Check the "
+                    "journal, talk to the quest giver or companion, or leave it and do something else.",
+        }
+
     AIMLESS_WINDOW, AIMLESS_MOVES = 20, 15
 
     def _aimless_walk(self, action: dict[str, Any]) -> dict | None:
@@ -3245,7 +3291,7 @@ class PlaySession:
             return lambda: refusal
         if typ in ("go_to", "activate") and (refusal := self._road_sign_target(action)):
             return lambda: refusal
-        if typ == "activate" and (refusal := self._unusable_bed(action)):
+        if typ == "activate" and (refusal := self._unusable_bed(action) or self._inert_activation(action)):
             return lambda: refusal
         if typ == "retreat" and (refusal := self._finish_instead(action)):
             return lambda: refusal

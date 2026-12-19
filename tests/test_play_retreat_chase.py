@@ -345,6 +345,27 @@ def test_a_bed_that_never_opens_the_rest_menu_is_refused_and_a_sleeper_is_named(
     s.name_of = lambda ref, base: "Chair"
     assert session.PlaySession._unusable_bed(s, act) is None
 
+
+def test_an_activation_that_never_does_anything_is_refused_after_three_tries():
+    """AI-284: Haiku v17bf activated a quest journal twelve times; nothing opened and it stalled."""
+    book = {"ref": "0x00037A69", "base": "0x00037A68", "form_type": 21}
+    cur = {"mode": 1, "cell_id": "0x1", "target": book}
+    inert = {"action": {"type": "activate"}, "before": {"target": book, "cell_id": "0x1"},
+             "after": {"mode": 1, "top_menu": 0, "target": book, "cell_id": "0x1"}}
+    worked = {**inert, "after": {"mode": 2, "top_menu": 1026, "target": book, "cell_id": "0x1"}}
+    s = SimpleNamespace(new_game=True, cur=cur, turns=[inert, inert],
+                        name_of=lambda ref, base: "Brenus Astis' Journal")
+    act = {"type": "activate"}
+    assert session.PlaySession._inert_activation(s, act) is None
+    s.turns.append(inert)
+    out = session.PlaySession._inert_activation(s, act)
+    assert out["outcome"] == "refused" and "3 times and nothing happened" in out["hint"]
+    s.turns = [inert, inert, worked, inert]  # it opened once since: only later failures count
+    assert session.PlaySession._inert_activation(s, act) is None
+    taken = {**inert, "after": {"mode": 1, "top_menu": 0, "target": None, "cell_id": "0x1"}}
+    s.turns = [taken] * 4  # picked up each time: the target went away
+    assert session.PlaySession._inert_activation(s, act) is None
+
 def test_running_from_a_nearly_dead_close_foe_is_refused():
     """Haiku v17ba ran from an Imp at 11% with 7 HP and died to its spells."""
     imp = {"ref": "0xFF0012DF", "ft": 36, "dead": 0, "hostile": 1, "hp": 3, "hp_base": 28,
