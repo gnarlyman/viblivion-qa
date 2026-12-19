@@ -1475,8 +1475,13 @@ class PlaySession:
             # Movie decoding needs a running audio clock independent of frame presentation.
             env["ALSOFT_DRIVERS"] = "null"
         watch = str((self.goal.get("private") or {}).get("watch") or "")
-        if self.opt.senses >= 3 and watch:
-            env["VIBQA_TURN_WATCH"] = watch
+        if self.opt.senses >= 3:
+            # Gold (item 0000000F) is always watched: the shim reads it live through the game's
+            # GetItemCount, and the AI Sessions page shows it.
+            keys = [k for k in watch.split(",") if k]
+            if "i0000000F" not in keys:
+                keys.append("i0000000F")
+            env["VIBQA_TURN_WATCH"] = ",".join(keys)
         return env
 
     def _launch(self) -> None:
