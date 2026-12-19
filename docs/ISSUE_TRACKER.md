@@ -17,7 +17,7 @@
 | **~~Resolved Pending PR `#115` Merge~~ (contingent)** | **13** | `G-35`, `G-54`, `G-68`, `G-71`, `G-86`..`G-93` (`G-88` re-verified 2026-12-16 with `g88_push_parity.txt`), and `G-129` (a `main` camera lag found during the G-95 re-check). Not counted as open. They return to open if `#115` is not merged. |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **74** | Strictly in `viblivion-qa` (adds `H-259` frame waits, `H-268` `@repro` line pacing, `H-271` motion-lab starting weather, `H-501..H-504` coverage follow-ups) |
-| **Open AI Play Issues (`AI-*`)** | **10** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
+| **Open AI Play Issues (`AI-*`)** | **12** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **105** | `G-128`, `G-130` and `G-138` closed as non-issues 2026-12-16; merged upstream PRs (incl. `#88`, `#93`, `#100`, `#110`, `#112` → `G-53`), `G-96` (closed as imperceptible), closed non-issues (`R-01..R-16`, `I-01..I-05`, `G-08`, `G-98`, `G-99` placement, `G-101`..`G-103`, `G-108`, `G-120`), `GH-#30`, `GH-#31` |
 | **~~Resolved Harness / QA / Oracle Items~~** | **130** | Includes `H-280` (frame clock, #23), `H-500` (weather pins, #26) and `H-183..H-185` multi-FPS QA harness fixes (`17ae834`) |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
@@ -212,7 +212,7 @@
 
 ---
 
-## Open AI Play Issues (10)
+## Open AI Play Issues (12)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
@@ -228,6 +228,8 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-283](issues/AI-283/README.md)** | AI Play / healing | **Harness fix in place; live check pending.** | Haiku v17be (`20261219_012106_c8ca` t182-t188) asked to heal seven times with two hostiles 123 units away and stalled. Each standoff heal was refused (foe inside the 140-unit striking reach), but the result said "Healed although a foe is in view". A refused standoff heal now says "Heal refused", gives the distance, and says to fight or move away first. | [README](issues/AI-283/README.md) |
 | **[AI-284](issues/AI-284/README.md)** | AI Play / interaction | **Harness guard in place; cause of the inert journal unverified (Retail check needed).** | Haiku v17bf-v17bh (`20261219_014722_fd11` t2578-t2597) activated Brenus Astis' Journal in Fallen Rock Cave twelve times. No menu opened, the journal stayed, and the driver saw only `frames: 1`, so it stalled (v17be hit the same journal). An activate is now refused after three tries that opened nothing, left the target in place and kept the cell. The refusal names likely blockers. | [README](issues/AI-284/README.md) |
 | **[AI-285](issues/AI-285/README.md)** | AI Play / survival and death detection | **Harness fixes in place; live check pending. Game: Non-Issue (vanilla sun damage).** | DeepSeek v15cg/v15ch is a vampire (VAMP 75, Sun Damage). Twice it waited outdoors at an Anvil smithy into daylight, and the sun killed it. The dead player still read `hp` 138, so no death check fired; it walked a corpse until the Load menu opened. Death is now taken from the player's own `dead` flag. Vampirism and the sun rule show every turn, and an outdoor wait into daylight is refused. | [README](issues/AI-285/README.md), `t0886`, `t0150` |
+| **[AI-286](issues/AI-286/README.md)** | AI Play / driver protocol | **Harness fix in place; live check pending.** | DeepSeek v15cj (`20261219_024822_c7a0` t176-t178) ended `driver_invalid`: a malformed reply, then fast_travel twice from the game, rejected with a message that did not say how to open the map. It now says to press `map`, pick the World map tab, then fast_travel. | [README](issues/AI-286/README.md) |
+| **[AI-287](issues/AI-287/README.md)** | AI Play / navigation | **OPEN.** | Haiku v17bj (`20261219_023806_d6b0` t2500-t2667) walked off two drops during one travel toward the Derelict Mine, about 440 and 1,600 units, and lost 131 of 144 HP. The walker neither checks a step for a drop nor stops after a first fall. | [README](issues/AI-287/README.md) |
 
 ## Resolved, Merged & Non-Issue Game Items (102)
 

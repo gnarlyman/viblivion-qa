@@ -349,7 +349,11 @@ def validate_reply_v3(
         out["pitch_deg"] = P._pitch(action) if "pitch_deg" in action else 0.0
     elif typ == "fast_travel":
         if menu_kind != "map":
-            raise P.ActionError("Open the map and select the World map tab first")
+            # AI-286: DeepSeek v15cj sent fast_travel from the game twice after this bare message.
+            raise P.ActionError(
+                'fast_travel works only on the open map. Send {"type":"press","key":"map"} now, '
+                "pick the World map tab, then send fast_travel"
+            )
         query = action["query"]
         if not isinstance(query, str) or not query.strip() or len(query) > 90:
             raise P.ActionError("fast_travel requires a destination name up to 90 characters")

@@ -282,6 +282,14 @@ def test_follow_is_an_explicit_clean_action_using_only_a_live_ref():
         validate({**reply, "action": {"type": "follow", "marker": 0}}, clean=True)
 
 
+def test_fast_travel_outside_the_map_says_how_to_open_it():
+    """AI-286: DeepSeek v15cj sent fast_travel from the game twice and ended driver_invalid."""
+    reply = {"action": {"type": "fast_travel", "name": "Anvil"}, "why": "Go to Anvil", "note": ""}
+    with pytest.raises(P.ActionError, match='"key":"map"'):
+        V3.validate_reply_v3(reply, clean=True)
+    assert V3.validate_reply_v3(reply, clean=True, menu_kind="map")["action"]["query"] == "Anvil"
+
+
 def test_harmless_reply_slips_are_repaired_not_rejected():
     """AI-281: a restating flag, stray reason or long note does not end the session."""
     validate = V3.validate_reply_v3
