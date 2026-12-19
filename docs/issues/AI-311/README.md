@@ -1,4 +1,4 @@
-﻿# AI-311: Haiku died in a quest ambush with no potions, walking back to a door that needed a key
+# AI-311: Haiku died in a quest ambush with no potions, walking back to a door that needed a key
 
 - **Domain:** AI Play Issue (`AI-*`), play harness (`src/vibqa/play/`).
 - **Session:** Haiku v17cn, `20261219_124451_c08e`, build 323, goal `kvatch_gear`.
@@ -13,6 +13,11 @@
 
 - `PlaySession._locked_exit_in_fight`: a `go_to` to a door in `blocked_gates` (a lock prompt was seen and no key is carried) is refused while a hostile is within 1500 units. The hint says the player is trapped, and to drink a potion, put its back to a wall, block, attack the weakest enemy and search a defeated one for the key.
 - `agenda.Agenda._rows`: when a heal spell meets the potion check, the note now adds that enemies can drain magicka and to carry at least two healing potions before a known fight such as a quest ambush.
+
+## Follow-up (v17co, `20261219_133106_c6b4`)
+
+- Resumed outside the farm (`c08e_t04276`), Haiku went straight back in with no potions and died at t23, walking to both doors again. The refusal never fired: `skills.remember_gate` skips load doors (`_locked_passage`), and both farmhouse doors lead to other cells, so `blocked_gates` stayed empty.
+- The session now records every door seen with a lock prompt in `keyed_doors`, and the refusal checks it (unless the door's key is carried).
 
 ## Verification
 

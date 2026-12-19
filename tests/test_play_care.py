@@ -1160,3 +1160,7 @@ def test_a_locked_exit_is_refused_while_enemies_are_close():
     s.blocked_gates = {}
     s.cur["nearby"] = [door, signy]
     assert play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"}) is None
+    # v17co: both farmhouse doors are load doors, which blocked_gates never records.
+    s.keyed_doors = {"0003D4F9"}
+    refused = play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"})
+    assert refused["outcome"] == "refused"

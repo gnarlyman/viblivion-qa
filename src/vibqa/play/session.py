@@ -955,6 +955,8 @@ class PlaySession:
                     visible["nearby_restoratives"] = [hazards.compact(h, obs) for h in aids[:2]]
                 if block := skills.locked_target(obs):
                     visible["locked_door"] = block
+                    # AI-311: blocked_gates skips load doors, so the escape refusal keeps its own record.
+                    self.__dict__.setdefault("keyed_doors", set()).add(block)
                     if key := skills.lock_hint(self, obs, block):
                         visible["mapped_lock_key"] = key
                     skills.remember_gate(self, obs)
@@ -2721,9 +2723,10 @@ class PlaySession:
         gang members hit it, and died. In a fight, a door already known to need a key is no escape."""
         ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
         obs = getattr(self, "cur", None) or {}
-        if not ref or ref not in (getattr(self, "blocked_gates", None) or {}):
+        known = set(getattr(self, "blocked_gates", None) or {}) | (self.__dict__.get("keyed_doors") or set())
+        if ref not in known or not skills._hostiles(obs, 1500.0):
             return None
-        if not skills._hostiles(obs, 1500.0):
+        if (skills.lock_key(self, obs, ref) or {}).get("carried"):
             return None
         return {
             "outcome": "refused", "steps": 0, "frames": 0,
