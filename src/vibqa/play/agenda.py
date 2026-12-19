@@ -400,7 +400,11 @@ class Agenda:
                     # potions in v15b despite an "optional" note (AI-251). A heal spell meets the need.
                     check.update(met=True, met_by=spell, optional=(
                         f"{spell} already heals you. Potions are a reserve, not a blocker: brew "
-                        "Restore Health from gathered plants or loot them; do not shop for them."
+                        "Restore Health from gathered plants or loot them; do not shop for them. "
+                        # AI-311: Haiku v17cn died in a three-person quest ambush with none: a drained
+                        # Intelligence left its heal spell without magicka.
+                        "A spell needs magicka, and enemies can drain it: carry at least two healing "
+                        "potions before a fight you know is coming, such as a quest ambush or a gang."
                     ))
             rows.append(row)
         return rows

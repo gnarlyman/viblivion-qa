@@ -2715,6 +2715,25 @@ class PlaySession:
                     "something else. Picking the lock of a home is trespassing.",
         }
 
+    def _locked_exit_in_fight(self, action: dict[str, Any]) -> dict | None:
+        """AI-311: Haiku v17cn (`20261219_124451_c08e` t360-t368) learned the Gweden farmhouse door
+        "Needs a key" in the Siren's Deception ambush, then walked back to it four more times while three
+        gang members hit it, and died. In a fight, a door already known to need a key is no escape."""
+        ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
+        obs = getattr(self, "cur", None) or {}
+        if not ref or ref not in (getattr(self, "blocked_gates", None) or {}):
+            return None
+        if not skills._hostiles(obs, 1500.0):
+            return None
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": "That door needs a key you do not carry, and enemies are close: it will not open, and "
+                    "walking back to it wastes turns while they hit you. You are trapped here, so fight: "
+                    "drink a healing potion if you have one, put your back to a wall or corner so only one "
+                    "can reach you, block, and attack the weakest enemy first. Search a defeated enemy for "
+                    "the key.",
+        }
+
     def _destroyed_ref(self, action: dict[str, Any]) -> dict | None:
         """AI-308: Haiku v17cg/v17ch (`20261219_102530_8513`, `20261219_104003_3f79`) walked to the Anvil
         chapel altars again and again to cure a disease. Knights of the Nine's NDPilgrim desecrates that
@@ -3504,7 +3523,10 @@ class PlaySession:
             self._trainer_refused = None  # the override is the very next action only
         if typ == "activate" and (refusal := self._arena_pit_unready()):
             return lambda: refusal
-        if typ == "go_to" and (refusal := self._unaffordable_trainer(action) or self._destroyed_ref(action)):
+        if typ == "go_to" and (
+            refusal := self._unaffordable_trainer(action) or self._destroyed_ref(action)
+            or self._locked_exit_in_fight(action)
+        ):
             return lambda: refusal
         if typ == "menu_select" and (refusal := self._lesson_below_reserve(action)):
             return lambda: refusal

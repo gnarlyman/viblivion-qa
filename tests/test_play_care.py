@@ -1142,3 +1142,21 @@ def test_a_side_altar_message_points_to_the_altar_of_the_nine():
     other = {"kind": "message", "text": ["Travel to Skingrad?"], "options": []}
     care.annotate_altar(other)
     assert "note" not in other
+
+def test_a_locked_exit_is_refused_while_enemies_are_close():
+    # AI-311: Haiku v17cn walked back to the Gweden farmhouse door ("Needs a key") four times while the
+    # Siren's Deception gang hit it, and died.
+    from vibqa.play import session as play
+
+    door = {"ref": "0x0003D4F9", "base": "0x00000001", "ft": 24, "pos": [30.0, 0.0, 0.0]}
+    signy = {"ref": "0x0003AA86", "base": "0x0003AA87", "ft": 35, "pos": [120.0, 0.0, 0.0], "life": 0,
+             "dead": 0, "hostile": 1, "hp": 80.0, "hp_base": 90.0}
+    s = SimpleNamespace(cur={"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [door, signy]},
+                        blocked_gates={"0003D4F9": ([30.0, 0.0, 0.0], [-30.0, 0.0])})
+    refused = play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "3D4F9"})
+    assert refused["outcome"] == "refused" and "trapped" in refused["hint"]
+    s.cur = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [door]}  # no enemy: the walk is allowed
+    assert play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"}) is None
+    s.blocked_gates = {}
+    s.cur["nearby"] = [door, signy]
+    assert play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"}) is None
