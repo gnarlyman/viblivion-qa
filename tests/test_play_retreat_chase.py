@@ -68,6 +68,39 @@ def test_a_winning_exchange_gets_no_verdict():
     assert "fight_odds" not in session.PlaySession._watch_fight(s, BOAR, exchange)
 
 
+def test_e819_troll_that_regenerates_between_swings_is_hopeless_and_running_is_allowed():
+    # AI-349: Haiku e819 t71, 4 swings, Troll 80 -> 76.9 after recovering 2.8, player 54 -> 9.
+    troll = "FF001E68"
+    s = SimpleNamespace(name_of=lambda ref, base: "Troll", new_game=True)
+
+    def at(you, it_hp):
+        s.cur = {"hp": you, "pos": [0, 0, 0], "nearby": [
+            {"ref": troll, "base": "00002DBC", "ft": 36, "dead": 0, "hostile": 1,
+             "hp": it_hp, "hp_base": 80, "pos": [100, 0, 0]}]}
+    at(54, 80)
+
+    def exchange():
+        at(9, 76.9)
+        return {"outcome": "hp_low", "swings": 4, "exchange": {"opponent_recovered_hp": 2.8}}
+    odds = session.PlaySession._watch_fight(s, troll, exchange)["fight_odds"]
+    assert odds["verdict"] == "hopeless" and "Running from it is allowed" in odds["hint"]
+    assert s.regenerating_foes == {troll: "Troll"}
+    s.progress = SimpleNamespace(trapped=lambda: (5, 6, 54.0, 9.0))
+    assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None
+    s.regenerating_foes = {}
+    assert session.PlaySession._trapped_flight(s, {"type": "retreat"})["outcome"] == "refused"
+
+
+def test_a_foe_that_recovers_a_little_but_still_drops_is_not_hopeless():
+    s = SimpleNamespace(name_of=lambda ref, base: "Wolf")
+    _fight(s, 100, 100)
+
+    def exchange():
+        _fight(s, 80, 60)
+        return {"outcome": "hit", "swings": 4, "exchange": {"opponent_recovered_hp": 3.0}}
+    assert "fight_odds" not in session.PlaySession._watch_fight(s, BOAR, exchange)
+
+
 SHIELD, SWORD = "00025056", "00047ABF"
 
 

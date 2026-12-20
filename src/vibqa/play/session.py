@@ -2232,6 +2232,9 @@ class PlaySession:
                 beaten[key] = {"name": name, "hp_base": actor["hp_base"], "you_lost": round(row["you_lost"])}
             if self.__dict__.get("too_strong", {}).pop(key, None) is not None:
                 PlaySession._save_fight_memory(self, key, None)  # beaten now: forget the old loss
+        if hopeless := PlaySession._regenerates(self, ref, actor, result, it0 - it1, hp1):
+            result["fight_odds"] = hopeless
+            return result
         if actor.get("dead") or it1 <= 0 or row["you_lost"] < 10:
             return result
         # Health you would still lose to finish it, if the exchanges so far are typical.
@@ -2271,6 +2274,36 @@ class PlaySession:
             "hint": losing + advice,
         }
         return result
+
+    REGEN_SWINGS, REGEN_NET = 3, 0.05
+
+    def _regenerates(self, ref: str, actor: dict, result: dict, net: float, hp1: float) -> dict | None:
+        """AI-349: a foe that heals back between swings as fast as it is hurt cannot be beaten with this
+        weapon. Haiku e819 (`20261219_230557_e819` t71) swung 4 times at a Troll in Grayrock Cave: the
+        Troll went 80 -> 76.9 after recovering 2.8, while Haiku went 54 -> 9 and then died. The trapped
+        rule (AI-317) had refused every escape before that fight."""
+        recovered = (result.get("exchange") or {}).get("opponent_recovered_hp")
+        if (
+            actor.get("dead") or not isinstance(recovered, (int, float)) or recovered <= 0
+            or (result.get("swings") or 0) < PlaySession.REGEN_SWINGS or result.get("casts")
+            or net > PlaySession.REGEN_NET
+        ):
+            return None
+        name = self.name_of(ref, actor.get("base")) if hasattr(self, "name_of") else None
+        name = name or "this creature"
+        key = str(ref).upper().replace("0X", "").zfill(8)
+        self.__dict__.setdefault("regenerating_foes", {})[key] = name
+        return {
+            "its_health_pct": round(100 * (actor.get("hp") or 0) / actor["hp_base"])
+            if isinstance(actor.get("hp_base"), (int, float)) and actor["hp_base"] else None,
+            "your_hp": round(hp1), "it_recovered_hp": round(recovered, 1),
+            "verdict": "hopeless",
+            "hint": (f"Hopeless with this weapon: the {name} heals back between your swings about as "
+                     f"fast as you hurt it ({result.get('swings')} swings, it lost only "
+                     f"{max(0.0, 100 * net):.0f}% net). Stop swinging. Leave now: retreat toward the "
+                     "way you came in or a door, and heal out of reach. Come back with fire, a spell "
+                     "with the magicka to cast it, or a much stronger weapon. Running from it is allowed."),
+        }
 
     DAMAGE_CODES = {"FIDG": "fire", "FRDG": "frost", "SHDG": "shock", "DGHE": "damage health"}
 
@@ -3214,6 +3247,8 @@ class PlaySession:
             (r for r in P.nearby_raw(cur) if r["ref"] in near), key=lambda r: r.get("dist", 1e9)
         )
         foe = foes[0] if foes else {}
+        if foe.get("ref") in self.__dict__.get("regenerating_foes", {}):
+            return None  # AI-349: fighting it is hopeless, so running is the better bet
         health = foe.get("hp"), foe.get("hp_base")
         here, there = cur.get("pos"), foe.get("pos")
         if (

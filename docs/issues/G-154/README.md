@@ -66,3 +66,6 @@ Stack of the `0x6aecc` crash (`20261219_095342_6fd9`, `Oblivion64.exe.26528.dmp`
 **Reading:** after `WinMain` returns, the CRT destroys a global `NiPointer<...>` whose object has already been freed during engine teardown (static-destruction order). This is a quit-time crash, the same class as G-137. Players see a crash (WER) on exit; it does not affect play.
 
 **Next:** name the global (resolve frame 01's private symbol, e.g. `ln` with a PDB-loaded cdb session or a `SymEnumSymbols` scan near RVA `0x7e22f2`), and compare quitting on Retail `Oblivion.exe` (vanilla is known to crash on exit sometimes).
+## More cases
+
+- **2026-12-20 06:24 UTC, build 323 (main + PR #115).** DeepSeek `20261219_230557_75bb` exited `3221225477` before obs 1817, right after `activate` on load door `00007DE0` ("Door to The West Weald") in Skingrad (cell `0x0000A7E7`). This one was a door transition, not a load or a quit. Game pid 15568 left no dump in `E:\ViblivionQA\dumps` (the newest is from 19:57 local).
