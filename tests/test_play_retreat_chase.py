@@ -87,8 +87,29 @@ def test_e819_troll_that_regenerates_between_swings_is_hopeless_and_running_is_a
     assert s.regenerating_foes == {troll: "Troll"}
     s.progress = SimpleNamespace(trapped=lambda: (5, 6, 54.0, 9.0))
     assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None
+    assert s.too_strong["00002DBC"] == {"name": "Troll", "regenerates": True}  # AI-350: by kind
     s.regenerating_foes = {}
+    assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None
+    s.too_strong = {}
     assert session.PlaySession._trapped_flight(s, {"type": "retreat"})["outcome"] == "refused"
+
+
+def test_c88a_standoff_lets_the_agent_run_after_three_trapped_refusals_without_an_attack():
+    # AI-350: Haiku c88a t99-t131 was refused running again and again, never attacked, and died.
+    imp = {"ref": "FF001E67", "base": "0001E649", "ft": 36, "dead": 0, "hostile": 1,
+           "hp": 45, "hp_base": 45, "pos": [100, 0, 0]}
+    s = SimpleNamespace(new_game=True, name_of=lambda r, b: "Imp", names_index=None,
+                        progress=SimpleNamespace(trapped=lambda: (4, 10, 69.0, 25.0)),
+                        cur={"hp": 25, "pos": [0, 0, 0], "nearby": [imp]}, turns=[])
+    trapped = {"outcome": "refused", "hint": "Running is not working: 4 of your last 10 escapes"}
+    move = {"actor": "model", "action": {"type": "move"}, "result": {"go_to": trapped}}
+    heal = {"actor": "model", "action": {"type": "heal"}, "result": {"outcome": "unsafe"}}
+    s.turns = [move, heal, move]
+    assert session.PlaySession._trapped_flight(s, {"type": "move"})["outcome"] == "refused"
+    s.turns = [move, heal, move, heal, move]
+    assert session.PlaySession._trapped_flight(s, {"type": "move"}) is None
+    s.turns = [move, {"actor": "model", "action": {"type": "attack"}, "result": {}}, move, heal, move]
+    assert session.PlaySession._trapped_flight(s, {"type": "move"})["outcome"] == "refused"
 
 
 def test_a_foe_that_recovers_a_little_but_still_drops_is_not_hopeless():

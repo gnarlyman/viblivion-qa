@@ -2248,6 +2248,7 @@ class PlaySession:
         too_strong[actor.get("base") or ref] = {
             "name": name, "you_lost": round(row["you_lost"]), "it_lost_pct": round(100 * row["it_lost"]),
             "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
+            **({"regenerates": True} if prior.get("regenerates") else {}),
         }
         PlaySession._save_fight_memory(self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
         progress = getattr(self, "progress", None)
@@ -2293,6 +2294,11 @@ class PlaySession:
         name = name or "this creature"
         key = str(ref).upper().replace("0X", "").zfill(8)
         self.__dict__.setdefault("regenerating_foes", {})[key] = name
+        if base := actor.get("base"):
+            # AI-350: remember it by kind for later sessions, so the trapped rule never forces it again.
+            strong = self.__dict__.setdefault("too_strong", {})
+            strong[base] = {**(strong.get(base) or {"name": name}), "regenerates": True}
+            PlaySession._save_fight_memory(self, base, strong[base])
         return {
             "its_health_pct": round(100 * (actor.get("hp") or 0) / actor["hp_base"])
             if isinstance(actor.get("hp_base"), (int, float)) and actor["hp_base"] else None,
@@ -2404,7 +2410,7 @@ class PlaySession:
             known = isinstance(level, int) and isinstance(then, int)
             if known and level >= then + PlaySession.FIGHT_MEMORY_LEVELS:
                 continue
-            keep = ("name", "you_lost", "it_lost_pct", "cells", "level")
+            keep = ("name", "you_lost", "it_lost_pct", "cells", "level", "regenerates")
             strong.setdefault(base, {k: entry[k] for k in keep if k in entry})
 
     @staticmethod
@@ -3249,6 +3255,13 @@ class PlaySession:
         foe = foes[0] if foes else {}
         if foe.get("ref") in self.__dict__.get("regenerating_foes", {}):
             return None  # AI-349: fighting it is hopeless, so running is the better bet
+        strong = self.__dict__.get("too_strong") or {}
+        if any((strong.get(r.get("base")) or {}).get("regenerates") for r in foes):
+            return None  # AI-350: remembered from an earlier session's hopeless fight
+        if PlaySession._trapped_standoff(self):
+            # AI-350: Haiku c88a was refused every move next to a Troll and an Imp it would not
+            # attack, and died standing still.
+            return None
         health = foe.get("hp"), foe.get("hp_base")
         here, there = cur.get("pos"), foe.get("pos")
         if (
@@ -3270,6 +3283,24 @@ class PlaySession:
                     "(or backpedal against a fast biter), and drink a healing potion when HP is low. "
                     "Leaving through a door to another area is still allowed.",
         }
+
+    STANDOFF_WINDOW, STANDOFF_REFUSALS = 6, 3
+
+    def _trapped_standoff(self) -> bool:
+        """AI-350: the trapped refusal only helps if the model then fights. When it has refused
+        running 3 times in the last 6 model turns and the model has not attacked once, the refusal
+        has left it standing still while it is hit, which is worse than running."""
+        rows = [r for r in (getattr(self, "turns", None) or []) if r.get("actor") == "model"]
+        rows = rows[-PlaySession.STANDOFF_WINDOW:]
+        if any((r.get("action") or {}).get("type") == "attack" for r in rows):
+            return False
+        refused = sum(
+            1 for r in rows
+            if ((r.get("result") or {}).get("go_to") or r.get("result") or {}).get("outcome") == "refused"
+            and "Running is not working" in str(
+                ((r.get("result") or {}).get("go_to") or r.get("result") or {}).get("hint"))
+        )
+        return refused >= PlaySession.STANDOFF_REFUSALS
 
     WEDGED_WINDOW, WEDGED_WALKS, WEDGED_RADIUS = 8, 6, 500.0
 
