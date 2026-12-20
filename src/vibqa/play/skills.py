@@ -675,7 +675,55 @@ def given_up(session: Any, ref: str, kind: str | None, pos: list[float] | None) 
     return sum(1 for p in where if math.dist(p[:2], pos[:2]) <= MOVER_FAIL_RADIUS)
 
 
+SHEATHE_CLEAR = 1500.0  # no living hostile this close before the weapon is put away
+SHEATHE_PEOPLE = 1500.0  # a living friendly person this close makes the spot a peaceful, populated one
+
+
+def sheathe_if_peaceful(session: Any, *, ref: str | None = None) -> dict[str, Any] | None:
+    """AI-348: a drawn weapon lowers disposition and people comment on it. Put it away before talking to
+    a friendly person (`ref`), or before walking where friendly people are about, with no hostile near.
+    `attack` draws it again. The ready key toggles, so it is pressed only when the weapon is out."""
+    obs = session.cur
+    if not getattr(session, "new_game", False) or int(obs.get("mode", 1) or 1) != 1:
+        return None
+    if _body(obs).get("weapon_out") != 1:
+        return None
+    rows = P.nearby_raw(obs)
+    if any(r.get("hostile") == 1 and not r.get("dead") and danger.within_reach(obs, r, SHEATHE_CLEAR)
+           for r in rows):
+        return None
+
+    def friendly(r: dict) -> bool:
+        return r.get("type") == "NPC_" and r.get("dead") == 0 and r.get("hostile") == 0
+
+    if ref is not None:
+        row = next((r for r in rows if r["ref"] == ref), None)
+        if row is None or not friendly(row):
+            return None
+    elif not any(friendly(r) and danger.within_reach(obs, r, SHEATHE_PEOPLE) for r in rows):
+        return None
+    dik = P.KEY_DIK["ready"]
+    after = session.step(
+        P.TurnFile(seq=session.seq, frames=45, stop_on_target=False,
+                   lines=[f"0 key_down 0x{dik:02X}", f"3 key_up 0x{dik:02X}"]),
+        "sheathe",
+    )
+    return {"steps": 1, "frames": int(after.get("frames_run", 0)),
+            "sheathed": _body(after).get("weapon_out") == 0}
+
+
 def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False) -> dict[str, Any]:
+    """Walk to `ref` until it is the activate target; at a friendly person, put the weapon away (AI-348)."""
+    result = _go_to(session, ref, open_gates=open_gates, following=following)
+    if result.get("outcome") == "arrived" and not following and (
+        put := sheathe_if_peaceful(session, ref=ref)
+    ):
+        result = {**result, "steps": result["steps"] + put["steps"],
+                  "frames": result["frames"] + put["frames"], "weapon_put_away": put["sheathed"]}
+    return result
+
+
+def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False) -> dict[str, Any]:
     """Walk to `ref` until it is the activate target. Returns {"outcome", "steps", "frames", ...}.
 
     `session.step(turnfile, kind)` runs one harness turn and returns the new shim observation.
@@ -1772,8 +1820,10 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
     The caller activates the destination door. A verified local obstruction can be
     tried en route. Positions describe this space or its first door. No compass is needed.
     """
-    obs = session.cur
     frames = steps = rung = replans = 0
+    if put := sheathe_if_peaceful(session):  # AI-348: walking among people, weapon away
+        steps, frames = put["steps"], put["frames"]
+    obs = session.cur
     climbed: list[list[float]] = []
     gates = _GateWalk(session, door)
     goal = door_approach(session, door) if door else None

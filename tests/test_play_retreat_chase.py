@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from vibqa.play import care, session
+from vibqa.play import care, session, skills
 
 BOAR = "FF00118E"
 
@@ -521,3 +521,31 @@ def test_repeated_last_stand_heals_go_to_the_weakest_foe():
     out = session.PlaySession._heal_spam(s, {"type": "heal"})
     assert out["outcome"] == "refused" and "FF001DFD" in out["hint"] and "21% health" in out["hint"]
     assert session.PlaySession._heal_spam(s, {"type": "attack", "ref": "FF001DFD"}) is None
+
+
+def _people(weapon_out, *rows):
+    return {"mode": 1, "pos": [0.0, 0.0, 0.0], "body": {"weapon_out": weapon_out}, "nearby": list(rows)}
+
+
+def test_weapon_is_put_away_among_friendly_people_only():
+    """AI-348: a drawn weapon lowers disposition; put it away to talk, never with a foe near."""
+    merchant = {"ref": "0x0001A0B2", "ft": 35, "pos": [100.0, 0.0, 0.0], "dead": 0, "hostile": 0}
+    bandit = {"ref": "0xFF001DFD", "ft": 35, "pos": [900.0, 0.0, 0.0], "dead": 0, "hostile": 1}
+    turns = []
+
+    def step(tf, kind):
+        turns.append((kind, tf.lines))
+        s.cur = {**s.cur, "body": {"weapon_out": 0}, "frames_run": 45}
+        return s.cur
+
+    s = SimpleNamespace(new_game=True, seq=1, step=step, cur=_people(1, merchant))
+    put = skills.sheathe_if_peaceful(s, ref="0001A0B2")
+    assert put == {"steps": 1, "frames": 45, "sheathed": True} and turns[0][0] == "sheathe"
+    assert skills.sheathe_if_peaceful(s) is None  # already away: the toggle is not pressed again
+    s.cur = _people(1, merchant, bandit)
+    assert skills.sheathe_if_peaceful(s, ref="0001A0B2") is None  # a foe 900 away: keep it out
+    s.cur = _people(1)
+    assert skills.sheathe_if_peaceful(s) is None  # nobody about: a dungeon or the wilds
+    s.cur = _people(1, {**merchant, "hostile": 1})
+    assert skills.sheathe_if_peaceful(s, ref="0001A0B2") is None
+    assert len(turns) == 1

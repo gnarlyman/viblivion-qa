@@ -1471,7 +1471,8 @@ def _social_stance(obs: dict, target: dict, body: dict, last: dict) -> str:
         if last.get("action") == "press" and last.get("key") == "ready":
             hints.append("Stance may still be changing. Try wait 1250 ms and recheck weapon_out.")
         else:
-            hints.append("Drawn equipment can lower disposition. You can press ready to put it away.")
+            hints.append("Drawn equipment can lower disposition. Press ready to put it away before talking "
+                         "(go_to a person does it for you); attack draws it again.")
     return " ".join(hints)
 
 
