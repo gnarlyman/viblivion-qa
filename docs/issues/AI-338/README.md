@@ -15,3 +15,7 @@
 - `PlaySession.name_of`: when the base comes from a plugin (load order index other than 00 or FF) and nothing else names it, use the master file's placement name for the ref.
 - Replay: `placed_name("0x00010491")` gives "Altar of the Nine".
 - Test: `tests/test_play_vision.py::test_a_placed_object_whose_base_a_plugin_swapped_keeps_its_master_file_name`.
+
+## Live check
+
+- Haiku `20261219_203034_ad86` (from `e479_t01984`, inside the chapel): t0 survey "Altar of the Nine" listed `00010491`; t3 go_to arrived; t4 activate: "Rejoice! Through faith, your afflictions are banished!" It then had Sabine Laul repair all its gear (58 gold, t52-t57) and took up Legacy Lost.
