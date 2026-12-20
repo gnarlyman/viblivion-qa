@@ -14,3 +14,9 @@
 - `v3.menu_of`: plain containers get Scroll up / Scroll down (with "More below · <items>") like a shop. Replayed on the recorded t164 sample, the menu now offers `Scroll down · More below · Steel Helmet`.
 - `skills.menu_select`: for a clipped row whose tab is not offered (the list already shows it), it scrolls down and then picks the row.
 - Test: `tests/test_play_menu_gear.py::test_a_plain_container_offers_scrolling_too`.
+
+## Follow-up (DeepSeek `20261219_223139_6e76`)
+
+- With the fix, the same body offered Scroll down (t152), but the drag came back `no_change`. The helmet was the 7th row of a 6-row pane: a list one row longer than its pane snapped back, thumb and all, from the quarter-track drag. Scrolling a plain container did work at t127 in the same run.
+- `skills.menu_select` scroll: when neither the list nor the thumb moved, it drags the thumb once to the end of its track. A thumb that moved without the content is still not corrected (existing `only_thumb` test).
+- Test: the second half of `test_a_plain_container_offers_scrolling_too`.

@@ -194,6 +194,20 @@ def test_a_plain_container_offers_scrolling_too():
     assert menu["options"][-1]["label"] == "Scroll down"
     assert menu["options"][-1]["detail"] == "More below · Steel Helmet"
 
+    # A list one row longer than its pane snaps back from the first drag; the second goes to the end.
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=page(148))
+    pages = iter([page(148), page(586, 81)])
+    drags = []
+
+    def step(tf, kind):
+        drags.append(tf.lines)
+        s.cur = next(pages)
+        return s.cur
+
+    s.step = step
+    assert skills.menu_select(s, menu["options"][-1]["i"])["outcome"] == "scrolled"
+    assert len(drags) == 2
+
 
 def _long_list_page(first, marker_y, *, gear="cont", side="container"):
     # L5_terra_33 t993 showed a 480-unit track, a fixed 42-unit thumb and 81-unit rows.

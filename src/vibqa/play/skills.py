@@ -2895,7 +2895,7 @@ def menu_select(session: Any, option: int, *, drop: bool = False) -> dict[str, A
             if scroll_only and (not start_scroll or initial.get("barter") and not initial.get("showing")):
                 return {"outcome": "recheck_list", "steps": 0, "frames": 0}
             row = requested
-            try_edge = False
+            try_edge = snap_retry = False
             for _ in range(3):
                 cur = session.cur.get("cursor")
                 if not cur:
@@ -2929,6 +2929,17 @@ def menu_select(session: Any, option: int, *, drop: bool = False) -> dict[str, A
                     change = direction * (start_scroll["content_y"] - scroll["content_y"])
                     if 0 < change < start_scroll["page"]:
                         return dict(outcome="scrolled", steps=steps, frames=frames)
+                    snapped = abs(scroll["thumb"][1] - start_scroll["thumb"][1]) < 1
+                    if change == 0 and snapped and not snap_retry and scroll.get("bounds"):
+                        # AI-347: a list one row longer than its pane snaps back, thumb and all, from a
+                        # quarter-track drag (DeepSeek 6e76 t152). Drag the thumb to the track end once.
+                        snap_retry = True
+                        low, high = scroll["bounds"]
+                        x, y = scroll["thumb"]
+                        row = {"_scroll_px": (x, y, high if direction > 0 else low)}
+                        if abs(row["_scroll_px"][2] - y) >= 1:
+                            prior_scroll = scroll
+                            continue
                     if change <= 0:
                         return dict(outcome="no_change" if change == 0 else "recheck_list",
                                     steps=steps, frames=frames)
