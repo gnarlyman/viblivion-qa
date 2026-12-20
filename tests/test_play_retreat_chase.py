@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from vibqa.play import session
+from vibqa.play import care, session
 
 BOAR = "FF00118E"
 
@@ -455,3 +455,33 @@ def test_a_bed_refused_twice_with_no_enemy_in_sight_is_refused_again():
     out = session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"})
     assert out["outcome"] == "refused" and "out of view" in out["hint"] and "2 times" in out["hint"]
 
+
+
+def _overloaded(weight=275.65):
+    return {"mode": 1, "pos": [0.0, 0.0, 0.0], "possessions": {
+        "carry_weight": weight, "carry_capacity": 275.0, "effects": [
+            {"code": "BRDN", "active": True, "magnitude": 20, "remaining_s": 11.8},
+            {"code": "BRDN", "active": True, "magnitude": 35, "remaining_s": 6.4}]},
+        "nearby": [{"ref": "0xFF001E03", "base": "0x0001E5F6", "ft": 36, "pos": [130.0, 0.0, 0.0],
+                    "hostile": 1, "dead": 0, "hp": 60.0, "hp_base": 60.0}]}
+
+
+def test_over_encumbered_player_is_told_it_cannot_move_and_what_to_drop():
+    """AI-343: Haiku 69b6 was 0.65 over its limit from two Burden effects and died chasing a wolf."""
+    alert = care.encumbrance(_overloaded())
+    assert alert["over_by"] == 0.7 and alert["burden"] == 55 and alert["burden_ends_s"] == 12
+    assert "cannot walk" in alert["alert"] and "at least 0.7" in alert["alert"]
+    assert care.encumbrance(_overloaded(274.0)) is None
+
+
+def test_moves_and_out_of_reach_attacks_are_refused_while_over_encumbered():
+    s = SimpleNamespace(new_game=True, cur=_overloaded())
+    for action in ({"type": "move", "dir": "back"}, {"type": "travel", "option": 0},
+                   {"type": "attack", "ref": "FF001E03"}):
+        out = session.PlaySession._overloaded_move(s, action)
+        assert out["outcome"] == "refused" and "over-encumbered" in out["hint"], action
+    assert session.PlaySession._overloaded_move(s, {"type": "press", "key": "inventory"}) is None
+    s.cur["nearby"][0]["pos"] = [50.0, 0.0, 0.0]  # in reach: a swing needs no walking
+    assert session.PlaySession._overloaded_move(s, {"type": "attack", "ref": "FF001E03"}) is None
+    s.cur = _overloaded(270.0)
+    assert session.PlaySession._overloaded_move(s, {"type": "move", "dir": "back"}) is None

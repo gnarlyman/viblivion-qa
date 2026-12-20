@@ -989,6 +989,8 @@ class PlaySession:
             for k in ("max_hp", "max_mp", "carry_weight", "carry_capacity"):
                 if k in resources:
                     visible[k] = resources[k]
+            if overload := care.encumbrance(obs):
+                visible["over_encumbered"] = overload
             if vampire := care.vampirism(obs):
                 visible["vampirism"] = vampire
                 if ("now" in vampire or "dawn" in vampire) and (near := self._nearest_shelter(obs)):
@@ -3103,6 +3105,25 @@ class PlaySession:
                     "to it, or do something else here: gather, fight, or enter a door.",
         }
 
+    OVERLOAD_REFUSED = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "attack")
+
+    def _overloaded_move(self, action: dict[str, Any]) -> dict | None:
+        """AI-343: an over-encumbered player cannot move, so walking, fleeing and closing in all fail and
+        only cost turns while foes hit. Refuse them until the load is under the limit."""
+        if action.get("type") not in PlaySession.OVERLOAD_REFUSED or not getattr(self, "new_game", False):
+            return None
+        cur = getattr(self, "cur", None) or {}
+        if int(cur.get("mode", 1) or 1) != 1 or not (overload := care.encumbrance(cur)):
+            return None
+        if action.get("type") == "attack":
+            ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
+            foe = next((r for r in P.nearby_raw(cur) if r["ref"] == ref), None)
+            if foe is None or not foe.get("pos") or not cur.get("pos") or (
+                math.dist(foe["pos"][:2], cur["pos"][:2]) <= skills.ATTACK_CLOSE
+            ):
+                return None  # it is in reach: swinging needs no walking
+        return {"outcome": "refused", "frames": 0, "steps": 0, "hint": overload["alert"]}
+
     TRAPPED_REFUSED = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "look")
 
     def _trapped_flight(self, action: dict[str, Any]) -> dict | None:
@@ -3975,6 +3996,8 @@ class PlaySession:
         if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
         if typ == "retreat" and (refusal := self._finish_instead(action)):
+            return lambda: refusal
+        if refusal := PlaySession._overloaded_move(self, action):
             return lambda: refusal
         if refusal := PlaySession._trapped_flight(self, action):
             return lambda: refusal

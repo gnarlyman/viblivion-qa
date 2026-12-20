@@ -144,6 +144,33 @@ def conditions(obs: dict[str, Any], catalog: Any) -> dict[str, Any] | None:
     return out
 
 
+def encumbrance(obs: dict[str, Any]) -> dict[str, Any] | None:
+    """AI-343: over the carry limit the player cannot move at all. Haiku `20261219_211839_69b6` (Charcoal
+    Cave, t59-t70) was 0.65 over its 275 limit after a Weak Poison of Burden and a Burden spell; it chased a
+    wolf it could not reach and died without a swing. Dropping any item heavier than the excess frees it."""
+    source = obs.get("possessions") or {}
+    weight, cap = source.get("carry_weight"), source.get("carry_capacity")
+    if not all(isinstance(v, (int, float)) for v in (weight, cap)) or weight <= cap:
+        return None
+    burden = [e for e in source.get("effects") or ()
+              if isinstance(e, dict) and e.get("active") and e.get("code") == "BRDN"]
+    over = round(weight - cap + 0.05, 1)
+    out: dict[str, Any] = {
+        "over_by": over,
+        "alert": f"You are over-encumbered by {over}: you cannot walk, run, chase or flee until you carry "
+                 f"less. Open the inventory and drop items (not worn gear) weighing at least {over} in all, "
+                 "heaviest spare loot first; then move.",
+    }
+    if burden:
+        out["burden"] = sum(abs(int(e.get("magnitude") or 0)) for e in burden)
+        ends = [e["remaining_s"] for e in burden if isinstance(e.get("remaining_s"), (int, float))]
+        if ends:
+            out["burden_ends_s"] = round(max(ends))
+        out["alert"] += (f" {out['burden']} of that weight is a Burden effect that wears off"
+                         + (f" in about {out['burden_ends_s']}s." if "burden_ends_s" in out else "."))
+    return out
+
+
 def annotate(menu: dict[str, Any] | None, catalog: Any) -> None:
     """The menu proves availability and cost. The master file only supplies effect descriptions."""
     if not menu or not catalog:
