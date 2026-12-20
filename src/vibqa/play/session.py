@@ -3105,6 +3105,43 @@ class PlaySession:
                     "to it, or do something else here: gather, fight, or enter a door.",
         }
 
+    LAST_STANDS = 2
+
+    def _heal_spam(self, action: dict[str, Any]) -> dict | None:
+        """AI-346: Haiku `20261219_215212_64cd` (Charcoal Cave, t111-t118) took the "last stand" heal six
+        times with a Bandit at 21% health 90-190 units off. Some casts failed and HP fell from 15 to 0,
+        and it never swung at the nearly dead bandit. After two last stands in a row, heal goes to the
+        fight."""
+        if action.get("type") not in ("heal", "retreat") or not getattr(self, "new_game", False):
+            return None
+        rows = [r for r in (getattr(self, "turns", None) or []) if r.get("actor") == "model"]
+        recent = rows[-PlaySession.LAST_STANDS:]
+        if len(recent) < PlaySession.LAST_STANDS or not all(
+            ((r.get("result") or {}).get("go_to") or {}).get("emergency") for r in recent
+        ):
+            return None
+        cur = getattr(self, "cur", None) or {}
+        foes = [r for r in P.nearby_raw(cur)
+                if r.get("hostile") == 1 and not r.get("dead") and r.get("pos") and cur.get("pos")
+                and math.dist(r["pos"][:2], cur["pos"][:2]) <= 600.0]
+        if not foes:
+            return None
+
+        def health(r):
+            hp, base = r.get("hp"), r.get("hp_base")
+            ok = isinstance(hp, (int, float)) and isinstance(base, (int, float)) and base
+            return hp / base if ok else 1.0
+
+        foe = min(foes, key=health)
+        name = self.name_of(foe.get("ref"), foe.get("base")) if hasattr(self, "name_of") else None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"Healing under attack has failed {len(recent)} times in a row and HP keeps falling. "
+                    f"Fight: attack {name or 'the foe'} ({foe['ref']}) at {100 * health(foe):.0f}% health. "
+                    "A wounded foe dies in a few hits; it keeps hurting you while you cast. "
+                    "Or leave by a door.",
+        }
+
     MENU_CLOSE_KEYS = ("inventory", "tab", "escape", "esc")
 
     def _closing_before_drinking(self, action: dict[str, Any]) -> dict | None:
@@ -4025,6 +4062,8 @@ class PlaySession:
         if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
         if typ == "retreat" and (refusal := self._finish_instead(action)):
+            return lambda: refusal
+        if refusal := PlaySession._heal_spam(self, action):
             return lambda: refusal
         if refusal := PlaySession._closing_before_drinking(self, action):
             return lambda: refusal

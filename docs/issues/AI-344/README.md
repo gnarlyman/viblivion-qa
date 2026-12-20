@@ -12,3 +12,7 @@
 
 - `PlaySession._closing_before_drinking`: while the open inventory carries `drink_now`, a press of `inventory`, `tab` or `escape` is refused. The hint names the potion and the option to `menu_select`. A second close right after a refused one goes through, so the menu can always be left.
 - Test: `tests/test_play_retreat_chase.py::test_closing_the_inventory_before_drinking_is_refused_once`.
+
+## Live check
+
+- **Passed (indirectly).** Haiku `20261219_215212_64cd` opened the inventory at t107 with a `drink_now` Sorcery potion and drank it at t108 (`menu_select` 5, potion count 1 → 0). It did not close the inventory first.

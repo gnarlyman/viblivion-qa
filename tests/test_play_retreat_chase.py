@@ -504,3 +504,20 @@ def test_closing_the_inventory_before_drinking_is_refused_once():
     assert session.PlaySession._closing_before_drinking(s, {"type": "press", "key": "tab"}) is None
     s.turns = [{**opened, "model_obs_after": {"menu": {"kind": "inventory"}}}]
     assert session.PlaySession._closing_before_drinking(s, {"type": "press", "key": "tab"}) is None
+
+
+def test_repeated_last_stand_heals_go_to_the_weakest_foe():
+    """AI-346: Haiku 64cd healed six times under a 21% Bandit's attacks and died without a swing."""
+    stand = {"actor": "model", "action": {"type": "heal"},
+             "result": {"go_to": {"outcome": "unsafe", "emergency": "Last stand: healed ..."}}}
+    bandit = {"ref": "0xFF001DFD", "base": "0x0003DB34", "ft": 35, "pos": [150.0, 0.0, 0.0],
+              "hostile": 1, "dead": 0, "hp": 15.6, "hp_base": 73.0}
+    wolf = {"ref": "0xFF001E03", "base": "0x0001E5F6", "ft": 36, "pos": [300.0, 0.0, 0.0],
+            "hostile": 1, "dead": 0, "hp": 60.0, "hp_base": 60.0}
+    s = SimpleNamespace(new_game=True, turns=[stand], name_of=lambda ref, base: "Bandit",
+                        cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [wolf, bandit]})
+    assert session.PlaySession._heal_spam(s, {"type": "heal"}) is None  # one last stand is allowed
+    s.turns.append(stand)
+    out = session.PlaySession._heal_spam(s, {"type": "heal"})
+    assert out["outcome"] == "refused" and "FF001DFD" in out["hint"] and "21% health" in out["hint"]
+    assert session.PlaySession._heal_spam(s, {"type": "attack", "ref": "FF001DFD"}) is None
