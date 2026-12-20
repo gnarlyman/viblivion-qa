@@ -2927,6 +2927,42 @@ class PlaySession:
                     "journal, talk to the quest giver or companion, or leave it and do something else.",
         }
 
+    def _blind_activation(self, action: dict[str, Any]) -> dict | None:
+        """AI-332: refuse activate with nothing, or a foe, under the crosshair.
+
+        DeepSeek `20261219_185847_982d` (Fort Istirus, t77/t85) tried to leave through a door with two
+        bandits on it. Once a bandit stood in front of the door, once nothing was targeted; each activate
+        still ran 180 frames standing still, and HP went 54 to 30, then 26 to 6. It died at t90.
+        """
+        if action.get("type") != "activate" or not getattr(self, "new_game", False):
+            return None
+        cur = self.cur or {}
+        if cur.get("mode") not in (1, None) or cur.get("top_menu"):
+            return None
+        target = cur.get("target") or {}
+        ref = str(target.get("ref") or "").upper().replace("0X", "")
+        if not ref:
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": "Nothing is under the crosshair, so activate would only stand still. Use go_to "
+                        "with the ref of what you want to use; it walks up and aims at it.",
+            }
+        row = next(
+            (
+                r for r in cur.get("nearby") or ()
+                if isinstance(r, dict) and str(r.get("ref") or "").upper().replace("0X", "") == ref
+            ),
+            None,
+        )
+        if not row or row.get("hostile") != 1 or row.get("dead") or row.get("hp") == 0:
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": "An enemy is under the crosshair, not what you meant to use: activate does nothing to "
+                    "a foe. It stands between you and your target. Attack it, or block, heal, or evade "
+                    "past it.",
+        }
+
     AIMLESS_WINDOW, AIMLESS_MOVES = 20, 15
 
     def _aimless_walk(self, action: dict[str, Any]) -> dict | None:
@@ -3821,7 +3857,8 @@ class PlaySession:
         if typ in ("go_to", "activate") and (refusal := self._road_sign_target(action)):
             return lambda: refusal
         if typ == "activate" and (
-            refusal := self._unusable_bed(action) or self._inert_activation(action)
+            refusal := PlaySession._blind_activation(self, action)
+            or self._unusable_bed(action) or self._inert_activation(action)
             or self._locked_home(action)
         ):
             return lambda: refusal

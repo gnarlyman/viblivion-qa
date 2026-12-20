@@ -388,3 +388,21 @@ def test_running_from_a_nearly_dead_close_foe_is_refused():
     assert session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"}) is None
     imp.update(hp=3, pos=[900, 0, 0])
     assert session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"}) is None
+
+
+def test_activate_with_nothing_or_a_foe_under_the_crosshair_is_refused():
+    """AI-332: DeepSeek 982d stood still 3 s per activate with bandits on it, and died."""
+    bandit = {"ref": "0xFF00262C", "ft": 35, "dead": 0, "hostile": 1, "hp": 22, "pos": [60, 0, 0]}
+    s = SimpleNamespace(new_game=True, cur={"mode": 1, "top_menu": 0, "target": None, "nearby": [bandit]})
+    act = {"type": "activate"}
+    out = session.PlaySession._blind_activation(s, act)
+    assert out["outcome"] == "refused" and out["frames"] == 0
+    assert "Nothing is under the crosshair" in out["hint"]
+    s.cur["target"] = {"ref": "0xFF00262C", "base": "0x00069ADD", "form_type": 35}
+    assert "An enemy is under the crosshair" in session.PlaySession._blind_activation(s, act)["hint"]
+    bandit["dead"] = 1  # a body is searched with activate
+    assert session.PlaySession._blind_activation(s, act) is None
+    s.cur["target"] = {"ref": "0x00059056", "form_type": 24}
+    assert session.PlaySession._blind_activation(s, act) is None
+    s.cur.update(target=None, top_menu=1009)  # in a menu activate is a button
+    assert session.PlaySession._blind_activation(s, act) is None
