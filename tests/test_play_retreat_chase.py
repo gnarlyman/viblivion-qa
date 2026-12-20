@@ -440,3 +440,18 @@ def test_a_bed_is_refused_while_the_enemies_that_stopped_sleep_are_alive():
     s.cur["target"] = {"ref": "0x00001234"}  # another target: not this check's business
     assert session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"}) is None
 
+
+def test_a_bed_refused_twice_with_no_enemy_in_sight_is_refused_again():
+    """AI-342: DeepSeek 2134 saw no live hostile, but the game refused the same bedroll each time."""
+    bed = {"ref": "0x00088357", "form_type": 32}
+    tried = {"action": {"type": "activate"}, "before": {"target": bed},
+             "model_obs_after": {"menu": {"kind": "message",
+                                          "text": ["You cannot sleep with enemies nearby."]}}}
+    ok = {"action": {"type": "menu_select", "option": 0}}
+    s = SimpleNamespace(new_game=True, turns=[tried, ok], name_of=lambda ref, base: None,
+                        cur={"mode": 1, "target": bed, "nearby": []})
+    assert session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"}) is None  # one more try is fair
+    s.turns += [tried, ok]
+    out = session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"})
+    assert out["outcome"] == "refused" and "out of view" in out["hint"] and "2 times" in out["hint"]
+

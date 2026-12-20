@@ -2701,7 +2701,27 @@ class PlaySession:
             if isinstance(r, dict) and r.get("hostile") == 1 and not r.get("dead") and r.get("hp") != 0
         ]
         if not foes:
-            return None
+            # AI-342: DeepSeek 2134 (Grayrock Cave, t8-t14) saw no live hostile nearby but the game kept
+            # refusing the same bedroll. The enemy it counts is out of the agent's sight; a third try fails.
+            refusals = 0
+            for r in rows[-12:]:
+                if (r.get("action") or {}).get("type") != "activate":
+                    continue
+                said = ((r.get("model_obs_after") or {}).get("menu") or {}).get("text") or ()
+                aimed = str((((r.get("before") or {}).get("target")) or {}).get("ref") or "")
+                if (aimed.upper().replace("0X", "") == bed.upper().replace("0X", "")
+                        and any(PlaySession.ENEMIES_NEAR_TEXT in str(t).casefold() for t in said)):
+                    refusals += 1
+            if refusals < 2:
+                return None
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": f"The game has refused this bed {refusals} times with \"You cannot sleep with "
+                        "enemies nearby\", although no living enemy is in sight: one is somewhere in this "
+                        "area, out of view. Using the bed again gives the same message. Survey 'enemy' and "
+                        "kill it, or leave this area and sleep in another bed (an inn, or a bed in a cleared "
+                        "place).",
+            }
         named = ", ".join(
             f"{self.name_of(r.get('ref'), r.get('base')) or 'a hostile'} "
             f"({str(r.get('ref') or '').upper().replace('0X', '')})"
