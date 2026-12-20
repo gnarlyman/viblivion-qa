@@ -69,10 +69,15 @@ DAWN_WARN = 3.5  # game hour from which an outdoor vampire is told where the nea
 
 DISEASE_CURE = (
     "Diseases do not wear off. Cure one with a Cure Disease spell (survey \"spell merchant cure disease\" "
-    "finds who sells one; it is Restoration), a Cure Disease potion, or by praying at a "
+    "finds who sells one; it is Restoration), a Cure Disease potion, or by praying at a town "
     "chapel's main altar (activate it; the side altars of single gods bless only after a pilgrimage to "
-    "their wayshrine). An altar marked destroyed, like those of the desecrated Anvil chapel, cannot be used."
+    "their wayshrine). The town chapels are inside the city walls, for example the Great Chapel of "
+    "Julianos in Skingrad or the Great Chapel of Stendarr in Chorrol. A ruin out in the wilds with "
+    "Chapel in its name, like Cadlew Chapel, is a dungeon held by foes, not a place to be cured. An "
+    "altar marked destroyed, like those of the desecrated Anvil chapel, cannot be used."
 )
+# AI-335: Haiku d1f9 went for "a chapel's main altar" to cure Blood Lung, chose Cadlew Chapel, a ruin
+# west of Kvatch, entered with 106 of 154 HP and died to its foes (t38-t52).
 SIDE_ALTAR_TEXT = "make a pilgrimage to a wayshrine of"
 SIDE_ALTAR_NOTE = (
     "This is the side altar of one god: it blesses only after a pilgrimage to that god's wayshrine and does "

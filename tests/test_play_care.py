@@ -1432,3 +1432,12 @@ def test_the_map_menu_on_another_tab_says_to_pick_the_world_map_tab():
     world = {"mode": 2, "top_menu": 1023, "menu_tiles": [{"i": 1, "p": 0, "n": "map_world_map", "v": 1}]}
     shown = v3.menu_of(world, clean=True)
     assert shown["world_map"] is True and "hint" not in shown
+
+
+def test_the_disease_cure_points_to_town_chapels_not_ruins_named_chapel():
+    # AI-335: Haiku d1f9 chose Cadlew Chapel, a ruin held by foes, to cure Blood Lung and died there.
+    from vibqa.play import care as care_mod
+
+    assert "town chapel's main altar" in care_mod.DISEASE_CURE
+    assert "Cadlew Chapel, is a dungeon" in care_mod.DISEASE_CURE
+
