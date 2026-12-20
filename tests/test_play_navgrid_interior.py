@@ -562,3 +562,14 @@ def test_a_door_on_a_pathgrid_island_is_entered_by_its_join_to_the_rest(monkeypa
     big = navgrid.NavGrid(pts=main, adj=[[1], [0, 2], [1, 3], [2]])
     monkeypatch.setattr(navgrid.NavGrid, "ISLAND_MAX", 2)  # the main grid itself: no island
     assert big.island_route(start, [512.0, -1024.0, 0.0]) == []
+
+
+def test_a_goal_past_the_end_of_the_grid_is_reached_along_it_then_straight():
+    # AI-330: Sideways Cave's exit is 536 units beyond its last node; the plan was one straight line.
+    pts = [(0.0, 0.0, 0.0), (0.0, 600.0, 100.0), (600.0, 600.0, 200.0), (600.0, 1200.0, 300.0)]
+    grid = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]], z_tol=navgrid.START_Z_TOL)
+    exit_door = [600.0, 1700.0, 420.0]
+    path = grid.tail_route([0.0, 0.0, 0.0], exit_door)
+    assert [(round(p[0]), round(p[1])) for p in path][-2:] == [(600, 1200), (600, 1700)]
+    assert (600, 600) in [(round(p[0]), round(p[1])) for p in path]
+    assert grid.tail_route([0.0, 0.0, 0.0], [600.0, 3000.0, 420.0]) == []  # too far past the grid

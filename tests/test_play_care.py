@@ -1421,3 +1421,14 @@ def test_a_plan_with_an_extra_key_is_kept_not_rejected():
     parsed = {"action": {"type": "plan", "goals": [goal], "claim": "x"}, "why": "w"}
     out = PlaySession._keep_goals(fake, parsed)
     assert out["action"] == {"type": "plan", "goals": [goal]}
+
+
+def test_the_map_menu_on_another_tab_says_to_pick_the_world_map_tab():
+    # AI-330: Haiku d6c1 took the map's quest tab for the journal and closed it instead of fast travelling.
+    from vibqa.play import v3
+
+    quests = {"mode": 2, "top_menu": 1023, "menu_tiles": [{"i": 1, "p": 0, "n": "map_quest_text", "v": 1}]}
+    assert "World map tab" in v3.menu_of(quests, clean=True)["hint"]
+    world = {"mode": 2, "top_menu": 1023, "menu_tiles": [{"i": 1, "p": 0, "n": "map_world_map", "v": 1}]}
+    shown = v3.menu_of(world, clean=True)
+    assert shown["world_map"] is True and "hint" not in shown

@@ -343,6 +343,26 @@ class NavGrid:
             i = back[i]
         return [*lead, *reversed(chain), list(goal)]
 
+    TAIL_MAX = 900.0  # how far past the pathgrid's end a goal may lie for a tail route
+
+    def tail_route(
+        self, start: list[float], goal: list[float], *, avoid=None, off_factor: float = OFF_GRID_FACTOR
+    ) -> list[list[float]]:
+        """AI-330: walk the grid to the node nearest a goal that lies past the grid's end, then go
+        straight. Sideways Cave's exit is 536 units from its last node; the planner could not anchor
+        it and took a 1,665-unit straight line through the rock, so Haiku stuck at one boulder slope
+        eleven times. Empty when no node is near enough or the grid gives no path there."""
+        near = min(
+            range(len(self.pts)), key=lambda i: math.dist(self.pts[i][:2], goal[:2]), default=None
+        )
+        if near is None or math.dist(self.pts[near][:2], goal[:2]) > self.TAIL_MAX:
+            return []
+        end = list(self.pts[near])
+        lead = self._search(start, end, avoid, 60000, off_factor, self.z_tol is not None)
+        if not lead or len(lead) < 2:
+            return []
+        return [*lead, list(goal)]
+
     def _search(self, start, goal, avoid, max_expand, off_factor, anchored, starts=None) -> list[list[float]]:
         gx, gy = goal[0], goal[1]
         banned: set[int] = set()

@@ -97,9 +97,15 @@ def _island(session: Any, grid: Any, start: list[float], goal: list[float], avoi
     if not (getattr(session, "stuck_targets", None) or {}).get(ref):
         return []
     try:
-        return grid.island_route(start, goal, avoid=avoid, off_factor=OFF_GRID_LAND)[:-1]
+        if wps := grid.island_route(start, goal, avoid=avoid, off_factor=OFF_GRID_LAND)[:-1]:
+            return wps
+        # AI-330: a goal past the grid's end (Sideways Cave's exit, 536 units beyond its last node)
+        # plans as one straight line through the rock. Walk the grid to its nearest node first.
+        if hasattr(grid, "tail_route") and not _route(grid, start, goal, avoid, off_factor=OFF_GRID_LAND):
+            return grid.tail_route(start, goal, avoid=avoid, off_factor=OFF_GRID_LAND)[:-1]
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-        return []
+        pass
+    return []
 
 
 def detour(session, grid, obs, goal, avoid, bypassing=None):

@@ -946,6 +946,11 @@ def menu_of(
     gear = _GEAR_MENUS.get(top) if clean else None
     if clean and top == 1023 and any(t.get("n") == "map_world_map" and t.get("v") for t in tiles):
         out["world_map"] = True
+    elif clean and top == 1023:
+        # AI-330: Haiku d6c1 (t71-t72) pressed map to fast travel out of a cave, saw the quest tab's
+        # text, called it the journal and closed it.
+        out["hint"] = ("This is the map menu, showing another tab (quests or the local map). To fast "
+                       "travel, select the World map tab first, then send fast_travel.")
 
     def label_of(t: dict[str, Any]) -> str:
         if clean and top == 1009 and t.get("n") in _DIALOG_SERVICES:
