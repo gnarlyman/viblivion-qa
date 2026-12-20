@@ -89,6 +89,19 @@ def _descent(
     return grid.descent(start, goal, avoid)
 
 
+def _island(session: Any, grid: Any, start: list[float], goal: list[float], avoid: list, ref: str) -> list:
+    """AI-329: once an approach to this target has failed, enter a pathgrid island round it by its join
+    to the rest of the grid, instead of the straight line over whatever blocked it."""
+    if not getattr(session, "new_game", False) or not hasattr(grid, "island_route"):
+        return []
+    if not (getattr(session, "stuck_targets", None) or {}).get(ref):
+        return []
+    try:
+        return grid.island_route(start, goal, avoid=avoid, off_factor=OFF_GRID_LAND)[:-1]
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return []
+
+
 def detour(session, grid, obs, goal, avoid, bypassing=None):
     """Remember a locked approach in this area only. Never disable targeting the gate itself."""
     if not getattr(session, "new_game", False) or not hasattr(grid, "detour"):
@@ -738,6 +751,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
         wps = (
             detour(session, grid, o, goal, avoid, bypassing)
             or _descent(session, grid, o["pos"], goal, avoid)
+            or _island(session, grid, o["pos"], goal, avoid, ref)
             or _route(grid, o["pos"], goal, avoid, off_factor=OFF_GRID_LAND)
         )
         # A door pivot can be on another storey. Try the nearby landing directly before

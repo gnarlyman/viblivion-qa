@@ -545,3 +545,20 @@ def test_travel_refuses_a_blind_walk_toward_a_goal_far_below():
     gentle = _Room(None, interior=False)
     gentle.cur["pos"] = [0, 0, 1214]
     assert skills.travel(gentle, [0, 420, 914])["outcome"] != "no_safe_route"
+
+
+def test_a_door_on_a_pathgrid_island_is_entered_by_its_join_to_the_rest(monkeypatch):
+    # AI-329: Fallen Rock Cave's door sits on a 12-node island joined to the main grid far round the rock.
+    main = [(0.0, 0.0, 0.0), (0.0, -512.0, 0.0), (0.0, -1024.0, 0.0), (512.0, -1024.0, 0.0)]
+    island = [(900.0, -1024.0, 0.0), (900.0, -512.0, 50.0), (600.0, 100.0, 100.0)]
+    pts = main + island
+    adj = [[1], [0, 2], [1, 3], [2], [5], [4, 6], [5]]
+    grid = navgrid.NavGrid(pts=pts, adj=adj)
+    start, door = [0.0, 0.0, 0.0], [620.0, 150.0, 120.0]
+    path = grid.island_route(start, door)
+    xy = [(round(p[0]), round(p[1])) for p in path]
+    assert xy[-1] == (620, 150)
+    assert (512, -1024) in xy and xy.index((900, -1024)) < xy.index((900, -512)) < xy.index((600, 100))
+    big = navgrid.NavGrid(pts=main, adj=[[1], [0, 2], [1, 3], [2]])
+    monkeypatch.setattr(navgrid.NavGrid, "ISLAND_MAX", 2)  # the main grid itself: no island
+    assert big.island_route(start, [512.0, -1024.0, 0.0]) == []

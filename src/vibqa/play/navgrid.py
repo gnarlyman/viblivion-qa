@@ -286,6 +286,63 @@ class NavGrid:
             return []
         return self._search(start, goal, None, EXTRA_EXPANSIONS, off_factor, True, links)
 
+    ISLAND_MAX = 400  # nodes: a pathgrid component this small round a target is an island, not the main grid
+    ISLAND_GAP = 1500.0  # how far from the island to look for the main grid
+
+    def island_route(
+        self, start: list[float], goal: list[float], *, avoid=None, off_factor: float = OFF_GRID_FACTOR
+    ) -> list[list[float]]:
+        """AI-329: a route into a small pathgrid island round the goal, through its entry from the rest.
+
+        Fallen Rock Cave's door sits on a 12-node island; its only join to the main grid is about 1,300
+        units south-east and 250 lower. A straight line over the rock always priced cheapest, and
+        DeepSeek f3d7/145b walked into the same rock face 13 times. Empty when the goal is on the main
+        grid or no join is found. Ends with the goal, like `route`."""
+        if self.z_tol is not None:
+            return []
+        near = self.near(goal[0], goal[1], LAND_ANCHOR)
+        if not near:
+            return []
+        home = near[0][1]
+        island, queue = {home: -1}, [home]
+        while queue:
+            i = queue.pop()
+            for j in self.adj[i]:
+                if j not in island:
+                    island[j] = i
+                    if len(island) > self.ISLAND_MAX:
+                        return []
+                    queue.append(j)
+        best = None
+        for i in island:
+            p = self.pts[i]
+            for d, j in self.near(p[0], p[1], self.ISLAND_GAP):
+                if j not in island and self.adj[j]:
+                    if best is None or d < best[0]:
+                        best = (d, i, j)
+                    break
+        if best is None:
+            return []
+        _, entry, outside = best
+        lead = self._search(start, list(self.pts[outside]), avoid, 60000, off_factor, False)
+        if not lead:
+            return []
+        # The island's own edges from its entry up to the node by the goal: a breadth-first tree from entry.
+        back, queue = {entry: -1}, [entry]
+        while queue:
+            i = queue.pop(0)
+            for j in self.adj[i]:
+                if j in island and j not in back:
+                    back[j] = i
+                    queue.append(j)
+        if home not in back:
+            return []
+        chain, i = [], home
+        while i != -1:
+            chain.append(list(self.pts[i]))
+            i = back[i]
+        return [*lead, *reversed(chain), list(goal)]
+
     def _search(self, start, goal, avoid, max_expand, off_factor, anchored, starts=None) -> list[list[float]]:
         gx, gy = goal[0], goal[1]
         banned: set[int] = set()
