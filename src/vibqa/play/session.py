@@ -1573,6 +1573,13 @@ class PlaySession:
                 found.replace(target)  # same volume: a rename, no copy of the ~1 GB dump
             except OSError:
                 return str(found)  # still record where it is
+            # H-508: a fault during exit teardown can fault again; WER then writes a second
+            # `<exe>(1).<pid>.dmp`. Keep it with the first instead of leaving it in the folder.
+            for extra in found.parent.glob(f"{exe}(*).{int(proc.pid)}.dmp"):
+                try:
+                    extra.replace(target.parent / extra.name)
+                except OSError:
+                    pass
             return str(target)
         except OSError:
             return None
