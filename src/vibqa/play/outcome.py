@@ -187,7 +187,7 @@ def run_outcome(
             "change": gold1 - gold0 if gold0 is not None and gold1 is not None else None,
         },
         "items_gained": gained[:20],
-        "afflictions_added": _collapse_vampirism(afflictions),
+        "afflictions_added": _collapse_vampirism(afflictions, already=_is_vampire(first)),
         "afflictions_cured": cured,
     }
     progress = bool(
@@ -236,11 +236,18 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-def _collapse_vampirism(names: list[str]) -> list[str]:
+def _is_vampire(obs: dict) -> bool:
+    effects = (obs.get("possessions") or {}).get("effects") or ()
+    return any(isinstance(e, dict) and e.get("active") and e.get("code") == "VAMP" for e in effects)
+
+
+def _collapse_vampirism(names: list[str], *, already: bool = False) -> list[str]:
+    """A vampire at the start of the run caught nothing: its stage changes only re-announce it."""
     if not any(n.casefold().startswith("vampirism") for n in names):
         return names
     out = [n for n in names if not n.casefold().startswith(_VAMPIRE_GIFTS)]
-    return ["Vampirism", *[n for n in out if not n.casefold().startswith("vampirism")]]
+    rest = [n for n in out if not n.casefold().startswith("vampirism")]
+    return rest if already else ["Vampirism", *rest]
 
 
 def _headline(label: str, ended: dict, done: dict) -> str:

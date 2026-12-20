@@ -77,3 +77,13 @@ def test_repeated_vampirism_notices_count_once():
               "after": _obs(frame=2, hud_since=lines)}]
     done = outcome.run_outcome(turns, stop_reason="wall", verdict="failed")["done"]
     assert done["afflictions_added"] == ["Vampirism", "Weak Poison of Burden"]
+
+
+def test_a_vampire_at_the_start_did_not_catch_vampirism():
+    """AI-340: DeepSeek 4b59 started as a vampire; its stage change re-announced Vampirism."""
+    start = _obs(frame=1)
+    start["possessions"]["effects"] = [{"code": "VAMP", "active": True, "magnitude": 50}]
+    turns = [{"actor": "model", "action": {"type": "wait"}, "before": start,
+              "after": _obs(frame=2, hud_since=["Vampirism added.", "Vampire Skills added."])}]
+    done = outcome.run_outcome(turns, stop_reason="wall", verdict="failed")["done"]
+    assert done["afflictions_added"] == []
