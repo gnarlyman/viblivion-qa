@@ -419,3 +419,24 @@ def test_the_practice_list_leaves_out_the_creature_you_are_losing_to():
     hint = session.PlaySession._watch_fight(s, BOAR, exchange)["fight_odds"]["hint"]
     assert "rats, mudcrabs." in hint and "wolves" not in hint
 
+
+def test_a_bed_is_refused_while_the_enemies_that_stopped_sleep_are_alive():
+    """AI-339: DeepSeek 35ac tried a bedroll five times after "You cannot sleep with enemies nearby"."""
+    rat = {"ref": "0xFF0026AA", "base": "0x00025314", "hostile": 1, "dead": 0, "hp": 4.0,
+           "pos": [-2109, -3700, -295]}
+    bed = {"ref": "0x0001BEEF", "base": "0x00012345", "form_type": 18}
+    tried = {"action": {"type": "activate"}, "before": {"target": bed},
+             "model_obs_after": {"menu": {"kind": "message",
+                                          "text": ["You cannot sleep with enemies nearby."],
+                                          "options": [{"i": 0, "label": "Ok"}]}}}
+    s = SimpleNamespace(new_game=True, turns=[tried], name_of=lambda ref, base: "Rat",
+                        cur={"mode": 1, "target": bed, "nearby": [rat]})
+    out = session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"})
+    assert out["outcome"] == "refused" and "Rat (FF0026AA)" in out["hint"]
+    assert "Kill them first" in out["hint"]
+    rat["dead"] = 1  # the rat is dead: try the bed again
+    assert session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"}) is None
+    rat["dead"] = 0
+    s.cur["target"] = {"ref": "0x00001234"}  # another target: not this check's business
+    assert session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"}) is None
+

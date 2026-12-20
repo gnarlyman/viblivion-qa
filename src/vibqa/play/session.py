@@ -2672,6 +2672,45 @@ class PlaySession:
                       "rent a room at an inn, or wait (or keep busy) until morning when sleepers get up.",
         }
 
+    ENEMIES_NEAR_TEXT = "cannot sleep with enemies nearby"
+
+    def _bed_blocked_by_foes(self, action: dict[str, Any]) -> dict | None:
+        """AI-339: refuse a bed again while the foes that stopped the last sleep are alive.
+
+        DeepSeek `20261219_203034_35ac` (Grayrock Cave, t16-t26) activated a bedroll five times; each time
+        the game said "You cannot sleep with enemies nearby" (a Rat at 4 HP and an Imp, about 2,000
+        units off in the cave). It dismissed the message and tried again until the run stalled.
+        """
+        if action.get("type") != "activate" or not getattr(self, "new_game", False):
+            return None
+        rows = getattr(self, "turns", None) or []
+        last = next((r for r in reversed(rows) if (r.get("action") or {}).get("type") == "activate"), None)
+        menu = ((last or {}).get("model_obs_after") or {}).get("menu") or {}
+        if not any(PlaySession.ENEMIES_NEAR_TEXT in str(t).casefold() for t in menu.get("text") or ()):
+            return None
+        cur = self.cur or {}
+        bed = str((((last or {}).get("before") or {}).get("target") or {}).get("ref") or "")
+        now = str((cur.get("target") or {}).get("ref") or "")
+        if not bed or now.upper().replace("0X", "") != bed.upper().replace("0X", ""):
+            return None
+        foes = [
+            r for r in cur.get("nearby") or ()
+            if isinstance(r, dict) and r.get("hostile") == 1 and not r.get("dead") and r.get("hp") != 0
+        ]
+        if not foes:
+            return None
+        named = ", ".join(
+            f"{self.name_of(r.get('ref'), r.get('base')) or 'a hostile'} "
+            f"({str(r.get('ref') or '').upper().replace('0X', '')})"
+            for r in foes[:4]
+        )
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"The game will not let you sleep while enemies are in this area: {named}. Using the "
+                    "bed again gives the same message. Kill them first (attack, or survey 'enemy' to find "
+                    "them), then come back and sleep; or rest somewhere with no enemies.",
+        }
+
     SHELTER_DOORS = 3
 
     def _nearest_shelter(self, obs: dict) -> list[dict]:
@@ -3878,6 +3917,7 @@ class PlaySession:
             return lambda: refusal
         if typ == "activate" and (
             refusal := PlaySession._blind_activation(self, action)
+            or PlaySession._bed_blocked_by_foes(self, action)
             or self._unusable_bed(action) or self._inert_activation(action)
             or self._locked_home(action)
         ):
