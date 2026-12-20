@@ -171,3 +171,20 @@ def test_guarded_approach_runs_in_unshielded_while_a_foe_keeps_its_distance():
     assert "0 mouse_button 1 down" in first.lines
     assert "0 mouse_button 1 down" not in second.lines
     assert any(line.endswith(f"0x{KEY_DIK['run']:02X}") for line in second.lines)
+
+
+def test_a_guarded_swing_lasts_until_its_blow_lands_before_the_next_block():
+    """AI-324: a block cancels a swing still under way; DeepSeek 192d's blows landed 30+ frames in."""
+    s = SimpleNamespace(cur=_sample(140, 100), seq=1, new_game=True, peak_hp=144)
+    sent = []
+
+    def step(turn, kind):
+        sent.append((kind, turn))
+        if len(sent) >= 3:
+            return _sample(140, 0, dead=1)
+        return _sample(140, 100)
+
+    s.step = step
+    skills.attack(s, REF, guarded=True)
+    swings = [turn for kind, turn in sent if kind == "swing"]
+    assert swings and all(turn.frames >= skills.GUARDED_SWING_FRAMES for turn in swings)

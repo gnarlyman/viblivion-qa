@@ -1149,6 +1149,7 @@ BACKPEDAL_CLOSING = 15.0  # backpedal: the foe came at least this much closer si
 # backpedal waited 25 steps until the attack timed out without striking back.
 BACKPEDAL_MAX_WAIT = 4
 GUARD_APPROACH = 2.5 * ATTACK_REACH  # guarded: hold block while a hostile is this close but out of reach
+GUARDED_SWING_FRAMES = 54  # a swing's strike lands late; let it finish before the shield goes up
 GUARD_RUN_IN = 1.4 * ATTACK_REACH  # ... and further out only while it closes; otherwise run in unshielded
 FUTILE_SWINGS = 4  # swings in a row that neither hurt the target nor moved the player: something is between
 ATTACK_MAX_PITCH = 85.0  # a fish below or above: look nearly straight down or up
@@ -2215,7 +2216,10 @@ def attack(
         else:
             hist.clear()
             swing_hist.append((list(obs["pos"]), ent.get("hp")))
-            f = n + 30
+            # AI-324: guarded raises the shield next, and a block cancels a swing still under way.
+            # DeepSeek 192d's blows landed 30+ frames after the press; each swing followed by a block
+            # did no damage to a Boar while it took 38 HP.
+            f = n + (GUARDED_SWING_FRAMES if guarded else 30)
             lines += [f"{n} mouse_button {LMB} down", f"{n + 8} mouse_button {LMB} up"]
             if backpedal and not swimming(obs):
                 back = P.KEY_DIK["back"]  # swing while stepping back out of its reach
