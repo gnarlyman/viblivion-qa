@@ -13,3 +13,7 @@
 
 - Both walkers record where each ladder rung ran. A waypoint reached more than 150 units (`LADDER_RESET`) from the last of those gives the ladder back (`_fresh_ladder`).
 - Test: `tests/test_play_navgrid_interior.py::test_the_unstuck_ladder_is_given_back_at_a_waypoint_well_past_its_last_use`.
+
+## Live check
+
+- Haiku `20261219_191454_6c7a` (both fixes): after five `same_blocked_route` refusals (t15-t27) and two timeouts, travel `arrived` at the Wood Door at t34; activate at t35 changed cell to the exterior `0x00005E7C`. Three earlier sessions never left the cave.

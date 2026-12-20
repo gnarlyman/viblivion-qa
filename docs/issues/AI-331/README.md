@@ -16,3 +16,7 @@
 - `_avoid_waypoint` (used by go_to, the marker walker and the route walker): leaves the stuck waypoint out of the next plan only when the grid has another way round it. Otherwise the route stays and the unstuck ladder retries the same leg, with its jump.
 - Replay: `splits` is true for nodes 20 and 19 of Sideways Cave. In a 400-node sample of the Tamriel grid it was true for 21.
 - Test: `tests/test_play_navgrid_interior.py::test_a_stuck_waypoint_the_route_cannot_do_without_is_not_avoided`.
+
+## Live check
+
+- Haiku `20261219_191454_6c7a` (both fixes): after five `same_blocked_route` refusals (t15-t27) and two timeouts, travel `arrived` at the Wood Door at t34; activate at t35 changed cell to the exterior `0x00005E7C`. Three earlier sessions never left the cave.
