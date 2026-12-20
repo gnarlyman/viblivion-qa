@@ -18,3 +18,7 @@
 ## Open
 
 - Retreats from the wolf ended `danger` four times (t42-t47) at about 11 HP each. Heal ended `unsafe` seven times with the wolf close. The AI-317 trapped refusal fired once (t52).
+
+## Live check
+
+- Haiku `20261219_193059_d1f9`, from the node outside the cave (`6c7a_t00248`): attack (backpedal) on the same Timber Wolf `FF001C9E` at t6 ended `killed`, HP 111 of 154. Before that it travelled on for five turns (t1-t5) while the wolf bit, 154 to 111.
