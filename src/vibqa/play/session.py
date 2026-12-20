@@ -981,6 +981,8 @@ class PlaySession:
                     visible[k] = resources[k]
             if vampire := care.vampirism(obs):
                 visible["vampirism"] = vampire
+                if ("now" in vampire or "dawn" in vampire) and (near := self._nearest_shelter(obs)):
+                    vampire["nearest_shelter"] = near
             if state := care.conditions(obs, getattr(self, "magic", None)):
                 visible["conditions"] = state
             if self.peak_hp:
@@ -2393,8 +2395,10 @@ class PlaySession:
         doors = [*(visible.get("nearby") or ()), visible.get("target")]
         rows = [(r, r.get("cell")) for r in visible.get("survey") or () if isinstance(r, dict)]
         if world is not None and hasattr(world, "door_destination"):
+            # A surveyed door row has its ref but no cell (DeepSeek f3d7 t296: Fort Strand's door).
+            doors += [r for r, cell in rows if not cell and r.get("ref")]
             for item in doors:
-                if isinstance(item, dict) and item.get("type") == "DOOR" and item.get("ref"):
+                if isinstance(item, dict) and item.get("type") in ("DOOR", None) and item.get("ref"):
                     ref = str(item["ref"]).upper().replace("0X", "").zfill(8)
                     if dest := world.door_destination(ref):
                         rows.append((item, dest))
@@ -2655,6 +2659,41 @@ class PlaySession:
                     + "Do not try it again. Find a bed nobody is in (survey 'bed' and pick another), "
                       "rent a room at an inn, or wait (or keep busy) until morning when sleepers get up.",
         }
+
+    SHELTER_DOORS = 3
+
+    def _nearest_shelter(self, obs: dict) -> list[dict]:
+        """AI-327: the nearest doors into interiors, for a vampire outdoors near dawn. DeepSeek f3d7
+        (t322-t339) stood 1,221 units from Fort Strand's door at 3:53 and walked about 11,500 units to
+        Anvil to get "inside a building" before sunrise. A place that beat you is still shelter, and it
+        may be the place the agent came to clear, so it stays on the list with a caution."""
+        world = getattr(self, "world", None)
+        if world is None or not hasattr(world, "exits") or not obs.get("pos"):
+            return []
+        try:
+            doors = world.exits(obs.get("cell_id"), obs["pos"], None, 12)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return []
+        strong = getattr(self, "too_strong", None) or {}
+        danger = {c for e in strong.values() for c in e.get("cells", ())}
+        out = []
+        for door in doors:
+            dest = world.door_destination(door.get("ref") or "")
+            if not dest or world.area_kind(dest) != "interior" or not door.get("pos"):
+                continue
+            row = {"name": door.get("name"), "ref": door.get("ref"),
+                   "leads_to": world.place(dest) or dest,
+                   "dist": round(math.dist(obs["pos"][:2], door["pos"][:2]))}
+            if PlaySession._cell_key(dest) in danger:
+                # Still shelter, and maybe the very place it came to clear (the user, on DeepSeek f3d7).
+                row["caution"] = (
+                    "Foes that beat you before are inside, but it is shelter all the same. If you came to "
+                    "clear it, go in and fight by day: at full health, guarded, one foe at a time, potions "
+                    "ready, and fall back to the door if it goes badly."
+                )
+            out.append(row)
+        out.sort(key=lambda r: r["dist"])
+        return out[:PlaySession.SHELTER_DOORS]
 
     def _sun_wait(self, action: dict[str, Any]) -> dict | None:
         """Refuse an outdoor wait that a vampire would spend partly in daylight (AI-285)."""
@@ -3057,6 +3096,20 @@ class PlaySession:
         if len(pos) < PlaySession.WEDGED_WALKS:
             return None
         spread = max(math.dist(a[:2], b[:2]) for a in pos for b in pos)
+        wet_legs = [
+            r for r in walks if PlaySession._outcome_of(r) in ("timeout", "stuck")
+            and skills.swimming(r.get("after") or {})
+        ]
+        if spread > PlaySession.WEDGED_RADIUS and len(wet_legs) >= PlaySession.WEDGED_WALKS:
+            # AI-326: DeepSeek f3d7 (t296-t312) swam a route to Fort Strand; 15 legs each timed out,
+            # about 400 units apiece. Moving, so not wedged, but the route itself runs through water.
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": f"Your last {len(wet_legs)} route legs all timed out while you were swimming: this "
+                        "route runs through water, which is slow. Swim to the nearest shore with move "
+                        "(inspect first to see where the land is), get onto land, then survey again for a "
+                        "route by road, or fast travel if the place is on your map.",
+            }
         if spread > PlaySession.WEDGED_RADIUS:
             return None
         return {
@@ -3234,6 +3287,11 @@ class PlaySession:
         """On a retry, a plan without goals keeps the current goals. AI-251 v16c and v16d: Haiku
         answered planning turns with a bare plan until three rejections ended the session."""
         action = parsed.get("action") if isinstance(parsed, dict) else None
+        if isinstance(action, dict) and action.get("type") == "plan" and set(action) - {"type", "goals"}:
+            # AI-328: Haiku e542 (t257) sent a full plan with an extra "claim" key. The rejection left
+            # the planning turn open, the next turn was refused again, and the session ended invalid.
+            action = {k: v for k, v in action.items() if k in ("type", "goals")}
+            parsed = {**parsed, "action": action}
         if not isinstance(action, dict) or action.get("type") != "plan" or "goals" in action:
             return parsed
         current = self.progress.agenda.goals

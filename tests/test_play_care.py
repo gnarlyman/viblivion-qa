@@ -1357,3 +1357,67 @@ def test_a_placeholder_give_up_or_one_in_a_fight_is_refused_once():
     s.turns = [{"actor": "model", "action": {"type": "give_up", "reason": "placeholder"}}]
     assert play.PlaySession._hasty_give_up(s, real) is None  # asked twice
     assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None
+
+
+def test_route_legs_that_keep_timing_out_in_the_water_are_refused_even_while_moving():
+    # AI-326: DeepSeek f3d7 swam a 53,000-unit route to Fort Strand, 400 units per timed-out leg.
+    from vibqa.play import session as play
+
+    wet = {"body": {"in_water": 1, "swimming": 1}}
+    turns = [{"actor": "model", "action": {"type": "travel", "option": 0}, "result": {"outcome": "timeout"},
+              "after": {**wet, "pos": [400.0 * i, 0.0, -97.0]}} for i in range(8)]
+    s = SimpleNamespace(new_game=True, cur={**wet, "pos": [3200.0, 0.0, -97.0]}, turns=turns)
+    refused = play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0})
+    assert refused["outcome"] == "refused" and "runs through water" in refused["hint"]
+    for t in turns:
+        t["result"] = {"outcome": "arrived"}
+    assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+
+
+def test_a_surveyed_door_into_a_place_that_beat_you_is_flagged():
+    # AI-326: Fort Strand's door in DeepSeek f3d7's survey (t296) had a ref but no cell, so no danger.
+    from vibqa.play.session import PlaySession
+
+    strong = {"0003DC62": {"name": "Marauder", "you_lost": 66, "it_lost_pct": 11, "cells": ["00015E3C"]}}
+    world = SimpleNamespace(door_destination=lambda ref: "0x00015E3C" if "3EC70" in ref else None)
+    fake = SimpleNamespace(too_strong=strong, world=world)
+    visible = {"survey": [{"name": "Old Wooden Door to Fort Strand", "ref": "0003EC70", "cell": None},
+                          {"name": "Old Wooden Door to Fort Wariel", "ref": None, "cell": "0000A864"}]}
+    PlaySession._flag_dangerous_places(fake, visible)
+    assert "Marauders beat you here before" in visible["survey"][0]["danger"]
+    assert "danger" not in visible["survey"][1]
+
+
+def test_a_vampire_outdoors_before_dawn_is_shown_the_nearest_interior_doors():
+    # AI-327: DeepSeek f3d7 stood by a fort at 3:53 and walked 9,500 units back to Anvil for a "building".
+    from vibqa.play import care
+    from vibqa.play.session import PlaySession
+
+    obs = {"cell_id": "0x0000AC2B", "pos": [0.0, 0.0, 0.0], "game_hour": 3.9, "cflags": 0,
+           "possessions": {"effects": [{"code": "VAMP", "active": True, "magnitude": 25}]}}
+    note = care.vampirism(obs)
+    assert "cave, mine, fort or ruin" in note["rule"] and "Sunrise in about 2.1" in note["dawn"]
+    assert "dawn" not in care.vampirism({**obs, "game_hour": 1.0})
+    doors = [{"ref": "0003EC70", "name": "Door to Fort Strand", "pos": [1200.0, 0.0, 0.0]},
+             {"ref": "00000002", "name": "Door to Anvil", "pos": [300.0, 0.0, 0.0]},
+             {"ref": "00000003", "name": "Door to Hrota Cave", "pos": [5000.0, 0.0, 0.0]}]
+    dest = {"0003EC70": "0x00015E3C", "00000002": "0x0000AC08", "00000003": "0x00002222"}
+    world = SimpleNamespace(
+        exits=lambda cell, pos, prev, limit: doors, door_destination=lambda ref: dest.get(ref),
+        area_kind=lambda c: "separate exterior" if c == "0x0000AC08" else "interior", place=lambda c: c)
+    fake = SimpleNamespace(world=world, too_strong={"x": {"cells": ["00015E3C"]}})
+    near = PlaySession._nearest_shelter(fake, obs)
+    assert [r["name"] for r in near] == ["Door to Fort Strand", "Door to Hrota Cave"]
+    assert "shelter all the same" in near[0]["caution"] and "caution" not in near[1]
+
+
+def test_a_plan_with_an_extra_key_is_kept_not_rejected():
+    # AI-328: Haiku e542 ended driver_invalid after a plan carrying "claim" was rejected.
+    from vibqa.play.session import PlaySession
+
+    goal = {"horizon": "short", "goal": "Leave the cave", "difficulty": "low", "need": "none",
+            "reason": "Imps dead", "minimum": 0}
+    fake = SimpleNamespace(progress=SimpleNamespace(agenda=SimpleNamespace(goals=[])))
+    parsed = {"action": {"type": "plan", "goals": [goal], "claim": "x"}, "why": "w"}
+    out = PlaySession._keep_goals(fake, parsed)
+    assert out["action"] == {"type": "plan", "goals": [goal]}

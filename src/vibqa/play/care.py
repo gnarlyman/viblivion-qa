@@ -40,8 +40,9 @@ def vampirism(obs: dict[str, Any]) -> dict[str, Any] | None:
     out = {
         "stage_percent": vamp.get("magnitude"),
         "rule": "You are a vampire. Sunlight burns you outdoors from about 6:00 to 20:00 and can kill you. "
-                "By day stay indoors; never wait, sleep or stand outside then. Wait or rest inside a "
-                "building, and travel at night. Fire hurts you more.",
+                "By day stay indoors; never wait, sleep or stand outside then. Any interior shelters you: "
+                "a house, inn, shop, cave, mine, fort or ruin. A dungeon you meant to clear is shelter "
+                "too: go in and fight there by day. Travel outdoors at night. Fire hurts you more.",
         # AI-294: at full stage people will not talk; feeding lowers the stage.
         # AI-301: say why feeding matters and that the stage climbs on its own.
         "feeding": "Vampires feed on people. Every day without feeding raises the stage. At the highest "
@@ -54,8 +55,16 @@ def vampirism(obs: dict[str, Any]) -> dict[str, Any] | None:
                 "University in the Imperial City. Being a vampire is allowed; curing it is your choice.",
     }
     if sun and outdoors and daylight(hour, 0.0):
-        out["now"] = "You are outdoors in daylight and burning. Go inside a building now."
+        out["now"] = "You are outdoors in daylight and burning. Go inside now: any door to an interior."
+    elif outdoors and _number(hour) and DAWN_WARN <= hour % 24 < SUN_UP[0]:
+        left = SUN_UP[0] - hour % 24
+        out["dawn"] = (f"Sunrise in about {left:.1f} game hours. Get inside before then, through the nearest "
+                       "interior door (nearest_shelter), not a distant town. If a dungeon you meant to clear "
+                       "is that door, go in: inside, the sun cannot reach you.")
     return out
+
+
+DAWN_WARN = 3.5  # game hour from which an outdoor vampire is told where the nearest interior is
 
 
 DISEASE_CURE = (
