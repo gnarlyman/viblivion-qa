@@ -87,3 +87,9 @@ def test_a_vampire_at_the_start_did_not_catch_vampirism():
               "after": _obs(frame=2, hud_since=["Vampirism added.", "Vampire Skills added."])}]
     done = outcome.run_outcome(turns, stop_reason="wall", verdict="failed")["done"]
     assert done["afflictions_added"] == []
+
+
+def test_a_completed_goal_reads_goal_met_even_when_unverified():
+    """AI-340: DeepSeek 7f0b reached level 8 (stop_reason complete); the verdict was unverified (assisted)."""
+    turns = [{"actor": "model", "action": {"type": "wait"}, "before": _obs(frame=1), "after": _obs(frame=2)}]
+    assert outcome.run_outcome(turns, stop_reason="complete", verdict="unverified")["label"] == "goal_met"

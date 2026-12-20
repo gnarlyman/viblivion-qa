@@ -194,7 +194,8 @@ def run_outcome(
         completed or done["quests_updated"] or skills or level_ups or found or kills or cured
         or (done["gold"]["change"] or 0) > 0 or gained
     )
-    if verdict == "passed":
+    if verdict == "passed" or stop_reason == "complete":
+        # The game reached the goal; "unverified" only means the judge flagged the run as assisted.
         label = "goal_met"
     elif stop_reason == "dead":
         label = "died"
