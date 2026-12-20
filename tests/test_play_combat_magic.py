@@ -680,3 +680,21 @@ def test_a_wolf_pressed_against_you_is_within_reach():
     s.step = step
     skills.attack(s, REF, None)
     assert sent == ["swing"]
+
+
+def test_a_foe_overhead_under_the_crosshair_is_struck_without_turning():
+    # AI-334: Haiku 6c7a turned for six steps at a Timber Wolf on a rock above it, under the crosshair.
+    s = _fighter()
+    s.new_game, s.peak_hp = True, 100
+    s.cur["nearby"][0]["pos"] = [12, -5, 100]  # behind and above: the bearing is far off
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        s.cur = dict(s.cur, nearby=[], frames_run=tf.frames)
+        return s.cur
+
+    s.step = step
+    skills.attack(s, REF, None)
+    assert sent == ["swing"]
+

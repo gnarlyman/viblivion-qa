@@ -2193,7 +2193,12 @@ def attack(
         dx, dy = P.look_counts(b, max(-40.0, min(40.0, dp)))
         lines, n = _mouse_lines(dx, dy)
         fwd = P.KEY_DIK["forward"]
-        lined_up = abs(b) < 25 and abs(dp) < 25
+        # AI-334: the game's own pick is proof of aim. Haiku 6c7a's Timber Wolf stood on a rock right
+        # over it (5-30 units across, 70-150 up) under the crosshair; the bearing swung from step to
+        # step, so six steps went on turning while the wolf bit.
+        lined_up = (abs(b) < 25 and abs(dp) < 25) or (
+            _target_ref(obs) == ref and d < ATTACK_CLOSE and getattr(session, "new_game", False)
+        )
         unknown_pace = prev_d is None  # first look: assume it may be charging
         closing = prev_d is not None and d < prev_d - BACKPEDAL_CLOSING
         prev_d = d

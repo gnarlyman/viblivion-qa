@@ -2245,8 +2245,13 @@ class PlaySession:
             advice = ("Running has already failed, so do not run again: attack guarded, heal or drink a "
                       "potion the moment it backs off, or take a door to another area if one is close.")
         else:
+            # AI-334: the list named wolves while Haiku 6c7a was losing to a Timber Wolf.
+            weaker = [
+                many for many, one in (("rats", "rat"), ("mudcrabs", "mudcrab"), ("wolves", "wolf"))
+                if one not in str(name).lower()
+            ]
             advice = ("Break off now toward a door, town gate, guards or deep water, and heal out of its "
-                      "reach. Practice on weaker creatures: rats, mudcrabs, wolves.")
+                      f"reach. Practice on weaker creatures: {', '.join(weaker)}.")
         result["fight_odds"] = {
             "you_lost_hp": round(row["you_lost"]), "it_lost_pct": round(100 * row["it_lost"]),
             "its_health_pct": round(100 * it1), "your_hp": round(hp1),

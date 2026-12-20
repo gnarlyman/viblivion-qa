@@ -406,3 +406,16 @@ def test_activate_with_nothing_or_a_foe_under_the_crosshair_is_refused():
     assert session.PlaySession._blind_activation(s, act) is None
     s.cur.update(target=None, top_menu=1009)  # in a menu activate is a button
     assert session.PlaySession._blind_activation(s, act) is None
+
+
+def test_the_practice_list_leaves_out_the_creature_you_are_losing_to():
+    # AI-334: "Practice on weaker creatures: rats, mudcrabs, wolves" while losing to a Timber Wolf.
+    s = SimpleNamespace(name_of=lambda ref, base: "Timber Wolf")
+    _fight(s, 140.3, 100, hostile=0)
+
+    def exchange():
+        _fight(s, 63.9, 90)
+        return {"outcome": "hp_low"}
+    hint = session.PlaySession._watch_fight(s, BOAR, exchange)["fight_odds"]["hint"]
+    assert "rats, mudcrabs." in hint and "wolves" not in hint
+
