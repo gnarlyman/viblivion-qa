@@ -1,0 +1,821 @@
+# s_g154_hops160_s1: G-154 repro candidate. After loading, teleports 160 times across Tamriel (console player.positionworld) so many exterior cells stream in and out, then quits at the exit frame. Hypothesis: many cells visited -> NiD3DPass static dtor crash at CRT teardown.
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1076 key_down 0x29
+1080 key_up 0x29
+1094 text tgm
+1131 key_down 0x1C
+1135 key_up 0x1C
+1244 text coc WeyeExterior
+1315 key_down 0x1C
+1319 key_up 0x1C
+1726 key_down 0x29
+1730 key_up 0x29
+1744 text player.positionworld 113895 -12294 3405 0 Tamriel
+1901 key_down 0x1C
+1905 key_up 0x1C
+2126 key_down 0x29
+2130 key_up 0x29
+2144 text player.positionworld 116477 -1 4257 0 Tamriel
+2291 key_down 0x1C
+2295 key_up 0x1C
+2526 key_down 0x29
+2530 key_up 0x29
+2544 text player.positionworld -62291 8183 6167 0 Tamriel
+2696 key_down 0x1C
+2700 key_up 0x1C
+2926 key_down 0x29
+2930 key_up 0x29
+2944 text player.positionworld -197845 -20478 2827 0 Tamriel
+3104 key_down 0x1C
+3108 key_up 0x1C
+3326 key_down 0x29
+3330 key_up 0x29
+3344 text player.positionworld 102406 16466 1285 0 Tamriel
+3498 key_down 0x1C
+3502 key_up 0x1C
+3726 key_down 0x29
+3730 key_up 0x29
+3744 text player.positionworld 36855 72890 2097 0 Tamriel
+3896 key_down 0x1C
+3900 key_up 0x1C
+4126 key_down 0x29
+4130 key_up 0x29
+4144 text player.positionworld -201680 -28665 1404 0 Tamriel
+4304 key_down 0x1C
+4308 key_up 0x1C
+4526 key_down 0x29
+4530 key_up 0x29
+4544 text player.positionworld 20484 26879 913 0 Tamriel
+4693 key_down 0x1C
+4697 key_up 0x1C
+4926 key_down 0x29
+4930 key_up 0x29
+4944 text player.positionworld -65543 4565 6283 0 Tamriel
+5096 key_down 0x1C
+5100 key_up 0x1C
+5326 key_down 0x29
+5330 key_up 0x29
+5344 text player.positionworld -200696 -24963 1501 0 Tamriel
+5504 key_down 0x1C
+5508 key_up 0x1C
+5726 key_down 0x29
+5730 key_up 0x29
+5744 text player.positionworld -178144 -32679 2310 0 Tamriel
+5904 key_down 0x1C
+5908 key_up 0x1C
+6126 key_down 0x29
+6130 key_up 0x29
+6144 text player.positionworld 28666 76429 2028 0 Tamriel
+6296 key_down 0x1C
+6300 key_up 0x1C
+6526 key_down 0x29
+6530 key_up 0x29
+6544 text player.positionworld -53522 12287 6365 0 Tamriel
+6698 key_down 0x1C
+6702 key_up 0x1C
+6926 key_down 0x29
+6930 key_up 0x29
+6944 text player.positionworld 34981 73730 2226 0 Tamriel
+7096 key_down 0x1C
+7100 key_up 0x1C
+7326 key_down 0x29
+7330 key_up 0x29
+7344 text player.positionworld 77317 24570 2138 0 Tamriel
+7496 key_down 0x1C
+7500 key_up 0x1C
+7726 key_down 0x29
+7730 key_up 0x29
+7744 text player.positionworld 69639 28965 1481 0 Tamriel
+7896 key_down 0x1C
+7900 key_up 0x1C
+8126 key_down 0x29
+8130 key_up 0x29
+8144 text player.positionworld -200709 -32514 442 0 Tamriel
+8301 key_down 0x1C
+8305 key_up 0x1C
+8526 key_down 0x29
+8530 key_up 0x29
+8544 text player.positionworld -200454 -24569 1579 0 Tamriel
+8704 key_down 0x1C
+8708 key_up 0x1C
+8926 key_down 0x29
+8930 key_up 0x29
+8944 text player.positionworld 51293 77441 924 0 Tamriel
+9093 key_down 0x1C
+9097 key_up 0x1C
+9326 key_down 0x29
+9330 key_up 0x29
+9344 text player.positionworld -194272 -28617 787 0 Tamriel
+9501 key_down 0x1C
+9505 key_up 0x1C
+9726 key_down 0x29
+9730 key_up 0x29
+9744 text player.positionworld 61441 31576 1841 0 Tamriel
+9896 key_down 0x1C
+9900 key_up 0x1C
+10126 key_down 0x29
+10130 key_up 0x29
+10144 text player.positionworld -70139 4102 6594 0 Tamriel
+10296 key_down 0x1C
+10300 key_up 0x1C
+10526 key_down 0x29
+10530 key_up 0x29
+10544 text player.positionworld 86020 20737 1695 0 Tamriel
+10696 key_down 0x1C
+10700 key_up 0x1C
+10926 key_down 0x29
+10930 key_up 0x29
+10944 text player.positionworld 51200 24572 1314 0 Tamriel
+11096 key_down 0x1C
+11100 key_up 0x1C
+11326 key_down 0x29
+11330 key_up 0x29
+11344 text player.positionworld -45053 15780 5053 0 Tamriel
+11498 key_down 0x1C
+11502 key_up 0x1C
+11726 key_down 0x29
+11730 key_up 0x29
+11744 text player.positionworld -180229 -34312 1253 0 Tamriel
+11904 key_down 0x1C
+11908 key_up 0x1C
+12126 key_down 0x29
+12130 key_up 0x29
+12144 text player.positionworld 22391 73727 2843 0 Tamriel
+12296 key_down 0x1C
+12300 key_up 0x1C
+12526 key_down 0x29
+12530 key_up 0x29
+12544 text player.positionworld 1779 32763 601 0 Tamriel
+12691 key_down 0x1C
+12695 key_up 0x1C
+12926 key_down 0x29
+12930 key_up 0x29
+12944 text player.positionworld 73733 27510 1926 0 Tamriel
+13096 key_down 0x1C
+13100 key_up 0x1C
+13326 key_down 0x29
+13330 key_up 0x29
+13344 text player.positionworld 114681 -7904 4661 0 Tamriel
+13498 key_down 0x1C
+13502 key_up 0x1C
+13726 key_down 0x29
+13730 key_up 0x29
+13744 text player.positionworld -61434 7465 6943 0 Tamriel
+13896 key_down 0x1C
+13900 key_up 0x1C
+14126 key_down 0x29
+14130 key_up 0x29
+14144 text player.positionworld -64340 4780 6114 0 Tamriel
+14296 key_down 0x1C
+14300 key_up 0x1C
+14526 key_down 0x29
+14530 key_up 0x29
+14544 text player.positionworld -43515 16391 4584 0 Tamriel
+14698 key_down 0x1C
+14702 key_up 0x1C
+14926 key_down 0x29
+14930 key_up 0x29
+14944 text player.positionworld -194866 -32052 576 0 Tamriel
+15101 key_down 0x1C
+15105 key_up 0x1C
+15326 key_down 0x29
+15330 key_up 0x29
+15344 text player.positionworld 114243 -8197 4413 0 Tamriel
+15498 key_down 0x1C
+15502 key_up 0x1C
+15726 key_down 0x29
+15730 key_up 0x29
+15744 text player.positionworld 98310 17349 2437 0 Tamriel
+15896 key_down 0x1C
+15900 key_up 0x1C
+16126 key_down 0x29
+16130 key_up 0x29
+16144 text player.positionworld 20475 72361 3462 0 Tamriel
+16296 key_down 0x1C
+16300 key_up 0x1C
+16526 key_down 0x29
+16530 key_up 0x29
+16544 text player.positionworld 103097 16381 1260 0 Tamriel
+16698 key_down 0x1C
+16702 key_up 0x1C
+16926 key_down 0x29
+16930 key_up 0x29
+16944 text player.positionworld 36870 25362 834 0 Tamriel
+17093 key_down 0x1C
+17097 key_up 0x1C
+17326 key_down 0x29
+17330 key_up 0x29
+17344 text player.positionworld -191839 -24581 1110 0 Tamriel
+17504 key_down 0x1C
+17508 key_up 0x1C
+17726 key_down 0x29
+17730 key_up 0x29
+17744 text player.positionworld -49149 10623 7915 0 Tamriel
+17898 key_down 0x1C
+17902 key_up 0x1C
+18126 key_down 0x29
+18130 key_up 0x29
+18144 text player.positionworld 81924 21500 2103 0 Tamriel
+18296 key_down 0x1C
+18300 key_up 0x1C
+18526 key_down 0x29
+18530 key_up 0x29
+18544 text player.positionworld 90118 18813 1625 0 Tamriel
+18696 key_down 0x1C
+18700 key_up 0x1C
+18926 key_down 0x29
+18930 key_up 0x29
+18944 text player.positionworld -178206 -32774 2229 0 Tamriel
+19104 key_down 0x1C
+19108 key_up 0x1C
+19326 key_down 0x29
+19330 key_up 0x29
+19344 text player.positionworld -192506 -22514 1572 0 Tamriel
+19504 key_down 0x1C
+19508 key_up 0x1C
+19726 key_down 0x29
+19730 key_up 0x29
+19744 text player.positionworld -61445 10062 5653 0 Tamriel
+19898 key_down 0x1C
+19902 key_up 0x1C
+20126 key_down 0x29
+20130 key_up 0x29
+20144 text player.positionworld -69639 3787 6448 0 Tamriel
+20296 key_down 0x1C
+20300 key_up 0x1C
+20526 key_down 0x29
+20530 key_up 0x29
+20544 text player.positionworld 70654 28668 1455 0 Tamriel
+20696 key_down 0x1C
+20700 key_up 0x1C
+20926 key_down 0x29
+20930 key_up 0x29
+20944 text player.positionworld -194969 -18043 3992 0 Tamriel
+21104 key_down 0x1C
+21108 key_up 0x1C
+21326 key_down 0x29
+21330 key_up 0x29
+21344 text player.positionworld -50596 10458 7351 0 Tamriel
+21498 key_down 0x1C
+21502 key_up 0x1C
+21726 key_down 0x29
+21730 key_up 0x29
+21744 text player.positionworld -125 36858 1288 0 Tamriel
+21893 key_down 0x1C
+21897 key_up 0x1C
+22126 key_down 0x29
+22130 key_up 0x29
+22144 text player.positionworld 24582 26369 1705 0 Tamriel
+22296 key_down 0x1C
+22300 key_up 0x1C
+22526 key_down 0x29
+22530 key_up 0x29
+22544 text player.positionworld -92599 23513 7969 0 Tamriel
+22698 key_down 0x1C
+22702 key_up 0x1C
+22926 key_down 0x29
+22930 key_up 0x29
+22944 text player.positionworld -49148 13956 6382 0 Tamriel
+23098 key_down 0x1C
+23102 key_up 0x1C
+23326 key_down 0x29
+23330 key_up 0x29
+23344 text player.positionworld -2260 61435 1408 0 Tamriel
+23496 key_down 0x1C
+23500 key_up 0x1C
+23726 key_down 0x29
+23730 key_up 0x29
+23744 text player.positionworld 65539 30983 1583 0 Tamriel
+23896 key_down 0x1C
+23900 key_up 0x1C
+24126 key_down 0x29
+24130 key_up 0x29
+24144 text player.positionworld 17912 69627 2611 0 Tamriel
+24296 key_down 0x1C
+24300 key_up 0x1C
+24526 key_down 0x29
+24530 key_up 0x29
+24544 text player.positionworld 114941 -4103 5612 0 Tamriel
+24698 key_down 0x1C
+24702 key_up 0x1C
+24926 key_down 0x29
+24930 key_up 0x29
+24944 text player.positionworld 94214 17906 2168 0 Tamriel
+25096 key_down 0x1C
+25100 key_up 0x1C
+25326 key_down 0x29
+25330 key_up 0x29
+25344 text player.positionworld -60022 12282 5768 0 Tamriel
+25498 key_down 0x1C
+25502 key_up 0x1C
+25726 key_down 0x29
+25730 key_up 0x29
+25744 text player.positionworld -57339 6557 8379 0 Tamriel
+25896 key_down 0x1C
+25900 key_up 0x1C
+26126 key_down 0x29
+26130 key_up 0x29
+26144 text player.positionworld -192523 -29604 628 0 Tamriel
+26301 key_down 0x1C
+26305 key_up 0x1C
+26526 key_down 0x29
+26530 key_up 0x29
+26544 text player.positionworld 77830 24058 2232 0 Tamriel
+26696 key_down 0x1C
+26700 key_up 0x1C
+26926 key_down 0x29
+26930 key_up 0x29
+26944 text player.positionworld -68675 4095 6272 0 Tamriel
+27096 key_down 0x1C
+27100 key_up 0x1C
+27326 key_down 0x29
+27330 key_up 0x29
+27344 text player.positionworld -4097 59460 1277 0 Tamriel
+27496 key_down 0x1C
+27500 key_up 0x1C
+27726 key_down 0x29
+27730 key_up 0x29
+27744 text player.positionworld 40952 72450 1237 0 Tamriel
+27896 key_down 0x1C
+27900 key_up 0x1C
+28126 key_down 0x29
+28130 key_up 0x29
+28144 text player.positionworld -194302 -20488 2420 0 Tamriel
+28304 key_down 0x1C
+28308 key_up 0x1C
+28526 key_down 0x29
+28530 key_up 0x29
+28544 text player.positionworld 115080 4091 2122 0 Tamriel
+28696 key_down 0x1C
+28700 key_up 0x1C
+28926 key_down 0x29
+28930 key_up 0x29
+28944 text player.positionworld 86317 20474 1680 0 Tamriel
+29096 key_down 0x1C
+29100 key_up 0x1C
+29326 key_down 0x29
+29330 key_up 0x29
+29344 text player.positionworld -189414 -28667 562 0 Tamriel
+29501 key_down 0x1C
+29505 key_up 0x1C
+29726 key_down 0x29
+29730 key_up 0x29
+29744 text player.positionworld -188649 -30428 545 0 Tamriel
+29901 key_down 0x1C
+29905 key_up 0x1C
+30126 key_down 0x29
+30130 key_up 0x29
+30144 text player.positionworld -3566 40955 1098 0 Tamriel
+30296 key_down 0x1C
+30300 key_up 0x1C
+30526 key_down 0x29
+30530 key_up 0x29
+30544 text player.positionworld -57351 15548 6199 0 Tamriel
+30698 key_down 0x1C
+30702 key_up 0x1C
+30926 key_down 0x29
+30930 key_up 0x29
+30944 text player.positionworld -50375 12289 6837 0 Tamriel
+31098 key_down 0x1C
+31102 key_up 0x1C
+31326 key_down 0x29
+31330 key_up 0x29
+31344 text player.positionworld 24571 74447 2478 0 Tamriel
+31496 key_down 0x1C
+31500 key_up 0x1C
+31726 key_down 0x29
+31730 key_up 0x29
+31744 text player.positionworld -53254 12320 6444 0 Tamriel
+31898 key_down 0x1C
+31902 key_up 0x1C
+32126 key_down 0x29
+32130 key_up 0x29
+32144 text player.positionworld 114431 -16393 2588 0 Tamriel
+32301 key_down 0x1C
+32305 key_up 0x1C
+32526 key_down 0x29
+32530 key_up 0x29
+32544 text player.positionworld -6 63331 1287 0 Tamriel
+32688 key_down 0x1C
+32692 key_up 0x1C
+32926 key_down 0x29
+32930 key_up 0x29
+32944 text player.positionworld 114691 -19137 1532 0 Tamriel
+33101 key_down 0x1C
+33105 key_up 0x1C
+33326 key_down 0x29
+33330 key_up 0x29
+33344 text player.positionworld 40965 25345 896 0 Tamriel
+33493 key_down 0x1C
+33497 key_up 0x1C
+33726 key_down 0x29
+33730 key_up 0x29
+33744 text player.positionworld -40953 16906 4062 0 Tamriel
+33898 key_down 0x1C
+33902 key_up 0x1C
+34126 key_down 0x29
+34130 key_up 0x29
+34144 text player.positionworld 114693 6168 1858 0 Tamriel
+34296 key_down 0x1C
+34300 key_up 0x1C
+34526 key_down 0x29
+34530 key_up 0x29
+34544 text player.positionworld 32764 75262 1888 0 Tamriel
+34696 key_down 0x1C
+34700 key_up 0x1C
+34926 key_down 0x29
+34930 key_up 0x29
+34944 text player.positionworld 113895 -12294 3405 0 Tamriel
+35101 key_down 0x1C
+35105 key_up 0x1C
+35326 key_down 0x29
+35330 key_up 0x29
+35344 text player.positionworld 116477 -1 4257 0 Tamriel
+35491 key_down 0x1C
+35495 key_up 0x1C
+35726 key_down 0x29
+35730 key_up 0x29
+35744 text player.positionworld -62291 8183 6167 0 Tamriel
+35896 key_down 0x1C
+35900 key_up 0x1C
+36126 key_down 0x29
+36130 key_up 0x29
+36144 text player.positionworld -197845 -20478 2827 0 Tamriel
+36304 key_down 0x1C
+36308 key_up 0x1C
+36526 key_down 0x29
+36530 key_up 0x29
+36544 text player.positionworld 102406 16466 1285 0 Tamriel
+36698 key_down 0x1C
+36702 key_up 0x1C
+36926 key_down 0x29
+36930 key_up 0x29
+36944 text player.positionworld 36855 72890 2097 0 Tamriel
+37096 key_down 0x1C
+37100 key_up 0x1C
+37326 key_down 0x29
+37330 key_up 0x29
+37344 text player.positionworld -201680 -28665 1404 0 Tamriel
+37504 key_down 0x1C
+37508 key_up 0x1C
+37726 key_down 0x29
+37730 key_up 0x29
+37744 text player.positionworld 20484 26879 913 0 Tamriel
+37893 key_down 0x1C
+37897 key_up 0x1C
+38126 key_down 0x29
+38130 key_up 0x29
+38144 text player.positionworld -65543 4565 6283 0 Tamriel
+38296 key_down 0x1C
+38300 key_up 0x1C
+38526 key_down 0x29
+38530 key_up 0x29
+38544 text player.positionworld -200696 -24963 1501 0 Tamriel
+38704 key_down 0x1C
+38708 key_up 0x1C
+38926 key_down 0x29
+38930 key_up 0x29
+38944 text player.positionworld -178144 -32679 2310 0 Tamriel
+39104 key_down 0x1C
+39108 key_up 0x1C
+39326 key_down 0x29
+39330 key_up 0x29
+39344 text player.positionworld 28666 76429 2028 0 Tamriel
+39496 key_down 0x1C
+39500 key_up 0x1C
+39726 key_down 0x29
+39730 key_up 0x29
+39744 text player.positionworld -53522 12287 6365 0 Tamriel
+39898 key_down 0x1C
+39902 key_up 0x1C
+40126 key_down 0x29
+40130 key_up 0x29
+40144 text player.positionworld 34981 73730 2226 0 Tamriel
+40296 key_down 0x1C
+40300 key_up 0x1C
+40526 key_down 0x29
+40530 key_up 0x29
+40544 text player.positionworld 77317 24570 2138 0 Tamriel
+40696 key_down 0x1C
+40700 key_up 0x1C
+40926 key_down 0x29
+40930 key_up 0x29
+40944 text player.positionworld 69639 28965 1481 0 Tamriel
+41096 key_down 0x1C
+41100 key_up 0x1C
+41326 key_down 0x29
+41330 key_up 0x29
+41344 text player.positionworld -200709 -32514 442 0 Tamriel
+41501 key_down 0x1C
+41505 key_up 0x1C
+41726 key_down 0x29
+41730 key_up 0x29
+41744 text player.positionworld -200454 -24569 1579 0 Tamriel
+41904 key_down 0x1C
+41908 key_up 0x1C
+42126 key_down 0x29
+42130 key_up 0x29
+42144 text player.positionworld 51293 77441 924 0 Tamriel
+42293 key_down 0x1C
+42297 key_up 0x1C
+42526 key_down 0x29
+42530 key_up 0x29
+42544 text player.positionworld -194272 -28617 787 0 Tamriel
+42701 key_down 0x1C
+42705 key_up 0x1C
+42926 key_down 0x29
+42930 key_up 0x29
+42944 text player.positionworld 61441 31576 1841 0 Tamriel
+43096 key_down 0x1C
+43100 key_up 0x1C
+43326 key_down 0x29
+43330 key_up 0x29
+43344 text player.positionworld -70139 4102 6594 0 Tamriel
+43496 key_down 0x1C
+43500 key_up 0x1C
+43726 key_down 0x29
+43730 key_up 0x29
+43744 text player.positionworld 86020 20737 1695 0 Tamriel
+43896 key_down 0x1C
+43900 key_up 0x1C
+44126 key_down 0x29
+44130 key_up 0x29
+44144 text player.positionworld 51200 24572 1314 0 Tamriel
+44296 key_down 0x1C
+44300 key_up 0x1C
+44526 key_down 0x29
+44530 key_up 0x29
+44544 text player.positionworld -45053 15780 5053 0 Tamriel
+44698 key_down 0x1C
+44702 key_up 0x1C
+44926 key_down 0x29
+44930 key_up 0x29
+44944 text player.positionworld -180229 -34312 1253 0 Tamriel
+45104 key_down 0x1C
+45108 key_up 0x1C
+45326 key_down 0x29
+45330 key_up 0x29
+45344 text player.positionworld 22391 73727 2843 0 Tamriel
+45496 key_down 0x1C
+45500 key_up 0x1C
+45726 key_down 0x29
+45730 key_up 0x29
+45744 text player.positionworld 1779 32763 601 0 Tamriel
+45891 key_down 0x1C
+45895 key_up 0x1C
+46126 key_down 0x29
+46130 key_up 0x29
+46144 text player.positionworld 73733 27510 1926 0 Tamriel
+46296 key_down 0x1C
+46300 key_up 0x1C
+46526 key_down 0x29
+46530 key_up 0x29
+46544 text player.positionworld 114681 -7904 4661 0 Tamriel
+46698 key_down 0x1C
+46702 key_up 0x1C
+46926 key_down 0x29
+46930 key_up 0x29
+46944 text player.positionworld -61434 7465 6943 0 Tamriel
+47096 key_down 0x1C
+47100 key_up 0x1C
+47326 key_down 0x29
+47330 key_up 0x29
+47344 text player.positionworld -64340 4780 6114 0 Tamriel
+47496 key_down 0x1C
+47500 key_up 0x1C
+47726 key_down 0x29
+47730 key_up 0x29
+47744 text player.positionworld -43515 16391 4584 0 Tamriel
+47898 key_down 0x1C
+47902 key_up 0x1C
+48126 key_down 0x29
+48130 key_up 0x29
+48144 text player.positionworld -194866 -32052 576 0 Tamriel
+48301 key_down 0x1C
+48305 key_up 0x1C
+48526 key_down 0x29
+48530 key_up 0x29
+48544 text player.positionworld 114243 -8197 4413 0 Tamriel
+48698 key_down 0x1C
+48702 key_up 0x1C
+48926 key_down 0x29
+48930 key_up 0x29
+48944 text player.positionworld 98310 17349 2437 0 Tamriel
+49096 key_down 0x1C
+49100 key_up 0x1C
+49326 key_down 0x29
+49330 key_up 0x29
+49344 text player.positionworld 20475 72361 3462 0 Tamriel
+49496 key_down 0x1C
+49500 key_up 0x1C
+49726 key_down 0x29
+49730 key_up 0x29
+49744 text player.positionworld 103097 16381 1260 0 Tamriel
+49898 key_down 0x1C
+49902 key_up 0x1C
+50126 key_down 0x29
+50130 key_up 0x29
+50144 text player.positionworld 36870 25362 834 0 Tamriel
+50293 key_down 0x1C
+50297 key_up 0x1C
+50526 key_down 0x29
+50530 key_up 0x29
+50544 text player.positionworld -191839 -24581 1110 0 Tamriel
+50704 key_down 0x1C
+50708 key_up 0x1C
+50926 key_down 0x29
+50930 key_up 0x29
+50944 text player.positionworld -49149 10623 7915 0 Tamriel
+51098 key_down 0x1C
+51102 key_up 0x1C
+51326 key_down 0x29
+51330 key_up 0x29
+51344 text player.positionworld 81924 21500 2103 0 Tamriel
+51496 key_down 0x1C
+51500 key_up 0x1C
+51726 key_down 0x29
+51730 key_up 0x29
+51744 text player.positionworld 90118 18813 1625 0 Tamriel
+51896 key_down 0x1C
+51900 key_up 0x1C
+52126 key_down 0x29
+52130 key_up 0x29
+52144 text player.positionworld -178206 -32774 2229 0 Tamriel
+52304 key_down 0x1C
+52308 key_up 0x1C
+52526 key_down 0x29
+52530 key_up 0x29
+52544 text player.positionworld -192506 -22514 1572 0 Tamriel
+52704 key_down 0x1C
+52708 key_up 0x1C
+52926 key_down 0x29
+52930 key_up 0x29
+52944 text player.positionworld -61445 10062 5653 0 Tamriel
+53098 key_down 0x1C
+53102 key_up 0x1C
+53326 key_down 0x29
+53330 key_up 0x29
+53344 text player.positionworld -69639 3787 6448 0 Tamriel
+53496 key_down 0x1C
+53500 key_up 0x1C
+53726 key_down 0x29
+53730 key_up 0x29
+53744 text player.positionworld 70654 28668 1455 0 Tamriel
+53896 key_down 0x1C
+53900 key_up 0x1C
+54126 key_down 0x29
+54130 key_up 0x29
+54144 text player.positionworld -194969 -18043 3992 0 Tamriel
+54304 key_down 0x1C
+54308 key_up 0x1C
+54526 key_down 0x29
+54530 key_up 0x29
+54544 text player.positionworld -50596 10458 7351 0 Tamriel
+54698 key_down 0x1C
+54702 key_up 0x1C
+54926 key_down 0x29
+54930 key_up 0x29
+54944 text player.positionworld -125 36858 1288 0 Tamriel
+55093 key_down 0x1C
+55097 key_up 0x1C
+55326 key_down 0x29
+55330 key_up 0x29
+55344 text player.positionworld 24582 26369 1705 0 Tamriel
+55496 key_down 0x1C
+55500 key_up 0x1C
+55726 key_down 0x29
+55730 key_up 0x29
+55744 text player.positionworld -92599 23513 7969 0 Tamriel
+55898 key_down 0x1C
+55902 key_up 0x1C
+56126 key_down 0x29
+56130 key_up 0x29
+56144 text player.positionworld -49148 13956 6382 0 Tamriel
+56298 key_down 0x1C
+56302 key_up 0x1C
+56526 key_down 0x29
+56530 key_up 0x29
+56544 text player.positionworld -2260 61435 1408 0 Tamriel
+56696 key_down 0x1C
+56700 key_up 0x1C
+56926 key_down 0x29
+56930 key_up 0x29
+56944 text player.positionworld 65539 30983 1583 0 Tamriel
+57096 key_down 0x1C
+57100 key_up 0x1C
+57326 key_down 0x29
+57330 key_up 0x29
+57344 text player.positionworld 17912 69627 2611 0 Tamriel
+57496 key_down 0x1C
+57500 key_up 0x1C
+57726 key_down 0x29
+57730 key_up 0x29
+57744 text player.positionworld 114941 -4103 5612 0 Tamriel
+57898 key_down 0x1C
+57902 key_up 0x1C
+58126 key_down 0x29
+58130 key_up 0x29
+58144 text player.positionworld 94214 17906 2168 0 Tamriel
+58296 key_down 0x1C
+58300 key_up 0x1C
+58526 key_down 0x29
+58530 key_up 0x29
+58544 text player.positionworld -60022 12282 5768 0 Tamriel
+58698 key_down 0x1C
+58702 key_up 0x1C
+58926 key_down 0x29
+58930 key_up 0x29
+58944 text player.positionworld -57339 6557 8379 0 Tamriel
+59096 key_down 0x1C
+59100 key_up 0x1C
+59326 key_down 0x29
+59330 key_up 0x29
+59344 text player.positionworld -192523 -29604 628 0 Tamriel
+59501 key_down 0x1C
+59505 key_up 0x1C
+59726 key_down 0x29
+59730 key_up 0x29
+59744 text player.positionworld 77830 24058 2232 0 Tamriel
+59896 key_down 0x1C
+59900 key_up 0x1C
+60126 key_down 0x29
+60130 key_up 0x29
+60144 text player.positionworld -68675 4095 6272 0 Tamriel
+60296 key_down 0x1C
+60300 key_up 0x1C
+60526 key_down 0x29
+60530 key_up 0x29
+60544 text player.positionworld -4097 59460 1277 0 Tamriel
+60696 key_down 0x1C
+60700 key_up 0x1C
+60926 key_down 0x29
+60930 key_up 0x29
+60944 text player.positionworld 40952 72450 1237 0 Tamriel
+61096 key_down 0x1C
+61100 key_up 0x1C
+61326 key_down 0x29
+61330 key_up 0x29
+61344 text player.positionworld -194302 -20488 2420 0 Tamriel
+61504 key_down 0x1C
+61508 key_up 0x1C
+61726 key_down 0x29
+61730 key_up 0x29
+61744 text player.positionworld 115080 4091 2122 0 Tamriel
+61896 key_down 0x1C
+61900 key_up 0x1C
+62126 key_down 0x29
+62130 key_up 0x29
+62144 text player.positionworld 86317 20474 1680 0 Tamriel
+62296 key_down 0x1C
+62300 key_up 0x1C
+62526 key_down 0x29
+62530 key_up 0x29
+62544 text player.positionworld -189414 -28667 562 0 Tamriel
+62701 key_down 0x1C
+62705 key_up 0x1C
+62926 key_down 0x29
+62930 key_up 0x29
+62944 text player.positionworld -188649 -30428 545 0 Tamriel
+63101 key_down 0x1C
+63105 key_up 0x1C
+63326 key_down 0x29
+63330 key_up 0x29
+63344 text player.positionworld -3566 40955 1098 0 Tamriel
+63496 key_down 0x1C
+63500 key_up 0x1C
+63726 key_down 0x29
+63730 key_up 0x29
+63744 text player.positionworld -57351 15548 6199 0 Tamriel
+63898 key_down 0x1C
+63902 key_up 0x1C
+64126 key_down 0x29
+64130 key_up 0x29
+64144 text player.positionworld -50375 12289 6837 0 Tamriel
+64298 key_down 0x1C
+64302 key_up 0x1C
+64526 key_down 0x29
+64530 key_up 0x29
+64544 text player.positionworld 24571 74447 2478 0 Tamriel
+64696 key_down 0x1C
+64700 key_up 0x1C
+64926 key_down 0x29
+64930 key_up 0x29
+64944 text player.positionworld -53254 12320 6444 0 Tamriel
+65098 key_down 0x1C
+65102 key_up 0x1C
+65326 key_down 0x29
+65330 key_up 0x29
+65344 text player.positionworld 114431 -16393 2588 0 Tamriel
+65501 key_down 0x1C
+65505 key_up 0x1C

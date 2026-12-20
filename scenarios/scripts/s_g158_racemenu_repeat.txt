@@ -1,0 +1,182 @@
+# s_g158_racemenu_repeat (G-158): from weye.ess, three cycles of console `showracemenu` -> Race tab, change race twice -> change eye colour -> Done -> Yes, to look for the BSFaceGenManager::MergeFaceGenCoord null read seen in a hand-run sandbox (E:\ViblivionQA\sandboxes\eye_mod_test, build 300). The verdict is the exit code (0xC0000005 on the crash) plus the game staying in mode 1 at the end. No Retail comparison is intended.
+# shot: cycle1_open @1000
+# shot: cycle1_done @1800
+# shot: cycle3_done @3600
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+800 key_down 0x29
+800 key_down 0x29
+804 key_up 0x29
+840 text showracemenu
+896 key_down 0x1C
+900 key_up 0x1C
+956 key_down 0x29
+960 key_up 0x29
+1020 mouse_move -400 400
+1023 mouse_move -400 400
+1026 mouse_move -400 400
+1032 mouse_move 175 -355
+1060 mouse_button 0 down
+1064 mouse_button 0 up
+1100 mouse_move -400 400
+1103 mouse_move -400 400
+1106 mouse_move -400 400
+1112 mouse_move 285 -355
+1140 mouse_button 0 down
+1144 mouse_button 0 up
+1180 mouse_move -400 400
+1183 mouse_move -400 400
+1186 mouse_move -400 400
+1192 mouse_move 285 -309
+1220 mouse_button 0 down
+1224 mouse_button 0 up
+1260 mouse_move -400 400
+1263 mouse_move -400 400
+1266 mouse_move -400 400
+1272 mouse_move 285 -309
+1300 mouse_button 0 down
+1304 mouse_button 0 up
+1340 mouse_move -400 400
+1343 mouse_move -400 400
+1346 mouse_move -400 400
+1352 mouse_move 255 -77
+1380 mouse_button 0 down
+1384 mouse_button 0 up
+1420 mouse_move -400 400
+1423 mouse_move -400 400
+1426 mouse_move -400 400
+1432 mouse_move 270 -216
+1460 mouse_button 0 down
+1464 mouse_button 0 up
+1500 mouse_move -400 400
+1503 mouse_move -400 400
+1506 mouse_move -400 400
+1512 mouse_move 255 -77
+1540 mouse_button 0 down
+1544 mouse_button 0 up
+1580 mouse_move -400 400
+1583 mouse_move -400 400
+1586 mouse_move -400 400
+1592 mouse_move 320 -214
+1620 mouse_button 0 down
+1624 mouse_button 0 up
+1700 key_down 0x29
+1704 key_up 0x29
+1740 text showracemenu
+1796 key_down 0x1C
+1800 key_up 0x1C
+1856 key_down 0x29
+1860 key_up 0x29
+1920 mouse_move -400 400
+1923 mouse_move -400 400
+1926 mouse_move -400 400
+1932 mouse_move 175 -355
+1960 mouse_button 0 down
+1964 mouse_button 0 up
+2000 mouse_move -400 400
+2003 mouse_move -400 400
+2006 mouse_move -400 400
+2012 mouse_move 285 -355
+2040 mouse_button 0 down
+2044 mouse_button 0 up
+2080 mouse_move -400 400
+2083 mouse_move -400 400
+2086 mouse_move -400 400
+2092 mouse_move 285 -309
+2120 mouse_button 0 down
+2124 mouse_button 0 up
+2160 mouse_move -400 400
+2163 mouse_move -400 400
+2166 mouse_move -400 400
+2172 mouse_move 285 -309
+2200 mouse_button 0 down
+2204 mouse_button 0 up
+2240 mouse_move -400 400
+2243 mouse_move -400 400
+2246 mouse_move -400 400
+2252 mouse_move 255 -77
+2280 mouse_button 0 down
+2284 mouse_button 0 up
+2320 mouse_move -400 400
+2323 mouse_move -400 400
+2326 mouse_move -400 400
+2332 mouse_move 270 -216
+2360 mouse_button 0 down
+2364 mouse_button 0 up
+2400 mouse_move -400 400
+2403 mouse_move -400 400
+2406 mouse_move -400 400
+2412 mouse_move 255 -77
+2440 mouse_button 0 down
+2444 mouse_button 0 up
+2480 mouse_move -400 400
+2483 mouse_move -400 400
+2486 mouse_move -400 400
+2492 mouse_move 320 -214
+2520 mouse_button 0 down
+2524 mouse_button 0 up
+2600 key_down 0x29
+2604 key_up 0x29
+2640 text showracemenu
+2696 key_down 0x1C
+2700 key_up 0x1C
+2756 key_down 0x29
+2760 key_up 0x29
+2820 mouse_move -400 400
+2823 mouse_move -400 400
+2826 mouse_move -400 400
+2832 mouse_move 175 -355
+2860 mouse_button 0 down
+2864 mouse_button 0 up
+2900 mouse_move -400 400
+2903 mouse_move -400 400
+2906 mouse_move -400 400
+2912 mouse_move 285 -355
+2940 mouse_button 0 down
+2944 mouse_button 0 up
+2980 mouse_move -400 400
+2983 mouse_move -400 400
+2986 mouse_move -400 400
+2992 mouse_move 285 -309
+3020 mouse_button 0 down
+3024 mouse_button 0 up
+3060 mouse_move -400 400
+3063 mouse_move -400 400
+3066 mouse_move -400 400
+3072 mouse_move 285 -309
+3100 mouse_button 0 down
+3104 mouse_button 0 up
+3140 mouse_move -400 400
+3143 mouse_move -400 400
+3146 mouse_move -400 400
+3152 mouse_move 255 -77
+3180 mouse_button 0 down
+3184 mouse_button 0 up
+3220 mouse_move -400 400
+3223 mouse_move -400 400
+3226 mouse_move -400 400
+3232 mouse_move 270 -216
+3260 mouse_button 0 down
+3264 mouse_button 0 up
+3300 mouse_move -400 400
+3303 mouse_move -400 400
+3306 mouse_move -400 400
+3312 mouse_move 255 -77
+3340 mouse_button 0 down
+3344 mouse_button 0 up
+3380 mouse_move -400 400
+3383 mouse_move -400 400
+3386 mouse_move -400 400
+3392 mouse_move 320 -214
+3420 mouse_button 0 down
+3424 mouse_button 0 up

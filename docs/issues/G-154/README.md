@@ -2,7 +2,13 @@
 
 _Numbered G-137 locally until 2026-12-19; renumbered on merge because main already used G-137._
 
-_May be the same crash as [G-137](../G-137/README.md) (quitting while Rest/Wait counts hours)._
+The Rest/Wait crash [G-137](../G-137/README.md) was fixed by [#122](https://github.com/new-coke/viblivion/pull/122) (`3893fa6`). Its fader stack differs from these quit dumps. Neither that change nor [#144](https://github.com/new-coke/viblivion/pull/144) establishes a fix here.
+
+**Upstream check · 2026-12-20 (dumps)** — **Still crashes on a build with all of `main`: not fixed by #112, #122, #127, #129 or #115.** Build 323 (`971ad24`, PR #115 on top of current `main`; `971ad24..origin/main` is empty) wrote 5 shutdown dumps in 103 AI sessions. Symbolized with the build PDB:
+- **4 dumps** (`f3d7`, `d37f`, `5108`, `d1f9`) crash at `Oblivion64+0x6b1ac` = `NiPointer<NiD3DPass>::~NiPointer` (`NiSmartPointer.h:37`), during CRT static teardown.
+- **1 dump** (`1c99`) crashes at `+0x5f47f6` = `NiDX9Renderer::PurgeVertexShader` (`NiD3DVertexShader.cpp:69`), from a `NiD3DVertexShader` deleting destructor, also at teardown.
+
+Build 135's `+0x6aecc` resolves to the same `NiPointer<NiD3DPass>` destructor. So the quit crash is a static `NiD3DPassPtr` released after its pass, and the renderer, are already gone. The candidates are the static pass arrays: `Lighting30Shader::spPass[54]`, `ShadowLightShader::spPass[]`, `PrecipitationShader::spPass[1]` and `BSShader::null`. It is not the shim. Retail comparison is still needed (vanilla may crash on exit too). No open PR touches these. The mid-play door crash (`75bb`, below) left no dump and is unattributed.
 
 **Classification:** Candidate Game Issue (`viblivion`) or QA Shim (`vib_sdl2_shim`). Unverified.
 **Found:** 2026-12-18 by the read-only audit of the AI-play save tree (5,746 nodes, build 135 `main-5a9f1a0-play`).
@@ -69,3 +75,39 @@ Stack of the `0x6aecc` crash (`20261219_095342_6fd9`, `Oblivion64.exe.26528.dmp`
 ## More cases
 
 - **2026-12-20 06:24 UTC, build 323 (main + PR #115).** DeepSeek `20261219_230557_75bb` exited `3221225477` before obs 1817, right after `activate` on load door `00007DE0` ("Door to The West Weald") in Skingrad (cell `0x0000A7E7`). This one was a door transition, not a load or a quit. Game pid 15568 left no dump in `E:\ViblivionQA\dumps` (the newest is from 19:57 local).
+  - **Correction 2026-12-20:** it did leave a dump. The session had moved it to `20261219_230557_75bb\crash\Oblivion64.exe.15568.dmp`. It is not G-154: it crashed while saving, in `ExtraDataList::GetSaveSize`. Now tracked as [G-156](../G-156/README.md).
+
+## Dump triage · 2026-12-20
+
+The triage matched all 46 dumps in `E:\ViblivionQA\dumps` and 17 more in session folders to their runs and sessions, and symbolized each against its own build. It also read the Application Event 1000 records, which give the fault offset even when the dump is gone.
+
+- **The seven 2026-12-16 crashes are three issues.** This comes from the Event 1000 offsets, symbolized with the build 135 PDB.
+  - 4 are this issue (`0x6aecc`): `7a20`, `L5_terra_41`, `2ed5` and `L5_terra_89`.
+  - `MG_wait_02` and `L5_terra_01` are [G-137](../G-137/README.md) (`RemoveFader`), fixed by #122.
+  - `L5_terra_100`, the "on load" crash, is [G-104](../G-104/README.md) (`IsAttachedToLight`).
+- **Group A, `NiPointer<NiD3DPass>::~NiPointer+0xc` at quit:** 14 crashes on builds 135 and 323. Group B, `PurgeVertexShader`: 1 crash on build 323. Two more build 135 sessions belong here: `20261218_160217_8aed` and `20261218_160217_11e1`.
+- **Each group-A crash wrote two dumps.** After the first fault in the static-array destructor, the CRT keeps destroying the remaining elements, faults again, and WER writes `Oblivion64.exe(1).<pid>.dmp` 1-7 s later. That explains the 15 `(1)` dumps in the folder. AI play now keeps both ([H-508](../H-508/README.md)).
+- **Why the 12-16 dumps were lost:** `DumpCount` was 10 until 2026-12-18, so WER deleted the oldest dumps.
+## Repro attempt · 2026-12-20 (build 337 = `origin/main` `515fed2`)
+
+- **AI session rate:** build 323 had 6 crashes in 104 sessions (5 at quit, plus the G-156 door crash). Build 135 had 18 in 945. About 530 ordinary scenario runs on builds 322 and 323 had no quit crash.
+- **Pattern:** the quit crash needs long, wide exterior play. On build 323:
+  - Under 300 s of play: 0 of 47 sessions crashed.
+  - Over 800 s with fewer than 20 cells visited: 0 of 57.
+  - Over 800 s with 30 or more cells visited: 9 of 39 (23%).
+  - Only `field_training`, `kvatch_gear` and one `mages_guild` session crashed. The short goals (`new_game`, `weye_exit`, `find_heir`, `go_fish`) never did.
+- **Which pointer (dumps, build 323 PDB):**
+  - `f3d7` and `5108` crash on the last element (index 27 of 28) of `g_aspSpeedTreeBranchPasses`.
+  - `d37f` and `d1f9` crash on the last element (index 53 of 54) of `Lighting30Shader::spPass`.
+  - The pass memory being released is unmapped in each dump.
+- **Likely mechanism (from the source, not patched):**
+  - `NiDX9RendererSDM::Shutdown` → `NiD3DShader::ShutdownPools` → `NiD3DPass::ShutdownPools` frees the pass pool.
+  - The shader destructors that would null these static arrays run later, if at all. The CRT static teardown then releases dangling `NiD3DPassPtr`s and faults.
+  - Candidate upstream fix: destroy the shaders before the pool shutdown, or null the static pass arrays in `ShutdownPools` before `delete ms_pkPassPool`.
+- **Scripted repro did not reproduce: 0 of 40.**
+  - [`s_g154_hops40_s1.txt`](s_g154_hops40_s1.txt): load `weye`, `coc WeyeExterior`, `player.positionworld` hops through exterior waypoints taken from the crashed sessions, then a normal quit.
+  - 32 runs with about 40 cells and 18k frames each: all exit 0, run ids 13454-13544.
+  - 8 runs of [`s_g154_hops160_s1.txt`](s_g154_hops160_s1.txt) with 160 hops and about 36k frames: all exit 0, run ids 13554-13566.
+  - The upper bound is about 7% at 95% confidence. The crashed AI sessions ran much longer and included combat.
+- **Retail comparison: not possible through the harness.** The Retail stand-in ends the run with `ExitProcess` from Present, so CRT static teardown never runs (R#13570 exit 0 means nothing here). It needs a real `qqq` on `Oblivion.exe` after a long session.
+- **Verdict:** open, unverified on `main`. The likely cause is a destruction-order bug in game code.

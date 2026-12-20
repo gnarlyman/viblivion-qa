@@ -1,0 +1,96 @@
+﻿== E:\ViblivionQA\dumps\Oblivion64.exe.11852.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x235160 [bytes=OK]: BSFaceGenManager::MergeFaceGenCoord+0x100 BSFaceGenManager.cpp:1861
+  [0x0790] rva 0x80dd9c [bytes=OK] _free_base+0x1c free_base.cpp:105
+  [0x07b0] rva 0x20876e [bytes=OK] ArchiveManager::GetArchiveTypeFromFileName+0x6e Archive.cpp:86
+  [0x07f0] rva 0x20804b [bytes=OK] ArchiveManager::FindFile+0xdb Archive.cpp:1151
+  [0x0a10] rva 0x273b6f [bytes=OK] Tile::Value::DoAll+0xdbf Tile.cpp:3809
+  [0x0a30] rva 0x20cd2c [bytes=OK] FileFinder::Exist+0xbc FileFinder.cpp:236
+  [0x0b40] rva 0x812bf8 [bytes=OK] x_ismbbtype_l+0x24 ismbbyte.cpp:231
+  [0x0b70] rva 0xcc7750 [bytes=DIFF] __acrt_initial_locale_data+0x0 
+  [0x0bd0] rva 0x7ee017 [bytes=OK] _splitpath+0x67 splitpath.cpp:341
+  [0x0d00] rva 0x186800 [bytes=OK] Script::CompileAndRun+0x0 TESScript.cpp:1226
+  [0x0d08] rva 0x7e307d [bytes=OK] __scrt_common_main_seh+0x171 
+  [0x0d10] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d18] rva 0x1138640 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d20] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d28] rva 0x113e208 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+== E:\ViblivionQA\dumps\Oblivion64.exe.16052.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x235160 [bytes=OK]: BSFaceGenManager::MergeFaceGenCoord+0x100 BSFaceGenManager.cpp:1861
+  [0x0530] rva 0x7eb8d6 [bytes=OK] __crt_stdio_output::string_output_adapter<char>::write_string+0x62 corecrt_internal_stdio_output.h:284
+  [0x0550] rva 0x7ee017 [bytes=OK] _splitpath+0x67 splitpath.cpp:341
+  [0x07e0] rva 0x20876e [bytes=OK] ArchiveManager::GetArchiveTypeFromFileName+0x6e Archive.cpp:86
+  [0x08f0] rva 0x20d19e [bytes=OK] FileFinder::LookForFile+0x13e FileFinder.cpp:273
+  [0x0a40] rva 0x273b6f [bytes=OK] Tile::Value::DoAll+0xdbf Tile.cpp:3809
+  [0x0a60] rva 0x20cd2c [bytes=OK] FileFinder::Exist+0xbc FileFinder.cpp:236
+  [0x0b70] rva 0x812bf8 [bytes=OK] x_ismbbtype_l+0x24 ismbbyte.cpp:231
+  [0x0bd0] rva 0x2078c4 [bytes=OK] Archive::CheckInvalidateFile+0xd4 Archive.cpp:326
+  [0x0be0] rva 0x966a78 [bytes=OK] `string'+0x0 
+  [0x0d00] rva 0x186800 [bytes=OK] Script::CompileAndRun+0x0 TESScript.cpp:1226
+  [0x0d08] rva 0x7e307d [bytes=OK] __scrt_common_main_seh+0x171 
+  [0x0d10] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d18] rva 0x1138640 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d20] rva 0x0 [nomem] _wpgmptr+0x0 
+== E:\ViblivionQA\dumps\Oblivion64.exe.18788.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x235160 [bytes=OK]: BSFaceGenManager::MergeFaceGenCoord+0x100 BSFaceGenManager.cpp:1861
+  [0x0530] rva 0x7eb8d6 [bytes=OK] __crt_stdio_output::string_output_adapter<char>::write_string+0x62 corecrt_internal_stdio_output.h:284
+  [0x0550] rva 0x7ee017 [bytes=OK] _splitpath+0x67 splitpath.cpp:341
+  [0x07e0] rva 0x20876e [bytes=OK] ArchiveManager::GetArchiveTypeFromFileName+0x6e Archive.cpp:86
+  [0x08f0] rva 0x20d19e [bytes=OK] FileFinder::LookForFile+0x13e FileFinder.cpp:273
+  [0x0a40] rva 0x273b6f [bytes=OK] Tile::Value::DoAll+0xdbf Tile.cpp:3809
+  [0x0a60] rva 0x20cd2c [bytes=OK] FileFinder::Exist+0xbc FileFinder.cpp:236
+  [0x0b70] rva 0x812bf8 [bytes=OK] x_ismbbtype_l+0x24 ismbbyte.cpp:231
+  [0x0bd0] rva 0x2078c4 [bytes=OK] Archive::CheckInvalidateFile+0xd4 Archive.cpp:326
+  [0x0be0] rva 0x966a78 [bytes=OK] `string'+0x0 
+  [0x0d00] rva 0x186800 [bytes=OK] Script::CompileAndRun+0x0 TESScript.cpp:1226
+  [0x0d08] rva 0x7e307d [bytes=OK] __scrt_common_main_seh+0x171 
+  [0x0d10] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d18] rva 0x1138640 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d20] rva 0x0 [nomem] _wpgmptr+0x0 
+== E:\ViblivionQA\dumps\Oblivion64.exe.21960.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x235160 [bytes=OK]: BSFaceGenManager::MergeFaceGenCoord+0x100 BSFaceGenManager.cpp:1861
+  [0x0530] rva 0x7eb8d6 [bytes=OK] __crt_stdio_output::string_output_adapter<char>::write_string+0x62 corecrt_internal_stdio_output.h:284
+  [0x0550] rva 0x7ee017 [bytes=OK] _splitpath+0x67 splitpath.cpp:341
+  [0x07e0] rva 0x20876e [bytes=OK] ArchiveManager::GetArchiveTypeFromFileName+0x6e Archive.cpp:86
+  [0x08f0] rva 0x20d19e [bytes=OK] FileFinder::LookForFile+0x13e FileFinder.cpp:273
+  [0x0a40] rva 0x273b6f [bytes=OK] Tile::Value::DoAll+0xdbf Tile.cpp:3809
+  [0x0a60] rva 0x20cd2c [bytes=OK] FileFinder::Exist+0xbc FileFinder.cpp:236
+  [0x0b70] rva 0x812bf8 [bytes=OK] x_ismbbtype_l+0x24 ismbbyte.cpp:231
+  [0x0bd0] rva 0x2078c4 [bytes=OK] Archive::CheckInvalidateFile+0xd4 Archive.cpp:326
+  [0x0be0] rva 0x966a78 [bytes=OK] `string'+0x0 
+  [0x0d00] rva 0x186800 [bytes=OK] Script::CompileAndRun+0x0 TESScript.cpp:1226
+  [0x0d08] rva 0x7e307d [bytes=OK] __scrt_common_main_seh+0x171 
+  [0x0d10] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d18] rva 0x1138640 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d20] rva 0x0 [nomem] _wpgmptr+0x0 
+== E:\ViblivionQA\dumps\Oblivion64.exe.26232.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x235160 [bytes=OK]: BSFaceGenManager::MergeFaceGenCoord+0x100 BSFaceGenManager.cpp:1861
+  [0x0530] rva 0x7ee017 [bytes=OK] _splitpath+0x67 splitpath.cpp:341
+  [0x0550] rva 0x2078c4 [bytes=OK] Archive::CheckInvalidateFile+0xd4 Archive.cpp:326
+  [0x07a0] rva 0x80dd9c [bytes=OK] _free_base+0x1c free_base.cpp:105
+  [0x08d0] rva 0x20d19e [bytes=OK] FileFinder::LookForFile+0x13e FileFinder.cpp:273
+  [0x0a20] rva 0x273b6f [bytes=OK] Tile::Value::DoAll+0xdbf Tile.cpp:3809
+  [0x0a40] rva 0x20cd2c [bytes=OK] FileFinder::Exist+0xbc FileFinder.cpp:236
+  [0x0b50] rva 0x812bf8 [bytes=OK] x_ismbbtype_l+0x24 ismbbyte.cpp:231
+  [0x0b80] rva 0xcc7750 [bytes=DIFF] __acrt_initial_locale_data+0x0 
+  [0x0be0] rva 0x7ee017 [bytes=OK] _splitpath+0x67 splitpath.cpp:341
+  [0x0d00] rva 0x186800 [bytes=OK] Script::CompileAndRun+0x0 TESScript.cpp:1226
+  [0x0d08] rva 0x7e307d [bytes=OK] __scrt_common_main_seh+0x171 
+  [0x0d10] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d18] rva 0x1138640 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d20] rva 0x0 [nomem] _wpgmptr+0x0 
+== E:\ViblivionQA\dumps\Oblivion64.exe.27436.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x39b4f3 [bytes=OK]: PlayerCharacter::ComputeSkillAdvancesInChargen+0xa3 PlayerCharacter.cpp:2296
+  [0x0730] rva 0x7ec73e [bytes=OK] _fclose_internal+0x76 fclose.cpp:79
+  [0x0770] rva 0x7ec835 [bytes=OK] fclose+0x49 fclose.cpp:85
+  [0x0788] rva 0xb3cc00 [bytes=DIFF] NiSphereTriIntersector::`vftable'+0x20 
+  [0x0790] rva 0xcc7750 [bytes=DIFF] __acrt_initial_locale_data+0x0 
+  [0x07a0] rva 0x7ec901 [bytes=OK] common_fsopen<char>+0x7d fopen.cpp:51
+  [0x07b0] rva 0xcc7750 [bytes=DIFF] __acrt_initial_locale_data+0x0 
+  [0x07e0] rva 0x7588a3 [bytes=OK] rhi::Log+0x123 RHI.cpp:50
+  [0x0d00] rva 0x8f660 [bytes=OK] IOManager::LoadQueuedPriority+0x0 IOManager.cpp:1068
+  [0x0d10] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d18] rva 0x1149254 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d20] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d28] rva 0x11498d8 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d30] rva 0x0 [nomem] _wpgmptr+0x0 
+  [0x0d38] rva 0x1123640 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
