@@ -188,3 +188,24 @@ def test_a_guarded_swing_lasts_until_its_blow_lands_before_the_next_block():
     skills.attack(s, REF, guarded=True)
     swings = [turn for kind, turn in sent if kind == "swing"]
     assert swings and all(turn.frames >= skills.GUARDED_SWING_FRAMES for turn in swings)
+
+
+def test_indoors_a_wall_between_you_and_the_foe_hands_back_to_go_to():
+    """AI-325: Haiku 0d7d pushed at a Fort Urasek wall twice while a goblin walked off."""
+    def walled():
+        obs = _sample(140, 100)
+        obs.update(pos=[0, 0, 0], rot=[0, 0], target=None, body={"weapon_out": 1, "sneaking": 0})
+        obs["nearby"][0]["pos"] = [0, 400, 0]
+        return obs
+
+    s = SimpleNamespace(cur=walled(), seq=1, new_game=True, peak_hp=144)
+    kinds = []
+
+    def step(turn, kind):
+        kinds.append(kind)
+        return walled()  # never moves: a wall in front
+
+    s.step = step
+    result = skills.attack(s, REF, guarded=True)
+    assert result["outcome"] == "no_path" and f"go_to {REF}" in result["hint"]
+    assert len(kinds) < 40

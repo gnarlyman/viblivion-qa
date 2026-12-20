@@ -1149,6 +1149,10 @@ BACKPEDAL_CLOSING = 15.0  # backpedal: the foe came at least this much closer si
 # backpedal waited 25 steps until the attack timed out without striking back.
 BACKPEDAL_MAX_WAIT = 4
 GUARD_APPROACH = 2.5 * ATTACK_REACH  # guarded: hold block while a hostile is this close but out of reach
+NO_PATH_HINT = (
+    "A wall or obstacle is between you and it, and attack only walks straight at a foe. Use go_to {ref} "
+    "first: it follows the walkable paths around walls. Attack again once it is close and in sight."
+)
 GUARDED_SWING_FRAMES = 54  # a swing's strike lands late; let it finish before the shield goes up
 GUARD_RUN_IN = 1.4 * ATTACK_REACH  # ... and further out only while it closes; otherwise run in unshielded
 FUTILE_SWINGS = 4  # swings in a row that neither hurt the target nor moved the player: something is between
@@ -2091,6 +2095,10 @@ def attack(
             swing_hist.clear()
             if rung >= len(DETOURS):
                 return done("stuck")
+            if rung >= 1 and start_interior and getattr(session, "new_game", False) and not futile:
+                # AI-325: indoors a sidestep cannot get round a wall. Haiku 0d7d (t62-t63) pushed at a
+                # Fort Urasek wall for 10 s twice while a goblin walked off on the other side.
+                return dict(done("no_path"), hint=NO_PATH_HINT.format(ref=ref))
             yaw0 = P.yaw_deg_of(obs) or 0.0
             b0 = P.bearing_deg(obs["pos"], yaw0, ent["pos"])
             ang, n_f = DETOURS[rung]
