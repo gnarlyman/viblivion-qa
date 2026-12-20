@@ -1202,6 +1202,54 @@ def _aim_at_bed(session: Any, bed: dict[str, Any], result: dict[str, Any]) -> di
     return {**result, "outcome": outcome, "steps": steps, "frames": frames}
 
 
+BED_SIDE_RADIUS = 90.0  # AI-341: stand this far from a bed on each side to find an unblocked view
+BED_SIDES = 4
+BED_BLOCKERS = ("STAT", "TREE", "ACTI", "DOOR")  # solid scenery that can hide a bed from one side
+
+
+def _bed_from_sides(session: Any, bed: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    """AI-341: a bedroll inside a tent (or behind a wall) can't be picked from the blocked side. The
+    crosshair lands on the tent. Walk to the bed's other sides and aim again from each."""
+    blocker = P.target_of(session.cur, {})
+    if result.get("outcome") != "arrived_no_target" or not blocker or blocker.get("type") not in BED_BLOCKERS:
+        return result
+    frames, steps = result["frames"], result["steps"]
+    centre = bed["pos"]
+    tried = 0
+    pos = session.cur.get("pos") or centre
+    sides = [
+        [centre[0] + BED_SIDE_RADIUS * math.cos(2 * math.pi * k / BED_SIDES),
+         centre[1] + BED_SIDE_RADIUS * math.sin(2 * math.pi * k / BED_SIDES), centre[2]]
+        for k in range(BED_SIDES)
+    ]
+    # Nearest unvisited sides first; skip the one the player already stands on.
+    sides = sorted((s for s in sides if math.dist(s[:2], pos[:2]) > 40.0),
+                   key=lambda s: math.dist(s[:2], pos[:2]))
+    for side in sides:
+        tried += 1
+        moved = skills.travel(session, side)
+        frames += moved["frames"]
+        steps += moved["steps"]
+        if moved["outcome"] != "arrived" and math.dist((session.cur.get("pos") or side)[:2], side[:2]) > 60.0:
+            if moved["outcome"] in ("hostile_near", "hp_drop", "danger", "interrupted", "menu_changed"):
+                return {**moved, "frames": frames, "steps": steps}
+            continue
+        aimed = _aim_at_bed(session, bed, {**moved, "frames": 0, "steps": 0})
+        frames += aimed["frames"]
+        steps += aimed["steps"]
+        if aimed["outcome"] != "arrived_no_target":
+            return {**aimed, "frames": frames, "steps": steps}
+    out = {**result, "frames": frames, "steps": steps, "sides_tried": tried}
+    if (now := P.target_of(session.cur, {})) and now.get("type") in BED_BLOCKERS:
+        blocker = now
+    out["hint"] = (
+        f"The {bed.get('name') or 'bed'} is within reach, but something solid ({blocker.get('type')} "
+        f"{blocker.get('ref')}, likely a tent or wall) blocks it from every side tried. Walking to it again "
+        "will not work. Choose another bed or sleep elsewhere."
+    )
+    return out
+
+
 def approach(session: Any, hit: dict[str, Any]) -> dict[str, Any]:
     """Only the first leg is actionable. Load doors require a separate activate turn."""
     if not hit["can_approach"]:
@@ -1215,7 +1263,7 @@ def approach(session: Any, hit: dict[str, Any]) -> dict[str, Any]:
     point = leg.get("approach") or leg["pos"]
     result = skills.travel(session, point[:3], door=door)
     if hit["static"] and leg is hit and _is_bed(hit) and result["outcome"] == "arrived":
-        return _aim_at_bed(session, hit, result)
+        return _bed_from_sides(session, hit, _aim_at_bed(session, hit, result))
     if (
         leg is hit
         and ref
