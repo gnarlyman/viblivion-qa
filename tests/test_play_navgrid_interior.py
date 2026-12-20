@@ -590,3 +590,13 @@ def test_a_stuck_waypoint_the_route_cannot_do_without_is_not_avoided():
     assert not loop.splits([300.0, 0.0, 40.0], [600.0, 0.0, 80.0])
     skills._avoid_waypoint(loop, avoid, [[300.0, 0.0, 40.0], [600.0, 0.0, 80.0]], [600.0, 0.0, 80.0])
     assert avoid == [[300.0, 0.0, 40.0]]
+
+
+def test_the_unstuck_ladder_is_given_back_at_a_waypoint_well_past_its_last_use():
+    # AI-333: Haiku fe33 spent the ladder on one rock lip and met the next with nothing left.
+    from vibqa.play import skills
+
+    climbed = [[1920.0, 1200.0, 6342.0]]
+    assert skills._fresh_ladder(5, [1958.0, 1223.0, 6397.0], climbed) == 5  # still at the same lip
+    assert skills._fresh_ladder(5, [2106.0, 1305.0, 6453.0], climbed) == 0 and climbed == []
+    assert skills._fresh_ladder(0, [2106.0, 1305.0, 6453.0], []) == 0

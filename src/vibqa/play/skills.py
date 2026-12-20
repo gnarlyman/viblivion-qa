@@ -108,6 +108,19 @@ def _island(session: Any, grid: Any, start: list[float], goal: list[float], avoi
     return []
 
 
+LADDER_RESET = 150.0  # xy units walked on from where the unstuck ladder was last used
+
+
+def _fresh_ladder(rung: int, pos: list[float], climbed: list) -> int:
+    """AI-333: a waypoint reached well past where the unstuck ladder was last used gives it back in full.
+    Haiku fe33 spent the ladder (its jump among it) on one rock lip in Sideways Cave, met the next lip
+    four waypoints on with none left, and ended `stuck` after three steps there, every time."""
+    if rung and climbed and _dist_xy(pos, climbed[-1]) > LADDER_RESET:
+        climbed.clear()
+        return 0
+    return rung
+
+
 def _avoid_waypoint(grid: Any, avoid: list, wps: list, goal: list[float]) -> None:
     """Leave the waypoint the walker stuck on out of the next plan, unless the route cannot do without it
     (AI-331: a cave's chain of nodes). Then the unstuck ladder, a jump among it, gets over the lip."""
@@ -672,6 +685,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
     frames = 0
     steps = 0
     rung = 0
+    climbed: list[list[float]] = []  # where the unstuck ladder was used (AI-333)
     hist: list[float] = []
     start_cell = session.cur.get("cell_id")
     start_interior = P.is_interior(session.cur)
@@ -1021,6 +1035,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
                 detouring=offset_path,
             ):
                 seg_from = wps.pop(0)
+                rung = _fresh_ladder(rung, obs["pos"], climbed)
             if wps:
                 aim = edge_aim(obs["pos"], seg_from, wps[0]) if seg_from is not None else wps[0]
         if other_floor and d <= ARRIVE_DIST and not wps:
@@ -1119,6 +1134,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
             if following and frames + tf.frames > 12 * P.SHIM_FPS:
                 return done("timeout")
             rung += 1
+            climbed.append(list(obs["pos"]))
             hist.clear()
             obs = session.step(tf, f"unstuck{rung}")
         else:
@@ -1738,6 +1754,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
     """
     obs = session.cur
     frames = steps = rung = replans = 0
+    climbed: list[list[float]] = []
     gates = _GateWalk(session, door)
     goal = door_approach(session, door) if door else None
     if goal is None:
@@ -1846,6 +1863,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
                 )
         while wps and waypoint_passed(p, wps, interior=bool(start_interior), rejoined=rejoined):
             seg_from = wps.pop(0)
+            rung = _fresh_ladder(rung, p, climbed)
         if d <= ARRIVE_DIST and abs(p[2] - goal[2]) > TRAVEL_Z_TOL and not wps:
             return done("wrong_floor")
         aim = edge_aim(list(p), seg_from, wps[0]) if wps and seg_from is not None else goal
@@ -1882,6 +1900,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             need_plan = True
             history.clear()
             rung += 1
+            climbed.append(list(p))
             tf = unstuck_step(session.seq, rung - 1)
             kind = f"unstuck{rung}"
         else:
