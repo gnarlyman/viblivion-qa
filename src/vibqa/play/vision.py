@@ -1207,11 +1207,19 @@ BED_SIDES = 4
 BED_BLOCKERS = ("STAT", "TREE", "ACTI", "DOOR")  # solid scenery that can hide a bed from one side
 
 
+def _bed_blocker(target: dict[str, Any] | None) -> bool:
+    """Scenery, or a body lying on the bed, that took the pick meant for the bed."""
+    if not target:
+        return False
+    kind = target.get("type")
+    return kind in BED_BLOCKERS or (kind in ("NPC_", "CREA") and target.get("dead") is True)
+
+
 def _bed_from_sides(session: Any, bed: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     """AI-341: a bedroll inside a tent (or behind a wall) can't be picked from the blocked side. The
     crosshair lands on the tent. Walk to the bed's other sides and aim again from each."""
     blocker = P.target_of(session.cur, {})
-    if result.get("outcome") != "arrived_no_target" or not blocker or blocker.get("type") not in BED_BLOCKERS:
+    if result.get("outcome") != "arrived_no_target" or not _bed_blocker(blocker):
         return result
     frames, steps = result["frames"], result["steps"]
     centre = bed["pos"]
@@ -1230,7 +1238,8 @@ def _bed_from_sides(session: Any, bed: dict[str, Any], result: dict[str, Any]) -
         moved = skills.travel(session, side)
         frames += moved["frames"]
         steps += moved["steps"]
-        if moved["outcome"] != "arrived" and math.dist((session.cur.get("pos") or side)[:2], side[:2]) > 60.0:
+        here = session.cur.get("pos") or side
+        if moved["outcome"] != "arrived" and math.dist(here[:2], side[:2]) > 60.0:
             if moved["outcome"] in ("hostile_near", "hp_drop", "danger", "interrupted", "menu_changed"):
                 return {**moved, "frames": frames, "steps": steps}
             continue
@@ -1240,12 +1249,12 @@ def _bed_from_sides(session: Any, bed: dict[str, Any], result: dict[str, Any]) -
         if aimed["outcome"] != "arrived_no_target":
             return {**aimed, "frames": frames, "steps": steps}
     out = {**result, "frames": frames, "steps": steps, "sides_tried": tried}
-    if (now := P.target_of(session.cur, {})) and now.get("type") in BED_BLOCKERS:
+    if _bed_blocker(now := P.target_of(session.cur, {})):
         blocker = now
     out["hint"] = (
         f"The {bed.get('name') or 'bed'} is within reach, but something solid ({blocker.get('type')} "
-        f"{blocker.get('ref')}, likely a tent or wall) blocks it from every side tried. Walking to it again "
-        "will not work. Choose another bed or sleep elsewhere."
+        f"{blocker.get('ref')}: a tent, a wall or a body lying on it) blocks it from every side tried. "
+        "Walking to it again will not work. Choose another bed or sleep elsewhere."
     )
     return out
 

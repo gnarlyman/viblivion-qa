@@ -119,6 +119,21 @@ def test_bed_inside_a_tent_is_aimed_at_from_its_other_sides(monkeypatch):
     assert all(abs(math.dist(w[:2], BED["pos"][:2]) - vision.BED_SIDE_RADIUS) < 1e-6 for w in walks[1:])
 
 
+def test_a_body_lying_on_the_bed_counts_as_a_blocker(monkeypatch):
+    """AI-341: DeepSeek stood on a Grayrock Cave bedroll whose pick always hit a dead rat on it."""
+    corpse = {"target": {"ref": "00088356", "form_type": 36},
+              "nearby": [{"ref": "0x00088356", "ft": 36, "pos": [55, 80, 0], "dead": 1, "hostile": 0}]}
+    s = Session(corpse)
+    s.cur.update(corpse)
+    monkeypatch.setattr(skills, "travel", lambda *_, **__: {"outcome": "arrived", "steps": 1, "frames": 5})
+    out = vision.approach(s, BED)
+    assert out["sides_tried"] >= 3 and "CREA 00088356" in out["hint"]
+    live = {"target": {"ref": "00088356", "form_type": 36}}
+    s = Session(live)
+    s.cur.update(live)
+    assert "sides_tried" not in vision.approach(s, BED)
+
+
 def test_bed_blocked_from_every_side_says_so(monkeypatch):
     s = Session(TENT)
     s.cur.update(TENT)
