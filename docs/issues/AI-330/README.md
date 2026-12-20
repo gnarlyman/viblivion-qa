@@ -15,6 +15,8 @@
 
 ## Why the route failed
 
+- **Correction:** go_to routes to the door's landing, and the grid does reach it (20 waypoints). The real cause was avoiding a chain node after a stall: see [AI-331](../AI-331/README.md). The tail route below stays as a fallback.
+
 - Sideways Cave's pathgrid has 185 nodes in two components (67 and 118). The stuck spot and the node nearest the exit are in the same component, so the grid does run up through the cave.
 - It ends 536 units short of the exit door. The planner joins a goal to the grid only within its anchor radius, so it could not, and returned the goal alone: one straight 1,665-unit line, 783 units up (25 degrees), through the rock. Every attempt ended at the first boulders on that line.
 

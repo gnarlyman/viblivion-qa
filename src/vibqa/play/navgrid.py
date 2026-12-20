@@ -343,6 +343,25 @@ class NavGrid:
             i = back[i]
         return [*lead, *reversed(chain), list(goal)]
 
+    def splits(self, point: list[float], toward: list[float]) -> bool:
+        """AI-331: would leaving out the nodes round `point` cut the grid in two? In a cave the pathgrid is
+        one chain; avoiding a link Haiku stuck below (a rock lip under node 20 of Sideways Cave) left no
+        route at all, so the walker went straight at the exit through the rock, then aimed past the next
+        node at the one after. `toward` picks the side the route goes on to."""
+        banned = {i for _, i in self.near(point[0], point[1], AVOID_RADIUS)}
+        border = {j for i in banned for j in self.adj[i] if j not in banned}
+        if len(border) < 2:
+            return False
+        ahead = min(border, key=lambda j: math.dist(self.pts[j][:2], toward[:2]))
+        seen, queue, left = {ahead}, [ahead], border - {ahead}
+        while queue and left:
+            for j in self.adj[queue.pop()]:
+                if j not in seen and j not in banned:
+                    seen.add(j)
+                    left.discard(j)
+                    queue.append(j)
+        return bool(left)
+
     TAIL_MAX = 900.0  # how far past the pathgrid's end a goal may lie for a tail route
 
     def tail_route(

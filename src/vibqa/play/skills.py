@@ -108,6 +108,14 @@ def _island(session: Any, grid: Any, start: list[float], goal: list[float], avoi
     return []
 
 
+def _avoid_waypoint(grid: Any, avoid: list, wps: list, goal: list[float]) -> None:
+    """Leave the waypoint the walker stuck on out of the next plan, unless the route cannot do without it
+    (AI-331: a cave's chain of nodes). Then the unstuck ladder, a jump among it, gets over the lip."""
+    if hasattr(grid, "splits") and grid.splits(wps[0], wps[1] if len(wps) > 1 else goal):
+        return
+    avoid.append(list(wps[0]))
+
+
 def detour(session, grid, obs, goal, avoid, bypassing=None):
     """Remember a locked approach in this area only. Never disable targeting the gate itself."""
     if not getattr(session, "new_game", False) or not hasattr(grid, "detour"):
@@ -1083,7 +1091,7 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
                 # The next plan goes round where this one got stuck: the waypoint ahead, or on the leg off
                 # the graph, the node it left from.
                 if wps:
-                    avoid.append(list(wps[0]))
+                    _avoid_waypoint(grid, avoid, wps, goal)
                 elif seg_from is not None:
                     avoid.append(list(seg_from))
                 planned_for = None
@@ -1698,7 +1706,7 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
             rung += 1
             hist.clear()
             if wps:
-                avoid.append(list(wps[0]))
+                _avoid_waypoint(grid, avoid, wps, goal)
             elif seg_from is not None:  # blocked on the leg off the graph: leave it from another node
                 avoid.append(list(seg_from))
             heading = (P.yaw_deg_of(obs) or 0.0) + b + sign * ang
@@ -1868,7 +1876,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
                     return done("locked_door", blocked_by=block, hint=LOCKED_ROUTE_HINT)  # AI-288
                 return done("stuck")
             if wps:
-                avoid.append(list(wps[0]))
+                _avoid_waypoint(grid, avoid, wps, goal)
             elif seg_from is not None:
                 avoid.append(list(seg_from))
             need_plan = True

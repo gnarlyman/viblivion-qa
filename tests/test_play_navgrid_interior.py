@@ -573,3 +573,20 @@ def test_a_goal_past_the_end_of_the_grid_is_reached_along_it_then_straight():
     assert [(round(p[0]), round(p[1])) for p in path][-2:] == [(600, 1200), (600, 1700)]
     assert (600, 600) in [(round(p[0]), round(p[1])) for p in path]
     assert grid.tail_route([0.0, 0.0, 0.0], [600.0, 3000.0, 420.0]) == []  # too far past the grid
+
+
+def test_a_stuck_waypoint_the_route_cannot_do_without_is_not_avoided():
+    # AI-331: avoiding node 20 of Sideways Cave's chain left no route; the walker went straight at the exit.
+    from vibqa.play import skills
+
+    pts = [(0.0, 0.0, 0.0), (300.0, 0.0, 40.0), (600.0, 0.0, 80.0), (300.0, 400.0, 40.0)]
+    chain = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1], []], z_tol=navgrid.START_Z_TOL)
+    assert chain.splits([300.0, 0.0, 40.0], [600.0, 0.0, 80.0])
+    avoid: list = []
+    skills._avoid_waypoint(chain, avoid, [[300.0, 0.0, 40.0], [600.0, 0.0, 80.0]], [600.0, 0.0, 80.0])
+    assert avoid == []
+    # A loop has another way round: that node can be avoided.
+    loop = navgrid.NavGrid(pts=pts, adj=[[1, 3], [0, 2], [1, 3], [0, 2]], z_tol=navgrid.START_Z_TOL)
+    assert not loop.splits([300.0, 0.0, 40.0], [600.0, 0.0, 80.0])
+    skills._avoid_waypoint(loop, avoid, [[300.0, 0.0, 40.0], [600.0, 0.0, 80.0]], [600.0, 0.0, 80.0])
+    assert avoid == [[300.0, 0.0, 40.0]]
