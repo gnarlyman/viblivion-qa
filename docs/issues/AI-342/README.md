@@ -12,3 +12,7 @@
 
 - `_bed_blocked_by_foes`: when no hostile is in sight but the game has already refused the same bed twice in the last 12 turns, activate is refused with a hint. The hint says an enemy is somewhere in the area out of view: survey `enemy` and kill it, or leave and sleep in another bed.
 - Test: `tests/test_play_retreat_chase.py::test_a_bed_refused_twice_with_no_enemy_in_sight_is_refused_again`.
+
+## Live check
+
+- **Passed.** DeepSeek `20261219_211839_5c6f`, Grayrock Cave, ran into the same refusal at t77 and t79. At t81 the bed was refused with the new hint. It then surveyed (t82-t83), met the hidden foe (t86 `go_to` ended `hostile_near`) and killed it (t87 `attack` ended `killed`).
