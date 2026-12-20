@@ -2987,7 +2987,11 @@ def menu_select(session: Any, option: int, *, drop: bool = False) -> dict[str, A
                 (r for r in initial["options"] if r["label"] == tab and not r.get("_clipped")), None
             )
             if button is None:
-                return {"outcome": "outside_list", "steps": 0, "frames": 0}
+                # AI-347: the list already shows that tab. Scroll it instead, then pick the row.
+                down = next((r for r in initial["options"] if r["label"] == "Scroll down"), None)
+                if down is None:
+                    return {"outcome": "outside_list", "steps": 0, "frames": 0}
+                button = down
             opened = menu_select(session, button["i"])
             current = read_menu(session.cur)
             if (

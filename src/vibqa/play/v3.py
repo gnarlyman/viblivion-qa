@@ -1077,7 +1077,11 @@ def menu_of(
         )
         columns = _SPELL_STATS if top == 1022 else _ITEM_STATS
         gear_stat_names = {f"{gear}_item_{column}": label for column, label in columns.items()}
-        if (top == 1002 or "barter" in out) and (track := visible.get(f"{gear}_scroll_bar")):
+        # AI-347: a plain container (a body, a chest) scrolls the same list as a shop. DeepSeek 4b24
+        # (t160-t165) chose a clipped Steel Helmet six times on a Vampire Knight with no Scroll down offered.
+        if (top == 1002 or "barter" in out or gear == "cont") and (
+            track := visible.get(f"{gear}_scroll_bar")
+        ):
             markers = [
                 t for t in kids.get(track["i"], [])
                 if t.get("n") == "vertical_scroll_marker" and t.get("tg") and _shown(t) and on_screen(t)
