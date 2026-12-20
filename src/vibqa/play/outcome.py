@@ -26,6 +26,8 @@ _SKILL_UP = re.compile(r"^Your (.+?) skill increased\.?$")
 _FOUND = re.compile(r"^You found (.+?)\.?$")
 _ADDED = re.compile(r"^(.+?) added\.?$")
 _CURED = ("afflictions are banished",)
+# The game re-announces vampirism and its gifts each time the stage advances; they are one affliction.
+_VAMPIRE_GIFTS = ("vampire", "embrace of shadows", "reign of terror")
 _STALLED = ("stalled", "give_up", "loop_guard")
 _BROKEN = ("error", "symbols_refused", "host_busy", "shim_missing", "boot_failed")
 
@@ -118,7 +120,7 @@ def run_outcome(
             elif m := _FOUND.match(line):
                 if m.group(1) not in found:
                     found.append(m.group(1))
-            elif m := _ADDED.match(line):
+            elif (m := _ADDED.match(line)) and m.group(1) not in afflictions:
                 afflictions.append(m.group(1))
             elif v3.quest_notice(line):
                 head, _, title = line.partition(":")
@@ -185,7 +187,7 @@ def run_outcome(
             "change": gold1 - gold0 if gold0 is not None and gold1 is not None else None,
         },
         "items_gained": gained[:20],
-        "afflictions_added": afflictions,
+        "afflictions_added": _collapse_vampirism(afflictions),
         "afflictions_cured": cured,
     }
     progress = bool(
@@ -232,6 +234,13 @@ _LEADS = {
 
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _collapse_vampirism(names: list[str]) -> list[str]:
+    if not any(n.casefold().startswith("vampirism") for n in names):
+        return names
+    out = [n for n in names if not n.casefold().startswith(_VAMPIRE_GIFTS)]
+    return ["Vampirism", *[n for n in out if not n.casefold().startswith("vampirism")]]
 
 
 def _headline(label: str, ended: dict, done: dict) -> str:
