@@ -3105,6 +3105,35 @@ class PlaySession:
                     "to it, or do something else here: gather, fight, or enter a door.",
         }
 
+    MENU_CLOSE_KEYS = ("inventory", "tab", "escape", "esc")
+
+    def _closing_before_drinking(self, action: dict[str, Any]) -> dict | None:
+        """AI-344: Haiku `20261219_213635_6773` (Charcoal Cave, t84-t92) at 30 HP opened the inventory five
+        times to drink a Weak Potion of Sorcery for its heal, and closed it each time ("no healing potions
+        listed") although menu.drink_now named the option to pick. Refuse the close once; a second close in
+        a row goes through, so the menu can always be left."""
+        if action.get("type") != "press" or str(action.get("key")) not in PlaySession.MENU_CLOSE_KEYS:
+            return None
+        rows = [r for r in (getattr(self, "turns", None) or []) if r.get("actor") == "model"]
+        if not rows:
+            return None
+        menu = (rows[-1].get("model_obs_after") or {}).get("menu") or {}
+        drink = menu.get("drink_now") or []
+        if menu.get("kind") != "inventory" or not drink:
+            return None
+        prev = rows[-1]
+        if (prev.get("action") or {}).get("type") == "press" and (
+            ((prev.get("result") or {}).get("go_to") or {}).get("outcome") == "refused"
+        ):
+            return None
+        first = drink[0]
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"Do not close the inventory: {first.get('potion')} ({first.get('effect')}) is what you "
+                    f"opened it for. menu_select option {first.get('choose_option')} now. "
+                    f"{first.get('how', '')}".strip(),
+        }
+
     OVERLOAD_REFUSED = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "attack")
 
     def _overloaded_move(self, action: dict[str, Any]) -> dict | None:
@@ -3996,6 +4025,8 @@ class PlaySession:
         if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
         if typ == "retreat" and (refusal := self._finish_instead(action)):
+            return lambda: refusal
+        if refusal := PlaySession._closing_before_drinking(self, action):
             return lambda: refusal
         if refusal := PlaySession._overloaded_move(self, action):
             return lambda: refusal

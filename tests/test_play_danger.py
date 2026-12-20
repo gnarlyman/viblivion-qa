@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from vibqa.play import danger
+from vibqa.play import danger, skills
 from vibqa.play.session import PlaySession
 
 
@@ -255,3 +255,35 @@ def test_travel_hazard_ignores_cell_and_menu_transitions():
     assert danger.travel_hazard(dry, travel_sample(111, hp=10, mode=2, wet=1, swimming=1)) is None
     assert danger.travel_hazard(dry, travel_sample(111, hp=10, cell="0x00000043", wet=1, swimming=1)) is None
     assert danger.travel_hazard(dry, {**travel_sample(111, hp=None), "body": None}) is None
+
+
+def test_a_ledge_walked_off_once_stays_out_of_later_routes(monkeypatch):
+    """AI-345: DeepSeek 4b59 walked the same route off the same Grayrock Cave ledge five times."""
+    plans = []
+
+    class Grid:
+        def route(self, start, goal, *, avoid=None, **_):
+            plans.append([list(q) for q in avoid or ()])
+            return [[100.0, 0.0, 0.0], goal]
+
+    monkeypatch.setattr(skills, "nav_for", lambda *_: Grid())
+    monkeypatch.setattr(skills.hazards, "prepare", lambda *_: None)
+    monkeypatch.setattr(skills.hazards, "approaching", lambda *_: None)
+    monkeypatch.setattr(skills, "detour", lambda *_, **__: [])
+    monkeypatch.setattr(skills, "_descent", lambda *_, **__: [])
+    zs = iter([0.0, -8.0, -120.0, -300.0])
+
+    def step(turn, kind):
+        frame = s.cur["world_frame"] + 11
+        s.cur = travel_sample(frame, z=next(zs), cell="0x00014986")
+        s.cur["pos"][0] = 20.0 * (frame - 100) / 11
+        return s.cur
+
+    s = SimpleNamespace(new_game=True, seq=0, step=step,
+                        cur=travel_sample(100, z=0.0, cell="0x00014986"))
+    assert skills.travel(s, [500.0, 0.0, 0.0])["outcome"] == "fell"
+    assert plans == [[]] and s.fall_spots["0x00014986"]
+    s.cur = travel_sample(100, z=0.0, cell="0x00014986")
+    zs = iter([0.0] * 400)
+    skills.travel(s, [500.0, 0.0, 0.0])
+    assert plans[1] == s.fall_spots["0x00014986"]

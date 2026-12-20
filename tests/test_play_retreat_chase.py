@@ -485,3 +485,22 @@ def test_moves_and_out_of_reach_attacks_are_refused_while_over_encumbered():
     assert session.PlaySession._overloaded_move(s, {"type": "attack", "ref": "FF001E03"}) is None
     s.cur = _overloaded(270.0)
     assert session.PlaySession._overloaded_move(s, {"type": "move", "dir": "back"}) is None
+
+
+def test_closing_the_inventory_before_drinking_is_refused_once():
+    """AI-344: Haiku 6773 opened and closed the inventory five times beside a drink_now instruction."""
+    drink = {"potion": "Weak Potion of Sorcery", "effect": "Restore Magicka", "choose_option": 8,
+             "how": "menu_select the Alchemy tab."}
+    menu = {"kind": "inventory", "drink_now": [drink]}
+    opened = {"actor": "model", "action": {"type": "press", "key": "inventory"},
+              "model_obs_after": {"menu": menu}}
+    s = SimpleNamespace(turns=[opened])
+    out = session.PlaySession._closing_before_drinking(s, {"type": "press", "key": "tab"})
+    assert out["outcome"] == "refused" and "option 8" in out["hint"] and "Sorcery" in out["hint"]
+    assert session.PlaySession._closing_before_drinking(s, {"type": "menu_select", "option": 8}) is None
+    refused = {"actor": "model", "action": {"type": "press", "key": "tab"},
+               "result": {"go_to": {"outcome": "refused"}}, "model_obs_after": {"menu": menu}}
+    s.turns.append(refused)
+    assert session.PlaySession._closing_before_drinking(s, {"type": "press", "key": "tab"}) is None
+    s.turns = [{**opened, "model_obs_after": {"menu": {"kind": "inventory"}}}]
+    assert session.PlaySession._closing_before_drinking(s, {"type": "press", "key": "tab"}) is None

@@ -1184,7 +1184,8 @@ LOCKED_ROUTE_HINT = (
 )
 FELL_HINT = (
     "You walked off a drop and fell (AI-287). This way goes over a cliff and the next drop may kill "
-    "you. Do not repeat this route: survey again and pick another option, or turn back to a road."
+    "you. Travel now plans around this drop in this area; if the same target still leads here, survey "
+    "again and pick another option, or turn back to a road."
 )
 ATTACK_REACH = 140.0  # 3D distance at which a swing can land (fists or a short blade, approximate)
 ATTACK_CLOSE = 70.0  # keep moving in until this close
@@ -1746,6 +1747,25 @@ def go_to_marker(session: Any, marker: int) -> dict[str, Any]:
 TRAVEL_Z_TOL = 90.0
 
 
+def _remember_fall(session: Any, cell: Any, *points: Any) -> None:
+    """AI-345: DeepSeek `20261219_213635_4b59` (Grayrock Cave, t45-t54) walked one route to a bedroll five
+    times; each time it climbed a loop and walked off the same ledge back down beside its start. Keep the
+    waypoint the walk left from and the spot the fall began out of later plans in this cell."""
+    if not getattr(session, "new_game", False):
+        return
+    spots = getattr(session, "fall_spots", None)
+    if not isinstance(spots, dict):
+        spots = {}
+        try:
+            session.fall_spots = spots
+        except AttributeError:
+            return
+    row = spots.setdefault(cell, [])
+    for q in points:
+        if isinstance(q, (list, tuple)) and len(q) >= 3 and list(q[:3]) not in row:
+            row.append(list(q[:3]))
+
+
 def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[str, Any]:
     """Walk to a fixed position, or the approach of the first door on the route.
 
@@ -1767,7 +1787,9 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
     near0 = _hostiles(obs, HOSTILE_NEAR)
     grid = nav_for(session, obs)
     hazards.prepare(session, obs, grid)
-    avoid: list[list[float]] = []
+    # AI-345: the edges a walk here fell off before stay out of every plan in this cell.
+    falls = getattr(session, "fall_spots", None)
+    avoid: list[list[float]] = [list(q) for q in (falls or {}).get(start_cell, ())]
     wps: list[list[float]] = []
     seg_from: list[float] | None = None
     need_plan = True
@@ -1811,6 +1833,8 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             return done("menu_opened")
         if steps and getattr(session, "new_game", False):
             if hazard := danger.travel_hazard(previous, obs):
+                if hazard == "fell":
+                    _remember_fall(session, start_cell, seg_from, previous.get("pos"))
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
             leg = (wps[0] if wps else goal) if start_interior and grid is not None else None
             if risk := hazards.approaching(session, previous, obs, leg):
