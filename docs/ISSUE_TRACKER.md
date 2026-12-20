@@ -293,6 +293,7 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | **[AI-348](issues/AI-348/README.md)** | AI Play / skills | **Harness fix in place; live check pending.** | User report: NPCs dislike a drawn weapon in conversation. All 11 conversations in the last 40 sessions began with the weapon out. `go_to` to a friendly person and `travel` among people now put the weapon away when no foe is within 1,500 units; `attack` draws it again. |
 | **[AI-349](issues/AI-349/README.md)** | AI Play / fight odds | **Harness fix in place; live check pending.** | Haiku `20261219_230557_e819` (t71) died in Grayrock Cave fighting a Troll that healed back between swings about as fast as the sword hurt it; the trapped rule (AI-317) had refused every escape. Such a fight is now called `hopeless`, and running from that foe is allowed. |
 | **[AI-350](issues/AI-350/README.md)** | AI Play / action checks | **Harness fix in place; live check pending.** | Haiku `20261219_232724_c88a` was refused running 9 times next to a Troll and an Imp it would not attack, and died standing still. After 3 trapped refusals in 6 turns with no attack, running is allowed; a regenerating kind is remembered across sessions. |
+| **[AI-351](issues/AI-351/README.md)** | AI Play / reply validation | **Harness fix in place; live check pending.** | DeepSeek `20261219_233650_a9aa` ended on turn 1 (`driver_invalid`): three plan replies had a `note` but no `why`. The note now stands in for `why`. |
 
 ## Resolved, Merged & Non-Issue Game Items (102)
 

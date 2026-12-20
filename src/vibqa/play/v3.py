@@ -260,6 +260,10 @@ def validate_reply_v3(
         # Models sometimes use the naturally named field instead of `why`.
         # Accept the synonym rather than burning all repair attempts on it.
         reply = {**{k: v for k, v in reply.items() if k != "reason"}, "why": reply["reason"]}
+    if "why" not in reply and isinstance(reply.get("note"), str) and reply["note"].strip():
+        # AI-351: DeepSeek a9aa sent the same plan with a note and no `why` three times and the
+        # session ended on its first turn. The note says what it is doing; let it stand for why.
+        reply["why"] = reply["note"]
     extra = set(reply) - set(P._REPLY_KEYS)
     if extra:
         raise P.ActionError(f"unknown reply keys {sorted(extra)}")

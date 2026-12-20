@@ -337,6 +337,16 @@ def test_fast_travel_accepts_destination_and_reason_aliases():
     }
 
 
+def test_a_reply_with_a_note_and_no_why_uses_the_note():
+    # AI-351: DeepSeek a9aa sent this shape three times and its session ended on turn 1.
+    got = V3.validate_reply_v3(
+        {"action": {"type": "wait", "ms": 250}, "note": "Wait indoors till morning."}, clean=True)
+    assert got["why"] == "Wait indoors till morning."
+    import pytest
+    with pytest.raises(P.ActionError):
+        V3.validate_reply_v3({"action": {"type": "wait", "ms": 250}}, clean=True)
+
+
 def test_long_why_and_long_note_are_trimmed():
     words = " ".join(f"w{i}" for i in range(40))
     got = V3.validate_reply_v3({"action": {"type": "wait", "ms": 250}, "why": words}, clean=True)
