@@ -1429,7 +1429,9 @@ def test_the_map_menu_on_another_tab_says_to_pick_the_world_map_tab():
 
     quests = {"mode": 2, "top_menu": 1023, "menu_tiles": [{"i": 1, "p": 0, "n": "map_quest_text", "v": 1}]}
     assert "World map tab" in v3.menu_of(quests, clean=True)["hint"]
-    world = {"mode": 2, "top_menu": 1023, "menu_tiles": [{"i": 1, "p": 0, "n": "map_world_map", "v": 1}]}
+    # AI-336: the model sees public_menu's copy; it had dropped the hint, so Haiku cc2f looped map open/close.
+    assert "World map tab" in v3.public_menu(v3.menu_of(quests, clean=True))["hint"]
+    world ={"mode": 2, "top_menu": 1023, "menu_tiles": [{"i": 1, "p": 0, "n": "map_world_map", "v": 1}]}
     shown = v3.menu_of(world, clean=True)
     assert shown["world_map"] is True and "hint" not in shown
 

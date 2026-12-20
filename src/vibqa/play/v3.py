@@ -1406,7 +1406,7 @@ def public_menu(menu: dict[str, Any] | None) -> dict[str, Any] | None:
             k: menu[k] for k in (
                 "carry_weight", "showing", "world_map", "barter", "your_gold",
                 "repair_hammers", "repair_service", "dimmed", "wheel", "persuasion", "lock",
-                "alchemy_create", "nothing_to_repair",
+                "alchemy_create", "nothing_to_repair", "hint",  # AI-336: the AI-330 map hint was dropped here
             )
             if k in menu
         },

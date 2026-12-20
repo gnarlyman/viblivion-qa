@@ -12,3 +12,7 @@
 
 - `DISEASE_CURE` now says a town chapel's main altar, says the town chapels are inside the city walls, names the Great Chapel of Julianos (Skingrad) and the Great Chapel of Stendarr (Chorrol), and says a ruin in the wilds with Chapel in its name, like Cadlew Chapel, is a dungeon held by foes.
 - Test: `tests/test_play_care.py::test_the_disease_cure_points_to_town_chapels_not_ruins_named_chapel`.
+
+## Live check
+
+- Haiku `20261219_195732_cc2f` (from `d1f9_t03695`): t6 noted "cure at town chapel main altar", t7 surveyed Chorrol and from t8 its goal was Chorrol's Great Chapel of Stendarr. It then stalled on the map ([AI-336](../AI-336/README.md)).
