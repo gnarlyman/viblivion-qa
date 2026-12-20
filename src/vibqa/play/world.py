@@ -230,6 +230,22 @@ class World:
                 if target_world is not None and self._cells[record.cell].world is not None:
                     self._incoming[target_world].append((record, dest))
 
+    def placed_name(self, ref: str | int | None) -> str | None:
+        """The master file's name for a placed reference. AI-338: Knights of the Nine gives each chapel's
+        Altar of the Nine a base of its own, so the live altar in Chorrol (`00010491`, base `01000E6A`)
+        had no name, and survey dropped the master file's entry for it as live. Haiku e479 walked out of
+        the chapel and back again looking for it."""
+        key = parse_hex_id(ref) if isinstance(ref, str) else ref
+        if key is None:
+            return None
+        names = self.__dict__.get("_placed_names")
+        if names is None:
+            names = {
+                r.ref: self._name(r) for kinds in self._by_type.values() for rs in kinds.values() for r in rs
+            }
+            self._placed_names = names
+        return names.get(key) or None
+
     def _space(self, cell: int) -> Space:
         world = self._cells[cell].world
         return (False, cell) if world is None else (True, world)

@@ -836,7 +836,14 @@ class PlaySession:
         for key in (ref, base):
             if key and key in self.names:
                 return self.names[key]
-        return self.names_index.name_of(ref, base) if self.names_index is not None else None
+        if self.names_index is not None and (name := self.names_index.name_of(ref, base)):
+            return name
+        # AI-338: a plugin can swap a placed object's base (Knights of the Nine's chapel altars).
+        world = self.__dict__.get("world")
+        plugin_base = (P.parse_hex_id(base) or 0) >> 24 not in (0, 0xFF)
+        if ref and plugin_base and world is not None and hasattr(world, "placed_name"):
+            return world.placed_name(ref)
+        return None
 
     def _model_obs(
         self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None,

@@ -1149,3 +1149,18 @@ def test_a_low_activator_is_approached_within_reach_of_its_center():
     assert (reach**2 + eye_drop**2) ** 0.5 < skills.PICK_DIST
     assert skills.low_fixture_reach(me, dict(altar, type="DOOR")) == skills.ARRIVE_DIST
     assert skills.low_fixture_reach(me, dict(altar, pos=[960.0, 0.0, -450.0])) == skills.ARRIVE_DIST
+
+
+def test_a_placed_object_whose_base_a_plugin_swapped_keeps_its_master_file_name():
+    # AI-338: Knights of the Nine swaps the base of Chorrol's Altar of the Nine (00010491 -> 01000E6A).
+    from types import SimpleNamespace
+
+    from vibqa.play.session import PlaySession
+
+    world = SimpleNamespace(placed_name=lambda ref: "Altar of the Nine" if ref == "0x00010491" else None)
+    s = SimpleNamespace(names={}, names_index=SimpleNamespace(name_of=lambda ref, base: None))
+    s.__dict__["world"] = world
+    assert PlaySession.name_of(s, "0x00010491", "0x01000E6A") == "Altar of the Nine"
+    assert PlaySession.name_of(s, "0x00010491", "0x00064DAD") is None  # a master-file base: no guessing
+    assert PlaySession.name_of(s, "0xFF001234", "0xFF001235") is None
+
