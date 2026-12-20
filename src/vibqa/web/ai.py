@@ -350,6 +350,11 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         card.update(
             {
                 "verdict": res.get("verdict"),
+                # AI-340: how the run went, from game data; the verdict only says whether the goal was met.
+                "outcome": (res.get("outcome") or {}).get("label") if isinstance(res.get("outcome"), dict)
+                else None,
+                "outcome_headline": (res.get("outcome") or {}).get("headline")
+                if isinstance(res.get("outcome"), dict) else None,
                 "stop_reason": res.get("stop_reason"),
                 "finished_at": res.get("finished_at"),
                 "wall_s": res.get("wall_s"),

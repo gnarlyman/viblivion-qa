@@ -49,6 +49,7 @@ from vibqa.play import (
     navgrid,
     navguide,
     opportunities,
+    outcome,
     passage,
     quest_log,
     skills,
@@ -754,6 +755,8 @@ class PlaySession:
             st["control"] = self._ctl_cmd
         if self.verdict:
             st["verdict"] = self.verdict.get("verdict")
+        if run := self.__dict__.get("run_outcome"):
+            st["outcome"] = {"label": run["label"], "headline": run["headline"]}
         if self.breadcrumb:
             st["breadcrumb"] = self.breadcrumb
         if self.guidance:
@@ -3888,6 +3891,33 @@ class PlaySession:
             return None
         return V3.nearby_refs(mobs)
 
+    def _summarize_run(self, stop_reason: str) -> dict[str, Any]:
+        """AI-340: how the run ended and what it got done, from game data (outcome.run_outcome)."""
+        start = self.__dict__.get("initial_level")
+        if start is None:
+            start = ((self.node or {}).get("advancement") or {}).get("level")
+        world = self.__dict__.get("world")
+
+        def ident(form: Any) -> str | None:
+            return P.fmt_id(P.parse_hex_id(form)) if form else None
+
+        def place(cell: Any) -> str | None:
+            return world.place(cell) or None
+
+        def label(cell: Any, pos: Any) -> str | None:
+            return world.location_label(cell, pos) or None
+
+        return outcome.run_outcome(
+            self.turns,
+            stop_reason=stop_reason,
+            verdict=(self.verdict or {}).get("verdict"),
+            start_level=start,
+            nodes=self.nodes,
+            name_of=lambda ref, base: self.name_of(ident(ref), ident(base)),
+            place_of=place if world is not None else None,
+            label_of=label if world is not None else None,
+        )
+
     _skill_phase = "go_to"
     nav: navgrid.NavGrid | None = None
 
@@ -4406,6 +4436,10 @@ class PlaySession:
                     self.verdict["checks"]["node_build"] = nb  # a cross-build start (--cross-build)
             if stop_reason in ("symbols_refused", "host_busy", "shim_missing"):
                 self.verdict = {"verdict": "refused", "reasons": [stop_reason, detail]}
+            try:
+                self.run_outcome = self._summarize_run(stop_reason)
+            except Exception as exc:  # noqa: BLE001 - a summary must never cost the result
+                self.run_outcome = {"label": "error", "headline": f"Summary failed: {exc}", "done": {}}
             # Only this session's game: other agents' sweeps and play sessions run alongside.
             gpid = getattr(self.proc, "pid", None)
             leftovers = (
@@ -4428,6 +4462,7 @@ class PlaySession:
                 "verdict": self.verdict.get("verdict"),
                 "verdict_reasons": self.verdict.get("reasons"),
                 "judge_checks": self.verdict.get("checks"),
+                "outcome": self.run_outcome,
                 "failure_context": self.progress.failure(
                     stop_reason, self.guide.current() if self.guide else None
                 )

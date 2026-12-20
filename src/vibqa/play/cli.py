@@ -181,6 +181,11 @@ def add_play_parser(sub: Any) -> None:
     nd = psub.add_parser("nodes", help="List save-tree nodes (milestone saves reached by play)")
     nd.add_argument("--goal", default=None)
 
+    oc = psub.add_parser("outcome", help="How finished sessions went and what they did, from game data")
+    oc.add_argument("session_ids", nargs="*", help="Sessions (default: the --recent newest)")
+    oc.add_argument("--recent", type=int, default=10)
+    oc.add_argument("--write", action="store_true", help="Store it in each result.json (AI-340 backfill)")
+
     qualify = psub.add_parser("qualify", help="Verify all four level-ups from an earned checkpoint chain")
     qualify.add_argument("start_node", help="Locked level 1 checkpoint")
     qualify.add_argument("end_node", help="Last earned checkpoint of the campaign")
@@ -197,6 +202,53 @@ def add_play_parser(sub: Any) -> None:
     act = psub.add_parser("act", help="Answer the pending turn of an external-driver session")
     act.add_argument("session_id")
     act.add_argument("reply", help='Reply JSON, e.g. \'{"action":{"type":"look","yaw_deg":-60}}\'')
+
+
+def _outcome_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
+    """AI-340: print (and with --write, store) each finished session's run outcome."""
+    from vibqa.play import outcome, world
+    from vibqa.play.esm_names import load_index
+    from vibqa.play.protocol import fmt_id, parse_hex_id
+    from vibqa.play.session import sessions_root
+
+    root = sessions_root(cfg)
+    if args.session_ids:
+        dirs = [_session_dir(cfg, sid) for sid in args.session_ids]
+    else:
+        done = [d for d in root.iterdir() if d.is_dir() and (d / "result.json").is_file()]
+        dirs = sorted(done, key=lambda d: (d / "result.json").stat().st_mtime)[-args.recent:]
+    esm = cfg.game_dir / "Data" / "Oblivion.esm"
+    names = load_index(esm, root / "_cache") if esm.is_file() else None
+    places = world.load(esm, root / "_cache") if esm.is_file() else None
+
+    def ident(form):
+        return fmt_id(parse_hex_id(form)) if form else None
+
+    def name_of(ref, base):
+        if names is None:
+            return None
+        found = names.name_of(ident(ref), ident(base))
+        if not found and places is not None and (parse_hex_id(base) or 0) >> 24 not in (0, 0xFF):
+            found = places.placed_name(ref)
+        return found
+
+    for d in dirs:
+        run = outcome.summarize_session(
+            d, name_of=name_of,
+            place_of=(lambda c: places.place(c) or None) if places else None,
+            label_of=(lambda c, p: places.location_label(c, p) or None) if places else None,
+        )
+        if run is None:
+            continue
+        print(f"{d.name}  {run['label']:<11}  {run['headline']}")
+        if args.write:
+            path = d / "result.json"
+            res = json.loads(path.read_text(encoding="utf-8"))
+            res["outcome"] = run
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(res, indent=2), encoding="utf-8")
+            tmp.replace(path)
+    return 0
 
 
 def _session_dir(cfg: AppConfig, sid: str) -> Path:
@@ -592,6 +644,8 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         report = assess(sessions_root(cfg), args.start_node, args.end_node)
         print(json.dumps(report, indent=2))
         return 0 if report["passed"] else 1
+    if cmd == "outcome":
+        return _outcome_cmd(cfg, args)
     if cmd == "nodes":
         from vibqa.play import advancement
         from vibqa.play.checkpoints import list_nodes
