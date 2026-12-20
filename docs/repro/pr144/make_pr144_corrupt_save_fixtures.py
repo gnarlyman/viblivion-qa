@@ -20,6 +20,27 @@ guard added or tightened in ``new-coke/viblivion`` PR #144:
 - ``oob_index_eq_table_size.ess``: patches (or synthesizes) a ``CHANGE_REFR_MOVE``
   record whose location index equals ``formIdsNum`` (``ids.m_uiSize``) to test
   the ``index < ids.m_uiSize`` off-by-one bounds guard.
+- ``truncated_header_10b.ess``: first 10 bytes (``b"TES4SAVEGA"``) to exercise
+  ``LoadHeader`` ``Read(pheaderString, 12) != 12``.
+- ``truncated_header_before_isize.ess``: first 34 bytes truncated right before
+  the 4-byte ``isize`` field to exercise ``LoadHeader``
+  ``ReadFile(apFile, &isize, 4) != 4``.
+- ``truncated_player_data.ess``: valid 38-byte header with original ``isize``,
+  truncated mid-way through the player summary/screenshot payload to exercise
+  ``LoadGame`` ``isize > fileSize - pNewFile->Tell()`` and ``ReadSaveGameData``
+  ``ReadFile(...) != aiSize`` (plus Round-2 ``GetSaveGameData`` uninitialized
+  stack string handling on early return).
+- ``tiny_isize_heap_overread.ess``: full-length save with ``isize`` at offset
+  34 patched to ``4`` to reproduce the Round-2 ``ReadSaveGameData``
+  ``CreateBuffer(4)`` / ``LoadGameData`` heap over-read past the 4-byte buffer.
+- ``overflow_form_count.ess``: ``records_num`` (``iformCount`` at
+  ``form_header_offset + 4``) set to ``0x20000000`` with valid
+  ``formIdsOffset`` to exercise the 64-bit
+  ``tableStart < dataStart + uint64_t(iformCount) * 12`` overflow guard.
+- ``oob_numeric_id_count.ess``: ``formIdsNum`` patched past EOF to exercise the
+  numeric ID table bounds check in ``LoadGame``.
+- ``oob_world_id_count.ess``: ``worldSpacesNum`` patched to ``0x00100000`` to
+  exercise the worldspace ID table bounds check in ``LoadGame``.
 """
 
 from __future__ import annotations
@@ -30,6 +51,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ESS_MAGIC = b"TES4SAVEGAME"
+HEADER_SIZE_OFFSET = 34
+HEADER_DATA_OFFSET = 38
+TINY_HEADER_ISIZE = 4
+OVERFLOW_FORM_COUNT = 0x20000000
+OOB_NUMERIC_ID_PAD = 16
+OOB_WORLD_ID_COUNT = 0x00100000
 MISSING_PLUGIN_NAME = b"MissingQA.esp"
 CHANGE_REFR_MOVE = 0x00000004
 CHANGE_FORM_FLAGS = 0x00000001
@@ -63,6 +90,9 @@ class ChangeRecordSpan:
 class EssLayout:
     """Offsets needed to perform surgical, deterministic ``.ess`` mutations."""
 
+    header_size_offset: int
+    header_data_offset: int
+    header_size: int
     plugins_count_offset: int
     plugins_count: int
     plugins: tuple[PluginEntry, ...]
@@ -70,6 +100,8 @@ class EssLayout:
     form_ids_offset: int
     records_num: int
     form_ids_count: int
+    world_ids_count_offset: int
+    world_ids_count: int
     change_records_offset: int
     change_records_end: int
     change_records: tuple[ChangeRecordSpan, ...]
@@ -94,6 +126,7 @@ def parse_ess_layout(data: bytes) -> EssLayout:
         raise ValueError("Input data is not a valid TES4SAVEGAME .ess file")
 
     off = 12 + 2 + 16 + 12  # magic + major/minor + exe SYSTEMTIME + hdr_ver/hdr_size/save_num
+    (header_size,) = struct.unpack_from("<I", data, HEADER_SIZE_OFFSET)
     _, _, _, off = _skip_bstr(data, off)  # pc_name
     off += 2  # pc_level
     _, _, _, off = _skip_bstr(data, off)  # pc_location
@@ -126,8 +159,14 @@ def parse_ess_layout(data: bytes) -> EssLayout:
     if form_ids_offset == 0 or form_ids_offset + 4 > total_len:
         raise ValueError(f"Invalid formIdsOffset={form_ids_offset} (file size={total_len})")
     (form_ids_count,) = struct.unpack_from("<I", data, form_ids_offset)
-    if form_ids_offset + 4 + (4 * form_ids_count) > total_len:
+    world_ids_count_offset = form_ids_offset + 4 + (4 * form_ids_count)
+    if world_ids_count_offset > total_len:
         raise ValueError(f"Truncated formIds table at offset {form_ids_offset}")
+    if world_ids_count_offset + 4 > total_len:
+        raise ValueError(f"Truncated worldIds count at offset {world_ids_count_offset}")
+    (world_ids_count,) = struct.unpack_from("<I", data, world_ids_count_offset)
+    if world_ids_count_offset + 4 + (4 * world_ids_count) > total_len:
+        raise ValueError(f"Truncated worldIds table at offset {world_ids_count_offset}")
 
     # Skip globals, 4 pre-created sections, pc_combat_count, created forms, and 4 post-created sections.
     (globals_n,) = struct.unpack_from("<H", data, off)
@@ -146,6 +185,10 @@ def parse_ess_layout(data: bytes) -> EssLayout:
         off += 2 + sec_sz
 
     change_records_offset = off
+    if form_ids_offset < change_records_offset + (12 * records_num):
+        raise ValueError(
+            f"Invalid records_num={records_num}: headers end past formIdsOffset={form_ids_offset}"
+        )
     records: list[ChangeRecordSpan] = []
     for _ in range(records_num):
         if off + 12 > total_len:
@@ -168,6 +211,9 @@ def parse_ess_layout(data: bytes) -> EssLayout:
         off = body_off + rsize
 
     return EssLayout(
+        header_size_offset=HEADER_SIZE_OFFSET,
+        header_data_offset=HEADER_DATA_OFFSET,
+        header_size=header_size,
         plugins_count_offset=plugins_count_offset,
         plugins_count=plugins_count,
         plugins=tuple(plugins),
@@ -175,6 +221,8 @@ def parse_ess_layout(data: bytes) -> EssLayout:
         form_ids_offset=form_ids_offset,
         records_num=records_num,
         form_ids_count=form_ids_count,
+        world_ids_count_offset=world_ids_count_offset,
+        world_ids_count=world_ids_count,
         change_records_offset=change_records_offset,
         change_records_end=off,
         change_records=tuple(records),
@@ -300,6 +348,59 @@ def build_oob_index_eq_table_size(data: bytes, layout: EssLayout) -> bytes:
     return bytes(buf)
 
 
+def build_truncated_header_10b(data: bytes) -> bytes:
+    """Keep only the first 10 bytes (``b'TES4SAVEGA'``)."""
+    if len(data) < 10:
+        raise ValueError("Source save is shorter than 10 bytes")
+    return data[:10]
+
+
+def build_truncated_header_before_isize(data: bytes) -> bytes:
+    """Keep only the first 34 bytes, truncating right before ``isize``."""
+    if len(data) < HEADER_SIZE_OFFSET:
+        raise ValueError(f"Source save is shorter than {HEADER_SIZE_OFFSET} bytes")
+    return data[:HEADER_SIZE_OFFSET]
+
+
+def build_truncated_player_data(data: bytes, layout: EssLayout) -> bytes:
+    """Keep the 38-byte header with original ``isize`` and cut mid-payload."""
+    if layout.header_size < 2:
+        raise ValueError(f"Source save header_size too small to truncate: {layout.header_size}")
+    cut_at = layout.header_data_offset + (layout.header_size // 2)
+    if cut_at > len(data):
+        raise ValueError(f"Source save shorter than computed payload cut {cut_at}")
+    return data[:cut_at]
+
+
+def build_tiny_isize_heap_overread(data: bytes, layout: EssLayout) -> bytes:
+    """Patch ``isize`` at offset 34 to ``4`` while keeping the full file intact."""
+    buf = bytearray(data)
+    struct.pack_into("<I", buf, layout.header_size_offset, TINY_HEADER_ISIZE)
+    return bytes(buf)
+
+
+def build_overflow_form_count(data: bytes, layout: EssLayout) -> bytes:
+    """Patch ``records_num`` (``iformCount``) to ``0x20000000`` with valid ``formIdsOffset``."""
+    buf = bytearray(data)
+    struct.pack_into("<I", buf, layout.form_header_offset + 4, OVERFLOW_FORM_COUNT)
+    return bytes(buf)
+
+
+def build_oob_numeric_id_count(data: bytes, layout: EssLayout) -> bytes:
+    """Patch ``formIdsNum`` so the numeric ID table extends past EOF."""
+    oob_count = ((len(data) - layout.form_ids_offset) // 4) + OOB_NUMERIC_ID_PAD
+    buf = bytearray(data)
+    struct.pack_into("<I", buf, layout.form_ids_offset, oob_count)
+    return bytes(buf)
+
+
+def build_oob_world_id_count(data: bytes, layout: EssLayout) -> bytes:
+    """Patch ``worldSpacesNum`` to ``0x00100000`` so the world ID table extends past EOF."""
+    buf = bytearray(data)
+    struct.pack_into("<I", buf, layout.world_ids_count_offset, OOB_WORLD_ID_COUNT)
+    return bytes(buf)
+
+
 def generate_pr144_fixtures(
     source_ess: Path,
     out_dir: Path,
@@ -319,6 +420,13 @@ def generate_pr144_fixtures(
         "embedded_null_plugin_name.ess": build_embedded_null_plugin_name(data, layout),
         "missing_plugin_warning.ess": build_missing_plugin_warning(data, layout),
         "oob_index_eq_table_size.ess": build_oob_index_eq_table_size(data, layout),
+        "truncated_header_10b.ess": build_truncated_header_10b(data),
+        "truncated_header_before_isize.ess": build_truncated_header_before_isize(data),
+        "truncated_player_data.ess": build_truncated_player_data(data, layout),
+        "tiny_isize_heap_overread.ess": build_tiny_isize_heap_overread(data, layout),
+        "overflow_form_count.ess": build_overflow_form_count(data, layout),
+        "oob_numeric_id_count.ess": build_oob_numeric_id_count(data, layout),
+        "oob_world_id_count.ess": build_oob_world_id_count(data, layout),
     }
 
     written: dict[str, Path] = {}

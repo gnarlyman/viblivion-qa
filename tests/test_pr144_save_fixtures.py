@@ -23,6 +23,13 @@ EXPECTED_FIXTURES = (
     "embedded_null_plugin_name.ess",
     "missing_plugin_warning.ess",
     "oob_index_eq_table_size.ess",
+    "truncated_header_10b.ess",
+    "truncated_header_before_isize.ess",
+    "truncated_player_data.ess",
+    "tiny_isize_heap_overread.ess",
+    "overflow_form_count.ess",
+    "oob_numeric_id_count.ess",
+    "oob_world_id_count.ess",
 )
 
 
@@ -205,6 +212,146 @@ def test_oob_index_synthesis_fallback(tmp_path: Path) -> None:
     assert added.data_size == 28
     (rec_idx,) = struct.unpack_from("<I", added.data, 0)
     assert rec_idx == len(parsed.form_ids)
+
+
+def test_truncated_header_10b_fixture(tmp_path: Path) -> None:
+    gen = _load_generator()
+    written = gen.generate_pr144_fixtures(SEED_SAVE, tmp_path)
+    mut_path = written["truncated_header_10b.ess"]
+    mut_bytes = mut_path.read_bytes()
+
+    assert len(mut_bytes) == 10
+    assert mut_bytes == b"TES4SAVEGA"
+    with pytest.raises(ValueError, match="not a valid TES4SAVEGAME"):
+        gen.parse_ess_layout(mut_bytes)
+    with pytest.raises(ValueError, match="Not a valid TES4SAVEGAME"):
+        parse_ess(mut_path)
+
+
+def test_truncated_header_before_isize_fixture(tmp_path: Path) -> None:
+    gen = _load_generator()
+    orig_bytes = SEED_SAVE.read_bytes()
+    written = gen.generate_pr144_fixtures(SEED_SAVE, tmp_path)
+    mut_path = written["truncated_header_before_isize.ess"]
+    mut_bytes = mut_path.read_bytes()
+
+    assert len(mut_bytes) == 34
+    assert mut_bytes == orig_bytes[:34]
+    assert mut_bytes[:12] == gen.ESS_MAGIC
+    assert mut_bytes[12:14] == orig_bytes[12:14]  # major/minor
+    assert mut_bytes[14:30] == orig_bytes[14:30]  # m_OriginalSaveTime (SYSTEMTIME)
+    assert mut_bytes[30:34] == orig_bytes[30:34]  # m_iOriginalSaveVersion
+    with pytest.raises(ValueError, match="not a valid TES4SAVEGAME"):
+        gen.parse_ess_layout(mut_bytes)
+    with pytest.raises(ValueError, match="Not a valid TES4SAVEGAME"):
+        parse_ess(mut_path)
+
+
+def test_truncated_player_data_fixture(tmp_path: Path) -> None:
+    gen = _load_generator()
+    orig_bytes = SEED_SAVE.read_bytes()
+    orig_layout = gen.parse_ess_layout(orig_bytes)
+    written = gen.generate_pr144_fixtures(SEED_SAVE, tmp_path)
+    mut_path = written["truncated_player_data.ess"]
+    mut_bytes = mut_path.read_bytes()
+
+    expected_len = 38 + (orig_layout.header_size // 2)
+    assert orig_layout.header_size_offset == 34
+    assert orig_layout.header_data_offset == 38
+    assert len(mut_bytes) == expected_len
+    assert mut_bytes == orig_bytes[:expected_len]
+    (isize,) = struct.unpack_from("<I", mut_bytes, 34)
+    assert isize == orig_layout.header_size
+    assert isize > len(mut_bytes) - 38
+    with pytest.raises(ValueError, match="Unexpected EOF"):
+        gen.parse_ess_layout(mut_bytes)
+    with pytest.raises((ValueError, IndexError, struct.error)):
+        parse_ess(mut_path)
+
+
+def test_tiny_isize_heap_overread_fixture(tmp_path: Path) -> None:
+    gen = _load_generator()
+    orig_bytes = SEED_SAVE.read_bytes()
+    written = gen.generate_pr144_fixtures(SEED_SAVE, tmp_path)
+    mut_path = written["tiny_isize_heap_overread.ess"]
+    mut_bytes = mut_path.read_bytes()
+
+    assert len(mut_bytes) == len(orig_bytes)
+    assert mut_bytes[:34] == orig_bytes[:34]
+    assert mut_bytes[38:] == orig_bytes[38:]
+    (isize,) = struct.unpack_from("<I", mut_bytes, 34)
+    assert isize == 4
+    assert isize <= len(mut_bytes) - 38  # passes LoadGame fileSize - Tell() check
+
+    # Structural parsers that ignore header_size still accept the full payload.
+    mut_layout = gen.parse_ess_layout(mut_bytes)
+    assert mut_layout.header_size == 4
+    parsed = parse_ess(mut_path)
+    assert parsed.parse_complete is True
+
+
+def test_overflow_form_count_fixture(tmp_path: Path) -> None:
+    gen = _load_generator()
+    orig_bytes = SEED_SAVE.read_bytes()
+    orig_layout = gen.parse_ess_layout(orig_bytes)
+    written = gen.generate_pr144_fixtures(SEED_SAVE, tmp_path)
+    mut_path = written["overflow_form_count.ess"]
+    mut_bytes = mut_path.read_bytes()
+
+    assert len(mut_bytes) == len(orig_bytes)
+    fid_off, records_num = struct.unpack_from("<II", mut_bytes, orig_layout.form_header_offset)
+    assert fid_off == orig_layout.form_ids_offset
+    assert records_num == 0x20000000
+    assert orig_layout.form_ids_offset < orig_layout.change_records_offset + (records_num * 12)
+    assert mut_bytes[: orig_layout.form_header_offset + 4] == orig_bytes[: orig_layout.form_header_offset + 4]
+    assert mut_bytes[orig_layout.form_header_offset + 8 :] == orig_bytes[orig_layout.form_header_offset + 8 :]
+    with pytest.raises(ValueError, match="Invalid records_num"):
+        gen.parse_ess_layout(mut_bytes)
+    with pytest.raises((ValueError, struct.error)):
+        parse_ess(mut_path)
+
+
+def test_oob_numeric_id_count_fixture(tmp_path: Path) -> None:
+    gen = _load_generator()
+    orig_bytes = SEED_SAVE.read_bytes()
+    orig_layout = gen.parse_ess_layout(orig_bytes)
+    written = gen.generate_pr144_fixtures(SEED_SAVE, tmp_path)
+    mut_path = written["oob_numeric_id_count.ess"]
+    mut_bytes = mut_path.read_bytes()
+
+    assert len(mut_bytes) == len(orig_bytes)
+    (ids_count,) = struct.unpack_from("<I", mut_bytes, orig_layout.form_ids_offset)
+    expected_count = ((len(orig_bytes) - orig_layout.form_ids_offset) // 4) + gen.OOB_NUMERIC_ID_PAD
+    assert ids_count == expected_count
+    assert orig_layout.form_ids_offset + 8 + (ids_count * 4) > len(mut_bytes)
+    assert mut_bytes[: orig_layout.form_ids_offset] == orig_bytes[: orig_layout.form_ids_offset]
+    assert mut_bytes[orig_layout.form_ids_offset + 4 :] == orig_bytes[orig_layout.form_ids_offset + 4 :]
+    with pytest.raises(ValueError, match="Truncated formIds table"):
+        gen.parse_ess_layout(mut_bytes)
+    with pytest.raises(ValueError, match="Truncated formIDs table"):
+        parse_ess(mut_path)
+
+
+def test_oob_world_id_count_fixture(tmp_path: Path) -> None:
+    gen = _load_generator()
+    orig_bytes = SEED_SAVE.read_bytes()
+    orig_layout = gen.parse_ess_layout(orig_bytes)
+    written = gen.generate_pr144_fixtures(SEED_SAVE, tmp_path)
+    mut_path = written["oob_world_id_count.ess"]
+    mut_bytes = mut_path.read_bytes()
+
+    ws_off = orig_layout.form_ids_offset + 4 + (4 * orig_layout.form_ids_count)
+    assert orig_layout.world_ids_count_offset == ws_off
+    assert len(mut_bytes) == len(orig_bytes)
+    (ws_count,) = struct.unpack_from("<I", mut_bytes, ws_off)
+    assert ws_count == 0x00100000
+    assert ws_off + 4 + (ws_count * 4) > len(mut_bytes)
+    assert mut_bytes[:ws_off] == orig_bytes[:ws_off]
+    assert mut_bytes[ws_off + 4 :] == orig_bytes[ws_off + 4 :]
+    with pytest.raises(ValueError, match="Truncated worldIds table"):
+        gen.parse_ess_layout(mut_bytes)
+    with pytest.raises((ValueError, struct.error)):
+        parse_ess(mut_path)
 
 
 def test_with_obse_and_cli(tmp_path: Path) -> None:
