@@ -3058,8 +3058,16 @@ class PlaySession:
             (r for r in P.nearby_raw(cur) if r["ref"] in near), key=lambda r: r.get("dist", 1e9)
         )
         foe = foes[0] if foes else {}
-        name = self.name_of(foe.get("ref"), foe.get("base")) if foe and hasattr(self, "name_of") else None
         health = foe.get("hp"), foe.get("hp_base")
+        here, there = cur.get("pos"), foe.get("pos")
+        if (
+            here and there and math.dist(here[:2], there[:2]) > RETREAT_CLOSE
+            and all(isinstance(v, (int, float)) for v in health) and health[0] >= health[1]
+        ):
+            # AI-337: Haiku b56c lost HP to a Boar and others on the road; the rule then refused travel
+            # and sent it at an unhurt Imp 427 units off that was not chasing it.
+            return None
+        name = self.name_of(foe.get("ref"), foe.get("base")) if foe and hasattr(self, "name_of") else None
         pct = (f" at {100 * health[0] / health[1]:.0f}% health"
                if all(isinstance(v, (int, float)) for v in health) and health[1] else "")
         failed, n, first, last = trapped

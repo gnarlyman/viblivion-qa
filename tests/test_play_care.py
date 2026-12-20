@@ -1289,6 +1289,11 @@ def test_running_is_refused_once_escapes_keep_failing_with_a_foe_near():
     assert refused["outcome"] == "refused" and "attack Imp (FF001BD3)" in refused["hint"]
     assert play.PlaySession._trapped_flight(s, {"type": "attack", "ref": "FF001BD3"}) is None
     assert play.PlaySession._trapped_flight(s, {"type": "heal"}) is None  # care decides heals
+    # AI-337: an unhurt foe out past the pursuit distance is not what has been hurting you.
+    s.cur = {**s.cur, "nearby": [{**imp, "pos": [427.0, 0.0, 0.0]}]}
+    assert play.PlaySession._trapped_flight(s, {"type": "travel", "option": 0}) is None
+    s.cur = {**s.cur, "nearby": [{**imp, "pos": [427.0, 0.0, 0.0], "hp": 40.0}]}  # hurt: it was fought
+    assert play.PlaySession._trapped_flight(s, {"type": "travel", "option": 0})["outcome"] == "refused"
     s.cur = {**s.cur, "nearby": []}  # nobody near any more: walking is fine
     assert play.PlaySession._trapped_flight(s, {"type": "evade", "option": 0}) is None
     flight.clear()
