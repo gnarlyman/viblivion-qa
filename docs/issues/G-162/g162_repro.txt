@@ -1,0 +1,32 @@
+@repro G-162 arrow shooter id after the shooter is unloaded
+@fps 60
+@keep
+tgm
+player.SetAngle Z 0
+@ref bow = player.PlaceAtMe 0003DC47 1 300 0
+prid $bow
+removeallitems
+additem 00025231 1
+additem 00017829 60
+equipitem 00025231
+equipitem 00017829
+setav marksman 100
+setav aggression 100
+startcombat player
+@wait 20s
+@print $bow.GetDead
+@screenshot shot_at
+; leave: arrows stuck in the player travel with the player, the bowman stays behind
+coc WarehouseLock
+@wait load
+@wait 2s
+pcb
+@wait 2s
+coc SkingradMagesGuild
+@wait load
+@wait 2s
+pcb
+@wait 2s
+save g162probe
+@wait 3s
+@echo saved g162probe
