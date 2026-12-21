@@ -1,0 +1,117 @@
+# s_g156_escort_save (G-156): load the G-156 session autosave, move the player next to Uuras's ram 000294A7 in Skingrad, set the time to 07:55 so Uuras starts his 08:00 escort to the high pasture (the ram gets created follow packages), then save every 5 s for 90 s while the escort runs and ends. Run with --guard-heap 1. Stage the save via --ini General:SLocalSavePath=..\g156deep_saves\
+# shot: at_ram @1700
+# shot: mid @4500
+# shot: last @7400
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste player.moveto 000294A7\nset gamehour to 7.92
+1700 key_down 0x29
+1704 key_up 0x29
+1800 key_down 0x29
+1804 key_up 0x29
+1820 paste save g156c_0
+1900 key_down 0x29
+1904 key_up 0x29
+2100 key_down 0x29
+2104 key_up 0x29
+2120 paste save g156c_1
+2200 key_down 0x29
+2204 key_up 0x29
+2400 key_down 0x29
+2404 key_up 0x29
+2420 paste save g156c_2
+2500 key_down 0x29
+2504 key_up 0x29
+2700 key_down 0x29
+2704 key_up 0x29
+2720 paste save g156c_3
+2800 key_down 0x29
+2804 key_up 0x29
+3000 key_down 0x29
+3004 key_up 0x29
+3020 paste save g156c_4
+3100 key_down 0x29
+3104 key_up 0x29
+3300 key_down 0x29
+3304 key_up 0x29
+3320 paste save g156c_5
+3400 key_down 0x29
+3404 key_up 0x29
+3600 key_down 0x29
+3604 key_up 0x29
+3620 paste save g156c_6
+3700 key_down 0x29
+3704 key_up 0x29
+3900 key_down 0x29
+3904 key_up 0x29
+3920 paste save g156c_7
+4000 key_down 0x29
+4004 key_up 0x29
+4200 key_down 0x29
+4204 key_up 0x29
+4220 paste save g156c_8
+4300 key_down 0x29
+4304 key_up 0x29
+4500 key_down 0x29
+4504 key_up 0x29
+4520 paste save g156c_9
+4600 key_down 0x29
+4604 key_up 0x29
+4800 key_down 0x29
+4804 key_up 0x29
+4820 paste save g156c_10
+4900 key_down 0x29
+4904 key_up 0x29
+5100 key_down 0x29
+5104 key_up 0x29
+5120 paste save g156c_11
+5200 key_down 0x29
+5204 key_up 0x29
+5400 key_down 0x29
+5404 key_up 0x29
+5420 paste save g156c_12
+5500 key_down 0x29
+5504 key_up 0x29
+5700 key_down 0x29
+5704 key_up 0x29
+5720 paste save g156c_13
+5800 key_down 0x29
+5804 key_up 0x29
+6000 key_down 0x29
+6004 key_up 0x29
+6020 paste save g156c_14
+6100 key_down 0x29
+6104 key_up 0x29
+6300 key_down 0x29
+6304 key_up 0x29
+6320 paste save g156c_15
+6400 key_down 0x29
+6404 key_up 0x29
+6600 key_down 0x29
+6604 key_up 0x29
+6620 paste save g156c_16
+6700 key_down 0x29
+6704 key_up 0x29
+6900 key_down 0x29
+6904 key_up 0x29
+6920 paste save g156c_17
+7000 key_down 0x29
+7004 key_up 0x29
+7200 key_down 0x29
+7204 key_up 0x29
+7220 paste save g156c_18
+7300 key_down 0x29
+7304 key_up 0x29
+

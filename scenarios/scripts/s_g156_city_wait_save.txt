@@ -1,0 +1,112 @@
+# s_g156_city_wait_save (G-156): load the G-156 session autosave (Skingrad city, 20:36; ram 000294A7 holds created follow package FF00269B both as current package and in ExtraPackage), let the game run in the city with a save every 5 s, then activate the west gate door 00007DE0 and save again. Run with --guard-heap 1 so a freed package faults at once. Stage the save as weye.ess via --ini General:SLocalSavePath=..\g156deep_saves\
+# shot: loaded @1450
+# shot: before_door @5150
+# shot: last @7300
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste save g156b_0
+1600 key_down 0x29
+1604 key_up 0x29
+1800 key_down 0x29
+1804 key_up 0x29
+1820 paste save g156b_1
+1900 key_down 0x29
+1904 key_up 0x29
+2100 key_down 0x29
+2104 key_up 0x29
+2120 paste save g156b_2
+2200 key_down 0x29
+2204 key_up 0x29
+2400 key_down 0x29
+2404 key_up 0x29
+2420 paste save g156b_3
+2500 key_down 0x29
+2504 key_up 0x29
+2700 key_down 0x29
+2704 key_up 0x29
+2720 paste save g156b_4
+2800 key_down 0x29
+2804 key_up 0x29
+3000 key_down 0x29
+3004 key_up 0x29
+3020 paste save g156b_5
+3100 key_down 0x29
+3104 key_up 0x29
+3300 key_down 0x29
+3304 key_up 0x29
+3320 paste save g156b_6
+3400 key_down 0x29
+3404 key_up 0x29
+3600 key_down 0x29
+3604 key_up 0x29
+3620 paste save g156b_7
+3700 key_down 0x29
+3704 key_up 0x29
+3900 key_down 0x29
+3904 key_up 0x29
+3920 paste save g156b_8
+4000 key_down 0x29
+4004 key_up 0x29
+4200 key_down 0x29
+4204 key_up 0x29
+4220 paste save g156b_9
+4300 key_down 0x29
+4304 key_up 0x29
+4500 key_down 0x29
+4504 key_up 0x29
+4520 paste save g156b_10
+4600 key_down 0x29
+4604 key_up 0x29
+4800 key_down 0x29
+4804 key_up 0x29
+4820 paste save g156b_11
+4900 key_down 0x29
+4904 key_up 0x29
+5200 key_down 0x29
+5204 key_up 0x29
+5220 paste prid 00007DE0\nActivate player 1
+5300 key_down 0x29
+5304 key_up 0x29
+5600 key_down 0x29
+5604 key_up 0x29
+5620 paste save g156b_door_0
+5700 key_down 0x29
+5704 key_up 0x29
+5900 key_down 0x29
+5904 key_up 0x29
+5920 paste save g156b_door_1
+6000 key_down 0x29
+6004 key_up 0x29
+6200 key_down 0x29
+6204 key_up 0x29
+6220 paste save g156b_door_2
+6300 key_down 0x29
+6304 key_up 0x29
+6500 key_down 0x29
+6504 key_up 0x29
+6520 paste save g156b_door_3
+6600 key_down 0x29
+6604 key_up 0x29
+6800 key_down 0x29
+6804 key_up 0x29
+6820 paste save g156b_door_4
+6900 key_down 0x29
+6904 key_up 0x29
+7100 key_down 0x29
+7104 key_up 0x29
+7120 paste save g156b_door_5
+7200 key_down 0x29
+7204 key_up 0x29
+
