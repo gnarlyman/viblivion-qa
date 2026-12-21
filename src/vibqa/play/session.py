@@ -223,10 +223,21 @@ class PlayOptions:
     sample_interactions: bool = False
     allow_console: bool = False  # explicit opt-in for restricted game-console recovery (tcl)
     lab: bool = False  # fight lab (AI-276): the driver may also spawn a foe and restore stats by console
+    decision_mode: str = "classic"  # "classic" (default) or "situation-v1" (experimental)
 
 
 def driver_rules(options: PlayOptions) -> str:
     """Render the same view capabilities for the provider and the session journal."""
+    if options.decision_mode == "situation-v1":
+        from vibqa.play.situation_v1.context import SITUATION_SYSTEM_PROMPT
+
+        text = SITUATION_SYSTEM_PROMPT
+        if options.allow_console:
+            text += (
+                '\nPathgrid recovery is available as {"type":"snap_pathgrid"} when '
+                "pathgrid.on_pathgrid is false."
+            )
+        return text
     text = rules_file(options.senses, goal=options.goal).read_text(encoding="utf-8")
     mode = "requests a screenshot" if options.driver_images else "is text-only. Use survey for map details"
     text = text.replace("{inspect_mode}", mode)
@@ -1498,6 +1509,8 @@ class PlaySession:
             if "i0000000F" not in keys:
                 keys.append("i0000000F")
             env["VIBQA_TURN_WATCH"] = ",".join(keys)
+        if self.opt.decision_mode == "situation-v1" and os.environ.get("VIBQA_OBS_EXT") == "1":
+            env["VIBQA_OBS_EXT"] = "1"
         return env
 
     def _launch(self) -> None:
@@ -3631,6 +3644,40 @@ class PlaySession:
         n_markers: int | None = None,
         n_options: int | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Dispatch to Classic (default) or lazy experimental Situation Model v1."""
+        if self.opt.decision_mode == "situation-v1":
+            ctrl = getattr(self, "_situation_ctrl", None)
+            if ctrl is None:
+                from vibqa.play.situation_v1.runner import SituationController
+
+                ctrl = SituationController(self)
+                self._situation_ctrl = ctrl
+            return ctrl.decide(
+                mobs,
+                model_turn,
+                note,
+                nearby_refs=nearby_refs,
+                n_markers=n_markers,
+                n_options=n_options,
+            )
+        return self._decide_classic(
+            mobs,
+            model_turn,
+            note,
+            nearby_refs=nearby_refs,
+            n_markers=n_markers,
+            n_options=n_options,
+        )
+
+    def _decide_classic(
+        self,
+        mobs: dict[str, Any],
+        model_turn: int,
+        note: str,
+        nearby_refs: set[str] | None = None,
+        n_markers: int | None = None,
+        n_options: int | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Ask the driver, validate, repair once; returns (reply, decision record). Counts invalid replies."""
         repair: str | None = None
         attempts: list[dict[str, Any]] = []
@@ -4511,6 +4558,7 @@ class PlaySession:
             "build": {k: self.build.get(k) for k in ("id", "label", "git_sha", "exe_path")},
             "driver": self.driver.name,
             "model": self.driver.model,
+            "decision_mode": self.opt.decision_mode,
             "prompt_file": str(self.rules_path.name),
             "reasoning_effort": getattr(self.driver, "effort", None),
             "senses": self.opt.senses,

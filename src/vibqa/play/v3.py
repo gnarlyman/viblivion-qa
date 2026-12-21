@@ -351,8 +351,8 @@ def validate_reply_v3(
                 raise P.ActionError("retreat heal must be a boolean")
             out["heal"] = action["heal"]
         if "style" in action:
-            if action["style"] not in ("auto", "melee", "guarded", "backpedal"):
-                raise P.ActionError("attack style must be auto, melee or guarded")
+            if action["style"] not in ("auto", "melee", "guarded", "backpedal", "tactical"):
+                raise P.ActionError("attack style must be auto, melee, guarded, backpedal or tactical")
             out["style"] = action["style"]
     elif typ == "inspect" and ("yaw_deg" in action or "pitch_deg" in action):
         if menu_kind:
@@ -489,7 +489,7 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
         act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
         act["hours"] = {"type": "integer", "minimum": 1, "maximum": 24}
         act["count"] = {"type": "integer", "minimum": 1, "maximum": 999999}
-        act["style"] = {"type": "string", "enum": ["auto", "melee", "guarded", "backpedal"]}
+        act["style"] = {"type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical"]}
         act["heal"] = {"type": "boolean"}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
         act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}

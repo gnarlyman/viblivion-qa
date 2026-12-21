@@ -37,6 +37,7 @@ class StartRun(BaseModel):
     archetype: str = Field(default="", max_length=500, pattern=r"^[^\x00-\x1f]*$")
     driver: Literal["codex-cli", "claude-cli", "openai-compatible", "deepseek", "mock"]
     model: str = Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.:/@+-]{0,199}$")
+    decision_mode: Literal["classic", "situation-v1"] = "classic"
     effort: Literal["", "none", "minimal", "low", "medium", "high", "xhigh", "max"] = ""
     images: bool = False
     sample: bool = False
@@ -341,6 +342,8 @@ def _arguments(cfg: AppConfig, db: Database, body: StartRun) -> list[str]:
         argv.append("--allow-console")
     if body.cross_build:
         argv.append("--cross-build")
+    if body.decision_mode != "classic":
+        argv.extend(["--decision-mode", body.decision_mode])
     return argv
 
 
@@ -425,6 +428,7 @@ def register_start_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
                     effort=manifest.get("reasoning_effort"),
                     images=original.get("driver_images"),
                     sample=original.get("sample_interactions"),
+                    decision_mode=manifest.get("decision_mode") or original.get("decision_mode") or "classic",
                 )
         p = cfg.play
         return dict(
@@ -434,6 +438,10 @@ def register_start_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
             shim_ready=_shim(cfg).is_file(),
             max_recoveries=MAX_RECOVERIES,
             drivers={d: _driver_error(cfg, d) for d in (*MODEL_DRIVERS, "mock")},
+            decision_modes=[
+                {"id": "classic", "label": "Classic (default)"},
+                {"id": "situation-v1", "label": "Situation Model v1 (experimental)"},
+            ],
             key_status={d: _key_status(cfg, d) for d in MODEL_DRIVERS},
             defaults=dict(
                 driver=p.driver_provider,
@@ -441,6 +449,7 @@ def register_start_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
                 images=p.driver_images,
                 max_turns=p.max_turns,
                 effort=p.driver_reasoning_effort,
+                decision_mode="classic",
             ),
         )
 

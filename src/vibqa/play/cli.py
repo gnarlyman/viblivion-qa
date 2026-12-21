@@ -65,6 +65,12 @@ def add_play_parser(sub: Any) -> None:
         default=None,
         help="Default: [play.roles.driver] provider",
     )
+    st.add_argument(
+        "--decision-mode",
+        choices=("classic", "situation-v1"),
+        default="classic",
+        help="Decision architecture: 'classic' (default) or 'situation-v1' (experimental Situation Model)",
+    )
     st.add_argument("--model", help="Model ID for the selected provider, or [play.roles.driver] model")
     st.add_argument("--reasoning-effort", help="Codex CLI or DeepSeek reasoning effort, e.g. low or high")
     st.add_argument(
@@ -189,6 +195,20 @@ def add_play_parser(sub: Any) -> None:
     qualify = psub.add_parser("qualify", help="Verify all four level-ups from an earned checkpoint chain")
     qualify.add_argument("start_node", help="Locked level 1 checkpoint")
     qualify.add_argument("end_node", help="Last earned checkpoint of the campaign")
+
+    sh = psub.add_parser(
+        "situation-shadow",
+        help="Run experimental Situation Model v1 passively in shadow mode over a recorded session",
+    )
+    sh.add_argument("session_id", help="Recorded session ID containing turns.jsonl")
+    sh.add_argument("--out", type=Path, default=None, help="Optional output directory for shadow logs")
+
+    sl = psub.add_parser(
+        "situation-learn",
+        help="Offline learning loop: score Situation Model v1 sessions and update priors/cards",
+    )
+    sl.add_argument("sessions", nargs="+", help="One or more completed session IDs")
+    sl.add_argument("--write", action="store_true", help="Write updated priors.json and cards.json")
 
     for name, hlp in (
         ("status", "Print the current status (or the result once finished)"),
@@ -475,6 +495,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         driver_images=driver_images,
         allow_console=args.allow_console or bool(getattr(args, "lab", False)),
         lab=bool(getattr(args, "lab", False)),
+        decision_mode=getattr(args, "decision_mode", "classic") or "classic",
     )
     if (
         (opt.max_turns is not None and opt.max_turns <= 0)
@@ -646,6 +667,26 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         return 0 if report["passed"] else 1
     if cmd == "outcome":
         return _outcome_cmd(cfg, args)
+    if cmd == "situation-shadow":
+        from vibqa.play.situation_v1.runner import run_shadow
+
+        try:
+            summary = run_shadow(_session_dir(cfg, args.session_id), out_dir=args.out)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(summary, indent=2))
+        return 0
+    if cmd == "situation-learn":
+        from vibqa.play.situation_v1.learn import learn_from_sessions
+
+        try:
+            report = learn_from_sessions(
+                [_session_dir(cfg, s) for s in args.sessions], write=bool(args.write)
+            )
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(report, indent=2))
+        return 0
     if cmd == "nodes":
         from vibqa.play import advancement
         from vibqa.play.checkpoints import list_nodes

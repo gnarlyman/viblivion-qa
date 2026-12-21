@@ -131,6 +131,7 @@ SENSES3_SYMBOLS: dict[str, tuple[str, ...]] = {
     "get_form": ("TESForm::GetFormByNumericID",),
     "av_cond_fn": ("Script::GetActorValueConditionFunction",),
     "base_av_cond_fn": ("Script::GetBaseActorValueConditionFunction",),
+    "open_state_cond_fn": ("Script::GetOpenStateConditionFunction",),
 }
 
 # Optional, read-only view of the four wedges owned by the active persuasion menu.

@@ -2113,6 +2113,7 @@ struct PdbTelemetryConfig {
     uint64_t rvaItemCount;     // Script::GetItemCountConditionFunction(ref, form, 0, double&)
     uint64_t rvaAvCond;        // Script::GetActorValueConditionFunction(ref, (void*)av, 0, double&)
     uint64_t rvaBaseAvCond;    // Script::GetBaseActorValueConditionFunction(ref, (void*)av, 0, double&)
+    uint64_t rvaOpenStateCond; // Script::GetOpenStateConditionFunction(ref, 0, 0, double&) -> 1=open..4=closing
     uint64_t rvaQuestStageDone;// TESQuest::IsStageDone(this, UInt8)
     uint32_t offArrBase;       // NiTArray::m_pBase
     uint32_t offArrMax;        // NiTArray::m_usMaxSize (UInt16)
@@ -2385,6 +2386,7 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "item_count_fn") == 0) { g_pdb.rvaItemCount = val; return true; }
     if (_stricmp(key, "av_cond_fn") == 0) { g_pdb.rvaAvCond = val; return true; }
     if (_stricmp(key, "base_av_cond_fn") == 0) { g_pdb.rvaBaseAvCond = val; return true; }
+    if (_stricmp(key, "open_state_cond_fn") == 0) { g_pdb.rvaOpenStateCond = val; return true; }
     if (_stricmp(key, "quest_stage_done_fn") == 0) { g_pdb.rvaQuestStageDone = val; return true; }
     if (_stricmp(key, "off_arr_base") == 0) { g_pdb.offArrBase = (uint32_t)val; return true; }
     if (_stricmp(key, "off_arr_max") == 0) { g_pdb.offArrMax = (uint32_t)val; return true; }
@@ -4147,6 +4149,7 @@ struct NearbyEnt {
     int life;      // Actor::eLifeState, -1 for non-actors
     int hostile;   // in pPlayerCombatList: 1/0, -1 for non-actors or unknown
     uintptr_t actor;   // the Actor (ACHR / ACRE), 0 otherwise: health is read for the listed ones only
+    uintptr_t refPtr;  // TESObjectREFR* for doors (ft == 24) when VIBQA_OBS_EXT=1 reads GetOpenState
     int destroyed;     // TESForm::SetDestroyed (form flag 0x2000): cannot be activated, e.g. a desecrated altar
 };
 static const int kNearbyCap = 1024;
@@ -4205,6 +4208,7 @@ static void NearbyAddCell(uintptr_t cell, const float* ppos) {
         e.life = -1;
         e.hostile = -1;
         e.actor = 0;
+        e.refPtr = (ft == 24) ? ref : 0;
         e.destroyed = (flags & 0x2000u) ? 1 : 0;
         if ((e.refType == 50 || e.refType == 51) && g_pdb.offActorLife) {   // ACHR / ACRE
             e.actor = ref;
@@ -4320,25 +4324,69 @@ static void TurnAddNearby(const TurnSample& t) {
             if (cur > -1.0 && base > 0.0)
                 TurnObsAdd(",\"hp\":%.1f,\"hp_base\":%.1f", cur, base);
         }
+        // Optional assist-tier combat sensors for experimental Situation Model (VIBQA_OBS_EXT=1).
+        // Completely off for Classic runs so baseline observation JSON stays byte-identical.
+        static int g_obsExt = -1;
+        if (g_obsExt < 0) {
+            char ev[8] = {};
+            g_obsExt = (GetEnvironmentVariableA("VIBQA_OBS_EXT", ev, sizeof(ev)) > 0 && ev[0] == '1') ? 1 : 0;
+        }
+        if (g_obsExt && e.actor && e.hostile == 1 && e.life == 0 && g_pdb.rvaAvCond) {
+            typedef bool (*PFN_AvCond)(void*, void*, void*, double*);
+            double mp = -1.0, fat = -1.0;
+            __try {
+                uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+                ((PFN_AvCond)(exeBase + (uintptr_t)g_pdb.rvaAvCond))((void*)e.actor, (void*)(uintptr_t)9, nullptr,
+                                                                      &mp);
+                ((PFN_AvCond)(exeBase + (uintptr_t)g_pdb.rvaAvCond))((void*)e.actor, (void*)(uintptr_t)10, nullptr,
+                                                                      &fat);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                mp = fat = -1.0;
+            }
+            if (mp > -1.0)
+                TurnObsAdd(",\"mp\":%.1f", mp);
+            if (fat > -1.0)
+                TurnObsAdd(",\"fatigue\":%.1f", fat);
+        }
+        if (g_obsExt && e.ft == 24 && e.refPtr && g_pdb.rvaOpenStateCond) {
+            // Engine GetOpenState for doors: 0=none, 1=open, 2=opening, 3=closed, 4=closing.
+            typedef bool (*PFN_OpenState)(void*, void*, void*, double*);
+            double os = -1.0;
+            __try {
+                uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+                ((PFN_OpenState)(exeBase + (uintptr_t)g_pdb.rvaOpenStateCond))(
+                    (void*)e.refPtr, nullptr, nullptr, &os);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                os = -1.0;
+            }
+            int osi = (int)os;
+            if (osi >= 0 && osi <= 4)
+                TurnObsAdd(",\"open_state\":%d", osi);
+        }
         if (e.actor && g_pdb.offActorProcess && g_pdb.offProcSitSleep && g_pdb.rvaVtMidHighProc &&
             g_pdb.rvaVtHighProc) {
             // AI-294: sit/sleep state, read only from a middle-high or high process (the byte is beyond the
             // end of a low process). A vampire feeds on a sleeper; nothing else said who was asleep.
-            int sit = -1;
+            int sit = -1, weap = -1;
             __try {
                 uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
                 uintptr_t proc = *(volatile uintptr_t*)(e.actor + g_pdb.offActorProcess);
                 if (IsValidUserPtr(proc)) {
                     uintptr_t vt = *(volatile uintptr_t*)proc;
                     if (vt == exeBase + (uintptr_t)g_pdb.rvaVtMidHighProc ||
-                        vt == exeBase + (uintptr_t)g_pdb.rvaVtHighProc)
+                        vt == exeBase + (uintptr_t)g_pdb.rvaVtHighProc) {
                         sit = (int)*(volatile uint8_t*)(proc + g_pdb.offProcSitSleep);
+                        if (g_obsExt && g_pdb.offProcWeaponDrawn)
+                            weap = *(volatile uint8_t*)(proc + g_pdb.offProcWeaponDrawn) ? 1 : 0;
+                    }
                 }
             } __except (EXCEPTION_EXECUTE_HANDLER) {
-                sit = -1;
+                sit = weap = -1;
             }
             if (sit >= 0)
                 TurnObsAdd(",\"sit_sleep\":%d", sit);
+            if (weap >= 0)
+                TurnObsAdd(",\"weapon_drawn\":%d", weap);
         }
         TurnObsAdd("}");
     }

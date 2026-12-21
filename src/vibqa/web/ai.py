@@ -32,7 +32,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from vibqa.play import advancement, agenda, checkpoints, protocol, store
+from vibqa.play import advancement, agenda, checkpoints, journal, protocol, store
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.probe_saves import inventory_count
 
@@ -417,6 +417,30 @@ class _ThumbCache:
                 self.items.popitem(last=False)
 
 
+def _situation_snapshot(d: Path) -> dict | None:
+    """Latest Situation Model v1 belief, forecast, reflex verdict, and anomaly count (None for Classic)."""
+    sdir = d / "situation"
+    if not sdir.is_dir():
+        return None
+    meta = store.read_json_cached(sdir / "meta.json") or {}
+    belief = journal.last_line(sdir / "beliefs.jsonl")
+    forecast = journal.last_line(sdir / "forecasts.jsonl")
+    decision = journal.last_line(sdir / "decisions.jsonl")
+    reflex = journal.last_line(sdir / "reflex.jsonl")
+    anomalies = journal.read_lines(sdir / "anomalies.jsonl") if (sdir / "anomalies.jsonl").is_file() else []
+    if not any((belief, forecast, decision, anomalies)):
+        return None
+    return {
+        "mode": meta.get("mode", "situation-v1"),
+        "belief": belief,
+        "forecast": forecast,
+        "decision": decision,
+        "reflex": reflex,
+        "anomaly_count": len(anomalies),
+        "anomalies": anomalies[-5:],
+    }
+
+
 def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: int = 12) -> None:
     root = (artifacts_root / "ai_sessions").resolve()
     db_path = artifacts_root / "db" / "vibqa.sqlite"
@@ -506,8 +530,11 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         mo = _model_obs(d, st)
         character = card.pop("_character")
         plan = card.pop("_plan")
+        sit_sig = _sig(d / "situation" / "beliefs.jsonl")
         body = {
             "session": card,
+            "decision_mode": man.get("decision_mode") or "classic",
+            "situation": _situation_snapshot(d),
             "character": character,
             "plan": plan,
             "goal_text": man.get("goal_text") or st.get("goal_text"),
@@ -554,7 +581,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             ),
         }
         tag = _etag(
-            sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig,
+            sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, sit_sig,
             body["character"], plan, since, limit
         )
         return _json(request, body, tag)

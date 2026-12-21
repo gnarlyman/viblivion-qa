@@ -56,6 +56,10 @@ export async function renderStart(root, from) {
     return;
   }
   const { builds, goals, drivers, source, defaults, max_recoveries } = options;
+  const decisionModes = options.decision_modes || [
+    { id: "classic", label: "Classic (default)" },
+    { id: "situation-v1", label: "Situation Model v1 (experimental)" },
+  ];
   options.key_status ||= {};
   const group = (mode, label) => `<optgroup label="${label}">${goals.filter(g => g.mode === mode)
     .map(g => `<option value="${esc(g.id)}">${esc(title(g.id))}</option>`).join("")}</optgroup>`;
@@ -79,6 +83,8 @@ export async function renderStart(root, from) {
       ${cardHead("Driver")}
       ${select("driver", "Provider", Object.keys(drivers).map(d =>
         `<option value="${esc(d)}">${esc(providers[d] || d)}</option>`).join(""))}
+      ${select("decision_mode", "Decision mode", decisionModes.map(m =>
+        `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join(""))}
       <div class="ai-launch-fields">
         ${field("model", "Model ID", '<input name="model" class="input mono" required list="ai-models" maxlength="200" autocomplete="off" placeholder="Enter a model ID">')}
         <datalist id="ai-models"></datalist>
@@ -143,6 +149,7 @@ export async function renderStart(root, from) {
   el.images.checked = source?.images ?? defaults.images;
   el.sample.checked = source?.sample ?? false;
   el.effort.value = source?.effort || defaults.effort || "";
+  el.decision_mode.value = source?.decision_mode || defaults.decision_mode || "classic";
   if (source) el.start.value = "save";
   const selectedGoal = () => goals.find(g => g.id === el.goal.value);
   const scripted = () => el.driver.value === "mock";
@@ -350,6 +357,7 @@ export async function renderStart(root, from) {
     const body = {
       build_id: Number(el.build_id.value), goal: el.goal.value, from_node: usingSave() ? el.from_node.value : "",
       driver: el.driver.value, model: scripted() ? el.plan.value : el.model.value.trim(),
+      decision_mode: el.decision_mode.value || "classic",
       effort: el.effort.disabled ? "" : el.effort.value, label: el.label.value.trim(),
       images: !el.images.disabled && el.images.checked, sample: !el.sample.disabled && el.sample.checked,
       limit_mode: el.limit_mode.value, recoveries: el.recoveries.disabled ? 0 : Number(el.recoveries.value),

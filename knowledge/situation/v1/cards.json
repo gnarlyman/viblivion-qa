@@ -1,0 +1,275 @@
+{
+  "version": 26,
+  "description": "Structured Situation Cards migrated from viblivion-qa AI play empirical learnings (driver_clean.txt migration ledger). Classic never reads this file.",
+  "cards": [
+    {
+      "id": "combat.ledge.no_backpedal",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1,
+        "min_ledge_risk": 0.4
+      },
+      "advise": "High ledge/drop-off risk behind you: do not backpedal off the edge; hold ground guarded, funnel to a doorway, or rejoin pathgrid.",
+      "mask_options": [
+        "backpedal"
+      ],
+      "boost_options": [
+        "evade",
+        "withdraw",
+        "rejoin_path"
+      ],
+      "alpha": 10.0,
+      "beta": 2.0,
+      "provenance": [
+        "AI-287",
+        "driver_clean:ledge"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "combat.fast_charger.backpedal",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1,
+        "archetype": "fast_charger"
+      },
+      "advise": "Fast charger (wolf/clannfear/boar/mountain lion/bear): prefer tactical (fatigue-gated power-attack counters + block-kiting + lateral strafe + touch spells) over static melee.",
+      "mask_options": [
+        "melee"
+      ],
+      "boost_options": [
+        "tactical",
+        "backpedal"
+      ],
+      "alpha": 27.0,
+      "beta": 3.0,
+      "provenance": [
+        "AI-276",
+        "driver_clean:clannfear_wolf"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "combat.scamp.avoid_unnecessary_melee",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1,
+        "archetype": "scamp_skirmisher"
+      },
+      "advise": "Healthy Stunted Scamps inflict 35-50 HP in a first guarded melee exchange: bypass along mapped route or funnel to cover unless forced.",
+      "mask_options": [],
+      "boost_options": [
+        "evade",
+        "withdraw"
+      ],
+      "alpha": 20.0,
+      "beta": 13.0,
+      "provenance": [
+        "driver_clean:scamp_tower"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "combat.dremora.avoid_wounded_melee",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1,
+        "archetype": "dremora_melee",
+        "max_hp_ratio": 0.7
+      },
+      "advise": "Dremora melee hits hard and can knock you off narrow walkways: disengage, heal, or funnel through cover when below 70% HP.",
+      "mask_options": [
+        "melee"
+      ],
+      "boost_options": [
+        "evade",
+        "withdraw",
+        "drink_instant_heal"
+      ],
+      "alpha": 12.0,
+      "beta": 7.0,
+      "provenance": [
+        "driver_clean:dremora_walkway"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "combat.multi_hostile.funnel",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 2
+      },
+      "advise": "Multiple live hostiles (2v1/3v1): avoid fighting the pack together. Pull the nearest pursuer away down a corridor or through a load door (pull_and_isolate) to fight foes 1v1, and finish any lone pursuer that follows through a door before re-entering.",
+      "mask_options": [
+        "melee"
+      ],
+      "boost_options": [
+        "evade",
+        "withdraw"
+      ],
+      "alpha": 25.0,
+      "beta": 11.0,
+      "provenance": [
+        "driver_clean:multi_enemy"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "combat.ranged_caster.break_los_or_close",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1,
+        "archetype": "ranged_caster",
+        "max_hp_ratio": 0.65
+      },
+      "advise": "Wounded vs ranged caster: do not repeat blocked retreats in open ground; either break LOS at a cover/door spot (P1) or close decisively once healed.",
+      "mask_options": [],
+      "boost_options": [
+        "evade",
+        "withdraw",
+        "drink_instant_heal"
+      ],
+      "alpha": 7.0,
+      "beta": 2.0,
+      "provenance": [
+        "driver_clean:open_ground_caster"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "survival.low_hp.instant_potion",
+      "domain": "survival",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1,
+        "max_hp_ratio": 0.45,
+        "requires_potions": true
+      },
+      "advise": "HP below 45% in combat with instant Restore Health carried: open inventory and drink before trading another blow.",
+      "mask_options": [
+        "melee"
+      ],
+      "boost_options": [
+        "drink_instant_heal"
+      ],
+      "alpha": 11.0,
+      "beta": 1.0,
+      "provenance": [
+        "driver_clean:emergency_potion"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "survival.between_fights.safe_heal",
+      "domain": "survival",
+      "predicates": {
+        "mode": "game",
+        "max_hostiles": 0,
+        "max_hp_ratio": 0.75
+      },
+      "advise": "Below 75% HP with no live hostiles nearby: heal before entering the next chamber rather than opening a fresh fight wounded.",
+      "mask_options": [],
+      "boost_options": [
+        "heal"
+      ],
+      "alpha": 9.0,
+      "beta": 2.0,
+      "provenance": [
+        "driver_clean:heal_before_advancing"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "navigation.off_pathgrid.rejoin",
+      "domain": "navigation",
+      "predicates": {
+        "mode": "game",
+        "off_pathgrid": true,
+        "min_distance_to_path": 60.0,
+        "ignore_discontinuities": [
+          "cell_change",
+          "first_obs"
+        ]
+      },
+      "advise": "Standing well off the walkable pathgrid: use rejoin_path before issuing raw moves so terrain does not wedge you.",
+      "mask_options": [],
+      "boost_options": [
+        "rejoin_path"
+      ],
+      "alpha": 17.0,
+      "beta": 6.0,
+      "provenance": [
+        "AI-251",
+        "driver_clean:pathgrid"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "navigation.escape.keep_traveling_on_hostile_near",
+      "domain": "navigation",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1,
+        "max_hp_ratio": 0.7
+      },
+      "advise": "When escaping along a surveyed route, hostile_near on travel is only a pause: repeat travel along the mapped road if HP is holding instead of stopping for raw move or re-entering a dungeon door.",
+      "mask_options": [],
+      "boost_options": [
+        "withdraw"
+      ],
+      "alpha": 21.0,
+      "beta": 14.0,
+      "provenance": [
+        "ab04_60t_sitv1:t42",
+        "driver_clean:hostile_near_pause"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "navigation.high_hp.skip_optional_fountain",
+      "domain": "navigation",
+      "predicates": {
+        "mode": "game",
+        "min_hp_ratio": 0.75
+      },
+      "advise": "At 75%+ HP on an objective route, stay on the mapped route instead of detouring into enemy rooms for an optional fountain top-up.",
+      "mask_options": [],
+      "boost_options": [],
+      "alpha": 29.0,
+      "beta": 2.0,
+      "provenance": [
+        "driver_clean:fountain_75pct"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "combat.fast_charger.no_outrun",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1,
+        "max_hostiles": 1,
+        "archetype": "fast_charger",
+        "max_hp_ratio": 0.5
+      },
+      "advise": "A lone fast charger (wolf/clannfear/boar) is faster than you and cannot be outrun on open ground: if it is wounded (<35 HP), finish it with tactical (block-kite + power attack) instead of spamming failed retreats or travel.",
+      "mask_options": [],
+      "boost_options": [
+        "tactical",
+        "drink_instant_heal"
+      ],
+      "alpha": 11.0,
+      "beta": 1.0,
+      "provenance": [
+        "ab06_100t_sitv1:t58-t64"
+      ],
+      "status": "active"
+    }
+  ]
+}

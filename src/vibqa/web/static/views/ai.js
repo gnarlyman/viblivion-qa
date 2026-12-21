@@ -487,6 +487,10 @@ async function renderDetail(root, sid) {
           <summary><strong>AI goals</strong><span></span></summary>
           <div class="ai-sheet-body"></div>
         </details>
+        <details class="ai-sheet ai-situation" hidden open>
+          <summary><strong>Situation Model</strong><span></span></summary>
+          <div class="ai-sheet-body"></div>
+        </details>
         <div class="ai-guidance" hidden></div><div class="ai-breadcrumbs" hidden></div><div class="ai-obs-wrap"></div></section>
     </div>
     <section class="card">${cardHead("Turns", { sub: "newest first" })}
@@ -513,8 +517,10 @@ async function renderDetail(root, sid) {
   const stats = root.querySelector(".ai-stats");
   const character = root.querySelector(".ai-character");
   const goals = root.querySelector(".ai-goals");
+  const situationEl = root.querySelector(".ai-situation");
   let planKey;
   let characterKey;
+  let situationKey;
   const obs = root.querySelector(".ai-obs-wrap");
   const tbody = root.querySelector(".ai-events tbody");
   let since = -1;
@@ -532,7 +538,7 @@ async function renderDetail(root, sid) {
       eyebrow: ["AI Sessions", s.location || d.observation?.place].filter(Boolean).join(" · "),
       title: s.label || s.session_id,
       subtitle: `${esc(d.goal_text || "")}`,
-      actions: `${goldBadge(s)} ${buildBadge(s)} ${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
+      actions: `${d.decision_mode && d.decision_mode !== "classic" ? badge("info", d.decision_mode) + " " : ""}${goldBadge(s)} ${buildBadge(s)} ${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
         ${d.timeline_url ? `<a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}
         ${s.active ? `<button class="btn btn-danger-ghost ai-stop" ${stopping ? "disabled" : ""}>${stopping ? "Stopping…" : "Stop run"}</button>` : ""}
         ${s.checkpoint_id && s.campaign ? `<a class="btn btn-primary" href="#ai?start=1&from=${encodeURIComponent(s.checkpoint_id)}">Continue from save</a>` : ""}`,
@@ -577,6 +583,45 @@ async function renderDetail(root, sid) {
     }
     const bh = breadcrumbPanel(d.breadcrumb, d.breadcrumbs_review);
     if (bh !== breadcrumbHtml) { breadcrumbs.innerHTML = bh; breadcrumbs.hidden = !bh; breadcrumbHtml = bh; }
+    const sitJson = JSON.stringify(d.situation || null);
+    if (sitJson !== situationKey) {
+      situationKey = sitJson;
+      if (!d.situation) {
+        situationEl.hidden = true;
+      } else {
+        situationEl.hidden = false;
+        const sit = d.situation;
+        const b = sit.belief || {};
+        const f = sit.forecast || {};
+        const ex = f.exchange || {};
+        const geom = b.combat_geometry || {};
+        const sumSpan = situationEl.querySelector("summary span");
+        sumSpan.textContent = [
+          ex.recommendation ? `rec: ${ex.recommendation}` : "",
+          b.revision != null ? `rev ${b.revision}` : "",
+          sit.anomaly_count ? `${sit.anomaly_count} anomalies` : "0 anomalies",
+        ].filter(Boolean).join(" · ");
+        const hostiles = (b.hostiles || []).map(h =>
+          `<li><strong>${esc(h.name)}</strong> (${esc(h.dist)}u, ${esc(h.bearing_deg)}°, dz ${esc(h.dz)}) · ${esc(h.intent)}${h.closing_ups ? ` · closing ${esc(h.closing_ups)} u/s` : ""}${h.threat ? ` · DPS ${esc(h.threat.expected_dps)}` : ""}</li>`
+        ).join("");
+        const spots = (b.tactical_spots || []).map(p =>
+          `<li><span class="mono">${esc(p.id)}</span> ${esc(p.label)} · funnel≤${esc(p.funnel_cap)} · LOS ${p.los_broken ? "broken" : "open"} · score ${esc(p.score)}</li>`
+        ).join("");
+        const cards = (f.cards || []).map(c => `<span class="mono">${esc(c)}</span>`).join(", ");
+        const anoms = (sit.anomalies || []).map(a =>
+          `<li class="text-danger"><strong>${esc(a.kind)}</strong>: ${esc(a.detail)}</li>`
+        ).join("");
+        const reflexLine = sit.reflex ? `<div class="ai-card-line">Reflex · ${sit.reflex.continue_reflex ? "continued" : "aborted"} (<span class="mono">${esc(sit.reflex.reason)}</span>)</div>` : "";
+        situationEl.querySelector(".ai-sheet-body").innerHTML = `
+          <div class="ai-card-line">Exchange · <strong>${esc(ex.recommendation || "–")}</strong> · margin ${esc(ex.survival_margin ?? "–")} · TTK ${esc(ex.ttk_p50_s ?? "–")}s · TTD<sub>p10</sub> ${esc(ex.ttd_p10_s ?? "–")}s · P(death 10s) ${esc(ex.p_death_10s ?? "–")}</div>
+          <div class="ai-card-line">Geometry · ${esc(geom.live_hostiles ?? 0)} live hostiles (${esc(geom.in_reach_now ?? 0)} in reach, ${esc(geom.in_reach_2s ?? 0)} in 2s) · spread ${esc(geom.surround_spread_deg ?? 0)}°</div>
+          ${cards ? `<div class="ai-card-line">Active cards · ${cards}</div>` : ""}
+          ${reflexLine}
+          ${hostiles ? `<div class="ai-card-line"><strong>Tracked hostiles</strong><ul>${hostiles}</ul></div>` : ""}
+          ${spots ? `<div class="ai-card-line"><strong>Tactical spots</strong><ul>${spots}</ul></div>` : ""}
+          ${anoms ? `<div class="ai-card-line"><strong>QA Anomalies</strong><ul>${anoms}</ul></div>` : ""}`;
+      }
+    }
     const oh = obsPanel(d.observation);
     if (oh !== obsHtml) { obs.innerHTML = oh; obsHtml = oh; }
     if (since < 0 && !d.events?.length && !tbody.rows.length) {

@@ -1139,7 +1139,7 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
     # Guarded casts damage spells too, with the shield up between casts. DeepSeek v15bb
     # (`20261218_185342_52e7` t69) trained Block with a 4-damage sword swing against a 60-health
     # Timber Wolf while carrying Cold Touch (15), lost 52 HP for 18% of the wolf and fled.
-    use_magic = style in ("auto", "guarded", "backpedal")
+    use_magic = style in ("auto", "guarded", "backpedal", "tactical")
     spell, steps, frames = combat_magic.prepare(session, ref) if use_magic else (None, 0, 0)
     if session.cur.get("mode") != 1:
         return dict(outcome="menu_opened", steps=steps, frames=frames)
@@ -1154,7 +1154,9 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
         style_used = "backpedal"
     else:
         style_used = style
-    if style_used == "guarded":
+    if style_used == "tactical":
+        result = skills.attack(session, ref, spell, tactical=True)
+    elif style_used == "guarded":
         result = skills.attack(session, ref, spell, guarded=True)
     elif style_used == "backpedal":
         result = skills.attack(session, ref, spell, backpedal=True)

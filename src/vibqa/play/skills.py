@@ -2093,15 +2093,24 @@ def _nearly_dead(ent: dict[str, Any] | None) -> bool:
 
 
 def attack(
-    session: Any, ref: str, spell: dict | None = None, *, guarded: bool = False, backpedal: bool = False,
+    session: Any,
+    ref: str,
+    spell: dict | None = None,
+    *,
+    guarded: bool = False,
+    backpedal: bool = False,
+    tactical: bool = False,
 ) -> dict[str, Any]:
     """Ready the weapon (or fists), face the ref (yaw and pitch), close in and swing until it is dead.
     A foe at NEARLY_DEAD health or less is fought on past the hp_low stop.
     `backpedal` (implies `guarded`) steps back during each swing and lets a closing foe come into the
     blade with the shield up, the way a person fights a fast biter, instead of walking into its lunge.
+    `tactical` (implies `backpedal` & `guarded`, used by `situation-v1`) adds fatigue-aware pacing,
+    block-with-footwork, and anti-pin lateral circle-strafing to defeat superior/scaled foes.
     Ends `killed`, `lost`, `hp_low` (half lost or crossed half health), `low_breath`, `timeout`,
     `stuck` (blocked closing in, after the detours), `menu_opened`, `cell_changed`, or
     `exchange_reversed` (the opponent recovered the ground lost while the player took damage)."""
+    backpedal = backpedal or tactical
     guarded = guarded or backpedal
     obs = session.cur
     start_cell = obs.get("cell_id")
@@ -2109,6 +2118,11 @@ def attack(
     hp0 = obs.get("hp")
     prev_d = None  # foe distance on the last step, to tell a closing foe
     waited = 0  # backpedal: steps spent waiting behind the shield in a row
+    strafe_sign = 1  # tactical: +1 right, -1 left; flips when backpedal hits an obstacle
+    pinned_steps = 0  # tactical: consecutive low-displacement backpedal steps
+    receding_steps = 0  # tactical: consecutive steps where foe opened distance (drop approach shield to Run)
+    touch_misses = 0  # tactical: consecutive missed/ignored touch casts before falling back to melee
+    ranged_foe = False  # tactical: detected ranged damage at dist > 175u -> sprint-strafe rush, no backpedal
     player_start = _measured_hp(hp0) if guarded else None
     opponent_start = _live_opponent_hp(_find(obs, ref)) if guarded else None
     opponent_low = opponent_start
@@ -2234,7 +2248,8 @@ def attack(
         bp = _breath_pct(obs)
         if bp is not None and bp < LOW_BREATH_PCT - 10:
             return done("low_breath")
-        if frames >= ATTACK_MAX_FRAMES:
+        max_frames = getattr(session, "_attack_max_frames", None) or ATTACK_MAX_FRAMES
+        if frames >= max_frames:
             return done("timeout")
         player_hp = _measured_hp(hp) if guarded else None
         if (
@@ -2275,11 +2290,49 @@ def attack(
         )
         unknown_pace = prev_d is None  # first look: assume it may be charging
         closing = prev_d is not None and d < prev_d - BACKPEDAL_CLOSING
+        receding_steps = receding_steps + 1 if (prev_d is not None and d > prev_d + 4.0) else 0
         prev_d = d
+        # Tactical: if VIBQA_OBS_EXT=1 reports live MP >= 20 on a CREA (Scamp, Imp, etc.),
+        # immediately classify as a ranged caster so we sprint-strafe rush instead of backpedaling.
+        if tactical and not ranged_foe and ent.get("type") == "CREA":
+            for raw_n in obs.get("nearby") or ():
+                if isinstance(raw_n, dict) and P.fmt_id(P.parse_hex_id(raw_n.get("ref"))) == ref:
+                    if isinstance(raw_n.get("mp"), (int, float)) and float(raw_n["mp"]) >= 20.0:
+                        ranged_foe = True
+                    break
+        # Tactical multi-enemy anti-surround: detect nearest secondary hostile and steer strafe_sign
+        # away from its flank so the primary target stays between us and the second foe (body-blocking).
+        has_flanker = False
+        if tactical:
+            nearest_other: tuple[float, float] | None = None
+            for other in P.nearby_raw(obs):
+                if (
+                    other.get("ref") != ref
+                    and other.get("hostile") == 1
+                    and other.get("dead") == 0
+                    and other.get("pos")
+                ):
+                    od = float(other.get("dist") or 9999.0)
+                    if od < 550.0 and (nearest_other is None or od < nearest_other[0]):
+                        ob = P.bearing_deg(obs["pos"], yaw, other["pos"])
+                        nearest_other = (od, ob)
+            if nearest_other is not None:
+                has_flanker = True
+                strafe_sign = -1 if nearest_other[1] >= 0.0 else 1
         # On slopes the distance from our eyes to a point near an actor's
         # feet can overstate the gap. Preserve a verified close pick for touch.
+        weak_tactical_spell = bool(
+            tactical
+            and spell
+            and (
+                float(spell.get("damage") or spell.get("magnitude") or 15.0) < 10.0
+                or "absorb health" in str(spell.get("name") or "").lower()
+            )
+        )
         can_cast = (
-            spell and lined_up and ent["hostile"] and ent["dead"] == 0 and _target_ref(obs) == ref
+            spell and not weak_tactical_spell
+            and lined_up and ent["hostile"] and ent["dead"] == 0
+            and _target_ref(obs) == ref
             and (d3 <= ATTACK_REACH or math.dist(obs["pos"], ent["pos"]) <= PICK_DIST)
             and (obs.get("possessions") or {}).get("selected_spell") == spell["id"]
             and (obs.get("mp") or 0) >= spell["cost"] + spell.get("reserve", 0.0) and not swimming(obs)
@@ -2297,43 +2350,112 @@ def attack(
                 kind, lines, f = "touch_recover", [], min(P.SHIM_FPS, TOUCH_INTERVAL - elapsed)
                 if guarded and f > 2:  # shield up while the next cast recovers
                     lines = ["0 mouse_button 1 down", f"{f - 1} mouse_button 1 up"]
+                    if tactical:
+                        mv_key = ("right" if strafe_sign > 0 else "left") if pinned_steps else "back"
+                        mv = P.KEY_DIK[mv_key]
+                        lines += [f"0 key_down 0x{mv:02X}", f"{f - 1} key_up 0x{mv:02X}"]
                     guards += 1
                 last_cast = None
             else:
                 key = P.KEY_DIK["cast"]
-                lines = [f"0 key_down 0x{key:02X}", f"3 key_up 0x{key:02X}"]
+                if tactical:
+                    # Fire cast immediately on frame 0 so fast chargers don't lunge first;
+                    # backstep at frame 22 against melee foes, but stay close against ranged casters.
+                    lines = [f"0 key_down 0x{key:02X}", f"3 key_up 0x{key:02X}"]
+                    if not ranged_foe and d3 < ATTACK_REACH * 0.90:
+                        back = P.KEY_DIK["back"]
+                        lines += [f"22 key_down 0x{back:02X}", f"{P.SHIM_FPS - 1} key_up 0x{back:02X}"]
+                else:
+                    lines = [f"0 key_down 0x{key:02X}", f"3 key_up 0x{key:02X}"]
                 kind, f = "touch_cast", P.SHIM_FPS
                 last_cast = now_frame if type(now_frame) is int else None
         elif (
-            guarded and guards <= swings and lined_up and d3 <= ATTACK_REACH
-            and _target_ref(obs) == ref and not swimming(obs)
+            tactical
+            and not swimming(obs)
+            and isinstance(obs.get("fatigue"), (int, float))
+            and float(obs["fatigue"]) < 35.0
+            and not _nearly_dead(ent)
+            and d3 <= ATTACK_REACH * 1.25
+        ):
+            # Fatigue-aware counter-guard: low fatigue cuts weapon damage up to 50% in Oblivion.
+            # Hold shield while kiting/strafing for 0.6s to recover fatigue and absorb lunges.
+            hist.clear()
+            guards += 1
+            f = n + 36
+            lines.extend([f"{n} mouse_button 1 down", f"{f - 2} mouse_button 1 up"])
+            mv = P.KEY_DIK["right" if strafe_sign > 0 else "left"] if pinned_steps else P.KEY_DIK["back"]
+            lines += [f"0 key_down 0x{mv:02X}", f"{f - 1} key_up 0x{mv:02X}"]
+            kind = "block_recover"
+        elif (
+            guarded
+            and (guards * 2 <= swings if (tactical and ranged_foe) else guards <= swings)
+            and lined_up
+            and d3 <= ATTACK_REACH
+            and _target_ref(obs) == ref
+            and not swimming(obs)
+            and not (tactical and _nearly_dead(ent))
         ):
             # Alternate a short right-button hold with a normal attack. A delivered
             # input alone is no proof that a blow landed or the Block skill advanced.
             hist.clear()
             guards += 1
-            f = n + P.SHIM_FPS * 3 // 4
+            f = n + (
+                P.SHIM_FPS // 2
+                if (tactical and (ranged_foe or ent.get("type") == "NPC_"))
+                else P.SHIM_FPS * 3 // 4
+            )
             lines.extend([f"{n} mouse_button 1 down", f"{f - 2} mouse_button 1 up"])
+            if tactical:
+                # Move while blocking so charging foes (Boar, Mountain Lion) can't flank behind shield.
+                back = P.KEY_DIK["back"]
+                strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
+                if pinned_steps > 0 or ranged_foe or has_flanker:
+                    lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
+                    if not ranged_foe and pinned_steps == 0:
+                        lines += [f"0 key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
+                else:
+                    lines += [f"0 key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
+                    if guards % 2 == 0:
+                        lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
             kind = "block"
         elif d3 > ATTACK_REACH or not lined_up:
             f = max(STEP_FRAMES, n + 1)
             # Guarded: keep the shield up while a hostile is about to close. Haiku v17p took four
             # boar hits of 18 HP in the approach steps between its few explicit blocks.
+            # Against a detected ranged caster (ranged_foe=True), shields don't block spells and
+            # stop Run: drop shield outside 155u and sprint-strafe diagonally to close the gap!
             shielded = (
-                guarded and ent.get("hostile") == 1 and ent.get("dead") == 0
-                and d3 <= GUARD_APPROACH and not swimming(obs)
+                guarded
+                and ent.get("hostile") == 1
+                and ent.get("dead") == 0
+                and d3 <= GUARD_APPROACH
+                and not swimming(obs)
+                # Against a detected ranged caster (ranged_foe=True), shields don't block spells and
+                # stop Run: drop shield completely during close_in so a backpedaling Scamp/Imp
+                # cannot kite us at 145-155u!
+                and not (tactical and ranged_foe)
                 # AI-319: only while it comes at us or is about to reach us. A raised shield also
                 # stops Run: DeepSeek 5538 walked behind it for 30 steps while a Marauder kept 200 away.
-                and (closing or unknown_pace or d3 <= GUARD_RUN_IN)
+                # Tactical keeps the shield raised inside 260u vs melee lungers, dropping it to Run
+                # when a foe actively recedes for 2+ steps.
+                and (
+                    closing
+                    or unknown_pace
+                    or d3 <= (260.0 if (tactical and receding_steps < 2) else GUARD_RUN_IN)
+                )
             )
             if shielded:
                 lines.extend(["0 mouse_button 1 down", f"{f - 1} mouse_button 1 up"])
-            if backpedal and shielded and closing and waited < BACKPEDAL_MAX_WAIT:
+            if backpedal and shielded and closing and not ranged_foe and waited < BACKPEDAL_MAX_WAIT:
                 hist.clear()  # it is coming: wait for it behind the shield, do not walk into the lunge
                 waited += 1
             elif abs(b) <= WALK_MAX_BEARING and d3 > ATTACK_CLOSE:
                 waited = 0
                 lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
+                if tactical and ranged_foe and d3 > 160.0:
+                    # Zig-zag diagonal strafe while rushing a caster/archer to evade projectiles
+                    strafe = P.KEY_DIK["right" if (steps % 4) < 2 else "left"]
+                    lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
                 # Match overland travel speed while pursuing a retreating opponent.
                 # Release Run before fine positioning, guarding or swinging.
                 if (
@@ -2353,11 +2475,39 @@ def attack(
             # AI-324: guarded raises the shield next, and a block cancels a swing still under way.
             # DeepSeek 192d's blows landed 30+ frames after the press; each swing followed by a block
             # did no damage to a Boar while it took 38 HP.
-            f = n + (GUARDED_SWING_FRAMES if guarded else 30)
-            lines += [f"{n} mouse_button {LMB} down", f"{n + 8} mouse_button {LMB} up"]
+            # Tactical mode unleashes a 2.5x Power Attack (22-frame LMB hold) when fatigue >= 85
+            # to break enemy blocks and multiply DPS against superior foes.
+            cur_fat = float(obs["fatigue"]) if isinstance(obs.get("fatigue"), (int, float)) else 0.0
+            # Chain 2.5x Power Attacks vs humanoids/ranged casters; alternate normal (30f) &
+            # power (54f) vs fast melee beasts so leaps don't catch us mid-windup.
+            power_atk = (
+                tactical
+                and not swimming(obs)
+                and cur_fat >= 95.0
+                and (ranged_foe or ent.get("type") == "NPC_" or guards > 0 and swings % 2 == 1)
+            )
+            hold_f = 22 if power_atk else 8
+            f = n + (54 if power_atk else (GUARDED_SWING_FRAMES if guarded else 30))
+            lines += [f"{n} mouse_button {LMB} down", f"{n + hold_f} mouse_button {LMB} up"]
             if backpedal and not swimming(obs):
-                back = P.KEY_DIK["back"]  # swing while stepping back out of its reach
-                lines += [f"0 key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
+                if tactical and ranged_foe:
+                    # Stay in a ranged caster's face while circling laterally so they can't kite
+                    strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
+                    lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
+                    lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
+                elif tactical and power_atk and ent.get("type") == "NPC_" and d3 > ATTACK_REACH * 0.65:
+                    # Forward Power Attack vs humanoids (NPC_): lunge forward during LMB hold to
+                    # close distance and break shields (beasts/CREA charge into our backstep instead).
+                    lines += [f"0 key_down 0x{fwd:02X}", f"{n + hold_f + 4} key_up 0x{fwd:02X}"]
+                elif tactical and pinned_steps > 0:
+                    strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
+                    lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
+                else:
+                    back = P.KEY_DIK["back"]  # swing while stepping back out of its reach
+                    lines += [f"0 key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
+                    if tactical and (has_flanker or d3 < ATTACK_REACH * 0.70):
+                        strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
+                        lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
             elif d3 > ATTACK_CLOSE:  # a fish keeps moving: keep closing while the swing runs
                 lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
             swings += 1
@@ -2367,11 +2517,28 @@ def attack(
             P.TurnFile(seq=session.seq, frames=f, stop_on_target=False, lines=sorted(lines, key=_frame_of)),
             kind,
         )
+        if tactical and not ranged_foe and d3 > (175.0 if ent.get("type") == "CREA" else 235.0):
+            hp_p, hp_c = prior.get("hp"), obs.get("hp")
+            if isinstance(hp_p, (int, float)) and isinstance(hp_c, (int, float)) and hp_p - hp_c >= 5.0:
+                ranged_foe = True  # took damage outside melee reach -> switch to sprint-strafe rush!
+        if tactical and kind in ("block", "block_recover", "swing") and prior.get("pos") and obs.get("pos"):
+            moved_xy = _dist_xy(prior["pos"], obs["pos"])
+            if moved_xy < 18.0:
+                pinned_steps += 1
+                strafe_sign = -strafe_sign
+            else:
+                pinned_steps = 0
         if kind == "touch_cast":
             now = _find(obs, ref) or {}
             hp, left = ent.get("hp"), now.get("hp")
             casts.append(dict(name=spell["name"], target_hp=[hp, left], mp=[prior.get("mp"), obs.get("mp")]))
-            if hp is None or left is None or left >= hp or obs.get("mp", 0) >= prior["mp"]:
+            mp_spent = obs.get("mp", 0) < prior["mp"]
+            dmg_done = hp is not None and left is not None and left < hp
+            if dmg_done and mp_spent:
+                touch_misses = 0
+            elif tactical and not mp_spent and touch_misses < 1:
+                touch_misses += 1  # tolerate one animation-lock ignore; abandon on 0-dmg whiff
+            else:
                 spell = None  # No measured change or cost. Fall back to melee.
         steps += 1
         frames += int(obs.get("frames_run", 0))
