@@ -92,4 +92,19 @@ G-154 said this crash had no dump. It had one: the session had already moved it 
   ```
   Wait 2 hours, then `player.moveto 000294A7` and `save`. Expected: a crash (in the save, or in the process update).
 
+**Fix verification · 2026-12-20 (passed).** Fork PR [gnarlyman/viblivion#41](https://github.com/gnarlyman/viblivion/pull/41) `3883442`, build 344 `g156-resurrect-3883442`: `Actor::Resurrect` calls `RemovePackageExtra()` when the created current package == ExtraPackage.
+- `s_g156_inn_evp_first`, same inputs as V#13627-13633, fresh save slots:
+
+  | Run | Guard heap | Result |
+  |---|---|---|
+  | V#13640 | 1 | exit 0, 7 saves |
+  | V#13641 | 1 | exit 0, 7 saves |
+  | V#13643 | 0 | exit 0, 7 saves (about 1.6 MB) |
+  | V#13644 | 0 | exit 0, 7 saves (about 1.6 MB) |
+
+  The page heap catches no freed read. Before the fix, both builds crashed 4 of 4: V#13628 / V#13633 on `main`, V#13627 / V#13632 on probe 342.
+- The V#13633 crash save is truncated at exactly 917504 bytes, the same size as the original G-156 crash save.
+- Saves (save scan `pkgscan.work`): the input save has `FF00269B` as both the ExtraPackage and the process package of ram `000294A7`. After the fix, the ram holds no created package in g156i_0 or g156i_5.
+- The V#13627 path is closed by the same change. `UpdateHighList` (ProcessLists.cpp:3886-3890) takes `pact->GetExtra()->GetPackageExtra()` of each follower, which is the ram's ExtraPackage, and prefers it over the process package. The new process has no stale package. No extra change needed.
+
 **Proposed fix.** In `Actor::Resurrect`, before `delete pCurrentProcess`, drop an ExtraPackage that holds a created package (`pDataHandler->IsFormIDCreated(m_Extra.GetPackageExtra()->GetFormID())`) with `m_Extra.RemovePackageExtra()`. A respawn resets AI anyway. A broader option: `~LowProcess` clears its own actor's ExtraPackage when it deletes that same package. The logic matches vanilla, so this is likely a latent vanilla bug (inferred). A source-side guard also works: in `CreateFollowforEscort` (LowProcess.cpp:1852), skip `SetPackageExtra` when the current package is created (`IsFormIDCreated`), so ExtraPackage never aliases a process-owned package. The fix is not yet tested; re-run `s_g156_inn_evp_first` with `--guard-heap 1` to verify it.
