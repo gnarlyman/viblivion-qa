@@ -111,3 +111,47 @@ The triage matched all 46 dumps in `E:\ViblivionQA\dumps` and 17 more in session
   - The upper bound is about 7% at 95% confidence. The crashed AI sessions ran much longer and included combat.
 - **Retail comparison: not possible through the harness.** The Retail stand-in ends the run with `ExitProcess` from Present, so CRT static teardown never runs (R#13570 exit 0 means nothing here). It needs a real `qqq` on `Oblivion.exe` after a long session.
 - **Verdict:** open, unverified on `main`. The likely cause is a destruction-order bug in game code.
+
+## Root cause and deterministic repro · 2026-12-20 (`origin/main` `515fed2`)
+
+**Verdict: cause confirmed in source and dumps; deterministic crash reproduced on `main` with a test trigger; fork fix passes.** Game Issue (`viblivion`) / `Rendering / Vulkan / Shader` (quit-time teardown order).
+
+**Mechanism (`515fed2`):**
+- Quit runs `Renderer::Kill(true)` (`Main.cpp:5349`) → `BSShaderManager::Free(true)` (`BSShaderManager.cpp:1250-1268`). A shader slot whose shader still has more than one reference only logs "Shader %i is leaking"; the shader is **not destroyed**.
+- Each shader destructor empties its static arrays (`Lighting30Shader.cpp:1280-1291`, `SpeedTreeBranchShader.cpp:795-802`, `ShadowLightShader.cpp:3581-3590`, ...). A leaked shader never runs it.
+- `NiStaticDataManager::Shutdown` (`Main.cpp:5352`) → `NiDX9RendererSDM::Shutdown` (`NiDX9RendererSDM.cpp:157`) → `NiD3DPass::ShutdownPools` (`NiD3DPass.cpp:575-579`) deletes the pass pool (`new NiD3DPass[n]` containers, CRT heap on x64). The renderer is released by `Renderer::Kill`.
+- After `WinMain` returns, the CRT destroys the still-filled static arrays: `NiPointer<NiD3DPass>` → `DecRefCount` on freed pass memory (`+0x6b1ac`), or `NiPointer<NiD3DVertexShader>` → `NiDX9Renderer::PurgeVertexShader` on the freed renderer (`+0x5f47f6`).
+- "Last element": the `eh vector destructor iterator` walks from the end, so `[n-1]` is released first and faults first.
+- Exposed static arrays: `Lighting30Shader::spPass[54]`, `::spVertexShader[32]`, `g_aspLighting30PixelShadersA/B[39]`, `ShadowLightShader::spPass[]`, `::pVertexShader[129]`, `::pPixelShader[]`, `PrecipitationShader::spPass[1]`, `::spVertexShader[4]`, `::spPixelShader[2]`, `g_aspSkinPasses[20]`, `g_aspParallaxPasses[60]`, `g_aspSpeedTreeBranchPasses[28]`.
+
+**Dumps (build 323 PDB, cdb):**
+- `1c99` (`PurgeVertexShader`) is the **same root cause**: CRT array destructor over `Lighting30Shader::spVertexShader`, element 31 of 32; the vertex shader's renderer is unmapped. All 54 `Lighting30Shader::spPass` entries are still set.
+- `d37f`: only the Lighting30 arrays are set; every other static array is null (those shaders were destroyed). `5108`: all 28 `g_aspSpeedTreeBranchPasses` set.
+- **What leaks the shader** (memory scan for references to the shader object):
+  - `d37f`, `1c99`: `Lighting30Shader` is held by 20 live `NiTriShape`s named `BodyBox*:0` and `Bip01 ectoplasm:0`, i.e. two ghost creature meshes (`Creatures\Ghost\Skeleton.nif`) still alive at quit.
+  - `5108`: `SpeedTreeBranchShader` is held by 80 live `NiTriStrips` (tree branches).
+  - `d1f9` is inconclusive (holder names unreadable); in `f3d7` the static-data region reads as garbage.
+- So the rare part is the **leak**: some geometry outlives `delete tes` after long exterior play. Once a shader leaks, the crash is close to certain (below). The unmapped-memory theory was secondary.
+
+**Deterministic test.** Fork diagnostic branch `diag/g154-static-pass-report` (`205c9f6`):
+- `G154.log` lists the slots still referenced at `Free`, and every static entry still set after `Renderer::Kill` and after `NiStaticDataManager::Shutdown`.
+- `VIBLIVION_G154_HOLD=4,26` keeps one extra reference on slot 4 (`SpeedTreeBranchShader`) and slot 26 (`Lighting30Shader`), as the leaked ghost and tree geometry does.
+- Scenario `s_walk`, `--shim`:
+
+| Arm | Build | Exit | `G154.log` after Shutdown | Runs |
+|---|---|---|---|---|
+| main + hold | 340 (`205c9f6`) | **4/4 `0xC0000005`** | 173 entries set | V#13584-13587 |
+| fix + hold | 341 (`756520f`) | **4/4 exit 0** | 0 | V#13590-13593 |
+| main, no hold | 340 | 2/2 exit 0 | 0 | V#13594-13595 |
+
+- The main+hold dumps match the AI sessions: `NiPointer<NiD3DPass>::~NiPointer+0xc` with `rbx=0x35` (`Lighting30Shader::spPass[53]`), and `PurgeVertexShader+0x6` with `rbx=0x1f` (`spVertexShader[31]`). `--guard-heap` was not needed.
+
+**Fix prototype** (fork `fix/g154-static-shader-arrays-at-quit`, `e0ff6d2` plus comment reword `24d5ca9`, one file): `BSShaderManager::Free(true)` calls `ReleaseStaticShaderData()` right after the slot loop. It empties every array listed above while the pass pool and the renderer still exist.
+- Sweep subset (build 343 = fix only, vs 337 = `main`): 8 scenarios, all 16 games exit 0, verdicts the same per scenario (`s_nitime_sky`/`s_nitime_door_fast` fail on both builds alike; `s_nitime_resume` 99.3% vs 99.62% head, within noise). Fix V#13605-13613, main V#13614-13621. No regression seen.
+
+**Limitations:**
+- The trigger is synthetic. A natural scripted leak was not found: placing two `CreatureGhost` and two `SummonGhost` with `placeatme` and then `killall` gave no leak (V#13598-13601). The screenshot showed the inn interior with no ghost in view, so this probe is inconclusive.
+- Why ghost and tree geometry outlives `delete tes` is a separate leak, still open.
+- Vanilla has the same order: `Free` is PC1.2.1 `0x007B8530`, and the `WinMain` tail is the same. Its x86 pool memory sits in Bethesda's `MemoryHeap`, which stays mapped until the end, so the stale release is probably silent there. Not tested on Retail.
+
+The geometry leak that leaves the shader referenced at quit is tracked as [G-163](../G-163/README.md).
