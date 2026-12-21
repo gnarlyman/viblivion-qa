@@ -230,6 +230,22 @@ class World:
                 if target_world is not None and self._cells[record.cell].world is not None:
                     self._incoming[target_world].append((record, dest))
 
+    def placed_name(self, ref: str | int | None) -> str | None:
+        """The master file's name for a placed reference. AI-338: Knights of the Nine gives each chapel's
+        Altar of the Nine a base of its own, so the live altar in Chorrol (`00010491`, base `01000E6A`)
+        had no name, and survey dropped the master file's entry for it as live. Haiku e479 walked out of
+        the chapel and back again looking for it."""
+        key = parse_hex_id(ref) if isinstance(ref, str) else ref
+        if key is None:
+            return None
+        names = self.__dict__.get("_placed_names")
+        if names is None:
+            names = {
+                r.ref: self._name(r) for kinds in self._by_type.values() for rs in kinds.values() for r in rs
+            }
+            self._placed_names = names
+        return names.get(key) or None
+
     def _space(self, cell: int) -> Space:
         world = self._cells[cell].world
         return (False, cell) if world is None else (True, world)
@@ -397,6 +413,13 @@ class World:
             key in self._map_points or any(r.kind == "CELL" for r in self._by_name.get(key, ()))
         ))
 
+    def known_town(self, name: str) -> bool:
+        """A place the map knows only by its parts: "Anvil" has "Anvil Main Gate" and "Castle Anvil"."""
+        key = _words(name)
+        return bool(key) and (self.known_place(name) or any(
+            point.startswith(key + " ") or point.endswith(" " + key) for point in self._map_points
+        ))
+
     def location_label(self, cell_id: str, pos: list[float] | None) -> str:
         """A viewer label. A nearby landmark does not establish entry, discovery or travel access."""
         cell = self._cells.get(parse_hex_id(cell_id))
@@ -448,6 +471,10 @@ class World:
             window = f"{start:02d}:00-{(start + duration) % 24:02d}:00"
             active = known_hour and (hour - start) % 24 < duration
             hit = {"place": place, "hours": window, "conditional": conditional}
+            # AI-298: "Fighters Guild" is in every town. Haiku v17bw waited in Skingrad's for Modryn
+            # Oreyn, whose guild is Chorrol's. Name the town when the place does not.
+            if (town := self._region(cell)) and town.casefold() not in place.casefold():
+                hit["town"] = town
             if known_hour:
                 hit["now"] = bool(active)
             if (uncertain, active, hit) not in options:

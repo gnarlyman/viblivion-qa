@@ -402,3 +402,20 @@ def test_openai_compatible_key_can_be_saved_and_other_drivers_reject_it(launch):
     assert c.post("/api/ai/keys/codex-cli", headers=HEADERS, json={"api_key": key}).status_code == 404
     assert c.delete("/api/ai/keys/mock", headers=HEADERS).status_code == 404
     assert c.delete("/api/ai/keys/openai-compatible").status_code == 403
+
+
+def test_a_cross_build_start_continues_a_checkpoint_from_another_build(launch):
+    # Continue AI play on a newer game build (build 4 here) from a checkpoint saved on build 1.
+    c = launch.client
+    body = dict(launch.body, build_id=4)
+    assert c.post("/api/ai/sessions", headers=HEADERS, json=body).status_code == 422
+    res = c.post("/api/ai/sessions", headers=HEADERS, json=dict(body, cross_build=True))
+    assert res.status_code == 201, res.text
+    ((argv, _),) = launch.captured
+    parser = argparse.ArgumentParser()
+    add_play_parser(parser.add_subparsers())
+    a = parser.parse_args(argv[5:])
+    assert (a.build_id, a.from_node, a.cross_build) == (4, NODE, True)
+    no_node = {k: v for k, v in body.items() if k != "from_node"}
+    refused = c.post("/api/ai/sessions", headers=HEADERS, json=dict(no_node, cross_build=True))
+    assert refused.status_code == 422

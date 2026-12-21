@@ -42,6 +42,9 @@ def is_road_sign(world: Any, name: str) -> bool:
     return key in CITY_SIGNS or bool(hasattr(world, "known_place") and world.known_place(name))
 
 
+SLEEP_QUERIES = frozenset({"sleeping", "asleep", "sleeper", "sleepers"})
+
+
 def _live(session: Any, query: str) -> list[dict[str, Any]]:
     matches = []
     group = _GROUPS.get(query)
@@ -59,7 +62,11 @@ def _live(session: Any, query: str) -> list[dict[str, Any]]:
             dest = door_context(session.world, [], obj["ref"]).get("leads_to")
             if dest and dest.casefold() not in name.casefold():
                 name = f"{name} to {dest}"
-        if group:
+        if query in SLEEP_QUERIES:
+            # AI-294: "who is asleep here" (a vampire feeds on a sleeper), from the process state.
+            if not actor or obj["dead"] or not P.rest_state(obj).get("asleep"):
+                continue
+        elif group:
             if kind not in group:
                 continue
             if query in ("loot", "corpse") and actor and not obj["dead"]:
@@ -84,6 +91,7 @@ def _live(session: Any, query: str) -> list[dict[str, Any]]:
             hit["dead"] = bool(obj["dead"])
             if obj["hostile"] is not None:
                 hit["hostile"] = bool(obj["hostile"])
+            hit.update(P.rest_state(obj))
         matches.append(hit)
     return sorted(matches, key=lambda hit: math.dist(session.cur["pos"], hit["pos"]))
 
@@ -421,8 +429,29 @@ def schedule_hint(session: Any, query: str) -> dict | None:
                 check="Compare the spoken hours with your clock. A routine may be private. "
                       "If safe, use press wait_menu to try another time and check for a live sighting.",
             )
-        return schedule
+        return _in_another_town(session, schedule)
     return None
+
+
+def _in_another_town(session: Any, schedule: dict | None) -> dict | None:
+    # AI-299: Haiku v17bx read "town: Chorrol" for Modryn Oreyn, but the hint still said to wait,
+    # so it waited in Skingrad's guild until the stall detector ended the run.
+    if not schedule:
+        return schedule
+    towns = {p.get("town") for p in schedule.get("possible_places") or ()}
+    here = ""
+    if (region := getattr(session.world, "region", None)) and session.cur.get("cell_id"):
+        here = region(session.cur["cell_id"])
+    if len(towns) != 1 or None in towns or not here or here.casefold() == next(iter(towns)).casefold():
+        return schedule
+    town = next(iter(towns))
+    out = {k: v for k, v in schedule.items() if k not in ("if_not_seen_now", "not_scheduled_now")}
+    out["elsewhere"] = {
+        "town": town, "you_are_in": here,
+        "hint": f"{schedule.get('name', 'They')} keeps to {town}, not {here}. Waiting or searching here will "
+                f"not find them. Travel to {town} (fast_travel if it is eligible), then survey again.",
+    }
+    return out
 
 
 def empty_survey_hint(query: str) -> str:
@@ -769,6 +798,19 @@ def _floor_crossing(session, cell, goal):
     return min(choices, key=lambda option: option[0])[1] if choices else None
 
 
+# Portable things a player carries: a "path to Anvil" survey is never after a book titled "Guide to Anvil".
+_ITEM_TYPES = frozenset(
+    {"BOOK", "ALCH", "INGR", "MISC", "WEAP", "ARMO", "CLOT", "KEYM", "SGST", "SLGM", "AMMO", "APPA"}
+)
+
+
+def _named_item(hit: dict[str, Any], term: str) -> bool:
+    """AI-313: Haiku v17cr surveyed "path to Anvil" in Chorrol and got five "Guide to Anvil" books; it
+    walked back into the Fighters Guild and read one twice. An item matches a path query only by its
+    exact name."""
+    return hit.get("type") in _ITEM_TYPES and str(hit.get("name") or "").casefold() != term
+
+
 def survey(session: Any, query: str) -> list[dict[str, Any]]:
     """Live hits first, then master-file destinations. A path query samples nearby graph branches."""
     obs, world = session.cur, session.world
@@ -789,6 +831,10 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         term = term[:-1]
     if term == "enemies":
         term = "enemy"
+    if "cure disease" in term and not term.startswith("spell merchant"):
+        # AI-310: Haiku v17ck surveyed "potion merchant Cure Disease" (no hits) for 100 turns; the spell
+        # lists of spell merchants are searchable by effect.
+        term = "spell merchant cure disease"
     hits: list[dict[str, Any]] = []
     services = (
         "trainer", "potion merchant", "armor merchant", "repair service", "spell merchant",
@@ -882,13 +928,20 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         if term not in ("loot", "corpse") and (path_query or len(hits) > _LIMIT or term not in _GROUPS):
             hits.sort(key=lambda hit: hit.get("dead") is True)
         if path_query:
+            hits = [h for h in hits if not _named_item(h, term)]
             _rank_door_routes(session, hits)
         if world and len(hits) < _LIMIT and term not in ("enemy", "corpse", "loot"):
             live = {obj["ref"] for obj in P.nearby_raw(obs)}
             actors = {h["name"].casefold() for h in hits if "dead" in h}
-            for hit in world.search(term, cell, pos, limit=_LIMIT):
+            # AI-313: a path to a town wants its doors; books and smithing anvils nearer by filled the page.
+            town = path_query and hasattr(world, "known_town") and world.known_town(term)
+            for hit in world.search(term, cell, pos, limit=_LIMIT * 40 if town else _LIMIT):
                 if hit.get("ref") in live or (hit["type"] == "SPAWN" and hit["name"].casefold() in actors):
                     continue
+                if path_query and _named_item(hit, term) or town and hit["type"] not in ("DOOR", "CELL"):
+                    continue
+                if len(hits) >= _LIMIT:
+                    break
                 if (
                     term not in _GROUPS
                     and term not in ("spawn", "place")
@@ -1149,6 +1202,63 @@ def _aim_at_bed(session: Any, bed: dict[str, Any], result: dict[str, Any]) -> di
     return {**result, "outcome": outcome, "steps": steps, "frames": frames}
 
 
+BED_SIDE_RADIUS = 90.0  # AI-341: stand this far from a bed on each side to find an unblocked view
+BED_SIDES = 4
+BED_BLOCKERS = ("STAT", "TREE", "ACTI", "DOOR")  # solid scenery that can hide a bed from one side
+
+
+def _bed_blocker(target: dict[str, Any] | None) -> bool:
+    """Scenery, or a body lying on the bed, that took the pick meant for the bed."""
+    if not target:
+        return False
+    kind = target.get("type")
+    return kind in BED_BLOCKERS or (kind in ("NPC_", "CREA") and target.get("dead") is True)
+
+
+def _bed_from_sides(session: Any, bed: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    """AI-341: a bedroll inside a tent (or behind a wall) can't be picked from the blocked side. The
+    crosshair lands on the tent. Walk to the bed's other sides and aim again from each."""
+    blocker = P.target_of(session.cur, {})
+    if result.get("outcome") != "arrived_no_target" or not _bed_blocker(blocker):
+        return result
+    frames, steps = result["frames"], result["steps"]
+    centre = bed["pos"]
+    tried = 0
+    pos = session.cur.get("pos") or centre
+    sides = [
+        [centre[0] + BED_SIDE_RADIUS * math.cos(2 * math.pi * k / BED_SIDES),
+         centre[1] + BED_SIDE_RADIUS * math.sin(2 * math.pi * k / BED_SIDES), centre[2]]
+        for k in range(BED_SIDES)
+    ]
+    # Nearest unvisited sides first; skip the one the player already stands on.
+    sides = sorted((s for s in sides if math.dist(s[:2], pos[:2]) > 40.0),
+                   key=lambda s: math.dist(s[:2], pos[:2]))
+    for side in sides:
+        tried += 1
+        moved = skills.travel(session, side)
+        frames += moved["frames"]
+        steps += moved["steps"]
+        here = session.cur.get("pos") or side
+        if moved["outcome"] != "arrived" and math.dist(here[:2], side[:2]) > 60.0:
+            if moved["outcome"] in ("hostile_near", "hp_drop", "danger", "interrupted", "menu_changed"):
+                return {**moved, "frames": frames, "steps": steps}
+            continue
+        aimed = _aim_at_bed(session, bed, {**moved, "frames": 0, "steps": 0})
+        frames += aimed["frames"]
+        steps += aimed["steps"]
+        if aimed["outcome"] != "arrived_no_target":
+            return {**aimed, "frames": frames, "steps": steps}
+    out = {**result, "frames": frames, "steps": steps, "sides_tried": tried}
+    if _bed_blocker(now := P.target_of(session.cur, {})):
+        blocker = now
+    out["hint"] = (
+        f"The {bed.get('name') or 'bed'} is within reach, but something solid ({blocker.get('type')} "
+        f"{blocker.get('ref')}: a tent, a wall or a body lying on it) blocks it from every side tried. "
+        "Walking to it again will not work. Choose another bed or sleep elsewhere."
+    )
+    return out
+
+
 def approach(session: Any, hit: dict[str, Any]) -> dict[str, Any]:
     """Only the first leg is actionable. Load doors require a separate activate turn."""
     if not hit["can_approach"]:
@@ -1162,7 +1272,7 @@ def approach(session: Any, hit: dict[str, Any]) -> dict[str, Any]:
     point = leg.get("approach") or leg["pos"]
     result = skills.travel(session, point[:3], door=door)
     if hit["static"] and leg is hit and _is_bed(hit) and result["outcome"] == "arrived":
-        return _aim_at_bed(session, hit, result)
+        return _bed_from_sides(session, hit, _aim_at_bed(session, hit, result))
     if (
         leg is hit
         and ref

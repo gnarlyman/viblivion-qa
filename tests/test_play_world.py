@@ -490,6 +490,9 @@ def test_spell_merchant_matches_spells_and_schools_without_claiming_stock(tmp_pa
         assert not vision.survey(s, "spell merchant novice Remedy")
         assert not vision.survey(s, "spell merchant Gift")
         assert not vision.survey(s, "spell merchant Conjuration")
+        # AI-310: a cure query in any wording searches the spell merchants' lists.
+        cure = vision.survey(s, "spell merchant cure disease")
+        assert vision.survey(s, "potion merchant Cure Disease") == cure
         npc = dict(ft=35, ref="00000011", base="00000001", pos=[5, 10, 0], dead=0, hostile=0)
         cur["nearby"] = [npc]
         [seller] = vision.compact(vision.survey(s, "living spell merchant Remedy"))
@@ -574,15 +577,20 @@ def test_routed_walk_skirts_contact_trigger_but_stops_for_a_direct_approach():
     before = dict(mode=1, pos=[0, 0, 0], rot=[0, 0, 0], nearby=[dict(ref="11", base="1", ft=18,
                                                                       pos=[0, 430, 0])])
     after = dict(before, pos=[0, 20, 0])
-    assert hazards.approaching(s, before, after)
-    assert hazards.approaching(s, before, after, [0, 500, 0])
-    assert not hazards.approaching(s, before, after, [0, 500, 500])
-    assert not hazards.approaching(s, before, after, [500, 20, 0])
-    assert hazards.approaching(s, after, dict(after, pos=[0, 260, 0]), [500, 260, 0])
+
+    def approaching(*args):
+        s.__dict__.pop("_hazards_warned", None)  # AI-304: each check here is a fresh approach
+        return hazards.approaching(s, *args)
+
+    assert approaching(before, after)
+    assert approaching(before, after, [0, 500, 0])
+    assert not approaching(before, after, [0, 500, 500])
+    assert not approaching(before, after, [500, 20, 0])
+    assert approaching(after, dict(after, pos=[0, 260, 0]), [500, 260, 0])
     target = {"ref": "11", "base": "1", "form_type": 18}
-    assert hazards.approaching(s, before, dict(after, target=target), [500, 20, 0])["on_crosshair"]
+    assert approaching(before, dict(after, target=target), [500, 20, 0])["on_crosshair"]
     info.pop("player_trigger")
-    assert hazards.approaching(s, before, after, [500, 20, 0])
+    assert approaching(before, after, [500, 20, 0])
 
 
 def test_scenery_can_explain_a_local_destination_without_replacing_live_targets(tmp_path, monkeypatch):
@@ -1159,3 +1167,11 @@ def test_exit_door_search_uses_direct_links_prioritizing_onward_routes(atlas: wo
         assert exits[1]["back_to_previous"] and exits[1]["static"] and "ref" not in exits[1]
     assert atlas.exits("140", [0, 0, 0], None, 8) == []  # unpaired landing
     assert atlas.exits("DEAD", [0, 0, 0], None, 8) == []
+
+def test_a_path_query_skips_items_named_after_the_place():
+    # AI-313: "path to Anvil" in Chorrol returned five "Guide to Anvil" books.
+    from vibqa.play import vision
+
+    assert vision._named_item({"type": "BOOK", "name": "Guide to Anvil"}, "anvil")
+    assert not vision._named_item({"type": "BOOK", "name": "Guide to Anvil"}, "guide to anvil")
+    assert not vision._named_item({"type": "DOOR", "name": "Door to Anvil"}, "anvil")

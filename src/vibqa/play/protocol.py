@@ -604,10 +604,28 @@ def nearby_raw(obs: dict[str, Any]) -> list[dict[str, Any]]:
                 "hostile": e.get("hostile"),
                 "hp": e.get("hp"),
                 "hp_base": e.get("hp_base"),
+                "sit_sleep": e.get("sit_sleep"),
+                "destroyed": e.get("destroyed") == 1,
             }
         )
     out.sort(key=lambda r: r["dist"])
     return out
+
+
+SIT_SLEEP_SITTING = 4  # SIT_SLEEP_STATE (TESShared/Defines.h)
+SIT_SLEEP_SLEEPING = 9
+
+
+def rest_state(row: dict[str, Any]) -> dict[str, bool]:
+    """`asleep` or `sitting` for a live actor whose process says so (AI-294); nothing when unknown."""
+    state = row.get("sit_sleep")
+    if row.get("dead") or not isinstance(state, int):
+        return {}
+    if state == SIT_SLEEP_SLEEPING:
+        return {"asleep": True}
+    if state == SIT_SLEEP_SITTING:
+        return {"sitting": True}
+    return {}
 
 
 def nearby_of(obs: dict[str, Any], name_of: Any) -> list[dict[str, Any]]:
@@ -655,6 +673,11 @@ def nearby_of(obs: dict[str, Any], name_of: Any) -> list[dict[str, Any]]:
             hp, hb = r.get("hp"), r.get("hp_base")
             if isinstance(hp, (int, float)) and isinstance(hb, (int, float)) and hb > 0:
                 item["health_pct"] = int(round(100.0 * max(0.0, min(1.0, hp / hb))))  # the enemy health bar
+            item.update(rest_state(r))
+        elif r.get("destroyed"):
+            # SetDestroyed (AI-308): the game will not activate it, e.g. Knights of the Nine's
+            # desecrated altars.
+            item["destroyed"] = True
         out.append(item)
     return out
 

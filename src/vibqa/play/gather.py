@@ -23,6 +23,8 @@ def _key(ref: Any) -> str:
 
 
 GROUND_REACHED = 1500.0  # within this of a ground's centre, sweep it
+GROUND_WALK_MAX = 20000.0  # farther grounds need a trip (travel or fast travel), not a gather walk
+GROUND_PROGRESS = 200.0  # a gather walk that closes less than this is stuck
 
 
 def gather(session: Any, only: str | None = None) -> dict[str, Any]:
@@ -38,6 +40,18 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     ground = getattr(session, "gather_ground", None) or res.get("next_ground")
     if not ground or res["outcome"] != "no_plants":
         return res
+    start = math.dist(session.cur["pos"][:2], ground["pos"][:2])
+    # Haiku v17bc (`20261219_003437_ac51` t130-t168) was sent from inside Skingrad to a ground near
+    # Gottshaw Inn, 106,646 units away. Eight gather calls each ended "stuck" with the same distance
+    # left. Far grounds are a trip, not a walk, and a walk that gains nothing is given up.
+    if start > GROUND_WALK_MAX:
+        session.gather_ground = None
+        res["outcome"] = "ground_too_far"
+        res["hint"] = (f"The next plant ground is near {ground.get('near') or 'a far place'}, {round(start)} "
+                       "units away: too far to walk for plants. Travel or fast travel to that place "
+                       "first, then gather there, or gather what grows where you are going anyway.")
+        res.pop("next_ground", None)
+        return res
     session.gather_ground = ground
     walk = skills.travel(session, [float(v) for v in ground["pos"]])
     res["steps"] += walk.get("steps", 0)
@@ -46,6 +60,16 @@ def gather(session: Any, only: str | None = None) -> dict[str, Any]:
     res["walked_to_ground"] = {
         "near": ground.get("near"), "outcome": walk.get("outcome"), "left": round(left),
     }
+    if left > start - GROUND_PROGRESS:
+        session.gather_ground = None
+        session.__dict__.setdefault("swept_grounds", []).append(list(ground["pos"]))
+        res["outcome"] = "ground_unreachable"
+        res["hint"] = (f"The walk to the plant ground near {ground.get('near') or 'here'} got no closer "
+                       f"({walk.get('outcome')}, {round(left)} units left). It cannot be walked to from "
+                       "here: if you are inside a city or building, leave through its gate or door "
+                       "first. That ground is dropped; gather again for another, or do something else.")
+        res.pop("next_ground", None)
+        return res
     if left > GROUND_REACHED:
         res["outcome"] = "walking_to_ground"
         res["hint"] = (f"Walking to the next plant ground near {ground.get('near') or 'here'}; "

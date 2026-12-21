@@ -35,8 +35,24 @@ const STATE_TONE = {
   waiting_slot: "queued", stopping: "warn", finished: "ok", lost: "fail",
 };
 const VERDICT_TONE = { passed: "pass", failed: "fail", refused: "warn", unverified: "warn" };
+// AI-340: how a finished run went, from game data. The goal verdict is shown beside it, smaller.
+const OUTCOME_TONE = {
+  goal_met: "pass", progressed: "ok", died: "fail", stalled: "warn", no_progress: "neutral", error: "fail",
+};
+
+// AI-340: the badge already names the outcome; show only what the run did.
+function didText(headline) {
+  const parts = String(headline || "").split(" · ");
+  if (/^(Progressed|No progress|Goal met)$/.test(parts[0])) parts.shift();
+  return parts.join(" · ") || "–";
+}
+
+function outcomeText(o) {
+  return String(o || "").replaceAll("_", " ");
+}
 
 function stateBadge(s) {
+  if (!s.active && s.outcome) return badge(OUTCOME_TONE[s.outcome] || "neutral", outcomeText(s.outcome));
   if (!s.active && s.verdict) return badge(VERDICT_TONE[s.verdict] || "neutral", s.verdict);
   const label = s.state === "waiting_slot" ? "waiting for slot" : s.state || "unknown";
   return badge(STATE_TONE[s.state] || "neutral", label);
@@ -85,6 +101,19 @@ function swapImage(img, url) {
   pre.src = url;
 }
 
+// The game build a session runs: "build 323" with its label and commit in the tooltip.
+function buildBadge(s) {
+  if (s.build_id === undefined || s.build_id === null) return "";
+  const tip = [s.build_label, s.build_sha].filter(Boolean).join(" · ");
+  return `<span class="ai-build mono" title="${esc(tip)}">build ${esc(s.build_id)}</span>`;
+}
+
+// Gold carried now, from the session's live status.
+function goldBadge(s) {
+  if (!Number.isFinite(s.gold)) return "";
+  return `<span class="ai-gold-pill mono" title="Gold carried now">${esc(s.gold.toLocaleString())} gold</span>`;
+}
+
 // ---- overview ----
 function cardBody(s) {
   const title = s.label || s.session_id;
@@ -102,12 +131,12 @@ function cardBody(s) {
       ? `<div class="ai-card-line mono">${esc(actionText(s.last_action))}${s.last_outcome ? ` → <b>${esc(s.last_outcome)}</b>` : ""}</div>`
       : "";
   return `
-    <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${stateBadge(s)}</div>
+    <div class="live-card-title"><strong class="mono" title="${esc(s.session_id)}">${esc(title)}</strong>${goldBadge(s)}${buildBadge(s)}${stateBadge(s)}</div>
     ${s.location ? `<div class="ai-location">${esc(s.location)}</div>` : ""}
     ${s.priority ? `<div class="ai-priority"><span>Goal</span> ${esc(s.priority)}</div>` : ""}
     <div class="ai-card-line">${esc(s.goal || "")}${s.model ? ` · <span class="mono">${esc(s.model)}</span>` : ""}${s.driver ? ` / <span class="mono">${esc(s.driver)}</span>` : ""}</div>
     ${s.quest ? `<div class="ai-card-line">Quest <b>${esc(s.quest)}</b>${s.inventory ? ` · ${invText(s.inventory)}` : ""}</div>` : ""}
-    ${lastLine}
+    ${!s.active && s.outcome_headline ? `<div class="ai-card-line">${esc(s.outcome_headline)}</div>` : lastLine}
     <div class="live-card-stats mono">${stats.map((x) => `<span>${esc(x)}</span>`).join("")}<span class="ai-age" data-at="${esc(s.updated_at || "")}">${esc(fmtRelative(s.updated_at))}</span></div>`;
 }
 
@@ -151,12 +180,15 @@ function patchGrid(grid, sessions) {
 function recentTable(rows) {
   if (!rows.length) return emptyState("No finished sessions yet");
   return `<div class="table-wrap"><table class="data-table"><thead><tr>
-    <th>Session</th><th>Location</th><th>Goal</th><th>Model</th><th>Verdict</th><th>Stop</th><th>Gate</th><th class="num">Turns</th><th class="num">Level</th><th>Finished</th>
+    <th>Session</th><th>Build</th><th>Location</th><th>Goal</th><th>Model</th><th>Outcome</th><th>What it did</th><th>Goal</th><th>Stop</th><th class="num">Turns</th><th class="num">Level</th><th>Finished</th>
   </tr></thead><tbody>${rows.map((s) => `<tr>
     <td><a class="mono" href="#ai?s=${encodeURIComponent(s.session_id)}">${esc(s.label || s.session_id)}</a></td>
+    <td>${buildBadge(s) || "–"}</td>
     <td class="ai-recent-place">${esc(s.location || "–")}</td>
     <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}${s.driver ? ` / ${esc(s.driver)}` : ""}</td>
-    <td>${stateBadge(s)}</td><td class="mono">${esc(s.stop_reason || "")}</td><td>${esc(s.gate || "")}</td>
+    <td>${stateBadge(s)}</td><td class="ai-recent-did">${esc(didText(s.outcome_headline))}</td>
+    <td>${s.verdict ? badge(VERDICT_TONE[s.verdict] || "neutral", s.verdict) : ""}${s.gate ? ` <span class="mono">${esc(s.gate)}</span>` : ""}</td>
+    <td class="mono">${esc(s.stop_reason || "")}</td>
     <td class="num mono">${esc(s.model_turns ?? s.turn ?? "")}</td>
     <td class="num mono">${esc(s.level ?? "–")}</td>
     <td>${esc(fmtRelative(s.finished_at || s.updated_at))}</td></tr>`).join("")}</tbody></table></div>`;
@@ -455,6 +487,10 @@ async function renderDetail(root, sid) {
           <summary><strong>AI goals</strong><span></span></summary>
           <div class="ai-sheet-body"></div>
         </details>
+        <details class="ai-sheet ai-situation" hidden open>
+          <summary><strong>Situation Model</strong><span></span></summary>
+          <div class="ai-sheet-body"></div>
+        </details>
         <div class="ai-guidance" hidden></div><div class="ai-breadcrumbs" hidden></div><div class="ai-obs-wrap"></div></section>
     </div>
     <section class="card">${cardHead("Turns", { sub: "newest first" })}
@@ -481,8 +517,10 @@ async function renderDetail(root, sid) {
   const stats = root.querySelector(".ai-stats");
   const character = root.querySelector(".ai-character");
   const goals = root.querySelector(".ai-goals");
+  const situationEl = root.querySelector(".ai-situation");
   let planKey;
   let characterKey;
+  let situationKey;
   const obs = root.querySelector(".ai-obs-wrap");
   const tbody = root.querySelector(".ai-events tbody");
   let since = -1;
@@ -500,7 +538,7 @@ async function renderDetail(root, sid) {
       eyebrow: ["AI Sessions", s.location || d.observation?.place].filter(Boolean).join(" · "),
       title: s.label || s.session_id,
       subtitle: `${esc(d.goal_text || "")}`,
-      actions: `${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
+      actions: `${d.decision_mode && d.decision_mode !== "classic" ? badge("info", d.decision_mode) + " " : ""}${goldBadge(s)} ${buildBadge(s)} ${stateBadge(s)} <a class="btn" href="#ai">All sessions</a>
         ${d.timeline_url ? `<a class="btn" href="${esc(d.timeline_url)}" target="_blank" rel="noopener">Timeline</a>` : ""}
         ${s.active ? `<button class="btn btn-danger-ghost ai-stop" ${stopping ? "disabled" : ""}>${stopping ? "Stopping…" : "Stop run"}</button>` : ""}
         ${s.checkpoint_id && s.campaign ? `<a class="btn btn-primary" href="#ai?start=1&from=${encodeURIComponent(s.checkpoint_id)}">Continue from save</a>` : ""}`,
@@ -513,10 +551,12 @@ async function renderDetail(root, sid) {
       `<div class="ai-location ai-location-now"><span class="stat-label">Location</span><strong>${esc(s.location || d.observation?.place || "–")}</strong></div>`,
       statTile("Turn", esc(s.turn ?? "–"), s.max_turns ? `of ${esc(s.max_turns)}` : ""),
       statTile("Health", s.hp !== undefined && s.hp !== null ? esc(Math.round(s.hp)) : "–"),
+      statTile("Gold", Number.isFinite(s.gold) ? `<span class="ai-gold-value">${esc(s.gold.toLocaleString())}</span>` : "\u2013", "carried now"),
       statTile("Level", esc(s.level ?? "–"), d.character?.ready_to_level_up ? "Ready to level up" : ""),
       statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
+      statTile("Build", esc(s.build_id ?? "–"), esc([s.build_label, s.build_sha].filter(Boolean).join(" · "))),
     ].join("")}</div>${s.inventory ? `<div class="ai-card-line">${invText(s.inventory)}</div>` : ""}${
-      d.verdict ? `<div class="ai-card-line">Verdict ${stateBadge(s)} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${
+      d.verdict ? `<div class="ai-card-line">Outcome ${stateBadge(s)} ${esc(didText(s.outcome_headline) || d.verdict.stop_reason || "")}</div><div class="ai-card-line">Goal ${s.verdict ? badge(VERDICT_TONE[s.verdict] || "neutral", s.verdict) : "–"} ${esc(d.verdict.stop_reason || "")}${s.gate ? ` · gate ${esc(s.gate)}` : ""}</div>` : ""}${
       d.breadcrumb_batch ? `<div class="ai-card-line">Breadcrumbs · ${esc(d.breadcrumb_batch.available)} available · batch <span class="mono">${esc(String(d.breadcrumb_batch.sha256).slice(0, 8))}</span></div>` : ""}${
       s.waiting_reason ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>` : ""}`;
     if (sh !== statsHtml) { stats.innerHTML = sh; statsHtml = sh; }
@@ -543,6 +583,45 @@ async function renderDetail(root, sid) {
     }
     const bh = breadcrumbPanel(d.breadcrumb, d.breadcrumbs_review);
     if (bh !== breadcrumbHtml) { breadcrumbs.innerHTML = bh; breadcrumbs.hidden = !bh; breadcrumbHtml = bh; }
+    const sitJson = JSON.stringify(d.situation || null);
+    if (sitJson !== situationKey) {
+      situationKey = sitJson;
+      if (!d.situation) {
+        situationEl.hidden = true;
+      } else {
+        situationEl.hidden = false;
+        const sit = d.situation;
+        const b = sit.belief || {};
+        const f = sit.forecast || {};
+        const ex = f.exchange || {};
+        const geom = b.combat_geometry || {};
+        const sumSpan = situationEl.querySelector("summary span");
+        sumSpan.textContent = [
+          ex.recommendation ? `rec: ${ex.recommendation}` : "",
+          b.revision != null ? `rev ${b.revision}` : "",
+          sit.anomaly_count ? `${sit.anomaly_count} anomalies` : "0 anomalies",
+        ].filter(Boolean).join(" · ");
+        const hostiles = (b.hostiles || []).map(h =>
+          `<li><strong>${esc(h.name)}</strong> (${esc(h.dist)}u, ${esc(h.bearing_deg)}°, dz ${esc(h.dz)}) · ${esc(h.intent)}${h.closing_ups ? ` · closing ${esc(h.closing_ups)} u/s` : ""}${h.threat ? ` · DPS ${esc(h.threat.expected_dps)}` : ""}</li>`
+        ).join("");
+        const spots = (b.tactical_spots || []).map(p =>
+          `<li><span class="mono">${esc(p.id)}</span> ${esc(p.label)} · funnel≤${esc(p.funnel_cap)} · LOS ${p.los_broken ? "broken" : "open"} · score ${esc(p.score)}</li>`
+        ).join("");
+        const cards = (f.cards || []).map(c => `<span class="mono">${esc(c)}</span>`).join(", ");
+        const anoms = (sit.anomalies || []).map(a =>
+          `<li class="text-danger"><strong>${esc(a.kind)}</strong>: ${esc(a.detail)}</li>`
+        ).join("");
+        const reflexLine = sit.reflex ? `<div class="ai-card-line">Reflex · ${sit.reflex.continue_reflex ? "continued" : "aborted"} (<span class="mono">${esc(sit.reflex.reason)}</span>)</div>` : "";
+        situationEl.querySelector(".ai-sheet-body").innerHTML = `
+          <div class="ai-card-line">Exchange · <strong>${esc(ex.recommendation || "–")}</strong> · margin ${esc(ex.survival_margin ?? "–")} · TTK ${esc(ex.ttk_p50_s ?? "–")}s · TTD<sub>p10</sub> ${esc(ex.ttd_p10_s ?? "–")}s · P(death 10s) ${esc(ex.p_death_10s ?? "–")}</div>
+          <div class="ai-card-line">Geometry · ${esc(geom.live_hostiles ?? 0)} live hostiles (${esc(geom.in_reach_now ?? 0)} in reach, ${esc(geom.in_reach_2s ?? 0)} in 2s) · spread ${esc(geom.surround_spread_deg ?? 0)}°</div>
+          ${cards ? `<div class="ai-card-line">Active cards · ${cards}</div>` : ""}
+          ${reflexLine}
+          ${hostiles ? `<div class="ai-card-line"><strong>Tracked hostiles</strong><ul>${hostiles}</ul></div>` : ""}
+          ${spots ? `<div class="ai-card-line"><strong>Tactical spots</strong><ul>${spots}</ul></div>` : ""}
+          ${anoms ? `<div class="ai-card-line"><strong>QA Anomalies</strong><ul>${anoms}</ul></div>` : ""}`;
+      }
+    }
     const oh = obsPanel(d.observation);
     if (oh !== obsHtml) { obs.innerHTML = oh; obsHtml = oh; }
     if (since < 0 && !d.events?.length && !tbody.rows.length) {

@@ -32,7 +32,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from vibqa.play import advancement, agenda, checkpoints, protocol, store
+from vibqa.play import advancement, agenda, checkpoints, journal, protocol, store
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.probe_saves import inventory_count
 
@@ -309,11 +309,17 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     state = st.get("state")
     if not active and not isinstance(res, dict) and state != "finished":
         state = "lost"  # owner process gone without a result (killed)
+    build = (man or {}).get("build") if isinstance(man, dict) else None
+    if not isinstance(build, dict):
+        build = {"id": st.get("build_id") or opts.get("build_id"), "label": build}
     card: dict[str, Any] = {
         "session_id": sid,
         "active": active,
         "state": state,
         "label": opts.get("label") or None,
+        "build_id": build.get("id"),
+        "build_label": build.get("label"),
+        "build_sha": (build.get("git_sha") or "")[:10] or None,
         "goal": st.get("goal"),
         "senses": opts.get("senses"),
         "driver": st.get("driver"),
@@ -344,6 +350,11 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         card.update(
             {
                 "verdict": res.get("verdict"),
+                # AI-340: how the run went, from game data; the verdict only says whether the goal was met.
+                "outcome": (res.get("outcome") or {}).get("label") if isinstance(res.get("outcome"), dict)
+                else None,
+                "outcome_headline": (res.get("outcome") or {}).get("headline")
+                if isinstance(res.get("outcome"), dict) else None,
                 "stop_reason": res.get("stop_reason"),
                 "finished_at": res.get("finished_at"),
                 "wall_s": res.get("wall_s"),
@@ -355,6 +366,7 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     node = _checkpoint(d, st, res if isinstance(res, dict) else None, man if isinstance(man, dict) else {})
     level = (node.get("advancement") or {}).get("level") or (mo.get("last_checkpoint") or {}).get("level")
     card["level"] = level if type(level) is int and level > 0 else None
+    card["gold"] = st.get("gold") if type(st.get("gold")) is int else None  # live, from the session status
     location = st.get("location") or mo.get("place")
     saved_place = ""
     if node and (not location or not card["level"]):
@@ -403,6 +415,30 @@ class _ThumbCache:
             self.items.move_to_end(key)
             while len(self.items) > self.cap:
                 self.items.popitem(last=False)
+
+
+def _situation_snapshot(d: Path) -> dict | None:
+    """Latest Situation Model v1 belief, forecast, reflex verdict, and anomaly count (None for Classic)."""
+    sdir = d / "situation"
+    if not sdir.is_dir():
+        return None
+    meta = store.read_json_cached(sdir / "meta.json") or {}
+    belief = journal.last_line(sdir / "beliefs.jsonl")
+    forecast = journal.last_line(sdir / "forecasts.jsonl")
+    decision = journal.last_line(sdir / "decisions.jsonl")
+    reflex = journal.last_line(sdir / "reflex.jsonl")
+    anomalies = journal.read_lines(sdir / "anomalies.jsonl") if (sdir / "anomalies.jsonl").is_file() else []
+    if not any((belief, forecast, decision, anomalies)):
+        return None
+    return {
+        "mode": meta.get("mode", "situation-v1"),
+        "belief": belief,
+        "forecast": forecast,
+        "decision": decision,
+        "reflex": reflex,
+        "anomaly_count": len(anomalies),
+        "anomalies": anomalies[-5:],
+    }
 
 
 def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: int = 12) -> None:
@@ -494,8 +530,11 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         mo = _model_obs(d, st)
         character = card.pop("_character")
         plan = card.pop("_plan")
+        sit_sig = _sig(d / "situation" / "beliefs.jsonl")
         body = {
             "session": card,
+            "decision_mode": man.get("decision_mode") or "classic",
+            "situation": _situation_snapshot(d),
             "character": character,
             "plan": plan,
             "goal_text": man.get("goal_text") or st.get("goal_text"),
@@ -542,7 +581,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
             ),
         }
         tag = _etag(
-            sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig,
+            sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, sit_sig,
             body["character"], plan, since, limit
         )
         return _json(request, body, tag)

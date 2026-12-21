@@ -146,3 +146,66 @@ def test_guarded_approach_keeps_the_shield_up_near_a_hostile(guarded, dist, shie
     if shield:
         assert f"{turn.frames - 1} mouse_button 1 up" in turn.lines
         assert not any(line.endswith(f"0x{KEY_DIK['run']:02X}") for line in turn.lines)
+
+
+def test_guarded_approach_runs_in_unshielded_while_a_foe_keeps_its_distance():
+    """AI-319: DeepSeek 5538 walked behind a raised shield for 30 steps; a Marauder kept 200 away."""
+    start = _sample(140, 100)
+    start.update(pos=[0, 0, 0], rot=[0, 0], target=None)
+    start["nearby"][0]["pos"][1] = 200
+    s = SimpleNamespace(cur=start, seq=1, new_game=True, peak_hp=144)
+    sent = []
+
+    def step(turn, kind):
+        sent.append(turn)
+        if len(sent) == 1:
+            nxt = _sample(140, 100)
+            nxt.update(pos=[0, 0, 0], rot=[0, 0], target=None, body={"weapon_out": 1, "sneaking": 0})
+            nxt["nearby"][0]["pos"][1] = 205  # backing off
+            return nxt
+        return _sample(140, 0, dead=1)
+
+    s.step = step
+    skills.attack(s, REF, guarded=True)
+    first, second = sent[:2]
+    assert "0 mouse_button 1 down" in first.lines
+    assert "0 mouse_button 1 down" not in second.lines
+    assert any(line.endswith(f"0x{KEY_DIK['run']:02X}") for line in second.lines)
+
+
+def test_a_guarded_swing_lasts_until_its_blow_lands_before_the_next_block():
+    """AI-324: a block cancels a swing still under way; DeepSeek 192d's blows landed 30+ frames in."""
+    s = SimpleNamespace(cur=_sample(140, 100), seq=1, new_game=True, peak_hp=144)
+    sent = []
+
+    def step(turn, kind):
+        sent.append((kind, turn))
+        if len(sent) >= 3:
+            return _sample(140, 0, dead=1)
+        return _sample(140, 100)
+
+    s.step = step
+    skills.attack(s, REF, guarded=True)
+    swings = [turn for kind, turn in sent if kind == "swing"]
+    assert swings and all(turn.frames >= skills.GUARDED_SWING_FRAMES for turn in swings)
+
+
+def test_indoors_a_wall_between_you_and_the_foe_hands_back_to_go_to():
+    """AI-325: Haiku 0d7d pushed at a Fort Urasek wall twice while a goblin walked off."""
+    def walled():
+        obs = _sample(140, 100)
+        obs.update(pos=[0, 0, 0], rot=[0, 0], target=None, body={"weapon_out": 1, "sneaking": 0})
+        obs["nearby"][0]["pos"] = [0, 400, 0]
+        return obs
+
+    s = SimpleNamespace(cur=walled(), seq=1, new_game=True, peak_hp=144)
+    kinds = []
+
+    def step(turn, kind):
+        kinds.append(kind)
+        return walled()  # never moves: a wall in front
+
+    s.step = step
+    result = skills.attack(s, REF, guarded=True)
+    assert result["outcome"] == "no_path" and f"go_to {REF}" in result["hint"]
+    assert len(kinds) < 40

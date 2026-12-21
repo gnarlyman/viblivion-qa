@@ -41,11 +41,22 @@ def local_dump_folder(exe_name: str) -> Path | None:
 
 
 def crash_dump_path(exe_name: str, pid: int, *, folder: Path | None = None) -> Path | None:
-    """Where WER writes the dump of process `pid`, or None if local dumps are not enabled."""
+    """Where WER writes the dump of process `pid`, or None if local dumps are not enabled.
+
+    WER sometimes names the file `<exe>(1).<pid>.dmp` instead of `<exe>.<pid>.dmp`: 18 of the
+    46 dumps in the folder on 2026-12-20 had that name and were never linked to their run or
+    session. An existing file under either name is returned; otherwise the plain name."""
     folder = folder if folder is not None else local_dump_folder(exe_name)
     if folder is None:
         return None
-    return folder / f"{exe_name}.{int(pid)}.dmp"
+    plain = folder / f"{exe_name}.{int(pid)}.dmp"
+    if plain.exists():
+        return plain
+    try:
+        variants = sorted(folder.glob(f"{exe_name}(*).{int(pid)}.dmp"))
+    except OSError:
+        variants = []
+    return variants[-1] if variants else plain
 
 
 def dump_size(path: Path | None) -> int:
@@ -88,6 +99,14 @@ class DumpWatch:
     def writing(self, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
         size = dump_size(self.path)
+        if size < 0 and self.path is not None:  # WER may be writing `<exe>(1).<pid>.dmp`
+            exe, _, rest = self.path.name.partition(".exe.")
+            pid = rest.removesuffix(".dmp")
+            if exe and pid.isdigit():
+                alt = crash_dump_path(exe + ".exe", int(pid), folder=self.path.parent)
+                if alt is not None and alt != self.path and dump_size(alt) >= 0:
+                    self.path = alt
+                    size = dump_size(alt)
         if size != self._size:
             self._size = size
             self._changed_at = now
@@ -114,6 +133,8 @@ def find_crash_dump(
     last_size = -1
     stable_since = time.monotonic()
     while True:
+        if last_size < 0:  # not there yet: WER may still create it under the `(1)` name
+            path = crash_dump_path(exe_name, pid, folder=path.parent) or path
         size = dump_size(path)
         now = time.monotonic()
         if size != last_size:

@@ -105,7 +105,10 @@ def test_clean_menus_report_their_visible_text_and_choices(menu_id: int, kind: s
     }
     visible = _observe(obs)
     assert visible.keys().isdisjoint({"target", "nearby"})
-    assert visible["menu"] == {"kind": kind, "text": ["Visible text"], "options": [{"i": 0, "label": label}]}
+    menu = dict(visible["menu"])
+    if kind == "map":  # AI-330/AI-336: a map tab other than the world map says how to fast travel
+        assert "World map tab" in menu.pop("hint")
+    assert menu == {"kind": kind, "text": ["Visible text"], "options": [{"i": 0, "label": label}]}
 
 
 def test_tutorial_controls_match_the_rendered_message() -> None:

@@ -2,7 +2,13 @@
 
 _Numbered G-137 locally until 2026-12-19; renumbered on merge because main already used G-137._
 
-_May be the same crash as [G-137](../G-137/README.md) (quitting while Rest/Wait counts hours)._
+The Rest/Wait crash [G-137](../G-137/README.md) was fixed by [#122](https://github.com/new-coke/viblivion/pull/122) (`3893fa6`). Its fader stack differs from these quit dumps. Neither that change nor [#144](https://github.com/new-coke/viblivion/pull/144) establishes a fix here.
+
+**Upstream check · 2026-12-20 (dumps)** — **Still crashes on a build with all of `main`: not fixed by #112, #122, #127, #129 or #115.** Build 323 (`971ad24`, PR #115 on top of current `main`; `971ad24..origin/main` is empty) wrote 5 shutdown dumps in 103 AI sessions. Symbolized with the build PDB:
+- **4 dumps** (`f3d7`, `d37f`, `5108`, `d1f9`) crash at `Oblivion64+0x6b1ac` = `NiPointer<NiD3DPass>::~NiPointer` (`NiSmartPointer.h:37`), during CRT static teardown.
+- **1 dump** (`1c99`) crashes at `+0x5f47f6` = `NiDX9Renderer::PurgeVertexShader` (`NiD3DVertexShader.cpp:69`), from a `NiD3DVertexShader` deleting destructor, also at teardown.
+
+Build 135's `+0x6aecc` resolves to the same `NiPointer<NiD3DPass>` destructor. So the quit crash is a static `NiD3DPassPtr` released after its pass, and the renderer, are already gone. The candidates are the static pass arrays: `Lighting30Shader::spPass[54]`, `ShadowLightShader::spPass[]`, `PrecipitationShader::spPass[1]` and `BSShader::null`. It is not the shim. Retail comparison is still needed (vanilla may crash on exit too). No open PR touches these. The mid-play door crash (`75bb`, below) left no dump and is unattributed.
 
 **Classification:** Candidate Game Issue (`viblivion`) or QA Shim (`vib_sdl2_shim`). Unverified.
 **Found:** 2026-12-18 by the read-only audit of the AI-play save tree (5,746 nodes, build 135 `main-5a9f1a0-play`).
@@ -41,3 +47,111 @@ Since 2026-12-18 a play session moves its game's dump into `<session>/crash/` on
 3. Run the same quit loop on Retail `Oblivion.exe`. Vanilla Oblivion is known to crash on exit sometimes, so a Retail match would make the quit crashes a non-issue.
 
 The audit scripts and outputs are in the session scratchpad (`save_audit/crashes.json`). Load records missing for crashes are tracked separately in [AI-253](../AI-253/README.md).
+
+## Dumps captured 2026-12-19 (build 135 `main-5a9f1a0-play`)
+
+On 2026-12-19, nine play sessions wrote a crash dump to `<session>/crash/` within about 3 s of the game being shut down (session stop, stall or driver failure; never mid-play). All are `0xC0000005`.
+
+| Crash site (RVA) | Count | Sessions | Source |
+|---|---|---|---|
+| `Oblivion64+0x6aecc` | 8 | `20261219_005800_409d`, `012106_c8ca`, `021940_8ecc`, `033035_8819`, `033035_d0b3`, `062656_cc91`, `080919_b9ab`, `095342_6fd9` | `NiSmartPointer.h:37` (NiPointer release, `mov rcx,[rcx]` on a freed object) |
+| `Oblivion64+0x2518bd` | 1 | `20261219_071205_f6db` | `FaderManager.cpp:201`: this is [G-137](../G-137/README.md) (fix in fork PR #23) |
+
+Stack of the `0x6aecc` crash (`20261219_095342_6fd9`, `Oblivion64.exe.26528.dmp`; lines resolved with dbghelp against the build PDB):
+
+```
+00 Oblivion64+0x6aecc   NiSmartPointer.h:37            NiPointer<T> release (object already freed)
+01 Oblivion64+0x7e22f2  (no public symbol)             compiler-generated dynamic atexit destructor of a global NiPointer
+02 Oblivion64+0x80bd96  ucrt onexit.cpp:204
+04 Oblivion64+0x80be71  ucrt onexit.cpp:160
+05 Oblivion64+0x80af0a  ucrt exit.cpp:230
+07 Oblivion64+0x80b007  ucrt exit.cpp:199
+08 Oblivion64+0x7e3044  exe_common.inl:295             main returned, CRT runs static destructors
+```
+
+**Reading:** after `WinMain` returns, the CRT destroys a global `NiPointer<...>` whose object has already been freed during engine teardown (static-destruction order). This is a quit-time crash, the same class as G-137. Players see a crash (WER) on exit; it does not affect play.
+
+**Next:** name the global (resolve frame 01's private symbol, e.g. `ln` with a PDB-loaded cdb session or a `SymEnumSymbols` scan near RVA `0x7e22f2`), and compare quitting on Retail `Oblivion.exe` (vanilla is known to crash on exit sometimes).
+## More cases
+
+- **2026-12-20 06:24 UTC, build 323 (main + PR #115).** DeepSeek `20261219_230557_75bb` exited `3221225477` before obs 1817, right after `activate` on load door `00007DE0` ("Door to The West Weald") in Skingrad (cell `0x0000A7E7`). This one was a door transition, not a load or a quit. Game pid 15568 left no dump in `E:\ViblivionQA\dumps` (the newest is from 19:57 local).
+  - **Correction 2026-12-20:** it did leave a dump. The session had moved it to `20261219_230557_75bb\crash\Oblivion64.exe.15568.dmp`. It is not G-154: it crashed while saving, in `ExtraDataList::GetSaveSize`. Now tracked as [G-156](../G-156/README.md).
+
+## Dump triage · 2026-12-20
+
+The triage matched all 46 dumps in `E:\ViblivionQA\dumps` and 17 more in session folders to their runs and sessions, and symbolized each against its own build. It also read the Application Event 1000 records, which give the fault offset even when the dump is gone.
+
+- **The seven 2026-12-16 crashes are three issues.** This comes from the Event 1000 offsets, symbolized with the build 135 PDB.
+  - 4 are this issue (`0x6aecc`): `7a20`, `L5_terra_41`, `2ed5` and `L5_terra_89`.
+  - `MG_wait_02` and `L5_terra_01` are [G-137](../G-137/README.md) (`RemoveFader`), fixed by #122.
+  - `L5_terra_100`, the "on load" crash, is [G-104](../G-104/README.md) (`IsAttachedToLight`).
+- **Group A, `NiPointer<NiD3DPass>::~NiPointer+0xc` at quit:** 14 crashes on builds 135 and 323. Group B, `PurgeVertexShader`: 1 crash on build 323. Two more build 135 sessions belong here: `20261218_160217_8aed` and `20261218_160217_11e1`.
+- **Each group-A crash wrote two dumps.** After the first fault in the static-array destructor, the CRT keeps destroying the remaining elements, faults again, and WER writes `Oblivion64.exe(1).<pid>.dmp` 1-7 s later. That explains the 15 `(1)` dumps in the folder. AI play now keeps both ([H-508](../H-508/README.md)).
+- **Why the 12-16 dumps were lost:** `DumpCount` was 10 until 2026-12-18, so WER deleted the oldest dumps.
+## Repro attempt · 2026-12-20 (build 337 = `origin/main` `515fed2`)
+
+- **AI session rate:** build 323 had 6 crashes in 104 sessions (5 at quit, plus the G-156 door crash). Build 135 had 18 in 945. About 530 ordinary scenario runs on builds 322 and 323 had no quit crash.
+- **Pattern:** the quit crash needs long, wide exterior play. On build 323:
+  - Under 300 s of play: 0 of 47 sessions crashed.
+  - Over 800 s with fewer than 20 cells visited: 0 of 57.
+  - Over 800 s with 30 or more cells visited: 9 of 39 (23%).
+  - Only `field_training`, `kvatch_gear` and one `mages_guild` session crashed. The short goals (`new_game`, `weye_exit`, `find_heir`, `go_fish`) never did.
+- **Which pointer (dumps, build 323 PDB):**
+  - `f3d7` and `5108` crash on the last element (index 27 of 28) of `g_aspSpeedTreeBranchPasses`.
+  - `d37f` and `d1f9` crash on the last element (index 53 of 54) of `Lighting30Shader::spPass`.
+  - The pass memory being released is unmapped in each dump.
+- **Likely mechanism (from the source, not patched):**
+  - `NiDX9RendererSDM::Shutdown` → `NiD3DShader::ShutdownPools` → `NiD3DPass::ShutdownPools` frees the pass pool.
+  - The shader destructors that would null these static arrays run later, if at all. The CRT static teardown then releases dangling `NiD3DPassPtr`s and faults.
+  - Candidate upstream fix: destroy the shaders before the pool shutdown, or null the static pass arrays in `ShutdownPools` before `delete ms_pkPassPool`.
+- **Scripted repro did not reproduce: 0 of 40.**
+  - [`s_g154_hops40_s1.txt`](s_g154_hops40_s1.txt): load `weye`, `coc WeyeExterior`, `player.positionworld` hops through exterior waypoints taken from the crashed sessions, then a normal quit.
+  - 32 runs with about 40 cells and 18k frames each: all exit 0, run ids 13454-13544.
+  - 8 runs of [`s_g154_hops160_s1.txt`](s_g154_hops160_s1.txt) with 160 hops and about 36k frames: all exit 0, run ids 13554-13566.
+  - The upper bound is about 7% at 95% confidence. The crashed AI sessions ran much longer and included combat.
+- **Retail comparison: not possible through the harness.** The Retail stand-in ends the run with `ExitProcess` from Present, so CRT static teardown never runs (R#13570 exit 0 means nothing here). It needs a real `qqq` on `Oblivion.exe` after a long session.
+- **Verdict:** open, unverified on `main`. The likely cause is a destruction-order bug in game code.
+
+## Root cause and deterministic repro · 2026-12-20 (`origin/main` `515fed2`)
+
+**Verdict: cause confirmed in source and dumps; deterministic crash reproduced on `main` with a test trigger; fork fix passes.** Game Issue (`viblivion`) / `Rendering / Vulkan / Shader` (quit-time teardown order).
+
+**Mechanism (`515fed2`):**
+- Quit runs `Renderer::Kill(true)` (`Main.cpp:5349`) → `BSShaderManager::Free(true)` (`BSShaderManager.cpp:1250-1268`). A shader slot whose shader still has more than one reference only logs "Shader %i is leaking"; the shader is **not destroyed**.
+- Each shader destructor empties its static arrays (`Lighting30Shader.cpp:1280-1291`, `SpeedTreeBranchShader.cpp:795-802`, `ShadowLightShader.cpp:3581-3590`, ...). A leaked shader never runs it.
+- `NiStaticDataManager::Shutdown` (`Main.cpp:5352`) → `NiDX9RendererSDM::Shutdown` (`NiDX9RendererSDM.cpp:157`) → `NiD3DPass::ShutdownPools` (`NiD3DPass.cpp:575-579`) deletes the pass pool (`new NiD3DPass[n]` containers, CRT heap on x64). The renderer is released by `Renderer::Kill`.
+- After `WinMain` returns, the CRT destroys the still-filled static arrays: `NiPointer<NiD3DPass>` → `DecRefCount` on freed pass memory (`+0x6b1ac`), or `NiPointer<NiD3DVertexShader>` → `NiDX9Renderer::PurgeVertexShader` on the freed renderer (`+0x5f47f6`).
+- "Last element": the `eh vector destructor iterator` walks from the end, so `[n-1]` is released first and faults first.
+- Exposed static arrays: `Lighting30Shader::spPass[54]`, `::spVertexShader[32]`, `g_aspLighting30PixelShadersA/B[39]`, `ShadowLightShader::spPass[]`, `::pVertexShader[129]`, `::pPixelShader[]`, `PrecipitationShader::spPass[1]`, `::spVertexShader[4]`, `::spPixelShader[2]`, `g_aspSkinPasses[20]`, `g_aspParallaxPasses[60]`, `g_aspSpeedTreeBranchPasses[28]`.
+
+**Dumps (build 323 PDB, cdb):**
+- `1c99` (`PurgeVertexShader`) is the **same root cause**: CRT array destructor over `Lighting30Shader::spVertexShader`, element 31 of 32; the vertex shader's renderer is unmapped. All 54 `Lighting30Shader::spPass` entries are still set.
+- `d37f`: only the Lighting30 arrays are set; every other static array is null (those shaders were destroyed). `5108`: all 28 `g_aspSpeedTreeBranchPasses` set.
+- **What leaks the shader** (memory scan for references to the shader object):
+  - `d37f`, `1c99`: `Lighting30Shader` is held by 20 live `NiTriShape`s named `BodyBox*:0` and `Bip01 ectoplasm:0`, i.e. two ghost creature meshes (`Creatures\Ghost\Skeleton.nif`) still alive at quit.
+  - `5108`: `SpeedTreeBranchShader` is held by 80 live `NiTriStrips` (tree branches).
+  - `d1f9` is inconclusive (holder names unreadable); in `f3d7` the static-data region reads as garbage.
+- So the rare part is the **leak**: some geometry outlives `delete tes` after long exterior play. Once a shader leaks, the crash is close to certain (below). The unmapped-memory theory was secondary.
+
+**Deterministic test.** Fork diagnostic branch `diag/g154-static-pass-report` (`205c9f6`):
+- `G154.log` lists the slots still referenced at `Free`, and every static entry still set after `Renderer::Kill` and after `NiStaticDataManager::Shutdown`.
+- `VIBLIVION_G154_HOLD=4,26` keeps one extra reference on slot 4 (`SpeedTreeBranchShader`) and slot 26 (`Lighting30Shader`), as the leaked ghost and tree geometry does.
+- Scenario `s_walk`, `--shim`:
+
+| Arm | Build | Exit | `G154.log` after Shutdown | Runs |
+|---|---|---|---|---|
+| main + hold | 340 (`205c9f6`) | **4/4 `0xC0000005`** | 173 entries set | V#13584-13587 |
+| fix + hold | 341 (`756520f`) | **4/4 exit 0** | 0 | V#13590-13593 |
+| main, no hold | 340 | 2/2 exit 0 | 0 | V#13594-13595 |
+
+- The main+hold dumps match the AI sessions: `NiPointer<NiD3DPass>::~NiPointer+0xc` with `rbx=0x35` (`Lighting30Shader::spPass[53]`), and `PurgeVertexShader+0x6` with `rbx=0x1f` (`spVertexShader[31]`). `--guard-heap` was not needed.
+
+**Fix prototype** (fork `fix/g154-static-shader-arrays-at-quit`, `e0ff6d2` plus comment reword `24d5ca9`, one file): `BSShaderManager::Free(true)` calls `ReleaseStaticShaderData()` right after the slot loop. It empties every array listed above while the pass pool and the renderer still exist.
+- Sweep subset (build 343 = fix only, vs 337 = `main`): 8 scenarios, all 16 games exit 0, verdicts the same per scenario (`s_nitime_sky`/`s_nitime_door_fast` fail on both builds alike; `s_nitime_resume` 99.3% vs 99.62% head, within noise). Fix V#13605-13613, main V#13614-13621. No regression seen.
+
+**Limitations:**
+- The trigger is synthetic. A natural scripted leak was not found: placing two `CreatureGhost` and two `SummonGhost` with `placeatme` and then `killall` gave no leak (V#13598-13601). The screenshot showed the inn interior with no ghost in view, so this probe is inconclusive.
+- Why ghost and tree geometry outlives `delete tes` is a separate leak, still open.
+- Vanilla has the same order: `Free` is PC1.2.1 `0x007B8530`, and the `WinMain` tail is the same. Its x86 pool memory sits in Bethesda's `MemoryHeap`, which stays mapped until the end, so the stale release is probably silent there. Not tested on Retail.
+
+The geometry leak that leaves the shader referenced at quit is tracked as [G-163](../G-163/README.md).

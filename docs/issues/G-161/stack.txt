@@ -1,0 +1,60 @@
+﻿== E:\ViblivionQA\dumps\Oblivion64.exe.12592.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x1e46e7 [bytes=OK]: SimInterp::CaptureTick+0x627 SimInterp.h:1617
+  [0x0730] rva 0x1277e10 [bytes=DIFF] bhkWorld::pStack+0x0 
+  [0x0740] rva 0x4ef7f2 [bytes=OK] hkSimpleContactConstraintData::buildJacobian+0x3d2 hkSimpleContactConstraintData.cpp:128
+  [0x0760] rva 0x890033 [bytes=OK] hkGskfAgent::processCollisionNoTim+0x63 hkGskfAgent.cpp:193
+  [0x08e0] rva 0x4f187d [bytes=OK] hkConstraintSolverSetup::solve+0x9ed hkConstraintSolverSetup.cpp:296
+  [0x0900] rva 0x127a160 [bytes=DIFF] bhkWorld::pStack+0x2350 
+  [0x0920] rva 0x1277e10 [bytes=DIFF] bhkWorld::pStack+0x0 
+  [0x0a10] rva 0x4d4e09 [bytes=OK] hkWorldRayCaster::castRay+0x189 hkWorldRayCaster.cpp:63
+  [0x0ad0] rva 0x831264 [bytes=OK] sin+0x404 sin.asm:482
+  [0x0ae0] rva 0x838adf [bytes=OK] cos+0x42f cos.asm:497
+  [0x0b50] rva 0x55492e [bytes=OK] NiMatrix3::FromEulerAnglesZXY+0x12e NiMatrix3.cpp:788
+  [0x0d00] rva 0x1e40a0 [bytes=OK] SimInterp::detail::CaptureTempEffect+0x220 SimInterp.h:1065
+  [0x0d10] rva 0x0 [nomem] __ImageBase+0x0 
+  [0x0d18] rva 0x13071d0 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d20] rva 0x0 [nomem] __ImageBase+0x0 
+== E:\ViblivionQA\dumps\Oblivion64.exe.15324.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x1e46e7 [bytes=OK]: SimInterp::CaptureTick+0x627 SimInterp.h:1617
+  [0x07a0] rva 0x8a598f [bytes=OK] hkMoppAabbCastVirtualMachine::queryRayOnTree+0xcff hkMoppAabbCastVirtualMachine.cpp:518
+  [0x08f8] rva 0x1279e20 [bytes=DIFF] bhkWorld::pStack+0x2010 
+  [0x0908] rva 0x1279e20 [bytes=DIFF] bhkWorld::pStack+0x2010 
+  [0x0910] rva 0x1277e10 [bytes=DIFF] bhkWorld::pStack+0x0 
+  [0x0920] rva 0x1277e10 [bytes=DIFF] bhkWorld::pStack+0x0 
+  [0x09e0] rva 0x50883f [bytes=OK] hkCharacterProxy::integrateWithCollectors+0xccf hkCharacterProxy.cpp:979
+  [0x0a60] rva 0x8b15a2 [bytes=OK] hkGskCache::init+0xd2 hkGskCache.cpp:25
+  [0x0b30] rva 0x890e9e [bytes=OK] hkGskBaseAgent::staticGetClosestPoints+0x3de hkGskBaseAgent.cpp:169
+  [0x0b50] rva 0x55492e [bytes=OK] NiMatrix3::FromEulerAnglesZXY+0x12e NiMatrix3.cpp:788
+  [0x0d00] rva 0x1e40a0 [bytes=OK] SimInterp::detail::CaptureTempEffect+0x220 SimInterp.h:1065
+  [0x0d10] rva 0x0 [nomem] __ImageBase+0x0 
+  [0x0d18] rva 0x13071d0 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+  [0x0d20] rva 0x0 [nomem] __ImageBase+0x0 
+  [0x0d28] rva 0x130744c [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+== E:\ViblivionQA\dumps\Oblivion64.exe.15628.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x1e46e7 [bytes=OK]: SimInterp::CaptureTick+0x627 SimInterp.h:1617
+  [0x0738] rva 0x127a160 [bytes=DIFF] bhkWorld::pStack+0x2350 
+  [0x0750] rva 0x1277e10 [bytes=DIFF] bhkWorld::pStack+0x0 
+  [0x0760] rva 0x4e0033 [bytes=OK] hkSimpleConstraintContactMgr::Factory::createContactMgr+0x3 hkSimpleConstraintContactMgr.cpp:89
+  [0x0780] rva 0x896fbf [bytes=OK] hkSimplexSolverSolve+0x32f hkSimplexSolver.cpp:427
+  [0x0900] rva 0x4f187d [bytes=OK] hkConstraintSolverSetup::solve+0x9ed hkConstraintSolverSetup.cpp:296
+  [0x0920] rva 0x127a160 [bytes=DIFF] bhkWorld::pStack+0x2350 
+  [0x0a30] rva 0x4d4e09 [bytes=OK] hkWorldRayCaster::castRay+0x189 hkWorldRayCaster.cpp:63
+  [0x0af0] rva 0x831264 [bytes=OK] sin+0x404 sin.asm:482
+  [0x0b00] rva 0x838adf [bytes=OK] cos+0x42f cos.asm:497
+  [0x0b70] rva 0x55492e [bytes=OK] NiMatrix3::FromEulerAnglesZXY+0x12e NiMatrix3.cpp:788
+  [0x0c80] rva 0x56da06 [bytes=OK] NiTransform::operator*+0x66 NiTransform.cpp:31
+  [0x0d00] rva 0x1e40a0 [bytes=OK] SimInterp::detail::CaptureTempEffect+0x220 SimInterp.h:1065
+  [0x0d10] rva 0x0 [nomem] __ImageBase+0x0 
+  [0x0d18] rva 0x13071d0 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 
+== E:\ViblivionQA\dumps\Oblivion64.exe.15696.dmp
+code ExceptionCode.EXCEPTION_ACCESS_VIOLATION at rva 0x1e46e7 [bytes=OK]: SimInterp::CaptureTick+0x627 SimInterp.h:1617
+  [0x08e0] rva 0x4e1fea [bytes=OK] hkPhantom::updateBroadPhase+0x26a hkPhantom.cpp:196
+  [0x0918] rva 0x1279e20 [bytes=DIFF] bhkWorld::pStack+0x2010 
+  [0x09d0] rva 0x8ae565 [bytes=OK] hkGsk::getClosestFeature+0xd45 hkGsk.cpp:906
+  [0x0a00] rva 0x50883f [bytes=OK] hkCharacterProxy::integrateWithCollectors+0xccf hkCharacterProxy.cpp:979
+  [0x0a80] rva 0x8b15a2 [bytes=OK] hkGskCache::init+0xd2 hkGskCache.cpp:25
+  [0x0b50] rva 0x890e9e [bytes=OK] hkGskBaseAgent::staticGetClosestPoints+0x3de hkGskBaseAgent.cpp:169
+  [0x0b70] rva 0x55492e [bytes=OK] NiMatrix3::FromEulerAnglesZXY+0x12e NiMatrix3.cpp:788
+  [0x0d00] rva 0x1e40a0 [bytes=OK] SimInterp::detail::CaptureTempEffect+0x220 SimInterp.h:1065
+  [0x0d10] rva 0x0 [nomem] __ImageBase+0x0 
+  [0x0d18] rva 0x13071d0 [bytes=OK] __scrt_ucrt_dll_is_in_use+0xffffffffffffffff 

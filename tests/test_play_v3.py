@@ -282,6 +282,31 @@ def test_follow_is_an_explicit_clean_action_using_only_a_live_ref():
         validate({**reply, "action": {"type": "follow", "marker": 0}}, clean=True)
 
 
+def test_fast_travel_outside_the_map_says_how_to_open_it():
+    """AI-286: DeepSeek v15cj sent fast_travel from the game twice and ended driver_invalid."""
+    reply = {"action": {"type": "fast_travel", "name": "Anvil"}, "why": "Go to Anvil", "note": ""}
+    with pytest.raises(P.ActionError, match='"key":"map"'):
+        V3.validate_reply_v3(reply, clean=True)
+    assert V3.validate_reply_v3(reply, clean=True, menu_kind="map")["action"]["query"] == "Anvil"
+
+
+def test_harmless_reply_slips_are_repaired_not_rejected():
+    """AI-281: a restating flag, stray reason or long note does not end the session."""
+    validate = V3.validate_reply_v3
+    refs = {"00000234"}
+    for extra in ({"stop_on_target": True}, {"reason": "Reach the bandit"}):
+        reply = {"action": {"type": "go_to", "ref": "00000234", **extra}, "why": "Close in", "note": ""}
+        assert validate(reply, clean=True, nearby_refs=refs)["action"] == {"type": "go_to", "ref": "00000234"}
+    long_note = " ".join(["word"] * 60)
+    reply = {"action": {"type": "go_to", "ref": "00000234"}, "why": "Close in", "note": long_note}
+    out = validate(reply, clean=True, nearby_refs=refs)
+    assert len(out["note"].split()) == P.NOTE_MAX_WORDS
+    give_up = validate(
+        {"action": {"type": "give_up", "reason": "stuck"}, "why": "Stuck", "note": ""}, clean=True
+    )
+    assert give_up["action"]["reason"] == "stuck"
+
+
 def test_activate_with_extra_fields_returns_the_exact_allowed_shape():
     reply = {"action": {"type": "activate", "ref": "FF000835"}, "why": "Take the shield.", "note": "Shield"}
     with pytest.raises(P.ActionError) as exc:
@@ -305,17 +330,32 @@ def test_fast_travel_accepts_destination_and_reason_aliases():
     assert got["why"] == "Travel to Kvatch from the map."
     canonical = {"action": {"type": "fast_travel", "query": "Kvatch"}, "why": "Go to Kvatch."}
     assert V3.validate_reply_v3(canonical, clean=True, menu_kind="map")["action"]["query"] == "Kvatch"
+    # AI-300: DeepSeek v15cy wrote {"claim": "Anvil"} three times and the run ended as driver_invalid.
+    claim = {"action": {"type": "fast_travel", "claim": "Anvil"}, "why": "Night permits travel."}
+    assert V3.validate_reply_v3(claim, clean=True, menu_kind="map")["action"] == {
+        "type": "fast_travel", "query": "Anvil",
+    }
 
 
-def test_long_why_is_trimmed_but_long_note_is_still_rejected():
+def test_a_reply_with_a_note_and_no_why_uses_the_note():
+    # AI-351: DeepSeek a9aa sent this shape three times and its session ended on turn 1.
+    got = V3.validate_reply_v3(
+        {"action": {"type": "wait", "ms": 250}, "note": "Wait indoors till morning."}, clean=True)
+    assert got["why"] == "Wait indoors till morning."
+    import pytest
+    with pytest.raises(P.ActionError):
+        V3.validate_reply_v3({"action": {"type": "wait", "ms": 250}}, clean=True)
+
+
+def test_long_why_and_long_note_are_trimmed():
     words = " ".join(f"w{i}" for i in range(40))
     got = V3.validate_reply_v3({"action": {"type": "wait", "ms": 250}, "why": words}, clean=True)
     assert got["why"].split() == words.split()[: P.WHY_MAX_WORDS]
-    with pytest.raises(P.ActionError, match="note longer"):
-        V3.validate_reply_v3(
-            {"action": {"type": "wait", "ms": 250}, "why": "ok", "note": "n " * (P.NOTE_MAX_WORDS + 5)},
-            clean=True,
-        )
+    got = V3.validate_reply_v3(
+        {"action": {"type": "wait", "ms": 250}, "why": "ok", "note": "n " * (P.NOTE_MAX_WORDS + 5)},
+        clean=True,
+    )
+    assert len(got["note"].split()) == P.NOTE_MAX_WORDS
 
 
 def test_console_action_is_clean_only_and_restricted_to_tcl():

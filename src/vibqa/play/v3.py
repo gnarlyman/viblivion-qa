@@ -78,6 +78,9 @@ CHARACTER_CREATION_MENU = "character_creation"
 LAB_COMMAND = re.compile(
     r"player\.placeatme [0-9A-Fa-f]{6,8} [1-3]|player\.restoreav (health|magicka|fatigue) \d{1,4}"
     r"|player\.additem [0-9A-Fa-f]{6,8} 1|player\.equipitem [0-9A-Fa-f]{6,8}"
+    # AI-308 lab: select a reference and run its OnActivate as the player, to tell a pick failure
+    # from a script that does not run.
+    r"|prid [0-9A-Fa-f]{5,8}|activate player( 1)?|player\.moveto [0-9A-Fa-f]{5,8}|coc [A-Za-z]{3,40}"
 )
 _CHARACTER_NAME = r"[A-Za-z]{1,16}"
 _KEYS_V3: dict[str, dict[str, bool]] = {
@@ -208,6 +211,16 @@ def action_keys(kind: str, *, clean: bool) -> dict[str, bool]:
     return _KEYS_V3[kind]
 
 
+# Keys a model uses for a fast_travel destination instead of `query`.
+FAST_TRAVEL_ALIASES = ("name", "destination", "target", "claim", "place", "to")
+
+# Keys a model adds that restate what the action already does; dropped, not rejected (AI-281).
+_HARMLESS_ACTION_KEYS: dict[str, tuple[str, ...]] = {
+    "go_to": ("stop_on_target",),
+    "plan": ("page",),  # AI-297: copied from consult goals paging
+}
+
+
 def validate_reply_v3(
     reply: Any,
     *,
@@ -247,6 +260,10 @@ def validate_reply_v3(
         # Models sometimes use the naturally named field instead of `why`.
         # Accept the synonym rather than burning all repair attempts on it.
         reply = {**{k: v for k, v in reply.items() if k != "reason"}, "why": reply["reason"]}
+    if "why" not in reply and isinstance(reply.get("note"), str) and reply["note"].strip():
+        # AI-351: DeepSeek a9aa sent the same plan with a note and no `why` three times and the
+        # session ended on its first turn. The note says what it is doing; let it stand for why.
+        reply["why"] = reply["note"]
     extra = set(reply) - set(P._REPLY_KEYS)
     if extra:
         raise P.ActionError(f"unknown reply keys {sorted(extra)}")
@@ -260,24 +277,33 @@ def validate_reply_v3(
         # model is not stopped for it (v16b Haiku: three long reasons in a row ended the session).
         why = " ".join(why.split()[: P.WHY_MAX_WORDS])[: P.TEXT_MAX_CHARS]
     if P._words(note) > P.NOTE_MAX_WORDS or len(note) > P.TEXT_MAX_CHARS:
-        raise P.ActionError(f"note longer than {P.NOTE_MAX_WORDS} words")
+        # Same for a wordy note: keep its first words (AI-281: Haiku ended driver_invalid on it).
+        note = " ".join(note.split()[: P.NOTE_MAX_WORDS])[: P.TEXT_MAX_CHARS]
     action = reply["action"]
     if not isinstance(action, dict):
         raise P.ActionError("action must be an object")
     typ = action.get("type")
     if typ not in (ACTION_TYPES_CLEAN if clean else ACTION_TYPES_V3):
         raise P.ActionError(f"unknown action type {typ!r}")
+    harmless = [k for k in _HARMLESS_ACTION_KEYS.get(typ, ()) if k in action]
+    if typ != "give_up" and "reason" in action:
+        harmless.append("reason")
+    if harmless:
+        # Commentary, or a flag that only restates what the action already does, is not a
+        # different action: drop it instead of rejecting the reply (AI-281).
+        action = {k: v for k, v in action.items() if k not in harmless}
     if typ == "fast_travel":
         action = dict(action)
         # `query` is the canonical field, but a destination name is an obvious
         # synonym. A stray reason inside the action is harmless justification;
         # keep validation strict for every other action type.
         if "query" not in action:
-            for alias in ("name", "destination", "target"):
+            # AI-300: DeepSeek v15cy wrote {"claim": "Anvil"} three times and the run ended.
+            for alias in FAST_TRAVEL_ALIASES:
                 if isinstance(action.get(alias), str) and action[alias].strip():
                     action["query"] = action[alias]
                     break
-        for alias in ("name", "destination", "target", "reason"):
+        for alias in (*FAST_TRAVEL_ALIASES, "reason"):
             action.pop(alias, None)
     spec = action_keys(typ, clean=clean)
     bad = set(action) - set(spec)
@@ -325,8 +351,8 @@ def validate_reply_v3(
                 raise P.ActionError("retreat heal must be a boolean")
             out["heal"] = action["heal"]
         if "style" in action:
-            if action["style"] not in ("auto", "melee", "guarded", "backpedal"):
-                raise P.ActionError("attack style must be auto, melee or guarded")
+            if action["style"] not in ("auto", "melee", "guarded", "backpedal", "tactical"):
+                raise P.ActionError("attack style must be auto, melee, guarded, backpedal or tactical")
             out["style"] = action["style"]
     elif typ == "inspect" and ("yaw_deg" in action or "pitch_deg" in action):
         if menu_kind:
@@ -335,7 +361,11 @@ def validate_reply_v3(
         out["pitch_deg"] = P._pitch(action) if "pitch_deg" in action else 0.0
     elif typ == "fast_travel":
         if menu_kind != "map":
-            raise P.ActionError("Open the map and select the World map tab first")
+            # AI-286: DeepSeek v15cj sent fast_travel from the game twice after this bare message.
+            raise P.ActionError(
+                'fast_travel works only on the open map. Send {"type":"press","key":"map"} now, '
+                "pick the World map tab, then send fast_travel"
+            )
         query = action["query"]
         if not isinstance(query, str) or not query.strip() or len(query) > 90:
             raise P.ActionError("fast_travel requires a destination name up to 90 characters")
@@ -459,7 +489,7 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
         act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
         act["hours"] = {"type": "integer", "minimum": 1, "maximum": 24}
         act["count"] = {"type": "integer", "minimum": 1, "maximum": 999999}
-        act["style"] = {"type": "string", "enum": ["auto", "melee", "guarded", "backpedal"]}
+        act["style"] = {"type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical"]}
         act["heal"] = {"type": "boolean"}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
         act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}
@@ -920,6 +950,11 @@ def menu_of(
     gear = _GEAR_MENUS.get(top) if clean else None
     if clean and top == 1023 and any(t.get("n") == "map_world_map" and t.get("v") for t in tiles):
         out["world_map"] = True
+    elif clean and top == 1023:
+        # AI-330: Haiku d6c1 (t71-t72) pressed map to fast travel out of a cave, saw the quest tab's
+        # text, called it the journal and closed it.
+        out["hint"] = ("This is the map menu, showing another tab (quests or the local map). To fast "
+                       "travel, select the World map tab first, then send fast_travel.")
 
     def label_of(t: dict[str, Any]) -> str:
         if clean and top == 1009 and t.get("n") in _DIALOG_SERVICES:
@@ -1046,7 +1081,11 @@ def menu_of(
         )
         columns = _SPELL_STATS if top == 1022 else _ITEM_STATS
         gear_stat_names = {f"{gear}_item_{column}": label for column, label in columns.items()}
-        if (top == 1002 or "barter" in out) and (track := visible.get(f"{gear}_scroll_bar")):
+        # AI-347: a plain container (a body, a chest) scrolls the same list as a shop. DeepSeek 4b24
+        # (t160-t165) chose a clipped Steel Helmet six times on a Vampire Knight with no Scroll down offered.
+        if (top == 1002 or "barter" in out or gear == "cont") and (
+            track := visible.get(f"{gear}_scroll_bar")
+        ):
             markers = [
                 t for t in kids.get(track["i"], [])
                 if t.get("n") == "vertical_scroll_marker" and t.get("tg") and _shown(t) and on_screen(t)
@@ -1375,7 +1414,7 @@ def public_menu(menu: dict[str, Any] | None) -> dict[str, Any] | None:
             k: menu[k] for k in (
                 "carry_weight", "showing", "world_map", "barter", "your_gold",
                 "repair_hammers", "repair_service", "dimmed", "wheel", "persuasion", "lock",
-                "alchemy_create", "nothing_to_repair",
+                "alchemy_create", "nothing_to_repair", "hint",  # AI-336: the AI-330 map hint was dropped here
             )
             if k in menu
         },
@@ -1436,7 +1475,8 @@ def _social_stance(obs: dict, target: dict, body: dict, last: dict) -> str:
         if last.get("action") == "press" and last.get("key") == "ready":
             hints.append("Stance may still be changing. Try wait 1250 ms and recheck weapon_out.")
         else:
-            hints.append("Drawn equipment can lower disposition. You can press ready to put it away.")
+            hints.append("Drawn equipment can lower disposition. Press ready to put it away before talking "
+                         "(go_to a person does it for you); attack draws it again.")
     return " ".join(hints)
 
 

@@ -131,6 +131,7 @@ SENSES3_SYMBOLS: dict[str, tuple[str, ...]] = {
     "get_form": ("TESForm::GetFormByNumericID",),
     "av_cond_fn": ("Script::GetActorValueConditionFunction",),
     "base_av_cond_fn": ("Script::GetBaseActorValueConditionFunction",),
+    "open_state_cond_fn": ("Script::GetOpenStateConditionFunction",),
 }
 
 # Optional, read-only view of the four wedges owned by the active persuasion menu.
@@ -193,6 +194,16 @@ POSSESSIONS_SYMBOLS: dict[str, tuple[str, ...]] = {
     "pos_capacity_fn": ("Actor::GetMaxEncumbrance",),
     "pos_base_av_fn": ("Actor::GetBaseActorValue",),
     "ae_form_id_fn": ("MagicItem::GetMagicItemFormID",),
+}
+
+# AI-294: an NPC's sit/sleep state (optional). The byte exists only in a middle-high or high process, so
+# the shim compares the process vtable with these two before reading it.
+SLEEP_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("off_proc_sit_sleep", "MiddleHighProcess", "cSitSleepState"),
+)
+SLEEP_SYMBOLS: dict[str, tuple[str, ...]] = {
+    "vt_mid_high_proc": ("MiddleHighProcess::`vftable'",),
+    "vt_high_proc": ("HighProcess::`vftable'",),
 }
 
 
@@ -659,12 +670,13 @@ def check_symbols(exe_path: Path, *, pdb_path: Path | None = None, senses: int =
                 *POSSESSIONS_OFFSET_SPECS,
                 *PERSUASION_OFFSET_SPECS,
                 ("off_im_reticle", "InterfaceManager", "pTargetReticle"),
+                *SLEEP_OFFSET_SPECS,
             )
             if senses >= 3 else ()
         )
         extra_off = resolve_member_offsets(pdb_p, off_specs + optional_off)
         missing_off = [k for k, _, _ in off_specs if k not in extra_off]
-        optional_symbols = POSSESSIONS_SYMBOLS if senses >= 3 else {}
+        optional_symbols = {**POSSESSIONS_SYMBOLS, **SLEEP_SYMBOLS} if senses >= 3 else {}
         extra_rva = resolve_symbol_rvas(pdb_p, {**sym_specs, **optional_symbols})
         missing_rva = [k for k in sym_specs if k not in extra_rva]
         if missing_off or missing_rva:

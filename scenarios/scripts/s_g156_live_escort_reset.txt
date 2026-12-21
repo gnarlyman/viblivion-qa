@@ -1,0 +1,83 @@
+# s_g156_live_escort_reset (G-156): live path. Load the G-156 session autosave, move next to Uuras's ram 000294A7, set 07:57 so Uuras starts his 08:00 escort (ram gets a created follow package), make Uuras re-run the escort start twice (evp) so the ram's current follow package is also stored in its ExtraPackage, set iHoursToRespawnCell 1, go into the West Weald Inn, skip to 12:00, return to the ram (cell respawn -> Actor::Resurrect frees the package), then save. Run with --guard-heap 1. Stage the save via --ini General:SLocalSavePath=..\g156deep_saves\
+# shot: escort @2650
+# shot: inn @4550
+# shot: back @5250
+# shot: last @7400
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste player.moveto 000294A7
+1650 key_down 0x29
+1654 key_up 0x29
+1800 key_down 0x29
+1804 key_up 0x29
+1820 paste set gamehour to 7.95
+1950 key_down 0x29
+1954 key_up 0x29
+2700 key_down 0x29
+2704 key_up 0x29
+2720 paste prid 00028E83\nevp
+2900 key_down 0x29
+2904 key_up 0x29
+3300 key_down 0x29
+3304 key_up 0x29
+3320 paste prid 00028E83\nevp
+3500 key_down 0x29
+3504 key_up 0x29
+3900 key_down 0x29
+3904 key_up 0x29
+3920 paste setgs iHoursToRespawnCell 1\ncoc SkingradWestWealdInn
+4200 key_down 0x29
+4204 key_up 0x29
+4600 key_down 0x29
+4604 key_up 0x29
+4620 paste set gamehour to 12
+4750 key_down 0x29
+4754 key_up 0x29
+4900 key_down 0x29
+4904 key_up 0x29
+4920 paste player.moveto 000294A7
+5050 key_down 0x29
+5054 key_up 0x29
+5400 key_down 0x29
+5404 key_up 0x29
+5420 paste save g156e_0
+5500 key_down 0x29
+5504 key_up 0x29
+5700 key_down 0x29
+5704 key_up 0x29
+5720 paste save g156e_1
+5800 key_down 0x29
+5804 key_up 0x29
+6000 key_down 0x29
+6004 key_up 0x29
+6020 paste save g156e_2
+6100 key_down 0x29
+6104 key_up 0x29
+6300 key_down 0x29
+6304 key_up 0x29
+6320 paste save g156e_3
+6400 key_down 0x29
+6404 key_up 0x29
+6600 key_down 0x29
+6604 key_up 0x29
+6620 paste save g156e_4
+6700 key_down 0x29
+6704 key_up 0x29
+6900 key_down 0x29
+6904 key_up 0x29
+6920 paste save g156e_5
+7000 key_down 0x29
+7004 key_up 0x29
+

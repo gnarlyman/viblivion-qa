@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 from vibqa.play import danger, skills, v3
 from vibqa.play import protocol as P
@@ -163,10 +164,14 @@ def prepare(session, ref: str) -> tuple[dict | None, int, int]:
     tap("magic")
     rows = menu()
     names = {s["name"] for s in learned.values()}
+    heal_cost(session, rows)
     if not any(r["label"] in names for r in rows):
         if tab := next((r for r in rows if r["label"] == "Touch magic tab"), None):
             click(tab)
             rows = menu()
+    # AI-292: Haiku v17bq spent 66 of 78 magicka on three 9-point Cold Touches against a Timber
+    # Wolf, then could not cast its heal and died. Keep one heal's magicka out of the attack.
+    reserve = heal_cost(session, rows) or 0.0
     candidates = []
     for row in rows:
         cost = (row.get("stats") or {}).get("magicka_cost")
@@ -174,7 +179,7 @@ def prepare(session, ref: str) -> tuple[dict | None, int, int]:
             row.get("category") != "Spells"
             or row["label"] not in names
             or not isinstance(cost, (float, int))
-            or not 0 < cost <= mp
+            or not 0 < cost <= mp - reserve
         ):
             continue
         effects = session.magic.lookup(row["label"])
@@ -186,7 +191,7 @@ def prepare(session, ref: str) -> tuple[dict | None, int, int]:
                 effects = matches[0].get("effects", [])
         if (hit := _damage(effects)) > 0:
             # Prefer finishing in one cast or two affordable casts over a single stronger one.
-            score = (min(2, int(mp // cost)) * hit, hit, -cost)
+            score = (min(2, int((mp - reserve) // cost)) * hit, hit, -cost)
             candidates.append((score, row, cost, effects))
     choice = None
     if candidates:
@@ -205,4 +210,21 @@ def prepare(session, ref: str) -> tuple[dict | None, int, int]:
         or learned[selected].get("effects") != choice["effects"]
     ):
         return None, steps, frames
-    return dict(id=selected, name=choice["name"], cost=choice["cost"]), steps, frames
+    return dict(id=selected, name=choice["name"], cost=choice["cost"], reserve=reserve), steps, frames
+
+
+def heal_cost(session: Any, rows: list[dict]) -> float | None:
+    """The cheapest restorative self spell in these magic menu rows, remembered on the session."""
+    from vibqa.play.care import restores_health
+
+    costs = []
+    for row in rows or ():
+        cost = (row.get("stats") or {}).get("magicka_cost")
+        if (
+            row.get("category") == "Spells" and isinstance(cost, (int, float)) and cost > 0
+            and session.magic and restores_health(session.magic.lookup(row.get("label", "")))
+        ):
+            costs.append(float(cost))
+    if costs:
+        session.heal_cost = min(costs)
+    return getattr(session, "heal_cost", None)

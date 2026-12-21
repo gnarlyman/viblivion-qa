@@ -66,6 +66,8 @@ def test_survey_prefers_gate_with_path_to_elevated_destination():
     hits = vision.survey(session, "path to Lookout")
     assert len(hits) >= 3
     assert {h["getting_there"]["ref"] for h in hits} == {"0000000C"}
-    diary = next(h for h in hits if h["name"] == "Lookout Diary")
+    # AI-313: a path query matches an item only by its exact name.
+    assert all(h["name"] != "Lookout Diary" for h in hits)
+    diary = next(h for h in vision.survey(session, "path to Lookout Diary") if h["name"] == "Lookout Diary")
     assert diary["doors"] == 3
     assert diary["walk_after_gate"] == hits[0]["walk_after_gate"] + 60

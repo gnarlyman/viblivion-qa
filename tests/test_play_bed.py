@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -94,6 +95,53 @@ def test_bed_at_wrong_floor_or_out_of_pick_range_is_not_aimed_at(monkeypatch):
     monkeypatch.setattr(skills, "travel", lambda *_, **__: {"outcome": "arrived", "steps": 1, "frames": 10})
     assert vision.approach(s, {**BED, "pos": [180, 0, 0]})["outcome"] == "arrived_no_target"
     assert s.turns == []
+
+
+TENT = {"target": {"ref": "0000C1AB", "form_type": 28}}
+
+
+def test_bed_inside_a_tent_is_aimed_at_from_its_other_sides(monkeypatch):
+    """AI-341: from the closed side the crosshair hits the tent; the open side picks the bedroll."""
+    s = Session(TENT)
+    s.cur.update(TENT)
+    walks = []
+
+    def walk(session, point, *, door=None):
+        walks.append(point)
+        if len(walks) == 3:  # the third side tried is the tent's open side
+            session.after = {"target": {"ref": "00002000", "form_type": 32}}
+        return {"outcome": "arrived", "steps": 1, "frames": 5}
+
+    monkeypatch.setattr(skills, "travel", walk)
+    out = vision.approach(s, BED)
+    assert out["outcome"] == "arrived"
+    assert len(walks) == 3 and walks[0] == BED["pos"]
+    assert all(abs(math.dist(w[:2], BED["pos"][:2]) - vision.BED_SIDE_RADIUS) < 1e-6 for w in walks[1:])
+
+
+def test_a_body_lying_on_the_bed_counts_as_a_blocker(monkeypatch):
+    """AI-341: DeepSeek stood on a Grayrock Cave bedroll whose pick always hit a dead rat on it."""
+    corpse = {"target": {"ref": "00088356", "form_type": 36},
+              "nearby": [{"ref": "0x00088356", "ft": 36, "pos": [55, 80, 0], "dead": 1, "hostile": 0}]}
+    s = Session(corpse)
+    s.cur.update(corpse)
+    monkeypatch.setattr(skills, "travel", lambda *_, **__: {"outcome": "arrived", "steps": 1, "frames": 5})
+    out = vision.approach(s, BED)
+    assert out["sides_tried"] >= 3 and "CREA 00088356" in out["hint"]
+    live = {"target": {"ref": "00088356", "form_type": 36}}
+    s = Session(live)
+    s.cur.update(live)
+    assert "sides_tried" not in vision.approach(s, BED)
+
+
+def test_bed_blocked_from_every_side_says_so(monkeypatch):
+    s = Session(TENT)
+    s.cur.update(TENT)
+    monkeypatch.setattr(skills, "travel", lambda *_, **__: {"outcome": "arrived", "steps": 1, "frames": 5})
+    out = vision.approach(s, BED)
+    assert out["outcome"] == "arrived_no_target"
+    assert out["sides_tried"] >= 3
+    assert "STAT 0000C1AB" in out["hint"] and "another bed" in out["hint"]
 
 
 def _tile(i, name, *, parent=0, text=None, target=False, alpha=200):

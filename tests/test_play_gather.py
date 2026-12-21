@@ -72,3 +72,20 @@ def test_an_empty_gather_walks_to_the_next_ground_and_sweeps_there(monkeypatch):
     second = gather.gather(s)
     assert second["walked_to_ground"]["outcome"] == "arrived" and second["plants_visited"] == 1
     assert s.gather_ground is None and s.swept_grounds == [[8000, 0, 0]]
+
+def test_a_far_or_stuck_gather_walk_is_given_up(monkeypatch):
+    """Haiku v17bc called gather eight times from inside Skingrad for a ground 106,646 units away."""
+    s = SimpleNamespace(seq=1, cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "hp": 100, "nearby": [],
+                                    "possessions": {"items": []}},
+                        magic=SimpleNamespace(harvests={}, ingredients={}))
+    far = {"near": "Near Gottshaw Inn", "pos": [106646, 0, 0], "dist": 106646, "plants": {}}
+    monkeypatch.setattr(gather, "_next_ground", lambda session: far)
+    monkeypatch.setattr(skills, "travel", lambda *a, **k: (_ for _ in ()).throw(AssertionError("walked")))
+    out = gather.gather(s)
+    assert out["outcome"] == "ground_too_far" and "Travel or fast travel" in out["hint"]
+    near = {"near": "Near Skingrad", "pos": [9000, 0, 0], "dist": 9000, "plants": {}}
+    monkeypatch.setattr(gather, "_next_ground", lambda session: near)
+    monkeypatch.setattr(skills, "travel", lambda session, pos, door=None: {"outcome": "stuck", "steps": 5})
+    out = gather.gather(s)
+    assert out["outcome"] == "ground_unreachable" and s.gather_ground is None
+    assert s.swept_grounds == [[9000, 0, 0]]

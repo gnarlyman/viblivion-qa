@@ -845,6 +845,21 @@
       "source_sha256": "7527c888d28e02a719318b847e1d02edcf4ea32c43e86fc39c8ed0708b26b950"
     },
     {
+      "name": "s_g162_arrow_shooter_save",
+      "subsystem": "Save & Load",
+      "intent": "G-162: a Bandit Bowman shoots arrows into the god-mode player, the player leaves and purges the cell buffer so the created bowman is deleted, then `save g162probe`; the stuck arrows' saved shooter id must be the bowman or 0, never a freed-memory value.",
+      "status": "unconfirmed",
+      "exit_frame": 6000,
+      "shot_frames": [
+        2300,
+        5900
+      ],
+      "world_anchor_frame": 750,
+      "owner_note": "runs docs/issues/G-162/g162_repro.txt via the repro console command; read Saves\\g162probe.ess (--keep-sandbox) with docs/issues/G-162/arrows.py",
+      "source": "viblivion-qa",
+      "source_sha256": "8595ac46c035c2d7f6cb500a5a972da897eef0a04d318fd4429dc4a16333af18"
+    },
+    {
       "name": "s_g40_scamp_state_probe",
       "subsystem": "Combat",
       "intent": "G-40 Scamp state probe: pre-H-85 s_oblivion_plane timeline (no tdetect; coc OblivionRD003Entrance, tgm), with three console read blocks on the first Scamp (leveled ref 0004E61F, LL1DaedraLvl100 -> CreatureScampStunted): prid, getpos x/y/z, getav fatigue/health, getknockedstate, isincombat, getdetected player, getcurrentaipackage, getcurrentaiprocedure, getdistance player; before the walk (in the tgm console), after the first walk leg, and at the end; shots every 10 frames over both walk legs and console-history shots after each block; Retail vs viblivion: does the Scamp engage, and if not, is it knocked down, in an idle, or undetecting; ends in mode=1.",

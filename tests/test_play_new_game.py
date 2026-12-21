@@ -250,6 +250,16 @@ def test_new_game_breath_starts_in_the_world(fresh_launch) -> None:
         assert body.get("underwater") == underwater
 
 
+def test_a_lower_full_breath_out_of_water_is_not_underwater(fresh_launch) -> None:
+    """AI-290: Haiku v17bo's full breath fell 22.9 -> 19.9 on dry land; it read as underwater for good."""
+    sess = _session(fresh_launch, MockDriver("noop"))
+    samples = [(22.9, 0, 0), (19.9, 0, 0), (19.9, 0, 0), (18.0, 1, 1), (19.9, 0, 0)]
+    for breath, in_water, underwater in samples:
+        body = {"breath": breath, "in_water": in_water}
+        sess._derive_body({"mode": 1, "cell_id": "0001FBB9", "body": body})
+        assert body["underwater"] == underwater, (breath, in_water)
+
+
 def test_new_game_waiting_at_title_does_not_enter_game(fresh_launch) -> None:
     driver = MockDriver("fixed_list", fixed_list=_replies({"type": "wait", "ms": 500}))
     sess = _session(fresh_launch, driver)
@@ -330,6 +340,19 @@ def test_first_playable_cell_supplies_arrival_once_after_character_creation():
     session._arrival = False
     session._derive_body({"mode": 1, "cell_id": "0x00012345"})
     assert not session._arrival
+
+
+def test_a_dead_player_reading_full_health_is_recorded_at_zero():
+    """AI-285: DeepSeek v15cg/v15ch lay dead in Anvil while hp read 138, so no death check fired."""
+    session = S.PlaySession.__new__(S.PlaySession)
+    session._entered_world = True
+    me = {"ref": "0x00000014", "life": 2, "dead": 1, "hp": 138.0, "hp_base": 138.0}
+    obs = {"mode": 1, "cell_id": "0x0000AC07", "hp": 138.0, "nearby": [me]}
+    session._derive_body(obs)
+    assert obs["hp"] == 0.0 and obs["hp_raw"] == 138.0
+    alive = {"mode": 1, "cell_id": "0x0000AC07", "hp": 98.0, "nearby": [{**me, "life": 0, "dead": 0}]}
+    session._derive_body(alive)
+    assert alive["hp"] == 98.0 and "hp_raw" not in alive
 
 
 @pytest.mark.parametrize("form_type,prompt", [(24, "Needs a key"), (23, "Hard"), (24, "Average")])

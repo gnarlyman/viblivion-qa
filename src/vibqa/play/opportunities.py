@@ -619,6 +619,15 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
     term = " ".join(query.casefold().split())
     needs = _work_needs(session)
     cards = _job_reference()[0]
+    # AI-291: a job finished on an earlier branch is not in completed_quests; the save says so.
+    finished = [
+        card["title"] for card in cards if card["title"].casefold() not in completed
+        and quest_log.finished(
+            getattr(session, "quest_catalog", None) or {}, getattr(session, "saved_journal", None),
+            card["title"],
+        )
+    ]
+    completed.update(title.casefold() for title in finished)
     exact_title = any(card["title"].casefold() == term for card in cards)
     available = [
         card for card in cards if card["title"].casefold() not in completed
@@ -669,6 +678,18 @@ def jobs(session: Any, query: str = "", page: int = 1) -> dict:
         "page": page, "more": page * 3 < len(matches),
         **(field_option(session) if compare_work else {}),
     }
+    done_here = [
+        card["title"] for card in cards if card["title"] in finished and (
+            not term or term in card["title"].casefold() or term == card["area"].casefold()
+            or card["area"].casefold() == region
+        )
+    ]
+    if done_here:
+        result["already_finished"] = done_here[:6]
+        result["finished_note"] = (
+            "Your saved journal shows these jobs finished and paid. Their givers have no more of this "
+            "work for you: do not ask again. Take a listed job, another town's, or field work."
+        )
     unlisted = region and term in ("", region) and not any(
         card["area"].casefold() == region for card in available
     )

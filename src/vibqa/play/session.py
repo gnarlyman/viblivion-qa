@@ -49,6 +49,7 @@ from vibqa.play import (
     navgrid,
     navguide,
     opportunities,
+    outcome,
     passage,
     quest_log,
     skills,
@@ -82,6 +83,14 @@ from vibqa.sandbox import create_junction, get_ini_key, safe_remove_sandbox, wri
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 RULES_FILE = PROMPTS_DIR / "driver_v1.txt"
+
+
+def player_dead(obs: dict[str, Any]) -> bool:
+    """The player's own nearby row (ref 00000014) says dead: life state dying or dead, dead flag set."""
+    for row in obs.get("nearby") or ():
+        if isinstance(row, dict) and str(row.get("ref") or "").upper().replace("0X", "").endswith("00000014"):
+            return row.get("dead") == 1
+    return False
 
 
 def rules_file(senses: int = 1, *, goal: str = "") -> Path:
@@ -214,10 +223,21 @@ class PlayOptions:
     sample_interactions: bool = False
     allow_console: bool = False  # explicit opt-in for restricted game-console recovery (tcl)
     lab: bool = False  # fight lab (AI-276): the driver may also spawn a foe and restore stats by console
+    decision_mode: str = "classic"  # "classic" (default) or "situation-v1" (experimental)
 
 
 def driver_rules(options: PlayOptions) -> str:
     """Render the same view capabilities for the provider and the session journal."""
+    if options.decision_mode == "situation-v1":
+        from vibqa.play.situation_v1.context import SITUATION_SYSTEM_PROMPT
+
+        text = SITUATION_SYSTEM_PROMPT
+        if options.allow_console:
+            text += (
+                '\nPathgrid recovery is available as {"type":"snap_pathgrid"} when '
+                "pathgrid.on_pathgrid is false."
+            )
+        return text
     text = rules_file(options.senses, goal=options.goal).read_text(encoding="utf-8")
     mode = "requests a screenshot" if options.driver_images else "is text-only. Use survey for map details"
     text = text.replace("{inspect_mode}", mode)
@@ -738,12 +758,16 @@ class PlaySession:
         }
         if self.cur.get("cell_id") and hasattr(self.world, "location_label"):
             st["location"] = self.world.location_label(self.cur["cell_id"], self.cur.get("pos"))
+        if (gold := PlaySession._live_gold(self.cur)) is not None:
+            st["gold"] = gold  # shown on the AI Sessions cards and session header
         if self.new_game:
             st["plan"] = self.progress.agenda.status(self)
         if self._ctl_cmd:
             st["control"] = self._ctl_cmd
         if self.verdict:
             st["verdict"] = self.verdict.get("verdict")
+        if run := self.__dict__.get("run_outcome"):
+            st["outcome"] = {"label": run["label"], "headline": run["headline"]}
         if self.breadcrumb:
             st["breadcrumb"] = self.breadcrumb
         if self.guidance:
@@ -826,7 +850,14 @@ class PlaySession:
         for key in (ref, base):
             if key and key in self.names:
                 return self.names[key]
-        return self.names_index.name_of(ref, base) if self.names_index is not None else None
+        if self.names_index is not None and (name := self.names_index.name_of(ref, base)):
+            return name
+        # AI-338: a plugin can swap a placed object's base (Knights of the Nine's chapel altars).
+        world = self.__dict__.get("world")
+        plugin_base = (P.parse_hex_id(base) or 0) >> 24 not in (0, 0xFF)
+        if ref and plugin_base and world is not None and hasattr(world, "placed_name"):
+            return world.placed_name(ref)
+        return None
 
     def _model_obs(
         self, obs: dict[str, Any], turn: int, last: dict[str, Any] | None,
@@ -917,6 +948,9 @@ class PlaySession:
                 belongings.free_remedies(obs.get("possessions") or {}, self.magic).get("heal_spell", ""),
             )
             care.annotate(visible.get("menu"), self.magic)
+            belongings.point_to_remedies(visible.get("menu"), obs, obs.get("possessions") or {}, self.magic)
+            self._note_locked_home(visible.get("menu"))
+            care.annotate_altar(visible.get("menu"))
             care.annotate_charm(visible, obs.get("possessions") or {}, self.magic, self.saved_stats)
             if self.training:
                 self.training.annotate(visible.get("menu"), self.saved_stats)
@@ -944,11 +978,15 @@ class PlaySession:
                     visible["nearby_restoratives"] = [hazards.compact(h, obs) for h in aids[:2]]
                 if block := skills.locked_target(obs):
                     visible["locked_door"] = block
+                    # AI-311: blocked_gates skips load doors, so the escape refusal keeps its own record.
+                    self.__dict__.setdefault("keyed_doors", set()).add(block)
                     if key := skills.lock_hint(self, obs, block):
                         visible["mapped_lock_key"] = key
                     skills.remember_gate(self, obs)
                 elif (target := visible.get("target")) and target["type"] == "DOOR":
                     self.blocked_gates.pop(target["ref"], None)
+                if note := PlaySession._lock_level_note(self, visible.get("target")):
+                    visible["target"] = {**visible["target"], "lock_note": note}
                 if self.navigation and (route := self.navigation.view(obs, self.seq)):
                     visible["navigation"] = route
                 previous = [s for s in self._scene_lines if s not in self.heard and not V3.quest_notice(s)]
@@ -962,6 +1000,14 @@ class PlaySession:
             for k in ("max_hp", "max_mp", "carry_weight", "carry_capacity"):
                 if k in resources:
                     visible[k] = resources[k]
+            if overload := care.encumbrance(obs):
+                visible["over_encumbered"] = overload
+            if vampire := care.vampirism(obs):
+                visible["vampirism"] = vampire
+                if ("now" in vampire or "dawn" in vampire) and (near := self._nearest_shelter(obs)):
+                    vampire["nearest_shelter"] = near
+            if state := care.conditions(obs, getattr(self, "magic", None)):
+                visible["conditions"] = state
             if self.peak_hp:
                 visible["observed_hp_peak"] = self.peak_hp
                 target = care.target_hp(obs, self.peak_hp)
@@ -970,7 +1016,9 @@ class PlaySession:
                         "missing_hp": round(target - visible["hp"], 1),
                         **danger.assess(obs, self.turns),
                     }
-                    belongings.advise_injury(visible, resources, self.magic, target)
+                    belongings.advise_injury(
+                        visible, resources, self.magic, target, getattr(self, "heal_cost", None),
+                    )
                     if (
                         visible["injury"].get("in_danger") and visible.get("mode") == "game"
                         and care.retreat_spells(obs, self.magic)
@@ -1454,8 +1502,15 @@ class PlaySession:
             # Movie decoding needs a running audio clock independent of frame presentation.
             env["ALSOFT_DRIVERS"] = "null"
         watch = str((self.goal.get("private") or {}).get("watch") or "")
-        if self.opt.senses >= 3 and watch:
-            env["VIBQA_TURN_WATCH"] = watch
+        if self.opt.senses >= 3:
+            # Gold (item 0000000F) is always watched: the shim reads it live through the game's
+            # GetItemCount, and the AI Sessions page shows it.
+            keys = [k for k in watch.split(",") if k]
+            if "i0000000F" not in keys:
+                keys.append("i0000000F")
+            env["VIBQA_TURN_WATCH"] = ",".join(keys)
+        if self.opt.decision_mode == "situation-v1" and os.environ.get("VIBQA_OBS_EXT") == "1":
+            env["VIBQA_OBS_EXT"] = "1"
         return env
 
     def _launch(self) -> None:
@@ -1531,6 +1586,13 @@ class PlaySession:
                 found.replace(target)  # same volume: a rename, no copy of the ~1 GB dump
             except OSError:
                 return str(found)  # still record where it is
+            # H-508: a fault during exit teardown can fault again; WER then writes a second
+            # `<exe>(1).<pid>.dmp`. Keep it with the first instead of leaving it in the folder.
+            for extra in found.parent.glob(f"{exe}(*).{int(proc.pid)}.dmp"):
+                try:
+                    extra.replace(target.parent / extra.name)
+                except OSError:
+                    pass
             return str(target)
         except OSError:
             return None
@@ -1830,10 +1892,19 @@ class PlaySession:
                 return
             self._entered_world = True
             self._arrival = True
+        if player_dead(obs) and obs.get("hp") != 0:
+            # AI-285: a dead player can still read full health (DeepSeek v15cg/v15ch read 138 while
+            # lying dead), so every `hp <= 0` death check missed it. Keep the raw value for audits.
+            obs["hp_raw"] = obs.get("hp")
+            obs["hp"] = 0.0
         b = obs.get("body")
         if not isinstance(b, dict) or not isinstance(b.get("breath"), (int, float)):
             return
         br = float(b["breath"])
+        if b.get("in_water") == 0:
+            # Out of water the timer sits at full, so this *is* the full value. AI-290: Haiku v17bo's full
+            # breath fell from 22.9 to 19.9 (an Endurance change) and it was "underwater" for 4,800 turns.
+            self.breath_max = br
         self.breath_max = max(self.breath_max, br)
         b["underwater_flag"] = b.get("underwater")
         b["underwater"] = 1 if self.breath_max > 0 and br < self.breath_max - 0.05 else 0
@@ -1999,14 +2070,20 @@ class PlaySession:
     # Arena District entrances are closed to an unprepared fighter too.
     # v15m tried a third Arena door 00037872 and the Arena Entrance gate 0003787C.
     ARENA_PIT_GATES = frozenset({"00127671", "00091B7E", "00037873", "00037874", "00037872", "0003787C"})
+    ARENA_FIGHT_GATES = frozenset({"00127671", "00091B7E"})  # Bloodworks "Door to Arena" and pit gate
 
     def _arena_pit_unready(self) -> dict | None:
         """Refuse the pit gate without an instant healing potion or at reduced health. AI-251 v15c
         died to a Pit Dog with heals refused, and v15f walked back toward a match with no potions."""
         obs = self.cur
-        if skills._target_ref(obs) not in self.ARENA_PIT_GATES:
+        target = skills._target_ref(obs)
+        if target not in self.ARENA_PIT_GATES:
             return None
-        potion = belongings.emergency_potion(obs.get("possessions") or {}, getattr(self, "magic", None))
+        # AI-292: a vampire burning in the Arena District sun tried these doors for shelter five
+        # times and died outside. The pit's own gates stay closed; the district doors lead indoors.
+        if target not in PlaySession.ARENA_FIGHT_GATES and ((care.vampirism(obs) or {}).get("now")):
+            return None
+        potion =belongings.emergency_potion(obs.get("possessions") or {}, getattr(self, "magic", None))
         peak = getattr(self, "peak_hp", None)
         hp = obs.get("hp")
         healthy = isinstance(hp, (int, float)) and isinstance(peak, (int, float)) and hp >= 0.95 * peak
@@ -2022,6 +2099,28 @@ class PlaySession:
                     "potions, or train and work elsewhere.",
         }
 
+    FEED_SETTLE_FRAMES = 8 * P.SHIM_FPS
+
+    def _menu_select_then_settle(self, option: int) -> dict:
+        """Choose a menu option; after Feed, let the feeding animation end before the next turn.
+
+        AI-295: DeepSeek v15ct (`20261219_071747_bd7e` t347-t356) fed on Huurwen, then pressed sneak six
+        times. Each press ran 30 frames inside the feeding animation, which locks the controls, so sneaking
+        stayed off and the run stalled.
+        """
+        view = V3.menu_of(self.cur or {}, width=self.opt.width, height=self.opt.height, clean=True) or {}
+        label = next((o.get("label") for o in view.get("options") or [] if o.get("i") == option), None)
+        result = skills.menu_select(self, option)
+        if label == "Feed" and result.get("outcome") == "clicked":
+            obs = self.step(
+                P.TurnFile(seq=self.seq, frames=self.FEED_SETTLE_FRAMES, stop_on_target=False, lines=[]),
+                "feed_settle",
+            )
+            result = {**result, "frames": result.get("frames", 0) + int(obs.get("frames_run", 0)),
+                      "steps": result.get("steps", 0) + 1,
+                      "fed": "You fed. Your vampirism stage drops; the feeding animation has finished."}
+        return result
+
     def _unaffordable_trainer(self, action: dict[str, Any]) -> dict | None:
         """Refuse walking to a trainer whose lesson price was already read and is above the gold carried.
         AI-251 v16n walked back to Lum gro-Baroth five times and read 190 gold against 12 each time.
@@ -2030,7 +2129,12 @@ class PlaySession:
         prices = getattr(getattr(self, "progress", None), "lesson_prices", None) or {}
         quote = prices.get(ref) if action["type"] == "go_to" and ref else None
         gold = belongings.gold_count((self.cur or {}).get("possessions") or {})
-        if not quote or not isinstance(gold, int) or opportunities.lesson_ok(self, gold, quote["cost"]):
+        # AI-295: DeepSeek v15ct walked to sleeping Huurwen to feed, and this lesson gate refused it.
+        asleep = P.rest_state(skills._find(self.cur or {}, ref) or {}).get("asleep") if quote else False
+        if (
+            not quote or asleep or not isinstance(gold, int)
+            or opportunities.lesson_ok(self, gold, quote["cost"])
+        ):
             self._trainer_refused = None
             return None
         if getattr(self, "_trainer_refused", None) == ref:
@@ -2148,6 +2252,9 @@ class PlaySession:
                 beaten[key] = {"name": name, "hp_base": actor["hp_base"], "you_lost": round(row["you_lost"])}
             if self.__dict__.get("too_strong", {}).pop(key, None) is not None:
                 PlaySession._save_fight_memory(self, key, None)  # beaten now: forget the old loss
+        if hopeless := PlaySession._regenerates(self, ref, actor, result, it0 - it1, hp1):
+            result["fight_odds"] = hopeless
+            return result
         if actor.get("dead") or it1 <= 0 or row["you_lost"] < 10:
             return result
         # Health you would still lose to finish it, if the exchanges so far are typical.
@@ -2161,18 +2268,68 @@ class PlaySession:
         too_strong[actor.get("base") or ref] = {
             "name": name, "you_lost": round(row["you_lost"]), "it_lost_pct": round(100 * row["it_lost"]),
             "cells": sorted({*prior.get("cells", ()), *([cell] if cell else [])}),
+            **({"regenerates": True} if prior.get("regenerates") else {}),
         }
         PlaySession._save_fight_memory(self, actor.get("base") or ref, too_strong[actor.get("base") or ref])
+        progress = getattr(self, "progress", None)
+        trapped = progress.trapped() if progress is not None and hasattr(progress, "trapped") else None
+        losing = (f"You are losing this fight: you lost {round(row['you_lost'])} HP while the {name} lost "
+                  f"{round(100 * row['it_lost'])}% of its health. ")
+        if trapped:
+            # AI-319: "break off" contradicted the trapped refusal (AI-317) and Haiku 0b3f spent its
+            # last turns between the two until a Timber Wolf killed it.
+            advice = ("Running has already failed, so do not run again: attack guarded, heal or drink a "
+                      "potion the moment it backs off, or take a door to another area if one is close.")
+        else:
+            # AI-334: the list named wolves while Haiku 6c7a was losing to a Timber Wolf.
+            weaker = [
+                many for many, one in (("rats", "rat"), ("mudcrabs", "mudcrab"), ("wolves", "wolf"))
+                if one not in str(name).lower()
+            ]
+            advice = ("Break off now toward a door, town gate, guards or deep water, and heal out of its "
+                      f"reach. Practice on weaker creatures: {', '.join(weaker)}.")
         result["fight_odds"] = {
             "you_lost_hp": round(row["you_lost"]), "it_lost_pct": round(100 * row["it_lost"]),
             "its_health_pct": round(100 * it1), "your_hp": round(hp1),
             "verdict": "losing",
-            "hint": f"You cannot win this fight: you lost {round(row['you_lost'])} HP while the {name} lost "
-                    f"{round(100 * row['it_lost'])}% of its health. Break off now toward a door, town gate, "
-                    "guards or deep water, and heal out of its reach. "
-                    "Practice on weaker creatures: rats, mudcrabs, wolves.",
+            "hint": losing + advice,
         }
         return result
+
+    REGEN_SWINGS, REGEN_NET = 3, 0.05
+
+    def _regenerates(self, ref: str, actor: dict, result: dict, net: float, hp1: float) -> dict | None:
+        """AI-349: a foe that heals back between swings as fast as it is hurt cannot be beaten with this
+        weapon. Haiku e819 (`20261219_230557_e819` t71) swung 4 times at a Troll in Grayrock Cave: the
+        Troll went 80 -> 76.9 after recovering 2.8, while Haiku went 54 -> 9 and then died. The trapped
+        rule (AI-317) had refused every escape before that fight."""
+        recovered = (result.get("exchange") or {}).get("opponent_recovered_hp")
+        if (
+            actor.get("dead") or not isinstance(recovered, (int, float)) or recovered <= 0
+            or (result.get("swings") or 0) < PlaySession.REGEN_SWINGS or result.get("casts")
+            or net > PlaySession.REGEN_NET
+        ):
+            return None
+        name = self.name_of(ref, actor.get("base")) if hasattr(self, "name_of") else None
+        name = name or "this creature"
+        key = str(ref).upper().replace("0X", "").zfill(8)
+        self.__dict__.setdefault("regenerating_foes", {})[key] = name
+        if base := actor.get("base"):
+            # AI-350: remember it by kind for later sessions, so the trapped rule never forces it again.
+            strong = self.__dict__.setdefault("too_strong", {})
+            strong[base] = {**(strong.get(base) or {"name": name}), "regenerates": True}
+            PlaySession._save_fight_memory(self, base, strong[base])
+        return {
+            "its_health_pct": round(100 * (actor.get("hp") or 0) / actor["hp_base"])
+            if isinstance(actor.get("hp_base"), (int, float)) and actor["hp_base"] else None,
+            "your_hp": round(hp1), "it_recovered_hp": round(recovered, 1),
+            "verdict": "hopeless",
+            "hint": (f"Hopeless with this weapon: the {name} heals back between your swings about as "
+                     f"fast as you hurt it ({result.get('swings')} swings, it lost only "
+                     f"{max(0.0, 100 * net):.0f}% net). Stop swinging. Leave now: retreat toward the "
+                     "way you came in or a door, and heal out of reach. Come back with fire, a spell "
+                     "with the magicka to cast it, or a much stronger weapon. Running from it is allowed."),
+        }
 
     DAMAGE_CODES = {"FIDG": "fire", "FRDG": "frost", "SHDG": "shock", "DGHE": "damage health"}
 
@@ -2267,12 +2424,13 @@ class PlaySession:
             return
         level = getattr(self, "initial_level", None)
         strong = self.__dict__.setdefault("too_strong", {})
-        for base, entry in remembered.items():
+        for raw_base, entry in remembered.items():
+            base = P.fmt_id(P.parse_hex_id(raw_base)) or raw_base  # AI-321: older files hold both forms
             then = entry.get("level")
             known = isinstance(level, int) and isinstance(then, int)
             if known and level >= then + PlaySession.FIGHT_MEMORY_LEVELS:
                 continue
-            keep = ("name", "you_lost", "it_lost_pct", "cells", "level")
+            keep = ("name", "you_lost", "it_lost_pct", "cells", "level", "regenerates")
             strong.setdefault(base, {k: entry[k] for k in keep if k in entry})
 
     @staticmethod
@@ -2307,10 +2465,21 @@ class PlaySession:
                 by_cell.setdefault(cell, []).append(entry)
         if not by_cell:
             return
-        for row in visible.get("survey") or ():
-            if not isinstance(row, dict):
-                continue
-            found = by_cell.get(PlaySession._cell_key(row.get("cell")) or "")
+        # AI-320: a door into such a place carries the warning too. DeepSeek b8e0 took Fort Strand's
+        # door to shelter from the sun (t12) and died to its Marauders, which had killed it twice.
+        world = getattr(self, "world", None)
+        doors = [*(visible.get("nearby") or ()), visible.get("target")]
+        rows = [(r, r.get("cell")) for r in visible.get("survey") or () if isinstance(r, dict)]
+        if world is not None and hasattr(world, "door_destination"):
+            # A surveyed door row has its ref but no cell (DeepSeek f3d7 t296: Fort Strand's door).
+            doors += [r for r, cell in rows if not cell and r.get("ref")]
+            for item in doors:
+                if isinstance(item, dict) and item.get("type") in ("DOOR", None) and item.get("ref"):
+                    ref = str(item["ref"]).upper().replace("0X", "").zfill(8)
+                    if dest := world.door_destination(ref):
+                        rows.append((item, dest))
+        for row, cell in rows:
+            found = by_cell.get(PlaySession._cell_key(cell) or "")
             if not found:
                 continue
             worst = max(found, key=lambda e: e.get("you_lost", 0))
@@ -2368,8 +2537,9 @@ class PlaySession:
             if not item.get("hostile") or item.get("dead"):
                 continue
             e = raw.get(str(item.get("ref", "")).upper().replace("0X", ""))
-            if seen := strong.get((e or {}).get("base")):
-                PlaySession._note_danger_cell(self, e["base"], PlaySession._cell_key(obs.get("cell_id")))
+            base = P.fmt_id(P.parse_hex_id((e or {}).get("base")))  # AI-321: one key form
+            if base and (seen := strong.get(base)):
+                PlaySession._note_danger_cell(self, base, PlaySession._cell_key(obs.get("cell_id")))
                 item["beat_you_before"] = (
                     f"A {seen['name']} like this one took {seen['you_lost']} HP from you while losing "
                     f"{seen['it_lost_pct']}% of its health. Keep your distance and leave the area; "
@@ -2513,6 +2683,7 @@ class PlaySession:
         here, there = (self.cur or {}).get("pos"), (ent or {}).get("pos")
         if (
             not ent or ent.get("hostile") != 1 or not skills._nearly_dead(ent) or not here or not there
+            or not skills.can_finish(self.cur or {})
             or math.dist(here[:2], there[:2]) > RETREAT_CLOSE
         ):
             return None
@@ -2563,6 +2734,368 @@ class PlaySession:
                        "It is occupied or cannot be used. ")
                     + "Do not try it again. Find a bed nobody is in (survey 'bed' and pick another), "
                       "rent a room at an inn, or wait (or keep busy) until morning when sleepers get up.",
+        }
+
+    ENEMIES_NEAR_TEXT = "cannot sleep with enemies nearby"
+
+    def _bed_blocked_by_foes(self, action: dict[str, Any]) -> dict | None:
+        """AI-339: refuse a bed again while the foes that stopped the last sleep are alive.
+
+        DeepSeek `20261219_203034_35ac` (Grayrock Cave, t16-t26) activated a bedroll five times; each time
+        the game said "You cannot sleep with enemies nearby" (a Rat at 4 HP and an Imp, about 2,000
+        units off in the cave). It dismissed the message and tried again until the run stalled.
+        """
+        if action.get("type") != "activate" or not getattr(self, "new_game", False):
+            return None
+        rows = getattr(self, "turns", None) or []
+        last = next((r for r in reversed(rows) if (r.get("action") or {}).get("type") == "activate"), None)
+        menu = ((last or {}).get("model_obs_after") or {}).get("menu") or {}
+        if not any(PlaySession.ENEMIES_NEAR_TEXT in str(t).casefold() for t in menu.get("text") or ()):
+            return None
+        cur = self.cur or {}
+        bed = str((((last or {}).get("before") or {}).get("target") or {}).get("ref") or "")
+        now = str((cur.get("target") or {}).get("ref") or "")
+        if not bed or now.upper().replace("0X", "") != bed.upper().replace("0X", ""):
+            return None
+        foes = [
+            r for r in cur.get("nearby") or ()
+            if isinstance(r, dict) and r.get("hostile") == 1 and not r.get("dead") and r.get("hp") != 0
+        ]
+        if not foes:
+            # AI-342: DeepSeek 2134 (Grayrock Cave, t8-t14) saw no live hostile nearby but the game kept
+            # refusing the same bedroll. The enemy it counts is out of the agent's sight; a third try fails.
+            refusals = 0
+            for r in rows[-12:]:
+                if (r.get("action") or {}).get("type") != "activate":
+                    continue
+                said = ((r.get("model_obs_after") or {}).get("menu") or {}).get("text") or ()
+                aimed = str((((r.get("before") or {}).get("target")) or {}).get("ref") or "")
+                if (aimed.upper().replace("0X", "") == bed.upper().replace("0X", "")
+                        and any(PlaySession.ENEMIES_NEAR_TEXT in str(t).casefold() for t in said)):
+                    refusals += 1
+            if refusals < 2:
+                return None
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": f"The game has refused this bed {refusals} times with \"You cannot sleep with "
+                        "enemies nearby\", although no living enemy is in sight: one is somewhere in this "
+                        "area, out of view. Using the bed again gives the same message. Survey 'enemy' and "
+                        "kill it, or leave this area and sleep in another bed (an inn, or a bed in a cleared "
+                        "place).",
+            }
+        named = ", ".join(
+            f"{self.name_of(r.get('ref'), r.get('base')) or 'a hostile'} "
+            f"({str(r.get('ref') or '').upper().replace('0X', '')})"
+            for r in foes[:4]
+        )
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"The game will not let you sleep while enemies are in this area: {named}. Using the "
+                    "bed again gives the same message. Kill them first (attack, or survey 'enemy' to find "
+                    "them), then come back and sleep; or rest somewhere with no enemies.",
+        }
+
+    SHELTER_DOORS = 3
+
+    def _nearest_shelter(self, obs: dict) -> list[dict]:
+        """AI-327: the nearest doors into interiors, for a vampire outdoors near dawn. DeepSeek f3d7
+        (t322-t339) stood 1,221 units from Fort Strand's door at 3:53 and walked about 11,500 units to
+        Anvil to get "inside a building" before sunrise. A place that beat you is still shelter, and it
+        may be the place the agent came to clear, so it stays on the list with a caution."""
+        world = getattr(self, "world", None)
+        if world is None or not hasattr(world, "exits") or not obs.get("pos"):
+            return []
+        try:
+            doors = world.exits(obs.get("cell_id"), obs["pos"], None, 12)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return []
+        strong = getattr(self, "too_strong", None) or {}
+        danger = {c for e in strong.values() for c in e.get("cells", ())}
+        out = []
+        for door in doors:
+            dest = world.door_destination(door.get("ref") or "")
+            if not dest or world.area_kind(dest) != "interior" or not door.get("pos"):
+                continue
+            row = {"name": door.get("name"), "ref": door.get("ref"),
+                   "leads_to": world.place(dest) or dest,
+                   "dist": round(math.dist(obs["pos"][:2], door["pos"][:2]))}
+            if PlaySession._cell_key(dest) in danger:
+                # Still shelter, and maybe the very place it came to clear (the user, on DeepSeek f3d7).
+                row["caution"] = (
+                    "Foes that beat you before are inside, but it is shelter all the same. If you came to "
+                    "clear it, go in and fight by day: at full health, guarded, one foe at a time, potions "
+                    "ready, and fall back to the door if it goes badly."
+                )
+            out.append(row)
+        out.sort(key=lambda r: r["dist"])
+        return out[:PlaySession.SHELTER_DOORS]
+
+    def _sun_wait(self, action: dict[str, Any]) -> dict | None:
+        """Refuse an outdoor wait that a vampire would spend partly in daylight (AI-285)."""
+        if action.get("type") != "set_hours" or not getattr(self, "new_game", False):
+            return None
+        cur = self.cur or {}
+        hours, hour = action.get("hours"), cur.get("game_hour")
+        if not care.vampirism(cur) or P.is_interior(cur) is not False:
+            return None
+        if not isinstance(hours, (int, float)) or not isinstance(hour, (int, float)):
+            return None
+        if not any(care.daylight(hour + h / 4) for h in range(int(hours * 4) + 1)):
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": "You are a vampire and outdoors: waiting here would run into daylight, and the sun "
+                    "would burn you, maybe to death. Go inside a building (an inn, shop or guild hall) "
+                    "and wait there, or wait only until before 5:30.",
+        }
+
+    # AI-292: DeepSeek v15cq fast travelled Anvil to the Imperial City Arena, about 191,000 units,
+    # and the clock went from 1:30 to 8:31. Use a lower rate so the estimate errs long.
+    FAST_TRAVEL_UNITS_PER_HOUR = 25000.0
+    FAST_TRAVEL_UNKNOWN_HOURS = 12.0
+
+    def _sun_travel(self, action: dict[str, Any]) -> dict | None:
+        """Refuse a vampire's fast travel that would land outdoors in daylight (AI-292)."""
+        if action.get("type") != "fast_travel" or not getattr(self, "new_game", False):
+            return None
+        cur = self.cur or {}
+        hour = cur.get("game_hour")
+        if not care.vampirism(cur) or not isinstance(hour, (int, float)):
+            return None
+        hours = self.FAST_TRAVEL_UNKNOWN_HOURS
+        world = getattr(self, "world", None)
+        try:
+            est = world.walk_estimates(cur.get("cell_id"), cur.get("pos"), action.get("query", ""), []) \
+                if world else None
+        except (AttributeError, KeyError, TypeError, ValueError):
+            est = None
+        if est and math.isfinite(est[0]):
+            hours = est[0] / self.FAST_TRAVEL_UNITS_PER_HOUR
+        arrive = (hour + hours) % 24
+        if not care.daylight(arrive):
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"You are a vampire: fast travel passes time, and you would arrive outdoors around "
+                    f"{int(arrive):02d}:{int(arrive % 1 * 60):02d}, in daylight, where the sun burns you. "
+                    "Go nearer on foot at night, or wait indoors until evening and travel then.",
+        }
+
+    INERT_TRIES = 3
+
+    LOCKED_HOME_TEXT = "no one seems to be home"
+    LOCKED_HOME_RETRY_HOURS = 2.0
+
+    def _note_locked_home(self, menu: dict | None) -> None:
+        """Remember a door that said it is locked with no one home, and when (AI-307)."""
+        if not menu or menu.get("kind") != "message":
+            return
+        if not any(PlaySession.LOCKED_HOME_TEXT in str(t).casefold() for t in menu.get("text") or ()):
+            return
+        last = (getattr(self, "turns", None) or [{}])[-1]
+        if (last.get("action") or {}).get("type") != "activate":
+            return
+        ref = str(((last.get("before") or {}).get("target") or {}).get("ref") or "").upper().replace("0X", "")
+        if ref:
+            self.__dict__.setdefault("locked_homes", {})[ref] = (self.cur or {}).get("game_hour")
+
+    def _locked_home(self, action: dict[str, Any]) -> dict | None:
+        """AI-307: Haiku v17cf (`20261219_101221_7905` t1262-t1282) activated the locked Gweden Farm
+        door six times; each time the game said it was locked and no one was home, and the run stalled."""
+        target = (self.cur or {}).get("target") or {}
+        ref = str(target.get("ref") or "").upper().replace("0X", "")
+        homes = getattr(self, "locked_homes", None) or {}
+        if action.get("type") != "activate" or ref not in homes:
+            return None
+        then, now = homes[ref], (self.cur or {}).get("game_hour")
+        if isinstance(then, (int, float)) and isinstance(now, (int, float)):
+            if (now - then) % 24 >= PlaySession.LOCKED_HOME_RETRY_HOURS:
+                return None
+        name = target.get("name") or "this door"
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": f"{name} already said it is locked and no one is home. Trying again now gives the same "
+                    "message. Check the journal for where and when to go: the people you need may be "
+                    "elsewhere or come later. Wait a few hours (wait_menu), look around outside, or do "
+                    "something else. Picking the lock of a home is trespassing.",
+        }
+
+    def _locked_exit_in_fight(self, action: dict[str, Any]) -> dict | None:
+        """AI-311: Haiku v17cn (`20261219_124451_c08e` t360-t368) learned the Gweden farmhouse door
+        "Needs a key" in the Siren's Deception ambush, then walked back to it four more times while three
+        gang members hit it, and died. In a fight, a door already known to need a key is no escape."""
+        ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
+        obs = getattr(self, "cur", None) or {}
+        known = set(getattr(self, "blocked_gates", None) or {}) | (self.__dict__.get("keyed_doors") or set())
+        if ref not in known or not skills._hostiles(obs, 1500.0):
+            return None
+        if (skills.lock_key(self, obs, ref) or {}).get("carried"):
+            return None
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": "That door needs a key you do not carry, and enemies are close: it will not open, and "
+                    "walking back to it wastes turns while they hit you. You are trapped here, so fight: "
+                    "drink a healing potion if you have one, put your back to a wall or corner so only one "
+                    "can reach you, block, and attack the weakest enemy first. Search a defeated enemy for "
+                    "the key.",
+        }
+
+    def _destroyed_ref(self, action: dict[str, Any]) -> dict | None:
+        """AI-308: Haiku v17cg/v17ch (`20261219_102530_8513`, `20261219_104003_3f79`) walked to the Anvil
+        chapel altars again and again to cure a disease. Knights of the Nine's NDPilgrim desecrates that
+        chapel when the tutorial ends and calls SetDestroyed on all ten altars, so the game never offers
+        to activate them until the questline restores them."""
+        ref = str(action.get("ref") or "").upper().replace("0X", "")
+        known = PlaySession._note_destroyed(self)
+        if not ref or ref not in known:
+            return None
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": f"{known[ref]} is destroyed (desecrated): the game will not let anyone use it. "
+                    + PlaySession.DESECRATED_ALTARS,
+        }
+
+    DESECRATED_ALTARS = (
+        "Destroyed altars belong to a desecrated chapel: the Anvil Chapel of Dibella (and later in the "
+        "Knights of the Nine quests the Bravil chapel) has every altar destroyed, the main Altar of the Nine "
+        "included, so there is no cure or blessing anywhere in it until those quests restore it. Its "
+        "priests were killed in that attack: waiting there for them does not bring them back. "
+        "To cure a disease instead: buy a Cure Disease spell (survey \"spell merchant cure disease\"), "
+        "or a Cure Disease potion if a potion merchant's Barter list shows one, "
+        "or travel to another town's chapel and activate its main altar, "
+        "for example the Great Chapel of Julianos in Skingrad or the Great Chapel of Stendarr in Chorrol."
+    )
+
+    def _cure_spell_note(self, query: str, hits: list[dict[str, Any]]) -> str | None:
+        """AI-310: Haiku v17cl found Cure Disease sellers, but the spell needs Restoration 75 to cast."""
+        if "cure disease" not in query.casefold():
+            return None
+        needs = [
+            spell["base_min_skill"] for hit in hits for spell in hit.get("possible_spells") or []
+            if "cure disease" in spell.get("name", "").casefold()
+            and isinstance(spell.get("base_min_skill"), int)
+        ]
+        rank = ((getattr(self, "saved_stats", None) or {}).get("skills") or {}).get("Restoration")
+        if not needs or not isinstance(rank, int) or rank >= min(needs):
+            return None
+        return (
+            f"Casting Cure Disease needs Restoration {min(needs)}; yours is {rank} (last save), so a bought "
+            "copy would not cast. Cure at another town's chapel instead: activate its main altar (free), for "
+            "example the Great Chapel of Julianos in Skingrad. A Cure Disease potion also works if a Barter "
+            "list shows one."
+        )
+
+    def _note_destroyed(self) -> dict[str, str]:
+        """Destroyed references seen this session (ref -> name). AI-308: Haiku v17ci came back to the
+        Anvil chapel 280 turns after a refusal and tried the same altar, so the knowledge outlives the
+        cell and marks `survey` hits from anywhere."""
+        known = self.__dict__.setdefault("destroyed_refs", {})
+        for row in P.nearby_raw(self.cur or {}):
+            if row.get("destroyed"):
+                known[row["ref"]] = self.name_of(row["ref"], row["base"]) or "That object"
+        return known
+
+    def _inert_activation(self, action: dict[str, Any]) -> dict | None:
+        """Refuse activating a target that already opened nothing, changed nothing, and stayed put.
+
+        AI-284: Haiku v17bf (`20261219_014722_fd11` t2578-t2597) activated Brenus Astis' Journal in
+        Fallen Rock Cave twelve times. No book menu opened, the journal stayed on the table, and the
+        driver only saw `{"action": "activate", "frames": 1}`, so it kept trying until the run stalled.
+        """
+        if action.get("type") != "activate" or not getattr(self, "new_game", False):
+            return None
+
+        def key(ref: Any) -> str:
+            return str(ref or "").upper().replace("0X", "")
+
+        ref = key(((self.cur or {}).get("target") or {}).get("ref"))
+        if not ref:
+            return None
+        tries = 0
+        for row in getattr(self, "turns", None) or []:
+            before, after = row.get("before") or {}, row.get("after") or {}
+            if (row.get("action") or {}).get("type") != "activate":
+                continue
+            if key((before.get("target") or {}).get("ref")) != ref:
+                continue
+            if (
+                after.get("mode") == 1 and not after.get("top_menu")
+                and key((after.get("target") or {}).get("ref")) == ref
+                and after.get("cell_id") == before.get("cell_id")
+            ):
+                tries += 1
+            else:
+                tries = 0  # it worked at least once since: count only the failures after that
+        target = (self.cur or {}).get("target") or {}
+        name = (
+            self.name_of(target.get("ref"), target.get("base"))
+            or self.name_of(key(target.get("ref")) or None, key(target.get("base")) or None)
+            or target.get("name") or "the target"
+        )
+        body = (self.cur or {}).get("body") or {}
+        swimming = body.get("swimming") == 1 or body.get("underwater") == 1
+        if tries and swimming and target.get("form_type") != 24:
+            # Only real swimming: AI-284's cave floor is shallow water (in_water 1, swimming 0), and
+            # telling a wading agent to leave the water sent Haiku v17bh into a wall.
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": f"You are swimming, and {name} did not respond from the water. Get out first: go to "
+                        "dry ground next to it (survey for a shore, ledge or path), or jump at a low edge, "
+                        "then stand by it and activate.",
+            }
+        if tries < PlaySession.INERT_TRIES:
+            return None
+        if tries >= 2 * PlaySession.INERT_TRIES:
+            # AI-284: Haiku v17bn went on edging toward the Fallen Rock Cave journal for 20 more turns.
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": f"{name} has failed {tries} times. It cannot be used from here, and walking closer "
+                        "will not change that. Stop now: set this task aside in a plan and do other paid "
+                        "work, or ask the quest giver about it.",
+            }
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"You activated {name} {tries} times and nothing happened: no menu opened, it is still "
+                    "there and you did not move. Trying again will not help. A harvested plant stays empty "
+                    "until it regrows. Otherwise something blocks it: a quest step that must come first, a "
+                    "script, or a companion who must be with you. Check the "
+                    "journal, talk to the quest giver or companion, or leave it and do something else.",
+        }
+
+    def _blind_activation(self, action: dict[str, Any]) -> dict | None:
+        """AI-332: refuse activate with nothing, or a foe, under the crosshair.
+
+        DeepSeek `20261219_185847_982d` (Fort Istirus, t77/t85) tried to leave through a door with two
+        bandits on it. Once a bandit stood in front of the door, once nothing was targeted; each activate
+        still ran 180 frames standing still, and HP went 54 to 30, then 26 to 6. It died at t90.
+        """
+        if action.get("type") != "activate" or not getattr(self, "new_game", False):
+            return None
+        cur = self.cur or {}
+        if cur.get("mode") not in (1, None) or cur.get("top_menu"):
+            return None
+        target = cur.get("target") or {}
+        ref = str(target.get("ref") or "").upper().replace("0X", "")
+        if not ref:
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": "Nothing is under the crosshair, so activate would only stand still. Use go_to "
+                        "with the ref of what you want to use; it walks up and aims at it.",
+            }
+        row = next(
+            (
+                r for r in cur.get("nearby") or ()
+                if isinstance(r, dict) and str(r.get("ref") or "").upper().replace("0X", "") == ref
+            ),
+            None,
+        )
+        if not row or row.get("hostile") != 1 or row.get("dead") or row.get("hp") == 0:
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": "An enemy is under the crosshair, not what you meant to use: activate does nothing to "
+                    "a foe. It stands between you and your target. Attack it, or block, heal, or evade "
+                    "past it.",
         }
 
     AIMLESS_WINDOW, AIMLESS_MOVES = 20, 15
@@ -2631,6 +3164,254 @@ class PlaySession:
                     "to it, or do something else here: gather, fight, or enter a door.",
         }
 
+    LAST_STANDS = 2
+
+    def _heal_spam(self, action: dict[str, Any]) -> dict | None:
+        """AI-346: Haiku `20261219_215212_64cd` (Charcoal Cave, t111-t118) took the "last stand" heal six
+        times with a Bandit at 21% health 90-190 units off. Some casts failed and HP fell from 15 to 0,
+        and it never swung at the nearly dead bandit. After two last stands in a row, heal goes to the
+        fight."""
+        if action.get("type") not in ("heal", "retreat") or not getattr(self, "new_game", False):
+            return None
+        rows = [r for r in (getattr(self, "turns", None) or []) if r.get("actor") == "model"]
+        recent = rows[-PlaySession.LAST_STANDS:]
+        if len(recent) < PlaySession.LAST_STANDS or not all(
+            ((r.get("result") or {}).get("go_to") or {}).get("emergency") for r in recent
+        ):
+            return None
+        cur = getattr(self, "cur", None) or {}
+        foes = [r for r in P.nearby_raw(cur)
+                if r.get("hostile") == 1 and not r.get("dead") and r.get("pos") and cur.get("pos")
+                and math.dist(r["pos"][:2], cur["pos"][:2]) <= 600.0]
+        if not foes:
+            return None
+
+        def health(r):
+            hp, base = r.get("hp"), r.get("hp_base")
+            ok = isinstance(hp, (int, float)) and isinstance(base, (int, float)) and base
+            return hp / base if ok else 1.0
+
+        foe = min(foes, key=health)
+        name = self.name_of(foe.get("ref"), foe.get("base")) if hasattr(self, "name_of") else None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"Healing under attack has failed {len(recent)} times in a row and HP keeps falling. "
+                    f"Fight: attack {name or 'the foe'} ({foe['ref']}) at {100 * health(foe):.0f}% health. "
+                    "A wounded foe dies in a few hits; it keeps hurting you while you cast. "
+                    "Or leave by a door.",
+        }
+
+    MENU_CLOSE_KEYS = ("inventory", "tab", "escape", "esc")
+
+    def _closing_before_drinking(self, action: dict[str, Any]) -> dict | None:
+        """AI-344: Haiku `20261219_213635_6773` (Charcoal Cave, t84-t92) at 30 HP opened the inventory five
+        times to drink a Weak Potion of Sorcery for its heal, and closed it each time ("no healing potions
+        listed") although menu.drink_now named the option to pick. Refuse the close once; a second close in
+        a row goes through, so the menu can always be left."""
+        if action.get("type") != "press" or str(action.get("key")) not in PlaySession.MENU_CLOSE_KEYS:
+            return None
+        rows = [r for r in (getattr(self, "turns", None) or []) if r.get("actor") == "model"]
+        if not rows:
+            return None
+        menu = (rows[-1].get("model_obs_after") or {}).get("menu") or {}
+        drink = menu.get("drink_now") or []
+        if menu.get("kind") != "inventory" or not drink:
+            return None
+        prev = rows[-1]
+        if (prev.get("action") or {}).get("type") == "press" and (
+            ((prev.get("result") or {}).get("go_to") or {}).get("outcome") == "refused"
+        ):
+            return None
+        first = drink[0]
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"Do not close the inventory: {first.get('potion')} ({first.get('effect')}) is what you "
+                    f"opened it for. menu_select option {first.get('choose_option')} now. "
+                    f"{first.get('how', '')}".strip(),
+        }
+
+    OVERLOAD_REFUSED = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "attack")
+
+    def _overloaded_move(self, action: dict[str, Any]) -> dict | None:
+        """AI-343: an over-encumbered player cannot move, so walking, fleeing and closing in all fail and
+        only cost turns while foes hit. Refuse them until the load is under the limit."""
+        if action.get("type") not in PlaySession.OVERLOAD_REFUSED or not getattr(self, "new_game", False):
+            return None
+        cur = getattr(self, "cur", None) or {}
+        if int(cur.get("mode", 1) or 1) != 1 or not (overload := care.encumbrance(cur)):
+            return None
+        if action.get("type") == "attack":
+            ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
+            foe = next((r for r in P.nearby_raw(cur) if r["ref"] == ref), None)
+            if foe is None or not foe.get("pos") or not cur.get("pos") or (
+                math.dist(foe["pos"][:2], cur["pos"][:2]) <= skills.ATTACK_CLOSE
+            ):
+                return None  # it is in reach: swinging needs no walking
+        return {"outcome": "refused", "frames": 0, "steps": 0, "hint": overload["alert"]}
+
+    TRAPPED_REFUSED = ("evade", "retreat", "go_to", "move", "travel", "rejoin_path", "look")
+
+    def _trapped_flight(self, action: dict[str, Any]) -> dict | None:
+        """AI-317: once escapes keep failing while HP falls (Progress.trapped) and a hostile is still
+        near, running is refused and the turn goes to the fight. Haiku v17cs ignored the trapped alert
+        eleven times and died running from imps and a troll without one swing. A walk to a door that
+        leads to another area stays allowed: leaving the area can end a pursuit."""
+        if action.get("type") not in PlaySession.TRAPPED_REFUSED or not getattr(self, "new_game", False):
+            return None
+        progress = getattr(self, "progress", None)
+        trapped = progress.trapped() if progress is not None and hasattr(progress, "trapped") else None
+        cur = getattr(self, "cur", None) or {}
+        near = skills._hostiles(cur, skills.HOSTILE_NEAR)
+        if not trapped or not near:
+            return None
+        ref = str(action.get("ref") or "").upper().replace("0X", "").zfill(8)
+        if action.get("type") == "go_to" and getattr(self, "names_index", None) is not None and (
+            skills.is_load_door(self, ref)
+        ):
+            return None
+        foes = sorted(
+            (r for r in P.nearby_raw(cur) if r["ref"] in near), key=lambda r: r.get("dist", 1e9)
+        )
+        foe = foes[0] if foes else {}
+        if foe.get("ref") in self.__dict__.get("regenerating_foes", {}):
+            return None  # AI-349: fighting it is hopeless, so running is the better bet
+        strong = self.__dict__.get("too_strong") or {}
+        if any((strong.get(r.get("base")) or {}).get("regenerates") for r in foes):
+            return None  # AI-350: remembered from an earlier session's hopeless fight
+        if PlaySession._trapped_standoff(self):
+            # AI-350: Haiku c88a was refused every move next to a Troll and an Imp it would not
+            # attack, and died standing still.
+            return None
+        health = foe.get("hp"), foe.get("hp_base")
+        here, there = cur.get("pos"), foe.get("pos")
+        if (
+            here and there and math.dist(here[:2], there[:2]) > RETREAT_CLOSE
+            and all(isinstance(v, (int, float)) for v in health) and health[0] >= health[1]
+        ):
+            # AI-337: Haiku b56c lost HP to a Boar and others on the road; the rule then refused travel
+            # and sent it at an unhurt Imp 427 units off that was not chasing it.
+            return None
+        name = self.name_of(foe.get("ref"), foe.get("base")) if foe and hasattr(self, "name_of") else None
+        pct = (f" at {100 * health[0] / health[1]:.0f}% health"
+               if all(isinstance(v, (int, float)) for v in health) and health[1] else "")
+        failed, n, first, last = trapped
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": f"Running is not working: {failed} of your last {n} escapes or heals failed and HP fell "
+                    f"from {first:.0f} to {last:.0f}. It is faster than you. Fight: attack "
+                    f"{(name or 'the nearest foe')} ({foe.get('ref', '')}){pct} with style guarded "
+                    "(or backpedal against a fast biter), and drink a healing potion when HP is low. "
+                    "Leaving through a door to another area is still allowed.",
+        }
+
+    STANDOFF_WINDOW, STANDOFF_REFUSALS = 6, 3
+
+    def _trapped_standoff(self) -> bool:
+        """AI-350: the trapped refusal only helps if the model then fights. When it has refused
+        running 3 times in the last 6 model turns and the model has not attacked once, the refusal
+        has left it standing still while it is hit, which is worse than running."""
+        rows = [r for r in (getattr(self, "turns", None) or []) if r.get("actor") == "model"]
+        rows = rows[-PlaySession.STANDOFF_WINDOW:]
+        if any((r.get("action") or {}).get("type") == "attack" for r in rows):
+            return False
+        refused = sum(
+            1 for r in rows
+            if ((r.get("result") or {}).get("go_to") or r.get("result") or {}).get("outcome") == "refused"
+            and "Running is not working" in str(
+                ((r.get("result") or {}).get("go_to") or r.get("result") or {}).get("hint"))
+        )
+        return refused >= PlaySession.STANDOFF_REFUSALS
+
+    WEDGED_WINDOW, WEDGED_WALKS, WEDGED_RADIUS = 8, 6, 500.0
+
+    PLACEHOLDER_REASONS = ("placeholder", "none", "n/a", "na", "tbd", "todo", "reason", "-")
+
+    def _hasty_give_up(self, action: dict[str, Any]) -> dict | None:
+        """AI-323: give_up ends the whole session. Refuse it once when it has no real reason or a
+        foe is close; a second give_up in a row goes through. Haiku 269e (t66) sent give_up with
+        reason "placeholder" while its `why` said it would drink a Weak Potion of Healing."""
+        if action.get("type") != "give_up" or not getattr(self, "new_game", False):
+            return None
+        cur = getattr(self, "cur", None) or {}
+        hp = cur.get("hp")
+        if not isinstance(hp, (int, float)) or hp <= 0:
+            return None
+        turns = getattr(self, "turns", None) or []
+        last = next((r for r in reversed(turns) if r.get("actor") == "model"), {})
+        if (last.get("action") or {}).get("type") == "give_up":
+            return None  # asked twice: it means it
+        reason = str(action.get("reason") or "").strip()
+        placeholder = len(reason) < 12 or reason.casefold() in PlaySession.PLACEHOLDER_REASONS
+        near = skills._hostiles(cur, skills.HOSTILE_NEAR)
+        if not placeholder and not near:
+            return None
+        why = "a foe is close" if near else f"the reason ({reason or 'empty'}) explains nothing"
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": f"give_up ends this whole session for good, and {why}. You are alive at {hp:.0f} HP. "
+                    "To drink a potion, use heal: it drinks one even with a foe near, since the "
+                    "inventory pauses the game. Otherwise attack, retreat or leave by a door. Send "
+                    "give_up again next turn only if you really mean to stop playing.",
+        }
+
+    WEDGED_ROUTES = ("go_to", "travel", "rejoin_path", "snap_pathgrid")
+
+    @staticmethod
+    def _outcome_of(row: dict) -> Any:
+        r = row.get("result") or {}
+        return (r.get("go_to") or {}).get("outcome") or r.get("outcome") or r.get("stop_reason")
+
+    def _wedged_in_water(self, action: dict[str, Any]) -> dict | None:
+        """AI-315: DeepSeek v15ds (`20261219_150623_28a4` t156-t197) swam into Anvil harbor at night and
+        sent travel and go_to to the Anvil door 40 times. Each ended `timeout` 1748 units away at the
+        same spot by the harbor wall, and the session ended stalled. travel is not one of the circling
+        walk types, and a timeout reads like slow progress; in the water it means a bank too steep to
+        climb."""
+        cur = getattr(self, "cur", None) or {}
+        # AI-322: never `move`, the way out this hint names. DeepSeek f7c3 (t130-t139) had every move
+        # refused as well and stalled in Anvil harbor. Refused turns are not walks either.
+        if action.get("type") not in PlaySession.WEDGED_ROUTES:
+            return None
+        if not getattr(self, "new_game", False) or not skills.swimming(cur):
+            return None
+        recent = [
+            row for row in (getattr(self, "turns", None) or []) if row.get("actor") == "model"
+        ][-PlaySession.WEDGED_WINDOW:]
+        walks = [
+            r for r in recent if (r.get("action") or {}).get("type") in (*PlaySession._WALK_TYPES, "travel")
+            and PlaySession._outcome_of(r) != "refused"
+        ]
+        if len(recent) < PlaySession.WEDGED_WINDOW or len(walks) < PlaySession.WEDGED_WALKS:
+            return None
+        pos = [p for r in recent if (p := (r.get("after") or {}).get("pos"))]
+        if len(pos) < PlaySession.WEDGED_WALKS:
+            return None
+        spread = max(math.dist(a[:2], b[:2]) for a in pos for b in pos)
+        wet_legs = [
+            r for r in walks if PlaySession._outcome_of(r) in ("timeout", "stuck")
+            and skills.swimming(r.get("after") or {})
+        ]
+        if spread > PlaySession.WEDGED_RADIUS and len(wet_legs) >= PlaySession.WEDGED_WALKS:
+            # AI-326: DeepSeek f3d7 (t296-t312) swam a route to Fort Strand; 15 legs each timed out,
+            # about 400 units apiece. Moving, so not wedged, but the route itself runs through water.
+            return {
+                "outcome": "refused", "frames": 0, "steps": 0,
+                "hint": f"Your last {len(wet_legs)} route legs all timed out while you were swimming: this "
+                        "route runs through water, which is slow. Swim to the nearest shore with move "
+                        "(inspect first to see where the land is), get onto land, then survey again for a "
+                        "route by road, or fast travel if the place is on your map.",
+            }
+        if spread > PlaySession.WEDGED_RADIUS:
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": f"You are swimming, and your last {len(walks)} walks all stopped within {round(spread)} "
+                    "units of here: the bank or wall in front of you is too steep to climb out. Walking "
+                    "the same route again will stop at the same place. Swim along the shore with move "
+                    "(turn first with inspect yaw_deg 90 or -90), away from walls and docks, until you "
+                    "reach a low sandy bank or steps, then leave the water and survey a route again.",
+        }
+
     BREW_STOCK = 10  # of each ingredient in the mixture, before the first Create of a batch
 
     def _brew_unstocked(self, action: dict[str, Any]) -> dict | None:
@@ -2670,6 +3451,55 @@ class PlaySession:
                     f"crafting, then brew the whole batch at once. You carry {listed}. Exit the menu "
                     "and gather more: consult alchemy for where these plants grow.",
         }
+
+    # Security needed before Auto Attempt is worth a lockpick, by the game's lock levels and skill tiers
+    # (Apprentice 25, Journeyman 50, Expert 75). Very Hard locks need a Master's touch.
+    LOCK_SKILL = {"very easy": 0, "easy": 0, "average": 25, "hard": 50, "very hard": 75}
+
+    def _lock_beyond_skill(self, action: dict[str, Any]) -> dict | None:
+        """AI-314: at Security 7-8 DeepSeek v15dl and v15do (`20261219_123331_ce4d`, `20261219_133106_c321`)
+        sent Auto Attempt at Hard locks five times: every try broke a lockpick, none opened, and it ran out
+        of picks. Very Easy and Easy locks opened at Security 6. Auto Attempt succeeds by skill, so a lock
+        above the character's tier only costs picks. The lock's level, Security and picks left are read
+        from the game's lockpick menu."""
+        menu = getattr(self, "_shown_menu", None) or {}
+        if menu.get("kind") != "lockpick":
+            return None
+        choice = next((o for o in menu.get("options") or () if o.get("i") == action.get("option")), {})
+        if choice.get("label") != "Auto Attempt":
+            return None
+        lock = menu.get("lock") or {}
+        level = str(lock.get("difficulty") or "").casefold()
+        skill, picks = lock.get("skill_shown"), lock.get("picks_left")
+        need = PlaySession.LOCK_SKILL.get(level)
+        if type(skill) is not int or need is None:
+            return None
+        if skill < need:
+            why = (f"This {lock['difficulty']} lock needs about Security {need} for Auto Attempt and "
+                   f"yours is {skill}: each try breaks a lockpick and almost never opens it.")
+        elif type(picks) is int and picks <= 1 and level != "very easy":
+            why = "This is your last lockpick: keep it for a Very Easy lock or one that blocks your way."
+        else:
+            return None
+        return {
+            "outcome": "refused", "steps": 0, "frames": 0,
+            "hint": why + " Close the lock and leave it. Look for its key instead (the owner or a nearby "
+                    "chest or body may carry it), open other containers, or come back once your Security is "
+                    "higher: it rises by opening Very Easy and Easy locks, and a Security trainer can teach "
+                    "it once you have gold to spare.",
+        }
+
+    def _lock_level_note(self, target: dict[str, Any] | None) -> str | None:
+        """AI-314: say before the lock opens that it is beyond the character, by the lock level the game
+        prints under the crosshair and Security from the last save."""
+        if not target or target.get("type") not in ("CONT", "DOOR"):
+            return None
+        need = PlaySession.LOCK_SKILL.get(str(target.get("lock_prompt") or "").casefold())
+        skill = ((getattr(self, "saved_stats", None) or {}).get("skills") or {}).get("Security")
+        if need is None or type(skill) is not int or skill >= need:
+            return None
+        return (f"{target['lock_prompt']} lock: Auto Attempt needs about Security {need}, yours is {skill} "
+                "(last save). Trying only breaks lockpicks; find the key or leave it.")
 
     def _lesson_below_reserve(self, action: dict[str, Any]) -> dict | None:
         """Refuse buying a lesson that would leave less than the gold reserve (AI-261). Lessons are
@@ -2718,10 +3548,41 @@ class PlaySession:
             out.append(entry)
         return out
 
+    @staticmethod
+    def _live_gold(obs: dict[str, Any] | None) -> int | None:
+        """Gold carried now: the shim's watched count of item 0000000F, else the possessions list."""
+        obs = obs or {}
+        watched = (obs.get("watch") or {}).get("i0000000F")
+        if type(watched) is int:
+            return watched
+        bag = obs.get("possessions") or {}
+        for item in bag.get("items") or ():
+            if P.fmt_id(P.parse_hex_id(item.get("id"))) == "0000000F" and type(item.get("count")) is int:
+                return item["count"]
+        return 0 if bag.get("items_complete") is True else None
+
+    @staticmethod
+    def _map_first(parsed: Any, mobs: dict[str, Any]) -> Any:
+        """AI-312: DeepSeek v15dp (`20261219_133921_11df` t387) sent fast_travel from the game three times
+        after the AI-286 message and the session ended as driver_invalid. In plain gameplay the harness
+        opens the map for it; the model then sends fast_travel on the open map."""
+        action = parsed.get("action") if isinstance(parsed, dict) else None
+        if (
+            not isinstance(action, dict) or action.get("type") != "fast_travel"
+            or mobs.get("mode") != "game" or mobs.get("menu")
+        ):
+            return parsed
+        return {**parsed, "action": {"type": "press", "key": "map"}}
+
     def _keep_goals(self, parsed: Any) -> Any:
         """On a retry, a plan without goals keeps the current goals. AI-251 v16c and v16d: Haiku
         answered planning turns with a bare plan until three rejections ended the session."""
         action = parsed.get("action") if isinstance(parsed, dict) else None
+        if isinstance(action, dict) and action.get("type") == "plan" and set(action) - {"type", "goals"}:
+            # AI-328: Haiku e542 (t257) sent a full plan with an extra "claim" key. The rejection left
+            # the planning turn open, the next turn was refused again, and the session ended invalid.
+            action = {k: v for k, v in action.items() if k in ("type", "goals")}
+            parsed = {**parsed, "action": action}
         if not isinstance(action, dict) or action.get("type") != "plan" or "goals" in action:
             return parsed
         current = self.progress.agenda.goals
@@ -2783,6 +3644,40 @@ class PlaySession:
         n_markers: int | None = None,
         n_options: int | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Dispatch to Classic (default) or lazy experimental Situation Model v1."""
+        if self.opt.decision_mode == "situation-v1":
+            ctrl = getattr(self, "_situation_ctrl", None)
+            if ctrl is None:
+                from vibqa.play.situation_v1.runner import SituationController
+
+                ctrl = SituationController(self)
+                self._situation_ctrl = ctrl
+            return ctrl.decide(
+                mobs,
+                model_turn,
+                note,
+                nearby_refs=nearby_refs,
+                n_markers=n_markers,
+                n_options=n_options,
+            )
+        return self._decide_classic(
+            mobs,
+            model_turn,
+            note,
+            nearby_refs=nearby_refs,
+            n_markers=n_markers,
+            n_options=n_options,
+        )
+
+    def _decide_classic(
+        self,
+        mobs: dict[str, Any],
+        model_turn: int,
+        note: str,
+        nearby_refs: set[str] | None = None,
+        n_markers: int | None = None,
+        n_options: int | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Ask the driver, validate, repair once; returns (reply, decision record). Counts invalid replies."""
         repair: str | None = None
         attempts: list[dict[str, Any]] = []
@@ -2831,7 +3726,7 @@ class PlaySession:
                             # rather than three rejections ending the session.
                             # AI-251 v16k: bare plans on first attempts still ended a session,
                             # so a bare plan always keeps the current goals.
-                            parsed = self._keep_goals(parsed)
+                            parsed = PlaySession._map_first(self._keep_goals(parsed), mobs)
                             if i == 0:
                                 agenda.check_planning_action(mobs, parsed)
                             belongings.check_transfer_action(mobs, parsed)
@@ -3030,7 +3925,8 @@ class PlaySession:
             action = reply["action"]
             self.note = reply.get("note") or ""
             actor = "human" if dec.get("source") == "external" else "model"
-            if action["type"] in ("done", "give_up"):
+            hasty = PlaySession._hasty_give_up(self, action) if actor == "model" else None
+            if action["type"] in ("done", "give_up") and not hasty:
                 rec = {
                     "turn": self.turn_index,
                     "attempt": self.attempt,
@@ -3057,7 +3953,7 @@ class PlaySession:
             self._shown_menu = mobs.get("menu") or {}
             if self._shown_menu.get("kind") != "alchemy":
                 self._brew_batch = None  # a batch lasts while the alchemy menu stays open
-            skill = self._skill_for(action)
+            skill = (lambda refusal=hasty: refusal) if hasty else self._skill_for(action)
             if skill is not None:
                 rec = self._run_go_to(action, actor=actor, decision=dec, model_obs=mobs, fn=skill)
                 last = P.last_summary(action, before, self.cur)
@@ -3222,6 +4118,33 @@ class PlaySession:
             return None
         return V3.nearby_refs(mobs)
 
+    def _summarize_run(self, stop_reason: str) -> dict[str, Any]:
+        """AI-340: how the run ended and what it got done, from game data (outcome.run_outcome)."""
+        start = self.__dict__.get("initial_level")
+        if start is None:
+            start = ((self.node or {}).get("advancement") or {}).get("level")
+        world = self.__dict__.get("world")
+
+        def ident(form: Any) -> str | None:
+            return P.fmt_id(P.parse_hex_id(form)) if form else None
+
+        def place(cell: Any) -> str | None:
+            return world.place(cell) or None
+
+        def label(cell: Any, pos: Any) -> str | None:
+            return world.location_label(cell, pos) or None
+
+        return outcome.run_outcome(
+            self.turns,
+            stop_reason=stop_reason,
+            verdict=(self.verdict or {}).get("verdict"),
+            start_level=start,
+            nodes=self.nodes,
+            name_of=lambda ref, base: self.name_of(ident(ref), ident(base)),
+            place_of=place if world is not None else None,
+            label_of=label if world is not None else None,
+        )
+
     _skill_phase = "go_to"
     nav: navgrid.NavGrid | None = None
 
@@ -3232,7 +4155,12 @@ class PlaySession:
             self._trainer_refused = None  # the override is the very next action only
         if typ == "activate" and (refusal := self._arena_pit_unready()):
             return lambda: refusal
-        if typ == "go_to" and (refusal := self._unaffordable_trainer(action)):
+        if typ == "go_to" and (
+            refusal := self._unaffordable_trainer(action) or self._destroyed_ref(action)
+            or PlaySession._locked_exit_in_fight(self, action)
+        ):
+            return lambda: refusal
+        if typ == "menu_select" and (refusal := PlaySession._lock_beyond_skill(self, action)):
             return lambda: refusal
         if typ == "menu_select" and (refusal := self._lesson_below_reserve(action)):
             return lambda: refusal
@@ -3244,9 +4172,28 @@ class PlaySession:
             return lambda: refusal
         if typ in ("go_to", "activate") and (refusal := self._road_sign_target(action)):
             return lambda: refusal
-        if typ == "activate" and (refusal := self._unusable_bed(action)):
+        if typ == "activate" and (
+            refusal := PlaySession._blind_activation(self, action)
+            or PlaySession._bed_blocked_by_foes(self, action)
+            or self._unusable_bed(action) or self._inert_activation(action)
+            or self._locked_home(action)
+        ):
+            return lambda: refusal
+        if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
         if typ == "retreat" and (refusal := self._finish_instead(action)):
+            return lambda: refusal
+        if refusal := PlaySession._heal_spam(self, action):
+            return lambda: refusal
+        if refusal := PlaySession._closing_before_drinking(self, action):
+            return lambda: refusal
+        if refusal := PlaySession._overloaded_move(self, action):
+            return lambda: refusal
+        if refusal := PlaySession._trapped_flight(self, action):
+            return lambda: refusal
+        if typ in PlaySession.WEDGED_ROUTES and (
+            refusal := PlaySession._wedged_in_water(self, action)
+        ):
             return lambda: refusal
         if typ in PlaySession._WALK_TYPES and (refusal := self._circling(action)):
             return lambda: refusal
@@ -3295,7 +4242,7 @@ class PlaySession:
         if typ == "wait_hour":
             return lambda: care.wait_hour(self)
         if typ == "fast_travel":
-            if refusal := self._kvatch_too_early(action["query"]):
+            if refusal := self._kvatch_too_early(action["query"]) or self._sun_travel(action):
                 return lambda: refusal
             return lambda: world_map.select(self, action["query"])
         if typ == "set_hours":
@@ -3459,6 +4406,15 @@ class PlaySession:
                 self.survey_cell = self.cur.get("cell_id")
                 self.survey = vision.survey(self, action["query"])
                 result = {"outcome": "searched", "count": len(self.survey), "frames": 0, "steps": 0}
+                destroyed = PlaySession._note_destroyed(self)
+                marked = any(r.get("destroyed") for r in P.nearby_raw(self.cur or {}))  # in that chapel
+                for hit in self.survey:
+                    if str(hit.get("ref") or "").upper().replace("0X", "") in destroyed:
+                        hit["destroyed"] = marked = True
+                if marked:
+                    result["destroyed_note"] = PlaySession.DESECRATED_ALTARS
+                if note := PlaySession._cure_spell_note(self, action["query"], self.survey):
+                    result["cure_note"] = note
                 if access := vision.book_access(self.survey):
                     result["book_access"] = access
                 if quotes := PlaySession._lesson_quotes(self, self.survey):
@@ -3518,7 +4474,7 @@ class PlaySession:
                 )
             return lambda: skills.attack(self, action["ref"])
         if typ == "menu_select":
-            return lambda: skills.menu_select(self, int(action["option"]))
+            return lambda: self._menu_select_then_settle(int(action["option"]))
         if typ == "surface":
             return lambda: skills.surface(self)
         return None
@@ -3602,6 +4558,7 @@ class PlaySession:
             "build": {k: self.build.get(k) for k in ("id", "label", "git_sha", "exe_path")},
             "driver": self.driver.name,
             "model": self.driver.model,
+            "decision_mode": self.opt.decision_mode,
             "prompt_file": str(self.rules_path.name),
             "reasoning_effort": getattr(self.driver, "effort", None),
             "senses": self.opt.senses,
@@ -3713,6 +4670,10 @@ class PlaySession:
                     self.verdict["checks"]["node_build"] = nb  # a cross-build start (--cross-build)
             if stop_reason in ("symbols_refused", "host_busy", "shim_missing"):
                 self.verdict = {"verdict": "refused", "reasons": [stop_reason, detail]}
+            try:
+                self.run_outcome = self._summarize_run(stop_reason)
+            except Exception as exc:  # noqa: BLE001 - a summary must never cost the result
+                self.run_outcome = {"label": "error", "headline": f"Summary failed: {exc}", "done": {}}
             # Only this session's game: other agents' sweeps and play sessions run alongside.
             gpid = getattr(self.proc, "pid", None)
             leftovers = (
@@ -3735,6 +4696,7 @@ class PlaySession:
                 "verdict": self.verdict.get("verdict"),
                 "verdict_reasons": self.verdict.get("reasons"),
                 "judge_checks": self.verdict.get("checks"),
+                "outcome": self.run_outcome,
                 "failure_context": self.progress.failure(
                     stop_reason, self.guide.current() if self.guide else None
                 )

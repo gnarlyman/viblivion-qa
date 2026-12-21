@@ -28,6 +28,8 @@ class Quest:
     # The item byte is a zero-based ordinal across every QSDT in this quest, including
     # entries without text. Retain the stage for a second check against the save.
     entries: tuple[tuple[int | None, str | None], ...]
+    # Entry items whose QSDT flags byte has Complete Quest (0x01) set (AI-291).
+    completes: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +64,7 @@ class Updates:
 def _read_quest(record: bytes) -> Quest | None:
     names = []
     entries: list[tuple[int | None, str | None]] = []
+    completes: set[int] = set()
     stage = None
     item = None
     for tag, raw in esm_names._subrecords(record):
@@ -73,6 +76,8 @@ def _read_quest(record: bytes) -> Quest | None:
         elif tag == b"QSDT":
             entries.append((stage if len(raw) == 1 else None, None))
             item = len(entries) - 1
+            if len(raw) == 1 and raw[0] & 0x01:
+                completes.add(item)
             seen_text = False
         elif tag == b"CNAM" and item is not None:
             if seen_text:
@@ -86,7 +91,26 @@ def _read_quest(record: bytes) -> Quest | None:
             stage = None
     if len(names) != 1 or not names[0]:
         return None
-    return Quest(names[0], tuple(entries) if len(entries) <= 256 else ())
+    if len(entries) > 256:
+        return Quest(names[0], ())
+    return Quest(names[0], tuple(entries), frozenset(completes))
+
+
+def finished(master: dict[int, Quest], saved: SavedJournal | None, title: str) -> bool:
+    """True when the latest saved entry of this one quest is a Complete Quest stage (AI-291)."""
+    if not saved:
+        return False
+    term = " ".join(title.casefold().split())
+    forms = [f for f, q in master.items() if " ".join(q.title.casefold().split()) == term]
+    if len(forms) != 1:
+        return False
+    form = forms[0]
+    quest = master[form]
+    for fid, stage, item in saved.entries:
+        if fid == form:
+            return item in quest.completes and 0 <= item < len(quest.entries) \
+                and quest.entries[item][0] == stage
+    return False
 
 
 def catalog(master_path: Path) -> dict[int, Quest]:
@@ -409,6 +433,8 @@ def query(
             row["pending_checkpoint"] = True
         elif not ambiguous and (text := _entry_text(quest, stage, item)):
             row["entry"] = text
+            if item in quest.completes:
+                row["finished"] = True
             if term:
                 row.update(findings(quest, [(s, i) for fid, s, i in saved.entries if fid == form]))
         rows.append(row)

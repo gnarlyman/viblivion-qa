@@ -557,7 +557,9 @@ def test_touch_uses_a_confirmed_close_pick_on_a_slope(control):
 
     s.step = step
     skills.attack(s, REF, dict(id=SPELL, cost=16, name="Cold"))
-    assert sent == (["touch_cast"] if control == "picked" else ["close_in"])
+    # AI-319: body-to-body reach puts 134 units within a blow, so with no cast the turn swings.
+    want = {"picked": "touch_cast", "far": "close_in"}.get(control, "swing")
+    assert sent == [want]
 
 
 @pytest.mark.parametrize("change", ["none", "different_pick", "killed", "menu", "injury"])
@@ -632,3 +634,67 @@ def test_lab_console_commands_need_a_lab_session():
     assert v3.LAB_COMMAND.fullmatch("player.placeatme 0005b2a8 1")
     assert v3.LAB_COMMAND.fullmatch("player.restoreav health 200")
     assert not v3.LAB_COMMAND.fullmatch("player.additem 0000000f 1000")
+
+
+HEAL = dict(effect="Restore Health", range="self", magnitude=10, duration=0, area=0, hostile=False,
+            detrimental=False)
+
+
+@pytest.mark.parametrize("mp, chosen", [(30, False), (40, True)])
+def test_an_attack_spell_leaves_magicka_for_one_heal(monkeypatch, mp, chosen):
+    # AI-292: Haiku v17bq spent its magicka on Cold Touch against a Timber Wolf, then could not heal.
+    s = _fighter()
+    s.cur["mp"] = mp
+    s.cur["possessions"]["selected_spell"] = SPELL
+    s.magic.lookup = lambda label, **_: [HEAL] if label == "Heal" else [EFFECT]
+    rows = [
+        dict(i=1, label="Heal", stats={"magicka_cost": 12}, category="Spells"),
+        dict(i=2, label="Cold", stats={"magicka_cost": 26}, category="Spells", equipped=True),
+    ]
+
+    def step(tf, kind):
+        s.cur.update(mode=2 if kind == "battle_magic" else 1, frames_run=tf.frames)
+        return s.cur
+
+    s.step = step
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **k: dict(kind="magic", options=rows))
+    choice, _, _ = combat_magic.prepare(s, REF)
+    assert s.heal_cost == 12.0
+    assert bool(choice) == chosen
+    if choice:
+        assert choice["reserve"] == 12.0
+
+
+def test_a_wolf_pressed_against_you_is_within_reach():
+    # AI-319: Haiku 0b3f measured reach from its eyes to a point near a Timber Wolf's feet; at 110
+    # units (bodies touching) that came to 142, beyond the 140 reach, so it kept closing in and died.
+    s = _fighter()
+    s.cur["nearby"][0]["pos"] = [0, 110, 0]
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        s.cur = dict(s.cur, nearby=[], frames_run=tf.frames)
+        return s.cur
+
+    s.step = step
+    skills.attack(s, REF, None)
+    assert sent == ["swing"]
+
+
+def test_a_foe_overhead_under_the_crosshair_is_struck_without_turning():
+    # AI-334: Haiku 6c7a turned for six steps at a Timber Wolf on a rock above it, under the crosshair.
+    s = _fighter()
+    s.new_game, s.peak_hp = True, 100
+    s.cur["nearby"][0]["pos"] = [12, -5, 100]  # behind and above: the bearing is far off
+    sent = []
+
+    def step(tf, kind):
+        sent.append(kind)
+        s.cur = dict(s.cur, nearby=[], frames_run=tf.frames)
+        return s.cur
+
+    s.step = step
+    skills.attack(s, REF, None)
+    assert sent == ["swing"]
+

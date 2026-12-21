@@ -37,6 +37,7 @@ class StartRun(BaseModel):
     archetype: str = Field(default="", max_length=500, pattern=r"^[^\x00-\x1f]*$")
     driver: Literal["codex-cli", "claude-cli", "openai-compatible", "deepseek", "mock"]
     model: str = Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.:/@+-]{0,199}$")
+    decision_mode: Literal["classic", "situation-v1"] = "classic"
     effort: Literal["", "none", "minimal", "low", "medium", "high", "xhigh", "max"] = ""
     images: bool = False
     sample: bool = False
@@ -47,6 +48,7 @@ class StartRun(BaseModel):
     wall_minutes: int = Field(default=240, ge=1, le=1440)
     label: str = Field(default="", max_length=80, pattern=r"^[^\x00-\x1f]*$")
     allow_console: bool = False
+    cross_build: bool = False  # continue a checkpoint saved on another build (e.g. a newer game build)
 
 
 class PlayKeySetting(BaseModel):
@@ -281,8 +283,11 @@ def _arguments(cfg: AppConfig, db: Database, body: StartRun) -> list[str]:
                 422, f"{body.model} is text-only. Turn off screenshot requests or choose deepseek-flash."
             )
     if body.from_node:
-        if goal["mode"] == "seed" or not _summary(sessions_root(cfg), body.from_node, body.build_id):
+        node_build = None if body.cross_build else body.build_id
+        if goal["mode"] == "seed" or not _summary(sessions_root(cfg), body.from_node, node_build):
             raise HTTPException(422, "Choose a New Game checkpoint on the selected build.")
+    elif body.cross_build:
+        raise HTTPException(422, "A cross-build start needs a checkpoint.")
     elif goal["mode"] == "save":
         raise HTTPException(422, "This goal requires a New Game checkpoint.")
     if goal["mode"] == "seed" and (body.sample or body.recoveries or body.images):
@@ -335,6 +340,10 @@ def _arguments(cfg: AppConfig, db: Database, body: StartRun) -> list[str]:
         argv.append(f"--label={body.label}")
     if body.allow_console:
         argv.append("--allow-console")
+    if body.cross_build:
+        argv.append("--cross-build")
+    if body.decision_mode != "classic":
+        argv.extend(["--decision-mode", body.decision_mode])
     return argv
 
 
@@ -419,6 +428,7 @@ def register_start_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
                     effort=manifest.get("reasoning_effort"),
                     images=original.get("driver_images"),
                     sample=original.get("sample_interactions"),
+                    decision_mode=manifest.get("decision_mode") or original.get("decision_mode") or "classic",
                 )
         p = cfg.play
         return dict(
@@ -428,6 +438,10 @@ def register_start_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
             shim_ready=_shim(cfg).is_file(),
             max_recoveries=MAX_RECOVERIES,
             drivers={d: _driver_error(cfg, d) for d in (*MODEL_DRIVERS, "mock")},
+            decision_modes=[
+                {"id": "classic", "label": "Classic (default)"},
+                {"id": "situation-v1", "label": "Situation Model v1 (experimental)"},
+            ],
             key_status={d: _key_status(cfg, d) for d in MODEL_DRIVERS},
             defaults=dict(
                 driver=p.driver_provider,
@@ -435,6 +449,7 @@ def register_start_routes(app: FastAPI, cfg: AppConfig, db: Database) -> None:
                 images=p.driver_images,
                 max_turns=p.max_turns,
                 effort=p.driver_reasoning_effort,
+                decision_mode="classic",
             ),
         )
 

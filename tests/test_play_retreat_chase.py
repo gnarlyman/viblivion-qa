@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from vibqa.play import session
+from vibqa.play import care, session, skills
 
 BOAR = "FF00118E"
 
@@ -65,6 +65,60 @@ def test_a_winning_exchange_gets_no_verdict():
     def exchange():
         _fight(s, 125, 40)
         return {"outcome": "hit"}
+    assert "fight_odds" not in session.PlaySession._watch_fight(s, BOAR, exchange)
+
+
+def test_e819_troll_that_regenerates_between_swings_is_hopeless_and_running_is_allowed():
+    # AI-349: Haiku e819 t71, 4 swings, Troll 80 -> 76.9 after recovering 2.8, player 54 -> 9.
+    troll = "FF001E68"
+    s = SimpleNamespace(name_of=lambda ref, base: "Troll", new_game=True)
+
+    def at(you, it_hp):
+        s.cur = {"hp": you, "pos": [0, 0, 0], "nearby": [
+            {"ref": troll, "base": "00002DBC", "ft": 36, "dead": 0, "hostile": 1,
+             "hp": it_hp, "hp_base": 80, "pos": [100, 0, 0]}]}
+    at(54, 80)
+
+    def exchange():
+        at(9, 76.9)
+        return {"outcome": "hp_low", "swings": 4, "exchange": {"opponent_recovered_hp": 2.8}}
+    odds = session.PlaySession._watch_fight(s, troll, exchange)["fight_odds"]
+    assert odds["verdict"] == "hopeless" and "Running from it is allowed" in odds["hint"]
+    assert s.regenerating_foes == {troll: "Troll"}
+    s.progress = SimpleNamespace(trapped=lambda: (5, 6, 54.0, 9.0))
+    assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None
+    assert s.too_strong["00002DBC"] == {"name": "Troll", "regenerates": True}  # AI-350: by kind
+    s.regenerating_foes = {}
+    assert session.PlaySession._trapped_flight(s, {"type": "retreat"}) is None
+    s.too_strong = {}
+    assert session.PlaySession._trapped_flight(s, {"type": "retreat"})["outcome"] == "refused"
+
+
+def test_c88a_standoff_lets_the_agent_run_after_three_trapped_refusals_without_an_attack():
+    # AI-350: Haiku c88a t99-t131 was refused running again and again, never attacked, and died.
+    imp = {"ref": "FF001E67", "base": "0001E649", "ft": 36, "dead": 0, "hostile": 1,
+           "hp": 45, "hp_base": 45, "pos": [100, 0, 0]}
+    s = SimpleNamespace(new_game=True, name_of=lambda r, b: "Imp", names_index=None,
+                        progress=SimpleNamespace(trapped=lambda: (4, 10, 69.0, 25.0)),
+                        cur={"hp": 25, "pos": [0, 0, 0], "nearby": [imp]}, turns=[])
+    trapped = {"outcome": "refused", "hint": "Running is not working: 4 of your last 10 escapes"}
+    move = {"actor": "model", "action": {"type": "move"}, "result": {"go_to": trapped}}
+    heal = {"actor": "model", "action": {"type": "heal"}, "result": {"outcome": "unsafe"}}
+    s.turns = [move, heal, move]
+    assert session.PlaySession._trapped_flight(s, {"type": "move"})["outcome"] == "refused"
+    s.turns = [move, heal, move, heal, move]
+    assert session.PlaySession._trapped_flight(s, {"type": "move"}) is None
+    s.turns = [move, {"actor": "model", "action": {"type": "attack"}, "result": {}}, move, heal, move]
+    assert session.PlaySession._trapped_flight(s, {"type": "move"})["outcome"] == "refused"
+
+
+def test_a_foe_that_recovers_a_little_but_still_drops_is_not_hopeless():
+    s = SimpleNamespace(name_of=lambda ref, base: "Wolf")
+    _fight(s, 100, 100)
+
+    def exchange():
+        _fight(s, 80, 60)
+        return {"outcome": "hit", "swings": 4, "exchange": {"opponent_recovered_hp": 3.0}}
     assert "fight_odds" not in session.PlaySession._watch_fight(s, BOAR, exchange)
 
 
@@ -248,7 +302,7 @@ def test_fight_memory_seeds_same_model_only(tmp_path):
 
     same = SimpleNamespace(cfg=cfg, driver=haiku, initial_level=6, too_strong={})
     P._load_fight_memory(same)
-    assert same.too_strong == {"0x00012345": {"name": "Ogre", "you_lost": 60, "it_lost_pct": 8, "level": 5}}
+    assert same.too_strong == {"00012345": {"name": "Ogre", "you_lost": 60, "it_lost_pct": 8, "level": 5}}
 
     other = SimpleNamespace(cfg=cfg, driver=SimpleNamespace(name="deepseek", model="deepseek-flash"),
                             initial_level=5, too_strong={})
@@ -287,7 +341,7 @@ def test_survey_rows_into_a_place_that_beat_you_are_flagged(tmp_path):
     assert "danger" not in visible["survey"][1]
     later = SimpleNamespace(cfg=cfg, driver=s.driver, initial_level=6, too_strong={})
     P._load_fight_memory(later)
-    assert later.too_strong["0x00094076"]["cells"] == ["00007C15", "0000F406"]
+    assert later.too_strong["00094076"]["cells"] == ["00007C15", "0000F406"]
 
 
 def test_aimless_forward_walking_is_refused_after_most_recent_turns():
@@ -345,14 +399,207 @@ def test_a_bed_that_never_opens_the_rest_menu_is_refused_and_a_sleeper_is_named(
     s.name_of = lambda ref, base: "Chair"
     assert session.PlaySession._unusable_bed(s, act) is None
 
+
+def test_an_activation_that_never_does_anything_is_refused_after_three_tries():
+    """AI-284: Haiku v17bf activated a quest journal twelve times; nothing opened and it stalled."""
+    book = {"ref": "0x00037A69", "base": "0x00037A68", "form_type": 21}
+    cur = {"mode": 1, "cell_id": "0x1", "target": book}
+    inert = {"action": {"type": "activate"}, "before": {"target": book, "cell_id": "0x1"},
+             "after": {"mode": 1, "top_menu": 0, "target": book, "cell_id": "0x1"}}
+    worked = {**inert, "after": {"mode": 2, "top_menu": 1026, "target": book, "cell_id": "0x1"}}
+    s = SimpleNamespace(new_game=True, cur=cur, turns=[inert, inert],
+                        name_of=lambda ref, base: "Brenus Astis' Journal")
+    act = {"type": "activate"}
+    assert session.PlaySession._inert_activation(s, act) is None
+    s.turns.append(inert)
+    out = session.PlaySession._inert_activation(s, act)
+    assert out["outcome"] == "refused" and "3 times and nothing happened" in out["hint"]
+    s.turns = [inert] * 6  # still trying: say to set the task aside
+    assert "set this task aside" in session.PlaySession._inert_activation(s, act)["hint"]
+    s.turns = [inert, inert, worked, inert]  # it opened once since: only later failures count
+    assert session.PlaySession._inert_activation(s, act) is None
+    s.turns = [inert]  # one try from the water: say to get out first
+    s.cur = {**cur, "body": {"in_water": 1, "swimming": 1}}
+    out = session.PlaySession._inert_activation(s, act)
+    assert out["outcome"] == "refused" and "You are swimming" in out["hint"]
+    assert "Brenus Astis' Journal" in out["hint"]
+    s.cur = {**cur, "body": {"in_water": 1, "swimming": 0}}  # wading in shallows is not swimming
+    assert session.PlaySession._inert_activation(s, act) is None
+    s.cur = cur
+    taken = {**inert, "after": {"mode": 1, "top_menu": 0, "target": None, "cell_id": "0x1"}}
+    s.turns = [taken] * 4  # picked up each time: the target went away
+    assert session.PlaySession._inert_activation(s, act) is None
+
 def test_running_from_a_nearly_dead_close_foe_is_refused():
     """Haiku v17ba ran from an Imp at 11% with 7 HP and died to its spells."""
     imp = {"ref": "0xFF0012DF", "ft": 36, "dead": 0, "hostile": 1, "hp": 3, "hp_base": 28,
            "pos": [83, 0, 0]}
-    s = SimpleNamespace(new_game=True, cur={"hp": 7, "pos": [0, 0, 0], "nearby": [imp]})
+    s = SimpleNamespace(new_game=True, cur={"hp": 60, "pos": [0, 0, 0], "nearby": [imp],
+                                          "possessions": {"max_hp": 144}})
     out = session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"})
     assert out["outcome"] == "refused" and "11% health" in out["hint"]
     imp["hp"] = 14
     assert session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"}) is None
     imp.update(hp=3, pos=[900, 0, 0])
     assert session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"}) is None
+
+
+def test_activate_with_nothing_or_a_foe_under_the_crosshair_is_refused():
+    """AI-332: DeepSeek 982d stood still 3 s per activate with bandits on it, and died."""
+    bandit = {"ref": "0xFF00262C", "ft": 35, "dead": 0, "hostile": 1, "hp": 22, "pos": [60, 0, 0]}
+    s = SimpleNamespace(new_game=True, cur={"mode": 1, "top_menu": 0, "target": None, "nearby": [bandit]})
+    act = {"type": "activate"}
+    out = session.PlaySession._blind_activation(s, act)
+    assert out["outcome"] == "refused" and out["frames"] == 0
+    assert "Nothing is under the crosshair" in out["hint"]
+    s.cur["target"] = {"ref": "0xFF00262C", "base": "0x00069ADD", "form_type": 35}
+    assert "An enemy is under the crosshair" in session.PlaySession._blind_activation(s, act)["hint"]
+    bandit["dead"] = 1  # a body is searched with activate
+    assert session.PlaySession._blind_activation(s, act) is None
+    s.cur["target"] = {"ref": "0x00059056", "form_type": 24}
+    assert session.PlaySession._blind_activation(s, act) is None
+    s.cur.update(target=None, top_menu=1009)  # in a menu activate is a button
+    assert session.PlaySession._blind_activation(s, act) is None
+
+
+def test_the_practice_list_leaves_out_the_creature_you_are_losing_to():
+    # AI-334: "Practice on weaker creatures: rats, mudcrabs, wolves" while losing to a Timber Wolf.
+    s = SimpleNamespace(name_of=lambda ref, base: "Timber Wolf")
+    _fight(s, 140.3, 100, hostile=0)
+
+    def exchange():
+        _fight(s, 63.9, 90)
+        return {"outcome": "hp_low"}
+    hint = session.PlaySession._watch_fight(s, BOAR, exchange)["fight_odds"]["hint"]
+    assert "rats, mudcrabs." in hint and "wolves" not in hint
+
+
+def test_a_bed_is_refused_while_the_enemies_that_stopped_sleep_are_alive():
+    """AI-339: DeepSeek 35ac tried a bedroll five times after "You cannot sleep with enemies nearby"."""
+    rat = {"ref": "0xFF0026AA", "base": "0x00025314", "hostile": 1, "dead": 0, "hp": 4.0,
+           "pos": [-2109, -3700, -295]}
+    bed = {"ref": "0x0001BEEF", "base": "0x00012345", "form_type": 18}
+    tried = {"action": {"type": "activate"}, "before": {"target": bed},
+             "model_obs_after": {"menu": {"kind": "message",
+                                          "text": ["You cannot sleep with enemies nearby."],
+                                          "options": [{"i": 0, "label": "Ok"}]}}}
+    s = SimpleNamespace(new_game=True, turns=[tried], name_of=lambda ref, base: "Rat",
+                        cur={"mode": 1, "target": bed, "nearby": [rat]})
+    out = session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"})
+    assert out["outcome"] == "refused" and "Rat (FF0026AA)" in out["hint"]
+    assert "Kill them first" in out["hint"]
+    rat["dead"] = 1  # the rat is dead: try the bed again
+    assert session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"}) is None
+    rat["dead"] = 0
+    s.cur["target"] = {"ref": "0x00001234"}  # another target: not this check's business
+    assert session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"}) is None
+
+
+def test_a_bed_refused_twice_with_no_enemy_in_sight_is_refused_again():
+    """AI-342: DeepSeek 2134 saw no live hostile, but the game refused the same bedroll each time."""
+    bed = {"ref": "0x00088357", "form_type": 32}
+    tried = {"action": {"type": "activate"}, "before": {"target": bed},
+             "model_obs_after": {"menu": {"kind": "message",
+                                          "text": ["You cannot sleep with enemies nearby."]}}}
+    ok = {"action": {"type": "menu_select", "option": 0}}
+    s = SimpleNamespace(new_game=True, turns=[tried, ok], name_of=lambda ref, base: None,
+                        cur={"mode": 1, "target": bed, "nearby": []})
+    assert session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"}) is None  # one more try is fair
+    s.turns += [tried, ok]
+    out = session.PlaySession._bed_blocked_by_foes(s, {"type": "activate"})
+    assert out["outcome"] == "refused" and "out of view" in out["hint"] and "2 times" in out["hint"]
+
+
+
+def _overloaded(weight=275.65):
+    return {"mode": 1, "pos": [0.0, 0.0, 0.0], "possessions": {
+        "carry_weight": weight, "carry_capacity": 275.0, "effects": [
+            {"code": "BRDN", "active": True, "magnitude": 20, "remaining_s": 11.8},
+            {"code": "BRDN", "active": True, "magnitude": 35, "remaining_s": 6.4}]},
+        "nearby": [{"ref": "0xFF001E03", "base": "0x0001E5F6", "ft": 36, "pos": [130.0, 0.0, 0.0],
+                    "hostile": 1, "dead": 0, "hp": 60.0, "hp_base": 60.0}]}
+
+
+def test_over_encumbered_player_is_told_it_cannot_move_and_what_to_drop():
+    """AI-343: Haiku 69b6 was 0.65 over its limit from two Burden effects and died chasing a wolf."""
+    alert = care.encumbrance(_overloaded())
+    assert alert["over_by"] == 0.7 and alert["burden"] == 55 and alert["burden_ends_s"] == 12
+    assert "cannot walk" in alert["alert"] and "at least 0.7" in alert["alert"]
+    assert care.encumbrance(_overloaded(274.0)) is None
+
+
+def test_moves_and_out_of_reach_attacks_are_refused_while_over_encumbered():
+    s = SimpleNamespace(new_game=True, cur=_overloaded())
+    for action in ({"type": "move", "dir": "back"}, {"type": "travel", "option": 0},
+                   {"type": "attack", "ref": "FF001E03"}):
+        out = session.PlaySession._overloaded_move(s, action)
+        assert out["outcome"] == "refused" and "over-encumbered" in out["hint"], action
+    assert session.PlaySession._overloaded_move(s, {"type": "press", "key": "inventory"}) is None
+    s.cur["nearby"][0]["pos"] = [50.0, 0.0, 0.0]  # in reach: a swing needs no walking
+    assert session.PlaySession._overloaded_move(s, {"type": "attack", "ref": "FF001E03"}) is None
+    s.cur = _overloaded(270.0)
+    assert session.PlaySession._overloaded_move(s, {"type": "move", "dir": "back"}) is None
+
+
+def test_closing_the_inventory_before_drinking_is_refused_once():
+    """AI-344: Haiku 6773 opened and closed the inventory five times beside a drink_now instruction."""
+    drink = {"potion": "Weak Potion of Sorcery", "effect": "Restore Magicka", "choose_option": 8,
+             "how": "menu_select the Alchemy tab."}
+    menu = {"kind": "inventory", "drink_now": [drink]}
+    opened = {"actor": "model", "action": {"type": "press", "key": "inventory"},
+              "model_obs_after": {"menu": menu}}
+    s = SimpleNamespace(turns=[opened])
+    out = session.PlaySession._closing_before_drinking(s, {"type": "press", "key": "tab"})
+    assert out["outcome"] == "refused" and "option 8" in out["hint"] and "Sorcery" in out["hint"]
+    assert session.PlaySession._closing_before_drinking(s, {"type": "menu_select", "option": 8}) is None
+    refused = {"actor": "model", "action": {"type": "press", "key": "tab"},
+               "result": {"go_to": {"outcome": "refused"}}, "model_obs_after": {"menu": menu}}
+    s.turns.append(refused)
+    assert session.PlaySession._closing_before_drinking(s, {"type": "press", "key": "tab"}) is None
+    s.turns = [{**opened, "model_obs_after": {"menu": {"kind": "inventory"}}}]
+    assert session.PlaySession._closing_before_drinking(s, {"type": "press", "key": "tab"}) is None
+
+
+def test_repeated_last_stand_heals_go_to_the_weakest_foe():
+    """AI-346: Haiku 64cd healed six times under a 21% Bandit's attacks and died without a swing."""
+    stand = {"actor": "model", "action": {"type": "heal"},
+             "result": {"go_to": {"outcome": "unsafe", "emergency": "Last stand: healed ..."}}}
+    bandit = {"ref": "0xFF001DFD", "base": "0x0003DB34", "ft": 35, "pos": [150.0, 0.0, 0.0],
+              "hostile": 1, "dead": 0, "hp": 15.6, "hp_base": 73.0}
+    wolf = {"ref": "0xFF001E03", "base": "0x0001E5F6", "ft": 36, "pos": [300.0, 0.0, 0.0],
+            "hostile": 1, "dead": 0, "hp": 60.0, "hp_base": 60.0}
+    s = SimpleNamespace(new_game=True, turns=[stand], name_of=lambda ref, base: "Bandit",
+                        cur={"mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [wolf, bandit]})
+    assert session.PlaySession._heal_spam(s, {"type": "heal"}) is None  # one last stand is allowed
+    s.turns.append(stand)
+    out = session.PlaySession._heal_spam(s, {"type": "heal"})
+    assert out["outcome"] == "refused" and "FF001DFD" in out["hint"] and "21% health" in out["hint"]
+    assert session.PlaySession._heal_spam(s, {"type": "attack", "ref": "FF001DFD"}) is None
+
+
+def _people(weapon_out, *rows):
+    return {"mode": 1, "pos": [0.0, 0.0, 0.0], "body": {"weapon_out": weapon_out}, "nearby": list(rows)}
+
+
+def test_weapon_is_put_away_among_friendly_people_only():
+    """AI-348: a drawn weapon lowers disposition; put it away to talk, never with a foe near."""
+    merchant = {"ref": "0x0001A0B2", "ft": 35, "pos": [100.0, 0.0, 0.0], "dead": 0, "hostile": 0}
+    bandit = {"ref": "0xFF001DFD", "ft": 35, "pos": [900.0, 0.0, 0.0], "dead": 0, "hostile": 1}
+    turns = []
+
+    def step(tf, kind):
+        turns.append((kind, tf.lines))
+        s.cur = {**s.cur, "body": {"weapon_out": 0}, "frames_run": 45}
+        return s.cur
+
+    s = SimpleNamespace(new_game=True, seq=1, step=step, cur=_people(1, merchant))
+    put = skills.sheathe_if_peaceful(s, ref="0001A0B2")
+    assert put == {"steps": 1, "frames": 45, "sheathed": True} and turns[0][0] == "sheathe"
+    assert skills.sheathe_if_peaceful(s) is None  # already away: the toggle is not pressed again
+    s.cur = _people(1, merchant, bandit)
+    assert skills.sheathe_if_peaceful(s, ref="0001A0B2") is None  # a foe 900 away: keep it out
+    s.cur = _people(1)
+    assert skills.sheathe_if_peaceful(s) is None  # nobody about: a dungeon or the wilds
+    s.cur = _people(1, {**merchant, "hostile": 1})
+    assert skills.sheathe_if_peaceful(s, ref="0001A0B2") is None
+    assert len(turns) == 1

@@ -504,6 +504,21 @@ def test_safety_recheck_blocks_potions_and_casts_on_new_danger(monkeypatch):
     assert not {"heal_cast", "heal_inventory"} & set(s.log)
 
 
+@pytest.mark.parametrize("potion", [True, False])
+def test_a_potion_is_drunk_with_a_foe_near_because_the_inventory_pauses(monkeypatch, potion):
+    # AI-323: Haiku 269e had heal refused as unsafe five times with a potion in its pack and gave up.
+    s = _session(monkeypatch, hp=60, potion=potion)
+    s.new_game, s.turns = True, []
+    s.cur["nearby"] = [{"ref": "00000010", "ft": 36, "dead": 0, "hostile": 1, "pos": [200, 0, 0]}]
+    result = care.heal(s)
+    if potion:
+        assert result["uses"] and result["uses"][0]["name"] == "Potion"
+        assert result["outcome"] in ("restored", "partial")
+        assert "heal_cast" not in s.log
+    else:
+        assert result["outcome"] == "unsafe" and not result["uses"]
+
+
 def test_new_damage_during_cast_does_not_open_potion_menu(monkeypatch):
     s = _session(monkeypatch, hp=72, potion=True)
     _learned_heal(s)
@@ -889,6 +904,39 @@ def test_last_stand_heals_once_with_the_foe_in_reach_when_nearly_dead(monkeypatc
     assert result["outcome"] == "partial" and "Last stand" in result["emergency"]
 
 
+def test_a_vampire_is_told_and_an_outdoor_wait_into_daylight_is_refused():
+    """AI-285: DeepSeek v15cg/v15ch waited 12 hours outside an Anvil smithy and the sun killed it."""
+    from types import SimpleNamespace
+
+    from vibqa.play import session as S
+
+    effects = [
+        {"code": "SUDG", "active": True, "magnitude": 4}, {"code": "VAMP", "active": True, "magnitude": 75}
+    ]
+    night_out = {"game_hour": 21.3, "cflags": 16, "possessions": {"effects": effects}}
+    view = care.vampirism(night_out)
+    assert view["stage_percent"] == 75 and "vampire" in view["rule"] and "now" not in view
+    assert "now" in care.vampirism({**night_out, "game_hour": 12.0})
+    assert care.vampirism({**night_out, "possessions": {"effects": effects[:1]}}) is None
+    s = SimpleNamespace(new_game=True, cur=night_out)
+    out = S.PlaySession._sun_wait(s, {"type": "set_hours", "hours": 12})
+    assert out["outcome"] == "refused" and "daylight" in out["hint"]
+    assert S.PlaySession._sun_wait(s, {"type": "set_hours", "hours": 3}) is None  # ends at 0:18
+    s.cur = {**night_out, "cflags": 17}  # indoors
+    assert S.PlaySession._sun_wait(s, {"type": "set_hours", "hours": 12}) is None
+
+
+def test_a_standoff_heal_refused_in_striking_reach_says_refused(monkeypatch):
+    """AI-283: Haiku v17be was told "Healed" seven times while each heal was refused."""
+    s = _session(monkeypatch, hp=82, mp=200)
+    s.cur["nearby"] = [_wolf(123.0)]
+    s.__dict__["_heal_refused"] = (82.0, 123.0)
+    result = care.heal(s)
+    assert result["outcome"] == "unsafe" and "heal_cast" not in s.log
+    assert "standoff" not in result and "Heal refused" in result["refused"]
+    assert "123 units" in result["refused"]
+
+
 def test_a_heal_refused_while_the_foe_stands_off_is_allowed_next_time():
     """Haiku v17av asked to heal five times while a Boar stood still 274 units away."""
     from types import SimpleNamespace
@@ -903,3 +951,500 @@ def test_a_heal_refused_while_the_foe_stands_off_is_allowed_next_time():
     boar["pos"] = [274.0, 0.0, 0.0]
     s.cur["hp"] = 30.0  # something is hurting you
     assert not care._standoff(s)
+
+
+def test_a_vampire_fast_travel_into_daylight_is_refused_and_burning_opens_arena_doors():
+    """AI-292: DeepSeek v15cq fast travelled at 1:30 to the Arena, arrived at 8:31 and burned to death
+    at Arena District doors the pit guard refused."""
+    from types import SimpleNamespace
+
+    from vibqa.play import session as S
+
+    effects = [
+        {"code": "SUDG", "active": True, "magnitude": 4}, {"code": "VAMP", "active": True, "magnitude": 75}
+    ]
+    cur = {"game_hour": 1.5, "cflags": 16, "cell_id": "0x0000AC08", "pos": [0, 0, 0],
+           "possessions": {"effects": effects}}
+    far = SimpleNamespace(walk_estimates=lambda *a: (191490.0, {}))
+    near = SimpleNamespace(walk_estimates=lambda *a: (30000.0, {}))
+    s = SimpleNamespace(new_game=True, cur=cur, world=far, FAST_TRAVEL_UNITS_PER_HOUR=25000.0,
+                        FAST_TRAVEL_UNKNOWN_HOURS=12.0)
+    action = {"type": "fast_travel", "query": "Imperial City Arena"}
+    out = S.PlaySession._sun_travel(s, action)
+    assert out["outcome"] == "refused" and "daylight" in out["hint"] and "09:" in out["hint"]
+    s.world = near  # 1.2 hours: arrives before dawn
+    assert S.PlaySession._sun_travel(s, action) is None
+    s.world = None  # no estimate: assume a long trip
+    assert S.PlaySession._sun_travel(s, action)["outcome"] == "refused"
+    s.cur = {**cur, "possessions": {"effects": []}}
+    assert S.PlaySession._sun_travel(s, action) is None
+
+    burning = {**cur, "game_hour": 8.6, "hp": 50.0, "mode": 1, "target": {"ref": "0x00037873"}}
+    arena = SimpleNamespace(cur=burning, peak_hp=158.0, magic=None,
+                            ARENA_PIT_GATES=S.PlaySession.ARENA_PIT_GATES,
+                            ARENA_FIGHT_GATES=S.PlaySession.ARENA_FIGHT_GATES)
+    assert S.PlaySession._arena_pit_unready(arena) is None  # district door: shelter
+    arena.cur = {**burning, "target": {"ref": "0x00127671"}}
+    assert S.PlaySession._arena_pit_unready(arena)["outcome"] == "refused"  # the fight door stays shut
+    arena.cur = {**burning, "game_hour": 22.0}
+    arena.cur["target"] = {"ref": "0x00037873"}
+    assert S.PlaySession._arena_pit_unready(arena)["outcome"] == "refused"  # not burning: guarded
+
+
+def test_a_sleeping_person_is_marked_asleep_and_found_by_survey():
+    """AI-294: DeepSeek v15cr, a vampire at full stage, searched the Anvil guild for sleepers by guess."""
+    from types import SimpleNamespace
+
+    from vibqa.play import protocol as P
+    from vibqa.play import vision
+
+    def npc(n, x, **state):
+        return {"ref": f"0x0000BC7{n}", "base": f"0x0000A28{n}", "ft": 35, "pos": [x, 0.0, 0.0], "dead": 0,
+                "hostile": 0, **state}
+
+    obs = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0, 0.0],
+           "nearby": [npc(6, 100.0, sit_sleep=9), npc(7, 200.0, sit_sleep=4), npc(8, 300.0)]}
+    rows = {r["ref"]: r for r in P.nearby_of(obs, lambda ref, base: f"Person {ref}")}
+    assert rows["0000BC76"]["asleep"] is True and "sitting" not in rows["0000BC76"]
+    assert rows["0000BC77"]["sitting"] is True and "asleep" not in rows["0000BC77"]
+    assert "asleep" not in rows["0000BC78"] and "sitting" not in rows["0000BC78"]
+    s = SimpleNamespace(cur=obs, name_of=lambda ref, base: f"Person {ref}", world=None)
+    hits = vision._live(s, "sleeping")
+    assert [h["ref"] for h in hits] == ["0000BC76"] and hits[0]["asleep"] is True
+
+
+def test_feeding_waits_out_the_animation_and_a_sleeping_trainer_is_not_refused(monkeypatch):
+    """AI-295: DeepSeek v15ct fed on Huurwen, then pressed sneak six times inside the feeding animation."""
+    from types import SimpleNamespace
+
+    from vibqa.play import progress, skills
+    from vibqa.play import session as S
+    from vibqa.play import v3 as V3
+
+    steps = []
+    s = SimpleNamespace(cur={"mode": 2}, opt=SimpleNamespace(width=640, height=480), seq=0,
+                        FEED_SETTLE_FRAMES=S.PlaySession.FEED_SETTLE_FRAMES)
+    s.step = lambda tf, kind: steps.append((kind, tf.frames)) or {"frames_run": tf.frames}
+    menu = {"kind": "message", "options": [{"i": 0, "label": "Feed"}, {"i": 1, "label": "Pickpocket"}]}
+    monkeypatch.setattr(V3, "menu_of", lambda *a, **k: menu)
+    monkeypatch.setattr(skills, "menu_select", lambda _s, i: {"outcome": "clicked", "steps": 1, "frames": 22})
+    out = S.PlaySession._menu_select_then_settle(s, 0)
+    assert steps == [("feed_settle", S.PlaySession.FEED_SETTLE_FRAMES)] and "fed" in out
+    steps.clear()
+    assert "fed" not in S.PlaySession._menu_select_then_settle(s, 1) and not steps
+
+    t = SimpleNamespace(progress=progress.Progress(), _trainer_refused=None)
+    t.progress.lesson_prices = {"0000BC8D": {"skill": "Block", "cost": 200}}
+    gold = {"items": [{"id": "0000000F", "count": 122}], "items_complete": True}
+    row = {"ref": "0x0000BC8D", "ft": 35, "pos": [50.0, 0.0, 0.0], "dead": 0, "hostile": 0}
+    t.cur = {"mode": 1, "pos": [0.0, 0.0, 0.0], "possessions": gold, "nearby": [{**row, "sit_sleep": 9}]}
+    monkeypatch.setattr(S.opportunities, "lesson_ok", lambda *a: False)
+    monkeypatch.setattr(S.opportunities, "lesson_reserve", lambda *a: 3000)
+    monkeypatch.setattr(S.opportunities, "free_practice", lambda *a: None)
+    action = {"type": "go_to", "ref": "0000BC8D"}
+    assert S.PlaySession._unaffordable_trainer(t, action) is None  # asleep: going to feed
+    t.cur = {**t.cur, "nearby": [{**row, "sit_sleep": 0}]}
+    assert S.PlaySession._unaffordable_trainer(t, action)["outcome"] == "refused"
+
+def test_conditions_list_sources_and_call_out_a_disease_that_becomes_vampirism():
+    # AI-301: DeepSeek caught Porphyric Hemophilia and turned into a vampire without knowing it.
+    names = {"DRFA": "Drain Fatigue", "FOAT": "Fortify Attribute", "DRAT": "Drain Attribute"}
+    docs = {"0003DB3D": {"name": "Porphyric Hemophilia", "kind": "disease"},
+            "00022A6E": {"name": "Warrior Birthsign", "kind": "ability"},
+            "00008B72": {"name": "BrainRot", "kind": "disease"}}
+    catalog = SimpleNamespace(effect_name=lambda c: names.get(c, c), describe=lambda f: docs.get(f, {}))
+    effects = [
+        {"code": "FOAT", "active": True, "magnitude": 10, "spell_id": "00022A6E"},
+        {"code": "FOAT", "active": True, "magnitude": 10, "spell_id": "00022A6E"},
+        {"code": "DRFA", "active": True, "magnitude": 10, "spell_id": "0003DB3D"},
+        {"code": "DRAT", "active": False, "magnitude": 1, "spell_id": "00008B72"},
+        {"code": "FOAT", "active": True, "magnitude": 5, "remaining_s": 42.0, "spell_id": "FF000976"},
+    ]
+    obs = {"possessions": {"effects_valid": True, "effects": effects}}
+    got = care.conditions(obs, catalog)
+    first, *rest = got["on_you"]
+    assert first == {"source": "Porphyric Hemophilia", "kind": "disease", "effects": ["Drain Fatigue 10"]}
+    assert rest[-1] == {"source": "Warrior Birthsign", "kind": "ability", "effects": ["Fortify Attribute 10"]}
+    assert rest[0]["effects"] == ["Fortify Attribute 5 (42s left)"]
+    assert got["diseases"] == ["Porphyric Hemophilia"] and "altar" in got["cure"]
+    assert "Vampirism" in got["warning"]
+    assert care.conditions({"possessions": {"effects_valid": False, "effects": effects}}, catalog) is None
+    vamp = care.vampirism({"possessions": {"effects": [{"code": "VAMP", "active": True, "magnitude": 50}]}})
+    assert "guards may attack" in vamp["feeding"] and "Raminus Polus" in vamp["cure"]
+
+
+def test_low_hp_with_a_far_foe_says_break_line_of_sight_before_healing():
+    # AI-306: Haiku v17ce healed in the open while a Bandit Bowman ~1000 units away kept hitting it.
+    from vibqa.play import danger
+
+    bowman = dict(ref="FF00174F", name="Bandit Bowman", dist=996, hostile=True, dead=False, health_pct=100)
+    far = danger.engagement(dict(hp=17, max_hp=134, nearby=[bowman]))
+    assert "line of sight" in far["advice"] and "996" in far["advice"]
+    near = danger.engagement(dict(hp=17, max_hp=134, nearby=[dict(bowman, dist=200)]))
+    assert near["advice"].startswith("Low HP with a hostile near")
+
+
+def test_a_locked_home_is_not_retried_until_hours_have_passed():
+    # AI-307: Haiku v17cf activated the locked Gweden Farm door six times and the run stalled.
+    from vibqa.play import session as play
+
+    door = {"ref": "0x00092637", "name": "Wooden Door to Gweden Farm", "type": "DOOR"}
+    s = SimpleNamespace(cur={"game_hour": 1.6, "target": door},
+                        turns=[{"action": {"type": "activate"}, "before": {"target": door}}])
+    message = {"kind": "message", "text": ["The door is locked and no one seems to be home."], "options": []}
+    play.PlaySession._note_locked_home(s, message)
+    assert s.locked_homes == {"00092637": 1.6}
+    refused = play.PlaySession._locked_home(s, {"type": "activate"})
+    assert refused["outcome"] == "refused" and "no one is home" in refused["hint"]
+    s.cur = dict(s.cur, game_hour=4.0)
+    assert play.PlaySession._locked_home(s, {"type": "activate"}) is None
+    other = SimpleNamespace(cur={"game_hour": 1.6, "target": door}, turns=[])
+    assert play.PlaySession._locked_home(other, {"type": "activate"}) is None
+
+def test_a_destroyed_altar_is_shown_and_not_walked_to():
+    # AI-308: Knights of the Nine desecrates the Anvil chapel and SetDestroyed's its altars; the shim
+    # reports form flag 0x2000 as "destroyed" and the agent stops walking to them for a cure.
+    from vibqa.play import protocol as P
+    from vibqa.play import session as play
+
+    obs = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [
+        {"ref": "0x0006C404", "base": "0x0006A8E7", "ft": 18, "pos": [100.0, 0.0, 0.0], "destroyed": 1},
+        {"ref": "0x0006C403", "base": "0x0006A8E8", "ft": 18, "pos": [200.0, 0.0, 0.0]},
+    ]}
+    rows = P.nearby_of(obs, lambda ref, base: "Altar")
+    assert [r.get("destroyed") for r in rows] == [True, None]
+    s = SimpleNamespace(cur=obs, name_of=lambda ref, base: "Altar of Kynareth")
+    refused = play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C404"})
+    assert refused["outcome"] == "refused" and "another town" in refused["hint"]
+    assert play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C403"}) is None
+
+def test_destroyed_altars_are_remembered_and_marked_in_a_later_survey():
+    # AI-308: Haiku v17ci (`20261219_112713_0c9f`) was refused at the Altar of Dibella at t3, left, and
+    # came back at t285 to try it again.
+    from vibqa.play import session as play
+
+    inside = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [
+        {"ref": "0x0006C3FF", "base": "0x0006A8E6", "ft": 18, "pos": [100.0, 0.0, 0.0], "destroyed": 1},
+    ]}
+    s = SimpleNamespace(cur=inside, name_of=lambda ref, base: "Altar of Dibella")
+    assert play.PlaySession._note_destroyed(s) == {"0006C3FF": "Altar of Dibella"}
+    s.cur = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": []}  # outside, the altar not loaded
+    refused = play.PlaySession._destroyed_ref(s, {"type": "go_to", "ref": "0006C3FF"})
+    assert refused["outcome"] == "refused" and "potion merchant" in refused["hint"]
+
+
+def test_a_cure_disease_spell_beyond_the_players_restoration_points_to_a_chapel():
+    # AI-310: Haiku v17cl (`20261219_122104_1210` t478) found Cure Disease sellers; the spell needs 75.
+    from vibqa.play import session as play
+
+    hits = [{"name": "Tumindil", "possible_spells": [
+        {"name": "Cure Disease", "school": "Restoration", "base_min_skill": 75}]}]
+    s = SimpleNamespace(saved_stats={"skills": {"Restoration": 41}})
+    note = play.PlaySession._cure_spell_note(s, "spell merchant cure disease", hits)
+    assert "Restoration 75" in note and "yours is 41" in note and "Skingrad" in note
+    s.saved_stats["skills"]["Restoration"] = 80
+    assert play.PlaySession._cure_spell_note(s, "spell merchant cure disease", hits) is None
+    assert play.PlaySession._cure_spell_note(s, "potion merchant", hits) is None
+
+
+def test_a_side_altar_message_points_to_the_altar_of_the_nine():
+    # AI-310: Haiku v17cm activated Skingrad's side altars ten times for a cure.
+    menu = {"kind": "message", "options": [{"i": 0, "label": "Done"}], "text": [
+        "Make a pilgrimage to a Wayshrine of Julianos, and henceforth receive a blessing at Julianos' "
+        "holy altars."]}
+    care.annotate_altar(menu)
+    assert "Altar of the Nine" in menu["note"]
+    other = {"kind": "message", "text": ["Travel to Skingrad?"], "options": []}
+    care.annotate_altar(other)
+    assert "note" not in other
+
+def test_a_locked_exit_is_refused_while_enemies_are_close():
+    # AI-311: Haiku v17cn walked back to the Gweden farmhouse door ("Needs a key") four times while the
+    # Siren's Deception gang hit it, and died.
+    from vibqa.play import session as play
+
+    door = {"ref": "0x0003D4F9", "base": "0x00000001", "ft": 24, "pos": [30.0, 0.0, 0.0]}
+    signy = {"ref": "0x0003AA86", "base": "0x0003AA87", "ft": 35, "pos": [120.0, 0.0, 0.0], "life": 0,
+             "dead": 0, "hostile": 1, "hp": 80.0, "hp_base": 90.0}
+    s = SimpleNamespace(cur={"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [door, signy]},
+                        blocked_gates={"0003D4F9": ([30.0, 0.0, 0.0], [-30.0, 0.0])})
+    refused = play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "3D4F9"})
+    assert refused["outcome"] == "refused" and "trapped" in refused["hint"]
+    s.cur = {"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [door]}  # no enemy: the walk is allowed
+    assert play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"}) is None
+    s.blocked_gates = {}
+    s.cur["nearby"] = [door, signy]
+    assert play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"}) is None
+    # v17co: both farmhouse doors are load doors, which blocked_gates never records.
+    s.keyed_doors = {"0003D4F9"}
+    refused = play.PlaySession._locked_exit_in_fight(s, {"type": "go_to", "ref": "0003D4F9"})
+    assert refused["outcome"] == "refused"
+
+def test_fast_travel_from_the_game_opens_the_map_first():
+    # AI-312: DeepSeek v15dp sent fast_travel from the game three times and the session ended.
+    from vibqa.play import session as play
+
+    parsed = {"action": {"type": "fast_travel", "query": "Skingrad"}, "why": "go", "note": "n"}
+    opened = play.PlaySession._map_first(parsed, {"mode": "game", "menu": None})
+    assert opened["action"] == {"type": "press", "key": "map"} and opened["why"] == "go"
+    on_map = {"mode": "menu", "menu": {"kind": "map"}}
+    assert play.PlaySession._map_first(parsed, on_map) is parsed
+    walk = {"action": {"type": "go_to", "ref": "0001DBFB"}, "why": "", "note": ""}
+    assert play.PlaySession._map_first(walk, {"mode": "game", "menu": None}) is walk
+
+def test_live_gold_reads_the_watched_count_then_the_possessions():
+    from vibqa.play import session as play
+
+    assert play.PlaySession._live_gold({"watch": {"i0000000F": 160}}) == 160
+    bag = {"items": [{"id": "0x0000000F", "count": 42}], "items_complete": True}
+    assert play.PlaySession._live_gold({"possessions": bag}) == 42
+    assert play.PlaySession._live_gold({"possessions": {"items": [], "items_complete": True}}) == 0
+    assert play.PlaySession._live_gold({}) is None
+
+def test_auto_attempt_is_refused_above_the_characters_security():
+    # AI-314: at Security 7-8 every Auto Attempt on a Hard lock broke a pick and none opened.
+    from vibqa.play import session as play
+
+    def menu(level, skill, picks):
+        options = [{"i": 0, "label": "Auto Attempt"}, {"i": 1, "label": "Close"}]
+        return {"kind": "lockpick", "options": options,
+                "lock": {"difficulty": level, "skill_shown": skill, "picks_left": picks}}
+
+    pick = {"type": "menu_select", "option": 0}
+    s = SimpleNamespace(_shown_menu=menu("Hard", 7, 5))
+    refused = play.PlaySession._lock_beyond_skill(s, pick)
+    assert refused["outcome"] == "refused" and "Security 50" in refused["hint"]
+    s._shown_menu = menu("Easy", 7, 5)
+    assert play.PlaySession._lock_beyond_skill(s, pick) is None
+    s._shown_menu = menu("Hard", 55, 5)
+    assert play.PlaySession._lock_beyond_skill(s, pick) is None
+    s._shown_menu = menu("Easy", 7, 1)  # the last pick waits for a Very Easy lock
+    assert "last lockpick" in play.PlaySession._lock_beyond_skill(s, pick)["hint"]
+    s._shown_menu = menu("Very Easy", 7, 1)
+    assert play.PlaySession._lock_beyond_skill(s, pick) is None
+    s._shown_menu = menu("Hard", 7, 5)
+    assert play.PlaySession._lock_beyond_skill(s, {"type": "menu_select", "option": 1}) is None  # Close
+
+
+def test_a_lock_beyond_security_is_noted_on_the_target():
+    from vibqa.play import session as play
+
+    s = SimpleNamespace(saved_stats={"skills": {"Security": 8}})
+    door = {"ref": "00094F86", "type": "DOOR", "name": "Wooden Door", "lock_prompt": "Hard"}
+    assert "Security 50" in play.PlaySession._lock_level_note(s, door)
+    assert play.PlaySession._lock_level_note(s, {**door, "lock_prompt": "Easy"}) is None
+    assert play.PlaySession._lock_level_note(s, {**door, "lock_prompt": "Needs a key"}) is None
+
+def test_a_door_is_aimed_at_its_middle_not_its_base():
+    # AI-316: from 48 units the old aim at a door's base +15 pitched Haiku's view 80 degrees to the floor.
+    from vibqa.play import skills
+
+    obs = {"pos": [-646.5, 3776.1, -8666.1], "rot": [0.0, 0.0]}
+    door = {"type": "DOOR", "pos": [-648.0, 3824.0, -8648.0]}
+    crate = {"type": "CONT", "pos": [-648.0, 3824.0, -8648.0]}
+    assert skills.aim_pitch_deg(obs, door, 48.0) < skills.aim_pitch_deg(obs, crate, 48.0)
+    assert abs(skills.aim_pitch_deg(obs, door, 48.0)) < 45.0
+
+
+def test_walks_that_keep_stopping_in_the_water_are_refused():
+    # AI-315: DeepSeek v15ds sent travel to the Anvil door 40 times from one spot in the harbor.
+    from vibqa.play import session as play
+
+    spot = {"pos": [-187722.0, -35499.0, -97.0]}
+    turns = [{"actor": "model", "action": {"type": "travel", "option": 0}, "after": spot} for _ in range(8)]
+    wet = {"pos": spot["pos"], "body": {"in_water": 1, "swimming": 1}}
+    s = SimpleNamespace(new_game=True, cur=wet, turns=turns)
+    refused = play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0})
+    assert refused["outcome"] == "refused" and "too steep" in refused["hint"]
+    s.cur = {"pos": spot["pos"], "body": {"in_water": 0, "swimming": 0}}  # ashore: no refusal
+    assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+    moving = [{**t, "after": {"pos": [-187722.0 + 400 * i, -35499.0, -97.0]}} for i, t in enumerate(turns)]
+    s.cur, s.turns = wet, moving
+    assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+    # AI-322: the way out is a swim along the shore: move is never refused, and refused turns
+    # do not count as walks (DeepSeek f7c3 stalled with every move refused too).
+    s.turns = turns
+    assert play.PlaySession._wedged_in_water(s, {"type": "move", "dir": "right", "ms": 3000}) is None
+    refused_rows = [{**t, "result": {"outcome": "refused"}} for t in turns]
+    s.turns = refused_rows
+    assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+
+
+def test_running_is_refused_once_escapes_keep_failing_with_a_foe_near():
+    # AI-317: Haiku v17cs ignored the trapped alert eleven times and died running without a swing.
+    from collections import deque
+
+    from vibqa.play import progress as pr
+    from vibqa.play import session as play
+
+    flight = deque([("hostile_near", 135.0), ("hostile_near", 135.0), ("unsafe", 135.0),
+                    ("hp_drop", 121.0), ("arrived_no_target", 114.0), ("unsafe", 107.0)], maxlen=10)
+    prog = SimpleNamespace(_flight=flight)
+    prog.trapped = lambda: pr.Progress.trapped(prog)
+    imp = {"ref": "0xFF001BD3", "base": "0x00012345", "ft": 35, "pos": [200.0, 0.0, 0.0], "life": 0,
+           "dead": 0, "hostile": 1, "hp": 60.0, "hp_base": 60.0}
+    s = SimpleNamespace(new_game=True, progress=prog, name_of=lambda r, b: "Imp", names_index=None,
+                        cur={"pos": [0.0, 0.0, 0.0], "rot": [0.0, 0.0], "nearby": [imp]})
+    refused = play.PlaySession._trapped_flight(s, {"type": "evade", "option": 0})
+    assert refused["outcome"] == "refused" and "attack Imp (FF001BD3)" in refused["hint"]
+    assert play.PlaySession._trapped_flight(s, {"type": "attack", "ref": "FF001BD3"}) is None
+    assert play.PlaySession._trapped_flight(s, {"type": "heal"}) is None  # care decides heals
+    # AI-337: an unhurt foe out past the pursuit distance is not what has been hurting you.
+    s.cur = {**s.cur, "nearby": [{**imp, "pos": [427.0, 0.0, 0.0]}]}
+    assert play.PlaySession._trapped_flight(s, {"type": "travel", "option": 0}) is None
+    s.cur = {**s.cur, "nearby": [{**imp, "pos": [427.0, 0.0, 0.0], "hp": 40.0}]}  # hurt: it was fought
+    assert play.PlaySession._trapped_flight(s, {"type": "travel", "option": 0})["outcome"] == "refused"
+    s.cur = {**s.cur, "nearby": []}  # nobody near any more: walking is fine
+    assert play.PlaySession._trapped_flight(s, {"type": "evade", "option": 0}) is None
+    flight.clear()
+    flight.extend([("arrived", 135.0)] * 6)
+    s.cur["nearby"] = [imp]
+    assert play.PlaySession._trapped_flight(s, {"type": "go_to", "ref": "0001DBFB"}) is None
+
+def test_a_goal_to_buy_gear_points_to_looting_it():
+    # AI-318: Haiku kept "Earn gold from lawful work for repairs and a shield" first.
+    from vibqa.play import agenda
+
+    assert agenda._buys_gear("Earn gold from lawful work for repairs and a shield")
+    assert agenda._buys_gear("Buy a Steel Cuirass from the smith")
+    assert agenda._buys_gear("Earn gold for a Leather Shield upgrade and leg armor")
+    assert not agenda._buys_gear("Repair worn weapon and shield at a smith")
+    assert not agenda._buys_gear("Earn gold from Fighters Guild contracts for repairs")
+    assert not agenda._buys_gear("Find a better weapon, shield and armor by looting bandits")
+
+
+def test_a_door_into_a_place_that_beat_you_carries_the_danger():
+    # AI-320: DeepSeek b8e0 took Fort Strand's door to shelter from the sun and died to its Marauders.
+    from types import SimpleNamespace
+
+    from vibqa.play.session import PlaySession
+
+    strong = {"0003DC62": {"name": "Marauder", "you_lost": 66, "it_lost_pct": 11, "cells": ["00015E3C"]}}
+    world = SimpleNamespace(door_destination=lambda ref: "0x00015E3C" if ref == "0003EC70" else "0x00000001")
+    fake = SimpleNamespace(too_strong=strong, world=world)
+    visible = {"nearby": [{"ref": "0x0003EC70", "type": "DOOR"}, {"ref": "0x0003EC71", "type": "DOOR"}],
+               "target": None}
+    PlaySession._flag_dangerous_places(fake, visible)
+    assert "Marauders beat you here before" in visible["nearby"][0]["danger"]
+    assert "danger" not in visible["nearby"][1]
+    assert "cell" not in visible["nearby"][0]
+
+
+def test_a_remembered_foe_is_recognized_whichever_way_its_id_is_written():
+    # AI-321: memory saved "0001E5F6" (nearby_raw) while the shim reports "0x0001E5F6", so
+    # beat_you_before never fired and the memory file filled with duplicates.
+    from types import SimpleNamespace
+
+    from vibqa.play.session import PlaySession
+
+    strong = {"0001E5F6": {"name": "Timber Wolf", "you_lost": 58, "it_lost_pct": 0, "cells": []}}
+    fake = SimpleNamespace(too_strong=strong, beaten={}, cfg=None, driver=None)
+    obs = {"cell_id": "0x00007BA0",
+           "nearby": [{"ref": "0xFF001BF0", "base": "0x0001E5F6", "hostile": 1, "dead": 0}]}
+    visible = {"nearby": [{"ref": "FF001BF0", "hostile": True, "dead": False}]}
+    PlaySession._compare_to_beaten(fake, visible, obs)
+    assert "Timber Wolf" in visible["nearby"][0]["beat_you_before"]
+    assert strong["0001E5F6"]["cells"] == ["00007BA0"]
+
+
+def test_a_placeholder_give_up_or_one_in_a_fight_is_refused_once():
+    # AI-323: Haiku 269e sent give_up "placeholder" at 32 HP meaning to drink a potion.
+    from vibqa.play import session as play
+
+    s = SimpleNamespace(new_game=True, turns=[], cur={"hp": 32.0, "pos": [0.0, 0.0, 0.0], "nearby": []})
+    refused = play.PlaySession._hasty_give_up(s, {"type": "give_up", "reason": "placeholder"})
+    assert refused["outcome"] == "refused" and "use heal" in refused["hint"]
+    real = {"type": "give_up", "reason": "The quest cannot be finished from this save: Kvatch is gone."}
+    assert play.PlaySession._hasty_give_up(s, real) is None
+    s.cur["nearby"] = [{"ref": "0xFF000010", "base": "0x00012345", "ft": 36, "pos": [200.0, 0.0, 0.0],
+                        "dead": 0, "hostile": 1}]
+    assert play.PlaySession._hasty_give_up(s, real)["outcome"] == "refused"
+    s.turns = [{"actor": "model", "action": {"type": "give_up", "reason": "placeholder"}}]
+    assert play.PlaySession._hasty_give_up(s, real) is None  # asked twice
+    assert play.PlaySession._hasty_give_up(s, {"type": "done"}) is None
+
+
+def test_route_legs_that_keep_timing_out_in_the_water_are_refused_even_while_moving():
+    # AI-326: DeepSeek f3d7 swam a 53,000-unit route to Fort Strand, 400 units per timed-out leg.
+    from vibqa.play import session as play
+
+    wet = {"body": {"in_water": 1, "swimming": 1}}
+    turns = [{"actor": "model", "action": {"type": "travel", "option": 0}, "result": {"outcome": "timeout"},
+              "after": {**wet, "pos": [400.0 * i, 0.0, -97.0]}} for i in range(8)]
+    s = SimpleNamespace(new_game=True, cur={**wet, "pos": [3200.0, 0.0, -97.0]}, turns=turns)
+    refused = play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0})
+    assert refused["outcome"] == "refused" and "runs through water" in refused["hint"]
+    for t in turns:
+        t["result"] = {"outcome": "arrived"}
+    assert play.PlaySession._wedged_in_water(s, {"type": "travel", "option": 0}) is None
+
+
+def test_a_surveyed_door_into_a_place_that_beat_you_is_flagged():
+    # AI-326: Fort Strand's door in DeepSeek f3d7's survey (t296) had a ref but no cell, so no danger.
+    from vibqa.play.session import PlaySession
+
+    strong = {"0003DC62": {"name": "Marauder", "you_lost": 66, "it_lost_pct": 11, "cells": ["00015E3C"]}}
+    world = SimpleNamespace(door_destination=lambda ref: "0x00015E3C" if "3EC70" in ref else None)
+    fake = SimpleNamespace(too_strong=strong, world=world)
+    visible = {"survey": [{"name": "Old Wooden Door to Fort Strand", "ref": "0003EC70", "cell": None},
+                          {"name": "Old Wooden Door to Fort Wariel", "ref": None, "cell": "0000A864"}]}
+    PlaySession._flag_dangerous_places(fake, visible)
+    assert "Marauders beat you here before" in visible["survey"][0]["danger"]
+    assert "danger" not in visible["survey"][1]
+
+
+def test_a_vampire_outdoors_before_dawn_is_shown_the_nearest_interior_doors():
+    # AI-327: DeepSeek f3d7 stood by a fort at 3:53 and walked 9,500 units back to Anvil for a "building".
+    from vibqa.play import care
+    from vibqa.play.session import PlaySession
+
+    obs = {"cell_id": "0x0000AC2B", "pos": [0.0, 0.0, 0.0], "game_hour": 3.9, "cflags": 0,
+           "possessions": {"effects": [{"code": "VAMP", "active": True, "magnitude": 25}]}}
+    note = care.vampirism(obs)
+    assert "cave, mine, fort or ruin" in note["rule"] and "Sunrise in about 2.1" in note["dawn"]
+    assert "dawn" not in care.vampirism({**obs, "game_hour": 1.0})
+    doors = [{"ref": "0003EC70", "name": "Door to Fort Strand", "pos": [1200.0, 0.0, 0.0]},
+             {"ref": "00000002", "name": "Door to Anvil", "pos": [300.0, 0.0, 0.0]},
+             {"ref": "00000003", "name": "Door to Hrota Cave", "pos": [5000.0, 0.0, 0.0]}]
+    dest = {"0003EC70": "0x00015E3C", "00000002": "0x0000AC08", "00000003": "0x00002222"}
+    world = SimpleNamespace(
+        exits=lambda cell, pos, prev, limit: doors, door_destination=lambda ref: dest.get(ref),
+        area_kind=lambda c: "separate exterior" if c == "0x0000AC08" else "interior", place=lambda c: c)
+    fake = SimpleNamespace(world=world, too_strong={"x": {"cells": ["00015E3C"]}})
+    near = PlaySession._nearest_shelter(fake, obs)
+    assert [r["name"] for r in near] == ["Door to Fort Strand", "Door to Hrota Cave"]
+    assert "shelter all the same" in near[0]["caution"] and "caution" not in near[1]
+
+
+def test_a_plan_with_an_extra_key_is_kept_not_rejected():
+    # AI-328: Haiku e542 ended driver_invalid after a plan carrying "claim" was rejected.
+    from vibqa.play.session import PlaySession
+
+    goal = {"horizon": "short", "goal": "Leave the cave", "difficulty": "low", "need": "none",
+            "reason": "Imps dead", "minimum": 0}
+    fake = SimpleNamespace(progress=SimpleNamespace(agenda=SimpleNamespace(goals=[])))
+    parsed = {"action": {"type": "plan", "goals": [goal], "claim": "x"}, "why": "w"}
+    out = PlaySession._keep_goals(fake, parsed)
+    assert out["action"] == {"type": "plan", "goals": [goal]}
+
+
+def test_the_map_menu_on_another_tab_says_to_pick_the_world_map_tab():
+    # AI-330: Haiku d6c1 took the map's quest tab for the journal and closed it instead of fast travelling.
+    from vibqa.play import v3
+
+    quests = {"mode": 2, "top_menu": 1023, "menu_tiles": [{"i": 1, "p": 0, "n": "map_quest_text", "v": 1}]}
+    assert "World map tab" in v3.menu_of(quests, clean=True)["hint"]
+    # AI-336: the model sees public_menu's copy; it had dropped the hint, so Haiku cc2f looped map open/close.
+    assert "World map tab" in v3.public_menu(v3.menu_of(quests, clean=True))["hint"]
+    world ={"mode": 2, "top_menu": 1023, "menu_tiles": [{"i": 1, "p": 0, "n": "map_world_map", "v": 1}]}
+    shown = v3.menu_of(world, clean=True)
+    assert shown["world_map"] is True and "hint" not in shown
+
+
+def test_the_disease_cure_points_to_town_chapels_not_ruins_named_chapel():
+    # AI-335: Haiku d1f9 chose Cadlew Chapel, a ruin held by foes, to cure Blood Lung and died there.
+    from vibqa.play import care as care_mod
+
+    assert "town chapel's main altar" in care_mod.DISEASE_CURE
+    assert "Cadlew Chapel, is a dungeon" in care_mod.DISEASE_CURE
+

@@ -1,0 +1,31 @@
+Save consistency scan, 2026-12-20 (read-only). Scripts: inventory.py, esm_index.py, scan.py, batch.py, summarize.py, pkgscan.py.
+Results: results_<set>.jsonl (per save: stats, counts, findings capped at 40), pkg_<set>.jsonl (created-package pairing).
+
+Scanned: ai323 1140 saves (200 sessions, 8 crashed), ai135crash 499, ai135sample 1908 (40 long clean sessions),
+runs 262 (builds 323/337 scenario saves), golden 969 (Retail). Build 337 has no AI sessions.
+
+F1 (certain: invalid id; inferred: dangling shooter) arrow shooter junk id
+  sitv1_tactical_v2_200t (build 323, exit 0xC0000005, dumps in crash\), node _t00938:
+  created arrow REFRs FF001F03/04/05 (Steel Arrow 000229C1) have shooter 0x0CE162A8 (mod index 0x0C, save has 11 plugins).
+  At _t00893 the same arrows had shooter FF001DA9 (Bandit Bowman, base 00069AD3); FF001DA9 is still in the _t00938 save.
+  ArrowProjectile::SaveGame calls pShooter->GetFormID() with no check; nothing nulls pShooter. Same class as G-156.
+  Not seen in Retail goldens (only arrow refs there: plugin-test collidee 0B000800, a test plugin form).
+
+F2 (certain, benign residue) duplicate 0 in form-id table at index 11006: 75 saves of 9 sessions, all descended
+  from sitv1_tactical_v2_200t_t03185 (which held 0CE162A8 at index 11006). LoadNumericIDArrays->ConvertNumericID maps the bad
+  id to 0. Retail does the same with a missing plugin form (s_g145_arrow_plugin_load).
+
+F3 (inferred, G-156 precursor) the only created ExtraPackage in every save (Viblivion and Retail) is Sheep 000294A7's
+  created FOLLOW package (target NPC 00028E83, near XMarker 00028E81). G-156's FF00269B is that package.
+  Normally ExtraPackage.pack == process package (419/419 build 323 saves, 45/45 Retail).
+  Diverged (ExtraPackage keeps created pkg, process runs PACK 000290A7 or another created pkg): 9 saves on build 135:
+  20261219_095342_6fd9 t00642/t00778/t00924/t00932/t01006/t01014 (FF001FD2), L5_terra_82 t04738 + final (FF000B5D),
+  20261217_214717_090d t00201 (FF0008ED vs proc FF000EC3).
+
+Benign / vanilla (also in Retail goldens): script ref var 00068972.var4 -> deleted FF00196E (inherited seed);
+  process created package not serialized (Retail 87 cases); next_object_id below existing created ids (engine recycles ids).
+No: duplicate change records, duplicate created forms, created-package sharing or id collisions,
+  ExtraPersistentCell world vs location mismatch, CELL grid mismatch vs ESM, created-form leaks.
+Truncated: 20261219_230557_75bb\saves\quicksave.ess 917504 bytes (crash mid-save, header offsets unwritten).
+Parser: CHANGEFLAG_REFR_HAD_HAVOK_MOVE_FLAG 0x800 havok block not handled by ess_diff (fixed locally, ~400 REFR/save);
+  ACHR ~53/save and ACRE ~170-210/save still undecoded (H-504); arrow/magic created-ref tails not decoded by ess_diff.

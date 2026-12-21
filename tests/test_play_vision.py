@@ -549,11 +549,41 @@ def test_retreat_only_casts_an_affordable_verified_self_heal_while_moving(monkey
     result = care.retreat_healing(s, "00000022")
     assert result["outcome"] == "blocked"
     taps = [t for t in turns if f"0 key_down 0x{P.KEY_DIK['cast']:02X}" in t.lines]
-    assert len(taps) == int(condition in ("ready", "fade"))
+    # AI-303: magicka never dropped, so the press is retried a few steps later.
+    assert len(taps) == (2 if condition in ("ready", "fade") else 0)
     if taps:
-        assert taps[0] is turns[int(condition == "fade")]
+        first = int(condition == "fade")
+        assert taps[0] is turns[first] and taps[1] is turns[first + skills.RETREAT_CAST_GAP]
         assert f"0 key_down 0x{P.KEY_DIK['back']:02X}" in taps[0].lines
         assert result["healing_attempt"]["mp"] == [20, 20]
+        assert result["healing_attempt"]["presses"] == 2 and not result["healing_attempt"]["cast_landed"]
+
+
+def test_a_retreat_heal_that_spends_magicka_is_not_pressed_again(monkeypatch):
+    from vibqa.play import care
+
+    s = _scene()
+    s.cur["nearby"][0]["pos"] = [0, 100, 0]
+    effect = dict(effect="Restore Health", range="self", hostile=False, detrimental=False, magnitude=8)
+    s.peak_hp = 100
+    s.magic = SimpleNamespace(describe=lambda key: dict(kind="spell", name="Recovery", effects=[effect]))
+    s.cur.update(mp=20, hp=60, possessions=dict(
+        max_hp=100, spells_complete=True, spells=[dict(id="0000000A")], selected_spell="0000000A",
+    ))
+    monkeypatch.setattr(care._Recovery, "pick", lambda self, potion, **kw: dict(
+        label="Recovery", effects=[effect], stats=dict(magicka_cost=10)))
+    turns = []
+
+    def step(tf, kind):
+        turns.append(tf)
+        spent = 10 if any("0x" + f"{P.KEY_DIK['cast']:02X}" in line for t in turns for line in t.lines) else 0
+        s.cur = dict(s.cur, frames_run=tf.frames, pos=[0, -20, 0], mp=20 - spent)
+        return s.cur
+
+    s.step = step
+    result = care.retreat_healing(s, "00000022")
+    taps = [t for t in turns if f"0 key_down 0x{P.KEY_DIK['cast']:02X}" in t.lines]
+    assert len(taps) == 1 and result["healing_attempt"]["cast_landed"]
 
 
 def test_retreat_faces_reference_and_stops_at_obstacle():
@@ -569,7 +599,10 @@ def test_retreat_faces_reference_and_stops_at_obstacle():
     assert skills.retreat(s, "00000000")["outcome"] == "lost" and not turns
     result = skills.retreat(s, "00000022")
     assert result["outcome"] == "blocked" and result["moved"] == 90
-    assert len(turns) == 3 and all("key_down 0x1F" in tf.text() for tf in turns)
+    # AI-296: after the first stalled step it backs away diagonally, left then right.
+    assert len(turns) == 5 and all("key_down 0x1F" in tf.text() for tf in turns)
+    assert "key_down 0x1E" not in turns[1].text() and "key_down 0x1E" in turns[2].text()
+    assert "key_down 0x20" in turns[3].text()
 
 
 def test_cli_schema_always_requests_working_memory_only_for_clean_sessions():
@@ -1082,3 +1115,52 @@ def test_road_signs_are_labelled_in_nearby_and_cannot_be_walked_to(monkeypatch):
     assert PS._road_sign_target(s, {"type": "go_to", "ref": "00012345"}) is None
     monkeypatch.setattr(skills, "_target_ref", lambda obs: (obs.get("target") or {}).get("ref"))
     assert PS._road_sign_target(s, {"type": "activate"})["outcome"] == "refused"
+
+
+def test_one_trap_warns_once_until_the_player_has_been_well_away(monkeypatch):
+    # AI-304: unstuck moves rocked DeepSeek v15dc across a flame trap's warning edge 9 times.
+    from vibqa.play import hazards
+
+    trap = {"ref": "0000345B", "name": "ActivatorFlameNode2", "type": "ACTI", "pos": [0, 0, 0],
+            "proximity_check": 300}
+
+    def nearby(session, obs, limit):
+        return [dict(trap, distance=round(((obs["pos"][0]) ** 2 + obs["pos"][1] ** 2) ** 0.5))]
+
+    monkeypatch.setattr(hazards, "nearby", nearby)
+    monkeypatch.setattr(hazards, "newly_picked", lambda *a: None)
+    monkeypatch.setattr(hazards, "compact", lambda hit, obs: {"ref": hit["ref"]})
+    s = SimpleNamespace()
+    out, inside = {"mode": 1, "pos": [500, 0, 0]}, {"mode": 1, "pos": [400, 0, 0]}
+    assert hazards.approaching(s, out, inside) == {"ref": "0000345B"}
+    assert hazards.approaching(s, out, inside) is None
+    far = {"mode": 1, "pos": [2500, 0, 0]}
+    assert hazards.approaching(s, inside, far) is None
+    assert hazards.approaching(s, out, inside) == {"ref": "0000345B"}
+
+
+def test_a_low_activator_is_approached_within_reach_of_its_center():
+    # AI-308: Haiku stopped ~100 units from Anvil's floor-level Altar of the Nine; its bowl was out of reach.
+    me = {"pos": [1058.0, 0.0, -555.0]}
+    altar = {"type": "ACTI", "pos": [960.0, 0.0, -583.0]}
+    reach = skills.low_fixture_reach(me, altar)
+    assert skills.LOW_FIXTURE_MIN <= reach < 80 < skills.ARRIVE_DIST
+    eye_drop = me["pos"][2] + skills.EYE_HEIGHT - (altar["pos"][2] + 15)
+    assert (reach**2 + eye_drop**2) ** 0.5 < skills.PICK_DIST
+    assert skills.low_fixture_reach(me, dict(altar, type="DOOR")) == skills.ARRIVE_DIST
+    assert skills.low_fixture_reach(me, dict(altar, pos=[960.0, 0.0, -450.0])) == skills.ARRIVE_DIST
+
+
+def test_a_placed_object_whose_base_a_plugin_swapped_keeps_its_master_file_name():
+    # AI-338: Knights of the Nine swaps the base of Chorrol's Altar of the Nine (00010491 -> 01000E6A).
+    from types import SimpleNamespace
+
+    from vibqa.play.session import PlaySession
+
+    world = SimpleNamespace(placed_name=lambda ref: "Altar of the Nine" if ref == "0x00010491" else None)
+    s = SimpleNamespace(names={}, names_index=SimpleNamespace(name_of=lambda ref, base: None))
+    s.__dict__["world"] = world
+    assert PlaySession.name_of(s, "0x00010491", "0x01000E6A") == "Altar of the Nine"
+    assert PlaySession.name_of(s, "0x00010491", "0x00064DAD") is None  # a master-file base: no guessing
+    assert PlaySession.name_of(s, "0xFF001234", "0xFF001235") is None
+

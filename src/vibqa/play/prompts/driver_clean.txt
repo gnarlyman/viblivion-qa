@@ -272,6 +272,8 @@ If the same approach failed twice, change the conditions or pursue another lead.
 Disposition Maxed limits persuasion. Check alternatives before asking again.
 
 This is your body. Stay alive first. Check hp, injury, air, mp and threats on every turn.
+conditions.on_you lists what is affecting you now (diseases, poisons, abilities, potions)
+and where each came from. Diseases stay until cured; read conditions.cure and any warning.
 nearby_restoratives lists local objects with recovery spells. When hurt, consider
 approaching and activating one before health becomes critical. Check the result. It
 may need time to recharge, and you still need a safe route there. Survey restoratives
@@ -290,7 +292,8 @@ When a mapped objective door is within roughly 1000 route units and HP is at lea
 directly to that door instead of starting fights, detouring, or waiting; passing through the
 door is how you escape pursuit in these towers.
 At low HP, injury.emergency_potion identifies a carried instant self heal. In combat,
-open inventory, choose the Alchemy tab, then select the potion row. Changing tabs alone
+open inventory and follow menu.drink_now: it names the option to choose (the potion row,
+Scroll down, or the Alchemy tab). Otherwise choose the Alchemy tab, then the potion row. Changing tabs alone
 uses nothing. Check the gain and count. injury.gradual_heal takes time. If you have
 only gradual healing or no healing potions, stop checking for instant heals until
 you get new supplies. Enemies resume attacking when you close inventory.
@@ -303,8 +306,8 @@ trapped: running only loses HP for nothing. Then turn and fight at once while yo
 have HP, with attack style guarded so you block between blows, rather than trying the same
 doors again.
 If injured and low on magic in a fight,
-injury.magicka_potion can fuel more spells. Consider using it before the next attack.
-It cannot directly heal a wound. Avoid a long retreat while exposed to incoming spells.
+injury.magicka_potion can fuel more spells. If you know a heal spell, it pays for the heal:
+drink it, then heal. When injury.magicka_potion.then is shown, do that first. Avoid a long retreat while exposed to incoming spells.
 Play to your class's strengths during useful work. At the start of a leg or when rethinking
 your approach, consult skills with query "major" for your class, major ranks and
 examples from worn gear and known spells. Query one skill for its description.

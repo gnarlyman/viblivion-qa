@@ -1,0 +1,62 @@
+{
+  "version": 26,
+  "description": "Empirically calibrated Bayesian enemy archetype combat priors for Situation Model v1 (calibrated from 25 recent Viblivion sessions, 65 1v1 combat intervals). Classic never reads this file.",
+  "priors": {
+    "fast_charger": {
+      "dmg_shape": 3.5,
+      "dmg_rate": 0.2498,
+      "attack_cadence_s": 1.35,
+      "reach": 140.0,
+      "move_speed": 290.0,
+      "ranged": false
+    },
+    "scamp_skirmisher": {
+      "dmg_shape": 5.0,
+      "dmg_rate": 0.1871,
+      "attack_cadence_s": 1.75,
+      "reach": 150.0,
+      "move_speed": 240.0,
+      "ranged": true
+    },
+    "dremora_melee": {
+      "dmg_shape": 5.0,
+      "dmg_rate": 0.3451,
+      "attack_cadence_s": 1.55,
+      "reach": 165.0,
+      "move_speed": 235.0,
+      "ranged": false
+    },
+    "ranged_caster": {
+      "dmg_shape": 4.0,
+      "dmg_rate": 0.3836,
+      "attack_cadence_s": 1.85,
+      "reach": 900.0,
+      "move_speed": 210.0,
+      "ranged": true
+    },
+    "creature_melee": {
+      "dmg_shape": 4.0,
+      "dmg_rate": 0.23,
+      "attack_cadence_s": 1.5,
+      "reach": 150.0,
+      "move_speed": 235.0,
+      "ranged": false
+    },
+    "humanoid_melee": {
+      "dmg_shape": 4.0,
+      "dmg_rate": 0.5003,
+      "attack_cadence_s": 1.55,
+      "reach": 155.0,
+      "move_speed": 225.0,
+      "ranged": false
+    },
+    "generic_melee": {
+      "dmg_shape": 4.0,
+      "dmg_rate": 0.3238,
+      "attack_cadence_s": 1.65,
+      "reach": 150.0,
+      "move_speed": 220.0,
+      "ranged": false
+    }
+  }
+}

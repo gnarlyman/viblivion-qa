@@ -177,6 +177,38 @@ def test_browse_barter_beyond_sample_without_selecting_or_trading(selling):
     assert not any(o["label"].startswith("Scroll") for o in menu_of(s.cur, clean=True)["options"])
 
 
+def test_a_plain_container_offers_scrolling_too():
+    """AI-347: DeepSeek 4b24 could not reach a clipped Steel Helmet on a body; no Scroll down was offered."""
+    def page(marker_y, offset=0):
+        return dict(mode=2, top_menu=1008, cursor=[167, 313], frames_run=40, menu_tiles=[
+            _tile(1, "cont_icon_inv_off", id=42, tg=1, x=365, y=786, w=86, h=78),
+            _tile(2, "cont_list_contents", y=148 - offset),
+            _tile(3, "Steel Helmet", p=2, li=10, id=51, tg=1, a=0, x=105, y=898 - offset, w=650, h=81),
+            _tile(4, "cont_item_name", "Steel Helmet", p=3, x=185, y=905 - offset),
+            _tile(7, "cont_scroll_bar", x=764, y=148, w=20, h=480),
+            _tile(8, "vertical_scroll_marker", p=7, tg=1, x=764, y=marker_y, w=20, h=42),
+        ])
+
+    menu = public_menu(menu_of(page(148), clean=True))
+    assert "barter" not in menu
+    assert menu["options"][-1]["label"] == "Scroll down"
+    assert menu["options"][-1]["detail"] == "More below · Steel Helmet"
+
+    # A list one row longer than its pane snaps back from the first drag; the second goes to the end.
+    s = SimpleNamespace(new_game=True, seq=1, opt=SimpleNamespace(width=640, height=480), cur=page(148))
+    pages = iter([page(148), page(586, 81)])
+    drags = []
+
+    def step(tf, kind):
+        drags.append(tf.lines)
+        s.cur = next(pages)
+        return s.cur
+
+    s.step = step
+    assert skills.menu_select(s, menu["options"][-1]["i"])["outcome"] == "scrolled"
+    assert len(drags) == 2
+
+
 def _long_list_page(first, marker_y, *, gear="cont", side="container"):
     # L5_terra_33 t993 showed a 480-unit track, a fixed 42-unit thumb and 81-unit rows.
     tiles = [

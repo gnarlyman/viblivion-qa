@@ -49,9 +49,14 @@ def validate(goals: Any) -> list[dict]:
                 raise ActionError(f"invalid plan {key}, choose from {options}")
         for key, n in _TEXT.items():
             text = row[key]
-            if not isinstance(text, str) or not text.strip() or not text.isprintable() or len(text) > n:
+            # AI-297: DeepSeek v15cv ended driver_invalid on a plan reason a few characters too long.
+            # Collapse whitespace and trim a long text at a word, as the note is (AI-281).
+            text = " ".join(text.split()) if isinstance(text, str) else text
+            if isinstance(text, str) and len(text) > n:
+                text = text[:n].rsplit(" ", 1)[0] if " " in text[:n] else text[:n]
+            if not isinstance(text, str) or not text or not text.isprintable():
                 raise ActionError(f"plan {key} needs 1 to {n} printable characters")
-            row[key] = " ".join(text.split())
+            row[key] = text
         name = row["goal"].casefold()
         if name in seen:
             raise ActionError("use distinct goals")
@@ -148,6 +153,26 @@ def _journal(session: Any, page: int) -> dict:
             row["entry"] = entry if len(entry) <= 140 else entry[:139].rsplit(" ", 1)[0] + "…"
         rows.append(row)
     return {"journal": rows}
+
+
+_GEAR = r"(?:shield|armou?r|weapon|sword|blade|mace|axe|bow|cuirass|greaves|helmet|boots|gauntlets|gear)"
+_BUY_GEAR = re.compile(
+    rf"\b(?:gold|coin|money|afford|save)\b.*\b{_GEAR}\b|\bbuy\b.*\b{_GEAR}\b", re.IGNORECASE
+)
+
+
+def _buys_gear(goal: str) -> bool:
+    """A goal to earn gold for gear or to buy it. Repairs alone are fine: they need a smith."""
+    return bool(_BUY_GEAR.search(goal))
+
+
+# AI-318: Haiku v17cs/v17ct kept "Earn gold from lawful work for repairs and a shield" first after the
+# goal said gear comes free from defeated enemies; the user: most things can be had by looting them.
+BUY_GEAR_HINT = (
+    "Gear does not need gold: bandits, marauders and other armed enemies carry weapons, shields and armor. "
+    "Defeat them, search their bodies and unowned chests, and equip anything better than yours. Keep gold "
+    "for repairs, and buy a piece only when looting has not turned one up."
+)
 
 
 class Agenda:
@@ -382,6 +407,8 @@ class Agenda:
                 # showed the mortar.
                 row["already_carried"] = owned
                 row["hint"] = f"You already carry {owned}. This goal is done: replace it with your next goal."
+            elif _buys_gear(goal["goal"]):
+                row["hint"] = BUY_GEAR_HINT
             need = goal["need"]
             if need != "none":
                 check = row["personal_check"] = {
@@ -395,7 +422,11 @@ class Agenda:
                     # potions in v15b despite an "optional" note (AI-251). A heal spell meets the need.
                     check.update(met=True, met_by=spell, optional=(
                         f"{spell} already heals you. Potions are a reserve, not a blocker: brew "
-                        "Restore Health from gathered plants or loot them; do not shop for them."
+                        "Restore Health from gathered plants or loot them; do not shop for them. "
+                        # AI-311: Haiku v17cn died in a three-person quest ambush with none: a drained
+                        # Intelligence left its heal spell without magicka.
+                        "A spell needs magicka, and enemies can drain it: carry at least two healing "
+                        "potions before a fight you know is coming, such as a quest ambush or a gang."
                     ))
             rows.append(row)
         return rows

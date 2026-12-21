@@ -1,0 +1,122 @@
+# s_g156_gate_save_loop (G-156): load the AI session's last autosave (E:\ViblivionQA\ai_sessions\20261219_230557_75bb\saves\autosave.ess, build 323, player outside the Skingrad west gate; an NPC ref 000294A7 in it holds a created AI package 0xFF00269B), activate the gate door 00007DE0 from the console (door transition and its autosave), then save 20 times with the game running between saves. The crash is a bad virtual call on a freed created package in ExtraDataList::GetSaveSize; the verdict is the exit code (0xC0000005) and Harness.log.
+# Run with --ini General:SLocalSavePath=<dir>\ where <dir> holds a copy of that autosave named weye.ess: the menu Continue then loads it (the harness only stages the stock weye.ess; a console `load` with a ..\ path into the session folder gives 'The save game is corrupt'). The `save` commands write into <dir> too.
+# shot: loaded @1450
+# shot: after_door @1950
+# shot: last_save @6100
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste prid 00007DE0\nActivate player 1
+1620 key_down 0x29
+1624 key_up 0x29
+2000 key_down 0x29
+2004 key_up 0x29
+2020 paste save g156_1
+2100 key_down 0x29
+2104 key_up 0x29
+2200 key_down 0x29
+2204 key_up 0x29
+2220 paste save g156_2
+2300 key_down 0x29
+2304 key_up 0x29
+2400 key_down 0x29
+2404 key_up 0x29
+2420 paste save g156_3
+2500 key_down 0x29
+2504 key_up 0x29
+2600 key_down 0x29
+2604 key_up 0x29
+2620 paste save g156_4
+2700 key_down 0x29
+2704 key_up 0x29
+2800 key_down 0x29
+2804 key_up 0x29
+2820 paste save g156_5
+2900 key_down 0x29
+2904 key_up 0x29
+3000 key_down 0x29
+3004 key_up 0x29
+3020 paste save g156_6
+3100 key_down 0x29
+3104 key_up 0x29
+3200 key_down 0x29
+3204 key_up 0x29
+3220 paste save g156_7
+3300 key_down 0x29
+3304 key_up 0x29
+3400 key_down 0x29
+3404 key_up 0x29
+3420 paste save g156_8
+3500 key_down 0x29
+3504 key_up 0x29
+3600 key_down 0x29
+3604 key_up 0x29
+3620 paste save g156_9
+3700 key_down 0x29
+3704 key_up 0x29
+3800 key_down 0x29
+3804 key_up 0x29
+3820 paste save g156_10
+3900 key_down 0x29
+3904 key_up 0x29
+4000 key_down 0x29
+4004 key_up 0x29
+4020 paste save g156_11
+4100 key_down 0x29
+4104 key_up 0x29
+4200 key_down 0x29
+4204 key_up 0x29
+4220 paste save g156_12
+4300 key_down 0x29
+4304 key_up 0x29
+4400 key_down 0x29
+4404 key_up 0x29
+4420 paste save g156_13
+4500 key_down 0x29
+4504 key_up 0x29
+4600 key_down 0x29
+4604 key_up 0x29
+4620 paste save g156_14
+4700 key_down 0x29
+4704 key_up 0x29
+4800 key_down 0x29
+4804 key_up 0x29
+4820 paste save g156_15
+4900 key_down 0x29
+4904 key_up 0x29
+5000 key_down 0x29
+5004 key_up 0x29
+5020 paste save g156_16
+5100 key_down 0x29
+5104 key_up 0x29
+5200 key_down 0x29
+5204 key_up 0x29
+5220 paste save g156_17
+5300 key_down 0x29
+5304 key_up 0x29
+5400 key_down 0x29
+5404 key_up 0x29
+5420 paste save g156_18
+5500 key_down 0x29
+5504 key_up 0x29
+5600 key_down 0x29
+5604 key_up 0x29
+5620 paste save g156_19
+5700 key_down 0x29
+5704 key_up 0x29
+5800 key_down 0x29
+5804 key_up 0x29
+5820 paste save g156_20
+5900 key_down 0x29
+5904 key_up 0x29

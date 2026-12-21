@@ -26,6 +26,20 @@ def test_crash_exit_moves_the_dump_into_the_session(tmp_path, monkeypatch):
     assert info["clean_exit"] is False and s.proc is None
 
 
+def test_second_teardown_dump_moves_too(tmp_path, monkeypatch):
+    dumps = tmp_path / "dumps"
+    dumps.mkdir()
+    dump = dumps / "Oblivion64.exe.4242.dmp"
+    dump.write_bytes(b"MDMP")
+    second = dumps / "Oblivion64.exe(1).4242.dmp"
+    second.write_bytes(b"MDMP2")
+    (dumps / "Oblivion64.exe(1).999.dmp").write_bytes(b"other")
+    s = _stopper(tmp_path, 3221225477, monkeypatch, dump)
+    session.PlaySession._stop_game(s, timeout_s=0.1)
+    assert (s.dir / "crash" / "Oblivion64.exe(1).4242.dmp").read_bytes() == b"MDMP2"
+    assert not second.exists() and (dumps / "Oblivion64.exe(1).999.dmp").exists()
+
+
 def test_normal_exit_looks_for_no_dump(tmp_path, monkeypatch):
     s = _stopper(tmp_path, 0, monkeypatch, None)
     info = session.PlaySession._stop_game(s, timeout_s=0.1)

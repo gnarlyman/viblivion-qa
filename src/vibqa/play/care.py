@@ -17,6 +17,160 @@ def _number(value: Any) -> bool:
     return type(value) in (int, float) and math.isfinite(value)
 
 
+SUN_UP = (6.0, 20.0)  # game hours when the sun burns a vampire outdoors (with a margin each side below)
+
+
+def daylight(hour: Any, margin: float = 0.5) -> bool:
+    return _number(hour) and SUN_UP[0] - margin <= hour % 24 < SUN_UP[1] + margin
+
+
+def vampirism(obs: dict[str, Any]) -> dict[str, Any] | None:
+    """The player is a vampire: say so, with the sun rule, every turn.
+
+    AI-285: DeepSeek v15cg and v15ch (Vampirism 75, Sun Damage 4) waited 12 hours outside an Anvil
+    smithy for it to open. The sun killed it both times, and nothing in its view said it was a vampire.
+    """
+    effects = (obs.get("possessions") or {}).get("effects") or []
+    active = {e.get("code"): e for e in effects if isinstance(e, dict) and e.get("active")}
+    vamp, sun = active.get("VAMP"), active.get("SUDG")
+    if not vamp:
+        return None
+    hour = obs.get("game_hour")
+    outdoors = P.is_interior(obs) is False
+    out = {
+        "stage_percent": vamp.get("magnitude"),
+        "rule": "You are a vampire. Sunlight burns you outdoors from about 6:00 to 20:00 and can kill you. "
+                "By day stay indoors; never wait, sleep or stand outside then. Any interior shelters you: "
+                "a house, inn, shop, cave, mine, fort or ruin. A dungeon you meant to clear is shelter "
+                "too: go in and fight there by day. Travel outdoors at night. Fire hurts you more.",
+        # AI-294: at full stage people will not talk; feeding lowers the stage.
+        # AI-301: say why feeding matters and that the stage climbs on its own.
+        "feeding": "Vampires feed on people. Every day without feeding raises the stage. At the highest "
+                   "stage most people refuse to talk and guards may attack you on sight. Feeding on a "
+                   "sleeping person lowers the stage. Nearby people marked asleep are sleeping (survey "
+                   "\"sleeping\"): go to one, sneak, activate them and choose Feed. People sleep at home "
+                   "or in an inn at night. Feeding is a crime if someone sees it.",
+        "cure": "Vampirism can be cured through a quest if you choose to stop being one. Ask a Mages "
+                "Guild member about a cure for vampirism; it leads to Raminus Polus at the Arcane "
+                "University in the Imperial City. Being a vampire is allowed; curing it is your choice.",
+    }
+    if sun and outdoors and daylight(hour, 0.0):
+        out["now"] = "You are outdoors in daylight and burning. Go inside now: any door to an interior."
+    elif outdoors and _number(hour) and DAWN_WARN <= hour % 24 < SUN_UP[0]:
+        left = SUN_UP[0] - hour % 24
+        out["dawn"] = (f"Sunrise in about {left:.1f} game hours. Get inside before then, through the nearest "
+                       "interior door (nearest_shelter), not a distant town. If a dungeon you meant to clear "
+                       "is that door, go in: inside, the sun cannot reach you.")
+    return out
+
+
+DAWN_WARN = 3.5  # game hour from which an outdoor vampire is told where the nearest interior is
+
+
+DISEASE_CURE = (
+    "Diseases do not wear off. Cure one with a Cure Disease spell (survey \"spell merchant cure disease\" "
+    "finds who sells one; it is Restoration), a Cure Disease potion, or by praying at a town "
+    "chapel's main altar (activate it; the side altars of single gods bless only after a pilgrimage to "
+    "their wayshrine). The town chapels are inside the city walls, for example the Great Chapel of "
+    "Julianos in Skingrad or the Great Chapel of Stendarr in Chorrol. A ruin out in the wilds with "
+    "Chapel in its name, like Cadlew Chapel, is a dungeon held by foes, not a place to be cured. An "
+    "altar marked destroyed, like those of the desecrated Anvil chapel, cannot be used."
+)
+# AI-335: Haiku d1f9 went for "a chapel's main altar" to cure Blood Lung, chose Cadlew Chapel, a ruin
+# west of Kvatch, entered with 106 of 154 HP and died to its foes (t38-t52).
+SIDE_ALTAR_TEXT = "make a pilgrimage to a wayshrine of"
+SIDE_ALTAR_NOTE = (
+    "This is the side altar of one god: it blesses only after a pilgrimage to that god's wayshrine and does "
+    "not cure diseases. The cure is the chapel's main altar, the Altar of the Nine, usually at the far end "
+    "of the nave beyond the side altars: survey \"Altar of the Nine\", go to it and activate it."
+)
+
+
+def annotate_altar(menu: dict | None) -> None:
+    """AI-310: Haiku v17cm (`20261219_123331_f72d` t508-t606) activated the Altars of Julianos, Akatosh and
+    Arkay in Skingrad's chapel ten times for a cure; the Altar of the Nine (base 00064DAD) was beyond its
+    `nearby` list at the end of the nave."""
+    if menu and menu.get("kind") == "message" and any(
+        SIDE_ALTAR_TEXT in str(t).casefold() for t in menu.get("text") or ()
+    ):
+        menu["note"] = SIDE_ALTAR_NOTE
+
+
+PORPHYRIC_HEMOPHILIA = "0003DB3D"
+_SOURCE_KINDS = {"disease": "disease", "poison": "poison", "ability": "ability", "potion": "potion",
+                 "food": "food", "spell": "spell", "power": "power", "lesser_power": "power"}
+
+
+def conditions(obs: dict[str, Any], catalog: Any) -> dict[str, Any] | None:
+    """What is on the player now, grouped by source, with diseases called out.
+
+    AI-301: DeepSeek caught Porphyric Hemophilia (a disease that turns into Vampirism) and became a
+    vampire without knowing. The effect was in possessions.effects, but only consult effects showed
+    it, with no word that it was a disease.
+    """
+    source = obs.get("possessions") or {}
+    if not source.get("effects_valid"):
+        return None
+    groups: dict[str, dict[str, Any]] = {}
+    for effect in source.get("effects") or []:
+        if not isinstance(effect, dict) or not effect.get("active") or not effect.get("code"):
+            continue
+        fid = effect.get("spell_id") or effect.get("source_id") or ""
+        row = groups.get(fid)
+        if row is None:
+            doc = catalog.describe(fid) if catalog and fid else {}
+            kind = _SOURCE_KINDS.get(str(doc.get("kind") or ""), "effect")
+            row = groups[fid] = {"source": doc.get("name") or "a potion, spell or enchantment",
+                                 "kind": kind, "effects": []}
+        name = catalog.effect_name(effect["code"]) if catalog else effect["code"]
+        label = f"{name} {abs(effect['magnitude'])}" if effect.get("magnitude") else name
+        if effect.get("remaining_s"):
+            label += f" ({int(effect['remaining_s'])}s left)"
+        if label not in row["effects"]:
+            row["effects"].append(label)
+    if not groups:
+        return None
+    rows = sorted(groups.items(), key=lambda kv: (kv[1]["kind"] != "disease", kv[1]["kind"] == "ability"))
+    out: dict[str, Any] = {"on_you": [row for _, row in rows]}
+    diseases = [row["source"] for _, row in rows if row["kind"] == "disease"]
+    if diseases:
+        out["diseases"] = diseases
+        out["cure"] = DISEASE_CURE
+    if PORPHYRIC_HEMOPHILIA in groups:
+        out["warning"] = (
+            "Porphyric Hemophilia turns into Vampirism after about three days unless cured. Cure it now "
+            "if you do not want to become a vampire."
+        )
+    return out
+
+
+def encumbrance(obs: dict[str, Any]) -> dict[str, Any] | None:
+    """AI-343: over the carry limit the player cannot move at all. Haiku `20261219_211839_69b6` (Charcoal
+    Cave, t59-t70) was 0.65 over its 275 limit after a Weak Poison of Burden and a Burden spell; it chased a
+    wolf it could not reach and died without a swing. Dropping any item heavier than the excess frees it."""
+    source = obs.get("possessions") or {}
+    weight, cap = source.get("carry_weight"), source.get("carry_capacity")
+    if not all(isinstance(v, (int, float)) for v in (weight, cap)) or weight <= cap:
+        return None
+    burden = [e for e in source.get("effects") or ()
+              if isinstance(e, dict) and e.get("active") and e.get("code") == "BRDN"]
+    over = round(weight - cap + 0.05, 1)
+    out: dict[str, Any] = {
+        "over_by": over,
+        "alert": f"You are over-encumbered by {over}: you cannot walk, run, chase or flee until you carry "
+                 f"less. Open the inventory and drop items (not worn gear) weighing at least {over} in all, "
+                 "heaviest spare loot first; then move.",
+    }
+    if burden:
+        out["burden"] = sum(abs(int(e.get("magnitude") or 0)) for e in burden)
+        ends = [e["remaining_s"] for e in burden if isinstance(e.get("remaining_s"), (int, float))]
+        if ends:
+            out["burden_ends_s"] = round(max(ends))
+        out["alert"] += (f" {out['burden']} of that weight is a Burden effect that wears off"
+                         + (f" in about {out['burden_ends_s']}s." if "burden_ends_s" in out else "."))
+    return out
+
+
 def annotate(menu: dict[str, Any] | None, catalog: Any) -> None:
     """The menu proves availability and cost. The master file only supplies effect descriptions."""
     if not menu or not catalog:
@@ -455,6 +609,20 @@ class _Recovery:
             return self.measure(potion, before)
         return self.stop()
 
+    def potion_under_fire(self) -> str:
+        """AI-323: drink with a foe near. The inventory pauses the game, so a potion is safe where
+        a cast is not. Haiku 269e (t58-t66) had heal refused as unsafe five times with a Weak Potion
+        of Healing in its pack, the Ringleader 200 units off, and gave up at 32 of 164 HP."""
+        saved, self.radius = self.radius, -1.0  # no foe distance stops the drink
+        drunk = len(self.uses)
+        try:
+            outcome = self.drink_potion()
+        finally:
+            self.radius = saved
+        if len(self.uses) > drunk:
+            return outcome or "partial"
+        return "unsafe"
+
     def cast_heal(self, spell: dict[str, Any]) -> str:
         if reason := self.settle_controls():
             return reason
@@ -529,6 +697,11 @@ class _Recovery:
             getattr(self.s, "new_game", False) and skills.swimming(self.s.cur)
             and self.s.cur.get("mode") == 1 and _number(self.hp) and 0 < self.hp < self.goal - 0.5
         )
+        if (
+            not surface and getattr(self.s, "new_game", False) and self.stop() == "unsafe"
+            and not skills.swimming(self.s.cur) and self.s.magic and self.may_have_potion()
+        ):
+            return self.potion_under_fire()
         if not surface and (reason := self.stop()):
             return reason
         if not self.s.magic:
@@ -841,6 +1014,7 @@ def retreat_healing(session: Any, ref: str) -> dict:
         and selected in retreat_spells(now, session.magic)
     ):
         prepared = (selected, row["stats"]["magicka_cost"])
+        session.heal_cost = float(row["stats"]["magicka_cost"])  # AI-292 attack reserve
     if now.get("cell_id") != start.get("cell_id") or now.get("mode") != 1:
         return {"outcome": "interrupted", "steps": worker.steps, "frames": worker.frames}
     result = skills.retreat(session, ref, healing_spell=prepared)
@@ -848,6 +1022,12 @@ def retreat_healing(session: Any, ref: str) -> dict:
     result["frames"] += worker.frames
     if "healing_attempt" not in result:
         result["healing_skipped"] = True
+    elif not result["healing_attempt"].get("cast_landed"):
+        # AI-303: say so when the heal never left the hand; the HP change alone hid it.
+        result["healing_attempt"]["note"] = (
+            "Your heal did not go off: magicka was not spent. Hits can interrupt a cast. Get out of "
+            "reach first, or drink a healing potion."
+        )
     return result
 
 
@@ -916,7 +1096,16 @@ def heal(session: Any) -> dict[str, Any]:
     session.__dict__["_heal_refused"] = (
         (session.cur.get("hp"), _nearest_hostile(session.cur)) if new_game and outcome == "unsafe" else None
     )
-    if standoff:
+    if standoff and outcome == "unsafe":
+        # AI-283: Haiku v17be (`20261219_012106_c8ca` t182-t188) healed seven times with two Ogres
+        # 123 units away. Each heal was refused, but the old text said "Healed", so it stalled.
+        dist = _nearest_hostile(session.cur)
+        near = f" {dist:.0f} units away" if _number(dist) else ""
+        extra = {"refused": (
+            f"Heal refused: a foe is{near}, within striking reach. Healing stays refused while it is "
+            "this close. Fight it (attack), or move away first (retreat, or leave by a door), then heal."
+        )}
+    elif standoff:
         extra = {"standoff": (
             "Healed although a foe is in view: your last heal was refused, and since then it has "
             "not come closer and you have lost no health. Watch it; fight or leave if it moves in."
@@ -950,7 +1139,7 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
     # Guarded casts damage spells too, with the shield up between casts. DeepSeek v15bb
     # (`20261218_185342_52e7` t69) trained Block with a 4-damage sword swing against a 60-health
     # Timber Wolf while carrying Cold Touch (15), lost 52 HP for 18% of the wolf and fled.
-    use_magic = style in ("auto", "guarded", "backpedal")
+    use_magic = style in ("auto", "guarded", "backpedal", "tactical")
     spell, steps, frames = combat_magic.prepare(session, ref) if use_magic else (None, 0, 0)
     if session.cur.get("mode") != 1:
         return dict(outcome="menu_opened", steps=steps, frames=frames)
@@ -965,7 +1154,9 @@ def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
         style_used = "backpedal"
     else:
         style_used = style
-    if style_used == "guarded":
+    if style_used == "tactical":
+        result = skills.attack(session, ref, spell, tactical=True)
+    elif style_used == "guarded":
         result = skills.attack(session, ref, spell, guarded=True)
     elif style_used == "backpedal":
         result = skills.attack(session, ref, spell, backpedal=True)

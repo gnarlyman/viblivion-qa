@@ -1,0 +1,81 @@
+# s_g156_inn_evp_first (G-156): load the G-156 autosave without going near the ram 000294A7, go into the West Weald Inn at 07:54, pass 08:00 at timescale 600, then make Uuras 00028E83 re-evaluate (evp) twice while the ram still runs its created follow package, log Uuras's package, set iHoursToRespawnCell 1 and 11:00, move to the ram (cell respawn) and save 6 times. Run with --guard-heap 1.
+# shot: inn @2700
+# shot: back @4650
+# shot: last @6700
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste set gamehour to 7.9\ncoc SkingradWestWealdInn
+1800 key_down 0x29
+1804 key_up 0x29
+2000 key_down 0x29
+2004 key_up 0x29
+2020 paste set timescale to 600
+2150 key_down 0x29
+2154 key_up 0x29
+2300 key_down 0x29
+2304 key_up 0x29
+2320 paste set timescale to 30\nprid 00028E83\nGetIsCurrentPackage 00029331\nGetIsCurrentPackage 0000C4DF\nGetCurrentTime
+2650 key_down 0x29
+2654 key_up 0x29
+2800 key_down 0x29
+2804 key_up 0x29
+2820 paste prid 00028E83\nevp\nprid 00028E83\nGetIsCurrentPackage 00029331\nGetIsCurrentPackage 0000C4DF\nGetCurrentTime
+3250 key_down 0x29
+3254 key_up 0x29
+3400 key_down 0x29
+3404 key_up 0x29
+3420 paste prid 00028E83\nevp\nprid 00028E83\nGetIsCurrentPackage 00029331\nGetIsCurrentPackage 0000C4DF\nGetCurrentTime
+3850 key_down 0x29
+3854 key_up 0x29
+4000 key_down 0x29
+4004 key_up 0x29
+4020 paste setgs iHoursToRespawnCell 1\nset gamehour to 11
+4250 key_down 0x29
+4254 key_up 0x29
+4400 key_down 0x29
+4404 key_up 0x29
+4420 paste player.moveto 000294A7
+4550 key_down 0x29
+4554 key_up 0x29
+4800 key_down 0x29
+4804 key_up 0x29
+4820 paste save g156i_0
+4900 key_down 0x29
+4904 key_up 0x29
+5100 key_down 0x29
+5104 key_up 0x29
+5120 paste save g156i_1
+5200 key_down 0x29
+5204 key_up 0x29
+5400 key_down 0x29
+5404 key_up 0x29
+5420 paste save g156i_2
+5500 key_down 0x29
+5504 key_up 0x29
+5700 key_down 0x29
+5704 key_up 0x29
+5720 paste save g156i_3
+5800 key_down 0x29
+5804 key_up 0x29
+6000 key_down 0x29
+6004 key_up 0x29
+6020 paste save g156i_4
+6100 key_down 0x29
+6104 key_up 0x29
+6300 key_down 0x29
+6304 key_up 0x29
+6320 paste save g156i_5
+6400 key_down 0x29
+6404 key_up 0x29

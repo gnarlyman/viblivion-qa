@@ -12,6 +12,7 @@ _HISTORY_ROWS = 64
 _DAMAGE_WINDOW = 8 * SHIM_FPS
 _QUIET_INTERVAL = 4 * SHIM_FPS
 _FALL_INTO_LIQUID_DEPTH = 48.0
+FALL_SPEED = 500.0  # units per second downward: airborne (running downhill stays well under this)
 
 
 class EncounterMemory:
@@ -162,9 +163,22 @@ def travel_hazard(start: dict, obs: dict) -> str | None:
         if loss >= 5 or loss >= max(1, hp_before * 0.25):
             return "hp_drop"
 
+    # Falling: dropping faster than anyone can run down a slope. Haiku v17bj (AI-287) walked off two
+    # drops during one travel, 440 then 1,600 units (up to 223 units in a 10-frame step), and lost
+    # 131 of 144 HP. Walking steps on that hillside dropped at most 19 units.
+    # A drop into water is left to the liquid checks below.
     before, after = start.get("body"), obs.get("body")
     if not isinstance(before, dict) or not isinstance(after, dict):
         return None
+    first, last = start.get("world_frame"), obs.get("world_frame")
+    height_before, height_after = _height(start), _height(obs)
+    if (
+        after.get("in_water") == 0 and after.get("swimming") == 0
+        and type(first) is int and type(last) is int and 0 < last - first <= SHIM_FPS
+        and height_before is not None and height_after is not None
+        and (height_before - height_after) / ((last - first) / SHIM_FPS) >= FALL_SPEED
+    ):
+        return "fell"
     # Contact with the liquid can precede the first swimming sample by a step.
     if not (
         before.get("swimming") == 0
@@ -267,6 +281,7 @@ def assess(obs: dict, turns: list[dict]) -> dict:
 
 
 ENGAGE_RANGE = 2000.0
+RANGED_DIST = 600.0  # a foe this far that still hurts you is shooting (AI-306)
 
 
 def engagement(visible: dict) -> dict | None:
@@ -282,7 +297,16 @@ def engagement(visible: dict) -> dict | None:
     foes.sort(key=lambda a: a["dist"])
     first = foes[0]
     out = {"hostiles": len(foes), "nearest": {k: first.get(k) for k in ("ref", "name", "dist", "health_pct")}}
-    if hp / top < 0.5:
+    if hp / top < 0.5 and first["dist"] >= RANGED_DIST:
+        # AI-306: Haiku v17ce healed in the open 10+ times at 11-22 HP while a Bandit Bowman ~1000
+        # units away hit it for about as much as each heal returned.
+        out["advice"] = (
+            f"Low HP, and the nearest hostile is {first['dist']:.0f} units away: if you still lose HP, it is "
+            "shooting. Healing in its sight loses as fast as it gains. First break its line of sight: go "
+            "indoors, or behind a building, rock or hill (evade lists cover), or get well out of range. "
+            "Then heal."
+        )
+    elif hp / top < 0.5:
         out["advice"] = (
             "Low HP with a hostile near. Heal if a cast can land, otherwise leave along the way you "
             "came, toward safety, not deeper into unknown ground."

@@ -122,3 +122,33 @@ def test_disjunctive_or_variable_conditions_do_not_rule_out_destinations():
     for bad in (stage(97), stage(100), stage(96, 59), b"short"):
         assert not world._required_stages([(b"CTDA", bad)])
     assert not world._required_stages([(b"CTDA", stage(1)), (b"CTDA", stage(96))])
+
+
+def test_a_schedule_place_shared_by_many_towns_names_its_town():
+    # AI-298: Haiku v17bw waited in Skingrad's Fighters Guild for Modryn Oreyn, whose guild is Chorrol's.
+    cells = {n: world._Cell(place, None, None) for n, place in enumerate(["", "Fighters Guild", "Chorrol"])}
+    person = world._Record(99, 1, "NPC_", "Modryn Oreyn", (0, 0, 0))
+    routine = [(18, 2, 1, False, []), (0, 6, 2, False, [])]
+    atlas = world.World(cells, {}, [person], schedules={"00000063": routine})
+    atlas._region = lambda cell: "Chorrol"
+    guild, town = atlas.schedule("Modryn Oreyn", 18.5)["possible_places"]
+    assert guild["place"] == "Fighters Guild" and guild["town"] == "Chorrol"
+    assert "town" not in town  # the place already names it
+
+def test_a_schedule_in_another_town_says_travel_instead_of_wait():
+    # AI-299: Haiku v17bx saw "town: Chorrol" but the hint said to wait, so it waited in Skingrad.
+    cells = {n: world._Cell(place, None, None) for n, place in enumerate(["", "Fighters Guild", "House"])}
+    person = world._Record(99, 1, "NPC_", "Modryn Oreyn", (0, 0, 0))
+    routine = [(18, 2, 1, False, []), (12, 2, 1, False, []), (0, 6, 2, False, [])]
+    atlas = world.World(cells, {}, [person], schedules={"00000063": routine})
+    atlas._region = lambda cell: "Chorrol"
+    here = {"Skingrad": "00000001", "Chorrol": "00000002"}
+    atlas.region = lambda cell_id: next(k for k, v in here.items() if v == cell_id)
+    away = SimpleNamespace(world=atlas, cur={"game_hour": 18.8, "cell_id": here["Skingrad"]})
+    leads = vision.schedule_hint(away, "living Modryn")
+    assert leads["elsewhere"]["town"] == "Chorrol" and leads["elsewhere"]["you_are_in"] == "Skingrad"
+    assert "Travel to Chorrol" in leads["elsewhere"]["hint"]
+    assert "if_not_seen_now" not in leads and "not_scheduled_now" not in leads
+    home = SimpleNamespace(world=atlas, cur={"game_hour": 18.8, "cell_id": here["Chorrol"]})
+    near = vision.schedule_hint(home, "living Modryn")
+    assert "elsewhere" not in near and "if_not_seen_now" in near

@@ -25,6 +25,26 @@ def test_find_crash_dump_by_pid(tmp_path: Path) -> None:
     )
     assert find_crash_dump("Oblivion64.exe", 4321, folder=tmp_path, wait_s=0.0) is None
 
+
+def test_find_crash_dump_with_wer_numbered_name(tmp_path: Path) -> None:
+    # WER sometimes writes `<exe>(1).<pid>.dmp`; 18 dumps were orphaned that way.
+    numbered = tmp_path / "Oblivion64.exe(1).2468.dmp"
+    numbered.write_bytes(b"MDMP" + b"0" * 64)
+    assert crash_dump_path("Oblivion64.exe", 2468, folder=tmp_path) == numbered
+    assert find_crash_dump("Oblivion64.exe", 2468, folder=tmp_path, wait_s=1.0) == numbered
+    assert crash_dump_path("Oblivion64.exe", 13579, folder=tmp_path) == (
+        tmp_path / "Oblivion64.exe.13579.dmp"
+    )
+
+
+def test_dump_watch_follows_numbered_name(tmp_path: Path) -> None:
+    watch = DumpWatch(crash_dump_path("Oblivion64.exe", 55, folder=tmp_path), settle_s=5.0)
+    assert not watch.writing(now=0.0)
+    (tmp_path / "Oblivion64.exe(1).55.dmp").write_bytes(b"MDMP" + b"0" * 10)
+    assert watch.writing(now=1.0)
+    assert watch.path == tmp_path / "Oblivion64.exe(1).55.dmp"
+
+
 def test_dump_watch_holds_only_while_growing(tmp_path: Path) -> None:
     path = tmp_path / "Oblivion64.exe.77.dmp"
     watch = DumpWatch(path, settle_s=5.0)

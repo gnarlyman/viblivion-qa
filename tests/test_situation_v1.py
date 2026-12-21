@@ -1,0 +1,1056 @@
+"""Unit, isolation, and shadow-replay tests for experimental Situation Model v1."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+from pathlib import Path
+
+from vibqa.play.cli import add_play_parser
+from vibqa.play.session import PlayOptions, driver_rules
+from vibqa.play.situation_v1.anomaly import AnomalyOracle
+from vibqa.play.situation_v1.dynamics import (
+    PriorRegistry,
+    predict_exchange,
+    smith_focus_order,
+    update_priors_from_step,
+)
+from vibqa.play.situation_v1.learn import learn_from_sessions
+from vibqa.play.situation_v1.memory import SituationMemory
+from vibqa.play.situation_v1.options import generate_options
+from vibqa.play.situation_v1.reflex import (
+    ATTACK_SLICE_NORMAL_FRAMES,
+    ATTACK_SLICE_URGENT_FRAMES,
+    arm_commitment,
+    attack_slice_frames,
+    evaluate_reflex,
+)
+from vibqa.play.situation_v1.runner import SituationController, run_shadow
+from vibqa.play.situation_v1.tactics import TacticalField
+from vibqa.play.situation_v1.tracking import SituationTracker
+from vibqa.web.ai_start import StartRun
+
+
+def _raw_obs(
+    *,
+    world_frame: int = 60,
+    cell_id: str = "0x00001000",
+    pos: list[float] | None = None,
+    hp: float = 100.0,
+    mp: float = 50.0,
+    nearby: list[dict] | None = None,
+    mode: int = 1,
+) -> dict:
+    return {
+        "v": 1,
+        "world_frame": world_frame,
+        "cell_id": cell_id,
+        "cflags": 1,
+        "mode": mode,
+        "pos": pos or [0.0, 0.0, 0.0],
+        "rot": [0.0, 0.0],
+        "hp": hp,
+        "mp": mp,
+        "fatigue": 100.0,
+        "nearby": nearby or [],
+        "possessions": {"max_hp": 100.0, "max_mp": 50.0},
+    }
+
+
+def _model_obs(
+    *,
+    mode: str = "game",
+    hp: float = 100.0,
+    nearby: list[dict] | None = None,
+    pathgrid: dict | None = None,
+    cover_candidates: list[dict] | None = None,
+    injury: dict | None = None,
+) -> dict:
+    out: dict = {
+        "v": 3,
+        "mode": mode,
+        "cell": "TestCell",
+        "hp": hp,
+        "max_hp": 100.0,
+        "mp": 50.0,
+        "max_mp": 50.0,
+        "yaw_deg": 0.0,
+        "pitch_deg": 0.0,
+        "nearby": nearby or [],
+    }
+    if pathgrid is not None:
+        out["pathgrid"] = pathgrid
+    if cover_candidates is not None:
+        out["cover_candidates"] = cover_candidates
+    if injury is not None:
+        out["injury"] = injury
+    return out
+
+
+def test_one_way_import_isolation() -> None:
+    """Nothing in src/vibqa/play/*.py may have a top-level import of situation_v1."""
+    play_dir = Path(__file__).resolve().parents[1] / "src" / "vibqa" / "play"
+    for py_file in play_dir.glob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert "situation_v1" not in alias.name, f"Top-level import in {py_file.name}"
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                assert "situation_v1" not in mod, f"Top-level from-import in {py_file.name}"
+
+
+def test_classic_defaults_unchanged() -> None:
+    """Classic remains the default across PlayOptions, CLI parser, and WebUI StartRun."""
+    assert PlayOptions().decision_mode == "classic"
+    parser = argparse.ArgumentParser()
+    add_play_parser(parser.add_subparsers(dest="cmd", required=True))
+    args = parser.parse_args(["play", "start", "--build-id", "1"])
+    assert args.decision_mode == "classic"
+    args_sit = parser.parse_args(["play", "start", "--build-id", "1", "--decision-mode", "situation-v1"])
+    assert args_sit.decision_mode == "situation-v1"
+
+    req = StartRun(build_id=1, goal="new_game", driver="mock", model="noop")
+    assert req.decision_mode == "classic"
+    req_sit = StartRun(build_id=1, goal="new_game", driver="mock", model="noop", decision_mode="situation-v1")
+    assert req_sit.decision_mode == "situation-v1"
+
+    classic_rules = driver_rules(PlayOptions(goal="new_game", senses=3, decision_mode="classic"))
+    sit_rules = driver_rules(PlayOptions(goal="new_game", senses=3, decision_mode="situation-v1"))
+    assert len(classic_rules) > 20_000
+    assert len(sit_rules) < 4_000
+    assert "Situation Model v1" in sit_rules
+
+
+def test_tracker_world_frame_kinematics_and_lineage_rollback() -> None:
+    tracker = SituationTracker(PriorRegistry().lookup, save_lineage_id="node_A")
+    # Frame 60: wolf 400u away
+    r1 = _raw_obs(
+        world_frame=60,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "ft": 36,
+                "pos": [0.0, 400.0, 0.0],
+                "dist": 400.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 60.0,
+            }
+        ],
+    )
+    m1 = _model_obs(
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "type": "CREA",
+                "name": "Timber Wolf",
+                "dist": 400.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            }
+        ]
+    )
+    s1 = tracker.update(r1, m1)
+    assert s1.discontinuity == "first_obs"
+
+    # Frame 120 (1.0s later): wolf closed to 200u -> closing speed = 200 u/s
+    r2 = _raw_obs(
+        world_frame=120,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "ft": 36,
+                "pos": [0.0, 200.0, 0.0],
+                "dist": 200.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 60.0,
+            }
+        ],
+    )
+    m2 = _model_obs(
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "type": "CREA",
+                "name": "Timber Wolf",
+                "dist": 200.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            }
+        ]
+    )
+    s2 = tracker.update(r2, m2)
+    assert s2.discontinuity is None
+    wolf = s2.tracks["0x000000AA"]
+    assert abs(wolf.radial_closing_speed - 200.0) < 1.0
+    assert wolf.intent.value == "approach"
+    assert wolf.time_to_contact_s is not None and wolf.time_to_contact_s < 1.0
+
+    # Rollback to earlier save lineage clears world-local tracks
+    tracker.rollback_to_lineage("node_earlier")
+    assert tracker.state.tracks == {}
+    assert tracker.state.discontinuity == "reload"
+
+
+def test_combat_dynamics_smith_rule_and_online_prior_update() -> None:
+    tracker = SituationTracker(PriorRegistry().lookup)
+    # Two hostiles: a nearly-dead high-DPS Scamp vs a full-HP Bandit
+    raw = _raw_obs(
+        world_frame=120,
+        nearby=[
+            {
+                "ref": "0x00000001",
+                "ft": 35,
+                "pos": [0.0, 120.0, 0.0],
+                "dist": 120.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 120.0,
+            },
+            {
+                "ref": "0x00000002",
+                "ft": 36,
+                "pos": [30.0, 130.0, 0.0],
+                "dist": 133.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 15.0,
+            },
+        ],
+    )
+    mod = _model_obs(
+        nearby=[
+            {
+                "ref": "0x00000001",
+                "type": "NPC_",
+                "name": "Bandit",
+                "dist": 120.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+            {
+                "ref": "0x00000002",
+                "type": "CREA",
+                "name": "Stunted Scamp",
+                "dist": 133.0,
+                "bearing_deg": 12.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+        ]
+    )
+    state = tracker.update(raw, mod)
+    ordered = smith_focus_order(state.live_hostiles())
+    # Smith's rule prioritizes finishing the low-HP Scamp first to eliminate its DPS!
+    assert ordered[0].ref_id == "0x00000002"
+
+    forecast = predict_exchange(state, style="guarded")
+    assert forecast.focus_order[0] == "0x00000002"
+    assert forecast.ttk_p50_s > 0.0
+
+    # Online Bayesian update reacts when enemy deals a heavy hit
+    scamp = state.tracks["0x00000002"]
+    before_dps = scamp.threat.expected_dps
+    scamp.threat.update_observed_hit(65.0)
+    assert scamp.threat.expected_dps > before_dps
+
+
+def test_tactical_field_revises_blocked_edge_and_cards_mask_ledge_backpedal() -> None:
+    tracker = SituationTracker(PriorRegistry().lookup)
+    raw = _raw_obs(
+        world_frame=60,
+        nearby=[
+            {
+                "ref": "0x000000B1",
+                "ft": 36,
+                "pos": [0.0, 130.0, 0.0],
+                "dist": 130.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 50.0,
+            },
+            {"ref": "0x000000D1", "ft": 24, "pos": [200.0, 0.0, 0.0], "dist": 200.0, "hostile": 0, "dead": 0},
+        ],
+    )
+    mod = _model_obs(
+        nearby=[
+            {
+                "ref": "0x000000B1",
+                "type": "CREA",
+                "name": "Timber Wolf",
+                "dist": 130.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+            {
+                "ref": "0x000000D1",
+                "type": "DOOR",
+                "name": "Door to Corridor",
+                "dist": 200.0,
+                "bearing_deg": 90.0,
+                "dz": 0.0,
+            },
+        ],
+        pathgrid={"on_pathgrid": False, "distance_to_path": 90.0, "dz_to_path": 240.0},
+    )
+    state = tracker.update(raw, mod)
+    field = TacticalField()
+    spots = field.build_spots(state, mod)
+    assert len(spots) == 1
+    initial_conf = spots[0].traversable.confidence
+
+    # Observed blocked motion downgrades traversability confidence
+    field.record_failed_motion("door:0x000000D1")
+    spots_after = field.build_spots(state, mod)
+    assert spots_after[0].traversable.confidence < initial_conf
+
+    # Two-stage card retrieval: ledge card fires and masks backpedal; potion card does NOT fire (0 potions)
+    mem = SituationMemory.load_default()
+    cards, masked = mem.retrieve(state)
+    card_ids = {c.card_id for c in cards}
+    assert "combat.ledge.no_backpedal" in card_ids
+    assert "backpedal" in masked
+    assert "survival.low_hp.instant_potion" not in card_ids
+
+    options, _ = generate_options(state, mod, masked_kinds=masked)
+    assert all(o.kind != "backpedal" for o in options)
+
+
+def test_anomaly_oracle_flags_teleport_and_quarantines_priors() -> None:
+    tracker = SituationTracker(PriorRegistry().lookup)
+    oracle = AnomalyOracle()
+    s1 = tracker.update(_raw_obs(world_frame=60, pos=[0.0, 0.0, 0.0], hp=100.0), _model_obs(hp=100.0))
+    # 10 frames (0.167s) later: jumped 1000 units horizontally + lost 40 HP with no hostiles
+    s2 = tracker.update(_raw_obs(world_frame=70, pos=[1000.0, 0.0, 0.0], hp=60.0), _model_obs(hp=60.0))
+    anoms = oracle.check(s1, s2, {"type": "move", "dir": "forward", "ms": 200})
+    kinds = {a.kind for a in anoms}
+    assert "teleport_or_clip" in kinds
+    assert "impossible_damage" in kinds
+    # Quarantined prior update is a safe no-op
+    update_priors_from_step(s1, s2, anomalous=True)
+
+    # Slow downhill walk (-411u over 10.35s = 40 u/s) is NOT a fall_through anomaly
+    s3 = tracker.update(_raw_obs(world_frame=691, pos=[1000.0, 0.0, -411.0], hp=60.0), _model_obs(hp=60.0))
+    assert all(a.kind != "fall_through" for a in oracle.check(s2, s3))
+
+    # True high-speed drop (-400u in 0.5s = 800 u/s) IS flagged as fall_through
+    s4 = tracker.update(_raw_obs(world_frame=721, pos=[1000.0, 0.0, -811.0], hp=60.0), _model_obs(hp=60.0))
+    assert any(a.kind == "fall_through" for a in oracle.check(s3, s4))
+
+
+def test_shadow_mode_replays_classic_turns(tmp_path: Path) -> None:
+    sdir = tmp_path / "classic_run_001"
+    sdir.mkdir()
+    turns = [
+        {
+            "turn": 0,
+            "action": {"type": "go_to", "ref": "0x000000D1"},
+            "before": _raw_obs(world_frame=60, pos=[0.0, 0.0, 0.0], hp=100.0),
+            "model_obs": _model_obs(hp=100.0),
+        },
+        {
+            "turn": 1,
+            "action": {"type": "attack", "ref": "0x000000B1"},
+            "before": _raw_obs(
+                world_frame=120,
+                pos=[10.0, 0.0, 0.0],
+                hp=95.0,
+                nearby=[
+                    {
+                        "ref": "0x000000B1",
+                        "ft": 36,
+                        "pos": [10.0, 120.0, 0.0],
+                        "dist": 120.0,
+                        "hostile": 1,
+                        "dead": 0,
+                        "hp": 50.0,
+                    }
+                ],
+            ),
+            "model_obs": _model_obs(
+                hp=95.0,
+                nearby=[
+                    {
+                        "ref": "0x000000B1",
+                        "type": "CREA",
+                        "name": "Timber Wolf",
+                        "dist": 120.0,
+                        "bearing_deg": 0.0,
+                        "dz": 0.0,
+                        "hostile": True,
+                        "dead": False,
+                    }
+                ],
+            ),
+        },
+    ]
+    (sdir / "turns.jsonl").write_text("\n".join(json.dumps(t) for t in turns) + "\n", encoding="utf-8")
+
+    summary = run_shadow(sdir)
+    assert summary["turns_processed"] == 2
+    assert summary["combat_turns"] == 1
+    out_dir = Path(summary["out_dir"])
+    assert (out_dir / "beliefs.jsonl").is_file()
+    assert (out_dir / "forecasts.jsonl").is_file()
+    assert (out_dir / "anomalies.jsonl").is_file()
+    assert (out_dir / "summary.json").is_file()
+
+
+def test_live_run_calibration_refinements() -> None:
+    """Verify the 4 refinements from live run 20261219_234848_e93e."""
+    mem = SituationMemory.load_default()
+    tracker = SituationTracker(PriorRegistry().lookup)
+
+    # 1. navigation.off_pathgrid.rejoin suppressed on cell_change and small doorway offsets
+    s_cell1 = tracker.update(
+        _raw_obs(world_frame=60, cell_id="0x00001000"),
+        _model_obs(pathgrid={"on_pathgrid": False, "distance_to_path": 30.0, "dz_to_path": 5.0}),
+    )
+    cards1, _ = mem.retrieve(s_cell1)
+    assert "navigation.off_pathgrid.rejoin" not in {c.card_id for c in cards1}
+
+    s_cell2 = tracker.update(
+        _raw_obs(world_frame=120, cell_id="0x00002000"),
+        _model_obs(pathgrid={"on_pathgrid": False, "distance_to_path": 120.0, "dz_to_path": 10.0}),
+    )
+    assert s_cell2.discontinuity == "cell_change"
+    cards2, _ = mem.retrieve(s_cell2)
+    assert "navigation.off_pathgrid.rejoin" not in {c.card_id for c in cards2}
+
+    # Fires once settled in the same cell well off-grid
+    s_off = tracker.update(
+        _raw_obs(world_frame=180, cell_id="0x00002000"),
+        _model_obs(pathgrid={"on_pathgrid": False, "distance_to_path": 120.0, "dz_to_path": 10.0}),
+    )
+    cards3, _ = mem.retrieve(s_off)
+    assert "navigation.off_pathgrid.rejoin" in {c.card_id for c in cards3}
+
+    # 2 & 3. Wounded vs Imp (46.8% HP) does not blindly recommend "commit", and retains fallback options
+    r_imp = _raw_obs(
+        world_frame=240,
+        cell_id="0x00002000",
+        hp=46.8,
+        nearby=[
+            {
+                "ref": "0xFF001E67",
+                "ft": 36,
+                "pos": [0.0, 200.0, 0.0],
+                "dist": 200.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 60.0,
+            }
+        ],
+    )
+    m_imp = _model_obs(
+        hp=46.8,
+        nearby=[
+            {
+                "ref": "0xFF001E67",
+                "type": "CREA",
+                "name": "Imp",
+                "dist": 200.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            }
+        ],
+    )
+    s_imp = tracker.update(r_imp, m_imp)
+    opts, ex = generate_options(s_imp, m_imp, masked_kinds={"melee"})
+    assert ex.recommendation != "commit"
+    opt_ids = {o.option_id for o in opts}
+    assert "engage_guarded" in opt_ids
+    assert "retreat_from_hostile" in opt_ids
+
+    # 4. safe_heal must NOT fire while live hostiles are present (max_hostiles: 0)
+    cards_combat, _ = mem.retrieve(s_imp)
+    assert "survival.between_fights.safe_heal" not in {c.card_id for c in cards_combat}
+
+    # 5. Exterior wounded ambush offers survey_road_escape and penalizes back_to_previous doors
+    r_ext = {**_raw_obs(world_frame=300, cell_id="0x00003000", hp=46.8, nearby=r_imp["nearby"]), "cflags": 0}
+    m_ext = _model_obs(
+        hp=46.8,
+        nearby=[
+            *m_imp["nearby"],
+            {
+                "ref": "0x000000D9",
+                "type": "DOOR",
+                "name": "Wood Door to Grayrock Cave",
+                "dist": 80.0,
+                "bearing_deg": -120.0,
+                "dz": 0.0,
+                "back_to_previous": True,
+            },
+        ],
+    )
+    s_ext = tracker.update(r_ext, m_ext)
+    spots_ext = TacticalField().build_spots(s_ext, m_ext)
+    assert spots_ext[0].outside_heal_range is False
+    assert "back to previous" in spots_ext[0].label
+    opts_ext, _ = generate_options(s_ext, m_ext)
+    assert "survey_road_escape" in {o.option_id for o in opts_ext}
+
+
+def test_reflex_continues_on_steady_progress_and_aborts_on_interrupts() -> None:
+    """Phase 1.5: Reflex continues when assumptions hold and aborts on flanker/HP/mask/blocked."""
+    tracker = SituationTracker(PriorRegistry().lookup)
+
+    # Frame 60: Wolf at 120u, HP 60
+    r1 = _raw_obs(
+        world_frame=60,
+        hp=100.0,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "ft": 36,
+                "pos": [0.0, 120.0, 0.0],
+                "dist": 120.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 60.0,
+            }
+        ],
+    )
+    m1 = _model_obs(
+        hp=100.0,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "type": "CREA",
+                "name": "Timber Wolf",
+                "dist": 120.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            }
+        ],
+    )
+    s1 = tracker.update(r1, m1)
+    comm = arm_commitment(s1, {"type": "attack", "ref": "0x000000AA", "style": "backpedal"})
+    assert comm is not None
+    tracker.state.active_commitment = comm
+
+    # Frame 120: Wolf took damage (60 -> 35), player still healthy (92 HP) -> Reflex CONTINUES
+    r2 = _raw_obs(
+        world_frame=120,
+        hp=92.0,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "ft": 36,
+                "pos": [0.0, 115.0, 0.0],
+                "dist": 115.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 35.0,
+            }
+        ],
+    )
+    m2 = _model_obs(
+        hp=92.0,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "type": "CREA",
+                "name": "Timber Wolf",
+                "dist": 115.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            }
+        ],
+    )
+    s2 = tracker.update(r2, m2)
+    v_cont = evaluate_reflex(s1, s2, last_outcome="timeout", nearby_refs={"0x000000AA"})
+    assert v_cont.continue_reflex is True
+    assert v_cont.action == {"type": "attack", "ref": "0x000000AA", "style": "backpedal"}
+
+    # Newly masked style (e.g. ledge card masks backpedal) -> Reflex ABORTS immediately
+    v_masked = evaluate_reflex(
+        s1, s2, last_outcome="timeout", masked_kinds={"backpedal"}, nearby_refs={"0x000000AA"}
+    )
+    assert v_masked.continue_reflex is False
+    assert v_masked.reason == "style_masked:backpedal"
+
+    # Frame 150: Second hostile flanks from behind -> Reflex ABORTS with new_flanker
+    r3 = _raw_obs(
+        world_frame=150,
+        hp=90.0,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "ft": 36,
+                "pos": [0.0, 115.0, 0.0],
+                "dist": 115.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 20.0,
+            },
+            {
+                "ref": "0x000000BB",
+                "ft": 35,
+                "pos": [0.0, -140.0, 0.0],
+                "dist": 140.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 80.0,
+            },
+        ],
+    )
+    m3 = _model_obs(
+        hp=90.0,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "type": "CREA",
+                "name": "Timber Wolf",
+                "dist": 115.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+            {
+                "ref": "0x000000BB",
+                "type": "NPC_",
+                "name": "Bandit",
+                "dist": 140.0,
+                "bearing_deg": 180.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+        ],
+    )
+    s3 = tracker.update(r3, m3)
+    v_flank = evaluate_reflex(s2, s3, last_outcome="timeout", nearby_refs={"0x000000AA", "0x000000BB"})
+    assert v_flank.continue_reflex is False
+    assert v_flank.reason == "new_flanker"
+
+    # Escape travel continues through hostile_near pause when moving cleanly with unchanged HP
+    t_esc = SituationTracker(PriorRegistry().lookup)
+    es1 = t_esc.update(_raw_obs(world_frame=60, pos=[0.0, 0.0, 0.0], hp=40.0), _model_obs(hp=40.0))
+    esc_comm = arm_commitment(es1, {"type": "travel", "option": 0})
+    assert esc_comm is not None
+    esc_comm.option_id = "escape_via_travel"
+    t_esc.state.active_commitment = esc_comm
+    es2 = t_esc.update(_raw_obs(world_frame=120, pos=[180.0, 0.0, 0.0], hp=40.0), _model_obs(hp=40.0))
+    v_esc = evaluate_reflex(es1, es2, last_outcome="hostile_near")
+    assert v_esc.continue_reflex is True
+    assert v_esc.reason == "reflex_continue_escape_travel"
+
+
+def test_situation_controller_executes_reflex_without_llm_call(tmp_path: Path) -> None:
+    """Verify SituationController skips _decide_classic when Reflex continues a valid commitment."""
+    calls: list[dict] = []
+
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.dir = tmp_path / "sess_reflex"
+            self.dir.mkdir()
+            self.opt = PlayOptions(decision_mode="situation-v1")
+            self.build = {"id": 323}
+            self.rules = "classic"
+            self.cur = _raw_obs(
+                world_frame=60,
+                hp=100.0,
+                nearby=[
+                    {
+                        "ref": "0x000000AA",
+                        "ft": 36,
+                        "pos": [0.0, 120.0, 0.0],
+                        "dist": 120.0,
+                        "hostile": 1,
+                        "dead": 0,
+                        "hp": 60.0,
+                    }
+                ],
+            )
+
+        def _decide_classic(self, mobs: dict, model_turn: int, note: str, **kwargs: object) -> tuple:
+            calls.append(mobs)
+            return (
+                {"action": {"type": "attack", "ref": "0x000000AA", "style": "guarded"}, "why": "tactician"},
+                {"source": "model", "latency_s": 4.0},
+            )
+
+    sess = _FakeSession()
+    ctrl = SituationController(sess)
+    mobs1 = _model_obs(
+        hp=100.0,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "type": "CREA",
+                "name": "Bandit",
+                "dist": 120.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            }
+        ],
+    )
+    # Turn 0: Tactician LLM called, arms commitment and sets bounded attack slice
+    r0, d0 = ctrl.decide(mobs1, 0, "", nearby_refs={"0x000000AA"})
+    assert len(calls) == 1
+    assert d0["source"] == "model"
+    assert sess._attack_max_frames == ATTACK_SLICE_NORMAL_FRAMES
+
+    # Wounded state shrinks attack slice to urgent micro-slice (90 frames = 1.5s)
+    assert attack_slice_frames(ctrl.prev_state) == ATTACK_SLICE_NORMAL_FRAMES
+    ctrl.prev_state.player.hp = 40.0
+    assert attack_slice_frames(ctrl.prev_state) == ATTACK_SLICE_URGENT_FRAMES
+    ctrl.prev_state.player.hp = 100.0
+
+    # Turn 1: Target HP dropped (60 -> 35), timeout -> Reflex continues with 0 LLM calls!
+    sess.cur = _raw_obs(
+        world_frame=120,
+        hp=95.0,
+        nearby=[
+            {
+                "ref": "0x000000AA",
+                "ft": 36,
+                "pos": [0.0, 115.0, 0.0],
+                "dist": 115.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 35.0,
+            }
+        ],
+    )
+    mobs2 = {
+        **_model_obs(
+            hp=95.0,
+            nearby=[
+                {
+                    "ref": "0x000000AA",
+                    "type": "CREA",
+                    "name": "Bandit",
+                    "dist": 115.0,
+                    "bearing_deg": 0.0,
+                    "dz": 0.0,
+                    "hostile": True,
+                    "dead": False,
+                }
+            ],
+        ),
+        "last": {"action": "attack", "result": {"outcome": "timeout"}},
+    }
+    r1, d1 = ctrl.decide(mobs2, 1, "", nearby_refs={"0x000000AA"})
+    assert len(calls) == 1  # NO second LLM call!
+    assert d1["source"] == "reflex"
+    assert d1["latency_s"] == 0.0
+    assert r1["action"] == {"type": "attack", "ref": "0x000000AA", "style": "guarded"}
+    assert (sess.dir / "situation" / "reflex.jsonl").is_file()
+
+
+def test_situation_learn_updates_priors_and_cards(tmp_path: Path) -> None:
+    """Offline learning loop scores attacks, updates Beta/Gamma params, and skips anomalous frames."""
+    kdir = tmp_path / "k"
+    kdir.mkdir()
+    (kdir / "priors.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "priors": {"fast_charger": {"dmg_shape": 4.0, "dmg_rate": 0.25, "attack_cadence_s": 1.35}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (kdir / "cards.json").write_text(
+        json.dumps(
+            {"version": 2, "cards": [{"id": "combat.fast_charger.backpedal", "alpha": 5.0, "beta": 2.0}]}
+        ),
+        encoding="utf-8",
+    )
+
+    sdir = tmp_path / "sess_learn"
+    (sdir / "situation").mkdir(parents=True)
+    (sdir / "result.json").write_text(
+        json.dumps({"stop_reason": "max_turns", "model_turns": 2}), encoding="utf-8"
+    )
+    (sdir / "situation" / "anomalies.jsonl").write_text("", encoding="utf-8")
+    (sdir / "situation" / "forecasts.jsonl").write_text(
+        json.dumps({"sim_frame": 60, "cards": ["combat.fast_charger.backpedal"]}) + "\n",
+        encoding="utf-8",
+    )
+    t1 = {
+        "turn": 0,
+        "action": {"type": "attack", "ref": "0x000000AA", "style": "tactical"},
+        "result": {"outcome": "killed"},
+        "before": _raw_obs(world_frame=60, hp=100.0),
+        "after": _raw_obs(world_frame=180, hp=85.0),
+        "model_obs": _model_obs(
+            nearby=[
+                {
+                    "ref": "0x000000AA",
+                    "type": "CREA",
+                    "name": "Boar",
+                    "dist": 120.0,
+                    "hostile": True,
+                    "dead": False,
+                }
+            ]
+        ),
+    }
+    t2 = {
+        "turn": 1,
+        "action": {"type": "attack", "ref": "0x000000AA", "style": "tactical"},
+        "result": {"outcome": "killed"},
+        "before": _raw_obs(world_frame=240, hp=100.0),
+        "after": _raw_obs(world_frame=360, hp=82.0),
+        "model_obs": _model_obs(
+            nearby=[
+                {
+                    "ref": "0x000000AA",
+                    "type": "CREA",
+                    "name": "Boar",
+                    "dist": 120.0,
+                    "hostile": True,
+                    "dead": False,
+                }
+            ]
+        ),
+    }
+    (sdir / "turns.jsonl").write_text(json.dumps(t1) + "\n" + json.dumps(t2) + "\n", encoding="utf-8")
+
+    rep = learn_from_sessions([sdir], write=True, knowledge_dir=kdir)
+    assert rep["sessions_analyzed"] == 1
+    assert rep["style_stats"]["tactical"]["kills"] == 2
+    assert "fast_charger" in rep["prior_updates"]
+    assert "combat.fast_charger.backpedal" in rep["card_updates"]
+    updated_cards = json.loads((kdir / "cards.json").read_text(encoding="utf-8"))
+    assert updated_cards["cards"][0]["alpha"] == 6.0
+
+
+def test_door_open_state_suppresses_activate_and_offers_pass_through() -> None:
+    """Engine GetOpenState (VIBQA_OBS_EXT=1) prevents toggling an already-open local door shut."""
+    tracker = SituationTracker(PriorRegistry().lookup)
+    raw = _raw_obs(
+        world_frame=60,
+        nearby=[
+            {
+                "ref": "0x0005895F",
+                "ft": 24,
+                "pos": [0.0, 80.0, 0.0],
+                "dist": 80.0,
+                "open_state": 1,  # open
+            }
+        ],
+    )
+    mod = {
+        **_model_obs(
+            nearby=[
+                {
+                    "ref": "0x0005895F",
+                    "type": "DOOR",
+                    "name": "Wooden Door",
+                    "dist": 80.0,
+                    "bearing_deg": 0.0,
+                    "dz": 0.0,
+                }
+            ]
+        ),
+        "target": {"ref": "0x0005895F", "type": "DOOR", "name": "Wooden Door"},
+    }
+    state = tracker.update(raw, mod)
+    assert state.player.target_door_state == "open"
+    opts, _ = generate_options(state, mod)
+    opt_ids = {o.option_id for o in opts}
+    assert "pass_through_open_door" in opt_ids
+    assert "activate_target" not in opt_ids
+
+    # Closed door (open_state=3) offers activate_target
+    raw_closed = _raw_obs(
+        world_frame=120,
+        nearby=[
+            {
+                "ref": "0x0005895F",
+                "ft": 24,
+                "pos": [0.0, 80.0, 0.0],
+                "dist": 80.0,
+                "open_state": 3,  # closed
+            }
+        ],
+    )
+    state_c = tracker.update(raw_closed, mod)
+    assert state_c.player.target_door_state == "closed"
+    opts_c, _ = generate_options(state_c, mod)
+    assert "activate_target" in {o.option_id for o in opts_c}
+
+
+def test_unreachable_high_dz_ref_tracked_and_cleared_on_cell_change() -> None:
+    """Timed-out go_to on a high-dz object marks it unreachable in the cell and clears on cell_change."""
+    tracker = SituationTracker()
+    chest_raw = _raw_obs(
+        world_frame=60,
+        cell_id="0x0001663A",
+        nearby=[
+            {
+                "ref": "0x0004BB8B",
+                "ft": 23,
+                "pos": [0.0, 200.0, 551.0],
+                "dist": 586.0,
+            }
+        ],
+    )
+    chest_mod = {
+        **_model_obs(
+            nearby=[
+                {
+                    "ref": "0004BB8B",
+                    "type": "CONT",
+                    "name": "Ayleid Chest",
+                    "dist": 586.0,
+                    "bearing_deg": 0.0,
+                    "dz": 551.0,
+                }
+            ]
+        ),
+        "last": {"action": "go_to", "result": {"outcome": "timeout"}},
+    }
+    s1 = tracker.update(chest_raw, chest_mod, last_action={"type": "go_to", "ref": "0004BB8B"})
+    assert "0004BB8B" in s1.unreachable_refs
+    assert "+551" in s1.unreachable_refs["0004BB8B"]
+
+    from vibqa.play.situation_v1.context import compile_situation_observation
+
+    opts, ex = generate_options(s1, chest_mod)
+    compiled = compile_situation_observation(chest_mod, s1, ex, opts, [], [])
+    assert compiled["nearby"][0]["unreachable"] == s1.unreachable_refs["0004BB8B"]
+    assert "0004BB8B" in compiled["situation"]["unreachable_refs"]
+
+    # Cell change clears per-cell unreachable refs
+    s2 = tracker.update(_raw_obs(world_frame=120, cell_id="0x00006043"), _model_obs())
+    assert s2.discontinuity == "cell_change"
+    assert s2.unreachable_refs == {}
+
+
+def test_pull_and_isolate_on_multi_hostile_and_isolated_pursuer_boost() -> None:
+    """3v1 offers pull_and_isolate; a lone pursuer after cell_change boosts engage_tactical."""
+    tracker = SituationTracker(PriorRegistry().lookup)
+    raw_3v1 = _raw_obs(
+        world_frame=60,
+        cell_id="0x0001D0C8",
+        nearby=[
+            {
+                "ref": "0xFF002073",
+                "ft": 36,
+                "pos": [0.0, 150.0, 0.0],
+                "dist": 150.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 80.0,
+            },
+            {
+                "ref": "0xFF002074",
+                "ft": 36,
+                "pos": [80.0, 260.0, 0.0],
+                "dist": 272.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 80.0,
+            },
+            {
+                "ref": "0xFF002075",
+                "ft": 35,
+                "pos": [-90.0, 320.0, 0.0],
+                "dist": 332.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 84.0,
+            },
+        ],
+    )
+    mod_3v1 = _model_obs(
+        nearby=[
+            {
+                "ref": "FF002073",
+                "type": "CREA",
+                "name": "Scamp",
+                "dist": 150.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+            {
+                "ref": "FF002074",
+                "type": "CREA",
+                "name": "Scamp",
+                "dist": 272.0,
+                "bearing_deg": 17.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+            {
+                "ref": "FF002075",
+                "type": "NPC_",
+                "name": "Dremora Caitiff",
+                "dist": 332.0,
+                "bearing_deg": -15.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+        ],
+    )
+    s_3v1 = tracker.update(raw_3v1, mod_3v1)
+    opts_3v1, _ = generate_options(s_3v1, mod_3v1)
+    assert "pull_and_isolate" in {o.option_id for o in opts_3v1}
+
+    # Cross door to new cell with 1 lone pursuer -> engage_tactical gets ISOLATED 1v1 boost
+    raw_1v1 = _raw_obs(
+        world_frame=120,
+        cell_id="0x0001D0C7",
+        nearby=[
+            {
+                "ref": "0xFF002073",
+                "ft": 36,
+                "pos": [0.0, 140.0, 0.0],
+                "dist": 140.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 80.0,
+            },
+        ],
+    )
+    mod_1v1 = _model_obs(
+        nearby=[
+            {
+                "ref": "FF002073",
+                "type": "CREA",
+                "name": "Scamp",
+                "dist": 140.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+        ],
+    )
+    s_1v1 = tracker.update(raw_1v1, mod_1v1)
+    assert s_1v1.discontinuity == "cell_change"
+    opts_1v1, _ = generate_options(s_1v1, mod_1v1)
+    tac = next(o for o in opts_1v1 if o.option_id == "engage_tactical")
+    assert "ISOLATED 1v1 PURSUER" in tac.summary
+    assert tac.progress_score == 0.95

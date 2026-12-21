@@ -2,12 +2,12 @@
   "id": "kvatch_gear",
   "requires_new_game_node": true,
   "self_directed": true,
-  "goal_text": "Gear up to break the siege of Kvatch. Your last try at the Oblivion Gate failed and a Dremora Churl killed you; your blows did little and your gear is worn. Better gear comes first, in this order: a good weapon in a skill you are good at, then a shield, then armor for every slot. Get broken or badly worn pieces repaired by a smith (paid repair), replace weak ones with better gear taken from enemies you defeat, unowned chests, or bought from a smith, and keep enough gold for repairs. Keep at least five healing potions you made yourself. Meanwhile train in the field and reach saved level 7 with at least +4 to three useful attributes. Set your own short and long term goals with plan. Stay alive, keep reserves and play to your class. No grinding, theft or quest arrows. Sleep legally and verify gains.",
+  "goal_text": "Gear up to break the siege of Kvatch. Your last try at the Oblivion Gate failed and a Dremora Churl killed you; your blows did little and your gear is worn. Better gear comes first, in this order: a good weapon in a skill you are good at, then a shield, then armor for every slot. Most gear is free: defeat bandits and marauders on the roads and in forts, caves and mines, search their bodies and unowned chests, and take any weapon, shield or armor better than what you wear, then equip it. Do not wait to earn gold for gear; buy a piece only when looting has not found one. Gold is for repairs: get broken or badly worn pieces repaired by a smith. Get that gold by selling spare loot from enemies you defeat, and from Fighters Guild contracts and bounties. Skip long gathering or collecting quests that pay later or in potions. Keep at least five healing potions you made yourself. Meanwhile train in the field and reach saved level 8 with at least +4 to three useful attributes. Set your own short and long term goals with plan. Stay alive, keep reserves and play to your class. No grinding, theft or quest arrows. Sleep legally and verify gains.",
   "walkthrough": "field_training.txt",
   "private": {
     "watch": "q00035713:10:20:30:40:50:55:60:65:70:80:90:100:105:110:200,q00035714:10:20:30:100,q000E0C91:10:20:40:50:100,i0000000F"
   },
   "success": {
-    "reach_level": 7
+    "reach_level": 8
   }
 }

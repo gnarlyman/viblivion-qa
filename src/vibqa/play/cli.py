@@ -65,6 +65,12 @@ def add_play_parser(sub: Any) -> None:
         default=None,
         help="Default: [play.roles.driver] provider",
     )
+    st.add_argument(
+        "--decision-mode",
+        choices=("classic", "situation-v1"),
+        default="classic",
+        help="Decision architecture: 'classic' (default) or 'situation-v1' (experimental Situation Model)",
+    )
     st.add_argument("--model", help="Model ID for the selected provider, or [play.roles.driver] model")
     st.add_argument("--reasoning-effort", help="Codex CLI or DeepSeek reasoning effort, e.g. low or high")
     st.add_argument(
@@ -181,9 +187,28 @@ def add_play_parser(sub: Any) -> None:
     nd = psub.add_parser("nodes", help="List save-tree nodes (milestone saves reached by play)")
     nd.add_argument("--goal", default=None)
 
+    oc = psub.add_parser("outcome", help="How finished sessions went and what they did, from game data")
+    oc.add_argument("session_ids", nargs="*", help="Sessions (default: the --recent newest)")
+    oc.add_argument("--recent", type=int, default=10)
+    oc.add_argument("--write", action="store_true", help="Store it in each result.json (AI-340 backfill)")
+
     qualify = psub.add_parser("qualify", help="Verify all four level-ups from an earned checkpoint chain")
     qualify.add_argument("start_node", help="Locked level 1 checkpoint")
     qualify.add_argument("end_node", help="Last earned checkpoint of the campaign")
+
+    sh = psub.add_parser(
+        "situation-shadow",
+        help="Run experimental Situation Model v1 passively in shadow mode over a recorded session",
+    )
+    sh.add_argument("session_id", help="Recorded session ID containing turns.jsonl")
+    sh.add_argument("--out", type=Path, default=None, help="Optional output directory for shadow logs")
+
+    sl = psub.add_parser(
+        "situation-learn",
+        help="Offline learning loop: score Situation Model v1 sessions and update priors/cards",
+    )
+    sl.add_argument("sessions", nargs="+", help="One or more completed session IDs")
+    sl.add_argument("--write", action="store_true", help="Write updated priors.json and cards.json")
 
     for name, hlp in (
         ("status", "Print the current status (or the result once finished)"),
@@ -197,6 +222,53 @@ def add_play_parser(sub: Any) -> None:
     act = psub.add_parser("act", help="Answer the pending turn of an external-driver session")
     act.add_argument("session_id")
     act.add_argument("reply", help='Reply JSON, e.g. \'{"action":{"type":"look","yaw_deg":-60}}\'')
+
+
+def _outcome_cmd(cfg: AppConfig, args: argparse.Namespace) -> int:
+    """AI-340: print (and with --write, store) each finished session's run outcome."""
+    from vibqa.play import outcome, world
+    from vibqa.play.esm_names import load_index
+    from vibqa.play.protocol import fmt_id, parse_hex_id
+    from vibqa.play.session import sessions_root
+
+    root = sessions_root(cfg)
+    if args.session_ids:
+        dirs = [_session_dir(cfg, sid) for sid in args.session_ids]
+    else:
+        done = [d for d in root.iterdir() if d.is_dir() and (d / "result.json").is_file()]
+        dirs = sorted(done, key=lambda d: (d / "result.json").stat().st_mtime)[-args.recent:]
+    esm = cfg.game_dir / "Data" / "Oblivion.esm"
+    names = load_index(esm, root / "_cache") if esm.is_file() else None
+    places = world.load(esm, root / "_cache") if esm.is_file() else None
+
+    def ident(form):
+        return fmt_id(parse_hex_id(form)) if form else None
+
+    def name_of(ref, base):
+        if names is None:
+            return None
+        found = names.name_of(ident(ref), ident(base))
+        if not found and places is not None and (parse_hex_id(base) or 0) >> 24 not in (0, 0xFF):
+            found = places.placed_name(ref)
+        return found
+
+    for d in dirs:
+        run = outcome.summarize_session(
+            d, name_of=name_of,
+            place_of=(lambda c: places.place(c) or None) if places else None,
+            label_of=(lambda c, p: places.location_label(c, p) or None) if places else None,
+        )
+        if run is None:
+            continue
+        print(f"{d.name}  {run['label']:<11}  {run['headline']}")
+        if args.write:
+            path = d / "result.json"
+            res = json.loads(path.read_text(encoding="utf-8"))
+            res["outcome"] = run
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(res, indent=2), encoding="utf-8")
+            tmp.replace(path)
+    return 0
 
 
 def _session_dir(cfg: AppConfig, sid: str) -> Path:
@@ -423,6 +495,7 @@ def _start(cfg: AppConfig, args: argparse.Namespace) -> int:
         driver_images=driver_images,
         allow_console=args.allow_console or bool(getattr(args, "lab", False)),
         lab=bool(getattr(args, "lab", False)),
+        decision_mode=getattr(args, "decision_mode", "classic") or "classic",
     )
     if (
         (opt.max_turns is not None and opt.max_turns <= 0)
@@ -592,6 +665,28 @@ def play_main(cfg: AppConfig, args: argparse.Namespace) -> int:
         report = assess(sessions_root(cfg), args.start_node, args.end_node)
         print(json.dumps(report, indent=2))
         return 0 if report["passed"] else 1
+    if cmd == "outcome":
+        return _outcome_cmd(cfg, args)
+    if cmd == "situation-shadow":
+        from vibqa.play.situation_v1.runner import run_shadow
+
+        try:
+            summary = run_shadow(_session_dir(cfg, args.session_id), out_dir=args.out)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(summary, indent=2))
+        return 0
+    if cmd == "situation-learn":
+        from vibqa.play.situation_v1.learn import learn_from_sessions
+
+        try:
+            report = learn_from_sessions(
+                [_session_dir(cfg, s) for s in args.sessions], write=bool(args.write)
+            )
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(report, indent=2))
+        return 0
     if cmd == "nodes":
         from vibqa.play import advancement
         from vibqa.play.checkpoints import list_nodes

@@ -591,7 +591,8 @@ class Progress:
                          if str(e.get("ref", "")).upper().replace("0X", "") == key), {})
         raw = find(rec.get("before") or {})
         shown = find(rec.get("model_obs_after") or {}) or find(rec.get("model_obs") or {})
-        base, name = raw.get("base"), shown.get("name") or "creature"
+        # AI-321: the shim writes "0x0001E5F6", nearby_raw "0001E5F6"; key memory by one form.
+        base, name = P.fmt_id(P.parse_hex_id(raw.get("base"))), shown.get("name") or "creature"
         if not base:
             return
         if odds := go.get("fight_odds"):
@@ -723,6 +724,12 @@ class Progress:
                 self.opened.append(pending)
                 self.lock_losses.pop(pending, None)
 
+    # Escape and heal outcomes that mean the attempt did not get the player clear.
+    FLIGHT_FAILED = ("danger", "unsafe", "no_option", "hp_drop", "hostile_near", "arrived_no_target")
+    FLIGHT_TYPES = (
+        "evade", "retreat", "go_to", "move", "travel", "rejoin_path", "heal", "look", "flee", "activate",
+    )
+
     def _trapped_alert(self, action: dict[str, Any], attempt: dict[str, Any]) -> None:
         """AI-251 v15p and v15q fled Signy at Gweden Farm for 40 turns: locked exits, a basement
         door that looped back, heals refused with her in reach and HP falling all the way. Kept
@@ -730,20 +737,33 @@ class Progress:
         if action["type"] == "attack":
             self._flight.clear()
             return
-        if action["type"] in ("consult", "survey", "plan"):
-            return
+        if action["type"] not in Progress.FLIGHT_TYPES:
+            return  # lookups and menus (a potion drunk) neither help nor hurt the escape
         self._flight.append((attempt["outcome"], attempt["hp"]))
-        failed = sum(1 for outcome, _ in self._flight if outcome in ("danger", "unsafe"))
-        first, last = self._flight[0][1], attempt["hp"]
-        if (
-            len(self._flight) >= 6 and failed >= 3
-            and isinstance(first, (int, float)) and isinstance(last, (int, float)) and last < 0.85 * first
-        ):
+        if trapped := self.trapped():
+            failed, n, first, last = trapped
             self.alert = (
-                f"Trapped: {failed} of your last {len(self._flight)} escape or heal attempts failed "
+                f"Trapped: {failed} of your last {n} escape or heal attempts failed "
                 f"with a hostile in reach, and HP fell from {first:.0f} to {last:.0f}. Running is "
                 "costing HP for nothing. Fight now: attack the pursuer with style guarded."
             )
+
+    def trapped(self) -> tuple[int, int, float, float] | None:
+        """(failed, attempts, hp at the first, hp now) while recent escapes keep failing and HP falls.
+
+        AI-317: Haiku v17cs (`20261219_150623_f3eb` t149-t196) read this alert eleven times and kept
+        sending evade, retreat and heal while imps and a troll hit it from 135 HP to death; it never
+        attacked. The session now refuses further flight while this holds and a hostile is near."""
+        if len(self._flight) < 6:
+            return None
+        failed = sum(1 for outcome, _ in self._flight if outcome in Progress.FLIGHT_FAILED)
+        first, last = self._flight[0][1], self._flight[-1][1]
+        if (
+            failed >= 3 and isinstance(first, (int, float)) and isinstance(last, (int, float))
+            and last < 0.85 * first
+        ):
+            return failed, len(self._flight), first, last
+        return None
 
     def observe(self, rec: dict[str, Any]) -> None:
         self.remember_visit(rec)

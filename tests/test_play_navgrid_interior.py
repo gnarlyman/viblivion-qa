@@ -330,6 +330,39 @@ def test_follow_moving_actor_measures_own_progress_before_strafing(blocked):
         assert not any(kind.startswith("unstuck") for kind in room.sent)
 
 
+@pytest.mark.parametrize("route", ["go_to", "travel"])
+def test_a_walk_stuck_after_meeting_a_locked_door_says_locked_door(route):
+    """AI-288: Haiku v17bl walked to inn beds behind locked room doors twelve times, each 'stuck'."""
+    class Locked(_Room):
+        def step(self, tf, kind):
+            obs = super().step(tf, kind)
+            if self.seq == 3:  # the lock prompt crosses the crosshair once, early in the walk
+                obs["target"], obs["hud"] = {"ref": "0x0002EEE0", "form_type": 24}, ["Hard"]
+            else:
+                obs["target"], obs["hud"] = None, []
+            return obs
+
+    room = Locked(None)
+    room.new_game = True
+    goal = room.cur["nearby"][0]["pos"]
+    res = skills.go_to(room, NPC) if route == "go_to" else skills.travel(room, goal)
+    assert res["outcome"] == "locked_door", res
+    assert res["blocked_by"] == "0002EEE0" and "rent it" in res["hint"]
+
+
+def test_arriving_at_a_door_under_the_crosshair_says_to_activate_it():
+    """AI-289: Haiku v17bm took 'arrived' at the Chorrol gate for stopping short and never activated."""
+    room = _Room(_bar_grid())
+    room.new_game = True
+    room.cur["nearby"][0]["ft"] = 24  # the target is a door
+    out = skills.go_to(room, NPC)
+    assert out["outcome"] == "arrived", out
+    assert "activate it now" in out["next"]
+    person = _Room(_bar_grid())
+    person.new_game = True
+    assert "next" not in skills.go_to(person, NPC)
+
+
 def test_go_to_walks_round_the_bar_on_the_interior_graph() -> None:
     room = _Room(_bar_grid())
     out = skills.go_to(room, NPC)
@@ -512,3 +545,58 @@ def test_travel_refuses_a_blind_walk_toward_a_goal_far_below():
     gentle = _Room(None, interior=False)
     gentle.cur["pos"] = [0, 0, 1214]
     assert skills.travel(gentle, [0, 420, 914])["outcome"] != "no_safe_route"
+
+
+def test_a_door_on_a_pathgrid_island_is_entered_by_its_join_to_the_rest(monkeypatch):
+    # AI-329: Fallen Rock Cave's door sits on a 12-node island joined to the main grid far round the rock.
+    main = [(0.0, 0.0, 0.0), (0.0, -512.0, 0.0), (0.0, -1024.0, 0.0), (512.0, -1024.0, 0.0)]
+    island = [(900.0, -1024.0, 0.0), (900.0, -512.0, 50.0), (600.0, 100.0, 100.0)]
+    pts = main + island
+    adj = [[1], [0, 2], [1, 3], [2], [5], [4, 6], [5]]
+    grid = navgrid.NavGrid(pts=pts, adj=adj)
+    start, door = [0.0, 0.0, 0.0], [620.0, 150.0, 120.0]
+    path = grid.island_route(start, door)
+    xy = [(round(p[0]), round(p[1])) for p in path]
+    assert xy[-1] == (620, 150)
+    assert (512, -1024) in xy and xy.index((900, -1024)) < xy.index((900, -512)) < xy.index((600, 100))
+    big = navgrid.NavGrid(pts=main, adj=[[1], [0, 2], [1, 3], [2]])
+    monkeypatch.setattr(navgrid.NavGrid, "ISLAND_MAX", 2)  # the main grid itself: no island
+    assert big.island_route(start, [512.0, -1024.0, 0.0]) == []
+
+
+def test_a_goal_past_the_end_of_the_grid_is_reached_along_it_then_straight():
+    # AI-330: Sideways Cave's exit is 536 units beyond its last node; the plan was one straight line.
+    pts = [(0.0, 0.0, 0.0), (0.0, 600.0, 100.0), (600.0, 600.0, 200.0), (600.0, 1200.0, 300.0)]
+    grid = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1, 3], [2]], z_tol=navgrid.START_Z_TOL)
+    exit_door = [600.0, 1700.0, 420.0]
+    path = grid.tail_route([0.0, 0.0, 0.0], exit_door)
+    assert [(round(p[0]), round(p[1])) for p in path][-2:] == [(600, 1200), (600, 1700)]
+    assert (600, 600) in [(round(p[0]), round(p[1])) for p in path]
+    assert grid.tail_route([0.0, 0.0, 0.0], [600.0, 3000.0, 420.0]) == []  # too far past the grid
+
+
+def test_a_stuck_waypoint_the_route_cannot_do_without_is_not_avoided():
+    # AI-331: avoiding node 20 of Sideways Cave's chain left no route; the walker went straight at the exit.
+    from vibqa.play import skills
+
+    pts = [(0.0, 0.0, 0.0), (300.0, 0.0, 40.0), (600.0, 0.0, 80.0), (300.0, 400.0, 40.0)]
+    chain = navgrid.NavGrid(pts=pts, adj=[[1], [0, 2], [1], []], z_tol=navgrid.START_Z_TOL)
+    assert chain.splits([300.0, 0.0, 40.0], [600.0, 0.0, 80.0])
+    avoid: list = []
+    skills._avoid_waypoint(chain, avoid, [[300.0, 0.0, 40.0], [600.0, 0.0, 80.0]], [600.0, 0.0, 80.0])
+    assert avoid == []
+    # A loop has another way round: that node can be avoided.
+    loop = navgrid.NavGrid(pts=pts, adj=[[1, 3], [0, 2], [1, 3], [0, 2]], z_tol=navgrid.START_Z_TOL)
+    assert not loop.splits([300.0, 0.0, 40.0], [600.0, 0.0, 80.0])
+    skills._avoid_waypoint(loop, avoid, [[300.0, 0.0, 40.0], [600.0, 0.0, 80.0]], [600.0, 0.0, 80.0])
+    assert avoid == [[300.0, 0.0, 40.0]]
+
+
+def test_the_unstuck_ladder_is_given_back_at_a_waypoint_well_past_its_last_use():
+    # AI-333: Haiku fe33 spent the ladder on one rock lip and met the next with nothing left.
+    from vibqa.play import skills
+
+    climbed = [[1920.0, 1200.0, 6342.0]]
+    assert skills._fresh_ladder(5, [1958.0, 1223.0, 6397.0], climbed) == 5  # still at the same lip
+    assert skills._fresh_ladder(5, [2106.0, 1305.0, 6453.0], climbed) == 0 and climbed == []
+    assert skills._fresh_ladder(0, [2106.0, 1305.0, 6453.0], []) == 0
