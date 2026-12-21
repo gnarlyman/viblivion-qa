@@ -1,0 +1,71 @@
+# s_g156_inn_escort_first (G-156): load the G-156 autosave without going near the ram 000294A7 (it still runs created follow package FF00269B), set 07:54 and go into the West Weald Inn, run time at timescale 600 for about 20 s so Uuras's 08:00 escort starts while both are in low process, then set iHoursToRespawnCell 1, move to the ram (cell respawn -> Actor::Resurrect) and save 6 times. Run with --guard-heap 1.
+# shot: inn @2300
+# shot: back @4150
+# shot: last @6350
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste set gamehour to 7.9\ncoc SkingradWestWealdInn
+1800 key_down 0x29
+1804 key_up 0x29
+2000 key_down 0x29
+2004 key_up 0x29
+2020 paste set timescale to 600\nGetCurrentTime
+2200 key_down 0x29
+2204 key_up 0x29
+3400 key_down 0x29
+3404 key_up 0x29
+3420 paste set timescale to 30\nGetCurrentTime\nsetgs iHoursToRespawnCell 1
+3700 key_down 0x29
+3704 key_up 0x29
+3900 key_down 0x29
+3904 key_up 0x29
+3920 paste player.moveto 000294A7
+4050 key_down 0x29
+4054 key_up 0x29
+4300 key_down 0x29
+4304 key_up 0x29
+4320 paste save g156h_0
+4400 key_down 0x29
+4404 key_up 0x29
+4600 key_down 0x29
+4604 key_up 0x29
+4620 paste save g156h_1
+4700 key_down 0x29
+4704 key_up 0x29
+4900 key_down 0x29
+4904 key_up 0x29
+4920 paste save g156h_2
+5000 key_down 0x29
+5004 key_up 0x29
+5200 key_down 0x29
+5204 key_up 0x29
+5220 paste save g156h_3
+5300 key_down 0x29
+5304 key_up 0x29
+5500 key_down 0x29
+5504 key_up 0x29
+5520 paste save g156h_4
+5600 key_down 0x29
+5604 key_up 0x29
+5800 key_down 0x29
+5804 key_up 0x29
+5820 paste save g156h_5
+5900 key_down 0x29
+5904 key_up 0x29
+6200 key_down 0x29
+6204 key_up 0x29
+6220 paste GetCurrentTime
+6300 key_down 0x29
+6304 key_up 0x29

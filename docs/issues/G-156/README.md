@@ -59,6 +59,37 @@ G-154 said this crash had no dump. It had one: the session had already moved it 
   `--guard-heap 2` is a different mode (MemoryHeap.cpp:730-751): canaries, a poisoned quarantine of freed blocks, and allocation
   stacks written to `GuardHeap.log`. It does not fault on a read of freed memory. The worker's earlier note that "2 does nothing"
   was wrong. G-56's runs, which use mode 2, stay valid.
-- Verdict: path identified; live crash **not reproduced** (0 of 4 live runs).
+- Verdict (first pass): path identified; 0 of 4 live runs crashed. See the follow-up below, which reproduced it.
 
-**Proposed fix.** In `Actor::Resurrect`, before `delete pCurrentProcess`, drop an ExtraPackage that holds a created package (`pDataHandler->IsFormIDCreated(m_Extra.GetPackageExtra()->GetFormID())`) with `m_Extra.RemovePackageExtra()`. A respawn resets AI anyway. A broader option: `~LowProcess` clears its own actor's ExtraPackage when it deletes that same package. The logic matches vanilla, so this is likely a latent vanilla bug (inferred).
+**Live repro · 2026-12-20, follow-up (REPRODUCED on probe 342 and `main` 337).** Scenario `s_g156_inn_evp_first` (scratch DB row, uncommitted).
+- Steps: load the G-156 20:36 autosave; `set gamehour to 7.9`; `coc SkingradWestWealdInn`; `set timescale to 600` for about 10 s, passing 08:00; `prid 00028E83` + `evp`, twice; `setgs iHoursToRespawnCell 1`; `set gamehour to 11`; `player.moveto 000294A7`; `save`.
+- Probe log (V#13627 and V#13632):
+  1. `SETEXTRA` from `LowProcess::CreateFollowforEscort` (LowProcess.cpp:1855) ← `LowProcess::Update` case 17 (LowProcess.cpp:3545). The ram's own running copy of FF00269B goes into its ExtraPackage: the **shared state**.
+  2. `DELFOLLOW` of the new copy (FF0027FB/FC) in `PutCreatedPackage` (Actor.cpp:1595).
+  3. On moveto, `DANGLING`: Resurrect → `~LowProcess` (LowProcess.cpp:3709) frees FF00269B while the ram's ExtraPackage still points at it.
+- Results:
+
+  | Run | Build | Guard heap | Result |
+  |---|---|---|---|
+  | V#13627 | 342 | 1 | AV in `ProcessLists::UpdateHighList` (ProcessLists.cpp:3890): Uuras walks his ExtraFollower list and reads the ram's freed ExtraPackage (fault address = freed package +0x30). The dump took longer than the timeout, so the run shows `timeout`. |
+  | V#13628 | 337 | 1 | Same AV (ProcessLists.cpp:3911 on `main`). |
+  | V#13632 | 342 | 0 | AV at the first `save`, in `ExtraDataList::GetSaveSize`: the G-156 signature. Execution jumps through the freed package's vtable into `.rdata`. |
+  | V#13633 | 337 | 0 | Same as V#13632. |
+
+  Dumps are in `E:\ViblivionQA\dumps\`: `Oblivion64.exe.24568.dmp` (13627, 9.5 GB), `.4148` (13628, 9.5 GB), `.26364` (13632, 1.4 GB) and `.27144` (13633, 1.4 GB).
+- Did not form the shared state, with no `evp` and time passed with timescale only, so 0 SETEXTRA from CreateFollowforEscort: V#13623/13625 (337) and V#13624/13626 (342), all ok.
+- **Correction to the inferred step:** the inn wait is not the trigger. The trigger is the escort leader re-running procedure step 17 (CreateFollowforEscort) while the follower **already** runs a created FOLLOW. Line 1852-1855 then stores that running package in the follower's ExtraPackage. `evp` on Uuras does it at once; the agent's long wait probably did it through a package re-pick. Any later respawn of the follower (Resurrect) then leaves the pointer dangling.
+- Standalone steps (only `Oblivion64.exe`, **unverified**; the verified runs start from the session save, where the ram already runs FF00269B):
+  ```
+  set gamehour to 7.9
+  coc SkingradWestWealdInn
+  ```
+  Wait (T) 1 hour, so Uuras's 08:00 escort gives the ram its first created follow. Then:
+  ```
+  prid 00028E83
+  evp
+  setgs iHoursToRespawnCell 1
+  ```
+  Wait 2 hours, then `player.moveto 000294A7` and `save`. Expected: a crash (in the save, or in the process update).
+
+**Proposed fix.** In `Actor::Resurrect`, before `delete pCurrentProcess`, drop an ExtraPackage that holds a created package (`pDataHandler->IsFormIDCreated(m_Extra.GetPackageExtra()->GetFormID())`) with `m_Extra.RemovePackageExtra()`. A respawn resets AI anyway. A broader option: `~LowProcess` clears its own actor's ExtraPackage when it deletes that same package. The logic matches vanilla, so this is likely a latent vanilla bug (inferred). A source-side guard also works: in `CreateFollowforEscort` (LowProcess.cpp:1852), skip `SetPackageExtra` when the current package is created (`IsFormIDCreated`), so ExtraPackage never aliases a process-owned package. The fix is not yet tested; re-run `s_g156_inn_evp_first` with `--guard-heap 1` to verify it.

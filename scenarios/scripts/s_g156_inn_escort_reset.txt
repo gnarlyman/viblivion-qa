@@ -1,0 +1,76 @@
+# s_g156_inn_escort_reset (G-156): load the G-156 autosave, touch the ram 000294A7 (uses up its pending cell respawn), set 07:54 and go into the West Weald Inn so Uuras's 08:00 escort to the high pasture runs while he and the ram are in low process, run time at timescale 600 for 40 s (about 6-7 game hours), then set iHoursToRespawnCell 1, move back to the ram (cell respawn -> Actor::Resurrect) and save 6 times. Run with --guard-heap 1.
+# shot: inn @2700
+# shot: back @5450
+# shot: last @7350
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+1500 key_down 0x29
+1504 key_up 0x29
+1520 paste player.moveto 000294A7
+1650 key_down 0x29
+1654 key_up 0x29
+1800 key_down 0x29
+1804 key_up 0x29
+1820 paste set gamehour to 7.9\ncoc SkingradWestWealdInn
+2100 key_down 0x29
+2104 key_up 0x29
+2300 key_down 0x29
+2304 key_up 0x29
+2320 paste set timescale to 600\nGetCurrentTime
+2500 key_down 0x29
+2504 key_up 0x29
+4700 key_down 0x29
+4704 key_up 0x29
+4720 paste set timescale to 30\nGetCurrentTime\nsetgs iHoursToRespawnCell 1
+5000 key_down 0x29
+5004 key_up 0x29
+5200 key_down 0x29
+5204 key_up 0x29
+5220 paste player.moveto 000294A7
+5350 key_down 0x29
+5354 key_up 0x29
+5600 key_down 0x29
+5604 key_up 0x29
+5620 paste save g156g_0
+5700 key_down 0x29
+5704 key_up 0x29
+5900 key_down 0x29
+5904 key_up 0x29
+5920 paste save g156g_1
+6000 key_down 0x29
+6004 key_up 0x29
+6200 key_down 0x29
+6204 key_up 0x29
+6220 paste save g156g_2
+6300 key_down 0x29
+6304 key_up 0x29
+6500 key_down 0x29
+6504 key_up 0x29
+6520 paste save g156g_3
+6600 key_down 0x29
+6604 key_up 0x29
+6800 key_down 0x29
+6804 key_up 0x29
+6820 paste save g156g_4
+6900 key_down 0x29
+6904 key_up 0x29
+7100 key_down 0x29
+7104 key_up 0x29
+7120 paste save g156g_5
+7200 key_down 0x29
+7204 key_up 0x29
+7400 key_down 0x29
+7404 key_up 0x29
+7420 paste GetCurrentTime
+7500 key_down 0x29
+7504 key_up 0x29
