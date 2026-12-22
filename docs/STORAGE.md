@@ -1,0 +1,60 @@
+# Storage map and cleanup plan (`viblivion-qa`)
+
+Catalog taken 2026-12-22 (06:00 UTC), host `i9-13900KF`. Sizes are logical bytes. Scan data lives in the session scratchpad (`catalog/level2.csv`, `worktrees.csv`); Codex's repo inventory is in `scratchpad/health_35/inventory.md`.
+
+> **Junction safety ([H-511](issues/H-511/README.md)).** Several trees below hold NTFS junctions into the Steam game install. Never `robocopy /MOVE` (or `/MIR`, `/PURGE`) without `/XJ`. Never use PowerShell 5.1 `Remove-Item -Recurse` or `Get-ChildItem -Recurse` sizing on them, because both follow junctions. Delete with `vibqa.sandbox.safe_remove_sandbox` or Python ≥ 3.8 `shutil.rmtree`, which unlink junctions without entering them. On 2026-12-21 21:35 local, `robocopy /MOVE` moved the game's `Data\Shaders, Music, Video, LSData, Textures` out of the install. The affected runs showed a black or brown world behind the HUD. The installation was restored at 05:51:57 UTC on December 22.
+
+## Where things live
+
+| Path | Size | What it is | Owner / written by |
+|---|---:|---|---|
+| `E:\ViblivionQA\` | ~1.17 TB | `artifacts_root` in `config.toml` | all runners |
+| ├ `ai_sessions\` | 549 GB | 2,235 AI play sessions (`frames/*.png and *.bmp` dominate) + `_nodes\` save tree (13.4 GB, 10,314 nodes) | `vibqa play` |
+| ├ `dumps\` → junction to `F:\ViblivionQA\dumps` | 152 GB | 100 full WER dumps (`DumpType=2`, `DumpCount=100`) | Windows Error Reporting (`HKLM\...\LocalDumps\Oblivion64.exe`) |
+| ├ `artifacts\` | 134 GB | per-run captures: `vib_run_*` 107 GB (12,758 runs), `cmp_*`, `_thumbs` | `run-viblivion`, `sweep`, compare |
+| ├ `worktrees\` | 104.5 GB | 149 viblivion source worktrees (~1.9 GB each) | `vibqa build`, agents |
+| ├ `scratch\`, `scratch_probes\`, `repro\` | 57 + 60 + 30 GB | ad hoc investigations | agents (manual) |
+| ├ `builds\` | 42 GB | 316 staged builds (`Oblivion64.exe` + pdb + `VkShaders`) referenced by the `builds` table | `vibqa build` |
+| ├ `sandboxes\` | 18 GB | 284 leftover sandboxes. Every `vib_run_*` belongs to a finished run (`ok` 156, `cancelled` 29, `failed` 21, `timeout` 13) | `--keep-sandbox` |
+| ├ `golden\` | 7.6 GB | Retail golden captures (1,096 runs) | `capture-retail` |
+| ├ `archive\`, `reports\`, `notes\`, `ai_investigations\` | 8.6 + 3.7 + 1.4 + 1.3 GB | kept evidence and reports | agents |
+| ├ `tmp_g28_*`, `play\` | < 0.2 GB real | **contain junctions into the game install** (naive sizing shows ~5 GB each) | old G-28 experiments, manual play |
+| ├ ~30 `*_tests_20261216*` dirs | 0 | empty pytest leftovers | pytest |
+| └ `db\vibqa.sqlite` | 0.56 GB | runs 13,854 · artifacts 401k · events 692k · no `running` rows | harness |
+| `F:\ViblivionQA\dumps\` | 152 GB | the real dump folder (see above) | WER |
+| `D:\StaticAudit\` | 177 GB | static-audit instance: `sandboxes\` 161 GB (31 kept sandboxes, each with a full **copy** of the game BSAs, about 5 GB), `mods\` 15.8 GB, `vibqa\` | Gemini static-audit session |
+| `D:\ViblivionQA\dumps` | — | junction to `F:\ViblivionQA\dumps` | |
+| `C:\Users\mschon\repos\viblivion-qa\` | 110 GB | repo. `var\` 108.6 GB, of which `var\agent-chat\` 91.5 GB (suite fixtures 39.7, diagnostic-archive 34.2, gate-volume 17.2) | AI play tooling |
+| `C:\Users\mschon\.codex\worktrees\` | 18.6 GB | Codex worktrees of viblivion / viblivion-qa | Codex |
+
+## Cleanup plan
+
+### Tier A candidates after verification (about 290 GB)
+
+| Item | Reclaim | Why it is safe | How |
+|---|---:|---|---|
+| `D:\StaticAudit\sandboxes\` (31) | 161 GB | all 31 runs finished (ok 21, failed 5, cancelled 5); copies of game BSAs + shots already in `artifacts\` | junction-safe delete |
+| `E:\ViblivionQA\sandboxes\vib_run_*` (219) + `ai_*` (64) | 18 GB | finished runs; artifacts copied out at run end | `safe_remove_sandbox` per dir |
+| clean `E:\ViblivionQA\worktrees\*` (135 of 149) | 81 GB | no uncommitted changes. **First** keep each HEAD as `refs/archive/wt/<name>` in `..\viblivion` (zero disk cost), then `git worktree remove` / `prune` | git |
+| `var\agent-chat\diagnostic-archive` | 34 GB | 38 sessions matched by file name and size, with identical manifest SHA-256 values against `E:` | delete after a final hash check |
+| empty dirs, repo `loop.cpp` / `qa.db` (0 bytes), `.tmp-work-history-review-tests\` | ~0 | empty or unreferenced | delete |
+
+### Tier B items requiring a decision
+
+| Item | Size | Options |
+|---|---:|---|
+| AI session frames | 549 GB | 756 sessions are cited in `docs/` (252 GB). 1,479 uncited (283 GB, 1,226 of them from the last 3 days). Options: (1) convert frame `.bmp` to `.png` (lossless, about 90 % smaller on dated sessions; confirm the WebUI frame route first); (2) thin uncited sessions to every 10th frame plus the last 20; (3) delete uncited sessions older than N days. Keep `_nodes\` (needed for `--from-node`). |
+| Uncited dumps | 80 GB (67 files) | 33 cited dumps (72 GB) back issue docs, and most of those already have `stack.txt` extracted. Keep the 15 dumps from the broken-install window (17 GB) as incident evidence for H-511. |
+| `scratch\`, `scratch_probes\`, `repro\` | 147 GB | ad hoc. Keep what an issue doc cites; archive or delete the rest. |
+| `artifacts\vib_run_*` for old builds | up to 107 GB | DB-referenced. Deleting breaks those runs in the WebUI. Needs a retention rule (e.g. keep goldens, the latest N runs per scenario and build, and anything cited). |
+| `builds\` not used in 14 days | part of 42 GB | each build can be rebuilt from its SHA |
+| dirty worktrees (14) | 23.5 GB | uncommitted diffs. Save each as a patch first. |
+| `var\agent-chat\suite-*` fixtures | 39.7 GB | Codex: test fixtures. Check whether the tests need them. |
+
+### Keep
+
+`db\`, `golden\`, `builds\` in active use, `ai_sessions\_nodes\`, `var\agent-chat\gate-volume` (7.3 GB unique, cited in AI-352), `D:\StaticAudit\mods\static_audit_s14\` (the only other copy of the restored game files until Steam re-verifies).
+
+## Data produced on the broken install
+
+From 2026-12-22 04:35 UTC until the restore at 05:51:57 UTC, the game ran without `Data\Shaders`. Captures show only the HUD over a black world, and exterior loads crash in `ParallaxShader` SetPixelShader. Treat runtime results from that window as unverified on a clean install. [H-511](issues/H-511/README.md) lists them.

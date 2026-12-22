@@ -1,5 +1,7 @@
 # Tier-1 Wave 7 Full-Pipeline Audit (`Helium -> Neon -> Carbon`) — Summary Report
 
+> **Verification note, 2026-12-22** · All 14 runtime checks ran during the [H-511](../../../issues/H-511/README.md) game-data outage (`Shaders`, `Music`, `Video`, `LSData`, `Textures` missing). G-184 through G-189 stay confirmed: each crash is in plugin, save, script or text-buffer code that does not use those folders, and three stop on the predicted source line. Clean-install reruns are pending. The extra rendering crash is [closed as G-190](../../../issues/G-190/README.md). The static analysis is unaffected.
+
 - **Pinned `origin/main` SHA:** `81c0ecdd926c42eb374478df328f85eb41ce26f0` (source read strictly from `var/audit_tree`)
 - **Playbook Version:** `v1.5` (bumped from `v1.4` to generalize `FP-011` for MSVC x64 non-virtual null-`this`-guarded / unused-`this` calls, citing `bhkWorld.h:487,490` and `NiTSimpleList.inl:74-83`)
 - **Mode:** Full 3-stage pipeline (`Gemini Helium (High)` -> `Gemini Neon (High)` -> `Gemini Carbon (High)`) across 6 remaining Tier-1 units (`1.80 MB`, `10` files)

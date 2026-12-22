@@ -114,6 +114,28 @@ def _check_git_repo(repo: Path) -> dict[str, Any]:
     }
 
 
+def _loose_data_problems(data: Path) -> list[str]:
+    """Check GOTY loose assets omitted from the top-level archive manifest (H-511)."""
+    problems = [f"{name}/ missing" for name in ("Music", "Video", "LSData") if not (data / name).is_dir()]
+    # Package 13 is used by the QA HDR profile. Match ShaderBuffer::Load's
+    # header and payload length checks without reading the entire file.
+    package = data / "Shaders" / "shaderpackage013.sdp"
+    try:
+        with package.open("rb") as stream:
+            header = stream.read(12)
+            size = os.fstat(stream.fileno()).st_size
+    except OSError:
+        problems.append("Shaders/shaderpackage013.sdp missing or unreadable")
+    else:
+        if len(header) != 12:
+            problems.append("Shaders/shaderpackage013.sdp truncated header")
+        else:
+            version, count, payload = struct.unpack("<III", header)
+            if version != 100 or not count or payload < 260 * count or size < 12 + payload:
+                problems.append("Shaders/shaderpackage013.sdp invalid header or truncated payload")
+    return problems
+
+
 def run_doctor(cfg: AppConfig) -> dict[str, Any]:
     """Run all non-destructive environment, dependency, and toolchain preflight checks."""
     checks: list[dict[str, Any]] = []
@@ -222,6 +244,14 @@ def run_doctor(cfg: AppConfig) -> dict[str, Any]:
             required=False,
             detail={"problems": data_only[:10], "game_dir": str(cfg.game_dir)},
             fix_hint="Use an unmodified Oblivion GOTY Deluxe Data directory for exact Retail parity.",
+        )
+        loose = _loose_data_problems(cfg.game_dir / "Data")
+        add(
+            "game_data_loose",
+            "fail" if loose else "ok",
+            ", ".join(loose) if loose else "Shader package 13 and Music, Video, LSData directories present",
+            detail={"problems": loose, "game_dir": str(cfg.game_dir)},
+            fix_hint="Check game_dir and verify the installation with the game launcher before capturing.",
         )
 
     # 5. Retail 32-bit exe & stand-ins

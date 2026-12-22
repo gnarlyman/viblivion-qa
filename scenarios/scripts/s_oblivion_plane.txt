@@ -11,8 +11,11 @@
 597 mouse_move 203 -138
 618 mouse_button 0 down
 622 mouse_button 0 up
-1076 key_down 0x29
-1080 key_up 0x29
+980 key_down 0x29
+984 key_up 0x29
+994 text tdetect
+1040 key_down 0x1C
+1044 key_up 0x1C
 1112 text coc OblivionRD003Entrance
 1192 key_down 0x1C
 1196 key_up 0x1C

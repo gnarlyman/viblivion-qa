@@ -95,7 +95,7 @@ def test_run_viblivion_drain_env_and_summary(tmp_path: Path, monkeypatch) -> Non
 
     monkeypatch.setattr(vr_mod, "_resolve_pdb_rvas_for_exe", lambda _p: dict(DRAIN_RVAS))
     monkeypatch.setattr(
-        vr_mod, "create_junction", lambda link, _t: Path(link).mkdir(parents=True, exist_ok=True)
+        "vibqa.sandbox.create_junction", lambda link, _t: Path(link).mkdir(parents=True, exist_ok=True)
     )
     monkeypatch.setattr(vr_mod.subprocess, "Popen", _FakeProc)
     # A stale value from the caller's environment must never leak into a run.

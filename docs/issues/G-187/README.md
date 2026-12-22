@@ -6,7 +6,7 @@
 | **Domain** | Game Issue (`viblivion`) / Stack Buffer Overrun (`PB-004`) |
 | **Severity** | `HIGH` |
 | **PR Relation** | `NONE` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000409` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
+| **Status** | **OPEN — Runtime-confirmed `0xC0000409` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** Captured during the [H-511](../H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. |
 | **Root Cause** | `src/TESShared/TES.cpp:1749-1766` (`TES::SaveWorld`), `src/TESShared/TESScriptFunctions.cpp:3701-3709` (`Script::SaveWorldFunction`) |
 
 ## Evidence

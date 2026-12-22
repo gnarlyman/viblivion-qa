@@ -1359,8 +1359,7 @@ def test_retail_render_window_zero_and_shim_clock_high_va(tmp_path: Path, monkey
             return 0
 
     monkeypatch.setattr(
-        retail_mod,
-        "create_junction",
+        "vibqa.sandbox.create_junction",
         lambda link, _target: Path(link).mkdir(parents=True, exist_ok=True),
     )
     monkeypatch.setattr(retail_mod.subprocess, "Popen", _FakeProc)
@@ -1467,8 +1466,7 @@ def test_viblivion_runner_and_cli_wire_weather_sync_high_va_and_guard_heap(
             return 0
 
     monkeypatch.setattr(
-        vr_mod,
-        "create_junction",
+        "vibqa.sandbox.create_junction",
         lambda link, _target: Path(link).mkdir(parents=True, exist_ok=True),
     )
     monkeypatch.setattr(vr_mod.subprocess, "Popen", _FakeProc)
@@ -1656,8 +1654,7 @@ def test_pdb_resolver_noop_without_pdb_and_shim_face_state_ingestion(
     }
     monkeypatch.setattr(vr_mod, "_resolve_pdb_rvas_for_exe", lambda _p: dict(fake_rvas))
     monkeypatch.setattr(
-        vr_mod,
-        "create_junction",
+        "vibqa.sandbox.create_junction",
         lambda link, _target: Path(link).mkdir(parents=True, exist_ok=True),
     )
 
@@ -1738,8 +1735,7 @@ def test_gpu_profile_wiring_and_error_handling(tmp_path: Path, monkeypatch) -> N
 
     cfg, db, v_build, _ = _make_minimal_vib_env(tmp_path)
     monkeypatch.setattr(
-        vr_mod,
-        "create_junction",
+        "vibqa.sandbox.create_junction",
         lambda link, _target: Path(link).mkdir(parents=True, exist_ok=True),
     )
 

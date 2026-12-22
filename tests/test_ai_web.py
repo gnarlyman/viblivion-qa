@@ -197,9 +197,14 @@ def test_character_stays_with_its_session_and_persists_in_menus(tmp_path, monkey
     _checkpoint(_session(tmp_path, "a_t00001"), 500, 6)
     client = _client(tmp_path)
     base = "/api/ai/sessions/a"
+    # Two nodes can be published in the same filesystem timestamp tick on Windows.
+    nodes = d.parent / "_nodes"
+    stamp = nodes.stat().st_mtime_ns
+    monkeypatch.setattr(ai_web.time, "time_ns", lambda: stamp)
     first = client.get(base)
     assert first.json()["character"] is None
     receipt = _checkpoint(d, 1, 2)
+    os.utime(nodes, ns=(stamp, stamp))
     calls = []
 
     def read(root, path):
@@ -213,6 +218,7 @@ def test_character_stays_with_its_session_and_persists_in_menus(tmp_path, monkey
     assert body["session"]["level"] == 2
     assert body["character"]["records"]["Murders"] == 0
     assert body["character"]["node_id"] == receipt["node_id"]
+    monkeypatch.setattr(ai_web.time, "time_ns", lambda: stamp + 1_000_000_000)
     assert client.get(base, headers={"If-None-Match": second.headers["ETag"]}).status_code == 304
     assert calls == ["a_t00001"]
     cards = client.get("/api/ai/sessions").json()["active"]
@@ -288,6 +294,13 @@ def test_ai_plans_are_session_local_and_survive_a_menu_and_empty_poll(tmp_path):
                 reason="Find work", difficulty="unknown")])
     (d / "status.json").write_text(json.dumps({**status, "plan": plan}))
     assert client.get(base + "first").json()["plan"] == plan
+    # Keep the inherited plan visible, but only promote it for a matching campaign goal.
+    assert client.get(base + "first").json()["session"]["priority"] == "Help the fisherman"
+    ancestor = _session(tmp_path, "ancestor")
+    manifest = ancestor / "manifest.json"
+    manifest.write_text(json.dumps({"goal": "new_game"}))
+    assert client.get(base + "first").json()["session"]["priority"] == "Help the fisherman"
+    manifest.write_text(json.dumps({"goal": "go_fish"}))
     assert client.get(base + "first").json()["session"]["priority"] == "Reach the city"
 
 

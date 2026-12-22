@@ -1,4 +1,4 @@
-# Guard arrest, branch RESIST: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm, player.placeatme 0002937e 1 90 0 (a Skingrad Guard 90 units in front), close the console, stand still (NO camera movement) and punch twice (frames 1215 and 1260; later clicks at 1305, 1350, 1395 skip the guard's speech, otherwise the options only appear at frame ~2000): the guard answers with an arrest dialogue (speech from frame ~1270, bounty 40, options "Go to Jail" / "Resist Arrest" from ~1415); the script then GOES THROUGH the dialogue: the cursor is homed to the bottom-left corner and moved to "Resist Arrest" (about x=130, y=350) and clicked at frame 1560, shots every 45 frames show what follows. Enter is pressed 3 frames per typed character + 20 after the text starts. This is the RESIST branch: the guard attacks (the player is in god mode); the JAIL branch is s_guard_arrest_jail.
+# Guard arrest, branch RESIST: the player already starts in Weye; first person (R), console from frame 790 (the state log shows gameplay mode 1 from frame 750): tgm, player.placeatme 0002937e 1 90 0 (a Skingrad Guard 90 units in front), close the console, stand still (NO camera movement) and punch twice (frames 1215 and 1260; later clicks at 1305, 1350, 1395 skip the guard's speech, otherwise the options only appear at frame ~2000): the guard answers with an arrest dialogue (speech from frame ~1270, bounty 40, options "Go to Jail" / "Resist Arrest" from ~1415); the script then GOES THROUGH the dialogue: the cursor is homed to the bottom-left corner and moved to "Resist Arrest" (about x=130, y=350) and clicked at frame 1560, shots every 45 frames show what follows. Enter is pressed 3 frames per typed character + 20 after the text starts. This is the RESIST branch: the guard attacks (the player is in god mode); the JAIL branch is s_guard_arrest_jail. Determinism: the dialogue closes at ~1688-1732 (fade-in); at 1745 the console opens and a global tai (no ref selected) freezes AI 13 frames into the fight, because the guard's combat moves differ between engines (G-43 RNG); later shots show the frozen hostile guard. The shot that sat on the dialogue fade-in (1710) moved to 1745.
 400 mouse_move -400 400
 403 mouse_move -400 400
 406 mouse_move -400 400
@@ -38,3 +38,10 @@
 1520 mouse_move 130 -129
 1560 mouse_button 0 down
 1564 mouse_button 0 up
+1745 key_down 0x29
+1749 key_up 0x29
+1767 text tai
+1790 key_down 0x1C
+1793 key_up 0x1C
+1810 key_down 0x29
+1814 key_up 0x29

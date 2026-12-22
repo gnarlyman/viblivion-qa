@@ -21,8 +21,8 @@
 | **Static Audit Candidates (`S-*`)** | **126** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **70** | Includes partial fixes and opt-in mitigations. |
 | **Open AI Play Issues (`AI-*`)** | **31** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
-| **~~Resolved / Merged / Non-Issue Game Items~~** | **120** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
-| **~~Resolved Harness / QA / Oracle Items~~** | **134** | Includes H-116, H-187, H-450, H-501 and H-506. |
+| **~~Resolved / Merged / Non-Issue Game Items~~** | **121** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
+| **~~Resolved Harness / QA / Oracle Items~~** | **136** | Includes H-116, H-187, H-450, H-501 and H-506. |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
 
 ---
@@ -93,12 +93,12 @@
 | **[G-181](issues/G-181/README.md)** | Game Issue (`viblivion`) / Save Corruption | **OPEN — confirmed binary `.ess` truncation on `81c0ecd` (`#355`, `vib_run_13850`, promoted from `S-73`); `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT`.** | `TESSaveLoadGame::SaveHeader` `UInt8` `pcLocation` wraparound (`b'\x05AAAAA'`, no NUL terminator). |
 | **[G-182](issues/G-182/README.md)** | Game Issue (`viblivion`) / Use-After-Free | **OPEN — confirmed `0xC0000005` UAF on `81c0ecd` (`#355`, `vib_run_13856`, promoted from `S-107`); `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT`.** | Unscrubbed `ExtraAction::pActionRef` read AV in `Script::GetActionRefFunction` (`TESScriptFunctions.cpp:3419`). |
 | **[G-183](issues/G-183/README.md)** | Game Issue (`viblivion`) / Use-After-Free & OBSE | **OPEN — confirmed `0xC0000005` UAF on `81c0ecd` (`#355`, `vib_run_13857`, promoted from `S-106`); `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT`.** | Unscrubbed `ExtraTravelHorse::pHorse` read AV in `Cmd_GetTravelHorse_Execute` (`Commands_MiscReference.cpp:91`). |
-| **[G-184](issues/G-184/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overflow & Plugin Loading | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_10`, promoted from `S-117`).** | `TESForm::LoadData` `UInt16` truncation (`_alloca(0)`) 64 KB stack smash (`TESForm.cpp:1651`). |
-| **[G-185](issues/G-185/README.md)** | Game Issue (`viblivion`) / Save Deserialization Heap Overflow | **OPEN — confirmed `0xC0000005` write AV on `81c0ecd` (`#1`, `vib_run_14`, promoted from `S-137`).** | `PlayerCharacter::LoadGame` unchecked `pchargenskilluses` `ccount` 936-byte heap write overflow (`memcpy.asm:345`). |
-| **[G-186](issues/G-186/README.md)** | Game Issue (`viblivion`) / Plugin Loading Stack Overflow | **OPEN — confirmed `0xC00000FD` on `81c0ecd` (`#1`, `vib_run_11`, promoted from `S-113`).** | `TESPackage::Load` `'DIDE'` unbounded `_alloca(0x01000000)` stack overflow (`chkstk.asm:109`). |
-| **[G-187](issues/G-187/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_2`, promoted from `S-112`).** | `TES::SaveWorld` `char[0x104]` `strcpy`/`strcat` stack overrun from `0x200`-byte script argument (`TES.cpp:1764`). |
-| **[G-188](issues/G-188/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_3`, promoted from `S-130`).** | `PrintActorInfo` (`sdt 9`) `char[200]` `sprintf` stack overrun via `SetActorFullName`. |
-| **[G-189](issues/G-189/README.md)** | Game Issue (`viblivion`) / Null-Pointer Dereference | **OPEN — confirmed `0xC0000005` on `81c0ecd` (`#1`, `vib_run_8`, promoted from `S-131`).** | `Actor::DropAddOnObjects` null `GetTorchBone` read AV (`offset 0xa8`) on unarmed Creature (`Actor.cpp:9828`). |
+| **[G-184](issues/G-184/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overflow & Plugin Loading | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_10`, promoted from `S-117`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `TESForm::LoadData` `UInt16` truncation (`_alloca(0)`) 64 KB stack smash (`TESForm.cpp:1651`). |
+| **[G-185](issues/G-185/README.md)** | Game Issue (`viblivion`) / Save Deserialization Heap Overflow | **OPEN — confirmed `0xC0000005` write AV on `81c0ecd` (`#1`, `vib_run_14`, promoted from `S-137`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `PlayerCharacter::LoadGame` unchecked `pchargenskilluses` `ccount` 936-byte heap write overflow (`memcpy.asm:345`). |
+| **[G-186](issues/G-186/README.md)** | Game Issue (`viblivion`) / Plugin Loading Stack Overflow | **OPEN — confirmed `0xC00000FD` on `81c0ecd` (`#1`, `vib_run_11`, promoted from `S-113`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `TESPackage::Load` `'DIDE'` unbounded `_alloca(0x01000000)` stack overflow (`chkstk.asm:109`). |
+| **[G-187](issues/G-187/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_2`, promoted from `S-112`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `TES::SaveWorld` `char[0x104]` `strcpy`/`strcat` stack overrun from `0x200`-byte script argument (`TES.cpp:1764`). |
+| **[G-188](issues/G-188/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_3`, promoted from `S-130`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `PrintActorInfo` (`sdt 9`) `char[200]` `sprintf` stack overrun via `SetActorFullName`. |
+| **[G-189](issues/G-189/README.md)** | Game Issue (`viblivion`) / Null-Pointer Dereference | **OPEN — confirmed `0xC0000005` on `81c0ecd` (`#1`, `vib_run_8`, promoted from `S-131`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `Actor::DropAddOnObjects` null `GetTorchBone` read AV (`offset 0xa8`) on unarmed Creature (`Actor.cpp:9828`). |
 
 ---
 
@@ -488,10 +488,11 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 | ~~**[AI-355](issues/AI-355/README.md)**~~ | ~~AI Play / combat~~ | **Fixed in QA.** | ~~Chased an unreachable Runt in `sig_p24/p25`.~~ Build 323 `duel_chase_cc5` returned after 12 vs 116 steps with 18 HP saved. The reachable `sig_p26` replay still killed it. |
 | ~~**[AI-356](issues/AI-356/README.md)**~~ | ~~AI Play / lab isolation~~ | **Fixed in QA.** | ~~A prior loss blocked both `duel_chase_cc3` arms.~~ Build 323 `duel_chase_cc4` entered both duels with the shared warning still present. |
 
-## Resolved, Merged & Non-Issue Game Items (120)
+## Resolved, Merged & Non-Issue Game Items (121)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| ~~**[G-190](issues/G-190/README.md)**~~ | Non-Issue / Incomplete install | **Closed** under [H-511](issues/H-511/README.md). | Seven Weye exits crashed without shaders. The restored build 323 session passed with 11 exterior samples. | [Autosave frame](issues/H-511/smoke_restored_1_t0010.png) |
 | ~~**[G-01](issues/G-01/README.md)**~~ | Game Issue | **ALREADY FIXED ON `main` BY PR #9 (`b19fca1`) — out-of-date build `16`** | Console Command Table Off-by-One Shift (`>= 0x157`) | [PR #9](https://github.com/new-coke/viblivion/pull/9) |
 | ~~**[G-02](issues/G-02/README.md)**~~ | Game Issue | **MERGED ON `main` (PR #22)** | `SetGameSetting`/`GetINISetting` Pointer Truncation, `g_aucSavedBipObjects` `.bss` Overflow & `NiGetViewerString` `%p` Overflow | [PR #22](https://github.com/new-coke/viblivion/pull/22) |
 | ~~**[G-03](issues/G-03/README.md)**~~ | Game Issue | **MERGED ON `main` (PR #23)** | `0xC0000374` Heap Corruption on Teardown (`PlayerCharacter::Update` / `Actor::IsFleeing` Static Package Double-Free) | [PR #23](https://github.com/new-coke/viblivion/pull/23) |
@@ -615,10 +616,12 @@ AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa pla
 
 ---
 
-## Resolved Harness / QA / Oracle Items (134)
+## Resolved Harness / QA / Oracle Items (136)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| ~~**[H-511](issues/H-511/README.md)**~~ | Harness / QA Environment | **Restored**, preflight fixed in `8b41251`. | A move through junctions emptied game Data subfolders. All 76 restored files match. | [s_look_around](issues/H-511/README.md) V#13839 and V#13862 match 11/11. [G-190](issues/G-190/README.md) closed. |
+| ~~**[H-510](issues/H-510/README.md)**~~ | Harness / QA Runner & Scripts | **Fixed locally** in `97b93bd`. | Restored 36 scripts and index entries reverted by `5442c4d`, including quest dismissal, barter, persuasion and death/load. | [217 hashes verified, 3,165 tests passed](issues/H-510/README.md) |
 | ~~**[H-500](issues/H-500/README.md)**~~ | Harness / QA Runner & Scripts | **Merged in [#26](https://github.com/gnarlyman/viblivion-qa/pull/26) (`f6449ab`).** | Runtime weather pins interrupted `@repro` waits. V#10951 finished with weather sync and V#10952 (`s_walk`) kept its pin. | [Evidence](issues/H-500/README.md) |
 | ~~**[H-280](issues/H-280/README.md)**~~ | Harness / QA Shim (frame clock) | ~~**FIXED IN QA ([#23](https://github.com/gnarlyman/viblivion-qa/pull/23), `0062ce7`), 2026-12-16.**~~ | On #113 builds (render-thread present) the shim ended frames at every present. Two symptoms: `@fps` repros stalled at about 0.2 frames per real second (V#9954, V#10018, V#10020), and state samples and screenshots were one frame off, so state-track scores fell to 25–50 % and #16 sweeps showed false regressions (`s_console_world_cmds` V#10105 50 % vs V#8947 100 %). The shim now ends gameplay frames at the main loop's `SDL_PumpEvents` and pairs each screenshot with its frame. 175: track 25–84 % → 98–100 %, `s_look_around` visual 71 → 97.7 % (V#10231–10236 vs V#10259–10269); stall fixed (V#10281 ok vs V#10282 stalled); `main` 151 unchanged (V#10273–10280). | [README](issues/H-280/README.md) |
 | ~~**[H-433](issues/H-433/README.md)**~~ | QA Runner & Scripts | **Fixed locally.** Build 135 fell out of the latest 100 after registration of 235. Direct lookup restored launches with the same binary. | [Evidence](issues/H-433/README.md) | — |
