@@ -1298,18 +1298,20 @@ def _bed_from_sides(session: Any, bed: dict[str, Any], result: dict[str, Any]) -
     return out
 
 
-def approach(session: Any, hit: dict[str, Any]) -> dict[str, Any]:
+def approach(session: Any, hit: dict[str, Any], *, escape: bool = False) -> dict[str, Any]:
     """Only the first leg is actionable. Load doors require a separate activate turn."""
     if not hit["can_approach"]:
         return {"outcome": "no_route", "frames": 0, "steps": 0}
     leg = hit.get("getting_there") or hit
     ref = leg.get("ref")
+    # Both walking paths must yield for the same escape, even when the door is already loaded.
+    kwargs = {"escape_from": skills.escape_pursuers(session.cur)} if escape else {}
     if ref and (not hit["static"] or leg["type"] == "DOOR"):
         if any(r["ref"] == ref for r in P.nearby_raw(session.cur)):
-            return skills.go_to(session, ref, open_gates=bool(getattr(session, "navigation", None)))
+            return skills.go_to(session, ref, open_gates=bool(getattr(session, "navigation", None)), **kwargs)
     door = ref if leg["type"] == "DOOR" else None
     point = leg.get("approach") or leg["pos"]
-    result = skills.travel(session, point[:3], door=door)
+    result = skills.travel(session, point[:3], door=door, **kwargs)
     if hit["static"] and leg is hit and _is_bed(hit) and result["outcome"] == "arrived":
         return _bed_from_sides(session, hit, _aim_at_bed(session, hit, result))
     if (

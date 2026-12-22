@@ -101,6 +101,52 @@ def contacts(obs: dict) -> set[str]:
     }
 
 
+def _ring_arrival(session: Any, obs: dict, *, max_frames: int = 0) -> bool:
+    """Limit the probe to the outward trip from the Blood Feast upper portal."""
+    if (os.environ.get("VIBQA_DUEL_RING_ENTRY") != "1" or not enabled(session)
+            or session.opt.goal != "kvatch_sigil" or _id(obs.get("cell_id")) != "0001D0C8"
+            or obs.get("mode") != 1 or not obs.get("nearby_ok") or not obs.get("pos")):
+        return False
+    hops = getattr(session, "_door_hops", None)
+    if not hops or hops[-1]["door"] != "000C6C2F":
+        return False
+    hop = hops[-1]
+    start, now = hop.get("world_frame"), obs.get("world_frame")
+    return (isinstance(start, int) and isinstance(now, int) and 0 <= now - start <= max_frames
+            and abs(obs["pos"][2] - hop["landing"][2]) < LEVEL)
+
+
+def ring_entry(session: Any, obs: dict) -> dict | None:
+    """AI-363. Survey costs no frames. A short wait gives idle guards a chance to notice us."""
+    if not _ring_arrival(session, obs):
+        return None
+    pos = obs["pos"]
+    guards = []
+    above = False
+    scamp = None
+    for actor in obs.get("nearby") or ():
+        p = actor.get("pos")
+        ref = _id(actor.get("ref"))
+        if (actor.get("ft") not in (35, 36) or actor.get("dead") != 0 or not p
+                or not ref or ref == "00000014"):
+            continue
+        gap = math.dist(pos, p)
+        if p[2] - pos[2] >= LEVEL and gap <= 1800:
+            above = True
+        if abs(p[2] - pos[2]) < LEVEL and gap <= CONTACT:
+            if actor.get("hostile") == 1:
+                guards.append((gap, ref))
+            elif _id(actor.get("base")) == "0002D802":
+                scamp = ref
+    if guards:
+        return {"ref": min(guards)[1], "hint": "Engage from the portal with tactical attack. "
+                "Let the guard come to you. Avoid advancing toward the upper ramp."}
+    if above and scamp and not any(a.get("hostile") and not a.get("dead") for a in obs["nearby"]):
+        return {"watch": scamp, "hint": "A Scamp is on this floor and another actor is above. "
+                "Wait 500 ms once at the portal before travelling. Draw the first alert here."}
+    return None
+
+
 def first_contact(session: Any, obs: dict, initial: set[str], previous: dict) -> str | None:
     """Catch the first alert around a corner or uphill while we can lead it away alone."""
     if seen := contacts(obs) - initial:
@@ -127,6 +173,10 @@ def first_contact(session: Any, obs: dict, initial: set[str], previous: dict) ->
             continue
         # The first guard in Rending Halls woke 886 away, out of sight (c13 t3364).
         gap = math.dist(pos, p)
+        # c67. The first same-floor alert preceded line of sight by four travel steps.
+        if (ref not in initial and abs(p[2] - pos[2]) < LEVEL
+                and _ring_arrival(session, obs, max_frames=10 * P.SHIM_FPS)):
+            return ref
         # c35 t7028: the first Scamp saw us 248 above the ramp. Five
         # more steps alerted its partner. A return door can be too far
         # below us for plan() even though we can retrace our steps.
@@ -540,8 +590,8 @@ def _clear_landing(session: Any, before: dict) -> bool:
     return True
 
 
-def _entry(session: Any, cell: str) -> str | None:
-    """Actual activation on the current visit. Never assume a previously seen room is clear."""
+def _arrival(session: Any, cell: str) -> dict | None:
+    """Observation just before the actual activation on the current visit."""
     turns = getattr(session, "turns", ())
     for index in reversed(range(len(turns))):
         turn = turns[index]
@@ -558,10 +608,54 @@ def _entry(session: Any, cell: str) -> str | None:
                 return None
         if not before.get("pos") or before.get("mode") != 1:
             return None
-        if not _clear_landing(session, before):
-            return None
-        return _id((before.get("target") or {}).get("ref"))
+        return before
     return None
+
+
+def _entry(session: Any, cell: str) -> str | None:
+    before = _arrival(session, cell)
+    if not before or not _clear_landing(session, before):
+        return None
+    return _id((before.get("target") or {}).get("ref"))
+
+
+def _pressured_return(session: Any, before: dict, obs: dict) -> bool:
+    """AI-363 c79. Keep the doorway available for a hold under pressure from this floor."""
+    from vibqa.play import attackers
+
+    if (os.environ.get("VIBQA_DUEL_PRESSURED_RETURN") != "1"
+            or getattr(getattr(session, "opt", None), "goal", None) != "kvatch_sigil"
+            or P.is_interior(before) is not False or obs.get("mode") != 1
+            or not before.get("nearby_ok") or not obs.get("nearby_ok")):
+        return False
+    # The outside sample cannot tell us where a guard has since walked. Limit its age.
+    then, now = before.get("world_frame"), obs.get("world_frame")
+    if not isinstance(then, int) or not isinstance(now, int) or not 0 <= now - then <= 20 * P.SHIM_FPS:
+        return False
+    pos = obs["pos"]
+    threats = {
+        ref for a in obs.get("nearby") or ()
+        if a.get("ft") in (35, 36) and a.get("hostile") == 1 and a.get("dead") == 0
+        and a.get("pos") and abs(a["pos"][2] - pos[2]) < LEVEL and math.dist(pos, a["pos"]) <= QUIET_RADIUS
+        and (ref := _id(a.get("ref"))) and ref != "00000014"
+    }
+    if len(threats) < 2:
+        return False
+    # Ignore at most one distant, nonhostile gate Scamp. Retain all other landing
+    # checks, including the current attacker ledger. Never infer safety from act=-1.
+    pending = attackers.outstanding(session)
+    for guard in before.get("nearby") or ():
+        ref = _id(guard.get("ref"))
+        if (not ref or guard.get("ft") != 36 or _id(guard.get("base")) != "0002D802"
+                or guard.get("hostile") != 0 or guard.get("dead") != 0 or not guard.get("pos")
+                or abs(guard["pos"][2] - before["pos"][2]) >= LEVEL
+                or not CONTACT < math.dist(before["pos"], guard["pos"]) <= QUIET_RADIUS
+                or ref in pending
+                or any(_id(a.get("ref")) == ref for a in obs.get("nearby") or ())):
+            continue
+        others = [a for a in before["nearby"] if a is not guard]
+        return _clear_landing(session, dict(before, nearby=others))
+    return False
 
 
 def _walked_distance(session: Any, obs: dict, front: list, *, limit: float = RETURN_LIMIT) -> float | None:
@@ -609,15 +703,21 @@ def _missing_pursuer(session: Any, obs: dict, exits: list[dict]) -> bool:
 
 
 def _fallback(session: Any, obs: dict) -> dict | None:
-    """Only return through the reciprocal door to a quiet arrival area on a verified route."""
+    """Find the reciprocal door. Permission to cross is checked separately."""
     from vibqa.play import skills
 
     world = getattr(session, "world", None)
     cell, pos = _id(obs.get("cell_id")), obs.get("pos")
     if not cell or not pos or not P.is_interior(obs) or not hasattr(world, "exits"):
         return None
-    entrance = _entry(session, cell)
+    before = _arrival(session, cell)
+    if not before:
+        return None
+    entrance = _id((before.get("target") or {}).get("ref"))
     if not entrance:
+        return None
+    quiet = _clear_landing(session, before)
+    if not quiet and not _pressured_return(session, before, obs):
         return None
     live = {r["ref"] for r in P.nearby_raw(obs) if r["type"] == "DOOR" and not r.get("destroyed")}
     exits = list(world.exits(cell, pos, None, 64))
@@ -636,7 +736,7 @@ def _fallback(session: Any, obs: dict) -> dict | None:
             continue
         grid = skills.nav_for(session, obs)
         distance = math.dist(pos, front)
-        if distance > RETURN_LIMIT:
+        if distance > RETURN_LIMIT or (not quiet and distance > skills.ARRIVE_DIST):
             continue
         if distance > skills.ARRIVE_DIST:
             here = floorroute.part_at(grid, pos)
@@ -907,13 +1007,15 @@ def _lone_summoner(session: Any, obs: dict, want: str) -> bool:
 
 
 def wait_out_summon(session: Any, ref: str) -> tuple[int, int, bool]:
-    """Wait in cover at the exit for a distant summoned Scamp to expire.
+    """Wait in cover at the exit for a distant summon to expire.
 
     The last value permits the ordinary crossing check. Once we start waiting,
     losing sight of a reference is insufficient. We need to observe its death.
     """
     if os.environ.get("VIBQA_DUEL_WAIT_SUMMON") != "1":
         return 0, 0, True
+    from vibqa.play import navguide
+
     obs = session.cur
     want = _id(ref)
     door = _id((obs.get("target") or {}).get("ref"))
@@ -922,6 +1024,10 @@ def wait_out_summon(session: Any, ref: str) -> tuple[int, int, bool]:
         return 0, 0, True
     steps = frames = 0
     other = None
+    # AI-361. Keep the original Scamp-only control unless the duel clock is enabled.
+    extended = os.environ.get("VIBQA_DUEL_SUMMON_WAIT") == "1"
+    budget = 0
+    interval = P.SHIM_FPS // 4
     # c32 and c33: Scamps expired after 1157-1235 world frames. Check
     # frequently enough to see the short-lived corpse before it despawns.
     while obs.get("mode") == 1 and obs.get("cell_id") == cell and obs.get("pos"):
@@ -939,15 +1045,24 @@ def wait_out_summon(session: Any, ref: str) -> tuple[int, int, bool]:
             break
         other = active[0]
         summon = actors[other]
-        if (_id(summon.get("base")) != "000C8924" or summon.get("dead") != 0 or not summon.get("pos")
+        base = _id(summon.get("base"))
+        if (base not in navguide.SUMMON_S or (base != "000C8924" and not extended)
+                or summon.get("dead") != 0 or not summon.get("pos")
                 or any(a.get("los") != 0 or a.get("act") not in (-1, 0)
                        or math.dist(a["pos"], obs["pos"]) < 1000 for a in (caster, summon))):
             break
-        if not steps and (_fallback(session, obs) or {}).get("door") != door:
+        if not steps:
+            if (_fallback(session, obs) or {}).get("door") != door:
+                break
+            # Set one deadline on arrival. Allow two seconds to observe expiry.
+            duration = navguide.SUMMON_S[base]
+            left = navguide.summon_left(session, obs, summon) if extended else duration
+            if left is None:
+                break
+            budget = round((min(left, duration) + 2) * P.SHIM_FPS)
+        if steps * interval >= budget or frames >= budget:
             break
-        if steps >= 88 or frames >= 22 * P.SHIM_FPS:
-            break
-        obs = session.step(P.TurnFile(session.seq, P.SHIM_FPS // 4, False), "summon_wait")
+        obs = session.step(P.TurnFile(session.seq, min(interval, budget - frames), False), "summon_wait")
         steps += 1
         ran = int(obs.get("frames_run") or 0)
         frames += ran

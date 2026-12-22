@@ -45,6 +45,13 @@ FOES = {
     "clannfear": ("00034EA3", "Clannfear"),
     "dremora_churl": ("00000FCB", "Dremora Churl"),
     "scout": ("00014C59", "Dremora Scout"),
+    # AI-361: the gate's summoning Caitiff (Dremora1CaitiffMage). "dremora_caitiff" (00000FCE) never
+    # summoned in 315 lab sessions; this one casts from LL0DremoraMageSummonLvl100 (Scamp .. Clannfear).
+    "caitiff_mage": ("00092D9A", "Dremora Caitiff"),
+}
+# What caitiff_mage may summon: these hostiles are part of its fight, not a stray foe.
+SUMMON_NAMES = {
+    "Scamp", "Clannfear", "Flame Atronach", "Daedroth", "Spider Daedra", "Storm Atronach", "Xivilai",
 }
 
 
@@ -287,8 +294,11 @@ class Survival:
 
     def unexpected_hostile(self, actors: dict, ref: str | None = None) -> bool:
         allowed = {f.get("ref") for f in self.fights if not f.get("kill_evidence")} if self.pack else {ref}
+        summons = SUMMON_NAMES if "caitiff_mage" in self.foes else set()
         return any(
-            key not in allowed and row.get("hostile") and not row.get("dead") for key, row in actors.items()
+            key not in allowed and row.get("hostile") and not row.get("dead")
+            and row.get("name") not in summons
+            for key, row in actors.items()
         )
 
     def pack_arm(self, actors: dict) -> dict:

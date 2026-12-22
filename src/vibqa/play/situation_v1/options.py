@@ -416,6 +416,7 @@ def generate_options(
         # Mapped pathgrid escape route when wounded outdoors (never travel deeper into indoor dungeons!)
         need_escape = (
             state.interior is False
+            and "attacker_search" not in model_obs  # AI-362: this route leads toward a threat
             and (
                 state.player.hp_ratio < 0.65
                 or exchange.recommendation in ("disengage", "funnel_or_kite", "heal_now")
@@ -440,7 +441,7 @@ def generate_options(
                         abort_if=["motion_blocked", "hp_drop_spike"],
                     )
                 )
-            elif state.interior is False:
+            elif model_obs.get("current_area") != "separate exterior":
                 options.append(
                     OptionForecast(
                         option_id="survey_road_escape",
@@ -515,7 +516,10 @@ def generate_options(
             OptionForecast(
                 option_id="safe_heal",
                 kind="heal",
-                summary=f"Heal safely ({round(state.player.hp)}/{round(state.player.max_hp)} HP)",
+                summary=(
+                    "Try healing before a pursuer arrives" if model_obs.get("pursuit")
+                    else f"Heal safely ({round(state.player.hp)}/{round(state.player.max_hp)} HP)"
+                ),
                 action={"type": "heal"},
                 horizon_s=2.0,
                 expected_hp_delta=min(state.player.max_hp - state.player.hp, 35.0),

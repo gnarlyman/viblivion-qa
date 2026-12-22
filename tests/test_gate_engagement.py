@@ -551,6 +551,75 @@ def test_door_selection_requires_a_quiet_ingress_when_enabled(monkeypatch):
     assert not engagement.enabled(session)
 
 
+@pytest.fixture
+def pressured_door(monkeypatch):
+    # c79 seq 2697. Door pivot well above the player, usable approach 22 units away.
+    s, obs = room()
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setenv("VIBQA_DUEL_PRESSURED_RETURN", "1")
+    s.opt = SimpleNamespace(goal="kvatch_sigil")
+    s.name_of = lambda ref, base: "Scamp" if base == "0002D802" else "Dremora Caitiff"
+    guard = actor("FF00206F", "0002D802", [0, 1931, 68])
+    before = s.turns[0]["before"]
+    before.update(nearby=[guard], world_frame=25010, cflags=16, nearby_ok=1)
+    obs.update(mode=1, pos=[0, 22, 0], nearby_ok=1, world_frame=25996)
+    obs["nearby"][0].update(pos=[0, 1590, -97], los=0)
+    obs["nearby"][1].update(pos=[0, 1830, -97], hostile=1, los=1)
+    obs["nearby"][2].update(hostile=1)
+    return s, obs, before, guard
+
+
+def test_pressured_return_recovers_door_without_permission_to_cross(pressured_door, monkeypatch):
+    s, obs, _, _ = pressured_door
+    assert engagement._entry(s, "00001002") is None
+    assert engagement._fallback(s, obs) == {"door": "000000A2", "entry": "00000012", "walk": 22}
+    assert duel._kite_door(s, obs, engagement) == "000000A2"
+    assert duel.escape_door(s, obs) is None
+    assert not engagement.safe_to_cross(s, obs, "FF000001")
+    monkeypatch.delenv("VIBQA_DUEL_PRESSURED_RETURN")
+    assert duel._kite_door(s, obs, engagement) is None
+
+
+@pytest.mark.parametrize("condition", [
+    "single", "duplicate", "upstairs", "away", "stale", "unsampled", "other_goal", "interior",
+    "near", "alert", "missing_flag", "second_guard", "ledger", "new_sighting", "missing_pursuer",
+])
+def test_pressured_return_stays_narrow(pressured_door, condition):
+    s, obs, before, guard = pressured_door
+    if condition == "single":
+        obs["nearby"][1]["hostile"] = 0
+    elif condition == "duplicate":
+        obs["nearby"][1]["ref"] = obs["nearby"][0]["ref"]
+    elif condition == "upstairs":
+        obs["nearby"][1]["pos"][2] = 160
+    elif condition == "away":
+        obs["pos"][1] = 111
+    elif condition == "stale":
+        obs["world_frame"] = before["world_frame"] + 1201
+    elif condition == "unsampled":
+        before["nearby_ok"] = 0
+    elif condition == "other_goal":
+        s.opt.goal = "other"
+    elif condition == "interior":
+        before["cflags"] = 1
+    elif condition == "near":
+        guard["pos"] = [0, 1500, 0]
+    elif condition == "alert":
+        guard["hostile"] = 1
+    elif condition == "missing_flag":
+        del guard["hostile"]
+    elif condition == "second_guard":
+        before["nearby"].append(dict(guard, ref="FF002070"))
+    elif condition == "ledger":
+        s._attackers = {guard["ref"]: dict(cell="00001003", pos=[0, 3100, 0], dead=False)}
+    elif condition == "new_sighting":
+        obs["nearby"].append(dict(guard))
+    elif condition == "missing_pursuer":
+        prior = dict(obs, world_frame=25995, nearby=[actor("FF002011", "00000001", [0, 0, 0], alert=1)])
+        s.turns.append(dict(before=prior, after=prior))
+    assert engagement._fallback(s, obs) is None
+
+
 def test_a_second_committed_foe_stops_both_pull_and_escape():
     session, obs = room()
     obs["nearby"][1].update(hostile=1, los=1)
@@ -924,6 +993,79 @@ def test_wait_for_a_solo_follower_at_the_door(monkeypatch, event):
         n = 0 if event in ("control", "initially_visible") else 88 if event == "timeout" else 1
         assert actions == ["summon_wait"] * n
         assert result["outcome"] == "escape_aborted"
+
+
+@pytest.fixture
+def caitiff_at_exit(monkeypatch):
+    session, obs = room()
+    caster = dict(actor("FF002089", "00092D9A", [0, 1305, 0], alert=1), act=-1)
+    beast = dict(actor("FF0020D2", "000C8BCD", [0, 1335, 0], alert=1), act=-1)
+    door = "000000A2"
+    obs.update(pos=[0, 0, 0], target={"ref": door}, mode=1, hp=176, nearby=[caster, beast])
+    session.cur, session.seq = obs, 1
+    monkeypatch.setattr(engagement, "_fallback", lambda *_: {"door": door})
+    monkeypatch.setenv("VIBQA_DUEL_WAIT_SUMMON", "1")
+    monkeypatch.setenv("VIBQA_DUEL_SUMMON_WAIT", "1")
+    return session, obs, caster, beast
+
+
+@pytest.mark.parametrize("base, seconds", [
+    ("000C8924", 20), ("000C8BC9", 30), ("000C8BCD", 45), ("000C8BCE", 30),
+    ("0018BA22", 20), ("000C8BCB", 40), ("0018BA25", 30),
+    ("00034EA3", 0),  # ordinary Clannfear
+    ("000C8BCA", 0),  # Frost Atronach is outside the Caitiff's summon list
+])
+def test_caitiff_summon_wait_has_a_per_base_deadline(caitiff_at_exit, base, seconds):
+    session, obs, caster, beast = caitiff_at_exit
+    beast["base"] = "0x" + base
+
+    def step(tf, kind):
+        assert kind == "summon_wait" and tf.frames == 15
+        return dict(obs, frames_run=tf.frames)
+
+    session.step = step
+    budget = seconds + 2 if seconds else 0
+    assert engagement.wait_out_summon(session, caster["ref"]) == (4 * budget, 60 * budget, not budget)
+
+
+def test_clannfear_wait_uses_time_remaining_on_arrival(caitiff_at_exit):
+    from vibqa.play import navguide
+
+    session, obs, caster, _ = caitiff_at_exit
+    navguide.note_summons(session, dict(obs, world_frame=100))
+    obs["world_frame"] = 100 + 44 * 60 + 1
+
+    def step(tf, kind):
+        obs["world_frame"] += tf.frames
+        return dict(obs, frames_run=tf.frames)
+
+    session.step = step
+    # 59 frames remain, plus 120 frames for the corpse to appear. No corpse, no crossing.
+    assert engagement.wait_out_summon(session, caster["ref"]) == (12, 179, False)
+
+
+def test_clannfear_wait_needs_cover_and_confirmed_death(monkeypatch, caitiff_at_exit):
+    session, obs, caster, beast = caitiff_at_exit
+    monkeypatch.delenv("VIBQA_DUEL_SUMMON_WAIT", raising=False)
+    assert engagement.wait_out_summon(session, caster["ref"]) == (0, 0, True)
+    monkeypatch.setenv("VIBQA_DUEL_SUMMON_WAIT", "1")
+    # c49 seq 9024. The actual caster could see us at the door.
+    caster["los"] = 1
+    assert engagement.wait_out_summon(session, caster["ref"]) == (0, 0, True)
+    caster["los"] = 0
+    session.step = lambda *_: dict(obs, nearby=[caster], frames_run=15)
+    assert engagement.wait_out_summon(session, caster["ref"]) == (1, 15, False)
+    steps = 0
+
+    def expire(*_):
+        nonlocal steps
+        steps += 1
+        if steps == 180:
+            beast.update(dead=1, hostile=0)
+        return dict(obs, frames_run=15)
+
+    session.step = expire
+    assert engagement.wait_out_summon(session, caster["ref"]) == (180, 2700, True)
 
 
 def test_an_interior_teleport_is_not_an_exit_to_cleared_ground():

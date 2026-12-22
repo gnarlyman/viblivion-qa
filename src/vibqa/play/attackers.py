@@ -9,6 +9,7 @@ forgets a foe once its cell is left).
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
 from vibqa.play import protocol as P
@@ -72,12 +73,34 @@ def observe(session: Any, obs: dict | None) -> None:
             if ref not in ledger and (why := evidence(actor, previous.get(ref, {}), pos, gap, hurt)):
                 ledger[ref] = {"reason": why, "base": actor.get("base"), "first_cell": obs.get("cell_id")}
         if ref in ledger:
-            ledger[ref].update(cell=obs.get("cell_id"), pos=[round(v) for v in actor["pos"][:3]], dead=False)
+            entry = ledger[ref]
+            entry["dead"] = False
+            point = actor.get("pos")
+            if point and len(point) >= 3 and obs.get("cell_id"):
+                entry.update(cell=obs["cell_id"], pos=[round(v) for v in point[:3]],
+                             hp=actor.get("hp"), world_frame=obs.get("world_frame"))
     state["_attackers_prev"] = seen
 
 
 def outstanding(session: Any) -> dict[str, dict]:
     return {ref: e for ref, e in (session.__dict__.get("_attackers") or {}).items() if not e.get("dead")}
+
+
+def objective_enabled(session: Any) -> bool:
+    return (os.environ.get("VIBQA_DUEL_RETURN_ATTACKER") == "1"
+            and getattr(getattr(session, "opt", None), "goal", None) == "kvatch_sigil")
+
+
+def _last_seen(entry: dict, obs: dict) -> dict:
+    """One physical sighting. Never mix a new position with an older health reading."""
+    last = {"cell": P.fmt_id(P.parse_hex_id(entry.get("cell"))), "pos": entry.get("pos")}
+    hp = entry.get("hp")
+    if isinstance(hp, (int, float)) and math.isfinite(hp):
+        last["hp"] = round(hp, 1)
+    seen, now = entry.get("world_frame"), obs.get("world_frame")
+    if isinstance(seen, int) and isinstance(now, int) and now >= seen:
+        last["seconds_ago"] = round((now - seen) / P.SHIM_FPS, 1)
+    return last
 
 
 def preferred_refs(session: Any, obs: dict) -> set[str] | None:
@@ -102,9 +125,18 @@ def reminder(session: Any, obs: dict) -> dict | None:
     at, yaw = obs.get("pos"), P.yaw_deg_of(obs)
     nearby = {P.fmt_id(P.parse_hex_id(a.get("ref"))): a for a in obs.get("nearby") or []}
     rows = []
-    for ref, entry in sorted(left.items(), key=lambda item: item[0] not in nearby)[:6]:
+    objective = None
+    if objective_enabled(session):
+        # Keep the same target across cells and local threats. Match AI-362's return route.
+        search = getattr(session, "_attacker_search", None)
+        objective = search.ref if search and search.ref in left else next(iter(left))
+    order = sorted(left, key=lambda ref: (ref != objective, ref not in nearby))
+    for ref in order[:6]:
+        entry = left[ref]
         cell = P.fmt_id(P.parse_hex_id(entry.get("cell")))
         row: dict[str, Any] = {"ref": ref, "nearby": ref in nearby}
+        if objective:
+            row["last_seen"] = _last_seen(entry, obs)
         if hasattr(session, "name_of"):
             row["name"] = session.name_of(ref, P.fmt_id(P.parse_hex_id(entry.get("base")))) or ref
         if cell and hasattr(world, "place") and (place := world.place(cell)):
@@ -160,7 +192,13 @@ def reminder(session: Any, obs: dict) -> dict | None:
                  "known floor. Draw it back onto cleared ground before advancing.")
     else:
         hint += "Revisit missing foes at their last known location when safe."
-    return {"count": len(left), "foes": rows, "hint": hint}
+    reminder = {"count": len(left), "foes": rows, "hint": hint}
+    if objective:
+        reminder["objective"] = objective
+        if not rows[0]["nearby"]:
+            reminder["hint"] += (f" Once safe, return to {objective}'s last_seen location before advancing. "
+                                 "It may have moved. Confirm its death.")
+    return reminder
 
 
 def finish_refusal(session: Any, action: dict, before: dict | None) -> dict | None:

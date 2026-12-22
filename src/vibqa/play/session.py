@@ -31,6 +31,7 @@ from vibqa.play import (
     advancement,
     agenda,
     apparel,
+    attacker_route,
     attackers,
     belongings,
     breadcrumbs,
@@ -41,6 +42,7 @@ from vibqa.play import (
     curiosity,
     danger,
     dialogue_gates,
+    engagement,
     falls,
     floorroute,
     gather,
@@ -1009,6 +1011,10 @@ class PlaySession:
                     visible[k] = resources[k]
             if overload := care.encumbrance(obs):
                 visible["over_encumbered"] = overload
+            elif arrival := engagement.ring_entry(self, obs):
+                visible["ring_entry"] = arrival
+            elif reserve := care.arrow_reserve(self, obs, preview=decision_turn is not None):
+                visible["arrow_reserve"] = reserve
             if vampire := care.vampirism(obs):
                 visible["vampirism"] = vampire
                 if ("now" in vampire or "dawn" in vampire) and (near := self._nearest_shelter(obs)):
@@ -1026,14 +1032,7 @@ class PlaySession:
                     belongings.advise_injury(
                         visible, resources, self.magic, target, getattr(self, "heal_cost", None),
                     )
-                    if (
-                        visible["injury"].get("in_danger") and visible.get("mode") == "game"
-                        and care.retreat_spells(obs, self.magic)
-                    ):
-                        visible["injury"]["moving_heal"] = (
-                            "retreat with hostile ref and heal=true can attempt one self-heal while "
-                            "backing away. Allow time for the cast before HP becomes critical."
-                        )
+                    care.advise_heal_spell(visible, obs, self.magic)
         self._label_road_signs(visible)
         self_directed = self.new_game and self.goal.get("self_directed") is True
         if self_directed and visible.get("mode") == "game" and (fight := danger.engagement(visible)):
@@ -1212,6 +1211,9 @@ class PlaySession:
             visible["next_milestone"] = milestone
         if self.opt.allow_console:
             visible["tcl_enabled"] = bool(getattr(self, "tcl_enabled", False))
+        attacker_route.annotate(self, obs, visible, turn)
+        if attackers.objective_enabled(self) and (pending := attackers.reminder(self, obs)):
+            visible["unresolved_attackers"] = pending
         return visible
 
     def _senses(
@@ -1729,6 +1731,8 @@ class PlaySession:
             self._derive_body(after)
             self.cur = after
             navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
+            navguide.note_door_hop(self, before, after)  # AI-360: same-cell doors are a way back out too
+            navguide.note_summons(self, after)  # AI-361: a summon's age tells when it vanishes
             attackers.observe(self, after)  # AI-352: attackers must die before the goal's finish
             skills.note_gate_toggle(self, before, after, text)
             if self.model_world0 is not None:
@@ -2549,6 +2553,7 @@ class PlaySession:
         Groundling (60). It lost 34 HP for 19% of the ogre, two more joined, and it died. The model
         only saw `health_pct`, so a 60-health ogre at 100% looked the same as a wolf at 100%.
         """
+        PlaySession._mark_summons(self, visible, obs)
         beaten = getattr(self, "beaten", None) or {}
         strong = getattr(self, "too_strong", None) or {}
         if not beaten and not strong:
@@ -2577,6 +2582,26 @@ class PlaySession:
                 f"({best['name']}, which cost you {best['you_lost']} HP). Expect a long fight; avoid it "
                 "unless you are at full health with a way to heal, "
                 "and break off if the first exchange goes badly."
+            )
+
+    def _mark_summons(self, visible: dict, obs: dict) -> None:
+        """AI-361 sig_c49/c31: a Caitiff's Clannfear killed both runs that met one, 32-36 s after it was cast;
+        it vanishes at 45 s, and with its caster. Say so, so the model can wait it out or go for the caster.
+        On with the duel's wait (VIBQA_DUEL_SUMMON_WAIT=1)."""
+        if os.environ.get("VIBQA_DUEL_SUMMON_WAIT", "0") != "1":
+            return
+        raw ={str(e.get("ref", "")).upper().replace("0X", ""): e for e in obs.get("nearby") or ()}
+        for item in visible.get("nearby") or ():
+            if not item.get("hostile") or item.get("dead"):
+                continue
+            e = raw.get(str(item.get("ref", "")).upper().replace("0X", ""))
+            left = navguide.summon_left(self, obs, e) if e else None
+            if left is None:
+                continue
+            item["summoned"] = (
+                f"A summoned creature: it vanishes in about {round(left)} s, or at once if its caster dies. "
+                "If it is stronger than you, keep away from it (out of its sight, or back through a door) "
+                "until then rather than fighting it."
             )
 
     @staticmethod
@@ -3955,7 +3980,7 @@ class PlaySession:
             if limit := self._play_limit(model_turn):
                 return limit
             mobs = self._model_obs(self.cur, model_turn, last)
-            if self.trail:
+            if self.trail and "attacker_search" not in mobs:
                 self.breadcrumb = self.trail.offer(self.cur, mobs)
                 if self.breadcrumb:
                     mobs["breadcrumb"] = breadcrumbs.for_driver(self.breadcrumb)
@@ -3964,7 +3989,8 @@ class PlaySession:
                 locked = _guide_lock(mobs)
                 if sent.get("reason") == "locked" or (mobs["mode"] == "game" and not locked):
                     self._shown_lock = locked
-                self.guidance = self.guide.guidance(model_turn, sent if "page" in sent else None)
+                override = "page" in sent or "attacker_search" in mobs
+                self.guidance = self.guide.guidance(model_turn, sent if override else None)
                 self.guidance["driver"] = self.driver.name
                 if mobs["mode"] == "game":
                     self._arrival = False
@@ -3986,6 +4012,8 @@ class PlaySession:
             hasty = PlaySession._hasty_give_up(self, action) if actor == "model" else None
             if hasty is None and actor == "model":
                 hasty = attackers.finish_refusal(self, action, self.cur)
+                if hasty:
+                    attacker_route.begin(self, model_turn)
             if action["type"] in ("done", "give_up") and not hasty:
                 rec = {
                     "turn": self.turn_index,
@@ -4394,6 +4422,9 @@ class PlaySession:
                     )
                     return {**answer, **matches}
                 if action["topic"] == "guide":
+                    search = getattr(self, "_attacker_search", None)
+                    if search and search.instruction:
+                        return {**answer, "outcome": "read", "passage": {"instruction": search.instruction}}
                     if not self.guide:
                         return {**answer, "outcome": "unavailable"}
                     place = ""
@@ -4520,6 +4551,11 @@ class PlaySession:
                     "hint": "That survey hit is a road sign, not a town: it only points the way. "
                             "Pick a door, gate or place instead.",
                 }
+            # AI-363: the same survey index can mean a long trip or a short escape.
+            if os.environ.get("VIBQA_DUEL_ESCAPE_PAUSE") == "1" and not hit.get("_attacker"):
+                ctrl = getattr(self, "_situation_ctrl", None)
+                if ctrl and ctrl.critical_escape(action):
+                    return lambda: vision.approach(self, hit, escape=True)
             return lambda: vision.approach(self, hit)
         if typ == "drop":
             return lambda: skills.menu_select(self, action["option"], drop=True)

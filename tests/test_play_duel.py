@@ -68,6 +68,46 @@ def test_pick_opponent_keeps_the_engaged_foe_until_another_presses_in():
     assert duel._pick_opponent([cur, other], cur, cur.ref) is other
 
 
+def test_a_backed_off_weak_foe_stays_the_target_over_a_fresh_one_pressing_in(monkeypatch):
+    # sig_c61 seq 3506: Caitiff 2090 at 17/84 stepped back to 218, Scamp 208E (full) swinging from 181.
+    def pair():
+        cur = _view(d=218.0, act=-1)
+        cur.hp, cur.frac = 17.0, 17.0 / 84.0
+        fresh = _view(d=181.0, act=duel.ACT_ATTACK)
+        fresh.ref = "FF000002"
+        return cur, fresh
+
+    cur, fresh = pair()
+    assert fresh.melee_threat
+    assert duel._pick_opponent([cur, fresh], cur, cur.ref) is fresh  # flag off: today's swap
+    monkeypatch.setattr(duel, "FINISH_WEAK", True)
+    cur, fresh = pair()
+    assert duel._pick_opponent([cur, fresh], cur, cur.ref) is cur
+    cur.d = 420.0  # well away: the one on us comes first again
+    assert duel._pick_opponent([cur, fresh], cur, cur.ref) is fresh
+    cur.d = 218.0  # only the one already engaged is held this far out
+    assert duel._pick_opponent([cur, fresh], fresh, None) is fresh
+
+
+def test_a_foe_under_one_landed_blow_is_finishable(monkeypatch):
+    # sig_c65 seq 3443-3697: Caitiff 2093 at 6.8/84; landed blows that duel 9.6-10.8, but per_strike 6.6
+    # (misses and weak bashes in) put the last-hit line at 3.3, and no tap was thrown for 250 ticks.
+    v = _view(d=140.0)
+    v.hp = 6.8
+    v.reach.ledger = {"bash": [6.0, 22.1, 37.5], "power_recoil": [15.0, 178.5, 39.9],
+                      "tap_recoil": [10.0, 4.9, 9.4]}
+    blows = [9.6, 10.8, 10.6, 10.2, 10.3]
+    assert round(v.reach.per_strike, 1) == 6.6
+    assert not duel._finishable(v, blows)  # flag off: today's 3.3 line
+    monkeypatch.setattr(duel, "LAST_LANDED", True)
+    assert duel._finishable(v, blows)
+    assert not duel._finishable(v, [10.3])  # one blow is not a measure
+    v.hp = 9.0  # 0.8 x 10.2 = 8.2: one blow may not end it
+    assert not duel._finishable(v, blows)
+    v.hp = 2.0
+    assert duel._finishable(v, [])  # LAST_HP still holds
+
+
 def test_reach_learns_landed_blows():
     r = duel.Reach()
     for d in (120.0, 140.0, 160.0):
@@ -184,6 +224,33 @@ def test_strike_ledger_rules_out_a_losing_class_after_exploring():
         r.book("power_recoil", 6.0, 6.0)
         r.book("tap_recoil", 4.0, 0.5)
     assert not r.power_on_recoil()
+
+
+def test_a_seeded_ledger_starts_from_the_campaign_and_still_learns():
+    # AI-352 one-on-one strikes, c06 and c13-c42 (var/agent-chat/strike_ledger_seed.json).
+    seed = {
+        "0x0002D802": {  # gate Scamp
+            "power_idle": [60, 384.8, 426.2], "bash": [26, 110.7, 171.3], "tap_recoil": [8, 34.6, 51.8],
+            "power_recoil": [64, 1006.2, 84.5], "lunge_follow": [87, 1195.6, 698.3],
+            "spell_open": [89, 1226.8, 163.3],
+            "power_bow": [2, 0.0, 30.0],  # too rare: the prior stays
+            "not_a_class": [50, 1.0, 1.0],
+        },
+        "0x0003E9CC": {"power_idle": [16, 225.5, 102.2]},  # Clannfear Runt: idle power attacks pay
+    }
+    control = duel.Reach()  # unseeded: the lab prior lets the losing classes be tried first
+    assert control.worth("power_idle") and control.worth("bash") and control.worth("tap_recoil")
+    scamp = duel.seeded_reach("0x0002D802", seed)
+    assert not scamp.worth("power_idle") and not scamp.worth("bash") and not scamp.worth("tap_recoil")
+    assert scamp.worth("power_recoil") and scamp.worth("lunge_follow") and scamp.worth("spell_open")
+    assert scamp.power_on_recoil()
+    assert "power_bow" not in scamp.ledger and "not_a_class" not in scamp.ledger
+    assert scamp.ledger["power_idle"][0] == duel.SEED_CAP  # shrunk: this life's strikes still count
+    for _ in range(6):
+        scamp.book("power_idle", 14.0, 0.0)  # this foe does not hit back: it comes back into use
+    assert scamp.worth("power_idle")
+    assert duel.seeded_reach("0x0003E9CC", seed).worth("power_idle")
+    assert duel.seeded_reach("0x00099999", seed).ledger == {}  # an unknown kind starts as before
 
 
 def test_finish_margin_keeps_a_won_fight():

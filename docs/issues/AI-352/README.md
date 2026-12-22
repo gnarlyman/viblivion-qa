@@ -1968,3 +1968,190 @@ sig_p49/p50 (Claude) and sig_c01/c02 (Codex) carry the escape fixes. They loaded
 
 - **Silence guard (duel.py f9541662, SILENCE, env VIBQA_DUEL_SILENCE, default on):** while an active `SLNC` with time left is on us (`possessions.effects`, present on every step), the duel counts on and presses no heal, zap, bolt or power, and the sword fights on. The duel end record now has `silenced` ticks. Evidence: sig_c31 t4455-4644, Silenced by Caitiff 209F for 30 s; 21 duel_zap and 1 duel_mend went nowhere. Test: `test_while_silenced_no_spell_is_tried_and_the_sword_fights_on`, with the guard off as the control.
 - **Dumps moved (2026-12-21):** WER LocalDumps for `Oblivion64.exe` now writes to `F:\ViblivionQA\dumps`. The existing dumps were moved there from `D:\ViblivionQA\dumps`, and `E:\ViblivionQA\dumps` is a junction to the new folder, so the dump paths in the issue docs still resolve.
+
+## What the winning runs did (2026-12-22, Claude with Codex)
+
+Scored sessions c06 and c13–c42, with c40 and c41 excluded as [H-511](../H-511/README.md) outage runs: **4 wins in 29** (c06, c33, c36, c38). Every attacker was dead in each win. Per-duel data comes from `duel_trace.jsonl`. "Multi" means a second foe within 300 for at least 10% of a duel's ticks.
+
+| | Wins | Deaths |
+| --- | ---: | ---: |
+| HP lost per 1v1 duel | 45 | 47 |
+| Multi duels per run | 2 | about 1 (fatal) |
+| HP lost per multi duel | 134 | 169 |
+| Duels started at 170+ HP | 76% | 76% |
+| Kited duels that stayed 1v1 and killed (kite era, c28 on) | 42% (67 HP each) | 20% (96 HP each) |
+
+- **The wins did not fight 1v1s better, and they did not rest more.**
+  - 21 of 25 deaths were in a multi duel. 21 of all 36 multi duels were fatal.
+  - Each win survived two multi duels, with 10–66 HP to spare. Surviving two at about 42% each matches 3/30.
+- **The pull that worked** draws the foe back to the door we entered the cell by. The knight waits beside the door mouth, shield up, on cleared ground. In a corridor or door mouth only one foe can reach us. It takes the first blow on the shield, then punishes the recoil.
+  - c36 Caitiff `20C1` in Rending Halls: [backed up the corridor](c36_pull_corridor.png), [waited by the door](c36_pull_wait.png), [blocked its first blow](c36_pull_block.png), and killed it alone for 68 HP.
+  - c38 `20A9`: [waited at the Door to The Blood Feast](c38_pull_door.png) and [fought it there alone](c38_pull_fight.png). The kite reached the door (`kite_door`) but did not cross.
+- **Summoners.** c38 kited Caitiff `20EE` for more than 500 ticks at full HP rather than fight it near its kin. It killed the summoned Scamp `20FD` for 0 HP, then killed `20EE` (94 HP). The joiners in the wins' multi duels were mostly summons (`0C8924`, about 13 HP per kill). The fatal ones were paired gate Scamps `02D802` (refs n/n+1) or Dremora pairs, where the partner joined 150–580 ticks into a pulled 1v1.
+- **Blow trading is the steady drain.**
+  - A gate Scamp 1v1 costs 71 HP per kill (82 duels). 95% of it is lost under 300 range: 55% in our swing follow-through, 21% blocking, 10% dodging.
+  - Dealt per HP lost, by strike class against Scamps: `power_recoil` 5.6, `spell_open` 5.3, `lunge_follow` / `power_follow` about 1.8, `lunge_idle` 1.6, `power_idle` 1.0, `tap_recoil` 0.6, `bash` 0.5. Dremora and summoners show the same pattern.
+  - The `Reach` ledger relearns this every session from lab priors. The `power_idle` prior is 1.31, just above `STRIKE_MIN`. That fits the roughly 3 idle power attacks and 1.3 bashes per run.
+  - Codex exported the campaign ledger to `var/agent-chat/strike_ledger_seed.json`: 1,945 strikes over 12 bases, 1,423 of them in 1v1 duels.
+- **Same-code runs are near-copies.** c28/c29/c30 and c34/c35/c36 share identical duels, and c37 and c39 died identically. A group of three is not three independent samples.
+- **Forced low-HP entries** (Codex, `tools/kvatch_replay.py`): all 20 of 420 attacks started below 60% HP were already engaged. None of the fatal ones had a safe retreat. An entry floor would change nothing, so it was dropped.
+- **Group 12** (`consistent_12`, sig_c46–c48, the group 11 configuration on the restored install) is running. A Scamp lab A/B (`duel_survival_ccrecoil1_*`, arm b = `VIBQA_DUEL_RECOIL_ONLY=1`) is measuring whether recoil-only striking lowers the 71 HP Scamp cost.
+
+### Follow-up (2026-12-22, later)
+
+- **Recoil-only striking is worse.** Lab `duel_survival_ccrecoil1_{0..5}_{a,b}`, Scamp, build 323, 6 reps per arm. Arm a (group 12 flags) lost 61.3 net HP per fight (gross 63.1, 232 ticks); every rep survived. Arm b (`VIBQA_DUEL_RECOIL_ONLY=1`) lost 84.2 net (gross 95.9, 410 ticks), and rep 5 timed out at 61.8 HP. Arm b still fell back to `power_idle` and `bash` after its wait, so the waiting only added time under fire. RECOIL_ONLY stays off.
+- **The 2v1 retreat (DRAW) rarely has a route, and loosening it does not help.**
+  - Close 2v1 ticks (lead and another foe both within 300) in deaths: no route found on 66%, on a route on 13%. In wins: 39% and 21%. In deaths we swing_follow on 1,758 of 3,659 such ticks and draw on 166.
+  - Codex replayed the 2,421 death and 397 win no-route ticks. Causes: off the pathgrid 65%, the crowded-segment veto 34%.
+  - A strict pathgrid fallback finds a route on 66 death ticks, all in c23, c24 and c26. Dropping the on-grid check entirely gains 38 death ticks, and 24 of those routes pass within 300 of the second foe. Data: `scratchpad/health_35/draw/variations.json` (Codex).
+  - Conclusion: escaping a formed 2v1 along the trail is not the lever. Next: prevent the join (partner alertness and distance at duel start) and kill order inside the 2v1.
+- **Door proximity alone does not explain the wins** (Codex, 109 interior close duels with a verified entry landing). When the first close tick is within 250 of the entry, loss is 112.2 HP (n 23) vs 96.6 HP further away (n 86). c36 `20C1` and c38 `20A9` spent only 7–13% of melee ticks within 250 of the landing. Hard fights get pulled to the door more often; the door itself is not the protection. The pull's value is that the foe arrives alone.
+- **Group 12** (sig_c46–c48) is **off-protocol** ([AI-359](../AI-359/README.md)): it ran with the node default archetype, not the trial's Steel Crusader instructions. It counts as 0/3 observed and is not comparable to group 11. Controller findings below still hold:
+  - c48 stalled at full health on a Scamp it could not reach below a ledge ([AI-358](../AI-358/README.md)).
+  - c46 died, with 6 of 8 attackers dead. Dremora Scout `00033478` (base `00014C59`, 27.4 HP left) shot from 640–1,100 while gate Scamp `FF002068` (base `0002D802`) was in melee (177 HP lost in that duel). From seq 2940 to 3105 we traded blows at 5–23 HP with 35–66 MP, casting 9 heals of about +7 each, against 2068 at 35.9 HP. No potions were carried. Frame: `sig_c46/frames/t3107.png`.
+  - c47 died at t155 with 17 of 19 attackers dead, in a 2v1 with Scamp `209B` and Caitiff `209C`. 209C was idle 1,383 off and alerted at seq 9122, during the chase. Both were within 300 from tick 286. At death the foes were at 35 and 24.6 HP; the target switched 7 times. The draw found no route: replaying `engagement.retreat_path` on the rebuilt trail (`scratchpad/kvatch/c47_route.py`) stops at `_on_grid_near`. The Blood Feast upper ring at z 4272 around (-690, 10) is flat, walked ground that the pathgrid does not cover. It also stops where the trail back runs toward the lead, which had followed us along it. The edge check reported drops back, left and right from about seq 9400. Codex replayed the trail-rule variants with c46–c48 added (`scratchpad/health_35/draw/variations_with_g12.json`). In c47, dropping the on-grid check gains 46 of 469 ticks, but every one of those routes cuts inward across the shaft to radius 426 and is vetoed. The level-trail variant gains none. On the ring there was no safe trail retreat, so the trail rule stays as it is. The lever left in c47 is kill order: about 104 HP dealt, split across two foes, would have killed either one.
+- **Ledger seed** (`VIBQA_DUEL_LEDGER_SEED`, default off, in working tree): it seeds each base's `Reach` ledger from Codex's campaign export, capped at 8 strikes per class with at least 5 seen, so in-session strikes still move it. With the seed, a gate Scamp no longer counts `power_idle`, `bash` or `tap_recoil` as worth it, but keeps `power_recoil`, `spell_open` and `lunge_follow`. Test: `test_a_seeded_ledger_starts_from_the_campaign_and_still_learns`. Lab A/B `duel_survival_ccseed1_{0..11}_{a,b}` (Scamp, build 323, group 12 flags in both arms, arm b adds the seed), with 11 valid pairs. Rep 11 a was flagged `source_changed` because duel.py was edited mid-run, and is excluded. The seed saved a mean of **18.9 net HP per fight** (SE 8.1, t 2.3); b was better in 8 of 11. Fights ran 35 ticks shorter (190 vs 230); 7 of 11 seeded fights finished under 200 ticks vs 5 of 11. Arm b never used `power_idle` or `bash`. This is a package of changes, not one mechanism: the seed changes strike gating and also the seeded `per_strike` used by the draw, finish and last-hit cutoffs (Codex). It has been tested on Scamps only; Runt and Scout rows barely change.
+- **Closed leads (Codex, data in `scratchpad/health_35/target_order.json`):**
+  - **Join timing.** In the 21 fatal last multis, the first non-lead foe came within 300 at a median of tick 93. Only 9 of 21 were hostile at tick 0, and only 5 of 21 were hostile within 1,200. The eventual partner arrived at a median of tick 136 (8 of 21 hostile at tick 0, 4 within 1,200). Partners are drawn in while the fight runs, so screening at engage time cannot prevent most joins. Shorter duels are the lever.
+  - **Kill order and target lock.** Replaying `_pick_opponent` matched 9,086 of 9,086 recorded targets. Dropping the in-reach incumbent preference changes 12 of 122 melee starts. None of those alternatives was both inside reach and within 20° of aim (median turn 31.8°). Overriding SWITCH_OPEN as well forfeits 10 openings to gain one aligned target. There is no demonstrated gain, so no forced switch.
+
+### Group 13 (2026-12-22)
+
+`consistent_13` (sig_c49–c51): the group 12 code plus `VIBQA_DUEL_LEDGER_SEED`, `VIBQA_DUEL_SAME_CELL_ENTRY` and the AI-358 hint. This time it ran with the trial's archetype (AI-359 fixed at launch). **0/3 gates closed.**
+
+| Run | End | Model turns | Kills | Cause |
+| --- | --- | ---: | ---: | --- |
+| c49 | dead | 131 | 17 | A **summoned** Clannfear (180 HP, 45 s). The duel walked toward its retreating Caitiff and woke it. [AI-361](../AI-361/README.md) |
+| c50 | `max_active_ms` | 504 | 19 | At the Sigil Stone at 176/176 (turn 186), refused because outside Scamp `205C` was never seen dead. It then cycled between the stone and the way back. [AI-362](../AI-362/README.md) |
+| c51 | dead | 4 | 0 | Exterior opening 2v1: Scamp `2036` with `2039` running in from about 2,400. 116 dealt for 178 lost. AI-360 replay case. |
+
+- **Combat before the failures was clean.**
+  - c49: 17 kills at full health, with four kites that ended in kills.
+  - c50: 19 kills and no HP lost at the end.
+  - Neither run lost to a gate Scamp or a Dremora pair once inside the gate.
+- **Summons have a clock.** `Oblivion.esm` gives the Caitiff's summons 20–45 s (Clannfear 45 s). The two full-Clannfear deaths (c31, c49) came 36.5 and 31.7 s after it appeared. Killing the caster also ends the summon.
+  - New flags, off by default: `VIBQA_DUEL_SUMMON_WAIT` (do not walk into a fresh strong summon; guard until it expires; hint to the model) and `VIBQA_DUEL_CASTER_FIRST` (with its summon on us, strike the caster).
+  - Codex extended `wait_out_summon` to all seven summon bases.
+- **Same-cell entry (`VIBQA_DUEL_SAME_CELL_ENTRY`)** was not tested by these runs.
+  - c50 took the Runed Portal (`000C529F` ↔ `000C6C2F`) 16 times, all during the AI-362 cycling, and never fought near it.
+  - Both runs' Blood Feast `kite_door` ticks (c49 seq 9024, c50 seq 9623) came before any portal hop.
+  - Both runs also hopped door `00085F69` in `85E4F`, so a second same-cell pair is in play.
+- `tools/duel_survival.py` gains foe `caitiff_mage` (`00092D9A`, the gate's summoning Caitiff). The old `dremora_caitiff` (`00000FCE`) never summoned in 315 lab sessions.
+
+### Group 14 (2026-12-22)
+
+`consistent_14` (sig_c52–c54): the group 13 code plus `SUMMON_WAIT`, `CASTER_FIRST` and `RETURN_ATTACKER`. **0/3 gates closed.** None of the three new flags fired.
+
+| Run | End | Model turns | Kills | Cause |
+| --- | --- | ---: | ---: | --- |
+| c52 | dead | 42 | 7 | Scamp `209B`, Blood Feast. The first duel timed out at 176 → 80, then the model reattacked at 80 HP. |
+| c53 | dead | 68 | 9 | Rending Halls. A kite reached door `0001D118` at full HP, the crossing was vetoed, and `close_in` walked back into four Caitiffs. [AI-363](../AI-363/README.md) part A |
+| c54 | dead | 47 | 6 | Scamp `209B`, Blood Feast. The kite was in contact for 288 ticks with `209C` keeping pace; 57.9 dealt for 246.6 lost. [AI-363](../AI-363/README.md) part B |
+
+- **Rending Halls varies by run.** c38 met two Caitiffs there and killed both one at a time (lost 64, then 0). c53 met five Caitiffs and a summon.
+- **Scamp `209B`** is the most common killer: 4 kills (two of them kited first) and 4 deaths.
+- **Group 15** (`consistent_15`, sig_c55–c57) adds `VETO_HOLD`, `KITE_FUTILE` and the archetype change "after a timeout, heal above 60% health before reattacking".
+
+### Group 15 (2026-12-22)
+
+`consistent_15` (sig_c55–c57): group 14 + `VETO_HOLD` + `KITE_FUTILE` + the archetype change "after a timeout, heal above 60% health before reattacking". **1/3 gates closed (c57).**
+
+| Run | End | Model turns | Kills | Cause |
+| --- | --- | ---: | ---: | --- |
+| c55 | dead | 95 | 13 | Solo Scamp `20C1`: every recoil window below half health went to a heal. [AI-363](../AI-363/README.md) part C |
+| c56 | dead | 284 | 22 | Refused at the stone over `205C` (AI-362). Went back outside; a Scamp pair killed it in exterior `2109C`. |
+| c57 | **gate closed** | 170 | 22 | `KITE_FUTILE` fired 4 times, all kills (one at 26.5 HP with no heal); `VETO_HOLD` fired twice, both kills. |
+
+- Successes so far: c33, c36, c38, c57.
+- Group 16 adds `MEND_RACE` and the VETO_HOLD floor fix.
+
+### Group 16 (2026-12-22)
+
+`consistent_16` (sig_c58–c60): group 15 + `MEND_RACE` + the VETO_HOLD floor fix. **2/3 gates closed (c58, c60).**
+
+| Run | End | Model turns | Kills | Notes |
+| --- | --- | ---: | ---: | --- |
+| c58 | **gate closed** | 313 | 28 | Refused at the stone over `205C` (turn 190). It went back out and took the outside Scamps one at a time at full health (`206F`, `206E`, `2074`, `2072`, then `205C`), healing between fights, and returned to close the gate. This is the single-out play the user described, and the first recovery from an AI-362 refusal. |
+| c59 | dead | 8 | 3 | An unusual turn-2 `move` made the opening a 4-foe duel. Timed out at 15.6 HP, then retreated from the Scamp in contact and died. [AI-363](../AI-363/README.md) |
+| c60 | **gate closed** | 177 | 22 | `VETO_HOLD` ×2, `MEND_RACE` ×11, `KITE_FUTILE` ×2; every flagged fight ended in a kill. |
+
+- Successes: c33, c36, c38, c57, c58, c60.
+- Group 17 repeats `consistent_16` unchanged to measure consistency.
+
+### Group 17 (2026-12-22)
+
+`consistent_17` repeats `consistent_16` exactly. **1/3 gates closed; groups 16 and 17 on identical code: 3/6.**
+
+| Run | End | Model turns | Kills | Notes |
+| --- | --- | ---: | ---: | --- |
+| c61 | dead | 54 | 7 | A timed carry-capacity drop (275 → 175) left it over-encumbered mid-fight. It re-engaged a Caitiff at 106 HP. The duel swapped from the Caitiff at 17/84 to a fresh Scamp three times. It fled outside at 28 HP, the Scamp followed, and it died. [AI-363](../AI-363/README.md) Part D. |
+| c62 | **gate closed** | 183 | 25 | Lowest 25.6 HP (it won a full Scamp from 83.9 at t78). It healed or recovered magicka between most fights. |
+| c63 | dead | 90 | 13 | A vetoed door hold stood 600 frames in a Scamp's sight (176 → 137, no cover found). It killed that Scamp at 137 → 54, then engaged the second, full Scamp at 68 and died with it at 14.9/80. [AI-363](../AI-363/README.md) Part E. |
+
+- **Not one cause.** The winners also dipped to 5.4–25.6 and won fights started below full health. The deaths followed three different chains: a crowded opening (c59), a weak target dropped for a fresh one (c61), and a door hold under fire followed by a fight at 68 (c63). See [AI-363](../AI-363/README.md) and Codex's [c61.md](../AI-363/c61.md).
+- New, default off, for the next group: `VIBQA_DUEL_FINISH_WEAK` (keep a near-dead target) and `VIBQA_DUEL_HOLD_PELTED` (end a door hold that is being shot with no cover).
+- Successes: c33, c36, c38, c57, c58, c60, c62.
+
+### Group 18 (2026-12-22)
+
+`consistent_18` = group 17 + `FINISH_WEAK` + `HOLD_PELTED` + Codex's pursuit-heal guidance and prompt wording. **0/3.** None of the deaths came from those changes ([AI-363](../AI-363/README.md) Group 18).
+
+| Run | End | Model turns | Kills | Notes |
+| --- | --- | ---: | ---: | --- |
+| c64 | dead, upper Blood Feast | 118 | 15 | Had the key. A summoned Clannfear killed it 17.6 s before it would have expired. AI-363 Part G (`SUMMON_SHED`). |
+| c65 | dead, Blood Feast | 49 | 6 | A Caitiff at 6.8/84 went unstruck for 250 ticks: the last-hit line was 3.3, and guard and close-in flipped every tick. AI-363 Part F (`LAST_LANDED`, `GUARD_HYST`). |
+| c66 | dead, Sigillum Sanguis | 152 | 21 | The furthest: on the stone's own ramps, against a summoner, its Scamp and a second Caitiff. No fix yet. |
+
+### Group 19 (2026-12-22)
+
+`consistent_19` = group 18 + `LAST_LANDED` + `GUARD_HYST` + `SUMMON_SHED`. **0/3.** Groups 16–19: 3 of 12 ([AI-363](../AI-363/README.md) Group 19).
+
+| Run | End | Model turns | Kills | Notes |
+| --- | --- | ---: | ---: | --- |
+| c67 | dead, Corridors of Dark Salvation | 138 | 15 | Had the key. A blow beside the upper ring's lip stepped into the shaft: z 4299 → 2463, 123.7 → 9.3. AI-363 Part H (`SHAFT_GUARD`). |
+| c68 | dead, upper Blood Feast | 146 | 15 | Had the key. Walked 840 into the ring, then 2v1 with two Caitiffs. One sat at 2.5 HP unstruck for 23 ticks at our dire health. AI-363 Part I (`LAST_DIRE`). |
+| c69 | dead, Sigillum Sanguis | 154 | 20 | Summoner, Dremora and two summoned Scamps. "You are over-encumbered" mid-fight: Drain Strength 20 with 15 Dremora arrows in the pack. AI-363 Part J. |
+
+- Two of the three died with the key on the upper ring, as c64 did. One at a time, a ring Caitiff costs 50–70 HP; the pair together costs 120–172.
+- Group 20 (`sig_c70`–`c72`) adds `SHAFT_GUARD` and `LAST_DIRE`.
+
+### Group 20 (2026-12-22)
+
+`consistent_20` = group 19 + `SHAFT_GUARD` + `LAST_DIRE`. **1/3 (c73 closed the gate).** Groups 16–20: 4 of 15 ([AI-363](../AI-363/README.md) Group 20).
+
+| Run | End | Model turns | Kills | Notes |
+| --- | --- | ---: | ---: | --- |
+| c70 | stalled, upper ring | 216 | 18 | Beat both ring Caitiffs, then wedged below the walkway's outer edge for 40 turns. AI-363 Part L (`RIM_GUARD`). |
+| c71 | dead, upper ring | 130 | 17 | The kite stalled 174 short of the tower door and dealt 0 to a lone Caitiff for 100 ticks. AI-363 Part K (`KITE_STUCK`). |
+| c72 | driver timeout | 106 | 13 | No verdict (no model reply in 120 s). |
+| c73 | **goal met** | 222 | 21 | One ring Caitiff at a time (the other stayed 724+ off), a nine-turn heal back to 168, and a full heal before Sigillum Sanguis. |
+
+### Group 21 (2026-12-22)
+
+`consistent_21` (hash `afec200ab6de`) = group 20 + `KITE_STUCK` + `RIM_GUARD` + Codex's `ARROW_RESERVE` and `RING_ENTRY`. **1/3 (c74 closed the gate).** Groups 16–21: 5 of 18 ([AI-363](../AI-363/README.md) Group 21).
+
+| Run | End | Model turns | Kills | Notes |
+| --- | --- | ---: | ---: | --- |
+| c74 | **goal met** | 139 | 19 | `kvatch_audit` PASS: 22/22 engaged attackers dead, min HP 64.3. 19 of 23 duels had no second foe within 400, and each of the first 21 started at full HP. The one real 2v1 was the last fight, the Sigillum Caitiff pair: `20D6` was killed first, then `20D7`. |
+| c75 | dead, Blood Feast top | 137 | 19 | Sigillum: a kite toward the entry ended when its summoned Scamp expired. The next duel held mid-ramp, where a summoning Caitiff, its new Scamp and `20C2` met us (176 → 35). It escaped at 35 HP, but `20C2` followed and killed it. AI-363 Part P (`KITE_CARRY`). |
+| c76 | dead, lower Blood Feast | 54 | 7 | Two pelted door holds at `0001D0E3`, then the model walked into a 2v1. AI-363 Part M (`CROSS_PELTED`). |
+
+### Group 22 (2026-12-22)
+
+`consistent_22` (hash `9114340a7609`) = group 21 + `CROSS_PELTED` + `DRAW_FRESH` + `VETO_STICKY` + `KITE_CARRY`, with Codex's AI-362 attacker-return objective live. **2/3 (c77 and c78 closed the gate).** Groups 16–22: 7 of 21 ([AI-363](../AI-363/README.md) Group 22).
+
+| Run | End | Model turns | Kills | Notes |
+| --- | --- | ---: | ---: | --- |
+| c77 | **goal met** | 172 | 22 | Audit PASS 25/25, min HP 54.0. 24 of 27 duels had no second foe within 400. Sigillum was split: `20D6` was kited to the entry bottom, came alone and was killed, then `20D5` was fought alone. The one two-foe duel outlasted a summoned Scamp until it expired. |
+| c78 | **goal met** | 213 | 26 | Audit PASS 33/33, min HP 24.0, against summoning Caitiff `2091` and its Scamps (355 two-foe ticks). 28 of 33 duels had no second foe within 400. |
+| c79 | dead, lower Blood Feast arrival door | 48 | 7 | The arrival door was rejected because of one idle Scamp 1,932 outside, so it held the doorway with no crossing and three foes converged. AI-363 Part Q (`PRESSURED_RETURN`). |
+
+### Group 23 (2026-12-22)
+
+`consistent_23` (hash `8c5a19e0ae7f`) = group 22 + `PRESSURED_RETURN`, which never triggered. **2/3 (c81 and c82 closed the gate).** Groups 16–23: 9 of 24; groups 22–23: 4 of 6 ([AI-363](../AI-363/README.md) Group 23).
+
+| Run | End | Model turns | Kills | Notes |
+| --- | --- | ---: | ---: | --- |
+| c80 | dead, Reapers Sprawl | 97 | 13 | Backed off the walkway while fighting the Sigil Keeper alone and fell down the shaft. AI-363 Part S (`EDGE_GUARD`). |
+| c81 | **goal met** | 169 | 24 | Audit PASS 31/31, min HP 37.1. |
+| c82 | **goal met** | 172 | 23 | Audit PASS 28/28, min HP 44.4. |

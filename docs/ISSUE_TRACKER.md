@@ -20,7 +20,7 @@
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
 | **Static Audit Candidates (`S-*`)** | **183** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **70** | Includes partial fixes and opt-in mitigations. |
-| **Open AI Play Issues (`AI-*`)** | **31** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
+| **Open AI Play Issues (`AI-*`)** | **38** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **121** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
 | **~~Resolved Harness / QA / Oracle Items~~** | **136** | Includes H-116, H-187, H-450, H-501 and H-506. |
 | **~~Resolved AI Play Items~~** | **270** | Includes `AI-8..AI-30` New Game harness fixes, `AI-31` AI preview ordering, `AI-32` injury advice, `AI-34..AI-36` AI play and comparator fixes, and `AI-37..AI-248` campaign and investigation fixes |
@@ -391,7 +391,7 @@
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
-| **[H-259](issues/H-259/README.md)** | Harness / QA Shim | **OPEN on build 135.** | Per-frame worker wait hit its 200 ms timeout on hundreds of consecutive frames during a hunt. | [L5_terra_02](issues/H-259/README.md) |
+| **[H-259](issues/H-259/README.md)** | Harness / QA Shim | **OPEN on builds 135 and 323.** | Worker waits timed out for 937 consecutive frames in `L5_terra_02` and 7,634 in `sig_c55` (25.4 minutes). | [Timing and stacks](issues/H-259/README.md) |
 | **[H-268](issues/H-268/README.md)** | Harness / QA Runner & Scripts (`@repro`) | **OPEN.** | `@repro` runs one console line per render frame, so physics ticks fall between lines at 60 FPS and not at 144 or 240 FPS under #115. Scripts that depend on line spacing (an overlap followed by `SetPos`) give FPS-dependent setups. Example: `9_g88.txt` gave 25.12 u vs 30.23 u. | [G-88](issues/G-88/README.md) |
 | **[H-271](issues/H-271/README.md)** | Harness / QA Runner & Scripts (motion lab) | **OPEN.** | The `tree_storm_canopy` fixture plays about 6 s in randomly chosen weather before its first console applies the weather pin and storm. The SpeedTree wind phase at capture therefore depends on that random pick, so sway paths differ across FPS, builds and runs. Fix: pin the weather before any wind accumulates, or compare only runs with the same starting weather (comment added in `tools/motion_lab/terrain.py`). | [G-130](issues/G-130/README.md) |
 | **[H-502](issues/H-502/README.md)** | Harness / QA Runner & Scripts (console text input) | **OPEN.** | Typed console `text` events advance about one character per 2.5 frames, so an Enter scheduled too soon truncates the command (`2155` became `215`). Generators must scale the Enter delay with command length. Found during G-106. | [README](issues/H-502/README.md) |
@@ -465,12 +465,19 @@
 
 ---
 
-## Open AI Play Issues (31)
+## Open AI Play Issues (38)
 
 AI-play agents, drivers, skills and their harness (`src/vibqa/play/`, `vibqa play`). IDs were H-* before 2026-12-19; see [the ID map](issues/AI_ID_MAP.md).
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
+| **[AI-357](issues/AI-357/README.md)** | Play harness / Frames | **OPEN.** | `_frame_png` waits only 200 ms; a late shim BMP leaves the turn without a frame and stays in `mailbox/` (96 of 6,163 turns in `20261219_204752_c82b`; 11.2 GiB across 251 sessions). | [Evidence and fix](issues/AI-357/README.md) |
+| **[AI-358](issues/AI-358/README.md)** | AI Play / combat | **OPEN. Fix in working tree (`unreachable_below` + hint, test); live check pending.** | `sig_c48` (group 12) stalled at full health: Scamp `FF002039` stood 264 below a ledge, out of sight. The cliff guard held and returned a plain `stuck` 7 times; no route down was tried and the model got no reason. | [Evidence and proposed change](issues/AI-358/README.md) |
+| **[AI-359](issues/AI-359/README.md)** | AI Play / launch protocol | **OPEN.** | Group 12 (sig_c46–c48) ran with the node's default archetype, because `trial.json` keeps the archetype outside `command` and the launch omitted `--archetype`. All 308 driver prompts lack the trial's Steel Crusader instructions; `goal_sha256` matched anyway. The batch is off-protocol. | [Evidence and fix](issues/AI-359/README.md) |
+| **[AI-360](issues/AI-360/README.md)** | AI Play / combat tactics | **OPEN (design).** | Single-out framework: know which foes are grouped, pull one, retreat to the arrival door (including same-cell teleport doors; c47 missed `000C529F`), keep retreating while two follow, and fight only one. Staged: awareness + replay, same-cell door anchor in KITE, state machine, probe. | [Design](issues/AI-360/README.md) |
+| **[AI-361](issues/AI-361/README.md)** | AI Play / combat tactics | **OPEN.** | Summoned Clannfears killed c31, c49 and c64 before estimated expiry. No Clannfear crossing observed. Summoned Scamps followed through c64’s door in under five seconds in c32 and c33. | [Lab](issues/AI-361/README.md) · [Door evidence](issues/AI-361/doors.md) |
+| **[AI-362](issues/AI-362/README.md)** | AI Play / goal navigation | **Verified with flag on. Open by default.** | ~~No return route for the missing Scamp.~~ `sig_c58` returned, killed `FF00205C` and closed the gate with 29/29 dead (trial `a02fdf5f9b2b`). | [Live route](issues/AI-362/navigation.md#live-check-in-group-16) |
+| **[AI-363](issues/AI-363/README.md)** | AI Play / combat tactics | **OPEN.** | Kvatch gate trials, groups 14–23. Groups 16–23 closed the gate in 9 of 24 runs, and 22–23 in 4 of 6, each with every engaged attacker confirmed dead. New tactics are off by default. `EDGE_GUARD` and `KITE_OWN_SUMMON` are not yet tried live. | [Settings](issues/AI-363/trial_settings.md) |
 | **[AI-76](issues/AI-76/README.md)** <br>(was H-267) | Harness / QA Runner | **OPEN.** | Later concurrent launches exceeded 12 games during an admitted play session. | [L5_terra_08 and host counts](issues/AI-76/README.md) |
 | **[AI-33](issues/AI-33/README.md)** <br>(was H-222) | Harness / QA Runner | **OPEN on build 135 (`5a9f1a0`).** | Unexpected Codex CLI event made an otherwise recovered decision ineligible for learning | [Sol decision 9, Terra control and model trial](issues/AI-33/README.md) |
 | **[AI-1](issues/AI-1/README.md)** <br>(was H-190) | Harness / QA Shim (turn gate) | **OPEN (cosmetic)** | First Play Hold Captures a Darker Frame Than the Next (Fade-In / Eye Adaptation Outlasts the Settle Check) | [hold 0](issues/AI-1/hold0-t0000.png), [hold 1](issues/AI-1/hold1-t0001.png) |

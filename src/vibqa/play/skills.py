@@ -863,9 +863,10 @@ def sheathe_if_peaceful(session: Any, *, ref: str | None = None) -> dict[str, An
             "sheathed": _body(after).get("weapon_out") == 0}
 
 
-def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False) -> dict[str, Any]:
+def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False,
+          escape_from: set[str] | None = None) -> dict[str, Any]:
     """Walk to `ref` until it is the activate target; at a friendly person, put the weapon away (AI-348)."""
-    result = _go_to(session, ref, open_gates=open_gates, following=following)
+    result = _go_to(session, ref, open_gates=open_gates, following=following, escape_from=escape_from)
     if result.get("outcome") == "arrived" and not following and (
         put := sheathe_if_peaceful(session, ref=ref)
     ):
@@ -874,7 +875,8 @@ def go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = 
     return result
 
 
-def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False) -> dict[str, Any]:
+def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool = False,
+           escape_from: set[str] | None = None) -> dict[str, Any]:
     """Walk to `ref` until it is the activate target. Returns {"outcome", "steps", "frames", ...}.
 
     `session.step(turnfile, kind)` runs one harness turn and returns the new shim observation.
@@ -1190,6 +1192,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             return done("cell_changed")
         if steps and sr.startswith(("menu_opened", "invalid_sample")):
             return done(sr.split("+")[0])
+        if steps and escape_from is not None and (pause := _escape_pause(obs, escape_from, frames)):
+            return done("escape_reassess", **pause)
         if not following and frames >= max(resume_until, 3 * MAX_FRAMES if bypassing else MAX_FRAMES):
             return done("timeout")
         if watch and not following and (pause := _travel_pause(session, obs)):
@@ -2000,7 +2004,30 @@ def _remember_fall(session: Any, cell: Any, *points: Any) -> None:
             row.append(list(q[:3]))
 
 
-def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[str, Any]:
+ESCAPE_GAP = 500.0  # AI-363 c59: the model wanted this much room before deciding how to heal.
+
+
+def escape_pursuers(obs: dict) -> set[str]:
+    """Only arm on close contact. Starting another walk already clear must not instantly stop it."""
+    return _hostiles(obs, ESCAPE_GAP)
+
+
+def _escape_pause(obs: dict, pursuers: set[str], frames: int) -> dict | None:
+    """Yield the decision, never infer that a cast is safe from distance alone."""
+    nearby = P.nearby_raw(obs)
+    tracked = {e["ref"] for e in nearby}
+    gaps = [e["dist"] for e in nearby if not e["dead"] and (e["ref"] in pursuers or e["hostile"])]
+    nearest = min(gaps, default=None)
+    if pursuers and pursuers <= tracked and (nearest is None or nearest > ESCAPE_GAP):
+        return {"reason": "separated", "nearest": round(nearest) if nearest is not None else None,
+                "hint": "You opened a gap. Check for ranged attacks and heal if safe."}
+    if frames >= MAX_FRAMES:
+        return {"reason": "limit", "hint": "Escape paused. Check pursuers and cover before moving again."}
+    return None
+
+
+def travel(session: Any, pos: list[float], *, door: str | None = None,
+           escape_from: set[str] | None = None) -> dict[str, Any]:
     """Walk to a fixed position, or the approach of the first door on the route.
 
     The caller activates the destination door. A verified local obstruction can be
@@ -2115,6 +2142,8 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
         d = _dist_xy(p, goal)
         if d <= ARRIVE_DIST and abs(p[2] - goal[2]) <= TRAVEL_Z_TOL:
             return done("at_door" if door else "arrived", **({"door": door} if door else {}))
+        if steps and escape_from is not None and (pause := _escape_pause(obs, escape_from, frames)):
+            return done("escape_reassess", **pause)
         if frames >= MARKER_MAX_FRAMES or steps >= MARKER_MAX_FRAMES:
             return done("timeout")
         if watch and (pause := _travel_pause(session, obs)):

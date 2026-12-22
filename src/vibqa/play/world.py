@@ -389,6 +389,15 @@ class World:
         other = self._by_ref.get(door.link) if door else None
         return fmt_id(other.cell) if other else None
 
+    def door_link(self, ref: str) -> str | None:
+        """The reciprocal door of a same-cell door pair (the Runed Portal 000C529F <-> 000C6C2F in Blood
+        Feast), or None."""
+        door = self._by_ref.get(parse_hex_id(ref))
+        other = self._by_ref.get(door.link) if door and door.link else None
+        if not other or other.kind != "DOOR" or other.cell != door.cell or other.link != door.ref:
+            return None
+        return fmt_id(other.ref)
+
     def interior_link(self, cell_id: str, ref: str) -> tuple[str, Point, Point] | None:
         """Walkable sides of a reciprocal door pair inside one interior, in travel order."""
         door = self._by_ref.get(parse_hex_id(ref))
