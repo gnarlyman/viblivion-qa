@@ -42,16 +42,16 @@ All times below are UTC on 2026-12-22. The review covered 04:35–06:05 and used
 
 ### Static audit Wave 7
 
-All 14 local runs in `D:\StaticAudit\vibqa` used audit build 1 (`81c0ecd`) between 04:40:00 and 05:09:51. **None predates the outage.** The [Wave 7 report](../../static_audit/runs/tier1_wave7/summary_report.md) retains the original observations. The timing invalidates clean-install confirmation without establishing that missing data caused every outcome. The source review remains independent of runtime conditions.
+All 14 local runs in `D:\StaticAudit\vibqa` used audit build 1 (`81c0ecd`) between 04:40:00 and 05:09:51. **None predates the outage.** The [Wave 7 report](../../static_audit/runs/tier1_wave7/summary_report.md) retains the original observations. The six confirmed crashes are in plugin, save, script and text-buffer code that does not use the missing folders, and three stop on the predicted source line, so they stay open. Clean-install reruns are still pending. The source review remains independent of runtime conditions.
 
 | Finding | Local run IDs | Dump time | Status |
 | --- | --- | --- | --- |
-| [G-184](../G-184/README.md) | 10 | 05:07:49 | Unverified, needs clean-install rerun |
-| [G-185](../G-185/README.md) | 14 | 05:09:01 | Unverified, needs clean-install rerun |
-| [G-186](../G-186/README.md) | 11 | 05:07:50 | Unverified, needs clean-install rerun |
-| [G-187](../G-187/README.md) | 2 | 05:03:01 | Unverified, needs clean-install rerun |
-| [G-188](../G-188/README.md) | 3 | 05:03:03 | Unverified, needs clean-install rerun |
-| [G-189](../G-189/README.md) | 5, 8 | 05:07:11 | Unverified, needs clean-install rerun |
+| [G-184](../G-184/README.md) | 10 | 05:07:49 | Open, confirmed; clean-install rerun pending |
+| [G-185](../G-185/README.md) | 14 | 05:09:01 | Open, confirmed; clean-install rerun pending |
+| [G-186](../G-186/README.md) | 11 | 05:07:50 | Open, confirmed; clean-install rerun pending |
+| [G-187](../G-187/README.md) | 2 | 05:03:01 | Open, confirmed; clean-install rerun pending |
+| [G-188](../G-188/README.md) | 3 | 05:03:03 | Open, confirmed; clean-install rerun pending |
+| [G-189](../G-189/README.md) | 5, 8 | 05:07:11 | Open, confirmed; clean-install rerun pending |
 | S-128 and [additional rendering crash](../G-190/stack_all.txt) | 4, 9 | 05:06:15, PID 16272 | Tainted. The rendering crash matches G-190. S-128 remains deferred. |
 | S-115, S-149, S-120 | 6, 7, 12–13 respectively | — | Tainted, remain deferred |
 | Initial run | 1 | — | Tainted |

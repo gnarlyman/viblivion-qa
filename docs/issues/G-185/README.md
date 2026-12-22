@@ -6,7 +6,7 @@
 | **Domain** | Game Issue (`viblivion`) / Save Deserialization Heap Overflow (`PB-004`) |
 | **Severity** | `CRITICAL` |
 | **PR Relation** | `NONE` |
-| **Status** | **Unverified** on broken install ([H-511](../H-511/README.md)). Needs a clean-install rerun. |
+| **Status** | **OPEN — Runtime-confirmed `0xC0000005` write AV on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** Captured during the [H-511](../H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. |
 | **Root Cause** | `src/Oblivion/AI/PlayerCharacter.cpp:1822-1823, 3080-3090, 4430` |
 
 ## Evidence
