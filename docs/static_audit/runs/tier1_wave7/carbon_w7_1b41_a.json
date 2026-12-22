@@ -1,0 +1,180 @@
+{
+  "batch": "w7_1b41_a",
+  "results": [
+    {
+      "packet_id": "PKT-w71b41-01",
+      "defense_counsel": "Checked FP-001..FP-013. FP-010 confirms TESForm::GetTemporary() only tests FORM_Temporary (0x4000) and does NOT filter dynamic 0xFFxxxxxx refs created via CreateFullActorCopy or non-persistent refs in detached buffered cells. FP-004 fails: TESScriptRunManager.cpp:457-463 enqueues any non-temporary TESObjectREFR in an unattached cell into pRunScriptOnceRefList, and g_bRunningScripts only blocks recursive TES::RunScripts() entry, not synchronous deletion inside script opcodes. Although ~TESObjectREFR() (TESObjectREFR.cpp:3237) attempts self-unregistration via tes->RemoveRunScriptOnceRef(this), TES::RunScripts() (TES.cpp:3603-3606) detaches pRunScriptOnceRefList into stack-local plist and zeroes this->pRunScriptOnceRefList = 0 before iterating plist. Consequently RemoveRunScriptOnceRef() sees pRunScriptOnceRefList == nullptr (or a newly started next-frame list) and leaves the dangling TESObjectREFR* inside active plist, causing a deterministic UAF when the loop advances and invokes pref->RunScript().",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TES::RunScripts detached pRunScriptOnceRefList defeats ~TESObjectREFR unregistration, causing UAF on sibling ref deletion",
+        "domain_classification": "Game Issue (`viblivion`) / Script Dispatch & Reference Lifetime (Vanilla decompilation bug inherited on x64)",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0: Two scripted non-temporary references refA and refB in an unattached cell have remote script state touched in the same frame; TESScriptRunManager.cpp:462 calls tes->AddRunScriptOnceRef() for refB then refA, yielding pRunScriptOnceRefList = [refA, refB].",
+          "T1: TES::RunScripts() (TES.cpp:3603-3606) copies pRunScriptOnceRefList into local plist and sets pRunScriptOnceRefList = 0.",
+          "T2: Iteration 0 executes refA->RunScript() (TES.cpp:3611), which invokes refB.DeleteFullActorCopy (TESScriptFunctions.cpp:3896, immediate delete apRefObject) or PurgeCellBuffers (TESScriptFunctions.cpp:1022, unloading unattached buffered cells).",
+          "T3: ~TESObjectREFR() for refB calls tes->RemoveRunScriptOnceRef(this) (TESObjectREFR.cpp:3237), which checks if (apRef && pRunScriptOnceRefList) (TES.cpp:615) and silently returns without scrubbing local plist.",
+          "T4: Iteration 1 reads ptempList->m_item == freed refB and calls pref->RunScript() (TES.cpp:3611), causing a heap Use-After-Free."
+        ],
+        "stage4_runtime_proof_plan": "Launch standalone Oblivion64.exe (with page heap / --guard-heap 1) loading a minimal .esp containing an unattached cell with two scripted refs (or a quest script that spawns two CreateFullActorCopy clones, moves them to an unattached cell, and sets variables on refB then refA so pRunScriptOnceRefList holds [refA, refB]), where refA's script calls refB.DeleteFullActorCopy (or PurgeCellBuffers). Oracle: deterministic crash / guard-heap access violation at TES.cpp:3611 inside pref->RunScript() on freed refB.",
+        "ripple_targets": [
+          {
+            "kind": "CALLEE_CONTRACT",
+            "target": "src/TESShared/TES.cpp:613-617 (TES::RemoveRunScriptOnceRef)",
+            "reason": "Must scrub both pRunScriptOnceRefList and any currently executing in-flight RunScriptOnce list (e.g., by nulling matching m_item slots in an active member/cursor list instead of detaching blindly to an untracked stack local)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:3236 (Script::RemovePendingDisabledReference)",
+            "reason": "Verify Script::RemovePendingDisabledReference does not suffer from the same detach-before-iterate blind spot when disabling/deleting sibling refs mid-flush."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: TES::RunScripts detached pRunScriptOnceRefList defeats ~TESObjectREFR unregistration, causing UAF on sibling ref deletion\n\n| Field | Value |\n| :--- | :--- |\n| **Status** | OPEN (Static Audit Candidate \u2014 awaiting runtime proof) |\n| **Rule / Severity** | `PB-002` / `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Primary Location** | `src/TESShared/TES.cpp:3603-3615` (`TES::RunScripts`), `src/TESShared/TES.cpp:613-616` (`TES::RemoveRunScriptOnceRef`) |\n\n## Summary\n`TES::RunScripts()` detaches `pRunScriptOnceRefList` into a stack-local `plist` and zeroes `pRunScriptOnceRefList = 0` before iterating `plist` and invoking `pref->RunScript()`. If an earlier script in `plist` destroys a later sibling ref via `DeleteFullActorCopy` or `PurgeCellBuffers`, `~TESObjectREFR()` calls `tes->RemoveRunScriptOnceRef(this)`, which checks `pRunScriptOnceRefList` (now `0` or pointing to a fresh next-frame list) and fails to scrub `plist`. The loop then calls `pref->RunScript()` on the freed `TESObjectREFR`.\n\n## Witness\n1. **T0:** `refB` and `refA` (non-temporary refs in an unattached cell) are queued via `tes->AddRunScriptOnceRef()`, ordering `pRunScriptOnceRefList` as `[refA, refB]`.\n2. **T1:** `TES::RunScripts()` moves `pRunScriptOnceRefList` to local `plist` and sets `pRunScriptOnceRefList = 0` (`TES.cpp:3603-3606`).\n3. **T2:** `refA->RunScript()` runs `refB.DeleteFullActorCopy` (`TESScriptFunctions.cpp:3896`) or `PurgeCellBuffers` (`TESScriptFunctions.cpp:1022`), synchronously deleting `refB`.\n4. **T3:** `refB::~TESObjectREFR()` calls `tes->RemoveRunScriptOnceRef(this)`, which no-ops because `pRunScriptOnceRefList` is null.\n5. **T4:** Next iteration of `plist` invokes `pref->RunScript()` on freed `refB` (`TES.cpp:3611`).\n\n## Runtime Proof Plan\nRun `Oblivion64.exe` with page-heap / `--guard-heap 1` and a minimal `.esp` where a quest script queues two unattached-cell refs `[refA, refB]` into `pRunScriptOnceRefList` and `refA` executes `refB.DeleteFullActorCopy` (or `PurgeCellBuffers`); confirm access violation at `TES.cpp:3611`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71b41-02",
+      "defense_counsel": "Checked FP-001..FP-013. FP-001 does not apply: DeadCountObject::pActorBase stores a live raw TESActorBase* during gameplay, not a load-time FormID swizzle. FP-010 confirms created 0xFFxxxxxx actor bases from CreateFullActorCopy are not FORM_Temporary (0x4000). When a cloned actor is killed, Actor::Kill (Actor.cpp:14438-14439) inserts its cloned TESActorBase* into tes->DeadCount via TES::AddDeadCount. When DeleteFullActorCopy (TESScriptFunctions.cpp:3896-3898) subsequently deletes both apRefObject and pBase, nothing scrubs tes->DeadCount (no RemoveDeadCount exists and ~TESForm/~TESActorBase/~TESNPC/~TESCreature do not touch it). On the very next save, TES::SaveGame() (TES.cpp:601) dereferences ((TESForm*)pdeadCount->pActorBase)->GetFormID() on freed memory. Independently, FP-008 confirms TESSaveLoadGame::CreateBuffer(isize) allocates a fixed non-reallocating buffer sized to UInt16 isize; TES::GetSaveSize() (TES.cpp:569-580) accumulates 14 + DeadCount.ItemsInList() * 6 in UInt16, wrapping modulo 65536 at 10,921 entries (65540 -> 4) while TES::SaveGame() writes all 65,540 bytes past the buffer via unchecked memcpy.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TES::DeadCount dangling TESActorBase* UAF on SaveGame after DeleteFullActorCopy and UInt16 TES::GetSaveSize overflow",
+        "domain_classification": "Game Issue (`viblivion`) / Save-Load & Form Lifetime (Vanilla decompilation bug inherited on x64)",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0: In gameplay, player.CreateFullActorCopy spawns a dynamic 0xFFxxxxxx actor ref and a dynamic 0xFFxxxxxx cloned TESActorBase (pBase).",
+          "T1: Killing the clone runs Actor::Kill (Actor.cpp:14438-14439), calling tes->AddDeadCount(GetActorBase(false), 1), which stores raw pBase in DeadCountObject::pActorBase on tes->DeadCount (TES.cpp:2511-2514).",
+          "T2: Calling DeleteFullActorCopy on the dead clone executes pDataHandler->ReleaseForm(pBase); delete pBase; (TESScriptFunctions.cpp:3897-3898) without removing pBase from tes->DeadCount.",
+          "T3: Saving the game invokes TES::SaveGame() (TES.cpp:584-605), which dereferences ((TESForm*)pdeadCount->pActorBase)->GetFormID() at TES.cpp:601 on the freed pBase allocation (UAF).",
+          "T4 (Secondary overflow witness): If DeadCount reaches 10,921 distinct TESActorBase entries, UInt16 TES::GetSaveSize() computes 14 + 10921 * 6 = 65540 -> wraps to 4 (TES.cpp:571-579); SAVE_GLOBAL_SECTION allocates CreateBuffer(4) and TES::SaveGame() writes 65,540 bytes into it."
+        ],
+        "stage4_runtime_proof_plan": "Launch standalone Oblivion64.exe (with page heap / --guard-heap 1, zero .esp needed), start or load any game, open the console, run `player.CreateFullActorCopy`, select the spawned clone, run `kill`, run `DeleteFullActorCopy`, then run `save deadcount_uaf`. Oracle: deterministic access violation at TES.cpp:601 reading freed TESActorBase* during TES::SaveGame().",
+        "ripple_targets": [
+          {
+            "kind": "CALLEE_CONTRACT",
+            "target": "src/TESShared/TESScriptFunctions.cpp:3895-3899 (Script::DeleteFullActorCopy)",
+            "reason": "Deleting dynamic pBase requires scrubbing tes->DeadCount (or scrubbing in ~TESActorBase / ~TESForm) and audit for any other global raw-pointer caches holding TESActorBase*."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:7201-7213, 7266 (SAVE_GLOBAL_SECTION / WRITE_SECTION_SIZE)",
+            "reason": "Check whether SAVE_GLOBAL_SECTION enforces UInt16 section sizes across other global sections whose GetSaveSize() return UInt16 over unbounded lists."
+          },
+          {
+            "kind": "CALLEE_CONTRACT",
+            "target": "src/TESShared/TES.cpp:2874-2894 (TES::LoadGame)",
+            "reason": "Paired deserializer reads UInt32 icount without checking UInt16 block isize (tracked separately in PKT-w71b41-03)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: TES::DeadCount dangling TESActorBase* UAF on SaveGame after DeleteFullActorCopy and UInt16 TES::GetSaveSize overflow\n\n| Field | Value |\n| :--- | :--- |\n| **Status** | OPEN (Static Audit Candidate \u2014 awaiting runtime proof) |\n| **Rule / Severity** | `PB-001` / `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Primary Location** | `src/TESShared/TES.cpp:569-609` (`TES::GetSaveSize`, `TES::SaveGame`), `src/TESShared/TES.cpp:2496-2514` (`TES::AddDeadCount`) |\n\n## Summary\n1. **Use-After-Free on Save:** `Actor::Kill` records raw `TESActorBase*` pointers in `TES::DeadCount` via `TES::AddDeadCount()`. `DeleteFullActorCopy` deletes the cloned `0xFFxxxxxx` `TESActorBase` (`delete pBase`) without scrubbing `TES::DeadCount` (neither `DeleteFullActorCopy` nor `~TESActorBase`/`~TESForm` removes entries). The next save dereferences `((TESForm*)pdeadCount->pActorBase)->GetFormID()` (`TES.cpp:601`) on freed memory.\n2. **Save Buffer Integer Wrap:** `TES::GetSaveSize()` accumulates `14 + DeadCount.ItemsInList() * 6` in `UInt16 isize`, wrapping at `10,921` entries (`65,540 -> 4`) and causing `TES::SaveGame()` to write `65,540` bytes past a `4`-byte `CreateBuffer(isize)` allocation.\n\n## Witness\n1. **T0:** Console/script runs `player.CreateFullActorCopy`, allocating a cloned `TESNPC` (`pBase`, `0xFFxxxxxx`).\n2. **T1:** Clone is killed; `Actor::Kill` calls `tes->AddDeadCount(pBase, 1)`.\n3. **T2:** Clone is deleted via `DeleteFullActorCopy`, executing `delete pBase` while leaving `DeadCountObject::pActorBase == pBase` in `tes->DeadCount`.\n4. **T3:** Next `save` runs `TES::SaveGame()` and faults reading `pBase->GetFormID()` at `TES.cpp:601`.\n\n## Runtime Proof Plan\nLaunch `Oblivion64.exe` with page heap / `--guard-heap 1` (no `.esp` required). From any game session, execute console commands: `player.CreateFullActorCopy`, select the clone, `kill`, `DeleteFullActorCopy`, `save deadcount_uaf`. Confirm crash at `TES.cpp:601`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71b41-03",
+      "defense_counsel": "Checked FP-001..FP-013. FP-008 confirms TESSaveLoadGame::CreateBuffer(isize) allocates a fixed non-reallocating buffer for the section; even if CreateBuffer reuses a high-water slab from prior sections when guard-heap is off, icount is an unvalidated UInt32 read directly from the .ess stream (up to 4,294,967,295 iterations * 6 bytes = 25.7 GB), far exceeding any slab size. LoadNumericID(4) and LoadGameData(2) execute raw memcpy(apData, m_pBuffer, aiSize) + AdvanceBuffer(aiSize) (TESSaveLoadGame.cpp:469-476) with zero bounds checks against section isize, and LOAD_BLOCK_END only validates cursor offset after the loop terminates. Reachable both via malformed/truncated .ess files and via saves produced after PKT-w71b41-02's UInt16 GetSaveSize wrap.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TES::LoadGame trusts unchecked UInt32 DeadCount icount over UInt16 block isize, causing multi-GB heap out-of-bounds read",
+        "domain_classification": "Game Issue (`viblivion`) / Save-Load Deserialization Bounds (Vanilla decompilation bug inherited on x64)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0: TESSaveLoadGame loads the \"TES Class\" global block (TESSaveLoadGame.cpp:7389-7401, 7601), reading UInt16 isize (e.g., 14 bytes) from the .ess file, allocating pBuffer = CreateBuffer(isize), and reading isize bytes into pBuffer.",
+          "T1: TES::LoadGame() (TES.cpp:2879-2880) reads UInt32 icount from m_pBuffer without checking that 4 + icount * 6 fits within the remaining block bytes.",
+          "T2: For i = 0 .. icount - 1 (e.g., icount = 0x00010000 or larger), TES.cpp:2885-2886 executes LoadNumericID(&iactorBaseID, 4) and LoadGameData(&scount, 2), performing unchecked memcpy + AdvanceBuffer(6) linearly past pBuffer + isize.",
+          "T3: Out-of-bounds heap bytes are fed into TESForm::GetFormByNumericID() / AddDeadCount() until m_pBuffer crosses into an unmapped page and crashes with STATUS_ACCESS_VIOLATION before LOAD_BLOCK_END (TES.cpp:2905) is ever reached."
+        ],
+        "stage4_runtime_proof_plan": "Take a valid standalone Oblivion64.exe .ess save file, locate the \"TES Class\" global block (isize = 14 with 0 dead counts), patch its 4-byte icount field from 0x00000000 to 0x00010000 while keeping isize = 14, and run `load <patched_save>` in Oblivion64.exe with page heap / --guard-heap 1. Oracle: immediate out-of-bounds heap read access violation inside LoadNumericID / LoadGameData called from TES::LoadGame (TES.cpp:2885-2886).",
+        "ripple_targets": [
+          {
+            "kind": "CALLEE_CONTRACT",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:469-476 (TESSaveLoadGame::LoadGameData)",
+            "reason": "Underlying deserializer cursor lacks end-of-buffer clamping/bounds enforcement against active CreateBuffer(isize) / LOAD_BLOCK size."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:7601 (LOAD_GLOBAL_BLOCK callers)",
+            "reason": "Other global block LoadGame routines reading UInt32 counts from UInt16-sized global blocks share the same unchecked loop pattern if not already covered by S-63/S-64/S-65/S-95."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: TES::LoadGame trusts unchecked UInt32 DeadCount icount over UInt16 block isize, causing multi-GB heap out-of-bounds read\n\n| Field | Value |\n| :--- | :--- |\n| **Status** | OPEN (Static Audit Candidate \u2014 awaiting runtime proof) |\n| **Rule / Severity** | `PB-004` / `HIGH` |\n| **PR Relation** | `NONE` |\n| **Primary Location** | `src/TESShared/TES.cpp:2874-2894` (`TES::LoadGame`) |\n\n## Summary\n`LOAD_GLOBAL_BLOCK(\"TES Class\", tes->LoadGame())` allocates a `UInt16 isize` buffer via `CreateBuffer(isize)` and reads `isize` bytes from the `.ess` save file. `TES::LoadGame()` then reads an unchecked `UInt32 icount` and executes `icount` iterations of `LoadNumericID(4)` + `LoadGameData(2)` (`6` bytes/iter via raw `memcpy` + `AdvanceBuffer`) without validating `icount` against the remaining block bytes. `LOAD_BLOCK_END` runs only after the loop finishes, allowing truncated, corrupted, or `GetSaveSize()`-wrapped `.ess` files to read up to ~25.7 GB past the heap buffer.\n\n## Witness\n1. **T0:** `.ess` `\"TES Class\"` block specifies `isize = 14` and `icount = 0x00010000`.\n2. **T1:** `CreateBuffer(14)` allocates 14 bytes; `TES::LoadGame()` consumes 4 bytes for `icount` (10 bytes remaining).\n3. **T2:** Iteration 1 completes within buffer (4 bytes remaining); iteration 2 reads 2 bytes past `pBuffer + 14` (`TES.cpp:2885-2886`), and subsequent iterations march linearly across heap pages until `STATUS_ACCESS_VIOLATION`.\n\n## Runtime Proof Plan\nPatch the 4-byte `icount` field in a valid `.ess` `\"TES Class\"` global section (`isize = 14`) to `0x00010000` and load it in `Oblivion64.exe` under page heap / `--guard-heap 1`; confirm out-of-bounds read fault at `TES.cpp:2885-2886`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71b41-04",
+      "defense_counsel": "Checked FP-001..FP-013. Neither sink is in a dead preprocessor branch (FP-003) or protected by caller length caps (FP-004). For Sink A (TES::PreloadTemporaryParticleEffects, TES.cpp:980-1013), XGameSetting.cpp:55-61 loads GMST ST_STRING chunks of arbitrary UInt16 chunk size without truncation, and TES.cpp:999/1004/1009 formats \"Data\\\\Textures\\\\%s\" via raw sprintf into char texname[MAX_PATH] (260 bytes), overflowing stack memory whenever sBloodTextureDefault/Extra1/Extra2 exceeds 245 chars. For Sink B (TES::SaveWorld, TES.cpp:1749-1766), caller Script::SaveWorldFunction (TESScriptFunctions.cpp:3701-3709) explicitly allocates a 512-byte buffer char pfileName[0x200] for SCRIPT_PARAM_CHAR and passes it directly into tes->SaveWorld(pfileName), which copies it via raw strcpy + strcat(\".hkx\") into char pfileName[0x104] (260 bytes) whenever Havok world pw is non-null (true in any loaded cell/world). Any 256..511-byte argument fits cleanly in the caller's 0x200 buffer and deterministically overflows TES::SaveWorld's 0x104 stack buffer.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Stack buffer overruns in TES::PreloadTemporaryParticleEffects (sprintf MAX_PATH) and TES::SaveWorld (strcpy/strcat 0x104 from 0x200 script param)",
+        "domain_classification": "Game Issue (`viblivion`) / Fixed Stack Buffer Bounds (Vanilla decompilation bug inherited on x64)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (SaveWorld path): In any loaded world where Havok world pw != nullptr, user/script invokes SaveWorld with a 300-character filename.",
+          "T1 (SaveWorld path): Script::SaveWorldFunction (TESScriptFunctions.cpp:3701-3709) parses the 300-byte string into char pfileName[0x200] (512 bytes) and calls tes->SaveWorld(pfileName).",
+          "T2 (SaveWorld path): TES::SaveWorld (TES.cpp:1759) executes strcpy(pfileName, apFileName) and strcat(pfileName, \".hkx\"), writing 305 bytes into stack-allocated char pfileName[0x104] (260 bytes), corrupting the stack cookie / frame and triggering 0xC0000409 (/GS STATUS_STACK_BUFFER_OVERRUN).",
+          "T0' (PreloadTemporaryParticleEffects path): An active .esp overrides GMST sBloodTextureDefault (or Extra1/Extra2) with a 280-character string, loaded uncapped by XGameSetting.cpp:55-61.",
+          "T1' (PreloadTemporaryParticleEffects path): TES::PreloadTemporaryParticleEffects() (TES.cpp:999/1004/1009) executes sprintf(texname, \"%s\\\\%s\\\\%s\", \"Data\", \"Textures\", str), writing 295 bytes into char texname[MAX_PATH] (260 bytes) and overflowing the stack frame."
+        ],
+        "stage4_runtime_proof_plan": "1) Zero-.esp proof for TES::SaveWorld: Launch standalone Oblivion64.exe, load or start any game cell (so Havok world pw is non-null), open the console, and run `SaveWorld <300 'A' characters>`. Oracle: immediate `/GS` fast-fail crash (`0xC0000409` `STATUS_STACK_BUFFER_OVERRUN`) on return from `TES::SaveWorld`. 2) Secondary `.esp` proof for `TES::PreloadTemporaryParticleEffects`: Load a minimal `.esp` setting GMST `sBloodTextureDefault` to 280 `'A'` characters and observe `0xC0000409` stack overrun at `TES.cpp:999-1013` during particle preload.",
+        "ripple_targets": [
+          {
+            "kind": "CALLEE_CONTRACT",
+            "target": "src/TESShared/TESScript.cpp:1717-1725 (Script::ParseParameters SCRIPT_PARAM_CHAR)",
+            "reason": "ParseParameters copies sSize bytes from compiled script bytecode into caller char* va_arg with no destination capacity parameter (even 0x200 in SaveWorldFunction is exceeded if sSize >= 512)."
+          },
+          {
+            "kind": "CALLEE_CONTRACT",
+            "target": "src/TESShared/XGameSetting.cpp:55-61 (GameSetting ST_STRING loader)",
+            "reason": "Uses _alloca(pfile->GetChunkSize()) without sanity-checking chunk size and stores arbitrarily long GMST strings consumed by fixed MAX_PATH sprintf callers."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TES.cpp:980-1013 (other GMST path sprintf sites in TES.cpp)",
+            "reason": "Audit adjacent sprintf calls in PreloadTemporaryParticleEffects and TES.cpp that format SettingT string values into fixed MAX_PATH stack buffers."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Stack buffer overruns in TES::PreloadTemporaryParticleEffects (sprintf MAX_PATH) and TES::SaveWorld (strcpy/strcat 0x104 from 0x200 script param)\n\n| Field | Value |\n| :--- | :--- |\n| **Status** | OPEN (Static Audit Candidate \u2014 awaiting runtime proof) |\n| **Rule / Severity** | `PB-004` / `HIGH` |\n| **PR Relation** | `NONE` |\n| **Primary Location** | `src/TESShared/TES.cpp:980-1013` (`TES::PreloadTemporaryParticleEffects`), `src/TESShared/TES.cpp:1749-1766` (`TES::SaveWorld`) |\n\n## Summary\nTwo unbounded C-string formatting sinks in `TES.cpp` overrun `260`-byte (`MAX_PATH` / `0x104`) stack buffers:\n1. `TES::SaveWorld(const char* apFileName)` copies `apFileName` and appends `\".hkx\"` via raw `strcpy` + `strcat` into `char pfileName[0x104]` (`260` B), whereas its direct script/console caller `Script::SaveWorldFunction` (`TESScriptFunctions.cpp:3701-3709`) parses a `0x200`-byte (`512` B) filename buffer and forwards it unchecked.\n2. `TES::PreloadTemporaryParticleEffects()` formats `\"Data\\\\Textures\\\\%s\"` with uncapped `GMST` strings (`sBloodTextureDefault`, `sBloodTextureExtra1`, `sBloodTextureExtra2`) via raw `sprintf` into `char texname[MAX_PATH]` (`260` B).\n\n## Witness\n1. **SaveWorld:** Console/script executes `SaveWorld` with a 300-char argument while Havok world `pw` is active -> `SaveWorldFunction` stores 300 chars in `char[0x200]` -> `TES::SaveWorld` writes 305 bytes into `char[0x104]` (`TES.cpp:1759`) -> `/GS` `0xC0000409` stack overrun.\n2. **PreloadTemporaryParticleEffects:** `.esp` overrides `sBloodTextureDefault` with a 280-char string (`XGameSetting.cpp:55-61`) -> `TES::PreloadTemporaryParticleEffects()` writes 295 bytes into `char texname[260]` (`TES.cpp:999`) -> `/GS` `0xC0000409` stack overrun.\n\n## Runtime Proof Plan\nLaunch standalone `Oblivion64.exe` (no `.esp` needed), enter any loaded world/cell, open the console, and execute `SaveWorld` with a 300-character filename; confirm immediate `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`). Also verify `.esp` override of `sBloodTextureDefault` (>245 chars) triggers `0xC0000409` during particle preload."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    }
+  ],
+  "conversation_id": "0c14d283-1a3f-4822-abe2-db36d2515888"
+}

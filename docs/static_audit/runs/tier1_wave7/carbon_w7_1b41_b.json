@@ -1,0 +1,113 @@
+{
+  "batch": "w7_1b41_b",
+  "results": [
+    {
+      "packet_id": "PKT-w71b41-05",
+      "defense_counsel": "Tested three defenses: (1) Can apFile->GetChunkSize() exceed stack limits if subrecord length is UInt16? Refuted on two counts: TESFile::NextChunk (TESFile.cpp:964-970) parses a preceding 4-byte 'XXXX' extended-size subrecord and assigns arbitrary UInt32 tempint (up to 0xFFFFFFFF) directly to m_actualChunkSize without clamping against remaining record/file size; moreover, _alloca runs inside TESPackage::Load's chunk loop so even repeated standard 64 KB 'DIDE' chunks accumulate on the same stack frame without release until function return. (2) Does x64 integer wrap neutralize 0xFFFFFFFF? Refuted: on x64, UInt32 zero-extends to size_t (0x00000000FFFFFFFFULL), and any value >= ~1 MB forces __chkstk downward across the stack guard page -> deterministic 0xC00000FD STATUS_STACK_OVERFLOW (even though line 508 caps GetChunkData to 0x200 bytes and line 509 TESForm::SetFormEditorID is a no-op). (3) Playbook FP-001..FP-013 checked: not TES_CS-only (FP-003) and not caller-clamped (FP-004).",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESPackage::Load 'DIDE' (EDID) handler passes unbounded apFile->GetChunkSize() to _alloca(), causing deterministic stack overflow (0xC00000FD) on 'XXXX' extended or repeated EDID subrecords",
+        "domain_classification": "Game Issue \u2014 Vanilla decompilation / Mod-input unbounded stack allocation (_alloca / x64 size_t)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0: Startup plugin load enters TESPackage::Load for a PACK record in an enabled .esp -> t1: TESFile::NextChunk (src/TESShared/TESFile.cpp:964-970) reads a 4-byte 'XXXX' subrecord (e.g. 0x01000000) followed by 'EDID' ('DIDE') and sets m_actualChunkSize = 0x01000000 -> t2: TESPackage::Load hits case 'DIDE' (src/TESShared/Package.cpp:505-507) and executes _alloca(apFile->GetChunkSize()) despite line 508 capping GetChunkData(pMessage, 0x200) -> t3: __chkstk probes 16 MB of stack pages past the thread stack guard page, terminating Oblivion64.exe with 0xC00000FD (STATUS_STACK_OVERFLOW).",
+        "stage4_runtime_proof_plan": "1. Craft a minimal .esp containing a TES4 header and one GRUP PACK -> PACK record whose data payload consists of subrecord 'XXXX' (length=4, payload uint32 0x01000000) immediately followed by subrecord 'EDID' (length=0).\n2. Enable the .esp in Plugins.txt and launch Oblivion64.exe standalone.\n3. Confirm deterministic startup crash with exception 0xC00000FD (STATUS_STACK_OVERFLOW) inside __chkstk called from TESPackage::Load at src/TESShared/Package.cpp:507.",
+        "ripple_targets": [
+          "src/TESShared/Package.cpp:505-511 (TESPackage::Load case 'DIDE' \u2014 replace _alloca(apFile->GetChunkSize()) with fixed stack buffer char pMessage[0x200] initialized to 0)",
+          "src/TESShared/* (audit all remaining _alloca(apFile->GetChunkSize()) / _alloca(*GetChunkSize*) sites in TESForm::Load overrides not already covered by S-77 and S-104)"
+        ],
+        "s_issue_readme_draft": "## Classification\n- **Domain:** Game Issue \u2014 Vanilla decompilation / Mod-input unbounded `_alloca` (`PB-004`: `BUFFER_ARITHMETIC`, `MOD_LIMITS`)\n- **Severity:** HIGH\n- **Upstream PR Relation:** NONE (distinct from S-77 and S-104)\n\n## Root Cause\nIn `src/TESShared/Package.cpp:505-511`, `TESPackage::Load` handles `'DIDE'` (`EDID`) by calling `_alloca(apFile->GetChunkSize())` even though the immediately following `apFile->GetChunkData(pMessage, 0x200)` never reads more than `0x200` bytes and `TESForm::SetFormEditorID` (`TESForm.h:305`) is a runtime no-op. Because `TESFile::NextChunk` (`TESFile.cpp:964-970`) honors `'XXXX'` 32-bit size overrides up to `0xFFFFFFFF` without clamping (and `_alloca` allocations inside the chunk loop persist until `TESPackage::Load` returns), a `.esp` with a large `'XXXX'` + `'EDID'` (or repeated `'EDID'` subrecords) triggers `__chkstk` guard-page exhaustion (`0xC00000FD` `STATUS_STACK_OVERFLOW`). Also, `GetChunkSize() == 0` leaves `pMessage` uninitialized because `GetChunkData` returns early on `!m_actualChunkSize`.\n\n## Standalone Reproduction (`Oblivion64.exe`)\n1. Create a minimal `.esp` with a single `PACK` record containing subrecord `XXXX` (`length = 4`, payload `0x01000000`) followed by `EDID` (`length = 0`).\n2. Enable the `.esp` and launch `Oblivion64.exe`.\n3. Observe immediate `0xC00000FD` (`STATUS_STACK_OVERFLOW`) at `src/TESShared/Package.cpp:507` during plugin load.\n\n## Ripple Targets\n- `src/TESShared/Package.cpp:505-511` (`TESPackage::Load`)\n- Sibling `TESForm::Load` handlers in `src/TESShared/` using `_alloca(apFile->GetChunkSize())` outside S-77 / S-104"
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71b41-06",
+      "defense_counsel": "Tested three defenses: (1) Does FP-001 (two-phase FormID swizzle) guarantee PackageTarget::pObject is non-null after InitItem / InitLoadGame? Refuted: PackageTarget::InitItem (PackageTarget.cpp:144-157) resolves pObject = TESForm::GetFormByNumericID(tempint) and on failure logs a warning and returns WITHOUT clearing pPackTarg or changing eTargType (still PTT_OBJECT == 1), leaving pObject == nullptr; likewise PackageTarget::InitLoadGame (PackageTarget.cpp:299-307) sets pRefOrObj = nullptr when a savegame's target form belongs to an uninstalled plugin. (2) Do callers enforce pPack->GetTargObject() != nullptr before IsTargetAnActor() (FP-004)? Refuted: HighProcess.cpp:3818, MiddleHighProcess.cpp:3583, and LowProcess.cpp:2723 call IsTargetAnActor() directly for Follow/Escort/Accompany packages (cPackType 1, 2, 7), and IsTargetAnActor() itself explicitly null-checks GetTargReference() in case PTT_REFERENCE (line 1283) while omitting the symmetric null check on GetTargObject() in case PTT_OBJECT (line 1288). (3) Does FP-011 apply to GetFormType()? Refuted: GetFormType() reads TESForm member state on this == nullptr -> 0xC0000005.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESPackage::IsTargetAnActor() dereferences null PackageTarget::GetTargObject() in case PTT_OBJECT on unresolved .esp FormID or missing savegame plugin",
+        "domain_classification": "Game Issue \u2014 Vanilla AI Package null-pointer dereference (Plugin InitItem & Save/Load missing-mod symmetry)",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0: A PACK record with cPackType=1 (Follow) and PTDT eTargType=1 (PTT_OBJECT), iFormID=0 (or unresolved FormID, or a loaded .ess save referencing an uninstalled mod's base object) runs PackageTarget::InitItem (PackageTarget.cpp:144-157) or PackageTarget::InitLoadGame (PackageTarget.cpp:299-307), leaving eTargType == PTT_OBJECT and pObject == nullptr -> t1: Actor enters/evaluates the package in HighProcess.cpp:3818, MiddleHighProcess.cpp:3583, or LowProcess.cpp:2723 and calls pPack->IsTargetAnActor() -> t2: TESPackage::IsTargetAnActor() (src/TESShared/Package.cpp:1287-1289) enters case PTT_OBJECT, calls pTarget->GetTargObject() (returns nullptr at PackageTarget.cpp:325-330), and invokes ->GetFormType() without a null check -> t3: Null pointer dereference (0xC0000005 STATUS_ACCESS_VIOLATION) at Package.cpp:1289.",
+        "stage4_runtime_proof_plan": "1. Craft a minimal .esp (master: Oblivion.esm) containing one PACK record (e.g. FormID 0x01000800) with PKDT (8 bytes: iPackFlags=0, cPackType=1 [Follow]) and PTDT (12 bytes: eTargType=1 [PTT_OBJECT], iFormID=0, iCount=1).\n2. Enable the .esp and launch Oblivion64.exe standalone.\n3. From Main Menu or any save, open console, run `coc TestingHall`, select an NPC in the cell, and run `AddScriptPackage 01000800`.\n4. Confirm immediate 0xC0000005 (STATUS_ACCESS_VIOLATION) at src/TESShared/Package.cpp:1289 inside TESPackage::IsTargetAnActor().",
+        "ripple_targets": [
+          "src/TESShared/Package.cpp:1287-1292 (TESPackage::IsTargetAnActor case PTT_OBJECT \u2014 guard pTarget->GetTargObject() != nullptr matching case PTT_REFERENCE at line 1283)",
+          "src/TESShared/Package.cpp & src/TESShared/PackageTarget.cpp (audit remaining GetTargObject() callers such as SetEscortTargetForPackage, IsValidToRun, and procedure target resolvers for null GetTargObject() safety)"
+        ],
+        "s_issue_readme_draft": "## Classification\n- **Domain:** Game Issue \u2014 Vanilla AI Package null-pointer dereference (`PB-012`: `RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`)\n- **Severity:** HIGH\n- **Upstream PR Relation:** NONE\n\n## Root Cause\nIn `src/TESShared/Package.cpp:1275-1303`, `TESPackage::IsTargetAnActor()` guards `pTarget->GetTargReference()` for `nullptr` in `case PTT_REFERENCE:` (`:1283`), but in `case PTT_OBJECT:` (`:1287-1289`) unconditionally calls `pTarget->GetTargObject()->GetFormType()`. Both `PackageTarget::InitItem` (`PackageTarget.cpp:144-157`, when `PTDT.iFormID` is `0` or unresolved) and `PackageTarget::InitLoadGame` (`PackageTarget.cpp:299-307`, when a savegame's target base form came from a disabled plugin) leave `eTargType == PTT_OBJECT` with `pObject == nullptr`. `HighProcess.cpp:3818`, `MiddleHighProcess.cpp:3583`, and `LowProcess.cpp:2723` call `IsTargetAnActor()` without pre-checking `GetTargObject()`, crashing with `0xC0000005`.\n\n## Standalone Reproduction (`Oblivion64.exe`)\n1. Enable a minimal `.esp` defining a `PACK` record (`01000800`) with `PKDT.cPackType = 1` (Follow) and `PTDT` (`eTargType = 1` [`PTT_OBJECT`], `iFormID = 0`).\n2. Launch `Oblivion64.exe`, open console, run `coc TestingHall`, select any NPC, and execute `AddScriptPackage 01000800`.\n3. Observe `0xC0000005` (`STATUS_ACCESS_VIOLATION`) at `src/TESShared/Package.cpp:1289`.\n\n## Ripple Targets\n- `src/TESShared/Package.cpp:1287-1292` (`TESPackage::IsTargetAnActor`)\n- Other `PackageTarget::GetTargObject()` callers across `Package.cpp` and AI process/procedure files"
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71b41-07",
+      "defense_counsel": "Tested three defenses: (1) Can GridCellArray::Get(x, y) return nullptr for empty grid slots so `if (pgridcell)` protects line 775? Refuted: GridCell.cpp:61-62, 83-86 allocates `new GridCell[iDimension * iDimension]`, memsets it to 0, and returns `&pGridCellA[iDimension * aiX + aiY]` (always non-null), while empty slots have `pgridcell->pCell == nullptr`. (2) Do Main Menu guards block reaching TES::UpdateCellLOD() before exterior cells populate pGridCellA (FP-004)? Refuted: Main.cpp:5044 sets `tes->pWorldSpace` to the first worldspace (`Tamriel`) while `tes->pInteriorCell` is nullptr (`!tes->GetInterior()` is true) and `pGridCellA` slots remain zeroed (`pCell == nullptr`) when `sStartingCell` is empty. Toggling Distant Land in Video Options or running console `tll` calls `TESTerrainLODManager::UpdateLODTerrain(..., false)` -> `UpdateLODTerrainManager` (`TESTerrainLODManager.cpp:356, 398-400`) -> `TESTerrainLODQuad::SelectMeshes` (`TESTerrainLODQuad.cpp:532-538`, `eLoadStatus == TQLS_LOADED`) -> `tes->UpdateCellLOD()`, which immediately dereferences `pgridcell->pCell` (`nullptr`) at `TES.cpp:775`. (3) Playbook FP-001..FP-013 checked: none apply; distinct from S-44.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TES::UpdateCellLOD() checks non-null GridCell* slot address instead of pgridcell->pCell, crashing (0xC0000005) when LOD terrain updates at Main Menu or with unpopulated grid slots",
+        "domain_classification": "Game Issue \u2014 Vanilla Terrain LOD / GridCellArray null-pointer dereference",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0: Startup initialization allocates GridCellArray and zeroes all GridCell structs (`pCell == nullptr`, GridCell.cpp:61-62), then Main.cpp:5044 sets `tes->SetWorldSpace(...)` (`Tamriel`) with `pInteriorCell == nullptr` and no exterior cells loaded at Main Menu -> t1: User runs console `tll` (`TESScriptFunctions.cpp:4121-4140`) or toggles Distant Land in Video Options, calling `TESTerrainLODManager::UpdateLODTerrain(pPlayer->GetLocationOnReference(), false)` -> t2: `UpdateLODTerrainManager` (`TESTerrainLODManager.cpp:356, 398-400`) passes `!tes->GetInterior()` and `pLODworld == pManager->pWorldSpace`, loading quads (`TQLS_LOADED`) and calling `pquad->SelectMeshes(...)` (`TESTerrainLODQuad.cpp:532-538`) -> `tes->UpdateCellLOD()` -> t3: `TES::UpdateCellLOD()` (`src/TESShared/TES.cpp:772-775`) gets non-null `&pGridCellA[0]`, passes `if (pgridcell)`, and calls `pgridcell->pCell->GetLand()` on `pCell == nullptr` -> 0xC0000005 STATUS_ACCESS_VIOLATION.",
+        "stage4_runtime_proof_plan": "1. Launch vanilla Oblivion64.exe standalone to the Main Menu (no mods required, no save loaded, default empty sStartingCell).\n2. At the Main Menu, open the console (`~`) and execute `tll` twice (off then on; alternatively toggle Distant Land Off and back On in Video Options).\n3. Confirm deterministic 0xC0000005 (STATUS_ACCESS_VIOLATION) at src/TESShared/TES.cpp:775 inside TES::UpdateCellLOD() with `pgridcell != nullptr` and `pgridcell->pCell == nullptr`.",
+        "ripple_targets": [
+          "src/TESShared/TES.cpp:766-781 (TES::UpdateCellLOD \u2014 check `if (pgridcell && pgridcell->pCell)` before `pgridcell->pCell->GetLand()`)",
+          "src/TESShared/TES.cpp (verify any remaining `pGridCellA->Get(...)` loops not already cleared in L-w7-1b41-14)"
+        ],
+        "s_issue_readme_draft": "## Classification\n- **Domain:** Game Issue \u2014 Vanilla Terrain LOD / `GridCellArray` null-pointer dereference (`PB-012`: `RAW_PTR_LIFETIME`)\n- **Severity:** MEDIUM\n- **Upstream PR Relation:** NONE (distinct from S-44)\n\n## Root Cause\n`GridCellArray::Get(x, y)` (`GridCell.cpp:83-86`) returns `&pGridCellA[iDimension * aiX + aiY]`, which is always non-null; unoccupied grid slots are represented by `pgridcell->pCell == nullptr`. In `src/TESShared/TES.cpp:766-781`, `TES::UpdateCellLOD()` checks `if (pgridcell)` and immediately calls `pgridcell->pCell->GetLand()` without checking `pgridcell->pCell`. At the Main Menu (`Main.cpp:5044`, default empty `sStartingCell`), `tes->pWorldSpace` is `Tamriel`, `tes->GetInterior()` is `nullptr`, and all `pGridCellA` slots have `pCell == nullptr`. Toggling Distant Land via Video Options or console `tll` invokes `UpdateLODTerrain` -> `SelectMeshes` -> `tes->UpdateCellLOD()`, dereferencing `nullptr` at `TES.cpp:775`.\n\n## Standalone Reproduction (`Oblivion64.exe`)\n1. Launch `Oblivion64.exe` to the Main Menu (no save or mod needed).\n2. Open console (`~`) and run `tll` twice (or toggle Video Options -> Distant Land off and back on).\n3. Observe `0xC0000005` (`STATUS_ACCESS_VIOLATION`) at `src/TESShared/TES.cpp:775`.\n\n## Ripple Targets\n- `src/TESShared/TES.cpp:766-781` (`TES::UpdateCellLOD`)"
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71b41-08",
+      "defense_counsel": "Tested three defenses: (1) Does TESPackage::Load or SetPackType clamp cPackType to [0, 32]? Refuted: TESPackage::Load (Package.cpp:482, 490) casts signed char PData.cPackType (-128..127) directly to PTYPE and SetPackType (:815) stores `PackData.cPackType = newType` without range validation against `char* PackageTypeNames[33]` (:231). (2) Are PackageTypeNames[...] indexing sites dead debug/CS code (FP-003)? Refuted: while dead GetPackageTypeName was already pruned, 10 callers are compiled and reachable in live game builds \u2014 including PackageList.cpp:207 (triggers whenever console target `Interface::GetTargetREFR() == apActor` picks the package), Actor.cpp:10831 (AI debug overlay / queries), and HighProcess.cpp:8455. (3) Is OOB read harmless on x64? Refuted: on 64-bit (`sizeof(char*) == 8`), signed index -128..127 spans `[-1024, +1016]` bytes around `PackageTypeNames` (double 32-bit stride), reading arbitrary adjacent 8-byte `.data` words (often non-pointer integer/float pairs forming invalid/non-canonical 64-bit addresses) and passing them to `sprintf(..., \"%s\", ...)` -> deterministic 0xC0000005 STATUS_ACCESS_VIOLATION (or arbitrary memory disclosure if pointing to mapped memory).",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unvalidated signed char PKDT.cPackType indexes char* PackageTypeNames[33] out-of-bounds (-1024..+1016 bytes on x64) across 10 live callers into sprintf(\"%s\")",
+        "domain_classification": "Game Issue \u2014 Vanilla AI Package OOB pointer-table read (x64 8-byte pointer stride amplification)",
+        "rule_id": "PB-004, PB-012",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0: TESPackage::Load (`src/TESShared/Package.cpp:482, 490`) reads 4-byte OLD_PACKAGE_DATA or 8-byte PACKAGE_DATA from a .esp PKDT subrecord with out-of-range signed `char cPackType` (any value in `-128..-1` or `33..127`) and stores it unvalidated via `SetPackType` (`Package.cpp:815`) -> t1: An NPC evaluates or runs the package while selected in console (`PackageList.cpp:203-210`), during AI debug text (`Actor.cpp:10830-10831`), or upon package completion (`HighProcess.cpp:8455`) -> t2: Caller indexes `PackageTypeNames[(SInt8)GetPackType()]` out-of-bounds of `char* PackageTypeNames[33]` (`Package.cpp:231`), reading an arbitrary 8-byte value at byte offset `[-1024, -8]` or `[+264, +1016]` -> t3: `sprintf(..., \"%s\", pType)` dereferences the bogus 64-bit pointer -> 0xC0000005 STATUS_ACCESS_VIOLATION.",
+        "stage4_runtime_proof_plan": "1. Craft a minimal .esp (master: Oblivion.esm) defining a PACK record (e.g. FormID 0x01000800) whose 8-byte PKDT subrecord sets `cPackType = 0x7F` (127; if `PackageTypeNames[127]` happens to land on zero-padded `.data` in the tested binary where UCRT formats NULL `%s` as `(null)`, also include or select an OOB index in `-128..-1` / `33..127` that lands on a non-zero non-pointer `.data` word).\n2. Enable the .esp and launch Oblivion64.exe standalone.\n3. Open console (`~`), run `coc TestingHall`, select an NPC (`prid <npc>` or click in console so `Interface::GetTargetREFR() == apActor`), and run `AddScriptPackage 01000800` / `evp` (or run `sdt 1` and `tdt` to invoke `Actor.cpp:10831`).\n4. Confirm OOB read outside `PackageTypeNames[33]` and `0xC0000005` (`STATUS_ACCESS_VIOLATION`) in `sprintf` / string read.",
+        "ripple_targets": [
+          "src/TESShared/Package.cpp:231, 481-497, 785-816 (introduce a bounds-checked helper `GetSafePackageTypeName(SInt32)` for `[0, 32]` and/or validate `cPackType` on `TESPackage::Load`, preserving any internal `PTYPE_NONE == -1` sentinel semantics without allowing `-1` to index `PackageTypeNames[-1]`)",
+          "src/TESShared/PackageList.cpp:207, src/TESShared/Actor.cpp:10831, src/TESShared/HighProcess.cpp:8455, and all remaining 7 live direct `PackageTypeNames[...]` indexing sites"
+        ],
+        "s_issue_readme_draft": "## Classification\n- **Domain:** Game Issue \u2014 Vanilla AI Package OOB pointer-table read (`PB-004`, `PB-012`: `BUFFER_ARITHMETIC`, `RAW_PTR_LIFETIME`; x64 8-byte stride amplification)\n- **Severity:** HIGH\n- **Upstream PR Relation:** NONE\n\n## Root Cause\n`TESPackage::Load` (`src/TESShared/Package.cpp:481-497`) reads signed `char cPackType` (`-128..127`) from 4- or 8-byte `PKDT` subrecords and stores it unvalidated in `SetPackType` (`:815`). Ten live runtime sites (`PackageList.cpp:207`, `Actor.cpp:10831`, `HighProcess.cpp:8455`, etc.) index `char* PackageTypeNames[33]` (`Package.cpp:231`) directly with `(SInt8)GetPackType()`. On 64-bit (`Oblivion64.exe`), any value `< 0` (including `-1` / `PTYPE_NONE`) or `>= 33` reads 8 bytes from `[-1024, -8]` or `[+264, +1016]` outside `PackageTypeNames` and passes the resulting garbage 64-bit value to `sprintf(\"%s\")` / UI debug text, causing `0xC0000005` (`STATUS_ACCESS_VIOLATION`) or arbitrary `.data` memory disclosure.\n\n## Standalone Reproduction (`Oblivion64.exe`)\n1. Enable a minimal `.esp` defining a `PACK` record (`01000800`) whose 8-byte `PKDT` sets an out-of-range `cPackType` (e.g. `0x7F` / `127` or an OOB offset hitting non-zero non-pointer `.data`).\n2. Launch `Oblivion64.exe`, open console, run `coc TestingHall`, click an NPC so it is the console target, and run `AddScriptPackage 01000800` + `evp` (or `sdt 1` + `tdt`).\n3. Observe OOB pointer dereference (`0xC0000005`) when formatting `PackageTypeNames[GetPackType()]`.\n\n## Ripple Targets\n- `src/TESShared/Package.cpp:231, 481-497, 785-816`\n- All 10 live `PackageTypeNames[...]` indexing sites (`PackageList.cpp:207`, `Actor.cpp:10831`, `HighProcess.cpp:8455`, etc. \u2014 route through a bounds-checked accessor covering both `< 0` and `>= 33`)"
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    }
+  ],
+  "conversation_id": "94469168-8213-4dcd-afe2-b440e81185f6"
+}

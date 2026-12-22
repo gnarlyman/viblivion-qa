@@ -1,0 +1,131 @@
+{
+  "batch": "w7_1c3a_a",
+  "results": [
+    {
+      "packet_id": "PKT-w71c3a-01",
+      "defense_counsel": "Tested FP-001..FP-013 and caller-lifecycle defenses: (1) FP-001 does not apply because PlayerCharacter::pGrabbedObject is a live runtime TESObjectREFR* dereferenced during frame updates and SaveGame, not an unswizzled load-time FormID union. (2) FP-004 fails because neither ~TESObjectREFR / ReferDestructorNullOut / Disable (TESObjectREFR.cpp:3240-3274), InterfaceManager::ClearReferencePointers (InterfaceManager.cpp:1955-1968), nor PlayerCharacter::PickUpObject (PlayerCharacter.cpp:2025, `delete apobjREFR;`) scrubs PlayerCharacter::pGrabbedObject. Even without console deletion, CreateMouseSpring (PlayerCharacter.cpp:9406-9411) commits `pGrabbedObject = apObject; eGrabType = GRAB_INVENTORY_DROP;` when `spGrabSpring == nullptr` (e.g., item lacking Havok rigid body or 3D not yet attached); picking up or deleting `apObject` frees it while UpdateDropSpring (:4098-4102) re-invokes CreateMouseSpring((TESObjectREFR*)pGrabbedObject, ...) next frame, calling virtual `apObject->IsActor()` (:9239) on freed memory. (3) CreateMouseSpring (:9237-9242) also dereferences `apObject->IsActor()` at :9239 whenever `!bAllowHavokGrabTheLiving.uValue.b` (default false) two lines before `if (!apObject || !apObject->GetParentCell())` at :9241. (4) FP-010 fails because dropped/spawned 0xFFxxxxxx refs are heap-allocated and deleted on pickup/delete/cell purge. (5) FP-011 was already properly respected by excluding DestroyMouseSpring:7155 (`bhkWorld::MarkForWrite` checks `if (this)`), and `--guard-heap 1` defeats FP-012 slab masking. Defense fails; CRITICAL MINT_S_ISSUE sustained.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::pGrabbedObject unscrubbed raw TESObjectREFR* UAF in UpdateDropSpring/CreateMouseSpring and SaveGame plus null-deref-before-check in CreateMouseSpring",
+        "domain_classification": "Game Issue \u2014 Raw Pointer Lifetime / Use-After-Free & Null Dereference (Vanilla C++ Engine Lifecycle & Save/Load Bug, fatal on x64 / --guard-heap)",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": "1. Player grabs a dynamic 0xFFxxxxxx world reference or initiates an inventory grab-drop; PlayerCharacter::CreateMouseSpring (PlayerCharacter.cpp:9406-9411) stores raw non-refcounted `this->pGrabbedObject = apObject; this->eGrabType = GRAB_INVENTORY_DROP;` (even when `spGrabSpring == nullptr`).\n2. `apObject` is destroyed via `PlayerCharacter::PickUpObject` (`delete apobjREFR;` at PlayerCharacter.cpp:2025), script/console `Disable` + `DeleteReference`, or cell eviction; neither `TESObjectREFR.cpp:3240-3274` nor `InterfaceManager.cpp:1955-1968` clears `pGrabbedObject`.\n3a. On the next tick (when `eGrabType == GRAB_INVENTORY_DROP` and `!spGrabSpring`), `PlayerCharacter::UpdateDropSpring` (PlayerCharacter.cpp:4098-4102) passes dangling `pGrabbedObject` to `CreateMouseSpring`, which invokes virtual `apObject->IsActor()` at PlayerCharacter.cpp:9239 on freed heap memory (additionally, `:9239` executes before `if (!apObject)` at `:9241`, crashing on null `apObject` whenever `bAllowHavokGrabTheLiving` is false).\n3b. Alternatively, saving the game executes `PlayerCharacter::SaveGame` (PlayerCharacter.cpp:2458-2464), calling `this->pGrabbedObject->GetFormID()` at `:2462` on the freed `TESObjectREFR`.",
+        "stage4_runtime_proof_plan": "1. Launch standalone `Oblivion64.exe --guard-heap 1` and start a new game or load any interior/exterior save.\n2. Drop a clutter item from inventory to create a dynamic `0xFFxxxxxx` `TESObjectREFR` (or hold grab during inventory drop for `GRAB_INVENTORY_DROP`), grab it with the Grab key so `PlayerCharacter::pGrabbedObject` is latched.\n3. Open console, select the grabbed `0xFFxxxxxx` reference, run `disable` and `DeleteReference` (or trigger `PickUpObject` on an un-sprung `GRAB_INVENTORY_DROP` item so `:2025` executes `delete apobjREFR;`).\n4. Run console `save test_grab_uaf` (or unpause one frame for `UpdateDropSpring:4100` -> `CreateMouseSpring:9239`) and observe deterministic `0xC0000005` read access violation at `PlayerCharacter.cpp:2462` (or `:9239`).",
+        "ripple_targets": [
+          "RIP-017",
+          "PlayerCharacter::pGrabbedObject (PlayerCharacter.h:1512)",
+          "PlayerCharacter::SaveGame (PlayerCharacter.cpp:2458-2464)",
+          "PlayerCharacter::UpdateDropSpring (PlayerCharacter.cpp:4096-4111)",
+          "PlayerCharacter::DestroyMouseSpring (PlayerCharacter.cpp:7138-7165)",
+          "PlayerCharacter::CreateMouseSpring (PlayerCharacter.cpp:9237-9411)",
+          "PlayerCharacter::PickUpObject (PlayerCharacter.cpp:2025)",
+          "PlayerCharacter::Revert (PlayerCharacter.cpp:1794-1858)",
+          "TESObjectREFR::~TESObjectREFR / ReferDestructorNullOut (TESObjectREFR.cpp:3240-3274)",
+          "InterfaceManager::ClearReferencePointers (InterfaceManager.cpp:1955-1968)"
+        ],
+        "s_issue_readme_draft": "### PlayerCharacter::pGrabbedObject Raw Pointer UAF & Null-Before-Check (`PB-001`)\n- **Classification:** Game Issue \u2014 Raw Pointer Lifetime / Use-After-Free & Null Dereference (Vanilla C++ Engine Bug)\n- **Severity:** `CRITICAL` | **PR Relation:** `NONE` | **Ripple:** `RIP-017`\n- **Root Cause:** `PlayerCharacter::pGrabbedObject` (`PlayerCharacter.h:1512`) is a raw `TESObjectREFR*` never scrubbed in `~TESObjectREFR` / `ReferDestructorNullOut` (`TESObjectREFR.cpp:3240-3274`), `InterfaceManager::ClearReferencePointers` (`InterfaceManager.cpp:1955-1968`), `PlayerCharacter::PickUpObject` (`PlayerCharacter.cpp:2025`, `delete apobjREFR;`), or `Revert()`. In `GRAB_INVENTORY_DROP`, `CreateMouseSpring` (`:9406-9411`) stores `pGrabbedObject` even when `spGrabSpring == nullptr`, causing next frame's `UpdateDropSpring` (`:4098-4102`) -> `CreateMouseSpring` (`:9239`) to call virtual `apObject->IsActor()` on freed memory (and `:9239` also dereferences `apObject` before `if (!apObject)` at `:9241`). Deleting any grabbed `0xFF` ref also triggers UAF in `PlayerCharacter::SaveGame` (`:2462`, `pGrabbedObject->GetFormID()`).\n- **Standalone Repro:** Run `Oblivion64.exe --guard-heap 1`, drop and grab a `0xFF` clutter item, console-select it and execute `disable` + `DeleteReference`, then `save test_grab_uaf` -> `0xC0000005` AV at `PlayerCharacter.cpp:2462`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3a-02",
+      "defense_counsel": "Tested open-PR overlap and lifecycle defenses across all 4 raw pointers (`pHorseAlpha`, `pLastRiddenHorse`, `pLastDoorActivated`, `pForceActivateRef`): (1) Open PR #115 / fork#16 touches `PlayerCharacter.cpp:8856-8859` without scrubbing global `pHorseAlpha` on `Revert()` or actor destruction, and policy dictates `COVERED_BY_OPEN_PR` / `OVERLAPS_OPEN_PR` still mints an S-issue (also noted cross-batch overlap with `PKT-w71c3b-01` on `pHorseAlpha` for Mint consolidation). (2) Defense that `Actor::Kill` or `Disable` might scrub `pLastRiddenHorse` fails against cell eviction (`pcb` / exterior cell unload): non-persistent `0xFFxxxxxx` horses, doors, and refs are destroyed directly via `~Actor()` (`Actor.cpp:11041-11072`) / `~TESObjectREFR()` without calling `Kill()` or `Disable()`, leaving `pLastRiddenHorse` dangling in `SaveGame:2433`, `FastTravel:7907`, and OBSE `GetLastRiddenHorse`, and leaving `pLastDoorActivated` dangling in `SaveGame:2476` and `Actor.cpp:4629,4758,6332`. (3) Neither `PlayerCharacter::Revert()` (`PlayerCharacter.cpp:1794-1858`) nor `~Actor` clears global `Actor* pHorseAlpha` (`PlayerCharacter.h:1949`) or `pForceActivateRef` (`:1553`); loading a save while mounted with camera-faded `pHorseAlpha` (`fHorseAlpha < 1.0f`) destroys the old horse actor while leaving `phorse == nullptr` and `pHorseAlpha` non-null, immediately executing virtual/member `pHorseAlpha->UpdateAlpha()` on freed memory at `PlayerCharacter.cpp:8862` on the first frame after load. FP-001..FP-013 do not apply. CRITICAL MINT_S_ISSUE sustained.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unscrubbed global pHorseAlpha and PlayerCharacter raw pointers (pLastRiddenHorse, pLastDoorActivated, pForceActivateRef) UAF across ~Actor/pcb/Revert/SaveGame",
+        "domain_classification": "Game Issue \u2014 Raw Pointer Lifetime / Use-After-Free & Save/Load Revert Asymmetry (Vanilla C++ Engine Bug, fatal on x64 / --guard-heap)",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(#115, fork#16)_STILL_PRESENT",
+        "chronological_witness": "1. Global `Actor* pHorseAlpha` (PlayerCharacter.h:1949) and `PlayerCharacter` members `pLastRiddenHorse` (:1489), `pLastDoorActivated` (:1509), and `pForceActivateRef` (:1553) capture raw pointers to dynamic `0xFFxxxxxx` `Actor`/`TESObjectREFR` instances during gameplay.\n2. Destruction via cell purge (`pcb` / cell unload -> `Actor::~Actor` at Actor.cpp:11041-11072 and `~TESObjectREFR`) or session reset via `PlayerCharacter::Revert` (PlayerCharacter.cpp:1794-1858) frees the target objects without scrubbing any of the four pointers.\n3a. (`pHorseAlpha`): On the next camera tick when unmounted (`!phorse && pHorseAlpha`), `UpdateChaseCamera` (PlayerCharacter.cpp:8853-8864) calls `pHorseAlpha->UpdateAlpha()` at `:8862` on freed `Actor` memory.\n3b. (`pLastRiddenHorse` / `pLastDoorActivated`): `PlayerCharacter::SaveGame` dereferences `pLastRiddenHorse->GetFormID()` (:2433) and `pLastDoorActivated->GetFormID()` (:2476) (and `FastTravel:7907` / `Actor.cpp:4629,4758,6332` dereference them during gameplay).\n3c. (`pForceActivateRef`): `PlayerCharacter::Update` (:4935) calls `pForceActivateRef->Activate(this, 0, 0, 1)` on freed memory.",
+        "stage4_runtime_proof_plan": "1. Launch standalone `Oblivion64.exe --guard-heap 1` and start or load any exterior/interior game.\n2. (`pLastRiddenHorse` proof): Run console `player.placeatme 00032BF5 1` to spawn a dynamic `0xFFxxxxxx` horse, mount and dismount it to latch `pLastRiddenHorse`, run `coc TestingHall` and `pcb` to destroy the unloaded `0xFF` horse via `~Actor`, then run `save test_horse_uaf` -> deterministic `0xC0000005` AV at `PlayerCharacter.cpp:2433`.\n3. (`pHorseAlpha` cross-load proof): Mount the `0xFF` horse, zoom camera in until horse fades (`pHorseAlpha != nullptr`, `fHorseAlpha < 1.0f`), then load an unmounted save (`load <save>`) so `Revert()` + unload frees the `0xFF` horse without clearing `pHorseAlpha` -> deterministic `0xC0000005` AV at `PlayerCharacter.cpp:8862` (`pHorseAlpha->UpdateAlpha()`) on the first frame.",
+        "ripple_targets": [
+          "pHorseAlpha (PlayerCharacter.h:1949; PlayerCharacter.cpp:2164, 8830, 8848, 8853-8864, 10908) [consolidate with PKT-w71c3b-01; coordinate with PR #115 / fork#16]",
+          "PlayerCharacter::pLastRiddenHorse (PlayerCharacter.h:1489; PlayerCharacter.cpp:2433, 7907)",
+          "PlayerCharacter::pLastDoorActivated (PlayerCharacter.h:1509; PlayerCharacter.cpp:2476; Actor.cpp:4629, 4758, 6332)",
+          "PlayerCharacter::pForceActivateRef (PlayerCharacter.h:1553; PlayerCharacter.cpp:4935)",
+          "PlayerCharacter::Revert (PlayerCharacter.cpp:1794-1858)",
+          "Actor::~Actor (Actor.cpp:11041-11072)",
+          "TESObjectREFR::~TESObjectREFR / ReferDestructorNullOut (TESObjectREFR.cpp:3240-3274)"
+        ],
+        "s_issue_readme_draft": "### Unscrubbed `pHorseAlpha`, `pLastRiddenHorse`, `pLastDoorActivated`, and `pForceActivateRef` Raw Pointer UAFs (`PB-001`)\n- **Classification:** Game Issue \u2014 Raw Pointer Lifetime / Use-After-Free & `Revert()` Asymmetry (Vanilla C++ Engine Bug)\n- **Severity:** `CRITICAL` | **PR Relation:** `OVERLAPS_OPEN_PR(#115, fork#16)_STILL_PRESENT` (note: consolidate `pHorseAlpha` with `PKT-w71c3b-01`)\n- **Root Cause:** Global `Actor* pHorseAlpha` (`PlayerCharacter.h:1949`) and `PlayerCharacter` members `pLastRiddenHorse` (`:1489`), `pLastDoorActivated` (`:1509`), and `pForceActivateRef` (`:1553`) lack cleanup in `PlayerCharacter::Revert()` (`PlayerCharacter.cpp:1794-1858`), `Actor::~Actor()` (`Actor.cpp:11041-11072`), and `~TESObjectREFR`. Loading a save while `pHorseAlpha` is faded triggers immediate UAF at `PlayerCharacter.cpp:8862` (`pHorseAlpha->UpdateAlpha()`), and purging cells (`pcb`) after dismounting/using dynamic `0xFF` horses or doors leaves dangling pointers dereferenced in `SaveGame` (`:2433`, `:2476`), `FastTravel` (`:7907`), `Actor.cpp:4629,4758,6332`, and `PlayerCharacter::Update` (`:4935`).\n- **Standalone Repro:** Run `Oblivion64.exe --guard-heap 1`, execute `player.placeatme 00032BF5 1`, mount, dismount, `coc TestingHall`, `pcb`, `save test_horse_uaf` -> `0xC0000005` AV at `PlayerCharacter.cpp:2433`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3a-03",
+      "defense_counsel": "Tested FP-004 (save-generator invariant) and buffer-allocation defenses: (1) While uncorrupted engine-generated saves only write `ccount == 0x15` (21 skills) or `0`, `.ess` save files are untrusted external deserialization inputs shared across users/mods and parsed without signature verification or schema bounds checking; under PB-004, trusting an unchecked `UInt8` length byte from file input is a live deserialization vulnerability, not FP-004 dormant. (2) Crucially, the apparent guard `if (!pchargenskilluses) pchargenskilluses = new float[ccount];` at `PlayerCharacter.cpp:3085` is defeated because BOTH `PlayerCharacter::PlayerCharacter()` (`:4431`) and `PlayerCharacter::Revert()` (`:1822`, executed during load reset right before `LoadGame`) pre-allocate `pchargenskilluses = new float[0x15]` (84 bytes). Thus `pchargenskilluses` is guaranteed non-null with capacity 84 bytes on entry to `PlayerCharacter::LoadGame` (`:3081-3090`), causing `LoadGameData(pchargenskilluses, ccount * 4)` (`TESSaveLoadGame.cpp:452-460`, `memcpy`) to write up to `255 * 4 = 1,020` arbitrary file-supplied bytes into an 84-byte heap block (936-byte linear heap buffer overflow). FP-008 and FP-012 do not rescue it. CRITICAL MINT_S_ISSUE sustained.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::LoadGame unchecked UInt8 ccount overwrites pre-allocated float[0x15] pchargenskilluses by up to 936 bytes",
+        "domain_classification": "Game Issue \u2014 Save Deserialization Heap Buffer Overflow (Vanilla C++ Engine Bounds Bug, memory corruption / crash on x64)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": "1. `PlayerCharacter` constructor (PlayerCharacter.cpp:4431) and `PlayerCharacter::Revert()` (PlayerCharacter.cpp:1822, run at the start of loading a save) pre-allocate `pchargenskilluses = new float[0x15]` (84 bytes).\n2. `PlayerCharacter::LoadGame` (PlayerCharacter.cpp:3081-3090) checks `GetCurrentVersion() >= 0x63` and reads unchecked `UInt8 ccount` (`0..255`) via `LoadGameData(&ccount, 1)`.\n3. Because `pchargenskilluses` is already non-null (`84`-byte buffer from `Revert()`), `if (!pchargenskilluses) pchargenskilluses = new float[ccount];` is skipped even when `ccount > 0x15`.\n4. `LoadGameData(pchargenskilluses, ccount * 4)` invokes `memcpy(apData, m_pBuffer, aiSize)` (TESSaveLoadGame.cpp:452-460) with `aiSize` up to `1,020` bytes into an `84`-byte heap buffer, overflowing heap memory by up to `936` controlled bytes.",
+        "stage4_runtime_proof_plan": "1. Launch standalone `Oblivion64.exe --guard-heap 1`, start a new game (during prison CharGen while `pchargenskilluses` is serialized with `ccount = 0x15`), and run console `save test_chargen_overflow`.\n2. In `Saves/test_chargen_overflow.ess`, locate the `PlayerCharacter` (`0x14`) change record's `pchargenskilluses` block (`0x15` byte followed by 21 floats = 84 bytes) and patch `ccount` from `0x15` to `0xFF` (extending the `0x14` record payload by 936 zero/pattern bytes so `m_pBuffer` remains in-bounds during `memcpy`, or setting `ccount = 0x20` if trailing record bytes already exist).\n3. In `Oblivion64.exe --guard-heap 1`, execute console `load test_chargen_overflow` and observe deterministic `0xC0000005` heap write access violation inside `TESSaveLoadGame::LoadGameData` (`memcpy`) called from `PlayerCharacter::LoadGame` (`PlayerCharacter.cpp:3086`).",
+        "ripple_targets": [
+          "PlayerCharacter::LoadGame (PlayerCharacter.cpp:3081-3090)",
+          "PlayerCharacter::Revert (PlayerCharacter.cpp:1822)",
+          "PlayerCharacter::PlayerCharacter (PlayerCharacter.cpp:4431)",
+          "PlayerCharacter::SaveGame (pchargenskilluses serialization counterpart)"
+        ],
+        "s_issue_readme_draft": "### `PlayerCharacter::LoadGame` Unchecked `ccount` 936-Byte Heap Buffer Overflow (`PB-004`)\n- **Classification:** Game Issue \u2014 Save Deserialization Heap Buffer Overflow (Vanilla C++ Engine Bounds Bug)\n- **Severity:** `CRITICAL` | **PR Relation:** `NONE`\n- **Root Cause:** `PlayerCharacter::Revert()` (`PlayerCharacter.cpp:1822`) and the ctor (`:4431`) pre-allocate `pchargenskilluses = new float[0x15]` (84 bytes). In `PlayerCharacter::LoadGame` (`PlayerCharacter.cpp:3081-3090`), an untrusted `UInt8 ccount` (`0..255`) is read from the `.ess` stream, and because `pchargenskilluses` is already non-null, `if (!pchargenskilluses)` is bypassed before calling `LoadGameData(pchargenskilluses, ccount * 4)` (`TESSaveLoadGame.cpp:452-460`, `memcpy`), overflowing the 84-byte heap allocation by up to **936 bytes** when `ccount > 0x15`.\n- **Standalone Repro:** Save during prison CharGen (`save test_chargen_overflow`), patch `ccount` in the `0x14` `PlayerCharacter` record of `Saves/test_chargen_overflow.ess` from `0x15` to `0xFF` (with matching payload bytes), and run `load test_chargen_overflow` in `Oblivion64.exe --guard-heap 1` -> `0xC0000005` heap write AV."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3a-04",
+      "defense_counsel": "Tested FP-008 (`CreateBuffer` behavior), high-water buffer reuse, reachability, and deduplication against S-1/S-59/S-85: (1) Per FP-008, `TESSaveLoadGame::CreateBuffer(isize)` is non-reallocating during `SaveGameData` writes; moreover, because `TESSaveLoadGame.cpp:1018` stores `UInt16 isize = pform->GetSaveSize(header.iFlags)` for ALL forms, `CreateBuffer` can never be pre-sized >= 65,536 bytes by any prior form, and `PlayerCharacter` (`0x14`) wraps `UInt16 isize` modulo 65,536 (e.g. 66,000 -> 464 bytes) while `PlayerCharacter::SaveGame` writes the full >65,535-byte payload (~64 KB heap overflow). (2) Not redundant with S-1 (`ExtraDataList`), S-59 (`TESSaveLoadGame::SaveGame`/`UnloadForm`), or S-85 (`InventoryChanges`): `PlayerCharacter::GetSaveSize` (`PlayerCharacter.cpp:2052-2149`) is a distinct virtual override returning `UInt16` with its own `UInt16 isize = 0` accumulator, so widening S-1/S-59/S-85 alone still truncates inside `PlayerCharacter::GetSaveSize` (and intermediate `Character`/`Actor`/`MobileObject`/`TESObjectREFR`/`TESForm::GetSaveSize` signatures) whenever the sum of inventory + `ActiveEffectList` + `listTopics * 4` + `listQuestLog * 6` + `RandomDoorSpaceMap * 5` + combat/attribute lists exceeds 65,535 bytes \u2014 readily reachable in long or modded playthroughs. (3) Bonus embedded truncation in the same snippet: `(UInt8)(strlen(pfullname) + 1) + 1` wraps modulo 256 if `strlen(pfullname) >= 255`. CRITICAL MINT_S_ISSUE sustained.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::GetSaveSize UInt16 accumulator/return wraparound (plus UInt8 pfullname length wrap) causes ~64 KB CreateBuffer heap overflow on save",
+        "domain_classification": "Game Issue \u2014 16-bit Save Size Integer Overflow / Heap Buffer Overflow (Vanilla C++ Engine Bug, late-game & modded save crash)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": "1. During `TESSaveLoadGame::SaveGame` (TESSaveLoadGame.cpp:1018-1033), the engine queries virtual `UInt16 isize = pform->GetSaveSize(header.iFlags)` for `PlayerCharacter` (FormID `0x14`).\n2. `PlayerCharacter::GetSaveSize` (PlayerCharacter.cpp:2052-2149) accumulates ~1.5 KB fixed data + `Character::GetSaveSize` + `pPlayerCombatList * 4` + `RandomDoorSpaceMap * 5 + 2` + `ConflictingObjects * 4` + `ActiveEffectList + 0x54` + `pAttributeSkillCounts * 8` + `listTopics * 4 + 2` + `KnownEffects` + `listQuestLog * 6` + `FaceGen` + `(UInt8)(strlen(pfullname) + 1) + 1` into `UInt16 isize`.\n3. Once total serialized player state exceeds `65,535` bytes (or `strlen(pfullname) >= 255` wraps the `UInt8` name term by 256 bytes), `isize` wraps modulo `65,536` (e.g., `66,000` -> `464` bytes).\n4. `CreateBuffer(isize)` allocates/ensures only the wrapped `isize` bytes (non-reallocating per `FP-008`), and `pform->SaveGame(header.iFlags)` writes the untruncated `> 65,535`-byte stream past the end of `m_pBuffer`, causing a ~64 KB heap buffer overflow.",
+        "stage4_runtime_proof_plan": "1. Launch standalone `Oblivion64.exe --guard-heap 1` and start a new game.\n2. Push `PlayerCharacter` serialized state past 65,535 bytes using built-in console commands (e.g., run `caqs` to populate `listQuestLog` and `listTopics`, `psb`, and a console `bat` script adding distinct inventory items / stacked active spell effects until combined `Character::GetSaveSize` + `listQuestLog` + `listTopics` + `ActiveEffectList` exceeds 65,535 bytes).\n3. Open console and run `save test_pc_savesize_overflow` -> observe deterministic `0xC0000005` heap write access violation during `PlayerCharacter::SaveGame` writing past the wrapped `CreateBuffer(isize)` allocation.",
+        "ripple_targets": [
+          "PlayerCharacter::GetSaveSize (PlayerCharacter.cpp:2052-2149)",
+          "Character::GetSaveSize / Actor::GetSaveSize / MobileObject::GetSaveSize / TESObjectREFR::GetSaveSize / TESForm::GetSaveSize (virtual return type widening chain)",
+          "TESSaveLoadGame::SaveGame (TESSaveLoadGame.cpp:1018-1033) [companion to S-1, S-59, S-85]"
+        ],
+        "s_issue_readme_draft": "### `PlayerCharacter::GetSaveSize` `UInt16` Wraparound (~64 KB Heap Overflow on `save`) (`PB-004`)\n- **Classification:** Game Issue \u2014 16-bit Integer Overflow / Save Buffer Heap Overflow (Vanilla C++ Engine Bug; distinct virtual override companion to `S-1`, `S-59`, `S-85`)\n- **Severity:** `CRITICAL` | **PR Relation:** `NONE`\n- **Root Cause:** `PlayerCharacter::GetSaveSize` (`PlayerCharacter.cpp:2052-2149`) accumulates `Character::GetSaveSize`, combat/door/conflict lists, `ActiveEffectList`, `pAttributeSkillCounts`, `listTopics * 4`, `KnownEffects`, `listQuestLog * 6`, `FaceGen`, and `(UInt8)(strlen(pfullname) + 1) + 1` in a `UInt16 isize` and returns `UInt16` into `CreateBuffer(isize)` (`TESSaveLoadGame.cpp:1018-1033`, non-reallocating per `FP-008`). When total player record size exceeds `65,535` bytes in late-game/modded saves (or `strlen(pfullname) >= 255` wraps the `UInt8` cast), `isize` wraps modulo `65,536` and `PlayerCharacter::SaveGame` overflows the heap buffer by up to ~64 KB.\n- **Standalone Repro:** In `Oblivion64.exe --guard-heap 1`, push player record state > 65,535 B via console (`caqs` + distinct inventory items/active effects via `bat`), then run `save test_pc_savesize_overflow` -> `0xC0000005` heap write AV."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    }
+  ],
+  "conversation_id": "a43e4cb2-9a82-41e7-aa20-8d3d28ee7871"
+}

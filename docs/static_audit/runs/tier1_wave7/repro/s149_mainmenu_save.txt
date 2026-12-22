@@ -1,0 +1,6 @@
+@repro S-149 PlayerCharacter::UpdateCamera null p1stPersonCamera deref on Main Menu save
+@fps 60
+@keep
+save w7_s149_mainmenu
+@wait 0.5s
+@echo Done: S-149 did not crash.

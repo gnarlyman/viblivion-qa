@@ -1,0 +1,8 @@
+@repro S-115 TES::UpdateCellLOD null pCell deref on Main Menu tll
+@fps 60
+@keep
+tll
+@wait 0.2s
+tll
+@wait 0.5s
+@echo Done: S-115 did not crash.

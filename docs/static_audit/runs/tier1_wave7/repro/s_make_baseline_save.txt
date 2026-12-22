@@ -1,0 +1,8 @@
+@repro Wave 7 baseline save for S-120 and S-137
+@fps 60
+@keep
+coc TestingHall
+@wait 0.3s
+save w7_baseline
+@wait 0.5s
+@echo Done: saved w7_baseline

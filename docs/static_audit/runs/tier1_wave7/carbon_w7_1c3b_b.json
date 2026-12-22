@@ -1,0 +1,128 @@
+{
+  "batch": "w7_1c3b_b",
+  "results": [
+    {
+      "packet_id": "PKT-w71c3b-05",
+      "defense_counsel": "Tested against FP-001..FP-013. (1) FP-004 (DORMANT_BY_CALLERS) fails: TESScriptFunctions.cpp:7478 (PositionCell) guards `if (pCell)` but allows arbitrary `(X, Y, Z)` coordinates `aPos` completely decoupled from `pCell->GetDataX()/GetDataY()`, and Main.cpp:2989 / PlayerCharacter.cpp:8225 pass nullable `apCell` directly into `PositionPlayer` (confirmed intra-procedurally by 5 downstream `if (apCell)` guards inside `PositionPlayer`). (2) FP-011 (MSVC null-`this` safe) fails: `TESObjectCELL::GetWorldSpace()` (:10639) and `TESObjectCELL::AddReference(this)` (:10716) both access `TESObjectCELL` member fields and fault with `0xC0000005` on `this == nullptr`. (3) Adversarial repro critique: the packet's sketch passes `AnvilWorld` to `player.PositionCell`, which is a `TESWorldSpace` EditorID rather than a `TESObjectCELL` EditorID and will be rejected by console `eParamType_Cell` parsing; additionally, if a named exterior cell is marked persistent and kept permanently in `pCellMap` across `ClearAllCells(false, true)`, `GetCellFromCellCoord` could still find it. Stage-4 must pass an actual exterior `TESObjectCELL` EditorID from `Oblivion.esm` whose `(DataX, DataY)` is not resident in `ptargetworld->pCellMap` after `LeaveInterior(&aPos)` (e.g., teleporting from an interior cell on New Game to a non-resident named exterior cell with `aPos = (200000, 200000, 0)`, or across worldspaces after `ClearAllCells`), as well as exercising the nullable-`apCell` entry path at `:10639`. Core bug is solid.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::PositionPlayer dereferences apCell before null guards (:10639) and after GetCellFromCellCoord cell-grid mismatch returns nullptr (:10716)",
+        "domain_classification": "Game Issue \u2014 Engine / PlayerCharacter Null-Pointer Dereference (RAW_PTR_LIFETIME)",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "NULL_DEREF_BEFORE_GUARD",
+          "CELL_STREAMING_COORDINATE_MISMATCH"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "1. Caller invokes `PlayerCharacter::PositionPlayer(aPos, aRot, apCell, ...)`: either passing `apCell == nullptr` (via `Main.cpp:2989` / `PlayerCharacter.cpp:8225`), immediately faulting at `PlayerCharacter.cpp:10639` (`apCell->GetWorldSpace()`) prior to 5 downstream `if (apCell)` checks; OR passing a valid exterior `TESObjectCELL* apCell` at `(iparamcellx, iparamcelly)` with mismatched world coordinates `aPos` (via `TESScriptFunctions.cpp:7478` `PositionCell`). -> 2. `:10670` caches `iparamcellx = apCell->GetDataX(); iparamcelly = apCell->GetDataY();`. -> 3. On worldspace transition `:10675` calls `tes->ClearAllCells(false, true)`, evicting non-resident cells from `pCellMap`, and `:10702` calls `tes->LeaveInterior(&aPos)`, loading the `uGridsToLoad` exterior grid centered around `aPos` rather than `(iparamcellx, iparamcelly)`. -> 4. `:10703` overwrites `apCell = ptargetworld->GetCellFromCellCoord(iparamcellx, iparamcelly)`, which returns `nullptr` (`TESWorldSpace.cpp:1759`) because `(iparamcellx, iparamcelly)` is outside the loaded grid around `aPos` and absent from `pCellMap`. -> 5. `:10715-10716` calls `TESObjectREFR::SetParentCell(0)` followed by `apCell->AddReference(this)` on `apCell == nullptr` -> unhandled `0xC0000005` Access Violation.",
+        "stage4_runtime_proof_plan": "Launch standalone `Oblivion64.exe` with zero `.esp` plugins. From Main Menu -> New Game (inside `ImperialDungeon01` interior before target exterior worldspace cells are loaded into `pCellMap`) or after loading an exterior worldspace and switching worldspaces, open console (`~`) and run `player.PositionCell 200000 200000 0 0 <ExteriorCellEditorID>` using a valid `Oblivion.esm` named exterior `TESObjectCELL` EditorID (not a `TESWorldSpace` ID) whose `(DataX, DataY)` lies outside the 5x5 grid around `(48, 48)` and is not pre-pinned in `pCellMap`. Confirm deterministic `0xC0000005` crash at `PlayerCharacter.cpp:10716` (`apCell->AddReference(this)` with `apCell == nullptr`). Also inspect/trigger nullable `apCell` entry from `Main.cpp:2989` / `PlayerCharacter.cpp:8225` for `:10639`.",
+        "ripple_targets": [
+          "PlayerCharacter.cpp:10639",
+          "PlayerCharacter.cpp:10702-10716",
+          "Main.cpp:2989",
+          "PlayerCharacter.cpp:8225",
+          "TESScriptFunctions.cpp:7478"
+        ],
+        "s_issue_readme_draft": "# S-ISSUE: `PlayerCharacter::PositionPlayer` null `apCell` dereference at entry (`:10639`) and post-`GetCellFromCellCoord` (`:10716`)\n\n- **Classification:** Game Issue \u2014 Engine / `PlayerCharacter` Null-Pointer Dereference (`PB-012` / `RAW_PTR_LIFETIME`)\n- **Severity:** HIGH | **PR Relation:** NONE\n\n## Root Cause\n1. `PlayerCharacter.cpp:10639` unconditionally calls `apCell->GetWorldSpace()` before five `if (apCell)` guards (`:10670+`), crashing if nullable-cell callers (`Main.cpp:2989`, `PlayerCharacter.cpp:8225`) pass `nullptr`.\n2. `PlayerCharacter.cpp:10702-10703` streams exterior cells around `aPos` via `tes->LeaveInterior(&aPos)` (after optional `ClearAllCells`), then re-queries `apCell = ptargetworld->GetCellFromCellCoord(iparamcellx, iparamcelly)` using the original `apCell` coordinates rather than `aPos`. When `(iparamcellx, iparamcelly)` is not loaded in `pCellMap`, `GetCellFromCellCoord` (`TESWorldSpace.cpp:1759`) returns `nullptr`, and `:10716` `apCell->AddReference(this)` faults with `0xC0000005`.\n\n## Standalone Repro (`Oblivion64.exe`, zero `.esp`)\n1. Start `Oblivion64.exe` -> New Game (interior `ImperialDungeon01`) or exterior cell in a different worldspace.\n2. Open console and run `player.PositionCell 200000 200000 0 0 <NamedExteriorCellEditorID>` where the target exterior cell's `(DataX, DataY)` is outside the 5x5 grid around `(200000, 200000)` (`(48, 48)`) and not resident in `pCellMap`.\n3. Observe `0xC0000005` at `PlayerCharacter.cpp:10716`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3b-06",
+      "defense_counsel": "Tested against FP-001..FP-013 and PR overlap policy. (1) Policy check: `OVERLAPS_OPEN_PR(#115, gnarlyman/viblivion#16)_STILL_PRESENT` is explicitly NOT a refutation and must still `MINT_S_ISSUE`. (2) Sub-claim 1 (`UpdateCamera:10883,10886`): indisputable intra-procedural dereference-before-null-check (`p1stPersonCamera->GetRotate().GetEntry(...)` reads `NiMatrix3` member floats from `p1stPersonCamera + offset`, NOT FP-011 null-`this` safe, 3-6 lines before `if (p1stPersonCamera)` at `:10889`). Directly reachable zero-`.esp` at Main Menu via console `save mainmenu_test` -> `TakeSaveGameScreenShot` -> `Main.cpp:4005` `UpdateCamera(0)` when `p1stPersonCamera == nullptr` and `binDialogue == false`. (3) Sub-claim 2 (`UpdateChaseCamera:8808-8809` & `CameraCaster.cpp:568-571`): `this->pCameraCaster->KeepOutOfCharacter(...)` lacks a null guard on `pCameraCaster`, which `PlayerCharacter::Resurrect:1595` explicitly sets to `0` (faulting whenever `KeepOutOfCharacter` accesses `CameraCaster` fields in 3rd-person mode). Defense Counsel notes an FP-011 subtlety on `CameraCaster.cpp:568-571` (`(... ? ...->getShapePhantom() : 0)->getCollidable()`): in Havok, `hkpWorldObject::getCollidable()` typically returns `&this->m_collidable` (`this + offset`), which may not fault at the call instruction itself under MSVC ABI, but on `0` it still executes C++ UB and yields a poisoned non-null pointer `0 + offset` rather than `nullptr` (faulting if dereferenced downstream). Primary `UpdateCamera:10883` and null-`pCameraCaster` `UpdateChaseCamera:8808` crashes remain deterministic `0xC0000005` defects.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::UpdateCamera dereferences null p1stPersonCamera before guard (:10883) and UpdateChaseCamera / CameraCaster dereference null pCameraCaster and phantom (:8808, :568)",
+        "domain_classification": "Game Issue \u2014 Engine / PlayerCharacter & Camera Null-Pointer Dereference (RAW_PTR_LIFETIME)",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "NULL_DEREF_BEFORE_GUARD",
+          "POST_RESURRECT_DANGLING_OR_NULL_COMPONENT"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#115, gnarlyman/viblivion#16)_STILL_PRESENT",
+        "chronological_witness": "Path A (`UpdateCamera`): 1. At Main Menu (or after `Set3D(0)`), `PlayerCharacter::p1stPersonCamera` is `nullptr` and `IsInDialoguewithPlayer()` returns `false`. -> 2. User runs console `save mainmenu_test`, invoking `TakeSaveGameScreenShot` -> `Main.cpp:4005` `pPlayer->UpdateCamera(0)`. -> 3. `PlayerCharacter.cpp:10883` evaluates `p1stPersonCamera->GetRotate().GetEntry(1, 0)` prior to the `if (p1stPersonCamera)` guard at `:10889` -> `0xC0000005` read AV. Path B (`UpdateChaseCamera`): 1. Player is in 3rd-person chase camera and `PlayerCharacter::Resurrect` (`:1595`) zeroes `this->pCameraCaster = 0` (or `pcharController` / `phkObject` is null). -> 2. Next camera update enters `PlayerCharacter::UpdateChaseCamera` (`:8808-8809`), calling `this->pCameraCaster->KeepOutOfCharacter(pcharController, ...)` with `this == nullptr` (and inside `CameraCaster.cpp:568-571` calling `(0)->getCollidable()` when `apController` or `apController->phkObject` is null) -> `0xC0000005` / poisoned near-null `hkpCollidable*`.",
+        "stage4_runtime_proof_plan": "1. Launch standalone `Oblivion64.exe` (zero `.esp`) to the Main Menu. Open console (`~`) and execute `save mainmenu_test`. Verify immediate `0xC0000005` read Access Violation at `PlayerCharacter.cpp:10883` (`p1stPersonCamera == nullptr`). 2. In-game (any save or New Game), switch to 3rd-person chase camera, open console (`~`), run `player.resurrect`, close console so `UpdateChaseCamera` ticks, and check `pCameraCaster == nullptr` crash at `PlayerCharacter.cpp:8808-8809`.",
+        "ripple_targets": [
+          "PlayerCharacter.cpp:10882-10890",
+          "PlayerCharacter.cpp:8808-8809",
+          "PlayerCharacter.cpp:1595",
+          "CameraCaster.cpp:568-571",
+          "Main.cpp:4005"
+        ],
+        "s_issue_readme_draft": "# S-ISSUE: Null `p1stPersonCamera` dereference in `PlayerCharacter::UpdateCamera:10883` and null `pCameraCaster` / phantom dereference in `UpdateChaseCamera:8808`\n\n- **Classification:** Game Issue \u2014 Engine / Camera Null-Pointer Dereference (`PB-012` / `RAW_PTR_LIFETIME`)\n- **Severity:** HIGH | **PR Relation:** `OVERLAPS_OPEN_PR(#115, gnarlyman/viblivion#16)_STILL_PRESENT`\n\n## Root Cause\n1. `PlayerCharacter.cpp:10883,10886` calls `p1stPersonCamera->GetRotate().GetEntry(...)` when `!binDialogue`, three lines before `if (p1stPersonCamera)` (`:10889`).\n2. `PlayerCharacter.cpp:8808-8809` calls `this->pCameraCaster->KeepOutOfCharacter(...)` without checking `pCameraCaster` (zeroed by `PlayerCharacter::Resurrect:1595`), and `CameraCaster.cpp:568-571` invokes `->getCollidable()` on the null branch of `(apController && apController->phkObject ? ...->getShapePhantom() : 0)`.\n\n## Standalone Repro (`Oblivion64.exe`, zero `.esp`)\n1. Launch `Oblivion64.exe` to the Main Menu.\n2. Open console (`~`) and run `save mainmenu_test`.\n3. `TakeSaveGameScreenShot` calls `UpdateCamera(0)` (`Main.cpp:4005`) while `p1stPersonCamera == nullptr`, crashing with `0xC0000005` at `PlayerCharacter.cpp:10883`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3b-07",
+      "defense_counsel": "Tested against FP-001..FP-013. (1) Sub-claim 1 (`AdvanceSkill:8314,8354` + sibling `TESScriptFunctions.cpp:9474`): FP-011 fails because `HUDMainMenu::IsLevelUpIconVisible()` (`HUDMainMenu.cpp:493`) reads `this->pLevelupIcon` and faults with `0xC0000005` when `this == nullptr`. Intra-procedural contradiction is explicit: `:8306-8308` initializes `HUDMainMenu* phudMainMenu = 0` and guards `if (phudMainTile)` + `dynamic_cast`, yet `:8314` (and `:8354`) omits `if (phudMainMenu)`. Defense Counsel reachability check on New Game `RaceSexMenu`: `PlayerCharacter` base form already carries default class `Warrior` (7 Combat major skills: Blade, Blunt, HandToHand, Armorer, Block, HeavyArmor, Athletics) even before Baurus class selection, while `HUDMainMenu` has not been created yet (`phudMainMenu == nullptr`). Note that `player.advskill blade 10` hits sibling `TESScriptFunctions.cpp:9474` first (same unguarded `phudMainMenu->IsLevelUpIconVisible()` bug), whereas `PlayerCharacter::AdvanceSkill:8314` is reached via `player.incpcs blade` x10 or activating 10 major-skill books during `RaceSexMenu` (or Main Menu). (2) Sub-claim 2 (`CloneInventory3D:9070,9145` & `RecloneInventory3D:7011`): `:9069-9070` explicitly computes nullable `spInventoryPC = pobj ? pobj->IsNode() : 0` and immediately dereferences `spInventoryPC->RemoveAllControllers()`; `:9138-9146` leaks/leaves `pInventoryAnimation = new Animation` uninitialized on `if (!pslash) return 0`; `:7009-7011` dereferences nullable `pSequence->GetOffset()` from `GetCurrentSequence(AGS_LOWER_BODY)`. While Sub-claim 2 normally requires missing/malformed skeleton/animation assets (FP-004 adjacent under stock BSA assets), Sub-claim 1 is 100% zero-`.esp` reachable in stock `Oblivion64.exe`.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::AdvanceSkill dereferences null phudMainMenu before HUD creation (:8314,:8354) and CloneInventory3D / RecloneInventory3D dereference null 3D/sequence pointers (:9070,:7011)",
+        "domain_classification": "Game Issue \u2014 Engine / PlayerCharacter UI & Inventory-3D Null-Pointer Dereference (RAW_PTR_LIFETIME)",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "NULL_DEREF_BEFORE_MENU_INIT",
+          "PARTIAL_INIT_EARLY_RETURN"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "1. Start New Game in `Oblivion64.exe`: `RaceSexMenu` opens before `InterfaceManager::Idle` has ever entered `cMenuMode == 1` gameplay HUD creation, so `Tile::GetMenuByClass(Interface::eHUDMainMenu)` returns `nullptr` (while `PlayerCharacter` already holds default `Warrior` class major skills). -> 2. Player advances a default Major Skill (e.g. `Blade`) 10 times to reach `iSkillAdvanceCount >= iLevelUpSkillCount.uValue.i` (via `player.incpcs blade` x10 or skill-book activations into `PlayerCharacter::AdvanceSkill`, or via `player.advskill blade 10` into sibling `TESScriptFunctions.cpp:9474`). -> 3. `PlayerCharacter.cpp:8306-8308` leaves `phudMainMenu == nullptr`. -> 4. `PlayerCharacter.cpp:8314` calls `phudMainMenu->IsLevelUpIconVisible()`, which reads `this->pLevelupIcon` at `HUDMainMenu.cpp:493` with `this == nullptr` -> `0xC0000005` read AV. (Separately, in `CloneInventory3D:9069-9070`, null `spInventoryPC` is dereferenced on the next line; `:9138-9146` leaves `pInventoryAnimation` uninitialized on `!pslash` early return; and `RecloneInventory3D:7009-7011` dereferences null `pSequence` from `GetCurrentSequence(AGS_LOWER_BODY)`.)",
+        "stage4_runtime_proof_plan": "Launch standalone `Oblivion64.exe` (zero `.esp`). Start New Game and stop as soon as `RaceSexMenu` opens (before `HUDMainMenu` exists; alternatively test directly from Main Menu). Open console (`~`) and test: (a) `player.incpcs blade` repeated 10 times (or placing/activating 10 distinct Warrior major-skill books) to hit `PlayerCharacter::AdvanceSkill` at `PlayerCharacter.cpp:8314` -> `0xC0000005` in `HUDMainMenu::IsLevelUpIconVisible`; (b) `player.advskill blade 10` to confirm the identical sibling crash at `TESScriptFunctions.cpp:9474`.",
+        "ripple_targets": [
+          "PlayerCharacter.cpp:8306-8314",
+          "PlayerCharacter.cpp:8354",
+          "TESScriptFunctions.cpp:9474",
+          "PlayerCharacter.cpp:9069-9070",
+          "PlayerCharacter.cpp:9138-9146",
+          "PlayerCharacter.cpp:7009-7011"
+        ],
+        "s_issue_readme_draft": "# S-ISSUE: Null `phudMainMenu` dereference in `PlayerCharacter::AdvanceSkill` (`:8314,:8354` & `TESScriptFunctions.cpp:9474`) and null `spInventoryPC`/`pSequence` dereference in `CloneInventory3D`/`RecloneInventory3D`\n\n- **Classification:** Game Issue \u2014 Engine / `PlayerCharacter` Null-Pointer Dereference (`PB-012` / `RAW_PTR_LIFETIME`)\n- **Severity:** HIGH | **PR Relation:** NONE\n\n## Root Cause\n1. `PlayerCharacter.cpp:8306-8314` (and `:8354`, plus sibling `TESScriptFunctions.cpp:9474`) resolves `HUDMainMenu* phudMainMenu = 0` via nullable `Tile::GetMenuByClass(Interface::eHUDMainMenu)`, then calls `phudMainMenu->IsLevelUpIconVisible()` (`HUDMainMenu.cpp:493`, reads `this->pLevelupIcon`) without checking `if (phudMainMenu)`.\n2. `CloneInventory3D:9069-9070` guards `pobj ? pobj->IsNode() : 0` then immediately calls `spInventoryPC->RemoveAllControllers()`; `:9138-9146` returns early after `pInventoryAnimation = new Animation` without initializing or nulling it; `RecloneInventory3D:7009-7011` calls `pSequence->GetOffset()` without guarding null `GetCurrentSequence(AGS_LOWER_BODY)`.\n\n## Standalone Repro (`Oblivion64.exe`, zero `.esp`)\n1. Launch `Oblivion64.exe` -> New Game and wait for `RaceSexMenu` (before `HUDMainMenu` is created).\n2. Open console (`~`) and advance a default Warrior major skill (`Blade`) 10 times (`player.incpcs blade` x10 / major-skill books for `AdvanceSkill:8314`, or `player.advskill blade 10` for sibling `TESScriptFunctions.cpp:9474`).\n3. Observe `0xC0000005` in `HUDMainMenu::IsLevelUpIconVisible` (`this == nullptr`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3b-08",
+      "defense_counsel": "Tested against FP-001..FP-013; none apply (not FP-004 because `aiSpecial` is local and deterministically reaches `3` twice on every single level-up when `iLevelUpSkillCount.Int() == 10`). Arithmetic verification confirms: `char iSpecializationCount[3]` has valid indices `0..2` (Combat=0, Magic=1, Stealth=2), but `if (aiSpecial > 3) aiSpecial = 0;` wraps with period 4 (`0,1,2,3,0,1,2,3,0,1`) instead of period 3 (`0,1,2,0,1,2,0,1,2,0`). Consequently, index `3` (`UInt8 pad5BB` at `PlayerCharacter.h:1535`, immediately before `SInt32 iNumberTraining` at `:1536`) is unconditionally read twice per level-up (and decremented if `(SInt8)pad5BB > 0`), causing strict C++ OOB Undefined Behavior (and risking `-O2` array-bounds range optimization assuming `aiSpecial < 3`, which could eliminate `if (aiSpecial > 3)` and walk `aiSpecial = 4..9` across `iNumberTraining`) while wasting 2 of 10 specialization-decay ticks (Combat receives 3 decrements instead of 4; Stealth receives 2 decrements instead of 3, dropping `10 -> 8` instead of `10 -> 7`). Two Defense Counsel notes: (1) In the repro sketch, on a fresh New Game (`Warrior` default class), `Sneak` is a minor skill, so `player.advskill sneak 10` alone will not trigger a level-up on sleep unless the player first selects a Stealth-major class via `showclassmenu` (or uses `player.advskill blade 10` on default Warrior, observing Combat drop `10 -> 7` instead of `10 -> 6` in `sdt 10`). (2) Maintainers should check retail `Oblivion.exe` / `reoblivion2` disassembly of `PlayerCharacter::LevelUp` to classify whether `> 3` (`jg 3` vs `jge 3`) was a vanilla Bethesda bug or a decompilation discrepancy; either way, indexing `iSpecializationCount[3]` in C++ is genuine OOB UB (`MEDIUM` severity is well-calibrated since unoptimized builds touch `pad5BB` without crashing).",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::LevelUp off-by-one wrap (aiSpecial > 3) indexes OOB iSpecializationCount[3] (pad5BB) twice per level-up and skews specialization decay",
+        "domain_classification": "Game Issue \u2014 Engine / PlayerCharacter Off-by-One OOB Buffer Access & Logic Skew (BUFFER_ARITHMETIC)",
+        "rule_id": "PB-006",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "OFF_BY_ONE_ARRAY_BOUND",
+          "OOB_STRUCT_PADDING_ACCESS"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": "1. Player accumulates 10 Major Skill advances (e.g., 10 `Sneak` advances on a Stealth-major class so `iSpecializationCount[2] == 10`, or 10 `Blade` advances on default Warrior so `iSpecializationCount[0] == 10`) and sleeps in a bed, invoking `PlayerCharacter::LevelUp` (`PlayerCharacter.cpp:6412-6423`). -> 2. Loop runs `while (icount < iLevelUpSkillCount.Int())` (`0..9`) over `char iSpecializationCount[3]` (`PlayerCharacter.h:1533`). -> 3. At `icount == 2`, `aiSpecial` increments `2 -> 3`; `if (aiSpecial > 3)` evaluates `false`, leaving `aiSpecial == 3`. -> 4. At `icount == 3` (and again at `icount == 7`), `(SInt8)iSpecializationCount[3] > 0` reads OOB byte `UInt8 pad5BB` (`PlayerCharacter.h:1535`, adjacent to `SInt32 iNumberTraining`), decrementing `pad5BB` if positive (strict C++ OOB UB). -> 5. Across 10 iterations, indices visited are `0,1,2,3,0,1,2,3,0,1`, wasting 2 of 10 decay steps so Stealth drops `10 -> 8` (instead of `10 -> 7`) or Combat drops `10 -> 7` (instead of `10 -> 6`) in `sdt 10`.",
+        "stage4_runtime_proof_plan": "Launch standalone `Oblivion64.exe` (zero `.esp`) and load any save near a bed (or New Game -> teleport to an inn/bed cell such as `coc WawnetInn`). Open console (`~`), run `sdt 10` and `tdt` to display `PlayerCharacter` specialization counters. Option A (Stealth): run `showclassmenu`, pick `Thief` or `Assassin` (so `Sneak` is a Major Skill), run `player.advskill sneak 10`, sleep 1 hour in a bed to complete `LevelUp`, and observe `Stealth` specialization count drop `10 -> 8` instead of `10 -> 7` (2 decrements wasted on OOB index 3). Option B (default Warrior, no `showclassmenu`): run `player.advskill blade 10`, sleep 1 hour, and observe `Combat` drop `10 -> 7` instead of `10 -> 6`. Also verify deterministic OOB catch under `-fsanitize=array-bounds` / UBSan if built, and cross-check retail disassembly (`jg 3` vs `jge 3`) for vanilla-bug vs decompilation-discrepancy sub-classification.",
+        "ripple_targets": [
+          "PlayerCharacter.cpp:6412-6423",
+          "PlayerCharacter.h:1533-1536"
+        ],
+        "s_issue_readme_draft": "# S-ISSUE: Off-by-one `aiSpecial > 3` wrap in `PlayerCharacter::LevelUp:6422` accesses OOB `iSpecializationCount[3]` (`pad5BB`) and skews specialization decay\n\n- **Classification:** Game Issue \u2014 Engine / `PlayerCharacter` Off-by-One OOB Array Access (`PB-006` / `BUFFER_ARITHMETIC`; check retail asm for vanilla bug vs decompilation `jg`/`jge` discrepancy)\n- **Severity:** MEDIUM | **PR Relation:** NONE\n\n## Root Cause\n`PlayerCharacter::iSpecializationCount` is `char[3]` (`PlayerCharacter.h:1533`, indices `0..2`), followed by `UInt8 pad5BB` (`:1535`) and `SInt32 iNumberTraining` (`:1536`). `PlayerCharacter::LevelUp` (`PlayerCharacter.cpp:6412-6423`) wraps `aiSpecial` with `if (aiSpecial > 3) aiSpecial = 0;` instead of `>= 3`, visiting indices `0,1,2,3,0,1,2,3,0,1` across 10 iterations. Index `3` (`pad5BB`) is read (and decremented if positive) twice on every level-up (strict C++ OOB UB) while wasting 2 of 10 specialization counter decrements.\n\n## Standalone Repro (`Oblivion64.exe`, zero `.esp`)\n1. In-game near a bed (e.g. `coc WawnetInn`), open console (`~`) and run `sdt 10` and `tdt`.\n2. Run `showclassmenu` and pick `Thief` (so `Sneak` is a Major Skill), then run `player.advskill sneak 10` (or stay default `Warrior` and run `player.advskill blade 10`).\n3. Sleep 1 hour in a bed and complete the Level Up menu.\n4. Observe `Stealth` drop `10 -> 8` instead of `10 -> 7` (or `Combat` drop `10 -> 7` instead of `10 -> 6`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    }
+  ],
+  "conversation_id": "5a222205-b190-4b83-a373-d03e33aa8da4"
+}

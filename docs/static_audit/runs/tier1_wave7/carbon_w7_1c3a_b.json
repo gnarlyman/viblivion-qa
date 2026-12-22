@@ -1,0 +1,93 @@
+{
+  "batch": "w7_1c3a_b",
+  "results": [
+    {
+      "packet_id": "PKT-w71c3a-05",
+      "defense_counsel": "Tested FP-001..FP-013 and dedup boundaries against S-71 (TESSaveLoadGame.cpp) and S-47 (WinMain bResetGame). (1) FP-002 fails: TESSaveLoadGame (pSaveLoadGame) is shared cross-thread state read by BackgroundCloneThread during exterior Load3D -> RestoreSavedAnimationData. (2) FP-003 fails: both Main.cpp:5291 and Script::RevertWorld (TESScriptFunctions.cpp:4040-4053) are live compiled callers. (3) FP-004 fails: Script::RevertWorld is a built-in vanilla console/script command that calls pPlayer->RestoreInitialState(iflags) mid-gameplay without pausing/draining pIOManager or locking SaveGameCriticalSection, and RestoreInitialState (PlayerCharacter.cpp:3522-3541) itself acquires neither synchronization primitive before mutating m_bLoading, m_pBuffer (pInitialStateBuffer -> 0 at :3532), and m_bUseNumericIDArray (0 -> 1) and calling LoadQueuedData(0) at :3539 (RIP-149). Even if BackgroundCloneThread locks SaveGameCriticalSection internally, mutual exclusion is bypassed because RestoreInitialState never acquires it. Distinct from S-71 and S-47 because fixing TESSaveLoadGame internals or WinMain bResetGame leaves Script::RevertWorld -> PlayerCharacter::RestoreInitialState unsynchronized.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::RestoreInitialState mutates global TESSaveLoadGame buffer/flags and runs LoadQueuedData(0) without SaveGameCriticalSection or pausing IOManager",
+        "domain_classification": "Game Issue \u2014 Vanilla byte-matching decompilation discrepancy (Concurrency / Save-Load Threading)",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0 (MainThread): User/script invokes Script::RevertWorld (TESScriptFunctions.cpp:4040-4053) while exterior cell streaming tasks (Load3D -> RestoreSavedAnimationData) are queued/executing on BackgroundCloneThread via pIOManager. t1 (MainThread): PlayerCharacter::RestoreInitialState (PlayerCharacter.cpp:3522-3530) runs without pausing pIOManager or locking SaveGameCriticalSection, calling pSaveLoadGame->SetLoading(true), SetBufferPointer((UInt8*)pInitialStateBuffer), and SetUseNumericIDArray(0). t2 (BackgroundCloneThread): Concurrent Load3D -> RestoreSavedAnimationData observes m_bLoading == true and races unsynchronized on pSaveLoadGame->m_pBuffer / cursor / numeric-ID mode while MainThread executes LoadGame(iflags, aiFlags). t3 (MainThread): At PlayerCharacter.cpp:3532, MainThread sets pSaveLoadGame->SetBufferPointer(0) while m_bLoading remains true, then calls pSaveLoadGame->LoadQueuedData(0) at :3539 (RIP-149) with m_pBuffer == nullptr before restoring SetUseNumericIDArray(1) at :3541. t4 (BackgroundCloneThread / MainThread): Concurrent m_pBuffer read dereferences nullptr (0xC0000005 AV) or misparses pInitialStateBuffer at a corrupted cursor.",
+        "stage4_runtime_proof_plan": "Standalone Oblivion64.exe only (works from any save or new game; no QA harness or external tools): Launch Oblivion64.exe, start a new game or load any save, open the console (~), run 'coc ICWaterfront01' followed immediately by 'coc AnvilDocks01' to queue heavy exterior actor/object Load3D tasks on BackgroundCloneThread, and immediately execute 'RevertWorld' in the console while assets are streaming in. Repeat the coc + RevertWorld sequence across 3-5 exterior transitions under a native debugger if needed to hit the unsynchronized m_pBuffer race / 0xC0000005 access violation.",
+        "ripple_targets": [
+          "PlayerCharacter::RestoreInitialState (PlayerCharacter.cpp:3511-3545)",
+          "Script::RevertWorld (TESScriptFunctions.cpp:4040-4053)",
+          "Main.cpp:5291",
+          "TESSaveLoadGame::LoadQueuedData (RIP-149)"
+        ],
+        "s_issue_readme_draft": "### Summary\n`PlayerCharacter::RestoreInitialState` (`PlayerCharacter.cpp:3511-3545`) redirects `pSaveLoadGame->m_pBuffer` to `pInitialStateBuffer`, toggles `m_bLoading` and `m_bUseNumericIDArray`, clears `m_pBuffer` to `0` (`:3532`), and invokes `pSaveLoadGame->LoadQueuedData(0)` (`:3539`) without pausing/draining `pIOManager` or locking `SaveGameCriticalSection`. Calling `RevertWorld` (`TESScriptFunctions.cpp:4040-4053`) mid-gameplay races directly against `BackgroundCloneThread` (`Load3D` -> `RestoreSavedAnimationData`).\n\n### Classification\n- **Domain:** Game Issue \u2014 Vanilla byte-matching decompilation discrepancy (Concurrency / Save-Load Threading)\n- **Rule / Axes:** `PB-008` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`)\n- **Severity:** `CRITICAL`\n\n### Standalone Reproduction (`Oblivion64.exe` \u2014 any save or new game)\n1. Launch `Oblivion64.exe` and load any save (or `coc ICWaterfront01` from Main Menu).\n2. Open console (`~`), run `coc AnvilDocks01` to trigger concurrent exterior background `Load3D` tasks, and immediately run `RevertWorld` before background cell cloning settles (repeat across `coc` transitions if needed).\n3. Observe race corruption or `0xC0000005` crash when `BackgroundCloneThread` reads `pSaveLoadGame->m_pBuffer` across `SetBufferPointer(pInitialStateBuffer)` / `SetBufferPointer(0)`.\n\n### Fix Direction\nPause/flush `pIOManager` background clone tasks before `PlayerCharacter::RestoreInitialState` (and/or inside `Script::RevertWorld`) and guard `pSaveLoadGame` state/buffer transitions under `SaveGameCriticalSection`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3a-06",
+      "defense_counsel": "Tested FP-001..FP-013, specifically challenging FP-004 (caller-enforced name-length cap via UI menus and the packet's invalid OBSE player.SetName repro sketch, since 32-bit OBSE cannot run in standalone 64-bit Oblivion64.exe). Defense on OBSE sketch is valid for the repro method ONLY, NOT for reachability: (1) PlayerCharacter's name resides on base TESNPC (FormID 0x00000007), whose FULL subrecord (TESFullName / BSStringT) loads arbitrary UInt16 lengths (up to 65535 chars) from a standard .esp plugin without going through RaceSexMenu's UI text-box cap (e.g., launching into game via coc with a minimal .esp overriding NPC_ 0x00000007 FULL to >=255 chars). (2) Independently, PlayerCharacter::LoadGame (PlayerCharacter.cpp:3305-3313) deserializes untrusted UInt8 clength from .ess into uninitialized stack buffer char pfullname[260] and passes pfullname directly to TESNPC::SetFullName (cFullName.Set(apName, 0)) without NUL-terminating or rejecting clength == 0. At strlen == 255, SaveGame wraps UInt8 clength = 255 + 1 to 0 (writing 0 name bytes; LoadGame reads 0 bytes and scans completely uninitialized stack memory). At strlen == 260, SaveGame wraps clength to 5 (writing 5 non-NUL bytes and breaking GetSaveSize:2131-2132 stream symmetry if GetSaveSize uses untruncated strlen + 1; LoadGame reads 5 non-NUL bytes and scans uninitialized stack bytes pfullname[5..259] and potentially past pfullname[260]). Confirmed distinct horizontal sibling of G-180 and G-181.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::SaveGame truncates player full-name length to UInt8 and LoadGame passes non-NUL-terminated stack buffer pfullname[260] to SetFullName",
+        "domain_classification": "Game Issue \u2014 Vanilla byte-matching decompilation discrepancy (Save-Load Buffer & String Serialization)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0: Base player TESNPC (0x00000007) holds a 260-char FULL name (or 255-char name) loaded from an active .esp FULL subrecord. t1 (SaveGame, PlayerCharacter.cpp:2631-2637): UInt8 clength = strlen(pfullname) + 1 truncates 261 mod 256 -> 5 (or 256 mod 256 -> 0), writing clength=5 and 5 raw bytes ('AAAAA' with no NUL terminator) while diverging from GetSaveSize (PlayerCharacter.cpp:2131-2132). t2 (LoadGame, PlayerCharacter.cpp:3305-3313): LoadGameData(&clength, 1) reads 5 (or 0 from a 255-char save or crafted .ess); char pfullname[260] is allocated uninitialized on the stack; LoadGameData(pfullname, clength) writes only pfullname[0..4] with no trailing '\\0'. t3 (TESFullName.h:43): base->SetFullName(pfullname) invokes cFullName.Set(pfullname, 0), calling strlen() across uninitialized stack bytes pfullname[5..259] and over-reading past pfullname[259] across the stack frame until a chance 0x00 byte is hit, leaking raw stack memory into the player's HUD/save name.",
+        "stage4_runtime_proof_plan": "Standalone Oblivion64.exe only (new game via console coc with a minimal .esp; no OBSE or QA harness): Enable a minimal .esp overriding NPC_ FormID 0x00000007 ('Player') FULL subrecord with 260 'A' characters (or 255 'A' characters). Launch Oblivion64.exe, open console (~) at Main Menu, run 'coc TestingHall', then run 'save test_pcname' and 'load test_pcname'. Open the character inventory/stats menu to observe the player name truncated to 'AAAAA' (or empty) concatenated with leaked uninitialized stack garbage, or inspect test_pcname.ess showing clength = 0x05 without a NUL byte.",
+        "ripple_targets": [
+          "PlayerCharacter::GetSaveSize (PlayerCharacter.cpp:2131-2132)",
+          "PlayerCharacter::SaveGame (PlayerCharacter.cpp:2631-2637)",
+          "PlayerCharacter::LoadGame (PlayerCharacter.cpp:3305-3313)",
+          "Horizontal siblings: G-180 (TESObjectCELL), G-181 (SaveHeader)"
+        ],
+        "s_issue_readme_draft": "### Summary\n`PlayerCharacter::SaveGame` (`PlayerCharacter.cpp:2631-2637`) truncates `strlen(pfullname) + 1` into `UInt8 clength` (wrapping to `0` at 255 chars and omitting the NUL byte at `>= 256` chars, breaking `GetSaveSize:2131-2132` symmetry). `PlayerCharacter::LoadGame` (`PlayerCharacter.cpp:3305-3313`) reads `clength` bytes into uninitialized `char pfullname[260]` without NUL-terminating before `base->SetFullName(pfullname)`, leaking uninitialized stack bytes and risking a stack over-read past `pfullname[259]`.\n\n### Classification\n- **Domain:** Game Issue \u2014 Vanilla byte-matching decompilation discrepancy (Save-Load Buffer & String Serialization)\n- **Rule / Axes:** `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`)\n- **Severity:** `HIGH`\n\n### Standalone Reproduction (`Oblivion64.exe` \u2014 Main Menu `coc` with minimal `.esp`)\n1. Load a minimal `.esp` setting `NPC_` `0x00000007` (`Player`) `FULL` subrecord to 260 `'A'`s.\n2. Launch `Oblivion64.exe`, open console (`~`), and run `coc TestingHall`.\n3. Run `save test_pcname` then `load test_pcname` and open the character menu: the player name contains `'AAAAA'` followed by leaked uninitialized stack bytes.\n\n### Fix Direction\nClamp serialized `clength` consistently across `GetSaveSize` and `SaveGame` (e.g. max 254 chars + explicit trailing `'\\0'` so `UInt8` length never wraps and stream size matches), zero-init `char pfullname[260] = {}` in `LoadGame`, and force `pfullname[clength ? clength - 1 : 0] = '\\0'` (or `pfullname[clength] = '\\0'` inside a `char pfullname[256]`+1 buffer) before `SetFullName`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3a-07",
+      "defense_counsel": "Tested FP-001..FP-013. (1) FP-009 fails: CleanOrphanedMagicModifiers runs exclusively on PlayerCharacter (PC always maintains a live ActiveEffectList). (2) FP-004 fails: neither ingestion path nor effect activation filters out negative SInt32 actor values before CleanOrphanedMagicModifiers runs. Specifically, EffectItem::Load (EffectItem.cpp:534) loads raw EFIT chunk bytes into data.iActorValue unchecked; ShieldEffect::LoadGame (ShieldEffect.cpp:140) loads raw 4-byte SInt32 eAdditionalActorValue unchecked; and Start() guards in MagicModActorValue:1105 and AlterModifier:721 reject actorValue < 0 without dispelling/removing the ActiveEffect, leaving it active on the player. When PlayerCharacter::CleanOrphanedMagicModifiers (PlayerCharacter.cpp:1910-1938) runs during Actor::LoadGame (Actor.cpp:5866) or fast-travel (PlayerCharacter.cpp:8074), signed SInt32 actorValue is checked only with 'if (actorValue < 0x48)' at both :1931 and :1937 (missing 'actorValue >= 0' or unsigned cast). Any negative SInt32 (-1 == VALUE_NONE corrupts stack slot RebuiltList[-1]; large negative values like -4096 index below the stack frame / into guard or unmapped pages) performs an out-of-bounds float read-modify-write on the x64 stack.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::CleanOrphanedMagicModifiers omits lower-bound >= 0 check on signed SInt32 actorValue before writing stack array RebuiltList[0x48]",
+        "domain_classification": "Game Issue \u2014 Vanilla byte-matching decompilation discrepancy (Signed Bounds Check / Stack Buffer OOB Write)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0: EffectItem::Load (EffectItem.cpp:534) loads a spell with negative SInt32 EFIT.iActorValue (e.g. -1 or -4096), or ShieldEffect::LoadGame (ShieldEffect.cpp:140) loads a negative SInt32 eAdditionalActorValue. t1: Spell is applied to PlayerCharacter; Start() guards in MagicModActorValue:1105 / AlterModifier:721 safely skip negative actorValue without removing the ActiveEffect from the player's ActiveEffectList. t2: Player triggers save-load (Actor.cpp:5866) or fast-travel (PlayerCharacter.cpp:8074), invoking PlayerCharacter::CleanOrphanedMagicModifiers (PlayerCharacter.cpp:1910-1938) which allocates stack array float RebuiltList[0x48] at :1912. t3: At :1929-1931 (and :1935-1937 for ShieldEffect::GetAdditionalActorValue()), signed SInt32 actorValue < 0 satisfies 'if (actorValue < 0x48)' and executes 'RebuiltList[actorValue] += peffect->GetMagnitude()', corrupting caller/local 64-bit stack slots below RebuiltList (at -1) or faulting with 0xC0000005 stack write AV (at e.g. -4096 / -65536).",
+        "stage4_runtime_proof_plan": "Standalone Oblivion64.exe only (works from any save or new game with a minimal .esp; no QA harness or external tools): Load a minimal .esp defining a Self-targeted Fortify Attribute spell (e.g. FormID xx000CE6) with duration >= 30s, magnitude 10, and EFIT.iActorValue = -4096 (or -65536). Launch Oblivion64.exe, load any save (or new game), add and cast the spell via console ('player.addspell <FormID>' then cast it in-game), and either fast-travel via the world map or run 'save test_av' followed by 'load test_av' in console (~) to hit PlayerCharacter::CleanOrphanedMagicModifiers -> 0xC0000005 stack write access violation.",
+        "ripple_targets": [
+          "PlayerCharacter::CleanOrphanedMagicModifiers (PlayerCharacter.cpp:1910-1938)",
+          "EffectItem::Load (EffectItem.cpp:534)",
+          "ShieldEffect::LoadGame (ShieldEffect.cpp:140)",
+          "Callers: Actor::LoadGame (Actor.cpp:5866), PlayerCharacter fast-travel (PlayerCharacter.cpp:8074)"
+        ],
+        "s_issue_readme_draft": "### Summary\n`PlayerCharacter::CleanOrphanedMagicModifiers` (`PlayerCharacter.cpp:1910-1938`) checks signed `SInt32 actorValue` only for `actorValue < 0x48` (missing `actorValue >= 0`) at `:1931` and `:1937` before executing `RebuiltList[actorValue] += peffect->GetMagnitude()` on local stack array `float RebuiltList[0x48]`. Negative `EFIT.iActorValue` (`EffectItem.cpp:534`) or `ShieldEffect::eAdditionalActorValue` (`ShieldEffect.cpp:140`, including `VALUE_NONE == -1`) survive `Start()` and write out-of-bounds below `RebuiltList` on save-load (`Actor.cpp:5866`) or fast-travel (`PlayerCharacter.cpp:8074`).\n\n### Classification\n- **Domain:** Game Issue \u2014 Vanilla byte-matching decompilation discrepancy (Signed Bounds Check / Stack Buffer OOB Write)\n- **Rule / Axes:** `PB-004` (`BUFFER_ARITHMETIC`, `RAW_PTR_LIFETIME`)\n- **Severity:** `HIGH`\n\n### Standalone Reproduction (`Oblivion64.exe` \u2014 any save or new game with minimal `.esp`)\n1. Enable a minimal `.esp` with a 30s Self Fortify Attribute spell whose `EFIT.iActorValue` is `-4096` (or `-65536`).\n2. Launch `Oblivion64.exe`, load any save, run `player.addspell <FormID>`, and cast the spell.\n3. Fast-travel on the world map (or run `save test_av` then `load test_av` in console `~`) to trigger `CleanOrphanedMagicModifiers` -> `0xC0000005` stack write access violation.\n\n### Fix Direction\nGuard both array writes in `PlayerCharacter::CleanOrphanedMagicModifiers` (`:1930` and `:1936`) with `if (actorValue >= 0 && actorValue < 0x48)` (or `(UInt32)actorValue < 0x48`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    }
+  ],
+  "conversation_id": "a3252950-c861-4bc8-acd6-3b7799f3912c"
+}

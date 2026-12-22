@@ -1,0 +1,16 @@
+@repro S-131 Actor::DropAddOnObjects null GetShieldBone deref on unarmed Creature
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+coc TestingHall
+@wait 0.5s
+setgs iDeathDropWeaponChance 100
+@ref rat = player.PlaceAtMe 0002370E 1 0 0
+@wait 0.3s
+prid $rat
+additem 0001C60B 1
+equipitem 0001C60B
+kill
+@wait 0.5s
+@echo Done: S-131 did not crash.

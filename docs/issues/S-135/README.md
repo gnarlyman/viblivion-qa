@@ -1,0 +1,8 @@
+### PlayerCharacter::pGrabbedObject Raw Pointer UAF & Null-Before-Check (`PB-001`)
+- **Classification:** Game Issue — Raw Pointer Lifetime / Use-After-Free & Null Dereference (Vanilla C++ Engine Bug)
+- **Severity:** `CRITICAL` | **PR Relation:** `NONE` | **Ripple:** `RIP-017`
+- **Root Cause:** `PlayerCharacter::pGrabbedObject` (`PlayerCharacter.h:1512`) is a raw `TESObjectREFR*` never scrubbed in `~TESObjectREFR` / `ReferDestructorNullOut` (`TESObjectREFR.cpp:3240-3274`), `InterfaceManager::ClearReferencePointers` (`InterfaceManager.cpp:1955-1968`), `PlayerCharacter::PickUpObject` (`PlayerCharacter.cpp:2025`, `delete apobjREFR;`), or `Revert()`. In `GRAB_INVENTORY_DROP`, `CreateMouseSpring` (`:9406-9411`) stores `pGrabbedObject` even when `spGrabSpring == nullptr`, causing next frame's `UpdateDropSpring` (`:4098-4102`) -> `CreateMouseSpring` (`:9239`) to call virtual `apObject->IsActor()` on freed memory (and `:9239` also dereferences `apObject` before `if (!apObject)` at `:9241`). Deleting any grabbed `0xFF` ref also triggers UAF in `PlayerCharacter::SaveGame` (`:2462`, `pGrabbedObject->GetFormID()`).
+- **Standalone Repro:** Run `Oblivion64.exe --guard-heap 1`, drop and grab a `0xFF` clutter item, console-select it and execute `disable` + `DeleteReference`, then `save test_grab_uaf` -> `0xC0000005` AV at `PlayerCharacter.cpp:2462`.
+
+- **Audit Unit / Packet:** `AU-1C-3-2` / `PKT-w71c3a-01` (`origin/main` @ `81c0ecd`, Wave 7 `Helium -> Neon -> Carbon`, Playbook `v1.5`)
+- **Cross-Reference:** Cross-slice companion: `[`S-147`](../S-147/README.md)` also covers `CreateMouseSpring:9239` alongside `UpdateMouseSpring:10571` (`DestroyMouseSpring:7155` refuted on MSVC x64 per `bhkWorld.h:487,490` `if (this)` — Playbook `v1.5` `FP-011`).

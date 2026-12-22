@@ -1,0 +1,92 @@
+{
+  "batch": "w7_1c3a_c",
+  "results": [
+    {
+      "packet_id": "PKT-w71c3a-08",
+      "defense_counsel": "Tested FP-001..FP-013; none apply. (1) In PlayerCharacter::SetSelectedSpell (PlayerCharacter.cpp:3386-3393), both pSelectedSpell and MagicSystem::GetDefaultPlayerSpell() branches unconditionally chain GetCostliestEffect((MagicSystem::Range)3, false)->GetEffectSetting()->GetTextureName() into unbounded sprintf(picon, \"%s\\\\%s\", \"Icons\", ...) on stack buffer char picon[MAX_PATH] (260 B). Callers (TESScriptFunctions:761,8927, QuickKeysMenu:1111,1283, SetSelectedScroll:3416, InitLoadGame:2689) omit guards for 0-effect spells/scrolls, null EffectSetting, and >=254-char texture names, so FP-004 (DORMANT_BY_CALLERS) does not apply: null GetCostliestEffect()/GetEffectSetting() triggers 0xC0000005, and an MGEF ICON >= 254 chars overflows picon[260] -> /GS 0xC0000409. Adversarial correction to repro sketch: 32-bit OBSE RemoveAllEffectItems cannot run in 64-bit Oblivion64.exe, so Stage-4 proof must use standalone Oblivion64.exe (Oblivion.ini for bug 2; minimal .esp with 0-EFIT SPEL or >=254-char MGEF ICON for bug 1). (2) In Preload1stPersonAnimsFileList (PlayerCharacter.cpp:595-603), unbounded strcpy(p1stPersonAnimsDirectory, sFirstPersonSkeleton.uValue.str) into char[0x104] overflows directly when sFirstPersonSkeleton >= 260 chars in Oblivion.ini, AND even a <260-char path whose trailing backslash is at index >= 250 overflows char[0x104] on strcpy(pslash + 1, \"IdleAnims\") (10 bytes incl. NUL). Zero-.esp standalone crash confirmed.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::SetSelectedSpell null-effect dereference & stack overflow + Preload1stPersonAnimsFileList strcpy stack overflow",
+        "domain_classification": "Game Issue (UI/Menu & Buffer/Pointer Safety - Vanilla-inherited C++ stack buffer overflow & null pointer dereference)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "Path A (Zero-.esp INI): T0: Oblivion64.exe reads Oblivion.ini [General] sFirstPersonSkeleton (>=260 chars, or 251..259 chars ending in '\\\\x'). T1: PlayerCharacter::Preload1stPersonAnimsFileList (PlayerCharacter.cpp:595-603) runs strcpy(p1stPersonAnimsDirectory, sFirstPersonSkeleton.uValue.str) and strcpy(pslash + 1, \"IdleAnims\") into 260-byte stack array char[0x104]. T2: Writes past p1stPersonAnimsDirectory[259], corrupting stack cookie -> /GS 0xC0000409. Path B (Spell select): T0: Caller (TESScriptFunctions:761/8927, QuickKeysMenu:1111/1283, SetSelectedScroll:3416, or InitLoadGame:2689) calls PlayerCharacter::SetSelectedSpell on a 0-EFIT SPEL/scroll (or >=254-char MGEF ICON). T1: PlayerCharacter.cpp:3388 evaluates GetCostliestEffect((MagicSystem::Range)3, false) -> nullptr (or overlong GetTextureName()). T2: Unchecked ->GetEffectSetting() triggers 0xC0000005 (or sprintf into char picon[MAX_PATH] triggers /GS 0xC0000409).",
+        "stage4_runtime_proof_plan": "Standalone Oblivion64.exe only (no OBSE, no vibqa/shim): (1) Zero-.esp proof: Set [General] sFirstPersonSkeleton in Oblivion.ini to a 280-char path containing '\\\\' (restore INI afterward), launch Oblivion64.exe, and capture deterministic 0xC0000409 stack-buffer-overrun at PlayerCharacter.cpp:597-602. (2) Spell/icon proof: Load a minimal .esp defining a 0-EFIT SPEL (and second SPEL with a 256-char MGEF ICON) in Oblivion64.exe; from any save or new game run console 'player.addspell <id>' + 'player.selectplayerspell <id>' to capture 0xC0000005 / 0xC0000409 at PlayerCharacter.cpp:3388.",
+        "ripple_targets": [
+          "PlayerCharacter::SetSelectedSpell (PlayerCharacter.cpp:3378-3400)",
+          "PlayerCharacter::SetSelectedScroll (PlayerCharacter.cpp:3416)",
+          "PlayerCharacter::Preload1stPersonAnimsFileList (PlayerCharacter.cpp:595-603)",
+          "PlayerCharacter::Preload3rdPersonAnimsFileList (sibling skeleton/IdleAnims buffer copy audit)",
+          "MagicMenu / HUDMainMenu spell icon sprintf(MAX_PATH) & GetCostliestEffect()->GetEffectSetting() call sites"
+        ],
+        "s_issue_readme_draft": "# S-Issue: Unchecked Effect Dereference & Stack Buffer Overflows in `PlayerCharacter::SetSelectedSpell` and `Preload1stPersonAnimsFileList`\n\n- **Classification:** Game Issue - UI/Menu & Buffer/Pointer Safety (Vanilla-inherited C++ bug)\n- **Severity:** HIGH | **Rule:** `PB-004` (`BUFFER_ARITHMETIC`, `RAW_PTR_LIFETIME`) | **PR Relation:** `NONE`\n\n## Root Cause\n1. `PlayerCharacter::SetSelectedSpell` (`PlayerCharacter.cpp:3386-3393`) chains `GetCostliestEffect((MagicSystem::Range)3, false)->GetEffectSetting()->GetTextureName()` without null checks (`0xC0000005` on 0-effect spells/scrolls or null `EffectSetting`) and formats `sprintf(picon, \"%s\\\\%s\", \"Icons\", ...)` without bounds into `char picon[MAX_PATH]` (`/GS` `0xC0000409` when `ICON` >= 254 chars).\n2. `PlayerCharacter::Preload1stPersonAnimsFileList` (`PlayerCharacter.cpp:595-603`) executes unbounded `strcpy` of `sFirstPersonSkeleton.uValue.str` into `char p1stPersonAnimsDirectory[0x104]` followed by unbounded `strcpy(pslash + 1, \"IdleAnims\")`, overflowing the stack when `sFirstPersonSkeleton` >= 260 chars or its last `'\\\\'` lies at offset >= 250.\n\n## Standalone Repro (`Oblivion64.exe`)\n- **Zero-`.esp` (`Preload1stPersonAnimsFileList`):** Set `[General] sFirstPersonSkeleton` in `Oblivion.ini` to a 280-char path containing `\\` and launch `Oblivion64.exe` -> immediate `0xC0000409`.\n- **Minimal `.esp` (`SetSelectedSpell`):** Load a `.esp` containing a 0-`EFIT` `SPEL` in `Oblivion64.exe`; from any save or new game run console `player.addspell <id>` then `player.selectplayerspell <id>` -> immediate `0xC0000005`.\n\n## Proposed Fix\nNull-guard `EffectItem*`, `EffectSetting*`, and `GetTextureName()` in `SetSelectedSpell`, replace `sprintf` with `snprintf(picon, sizeof(picon), ...)`, and replace both `strcpy` calls in `Preload1stPersonAnimsFileList` with bounded length-checked writes."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3a-09",
+      "defense_counsel": "Tested FP-001..FP-013; none apply. (a) FP-004 (DORMANT_BY_CALLERS) fails because PlayerCharacter::Resurrect is a virtual override directly dispatched in standalone Oblivion64.exe via console 'player.resurrect' or script Resurrect calls on the player without caller guards. (b) FP-005 (benign exit-only leak) fails because Resurrect runs mid-session, leaking heap CameraCaster AND leaving two live bhkSimpleShapePhantom collision objects orphaned inside active bhkWorld on every invocation (whether pCameraCaster existed prior to InitHavok() or was touched during InitHavok(), lines 1595-1597 overwrite pCameraCaster without Remove()/delete). Adversarial severity check: HighProcess::~HighProcess emitting \"Don't kill the PlayerCharacter HighProcess until we exit the game. The game will now crash.\" (HighProcess.cpp:7790-7791) when pPlayer->pCurrentProcess == this is an explicit fatal-invariant warning rather than an immediate hardware exception instruction by itself, so MEDIUM is well-calibrated for the engine invariant violation, blank HighProcess equipment/lighting desync against ExtraWorn, and mid-session Havok world phantom leak.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::Resurrect destroys live player HighProcess and leaks active CameraCaster Havok phantoms",
+        "domain_classification": "Game Issue (Console/Script Dispatch & AI/Combat/Physics - Vanilla-inherited HighProcess teardown violation & Havok phantom leak)",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": "T0: In-game console/script runs 'player.resurrect', invoking virtual PlayerCharacter::Resurrect (PlayerCharacter.cpp:1572). T1: Line 1576 executes 'delete pCurrentProcess;' while this->pCurrentProcess still equals the player's HighProcess; HighProcess::~HighProcess (HighProcess.cpp:7790-7791) sees pPlayer->pCurrentProcess == this and emits \"Don't kill the PlayerCharacter HighProcess until we exit the game. The game will now crash.\" T2: Lines 1577-1582 allocate a blank LowProcess, Copy() it into a fresh HighProcess (wiping pWeapon/pTorch/pAmmo/pShield/pLightingProperty out of sync with ExtraWorn), and call g_processManager.RemoveReference on mismatched process pointers. T3: Lines 1590-1597 overwrite pCameraCaster = new CameraCaster(...) (or 0) without calling Remove()/delete on the old CameraCaster, leaking it and leaving two active bhkSimpleShapePhantoms orphaned in bhkWorld.",
+        "stage4_runtime_proof_plan": "Standalone Oblivion64.exe zero-.esp from any save or new game (equip weapon/torch first): open console and run 'player.resurrect' (or 'player.kill' then 'player.resurrect'), repeating 2-3 times, and capture: (1) HighProcess.cpp:7790-7791 warning output/dialog, (2) +2 orphaned active bhkSimpleShapePhantom objects in bhkWorld and leaked CameraCaster per invocation, and (3) HighProcess cached weapon/torch/lighting pointers wiped despite ExtraWorn items.",
+        "ripple_targets": [
+          "PlayerCharacter::Resurrect (PlayerCharacter.cpp:1572-1599)",
+          "HighProcess::~HighProcess (HighProcess.cpp:7785-7795)",
+          "PlayerCharacter::~PlayerCharacter & DetachHavok / InitHavok CameraCaster cleanup paths",
+          "Actor::Resurrect (process manager registration & ExtraWorn equipment/lighting re-sync)"
+        ],
+        "s_issue_readme_draft": "# S-Issue: `PlayerCharacter::Resurrect` Violates `HighProcess` Lifetime Contract and Leaks `CameraCaster` Havok Phantoms\n\n- **Classification:** Game Issue - Console/Script Dispatch & AI/Combat/Physics (Vanilla-inherited C++ teardown/lifetime bug)\n- **Severity:** MEDIUM | **Rule:** `PB-002` (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`) | **PR Relation:** `NONE`\n\n## Root Cause\n1. `PlayerCharacter::Resurrect` (`PlayerCharacter.cpp:1576-1582`) runs `delete pCurrentProcess;` while `pPlayer->pCurrentProcess == this`, tripping `HighProcess::~HighProcess` (`HighProcess.cpp:7790-7791`: `\"Don't kill the PlayerCharacter HighProcess until we exit the game. The game will now crash.\"`), and installs a blank `HighProcess` copied from a fresh `LowProcess`, wiping `pWeapon`/`pTorch`/`pAmmo`/`pShield`/`pLightingProperty` out of sync with `ExtraWorn`.\n2. Lines `1590-1597` overwrite `this->pCameraCaster` with `new CameraCaster(...)` (or `0`) without `Remove()` / `delete`, leaking `CameraCaster` and leaving two active `bhkSimpleShapePhantom` instances orphaned in `bhkWorld` mid-session on every call.\n\n## Standalone Repro (`Oblivion64.exe`)\n- From any save or new game (zero `.esp`) in `Oblivion64.exe`, equip a weapon/torch, open the console, and run `player.resurrect` -> triggers the `HighProcess` fatal warning, desynchronizes equipped process/lighting state, and leaks two active `bhkSimpleShapePhantom`s in `bhkWorld` per call.\n\n## Proposed Fix\nCleanly `Remove()` and `delete` any existing `pCameraCaster` before reinitializing `CameraCaster`, and reset/re-sync the player's existing `HighProcess` via `Actor::Resurrect` rather than deleting `pPlayer->pCurrentProcess` while attached."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c3a-10",
+      "defense_counsel": "Tested FP-001..FP-013; none apply. (a) FP-004 (DORMANT_BY_CALLERS) fails: ProcessLists::MoveActorsToJailMarker (ProcessLists.cpp:3363) invokes pPlayer->IsActorFollowingEscortingPlayer(pactor, 1) (bAll == true) across process-list actors without checking pactor->GetCurrentPackage() != nullptr, and PlayerCharacter.cpp:1158 explicitly branches on 'if (!pPack || ...)', confirming pPack == nullptr reaches line 1158. (b) FP-011 (MSVC null-this safe) fails because TESPackage::GetPackType() (Package.h:279) dereferences memory at this->PackData.cPackType, guaranteeing 0xC0000005 when pPack == nullptr. When pPack == nullptr and apActor->GetCurrentAIProcess()->GetTarget() == pPlayer, line 1160's '&&' condition evaluates false and falls directly through to line 1162 'if (pPack->GetPackType() == 9)'. Adversarial repro refinement: because 'startcombat player' normally attaches a transient Combat TESPackage, Stage-4 runtime proof must confirm pPack == nullptr && GetTarget() == pPlayer at MoveActorsToJailMarker (e.g. packageless actor after combat-package clear / 'tai' + target assignment, or minimal .esp 0-PKID actor targeting player).",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "PlayerCharacter::IsActorFollowingEscortingPlayer null TESPackage* dereference when packageless actor targets player",
+        "domain_classification": "Game Issue (AI/Combat/Physics - Vanilla-inherited null pointer dereference in PlayerCharacter::IsActorFollowingEscortingPlayer)",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "T0: Player arrest/jail flow invokes ProcessLists::MoveActorsToJailMarker (ProcessLists.cpp:3363), calling pPlayer->IsActorFollowingEscortingPlayer(pactor, 1) on an actor with pPack == nullptr and pactor->GetCurrentAIProcess()->GetTarget() == pPlayer. T1: PlayerCharacter.cpp:1158 evaluates 'if (!pPack || pPack->GetLocationReference(apActor) != pPlayer)' -> enters body via !pPack with pPack == nullptr. T2: Line 1160 evaluates 'if (pref != pPlayer && (PlayerCharacter*)apActor->GetCurrentAIProcess()->GetTarget() != pPlayer) return false;' -> false because GetTarget() == pPlayer, so it does not return. T3: Line 1162 executes 'if (pPack->GetPackType() == 9)', reading this->PackData.cPackType (Package.h:279) with this == nullptr -> 0xC0000005 Access Violation.",
+        "stage4_runtime_proof_plan": "Standalone Oblivion64.exe from any save near a guard/jail: establish a loaded actor with GetCurrentPackage() == nullptr and GetCurrentAIProcess()->GetTarget() == pPlayer (test zero-.esp packageless creature/NPC with 'tai' or post-StopCombat / target-setting console command where pCurrentPackage is null while pTarget == pPlayer; fallback to minimal .esp 0-PKID actor targeting player if startcombat keeps CombatPackage non-null), run 'player.setcrimegold 40', surrender/talk to guard, and select 'Go to Jail' to capture 0xC0000005 at PlayerCharacter.cpp:1162.",
+        "ripple_targets": [
+          "PlayerCharacter::IsActorFollowingEscortingPlayer (PlayerCharacter.cpp:1143-1174)",
+          "ProcessLists::MoveActorsToJailMarker (ProcessLists.cpp:3363)",
+          "Sibling PlayerCharacter package-query helpers in PlayerCharacter.cpp (defensive null-package guard audit)"
+        ],
+        "s_issue_readme_draft": "# S-Issue: Null `TESPackage*` Dereference in `PlayerCharacter::IsActorFollowingEscortingPlayer` (`bAll == true`)\n\n- **Classification:** Game Issue - AI/Combat/Physics (Vanilla-inherited C++ null pointer dereference)\n- **Severity:** HIGH | **Rule:** `PB-012` (`RAW_PTR_LIFETIME`) | **PR Relation:** `NONE`\n\n## Root Cause\nIn `PlayerCharacter::IsActorFollowingEscortingPlayer` (`PlayerCharacter.cpp:1158-1164`), line `1158` checks `if (!pPack || pPack->GetLocationReference(apActor) != pPlayer)`, entering the block when `pPack == nullptr` under `bAll == true` (`ProcessLists::MoveActorsToJailMarker`, `ProcessLists.cpp:3363`). When `apActor->GetCurrentAIProcess()->GetTarget() == pPlayer`, line `1160` does not return `false`, and line `1162` unconditionally evaluates `pPack->GetPackType()` (`Package.h:279`, reading `PackData.cPackType`), causing `0xC0000005`.\n\n## Standalone Repro (`Oblivion64.exe`)\n1. From any save in `Oblivion64.exe` near a guard, put a loaded packageless actor into state `GetCurrentPackage() == nullptr` with `GetCurrentAIProcess()->GetTarget() == pPlayer`.\n2. Run `player.setcrimegold 40` in console, yield/speak to a guard, and choose **Go to Jail** (`ProcessLists::MoveActorsToJailMarker`) -> `0xC0000005` at `PlayerCharacter.cpp:1162`.\n\n## Proposed Fix\nGuard line `1162` with `if (pPack && pPack->GetPackType() == 9) return false;`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    }
+  ],
+  "conversation_id": "4dc0c064-252d-4e90-abaa-d41b5239a42b"
+}

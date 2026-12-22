@@ -1,0 +1,116 @@
+{
+  "batch": "w7_1c2b_a",
+  "results": [
+    {
+      "packet_id": "PKT-w71c2b-01",
+      "defense_counsel": "Tested FP-004 (caller-enforced invariant), FP-011 (MSVC null-this safety), and open-PR overlap (fork#41). (1) FP-011 fails: GetCharController()->SetPosition(...) mutates/dispatches on bhkCharacterController* (confirmed by MobileObject.cpp:632-634 MoveHavok explicitly guarding 'if (!pcon) return;'), and Actor.cpp:10542 calls virtual pCurrentProcess->SetCharController(0) immediately before line 10544's check-after-dereference 'if (pCurrentProcess)'. (2) FP-004 fails: TESScriptFunctions.cpp:3741 exposes Resurrect [0|1] directly to console/scripts with abGetupResurect = (iGetupResurect == 1). Executing 'resurrect' (abGetupResurect=false) deletes pCurrentProcess, constructs LowProcess, and promotes via MovetoHigh()/MovetoMiddleHigh() where MiddleHighProcess.cpp:5409 initializes spCharController = 0 and MoveHavok(0) returns early without creating a controller. Before UpdateHighList ticks InitHavok() (e.g. while console is paused or within the same script frame), 'resurrect 1' enters the :10534 branch (Get3D(), GetParentCell(), IsCellLoaded all true) with GetCharController() == 0 and faults at :10541 (furthermore, :10534 does not even require MiddleHighProcess+, so a loaded-cell actor lacking a char controller also enters :10534). (3) PR policy: fork#41 only addresses G-156 at lines 10555-10560 and leaves 10541-10542 unguarded; even full open-PR overlap is non-refuting under policy.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Actor::Resurrect (abGetupResurect) dereferences null GetCharController() and unguarded pCurrentProcess before InitHavok()",
+        "domain_classification": "Game Issue \u2014 Vanilla engine bug (AI/Combat/Physics: RAW_PTR_LIFETIME / TEARDOWN_ORDER)",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(fork#41)_STILL_PRESENT",
+        "chronological_witness": "t0: Loaded NPC in attached cell is targeted via TESScriptFunctions.cpp:3741 ('resurrect', abGetupResurect=false) -> t1: Actor.cpp:10550+ deletes pCurrentProcess, allocates LowProcess, and calls MovetoHigh() -> t2: MiddleHighProcess.cpp:5409 sets spCharController = 0 and MobileObject.cpp:632-634 early-returns on !pcon without running InitHavok() -> t3: Before UpdateHighList ticks InitHavok(), 'resurrect 1' (abGetupResurect=true) enters Actor.cpp:10534 (Get3D() && GetParentCell() && IsCellLoaded(..., true) all hold) -> t4: Actor.cpp:10541 calls GetCharController()->SetPosition(...) on nullptr (0xC0000005), right before :10542 unguarded pCurrentProcess->SetCharController(0), :10543 InitHavok(), and :10544 check-after-deref 'if (pCurrentProcess)'.",
+        "stage4_runtime_proof_plan": "Launch Oblivion64.exe (zero .esp, any save or new game with a loaded NPC in the current attached cell). Open console, run 'prid <loaded_npc_refid>', 'resurrect', and immediately 'resurrect 1' without unpausing frames between commands. Expect deterministic 0xC0000005 read/call access violation at Actor.cpp:10541.",
+        "ripple_targets": [
+          "src/Oblivion/AI/Actor.cpp:10526-10578 (Actor::Resurrect all pCurrentProcess and GetCharController() dereferences, cross-checking companion fork#41 G-156 lines 10555-10560)",
+          "src/Oblivion/AI/Actor.cpp & MobileObject.cpp callers of GetCharController() lacking null guards unlike MobileObject.cpp:632-634"
+        ],
+        "s_issue_readme_draft": "### Classification\n- **Domain:** Game Issue \u2014 Vanilla engine bug (`AI/Combat/Physics`, `RAW_PTR_LIFETIME` / `TEARDOWN_ORDER`, `PB-012`)\n- **PR Relation:** `OVERLAPS_OPEN_PR(fork#41)_STILL_PRESENT` (`fork#41` fixes `G-156` at `Actor.cpp:10555-10560` only, leaving `:10541-10542` unfixed)\n\n### Root Cause\nIn `Actor::Resurrect` (`src/Oblivion/AI/Actor.cpp:10534-10545`), the `abGetupResurect` branch unconditionally executes `GetCharController()->SetPosition(GetLocationOnReference())` (`:10541`) and `pCurrentProcess->SetCharController(0)` (`:10542`) right before recreating Havok state via `InitHavok()` (`:10543`) and checking `if (pCurrentProcess)` (`:10544`). Because `Resurrect(..., false)` replaces `pCurrentProcess` with a fresh `HighProcess`/`MiddleHighProcess` whose `spCharController` is `0` (`MiddleHighProcess.cpp:5409`) until a later `UpdateHighList` frame calls `InitHavok()`, invoking `Resurrect(..., true)` (`resurrect 1`) while `spCharController == 0` dereferences null.\n\n### Standalone Reproduction (`Oblivion64.exe`)\n1. From any save or new game in `Oblivion64.exe` (no mods), open the console near any loaded NPC.\n2. Run `prid <npc_refid>`, then `resurrect`, then `resurrect 1` before closing the console.\n3. Observe immediate `0xC0000005` crash at `Actor.cpp:10541`.\n\n### Recommended Fix\nNull-guard `GetCharController()` at `Actor.cpp:10541` and `pCurrentProcess` at `Actor.cpp:10542` prior to `InitHavok()`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c2b-02",
+      "defense_counsel": "Tested FP-004 (single-item / bounded-count container invariant), FP-005 (exit-only leak), and FP-012 (MemoryHeap bypass). All three fail: (1) FP-004 fails on multi-item tempcont: Actor.cpp:9392 caches 'ContainerObject* pcont = tempcont.objectList.m_item;' outside the 'for (pList = &tempcont.objectList; pList; pList = pList->m_pkNext)' loop and never updates pcont to pList->GetItem(). Any multi-entry death LVLI (e.g. Use All / GetMultCalc / multi-branch nested LVLI) iterates pItem = pList->GetItem()->pObj while testing pcont->pObj for TESScriptableForm/GetFormScript() and using pcont->i_count, attaching item #0's Script*/count to items #1..N (or stripping item #1's script if item #0 is unscripted). (2) FP-005 fails on the inner loop: 'for (UInt32 n = 0; n < (UInt32)pcont->i_count; n++) { pExtra = new ExtraDataList; ... }' is followed by a single 'AddObjecttoContainer(pItem, pExtra, 1);' outside the loop, leaking i_count - 1 ExtraDataList (+ ScriptLocals) allocations on every actor death during gameplay and dropping i_count - 1 items (or adding 1 item with null pExtra when i_count == 0). (3) TESContainer.cpp:360 executes 'pcont->i_count *= aiMult;' on signed SInt32 without overflow clamping; nested valid UInt16 LVLI counts (e.g. 50000 * 50000 = 2,500,000,000) overflow SInt32 negative and cast to (UInt32)pcont->i_count >= 2.5B allocations in the inner loop, causing deterministic OOM/hang on actor death regardless of FP-012 allocator backend.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Actor::AddDeathItems uses stale head ContainerObject*, leaks/drops multi-count scripted items, and hangs/OOMs on SInt32 MultiplyContainerCounts overflow",
+        "domain_classification": "Game Issue \u2014 Vanilla engine bug (AI/Container/LeveledList: BUFFER_ARITHMETIC / RAW_PTR_LIFETIME)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0: Actor with death LVLI dies and calls Actor::AddDeathItems (Actor.cpp:9375) -> t1: Nested LVLI resolution calls TESContainer::MultiplyContainerCounts (TESContainer.cpp:360 'pcont->i_count *= aiMult;'), overflowing SInt32 pcont->i_count negative (e.g. 50000 * 50000 -> -1794967296), or resolves >=2 distinct items into tempcont.objectList -> t2: Actor.cpp:9392 caches pcont = tempcont.objectList.m_item and never updates it across pList = pList->m_pkNext, reading item #0's script and i_count for every pItem = pList->GetItem()->pObj -> t3: When pScript != 0, the inner loop runs 'for (UInt32 n = 0; n < (UInt32)pcont->i_count; n++)' allocating 'pExtra = new ExtraDataList' without calling AddObjecttoContainer inside the loop, either leaking i_count - 1 allocations and dropping copies or spinning for 2.5B allocations until hang/OOM.",
+        "stage4_runtime_proof_plan": "Launch Oblivion64.exe with a minimal .esp defining (A) an NPC whose Death Item LVLI nests 50000 x sub-LVLI of 50000 x scripted item: spawn/target NPC and run 'kill' in console -> observe immediate multi-billion allocation hang/OOM crash; and (B) an NPC whose Death Item LVLI yields 2 items (item #0 scripted count 3, item #1 unscripted count 5): run 'kill' and inspect inventory/script state -> observe only 1 copy of item #0 (2 ExtraDataList leaked) and item #1 receiving item #0's script with count 1.",
+        "ripple_targets": [
+          "src/Oblivion/AI/Actor.cpp:9375-9423 (Actor::AddDeathItems loop variable pcont, inner AddObjecttoContainer placement, and non-positive i_count guard)",
+          "src/Oblivion/Objects/TESContainer.cpp:360 (TESContainer::MultiplyContainerCounts saturating SInt32 multiplication)",
+          "Sibling TESContainer::objectList instantiation loops in TESObjectCONT / TESNPC / Actor container population"
+        ],
+        "s_issue_readme_draft": "### Classification\n- **Domain:** Game Issue \u2014 Vanilla engine bug (`AI/Container/LeveledList`, `BUFFER_ARITHMETIC` / `RAW_PTR_LIFETIME`, `PB-004`)\n- **PR Relation:** `NONE`\n\n### Root Cause\n`Actor::AddDeathItems` (`src/Oblivion/AI/Actor.cpp:9392-9419`) contains three interacting defects:\n1. `ContainerObject* pcont = tempcont.objectList.m_item;` (`:9392`) is never updated to `pList->GetItem()` inside the `tempcont.objectList` loop, applying item #0's `TESScriptableForm` script and `i_count` to all subsequent death items.\n2. In the `if (pScript)` branch, `AddObjecttoContainer(pItem, pExtra, 1)` is placed outside `for (UInt32 n = 0; n < (UInt32)pcont->i_count; n++)`, overwriting and leaking `i_count - 1` `ExtraDataList` allocations and adding only 1 item.\n3. `TESContainer::MultiplyContainerCounts` (`TESContainer.cpp:360`) multiplies `SInt32 pcont->i_count *= aiMult` without clamping; nested `LVLI` counts (e.g. `50000 * 50000`) overflow negative and wrap `(UInt32)pcont->i_count` to `>= 2.1B` heap allocations on death.\n\n### Standalone Reproduction (`Oblivion64.exe`)\n1. Load a minimal `.esp` giving a test NPC a nested `LVLI` death item (`50000` x `50000` scripted item).\n2. Target the NPC in `Oblivion64.exe` console and run `kill`.\n3. Observe deterministic process hang / OOM in `Actor::AddDeathItems`.\n\n### Recommended Fix\nBind `ContainerObject* pcont = pList->GetItem();` per iteration, guard `pcont->i_count <= 0`, move `AddObjecttoContainer(pItem, pExtra, 1)` inside the per-copy allocation loop, and clamp `MultiplyContainerCounts` against `SInt32` overflow."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c2b-03",
+      "defense_counsel": "Tested FP-003 (dead #ifdef), FP-004 (upstream length cap on GetFullName() / apSoundFile), and deduplication against G-174/S-51, S-93, S-98, S-103. (1) FP-003 fails: PrintActorInfo (Actor.cpp:14180) is actively dispatched in retail/x64 builds from Main.cpp:2318 ('case 9: PrintActorInfo(...)') via console 'sdt 9' + 'tdt'; Actor::Kill (:14339) is core combat essential-NPC knockdown logic; Actor::SpeakSoundFunction (:14691) is an active script/dialogue audio sink. (2) FP-004 fails: TESScriptFunctions.cpp:7314-7325 (SetActorFullName) parses a 512-byte buffer ('char pMessage[0x200]') directly into SetFullName without truncating below 200 bytes (and .esp FULL subrecords allow up to 65535 bytes). Thus GetFullName() easily reaches 220+ bytes in zero-.esp gameplay/console, overflowing acBuffer[200] in PrintActorInfo at len >= 188 ('ACTOR INFO: ' = 12 + NUL = 13) and in Actor::Kill at len >= 184 (' is unconscious' = 15 + NUL = 16, or custom GMST sEssentialCharacterDown). Likewise SpeakSoundFunction copies apSoundFile into wavFileName[512] via unbounded strcpy while compiled SCDA SpeakSound extracts char input[0x400] (1024 bytes) and modded TESSound FNAM is uncapped. (3) Dedup holds: all three Actor.cpp sinks are distinct from Main::DisplayDebugText sdt 0/1 (G-174/S-51) and S-93/S-98/S-103.",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unbounded sprintf/strcpy stack buffer overflows in PrintActorInfo (acBuffer[200]), Actor::Kill essential message (acBuffer[200]), and Actor::SpeakSoundFunction (wavFileName[512])",
+        "domain_classification": "Game Issue \u2014 Vanilla engine bug (AI/Combat/Debug/Audio: Stack BUFFER_ARITHMETIC)",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "Witness A/B (zero .esp): t0: TESScriptFunctions.cpp:7314-7325 SetActorFullName parses char pMessage[0x200] (e.g. 220 chars) into Actor::SetFullName -> t1A: Console 'prid 14', 'sdt 9', 'tdt' dispatches Main.cpp:2318 case 9 -> PrintActorInfo (Actor.cpp:14166, 14180) runs sprintf(acBuffer, \"ACTOR INFO: %s\", apActor->GetFullName()) writing 233 bytes into char acBuffer[200] -> 0xC0000409 /GS fault; OR t1B: Essential NPC knocked down via 'kill'/combat enters Actor::Kill (Actor.cpp:14338-14339) and runs sprintf(acBuffer, \"%s %s\", GetFullName(), sEssentialCharacterDown.uValue.str) writing 236 bytes into char acBuffer[200] -> 0xC0000409 /GS fault. Witness C: Compiled SpeakSound script (char input[0x400]) or TESSound FNAM >= 512 reaches Actor::SpeakSoundFunction (Actor.cpp:14690-14691) strcpy(wavFileName, apSoundFile) into char wavFileName[512] -> 0xC0000409.",
+        "stage4_runtime_proof_plan": "Launch Oblivion64.exe (zero .esp, any save or new game). Proof A: Open console and execute 'player.SetActorFullName \"<220 A chars>\"', 'prid 14', 'sdt 9', 'tdt' -> verify immediate 0xC0000409 stack cookie abort in PrintActorInfo (Actor.cpp:14180). Proof B: Target any loaded essential NPC (e.g. 'prid 00033907'), run 'SetActorFullName \"<220 A chars>\"', then 'kill' -> verify immediate 0xC0000409 abort in Actor::Kill (Actor.cpp:14339).",
+        "ripple_targets": [
+          "src/Oblivion/AI/Actor.cpp:14166-14185 (PrintActorInfo acBuffer sprintf calls)",
+          "src/Oblivion/AI/Actor.cpp:14338-14345 (Actor::Kill essential notification acBuffer sprintf)",
+          "src/Oblivion/AI/Actor.cpp:14690-14700 (Actor::SpeakSoundFunction wavFileName strcpy/strcat)",
+          "Remaining sdt case handlers in Main.cpp:2318+ (note Main::pDebugTextReference unchecked (Actor*) cast in case 9)"
+        ],
+        "s_issue_readme_draft": "### Classification\n- **Domain:** Game Issue \u2014 Vanilla engine bug (`AI/Combat/Debug/Audio`, Stack `BUFFER_ARITHMETIC`, `PB-004`)\n- **PR Relation:** `NONE` (distinct from `G-174`/`S-51`, `S-93`, `S-98`, `S-103`)\n\n### Root Cause\nThree fixed-size stack buffers in `src/Oblivion/AI/Actor.cpp` use unbounded formatting/copy calls on runtime-mutable strings:\n1. `PrintActorInfo` (`Actor.cpp:14166, 14180`): `sprintf(acBuffer, \"ACTOR INFO: %s\", apActor->GetFullName())` into `char acBuffer[200]` overflows when `strlen(GetFullName()) >= 188` (`SetActorFullName` accepts up to `0x200` bytes at `TESScriptFunctions.cpp:7314-7325`).\n2. `Actor::Kill` (`Actor.cpp:14338-14339`): `sprintf(acBuffer, \"%s %s\", GetFullName(), sEssentialCharacterDown.uValue.str)` into `char acBuffer[200]` overflows when `strlen(GetFullName()) >= 184` during normal essential-NPC knockdown.\n3. `Actor::SpeakSoundFunction` (`Actor.cpp:14690-14691`): `strcpy(wavFileName, apSoundFile)` into `char wavFileName[512]` overflows when `apSoundFile >= 512` bytes (via `SpeakSound` `SCDA` `char input[0x400]` or modded `TESSound` `FNAM`).\n\n### Standalone Reproduction (`Oblivion64.exe`)\n- **Repro A (any save/new game, no mods):** In console, run `player.SetActorFullName \"<220 A's>\"`, `prid 14`, `sdt 9`, `tdt` -> `0xC0000409`.\n- **Repro B (any save with an essential NPC, no mods):** Select an essential NPC (`prid 00033907`), run `SetActorFullName \"<220 A's>\"`, `kill` -> `0xC0000409`.\n\n### Recommended Fix\nReplace `sprintf` and `strcpy` at all three sites with `snprintf(..., sizeof(buf), ...)`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    },
+    {
+      "packet_id": "PKT-w71c2b-04",
+      "defense_counsel": "Tested FP-011 (MSVC null-this safety) and FP-004 (engine invariant guaranteeing non-null shield/torch bone whenever pshieldItem or torch item is equipped). (1) FP-011 fails: NiAVObject::GetWorldTranslate() reads m_kWorld.m_Translate at a non-zero member offset from pnode == 0, causing an immediate zero-page read AV (0xC0000005) when copied into 'NiPoint3 point'. Moreover, the weapon branch in the very same function (Actor::DropAddOnObjects at :9847) explicitly checks 'if (pnode)', confirming pnode can be null. (2) FP-004 fails via explicit verbatim witness chain: Creature inherits TESObjectREFR::GetBiped() returning 0 (TESObjectREFR.cpp:6119-6122); MiddleHighProcess::GetShieldBone/GetTorchBone (MiddleHighProcess.cpp:340-354) executes 'if (!apBiped) return pShieldBone / pTorchBone;'; and MiddleHighProcess::SetCurrentWeapon (MiddleHighProcess.cpp:1049-1064) zeroes 'pWeaponBone = 0; pTorchBone = 0; pShieldBone = 0;' whenever !pWeapon (unarmed creature, or a shield/torch-using creature whose weapon was unequipped/broken, as well as any actor lacking loaded BipedAnim/3D bones). Killing such an actor when DropAddOnObjects runs (iDeathDropWeaponChance=100 or !HasRagDoll()) dereferences null pnode at Actor.cpp:9803 (shield) or :9826 (torch).",
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Actor::DropAddOnObjects dereferences null GetShieldBone/GetTorchBone pnode on unarmed Creatures or actors without BipedAnim",
+        "domain_classification": "Game Issue \u2014 Vanilla engine bug (AI/Combat/SceneGraph: RAW_PTR_LIFETIME)",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": "t0: Creature (GetBiped() == 0 per TESObjectREFR.cpp:6119-6122) has no weapon equipped, so MiddleHighProcess::SetCurrentWeapon (MiddleHighProcess.cpp:1049-1064) sets pWeaponBone = pTorchBone = pShieldBone = 0 (or lacks shield/torch NIF bones) -> t1: Creature has a shield (pshieldItem != 0, not first extra leveled creature) or torch equipped -> t2: Creature dies with iDeathDropWeaponChance == 100 or !HasRagDoll(), invoking Actor::DropAddOnObjects (Actor.cpp:9796) -> t3: Shield branch (:9802) calls pCurrentProcess->GetShieldBone(GetBiped()) -> MiddleHighProcess.cpp:340-354 sees !apBiped and returns pShieldBone == 0 (or pTorchBone == 0 at :9825) -> t4: Actor.cpp:9803 (or :9826) executes pnode->GetWorldTranslate() without an 'if (pnode)' guard (unlike :9847), faulting with 0xC0000005.",
+        "stage4_runtime_proof_plan": "Launch Oblivion64.exe (zero .esp, any save or new game). In console, run 'setgs iDeathDropWeaponChance 100', spawn/select a Creature (e.g. Rat 'player.placeatme 0002370E 1', or if Creature::EquipObject requires Weapon & Shield capability for ARMO shields, test torch 'additem 0001CF27 1' + 'equipitem 0001CF27' or a vanilla Weapon-&-Shield Creature such as a Skeleton/Goblin with its weapon removed), equip shield '0001C60B' or torch '0001CF27', and run 'kill'. Expect deterministic 0xC0000005 access violation at Actor.cpp:9803 (shield) or Actor.cpp:9826 (torch).",
+        "ripple_targets": [
+          "src/Oblivion/AI/Actor.cpp:9796-9855 (Actor::DropAddOnObjects shield :9802-9804 and torch :9825-9827 branches, plus pCurrentProcess null safety)",
+          "src/Oblivion/AI/MiddleHighProcess.cpp:1049-1064 (SetCurrentWeapon clearing pTorchBone/pShieldBone when !pWeapon even while shield/torch remain equipped)",
+          "Other callers of GetShieldBone(GetBiped()) and GetTorchBone(GetBiped()) in Actor.cpp / MiddleHighProcess.cpp / HighProcess.cpp"
+        ],
+        "s_issue_readme_draft": "### Classification\n- **Domain:** Game Issue \u2014 Vanilla engine bug (`AI/Combat/SceneGraph`, `RAW_PTR_LIFETIME`, `PB-012`)\n- **PR Relation:** `NONE`\n\n### Root Cause\nIn `Actor::DropAddOnObjects` (`src/Oblivion/AI/Actor.cpp:9798-9828`), both the shield branch (`:9802-9804`) and torch branch (`:9825-9827`) call `pCurrentProcess->GetShieldBone(GetBiped())` / `GetTorchBone(GetBiped())` and immediately dereference `pnode->GetWorldTranslate()` without checking `if (pnode)` (unlike the weapon branch at `:9847`). Because `Creature` inherits `TESObjectREFR::GetBiped()` returning `0` (`TESObjectREFR.cpp:6119-6122`), `MiddleHighProcess::GetShieldBone`/`GetTorchBone` (`MiddleHighProcess.cpp:340-354`) falls back to `pShieldBone`/`pTorchBone`, which `MiddleHighProcess::SetCurrentWeapon` (`MiddleHighProcess.cpp:1049-1064`) zeroes whenever `!pWeapon` (and which are also `0` when the creature skeleton lacks those bones or 3D/biped is unloaded).\n\n### Standalone Reproduction (`Oblivion64.exe`)\n1. From any save or new game in `Oblivion64.exe` (no mods), open the console and run `setgs iDeathDropWeaponChance 100`.\n2. Spawn/target an unarmed `Creature` (e.g. Rat `0002370E`, or a Skeleton/Goblin with its weapon removed), add and equip an Iron Shield (`additem 0001C60B 1`, `equipitem 0001C60B`) or Torch (`0001CF27`).\n3. Run `kill` -> immediate `0xC0000005` crash at `Actor.cpp:9803` (or `:9826`).\n\n### Recommended Fix\nGuard both the shield (`:9802`) and torch (`:9825`) branches in `Actor::DropAddOnObjects` with `if (pnode)` (matching `:9847`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [],
+      "playbook_fp_candidate": null
+    }
+  ],
+  "conversation_id": "e2f83263-50bc-423a-ada5-3836922f1002"
+}
