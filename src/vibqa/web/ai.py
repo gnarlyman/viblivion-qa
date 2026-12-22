@@ -266,9 +266,8 @@ def _status_sig(d: Path) -> tuple[int, int]:
 _NODE = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]{0,79})_t([0-9]{5,12})")
 
 
-@lru_cache(maxsize=4)
-def _legacy_latest(folder: Path, signature: tuple[int, int]) -> dict[str, str]:
-    """Old running sessions have no checkpoint_id. Index just the names on directory changes."""
+def _scan_legacy_nodes(folder: Path) -> dict[str, str]:
+    """Old running sessions have no checkpoint_id. Index just the node names."""
     found = {}
     try:
         info = folder.lstat()
@@ -285,6 +284,11 @@ def _legacy_latest(folder: Path, signature: tuple[int, int]) -> dict[str, str]:
     return {sid: entry[1] for sid, entry in found.items()}
 
 
+@lru_cache(maxsize=4)
+def _legacy_latest(folder: Path, signature: tuple[int, int]) -> dict[str, str]:
+    return _scan_legacy_nodes(folder)
+
+
 def _checkpoint(d: Path, st: dict, result: dict | None, manifest: dict) -> dict:
     """Identify only this attempt's latest save or its explicitly pinned starting point."""
     root = d.parent
@@ -295,7 +299,13 @@ def _checkpoint(d: Path, st: dict, result: dict | None, manifest: dict) -> dict:
         nid = st["checkpoint_id"]
     else:
         folder = root / "_nodes"
-        nid = _legacy_latest(folder, _sig(folder)).get(d.name)
+        signature = _sig(folder)
+        # Multiple node directories can share one Windows timestamp tick. Wait until
+        # the timestamp settles before caching a snapshot for subsequent polls.
+        if time.time_ns() - signature[0] < 100_000_000:
+            nid = _scan_legacy_nodes(folder).get(d.name)
+        else:
+            nid = _legacy_latest(folder, signature).get(d.name)
     nid = nid or manifest.get("from_node")
     node = checkpoint_metadata(root, nid)
     if node and d.name != node["session_id"] and (
