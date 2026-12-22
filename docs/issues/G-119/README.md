@@ -5,7 +5,8 @@
 | **ID** | `G-119` |
 | **Domain** | Game Issue / Vulkan RHI Shader & Pipeline Compilation Stall (`PrepareDraw` / `TrimmedOf`) |
 | **Category / Title** | First Scamp Summon & Mage Combat Spell Shaders Trigger `20–106 ms` Synchronous `PrepareDraw` Stutters in PR #113 (`TrimmedOf` `shaderc` `vs_trim` Compile + Cold `VkPipeline`; `6.6–8.9 ms` on `main`) |
-| **Status** | **FIX ON FORK — `gnarlyman/viblivion` `codex/combined-pr113-pr115` (fork PR #16) `10386f2`: variant shaders and pipelines built off the draw thread; compile hitches over 5 ms 3/3/2 → 0/0/0 on #113 (see "Fix" below). Minor cold pipeline hitch on `origin/main` (`6.6–8.9 ms`) is unchanged ([`G-121`](../G-121/README.md)).** |
+| **Status** | **Open** after [#113](https://github.com/new-coke/viblivion/pull/113) (`94508f4`). First summon and combat pipelines can still compile on the draw path. Earlier #113 revision `c1ae0e3` removed the trim compile but still stalled for 72.4 ms. |
+| **Earlier builds** | Fork #16 at `10386f2` moved compilation off the draw thread. The later #113 capture (build 260, V#11800) recorded 0 ms trim work but 72.4 ms and 12.2 ms pipeline stalls under concurrent load. |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |
 | **Related** | [`new-coke/viblivion#113`](https://github.com/new-coke/viblivion/pull/113), [`G-118`](../G-118/README.md), [`G-121`](../G-121/README.md) |
 

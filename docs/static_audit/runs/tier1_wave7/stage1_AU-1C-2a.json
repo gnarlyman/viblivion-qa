@@ -1,0 +1,286 @@
+{
+  "slice_id": "AU-1C-2a",
+  "audit_unit_id": "AU-1C-2-1",
+  "leads": [
+    {
+      "lead_id": "L-w7-1c2a-01",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "1132-1136",
+      "symbol": "Actor::GetDisposition",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Inside the else-if branch of if (pNPC) at line 1104, Actor::GetDisposition invokes pNPC->GetFactionReaction((TESFaction*)pownerform, pnpctarget) when pNPC is guaranteed null and pownerform is a FACT_ID. Any creature, summoned, or reanimated actor with a faction owner and no NPC commanding actor triggers a null-this call crash; line 1110 also dereferences pNPC->GetFormRace() and pnpctarget->GetFormRace() without null checks.",
+      "drill_down_questions": [
+        "Does TESActorBase/TESNPC::GetFactionReaction dereference this (e.g. listFactions/vtable) unconditionally?",
+        "Can a creature or reanimated actor legitimately have a FACT_ID owner and null pcommand in vanilla or modded cells?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-02",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "4322-4332",
+      "symbol": "Actor::DropObject",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::DropObject enters if (!list || !list->GetOwner() || (list->GetOwner() && IsDead(false))) when apExtra (list) is null, checks if (list && IsDead(false)) at line 4325, and then unconditionally dereferences list->SetOwnership(pPlayer->GetObjectReference()) at line 4330 whenever GetParentCell()->GetOwner() is set and either the item value <= fValueofItemForNoOwnership or the actor is dead.",
+      "drill_down_questions": [
+        "Which callers (disarm, DropItem, DamageEquipment, scripts) invoke Actor::DropObject with apExtra == nullptr in an owned cell?",
+        "Does ExtraDataList::SetOwnership touch this immediately without a null-this check?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-03",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "6939-6942",
+      "symbol": "Actor::AttackHandling",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::AttackHandling performs an unbounded sprintf of two GMST strings (sSuccessfulSneakAttackMain and sSuccessfulSneakAttackEnd) into a fixed char buffer[300] on the stack, causing a /GS stack buffer overflow when mods customize those strings past 300 bytes. The same method also has a PrintLine format-arg mismatch at line 7012 (passing char* to %.1f and leaving the 4th %.20s reading garbage) and unchecked target->pCurrentProcess / GetAnimation() derefs at lines 6928, 6953, and 7045.",
+      "drill_down_questions": [
+        "Can sSuccessfulSneakAttackMain/End be edited via .esp GMST records or OBSE SetGMST to exceed 300 bytes?",
+        "Are target->pCurrentProcess (lines 6928, 7045) and GetAnimation() (line 6953) reachable as null during melee/arrow hits?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-04",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "4092-4099",
+      "symbol": "Actor::DamageEquipment",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "When an NPC's drawn weapon or shield breaks (fhealth <= 0), line 4092 guards node with a ternary (node ? node->GetWorldTransform().m_Translate : GetLocationOnReference()) but line 4094 immediately dereferences node->GetWorldTransform().m_Rotate unconditionally, crashing if the shield/weapon bone is missing. Lines 4076, 4095, and 4098 also dereference apEquipment->pExtraObjectList->GetItem() without checking pExtraObjectList.",
+      "drill_down_questions": [
+        "Can a creature or custom-skeleton NPC have GetShieldBone/GetWeaponBone return nullptr while carrying a drawn weapon/shield?",
+        "Can apEquipment->pExtraObjectList be null when DamageEquipment is called on a default base-container item?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-05",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "5280-5295",
+      "symbol": "Actor::StartCombat",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "In the ForceUnequipWeapon branch of Actor::StartCombat, pweap is left null if item is not WEAP_ID but line 5287 calls pweap->GetWeaponType() unconditionally, and when the weapon is a bow line 5289 overwrites pchange with GetBestAmmo() (leaking the GetBestWeapon allocation) and immediately dereferences pchange->GetContainerObject() at line 5290 with no null check\u2014crashing any bow-equipped NPC with zero arrows entering combat. Line 5255 (GetObjectReference) and lines 5268/5276/5299/5323/5330 (pCurrentProcess) are also unchecked.",
+      "drill_down_questions": [
+        "Is an NPC with a bow, 0 arrows, and a ForceUnequipWeapon package (e.g. sleeping/sitting/sandbox) reachable in vanilla or via a minimal .esp?",
+        "Can GetBestWeapon return a non-WEAP_ID item when a mod supplies anomalous inventory data?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-06",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "5718-5721,5758,5822-5826",
+      "symbol": "Actor::FinishInitLoadGame",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Line 5720 evaluates (hkObject ? hkObject->getShapePhantom() : 0)->getWorld(), dereferencing null whenever hkObject or its shape phantom is null. Line 5824 unconditionally dereferences pCurrentProcess->GetCurrentAmmo(1)->GetItemChangeObject() when loading a non-godmode player saved in ANIM_ACTION_ATTACK_BOW_ARROW_ATTACHED (e.g. ammo removed by a dropped .esp). Line 5758 also leaves GetObjectPalette() unchecked, and line 5708 passes this (the horse) instead of prider to riderProcess->SetSitSleepState.",
+      "drill_down_questions": [
+        "Does hkCharacterProxy::getShapePhantom()->getWorld() fault immediately on null this on x64?",
+        "If a save is loaded after removing the plugin providing the player's equipped arrow while bow is drawn, does GetCurrentAmmo(1) return nullptr?",
+        "What side effects occur from passing the horse Actor* instead of prider to riderProcess->SetSitSleepState at line 5708?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-07",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "4549-4603",
+      "symbol": "Actor::MovetoLow",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "TEARDOWN_ORDER"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::MovetoLow dereferences pCurrentProcess->GetCommandingActor()->IsPc() at line 4596 without checking GetCommandingActor() for null, crashing whenever a non-summoned actor in combat demotes to Low process (compare MovetoMiddleHigh:6303 which checks == pPlayer). It also dereferences pCurrentProcess unconditionally at line 4549 after guarding it on lines 4525-4542, and invokes RunScript() at line 4564 (when IsDying) before RemoveReference and delete pCurrentProcess.",
+      "drill_down_questions": [
+        "Does Actor::IsPc() touch this (or vtable/pPlayer comparison) so null->IsPc() faults?",
+        "Can RunScript() inside the IsDying() branch (also in MovetoMiddleLow:4663 and MovetoMiddleHigh:6245) delete, disable, or change the process level of this before delete pCurrentProcess executes?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-08",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "1769-1778",
+      "symbol": "Actor::ChangeProcessLevel",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-128",
+      "summary": "When a non-persistent actor transitions to Low process, ChangeProcessLevel calls pSaveLoadGame->UnloadForm(this) at line 1774 without 64 KB UInt16 GetSaveSize overflow protection (RIP-128 / S-59 sibling), then executes delete this. If the actor's combined MobileObject + Actor + ExtraDataList + InventoryChanges save size wraps UInt16, UnloadForm allocates an undersized slab and overflows heap memory mid-gameplay.",
+      "drill_down_questions": [
+        "Does UnloadForm call Actor::GetSaveSize + CreateBuffer(isize + ...) with the same UInt16 wraparound path confirmed in S-59?",
+        "Can an actor's OnDeath/dispel scripts triggered at lines 1771-1773 (DispelPermanentMagic/Dispel/CastPermanentMagic) re-enter ChangeProcessLevel or delete this prior to line 1776?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-09",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "3360-3510,3580-3614,6113-6192",
+      "symbol": "Actor::GetSaveSize / SaveGame / Revert / LoadGame",
+      "rule_id": "PB-003",
+      "invariant_axes": [
+        "SAVELOAD_SYMMETRY",
+        "RAW_PTR_LIFETIME",
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::GetSaveSize accumulates MobileObject::GetSaveSize, DispModifierList, CastPowers.ItemsInList()*8, and pScriptModifiers.GetSaveSize() into an unsaturated UInt16 isize (and SaveGame stores UInt16 counts), allowing 64 KB slab overflow/desync with inflated lists. Additionally, Actor::Revert never clears pMyKiller, pHorseRider, pDialogueItemTarget, or pTemplateActorBase (and only clears DispModifierList if CHANGE_ACTOR_DISPOSITION_MODIFIERS is set), while LoadGame appends DispModifierList/CastPowers via AddHead and resolves pTemplateActorBase inline during LoadGame rather than InitLoadGame.",
+      "drill_down_questions": [
+        "Can Actor::Revert leave stale raw pMyKiller/pHorseRider/pDialogueItemTarget/pTemplateActorBase pointers across loading an older save version (< 0x32 / < 0x3C / < 0x61) or a failed load?",
+        "Does LoadGame ever run on an actor whose CastPowers or DispModifierList still holds live entries, duplicating them via AddHead?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-10",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "5876-5943,6232-6283",
+      "symbol": "Actor::MovetoHigh / Actor::MovetoMiddleHigh",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::MovetoHigh line 5878 C-casts pCurrentProcess->pCurrentPackage->GetPackageTarget()->GetTargReference() directly to Actor* without checking IsActor(), and passes it into EnterCombat(this, pact, ...) at line 5942 when abInCombat && !GetCombatController()\u2014risking type-confusion crash if the package targets a door, marker, or container. In MovetoMiddleHigh, line 6232 indexes Procedure_Action[pPack->GetProcedureType()][GetProcedureIndexPackingRunning()] without bounds checks, and line 6279 tests aeCurrentList == 1 which is unreachable after the early return at line 6217 (likely meant PROCESS_TYPE_HIGH == 0, leaking Havok force-add counts).",
+      "drill_down_questions": [
+        "Can an actor in combat have a pCurrentPackage whose PackageTarget reference is a non-Actor TESObjectREFR when MovetoHigh runs?",
+        "What happens to bhkWorld force-add refcounting when a sitting/sleeping actor demotes from High (0) to MiddleHigh (1) and line 6279 skips AdjustForceAddCount?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-11",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "3845-3892",
+      "symbol": "Actor::VoiceSoundFunction",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::VoiceSoundFunction copies pResponse->GetVoice().m_data into a fixed char wavFileName[0x200] stack buffer via unbounded BSstrcpy (line 3868), enabling stack overflow on oversized dialogue voice paths from mods. It also dereferences apTopic (line 3850) and pCurrentProcess (line 3889) without null checks and truncates sound->GetDuration() to UInt16 (line 3890).",
+      "drill_down_questions": [
+        "Does BSstrcpy impose any length cap, or is it a plain strcpy wrapper?",
+        "Can pResponse->GetVoice().m_data exceed 511 bytes via long Data\\Sound\\Voice\\<esp>\\ paths or OBSE/dialogue records?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-12",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "4456-4486,4969",
+      "symbol": "Actor::UpdateCombat / Actor::UpdateTimedSystems",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::UpdateCombat carefully checks GetCombatController()->GetTarget()->GetCurrentAIProcess() at line 4456, but drops the null check at line 4485 (GetCombatController()->GetTarget()->GetCurrentAIProcess()->GetProcessLevel()), crashing if a combat target lacks an AI process while either actor has no 3D or isn't High. In Actor::UpdateTimedSystems, line 4969 executes (pCurrentProcess->GetMoveMode() & 0x200) && pCurrentProcess\u2014dereferencing pCurrentProcess before testing it for null.",
+      "drill_down_questions": [
+        "Can a combat target still have a non-null CombatController entry while its pCurrentProcess is null (e.g. mid-transition, unloaded, or after death/disable)?",
+        "Can UpdateTimedSystems be invoked on an actor whose pCurrentProcess is null?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-13",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "5548-5648",
+      "symbol": "Actor::AddWornItem",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::AddWornItem checks weapon->GetExtraDataList() at line 5578 then unconditionally dereferences weapon->GetExtraDataList()->GetItem() at line 5581; the exact same unchecked GetExtraDataList()->GetItem() deref repeats for torch (line 5597), shield (line 5638), and pAmmoChange (line 5645). Line 5548 also dereferences m_Extra.GetContainerChanges() unchecked and line 5630 dereferences pmodel->FillsBipedSlot without checking pmodel for null.",
+      "drill_down_questions": [
+        "Can an equipped weapon, torch, shield, or ammo ItemChange have a null pExtraObjectList when AddWornItem swaps it (e.g. base-container default gear equipped via script/package)?",
+        "Are there any ARMO_ID records in vanilla/mods where TESBipedModelForm::GetFormAsBipedModel returns null?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-14",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "7960-8004",
+      "symbol": "Actor::EndInterruptPackage",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "TEARDOWN_ORDER"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "EndInterruptPackage restores m_Extra.GetPackageExtra() into pCurrentProcess->pCurrentPackage at line 7963 and then deletes ppack if ppack->GetIsCreated() at line 7999 without checking ppack != pCurrentProcess->pCurrentPackage\u2014arming a UAF dangling pCurrentPackage if ExtraPackage aliased the same created package (sibling class to G-156 / RIP-235). Additionally, line 8003 guards if (pCurrentProcess) but line 8004 unconditionally dereferences pCurrentProcess->GetSitSleepState().",
+      "drill_down_questions": [
+        "Can ExtraPackage store a pointer to the same created interrupt package currently in pCurrentProcess->pCurrentPackage (e.g. via nested InitiateFlee / InitiateMovementBlockedPackage / StartCombat calls)?",
+        "Note Actor::InitiateMovementBlockedPackage:2108 and InitiateFlee:5163/5199 call SetPackageExtra without checking !GetIsCreated()\u2014does that allow a created package to alias both slots?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c2a-15",
+      "file": "src/Oblivion/AI/Actor.cpp",
+      "lines": "3156-3165,6530-6570",
+      "symbol": "Actor::StopCombat / Actor::AttackedBy",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "ITERATOR_INVALIDATION"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Actor::StopCombat (lines 3163-3164) and Actor::AttackedBy (line 6569) unconditionally call RemoveAll() and delete on the BSSimpleList<SpectatorEvent*>* returned by SpectatorEventsRunning.IsEventinSpectatorList without checking for null. AttackedBy also checks if (pactorbase && ...) at line 6530 but dereferences pactorbase->SetPCFactionFlags unconditionally at line 6533, dereferences pcombat->GetCurrentAllies() unchecked at line 6423, and dereferences peventact->pActor->IsNPC() unchecked at line 6545.",
+      "drill_down_questions": [
+        "Can SpectatorEventsRunning.IsEventinSpectatorList return nullptr (rather than an empty heap node)?",
+        "Can SpectatorEventActor::pActor or CombatController::GetCurrentAllies() be null during AttackedBy after an actor is deleted or disabled?"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 # G-148: the lockpick menu reads freed sound handles while it fades out
 
 - **Classification:** Game Issue (`viblivion`) / Stability / UI / Menu: use after free. The logic is ported unchanged from the original game.
+- **Status** — **Merged** [#130](https://github.com/new-coke/viblivion/pull/130) (`ca79ad7`). Clear deleted tumbler sound handles while the lockpick menu fades. Full page heap caught 5/5 crashes before and 0/3 after.
 - **Found:** crash hunt on upstream `main` `04cedf5` (build 164), 2026-12-16, with the page heap (`--guard-heap 1`).
 - **Fix:** branch `fix/lockpick-close-sound-uaf`, commit `decc997` on `gnarlyman/viblivion`, build 256.
 

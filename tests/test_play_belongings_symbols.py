@@ -19,7 +19,7 @@ def verified_pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return exe
 
 
-@pytest.mark.parametrize("senses", [2, 3])
+@pytest.mark.parametrize("senses", [1, 2, 3])
 def test_active_effect_offsets_include_real_zero_values_for_vision_metadata(
     verified_pair: Path, monkeypatch: pytest.MonkeyPatch, senses: int
 ) -> None:
@@ -31,6 +31,8 @@ def test_active_effect_offsets_include_real_zero_values_for_vision_metadata(
     monkeypatch.setattr(symbols, "resolve_member_offsets", offsets)
     monkeypatch.setattr(symbols, "resolve_symbol_rvas", lambda _path, specs: dict.fromkeys(specs, 1))
     wire = symbols.check_symbols(verified_pair, senses=senses).shim_rvas()
+    assert wire["pos_base_av_fn"] == wire["off_pc_magic_mod"] == wire["off_actor_life"] == 1
+    assert wire["fPCBaseHealthMult"] == wire["fPCBaseMagickaMult"] == 1
     if senses == 3:
         assert wire["off_im_reticle"] == 1
         assert wire["ae_item"] == wire["ae_code"] == 0

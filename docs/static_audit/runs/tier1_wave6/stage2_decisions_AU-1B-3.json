@@ -1,0 +1,85 @@
+{
+  "cluster_id": "AU-1B-3",
+  "killed_leads": [
+    {
+      "lead_id": "AU-1B-3-L05",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:505-557 (upstream #127 already merged: uses m_Extra.GetPersistentCell()->GetWorldSpace() to remove before AddPersistentRef), src/TESShared/ExtraDataList.cpp:4577-4598 (removes from prior GetPersistentCell() before AddReference), src/TESShared/TESDataHandler.cpp:1408-1416 (gated by isNew), and AddReferenceSimple has only one caller (src/Oblivion/AI/MiddleHighProcess.cpp:1379) on a newly created arrow's non-persistent parent cell. CellRefObjectThreadLock is only acquired on the main thread (src/TESShared/TESObjectCELL.cpp); BackgroundCloneThread/RenderThread light-list race is already tracked as S-53."
+    },
+    {
+      "lead_id": "AU-1B-3-L06",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/Oblivion/Misc/Main.cpp:7014 unconditionally allocates pAudioManager = new AudioManager(hWnd) in Main::Main (even when bSoundEnabled=0), and Main.cpp:5334-5335 / 6153 only calls FreeAudioManager() AFTER delete tes completes (when all cells are already detached/destroyed). Furthermore, ObjectThreadLock::LockEnter (src/TESShared/ObjectThreadLock.cpp:125-130) is recursive on the owning thread and all CellRefLockEnter callers live exclusively on the Main Thread in TESObjectCELL.cpp."
+    },
+    {
+      "lead_id": "AU-1B-3-L09",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Loop re-checks predicate unconditionally cleared by callee before continue",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:2312-2318 (GetOblivionEntryGate returns pextra ? pextra->pOblivionEntryGate : 0) guarantees that when TESObjectCELL.cpp:4461 enters ReturnToOblivionEntryPoint(), the only early return (TESObjectREFR.cpp:773-774) cannot trigger; line 808 unconditionally calls m_Extra.SetOblivionEntry(this, 0) -> RemoveExtra(EXTRA_OBLIVIONENTRY) (ExtraDataList.cpp:3606), so the next iteration always sees GetOblivionEntryGate() == 0 and advances."
+    },
+    {
+      "lead_id": "AU-1B-3-L10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Main-thread ResetCell snapshot invokes in-place form resetters that do not delete sibling refs",
+      "dormant_shunt": false,
+      "kill_proof": "TESObjectCELL::ResetCell callers (TESObjectDOOR.cpp:1467, TESScriptFunctions.cpp:8212/8275/8336, TESWorldSpace.cpp:2376/2384/2388) are strictly Main Thread. TESSaveLoadGame::ResetObject (TESSaveLoadGame.cpp:628-700) reloads the single form in place via ConstructObject without deleting sibling refs; TESObjectDOOR::BreakTeleportLink (TESObjectDOOR.cpp:1292-1305) only removes EXTRA_TELEPORT and AStarWorld door entry; AddReference (5127) and AddReferenceSimple (4822) guarantee GetObjectReference() != nullptr."
+    },
+    {
+      "lead_id": "AU-1B-3-L11",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Custom aligned operator new matches ourMemalignFree layout byte-for-byte",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/Havok/DecalCaster.h:25-39 defines DecalCaster::operator new using g_formHeap.AllocateMemory(uiSize + 0x10, 1) with 1-byte pad at pRaw[-1], identical to ourMemalign/ourMemalignFree (src/SDK/BSMemory/MemoryHeap.h:306-322). Both AddDecal (which lazily recreates pDecalCaster at TESObjectCELL.cpp:5490-5491) and ~TESObjectCELL run strictly on the Main Thread with no cell deletion inside AddDecal."
+    },
+    {
+      "lead_id": "AU-1B-3-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-002",
+      "dormant_shunt": false,
+      "kill_proof": "All 3 non-recursive callers of TESObjectCELL::EnumReferencesCloseToPointFromInterior (HighProcess::CallforHelp at HighProcess.cpp:3934, FleePackage::FindGuardFriend at FleePackage.cpp:183 via TESDataHandler.cpp:3281, and LowProcess at LowProcess.cpp:2315 via TESDataHandler.cpp:3281) run strictly on the Main Thread AI update loop, ruling out multi-threaded races and AB-BA lock inversion; none of the 3 callbacks mutates listReferences."
+    },
+    {
+      "lead_id": "AU-1B-3-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/Oblivion/Misc/Main.cpp:4225-4233 creates Main::spWeatherRoot immediately after Main::spSkyRoot and Main.cpp:4511-4512 clears it immediately after Main::spSkyRoot = 0 at shutdown, so pSkyRoot != 0 implies pWater != 0 throughout gameplay (real copy-paste typo if (pSkyRoot) at TESObjectCELL.cpp:5965, dormant). At line 5900, TESObjectCELL::GetLand() (TESObjectCELL.cpp:2518-2528) lazily creates pCellLand for every non-interior non-0x400 cell, and all callers pass exterior grid cells."
+    },
+    {
+      "lead_id": "AU-1B-3-L14",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Every caller of GetInteriorLocalMapTexture (MapMenu.cpp:1542, TESScriptFunctions.cpp:10226) passes pPlayer->GetParentCell() while pPlayer->GetInterior() is true (the loaded active interior cell with non-null spCell3D), and GetExteriorLocalMapTexture (MapMenu.cpp:1561, TESScriptFunctions.cpp:10239) passes non-interior grid cells; TakeLocalMapPicture (TESObjectCELL.cpp:5788-5889) only returns null if BSTextureManager::CreateRenderedTexture/BorrowRenderedTexture fails under OOM/device loss."
+    },
+    {
+      "lead_id": "AU-1B-3-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-010",
+      "dormant_shunt": false,
+      "kill_proof": "Actor::Resurrect(true, false, false) (src/Oblivion/AI/Actor.cpp:10526-10593) and TESObjectREFR::ResetInventory(false) (TESObjectREFR.cpp:4736-4760) never remove/delete this from listReferences or run scripts. TESObjectREFR::~TESObjectREFR() (TESObjectREFR.cpp:3225-3235) unconditionally calls pdropper->m_Extra.RemoveDroppedItem(this) for all non-FORM_Temporary refs (including 0xFFxxxxxx dropped items purged by pcb/UnLoadAllTempData). In RunAnimations (TESObjectCELL.cpp:524-565), VIBLIVION_PREFETCH is _mm_prefetch (Types.h:18), a non-faulting x86-64 hint."
+    }
+  ],
+  "survived_packets": [
+    "PKT-au1b3-01",
+    "PKT-au1b3-02",
+    "PKT-au1b3-03",
+    "PKT-au1b3-04",
+    "PKT-au1b3-05",
+    "PKT-au1b3-06"
+  ]
+}

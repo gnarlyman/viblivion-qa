@@ -1,0 +1,204 @@
+===== PR new-coke/viblivion#71: Expanded plugin limit =====
+diff --git a/src/TESShared/TESForm.cpp b/src/TESShared/TESForm.cpp
+index 9f958dbe..530d2738 100644
+--- a/src/TESShared/TESForm.cpp
++++ b/src/TESShared/TESForm.cpp
+@@ -36,6 +36,7 @@
+ #include "TESShared/TESDescription.h"
+ #include "TESShared/TESEnchantableForm.h"
+ #include "TESShared/TESFile.h"
++#include "TESShared/FormSourceFileIndex.h"
+ #include "TESShared/TESForm.h"
+ #include "TESShared/TESFullName.h"
+ #include "TESShared/TESHealthForm.h"
+@@ -1262,6 +1263,11 @@ void TESForm::LoadNumericID(UInt32* apNumericID, SInt32 aiSize)
+ // FUNCTION PC1.2.1 0x0046B680 XB1.2.1 0x82193208 PC1.2 0x0046B580 PC1.1 0x00465980 PC1.0 0x00465A90 XB1.0 ?.
+ TESFile* TESForm::GetFile(SInt32 aiIndex)
+ {
++    if (aiIndex == -1 && FormSourceFileIndex::current && pSourceFiles.m_pkNext)
++    {
++        if (TESFile* last = FormSourceFileIndex::current->LastFile(this))
++            return last;
++    }
+     BSSimpleList<TESFile*>* pList = &pSourceFiles;
+     SInt32 index = 0;
+     TESFile* pFile = 0;
+@@ -1421,11 +1427,10 @@ void TESForm::FreeFormBuffer()
+ 
+ // Name & args src: OR PDB.
+ // FUNCTION PC1.2.1 0x0046AF50 XB1.2.1 ? PC1.2 0x0046AE10 PC1.1 0x00465150 PC1.0 0x00465210 XB1.0 ?.
++// <Modified from original>
+ bool TESForm::FormIDMatchesWithoutIndex(UInt32 aiID) const
+ {
+-    if ((iFormID ^ aiID) & 0xFFFFFF)
+-        return false;
+-    return true;
++    return iFormID == aiID; // ReadFormHeader resolves form-valued group labels.
+ }
+ 
+ // Name & args src: OR PDB.
+@@ -1451,6 +1456,7 @@ void TESForm::SetFormID(UInt32 aiID, bool abUpdateFile)
+ 
+ // Name & args & locals src: OR PDB.
+ // FUNCTION PC1.2.1 0x0046BB20 XB1.2.1 0x82193B58 PC1.2 0x0046BA20 PC1.1 0x00465170 PC1.0 0x00465230 XB1.0 ?.
++// <Modified from original>
+ void TESForm::AddCompileIndex(UInt32& aiID, TESFile* apFile)
+ {
+     if (pSaveLoadGame->GetLoadingCreatedBaseObjects())
+@@ -1458,14 +1464,8 @@ void TESForm::AddCompileIndex(UInt32& aiID, TESFile* apFile)
+         aiID = pSaveLoadGame->ConvertNumericID(aiID);
+         return;
+     }
+-    if ((aiID == 0 || aiID > 0x7FF) && apFile)
+-    {
+-        TESFile* pMaster = apFile->GetIndexFile((aiID >> 24) + 1);
+-        if (pMaster)
+-            aiID = (pMaster->GetCompileIndex() << 24) | (aiID & 0xFFFFFF);
+-        else
+-            aiID = (apFile->GetCompileIndex() << 24) | (aiID & 0xFFFFFF);
+-    }
++    if (aiID > 0x7FF && apFile)
++        aiID = apFile->ResolveFileFormID(aiID);
+ }
+ 
+ // Name src: OR PDB. Locals src: FNV PDB.
+@@ -1720,6 +1720,80 @@ inline void NiTMapClearValue(ZeroedValue& value) { value = ZeroedValue(); }
+ // FUNCTION PC1.2.1 0x00573D00 XB1.2.1 0x821D7450 PC1.2 0x004CD230 PC1.1 - PC1.0 - XB1.0 ?.
+ template class NiTMap<unsigned int,ZeroedValue>;
+ 
++thread_local FormSourceFileIndex* FormSourceFileIndex::current = nullptr;
++
++FormSourceFileIndex::FormSourceFileIndex(bool initialLoad) : previous(current)
++{
++    if (previous)
++        previous->histories.clear();
++    current = initialLoad ? this : nullptr;
++}
++
++FormSourceFileIndex::~FormSourceFileIndex()
++{
++    current = previous;
++}
++
++void FormSourceFileIndex::Forget(TESForm* form)
++{
++    if (current)
++        current->histories.erase(form);
++}
++
++TESFile* FormSourceFileIndex::LastFile(TESForm* form) const
++{
++    const auto found = histories.find(form);
++    return found == histories.end() ? nullptr : found->second.tail->m_item;
++}
++
++bool FormSourceFileIndex::TryAppend(TESForm* form, BSSimpleList<TESFile*>& head, TESFile* file)
++{
++    // Keep short histories on the allocation-free path.
++    if (!head.m_pkNext || !head.m_pkNext->m_pkNext)
++        return false;
++
++    switch (form->GetFormType())
++    {
++    case NPC__ID: case APPA_ID: case ARMO_ID: case BOOK_ID:
++    case CLOT_ID: case WEAP_ID: case AMMO_ID: case SLGM_ID:
++        break;
++    default:
++        return false;
++    }
++
++    auto found = histories.find(form);
++    if (found == histories.end())
++    {
++        History history = {};
++        for (auto* node = &head; node; node = node->m_pkNext)
++        {
++            if (!node->m_item)
++                return false;
++            history.tail = node;
++            const UInt32 slot = node->m_item->GetCompileIndex();
++            if (slot > history.highestSlot)
++                history.highestSlot = slot;
++        }
++        found = histories.emplace(form, history).first;
++    }
++
++    History& history = found->second;
++    const UInt32 slot = file->GetCompileIndex();
++    if (history.tail->m_item == file || (slot <= history.highestSlot && head.IsInList(file)))
++        return true;
++    history.tail->AddTail(file);
++    history.tail = history.tail->m_pkNext;
++    if (slot > history.highestSlot)
++        history.highestSlot = slot;
++    return true;
++}
++
++void TESForm::ClearFiles()
++{
++    FormSourceFileIndex::Forget(this);
++    pSourceFiles.RemoveAll();
++}
++
+ // Name & args src: OR PDB.
+ // FUNCTION PC1.2.1 0x0046B6C0 XB1.2.1 0x82193250 PC1.2 0x0046B5C0 PC1.1 0x004659B0 PC1.0 0x00465AC0 XB1.0 ?.
+ void TESForm::SetFile(TESFile* apFile)
+@@ -1732,6 +1806,7 @@ void TESForm::SetFile(TESFile* apFile)
+     }
+     if (!apFile)
+     {
++        FormSourceFileIndex::Forget(this);
+         BSSimpleList<TESFile*>* pLastList = 0;
+         for (BSSimpleList<TESFile*>* pList = &pSourceFiles; pList; pList = pList->m_pkNext)
+         {
+@@ -1746,10 +1821,12 @@ void TESForm::SetFile(TESFile* apFile)
+     }
+     if (apFile->GetMaster())
+     {
+-        pSourceFiles.RemoveAll();
++        ClearFiles();
+         pSourceFiles.AddHead(apFile);
+         return;
+     }
++    if (FormSourceFileIndex::current && FormSourceFileIndex::current->TryAppend(this, pSourceFiles, apFile))
++        return;
+     BSSimpleList<TESFile*>* pList = &pSourceFiles;
+     BSSimpleList<TESFile*>* pLastList = 0;
+     for (BSSimpleList<TESFile*>* pNode = &pSourceFiles; pNode; pNode = pNode->m_pkNext)
+diff --git a/src/TESShared/TESForm.h b/src/TESShared/TESForm.h
+index 36d665fe..50a79650 100644
+--- a/src/TESShared/TESForm.h
++++ b/src/TESShared/TESForm.h
+@@ -4,6 +4,7 @@
+ 
+ #include <string.h>
+ #include "TESShared/BaseFormComponent.h"
++#include "TESShared/PluginFormID.h"
+ #include "TESShared/BSSimpleList.h"
+ #include "OblivionVersion.h"
+ #ifdef XENON
+@@ -194,7 +195,7 @@ class TESForm : public BaseFormComponent
+     }
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+-    void ClearFiles() { pSourceFiles.RemoveAll(); }
++    void ClearFiles();
+     TESForm();
+     virtual ~TESForm();                                           // 04
+     virtual void CopyComponent(BaseFormComponent* apCopyFC);      // 02
+@@ -357,9 +358,11 @@ class TESForm : public BaseFormComponent
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     UInt32 GetFormID() const { return iFormID; }
+ #ifdef VIBLIVION_OBSE
+-    // OBSE: load-order index of the form's file; 0xFF for forms created in game.
+-    UInt8 GetModIndex() const { return (UInt8)(iFormID >> 24); }
+-    bool IsCloned() const { return GetModIndex() == 0xFF; }
++    // OBSE uses the logical owner (0xFFFFF for runtime-created forms).
++    // <Modified from original>
++    UInt32 GetModIndex() const { return PluginFormID::Decode(iFormID).slot; }
++    // <Modified from original>
++    bool IsCloned() const { return PluginFormID::IsCreated(iFormID); }
+ #endif
+     void SetDisabled(bool abDisabled);
+ 
+

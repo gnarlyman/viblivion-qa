@@ -1,5 +1,5 @@
 {
-  "version": 26,
+  "version": 30,
   "description": "Empirically calibrated Bayesian enemy archetype combat priors for Situation Model v1 (calibrated from 25 recent Viblivion sessions, 65 1v1 combat intervals). Classic never reads this file.",
   "priors": {
     "fast_charger": {
@@ -12,7 +12,7 @@
     },
     "scamp_skirmisher": {
       "dmg_shape": 5.0,
-      "dmg_rate": 0.1871,
+      "dmg_rate": 0.1843,
       "attack_cadence_s": 1.75,
       "reach": 150.0,
       "move_speed": 240.0,
@@ -20,7 +20,7 @@
     },
     "dremora_melee": {
       "dmg_shape": 5.0,
-      "dmg_rate": 0.3451,
+      "dmg_rate": 0.3884,
       "attack_cadence_s": 1.55,
       "reach": 165.0,
       "move_speed": 235.0,
@@ -36,7 +36,7 @@
     },
     "creature_melee": {
       "dmg_shape": 4.0,
-      "dmg_rate": 0.23,
+      "dmg_rate": 0.2743,
       "attack_cadence_s": 1.5,
       "reach": 150.0,
       "move_speed": 235.0,

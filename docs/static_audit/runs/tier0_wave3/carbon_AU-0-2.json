@@ -1,0 +1,346 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-AU-0-2-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: BSTaskManager::CancelTask transitions eState to BS_TASK_STATE_CANCELED, and individual IOTask::PostProcess() overrides check !GetTaskCanceled() before attaching loaded assets.",
+          "2. Caller/Precondition defense: ModelLoader::CancelAllFiles() calls IOManager::CancelAllTasks(), which drains pPostProcessQueue->RemoveAll(0), preventing stale PostProcess() execution during full world clear.",
+          "3. Thread/ABI/Swizzle defense: pPostProcessQueue holds NiPointer<IOTask>, so the IOTask object itself stays alive until UpdateQueue() pops it.",
+          "4. Upstream Deduplication defense: Check overlap with G-165 (non-atomic NiPointer copy in TaskMap/RefMap readers racing DeleteNode)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by src/TESShared/IOManager.cpp:156-159, 225-230, and 1030-1037: FinishTask pushes the task into pPostProcessQueue via apTask->Finish() and sets eState = BS_TASK_STATE_COMPLETED (5). Single-task CancelTask() (called from ModelLoader.cpp:2319,2322,2728, LipSyncBackgroundManager.cpp:358, ExteriorCellLoader.cpp:522, DistantLODLoader.cpp:945 without CancelAllTasks) flips COMPLETED -> CANCELED and returns while leaving the task in pPostProcessQueue. IOManager::UpdateQueue() (IOManager.cpp:1037) invokes sptask->PostProcess() WITHOUT checking !sptask->GetTaskCanceled() (unlike BackgroundCloneThread::ThreadUpdate at ModelLoader.cpp:4281). 2. Refuted by src/TESShared/ModelLoader.cpp:3001-3010 (QueuedHelmet::PostProcess), ModelLoader.cpp:3339-3344 (QueuedAnimIdle::PostProcess), and ExteriorCellLoader.cpp:474-489 (ExteriorCellLoaderTask::PostProcess): all three execute map-removal (RemoveHelmetFromMap(pRef), RemoveAnimIdleFromMap(pAnimIdle), QueuedCellMap.RemoveAt(uiKey)) UNCONDITIONALLY outside if (!GetTaskCanceled()), evicting any newly queued replacement task for the same key so subsequent owner teardown (~BipedAnim, ~AnimIdle, cell cancel) misses the replacement task and leaves a dangling raw pBipedAnim/pAnimIdle pointer; moreover QueuedDistantLOD::PostProcess (ModelLoader.cpp:3112-3120) and SkyTask::PostProcess (SkyTextureManager.cpp:166-178) lack GetTaskCanceled() checks altogether. 3-4. Totally distinct from G-165: the UAF is on raw owner pointers (pBipedAnim, pAnimIdle) and scene state caused by UpdateQueue running PostProcess() on BS_TASK_STATE_CANCELED tasks."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "IOManager::UpdateQueue invokes PostProcess() on BS_TASK_STATE_CANCELED tasks left in pPostProcessQueue, evicting replacement map entries and arming BipedAnim/AnimIdle UAF",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/IOManager.cpp:156-158): IO worker thread runs BSTaskManager::FinishTask(Task1) for a QueuedHelmet (ModelLoader.cpp:4061), QueuedAnimIdle (ModelLoader.cpp:2996), or ExteriorCellLoaderTask (ExteriorCellLoader.cpp:469), pushing NiPointer<IOTask>(Task1) onto pPostProcessQueue and setting Task1->eState = BS_TASK_STATE_COMPLETED.",
+          "T1 (src/TESShared/IOManager.cpp:225-230): Before UpdateQueue() drains Task1 (e.g. deferred by the 5 ms iPostProcessMilliseconds frame cap at IOManager.cpp:1040-1044), Main thread cancels Task1 via pIOManager->CancelTask(Task1) (ModelLoader.cpp:2322/2728 or ExteriorCellLoader.cpp:522), setting Task1->eState = BS_TASK_STATE_CANCELED and removing the old map entry while leaving Task1 inside pPostProcessQueue.",
+          "T2 (src/TESShared/ModelLoader.cpp:4368-4370 / src/TESShared/ExteriorCellLoader.cpp:555-558): Main thread queues a replacement Task2 for the same pRef, pAnimIdle, or cell (X,Y), inserting (key -> Task2) into pQueuedHelmetMap, pQueuedAnimIdleMap, or QueuedCellMap.",
+          "T3 (src/TESShared/IOManager.cpp:1030,1037): IOManager::UpdateQueue() pops canceled Task1 from pPostProcessQueue and calls sptask->PostProcess() without checking !sptask->GetTaskCanceled().",
+          "T4 (src/TESShared/ModelLoader.cpp:3009,3343 / src/TESShared/ExteriorCellLoader.cpp:488): Canceled Task1->PostProcess() skips its !GetTaskCanceled() body, then unconditionally calls RemoveHelmetFromMap(pRef) / RemoveAnimIdleFromMap(pAnimIdle) / QueuedCellMap.RemoveAt(uiKey), erasing live Task2 from its tracking map.",
+          "T5 (src/TESShared/ModelLoader.cpp:3007,3342): Owner BipedAnim or AnimIdle is destroyed on actor/cell unload; map lookup for Task2 misses so CancelTask(Task2) never runs; when Task2 finishes (GetTaskCanceled() == false), Task2->PostProcess() dereferences freed pBipedAnim->AttachHelmet(...) or pAnimIdle->Loaded(...) (0xC0000005 under --guard-heap 1)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1 with 2-core CPU affinity (0x3) and uncapped FPS (or setINI \"iPostProcessMilliseconds:BackgroundLoad\" 0 via console/INI so pPostProcessQueue drains at most 1 task per frame).",
+            "In a populated NPC cell (e.g. coc ICMarketDistrict), run an @repro loop that rapidly toggles helmet equip/unequip and playidle animations on a temporary spawned NPC while interleaving disable / pcb (or rapid exterior coc grid hops back-and-forth across the same cell boundary to trigger CancelGrid -> QueueCellLoad while canceled tasks remain in pPostProcessQueue)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation in QueuedHelmet::PostProcess (pBipedAnim->AttachHelmet) or QueuedAnimIdle::PostProcess (pAnimIdle->Loaded) reading unmapped page-heap memory of a destroyed BipedAnim/AnimIdle (or duplicate concurrent ExteriorCellLoader::LoadCellData execution for the same (X,Y) cell).",
+          "falsifying_oracle": "Across 10/10 stress runs with iPostProcessMilliseconds=0 and 2-core affinity, canceled tasks popped in IOManager::UpdateQueue() never execute PostProcess() or never remove replacement map entries."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:4078-4090 (ModelLoader::UpdateAttachDistant3DQueue)",
+            "reason": "Sibling LockFreeQueue post-process drain loop pops AttachDistant3DTask and calls spTask->PostProcess() without a queue-level !spTask->GetTaskCanceled() guard."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ExteriorCellLoader.cpp:295-305 (ExteriorCellLoader::PostProcessFinishedTasks)",
+            "reason": "Checks sptask->GetState() >= BS_TASK_STATE_FINISHED (which includes BS_TASK_STATE_CANCELED == 6) without filtering !sptask->GetTaskCanceled()."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:3001-3010,3112-3120,3339-3344,5825-5828 & src/TESShared/Sky/SkyTextureManager.cpp:166-178",
+            "reason": "QueuedHelmet::PostProcess, QueuedAnimIdle::PostProcess, ExteriorCellLoaderTask::PostProcess, QueuedDistantLOD::PostProcess, QueuedTreeBillboard::PostProcess, and SkyTask::PostProcess assume UpdateQueue does not dispatch canceled tasks."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `IOManager::UpdateQueue` Dispatches `PostProcess()` on Canceled Tasks in `pPostProcessQueue`, Evicting Replacement Map Entries and Arming `BipedAnim`/`AnimIdle` UAF\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-002` (`TEARDOWN_ORDER`, `CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`BSTaskManager::FinishTask` (`src/TESShared/IOManager.cpp:156-158`) runs `apTask->Finish()` (pushing `NiPointer<IOTask>(this)` into `pPostProcessQueue`) before setting `eState = BS_TASK_STATE_COMPLETED`. When `BSTaskManager::CancelTask` (`IOManager.cpp:225-230`) cancels a task in `COMPLETED` state, it flips `eState` to `BS_TASK_STATE_CANCELED` and calls `Cancel(true)` without removing the task from `pPostProcessQueue`. Unlike `BackgroundCloneThread::ThreadUpdate` (`ModelLoader.cpp:4281`), `IOManager::UpdateQueue` (`IOManager.cpp:1037`) calls `sptask->PostProcess()` without checking `!sptask->GetTaskCanceled()`. In `QueuedHelmet::PostProcess` (`ModelLoader.cpp:3009`), `QueuedAnimIdle::PostProcess` (`ModelLoader.cpp:3343`), and `ExteriorCellLoaderTask::PostProcess` (`ExteriorCellLoader.cpp:488`), map-removal executes unconditionally outside `if (!GetTaskCanceled())`, evicting any newly queued replacement task for the same key so owner destruction fails to cancel the replacement task and leaves dangling raw `pBipedAnim` / `pAnimIdle` pointers (`QueuedDistantLOD::PostProcess` and `SkyTask::PostProcess` also lack `GetTaskCanceled()` checks completely).\n\n## Chronological Witness (`T0..T5`)\n- **T0 (`src/TESShared/IOManager.cpp:156-158`):** Worker thread pushes `Task1` to `pPostProcessQueue` and sets `BS_TASK_STATE_COMPLETED`.\n- **T1 (`src/TESShared/IOManager.cpp:225-230`):** Main thread calls `CancelTask(Task1)`, transitioning `Task1` to `BS_TASK_STATE_CANCELED` while `Task1` remains in `pPostProcessQueue`.\n- **T2 (`src/TESShared/ModelLoader.cpp:4368-4370`):** Main thread inserts replacement `Task2` under the same `pRef` / `pAnimIdle` / cell key.\n- **T3 (`src/TESShared/IOManager.cpp:1037`):** `UpdateQueue()` pops canceled `Task1` and calls `Task1->PostProcess()`.\n- **T4 (`src/TESShared/ModelLoader.cpp:3009,3343`):** `Task1->PostProcess()` unconditionally removes `pRef` / `pAnimIdle` from the tracking map, orphaning `Task2`.\n- **T5 (`src/TESShared/ModelLoader.cpp:3007,3342`):** Owner `BipedAnim` / `AnimIdle` is destroyed without finding `Task2` to cancel; `Task2->PostProcess()` dereferences freed `pBipedAnim` / `pAnimIdle` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe` with `--guard-heap 1` and 2-core affinity (`0x3`), throttling post-process budget (`iPostProcessMilliseconds=0`) while cycling NPC helmet equip/idle/unload or rapid exterior `coc` hops.\n- **Oracle:** `0xC0000005` AV in `QueuedHelmet::PostProcess` / `QueuedAnimIdle::PostProcess`.\n\n## Proposed Fix & Ripple Surface\n- Guard `if (!sptask->GetTaskCanceled()) sptask->PostProcess();` in `IOManager::UpdateQueue()` (`IOManager.cpp:1037`), and audit `ModelLoader::UpdateAttachDistant3DQueue` (`ModelLoader.cpp:4087`) and `ExteriorCellLoader::PostProcessFinishedTasks` (`ExteriorCellLoader.cpp:302`) for matching `BS_TASK_STATE_CANCELED` filtering."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-2-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: TaskMap::SetAt wraps apTask in a NiPointer<BSTask<__int64>> inside HashListNode::Data, and pThreads[0] cannot wake up until AddTask calls pThreads[...]->SignalSemaphore() at IOManager.cpp:128.",
+          "2. Caller/Precondition defense: Callers store tasks in a local NiPointer<T> on the stack before calling pIOManager->AddTask(apTask), keeping iRefCount >= 1 throughout AddTask.",
+          "3. Thread/ABI/Swizzle defense: Key collisions in IOManager::AddTask cannot happen because IOTask::GenerateKey uses InterlockedIncrement on iStaticOffset and iStaticCounter.",
+          "4. Upstream Deduplication defense: Check overlap with G-165 (TaskMap reader NiPointer copy race)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by src/TESShared/IOManager.cpp:73-114 and 121-131: When pThreads[0] is already awake scanning buckets in ThreadUpdate()'s do-while loop, it visits newly inserted nodes in TaskMap immediately after SetAt(apTask->Key, apTask, false) links the node at line 124 \u2014 BEFORE Main thread executes line 126 (T taskKey = apTask->Key) or line 128 (GetThreadForTask(apTask)->SignalSemaphore()). 2. Refuted by src/Oblivion/AI/LipSyncBackgroundManager.cpp:342-345 and src/TESShared/Sky/SkyTextureManager.cpp:192: BuildLipSynicFile passes a raw LipTask* pnewtask (with no stack NiPointer), and LipTask::Finish() (LipSyncBackgroundManager.cpp:303) removes LipTask from LipMap on the IO worker thread without pushing to pPostProcessQueue, followed immediately by FinishTask -> RemoveTask (IOManager.cpp:159) dropping TaskMap's reference (iRefCount: 2 -> 1 -> 0 -> delete this at BSTaskManager.h:89) while Main thread is still at IOManager.cpp:126-128! Furthermore, SkyTextureManager::LoadTextureInBackground (SkyTextureManager.cpp:192) passes new SkyTask(...) with iRefCount == 0 directly into AddTask. 3. Refuted by src/TESShared/ModelLoader.cpp:3147-3155 and IOManager.cpp:756, 1000-1001: QueuedFileEntry::GenerateKey (used by SkyTask for BSA textures) uses fixed BSA pFileEntry->Offset() + 16-bit wrapped usCount; if TaskMap::SetAt(aKey, NiPointer<BSTask>(pioTask), false) returns false on collision, ~NiPointer destroys aValue (iRefCount: 0 -> 1 -> 0 -> delete pioTask) and IOManager::AddTask:1001 writes pioTask->IncrementCounter() into freed memory. (Companion caller LipSyncBackgroundManager.cpp:343-345 already hits this exact 0->1->0 delete whenever LipMap.SetAt(apActor, pnewtask, false) returns false for an actor with an in-flight LipTask, immediately passing freed pnewtask to AddTask.) 4. Completely independent of G-165."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "BSTaskManager::AddTask and IOManager::AddTask lack a NiPointer keep-alive across SetAt, causing 0xC0000005 UAF on fast worker completion (LipTask) or SetAt key collision (SkyTask)",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-007",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/LipSyncBackgroundManager.cpp:342-345): Main thread allocates raw LipTask* pnewtask = new LipTask(...) (iRefCount == 0), inserts into LipMap (iRefCount == 1), and calls pIOManager->AddTask(pnewtask) with no local stack NiPointer (or SkyTextureManager.cpp:192 calls pIOManager->AddTask(new SkyTask(...)) with iRefCount == 0).",
+          "T1 (src/TESShared/IOManager.cpp:123-124): BSTaskManager<__int64>::AddTask sets apTask->eState = BS_TASK_STATE_QUEUED and calls TaskMap::SetAt(apTask->Key, apTask, false) (IOManager.cpp:756); SetAt's by-value NiPointer parameter is destroyed on return, leaving 0 stack references on Main thread as Main thread is preempted before line 126.",
+          "T2 (src/TESShared/IOManager.cpp:88-105,154-159 & src/Oblivion/AI/LipSyncBackgroundManager.cpp:303): Already-awake IO worker thread pThreads[0] picks up apTask in ThreadUpdate(), runs LipTask::Run() and FinishTask(apTask): LipTask::Finish() calls LipMap.RemoveAt(pActor) (DeleteNode drops iRefCount 2 -> 1) and RemoveTask(apTask) calls TaskMap::RemoveAt (DeleteNode drops iRefCount 1 -> 0 -> delete apTask at BSTaskManager.h:89).",
+          "T3 (src/TESShared/IOManager.cpp:126-128): Main thread resumes in BSTaskManager::AddTask, reads freed apTask->Key (+0x10) and calls virtual GetThreadForTask(apTask) on freed vtable (0xC0000005 under --guard-heap 1). (On the zero-refcount SkyTask path, if SetAt returns false on a 16-bit counter collision, ~NiPointer deletes pioTask at line 124 and IOManager::AddTask:1001 executes pioTask->IncrementCounter() on freed memory.)"
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1 with 2-core CPU affinity (0x3) to widen preemption windows between Main thread and BSTaskManagerThread.",
+            "Teleport to a crowded dialogue cell (coc ICMarketDistrict or TestingHall) and run an @repro loop rapidly triggering NPC voice/lip lines (Say / SayTo console commands across multiple actors while background IO streaming is active so pThreads[0] stays awake in ThreadUpdate)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation in BSTaskManager<__int64>::AddTask (reading apTask->Key or apTask vtable in GetThreadForTask) or IOManager::AddTask (reading freed LipTask/SkyTask under --guard-heap 1).",
+          "falsifying_oracle": "apTask remains refCount >= 1 across the entirety of IOManager::AddTask and BSTaskManager::AddTask on every call path."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/LipSyncBackgroundManager.cpp:340-346 (LipSyncBackgroundManager::BuildLipSynicFile)",
+            "reason": "Passes raw new LipTask (iRefCount == 0) to LipMap.SetAt(apActor, pnewtask, false) without checking return value; if apActor already has an entry in LipMap, SetAt's by-value NiPointer immediately deletes pnewtask (0->1->0) and line 345 passes the freed pointer into pIOManager->AddTask."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/Sky/SkyTextureManager.cpp:192 (SkyTextureManager::LoadTextureInBackground)",
+            "reason": "Passes raw new SkyTask(...) with iRefCount == 0 directly to pIOManager->AddTask without a caller NiPointer."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/IOManager.cpp:887-904 (BSTaskManager<__int64>::RequeueTask)",
+            "reason": "Takes raw BSTask<__int64>* apTask and calls RemoveTask(apTask) before updating apTask->Key and calling AddTask(apTask); safe only when caller holds an external NiPointer (would UAF immediately on any task held solely by TaskMap)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `BSTaskManager::AddTask` / `IOManager::AddTask` Missing `NiPointer` Keep-Alive Across `SetAt` Causes UAF on Fast Worker Completion or Collision\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-007` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`IOManager::AddTask` (`src/TESShared/IOManager.cpp:995-1004`) and `BSTaskManager<T>::AddTask` (`IOManager.cpp:121-131`) accept a raw `BSTask*` without pinning a local `NiPointer<BSTask<T>>`. After `SetAt(apTask->Key, apTask, false)` (`line 124`) publishes the task into `TaskMap` and destroys its by-value `NiPointer` parameter, lines `126-128` still dereference `apTask->Key` and invoke virtual `GetThreadForTask(apTask)` (and `pBucketCounts` is incremented *after* publication). When `pThreads[0]` is already awake in `ThreadUpdate()`, it can claim, run, and finish a non-post-processed task (`LipTask::Finish` at `LipSyncBackgroundManager.cpp:303` removes the `LipMap` ref, and `FinishTask -> RemoveTask` removes the `TaskMap` ref, dropping `iRefCount` to `0` and deleting `apTask`) before Main thread executes lines `126-128`. In addition, for `iRefCount == 0` callers (`SkyTextureManager.cpp:192`), a `SetAt(..., false)` key collision destroys `pioTask` (`0 -> 1 -> 0`) before `pioTask->IncrementCounter()` runs at `IOManager.cpp:1001`.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`src/Oblivion/AI/LipSyncBackgroundManager.cpp:342-345`):** Main thread allocates raw `LipTask* pnewtask`, inserts into `LipMap` (`iRefCount == 1`), and calls `pIOManager->AddTask(pnewtask)`.\n- **T1 (`src/TESShared/IOManager.cpp:124`):** `SetAt` links `apTask` into `TaskMap` (`iRefCount == 2`); Main thread is preempted prior to line `126`.\n- **T2 (`src/TESShared/IOManager.cpp:104,154-159`):** Awake worker `pThreads[0]` completes `LipTask`, removing both `LipMap` and `TaskMap` references (`iRefCount -> 0 -> delete apTask`).\n- **T3 (`src/TESShared/IOManager.cpp:126-128`):** Main thread resumes and reads `apTask->Key` and `apTask` vtable from freed memory (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe` under `--guard-heap 1` with 2-core affinity (`0x3`) and loop rapid `Say` / `SayTo` dialogue dispatch during active background asset streaming.\n- **Oracle:** `0xC0000005` AV at `BSTaskManager<__int64>::AddTask` / `IOManager::AddTask`.\n\n## Proposed Fix & Ripple Surface\n- Pin `NiPointer<BSTask<__int64>> spTask(apTask);` at entry to `IOManager::AddTask`, `BSTaskManager::AddTask`, and `BSTaskManager::RequeueTask` (caching `taskKey` and thread index before `SetAt`), and hold `NiPointer<LipTask>` + check `LipMap.SetAt` return value in `LipSyncBackgroundManager::BuildLipSynicFile` (`LipSyncBackgroundManager.cpp:342-345`) and `SkyTextureManager::LoadTextureInBackground` (`SkyTextureManager.cpp:192`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-2-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: IOManager allocates 0x12 (18) buckets for 6 priorities * 3 file indices, and IOTask::GenerateKey uses file index 2 while QueuedTexture/QueuedModel use 0 and 1.",
+          "2. Caller/Precondition defense: LipTask is always constructed with IO_TASK_PRIORITY_CRITICAL (0) and never queued with IO_TASK_PRIORITY_VERY_LOW (5), so 0 * 3 + 3 = 3 stays < 18.",
+          "3. Thread/ABI/Swizzle defense: RequeuePrioritiesToNewPriority pauses IOManager before walking buckets, preventing concurrent worker races during requeue."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1-2. Refuted by src/TESShared/IOManager.h:216-219, src/Oblivion/AI/LipSyncBackgroundManager.cpp:255,331-334, and src/TESShared/IOManager.cpp:1254-1276: LipTask::GetFileIndex() returns 3! Because IOManager::GetBucketForKey computes (UInt8)(aiKey >> 16) * 3 + (UInt8)(aiKey >> 56) without clamping acFileIndex <= 2 (or % iNumBuckets), a BSA-backed LipTask at IO_TASK_PRIORITY_CRITICAL (0) is placed in bucket 3 (0 * 3 + 3 = 3) \u2014 aliasing Priority 1 (VERY_HIGH) bucket 0 and escaping GetQueuedCount(IO_TASK_PRIORITY_CRITICAL) (buckets 0..2, BSTaskManager.inl:71). Worse, when LoadQueuedPriority(aePriority >= 1) calls RequeuePrioritiesToNewPriority(aePriority, IO_TASK_PRIORITY_CRITICAL) (IOManager.cpp:1078 -> 1254-1276), iterator.SetBucket((0 + 1) * 3) starts scanning at bucket 3, finds LipTask (priority byte 0 <= aeOldPriority), and calls LipTask->Requeue(0). Neither QueuedFile::Requeue (ModelLoader.cpp:3259), IOManager::RequeueTask (IOManager.cpp:908), nor BSTaskManager::RequeueTask (IOManager.cpp:887) skips tasks already at aeNewPriority: LipTask is removed from bucket 3, QueuedFileEntry::GenerateKey (ModelLoader.cpp:3147-3155) bumps 16-bit usCount (C_0 -> C_0 + 1) with the exact same fileIndex=3, offset, and priority=0, and AddTask re-inserts LipTask right back into ascending bucket 3 at Key_1 = Key_0 + 1 > iterator.LastKey! 3. Because IOManager is paused during RequeuePrioritiesToNewPriority, LipTask cannot complete, so TaskMap::LockFreeMapInterface::GetNext(3, LastKey) (IOManager.cpp:680-698) immediately matches Key_1 >= Key_0 on the next iteration and spins 65,536 - C_0 times (allocating/deleting up to 65,535 HashListNodes and 5,461 ScanForDeletedNodes snapshots while IO/clone threads are paused) until UInt16 usCount wraps 0xFFFF -> 0x0000; and if any LipTask is ever requeued to IO_TASK_PRIORITY_VERY_LOW (5), GetBucketForKey returns 5 * 3 + 3 = 18 (OOB on pBuckets[18] and pBucketCounts[18])."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "IOManager::GetBucketForKey unclamped file-index math routes LipTask (GetFileIndex()==3) into bucket 3, causing up to 65,535-iteration requeue spin in RequeuePrioritiesToNewPriority and latent pBuckets[18] OOB",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "CONCURRENCY_LOCKFREE"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/IOManager.cpp:857,38,624): IOManager initializes TaskMap (pBuckets[18]) and pBucketCounts[18] for 6 priorities * 3 file indices (0..2).",
+          "T1 (src/Oblivion/AI/LipSyncBackgroundManager.cpp:255,331-334 & src/TESShared/ModelLoader.cpp:3147-3155): BSA-backed LipTask (pFileEntry != 0, priority 0) overrides GetFileIndex() to return 3; IOManager::GetBucketForKey (IOManager.h:216-219) computes 0 * 3 + 3 = 3, inserting LipTask into bucket 3 with Key_0 = (3 << 56) | (offset << 24) | (0 << 16) | C_0.",
+          "T2 (src/TESShared/IOManager.cpp:1078,1254-1262): Main thread calls LoadQueuedPriority(IO_TASK_PRIORITY_VERY_LOW) (e.g. door transition, fast travel, save load, or RaceSexMenu), which pauses IO workers and enters RequeuePrioritiesToNewPriority(5, 0) starting at bucket (0 + 1) * 3 = 3.",
+          "T3 (src/TESShared/IOManager.cpp:1267-1271,887-912,995-1003 & src/TESShared/ModelLoader.cpp:3259-3272): GetNext reads LipTask in bucket 3 (iterator.LastKey = Key_0) and calls Requeue(0), which removes Key_0, generates Key_1 = Key_0 + 1 (usCount = C_0 + 1, still bucket 3), and re-inserts LipTask into ascending bucket 3.",
+          "T4 (src/TESShared/IOManager.cpp:680-698,1264-1272): Next GetNext(3, Key_0) lands on Key_1 >= Key_0 (the same LipTask) and repeats T3 for 65,536 - C_0 iterations until 16-bit usCount wraps 0xFFFF -> 0x0000 (and any priority-5 task with acFileIndex == 3 indexes pBuckets[18] / pBucketCounts[18] out-of-bounds)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1.",
+            "In a cell with BSA-voiced NPCs (e.g. coc ICMarketDistrict), trigger multiple concurrent NPC Say lines so a LipTask is queued in pIOManager while immediately triggering a synchronous LoadQueuedPriority(IO_TASK_PRIORITY_VERY_LOW) transition (e.g. coc / door activation / showracemenu) via @repro, and observe IOTask::iStaticCounter jumping by ~32k-65k in a single LoadQueuedPriority call (or frame-time spike in LoadQueuedPriority)."
+          ],
+          "confirming_oracle": "Single LoadQueuedPriority call with an active BSA LipTask increments IOTask::iStaticCounter across 0xFFFF wraparound (churning tens of thousands of HashListNode allocations while IO threads are paused), and ProcessLists.cpp:3818 LoadQueuedPriority(IO_TASK_PRIORITY_CRITICAL) fails to include bucket-3 LipTasks in GetQueuedCount(0).",
+          "falsifying_oracle": "IOManager::GetBucketForKey maps LipTask into bucket 0..2 (within priority 0) or RequeuePrioritiesToNewPriority skips tasks already at aeNewPriority after 1 visit."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/LipSyncBackgroundManager.cpp:331-334 (LipTask::GetFileIndex)",
+            "reason": "Only QueuedFileEntry subclass returning GetFileIndex() == 3 (>= 3 buckets-per-priority stride in IOManager)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/IOManager.cpp:1254-1276 (IOManager::RequeuePrioritiesToNewPriority) & src/TESShared/IOManager.cpp:908-912 (IOManager::RequeueTask)",
+            "reason": "Lacks early-out when apTask->GetPriority() <= aeNewPriority, enabling same-bucket re-insertion loops."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `IOManager::GetBucketForKey` Unclamped File-Index Math Routes `LipTask` (`GetFileIndex() == 3`) Into Bucket `3`, Causing `65,535`-Iteration Requeue Spin and Latent OOB\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `CONCURRENCY_LOCKFREE`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`IOManager` allocates `18` buckets (`6` priorities \u00d7 `3` file indices `0..2`, `src/TESShared/IOManager.cpp:857`), and `IOManager::GetBucketForKey` (`src/TESShared/IOManager.h:216-219`) computes `(UInt8)(aiKey >> 16) * 3 + (UInt8)(aiKey >> 56)` with no `acFileIndex < 3` or `% iNumBuckets` clamp. `LipTask::GetFileIndex()` (`src/Oblivion/AI/LipSyncBackgroundManager.cpp:333`) returns `3`, placing `IO_TASK_PRIORITY_CRITICAL` (`0`) `LipTask`s into bucket `3` (`IO_TASK_PRIORITY_VERY_HIGH` slot `0`). When `RequeuePrioritiesToNewPriority(aeOldPriority, 0)` (`IOManager.cpp:1254-1276`) scans from bucket `(0 + 1) * 3 = 3` while workers are paused, it repeatedly removes and re-inserts the same priority-0 `LipTask` back into ascending bucket `3` with `usCount + 1 > iterator.LastKey`, spinning up to `65,535` iterations until `UInt16 usCount` wraps `0xFFFF -> 0x0000` (and would index `pBuckets[18]` / `pBucketCounts[18]` OOB if `LipTask` ever reached priority `5`).\n\n## Chronological Witness (`T0..T4`)\n- **T0 (`src/TESShared/IOManager.cpp:857`):** `pBuckets[18]` and `pBucketCounts[18]` allocated.\n- **T1 (`src/Oblivion/AI/LipSyncBackgroundManager.cpp:333`, `IOManager.h:218`):** `LipTask` (`priority=0`, `fileIndex=3`) hashes to bucket `3`.\n- **T2 (`src/TESShared/IOManager.cpp:1261`):** `RequeuePrioritiesToNewPriority(5, 0)` pauses IO and starts scanning at bucket `3`.\n- **T3 (`src/TESShared/IOManager.cpp:1271,908-912`):** `LipTask->Requeue(0)` regenerates `Key_1 = Key_0 + 1` in bucket `3`.\n- **T4 (`src/TESShared/IOManager.cpp:680-698`):** `GetNext(3, Key_0)` repeatedly visits `Key_k` until `UInt16 usCount` wraps `65,536`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Queue BSA `LipTask` via NPC `Say` immediately prior to `coc` / door `LoadQueuedPriority(IO_TASK_PRIORITY_VERY_LOW)` under `--guard-heap 1`.\n- **Oracle:** `RequeuePrioritiesToNewPriority` spins tens of thousands of node allocations per call until `usCount` wraps.\n\n## Proposed Fix & Ripple Surface\n- Clamp file index (`min((UInt8)(aiKey >> 56), 2)` or `% 3`) and priority (`< IO_TASK_PRIORITY_COUNT`) in `IOManager::GetBucketForKey` (`IOManager.h:216-219`), and short-circuit `IOManager::RequeueTask` / `RequeuePrioritiesToNewPriority` when `apTask->GetPriority() <= aeNewPriority`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-2-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: LockFreeMapInterface and LockFreeQueueInterface clear their 2 or 3 hazard pointers via ClearReferencedNodes() / *ppHazardHead = 0 before returning from operations.",
+          "2. Caller/Precondition defense: MemoryHeap or OS VirtualAlloc might return zeroed pages at startup when IOManager and pPostProcessQueue are constructed in TES::TES().",
+          "3. Thread/ABI/Swizzle defense: An uninitialized 64-bit value in an unused hazard slot is unlikely to equal a valid heap node address."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by src/TESShared/IOManager.cpp:625,1198-1203, src/TESShared/ThreadSafeStructures.inl:256, and src/TESShared/ThreadSafeStructures.h:1589-1600,1770-1772: Neither new void*[auiMaxThreads * 3] (TaskMap) nor new LockFreeQueueNode*[auiMaxThreads * 2] (LockFreeQueue) zero-initializes pReferencedNodes, and AllocateInterface / interface ctors only store pointers INTO pReferencedNodes without zeroing the pointed-to slots. Any unregistered thread slot \u2014 AND *ppHazardNext for producer-only queue threads (Push at ModelLoader.cpp:5966-6000 only touches *ppHazardHead and NEVER writes *ppHazardNext!) \u2014 remains permanently uninitialized, while ScanForDeletedNodes() (IOManager.cpp:506-509, 1135-1138) snapshots ALL GetMaxThreads()*3 / *2 slots. 2-3. Refuted by src/TESShared/TES.cpp:4681 and MemoryHeap.h:43-55: pIOManager (and sibling LockFreeMap/LockFreeQueue instances) is allocated from MemoryHeap's recycled SmallFreeList after startup initialization, where freed 48/72-byte blocks routinely contain stale 64-bit pointers to previously freed 24/32-byte small-list slabs. When a newly allocated HashListNode/LockFreeQueueNode lands on that recycled slab address, pNode == ppSnapshot[i] (IOManager.cpp:523, 1150) matches forever, and on ModelLoader::CancelAllFiles -> pPostProcessQueue->RemoveAll(0) (IOManager.cpp:881) or TES::~TES -> delete pIOManager (TES.cpp:4988), while (uiDeletedCount) ScanForDeletedNodes() (ThreadSafeStructures.inl:233-234) / while (pCur->iDeleteCount) pCur->ScanForDeletedNodes() (IOManager.cpp:1232-1233) spins in an unbreakable infinite loop."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Uninitialized pReferencedNodes hazard arrays in TaskMap::LockFreeMap and LockFreeQueue read stale heap bytes in ScanForDeletedNodes and hang teardown drain loops",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-007",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/IOManager.cpp:625 & src/TESShared/ThreadSafeStructures.inl:256): TaskMap::LockFreeMap allocates pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3] and LockFreeQueue allocates pReferencedNodes = new LockFreeQueueNode*[auiMaxThreads * 2] without zero-initialization; MemoryHeap SmallFreeList returns a recycled block containing stale 64-bit small-slab addresses.",
+          "T1 (src/TESShared/ModelLoader.cpp:5966-6000): IO worker thread registers on pPostProcessQueue and calls Push(), which writes and clears *ppHazardHead (pReferencedNodes[2]) while leaving *ppHazardNext (pReferencedNodes[3]) and unused slot pair pReferencedNodes[4..5] permanently uninitialized.",
+          "T2 (src/TESShared/IOManager.cpp:506-523 & 1135-1155): A HashListNode or LockFreeQueueNode is allocated at the stale slab address X and later passed to DeleteNode(X); ScanForDeletedNodes() copies all pReferencedNodes slots into ppSnapshot, matches X == ppSnapshot[i], and retains X in pKept (uiDeletedCount >= 1).",
+          "T3 (src/TESShared/IOManager.cpp:881,1124,1232-1233 & src/TESShared/ThreadSafeStructures.inl:233-234): On ModelLoader::CancelAllFiles() (save load / cell purge) or TES::~TES() (game exit), ~LockFreeQueueInterface / TaskMap_DestroyInterfaces executes while (uiDeletedCount) ScanForDeletedNodes() and hangs at 100% CPU forever because ppSnapshot[i] never changes."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 2"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe (both default MemoryHeap and --guard-heap 2 canary/quarantine mode) and run an @repro loop executing repeated exterior coc hops + load <save> (which invokes ModelLoader::CancelAllFiles -> IOManager::CancelAllTasks -> pPostProcessQueue->RemoveAll(0), repeatedly reallocating LockFreeQueue / ThreadSpecificInterfaceManager over dirty SmallFreeList blocks) followed by qqq."
+          ],
+          "confirming_oracle": "Process hang inside LockFreeQueueInterface::ScanForDeletedNodes or TaskMap::LockFreeMapInterface::ScanForDeletedNodes during CancelAllFiles / qqq teardown when a recycled SmallFreeList pointer in pReferencedNodes matches a parked node (or ASan/verifier uninitialized-memory read report at IOManager.cpp:509, 1138).",
+          "falsifying_oracle": "All pReferencedNodes[0..N-1] entries are observed zero-initialized prior to any ScanForDeletedNodes() memcpy."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp & src/TESShared/DistantLODLoader.cpp & src/TESShared/ExteriorCellLoader.cpp & src/Oblivion/AI/LipSyncBackgroundManager.cpp & src/TESShared/SpeedTree/BSTreeManager.cpp (all LockFreeMap<K,V>::LockFreeMap ctors)",
+            "reason": "Every sibling LockFreeMap specialization allocates pReferencedNodes = new void*[auiMaxThreads * 3] without zero-initializing the hazard array (and pairs array new[] with scalar delete ppSnapshot / delete pReferencedNodes at IOManager.cpp:544, 1176 and ThreadSafeStructures.inl:25, 45, 68, 91, 141, 190, 342)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:4350,5461 (pCloneReferencesQueue, pAttachDistant3DTaskQueue)",
+            "reason": "Share LockFreeQueue<T>::LockFreeQueue (ThreadSafeStructures.inl:256) and ~LockFreeQueueInterface drain spin (ThreadSafeStructures.inl:233)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Uninitialized `pReferencedNodes` Hazard Arrays in `TaskMap` and `LockFreeQueue` Leak Nodes and Hang Teardown Drain Loops\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-007` (`CONCURRENCY_LOCKFREE`, `TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TaskMap::LockFreeMap` (`src/TESShared/IOManager.cpp:625`) and `LockFreeQueue<T>::LockFreeQueue` (`src/TESShared/ThreadSafeStructures.inl:256`) allocate `pReferencedNodes` via `new void*[auiMaxThreads * 3]` / `new LockFreeQueueNode*[auiMaxThreads * 2]` without zero-initialization (`()` or `memset`), and `AllocateInterface` (`IOManager.cpp:1198-1203`) never zeroes the hazard slots either. Unregistered thread slots and `Push`-only queue threads' `*ppHazardNext` slots remain uninitialized while `ScanForDeletedNodes()` (`IOManager.cpp:509, 1138`) `memcpy`s the entire array. When a recycled `MemoryHeap` `SmallFreeList` block supplies stale 64-bit slab addresses in `pReferencedNodes` that later match a parked `pNode`, `pNode` is retained forever and `while (uiDeletedCount) ScanForDeletedNodes()` (`ThreadSafeStructures.inl:233`, `IOManager.cpp:1232`) deadlocks at 100% CPU during `CancelAllTasks()` or `~IOManager()`.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`src/TESShared/IOManager.cpp:625`, `ThreadSafeStructures.inl:256`):** `pReferencedNodes` allocated without zeroing from dirty `MemoryHeap` free list.\n- **T1 (`src/TESShared/ModelLoader.cpp:5966-6000`):** Producer thread's `*ppHazardNext` and unused thread slots remain untouched.\n- **T2 (`src/TESShared/IOManager.cpp:523,1150`):** `ScanForDeletedNodes()` matches parked `pNode` against stale address in `ppSnapshot[i]`.\n- **T3 (`src/TESShared/IOManager.cpp:1124,1232`):** Teardown `while (iDeleteCount) ScanForDeletedNodes()` spins infinitely.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Stress `coc` + `load` (`CancelAllFiles -> RemoveAll(0)`) + `qqq` loops in unmodified `Oblivion64.exe`.\n- **Oracle:** Infinite spin in `ScanForDeletedNodes` at teardown/reload.\n\n## Proposed Fix & Ripple Surface\n- Value-initialize (`new void*[auiMaxThreads * 3]()` / `memset(..., 0, ...)`) `pReferencedNodes` in `LockFreeMap` and `LockFreeQueue` constructors (and zero hazard cells in `AllocateInterface`), and replace mismatched scalar `delete` / `operator delete` with `delete[]` on `ppSnapshot` and `pReferencedNodes` across all `LockFreeMap`/`LockFreeQueue` specializations."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-2-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: pBucketCounts is allocated with auiNumBuckets = 0x12 (18) elements.",
+          "2. Caller/Precondition defense: Check whether any reachable caller in Oblivion64.exe invokes IOManager::LoadAllQueuedPriorities() or passes IO_TASK_PRIORITY_COUNT (6) to LoadQueuedPriority().",
+          "3. Thread/ABI/Swizzle defense: N/A."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Local OOB bug exists in IOManager::LoadAllQueuedPriorities() (src/TESShared/IOManager.h:88), which calls LoadQueuedPriority(IO_TASK_PRIORITY_COUNT) (aePriority == 6): LoadQueuedPriority (src/TESShared/IOManager.cpp:1079, 1101) calls GetQueuedCount(6) -> GetCumulativeBucketCount(6 * 3 + 2 = 20) (src/TESShared/BSTaskManager.inl:58-74), reading pBucketCounts[18..20] 12 bytes past new volatile LONG[18] (IOManager.cpp:38, 857) and spinning forever in do { ... } while (icurrentCount) if adjacent heap bytes are non-zero. However, exhaustive search of var/audit_tree/src proves 0 callers invoke LoadAllQueuedPriorities() and 100% of LoadQueuedPriority callers pass 0..5 (<= IO_TASK_PRIORITY_VERY_LOW). Shunt to dormant_hazards.jsonl per FP-004."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/TESShared/IOManager.h",
+        "lines": "88 (with src/TESShared/IOManager.cpp:1068-1108 & src/TESShared/BSTaskManager.inl:58-74)",
+        "symbol": "IOManager::LoadAllQueuedPriorities / IOManager::LoadQueuedPriority",
+        "rule_id": "PB-004",
+        "hazard": "LoadAllQueuedPriorities() passes IO_TASK_PRIORITY_COUNT (6) to LoadQueuedPriority(), causing GetQueuedCount(6) -> GetCumulativeBucketCount(20) to read pBucketCounts[18..20] 12 bytes out-of-bounds past the 18-element pBucketCounts array (0xC0000005 under --guard-heap 1 or infinite loading loop hang if adjacent heap memory is non-zero), while also leaving eLoadingQueuedPriority == IO_TASK_PRIORITY_COUNT so UpdateQueue() uses the 5 ms non-loading budget.",
+        "protecting_callers": [
+          "src/Oblivion/AI/PlayerCharacter.cpp:5781,10724 (passes IO_TASK_PRIORITY_VERY_HIGH=1, IO_TASK_PRIORITY_VERY_LOW=5)",
+          "src/Oblivion/AI/ProcessLists.cpp:3818 (passes IO_TASK_PRIORITY_CRITICAL=0)",
+          "src/Oblivion/Interface/Menus/RaceSexMenu.cpp:1370 (passes IO_TASK_PRIORITY_VERY_LOW=5)",
+          "src/Oblivion/Misc/Main.cpp:3034,5167,5993 (passes IO_TASK_PRIORITY_VERY_LOW=5)",
+          "src/TESShared/TESSaveLoadGame.cpp:7102,7183 (passes IO_TASK_PRIORITY_VERY_LOW=5)",
+          "src/TESShared/TESTerrainLODManager.cpp:871 (passes IO_TASK_PRIORITY_VERY_LOW=5)"
+        ],
+        "arming_condition": "Any future engine or OBSE caller invoking pIOManager->LoadAllQueuedPriorities() or pIOManager->LoadQueuedPriority(IO_TASK_PRIORITY_COUNT)."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-2-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: LockFreeQueue::Pop() and Push() use per-thread hazard cells.",
+          "2. Caller/Precondition defense: Check whether any LockFreeQueue instance has >1 consumer thread calling Pop(), and whether >3 distinct threads ever touch IOManager or pPostProcessQueue on Windows x64.",
+          "3. Platform/Thread/Type defense: TESGameSound.cpp:922-933 audio-thread pIOManager calls are inside Xbox 360 (.xma / D:\\data\\sound\\ / pXFileCache) dead preprocessor code on Windows x64 (FP-003), and TallGrassShaderProperty::GetGrassGroup runs on Main thread under RenderThreadTouch(RT_TOUCH_GRASS_WATER)."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Two latent concurrency hazards exist locally in IOManager.cpp: (A) LockFreeQueueInterface::DeleteNode (src/TESShared/IOManager.cpp:1183-1190) aliases *(LockFreeQueueNode**)&apNode->Data = pDeletedList inside NiPointer<T> Data while LockFreeQueueInterface::Pop() (src/TESShared/ModelLoader.cpp:6228-6235) copies pnext->Data non-atomically before CAS(&pQueue->pHead, pnext, phead) and zeroes pnext->Data = 0 afterward (wild-pointer IncRefCount on pDeletedList under concurrent Pop); and (B) ThreadSpecificInterfaceManager::AddInterface (src/TESShared/IOManager.cpp:259-284) calls DebugBreak() and returns nullptr (immediate 0xC0000005 in GetInterface() caller) if a 4th thread accesses IOManager or pPostProcessQueue (uiMaxThreads == 3 at IOManager.cpp:857, 860). Exhaustive caller audit confirms 100% single-consumer Pop() across all 3 queues (Main thread for pPostProcessQueue and pAttachDistant3DTaskQueue; single BackgroundCloneThread for pCloneReferencesQueue), Push() never reads Node::Data, and exactly 3 Windows x64 threads (Main, IOManager::pThreads[0], BackgroundCloneThread) access pIOManager / pPostProcessQueue. Shunt to dormant_hazards.jsonl per FP-002 / FP-004."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/TESShared/IOManager.cpp",
+        "lines": "259-284, 857-860, 1134-1190",
+        "symbol": "LockFreeQueue::LockFreeQueueInterface::DeleteNode & ThreadSpecificInterfaceManager::AddInterface",
+        "rule_id": "PB-007",
+        "hazard": "(1) LockFreeQueue::DeleteNode overwrites NiPointer<T> Data with pDeletedList without a separate pDeletedNext field while Pop() copies pnext->Data before head CAS (multi-consumer Pop UAF/type-confusion); (2) IOManager TaskMap and pPostProcessQueue hardcode uiMaxThreads = 3, and AddInterface executes DebugBreak() + returns nullptr on a 4th thread.",
+        "protecting_callers": [
+          "src/TESShared/IOManager.cpp:1030,1046 (pPostProcessQueue->Pop called solely on Main thread in UpdateQueue)",
+          "src/TESShared/ModelLoader.cpp:4080,4088 (pAttachDistant3DTaskQueue->Pop called solely on Main thread in UpdateAttachDistant3DQueue)",
+          "src/TESShared/ModelLoader.cpp:4267,4283 (pCloneReferencesQueue->Pop called solely on BackgroundCloneThread)",
+          "src/BSShader/TallGrassShaderProperty.cpp:801-805 (GetGrassGroup -> GetCachedGeometry -> pIOManager->AddTask runs on Main thread after RenderThreadTouch)"
+        ],
+        "arming_condition": "Any second thread calling LockFreeQueue::Pop() concurrently on the same queue, or any 4th thread (e.g. RenderThread, audio thread, or OBSE worker thread) calling pIOManager / pPostProcessQueue methods."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-AU-0-2-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: N/A.",
+          "2. Caller/Precondition defense: Stage-0 heuristic UNCHECKED_READBUF_SIZE flagged sprintf(acMessage, ...) at src/TESShared/IOManager.cpp:279, but both format specifiers are bounded 32-bit integers (%08X and %i) with no %s string input.",
+          "3. Thread/ABI/Swizzle defense: GetCurrentThreadId() returns a 32-bit DWORD on Windows x64 and uiMaxThreads is UInt32."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Upheld by src/TESShared/IOManager.cpp:277-280: acMessage is char[MAX_PATH] (260 bytes). The literal template minus specifiers is 104 bytes, %08X formats a 32-bit DWORD (8 bytes), %i formats UInt32 cast as signed int (at most 11 bytes including sign), plus NUL terminator = maximum 124 bytes <= 260 bytes. Buffer overflow is mathematically impossible."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "src/TESShared/IOManager.cpp:277-280 \u2014 char acMessage[MAX_PATH] (260 bytes) receives a fixed 104-char literal + %08X (DWORD, 8 chars) + %i (32-bit int, <= 11 chars) + NUL = max 124 bytes; cannot overflow on Windows x64.",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": true,
+          "suggested_name": "Bounded Integer-Only sprintf Into Fixed Diagnostic Stack Buffer",
+          "invariant_axes": [
+            "BUFFER_ARITHMETIC",
+            "X64_PORT_ABI"
+          ],
+          "action": "DROP",
+          "rule": "Drop UNCHECKED_READBUF_SIZE sprintf hits into fixed stack buffers (e.g. char[MAX_PATH]) when every format specifier is a fixed-width scalar integer (%d/%i/%u/%x/%08X on 32-bit types, no %s and no 16-char %p into an 8-char slot) whose worst-case expanded byte length plus NUL is strictly <= sizeof(buffer)."
+        }
+      },
+      "slice_requests": null
+    }
+  ],
+  "audit_unit": "AU-0-2",
+  "model": "Gemini Carbon (High)",
+  "subagent_id": "6ca0bd2f-d397-4eda-a099-0115364b22a3"
+}

@@ -1,0 +1,245 @@
+{
+  "audit_unit_id": "AU-1A-2",
+  "scanned_files": [
+    "src/TESShared/TESDataHandler.h",
+    "src/TESShared/TESDataHandler.cpp",
+    "src/TESShared/TESFile.h",
+    "src/TESShared/TESFile.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 0,
+    "FP-003": 10,
+    "FP-004": 0,
+    "FP-005": 1,
+    "FP-006": 4,
+    "FP-007": 0,
+    "FP-008": 0,
+    "FP-009": 0,
+    "FP-010": 1,
+    "FP-011": 0,
+    "FP-012": 0,
+    "FP-013": 0
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1A-2-L01",
+      "rule_id": "PB-006",
+      "file": "src/TESShared/TESDataHandler.cpp",
+      "lines": "1138-1152",
+      "symbol": "TESDataHandler::CompileFiles",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "pFileIndex[255] is written before checking iNumCompile >= 0xFF, and the Error() call does not stop execution, allowing OOB pointer writes over adjacent TESDataHandler fields and assigning cCompileIndex = 0xFF (colliding with runtime dynamic FormIDs).",
+      "suspected_mechanism": "In TESDataHandler::CompileFiles, the loop stores loadedFiles[iNumCompile] = pfile and calls pfile->SetCompileIndex((UInt8)iNumCompile++), checking if (iNumCompile >= 0xFF) Error(...) only afterward without returning or breaking. The same unchecked store runs again for pActiveFile at lines 1149-1152. At 256+ checked plugins (or if Error() returns), loadedFiles[255] (an 8-byte pointer write on x64) overwrites all 8 adjacent bool flags (bMasterSave..bLoadingFiles) declared after TESFile* pFileIndex[255] (TESDataHandler.h:384), loadedFiles[256] overwrites pRegionDataManager, and cCompileIndex wraps through 0xFF (colliding with 0xFFxxxxxx created forms) into 0x00.",
+      "needed_hops_for_stage2": [
+        "Inspect Error() implementation to confirm whether it terminates the process or returns (especially in headless/QA runs).",
+        "Check open PR #71 (Expanded plugin limit) to tag COVERED_BY_OPEN_PR vs OVERLAPS_OPEN_PR.",
+        "Grep all direct reads/writes of pFileIndex and iNumCompile across var/audit_tree for any other [255]/[256] or UInt8 wraparound loops."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L02",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/TESDataHandler.cpp",
+      "lines": "2082-2091",
+      "symbol": "TESDataHandler::ClearData",
+      "impact": "UAF_CRASH",
+      "summary": "ClearData() deletes pActiveFile without removing it from listFiles, leaving a dangling TESFile* pointer inside listFiles that causes UAF and double-free on subsequent list walks or teardown.",
+      "suspected_mechanism": "In TESDataHandler::CompileFiles (line 1135), pActiveFile is assigned from a node inside listFiles (pActiveFile = pfile). In TESDataHandler::ClearData (lines 2082-2091), when !bSaveLoadGame && pActiveFile, ClearData executes delete (TESFile*)pActiveFile; and sets pActiveFile = 0, without unlinking that TESFile* from listFiles. Subsequent calls to BuildFileList, CloseAllTES, GetListFile, CountCheckedFiles, or ~TESDataHandler -> ClearFileList dereference and double-free the freed TESFile*.",
+      "needed_hops_for_stage2": [
+        "Grep all writes to pActiveFile across var/audit_tree to verify whether pActiveFile can ever point to a listFiles-owned TESFile when ClearData() runs with bSaveLoadGame == false.",
+        "Check callers of SetActive(true) and ClearData() during game reload / return-to-menu / Construction Set or OBSE plugin paths."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L03",
+      "rule_id": "PB-001",
+      "file": "src/TESShared/TESDataHandler.cpp",
+      "lines": "3216-3249",
+      "symbol": "TESDataHandler::GetWorldSpaceForCell",
+      "impact": "UAF_CRASH",
+      "summary": "Global raw TESWorldSpace* cache pLastFoundWorld is never cleared in ClearData(), CompileFiles(), or ReleaseForm(), leaving a dangling pointer that GetWorldSpaceForCell() dereferences after world teardown.",
+      "suspected_mechanism": "GetWorldSpaceForCell caches the last-matched raw TESWorldSpace* in global pLastFoundWorld (lines 3241, 3246) and unconditionally calls pLastFoundWorld->GetPersistentCell() or pLastFoundWorld->GetCellFromCellCoord(...) on the next call (lines 3222-3230). TESDataHandler::ClearData() frees all TESWorldSpace instances in listWorldSpaces (and ReleaseForm() removes individual WRLD forms) without clearing pLastFoundWorld. Similarly, ClearData() does not clear pLastLoadedCell (line 430), pLastLoadedWorld (line 433), pLastLoadedInfo (line 436), or default form globals pDefLootBag/pStolenGoods/pJailShirt/pJailPants/pJailShoes (lines 440, 2114-2120).",
+      "needed_hops_for_stage2": [
+        "Grep all writes/clears of pLastFoundWorld, pLastLoadedCell, pLastLoadedWorld, pLastLoadedInfo across var/audit_tree to confirm whether any external teardown path nulls them.",
+        "Check callers of GetWorldSpaceForCell() around ClearData()/LoadGame/ReleaseForm()."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L04",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESFile.cpp",
+      "lines": "1047-1099",
+      "symbol": "TESFile::DecompressCurrentForm",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "DecompressCurrentForm() lacks bounds/overflow checks on m_currentform.length and untrusted decompressedSize, allowing 4GB unsigned underflow in zlib avail_in, 0-byte wraparound allocation, unchecked NULL output buffer passed to inflate(), and heap leak on inflateInit failure.",
+      "suspected_mechanism": "1) When m_currentform.length == 0xFFFFFFFF, allocationSize = m_currentform.length + 1 wraps to 0 (line 1054), followed by reading 0xFFFFFFFF bytes into a 0-byte allocation. 2) When m_currentform.length is 1..3, *(UInt32*)compressed (line 1062) reads past the allocation, compressed + 4 points out of bounds, and zstream.avail_in = m_currentform.length - 4 (line 1079) underflows to 0xFFFFFFFD..0xFFFFFFFF. 3) pDecompressedFormBuffer = (char*)FormHeapAllocate(decompressedSize) is not null-checked while iDecompressedFormBufferSize is set to decompressedSize and passed to inflate(). 4) Returning early on inflateInit failure (line 1076) leaks the compressed buffer.",
+      "needed_hops_for_stage2": [
+        "Check FormHeapAllocate(0) and FormHeapAllocate(huge) behavior on Windows x64.",
+        "Check whether any caller validates m_currentform.length >= 4 before invoking DecompressCurrentForm()."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L05",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESFile.cpp",
+      "lines": "864-982",
+      "symbol": "TESFile::GetChunkData / TESFile::ReadChunkHeader",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "ReadChunkHeader() passes maxSize=0 when reading 'XXXX' into a 4-byte stack variable (stack overflow), performs an under-bounded sizeof(CHUNK) read check on decompressed buffers, and GetChunkData() memcpys from pDecompressedFormBuffer without null or upper-bound checks.",
+      "suspected_mechanism": "1) In ReadChunkHeader (lines 976-979), if tempchunk.chunk == 'XXXX', it calls GetChunkData(&tempint, 0); because maxSize is 0, GetChunkData skips its truncation guard (line 873) and writes up to m_actualChunkSize (65535 bytes) into 4-byte stack variable tempint. 2) Consecutive 'XXXX' chunks recurse through NextChunk() -> ReadChunkHeader() without depth cap (stack overflow). 3) ReadChunkHeader (line 963) checks ichunkoffset < iDecompressedFormBufferSize instead of ichunkoffset + sizeof(CHUNK) <= iDecompressedFormBufferSize, allowing up to a 5-byte heap OOB read. 4) GetChunkData (lines 895-897, 934-936) does not verify pDecompressedFormBuffer != nullptr after DecompressCurrentForm() returns/fails, nor that m_formoffset + 6 + copyLen <= iDecompressedFormBufferSize before memcpy.",
+      "needed_hops_for_stage2": [
+        "Check other callers of TESFile::GetChunkData(..., 0) across var/audit_tree for additional unbounded reads into fixed stack/heap buffers."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L06",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESFile.cpp",
+      "lines": "1211-1246",
+      "symbol": "TESFile::LoadTESInfo",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "LoadTESInfo() passes untrusted subrecord lengths directly to _alloca() for MANC/MANS (and ConstructObject does the same for GMST/MGEF EDID) and omits NUL-termination on MANC/MANS/TSAM strings.",
+      "suspected_mechanism": "In LoadTESInfo, case 'MANC' (line 1213) and case 'MANS' (line 1227) call _alloca(GetChunkSize()) before GetChunkData(..., 0x200), so a large or 'XXXX'-extended CNAM/SNAM chunk immediately overflows the thread stack. When length <= 0x200, GetChunkData does not NUL-terminate the buffer, causing cCreatedBy.Set/cSummary.Set to overread stack memory if the chunk lacks a trailing NUL. case 'TSAM' (lines 1238-1245) allocates FormHeap_Allocate(length) and calls GetChunkData(master, 0) without guaranteeing NUL-termination, propagating into _stricmp/sprintf. Identical unbounded _alloca(file->GetChunkSize()) + GetChunkData(pMessage, 0) appears in TESDataHandler::ConstructObject (TESDataHandler.cpp:1472, 1482).",
+      "needed_hops_for_stage2": [
+        "Inspect BSStringT<char>::Set(str, 0) to confirm it scans to '\\0' with strlen.",
+        "Inspect GameSettingCollection::ReadSetting and EffectSettingCollection::GetEffectSetting for NUL-termination assumptions."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L07",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESFile.cpp",
+      "lines": "363, 521, 700-725, 1110-1129",
+      "symbol": "TESFile::MastersChanged / IsFileVersionTooHigh / OpenTES / CloseTES",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded sprintf/lstrcpyA/lstrcatA calls write plugin paths, filenames, and arbitrary-length MAST strings into fixed char[0x104] (MAX_PATH) stack and member buffers.",
+      "suspected_mechanism": "1) MastersChanged (line 521) runs sprintf(message, \"%s\", pMNList->GetItem()) into message[MAX_PATH], overflowing immediately on any MAST subrecord >= 260 bytes. 2) IsFileVersionTooHigh (line 363) formats a 49-byte prefix + m_Filename[0x104] into ptempstr[0x104], overflowing whenever filename length >= 211 chars. 3) OpenTES (lines 1110-1129) and CloseTES (lines 700-725) concatenate ppath + pfilename (and \".tes\") via lstrcpyA/lstrcatA into char[0x104] stack buffers and copy into m_Path[0x104]/m_Filename[0x104] without length checks; additionally OpenTES(mode, lock) (line 1274) calls OpenTES(m_Path, m_Filename, ...) causing overlapping self-copies in lstrcpyA.",
+      "needed_hops_for_stage2": [
+        "Check open PRs #71/#147/#148 to see if any of these MAX_PATH buffers are changed or overlapped."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L08",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESDataHandler.cpp",
+      "lines": "712, 922-925, 1009-1010, 3716-3746, 4216-4261",
+      "symbol": "TESDataHandler::ConstructObjectList / BuildFileList / CheckModels / CheckIcons",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Multiple TESDataHandler routines format or concatenate plugin paths, filenames, model paths, editor IDs, and icon/texture paths into fixed char[0x104] stack buffers with unbounded sprintf/strcpy/lstrcatA (distinct from S-52).",
+      "suspected_mechanism": "1) ConstructObjectList (line 712): sprintf(message, \"Loading Files %d%% (%s)\", ipercent, file->GetFilename()) into message[0x104] overflows when filename >= 239 chars (note message is unused after formatting). 2) BuildFileList (lines 922, 925, 1010): lstrcatA appends \"*.esm\"/\"*.esp\"/filename into acSearch[MAX_PATH]. 3) CheckModels (lines 3716-3746): _splitpath extracts afile[0x200] and adir[0x104], then sprintf(fname, \"x%s\", afile) copies up to 513 bytes into fname[0x104], and sprintf(ucMessage, ...) concatenates model path, label, and editorID into ucMessage[0x104]. 4) CheckIcons (lines 4216, 4242, 4261): sprintf concatenates default path + texture/icon filename into message[0x104].",
+      "needed_hops_for_stage2": [
+        "Verify whether CheckModels/CheckIcons are reachable in normal gameplay or TestAllCells console commands.",
+        "Check open PRs #147/#148 for overlap with BuildFileList path handling."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L09",
+      "rule_id": "PB-006",
+      "file": "src/TESShared/TESDataHandler.cpp",
+      "lines": "4023-4041",
+      "symbol": "TESDataHandler::GetExtCellDataFromFileByEditorID",
+      "impact": "STATE_CORRUPTION",
+      "summary": "GetExtCellDataFromFileByEditorID() double-remaps already-remapped WRLD FormIDs through GetIndexFile(), and allocates chunkSize + 1 without wraparound or null checks before calling GetChunkData(pfileID, 0).",
+      "suspected_mechanism": "TESFile::ReadFormHeader() already rewrites pFORM->iFormID's top byte to the resolved load-order compile index. Line 4025 then calls pfile->GetIndexFile((iformID >> 24) + 1) on that already-remapped ID, indexing m_pMasterPtrs by load-order index instead of local master index and resolving the wrong TESWorldSpace (or null/wrong plugin). At lines 4036-4039, uiSize = pfile->GetChunkSize() + 1 wraps to 0 when chunk size is 0xFFFFFFFF; the result of g_formHeap.AllocateMemory(uiSize, 1) is passed unchecked to memset and GetChunkData(pfileID, 0).",
+      "needed_hops_for_stage2": [
+        "Grep all callers of GetExtCellDataFromFileByEditorID across var/audit_tree to assess reachability (e.g., console coc / quest scripts)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L10",
+      "rule_id": "PB-008",
+      "file": "src/TESShared/TESFile.cpp",
+      "lines": "406-447, 555-578, 1537-1544",
+      "symbol": "TESFile::ClearThreadSafeFiles / GetThreadSafeFileForThread / GetThreadSafeFile",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "ClearThreadSafeFiles() destroys worker-thread TESFile* clones after releasing s_kThreadSafeFileMutex without refcounting, and GetThreadSafeFileForThread() reads pDataHandler->listFiles without a list lock.",
+      "suspected_mechanism": "GetThreadSafeFile() returns a raw TESFile* stored in pThreadSafeFileMap (reading pThreadSafeParent unlocked at line 1539-1540). GetThreadSafeFileForThread() holds s_kThreadSafeFileMutex while populating the map, but calls pretfile->GenIndexTable(pDataHandler->GetFileList(), 0) (line 570) with no lock protecting pDataHandler->listFiles against main-thread mutation. ClearThreadSafeFiles() moves entries to a local vector, releases s_kThreadSafeFileMutex (line 427), and immediately executes delete pFile (lines 428-429), causing UAF if any background IO/dialogue/LOD worker is still reading through the cached TESFile*.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of GetThreadSafeFile() and ClearThreadSafeFiles() / ~TESFile() to check whether worker threads are guaranteed joined before ClearData()/ClearFileList() runs."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-2-L11",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESFile.cpp",
+      "lines": "758-761, 1384, 1463-1472",
+      "symbol": "TESFile::NextGroup / GetNextForm / NextChunk",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Unsigned length subtraction/addition without bounds guards in NextGroup(), GetNextForm(), and NextChunk() allows malformed GRUP/record/chunk sizes to wrap around to 0 delta and hang in an infinite loop.",
+      "suspected_mechanism": "In NextGroup (line 1469), m_currentform.length -= 0x14 runs with no check that length >= 0x14; if length == 0, it wraps to 0xFFFFFFEC, and GetNextForm (line 758) computes m_fileoffset += 0xFFFFFFEC + 0x14 = m_fileoffset + 0, re-reading the same GRUP header forever. Directly in GetNextForm, any non-GRUP/non-TOFT record with length == 0xFFFFFFEC stalls identically (or wraps backwards past m_filesize for larger values); BS_ASSERT_LINE is compiled out in Release. In NextChunk (line 1384), m_formoffset += m_actualChunkSize + 6 can wrap back below iformlength for large 'XXXX'-extended chunk sizes.",
+      "needed_hops_for_stage2": [
+        "Confirm whether BS_ASSERT_LINE compiles to a no-op in Release Windows x64 builds."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-2-L12",
+      "rule_id": "PB-NOVEL",
+      "file": "src/TESShared/TESDataHandler.cpp",
+      "lines": "1028-1051",
+      "symbol": "TESDataHandler::BuildFileList",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Master-ordering loop in BuildFileList() has no cycle or self-master guard, causing an infinite loop on self-referencing or cyclically dependent .esm files. (Also leaks rejected TESFile* on RemoveHead and skips CloseTES cleanup when deleting missing files.)",
+      "suspected_mechanism": "At lines 1028-1051, for each master file pfile, if any of its listed masters appears later in pNode (pNode->IsInList(pmaster)), BuildFileList calls pNode->Remove(pmaster); pNode->AddHead(pmaster); bMoved = true; and does not advance pNode. Because pNode now holds pmaster while pfile sits in pNode->m_pkNext, a self-master (pmaster == pfile) or a cycle (A.esm depends on B.esm and B.esm depends on A.esm) sets bMoved = true on every iteration and hangs forever at startup. Separately, line 909 RemoveHead() leaks invalid TESFile* entries, and line 1021 delete pfile runs with bClearingData == false so TESFile::CloseTES() (TESFile.cpp:694) returns early without freeing m_pFile/pDecompressedFormBuffer.",
+      "needed_hops_for_stage2": [
+        "Check open PRs #147 and #148 for modifications to BuildFileList()."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-2-L13",
+      "rule_id": "PB-006",
+      "file": "src/TESShared/TESDataHandler.cpp",
+      "lines": "1606-1635",
+      "symbol": "TESDataHandler::GetNextIDUnlocked / GetNextID",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Dynamic 0xFFxxxxxx FormID allocator spins forever while holding ScopedAllFormsLock if 0xFF000800..0xFFFFFFFF space saturates, and TESDataHandler()/ClearData() reset iNextID to 0x800 without the 0xFF000000 prefix.",
+      "suspected_mechanism": "GetNextID() acquires TESForm::ScopedAllFormsLock and calls GetNextIDUnlocked(), which executes while (TESForm::allForms.GetAt(AdvanceCreatedRefIDInline(iNextID), form) || pSaveLoadGame->IsFormIDInChangesMap(iNextID)); with no cycle/exhaustion counter. If every dynamic ID wraps as occupied, the thread deadlocks holding the global allForms lock. It also dereferences pSaveLoadGame without a null check. In addition, TESDataHandler::TESDataHandler() (line 461) and ClearData() (line 2090) initialize iNextID = 0x800 instead of 0xFF000800, handing out base-master-range IDs if called before CompileFiles() (line 1143).",
+      "needed_hops_for_stage2": [
+        "Grep all callers of GetNextID() / GetNextIDUnlocked() to verify none execute before CompileFiles() or when pSaveLoadGame is null."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-2-L14",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESDataHandler.cpp",
+      "lines": "1080-1084, 1325, 1354, 2895, 2935, 3056, 3138",
+      "symbol": "TESDataHandler::UnloadCell / GetCellByEditorID / CompileFiles / ConstructObject / FindEntryPoint / CreateBarterContainer",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Unchecked null pointer dereferences on rare/malformed world states (exterior cell missing LAND, null slot in arrayInteriorCells, null pActiveFile/pLastLoadedWorld/ptel/pActorlist).",
+      "suspected_mechanism": "Concrete unchecked derefs observed: UnloadCell:2895 calls apCell->GetLand()->UnLoadVertices() on exterior cells without checking GetLand(); GetCellByEditorID:3138 calls pCell->GetFormEditorID() without checking pCell != nullptr (unlike sibling loops at lines 1168 and 2853); CompileFiles:1082 dereferences pActiveFile unconditionally when bSaveLoadGame is true (and ignores GenIndexTable return); ConstructObject:1325,1354 fall back to listWorldSpaces.m_item for pLastLoadedWorld without null-checking before SetRoad/AddCell; FindEntryPoint:3056,3078 dereference pref->GetTeleport() without null check; CreateBarterContainer:2935 dereferences pList->GetContainerChanges() without null check.",
+      "needed_hops_for_stage2": [
+        "Check all callers of UnloadCell, GetCellByEditorID, FindEntryPoint, and CreateBarterContainer against FP-004 to classify which sites are reachable with null sub-objects (e.g., exterior cell created via NewCell without LAND).",
+        "Check TESObjectCELL::GetLand() and TESObjectREFR::GetTeleport() contracts."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-2-L15",
+      "rule_id": "PB-006",
+      "file": "src/TESShared/TESFile.cpp",
+      "lines": "468-507, 679",
+      "symbol": "TESFile::GenIndexTable",
+      "impact": "UAF_CRASH",
+      "summary": "GenIndexTable() leaves m_pMasterPtrs entries uninitialized (while returning true) when pFileList is empty, and frees array-allocated m_pMasterPtrs with scalar delete.",
+      "suspected_mechanism": "At line 478, m_pMasterPtrs is allocated with new TESFile*[size] (uninitialized). If pFileList is non-null but empty (pFileList->GetItem() == nullptr), the inner loop hits break immediately at line 486 without setting *pfile = 0 or foundall = false. Subsequent GetIndexFile() calls return uninitialized heap pointers that ReadFormHeader() dereferences for pMaster->cCompileIndex. Additionally, both GenIndexTable (line 473) and ~TESFile (line 679) free m_pMasterPtrs with scalar delete instead of delete[].",
+      "needed_hops_for_stage2": [
+        "Check whether any caller invokes GenIndexTable() with an empty file list (e.g., missing Data plugins or early mod-list scan).",
+        "Confirm whether operator delete / operator delete[] diverge in viblivion's allocator override."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

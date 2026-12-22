@@ -1,0 +1,43 @@
+== 2006-04-20 03:48:23  Which door activates after a turn  (E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\third718.txt)
+   Which door activates after a turn: 53 steps from E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\third718.txt
+   Recovery save: .\Saves\Repro_00002460_6322EC6B\Restore.ess (load "Repro_00002460_6322EC6B\Restore")
+   fixed step 1/240 s
+   $x = -2.2292  (player.GetPos X)
+   $y = -147.0476  (player.GetPos Y)
+   $z = -5.4366  (player.GetPos Z + 74)
+   $eastX = 97.7708  (player.GetPos X + 100)
+   $northY = -47.0476  (player.GetPos Y + 100)
+   $north = FF0008FD  (player.PlaceAtMe 000853C5 1 100 0)
+   $east = FF0008FE  (player.PlaceAtMe 000853C5 1 100 0)
+   $southY = -247.0476  (player.GetPos Y - 100)
+   $south = FF0008FF  (player.PlaceAtMe 000853C5 1 100 0)
+   PASS  $south.GetPos Y - $y = -100.0000  (expected == -100 +- 1)
+   PASS  $south.GetOpenState = 3.0000  (expected == 3)
+   PASS  $east.GetPos X - $x = 100.0000  (expected == 100 +- 1)
+   PASS  $north.GetPos Y - $y = 100.0000  (expected == 100 +- 1)
+   PASS  $north.GetOpenState = 3.0000  (expected == 3)
+   PASS  $east.GetOpenState = 3.0000  (expected == 3)
+   player.GetAngle Z = 0.0000
+   screenshot Repro_north.png
+   screenshot Repro_turn.png
+   screenshot Repro_turn2.png
+   screenshot Repro_turn3.png
+   player.GetAngle Z = -7.1617
+   $north.GetOpenState = 2.0000
+   $east.GetOpenState = 3.0000
+   screenshot Repro_after.png
+   $north.GetOpenState = 2.0000
+   $east.GetOpenState = 3.0000
+   FAIL  $north.GetOpenState = 2.0000  (expected == 1)
+   FAIL  $east.GetOpenState = 3.0000  (expected == 1)
+   PASS  $south.GetOpenState = 3.0000  (expected == 3)
+   screenshot Repro_end.png
+   screenshot Repro_south.png
+   Which door activates after a turn: FAIL (7 passed, 2 failed, 0 errors)
+
+
+rel=718 kbd dik=0x39 sc=44 down
+rel=719 kbd dik=0x39 sc=44 up
+rel=719 mouse dx=785 dy=0
+rel=720 kbd dik=0x39 sc=44 down
+rel=726 kbd dik=0x39 sc=44 up

@@ -1,7 +1,8 @@
 # G-139: with #113's render thread, the first third-person frames after a console turn show a different body pose and camera framing
 
 - **Domain:** Game Issue (`viblivion`) / Rendering, render thread. **Introduced by upstream #113** (`45bbd7e`); present on fork #16 and every stack built on it.
-- **Status:** OPEN, low priority, cosmetic and transient. **Unverified whether a player sees it** or the harness pairs the screenshot with a different frame on #113 builds. Found 2026-12-16 by the full-stack regression bisect.
+- **Status** — **Open** after [#113](https://github.com/new-coke/viblivion/pull/113) (`94508f4`). Third-person framing briefly changes after a console turn. The render-thread-off control matched the original base. Player impact on merged code remains unverified.
+- The full-stack bisect found this on 2026-12-16. Screenshot pairing remains a possible explanation.
 - **What is seen:** 8 frames after the console closes following `player.setangle z 184.47` in third person, #113 builds show the body already turned toward the new heading and a different chase-camera framing. The player state (position, yaw) is identical to `main`. About 60 frames later the pictures match again.
 
 ## Evidence

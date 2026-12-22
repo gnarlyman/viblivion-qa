@@ -1,0 +1,165 @@
+{
+  "batch": "au1b2_b",
+  "conversation_id": "aedc5c40-8bdf-4851-b63a-a11d6e52fa0c",
+  "results": [
+    {
+      "packet_id": "PKT-au1b2-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: TESObjectREFR::Set3D (src/TESShared/TESObjectREFR.cpp:3633-3645) strips TESObjectExtraData(\"REF\") (`sp3D->RemoveExtraData(\"REF\")`, active under OBLIVION_VERSION >= OBLIVION_1_2_0214) and calls DetachHavok() before zeroing m_spData3D, so TESObjectREFR::FindReferenceFor3D(pSceneAV) at line 6209 returns nullptr and exits at line 6211 whenever 3D is cleared.",
+          "2. In-function & Caller Precondition defense (FP-004): Lines 6217-6275 of TransChangeCallback never call RemoveReference or clear m_spData3D, bhkNiCollisionObject::SetTransform (bhkNiCollisionObject.cpp:419-420) only invokes TransChangeCallback on active collision objects simulated inside a loaded cell's bhkWorld, and 100% of TESObjectCELL::RemoveReference callers across src/ occur exclusively inside immediate AddReference re-parenting, reference/cell teardown (which detaches 3D/Havok), or synchronous LoadGame (when Havok is not stepping).",
+          "3. Conclusion under FP-004: Although lines 6265 (`pav->Update`) and 6288-6289 (`prefcell->GetWaterHeight`) locally breach the function's own `if (pav)` and `if (pCell)` null guards, 100% of reachable engine paths enforce `pav != nullptr` and `pParentCell != nullptr` at those lines."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Upheld under FP-004 (`DORMANT_BY_CALLERS`): (1) `src/TESShared/TESObjectREFR.cpp:3633-3645` (`TESObjectREFR::Set3D`) removes `\"REF\"` extra data and executes `DetachHavok()` prior to `m_spData3D = 0`, guaranteeing `FindReferenceFor3D(pSceneAV)` (`6209-6211`) aborts before `pav` (`6259-6265`) can be `nullptr`; (2) `src/TESShared/TESObjectREFR.cpp:6217-6275` performs only bounds/land-height checks and `SetStartingPosition` without mutating `pParentCell` or `m_spData3D`; and (3) every `RemoveReference` call site across `TESDataHandler.cpp:1381,1682`, `TESObjectCELL.cpp:4836,5144`, `TESObjectREFR.cpp:589,3252,3257,5126`, `ExtraDataList.cpp:4100,4587,4600`, `TESSaveLoadGame.cpp:1659,2178,2189,6811,7139,7551`, and `TESWorldSpace.cpp:1559` either immediately re-parents the reference, tears down 3D/Havok, or runs synchronously during `LoadGame`, preventing `pSceneRef->pParentCell == nullptr` during a Havok `SetTransform` callback."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/TESShared/TESObjectREFR.cpp",
+        "lines": "6256-6296",
+        "symbol": "TESObjectREFR::TransChangeCallback",
+        "rule_id": "PB-012",
+        "hazard": "Locally breached null checks inside Havok transform writeback callback: checks `if (pav)` (`pSceneRef->Get3D()`) at lines 6259-6263 then unconditionally calls `pav->Update(0.0f, true)` at line 6265; checks `if (pCell)` (`pSceneRef->GetParentCell()`) at line 6217 then unconditionally dereferences `pSceneRef->pParentCell->GetWaterHeight()` at lines 6288-6289 for active lit `LIGH_ID` references.",
+        "protecting_callers": [
+          "src/BSHavok/bhkNiCollisionObject.cpp:419-420 (bhkNiCollisionObject::SetTransform only dispatches pTransChangeFunc for active collision objects simulated in a cell's bhkWorld)",
+          "src/TESShared/TESObjectREFR.cpp:3633-3645 & 6209-6211 (TESObjectREFR::Set3D strips \"REF\" extra data and calls DetachHavok() before m_spData3D = 0, so FindReferenceFor3D returns nullptr on cleared 3D)",
+          "src/TESShared/TESObjectREFR.cpp:6217-6275 & all TESObjectCELL::RemoveReference sites (TransChangeCallback never unlinks pParentCell, and all RemoveReference callers immediately re-parent via AddReference, tear down 3D/Havok, or run synchronously inside LoadGame)"
+        ],
+        "arming_condition": "Any future code path that removes a reference from its parent cell without detaching Havok/3D or re-parenting before the next Havok simulation tick, or clears/replaces m_spData3D without removing TESObjectExtraData(\"REF\") and detaching Havok from the old NiAVObject."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b2-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Upstream Loader Bound defense: Perhaps TESFullName::Load and TESModel::Load clamp .esp FULL and MODL subrecords to MAX_PATH (260 bytes) and normalize path separators to backslashes before storing them.",
+          "2. Debug/CS Preprocessor or Console-Only defense (FP-003 / FP-004): Perhaps TESObjectREFR::Activate:7795-7801, ReplaceModel:7582-7586, InitAnimation:6542-6565, and GetFormDetailedString:4541-4572 are compiled out of Release Oblivion64.exe or unreachable without internal debug hooks.",
+          "3. Stripped EditorID defense: Non-CS builds strip TESForm::GetFormEditorID() to \"\", which might prevent GetFormDetailedString from overflowing its 0x104-byte stack buffers."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by TESFullName.cpp:31-35 and TESModel.cpp:388-392: both allocate _alloca(apFile->GetChunkSize()) (up to 65,535 bytes for UInt16 chunk headers) and call apFile->GetChunkData(..., 0) with maxSize = 0 (uncapped) and zero separator normalization; OBSE SetName / SetModelPath also write arbitrary-length strings at runtime. 2. Refuted by TESObjectREFR.cpp:7582-7586 and 6542-6565: neither ReplaceModel nor InitAnimation is behind #ifdef or console selection \u2014 spawning/loading any modded CREA with a NIFZ entry and a slashless or forward-slash MODL (e.g. \"Creatures/Rat/Skeleton.nif\") returns pslash == nullptr at 7584 and executes strcpy((char*)0x1, ...) (immediate 0xC0000005 write AV) at 7585, while >=260-byte MODL/FULL strings smash stack char[260] buffers (0xC0000409) in ReplaceModel, InitAnimation, and console-selected Activate (7795-7800). 3. Refuted for Cell/WorldSpace in GetFormDetailedString (4556-4569): while base forms return \"\" for GetFormEditorID(), TESObjectCELL and TESWorldSpace retain runtime EDID strings uncapped."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESObjectREFR fixed 260-byte stack buffer overflows (Activate, ReplaceModel, InitAnimation, GetFormDetailedString) and unchecked strrchr null+1 write in ReplaceModel",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESFullName.cpp:31-35 & src/TESShared/TESModel.cpp:388-392): TESFullName::Load and TESModel::Load read .esp FULL and MODL chunks via GetChunkData(..., 0) with no MAX_PATH cap or backslash validation (and runtime OBSE SetName/SetModelPath similarly store arbitrary-length strings).",
+          "T1a (src/TESShared/TESObjectREFR.cpp:7582-7586): On loading 3D for a modded CREA with NIFZ entries, TESObjectREFR::ReplaceModel executes unbounded strcpy(pfullPathFilename, pcreature->GetModel()) into char[260], calls pslash = strrchr(pfullPathFilename, '\\\\') without a null check, and executes strcpy(pslash + 1, pcreatureFileList->m_item) \u2014 writing directly to virtual address 0x1 (0xC0000005) if MODL uses forward slashes or no directory prefix, or smashing the stack (0xC0000409) if the combined path >= 260 bytes.",
+          "T1b (src/TESShared/TESObjectREFR.cpp:7795-7801): When a console-targeted reference (Interface::GetTargetREFR() == this) is activated, TESObjectREFR::Activate formats two uncapped TESFullName strings via sprintf into char tempString[260], overflowing the stack frame and tripping the x64 /GS cookie (0xC0000409).",
+          "T1c (src/TESShared/TESObjectREFR.cpp:6542-6565, 6592-6613 & 4541-4572): TESObjectREFR::InitAnimation (CREA/NPC_ branches) and GetFormDetailedString (retained Cell/WorldSpace EDIDs) likewise perform unbounded strcpy/strcat/sprintf into 260-byte stack buffers."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal test plugin `s_refr_buf_bounds.esp` containing: (1) a `CREA` form `<CreaSlashlessID>` with `MODL = \"Creatures/Rat/Skeleton.nif\"` (forward slashes, no `'\\\\'`) and a `NIFZ` entry `\"Body.nif\"`, and (2) a `CONT` reference `<LongNameRefID>` in a test cell whose base `CONT` has a 300-character `FULL` name.",
+            "Run Witness A (`ReplaceModel` unchecked `strrchr` -> `0x1` write AV, no console targeting required): Launch `Oblivion64.exe` with `s_refr_buf_bounds.esp` under `--guard-heap 1`, load any game/new game, and execute `player.placeatme <CreaSlashlessID> 1`.",
+            "Run Witness B (`Activate` `char[260]` stack smash): Launch `Oblivion64.exe` with `s_refr_buf_bounds.esp` (or without any `.esp` by setting 160-char names on both `player` and any target ref via `SetName`), select `<LongNameRefID>` in console via `prid <LongNameRefID>`, and run `activate player`."
+          ],
+          "confirming_oracle": "Witness A deterministically faults with `0xC0000005` (write access violation at address `0x0000000000000001`) inside `TESObjectREFR::ReplaceModel`. Witness B deterministically terminates with `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN` `/GS` security cookie check failure) at the epilogue of `TESObjectREFR::Activate`.",
+          "falsifying_oracle": "Witness A spawns `<CreaSlashlessID>` without faulting at `0x1` and Witness B prints a truncated console activation line without triggering `0xC0000409`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:TESObjectREFR::InitAnimation (6542-6565, 6592-6613)",
+            "reason": "Both CREA_ID and NPC__ID branches copy/concatenate uncapped TESModel and KFFZ strings into fixed char path[260] stack buffers and must switch to snprintf/strncpy_s with slash normalization."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:TESObjectREFR::GetFormDetailedString (4541-4572)",
+            "reason": "Formats retained TESObjectCELL and TESWorldSpace GetFormEditorID() strings via unbounded sprintf into char pcellstring[0x104] and char pworldstring[0x104]."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESModel.cpp:TESModel::Load (388-392) & src/TESShared/TESFullName.cpp:TESFullName::Load (31-35)",
+            "reason": "Upstream subrecord loaders use _alloca(apFile->GetChunkSize()) + GetChunkData(..., 0) without length or slash normalization, feeding ReplaceModel, InitAnimation, Activate, and ModelLoader."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESObjectREFR` Fixed 260-Byte Stack Overflows (`Activate`, `ReplaceModel`, `InitAnimation`, `GetFormDetailedString`) & Unchecked `strrchr` Write-to-`0x1`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESFullName::Load` (`src/TESShared/TESFullName.cpp:31-35`) and `TESModel::Load` (`src/TESShared/TESModel.cpp:388-392`) read `.esp` `FULL` and `MODL` chunks with `maxSize = 0` (uncapped up to 65,535 bytes) and zero path-separator normalization. Four downstream methods in `src/TESShared/TESObjectREFR.cpp` copy or format those strings into fixed 260-byte (`MAX_PATH` / `0x104`) stack buffers without bounds checks:\n1. **`TESObjectREFR::ReplaceModel` (`7582-7586`):** Executes unbounded `strcpy(pfullPathFilename, pcreature->GetModel())` into `char[260]`, calls `char* pslash = strrchr(pfullPathFilename, '\\\\')` with **no null check**, and immediately runs `strcpy(pslash + 1, pcreatureFileList->m_item)`. Any creature `MODL` using forward slashes (`'/'`) or lacking a directory separator yields `pslash == nullptr` and writes directly to `0x0000000000000001` (`0xC0000005`); long paths overflow `char[260]` (`0xC0000409`).\n2. **`TESObjectREFR::Activate` (`7795-7801`):** Formats `\"'%s' activated %s '%s'\"` with two uncapped `TESFullName` strings via `sprintf` into `char tempString[MAX_PATH]` whenever `Interface::GetTargetREFR() == this` (`0xC0000409`).\n3. **`TESObjectREFR::InitAnimation` (`6542-6565`, `6592-6613`):** Unbounded `strcat`/`strcpy` of `TESModel` paths into `char path[260]` across both `CREA_ID` and `NPC__ID` branches.\n4. **`TESObjectREFR::GetFormDetailedString` (`4541-4572`):** Unbounded `sprintf` of retained `TESObjectCELL` and `TESWorldSpace` `EDID` strings into `char pcellstring[0x104]` and `char pworldstring[0x104]`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESFullName.cpp:31-35`, `TESModel.cpp:388-392`):** Plugin load (or OBSE `SetName`/`SetModelPath`) populates a `TESModel` without `'\\\\'` (or `>= 260` chars) or `TESFullName` (`>= 260` combined chars).\n- **T1a (`TESObjectREFR.cpp:7582-7586`):** Spawning the creature triggers `Load3D` -> `ReplaceModel` -> `strrchr(..., '\\\\') == nullptr` -> `strcpy((char*)0x1, ...)` -> `0xC0000005`.\n- **T1b (`TESObjectREFR.cpp:7795-7801`):** Activating a console-selected reference triggers `sprintf(tempString, ...)` past 260 bytes -> `/GS` stack cookie fault `0xC0000409`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `s_refr_buf_bounds.esp` (`CREA` with `MODL = \"Creatures/Rat/Skeleton.nif\"` + `NIFZ`, and `CONT` ref with 300-char `FULL`).\n- **Steps:**\n  1. Launch `Oblivion64.exe` and run `player.placeatme <CreaSlashlessID> 1` -> verify deterministic `0xC0000005` write AV at `0x1` in `TESObjectREFR::ReplaceModel`.\n  2. Relaunch `Oblivion64.exe`, run `prid <LongNameRefID>` then `activate player` -> verify deterministic `0xC0000409` stack overrun in `TESObjectREFR::Activate`.\n\n## Proposed Fix & Ripple Surface\n- Replace unbounded `sprintf`/`strcpy`/`strcat` in `TESObjectREFR::Activate`, `ReplaceModel`, `InitAnimation` (`CREA` + `NPC_`), and `GetFormDetailedString` with `_snprintf_s(..., _TRUNCATE)` / bounded path assembly.\n- In `ReplaceModel` (and sibling slash lookups), check both `strrchr(path, '\\\\')` and `strrchr(path, '/')`, falling back to `pfullPathFilename` when neither separator is present."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b2-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. NIF Format String-Length Cap defense: Perhaps Gamebryo .nif/.kf binary streams store NiControllerSequence names with a 1-byte length prefix, making strlen(pseq->GetName()) >= 256 impossible on disk.",
+          "2. Non-Reallocating Save Buffer defense (FP-008): TESSaveLoadGame::CreateBuffer(totalSize) pre-allocates the full record slab up front, so writing fewer bytes in SaveControllerManager cannot overflow the heap buffer.",
+          "3. Sub-Record Isolation defense: TESObjectREFR::SaveGame writes a 2-byte `isize` header before SaveAttachedAnimation(), so perhaps LoadGame skips exactly the written bytes without corrupting neighboring fields."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by Gamebryo NIF string serialization: NIF header NiFixedString tables and NiStream strings use 32-bit UInt32 length prefixes with no 255-byte ceiling, so modded .nif/.kf assets legitimately load active NiControllerSequence names >= 256 bytes. 2. FP-008 only defends caching `UInt16* pcount` against slab reallocation; here the bug is PB-003 sizer/writer byte-count drift: GetControllerManagerSaveSize (TESObjectREFR.cpp:3758-3759) adds `UInt32 n = strlen(pseq->GetName())`, whereas SaveControllerManager (TESObjectREFR.cpp:5728-5730) truncates `UInt8 clength = (UInt8)strlen(pseq->GetName())` (`n % 256`), advancing m_pBuffer by `256 * (n / 256)` fewer bytes than sized and leaving `256 * k` uninitialized CreateBuffer heap bytes at the tail of the .ess ChangeObject record. 3. Sub-record isolation is refuted by TESObjectREFR.cpp:4616-4619 and TESSaveLoadGame.cpp:4272-4276: SaveGame writes the oversized `isize` from GetAttachedAnimationSaveSize, then writes subsequent fields (`CHANGE_REFR_HAVOK_MOVE`, `CHANGE_REFR_SCALE`) `256 * k` bytes early \u2014 causing LoadGame's `QueueAttachedAnimationLoad(this, isize)` to swallow those subsequent fields into the animation buffer, read garbage heap bytes for Havok/Scale, lose the sequence match in LoadControllerManager (7320), and trip `Assert(\"LoadAttachedAnimations() call did not properly empty buffer.\")` at TESSaveLoadGame.cpp:4276."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "GetControllerManagerSaveSize vs SaveControllerManager UInt8 sequence-name truncation desynchronizes .ess ChangeObject / temp-effect records and leaks uninitialized heap bytes",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-003",
+        "invariant_axes": [
+          "SAVELOAD_SYMMETRY",
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0: A modded non-actor animated reference (e.g. door/activator/container NIF) or active MagicModelHitEffect / BSTempEffectParticle plays an active NiControllerSequence (`pseq->GetState() != 0`) whose sequence name length is `n = 260` bytes (`>= 256`), with `CHANGE_REFR_ANIMATION` and `CHANGE_REFR_SCALE` (or `CHANGE_REFR_HAVOK_MOVE`) marked on the reference.",
+          "T1 (src/TESShared/TESObjectREFR.cpp:3758-3759 & 4616-4617): During `save`, `GetControllerManagerSaveSize` computes `UInt32 n = strlen(pseq->GetName())` (`260`) and `TESObjectREFR::SaveGame` writes `UInt16 isize` (`seqSaveSize + 261 + ...`) into the `.ess` record header.",
+          "T2 (src/TESShared/TESObjectREFR.cpp:5728-5730): `SaveControllerManager` casts `UInt8 clength = (UInt8)strlen(pseq->GetName())` (`4`), writing only `1 + 4 + seqSaveSize` bytes \u2014 256 bytes short of `isize`. Subsequent `SaveGame` fields (`CHANGE_REFR_HAVOK_MOVE` / `CHANGE_REFR_SCALE`) are written immediately at that -256 offset, leaving 256 bytes of uninitialized `FormHeap` memory at the tail of the `CreateBuffer` slab emitted to `.ess`.",
+          "T3 (src/TESShared/TESObjectREFR.cpp:7309-7325 & src/TESShared/TESSaveLoadGame.cpp:4272-4276): On `load`, `TESObjectREFR::LoadGame` queues the full `isize` bytes for `LoadAttachedAnimation` (swallowing the adjacent Havok/Scale fields), reads `CHANGE_REFR_HAVOK_MOVE` / `CHANGE_REFR_SCALE` from the trailing uninitialized heap bytes, fails `!strcmp(pCandidate->GetName(), pname)` on the 4-byte truncated name, and fails `(UInt8*)apBuffer + usSize + 2 != m_pBuffer` in `TESSaveLoadGame::LoadHavokDataForReference`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Create a minimal `.esp` + `.nif` fixture `s_ctrl_seq_260.esp` placing a non-actor animated `ACTI` or `DOOR` reference `<AnimRefID>` in a test cell whose `.nif` `NiControllerSequence` name (`\"Open\"`) is replaced in the NIF string table with a 260-character name (`'A' * 260`).",
+            "Launch `Oblivion64.exe` with `s_ctrl_seq_260.esp` under `--guard-heap 1`, move to the test cell, activate `<AnimRefID>` so the 260-char sequence is active (`CHANGE_REFR_ANIMATION`), run `<AnimRefID>.setscale 1.25` (`CHANGE_REFR_SCALE`), and execute `save s_ctrl_seq_260`.",
+            "Inspect `s_ctrl_seq_260.ess` with `savescan` / ChangeObject parser, then execute `load s_ctrl_seq_260` in `Oblivion64.exe` and query `<AnimRefID>.getscale`."
+          ],
+          "confirming_oracle": "`s_ctrl_seq_260.ess` contains an animation block header `usSize` 256 bytes larger than the written `SaveAttachedAnimation` data (`clength == 4`), embeds the serialized `1.25f` (`0x3FA00000`) scale inside the animation slice followed by 256 trailing uninitialized heap bytes, and `load s_ctrl_seq_260` corrupts `<AnimRefID>.getscale` (no longer `1.25`), drops the active animation state, and hits the `LoadHavokDataForReference:4275` buffer-mismatch condition.",
+          "falsifying_oracle": "`s_ctrl_seq_260.ess` exhibits exact byte parity between `usSize` and `SaveAttachedAnimation` with zero trailing uninitialized bytes, and `load s_ctrl_seq_260` preserves `<AnimRefID>.getscale == 1.25`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:TESObjectREFR::LoadControllerManager (7306-7325)",
+            "reason": "Paired deserializer reads UInt8 clength into char pname[MAX_PATH] and compares via strcmp(pCandidate->GetName(), pname); clamping saved length to 255 in sizer+writer requires paired prefix/length matching on load (or guarded handling) plus UInt16 accumulation overflow guard in GetControllerManagerSaveSize."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Magic/MagicModelHitEffect.cpp:MagicModelHitEffect::GetSaveSize & SaveGame (86, 103, 114)",
+            "reason": "Invokes TESObjectREFR::GetControllerManagerSaveSize and SaveControllerManager directly, causing identical temp-effect .ess stream desynchronization."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/BSTempEffectParticle.cpp:BSTempEffectParticle::GetSaveSize & SaveGame (105, 133, 137)",
+            "reason": "Invokes TESObjectREFR::GetControllerManagerSaveSize and SaveControllerManager directly, desynchronizing icontrollerDataSize against subsequent particle fields on load."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `GetControllerManagerSaveSize` vs `SaveControllerManager` `UInt8` Sequence-Name Truncation Corrupts `.ess` Records\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-003` (`SAVELOAD_SYMMETRY`, `BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESObjectREFR::GetControllerManagerSaveSize` (`src/TESShared/TESObjectREFR.cpp:3758-3759`) computes active animation sequence name length as `UInt32 n = strlen(pseq->GetName())` and adds `n + 1` to `isize`, whereas `TESObjectREFR::SaveControllerManager` (`src/TESShared/TESObjectREFR.cpp:5728-5730`) truncates the length to `UInt8 clength = (UInt8)strlen(pseq->GetName())` (`n % 256`) and writes only `clength` name bytes. Because Gamebryo `.nif`/`.kf` string tables use 32-bit length prefixes, any active `NiControllerSequence` with a name `>= 256` bytes causes `SaveControllerManager` to write `256 * (n / 256)` fewer bytes than `GetSaveSize` / `GetAttachedAnimationSaveSize` promised:\n- Subsequent `TESObjectREFR::SaveGame` fields (`CHANGE_REFR_HAVOK_MOVE`, `CHANGE_REFR_SCALE`) shift `256 * k` bytes earlier, while `256 * k` bytes of uninitialized `FormHeap` memory leak into the tail of the `.ess` `ChangeObject` record.\n- On reload, `TESObjectREFR::LoadGame` (`5363-5365`) passes the oversized `isize` to `QueueAttachedAnimationLoad`, swallowing the adjacent Havok/Scale fields, reading garbage heap bytes for Havok/Scale, failing sequence lookup in `LoadControllerManager` (`7320`), and failing the exact-consumption check in `TESSaveLoadGame::LoadHavokDataForReference` (`TESSaveLoadGame.cpp:4275-4276`).\n- The same `GetControllerManagerSaveSize` / `SaveControllerManager` pair corrupts `MagicModelHitEffect` and `BSTempEffectParticle` `.ess` serialization.\n\n## Chronological Witness (`T0..Tk`)\n- **T0:** Non-actor animated ref with a 260-byte `NiControllerSequence` name is activated (`CHANGE_REFR_ANIMATION`) and scaled (`CHANGE_REFR_SCALE`).\n- **T1 (`TESObjectREFR.cpp:3758-3759, 4616-4617`):** `SaveGame` writes `isize` incorporating `n = 260`.\n- **T2 (`TESObjectREFR.cpp:5728-5730`):** `SaveControllerManager` writes `clength = (UInt8)260 = 4` and 4 name bytes (256 bytes short), shifting `fRefScale` inside `isize` and emitting 256 uninitialized heap bytes at record end.\n- **T3 (`TESSaveLoadGame.cpp:4272-4276`, `TESObjectREFR.cpp:7309-7325`):** Reload swallows `fRefScale` into `QueueAttachedAnimationLoad`, reads uninitialized tail bytes as `fRefScale`, drops the active sequence, and fails the `LoadAttachedAnimations` buffer-empty check.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `s_ctrl_seq_260.esp` + `.nif` (`ACTI`/`DOOR` ref `<AnimRefID>` with 260-char `NiControllerSequence` name).\n- **Steps:**\n  1. Launch `Oblivion64.exe`, activate `<AnimRefID>`, run `<AnimRefID>.setscale 1.25`, and run `save s_ctrl_seq_260`.\n  2. Verify `usSize - actualAnimBytes == 256` and 256 trailing heap bytes in `s_ctrl_seq_260.ess` via `savescan`, then run `load s_ctrl_seq_260` and confirm `<AnimRefID>.getscale` is corrupted and animation state is lost.\n\n## Proposed Fix & Ripple Surface\n- Clamp serialized `NiControllerSequence` name length identically to `std::min<size_t>(strlen(pseq->GetName()), 255)` in **both** `TESObjectREFR::GetControllerManagerSaveSize` and `TESObjectREFR::SaveControllerManager` (preserving Retail `.ess` `UInt8` wire format without sizer/writer drift), and update `TESObjectREFR::LoadControllerManager` (`7320`) to match `strncmp(pCandidate->GetName(), pname, 255)` when `clength == 255`.\n- Verify all three callers (`TESObjectREFR`, `MagicModelHitEffect`, `BSTempEffectParticle`) round-trip cleanly."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

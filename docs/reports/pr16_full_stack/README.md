@@ -1,5 +1,7 @@
 # Fork #16 full stack: targeted testing, 2026-12-16
 
+> **Upstream status · 2026-12-20** — This report covers the historical build 207 stack. [#113](https://github.com/new-coke/viblivion/pull/113) (`94508f4`) includes the fixes for ~~[G-124](../../issues/G-124/README.md)~~, ~~[G-126](../../issues/G-126/README.md)~~ and ~~[G-136](../../issues/G-136/README.md)~~. The `s_pr81_icmarket_flicker` prototype went from 4/4 loading messages to 0/4 (V#10187 vs V#10237 and repeats). [G-139](../../issues/G-139/README.md) remains open. [#139](https://github.com/new-coke/viblivion/pull/139) (`0e99f53`) covers ~~[G-131](../../issues/G-131/README.md)~~. The ~~[G-135](../../issues/G-135/README.md)~~ reload regression was confined to the earlier fork. ~~[G-134](../../issues/G-134/README.md)~~ is covered by open [#115](https://github.com/new-coke/viblivion/pull/115) (`8d0775e`).
+
 **Stack:** fork test PR [gnarlyman/viblivion#22](https://github.com/gnarlyman/viblivion/pull/22), `test/pr16-full-stack` `8fae465`, build 207 = #16 `10386f2` + upstream `main` `04cedf5` (brings #112) + #17 (G-131/G-135) + #18 (G-134) + #117 + #21 (G-136). The G-137 fix (#23) is not in it.
 **Harness:** every viblivion run used the H-280 shim (main-thread frame clock), so #113 builds are scored on the right frames. Comparisons are against Retail goldens; `main` = build 151.
 

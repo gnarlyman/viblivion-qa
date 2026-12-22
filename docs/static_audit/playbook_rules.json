@@ -1,0 +1,405 @@
+{
+  "version": "1.4",
+  "invariant_axes_enum": [
+    "RAW_PTR_LIFETIME",
+    "SAVELOAD_SYMMETRY",
+    "MOD_LIMITS",
+    "BUFFER_ARITHMETIC",
+    "CONCURRENCY_LOCKFREE",
+    "TEARDOWN_ORDER",
+    "ITERATOR_INVALIDATION",
+    "X64_PORT_ABI",
+    "OBSE_RUNTIME",
+    "RENDER_RESOURCE"
+  ],
+  "positive_rules": [
+    {
+      "id": "PB-001",
+      "name": "Un-cleared Raw Form / Ref / Actor / Package / Cell Pointer Surviving Eviction or Reset",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity": "CRITICAL",
+      "blast_radius": "Immediate 0xC0000005 UAF crash on tick/UI/save or garbage FormID written into .ess save.",
+      "stage0_anchor_tags": [
+        "RAW_FORM_PTR_FIELD",
+        "EXTRA_RAW_PTR_SINK",
+        "DELETE_OR_CELL_EVICT_SINK"
+      ],
+      "what_to_look_for": "Classes, UI menus, AI/process structs, world entities, or BSExtraData nodes storing raw TESForm*, TESObjectREFR*, Actor*, TESPackage*, or TESObjectCELL* pointers without refcounting or FormID re-lookup, where at least one pointee lifecycle exit (form delete, cell unload/pcb/UnLoadAllTempData, actor disable/death/reset, or world reload) fails to null the holder before tick or save sizing/serialization dereferences it.",
+      "why_it_breaks_in_viblivion": "x64 FormHeap/OS page reclamation and --guard-heap 1 unmap or poison freed pages immediately, turning 32-bit stale reads into deterministic access violations or corrupting .ess FormID streams.",
+      "exemplars": [
+        "#131"
+      ],
+      "stage4_runtime_proof": "--guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + standalone @repro script triggering target disable/delete/pcb/reset followed by tick and save; verify crash RVA or stale FormID via savescan / ess_diff.py."
+    },
+    {
+      "id": "PB-002",
+      "name": "Teardown-Registry & Unlink-Before-Scrub Ordering Mismatch",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity": "CRITICAL",
+      "blast_radius": "Pointer-scrub pass silently skips an already-unlinked owner or external BSExtraData holder, arming a delayed UAF on tick or .ess save.",
+      "stage0_anchor_tags": [
+        "UNLINK_BEFORE_CHILD_DTOR",
+        "REGISTRY_SCRUB_SCAN",
+        "STATE_SWAP_TEARDOWN"
+      ],
+      "what_to_look_for": "Multi-step teardown, state-reset, or replacement flows where Step 1 unlinks an owner/process/reference from a global manager, process list, or cell list, and Step 2 destroys an owned child/sub-object whose cleanup helper scans that same registry to scrub back-pointers\u2014skipping the already-unlinked owner or external BSExtraData holders.",
+      "why_it_breaks_in_viblivion": "x64 allocator reuse and --guard-heap 1 immediately fault when the un-scrubbed BSExtraData or sibling pointer is next walked during AI ticks, cell transitions, or save sizing/serialization.",
+      "exemplars": [],
+      "stage4_runtime_proof": "--guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + @repro driving the state replacement/reset sequence that unlinks the owner prior to child destruction, immediately followed by save (exercising save-size/data walks) or next-frame update."
+    },
+    {
+      "id": "PB-003",
+      "name": "Save/Load Quartet Asymmetry & Two-Phase Pointer Swizzle Hazards",
+      "invariant_axes": [
+        "SAVELOAD_SYMMETRY",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity": "CRITICAL",
+      "blast_radius": "Corrupt .ess chunk boundaries, duplicated persistent world lists on load, or wild-pointer crash dereferencing an unswizzled 32-bit FormID as a 64-bit address.",
+      "stage0_anchor_tags": [
+        "SAVELOAD_QUARTET_ASYMMETRY",
+        "UNSWIZZLED_NUMERIC_ID_EXIT",
+        "LOAD_WITHOUT_REVERT_CLEAR"
+      ],
+      "what_to_look_for": "Byte-count mismatch between GetSaveSize and SaveGame; LoadGame storing a numeric FormID inside a pointer slot where an early return skips InitLoadGame swizzling or a hook dereferences the slot pre-FinishInitLoadGame; or LoadGame appending to persistent lists without prior Revert scrub.",
+      "why_it_breaks_in_viblivion": "On x64, an unswizzled 32-bit FormID (e.g. 0x01004321) in an 8-byte pointer slot lies in unmapped low VA space and faults deterministically on dereference.",
+      "exemplars": [
+        "#127"
+      ],
+      "stage4_runtime_proof": "@repro save -> load -> save round-trip (plus missing-plugin load test) under --guard-heap 1; inspect chunk alignment and list multiplicity via savescan and ess_diff.py."
+    },
+    {
+      "id": "PB-004",
+      "name": "Save / Co-Save Chunk Size Truncation & Unsigned Length Underflow",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY",
+        "MOD_LIMITS"
+      ],
+      "severity": "CRITICAL",
+      "blast_radius": "Silent .ess/.obse stream corruption above 64 KB, heap/stack buffer overflow on load, or ~4 GB unsigned loop hang/OOM.",
+      "stage0_anchor_tags": [
+        "UINT16_CHUNK_LEN",
+        "UNCHECKED_READBUF_SIZE",
+        "UNSIGNED_REMAINING_SUB"
+      ],
+      "what_to_look_for": "UInt16 chunk/subrecord length headers capable of exceeding 65,535 bytes under mod bloat; ReadRecordData/LoadDataEndian/ReadBuf reading unchecked sizes into fixed stack/heap buffers or count*sizeof(T) allocations; unsigned while (len > 0) { len -= step; } loops without len >= step guards.",
+      "why_it_breaks_in_viblivion": "Heavy mod lists push dynamic inventory, effect, string, or co-save chunks past 64 KB, and x64 stack cookies / --guard-heap trap unchecked ReadBuf overruns.",
+      "exemplars": [],
+      "stage4_runtime_proof": "Minimal .esp or @repro loop inflating record payload past 65,535 bytes (or boundary-length sandbox save fixture) under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + savescan validation."
+    },
+    {
+      "id": "PB-005",
+      "name": "64-Bit Port ABI, Pointer Truncation & Struct/Buffer Width Assumptions",
+      "invariant_axes": [
+        "X64_PORT_ABI",
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity": "CRITICAL",
+      "blast_radius": "Pointer collision/crash above 4 GB VA, stack smash on %p or fixed arrays, retail-incompatible .ess layout, or float32 time drift.",
+      "stage0_anchor_tags": [
+        "PTR_TO_32BIT_TRUNC",
+        "SIZEOF_PTR_IN_STREAM",
+        "FIXED_32BIT_SCRATCH_BUF"
+      ],
+      "what_to_look_for": "64-bit pointers (void*, TESForm*, NiAVObject*, hkpWorldObject*, uintptr_t) cast to UInt32/int/long/DWORD in hash keys, collision handles, comparators, or UI item data; sizeof(void*) or pointer-bearing structs serialized raw to .ess/.obse; fixed char buffers sized for 8-hex-digit 32-bit %p or legacy static arrays; float32 session-time accumulators.",
+      "why_it_breaks_in_viblivion": "Oblivion64.exe allocates heap and ASLR addresses above 0x1_0000_0000 where 32-bit casts discard upper bits, and 16-hex-digit %p doubles formatted pointer strings.",
+      "exemplars": [
+        "049b183",
+        "4b04c95",
+        "#139"
+      ],
+      "stage4_runtime_proof": "--guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (high-VA allocations) + @repro exercising the handle/hash/format/save site; ess_diff.py verifying binary record parity against 32-bit Retail .ess."
+    },
+    {
+      "id": "PB-006",
+      "name": "Mod-Scale & Load-Order Ceilings (0xFE/0xFF & Fixed Index Arrays)",
+      "invariant_axes": [
+        "MOD_LIMITS",
+        "BUFFER_ARITHMETIC"
+      ],
+      "severity": "HIGH",
+      "blast_radius": "Infinite UInt8 load loop at 255 plugins, OOB array read/write on files[0xFF] or fixed [255]/[256] tables, or 0xFFxxxxxx dynamic FormID collision.",
+      "stage0_anchor_tags": [
+        "UINT8_MOD_LOOP_WRAP",
+        "MOD_INDEX_FF_UNCHECKED",
+        "FIXED_ARRAY_255_256"
+      ],
+      "what_to_look_for": "UInt8 loop counters bounded by <= ucCompileIndex or < iFileCount; indexing TESDataHandler file arrays by formID >> 24 without filtering 0xFF runtime-created forms; fixed [255]/[256]/[512] stack/BSS arrays indexed by mod/slot/effect count without clamping; unguarded 0xFFxxxxxx dynamic FormID wraparound.",
+      "why_it_breaks_in_viblivion": "Modern modded setups run 200-254 plugins and high-churn scripted spawns that saturate legacy 8-bit indices and dynamic 0xFF FormID pools.",
+      "exemplars": [
+        "049b183"
+      ],
+      "stage4_runtime_proof": "Sandbox load-order fixture with 254-255 minimal dummy .esp files or @repro high-rate dynamic form creation loop under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks)."
+    },
+    {
+      "id": "PB-007",
+      "name": "Lock-Free Container, Hazard-Pointer & Intrusive Refcount Races",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity": "CRITICAL",
+      "blast_radius": "Multi-threaded UAF, double-delete on shared NiPointer<T>, or severed free-list node/key leaks during cell streaming.",
+      "stage0_anchor_tags": [
+        "LOCKFREE_DATA_BEFORE_CAS",
+        "DELETE_HEAD_DATA_ALIAS",
+        "SHARED_NIPTR_UNLOCKED"
+      ],
+      "what_to_look_for": "Unlocked cross-thread copy/assignment of shared NiPointer<T>; LockFreeMap/Queue methods zeroing node->Data before unlink CAS or aliasing pDeleteHead inside node->Data while lock-free readers inspect marked nodes; non-atomic or 32-bit interlocked ops on 64-bit shared state.",
+      "why_it_breaks_in_viblivion": "Modern multi-core CPUs + high-FPS unlocked main-loop cadence widen preemption windows between IO/clone workers and main-thread eviction.",
+      "exemplars": [
+        "G-164",
+        "G-165"
+      ],
+      "stage4_runtime_proof": "--guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + 2-core CPU affinity (0x3) stress run executing rapid exterior coc / pcb streaming @repro loops."
+    },
+    {
+      "id": "PB-008",
+      "name": "Cross-Thread Live-State & Load / Render / Clone Lock Gaps",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE",
+        "RENDER_RESOURCE",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity": "CRITICAL",
+      "blast_radius": "Access violation during cell transitions, save loads, or background cloning when worker/render threads read mutating scenegraph or light/cell lists.",
+      "stage0_anchor_tags": [
+        "UNLOCKED_SCENEGRAPH_MUTATE",
+        "LOAD_RENDER_LOCK_GAP",
+        "BG_CLONE_SHARED_LIST"
+      ],
+      "what_to_look_for": "Main-thread LoadGame, cell detach, or form teardown mutating NiNode children, NiDynamicEffect light lists, TESObjectCELL ref lists, or model/texture caches without the NiCriticalSection/BSCriticalSection held by BackgroundCloneThread, Havok, audio, or render submission threads.",
+      "why_it_breaks_in_viblivion": "Unlocked FPS (>60 Hz) and fast NVMe background IO drastically increase concurrent worker/render vs main-thread teardown overlap.",
+      "exemplars": [
+        "#126",
+        "#150"
+      ],
+      "stage4_runtime_proof": "Uncapped-FPS @repro loop rapidly alternating heavy exterior coc hops, pcb, and load under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks)."
+    },
+    {
+      "id": "PB-009",
+      "name": "Container Iterator Invalidation Across Re-Entrant Callbacks",
+      "invariant_axes": [
+        "ITERATOR_INVALIDATION",
+        "RAW_PTR_LIFETIME",
+        "OBSE_RUNTIME"
+      ],
+      "severity": "HIGH",
+      "blast_radius": "Immediate UAF reading iter->pNext from a freed list node or stale vector buffer during scripted combat, inventory, or magic callbacks.",
+      "stage0_anchor_tags": [
+        "LIST_WALK_REENTRANT_DISPATCH",
+        "VECTOR_ITER_CALLBACK_MUTATE"
+      ],
+      "what_to_look_for": "Walks over BSSimpleList, NiTPointerList, NiTPointerMap, NiTArray, or std::vector invoking gameplay/virtual/OBSE callbacks (Activate, Kill, RemoveItem, EquipItem, MoveTo, magic ticks, event handlers) that can synchronously erase/free the current or pre-fetched next node or reallocate the array.",
+      "why_it_breaks_in_viblivion": "x64 --guard-heap 1 immediately unmaps freed list nodes and vector slabs, faulting on iter = iter->GetNext() instead of reading stale 32-bit heap bytes.",
+      "exemplars": [],
+      "stage4_runtime_proof": "--guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + minimal .esp/.obse callback script removing or disabling the active and next container entries mid-dispatch via @repro."
+    },
+    {
+      "id": "PB-010",
+      "name": "Static / Singleton Pool Teardown Order & Leaked-Owner Quit UAF",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "RENDER_RESOURCE",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity": "MEDIUM-HIGH",
+      "blast_radius": "Deterministic 0xC0000005 crash on game exit (qqq) during CRT atexit static destruction.",
+      "stage0_anchor_tags": [
+        "STATIC_NIPTR_ARRAY",
+        "POOL_SHUTDOWN_BEFORE_ATEXIT",
+        "LEAK_GUARD_SKIPS_CLEAR"
+      ],
+      "what_to_look_for": "Static/global NiPointer<T> variables, arrays, or singletons destroyed by CRT atexit after WinMain shuts down custom backing pools (NiD3DPass/Shader pools, FormHeap, NiMemManager), especially when shutdown skips destroying a 'leaking' (refCount > 1) owner without clearing its static smart-pointer tables.",
+      "why_it_breaks_in_viblivion": "Pool shutdown unmaps backing slabs before ucrt runs dynamic atexit destructors, causing NiPointer::~NiPointer DecRefCount to fault on unmapped memory.",
+      "exemplars": [
+        "G-154",
+        "G-163"
+      ],
+      "stage4_runtime_proof": "Standalone Oblivion64.exe @repro exercising the subsystem to populate static smart-pointer slots followed by clean qqq quit; verify exit code 0 vs 0xC0000005 WER dump."
+    },
+    {
+      "id": "PB-011",
+      "name": "OBSE Ephemeral Reference, Command ABI & Co-Save Remapping Hazards",
+      "invariant_axes": [
+        "OBSE_RUNTIME",
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY",
+        "X64_PORT_ABI"
+      ],
+      "severity": "HIGH",
+      "blast_radius": "Crash or silent array/string/form corruption in OBSE scripted mods via stale InventoryReference*, bad downcasts, x64 register truncation, or unmapped co-save mod indices.",
+      "stage0_anchor_tags": [
+        "OBSE_EPHEMERAL_INVREF",
+        "OBSE_RAW_STATIC_CAST",
+        "OBSE_COSAVE_RESOLVE_MODIDX"
+      ],
+      "what_to_look_for": "Ephemeral InventoryReference TESObjectREFR* handles surviving frame boundaries or container edits; OBSE command handlers static_casting TESForm* args without OBLIVION_CAST/DYNAMIC_CAST + null checks or truncating 64-bit pointers into 32-bit script slots; .obse co-save loaders inserting unresolved FormIDs when ResolveModIndex fails.",
+      "why_it_breaks_in_viblivion": "Native x64 OBSE passes live 64-bit pointers across command/event boundaries while legacy handlers assume 32-bit widths and permissive heap reuse.",
+      "exemplars": [],
+      "stage4_runtime_proof": "Minimal .esp + OBSE script executed via @repro under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (container mutation across inv-ref use, wrong-type form arg, or dropped-plugin .obse reload)."
+    },
+    {
+      "id": "PB-012",
+      "name": "Unchecked Null / Uninitialized Deref on Rare World-State Transitions",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity": "MEDIUM-HIGH",
+      "blast_radius": "Deterministic null/uninitialized pointer crash during edge-case UI, magic, crime, missing-plugin load, or showracemenu transitions.",
+      "stage0_anchor_tags": [
+        "UNCHECKED_GETFORM_DEREF",
+        "UNCHECKED_GETPROCESS_CELL",
+        "PARTIAL_CTOR_UNINIT_PTR"
+      ],
+      "what_to_look_for": "Direct dereference of GetFormByNumericID(id), pActor->GetProcess(), pRef->GetParentCell(), or uninitialized member pointers reachable when an actor is disabled/dead/deleted mid-interaction, an optional plugin form is absent on LoadGame, or player process/skeleton rebuilds during showracemenu or arrest.",
+      "why_it_breaks_in_viblivion": "High-FPS frame pacing and modded save states hit transitional frames where process, parent-cell, or form lookup pointers are transiently null.",
+      "exemplars": [
+        "#131"
+      ],
+      "stage4_runtime_proof": "Standalone @repro console script driving the state collision (disable/kill/pcb/showracemenu mid-flow or dropped-.esp load) and verifying survival vs null deref."
+    }
+  ],
+  "negative_filters": [
+    {
+      "id": "FP-001",
+      "name": "Valid Two-Phase FormID-in-Pointer Swizzle (LoadGame -> InitLoadGame)",
+      "invariant_axes": [
+        "SAVELOAD_SYMMETRY",
+        "RAW_PTR_LIFETIME",
+        "X64_PORT_ABI"
+      ],
+      "action": "DROP",
+      "rule": "Storing a 32-bit numeric FormID in a pointer slot during LoadGame is valid vanilla serialization when every LoadGame exit leaves the slot nullptr or queued for InitLoadGame, InitLoadGame unconditionally resolves/nulls it via GetFormByNumericID/ConvertNumericID, and nothing dereferences it pre-InitLoadGame."
+    },
+    {
+      "id": "FP-002",
+      "name": "Proven Single-Thread-Only LockFreeMap / Container Instances",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE"
+      ],
+      "action": "DROP",
+      "rule": "LockFreeMap or LockFreeQueue defects require concrete multi-thread reachability; drop findings on instances accessed exclusively from a single thread (e.g., main-thread-only LODMap)."
+    },
+    {
+      "id": "FP-003",
+      "name": "Dead Preprocessor Branches on Windows x64 (VIBLIVION)",
+      "invariant_axes": [
+        "*"
+      ],
+      "action": "DROP",
+      "rule": "Never report code inside inactive #ifdef XENON, _XBOX, OBLIVION_1_0, TES_CS, #if 0, or #ifndef VIBLIVION branches compiled out of Windows x64 Oblivion64.exe."
+    },
+    {
+      "id": "FP-004",
+      "name": "Caller-Enforced Invariants / Dormant Helper Flaws",
+      "invariant_axes": [
+        "*"
+      ],
+      "action": "SHUNT_DORMANT_HAZARDS",
+      "rule": "If an internal helper lacks a null/bounds/lock check but 100% of reachable transitive callers in Oblivion64.exe enforce the precondition, shunt to dormant_hazards.jsonl (DORMANT_BY_CALLERS) and never mint S-n."
+    },
+    {
+      "id": "FP-005",
+      "name": "Benign Process-Exit-Only Memory Leaks Without Crash or Growth",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "TEARDOWN_ORDER",
+        "RENDER_RESOURCE"
+      ],
+      "action": "DROP",
+      "rule": "One-time singleton/static allocations left unfreed at WinMain exit are non-issues unless they accumulate mid-session (per frame/cell/load) or trigger an atexit destructor UAF after pool shutdown (PB-010)."
+    },
+    {
+      "id": "FP-006",
+      "name": "Intentional Vanilla 32-Bit FormID / UInt32 Values",
+      "invariant_axes": [
+        "X64_PORT_ABI",
+        "MOD_LIMITS",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "action": "DROP",
+      "rule": "FormID, TES4 fourCC tags, and OBSE array/string IDs are legitimately 32-bit UInt32 values on x64; only raw 64-bit pointer (T*/uintptr_t) truncation or unbounded size_t byte/count truncation is a bug."
+    },
+    {
+      "id": "FP-007",
+      "name": "ActiveEffect::Dispel(true) Does Not Unlink List Nodes",
+      "invariant_axes": [
+        "ITERATOR_INVALIDATION",
+        "RAW_PTR_LIFETIME"
+      ],
+      "action": "DROP",
+      "rule": "ActiveEffect::Dispel(true) only sets bFinished/bDone and calls Finish() without unlinking nodes from ActiveEffectList; do not flag list walks for iterator invalidation solely due to Dispel(true)."
+    },
+    {
+      "id": "FP-008",
+      "name": "TESSaveLoadGame::CreateBuffer(isize) Slab Is Non-Reallocating",
+      "invariant_axes": [
+        "SAVELOAD_SYMMETRY",
+        "BUFFER_ARITHMETIC"
+      ],
+      "action": "DROP",
+      "rule": "TESSaveLoadGame::CreateBuffer(isize) allocates a fixed non-reallocating per-form slab; caching UInt16* pcount across SaveGameData/SaveNumericID calls cannot dangle from reallocation."
+    },
+    {
+      "id": "FP-009",
+      "name": "ActiveEffectList Exists Strictly on MiddleHighProcess+ & PlayerCharacter",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "TEARDOWN_ORDER"
+      ],
+      "action": "DROP",
+      "rule": "BaseProcess::GetActiveEffectList() returns 0 on LowProcess/MiddleLowProcess; only MiddleHighProcess+ and PlayerCharacter own/serialize ActiveEffectList, so i < 2 caster cleanup scans are exact for ActiveEffect holders."
+    },
+    {
+      "id": "FP-010",
+      "name": "TESForm::GetTemporary() Tests FORM_Temporary (0x4000), Not 0xFFxxxxxx Refs",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "action": "DROP",
+      "rule": "TESForm::GetTemporary() checks FORM_Temporary (0x4000, scratch/preview forms), NOT 0xFFxxxxxx cell-temp/summoned/PlaceAtMe actors purged by pcb / UnLoadAllTempData."
+    },
+    {
+      "id": "FP-011",
+      "name": "bhkUnaryAction::operator*() Null-this Check Retained on MSVC x64",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "X64_PORT_ABI"
+      ],
+      "action": "DROP",
+      "rule": "bhkUnaryAction::operator*() (bhkUnaryAction.h:40) checks `this ? (hkUnaryAction*)phkObject : 0`, which MSVC retains on Windows x64 (proven non-crashing in S-11 / vib_run_13796). Inspect inline operator*()/wrapper methods before claiming a Windows x64 null-this crash (note latent Clang/GCC UB if relevant)."
+    },
+    {
+      "id": "FP-012",
+      "name": "Bypassed 32-Bit MemoryHeap Block Slab & MemoryPool Code Under VIBLIVION",
+      "invariant_axes": [
+        "X64_PORT_ABI",
+        "TEARDOWN_ORDER",
+        "CONCURRENCY_LOCKFREE"
+      ],
+      "action": "DROP",
+      "rule": "On VIBLIVION builds, MemoryHeap::InitHeap (MemoryHeap.cpp:430-439) sets uiHeapSize = 0 and bNoPools = 1 and returns early, permanently bypassing MemoryHeap's 28-bit Block slab allocator, all MemoryPool instances (g_apPoolsByAddress[addr >> 24], 4-byte pool alignment, DeletePools), and DeleteHeap slab unmapping at atexit."
+    },
+    {
+      "id": "FP-013",
+      "name": "Permanently-Null NiTArray::SetAt Function-Local Static NiPointer Sentinel",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "RAW_PTR_LIFETIME"
+      ],
+      "action": "DROP",
+      "rule": "Function-local `static NiPointer<T> null;` empty-slot sentinels inside `NiTArray<NiPointer<T>>::SetAt` specializations (e.g., NiD3DPass.cpp:96, NiD3DShaderConstantMap.cpp:84) are default-initialized to nullptr and never mutated; their atexit destructors check `if (m_pObject)` (false) and never touch destroyed NiTPool singletons."
+    }
+  ]
+}

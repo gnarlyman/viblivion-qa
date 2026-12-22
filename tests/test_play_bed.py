@@ -226,7 +226,7 @@ def test_wait_hour_is_fixed_and_validates_actual_mp_after_countdown_and_fade():
     assert [kind for _, kind in s.turns] == ["heal_wait_menu", "click", "heal_countdown", "heal_menu_fade"]
     assert result == dict(
         outcome="restored", steps=4, frames=sum(turn.frames for turn, _ in s.turns),
-        mp_before=20, mp_after=80, target_mp=80,
+        mp_before=20, mp_after=80, target_mp=80, hp_before=100, hp_after=100,
     )
     assert s.turns[0][0].lines == ["0 key_down 0x14", "3 key_up 0x14"]
 
@@ -245,6 +245,14 @@ def test_wait_hour_checks_need_and_safety_before_opening_menu(state, outcome):
     s.cur.update(state)
     assert care.wait_hour(s)["outcome"] == outcome
     assert not s.turns
+
+
+def test_wait_hour_waits_for_health_when_magicka_is_full():
+    s = _refill_session(_sleep_menu(label="Wait"))
+    s.cur.update(mp=80, hp=40, possessions={"max_mp": 80, "max_hp": 176})
+    with pytest.raises(StopIteration):  # the fixture runs out of frames once the menu is open
+        care.wait_hour(s)
+    assert [kind for _, kind in s.turns][:1] == ["heal_wait_menu"]
 
 
 @pytest.mark.parametrize("changed", [False, True])

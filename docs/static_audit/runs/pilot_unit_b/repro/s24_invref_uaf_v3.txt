@@ -1,0 +1,21 @@
+@repro S-24 v3 InventoryReference OnFrame Clean() after DoDeferredDelete() frees m_containerRef
+; Uses gold (0000000F) and Iron Dagger (00019171), prints diagnostics (GetItemCount, GetDisabled,
+; ar_Size of GetInvRefsForItem, and DeleteReference return value) to prove preconditions held.
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@ref box = player.PlaceAtMe 00024A62 1 80 0
+@wait 3s
+prid $box
+AddItem 0000000F 10
+AddItem 00019171 1
+Disable
+@wait 0.5s
+prid $box
+GetItemCount 0000000F
+GetDisabled
+Print (ar_Size (GetInvRefsForItem 0000000F))
+Print (DeleteReference)
+@wait 1s
+@echo Done: S-24 v3 did not crash.

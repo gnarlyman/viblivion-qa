@@ -277,6 +277,194 @@ def _is_on_path(session: Any, obs: dict[str, Any]) -> bool:
 
 REJOIN_MAX_DZ = 100.0  # a nearest node further above or below than this is another floor or ledge
 
+# AI-352 sig_p32: off the grid between a ramp and a walkway 400 above, every node within 750 was on another
+# level, so rejoin_path refused 7 times and the run stalled at full health. The hint said "go back the way you
+# came", which the model had no way to do. The harness keeps the way it came: one point per TRAIL_STEP walked,
+# in this cell, and rejoin_path first walks it back to the last point that was on the grid.
+TRAIL_STEP = 40.0
+TRAIL_MAX = 300
+RETRACE_ARRIVE = 45.0
+RETRACE_MAX_FRAMES = 1500
+RETRACE_HP_DROP = 10.0
+
+
+def note_trail(session: Any, obs: dict[str, Any]) -> None:
+    """Remember where the player walked: called with every new observation."""
+    pos = obs.get("pos")
+    cell = obs.get("cell_id")
+    if int(obs.get("mode", 1) or 0) != 1 or not isinstance(pos, list) or len(pos) < 3 or cell is None:
+        return
+    trail: list[tuple[str, list[float]]] = session.__dict__.setdefault("_trail", [])
+    here = [float(v) for v in pos[:3]]
+    # c29 t4475. Jumping against a closed gate left midair points
+    # that looked like a cliff on the way back. Only trim a short arc
+    # after landing within one trail step of its takeoff on the same floor.
+    if trail and trail[-1][1][2] > here[2] + 30:
+        for back, (prior_cell, point) in enumerate(reversed(trail[-4:]), 1):
+            if prior_cell != str(cell) or math.dist(here[:2], point[:2]) > TRAIL_STEP:
+                break
+            rise = point[2] - here[2]
+            if abs(rise) <= 10:
+                del trail[1 - back:]
+                break
+            if not 30 < rise <= 100:
+                break
+    if trail and trail[-1][0] == str(cell) and math.dist(trail[-1][1], here) < TRAIL_STEP:
+        return
+    trail.append((str(cell), here))
+    if len(trail) > TRAIL_MAX:
+        del trail[: len(trail) - TRAIL_MAX]
+
+
+def crosses_shaft(obs: dict, start: list[float], end: list[float]) -> bool:
+    """A visible target can be across the open center of the upper Blood Feast ring.
+
+    On the walk above the Runed Portal, grid nodes 75–119 have radii
+    655–778. In c41 we left the inner lip at radius 600. Test the whole
+    segment before taking a step. Allow a move back out from the edge.
+    """
+    if start[2] < 4100 or P.parse_hex_id(obs.get("cell_id")) != 0x1D0C8:
+        return False
+    x, y = start[:2]
+    dx, dy = end[0] - x, end[1] - y
+    toward = -(x * dx + y * dy)
+    if toward <= 0:
+        return False
+    t = min(1.0, toward / (dx * dx + dy * dy))
+    return math.hypot(x + t * dx, y + t * dy) < 620
+
+
+def _on_grid_near(grid: Any, pos: list[float]) -> bool:
+    """On the grid, judged by the edges of nodes within 400 only (cheap enough for every trail point)."""
+    pts = getattr(grid, "pts", None)
+    adj = getattr(grid, "adj", None)
+    if not pts or not adj or not hasattr(grid, "near"):
+        return False
+    for _, i in grid.near(pos[0], pos[1], 400.0):
+        a = pts[i]
+        for j in (adj[i] if i < len(adj) else ()):
+            if not (isinstance(j, int) and 0 <= j < len(pts)):
+                continue
+            b = pts[j]
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            length2 = dx * dx + dy * dy
+            t = 0.0 if length2 == 0 else max(
+                0.0, min(1.0, ((pos[0] - a[0]) * dx + (pos[1] - a[1]) * dy) / length2)
+            )
+            q = [a[0] + t * dx, a[1] + t * dy, a[2] + t * (b[2] - a[2])]
+            near_xy = math.hypot(pos[0] - q[0], pos[1] - q[1]) <= ON_PATH_DISTANCE
+            if near_xy and abs(pos[2] - q[2]) <= ON_PATH_DZ:
+                return True
+    return False
+
+
+def retrace_points(session: Any, grid: Any, obs: dict[str, Any]) -> list[list[float]]:
+    """The trail back, newest first, up to the last point in this cell that was on the grid; [] if none."""
+    cell = str(obs.get("cell_id"))
+    back: list[list[float]] = []
+    for c, p in reversed(session.__dict__.get("_trail") or ()):
+        if c != cell:
+            break
+        if back and p[2] - back[-1][2] > math.dist(p[:2], back[-1][:2]) + 30.0:
+            return []  # we dropped down here (sig_p32 fell 430 off the tower ramp): no walking back up
+        back.append(p)
+        if len(back) > 1 and _on_grid_near(grid, p):
+            return back[1:]  # back[0] is where we stand
+    return []
+
+
+def retrace(session: Any, grid: Any) -> dict[str, Any] | None:
+    """Walk the trail back to the grid. None when the trail has no on-grid point in this cell."""
+    wps = retrace_points(session, grid, session.cur)
+    return _walk_points(session, grid, wps) if wps else None
+
+
+def _walk_points(session: Any, grid: Any, wps: list[list[float]]) -> dict[str, Any]:
+    """Walk straight through `wps` in order, stopping as soon as the player is on the grid."""
+    obs = session.cur
+    start_cell = obs.get("cell_id")
+    start_interior = P.is_interior(obs)
+    hp0 = obs.get("hp")
+    near0 = skills._hostiles(obs, skills.HOSTILE_NEAR)
+    frames = steps = 0
+    k = 0
+    best = math.inf
+    stall = 0
+    outcome = "timeout"
+    while frames < RETRACE_MAX_FRAMES:
+        pos = obs.get("pos")
+        if not pos:
+            outcome = "invalid_sample"
+            break
+        # Skip points already passed: the furthest one back within reach.
+        while k + 1 < len(wps) and math.hypot(wps[k][0] - pos[0], wps[k][1] - pos[1]) < RETRACE_ARRIVE:
+            k += 1
+            best, stall = math.inf, 0
+        aim = wps[k]
+        d = math.hypot(aim[0] - pos[0], aim[1] - pos[1])
+        if k == len(wps) - 1 and d < RETRACE_ARRIVE:
+            outcome = "arrived"
+            break
+        if d < best - 5.0:
+            best, stall = d, 0
+        else:
+            stall += 1
+            if stall >= 6:
+                outcome = "stuck"
+                break
+        yaw = P.yaw_deg_of(obs) or 0.0
+        turn = skills.walk_step(session.seq, P.bearing_deg(pos, yaw, aim), skills.level_pitch(obs))
+        obs = session.step(turn, "walk")
+        frames += int(obs.get("frames_run", 0)) or skills.STEP_FRAMES
+        steps += 1
+        sr = str(obs.get("stop_reason", ""))
+        if sr.startswith(("menu_opened", "invalid_sample")):
+            outcome = sr.split("+")[0]
+            break
+        if skills._entered_other_space(obs, start_cell, start_interior):
+            outcome = "cell_changed"
+            break
+        hp = obs.get("hp")
+        if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and hp0 - hp >= RETRACE_HP_DROP:
+            outcome = "hp_drop"
+            break
+        if skills._hostiles(obs, skills.HOSTILE_NEAR) - near0:
+            outcome = "hostile_near"
+            break
+        if _on_grid_near(grid, obs.get("pos") or [0.0, 0.0, 0.0]):
+            outcome = "arrived"
+            break
+    return {"outcome": outcome, "steps": steps, "frames": frames, "retraced": k + 1, "of": len(wps)}
+
+
+def _best_rejoin_node(grid: Any, pos: list[float], skip: frozenset[int] = frozenset()) -> int | None:
+    """Pick the most walkable nearby pathgrid node, strongly avoiding upward cliff walls (dz > +24u).
+    Nodes in `skip` failed from here before."""
+    pts = getattr(grid, "pts", None) or []
+    adj = getattr(grid, "adj", None) or []
+    if not pts:
+        return None
+    px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
+    best_i: int | None = None
+    best_cost = float("inf")
+    cands = (
+        grid.near(px, py, 750.0)
+        if hasattr(grid, "near")
+        else [(math.hypot(float(pt[0]) - px, float(pt[1]) - py), i) for i, pt in enumerate(pts)]
+    )
+    for d_xy, i in cands:
+        if (i < len(adj) and not adj[i]) or i in skip:
+            continue
+        dz = float(pts[i][2]) - pz
+        if abs(dz) > REJOIN_MAX_DZ:
+            continue
+        # Penalize climbing steep upward cliffs/ledges (+8x cost above +24u) so we pick a flat/ramp node!
+        cost = float(d_xy) + 8.0 * max(0.0, dz - 24.0) + 1.5 * max(0.0, -dz - 40.0)
+        if cost < best_cost:
+            best_cost = cost
+            best_i = i
+    return best_i if best_i is not None else (None if skip else _nearest_node(grid, pos))
+
 
 def rejoin_path(session: Any) -> dict[str, Any]:
     """Follow the pathgrid route from off-grid terrain back to its nearest node."""
@@ -289,7 +477,26 @@ def rejoin_path(session: Any) -> dict[str, Any]:
     if info.get("on_pathgrid"):
         return {"outcome": "already_on_path", "steps": 0, "frames": 0}
     grid = skills.nav_for(session, obs)
-    idx = _nearest_node(grid, obs["pos"]) if grid is not None else None
+    sit_v1 = getattr(getattr(session, "opt", None), "decision_mode", "classic") == "situation-v1"
+    if sit_v1 and grid is not None and (back := retrace(session, grid)) is not None:
+        after = path_status(session, session.cur) or {}
+        back["rejoined"] = bool(after.get("on_pathgrid"))
+        back["via"] = "trail"
+        if back["rejoined"] or back["outcome"] in ("menu_opened", "cell_changed", "hp_drop", "hostile_near"):
+            return back
+        obs = session.cur  # part of the way back: try the nodes from here
+    # Nodes a rejoin from about here already failed to reach (sig_p27: three calls in a row picked the node
+    # 100 east and 50 up behind a rock lip, and each ended stuck).
+    failed: dict[tuple[str, int], list[float]] = session.__dict__.setdefault("_rejoin_failed", {})
+    cell = str(obs.get("cell_id"))
+    skip = frozenset(
+        i for (c, i), at in failed.items() if c == cell and math.dist(at[:2], obs["pos"][:2]) < 300.0
+    )
+    idx = (
+        (_best_rejoin_node(grid, obs["pos"], skip) if sit_v1 else _nearest_node(grid, obs["pos"]))
+        if grid is not None
+        else None
+    )
     if grid is None or idx is None:
         return {"outcome": "no_pathgrid", "steps": 0, "frames": 0}
     nearest = [float(v) for v in grid.pts[idx]]
@@ -312,8 +519,20 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         j for j in getattr(grid, "adj", [[]])[idx]
         if isinstance(j, int) and 0 <= j < len(grid.pts)
     ]
+    # The farthest neighbour on the node's own level: sig_p27 aimed past a node at z 50 for its neighbour at
+    # z 600 up the tower ramp, a climb it could not make.
+    level = [j for j in neighbours if abs(float(grid.pts[j][2]) - nearest[2]) < 100.0]
+    if sit_v1 and neighbours and not level:
+        # sig_p32 t919: the level node was 96 away, its neighbours 486-550 above. Aiming past it walked
+        # up the wrong slope off the grid. Walk to the node itself.
+        result = _walk_points(session, grid, [nearest])
+        after = path_status(session, session.cur) or {}
+        result.update(via_node=[round(v, 1) for v in nearest], rejoined=bool(after.get("on_pathgrid")))
+        if not result["rejoined"] and result["outcome"] in ("stuck", "timeout"):
+            failed[(cell, idx)] = [float(v) for v in obs["pos"][:3]]
+        return result
     target_idx = (
-        max(neighbours, key=lambda j: math.dist(obs["pos"][:3], grid.pts[j]))
+        max(level or neighbours, key=lambda j: math.dist(obs["pos"][:3], grid.pts[j]))
         if neighbours else idx
     )
     target = [float(v) for v in grid.pts[target_idx]]
@@ -324,6 +543,11 @@ def rejoin_path(session: Any) -> dict[str, Any]:
         target=[round(v, 1) for v in target],
         rejoined=bool(after.get("on_pathgrid")),
     )
+    if not result["rejoined"] and result.get("outcome") in ("stuck", "blocked", "timeout"):
+        failed[(cell, idx)] = [float(v) for v in obs["pos"][:3]]
+        if skip:
+            result["skipped_nodes"] = len(skip)
+        result["note"] = "That node is marked unreachable from here: the next rejoin_path tries another."
     return result
 
 

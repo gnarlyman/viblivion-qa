@@ -3,9 +3,9 @@ Sessions page").
 
 Built so that watching never costs the game or the WebUI anything noticeable:
 
-* Poll the session's status, event tail and write-once metadata. The detailed character sheet uses
+* Stream the shim's small vitals journal independently of the status and event polls. The character sheet uses
   a bounded cache of verified saves. The overview uses the much smaller level summaries.
-  `turns.jsonl` (megabytes of raw observations) is never read here. No read can make
+  Equipment uses a bounded tail of `turns.jsonl`. No read can make
   a session's write fail: the session never renames or replaces a file a reader can see (AI-3).
 * Every JSON answer carries an ETag; a poll with `If-None-Match` that finds nothing new gets 304 with no
   body. The page polls only while visible, one request at a time.
@@ -17,22 +17,27 @@ Built so that watching never costs the game or the WebUI anything noticeable:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
+import json
+import math
 import re
 import stat
 import struct
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import AsyncIterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
-from vibqa.play import advancement, agenda, checkpoints, journal, protocol, store
+from vibqa.play import advancement, agenda, apparel, checkpoints, journal, protocol, store
 from vibqa.play.judge import is_new_game_lineage
 from vibqa.probe_saves import inventory_count
 
@@ -106,6 +111,102 @@ def _model_obs(d: Path, st: dict[str, Any]) -> dict[str, Any]:
     ev = store.last_event(d) or {}
     mo = ev.get("model_obs") or st.get("model_obs")
     return mo if isinstance(mo, dict) else {}
+
+
+def _vitals(obs: Any) -> dict[str, float]:
+    if not isinstance(obs, dict):
+        return {}
+    caps = obs.get("possessions")
+    result = {}
+    for key in ("hp", "max_hp", "mp", "max_mp", "fatigue", "max_fatigue"):
+        value = obs.get(key)
+        if value is None and key.startswith("max_") and isinstance(caps, dict):
+            value = caps.get(key)
+        if type(value) in (int, float) and math.isfinite(value):
+            result[key] = value
+    return result
+
+
+@lru_cache(maxsize=128)
+def _vitals_tail(path: Path, sig: tuple[int, int]) -> dict[str, float]:
+    values = _vitals(journal.last_line(path, max_back=1024))
+    # The journal only grows. A slow list/detail response must not overwrite a newer push.
+    return {**values, "revision": sig[1]} if values else {}
+
+
+def _live_vitals(d: Path) -> dict[str, float]:
+    path = _local_file(d.parent, d.name, "vitals.jsonl")
+    return _vitals_tail(path, _sig(path)) if path else {}
+
+
+@lru_cache(maxsize=96)
+def _legacy_vitals(path: Path) -> dict[str, float]:
+    # Older shims wrote one immutable observation per action, often several per model turn.
+    try:
+        obs = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return _vitals(obs)
+
+
+def _with_saved_stamina(values: dict[str, float], node: dict) -> dict[str, float]:
+    """Estimate the unmodified maximum for pre-vitals shims from this character's checkpoint."""
+    if "fatigue" not in values or values.get("max_fatigue", 0) > 0:
+        return values
+    attrs = (node.get("advancement") or {}).get("attributes")
+    if not isinstance(attrs, dict):
+        return values
+    parts = [attrs.get(k) for k in ("Strength", "Willpower", "Agility", "Endurance")]
+    if not all(type(n) is int and n >= 0 for n in parts) or not sum(parts):
+        return values
+    return {**values, "max_fatigue": sum(parts), "fatigue_estimated": True}
+
+
+def _mailbox_vitals(d: Path, st: dict, *, ahead: bool = False) -> dict[str, float]:
+    seq, attempt = st.get("seq"), st.get("attempt", 0)
+    if type(seq) is not int or type(attempt) is not int or seq < 0 or attempt < 0:
+        return {}
+    folder = f"mailbox_attempt{attempt}" if attempt else "mailbox"
+    # The shim publishes complete, consecutive files by rename. Status can lag by 250 ms
+    # during a skill. Probe a bounded number of newer actions without scanning the directory.
+    path = _local_file(d.parent, d.name, folder, f"obs_{seq:06d}.json")
+    if ahead:
+        for _ in range(8):
+            newer = _local_file(d.parent, d.name, folder, f"obs_{seq + 1:06d}.json")
+            if not newer:
+                break
+            seq, path = seq + 1, newer
+    if not path or not (values := _legacy_vitals(path)):
+        return {}
+    return {**values, "revision": attempt * 1_000_000 + seq + 1}
+
+
+def _stream_snapshot(d: Path) -> dict[str, float]:
+    if live := _live_vitals(d):
+        return live
+    st = store.current_status(d) or {}
+    values = _mailbox_vitals(d, st, ahead=True)
+    if "fatigue" not in values or values.get("max_fatigue", 0) > 0:
+        return values
+    man = store.read_json_cached(d / "manifest.json") or {}
+    return _with_saved_stamina(values, _checkpoint(d, st, None, man))
+
+
+async def _vitals_stream(dirs: list[Path]) -> AsyncIterator[str]:
+    """One stream per visible page, independent of the number of active previews."""
+    previous = {}
+    ping = time.monotonic()
+    while True:
+        snapshots = await run_in_threadpool(lambda: {d.name: _stream_snapshot(d) for d in dirs})
+        changes = {sid: v for sid, v in snapshots.items() if v and v != previous.get(sid)}
+        if changes:
+            previous.update(changes)
+            yield f"data: {json.dumps(changes)}\n\n"
+            ping = time.monotonic()
+        elif time.monotonic() - ping >= 15:
+            yield ": keepalive\n\n"
+            ping = time.monotonic()
+        await asyncio.sleep(0.05)
 
 
 @lru_cache(maxsize=32)
@@ -304,6 +405,8 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
     man = store.read_json_cached(d / "manifest.json")
     opts = (man or {}).get("options") or {} if isinstance(man, dict) else {}
     mo = _model_obs(d, st)
+    node = _checkpoint(d, st, res if isinstance(res, dict) else None, man if isinstance(man, dict) else {})
+    vitals = _live_vitals(d) or _with_saved_stamina(_mailbox_vitals(d, st) or _vitals(mo), node)
     last = mo.get("last") if isinstance(mo.get("last"), dict) else {}
     lres = last.get("result") if isinstance(last.get("result"), dict) else {}
     state = st.get("state")
@@ -338,7 +441,8 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         "waiting_reason": st.get("waiting_reason"),
         "frame": _frame_url(sid, st.get("latest_frame")),
         "mode": mo.get("mode"),
-        "hp": mo.get("hp"),
+        "hp": vitals.get("hp"),
+        "vitals": vitals,
         "quest": (mo.get("quest") or {}).get("name") if isinstance(mo.get("quest"), dict) else None,
         "inventory": mo.get("inventory"),
         "guide_step": ((st.get("guidance") or {}).get("hint") or {}).get("step"),
@@ -363,7 +467,6 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
                 "cost_usd": res.get("cost_usd", card["cost_usd"]),
             }
         )
-    node = _checkpoint(d, st, res if isinstance(res, dict) else None, man if isinstance(man, dict) else {})
     level = (node.get("advancement") or {}).get("level") or (mo.get("last_checkpoint") or {}).get("level")
     card["level"] = level if type(level) is int and level > 0 else None
     card["gold"] = st.get("gold") if type(st.get("gold")) is int else None  # live, from the session status
@@ -382,9 +485,24 @@ def _card(d: Path, *, details: bool = False, active_only: bool = False) -> dict[
         location = "Cell " + str(cell)
     card["location"] = location or (f"Last save · {saved_place}" if saved_place else None)
     plan = _session_plan(d, st) if active or details else None
-    if plan:
+    cur_goal = st.get("goal") or (man.get("goal") if isinstance(man, dict) else None)
+    plan_src = plan.get("source_session") if isinstance(plan, dict) else None
+    plan_from_here = bool(plan) and (plan_src == sid or not plan_src)
+    if plan and not plan_from_here and isinstance(plan_src, str):
+        src_path = _local_file(d.parent, plan_src, "manifest.json")
+        try:
+            src_man = json.loads(src_path.read_text(encoding="utf-8")) if src_path else None
+        except (OSError, ValueError):
+            src_man = None
+        plan_from_here = isinstance(src_man, dict) and src_man.get("goal") == cur_goal
+    if plan and plan_from_here:
         goals = plan["goals"]
         card["priority"] = next((g["goal"] for g in goals if g["horizon"] == "short"), goals[0]["goal"])
+    else:
+        gtext = (man.get("goal_text") if isinstance(man, dict) else None) or st.get("goal_text") or ""
+        if isinstance(gtext, str) and gtext.strip():
+            first_sent = gtext.strip().split(". ", 1)[0].rstrip(".")
+            card["priority"] = first_sent[:120]
     if details:
         card["checkpoint_id"] = node.get("node_id")
         card["campaign"] = bool(node) and is_new_game_lineage(node.get("goal"))
@@ -415,6 +533,118 @@ class _ThumbCache:
             self.items.move_to_end(key)
             while len(self.items) > self.cap:
                 self.items.popitem(last=False)
+
+
+@lru_cache(maxsize=1)
+def _apparel_catalog() -> apparel.Catalog | None:
+    """Load Oblivion.esm weapon/armor catalog once for live equipped-gear readouts."""
+    for esm in (
+        Path(r"C:\Program Files (x86)\Steam\steamapps\common\Oblivion\Data\Oblivion.esm"),
+        Path(r"E:\SteamLibrary\steamapps\common\Oblivion\Data\Oblivion.esm"),
+        Path(r"D:\SteamLibrary\steamapps\common\Oblivion\Data\Oblivion.esm"),
+    ):
+        if esm.is_file():
+            try:
+                return apparel.load(esm)
+            except Exception:
+                return None
+    return None
+
+
+@lru_cache(maxsize=128)
+def _live_equipment_cached(path_str: str, sig: tuple[int, int]) -> dict[str, Any] | None:
+    """Tail-read the last 128 KB of turns.jsonl to extract live equipped weapons & armor from the game."""
+    p = Path(path_str)
+    size = sig[1]
+    if size <= 0:
+        return None
+    try:
+        with p.open("rb") as f:
+            f.seek(max(0, size - 131072))
+            chunk = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    lines = chunk.splitlines()
+    # Skip potentially partial first line if we seeked mid-file
+    if size > 131072 and lines:
+        lines = lines[1:]
+    pos_data: dict[str, Any] | None = None
+    turn_num: int | None = None
+    for raw_line in reversed(lines):
+        if not raw_line.strip():
+            continue
+        try:
+            rec = json.loads(raw_line)
+        except json.JSONDecodeError:
+            continue
+        for key in ("after", "before"):
+            obs = rec.get(key)
+            if isinstance(obs, dict):
+                poss = obs.get("possessions")
+                if isinstance(poss, dict) and isinstance(poss.get("items"), list):
+                    pos_data = poss
+                    turn_num = rec.get("turn")
+                    break
+        if pos_data is not None:
+            break
+    if pos_data is None:
+        return None
+    cat = _apparel_catalog()
+    weapons: list[dict[str, Any]] = []
+    armor: list[dict[str, Any]] = []
+    other: list[dict[str, Any]] = []
+    for it in pos_data.get("items") or ():
+        if not isinstance(it, dict) or it.get("equipped") is not True:
+            continue
+        fid = str(it.get("id") or "")
+        if cat is not None and fid in cat.weapons:
+            w = cat.weapons[fid]
+            weapons.append({
+                "id": fid,
+                "name": w.name,
+                "skill": w.skill,
+                "damage": round(w.damage, 1),
+                "speed": round(w.speed, 2),
+                "two_handed": w.two_handed,
+            })
+        elif cat is not None and fid in cat.by_id:
+            piece = cat.by_id[fid]
+            slots = ["head" if s == "hair" else s for s in piece.slots()]
+            if piece.base > 0:
+                armor.append({
+                    "id": fid,
+                    "name": piece.name,
+                    "kind": "Heavy" if piece.heavy else "Light",
+                    "slots": slots,
+                    "base_armor": round(piece.base, 1),
+                    "enchanted": piece.enchanted,
+                })
+            else:
+                other.append({"id": fid, "name": piece.name, "slots": slots})
+        else:
+            other.append({"id": fid, "name": fid, "slots": []})
+    slot_order = {"head": 0, "torso": 1, "legs": 2, "hands": 3, "feet": 4, "shield": 5}
+    armor.sort(key=lambda a: min((slot_order.get(s, 9) for s in a["slots"]), default=9))
+    heavy_count = sum(1 for a in armor if a["kind"] == "Heavy")
+    light_count = sum(1 for a in armor if a["kind"] == "Light")
+    return {
+        "turn": turn_num,
+        "weapons": weapons,
+        "armor": armor,
+        "other": other,
+        "heavy_count": heavy_count,
+        "light_count": light_count,
+        "base_armor_total": round(sum(a["base_armor"] for a in armor), 1),
+        "source": "live_game",
+    }
+
+
+def _live_equipment(d: Path) -> dict[str, Any] | None:
+    p = d / "turns.jsonl"
+    sig = _sig(p)
+    if sig == (0, 0):
+        return None
+    return _live_equipment_cached(str(p), sig)
 
 
 def _situation_snapshot(d: Path) -> dict | None:
@@ -459,12 +689,20 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         return v
 
     def session_dir(sid: str) -> Path:
-        if not store.SESSION_ID_RE.match(sid) or sid.startswith("_"):
+        if not store.SESSION_ID_RE.fullmatch(sid) or sid.startswith("_") or sid in (".", ".."):
             raise HTTPException(404, "Session not found")
         d = root / sid
         if all(_local_file(root, sid, name) is None for name in store.STATUS_FILES):
             raise HTTPException(404, "Session not found")
         return d
+
+    @app.get("/api/ai/vitals")
+    def ai_vitals(sid: list[str] = Query(min_length=1, max_length=64)) -> StreamingResponse:
+        dirs = [session_dir(name) for name in dict.fromkeys(sid)]
+        return StreamingResponse(
+            _vitals_stream(dirs), media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/api/ai/sessions")
     def ai_sessions(request: Request, recent: int = _RECENT_DEFAULT) -> Response:
@@ -493,6 +731,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
                     continue
                 sig.append((
                     d.name, st_sig, _sig(d / "result.json"), card["active"], card["level"], card["location"],
+                    card["vitals"],
                 ))
             hit = {"active": active, "recent": done, "_sig": sig}
             with lock:
@@ -531,9 +770,11 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         character = card.pop("_character")
         plan = card.pop("_plan")
         sit_sig = _sig(d / "situation" / "beliefs.jsonl")
+        turns_sig = _sig(d / "turns.jsonl")
         body = {
             "session": card,
             "decision_mode": man.get("decision_mode") or "classic",
+            "equipment": _live_equipment(d),
             "situation": _situation_snapshot(d),
             "character": character,
             "plan": plan,
@@ -582,7 +823,7 @@ def register_ai_routes(app: FastAPI, artifacts_root: Path, *, max_total_games: i
         }
         tag = _etag(
             sid, _status_sig(d), _sig(d / "events.jsonl"), _sig(d / "result.json"), review_sig, sit_sig,
-            body["character"], plan, since, limit
+            turns_sig, body["character"], plan, card["vitals"], since, limit
         )
         return _json(request, body, tag)
 

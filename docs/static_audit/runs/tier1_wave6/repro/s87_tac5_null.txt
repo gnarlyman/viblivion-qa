@@ -1,0 +1,10 @@
+@repro S-87 InventoryChanges::RemoveAllItems Loop 1 null pextra deref on tac 5
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+coc AnvilMorvaynsPeacemakers
+@wait 1.0s
+tac 5
+@wait 1.0s
+@echo Done: S-87 tac 5 did not crash.

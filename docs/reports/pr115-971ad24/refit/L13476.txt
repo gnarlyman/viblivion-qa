@@ -1,0 +1,34 @@
+== 2006-04-20 03:48:23  Shock bolt with verified caster  (E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\bolt240.txt)
+   Shock bolt with verified caster: 73 steps from E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\bolt240.txt
+   Recovery save: .\Saves\Repro_00001A60_633AA603\Restore.ess (load "Repro_00001A60_633AA603\Restore")
+   fixed step 1/240 s
+   $mark = FF0008FD  (player.PlaceAtMe 0000003B 1 300 0)
+   PASS  $mark.GetPos X = 4600.0000  (expected == 4600 +- 1)
+   PASS  $mark.GetPos Y = 63594.0000  (expected == 63594 +- 1)
+   PASS  0004E28E.GetPos X = 5349.8550  (expected == 5350 +- 10)
+   screenshot Repro_base.png
+   screenshot Repro_shock0.png
+   screenshot Repro_shock1.png
+   screenshot Repro_shock2.png
+   screenshot Repro_shock3.png
+   screenshot Repro_shock4.png
+   screenshot Repro_shock5.png
+   screenshot Repro_shock6.png
+   screenshot Repro_shock7.png
+   screenshot Repro_shock8.png
+   screenshot Repro_shock9.png
+   screenshot Repro_shock10.png
+   screenshot Repro_shock11.png
+   screenshot Repro_shock12.png
+   screenshot Repro_shock13.png
+   screenshot Repro_shock14.png
+   screenshot Repro_shock15.png
+   screenshot Repro_shock16.png
+   screenshot Repro_shock17.png
+   screenshot Repro_shock18.png
+   screenshot Repro_shock19.png
+   screenshot Repro_shock20.png
+   Shock bolt with verified caster: PASS (3 passed, 0 failed, 0 errors)
+
+
+

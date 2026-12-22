@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **ID** | `H-59` |
-| **Domain** | ~~Harness / QA~~ |
+| **Domain** | Harness / QA Comparator and Retail Oracle |
 | **Category / Title** | QA Comparator / Retail Oracle — Retail "Pitch" Was `Angle.y`: Every Scripted Look Up/Down Failed the Pitch Check |
 | **Status** | **COMPARATOR FIXED IN `viblivion-qa` (`harness/next-fixes-3`, `999888a`); stand-in `f20` logging still open** |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |

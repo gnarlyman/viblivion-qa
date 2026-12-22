@@ -1,0 +1,22 @@
+@repro Unobstructed Talos Bridge wheel outward detent at 15 FPS
+@fps 15
+tgm
+tai
+coc ICTalosBridge03
+fw 00038EEE 1
+set gamehour to 12
+set timescale to 0
+player.SetPos X 6200
+player.SetPos Y 63424
+player.SetPos Z 1030
+player.SetAngle Z 270
+player.SetAngle X 10
+@view first
+@wait 1.0s
+@expect player.IsThirdPerson == 0
+@wait 3.5s
+@expect player.IsThirdPerson == 1
+@screenshot wheel1
+@wait 2.5s
+@expect player.IsThirdPerson == 1
+@screenshot wheel2

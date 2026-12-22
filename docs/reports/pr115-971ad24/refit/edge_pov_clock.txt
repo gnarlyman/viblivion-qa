@@ -1,0 +1,53 @@
+@repro POV transitions and calendar boundaries
+@fps 240
+@view first
+@wait 24f
+@expect player.IsThirdPerson == 0
+; Rapid release + immediate re-press (two 1-frame taps separated by 1 frame -> 0 -> 1 -> 0)
+@press pov
+@wait 1f
+@release pov
+@wait 1f
+@press pov
+@wait 1f
+@release pov
+@wait 36f
+@expect player.IsThirdPerson == 0
+; Held vanity orbit (> fVanityModeDelay) + release -> returns to 1st person without extra toggle
+@press pov
+@wait 0.8s
+@release pov
+@wait 24f
+@expect player.IsThirdPerson == 0
+; Hour 8 exponent boundary at scale 1
+set gamehour to 7.9999
+set timescale to 1
+@let h8 = GameHour
+@wait 1s
+@print (GameHour - $h8) * 3600
+@expect (GameHour - $h8) * 3600 == 1 +- 0.015
+; Hour 16 exponent boundary at scale 1
+set gamehour to 15.9999
+set timescale to 1
+@let h16 = GameHour
+@wait 1s
+@print (GameHour - $h16) * 3600
+@expect (GameHour - $h16) * 3600 == 1 +- 0.015
+; Midnight rollover across 24.0
+set gamehour to 23.995
+set timescale to 30
+@let d0 = GameDaysPassed
+@wait 2s
+@print GameHour
+@print GameDaysPassed - $d0
+@expect GameHour < 0.03
+@expect GameDaysPassed - $d0 == 1
+; Mid-trial external reset to same float hour at slow scale 0.2
+set gamehour to 17
+set timescale to 0.2
+@wait 0.1s
+set gamehour to 17
+@let mid0 = GameHour
+@wait 1s
+@print (GameHour - $mid0) * 3600
+@expect (GameHour - $mid0) * 3600 == 0.2 +- 0.012

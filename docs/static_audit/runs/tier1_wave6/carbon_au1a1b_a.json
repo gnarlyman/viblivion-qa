@@ -1,0 +1,257 @@
+{
+  "batch": "au1a1b_a",
+  "conversation_id": "91f20793-f85e-47ce-b071-7a3fd30acd95",
+  "results": [
+    {
+      "packet_id": "PKT-au1a1b-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering & Arithmetic defense: Could TESForm::GetSaveSize(iflags) already include GetInitialDataSaveSize(apForm, iflags) or clamp below 65535 - 44 so UInt16 isize never wraps before CreateBuffer?",
+          "2. Caller/Precondition defense (FP-004): Do callers of UnloadForm (RemoveAllTempData, MoveRefToNewSpace, Actor) only pass forms whose GetInitialDataSaveSize is 0 or whose GetSaveSize cannot reach 65492..65535?",
+          "3. Platform/Buffer defense (FP-008): Could CreateBuffer dynamically grow or reserve slack space when SaveInitialData and apForm->SaveGame write past isize?",
+          "4. Upstream & Cross-Slice Deduplication defense: Is this merely a duplicate of S-1 (ExtraDataList::GetSaveSize UInt16 wrap), and does it overlap sibling batch au1a1a_a packet PKT-au1a1a-03 (TESSaveLoadGame::SaveGame:1018)?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. TESSaveLoadGame.cpp:5873-5874 and 1017-1018 explicitly add GetInitialDataSaveSize(apForm, iflags) (returning up to 0x2C = 44 bytes for moved/cell-changed refs or 0x24 = 36 bytes for created refs at 3285-3288) into UInt16 isize, and lines 5905-5909 verify pBuffer + 4 + isize == m_pBuffer after writing BufferHeader (4 B) + SaveInitialData + apForm->SaveGame(iflags). Thus any valid non-wrapped GetSaveSize in [65536 - initSize, 65535] (e.g. 65492..65535) wraps UInt16 isize modulo 65,536 to 0..43. 2. TESObjectCELL.cpp:1678, TESObjectREFR.cpp:600, and Actor.cpp:1774 pass non-persistent/created/moved TESObjectREFR instances directly to UnloadForm without size guards; ~8,185 distinct container item entries reach 65,500 bytes cleanly. 3. TESSaveLoadGame.cpp:2060-2066 allocates exact aiSize bytes (isize + 4 in UnloadForm, isize in SaveGame) via g_formHeap.AllocateMemory(aiSize, 1) with zero growth (FP-008), causing ~65 KB heap buffer overflow (or silent 0-byte record omission at SaveGame:1024 when isize wraps to 0). 4. Distinct from S-1 because ExtraDataList::GetSaveSize does not need to wrap (a container with ~8,185 distinct zero-ExtraDataList item entries has ExtraDataList::GetSaveSize == 0 while apForm->GetSaveSize is 65500 <= 65535), and UnloadForm triggers mid-gameplay during cell unload/pcb. CROSS-SLICE OVERLAP FLAG: The horizontal sibling TESSaveLoadGame::SaveGame (TESSaveLoadGame.cpp:1017-1035) directly overlaps sibling batch au1a1a_a packet PKT-au1a1a-03 and must be deduplicated/merged during minting."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::UnloadForm (and SaveGame sibling) UInt16 isize += GetInitialDataSaveSize wrap causes 65 KB heap buffer overflow on cell eviction / save [CROSS-SLICE OVERLAP: SaveGame:1018 overlaps PKT-au1a1a-03]",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:3285-3288): A created or moved non-persistent container/actor TESObjectREFR carries aiFlags with 0x2 (initSize = 36) or 0x80000000 | 0xC (initSize = 44) and valid non-wrapped apForm->GetSaveSize(iflags) in [65500, 65535] (or [65492, 65535]).",
+          "T1 (src/TESShared/TESObjectCELL.cpp:1678): Cell transition or console pcb invokes TESObjectCELL::RemoveAllTempData -> pSaveLoadGame->UnloadForm(pref) (or user saves via TESSaveLoadGame::SaveGame at src/TESShared/TESSaveLoadGame.cpp:1017).",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:5873-5874): UInt16 isize = apForm->GetSaveSize(iflags); isize += GetInitialDataSaveSize(apForm, iflags); wraps modulo 65,536 to 0..43 (e.g. 65500 + 36 -> 0, or 65500 + 44 -> 8).",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:5904): CreateBuffer(isize + 4) allocates only 4..47 bytes from g_formHeap (or in SaveGame:1024-1026, skips payload entirely when isize == 0 or allocates 1..43 bytes).",
+          "T4 (src/TESShared/TESSaveLoadGame.cpp:5905-5907): SaveGameData(&bufferHeader, 4), SaveInitialData(apForm, iflags), and apForm->SaveGame(iflags) write 65,540..65,583 bytes into the 4..47-byte heap slab, faulting immediately with 0xC0000005 under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load a minimal .esp defining 8,200 distinct MISC items and a script/batch populating a newly spawned non-persistent container ref (PlaceAtMe chest, aiFlags & 0x2 -> GetInitialDataSaveSize == 36) with ~8,185 distinct 1-count MISC items (no per-item ExtraDataList, isolating from S-1) so chest->GetSaveSize(iflags) lands in [65500, 65535].",
+            "Launch Oblivion64.exe --guard-heap 1, start or load in an exterior/test cell, spawn and populate the chest, then run `coc TestingHall` followed by `pcb` in the console to force TESObjectCELL::RemoveAllTempData -> TESSaveLoadGame::UnloadForm.",
+            "(Sibling SaveGame check): Before `pcb`, run `save wrap_repro` to exercise TESSaveLoadGame::SaveGame:1017-1035 (either crashing on 1..35-byte CreateBuffer overflow or producing a corrupt 0-byte change record at exact wrap 65500 + 36 == 65536)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 write access violation inside TESSaveLoadGame::SaveGameData / SaveInitialData / TESObjectREFR::SaveGame past the 4..47-byte CreateBuffer slab during `pcb` (UnloadForm:5904-5907), or savescan / ess_diff.py reporting a truncated 0-byte change record on `save wrap_repro`.",
+          "falsifying_oracle": "UnloadForm and SaveGame widen the accumulated size above 65,535 (or reject/cap cleanly) without heap page-fault under --guard-heap 1 and savescan validates intact change-record payload framing."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:1017-1035 (TESSaveLoadGame::SaveGame)",
+            "reason": "Identical UInt16 isize += GetInitialDataSaveSize(pform, header.iFlags) wrap causing 1..43-byte CreateBuffer heap overflow or silent iSize == 0 payload drop. NOTE: Overlaps sibling batch au1a1a_a packet PKT-au1a1a-03; deduplicate during minting."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Mobile/PlayerCharacter.cpp:6131",
+            "reason": "Calls CreateBuffer(isize + 4) from a 16-bit GetSaveSize result and shares the 64 KB change-record BufferHeader::iSize ceiling."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:1678 (RemoveAllTempData), src/TESShared/TESObjectREFR.cpp:600 (MoveRefToNewSpace), src/Oblivion/AI/Actor.cpp:1774",
+            "reason": "Mid-gameplay cell-unload and actor-transition call sites invoking TESSaveLoadGame::UnloadForm without overflow protection."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::UnloadForm` (and `SaveGame` Sibling) `UInt16` `isize += GetInitialDataSaveSize` Wrap Causes 65 KB Heap Overflow\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n> **Cross-Slice Dedup Note:** Primary sink is `TESSaveLoadGame::UnloadForm` (`TESSaveLoadGame.cpp:5873-5908`); horizontal sibling `TESSaveLoadGame::SaveGame` (`TESSaveLoadGame.cpp:1017-1035`) overlaps sibling batch `au1a1a_a` (`PKT-au1a1a-03`) and should be merged into one issue at mint time. Distinct from `S-1` (`ExtraDataList::GetSaveSize` internal wrap): triggers even when `apForm->GetSaveSize(iflags)` returns a valid non-wrapped size in `65492..65535`.\n\n## Summary & Static Proof\nIn `TESSaveLoadGame::UnloadForm` (`src/TESShared/TESSaveLoadGame.cpp:5873-5907`) and `TESSaveLoadGame::SaveGame` (`1017-1035`), `apForm->GetSaveSize(iflags)` is stored in `UInt16 isize` and incremented in-place by `GetInitialDataSaveSize(apForm, iflags)` (up to `0x2C` = 44 bytes for moved refs or `0x24` = 36 bytes for created refs, lines `3272-3292`). When `GetSaveSize(iflags)` lies in `[65536 - initSize, 65535]`, `isize` wraps modulo `65,536` to `0..43`. `UnloadForm` then calls `CreateBuffer(isize + 4)` (allocating `4..47` bytes on `g_formHeap`) and writes `65,536 + isize + 4` bytes past the fixed slab (`0xC0000005` under `--guard-heap 1`). `SaveGame` either overflows `CreateBuffer(isize)` by `65,536` bytes or (`isize == 0`) writes `iSize = 0` and silently drops the entire form record from `.ess`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESSaveLoadGame.cpp:3285-3288`):** Spawned/moved container or actor ref (`aiFlags` `0x2` or `0x80000000 | 0xC`) reaches valid `apForm->GetSaveSize(iflags)` in `[65500, 65535]` (or `[65492, 65535]`).\n- **T1 (`src/TESShared/TESObjectCELL.cpp:1678`):** Cell detach / `pcb` calls `RemoveAllTempData` -> `UnloadForm(pref)`.\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:5873-5874`):** `isize += GetInitialDataSaveSize(...)` wraps `UInt16` to `0..43`.\n- **T3 (`src/TESShared/TESSaveLoadGame.cpp:5904-5907`):** `CreateBuffer(isize + 4)` allocates `4..47` bytes; `SaveGameData` + `SaveInitialData` + `apForm->SaveGame` overflow the heap slab by `65,536` bytes.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` defining ~8,200 distinct `MISC` items.\n- **Steps:** Spawn a non-persistent container (`PlaceAtMe`), populate ~8,185 distinct 1-count items (no per-item `ExtraDataList`) so `GetSaveSize` falls in `[65500, 65535]`, then execute `coc TestingHall` and `pcb` (or `save wrap_repro`).\n- **Oracle:** Immediate `0xC0000005` heap write AV past the `CreateBuffer` guard page in `UnloadForm` (or 0-byte record corruption in `.ess` on exact `65,536` wrap in `SaveGame`).\n\n## Proposed Fix & Ripple Surface\n- Accumulate `UInt32 totalSize = (UInt32)apForm->GetSaveSize(iflags) + GetInitialDataSaveSize(apForm, iflags);` in both `UnloadForm` (`5873`) and `SaveGame` (`1017`), allocate `CreateBuffer` using the `UInt32` total so heap memory never overflows, and guard/widen the 16-bit `BufferHeader::iSize` / `.ess` record size ceiling (`> 0xFFFF`). Audit `PlayerCharacter.cpp:6131` and all `GetSaveSize` callers."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1b-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Arithmetic/Format defense: Does TESDataHandler cap global variables below 8,192 so UInt16 usSize = icount * 8 + 2 and UInt16 isize = icount * 8 can never wrap modulo 65,536?",
+          "2. Allocator defense: In LoadGlobals at icount == 8192 (isize == 0), does g_formHeap.AllocateMemory(0, 1) return nullptr and abort cleanly via Error() before the read loop?",
+          "3. Preprocessor/Platform defense (FP-003): Is the UInt16 usSize / isize calculation inside an inactive #ifdef XENON or pre-1.2 branch?",
+          "4. Upstream Deduplication defense: Open PR #71 addresses SaveGlobals/LoadGlobals \u2014 does COVERED_BY_OPEN_PR(#71) refute minting?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. TESSaveLoadGame.cpp:5065-5077 walks the unbounded TESDataHandler::GetGlobalList() BSSimpleList into UInt16 icount and truncates icount * 8 + 2 into UInt16 usSize; at icount >= 8192 (reachable in large modded load orders or a single test .esp/.ess), usSize wraps modulo 65,536 (e.g. 8192 * 8 + 2 -> 2), overflowing CreateBuffer(usSize) by 64..448 KB and truncating the .ess write at line 5096 (SaveBuffer(..., usSize)). 2. At LoadGlobals:8463-8466, icount == 8192 sets UInt16 isize = 0; MemoryHeap.cpp:693-705 (GuardHeap::Alloc) rounds size 0 to a non-null 16-byte page-guarded block (and CRT malloc(0) is non-null), so Error() is skipped, LoadBuffer reads 0 bytes, and loop 8469-8483 reads 65,536 bytes past ptempBuffer (0xC0000005 at byte 16 under --guard-heap 1). 3. Both paths are active in Windows x64 v1.2.0416 (OBLIVION_VERSION >= OBLIVION_1_2_0214, non-XENON). 4. Per Stage-3 contract, COVERED_BY_OPEN_PR(#71) is not a refutation while #71 remains unmerged on origin/main."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::SaveGlobals and LoadGlobals UInt16 byte-size multiplication wrap at >= 8,192 globals causes 64..448 KB heap overflow and .ess corruption",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "COVERED_BY_OPEN_PR(#71)",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:5055-5075): Active load order contains >= 8,192 TESGlobal (GLOB) forms in pDataHandler->GetGlobalList() (e.g. icount == 8192).",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:7265): Player saves game, invoking SaveGlobalData -> SaveGlobals(apFile).",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:5077-5079): UInt16 usSize = icount * 8 + 2 wraps 65,538 -> 2; CreateBuffer(2) allocates a 2-byte slab (16-byte guard-aligned block under --guard-heap 1).",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:5084-5096): SaveGameData(&uiCount, 2) plus 8,192 iterations of SaveNumericID + SaveGameData write 65,538 bytes into the 2-byte slab (immediate 0xC0000005 AV at byte 16 under --guard-heap 1; or on standard heap, SaveBuffer writes only 2 bytes to disk, corrupting the .ess stream).",
+          "T4 (src/TESShared/TESSaveLoadGame.cpp:8461-8475): On LoadGame -> LoadGlobalData:7587 -> LoadGlobals, reading icount == 8192 computes UInt16 isize = 8192 * 8 -> 0, allocates 0 bytes (16 bytes under GuardHeap), reads 0 bytes from disk, and executes 8,192 8-byte reads past ptempBuffer (0xC0000005 read AV at byte 16)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Generate a minimal valid .esp plugin containing 8,000 dummy GLOB records (pushing total loaded TESGlobal count with Oblivion.esm past 8,192).",
+            "Launch Oblivion64.exe --guard-heap 1 with the .esp enabled, start a new game or load a cell (`coc TestingHall`), and run console `save globals_overflow` to trigger SaveGlobals.",
+            "(LoadGlobals check): Prepare or load a minimal .ess global-section fixture with UInt16 icount = 8192 and 8192 * 8 bytes of global entries under Oblivion64.exe --guard-heap 1 via `load globals_load_repro`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 write AV inside TESSaveLoadGame::SaveGlobals (SaveNumericID/SaveGameData writing byte 16 past CreateBuffer(2)) on `save`, and deterministic 0xC0000005 read AV inside TESSaveLoadGame::LoadGlobals at i == 2 on `load`.",
+          "falsifying_oracle": "Both `save` and `load` with >= 8,192 active GLOB records complete cleanly under --guard-heap 1 with all 8,192 global values preserved across round-trip."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:7202-7214 (SAVE_GLOBAL_SECTION)",
+            "reason": "Uses UInt16 isize for TES, ProcessLists, and Regions global sections (PR #71 also patches TESRegion weather sizing)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:5065-5071 (SaveGlobals icount accumulator) & 7265,7587 (SaveGlobalData / LoadGlobalData)",
+            "reason": "UInt16 icount++ itself wraps modulo 65,536 at >= 65,536 globals while the write loop at 5086 iterates every node in pglobals without stopping at icount."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::SaveGlobals` / `LoadGlobals` `UInt16` Byte-Size Multiplication Wrap at `>= 8,192` Globals\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `COVERED_BY_OPEN_PR(#71)` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::SaveGlobals` (`src/TESShared/TESSaveLoadGame.cpp:5065-5096`) serializes a `UInt16` global count (`0..65535`) followed by `8` bytes per `TESGlobal`, up to `524,282` bytes total. However, line `5077` truncates `icount * 8 + 2` into `UInt16 usSize`, wrapping modulo `65,536` whenever `icount >= 8192` (at `8192`, `usSize == 2`), causing `CreateBuffer(usSize)` to overflow by `64..448 KB` and truncating the `.ess` section written by `SaveBuffer`. Symmetrically, `TESSaveLoadGame::LoadGlobals` (`8461-8484`) computes `UInt16 isize = icount * 8;` (wrapping to `0` at `icount == 8192`), allocates a undersized slab (`16` bytes under `GuardHeap::Alloc` for `size == 0`), reads `isize` bytes, and overreads the heap buffer by `64..448 KB` while desynchronizing the `BSFile` stream. Tracked while open PR `#71` remains unmerged on `origin/main`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESSaveLoadGame.cpp:5055-5075`):** Load order defines `>= 8,192` `TESGlobal` records (`icount == 8192`).\n- **T1 (`src/TESShared/TESSaveLoadGame.cpp:5077-5079`):** `SaveGlobals` computes `UInt16 usSize = 8192 * 8 + 2` -> `2` and calls `CreateBuffer(2)`.\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:5084-5096`):** Loop writes `65,538` bytes into the 2-byte slab (`0xC0000005` under `--guard-heap 1`, or writes 2 truncated bytes to `.ess`).\n- **T3 (`src/TESShared/TESSaveLoadGame.cpp:8463-8475`):** `LoadGlobals` computes `UInt16 isize = 8192 * 8` -> `0`, reads `0` bytes, and reads `65,536` bytes past `ptempBuffer` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` containing `8,000` dummy `GLOB` records.\n- **Steps:** Launch with the `.esp` active, enter `coc TestingHall`, and execute `save globals_overflow` (and test `LoadGlobals` against an `8,192`-global `.ess` fixture).\n- **Oracle:** Immediate `0xC0000005` heap write AV in `SaveGlobals` at byte 16 and `0xC0000005` heap read AV in `LoadGlobals` at byte 16.\n\n## Proposed Fix & Ripple Surface\n- Widen `usSize` / `isize` to `UInt32` (`(UInt32)icount * 8 + 2` and `(UInt32)icount * 8`), cap `icount` collection cleanly at `0xFFFF` so `UInt16 icount` cannot wrap and desynchronize from the write loop, and guard `isize == 0` in `LoadGlobals` (matching open PR `#71`). Audit `SAVE_GLOBAL_SECTION` (`7202-7214`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1b-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Screenshot Dimension defense: Does TakeSaveGameScreenShot always emit iheight <= iwidth so ReadSaveGameData's square NiPixelData(iwidth, iwidth) allocation is always large enough for iheight * iwidth * 3 bytes?",
+          "2. Menu String Length defense (FP-004): Even if PR #144 fixes ReadSaveGameData bounds and NUL termination, can pPlayername + pLocationname + pLevel + pDay + pFileDate ever exceed char TempString[0x12C] (300 bytes) in LoadgameMenu::UpdatePictureText and SaveMenu::UpdatePictureText?",
+          "3. Nullability defense: Can NiSourceTexture::Create(ppixelData, prefs) ever return nullptr before ptexture->IncRefCount()?",
+          "4. Upstream Deduplication defense: Does S-52 (Main.cpp MAX_PATH) or open PR #144 eliminate this defect?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Main.cpp:4005-4039 (TakeSaveGameScreenShot) computes fRatio = ScreenHeight / ScreenWidth and sets the second dimension (*apWidth, serialized as iheight) to 256 * fRatio while locking a fixed 256x256 offscreen surface; on any portrait window (ScreenHeight > ScreenWidth, e.g. 720x1280 -> 455 > 256), TakeSaveGameScreenShot itself overreads kRect.pBits by 203,776 bytes AND writes iwidth=256, iheight=455 into .ess, causing ReadSaveGameData:6193-6195 to allocate NiPixelData(256, 256) (196,608 B) and copy 349,440 B (152,832-byte heap write overflow). 2. LoadMenu.cpp:106-145 and SaveMenu.cpp:800-826 declare char TempString[0x12C] (300 B) alongside char pPlayername[0x12C] and char pLocationname[0x12C]; valid .ess UInt8-length strings hold up to 254 chars each (valid even after PR #144), so sprintf(TempString, \"%s\\n%s\\n%s\\n%s\\n%s\", ...) writes up to ~556 bytes into a 300-byte stack array (unfixed in PR #144), and clength == 0 leaves pPlayername uninitialized on origin/main. 3. NiSourceTexture.cpp:403-407 returns 0 when ms_bPreload && !CreateRendererData(), crashing ptexture->IncRefCount() at 6201. 4. Distinct from S-52 (path MAX_PATH); PR #144 fixes ReadSaveGameData only, leaving LoadMenu.cpp:145, SaveMenu.cpp:826, and Main.cpp:4005-4039 unfixed (OVERLAPS_OPEN_PR(#144)_STILL_PRESENT)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Save preview pipeline overflows: ReadSaveGameData square NiPixelData heap overflow, TakeSaveGameScreenShot portrait overread, and LoadMenu/SaveMenu TempString[0x12C] stack overflow",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "RENDER_RESOURCE"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Misc/Main.cpp:4005-4039): Running in a portrait resolution (e.g. 720x1280, fRatio = 1.777), saving invokes TakeSaveGameScreenShot, which locks a 256x256 offscreen surface (262,144 B) but scales output height (*apWidth) to 455, reading 465,920 B from kRect.pBits (203,776-byte OOB read) and saving iwidth=256, iheight=455 to .ess.",
+          "T1 (src/Oblivion/Interface/Menus/LoadMenu.cpp:144): Opening LoadMenu (or SaveMenu at src/Oblivion/Interface/Menus/SaveMenu.cpp:825) calls GetSaveGameData -> TESSaveLoadGame::ReadSaveGameData with uninitialized stack char[0x12C] buffers.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:6122-6146): ReadSaveGameData copies UInt8 clength bytes into apPlayerName/apLocationName without NUL-termination (and writes 0 bytes to apPlayerName when clength == 0, leaving stack garbage) or remaining-buffer checks against aiSize.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:6193-6201): ReadSaveGameData allocates square new NiPixelData(256, 256, RGB24, 1, 1) (196,608 B), copies 455 * 256 * 3 = 349,440 B into ppixelData->GetPixels() (152,832-byte heap write overflow), and calls ptexture->IncRefCount() without checking NiSourceTexture::Create() for nullptr.",
+          "T4 (src/Oblivion/Interface/Menus/LoadMenu.cpp:145 & SaveMenu.cpp:826): Even when ReadSaveGameData succeeds on valid NUL-terminated 160-char player and cell names (still present with PR #144), sprintf(TempString, \"%s\\n%s\\n%s\\n%s\\n%s\", ...) writes > 350 bytes into char TempString[0x12C] (300 B), overflowing the stack frame."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Portrait heap overflow repro (zero external files): Configure windowed portrait resolution (iSize W=720, iSize H=1280, bFull Screen=0), launch Oblivion64.exe --guard-heap 1, load/start a game, run `save portrait_repro`, then open the Load Game menu and highlight `portrait_repro`.",
+            "Menu stack overflow repro (verifies defect still present with PR #144): Place a .ess file in Saves\\ whose header has valid NUL-terminated 180-char playerName and 180-char locationName (or save inside a minimal .esp cell with a 180-char FULL name and 150-char player name), launch Oblivion64.exe, open the Load or Save menu, and highlight that save."
+          ],
+          "confirming_oracle": "Portrait repro triggers deterministic 0xC0000005 AV in TakeSaveGameScreenShot (reading past 256x256 kRect.pBits) or in ReadSaveGameData:6195 (writing 349,440 B into 196,608-B NiPixelData under --guard-heap 1). Long-name repro triggers deterministic 0xC0000409 STATUS_STACK_BUFFER_OVERRUN (/GS fastfail) on return from LoadgameMenu::UpdatePictureText / SaveMenu::UpdatePictureText.",
+          "falsifying_oracle": "Portrait-aspect save creation and Load/Save menu preview rendering complete with zero page-heap faults under --guard-heap 1, and highlighting a save with 200-char player + 200-char location names truncates cleanly without stack-cookie failure."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Interface/Menus/LoadMenu.cpp:106-146 (LoadgameMenu::UpdatePictureText) & src/Oblivion/Interface/Menus/SaveMenu.cpp:800-827 (SaveMenu::UpdatePictureText)",
+            "reason": "Identical twin stack buffers (TempString[0x12C], uninitialized pPlayername[0x12C]) and unbounded sprintf calls; neither is patched by open PR #144."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:3989-4041 (TakeSaveGameScreenShot) & src/TESShared/TESSaveLoadGame.cpp:1375 (LoadGame)",
+            "reason": "TakeSaveGameScreenShot produces iheight > iwidth on portrait aspect ratios while overreading its 256x256 offscreen surface (unfixed in PR #144); LoadGame:1375 passes m_SavedPlayerData.pPlayerName[260] into ReadSaveGameData."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Save Preview Pipeline Overflows (`ReadSaveGameData` Square `NiPixelData`, `TakeSaveGameScreenShot` Portrait Overread & `LoadMenu`/`SaveMenu` `TempString[0x12C]` Stack Smash)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`, `RENDER_RESOURCE`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nThree coupled buffer/null defects exist across `.ess` header screenshot generation, header deserialization, and Load/Save menu preview formatting:\n1. **`ReadSaveGameData` (`src/TESShared/TESSaveLoadGame.cpp:6122-6201`, covered in open PR `#144`):** Allocates square `new NiPixelData(iwidth, iwidth, ...)` (`6193`) instead of `(iwidth, iheight, ...)` and copies unchecked `iheight * iwidth * 3` bytes into it (`6195`), lacks `aiSize` remaining-byte checks and string NUL-termination / `clength == 0` initialization of `apPlayerName`, and dereferences `NiSourceTexture::Create()` (`6200-6201`) without a null check (`NiSourceTexture.cpp:407`).\n2. **`TakeSaveGameScreenShot` (`src/Oblivion/Misc/Main.cpp:3989-4041`, STILL PRESENT beyond PR `#144`):** Creates a `256x256` offscreen surface (`kRect.pBits`), computes `uiWidth = 256 * (ScreenHeight / ScreenWidth)` (actual screenshot height), and on portrait windows (`ScreenHeight > ScreenWidth`) reads past `256x256x4` bytes of `kRect.pBits` (`4039`) while writing `iheight > iwidth` into `.ess`.\n3. **`LoadgameMenu::UpdatePictureText` (`LoadMenu.cpp:106-145`) & `SaveMenu::UpdatePictureText` (`SaveMenu.cpp:800-826`, STILL PRESENT beyond PR `#144`):** Formats five strings (`pPlayername`, `pLocationname` \u2014 up to `254` chars each \u2014 plus `pLevel`, `pDay`, `pFileDate`) via unbounded `sprintf` into `char TempString[0x12C]` (`300` bytes), smashing the stack by up to `~256` bytes.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/Misc/Main.cpp:4005-4039`):** Saving in a `720x1280` portrait window overreads `256x256` `kRect.pBits` by `203,776` B and writes `iwidth=256, iheight=455` to `.ess`.\n- **T1 (`src/TESShared/TESSaveLoadGame.cpp:6193-6195`):** Highlighting the save in Load/Save menu allocates `NiPixelData(256, 256)` (`196,608` B) and copies `349,440` B (`152,832`-B heap write overflow).\n- **T2 (`src/Oblivion/Interface/Menus/LoadMenu.cpp:145`, `SaveMenu.cpp:826`):** Highlighting any save whose valid player + location names exceed ~260 combined chars writes `> 300` B into `char TempString[300]`, corrupting the stack cookie (`0xC0000409`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Portrait Repro:** Run `Oblivion64.exe --guard-heap 1` in windowed `720x1280`, run `save portrait_repro`, and open Load Game menu -> immediate `0xC0000005` heap/surface AV.\n- **Stack Overflow Repro:** Place a `.ess` with valid NUL-terminated 180-char player and location names in `Saves\\`, open Load or Save menu, and select it -> deterministic `0xC0000409` `/GS` stack-overrun crash.\n\n## Proposed Fix & Ripple Surface\n- Land PR `#144`'s `ReadSaveGameData` bounds/NUL/null-texture fixes (using `(iwidth, iheight)` dimensions), clamp/scale portrait dimensions in `TakeSaveGameScreenShot` (`Main.cpp:4005-4039`) so both dimensions stay `<= 256` (within the offscreen surface pitch/height), zero-init `pPlayername`/`pLocationname`, and widen `TempString` + use `snprintf(TempString, sizeof(TempString), ...)` in both `LoadMenu.cpp:145` and `SaveMenu.cpp:826`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1b-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Loop Progress defense: Inside GenerateSaveGameFileName's do..while (!bFree) loop, could pPlayer->GetTotalPlayingTime() or m_iNextSaveNumber advance across iterations so acName changes and exits the loop before iTry == 99999?",
+          "2. Caller/Collision Precondition defense (FP-004): Does GetNextSaveNumber() always return a save number strictly higher than every Save N - ... .ess filename on disk, making an iTry == 0 filename collision impossible?",
+          "3. Stack Buffer Size defense: Are acName[0x104] and acPath[MAX_PATH] guaranteed sufficient when iTry == 0?",
+          "4. Upstream Deduplication defense: Is this duplicate of S-52 (Main.cpp MAX_PATH) or refuted by open PR #144?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. TESSaveLoadGame.cpp:4850 passes 8 arguments to sprintf(acName, \"Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i\", ..., acSuffix) with only 7 format specifiers, silently dropping acSuffix. While paused in SaveMenu and spinning synchronously on the main thread inside GenerateSaveGameFileName, m_iNextSaveNumber (non-zero after iTry == 0 at 4846-4847) and PlayerCharacter::GetTotalPlayingTime() (paused menu simulation, plus 100,000 cached Win32 GetFileAttributes checks execute in well under 1 second) remain unchanged, so acPath never changes, hanging forever and overflowing char acSuffix[8] at iTry == 99999 (\" #100000\\0\" = 9 bytes) and beyond. 2. GetNextSaveNumber() (2365-2405) reads internal .ess header isavegameNumber, NOT filenames: any renamed/copied quicksave or autosave (header number 0) or pre-existing colliding filename leaves m_iNextSaveNumber colliding on iTry == 0. 3. Independently on iTry == 0, unbounded sprintf into char acName[0x104] (4850) and char acPath[MAX_PATH] (4865) overflows on long player/cell names + personal document paths. 4. Distinct from S-52 (Main.cpp); COVERED_BY_OPEN_PR(#144) is tracked until #144 merges (cross-slice note: caller PrepForLoadSave:2520 is covered in sibling PKT-au1a1a-02)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::GenerateSaveGameFileName drops acSuffix in sprintf format string, causing infinite retry hang and acSuffix[8] / acName / acPath stack buffer overflows",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "COVERED_BY_OPEN_PR(#144)",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:2365-2405): Saves\\ contains a file matching the next generated save name (e.g. an existing Save 1 - ... .ess whose header isavegameNumber is 0 from a copied/renamed quicksave), so GetNextSaveNumber() computes m_iNextSaveNumber = 1.",
+          "T1 (src/Oblivion/Interface/Menus/SaveMenu.cpp:1109): User clicks New Save in SaveMenu -> SaveGame(0, 0, false) -> PrepForLoadSave:2532 -> GenerateSaveGameFileName(sTempName).",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:4850-4867): On iTry == 0, sprintf formats acName and acPath; FileFinder::Exist(acPath) finds the colliding file and sets bFree = false.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:4838,4850): For iTry = 1..99998, sprintf(acSuffix, \" #%d\", iTry + 1) formats \" #2\"..\" #99999\", but sprintf(acName, ...) omits a trailing %s specifier for acSuffix; acPath stays byte-for-byte identical and bFree stays false on every iteration.",
+          "T4 (src/TESShared/TESSaveLoadGame.cpp:4838): At iTry >= 99999, sprintf(acSuffix, \" #%d\", 100000) writes 9..14 bytes (\" #100000\\0\"+) past 8-byte stack buffer char acSuffix[8], corrupting adjacent stack frame state (such as sMapName.m_data) while remaining trapped in an infinite loop."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with an empty Saves\\ folder, start/load a game, create a quicksave (F5 -> `quicksave.ess`, header isavegameNumber == 0), reload `quicksave.ess`, immediately open Esc -> Save -> New Save to observe the exact deterministic generated filename `Save 1 - <Player> - <Cell>, Level <L>, Playing Time <HH.MM.SS>.ess`, and quit.",
+            "Overwrite that `Save 1 - ... .ess` file in Saves\\ with a copy of `quicksave.ess` (so the filename exists on disk while all .ess headers still have isavegameNumber == 0).",
+            "Relaunch Oblivion64.exe, load `quicksave.ess` from the main menu, and immediately click Esc -> Save -> New Save."
+          ],
+          "confirming_oracle": "Oblivion64.exe either crashes immediately with 0xC0000005 / 0xC0000409 stack-frame corruption once iTry passes 99,999 (corrupting adjacent stack variables past acSuffix[8]) or hangs the main thread indefinitely at 100% single-core CPU inside TESSaveLoadGame::GenerateSaveGameFileName without ever producing a ` #2.ess` file.",
+          "falsifying_oracle": "Save -> New Save immediately disambiguates the collision by writing `Save 1 - ... #2.ess` and returns cleanly to gameplay."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:4850,4865 (acName[0x104] & acPath[MAX_PATH]) & 2520-2535 (PrepForLoadSave)",
+            "reason": "Unbounded sprintf into acName[0x104] and acPath[MAX_PATH] overflows on long player/cell names + personal path even on iTry == 0; caller PrepForLoadSave strcpy(sTempName, ...) is tracked in sibling batch au1a1a_a packet PKT-au1a1a-02."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Interface/Menus/SaveMenu.cpp:1109,1124,1207,1220 & src/TESShared/TESSaveLoadGame.cpp:2365-2405 (GetNextSaveNumber)",
+            "reason": "SaveMenu UI save actions invoke SaveGame(0, 0, false) relying on GetNextSaveNumber()'s header-only scan rather than filesystem filename collision avoidance."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::GenerateSaveGameFileName` Missing `%s` for `acSuffix` Causes Infinite Collision Loop and `acSuffix[8]` / `acName` / `acPath` Stack Overflows\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `COVERED_BY_OPEN_PR(#144)` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::GenerateSaveGameFileName` (`src/TESShared/TESSaveLoadGame.cpp:4815-4870`) attempts to resolve `.ess` filename collisions in `do { ... } while (!bFree)` by formatting `\" #%d\"` into `char acSuffix[8]` (`4838`), but line `4850` passes `acSuffix` as the 8th variadic argument to a 7-specifier `sprintf` format string (`\"Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i\"`), silently discarding `acSuffix`. Whenever `acPath` collides on `iTry == 0` (e.g., when a copied/renamed quicksave or backup file with header `isavegameNumber == 0` matches `Save N - ... .ess`), `acPath` never changes across iterations: the main thread spins past `iTry == 99999`, where `sprintf(acSuffix, \" #%d\", 100000)` writes `9+` bytes (`\" #100000\\0\"`) past `char acSuffix[8]`, corrupting adjacent stack locals while remaining trapped in an infinite loop. Independently, `sprintf` into `acName[0x104]` (`4850`) and `acPath[MAX_PATH]` (`4865`) lacks bounds checks. Tracked while open PR `#144` remains unmerged.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESSaveLoadGame.cpp:2365-2405`):** A file matching `Save 1 - ... .ess` with header `isavegameNumber == 0` exists in `Saves\\`; `GetNextSaveNumber()` sets `m_iNextSaveNumber = 1`.\n- **T1 (`src/Oblivion/Interface/Menus/SaveMenu.cpp:1109`):** Clicking `New Save` invokes `PrepForLoadSave:2532` -> `GenerateSaveGameFileName`.\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:4850-4867`):** `iTry == 0` collides (`bFree = false`); `iTry = 1..99998` drops `acSuffix` from `acName`, repeating the identical `Exist(acPath)` check.\n- **T3 (`src/TESShared/TESSaveLoadGame.cpp:4838`):** At `iTry >= 99999`, `sprintf(acSuffix, \" #%d\", iTry + 1)` overflows `char acSuffix[8]` on the stack and hangs/crashes.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Steps:** Create `quicksave.ess` in an empty `Saves\\` folder, reload `quicksave.ess` and click `Save -> New Save` once to record the exact `Save 1 - ... .ess` name, overwrite that `Save 1 - ... .ess` file with a copy of `quicksave.ess`, relaunch `Oblivion64.exe`, load `quicksave.ess`, and click `Save -> New Save`.\n- **Oracle:** Immediate main-thread hang / `0xC0000005` / `0xC0000409` stack-corruption crash inside `GenerateSaveGameFileName` with no `#2.ess` file created.\n\n## Proposed Fix & Ripple Surface\n- Append `%s` for `acSuffix` to the `acName` format string, widen `acSuffix` to `char[16]`, bound the retry count, and replace unbounded `sprintf`/`strcpy` on `acName`, `acPath`, and `apFileName` with bounded `snprintf` (matching open PR `#144`, paired with `PrepForLoadSave:2520` in sibling `PKT-au1a1a-02`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

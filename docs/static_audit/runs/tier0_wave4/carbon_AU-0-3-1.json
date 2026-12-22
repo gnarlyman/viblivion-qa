@@ -1,0 +1,187 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-au031-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. ParkDelete deferred-destruction defense: On Main Thread while RenderThread is drawing (g_bParkDeletes == true), NiRefObject::DeleteThis() calls ParkDelete(apObject) (Main.cpp:889-907), deferring `delete apObject` in g_kRtParked until RenderThreadSync().",
+          "2. RenderThreadTouch scene-mutation defense: Major load/cell paths (IOManager::UpdateQueue, TES::LoadCell -> ShadowSceneNode::RemoveAllLights) invoke RenderThreadTouch(...) before mutating rendered scenegraph objects.",
+          "3. ReloadFileTextures refcount-filter defense: Main::ReloadFileTextures() (Main.cpp:6756-6762) holds NiTexture::ms_kTextureListCriticalSection and checks `if (p->GetRefCount())` before `kTextures.push_back(p)`, intending to skip textures already at m_uiRefCount == 0 on worker threads.",
+          "4. Open PR coverage defense: Open PRs new-coke/viblivion#115 and gnarlyman/viblivion#16 touch Main.cpp / NiRefObject.inl / NiD3DPass.cpp and might already prevent zombie resurrection or fix NiSmartPointer.h."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted: `ParkDelete(apObject)` (`src/Oblivion/Misc/Main.cpp:889-907`, called by `NiRefObject::DeleteThis()` at `src/Gamebryo2.0/CORELIBS/NiMain/NiRefObject.inl:29-34` on `--m_uiRefCount == 0`) appends `apObject` to `g_kRtParked` **leaving `apObject->m_uiRefCount == 0`**. `NiPointer<T>` (`src/Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h:20-25, 40-44, 48-59, 82-93`) performs non-atomic unconditional `m_pObject->IncRefCount()` (`0 -> 1` zombie resurrection) and in `operator=` executes `m_pObject->DecRefCount()` **before** overwriting `this->m_pObject` or incrementing the incoming pointer (`lines 53-56, 87-90`). When `RenderThread` binds a parked `m_uiRefCount == 0` `NiTexture*` into `NiD3DTextureStage::m_pkTexture` via `SetTexture` (`NiSmartPointer.h:49-59`), `m_uiRefCount` resurrects `0 -> 1`; when `BSShader::ClearPass` (`src/BSShader/BSShader.cpp:226`) clears `m_pkTexture = 0` on the next draw of that pass on `RenderThread`, `DecRefCount()` drops `1 -> 0` **on `RenderThread`**, where `std::this_thread::get_id() != g_kRtMainId` makes `ParkDelete` return `false` (`Main.cpp:891-892`), executing `delete apObject` immediately on `RenderThread`, followed by `RenderThreadSync()` (`Main.cpp:1048-1050`) executing `delete apObject` a **second time** from `g_kRtParked`.\n2. Refuted: In `Main::OnIdle()`, `tes->RunScripts()` (`Main.cpp:2927`) runs concurrently with `RenderThread`'s `BSShaderAccumulator::FinishAccumulating()` (dispatched at `Main.cpp:3044 -> 1141` with `g_bParkDeletes == true`, prior to `RenderThreadSync()` at line 3040). `Script::ToggleSkyFunction` (`src/TESShared/TESScriptFunctions.cpp:3515-3536`) has zero `RenderThreadTouch` calls: toggling `SM_FULL -> SM_NONE -> SM_FULL` invokes `Sky::ReloadAllTextures()` (`src/TESShared/Sky/Sky.cpp:1990-2007`), calling `SetBaseTexture(NiSourceTexture::Create(...))` in-place on culled `pClouds->spClouds[0..1]`. Cloud textures created by `SkyTask::Run` (`src/TESShared/Sky/SkyTextureManager.cpp:150`) and `Sky::ReloadAllTextures` (`Sky.cpp:2003`) bypass `spTexturePalette` (`m_uiRefCount == 1`), so `SetBaseTexture` parks `OldCloudTex` at `m_uiRefCount == 0` while `SkyShader::UpdatePipeline` (`src/BSShader/SkyShader.cpp:99, 207-210` -> `NiD3DDefaultShader.cpp:304`) resurrects and frees it on `RenderThread`. In addition, single-threaded `NiPointer::operator=` (`NiSmartPointer.h:53-56, 87-90`) destroys `*m_pObject` before reading `other.m_pObject` (line 88) or calling `IncRefCount()`, causing transitive self-destruction (`sp = sp->m_spChild` / `sp = sp->GetChild()` when `m_uiRefCount == 1`) to UAF-read `other.m_pObject` and resurrect freed child memory.\n3. Refuted: `Main::ApplyVideoSettings` -> `Main::ReloadFileTextures()` (`Main.cpp:6756-6762, 6872-6876`, triggered by Video Menu Texture Size `iTexMipMapSkip` changes) omits `pIOManager->Pause()`. `NiRefObject::m_uiRefCount` is non-atomic (`NiRefObject.h:29`, `NiRefObject.inl:15-34`), and a worker thread (`IOManager` / `ModelLoader`) dropping the last `NiPointer<NiTexture>` decrements `m_uiRefCount` `1 -> 0` **before** `~NiTexture() -> RemoveTextureFromList()` blocks on `ms_kTextureListCriticalSection`; if `p->GetRefCount()` reads `1` just before `--m_uiRefCount` hits `0`, `kTextures.push_back(p)` (`NiSmartPointer.h:20-25`) resurrects `p` `0 -> 1` and both threads `delete p`.\n4. Refuted: `pr_diff_AU-0-3-1.txt`, `pr_diff_AU-0-3-2.txt`, and `open_prs.json` confirm neither `new-coke/viblivion#115` nor `gnarlyman/viblivion#16` touches `NiSmartPointer.h`, makes `m_uiRefCount` atomic/resurrection-safe, or holds a sentinel reference on `g_kRtParked` entries."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "NiPointer<T> performs non-atomic 0->1 refcount zombie resurrection on parked/dying NiRefObjects and DecRefCount-before-store assignment, causing double-free and UAF crashes",
+        "domain_classification": "Game Issue (viblivion) / Rendering & Threading Lifetime",
+        "rule_id": "PB-007",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME",
+          "RENDER_RESOURCE"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(new-coke/viblivion#115, gnarlyman/viblivion#16)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Misc/Main.cpp:3044 -> 1141, src/TESShared/Sky/SkyTextureManager.cpp:150): In an exterior cell with default RenderThread enabled (FpsUnlock::bOptRenderThread == true), pClouds->spClouds[0..1] own cloud NiSourceTexture* OldCloudTex (m_uiRefCount == 1, outside spTexturePalette). RenderThread culls spSkyRoot and calls RenderThreadRelease(), setting g_bParkDeletes = true on Main Thread while RenderThread executes BSShaderAccumulator::FinishAccumulating().",
+          "T1 (src/Oblivion/Misc/Main.cpp:2927 -> src/TESShared/TESScriptFunctions.cpp:3515-3536 -> src/TESShared/Sky/Sky.cpp:1990-2007): Before RenderThreadSync() (Main.cpp:3040), tes->RunScripts() executes ToggleSky twice (SM_FULL -> SM_NONE -> SM_FULL without RenderThreadTouch), invoking Sky::ReloadAllTextures() -> SetBaseTexture(NewCloudTex) on spClouds[0]. NiPointer<NiTexture>::operator=(T*) (src/Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h:49-59) calls OldCloudTex->DecRefCount() (1 -> 0) at line 53 before overwriting m_spTexture.m_pObject at line 54; ParkDelete(OldCloudTex) (NiRefObject.inl:31, Main.cpp:889-907) pushes OldCloudTex onto g_kRtParked with m_uiRefCount == 0.",
+          "T2 (src/BSShader/SkyShader.cpp:99, 210 -> src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DDefaultShader.cpp:304 -> NiSmartPointer.h:49-59): Concurrently on RenderThread, SkyShader::UpdatePipeline reads OldCloudTex and binds pStage->SetTexture(OldCloudTex) (m_pkTexture = OldCloudTex), executing OldCloudTex->IncRefCount() (0 -> 1 zombie resurrection).",
+          "T3 (src/BSShader/SkyShader.cpp:207 -> src/BSShader/BSShader.cpp:226 -> NiSmartPointer.h:49-59 -> NiRefObject.inl:29-34): When SkyShader::UpdatePipeline draws spClouds[1] next on spPass[0] in the same frame, BSShader::ClearPass(spPass[0]) assigns pStage->m_pkTexture = 0, calling OldCloudTex->DecRefCount() (1 -> 0) on RenderThread; ParkDelete returns false (this_thread::get_id() != g_kRtMainId) and RenderThread immediately executes `delete OldCloudTex`.",
+          "T4 (src/Oblivion/Misc/Main.cpp:3040 -> 1048-1050; secondary path Main.cpp:6756-6762, 6875): At RenderThreadSync(), Main Thread drains g_kRtParked and executes `delete OldCloudTex` a second time -> deterministic double-free / 0xC0000005 UAF (and likewise in Main::ReloadFileTextures without pIOManager->Pause(), `if (p->GetRefCount()) kTextures.push_back(p)` resurrects 0 -> 1 via NiSmartPointer.h:20-25 when an IOManager worker decrements m_uiRefCount to 0 just before ms_kTextureListCriticalSection in ~NiTexture, double-freeing p)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal standalone .esp with a StartGameEnabled quest script (float fQuestDelayTime = 0.001) calling ToggleSky twice per GameMode block (Witness A), or NONE when reproducing via exterior cell streaming + Options -> Video -> Texture Size toggle under 2-core affinity 0x3 (Witness B).",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 (default RenderThread enabled) with a minimal StartGameEnabled quest-script .esp that sets fQuestDelayTime to 0.001 and calls ToggleSky twice per GameMode tick.",
+            "From the main menu, open the console (`~`), run `coc WeyeExterior`, close the console so RenderThread world drawing and GameMode scripts run concurrently, and look up at the sky clouds for 2-10 seconds.",
+            "(Alternative zero-plugin path) Launch unmodified Oblivion64.exe --guard-heap 1 with 2-core CPU affinity (0x3), run `coc WeyeExterior` and `player.setav speed 255`, sprint across exterior cell boundaries while background IOManager texture tasks run, and repeatedly toggle Options -> Video -> Texture Size (`Large` <-> `Medium`) to invoke Main::ReloadFileTextures."
+          ],
+          "confirming_oracle": "Oblivion64.exe faults deterministically under --guard-heap 1 with 0xC0000005 Access Violation (double-free in GuardHeap::Free during RenderThreadSync / ~NiSourceTexture, or UAF page fault in BSShader::ClearPass / ~vector<NiPointer<NiTexture>> on an unmapped GuardHeap page).",
+          "falsifying_oracle": "Oblivion64.exe sustains >= 60 seconds (~3,600+ frames) of exterior cloud rendering under continuous GameMode double-ToggleSky ticks and repeated Video Menu Texture Size reloads under --guard-heap 1 with zero GuardHeap double-free or UAF faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Gamebryo2.0/CORELIBS/NiMain/NiRefObject.h:29 & NiRefObject.inl:15-34 & src/Oblivion/Misc/Main.cpp:889-907, 1046-1052 (ParkDelete / RenderThreadSync)",
+            "reason": "NiRefObject::m_uiRefCount uses non-atomic ++/-- and ParkDelete leaves parked objects at m_uiRefCount == 0 instead of holding an atomic parked sentinel reference across g_kRtParked until RenderThreadSync releases them."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/IOManager.cpp:1221-1234 (NiPointer<QueuedReference>::operator= explicit specialization)",
+            "reason": "Duplicates NiSmartPointer.h's DecRefCount-before-store / IncRefCount-after-DecRefCount assignment ordering in an explicit template specialization."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:6751-6765, 6872-6876 (Main::ReloadFileTextures / ApplyVideoSettings) & src/TESShared/TESScriptFunctions.cpp:3515-3536 -> src/TESShared/Sky/Sky.cpp:1987-2035, 2145-2170 -> src/BSShader/SkyShader.cpp:93-100",
+            "reason": "Main::ReloadFileTextures constructs NiPointer<NiTexture> from ms_pkHead without pIOManager->Pause() or atomic increment-if-not-zero, and Script::ToggleSkyFunction mutates live Sky textures/properties without RenderThreadTouch (including Sky::UnloadAllTextures stripping NiTexturingProperty while SkyShader::UpdatePipeline dereferences apState->GetTexturing()->GetBaseMap() without null checks)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `NiPointer<T>` Non-Atomic `0 -> 1` Refcount Zombie Resurrection & `DecRefCount`-Before-Store Assignment Cause Double-Free / UAF\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Rendering & Threading Lifetime |\n| **Rule / Axes** | `PB-007` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`, `RENDER_RESOURCE`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(new-coke/viblivion#115, gnarlyman/viblivion#16)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n\n## Root Cause\n1. **`0 -> 1` Zombie Resurrection (`NiSmartPointer.h:20-25, 40-44, 48-59, 82-93`, `NiRefObject.inl:15-34`, `Main.cpp:889-907`):** `ParkDelete` parks Main-Thread objects onto `g_kRtParked` with `m_uiRefCount == 0` while `RenderThread` draws. Binding a parked `NiTexture*` into `NiD3DTextureStage::m_pkTexture` on `RenderThread` resurrects `m_uiRefCount` `0 -> 1`, and `BSShader::ClearPass` (`m_pkTexture = 0`) drops `1 -> 0` on `RenderThread` (where `ParkDelete` returns `false`), freeing the texture on `RenderThread` before `RenderThreadSync()` frees it a second time from `g_kRtParked`. Analogously, `Main::ReloadFileTextures` (`Main.cpp:6756-6762`, without `pIOManager->Pause()`) races `if (p->GetRefCount()) kTextures.push_back(p)` against worker-thread `--m_uiRefCount == 0` prior to `ms_kTextureListCriticalSection` in `~NiTexture`.\n2. **`DecRefCount`-Before-Store (`NiSmartPointer.h:49-59, 83-93`):** Both `NiPointer::operator=` overloads run `m_pObject->DecRefCount()` before updating `this->m_pObject` or reading/incrementing `other.m_pObject`, exposing dying pointers concurrently and causing single-threaded transitive self-destruction (`sp = sp->m_spChild` / `sp = sp->GetChild()`) to read/resurrect freed child objects.\n\n## Standalone Repro (`Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a `StartGameEnabled` quest script `.esp` (`fQuestDelayTime = 0.001`) calling `ToggleSky` twice per `GameMode` tick.\n2. Run `coc WeyeExterior`, close the console, and look at the sky clouds for 2-10s -> `0xC0000005` double-free / UAF.\n\n## Proposed Fix\n- Snapshot `T* pNew` and increment `pNew->IncRefCount()` before swapping `m_pObject` and calling `pOld->DecRefCount()` in `NiSmartPointer.h` (and `IOManager.cpp:1221`).\n- Make `NiRefObject::m_uiRefCount` atomic, retain a live sentinel refcount on `g_kRtParked` items until `RenderThreadSync()`, use atomic increment-if-not-zero (plus `pIOManager->Pause()`) in `Main::ReloadFileTextures`, and call `RenderThreadTouch` in `Script::ToggleSkyFunction`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au031-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller stage-index bound defense (FP-004): Although NiDX9Renderer::Initialize sets ms_uiMaxTextureBlendStages = 8 and ms_uiMaxSamplers = 16, every BSShader preset and NiD3DDefaultShader pass in Oblivion64.exe binds only stage indices 0..7 (< ms_uiMaxTextureBlendStages).",
+          "2. Non-null stage caller defense (FP-004): Callers clear stages via ReleaseTextureStages() or BSShader::ClearPass() rather than SetStage(uiStageNum, NULL), never hitting SetStage's misplaced `break;` in the pkStage == NULL rewind loop."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Two local bugs are verified in `src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.cpp`: (1) `NiDX9Renderer::Initialize` (`NiDX9Renderer.cpp:2127-2133`, `VkInstance.cpp:622-623`) sets `ms_uiMaxTextureBlendStages = 8` and `ms_uiMaxSamplers = 16`, while `NiD3DPass::NiD3DPass()` (`NiD3DPass.cpp:169`) allocates `m_kStages(ms_uiMaxTextureBlendStages, 1)` (`m_usMaxSize = 8`). `NiD3DPass::SetStage(uiStageNum, pkStage)` (`lines 460-476`) allows `uiStageNum < ms_uiMaxSamplers` (`16`) and calls non-growing `m_kStages.SetAt(uiStageNum, pkStage)` (`lines 91-116`, unchecked `m_pBase[uiIndex] = element`) instead of `SetAtGrow`: for `8 <= uiStageNum < 16`, this writes an 8-byte `NiPointer` up to 64 bytes out-of-bounds on x64 AND overwrites `m_pBase[uiStageNum]` before line 467 reads `pkOldStage = m_kStages.GetAt(uiStageNum)` (treating `pkStage` as `pkOldStage` and under-counting `m_uiStageCount` / `m_uiTexturesPerPass`). (2) At `lines 483-493` (`pkStage == NULL`, `m_uiCurrentStage == uiStageNum + 1`), `if (m_kStages.GetAt(m_uiCurrentStage - 1) == NULL) { m_uiCurrentStage--; break; }` places `break;` inside the `if` body instead of `else break;`, failing to rewind across multiple trailing `NULL` slots (and looping infinitely if non-null). Exhaustive scan of all 1,641 `SetStage`/`AppendStage` sites across `src/` confirms `ms_pkPassPool` allocates after `SetMaxTextureBlendStages(8)`, all passes bind non-null stages `0..7`, and `SetStage(..., NULL)` has 0 callers (`FP-004`)."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.cpp",
+        "lines": "91-116, 169, 460-500",
+        "symbol": "NiD3DPass::SetStage / NiTArray<NiPointer<NiD3DTextureStage>>::SetAt",
+        "rule_id": "PB-006",
+        "hazard": "NiD3DPass::m_kStages allocates ms_uiMaxTextureBlendStages (8) elements, while SetStage permits uiStageNum < ms_uiMaxSamplers (16) and calls non-growing m_kStages.SetAt(uiStageNum, pkStage) before reading pkOldStage, causing an up-to-64-byte x64 heap buffer overflow on stages 8..15 and corrupted stage/texture counts; SetStage(uiStageNum, NULL) also has a misplaced `break;` in its m_uiCurrentStage rewind loop (lines 487-492).",
+        "protecting_callers": [
+          "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp:2127-2133 (sets ms_uiMaxTextureBlendStages = 8 prior to any CreateNewPass pool allocation)",
+          "src/BSShader/*_Preset.cpp & BSShader*.cpp (all 1,641 AppendStage/SetStage callsites bind non-null stages at indices 0..7 and clear passes via ReleaseTextureStages / BSShader::ClearPass)",
+          "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DDefaultShader.cpp:234-268 (CheckFreeStages bounds stages to ms_uiMaxTextureBlendStages == 8)"
+        ],
+        "arming_condition": "Any shader or pass binding sampler stage 8..15 (8 <= uiStageNum < ms_uiMaxSamplers), constructing a NiD3DPass prior to SetMaxTextureBlendStages(8), shrinking m_kStages, or calling NiD3DPass::SetStage(idx, NULL)."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au031-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Hardware-skinning short-circuit defense (FP-004): NiDX9Renderer::IsHardwareSkinned (NiDX9Renderer.cpp:705, 712) \u2014 the sole caller of NiD3DShader::GetVSPresentAllPasses() \u2014 returns true early on `GetFlags() & 2` because VkInstance.cpp:629 sets MaxVertexBlendMatrices = 4 (CAPS_HARDWARESKINNING).",
+          "2. Per-pass constant-map / attribute-entry absence defense (FP-004): No shader in Oblivion64.exe populates per-pass constant maps or SCME_MAP_ATTRIBUTE entries, so NiD3DShader::SetupSCMExtraData always exits early at line 981."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Two local null-dereference bugs exist in `src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShader.cpp`: (1) `NiD3DShader::ResetPasses()` (`lines 475-483`) zeroes `m_pBase[0..m_usSize-1]` via `m_kPasses.SetAt(i, 0)` and sets `m_uiPassCount = 0` while leaving `m_kPasses.GetSize()` (`m_usSize >= 1`) unchanged, yet `GetVSPresentAllPasses()`, `GetVSPresentAnyPass()`, `GetPSPresentAllPasses()`, and `GetPSPresentAnyPass()` (`lines 153-201`) iterate `i < m_kPasses.GetSize()` and dereference `pkPass->GetVertexShader()` / `GetPixelShader()` without a null check. (2) `NiD3DShader::SetupSCMExtraData` (`lines 890, 992-1085`) mutates function-scoped `uiCount = pkPixelMap->GetEntryCount()` at line 1041 on pass `N` and omits `uiCount = 0;` before line 999's `if (pkD3DShader->m_spPixelConstantMap != 0)` on pass `N+1` (contrast line 1019 `uiCount = 0;`), dereferencing null `pkD3DShader->m_spPixelConstantMap->GetEntryAtIndex(0)` when pass `N` has a per-pass pixel map and the shader-level pixel map is null. Both are dormant (`FP-004`): `IsHardwareSkinned` (`NiDX9Renderer.cpp:705-712`) short-circuits on `GetFlags() & 2` (`VkInstance.cpp:629`), the other 3 query methods have 0 callers, and `NiD3DPass::SetPixelConstantMap` + `SCME_MAP_ATTRIBUTE` have 0 callers."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShader.cpp",
+        "lines": "153-201, 475-483, 882-1095",
+        "symbol": "NiD3DShader::GetVSPresentAllPasses / GetVSPresentAnyPass / GetPSPresentAllPasses / GetPSPresentAnyPass / SetupSCMExtraData",
+        "rule_id": "PB-012",
+        "hazard": "Get{VS,PS}Present{AllPasses,AnyPass} loop over m_kPasses.GetSize() instead of m_uiPassCount and dereference pkPass without a null check (faulting after ResetPasses() or m_kPasses.SetSize(1)); SetupSCMExtraData leaves uiCount unreset from pass N's per-pass pkPixelMap before pass N+1's shader-level m_spPixelConstantMap loop, dereferencing null pkD3DShader->m_spPixelConstantMap.",
+        "protecting_callers": [
+          "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp:705-712, 2094 & src/RHI/Vulkan/VkInstance.cpp:629 (IsHardwareSkinned returns true on CAPS_HARDWARESKINNING 0x2 before reaching GetVSPresentAllPasses; other 3 query functions have 0 callers)",
+          "src/BSShader/*.cpp & src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DDefaultShader.cpp (0 callers to NiD3DPass::SetPixelConstantMap or SCME_MAP_ATTRIBUTE entries)"
+        ],
+        "arming_condition": "Any caller invoking Get{VS,PS}Present{AllPasses,AnyPass}() (or clearing CAPS_HARDWARESKINNING 0x2) when m_uiPassCount < m_kPasses.GetSize(), or any multi-pass shader using SCME_MAP_ATTRIBUTE entries with a per-pass pixel constant map on pass N and null shader-level m_spPixelConstantMap on pass N+1."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au031-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Teardown ordering & G-163 leak-retention defense (FP-004): All BSShader instances are either freed in BSShaderManager::Free(true) (before Renderer::Kill and NiStaticDataManager::Shutdown destroy NiDX9Renderer and NiD3DShaderFactory) or\u2014when leaked via G-163\u2014remain pinned inside heap-leaked NiGeometry nodes that are never destroyed at CRT atexit.",
+          "2. Fixed m_kStages capacity defense on s_kPassCache (FP-004): In NiD3DPass::SetupRenderingPass (NiD3DPass.cpp:359-393, also in gnarlyman/viblivion#16), every NiD3DPass allocates m_kStages with m_usMaxSize == 8 >= k.uiStages and never shrinks m_pBase.",
+          "3. Unreferenced SetName/GetName defense (FP-004): NiD3DPass::SetName(char*) (NiD3DPass.h:267-273) and GetName() have 0 callers in Oblivion64.exe."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Three local hazards across `NiD3DShader.cpp` and `NiD3DPass.{h,cpp}` (distinct from `G-154`'s static `NiD3DPassPtr` pool UAF) are verified: (1) `NiD3DShader::Initialize` (`NiD3DShader.cpp:207-215`) binds raw `m_pkD3DRenderer` without calling `renderer->RegisterD3DShader(this)` (preventing `~NiDX9Renderer() -> PurgeAllD3DShaders()` from zeroing `m_pkD3DRenderer` on any of the 28 `BSShader` classes), while `NiD3DShader::~NiD3DShader()` (`lines 582-601`) dereferences `NiD3DShaderFactory::GetD3DShaderFactory()->FindShader(...)` without null-checking `pkShaderFactory` (zeroed in `_SDMShutdown()`) and calls `m_pkD3DRenderer->ReleaseD3DShader(this)` on dangling `m_pkD3DRenderer`. (2) `NiD3DPass::SetupRenderingPass`'s `s_kPassCache` (`NiD3DPass.cpp:359-393`, overlapping `gnarlyman/viblivion#16`) loops `i < k.uiStages` calling unchecked `m_kStages.GetAt(i)` (`lines 360-364`) before verifying `k.uiStages <= m_kStages.GetAllocatedSize()`. (3) `NiD3DPass::SetName(char*)` (`NiD3DPass.h:267-273`) runs `strncpy(m_szName, pcName, 16)` without writing `m_szName[15] = '\\0'`. All three are dormant (`FP-004`): `BSShaderManager::Free(true)` runs before `Renderer::Kill(true)` and `_SDMShutdown()` (while `G-163`-leaked shaders remain pinned in heap-leaked `NiGeometry` nodes rather than static `NiPointer`s), `m_kStages` is always allocated to 8 and never shrunk, and `SetName`/`GetName` have 0 callers."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShader.cpp",
+        "lines": "207-215, 580-611 (plus NiD3DPass.cpp:359-393 & NiD3DPass.h:267-273)",
+        "symbol": "NiD3DShader::Initialize / ~NiD3DShader / NiD3DPass::SetupRenderingPass (s_kPassCache) / NiD3DPass::SetName",
+        "rule_id": "PB-010",
+        "hazard": "NiD3DShader::Initialize stores raw m_pkD3DRenderer without RegisterD3DShader(this), and ~NiD3DShader dereferences null NiD3DShaderFactory::GetD3DShaderFactory() and dangling m_pkD3DRenderer if destroyed after Renderer::Kill / _SDMShutdown; NiD3DPass::SetupRenderingPass s_kPassCache (also in gnarlyman/viblivion#16) indexes m_kStages.GetAt(0..k.uiStages-1) without checking k.uiStages <= m_kStages.GetAllocatedSize(); NiD3DPass::SetName omits NUL termination after strncpy(m_szName, pcName, 16).",
+        "protecting_callers": [
+          "src/Oblivion/Misc/Main.cpp:5338-5352 & src/BSShader/BSShaderManager.cpp:1257-1270 (BSShaderManager::Free(true) runs before Renderer::Kill(true) and NiStaticDataManager::Shutdown(), and G-163-leaked BSShaders are held only by heap-leaked NiGeometry nodes)",
+          "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.cpp:169 (m_kStages always allocates m_usMaxSize = 8 >= k.uiStages and SetSize/Compact have 0 callers)",
+          "var/audit_tree/src/** (0 callers to NiD3DPass::SetName or NiD3DPass::GetName)"
+        ],
+        "arming_condition": "Any static/atexit holder or post-Renderer::Kill cleanup destroying a NiD3DShader after ~NiDX9Renderer or NiD3DShaderFactory::_SDMShutdown, any pass shrinking/allocating m_kStages below a cached k.uiStages count, or any caller passing a >=16-char name to NiD3DPass::SetName."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au031-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Permanently-null static sentinel defense (FP-005): Stage-0 STATIC_NIPTR_ARRAY hit `static NiPointer<NiD3DTextureStage> null;` in NiTArray<NiPointer<NiD3DTextureStage>>::SetAt (NiD3DPass.cpp:96) is default-constructed to nullptr and never mutated, making its atexit destructor a no-op (while real static NiD3DPassPtr shader-array atexit UAFs after NiD3DPass::ShutdownPools are excluded per mandatory G-154 deduplication).",
+          "2. Literal empty-string strcpy defense: Stage-0 UNCHECKED_READBUF_SIZE hit `strcpy(m_szName, \"\");` in NiD3DPass::SetName (NiD3DPass.h:272) writes a 1-byte NUL literal into char m_szName[16].",
+          "3. POD scalar-delete & VIBLIVION array-delete defense (FP-003 / FP-012): NiDX9ShaderDeclaration::~NiDX9ShaderDeclaration() (NiD3DShader.h:689) runs `delete m_pkElements;` on `new D3DVERTEXELEMENT9[m_uiDeclSize]` (NiDX9ShaderDeclaration.cpp:720), where D3DVERTEXELEMENT9 is a trivially destructible 8-byte POD struct (no MSVC x64 array cookie) and ::operator delete / ::operator delete[] both route identically to g_formHeap.Free(Ptr) (MemoryHeap.cpp:266, 275); legacy 32-bit `((int*)m_pBase) - 1` cookie destructors in NiD3DPass.cpp:591-603 and NiD3DShader.cpp:1106-1118 are compiled out under `#ifdef VIBLIVION` (`delete[] m_pBase;`)."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "All three defenses hold verbatim on `origin/main` (`81c0ecdd`): (1) `static NiPointer<NiD3DTextureStage> null;` (`NiD3DPass.cpp:96`) is never assigned a non-null pointer (`null.m_pObject == 0` permanently), so `~NiPointer()` does nothing at `atexit` (and the non-null static `NiD3DPassPtr` shader-array quit crash is already tracked as `G-154` / `G-163` / `gnarlyman/viblivion#40` and not re-minted). (2) `strcpy(m_szName, \"\")` (`NiD3DPass.h:272`) writes 1 NUL byte into `char[16]`. (3) On MSVC x64, `new D3DVERTEXELEMENT9[n]` emits zero array cookie for trivially-destructible POD `D3DVERTEXELEMENT9`, and `MemoryHeap.cpp:262-277` forwards both `operator delete` and `operator delete[]` identically to `g_formHeap.Free(Ptr)` across UCRT, `GuardHeap`, and `CanaryHeap`; finally, `#ifdef VIBLIVION` at `NiD3DPass.cpp:587-590` and `NiD3DShader.cpp:1103-1105` executes `delete[] m_pBase;`, compiling out the 32-bit 4-byte cookie code (`FP-003`)."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "NiD3DPass.cpp:96 `static NiPointer<NiD3DTextureStage> null;` is permanently nullptr (no-op atexit destructor; real static NiD3DPassPtr quit UAF is deduplicated under G-154); NiD3DPass.h:272 `strcpy(m_szName, \"\")` writes 1 NUL byte into char[16]; NiD3DShader.h:689 `delete m_pkElements` frees cookie-less POD `D3DVERTEXELEMENT9[]` through identical `g_formHeap.Free(Ptr)` operator delete/delete[] paths (MemoryHeap.cpp:266, 275); and NiD3DPass.cpp:588 / NiD3DShader.cpp:1104 execute `delete[] m_pBase;` under `#ifdef VIBLIVION` (FP-003).",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": true,
+          "suggested_name": "Permanently-Null NiTArray::SetAt Function-Local Static NiPointer Sentinel",
+          "invariant_axes": [
+            "TEARDOWN_ORDER",
+            "RAW_PTR_LIFETIME"
+          ],
+          "action": "DROP",
+          "rule": "Function-local `static NiPointer<T> null;` empty-slot sentinels inside `NiTArray<NiPointer<T>>::SetAt` specializations (e.g., NiD3DPass.cpp:96, NiD3DShaderConstantMap.cpp:84) are default-initialized to nullptr and never mutated; their atexit destructors check `if (m_pObject)` (false) and never touch destroyed NiTPool singletons."
+        }
+      },
+      "slice_requests": null
+    }
+  ],
+  "audit_unit": "AU-0-3-1",
+  "model": "Gemini Carbon (High)",
+  "subagent_id": "063b344e-17bd-4d47-b6c2-d4ef133f1721"
+}

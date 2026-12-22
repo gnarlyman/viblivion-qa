@@ -3,6 +3,7 @@ path rejection."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -87,6 +88,55 @@ def test_active_lost_and_finished(tmp_path: Path) -> None:
     assert next(c for c in body["recent"] if c["session_id"] == "done")["verdict"] == "passed"
 
 
+def test_vitals_stream_changes_during_one_turn_and_preserves_last_complete_sample(tmp_path):
+    live = _session(tmp_path, "live")
+    other = _session(tmp_path, "other")
+    path = live / "vitals.jsonl"
+    first = dict(hp=60, max_hp=120, mp=0, max_mp=80, fatigue=135, max_fatigue=180)
+    second = {**first, "hp": 0, "mp": 30, "fatigue": -2}
+    path.write_bytes((json.dumps(first) + "\n").encode())
+    expected = {**first, "revision": path.stat().st_size}
+    client = _client(tmp_path)
+    url = "/api/ai/sessions/live"
+    response = client.get(url)
+    assert response.json()["session"]["vitals"] == expected
+    cards = client.get("/api/ai/sessions").json()["active"]
+    assert next(c for c in cards if c["session_id"] == "live")["vitals"] == expected
+
+    async def watch():
+        stream = ai_web._vitals_stream([live, other])
+        try:
+            event = await asyncio.wait_for(anext(stream), timeout=2)
+            assert json.loads(event.removeprefix("data: ")) == {"live": expected}
+            with path.open("ab", buffering=0) as writer:
+                writer.write(json.dumps(second).encode())
+                assert ai_web._live_vitals(live)["hp"] == 60
+                writer.write(b"\n")
+            event = await asyncio.wait_for(anext(stream), timeout=2)
+            assert json.loads(event.removeprefix("data: ")) == {
+                "live": {**second, "revision": path.stat().st_size}
+            }
+        finally:
+            await stream.aclose()
+
+    asyncio.run(watch())
+    changed = client.get(url, headers={"If-None-Match": response.headers["etag"]})
+    assert changed.json()["session"]["hp"] == 0
+    assert client.get("/api/ai/vitals?sid=..").status_code == 404
+
+
+def test_vitals_legacy_uses_current_attempt_without_guessing_a_maximum(tmp_path):
+    d = _session(tmp_path, "old", result=True)
+    status = d / "status.json"
+    status.write_text(json.dumps({**json.loads(status.read_bytes()), "seq": 2, "attempt": 1}))
+    mailbox = d / "mailbox_attempt1"
+    mailbox.mkdir()
+    obs = dict(hp=43, mp=0, fatigue=55, possessions=dict(max_hp=130, max_mp=88))
+    (mailbox / "obs_000002.json").write_text(json.dumps(obs))
+    card = _client(tmp_path).get("/api/ai/sessions").json()["recent"][0]
+    assert card["vitals"] == dict(hp=43, max_hp=130, mp=0, max_mp=88, fatigue=55, revision=1_000_003)
+
+
 def test_run_limits_do_not_label_legacy_sessions_unlimited(tmp_path):
     _session(tmp_path, "legacy")
     for sid, wall in (("open", None), ("timed", 1800)):
@@ -112,6 +162,34 @@ def _checkpoint(d, turn, level):
                    advancement=dict(level=level), save_sha256=hashlib.sha256(data).hexdigest())
     (folder / "node.json").write_text(json.dumps(receipt), encoding="utf-8")
     return receipt
+
+
+def test_legacy_stamina_updates_before_status_and_uses_only_the_pinned_save(tmp_path):
+    parent = _session(tmp_path, "parent", result=True)
+    node = _checkpoint(parent, 1, 8)
+    node["advancement"]["attributes"] = dict(Strength=55, Willpower=55, Agility=30, Endurance=68)
+    path = parent.parent / "_nodes" / node["node_id"] / "node.json"
+    path.write_text(json.dumps(node))
+    d = _session(tmp_path, "duel")
+    manifest = dict(from_node=node["node_id"], seed_save_sha256=node["save_sha256"])
+    (d / "manifest.json").write_text(json.dumps(manifest))
+    status = d / "status.json"
+    st = json.loads(status.read_bytes())
+    status.write_text(json.dumps({**st, "seq": 0, "checkpoint_id": node["node_id"]}))
+    mailbox = d / "mailbox"
+    mailbox.mkdir()
+    (mailbox / "obs_000000.json").write_text('{"fatigue":136.762}')
+    client = _client(tmp_path)
+    first = client.get("/api/ai/sessions").json()["active"][0]["vitals"]
+    assert first == dict(fatigue=136.762, max_fatigue=208, fatigue_estimated=True, revision=1)
+    assert client.get("/api/ai/sessions/duel").json()["session"]["vitals"] == first
+    assert ai_web._stream_snapshot(d) == first
+    (mailbox / "obs_000001.json").write_text('{"fatigue":104}')
+    assert ai_web._stream_snapshot(d) == {**first, "fatigue": 104, "revision": 2}
+    (d / "manifest.json").write_text(json.dumps({**manifest, "seed_save_sha256": "wrong"}))
+    assert "max_fatigue" not in ai_web._stream_snapshot(d)
+    (mailbox / "obs_000002.json").write_text('{"fatigue":104, "max_fatigue":220}')
+    assert ai_web._stream_snapshot(d) == dict(fatigue=104, max_fatigue=220, revision=3)
 
 
 def test_character_stays_with_its_session_and_persists_in_menus(tmp_path, monkeypatch):

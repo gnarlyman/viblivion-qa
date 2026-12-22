@@ -1,0 +1,167 @@
+{
+  "batch": "au1b3_a",
+  "conversation_id": "5f324633-a039-411b-9b4f-8beb5afbd912",
+  "results": [
+    {
+      "packet_id": "PKT-au1b3-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller Precondition Rescue (`FP-004`): `TESObjectCELL::ClearRefList()` is only called from `TESObjectCELL::~TESObjectCELL()` (`src/TESShared/TESObjectCELL.cpp:2920`). Every `0x400` persistent cell (`TESWorldSpace::pPersistentCell` at `src/TESShared/TESWorldSpace.cpp:575` and `arrayInteriorCells` at `src/TESShared/TESDataHandler.cpp:1850-1863`) is destroyed exclusively inside `TESDataHandler::ClearData()`, whose two callers (`TES::~TES` at `src/TESShared/TES.cpp:4437` and `GameReload` at `src/TESShared/TESSaveLoadGame.cpp:6400`) both execute `bClearingData = true;` at `TESDataHandler.cpp:1761` before any cell destruction and keep `bClearingData == true` until `TESDataHandler.cpp:2015`.",
+          "2. Lifecycle / `pParentCell` Invariant Rescue: On `0x400` persistent cells, `TESObjectCELL::AddReference` (`src/TESShared/TESObjectCELL.cpp:5079-5091`) sets `ExtraPersistentCell` and returns early without ever setting `apRef->pParentCell = this`, while `TESWorldSpace::~TESWorldSpace` runs `ClearCellMap()` (`src/TESShared/TESWorldSpace.cpp:562`) before `delete this->pPersistentCell` (`:575`), zeroing `pParentCell` (`TESObjectCELL.cpp:4869`) on every persistent ref that had been attached to a loaded exterior grid cell. Thus `pref->pParentCell == 0` and `pDataHandler->GetClearingData() == true` hold simultaneously for 100% of refs in `pPersistentCell->listReferences`, so `TESObjectREFR::~TESObjectREFR()` (`src/TESShared/TESObjectREFR.cpp:3213-3219`) never calls `RemoveReference` and `ClearRefList` never double-pops.",
+          "3. `pPlayer` Dangling `ExtraPersistentCell` Rescue: After `listWorldSpaces` deletes `pPersistentCell` (`TESDataHandler.cpp:1858-1863`), `TESDataHandler::ClearData()` deletes `pPlayer` at `TESDataHandler.cpp:1876-1878` while `bClearingData` is still `true` (not cleared until `:2015`). Inside `delete pPlayer`, `TESObjectREFR::ClearData()` (`src/TESShared/TESObjectREFR.cpp:2430-2442`) copies the raw `ppercell` pointer value without dereferencing it, and `~TESObjectREFR()` (`:3202, :3215`) skips both `!GetClearingData()` blocks (including `pSaveCell->RemoveReference(this)`) before `pPlayer` and `m_Extra` finish destruction."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "All three Phase-A caller/lifecycle defenses are UPHELD on `origin/main` (`FP-004`). Locally, `TESObjectCELL::ClearRefList()` (`src/TESShared/TESObjectCELL.cpp:4859-4883`) has a genuine dormant teardown-ordering bug: it explicitly branches on `!pDataHandler->GetClearingData()` for `0x400` cells (`:4859`), calls `delete pref` (`:4867, :4875`) before `plist->RemoveHead()` (`:4877`), and omits `pPlayer->GetExtra()->SetPersistentCell(0)` (`:4879-4883`). However, verbatim caller slices prove 100% of reachable `0x400` cell destructions occur inside `TESDataHandler::ClearData()` (`TESDataHandler.cpp:1761-2015`, called only from `TES.cpp:4437` and `TESSaveLoadGame.cpp:6400`), where: (1) `bClearingData = true` (`:1761`) makes `bpersistentremoved` (`TESObjectCELL.cpp:4859-4860`) and `~TESObjectREFR`'s `pSaveCell->RemoveReference(this)` (`TESObjectREFR.cpp:3215`) unreachable; (2) `TESObjectCELL::AddReference` (`TESObjectCELL.cpp:5079-5091`) plus prior `ClearCellMap()` (`TESWorldSpace.cpp:562`) guarantee `pref->pParentCell == 0` so `~TESObjectREFR` line 3213 never re-enters `RemoveReference`; (3) non-`0x400` cells zero `pref->SetParentCell(0)` at `:4874` prior to `delete pref`; and (4) `delete pPlayer` (`TESDataHandler.cpp:1876-1878`) runs before `bClearingData = false` (`:2015`), with neither `TESObjectREFR::ClearData()` (`TESObjectREFR.cpp:2430-2442`) nor `~TESObjectREFR()` (`:3215`) dereferencing `ExtraPersistentCell`."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/TESShared/TESObjectCELL.cpp",
+        "lines": "4848-4886",
+        "symbol": "TESObjectCELL::ClearRefList",
+        "rule_id": "PB-002",
+        "hazard": "Calls `delete pref` (lines 4867, 4875) before `plist->RemoveHead()` (line 4877) without unlinking `ExtraPersistentCell`, and omits `pPlayer->GetExtra()->SetPersistentCell(0)` when removing `pPlayer` from a `0x400` persistent cell (lines 4879-4883) \u2014 causing re-entrant double `RemoveHead()` (skipping/leaking every second ref with dangling `ExtraPersistentCell`) and leaving a dangling `TESObjectCELL*` on `pPlayer` whenever `~TESObjectREFR` unlinks from `this` or `pPlayer` outlives `bClearingData` (hardened proactively in fork PR `gnarlyman/viblivion#15`).",
+        "protecting_callers": [
+          "src/TESShared/TESObjectCELL.cpp:2920 (`TESObjectCELL::~TESObjectCELL` is the sole caller of `ClearRefList`; non-`0x400` cells call `pref->SetParentCell(0)` before `delete pref` at `:4874`)",
+          "src/TESShared/TESDataHandler.cpp:1761-2015 (`TESDataHandler::ClearData`, sole owner/destroyer of `0x400` cells via `arrayInteriorCells` `:1850-1857` and `listWorldSpaces` `:1858-1863`, enforces `bClearingData = true` across cell teardown and `delete pPlayer` `:1876-1878`, invoked only from `TES::~TES` at `src/TESShared/TES.cpp:4437` and `TESSaveLoadGame.cpp:6400`)",
+          "src/TESShared/TESObjectCELL.cpp:5079-5091 & src/TESShared/TESWorldSpace.cpp:562-575 (`0x400` `AddReference` never sets `pParentCell = this`, and `~TESWorldSpace` runs `ClearCellMap()` before `delete pPersistentCell`, guaranteeing `pref->pParentCell == 0` at `TESObjectREFR.cpp:3213`)",
+          "src/TESShared/TESObjectREFR.cpp:2430-2442 & 3215 (`TESObjectREFR::ClearData` preserves raw `ppercell` without dereferencing it, and `~TESObjectREFR` skips `GetSaveParentCell()->RemoveReference(this)` while `GetClearingData() == true`)"
+        ],
+        "arming_condition": "Any future caller destroying a `0x400` persistent `TESObjectCELL` while `!pDataHandler->GetClearingData()`, any teardown change (such as `gnarlyman/viblivion#15`'s `~TESObjectREFR` unlinking refactor) that allows `~TESObjectREFR` to call `pSaveCell->RemoveReference(this)` while `GetClearingData() == true`, any path assigning a `0x400` cell to `TESObjectREFR::pParentCell`, or retaining `pPlayer` alive past `TESDataHandler.cpp:2015` (`bClearingData = false`)."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b3-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Allocator defense: Could `NiTArray<float>::SetSize(unsigned int)` clamp `uiMaxSize` to `0xFFFF`, skip allocation on overflow, or have been widened to 32-bit indices under `VIBLIVION`?",
+          "2. Caller/Precondition defense (`FP-004`): Could `TESWorldSpace::LoadDistant3DForCell` or `DistantLODLoader` pre-validate `.lod` instance counts or disable external `.lod` loading on Windows x64 (`FP-003`)?",
+          "3. Mod-Limits / PR Overlap defense: Vanilla `Oblivion.esm` `.lod` files have `< 21,846` instances per base form per cell, and open PR `#71` refactors `LoadDistant3DFromExternalFile` to call `PluginAssetID::ReadDistantCell`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by `NiTArray.h:68` (`unsigned short m_usMaxSize;`), `NiTArrayImpl.h:56-59` (`m_usMaxSize = static_cast<unsigned short>(uiMaxSize); if (uiMaxSize > 0) { m_pBase = new T[m_usMaxSize]; }`), and explicit instantiation at `TESObjectCELL.cpp:6934`: for `icount = 21846`, `uiMaxSize = 65538 > 0` truncates `m_usMaxSize` to `2`, allocating `new float[2]` (8 bytes). 2. Refuted by `TESWorldSpace.cpp:2513-2514`, which directly invokes `TESObjectCELL::LoadDistant3DFromExternalFile` whenever `bExternalLODDataFiles.uValue.b` is true (default), and `TESObjectCELL.cpp:6470-6491`, which reads `UInt32 icount` from `apFile` without bounds checks and passes `uiSize0 = icount * 3 * 4` (`262,152` bytes) to `apFile->BinaryRead(pdistantdata->Locations.m_pBase, uiSize0, ...)`, overflowing the 8-byte heap slab by 262,144 bytes. 3. Refuted under `PB-004` (`BUFFER_ARITHMETIC` / `MOD_LIMITS`): dense foliage/LODGen mods and untrusted `.lod` assets are in-scope, open PR overlap is not a refutation on `origin/main`, and `DISTANT_3D_DATA` (`DistantLODLoader.h:30-32`) plus sibling `LoadDistant3DFromTESFile` still use 16-bit `NiTArray<float>` (`OVERLAPS_OPEN_PR(#71)_STILL_PRESENT`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESObjectCELL::LoadDistant3DFromExternalFile 16-Bit NiTArray<float>::SetSize Truncation Causes Heap Buffer Overflow on >= 21,846 LOD Instances",
+        "domain_classification": "Game Issue (viblivion) / Rendering / Vulkan / Shader",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESWorldSpace.cpp:2513-2514): With `bExternalLODDataFiles` enabled (default), `TESWorldSpace::LoadDistant3DForCell` dispatches `TESObjectCELL::LoadDistant3DFromExternalFile(apFile, apDataMap, aiWhatToLoad)` for an exterior cell `.lod` file.",
+          "T1 (src/TESShared/TESObjectCELL.cpp:6465-6471): `LoadDistant3DFromExternalFile` reads a valid `TESBoundObject` `iformID` and `UInt32 icount = 21846` (`0x5556`) from `apFile` with no upper-bound validation.",
+          "T2 (src/TESShared/TESObjectCELL.cpp:6482-6484 -> src/Gamebryo2.0/CORELIBS/NiMain/NiTArrayImpl.h:56-59): `pdistantdata->Locations.SetSize(icount * 3)` passes `uiMaxSize = 65538`; `NiTArray<float>::SetSize` truncates `m_usMaxSize = static_cast<unsigned short>(65538) = 2` and allocates `new float[2]` (8 bytes) at `Locations.m_pBase` (likewise `Rotations.SetSize(65538)` allocates 8 bytes; at `icount >= 65536`, `Colors.SetSize` also wraps).",
+          "T3 (src/TESShared/TESObjectCELL.cpp:6488-6491): `uiSize0 = icount * 3 * 4` evaluates to `262,152` bytes, and `apFile->BinaryRead(pdistantdata->Locations.m_pBase, 262152, &uiComponent, 1)` writes 262,144 bytes past the end of the 8-byte heap buffer, corrupting the heap or immediately faulting under `--guard-heap 1`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Temporary `Data\\DistantLOD\\Tamriel_0_0.lod` binary fixture (611,700 bytes: `UInt32 itotalcount = 1`, `UInt32 iformID` copied from the first valid `STAT`/`TREE` entry of a vanilla Tamriel `.lod` record in `Oblivion - Meshes.bsa`, `UInt32 icount = 21846`, followed by `21846 * 28 = 611,688` zero bytes; removed after test).",
+          "standalone_repro_steps": [
+            "Place the 611,700-byte `Tamriel_0_0.lod` fixture in `Data\\DistantLOD\\` (backing up any pre-existing loose file).",
+            "Launch unmodified `Oblivion64.exe` with `--guard-heap 1` (`bExternalLODDataFiles=1`).",
+            "From the main-menu console or `@repro` script, execute `cow Tamriel 0 0` so `DistantLODLoader` streams `Tamriel_0_0.lod`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` page-heap write access violation inside `apFile->BinaryRead` called from `TESObjectCELL::LoadDistant3DFromExternalFile` (`src/TESShared/TESObjectCELL.cpp:6491`) upon writing past the 8-byte `Locations.m_pBase` allocation.",
+          "falsifying_oracle": "`cow Tamriel 0 0` loads `Tamriel_0_0.lod` under `--guard-heap 1` without a `0xC0000005` fault (e.g., if `icount` is rejected/clamped prior to `SetSize` / `BinaryRead`)."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:TESObjectCELL::LoadDistant3DFromTESFile",
+            "reason": "Fallback distant-3D loader (`bExternalLODDataFiles=0`, lines 6546-6620) appends 3 floats per ref into the same 16-bit `DISTANT_3D_DATA` `NiTArray<float>` containers, wrapping `m_usSize`/`m_usMaxSize` at 21,846 instances."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/DistantLODLoader.h:DISTANT_3D_DATA & src/Gamebryo2.0/CORELIBS/NiMain/NiTArrayImpl.h:NiTArray<T>::SetSize",
+            "reason": "`DISTANT_3D_DATA` stores `Rotations`, `Locations`, and `Colors` in 16-bit `NiTArray<float>` while storing a 32-bit `UInt32 iCount`, and `NiTArray::SetSize(unsigned int)` silently truncates `uiMaxSize` to `unsigned short`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESWorldSpace.cpp:TESWorldSpace::LoadDistant3DForCell",
+            "reason": "Dispatches both `LoadDistant3DFromExternalFile` (and PR #71's `PluginAssetID::ReadDistantCell` replacement) and `LoadDistant3DFromTESFile` into `DISTANT_3D_DATA` maps; also audit `apFile->Seek(icount * 28, ...)` 32-bit multiplication wrap at `TESObjectCELL.cpp:6509`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESObjectCELL::LoadDistant3DFromExternalFile` 16-Bit `NiTArray<float>::SetSize` Truncation Heap Overflow\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Rendering / Vulkan / Shader` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`DISTANT_3D_DATA` (`src/TESShared/DistantLODLoader.h:30-33`) pairs a 32-bit `UInt32 iCount` with `NiTArray<float>` fields (`Locations`, `Rotations`, `Colors`), whose `NiTArray<T>::SetSize(unsigned int uiMaxSize)` (`src/Gamebryo2.0/CORELIBS/NiMain/NiTArrayImpl.h:56-59`) truncates `uiMaxSize` to 16-bit `unsigned short m_usMaxSize` before calling `new float[m_usMaxSize]`. `TESObjectCELL::LoadDistant3DFromExternalFile` (`src/TESShared/TESObjectCELL.cpp:6470-6504`) reads an unchecked `UInt32 icount` from `.lod`, calls `Locations.SetSize(icount * 3)` / `Rotations.SetSize(icount * 3)`, and then reads `uiSize0 = icount * 3 * 4` bytes directly into `m_pBase` via `apFile->BinaryRead`. For any `.lod` entry with `icount >= 21,846` (`21846 * 3 = 65538 -> m_usMaxSize = 2`), `BinaryRead` writes `>= 262,152` bytes into an `8`-byte heap allocation (and `icount * 3 * 4` / `icount * 28` also wrap `UInt32` at higher counts). Open PR `#71` replaces the reader body with `PluginAssetID::ReadDistantCell` while retaining 16-bit `NiTArray<float>` in `DISTANT_3D_DATA` and leaving `LoadDistant3DFromTESFile` untouched.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESWorldSpace.cpp:2513-2514`):** `TESWorldSpace::LoadDistant3DForCell` calls `TESObjectCELL::LoadDistant3DFromExternalFile` for an exterior cell `.lod` file.\n- **T1 (`src/TESShared/TESObjectCELL.cpp:6465-6471`):** Reads valid `TESBoundObject` `iformID` and `UInt32 icount = 21846`.\n- **T2 (`src/TESShared/TESObjectCELL.cpp:6484` -> `src/Gamebryo2.0/CORELIBS/NiMain/NiTArrayImpl.h:56-59`):** `Locations.SetSize(65538)` truncates `m_usMaxSize` to `2` and allocates `new float[2]` (`8` bytes).\n- **T3 (`src/TESShared/TESObjectCELL.cpp:6488-6491`):** `apFile->BinaryRead(pdistantdata->Locations.m_pBase, 262152, &uiComponent, 1)` overflows the 8-byte heap buffer by `262,144` bytes.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Place a temporary 611,700-byte `Data\\DistantLOD\\Tamriel_0_0.lod` fixture (`itotalcount = 1`, valid vanilla `STAT`/`TREE` `iformID`, `icount = 21846`, followed by `611,688` zero bytes).\n2. Run `Oblivion64.exe` under `--guard-heap 1` and execute `cow Tamriel 0 0`.\n3. **Confirming Oracle:** Deterministic `0xC0000005` write AV inside `BinaryRead` from `TESObjectCELL::LoadDistant3DFromExternalFile` (`TESObjectCELL.cpp:6491`).\n4. **Falsifying Oracle:** Cell loads without faulting under `--guard-heap 1`.\n\n## Proposed Fix & Ripple Surface\n- Validate `icount <= 0xFFFF / 3` (or widen `DISTANT_3D_DATA` storage to 32-bit-indexed vectors/arrays and guard 64-bit byte-size arithmetic in both `LoadDistant3DFromExternalFile` / `PluginAssetID::ReadDistantCell` and `Seek`).\n- Audit horizontal sibling `TESObjectCELL::LoadDistant3DFromTESFile` (`TESObjectCELL.cpp:6546-6620`) and `NiTArray<T>::SetSize` (`NiTArrayImpl.h:37-69`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b3-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller/String-Length Precondition defense (`FP-004`): Could all engine paths that set `CHANGE_CELL_FULLNAME` clamp `TESFullName` cell names to `<= 255` (`UInt8`) bytes so `strlen(GetFullName())` always equals `UInt8 clength`?",
+          "2. Pathgrid Lifecycle/Caching defense: Before `TESObjectCELL::UnLoadAllTempData` (`TESObjectCELL.cpp:1691-1698`) deletes `pCellGrid`, `TESSaveLoadGame::SaveForm` serializes the cell into an in-memory change buffer while `pCellGrid` is still non-null; could `GetSaveSize`/`SaveGame` never run again while `pCellGrid == 0`?",
+          "3. Dedup / Buffer-Reallocation defense (`FP-008` / `S-1`): Is this merely `ExtraDataList::GetSaveSize` `UInt16` wraparound (`S-1`), or does `TESSaveLoadGame::SaveGame` trim written bytes to `m_pBuffer - buffer` instead of writing `isize`?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by `Script::SetCellFullNameFunction` (`src/TESShared/TESScriptFunctions.cpp:7299-7310`), which parses into `char pMessage[0x200]` (up to 511 characters, with OBSE `SetNameEx` also unrestricted), stores it via `pcell->SetFullName(pMessage)`, and calls `pcell->AddChange(CHANGE_CELL_FULLNAME)`. `TESObjectCELL::GetSaveSize` (`TESObjectCELL.cpp:1754-1758`) adds `1 + strlen(GetFullName())`, whereas `TESObjectCELL::SaveGame` (`TESObjectCELL.cpp:1785-1792`) truncates `UInt8 clength = strlen(pfullname)` and writes only `1 + clength` bytes \u2014 underfilling the buffer by `256` bytes for every name of length `256..511`. 2. Refuted by `TESObjectCELL::LoadGame` (`TESObjectCELL.cpp:2309-2319`): whenever an unloaded cell (`pCellGrid == 0`) with `CHANGE_CELL_PATHGRID_MODIFIED` (`0x1000000`, set at `TESPathGrid.cpp:912`) is loaded from `.ess` or restored prior to applying another change (e.g. `SetCellFullName` while unloaded), lines 2315-2318 allocate a temporary `TESPathGrid`, read the stream, `delete pCellGrid`, and set `pCellGrid = 0` while `CHANGE_CELL_PATHGRID_MODIFIED` remains set; the next `GetSaveSize` (`:1762`) / `SaveGame` (`:1802`) unconditionally dereferences null `pCellGrid` (unlike `Revert` at `:1823`, which guards `&& pCellGrid`). 3. Refuted by `TESSaveLoadGame.cpp:1018-1035`: distinct from `S-1` (triggers at 256 bytes, not 64 KB), and `TESSaveLoadGame::SaveGame` writes `&isize` (`:1020`) and `SaveBuffer(pNewFile, buffer, isize)` (`:1032`) using the full `isize`, leaking 256 bytes of uninitialized heap tail into `.ess` and corrupting the cell change record."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESObjectCELL::GetSaveSize / SaveGame Quartet Asymmetry: CHANGE_CELL_FULLNAME UInt8 Truncation Corrupts .ess and CHANGE_CELL_PATHGRID_MODIFIED Dereferences Null pCellGrid",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-003",
+        "invariant_axes": [
+          "SAVELOAD_SYMMETRY",
+          "BUFFER_ARITHMETIC",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESScriptFunctions.cpp:7299-7310): `Script::SetCellFullNameFunction` accepts up to a 511-byte string (`char pMessage[0x200]`), updates `pcell->SetFullName(pMessage)` with a 260-byte name, and sets `CHANGE_CELL_FULLNAME`.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:1018-1025 -> src/TESShared/TESObjectCELL.cpp:1754-1758): On `save`, `TESObjectCELL::GetSaveSize` adds `1 + strlen(GetFullName())` (`261` bytes) to `isize`; `TESSaveLoadGame::SaveGame` writes `isize` to `.ess` and allocates `CreateBuffer(isize)`.",
+          "T2 (src/TESShared/TESObjectCELL.cpp:1785-1792): `TESObjectCELL::SaveGame` truncates `UInt8 clength = strlen(pfullname)` (`(UInt8)260 = 4`) and writes only `1 + 4 = 5` bytes, leaving `m_pBuffer` 256 bytes short of `buffer + isize`.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:1030-1033): `buffer + isize != m_pBuffer` trips `Assert(\"SaveGame() call did not properly fill buffer.\")` and `SaveBuffer(pNewFile, buffer, isize)` writes 256 bytes of uninitialized heap memory into `.ess`, truncating the cell name and leaving 256 unconsumed garbage bytes inside the cell record on `LoadGame`.",
+          "T4 (src/TESShared/TESPathGrid.cpp:912 -> src/TESShared/TESObjectCELL.cpp:1695-1696, 2314-2318, 1761-1762): Independently, disabling a pathgrid-linked ref sets `CHANGE_CELL_PATHGRID_MODIFIED` (`0x1000000`); unloading (`UnLoadAllTempData`) and `LoadGame` on the unloaded cell leave `pCellGrid = 0`, so re-dirtying and saving that unloaded cell executes `pCellGrid->GetSaveSize()` (`:1762`) on `nullptr` (`0xC0000005`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE if `@repro` console batch line buffer accepts >= 290-char lines; otherwise a minimal 1-script `.esp` running `SetCellFullName Anvil \"<260-'A' string>\"` once on start (plus optional second check re-dirtying an unloaded cell that has `CHANGE_CELL_PATHGRID_MODIFIED`).",
+          "standalone_repro_steps": [
+            "Launch unmodified `Oblivion64.exe` with `--guard-heap 1` (and repeat once with `--guard-heap 2` to mark uninitialized heap bytes if confirming leaked slab bytes in `.ess`).",
+            "Execute `SetCellFullName Anvil \"<260-'A' string>\"` (via `@repro` console script or minimal `.esp` quest script) followed immediately by `save s_cell_fullname_desync`.",
+            "Inspect engine assert output and run `savescan` / record inspection on `s_cell_fullname_desync.ess`, then execute `load s_cell_fullname_desync`.",
+            "For the paired `pCellGrid` null-deref witness: in a cell with a pathgrid-linked ref, `disable` that ref (`CHANGE_CELL_PATHGRID_MODIFIED`), `coc AnvilBenirusManor`, `pcb`, run `SetCellFullName <OriginalCell> \"Dirty\"`, and `save s_cell_null_pathgrid`."
+          ],
+          "confirming_oracle": "(A) `TESSaveLoadGame.cpp:1031` trips `SaveGame() call did not properly fill buffer.` and `savescan` / binary inspection of `s_cell_fullname_desync.ess` shows `CELL` record `isize` exceeds written data by 256 bytes (with `clength == 4` instead of 260 and 256 bytes of uninitialized heap tail written to disk); (B) saving the unloaded `CHANGE_CELL_PATHGRID_MODIFIED` cell faults with `0xC0000005` null-pointer read AV at `TESObjectCELL::GetSaveSize` (`TESObjectCELL.cpp:1762`).",
+          "falsifying_oracle": "`SetCellFullName` clamps strings to `<= 255` bytes before `GetSaveSize`, `s_cell_fullname_desync.ess` matches `buffer + isize == m_pBuffer` cleanly under `savescan`, and saving a re-dirtied unloaded `CHANGE_CELL_PATHGRID_MODIFIED` cell does not fault."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:Script::SetActorFullNameFunction & TESActorBase::GetSaveSize/SaveGame",
+            "reason": "`SetActorFullNameFunction` (`:7314`) likewise accepts `char pMessage[0x200]` (511 chars); verify all `TESFullName` `GetSaveSize` vs `SaveGame` implementations for identical `strlen` vs `UInt8` truncation drift."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:TESObjectCELL::LoadGame",
+            "reason": "Lines 2309-2319 discard the loaded `TESPathGrid` (`delete pCellGrid; pCellGrid = 0;`) on unloaded cells while leaving `CHANGE_CELL_PATHGRID_MODIFIED` active, directly arming the null dereference in `GetSaveSize` (`:1762`) and `SaveGame` (`:1802`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:TESSaveLoadGame::SaveForm",
+            "reason": "Mid-session cell-eviction change serializer (lines 5873-5910) invokes the same `pform->GetSaveSize` / `pform->SaveGame` quartet and asserts on `pBuffer + 4 + isize != m_pBuffer`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESObjectCELL::GetSaveSize` / `SaveGame` Asymmetry (`CHANGE_CELL_FULLNAME` `UInt8` Truncation & Null `pCellGrid` Deref)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-003` (`SAVELOAD_SYMMETRY`, `BUFFER_ARITHMETIC`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESObjectCELL::GetSaveSize` and `TESObjectCELL::SaveGame` (`src/TESShared/TESObjectCELL.cpp:1741-1804`) violate save/load quartet symmetry in two reachable ways:\n1. **`CHANGE_CELL_FULLNAME` byte-count drift & `.ess` heap leak:** `GetSaveSize` (`:1754-1758`) adds `1 + strlen(GetFullName())`, whereas `SaveGame` (`:1785-1792`) truncates `UInt8 clength = strlen(pfullname)` and writes `1 + clength` bytes. Because vanilla `Script::SetCellFullNameFunction` (`src/TESShared/TESScriptFunctions.cpp:7299-7310`) accepts `char pMessage[0x200]` (up to 511 bytes, and OBSE `SetNameEx` is unbounded), any cell name of `256..511` bytes leaves `m_pBuffer` `256` bytes short of `buffer + isize`, tripping `SaveGame() call did not properly fill buffer.` (`src/TESShared/TESSaveLoadGame.cpp:1031`), writing 256 bytes of uninitialized heap memory into `.ess`, truncating the saved name modulo 256, and leaving 256 unconsumed trailing bytes in the cell record.\n2. **`CHANGE_CELL_PATHGRID_MODIFIED` null `pCellGrid` crash:** `TESPathGrid::EnableLinkedPoints` (`src/TESShared/TESPathGrid.cpp:912`) sets `CHANGE_CELL_PATHGRID_MODIFIED` (`0x1000000`), while `TESObjectCELL::UnLoadAllTempData` (`:1695-1696`) and `TESObjectCELL::LoadGame` (`:2314-2318`) delete `pCellGrid` and leave `pCellGrid = 0`. Unlike `TESObjectCELL::Revert` (`:1823`, which guards `&& pCellGrid`), `GetSaveSize` (`:1762`) and `SaveGame` (`:1802`) unconditionally dereference `pCellGrid`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESScriptFunctions.cpp:7299-7310`):** `SetCellFullName` sets a 260-byte cell name and `CHANGE_CELL_FULLNAME`.\n- **T1 (`src/TESShared/TESObjectCELL.cpp:1754-1758`):** `GetSaveSize` reserves `1 + 260 = 261` bytes for `CHANGE_CELL_FULLNAME`.\n- **T2 (`src/TESShared/TESObjectCELL.cpp:1788-1791`):** `SaveGame` computes `UInt8 clength = 4` and writes only `5` bytes.\n- **T3 (`src/TESShared/TESSaveLoadGame.cpp:1030-1033`):** `SaveGame` trips the buffer-fill assert and writes 256 uninitialized heap bytes into `.ess`.\n- **T4 (`src/TESShared/TESObjectCELL.cpp:2314-2318` -> `:1762`):** On an unloaded cell with `CHANGE_CELL_PATHGRID_MODIFIED` (`pCellGrid == 0`) re-dirtied by another cell change, `save` calls `pCellGrid->GetSaveSize()` on `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe` with `--guard-heap 1`, set a 260-char cell name via `SetCellFullName Anvil \"<260-'A' string>\"` (`@repro` or 1-script `.esp`), and run `save s_cell_fullname_desync`.\n2. Verify `SaveGame() call did not properly fill buffer.` and inspect `s_cell_fullname_desync.ess` via `savescan`.\n3. Also disable a pathgrid-linked ref, unload the cell (`coc` + `pcb`), re-dirty the unloaded cell via `SetCellFullName`, and `save` to confirm the `0xC0000005` null deref at `TESObjectCELL.cpp:1762`.\n\n## Proposed Fix & Ripple Surface\n- Clamp serialized `CHANGE_CELL_FULLNAME` length identically in both `GetSaveSize` and `SaveGame` (`std::min<size_t>(strlen(pfullname), 0xFF)`), and audit all sibling `TESFullName` `GetSaveSize`/`SaveGame` pairs (`TESActorBase`, `TESForm`).\n- Guard `pCellGrid` in `TESObjectCELL::GetSaveSize` / `SaveGame` and preserve/clear `CHANGE_CELL_PATHGRID_MODIFIED` consistently across `UnLoadAllTempData` and `LoadGame` (`TESObjectCELL.cpp:2309-2319`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

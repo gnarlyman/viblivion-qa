@@ -1,0 +1,18 @@
+@repro S-27 MemoryHeap::GetAvailablePhysicalMemory truncates 64-bit SIZE_T physical RAM modulo 4 GiB
+; On >4 GiB RAM Windows x64, `wm 0` prints availPhys % 4096 MB (< 4096.000),
+; and allocating 512 MB x4 (2 GiB) wraps upward across a 4 GiB boundary.
+@fps 60
+@keep
+@wait 0.5s
+@echo Testing S-27: wm 0 then 4x wm 512 (2 GiB)
+wm 0
+@wait 0.2s
+wm 512
+@wait 0.2s
+wm 512
+@wait 0.2s
+wm 512
+@wait 0.2s
+wm 512
+@wait 0.5s
+@echo Done: S-27 wm measurements complete.

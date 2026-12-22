@@ -1,15 +1,10 @@
-# H-501: the harness disables #115's frame interpolation on every run
+# H-501 — Sandbox disabled frame interpolation
 
-- **Domain:** Harness / QA Runner & Scripts (parity settings). This ID is chosen high to avoid the other session's AI-87+ range.
-- **Status:** OPEN, found 2026-12-16 while checking G-141.
-- **Finding:**
-  - `src/vibqa/sandbox.py` `VIBLIVION_PARITY_SETTINGS` writes `[HAVOK] bPhysicsInterpolation=0` into every viblivion sandbox.
-  - On #115/#16 builds that makes `bhkWorld::bFixedStepInterp` false, so `SimInterp` presents every tick unblended. Camera, actors and first-person arms step at 60 Hz above 60 FPS, which players with the default setting never see.
-- **Impact:**
-  - [G-141](../G-141/README.md) (first-person arms at 60 Hz) was this artifact.
-  - Any high-FPS cadence or motion finding on #115 builds made with harness defaults is suspect until re-run with `--ini HAVOK:bPhysicsInterpolation=1`.
-  - [G-127](../G-127/README.md) was re-checked and stands: its fire steps with interpolation on as well.
-  - `s_*` parity sweeps at 60 FPS are unaffected: every frame runs a tick there.
-- **Options:**
-  - Keep the parity default (it makes 60 FPS state comparisons with Retail exact), but default to interpolation on for `@repro` and high-FPS cadence runs.
-  - Or add a `--game-defaults` switch, and record the effective value in the run summary.
+- **Domain** — Harness / QA Runner & Scripts / Parity settings.
+- **Fixed** in [QA #31](https://github.com/gnarlyman/viblivion-qa/pull/31) (`8ffc07d`). [Sandbox defaults](../../../src/vibqa/sandbox.py) set `[HAVOK] bPhysicsInterpolation=1`. The [INI generation test](../../../tests/test_sandbox.py) passed on 2026-12-20.
+
+## Earlier captures
+
+Before this change, the harness set interpolation to zero. On #115 and fork #16 that made the camera, actors and first-person arms advance in 60 Hz steps. In the [open-fire repro](../G-127/g127_repro.txt) at 240 FPS, [G-141](../G-141/README.md) recorded 4/15 unchanged hand pairs with interpolation off (V#10853/10861) and 0/15 with it on (V#10933/10934).
+
+Check the effective setting before relying on older high-FPS captures. [G-127](../G-127/README.md) still reproduced with interpolation on. At 60 FPS each frame already ran a simulation tick.

@@ -77,7 +77,10 @@ CHARACTER_CREATION_MENU = "character_creation"
 # Fight-lab setup commands (AI-276). The session refuses them unless it was started with `lab`.
 LAB_COMMAND = re.compile(
     r"player\.placeatme [0-9A-Fa-f]{6,8} [1-3]|player\.restoreav (health|magicka|fatigue) \d{1,4}"
-    r"|player\.additem [0-9A-Fa-f]{6,8} 1|player\.equipitem [0-9A-Fa-f]{6,8}"
+    r"|player\.additem [0-9A-Fa-f]{6,8} [1-9]\d?|player\.removeitem [0-9A-Fa-f]{6,8} [1-9]\d?"
+    r"|player\.equipitem [0-9A-Fa-f]{6,8}"
+    # AI-352 lab: a foe spawned in a quiet arena may not attack until told to.
+    r"|[0-9A-Fa-f]{8}\.startcombat player"
     # AI-308 lab: select a reference and run its OnActivate as the player, to tell a pick failure
     # from a script that does not run.
     r"|prid [0-9A-Fa-f]{5,8}|activate player( 1)?|player\.moveto [0-9A-Fa-f]{5,8}|coc [A-Za-z]{3,40}"
@@ -351,8 +354,8 @@ def validate_reply_v3(
                 raise P.ActionError("retreat heal must be a boolean")
             out["heal"] = action["heal"]
         if "style" in action:
-            if action["style"] not in ("auto", "melee", "guarded", "backpedal", "tactical"):
-                raise P.ActionError("attack style must be auto, melee, guarded, backpedal or tactical")
+            if action["style"] not in ("auto", "melee", "guarded", "backpedal", "tactical", "duel"):
+                raise P.ActionError("attack style must be auto, melee, guarded, backpedal, tactical or duel")
             out["style"] = action["style"]
     elif typ == "inspect" and ("yaw_deg" in action or "pitch_deg" in action):
         if menu_kind:
@@ -489,7 +492,9 @@ def reply_schema_v3(*, clean: bool = False) -> dict[str, Any]:
         act["page"] = {"type": "integer", "minimum": 1, "maximum": 100000}
         act["hours"] = {"type": "integer", "minimum": 1, "maximum": 24}
         act["count"] = {"type": "integer", "minimum": 1, "maximum": 999999}
-        act["style"] = {"type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical"]}
+        act["style"] = {
+            "type": "string", "enum": ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
+        }
         act["heal"] = {"type": "boolean"}
         act["query"] = {"type": "string", "minLength": 1, "maxLength": 90}
         act["name"] = {"type": "string", "pattern": f"^{_CHARACTER_NAME}$"}
@@ -1494,12 +1499,14 @@ def model_observation_v3(
     height: int = 480,
     heard: list[str] | None = None,
     clean: bool = False,
+    preferred_refs: set[str] | None = None,
 ) -> dict[str, Any]:
     if clean:
         # Filter before v2 ranks and caps the list, so omitted actors don't crowd out usable targets.
         obs = {**obs, "nearby": _clean_nearby(obs) if int(obs.get("mode", 0)) == 1 else []}
     base = P.model_observation(
-        obs, turn=turn, world0=world0, names=names, last=None, senses=2, name_of=name_of
+        obs, turn=turn, world0=world0, names=names, last=None, senses=2, name_of=name_of,
+        preferred_refs=preferred_refs,
     )
     out: dict[str, Any] = {"v": 3, **{k: base[k] for k in ("turn", "stop_reason", "t_ms", "mode")}}
     # Character creation already has a cell but can still report a placeholder swimming state.

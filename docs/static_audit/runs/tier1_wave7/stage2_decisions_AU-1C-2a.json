@@ -1,0 +1,126 @@
+{
+  "slice_id": "AU-1C-2a",
+  "audit_unit_id": "AU-1C-2-1",
+  "killed_leads": [
+    {
+      "lead_id": "L-w7-1c2a-01",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-011",
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "TESActorBaseData::GetFactionReaction(TESFaction*, TESActorBase*) (TESActorBaseData.h:158, TESActorBaseData.cpp:440-467) is non-virtual and never accesses `this` (reads only apFaction, apActorBase, pPlayer); on Windows x64 MSVC, calling it with null pNPC (Actor.cpp:1137) passes unused rcx=0 and does not fault (same MSVC null-this non-fault class as FP-011). At Actor.cpp:1113, TESReactionForm::GetReaction(TESForm*) (TESReactionForm.cpp:151) guards `if (apForm)` and all valid TESNPC forms carry a race."
+    },
+    {
+      "lead_id": "L-w7-1c2a-05",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "Actor::StartCombat (Actor.cpp:5287) calls Actor::GetBestWeapon(WEAPON_NONE) (Actor.cpp:1848-1875), which calls InventoryChanges::GetBestWeapon(form, fvalue, WEAPON_NONE, /*abUseCanNotWear=*/0) (InventoryChanges.cpp:6843-6995). With abUseCanNotWear=0, both container loops dynamic_cast<TESObjectWEAP*> every candidate (guaranteeing pweap != nullptr at Actor.cpp:5296) and skip bows whenever GetBestAmmo(apActorBase, 0) returns nullptr (InventoryChanges.cpp:6913, 6980). Thus a bow-carrying NPC with 0 arrows cannot have GetBestWeapon return a bow; all StartCombat callers operate on active actors with non-null pCurrentProcess. (Line 5298 only leaks the prior ItemChange*, not a crash/corruption defect; unchecked pchange deref shunted dormant.)"
+    },
+    {
+      "lead_id": "L-w7-1c2a-08",
+      "status": "KILLED_STAGE2",
+      "reason": "DUP_EXISTING",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": "S-59",
+      "kill_proof": "Actor::ChangeProcessLevel (Actor.cpp:1774) calls pSaveLoadGame->UnloadForm(this), invoking TESSaveLoadGame::UnloadForm (TESSaveLoadGame.cpp:5874-5900) directly; this is the exact UInt16 GetSaveSize+GetInitialDataSaveSize overflow sink already tracked by S-59 and referenced by RIP-128 (parent_issue: S-59). Dispel() at Actor.cpp:1772 on a non-persistent actor does not delete `this` via Disable()."
+    },
+    {
+      "lead_id": "L-w7-1c2a-10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "In Actor::MovetoHigh (Actor.cpp:5884-5949), `abInCombat && !GetCombatController()` is true only when pCurrentPackage->GetPackType() == 0x0D (PTYPE_COMBAT_LOW, per Actor::IsInCombat :1335 and GetCombatController :1354), which is created solely by LowProcess::EnterCombat (LowProcess.cpp:1597-1615) with an Actor* target. Procedure_Action indexing in MovetoMiddleHigh (:6241) is maintained by CalculateProcedureType/AddToProcedureIndexRunning. The dead `aeCurrentList == 1` branch at Actor.cpp:6290 (unreachable after `:6226` early return on PROCESS_TYPE_MIDDLE_HIGH == 1) causes only a benign bhkBlendCollisionObject::iForceAddCount refcount imbalance (bhkBlendCollisionObject.cpp:384, 638), not a crash, UAF, OOB, or save-integrity bug."
+    },
+    {
+      "lead_id": "L-w7-1c2a-11",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "Under `#ifdef VIBLIVION` (active on Oblivion64.exe), TESResponse::GetAudioFullPath (TESResponse.cpp:436-490) builds cVoice strictly inside `char ptempPath[260]` (<= 259 bytes), and DialogueResponse::LoadGame (DialogueResponse.cpp:95-100) reads UInt8 cvoiceLength (<= 255 bytes). No other writer to DialogueResponse::cVoice exists, so BSstrcpy(wavFileName, pResponse->GetVoice().m_data) into `char wavFileName[0x200]` (512 bytes) at Actor.cpp:3873 cannot overflow. UI/script callers guarantee non-null apTopic and active pCurrentProcess; UInt16 truncation of sound->GetDuration() (:3890) is benign."
+    },
+    {
+      "lead_id": "L-w7-1c2a-13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "dup_of": null,
+      "kill_proof": "In Actor::AddWornItem (Actor.cpp:5493-5665): (1) line 5498 calls InventoryChanges::GetInventoryChanges(this, GetActorBase(false)) (InventoryChanges.cpp:3137-3146), which allocates and attaches ExtraContainerChanges if missing, guaranteeing m_Extra.GetContainerChanges() != nullptr at :5556; (2) TESBipedModelForm::GetFormAsBipedModel(apObject) (TESBipedModelForm.cpp:220-235) always returns static_cast<TESObjectARMO*>(apObject) (non-null) for ARMO_ID at :5638; (3) every SetCurrentWeapon/Torch/Shield/Ammo call site (Actor.cpp:5935-5938, 6296-6299; MiddleHighProcess.cpp:2968-2971; InventoryChanges.cpp:6099-6180) passes 0, GetWornItem() (InventoryChanges.cpp:4542-4544), or new ItemChange()+AddHead(pTarget), guaranteeing non-null pExtraObjectList at :5589, :5605, :5646, :5653."
+    },
+    {
+      "lead_id": "L-w7-1c2a-14",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "ExtraDataList::SetPackageExtra (ExtraDataList.cpp:3170, used by all gameplay, LoadGame :4391, and AddExtraCopy :1391 paths) rejects created packages unless GetPackType() == 1 (`if (apPack->GetIsCreated() && apPack->GetPackType() != 1) return;`). TESPackage::IsInterruptPackage() (Package.cpp:1143-1152) returns true only for types {12..20, 22..24, 27, 28, 30, 32} (never 1 / PTYPE_FOLLOW). Hence a created package cannot simultaneously satisfy ppack->IsInterruptPackage() and reside in m_Extra.GetPackageExtra(), preventing Actor::EndInterruptPackage (Actor.cpp:7967-8008) from deleting the restored pCurrentPackage. pCurrentProcess is guarded non-null at :7956 and not cleared before :8012."
+    },
+    {
+      "lead_id": "L-w7-1c2a-15",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": null,
+      "dormant_shunt": false,
+      "dup_of": null,
+      "kill_proof": "(1) AllSpectatorEvents::IsEventinSpectatorList (SpectatorPackage.cpp:767-800) always returns `new BSSimpleList<SpectatorEvent*>` (never null); (2) CombatController::GetCurrentAllies() (CombatController.h:1040) returns `&CurrentAllies` (embedded member, never null); (3) Actor::GetActorBase(false) (Actor.cpp:669-677) returns non-null `(TESActorBase*)GetObjectReference()` for live actors (already dereferenced at :6406, :6506); (4) peventact at :6555 is returned by group->IsActorInEvent(apAttacker, 0) where apAttacker is non-null, guaranteeing peventact->pActor == apAttacker != nullptr."
+    }
+  ],
+  "survived_packets": [
+    "PKT-w71c2a-01",
+    "PKT-w71c2a-02",
+    "PKT-w71c2a-03",
+    "PKT-w71c2a-04",
+    "PKT-w71c2a-05",
+    "PKT-w71c2a-06",
+    "PKT-w71c2a-07"
+  ],
+  "ripple_checks": [
+    {
+      "ripple_id": "RIP-128",
+      "status": "COVERED_BY_PKT",
+      "ref": "S-59 (Actor.cpp:1774 calls TESSaveLoadGame::UnloadForm directly; L-w7-1c2a-08 killed as DUP_EXISTING of S-59; Actor::GetSaveSize UInt16 accumulation also noted in PKT-w71c2a-06)"
+    }
+  ],
+  "new_ripples": [
+    {
+      "kind": "SINK_CALLSITE_SIBLING",
+      "target": "src/Oblivion/AI/HighProcess.cpp:6557,6594,7681,7718; MiddleHighProcess.cpp:6127,6168; LowProcess.cpp:2566",
+      "reason": "AI Drop procedure call sites pass nullable ExtraDataList* plist into Actor::DropObject when dropping unmodified base-container items (pExtraObjectList == nullptr).",
+      "parent_pkt": "PKT-w71c2a-01"
+    },
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/Actor.cpp (lines 9001+) & src/Oblivion/AI/CombatController.cpp (all CombatController::GetShowVerboseMessages() Interface::PrintLine calls)",
+      "reason": "Audit remaining verbose combat PrintLine format strings for argument-count/type mismatches and other unbounded GMST sprintf calls.",
+      "parent_pkt": "PKT-w71c2a-02"
+    },
+    {
+      "kind": "CALLEE_CONTRACT",
+      "target": "src/Oblivion/Magic/DisintegrateWeaponEffect.cpp:29-36 (DisintegrateWeaponEffect::Start)",
+      "reason": "When pweapon == nullptr and CombatController::GetShowVerboseMessages() is enabled, line 36 unconditionally dereferences pweapon->GetFullName().",
+      "parent_pkt": "PKT-w71c2a-03"
+    },
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/Actor.cpp:4671-4703 (MovetoMiddleLow) & 6250-6295 (MovetoMiddleHigh)",
+      "reason": "Sibling MagicTarget::Dispel() and IsDying()->RunScript() re-entrancy before process replacement (can delete/null pCurrentProcess or resurrect process on disabled actor).",
+      "parent_pkt": "PKT-w71c2a-05"
+    },
+    {
+      "kind": "HORIZONTAL_SIBLING",
+      "target": "src/Oblivion/AI/ProcessLists.cpp:3509-3600 (ProcessLists::ReferDestructorNullOut)",
+      "reason": "Scrubbing of Actor::pMyKiller, pDialogueItemTarget, and DispModifierList only walks active process lists (skipping disabled/processless persistent actors) and never scrubs pTemplateActorBase (sibling to S-108).",
+      "parent_pkt": "PKT-w71c2a-06"
+    }
+  ]
+}

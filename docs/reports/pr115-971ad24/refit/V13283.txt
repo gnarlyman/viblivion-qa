@@ -1,0 +1,26 @@
+== 2006-04-20 03:48:23  POV transitions and calendar boundaries  (C:\Users\mschon\repos\viblivion-qa\var\pr115-refit\edge_pov_clock.txt)
+   POV transitions and calendar boundaries: 46 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-refit\edge_pov_clock.txt
+   Recovery save: .\Saves\Repro_00000BFC_631DC6AC\Restore.ess (load "Repro_00000BFC_631DC6AC\Restore")
+   fixed step 1/240 s
+   PASS  player.IsThirdPerson = 0.0000  (expected == 0)
+   PASS  player.IsThirdPerson = 0.0000  (expected == 0)
+   PASS  player.IsThirdPerson = 0.0000  (expected == 0)
+   $h8 = 7.9999  (GameHour)
+   (GameHour - $h8) * 3600 = 0.9991
+   PASS  (GameHour - $h8) * 3600 = 0.9991  (expected == 1 +- 0.015)
+   $h16 = 15.9999  (GameHour)
+   (GameHour - $h16) * 3600 = 0.9991
+   PASS  (GameHour - $h16) * 3600 = 0.9991  (expected == 1 +- 0.015)
+   $d0 = 1.0000  (GameDaysPassed)
+   GameHour = 0.0117
+   GameDaysPassed - $d0 = 1.0000
+   PASS  GameHour = 0.0117  (expected < 0.03)
+   PASS  GameDaysPassed - $d0 = 1.0000  (expected == 1)
+   $mid0 = 17.0000  (GameHour)
+   (GameHour - $mid0) * 3600 = 0.1991
+   PASS  (GameHour - $mid0) * 3600 = 0.1991  (expected == 0.2 +- 0.012)
+   POV transitions and calendar boundaries: PASS (8 passed, 0 failed, 0 errors)
+
+
+rel=80 kbd dik=0x13 sc=21 down
+rel=96 kbd dik=0x13 sc=21 up

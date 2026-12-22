@@ -1,0 +1,19 @@
+@repro S-24 InventoryReference OnFrame Clean() after DoDeferredDelete() frees m_containerRef
+; Spawn non-persistent container ChestClutterUpper01 (00024A62, 0xFFxxxxxx), add an Iron Dagger,
+; then back-to-back on the SAME frame: GetInvRefsForItem + Disable + DeleteReference.
+; OBSEHooks::OnFrame calls DoDeferredDelete() (obse.cpp:64) before InventoryReference::Clean() (obse.cpp:67).
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@ref box = player.PlaceAtMe 00024A62 1 80 0
+@wait 0.5s
+prid $box
+AddItem 00019171 1
+@wait 0.5s
+prid $box
+GetInvRefsForItem 00019171
+Disable
+DeleteReference
+@wait 1s
+@echo Done: S-24 attempt 1 did not crash.

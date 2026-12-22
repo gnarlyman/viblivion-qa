@@ -1,0 +1,98 @@
+[
+  {
+    "ripple_id": "RIP-017",
+    "parent_issue": "S-12",
+    "kind": "HORIZONTAL_SIBLING",
+    "target": "src/Oblivion/AI/PlayerCharacter.h",
+    "reason": "PlayerCharacter::pGrabbedObject is also a raw TESObjectREFR*.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-047",
+    "parent_issue": "S-30",
+    "kind": "SINK_CALLSITE_SIBLING",
+    "target": "src/TESShared/TES.cpp:TES::~TES",
+    "reason": "Calls BSTreeManager::ClearModelCache(0) (line 4981), pDataHandler->ClearData() (line 4984), and delete pModelLoader (line 4986) BEFORE stopping/deleting pIOManager (line 4989).",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-068",
+    "parent_issue": "S-37",
+    "kind": "SINK_CALLSITE_SIBLING",
+    "target": "src/Oblivion/Mobile/Actor/Actor.cpp:Actor::~Actor",
+    "reason": "Line 11060 gates CancelLipFile(this) behind `if (!GetTemporary())`; any temporary Actor reference destroyed while a LipTask is queued bypasses CancelLipFile.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-105",
+    "parent_issue": "S-53",
+    "kind": "HORIZONTAL_SIBLING",
+    "target": "src/Oblivion/Misc/Main.cpp:1073-1084 (RenderThreadTouch) & src/BSShader/ShadowSceneNode.cpp:752-795, 843-856 & src/TESShared/TES.cpp:3838-3846",
+    "reason": "`RenderThreadTouch` silently returns as a no-op on non-main threads, AND `MainThread` holds `SSNCrit` while calling `RenderThreadTouch` (waiting on `RenderThread`), meaning `RenderThread` must NEVER acquire `SSNCrit` inside `Swap()` without deferring `BackgroundCloneThread` `AddLight` to main-thread post-process or inverting lock order (otherwise `MainThread` + `RenderThread` will ABBA-deadlock and trip `RtWatchdogMain` `0xDEAD`).",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-127",
+    "parent_issue": "S-59",
+    "kind": "HORIZONTAL_SIBLING",
+    "target": "src/Oblivion/Mobile/PlayerCharacter.cpp:6131",
+    "reason": "Calls CreateBuffer(isize + 4) from a 16-bit GetSaveSize result and shares the 64 KB change-record BufferHeader::iSize ceiling.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-128",
+    "parent_issue": "S-59",
+    "kind": "SINK_CALLSITE_SIBLING",
+    "target": "src/TESShared/TESObjectCELL.cpp:1678 (RemoveAllTempData), src/TESShared/TESObjectREFR.cpp:600 (MoveRefToNewSpace), src/Oblivion/AI/Actor.cpp:1774",
+    "reason": "Mid-gameplay cell-unload and actor-transition call sites invoking TESSaveLoadGame::UnloadForm without overflow protection.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-149",
+    "parent_issue": "S-71",
+    "kind": "SINK_CALLSITE_SIBLING",
+    "target": "src/TESShared/TESSaveLoadGame.cpp:LoadGame (1847), src/TESShared/TESObjectCELL.cpp:InitItem (1978), src/TESShared/TES.cpp:3945, src/Oblivion/Mobile/PlayerCharacter.cpp:3539",
+    "reason": "All invoke TESSaveLoadGame::LoadQueuedData while pIOManager is resumed and BackgroundCloneThread may execute TESObjectREFR::Load3D.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-163",
+    "parent_issue": "S-78",
+    "kind": "SINK_CALLSITE_SIBLING",
+    "target": "src/TESShared/TES.cpp:4325-4331 (TES::TestAllCells) & src/TESShared/TESDataHandler.cpp:922-925,1009-1010 (TESDataHandler::BuildFileList)",
+    "reason": "Console TestAllCells (`tac 1`) dispatches CheckModels/CheckIcons over raw .esp MODL/ICON/EDID records, and BuildFileList concatenates m_Path + m_Filename into acSearch[0x104] without bounds checks.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-171",
+    "parent_issue": "S-82",
+    "kind": "SINK_CALLSITE_SIBLING",
+    "target": "src/TESShared/TESForm.cpp:1610",
+    "reason": "`TESForm::TESForm` (`:1610`), `TESSaveLoadGame` (`TESSaveLoadGame.cpp:4356`), and `EffectSetting` (`EffectSetting.cpp:209`) all call `GetNextID` / `GetNextIDUnlocked` under `ScopedAllFormsLock`.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-179",
+    "parent_issue": "S-86",
+    "kind": "SINK_CALLSITE_SIBLING",
+    "target": "src/Oblivion/AI/Actor.cpp:RemoveWornItem",
+    "reason": "Lines 11908-11923 (alongside `TESObjectREFR::RemoveWornItem` at `TESObjectREFR.cpp:1740-1752`, `InventoryChanges.cpp:2101,2232,6301,6613`, and `Actor.cpp:8479,8489,8516`) forward `SInt32 aiNumber` unclamped into `InventoryChanges::RemoveWorn`.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-189",
+    "parent_issue": "S-91",
+    "kind": "SINK_CALLSITE_SIBLING",
+    "target": "src/Oblivion/Mobile/PlayerCharacter.cpp:7793, 6726 & src/Oblivion/Mobile/Process/HighProcess.cpp:2931",
+    "reason": "Jail-release, arrest, and owner-confiscation entry points invoking `RemoveNonStolenItems` and `RemoveStolenItems` on `pPrisonContainer` and `pPlayer`.",
+    "status": "QUEUED"
+  },
+  {
+    "ripple_id": "RIP-235",
+    "parent_issue": "S-108",
+    "kind": "HORIZONTAL_SIBLING",
+    "target": "src/Oblivion/AI/Actor.cpp:Actor::Resurrect",
+    "reason": "Lines 10558-10561 exhibit the sibling unlink-before-scrub hazard on `ExtraPackage::pPack` (tracked by G-156 / fork#41).",
+    "status": "QUEUED"
+  }
+]

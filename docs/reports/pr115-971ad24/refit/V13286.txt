@@ -1,0 +1,83 @@
+== 2006-04-20 03:48:26  Camera tap width and time precision 144  (C:\Users\mschon\repos\viblivion-qa\var\pr115-refit\matrix144.txt)
+   Camera tap width and time precision 144: 223 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-refit\matrix144.txt
+   Recovery save: .\Saves\Repro_000033E4_631E7C10\Restore.ess (load "Repro_000033E4_631E7C10\Restore")
+   fixed step 1/144 s
+   width1 sample0
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   screenshot Repro_first.png
+   width1 sample1
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width1 sample2
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width1 sample3
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width2 sample0
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width2 sample1
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width2 sample2
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width2 sample3
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width3 sample0
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width3 sample1
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width3 sample2
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width3 sample3
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width4 sample0
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width4 sample1
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width4 sample2
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width4 sample3
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width8 sample0
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width8 sample1
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width8 sample2
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   width8 sample3
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   screenshot Repro_last.png
+   hour3 scale0.1
+   $start = 3.0000  (GameHour)
+   (GameHour - $start) * 3600 = 0.1004
+   PASS  (GameHour - $start) * 3600 = 0.1004  (expected == 0.1 +- 0.012)
+   hour5 scale0.1
+   $start = 5.0000  (GameHour)
+   (GameHour - $start) * 3600 = 0.0996
+   PASS  (GameHour - $start) * 3600 = 0.0996  (expected == 0.1 +- 0.012)
+   hour9 scale0.1
+   $start = 9.0000  (GameHour)
+   (GameHour - $start) * 3600 = 0.0996
+   PASS  (GameHour - $start) * 3600 = 0.0996  (expected == 0.1 +- 0.012)
+   hour17 scale0.2
+   $start = 17.0000  (GameHour)
+   (GameHour - $start) * 3600 = 0.1991
+   PASS  (GameHour - $start) * 3600 = 0.1991  (expected == 0.2 +- 0.012)
+   hour17 scale0.21
+   $start = 17.0000  (GameHour)
+   (GameHour - $start) * 3600 = 0.2129
+   PASS  (GameHour - $start) * 3600 = 0.2129  (expected == 0.21 +- 0.012)
+   hour17 scale1
+   $start = 17.0000  (GameHour)
+   (GameHour - $start) * 3600 = 1.0025
+   PASS  (GameHour - $start) * 3600 = 1.0025  (expected == 1 +- 0.012)
+   hour17 scale30
+   $start = 17.0000  (GameHour)
+   (GameHour - $start) * 3600 = 29.9995
+   PASS  (GameHour - $start) * 3600 = 29.9995  (expected == 30 +- 0.3)
+   hour17 scale0
+   $start = 17.0000  (GameHour)
+   (GameHour - $start) * 3600 = 0.0000
+   PASS  (GameHour - $start) * 3600 = 0.0000  (expected == 0 +- 0.012)
+   Camera tap width and time precision 144: PASS (28 passed, 0 failed, 0 errors)
+
+
+rel=48 kbd dik=0x13 sc=21 down
+rel=58 kbd dik=0x13 sc=21 up

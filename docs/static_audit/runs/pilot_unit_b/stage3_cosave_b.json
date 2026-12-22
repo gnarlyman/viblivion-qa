@@ -1,0 +1,107 @@
+{
+  "audit_unit": "AU-1D-1",
+  "batch": "cosave_serialization_B",
+  "results": [
+    {
+      "packet_id": "PKT-cosave_serialization-04",
+      "merged_leads": [
+        "AU-1D-1-L02"
+      ],
+      "verdict": "MINT_S_ISSUE",
+      "rule_id": "PB-004",
+      "categories": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY",
+        "OBSE_RUNTIME"
+      ],
+      "domain_classification": "Game Issue (OBSE Cosave Deserialization / Stack Buffer Overflow)",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "severity": "CRITICAL",
+      "confidence": "HIGH",
+      "primary_location": "src/OBSE/StringVar.cpp:327, 369-376",
+      "pr_relation": "COVERED_BY_OPEN_PR(#71)",
+      "defense_counsel": {
+        "attempted_refutations": [
+          "Upstream kMaxMessageLength (0x4000) invariant check: REFUTED. Although AssignToStringVar (src/OBSE/StringVar.cpp:412) enforces len < kMaxMessageLength, StringVar::Insert (:94), StringVar::Replace (:173), and PluginAPI::SetString (:481) mutate std::wstring data without any 0x4000 cap. Even at the exact boundary strLen == 0x4000 (16,384), buffer[strLen] = 0 (:375) writes 1 byte past char buffer[0x4000].",
+          "ReadRecordData clamping protection check: REFUTED. StringVarMap::Save (:310-318) writes the full UInt16 len (up to 65,535) and payload into the STVR chunk, so s_chunkHeader.length equals the full record size and ReadRecordData(buffer, strLen) copies up to 65,535 bytes into a 16,384-byte stack buffer (overflowing up to 49,151 bytes). On truncated/corrupt STVR chunks where s_chunkHeader.length < strLen, ReadRecordData's return value is ignored and buffer[strLen] = 0 still writes 1 zero byte at an unchecked stack offset up to buffer + 65,535.",
+          "Open PR #71 coverage check: NOT A REFUTATION per Stage-3 Open PR Policy; underlying origin/main defect remains active until #71 merges."
+        ],
+        "fp_gate_clear": true
+      },
+      "adjudication": "Confirmed deterministic stack buffer overflow on origin/main in StringVarMap::Load (src/OBSE/StringVar.cpp:327, 369-376). Any persistent OBSE StringVar grown to >= 16,384 multibyte bytes via sv_Insert, sv_Replace, or PluginAPI::SetString (or any malformed .obse STVR chunk with strLen >= 0x4000) corrupts the stack frame upon cosave reload (/GS 0xC0000409 or 0xC0000005).",
+      "ripple_targets": [
+        "src/OBSE/StringVar.cpp:322-377 (StringVarMap::Load — replace fixed char buffer[kMaxMessageLength] with dynamic allocation sized to validated strLen, verify strLen against remaining STVR record length, and check ReadRecordData return count)",
+        "src/OBSE/ArrayVar.cpp:1225, 1336-1340, 1360-1364 (ArrayVarMap::Load — identical kMaxMessageLength stack buffer overflow in ARVR string keys and elements; adjudicated in PKT-cosave_serialization-05)",
+        "src/OBSE/Commands_String.cpp (audit OBSE string command handlers copying StringVar::GetCString() into fixed kMaxMessageLength stack buffers)"
+      ],
+      "s_issue_readme_draft": "### S-TBD: Stack buffer overflow in `StringVarMap::Load` when reloading `STVR` records with `strLen >= 0x4000`\n- **Classification:** Game Issue (`OBSE_RUNTIME` / `BUFFER_ARITHMETIC` / `SAVELOAD_SYMMETRY`)\n- **Severity:** Critical (`0xC0000409` `/GS` stack cookie abort / `0xC0000005` crash on save load)\n- **PR Relation:** `COVERED_BY_OPEN_PR(#71)`\n- **Location:** `src/OBSE/StringVar.cpp:327, 369-376` (`StringVarMap::Load`)\n- **Root Cause:** `StringVarMap::Load` allocates a fixed stack buffer `char buffer[kMaxMessageLength]` (`0x4000` = 16,384 bytes) but reads an unchecked `UInt16 strLen` (`0..65535`) via `intfc->ReadRecordData(buffer, strLen)` followed by `buffer[strLen] = 0` without checking `strLen < kMaxMessageLength`, remaining chunk bytes, or `ReadRecordData`'s return count. Because `StringVar::Insert` (`:94`), `StringVar::Replace` (`:173`), and `PluginAPI::SetString` (`:481`) impose no `0x4000` length cap, legitimate OBSE scripts/plugins produce persistent `STVR` records with `16384 <= strLen <= 65535` that smash the stack by up to 49,151 bytes on reload.\n- **Standalone Reproduction (`Oblivion64.exe` only, works from any save or a new game):**\n  1. Load `Oblivion64.exe` with a minimal `.esp` quest script that initializes a persistent `string_var s` (`let s := sv_Construct \"\"`) and appends a 1,000-character literal 20 times via `sv_Insert` (reaching 20,000 bytes).\n  2. Save the game in `Oblivion64.exe` (writes `.ess` + `.obse` cosave with `STVR` `len >= 20000`).\n  3. Load that save in `Oblivion64.exe` -> immediate crash (`0xC0000409` / `0xC0000005`) inside `StringVarMap::Load`.\n- **Fix & Verification:** Allocate the deserialization buffer dynamically (`std::vector<char>` / `std::string`) after validating `strLen` against remaining record payload bytes and verifying `ReadRecordData` read exactly `strLen` bytes (as implemented in PR `#71`)."
+    },
+    {
+      "packet_id": "PKT-cosave_serialization-05",
+      "merged_leads": [
+        "AU-1D-1-L03"
+      ],
+      "verdict": "MINT_S_ISSUE",
+      "rule_id": "PB-004",
+      "categories": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY",
+        "OBSE_RUNTIME"
+      ],
+      "domain_classification": "Game Issue (OBSE Cosave Deserialization / Stack Buffer Overflow)",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "severity": "CRITICAL",
+      "confidence": "HIGH",
+      "primary_location": "src/OBSE/ArrayVar.cpp:1225, 1336-1340, 1360-1364",
+      "pr_relation": "COVERED_BY_OPEN_PR(#71)",
+      "defense_counsel": {
+        "attempted_refutations": [
+          "Upstream ArrayElement / ArrayKey string length cap check: REFUTED. ArrayElement::SetString (src/OBSE/ArrayVar.cpp:965-975) and ArrayKey(const std::string&) store arbitrary std::string values with no 0x4000 limit (populated from StringVar instances grown via sv_Insert/sv_Replace or from OBSEArrayVarInterface plugin calls). ArrayVarMap::Save writes full UInt16 lengths up to 65,535 bytes into ARVR chunks.",
+          "std::array bounds check protection: REFUTED. Both non-numeric key (:1336-1340) and kDataType_String element (:1360-1364) branches pass raw char* buffer.data() to intfc->ReadRecordData(buffer.data(), strLength), which overwrites up to 49,151 bytes past the 16,384-byte stack std::array BEFORE buffer[strLength] = 0 executes (affecting both Debug and Release builds). At strLength == 16,384, buffer[16384] = 0 writes 1 byte OOB on the stack in Release (or aborts in Debug). Ignoring ReadRecordData's return count also causes OOB null writes on truncated records and stale buffer leakage via std::string(buffer.data()).",
+          "Open PR #71 coverage check: NOT A REFUTATION per Stage-3 Open PR Policy; underlying origin/main defect remains active until #71 merges."
+        ],
+        "fp_gate_clear": true
+      },
+      "adjudication": "Confirmed deterministic stack buffer overflow at two sites in ArrayVarMap::Load on origin/main (src/OBSE/ArrayVar.cpp:1225, 1336-1340 for string keys, and :1360-1364 for string elements). Reloading any persistent OBSE array/map/stringmap containing a string key or string element of 16,384..65,535 bytes overflows the 16,384-byte stack std::array and crashes Oblivion64.exe.",
+      "ripple_targets": [
+        "src/OBSE/ArrayVar.cpp:1225, 1336-1340, 1360-1364 (ArrayVarMap::Load — replace std::array<char, kMaxMessageLength> with a validated dynamic std::string reader checking remaining chunk bytes and exact ReadRecordData byte count, constructing std::string(buf, len) without C-string NUL truncation)",
+        "src/OBSE/StringVar.cpp:327, 369-376 (StringVarMap::Load — sibling STVR kMaxMessageLength stack buffer overflow; adjudicated in PKT-cosave_serialization-04)"
+      ],
+      "s_issue_readme_draft": "### S-TBD: Stack buffer overflow in `ArrayVarMap::Load` when reloading `ARVR` string keys or elements with `strLength >= 0x4000`\n- **Classification:** Game Issue (`OBSE_RUNTIME` / `BUFFER_ARITHMETIC` / `SAVELOAD_SYMMETRY`)\n- **Severity:** Critical (`0xC0000409` `/GS` stack cookie abort / `0xC0000005` crash on save load)\n- **PR Relation:** `COVERED_BY_OPEN_PR(#71)`\n- **Location:** `src/OBSE/ArrayVar.cpp:1225, 1336-1340, 1360-1364` (`ArrayVarMap::Load`)\n- **Root Cause:** `ArrayVarMap::Load` declares `std::array<char, kMaxMessageLength> buffer{}` (`16,384` bytes) on the stack and reads unchecked `UInt16 strLength` (`0..65535`) directly into `buffer.data()` followed by `buffer[strLength] = 0` in both the non-numeric key branch (`:1336-1340`) and the `kDataType_String` element branch (`:1360-1364`). `ArrayElement::SetString` enforces no length cap, so persistent OBSE arrays or StringMaps holding strings `>= 16,384` bytes save intact into `ARVR` and overflow the stack by up to 49,151 bytes on reload.\n- **Standalone Reproduction (`Oblivion64.exe` only, works from any save or a new game):**\n  1. Load `Oblivion64.exe` with a minimal `.esp` quest script that grows a `string_var s` to 20,000 characters via repeated `sv_Insert`, assigns it to a persistent `array_var a` (`let a := ar_Construct Array`, `let a[0] := $s`), and cleans up `s` if desired.\n  2. Save the game in `Oblivion64.exe` (writes `.ess` + `.obse` cosave with `ARVR` `strLength = 20000`).\n  3. Load that save in `Oblivion64.exe` -> immediate stack buffer overflow crash (`0xC0000409` / `0xC0000005`) in `ArrayVarMap::Load`.\n- **Fix & Verification:** Replace the fixed `std::array<char, kMaxMessageLength>` stack buffer with a dynamic `std::string` read helper that validates `strLength` against remaining `ARVR` chunk bytes and checks `ReadRecordData`'s return value (as implemented in PR `#71`)."
+    },
+    {
+      "packet_id": "PKT-cosave_serialization-06",
+      "merged_leads": [
+        "AU-1D-1-L08"
+      ],
+      "verdict": "MINT_S_ISSUE",
+      "rule_id": "PB-004",
+      "categories": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY",
+        "OBSE_RUNTIME"
+      ],
+      "domain_classification": "Game Issue (OBSE Cosave Serialization / 16-bit Length Truncation & Stream Desync)",
+      "impact": "SAVE_CORRUPTION",
+      "severity": "HIGH",
+      "confidence": "HIGH",
+      "primary_location": "src/OBSE/ArrayVar.cpp:1169-1171, 1184-1186; src/OBSE/StringVar.cpp:41-48, 314-316",
+      "pr_relation": "COVERED_BY_OPEN_PR(#71)",
+      "defense_counsel": {
+        "attempted_refutations": [
+          "64 KB reachability check: REFUTED as a refutation. Neither StringVar::Insert/Replace, PluginAPI::SetString, nor ArrayElement::SetString restricts strings to < 65,536 bytes; heavy OBSE mods accumulating logs, serialized caches, or dynamic script tables can exceed 64 KB.",
+          "Intentional clamping hypothesis: REFUTED. Both sites perform narrowing modulo-65536 casts rather than clamping. In ArrayVarMap::Save (:1169-1171, :1184-1186), static_cast<UInt16>(str.length()) is written as the 2-byte prefix, immediately followed by WriteRecordData(str.c_str(), str.length()) with the FULL untruncated length — permanently desynchronizing the ARVR binary stream on reload (remaining string bytes str[len & 0xFFFF ..] are parsed as subsequent keys, element types, and UInt16 lengths, corrupting the array and potentially chaining into the PKT-cosave_serialization-05 stack overflow when ASCII bytes decode as strLength >= 0x4000, e.g., 'aa' = 0x6161 = 24,929). In StringVar::GetCString (:41-48), casting multibyte_len to UInt16 wraps modulo 65,536, silently destroying saved STVR data (a 65,536-byte string saves as 0 bytes) and returning a wrapped *size in PluginAPI::GetStringWithSize (:469-478).",
+          "Open PR #71 coverage check: NOT A REFUTATION per Stage-3 Open PR Policy; underlying origin/main defect remains active until #71 merges."
+        ],
+        "fp_gate_clear": true
+      },
+      "adjudication": "Confirmed cosave corruption and save/load asymmetry on origin/main for OBSE strings >= 65,536 bytes across ArrayVarMap::Save (2-byte modulo-65536 length prefix paired with untruncated payload write, causing deterministic ARVR stream desynchronization on reload) and StringVar::GetCString / StringVarMap::Save / PluginAPI::GetStringWithSize (silent modulo-65536 truncation).",
+      "ripple_targets": [
+        "src/OBSE/ArrayVar.cpp:1169-1171, 1184-1186, 1223-1366 (ArrayVarMap::Save & Load — introduce versioned 32-bit string length framing when string keys/elements exceed UINT16_MAX so prefix and payload byte counts always match)",
+        "src/OBSE/StringVar.cpp:41-48, 310-377, 469-478 (StringVar::GetCString, StringVarMap::Save/Load, PluginAPI::GetStringWithSize — widen GetCString length return type from UInt16 to UInt32/size_t and add versioned 32-bit STVR length serialization)",
+        "src/OBSE/StringVar.h (update StringVar::GetCString declaration and multibyte_len width consistency)"
+      ],
+      "s_issue_readme_draft": "### S-TBD: 16-bit string length truncation desynchronizes `ARVR` records and silently truncates `STVR` records at `>= 65,536` bytes\n- **Classification:** Game Issue (`OBSE_RUNTIME` / `SAVELOAD_SYMMETRY` / `BUFFER_ARITHMETIC`)\n- **Severity:** High (Cosave binary stream desynchronization, silent persistent data loss, and secondary stack corruption on reload)\n- **PR Relation:** `COVERED_BY_OPEN_PR(#71)`\n- **Location:** `src/OBSE/ArrayVar.cpp:1169-1171, 1184-1186` (`ArrayVarMap::Save`); `src/OBSE/StringVar.cpp:41-48, 314-316, 469-478` (`StringVar::GetCString`, `StringVarMap::Save`, `PluginAPI::GetStringWithSize`)\n- **Root Cause:**\n  1. `ArrayVarMap::Save` writes `static_cast<UInt16>(str.length())` (`len mod 65536`) as the 2-byte length header for string keys (`:1169-1171`) and string elements (`:1184-1186`), **then writes the full untruncated `str.length()` payload**. For any string `>= 65,536` bytes (e.g., `65,540` bytes -> prefix `4` + `65,540` payload bytes), `ArrayVarMap::Load` reads only `4` bytes and misinterprets the remaining `65,536` string bytes as subsequent `ARVR` element keys/types/lengths, corrupting the array (and crashing if ASCII payload bytes decode as a `UInt16 strLength >= 0x4000` in `ArrayVarMap::Load`).\n  2. `StringVar::GetCString()` casts `size_t multibyte_len` to `UInt16`, causing `StringVarMap::Save` to silently truncate persistent `STVR` records modulo `65,536` (e.g., `65,536` bytes saves as `0` bytes) and `PluginAPI::GetStringWithSize` to report a wrapped 16-bit size.\n- **Standalone Reproduction (`Oblivion64.exe` only, works from any save or a new game):**\n  1. Load `Oblivion64.exe` with a minimal `.esp` quest script that builds a 65,540-character persistent `string_var bigStr` via repeated `sv_Insert` and stores it in a persistent StringMap or Array (`let arr[\"k1\"] := $bigStr`, `let arr[\"k2\"] := 42`).\n  2. Save the game in `Oblivion64.exe` and reload that save in `Oblivion64.exe`.\n  3. Observe that `bigStr` reloads truncated to `4..5` characters (`65540 mod 65536`), while `ARVR` deserialization of `arr` desynchronizes after 4 bytes of `bigStr` (corrupting `arr[\"k2\"]` or crashing during `ArrayVarMap::Load` when ASCII bytes `0x6161` decode as `strLength = 24929 > 0x4000`).\n- **Fix & Verification:** Widen `StringVar::GetCString()`'s returned length to 32-bit (`UInt32` / `size_t`) and bump `STVR` (v2) and `ARVR` (v3) cosave record versions to serialize 32-bit string lengths while preserving backward-compatible v0/v1/v2 loading (as implemented in PR `#71`)."
+    }
+  ]
+}

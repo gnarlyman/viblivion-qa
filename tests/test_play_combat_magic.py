@@ -11,6 +11,51 @@ SPELL = "00000100"
 EFFECT = dict(code="FRDG", range="touch", magnitude=15, duration=0, area=0, hostile=True, detrimental=True)
 
 
+@pytest.mark.parametrize("event", ["down", "up", "miss", "stuck", "absent"])
+def test_drink_finds_hidden_potions_and_checks_the_inventory_delta(monkeypatch, event):
+    # c28 t4791. The first page ends at Restore Fatigue, above Restore Magicka.
+    effect = "Restore Magicka"
+    profile = [dict(effect=effect, range="self", magnitude=3, hostile=False, detrimental=False)]
+    magic = SimpleNamespace(describe=lambda _: {"effects": profile},
+                            lookup=lambda label, **_: profile if label == effect else [])
+    stack = dict(ft=40, id="FF000DBD", count=0 if event == "absent" else 3)
+    book = dict(items=[stack], items_complete=True)
+    s = SimpleNamespace(opt=SimpleNamespace(width=640, height=480), seq=0, cur={"possessions": book},
+                        magic=magic)
+    sent = []
+    scroll = "Scroll up" if event == "up" else "Scroll down"
+    rows = [dict(label="Alchemy tab", i=0)]
+
+    def step(tf, kind):
+        sent.append(kind)
+        return {"frames_run": 2}
+
+    def choose(_, i):
+        label = rows[i]["label"]
+        sent.append(label)
+        if label == "Alchemy tab":
+            rows[:] = [dict(label="Restore Fatigue", category="Potions", i=0),
+                       dict(label=scroll, i=1, _scroll_only=True)]
+        elif label == scroll and event != "stuck":
+            rows[:] = [dict(label=effect, category="Potions", i=0)]
+            return dict(steps=1, frames=2, outcome="scrolled")
+        elif label == effect and event != "miss":
+            stack["count"] -= 1
+        return dict(steps=1, frames=2, outcome="no_change" if event == "stuck" else "clicked")
+
+    s.step = step
+    monkeypatch.setattr(skills, "menu_select", choose)
+    monkeypatch.setattr(v3, "menu_of", lambda *a, **kw: dict(kind="inventory", options=rows))
+    name, steps, frames = combat_magic.drink(s, effect)
+    assert name == (effect if event in ("down", "up") else None)
+    assert steps == len(sent) and frames == steps * 2
+    if event == "absent":
+        assert sent == []
+    else:
+        assert sent == ["drink_inventory", "Alchemy tab", scroll, *([] if event == "stuck" else [effect]),
+                        "drink_tab"]
+
+
 @pytest.mark.parametrize("style", ["auto", "melee", "guarded"])
 def test_combat_style_is_an_optional_clean_driver_choice(style):
     assert style in v3.reply_schema_v3(clean=True)["properties"]["action"]["properties"]["style"]["enum"]

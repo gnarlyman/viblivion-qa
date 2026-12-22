@@ -332,6 +332,7 @@ class TurnFile:
     frames: int
     stop_on_target: bool
     lines: list[str] = field(default_factory=list)
+    keep_buttons: int = 0  # AI-352: script-button mask (1 left, 2 right) still held at the end stays held
 
     def text(self) -> str:
         body = [
@@ -339,6 +340,8 @@ class TurnFile:
             f"frames {self.frames}",
             f"stop_on_target {1 if self.stop_on_target else 0}",
         ]
+        if self.keep_buttons:
+            body.append(f"keep_buttons {self.keep_buttons}")
         return "\n".join([*body, *self.lines, "end"]) + "\n"
 
 
@@ -628,7 +631,7 @@ def rest_state(row: dict[str, Any]) -> dict[str, bool]:
     return {}
 
 
-def nearby_of(obs: dict[str, Any], name_of: Any) -> list[dict[str, Any]]:
+def nearby_of(obs: dict[str, Any], name_of: Any, *, preferred_refs: set[str] | None = None) -> list[dict]:
     """Model-facing `nearby`: doors and actors within NEARBY_RADIUS always, then the nearest named objects,
     NEARBY_MAX in all, nearest first. `name_of(ref, base)` gives the display name or None."""
     ppos = obs.get("pos")
@@ -650,6 +653,10 @@ def nearby_of(obs: dict[str, Any], name_of: Any) -> list[dict[str, Any]]:
             picked.append({**r, "name": name})
         elif r["type"] in NEARBY_OTHER and name:
             rest.append({**r, "name": name})
+    if preferred_refs and len(picked) > NEARBY_MAX:
+        # Only reserve slots among otherwise eligible observations. The
+        # displayed order, range checks and total count stay unchanged.
+        picked.sort(key=lambda r: r["ref"] not in preferred_refs)
     picked = picked[:NEARBY_MAX]
     picked += rest[: max(0, NEARBY_MAX - len(picked))]
     picked.sort(key=lambda r: r["dist"])
@@ -696,6 +703,7 @@ def model_observation(
     last: dict[str, Any] | None,
     senses: int = 1,
     name_of: Any = None,
+    preferred_refs: set[str] | None = None,
 ) -> dict[str, Any]:
     """vibqa.play.obs.v1 (senses 1) or v2 (adds `nearby`) from a shim observation. Never carries pointers,
     goal identities or extra state. `name_of(ref, base)` names nearby objects (v2)."""
@@ -723,7 +731,8 @@ def model_observation(
         if out["target"] is not None and out["target"]["name"] is None and name_of is not None:
             tgt = obs.get("target") or {}
             out["target"]["name"] = name_of(out["target"]["ref"], fmt_id(parse_hex_id(tgt.get("base"))))
-        out["nearby"] = nearby_of(obs, name_of or (lambda r, b: names.get(r or "") or names.get(b or "")))
+        resolve = name_of or (lambda r, b: names.get(r or "") or names.get(b or ""))
+        out["nearby"] = nearby_of(obs, resolve, preferred_refs=preferred_refs)
     if obs.get("hp") is not None:
         out["hp"] = round(float(obs["hp"]), 1)
     out["last"] = last

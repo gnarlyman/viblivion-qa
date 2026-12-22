@@ -657,6 +657,31 @@ def test_reflex_continues_on_steady_progress_and_aborts_on_interrupts() -> None:
     assert v_esc.reason == "reflex_continue_escape_travel"
 
 
+def test_first_contact_wakes_the_planner_before_a_second_step_toward_the_pack(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    calls = []
+
+    def choose(mobs, *args, **kwargs):
+        calls.append(mobs)
+        return {"action": {"type": "go_to", "ref": "0001D119"}}, {"source": "model"}
+
+    session = SimpleNamespace(
+        dir=tmp_path, opt=PlayOptions(decision_mode="situation-v1"), build={"id": 323}, rules="classic",
+        goal={"finish_targets": ["Sigil Stone"]}, cur=_raw_obs(), _decide_classic=choose,
+    )
+    ctrl = SituationController(session)
+    ctrl.decide(_model_obs(), 1, "")
+    # c27 t2901. A successful sprint with full HP would normally keep running.
+    session.cur = _raw_obs(world_frame=160, pos=[0, 175, 0])
+    last = {"action": "go_to", "result": {"outcome": "hostile_near", "hostile": "FF00208C"}}
+    ctrl.decide({**_model_obs(), "last": last}, 2, "")
+    assert len(calls) == 2
+    assert calls[1]["pull_contact"]["ref"] == "FF00208C"
+    assert calls[1]["situation"]["last_commitment_outcome"]["reason"] == "pull_contact"
+
+
 def test_situation_controller_executes_reflex_without_llm_call(tmp_path: Path) -> None:
     """Verify SituationController skips _decide_classic when Reflex continues a valid commitment."""
     calls: list[dict] = []
@@ -692,6 +717,8 @@ def test_situation_controller_executes_reflex_without_llm_call(tmp_path: Path) -
             )
 
     sess = _FakeSession()
+    sess.goal = {"finish_targets": ["Sigil Stone"]}
+    sess._attackers = {"000000AA": {"reason": "attack_in_sight", "pos": [0, 120, 0]}}
     ctrl = SituationController(sess)
     mobs1 = _model_obs(
         hp=100.0,
@@ -711,6 +738,7 @@ def test_situation_controller_executes_reflex_without_llm_call(tmp_path: Path) -
     # Turn 0: Tactician LLM called, arms commitment and sets bounded attack slice
     r0, d0 = ctrl.decide(mobs1, 0, "", nearby_refs={"0x000000AA"})
     assert len(calls) == 1
+    assert calls[0]["unresolved_attackers"]["foes"][0]["ref"] == "000000AA"
     assert d0["source"] == "model"
     assert sess._attack_max_frames == ATTACK_SLICE_NORMAL_FRAMES
 
@@ -1054,3 +1082,400 @@ def test_pull_and_isolate_on_multi_hostile_and_isolated_pursuer_boost() -> None:
     tac = next(o for o in opts_1v1 if o.option_id == "engage_tactical")
     assert "ISOLATED 1v1 PURSUER" in tac.summary
     assert tac.progress_score == 0.95
+
+
+def test_reflex_continues_objective_goto_through_hostile_near() -> None:
+    """Objective go_to (e.g. Sigil Stone) continues past hostile_near when healthy and moving."""
+    tracker = SituationTracker(PriorRegistry().lookup)
+    raw1 = _raw_obs(
+        world_frame=60,
+        cell_id="0x0001D4D5",
+        pos=[0.0, 0.0, 0.0],
+        hp=100.0,
+        nearby=[
+            {"ref": "0x00032D44", "ft": 21, "pos": [0.0, 1000.0, 600.0], "dist": 1166.0},
+        ],
+    )
+    mod1 = _model_obs(
+        hp=100.0,
+        nearby=[
+            {
+                "ref": "00032D44",
+                "type": "ACTI",
+                "name": "Sigil Stone",
+                "dist": 1166.0,
+                "bearing_deg": 0.0,
+                "dz": 600.0,
+            },
+        ],
+    )
+    s1 = tracker.update(raw1, mod1)
+    comm = arm_commitment(s1, {"type": "go_to", "ref": "00032D44"})
+    assert comm is not None
+    tracker.state.active_commitment = comm
+
+    # Sprint 200u up the ramp; a Scamp enters range and triggers hostile_near, 0 HP lost -> continue!
+    raw2 = _raw_obs(
+        world_frame=180,
+        cell_id="0x0001D4D5",
+        pos=[0.0, 180.0, 90.0],
+        hp=100.0,
+        nearby=[
+            {"ref": "0x00032D44", "ft": 21, "pos": [0.0, 1000.0, 600.0], "dist": 965.0},
+            {
+                "ref": "0xFF002073",
+                "ft": 36,
+                "pos": [40.0, 240.0, 90.0],
+                "dist": 72.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 80.0,
+            },
+        ],
+    )
+    mod2 = _model_obs(
+        hp=100.0,
+        nearby=[
+            {
+                "ref": "00032D44",
+                "type": "ACTI",
+                "name": "Sigil Stone",
+                "dist": 965.0,
+                "bearing_deg": 0.0,
+                "dz": 510.0,
+            },
+            {
+                "ref": "FF002073",
+                "type": "CREA",
+                "name": "Scamp",
+                "dist": 72.0,
+                "bearing_deg": 20.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+        ],
+    )
+    s2 = tracker.update(raw2, mod2)
+    verdict = evaluate_reflex(s1, s2, last_outcome="hostile_near", nearby_refs={"00032D44", "FF002073"})
+    assert verdict.continue_reflex is True
+    assert verdict.reason == "reflex_continue_go_to"
+
+    # The engagement planner explicitly identified the guard to pull.
+    verdict = evaluate_reflex(s1, s2, last_outcome="hostile_near", pull_contact="FF002073")
+    assert not verdict.continue_reflex and verdict.reason == "pull_contact"
+    assert verdict.details == {"ref": "FF002073"}
+
+    # If blocked (< 80u moved) on hostile_near, abort and wake LLM!
+    raw3 = _raw_obs(
+        world_frame=240,
+        cell_id="0x0001D4D5",
+        pos=[0.0, 200.0, 90.0],
+        hp=95.0,
+        nearby=[
+            {"ref": "0x00032D44", "ft": 21, "pos": [0.0, 1000.0, 600.0], "dist": 945.0},
+            {
+                "ref": "0xFF002073",
+                "ft": 36,
+                "pos": [10.0, 220.0, 90.0],
+                "dist": 22.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 80.0,
+            },
+        ],
+    )
+    s3 = tracker.update(raw3, mod2)
+    verdict_blocked = evaluate_reflex(
+        s2, s3, last_outcome="hostile_near", nearby_refs={"00032D44", "FF002073"}
+    )
+    assert verdict_blocked.continue_reflex is False
+
+
+def test_wrong_kind_armor_unknown_for_mixed_loadout() -> None:
+    """Mixed Heavy+Light armor on a Heavy Armor character emits armor_skill_mismatch with replacements."""
+    from vibqa.play.apparel import Catalog, Piece, gaps
+
+    cat = Catalog(
+        by_id={
+            "0001": Piece("Iron Cuirass", 1 << 2, 10.0, 30.0, False, heavy=True),
+            "0002": Piece("Iron Boots", 1 << 5, 5.0, 12.0, False, heavy=True),
+            "0003": Piece("Steel Shield", 1 << 13, 8.0, 14.0, False, heavy=True),
+            "0004": Piece("Fur Helmet", 1 << 0, 2.0, 2.0, False, heavy=False),
+            "0005": Piece("Iron Helmet", 1 << 0, 5.0, 8.0, False, heavy=True),
+        },
+        weapons={},
+    )
+    source = {
+        "items_complete": True,
+        "items": [
+            {"id": "0001", "ft": 20, "equipped": True},
+            {"id": "0002", "ft": 20, "equipped": True},
+            {"id": "0003", "ft": 20, "equipped": True},
+            {"id": "0004", "ft": 20, "equipped": True},
+            {"id": "0005", "ft": 20, "equipped": False},
+        ],
+    }
+    g = gaps(cat, source, {"Heavy Armor": 45, "Light Armor": 10})
+    assert "armor_skill_unused" not in g  # 3/4 heavy, so legacy threshold did not fire
+    assert g["wrong_kind_armor"]["wrong_pieces"] == ["Fur Helmet"]
+    assert g["wrong_kind_armor"]["carried_replacements"] == ["Iron Helmet"]
+
+    tracker = SituationTracker()
+    mod = {**_model_obs(), "gear_priorities": {"3_armor": g}}
+    st = tracker.update(_raw_obs(), mod)
+    mismatches = [u for u in st.unknowns if u.key == "armor_skill_mismatch"]
+    assert len(mismatches) == 1
+    assert "Fur Helmet" in mismatches[0].question
+    assert "Iron Helmet" in mismatches[0].question
+
+
+def test_pull_and_isolate_uses_doorway_and_suppresses_indoor_escape_travel() -> None:
+    """Indoors 2v1 uses doorway spot for pull_and_isolate, suppresses travel escape, and detects 1v1 split."""
+    tracker = SituationTracker(PriorRegistry().lookup)
+    raw_2v1 = _raw_obs(
+        world_frame=60,
+        cell_id="0x0001D0C8",
+        nearby=[
+            {
+                "ref": "0xFF002073",
+                "ft": 36,
+                "pos": [0.0, 200.0, 0.0],
+                "dist": 200.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 80.0,
+            },
+            {
+                "ref": "0xFF002074",
+                "ft": 35,
+                "pos": [40.0, 260.0, 0.0],
+                "dist": 263.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 100.0,
+            },
+            {"ref": "0x0001D126", "ft": 24, "pos": [0.0, -300.0, 0.0], "dist": 300.0},
+        ],
+    )
+    mod_2v1 = {
+        **_model_obs(
+            hp=60.0,
+            nearby=[
+                {
+                    "ref": "FF002073",
+                    "type": "CREA",
+                    "name": "Scamp",
+                    "dist": 200.0,
+                    "bearing_deg": 0.0,
+                    "dz": 0.0,
+                    "hostile": True,
+                    "dead": False,
+                },
+                {
+                    "ref": "FF002074",
+                    "type": "NPC_",
+                    "name": "Dremora Caitiff",
+                    "dist": 263.0,
+                    "bearing_deg": 9.0,
+                    "dz": 0.0,
+                    "hostile": True,
+                    "dead": False,
+                },
+                {
+                    "ref": "0001D126",
+                    "type": "DOOR",
+                    "name": "Door to Corridors",
+                    "dist": 300.0,
+                    "bearing_deg": 180.0,
+                    "dz": 0.0,
+                },
+            ],
+        ),
+        "survey": [{"i": 0, "name": "Sigillum Sanguis"}],
+    }
+    s_2v1 = tracker.update(raw_2v1, mod_2v1)
+    s_2v1.tactical_spots = TacticalField().build_spots(s_2v1, mod_2v1)
+    opts_2v1, _ = generate_options(s_2v1, mod_2v1)
+    opt_map = {o.option_id: o for o in opts_2v1}
+    assert "escape_via_travel" not in opt_map
+    assert opt_map["pull_and_isolate"].action == {"type": "go_to", "ref": "0001D126"}
+    assert opt_map["pull_and_isolate"].progress_score >= 0.94
+
+    # When 1 foe is close (140u) and the other is far (700u), spatial isolation boosts engage_tactical
+    raw_split = _raw_obs(
+        world_frame=120,
+        cell_id="0x0001D0C8",
+        nearby=[
+            {
+                "ref": "0xFF002073",
+                "ft": 36,
+                "pos": [0.0, 140.0, 0.0],
+                "dist": 140.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 80.0,
+            },
+            {
+                "ref": "0xFF002074",
+                "ft": 35,
+                "pos": [0.0, 700.0, 0.0],
+                "dist": 700.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 100.0,
+            },
+        ],
+    )
+    mod_split = _model_obs(
+        hp=95.0,
+        nearby=[
+            {
+                "ref": "FF002073",
+                "type": "CREA",
+                "name": "Scamp",
+                "dist": 140.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+            {
+                "ref": "FF002074",
+                "type": "NPC_",
+                "name": "Dremora Caitiff",
+                "dist": 700.0,
+                "bearing_deg": 0.0,
+                "dz": 0.0,
+                "hostile": True,
+                "dead": False,
+            },
+        ],
+    )
+    s_split = tracker.update(raw_split, mod_split)
+    opts_split, _ = generate_options(s_split, mod_split)
+    opt_split_map = {o.option_id: o for o in opts_split}
+    assert "ISOLATED 1v1" in opt_split_map["engage_tactical"].summary
+    assert "engage_guarded" not in opt_split_map
+
+
+def test_wall_stuck_detected_on_low_displacement_move() -> None:
+    """SituationTracker flags wall_stuck when a movement action makes < 25u progress over >= 1s."""
+    tracker = SituationTracker()
+    tracker.update(_raw_obs(world_frame=60, pos=[100.0, 100.0, 0.0]), _model_obs())
+    s2 = tracker.update(
+        _raw_obs(world_frame=180, pos=[104.0, 102.0, 0.0]),
+        _model_obs(),
+        last_action={"type": "rejoin_path"},
+    )
+    stuck = [u for u in s2.unknowns if u.key == "wall_stuck"]
+    assert len(stuck) == 1
+    assert "rejoin_path" in stuck[0].question
+    assert stuck[0].impact == "high"
+    assert len(s2.blocked_obstacles) == 1
+    assert s2.to_summary_dict()["blocked_obstacles"][0]["blocked_yaw_deg"] == 0.0
+
+    opts, _ = generate_options(s2, _model_obs())
+    by_id = {o.option_id: o for o in opts}
+    assert "steer_around_wall" in by_id
+    assert by_id["steer_around_wall"].progress_score >= 0.90
+
+    # Cell change clears local blocked obstacles
+    s3 = tracker.update(_raw_obs(world_frame=240, cell_id="0x00009999"), _model_obs())
+    assert s3.blocked_obstacles == []
+
+
+def test_wait_hour_recharge_offered_when_magicka_low_between_fights() -> None:
+    """When no hostiles are nearby and Magicka < 75%, wait_hour_recharge is prioritized."""
+    tracker = SituationTracker()
+    st = tracker.update(
+        _raw_obs(world_frame=60, hp=100.0, mp=15.0),
+        _model_obs(hp=100.0),
+    )
+    opts, _ = generate_options(st, _model_obs(hp=100.0))
+    by_id = {o.option_id: o for o in opts}
+    assert "wait_hour_recharge" in by_id
+    assert by_id["wait_hour_recharge"].action == {"type": "wait_hour"}
+    assert by_id["wait_hour_recharge"].progress_score >= 0.90
+
+
+def test_rest_is_not_offered_during_door_pursuit_or_right_after_refusal() -> None:
+    # sig_c06 t8650. A rejected rest advances no frames, so pursuit never clears on retries.
+    obs = _model_obs(hp=23.0, injury={"moving_heal": True})
+    st = SituationTracker().update(_raw_obs(hp=23.0), obs)
+
+    def choices(**updates):
+        opts, _ = generate_options(st, {**obs, **updates})
+        return {o.option_id for o in opts}
+
+    assert "safe_heal" in choices(pursuit="Check for pursuit.")
+    assert "wait_hour_recharge" not in choices(pursuit="Check for pursuit.")
+    for reason in ("unsafe", "wait_blocked"):
+        last = {"action": "wait_hour", "result": {"outcome": reason}}
+        assert "wait_hour_recharge" not in choices(last=last)
+    assert "wait_hour_recharge" in choices(last={"action": "heal", "result": {"outcome": "partial"}})
+
+
+def test_broken_weapon_prioritizes_inventory_repair_over_barehanded_attack() -> None:
+    """When weapon breaks (wielding nothing), equip_or_repair_gear (0.99) outranks bare-handed attack."""
+    tracker = SituationTracker(PriorRegistry().lookup)
+    raw = _raw_obs(
+        world_frame=60,
+        nearby=[
+            {
+                "ref": "0xFF00207B",
+                "ft": 35,
+                "pos": [0.0, 120.0, 0.0],
+                "dist": 120.0,
+                "hostile": 1,
+                "dead": 0,
+                "hp": 84.0,
+            }
+        ],
+    )
+    mod = {
+        **_model_obs(
+            nearby=[
+                {
+                    "ref": "FF00207B",
+                    "type": "NPC_",
+                    "name": "Dremora Caitiff",
+                    "dist": 120.0,
+                    "bearing_deg": 0.0,
+                    "dz": 0.0,
+                    "hostile": True,
+                    "dead": False,
+                }
+            ]
+        ),
+        "gear_priorities": {"1_weapon": {"wielding": "nothing: you fight bare-handed"}},
+    }
+    st = tracker.update(raw, mod)
+    opts, _ = generate_options(st, mod)
+    by_id = {o.option_id: o for o in opts}
+    assert "equip_or_repair_gear" in by_id
+    assert by_id["equip_or_repair_gear"].progress_score == 0.99
+    assert by_id["engage_tactical"].progress_score < 0.20
+
+
+def test_a_foe_that_fought_us_stays_a_target_until_it_dies() -> None:
+    """AI-352 sig_p30: Scamp FF002058 turned non-hostile at 75 HP after a timed-out duel."""
+    tracker = SituationTracker(PriorRegistry().lookup)
+
+    def step(frame: int, ref: str, dist: float, hostile: int, dead: int = 0):
+        raw = _raw_obs(world_frame=frame, nearby=[
+            {"ref": ref, "ft": 35, "pos": [0.0, dist, 0.0], "dist": dist, "hostile": hostile, "dead": dead}
+        ])
+        mod = _model_obs(nearby=[
+            {"ref": ref, "type": "CREA", "name": "Scamp", "dist": dist, "bearing_deg": 0.0, "dz": 0.0,
+             "hostile": bool(hostile), "dead": bool(dead)}
+        ])
+        return tracker.update(raw, mod)
+
+    assert step(60, "0x00002058", 300.0, 1).tracks["0x00002058"].hostile
+    calm = step(120, "0x00002058", 400.0, 0)
+    assert calm.tracks["0x00002058"].hostile and calm.live_hostiles()
+    assert not step(180, "0x00002058", 400.0, 0, dead=1).live_hostiles()
+    # A foe seen hostile only far away (never came into range) is not held as a target.
+    step(240, "0x00003478", 1000.0, 1)
+    assert not step(300, "0x00003478", 1000.0, 0).tracks["0x00003478"].hostile

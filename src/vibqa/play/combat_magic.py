@@ -228,3 +228,122 @@ def heal_cost(session: Any, rows: list[dict]) -> float | None:
     if costs:
         session.heal_cost = min(costs)
     return getattr(session, "heal_cost", None)
+
+
+def select(session: Any, name: str, *, power: bool = False) -> tuple[bool, int, int]:
+    """Make the learned spell `name` (or, with `power`, the power `name`) the one cast by the cast key,
+    through the Magic menu (the game is paused while it is open). Returns (selected, steps, frames)."""
+    steps = frames = 0
+
+    def tap(key: str) -> None:
+        nonlocal steps, frames
+        sample = session.step(P.compile_action({"type": "press", "key": key}, session.seq), "select_" + key)
+        steps += 1
+        frames += sample.get("frames_run", 0)
+
+    def menu() -> list[dict]:
+        opts = session.opt
+        view = v3.menu_of(session.cur, width=opts.width, height=opts.height, clean=True)
+        return view["options"] if view and view["kind"] == "magic" else []
+
+    def click(row: dict) -> None:
+        nonlocal steps, frames
+        out = skills.menu_select(session, row["i"])
+        steps += out["steps"]
+        frames += out["frames"]
+
+    tap("magic")
+    rows = menu()
+    tabs_tried: set[str] = set()
+    while rows and not any(r["label"] == name for r in rows):
+        fresh = [r for r in rows if str(r["label"]).endswith(" tab") and r["label"] not in tabs_tried]
+        tab = fresh[0] if fresh else None
+        if tab is None:
+            break
+        tabs_tried.add(tab["label"])
+        click(tab)
+        rows = menu()
+    # The All tab lists spells without a category header; scrolls and powers carry theirs.
+    def kind_ok(r: dict) -> bool:
+        cat = r.get("category")
+        return cat not in ("Scrolls",) if power else cat in ("Spells", None)
+
+    row = next((r for r in rows if r["label"] == name and kind_ok(r)), None)
+    if row is not None and not row.get("equipped"):
+        click(row)
+    ok = any(r["label"] == name and r.get("equipped") for r in menu())
+    if menu():
+        tap("tab")
+    return ok and session.cur.get("mode") == 1, steps, frames
+
+
+def drink(session: Any, effect: str) -> tuple[str | None, int, int]:
+    """Drink one carried potion whose only effect is the beneficial self effect `effect` (for example
+    "Restore Magicka"), through the inventory (the game is paused while it is open). Returns the
+    potion's name (None when none was drunk), steps and frames."""
+    from vibqa.play.care import annotate, self_restoration
+
+    steps = frames = 0
+
+    def tap(key: str) -> None:
+        nonlocal steps, frames
+        sample = session.step(P.compile_action({"type": "press", "key": key}, session.seq), "drink_" + key)
+        steps += 1
+        frames += sample.get("frames_run", 0)
+
+    def menu() -> list[dict]:
+        opts = session.opt
+        view = v3.menu_of(session.cur, width=opts.width, height=opts.height, clean=True)
+        if not view or view["kind"] != "inventory":
+            return []
+        annotate(view, session.magic)
+        return view["options"]
+
+    def fits(row: dict) -> bool:
+        return row.get("category") == "Potions" and self_restoration(row.get("effects"), effect)
+
+    def stock() -> int | None:
+        book = session.cur.get("possessions") or {}
+        if not book.get("items_complete") or not isinstance(book.get("items"), list):
+            return None
+        return sum(
+            item["count"] for item in book["items"]
+            if item.get("ft") == 40 and item.get("count")
+            and self_restoration(session.magic.describe(item.get("id")).get("effects"), effect)
+        )
+
+    before = stock()
+    if not before:
+        return None, 0, 0
+    tap("inventory")
+    rows = menu()
+    if rows and not any(fits(r) for r in rows):
+        tab = next((r for r in rows if r["label"] == "Alchemy tab"), None)
+        if tab is not None:
+            out = skills.menu_select(session, tab["i"])
+            steps += out["steps"]
+            frames += out["frames"]
+            rows = menu()
+    # c28 t4791. Restore Magicka was just below the visible Restore Fatigue
+    # stacks. The inventory remembers its scroll position across visits.
+    for direction in ("Scroll down", "Scroll up"):
+        for _ in range(6):
+            if any(fits(r) or r["label"] == "Alchemy tab" for r in rows):
+                break
+            scroll = next((r for r in rows if r["label"] == direction and r.get("_scroll_only")), None)
+            if not scroll:
+                break
+            out = skills.menu_select(session, scroll["i"])
+            steps += out["steps"]
+            frames += out["frames"]
+            rows = menu()
+            if out["outcome"] != "scrolled":
+                break
+    row = next((r for r in rows if fits(r)), None)
+    if row is not None:
+        out = skills.menu_select(session, row["i"])
+        steps += out["steps"]
+        frames += out["frames"]
+    if menu():
+        tap("tab")
+    return (row["label"] if row is not None and stock() == before - 1 else None), steps, frames

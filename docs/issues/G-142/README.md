@@ -1,7 +1,7 @@
 # G-142: rain ripples on water disappear above 60 FPS
 
-- **Domain:** Game Issue (`viblivion` High-FPS Parity) / Rendering / Water (`WaterShaderDisplacement`). Present on `main` `04cedf5`. It is on the render side, so #115's fixed tick does not hide it.
-- **Status:** **FORK PR OPEN — [`gnarlyman/viblivion#29`](https://github.com/gnarlyman/viblivion/pull/29)** (`17caf44`, base `main`), 2026-12-16.
+- **Domain:** Game Issue (`viblivion` High-FPS Parity) / Rendering / Water (`WaterShaderDisplacement`). Present on `main` `04cedf5`. The initial fixed tick alone left the render-side timer unchanged.
+- **Status** — **Covered by [#115](https://github.com/new-coke/viblivion/pull/115)** (`666d3bd`). [fork #29](https://github.com/gnarlyman/viblivion/pull/29) closed. Rain ripples now use a separate 60 Hz step. The local prototype scored 3.167 at 240 FPS against a 2.4 threshold. Actor depth remains open as G-150.
 - **What players see:** in rain, water at 60 FPS is covered in rain rings. At 144 and 240 FPS it is nearly smooth, with only a few large rings.
 
 | `main` 60 FPS (V#10953) | `main` 240 FPS (V#10954) | fix 240 FPS (V#10976) |

@@ -1,0 +1,480 @@
+
+=== new-coke/viblivion#71 (1 matching file diffs) ===
+diff --git a/src/Oblivion/Misc/Main.cpp b/src/Oblivion/Misc/Main.cpp
+index 034e3465..b8825bfe 100644
+--- a/src/Oblivion/Misc/Main.cpp
++++ b/src/Oblivion/Misc/Main.cpp
+@@ -6488,13 +6488,11 @@ bool Main::LoadPluginsFromFile(const char* pPath, const char* pFilename)
+     if (pFile)
+ #endif
+     {
+-        while (fgets(acLine, 0x200, pFile))
++        while (fgets(acLine, sizeof(acLine), pFile))
+         {
+-            UInt32 uiLen = strlen(acLine);
+-            if (acLine[0] != '#' && uiLen > 1)
++            acLine[strcspn(acLine, "\r\n")] = '\0';
++            if (acLine[0] && acLine[0] != '#')
+             {
+-                if (acLine[uiLen - 1] == '\n')
+-                    acLine[uiLen - 1] = 0;
+                 if (TESFile* pPlugin = pDataHandler->GetListFile(acLine))
+                 {
+                     pPlugin->SetChecked(true);
+
+=== new-coke/viblivion#105 (1 matching file diffs) ===
+diff --git a/src/Oblivion/Misc/Main.cpp b/src/Oblivion/Misc/Main.cpp
+index 034e3465..ac2783d2 100644
+--- a/src/Oblivion/Misc/Main.cpp
++++ b/src/Oblivion/Misc/Main.cpp
+@@ -1,5 +1,8 @@
+ // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/Main.cpp).
+ #include "BSShared/BSAssert.h"
++#ifdef VIBLIVION
++#include "FarDetail.h"
++#endif
+ #include "BSHavok/bhkAvoidBox.h"
+ #include "BSHavok/bhkBlendController.h"
+ #include "BSHavok/bhkCharacterController.h"
+@@ -2614,6 +2617,9 @@ void Main::OnIdle()
+     if (!Interface::GetMenuMode() && !pPlayer->GetLoadingFromMainMenu())
+     {
+         tes->UpdateCurrentGridCell(&pPlayer->GetData()->Location, true);
++#ifdef VIBLIVION
++        FarDetail::Update();
++#endif
+         TESWorldSpace* pWorld;
+         if ((tes->bRunningCellTests || tes->CellTestRunning2()) && !tes->GetInterior()
+             && (pWorld = tes->GetWorldSpace(), pPlayer->GetWorldSpace() != pWorld))
+
+=== new-coke/viblivion#115 (2 matching file diffs) ===
+diff --git a/src/Oblivion/Misc/Main.cpp b/src/Oblivion/Misc/Main.cpp
+index 08f46666..36d967de 100644
+--- a/src/Oblivion/Misc/Main.cpp
++++ b/src/Oblivion/Misc/Main.cpp
+@@ -136,6 +136,9 @@
+ #include "Gamebryo2.0/CORELIBS/NiSystem/NiStaticDataManager.h"
+ #include "Havok/sdk/include/common/hkvisualize/type/hkColor.h"
+ #include <hkbase/memory/hkThreadMemory.h>
++#ifdef VIBLIVION
++#include <hkbase/basesystem/hkbaseSystem.h>
++#endif
+ #include <hkcollide/castutil/hkLinearCastInput.h>
+ #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
+ #include <hkdynamics/Phantom/hkShapePhantom.h>
+@@ -783,6 +786,12 @@ class NiAVObject;
+ #include "Oblivion/Misc/XGamerProfile.h"
+ #include "BSShader/SkyShader.h"
+ #include "Oblivion/Misc/Main.h"
++#ifdef VIBLIVION
++#include "Oblivion/Misc/SimInterp.h"
++#include "BSShader/PrecipitationShader.h"
++#include "BSShader/ParticleShader.h"
++#include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h"
++#endif
+ #include "TESShared/TESTerrainLODManager.h"
+ #include "TESShared/MenuGameSettings.h"
+ #include "Port/Platform.h"
+@@ -834,11 +843,15 @@ namespace
+     std::condition_variable g_kRtCv;
+     bool g_bRtJob, g_bRtReleased, g_bRtStarted, g_bRtStop;
+     std::atomic<bool> g_bRtBusy;  // written under the mutex, read without it to skip the wait
++    std::atomic<bool> g_bRtDrawWorldBusy{false};  // true until DrawWorld(0) finishes world passes + scope restores
+     HANDLE g_hRtThread;
+     std::thread::id g_kRtThreadId;
+     void RenderThreadMain()
+     {
+         g_kRtThreadId = std::this_thread::get_id();
++        ParticleShader::MarkCurrentThreadAsRenderThread(true);
++        alignas(16) static UInt8 s_acRtHkStack[0x20000];
++        hkThreadMemory* pRtHkMem = 0;
+ #ifdef __SWITCH__
+         port::nx::ProfilerAddThread("render");
+ #endif
+@@ -848,9 +861,31 @@ namespace
+                 std::unique_lock<std::mutex> kLock(g_kRtMutex);
+                 g_kRtCv.wait(kLock, [] { return g_bRtJob || g_bRtStop; });
+                 if (!g_bRtJob)
++                {
++                    if (pRtHkMem)
++                    {
++                        if (hkBaseSystemIsInitialized)
++                        {
++                            pRtHkMem->setStackArea(0, 0);
++                            hkBaseSystem::clearThreadResources();
++                            pRtHkMem->removeReference();
++                        }
++                        else
++                        {
++                            hkThreadMemory::replaceInstance(0);
++                        }
++                        pRtHkMem = 0;
++                    }
+                     return;  // stopped: on the Switch the next program reuses this memory, so nothing may linger
++                }
+                 g_bRtJob = false;
+             }
++            if (!pRtHkMem && hkBaseSystemIsInitialized)
++            {
++                pRtHkMem = new hkThreadMemory(&hkMemory::getInstance(), 16);
++                hkBaseSystem::initThread(pRtHkMem);
++                pRtHkMem->setStackArea(s_acRtHkStack, sizeof(s_acRtHkStack));
++            }
+             g_fRtSwapStart = RtNow();
+             appMain->Swap();
+             g_fRtT[0] += RtNow() - g_fRtSwapStart;
+@@ -862,6 +897,7 @@ namespace
+             }
+             {
+                 std::lock_guard<std::mutex> kLock(g_kRtMutex);
++                g_bRtDrawWorldBusy.store(false, std::memory_order_release);
+                 g_bRtBusy = false;
+                 g_bRtReleased = true;
+             }
+@@ -878,6 +914,17 @@ static std::vector<NiRefObject*> g_kRtParked;
+ static std::vector<NiRefObject*> g_kRtFirstPersonHeld;
+ // The first person root the render thread hid for the scene cull: shown again on release, before main goes on.
+ static NiAVObject* g_pRtFirstPersonRoot;
++// Active presentation interpolation scope on the render thread: restored before releasing main so simulation never
++// observes interpolated transforms, while shader FOV stays active until DrawWorld finishes drawing particles.
++static SimInterp::ScopedPresentation* g_pRtInterpScope;
++static void (*g_pfnRtReleaseVisualClock)(void*) = 0;
++static void* g_pRtVisualClockCtx = 0;
++// Snapshots captured in Main::Swap() before RenderThreadRelease() for ShaderTimer on the render thread.
++static float g_fRtFrameDelta = 0.0f;
++static float g_fRtTimeMs = 0.0f;
++static double g_dRtGameHourSec = 0.0;
++// Armed whenever a world replace or synchronous LoadingMenu exit completes so the next gameplay frame clamps to 1 tick.
++static std::atomic<bool> g_bClampNextFrameStep{false};
+ // The screenshot keys, read on main before the render thread's Swap: main polls the controls while it runs.
+ static bool g_bRtShotPressed;
+ static SInt32 g_iRtShotHeld;
+@@ -937,6 +984,19 @@ void RenderThreadRelease()
+         g_pRtFirstPersonRoot->SetAppCulled(false);
+         g_pRtFirstPersonRoot = 0;
+     }
++    if (g_pRtInterpScope)  // transforms are snapped: restore simulation pose before main runs the next frame
++    {
++        g_pRtInterpScope->Restore(false);
++        g_pRtInterpScope = 0;
++    }
++    if (g_pfnRtReleaseVisualClock)
++    {
++        void (*pfn)(void*) = g_pfnRtReleaseVisualClock;
++        void* pCtx = g_pRtVisualClockCtx;
++        g_pfnRtReleaseVisualClock = 0;
++        g_pRtVisualClockCtx = 0;
++        pfn(pCtx);
++    }
+     {
+         std::lock_guard<std::mutex> kLock(g_kRtMutex);
+         g_bRtReleased = true;
+@@ -952,7 +1012,7 @@ static bool RenderThreadBusy()
+ // thread finishes anything for 20 s while main waits on the render thread, it logs and crashes deliberately so
+ // Atmosphere (or the OS) writes a report with every thread's stack.
+ static std::atomic<unsigned> g_uiRtProgress{0};
+-// What main waits on: 0 none, 1 sync, 2 release, RT_WAIT_TOUCH + kind for a touch (RT_TOUCH_KINDS: a parked free).
++// What main waits on: 0 none, 1 sync, 2 release, 3 DrawWorld complete, RT_WAIT_TOUCH + kind for a touch.
+ enum { RT_WAIT_TOUCH = 10 };
+ static std::atomic<int> g_iRtMainWaitOn{0};
+ static std::atomic<bool> g_bRtWatchdogStop{false};
+@@ -1012,6 +1072,37 @@ static void RtWatchdogStop()
+         g_hRtWatchdog = 0;
+     }
+ }
++static void RenderThreadFinishDrawWorld()
++{
++    if (!g_bRtDrawWorldBusy.load(std::memory_order_acquire))
++        return;
++    {
++        std::lock_guard<std::mutex> kLock(g_kRtMutex);
++        if (!g_bRtDrawWorldBusy.load(std::memory_order_relaxed))
++            return;
++        g_bRtDrawWorldBusy.store(false, std::memory_order_release);
++    }
++    g_uiRtProgress++;
++    g_kRtCv.notify_all();
++}
++static void RenderThreadWaitDrawWorld()
++{
++    if (!g_bRtDrawWorldBusy.load(std::memory_order_acquire))
++        return;
++    double fT0 = RtNow();
++    bool bMain = std::this_thread::get_id() == g_kRtMainId.load(std::memory_order_relaxed);
++    if (bMain && !g_iRtMainWaitOn.load())
++        g_iRtMainWaitOn = 3;
++    {
++        std::unique_lock<std::mutex> kLock(g_kRtMutex);
++        g_kRtCv.wait(kLock, [] { return !g_bRtDrawWorldBusy.load(std::memory_order_relaxed) || !g_bRtBusy; });
++    }
++    if (bMain)
++    {
++        g_iRtMainWaitOn = 0;
++        g_fRtT[3] += RtNow() - fT0;
++    }
++}
+ static void RenderThreadSync()
+ {
+     double fT0 = RtNow(); bool bWasBusy = g_bRtBusy.load(std::memory_order_acquire);
+@@ -1038,6 +1129,8 @@ static void RenderThreadSync()
+             g_kRtFirstPersonHeld[i]->DecRefCount();
+         g_kRtFirstPersonHeld.clear();
+     }
++    if (bMain)
++        PSysFrameLead::Retire();
+     if (bMain && g_bParkDeletes)
+     {
+         g_bParkDeletes = false;
+@@ -1126,7 +1219,9 @@ static bool RenderThreadSwap()
+     // the screenshot keys, sampled here as main polled them: the render thread's Swap reads these
+     g_bRtShotPressed = appMain->GetControls()->GetUserAction(UACTN_SCREENSHOT, TF_PRESSED) != 0;
+     g_iRtShotHeld = g_bRtShotPressed ? appMain->GetControls()->GetKeyboardButton(0x9D, 0) : 0;
++    ParticleShader::SnapshotRenderThreadFOV();
+     g_bRtBusy = true;
++    g_bRtDrawWorldBusy.store(true, std::memory_order_release);
+     g_bRtReleased = false;
+     g_bRtJob = true;
+     g_kRtCv.notify_all();
+@@ -1217,6 +1312,12 @@ static void ShaderLogVarArgs(const char* apMessage, ...)
+ }
+ #endif
+ 
++#ifdef VIBLIVION
++// Causal sub-tick game-seconds offset (<= 0) set inside ScopedVisualClock outside simulation ticks so animated
++// shaders (grass wind, water scroll, canopy sway) evaluate at t_render = T_{n-1} + alpha * dT.
++static thread_local float g_fVisualGameSecOffset = 0.0f;
++#endif
++
+ // Time value used by animated shaders: zero while paused, game seconds or real ticks.
+ // Name src: FNV PDB.
+ // FUNCTION PC1.2.1 - XB1.2.1 ? PC1.2 - PC1.1 0x00404AB0 PC1.0 0x00404A90 XB1.0 ?.
+@@ -1225,11 +1326,33 @@ float ShaderTimer(bool abFrame)
+ {
+     if (abFrame)
+     {
++#ifdef VIBLIVION
++        if (g_kRtThreadId == std::this_thread::get_id())
++            return g_fRtFrameDelta;
++#endif
+         if (!Interface::GetMenuMode())
+             return appTimer.GetSeconds();
+         return 0.0f;
+     }
++#ifdef VIBLIVION
++    if (g_kRtThreadId == std::this_thread::get_id())
++    {
++        double dHourSec = g_dRtGameHourSec + (double)g_fVisualGameSecOffset;
++        if (dHourSec < 0.0)
++            dHourSec += 86400.0;
++        return (float)dHourSec;
++    }
++    float fHourSec = (float)(appCalendar.GetPreciseHour() * 3600.0);
++    if (!bhkWorld::InSimulationTick() && g_fVisualGameSecOffset != 0.0f)
++    {
++        fHourSec += g_fVisualGameSecOffset;
++        if (fHourSec < 0.0f)
++            fHourSec += 86400.0f;
++    }
++    return fHourSec;
++#else
+     return appCalendar.GetHour() * 3600.0f;
++#endif
+ }
+ #else
+ // Name src: FNV PDB.
+@@ -1238,12 +1361,38 @@ float ShaderTimer(bool abFrame, bool abGameTime)
+ {
+     if (abFrame)
+     {
++#ifdef VIBLIVION
++        if (g_kRtThreadId == std::this_thread::get_id())
++            return g_fRtFrameDelta;
++#endif
+         if (!Interface::GetMenuMode())
+             return appTimer.GetSeconds();
+         return 0.0f;
+     }
+     if (abGameTime)
++#ifdef VIBLIVION
++    {
++        if (g_kRtThreadId == std::this_thread::get_id())
++        {
++            double dRtHourSec = g_dRtGameHourSec + (double)g_fVisualGameSecOffset;
++            if (dRtHourSec < 0.0)
++                dRtHourSec += 86400.0;
++            return (float)dRtHourSec;
++        }
++        double dHourSec = appCalendar.GetPreciseHour() * 60.0 * 60.0;
++        if (!bhkWorld::InSimulationTick() && g_fVisualGameSecOffset != 0.0f)
++        {
++            dHourSec += (double)g_fVisualGameSecOffset;
++            if (dHourSec < 0.0)
++                dHourSec += 86400.0;
++        }
++        return (float)dHourSec;
++    }
++    if (g_kRtThreadId == std::this_thread::get_id())
++        return g_fRtTimeMs;
++#else
+         return appCalendar.GetHour() * 60.0 * 60.0;
++#endif
+     return (float)appTimer.GetTime();
+ }
+ #endif
+@@ -2664,6 +2813,372 @@ inline NiCamera* Main::WorldRootCamera()
+     return spWorldRoot->GetCamera();
+ }
+ 
++#ifdef VIBLIVION
++void Main::PopulateSimPlayerState(SimInterp::PlayerState& arState)
++{
++    arState = {};
++    if (!tes || !pPlayer || !Main::spWorldRoot)
++        return;
++    BaseProcess* pProc = pPlayer->GetCurrentAIProcess();
++    TESObjectCELL* pIntCell = tes->GetInterior();
++    arState.worldRoot = Main::spWorldRoot;
++    arState.cameraRoot = Main::spWorldRoot->GetCameraRoot();
++    arState.worldCamera = Main::WorldRootCamera();
++    arState.firstPerson3D = pPlayer->Get3D(true);
++    arState.thirdPerson3D = pPlayer->Get3D(false);
++    arState.horse = pPlayer->GetHorse();
++    arState.activeWorld = pIntCell ? (bhkWorld*)pIntCell->GetBHKWorld()
++                                   : (bhkWorld*)TESObjectCELL::ExteriorWorld();
++    arState.isUFOMode = pPlayer->bUFOMode;
++    arState.is3rdPerson = pPlayer->Is3rdPerson();
++    const bool bPendingVanityExit = IsPhysicsManualVanityExitPending();
++    arState.pendingManualVanityExit = bPendingVanityExit;
++    arState.isVanityMode = (GetVanityMode() != 0) && !(bPendingVa
+=== new-coke/viblivion#146 (1 matching file diffs) ===
+diff --git a/src/Oblivion/Misc/Main.cpp b/src/Oblivion/Misc/Main.cpp
+index 024f84eb..417656de 100644
+--- a/src/Oblivion/Misc/Main.cpp
++++ b/src/Oblivion/Misc/Main.cpp
+@@ -4927,6 +4927,10 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
+     NiTexturePalette::k_pGlobalPalette = spTexturePalette;
+     g_kRegSettingCollection.ReadSettingsFromFile("Software\\Bethesda Softworks\\Oblivion");
+     SettingT<INISettingCollection>::stCollection.ReadSettingsFromFile(acIniPath);
++#ifdef VIBLIVION
++    // The [Mods] section's mod folders layer over Data; set them up before the archives open and plugins are listed.
++    port::SetModList(acIniPath);
++#endif
+     ReadBlendSettings();
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+     FileFinder::CreateFileLoader();
+
+=== new-coke/viblivion#147 (1 matching file diffs) ===
+diff --git a/src/Oblivion/Misc/Main.cpp b/src/Oblivion/Misc/Main.cpp
+index 024f84eb..417656de 100644
+--- a/src/Oblivion/Misc/Main.cpp
++++ b/src/Oblivion/Misc/Main.cpp
+@@ -4927,6 +4927,10 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
+     NiTexturePalette::k_pGlobalPalette = spTexturePalette;
+     g_kRegSettingCollection.ReadSettingsFromFile("Software\\Bethesda Softworks\\Oblivion");
+     SettingT<INISettingCollection>::stCollection.ReadSettingsFromFile(acIniPath);
++#ifdef VIBLIVION
++    // The [Mods] section's mod folders layer over Data; set them up before the archives open and plugins are listed.
++    port::SetModList(acIniPath);
++#endif
+     ReadBlendSettings();
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+     FileFinder::CreateFileLoader();
+
+=== new-coke/viblivion#148 (1 matching file diffs) ===
+diff --git a/src/Oblivion/Misc/Main.cpp b/src/Oblivion/Misc/Main.cpp
+index 024f84eb..63e005f5 100644
+--- a/src/Oblivion/Misc/Main.cpp
++++ b/src/Oblivion/Misc/Main.cpp
+@@ -790,6 +790,9 @@ class NiAVObject;
+ #include "TESShared/TESTerrainLODManager.h"
+ #include "TESShared/MenuGameSettings.h"
+ #include "Port/Platform.h"
++#ifdef VIBLIVION
++#include "Port/PortLog.h"     // LoadPluginsByOrder reports the list it read
++#endif
+ #if defined(_WIN32) && defined(VIBLIVION_SDL)
+ #include "RHI/RHI.h"
+ #endif
+@@ -3149,6 +3152,56 @@ static inline const char* TestFileName(Setting* setting)
+     return setting ? setting->String() : 0;
+ }
+ 
++#ifdef VIBLIVION
++// The plugins listed by a Loadorder.ini next to Oblivion.ini, in the order it lists them: an [ESM] section for the
++// masters and an [ESP] section for the plugins, one file name per line. Plugins.txt only ever switches plugins on,
++// so the order of its lines was never used; here the order is applied to the file list as well. Returns false when
++// there is no such file, so the game keeps the original behaviour.
++// Name src: inferred.
++static bool LoadPluginsByOrder()
++{
++    char acFile[0x104];
++    if (!port::UserFilePath("Loadorder.ini", acFile, sizeof(acFile)))
++        return false;
++
++    // Both sections in one list, [ESM] masters ahead of the [ESP] plugins, because that is the order the file gives.
++    char acNames[0x4000];
++    UInt32 uiUsed = 0;
++    acNames[0] = 0;
++    UInt32 uiCount = 0;
++    for (SInt32 iPass = 0; iPass < 2; iPass++)
++    {
++        char acList[0x4000];
++        if (!port::ReadUserList(iPass ? "ESP" : "ESM", 0, acList, sizeof(acList), acFile))
++            continue;
++        for (char* pName = acList; *pName; pName += strlen(pName) + 1)
++        {
++            TESFile* pPlugin = pDataHandler->GetListFile(pName);
++            if (!pPlugin)
++            {
++                PortLog("loadorder: no file \"%s\"\n", pName);
++                continue;
++            }
++            pPlugin->SetChecked(true);
++            // CompileFiles takes 0xFF files at most, so the same room is enough here.
++            UInt32 uiLen = strlen(pName) + 1;
++            if (uiCount >= 0x100 || uiUsed + uiLen + 1 > sizeof(acNames))
++                break;
++            memcpy(acNames + uiUsed, pName, uiLen);
++            uiUsed += uiLen;
++            acNames[uiUsed] = 0;
++            uiCount++;
++        }
++    }
++    if (!uiCount)
++        return false;
++
++    PortLog("loadorder: %d plugin(s) from \"%s\"\n", (int)uiCount, acFile);
++    pDataHandler->SetLoadOrder(acNames, uiUsed + 1);
++    return true;
++}
++#endif // VIBLIVION
++
+ // Name & args src: OR PDB.
+ // FUNCTION PC1.2.1 0x00406360 XB1.2.1 0x82116108 PC1.2 0x00406330 PC1.1 0x00405C40 PC1.0 0x00405D70 XB1.0 ?.
+ void Main::InitTES(NiNode* pScene)
+@@ -3241,8 +3294,14 @@ void Main::InitTES(NiNode* pScene)
+ #ifdef XENON
+     FILE* pPluginFile = fopen("Plugins.txt", "r"); // the Xbox list sits in the game root
+     if (!(pPluginFile ? LoadPluginsFromFile(pPluginFile) : false) && !bFilesChecked)
++#else
++#ifdef VIBLIVION
++    // A Loadorder.ini takes the place of Plugins.txt, and of its order, which the game ignores.
++    if (!LoadPluginsByOrder() && !LoadPluginsFromFile(BSUtilities::pLocalAppDataPath, pAppPluginSourceName)
++        && !bFilesChecked)
+ #else
+     if (!LoadPluginsFromFile(BSUtilities::pLocalAppDataPath, pAppPluginSourceName) && !bFilesChecked)
++#endif
+ #endif
+     {
+         TESFile* pFile = pDataHandler->GetListFile("Oblivion.esm");
+@@ -4927,6 +4986,10 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
+     NiTexturePalette::k_pGlobalPalette = spTexturePalette;
+     g_kRegSettingCollection.ReadSettingsFromFile("Software\\Bethesda Softworks\\Oblivion");
+     SettingT<INISettingCollection>::stCollection.ReadSettingsFromFile(acIniPath);
++#ifdef VIBLIVION
++    // The [Mods] section's mod folders layer over Data; set them up before the archives open and plugins are listed.
++    port::SetModList(acIniPath);
++#endif
+     ReadBlendSettings();
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+     FileFinder::CreateFileLoader();

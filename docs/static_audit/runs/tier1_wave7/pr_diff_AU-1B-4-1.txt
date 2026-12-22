@@ -1,0 +1,268 @@
+===== PR new-coke/viblivion#105: Distant detail: far full-detail cell ring, far grass, longer fades =====
+diff --git a/src/TESShared/TES.cpp b/src/TESShared/TES.cpp
+index 8ad588c5..7ed574b6 100644
+--- a/src/TESShared/TES.cpp
++++ b/src/TESShared/TES.cpp
+@@ -187,6 +187,9 @@
+ #include "TESShared/BSTempNodeManager.h"
+ #include "TESShared/BSTexturePalette.h"
+ #include "TESShared/BSTimer.h"
++#ifdef VIBLIVION
++#include "FarDetail.h"
++#endif
+ #include "TESShared/DistantLODLoader.h"
+ #include "TESShared/ExteriorCellLoader.h"
+ #include "TESShared/ExtraDataList.h"
+@@ -605,12 +608,20 @@ void TES::RemoveRunScriptOnceRef(TESObjectREFR* apRef)
+ extern SettingT<INISettingCollection> iInteriorBufferSize;
+ // GLOBAL PC1.2.1 0x00B051DC XB1.2.1 0x82A70104 PC1.2 0x00B051DC PC1.1 0x00AED3B8 PC1.0 0x00AD7360 XB1.0 ?. Name src: OR PDB
+ extern SettingT<INISettingCollection> iExteriorBufferSize;
++#ifdef VIBLIVION
++// Slots of pExteriorBuffer: the far detail ring grows it at runtime and the INI keeps its own value.
++static UInt32 s_uiExteriorBufferSlots;
++#endif
+ 
+ // Name src: OR PDB.
+ // FUNCTION PC1.2.1 0x0043FD20 XB1.2.1 ? PC1.2 0x0043FFC0 PC1.1 0x0043AA80 PC1.0 0x0043AAA0 XB1.0 ?.
+ UInt32 TES::GetExteriorBufferSize()
+ {
++#ifdef VIBLIVION
++    return s_uiExteriorBufferSlots;
++#else
+     return iExteriorBufferSize.uValue.u;
++#endif
+ }
+ 
+ // Name src: inferred.
+@@ -636,7 +647,11 @@ bool TES::IsInteriorBuffered(TESObjectCELL* apCell)
+ // FUNCTION PC1.2.1 0x0043FEA0 XB1.2.1 ? PC1.2 0x00440140 PC1.1 0x0043ABF0 PC1.0 0x0043AC10 XB1.0 ?.
+ bool TES::IsExteriorBuffered(TESObjectCELL* apCell)
+ {
++#ifdef VIBLIVION
++    UInt32 n = s_uiExteriorBufferSlots;
++#else
+     UInt32 n = iExteriorBufferSize.uValue.u;
++#endif
+     for (UInt32 i = 0; i >= 0 && i < n; i++)
+     {
+         if (pExteriorBuffer[i] == apCell)
+@@ -774,8 +789,13 @@ void TES::AddToExteriorBuffer(TESObjectCELL* apCell)
+     if (!pExteriorBuffer[uiLast - 1])
+         bvisible = true;
+     TESObjectCELL* pmoveCell = apCell;
++#ifdef VIBLIVION
++    UInt32 n = (!bvisible && uiLast < s_uiExteriorBufferSlots) ? uiLast : 0;
++    for (; n >= 0 && n < s_uiExteriorBufferSlots; n++)
++#else
+     UInt32 n = (!bvisible && uiLast < iExteriorBufferSize.uValue.u) ? uiLast : 0;
+     for (; n >= 0 && n < iExteriorBufferSize.uValue.u; n++)
++#endif
+     {
+         TESObjectCELL* ptempCell = pExteriorBuffer[n];
+         pExteriorBuffer[n] = pmoveCell;
+@@ -787,7 +807,11 @@ void TES::AddToExteriorBuffer(TESObjectCELL* apCell)
+         return;
+     if (pmoveCell->Get3D())
+         pmoveCell->Get3D();
++#ifdef VIBLIVION
++    for (n = 0; n >= 0 && n < s_uiExteriorBufferSlots; n++)
++#else
+     for (n = 0; n >= 0 && n < iExteriorBufferSize.uValue.u; n++)
++#endif
+     {
+         if (pExteriorBuffer[n] == pmoveCell)
+             break;
+@@ -814,7 +838,11 @@ static inline bool KeepBufferedCell(TESObjectCELL* cell)
+ UInt32 TES::FreeExteriorBuffer(bool abBufferedonly, TESWorldSpace* apWorldSpace)
+ {
+     UInt32 uiCount = 0;
++#ifdef VIBLIVION
++    for (int i = 0; i < (int)s_uiExteriorBufferSlots; ++i)
++#else
+     for (int i = 0; i < iExteriorBufferSize.UInt(); ++i)
++#endif
+     {
+         if (pExteriorBuffer[i])
+         {
+@@ -884,7 +912,11 @@ void TES::UpdateGridLights()
+ void TES::ClearPersistentRef3DInLoadedCells()
+ {
+     UInt32 i;
++#ifdef VIBLIVION
++    for (i = 0; i >= 0 && i < s_uiExteriorBufferSlots; i++)
++#else
+     for (i = 0; i >= 0 && i < iExteriorBufferSize.uValue.u; i++)
++#endif
+     {
+         TESObjectCELL* pcell = GetExteriorBufferCellByIndex(i);
+         if (pcell)
+@@ -2022,7 +2054,11 @@ void TES::FinishLoad()
+         if (pInteriorBuffer[i] && TESCellIsAttached(pInteriorBuffer[i]))
+             pInteriorBuffer[i]->AttachSounds(true);
+     }
++#ifdef VIBLIVION
++    for (int i = 0; i < (int)s_uiExteriorBufferSlots; i++)
++#else
+     for (int i = 0; i < iExteriorBufferSize.Int(); i++)
++#endif
+     {
+         if (pExteriorBuffer[i] && TESCellIsAttached(pExteriorBuffer[i]))
+             pExteriorBuffer[i]->AttachSounds(true);
+@@ -2143,7 +2179,11 @@ void TES::MoveToEndOfExteriorBuffer(TESObjectCELL* apCell)
+     if (!apCell)
+         return;
+     SInt32 n = 0;
++#ifdef VIBLIVION
++    SInt32 iend = s_uiExteriorBufferSlots - 1;
++#else
+     SInt32 iend = iExteriorBufferSize.uValue.u - 1;
++#endif
+     if (iend <= 0)
+         return;
+     TESObjectCELL** ppSlot = pExteriorBuffer;
+@@ -2173,7 +2213,11 @@ void TES::MoveToEndOfExteriorBuffer(TESObjectCELL* apCell)
+ void TES::RemoveCellFromExteriorBuffer(TESObjectCELL* apCell, bool abUnload)
+ {
+     UInt32 n;
++#ifdef VIBLIVION
++    for (n = 0; n >= 0 && n < s_uiExteriorBufferSlots; n++)
++#else
+     for (n = 0; n >= 0 && n < iExteriorBufferSize.uValue.u; n++)
++#endif
+     {
+         if (apCell == pExteriorBuffer[n])
+         {
+@@ -2184,9 +2228,15 @@ void TES::RemoveCellFromExteriorBuffer(TESObjectCELL* apCell, bool abUnload)
+             break;
+         }
+     }
++#ifdef VIBLIVION
++    for (; n >= 0 && n < s_uiExteriorBufferSlots - 1; n++)
++        pExteriorBuffer[n] = pExteriorBuffer[n + 1];
++    pExteriorBuffer[s_uiExteriorBufferSlots - 1] = 0;
++#else
+     for (; n >= 0 && n < iExteriorBufferSize.uValue.u - 1; n++)
+         pExteriorBuffer[n] = pExteriorBuffer[n + 1];
+     pExteriorBuffer[iExteriorBufferSize.uValue.u - 1] = 0;
++#endif
+     bUpdateGridString = true;
+ }
+ 
+@@ -3467,6 +3517,45 @@ extern SettingT<INISettingCollection> bBackgroundCellLoads;
+ #ifdef VIBLIVION
+ static bool s_bQuestUpdateNextFrame;  // a grid step left the quest target update to the next frame
+ 
++// Resizes the buffer for the far detail ring (FarDetail.cpp), never below the INI size; only used on this thread.
++void TES::SetExteriorBufferSlots(UInt32 auiSize)
++{
++    UInt32 uiOld = s_uiExteriorBufferSlots;
++    if (auiSize < iExteriorBufferSize.uValue.u)
++        auiSize = iExteriorBufferSize.uValue.u;
++    if (auiSize == uiOld || !pExteriorBuffer)
++        return;
++    // Shrinking unloads the least recently used cells that no longer fit; an attached cell there keeps the size.
++    for (UInt32 i = uiOld; i > auiSize; i--)
++    {
++        TESObjectCELL* pCell = pExteriorBuffer[i - 1];
++        if (!pCell)
++            continue;
++        if ((SInt8)pCell->GetState() != TESObjectCELL::CS_LOADED && (SInt8)pCell->GetState() != TESObjectCELL::CS_NOTLOADED)
++            return;
++        RemoveCellFromExteriorBuffer(pCell, true);
++    }
++    TESObjectCELL** pNew = new TESObjectCELL*[auiSize];
++    for (UInt32 i = 0; i < auiSize; i++)
++        pNew[i] = i < uiOld ? pExteriorBuffer[i] : 0;
++    TESObjectCELL** pOldBuffer = pExteriorBuffer;
++    pExteriorBuffer = pNew;
++    s_uiExteriorBufferSlots = auiSize;
++    delete[] pOldBuffer;
++}
++
++// Queued exterior loads of the cells of the grid around a cell (the far detail ring's loads are not waited on).
++static UInt32 QueuedGridCellCount(SInt32 aiCenterX, SInt32 aiCenterY)
++{
++    UInt32 uiCount = 0;
++    SInt32 iHalf = (SInt32)(uGridsToLoad.uValue.u >> 1);
++    for (SInt32 x = -iHalf; x <= iHalf; x++)
++        for (SInt32 y = -iHalf; y <= iHalf; y++)
++            if (pExteriorCellLoader->CellIsQueued(aiCenterX + x, aiCenterY + y))
++                uiCount++;
++    return uiCount;
++}
++
+ // [General] fGridPrefetchSeconds: queue the next grid row this long ahead along the player's motion (0 = off).
+ SettingT<INISettingCollection> fGridPrefetchSeconds("fGridPrefetchSeconds:General", 2.0f);
+ static NiPoint3 s_kPrefetchLastPos;
+@@ -3614,7 +3703,11 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
+         return false;
+     }
+     bool bmenudisplayed = Interface::GetLoadingMenuVisible();
++#ifdef VIBLIVION  // the far detail ring's loads are not waited on
++    if (!bmenudisplayed && (FarDetail::QCells() ? QueuedGridCellCount(ix >> 12, iy >> 12) : pExteriorCellLoader->QueuedCellCount()))
++#else
+     if (!bmenudisplayed && pExteriorCellLoader->QueuedCellCount())
++#endif
+     {
+         ShowLoadingMenu();
+         bmenudisplayed = true;
+@@ -4088,7 +4181,11 @@ __declspec(noreturn) void ThrowVectorLengthError();
+ // FUNCTION PC1.2.1 0x004426F0 XB1.2.1 ? PC1.2 0x00442990 PC1.1 0x0043C560 PC1.0 0x0043C570 XB1.0 ?.
+ void TES::ClearCellsForWorld(TESWorldSpace* apWorld)
+ {
++#ifdef VIBLIVION
++    for (int i = 0; i < (int)s_uiExteriorBufferSlots; i++)
++#else
+     for (int i = 0; i < iExteriorBufferSize.UInt(); i++)
++#endif
+     {
+         TESObjectCELL* pcell = pExteriorBuffer[i];
+         if (pcell && pcell->GetWorldSpace() == apWorld)
+@@ -4175,6 +4272,9 @@ TES::TES(char* apPathname, NiNode* apRoot, NiNode* apLandRoot, Sky* apSky)
+ 		pInteriorBuffer[i] = 0;
+ 	for (int i = 0; i < iExteriorBufferSize.UInt(); i++)
+ 		pExteriorBuffer[i] = 0;
++#ifdef VIBLIVION
++	s_uiExteriorBufferSlots = iExteriorBufferSize.uValue.u;
++#endif
+ 	iCurrentGridX = 0x7FFFFFFF;
+ 	iCurrentGridY = 0x7FFFFFFF;
+ 	iCurrentQueuedX = 0x7FFFFFFF;
+@@ -4284,7 +4384,11 @@ void TES::ShowCellNode(SInt32 aiNode, bool abShow, bool abActiveCellsOnly)
+     }
+     if (!abActiveCellsOnly)
+     {
++#ifdef VIBLIVION
++        for (SInt32 icell = 0; icell < (SInt32)s_uiExteriorBufferSlots; icell++)
++#else
+         for (SInt32 icell = 0; icell < (SInt32)iExteriorBufferSize.uValue.u; icell++)
++#endif
+         {
+             TESObjectCELL* pcell = pExteriorBuffer[icell];
+             if (pcell)
+@@ -4386,6 +4490,9 @@ void TES::CleanupTemporaryParticleCache()
+ // FUNCTION PC1.2.1 0x004466F0 XB1.2.1 0x8215A628 PC1.2 0x00446990 PC1.1 0x00441600 PC1.0 0x00441690 XB1.0 ?.
+ TES::~TES()
+ {
++#ifdef VIBLIVION
++	FarDetail::Shutdown();   // its NiPointer statics would otherwise be released after Gamebryo
++#endif
+ 	pDataHandler->SetClearingData(true);
+ #ifdef VIBLIVION
+ 	BSTaskThread::StopAll();   // stop IO and clone workers before releasing loaders, bound objects, or forms
+diff --git a/src/TESShared/TES.h b/src/TESShared/TES.h
+index efaa9cd7..11e32b91 100644
+--- a/src/TESShared/TES.h
++++ b/src/TESShared/TES.h
+@@ -508,6 +508,10 @@ class TES
+     SInt32 UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemovals);
+ #ifdef VIBLIVION
+     void PrefetchGridRow(const NiPoint3* apPos, float afLoadDistance, double afHalf);
++    // Far detail ring (FarDetail.cpp): room in the exterior cell buffer, and its LRU order.
++    void SetExteriorBufferSlots(UInt32 auiSize);
++    bool QExteriorBuffered(TESObjectCELL* apCell) { return IsExteriorBuffered(apCell); }
++    void KeepExteriorBuffered(TESObjectCELL* apCell) { AddToExteriorBuffer(apCell); }
+ #endif
+ protected:
+     // Names unknown.
+

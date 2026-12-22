@@ -142,7 +142,7 @@ def test_strict_variants_cover_the_selected_protocol(source):
             frozenset(("type", "ref")), frozenset(("type", "ref", "style"))
         }
         assert all(
-            v["properties"]["style"]["enum"] == ["auto", "melee", "guarded", "backpedal"]
+            v["properties"]["style"]["enum"] == ["auto", "melee", "guarded", "backpedal", "tactical", "duel"]
             and v["properties"]["type"]["enum"] == ["attack"]
             for v in variants if "style" in v["properties"]
         )

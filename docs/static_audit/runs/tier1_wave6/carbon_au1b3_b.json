@@ -1,0 +1,208 @@
+{
+  "batch": "au1b3_b",
+  "conversation_id": "22f9a1cf-44b7-4f71-8877-ac6b570d56b2",
+  "results": [
+    {
+      "packet_id": "PKT-au1b3-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. bInvalidatesCellList Loop-Break defense: In TESScriptRunManager.cpp:570-571, any script command with bInvalidatesCellList == true sets m_bStopObjectScriptExecution = true, causing TESObjectREFR::RunScript() (TESObjectREFR.cpp:1269,1291-1296) to return true; both MoveTo (TESScriptFunctions.cpp:11782) and Activate (TESScriptFunctions.cpp:11637,12169) have bInvalidatesCellList == true, which aborts normal frame-tick TES::RunScripts -> RunScripts(false, false) at TESObjectCELL.cpp:828-832 before dereferencing freed pList.",
+          "2. RunAllPersistentRefScripts Reachability defense: TESDataHandler::RunAllPersistentRefScripts() (which passes bIgnore3D = true) might be dead CS-only code or unreachable when scripts can mutate cell reference lists.",
+          "3. Lock / Head-Node defense: CellRefLockEnter() (TESObjectCELL.cpp:791) guards listReferences, and removing the head element of BSSimpleList mutates listReferences in-place rather than deleting this."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1 & 2. While bInvalidatesCellList == true (TESScriptFunctions.cpp:11782) protects RunScripts(false, false), TESDataHandler::RunAllPersistentRefScripts() (TESDataHandler.cpp:2849-2868) is actively called in Oblivion64.exe both at startup in TESDataHandler::FixAllScriptIDs() (TESDataHandler.cpp:2740) and on every save load in TESSaveLoadGame::ReconstructAllObjects() (TESSaveLoadGame.cpp:5404, right after pPlayer->TESObjectREFR::SetParentCell(0)). RunAllPersistentRefScripts invokes pCell->RunScripts(true, true) (bIgnore3D = true, bIgnoreActors = true). At TESObjectCELL.cpp:828, ((pref->RunScript() && !bIgnore3D) || poldparent != pPlayer->GetParentCell()) evaluates !bIgnore3D to false and poldparent == pPlayer->GetParentCell() (0 == 0), unconditionally suppressing the break even though pref->RunScript() returned bInvalidateCellList == true! 3. ObjectThreadLock::LockEnter (ObjectThreadLock.cpp:125-130) is same-thread recursive, permitting RemoveReference -> listReferences.Remove (ModifierList.cpp:854-877) inside MoveToFunction. Whether the moved reference sits at non-head node1 (line 870: delete node) or at head &listReferences (line 865: RemoveHead() copies node1->m_item into head and deletes node1 == pList), the pre-fetched heap node pList (cached at TESObjectCELL.cpp:801) is immediately freed and then dereferenced on the next iteration at TESObjectCELL.cpp:800-813."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESObjectCELL::RunScripts(bIgnore3D=true) Pre-Fetched BSSimpleList Node UAF When Persistent Ref Script Moves Reference on Startup or LoadGame",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Fixture state): Interior cell TestCellA (in arrayInteriorCells) holds two persistent non-actor scripted references refA1 and refA2 (head = First, head.m_pkNext = heap node1 holding Second); both carry an object script executing MoveTo TestCellBMarker (in GameMode and MenuMode blocks) when GLOBAL myArmUAF == 1.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:5403-5404 / src/TESShared/TESDataHandler.cpp:2740): Save load (ReconstructAllObjects, with pPlayer->SetParentCell(0)) or startup (FixAllScriptIDs) calls TESDataHandler::RunAllPersistentRefScripts().",
+          "T2 (src/TESShared/TESDataHandler.cpp:2855,2864 -> src/TESShared/TESObjectCELL.cpp:788-801): TestCellA->RunScripts(true, true) sets poldparent = 0, reads pref = First from head, and pre-fetches pList = head.m_pkNext (node1).",
+          "T3 (src/TESShared/TESObjectCELL.cpp:828 -> src/TESShared/TESObjectREFR.cpp:1291 -> src/TESShared/TESScriptFunctions.cpp:2148,11782): First->RunScript() executes MoveTo TestCellBMarker; TESScriptRunManager.cpp:570-571 sets m_bStopObjectScriptExecution = true and MoveToFunction moves First to TestCellB.",
+          "T4 (src/TESShared/TESObjectCELL.cpp:5144,2882 -> src/Oblivion/AI/ModifierList.cpp:864-865): TestCellA->RemoveReference(First) re-enters recursive CellRefLock and calls listReferences.Remove(First); because First is at head (node == this), RemoveHead() copies Second into head and deletes m_pkNext (node1 == pList), unmapping node1 under --guard-heap 1. (Identical delete node1 occurs at line 870 if First moves Second instead.)",
+          "T5 (src/TESShared/TESObjectCELL.cpp:828-834): First->RunScript() returns true (bInvalidateCellList), but because bIgnore3D == true (!bIgnore3D == false) and poldparent == pPlayer->GetParentCell() (0 == 0), RunScripts does NOT break and loops back via while (pList) with dangling pList == node1.",
+          "T6 (src/TESShared/TESObjectCELL.cpp:800-813): Next iteration reads pList->m_item and pList->m_pkNext (plus #ifdef VIBLIVION prefetch) on freed node1 -> deterministic 0xC0000005 UAF crash."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal .esp defining GLOBAL short myArmUAF = 0, interior cell TestCellB with persistent marker TestCellBMarker, and interior cell TestCellA with two persistent ACTI references (refA1, refA2) both carrying an object script with BOTH Begin GameMode and Begin MenuMode blocks: 'if (myArmUAF == 1) -> MoveTo TestCellBMarker -> endif'.",
+            "Launch Oblivion64.exe --guard-heap 1 with the .esp enabled and run standalone console/@repro sequence: coc TestingHall -> save baseline_ok -> load baseline_ok (verifies clean load when myArmUAF == 0) -> set myArmUAF to 1 -> save uaf_arm -> load uaf_arm."
+          ],
+          "confirming_oracle": "load baseline_ok succeeds cleanly, whereas load uaf_arm deterministically crashes with 0xC0000005 inside TESObjectCELL::RunScripts (TESObjectCELL.cpp:800-813) reading freed BSSimpleList node pList during TESSaveLoadGame::ReconstructAllObjects -> RunAllPersistentRefScripts.",
+          "falsifying_oracle": "load uaf_arm completes cleanly under --guard-heap 1 with refA1 and refA2 moved to TestCellB and zero access violations."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:RunScripts (bIgnore3D == false frame-tick path, lines 788-838)",
+            "reason": "Relies solely on TESScriptFunctions table entries setting bInvalidatesCellList == true; any vanilla or OBSE command removing a cell reference without bInvalidatesCellList == true hits the identical pre-fetched pList UAF even when bIgnore3D == false."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:RunAnimations (lines 524-565) & EnumReferencesCloseToPointFromInterior (lines 385-393)",
+            "reason": "Share the identical pre-fetched pList = pList->m_pkNext BSSimpleList walk pattern across per-reference dispatch."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:2740 (FixAllScriptIDs) & 2849-2868 (RunAllPersistentRefScripts)",
+            "reason": "Startup plugin-init caller passing bIgnore3D = true across all interior cells and worldspace persistent cells."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:5404 (ReconstructAllObjects)",
+            "reason": "Save-load caller zeroing pPlayer's parent cell and invoking RunAllPersistentRefScripts() -> RunScripts(true, true)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESObjectCELL::RunScripts(bIgnore3D=true)` Pre-Fetched `BSSimpleList` Node UAF on Startup & `LoadGame`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-009` (`ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESObjectCELL::RunScripts(bool bIgnore3D, bool bIgnoreActors)` (`src/TESShared/TESObjectCELL.cpp:788-838`) pre-fetches `pList = pList->m_pkNext` at line 801 before executing `pref->RunScript()` at line 828 under same-thread-reentrant `CellRefLockEnter()`. When a script executes `MoveTo` (`TESScriptFunctions.cpp:2148, 11782`) or `Activate` (`:11637`), `TESScriptRunManager.cpp:570-571` sets `m_bStopObjectScriptExecution = true` (`bInvalidatesCellList == true`) so `pref->RunScript()` returns `true` (`bInvalidateCellList`). However, `TESDataHandler::RunAllPersistentRefScripts()` (`TESDataHandler.cpp:2849-2868`)\u2014invoked on startup by `FixAllScriptIDs()` (`TESDataHandler.cpp:2740`) and on every save load by `TESSaveLoadGame::ReconstructAllObjects()` (`TESSaveLoadGame.cpp:5404`)\u2014calls `pCell->RunScripts(true, true)`. Because `bIgnore3D == true`, line 828's `if ((pref->RunScript() && !bIgnore3D) || poldparent != pPlayer->GetParentCell())` ignores `bInvalidateCellList == true` and continues iterating `while (pList)` after `RemoveReference` -> `listReferences.Remove` (`ModifierList.cpp:864-871`) has already `delete`d `pList`, causing an immediate UAF at line 800.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (Fixture):** Interior cell `TestCellA` contains two persistent non-actor scripted refs (`refA1`, `refA2`; `head = First`, `head.m_pkNext = node1`) whose script runs `MoveTo TestCellBMarker` when `myArmUAF == 1`.\n- **T1 (`TESSaveLoadGame.cpp:5403-5404`):** `LoadGame` zeros `pPlayer` parent cell and calls `pDataHandler->RunAllPersistentRefScripts()`.\n- **T2 (`TESDataHandler.cpp:2855` -> `TESObjectCELL.cpp:800-801`):** `TestCellA->RunScripts(true, true)` reads `pref = First` and caches `pList = node1`.\n- **T3 (`TESObjectCELL.cpp:828` -> `ModifierList.cpp:864-865`):** `First->RunScript()` executes `MoveTo TestCellBMarker`; `RemoveReference(First)` -> `RemoveHead()` copies `Second` into `head` and executes `delete node1` (`node1 == pList`).\n- **T4 (`TESObjectCELL.cpp:828, 834, 800`):** `!bIgnore3D` is `false`, skipping `break`; next iteration dereferences freed `pList->m_item` (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `--guard-heap 1` + minimal `.esp` with `GLOBAL myArmUAF = 0`, `TestCellBMarker`, and two persistent `ACTI` refs in `TestCellA` running `if (myArmUAF == 1) -> MoveTo TestCellBMarker` in `GameMode` and `MenuMode`.\n- **Repro Steps:** `coc TestingHall` -> `save baseline_ok` -> `load baseline_ok` (control) -> `set myArmUAF to 1` -> `save uaf_arm` -> `load uaf_arm`.\n- **Confirming vs Falsifying Oracle:** Confirmed if `load baseline_ok` passes and `load uaf_arm` faults with `0xC0000005` in `TESObjectCELL::RunScripts`; falsified if `load uaf_arm` completes cleanly.\n\n## Proposed Fix & Ripple Surface\n- Do **not** simply drop `&& !bIgnore3D` from the `break` (which would skip remaining persistent ref scripts in the cell during startup/load); instead, snapshot cell `TESObjectREFR*`/FormIDs (or restart/resync the `listReferences` walk past already-visited refs when `pref->RunScript()` returns `true` under `bIgnore3D == true`), eliminating raw node retention across `RunScript()`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b3-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Early-Exit defense: TESObjectCELL::AddDecal checks fDecalLifetime.uValue.f <= 0.0f and iDecalsThisFrame > iMaxDecalsPerFrame.uValue.i at TESObjectCELL.cpp:6183 before reaching ptempString[260].",
+          "2. Caller/Precondition defense (FP-004): Callers of AddDecal and GetLocalMapTexturePath might only supply short vanilla paths or OS-clamped filenames that fit inside char[260].",
+          "3. Upstream Deduplication defense: Fixed char[260] stack buffer overflows in MagicShaderHitEffect.cpp (G-166/S-14), ModelLoader (S-43), and Main.cpp (S-52) are already tracked."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. On normal combat frames fDecalLifetime > 0 and iDecalsThisFrame <= iMaxDecalsPerFrame, so execution proceeds directly to TESObjectCELL.cpp:6195-6198, copying \"Textures\\\\\" (9 bytes) into char ptempString[260] and calling unbounded strcat(ptempString, apTextureFile). 2. Actor.cpp:7357-7358,7392-7393 pass GetBloodDecalTexture(), which returns unbounded Oblivion.ini sBloodTextureDefault (TESActorBaseData.cpp:405-408) or .esp CREA BloodDecalTexture (TESCreature.cpp:596-607, BSStringT<char>); any texture string >= 251 bytes (even < MAX_PATH 251..259-byte strings) overflows ptempString[260]. Independently, GetLocalMapTexturePath (TESObjectCELL.cpp:3980-3987) formats 21-byte \".\\\\Data\\\\Textures\\\\Maps\\\\\" + pfile->GetFilename() via MSVC _snprintf(acBuffer, 260, ...), which omits NUL termination for legal 239..255-char NTFS .esp filenames, causing strlen(acBuffer) OOB read and stack corruption in acBuffer[strlen(acBuffer) - 4] = 0 / strcat(acBuffer, \"\\\\\"). 3. TESObjectCELL.cpp is untouched by G-154..G-175, S-1..S-56, and open PRs #71, #105, fork#15."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESObjectCELL::AddDecal and GetLocalMapTexturePath char[260] Stack Buffer Overflows via Unbounded strcat and Non-NUL _snprintf",
+        "domain_classification": "Game Issue (viblivion) / Rendering / Vulkan / Shader",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESCreature.cpp:601 / src/TESShared/TESActorBaseData.cpp:407): Mod .esp CREA record defines a >= 251-byte BloodDecalTexture (NAM0) path (or Oblivion.ini sets >= 251-byte sBloodTextureDefault).",
+          "T1 (src/Oblivion/AI/Actor.cpp:7358,7393 -> src/TESShared/TESObjectCELL.cpp:5486,5518,5526,5533): Striking the creature/actor in combat invokes GetParentCell()->AddDecal(..., GetBloodDecalTexture(), ...), forwarding apTextureFile unchecked to the 8-arg AddDecal overload.",
+          "T2 (src/TESShared/TESObjectCELL.cpp:6195-6198): TESObjectCELL::AddDecal writes \"Textures\\\\\" (9 bytes) into char ptempString[260] and calls unbounded strcat(ptempString, apTextureFile), writing past ptempString[259] over the stack cookie and saved frame.",
+          "T3 (src/TESShared/TESObjectCELL.cpp:6201): CreateTextureImage returns nullptr for the synthetic path and AddDecal returns false, triggering deterministic MSVC /GS __security_check_cookie fast-fail (0xC0000409). (Sibling sink at TESObjectCELL.cpp:3984-3986: SaveLocalMap on a cell from a >= 239-char .esp filename leaves acBuffer[260] non-NUL-terminated via _snprintf, causing OOB strlen and stack write.)"
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Enable a minimal .esp plugin defining a test CREA record (e.g. FormID 0x01000CE0) whose NAM0 (BloodDecalTexture) subrecord is a 300-character ASCII string ('A' * 296 + '.dds').",
+            "Launch Oblivion64.exe --guard-heap 1 and run standalone console/@repro sequence: coc TestingHall -> player.PlaceAtMe 01000CE0 1 128 0 -> strike the spawned creature once with a melee attack so blood decal placement runs."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN /GS fast-fail) or 0xC0000005 crash upon returning from TESObjectCELL::AddDecal when the hit lands.",
+          "falsifying_oracle": "Melee hit executes TESObjectCELL::AddDecal (with fDecalLifetime > 0) and returns cleanly without 0xC0000409 or stack corruption."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:GetLocalMapTexturePath (lines 3978-3993)",
+            "reason": "Calls MSVC _snprintf(acBuffer, MAX_PATH, \"%s%s\", \".\\\\Data\\\\Textures\\\\Maps\\\\\", pfile->GetFilename()) without enforcing NUL termination, followed by strlen(acBuffer) - 4 truncation and strcat(acBuffer, \"\\\\\"), overflowing acBuffer[260] for >= 239-char .esp filenames."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Magic/MagicShaderHitEffect.cpp:LoadTextureChunk",
+            "reason": "Parallel fixed char[260] \"Textures\\\\\" prefix + plugin texture string stack buffer pattern (tracked in G-166/S-14)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:AddDecal (overload 1, lines 5473-5535)",
+            "reason": "Forwards unchecked apTextureFile across four internal call sites (5486, 5518, 5526, 5533) into the vulnerable char[260] overload."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:10561,10582 (SaveLocalMap)",
+            "reason": "Console/script entry points invoking GetInteriorLocalMapTextureName / GetExteriorLocalMapTextureName -> GetLocalMapTexturePath."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESObjectCELL::AddDecal` and `GetLocalMapTexturePath` `char[260]` Stack Buffer Overflows\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Rendering / Vulkan / Shader` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESObjectCELL::AddDecal` (`src/TESShared/TESObjectCELL.cpp:6195-6198`) writes `\"Textures\\\\\"` (9 bytes) into fixed stack buffer `char ptempString[260]` and appends `apTextureFile` via unbounded `strcat(ptempString, apTextureFile)`. `apTextureFile` flows directly from `Oblivion.ini` `sBloodTextureDefault` (`TESActorBaseData.cpp:405-408`) or `.esp` `CREA` `BloodDecalTexture` (`TESCreature.cpp:596-607`, unbounded `BSStringT<char>`), overflowing `ptempString` and tripping `/GS` (`0xC0000409`) whenever `strlen(apTextureFile) >= 251`. In the same TU, `TESObjectCELL::GetLocalMapTexturePath` (`TESObjectCELL.cpp:3980-3987`) formats `21`-byte `\".\\\\Data\\\\Textures\\\\Maps\\\\\"` + `pfile->GetFilename()` using MSVC `_snprintf(acBuffer, MAX_PATH, ...)` without guaranteed NUL termination, causing `strlen(acBuffer)` OOB stack reads and `acBuffer[strlen(acBuffer) - 4] = 0; strcat(acBuffer, \"\\\\\");` OOB stack writes for legal `239..255`-char `.esp` filenames.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESCreature.cpp:601` / `TESActorBaseData.cpp:407`):** Enabled `.esp` `CREA` record defines a `>= 251`-char `BloodDecalTexture` (`NAM0`) string (or `sBloodTextureDefault` in INI is `>= 251` chars).\n- **T1 (`src/Oblivion/AI/Actor.cpp:7358, 7393`):** Combat hit calls `GetParentCell()->AddDecal(..., GetBloodDecalTexture(), ...)`, forwarding `apTextureFile` via `TESObjectCELL.cpp:5486, 5518, 5526, 5533`.\n- **T2 (`src/TESShared/TESObjectCELL.cpp:6195-6198`):** `strcat(ptempString, apTextureFile)` writes past `ptempString[259]`, corrupting the stack security cookie.\n- **T3 (`src/TESShared/TESObjectCELL.cpp:6201`):** `AddDecal` returns `false`, triggering deterministic `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `--guard-heap 1` + minimal `.esp` defining a test `CREA` (`0x01000CE0`) with a 300-char `NAM0` blood decal texture path.\n- **Repro Steps:** Launch `Oblivion64.exe`, run `coc TestingHall`, `player.PlaceAtMe 01000CE0 1 128 0`, and strike the creature once with a melee weapon.\n- **Confirming vs Falsifying Oracle:** Confirmed by deterministic `0xC0000409` fast-fail on return from `TESObjectCELL::AddDecal`; falsified if `AddDecal` executes and returns cleanly.\n\n## Proposed Fix & Ripple Surface\n- Format `AddDecal` paths using `std::snprintf(ptempString, sizeof(ptempString), \"Textures\\\\%s\", apTextureFile)` (rejecting truncated results `>= sizeof(ptempString)`), and rewrite `GetLocalMapTexturePath` using bounded length calculation / `BSStringT` or `std::snprintf` without post-hoc `strcat`.\n- Audit paired call sites in `TESObjectCELL.cpp:5473-5535` and `SaveLocalMap` (`TESScriptFunctions.cpp:10561, 10582`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1b3-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Read-Clamping defense: TESObjectCELL::Load calls apFile->GetChunkData(pMessage, 0x200) at TESObjectCELL.cpp:1895, which clamps reads > 0x200 to 0x1FF bytes and writes ((char*)pdata)[0x1FF] = 0 (TESFile.cpp:874-876).",
+          "2. Subrecord Width defense: Standard 16-bit TES4 subrecord length fields cap chunk lengths at 65,535 bytes, which normally fits within the 1 MiB Windows x64 main-thread stack.",
+          "3. Format/Dedup defense: Standard CS-saved .esp files emit non-empty NUL-terminated EDID strings, and MagicShaderHitEffect::LoadTextureChunk was already logged under S-14/G-166."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1 & 2. TESObjectCELL.cpp:1894 executes _alloca(apFile->GetChunkSize()) BEFORE GetChunkData(pMessage, 0x200) clamps the read. In TESFile::GetTESChunk (TESFile.cpp:976-982), a preceding 'XXXX' subrecord sets 32-bit m_actualChunkSize = tempint (up to 4 GiB), so an 'XXXX' (>= 1 MiB) + 'EDID' subrecord pair immediately exhausts the thread stack inside _alloca/__chkstk (0xC00000FD STATUS_STACK_OVERFLOW) before GetChunkData runs. Furthermore, when GetChunkSize() == 0, TESFile::GetChunkData (TESFile.cpp:866) returns true without writing a single byte, so SetFormEditorID (TESObjectCELL.cpp:999) executes strlen(pMessage) on uninitialized stack bytes; when 1 <= GetChunkSize() <= 0x200, GetChunkData skips line 874's NUL-termination branch and reads raw bytes verbatim, causing strlen(pMessage) OOB stack reads on non-NUL-terminated chunks. 3. Malformed/crafted .esp records are in-scope (matching S-14/G-166 and S-17/G-170), and TESObjectCELL::Load ('DIDE') plus its 15+ TESForm::Load 'DIDE' horizontal siblings are distinct from MagicShaderHitEffect and untracked in G-154..G-175 / S-1..S-56."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESObjectCELL::Load ('DIDE'/EDID) Unbounded _alloca(GetChunkSize()) Stack Overflow and Unterminated/0-Byte strlen OOB Stack Read",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Plugin fixture): Enabled .esp plugin contains a CELL record with an 'XXXX' extended-length subrecord (uint32 = 0x00400000, 4 MiB) immediately preceding an 'EDID' ('DIDE') subrecord (or a 0-byte / non-NUL-terminated <= 0x200-byte 'EDID' subrecord).",
+          "T1 (src/TESShared/TESFile.cpp:976-982): During startup plugin loading, TESFile::GetTESChunk reads 'XXXX', advances to 'DIDE' via NextChunk(), and sets m_actualChunkSize = 0x00400000.",
+          "T2 (src/TESShared/TESObjectCELL.cpp:1894): TESObjectCELL::Load ('DIDE') executes char* pMessage = (char*)_alloca(apFile->GetChunkSize()) with 0x00400000, probing past the 1 MiB thread stack guard page in __chkstk and crashing with 0xC00000FD (STATUS_STACK_OVERFLOW).",
+          "T2-Alt (src/TESShared/TESFile.cpp:866,892 -> src/TESShared/TESObjectCELL.cpp:1895-1896,999): On a 0-byte or non-NUL-terminated 1..0x200-byte 'EDID' chunk, GetChunkData leaves pMessage uninitialized or unterminated, and SetFormEditorID runs strlen(pMessage) across OOB stack memory."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Create a minimal .esp plugin containing a TES4 header and one CELL record with subrecords ['XXXX'][uint16 4][uint32 0x00400000]['EDID'][uint16 0], and enable it in the sandbox Plugins.txt.",
+            "Launch Oblivion64.exe --guard-heap 1 standalone; startup TESDataHandler::LoadFiles parses the CELL record prior to reaching the Main Menu."
+          ],
+          "confirming_oracle": "Deterministic 0xC00000FD (STATUS_STACK_OVERFLOW) crash in __chkstk / TESObjectCELL::Load (TESObjectCELL.cpp:1894) during startup plugin loading.",
+          "falsifying_oracle": "Oblivion64.exe finishes loading the crafted 'XXXX'+'EDID' .esp and reaches the Main Menu without crashing."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESCreature.cpp:132,140,154 & src/TESShared/TESFaction.cpp:181,218,226,234 & src/TESShared/TESDataHandler.cpp:1472,1482",
+            "reason": "Identical _alloca(apFile->GetChunkSize()) + GetChunkData(..., 0x200) pattern replicated across TESForm loaders (also BirthSigns.cpp:55, Package.cpp:507, TESAmmo.cpp:65, TESClass.cpp:118, TESClimate.cpp:47, TESCombatStyle.cpp:552, TESDescription.cpp:145, TESEffectShader.cpp:440, TESEyes.cpp:68, TESFile.cpp:1213,1227)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:864-920 (TESFile::GetChunkData)",
+            "reason": "Returns early without initializing output on m_actualChunkSize == 0 and only writes a trailing NUL byte when m_actualChunkSize > maxSize."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:LoadFiles / ConstructObject",
+            "reason": "Primary startup and save-load plugin deserialization dispatch feeding untrusted .esp/.esm records into TESObjectCELL::Load and sibling form loaders."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESObjectCELL::Load` (`'DIDE'`/`EDID`) Unbounded `_alloca(GetChunkSize())` Stack Overflow & Unterminated `strlen` OOB Read\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `TESObjectCELL::Load` (`src/TESShared/TESObjectCELL.cpp:1892-1897`), the `'DIDE'` (`EDID`) subrecord handler allocates `char* pMessage = (char*)_alloca(apFile->GetChunkSize())` on the thread stack *before* clamping the read via `apFile->GetChunkData(pMessage, 0x200)` and passing `pMessage` to `SetFormEditorID` (`strlen(apEditorID)` at `TESObjectCELL.cpp:999`). Because `TESFile::GetTESChunk` (`TESFile.cpp:976-982`) honors `'XXXX'` extended-length subrecords to set 32-bit `m_actualChunkSize` up to `4 GiB`, an `'XXXX'` (`>= 1 MiB`) + `'EDID'` pair deterministically triggers `0xC00000FD` (`STATUS_STACK_OVERFLOW`) in `_alloca`. Additionally, `TESFile::GetChunkData` (`TESFile.cpp:866, 874-892`) writes nothing when `m_actualChunkSize == 0` and omits NUL termination when `1 <= m_actualChunkSize <= 0x200`, causing `strlen(pMessage)` to read uninitialized/OOB stack memory.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (Plugin fixture):** Enabled `.esp` contains a `CELL` record with `['XXXX'][uint16 4][uint32 0x00400000]['EDID'][uint16 0]`.\n- **T1 (`src/TESShared/TESFile.cpp:976-982`):** `TESFile::GetTESChunk` parses `'XXXX'`, advances to `'DIDE'`, and sets `m_actualChunkSize = 0x00400000`.\n- **T2 (`src/TESShared/TESObjectCELL.cpp:1894`):** `_alloca(0x00400000)` exceeds the 1 MiB thread stack in `__chkstk` -> `0xC00000FD` (`STATUS_STACK_OVERFLOW`).\n- **T2-Alt (`TESFile.cpp:866, 892` -> `TESObjectCELL.cpp:999`):** A `0`-byte or non-NUL `1..0x200`-byte `'EDID'` leaves `pMessage` uninitialized/unterminated for `strlen(pMessage)`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `--guard-heap 1` + minimal `.esp` containing one `CELL` record with `'XXXX'` (`0x00400000`) + `'EDID'`.\n- **Repro Steps:** Enable the minimal `.esp` in sandbox `Plugins.txt` and launch `Oblivion64.exe --guard-heap 1`.\n- **Confirming vs Falsifying Oracle:** Confirmed by deterministic `0xC00000FD` stack overflow in `TESObjectCELL::Load` during startup plugin loading; falsified if `Oblivion64.exe` reaches the Main Menu cleanly.\n\n## Proposed Fix & Ripple Surface\n- Replace `_alloca(apFile->GetChunkSize())` with a fixed zero-initialized stack buffer `char pMessage[0x200] = {};` (reading at most `sizeof(pMessage) - 1` bytes so `pMessage[0x1FF]` is always `'\\0'`).\n- Apply the same fix across all sibling `_alloca(apFile->GetChunkSize())` subrecord loaders (`BirthSigns.cpp:55`, `Package.cpp:507`, `TESAmmo.cpp:65`, `TESClass.cpp:118`, `TESClimate.cpp:47`, `TESCombatStyle.cpp:552`, `TESCreature.cpp:132,140,154`, `TESDataHandler.cpp:1472,1482`, `TESDescription.cpp:145`, `TESEffectShader.cpp:440`, `TESEyes.cpp:68`, `TESFaction.cpp:181,218,226,234`, `TESFile.cpp:1213,1227`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

@@ -28,15 +28,17 @@ Core rules:
 1. Use ordinary player controls only. Never invent refs or option indices absent from the current
    observation or `options`.
 2. Prefer grounded `options` when they fit your goal; respect `mask` directives in active `cards`.
-   In combat, prefer `style: "tactical"` (fatigue-gated 2.5x power attacks, block-kiting, lateral
-   strafing, live ranged-caster rush, and touch spells) over `guarded` or `melee`.
+   In combat, `attack` runs a reactive duel: it reads the foe's wind-up, takes the blow on the
+   shield, power-attacks the recoil and sidesteps spells. It ends `killed`, or `hp_low` below 30%
+   health so you can heal or break off. Pick the target and the place; it does the swordwork.
 3. In menus, use `menu_select {"option": i}` or `press {"key": "tab"}`. Never send `activate`
    with extra fields — send only `{"type": "activate"}` when `target` is what you want.
 4. Valid action types: `activate`, `go_to {"ref"}`, `travel {"option"}`, `survey {"query"}`,
    `attack {"ref", "style": "auto|melee|guarded|backpedal|tactical"}`, `retreat {"ref", "heal": bool}`,
    `evade {"option"}`, `rejoin_path`, `heal`, `protect`, `charm {"ref"}`, `follow {"ref"}`,
    `wait_hour`, `recover_magicka`, `menu_select {"option"}`, `press {"key"}`, `look`, `move`,
-   `wait {"ms"}`, `consult {"topic", "query"}`, `plan {"goals": [...]}`, `fast_travel {"place"}`,
+   `wait {"ms"}`, `consult {"topic", "query"|"page"}` (pass `query` or `page` for `guide`),
+   `plan {"goals": [...]}`, `fast_travel {"place"}`,
    `done {"claim"}`, `give_up {"reason"}`.
 5. Record a concise falsifiable expectation in `note` (<=40 words) and reply with one valid JSON
    object: {"action": {...}, "why": "<=25 words", "note": "<=40 words"}.

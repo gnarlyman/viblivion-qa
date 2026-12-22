@@ -9,6 +9,7 @@ Each Option represents a grounded, legal action choice with:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +52,30 @@ class OptionForecast:
         return out
 
 
+# Bad-case health one duel costs against each kind (about the 90th percentile of the AI-352 lab fights,
+# a level-8 knight in steel plate). A pack costs the sum: two Caitiffs about 165 of 176 HP.
+FIGHT_COST = {
+    "caitiff": 110.0, "scamp": 112.0, "clannfear runt": 80.0, "clannfear": 126.0, "churl": 70.0,
+    "scout": 112.0, "spider daedra": 130.0, "flame atronach": 120.0,
+}
+FIGHT_COST_DEFAULT = 100.0
+BUDGET_MARGIN = 20.0
+
+
+def fight_cost(name: str) -> float:
+    low = (name or "").casefold()
+    for key in sorted(FIGHT_COST, key=len, reverse=True):  # "clannfear runt" before "clannfear"
+        if key in low:
+            return FIGHT_COST[key]
+    return FIGHT_COST_DEFAULT
+
+
+def fight_budget(state: SituationState, hostiles: list[Any]) -> tuple[float, int]:
+    """Health left after fighting every alerted foe on this floor, at their bad-case costs; and how many."""
+    pack = [h for h in hostiles if abs(getattr(h, "dz", 0.0)) < 180.0 and h.dist <= 1500.0]
+    return state.player.hp - sum(fight_cost(h.name) for h in pack), len(pack)
+
+
 def generate_options(
     state: SituationState,
     model_obs: dict[str, Any],
@@ -91,8 +116,88 @@ def generate_options(
         else (hostiles[0] if hostiles else None)
     )
 
-    # 1. Off-pathgrid recovery option when far off pathgrid
-    if not state.player.on_pathgrid and state.player.distance_to_path > 45.0:
+    # 0. Emergency gear recovery: NEVER fight bare-handed when weapon/shield broke!
+    weapon_broken = any(u.key == "weapon_missing" for u in state.unknowns)
+    shield_broken = any(u.key == "shield_missing" for u in state.unknowns)
+    if weapon_broken or shield_broken:
+        what = (
+            "weapon & shield"
+            if (weapon_broken and shield_broken)
+            else ("weapon" if weapon_broken else "shield")
+        )
+        options.append(
+            OptionForecast(
+                option_id="equip_or_repair_gear",
+                kind="repair_or_equip",
+                summary=(
+                    f"CRITICAL: {what} broke/unequipped! Open Inventory -> Misc -> Repair Hammer "
+                    "to repair it (or equip backup weapon/shield) before fighting."
+                ),
+                action={"type": "press", "key": "inventory"},
+                horizon_s=0.3,
+                expected_hp_delta=0.0,
+                p_death_10s=0.0,
+                progress_score=0.99,
+                info_gain_score=0.2,
+                survival_margin=99.0,
+            )
+        )
+
+    # 1. Off-pathgrid recovery & wall-bypass options (skip during active 1v1 commit fights)
+    in_winnable_1v1 = (
+        len(hostiles) == 1
+        and exchange.recommendation == "commit"
+        and state.player.hp_ratio >= 0.55
+    )
+    wall_stuck_now = any(u.key == "wall_stuck" for u in state.unknowns)
+    near_wall = next(
+        (
+            o
+            for o in reversed(state.blocked_obstacles)
+            if not o.expired(state.sim_frame)
+            and math.dist(o.pos[:2], state.player.pos[:2]) <= 95.0
+            and abs(((o.blocked_yaw_deg - state.player.yaw_deg + 180.0) % 360.0) - 180.0) <= 35.0
+        ),
+        None,
+    )
+    if (wall_stuck_now or near_wall is not None) and not in_winnable_1v1:
+        # Pick clear lateral bypass direction (flip side if right is also blocked)
+        blocked_yaw = near_wall.blocked_yaw_deg if near_wall is not None else state.player.yaw_deg
+        right_blocked = any(
+            not o.expired(state.sim_frame)
+            and math.dist(o.pos[:2], state.player.pos[:2]) <= 120.0
+            and 20.0 <= ((o.blocked_yaw_deg - blocked_yaw + 180.0) % 360.0) - 180.0 <= 110.0
+            for o in state.blocked_obstacles
+        )
+        bypass_dir = "left" if right_blocked else "right"
+        if not state.player.on_pathgrid:
+            bypass_act: dict[str, Any] = {"type": "rejoin_path"}
+            bypass_desc = (
+                f"Wall at yaw {blocked_yaw:.0f}° ({round(state.player.distance_to_path)}u off-grid): "
+                "rejoin_path to snap back onto a walkable pathgrid route"
+            )
+        else:
+            bypass_act = {"type": "move", "dir": bypass_dir, "ms": 950, "stop_on_target": False}
+            bypass_desc = (
+                f"Wall/obstacle ahead at yaw {blocked_yaw:.0f}°: strafe {bypass_dir} around obstacle "
+                "instead of grinding forward"
+            )
+        options.append(
+            OptionForecast(
+                option_id="steer_around_wall",
+                kind="rejoin_path" if bypass_act["type"] == "rejoin_path" else "move",
+                summary=bypass_desc,
+                action=bypass_act,
+                horizon_s=1.2,
+                expected_hp_delta=-exchange.expected_hp_loss_3s * 0.3 if hostiles else 0.0,
+                p_death_10s=exchange.p_death_10s if hostiles else 0.0,
+                progress_score=0.93,
+                info_gain_score=0.25,
+                survival_margin=exchange.survival_margin if hostiles else 99.0,
+                abort_if=["hp_drop"],
+            )
+        )
+    if not state.player.on_pathgrid and state.player.distance_to_path > 45.0 and not in_winnable_1v1:
         options.append(
             OptionForecast(
                 option_id="rejoin_path",
@@ -131,10 +236,23 @@ def generate_options(
 
         # Tactical / backpedal / guarded engagement on Smith-rule primary target
         isolated_pursuer = len(hostiles) == 1 and state.discontinuity == "cell_change"
+        close_hostiles = [h for h in hostiles if h.dist <= 450.0 and abs(h.dz) < 180.0]
+        same_floor_others = [
+            h for h in hostiles if h.ref_id != primary.ref_id and abs(h.dz) < 180.0
+        ]
+        min_other_dist = min((h.dist for h in same_floor_others), default=9999.0)
+        spatially_isolated = len(hostiles) >= 2 and (
+            (primary.dist <= 240.0 and min_other_dist >= 380.0)
+            or (state.player.hp_ratio >= 0.55 and (min_other_dist - primary.dist) >= 280.0)
+        )
+        isolated_1v1 = isolated_pursuer or spatially_isolated
+        outnumbered_close = len(close_hostiles) >= 2
         best_style = "tactical" if ("tactical" not in masked and "backpedal" not in masked) else "guarded"
         styles_to_emit = [best_style]
-        if best_style == "tactical" and "guarded" not in masked:
+        if best_style == "tactical" and "guarded" not in masked and not isolated_1v1:
             styles_to_emit.append("guarded")
+        budget, pack_n = fight_budget(state, hostiles)
+        over_budget = pack_n >= 2 and budget < BUDGET_MARGIN
         for style in styles_to_emit:
             if style in masked:
                 continue
@@ -144,16 +262,27 @@ def generate_options(
                 if style == "tactical"
                 else style.title()
             )
-            iso_tag = (
-                " [ISOLATED 1v1 PURSUER — finish now instead of cycling back into pack]"
-                if isolated_pursuer
-                else ""
-            )
-            prog = (
-                0.95
-                if isolated_pursuer and style == best_style
-                else (0.85 if f_opt.recommendation in ("commit", "guarded_trade") else 0.4)
-            )
+            if isolated_pursuer:
+                iso_tag = " [ISOLATED 1v1 PURSUER — finish now instead of cycling back into pack]"
+            elif spatially_isolated:
+                iso_tag = " [ISOLATED 1v1 — finish this foe now before reinforcements arrive]"
+            else:
+                iso_tag = ""
+            if weapon_broken:
+                prog = 0.15
+            elif isolated_pursuer and style == best_style:
+                prog = 0.95
+            elif spatially_isolated and style == best_style:
+                prog = 0.94
+            elif outnumbered_close:
+                prog = 0.55 if style == best_style else 0.35
+            else:
+                prog = 0.85 if f_opt.recommendation in ("commit", "guarded_trade") else 0.4
+            if over_budget and not isolated_1v1:
+                prog = min(prog, 0.3)
+                worst = round(state.player.hp - budget)
+                iso_tag += (f" [OVER BUDGET: {pack_n} foes cost ~{worst} HP at worst, "
+                            f"you have {round(state.player.hp)}: split them through a door first]")
             options.append(
                 OptionForecast(
                     option_id=f"engage_{style}",
@@ -172,10 +301,17 @@ def generate_options(
             )
 
         # Pull-and-isolate option when outnumbered (>= 2 hostiles): drag the leader away into a 1v1
-        if len(hostiles) >= 2:
+        if len(hostiles) >= 2 and not spatially_isolated:
             leader = hostiles[0]
-            door_spot = next((s for s in state.tactical_spots if s.kind == "door" and s.ref_id), None)
-            if door_spot is not None and door_spot.dist <= 450.0:
+            door_spot = next(
+                (
+                    s
+                    for s in state.tactical_spots
+                    if s.kind in ("doorway", "exit") and s.ref_id and s.dist <= 900.0
+                ),
+                None,
+            )
+            if door_spot is not None:
                 pull_action: dict[str, Any] = {"type": "go_to", "ref": door_spot.ref_id}
                 pull_desc = (
                     f"Pull & isolate {leader.name} via {door_spot.label} ({round(door_spot.dist)}u) "
@@ -196,7 +332,7 @@ def generate_options(
                     horizon_s=2.5,
                     expected_hp_delta=-exchange.expected_hp_loss_3s * 0.45,
                     p_death_10s=exchange.p_death_10s * 0.5,
-                    progress_score=0.84,
+                    progress_score=0.97 if over_budget else (0.94 if outnumbered_close else 0.84),
                     info_gain_score=0.15,
                     survival_margin=exchange.survival_margin * 1.45,
                     abort_if=["hp_below_reserve"],
@@ -223,25 +359,29 @@ def generate_options(
                 )
             )
 
-        # Moving self-heal while backing away facing the foe (key tactic vs superior foes)
+        # Moving self-heal ONLY when safely separated (>= 450u from all hostiles) — never face-heal!
+        nearest_dist = min((h.dist for h in hostiles), default=9999.0)
         if (
             state.player.hp_ratio < 0.65
             and state.player.has_heal_spell
             and state.player.mp >= 15.0
+            and nearest_dist >= 450.0
             and "withdraw" not in masked
         ):
             options.append(
                 OptionForecast(
                     option_id="retreat_and_heal",
                     kind="heal",
-                    summary=f"Backpedal facing {primary.name} while casting self-heal",
+                    summary=(
+                        f"Safely cast self-heal while separated ({round(nearest_dist)}u from {primary.name})"
+                    ),
                     action={"type": "retreat", "ref": primary.ref_id, "heal": True},
                     horizon_s=2.0,
-                    expected_hp_delta=min(state.player.max_hp - state.player.hp, 25.0),
+                    expected_hp_delta=min(state.player.max_hp - state.player.hp, 16.0),
                     p_death_10s=max(0.0, exchange.p_death_10s * 0.4),
-                    progress_score=0.8,
+                    progress_score=0.72,
                     info_gain_score=0.0,
-                    survival_margin=exchange.survival_margin * 1.5,
+                    survival_margin=exchange.survival_margin * 1.25,
                     abort_if=["motion_blocked", "hp_drop_spike"],
                     metadata={"target_ref": primary.ref_id},
                 )
@@ -264,19 +404,22 @@ def generate_options(
                 )
             )
 
-        # Tactical spot options: funnel / cover / withdraw
+        # Tactical spot options: funnel / cover / withdraw (skip distant evades during clean 1v1 commits)
         spot_added = False
-        for spot in state.tactical_spots[:3]:
-            opt = _spot_option(state, spot, exchange, masked)
-            if opt is not None:
-                options.append(opt)
-                spot_added = True
+        if not (isolated_1v1 and exchange.recommendation == "commit" and state.player.hp_ratio >= 0.55):
+            for spot in state.tactical_spots[:3]:
+                opt = _spot_option(state, spot, exchange, masked)
+                if opt is not None:
+                    options.append(opt)
+                    spot_added = True
 
-        # Mapped pathgrid escape route when wounded or disengaging (avoids door-shuttling / raw move)
-        need_escape = state.player.hp_ratio < 0.65 or exchange.recommendation in (
-            "disengage",
-            "funnel_or_kite",
-            "heal_now",
+        # Mapped pathgrid escape route when wounded outdoors (never travel deeper into indoor dungeons!)
+        need_escape = (
+            state.interior is False
+            and (
+                state.player.hp_ratio < 0.65
+                or exchange.recommendation in ("disengage", "funnel_or_kite", "heal_now")
+            )
         )
         if need_escape and "withdraw" not in masked:
             survey_rows = model_obs.get("survey") or []
@@ -336,7 +479,33 @@ def generate_options(
                 )
             )
 
-    # 3. Safe healing between fights
+    # 3. Safe HP & Magicka recharge between fights (1-hour wait instantly refills both!)
+    mp_ratio = state.player.mp / max(1.0, state.player.max_mp)
+    needs_recharge = not hostiles and (state.player.hp_ratio < 0.85 or mp_ratio < 0.75)
+    # A refused wait advances no game frames. Repeating it cannot clear door pursuit.
+    last = model_obs.get("last") or {}
+    refused = last.get("action") == "wait_hour" and (last.get("result") or {}).get("outcome") in (
+        "unsafe", "wait_blocked",
+    )
+    if needs_recharge and not model_obs.get("pursuit") and not refused:
+        options.append(
+            OptionForecast(
+                option_id="wait_hour_recharge",
+                kind="wait_hour",
+                summary=(
+                    f"Wait 1 hour to refill HP ({round(state.player.hp)}/{round(state.player.max_hp)}) "
+                    f"& MP ({round(state.player.mp)}/{round(state.player.max_mp)}) before doors/advancing"
+                ),
+                action={"type": "wait_hour"},
+                horizon_s=1.0,
+                expected_hp_delta=max(0.0, state.player.max_hp - state.player.hp),
+                p_death_10s=0.0,
+                progress_score=0.92,
+                info_gain_score=0.0,
+                survival_margin=99.0,
+                abort_if=["new_hostile"],
+            )
+        )
     if (
         not hostiles
         and state.player.hp_ratio < 0.80
@@ -351,7 +520,7 @@ def generate_options(
                 horizon_s=2.0,
                 expected_hp_delta=min(state.player.max_hp - state.player.hp, 35.0),
                 p_death_10s=0.0,
-                progress_score=0.8,
+                progress_score=0.78,
                 info_gain_score=0.0,
                 survival_margin=99.0,
                 abort_if=["new_hostile"],

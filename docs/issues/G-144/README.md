@@ -1,7 +1,7 @@
 # G-144: creatures the player walks into turn too far at high FPS
 
 - **Domain:** Game Issue (`viblivion` High-FPS Parity; original-engine code) / Havok character controller (`bhkCharacterController::ApplyRotationModifier`). Present on `main` `04cedf5`. Not present on #115 or #16, whose fixed 1/60 s tick gives 60 FPS values at 240 FPS.
-- **Status:** **FORK PR OPEN — [`gnarlyman/viblivion#32`](https://github.com/gnarlyman/viblivion/pull/32)** (`a47e2b6`, base `main`), 2026-12-16. Partial: side B fully restored, side A about 60%.
+- **Status** — **Covered by [#115](https://github.com/new-coke/viblivion/pull/115)** (`769d55b`). [fork #32](https://github.com/gnarlyman/viblivion/pull/32) closed. Fixed ticks keep horse push turns near the 60 FPS angles. Earlier #115 and stack builds gave −71.45° and +60.86° at 240 FPS.
 - **What players see:** walking into a horse (or another four-legged creature) gives it a 0.2 s push turn. At 240 FPS it ends up turned about 20° further on one side and 9° less on the other than at 60 FPS.
 
 | `main` 60 FPS (V#11151) | `main` 240 FPS (V#11150) | fix 240 FPS (V#11153) |

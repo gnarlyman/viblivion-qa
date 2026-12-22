@@ -10,7 +10,7 @@ description: >-
 
 # Viblivion PR Authoring Standard
 
-Follow this template and checklist for every PR opened against `new-coke/viblivion`.
+Follow this template and checklist for every PR and PR comment opened against `new-coke/viblivion`. Keep all PR text and comments **terse and succinct**: use short sentences and tight bullets, and cut filler, preamble, and redundant restatements.
 
 ## 1. Required 6-Section PR Body Format
 
@@ -18,7 +18,7 @@ Open the PR from a player's perspective in plain, everyday language, and **never
 
 ```markdown
 ### What This Fixes
-1–3 short sentences (plus optional short bullets if 2–3 distinct symptoms are fixed) explaining from a player's perspective what looked or behaved wrong in the game and what players can expect after this change.
+1–2 terse sentences (or short bullets if multiple symptoms) from a player's perspective: what was broken in-game and what changes.
 STRICT JARGON BAN IN THIS TOP SECTION: No C++ class/function names, file paths, hex addresses, INI key names (`iMultiSample`, `iSceneScale`), Vulkan/D3D9/RHI API calls, render-target/buffer names, shader/UV/viewport internals, or x64/pointer terminology. Use normal player terms ("anti-aliasing", "resolution scaling below 100%", "first-person hands", "invisible enemies behind walls") and keep all technical details in `### Root Cause` and below.
 
 ### Visual Evidence (Retail vs. Before vs. After)

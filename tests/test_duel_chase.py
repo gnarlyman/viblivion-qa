@@ -1,0 +1,1461 @@
+"""AI-355. A hostile marker on a separate platform need not be a fight."""
+
+import json
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import duel, navgrid
+from vibqa.play.session import PlaySession
+
+REF = "FF002057"
+START = [0.0, 0.0, 0.0]
+UPPER = [680.0, 0.0, 770.0]
+
+
+def _grid():
+    return navgrid.NavGrid(pts=[tuple(START), tuple(UPPER)], adj=[[], []])
+
+
+def _obs(**foe):
+    actor = dict(ref=REF, ft=36, base="0003E9CC", hp_base=75.0, hp=75.0, pos=UPPER,
+                 dead=0, hostile=1, act=duel.ACT_NONE, strat=0, los=0)
+    actor.update(foe)
+    return dict(pos=START, cflags=0, mode=1, hp=176.0, body={"weapon_out": 1},
+                nearby=[actor], rot=[0, 0], frames_run=10)
+
+
+def _session(grid, **foe):
+    return SimpleNamespace(cur=_obs(**foe), nav=grid, seq=0, peak_hp=176.0,
+                           opt=SimpleNamespace(width=640, height=480))
+
+
+def test_separate_platform_is_not_a_chase_even_with_direct_fallback():
+    grid = _grid()
+    assert grid.route(START, UPPER)
+    assert not grid.anchored_route(START, UPPER)
+    s = _session(grid)
+    result = duel.duel(s, REF)
+    assert result["outcome"] == "stuck" and result["disconnected_above"]
+    assert result["foe_dz"] == 770 and not result["foe_sees_us"]
+    assert result["steps"] == result["swings"] == 0
+
+
+def test_approach_damage_does_not_poison_fight_memory():
+    s = _session(_grid(), los=1)
+
+    def approach(turn, kind):
+        assert kind == "duel_close_in"
+        s.cur = {**_obs(), "hp": 161.0}
+        return s.cur
+
+    s.step = approach
+    result = PlaySession._watch_fight(s, REF, lambda: duel.duel(s, REF))
+    assert result["disconnected_above"] and result["steps"] == 1
+    assert result["exchange"]["player_hp"] == [176.0, 161.0]
+    assert not getattr(s, "_fight_ledger", {}) and not getattr(s, "too_strong", {})
+    assert "fight_odds" not in result
+
+
+def test_a_connected_climb_and_alternate_anchors_are_valid():
+    pts = [(0.0, float(i * 200), float(i * 96)) for i in range(9)] + [tuple(UPPER)]
+    adj = [[j for j in (i - 1, i + 1) if 0 <= j < len(pts)] for i in range(len(pts))]
+    grid = navgrid.NavGrid(pts=pts, adj=adj)
+    assert not duel._separate_level(grid, START, UPPER)
+    # Isolated nearest node beside the real starting path.
+    grid = navgrid.NavGrid(pts=[*pts, (80.0, 0.0, 0.0)], adj=[*adj, []])
+    assert not duel._separate_level(grid, [80.0, 0.0, 0.0], UPPER)
+
+
+@pytest.mark.parametrize("foe", [
+    {"los": 1}, {"los": None}, {"strat": duel.STRAT_RANGED_WEAPON}, {"strat": None},
+    {"act": duel.ACT_ATTACK}, {"pos": [680.0, 0.0, -770.0]}, {"pos": [680.0, 0.0, 80.0]},
+])
+def test_visible_active_downhill_and_unknown_cases_continue(foe):
+    s = _session(_grid(), **foe)
+
+    def advance(turn, kind):
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    assert duel.duel(s, REF)["outcome"] == "killed"
+
+
+def test_missing_graph_or_unmapped_ground_is_inconclusive():
+    assert not duel._separate_level(None, START, UPPER)
+    assert not duel._separate_level(_grid(), [-1000.0, 0.0, 0.0], UPPER)
+
+
+def test_lab_does_not_read_overwrite_or_erase_shared_fight_memory(tmp_path):
+    cfg = SimpleNamespace(artifacts_root=tmp_path)
+    driver = SimpleNamespace(name="external", model="external")
+    normal = SimpleNamespace(cfg=cfg, driver=driver, initial_level=8, id="normal")
+    lab = SimpleNamespace(cfg=cfg, driver=driver, opt=SimpleNamespace(lab=True), id="trial", too_strong={})
+    base = "0003E9CC"
+    PlaySession._save_fight_memory(normal, base, {"name": "Clannfear Runt", "you_lost": 16})
+    path, _ = PlaySession._fight_memory_file(normal)
+    original = path.read_bytes()
+    PlaySession._load_fight_memory(lab)
+    assert lab.too_strong == {}
+    PlaySession._save_fight_memory(lab, base, {"name": "Clannfear Runt", "you_lost": 99})
+    assert path.read_bytes() == original
+    PlaySession._save_fight_memory(lab, base, None)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("initial_action", [11, duel.ACT_ATTACK, *duel.ACT_BOW])
+def test_waits_for_idle_evidence_but_remembers_a_real_attack(initial_action):
+    s = _session(_grid(), act=initial_action, strat=None, los=None)
+    observations = iter([_obs(act=11, strat=duel.STRAT_NONE), _obs(act=0), _obs(), _obs(dead=1, hp=0)])
+
+    def advance(turn, kind):
+        s.cur = next(observations)
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    if initial_action == 11:  # creature loading at duel_chase_cc2_on t5
+        assert result["steps"] == 3 and result["disconnected_above"]
+    else:
+        assert result["outcome"] == "killed"
+
+
+def _archer_session(our_act, hp, mp=80.0, d=300.0):
+    s = _session(_grid(), pos=[d, 0.0, 0.0], strat=duel.STRAT_RANGED_WEAPON, los=1, act=duel.ACT_NONE)
+    s.cur.update(hp=hp, mp=mp, body={"weapon_out": 1, "act": our_act})
+    sent = []
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    return s, sent
+
+
+def test_an_archer_is_run_down_through_our_own_follow_through():
+    # sig_p48 t2090: after a cast we walked through the follow-through; Scout 3478 backed 292 -> 444.
+    run = f"key_down 0x{duel.P.KEY_DIK['run']:02X}"
+    s, sent = _archer_session(duel.ACT_FOLLOW, hp=120.0)
+    duel.duel(s, REF)
+    assert sent[0][0] == "duel_swing_follow" and any(run in ln for ln in sent[0][1])
+
+
+def test_no_heal_while_running_an_archer_down_unless_nearly_dead(monkeypatch):
+    # The same duel: a heal at 275 with 52.7 of 176 froze the chase. Below a fifth of health it still heals.
+    heal = {"name": "Heal Minor Wounds", "kind": "spell", "effects": [
+        {"effect": "Restore Health", "code": "REHE", "range": "self", "magnitude": 8, "duration": 0,
+         "area": 0, "hostile": False, "detrimental": False}]}
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+    kinds = {}
+    for hp in (52.7, 30.0):
+        s, sent = _archer_session(duel.ACT_NONE, hp=hp)
+        s.magic = SimpleNamespace(describe=lambda sid: heal if sid == "00047ADE" else {})
+        s.cur["possessions"] = {"spells": [{"id": "00047ADE", "selected": True}],
+                                "selected_spell": "00047ADE", "max_hp": 176.0, "max_mp": 88.0}
+        duel.duel(s, REF)
+        kinds[hp] = sent[0][0]
+    assert kinds[52.7] != "duel_mend"
+    assert kinds[30.0] == "duel_mend"
+
+
+_HEAL = {"name": "Heal Minor Wounds", "kind": "spell", "effects": [
+    {"effect": "Restore Health", "code": "REHE", "range": "self", "magnitude": 8, "duration": 0,
+     "area": 0, "hostile": False, "detrimental": False}]}
+
+
+def _first_kind(monkeypatch, our_hp, foe_hp, act=duel.ACT_RECOIL, d=120.0):
+    """The first thing the duel does against one blade at d, with a heal in hand."""
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+    s = _session(_grid(), pos=[0.0, d, 0.0], strat=1, los=1, act=act, hp=foe_hp, hp_base=84.0)
+    s.cur.update(hp=our_hp, mp=80.0)
+    s.magic = SimpleNamespace(describe=lambda sid: _HEAL if sid == "00047ADE" else {})
+    s.cur["possessions"] = {"spells": [{"id": "00047ADE", "selected": True}],
+                            "selected_spell": "00047ADE", "max_hp": 176.0, "max_mp": 88.0}
+    sent = []
+
+    def advance(turn, kind):
+        sent.append(kind)
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    return sent[0]
+
+
+def test_a_nearly_dead_foe_in_its_recoil_is_struck_not_healed_against(monkeypatch):
+    # sig_c06 Sigillum: 10 heals into the recoil or stagger of a foe under 30 health; 20B0 sat at 37, then 29.
+    assert _first_kind(monkeypatch, our_hp=60.0, foe_hp=70.0) == "duel_mend"
+    assert _first_kind(monkeypatch, our_hp=60.0, foe_hp=25.0) in ("duel_punish", "duel_power")
+    # Near death ourselves the heal still comes first.
+    assert _first_kind(monkeypatch, our_hp=15.0, foe_hp=25.0) == "duel_mend"
+    monkeypatch.setattr(duel, "FINISH_FIRST", False)
+    assert _first_kind(monkeypatch, our_hp=60.0, foe_hp=25.0) == "duel_mend"
+
+
+def test_no_heal_into_a_foe_coming_in_but_in_its_recoil_or_when_low(monkeypatch):
+    # sig_c35 vs Scamp 20D7: 12 heals with it following in at 196-235, each -3 to -11 over the next 25 ticks;
+    # the 9 in its recoil were +7 each.
+    assert _first_kind(monkeypatch, our_hp=60.0, foe_hp=70.0, act=duel.ACT_FOLLOW, d=220.0) != "duel_mend"
+    assert _first_kind(monkeypatch, our_hp=60.0, foe_hp=70.0, act=duel.ACT_RECOIL, d=120.0) == "duel_mend"
+    assert _first_kind(monkeypatch, our_hp=40.0, foe_hp=70.0, act=duel.ACT_FOLLOW, d=220.0) == "duel_mend"
+    monkeypatch.setattr(duel, "MEND_CLOSING", False)  # control: the old gate heals into it
+    assert _first_kind(monkeypatch, our_hp=60.0, foe_hp=70.0, act=duel.ACT_FOLLOW, d=220.0) == "duel_mend"
+
+
+def test_a_nearly_dead_foe_that_keeps_away_does_not_starve_our_heals(monkeypatch):
+    # sig_p55 seq 2171-2433: Scamp 206C sat at 6-30 health 200-300 away for 260 ticks; finish-first refused
+    # every heal from 67 to 17 health with 60-83 magicka, and we died. Only a kill window now outranks a heal.
+    assert _first_kind(monkeypatch, our_hp=27.0, foe_hp=14.0, act=duel.ACT_NONE, d=230.0) == "duel_mend"
+    assert _first_kind(monkeypatch, our_hp=60.0, foe_hp=14.0, act=duel.ACT_FOLLOW, d=300.0) == "duel_mend"
+
+
+_COLD = {"name": "Cold Touch", "kind": "spell", "effects": [
+    {"effect": "Frost Damage", "code": "FRDG", "range": "touch", "magnitude": 15, "duration": 0,
+     "area": 0, "hostile": True, "detrimental": True}]}
+
+
+@pytest.mark.parametrize("mp,surplus,want", [
+    (80.0, True, "duel_zap"),  # 80 covers the zap and two heals: the spell, not a tap
+    (40.0, True, "duel_punish"),  # one heal's worth spare: the tap
+    (80.0, False, "duel_punish"),  # off: the exchange alone decides (tap prior 4/1.2 beats 10.8/3.5)
+])
+def test_spare_magicka_goes_into_a_recoil_instead_of_a_tap(monkeypatch, mp, surplus, want):
+    # sig_p55, sig_p58: both died to Scamps with 60-83 magicka unspent; 3 zaps in 16 duels.
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+    monkeypatch.setattr(duel, "ZAP_SURPLUS", surplus)
+    s = _session(_grid(), pos=[0.0, 120.0, 0.0], strat=1, los=1, act=duel.ACT_RECOIL, hp=70.0, hp_base=80.0)
+    s.cur.update(hp=170.0, mp=mp, fatigue=5.0)  # too tired for a power attack: a tap is the sword's offer
+    s.magic = SimpleNamespace(describe=lambda sid: {"00047ADE": _HEAL, "000A97B5": _COLD}.get(sid, {}))
+    s.cur["possessions"] = {"spells": [{"id": "00047ADE", "selected": True}, {"id": "000A97B5"}],
+                            "selected_spell": "00047ADE", "max_hp": 176.0, "max_mp": 88.0}
+    sent = []
+
+    def advance(turn, kind):
+        sent.append(kind)
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert sent[0] == want
+
+
+_SLNC = {"code": "SLNC", "state": "timed", "active": True, "magnitude": 1, "duration_s": 30,
+         "remaining_s": 29.9, "spell_id": "00009320", "source_id": "0003E9C2"}
+
+
+@pytest.mark.parametrize("guard", [True, False])
+def test_while_silenced_no_spell_is_tried_and_the_sword_fights_on(monkeypatch, guard):
+    # sig_c31 t4455-4644: Silenced by Caitiff 209F, 21 duel_zap and 1 duel_mend went nowhere.
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+    monkeypatch.setattr(duel, "SILENCE", guard)
+
+    def first(hp, mp, effects):
+        s = _session(_grid(), pos=[0.0, 120.0, 0.0], strat=1, los=1, act=duel.ACT_RECOIL, hp=70.0,
+                     hp_base=80.0)
+        s.cur.update(hp=hp, mp=mp, fatigue=5.0)
+        s.magic = SimpleNamespace(describe=lambda sid: {"00047ADE": _HEAL, "000A97B5": _COLD}.get(sid, {}))
+        s.cur["possessions"] = {"spells": [{"id": "00047ADE", "selected": True}, {"id": "000A97B5"}],
+                                "selected_spell": "00047ADE", "max_hp": 176.0, "max_mp": 88.0,
+                                "effects": effects}
+        sent = []
+
+        def advance(turn, kind):
+            sent.append(kind)
+            s.cur = _obs(dead=1, hp=0)
+            return s.cur
+
+        s.step = advance
+        duel.duel(s, REF)
+        return sent[0]
+
+    # Not silenced: the spare magicka goes into a zap, and at 60 health into a heal.
+    assert first(170.0, 80.0, []) == "duel_zap"
+    assert first(60.0, 80.0, []) == "duel_mend"
+    # An expired Silence does not count.
+    assert first(170.0, 80.0, [{**_SLNC, "remaining_s": 0.0}]) == "duel_zap"
+    if guard:
+        assert first(170.0, 80.0, [_SLNC]) == "duel_punish"
+        assert first(60.0, 80.0, [_SLNC]) not in ("duel_mend", "duel_zap")
+    else:  # control: the old duel casts into the Silence
+        assert first(170.0, 80.0, [_SLNC]) == "duel_zap"
+        assert first(60.0, 80.0, [_SLNC]) == "duel_mend"
+
+
+def test_no_heal_begun_into_a_blade_mid_attack_just_beyond_the_old_gate(monkeypatch):
+    # 220 away is beyond the old 175+20 gate but within its swing's reach plus a step.
+    assert _first_kind(monkeypatch, our_hp=100.0, foe_hp=70.0, act=duel.ACT_ATTACK, d=220.0) != "duel_mend"
+    assert _first_kind(monkeypatch, our_hp=100.0, foe_hp=70.0, act=duel.ACT_NONE, d=220.0) == "duel_mend"
+
+
+def _draw_case(monkeypatch, *, planner=True, second_pos=(0.0, 700.0, 0.0), second_los=1, route=None,
+               lead_d=200.0, lead_hp=84.0):
+    """Melee foe lead_d ahead (+y), a second foe at second_pos; our trail runs back down -y."""
+    from vibqa.play import engagement
+
+    second = dict(ref="FF002058", ft=36, base="00092D9A", hp_base=74.0, hp=74.0, pos=list(second_pos),
+                  dead=0, hostile=1, act=duel.ACT_NONE, strat=8, los=second_los)
+    s = _session(None, pos=[0.0, lead_d, 0.0], los=1, strat=1, act=duel.ACT_FOLLOW, hp=lead_hp, hp_base=84.0)
+    s.cur["nearby"].append(second)
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1" if planner else "0")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+    asked = []
+
+    def retreat_path(session, obs):
+        asked.append(list(obs["pos"]))
+        return [[0.0, 0.0, 0.0], [0.0, -400.0, 0.0]] if route is None else route
+
+    monkeypatch.setattr(engagement, "retreat_path", retreat_path)
+    sent = []
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    return sent, asked, result
+
+
+def test_a_second_foe_committing_draws_us_back_the_way_we_came(monkeypatch):
+    # sig_c06 Sigillum: summoner 20B1 and Dremora 20B0 on us together, held there 156 -> 46 HP.
+    back = f"key_down 0x{duel.P.KEY_DIK['back']:02X}"
+    sent, asked, result = _draw_case(monkeypatch)
+    assert asked and sent[0][0] == "duel_draw"
+    assert any(back in ln for ln in sent[0][1]) and any("mouse_button 1 down" in ln for ln in sent[0][1])
+
+
+def test_no_draw_without_a_committed_second_foe_or_a_route_or_the_planner(monkeypatch):
+    # Out of sight and beyond DRAW_NEAR: not committed.
+    sent, asked, _ = _draw_case(monkeypatch, second_pos=(0.0, 1100.0, 0.0), second_los=0)
+    assert not asked and sent[0][0] != "duel_draw"
+    # No safe way back (the planner returns nothing): fight here.
+    sent, asked, _ = _draw_case(monkeypatch, route=[])
+    assert asked and sent[0][0] != "duel_draw"
+    # Planner off and VIBQA_DUEL_DRAW unset: the old behaviour.
+    sent, asked, _ = _draw_case(monkeypatch, planner=False)
+    assert not asked and sent[0][0] != "duel_draw"
+    monkeypatch.setattr(duel, "DRAW", "1")
+    sent, asked, _ = _draw_case(monkeypatch, planner=False)
+    assert asked and sent[0][0] == "duel_draw"
+
+
+def test_a_draw_keeps_going_while_a_healthy_lead_follows_just_out_of_reach(monkeypatch):
+    from vibqa.play import engagement
+
+    second = dict(ref="FF002058", ft=36, base="00092D9A", hp_base=74.0, hp=74.0, pos=[0.0, 700.0, 0.0],
+                  dead=0, hostile=1, act=duel.ACT_NONE, strat=8, los=1)
+
+    def obs_at(lead_d, **extra):
+        o = _obs(pos=[0.0, lead_d, 0.0], los=1, strat=1, act=duel.ACT_FOLLOW, hp=84.0, hp_base=84.0, **extra)
+        o["nearby"].append(dict(second))
+        return o
+
+    s = _session(None)
+    s.cur = obs_at(200.0)
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+    route = [[0.0, -400.0, 0.0], [0.0, -800.0, 0.0]]
+    monkeypatch.setattr(engagement, "retreat_path", lambda session, obs: route)
+    frames = iter([obs_at(235.0), obs_at(235.0, dead=1), obs_at(235.0, dead=1)])  # last: shield lowered
+    kinds = []
+
+    def advance(turn, kind):
+        kinds.append(kind)
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert kinds[:2] == ["duel_draw", "duel_draw"]
+
+
+@pytest.mark.parametrize("lead_d,lead_hp", [(520.0, 84.0), (341.0, 84.0), (234.0, 84.0), (200.0, 25.0)])
+def test_no_draw_from_a_foe_keeping_its_distance_or_one_about_to_die(monkeypatch, lead_d, lead_hp):
+    # sig_p59/p60 t41-140: drew from Scamps 500-760 off that cast at us, and from one at 25 health;
+    # sig_p62 seq 50: from a Scamp casting at 341.
+    sent, asked, _ = _draw_case(monkeypatch, lead_d=lead_d, lead_hp=lead_hp, second_pos=(0.0, 900.0, 0.0))
+    assert not asked and sent[0][0] != "duel_draw"
+
+
+@pytest.mark.parametrize("planner,los,act,leashed", [
+    (True, 0, duel.ACT_NONE, True),
+    (False, 0, duel.ACT_NONE, False),  # planner off: the old chase
+    (True, 1, duel.ACT_NONE, False),  # it sees us: it comes, or shoots
+    (True, 0, duel.ACT_ATTACK, False),
+])
+def test_an_unseen_idle_foe_far_off_is_handed_back_not_chased(monkeypatch, planner, los, act, leashed):
+    # sig_p57 t1504-2032: the duel chased Runt 2057 from 2400 to 7000 away and met two new foes on the way.
+    from vibqa.play import engagement
+
+    s = _session(None, pos=[0.0, 3000.0, 0.0], los=los, strat=1, act=act)
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1" if planner else "0")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+
+    def advance(turn, kind):
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    assert (result["outcome"] == "stuck" and result.get("leash")) is leashed
+    if leashed:
+        assert result["far"] == 3000 and result["swings"] == 0
+
+
+def _tether_case(monkeypatch, *, anchor, foe_pos=(0.0, 600.0, 0.0), **foe):
+    """One Runt ahead (+y), the planner's rockfall staging point at `anchor`."""
+    from vibqa.play import engagement
+
+    kw = dict(los=0, strat=1, act=duel.ACT_FOLLOW)
+    kw.update(foe)
+    s = _session(None, pos=list(foe_pos), **kw)
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+    monkeypatch.setattr(engagement, "retreat_path", lambda session, obs: None)
+    monkeypatch.setattr(engagement, "ramp_anchor", lambda session, obs: anchor)
+    sent = []
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    return sent, result
+
+
+def test_near_the_rockfall_we_walk_back_to_the_staging_point_and_wait(monkeypatch):
+    # AI-352 p52/c02/c07: the rockfall in 0x00021083 knocked us off the ramp mid-fight.
+    fwd = f"key_down 0x{duel.P.KEY_DIK['forward']:02X}"
+    sent, result = _tether_case(monkeypatch, anchor=[0.0, -400.0, 0.0])
+    assert sent[0][0] == "duel_tether" and result.get("tethered")
+    sent, _ = _tether_case(monkeypatch, anchor=[0.0, -60.0, 0.0])  # already there: hold, do not advance
+    assert sent[0][0] == "duel_tether" and not any(fwd in ln for ln in sent[0][1])
+
+
+def test_no_tether_without_a_rockfall_or_against_a_foe_shooting_at_us(monkeypatch):
+    sent, result = _tether_case(monkeypatch, anchor=None)
+    assert sent[0][0] != "duel_tether" and "tethered" not in result
+    sent, _ = _tether_case(monkeypatch, anchor=[0.0, -400.0, 0.0], strat=duel.STRAT_RANGED_WEAPON, los=1)
+    assert sent[0][0] != "duel_tether"
+
+
+def test_a_block_does_not_step_back_away_from_the_staging_point(monkeypatch):
+    # c11: deliberate backsteps away from the staging point began the fall.
+    back = f"key_down 0x{duel.P.KEY_DIK['back']:02X}"
+    near = dict(foe_pos=(0.0, 60.0, 0.0), act=duel.ACT_ATTACK, los=1)
+    sent, _ = _tether_case(monkeypatch, anchor=[0.0, 500.0, 0.0], **near)  # anchor ahead, past the foe
+    assert sent[0][0] == "duel_block" and not any(back in ln for ln in sent[0][1])
+    sent, _ = _tether_case(monkeypatch, anchor=[0.0, -500.0, 0.0], **near)  # anchor behind: back is toward it
+    assert sent[0][0] == "duel_block" and any(back in ln for ln in sent[0][1])
+
+
+def _two_on_us(monkeypatch, engaged_on):
+    """Two foes in reach, our health low against them both, and a way out offered."""
+    from vibqa.play import engagement
+
+    second = dict(ref="FF002058", ft=36, base="0003E9CC", hp_base=80.0, hp=80.0, pos=[0.0, 110.0, 0.0],
+                  dead=0, hostile=1, act=duel.ACT_NONE, strat=1, los=1)
+    s = _session(None, pos=[110.0, 0.0, 0.0], los=1, strat=1, hp=80.0, hp_base=80.0)
+    s.cur["hp"] = 70.0
+    s.cur["nearby"].append(second)
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1" if engaged_on else "0")
+    monkeypatch.setattr(engagement, "exit_door", lambda session, obs: "0001D0E3")
+    monkeypatch.setattr(duel, "escape_door", lambda session, obs: "0001D11A")
+    kinds = []
+
+    def advance(turn, kind):
+        kinds.append(kind)
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    return duel.duel(s, REF)
+
+
+def test_under_the_planner_two_on_us_is_fought_not_fled(monkeypatch):
+    # AI-352 c01 t2290: the escape took both followers along (4-50 frames apart, and they outrun plate).
+    assert _two_on_us(monkeypatch, engaged_on=False)["outcome"] == "outnumbered"
+    assert _two_on_us(monkeypatch, engaged_on=True)["outcome"] == "killed"
+
+
+def test_two_in_reach_the_weaker_dies_first_under_the_planner():
+    from test_play_duel import _view
+
+    strong, weak = _view(d=120.0), _view(d=140.0)
+    weak.ref, weak.hp = "FF000002", 30.0
+    assert duel._pick_opponent([strong, weak], strong, None).ref == strong.ref
+    assert duel._pick_opponent([strong, weak], strong, None, focus=True).ref == "FF000002"
+    # Engaged on one that is still in reach: no switching every tick.
+    assert duel._pick_opponent([strong, weak], strong, strong.ref, focus=True).ref == strong.ref
+
+
+def _ambush_case(monkeypatch, *, opp_los):
+    """A Scamp 235 ahead following us; a second caster round the corner, out of sight."""
+    unseen = dict(ref="FF002058", ft=36, base="0002D802", hp_base=47.0, hp=47.0, pos=[0.0, 900.0, 0.0],
+                  dead=0, hostile=1, act=duel.ACT_NONE, strat=duel.STRAT_RANGED_MAGIC, los=0)
+    s = _session(None, pos=[0.0, 235.0, 0.0], los=opp_los, strat=duel.STRAT_RANGED_MAGIC,
+                 act=duel.ACT_FOLLOW, base="0002D802", hp=47.0, hp_base=47.0)
+    s.cur["nearby"].append(unseen)
+    monkeypatch.setattr(duel, "HIDE", True)
+    sent = []
+
+    def advance(turn, kind):
+        sent.append(kind)
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    return sent[0]
+
+
+def test_no_ambush_while_the_foe_in_front_of_us_can_see_us(monkeypatch):
+    # sig_p68 t89/90, t183/184 and sig_p58 t55/115: Scamp 2039 in sight at 213-314, a second caster round
+    # the corner; every ambush hit point lost (20 + 20) was to a foe that could see us waiting for it.
+    assert _ambush_case(monkeypatch, opp_los=1) != "duel_ambush"
+    assert _ambush_case(monkeypatch, opp_los=0) == "duel_ambush"
+
+
+def _lure_case(monkeypatch, *, foe_d, route=((0.0, -300.0, 0.0), (0.0, -700.0, 0.0)), planner=True,
+               lure_env=None, steps=1):
+    """An alerted Dremora foe_d ahead (+y), out of sight; the planner's lure runs back down -y."""
+    from vibqa.play import engagement
+
+    def obs_at(dead=0):
+        return _obs(pos=[0.0, foe_d, 0.0], los=0, strat=1, act=duel.ACT_FOLLOW, base="0001E89C",
+                    hp=110.0, hp_base=110.0, dead=dead)
+
+    s = _session(None)
+    s.cur = obs_at()
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1" if planner else "0")
+    if lure_env is not None:
+        monkeypatch.setattr(duel, "LURE_ON", lure_env != "0")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+    monkeypatch.setattr(engagement, "ramp_anchor", lambda session, obs: None, raising=False)
+    asked = []
+
+    def lure_path(session, obs, ref):
+        asked.append(ref)
+        return None if route is None else [list(p) for p in route]
+
+    monkeypatch.setattr(engagement, "lure_path", lure_path, raising=False)
+    frames = iter([obs_at() for _ in range(steps - 1)] + [obs_at(dead=1)] * 3)
+    sent = []
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    return sent, asked, result
+
+
+def _pressed(lines, key):
+    return any(f"key_down 0x{duel.P.KEY_DIK[key]:02X}" in ln for ln in lines)
+
+
+def test_an_alerted_guard_out_of_sight_is_lured_back_before_the_fight(monkeypatch):
+    # sig_c13 t3364-3372, c14 Rending Halls: Dremora 2092 alert 886 off out of sight, 2093 idle at 1535; the
+    # chase ran up to them, 2093 joined and both runs died to the pair.
+    sent, asked, result = _lure_case(monkeypatch, foe_d=886.0, steps=3)
+    assert asked == [REF]  # asked once, at the start
+    assert [k for k, _ in sent[:3]] == ["duel_lure"] * 3
+    first = sent[0][1]
+    assert any("mouse_dx" in ln or "mouse_move" in ln for ln in first)  # turns to run, back to it
+    assert not any("mouse_button 1 down" in ln for ln in first)
+    assert result.get("lured")
+
+
+def test_a_lure_backs_away_shield_up_once_the_guard_is_near(monkeypatch):
+    sent, _, _ = _lure_case(monkeypatch, foe_d=350.0)
+    kind, lines = sent[0]
+    assert kind == "duel_lure" and _pressed(lines, "back") and not _pressed(lines, "run")
+    assert any("mouse_button 1 down" in ln for ln in lines)
+
+
+@pytest.mark.parametrize("foe_d,route,planner,lure_env", [
+    (200.0, ((0.0, -300.0, 0.0),), True, None),  # already in reach: fight
+    (886.0, None, True, None),  # the planner declines
+    (886.0, (), True, None),
+    (886.0, ((0.0, -300.0, 0.0),), True, "0"),  # switched off
+    (886.0, ((0.0, -300.0, 0.0),), False, None),  # no planner
+])
+def test_no_lure_in_reach_without_a_route_or_switched_off(monkeypatch, foe_d, route, planner, lure_env):
+    sent, asked, result = _lure_case(monkeypatch, foe_d=foe_d, route=route, planner=planner,
+                                     lure_env=lure_env)
+    assert sent and sent[0][0] != "duel_lure" and not result.get("lured")
+    if not planner or lure_env == "0":
+        assert not asked
+
+
+def test_no_input_once_we_are_dead(monkeypatch):
+    # sig_c15 seq 3314-3354 and c16 t3983: at 0 health the duel went on healing, closing in and walking.
+    s = _session(_grid(), pos=[0.0, 150.0, 0.0], strat=1, los=1, act=duel.ACT_ATTACK, hp=80.0, hp_base=80.0)
+    s.cur.update(hp=0.0)
+    sent = []
+    s.step = lambda turn, kind: sent.append(kind) or s.cur
+    result = duel.duel(s, REF)
+    assert not sent and result["outcome"] == "hp_low" and result.get("dead")
+
+    s = _session(_grid(), pos=[0.0, 150.0, 0.0], strat=1, los=1, act=duel.ACT_ATTACK, hp=80.0, hp_base=80.0)
+    s.cur.update(hp=6.0)
+
+    def killed_by_the_blow(turn, kind):
+        sent.append(kind)
+        s.cur = dict(s.cur, hp=0.0)
+        return s.cur
+
+    s.step = killed_by_the_blow
+    result = duel.duel(s, REF)
+    assert len(sent) == 1 and result["outcome"] == "hp_low" and result.get("dead")
+    assert duel._select_spell(s, s.cur, "00047ADE", "Heal Minor Wounds", {}) is False
+
+
+def test_after_a_lure_we_fight_where_it_brought_us_not_back_at_the_old_anchor(monkeypatch):
+    # sig_c18 t3448-3670: 207E lured to a corner with 207F idle 1744 away; the hold then walked us back to the
+    # pre-lure anchor and 207F joined.
+    from vibqa.play import engagement
+
+    idle = dict(ref="FF002058", ft=36, base="0001E89C", hp_base=110.0, hp=110.0, pos=[0.0, 1744.0, 0.0],
+                dead=0, hostile=1, act=duel.ACT_NONE, strat=0, los=0)
+
+    def obs_at(d, dead=0):
+        o = _obs(pos=[0.0, d, 0.0], los=1, strat=1, act=duel.ACT_FOLLOW, base="0001E89C", hp=110.0,
+                 hp_base=110.0, dead=dead)
+        o["nearby"].append(dict(idle))
+        return o
+
+    s = _session(None)
+    s.cur = obs_at(886.0)
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: [0.0, 2000.0, 0.0])  # by the others
+    monkeypatch.setattr(engagement, "ramp_anchor", lambda session, obs: None, raising=False)
+    monkeypatch.setattr(engagement, "lure_path", lambda session, obs, ref: [[0.0, -300.0, 0.0]],
+                        raising=False)
+    frames = iter([obs_at(200.0), obs_at(420.0), obs_at(420.0, dead=1), obs_at(420.0, dead=1)])
+    kinds = []
+
+    def advance(turn, kind):
+        kinds.append(kind)
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert kinds[0] == "duel_lure" and "duel_hold" not in kinds[1:3]
+
+
+def _hold_case(monkeypatch, *, strat, los=1, unseen=True):
+    """Two alert foes 600 and 700 ahead, the planner's anchor where we stand; no kite, no hiding."""
+    from vibqa.play import engagement
+
+    monkeypatch.setattr(duel, "KITE", False)
+    monkeypatch.setattr(duel, "HIDE", False)
+    monkeypatch.setattr(duel, "DODGE", False)
+    monkeypatch.setattr(duel, "HOLD_UNSEEN", unseen)
+    other = dict(ref="FF0020A0", ft=36, base="0002D802", hp_base=80.0, hp=80.0, pos=[50.0, 700.0, 0.0],
+                 dead=0, hostile=1, act=duel.ACT_NONE, strat=strat, los=los)
+
+    def obs_at(dead=0):
+        o = _obs(pos=[0.0, 600.0, 0.0], los=los, strat=strat, act=duel.ACT_NONE, base="0002D802", hp=80.0,
+                 hp_base=80.0, dead=dead)
+        o["nearby"].append(dict(other))
+        return o
+
+    s = _session(None)
+    s.cur = obs_at()
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: list(START))
+    monkeypatch.setattr(engagement, "ramp_anchor", lambda session, obs: None, raising=False)
+    monkeypatch.setattr(engagement, "lure_path", lambda session, obs, ref: None, raising=False)
+    frames = iter([obs_at(), obs_at(dead=1), obs_at(dead=1)])
+    kinds = []
+
+    def advance(turn, kind):
+        kinds.append(kind)
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    return kinds
+
+
+def test_a_hold_waits_for_foes_that_must_come_but_not_under_a_casters_eye(monkeypatch):
+    # sig_c34 seq 6749-6863: Scamps 209F and 20A0 kept 560-780 off in sight; the hold took 8 bolts, 80 HP.
+    assert _hold_case(monkeypatch, strat=0)[0] == "duel_hold"  # blades must come to us: hold
+    assert _hold_case(monkeypatch, strat=duel.STRAT_RANGED_MAGIC)[0] != "duel_hold"
+    assert _hold_case(monkeypatch, strat=duel.STRAT_RANGED_MAGIC, los=0)[0] == "duel_hold"  # out of sight
+    # Control: the old rule holds in their sight.
+    assert _hold_case(monkeypatch, strat=duel.STRAT_RANGED_MAGIC, unseen=False)[0] == "duel_hold"
+
+
+@pytest.mark.parametrize("trail_on", [True, False])
+def test_with_no_cover_point_the_hide_goes_back_along_the_walked_ground(monkeypatch, trail_on):
+    monkeypatch.setattr(duel, "_cover_route", lambda *a, **k: [])
+    monkeypatch.setattr(duel, "HIDE_TRAIL", trail_on)
+    monkeypatch.setattr(duel, "DODGE", False)
+    s, sent, result = _kite_case(monkeypatch, on=False, other=None)  # a caster 700 ahead in sight
+    kind, lines = sent[0]
+    turning = any("mouse_move 8" in ln for ln in lines)
+    if trail_on:  # back down the trail (it lies behind us): turn our back to it first
+        assert kind == "duel_hide" and turning
+    else:  # control: no route, so nothing turns us away and we stand in its sight
+        assert not turning
+    # Never from an archer: it follows and shoots our back (sig_c37/c39 vs Scout 00033478).
+    s, sent, result = _kite_case(monkeypatch, on=False, other=None, strat=duel.STRAT_RANGED_WEAPON, steps=4)
+    assert "duel_close_in" in [k for k, _ in sent[:4]]  # (9f27ff2a: hide, hide, hide, hide)
+
+
+def _door_case(monkeypatch, *, second_d=1100.0, first_d=900.0, cell="0001D0C8", hold=True, steps=2,
+               dz=0.0, held=None, later=None, second_hostile=1, second_act=duel.ACT_FOLLOW, los=0,
+               cover=None):
+    """A pull aborted at [0,-300] in the Blood Feast; we stand 300 in with Scamps first_d and second_d off."""
+    from vibqa.play import engagement
+
+    def obs_at(dead=0):
+        o = _obs(pos=[0.0, first_d, dz], los=los, strat=duel.STRAT_RANGED_MAGIC, act=duel.ACT_FOLLOW,
+                 base="0002D802", hp=80.0, hp_base=80.0, dead=dead)
+        o["nearby"].append(dict(ref="FF00211A", ft=36, base="0002D802", hp_base=80.0, hp=80.0,
+                                pos=[200.0, second_d, dz], dead=0, hostile=second_hostile, act=second_act,
+                                strat=duel.STRAT_RANGED_MAGIC if second_hostile else 0, los=0))
+        o["cell_id"] = "0001D0C8"
+        return o
+
+    s = _session(None)
+    s.cur = obs_at()
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setattr(duel, "DOOR_HOLD", hold)
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+    monkeypatch.setattr(engagement, "ramp_anchor", lambda session, obs: None, raising=False)
+    monkeypatch.setattr(engagement, "lure_path", lambda session, obs, ref: [[0.0, -300.0, 0.0]],
+                        raising=False)
+    if cover is not None:
+        from vibqa.play import navguide, skills
+        monkeypatch.setattr(navguide, "cover_candidates",
+                            lambda session, obs, limit=3: [{"node": list(n)} for n in cover])
+        monkeypatch.setattr(skills, "nav_for", lambda session, obs: None)
+    s.cur = dict(s.cur, pos=[0.0, -300.0, 0.0])
+    duel._mark_door_hold(s)  # where the pull stopped
+    s._door_hold["cell"] = cell
+    if held is not None:
+        s._door_hold["held"] = held
+    s.cur = obs_at()
+    tail = [obs_at() for _ in range(steps - 1)]
+    if later is not None:
+        tail = [later(o) for o in tail]
+    frames = iter(tail + [obs_at(dead=1)] * 3)
+    sent = []
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    return sent, result
+
+
+def test_after_an_aborted_pull_we_hold_the_door_while_two_foes_wait_out_in_the_hall(monkeypatch):
+    # sig_c19, c20: the pull stopped at the Blood Feast entry with two Scamps 900-1200 off on our floor; the
+    # duel walked about 1100 into the hall and they caught us there together.
+    sent, result = _door_case(monkeypatch)
+    assert [k for k, _ in sent[:2]] == ["duel_door_hold"] * 2
+    assert not any("mouse_button 0 down" in ln for ln in sent[0][1])  # no swing at nothing
+    assert _pressed(sent[0][1], "back") or _pressed(sent[0][1], "forward") or any(
+        "mouse_dx" in ln or "mouse_move" in ln for ln in sent[0][1])  # walks back to the spot
+    assert result.get("door_held") and not result.get("lured")
+
+
+@pytest.mark.parametrize("kw", [
+    {"second_d": 300.0},  # one of them is near: the fight is here
+    {"second_d": 60.0, "first_d": 70.0},  # in reach
+    {"cell": "0001D0C7"},  # the hold was for another cell
+    {"hold": False},  # switched off
+    {"dz": 999.0},  # both above us, off our floor
+])
+def test_no_door_hold_with_a_foe_near_elsewhere_or_switched_off(monkeypatch, kw):
+    sent, result = _door_case(monkeypatch, **kw)
+    assert sent and sent[0][0] != "duel_door_hold" and not result.get("door_held")
+
+
+def _moved(cell=None, near=None):
+    def change(o):
+        if cell is not None:
+            o["cell_id"] = cell
+        if near is not None:
+            o["nearby"][0]["pos"] = [0.0, near, 0.0]
+        return o
+    return change
+
+
+@pytest.mark.parametrize("kw,spent", [
+    ({"held": 600}, True),  # the spot's frames are spent: no hold at all
+    ({"held": 595, "steps": 4}, True),  # spent part way
+    ({"steps": 3, "later": _moved(cell="00085E4F")}, True),  # we left the cell
+    ({"steps": 3, "later": _moved(near=60.0)}, True),  # a foe reached us
+])
+def test_a_door_hold_is_bounded_by_its_frames_its_cell_and_contact(monkeypatch, kw, spent):
+    # Codex: Scamps that only cast from range, or stay idle, would keep us at the door for good.
+    sent, result = _door_case(monkeypatch, **kw)
+    kinds = [k for k, _ in sent]
+    if kw.get("held") == 600:
+        assert kinds[0] != "duel_door_hold"
+    else:
+        assert kinds[0] == "duel_door_hold" and "duel_door_hold" not in kinds[1:]
+
+
+def test_a_second_abort_at_the_same_door_keeps_the_frames_spent():
+    s = SimpleNamespace(cur={"pos": [0.0, 0.0, 0.0], "cell_id": "0001D0C8"})
+    duel._mark_door_hold(s)
+    s._door_hold["held"] = 400
+    s.cur = {"pos": [100.0, 0.0, 0.0], "cell_id": "0001D0C8"}
+    duel._mark_door_hold(s)
+    assert s._door_hold["held"] == 400 and s._door_hold["pos"] == [0.0, 0.0, 0.0]
+    s.cur = {"pos": [900.0, 0.0, 0.0], "cell_id": "0001D0C8"}  # another door
+    duel._mark_door_hold(s)
+    assert "held" not in s._door_hold
+
+
+def test_a_pull_aborted_at_its_door_remembers_the_spot():
+    s = SimpleNamespace(cur={"pos": [1.0, 2.0, 3.0], "cell_id": "0001D0C8"})
+    duel._mark_door_hold(s)
+    assert s._door_hold == {"pos": [1.0, 2.0, 3.0], "cell": "0001D0C8"}
+    s = SimpleNamespace(cur={"cell_id": "0001D0C8"})
+    duel._mark_door_hold(s)
+    assert not hasattr(s, "_door_hold")
+
+
+def _rest_case(monkeypatch, *, foe_d=700.0, our_hp=113.0, mp=78.0, second_d=None, frames=None, safe=True):
+    """A lone Scamp foe_d ahead out of sight while we stand hurt; what the duel does first."""
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+    monkeypatch.setattr(duel, "MEND_SAFE", safe)
+    s = _session(_grid(), pos=[0.0, foe_d, 0.0], strat=duel.STRAT_RANGED_MAGIC, los=0, act=duel.ACT_NONE,
+                 base="0002D802", hp=80.0, hp_base=80.0)
+    if second_d is not None:
+        s.cur["nearby"].append(dict(ref="FF002058", ft=36, base="0002D802", hp_base=80.0, hp=80.0,
+                                    pos=[0.0, second_d, 0.0], dead=0, hostile=1, act=duel.ACT_NONE, strat=4,
+                                    los=0))
+    s.cur.update(hp=our_hp, mp=mp)
+    s._mp_peak = 88.0
+    s.heal_cost = 9.0
+    s.magic = SimpleNamespace(describe=lambda sid: _HEAL if sid == "00047ADE" else {})
+    s.cur["possessions"] = {"spells": [{"id": "00047ADE", "selected": True}],
+                            "selected_spell": "00047ADE", "max_hp": 176.0, "max_mp": 88.0}
+    seq = iter(frames or [])
+    sent = []
+
+    def advance(turn, kind):
+        sent.append(kind)
+        nxt = next(seq, None)
+        s.cur = nxt(s) if nxt else _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    return sent
+
+
+def test_a_safe_moment_is_spent_healing(monkeypatch):
+    # sig_c17 seq 6000-6020: in the ambush at 113 of 176, magicka 73-78, the lone Scamp 577-758 away out of
+    # sight; no heal, then it killed us. Heals with every foe beyond 500 netted +3.7 to +8.9 (n 32).
+    assert _rest_case(monkeypatch)[0] == "duel_mend"
+    assert _rest_case(monkeypatch, safe=False)[0] != "duel_mend"
+
+
+@pytest.mark.parametrize("kw", [
+    {"foe_d": 400.0},  # within MEND_SAFE_D
+    {"second_d": 1200.0},  # not alone
+    {"mp": 20.0},  # magicka for fewer than three heals
+    {"our_hp": 170.0},  # nothing to gain
+])
+def test_no_safe_heal_near_a_foe_with_company_short_of_magicka_or_unhurt(monkeypatch, kw):
+    assert _rest_case(monkeypatch, **kw)[0] != "duel_mend"
+
+
+def test_no_safe_heal_while_it_closes_faster_than_the_cast(monkeypatch):
+    # Unhurt on the first tick; on the second it has covered 800 in 4 frames and is 600 off: it would be on
+    # us before the heal lands.
+    def closing(s):
+        o = dict(s.cur, hp=113.0, frames_run=4)
+        o["nearby"] = [dict(o["nearby"][0], pos=[0.0, 600.0, 0.0])]
+        return o
+
+    sent = _rest_case(monkeypatch, foe_d=1400.0, our_hp=176.0, frames=[closing])
+    assert sent[0] != "duel_mend" and sent[1] != "duel_mend"
+
+
+def _hidden_caster(monkeypatch, cycles):
+    s = _session(_grid(), pos=[0.0, 580.0, 0.0], strat=duel.STRAT_RANGED_MAGIC, los=0, act=duel.ACT_NONE,
+                 base="0002D802", hp=80.0, hp_base=80.0)
+    monkeypatch.setattr(duel, "HIDE", True)
+    s._hide_cycles = {duel.P.fmt_id(duel.P.parse_hex_id(REF)): cycles} if cycles else {}
+    return s
+
+
+@pytest.mark.parametrize("cycles,ambush", [(0, True), (1, True), (2, False)])
+def test_we_stop_hiding_from_a_caster_that_never_comes_round(monkeypatch, cycles, ambush):
+    # sig_c18 vs FF0020A9: 610 ambush and 180 hide ticks over three timeouts, it at full health 300-965 off.
+    s = _hidden_caster(monkeypatch, cycles)
+    sent = []
+
+    def advance(turn, kind):
+        sent.append(kind)
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert (sent[0] == "duel_ambush") is ambush
+
+
+def test_an_ambush_that_runs_out_counts_a_cycle(monkeypatch):
+    s = _hidden_caster(monkeypatch, 0)
+    still = dict(s.cur)
+    n = {"steps": 0}
+
+    def advance(turn, kind):
+        n["steps"] += 1
+        s.cur = dict(still, frames_run=duel.TICK) if n["steps"] < 400 else _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert s._hide_cycles.get(duel.P.fmt_id(duel.P.parse_hex_id(REF)), 0) >= 1
+
+
+def test_no_heal_begun_into_a_spell_wound_up_at_us(monkeypatch):
+    # c06, c13-c21: 9 heals begun while a caster beyond blade reach wound up at us netted -1.7 each; 41 begun
+    # just after a release +2.2.
+    assert _rest_case(monkeypatch, foe_d=700.0)[0] == "duel_mend"
+    monkeypatch.setattr(duel._View, "cast_threat", property(lambda self: True))
+    assert _rest_case(monkeypatch, foe_d=700.0)[0] != "duel_mend"
+
+
+def test_a_foe_that_has_cast_at_us_is_not_handed_back_by_the_leash(monkeypatch):
+    # sig_c18 seq 2082-2192: Scamp 2059 cast at us from 845 above (MP 50 -> 40, aimed 3 degrees off);
+    # the chase up its long route reached 4463 away and the leash let it go. Any attacker must die.
+    from vibqa.play import engagement
+
+    def run(ours, observed=None):
+        s = _session(None, pos=[0.0, 3000.0, 0.0], los=0, strat=4, act=duel.ACT_NONE)
+        s.goal = {"finish_targets": ["Sigil Stone"]}
+        s._duel_attackers = dict(ours)
+        if observed is not None:
+            s._attackers = dict(observed)  # attackers.observe's record: ref -> dict
+        monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+        monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+
+        def advance(turn, kind):
+            s.cur = _obs(dead=1, hp=0)
+            return s.cur
+
+        s.step = advance
+        return duel.duel(s, REF)
+
+    ref = duel.P.fmt_id(duel.P.parse_hex_id(REF))
+    assert run({}).get("leash")
+    assert not run({ref: "cast"}).get("leash")
+    assert not run({}, {ref: {"reason": "aimed_cast", "dead": False}}).get("leash")  # seen outside a duel
+    assert run({}, {ref: {"reason": "aimed_cast", "dead": True}}).get("leash")
+
+
+def test_an_aimed_release_marks_the_caster_as_an_attacker(monkeypatch):
+    s = _session(_grid(), pos=[0.0, 900.0, 0.0], strat=4, los=1, act=duel.ACT_ATTACK, base="0002D802",
+                 hp=80.0, hp_base=80.0, mp=50.0, yaw=3.14159)  # facing back down -y at us
+    frames = iter([_obs(pos=[0.0, 900.0, 0.0], strat=4, los=1, act=duel.ACT_FOLLOW, base="0002D802", hp=80.0,
+                        hp_base=80.0, mp=40.0, yaw=3.14159), _obs(dead=1, hp=0)])
+
+    def advance(turn, kind):
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert s._duel_attackers.get(duel.P.fmt_id(duel.P.parse_hex_id(REF))) == "cast"
+
+
+def test_the_duel_and_attackers_observe_share_a_session(monkeypatch):
+    # sig_bait3b t164: the duel wrote "cast" into attackers.observe's session._attackers (ref -> dict) and the
+    # next observe failed on str.update.
+    from vibqa.play import attackers
+
+    s = _session(_grid(), pos=[0.0, 900.0, 0.0], strat=4, los=1, act=duel.ACT_ATTACK, base="0002D802",
+                 hp=80.0, hp_base=80.0, mp=50.0, yaw=3.14159)
+    attackers.observe(s, s.cur)
+    frames = iter([_obs(pos=[0.0, 900.0, 0.0], strat=4, los=1, act=duel.ACT_FOLLOW, base="0002D802", hp=80.0,
+                        hp_base=80.0, mp=40.0, yaw=3.14159), _obs(dead=1, hp=0)])
+
+    def advance(turn, kind):
+        s.cur = next(frames)
+        attackers.observe(s, s.cur)  # as PlaySession.step does
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    attackers.observe(s, _obs(pos=[0.0, 900.0, 0.0], strat=4, los=1, act=duel.ACT_FOLLOW))
+    assert all(isinstance(e, dict) for e in s._attackers.values())
+
+
+def test_the_trace_records_why_a_draw_did_or_did_not_start(monkeypatch, tmp_path):
+    # c15/c19 died two and three on one with 0 draw legs and no record of why.
+    from vibqa.play import engagement
+
+    second = dict(ref="FF002058", ft=36, base="00092D9A", hp_base=74.0, hp=74.0, pos=[0.0, 400.0, 0.0],
+                  dead=0, hostile=1, act=duel.ACT_NONE, strat=8, los=1)
+    s = _session(None, pos=[0.0, 200.0, 0.0], los=1, strat=1, act=duel.ACT_FOLLOW, hp=84.0, hp_base=84.0)
+    s.cur["nearby"].append(second)
+    s.dir = tmp_path
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+    monkeypatch.setattr(engagement, "retreat_path", lambda session, obs: None)  # no way back
+    monkeypatch.setattr(engagement, "lure_path", lambda session, obs, ref: None, raising=False)
+
+    def advance(turn, kind):
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    rows = [json.loads(ln) for ln in (tmp_path / "duel_trace.jsonl").read_text(encoding="utf-8").splitlines()]
+    row = next(r for r in rows if "k" in r)
+    # no route, one committed second, lead in melee, route just refused
+    assert row["draw"][:4] == [0, 1, 1, 1]
+
+
+_FLARE = {"name": "Flare", "kind": "spell", "effects": [
+    {"effect": "Fire Damage", "code": "FIDG", "range": "target", "magnitude": 6, "duration": 0,
+     "area": 0, "hostile": True, "detrimental": True}]}
+
+
+def _last_case(monkeypatch, *, d, fhp=1.4, act=duel.ACT_ATTACK, los=1, our_hp=95.0, mp=40.0, flare=True,
+               on=True):
+    """A Dremora at fhp health d ahead (sig_c18 207A at 1.4); the first step the duel takes."""
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+    monkeypatch.setattr(duel, "LAST_HIT", on)
+    s = _session(_grid(), pos=[0.0, d, 0.0], strat=1, los=los, act=act, base="0001E89C", hp=fhp,
+                 hp_base=110.0)
+    s.cur.update(hp=our_hp, mp=mp, fatigue=200.0)
+    book = {"00047ADE": _HEAL, "000A97DF": _FLARE}
+    s.magic = SimpleNamespace(describe=lambda sid: book.get(sid, {}))
+    spells = [{"id": "00047ADE", "selected": True}] + ([{"id": "000A97DF"}] if flare else [])
+    s.cur["possessions"] = {"spells": spells, "selected_spell": "00047ADE", "max_hp": 176.0, "max_mp": 88.0}
+    sent = []
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    result = duel.duel(s, REF)
+    return sent, result
+
+
+@pytest.mark.parametrize("act", [duel.ACT_ATTACK, duel.ACT_FOLLOW, duel.ACT_NONE])
+def test_a_foe_one_blow_from_death_in_reach_is_struck_at_once(monkeypatch, act):
+    # sig_c18 seq 9599-9750: 207A at 1.4 health, often 42-72 off; we guarded, closed in, hid and healed, and
+    # it fled through a load door alive.
+    sent, _ = _last_case(monkeypatch, d=120.0, act=act)
+    kind, lines = sent[0]
+    assert kind == "duel_last_hit" and any("mouse_button 0 down" in ln for ln in lines)
+
+
+@pytest.mark.parametrize("kw", [
+    {"fhp": 30.0},  # not one blow from death
+    {"act": duel.ACT_BLOCK},  # its shield is up in front of us
+    {"our_hp": 15.0},  # dire
+    {"on": False},
+])
+def test_no_last_hit_with_health_left_behind_a_shield_dire_or_switched_off(monkeypatch, kw):
+    sent, _ = _last_case(monkeypatch, d=120.0, **kw)
+    assert sent and sent[0][0] != "duel_last_hit"
+
+
+def test_a_foe_one_bolt_from_death_out_of_reach_gets_a_flare(monkeypatch):
+    sent, result = _last_case(monkeypatch, d=600.0, act=duel.ACT_FOLLOW)
+    assert sent[0][0] == "duel_bolt" and result.get("bolts") == 1
+    assert any("key_down" in ln for ln in sent[0][1])  # the cast key
+
+
+@pytest.mark.parametrize("kw", [
+    {"flare": False},  # no bolt known
+    {"mp": 4.0},  # no magicka for it
+    {"fhp": 5.0},  # more than 0.6 of 6 left: it may live through the bolt
+    {"los": 0},  # out of sight
+    {"on": False},
+])
+def test_no_bolt_without_the_spell_magicka_sight_or_a_kill(monkeypatch, kw):
+    sent, result = _last_case(monkeypatch, d=600.0, act=duel.ACT_FOLLOW, **kw)
+    assert sent and sent[0][0] != "duel_bolt" and not result.get("bolts")
+
+
+def test_flare_is_a_bolt_and_touch_spells_are_not():
+    assert duel._bolt_damage(_FLARE["effects"]) == 6
+    assert duel._bolt_damage(_COLD["effects"]) == 0
+    assert duel._bolt_damage(_HEAL["effects"]) == 0
+
+
+@pytest.mark.parametrize("fhp,ambush", [(80.0, True), (1.4, False)])
+def test_no_ambush_or_hiding_from_a_foe_one_blow_from_death(monkeypatch, fhp, ambush):
+    # sig_c18 seq 9682-9703: 22 hide ticks from 207A at 1.4 health; it got away.
+    s = _hidden_caster(monkeypatch, 0)
+    s.cur["nearby"][0]["hp"] = fhp
+    sent = []
+
+    def advance(turn, kind):
+        sent.append(kind)
+        s.cur = _obs(dead=1, hp=0)
+        return s.cur
+
+    s.step = advance
+    duel.duel(s, REF)
+    assert (sent[0] in ("duel_ambush", "duel_hide")) is ambush
+
+
+def test_one_alert_foe_out_in_the_hall_and_an_unaware_one_still_hold_the_door(monkeypatch):
+    # sig_bait5a: FF00208E alerted alone; FF00208F, unaware (hostile 0, act -1) on our floor, was not in the
+    # duel's views. No hold started, and the hide went about 450 back into the hall.
+    sent, result = _door_case(monkeypatch, second_hostile=0, second_act=duel.ACT_NONE)
+    assert sent[0][0] == "duel_door_hold" and result.get("door_held")
+    sent, _ = _door_case(monkeypatch, second_hostile=0, second_act=duel.ACT_FOLLOW)  # not idle: no
+    assert sent[0][0] != "duel_door_hold"
+
+
+def test_a_caster_in_sight_at_the_door_is_hidden_from_near_the_door_not_out_in_the_hall(monkeypatch):
+    # sig_bait5a seq 209-227: holding in a Scamp's sight 990 off cost 174 -> 154.
+    hall = (0.0, 500.0, 0.0)  # cover out in the hall, toward them
+    side = (180.0, -250.0, 0.0)  # a step aside at the door
+    sent, result = _door_case(monkeypatch, los=1, cover=[hall, side], steps=2)
+    assert sent[0][0] == "duel_door_cover" and result.get("door_covers") == 1
+    sent, _ = _door_case(monkeypatch, los=1, cover=[hall])  # only cover out there: hold the door instead
+    assert sent[0][0] == "duel_door_hold"
+
+
+CELL = "0001D0C8"
+
+
+def _trail(*legs):
+    """A walked trail: (cell, [x, y, z]) every 60 units along each leg from its first to its last point."""
+    out = []
+    for cell, a, b in legs:
+        n = max(1, int(math.dist(a, b) // 60))
+        for i in range(n + 1):
+            out.append((cell, [a[k] + (b[k] - a[k]) * i / n for k in range(3)]))
+    return out
+
+
+def _kite_case(monkeypatch, *, foe_d=700.0, los=1, other=(300.0, 1200.0, 0.0), trail=None, on=True,
+               steps=2, act=duel.ACT_FOLLOW, other_hostile=0, strat=duel.STRAT_RANGED_MAGIC, contact=True):
+    """We stand at the origin in the Blood Feast, having walked up from y -1600; a Scamp foe_d ahead comes for
+    us while another (unaware: hostile 0) waits further in."""
+    from vibqa.play import engagement
+
+    monkeypatch.setattr(duel, "KITE", on)
+    monkeypatch.setattr(duel, "KITE_CONTACT", contact)
+    monkeypatch.setattr(duel, "_select_spell", lambda *a, **k: True)
+
+    def obs_at(dead=0):
+        o = _obs(pos=[0.0, foe_d, 0.0], los=los, strat=strat, act=act, base="0002D802",
+                 hp=80.0, hp_base=80.0, dead=dead)
+        if other is not None:
+            o["nearby"].append(dict(ref="FF00208F", ft=36, base="0002D802", hp_base=80.0, hp=80.0,
+                                    pos=list(other), dead=0, hostile=other_hostile, act=duel.ACT_NONE,
+                                    strat=0, los=0))
+        o.update(cell_id=CELL, cflags=1)  # Blood Feast interior
+        return o
+
+    s = _session(None)
+    s.cur = obs_at()
+    s.goal = {"finish_targets": ["Sigil Stone"]}
+    s._trail = _trail((CELL, [0.0, -1600.0, 0.0], [0.0, 0.0, 0.0])) if trail is None else trail
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setattr(engagement, "anchor", lambda session, obs: None)
+    monkeypatch.setattr(engagement, "ramp_anchor", lambda session, obs: None, raising=False)
+    monkeypatch.setattr(engagement, "lure_path", lambda session, obs, ref: None, raising=False)
+    frames = iter([obs_at() for _ in range(steps - 1)] + [obs_at(dead=1)] * 3)
+    sent = []
+
+    def advance(turn, kind):
+        sent.append((kind, list(turn.lines)))
+        s.cur = next(frames)
+        return s.cur
+
+    s.step = advance
+    return s, sent, duel.duel(s, REF)
+
+
+def test_a_foe_coming_for_us_with_its_kin_near_is_led_back_along_our_trail(monkeypatch):
+    # The user, after c22-c24: "i still don't see it pulling enemies away to already cleared areas". c15/c16,
+    # c19-c24 died in the Blood Feast fighting where the first Scamp met us, in reach of the others.
+    s, sent, result = _kite_case(monkeypatch)
+    assert [k for k, _ in sent[:2]] == ["duel_kite", "duel_kite"]
+    first = sent[0][1]
+    # Far behind: turn our back to it (the trail lies behind us) to run; no swing, no shield.
+    assert any("mouse_move 8" in ln for ln in first) and not any("mouse_button" in ln for ln in first)
+    assert result["kite"]["end"] == "clear" and result["kite"]["frames"] > 0
+
+
+def test_a_kite_backs_off_shield_up_once_the_pursuer_is_near(monkeypatch):
+    s, sent, _ = _kite_case(monkeypatch, foe_d=350.0)
+    kind, lines = sent[0]
+    assert kind == "duel_kite" and _pressed(lines, "back") and not _pressed(lines, "run")
+    assert any("mouse_button 1 down" in ln for ln in lines)
+
+
+def test_a_kite_waits_where_the_pursuer_lost_sight_of_us(monkeypatch):
+    s, sent, _ = _kite_case(monkeypatch, foe_d=900.0, los=0)
+    kind, lines = sent[0]
+    assert kind == "duel_kite_wait" and not _pressed(lines, "forward") and not _pressed(lines, "back")
+
+
+@pytest.mark.parametrize("kw", [
+    {"other": None},  # nobody to separate from
+    {"on": False},
+    {"foe_d": 100.0, "other": (300.0, 1700.0, 0.0)},  # on us, the other too far to join: fight
+    {"foe_d": 100.0, "contact": False},  # on us, kiting in contact switched off: fight
+    {"trail": []},  # no walked ground
+    {"other": (300.0, 4000.0, 0.0)},  # the other is far: nothing to gain
+])
+def test_no_kite_alone_on_us_without_a_trail_or_switched_off(monkeypatch, kw):
+    s, sent, result = _kite_case(monkeypatch, **kw)
+    assert sent and not sent[0][0].startswith("duel_kite") and "kite" not in result
+
+
+def test_the_kite_route_never_passes_a_point_nearer_the_others_and_ends_where_clear():
+    s = SimpleNamespace(_trail=_trail((CELL, [0.0, -1600.0, 0.0], [0.0, 0.0, 0.0])))
+    obs = {"cell_id": CELL, "cflags": 1}
+    route, end = duel._kite_route(s, obs, [0.0, 0.0, 0.0], [[300.0, 1200.0, 0.0]])
+    assert end == "clear" and route[-1][1] < -250.0 and all(p[1] <= 0.0 for p in route)
+    gap = math.dist([0.0, 0.0, 0.0], [300.0, 1200.0, 0.0])
+    assert math.dist(route[-1], [300.0, 1200.0, 0.0]) >= 1500.0 > gap
+    # The trail back runs toward another foe standing behind us: stop before it.
+    route, end = duel._kite_route(s, obs, [0.0, 0.0, 0.0], [[0.0, -900.0, 0.0]])
+    assert not route and end == ""
+    # We came in by a door 400 back, short of clear: the route ends at the entry.
+    s = SimpleNamespace(_trail=_trail(("00085E4F", [0.0, -3000.0, 0.0], [0.0, -2500.0, 0.0]),
+                                      (CELL, [0.0, -400.0, 0.0], [0.0, 0.0, 0.0])))
+    route, end = duel._kite_route(s, obs, [0.0, 0.0, 0.0], [[300.0, 900.0, 0.0]])
+    assert end == "entry" and route[-1][1] == pytest.approx(-400.0)
+    # A drop we came down is not walked back up.
+    s = SimpleNamespace(_trail=_trail((CELL, [0.0, -1600.0, 400.0], [0.0, -700.0, 400.0]),
+                                      (CELL, [0.0, -640.0, 0.0], [0.0, 0.0, 0.0])))
+    route, end = duel._kite_route(s, obs, [0.0, 0.0, 0.0], [[300.0, 600.0, 0.0]])
+    assert end == "better" and min(p[1] for p in route) > -700.0
+
+
+def test_a_pursuer_on_us_with_its_kin_near_is_backed_away_from_shield_up(monkeypatch):
+    # sig_c29 seq 4401-5422: Caitiff 20C2 reached us with 20C3 800 off; the kite only ran while the pursuer
+    # was out of reach, so we stood and fought both, 176 -> 0, with the cleared way to the door behind us.
+    s, sent, result = _kite_case(monkeypatch, foe_d=100.0)
+    kind, lines = sent[0]
+    assert kind == "duel_kite" and _pressed(lines, "back") and not _pressed(lines, "run")
+    assert any("mouse_button 1 down" in ln for ln in lines)  # shield up
+    assert not any("mouse_button 0" in ln for ln in lines)  # no swing into it
+    s, sent, result = _kite_case(monkeypatch, foe_d=100.0, contact=False)  # control: the old rule fights
+    assert not sent[0][0].startswith("duel_kite")
+
+
+def _c29_trail():
+    """sig_c29's way into the Rending Halls (seq 4332-4413, coarsened): from the Blood Feast door north up a
+    ramp, east up a second, a hop at [755,1257], then 360 on to where 20C2 met us, and the fight's own
+    back-and-forth."""
+    legs = [("0001D0C8", [0.0, -1000.0, 6.0], [13.0, -384.0, 6.0]),
+            (CELL2, [13.0, -384.0, 6.0], [-88.0, -302.0, 7.0]),
+            (CELL2, [-88.0, -302.0, 7.0], [-90.0, 874.0, 112.0]),
+            (CELL2, [-90.0, 874.0, 112.0], [-88.0, 1199.0, 262.0]),
+            (CELL2, [-88.0, 1199.0, 262.0], [567.0, 1278.0, 516.0]),
+            (CELL2, [567.0, 1278.0, 516.0], [752.0, 1275.0, 506.0])]
+    t = _trail(*legs)
+    t += [(CELL2, [757.0, 1250.0, 509.0]), (CELL2, [733.0, 1249.0, 593.0]), (CELL2, [755.0, 1257.0, 587.0]),
+          (CELL2, [754.0, 1267.0, 506.0])]
+    t += _trail((CELL2, [754.0, 1267.0, 506.0], [1116.0, 1281.0, 519.0]),
+                (CELL2, [1116.0, 1281.0, 519.0], [1003.0, 1263.0, 519.0]),
+                (CELL2, [1003.0, 1263.0, 519.0], [1116.0, 1281.0, 519.0]))
+    return t
+
+
+CELL2 = "0x0001D0C7"
+
+
+def test_the_kite_route_hops_and_loops_do_not_end_the_way_back_to_the_door():
+    trail = _c29_trail()
+    obs = {"cell_id": CELL2, "cflags": 1}
+    me, other = [1003.0, 1263.0, 519.0], [[1282.0, 1351.0, 510.0]]
+    route, end = duel._kite_route(SimpleNamespace(_trail=trail), obs, me, other)
+    assert end == "entry" and route[-1] == pytest.approx([13.0, -384.0, 6.0])
+    assert max(p[2] for p in route) < 560.0  # the hop's apex is not on it
+    assert route[0][0] < me[0]  # straight down the way we came, not first back east over the fight's ground
+    # (On this trail the frozen consistent_7 duel walks back over the fight toward 20C3 and stops: no route.)
+    back, entered = duel._trail_back(trail, CELL2, me)
+    assert entered and all(p[2] < 560.0 for p in back)
+    assert duel._trail_back([], CELL2, me) == ([], False)
+
+
+ENTRY = _trail(("00085E4F", [0.0, -3000.0, 0.0], [0.0, -2500.0, 0.0]),
+               (CELL, [0.0, -40.0, 0.0], [0.0, 0.0, 0.0]))
+
+
+def _crossings(monkeypatch):
+    crossed = []
+    monkeypatch.setattr(duel, "_kite_door", lambda session, obs, eng: "0001D0E3")
+
+    def escape(session, door, **kw):
+        crossed.append((door, kw))
+        return {"outcome": "pulled", "first": REF, "steps": 3, "frames": 30}
+
+    monkeypatch.setattr(duel, "escape", escape)
+    return crossed
+
+
+def test_at_the_door_we_came_in_by_the_pursuer_is_taken_through_once_close(monkeypatch):
+    crossed = _crossings(monkeypatch)
+    s, sent, result = _kite_case(monkeypatch, foe_d=400.0, other=(300.0, 900.0, 0.0), trail=ENTRY)
+    assert [d for d, _ in crossed] == ["0001D0E3"] and "kited_from" in result
+    # The planner's check at the door is for the one we lead; beyond it we wait long enough for it to come.
+    assert crossed[0][1] == {"ref": REF, "wait": duel.KITE_FOLLOW_WAIT, "chased": False}
+
+
+def test_a_second_foe_already_chasing_us_does_not_hold_the_kite_at_the_door(monkeypatch):
+    # sig_c31 seq 4279-4580: 209F led 2800 back to door 0001D118 with Dremora 20A2 chasing too, from
+    # [1080,1281] to [-53,413]; the veto held us at the door mouth, 2v1, 176 -> 0.
+    first = {"FF00208F": [300.0, 1200.0, 0.0]}
+    obs = {"nearby": [dict(ref="FF00208F", ft=36, hostile=1, dead=0, pos=[100.0, 500.0, 0.0])]}
+    assert duel._all_chasing(obs, [0.0, 0.0, 0.0], REF, first)
+    # It stood still (an alert guard by its post), or we never saw where it started: the planner decides.
+    assert not duel._all_chasing(obs, [0.0, 0.0, 0.0], REF, {"FF00208F": [150.0, 600.0, 0.0]})
+    assert not duel._all_chasing(obs, [0.0, 0.0, 0.0], REF, {})
+    # Nobody else alert: nothing for the veto to weigh, and the planner's door check stands.
+    assert not duel._all_chasing({"nearby": []}, [0.0, 0.0, 0.0], REF, first)
+    # Live in the duel: the other alert foe closes 700 while we kite; the crossing goes ahead with chased.
+    crossed = _crossings(monkeypatch)
+    pos = iter([[300.0, 1600.0, 0.0]] + [[300.0, 900.0, 0.0]] * 20)
+    real = duel._alert_others
+    monkeypatch.setattr(duel, "_alert_others", lambda o, p: {k: next(pos) for k in real(o, p)})
+    s, sent, result = _kite_case(monkeypatch, foe_d=400.0, other=(300.0, 900.0, 0.0), other_hostile=1,
+                                 trail=ENTRY, steps=3)
+    assert crossed and crossed[0][1]["chased"] is True and result["kited_from"]["kite"]["chased"]
+
+
+def test_an_alert_pursuer_far_behind_is_still_taken_through_the_door(monkeypatch):
+    # sig_bait5b: crossed with FF00208F 1675 back, which came through 5.75 s later and died outside alone.
+    # sig_bait7b: waited at the door for 208E to come within 500; it hovered at 1640 by its kin, and the
+    # duel went back in to them (died).
+    crossed = _crossings(monkeypatch)
+    s, sent, result = _kite_case(monkeypatch, foe_d=1600.0, los=1, other=(300.0, 2000.0, 0.0), trail=ENTRY)
+    assert [d for d, _ in crossed] == ["0001D0E3"]
+    crossed.clear()
+    monkeypatch.setattr(duel, "KITE_CROSS_FAR", 1000.0)  # control: the old rule waits at the door
+    s, sent, result = _kite_case(monkeypatch, foe_d=1600.0, los=1, other=(300.0, 2000.0, 0.0), trail=ENTRY)
+    assert not crossed and sent[0][0] == "duel_kite_door"
+
+
+def test_waiting_at_the_door_keeps_the_door_plan_past_a_replan(monkeypatch):
+    # sig_bait7b seq 213-221: 80 frames at the door, then a replan from the door point dropped "entry" and the
+    # duel hid its way back into the hall.
+    crossed = _crossings(monkeypatch)
+    monkeypatch.setattr(duel, "KITE_CROSS_FAR", 1000.0)
+    monkeypatch.setattr(duel, "KITE_REPLAN", 1)
+    s, sent, result = _kite_case(monkeypatch, foe_d=1600.0, los=1, other=(300.0, 2000.0, 0.0), trail=ENTRY,
+                                 steps=6)
+    assert [k for k, _ in sent[:5]] == ["duel_kite_door"] * 5 and not crossed
+
+
+def test_bound_for_the_door_we_do_not_stop_where_it_lost_sight_of_us(monkeypatch):
+    # sig_bait7c: kite_wait 450 short of the door, 208E never came round, and the kite was given up.
+    door_far = _trail(("00085E4F", [0.0, -3000.0, 0.0], [0.0, -2500.0, 0.0]),
+                      (CELL, [0.0, -900.0, 0.0], [0.0, 0.0, 0.0]))
+    s, sent, _ = _kite_case(monkeypatch, foe_d=900.0, los=0, trail=door_far)
+    assert sent[0][0] == "duel_kite"
+    s, sent, _ = _kite_case(monkeypatch, foe_d=900.0, los=0)  # no door on the trail: wait for it
+    assert sent[0][0] == "duel_kite_wait"
+
+
+def test_the_kite_route_goes_on_past_clear_ground_to_the_door_we_came_in_by():
+    # sig_bait7a: the route stopped on clear ground 280 short of the door; 208E hovered 1650 off, never came.
+    s = SimpleNamespace(_trail=_trail(("00085E4F", [0.0, -3000.0, 0.0], [0.0, -2500.0, 0.0]),
+                                      (CELL, [0.0, -1600.0, 0.0], [0.0, 0.0, 0.0])))
+    obs = {"cell_id": CELL, "cflags": 1}
+    route, end = duel._kite_route(s, obs, [0.0, 0.0, 0.0], [[300.0, 1200.0, 0.0]])
+    assert end == "entry" and route[-1][1] == pytest.approx(-1600.0)
+    # Already clear of them, the door near: through it all the same.
+    route, end = duel._kite_route(s, obs, [0.0, 0.0, 0.0], [[300.0, 2400.0, 0.0]])
+    assert end == "entry"
+    # The door past KITE_WALK: stop at clear ground, as before.
+    far = SimpleNamespace(_trail=_trail(("00085E4F", [0.0, -8000.0, 0.0], [0.0, -7500.0, 0.0]),
+                                        (CELL, [0.0, -6000.0, 0.0], [0.0, 0.0, 0.0])))
+    route, end = duel._kite_route(far, obs, [0.0, 0.0, 0.0], [[300.0, 1200.0, 0.0]])
+    assert end == "clear" and route[-1][1] > -1000.0
+    route, end = duel._kite_route(far, obs, [0.0, 0.0, 0.0], [[300.0, 2400.0, 0.0]])
+    assert not route and end == ""
+
+
+@pytest.mark.parametrize("kw, held", [
+    ({}, True),  # 900 past the end of the trail, kin further in: hold the edge
+    ({"other": None}, False),  # nobody else near: go and get it
+    ({"foe_d": 350.0}, False),  # it stands on (near) walked ground: close in
+    ({"frontier": False}, False),  # switched off
+])
+def test_a_foe_off_the_walked_ground_with_others_near_is_awaited_at_its_edge(monkeypatch, kw, held):
+    # sig_c30 seq 4910-4964: `chase` followed 209B 650 past our trail onto its level, into three more; died.
+    monkeypatch.setattr(duel, "FRONTIER", kw.pop("frontier", True))
+    s, sent, result = _kite_case(monkeypatch, on=False, los=1, strat=0, foe_d=kw.pop("foe_d", 900.0), **kw)
+    kind, lines = sent[0]
+    assert (kind == "duel_frontier") is held
+    if held:
+        assert not _pressed(lines, "forward") and result.get("frontier")
+    else:
+        assert kind in ("duel_close_in", "duel_chase") and _pressed(lines, "forward")
+
+
+def test_off_the_walked_ground_ourselves_we_go_back_onto_it(monkeypatch):
+    # The trail runs along x = 600; we stand at the origin, 600 off it, the foe 900 ahead.
+    trail = _trail((CELL, [600.0, -1600.0, 0.0], [600.0, 0.0, 0.0]))
+    s, sent, _ = _kite_case(monkeypatch, on=False, los=1, strat=0, foe_d=900.0, trail=trail)
+    kind, lines = sent[0]
+    assert kind == "duel_frontier" and not any("mouse_button 1 down" in ln for ln in lines)
+    assert duel._off_walked([[600.0, 0.0, 0.0]], [0.0, 0.0, 400.0]) == math.inf  # another level: not walked
+
+
+def test_a_hide_never_goes_toward_any_foe(monkeypatch):
+    # sig_bait7a seq 173-237: from the door the kite reached, `hide` walked 1600 back into the hall.
+    from vibqa.play import navguide, skills
+
+    hall = {"node": [0.0, 500.0, 0.0]}  # toward the Scamp at 700 and the other in the hall
+    side = {"node": [250.0, -150.0, 0.0]}
+    monkeypatch.setattr(navguide, "cover_candidates", lambda session, obs, limit=3: [hall, side])
+    monkeypatch.setattr(skills, "nav_for", lambda session, obs: None)
+    foes = [[0.0, 700.0, 0.0], [300.0, 1200.0, 0.0]]
+    assert duel._cover_route(SimpleNamespace(), {}, [0.0, 0.0, 0.0], foes=foes) == [side["node"]]
+    monkeypatch.setattr(navguide, "cover_candidates", lambda session, obs, limit=3: [hall])
+    assert duel._cover_route(SimpleNamespace(), {}, [0.0, 0.0, 0.0], foes=foes) == []
+    assert duel._cover_route(SimpleNamespace(), {}, [0.0, 0.0, 0.0]) == [hall["node"]]  # control: unfiltered
+
+
+def test_with_the_kite_on_a_door_pull_does_not_dash_ahead_of_its_pursuer(monkeypatch):
+    # bait6b: out of the door 17 frames after the alert, the Scamp 1600 behind never followed.
+    monkeypatch.setattr(duel, "pull_plan", lambda session, obs, ref: {"door": "0001D0E3", "crowd": []})
+    s = SimpleNamespace(cur={"cell_id": CELL}, _trail=[(CELL, [0.0, 0.0, 0.0])])
+    assert duel.pull(s, REF) is None

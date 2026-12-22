@@ -341,13 +341,34 @@ def gaps(catalog: Catalog, source: dict[str, Any], ranks: dict[str, int]) -> dic
     heavy, light = ranks.get("Heavy Armor"), ranks.get("Light Armor")
     if type(heavy) is int and type(light) is int and abs(heavy - light) >= 10:
         better = "Heavy Armor" if heavy > light else "Light Armor"
-        fitting = sum(piece.heavy == (better == "Heavy Armor") for piece in armor)
+        want_heavy = better == "Heavy Armor"
+        fitting = sum(piece.heavy == want_heavy for piece in armor)
+        wrong_pieces = [piece for piece in armor if piece.heavy != want_heavy]
         if fitting < len(armor) / 2 or not armor:
             result["base_armor_total"] = round(sum(piece.base for piece in armor), 1)
             result["armor_skill_unused"] = {
                 "skill": better, "rank": max(heavy, light),
                 "pieces_of_that_kind_worn": fitting, "armor_pieces_worn": len(armor),
             }
+        if wrong_pieces:
+            wrong_slots = {slot for piece in wrong_pieces for slot in piece.slots()}
+            carried_replacements = sorted({
+                catalog.by_id[item["id"]].name
+                for item in (source.get("items") or ())
+                if item.get("equipped") is False
+                and item.get("id") in catalog.by_id
+                and catalog.by_id[item["id"]].base > 0
+                and catalog.by_id[item["id"]].heavy == want_heavy
+                and (set(catalog.by_id[item["id"]].slots()) & wrong_slots)
+            })
+            wrong_info: dict[str, Any] = {
+                "preferred_skill": better,
+                "rank": max(heavy, light),
+                "wrong_pieces": [p.name for p in wrong_pieces],
+            }
+            if carried_replacements:
+                wrong_info["carried_replacements"] = carried_replacements[:4]
+            result["wrong_kind_armor"] = wrong_info
     carried = []
     for item in source.get("items") or ():
         piece = catalog.by_id.get(item.get("id"))

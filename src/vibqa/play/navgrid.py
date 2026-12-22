@@ -47,6 +47,12 @@ LINK_SNAP = 48.0  # a PGRI foreign point matches the nearest node within this di
 # joins nodes within START_Z_TOL of the player's feet; the goal leg leaves from nodes at most GOAL_Z_BELOW
 # under the goal (a door's or a person's reference point is at or above the floor) or GOAL_Z_ABOVE over it.
 START_Z_TOL = 100.0
+# AI-352 sig_p32: on the Oblivion plane the walkways are stacked. Outdoors the start joined the nodes nearest
+# across the floor, a walkway 400-500 above, and travel walked the ground beneath it toward nodes it could
+# never reach, ending off the grid by the lava. Outdoor starts now rank nodes with the height counted this
+# many times. When a node within START_Z_TOL of our height is among them, a leg to one more than START_Z_TOL
+# above or below costs the rise as a leg off the graph.
+START_RISE_WEIGHT = 2.0
 GOAL_Z_BELOW = 110.0
 GOAL_Z_ABOVE = 60.0
 
@@ -406,9 +412,13 @@ class NavGrid:
         dist: dict[int, float] = {}
         prev: dict[int, int] = {}
         heap: list[tuple[float, float, int]] = []
+        near_start = self.near(start[0], start[1], anchor_radius if anchored else START_RADIUS)
+        stacked = zt is None and not anchored and starts is None and len(start) > 2
+        if stacked:
+            near_start.sort(key=lambda n: math.hypot(n[0], START_RISE_WEIGHT * (self.pts[n[1]][2] - sz)))
         links = starts if starts is not None else [
             n
-            for n in self.near(start[0], start[1], anchor_radius if anchored else START_RADIUS)
+            for n in near_start
             if n[1] not in banned and (start_tol is None or abs(self.pts[n[1]][2] - sz) <= start_tol)
         ][:START_LINKS]
         if anchored:
@@ -430,12 +440,16 @@ class NavGrid:
         level_anchor = start_tol is not None and any(
             d <= START_FREE and abs(self.pts[i][2] - sz) <= 48 for d, i in links
         )
+        # Only when a node at our own height is in reach: with none, the old pricing stands.
+        stacked = stacked and any(abs(self.pts[i][2] - sz) <= START_Z_TOL for _, i in links)
         for k, (d, i) in enumerate(links):
             # Only the nearest node is a free step; a longer leg off the graph may cross a wall the graph
             # goes round, so it costs like the leg to the goal.
             if k and d > START_FREE:
                 d *= off_factor
             if level_anchor and (rise := abs(self.pts[i][2] - sz)) > 48:
+                d += rise * off_factor
+            elif stacked and (rise := abs(self.pts[i][2] - sz)) > START_Z_TOL:
                 d += rise * off_factor
             if d < dist.get(i, math.inf):
                 dist[i] = d

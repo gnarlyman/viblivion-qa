@@ -1,0 +1,49 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-effects-01",
+      "merged_leads": [
+        "AU-1C-1c-L01"
+      ],
+      "rule_id": "PB-003",
+      "primary_location": "src/Oblivion/Magic/ActiveEffect.cpp:583-595",
+      "pr_relation": "NONE",
+      "verdict": "DORMANT_BY_CALLERS",
+      "phase_a_defense": "Live Actor save records always serialize ActiveEffects on their owning loaded MagicTarget (itargetID != 0); missing pSource plugin sets isourceID = 0 while itargetID != 0.",
+      "phase_b_adjudication": "Local typo `if (itargetID)` instead of `if (savedForm)` is real, but unreachable on uncorrupted standalone .ess saves -> DORMANT_BY_CALLERS.",
+      "fix_sketch": "Replace `if (itargetID)` with `if (savedForm)` in ActiveEffect::InitLoadGame (ActiveEffect.cpp:589-592)."
+    },
+    {
+      "packet_id": "PKT-effects-03",
+      "merged_leads": [
+        "AU-1C-1c-L09"
+      ],
+      "rule_id": "PB-012",
+      "primary_location": "src/Oblivion/Magic/TelekinesisEffect.cpp:205-227",
+      "pr_relation": "NONE",
+      "verdict": "MINT_S_ISSUE",
+      "phase_a_defense": "bhkUnaryAction::GethkRigidBody derefs **this (nullptr+offset); DestroyMouseSpring() never dispels TelekinesisEffect; line 224 proves !grabSpring is intended to be handled.",
+      "phase_b_adjudication": "Line 209 calls grabSpring->GethkRigidBody() 15 lines before line 224's if (!grabSpring || ...) check. Line 216 also derefs GetGrabObject()/GetCasterStatsObject() unchecked.",
+      "standalone_repro": {
+        "works_from": "Any save or New Game (standard Oblivion64.exe, no --guard-heap needed).",
+        "steps": [
+          "player.addspell 00027F7F; player.setav magicka 500",
+          "Cast Remote Manipulation on a loose clutter item, then strafe behind a pillar (or open inventory/drop it) while duration is active -> immediate 0xC0000005 in TelekinesisEffect::Update."
+        ]
+      },
+      "fix_sketch": "Check `if (!grabSpring) { Dispel(false); return; }` before `GethkRigidBody()`, and guard `pCaster->GetCasterStatsObject()` and its `GetParentCell()` at line 216."
+    },
+    {
+      "packet_id": "PKT-effects-02",
+      "merged_leads": [
+        "AU-1C-1c-L02"
+      ],
+      "rule_id": "PB-001",
+      "primary_location": "src/Oblivion/AI/ProcessLists.cpp:3553-3573",
+      "pr_relation": "OVERLAPS_OPEN_PR(#43)_STILL_PRESENT",
+      "verdict": "REFUTED",
+      "phase_a_defense": "BaseProcess::GetActiveEffectList() returns 0; LowProcess/MiddleLowProcess do not own or serialize pActiveEffectList. Only MiddleHighProcess+ and PlayerCharacter own it (~MiddleHighProcess destroys it on demotion). Also TESForm::GetTemporary() is 0x4000 (scratch/preview), not 0xFFxxxxxx cell-temp actors.",
+      "phase_b_adjudication": "REFUTED \u2014 architectural invariant holds (`if (i < 2)` covers 100% of ActiveEffect::pCaster holders)."
+    }
+  ]
+}

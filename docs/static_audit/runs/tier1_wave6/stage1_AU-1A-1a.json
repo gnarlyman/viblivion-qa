@@ -1,0 +1,198 @@
+{
+  "audit_unit_id": "AU-1A-1a",
+  "scanned_files": [
+    "src/TESShared/TESSaveLoadGame.h",
+    "src/TESShared/TESSaveLoadGame.cpp"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 0,
+    "FP-003": 26,
+    "FP-004": 1,
+    "FP-005": 0,
+    "FP-006": 4,
+    "FP-007": 0,
+    "FP-008": 1,
+    "FP-009": 0,
+    "FP-010": 0,
+    "FP-011": 0,
+    "FP-012": 0,
+    "FP-013": 0
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1A-1a-L01",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "1765-1770",
+      "symbol": "TESSaveLoadGame::LoadGame",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "On !InitObject(pform, iresetobject, true), LoadGame seeks the caller parameter pFile instead of the opened stream pNewFile, causing a null deref crash on Quickload or complete stream desynchronization when pFile is non-null.",
+      "suspected_mechanism": "PrepForLoadSave(pFile, apFileName, ACTION_LOAD) opens and returns pNewFile while leaving pFile untouched (and null when called from Quickload via LoadGame(0, \"quicksave\", false)). When ResetObject/InitItem runs on a non-player, non-created form whose change flags dropped bits in 0xFFF and InitObject returns false, line 1768 executes pFile->Seek(header.iSize, NiFile::ms_iSeekCur) instead of pNewFile->Seek(...). If pFile is null this faults immediately with 0xC0000005; if pFile is non-null it seeks the wrong handle and leaves pNewFile sitting at the start of the skipped record payload, corrupting every subsequent LoadFormHeader read. The continue also skips restoring m_cCurrentVersion = m_cMinorVersion and calling m_pChanges->RemoveChanges.",
+      "needed_hops_for_stage2": [
+        "Inspect all return-false paths of TESSaveLoadGame::InitObject (in AU-1A-1b) to document how a form gets deleted during reset.",
+        "Check all callers of TESSaveLoadGame::LoadGame across var/audit_tree to list which pass pFile == nullptr vs non-null."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1a-L02",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "2520-2576",
+      "symbol": "TESSaveLoadGame::PrepForLoadSave",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "RIP-103: Fixed char[260] stack buffers receive unchecked strcpy/strcat/sprintf of BSUtilities::pPersonalPath + sLocalSavePath + asFileName + \".ess\" and up to 10 chained \".bak\" suffixes (+40 bytes), plus an unchecked strrchr(apFile->pFileName, '\\\\') + 1 dereference.",
+      "suspected_mechanism": "When apFile is null, PrepForLoadSave copies asFileName verbatim into sTempName[260] (line 2534), formats \"%s%s%s.ess\" into sFileAndPath[260] (line 2535), and concatenates BSUtilities::pPersonalPath + sLocalSavePath.uValue.str into psavesDirectory[260] (lines 2539-2540). During ACTION_SAVE backup rotation, iSaveGameBackupCount is clamped to 10 and up to 10 \".bak\" extensions (40 bytes) are appended onto sbackupFileAndPath[260] and sbackupFileAndPath2[260] (lines 2549-2555) with zero length checks. A long personal/save path, long console save name, or high backup count smashes the stack buffer. Separately, line 2576 calls strcpy(sFileName, strrchr(apFile->pFileName, '\\\\') + 1) without checking strrchr for null, dereferencing (char*)1 if pFileName lacks a backslash. Note: sibling RIP-103 sites at lines 4865, 5783, and 7354 are outside slice 1a (lines 1-4500) and belong to AU-1A-1b.",
+      "needed_hops_for_stage2": [
+        "Inspect sibling RIP-103 sites in AU-1A-1b at src/TESShared/TESSaveLoadGame.cpp:4865, 5783, 7354.",
+        "Verify whether console save command or SaveMenu caps asFileName length and check BSUtilities::pPersonalPath / sLocalSavePath length enforcement."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1a-L03",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "1018-1033",
+      "symbol": "TESSaveLoadGame::SaveGame",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unchecked UInt16 addition isize = pform->GetSaveSize(...) + GetInitialDataSaveSize(...) wraps modulo 65536 before allocating the save slab and writing the record header (distinct from S-1; twin of RIP-002 at line 5873-5874).",
+      "suspected_mechanism": "TESForm::GetSaveSize returns UInt16 (TESForm.h:222), and GetInitialDataSaveSize returns up to 0x2C bytes for moved/created references (0x24, 0x2C, 0x1C, 6, or 4). SaveGame adds them in UInt16 precision at lines 1018-1019 with no overflow check. Any form whose GetSaveSize() is in [0xFFD4..0xFFFF] (e.g., heavily populated container/actor/extra-data list even without GetSaveSize itself wrapping) overflows isize to [0..43] bytes, writes the truncated length into the .ess file, allocates an undersized slab via CreateBuffer(isize), and writes past the end of the heap allocation in SaveInitialData/pform->SaveGame (and only asserts after the overwrite at line 1030). Note: RIP-002 at line 5873-5874 (in AU-1A-1b) is the identical unchecked addition.",
+      "needed_hops_for_stage2": [
+        "Inspect RIP-002 at src/TESShared/TESSaveLoadGame.cpp:5873-5874 in AU-1A-1b and verify whether UnloadForm/SaveForm shares the same overflow.",
+        "Check whether SaveGame/LoadFormHeader on disk can exceed 0xFFFF without breaking .ess format (or if clean clamping/aborting is required)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1a-L04",
+      "rule_id": "PB-003",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "2302-2356",
+      "symbol": "TESSaveLoadGame::LoadCreatedBaseObjects",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "Skipping a non-created FORM record in LoadCreatedBaseObjects seeks to formData.length + ioffset instead of formData.length + sizeof(FORM) + ioffset, landing 20 bytes short inside the skipped record's payload.",
+      "suspected_mechanism": "At line 2317 ioffset is captured before reading the 20-byte FORM header (TESForm.h:64-71, where FORM::length is explicitly the payload size after the header). When pDataHandler->IsFormIDCreated(formData.iFormID) is false, line 2356 calls pfile->SetOffset(formData.length + ioffset), omitting + sizeof(FORM) (0x14). The next loop iteration reads the last 20 bytes of the skipped record as a FORM header, desynchronizing LoadCreatedBaseObjects and corrupting or crashing the rest of LoadGame.",
+      "needed_hops_for_stage2": [
+        "Verify TESFile::SetOffset semantics in src/TESShared/TESFile.cpp:1321 to confirm it sets the absolute file offset relative to ioffset.",
+        "Check whether SaveCreatedBaseObjects can ever persist a formID for which IsFormIDCreated returns false (or if corrupt/modded saves trigger line 2356)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1a-L05",
+      "rule_id": "PB-006",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "4098-4112",
+      "symbol": "TESSaveLoadGame::SavePluginList",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "SavePluginList stores pDataHandler->CountCompiled() and iterates with UInt8, truncating >= 256 compiled plugins modulo 256 and writing a truncated/empty plugin list into .ess saves (overlapping open PR #71).",
+      "suspected_mechanism": "Line 4100 assigns UInt8 icount = pDataHandler->CountCompiled() and line 4105 loops for (UInt8 i = 0; i < icount; i++). With 256+ compiled plugins, icount wraps to 0 (or small mod 256), corrupting the saved plugin table so LoadPluginList and ConvertNumericID remap or drop FormIDs on reload. Line 4107 also stores UInt8 ilength = strlen(pfileName), truncating filenames >= 256 chars. Matches TESSaveLoadGame.h:1701 (UInt8 m_iSavedPluginCount). Overlaps open PR new-coke/viblivion#71.",
+      "needed_hops_for_stage2": [
+        "Check LoadPluginList (AU-1A-1b) and TESDataHandler::CountCompiled / GetCompiledFile to confirm whether 255/256 plugins can be reached in viblivion and whether PR #71 already covers this site."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1a-L06",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "3068-3123",
+      "symbol": "TESSaveLoadGame::RetrieveSaveGameData",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Save-filename parser performs unchecked negative-length strncpy into acLevel[260], unchecked copy into acNumber[260], unbounded strcpy past pplayingTime + 13 (over-reading NUL if filename ends with \"Playing Time\"), and unchecked strrchr + 1.",
+      "suspected_mechanism": "For any filename in the Saves directory starting with \"Save \" and containing \"-\", \"Playing Time\", and two commas: (1) pcSlash + 1 (line 3072) dereferences (char*)1 if pFileName lacks '\\\\'; (2) iLength = pfileNameDash - pfileName - 5 (line 3078) is passed unchecked to strncpy(acNumber, ...) and acNumber[iLength] = 0 on a 260-byte buffer; (3) in the apLevel branch, pcPrevious advances while (*pcPrevious != ' ' && pcPrevious < pfileName + uiLength) without bounding against pcLast, allowing iLevelLength = pcLast - pcPrevious (line 3105) to go negative so strncpy wraps to ~SIZE_MAX and acLevel[iLevelLength] = 0 writes OOB on the stack; (4) line 3112 executes strcpy(apTotalPlayingTime, pplayingTime + 13) without checking strlen(pplayingTime) >= 13 or caller buffer capacity.",
+      "needed_hops_for_stage2": [
+        "Verify buffer sizes of apLevel and apTotalPlayingTime passed by callers of GetSaveGameDisplayData and RetrieveSaveGameData.",
+        "Confirm whether a crafted .ess filename in Saves/ triggers immediate stack corruption when opening the Load/Save menu."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1a-L07",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "3736-3742",
+      "symbol": "TESSaveLoadGame::GetNumericIDFromArray",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Off-by-one bounds check (aiFormIDIndex > m_pNumericIDArray->m_uiSize instead of >=) reads one UInt32 past m_pBase when aiFormIDIndex == m_uiSize; Bethesda fixed the identical bug in GetWorldSpaceIDFromArray for v1.2.",
+      "suspected_mechanism": "At line 3740 GetNumericIDFromArray tests if (aiFormIDIndex > m_pNumericIDArray->m_uiSize) return 0; and then returns m_pNumericIDArray->m_pBase[aiFormIDIndex]. By contrast, sibling GetWorldSpaceIDFromArray (line 3583) explicitly has the v1.2 fix changing > to >=. When aiFormIDIndex equals m_uiSize (and m_uiSize == m_uiMaxSize, reachable via corrupted/crafted .ess ID indices), this performs a 4-byte heap over-read (and under --guard-heap 1 faults if page-aligned). Neither helper checks m_pNumericIDArray / m_pWorldSpaceIDArray for null.",
+      "needed_hops_for_stage2": [
+        "Check LoadNumericIDArrays (AU-1A-1b) to verify m_pNumericIDArray allocation/capacity and whether callers can invoke GetNumericIDFromArray before allocation or with aiFormIDIndex == m_uiSize."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1A-1a-L08",
+      "rule_id": "PB-003",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "2961-3040",
+      "symbol": "TESSaveLoadGame::GetSaveGameData",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "When abSkipPrep is false, GetSaveGameData opens and reads the header from newly allocated pNewFile, then passes the caller's original apFile to ReadSaveGameData at line 3037.",
+      "suspected_mechanism": "On PC (#ifndef XENON), PrepForLoadSave(apFile, 0, ACTION_READ) allocates and opens a brand-new BSFile* pNewFile (lines 2592-2597), leaving apFile untouched. LoadHeader(pNewFile, false) advances pNewFile to the header payload, but line 3037 calls ReadSaveGameData(apFile, isize, ...), reading from apFile (unadvanced/closed or null) instead of pNewFile. Reachable from GetSaveGameDisplayData (line 2927), LoadMenu.cpp:144, and SaveMenu.cpp:825.",
+      "needed_hops_for_stage2": [
+        "Inspect TESSaveLoadGame::ReadSaveGameData (in AU-1A-1b) to confirm whether it seeks apFile or reads from the current stream position, and check LoadMenu.cpp:144 / SaveMenu.cpp:825 to confirm apFile open state."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-1a-L09",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "1451-1690",
+      "symbol": "TESSaveLoadGame::LoadGame",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "LoadGame reads fixed-size structs (0x2C MovedReferenceData, 0x24 CreatedReferenceData, 5-byte 0xFEFFFFFF SI record, 4/6/0xC cell coords) without validating header.iSize or saved BufferHeader::iSize against the copied length.",
+      "suspected_mechanism": "(1) At line 1688 memcpy(&movedData, (UInt8*)pchange->GetBuffer() + 4, sizeof(movedData)) copies 0x2C bytes from an unloaded moved-reference change buffer without verifying BufferHeader::iSize >= 0x2C, over-reading the heap allocation on truncated/corrupt records. (2) At lines 1451-1472 the 0xFEFFFFFF Shivering Isles player record reads 5 bytes unconditionally without checking header.iSize == 5 or skipping header.iSize - 5. (3) Created-cell (lines 1495-1536), created-ref (lines 1551-1558), and moved-ref (lines 1618-1624) peek-and-seek-back branches read 4/6/0xC/0x24/0x2C bytes and Seek(-(SInt32)read, ms_iSeekCur) without verifying header.iSize >= read.",
+      "needed_hops_for_stage2": [
+        "Verify whether any valid Retail/modded .ess can have header.iSize != expected peek length (especially 0xFEFFFFFF record version drift or moved-ref BufferHeader size).",
+        "Check line 4636 (CreateReferenceFromFile/InitForms in AU-1A-1b) for the sibling memcpy(&movedData, pbuffer, sizeof(movedData))."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-1a-L10",
+      "rule_id": "PB-004",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "3783-3791, 3899-3916",
+      "symbol": "TESSaveLoadGame::SaveFileName / TESSaveLoadGame::LoadFileName",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "SaveFileName silently truncates string lengths to UInt8, while LoadFileName zeroes a hardcoded MAX_PATH bytes into non-null caller buffers, skips NUL-termination when clength == 0, and calls memcpy(nullptr, pos, 0) when apFileName is null and clength == 0.",
+      "suspected_mechanism": "SaveFileName (line 3787) assigns UInt8 clength = strlen(apFileName), wrapping lengths >= 256 modulo 256. LoadFileName (lines 3899-3916) reads UInt8 clength from m_pBuffer; when clength > 0 and apFileName != nullptr it unconditionally executes memset(apFileName, 0, MAX_PATH) (overflowing any caller buffer smaller than 260 bytes) and copies clength bytes without verifying remaining save-buffer bounds. When clength == 0 it neither zeroes apFileName (leaving caller memory uninitialized) nor guards memcpy(nullptr, pos, 0) when apFileName is null.",
+      "needed_hops_for_stage2": [
+        "Inspect callers BSTempEffectDecal.cpp:134,185 and BSTempEffectGeometryDecal.cpp:183,243 to verify the allocated size of ptextureFileName and whether clength == 0 is handled."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-1a-L11",
+      "rule_id": "PB-012",
+      "file": "src/TESShared/TESSaveLoadGame.h",
+      "lines": "384-414, 467-605",
+      "symbol": "LOG_SAVE_SIZE / LOG_SAVE_GAME / LOAD_BLOCK_BEGIN / LOAD_BLOCK_END macros",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Six save/load diagnostic and block-framing macros call TESForm::GetFormByNumericID(pheader->iFormID) and immediately invoke pform->GetFormEditorID() without checking pform != nullptr.",
+      "suspected_mechanism": "LOG_SAVE_SIZE (line 384), LOG_SAVE_GAME (line 399), LOAD_BLOCK_BEGIN (line 467), LOAD_BLOCK_BEGIN_OUTER (line 499), LOAD_BLOCK_END (line 526), and LOAD_BLOCK_END_NORETURN (line 567) dereference pform unconditionally after TESForm::GetFormByNumericID(pheader->iFormID). On legacy PC saves (versions 0x1F..0x59 where UseSaveGameBlocks() is true) any block-header mismatch, overrun, or underrun on a missing/deleted form crashes with 0xC0000005; likewise enabling bDebugSaveBuffer crashes whenever a missing form header is logged.",
+      "needed_hops_for_stage2": [
+        "Check call sites of LOAD_BLOCK_BEGIN / LOAD_BLOCK_END across var/audit_tree to confirm whether m_pCurrentlyLoadingFormHeader can hold a null-lookup formID (e.g., deleted/unloaded ref)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1A-1a-L12",
+      "rule_id": "PB-008",
+      "file": "src/TESShared/TESSaveLoadGame.cpp",
+      "lines": "1745-1763, 1811-1819",
+      "symbol": "TESSaveLoadGame::LoadGame",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "LoadGame transiently clears the loadingMain/loadingOther bit in m_iSaveLoadStates using non-atomic bitops without holding SaveGameCriticalSection while calling CELL_ID InitItem() and SaveGameData() on unloaded change buffers.",
+      "suspected_mechanism": "To bypass SaveGameData's GetLoading() assertion (line 1811-1819) and during CELL_ID pform->InitItem() (line 1759), LoadGame directly clears bit 0 (or bit 18) of m_iSaveLoadStates without atomics or SaveGameCriticalSection. Any background/render thread calling pSaveLoadGame->GetLoading() during those windows observes false mid-load and can touch partially-reconstructed scene/form/cell structures; concurrent bit updates on m_iSaveLoadStates can also lose writes.",
+      "needed_hops_for_stage2": [
+        "Grep all readers of GetLoading() and writers of m_iSaveLoadStates outside the main thread (especially RenderThread, IOManager, BackgroundClone, and Audio) to assess real race reachability while pIOManager is paused."
+      ],
+      "confidence": "LOW"
+    }
+  ]
+}

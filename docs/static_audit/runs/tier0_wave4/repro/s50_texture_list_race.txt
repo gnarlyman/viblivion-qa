@@ -1,0 +1,99 @@
+@repro S-50 Main::DisplayDebugText (sdt 14) unlocked NiTexture::GetListHead() walk
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+sdt 14
+tdt
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+coc AnvilExterior01
+@wait 0.15s
+coc ICWaterfront02
+@wait 0.15s
+coc ICMarketDistrict01
+@wait 0.15s
+coc TestingHall
+pcb
+@wait 0.1s
+@wait 1s
+@echo Done: S-50 attempt 1 did not crash.

@@ -1,0 +1,287 @@
+{
+  "batch": "au1a2_b",
+  "conversation_id": "747bf581-61cf-4171-82ef-be4104ede8ec",
+  "results": [
+    {
+      "packet_id": "PKT-au1a2-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps TESDataHandler::GetExtCellDataFromFileByEditorID reads raw un-remapped FORM headers directly from disk without calling TESFile::ReadFormHeader, making the local-master-to-compile-index lookup at TESDataHandler.cpp:4025 necessary.",
+          "2. Caller/Precondition defense (FP-004): Perhaps all exterior cells are already resident in TESDataHandler::GetCellByEditorID during gameplay, or Oblivion.esm (compile index 0x00, local master index 0) is the only worldspace ever queried by coc / sStartingCell.",
+          "3. Buffer/Arithmetic defense: Perhaps TESFile::GetChunkSize() is bounded to 16-bit UInt16 (<= 65535), preventing uiSize = pfile->GetChunkSize() + 1 at TESDataHandler.cpp:4036 from overflowing 32-bit UInt32.",
+          "4. Upstream/PR dedup defense: Open PR #71 already touches TESDataHandler::GetExtCellDataFromFileByEditorID and removes lines 4025-4028."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. TESFile::ReadFormHeader (src/TESShared/TESFile.cpp:800-835) already remaps m_currentform.iFormID bits 31..24 via pMaster = GetIndexFile((m_currentform.iFormID >> 24) + 1) into pMaster->cCompileIndex << 24 (or this->cCompileIndex << 24). Passing (iformID >> 24) + 1 into pfile->GetIndexFile(...) a second time at src/TESShared/TESDataHandler.cpp:4025-4028 treats a global load-order compile index as a 1-based local master table index, corrupting pcellworld lookup whenever a plugin references a worldspace from a master whose global compile index differs from its local master index. 2. PlayerCharacter::CenterOnCell (src/Oblivion/AI/PlayerCharacter.cpp:6674-6686) calls GetExtCellDataFromFileByEditorID for any unloaded exterior cell on console coc, and Main::Init (src/Oblivion/Misc/Main.cpp:5070, 5922) calls it for sStartingCell. 3. TES4 'XXXX' extended subrecords set 32-bit chunk sizes up to 0xFFFFFFFF; at src/TESShared/TESDataHandler.cpp:4036-4039, UInt32 uiSize = pfile->GetChunkSize() + 1 wraps 0xFFFFFFFF + 1 to 0, passes an unchecked g_formHeap.AllocateMemory(uiSize, 1) pointer to memset(pfileID, 0, uiSize), and calls pfile->GetChunkData(pfileID, 0) into a 0-byte buffer. 4. Open PR #71 fixes Part A (:4025-4028) but leaves Part B (:4036-4039) untouched, and neither fix is merged on origin/main (OVERLAPS_OPEN_PR(#71)_STILL_PRESENT)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESDataHandler::GetExtCellDataFromFileByEditorID Double-Remaps WRLD FormID and Overflows Chunk Size + 1",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-006",
+        "invariant_axes": [
+          "MOD_LIMITS",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/PlayerCharacter.cpp:6683): Console `coc AuditExtCell` misses unloaded exterior cell in `GetCellByEditorID` and invokes `TESDataHandler::GetExtCellDataFromFileByEditorID` with load order `[00: Oblivion.esm, 01: Dummy.esp, 02: CustomWorld.esm, 03: Patch.esp]` where `Patch.esp` has masters `[0: Oblivion.esm, 1: CustomWorld.esm]`.",
+          "T1 (src/TESShared/TESFile.cpp:803-820): While scanning `Patch.esp`, `TESFile::ReadFormHeader` remaps `WRLD` `0x01001000` (local master 1) to resolved global FormID `0x02001000` (`CustomWorld.esm` compile index `0x02`).",
+          "T2 (src/TESShared/TESDataHandler.cpp:4024-4029): `GetExtCellDataFromFileByEditorID` passes `(0x02001000 >> 24) + 1 == 3` into `pfile->GetIndexFile(3)` (`nullptr` because `Patch.esp` only has 2 masters), falls back to `pformfile = Patch.esp` (`0x03`), queries `TESForm::GetFormByNumericID(0x03001000)` (`nullptr`), and fails `coc AuditExtCell`.",
+          "T3 (src/TESShared/TESDataHandler.cpp:4036-4039): When scanning a `CELL` record whose `EDID` chunk is preceded by `'XXXX'` size `0xFFFFFFFF`, `UInt32 uiSize = pfile->GetChunkSize() + 1` wraps to `0`, allocates a 0-byte `FormHeap` buffer (or unchecked `nullptr` on large OOM allocation before `memset`), and overflows it via `pfile->GetChunkData(pfileID, 0)`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal .esm/.esp load-order fixture (`01: Dummy.esp`, `02: CustomWorld.esm`, `03: Patch.esp`) for Part A; minimal malformed `.esp` with `'XXXX'`=`0xFFFFFFFF` + `'EDID'` inside a `WRLD` `CELL` for Part B",
+          "standalone_repro_steps": [
+            "Part A (multi-mod double-remap on origin/main): Enable `00: Oblivion.esm`, `01: Dummy.esp`, `02: CustomWorld.esm` (defining `WRLD` `0x00001000`), and `03: Patch.esp` (masters `Oblivion.esm` and `CustomWorld.esm`; defining exterior `CELL` `EDID = 'AuditExtCell'` in that worldspace). Launch `Oblivion64.exe` and run console `coc AuditExtCell`.",
+            "Part A control: Disable `01: Dummy.esp` so `CustomWorld.esm` sits at compile index `0x01` (matching 1-based master slot 2) and repeat `coc AuditExtCell`.",
+            "Part B (still present in PR #71): Load a minimal `.esp` containing a `WRLD` exterior `CELL` with `'XXXX'` (`0xFFFFFFFF`) followed by `'EDID'` + trailing bytes, launch `Oblivion64.exe --guard-heap 1`, and execute `coc TriggerUnloadedScan`."
+          ],
+          "confirming_oracle": "Part A fails to teleport the player to `AuditExtCell` when `Dummy.esp` is at `01` (`pcellworld == nullptr` or wrong worldspace) while succeeding in the control load order; Part B faults deterministically with `0xC0000005` under `--guard-heap 1` at `TESFile::GetChunkData` / `memset` inside `TESDataHandler::GetExtCellDataFromFileByEditorID`.",
+          "falsifying_oracle": "`coc AuditExtCell` resolves `CustomWorld.esm` (`0x02001000`) with `Dummy.esp` active at index `01`, and `--guard-heap 1` rejects or safely bounds `0xFFFFFFFF` `'XXXX'` `EDID` chunks without heap overrun or null `memset`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:ReadFormHeader",
+            "reason": "Audit all callers inspecting `TESFile::GetCurrentForm()->iFormID` to ensure none re-apply `GetIndexFile((iFormID >> 24) + 1)` on already-remapped `m_currentform.iFormID`, and audit sibling `GetChunkSize() + 1` string allocations for 32-bit `'XXXX'` wraparound."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:5070",
+            "reason": "`sStartingCell` startup cell resolution (alongside `Main.cpp:5922` and `PlayerCharacter::CenterOnCell` at `PlayerCharacter.cpp:6683`) invokes `TESDataHandler::GetExtCellDataFromFileByEditorID` and silently fails on mod worldspaces."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESDataHandler::GetExtCellDataFromFileByEditorID` Double-Remaps `WRLD` FormID and Overflows `GetChunkSize() + 1`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-006`, `PB-004` (`MOD_LIMITS`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESDataHandler::GetExtCellDataFromFileByEditorID` (`src/TESShared/TESDataHandler.cpp:3984-4058`) has two defects:\n1. **Double-remap of `WRLD` FormID (`:4024-4029`, addressed in open PR `#71`):** `TESFile::ReadFormHeader` (`src/TESShared/TESFile.cpp:800-835`) already remaps `m_currentform.iFormID` bits 31..24 from local master index to resolved global compile index. `GetExtCellDataFromFileByEditorID` passes `(iformID >> 24) + 1` back into `pfile->GetIndexFile(...)`, misinterpreting the global compile index as a 1-based local master slot and breaking `coc <ExteriorCellEdid>` / `sStartingCell` for exterior cells in mod-added worldspaces.\n2. **32-bit `GetChunkSize() + 1` wraparound & unchecked allocation (`:4036-4039`, still present in PR `#71`):** `UInt32 uiSize = pfile->GetChunkSize() + 1` wraps `0xFFFFFFFF` (`'XXXX'` extended `EDID`) to `0`, passes an unchecked `g_formHeap.AllocateMemory(uiSize, 1)` return value to `memset`, and calls `pfile->GetChunkData(pfileID, 0)` into a 0-byte buffer.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/PlayerCharacter.cpp:6683`):** `coc AuditExtCell` calls `GetExtCellDataFromFileByEditorID` with `[00: Oblivion.esm, 01: Dummy.esp, 02: CustomWorld.esm, 03: Patch.esp]`.\n- **T1 (`src/TESShared/TESFile.cpp:803-820`):** `ReadFormHeader` remaps `Patch.esp`'s `WRLD` `0x01001000` -> `0x02001000`.\n- **T2 (`src/TESShared/TESDataHandler.cpp:4025-4029`):** `pfile->GetIndexFile(3)` returns `nullptr`, falls back to `Patch.esp` (`0x03`), and looks up `0x03001000` (`nullptr`), failing `coc`.\n- **T3 (`src/TESShared/TESDataHandler.cpp:4036-4039`):** On an `'XXXX'`=`0xFFFFFFFF` `EDID` subrecord, `uiSize` wraps to `0` and `GetChunkData(pfileID, 0)` overflows the 0-byte heap allocation.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe` with the 4-plugin load order (`01: Dummy.esp`, `02: CustomWorld.esm`, `03: Patch.esp`) and execute `coc AuditExtCell` (`@repro`), comparing against control without `Dummy.esp`.\n- Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` containing `'XXXX'`=`0xFFFFFFFF` + `'EDID'` in a `WRLD` `CELL` and execute `coc TriggerUnloadedScan` to observe deterministic `0xC0000005` page-heap fault.\n\n## Proposed Fix & Ripple Surface\n- Use `pFORM->iFormID` directly without re-indexing `GetIndexFile` (as in PR `#71`), and guard `GetChunkSize()` against `0xFFFFFFFF` / unrealistic `EDID` lengths (`chunkSize < MAX_PATH` or `uint64_t` overflow check + null-check `pfileID` and pass bounded buffer size to `GetChunkData`).\n- Audit sibling raw-file `iFormID` readers and `Main.cpp:5070, 5922` (`sStartingCell`) callers."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a2-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps `BS_ASSERT_LINE(m_fileoffset > uiOldOffset, ...)` at `TESFile.cpp:760-761` aborts or recovers when `m_fileoffset` fails to advance.",
+          "2. Caller/Precondition defense (FP-004): Perhaps `ReadFormHeader` or `OpenTES` validates `m_currentform.length >= 0x14` on `GRUP` headers and clamps record/chunk sizes against `m_filesize` before `NextGroup`, `GetNextForm`, or `NextChunk` runs.",
+          "3. Type/Format defense: Perhaps chunk sizes in TES4 plugins are strictly 16-bit `UInt16`, making `m_actualChunkSize + 6` incapable of overflowing 32-bit `UInt32 m_formoffset`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. `src/BSShared/BSAssert.h:11-22` compiles `BS_ASSERT_LINE` to `((void)0)` on `OBLIVION_VERSION >= OBLIVION_1_1_425` (which includes `Oblivion64.exe` 1.2.0416), and `uiOldOffset` at `src/TESShared/TESFile.cpp:753-755` is compiled out under the same `#if`. 2. For a `GRUP` record with `length == 0` (`0 <= m_filesize`), iteration 1 already read the header and entered `TESFile::NextGroup` (`src/TESShared/TESFile.cpp:1463-1472`), which clears `m_currentform.form = 0`, wraps `m_currentform.length -= 0x14` to `0xFFFFFFEC`, and calls `GetNextForm()` (`src/TESShared/TESFile.cpp:756-768`), computing `m_fileoffset += 0xFFFFFFECu + 0x14u` (`+ 0 mod 2^32`) and seeking back to the exact same `m_fileoffset` indefinitely. Likewise, non-`GRUP` records with `length == 0xFFFFFFEC` stall `GetNextForm()` at `+ 0`. 3. `'XXXX'` extended subrecords populate 32-bit `m_actualChunkSize`; `m_actualChunkSize == 0xFFFFFFFA` wraps `m_formoffset += m_actualChunkSize + 6` (`src/TESShared/TESFile.cpp:1384`) by `+ 0`, stalling `TESFile::NextChunk()` even during `BuildFileList -> LoadTESInfo` scans of disabled `.esp` files in `Data/`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESFile::NextGroup, GetNextForm, and NextChunk Unsigned 32-Bit Offset Wraparound Infinite Loop",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESDataHandler.cpp:641-647): During startup `CompileFiles -> ConstructObjectList` (or `BuildFileList -> LoadTESInfo` at `src/TESShared/TESFile.cpp:1209-1248`), `Oblivion64.exe` encounters a skipped `GRUP` (`groupType = 9`) with `length = 0` and calls `file->NextGroup()`.",
+          "T1 (src/TESShared/TESFile.cpp:1468-1470): `TESFile::NextGroup` sets `m_currentform.form = 0`, underflows `m_currentform.length -= 0x14` (`0u - 0x14u = 0xFFFFFFECu`), and calls `GetNextForm()`.",
+          "T2 (src/TESShared/TESFile.cpp:756-768): With `BS_ASSERT_LINE` compiled out (`src/BSShared/BSAssert.h:20`), `GetNextForm()` computes `m_fileoffset += 0xFFFFFFECu + 0x14u` (`m_fileoffset + 0`), sees `m_fileoffset < m_filesize`, and seeks `m_pFile` back to the identical `GRUP` offset.",
+          "T3 (src/TESShared/TESDataHandler.cpp:641-647): `ConstructObjectList` re-reads the exact same `GRUP` header and repeats `T1..T2` at 100% single-core CPU indefinitely (identically reproducible in `TESFile::NextChunk` at `src/TESShared/TESFile.cpp:1384` when `'XXXX'` sets `m_actualChunkSize = 0xFFFFFFFA`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "Minimal 60-byte `.esp` containing a valid `TES4` header followed by a 20-byte `GRUP` header with `length = 0` and `groupType = 9` (or an unchecked `.esp` in `Data/` with `'XXXX'`=`0xFFFFFFFA` inside `TES4`)",
+          "standalone_repro_steps": [
+            "Drop the 60-byte `ZeroGrup.esp` (`TES4` header + `GRUP` with `length = 0, groupType = 9`) into `Data/`, enable it in `Plugins.txt`, and launch `Oblivion64.exe` with a 15-second wall-clock watchdog.",
+            "Optional variant (disabled plugin): Place `BadChunk.esp` (`TES4` record containing `'XXXX'`=`0xFFFFFFFA` subrecord) in `Data/` WITHOUT enabling it in `Plugins.txt`, and launch `Oblivion64.exe`."
+          ],
+          "confirming_oracle": "`Oblivion64.exe` hangs deterministically during startup prior to main menu at 100% single-core CPU with `m_fileoffset` / `m_formoffset` stationary inside `TESFile::GetNextForm` or `TESFile::NextChunk`.",
+          "falsifying_oracle": "`Oblivion64.exe` detects non-advancing / out-of-bounds group, form, and chunk lengths, aborts scanning the malformed file (`return false`), and reaches the main menu cleanly within 15 seconds."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:ReadChunkHeader",
+            "reason": "`'XXXX'` 32-bit chunk-size ingestion and `GetChunkData` share unsigned offset arithmetic with `NextChunk` (`TESFile.cpp:1384`), `GetNextForm` (`:758`), and `NextGroup` (`:1469`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:4006",
+            "reason": "`TESDataHandler::GetExtCellDataFromFileByEditorID`, `TESDataHandler::ConstructObjectList` (`:635-717`), `TESFile::LoadTESInfo` (`TESFile.cpp:1209-1248`), and `TESFile::FindForm` (`TESFile.cpp:1505-1531`) all loop on `NextGroup`/`NextForm`/`NextChunk`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESFile::NextGroup`, `GetNextForm`, and `NextChunk` Unsigned 32-Bit Offset Wraparound Infinite Loop\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nWith `BS_ASSERT_LINE` compiled out (`((void)0)` in `src/BSShared/BSAssert.h:20`), three `TESFile` stream-advance routines perform unchecked 32-bit unsigned length arithmetic on plugin headers:\n1. `TESFile::NextGroup` (`src/TESShared/TESFile.cpp:1469`) executes `m_currentform.length -= 0x14` without checking `length >= 0x14`; for `length == 0`, it wraps to `0xFFFFFFEC`, and `GetNextForm` (`:758`) adds `0xFFFFFFEC + 0x14 == 0`, re-seeking to the same `GRUP` forever.\n2. `TESFile::GetNextForm` (`src/TESShared/TESFile.cpp:758`) wraps `m_fileoffset += m_currentform.length + 0x14` to `+ 0` (or backwards) when `length >= 0xFFFFFFEC`.\n3. `TESFile::NextChunk` (`src/TESShared/TESFile.cpp:1384`) wraps `m_formoffset += m_actualChunkSize + 6` to `+ 0` (or backwards) when `'XXXX'` sets `m_actualChunkSize >= 0xFFFFFFFA`, hanging `LoadTESInfo` at startup even on disabled `.esp` files in `Data/`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESDataHandler.cpp:641-647`):** `ConstructObjectList` hits a skipped `GRUP` (`groupType = 9`, `length = 0`) and calls `file->NextGroup()`.\n- **T1 (`src/TESShared/TESFile.cpp:1468-1470`):** `NextGroup()` sets `form = 0`, wraps `length = 0xFFFFFFEC`, and calls `GetNextForm()`.\n- **T2 (`src/TESShared/TESFile.cpp:758-768`):** `GetNextForm()` advances `m_fileoffset` by `0` and seeks back to the identical `GRUP` header.\n- **T3 (`src/TESShared/TESDataHandler.cpp:641-647`):** Loop spins forever at 100% single-core CPU.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Place a 60-byte `ZeroGrup.esp` (`TES4` + `GRUP` with `length = 0, groupType = 9`) in `Data/`, enable in `Plugins.txt`, and launch `Oblivion64.exe` under a 15s timeout.\n- Confirm 100% single-core startup hang before main menu (and repeat with disabled `BadChunk.esp` containing `'XXXX'`=`0xFFFFFFFA` in `TES4`).\n\n## Proposed Fix & Ripple Surface\n- Guard `NextGroup` with `if (m_currentform.length < 0x14) { memset(&m_currentform, 0, sizeof(FORM)); return false; }`.\n- Use `uint64_t` addition (or strict `newOffset <= oldOffset` / `newOffset >= limit` checks) in `TESFile::GetNextForm` and `TESFile::NextChunk`.\n- Verify callers `ConstructObjectList`, `GetExtCellDataFromFileByEditorID` (`:4006`), `LoadTESInfo`, and `FindForm` terminate cleanly when `false` is returned."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a2-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps open PR #148's cycle detection in `TESDataHandler::ApplyLoadOrder()` breaks self-master and cyclic `.esm` loops before `BuildFileList` runs.",
+          "2. Caller/Precondition defense (FP-004): Perhaps disabled `.esm` files (unchecked in `Plugins.txt` / `Loadorder.ini`) are filtered out before the `TESDataHandler.cpp:1028-1051` master-reordering loop.",
+          "3. Container/Lookup defense: Perhaps `TESFile::GenIndexTable` excludes `this` or `pNode->IsInList(pmaster)` only searches strictly after `pNode` (`pNode->m_pkNext`), preventing a self-master from moving itself."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. `TES::TES` (`src/Oblivion/TES.cpp:4685`) and `TESSaveLoadGame::RevertCurrentChanges` (`src/TESShared/TESSaveLoadGame.cpp:6434`) call `pDataHandler->BuildFileList` BEFORE `CompileFiles()` (where PR #148's `ApplyLoadOrder()` lives) is ever reached; PR #147 only changes `FindFirstFileA` to `port::FindFirstFileModA`. 2. `BuildFileList` scans every `.esm`/`.esp` file in `Data/` before `Plugins.txt` is read, so even an unchecked/disabled `.esm` in `Data/` enters `listFiles` and executes `src/TESShared/TESDataHandler.cpp:1028-1051`. 3. Even aside from self-masters (`pNode->IsInList` inspects `pNode->m_item` as well as `m_pkNext`), any 2-file cycle `[CycleA.esm, CycleB.esm]` where `CycleA.esm` lists `MAST = 'CycleB.esm'` and `CycleB.esm` lists `MAST = 'CycleA.esm'` finds the partner at `pNode->m_pkNext`, executes `pNode->Remove(pmaster); pNode->AddHead(pmaster); bMoved = true;`, and skips `if (!bMoved) pNode = pNode->m_pkNext;`, ping-ponging `[A, B] <-> [B, A]` forever."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESDataHandler::BuildFileList Infinite Loop on Self-Referential or Cyclic .esm Masters in Data Directory",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-006",
+        "invariant_axes": [
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#147, #148)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/TES.cpp:4685): On startup prior to `Plugins.txt` / `CompileFiles()`, `TES::TES` invokes `pDataHandler->BuildFileList('Data\\')` with disabled `CycleA.esm` (`MAST = 'CycleB.esm'`) and `CycleB.esm` (`MAST = 'CycleA.esm'`) (or single `SelfMaster.esm`) present in `Data/`.",
+          "T1 (src/TESShared/TESDataHandler.cpp:1028-1037): At `pNode` (`m_item = CycleA.esm`), `pfile->GetMaster()` is `true`; `GenIndexTable` resolves `pmaster = CycleB.esm`, which sits in the tail of `pNode` (`pNode->IsInList(CycleB.esm) == true`).",
+          "T2 (src/TESShared/TESDataHandler.cpp:1044-1049): `pNode->Remove(CycleB.esm)` and `pNode->AddHead(CycleB.esm)` swap the list head to `[CycleB.esm, CycleA.esm]`, set `bMoved = true`, and do NOT advance `pNode`.",
+          "T3 (src/TESShared/TESDataHandler.cpp:1028-1050): Next iteration sees `pNode->m_item == CycleB.esm`, moves `CycleA.esm` back to head (`[CycleA.esm, CycleB.esm]`) with `bMoved = true`, and spins permanently at 100% CPU before `ApplyLoadOrder` (PR #148) or the main menu is ever reached."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "Minimal disabled `.esm` fixture in `Data/` (`SelfMaster.esm` with `TES4` master flag `0x01` and `MAST = 'SelfMaster.esm'`, or pair `CycleA.esm` <-> `CycleB.esm`), left UNCHECKED in `Plugins.txt`",
+          "standalone_repro_steps": [
+            "Place `CycleA.esm` (`TES4` flag `0x01`, `MAST = 'CycleB.esm'`) and `CycleB.esm` (`TES4` flag `0x01`, `MAST = 'CycleA.esm'`) in `Data/` while leaving both absent from `Plugins.txt`.",
+            "Launch `Oblivion64.exe` under a 15-second watchdog timer."
+          ],
+          "confirming_oracle": "`Oblivion64.exe` hangs permanently at 100% single-core CPU inside `TESDataHandler::BuildFileList` (`TESDataHandler.cpp:1028-1051`) before reaching the main menu, despite both `.esm` files being disabled in `Plugins.txt`.",
+          "falsifying_oracle": "`BuildFileList` detects the self-master / master cycle, logs a warning or breaks out in bounded iterations, and `Oblivion64.exe` reaches the main menu cleanly."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:909",
+            "reason": "Inside `TESDataHandler::BuildFileList`, `:909` `pNode->RemoveHead()` drops rejected `TESFile*` without `delete`, and `:1021` `delete pfile` runs while `bClearingData == false` (`TESFile::CloseTES` at `TESFile.cpp:694` skips `ReleaseFileStream` on `origin/main`); pair cycle bounding with `BuildFileList` cleanup."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:6434",
+            "reason": "`TESSaveLoadGame::RevertCurrentChanges` re-invokes `pDataHandler->BuildFileList('Data\\')` during session reloads (alongside startup `TES::TES` at `TES.cpp:4685` and PR #148's `ApplyLoadOrder` in `CompileFiles`)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESDataHandler::BuildFileList` Infinite Loop on Self-Referential or Cyclic `.esm` Masters\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-006` (`MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#147, #148)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESDataHandler::BuildFileList` (`src/TESShared/TESDataHandler.cpp:1028-1051`) topologically reorders all `.esm` files found in `Data/` by moving any master `pmaster` present in `pNode` (`pNode->IsInList(pmaster)`) to `pNode`'s head and holding `pNode` stationary whenever `bMoved == true`, with no self-master skip, visited set, or iteration bound.\n- A single `.esm` listing itself in `MAST` or any cyclic `.esm` pair (`CycleA.esm` <-> `CycleB.esm`) sets `bMoved = true` on every pass and hangs `Oblivion64.exe` at 100% CPU.\n- Because `BuildFileList` runs in `TES::TES` (`src/Oblivion/TES.cpp:4685`) on all files in `Data/` **before** `Plugins.txt` or `CompileFiles()` (`ApplyLoadOrder` in PR `#148`) runs, even **disabled** cyclic `.esm` files in `Data/` hang startup and bypass PR `#148`'s cycle detector.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/TES.cpp:4685`):** `TES::TES` calls `BuildFileList('Data\\')` with disabled `CycleA.esm` <-> `CycleB.esm` in `Data/`.\n- **T1 (`src/TESShared/TESDataHandler.cpp:1034-1046`):** At `pNode` (`CycleA.esm`), `IsInList(CycleB.esm)` is `true`; `CycleB.esm` is moved to `pNode` head and `bMoved = true` prevents advancing `pNode`.\n- **T2 (`src/TESShared/TESDataHandler.cpp:1034-1050`):** Next pass sees `CycleB.esm` at `pNode`, moves `CycleA.esm` back to `pNode` head with `bMoved = true`, repeating infinitely.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Drop minimal `CycleA.esm` and `CycleB.esm` (or `SelfMaster.esm`) into `Data/`, leave them unchecked in `Plugins.txt`, and launch `Oblivion64.exe` with a 15s watchdog.\n- Confirm deterministic 100% single-core startup hang prior to main menu.\n\n## Proposed Fix & Ripple Surface\n- Skip `pmaster == pfile` (`_stricmp` / pointer equality) and bound per-node promotions in `BuildFileList` (e.g., `uiMoves <= uiFileCount` or Kahn/DFS visited tracking matching PR `#148`'s `ApplyLoadOrder`), plus clean up `TESDataHandler.cpp:909` leaked `RemoveHead()` `TESFile*`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a2-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: In `TESDataHandler::TESDataHandler()` (`TESDataHandler.cpp:461`), `iNextID = 0x800` is only consumed by `pPlayer = new PlayerCharacter` (`Main.cpp:3252`), which immediately calls `pPlayer->SetFormID(0x14, true)` (`:3253`) before `CompileFiles()` resets `iNextID = 0xFF000800`, and `ClearData:2090` is gated on Editor-only `pActiveFile != 0`.",
+          "2. Scale/Reachability defense: Occupying all `16,775,168` dynamic IDs in `0xFF000800..0xFFFFFFFF` would have exhausted 2 GB virtual memory on 32-bit Retail `Oblivion.exe` before `GetNextIDUnlocked()` could ever wrap completely.",
+          "3. Upstream/PR dedup defense: Open PR #71 already rewrites `GetNextIDUnlocked()` with a `firstID` full-cycle termination bound and initializes `iNextID = 0xFF000800u`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. While the `iNextID = 0x800` constructor initializer (`src/TESShared/TESDataHandler.cpp:461`) is mitigated in current startup flow by `SetFormID(0x14, true)` (`src/Oblivion/Misc/Main.cpp:3253`) and `CompileFiles()`, the unbounded `for (;;)` / `while (TESForm::allForms.GetAt(AdvanceCreatedRefIDInline(iNextID), form) || pSaveLoadGame->IsFormIDInChangesMap(iNextID));` loop in `#ifdef VIBLIVION` `TESDataHandler::GetNextIDUnlocked()` (`src/TESShared/TESDataHandler.cpp:1606-1627`) has zero wrap-around termination guard. 2. Unlike 32-bit Oblivion's 2 GB VA ceiling, 64-bit `Oblivion64.exe` easily holds `16,775,168` `0xFF000800..0xFFFFFFFF` entries in `pSaveLoadGame`'s changes map (e.g., loaded from a ~270 MB bloated/synthetic `.ess` save or long-running x64 scripted spawn churn) without OOM; the very next dynamic form allocation enters `GetNextID()` / `TESForm::TESForm()` (`src/TESShared/TESForm.cpp:1609-1610`) holding `TESForm::ScopedAllFormsLock` and deadlocks the entire engine permanently (`PB-006`). 3. Per adjudication rules, `COVERED_BY_OPEN_PR(#71)` is NOT a refutation because `origin/main` still carries the unguarded loop until PR #71 merges."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESDataHandler::GetNextIDUnlocked Unbounded Deadlock Spin Under 0xFFxxxxxx Dynamic FormID Exhaustion",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-006",
+        "invariant_axes": [
+          "MOD_LIMITS"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "COVERED_BY_OPEN_PR(#71)",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESDataHandler.cpp:1606-1627): On 64-bit `Oblivion64.exe`, a loaded `.ess` save (or extreme dynamic form/change accumulation) occupies all `16,775,168` IDs in `0xFF000800..0xFFFFFFFF` across `TESForm::allForms` and `pSaveLoadGame->IsFormIDInChangesMap`.",
+          "T1 (src/TESShared/TESForm.cpp:1609-1610): Any new runtime form creation (`PlaceAtMe`, projectile fire, potion/spell creation) acquires `TESForm::ScopedAllFormsLock` and invokes `pDataHandler->GetNextIDUnlocked()`.",
+          "T2 (src/TESShared/TESDataHandler.cpp:1619): `while (TESForm::allForms.GetAt(AdvanceCreatedRefIDInline(iNextID), form) || pSaveLoadGame->IsFormIDInChangesMap(iNextID));` wraps `0xFFFFFFFF -> 0xFF000800` endlessly without a cycle sentinel, deadlocking `Oblivion64.exe` while holding `ScopedAllFormsLock`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "Synthetic `.ess` save fixture (~270 MB) populating `Changed Forms` entries for `0xFF000800..0xFFFFFFFF` so `IsFormIDInChangesMap` returns `true` across the created-ID range",
+          "standalone_repro_steps": [
+            "Generate a minimal valid `.ess` save fixture whose `Changed Forms` table enumerates `0xFF000800..0xFFFFFFFF` minimal change records and place it in the `Saves` folder.",
+            "Launch `Oblivion64.exe`, load the fixture save, and execute console `player.PlaceAtMe 0000000F 1` (spawning one dynamic gold coin ref)."
+          ],
+          "confirming_oracle": "`Oblivion64.exe` freezes permanently at 100% single-core CPU inside `TESDataHandler::GetNextIDUnlocked` while holding `TESForm::ScopedAllFormsLock`.",
+          "falsifying_oracle": "`GetNextIDUnlocked` detects full-cycle wrap (`iNextID == firstID`) after scanning `0xFF000800..0xFFFFFFFF` once and terminates deterministically with an explicit exhaustion error instead of hanging."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:461",
+            "reason": "`TESDataHandler::TESDataHandler()` (`:461`) and `TESDataHandler::ClearData()` (`:2090`) initialize `iNextID = 0x800` instead of `0xFF000800u` (also updated in PR #71)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESForm.cpp:1610",
+            "reason": "`TESForm::TESForm` (`:1610`), `TESSaveLoadGame` (`TESSaveLoadGame.cpp:4356`), and `EffectSetting` (`EffectSetting.cpp:209`) all call `GetNextID` / `GetNextIDUnlocked` under `ScopedAllFormsLock`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESDataHandler::GetNextIDUnlocked` Unbounded Deadlock Spin Under `0xFFxxxxxx` Dynamic FormID Exhaustion\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-006` (`MOD_LIMITS`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `COVERED_BY_OPEN_PR(#71)` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `#ifdef VIBLIVION` `TESDataHandler::GetNextIDUnlocked` (`src/TESShared/TESDataHandler.cpp:1606-1627`), the dynamic `0xFF000800..0xFFFFFFFF` ID allocator spins in an unbounded `for (;;)` / `while (TESForm::allForms.GetAt(AdvanceCreatedRefIDInline(iNextID), form) || pSaveLoadGame->IsFormIDInChangesMap(iNextID));` loop while callers (`TESDataHandler::GetNextID` at `:1632` and `TESForm::TESForm` at `src/TESShared/TESForm.cpp:1609-1610`) hold `TESForm::ScopedAllFormsLock`. Unlike 32-bit Retail Oblivion (which hit 2 GB VA exhaustion first), 64-bit `Oblivion64.exe` can hold all `16,775,168` dynamic IDs in `m_pChanges` / `allForms` in RAM; exhausting the pool causes an immediate engine-wide deadlock spin. Additionally, `TESDataHandler.cpp:461, 2090` initializes `iNextID = 0x800` without the `0xFF000000` prefix. Both are addressed in open PR `#71`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESDataHandler.cpp:1619`):** `0xFF000800..0xFFFFFFFF` is saturated in `allForms` / `m_pChanges` on x64.\n- **T1 (`src/TESShared/TESForm.cpp:1609-1610`):** Dynamic form creation acquires `ScopedAllFormsLock` and calls `GetNextIDUnlocked()`.\n- **T2 (`src/TESShared/TESDataHandler.cpp:1619`):** `AdvanceCreatedRefIDInline(iNextID)` wraps `0xFFFFFFFF -> 0xFF000800` forever with `ScopedAllFormsLock` held.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Load a synthetic `.ess` fixture enumerating minimal `Changed Forms` entries across `0xFF000800..0xFFFFFFFF` in `Oblivion64.exe` and run console `player.PlaceAtMe 0000000F 1`.\n- Confirm unbounded 100% CPU hang inside `GetNextIDUnlocked` on `origin/main` vs bounded exhaustion error with PR `#71`.\n\n## Proposed Fix & Ripple Surface\n- Merge PR `#71`'s full-cycle `firstID` sentinel in `GetNextIDUnlocked()` and `0xFF000800u` initialization at `TESDataHandler.cpp:461, 2090`, checking callers at `TESForm.cpp:1610`, `TESSaveLoadGame.cpp:4356`, and `EffectSetting.cpp:209`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a2-10",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense (`ConstructObject`): Perhaps `Oblivion.esm` always loads first and populates `listWorldSpaces` (`WRLD` records) before `TESDataHandler::ConstructObject` can ever encounter a `CELL` (`0x30`) or `ROAD` (`0x38`) record.",
+          "2. Caller/Precondition defense (`CreateBarterContainer` / `FP-004`): Just as 4 of 6 Stage-1 `L14` leads (`UnloadCell:2895`, `GetCellByEditorID:3138`, `CompileFiles:1080`, `FindEntryPoint:3056`) were eliminated by caller invariants, perhaps every NPC merchant entering `ContainerMenu` (`abBarter = true`) is guaranteed non-null `ExtraContainerChanges`.",
+          "3. Method/ABI defense (`FP-011`): Perhaps `InventoryChanges::CreateCopyofList` or `TESWorldSpace::SetRoad` / `AddCell` checks `if (!this)` on MSVC x64."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Even in standard TES4 record ordering, `CELL` (`0x30` = 48) precedes `WRLD` (`0x35` = 53)! Any `.esm` sorting first in load order (older timestamp / standalone total-conversion `.esm`) containing a `CELL` record without the `0x01` Interior flag (`!GetInterior()`) or a `ROAD` (`0x38`) record prior to any `WRLD` record reaches `src/TESShared/TESDataHandler.cpp:1323-1326` or `:1352-1357` while both `pLastLoadedWorld == nullptr` and `listWorldSpaces.m_item == nullptr`, immediately executing `pLastLoadedWorld->SetRoad(proad)` (`:1325`) or `pLastLoadedWorld->AddCell(...)` (`:1354`) on `nullptr`. 2. In `TESDataHandler::CreateBarterContainer` (`src/TESShared/TESDataHandler.cpp:2933-2944`), `ExtraDataList::GetContainerChanges()` (`src/TESShared/ExtraDataList.cpp:2419-2423`) explicitly returns `0` when `EXTRA_CONTAINER_CHANGES` is absent (which is why `:2940` checks `if (pChanges)` for `pmerchant` 5 lines below, while `:2935` omits `if (pActorlist)`). 3. `InventoryChanges::CreateCopyofList` (`src/TESShared/InventoryChanges.cpp:2415-2418`) immediately calls `GetOriginalContainer()` and iterates `&pContainer->objectList` with no `this` guard, and `SetRoad`/`AddCell` dereference `TESWorldSpace` members directly (`0xC0000005`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESDataHandler::ConstructObject and CreateBarterContainer Unchecked Null Pointer Dereferences",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESDataHandler.cpp:1330-1353): During `CompileFiles -> ConstructObjectList -> ConstructObject`, an early-loading `.esm` (before any `WRLD` record is loaded, so `pLastLoadedWorld == nullptr` and `listWorldSpaces.m_item == nullptr`) loads a `CELL` (`case 0x30`) with `GetInterior() == false` (or `ROAD` at `case 0x38`, `:1323-1324`).",
+          "T1 (src/TESShared/TESDataHandler.cpp:1352-1354): `if (!pLastLoadedWorld) pLastLoadedWorld = (TESWorldSpace*)listWorldSpaces.m_item;` leaves `pLastLoadedWorld == nullptr`, and `pLastLoadedWorld->AddCell((TESObjectCELL*)pnewform)` (or `pLastLoadedWorld->SetRoad(proad)` at `:1325`) immediately crashes with `0xC0000005`.",
+          "T2 (src/Oblivion/Interface/Menus/ContainerMenu.cpp:570-574): Separately, entering barter calls `pDataHandler->CreateBarterContainer(apContainer)`.",
+          "T3 (src/TESShared/TESDataHandler.cpp:2933-2935): If `apActor->GetExtra()->GetContainerChanges()` (`src/TESShared/ExtraDataList.cpp:2419-2422`) returns `0` (`EXTRA_CONTAINER_CHANGES` absent), `pActorlist->CreateCopyofList(...)` (`src/TESShared/InventoryChanges.cpp:2415-2418`) dereferences `this == nullptr` (`0xC0000005`), unlike the sibling `if (pChanges)` check 5 lines below (`:2940`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal `.esm` (`OrphanExtCell.esm`, file timestamp older than `Oblivion.esm`, no masters) containing a `TES4` header and one `CELL` record (`DATA` flags = `0x00`, non-interior) with no `WRLD` record",
+          "standalone_repro_steps": [
+            "Place `OrphanExtCell.esm` (timestamped `2005-01-01` so it sorts at index `00` ahead of `Oblivion.esm`) in `Data/`, enable it in `Plugins.txt`, and launch `Oblivion64.exe --guard-heap 1`.",
+            "Secondary barter check: In a minimal `.esp` defining a merchant `NPC_` with 0 base inventory items / no worn items and barter service enabled, initiate barter dialogue immediately upon load before any container mutation."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` null-pointer access violation at `TESDataHandler::ConstructObject` (`TESDataHandler.cpp:1354` `AddCell` or `:1325` `SetRoad`) with `pLastLoadedWorld == nullptr` during startup compilation.",
+          "falsifying_oracle": "`ConstructObject` detects `pLastLoadedWorld == nullptr`, logs a warning / discards the orphaned exterior `CELL` or `ROAD` record without crashing, and `Oblivion64.exe` reaches the main menu cleanly."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESDataHandler.cpp:2935",
+            "reason": "`TESDataHandler::CreateBarterContainer` lacks `if (pActorlist)` right above its own guarded sibling `if (pChanges)` (`:2940`) and `ContainerMenu.cpp:519` (`if (pinventory)`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Interface/Menus/ContainerMenu.cpp:573",
+            "reason": "`ContainerMenu` barter open/refresh call sites (`ContainerMenu.cpp:573, 885, 997`) all route directly into `TESDataHandler::CreateBarterContainer` without pre-creating `ExtraContainerChanges`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESDataHandler::ConstructObject` and `CreateBarterContainer` Unchecked Null Pointer Dereferences\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nTwo unchecked null pointer dereferences in `src/TESShared/TESDataHandler.cpp` survive multi-hop caller analysis:\n1. **`TESDataHandler::ConstructObject` (`:1323-1326`, `:1352-1357`):** When a `ROAD` (`case 0x38`) or non-interior `CELL` (`case 0x30`, `!GetInterior()`) record loads before any `WRLD` record has populated `listWorldSpaces` (e.g., in an early-loading or standalone `.esm`), `if (!pLastLoadedWorld) pLastLoadedWorld = (TESWorldSpace*)listWorldSpaces.m_item;` leaves `pLastLoadedWorld == nullptr` and immediately calls `pLastLoadedWorld->SetRoad(proad)` or `pLastLoadedWorld->AddCell(...)` (`0xC0000005`).\n2. **`TESDataHandler::CreateBarterContainer` (`:2934-2935`):** `pList->GetContainerChanges()` (`src/TESShared/ExtraDataList.cpp:2419-2423`) returns `nullptr` when `EXTRA_CONTAINER_CHANGES` is absent. Unlike the guarded `pmerchant` check 5 lines below (`if (pChanges)` at `:2940`), `:2935` unconditionally calls `pActorlist->CreateCopyofList(...)` (`src/TESShared/InventoryChanges.cpp:2415-2418`), dereferencing `this == nullptr`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESDataHandler.cpp:1330-1353`):** Early-loading `.esm` compiles a non-interior `CELL` (`0x30`) or `ROAD` (`0x38`) while `listWorldSpaces` is empty.\n- **T1 (`src/TESShared/TESDataHandler.cpp:1354`):** `pLastLoadedWorld->AddCell(...)` (or `:1325` `SetRoad`) dereferences `nullptr` -> `0xC0000005`.\n- **T2 (`src/Oblivion/Interface/Menus/ContainerMenu.cpp:573` -> `src/TESShared/TESDataHandler.cpp:2934-2935`):** `CreateBarterContainer` on a merchant ref lacking `EXTRA_CONTAINER_CHANGES` calls `pActorlist->CreateCopyofList(...)` with `pActorlist == nullptr` -> `0xC0000005`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Enable a minimal `OrphanExtCell.esm` (older timestamp than `Oblivion.esm`, containing one non-interior `CELL` record and no `WRLD`) in `Plugins.txt` and launch `Oblivion64.exe --guard-heap 1`.\n- Confirm deterministic `0xC0000005` crash at `TESDataHandler::ConstructObject` (`:1354`).\n\n## Proposed Fix & Ripple Surface\n- Guard `pLastLoadedWorld` in `ConstructObject` (`case 0x38` and `case 0x30` exterior branch): if still `nullptr` after checking `listWorldSpaces.m_item`, log `Warning(...)`, destroy `proad`/`pnewform`, and return.\n- Guard `if (pActorlist)` in `TESDataHandler::CreateBarterContainer` (`:2935`) matching `:2940` (`if (pChanges)`), covering `ContainerMenu.cpp:573, 885, 997`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

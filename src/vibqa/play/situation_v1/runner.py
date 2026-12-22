@@ -14,7 +14,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from vibqa.play import journal
+from vibqa.play import attackers, engagement, journal
 from vibqa.play.situation_v1 import MODE_ID, SCHEMA_VERSION
 from vibqa.play.situation_v1.anomaly import AnomalyOracle
 from vibqa.play.situation_v1.belief import SituationState
@@ -178,13 +178,20 @@ class SituationController:
         build_id = (self.session.build or {}).get("id")
         prev = self.prev_state
         compiled_obs, state = self.prepare_observation(self.session.cur, mobs, build_id=build_id)
+        if pending := attackers.reminder(self.session, self.session.cur):
+            compiled_obs["unresolved_attackers"] = pending
 
         # Phase 1.5: Evaluate active Commitment via deterministic Reflex layer before calling LLM
-        last_outcome = ((mobs.get("last") or {}).get("result") or {}).get("outcome")
+        last_result = (mobs.get("last") or {}).get("result") or {}
+        last_outcome = last_result.get("outcome")
+        contact = last_result.get("hostile") if last_outcome == "hostile_near" else None
+        if contact and engagement.enabled(self.session):
+            compiled_obs["pull_contact"] = {"ref": contact, "hint": engagement.CONTACT_HINT}
         verdict = evaluate_reflex(
             prev,
             state,
             last_outcome=str(last_outcome) if last_outcome else None,
+            pull_contact=compiled_obs.get("pull_contact", {}).get("ref"),
             masked_kinds=self.last_masked,
             nearby_refs=nearby_refs,
         )

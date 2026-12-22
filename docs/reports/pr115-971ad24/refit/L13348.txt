@@ -1,0 +1,18 @@
+== 2006-04-20 03:48:23  Orbit release and immediate re-press  (E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\orbit.txt)
+   Orbit release and immediate re-press: 12 steps from E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\orbit.txt
+   Recovery save: .\Saves\Repro_00006064_63228021\Restore.ess (load "Repro_00006064_63228021\Restore")
+   fixed step 1/240 s
+   PASS  player.GetAngle Z = 0.0000  (expected == 0 +- 0.1)
+   screenshot Repro_held.png
+   player.GetAngle Z = 34.3775
+   player.IsThirdPerson = 1.0000
+   PASS  player.GetAngle Z = 34.3775  (expected == 34.3775 +- 0.2)
+   screenshot Repro_end.png
+   Orbit release and immediate re-press: PASS (2 passed, 0 failed, 0 errors)
+
+
+rel=355 kbd dik=0x13 sc=21 down
+rel=718 kbd dik=0x13 sc=21 up
+rel=719 mouse dx=300 dy=0
+rel=720 kbd dik=0x13 sc=21 down
+rel=732 kbd dik=0x13 sc=21 up

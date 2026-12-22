@@ -1,0 +1,9 @@
+@repro S-7 Phase 2: load s7_proj without S7MissingSpell.esp
+@fps 60
+@keep
+@wait 1s
+@echo About to load s7_proj (expect 0xC0000005 at MagicProjectile.cpp:211)
+load s7_proj
+@wait load
+@wait 2s
+@echo Done: S-7 did not crash.

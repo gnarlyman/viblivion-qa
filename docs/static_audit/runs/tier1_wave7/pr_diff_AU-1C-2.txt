@@ -1,0 +1,129 @@
+===== PR gnarlyman/viblivion#16: Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision) =====
+diff --git a/src/Oblivion/AI/Actor.cpp b/src/Oblivion/AI/Actor.cpp
+index 32213dd5..70904f9d 100644
+--- a/src/Oblivion/AI/Actor.cpp
++++ b/src/Oblivion/AI/Actor.cpp
+@@ -11360,16 +11360,8 @@ void Actor::DoTrap(TrapEntry* apTrap, TargetEntry* apTarget)
+     fdamage = fresistance * fdamage;
+     if (fdamage > 0.0f)
+     {
+-#ifdef VIBLIVION
+-        const float fRefTrapStep = 1.0f / 60.0f;
+-        const bool bUseHavokTrapStep = bhkWorld::QDeltaTime() > 0.0f
+-            && (bhkWorld::bFixedStepInterp || (appTimer.GetSeconds() > 0.0f && fRefTrapStep - appTimer.GetSeconds() > 1e-3f));
+-        if (bcontinuous)
+-            fdamage = (bUseHavokTrapStep ? bhkWorld::QDeltaTime() : appTimer.GetSeconds()) * fvelScale * fdamage;
+-#else
+         if (bcontinuous)
+             fdamage = appTimer.GetSeconds() * fvelScale * fdamage;
+-#endif
+         DoDamage(fdamage, 0.0f, 0);
+         float half = GetHeight() * 0.5;
+         NiPoint3 up;
+@@ -11421,18 +11413,8 @@ void Actor::DoTrap(TrapEntry* apTrap, TargetEntry* apTarget)
+             {
+                 if (fpushBack > 1000.0)
+                     fpushBack = 1000.0f;
+-#ifdef VIBLIVION
+-                if (bcontinuous)
+-                {
+-                    float fPushStep = bUseHavokTrapStep ? bhkWorld::QDeltaTime() : appTimer.GetSeconds();
+-                    if (bUseHavokTrapStep && fRefTrapStep - fPushStep > 1e-3f)
+-                        fPushStep = fRefTrapStep;
+-                    fpushBack = fPushStep * fvelScale * fpushBack;
+-                }
+-#else
+                 if (bcontinuous)
+                     fpushBack = appTimer.GetSeconds() * fvelScale * fpushBack;
+-#endif
+                 if (apTrap->QCollidable())
+                 {
+                     NiPoint3 dir;
+@@ -16030,7 +16012,7 @@ void Actor::Update(float afDelta)
+                     pbhkCharCont->eWantState = HK_CHARACTER_ON_GROUND;
+                 }
+             }
+-            else if (benteringWater && pbhkCharCont->fFallTime >= 0.5f && pbhkCharCont->OutVelocity(2) < -1.0f)
++            else if (benteringWater && pbhkCharCont->fFallTime > 0.5f && pbhkCharCont->OutVelocity(2) < -1.0f)
+             {
+                 float speed = pbhkCharCont->OutVelocity(2);
+                 float volume = 1.0f;
+
+===== PR gnarlyman/viblivion#41: Resurrect: drop the ExtraPackage that shares a deleted created package (G-156) =====
+diff --git a/src/Oblivion/AI/Actor.cpp b/src/Oblivion/AI/Actor.cpp
+index 1d99a3f7..c2935e58 100644
+--- a/src/Oblivion/AI/Actor.cpp
++++ b/src/Oblivion/AI/Actor.cpp
+@@ -10555,6 +10555,13 @@ void Actor::Resurrect(bool abResetInventory, bool abAttach3D, bool abGetupResure
+     bDeadFlag = 0;
+     if (this != pPlayer)
+     {
++#ifdef VIBLIVION
++        // Port fix: ~LowProcess deletes a created current package, but NullOutActorsPackage only clears ExtraPackage for actors still
++        // in a process list, and this actor was just removed. Drop the shared ExtraPackage so a later save does not read freed memory.
++        if (pCurrentProcess && pCurrentProcess->pCurrentPackage && pCurrentProcess->pCurrentPackage->GetIsCreated()
++            && pCurrentProcess->pCurrentPackage == m_Extra.GetPackageExtra())
++            m_Extra.RemovePackageExtra();
++#endif
+         if (pCurrentProcess)
+             g_processManager.RemoveReference(this, pCurrentProcess->GetProcessLevel());
+         delete pCurrentProcess;
+
+===== PR gnarlyman/viblivion#43: Clear an arrow's shooter when the shooter is destroyed (G-162) =====
+diff --git a/src/Oblivion/AI/Actor.cpp b/src/Oblivion/AI/Actor.cpp
+index 1d99a3f7..c6099da9 100644
+--- a/src/Oblivion/AI/Actor.cpp
++++ b/src/Oblivion/AI/Actor.cpp
+@@ -11067,6 +11067,9 @@ Actor::~Actor()
+                 pPathBuilder->RemovePathForActor(this);
+             CleanUpOtherMobileObjects(true);
+             g_processManager.ReferDestructorNullOut(this);
++#ifdef VIBLIVION  // Port fix (G-162): arrows this actor fired must not keep a pointer to it
++            ArrowProjectile::ClearShooter(this);
++#endif
+             SpectatorEventsRunning.RemoveActor(this);
+             g_processManager.NullOutActorInCrimeList(this);
+             if (GetCurrentAIProcess())
+
+===== PR new-coke/viblivion#115: Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation =====
+diff --git a/src/Oblivion/AI/Actor.cpp b/src/Oblivion/AI/Actor.cpp
+index 1d99a3f7..09d3824b 100644
+--- a/src/Oblivion/AI/Actor.cpp
++++ b/src/Oblivion/AI/Actor.cpp
+@@ -11369,16 +11369,8 @@ void Actor::DoTrap(TrapEntry* apTrap, TargetEntry* apTarget)
+     fdamage = fresistance * fdamage;
+     if (fdamage > 0.0f)
+     {
+-#ifdef VIBLIVION
+-        const float fRefTrapStep = 1.0f / 60.0f;
+-        const bool bUseHavokTrapStep = bhkWorld::QDeltaTime() > 0.0f
+-            && (bhkWorld::bFixedStepInterp || (appTimer.GetSeconds() > 0.0f && fRefTrapStep - appTimer.GetSeconds() > 1e-3f));
+-        if (bcontinuous)
+-            fdamage = (bUseHavokTrapStep ? bhkWorld::QDeltaTime() : appTimer.GetSeconds()) * fvelScale * fdamage;
+-#else
+         if (bcontinuous)
+             fdamage = appTimer.GetSeconds() * fvelScale * fdamage;
+-#endif
+         DoDamage(fdamage, 0.0f, 0);
+         float half = GetHeight() * 0.5;
+         NiPoint3 up;
+@@ -11430,18 +11422,8 @@ void Actor::DoTrap(TrapEntry* apTrap, TargetEntry* apTarget)
+             {
+                 if (fpushBack > 1000.0)
+                     fpushBack = 1000.0f;
+-#ifdef VIBLIVION
+-                if (bcontinuous)
+-                {
+-                    float fPushStep = bUseHavokTrapStep ? bhkWorld::QDeltaTime() : appTimer.GetSeconds();
+-                    if (bUseHavokTrapStep && fRefTrapStep - fPushStep > 1e-3f)
+-                        fPushStep = fRefTrapStep;
+-                    fpushBack = fPushStep * fvelScale * fpushBack;
+-                }
+-#else
+                 if (bcontinuous)
+                     fpushBack = appTimer.GetSeconds() * fvelScale * fpushBack;
+-#endif
+                 if (apTrap->QCollidable())
+                 {
+                     NiPoint3 dir;
+

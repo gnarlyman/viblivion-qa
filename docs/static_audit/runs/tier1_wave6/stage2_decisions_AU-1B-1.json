@@ -1,0 +1,50 @@
+{
+  "cluster_id": "au1b1",
+  "audit_unit_id": "AU-1B-1",
+  "killed_leads": [
+    {
+      "lead_id": "AU-1B-1-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Loop invariant guarantees non-empty BSSimpleList after bounded RemoveHead",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/InventoryChanges.cpp:842-869,1087-1118 + src/TESShared/TESRace.cpp:1544-1553 (BSSimpleList::CountItems) + src/TESShared/BSSimpleList.inl:90-93,113-124 (IsEmpty/RemoveHead). Both passes enforce iTotal >= 1 (lines 843, 1087) and pNode->CountItems() >= 1 (lines 846, 1090) before while ((UInt32)iTotal < pNode->CountItems()). Since each RemoveHead() removes at most 1 non-null item, CountItems() >= iTotal >= 1 holds on loop exit, making pNode->IsEmpty() at lines 865 and 1114 mathematically unreachable; pNode is never deleted prior to lines 872 and 1121."
+    },
+    {
+      "lead_id": "AU-1B-1-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Whole-tree search confirms exactly 3 callers of InventoryChanges::RemoveAllObjectsWorn: (1) TESNPC::InitDefaultWorn (src/TESShared/TESNPC.cpp:2758-2765) and (2) TESCreature::InitDefaultWorn (src/TESShared/TESCreature.cpp:1125-1132) immediately zero SetCurrentAmmo/Shield/Torch/Weapon(0); (3) Script::SetLevelFunction (src/TESShared/TESScriptFunctions.cpp:8952-8960) runs RemoveDefaultLeveledItems (InventoryChanges.cpp:4199-4239, touches only pListofChanges) -> InitLeveledItems -> InitDefaultWorn, where IsCurrentWeaponBow() reads only a bool flag, RemoveWeapon() (TESObjectREFR.cpp:6799-6842) queries biped/InventoryChanges rather than BaseProcess::pWeapon->pExtraObjectList, and SetCurrentWeapon(0,0) (MiddleHighProcess.cpp:1020-1026) calls ItemChange::~ItemChange() (InventoryChanges.cpp:332-338) which only calls pExtraObjectList->RemoveAll() without dereferencing or deleting ExtraDataList* pointers."
+    },
+    {
+      "lead_id": "AU-1B-1-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Flag-guarded post-loop path guarantees non-null member pointer",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/InventoryChanges.cpp:6267,6578,6628,6757,6766-6774. Reaching line 6772 (pitem->pExtraObjectList->RemoveAll()) requires iBase != 0 at line 6766 and iBase + pitem->iNumber == 0 at line 6770, which requires pitem != nullptr and bPartial == true. The sole assignment bPartial = true (line 6757) is strictly inside if (ainumber > 0 && pitem->pExtraObjectList && !pitem->pExtraObjectList->IsEmpty()) (line 6578), and no statement between lines 6578 and 6772 nulls or deletes pitem->pExtraObjectList (Remove() at line 6628 leaves the head BSSimpleList allocated)."
+    },
+    {
+      "lead_id": "AU-1B-1-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "Whole-tree search of var/audit_tree/src confirms InventoryChanges::RemoveItemByType (src/TESShared/InventoryChanges.cpp:3823) has exactly one caller: TESObjectREFR::RemoveItemType (src/TESShared/TESObjectREFR.cpp:1076, TESObjectREFR.h:659 virtual slot 41), which has zero callers anywhere in Oblivion64.exe. The infinite loop on iCount == 0 and unchecked HasContainer() in GetObjectbyType:3337 are real local defects but completely unreachable (dormant_shunt)."
+    }
+  ],
+  "survived_packets": [
+    "PKT-au1b1-01",
+    "PKT-au1b1-02",
+    "PKT-au1b1-03",
+    "PKT-au1b1-04",
+    "PKT-au1b1-05",
+    "PKT-au1b1-06",
+    "PKT-au1b1-07",
+    "PKT-au1b1-08",
+    "PKT-au1b1-09",
+    "PKT-au1b1-10"
+  ]
+}

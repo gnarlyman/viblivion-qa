@@ -1,0 +1,224 @@
+@repro Camera tap width and time precision 60
+@fps 60
+@view first
+@wait 0.5s
+@view first
+@wait 24f
+@echo width1 sample0
+@press pov
+@wait 1f
+@release pov
+@wait 24f
+@expect player.IsThirdPerson == 1
+@screenshot first
+@view first
+@wait 24f
+@echo width1 sample1
+@press pov
+@wait 1f
+@release pov
+@wait 24f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width1 sample2
+@press pov
+@wait 1f
+@release pov
+@wait 24f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width1 sample3
+@press pov
+@wait 1f
+@release pov
+@wait 24f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width2 sample0
+@press pov
+@wait 2f
+@release pov
+@wait 23f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width2 sample1
+@press pov
+@wait 2f
+@release pov
+@wait 23f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width2 sample2
+@press pov
+@wait 2f
+@release pov
+@wait 23f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width2 sample3
+@press pov
+@wait 2f
+@release pov
+@wait 23f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width3 sample0
+@press pov
+@wait 3f
+@release pov
+@wait 22f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width3 sample1
+@press pov
+@wait 3f
+@release pov
+@wait 22f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width3 sample2
+@press pov
+@wait 3f
+@release pov
+@wait 22f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width3 sample3
+@press pov
+@wait 3f
+@release pov
+@wait 22f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width4 sample0
+@press pov
+@wait 4f
+@release pov
+@wait 21f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width4 sample1
+@press pov
+@wait 4f
+@release pov
+@wait 21f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width4 sample2
+@press pov
+@wait 4f
+@release pov
+@wait 21f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width4 sample3
+@press pov
+@wait 4f
+@release pov
+@wait 21f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width8 sample0
+@press pov
+@wait 8f
+@release pov
+@wait 17f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width8 sample1
+@press pov
+@wait 8f
+@release pov
+@wait 17f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width8 sample2
+@press pov
+@wait 8f
+@release pov
+@wait 17f
+@expect player.IsThirdPerson == 1
+@view first
+@wait 24f
+@echo width8 sample3
+@press pov
+@wait 8f
+@release pov
+@wait 17f
+@expect player.IsThirdPerson == 1
+@screenshot last
+@view first
+@wait 0.5s
+set gamehour to 3
+set timescale to 0.1
+@echo hour3 scale0.1
+@let start = GameHour
+@wait 1s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 0.1 +- 0.01200
+set gamehour to 5
+set timescale to 0.1
+@echo hour5 scale0.1
+@let start = GameHour
+@wait 1s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 0.1 +- 0.01200
+set gamehour to 9
+set timescale to 0.1
+@echo hour9 scale0.1
+@let start = GameHour
+@wait 1s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 0.1 +- 0.01200
+set gamehour to 17
+set timescale to 0.2
+@echo hour17 scale0.2
+@let start = GameHour
+@wait 1s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 0.2 +- 0.01200
+set gamehour to 17
+set timescale to 0.21
+@echo hour17 scale0.21
+@let start = GameHour
+@wait 1s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 0.21 +- 0.01200
+set gamehour to 17
+set timescale to 1
+@echo hour17 scale1
+@let start = GameHour
+@wait 1s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 1 +- 0.01200
+set gamehour to 17
+set timescale to 30
+@echo hour17 scale30
+@let start = GameHour
+@wait 1s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 30 +- 0.30000
+set gamehour to 17
+set timescale to 0
+@echo hour17 scale0
+@let start = GameHour
+@wait 1s
+@print (GameHour - $start) * 3600
+@expect (GameHour - $start) * 3600 == 0 +- 0.01200

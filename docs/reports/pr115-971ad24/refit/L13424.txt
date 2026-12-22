@@ -1,0 +1,44 @@
+== 2006-04-20 03:48:33  Resume after console pauses  (E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\clock31_300.txt)
+   Resume after console pauses: 9 steps from E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\clock31_300.txt
+   Recovery save: .\Saves\Repro_00003DDC_63328D16\Restore.ess (load "Repro_00003DDC_63328D16\Restore")
+   fixed step 1/60 s
+   $t = 20.0000  (GameHour)
+   (GameHour - $t) * 3600 = 179.9973
+   GameHour = 20.0500
+   PASS  (GameHour - $t) * 3600 = 179.9973  (expected == 180 +- 0.012)
+   screenshot Repro_end.png
+   Resume after console pauses: PASS (1 passed, 0 failed, 0 errors)
+
+
+rel=80 kbd dik=0x29 sc=53 down
+rel=81 kbd dik=0x29 sc=53 up
+rel=102 kbd dik=0x29 sc=53 down
+rel=103 kbd dik=0x29 sc=53 up
+rel=133 kbd dik=0x29 sc=53 down
+rel=134 kbd dik=0x29 sc=53 up
+rel=155 kbd dik=0x29 sc=53 down
+rel=156 kbd dik=0x29 sc=53 up
+rel=186 kbd dik=0x29 sc=53 down
+rel=187 kbd dik=0x29 sc=53 up
+rel=208 kbd dik=0x29 sc=53 down
+rel=209 kbd dik=0x29 sc=53 up
+rel=239 kbd dik=0x29 sc=53 down
+rel=240 kbd dik=0x29 sc=53 up
+rel=261 kbd dik=0x29 sc=53 down
+rel=262 kbd dik=0x29 sc=53 up
+rel=292 kbd dik=0x29 sc=53 down
+rel=293 kbd dik=0x29 sc=53 up
+rel=314 kbd dik=0x29 sc=53 down
+rel=315 kbd dik=0x29 sc=53 up
+rel=345 kbd dik=0x29 sc=53 down
+rel=346 kbd dik=0x29 sc=53 up
+rel=367 kbd dik=0x29 sc=53 down
+rel=368 kbd dik=0x29 sc=53 up
+rel=398 kbd dik=0x29 sc=53 down
+rel=399 kbd dik=0x29 sc=53 up
+rel=420 kbd dik=0x29 sc=53 down
+rel=421 kbd dik=0x29 sc=53 up
+rel=451 kbd dik=0x29 sc=53 down
+rel=452 kbd dik=0x29 sc=53 up
+rel=473 kbd dik=0x29 sc=53 down
+rel=474 kbd dik=0x29 sc=53 up

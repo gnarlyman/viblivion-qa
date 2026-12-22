@@ -1,0 +1,42 @@
+# Dialogue voice pause/resume test: talk to Tertullian Verus (0001D20A) in ICMarketDistrictThreeBrothersTradeGoods; while his spoken greeting voice line is playing, press Escape (0x01) to open PauseMenu, wait 60 frames (~1 s), press Escape again to unpause, and observe whether the voice audio resumes for the remainder of the line.
+# shot: facing_merchant @1820
+# shot: dialogue_speaking_before_pause @1900
+# shot: paused_menu @1940
+# shot: dialogue_after_unpause @2000
+# shot: dialogue_later @2150
+# shot: dialogue_end @2280
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+808 key_down 0x29
+812 key_up 0x29
+820 paste tgm\nset Tutorials.PersuasionHelp to 4\ncoc ICMarketDistrictThreeBrothersTradeGoods
+1084 key_down 0x29
+1088 key_up 0x29
+1322 key_down 0x29
+1326 key_up 0x29
+1334 paste prid 0001D20A\nSetRestrained 1\nSetPos x 210.3\nSetPos y 104.8\nSetAngle z 235.5\nplayer.moveto 0001D20A -43 -9 0
+1604 key_down 0x29
+1608 key_up 0x29
+1670 key_down 0x29
+1674 key_up 0x29
+1682 paste player.setangle z 75.5\nplayer.setangle x 5
+1788 key_down 0x29
+1792 key_up 0x29
+1824 key_down 0x39
+1828 key_up 0x39
+1915 key_down 0x01
+1919 key_up 0x01
+1975 key_down 0x01
+1979 key_up 0x01

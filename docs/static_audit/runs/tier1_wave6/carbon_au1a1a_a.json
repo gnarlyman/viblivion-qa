@@ -1,0 +1,242 @@
+{
+  "batch": "au1a1a_a",
+  "conversation_id": "c69327b7-cefb-4014-ab2b-3a16f5531e18",
+  "results": [
+    {
+      "packet_id": "PKT-au1a1a-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps PrepForLoadSave(pFile, apFileName, ACTION_LOAD) opens pFile in place or returns pFile when pFile != nullptr so pFile->Seek advances the active load stream.",
+          "2. Caller/Precondition defense (FP-004): Line 1749 gates the reset block on !pDataHandler->IsFormIDCreated(pform->GetFormID()) (< 0xFF000000), filtering out runtime-spawned 0xFFxxxxxx summoned actors and magic projectiles; perhaps InitObject(pform, iresetobject, true) can never return false on non-created (< 0xFF000000) forms.",
+          "3. Platform/Preprocessor/Dedup defense: Perhaps line 1768 lies inside a dead #ifdef XENON block or is already repaired by open PR #144's TESSaveLoadGame::LoadGame refactor."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. TESSaveLoadGame.cpp:1347 stores PrepForLoadSave's result in a distinct local BSFile* pNewFile without updating pFile, and PrepForLoadSave case 1 (ACTION_LOAD, :2525-2528, :2590-2597) only copies apFile->pFileName and allocates/opens a brand-new BSFile* pNewFile, leaving pFile == nullptr on Quickload (:2209) / Script::LoadGame (TESScriptFunctions.cpp:1006) or an unopened SaveGameFile* on LoadgameMenu::ConfirmLoadGame (LoadMenu.cpp:79). All sibling skip branches in LoadGame (:1478, :1607, :1674, :1730) call pNewFile->Seek. 2. TESDataHandler::IsFormIDCreated (TESDataHandler.cpp:1654-1657) only checks aiFormID >= 0xFF000000, so ESP/ESM-defined MobileObject forms (< 0xFF000000) enter line 1749 whenever (UInt16)curFlags & (UInt16)~header.iFlags & 0xFFF != 0 (e.g. CHANGE_REFR_SCALE 0x10 present in session curFlags but absent in target save header.iFlags). When pCurrentProcess is null entering InitObject (:5457-5461), InitObject allocates LowProcess and returns false if !pmob->ChangeProcessLevel(); MagicProjectile::ChangeProcessLevel (MagicProjectile.cpp:95-100) deletes this and returns false whenever !tes->IsCellLoaded(GetParentCell(), true), and Actor::ChangeProcessLevel (Actor.cpp:1756-1760) deletes this and returns false when enewLevel == 2 && CheckSummonedActor(). 3. Active Windows x64 code on 81c0ecd; PR #144 edits LoadGame but leaves line 1768 untouched (OVERLAPS_OPEN_PR(#144)_STILL_PRESENT)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::LoadGame calls pFile->Seek instead of pNewFile->Seek after !InitObject, causing null-deref crash or load stream desynchronization",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:2209 / src/TESShared/TESScriptFunctions.cpp:1006): Quickload or console `load` invokes `TESSaveLoadGame::LoadGame(0, name, false)` with `pFile == nullptr` (or `LoadMenu.cpp:79` passes an unopened `SaveGameFile*`).",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:1347, 2590-2597): `PrepForLoadSave(pFile, apFileName, ACTION_LOAD)` opens and returns `BSFile* pNewFile`, leaving `pFile` either `nullptr` or unopened.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:1740-1764): For a non-created (`< 0xFF000000`) `MobileObject` with low-12-bit `curFlags` absent from `header.iFlags` (`iresetobject != 0`), `LoadGame` runs `ResetObject`, `pform->InitItem()`, and `InitObject(pform, iresetobject, true)`.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:5457-5461 -> src/Oblivion/Magic/MagicProjectile.cpp:95-100): `InitObject` assigns `new LowProcess()` and calls `pmob->ChangeProcessLevel()`, which deletes `pform` and returns `false` (unloaded parent cell on `MagicProjectile`, or `enewLevel == 2 && CheckSummonedActor()` on `Actor.cpp:1756-1760`).",
+          "T4 (src/TESShared/TESSaveLoadGame.cpp:1765-1770): `if (!InitObject(...))` executes `pFile->Seek(header.iSize, NiFile::ms_iSeekCur)` instead of `pNewFile->Seek(...)`, crashing immediately with `0xC0000005` when `pFile == nullptr` or leaving `pNewFile` unadvanced at the deleted record's payload when `pFile != nullptr` (while `continue` also skips `m_cCurrentVersion = m_cMinorVersion` at `:1827`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (defining one non-0xFF MagicProjectile PMIS ref 0x01000800 in an unloaded interior cell, or summoned Actor ref)",
+          "standalone_repro_steps": [
+            "1. Launch unmodified `Oblivion64.exe --guard-heap 1` with the minimal `.esp` active and run `coc TestingHall` so the interior cell holding `0x01000800` is unloaded.",
+            "2. In console, run `prid 01000800`, `setpos z 10`, and `save base_proj` so `base_proj.ess` records `0x01000800` with `CHANGE_REFR_MOVE` (`0x04`) and non-zero `header.iSize`.",
+            "3. In console, run `prid 01000800`, `setscale 1.25`, and `pcb` so current session `curFlags` adds `CHANGE_REFR_SCALE` (`0x10`, giving `iresetobject = 0x10`) while `0x01000800`'s cell remains unloaded with `pCurrentProcess == nullptr`.",
+            "4. Run console `load base_proj` (passes `pFile == nullptr`) to trigger the `0xC0000005` null dereference; repeat via the in-game Load Menu (`pFile != nullptr` unopened `SaveGameFile*`) to observe subsequent `LoadFormHeader` stream desynchronization."
+          ],
+          "confirming_oracle": "Log/console emits `InitObject deleted form 01000800...` immediately followed by deterministic `0xC0000005` access violation at `TESSaveLoadGame::LoadGame` (`TESSaveLoadGame.cpp:1768`) with `rcx == 0` on `pFile->Seek`, and stream desynchronization / corrupted form headers when loaded via `LoadgameMenu`.",
+          "falsifying_oracle": "Console `load base_proj` emits `InitObject deleted form...` and completes `LoadGame` cleanly with no `0xC0000005` fault and intact post-record form loading."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:TESSaveLoadGame::LoadGame",
+            "reason": "Audit all sibling record-skip `Seek` + `continue` branches in `LoadGame` (lines 1478, 1607, 1674, 1730) to ensure every skip uses `pNewFile->Seek`, cleans stale `m_pChanges` if needed, and restores `m_cCurrentVersion = m_cMinorVersion`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:TESSaveLoadGame::RevertCurrentChanges",
+            "reason": "Calls `ResetObject` + `InitItem` + `InitObject` (line 6456+) on non-created forms; verify `!InitObject` return handling does not touch `pform` after `ChangeProcessLevel` self-deletion."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::LoadGame` Calls `pFile->Seek` Instead of `pNewFile->Seek` on `!InitObject`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLogStats)`, `PrepForLoadSave(pFile, apFileName, ACTION_LOAD)` (`src/TESShared/TESSaveLoadGame.cpp:1347, 2590-2597`) allocates and opens a separate `BSFile* pNewFile`, leaving `pFile` either `nullptr` (`Quickload`, console `load`, OBSE `LoadGameEx`) or an unopened `SaveGameFile*` (`LoadgameMenu`, `MainMenu`). When resetting a non-created (`< 0xFF000000`) form causes `InitObject(pform, iresetobject, true)` to delete `pform` and return `false`, line 1768 calls `pFile->Seek(header.iSize, NiFile::ms_iSeekCur)` instead of `pNewFile->Seek(...)`, faulting with `0xC0000005` when `pFile == nullptr` or failing to advance `pNewFile` past `header.iSize` payload bytes when `pFile != nullptr` (while `continue` also skips `m_cCurrentVersion = m_cMinorVersion` at `:1827`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESSaveLoadGame.cpp:2209` / `src/TESShared/TESScriptFunctions.cpp:1006`):** `Quickload` or console `load` calls `LoadGame(0, name, false)` with `pFile == nullptr`.\n- **T1 (`src/TESShared/TESSaveLoadGame.cpp:1347, 2590-2597`):** `PrepForLoadSave` opens and returns `pNewFile`; `pFile` stays `nullptr`.\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:1740-1765`):** A non-`0xFF` `MobileObject` with low-12-bit `curFlags` cleared by `header.iFlags` enters `ResetObject` -> `InitItem` -> `InitObject(pform, iresetobject, true)`.\n- **T3 (`src/TESShared/TESSaveLoadGame.cpp:5457-5461`, `src/Oblivion/Magic/MagicProjectile.cpp:95-100`):** `InitObject` creates a `LowProcess` and calls `ChangeProcessLevel()`, which deletes `this` and returns `false`.\n- **T4 (`src/TESShared/TESSaveLoadGame.cpp:1768`):** `pFile->Seek(header.iSize, NiFile::ms_iSeekCur)` dereferences `nullptr` (`0xC0000005`) or seeks the unopened menu `SaveGameFile*` and desynchronizes `pNewFile`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` placing a non-`0xFF` `MagicProjectile` (`0x01000800`) in an unloaded interior cell.\n- **Steps:** `coc TestingHall` -> `prid 01000800` -> `setpos z 10` -> `save base_proj` -> `setscale 1.25` -> `pcb` -> `load base_proj`.\n- **Oracle:** Confirm `0xC0000005` at `TESSaveLoadGame.cpp:1768` after `InitObject deleted form 01000800` warning (vs clean completion if falsified).\n\n## Proposed Fix & Ripple Surface\n- Replace `pFile->Seek(header.iSize, NiFile::ms_iSeekCur)` at `TESSaveLoadGame.cpp:1768` with `pNewFile->Seek(header.iSize, NiFile::ms_iSeekCur)` and restore `m_cCurrentVersion = m_cMinorVersion` before `continue`.\n- Check sibling skip branches in `LoadGame` (`:1478, :1607, :1674, :1730`) and `!InitObject` handling in `RevertCurrentChanges` (`:6456+`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1a-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller/Precondition defense (FP-004): Perhaps every caller of PrepForLoadSave pre-validates that strlen(pPersonalPath) + strlen(sLocalSavePath) + strlen(asFileName) + strlen(\".ess\") + 40 (\".bak\" x10) < 260 before calling SaveGame or LoadGame.",
+          "2. OS Path-Limit defense: Windows MAX_PATH (260) bounds individual file paths returned by SHGetFolderPathA, preventing BSUtilities::pPersonalPath from overflowing char[260] on its own.",
+          "3. Upstream Deduplication / Open PR defense: S-52 already tracks MAX_PATH issues in Main.cpp, and open PR #144 rewrites PrepForLoadSave under #ifdef VIBLIVION."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Script::SaveGame (TESScriptFunctions.cpp:635-657) and Script::LoadGame (:985-1006) parse up to 512 bytes into pfilename[0x200], copy unchecked into szFilename[0x104] (260 bytes), and pass szFilename straight into SaveGame/LoadGame -> PrepForLoadSave. A 215-byte console save name fits inside szFilename[0x104] without overflowing Script::SaveGame, yet PrepForLoadSave (:2534-2535) writes pPersonalPath (~50-80 bytes) + sLocalSavePath (\"Saves\\\\\", 6 bytes) + 215 + \".ess\" (4) + NUL = 276-306 bytes into char sFileAndPath[260] via unbounded sprintf, and up to +40 additional bytes (10x \".bak\") into sbackupFileAndPath[260] / sbackupFileAndPath2[260] (:2549-2555) via unbounded strcat. Line 2576 also executes strrchr(apFile->pFileName, '\\\\') + 1 without a null check when sLocalSavePath uses '/' separators. 2. SHGetFolderPathA only bounds pPersonalPath alone (< 260), not the post-concatenation path + backup suffixes written into stack buffers before any Win32 file API runs. 3. S-52 is restricted to Main.cpp pPersonalPath init; PR #144 is unmerged on origin/main (81c0ecd), requiring MINT_S_ISSUE with COVERED_BY_OPEN_PR(#144) per Stage-3 rules (and sibling sites BuildSaveGameList:5783, ConvertPCSaveGames:7354, Script::SaveGame:649 remain unfixed even in #144)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::PrepForLoadSave unbounded sprintf/strcat into char[260] stack buffers and unchecked strrchr+1 dereference",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "COVERED_BY_OPEN_PR(#144)",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Misc/Main.cpp:4818-4824): `BSUtilities::pPersonalPath` is initialized to `<CSIDL_PERSONAL>\\My Games\\Oblivion\\` (~50-80 bytes on standard Windows profiles), with `sLocalSavePath` defaulting to `Saves\\` (6 bytes).",
+          "T1 (src/TESShared/TESScriptFunctions.cpp:638-656): Console `save <220-char-name>` copies 220 bytes into `szFilename[0x104]` and calls `pSaveLoadGame->SaveGame(0, szFilename, false)`.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:2520-2535): `PrepForLoadSave` copies `asFileName` into `sTempName[260]` and calls `sprintf(sFileAndPath, \"%s%s%s.ess\", ...)`, writing >= 281 bytes past `char sFileAndPath[260]` onto the stack.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:2547-2556): For `iSaveGameBackupCount` (`1..10`), `strcpy`/`strcat` appends up to 10 `\".bak\"` suffixes (+40 bytes), overflowing `sbackupFileAndPath[260]` and `sbackupFileAndPath2[260]` by up to 55+ bytes and corrupting the `/GS` stack cookie (`0xC0000409` on return)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "1. Launch unmodified `Oblivion64.exe` (`81c0ecd`), enter gameplay (`coc TestingHall`), open the console, and run `save AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA` (220 `'A'` characters).",
+            "2. Optional backup-chain test: run `setini \"iSaveGameBackupCount:General\" 10` and `save` with a 185-character name (`< 200` chars) to confirm `.bak` suffix concatenation alone overflows `sbackupFileAndPath2[260]`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN` `/GS` stack cookie check failure) in `TESSaveLoadGame::PrepForLoadSave` (`TESSaveLoadGame.cpp:2520-2590`).",
+          "falsifying_oracle": "`PrepForLoadSave` bounds-checks the assembled `.ess` / `.bak` path, rejects or truncates overlong names cleanly, and returns to gameplay without stack corruption."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:TESSaveLoadGame::BuildSaveGameList",
+            "reason": "Lines 5773-5783 perform identical unbounded `lstrcpyA`/`lstrcatA`/`sprintf` path assembly into `char[260]` (still unfixed in PR #144); pair with `ConvertPCSaveGames` (`:7354`, also unfixed in PR #144) and `GenerateSaveGameFileName` (`:4851, 4865`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:Script::SaveGame",
+            "reason": "Lines 638-653 (and `Script::LoadGame` lines 988-1003) parse `pfilename[0x200]` (512 bytes) and copy unchecked via `lstrcatA` into `szFilename[0x104]` (260 bytes), overflowing the caller's stack frame on >= 260-char console inputs even after PR #144 merges."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::PrepForLoadSave` `char[260]` Stack Buffer Overflows & Unchecked `strrchr + 1`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `COVERED_BY_OPEN_PR(#144)` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nOn `origin/main` (`81c0ecd`), `TESSaveLoadGame::PrepForLoadSave` (`src/TESShared/TESSaveLoadGame.cpp:2520-2589`) formats `BSUtilities::pPersonalPath + sLocalSavePath + sTempName + \".ess\"` and up to 10 chained `\".bak\"` suffixes (+40 bytes) into fixed `char[260]` stack arrays (`sFileAndPath`, `sbackupFileAndPath`, `sbackupFileAndPath2`, `psavesDirectory`) via unbounded `strcpy`, `strcat`, and `sprintf`, smashing the stack frame (`/GS` `0xC0000409`) whenever combined length reaches 260 bytes. Line 2576 also dereferences `strrchr(apFile->pFileName, '\\\\') + 1` (`0x1`) if `pFileName` contains only `'/'` separators. Tracked until open PR `#144` merges; note sibling sites `BuildSaveGameList:5783`, `ConvertPCSaveGames:7354`, `Script::SaveGame:649`, and `Script::LoadGame:999` remain unfixed even in `#144`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/Misc/Main.cpp:4818-4824`):** `BSUtilities::pPersonalPath` + `sLocalSavePath` (`\"Saves\\\\\"`) occupies ~55-85 bytes.\n- **T1 (`src/TESShared/TESScriptFunctions.cpp:638-656`):** Console `save <220-char-name>` passes a 220-byte `szFilename` to `SaveGame(0, szFilename, false)`.\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:2534-2535`):** `sprintf(sFileAndPath, \"%s%s%s.ess\", ...)` writes >= 280 bytes into `char sFileAndPath[260]`.\n- **T3 (`src/TESShared/TESSaveLoadGame.cpp:2549-2556`):** Backup loop appends up to 10 `\".bak\"` suffixes (+40 bytes) into `sbackupFileAndPath2[260]`, tripping `/GS` (`0xC0000409`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1`, no external fixtures.\n- **Steps:** Launch `Oblivion64.exe`, `coc TestingHall`, run console `save <220 'A' chars>`.\n- **Oracle:** Confirm `0xC0000409` `/GS` stack overrun in `TESSaveLoadGame::PrepForLoadSave` (vs clean path-length rejection once `#144` lands).\n\n## Proposed Fix & Ripple Surface\n- Replace fixed `char[260]` `strcpy`/`strcat`/`sprintf` assembly in `PrepForLoadSave` with `std::string` + explicit `MAX_PATH` validation (including `.bak`/`.obse` suffixes) and null-safe `\\'/` separator lookup (as in PR `#144`).\n- Apply paired bounds fixes to `BuildSaveGameList` (`:5773-5783`), `ConvertPCSaveGames` (`:7354`), `Script::SaveGame` (`TESScriptFunctions.cpp:638-653`), and `Script::LoadGame` (`:988-1003`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1a-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Upstream Deduplication defense: S-1 already tracks UInt16 overflow inside ExtraDataList::GetSaveSize(); perhaps fixing S-1 prevents isize from ever wrapping in TESSaveLoadGame::SaveGame and UnloadForm.",
+          "2. Buffer-Allocator Rescue defense (FP-008): Perhaps TESSaveLoadGame::CreateBuffer(isize) allocates from a pre-sized >= 64 KB scratch slab rather than exact isize bytes, preventing a heap buffer overflow when isize wraps to 1..43.",
+          "3. Caller/Precondition defense (FP-004): Perhaps GetInitialDataSaveSize is always 0 for forms capable of reaching 65,492..65,535 bytes in GetSaveSize, or GetSaveSize step sizes skip over the 36-44 byte wrap window."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Even if S-1 is fixed so ExtraDataList::GetSaveSize and pform->GetSaveSize(flags) return an exact, unwrapped UInt16 in [0xFFD4..0xFFFF] (65,492..65,535 bytes), TESSaveLoadGame::SaveGame (:1018-1019) and UnloadForm (:5873-5874) execute `UInt16 isize = pform->GetSaveSize(...); isize += GetInitialDataSaveSize(...);` in 16-bit arithmetic, wrapping modulo 65,536 to [0..43]. 2. Per FP-008 and Block 4, CreateBuffer(isize) allocates a per-form slab sized to `isize` (and `isize + 4` in UnloadForm), while SaveGameData (:540-546) executes raw `memcpy(m_pBuffer, apData, aiSize)` with no slab-end bounds check\u2014overwriting ~64 KB past a 1..47 byte heap block (deterministic 0xC0000005 under --guard-heap 1) and writing truncated `isize` (or 0 bytes when `isize == 0`) into `.ess`! 3. GetInitialDataSaveSize (:3272-3292) returns 0x24 (36 bytes) for any created container/actor (`aiFlags & 2`) and 0x2C (44 bytes) for any cross-cell moved ref (`aiFlags & 0x8000000C`); distinct inventory ItemChange entries grow container GetSaveSize in ~12-25 byte increments, guaranteeing values inside the 36-44 byte wrap window [65,492..65,535]."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::SaveGame and UnloadForm wrap UInt16 isize when adding GetInitialDataSaveSize, causing ~64 KB heap buffer overflow and .ess truncation",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:3284-3288): A spawned container/actor (`flags & 2`, `GetInitialDataSaveSize == 0x24` = 36 bytes) or moved container/actor (`flags & 0x8000000C`, `GetInitialDataSaveSize == 0x2C` = 44 bytes) accumulates inventory/extra-data entries such that `pform->GetSaveSize(flags)` returns an unwrapped `UInt16` in `[65492..65535]` (e.g. `0xFFE6` = 65,510).",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:1018-1019 / 5873-5874): `SaveGame` (on save) or `UnloadForm` (on cell eviction / `pcb`) computes `UInt16 isize = 0xFFE6; isize += 0x24;`, wrapping 16-bit `isize` to `0x000A` (10 bytes).",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:1023-1027 / 5902): `SaveGame` writes `isize = 10` into the `.ess` record header and allocates a 10-byte heap slab via `CreateBuffer(10)` (`UnloadForm` allocates 14 bytes via `CreateBuffer(10 + 4)`).",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:1028-1029, 540-546 / 5904-5905): `SaveInitialData` (36 bytes) + `pform->SaveGame` (65,510 bytes) call `SaveGameData` (`memcpy` with no bounds check), overwriting 65,536 bytes past the end of the 10-byte heap allocation (`0xC0000005` under `--guard-heap 1`) and writing a corrupt 10-byte record to `.ess` (or silently dropping the entire record when `isize` wraps to `0`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (or standalone @repro console batch adding distinct vanilla item FormIDs / health-modified item stacks to a PlaceAtMe chest)",
+          "standalone_repro_steps": [
+            "1. Launch unmodified `Oblivion64.exe --guard-heap 1`, run `coc TestingHall`, and spawn a created chest via `player.placeatme <ChestBaseID> 1` (`flags & 2`, `GetInitialDataSaveSize == 36` bytes).",
+            "2. Run a `@repro` script adding distinct base items / damaged-weapon stacks to the spawned chest until `chest->GetSaveSize(flags)` falls in `[65500..65535]` (`0xFFDC..0xFFFF`), so `GetSaveSize() + 36` wraps `UInt16` into `[0..35]`.",
+            "3. Execute `save wrap_overflow` to trigger `TESSaveLoadGame::SaveGame`; in a second run, `coc AnvilBay` + `pcb` without saving to trigger `TESSaveLoadGame::UnloadForm`."
+          ],
+          "confirming_oracle": "Immediate `0xC0000005` page-heap write access violation in `TESSaveLoadGame::SaveGameData` (`TESSaveLoadGame.cpp:540-546`) overflowing the `1..35`-byte `CreateBuffer` allocation during `save wrap_overflow` or `pcb` (`UnloadForm`), or 0-byte truncated form payload reported by `savescan` when `isize` wraps to `0`.",
+          "falsifying_oracle": "Both `save wrap_overflow` and `pcb` (`UnloadForm`) handle `GetSaveSize + GetInitialDataSaveSize > 0xFFFF` without any `--guard-heap 1` out-of-bounds write or silent `.ess` record truncation."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:TESSaveLoadGame::UnloadForm",
+            "reason": "Lines 5873-5908 contain the exact same `UInt16 isize` addition wrap before `CreateBuffer(isize + 4)`, corrupting heap memory during normal gameplay cell eviction / `pcb` even when the player never saves; coordinate with `S-1` (`ExtraDataList::GetSaveSize`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:TESSaveLoadGame::SaveGameData",
+            "reason": "Lines 540-546 perform raw `memcpy(m_pBuffer, apData, aiSize)` without tracking or asserting `m_pBufferEnd` capacity allocated by `CreateBuffer`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::SaveGame` & `UnloadForm` `UInt16` Size Addition Wraparound (~64 KB Heap Overflow)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn both `TESSaveLoadGame::SaveGame` (`src/TESShared/TESSaveLoadGame.cpp:1018-1033`) and `TESSaveLoadGame::UnloadForm` (`:5873-5908`), `pform->GetSaveSize(flags)` and `GetInitialDataSaveSize(pform, flags)` (up to `0x2C` = 44 bytes) are summed in `UInt16` precision without overflow checks. Even when `pform->GetSaveSize(flags)` returns a valid, unwrapped `UInt16` in `[65492..65535]` (distinct from `S-1`), adding `GetInitialDataSaveSize` wraps `isize` modulo 65,536 to `[0..43]`, causing `CreateBuffer` to allocate a `1..47`-byte heap block into which `SaveInitialData` + `pform->SaveGame` immediately overwrite ~64 KB of heap memory (or silently drop the entire record when `isize == 0` in `SaveGame`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESSaveLoadGame.cpp:3284-3288`):** Spawned (`flags & 2`, `+0x24`) or moved (`flags & 0x8000000C`, `+0x2C`) container/actor reaches unwrapped `GetSaveSize(flags) == 0xFFE6` (65,510 bytes).\n- **T1 (`src/TESShared/TESSaveLoadGame.cpp:1018-1019` / `5873-5874`):** `UInt16 isize = 0xFFE6; isize += 0x24;` wraps to `0x000A` (10 bytes).\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:1027` / `5902`):** `CreateBuffer(10)` (or `CreateBuffer(14)` in `UnloadForm`) allocates a 10/14-byte heap slab.\n- **T3 (`src/TESShared/TESSaveLoadGame.cpp:1028-1029, 540-546`):** `SaveInitialData` + `pform->SaveGame` write 65,546 bytes into the 10-byte slab (`0xC0000005` under `--guard-heap 1`) and write truncated `isize` to `.ess`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + `@repro` batch / minimal `.esp` populating a `PlaceAtMe` chest to `GetSaveSize` in `[65500..65535]`.\n- **Steps:** `coc TestingHall` -> `player.placeatme <ChestID> 1` -> populate chest into `[65500..65535]` byte range -> `save wrap_overflow` (and `coc AnvilBay` + `pcb` for `UnloadForm`).\n- **Oracle:** Confirm `0xC0000005` page-heap overflow in `TESSaveLoadGame::SaveGameData` (vs clean overflow guard / no OOB write if falsified).\n\n## Proposed Fix & Ripple Surface\n- Widen `isize` computation in `TESSaveLoadGame::SaveGame` (`:1018-1033`) and `UnloadForm` (`:5873-5908`) to `UInt32`, guard `> 0xFFFF` cleanly (or support widened buffer headers in `UnloadForm` + `ReportSaveLimit` / versioned extension in `SaveGame`), and enforce slab-end bounds in `CreateBuffer` / `SaveGameData` (`:540-546`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1a-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Stream-Offset Compensation defense: In TESFile::SetOffset(ioffset + formData.length), GetTESForm() calls ReadFormHeader() which reads sizeof(FORM) == 20 bytes; perhaps that +20 read exactly compensates for omitting + sizeof(FORM) in formData.length + ioffset, leaving apFile at ioffset + 20 + formData.length!",
+          "2. Caller/Writer Precondition defense (FP-004): TESSaveLoadGame::AddCreatedBaseObject (lines 4362-4378) rejects FormIDs < 0xFF000000 when writing 1.2.0416 saves, so perhaps !IsFormIDCreated(formData.iFormID) at line 2325 is permanently unreachable.",
+          "3. Post-Call Resync defense: Perhaps LoadGlobalData seeks apFile to an explicit section-end offset after LoadCreatedBaseObjects(apFile) returns, masking any stream misalignment."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Look at TESFile::SetOffset -> GetTESForm (TESFile.cpp:1340-1362): after m_pFile->Seek(ioffset + formData.length) and ReadFormHeader() (+20 bytes, reaching ioffset + formData.length + 20), GetTESForm() UNCONDITIONALLY calls ReadChunkHeader() (:1360)! In TESFile.cpp:945-961, ReadChunkHeader() either reads sizeof(CHUNK) == 6 more bytes from m_pFile (leaving apFile at ioffset + formData.length + 26, i.e. 6 bytes INTO the next record!) or, if bit 0x00040000 happened to be set in the bogus tail bytes parsed as m_currentform.flags, calls DecompressCurrentForm() on arbitrary payload bytes! 2. As documented at TESDataHandler.cpp:393 (`1.0 - 1.2.0214 created ids still carry the save's compile index; 1.2.0416 moved them to 0xFF`), pre-1.2.0416 Retail Oblivion .ess saves store player-crafted potions/spells/enchantments in CreatedBaseObjects with FormIDs < 0xFF000000\u2014the exact legacy compatibility input for which the `else` branch at line 2356 exists. 3. Even before LoadCreatedBaseObjects returns, for any save with icount >= 2 (and in LoadGlobalData sequentially afterward), iteration i+1 reads apFile->Tell() (:2317) at +6 bytes into record i+1's FORM header. PR #71 modifies lines 2325-2345 of LoadCreatedBaseObjects but leaves line 2356 untouched (OVERLAPS_OPEN_PR(#71)_STILL_PRESENT)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::LoadCreatedBaseObjects skip branch uses TESFile::SetOffset(formData.length + ioffset), misaligning .ess stream by +6 bytes or invoking bogus zlib decompression",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-003",
+        "invariant_axes": [
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:2315-2320): `LoadCreatedBaseObjects(apFile)` reads `ioffset = apFile->Tell()` and a 20-byte `FORM` header (`sizeof(FORM) == 0x14`, `TESForm.h:64-71`) whose payload ends at `ioffset + 20 + formData.length`.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:2325, src/TESShared/TESDataHandler.cpp:393, 1654-1657): On a pre-1.2.0416 Retail `.ess` save (where crafted spells/potions/enchantments carry compile-indexed `iFormID < 0xFF000000`) or edited `.ess`, `IsFormIDCreated(formData.iFormID)` returns `false`.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:2356 -> src/TESShared/TESFile.cpp:1330-1362): The `else` branch calls `pfile->SetOffset(formData.length + ioffset)` (missing `+ sizeof(FORM)`), which seeks `apFile` 20 bytes early into the skipped record's tail and invokes `GetTESForm()` -> `ReadFormHeader()` (+20 bytes) + `ReadChunkHeader()` (`TESFile.cpp:945-961`, +6 bytes or `DecompressCurrentForm()` if bogus `flags & 0x40000`).",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:2317-2320): `apFile` is left at `ioffset + formData.length + 26` (+6 bytes past the next record/section start), corrupting every subsequent record in `LoadCreatedBaseObjects` and `LoadGlobalData`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "pre-1.2.0416 Retail .ess save or minimal sandbox .ess fixture containing 2 CreatedBaseObjects entries (entry 0 with iFormID 0x01000800 < 0xFF000000, entry 1 with iFormID 0xFF000801)",
+          "standalone_repro_steps": [
+            "1. Copy the legacy/sandbox `.ess` fixture (`legacy_created_test.ess`, containing `icount = 2` created `ALCH` records where record 0 has legacy compile-indexed `iFormID = 0x01000800` and record 1 has `iFormID = 0xFF000801`) into the Oblivion Saves directory.",
+            "2. Launch unmodified `Oblivion64.exe --guard-heap 1` and execute console `load legacy_created_test`."
+          ],
+          "confirming_oracle": "Record 0 hits line 2356 and shifts `apFile` +6 bytes into record 1's `FORM` header, causing `LoadCreatedBaseObjects` / `LoadGlobalData` to parse shifted garbage headers (`Could not construct created base object` warning with garbled `iFormID`, corrupted global blocks, or crash inside `DecompressCurrentForm()` / `LoadGame`).",
+          "falsifying_oracle": "Record 0 is skipped with `apFile` positioned at exact offset `ioffset + sizeof(FORM) + formData.length`, record 1 (`0xFF000801`) loads cleanly, and `LoadGame` completes with intact world state."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:TESSaveLoadGame::SaveCreatedBaseObjects",
+            "reason": "Lines 2220-2295 serialize `sizeof(FORM) + formData.length` bytes per created base object; verify exact header+payload framing symmetry with `LoadCreatedBaseObjects` (`:2302-2361`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESFile.cpp:TESFile::SetOffset",
+            "reason": "Audit all other `TESFile::SetOffset` callers wrapping raw `BSFile*` save streams (if any) to ensure `SetOffset` (which primes `GetTESForm()` + `ReadChunkHeader()`) is never used as a raw byte-skip substitute for `apFile->Seek`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::LoadCreatedBaseObjects` Skip Branch Desynchronizes `.ess` Stream via `TESFile::SetOffset`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-003` (`SAVELOAD_SYMMETRY`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `TESSaveLoadGame::LoadCreatedBaseObjects(BSFile* apFile)` (`src/TESShared/TESSaveLoadGame.cpp:2315-2357`), each entry consists of a 20-byte `FORM` header (`sizeof(FORM) == 0x14`) plus `formData.length` payload bytes. When `!pDataHandler->IsFormIDCreated(formData.iFormID)` (hit on legacy Retail v1.0\u20131.2.0214 `.ess` saves whose crafted potions/spells/enchantments used compile-indexed IDs `< 0xFF000000`, per `TESDataHandler.cpp:393`), line 2356 calls `pfile->SetOffset(formData.length + ioffset)`. Because it omits `+ sizeof(FORM)` (20 bytes) AND `TESFile::SetOffset` (`TESFile.cpp:1330-1362`) executes `ReadFormHeader()` (+20 bytes of tail payload) followed by `ReadChunkHeader()` (+6 bytes, or `DecompressCurrentForm()` if bit `0x40000` is set in the tail bytes), `apFile` lands at `ioffset + formData.length + 26`\u20146 bytes past the start of the next record/section\u2014corrupting the rest of `LoadCreatedBaseObjects` and `LoadGlobalData`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESSaveLoadGame.cpp:2317-2320`):** `ioffset = apFile->Tell()` marks a non-`0xFF` created base object record ending at `ioffset + 20 + formData.length`.\n- **T1 (`src/TESShared/TESSaveLoadGame.cpp:2325`):** `IsFormIDCreated(formData.iFormID)` returns `false` (`< 0xFF000000`).\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:2356`, `src/TESShared/TESFile.cpp:1330-1362, 945-961`):** `pfile->SetOffset(formData.length + ioffset)` seeks to `ioffset + formData.length`, parses 20 tail bytes as `FORM`, and reads 6 bytes of the next record via `ReadChunkHeader()` (or invokes `DecompressCurrentForm()`).\n- **T3 (`src/TESShared/TESSaveLoadGame.cpp:2317`):** Next record / `LoadGlobalData` reads from `ioffset + formData.length + 26` (+6 byte misalignment).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + legacy pre-1.2.0416 / sandbox `.ess` fixture (`legacy_created_test.ess`) with `0x01000800` + `0xFF000801` entries in `CreatedBaseObjects`.\n- **Steps:** Place fixture in Saves folder, launch `Oblivion64.exe --guard-heap 1`, run console `load legacy_created_test`.\n- **Oracle:** Confirm +6-byte header misalignment / construction failure on entry 2 and subsequent `LoadGlobalData` corruption (vs clean skip and load if falsified).\n\n## Proposed Fix & Ripple Surface\n- Replace `pfile->SetOffset(formData.length + ioffset)` at `TESSaveLoadGame.cpp:2356` with `apFile->Seek(ioffset + sizeof(FORM) + formData.length, NiFile::ms_iSeekSet)` (with overflow/EOF validation).\n- Verify framing symmetry with `SaveCreatedBaseObjects` (`:2220-2295`) and audit any other `TESFile::SetOffset` calls on `.ess` streams."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

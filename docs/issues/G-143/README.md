@@ -1,7 +1,7 @@
 # G-143: the shock bolt's tail retracts at the frame rate, so lightning vanishes up to 4× sooner at 240 FPS
 
 - **Domain:** Game Issue (`viblivion` High-FPS Parity; original-engine code) / Rendering / Magic (`BoltShaderProperty`). Present on `main` `04cedf5`.
-- **Status:** **FORK PR OPEN — [`gnarlyman/viblivion#31`](https://github.com/gnarlyman/viblivion/pull/31)** (`9c6b237`, base `main`), 2026-12-16.
+- **Status** — **Covered by [#115](https://github.com/new-coke/viblivion/pull/115)** (`b6d8b94`). [fork #31](https://github.com/gnarlyman/viblivion/pull/31) closed. Shock bolts now update on simulation ticks. The closed fork restored 850 ms at 240 FPS. Bolt lifetime on #115 remains unverified.
 - **What players see:** after a shock spell hits, the lightning bolt shrinks away over about 0.4 s at 60 FPS. At 240 FPS it flashes and is gone in about 0.1 s.
 
 | `main` 60 FPS, 650 ms (V#11122) | `main` 240 FPS, 650 ms (V#11120) | fix 240 FPS, 650 ms (V#11127) |

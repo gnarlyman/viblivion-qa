@@ -1,0 +1,255 @@
+{
+  "audit_unit_id": "AU-1D-1",
+  "scanned_files": [
+    "src/OBSE/ArrayVar.cpp",
+    "src/OBSE/ArrayVar.h",
+    "src/OBSE/EventManager.cpp",
+    "src/OBSE/EventManager.h",
+    "src/OBSE/ExpressionEvaluator.cpp",
+    "src/OBSE/ExpressionEvaluator.h",
+    "src/OBSE/FunctionScripts.cpp",
+    "src/OBSE/FunctionScripts.h",
+    "src/OBSE/InternalSerialization.cpp",
+    "src/OBSE/InternalSerialization.h",
+    "src/OBSE/InventoryReference.cpp",
+    "src/OBSE/InventoryReference.h",
+    "src/OBSE/ModTable.cpp",
+    "src/OBSE/ModTable.h",
+    "src/OBSE/Serialization.cpp",
+    "src/OBSE/Serialization.h",
+    "src/OBSE/StringVar.cpp",
+    "src/OBSE/StringVar.h"
+  ],
+  "suppressed_fp_counts": {
+    "FP-001": 0,
+    "FP-002": 1,
+    "FP-003": 1,
+    "FP-004": 2,
+    "FP-005": 2,
+    "FP-006": 4,
+    "FP-007": 0,
+    "FP-008": 0,
+    "FP-009": 0,
+    "FP-010": 0
+  },
+  "leads": [
+    {
+      "lead_id": "AU-1D-1-L01",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/InternalSerialization.cpp",
+      "lines": "35-45",
+      "symbol": "ReadModListFromCoSave",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unchecked UInt16 nameLen (0..65535) is read into a fixed 260-byte stack buffer char name[0x104] followed by name[nameLen] = 0.",
+      "suspected_mechanism": "A malformed or crafted .obse MODS record sets nameLen >= 0x104. ReadRecordData(&name, nameLen) copies up to 65535 bytes past the end of name on the stack and name[nameLen] = 0 performs an out-of-bounds null write, smashing the stack frame / security cookie. Also note SaveModList (line 15) narrows GetActiveModCount() to UInt8 and s_preloadModRefIDs is fixed at [0xFF] (255 entries).",
+      "needed_hops_for_stage2": [
+        "Verify whether Serialization::ReadRecordData enforces any upper bound on length beyond s_chunkHeader.length.",
+        "Check SaveModList caller and GetActiveModCount() return range if expanded plugin limits are enabled."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L02",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/StringVar.cpp",
+      "lines": "327, 369-376",
+      "symbol": "StringVarMap::Load",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unchecked UInt16 strLen (0..65535) from STVR co-save records is read into fixed stack buffer char buffer[kMaxMessageLength] followed by buffer[strLen] = 0.",
+      "suspected_mechanism": "When loading an STVR record with version == 0, strLen is read as an arbitrary UInt16 and passed directly to intfc->ReadRecordData(buffer, strLen) without clamping to sizeof(buffer) - 1, then terminated via buffer[strLen] = 0. Any STVR payload with strLen >= kMaxMessageLength (or a truncated file where ReadRecordData returns fewer bytes than strLen, leaving stale bytes) overflows the stack.",
+      "needed_hops_for_stage2": [
+        "Check the exact definition/value of kMaxMessageLength in var/audit_tree/src/OBSE/.",
+        "Verify whether StringVar::Set / Insert / Replace enforce kMaxMessageLength or allow strings to exceed it before StringVarMap::Save."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L03",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/ArrayVar.cpp",
+      "lines": "1226, 1337-1340, 1361-1364",
+      "symbol": "ArrayVarMap::Load",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unchecked UInt16 strLength (0..65535) is read into std::array<char, kMaxMessageLength> buffer followed by buffer[strLength] = 0 for both string keys and string element values.",
+      "suspected_mechanism": "In ARVR deserialization, both the non-numeric key branch (lines 1337-1339) and the kDataType_String element branch (lines 1361-1363) read an arbitrary UInt16 strLength and copy directly into buffer.data() with no check against buffer.size() - 1, then write buffer[strLength] = 0. Any key or element length >= kMaxMessageLength deterministically smashes the stack (or triggers MSVC checked-array abort / out-of-bounds write).",
+      "needed_hops_for_stage2": [
+        "Check the exact definition/value of kMaxMessageLength in var/audit_tree/src/OBSE/.",
+        "Check whether OBSE commands allow inserting strings longer than kMaxMessageLength into ArrayVar keys or elements."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L04",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/InternalSerialization.cpp",
+      "lines": "117-148",
+      "symbol": "ReadGlobals",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Unsigned UInt32 dataLen underflows inside while (dataLen > 0) because sizeof(globId) and sizeof(mod) are subtracted without bounds checks.",
+      "suspected_mechanism": "ReadGlobals reads a 1-byte globId and subtracts 1 from dataLen; for kOBSEGlobal_MovementSpeedModifier or kOBSEGlobal_SpellEffectivenessModifier it then reads an 8-byte double mod and subtracts 8 without verifying dataLen >= sizeof(mod) or checking ReadRecordData's return value. On a truncated/corrupt GLOB chunk with 1 <= dataLen <= 8, dataLen wraps to ~0xFFFFFFF9 (~4 GB), spinning the loop while repeatedly calling ModPlayerMovementSpeed / ModPlayerSpellEffectiveness with uninitialized stack memory.",
+      "needed_hops_for_stage2": [
+        "Inspect ModPlayerMovementSpeed and ModPlayerSpellEffectiveness to assess whether repeated uninitialized double calls cause NaN/physics/state corruption or immediate crash."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L05",
+      "rule_id": "PB-009",
+      "file": "src/OBSE/EventManager.cpp",
+      "lines": "766-801",
+      "symbol": "EventManager::Tick",
+      "impact": "UAF_CRASH",
+      "summary": "Deferred callback processing hangs forever on pre-removed handlers, dereferences s_deferredCallbacks.end() when erasing self-removed handlers, and leaks kFlag_InUse.",
+      "suspected_mechanism": "When a handler is deferred from a non-main thread (line 455), Tick() walks s_deferredCallbacks while holding s_criticalSection. (1) If iter->iterator->IsRemoved() is already true, the while loop lacks an else branch to advance or erase iter, causing an infinite hang while holding s_criticalSection. (2) If a deferred callback removes itself during execution, it is pushed to s_removedCallbacks, and after the loop terminates with iter == s_deferredCallbacks.end(), line 796 executes (*s_removedCallbacks.begin())->eventInfo->callbacks->erase(iter->iterator) instead of (*s_removedCallbacks.begin())->iterator, dereferencing the end() list node (crash/heap corruption). (3) kFlag_InUse set at line 456 is never cleared in Tick(), and raw callingObj/arg0/arg1 pointers queued cross-thread are never re-validated before execution.",
+      "needed_hops_for_stage2": [
+        "Grep all call sites of EventManager::HandleEvent / HandleEventForCallingObject / OBSEHooks::GameEvent to determine which events can fire off the main thread.",
+        "Verify whether EventManager::Tick is called every frame from Main."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L06",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/ExpressionEvaluator.cpp",
+      "lines": "257-276",
+      "symbol": "ExpressionEvaluator::ExtractArgs",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded UInt8 numArgs (0..255) loop writes past the end of fixed-size ScriptToken* m_args[20] member array.",
+      "suspected_mechanism": "ExtractArgs reads numArgs = ReadByte() (0..255) and loops while (curArg < numArgs) assigning m_args[curArg++] = arg with no check that curArg < kMaxArgs (OBSE_EXPR_MAX_ARGS == 20). Any expression command or compiled bytecode with > 20 arguments overflows m_args into m_params, m_numArgsExtracted, m_expectedReturnType, m_baseOffset, m_parent, script, eventList, and the surrounding stack frame.",
+      "needed_hops_for_stage2": [
+        "Check whether the script compiler (ScriptTokens / CompilerOverride) allows > 20 arguments (e.g., FormatString commands) to be emitted into compiled script data.",
+        "Check callers of ExpressionEvaluator::ExtractArgs and ExtractFormatStringArgs."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L07",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/ExpressionEvaluator.cpp",
+      "lines": "406-416",
+      "symbol": "ExpressionEvaluator::ConvertDefaultArg",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded strcpy(out, str) writes arbitrarily long OBSE expression strings into caller-supplied fixed-size stack buffers for kParamType_String.",
+      "suspected_mechanism": "For kParamType_String parameters, ConvertDefaultArg extracts char* out = va_arg(varArgs, char*) and calls strcpy(out, str) with no capacity parameter or length clamp. Script command handlers calling ExtractArgs/ExtractArgsEx typically supply fixed stack buffers (e.g., char buf[0x100] or buf[kMaxMessageLength]), while OBSE expression strings can reach tens of kilobytes via concatenation or sv_Construct, smashing the caller's stack frame.",
+      "needed_hops_for_stage2": [
+        "Inspect representative Cmd_*_Execute handlers using ExtractArgs/ExtractArgsEx with kParamType_String to confirm fixed stack buffer sizes (e.g., 0x100 / 0x200 / kMaxMessageLength).",
+        "Verify maximum achievable length of ScriptToken::GetString()."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L08",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/ArrayVar.cpp",
+      "lines": "1169-1171, 1184-1186",
+      "symbol": "ArrayVarMap::Save",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "UInt16 length header truncation when saving strings > 65,535 bytes desyncs the .obse stream (same UInt16 truncation in StringVar::GetCString at StringVar.cpp:47).",
+      "suspected_mechanism": "ArrayVarMap::Save writes static_cast<UInt16>(key.str.length()) (line 1169) and static_cast<UInt16>(elems->second.Data.str.length()) (line 1184) as 2-byte length headers, then immediately writes the full untruncated str.length() bytes to the stream. Any string key or element >= 65,536 bytes permanently desynchronizes all subsequent ARVR records on load. Similarly, StringVar::GetCString (src/OBSE/StringVar.cpp:47) narrows size_t multibyte_len to (UInt16)multibyte_len, truncating STVR writes and PluginAPI::GetStringWithSize output.",
+      "needed_hops_for_stage2": [
+        "Check whether OBSE string variables or ArrayVar string elements/keys enforce a < 65,536-byte cap at mutation sites (SetElementString, StringVar::Insert/Replace)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L09",
+      "rule_id": "PB-011",
+      "file": "src/OBSE/InventoryReference.cpp",
+      "lines": "169-170, 324-345, 370-376, 432",
+      "symbol": "InventoryReference::RemoveFromContainer / MoveToDestContainerEntry / ~InventoryReference",
+      "impact": "UAF_CRASH",
+      "summary": "Deleted m_data.xData / m_data.entry pointers are not invalidated across sibling or non-validating InventoryReferences, raw m_containerRef can dangle before Clean(), and CopyToContainer aliases ExtraScript::pScriptVars.",
+      "suspected_mechanism": "(1) RemoveFromContainer (lines 329, 338) and MoveToDestContainerEntry (line 373) delete m_data.xData / m_data.entry without nulling them or calling InvalidateByItemAndContainer(m_containerRef, m_data.type); sibling InventoryReferences (and non-validating ones created with bValidate=false at InventoryReference.cpp:153 and EventManager.cpp:1077) retain dangling pointers and later dereference or double-delete them. Line 337 also dereferences GetOrCreateChanges(m_containerRef)->pListofChanges without a null check. (2) m_containerRef is an unvalidated raw TESObjectREFR* kept in s_refmap until end-of-frame Clean(); if the container is deleted/evicted before Clean(), ~InventoryReference() line 170 calls Cleanup(GetChanges(m_containerRef)) on freed memory. (3) CopyToContainer (line 432) calls CopyList(m_tempRef->GetExtra()) without detaching ExtraScript::pScriptVars, sharing one ScriptEventList* between two stacks.",
+      "needed_hops_for_stage2": [
+        "Inspect ExtraDataList::CopyList and ExtraDataList::RemoveAll in src/TESShared/ to confirm whether ExtraScript::pScriptVars is shallow-copied and freed on destroy.",
+        "Inspect TESObjectREFR default constructor to verify whether new TESObjectREFR() assigns unique FormIDs or 0 (s_refmap[0] collision at InventoryReference.cpp:135).",
+        "Grep all callers of InventoryReference::Clean() to confirm whether LoadGame / Revert / cell eviction clears s_refmap before freeing container refs."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L10",
+      "rule_id": "PB-008",
+      "file": "src/OBSE/EventManager.cpp",
+      "lines": "386-391, 914-922",
+      "symbol": "HandleEventForCallingObject / OBSEHooks::GameEvent",
+      "impact": "DATA_RACE_CRASH",
+      "summary": "Unlocked fast-path reads of s_eventInfos (std::vector) and std::list callbacks race concurrent SetHandler / RegisterEventNative vector reallocations and list mutations.",
+      "suspected_mechanism": "HandleEventForCallingObject (lines 386-391) and OBSEHooks::GameEvent (lines 914-922) read s_eventInfos.size(), s_eventInfos[id]->callbacks, and callbacks->empty() without acquiring s_criticalSection. Meanwhile SetHandler (line 519) and RegisterEventNative (line 983) call s_eventInfos.push_back() under s_criticalSection (reallocating and freeing the backing buffer), and RemoveHandler erases from callbacks. Line 455 explicitly anticipates non-main-thread calls to HandleEventForCallingObject, making this a live UAF/data-race window.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of OBSEHooks::GameEvent and EventManager::HandleEvent to confirm which worker/render/clone threads can invoke them concurrently with script SetHandler or plugin RegisterEventNative."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1D-1-L11",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/Serialization.cpp",
+      "lines": "524-527",
+      "symbol": "Serialization::HandleLoadGame",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "s_pluginCallbacks[pluginIdx].hadData is written without checking pluginIdx < s_pluginCallbacks.size().",
+      "suspected_mechanism": "HandleLoadGame resolves opcodeBase to pluginIdx via g_pluginManager.LookupHandleFromBaseOpcode and checks only pluginIdx != kPluginHandle_Invalid. If a loaded plugin has a valid PluginHandle in g_pluginManager and appears in the .obse file (e.g., after removing its serialization registration or loading a crafted co-save) while no higher-numbered plugin registered a callback, s_pluginCallbacks was never resized past pluginIdx, causing an out-of-bounds heap write (and subsequent function-pointer read at line 529).",
+      "needed_hops_for_stage2": [
+        "Inspect PluginManager::LookupHandleFromBaseOpcode and check whether s_pluginCallbacks is ever pre-sized to g_pluginManager.GetNumPlugins()."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1D-1-L12",
+      "rule_id": "PB-004",
+      "file": "src/OBSE/ArrayVar.cpp",
+      "lines": "1271-1275, 1313-1319",
+      "symbol": "ArrayVarMap::Load",
+      "impact": "INFINITE_LOOP_HANG",
+      "summary": "Unchecked UInt32 numRefs causes unbounded refs.resize(numRefs) allocation, and unchecked UInt32 arrayID drives an unbounded SetIDAvailable gap-fill loop.",
+      "suspected_mechanism": "In ARVR v1 loading, numRefs is read from the co-save stream and passed directly to refs.resize(numRefs) (OOM / std::bad_alloc, which triggers HandleLoadGame's catch-all calling HandleNewGame()). Then arrayID is used in while (lastIndexRead < arrayID) { SetIDAvailable(lastIndexRead); lastIndexRead++; } with no sanity cap or check against length/remaining bytes, enabling multi-billion-iteration hangs and heap exhaustion on a corrupt or crafted .obse file.",
+      "needed_hops_for_stage2": [
+        "Check VarMap::SetIDAvailable in src/OBSE/VarMap.h to confirm container growth per iteration (e.g., std::set / std::vector)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1D-1-L13",
+      "rule_id": "PB-012",
+      "file": "src/OBSE/ExpressionEvaluator.cpp",
+      "lines": "324, 337, 343, 780-808",
+      "symbol": "ExpressionEvaluator::Evaluate / ExtractFormatStringArgs",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Deterministic NULL pointer dereferences on invalid array / unknown return type in Evaluate() and off-by-one bounds check in ExtractFormatStringArgs().",
+      "suspected_mechanism": "(1) In Evaluate(), when retnType is kRetnType_Array and the returned arrayID is invalid (line 794), or when retnType hits default (line 807), curToken stays NULL after break; line 812 unconditionally executes curToken->Type(), causing a deterministic 0xC0000005 crash. (2) In ExtractFormatStringArgs(), line 324 checks if (NumArgs() < fmtStringPos) instead of <= fmtStringPos; when NumArgs() == fmtStringPos, Arg(fmtStringPos) returns NULL and line 337 (Arg(fmtStringPos)->GetString()) and OverriddenScriptFormatStringArgs ctor (ExpressionEvaluator.h:84) dereference NULL.",
+      "needed_hops_for_stage2": [
+        "Check callers of ExtractFormatStringArgs and whether any OBSE command can return a non-zero invalid arrayID or trigger kRetnType_Array error path during script execution."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1D-1-L14",
+      "rule_id": "PB-005",
+      "file": "src/OBSE/FunctionScripts.cpp",
+      "lines": "543-545, 580-610",
+      "symbol": "InternalFunctionCaller::PopulateArgs / PluginAPI::CallFunctionScript",
+      "impact": "STATE_CORRUPTION",
+      "summary": "x64 variadic float promotion mismatch: vSetArgs reads void* while PopulateArgs reinterprets the low 32 bits as IEEE-754 float.",
+      "suspected_mechanism": "InternalFunctionCaller::vSetArgs extracts every variadic argument via va_arg(args, void*). PopulateArgs then handles Script::eVarType_Float with var->fValue = *((float*)&m_args[i]). While EventManager::FloatArg manually bit-packs a 32-bit float into void*, any caller passing a float directly through PluginAPI::CallFunctionScript(...) or InternalFunctionCaller::SetArgs(...) undergoes C/C++ default variadic promotion to 64-bit IEEE-754 double, so reading the low 32 bits yields corrupted values or NaN.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of PluginAPI::CallFunctionScript and InternalFunctionCaller::SetArgs across var/audit_tree to verify whether any caller passes raw float/double arguments."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1D-1-L15",
+      "rule_id": "PB-001",
+      "file": "src/OBSE/EventManager.cpp",
+      "lines": "1058-1078",
+      "symbol": "OBSEHooks::SoulGemFilled / OBSEHooks::SoulTrap",
+      "impact": "UAF_CRASH",
+      "summary": "Global raw pointers s_lastSoulGemEntry and s_lastSoulGemExtra are cached with no invalidation on item removal, save/load, or Revert, and wrapped in a non-validating InventoryReference.",
+      "suspected_mechanism": "SoulGemFilled stores raw ItemChange* s_lastSoulGemEntry and ExtraDataList* s_lastSoulGemExtra in file-scope statics. If SoulGemFilled runs on a path where SoulTrap does not immediately follow (or a script/item event removes the gem, changes cells, or loads a save in between), SoulTrap later dereferences the dangling ItemChange* via InvUtil::EntryType(s_lastSoulGemEntry) and creates an InventoryReference with bValidate=false.",
+      "needed_hops_for_stage2": [
+        "Grep all call sites of OBSEHooks::SoulGemFilled and OBSEHooks::SoulTrap in var/audit_tree to verify whether every SoulGemFilled is immediately and uninterruptibly paired with SoulTrap on the same frame."
+      ],
+      "confidence": "MEDIUM"
+    }
+  ]
+}

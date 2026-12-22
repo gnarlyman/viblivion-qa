@@ -1,0 +1,81 @@
+{
+  "build_under_test": {
+    "build_id": 355,
+    "label": "static-audit-81c0ecd",
+    "git_sha": "81c0ecdd926c42eb374478df328f85eb41ce26f0",
+    "exe": "E:\\ViblivionQA\\builds\\static-audit-81c0ecd\\Oblivion64.exe"
+  },
+  "results": [
+    {
+      "s_id": "S-51",
+      "audit_unit": "AU-0-3-2",
+      "status": "CONFIRMED",
+      "promoted_to": "G-174",
+      "pr_relation": "NONE",
+      "attempts": 1,
+      "run_id": 13841,
+      "build_id": 355,
+      "guard_heap": 0,
+      "frames_run": 209,
+      "wall_seconds": 26.15,
+      "exit_code": "3221226505 (0xC0000409 STATUS_STACK_BUFFER_OVERRUN, params=['0x2'])",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.30492.dmp",
+      "notes": "Immediately after `SetCellFullName TestingHall \"<220 'A's>\"`, `sdt 0`, `tdt` (`Debug Text -> On`), process crashed with `/GS` `0xC0000409` (`rva+0x810dc5 [gs_report.c:220]`; minidump did not capture rsp memory)."
+    },
+    {
+      "s_id": "S-49",
+      "audit_unit": "AU-0-3-2",
+      "status": "CONFIRMED",
+      "promoted_to": "G-175",
+      "pr_relation": "OVERLAPS_OPEN_PR(#115)_STILL_PRESENT",
+      "attempts": 1,
+      "run_id": 13844,
+      "build_id": 355,
+      "guard_heap": 1,
+      "frames_run": 221,
+      "wall_seconds": 82.63,
+      "exit_code": "timeout (RT watchdog forced crash)",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.13684.dmp",
+      "notes": "Immediately after `coc TestingHall`, `ssg`, `srp`, FPS dropped to 0.0 from 30.2 s through 77.4 s and hit `RT watchdog: no progress for 20 s, main waiting on 1, render busy 1; crashing for a report`. Minidump (`155.6 MB`) was cut short by timeout (`symbolize_dmp.py`: `Oblivion64.exe module not found in minidump`)."
+    },
+    {
+      "s_id": "S-50",
+      "audit_unit": "AU-0-3-2",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "attempts": 1,
+      "run_id": 13843,
+      "build_id": 355,
+      "guard_heap": 1,
+      "wall_seconds": 99.61,
+      "exit_code": "0",
+      "notes": "97-step `s50_texture_list_race.txt` completed cleanly (`DONE (0 passed, 0 failed, 0 errors)`, exit `0`). Multi-thread race likely needs 2-core affinity (0x3) and sustained streaming."
+    },
+    {
+      "s_id": "S-38",
+      "audit_unit": "AU-0-1-1",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        13842,
+        13845
+      ],
+      "build_id": 355,
+      "guard_heap": 1,
+      "wall_seconds": [
+        26.18,
+        27.16
+      ],
+      "exit_code": "0",
+      "notes": "Attempt 1 (`vib_run_13842`, 21 steps, `EquipItem` + same-tick `Disable`) and attempt 2 (`vib_run_13845`, 23 steps, `Update3D` / `@wait 1f` + `Disable`) both completed cleanly (`DONE (0 passed, 0 failed, 0 errors)`, exit `0`, 0 script/ref errors). Multi-thread `QueuedHelmet` race likely needs 2-core affinity (0x3) or cold/uncached helmet streaming."
+    }
+  ],
+  "summary": {
+    "confirmed_promoted": 2,
+    "refuted": 0,
+    "open_repro_deferred": 2
+  }
+}

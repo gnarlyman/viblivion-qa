@@ -1,0 +1,358 @@
+=== new-coke/viblivion#144: Save corruption fixes (ExtraDataList.cpp hunk) ===
+
+diff --git a/src/TESShared/ExtraDataList.cpp b/src/TESShared/ExtraDataList.cpp
+index 3c82d466..41531a0b 100644
+--- a/src/TESShared/ExtraDataList.cpp
++++ b/src/TESShared/ExtraDataList.cpp
+@@ -5067,7 +5067,11 @@ void ExtraDataList::SetHeadTrackTargetExtra(TESObjectREFR* apRef)
+         RemoveExtra(pheading, true);
+     else if (apRef && pheading)
+         pheading->pheadingtarget = apRef;
++#ifdef VIBLIVION
++    else if (apRef)
++#else
+     else
++#endif
+         AddExtra(new ExtraHeadingTarget(apRef));
+ }
+ 
+diff --git a/src/TESShared/InventoryChanges.cpp b/src/TESShared/InventoryChanges.cpp
+index 75affdff..ecd44c30 100644
+--- a/src/TESShared/InventoryChanges.cpp
++++ b/src/TESShared/InventoryChanges.cpp
+@@ -3475,6 +3475,16 @@ SInt32 InventoryChanges::GetObjectCount(TESBoundObject* apObject)
+     SInt32 icount = pContainer->GetObjectCount(apObject);
+     if (icount < 0)
+         icount = -icount;
++#ifdef VIBLIVION
++    // A dropped item can retain a change entry and instance metadata even
++    // after the last copy is gone. Only the quantity changes the base count.
++    for (auto* node = pListofChanges; node; node = node->m_pkNext)
++    {
++        ItemChange* entry = node->m_item;
++        if (entry && entry->pContainerObj == apObject)
++            return icount + entry->iNumber;
++    }
++#else
+     BSSimpleList<ItemChange*>* pNode = pListofChanges;
+     bool bSearching = true;
+     while (pNode)
+@@ -3497,6 +3507,7 @@ SInt32 InventoryChanges::GetObjectCount(TESBoundObject* apObject)
+             icount += pEntry->iNumber;
+         }
+     }
++#endif
+     return icount;
+ }
+ 
+diff --git a/src/TESShared/TESSaveLoadGame.cpp b/src/TESShared/TESSaveLoadGame.cpp
+index eee4991d..4ce478ab 100644
+--- a/src/TESShared/TESSaveLoadGame.cpp
++++ b/src/TESShared/TESSaveLoadGame.cpp
+@@ -91,6 +91,9 @@
+ #include <malloc.h>
+ #include <math.h>
+ #include <mbstring.h>
++#ifdef VIBLIVION
++#include <memory>
++#endif
+ #include <new>
+ #include "Oblivion/AI/Actor.h"
+ #include "Oblivion/AI/AlarmPackage.h"
+@@ -896,6 +899,189 @@ extern SettingT<GameSettingCollection> sQuickSaving;
+ 
+ void (Error)(const char* format, ...);
+ 
++#ifdef VIBLIVION
++static const char* SaveLeafName(const char* path)
++{
++    const char* leaf = path;
++    while (const char* separator = strpbrk(leaf, "\\/"))
++        leaf = separator + 1;
++    return leaf;
++}
++
++#ifndef XENON
++static int SaveBackupCount(const char* path)
++{
++    const int count = iSaveGameBackupCount.uValue.i;
++    return Repro::IsRecoverySave(path) || count <= 0 ? 0 : (count > 10 ? 10 : count);
++}
++
++static BSFile* OpenPendingSave(const char* path)
++{
++    const int backups = SaveBackupCount(path);
++    size_t longest = strlen(path);
++#ifdef VIBLIVION_OBSE
++    longest += sizeof(".obse") - sizeof(".ess");
++#endif
++    longest += backups >= 3 ? backups * (sizeof(".bak") - 1) : sizeof(".recovered") - 1;
++    if (longest >= MAX_PATH)
++        return nullptr;
++    const std::string pending = std::string(path) + ".pending";
++    // BSFile normally opens an existing file for update without truncating.
++    if (GetFileAttributesA(pending.c_str()) != INVALID_FILE_ATTRIBUTES && !DeleteFileA(pending.c_str()))
++        return nullptr;
++    BSFile* file = new BSFile(pending.c_str(), NiFile::WRITE_ONLY, 0x20000, false);
++    if (!*file)
++    {
++        delete file;
++        return nullptr;
++    }
++    // Stats, last-save tracking and plugin messages use the public name.
++    strcpy(file->FileName(), path);
++    return file;
++}
++
++static bool ReplaceSaveFile(const std::string& from, const std::string& to)
++{
++    return MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
++}
++
++// Keep the live slot and its backups untouched while staging. A failed
++// replacement can then restore the first file without consuming a backup.
++struct SavePart
++{
++    explicit SavePart(const std::string& name)
++        : path(name), pending(name + ".pending"), previous(name + ".rollback"),
++          existed(GetFileAttributesA(name.c_str()) != INVALID_FILE_ATTRIBUTES) {}
++
++    std::string path, pending, previous;
++    bool existed;
++    bool hasCopy = false;
++
++    bool Snapshot()
++    {
++        if (!existed)
++            return true;
++        const std::string snapshot = path + ".snapshot";
++        if (!CopyFileA(path.c_str(), snapshot.c_str(), FALSE))
++        {
++            DeleteFileA(snapshot.c_str());
++            return false;
++        }
++        if (GetFileAttributesA(previous.c_str()) != INVALID_FILE_ATTRIBUTES && !ReplaceSaveFile(previous, path + ".recovered"))
++        {
++            DeleteFileA(snapshot.c_str());
++            return false;
++        }
++        hasCopy = ReplaceSaveFile(snapshot, previous);
++        if (!hasCopy)
++            DeleteFileA(snapshot.c_str());
++        return hasCopy;
++    }
++
++    bool Install()
++    {
++        if (ReplaceSaveFile(pending, path))
++            return true;
++#ifdef __SWITCH__
++        // Horizon removes the destination before attempting replacement.
++        if (hasCopy && GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES)
++            Restore();
++#endif
++        return false;
++    }
++
++    bool Restore()
++    {
++        if (!existed)
++            return DeleteFileA(path.c_str()) != 0;
++        hasCopy = false; // retain the recovery file even if restoration fails
++        return ReplaceSaveFile(previous, path);
++    }
++
++    bool Archive(const std::string& backup, int count)
++    {
++        if (count <= 0)
++            return true;
++        std::string older = backup;
++        for (int i = 1; i < count; ++i)
++            older += ".bak";
++        hasCopy = false; // a failed rotation should leave the previous file recoverable
++        for (int i = count; i > 1; --i)
++        {
++            const std::string newer = older.substr(0, older.size() - 4);
++            if (GetFileAttributesA(newer.c_str()) != INVALID_FILE_ATTRIBUTES && !ReplaceSaveFile(newer, older))
++                return false;
++            older = newer;
++        }
++        if (!existed)
++            return GetFileAttributesA(backup.c_str()) == INVALID_FILE_ATTRIBUTES || DeleteFileA(backup.c_str());
++        return ReplaceSaveFile(previous, backup);
++    }
++
++    ~SavePart()
++    {
++        DeleteFileA(pending.c_str());
++        if (hasCopy)
++            DeleteFileA(previous.c_str());
++    }
++};
++
++static bool CommitSave(const std::string& path)
++{
++    const std::string stem = path.substr(0, path.size() - 4);
++    const int backups = SaveBackupCount(path.c_str());
++    SavePart game(path);
++#ifdef VIBLIVION_OBSE
++    SavePart mods(stem + ".obse");
++    if (!OBSEHooks::StageSaveGame(path.c_str(), mods.pending.c_str()) || !mods.Snapshot())
++        return false;
++#endif
++    if (!game.Snapshot())
++        return false;
++#ifdef VIBLIVION_OBSE
++    if (!mods.Install())
++        return false;
++#endif
++    if (!game.Install())
++    {
++#ifdef VIBLIVION_OBSE
++        if (!mods.Restore())
++            Interface::ShowText("Could not restore mod data. Keep the .rollback file and use an earlier save.", 0, 1, -1.0f);
++#endif
++        return false;
++    }
++    if (game.existed)
++    {
++        bool archived = game.Archive(stem + ".bak", backups);
++#ifdef VIBLIVION_OBSE
++        archived = mods.Archive(mods.path + ".bak", backups) && archived;
++#endif
++        if (!archived)
++            Interface::ShowText("Game saved, but backup rotation failed. Check the save folder.", 0, 1, -1.0f);
++    }
++    return true;
++}
++#endif
++
++static void ReportSaveError(const char* saveName, const char* reason)
++{
++    const std::string path = std::string(BSUtilities::pPersonalPath) + "SaveErrors.log";
++    if (FILE* log = fopen(path.c_str(), "a"))
++    {
++        SYSTEMTIME now;
++        GetLocalTime(&now);
++        fprintf(log, "%04u-%02u-%02u %02u:%02u:%02u  %s  %s\n",
++            now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
++            saveName ? saveName : "New save", reason);
++        fclose(log);
++    }
++    if (Interface::IsMenuIDVisible(Interface::eSaveMenu, 0))
++        Interface::CreateMessageMenu(reason, 0, 0, "", 0);
++    else
++        Interface::ShowText(reason, 0, 1, -1.0f);
++}
++
++#endif
+ // Name & args src: OR PDB.
+ // FUNCTION PC1.2.1 0x00465130 XB1.2.1 0x82174E98 PC1.2 0x00465160 PC1.1 0x00460280 PC1.0 0x00460220 XB1.0 ?.
+ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLogStats)
+@@ -924,8 +1110,26 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
+ #endif
+     CleanUpExpiredData();
+     BSFile* pNewFile = 0;
++#ifdef VIBLIVION
+     if (!GetSimulatedMode())
++    {
+         pNewFile = TESSaveLoadGame::PrepForLoadSave(pFile, apFileName, ACTION_SAVE);
++        if (!pNewFile)
++        {
++#if OBLIVION_VERSION < OBLIVION_1_2_0214
+
+=== gnarlyman/viblivion#43: G-162 ArrowProjectile ClearShooter ===
+
+diff --git a/src/Oblivion/AI/Actor.cpp b/src/Oblivion/AI/Actor.cpp
+index 1d99a3f7..c6099da9 100644
+--- a/src/Oblivion/AI/Actor.cpp
++++ b/src/Oblivion/AI/Actor.cpp
+@@ -11067,6 +11067,9 @@ Actor::~Actor()
+                 pPathBuilder->RemovePathForActor(this);
+             CleanUpOtherMobileObjects(true);
+             g_processManager.ReferDestructorNullOut(this);
++#ifdef VIBLIVION  // Port fix (G-162): arrows this actor fired must not keep a pointer to it
++            ArrowProjectile::ClearShooter(this);
++#endif
+             SpectatorEventsRunning.RemoveActor(this);
+             g_processManager.NullOutActorInCrimeList(this);
+             if (GetCurrentAIProcess())
+diff --git a/src/Oblivion/AI/ArrowProjectile.cpp b/src/Oblivion/AI/ArrowProjectile.cpp
+index 478e8850..d7da33e9 100644
+--- a/src/Oblivion/AI/ArrowProjectile.cpp
++++ b/src/Oblivion/AI/ArrowProjectile.cpp
+@@ -406,6 +406,32 @@ void ArrowProjectile::DeleteAttachedArrows(TESObjectREFR* apRef, bool abInstant)
+     }
+ }
+ 
++#ifdef VIBLIVION
++// Port fix (G-162): vanilla never clears pShooter. An arrow can outlive its shooter, for example one stuck in the
++// player who leaves while the shooter's cell unloads (TESObjectCELL::UnLoadAllTempData deletes created actors).
++// SaveGame then read the form ID from freed memory (0x006099D0 reads [pShooter+0xC] with only a null test) and
++// wrote a garbage ID, and the collision paths would call through the dangling pointer.
++void ArrowProjectile::ClearShooter(Actor* apShooter)
++{
++    if (!apShooter)
++        return;
++    static const PROCESS_TYPE kLists[] = {PROCESS_TYPE_HIGH, PROCESS_TYPE_MIDDLE_HIGH, PROCESS_TYPE_MIDDLE_LOW, PROCESS_TYPE_LOW};
++    for (PROCESS_TYPE eType : kLists)
++    {
++        for (BSSimpleList<MobileObject*>* plist = g_processManager.GetReferenceProcessList(eType)->GetHead(); plist && !plist->IsEmpty();
++             plist = plist->m_pkNext)
++        {
++            MobileObject* pmob = plist->m_item;
++            if (!pmob || !pmob->IsProjectile())
++                continue;
++            ArrowProjectile* parrow = dynamic_cast<ArrowProjectile*>(pmob);
++            if (parrow && parrow->pShooter == apShooter)
++                parrow->pShooter = 0;
++        }
++    }
++}
++#endif
++
+ // Marks or deletes the arrows stuck to the given object.
+ // Name src: inferred.
+ // FUNCTION PC1.2.1 0x00607E90 XB1.2.1 0x8239B830 PC1.2 0x00607CC0 PC1.1 0x005F9550 PC1.0 0x005F9620 XB1.0 ?.
+diff --git a/src/Oblivion/AI/ArrowProjectile.h b/src/Oblivion/AI/ArrowProjectile.h
+index 781bc94c..76d80aa6 100644
+--- a/src/Oblivion/AI/ArrowProjectile.h
++++ b/src/Oblivion/AI/ArrowProjectile.h
+@@ -248,6 +248,10 @@ class ArrowProjectile : public MobileObject
+     // Name & args & locals src: OR PDB.
+     // FUNCTION PC1.2.1 0x00607F90 XB1.2.1 0x8239B9B0 PC1.2 0x00607DC0 PC1.1 0x005F9650 PC1.0 0x005F9720 XB1.0 ?.
+     static void DeleteAttachedArrows(TESBoundObject* apForm, SInt32 aiCount, TESObjectREFR* apActor, bool abDelete, bool abStuckOnly);
++#ifdef VIBLIVION
++    // Port fix (G-162): nulls pShooter on every live arrow fired by apShooter. Called as the actor is destroyed.
++    static void ClearShooter(Actor* apShooter);
++#endif
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+     ArrowProjectile::ArrowState GetState() { return eState; }
+
+
+=== gnarlyman/viblivion#41: G-156 Resurrect ExtraPackage ===
+
+diff --git a/src/Oblivion/AI/Actor.cpp b/src/Oblivion/AI/Actor.cpp
+index 1d99a3f7..c2935e58 100644
+--- a/src/Oblivion/AI/Actor.cpp
++++ b/src/Oblivion/AI/Actor.cpp
+@@ -10555,6 +10555,13 @@ void Actor::Resurrect(bool abResetInventory, bool abAttach3D, bool abGetupResure
+     bDeadFlag = 0;
+     if (this != pPlayer)
+     {
++#ifdef VIBLIVION
++        // Port fix: ~LowProcess deletes a created current package, but NullOutActorsPackage only clears ExtraPackage for actors still
++        // in a process list, and this actor was just removed. Drop the shared ExtraPackage so a later save does not read freed memory.
++        if (pCurrentProcess && pCurrentProcess->pCurrentPackage && pCurrentProcess->pCurrentPackage->GetIsCreated()
++            && pCurrentProcess->pCurrentPackage == m_Extra.GetPackageExtra())
++            m_Extra.RemovePackageExtra();
++#endif
+         if (pCurrentProcess)
+             g_processManager.RemoveReference(this, pCurrentProcess->GetProcessLevel());
+         delete pCurrentProcess;
+
+
+=== new-coke/viblivion#115 matching files ===
+["src/Oblivion/Magic/ActiveEffect.cpp","src/Oblivion/Magic/ActiveEffect.h","src/Oblivion/Magic/MagicBoltProjectile.h","src/Oblivion/Magic/MagicModelHitEffect.h","src/Oblivion/Magic/MagicShaderHitEffect.h","src/TESShared/TESEffectShader.cpp"]
+

@@ -1,0 +1,2907 @@
+{
+  "captured_at": "2026-12-22T04:34:08Z",
+  "upstream": [
+    {
+      "repo": "new-coke/viblivion",
+      "number": 155,
+      "title": "[Fix] Guard inventory script-init count underflow",
+      "head_ref": "fix/inventory-init-scripts-count-guard",
+      "head_oid": "113493429f856b8eb885e30880e3c0b1cb9de8bf",
+      "updated_at": "2026-12-21T23:17:43Z",
+      "files": [
+        "src/TESShared/InventoryChanges.cpp"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 153,
+      "title": "[Fix] Define specialized NiTPointerMap define the specialized destructor",
+      "head_ref": "fix/debug",
+      "head_oid": "70173e2a6c8f859b6b849d09f2d684d4cd5db6a5",
+      "updated_at": "2026-12-21T22:17:47Z",
+      "files": [
+        "src/Gamebryo2.0/CORELIBS/NiMain/NiDefaultAVObjectPalette.cpp"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 152,
+      "title": "(Original Oblivion Bug) AudioManager: keep paused dialogue voices alive in menu mode",
+      "head_ref": "fix/dialog-voice-pause-resume",
+      "head_oid": "76f5205f4072de203268173307020f2cfa879eda",
+      "updated_at": "2026-12-21T19:02:37Z",
+      "files": [
+        "src/Oblivion/Audio/AudioManager.cpp",
+        "src/Oblivion/Interface/Menus/DialogMenu.cpp"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 148,
+      "title": "[Feature] Loadorder.ini and Archives.ini at startup",
+      "head_ref": "feat/loadorder-archives",
+      "head_oid": "5ff924dadd1fedd00c121d1c8649e80980521df3",
+      "updated_at": "2026-12-21T23:23:32Z",
+      "files": [
+        "README.md",
+        "src/Oblivion.vcproj",
+        "src/Oblivion/Audio/AudioManager.cpp",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/Oblivion/Misc/MoviePlayer.cpp",
+        "src/Port/FindOverlay.h",
+        "src/Port/Platform.h",
+        "src/Port/PortLog.h",
+        "src/Port/Posix/FilesPosix.cpp",
+        "src/Port/SDL/MusicMp3.cpp",
+        "src/Port/Win32/UserListsWin32.cpp",
+        "src/Port/Win32Compat.h",
+        "src/TESShared/FileIO/Archive.cpp",
+        "src/TESShared/FileIO/BSFile.cpp",
+        "src/TESShared/FileIO/FileFinder.cpp",
+        "src/TESShared/TESDataHandler.cpp",
+        "src/TESShared/TESDataHandler.h",
+        "src/TESShared/TESFile.cpp"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 147,
+      "title": "[Fix] Port: mod folder overlay and listings on Windows",
+      "head_ref": "feat/mods-overlay-win32",
+      "head_oid": "8b4887b77fdf60917bcd2f2a9074572147508cfd",
+      "updated_at": "2026-12-21T23:23:25Z",
+      "files": [
+        "README.md",
+        "src/Oblivion.vcproj",
+        "src/Oblivion/Audio/AudioManager.cpp",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/Oblivion/Misc/MoviePlayer.cpp",
+        "src/Port/FindOverlay.h",
+        "src/Port/Platform.h",
+        "src/Port/PortLog.h",
+        "src/Port/Posix/FilesPosix.cpp",
+        "src/Port/SDL/MusicMp3.cpp",
+        "src/Port/Win32/UserListsWin32.cpp",
+        "src/Port/Win32Compat.h",
+        "src/TESShared/FileIO/Archive.cpp",
+        "src/TESShared/FileIO/BSFile.cpp",
+        "src/TESShared/FileIO/FileFinder.cpp",
+        "src/TESShared/TESDataHandler.cpp",
+        "src/TESShared/TESFile.cpp"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 146,
+      "title": "[Feature] Port: read mod folders as an overlay over Data",
+      "head_ref": "feat/mods-overlay-posix",
+      "head_oid": "3d03a88d2db2d98bd88f6d9fb98646aa0c6a920b",
+      "updated_at": "2026-12-21T23:23:19Z",
+      "files": [
+        "README.md",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/Port/FindOverlay.h",
+        "src/Port/Platform.h",
+        "src/Port/Posix/FilesPosix.cpp",
+        "src/Port/Win32Compat.h",
+        "src/TESShared/FileIO/Archive.cpp",
+        "src/TESShared/FileIO/BSFile.cpp",
+        "src/TESShared/FileIO/FileFinder.cpp"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 144,
+      "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes",
+      "head_ref": "bugfix/oblivion_save_corruption",
+      "head_oid": "ad41d0b5605dea49d6ded5399490ed0093735ffb",
+      "updated_at": "2026-12-21T16:17:11Z",
+      "files": [
+        "src/Gamebryo2.0/CORELIBS/NiSystem/Win32/NiFile_Win32.cpp",
+        "src/OBSE/Hooks.h",
+        "src/OBSE/Serialization.cpp",
+        "src/OBSE/Serialization.h",
+        "src/OBSE/common/IFileStream.cpp",
+        "src/OBSE/common/IFileStream.h",
+        "src/OBSE/obse.cpp",
+        "src/Oblivion/Interface/Menus/LoadMenu.cpp",
+        "src/Oblivion/Interface/Menus/SaveMenu.cpp",
+        "src/TESShared/ExtraDataList.cpp",
+        "src/TESShared/FileIO/BSFile.cpp",
+        "src/TESShared/InventoryChanges.cpp",
+        "src/TESShared/TESSaveLoadGame.cpp",
+        "src/TESShared/TESSaveLoadGame.h"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 115,
+      "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation",
+      "head_ref": "codex/physics-fixed60-interp",
+      "head_oid": "e79dc49caf89c9310d00698d5ed16d3518e72775",
+      "updated_at": "2026-12-21T07:36:34Z",
+      "files": [
+        "README.md",
+        "src/BSHavok/bhkBlendCollisionObject.cpp",
+        "src/BSHavok/bhkCharacterController.cpp",
+        "src/BSHavok/bhkCharacterStateInAir.cpp",
+        "src/BSHavok/bhkCharacterStateOnGround.cpp",
+        "src/BSHavok/bhkCollisionObject.cpp",
+        "src/BSHavok/bhkWorld.cpp",
+        "src/BSHavok/bhkWorld.h",
+        "src/BSShader/BSShaderAccumulator.cpp",
+        "src/BSShader/BSShaderLightingProperty.cpp",
+        "src/BSShader/BSShaderManager.cpp",
+        "src/BSShader/BSShaderPPLightingProperty.cpp",
+        "src/BSShader/BSShaderProperty.h",
+        "src/BSShader/BoltShader.cpp",
+        "src/BSShader/BoltShaderProperty.cpp",
+        "src/BSShader/BoltShaderProperty.h",
+        "src/BSShader/Lighting30Shader.cpp",
+        "src/BSShader/ParticleShader.cpp",
+        "src/BSShader/ParticleShader.h",
+        "src/BSShader/PrecipitationShader.cpp",
+        "src/BSShader/ShadowLightShader.cpp",
+        "src/BSShader/ShadowSceneLight.cpp",
+        "src/BSShader/ShadowSceneNode.cpp",
+        "src/BSShader/SkyShader.cpp",
+        "src/BSShader/TallGrassShader.cpp",
+        "src/BSShader/WaterShaderDisplacement.cpp",
+        "src/BSShader/WaterShaderDisplacement.h",
+        "src/FpsUnlock.cpp",
+        "src/FpsUnlock.h",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp",
+        "src/Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h",
+        "src/Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.cpp",
+        "src/Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h",
+        "src/Gamebryo2.0/CORELIBS/NiParticle/NiParticleSystem.h",
+        "src/OBSE/Commands_Game.cpp",
+        "src/Oblivion/AI/Actor.cpp",
+        "src/Oblivion/AI/HighProcess.cpp",
+        "src/Oblivion/AI/MobileObject.cpp",
+        "src/Oblivion/AI/PlayerCharacter.cpp",
+        "src/Oblivion/AI/PlayerCharacter.h",
+        "src/Oblivion/AI/ProcessLists.cpp",
+        "src/Oblivion/AI/ProcessLists.h",
+        "src/Oblivion/Interface/LockPickMenu.cpp",
+        "src/Oblivion/Interface/LockPickMenu.h",
+        "src/Oblivion/Interface/Menus/DialogMenu.cpp",
+        "src/Oblivion/Magic/ActiveEffect.cpp",
+        "src/Oblivion/Magic/ActiveEffect.h",
+        "src/Oblivion/Magic/MagicBoltProjectile.h",
+        "src/Oblivion/Magic/MagicModelHitEffect.h",
+        "src/Oblivion/Magic/MagicShaderHitEffect.h",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/Oblivion/Misc/Main.h",
+        "src/Oblivion/Misc/SceneGraph.h",
+        "src/Oblivion/Misc/SimInterp.h",
+        "src/Oblivion/Misc/calendar.cpp",
+        "src/Oblivion/Misc/calendar.h",
+        "src/Oblivion/Misc/controls.cpp",
+        "src/Oblivion/Misc/controls.h",
+        "src/Repro.cpp",
+        "src/TESShared/BSTimer.cpp",
+        "src/TESShared/BSTimer.h",
+        "src/TESShared/FaceGen/BSFaceGenNiNode.cpp",
+        "src/TESShared/GlobalFunc.cpp",
+        "src/TESShared/Sky/Sky.cpp",
+        "src/TESShared/Sky/Sun.cpp",
+        "src/TESShared/TESEffectShader.cpp",
+        "src/TESShared/TESGlobal.cpp",
+        "src/TESShared/TESGlobal.h",
+        "src/TESShared/TESLight.cpp",
+        "src/TESShared/TESLight.h",
+        "src/TESShared/TESSaveLoadGame.cpp",
+        "src/TESShared/TESWater.cpp",
+        "src/TESShared/TESWater.h"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 105,
+      "title": "Distant detail: far full-detail cell ring, far grass, longer fades",
+      "head_ref": "distant-detail",
+      "head_oid": "e3c86f9be5e6cfac224ba37c3919787d85bbe4f0",
+      "updated_at": "2026-12-16T23:22:52Z",
+      "files": [
+        "README.md",
+        "src/BSShader/BSShaderProperty.h",
+        "src/BSShader/SkyShaderProperty.cpp",
+        "src/BSShader/TallGrassShaderProperty.cpp",
+        "src/FarDetail.cpp",
+        "src/FarDetail.h",
+        "src/Oblivion.vcproj",
+        "src/Oblivion/AI/PlayerCharacter.cpp",
+        "src/Oblivion/Interface/Menus/VideoMenu.cpp",
+        "src/Oblivion/Interface/Menus/VideoMenu.h",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/TESShared/GridCell.cpp",
+        "src/TESShared/GridDistant.cpp",
+        "src/TESShared/GridDistant.h",
+        "src/TESShared/ModelLoader.cpp",
+        "src/TESShared/TES.cpp",
+        "src/TESShared/TES.h",
+        "src/TESShared/TESObjectCELL.cpp",
+        "src/TESShared/TESObjectCELL.h",
+        "src/TESShared/TESTerrainLODManager.cpp",
+        "src/TESShared/TESTerrainLODManager.h"
+      ]
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 71,
+      "title": "Expanded plugin limit",
+      "head_ref": "feature/expanded_plugin_limit",
+      "head_oid": "7c5bb447e0b86393d3d60408d8b76180c85b0ff1",
+      "updated_at": "2026-12-22T01:55:57Z",
+      "files": [
+        "README.md",
+        "src/OBSE/ArrayVar.cpp",
+        "src/OBSE/ArrayVar.h",
+        "src/OBSE/CommandTable.cpp",
+        "src/OBSE/CommandTable_Decls.h",
+        "src/OBSE/Commands_Console.cpp",
+        "src/OBSE/Commands_Game.cpp",
+        "src/OBSE/Commands_General.cpp",
+        "src/OBSE/Commands_Input.cpp",
+        "src/OBSE/Commands_Math.cpp",
+        "src/OBSE/Commands_MiscReference.cpp",
+        "src/OBSE/Commands_Script.cpp",
+        "src/OBSE/Commands_String.cpp",
+        "src/OBSE/Commands_String.h",
+        "src/OBSE/EventManager.cpp",
+        "src/OBSE/GameAPI.cpp",
+        "src/OBSE/GameAPI.h",
+        "src/OBSE/InternalSerialization.cpp",
+        "src/OBSE/InternalSerialization.h",
+        "src/OBSE/Loops.cpp",
+        "src/OBSE/Loops.h",
+        "src/OBSE/ModTable.cpp",
+        "src/OBSE/ModTable.h",
+        "src/OBSE/ScriptUtils.cpp",
+        "src/OBSE/Serialization.cpp",
+        "src/OBSE/Serialization.h",
+        "src/OBSE/StringVar.cpp",
+        "src/OBSE/StringVar.h",
+        "src/OBSE/Utilities.cpp",
+        "src/Oblivion.vcproj",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/Port/Posix/FilesPosix.cpp",
+        "src/Port/Posix/HandlePosix.h",
+        "src/TESShared/DistantLODLoader.cpp",
+        "src/TESShared/FileIO/Archive.cpp",
+        "src/TESShared/FileIO/Archive.h",
+        "src/TESShared/FormComponentCollection.cpp",
+        "src/TESShared/FormSourceFileIndex.h",
+        "src/TESShared/PluginAssetID.cpp",
+        "src/TESShared/PluginAssetID.h",
+        "src/TESShared/PluginFormID.cpp",
+        "src/TESShared/PluginFormID.h",
+        "src/TESShared/PluginSaveMap.h",
+        "src/TESShared/RegionSystem/TESRegion.cpp",
+        "src/TESShared/RegionSystem/TESRegion.h",
+        "src/TESShared/RegionSystem/TESRegionDataSound.cpp",
+        "src/TESShared/TESDataHandler.cpp",
+        "src/TESShared/TESDataHandler.h",
+        "src/TESShared/TESFile.cpp",
+        "src/TESShared/TESFile.h",
+        "src/TESShared/TESForm.cpp",
+        "src/TESShared/TESForm.h",
+        "src/TESShared/TESNPC.cpp",
+        "src/TESShared/TESObjectCELL.cpp",
+        "src/TESShared/TESObjectCELL.h",
+        "src/TESShared/TESObjectREFR.cpp",
+        "src/TESShared/TESResponse.cpp",
+        "src/TESShared/TESSaveLoadGame.cpp",
+        "src/TESShared/TESSaveLoadGame.h",
+        "src/TESShared/TESTerrainLODManager.cpp",
+        "src/TESShared/TESTerrainLODQuad.cpp",
+        "src/TESShared/TESTerrainLODQuad.h",
+        "src/TESShared/TESWeatherList.cpp",
+        "src/TESShared/TESWorldSpace.cpp",
+        "src/TESShared/TerrainLODFallback.cpp",
+        "src/TESShared/TerrainLODFallback.h",
+        "toolchain/tests/plugin_save_map.cpp",
+        "toolchain/tools/merged_lod_test/check_cells.inl",
+        "toolchain/tools/merged_lod_test/run.py"
+      ]
+    }
+  ],
+  "fork": [
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 43,
+      "title": "Clear an arrow's shooter when the shooter is destroyed (G-162)",
+      "head_ref": "fix/g162-arrow-shooter-save",
+      "head_oid": "96b9baf178753b0d7d86f8aa9b1573f50c7c383c",
+      "updated_at": "2026-12-21T00:37:09Z",
+      "files": [
+        "src/Oblivion/AI/Actor.cpp",
+        "src/Oblivion/AI/ArrowProjectile.cpp",
+        "src/Oblivion/AI/ArrowProjectile.h"
+      ]
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 42,
+      "title": "RefMap: port TaskMap x64 lock-free deletion fix (9147eb3)",
+      "head_ref": "fix/g56-refmap-x64-delete",
+      "head_oid": "aaf465ced9d3e78b0ea3284f39e9cc846b79279f",
+      "updated_at": "2026-12-21T19:32:41Z",
+      "files": [
+        "src/TESShared/DistantLODLoader.cpp",
+        "src/TESShared/ModelLoader.cpp",
+        "src/TESShared/ThreadSafeStructures.h"
+      ]
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 41,
+      "title": "Resurrect: drop the ExtraPackage that shares a deleted created package (G-156)",
+      "head_ref": "fix/g156-respawn-dangling-package",
+      "head_oid": "38834428a763361f9f113bd7b89e7ebd532e0a79",
+      "updated_at": "2026-12-21T00:29:27Z",
+      "files": [
+        "src/Oblivion/AI/Actor.cpp"
+      ]
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 40,
+      "title": "Fix a crash on quit after long outdoor play (G-154)",
+      "head_ref": "fix/g154-static-shader-arrays-at-quit",
+      "head_oid": "24d5ca9a08f236433cf67c3e666315bf3528cb7e",
+      "updated_at": "2026-12-21T00:18:52Z",
+      "files": [
+        "src/BSShader/BSShaderManager.cpp"
+      ]
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 39,
+      "title": "Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)",
+      "head_ref": "feat/native-volumetric-fire-poc",
+      "head_oid": "141ae323fb5a81d5a51fbb5d120bb956dba86879",
+      "updated_at": "2026-12-21T03:48:26Z",
+      "files": [
+        "src/Oblivion/Misc/Main.cpp",
+        "src/RHI/RHI.h",
+        "src/RHI/Vulkan/VkDevice.h",
+        "src/RHI/Vulkan/VkDraw.cpp",
+        "src/RHI/Vulkan/VkFront.cpp",
+        "src/RHI/Vulkan/VkRealFire.cpp"
+      ]
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 16,
+      "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)",
+      "head_ref": "codex/combined-pr113-pr115",
+      "head_oid": "b68a2de11010c3b52fe2fbf44318485e0b8a483a",
+      "updated_at": "2026-12-19T06:16:21Z",
+      "files": [
+        "README.md",
+        "src/AsyncFile.h",
+        "src/BSHavok/bhkBlendCollisionObject.cpp",
+        "src/BSHavok/bhkCharacterController.cpp",
+        "src/BSHavok/bhkCharacterStateInAir.cpp",
+        "src/BSHavok/bhkCharacterStateOnGround.cpp",
+        "src/BSHavok/bhkCollisionObject.cpp",
+        "src/BSHavok/bhkWorld.cpp",
+        "src/BSHavok/bhkWorld.h",
+        "src/BSShader/BSBatchRenderer.h",
+        "src/BSShader/BSShaderAccumulator.cpp",
+        "src/BSShader/BSShaderLightingProperty.cpp",
+        "src/BSShader/BSShaderManager.cpp",
+        "src/BSShader/BSShaderPPLightingProperty.cpp",
+        "src/BSShader/BSShaderProperty.h",
+        "src/BSShader/BoltShader.cpp",
+        "src/BSShader/BoltShaderProperty.cpp",
+        "src/BSShader/BoltShaderProperty.h",
+        "src/BSShader/CopyShader.cpp",
+        "src/BSShader/DistantLODShaderProperty.cpp",
+        "src/BSShader/HairShader.cpp",
+        "src/BSShader/LandFuseShader.h",
+        "src/BSShader/Lighting30Shader.cpp",
+        "src/BSShader/ParallaxShader.cpp",
+        "src/BSShader/ParticleShader.cpp",
+        "src/BSShader/ParticleShader.h",
+        "src/BSShader/ShadowLightShader.cpp",
+        "src/BSShader/ShadowSceneLight.cpp",
+        "src/BSShader/ShadowSceneNode.cpp",
+        "src/BSShader/SpeedTreeBranchShader.cpp",
+        "src/BSShader/SpeedTreeBranchShader.h",
+        "src/BSShader/SpeedTreeFrondShader.cpp",
+        "src/BSShader/SpeedTreeLeafShader.cpp",
+        "src/BSShader/TallGrassShaderProperty.cpp",
+        "src/BSShader/WaterShaderDisplacement.cpp",
+        "src/BSShader/WaterShaderDisplacement.h",
+        "src/FpsUnlock.cpp",
+        "src/FpsUnlock.h",
+        "src/FpsUnlockRepack.h",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.cpp",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRenderStateGroup.cpp",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRenderStateGroup.h",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStage.cpp",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStage.h",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStageGroup.h",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp",
+        "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiGeometryBufferData.h",
+        "src/Gamebryo2.0/CORELIBS/NiMain/NiAVObject.h",
+        "src/Gamebryo2.0/CORELIBS/NiMain/NiAlphaAccumulator.cpp",
+        "src/Gamebryo2.0/CORELIBS/NiMain/NiRefObject.h",
+        "src/Gamebryo2.0/CORELIBS/NiMain/NiRefObject.inl",
+        "src/Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h",
+        "src/Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.cpp",
+        "src/Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h",
+        "src/Gamebryo2.0/CORELIBS/NiParticle/NiParticleSystem.h",
+        "src/OBSE/Commands_Game.cpp",
+        "src/Oblivion/AI/Actor.cpp",
+        "src/Oblivion/AI/ArrowProjectile.cpp",
+        "src/Oblivion/AI/HighProcess.cpp",
+        "src/Oblivion/AI/MiddleHighProcess.cpp",
+        "src/Oblivion/AI/MobileObject.cpp",
+        "src/Oblivion/AI/PlayerCharacter.cpp",
+        "src/Oblivion/AI/PlayerCharacter.h",
+        "src/Oblivion/AI/ProcessLists.cpp",
+        "src/Oblivion/AI/ProcessLists.h",
+        "src/Oblivion/Audio/AudioManager.cpp",
+        "src/Oblivion/Interface/FaderManager.cpp",
+        "src/Oblivion/Interface/FaderManager.h",
+        "src/Oblivion/Interface/InterfaceManager.cpp",
+        "src/Oblivion/Interface/LockPickMenu.cpp",
+        "src/Oblivion/Interface/LockPickMenu.h",
+        "src/Oblivion/Interface/Menu.cpp",
+        "src/Oblivion/Interface/Menus/DialogMenu.cpp",
+        "src/Oblivion/Interface/Menus/HUDMainMenu.cpp",
+        "src/Oblivion/Interface/Menus/HUDMainMenu.h",
+        "src/Oblivion/Interface/Menus/HUDSubtitleMenu.cpp",
+        "src/Oblivion/Interface/Menus/MessageMenu.cpp",
+        "src/Oblivion/Interface/Menus/VideoMenu.cpp",
+        "src/Oblivion/Interface/Tile.cpp",
+        "src/Oblivion/Interface/Tile.h",
+        "src/Oblivion/Interface/Tile3D.cpp",
+        "src/Oblivion/Magic/ActiveEffect.cpp",
+        "src/Oblivion/Magic/ActiveEffect.h",
+        "src/Oblivion/Magic/MagicBoltProjectile.h",
+        "src/Oblivion/Magic/MagicModelHitEffect.h",
+        "src/Oblivion/Magic/MagicShaderHitEffect.h",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/Oblivion/Misc/Main.h",
+        "src/Oblivion/Misc/SceneGraph.h",
+        "src/Oblivion/Misc/SimInterp.h",
+        "src/Oblivion/Misc/calendar.cpp",
+        "src/Oblivion/Misc/calendar.h",
+        "src/Oblivion/Misc/controls.cpp",
+        "src/Oblivion/Misc/controls.h",
+        "src/Port/Platform.h",
+        "src/Port/Posix/FilesPosix.cpp",
+        "src/Port/Posix/MainPosix.cpp",
+        "src/Port/Posix/Win32Posix.cpp",
+        "src/Port/SDL/AudioOpenAL.cpp",
+        "src/Port/SDL/PlatformSDL.cpp"
+      ]
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 15,
+      "title": "TESShared: fix the crash on quit from a reference deleted twice at teardown",
+      "head_ref": "fix/persistent-cell-teardown-unlink",
+      "head_oid": "b5dc6f48eb3957a5f858ca20993cc7eb9176ec2b",
+      "updated_at": "2026-12-18T04:56:42Z",
+      "files": [
+        "src/TESShared/TESObjectCELL.cpp",
+        "src/TESShared/TESObjectCELL.h",
+        "src/TESShared/TESObjectREFR.cpp"
+      ]
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 10,
+      "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF",
+      "head_ref": "fix/actor-self-shadow-striping-and-swim",
+      "head_oid": "f9941dffaae6873011d885bd0f9be32ee9efad50",
+      "updated_at": "2026-12-13T05:34:05Z",
+      "files": [
+        "src/BSShader/BSShader.cpp",
+        "src/BSShader/BSShaderManager.cpp",
+        "src/BSShader/BSShaderManager.h",
+        "src/BSShader/BSTextureManager.cpp",
+        "src/BSShader/BSTextureManager.h",
+        "src/BSShader/Lighting30Shader.cpp",
+        "src/BSShader/ShadowSceneLight.cpp",
+        "src/BSShader/ShadowSceneLight.h",
+        "src/BSShader/ShadowSceneNode.cpp",
+        "src/Oblivion/Interface/Menus/VideoMenu.cpp",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/RHI/Vulkan/DxsoTranslator.cpp",
+        "src/RHI/Vulkan/DxsoTranslator.h",
+        "src/RHI/Vulkan/VkDevice.h",
+        "src/RHI/Vulkan/VkPrewarm.cpp",
+        "src/RHI/Vulkan/VkResources.cpp",
+        "src/TESShared/Renderer.cpp",
+        "src/TESShared/Renderer.h",
+        "toolchain/tools/shader_precompile/shader_precompile.cpp"
+      ]
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 9,
+      "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha",
+      "head_ref": "fix/hdr-bloom-exposure-and-msaa-alpha",
+      "head_oid": "26d9fd5467cf35d9a32a664e9bb0ba1052534fef",
+      "updated_at": "2026-12-13T03:06:17Z",
+      "files": [
+        "src/BSShader/BSTextureManager.cpp",
+        "src/BSShader/HDRShader.cpp",
+        "src/BSShader/HDRShader.h",
+        "src/Oblivion/Misc/Main.cpp",
+        "src/Port/Switch/SwitchIni.cpp",
+        "src/RHI/Vulkan/VkDevice.cpp",
+        "src/RHI/Vulkan/VkDevice.h",
+        "src/RHI/Vulkan/VkDraw.cpp",
+        "src/RHI/Vulkan/VkResources.cpp",
+        "src/TESShared/Renderer.cpp",
+        "src/TESShared/Renderer.h",
+        "src/TESShared/TESScriptFunctions.cpp"
+      ]
+    }
+  ],
+  "file_to_prs": {
+    "README.md": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/AsyncFile.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSHavok/bhkBlendCollisionObject.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSHavok/bhkCharacterController.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSHavok/bhkCharacterStateInAir.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSHavok/bhkCharacterStateOnGround.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSHavok/bhkCollisionObject.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSHavok/bhkWorld.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSHavok/bhkWorld.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/BSBatchRenderer.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/BSShader.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/BSShader/BSShaderAccumulator.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/BSShaderLightingProperty.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/BSShaderManager.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 40,
+        "title": "Fix a crash on quit after long outdoor play (G-154)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/BSShader/BSShaderManager.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/BSShader/BSShaderPPLightingProperty.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/BSShaderProperty.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/BSTextureManager.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/BSShader/BSTextureManager.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/BSShader/BoltShader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/BoltShaderProperty.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/BoltShaderProperty.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/CopyShader.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/DistantLODShaderProperty.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/HDRShader.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/BSShader/HDRShader.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/BSShader/HairShader.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/LandFuseShader.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/Lighting30Shader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/BSShader/ParallaxShader.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/ParticleShader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/ParticleShader.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/PrecipitationShader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/BSShader/ShadowLightShader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/ShadowSceneLight.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/BSShader/ShadowSceneLight.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/BSShader/ShadowSceneNode.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/BSShader/SkyShader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/BSShader/SkyShaderProperty.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/BSShader/SpeedTreeBranchShader.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/SpeedTreeBranchShader.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/SpeedTreeFrondShader.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/SpeedTreeLeafShader.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/TallGrassShader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/BSShader/TallGrassShaderProperty.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/WaterShaderDisplacement.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/BSShader/WaterShaderDisplacement.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/FarDetail.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/FarDetail.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/FpsUnlock.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/FpsUnlock.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/FpsUnlockRepack.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRenderStateGroup.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRenderStateGroup.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStage.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStage.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStageGroup.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiGeometryBufferData.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiMain/NiAVObject.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiMain/NiAlphaAccumulator.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiMain/NiDefaultAVObjectPalette.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 153,
+        "title": "[Fix] Define specialized NiTPointerMap define the specialized destructor"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiMain/NiRefObject.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiMain/NiRefObject.inl": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiParticle/NiParticleSystem.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Gamebryo2.0/CORELIBS/NiSystem/Win32/NiFile_Win32.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/OBSE/ArrayVar.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/ArrayVar.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/CommandTable.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/CommandTable_Decls.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Commands_Console.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Commands_Game.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/OBSE/Commands_General.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Commands_Input.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Commands_Math.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Commands_MiscReference.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Commands_Script.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Commands_String.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Commands_String.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/EventManager.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/GameAPI.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/GameAPI.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Hooks.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/OBSE/InternalSerialization.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/InternalSerialization.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Loops.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Loops.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/ModTable.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/ModTable.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/ScriptUtils.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Serialization.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Serialization.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/StringVar.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/StringVar.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/Utilities.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/OBSE/common/IFileStream.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/OBSE/common/IFileStream.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/OBSE/obse.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/Oblivion.vcproj": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/Oblivion/AI/Actor.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 43,
+        "title": "Clear an arrow's shooter when the shooter is destroyed (G-162)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 41,
+        "title": "Resurrect: drop the ExtraPackage that shares a deleted created package (G-156)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/AI/ArrowProjectile.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 43,
+        "title": "Clear an arrow's shooter when the shooter is destroyed (G-162)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/AI/ArrowProjectile.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 43,
+        "title": "Clear an arrow's shooter when the shooter is destroyed (G-162)"
+      }
+    ],
+    "src/Oblivion/AI/HighProcess.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/AI/MiddleHighProcess.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/AI/MobileObject.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/AI/PlayerCharacter.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/AI/PlayerCharacter.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/AI/ProcessLists.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/AI/ProcessLists.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Audio/AudioManager.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 152,
+        "title": "(Original Oblivion Bug) AudioManager: keep paused dialogue voices alive in menu mode"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/FaderManager.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/FaderManager.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/InterfaceManager.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/LockPickMenu.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/LockPickMenu.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Menu.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/DialogMenu.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 152,
+        "title": "(Original Oblivion Bug) AudioManager: keep paused dialogue voices alive in menu mode"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/HUDMainMenu.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/HUDMainMenu.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/HUDSubtitleMenu.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/LoadMenu.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/MessageMenu.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/SaveMenu.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/VideoMenu.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/Oblivion/Interface/Menus/VideoMenu.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/Oblivion/Interface/Tile.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Tile.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Interface/Tile3D.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Magic/ActiveEffect.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Magic/ActiveEffect.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Magic/MagicBoltProjectile.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Magic/MagicModelHitEffect.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Magic/MagicShaderHitEffect.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Misc/Main.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 39,
+        "title": "Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/Oblivion/Misc/Main.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Misc/MoviePlayer.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      }
+    ],
+    "src/Oblivion/Misc/SceneGraph.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Misc/SimInterp.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Misc/calendar.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Misc/calendar.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Misc/controls.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Oblivion/Misc/controls.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Port/FindOverlay.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      }
+    ],
+    "src/Port/Platform.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Port/PortLog.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      }
+    ],
+    "src/Port/Posix/FilesPosix.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Port/Posix/HandlePosix.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/Port/Posix/MainPosix.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Port/Posix/Win32Posix.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Port/SDL/AudioOpenAL.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Port/SDL/MusicMp3.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      }
+    ],
+    "src/Port/SDL/PlatformSDL.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 16,
+        "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+      }
+    ],
+    "src/Port/Switch/SwitchIni.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/Port/Win32/UserListsWin32.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      }
+    ],
+    "src/Port/Win32Compat.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      }
+    ],
+    "src/RHI/RHI.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 39,
+        "title": "Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)"
+      }
+    ],
+    "src/RHI/Vulkan/DxsoTranslator.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/RHI/Vulkan/DxsoTranslator.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/RHI/Vulkan/VkDevice.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/RHI/Vulkan/VkDevice.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 39,
+        "title": "Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/RHI/Vulkan/VkDraw.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 39,
+        "title": "Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/RHI/Vulkan/VkFront.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 39,
+        "title": "Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)"
+      }
+    ],
+    "src/RHI/Vulkan/VkPrewarm.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ],
+    "src/RHI/Vulkan/VkRealFire.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 39,
+        "title": "Native Vulkan VolumetricFireCS port (VK_RHI_REAL_FIRE)"
+      }
+    ],
+    "src/RHI/Vulkan/VkResources.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/Repro.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/BSTimer.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/BSTimer.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/DistantLODLoader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 42,
+        "title": "RefMap: port TaskMap x64 lock-free deletion fix (9147eb3)"
+      }
+    ],
+    "src/TESShared/ExtraDataList.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/TESShared/FaceGen/BSFaceGenNiNode.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/FileIO/Archive.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/FileIO/Archive.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/FileIO/BSFile.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/TESShared/FileIO/FileFinder.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 146,
+        "title": "[Feature] Port: read mod folders as an overlay over Data"
+      }
+    ],
+    "src/TESShared/FormComponentCollection.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/FormSourceFileIndex.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/GlobalFunc.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/GridCell.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/TESShared/GridDistant.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/TESShared/GridDistant.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/TESShared/InventoryChanges.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 155,
+        "title": "[Fix] Guard inventory script-init count underflow"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      }
+    ],
+    "src/TESShared/ModelLoader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 42,
+        "title": "RefMap: port TaskMap x64 lock-free deletion fix (9147eb3)"
+      }
+    ],
+    "src/TESShared/PluginAssetID.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/PluginAssetID.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/PluginFormID.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/PluginFormID.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/PluginSaveMap.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/RegionSystem/TESRegion.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/RegionSystem/TESRegion.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/RegionSystem/TESRegionDataSound.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/Renderer.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/TESShared/Renderer.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/TESShared/Sky/Sky.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/Sky/Sun.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/TES.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/TESShared/TES.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/TESShared/TESDataHandler.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESDataHandler.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESEffectShader.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/TESFile.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 148,
+        "title": "[Feature] Loadorder.ini and Archives.ini at startup"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 147,
+        "title": "[Fix] Port: mod folder overlay and listings on Windows"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESFile.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESForm.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESForm.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESGlobal.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/TESGlobal.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/TESLight.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/TESLight.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/TESNPC.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESObjectCELL.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 15,
+        "title": "TESShared: fix the crash on quit from a reference deleted twice at teardown"
+      }
+    ],
+    "src/TESShared/TESObjectCELL.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 15,
+        "title": "TESShared: fix the crash on quit from a reference deleted twice at teardown"
+      }
+    ],
+    "src/TESShared/TESObjectREFR.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      },
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 15,
+        "title": "TESShared: fix the crash on quit from a reference deleted twice at teardown"
+      }
+    ],
+    "src/TESShared/TESResponse.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESSaveLoadGame.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESSaveLoadGame.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 144,
+        "title": "(Original Oblivion Bugs mixed with x64) Save corruption fixes"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESScriptFunctions.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 9,
+        "title": "BSShader/Vulkan: fix unintended HDR+Bloom blowout, 240 Hz eye-adaptation stall, and Bloom+MSAA alpha"
+      }
+    ],
+    "src/TESShared/TESTerrainLODManager.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      },
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESTerrainLODManager.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 105,
+        "title": "Distant detail: far full-detail cell ring, far grass, longer fades"
+      }
+    ],
+    "src/TESShared/TESTerrainLODQuad.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESTerrainLODQuad.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESWater.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/TESWater.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 115,
+        "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+      }
+    ],
+    "src/TESShared/TESWeatherList.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TESWorldSpace.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TerrainLODFallback.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/TerrainLODFallback.h": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "src/TESShared/ThreadSafeStructures.h": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 42,
+        "title": "RefMap: port TaskMap x64 lock-free deletion fix (9147eb3)"
+      }
+    ],
+    "toolchain/tests/plugin_save_map.cpp": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "toolchain/tools/merged_lod_test/check_cells.inl": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "toolchain/tools/merged_lod_test/run.py": [
+      {
+        "repo": "new-coke/viblivion",
+        "number": 71,
+        "title": "Expanded plugin limit"
+      }
+    ],
+    "toolchain/tools/shader_precompile/shader_precompile.cpp": [
+      {
+        "repo": "gnarlyman/viblivion",
+        "number": 10,
+        "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+      }
+    ]
+  }
+}

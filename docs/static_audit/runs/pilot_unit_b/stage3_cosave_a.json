@@ -1,0 +1,124 @@
+{
+  "audit_unit": "AU-1D-1",
+  "batch": "cosave_serialization_A",
+  "results": [
+    {
+      "packet_id": "PKT-cosave_serialization-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Init_CoreSerialization_Callbacks (src/OBSE/InternalSerialization.cpp:264-270) or PluginManager initialization might pre-size s_pluginCallbacks to m_plugins.size() + 1 before any LoadGame call.",
+          "2. Caller/Precondition defense (FP-004): In zero-plugin vanilla Oblivion64.exe runs, m_plugins is empty so LookupHandleFromBaseOpcode always returns kPluginHandle_Invalid for non-core opcodes, while core kObseOpcodeBase maps to index 0 (< size 1).",
+          "3. Platform/Thread/Type defense (FP-003/FP-006): OBSE serialization might be inactive on x64 Viblivion.",
+          "4. Upstream/PR deduplication defense: Open PR #144 or PR #71 might already bound pluginIdx against s_pluginCallbacks.size()."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Init_CoreSerialization_Callbacks only registers handle 0 (size 1); InternalSet*Callback resizes lazily only on registration. HandleLoadGame:532 explicitly has a no-handler else branch, confirming loaded plugins without callbacks are supported; LookupHandleFromBaseOpcode returns 1-based idx >= 1 (!= kPluginHandle_Invalid), indexing OOB at line 526/527/529. Neither PR #144 nor PR #71 bounds pluginIdx in HandleLoadGame."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Serialization::HandleLoadGame OOB vector write and wild function-pointer call via unresized s_pluginCallbacks[pluginIdx]",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": ["BUFFER_ARITHMETIC", "OBSE_RUNTIME", "SAVELOAD_SYMMETRY"],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/OBSE/InternalSerialization.cpp:264-270): Core callbacks resize s_pluginCallbacks to 1; loaded x64 OBSE plugin (handle 1) registers no callbacks.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:1424,1864): LoadGame calls OBSEHooks::PreLoadGame / LoadGame -> Serialization::HandleLoadGame.",
+          "T2 (src/OBSE/Serialization.cpp:523): LookupHandleFromBaseOpcode returns pluginIdx = 1 (!= kPluginHandle_Invalid).",
+          "T3 (src/OBSE/Serialization.cpp:525-530): s_pluginCallbacks[1].hadData = true writes OOB past the 1-element heap buffer, and s_pluginCallbacks[1].*callback reads/calls adjacent heap memory."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": ["--guard-heap 1"],
+          "fixture_requirements": "minimal .obse + minimal callback-free x64 OBSE plugin DLL",
+          "standalone_repro_steps": [
+            "Place a minimal no-callback x64 OBSE DLL (baseOpcode 0x2000) in Data/OBSE/Plugins/ and paired obse_oob.ess/.obse in Saves/.",
+            "Launch Oblivion64.exe --guard-heap 1 and run console command: load obse_oob"
+          ],
+          "confirming_oracle": "Immediate 0xC0000005 write AV in Serialization::HandleLoadGame (Serialization.cpp:526).",
+          "falsifying_oracle": "Logs missing-handler warning and skips PluginHeader.length without faulting."
+        },
+        "ripple_targets": [
+          {"kind": "HORIZONTAL_SIBLING", "target": "src/OBSE/Serialization.cpp:HandlePreloadGame / HandleSaveGame / HandleNewGame / HandlePostLoadGame", "reason": "Sibling lifecycle dispatchers over s_pluginCallbacks."},
+          {"kind": "SINK_CALLSITE_SIBLING", "target": "src/OBSE/InternalSerialization.cpp:Init_CoreSerialization_Callbacks", "reason": "Resizes s_pluginCallbacks only to 1 instead of g_pluginManager.GetNumPlugins() + 1."}
+        ]
+      }
+    },
+    {
+      "packet_id": "PKT-cosave_serialization-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. ReadRecordData clamping might throw EOF.",
+          "2. SaveGlobals only writes 0, 9, or 18 bytes.",
+          "3. Open PR #71 hardens InternalSerialization.cpp."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "ReadRecordData clamps to 0 without throwing and returns 0, ignored by ReadGlobals. Core_LoadCallback passes raw length directly. For length=4 starting with 0x00, dataLen wraps 3 - 8 = 0xFFFFFFFB and gcd(9, 2^32) == 1 spins 3,817,748,708 iterations accumulating uninitialized stack double garbage. PR #71 leaves ReadGlobals:117-148 untouched."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ReadGlobals UInt32 dataLen unsigned underflow ~3.82B-iteration hang and uninitialized double modifier corruption",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": ["BUFFER_ARITHMETIC", "SAVELOAD_SYMMETRY", "OBSE_RUNTIME"],
+        "severity": "MEDIUM",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/OBSE/InternalSerialization.cpp:193): Core_LoadCallback invokes ReadGlobals(intfc, 4) on truncated 4-byte GLOB chunk.",
+          "T1 (src/OBSE/InternalSerialization.cpp:120-121): Reads globId = 0x00; dataLen becomes 3.",
+          "T2 (src/OBSE/InternalSerialization.cpp:125-128): ReadRecordData(&mod, 8) clamps to 3 (5 stack bytes uninitialized), dataLen -= 8 wraps to 0xFFFFFFFB, ModPlayerMovementSpeed corrupts s_pcSpeedModifier.",
+          "T3 (src/OBSE/InternalSerialization.cpp:118-129): Subsequent 0-byte reads leave globId == 0x00, spinning 3,817,748,708 iterations."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": ["--guard-heap 1"],
+          "fixture_requirements": "minimal .obse paired with valid .ess (4-byte GLOB chunk)",
+          "standalone_repro_steps": ["Place glob_underflow.ess/.obse in Saves/ and run `load glob_underflow`."],
+          "confirming_oracle": "Main-thread hang (~3.82B iterations; or multi-GB obse.log flood on byte 0x02).",
+          "falsifying_oracle": "Rejects truncated GLOB record in <10 ms."
+        },
+        "ripple_targets": [
+          {"kind": "HORIZONTAL_SIBLING", "target": "src/OBSE/InternalSerialization.cpp:Core_LoadCallback / Core_PreloadCallback", "reason": "Sibling chunk deserializers ignoring ReadRecordData return count."},
+          {"kind": "SINK_CALLSITE_SIBLING", "target": "src/OBSE/Serialization.cpp:ReadRecordData", "reason": "Silently clamps reads past chunk EOF."}
+        ]
+      }
+    },
+    {
+      "packet_id": "PKT-cosave_serialization-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. HandleLoadGame catch(...) might reset cleanly on std::bad_alloc.",
+          "2. Normal scripts allocate sequential IDs.",
+          "3. Open PR #71 bounds numRefs."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "catch(...) skips HandleNewGame() during s_preloading == true, leaving multi-GB leaked std::set nodes. PR #71 bounds numRefs but leaves while (lastIndexRead < arrayID) SetIDAvailable(lastIndexRead++) completely uncapped."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ArrayVarMap::Load unbounded std::set gap-fill loop on arrayID (and unchecked numRefs resize) causing multi-GB OOM hang",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": ["BUFFER_ARITHMETIC", "SAVELOAD_SYMMETRY", "OBSE_RUNTIME"],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/OBSE/InternalSerialization.cpp:256): Core_PreloadCallback invokes g_ArrayMap.Load(intfc) with s_preloading = true.",
+          "T1 (src/OBSE/ArrayVar.cpp:1268-1271): Unchecked numRefs passed to refs.resize(numRefs) on origin/main.",
+          "T2 (src/OBSE/ArrayVar.cpp:1314-1317, src/OBSE/VarMap.h:158-163): Uncapped gap-fill inserts O(arrayID) nodes into std::set<UInt32> availableVars.",
+          "T3 (src/OBSE/Serialization.cpp:582-591): OOM std::bad_alloc caught during preload without resetting leaked maps."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": ["--guard-heap 1"],
+          "fixture_requirements": "minimal .obse with ARVR arrayID = 0x10000000",
+          "standalone_repro_steps": ["Place arvr_gap.ess/.obse in Saves/ and run `load arvr_gap`."],
+          "confirming_oracle": "Main-thread hang + multi-GB memory growth until std::bad_alloc.",
+          "falsifying_oracle": "Completes in <50 ms with <10 MB growth."
+        },
+        "ripple_targets": [
+          {"kind": "HORIZONTAL_SIBLING", "target": "src/OBSE/StringVar.cpp:StringVarMap::Load (and VarMap.h:SetIDAvailable)", "reason": "Shares VarMap std::set<UInt32> availableVars."},
+          {"kind": "SINK_CALLSITE_SIBLING", "target": "src/OBSE/Serialization.cpp:HandleLoadGame (catch(...) 582-591)", "reason": "Skips state reset on preload exception."}
+        ]
+      }
+    }
+  ]
+}

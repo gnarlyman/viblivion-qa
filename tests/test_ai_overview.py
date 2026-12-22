@@ -232,6 +232,44 @@ def test_preview_identity_and_first_frame() -> None:
         browser.close()
 
 
+def test_vitals_update_between_turns_in_both_views() -> None:
+    pw = pytest.importorskip("playwright.sync_api")
+    static = Path(ai_web.__file__).with_name("static")
+    with pw.sync_playwright() as p:
+        if not Path(p.chromium.executable_path).exists():
+            pytest.skip("Install Playwright Chromium to run the AI vitals check")
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.route("http://qa/", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
+        page.route("http://qa/views/ai.js", lambda r: r.fulfill(path=static / "views/ai.js"))
+        page.route("http://qa/api.js", lambda r: r.fulfill(path=static / "api.js"))
+        for route in ("ai", "ai?s=a"):
+            page.goto("http://qa/#" + route)
+            page.evaluate("""async () => {
+                window.setTimeout = fn => { window.tick = fn; };
+                window.EventSource = class {
+                    constructor(url) { window.stream = this; this.url = url; }
+                    close() { this.closed = true; }
+                };
+                const vitals = {hp: 50, max_hp: 200, mp: 0, max_mp: 80, fatigue: 60, revision: 1};
+                const session = {session_id: 'a', active: true, state: 'playing', turn: 2, vitals};
+                window.fetch = async () => Response.json({active:[session], recent:[], session, events:[]});
+                await (await import('/views/ai.js')).renderAi(document.querySelector('main'));
+            }""")
+            meters = page.locator(".ai-vitals strong")
+            assert meters.all_text_contents() == ["25%", "0%", "60 pts"]
+            assert page.evaluate("stream.url") == "/api/ai/vitals?sid=a"
+            page.evaluate("""() => stream.onmessage({data: JSON.stringify({a: {
+                hp: 0, max_hp: 200, mp: 20, max_mp: 80, fatigue: 90, max_fatigue: 120, revision: 2
+            }})})""")
+            assert meters.all_text_contents() == ["0%", "25%", "75%"]
+            page.evaluate("tick()")  # A late metadata response still carries the old numbers.
+            assert meters.all_text_contents() == ["0%", "25%", "75%"]
+            page.evaluate("document.querySelector('main').replaceWith(document.createElement('main'))")
+            assert page.evaluate("stream.closed")
+        browser.close()
+
+
 def test_driver_level_and_location_display() -> None:
     pw = pytest.importorskip("playwright.sync_api")
     static = Path(ai_web.__file__).with_name("static")

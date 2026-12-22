@@ -1,5 +1,5 @@
 {
-  "version": 26,
+  "version": 30,
   "description": "Structured Situation Cards migrated from viblivion-qa AI play empirical learnings (driver_clean.txt migration ledger). Classic never reads this file.",
   "cards": [
     {
@@ -43,7 +43,7 @@
         "tactical",
         "backpedal"
       ],
-      "alpha": 27.0,
+      "alpha": 28.0,
       "beta": 3.0,
       "provenance": [
         "AI-276",
@@ -65,8 +65,8 @@
         "evade",
         "withdraw"
       ],
-      "alpha": 20.0,
-      "beta": 13.0,
+      "alpha": 25.0,
+      "beta": 19.0,
       "provenance": [
         "driver_clean:scamp_tower"
       ],
@@ -90,8 +90,8 @@
         "withdraw",
         "drink_instant_heal"
       ],
-      "alpha": 12.0,
-      "beta": 7.0,
+      "alpha": 14.0,
+      "beta": 10.0,
       "provenance": [
         "driver_clean:dremora_walkway"
       ],
@@ -112,8 +112,8 @@
         "evade",
         "withdraw"
       ],
-      "alpha": 25.0,
-      "beta": 11.0,
+      "alpha": 29.0,
+      "beta": 13.0,
       "provenance": [
         "driver_clean:multi_enemy"
       ],
@@ -202,8 +202,8 @@
       "boost_options": [
         "rejoin_path"
       ],
-      "alpha": 17.0,
-      "beta": 6.0,
+      "alpha": 18.0,
+      "beta": 9.0,
       "provenance": [
         "AI-251",
         "driver_clean:pathgrid"
@@ -223,8 +223,8 @@
       "boost_options": [
         "withdraw"
       ],
-      "alpha": 21.0,
-      "beta": 14.0,
+      "alpha": 25.0,
+      "beta": 18.0,
       "provenance": [
         "ab04_60t_sitv1:t42",
         "driver_clean:hostile_near_pause"
@@ -241,8 +241,8 @@
       "advise": "At 75%+ HP on an objective route, stay on the mapped route instead of detouring into enemy rooms for an optional fountain top-up.",
       "mask_options": [],
       "boost_options": [],
-      "alpha": 29.0,
-      "beta": 2.0,
+      "alpha": 32.0,
+      "beta": 4.0,
       "provenance": [
         "driver_clean:fountain_75pct"
       ],
@@ -268,6 +268,85 @@
       "beta": 1.0,
       "provenance": [
         "ab06_100t_sitv1:t58-t64"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "combat.outnumbered.pull_and_isolate",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "interior": true,
+        "min_hostiles": 2
+      },
+      "advise": "Outnumbered indoors: pull 1 enemy away via a doorway/exit or cleared corridor (pull_and_isolate / evade) instead of fighting 2v1+ or using travel deeper into the dungeon. Once 1 foe is isolated (>500u from others or lone pursuer through a door), finish it with attack style='tactical', heal to full, loot Heavy Armor upgrades, then pull the next foe.",
+      "mask_options": [],
+      "boost_options": [
+        "withdraw",
+        "tactical"
+      ],
+      "alpha": 15.0,
+      "beta": 1.0,
+      "provenance": [
+        "kvatch_sigillum_1:t1089-t1180"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "combat.no_face_heal",
+      "domain": "combat",
+      "predicates": {
+        "mode": "game",
+        "min_hostiles": 1
+      },
+      "advise": "NEVER cast a heal spell (heal or retreat heal=True) in front of an enemy within 450u: restoring 8-10 HP while eating a 20 HP hit is a waste of time. Either finish the isolated enemy with heavy/fast attacks (attack style='tactical') and heal AFTER it is dead, drink an instant potion, or run far away (>500u) before healing.",
+      "mask_options": [],
+      "boost_options": [
+        "tactical"
+      ],
+      "alpha": 17.0,
+      "beta": 1.0,
+      "provenance": [
+        "kvatch_tact_6:t427",
+        "kvatch_tact_8:t229",
+        "kvatch_tact_10:t229"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "readiness.wait_hour_before_advancing",
+      "domain": "readiness",
+      "predicates": {
+        "mode": "game",
+        "max_hostiles": 0
+      },
+      "advise": "Before passing through a door or advancing into hostile territory when HP < 85% or Magicka < 75%, use wait_hour (1-hour wait) to instantly refill both Health and Magicka to 100%.",
+      "mask_options": [],
+      "boost_options": [
+        "wait_hour"
+      ],
+      "alpha": 12.0,
+      "beta": 1.0,
+      "provenance": [
+        "20261220_211028_2bc3:t1374"
+      ],
+      "status": "active"
+    },
+    {
+      "id": "readiness.repair_or_re_equip_broken_gear",
+      "domain": "readiness",
+      "predicates": {
+        "mode": "game"
+      },
+      "advise": "If your weapon or shield breaks (weapon_missing / shield_missing), IMMEDIATELY open Inventory (press key='inventory') -> Miscellaneous -> Repair Hammer to repair broken Steel gear, or equip a spare weapon/shield. Never fight a Daedra bare-handed.",
+      "mask_options": [],
+      "boost_options": [
+        "repair_or_equip"
+      ],
+      "alpha": 14.0,
+      "beta": 1.0,
+      "provenance": [
+        "kvatch_steel_full_1:t2196"
       ],
       "status": "active"
     }

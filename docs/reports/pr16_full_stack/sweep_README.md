@@ -1,5 +1,7 @@
 ﻿# #16 full stack: baseline sweeps (build 207) vs main (151) and Retail
 
+> [Upstream dispositions](README.md) were checked on 2026-12-20. These historical scores retain the original settings. ~~[H-501](../../issues/H-501/README.md)~~ was fixed later by [QA #31](https://github.com/gnarlyman/viblivion-qa/pull/31) (`8ffc07d`). The [open-fire control](../../issues/G-141/README.md) measured 4/15 unchanged hand pairs with interpolation off and 0/15 with it on at 240 FPS (V#10853/10861 vs V#10933/10934).
+
 Stack branch `test/pr16-full-stack` @ `8fae465c28f31b1fa1971ded979fb245d60d250a` (fork PR gnarlyman/viblivion#22, base `codex/combined-pr113-pr115`).
 Worktree `E:\ViblivionQA\worktrees\wt_pr16_full`. Build **#207** `pr16-full-8fae465`.
 

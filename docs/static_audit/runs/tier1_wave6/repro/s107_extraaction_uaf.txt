@@ -1,0 +1,21 @@
+@repro S-107 ExtraAction::pActionRef UAF after temp ref teardown
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+player.moveto 0005B32E
+@wait 1.0s
+@ref tmp = player.PlaceAtMe 00033568 1 0 0
+@wait 0.2s
+prid 0005B32E
+Activate $tmp 1
+GetActionRef
+prid $tmp
+Disable
+coc TestingHall
+pcb
+@wait 0.5s
+prid 0005B32E
+GetActionRef
+@wait 0.5s
+@echo Done: S-107 did not crash.

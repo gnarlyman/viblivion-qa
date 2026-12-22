@@ -1,0 +1,14 @@
+== 2006-04-20 03:48:23  G-142 rain ripples on water at 240 FPS  (E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\rain240.txt)
+   G-142 rain ripples on water at 240 FPS: 32 steps from E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\rain240.txt
+   Recovery save: .\Saves\Repro_000076A4_633AA642\Restore.ess (load "Repro_000076A4_633AA642\Restore")
+   fixed step 1/240 s
+   PASS  player.GetPos Z = 120.0000  (expected == 120 +- 1)
+   screenshot Repro_hover_0.png
+   screenshot Repro_hover_1.png
+   screenshot Repro_hover_2.png
+   screenshot Repro_hover_3.png
+   PASS  player.GetPos Z = 120.0000  (expected == 120 +- 1)
+   G-142 rain ripples on water at 240 FPS: PASS (2 passed, 0 failed, 0 errors)
+
+
+

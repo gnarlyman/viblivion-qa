@@ -1,0 +1,287 @@
+{
+  "slice_id": "AU-1C-3a",
+  "audit_unit_id": "AU-1C-3-1",
+  "leads": [
+    {
+      "lead_id": "L-w7-1c3a-01",
+      "file": "src/Oblivion/AI/PlayerCharacter.h",
+      "lines": "1500-1501",
+      "symbol": "PlayerCharacter::pGrabbedObject",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-017",
+      "summary": "PlayerCharacter::pGrabbedObject is a raw TESObjectREFR* never scrubbed by TESObjectREFR::~TESObjectREFR, TESObjectREFR::Disable, InterfaceManager::ClearReferencePointers, or ProcessLists::ReferDestructorNullOut. If a grabbed object or corpse is deleted, disabled, or cell-evicted (pcb) while held or before SaveGame (line 2452) / UpdateDropSpring (line 4092) / FinishInitLoadGame (line 4317), it becomes a dangling UAF pointer.",
+      "drill_down_questions": [
+        "Does DestroyMouseSpring() always run before any deletion, Disable(), or pcb cell eviction of a grabbed 0xFFxxxxxx ref?",
+        "What happens if a grabbed ref is deleted via script/console (DeleteReference/disable) while eGrabType == GRAB_INVENTORY_DROP or GRAB_NORMAL, followed by SaveGame or UpdateDropSpring?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-02",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "607-610,1784-1855,1934,2155,4905-4908",
+      "symbol": "PlayerCharacter::Revert / raw pointer fields",
+      "rule_id": "PB-001",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Multiple raw TESObjectREFR*/Actor*/DialoguePackage* fields (pForceActivateRef, pPrisonMarker, pPrisonContainer, pLastDoorActivated, pClosesConversation, pBarterContainer, pPlayerMapMarkerDoor, pPlayerCombatList, static pContainerOwner, global pHorseAlpha) are never scrubbed in ~TESObjectREFR, Disable, or ReferDestructorNullOut (only pLastRiddenHorse is cleared on Disable, and ConflictingObjects/DroppedRefList in ~TESObjectREFR). Revert() also omits clearing pGrabbedObject, pForceActivateRef, pLastDoorActivated, pLastRiddenHorse, pBarterContainer, pClosesConversation, pHorseAlpha, and pContainerOwner, enabling UAF on world reset/load or dynamic ref deletion.",
+      "drill_down_questions": [
+        "Which of these fields can hold 0xFFxxxxxx dynamic refs (e.g., pForceActivateRef, pLastDoorActivated, pPlayerCombatList, pHorseAlpha, pContainerOwner) and survive pcb or Disable/Delete?",
+        "When PlayerCharacter::Update dereferences pForceActivateRef->Activate() (line 4907) or SaveGame serializes pClosesConversation/pLastDoorActivated/pPlayerCombatList/pPrisonMarker/pPrisonContainer, can a freed pointer survive?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-03",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "3072-3081",
+      "symbol": "PlayerCharacter::LoadGame",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "LoadGame reads UInt8 ccount from the .ess save stream (version >= 0x63) and calls LoadGameData(pchargenskilluses, ccount * 4) with zero upper-bound check against the fixed 21-element allocation (new float[0x15] = 84 bytes in PlayerCharacter::PlayerCharacter and Revert). A crafted or corrupted save with ccount > 21 (up to 255) overflows the heap buffer by up to 936 bytes.",
+      "drill_down_questions": [
+        "Is pchargenskilluses always pre-allocated to 0x15 floats before LoadGame runs, and can a save with ccount > 21 reach this path during normal LoadGame?",
+        "Does LoadGameData validate remaining buffer bytes before copying ccount * 4 bytes?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-04",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "2043-2140",
+      "symbol": "PlayerCharacter::GetSaveSize",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY",
+        "MOD_LIMITS"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "PlayerCharacter::GetSaveSize accumulates all player change data into UInt16 isize, including variable-length lists (ActiveEffectList, listTopics * 4, listQuestLog * 6, RandomDoorSpaceMap * 5, ConflictingObjects * 4, pPlayerCombatList * 4, FaceGen, Character::GetSaveSize). Under heavy mods or long playthroughs this exceeds 65,535 bytes and wraps modulo 65,536, causing an undersized CreateBuffer allocation and heap buffer overflow / .ess corruption in SaveGame (distinct override companion to S-1/S-59/S-85).",
+      "drill_down_questions": [
+        "What is the total byte size of PlayerCharacter::SaveGame on a heavily modded save with many known topics, quest log entries, and active effects, and does TESSaveLoadGame::SaveGame widen or clamp the UInt16 return value?",
+        "Does SaveGame skip null elements in pAttributeSkillCounts (line 2557) while GetSaveSize counts ItemsInList() * 8 (line 2116), drifting the stream size?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-05",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "3502-3538",
+      "symbol": "PlayerCharacter::RestoreInitialState",
+      "rule_id": "PB-008",
+      "invariant_axes": [
+        "CONCURRENCY_LOCKFREE",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "CRITICAL",
+      "pr_relation": "NONE",
+      "ripple_ref": "RIP-149",
+      "summary": "RestoreInitialState invokes pSaveLoadGame->LoadQueuedData(0) at line 3530 (note wave7_ripples.json listed 3539) without pausing pIOManager. While pIOManager is active, BackgroundCloneThread can concurrently execute TESObjectREFR::Load3D / RestoreSavedAnimationData against TESSaveLoadGame::m_pBuffer.",
+      "drill_down_questions": [
+        "Do callers of PlayerCharacter::RestoreInitialState (TESScriptFunctions.cpp:4038, Main.cpp:5435, Main.cpp:6224) pause pIOManager before calling it?",
+        "Is pInitialStateBuffer ever freed or overwritten while RestoreInitialState temporarily binds it via SetBufferPointer?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-06",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "2123-2124,2623-2627,3297-3304",
+      "symbol": "PlayerCharacter::GetSaveSize / SaveGame / LoadGame",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "SAVELOAD_SYMMETRY"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "SaveGame computes UInt8 clength = strlen(pfullname) + 1 (wrapping to 0 at length 255 or omitting the NUL terminator at length >= 256). LoadGame then reads clength bytes into an uninitialized stack buffer char pfullname[260] with no forced NUL termination and passes it directly to base->SetFullName(pfullname), causing uninitialized stack read / corruption on 255+-char names or crafted saves.",
+      "drill_down_questions": [
+        "Can the player's full name reach >= 255 bytes via mods, OBSE SetName, or crafted .ess saves?",
+        "Does TESFullName::SetFullName assume NUL-termination and perform an unbounded strlen/strcpy?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-07",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "2572-2581,3258-3268",
+      "symbol": "PlayerCharacter::LoadGame / SaveGame (listTopics)",
+      "rule_id": "PB-003",
+      "invariant_axes": [
+        "SAVELOAD_SYMMETRY",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "When loading a save after removing a plugin that added dialogue topics, TESForm::GetFormByNumericID(itopicId) returns nullptr, and LoadGame unconditionally calls listTopics.AddHead(nullptr). SaveGame later checks only (!plist->m_pkNext && !plist->m_item) before dereferencing ((TESForm*)plist->m_item)->GetFormID(), crashing with a null read AV on the next save.",
+      "drill_down_questions": [
+        "Does TESTopic::SortTopics(&listTopics) at line 3267 strip nullptr entries or crash when dereferencing them?",
+        "Does PlayerCharacter::GetSaveSize count nullptr entries differently from SaveGame?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-08",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "1901-1930",
+      "symbol": "PlayerCharacter::CleanOrphanedMagicModifiers",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "CleanOrphanedMagicModifiers checks signed SInt32 actorValue only with (actorValue < 0x48) and omits (actorValue >= 0) before executing RebuiltList[actorValue] += peffect->GetMagnitude() (lines 1922 and 1927). Any ValueModifierEffect or ShieldEffect carrying a negative iActorValue (e.g., ActorValue::VALUE_NONE == -1) performs an out-of-bounds stack write below RebuiltList.",
+      "drill_down_questions": [
+        "Can an EffectItem in an active ValueModifierEffect or ShieldEffect::GetAdditionalActorValue() return a negative SInt32 (such as -1)?",
+        "Also check sibling AlterModifier (line 721) and GetModifier (line 3651), which index 0x48-element arrays with no >= 0 or < 0x48 bounds check."
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-09",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "586-594,3369-3391",
+      "symbol": "PlayerCharacter::SetSelectedSpell / Preload1stPersonAnimsFileList",
+      "rule_id": "PB-004",
+      "invariant_axes": [
+        "BUFFER_ARITHMETIC",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "SetSelectedSpell runs unbounded sprintf(picon, \"%s\\\\%s\", \"Icons\", ...) into char picon[MAX_PATH] without checking icon texture path length, and dereferences GetCostliestEffect(...)->GetEffectSetting()->GetTextureName() with no null checks (crashing on effectless spells/scrolls). Preload1stPersonAnimsFileList similarly copies sFirstPersonSkeleton.uValue.str via unbounded strcpy into char[0x104].",
+      "drill_down_questions": [
+        "Can a modded spell or scroll with an empty EffectItemList or missing EffectSetting be passed to SetSelectedSpell?",
+        "Can a modded EffectSetting icon path exceed 253 bytes (overflowing picon[260] with /GS 0xC0000409)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-10",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "882-909",
+      "symbol": "PlayerCharacter::UseAmmo",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "UseAmmo chains pCurrentProcess->GetCurrentAmmo(1)->pExtraObjectList->m_item three times (lines 886, 889, 895) with zero null checks on pCurrentProcess, GetCurrentAmmo(1), pExtraObjectList, or m_item. If ammo is unequipped or removed by a script/console command between bow draw and release, UseAmmo deterministically crashes with a null read AV.",
+      "drill_down_questions": [
+        "Do all callers of PlayerCharacter::UseAmmo guarantee non-null GetCurrentAmmo(1) AND non-null pExtraObjectList->m_item?",
+        "What happens when a player has only 1 arrow or a base-inventory arrow stack without ExtraDataList when firing a bow?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-11",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "4916-4917,5313-5316,5417-5440,5481,5583-5584",
+      "symbol": "PlayerCharacter::Update",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "OVERLAPS_OPEN_PR(#115)_STILL_PRESENT",
+      "ripple_ref": null,
+      "summary": "PlayerCharacter::Update dereferences several nullable pointers without guards: ((Actor*)pref)->GetCurrentAIProcess()->GetFadeState() (lines 5583-5584, crashes activating a processless actor), pHorse->GetCurrentAIProcess() / GetCharController() (lines 4917, 5313, 5316), pPlayer->GetParentCell()->GetCantWaitHere() (line 5481), and GetCharController() on jump/wait paths (lines 5417-5440). PR #16/#115 touches adjacent lines in Update (including UACTN_ACTIVATE repick) without adding these null guards.",
+      "drill_down_questions": [
+        "Can the player activate a disabled/deleted or processless Actor* via Interface::GetActivateREFR() on the frame right after disable or script teardown?",
+        "Can GetParentCell() or GetCharController() be null during transitional frames in Update (e.g., mid-teleport or after cell reset)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-12",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "1563-1590",
+      "symbol": "PlayerCharacter::Resurrect",
+      "rule_id": "PB-002",
+      "invariant_axes": [
+        "TEARDOWN_ORDER",
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "PlayerCharacter::Resurrect deletes pCurrentProcess while it is still registered/referenced, calls g_processManager.RemoveReference(this, GetCurrentProccesType()) twice (once after swapping to LowProcess, once after HighProcess \u2014 never re-adding or leaving stale entries from the deleted original process), and overwrites pCameraCaster without deleting the prior CameraCaster instance.",
+      "drill_down_questions": [
+        "If player->Resurrect is called via console while the player is dead (or alive), does ProcessLists or any other system retain a stale pointer to the deleted pCurrentProcess?",
+        "Does PlayerCharacter::Resurrect leak pCameraCaster and leave pPlayer missing from HighProcess lists (or fail to re-init pHitCaster)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-13",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "1938-2039",
+      "symbol": "PlayerCharacter::PickUpObject",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "HIGH",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "PickUpObject chains pPlayer->GetExtra()->GetContainerChanges()->AddAmountToItemChange(...) and pCurrentProcess->GetCurrentAmmo(1)->pExtraObjectList->m_item->SetCount(icount) (lines 1996-1997) with no null checks on ContainerChanges or pExtraObjectList/m_item. It also calls delete apobjREFR (line 2016) synchronously for non-master/non-file refs without clearing pContainerOwner or verifying callers don't reuse apobjREFR.",
+      "drill_down_questions": [
+        "Can picking up matching arrows when equipped arrows have no ExtraDataList (or null m_item) crash at line 1997?",
+        "Can deleting apobjREFR directly at line 2016 leave a dangling pointer in any caller (e.g., Activate/grab code) or in static pContainerOwner?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-14",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "2194-2285",
+      "symbol": "GetHavokWorld / PlayerCharacter::Load3D",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "GetHavokWorld (line 2198) writes (hkObject ? hkObject->getShapePhantom() : 0)->getWorld(), guaranteed null-deref whenever hkObject is null. In Load3D, missing Camera01 logs Error(...) (line 2221) and immediately dereferences p1stPersonCamera->GetWorldTransform() (line 2225); p1stPersonArt and ppcObj (lines 2232, 2255) are also dereferenced unchecked.",
+      "drill_down_questions": [
+        "Can a malformed first-person skeleton mod or failed LoadFile hit Load3D line 2225 with null p1stPersonCamera or p1stPersonArt?",
+        "Can GetCharController()->GethkObject() return nullptr when Load3D calls GetHavokWorld(pcon)?"
+      ]
+    },
+    {
+      "lead_id": "L-w7-1c3a-15",
+      "file": "src/Oblivion/AI/PlayerCharacter.cpp",
+      "lines": "1134-1165,1228-1237,1405-1435,685-698",
+      "symbol": "PlayerCharacter::IsActorFollowingEscortingPlayer / UpdateRefLight / SetControlsDisabled / AddConflictingObject",
+      "rule_id": "PB-012",
+      "invariant_axes": [
+        "RAW_PTR_LIFETIME"
+      ],
+      "severity_hint": "MEDIUM",
+      "pr_relation": "NONE",
+      "ripple_ref": null,
+      "summary": "Four helper methods omit null guards before dereferencing actor/controller/3D pointers: IsActorFollowingEscortingPlayer dereferences apActor->GetCurrentAIProcess() (line 1139) and pPack->GetPackType() after !pPack falls through line 1154 (line 1158); UpdateRefLight dereferences sp1stPerson3D->GetAppCulled() and Character::Get3D()->m_uFlags (lines 1233, 1235); SetControlsDisabled dereferences GetCharController()->iPriority (lines 1424, 1433); AddConflictingObject/IsConflictingObject dereference pobj->GetWorldBound() and GetCharController()->CheckInsideOfObject() (lines 685, 697).",
+      "drill_down_questions": [
+        "In IsActorFollowingEscortingPlayer(actor, true), if actor has no current package (pPack == nullptr) and GetCurrentAIProcess()->GetTarget() == pPlayer, is line 1158 deterministically reachable?",
+        "Can SetControlsDisabled (called from InitLoadGame at line 2766) or UpdateRefLight run before CharController or sp1stPerson3D is created?"
+      ]
+    }
+  ]
+}

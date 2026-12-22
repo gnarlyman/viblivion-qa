@@ -1,6 +1,7 @@
 # G-152: grass wind steps at 60 Hz above 60 FPS on #115
 
 - **Classification:** Game Issue (`viblivion`) / Rendering / Foliage. It is introduced by the fixed 60 Hz simulation tick in new-coke/viblivion#115.
+- **Status** — **Covered by [#115](https://github.com/new-coke/viblivion/pull/115)** (`92a7dd3`). [fork #38](https://github.com/gnarlyman/viblivion/pull/38) merged into the PR branch. Grass wind stepped at 60 Hz. Identical pairs at 240 FPS fell from 4/15 to zero on build 279. The separate motion amplitude difference remains unverified.
 - **Found:** #115 hunt, 2026-12-16. Builds: #115 head `ea6d9bc` = 270, upstream `main` `04cedf5` = 164.
 - **Fix:** branch `fix/g152-grass-wind-pr115`, commit `92a7dd3` on `gnarlyman/viblivion`, on top of `ea6d9bc`. Build 279 has the same code as `8407940`.
 

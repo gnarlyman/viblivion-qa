@@ -7,6 +7,7 @@ cleanly while general semantic/procedural priors persist across runs.
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import asdict, dataclass, field
 from typing import Any, Generic, Literal, TypeVar
@@ -345,6 +346,28 @@ class Unknown:
 
 
 @dataclass(slots=True)
+class BlockedObstacle:
+    """Local spatial memory of a wall/rock/pillar encountered during movement."""
+
+    pos: tuple[float, float, float]
+    blocked_yaw_deg: float
+    cell_id: str
+    sim_frame: int
+    ttl_frames: int = 1800
+
+    def expired(self, now_frame: int) -> bool:
+        return (now_frame - self.sim_frame) > self.ttl_frames
+
+    def compact(self, player_pos: tuple[float, float, float]) -> dict[str, Any]:
+        d = math.dist(player_pos[:2], self.pos[:2])
+        return {
+            "dist": round(d, 1),
+            "blocked_yaw_deg": round(self.blocked_yaw_deg, 1),
+            "pos": [round(v, 1) for v in self.pos],
+        }
+
+
+@dataclass(slots=True)
 class SituationState:
     """Complete AV-style snapshot of the current world belief at a freeze boundary."""
 
@@ -366,6 +389,7 @@ class SituationState:
     attackers_in_reach_2s: int = 0
     ledge_risk_behind: float = 0.0
     unreachable_refs: dict[str, str] = field(default_factory=dict)
+    blocked_obstacles: list[BlockedObstacle] = field(default_factory=list)
 
     def live_hostiles(self) -> list[EntityTrack]:
         return sorted(
@@ -400,4 +424,15 @@ class SituationState:
             "commitment": self.active_commitment.to_dict() if self.active_commitment else None,
             "unknowns": [u.to_dict() for u in self.unknowns[:4]],
             **({"unreachable_refs": dict(self.unreachable_refs)} if self.unreachable_refs else {}),
+            **(
+                {
+                    "blocked_obstacles": [
+                        o.compact(self.player.pos)
+                        for o in self.blocked_obstacles[-6:]
+                        if not o.expired(self.sim_frame)
+                    ]
+                }
+                if self.blocked_obstacles
+                else {}
+            ),
         }

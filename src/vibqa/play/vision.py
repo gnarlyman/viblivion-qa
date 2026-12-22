@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from vibqa.play import hazards, skills
+from vibqa.play import floorroute, hazards, skills
 from vibqa.play import protocol as P
 from vibqa.play.world import service_info
 
@@ -364,6 +364,33 @@ def _interior_detour(session: Any, hit: dict, query: str) -> None:
             doors=hit.get("doors", 0) + 2,
             _interior_detour={"destination": destination, "exit": exit_door, "remaining": remaining},
         )
+
+
+def _floor_route(
+    session: Any, obs: dict[str, Any], cell: str, hit: dict[str, Any], *, remember: bool
+) -> None:
+    """Route through the interior's floors: the cell-level door search does not know which pathgrid part
+    each door stands on (sig_p11: from the Corridors of Dark Salvation it never offered 00085FA4, the one
+    door back into the upper Blood Feast)."""
+    world = session.world
+    goal_cell = P.parse_hex_id(str(hit.get("cell") or ""))
+    here = P.parse_hex_id(cell)
+    rec = world._by_ref.get(P.parse_hex_id(hit.get("ref"))) if hit.get("ref") else None
+    goal = (rec.approach[:3] if rec is not None and rec.approach is not None else None) or hit.get("pos")
+    if goal_cell is None or here is None or not goal or not obs.get("pos"):
+        return
+    steps = floorroute.chain(getattr(session, "nav", None), world, here, obs["pos"], goal_cell, goal)
+    if not steps:
+        return
+    first = world._by_ref.get(P.parse_hex_id(steps[0]["ref"]))
+    if first is None:
+        return
+    hit["getting_there"] = world._describe(first)
+    hit["door_chain"] = [s["ref"] for s in steps]
+    if not remember:
+        return
+    session._floor_route = {"steps": steps, "at": 0, "goal": (
+        goal_cell, floorroute.part_at(session.nav.for_cell(goal_cell), goal))}
 
 
 def _rank_door_routes(session: Any, hits: list[dict[str, Any]]) -> None:
@@ -982,6 +1009,11 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
                     hit["doors"] = hit.get("doors", 0) + 2
                 hit.update(getting_there=first["getting_there"], estimated_walk=round(total + final_leg),
                            walk_after_gate=round(remaining + final_leg))
+        if (
+            i < 4 and hasattr(world, "_by_ref") and getattr(session, "nav", None) is not None
+            and hit.get("static") and P.is_interior(obs)
+        ):
+            _floor_route(session, obs, cell, hit, remember=i == 0)
         leg = hit.get("getting_there") or hit
         local = not hit["static"] or leg["cell"] == cell or (world and world.same_space(cell, leg["cell"]))
         point = (
@@ -995,6 +1027,9 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
         )
         row = {**hit, "i": i, "can_approach": bool(local and point)}
         if leg["type"] == "DOOR":
+            if row["can_approach"] and skills.steep_route(session, obs, point[:3]) == []:
+                row["can_approach"] = False
+                row["_unsafe_descent"] = True
             memory = getattr(getattr(session, "progress", None), "curiosity", None)
             history = getattr(session, "area_history", [])
             row.update(door_context(world, history, leg.get("ref"), memory=memory))
@@ -1014,6 +1049,10 @@ def survey(session: Any, query: str) -> list[dict[str, Any]]:
             row["leg_dist"] = round(math.dist(pos[:2], point[:2]))
             row["leg_bearing"] = round(P.bearing_deg(pos, P.yaw_deg_of(obs) or 0, point))
         results.append(row)
+    if any(r.get("_unsafe_descent") for r in results):
+        results.sort(key=lambda r: bool(r.get("_unsafe_descent")))
+        for i, row in enumerate(results):
+            row["i"] = i
     return results
 
 

@@ -1,0 +1,78 @@
+{
+  "cluster_id": "AU-1B-2",
+  "killed_leads": [
+    {
+      "lead_id": "AU-1B-2-L01",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-2)",
+      "fp_filter_id": "NONE",
+      "dormant_shunt": false,
+      "kill_proof": "docs/issues/S-2/README.md already tracks ExtraDataList::AddExtraCopy(EXTRA_SCRIPT) ScriptLocals* aliasing and explicitly records TESObjectREFR.cpp:940,5139 as SINK_CALLSITE_SIBLINGs. Furthermore, TESObjectREFR::SetExtra's sole caller (src/TESShared/InventoryChanges.cpp:2375-2382) immediately clears SetScriptLocals(0), and TESObjectREFR::CreateDuplicateForm (4480-4520) has 0 external callers in Oblivion64.exe."
+    },
+    {
+      "lead_id": "AU-1B-2-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "DUPLICATE_EXISTING_G(S-1)",
+      "fp_filter_id": "NONE",
+      "dormant_shunt": false,
+      "kill_proof": "docs/issues/S-1/README.md already tracks UInt16 GetSaveSize wraparound and explicitly cites src/TESShared/TESObjectREFR.cpp:4580-4599 and src/TESShared/TESSaveLoadGame.cpp:5873 (SINK_CALLSITE_SIBLING); GetHavokDataSaveSize (2665-2700) is a sub-component of the identical UInt16 save-size ceiling."
+    },
+    {
+      "lead_id": "AU-1B-2-L06",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESObjectREFR.cpp:4996-5003 DOES check if (pMobile->GetCurrentAIProcess()) at line 5000, MobileObject::GetCurrentProccesType() (src/Oblivion/AI/MobileObject.cpp:509-514) guards null pCurrentProcess, BaseProcess::~BaseProcess() (src/Oblivion/AI/BaseProcess.cpp:446-448) is empty, and TESObjectREFR::Load is invoked exclusively during startup plugin loading via TESDataHandler::LoadForm (src/TESShared/TESDataHandler.cpp:3810) before actors possess live furniture markers, active magic, attached arrows, or interrupt packages."
+    },
+    {
+      "lead_id": "AU-1B-2-L07",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: TESForm::SetFormEditorID is an empty no-op returning true in non-CS builds (TESForm.h:293), never reading the _alloca EDID buffer; standard 16-bit EDID chunks (<=64 KB) fit within the 1 MB x64 stack.",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESForm.h:293 defines virtual bool SetFormEditorID(const char* apEditorID) { return true; } and TESObjectREFR does not override it, so TESObjectREFR.cpp:4953 never dereferences pMessage (disproving 0-byte uninitialized read and missing-NUL over-read)."
+    },
+    {
+      "lead_id": "AU-1B-2-L08",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/TESWorldSpace.cpp:1446-1455 and src/TESShared/TESDataHandler.cpp:3221-3250 prove that TESForm::GetQuestObject() (form flag 0x400) on a TESObjectCELL is exclusively the exterior worldspace persistent-cell marker (ucInterior == 0, pWorldSpace != nullptr). Interior cells never carry 0x400 and exterior cells always have pWorldSpace != nullptr; TESObjectREFR::CreateDuplicateForm (4480-4520) has 0 runtime callers in Oblivion64.exe."
+    },
+    {
+      "lead_id": "AU-1B-2-L12",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-001",
+      "dormant_shunt": false,
+      "kill_proof": "TESObjectREFR::CheckEnableParentLoop (5933-5959) has only one caller: ExtraDataList::InitItem (src/TESShared/ExtraDataList.cpp:2299) called from TESObjectREFR::InitItem (5199). The loop checks if (pcheck == this) at line 5940 BEFORE testing pcheck->GetInitialized() at line 5946, catching self-cycles on the in-progress owner; every other uninitialized ref still stores an unswizzled 32-bit FormID from ExtraDataList::Load (ExtraDataList.cpp:2131), and no runtime path calls InitItem after SetEnableStateParent(livePtr)."
+    },
+    {
+      "lead_id": "AU-1B-2-L13",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "All 10 AttachShield callers (Actor.cpp:9989,11657; HighProcess.cpp:3526,3546; MiddleHighProcess.cpp:2957-2980; InventoryChanges.cpp:6161) guarantee IsActor() == true; both AttachWeapon callers (MiddleHighProcess.cpp:2974; InventoryChanges.cpp:6114) guarantee apWeapon != nullptr; and BipedAnim::LoadAndAttachAddOn (src/TESShared/BipedAnim.cpp:645-714) cannot return nullptr to any of the four functions because GetModel()/GetBipedModel() return BSStringT::c_str() (never null, BSString.h:98), apRequester == this != nullptr, m_spData3D is pre-checked non-null at entry (5746,5966,6016,7639), and null pModel/pClone would fault inside LoadAndAttachAddOn (662,670) prior to return."
+    },
+    {
+      "lead_id": "AU-1B-2-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "All reachable callers of TESObjectREFR::InitializeData (1883-1899) are TESObjectREFR::TESObjectREFR() (4119, fresh null m_spData3D) and TESDataHandler.cpp:1291 (startup plugin load immediately after pnewform->ClearData(), which already clears 3D), so m_spData3D.m_pObject is always nullptr."
+    }
+  ],
+  "survived_packets": [
+    "PKT-au1b2-01",
+    "PKT-au1b2-02",
+    "PKT-au1b2-03",
+    "PKT-au1b2-04",
+    "PKT-au1b2-05",
+    "PKT-au1b2-06",
+    "PKT-au1b2-07"
+  ]
+}

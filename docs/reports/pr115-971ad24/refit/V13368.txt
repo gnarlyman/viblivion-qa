@@ -1,0 +1,10 @@
+== 2006-04-20 03:48:23  Scripted FOV 90 mid first-person bow zoom with active ParticleShader  (E:\ViblivionQA\scratch\pr115-verify-fix\repros\fov_race.txt)
+   Scripted FOV 90 mid first-person bow zoom with active ParticleShader: 37 steps from E:\ViblivionQA\scratch\pr115-verify-fix\repros\fov_race.txt
+   Recovery save: .\Saves\Repro_00004638_63657050\Restore.ess (load "Repro_00004638_63657050\Restore")
+   fixed step 1/240 s
+   $atr = FF0008FD  (player.PlaceAtMe 000bb9db 1 180 0)
+   screenshot Repro_fov90_mid_zoom.png
+   screenshot Repro_fov90_settled.png
+   PASS  player.IsThirdPerson = 0.0000  (expected == 0)
+   Scripted FOV 90 mid first-person bow zoom with active ParticleShader: PASS (1 passed, 0 failed, 0 errors)
+

@@ -1,0 +1,209 @@
+@repro S-29 ModelLoader::CancelReference/CancelReferencesForCell vs BackgroundCloneThread UAF
+; Unrolled 10 cycles (Repro.cpp has no @repeat): spawn 15 container refs in AnvilExterior01,
+; wait 3 frames so IOManager hands QueuedReference to BackgroundCloneThread, then coc TestingHall + pcb.
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+coc AnvilExterior01
+@wait 0.5s
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+coc AnvilExterior01
+@wait 1f
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+player.PlaceAtMe 00024A62 1 100 0
+@wait 1f
+coc TestingHall
+pcb
+@wait 1s
+@echo Done: S-29 did not crash.

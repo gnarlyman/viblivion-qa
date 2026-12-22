@@ -1,0 +1,11 @@
+@repro S-30 ModelLoader::~ModelLoader frees Model*/KFModel* before BackgroundCloneThread & IOManager
+; Paired with --ini "General:fHarnessQuitAfter=3.0" so WM_CLOSE triggers TES::~TES() mid-stream
+; (Repro.cpp forbids qqq inside @repro scripts).
+@fps 60
+@keep
+@wait 0.2s
+coc AnvilExterior01
+@wait 1.2s
+coc ICWaterfront02
+@wait 5s
+@echo Done: S-30 did not crash before quit.

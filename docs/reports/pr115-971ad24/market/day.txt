@@ -1,0 +1,14 @@
+@repro Market District - morning save
+@keep
+@fps 90
+@view first
+@wait 3s
+@expect player.GetPos X == 32659 +- 60
+@expect player.GetPos Y == 69574 +- 60
+@screenshot morning
+SetNumericIniSetting "bPhysicsInterpolation:HAVOK" 0
+@wait 2.5s
+@screenshot off
+SetNumericIniSetting "bPhysicsInterpolation:HAVOK" 1
+@wait 2.5s
+@screenshot on

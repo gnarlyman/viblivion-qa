@@ -1,0 +1,29 @@
+@repro S-4 ExtraHeadingTarget UAF in ExtraDataList::SaveGame (Attempt 2)
+; Spawn non-persistent item (0xFFxxxxxx Steel Cuirass), make persistent NPC Aelwin (00185FE1)
+; Look at it, verify via SHeadT, pick up the item to delete it, transition to TestingHall + pcb,
+; then save under --guard-heap 1 to trigger ExtraDataList::SaveGame dereferencing freed pheadingtarget.
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+player.moveto 00185FE1
+@wait load
+@wait 1s
+@ref item = player.PlaceAtMe 0001C6D1 1 60 0
+@wait 0.5s
+prid 00185FE1
+Look $item
+SHeadT
+@wait 0.5s
+prid $item
+Activate player
+@wait 0.5s
+coc TestingHall
+@wait load
+@wait 1s
+pcb
+@wait 0.5s
+@echo About to save s4_uaf (expect 0xC0000005 under --guard-heap 1 in ExtraDataList::SaveGame)
+save s4_uaf
+@wait 1s
+@echo Done: S-4 attempt 2 did not crash.

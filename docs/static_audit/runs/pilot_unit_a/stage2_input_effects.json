@@ -1,0 +1,239 @@
+{
+  "cluster_id": "effects",
+  "audit_unit_id": "AU-1C-1c",
+  "overlapping_open_prs": [
+    {
+      "repo": "new-coke/viblivion",
+      "number": 115,
+      "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 16,
+      "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+    }
+  ],
+  "lead_count": 15,
+  "leads": [
+    {
+      "lead_id": "AU-1C-1c-L01",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/Magic/ActiveEffect.cpp",
+      "lines": "583-595",
+      "symbol": "ActiveEffect::InitLoadGame",
+      "impact": "UAF_CRASH",
+      "summary": "Wrong guard `if (itargetID)` gates the `pSource` FormID-to-pointer swizzle instead of testing `savedForm`, leaving `pSource` as an unswizzled 32-bit numeric FormID cast to `TESBoundObject*` when `pTarget` is 0 on load.",
+      "suspected_mechanism": "`ActiveEffect::LoadGame` (lines 529-531) stores `isourceID` directly in `pSource = (TESBoundObject*)(TESForm*)(uintptr_t)isourceID`. In `ActiveEffect::InitLoadGame` (lines 588-593), `if (itargetID)` guards `this->pSource = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID((UInt32)(uintptr_t)savedForm))`. If `itargetID == 0` (e.g., deleted/dropped-plugin target or unattached target ref) while `isourceID != 0` (e.g., worn/weapon enchantment source), `pSource` is never resolved or nulled. Subsequent `FromWornEnchantment()` (line 422), `SaveGame()` (line 474: `this->pSource->GetFormID()`), or `GetEnchantmentSource()` callers dereference the numeric FormID as a 64-bit pointer.",
+      "needed_hops_for_stage2": [
+        "Grep all callers of `ActiveEffect::GetEnchantmentSource`, `ActiveEffect::FromWornEnchantment`, and reads of `ActiveEffect::pSource` across `var/audit_tree`.",
+        "Check whether `pTarget == 0` and `pSource != 0` can coexist in a live `.ess` save (e.g., target actor removed via missing `.esp` or deleted caster/target enchantment effect)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L02",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/Magic/ActiveEffect.h",
+      "lines": "207-207",
+      "symbol": "ActiveEffect::pCaster",
+      "impact": "UAF_CRASH",
+      "summary": "Raw unrefcounted `MagicCaster* pCaster` is only scrubbed for `HIGH` and `MIDDLE_HIGH` actors in `ProcessLists::ReferDestructorNullOut`, leaving `MIDDLE_LOW`, `LOW`, and `TempShouldMoveList` actors and non-targeted caster refs with dangling `pCaster` pointers.",
+      "suspected_mechanism": "`ActiveEffect::pCaster` is dereferenced in `ActiveEffect::SaveGame` (lines 469-470: `GetMagicCasterFormID()`), `AbsorbEffect::Finish`/`Update`, `ReanimateEffect::Finish`/`Update`, and `TelekinesisEffect::Update`. In `teardown_pack.cpp.txt`, `ProcessLists::ReferDestructorNullOut` (lines 3553-3573) only calls `pactor->CheckDeletedCaster(apActor->GetMagicCaster())` when `i < 2` (`PROCESS_TYPE_HIGH` and `PROCESS_TYPE_MIDDLE_HIGH`), skipping `i == 2` (`MIDDLE_LOW`), `i == 3` (`LOW`), and `i == 4` (`TempShouldMoveList`). Furthermore, `TESObjectREFR::~TESObjectREFR` (line 3240) only calls `ReferDestructorNullOut(this)` when `GetTargeted()` is true, and `TESObjectCELL::UnLoadAllTempData` deletes non-persistent refs directly via `delete pref`. Any surviving `ActiveEffect` whose caster is destroyed in these paths retains a dangling `pCaster` dereferenced on save sizing/serialization or next tick.",
+      "needed_hops_for_stage2": [
+        "Grep all call sites of `CheckDeletedCaster` and all writes/clears of `ActiveEffect::pCaster` across `var/audit_tree`.",
+        "Verify whether non-HIGH/MIDDLE_HIGH actors or `TempShouldMoveList` actors can hold `ActiveEffect` instances with a non-self `pCaster` (e.g., after actor demotion to LOW/MIDDLE_LOW while a long-duration spell is active, followed by `pcb`/temp-ref deletion)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L03",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/Magic/SummonCreatureEffect.cpp",
+      "lines": "61-108",
+      "symbol": "SummonCreatureEffect::Copy / SummonCreatureEffect::Finish",
+      "impact": "UAF_CRASH",
+      "summary": "Raw `Actor* pSummonedCreature` has no clear in this unit, is aliased across cloned effects by `Copy()`, and relies on `Actor::~Actor()` calling `CheckSummonedActor()` which is skipped for temporary/process-less/unloading deletions.",
+      "suspected_mechanism": "`SummonCreatureEffect::pSummonedCreature` (`SummonCreatureEffect.h:69`) is stored raw and dereferenced in `Finish()` (lines 85-100), `Update()` (line 116), `GetSaveSize()` (line 140), and `SaveGame()` (line 151: `GetFormID()`). First, `SummonCreatureEffect::Copy()` (line 66) copies the raw pointer `presult->pSummonedCreature = pSummonedCreature` without clearing or duplicating ownership; when one instance finishes (`FadeAndDelete`/`SetDelete(true)`), only its own field is nulled. Second, `Actor::~Actor()` (`teardown_pack.cpp.txt:11081`) calls `CheckSummonedActor()` only when `!GetTemporary() && !unloading && GetCurrentAIProcess()`. If a summoned creature is destroyed with a null `pCurrentProcess`, during `Actor::Resurrect` process replacement (`teardown_pack.cpp.txt:10559`), or via `UnLoadAllTempData` eviction, the summoner's `SummonCreatureEffect::pSummonedCreature` may remain dangling.",
+      "needed_hops_for_stage2": [
+        "Inspect `Actor::CheckSummonedActor` across `var/audit_tree` to verify which process lists it scans (whether it misses `LOW`/`MIDDLE_LOW`/`TempShouldMoveList` or unlinked owners).",
+        "Grep all callers of `ActiveEffect::Copy` / `SummonCreatureEffect::Copy` to verify whether cloned `SummonCreatureEffect` instances can both run `Finish()` or outlive each other."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L04",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/Magic/TelekinesisEffect.cpp",
+      "lines": "71-180",
+      "symbol": "TelekinesisEffect::pRef",
+      "impact": "UAF_CRASH",
+      "summary": "Raw `TESObjectREFR* pRef` has no visible scrub in `TESObjectREFR::~TESObjectREFR` or `ProcessLists::ReferDestructorNullOut`, and is swizzled only in `FinishInitLoadGame` rather than `InitLoadGame`.",
+      "suspected_mechanism": "`TelekinesisEffect::pRef` (`TelekinesisEffect.h:71`) is dereferenced in `SaveGame()` (lines 130-131: `GetFormID()`), `Finish()` (line 75: `g_processManager.FinishMagicShaderHitEffect(pRef, ...)`), `CreateSpring()` (line 296), and compared in `Update()` (line 223). Neither `TESObjectREFR::~TESObjectREFR` nor `ProcessLists::ReferDestructorNullOut` in `teardown_pack.cpp.txt` clears `TelekinesisEffect::pRef`. If the held ref is deleted (via `MarkAsDeleted`, console `delete`, or `pcb`/`UnLoadAllTempData`), `Finish()` and `SaveGame()` use a dangling pointer. Additionally, `pRef` retains a numeric FormID after `LoadGame()` (line 146) until `FinishInitLoadGame()` (line 176); if `Finish()` runs before `FinishInitLoadGame()` (e.g., via `Dispel(1)` in `InitLoadGame`), it passes an unswizzled FormID as `TESObjectREFR*`.",
+      "needed_hops_for_stage2": [
+        "Grep all writes/clears of `TelekinesisEffect::pRef` and inspect `InterfaceManager::ClearReferencePointers` and `PlayerCharacter::DestroyMouseSpring` / `RemoveConflictingObject` across `var/audit_tree`.",
+        "Check whether `g_processManager.FinishMagicShaderHitEffect` dereferences `pRef`, and whether `TelekinesisEffect::Dispel(1)` can fire between `LoadGame` and `FinishInitLoadGame`."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L05",
+      "rule_id": "PB-003",
+      "file": "src/Oblivion/Magic/MagicModelHitEffect.cpp",
+      "lines": "121-186",
+      "symbol": "MagicModelHitEffect::LoadGame / ~MagicModelHitEffect",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "`LoadGame(ActiveEffect*, TESObjectREFR*)` stores a binary controller-manager save buffer inside `pFilename`; if `FinishInitLoadGame` is skipped (`!bvalid` or early destruction), `~MagicModelHitEffect()` passes arbitrary binary bytes as a model path to `ReleaseModel()` and frees it with `delete` instead of `g_formHeap.FreeIfNotNull`.",
+      "suspected_mechanism": "In `MagicModelHitEffect::LoadGame(ActiveEffect*, TESObjectREFR*)` (lines 134-139), a binary buffer allocated via `g_formHeap.AllocateMemory(isize + 2, 1)` containing `[UInt16 isize][raw controller data]` is stored in `pFilename`. In `MagicModelHitEffect::LoadGame()` (lines 144-166), `pfileName` is allocated via `FormHeap_Allocate(clength + 1)` and `bOwnPath = 1` is set before calling `LoadGame(0, pTarget)`. If `!bvalid` (target missing or cell not attached), `FinishInitLoadGame` is never called: `pfileName` leaks, `pFilename` remains the non-null-terminated binary buffer, and `~MagicModelHitEffect()` (lines 180-184) checks `if (this->pFilename && *this->pFilename)` (true whenever low byte of `isize` != 0), calls `pModelLoader->ReleaseModel(this->pFilename, 0, 1)` causing an out-of-bounds C-string read, and calls `delete pFilename` instead of `g_formHeap.FreeIfNotNull`. The same binary-buffer-to-`ReleaseModel` UB occurs on `ActiveEffect::LoadGame` if the effect is destroyed before `FinishInitLoadGame`. Separately, `GetSaveSize()` (line 64) uses `UInt32 strlen(pFilename)` while `SaveGame()` (line 74) truncates length to `UInt8 clength`.",
+      "needed_hops_for_stage2": [
+        "Verify whether `operator delete` vs `g_formHeap.FreeIfNotNull` / `FormHeap_Allocate` use incompatible allocators in `viblivion` x64.",
+        "Inspect callers of `MagicModelHitEffect::LoadGame()` (and `ProcessLists::LoadGame` temp-effect loader) to confirm `!bvalid` destroys the object immediately and check `ModelLoader::ReleaseModel` behavior on garbage binary strings."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L06",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/Magic/MagicShaderHitEffect.cpp",
+      "lines": "202-343",
+      "symbol": "MagicShaderHitEffect::~MagicShaderHitEffect / MagicShaderHitEffect::Init",
+      "impact": "HEAP_STACK_OVERFLOW",
+      "summary": "Unbounded `sprintf(path, \"%s\\\\%s\", \"Textures\", name)` writes `.esp` texture path strings into fixed 260-byte stack buffers in both `~MagicShaderHitEffect()` and `Init()`.",
+      "suspected_mechanism": "`MagicShaderHitEffect::~MagicShaderHitEffect()` (lines 202-209) and `MagicShaderHitEffect::Init()` (lines 289 and 342) declare `char path[260]` and call `sprintf(path, \"%s\\\\%s\", \"Textures\", name)` with `pEffectData->particleTexture.GetTextureName()` and `pEffectData->fillTexture.GetTextureName()` without any length check or `snprintf`. A `TESEffectShader` record from a mod `.esp` containing a texture path of >= 251 bytes overflows the stack buffer.",
+      "needed_hops_for_stage2": [
+        "Check `TESTexture::Load` / `TESEffectShader::Load` in `var/audit_tree` to verify whether texture names are clamped below 251 bytes at load time (ruling out `FP-004`)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L07",
+      "rule_id": "PB-004",
+      "file": "src/Oblivion/Magic/ActiveEffect.cpp",
+      "lines": "437-670",
+      "symbol": "ActiveEffect::GetActiveEffectListSaveSize / ActiveEffect::LoadActiveEffect",
+      "impact": "SAVE_CORRUPTION",
+      "summary": "`UInt16` save-size accumulators (`GetSaveSize`, `GetActiveEffectListSaveSize`) can wrap past 65,535 bytes, and `LoadActiveEffect` computes `pCur + (isize - uiRead)` without checking `uiRead <= isize`, causing a ~4 GB unsigned-underflow buffer jump.",
+      "suspected_mechanism": "`ActiveEffect::GetSaveSize` (lines 437-456) and `ActiveEffect::GetActiveEffectListSaveSize` (lines 628-646) accumulate record sizes into `UInt16 isize` without overflow checks, and `SaveActiveEffectList` (lines 654-667) writes a `UInt16` count and patches `*pcount` via a pointer cached before the `SaveGameData` loop (also risking dangling `pcount` if `SaveGameData` reallocates). On load, `ActiveEffect::LoadActiveEffect` (lines 1118-1121) checks `if (uiRead != isize) pSaveLoadGame->m_pBuffer = pCur + (isize - uiRead);`. If `uiRead > isize` (e.g., wrapped `UInt16 isize` or mismatched subrecord version/mod), `isize - uiRead` underflows `UInt32` to ~`0xFFFFFFFF`, advancing `m_pBuffer` out of bounds.",
+      "needed_hops_for_stage2": [
+        "Inspect `TESSaveLoadGame::SaveGameData` and `GetBufferPointer` in `var/audit_tree` to verify whether `SaveGameData` can reallocate/flush the buffer and invalidate `pcount` in `ActiveEffect::SaveGame` (line 483) and `ActiveEffect::SaveActiveEffectList` (line 655).",
+        "Check whether `ActiveEffectList` size can exceed 65,535 bytes under stacked active effects (e.g., many `BoundItemEffect`s with `ItemChange` extra data or `ScriptEffect` locals)."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1c-L08",
+      "rule_id": "PB-001",
+      "file": "src/Oblivion/Magic/ReanimateEffect.cpp",
+      "lines": "26-280",
+      "symbol": "ReanimateEffect::pBody / ReanimateEffect::Copy / ReanimateEffect::Update",
+      "impact": "UAF_CRASH",
+      "summary": "Raw unrefcounted `bhkRigidBody* pBody` is stored on `ReanimateEffect`, aliased by `Copy()`, never cleared on target 3D/Havok teardown, unchecked after `GetWorldObject()`, and `Update()` divides by `afSecondsElapsed` without a zero guard.",
+      "suspected_mechanism": "`ReanimateEffect::Start()` (line 91) and `FinishInitLoadGame()` (line 206) assign raw `pBody = (bhkRigidBody*)pcol->GetWorldObject()` and immediately call `pBody->SetMotionType(...)` without null-checking `pBody`. `ReanimateEffect::Copy()` (line 30) aliases the raw `pBody` pointer. If the target actor's 3D/Havok skeleton is rebuilt or unloaded while reanimating (e.g., `InitHavok`, `Set3D(0)`, or cell unload), `pBody` dangles and is dereferenced in `Update()`, `Finish()`, and `Revert()`. Additionally, `ReanimateEffect::Update()` (line 279) executes `1.0f / afSecondsElapsed`, passing `Inf` velocity to `ApplyKeyframe` if called with `afSecondsElapsed == 0.0f`.",
+      "needed_hops_for_stage2": [
+        "Grep all references to `ReanimateEffect` and `pBody` across `var/audit_tree` to check whether `Set3D(0)` / `InitHavok` / cell unload dispel or clear `ReanimateEffect::pBody`.",
+        "Check whether `ReanimateEffect::Update` can be reached with `afSecondsElapsed == 0.0f` and whether `bhkCollisionObject::GetWorldObject()` can return `nullptr` for `Bip01 Spine2`."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1c-L09",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/TelekinesisEffect.cpp",
+      "lines": "205-227",
+      "symbol": "TelekinesisEffect::Update",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "`grabSpring->GethkRigidBody()` is dereferenced before the null check `if (!grabSpring || ...)`, and `casterWorld` checks `GetGrabObject()->GetParentCell()` instead of `pCaster->GetCasterStatsObject()` and its parent cell.",
+      "suspected_mechanism": "In `TelekinesisEffect::Update()` line 208-209, `bhkMouseSpringAction* grabSpring = pPlayer->GetGrabSpring(); hkRigidBody* grabbed = grabSpring->GethkRigidBody();` executes unconditionally before `if (!grabSpring || ...)` at line 223. If the player's grab spring is destroyed/replaced before the effect updates (e.g., combat/cell change/console/script grab release), line 209 crashes immediately. On line 216, `pCaster && ((TESObjectREFR*)pPlayer->GetGrabObject())->GetParentCell() ? TelekinesisEffect_GetWorld(((TESObjectREFR*)pCaster->GetCasterStatsObject())->GetParentCell()) : 0` dereferences `GetGrabObject()` unchecked and also dereferences `GetCasterStatsObject()` and its `GetParentCell()` unchecked inside `TelekinesisEffect_GetWorld`.",
+      "needed_hops_for_stage2": [
+        "Inspect all call sites of `PlayerCharacter::DestroyMouseSpring` and `GetGrabSpring` to verify states where `pPlayer->GetGrabSpring()` becomes null while a `TelekinesisEffect` remains active on the player."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L10",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/BoundItemEffect.cpp",
+      "lines": "638-712",
+      "symbol": "BoundItemEffect::InitLoadGame",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "`pactor` is null-checked at line 650 but dereferenced unconditionally at lines 684, 698, and 703 (`UnEquipObject` and `GetExtra()->GetContainerChanges()`), and `GetAssociatedItem()` is passed unchecked to inventory helpers.",
+      "suspected_mechanism": "After `AssociatedItemEffect::InitLoadGame(apActor)` resolves `pTarget`, `BoundItemEffect::InitLoadGame` sets `Actor* pactor = GetTarget() ? GetTarget()->GetTargetAsActor() : 0;` (line 642). If the target actor is missing (deleted/dropped plugin) or non-actor, `pactor` is `0`, yet lines 684 (`pDisplacedWeapon` path), 698 (`pDisplacedItems[i]` path), and 703 (`bItemSummoned` path) dereference `pactor` unconditionally. Separately, at lines 704-709, if `GetAssociatedItem()` resolves to `0`, `object` is `0` and is passed to `GetObjectCount(0)` / `AddObjecttoContainer(0, 0, 1)` / `EquipObject(0, 1, 0, 1, 0)`. Also `BoundItemEffect::LoadGame` (lines 614-618) does not null/delete `pDisplacedWeapon` when its `GetContainerObject()` is null (unlike `pDisplacedItems[i]` at lines 625-629).",
+      "needed_hops_for_stage2": [
+        "Verify whether `BoundItemEffect` can be saved with `pTarget == 0` or unresolved `pTarget` FormID on missing-plugin reload, and check `InventoryChanges::GetObjectCount(nullptr)` behavior.",
+        "Also check `BoundItemEffect::DoSummon` (lines 326-349) for whether `GetCurrentWeapon(true/false)->pExtraObjectList` or `pStack` can be null when equipping a bound weapon."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L11",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/ActiveEffect.cpp",
+      "lines": "541-556",
+      "symbol": "ActiveEffect::LoadGame",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "Unknown `chitEffectType` values in the `switch` log a warning and leave `phitEffect == 0`, then line 555 immediately calls `phitEffect->LoadGame(this, apActor)`.",
+      "suspected_mechanism": "In `ActiveEffect::LoadGame` (save version >= `0x2A`), each hit effect reads `UInt8 chitEffectType` and switches on `5` (`MagicModelHitEffect`) and `6` (`MagicShaderHitEffect`). The `default:` branch logs `Warning(\"Unknown magic hit effect type: %i\", chitEffectType)` and breaks with `phitEffect == 0`, after which line 555 unconditionally dereferences `phitEffect->LoadGame(this, apActor)` and inserts `nullptr` into `pHitEffects`.",
+      "needed_hops_for_stage2": [
+        "Confirm whether any other `TEMP_EFFECT_TYPE` value can ever be serialized into `ActiveEffect::pHitEffects` in `var/audit_tree` (or triggered via corrupted/mod-altered `.ess` saves)."
+      ],
+      "confidence": "HIGH"
+    },
+    {
+      "lead_id": "AU-1C-1c-L12",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/ScriptEffect.cpp",
+      "lines": "90-123",
+      "symbol": "ScriptEffect::SaveGame / ScriptEffect::LoadGame",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "`LoadGame` calls `pScript->CloneLocals()` without checking `pScript != 0` when `isize != 0`; `SaveGame` calls `pEffectLocals->SaveGame()` unconditionally for save versions `< 0x2A` (with no matching size in `GetSaveSize`).",
+      "suspected_mechanism": "In `ScriptEffect::LoadGame` (lines 115-120), if a save contains non-zero script-effect locals (`isize != 0`) and the effect's script was stripped/missing after a mod update (`pScript == 0`), line 117 executes `pEffectLocals = pScript->CloneLocals()` and crashes. In `ScriptEffect::SaveGame` (lines 99-103), if `GetCurrentVersion() < 0x2A`, `isize` is forced to `1` and `pEffectLocals->SaveGame()` is called even when `pEffectLocals == 0`.",
+      "needed_hops_for_stage2": [
+        "Check whether `ActiveEffect::Activate` can construct a `ScriptEffect` with `apEffect->GetScript() == nullptr` when loading a save whose spell/effect was modified by an updated plugin.",
+        "Confirm whether `pSaveLoadGame->GetCurrentVersion()` is ever `< 0x2A` during `SaveGame`."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1c-L13",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/MagicShaderHitEffect.cpp",
+      "lines": "409-428",
+      "symbol": "MagicShaderHitEffect::ResetAlphaTimer",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "`ResetAlphaTimer()` null-checks `pParticles` at line 415 but unconditionally dereferences `pParticles->FillColor.a` and `spTexEffectData->RimColor.a` at lines 422-423 whenever `bWeaponEnchantment` is true.",
+      "suspected_mechanism": "When a weapon enchantment `MagicShaderHitEffect` has `spTexEffectData == 0` (e.g., `TESEffectShader::DISABLE_TEXTURE_SHADER` is set or `CreateTextureShaderData` returned null), calling `ResetAlphaTimer()` enters `if (bWeaponEnchantment)` and dereferences null `pParticles` / `spTexEffectData`. Note also in the active 1.2+ branch of `MagicShaderHitEffect::GetAffectedScenegraph` (line 817), non-actor world weapons call `p3d->GetWorldBound()` without checking `p3d != 0`.",
+      "needed_hops_for_stage2": [
+        "Inspect all callers of `MagicShaderHitEffect::ResetAlphaTimer` across `var/audit_tree` to verify whether weapon enchantment shaders can have `spTexEffectData == 0`.",
+        "Inspect callers of `MagicShaderHitEffect::GetAffectedScenegraph` / `Init` for world-dropped weapons with `Get3D() == nullptr`."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1c-L14",
+      "rule_id": "PB-012",
+      "file": "src/Oblivion/Magic/AbsorbEffect.cpp",
+      "lines": "201-235",
+      "symbol": "AbsorbEffect::Start3D",
+      "impact": "NULL_DEREF_CRASH",
+      "summary": "`AbsorbEffect::Start3D()` dereferences `pTargetRef->GetParentCell()`, `pparentNode`, `GetControllerManager()`, and `GetObjectPalette()` without null checks.",
+      "suspected_mechanism": "`AbsorbEffect::Start3D()` (called from `Start()` line 66 and `FinishInitLoadGame()` line 97) checks `!pTargetRef || !pCasterRef` (line 215) but then unconditionally calls `pTargetRef->GetParentCell()->QuadNodeChild(...)` and `pparentNode->AttachChild(...)` (lines 217-219), and later `panim->GetControllerManager()->GetObjectPalette()->GetAVObject(...)` (lines 225 and 232). When an absorb effect starts or finishes loading on an actor whose cell is unloaded, null, or lacks an active quad node or controller palette, it crashes. (Lines 227 and 234 also swap the fallback `Get3D()` pointers between `spSource` and `spTarget`.)",
+      "needed_hops_for_stage2": [
+        "Check whether `ActiveEffect::FinishInitLoadGame` or `AbsorbEffect::Start` can be reached with `pTargetRef->GetParentCell() == nullptr`, unattached quad node, or missing `NiControllerManager`/`NiAVObjectPalette`."
+      ],
+      "confidence": "MEDIUM"
+    },
+    {
+      "lead_id": "AU-1C-1c-L15",
+      "rule_id": "PB-009",
+      "file": "src/Oblivion/Magic/ActiveEffect.cpp",
+      "lines": "1084-1145",
+      "symbol": "ActiveEffect::InitLoadGameActiveEffectList / FinishInitLoadGameActiveEffectList",
+      "impact": "UAF_CRASH",
+      "summary": "`BSSimpleList<ActiveEffect*>` walks advance via `node = node->m_pkNext` without pre-fetching next or guarding against re-entrant removal when `InitLoadGame`/`FinishInitLoadGame` invokes `Dispel(1)` or `CreateSpring()`.",
+      "suspected_mechanism": "`ActiveEffect::InitLoadGameActiveEffectList` (line 1086) walks `apActiveEffectList` calling `peffect->InitLoadGame(apActor)`, during which `SummonCreatureEffect::InitLoadGame` (line 189) calls `Dispel(1)` -> `UpdateEffect(0.0f)` -> `Finish()` (which calls `FadeAndDelete` / `CleanupCommandedActor` / `MagicTarget::Dispel(SOUL_TRAP, 0)` on the summoned creature, and if self-targeted or re-entrant, could mutate `apActiveEffectList`). Similarly, `FinishInitLoadGameActiveEffectList` (line 1135) invokes `TelekinesisEffect::FinishInitLoadGame` -> `CreateSpring()` -> `Dispel(false)` and `AddTempEffect` / `StartSound` across the raw `node->m_pkNext` walk.",
+      "needed_hops_for_stage2": [
+        "Verify whether `MagicTarget::Dispel`, `CommandEffect::CleanupCommandedActor`, or `ActiveEffect::Dispel(true)` synchronously removes/frees nodes from `apActiveEffectList` or only sets `bFinished`/`bDone`."
+      ],
+      "confidence": "LOW"
+    }
+  ]
+}

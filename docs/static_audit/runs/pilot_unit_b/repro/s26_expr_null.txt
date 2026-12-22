@@ -1,0 +1,13 @@
+@repro S-26 ExpressionEvaluator::ExtractFormatStringArgs off-by-one NULL deref
+; NumArgs() == fmtStringPos (0 == 0 for sv_Construct) passes `NumArgs() < fmtStringPos` -> Arg(0)->GetString() on NULL.
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@wait 0.5s
+@echo Testing S-26: 0-arg sv_Construct in eval (expect NULL deref at ExpressionEvaluator.cpp:337)
+Print (sv_Construct)
+@wait 0.5s
+eval sv_Construct
+@wait 1s
+@echo Done: S-26 attempt 1 did not crash.

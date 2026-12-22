@@ -1,0 +1,173 @@
+from types import SimpleNamespace
+
+import pytest
+
+from vibqa.play import field_repair
+
+
+def _option(index, label, condition=None, **extra):
+    row = {"i": index, "label": label, **extra}
+    if condition is not None:
+        row["stats"] = {"condition": condition}
+    return row
+
+
+def _inventory(*rows):
+    return {"kind": "inventory", "options": list(rows)}
+
+
+def _repair(hammers, *rows):
+    return {"kind": "item_selection", "text": ["Repair"], "repair_hammers": hammers,
+            "options": [*rows, _option(18, "Exit")]}
+
+
+class Session:
+    def __init__(self, monkeypatch, transitions):
+        self.opt = SimpleNamespace(width=640, height=480)
+        self.seq = 0
+        self.cur = {"mode": 1, "hp": 176, "cell_id": "AA", "possessions": {
+            "items_complete": True,
+            "items": [
+                {"id": "0000000C", "ft": 27, "count": 20, "equipped": False},
+                {"id": "00000010", "ft": 33, "count": 1, "equipped": True},
+                {"id": "00000011", "ft": 20, "count": 1, "equipped": True},
+                {"id": "00000012", "ft": 20, "count": 1, "equipped": True},
+                {"id": "00000013", "ft": 33, "count": 1, "equipped": False},
+            ],
+        }}
+        self.training = SimpleNamespace(durability={
+            "00000010": ("WEAP", "Steel Longsword", 192, False),
+            "00000011": ("ARMO", "Steel Shield", 375, False),
+            "00000012": ("ARMO", "Magic Cuirass", 500, True),
+            "00000013": ("WEAP", "Spare Sword", 150, False),
+        })
+        self.transitions = list(transitions)
+        monkeypatch.setattr(field_repair.v3, "menu_of", lambda obs, **kwargs: obs.get("menu"))
+        monkeypatch.setattr(field_repair.skills, "menu_select", self.select)
+
+    def take(self, action):
+        assert self.transitions, f"Unexpected input: {action}"
+        expected, menu, outcome = self.transitions.pop(0)
+        assert action == expected
+        self.cur.update(mode=2 if menu else 1, menu=menu, frames_run=5)
+        return outcome
+
+    def step(self, turn, kind):
+        self.take(kind)
+        return self.cur
+
+    def select(self, session, option):
+        assert session is self
+        return {"outcome": self.take(option), "frames": 9, "steps": 2}
+
+
+_HAMMER = _inventory(_option(3, "Repair Hammer", category="Misc"))
+_CLOSE = [(18, _HAMMER, "clicked"), ("repair_tab", None, None)]
+
+
+def test_prioritizes_weapon_and_continues_above_threshold_with_fresh_rows(monkeypatch):
+    def menu(hammers, index, weapon, shield):
+        return _repair(
+            hammers, _option(15, "Steel Shield", shield), _option(index, "Steel Longsword", weapon),
+            _option(13, "Magic Cuirass", 1), _option(17, "Spare Sword", 5),
+        )
+
+    session = Session(monkeypatch, [
+        ("repair_inventory", _inventory(_option(2, "Miscellaneous tab")), None),
+        (2, _inventory(_option(4, "Scroll down")), "clicked"),
+        (4, _HAMMER, "scrolled"),
+        (3, menu(20, 7, 74, 59), "clicked"),
+        (7, menu(20, 8, 83, 59), "clicked"),
+        (8, menu(19, 10, 83, 59), "clicked"),
+        (10, menu(19, 11, 100, 59), "clicked"),
+        (15, menu(18, 11, 100, 100), "clicked"),
+        *_CLOSE,
+    ])
+    result = field_repair.maintain(session)
+    assert result == {"outcome": "complete", "steps": 18, "frames": 82, "repairs": [
+        {"label": "Steel Longsword", "before": 74, "after": 100, "hammers_spent": 1},
+        {"label": "Steel Shield", "before": 59, "after": 100, "hammers_spent": 1},
+    ]}
+    assert not session.transitions
+
+
+@pytest.mark.parametrize("menu", [
+    {"kind": "message", "text": ["Unexpected question"], "options": [_option(0, "OK")]},
+    {"kind": "item_selection", "text": ["Repair"], "repair_service": {"gold": 20},
+     "repair_hammers": 20, "options": [_option(18, "Exit")]},
+])
+def test_leaves_unexpected_menus_alone(monkeypatch, menu):
+    session = Session(monkeypatch, [("repair_inventory", _HAMMER, None), (3, menu, "clicked")])
+    result = field_repair.maintain(session)
+    assert result["outcome"] == "interrupted"
+    assert result["menu_kind"] == menu["kind"]
+    assert result["repairs"] == []
+
+
+def test_does_not_claim_condition_when_row_disappears(monkeypatch):
+    start = _repair(1, _option(3, "Steel Longsword", 61))
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, start, "clicked"),
+        (3, _repair(0), "clicked"), *_CLOSE,
+    ])
+    result = field_repair.maintain(session)
+    assert result["outcome"] == "condition_unconfirmed"
+    assert result["repairs"] == [
+        {"label": "Steel Longsword", "before": 61, "after": None, "hammers_spent": 1},
+    ]
+    assert not session.transitions
+
+
+def test_stops_at_bound_even_when_each_click_uses_a_hammer(monkeypatch):
+    def menu(count):
+        return _repair(count, _option(5, "Steel Longsword", 47))
+
+    clicks = [(5, menu(19 - i), "clicked") for i in range(field_repair._REPAIR_LIMIT)]
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, menu(20), "clicked"), *clicks, *_CLOSE,
+    ])
+    result = field_repair.maintain(session)
+    assert result["outcome"] == "action_limit"
+    assert result["repairs"][0]["hammers_spent"] == field_repair._REPAIR_LIMIT
+    assert not session.transitions
+
+
+def test_full_threshold_and_ambiguous_rows_are_never_clicked(monkeypatch):
+    menu = _repair(20, _option(8, "Steel Longsword", 60), _option(7, "Steel Longsword", 67),
+                   _option(5, "Steel Shield", 60))
+    session = Session(monkeypatch, [("repair_inventory", _HAMMER, None), (3, menu, "clicked"), *_CLOSE])
+    result = field_repair.maintain(session)
+    assert result["outcome"] == "no_eligible_gear"
+    assert result["repairs"] == []
+    assert not session.transitions
+
+
+def test_does_not_repair_during_unexpected_message(monkeypatch):
+    menu = _repair(20, _option(5, "Steel Longsword", 63))
+    message = {"kind": "message", "text": ["Unexpected interruption"]}
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, menu, "clicked"), (5, message, "clicked"),
+    ])
+    result = field_repair.maintain(session)
+    assert result["outcome"] == "interrupted"
+    assert result["menu_kind"] == "message"
+    assert result["repairs"] == []
+
+
+def test_allows_the_inventory_close_fade_to_settle(monkeypatch):
+    session = Session(monkeypatch, [
+        ("repair_inventory", _HAMMER, None), (3, _repair(20), "clicked"), *_CLOSE,
+        ("repair_menu_fade", None, None),
+    ])
+    step = session.step
+
+    def step_with_fade(turn, kind):
+        if kind == "repair_menu_fade":
+            assert not turn.lines
+        obs = step(turn, kind)
+        obs["fade_lock"] = kind == "repair_tab"
+        return obs
+
+    session.step = step_with_fade
+    assert field_repair.maintain(session)["outcome"] == "no_eligible_gear"
+    assert not session.transitions

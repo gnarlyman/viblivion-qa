@@ -1,0 +1,14 @@
+== 2006-04-20 03:48:45  Unobstructed Talos Bridge wheel outward detent at 30 FPS  (E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\wheel30.txt)
+   Unobstructed Talos Bridge wheel outward detent at 30 FPS: 21 steps from E:\ViblivionQA\scratch\pr115-local-dde3bf07\repros\wheel30.txt
+   Recovery save: .\Saves\Repro_00006698_632476B6\Restore.ess (load "Repro_00006698_632476B6\Restore")
+   fixed step 1/30 s
+   PASS  player.IsThirdPerson = 0.0000  (expected == 0)
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   screenshot Repro_wheel1.png
+   PASS  player.IsThirdPerson = 1.0000  (expected == 1)
+   screenshot Repro_wheel2.png
+   Unobstructed Talos Bridge wheel outward detent at 30 FPS: PASS (3 passed, 0 failed, 0 errors)
+
+
+rel=120 wheel y=-1
+rel=216 wheel y=-1

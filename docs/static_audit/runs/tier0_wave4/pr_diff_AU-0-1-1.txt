@@ -1,0 +1,105 @@
+=== gnarlyman/viblivion#42 (1 matching file diffs) ===
+diff --git a/src/TESShared/ModelLoader.cpp b/src/TESShared/ModelLoader.cpp
+index dcaf4628..891941f0 100644
+--- a/src/TESShared/ModelLoader.cpp
++++ b/src/TESShared/ModelLoader.cpp
+@@ -6815,7 +6815,11 @@ bool RefMap::LockFreeMapInterface::FindValue(UInt32 aiBucket, const NiPointer<Qu
+ void RefMap::LockFreeMapInterface::DeleteNode(HashListNode* apNode)
+ {
+     apNode->Data = 0;
++#ifdef VIBLIVION
++    apNode->pDeletedNext = pDeleteHead;
++#else
+     *(HashListNode**)&apNode->Data = pDeleteHead;
++#endif
+     pDeleteHead = apNode;
+     iDeleteCount++;
+     if (iDeleteCount == pOwner->iDeleteBatchSize)
+@@ -6834,13 +6838,21 @@ void RefMap::LockFreeMapInterface::ScanForDeletedNodes()
+     while (pDeleteHead)
+     {
+         HashListNode* pNode = pDeleteHead;
++#ifdef VIBLIVION
++        pDeleteHead = pNode->pDeletedNext;
++#else
+         pDeleteHead = *(HashListNode**)&pNode->Data;
++#endif
+         bool bKeep = false;
+         for (UInt32 i = 0; i < ireferencedNodeCount; i++)
+         {
+             if (pNode == ppSnapshot[i])
+             {
++#ifdef VIBLIVION
++                pNode->pDeletedNext = pKept;
++#else
+                 *(HashListNode**)&pNode->Data = pKept;
++#endif
+                 inewDeleteCount++;
+                 pKept = pNode;
+                 bKeep = true;
+@@ -6850,7 +6862,9 @@ void RefMap::LockFreeMapInterface::ScanForDeletedNodes()
+         if (!bKeep)
+         {
+             TESObjectREFR* pKey = pNode->Key;
++#ifndef VIBLIVION
+             *(HashListNode**)&pNode->Data = 0;
++#endif
+             pOwner->DeleteKey(pKey);
+             delete pNode;
+         }
+@@ -6918,6 +6932,9 @@ bool RefMap::GetAt(TESObjectREFR* aKey, NiPointer<QueuedReference>& arData)
+ RefMapNode::HashListNode(TESObjectREFR* apKey, const NiPointer<QueuedReference>& aspValue)
+ {
+     pNext.Clear();
++#ifdef VIBLIVION
++    pDeletedNext = 0;
++#endif
+     Key = apKey;
+     Data = aspValue;
+ }
+
+=== new-coke/viblivion#105 (1 matching file diffs) ===
+diff --git a/src/TESShared/ModelLoader.cpp b/src/TESShared/ModelLoader.cpp
+index 02f43e66..6610d2e0 100644
+--- a/src/TESShared/ModelLoader.cpp
++++ b/src/TESShared/ModelLoader.cpp
+@@ -382,6 +382,10 @@ SettingT<INISettingCollection> fLODBoundRadiusMult("fLODBoundRadiusMult:LOD", 3.
+ // DEST PC1.2.1 0x00A17C90 XB1.2.1 ? PC1.2 0x00A179B0 PC1.1 0x009EFD60 PC1.0 0x009DE710 XB1.0 ?.
+ // GLOBAL PC1.2.1 0x00B05150 XB1.2.1 ? PC1.2 0x00B05150 PC1.1 0x00AED064 PC1.0 0x00AD700C XB1.0 ?. Name src: OR PDB
+ SettingT<INISettingCollection> fLODFadeOutPercent("fLODFadeOutPercent:LOD", 0.9f);
++#ifdef VIBLIVION
++// [LOD] fLODFadeMinDistance (port): the shortest fade range of a model, before the LOD fade slider multiplies it.
++SettingT<INISettingCollection> fLODFadeMinDistance("fLODFadeMinDistance:LOD", 0.0f);
++#endif
+ 
+ // GLOBAL PC1.2.1 0x00B33A1C XB1.2.1 0x82AF1238 PC1.2 0x00B33A1C PC1.1 0x00AECFDC PC1.0 0x00AD6F84 XB1.0 ?. Name src: OR PDB
+ ModelLoader* pModelLoader;
+@@ -1243,6 +1247,11 @@ void ModelLoader::FinishModel(Model* apModel, const char* apPath, bool abMarker,
+         float fDist = (float)(uGridsToLoad.uValue.u << 12) * 0.5f - (fRadius + 2048.0f);
+         float fFadeDist = (fRadius != 0.0f && *fLODBoundRadiusMult.GetFloatPtr() * fRadius < fDist)
+             ? *fLODBoundRadiusMult.GetFloatPtr() * fRadius : fDist;
++#ifdef VIBLIVION
++        // Small objects faded out within a few metres (3x their radius, times the slider); keep a floor.
++        if (fFadeDist < fLODFadeMinDistance.uValue.f)
++            fFadeDist = fLODFadeMinDistance.uValue.f < fDist ? fLODFadeMinDistance.uValue.f : fDist;
++#endif
+         if (NiBSLODNode::HasMaterialAlpha(pFade) && !(apRef && apRef->IsMarker()))
+             Warning("FadeNode File '%s' has an alpha value in the material property.\r\nAlpha must only be done by textures for FadeNode files.", apPath);
+         pFade->SetRange(fFadeDist * fLODFadeOutPercent.uValue.f, fFadeDist);
+@@ -4894,8 +4903,16 @@ void QueuedModel::Finish()
+                     fboundSize = TESObjectREFR::GetBoundMax(spModel->spObject3D).z * 0.5;
+                 }
+                 float fmaxDist = (float)(uGridsToLoad.uValue.u << 12) * 0.5 - (fboundSize + 2048.0);
++#ifdef VIBLIVION
++                float fGridDist = fmaxDist;
++#endif
+                 fmaxDist = (fboundSize != 0.0f && *fLODBoundRadiusMult.GetFloatPtr() * fboundSize < fmaxDist)
+                     ? *fLODBoundRadiusMult.GetFloatPtr() * fboundSize : fmaxDist;
++#ifdef VIBLIVION
++                // as in FinishModel: a floor under the fade range of small objects
++                if (fmaxDist < fLODFadeMinDistance.uValue.f)
++                    fmaxDist = fLODFadeMinDistance.uValue.f < fGridDist ? fLODFadeMinDistance.uValue.f : fGridDist;
++#endif
+                 pfadeNode->SetRange(fmaxDist * fLODFadeOutPercent.uValue.f, fmaxDist);
+                 pfadeNode->SetLODMultType((NiBSLODNode::ENUM_LOD_MULT)eLODFadeMult);
+             }

@@ -1,0 +1,446 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-au012-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Deduplication defense: G-164 already tracks ModelMap Data/pDeleteHead aliasing, G-165 already tracks non-atomic NiPointer reader copies racing DeleteNode, and G-56 noted fork#42.",
+          "2. Single-thread container defense (FP-002): LODMap and ExteriorCellLoader CellMap forward to RefMap, and LODMap is main-thread-only.",
+          "3. Hazard-pointer lifecycle defense: pReferencedNodes[0..2] defer delete pNode in ScanForDeletedNodes until concurrent readers call ClearReferencedNodes."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. G-164 covers only raw-pointer ModelMap (BSTreeManager.cpp:1161, ThreadSafeStructures.h:1615); G-165 covers only the residual non-atomic reader copy racing apNode->Data = 0 that remains after fork#42; G-56 was a pre-9147eb3 TaskMap runtime hit. On origin/main (var/audit_tree), RefMap itself (ThreadSafeStructures.h:846-856) still lacks pDeletedNext, which is COVERED_BY_OPEN_PR(fork#42) and per Stage-3 protocol must mint MINT_S_ISSUE until fork#42 merges. 2. FP-002 does not apply to ModelLoader::pQueuedReferencesMap, pQueuedHelmetMap, pQueuedAnimIdleMap (ModelLoader.h:434-436, ModelLoader.cpp:5458-5460, auiMaxThreads=3), or LipSyncBackgroundManager::LipMap (ThreadSafeStructures.h:1285), which are accessed concurrently by Main Thread, IOManager Thread, and BackgroundCloneThread. 3. Hazard pointers only defer delete pNode in ScanForDeletedNodes (ModelLoader.cpp:6838-6861); DeleteNode (ModelLoader.cpp:6817-6818) immediately writes *(HashListNode**)&apNode->Data = pDeleteHead into NiPointer<QueuedReference>::m_pObject while RemoveAt (DistantLODLoader.cpp:1262) still executes Current.GetPointer()->Data = 0 before the unlink CAS."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "RefMap clears NiPointer Data before unlink CAS and aliases pDeleteHead inside Data (wild DecRefCount/IncRefCount on HashListNode*)",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-007",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME",
+          "X64_PORT_ABI"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "COVERED_BY_OPEN_PR(fork#42)",
+        "chronological_witness": [
+          "T0 (src/TESShared/ThreadSafeStructures.h:846-856): RefMap::HashListNode stores NiPointer<QueuedReference> Data at +0x08 without a separate pDeletedNext pointer on origin/main.",
+          "T1 (src/TESShared/DistantLODLoader.cpp:1259-1261): Thread A calls RefMap::LockFreeMapInterface::RemoveAt, marks Current->pNext bit 0 via CompareAndSwapPtrEx, and is preempted before line 1262 (Current.GetPointer()->Data = 0).",
+          "T2 (src/TESShared/ModelLoader.cpp:6748-6752, 6815-6819): Thread B traverses the same bucket in RefMap::LockFreeMapInterface::Find, observes Next.GetMark() == true, unlinks Current via CompareAndSwapPtrEx on pPrev, and calls DeleteNode(Current), executing apNode->Data = 0 (first DecRefCount) followed by *(HashListNode**)&apNode->Data = pDeleteHead (aliasing an 8-byte HashListNode* into NiPointer::m_pObject).",
+          "T3 (src/TESShared/DistantLODLoader.cpp:1262): Thread A resumes and executes Current.GetPointer()->Data = 0 (or a hazard-protected reader at ModelLoader.cpp:6884/6617/6785/7097 copies Current->Data), invoking NiPointer::DecRefCount()/IncRefCount() on Thread B's raw HashListNode* pDeleteHead.",
+          "Tk (src/Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h:82-110): InterlockedDecrement corrupts pDeleteHead->Data/Key, invokes a wild virtual DeleteThis() through pDeleteHead->Key (TESObjectREFR*) as a vtable pointer (0xC0000005), or double-decrements the task refcount and severs Thread B's pDeleteHead list."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe under --guard-heap 1 pinned to 2 CPU cores (affinity 0x3) with unlocked FPS.",
+            "Run a @repro loop rapidly hopping exterior cells with dense actor/reference equipment and lip/helmet churn (e.g. alternating coc ICMarketDistrict01, coc WeynonPrioryExterior01, coc SkingradExterior01, and pcb across 200+ iterations) so Main Thread CancelReference/CancelReferencesForCell races IOManager/BackgroundCloneThread lookups on pQueuedReferencesMap, pQueuedHelmetMap, and LipMap."
+          ],
+          "confirming_oracle": "0xC0000005 access violation inside NiPointer<QueuedReference>::operator= / RefMap::LockFreeMapInterface::RemoveAt / GetAt / ScanForDeletedNodes attempting IncRefCount/DecRefCount/DeleteThis on a freed task or HashListNode* address.",
+          "falsifying_oracle": "Only applicable if 100% of active RefMap instances were single-threaded; static cross-thread reachability on pQueuedReferencesMap, pQueuedHelmetMap, pQueuedAnimIdleMap, and LipMap is already established (and patched in gnarlyman/viblivion#42)."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ThreadSafeStructures.h:LockFreeMap<char const*,Model*>::HashListNode",
+            "reason": "ModelMap/KFModelMap/pBackgroundLoadedTreeMap share the identical pre-unlink Data=0 and pDeleteHead-in-Data pattern (tracked separately in G-164)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ThreadSafeStructures.h:LockFreeMap<Actor*,NiPointer<LipTask>>::HashListNode",
+            "reason": "Declares its own HashListNode layout without pDeletedNext even though LipMap forwards SetAt/GetAt/RemoveAt to RefMap via reinterpret_cast; keep struct layout synchronized with RefMap::HashListNode."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:RefMap::LockFreeMapInterface::GetAt",
+            "reason": "Even with pDeletedNext, GetAt (ModelLoader.cpp:6884-6886) leaves arData populated when Current->GetMark() sets bResult = false (paired with G-165)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `RefMap` Clears `NiPointer` `Data` Before Unlink CAS and Aliases `pDeleteHead` Inside `Data`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-007` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`, `X64_PORT_ABI`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `COVERED_BY_OPEN_PR(fork#42)` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; covered by open `gnarlyman/viblivion#42`** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nOn `origin/main`, `LockFreeMap<TESObjectREFR*, NiPointer<QueuedReference>>` (`RefMap`, which also backs `pQueuedHelmetMap`, `pQueuedAnimIdleMap`, and `LipMap` via `reinterpret_cast`) still lacks the `pDeletedNext` fix landed for `TaskMap` in `9147eb3` and proposed in `gnarlyman/viblivion#42`. `RefMap::LockFreeMapInterface::RemoveAt` (`DistantLODLoader.cpp:1262`) assigns `Current.GetPointer()->Data = 0` before the unlink CAS on `pPrev`, while `DeleteNode` (`ModelLoader.cpp:6818`) overwrites `*(HashListNode**)&apNode->Data = pDeleteHead` inside `NiPointer<QueuedReference>::m_pObject`. Concurrent unlinking or hazard-protected readers invoke `NiPointer::IncRefCount()` / `DecRefCount()` on a raw `HashListNode*` (`pDeleteHead`) or double-drop the task reference and sever `pDeleteHead`.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`src/TESShared/ThreadSafeStructures.h:846-856`): `RefMap::HashListNode` aliases the deleted-list link inside `NiPointer<QueuedReference> Data`.\n- `T1` (`src/TESShared/DistantLODLoader.cpp:1259-1261`): Thread A marks `Current->pNext` in `RemoveAt` and is preempted before `Current->Data = 0`.\n- `T2` (`src/TESShared/ModelLoader.cpp:6751, 6817-6818`): Thread B's `Find` unlinks `Current` and calls `DeleteNode(Current)`, releasing `Data` and writing `pDeleteHead` (`HashListNode*`) into `Current->Data`.\n- `Tk` (`src/TESShared/DistantLODLoader.cpp:1262`): Thread A resumes and executes `Current->Data = 0`, calling `DecRefCount()` / virtual `DeleteThis()` on `pDeleteHead` (`HashListNode*`) and zeroing Thread B's deleted-list link.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe` with `--guard-heap 1` under 2-core affinity (`0x3`) executing rapid exterior `coc` + `pcb` streaming loops.\n- **Confirming Oracle:** `0xC0000005` AV in `RefMap::LockFreeMapInterface::RemoveAt` / `GetAt` / `NiPointer::operator=`.\n\n## Proposed Fix & Ripple Surface\n- Merge `gnarlyman/viblivion#42` (`HashListNode* pDeletedNext` on `RefMap::HashListNode`, removing pre-unlink `Data = 0` in `RemoveAt`), keep `LipMap::HashListNode` layout synchronized, and address sibling `G-164` (`ModelMap`) and `G-165` (atomic/locked `NiPointer` reader retention)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au012-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Task-state wait defense: ModelLoader::CancelReference calls IOManager::CancelTask(spqueuedReference), and BSTaskManager::CancelTask busy-waits while eState is BS_TASK_STATE_RUNNING or BS_TASK_STATE_FINISHED.",
+          "2. Task-canceled flag defense: BackgroundCloneThread::ThreadUpdate checks if (!spqueuedReference->GetTaskCanceled()) before calling spqueuedReference->BackgroundClone().",
+          "3. Cell-loaded check defense: QueuedReference::BackgroundClone checks if (tes->IsCellLoaded(pRef->GetParentCell(), false)) before calling pRef->Load3D()."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Once IOManager finishes QueuedReference's child IO tasks, QueuedReference::CheckFinished (ModelLoader.cpp:3465) pushes this onto BackgroundCloneThread::pCloneReferencesQueue, and IOManager transitions QueuedReference::eState to BS_TASK_STATE_COMPLETED. In BSTaskManager::CancelTask (IOManager.cpp:231-236), case BS_TASK_STATE_COMPLETED immediately flips eState to BS_TASK_STATE_CANCELED, calls Cancel(true), and returns WITHOUT waiting for or pausing BackgroundCloneThread (unlike CancelAllFiles at ModelLoader.cpp:7149 which calls pIOManager->Pause()). 2. BackgroundCloneThread::ThreadUpdate (ModelLoader.cpp:4279-4280) tests !GetTaskCanceled() only ONCE before entering BackgroundClone(); inside BackgroundClone() (ModelLoader.cpp:4233-4247) it can even sleep up to 15 ms (3 * NiSleep(5)) and then runs pRef->Load3D() without holding any lock or pause semaphore that CancelReference waits on. 3. pRef->GetParentCell() at ModelLoader.cpp:4231 itself dereferences raw pRef, and if BackgroundCloneThread is already past line 4231 when ~TESObjectREFR frees pRef on the Main Thread, lines 4246-4247 dereference freed pRef (pRef->IsActor(), tes->CanAttach3D(pRef), pRef->m_spData3D, virtual pRef->Load3D())."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ModelLoader::CancelReference & CancelReferencesForCell do not synchronize with BackgroundCloneThread, causing UAF on freed TESObjectREFR* pRef in QueuedReference::BackgroundClone",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/ModelLoader.h:784, src/TESShared/ModelLoader.cpp:3696-3699): QueuedReference stores a raw, un-refcounted TESObjectREFR* pRef and registers itself in ModelLoader::pQueuedReferencesMap.",
+          "T1 (src/TESShared/ModelLoader.cpp:3459-3466, 2769-2774): Child NIF load completes on IOManager thread; QueuedReference::CheckFinished pushes NiPointer<QueuedReference>(this) to BackgroundCloneThread::pCloneReferencesQueue, and IOManager sets QueuedReference::eState = BS_TASK_STATE_COMPLETED (while the entry remains in pQueuedReferencesMap).",
+          "T2 (src/TESShared/ModelLoader.cpp:4279-4280, 4229-4247): BackgroundCloneThread::ThreadUpdate pops spqueuedReference, passes if (!spqueuedReference->GetTaskCanceled()), and enters spqueuedReference->BackgroundClone() (optionally sleeping in NiSleep(5) at line 4241 before calling pRef->Load3D() at line 4247).",
+          "T3 (src/TESShared/TESObjectREFR.cpp:3250, src/TESShared/ModelLoader.cpp:2315-2320, src/TESShared/IOManager.cpp:231-236): Main Thread destroys pRef (~TESObjectREFR -> ClearData -> ModelLoader::CancelReference(this), or evicts a cell via CancelReferencesForCell); BSTaskManager::CancelTask sees BS_TASK_STATE_COMPLETED, flips eState to BS_TASK_STATE_CANCELED without pausing BackgroundCloneThread, and returns immediately so operator delete frees pRef.",
+          "Tk (src/TESShared/ModelLoader.cpp:4231, 4246-4247): BackgroundCloneThread reads pRef->GetParentCell(), pRef->IsActor(), pRef->m_spData3D, and invokes virtual pRef->Load3D() on the unmapped/freed TESObjectREFR allocation (0xC0000005)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe with --guard-heap 1 at unlocked FPS.",
+            "Teleport to an exterior cell (coc WeynonPrioryExterior01) and run a @repro loop that spawns batches of non-actor 0xFFxxxxxx world references whose NIFs clone on BackgroundCloneThread (e.g. 30x player.placeatme 0002503F 1 or furniture/container forms), advances 1-3 frames so IOManager finishes NIF IO and hands QueuedReference to BackgroundCloneThread, and immediately deletes/purges them (MarkForDelete / disable+delete via pcb after coc to an interior cell coc TestingHall) across 50 rapid cycles."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation on BackgroundCloneThread inside QueuedReference::BackgroundClone (or TESObjectREFR::Load3D called from it) reading freed TESObjectREFR page.",
+          "falsifying_oracle": "No crash and verification that BackgroundCloneThread is paused around every single-reference and per-cell cancellation path prior to ~TESObjectREFR freeing memory."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:ModelLoader::CancelReferencesForCell",
+            "reason": "Cancels per-cell QueuedReference entries via CancelTask during exterior grid eviction without pausing BackgroundCloneThread."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.h:QueuedHelmet",
+            "reason": "Holds raw BipedAnim* pBipedAnim (+0x20) and raw TESObjectREFR* pRef (+0x30); verify CancelReference waits if QueuedHelmet::CheckFinished/PostProcess is in flight."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.h:QueuedAnimIdle",
+            "reason": "Holds raw TESObjectREFR* pQueuedForRef (+0x30) and raw AnimIdle* pAnimIdle (+0x34) across background KF load and main-thread PostProcess."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ModelLoader::CancelReference` Fails to Synchronize with `BackgroundCloneThread` (UAF on `QueuedReference::pRef`)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`QueuedReference` (`ModelLoader.h:784`) stores a raw `TESObjectREFR* pRef`. Once child model IO finishes on `IOManager`, `QueuedReference::CheckFinished()` (`ModelLoader.cpp:3465`) pushes non-actor tasks to `BackgroundCloneThread::pCloneReferencesQueue` (`ModelLoader.h:1082`), and `IOManager` marks the `BSTask` `BS_TASK_STATE_COMPLETED`. When `pRef` is subsequently destroyed or its cell is evicted, `ModelLoader::CancelReference` (`ModelLoader.cpp:2315-2323`) and `CancelReferencesForCell` call `IOManager::CancelTask`, which in `BS_TASK_STATE_COMPLETED` (`IOManager.cpp:231-236`) sets `BS_TASK_STATE_CANCELED` and returns immediately **without pausing or waiting for `BackgroundCloneThread`**. If `BackgroundCloneThread::ThreadUpdate()` (`ModelLoader.cpp:4279-4280`) has already entered `QueuedReference::BackgroundClone()`, `~TESObjectREFR` frees `pRef` on the main thread while `BackgroundClone()` dereferences `pRef` (`GetParentCell()`, `IsActor()`, `Load3D()`) on `BackgroundCloneThread`.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`src/TESShared/ModelLoader.h:784`): `QueuedReference` caches raw `TESObjectREFR* pRef`.\n- `T1` (`src/TESShared/ModelLoader.cpp:3465`): `CheckFinished()` enqueues `this` on `pCloneReferencesQueue`; `eState` becomes `BS_TASK_STATE_COMPLETED`.\n- `T2` (`src/TESShared/ModelLoader.cpp:4279-4280`): `BackgroundCloneThread` passes `!GetTaskCanceled()` and enters `BackgroundClone()`.\n- `T3` (`src/TESShared/ModelLoader.cpp:2318-2319`, `src/TESShared/IOManager.cpp:231-236`): Main Thread runs `CancelReference(pRef)` -> `CancelTask` returns immediately from `BS_TASK_STATE_COMPLETED` -> `~TESObjectREFR` frees `pRef`.\n- `Tk` (`src/TESShared/ModelLoader.cpp:4231, 4246-4247`): `BackgroundClone()` dereferences freed `pRef` and invokes virtual `pRef->Load3D()`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1` at unlocked FPS; loop exterior `PlaceAtMe` of non-actor world objects followed 1-3 frames later by cell hop + `pcb` / deletion.\n- **Confirming Oracle:** `0xC0000005` AV on `BackgroundCloneThread` in `QueuedReference::BackgroundClone` / `TESObjectREFR::Load3D`.\n\n## Proposed Fix & Ripple Surface\n- In `ModelLoader::CancelReference` and `CancelReferencesForCell`, pause `BackgroundCloneThread` (`PauseBackgroundCloning()` / `ResumeBackgroundCloning()`) whenever the canceled `QueuedReference` is in `BS_TASK_STATE_COMPLETED` (or track an active `pCloningRef` / per-task cloning state waited on by `CancelTask`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au012-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Pre-teardown cell-clear defense: TES::~TES unloads exterior and interior cells (TES.cpp:4971-4975) before calling delete pModelLoader at line 4986, cancelling cell references.",
+          "2. NiPointer self-management defense: Model and KFModel are held via NiPointer<Model> and NiPointer<KFModel>, which normally keep refcounted objects alive until the last smart pointer dies.",
+          "3. Benign process-exit defense (FP-005): TES::~TES runs during game shutdown."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Unloading cells in TES::~TES calls CancelReference / CancelReferencesForCell, which remove entries from pQueuedReferencesMap ONLY\u2014they do NOT remove canceled NiPointer<QueuedReference> items already sitting in BackgroundCloneThread::pCloneReferencesQueue or IOManager::pPostProcessQueue, nor do they cancel in-flight QueuedDistantLOD / QueuedMagicItem tasks in IOManager. Furthermore, neither TES::~TES (TES.cpp:4970-4990) nor ModelLoader::~ModelLoader (ModelLoader.cpp:5506-5555) pauses IOManager or stops BackgroundCloneThread before deleting models. 2. Model::DecRefCount() (ModelLoader.h:481) only executes InterlockedDecrement(&iRefCount) ('The model map frees unreferenced models; releasing never deletes'). ModelLoader::~ModelLoader() (ModelLoader.cpp:5518, 5532, 5544) unconditionally calls delete pmodel / delete pkfModel on every remaining map entry BEFORE delete pQueuedReferencesMap (line 5553), BEFORE delete pBackgroundCloneThread (line 5554, which drains pCloneReferencesQueue), and BEFORE TES.cpp:4989 executes delete pIOManager (which drains pPostProcessQueue and TaskMap). When those queues destroy their NiPointer<QueuedReference> / NiPointer<QueuedDistantLOD> / NiPointer<QueuedModel> / NiPointer<QueuedKF>, ~NiPointer executes InterlockedDecrement on already-freed Model/KFModel memory. 3. FP-005 applies only to unfreed exit leaks without UAF; this is a deterministic write-after-free UAF during WinMain shutdown (PB-002 / PB-010)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ModelLoader::~ModelLoader frees Model* and KFModel* entries before destroying BackgroundCloneThread, queued maps, and IOManager (write-after-free in ~NiPointer<Model> on qqq)",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-010",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME",
+          "CONCURRENCY_LOCKFREE"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/ModelLoader.h:481, 786, 891, 967): QueuedReference::spModel and QueuedModel::spModel (including QueuedDistantLOD) hold NiPointer<Model>, and QueuedKF::spKFModel holds NiPointer<KFModel>, whose destructors call Model::DecRefCount() / KFModel::DecRefCount() (InterlockedDecrement(&iRefCount)).",
+          "T1 (src/TESShared/TES.cpp:4971-4986): Player exits via qqq while background streaming has tasks in BackgroundCloneThread::pCloneReferencesQueue, IOManager::pPostProcessQueue, or IOManager TaskMap (e.g. canceled QueuedReference still queued in pCloneReferencesQueue/pPostProcessQueue, or active QueuedDistantLOD); TES::~TES invokes delete pModelLoader BEFORE delete pIOManager (line 4989).",
+          "T2 (src/TESShared/ModelLoader.cpp:5509-5546): ModelLoader::~ModelLoader iterates pModelMap and pKFModelMap FIRST\u2014while BackgroundCloneThread and IOManager worker thread are still running\u2014and executes delete pmodel (line 5518) and delete pkfModel (lines 5532, 5544), freeing all cached Model and KFModel blocks.",
+          "T3 (src/TESShared/ModelLoader.cpp:5550-5554): ModelLoader::~ModelLoader then executes delete pQueuedHelmetMap, delete pQueuedAnimIdleMap, delete pQueuedReferencesMap, and delete pBackgroundCloneThread (~BackgroundCloneThread -> delete pCloneReferencesQueue -> LockFreeQueue::RemoveAll(true) clearing pHead->Data = 0).",
+          "Tk (src/TESShared/TES.cpp:4989, src/TESShared/ModelLoader.h:481): Tearing down pCloneReferencesQueue (at T3) and delete pIOManager (~IOManager -> delete pPostProcessQueue and ~BSTaskManager) destroys remaining QueuedReference / QueuedDistantLOD / QueuedModel / QueuedKF objects, whose ~NiPointer<Model> / ~NiPointer<KFModel> executes InterlockedDecrement(&iRefCount) on the Model/KFModel heap blocks already freed at T2 (0xC0000005 under --guard-heap 1; write-after-free trap under --guard-heap 2)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe with --guard-heap 1 (and repeat once with --guard-heap 2 to capture GuardHeap.log write-after-free allocation/free RVAs).",
+            "Run a @repro script that teleports into a heavy exterior cell with active distant LOD and reference streaming (coc AnvilExterior01; wait 2 frames; coc ICWaterfront02; wait 1 frame) and immediately executes qqq while IOManager and BackgroundCloneThread have in-flight QueuedDistantLOD and QueuedReference tasks."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation during qqq inside ModelLoader::~ModelLoader or IOManager::~IOManager at InterlockedDecrement on freed Model::iRefCount / KFModel::iRefCount (or GuardHeap.log 'write after free' at offset +8/+16 under --guard-heap 2).",
+          "falsifying_oracle": "10/10 mid-stream exterior qqq runs under --guard-heap 1 and --guard-heap 2 exit cleanly with code 0 and an empty GuardHeap.log."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TES.cpp:TES::~TES",
+            "reason": "Calls BSTreeManager::ClearModelCache(0) (line 4981), pDataHandler->ClearData() (line 4984), and delete pModelLoader (line 4986) BEFORE stopping/deleting pIOManager (line 4989)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:ModelLoader::CancelAllFiles",
+            "reason": "Pauses IOManager/BackgroundCloneThread and clears pPostProcessQueue via CancelAllTasks, but never drains BackgroundCloneThread::pCloneReferencesQueue."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ModelLoader::~ModelLoader` Frees `Model*` / `KFModel*` Before Draining `BackgroundCloneThread` and `IOManager` (Quit Write-After-Free)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-010` (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`, `CONCURRENCY_LOCKFREE`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`Model::DecRefCount()` (`ModelLoader.h:481`) and `KFModel::DecRefCount()` only decrement `iRefCount` without self-deleting; `ModelLoader` owns `Model` / `KFModel` deletion. However, `QueuedReference::spModel` (`ModelLoader.h:786`), `QueuedModel::spModel` (`ModelLoader.h:967`, including `QueuedDistantLOD`), and `QueuedKF::spKFModel` (`ModelLoader.h:891`) hold `NiPointer<Model>` / `NiPointer<KFModel>`. During shutdown (`TES.cpp:4986-4990`), `ModelLoader::~ModelLoader()` (`ModelLoader.cpp:5506-5555`) deletes every remaining `Model*` and `KFModel*` in `pModelMap` / `pKFModelMap` (lines `5518, 5532, 5544`) **before** deleting `pQueuedReferencesMap` (`5553`), **before** stopping/deleting `pBackgroundCloneThread` and `pCloneReferencesQueue` (`5554`), and **before** `TES::~TES()` deletes `pIOManager` (`TES.cpp:4989`). Destroying any remaining tasks in those queues/maps runs `~NiPointer`, executing `InterlockedDecrement(&iRefCount)` on already-freed `Model` / `KFModel` memory.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`src/TESShared/ModelLoader.h:786, 891, 967`): In-flight `QueuedReference`, `QueuedDistantLOD`, `QueuedModel`, or `QueuedKF` tasks hold `NiPointer<Model>` / `NiPointer<KFModel>`.\n- `T1` (`src/TESShared/TES.cpp:4986-4989`): `TES::~TES()` calls `delete pModelLoader` before `delete pIOManager`.\n- `T2` (`src/TESShared/ModelLoader.cpp:5518, 5532, 5544`): `ModelLoader::~ModelLoader()` `delete`s all `Model*` and `KFModel*` instances still in `pModelMap` / `pKFModelMap`.\n- `Tk` (`src/TESShared/ModelLoader.cpp:5553-5554`, `src/TESShared/TES.cpp:4989`): Deleting `pQueuedReferencesMap`, `pBackgroundCloneThread` (`pCloneReferencesQueue`), and `pIOManager` (`pPostProcessQueue` / `TaskMap`) destroys those tasks, executing `InterlockedDecrement` on freed `Model` / `KFModel` blocks.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1` (and `--guard-heap 2`), hop two exterior cells (`coc AnvilExterior01` -> `coc ICWaterfront02`) and immediately run `qqq` mid-stream.\n- **Confirming Oracle:** `0xC0000005` AV on `InterlockedDecrement` during `~ModelLoader` / `~IOManager` (and `GuardHeap.log` `write after free` under `--guard-heap 2`).\n\n## Proposed Fix & Ripple Surface\n- Stop/cancel `IOManager` and `BackgroundCloneThread` (and drain `pCloneReferencesQueue`, `pPostProcessQueue`, `pAttachDistant3DTaskQueue`, and `pQueued*Map`) **before** `pDataHandler->ClearData()` and **before** `ModelLoader::~ModelLoader()` frees remaining `pModelMap` / `pKFModelMap` entries."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au012-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Atomic refcount defense: Model::IncRefCount() and Model::DecRefCount() (ModelLoader.h:477, 481) use InterlockedIncrement and InterlockedDecrement.",
+          "2. Deduplication defense: G-164 already tracks ModelMap's RemoveAt Data=0 and pDeleteHead aliasing.",
+          "3. Practical bound defense: UInt16 Model::GetRefCount() wrapping at 65,536 requires 65,536 live references to one base NIF."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. InterlockedIncrement/Decrement on Model::iRefCount does NOT serialize lookup+retain against check-zero+delete. In 1.2, ModelLoader removed 1.1's BSCriticalSection* pLock (compare ModelLoader.cpp:493, 558 vs 453-462, 508-530). ModelLoader::FindModel (ModelLoader.cpp:508-514) returns a raw Model* from pModelMap->GetAt without incrementing iRefCount, and QueueBoundObject (ModelLoader.cpp:4179) loads world models with abAddRefCount = false so cached Model* entries routinely sit at iRefCount == 0. When IO thread QueuedModel::Run (ModelLoader.cpp:3560, or Finish at 4837) calls FindModel while Main Thread calls ReleaseModel -> TryAndRemoveModel (ModelLoader.cpp:453-462) or ClearUnusedModels (680-695), Main Thread sees GetRefCount() == 0, removes the entry, and deletes apModel either before IO thread runs spModel = ... (IncRefCount on freed memory) or right after passing line 455/689. Identical race holds on KFModel in QueuedKF::Run (3580) vs ReleaseKF (2585) / ClearUnusedModels (701-713). 2. G-164 is solely a HashListNode/char* key leak inside ModelMap::RemoveAt/DeleteNode; even if ModelMap were a mutex-protected std::map, FindModel returning an unretained raw Model* against TryAndRemoveModel deleting it is a UAF on Model itself. 3. Model::iRefCount is SInt32 (ModelLoader.h:468) with GetActualRefCount() returning SInt32 (526), yet Model::GetRefCount() (ModelLoader.h:472) truncates to UInt16 (and ReleaseModel at ModelLoader.cpp:526 truncates UInt32 aiNumDecrements to -(SInt16)), arming deterministic live-model deletion at 65,536 refs in dense modded grids."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ModelLoader lock-free Model/KFModel cache TOCTOU UAF between FindModel (QueuedModel::Run) and TryAndRemoveModel/ClearUnusedModels, plus UInt16 Model::GetRefCount truncation",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-007",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/ModelLoader.h:432-433, 468-482, src/TESShared/ModelLoader.cpp:4179): Model* M sits in lock-free pModelMap with iRefCount == 1 (last live ref unloading) or iRefCount == 0 (queued with abAddRefCount == false).",
+          "T1 (src/TESShared/ModelLoader.cpp:3560, 508-514): On IOManager worker thread, QueuedModel::Run() calls pModelLoader->FindModel(GetFileName()), which calls pModelMap->GetAt(...) and returns raw Model* M before NiPointer<Model>::operator= increments M->iRefCount.",
+          "T2 (src/TESShared/ModelLoader.cpp:519-529, 453-462 or 680-695): Concurrently on Main Thread, ModelLoader::ReleaseModel -> TryAndRemoveModel (or ClearUnusedModels) observes M->GetRefCount() == 0, executes pModelMap->RemoveAt(apModelFileName), and runs M->~Model(); operator delete(M).",
+          "T3 (src/TESShared/ModelLoader.cpp:3560, 3460): IOManager worker thread assigns spModel = M (executing InterlockedIncrement(&M->iRefCount) on freed Model memory) and hands freed M to QueuedReference::spModel.",
+          "Tk (src/TESShared/ModelLoader.cpp:4247, 3072): BackgroundCloneThread or Main Thread clones/reads M->GetModel() (spObject3D) from the freed Model page, faulting with 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe with --guard-heap 1 under 2-core CPU affinity (0x3) at unlocked FPS.",
+            "Run a @repro loop that repeatedly queues background loads of a shared NIF mesh while the Main Thread synchronously releases/purges unreferenced models (e.g. spawn temporary world refs in an exterior cell while streaming adjacent cells and alternating cell detach / pcb / TESBoundObject::ReplaceModel cycles across 200 iterations)."
+          ],
+          "confirming_oracle": "0xC0000005 access violation on IOManager thread in NiPointer<Model>::operator= (Model::IncRefCount) or BackgroundCloneThread reading freed Model::spObject3D (or KFModel::IncRefCount in NiPointer<KFModel>::operator=).",
+          "falsifying_oracle": "Zero freed-Model reads/writes across stress runs if all ReleaseModel and ClearUnusedModels callers paused IOManager beforehand (refuted statically for ReleaseModel in TESBoundObject::ReplaceModel and cell detach)."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:QueuedKF::Run",
+            "reason": "Calls FindKFModel(GetFileName()) (line 3580; also Finish at 3045) returning unretained raw KFModel* concurrently with Main Thread ReleaseKF (line 2585) and ClearUnusedModels (lines 701-713)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ModelLoader.cpp:QueuedModel::Finish",
+            "reason": "Fallback spModel = pModelLoader->FindModel(GetFileName()) at line 4837 (and QueueModel fast-paths at lines 4407, 4429, 4451) likewise obtain raw Model* prior to refcount retention."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/ModelLoader.h:Model::GetRefCount",
+            "reason": "Line 472 returns UInt16 instead of SInt32 (truncating iRefCount modulo 65,536 in TryAndRemoveModel/ClearUnusedModels), and ReleaseModel (ModelLoader.cpp:526) casts UInt32 aiNumDecrements to -(SInt16)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ModelLoader` Lock-Free `Model` / `KFModel` Cache TOCTOU UAF & `UInt16 Model::GetRefCount()` Wraparound\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-007` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn 1.2 (`Oblivion64.exe`), `ModelLoader` replaced 1.1's `pLock`-guarded string maps with lock-free `pModelMap` and `pKFModelMap` (`ModelLoader.h:432-433`). `FindModel` (`ModelLoader.cpp:508-514`) and `FindKFModel` (`3525-3539`) return raw `Model*` / `KFModel*` without atomically retaining `iRefCount`. When `QueuedModel::Run()` (`ModelLoader.cpp:3560`) or `QueuedKF::Run()` (`3580`) looks up a model on the IO worker thread concurrently with main-thread `ReleaseModel` -> `TryAndRemoveModel` (`453-462`) or `ClearUnusedModels` (`680-715`), the main thread sees `GetRefCount() == 0`, unlinks the entry, and `delete`s the `Model`/`KFModel` before (or immediately after) the worker thread's `NiPointer` assignment increments `iRefCount`. Additionally, `Model::GetRefCount()` (`ModelLoader.h:472`) truncates `SInt32 iRefCount` to `UInt16`, wrapping to `0` at `65,536` live references (and `ReleaseModel` at `526` truncates `UInt32 aiNumDecrements` to `-(SInt16)`).\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`src/TESShared/ModelLoader.h:468-482`): `Model* M` in `pModelMap` drops to `iRefCount == 0`.\n- `T1` (`src/TESShared/ModelLoader.cpp:3560, 508-514`): IO thread `QueuedModel::Run()` obtains raw `Model* M` from `FindModel()`.\n- `T2` (`src/TESShared/ModelLoader.cpp:455-461`): Main thread `TryAndRemoveModel` (or `ClearUnusedModels`) sees `M->GetRefCount() == 0`, removes `M` from `pModelMap`, and `delete`s `M`.\n- `Tk` (`src/TESShared/ModelLoader.cpp:3560, 4247`): IO thread executes `M->IncRefCount()` on freed `M` and clones `M->GetModel()` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1` pinned to 2 cores (`0x3`) at unlocked FPS, cycling background NIF loads against main-thread model release/purge.\n- **Confirming Oracle:** `0xC0000005` AV in `Model::IncRefCount` / `KFModel::IncRefCount` or `QueuedReference::BackgroundClone` reading freed `Model`.\n\n## Proposed Fix & Ripple Surface\n- Guard `Model`/`KFModel` lookup-and-retain (`FindModel`/`QueueModel`/`FindKFModel` returning `NiPointer<Model>`/`NiPointer<KFModel>`) and check-zero-and-unlink (`TryAndRemoveModel`/`ReleaseKF`/`ClearUnusedModels`) under a cache lock (or CAS `iRefCount` with a dead-sentinel state), and widen `Model::GetRefCount()` / `ModRefCount()` from 16-bit to 32-bit `SInt32`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au012-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Critical-section defense: BSTreeManager::GetModel (BSTreeManager.cpp:542-575) and ClearModelCache (603-648) acquire BSTreeManager::TreeCritSection, and BSTreeModel::InitAsInstance (BSTreeModel.cpp:997-1054) acquires g_kTreeModelLock.",
+          "2. Single-thread tree-creation defense: QueuedTreeModel::Run builds trees on IOManager's single worker thread and caches them in pBackgroundLoadedTreeMap for the Main Thread to consume.",
+          "3. Video-menu pause defense: BSTreeManager::ResetTreeLODLimits (Main.cpp:6855) runs when applying video settings from VideoMenu."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. BSTreeManager::GetModel releases TreeCritSection at BSTreeManager.cpp:575 immediately after inserting a brand-new, uninitialized BSTreeModel (pSpeedTree == 0, eType == BTMT_NONE) into pmodelarray[0]. Neither BSTreeModel::InitFromBase (BSTreeModel.cpp:518-573) nor BSTreeModel::CreateArt (BSTreeModel.cpp:898-981) acquires TreeCritSection or g_kTreeModelLock! 2. Main Thread directly invokes BSTreeManager::CreateTreeForReference via TESBoundTreeObject::Clone3D (TESObject.cpp:161) whenever any tree reference loads 3D synchronously (cell load, PlaceAtMe, Enable, or unqueued ref) without pausing IOManager. When IOManager thread (QueuedTreeModel::Run, ModelLoader.cpp:3815) and Main Thread concurrently load the same TESObjectTREE*: (a) after Thread 1 sets pSpeedTree = pspeedtree at BSTreeModel.cpp:560\u2014before finishing Compute (562), CreateGeometry (568), DeleteBranchGeometry (570), and CreateArt's pspBranchRendSpecProperties write (951)\u2014Thread 2 gets spbasemodel with GetRefCount() == 3 > 2 (BSTreeManager.cpp:830) and enters InitAsInstance(spbasemodel) (BSTreeModel.cpp:998), concurrently calling pSpeedTree->MakeInstance() and cloning half-built pspBranchData/pspLeafData/spBillboard arrays; (b) if both threads finish GetModel before line 830, both see GetRefCount() == 3 > 2, neither runs InitFromBase, and pmodelarray[0] stays permanently uninitialized. 3. Main::ApplyVideoSettings (Main.cpp:6855 -> BSTreeManager::ResetTreeLODLimits at BSTreeManager.cpp:488-501) does NOT pause IOManager (IOManager continues streaming exterior QueuedTreeModel tasks during menu mode!) and walks pModelMap (NiTPointerMap) + calls pSpeedTree->SetLodLimits completely without TreeCritSection while IO thread mutates pModelMap in GetModelArray (532)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "BSTreeManager::CreateTreeForReference initializes BSTreeModel outside TreeCritSection/g_kTreeModelLock and ResetTreeLODLimits walks pModelMap unlocked",
+        "domain_classification": "Game Issue (viblivion) / Rendering / Vulkan / Shader",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RAW_PTR_LIFETIME",
+          "RENDER_RESOURCE"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/SpeedTree/BSTreeManager.cpp:540-576): IOManager thread (QueuedTreeModel::Run) calls BSTreeManager::GetModel(apTreeObj, seed1), stores uninitialized new BSTreeModel in pModelMap's pmodelarray[0] (RefCount == 2), and calls TreeCritSection.Leave().",
+          "T1 (src/TESShared/SpeedTree/BSTreeManager.cpp:841, src/TESShared/SpeedTree/BSTreeModel.cpp:559-571): IOManager thread enters spbasemodel->InitFromBase(apTreeObj, seed1) unlocked and assigns pSpeedTree = pspeedtree at line 560 before running pspeedtree->Compute(), CreateGeometry(), DeleteBranchGeometry(), and CreateArt().",
+          "T2 (src/TESShared/TESObject.cpp:161, src/TESShared/SpeedTree/BSTreeManager.cpp:826-833): Concurrently on Main Thread, synchronous TESBoundTreeObject::Clone3D calls CreateTreeForReference(..., apTreeObj); GetModel returns the same spbasemodel (RefCount == 3 > 2), so Main Thread enters pmodel->InitAsInstance(spbasemodel) (or Main::ApplyVideoSettings calls ResetTreeLODLimits at BSTreeManager.cpp:488-501 walking pModelMap without TreeCritSection).",
+          "Tk (src/TESShared/SpeedTree/BSTreeModel.cpp:998-1051): Main Thread executes apInstanceFrom->pSpeedTree->MakeInstance() and reads apInstanceFrom->pspBranchData / pspLeafData / pspBranchRendSpecProperties / spBillboard concurrently with IOManager thread mutating and freeing internal CSpeedTreeRT and NiPointer array state (data race / UAF crash, or permanent uninitialized tree model if both threads saw RefCount == 3 before T1)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe with --guard-heap 1 under 2-core affinity (0x3) at unlocked FPS.",
+            "Run a @repro script that clears the tree cache via interior/exterior transitions (coc TestingHall -> pcb -> coc ChorrolExterior01 or coc GreatForest snack hops) and on the exact arrival frame synchronously spawns uncached tree forms on the Main Thread via player.placeatme <TESObjectTREE FormID> 5 while IOManager is concurrently executing QueuedTreeModel::Run() for the cell's placed trees of the same base form."
+          ],
+          "confirming_oracle": "0xC0000005 crash inside CSpeedTreeRT::MakeInstance / Compute / BSTreeModel::InitAsInstance / CreateArt, or placed trees returning null 3D (missing tree geometry) due to mutual GetRefCount() > 2 starvation.",
+          "falsifying_oracle": "Zero crashes and 100% of placed and background-loaded trees attach valid BSTreeNode 3D across 100 cold-cache concurrent load iterations."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/SpeedTree/BSTreeManager.cpp:BSTreeManager::ResetTreeLODLimits",
+            "reason": "Iterates pModelMap (NiTPointerMap) and dereferences pSlots[0]->pSpeedTree (lines 488-501) without acquiring BSTreeManager::TreeCritSection."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/SpeedTree/BSTreeModel.cpp:BSTreeModel::CreateBillboardGeometry",
+            "reason": "Runs on IOManager thread via QueuedTreeModel::Run and overwrites global static CSpeedTreeRT::SetCamera({0,0,0}) (lines 620-656) concurrently with Main Thread BSTreeManager::Update (BSTreeManager.cpp:447)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/SpeedTree/BSTreeManager.cpp:BSTreeManager::ClearModelCache",
+            "reason": "Reads GetInstance(true)->pModelMap unlocked before TreeCritSection.Enter at line 601 and does not re-check pModelMap after locking at line 606."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `BSTreeManager::CreateTreeForReference` Initializes `BSTreeModel` Unlocked & `ResetTreeLODLimits` Walks `pModelMap` Without `TreeCritSection`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Rendering / Vulkan / Shader` |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `RAW_PTR_LIFETIME`, `RENDER_RESOURCE`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`BSTreeManager::GetModel` (`BSTreeManager.cpp:540-577`) publishes an uninitialized `new BSTreeModel` into `pModelMap` and releases `TreeCritSection` before `CreateTreeForReference` (`830-850`) calls `InitFromBase` and `CreateArt` (neither of which acquires `TreeCritSection` or `g_kTreeModelLock`). When `QueuedTreeModel::Run` (`ModelLoader.cpp:3815`, IO thread) and `TESBoundTreeObject::Clone3D` (`TESObject.cpp:161`, Main thread) concurrently build the same `TESObjectTREE*`, `GetRefCount() > 2` either dispatches `InitAsInstance` against a half-initialized `BSTreeModel` (`pSpeedTree` set at `BSTreeModel.cpp:560` before `Compute`/`CreateGeometry`/`CreateArt` complete) or causes both threads to skip `InitFromBase` altogether. Separately, `BSTreeManager::ResetTreeLODLimits` (`BSTreeManager.cpp:488-501`) iterates `pModelMap` without `TreeCritSection`.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`src/TESShared/SpeedTree/BSTreeManager.cpp:569-575`): IO thread inserts uninitialized `BSTreeModel` into `pModelMap` and leaves `TreeCritSection`.\n- `T1` (`src/TESShared/SpeedTree/BSTreeModel.cpp:560`): IO thread sets `pSpeedTree = pspeedtree` inside `InitFromBase` before geometry computation finishes.\n- `T2` (`src/TESShared/SpeedTree/BSTreeManager.cpp:826-833`): Main thread calls `CreateTreeForReference` for the same tree form, receives `spbasemodel` with `RefCount == 3 > 2`, and enters `InitAsInstance(spbasemodel)`.\n- `Tk` (`src/TESShared/SpeedTree/BSTreeModel.cpp:998-1051`): `InitAsInstance` calls `pSpeedTree->MakeInstance()` and reads geometry arrays concurrently with IO thread `Compute`/`CreateGeometry`/`DeleteBranchGeometry`/`CreateArt`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1` under 2-core affinity (`0x3`), hopping into forest cells after `pcb` while issuing `player.placeatme` on matching `TESObjectTREE` forms.\n- **Confirming Oracle:** `0xC0000005` crash in `BSTreeModel::InitAsInstance` / `CSpeedTreeRT` or failed tree 3D creation.\n\n## Proposed Fix & Ripple Surface\n- Hold `g_kTreeModelLock` (or a per-model initialization lock) across `InitFromBase` + first base `CreateArt` and test `spbasemodel->bInitialized` / `eType != BTMT_NONE` rather than `GetRefCount() > 2`; acquire `BSTreeManager::TreeCritSection` in `ResetTreeLODLimits` (and re-check `pModelMap` after locking in `ClearModelCache`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au012-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Heap zero-initialization defense: FormHeap / GuardHeap might zero-initialize new void*[N] allocations.",
+          "2. Interface constructor defense: LockFreeMapInterface and LockFreeQueueInterface constructors might clear their assigned hazard cells when threads register.",
+          "3. Active-thread count defense: ScanForDeletedNodes might scan only registered threads (pInterfaceManager->iCount) rather than uiMaxThreads."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. On VIBLIVION (MemoryHeap.cpp:430-438, 1005-1014), g_formHeap leaves uiHeapSize == 0 so operator new[] calls plain CRT malloc(aSize) (uninitialized) by default, and CanaryHeap::Alloc (--guard-heap 2, MemoryHeap.cpp:801-811) calls malloc without zeroing the user payload [0..size). (Only --guard-heap 1 VirtualAlloc zeroes pages.) None of LockFreeQueue::LockFreeQueue (ThreadSafeStructures.inl:254) or any LockFreeMap constructor (BSTreeManager.cpp:971, ModelLoader.cpp:2931, 2943, 7029, 7041, 7053, IOManager.cpp:583, DistantLODLoader.cpp:766, ExteriorCellLoader.cpp:449, ProcessLists.cpp:4207) zeroes pReferencedNodes. 2. Neither LockFreeMapInterface (ThreadSafeStructures.h:1585-1597) nor LockFreeQueueInterface (ThreadSafeStructures.h:1787-1789) writes 0 to *apHazardNext/*apHazardCur/*apHazardPrev or *ppHazardHead/*ppHazardNext on construction, and over-provisioned slots (e.g. slots 2..3 on 4-thread pModelMap/pKFModelMap or slot 2 on 3-thread queues/maps when only 2 threads touch them) are NEVER registered at all. 3. ScanForDeletedNodes (IOManager.cpp:1153-1156, ModelLoader.cpp:6462-6464, 6828-6830) snapshots pOwner->GetMaxThreads() * 3 (or * 2), NOT iCount! If any uninitialized unregistered slot holds a stale heap address P later reused for a deleted node, ScanForDeletedNodes sets bKeep = true forever, and the drain loops while (uiDeletedCount) ScanForDeletedNodes() (ThreadSafeStructures.inl:231-232) and while (pCur->iDeleteCount) pCur->ScanForDeletedNodes() (BSTreeManager.cpp:1091-1092, ModelLoader.cpp:7013-7014, IOManager.cpp:1262-1263) spin infinitely at 100% CPU on LoadGame (CancelAllTasks -> pPostProcessQueue->RemoveAll(0)) or exit. fork#42 edits RefMap::ScanForDeletedNodes without zeroing pReferencedNodes."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "LockFreeQueue and LockFreeMap constructors leave pReferencedNodes hazard arrays uninitialized (stale-pointer retention & infinite drain spin in ~LockFree*Interface)",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-007",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "OVERLAPS_OPEN_PR(fork#42)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/ThreadSafeStructures.inl:254, src/TESShared/SpeedTree/BSTreeManager.cpp:971, src/TESShared/ModelLoader.cpp:2931,7029): LockFreeQueue and LockFreeMap allocate pReferencedNodes via uninitialized operator new[] (backed by CRT malloc on Windows x64 per MemoryHeap.cpp:432, 1014), leaving stale heap bytes in unused thread hazard cells.",
+          "T1 (src/TESShared/ThreadSafeStructures.h:1585-1597, 1787-1789): Active threads register interfaces for slots 0..k-1 while over-provisioned slots k..uiMaxThreads-1 remain unregistered and un-zeroed for the entire container lifetime.",
+          "T2 (src/TESShared/IOManager.cpp:1153-1174, src/TESShared/ModelLoader.cpp:6828-6855): A HashListNode or LockFreeQueueNode happens to be allocated at stale address P matching pReferencedNodes[unregistered_slot] and is subsequently unlinked into pDeleteHead / pDeletedList.",
+          "Tk (src/TESShared/ThreadSafeStructures.inl:231-232, src/TESShared/SpeedTree/BSTreeManager.cpp:1091-1092, src/TESShared/ModelLoader.cpp:7013-7014): IOManager::CancelAllTasks (pPostProcessQueue->RemoveAll(0) on LoadGame/CancelAllFiles) or container teardown runs while (iDeleteCount) ScanForDeletedNodes(); ppSnapshot repeatedly copies stale P from the unregistered slot, sets bKeep = true, and spins forever in a 100%-CPU hang."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 2"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Note: Do NOT use --guard-heap 1 here because GuardHeap::Alloc uses fresh zeroed VirtualAlloc pages, masking uninitialized malloc contents; run default Oblivion64.exe or --guard-heap 2 (CanaryHeap over malloc).",
+            "Launch unmodified Oblivion64.exe and run a @repro stress loop performing high-churn exterior streaming followed by CancelAllFiles/RemoveAll triggers (repeated coc ICMarketDistrict01 -> coc WeynonPrioryExterior01 -> load <save> cycles) and final qqq, monitoring for a permanent hang inside ScanForDeletedNodes during LoadGame or exit."
+          ],
+          "confirming_oracle": "Process hang (100% single-core CPU spin) stack-sampled inside LockFreeQueueInterface::ScanForDeletedNodes or LockFreeMapInterface::ScanForDeletedNodes called from RemoveAll / Destroy*Interfaces with iDeleteCount > 0 and all worker threads paused or exited.",
+          "falsifying_oracle": "Cannot be falsified by absence of hang in short runs due to startup malloc address collision probability; statically proven uninitialized read of pOwner->pReferencedNodes[0..uiMaxThreads*3-1] in memcpy at IOManager.cpp:1156 and ModelLoader.cpp:6464, 6830."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/IOManager.cpp:LockFreeMap<__int64,NiPointer<BSTask<__int64>>>::LockFreeMap",
+            "reason": "Line 583 allocates pReferencedNodes via new void*[auiMaxThreads * 3] without zero-initialization."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/DistantLODLoader.cpp:LockFreeMap<unsigned int,NiPointer<DistantLODLoaderTask>>::LockFreeMap",
+            "reason": "Line 766 (plus ExteriorCellLoader.cpp:449 and ProcessLists.cpp:4207) allocates pReferencedNodes without zero-initialization."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/ThreadSafeStructures.h:LockFreeMapInterface::LockFreeMapInterface",
+            "reason": "Lines 1585-1597 (and LockFreeQueueInterface at 1787-1789) should also initialize *apHazardNext = *apHazardCur = *apHazardPrev = 0 upon interface construction."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Uninitialized `pReferencedNodes` Hazard Arrays in `LockFreeQueue` & `LockFreeMap` Constructors\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-007` (`CONCURRENCY_LOCKFREE`, `TEARDOWN_ORDER`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(fork#42)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nEvery `LockFreeQueue` (`ThreadSafeStructures.inl:254`) and `LockFreeMap` constructor (`BSTreeManager.cpp:971`, `ModelLoader.cpp:2931, 2943, 7029, 7041, 7053`, `IOManager.cpp:583`, `DistantLODLoader.cpp:766`, `ExteriorCellLoader.cpp:449`, `ProcessLists.cpp:4207`) allocates `pReferencedNodes` with uninitialized `new T*[N]` (backed by CRT `malloc` on `VIBLIVION` per `MemoryHeap.cpp:432, 1014`). `ScanForDeletedNodes()` (`IOManager.cpp:1156`, `ModelLoader.cpp:6464, 6830`) unconditionally `memcpy`s all `GetMaxThreads() * 3` (or `* 2`) entries\u2014reading uninitialized heap bytes in unregistered thread slots. If a stale address in an unregistered slot matches a parked node `pNode`, `ScanForDeletedNodes()` retains `pNode` forever and hangs infinitely in `while (iDeleteCount) ScanForDeletedNodes()` during `RemoveAll` (`LoadGame` / `CancelAllFiles`) or shutdown.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`src/TESShared/ThreadSafeStructures.inl:254`, `src/TESShared/SpeedTree/BSTreeManager.cpp:971`): `pReferencedNodes` is allocated via uninitialized `new[]` (`malloc`).\n- `T1` (`src/TESShared/IOManager.cpp:1156`, `src/TESShared/ModelLoader.cpp:6830`): `ScanForDeletedNodes()` snapshots all `uiMaxThreads` hazard cells, including unregistered slots.\n- `Tk` (`src/TESShared/ThreadSafeStructures.inl:231-232`, `src/TESShared/SpeedTree/BSTreeManager.cpp:1091-1092`): A stale pointer match in an unregistered slot causes `while (iDeleteCount) ScanForDeletedNodes()` to loop infinitely.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe` (without `--guard-heap 1`, which zeroes `VirtualAlloc` pages; use default heap or `--guard-heap 2`) across repeated `coc` + `load` + `qqq` cycles monitoring for hangs in `ScanForDeletedNodes`.\n\n## Proposed Fix & Ripple Surface\n- Value-initialize (`new void*[auiMaxThreads * 3]()`) or `memset(pReferencedNodes, 0, ...)` in `LockFreeQueue::LockFreeQueue` and all `LockFreeMap` constructors, and clear hazard cells in `LockFreeMapInterface` / `LockFreeQueueInterface` constructors."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au012-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller thread-count defense (FP-004): Does BackgroundCloneThread or a second IO worker thread ever touch BSTreeManager::pBackgroundLoadedTreeMap (auiMaxThreads = 2)?",
+          "2. QueuedTree routing defense: QueuedTree::QueueModels leaves spQueuedModel == nullptr so QueuedReference::CheckFinished routes QueuedTree to pPostProcessQueue (Main Thread) instead of BackgroundCloneThread.",
+          "3. IOManager thread-count defense: IOManager() constructs BSTaskManager<__int64>(2, 1, 0x12) with strictly 1 IO worker thread."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Local flaw exists: BSTreeManager::BSTreeManager() (BSTreeManager.cpp:792) caps pBackgroundLoadedTreeMap at auiMaxThreads = 2 (unlike ModelLoader's maps at 3 or 4), and ThreadSpecificInterfaceManager::AddInterface (IOManager.cpp:277-286) hits an unconditional DebugBreak() and returns nullptr when uiIndex >= uiMaxThreads, which ModelMap::GetAt/SetAt/RemoveAt (BSTreeManager.cpp:1057-1066, ModelLoader.cpp:6549-6550) immediately dereferences without a null check. However, Phase-A caller verification proves 100% of reachable callers execute strictly on {Main Thread, IOManager Thread[0]}: IOManager spawns 1 worker thread (IOManager.cpp:859, running QueuedTreeModel::Run at ModelLoader.cpp:3815-3816), and QueuedTree::QueueModels (ModelLoader.cpp:3473-3479) never sets QueuedReference::spQueuedModel, so QueuedReference::CheckFinished (ModelLoader.cpp:3461-3468) always takes AddToPostProcessQueue() (Main Thread) rather than AddBackgroundCloneReference(). Shunted to dormant_hazards.jsonl per FP-004."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/TESShared/SpeedTree/BSTreeManager.cpp",
+        "lines": "792, 1055-1067",
+        "symbol": "BSTreeManager::BSTreeManager (pBackgroundLoadedTreeMap) / ThreadSpecificInterfaceManager::AddInterface",
+        "rule_id": "PB-012",
+        "hazard": "pBackgroundLoadedTreeMap is constructed with auiMaxThreads = 2, and ThreadSpecificInterfaceManager::AddInterface (IOManager.cpp:265-287) executes DebugBreak() and returns nullptr on a 3rd thread, causing an immediate null dereference in GetInterface()->GetAt/SetAt/RemoveAt.",
+        "protecting_callers": [
+          "src/TESShared/IOManager.cpp:859 (IOManager::IOManager spawns strictly 1 IO worker thread running QueuedTreeModel::Run)",
+          "src/TESShared/ModelLoader.cpp:3461-3479 (QueuedTree::QueueModels leaves spQueuedModel null, so QueuedReference::CheckFinished routes all QueuedTree tasks to Main Thread pPostProcessQueue instead of BackgroundCloneThread)",
+          "src/TESShared/TESObject.cpp:154-166 (TESBoundTreeObject::Clone3D is only invoked for TREE_ID forms on Main Thread or IOManager Thread[0])"
+        ],
+        "arming_condition": "Increasing IOManager task threads above 1, routing QueuedTree through BackgroundCloneThread, or invoking CreateTreeForReference / RemoveBackgoundLoadedTree from any 3rd thread."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au012-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Single-consumer invariant defense (FP-002 / FP-004): Although LockFreeQueue::LockFreeQueueInterface::Pop() uses a CAS loop on pQueue->pHead, do more than 1 thread ever call Pop() on any LockFreeQueue instance in Oblivion64.exe?",
+          "2. Producer isolation defense: LockFreeQueueInterface::Push() only accesses pTail->pNext and never reads or writes Data on existing queue nodes."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Local MPMC defect exists in LockFreeQueue (ThreadSafeStructures.h:1761-1827, ModelLoader.cpp:6202-6240, IOManager.cpp:1192-1200): Pop() copies NiPointer<T> data = pnext->Data (line 6229) BEFORE QueueCompareExchange(&pQueue->pHead, pnext, phead), clears pnext->Data = 0 (line 6233) AFTER publishing pnext as the new dummy pHead, and DeleteNode() aliases *(LockFreeQueueNode**)&apNode->Data = pDeletedList inside NiPointer<T>::m_pObject (the exact Data/deleted-list aliasing pattern fixed for TaskMap in 9147eb3 and RefMap in fork#42). Under 2+ concurrent Pop() callers, Popper B can pop the next node and run DeleteNode(pnext) before Popper A executes pnext->Data = 0, causing Popper A's NiPointer::operator=(0) to call DecRefCount()/DeleteThis() on Popper B's raw LockFreeQueueNode* pDeletedList. However, exhaustive search of all ->Pop() call sites in var/audit_tree/src proves all 3 LockFreeQueue instances are strictly single-consumer (MPSC): pPostProcessQueue->Pop() (IOManager.cpp:1030, 1046) and pAttachDistant3DTaskQueue->Pop() (ModelLoader.cpp:4080, 4088) run solely on Main Thread, and pCloneReferencesQueue->Pop() (ModelLoader.cpp:4267, 4283) runs solely on BackgroundCloneThread. Shunted to dormant_hazards.jsonl per FP-004."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/TESShared/ThreadSafeStructures.h",
+        "lines": "1761-1827",
+        "symbol": "LockFreeQueue<T>::LockFreeQueueInterface::Pop & DeleteNode",
+        "rule_id": "PB-007",
+        "hazard": "Pop() copies NiPointer<T> pnext->Data before pHead CAS and zeroes pnext->Data after publishing pnext as pHead while DeleteNode() aliases LockFreeQueueNode* pDeletedList inside apNode->Data, causing wild NiPointer::DecRefCount() on LockFreeQueueNode* if two threads call Pop() concurrently.",
+        "protecting_callers": [
+          "src/TESShared/IOManager.cpp:1030,1046 (IOManager::UpdateQueue is Main-Thread-only consumer of pPostProcessQueue)",
+          "src/TESShared/ModelLoader.cpp:4080,4088 (ModelLoader::UpdateAttachDistant3DQueue is Main-Thread-only consumer of pAttachDistant3DTaskQueue)",
+          "src/TESShared/ModelLoader.cpp:4267,4283 (BackgroundCloneThread::ThreadUpdate is single-thread consumer of pCloneReferencesQueue)"
+        ],
+        "arming_condition": "Any second consumer thread calling LockFreeQueue::Pop() on pPostProcessQueue, pAttachDistant3DTaskQueue, pCloneReferencesQueue, or a new multi-consumer LockFreeQueue<NiPointer<...>> instantiation."
+      },
+      "refutation": null,
+      "slice_requests": null
+    }
+  ],
+  "audit_unit": "AU-0-1-2",
+  "model": "Gemini Carbon (High)",
+  "subagent_id": "bc2ebed8-ece2-4292-afdf-588358da48df"
+}

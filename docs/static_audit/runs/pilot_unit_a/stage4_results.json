@@ -1,0 +1,144 @@
+{
+  "build_under_test": {
+    "build_id": 355,
+    "label": "static-audit-81c0ecd",
+    "git_sha": "81c0ecdd926c42eb374478df328f85eb41ce26f0",
+    "exe": "E:\\ViblivionQA\\builds\\static-audit-81c0ecd\\Oblivion64.exe"
+  },
+  "pr144_comparison_build": {
+    "build_id": 349,
+    "label": "review144-ad41d0b560",
+    "pr": 144,
+    "exe": "E:\\ViblivionQA\\builds\\review144-ad41d0b560\\Oblivion64.exe"
+  },
+  "results": [
+    {
+      "s_id": "S-14",
+      "audit_unit": "AU-1C-1c",
+      "status": "CONFIRMED",
+      "promoted_to": "G-166",
+      "attempts": 1,
+      "run_id": 13793,
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0xC0000409",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.26268.dmp",
+      "symbolized_site": "gs_report.c:220 <- MagicShaderHitEffect.cpp:290 <- MagicShaderHitEffect.cpp:78"
+    },
+    {
+      "s_id": "S-4",
+      "audit_unit": "AU-1C-1b",
+      "status": "CONFIRMED",
+      "promoted_to": "G-167",
+      "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+      "attempts": 2,
+      "run_id": 13797,
+      "build_id": 355,
+      "guard_heap": 1,
+      "exit_code": "0xC0000005",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.22280.dmp",
+      "symbolized_site": "ExtraDataList.cpp:1147 <- TESObjectREFR.cpp:4614 <- MobileObject.cpp:196 <- Actor.cpp:3417 <- TESSaveLoadGame.cpp:1030",
+      "pr144_check": {
+        "run_id": 13799,
+        "build_id": 349,
+        "guard_heap": 1,
+        "exit_code": "0xC0000005",
+        "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.6104.dmp",
+        "symbolized_site": "ExtraDataList.cpp:1147 (rva+0x881e9, read 0x29f9127af80)"
+      }
+    },
+    {
+      "s_id": "S-3",
+      "audit_unit": "AU-1C-1b",
+      "status": "CONFIRMED",
+      "promoted_to": "G-168",
+      "attempts": 1,
+      "phase1_run_id": 13798,
+      "run_id": 13800,
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0xC0000005",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.13628.dmp",
+      "symbolized_site": "ExtraDataList.cpp:1053 (null read 0x10) <- ExtraDataList.cpp:1198 <- TESSaveLoadGame.cpp:545"
+    },
+    {
+      "s_id": "S-11",
+      "audit_unit": "AU-1C-1c",
+      "status": "REFUTED_AT_RUNTIME",
+      "promoted_to": null,
+      "attempts": 2,
+      "run_ids": [
+        13792,
+        13796
+      ],
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0",
+      "notes": "Telekinesis lifted cuirass 1027.17 -> 1142.44 and Jump dropped it to 1024.54 without crashing. bhkUnaryAction.h:40 operator*() checks `this ? (hkUnaryAction*)phkObject : 0`, which MSVC retained on Windows x64 (latent C++ null-this UB under Clang/GCC remains)."
+    },
+    {
+      "s_id": "S-2",
+      "audit_unit": "AU-1C-1b",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "attempts": 2,
+      "run_ids": [
+        13795,
+        13807
+      ],
+      "build_id": 355,
+      "guard_heap": 1,
+      "exit_code": "0",
+      "notes": "PlaceAtMe 000BE5DA + Activate player + GetInvRefsForItem 000BE5DA + additem/equip/remove exited 0 under --guard-heap 1. Likely ExtraScript::pScriptVars was still null or not duplicated yet; needs minimal .esp scripted item setting a local variable before GetInvRefsForItem."
+    },
+    {
+      "s_id": "S-7",
+      "audit_unit": "AU-1C-1a",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "attempts": 3,
+      "run_ids": [
+        13802,
+        13809
+      ],
+      "phase1_run_ids": [
+        13801,
+        13804,
+        13805
+      ],
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0",
+      "notes": "3-attempt cap reached. Phase 1 with player.Cast 0B000800 toward distant target saved s7_proj.ess (980 KB), Phase 2 without plugin exited 0; likely requires a slower projectile MGEF or confirmed live projectile record in s7_proj.ess."
+    },
+    {
+      "s_id": "S-12",
+      "audit_unit": "AU-1C-1c",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "attempts": 2,
+      "run_ids": [
+        13803,
+        13806
+      ],
+      "build_id": 355,
+      "guard_heap": 1,
+      "exit_code": "0",
+      "notes": "Telekinesis lifted cuirass to 1135.67, Activate player + same-frame save + coc TestingHall + pcb + save exited 0. Activate player defers deletion until DoDeferredDelete, and coc TestingHall elapsed ~29 frames before pcb."
+    },
+    {
+      "s_id": "S-23",
+      "audit_unit": "AU-1D-1",
+      "status": "CONFIRMED",
+      "promoted_to": "G-169",
+      "note": "Bonus Pilot Unit B Stage-4 smoke (1 attempt)",
+      "attempts": 1,
+      "run_id": 13808,
+      "build_id": 355,
+      "guard_heap": 0,
+      "exit_code": "0xC0000409",
+      "dump": "E:\\ViblivionQA\\dumps\\Oblivion64.exe.30204.dmp",
+      "symbolized_site": "gs_report.c:220 <- Commands_Script.cpp:206,211 <- ExpressionEvaluator.cpp:749,273 <- Commands_General.cpp:38"
+    }
+  ]
+}

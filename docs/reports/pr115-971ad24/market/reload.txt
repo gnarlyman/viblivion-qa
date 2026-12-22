@@ -1,0 +1,16 @@
+@repro Market District - saved scene
+@fps 90
+@keep
+@view first
+@wait 3s
+@expect player.GetPos X == 32659 +- 60
+@expect player.GetPos Y == 69574 +- 60
+@screenshot resumed
+@wait 4s
+@screenshot unpaused
+SetNumericIniSetting "bPhysicsInterpolation:HAVOK" 0
+@wait 3s
+@screenshot disabled
+SetNumericIniSetting "bPhysicsInterpolation:HAVOK" 1
+@wait 3s
+@screenshot enabled

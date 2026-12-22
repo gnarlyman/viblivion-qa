@@ -1,0 +1,161 @@
+{
+  "unit_id": "AU-0-4",
+  "blind": false,
+  "source_bytes": 152509,
+  "teardown_bytes": 0,
+  "heatmap_bytes": 4124,
+  "total_bytes": 156633,
+  "estimated_tokens": 39158,
+  "teardown_pack_path": null,
+  "heatmap_path": "c:\\Users\\mschon\\repos\\viblivion-qa\\docs\\static_audit\\runs\\tier0_wave4\\AU-0-4\\AU-0-4\\stage0_heatmap.md",
+  "raw_ptr_fields": [],
+  "raw_ptr_anchors": [],
+  "heuristics": [
+    {
+      "tag": "UINT16_CHUNK_LEN",
+      "source": "stage0",
+      "file": "src/BSShader/ShadowSceneNode.cpp",
+      "line": 101,
+      "snippet": "apStrings->Add(NiGetViewerString(\"light count\", (unsigned short)lLightList.GetSize()));",
+      "note": "Narrowing cast to UInt16 on length/size/count; check >64KB overflow."
+    },
+    {
+      "tag": "UINT16_CHUNK_LEN",
+      "source": "stage0",
+      "file": "src/BSShader/ShadowSceneNode.cpp",
+      "line": 104,
+      "snippet": "for (SInt32 i = 0; i < (UInt16)uiCount; i++)",
+      "note": "Narrowing cast to UInt16 on length/size/count; check >64KB overflow."
+    },
+    {
+      "tag": "FIXED_ARRAY_255_256",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 260,
+      "snippet": "char acOpts[256];",
+      "note": "Fixed 255/256-slot array; check mod/slot index bounds."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 519,
+      "snippet": "sprintf(acAudio, \"audio created %d loadfail %d played %d playfail %d voices %d music %d musicfail %d backenderr %u\",",
+      "note": "Stream/string write into buffer (acAudio); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 529,
+      "snippet": "sprintf(acMsg, \"pump avg %.1f us max %.1f us calls %u\", fAvg, fMax, uiCalls);",
+      "note": "Stream/string write into buffer (acMsg); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 887,
+      "snippet": "strcpy(s_aacLine[0], \"stats: measuring\");",
+      "note": "Stream/string write into buffer (s_aacLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 902,
+      "snippet": "sprintf(s_aacLine[0], \"%.0f fps  %.1f ms  worst %.1f ms  p95 %.1f  p99 %.1f  missed %u\", fAvg > 0 ? 1000.0 / fAvg : 0.0, fAvg,",
+      "note": "Stream/string write into buffer (s_aacLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 905,
+      "snippet": "sprintf(s_aacLine[0] + strlen(s_aacLine[0]), \"  resolution %d%%\", SceneScale());",
+      "note": "Stream/string write into buffer (s_aacLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 911,
+      "snippet": "sprintf(s_aacLine[1],",
+      "note": "Stream/string write into buffer (s_aacLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 926,
+      "snippet": "int n = sprintf(s_aacLine[2], \"gpu wait %.1f ms  present %.1f ms  %u draws  %u pipelines  vram %llu MB\",",
+      "note": "Stream/string write into buffer (s_aacLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 929,
+      "snippet": "n += sprintf(s_aacLine[2] + n, \"  %u passes  %u transitions\", (UInt32)(k.uiPasses / fN),",
+      "note": "Stream/string write into buffer (s_aacLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 932,
+      "snippet": "sprintf(s_aacLine[2] + n, \"  gpu busy %.1f ms\", k.fGpuMs / k.uiGpuFrames);",
+      "note": "Stream/string write into buffer (s_aacLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 935,
+      "snippet": "sprintf(s_aacLine[4],",
+      "note": "Stream/string write into buffer (s_aacLine); verify length clamp."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 1182,
+      "snippet": "strcpy(acName, s_acStep);",
+      "note": "Stream/string write into buffer (acName); verify length clamp."
+    },
+    {
+      "tag": "LIST_WALK_REENTRANT_DISPATCH",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 1289,
+      "snippet": "for (BSSimpleList<TESObjectREFR*>* pNode = pCell ? pCell->GetRefList() : 0; pNode; pNode = pNode->m_pkNext)",
+      "note": "Container walk invokes potentially re-entrant mutation/callback."
+    },
+    {
+      "tag": "UNCHECKED_READBUF_SIZE",
+      "source": "stage0",
+      "file": "src/FpsUnlock.cpp",
+      "line": 1717,
+      "snippet": "sprintf(acMsg, \"pad test: pads %d buttons %d hats %d A %d LB %d X %d Y %d Z %d Rx %d hat 0x%X\", iPads,",
+      "note": "Stream/string write into buffer (acMsg); verify length clamp."
+    }
+  ],
+  "playbook_slice": "### Filtered Playbook v1.3 (Axes: CONCURRENCY_LOCKFREE, RENDER_RESOURCE, X64_PORT_ABI)\n\n#### Positive Bug Classes\n- **`PB-005` \u2014 64-Bit Port ABI, Pointer Truncation & Struct/Buffer Width Assumptions** (`CRITICAL` | Tags: `PTR_TO_32BIT_TRUNC, SIZEOF_PTR_IN_STREAM, FIXED_32BIT_SCRATCH_BUF`): 64-bit pointers (void*, TESForm*, NiAVObject*, hkpWorldObject*, uintptr_t) cast to UInt32/int/long/DWORD in hash keys, collision handles, comparators, or UI item data; sizeof(void*) or pointer-bearing structs serialized raw to .ess/.obse; fixed char buffers sized for 8-hex-digit 32-bit %p or legacy static arrays; float32 session-time accumulators. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (high-VA allocations) + @repro exercising the handle/hash/format/save site; ess_diff.py verifying binary record parity against 32-bit Retail .ess.\n- **`PB-007` \u2014 Lock-Free Container, Hazard-Pointer & Intrusive Refcount Races** (`CRITICAL` | Tags: `LOCKFREE_DATA_BEFORE_CAS, DELETE_HEAD_DATA_ALIAS, SHARED_NIPTR_UNLOCKED`): Unlocked cross-thread copy/assignment of shared NiPointer<T>; LockFreeMap/Queue methods zeroing node->Data before unlink CAS or aliasing pDeleteHead inside node->Data while lock-free readers inspect marked nodes; non-atomic or 32-bit interlocked ops on 64-bit shared state. *Proof:* --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) + 2-core CPU affinity (0x3) stress run executing rapid exterior coc / pcb streaming @repro loops.\n- **`PB-008` \u2014 Cross-Thread Live-State & Load / Render / Clone Lock Gaps** (`CRITICAL` | Tags: `UNLOCKED_SCENEGRAPH_MUTATE, LOAD_RENDER_LOCK_GAP, BG_CLONE_SHARED_LIST`): Main-thread LoadGame, cell detach, or form teardown mutating NiNode children, NiDynamicEffect light lists, TESObjectCELL ref lists, or model/texture caches without the NiCriticalSection/BSCriticalSection held by BackgroundCloneThread, Havok, audio, or render submission threads. *Proof:* Uncapped-FPS @repro loop rapidly alternating heavy exterior coc hops, pcb, and load under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks).\n- **`PB-010` \u2014 Static / Singleton Pool Teardown Order & Leaked-Owner Quit UAF** (`MEDIUM-HIGH` | Tags: `STATIC_NIPTR_ARRAY, POOL_SHUTDOWN_BEFORE_ATEXIT, LEAK_GUARD_SKIPS_CLEAR`): Static/global NiPointer<T> variables, arrays, or singletons destroyed by CRT atexit after WinMain shuts down custom backing pools (NiD3DPass/Shader pools, FormHeap, NiMemManager), especially when shutdown skips destroying a 'leaking' (refCount > 1) owner without clearing its static smart-pointer tables. *Proof:* Standalone Oblivion64.exe @repro exercising the subsystem to populate static smart-pointer slots followed by clean qqq quit; verify exit code 0 vs 0xC0000005 WER dump.\n- **`PB-011` \u2014 OBSE Ephemeral Reference, Command ABI & Co-Save Remapping Hazards** (`HIGH` | Tags: `OBSE_EPHEMERAL_INVREF, OBSE_RAW_STATIC_CAST, OBSE_COSAVE_RESOLVE_MODIDX`): Ephemeral InventoryReference TESObjectREFR* handles surviving frame boundaries or container edits; OBSE command handlers static_casting TESForm* args without OBLIVION_CAST/DYNAMIC_CAST + null checks or truncating 64-bit pointers into 32-bit script slots; .obse co-save loaders inserting unresolved FormIDs when ResolveModIndex fails. *Proof:* Minimal .esp + OBSE script executed via @repro under --guard-heap 1 (or --guard-heap 2 for canaries/GuardHeap.log stacks) (container mutation across inv-ref use, wrong-type form arg, or dropped-plugin .obse reload).\n\n#### Negative False-Positive Filters\n- **`FP-001` \u2014 Valid Two-Phase FormID-in-Pointer Swizzle (LoadGame -> InitLoadGame)** (`DROP`): Storing a 32-bit numeric FormID in a pointer slot during LoadGame is valid vanilla serialization when every LoadGame exit leaves the slot nullptr or queued for InitLoadGame, InitLoadGame unconditionally resolves/nulls it via GetFormByNumericID/ConvertNumericID, and nothing dereferences it pre-InitLoadGame.\n- **`FP-002` \u2014 Proven Single-Thread-Only LockFreeMap / Container Instances** (`DROP`): LockFreeMap or LockFreeQueue defects require concrete multi-thread reachability; drop findings on instances accessed exclusively from a single thread (e.g., main-thread-only LODMap).\n- **`FP-003` \u2014 Dead Preprocessor Branches on Windows x64 (VIBLIVION)** (`DROP`): Never report code inside inactive #ifdef XENON, _XBOX, OBLIVION_1_0, TES_CS, #if 0, or #ifndef VIBLIVION branches compiled out of Windows x64 Oblivion64.exe.\n- **`FP-004` \u2014 Caller-Enforced Invariants / Dormant Helper Flaws** (`SHUNT_DORMANT_HAZARDS`): If an internal helper lacks a null/bounds/lock check but 100% of reachable transitive callers in Oblivion64.exe enforce the precondition, shunt to dormant_hazards.jsonl (DORMANT_BY_CALLERS) and never mint S-n.\n- **`FP-005` \u2014 Benign Process-Exit-Only Memory Leaks Without Crash or Growth** (`DROP`): One-time singleton/static allocations left unfreed at WinMain exit are non-issues unless they accumulate mid-session (per frame/cell/load) or trigger an atexit destructor UAF after pool shutdown (PB-010).\n- **`FP-006` \u2014 Intentional Vanilla 32-Bit FormID / UInt32 Values** (`DROP`): FormID, TES4 fourCC tags, and OBSE array/string IDs are legitimately 32-bit UInt32 values on x64; only raw 64-bit pointer (T*/uintptr_t) truncation or unbounded size_t byte/count truncation is a bug.\n- **`FP-011` \u2014 bhkUnaryAction::operator*() Null-this Check Retained on MSVC x64** (`DROP`): bhkUnaryAction::operator*() (bhkUnaryAction.h:40) checks `this ? (hkUnaryAction*)phkObject : 0`, which MSVC retains on Windows x64 (proven non-crashing in S-11 / vib_run_13796). Inspect inline operator*()/wrapper methods before claiming a Windows x64 null-this crash (note latent Clang/GCC UB if relevant).\n- **`FP-012` \u2014 Bypassed 32-Bit MemoryHeap Block Slab & MemoryPool Code Under VIBLIVION** (`DROP`): On VIBLIVION builds, MemoryHeap::InitHeap (MemoryHeap.cpp:430-439) sets uiHeapSize = 0 and bNoPools = 1 and returns early, permanently bypassing MemoryHeap's 28-bit Block slab allocator, all MemoryPool instances (g_apPoolsByAddress[addr >> 24], 4-byte pool alignment, DeletePools), and DeleteHeap slab unmapping at atexit.\n",
+  "overlapping_prs": [
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 10,
+      "title": "BSShader/Vulkan: fix actor self-shadow striping, frustum swim, and close-tier PCF"
+    },
+    {
+      "repo": "gnarlyman/viblivion",
+      "number": 16,
+      "title": "Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision)"
+    },
+    {
+      "repo": "new-coke/viblivion",
+      "number": 115,
+      "title": "Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation"
+    }
+  ]
+}

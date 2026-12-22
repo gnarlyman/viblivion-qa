@@ -1,0 +1,148 @@
+{
+  "snapshot": "b12e08f3ddb9df1358cd17f8b6ddafd2c71803651eb5f531bbdfe60b0e65c622",
+  "duel_sha256": "a9de82b5a89269a56e784068f9726092e7bfbe363dbc05eb8e3194e4567cd532",
+  "starting_memory_sha256": "f87944abb8c496ba1c966199282cdc2afd6a1af703711439e07a7a1cc77b4a27",
+  "sessions": [
+    "sig_c16",
+    "sig_c17",
+    "sig_c18"
+  ],
+  "criterion": "Every listed attempt must finish alive, acquire the stone and close the gate with all attackers confirmed dead. No recoveries, human input or exclusions.",
+  "settings": {
+    "archetype": "Steel Crusader. Recruit Ilend Vonius after the first fight if alive. Fight every attacker with tactical attack immediately, reattack after timeouts, and ignore distant idle foes on separate levels. Draw one away before a second joins. Wait one hour after each fight when safe. If waiting is blocked, heal and recover magicka in cover before advancing. Survey Blood Feast and travel the mapped route. Resume travel after hazard notices, staying on the path. Use the guide to get the Sigil Keep Key. Cross the high bridge back to Corridors of Dark Salvation on the same level. Ascend to the Sigil Stone. Let the closing sequence finish. No grinding, console, or difficulty changes.",
+    "allow_console": false,
+    "lab": false,
+    "checkpoints": false,
+    "recovery": null
+  },
+  "command": ".\\.venv\\Scripts\\python.exe -m vibqa play start --build-id 323 --goal kvatch_sigil --from-node kvatch_pregate_steel_clean_t00060 --cross-build --senses 3 --decision-mode situation-v1 --recoveries 0 --no-checkpoints --driver codex-cli --model gpt-6.2-sol --reasoning-effort low --limit-mode combined --max-turns 600 --wall-limit-s 7200 --max-active-ms 4000000 --skip-idle-check --driver-images",
+  "env": [
+    "$env:VIBQA_HEADLESS='1'",
+    "$env:VIBQA_OBS_EXT='1'",
+    "$env:VIBQA_DUEL_TRACE='1'",
+    "$env:PYTHONUTF8='1'",
+    "$env:VIBQA_DUEL_ENGAGEMENT='1'",
+    "$env:VIBQA_DUEL_RECOVER='1'"
+  ],
+  "prepared_origin": true,
+  "save_sha256": "9b22df0741bf0b448536950b17a15e776fe87dfd37155bde5728a94b772df730",
+  "build": 323,
+  "game_git_sha": "971ad24775ba5aec0ea50b803b9e0c61d0278d68",
+  "shim_sha256": "756afb4bf8f4735bb0295648007d331184c48e914297801c7b68e1aa70d6a287",
+  "prompt_sha256": "1d92b1561c27a1287f3848ab693b2f268c694cb368b3468fe2370db3908a6068",
+  "results": [
+    {
+      "session_id": "sig_c16",
+      "turns_sha256": "22f593334facef1bdd95fc4fe49bac43df96c7621f8b32a3b5b798001c17d780",
+      "observations": 3961,
+      "passed_from_save": false,
+      "criteria": {
+        "origin": true,
+        "single_attempt": true,
+        "autonomous": true,
+        "complete_log": true,
+        "alive": false,
+        "gate": false,
+        "all_attackers_dead": false,
+        "completed": false
+      },
+      "attempts": [
+        0
+      ],
+      "hp_min": 0.0,
+      "hp_min_turn": 3976,
+      "hp_final": 0.0,
+      "final_cell": "0x0001D0C8",
+      "milestones": {},
+      "other_hostile_actions": {},
+      "reason": "dead",
+      "verdict": "failed",
+      "records": 3994,
+      "wall_s": 934.8,
+      "must_die": {
+        "seen": 9,
+        "confirmed_dead": 7,
+        "visible_alive": [
+          "FF002118",
+          "FF00211A"
+        ],
+        "last_seen_alive": []
+      }
+    },
+    {
+      "session_id": "sig_c17",
+      "turns_sha256": "f1f2d72fe10a10a1f9f11dc5e676c8378427806291e9636307bccab779592023",
+      "observations": 6869,
+      "passed_from_save": false,
+      "criteria": {
+        "origin": true,
+        "single_attempt": true,
+        "autonomous": true,
+        "complete_log": true,
+        "alive": false,
+        "gate": false,
+        "all_attackers_dead": false,
+        "completed": false
+      },
+      "attempts": [
+        0
+      ],
+      "hp_min": 0.0,
+      "hp_min_turn": 6884,
+      "hp_final": 0.0,
+      "final_cell": "0x00085E4F",
+      "milestones": {},
+      "other_hostile_actions": {},
+      "reason": "dead",
+      "verdict": "failed",
+      "records": 6934,
+      "wall_s": 1562.2,
+      "must_die": {
+        "seen": 12,
+        "confirmed_dead": 11,
+        "visible_alive": [
+          "FF002138"
+        ],
+        "last_seen_alive": []
+      }
+    },
+    {
+      "session_id": "sig_c18",
+      "turns_sha256": "4be2c5155c315534ca5f5ba4ba7a742ec31bda8e8dcb22b4645919031d95f6c3",
+      "observations": 13362,
+      "passed_from_save": false,
+      "criteria": {
+        "origin": true,
+        "single_attempt": true,
+        "autonomous": true,
+        "complete_log": true,
+        "alive": false,
+        "gate": false,
+        "all_attackers_dead": false,
+        "completed": false
+      },
+      "attempts": [
+        0
+      ],
+      "hp_min": 0.0,
+      "hp_min_turn": 13617,
+      "hp_final": 0.0,
+      "final_cell": "0x0001D0C8",
+      "milestones": {},
+      "other_hostile_actions": {},
+      "reason": "dead",
+      "verdict": "failed",
+      "records": 13619,
+      "wall_s": 3926.0,
+      "must_die": {
+        "seen": 29,
+        "confirmed_dead": 27,
+        "visible_alive": [],
+        "last_seen_alive": [
+          "FF002059",
+          "FF0020CB"
+        ]
+      }
+    }
+  ]
+}

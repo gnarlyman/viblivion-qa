@@ -1,0 +1,1089 @@
+===== PR gnarlyman/viblivion#16: Test: combine PR #113 (threaded rendering & bFSR), PR #115 (fixed-60Hz physics), and PR #139 (clock precision) =====
+diff --git a/src/Oblivion/AI/PlayerCharacter.cpp b/src/Oblivion/AI/PlayerCharacter.cpp
+index 2c6c076d..9a2a32a0 100644
+--- a/src/Oblivion/AI/PlayerCharacter.cpp
++++ b/src/Oblivion/AI/PlayerCharacter.cpp
+@@ -2956,6 +2956,9 @@ void PlayerCharacter::StopVanityMode()
+ {
+     bVanityMode = 0;
+     bSnapChaseCamera = true;
++#ifdef VIBLIVION
++    NotifyChaseSnap();
++#endif
+ }
+ 
+ // Name src: OR PDB.
+@@ -3425,6 +3428,9 @@ bool PlayerCharacter::SetFirstPerson(bool abFirst)
+     if (!bVanityMode && sp1stPerson3D)
+     {
+         bSnapChaseCamera = true;
++#ifdef VIBLIVION
++        NotifyChaseSnap();
++#endif
+         UpdateCamera(0);
+         Show1stPerson(!b3rdPerson);
+     }
+@@ -4477,6 +4483,9 @@ PlayerCharacter::PlayerCharacter() : spGrabSpring(0), sp1stPerson3D(0), spInvent
+     fChaseDistance = vanityModePos.y;
+     chaseCameraPos = NiPoint3::ZERO;
+     bSnapChaseCamera = true;
++#ifdef VIBLIVION
++    NotifyChaseSnap();
++#endif
+ #if OBLIVION_VERSION >= OBLIVION_1_2_0214
+     fCrimeGoldSE = 0.0f;
+ #endif
+@@ -4857,22 +4866,6 @@ extern SettingT<GameSettingCollection> sMiscPlayerDeadLoadOption;
+ // GLOBAL PC1.2.1 0x00B38C18 XB1.2.1 ? PC1.2 0x00B38C18 PC1.1 0x00AF8448 PC1.0 0x00ADF4F8 XB1.0 ?. Name src: OR PDB
+ extern SettingT<GameSettingCollection> sMiscPlayerDeadMenuOption;
+ 
+-#ifdef VIBLIVION
+-static void AdvanceSecondSkillTimer(PlayerCharacter* apPlayer, float& afTimer, float afDelta,
+-                                    ActorValue::Index aeSkill, SKILL_ACTION aeAction)
+-{
+-    // fsecond* wraps every 1.0s, so float32 already keeps ~6e-8s ULP precision without shadow fields or ABI changes.
+-    if (!(afTimer >= 0.0f && afTimer < 60.0f))
+-        afTimer = 0.0f;
+-    afTimer += afDelta;
+-    while (afTimer >= 1.0f)
+-    {
+-        apPlayer->UseSkill(aeSkill, aeAction, 0.0f);
+-        afTimer -= 1.0f;
+-    }
+-}
+-#endif
+-
+ // Name & args src: OR PDB.
+ // FUNCTION PC1.2.1 0x00671620 XB1.2.1 0x8240E290 PC1.2 0x006710E0 PC1.1 0x0065BC50 PC1.0 0x0065BEA0 XB1.0 ?.
+ void PlayerCharacter::Update(float afDelta)
+@@ -4939,19 +4932,6 @@ void PlayerCharacter::Update(float afDelta)
+     if (pCurrentProcess->GetSitSleepState() == SIT_SLEEP_IS_SITTING)
+         pHorse = GetHorse();
+     UInt16 smoveMode = (pHorse ? pHorse->GetCurrentAIProcess() : pCurrentProcess)->GetMoveMode();
+-#ifdef VIBLIVION
+-    // Carry sub-frame remainder across 1.0s skill ticks instead of resetting to 0.0f.
+-    const float fSkillDelta = appTimer.GetSeconds();
+-    if (IsSneaking() && !pHorse && IsMoving())
+-    {
+-        if (HUDReticle::iDetectionLevel < 3 && bActorinSneakRange)
+-            AdvanceSecondSkillTimer(this, fsecondSneaking, fSkillDelta, ActorValue::SNEAK, SA_AVOID_NOTICE);
+-    }
+-    else if (IsSwimming() && !pHorse && IsMoving())
+-        AdvanceSecondSkillTimer(this, fsecondSwimming, fSkillDelta, ActorValue::ATHLETICS, SA_SECOND_OF_SWIMMING);
+-    else if ((smoveMode & 0x200) && !pHorse && IsMoving())
+-        AdvanceSecondSkillTimer(this, fsecondRunning, fSkillDelta, ActorValue::ATHLETICS, SA_SECOND_OF_RUNNING);
+-#else
+     if (IsSneaking() && !pHorse && IsMoving())
+     {
+         if (HUDReticle::iDetectionLevel < 3 && bActorinSneakRange)
+@@ -4985,11 +4965,24 @@ void PlayerCharacter::Update(float afDelta)
+         else
+             fsecondRunning = fsecondRunning + appTimer.GetSeconds();
+     }
+-#endif
+     UInt32 icnt = smoveMode & 0xCC00;
+     SInt32 imouseX = pControls->GetMouseAxis(1);
+     SInt32 imouseY = pControls->GetMouseAxis(2);
+     SInt32 imouseZ = pControls->GetMouseAxis(3);
++#ifdef VIBLIVION
++    SInt32 iPostVanityMouseX = GetPostVanityExitMouseAxis(1);
++    SInt32 iPostVanityMouseY = GetPostVanityExitMouseAxis(2);
++    SInt32 iPostVanityMouseZ = GetPostVanityExitMouseAxis(3);
++    if (!bVanityMode)
++    {
++        imouseX += iPostVanityMouseX;
++        imouseY += iPostVanityMouseY;
++        imouseZ += iPostVanityMouseZ;
++        iPostVanityMouseX = 0;
++        iPostVanityMouseY = 0;
++        iPostVanityMouseZ = 0;
++    }
++#endif
+ #ifdef VIBLIVION_SDL  // the stick stays a float delta, turned by fJoystickLookSensitivity where the mouse's applies
+     float fAxisX = (float)pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u);
+     float fAxisY = (float)pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u);
+@@ -5032,6 +5025,9 @@ void PlayerCharacter::Update(float afDelta)
+ #ifdef VIBLIVION
+         fStickRateX = fStickRateY = 0.0f;
+         fStickX = fStickY = 0.0f;
++        iPostVanityMouseX = 0;
++        iPostVanityMouseY = 0;
++        iPostVanityMouseZ = 0;
+ #endif
+     }
+     if (bInvertYValues.uValue.b)
+@@ -5040,14 +5036,24 @@ void PlayerCharacter::Update(float afDelta)
+ #ifdef VIBLIVION
+         fStickRateY = -fStickRateY;
+         fStickY = -fStickY;
++        iPostVanityMouseY = -iPostVanityMouseY;
+ #endif
+     }
+     {
++#ifdef VIBLIVION
++        const bool bPostVanityZoom = iPostVanityMouseZ != 0;
++        float zoom = bPostVanityZoom ? (float)(imouseZ + iPostVanityMouseZ) : (float)imouseZ;
++#else
+         float zoom = (float)imouseZ;
++#endif
+         if (zoom != 0.0f)
+         {
+             bool adjust = true;
++#ifdef VIBLIVION
++            if (!bVanityMode || bPostVanityZoom)
++#else
+             if (!bVanityMode)
++#endif
+             {
+                 handled = true;
+                 if (!this->b3rdPerson)
+@@ -5063,7 +5069,11 @@ void PlayerCharacter::Update(float afDelta)
+                 }
+                 else if (!(fVanityModeWheelMin.uValue.f <= vanityModePos.y))
+                 {
++#ifdef VIBLIVION
++                    if (!bVanityMode || bPostVanityZoom)
++#else
+                     if (!bVanityMode)
++#endif
+                         SetFirstPerson(true);
+                     vanityModePos.y = fVanityModeWheelMin.uValue.f;
+                 }
+@@ -5098,17 +5108,23 @@ void PlayerCharacter::Update(float afDelta)
+         vanityModePos.x = afDelta * (rad * imouseY * fVanityModeYMult.uValue.f) + vanityModePos.x;
+ #endif
+     }
+-    else
+-    {
+ #ifdef VIBLIVION
+-        if (imouseX || fStickX != 0.0f || pHorse)
++    const bool bApplyPostVanityLook = bVanityMode && !pCurrentProcess->GetFadeState()
++        && (iPostVanityMouseX != 0 || iPostVanityMouseY != 0);
++    if (!bVanityMode || pCurrentProcess->GetFadeState() || bApplyPostVanityLook)
++    {
++        const SInt32 iLookMouseX = bApplyPostVanityLook ? iPostVanityMouseX : imouseX;
++        const SInt32 iLookMouseY = bApplyPostVanityLook ? iPostVanityMouseY : imouseY;
++        const float fLookStickX = bApplyPostVanityLook ? 0.0f : fStickX;
++        const float fLookStickY = bApplyPostVanityLook ? 0.0f : fStickY;
++        if (iLookMouseX || fLookStickX != 0.0f || (pHorse && !bApplyPostVanityLook))
+         {
+ #ifdef VIBLIVION_SDL
+-            float turn = imouseX * fMouseSensitivity.uValue.f + fStickX * fJoystickLookSensitivity.uValue.f;
++            float turn = iLookMouseX * fMouseSensitivity.uValue.f + fLookStickX * fJoystickLookSensitivity.uValue.f;
+ #else
+-            float turn = ((float)imouseX + fStickX) * fMouseSensitivity.uValue.f;
++            float turn = ((float)iLookMouseX + fLookStickX) * fMouseSensitivity.uValue.f;
+ #endif
+-            if (imouseX || fStickX != 0.0f)
++            if (iLookMouseX || fLookStickX != 0.0f)
+             {
+                 if (0.0f <= turn)
+                     icnt |= 0x20;
+@@ -5116,6 +5132,8 @@ void PlayerCharacter::Update(float afDelta)
+                     icnt |= 0x10;
+             }
+ #else
++    else
++    {
+         if (imouseX || pHorse)
+         {
+             float turn = imouseX * fMouseSensitivity.uValue.f;
+@@ -5158,11 +5176,6 @@ void PlayerCharacter::Update(float afDelta)
+                     fPCTurnScale = (float)fabs(turn) / (float)(*fMouseSensitivity.GetFloatPtr() * 24.0f);
+ #else
+                     fPCTurnScale = (float)fabs(turn) / (float)(*fMouseSensitivity.GetFloatPtr() * 24.0);
+-#endif
+-#ifdef VIBLIVION
+-                    const float fRefTurnStep = 1.0f / 60.0f;
+-                    if (afDelta > 0.0f && fRefTurnStep - afDelta > 1e-3f)
+-                        fPCTurnScale *= fRefTurnStep / afDelta;
+ #endif
+                     if (fPCTurnScale > 1.5f)
+                         fPCTurnScale = 1.5f;
+@@ -5171,16 +5184,16 @@ void PlayerCharacter::Update(float afDelta)
+             }
+         }
+ #ifdef VIBLIVION_SDL
+-        if (imouseY || fStickY != 0.0f)
+-            ModLooking(imouseY * fMouseSensitivity.uValue.f + fStickY * fJoystickLookSensitivity.uValue.f);
++        if (iLookMouseY || fLookStickY != 0.0f)
++            ModLooking(iLookMouseY * fMouseSensitivity.uValue.f + fLookStickY * fJoystickLookSensitivity.uValue.f);
+ #elif defined(VIBLIVION)
+-        if (imouseY || fStickY != 0.0f)
+-            ModLooking(((float)imouseY + fStickY) * fMouseSensitivity.uValue.f);
++        if (iLookMouseY || fLookStickY != 0.0f)
++            ModLooking(((float)iLookMouseY + fLookStickY) * fMouseSensitivity.uValue.f);
+ #else
+         if (imouseY)
+             ModLooking(imouseY * fMouseSensitivity.uValue.f);
+ #endif
+-        if (static_cast<HighProcess*>(pCurrentProcess)->FadeUpdate(this))
++        if ((!bVanityMode || pCurrentProcess->GetFadeState()) && static_cast<HighProcess*>(pCurrentProcess)->FadeUpdate(this))
+         {
+             if (spGrabSpring)
+                 DestroyMouseSpring();
+@@ -5609,7 +5622,8 @@ void PlayerCharacter::Update(float afDelta)
+             pCurrentProcess->Move(this, sideVec);
+             CheckBorderRegion();
+ #ifdef VIBLIVION
+-            if (imouseX || imouseY || fStickX != 0.0f || fStickY != 0.0f || (icnt & 0xF))
++            if (imouseX || imouseY || iPostVanityMouseX || iPostVanityMouseY || fStickX != 0.0f || fStickY != 0.0f
++                || (icnt & 0xF))
+ #else
+             if (imouseX || imouseY || (icnt & 0xF))
+ #endif
+@@ -8362,12 +8376,41 @@ extern SettingT<GameSettingCollection> fFirstPersonScaleSeconds;
+ // Rotates the first person arms with the player's heading and pitch. While an attack or block group plays the arms
+ // blend towards following the pitch fully; the pitch is softened as the view points up or down.
+ // Name src: OR PDB.
++#ifdef VIBLIVION
++static float s_fFirstPersonArmFollowPercent = 1.0f;
++static UInt32 s_uiChaseSnapSeq = 1;
++
++float PlayerCharacter::QFirstPersonArmFollowPercent()
++{
++    return s_fFirstPersonArmFollowPercent;
++}
++
++bool PlayerCharacter::QAutoVanityMode()
++{
++    return bAutoVanityMode;
++}
++
++UInt32 PlayerCharacter::QChaseSnapSeq()
++{
++    return s_uiChaseSnapSeq;
++}
++
++void PlayerCharacter::NotifyChaseSnap()
++{
++    ++s_uiChaseSnapSeq;
++}
++#endif
++
+ // FUNCTION PC1.2.1 0x00660130 XB1.2.1 0x82419248 PC1.2 0x0065FBE0 PC1.1 0x0064CD50 PC1.0 0x0064CFE0 XB1.0 ?.
+ void PlayerCharacter::UpdateArmRotation()
+ {
+     // Arm pitch blend of the first person arms.
+     // GLOBAL PC1.2.1 0x00B14FB4 XB1.2.1 ? PC1.2 0x00B14FB4 PC1.1 0x00AD56E8 PC1.0 0x00AC00F8 XB1.0 ?. Name src: OR PDB
++#ifdef VIBLIVION
++    float& fpercent = s_fFirstPersonArmFollowPercent;
++#else
+     static float fpercent = 1.0f;
++#endif
+     float fchaseDelta = fFirstPersonHandFollowMult.uValue.f;
+     Animation* panim = TESObjectREFR::GetAnimation();
+     UInt16 sgroup = panim->GetGroup(AGS_RIGHT_ARM);
+@@ -8381,17 +8424,7 @@ void PlayerCharacter::UpdateArmRotation()
+         float fchaseTime = fFirstPersonScaleSeconds.uValue.f;
+         if (fchaseDelta == 1.0f)
+             fchaseTime = 0.1f;
+-#ifdef VIBLIVION
+-        const float fArmDt = appTimer.GetSeconds();
+-        const float fRefArmStep = 1.0f / 60.0f;
+-        const float fArmGain60 = (fchaseTime > 0.0f) ? (fRefArmStep / fchaseTime) : 1.0f;
+-        if (fArmDt > 0.0f && fRefArmStep - fArmDt > 1e-3f && fArmGain60 > 0.0f && fArmGain60 < 1.0f)
+-            fchaseTime = (1.0f - powf(1.0f - fArmGain60, fArmDt / fRefArmStep)) * (fchaseDelta - fpercent);
+-        else
+-            fchaseTime = (fArmDt / fchaseTime) * (fchaseDelta - fpercent);
+-#else
+         fchaseTime = (appTimer.GetSeconds() / fchaseTime) * (fchaseDelta - fpercent);
+-#endif
+         fpercent = fpercent + fchaseTime;
+         if (fchaseTime < 0.0f && fpercent < fchaseDelta)
+             fpercent = fchaseDelta;
+@@ -8704,55 +8737,46 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+         {
+             chaseCameraPos = cameraLocation;
+             bSnapChaseCamera = false;
++#ifdef VIBLIVION
++            NotifyChaseSnap();
++#endif
+         }
+         else
+         {
+-            NiPoint3 chaseDelta = cameraLocation - chaseCameraPos;
+-            float fDeltaLength = chaseDelta.Length();
+-            if (bVanityMode)
+-            {
+-                if (bAutoVanityMode)
+-                {
++            const float fdt = appTimer.GetSeconds();
+ #ifdef VIBLIVION
+-                    const float fCamDt = appTimer.GetSeconds();
+-                    const float fRefCamStep = 1.0f / 60.0f;
+-                    const float fGain60 = fChase3rdPersonVanityXYMult.uValue.f * fRefCamStep;
+-                    if (fCamDt > 0.0f && fRefCamStep - fCamDt > 1e-3f && fGain60 > 0.0f && fGain60 < 1.0f)
+-                        chaseDelta *= 1.0f - powf(1.0f - fGain60, fCamDt / fRefCamStep);
+-                    else
+-                        chaseDelta *= fCamDt * fChase3rdPersonVanityXYMult.uValue.f;
++            if (fdt > 0.0f && (bhkWorld::InSimulationTick() || Interface::InDialog()))
+ #else
+-                    chaseDelta *= appTimer.GetSeconds() * fChase3rdPersonVanityXYMult.uValue.f;
++            if (fdt > 0.0f)
+ #endif
++            {
++                NiPoint3 chaseDelta = cameraLocation - chaseCameraPos;
++                float fDeltaLength = chaseDelta.Length();
++                if (bVanityMode)
++                {
++                    if (bAutoVanityMode)
++                        chaseDelta *= fdt * fChase3rdPersonVanityXYMult.uValue.f;
++                    else
++                    {
++                        chaseDelta = NiPoint3::ZERO;
++                        chaseCameraPos = cameraLocation;
++                    }
+                 }
+                 else
+-                {
+-                    chaseDelta = NiPoint3::ZERO;
++                    chaseDelta *= fChase3rdPersonXYMult.uValue.f * fdt;
++                // Never step past the chased point.
++                if (chaseDelta.Length() >= fDeltaLength)
+                     chaseCameraPos = cameraLocation;
+-                }
+-            }
+-            else
+-            {
+-#ifdef VIBLIVION
+-                const float fCamDt = appTimer.GetSeconds();
+-                const float fRefCamStep = 1.0f / 60.0f;
+-                const float fGain60 = fChase3rdPersonXYMult.uValue.f * fRefCamStep;
+-                if (fCamDt > 0.0f && fRefCamStep - fCamDt > 1e-3f && fGain60 > 0.0f && fGain60 < 1.0f)
+-                    chaseDelta *= 1.0f - powf(1.0f - fGain60, fCamDt / fRefCamStep);
+                 else
+-                    chaseDelta *= fChase3rdPersonXYMult.uValue.f * fCamDt;
+-#else
+-                chaseDelta *= fChase3rdPersonXYMult.uValue.f * appTimer.GetSeconds();
+-#endif
++                    chaseCameraPos += chaseDelta;
+             }
+-            // Never step past the chased point.
+-            if (chaseDelta.Length() >= fDeltaLength)
+-                chaseCameraPos = cameraLocation;
+-            else
+-                chaseCameraPos += chaseDelta;
+             cameraLocation = chaseCameraPos;
+         }
+     }
++#ifdef VIBLIVION
++    else
++        NotifyChaseSnap();
++#endif
+     NiPoint3 dir = cameraLocation - *apTargetPos;
+     float fhitDistance = dir.Unitize();
+     if (pCameraCaster)
+@@ -8772,7 +8796,15 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+             fhitDistance = to.Length();
+         }
+     }
+-    float fZoom = fChase3rdPersonZUnitsPerSecond.uValue.f * appTimer.GetSeconds();
++#ifdef VIBLIVION
++    const float fChaseStepDt
++        = (bhkWorld::InSimulationTick() || Interface::InDialog() || Interface::IsMenuIDVisible(Interface::eRaceSexMenu, 0))
++        ? appTimer.GetSeconds()
++        : 0.0f;
++#else
++    const float fChaseStepDt = appTimer.GetSeconds();
++#endif
++    float fZoom = fChase3rdPersonZUnitsPerSecond.uValue.f * fChaseStepDt;
+     if (fhitDistance <= fChaseDistance)
+         fChaseDistance = fhitDistance;
+     else if (fChaseDistance + fZoom > fhitDistance)
+@@ -8813,9 +8845,9 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+         if (fPlayerCameraAlpha > 0.0f)
+         {
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+-            fPlayerCameraAlpha = fPlayerCameraAlpha - appTimer.GetSeconds() * 4.0f;
++            fPlayerCameraAlpha = fPlayerCameraAlpha - fChaseStepDt * 4.0f;
+ #else
+-            fPlayerCameraAlpha = fPlayerCameraAlpha - appTimer.GetSeconds() * 4.0;
++            fPlayerCameraAlpha = fPlayerCameraAlpha - fChaseStepDt * 4.0;
+ #endif
+             if (fPlayerCameraAlpha < 0.0f)
+                 fPlayerCameraAlpha = 0.0f;
+@@ -8831,9 +8863,9 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+     else if (fPlayerCameraAlpha < 1.0f)
+     {
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+-        fPlayerCameraAlpha = fPlayerCameraAlpha + appTimer.GetSeconds() * 4.0f;
++        fPlayerCameraAlpha = fPlayerCameraAlpha + fChaseStepDt * 4.0f;
+ #else
+-        fPlayerCameraAlpha = fPlayerCameraAlpha + appTimer.GetSeconds() * 4.0;
++        fPlayerCameraAlpha = fPlayerCameraAlpha + fChaseStepDt * 4.0;
+ #endif
+         if (fPlayerCameraAlpha > 1.0f)
+             fPlayerCameraAlpha = 1.0f;
+@@ -8849,9 +8881,9 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+     if (!phorse && pHorseAlpha)
+     {
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+-        fHorseAlpha = fHorseAlpha + appTimer.GetSeconds() * 4.0f;
++        fHorseAlpha = fHorseAlpha + fChaseStepDt * 4.0f;
+ #else
+-        fHorseAlpha = fHorseAlpha + appTimer.GetSeconds() * 4.0;
++        fHorseAlpha = fHorseAlpha + fChaseStepDt * 4.0;
+ #endif
+         if (fHorseAlpha > 1.0f)
+             fHorseAlpha = 1.0f;
+@@ -10854,18 +10886,19 @@ void PlayerCharacter::UpdateCamera(bool abForce)
+     SceneGraph* pWorldRoot = Main::spWorldRoot;
+     if (IsDead(false))
+     {
++        const float fdt = appTimer.GetSeconds();
+ #ifdef VIBLIVION
+-        const float fEyeDt = appTimer.GetSeconds();
+-        const float fRefEyeStep = 1.0f / 60.0f;
+-        if (fEyeDt > 0.0f && fRefEyeStep - fEyeDt > 1e-3f)
+-            fEyeHeight = powf(1.0f - fRefEyeStep * 0.25f, fEyeDt / fRefEyeStep) * fEyeHeight;
+-        else
+-            fEyeHeight = (1.0 - fEyeDt * 0.25) * fEyeHeight;
+-#elif OBLIVION_VERSION < OBLIVION_1_2_0214
+-        fEyeHeight = (1.0f - appTimer.GetSeconds() * 0.25f) * fEyeHeight;
++        if (fdt > 0.0f && (bhkWorld::InSimulationTick() || Interface::InDialog()))
+ #else
+-        fEyeHeight = (1.0 - appTimer.GetSeconds() * 0.25) * fEyeHeight;
++        if (fdt > 0.0f)
+ #endif
++        {
++#if OBLIVION_VERSION < OBLIVION_1_2_0214
++            fEyeHeight = (1.0f - fdt * 0.25f) * fEyeHeight;
++#else
++            fEyeHeight = (1.0 - fdt * 0.25) * fEyeHeight;
++#endif
++        }
+     }
+     NiMatrix3 cameraRot;
+     NiMatrix3 rotMod;
+diff --git a/src/Oblivion/AI/PlayerCharacter.h b/src/Oblivion/AI/PlayerCharacter.h
+index 333542a7..fe2a8f9d 100644
+--- a/src/Oblivion/AI/PlayerCharacter.h
++++ b/src/Oblivion/AI/PlayerCharacter.h
+@@ -1216,6 +1216,12 @@ class PlayerCharacter : public Character
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 0x00660130 XB1.2.1 0x82419248 PC1.2 0x0065FBE0 PC1.1 0x0064CD50 PC1.0 0x0064CFE0 XB1.0 ?.
+     void UpdateArmRotation();
++#ifdef VIBLIVION
++    static float QFirstPersonArmFollowPercent();
++    static bool QAutoVanityMode();
++    static UInt32 QChaseSnapSeq();
++    static void NotifyChaseSnap();
++#endif
+     // Sets the telekinesis range from the active spell or the equipped weapon.
+     // Name & locals src: OR PDB.
+     // FUNCTION PC1.2.1 0x00662DA0 XB1.2.1 0x824216C0 PC1.2 0x00662850 PC1.1 0x0064F3B0 PC1.0 0x0064F640 XB1.0 ?.
+
+===== PR new-coke/viblivion#105: Distant detail: far full-detail cell ring, far grass, longer fades =====
+diff --git a/src/Oblivion/AI/PlayerCharacter.cpp b/src/Oblivion/AI/PlayerCharacter.cpp
+index 2c6c076d..c797e743 100644
+--- a/src/Oblivion/AI/PlayerCharacter.cpp
++++ b/src/Oblivion/AI/PlayerCharacter.cpp
+@@ -11037,6 +11037,10 @@ void PlayerCharacter::UpdateCamera(bool abForce)
+         s_kGrassPos = NiPoint3(currentPos.x, currentPos.y, 0.0f);
+         s_kGrassDir = kcurDir;
+     }
++#ifdef VIBLIVION
++    else if (TESTerrainLODManager::QGrassPending())
++        TESTerrainLODManager::UpdateGrass(currentPos, kcurDir, fHalfFov - 0.25);   // far grass left for this frame
++#endif
+ }
+ 
+ // FUNCTION PC1.2.1 0x0065DE30 XB1.2.1 0x82425758 PC1.2 0x0065D8E0 PC1.1 0x0064AEF0 PC1.0 0x0064B180 XB1.0 ?.
+
+===== PR new-coke/viblivion#115: Physics: decouple fixed-60Hz simulation, sub-tick look, and render interpolation =====
+diff --git a/src/Oblivion/AI/PlayerCharacter.cpp b/src/Oblivion/AI/PlayerCharacter.cpp
+index 2c6c076d..06c927d6 100644
+--- a/src/Oblivion/AI/PlayerCharacter.cpp
++++ b/src/Oblivion/AI/PlayerCharacter.cpp
+@@ -2956,6 +2956,9 @@ void PlayerCharacter::StopVanityMode()
+ {
+     bVanityMode = 0;
+     bSnapChaseCamera = true;
++#ifdef VIBLIVION
++    NotifyChaseSnap();
++#endif
+ }
+ 
+ // Name src: OR PDB.
+@@ -3425,6 +3428,9 @@ bool PlayerCharacter::SetFirstPerson(bool abFirst)
+     if (!bVanityMode && sp1stPerson3D)
+     {
+         bSnapChaseCamera = true;
++#ifdef VIBLIVION
++        NotifyChaseSnap();
++#endif
+         UpdateCamera(0);
+         Show1stPerson(!b3rdPerson);
+     }
+@@ -4477,6 +4483,9 @@ PlayerCharacter::PlayerCharacter() : spGrabSpring(0), sp1stPerson3D(0), spInvent
+     fChaseDistance = vanityModePos.y;
+     chaseCameraPos = NiPoint3::ZERO;
+     bSnapChaseCamera = true;
++#ifdef VIBLIVION
++    NotifyChaseSnap();
++#endif
+ #if OBLIVION_VERSION >= OBLIVION_1_2_0214
+     fCrimeGoldSE = 0.0f;
+ #endif
+@@ -4857,22 +4866,6 @@ extern SettingT<GameSettingCollection> sMiscPlayerDeadLoadOption;
+ // GLOBAL PC1.2.1 0x00B38C18 XB1.2.1 ? PC1.2 0x00B38C18 PC1.1 0x00AF8448 PC1.0 0x00ADF4F8 XB1.0 ?. Name src: OR PDB
+ extern SettingT<GameSettingCollection> sMiscPlayerDeadMenuOption;
+ 
+-#ifdef VIBLIVION
+-static void AdvanceSecondSkillTimer(PlayerCharacter* apPlayer, float& afTimer, float afDelta,
+-                                    ActorValue::Index aeSkill, SKILL_ACTION aeAction)
+-{
+-    // fsecond* wraps every 1.0s, so float32 already keeps ~6e-8s ULP precision without shadow fields or ABI changes.
+-    if (!(afTimer >= 0.0f && afTimer < 60.0f))
+-        afTimer = 0.0f;
+-    afTimer += afDelta;
+-    while (afTimer >= 1.0f)
+-    {
+-        apPlayer->UseSkill(aeSkill, aeAction, 0.0f);
+-        afTimer -= 1.0f;
+-    }
+-}
+-#endif
+-
+ // Name & args src: OR PDB.
+ // FUNCTION PC1.2.1 0x00671620 XB1.2.1 0x8240E290 PC1.2 0x006710E0 PC1.1 0x0065BC50 PC1.0 0x0065BEA0 XB1.0 ?.
+ void PlayerCharacter::Update(float afDelta)
+@@ -4919,6 +4912,11 @@ void PlayerCharacter::Update(float afDelta)
+         g_processManager.SortActorsCloseToPlayer();
+         fSortActorDistanceTimer = fSortActorDistanceListTimer.uValue.f;
+     }
++#ifdef VIBLIVION
++    const float fTickStartMobileHeading = MobileObject::GetHeading();
++    const float fTickStartSitHeadingDelta = fSitHeadingDelta;
++    const float fTickStartAngleX = data.Angle.x;
++#endif
+     InterfaceManager::Instance(false, true)->SetPickDistance(iActivatePickLength.uValue.u);
+     InterfaceManager::Instance(false, true)->RefreshActivateREFR();
+     if (bReturnToLastKnownGoodPosition)
+@@ -4939,19 +4937,6 @@ void PlayerCharacter::Update(float afDelta)
+     if (pCurrentProcess->GetSitSleepState() == SIT_SLEEP_IS_SITTING)
+         pHorse = GetHorse();
+     UInt16 smoveMode = (pHorse ? pHorse->GetCurrentAIProcess() : pCurrentProcess)->GetMoveMode();
+-#ifdef VIBLIVION
+-    // Carry sub-frame remainder across 1.0s skill ticks instead of resetting to 0.0f.
+-    const float fSkillDelta = appTimer.GetSeconds();
+-    if (IsSneaking() && !pHorse && IsMoving())
+-    {
+-        if (HUDReticle::iDetectionLevel < 3 && bActorinSneakRange)
+-            AdvanceSecondSkillTimer(this, fsecondSneaking, fSkillDelta, ActorValue::SNEAK, SA_AVOID_NOTICE);
+-    }
+-    else if (IsSwimming() && !pHorse && IsMoving())
+-        AdvanceSecondSkillTimer(this, fsecondSwimming, fSkillDelta, ActorValue::ATHLETICS, SA_SECOND_OF_SWIMMING);
+-    else if ((smoveMode & 0x200) && !pHorse && IsMoving())
+-        AdvanceSecondSkillTimer(this, fsecondRunning, fSkillDelta, ActorValue::ATHLETICS, SA_SECOND_OF_RUNNING);
+-#else
+     if (IsSneaking() && !pHorse && IsMoving())
+     {
+         if (HUDReticle::iDetectionLevel < 3 && bActorinSneakRange)
+@@ -4985,11 +4970,24 @@ void PlayerCharacter::Update(float afDelta)
+         else
+             fsecondRunning = fsecondRunning + appTimer.GetSeconds();
+     }
+-#endif
+     UInt32 icnt = smoveMode & 0xCC00;
+     SInt32 imouseX = pControls->GetMouseAxis(1);
+     SInt32 imouseY = pControls->GetMouseAxis(2);
+     SInt32 imouseZ = pControls->GetMouseAxis(3);
++#ifdef VIBLIVION
++    SInt32 iPostVanityMouseX = GetPostVanityExitMouseAxis(1);
++    SInt32 iPostVanityMouseY = GetPostVanityExitMouseAxis(2);
++    SInt32 iPostVanityMouseZ = GetPostVanityExitMouseAxis(3);
++    if (!bVanityMode)
++    {
++        imouseX += iPostVanityMouseX;
++        imouseY += iPostVanityMouseY;
++        imouseZ += iPostVanityMouseZ;
++        iPostVanityMouseX = 0;
++        iPostVanityMouseY = 0;
++        iPostVanityMouseZ = 0;
++    }
++#endif
+ #ifdef VIBLIVION_SDL  // the stick stays a float delta, turned by fJoystickLookSensitivity where the mouse's applies
+     float fAxisX = (float)pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u);
+     float fAxisY = (float)pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u);
+@@ -5032,6 +5030,9 @@ void PlayerCharacter::Update(float afDelta)
+ #ifdef VIBLIVION
+         fStickRateX = fStickRateY = 0.0f;
+         fStickX = fStickY = 0.0f;
++        iPostVanityMouseX = 0;
++        iPostVanityMouseY = 0;
++        iPostVanityMouseZ = 0;
+ #endif
+     }
+     if (bInvertYValues.uValue.b)
+@@ -5040,14 +5041,24 @@ void PlayerCharacter::Update(float afDelta)
+ #ifdef VIBLIVION
+         fStickRateY = -fStickRateY;
+         fStickY = -fStickY;
++        iPostVanityMouseY = -iPostVanityMouseY;
+ #endif
+     }
+     {
++#ifdef VIBLIVION
++        const bool bPostVanityZoom = iPostVanityMouseZ != 0;
++        float zoom = bPostVanityZoom ? (float)(imouseZ + iPostVanityMouseZ) : (float)imouseZ;
++#else
+         float zoom = (float)imouseZ;
++#endif
+         if (zoom != 0.0f)
+         {
+             bool adjust = true;
++#ifdef VIBLIVION
++            if (!bVanityMode || bPostVanityZoom)
++#else
+             if (!bVanityMode)
++#endif
+             {
+                 handled = true;
+                 if (!this->b3rdPerson)
+@@ -5063,7 +5074,11 @@ void PlayerCharacter::Update(float afDelta)
+                 }
+                 else if (!(fVanityModeWheelMin.uValue.f <= vanityModePos.y))
+                 {
++#ifdef VIBLIVION
++                    if (!bVanityMode || bPostVanityZoom)
++#else
+                     if (!bVanityMode)
++#endif
+                         SetFirstPerson(true);
+                     vanityModePos.y = fVanityModeWheelMin.uValue.f;
+                 }
+@@ -5098,17 +5113,23 @@ void PlayerCharacter::Update(float afDelta)
+         vanityModePos.x = afDelta * (rad * imouseY * fVanityModeYMult.uValue.f) + vanityModePos.x;
+ #endif
+     }
+-    else
+-    {
+ #ifdef VIBLIVION
+-        if (imouseX || fStickX != 0.0f || pHorse)
++    const bool bApplyPostVanityLook = bVanityMode && !pCurrentProcess->GetFadeState()
++        && (iPostVanityMouseX != 0 || iPostVanityMouseY != 0);
++    if (!bVanityMode || pCurrentProcess->GetFadeState() || bApplyPostVanityLook)
++    {
++        const SInt32 iLookMouseX = bApplyPostVanityLook ? iPostVanityMouseX : imouseX;
++        const SInt32 iLookMouseY = bApplyPostVanityLook ? iPostVanityMouseY : imouseY;
++        const float fLookStickX = bApplyPostVanityLook ? 0.0f : fStickX;
++        const float fLookStickY = bApplyPostVanityLook ? 0.0f : fStickY;
++        if (iLookMouseX || fLookStickX != 0.0f || (pHorse && !bApplyPostVanityLook))
+         {
+ #ifdef VIBLIVION_SDL
+-            float turn = imouseX * fMouseSensitivity.uValue.f + fStickX * fJoystickLookSensitivity.uValue.f;
++            float turn = iLookMouseX * fMouseSensitivity.uValue.f + fLookStickX * fJoystickLookSensitivity.uValue.f;
+ #else
+-            float turn = ((float)imouseX + fStickX) * fMouseSensitivity.uValue.f;
++            float turn = ((float)iLookMouseX + fLookStickX) * fMouseSensitivity.uValue.f;
+ #endif
+-            if (imouseX || fStickX != 0.0f)
++            if (iLookMouseX || fLookStickX != 0.0f)
+             {
+                 if (0.0f <= turn)
+                     icnt |= 0x20;
+@@ -5116,6 +5137,8 @@ void PlayerCharacter::Update(float afDelta)
+                     icnt |= 0x10;
+             }
+ #else
++    else
++    {
+         if (imouseX || pHorse)
+         {
+             float turn = imouseX * fMouseSensitivity.uValue.f;
+@@ -5158,11 +5181,6 @@ void PlayerCharacter::Update(float afDelta)
+                     fPCTurnScale = (float)fabs(turn) / (float)(*fMouseSensitivity.GetFloatPtr() * 24.0f);
+ #else
+                     fPCTurnScale = (float)fabs(turn) / (float)(*fMouseSensitivity.GetFloatPtr() * 24.0);
+-#endif
+-#ifdef VIBLIVION
+-                    const float fRefTurnStep = 1.0f / 60.0f;
+-                    if (afDelta > 0.0f && fRefTurnStep - afDelta > 1e-3f)
+-                        fPCTurnScale *= fRefTurnStep / afDelta;
+ #endif
+                     if (fPCTurnScale > 1.5f)
+                         fPCTurnScale = 1.5f;
+@@ -5171,16 +5189,20 @@ void PlayerCharacter::Update(float afDelta)
+             }
+         }
+ #ifdef VIBLIVION_SDL
+-        if (imouseY || fStickY != 0.0f)
+-            ModLooking(imouseY * fMouseSensitivity.uValue.f + fStickY * fJoystickLookSensitivity.uValue.f);
++        if (iLookMouseY || fLookStickY != 0.0f)
++            ModLooking(iLookMouseY * fMouseSensitivity.uValue.f + fLookStickY * fJoystickLookSensitivity.uValue.f);
+ #elif defined(VIBLIVION)
+-        if (imouseY || fStickY != 0.0f)
+-            ModLooking(((float)imouseY + fStickY) * fMouseSensitivity.uValue.f);
++        if (iLookMouseY || fLookStickY != 0.0f)
++            ModLooking(((float)iLookMouseY + fLookStickY) * fMouseSensitivity.uValue.f);
+ #else
+         if (imouseY)
+             ModLooking(imouseY * fMouseSensitivity.uValue.f);
+ #endif
++#ifdef VIBLIVION
++        if ((!bVanityMode || pCurrentProcess->GetFadeState()) && static_cast<HighProcess*>(pCurrentProcess)->FadeUpdate(this))
++#else
+         if (static_cast<HighProcess*>(pCurrentProcess)->FadeUpdate(this))
++#endif
+         {
+             if (spGrabSpring)
+                 DestroyMouseSpring();
+@@ -5609,7 +5631,8 @@ void PlayerCharacter::Update(float afDelta)
+             pCurrentProcess->Move(this, sideVec);
+             CheckBorderRegion();
+ #ifdef VIBLIVION
+-            if (imouseX || imouseY || fStickX != 0.0f || fStickY != 0.0f || (icnt & 0xF))
++            if (imouseX || imouseY || iPostVanityMouseX || iPostVanityMouseY || fStickX != 0.0f || fStickY != 0.0f
++                || (icnt & 0xF))
+ #else
+             if (imouseX || imouseY || (icnt & 0xF))
+ #endif
+@@ -5651,9 +5674,79 @@ void PlayerCharacter::Update(float afDelta)
+                 g_fVanityModeTimer = 0.0f;
+                 handled = true;
+             }
++#ifdef VIBLIVION
++            else if (g_fVanityModeTimer != 0.0f)
++                g_fVanityModeTimer = 0.0f;
++#endif
+             if (pControls->GetUserAction(UACTN_ACTIVATE, TF_PRESSED) && !Interface::GetMenuMode() && !bControlsDisabled && !IsParalyzed() && !swimStep)
+             {
++#ifdef VIBLIVION
++                TESObjectREFR* pref = Interface::GetActivateREFR();
++                PhysicsActivateAim kActAim = {};
++                if (GetPendingActivateAim(kActAim) && !bUFOMode)
++                {
++                    const float fSavedMobileHeading = MobileObject::GetHeading();
++                    const float fSavedSitHeadingDelta = fSitHeadingDelta;
++                    const float fSavedAngleX = data.Angle.x;
++
++                    SetHeading(kActAim.baseMobileHeading);
++                    if (fabsf(kActAim.baseMobileHeading - fTickStartMobileHeading) <= 1e-5f)
++                        fSitHeadingDelta = fTickStartSitHeadingDelta;
++                    else
++                    {
++                        float fSitDiff
++                            = fmodf(kActAim.baseTotalHeading - kActAim.baseMobileHeading, 6.2831854820251465f);
++                        if (fSitDiff > 3.1415927410125732f)
++                            fSitDiff -= 6.2831854820251465f;
++                        else if (fSitDiff < -3.1415927410125732f)
++                            fSitDiff += 6.2831854820251465f;
++                        fSitHeadingDelta = fSitDiff;
++                    }
++                    data.Angle.x = kActAim.basePitch;
++
++                    if (!GetLifeState() && GetAnimAction() != ANIM_ACTION_STAGGER && !GetUnderAIControl()
++                        && kActAim.lookYaw != 0.0f)
++                    {
++                        const UInt32 uiSitState = pCurrentProcess ? pCurrentProcess->GetSitSleepState() : 0;
++                        if (uiSitState == 4)
++                        {
++                            float fSit = fSitHeadingDelta + kActAim.lookYaw;
++                            if (fSit < -1.5707963705062866)
++                                fSit = -1.5707964f;
++                            else if (fSit > 1.5707963705062866)
++                                fSit = 1.5707964f;
++                            fSitHeadingDelta = fSit;
++                        }
++                        else if (uiSitState == 0)
++                            ModHeading(kActAim.lookYaw);
++                    }
++                    if (kActAim.lookPitch != 0.0f)
++                        ModLooking(kActAim.lookPitch);
++
++                    float fHeadDiff = fmodf(MobileObject::GetHeading() - fTickStartMobileHeading, 6.2831854820251465f);
++                    if (fHeadDiff > 3.1415927410125732f)
++                        fHeadDiff -= 6.2831854820251465f;
++                    else if (fHeadDiff < -3.1415927410125732f)
++                        fHeadDiff += 6.2831854820251465f;
++                    const bool bNeedRepick = fabsf(fHeadDiff) > 1e-5f
++                        || fabsf(fSitHeadingDelta - fTickStartSitHeadingDelta) > 1e-5f
++                        || fabsf(data.Angle.x - fTickStartAngleX) > 1e-5f;
++                    if (bNeedRepick)
++                    {
++                        InterfaceManager::Instance(false, true)->SetPickDistance(iActivatePickLength.uValue.u);
++                        InterfaceManager::Instance(false, true)->RefreshActivateREFR();
++                        pref = Interface::GetActivateREFR();
++                    }
++
++                    SetHeading(fSavedMobileHeading);
++                    fSitHeadingDelta = fSavedSitHeadingDelta;
++                    data.Angle.x = fSavedAngleX;
++                    if (bNeedRepick)
++                        InterfaceManager::Instance(false, true)->RefreshActivateREFR();
++                }
++#else
+                 TESObjectREFR* pref = Interface::GetActivateREFR();
++#endif
+                 if (GetActorValue(ActorValue::INVISIBILITY) > 0)
+                     MagicTarget::Dispel(MagicSystem::INVISIBILITY, (MagicCaster*)0);
+                 bool skip = false;
+@@ -8362,12 +8455,41 @@ extern SettingT<GameSettingCollection> fFirstPersonScaleSeconds;
+ // Rotates the first person arms with the player's heading and pitch. While an attack or block group plays the arms
+ // blend towards following the pitch fully; the pitch is softened as the view points up or down.
+ // Name src: OR PDB.
++#ifdef VIBLIVION
++static float s_fFirstPersonArmFollowPercent = 1.0f;
++static UInt32 s_uiChaseSnapSeq = 1;
++
++float PlayerCharacter::QFirstPersonArmFollowPercent()
++{
++    return s_fFirstPersonArmFollowPercent;
++}
++
++bool PlayerCharacter::QAutoVanityMode()
++{
++    return bAutoVanityMode;
++}
++
++UInt32 PlayerCharacter::QChaseSnapSeq()
++{
++    return s_uiChaseSnapSeq;
++}
++
++void PlayerCharacter::NotifyChaseSnap()
++{
++    ++s_uiChaseSnapSeq;
++}
++#endif
++
+ // FUNCTION PC1.2.1 0x00660130 XB1.2.1 0x82419248 PC1.2 0x0065FBE0 PC1.1 0x0064CD50 PC1.0 0x0064CFE0 XB1.0 ?.
+ void PlayerCharacter::UpdateArmRotation()
+ {
+     // Arm pitch blend of the first person arms.
+     // GLOBAL PC1.2.1 0x00B14FB4 XB1.2.1 ? PC1.2 0x00B14FB4 PC1.1 0x00AD56E8 PC1.0 0x00AC00F8 XB1.0 ?. Name src: OR PDB
++#ifdef VIBLIVION
++    float& fpercent = s_fFirstPersonArmFollowPercent;
++#else
+     static float fpercent = 1.0f;
++#endif
+     float fchaseDelta = fFirstPersonHandFollowMult.uValue.f;
+     Animation* panim = TESObjectREFR::GetAnimation();
+     UInt16 sgroup = panim->GetGroup(AGS_RIGHT_ARM);
+@@ -8381,17 +8503,7 @@ void PlayerCharacter::UpdateArmRotation()
+         float fchaseTime = fFirstPersonScaleSeconds.uValue.f;
+         if (fchaseDelta == 1.0f)
+             fchaseTime = 0.1f;
+-#ifdef VIBLIVION
+-        const float fArmDt = appTimer.GetSeconds();
+-        const float fRefArmStep = 1.0f / 60.0f;
+-        const float fArmGain60 = (fchaseTime > 0.0f) ? (fRefArmStep / fchaseTime) : 1.0f;
+-        if (fArmDt > 0.0f && fRefArmStep - fArmDt > 1e-3f && fArmGain60 > 0.0f && fArmGain60 < 1.0f)
+-            fchaseTime = (1.0f - powf(1.0f - fArmGain60, fArmDt / fRefArmStep)) * (fchaseDelta - fpercent);
+-        else
+-            fchaseTime = (fArmDt / fchaseTime) * (fchaseDelta - fpercent);
+-#else
+         fchaseTime = (appTimer.GetSeconds() / fchaseTime) * (fchaseDelta - fpercent);
+-#endif
+         fpercent = fpercent + fchaseTime;
+         if (fchaseTime < 0.0f && fpercent < fchaseDelta)
+             fpercent = fchaseDelta;
+@@ -8704,26 +8816,44 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+         {
+             chaseCameraPos = cameraLocation;
+             bSnapChaseCamera = false;
++#ifdef VIBLIVION
++            NotifyChaseSnap();
++#endif
+         }
+         else
+         {
++#ifdef VIBLIVION
++            const float fdt = appTimer.GetSeconds();
++            if (fdt > 0.0f && (bhkWorld::InSimulationTick() || Interface::InDialog()))
++            {
++                NiPoint3 chaseDelta = cameraLocation - chaseCameraPos;
++                float fDeltaLength = chaseDelta.Length();
++                if (bVanityMode)
++                {
++                    if (bAutoVanityMode)
++                        chaseDelta *= fdt * fChase3rdPersonVanityXYMult.uValue.f;
++                    else
++                    {
++                        chaseDelta = NiPoint3::ZERO;
++                        chaseCameraPos = cameraLocation;
++                    }
++                }
++                else
++                    chaseDelta *= fChase3rdPersonXYMult.uValue.f * fdt;
++                // Never step past the chased point.
++                if (chaseDelta.Length() >= fDeltaLength)
++                    chaseCameraPos = cameraLocation;
++                else
++                    chaseCameraPos += chaseDelta;
++            }
++#else
+             NiPoint3 chaseDelta = cameraLocation - chaseCameraPos;
+             float fDeltaLength = chaseDelta.Length();
+             if (bVanityMode)
+             {
+                 if (bAutoVanityMode)
+                 {
+-#ifdef VIBLIVION
+-                    const float fCamDt = appTimer.GetSeconds();
+-                    const float fRefCamStep = 1.0f / 60.0f;
+-                    const float fGain60 = fChase3rdPersonVanityXYMult.uValue.f * fRefCamStep;
+-                    if (fCamDt > 0.0f && fRefCamStep - fCamDt > 1e-3f && fGain60 > 0.0f && fGain60 < 1.0f)
+-                        chaseDelta *= 1.0f - powf(1.0f - fGain60, fCamDt / fRefCamStep);
+-                    else
+-                        chaseDelta *= fCamDt * fChase3rdPersonVanityXYMult.uValue.f;
+-#else
+                     chaseDelta *= appTimer.GetSeconds() * fChase3rdPersonVanityXYMult.uValue.f;
+-#endif
+                 }
+                 else
+                 {
+@@ -8733,26 +8863,21 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+             }
+             else
+             {
+-#ifdef VIBLIVION
+-                const float fCamDt = appTimer.GetSeconds();
+-                const float fRefCamStep = 1.0f / 60.0f;
+-                const float fGain60 = fChase3rdPersonXYMult.uValue.f * fRefCamStep;
+-                if (fCamDt > 0.0f && fRefCamStep - fCamDt > 1e-3f && fGain60 > 0.0f && fGain60 < 1.0f)
+-                    chaseDelta *= 1.0f - powf(1.0f - fGain60, fCamDt / fRefCamStep);
+-                else
+-                    chaseDelta *= fChase3rdPersonXYMult.uValue.f * fCamDt;
+-#else
+                 chaseDelta *= fChase3rdPersonXYMult.uValue.f * appTimer.GetSeconds();
+-#endif
+             }
+             // Never step past the chased point.
+             if (chaseDelta.Length() >= fDeltaLength)
+                 chaseCameraPos = cameraLocation;
+             else
+                 chaseCameraPos += chaseDelta;
++#endif
+             cameraLocation = chaseCameraPos;
+         }
+     }
++#ifdef VIBLIVION
++    else
++        NotifyChaseSnap();
++#endif
+     NiPoint3 dir = cameraLocation - *apTargetPos;
+     float fhitDistance = dir.Unitize();
+     if (pCameraCaster)
+@@ -8772,7 +8897,15 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+             fhitDistance = to.Length();
+         }
+     }
++#ifdef VIBLIVION
++    const float fChaseStepDt
++        = (bhkWorld::InSimulationTick() || Interface::InDialog() || Interface::IsMenuIDVisible(Interface::eRaceSexMenu, 0))
++        ? appTimer.GetSeconds()
++        : 0.0f;
++    float fZoom = fChase3rdPersonZUnitsPerSecond.uValue.f * fChaseStepDt;
++#else
+     float fZoom = fChase3rdPersonZUnitsPerSecond.uValue.f * appTimer.GetSeconds();
++#endif
+     if (fhitDistance <= fChaseDistance)
+         fChaseDistance = fhitDistance;
+     else if (fChaseDistance + fZoom > fhitDistance)
+@@ -8812,10 +8945,18 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+     {
+         if (fPlayerCameraAlpha > 0.0f)
+         {
++#ifdef VIBLIVION
++#if OBLIVION_VERSION < OBLIVION_1_2_0214
++            fPlayerCameraAlpha = fPlayerCameraAlpha - fChaseStepDt * 4.0f;
++#else
++            fPlayerCameraAlpha = fPlayerCameraAlpha - fChaseStepDt * 4.0;
++#endif
++#else
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+             fPlayerCameraAlpha = fPlayerCameraAlpha - appTimer.GetSeconds() * 4.0f;
+ #else
+             fPlayerCameraAlpha = fPlayerCameraAlpha - appTimer.GetSeconds() * 4.0;
++#endif
+ #endif
+             if (fPlayerCameraAlpha < 0.0f)
+                 fPlayerCameraAlpha = 0.0f;
+@@ -8830,10 +8971,18 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+     }
+     else if (fPlayerCameraAlpha < 1.0f)
+     {
++#ifdef VIBLIVION
++#if OBLIVION_VERSION < OBLIVION_1_2_0214
++        fPlayerCameraAlpha = fPlayerCameraAlpha + fChaseStepDt * 4.0f;
++#else
++        fPlayerCameraAlpha = fPlayerCameraAlpha + fChaseStepDt * 4.0;
++#endif
++#else
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+         fPlayerCameraAlpha = fPlayerCameraAlpha + appTimer.GetSeconds() * 4.0f;
+ #else
+         fPlayerCameraAlpha = fPlayerCameraAlpha + appTimer.GetSeconds() * 4.0;
++#endif
+ #endif
+         if (fPlayerCameraAlpha > 1.0f)
+             fPlayerCameraAlpha = 1.0f;
+@@ -8848,10 +8997,18 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
+     // A horse the player dismounted fades back in on its own.
+     if (!phorse && pHorseAlpha)
+     {
++#ifdef VIBLIVION
++#if OBLIVION_VERSION < OBLIVION_1_2_0214
++        fHorseAlpha = fHorseAlpha + fChaseStepDt * 4.0f;
++#else
++        fHorseAlpha = fHorseAlpha + fChaseStepDt * 4.0;
++#endif
++#else
+ #if OBLIVION_VERSION < OBLIVION_1_2_0214
+         fHorseAlpha = fHorseAlpha + appTimer.GetSeconds() * 4.0f;
+ #else
+         fHorseAlpha = fHorseAlpha + appTimer.GetSeconds() * 4.0;
++#endif
+ #endif
+         if (fHorseAlpha > 1.0f)
+             fHorseAlpha = 1.0f;
+@@ -10855,16 +11012,21 @@ void PlayerCharacter::UpdateCamera(bool abForce)
+     if (IsDead(false))
+     {
+ #ifdef VIBLIVION
+-        const float fEyeDt = appTimer.GetSeconds();
+-        const float fRefEyeStep = 1.0f / 60.0f;
+-        if (fEyeDt > 0.0f && fRefEyeStep - fEyeDt > 1e-3f)
+-            fEyeHeight = powf(1.0f - fRefEyeStep * 0.25f, fEyeDt / fRefEyeStep) * fEyeHeight;
+-        else
+-            fEyeHeight = (1.0 - fEyeDt * 0.25) * fEyeHeight;
+-#elif OBLIVION_VERSION < OBLIVION_1_2_0214
++        const float fdt = appTimer.GetSeconds();
++        if (fdt > 0.0f && (bhkWorld::InSimulationTick() || Interface::InDialog()))
++        {
++#if OBLIVION_VERSION < OBLIVION_1_2_0214
++            fEyeHeight = (1.0f - fdt * 0.25f) * fEyeHeight;
++#else
++            fEyeHeight = (1.0 - fdt * 0.25) * fEyeHeight;
++#endif
++        }
++#else
++#if OBLIVION_VERSION < OBLIVION_1_2_0214
+         fEyeHeight = (1.0f - appTimer.GetSeconds() * 0.25f) * fEyeHeight;
+ #else
+         fEyeHeight = (1.0 - appTimer.GetSeconds() * 0.25) * fEyeHeight;
++#endif
+ #endif
+     }
+     NiMatrix3 cameraRot;
+diff --git a/src/Oblivion/AI/PlayerCharacter.h b/src/Oblivion/AI/PlayerCharacter.h
+index 333542a7..fe2a8f9d 100644
+--- a/src/Oblivion/AI/PlayerCharacter.h
++++ b/src/Oblivion/AI/PlayerCharacter.h
+@@ -1216,6 +1216,12 @@ class PlayerCharacter : public Character
+     // Name src: OR PDB.
+     // FUNCTION PC1.2.1 0x00660130 XB1.2.1 0x82419248 PC1.2 0x0065FBE0 PC1.1 0x0064CD50 PC1.0 0x0064CFE0 XB1.0 ?.
+     void UpdateArmRotation();
++#ifdef VIBLIVION
++    static float QFirstPersonArmFollowPercent();
++    static bool QAutoVanityMode();
++    static UInt32 QChaseSnapSeq();
++    static void NotifyChaseSnap();
++#endif
+     // Sets the telekinesis range from the active spell or the equipped weapon.
+     // Name & locals src: OR PDB.
+     // FUNCTION PC1.2.1 0x00662DA0 XB1.2.1 0x824216C0 PC1.2 0x00662850 PC1.1 0x0064F3B0 PC1.0 0x0064F640 XB1.0 ?.
+

@@ -1,0 +1,74 @@
+@repro Shock bolt with verified caster
+@fps 60
+@view third
+tgm
+tai
+coc ICTalosBridge03
+@wait load
+@wait 0.5s
+fw 00038EEE 1
+set gamehour to 23
+player.SetPos X 4300
+player.SetPos Y 63424
+player.SetPos Z 1024
+player.SetAngle Z 90
+player.SetAngle X 0
+prid 0004E28E
+enable
+moveto player
+SetPos X 5350
+SetPos Y 63254
+SetPos Z 1024
+SetAngle Z 270
+@ref mark = player.PlaceAtMe 0000003B 1 300 0
+$mark.SetPos X 4600
+$mark.SetPos Y 63594
+$mark.SetPos Z 1114
+@wait 1s
+@expect $mark.GetPos X == 4600 +- 1
+@expect $mark.GetPos Y == 63594 +- 1
+@expect 0004E28E.GetPos X == 5350 +- 10
+@screenshot base
+$mark.cast 0004EFDE 0004E28E
+@screenshot shock0
+@wait 2f
+@screenshot shock1
+@wait 2f
+@screenshot shock2
+@wait 2f
+@screenshot shock3
+@wait 2f
+@screenshot shock4
+@wait 2f
+@screenshot shock5
+@wait 2f
+@screenshot shock6
+@wait 2f
+@screenshot shock7
+@wait 2f
+@screenshot shock8
+@wait 2f
+@screenshot shock9
+@wait 2f
+@screenshot shock10
+@wait 2f
+@screenshot shock11
+@wait 2f
+@screenshot shock12
+@wait 2f
+@screenshot shock13
+@wait 2f
+@screenshot shock14
+@wait 2f
+@screenshot shock15
+@wait 2f
+@screenshot shock16
+@wait 2f
+@screenshot shock17
+@wait 2f
+@screenshot shock18
+@wait 2f
+@screenshot shock19
+@wait 2f
+@screenshot shock20
+@wait 2f

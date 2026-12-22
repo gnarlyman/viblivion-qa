@@ -1,0 +1,11 @@
+@repro S-22 ExpressionParser::ParseArgs & ExpressionEvaluator::ExtractArgs overflow m_args[20]
+; Test 21 args (sv_Construct with 20 %g args) and 22+ args (sv_Replace/sv_Construct).
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@wait 0.5s
+@echo Testing S-22: 21-arg sv_Construct (overflows m_argTypes[20] and m_args[20])
+Print (sv_Construct "%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g" 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0)
+@wait 1s
+@echo Done: S-22 attempt 1 did not crash.

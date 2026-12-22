@@ -1,0 +1,50 @@
+{
+  "cluster_id": "au1a2",
+  "audit_unit_id": "AU-1A-2",
+  "killed_leads": [
+    {
+      "lead_id": "AU-1A-2-L02",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/TESFile.cpp:278-283,301-307,1249-1260 & src/TESShared/TESDataHandler.cpp:463,1133-1136,2082-2091 \u2014 TESFile::GetActive() tests m_Flags & 8, LoadTESInfo() only copies header bits 0x1/0x10/0x80, and across the entire Oblivion64.exe tree TESFile::SetActive(true) and TESDataHandler::SetActiveFile() have 0 callers (the sole TESFile::SetActive call is ClearData's SetActive(false)). pActiveFile is permanently nullptr in Oblivion64.exe (dormant Construction-Set-only bug)."
+    },
+    {
+      "lead_id": "AU-1A-2-L03",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-CANDIDATE: Destructor-cleared global cache pointer & teardown-only ClearData",
+      "dormant_shunt": false,
+      "kill_proof": "src/TESShared/TESWorldSpace.cpp:552-555 explicitly clears `if (pLastFoundWorld == this) pLastFoundWorld = 0;` in TESWorldSpace::~TESWorldSpace(). TESDataHandler::ConstructObjectList (TESDataHandler.cpp:631-633) unconditionally zeroes pLastLoadedCell/pLastLoadedWorld/pLastLoadedInfo on entry. ClearData() has only 2 callers in Oblivion64.exe: TES::~TES() (TES.cpp:4984, process exit) and TESSaveLoadGame::RevertCurrentChanges() (TESSaveLoadGame.cpp:6423, immediately followed by CompileFiles():6447 -> GenerateDefaultObjects():1154 which repopulates pDefLootBag/pStolenGoods/pJailShirt/pJailPants/pJailShoes)."
+    },
+    {
+      "lead_id": "AU-1A-2-L10",
+      "status": "KILLED_STAGE2",
+      "reason": "GUARD_PROVEN",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "src/TESShared/TESFile.cpp:681 is the sole caller of ClearThreadSafeFiles(). At exit, TES::~TES() (TES.cpp:4984-4996) deletes pModelLoader (:4986) and pIOManager (:4989) before deleting pDataHandler (:4995) -> ClearFileList() -> ~TESFile(). The sole mid-session BuildFileList() call (TESSaveLoadGame.cpp:6434 during GameReload/bResetGame) only races workers due to S-47 (unpaused IOManager on Exit-to-Main-Menu), and only invokes delete pfile (:1021) if a loaded plugin was deleted from disk mid-session."
+    },
+    {
+      "lead_id": "AU-1A-2-L15",
+      "status": "KILLED_STAGE2",
+      "reason": "FP_MATCH",
+      "fp_filter_id": "FP-004",
+      "dormant_shunt": true,
+      "kill_proof": "All reachable GenIndexTable() callers (TESDataHandler.cpp:1036,1053,1095; TESFile.cpp:570) pass non-empty GetFileList() containing at least the file itself (TESDataHandler.cpp:1084 is unreachable because bSaveLoadGame is permanently false), so m_pMasterPtrs is always initialized. For scalar delete on m_pMasterPtrs (TESFile.cpp:473,679), SDK/BSMemory/MemoryHeap.cpp:251-280 defines identical operator new/new[] and operator delete/delete[] over g_formHeap, and TESFile* is trivial (no array cookie emitted on MSVC x64)."
+    }
+  ],
+  "survived_packets": [
+    "PKT-au1a2-01",
+    "PKT-au1a2-02",
+    "PKT-au1a2-03",
+    "PKT-au1a2-04",
+    "PKT-au1a2-05",
+    "PKT-au1a2-06",
+    "PKT-au1a2-07",
+    "PKT-au1a2-08",
+    "PKT-au1a2-09",
+    "PKT-au1a2-10"
+  ]
+}

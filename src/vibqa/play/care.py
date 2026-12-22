@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
-from vibqa.play import combat_magic, danger, skills, v3
+from vibqa.play import combat_magic, danger, engagement, skills, v3
 from vibqa.play import protocol as P
 
+SURVIVAL_LAB = os.environ.get("VIBQA_DUEL_SURVIVAL") == "1"
 MAX_CASTS = 8
 MAX_WAIT_S = 6
 MAX_REGEN_STEPS = 24  # One second of ordinary gameplay per step, shared across one heal.
@@ -766,8 +768,11 @@ def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
     before = session.cur.get("mp")
     maximum = (session.cur.get("possessions") or {}).get("max_mp")
     reason = "unavailable"
+    hp, max_hp = session.cur.get("hp"), (session.cur.get("possessions") or {}).get("max_hp")
+    # An hour of waiting restores health too: a wounded player with full magicka still waits (kvatch sig_p1).
+    hurt = _number(hp) and _number(max_hp) and hp < max_hp - 1.0
     if _number(maximum) and maximum > 0 and _number(before):
-        if advance_hour and before < maximum:
+        if advance_hour and (before < maximum or hurt):
             reason = worker.wait_hour(maximum)
         else:
             reason = worker.recover_magicka(maximum, None, after_heal=True) or "restored"
@@ -778,6 +783,8 @@ def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
         mp_before=before,
         mp_after=session.cur.get("mp"),
         target_mp=maximum,
+        hp_before=hp,
+        hp_after=session.cur.get("hp"),
     )
 
 
@@ -789,6 +796,10 @@ def recover_magicka(session: Any) -> dict[str, Any]:
 def wait_hour(session: Any) -> dict[str, Any]:
     """Use the game's Wait menu to recover magicka. Never activate a bed or retry a refusal."""
     out = _refill(session, advance_hour=True)
+    if out["outcome"] == "wait_blocked" and (steps := _close_message(session)):
+        # The game's "You cannot wait with enemies nearby" box used to stay open for the next turn.
+        out["steps"] += steps
+        out["hint"] = "The game refused to wait: an enemy is near. Deal with it or move away first."
     if out["outcome"] == "restored" and not out["steps"]:
         # Full magicka passes no time. "restored" here led Haiku to believe an hour had passed while
         # it waited for an NPC's schedule (AI-251 v16e).
@@ -1135,10 +1146,212 @@ def heal(session: Any) -> dict[str, Any]:
     )
 
 
+KILL_WAIT = os.environ.get("VIBQA_KILL_WAIT", "1") == "1"
+
+
+def _close_message(session: Any) -> int:
+    """Dismiss a lone message box (the game's "You cannot wait with enemies nearby"). Returns steps."""
+    view = v3.menu_of(session.cur, width=session.opt.width, height=session.opt.height, clean=True)
+    if session.cur.get("mode") != 2 or not view or view["kind"] != "message" or len(view["options"]) != 1:
+        return 0
+    return skills.menu_select(session, view["options"][0]["i"])["steps"]
+
+
+def restore_after_kill(session: Any) -> dict[str, Any] | None:
+    """AI-352: after a kill with no threat in view, wait an hour, which restores health and magicka in full
+    (sig_p16 t4011: 74.8 -> 176 HP in one wait inside the gate). A kill used to be followed only by heal
+    casts, so the next fight began part-healed (sig_p16: the fatal Scamp fight started at 92 of 176)."""
+    obs = session.cur
+    book = obs.get("possessions") or {}
+    hp, mp, max_hp, max_mp = obs.get("hp"), obs.get("mp"), book.get("max_hp"), book.get("max_mp")
+    if not all(_number(v) for v in (hp, mp, max_hp, max_mp)):
+        return None
+    if (hp >= max_hp - 1.0 and mp >= max_mp - 1.0) or risk(obs) or obs.get("mode") != 1:
+        return None
+    out = wait_hour(session)
+    if out["outcome"] in ("wait_blocked", "wait_unconfirmed"):
+        steps = _close_message(session)
+        out["steps"] += steps
+        out["message_closed"] = bool(steps)
+    return out
+
+
+def _recovery_window(session: Any) -> bool:
+    """Retry a missed heal behind cover, or between shots from a distant lone archer."""
+    obs = session.cur
+    pos = obs.get("pos")
+    if (not pos or not obs.get("nearby_ok") or obs.get("fade_lock") or risk(obs)
+            or session.pursuit.pending(obs)):
+        return False
+    archers = 0
+    for foe in obs.get("nearby") or ():
+        if not foe.get("hostile") or foe.get("dead") or not foe.get("pos"):
+            continue
+        distance = math.dist(pos, foe["pos"])
+        if distance < 650:
+            return False
+        if distance < 1500 and foe.get("los") != 0:
+            if distance < 1000 or foe.get("strat") != 2:
+                return False
+            archers += 1
+    return not archers or (archers == 1 and (obs.get("mp") or 0) >= 22)
+
+
+def _finish_recovery(session: Any, result: dict) -> None:
+    """An attack's follow-through can swallow the first heal key (sig_c06 t4629)."""
+    first = result["care"]
+    cell = session.cur.get("cell_id")
+    prior = first
+    for _ in range(8):
+        # A heal may stop at its cast limit or after one critical-health cast.
+        # Allow one missed attempt but never let consecutive misses pin the player.
+        if (prior.get("outcome") not in ("partial", "cast_limit", "low_magicka", "no_gain", "unsafe")
+                or session.cur.get("cell_id") != cell or not _recovery_window(session)):
+            break
+        hp = session.cur["hp"]
+        if hp >= target_hp(session.cur, session.peak_hp) - 0.5:
+            break
+        if hp <= prior["hp_before"] and (prior is not first or hp < prior["hp_before"] - 5):
+            break
+        recovered = heal(session)
+        result.setdefault("followup_heals", []).append(recovered)
+        for key in ("steps", "frames"):
+            result[key] += recovered[key]
+        prior = recovered
+
+
+def _after_kill(session: Any, result: dict[str, Any]) -> None:
+    if result["outcome"] != "killed" or risk(session.cur):
+        return
+    if KILL_WAIT and getattr(session, "new_game", False):
+        waited = restore_after_kill(session)
+        if waited is not None:
+            result["wait"] = waited
+            for key in ("steps", "frames"):
+                result[key] += waited[key]
+            if waited["outcome"] == "restored" or session.cur.get("mode") != 1:
+                return
+    if session.cur["hp"] < target_hp(session.cur, session.peak_hp) - 0.5 and not risk(session.cur):
+        recovery = heal(session)
+        result["care"] = recovery
+        for key in ("steps", "frames"):
+            result[key] += recovery[key]
+        if os.environ.get("VIBQA_DUEL_RECOVER") == "1" and engagement.enabled(session):
+            _finish_recovery(session, result)
+
+
+def _check_equipment(session: Any, result: dict, cell: str | None) -> None:
+    """Inspect wear periodically, after healing. Never open the repair menu under fire."""
+    if (os.environ.get("VIBQA_DUEL_REPAIR") != "1" or result.get("outcome") != "killed"
+            or (getattr(session, "goal", None) or {}).get("id") != "kvatch_sigil"):
+        return
+    due = session.__dict__.get("_kills_since_inspection", 0) + 1
+    session._kills_since_inspection = due
+    if due < 5:
+        return
+    from vibqa.play import belongings
+
+    obs = session.cur
+    book = obs.get("possessions") or {}
+    if (not cell or obs.get("cell_id") != cell or not _recovery_window(session)
+            or not _number(book.get("max_hp")) or obs["hp"] < book["max_hp"] - 1
+            or not book.get("items_complete") or not belongings.item_count(book, 0xC)
+            or danger.assess(obs, session.turns)["in_danger"]):
+        return
+    for actor in obs.get("nearby") or ():
+        if actor.get("hostile") and not actor.get("dead") and (
+            actor.get("los") or not actor.get("pos") or math.dist(actor["pos"], obs["pos"]) <= 2000
+        ):
+            return
+    from vibqa.play import field_repair
+
+    session._kills_since_inspection = 0
+    result["maintenance"] = field_repair.maintain(session)
+    for key in ("steps", "frames"):
+        result[key] += result["maintenance"][key]
+
+
+def _duel_mode(session: Any) -> bool:
+    import os
+
+    opt = getattr(session, "opt", None)
+    return (
+        getattr(opt, "decision_mode", "") == "situation-v1"
+        and os.environ.get("VIBQA_OBS_EXT") == "1"
+        and os.environ.get("VIBQA_DUEL", "1") == "1"
+    )
+
+
 def attack(session: Any, ref: str, style: str = "auto") -> dict[str, Any]:
     # Guarded casts damage spells too, with the shield up between casts. DeepSeek v15bb
     # (`20261218_185342_52e7` t69) trained Block with a 4-damage sword swing against a 60-health
     # Timber Wolf while carrying Cold Touch (15), lost 52 HP for 18% of the wolf and fled.
+    if style in ("tactical", "guarded", "backpedal", "auto") and _duel_mode(session):
+        style = "duel"  # AI-352: situation-v1 with the combat sensors fights with the duel controller
+    if style == "duel":
+        # AI-352: the reactive melee controller (foe action, facing and reach read every few frames).
+        from vibqa.play import duel as _duel
+
+        pulled = _duel.pull(session, ref)  # AI-352: take it through a door, away from its sleeping kin
+        if pulled is not None and pulled["outcome"] != "pulled":
+            return pulled
+        result = _duel.duel(session, (pulled or {}).get("first") or ref)
+        if pulled is not None:
+            result["pull"] = dict(pulled["pull"])
+            if pulled.get("abort"):
+                result["pull"]["abort"] = pulled["abort"]  # crossing vetoed at the door: the audit sees why
+            for key in ("steps", "frames"):
+                result[key] += pulled[key]
+        if _number(session.cur.get("hp")) and session.cur["hp"] <= 0:
+            return result  # The death animation can leave the game in play mode for several steps.
+        if result["outcome"] == "outnumbered" or (result["outcome"] == "hp_low" and result.get("door")):
+            # AI-352: under the engagement planner an hp_low exit carries the verified way back to cleared
+            # ground; take it here instead of handing a live fight to the model.
+            cell0 = session.cur.get("cell_id")
+            # AI-352: two or more on us and losing. Through the door, fight whoever follows alone; with
+            # nobody following, wait there to full health before the model comes back for them.
+            esc = _duel.escape(session, result["door"])
+            result["escape"] = {k: v for k, v in esc.items() if k not in ("steps", "frames")}
+            for key in ("steps", "frames"):
+                result[key] += esc[key]
+            if esc["outcome"] == "pulled":
+                # sig_p44 t5282-t5559: both Blood Feast beasts followed through the door three times in a
+                # row; each follow-up duel left "outnumbered" again and the ping-pong took 166 HP to 0 with
+                # nothing dealt. A foe that follows through doors is not shaken off by another: fight it.
+                followers = session.__dict__.setdefault("_door_followers", set())
+                followers.update([esc["first"], *(result.get("engaged") or [])])
+                second = _duel.duel(session, esc["first"])
+                second["escape"] = result["escape"]
+                second["before"] = {k: result.get(k) for k in ("outcome", "engaged", "projected_left")}
+                for key in ("steps", "frames"):
+                    second[key] += result[key]
+                result = second
+            elif (esc["outcome"] not in ("escaped", "menu_opened")
+                  and str(session.cur.get("cell_id")) == str(cell0) and session.cur.get("mode") == 1
+                  and (near := _duel.hostiles(session.cur, 1500.0))):
+                # sig_p47 t3114-t3144: the walk to the door failed (escape_timeout) with both foes on us;
+                # control went back to the model, which walked through a door with them anyway. Still in
+                # the same cell with them close: fight on, and do not run from these two again.
+                followers = session.__dict__.setdefault("_door_followers", set())
+                followers.update(result.get("engaged") or [])
+                ppos = session.cur.get("pos") or [0, 0, 0]
+                nearest = min(near, key=lambda e: _duel._d3(ppos, e["pos"]))
+                second = _duel.duel(session, P.fmt_id(P.parse_hex_id(nearest["ref"])))
+                second["escape"] = result["escape"]
+                second["before"] = {k: result.get(k) for k in ("outcome", "engaged", "projected_left")}
+                for key in ("steps", "frames"):
+                    second[key] += result[key]
+                result = second
+            elif esc["outcome"] == "escaped":
+                if (waited := restore_after_kill(session)) is not None:
+                    result["wait"] = waited
+                    for key in ("steps", "frames"):
+                        result[key] += waited[key]
+        if not (SURVIVAL_LAB and getattr(getattr(session, "opt", None), "lab", False)):
+            cell = session.cur.get("cell_id")
+            _after_kill(session, result)
+            _check_equipment(session, result, cell)
+        return result
     use_magic = style in ("auto", "guarded", "backpedal", "tactical")
     spell, steps, frames = combat_magic.prepare(session, ref) if use_magic else (None, 0, 0)
     if session.cur.get("mode") != 1:

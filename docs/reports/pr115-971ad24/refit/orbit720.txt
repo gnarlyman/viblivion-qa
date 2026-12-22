@@ -1,0 +1,13 @@
+@repro Orbit release and immediate re-press
+@fps 240
+@view first
+player.SetAngle Z 0
+@wait 1s
+@expect player.GetAngle Z == 0 +- 0.1
+@wait 1.4s
+@screenshot held
+@wait 1.6s
+@print player.GetAngle Z
+@print player.IsThirdPerson
+@expect player.GetAngle Z == 34.3775 +- 0.2
+@screenshot end

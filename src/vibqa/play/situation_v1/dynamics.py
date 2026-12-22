@@ -282,9 +282,7 @@ def predict_exchange(
     # Hysteresis recommendation (calibrated for wounded / uncalibrated-prior caution)
     threshold = DISENGAGE_MARGIN_THRESHOLD if was_committed else COMMIT_MARGIN_THRESHOLD
     wounded_trade = state.player.hp_ratio < 0.55 and (p_win < 0.85 or exp_loss_3s > player_hp * 0.12)
-    if state.player.hp_ratio <= max(heal_reserve_ratio, 0.45) and (
-        state.player.instant_heal_potions > 0 or state.player.has_heal_spell
-    ):
+    if state.player.hp_ratio <= max(heal_reserve_ratio, 0.45) and state.player.instant_heal_potions > 0:
         rec = "heal_now"
     elif margin < DISENGAGE_MARGIN_THRESHOLD:
         rec = "disengage"

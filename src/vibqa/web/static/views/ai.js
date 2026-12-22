@@ -1,7 +1,7 @@
 /** AI Sessions: watch AI play sessions live (docs/AI_PLAY_DESIGN.md, "Live AI Sessions page").
  *
- * Cheap by design: one request at a time, conditional (ETag / 304), only while the tab is visible and
- * this view is mounted. The overview polls once a second; the selected session four times a second.
+ * One vitals stream per visible view. Slower metadata polls are conditional (ETag / 304):
+ * the overview polls once a second and the selected session four times a second.
  * Images are immutable URLs (browser-cached JPEGs), preloaded before they replace the shown one, and a
  * newer frame simply supersedes one still loading. Nothing here can slow a session or its game. */
 
@@ -114,12 +114,67 @@ function goldBadge(s) {
   return `<span class="ai-gold-pill mono" title="Gold carried now">${esc(s.gold.toLocaleString())} gold</span>`;
 }
 
+const VITALS = [["hp", "Health"], ["mp", "Magicka"], ["fatigue", "Stamina"]];
+
+function vitalsHtml(values = {}) {
+  return VITALS.map(([key, label]) => {
+    const current = values[key], max = values["max_" + key];
+    const known = Number.isFinite(current);
+    const pct = known && Number.isFinite(max) && max > 0
+      ? Math.round(Math.min(1, Math.max(0, current / max)) * 100) : null;
+    const text = pct != null ? pct + "%" : known ? Math.round(current) + " pts" : "—";
+    const estimate = key === "fatigue" && values.fatigue_estimated ? " · Maximum estimated from saved attributes" : "";
+    const hint = pct != null ? Math.round(current) + " / " + Math.round(max) + estimate
+      : known ? "Maximum unavailable" : "No reading";
+    return `<div class="ai-vital ai-vital-${key}" title="${label} · ${hint}">
+      <span>${label}</span><strong class="mono">${text}</strong>
+      <div class="ai-meter" aria-hidden="true"><div style="width:${pct ?? 0}%"></div></div>
+    </div>`;
+  }).join("");
+}
+
+// Keep the meters outside the card body so a metadata refresh can't reset a newer sample.
+function watchVitals(root) {
+  let stream, query = "";
+  const meters = new Map();
+  function paint(sid, values) {
+    const el = meters.get(sid);
+    if (!el || (values?.revision || 0) < Number(el.dataset.revision || 0)) return;
+    el.dataset.revision = values?.revision || 0;
+    const html = vitalsHtml(values);
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  }
+  function connect() {
+    stream?.close();
+    if (!query || !root.isConnected || document.hidden) return;
+    stream = new EventSource("/api/ai/vitals?" + query);
+    stream.onmessage = (event) => {
+      for (const [sid, values] of Object.entries(JSON.parse(event.data))) paint(sid, values);
+    };
+  }
+  const observer = new MutationObserver(() => {
+    if (root.isConnected) return;
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", connect);
+    stream?.close();
+  });
+  observer.observe(root.parentNode, { childList: true });
+  document.addEventListener("visibilitychange", connect);
+  return (sessions) => {
+    meters.clear();
+    for (const el of root.querySelectorAll(".ai-vitals[data-vitals-id]")) meters.set(el.dataset.vitalsId, el);
+    for (const s of sessions) paint(s.session_id, s.vitals ?? { hp: s.hp });
+    const ids = sessions.filter(s => s.active && s.vitals).map(s => s.session_id).sort();
+    const next = new URLSearchParams(ids.map(id => ["sid", id])).toString();
+    if (query !== next) { query = next; connect(); }
+  };
+}
+
 // ---- overview ----
 function cardBody(s) {
   const title = s.label || s.session_id;
   const stats = [
     s.turn !== undefined && s.turn !== null ? `turn ${s.turn}${s.max_turns ? "/" + s.max_turns : ""}` : "",
-    s.hp !== undefined && s.hp !== null ? `hp ${Math.round(s.hp)}` : "",
     s.guide_step ? `guide ${s.guide_step}` : "",
     s.t_ms && !s.max_active_ms ? `game ${fmtMs(s.t_ms)}` : "",
     timeLimits(s),
@@ -148,6 +203,7 @@ function cardHtml(s) {
         <div class="live-frame is-empty">No frame yet</div>
         <span class="live-chip hidden"><span class="pulse-dot"></span>LIVE</span>
       </div>
+      <div class="ai-vitals" data-vitals-id="${esc(s.session_id)}"></div>
       <div class="live-card-body">${cardBody(s)}</div>
     </a>`;
 }
@@ -180,9 +236,10 @@ function patchGrid(grid, sessions) {
 function recentTable(rows) {
   if (!rows.length) return emptyState("No finished sessions yet");
   return `<div class="table-wrap"><table class="data-table"><thead><tr>
-    <th>Session</th><th>Build</th><th>Location</th><th>Goal</th><th>Model</th><th>Outcome</th><th>What it did</th><th>Goal</th><th>Stop</th><th class="num">Turns</th><th class="num">Level</th><th>Finished</th>
+    <th>Session</th><th>Final vitals</th><th>Build</th><th>Location</th><th>Goal</th><th>Model</th><th>Outcome</th><th>What it did</th><th>Goal</th><th>Stop</th><th class="num">Turns</th><th class="num">Level</th><th>Finished</th>
   </tr></thead><tbody>${rows.map((s) => `<tr>
     <td><a class="mono" href="#ai?s=${encodeURIComponent(s.session_id)}">${esc(s.label || s.session_id)}</a></td>
+    <td><div class="ai-vitals">${vitalsHtml(s.vitals)}</div></td>
     <td>${buildBadge(s) || "–"}</td>
     <td class="ai-recent-place">${esc(s.location || "–")}</td>
     <td>${esc(s.goal || "")}</td><td class="mono">${esc(s.model || "")}${s.driver ? ` / ${esc(s.driver)}` : ""}</td>
@@ -210,6 +267,7 @@ async function renderList(root) {
   const head = root.querySelector(".ai-head");
   const activeHead = root.querySelector(".ai-active-head");
   const grid = root.querySelector(".ai-grid");
+  const updateVitals = watchVitals(root);
   const recent = root.querySelector(".ai-recent");
   const url = "/api/ai/sessions?recent=24";
   let recentHtml = "";
@@ -219,6 +277,7 @@ async function renderList(root) {
     activeHead.innerHTML = cardHead("Active", { meta: `${n} session${n === 1 ? "" : "s"}` });
     if (!n) grid.innerHTML = emptyState("No AI sessions running", "Start a run above or continue from a saved session.");
     else { if (grid.querySelector(".empty-state")) grid.innerHTML = ""; patchGrid(grid, data.active); }
+    updateVitals(data.active);
     const r = recentTable(data.recent);
     if (r !== recentHtml) { recent.innerHTML = r; recentHtml = r; }
   };
@@ -458,7 +517,6 @@ function obsPanel(o) {
   if (o.stalled) rows.push(["Stall", esc(o.stalled)]);
   if (o.hud?.length) rows.push(["HUD", esc(o.hud.join(" · "))]);
   if (o.compass?.length) rows.push(["Compass", o.compass.map((m) => `<span class="mono">#${m.marker} ${m.bearing_deg}°${m.through_door ? " door" : ""}</span>`).join(" ")]);
-  if (o.mp != null) rows.push(["Magicka", `${esc(o.mp)}${o.max_mp ? " / " + esc(o.max_mp) : ""}`]);
   if (o.carry_weight != null) rows.push(["Carry", `${esc(o.carry_weight)}${o.carry_capacity ? " / " + esc(o.carry_capacity) : ""}`]);
   if (o.body) rows.push(["Body", Object.entries(o.body).map(([k, v]) => `<span class="mono">${esc(k)}=${esc(v)}</span>`).join(" ")]);
   if (o.cell) rows.push(["Place", `${esc(o.place || "")} <span class="mono">${esc(o.cell)}${o.interior ? " interior" : ""} ${o.pos ? o.pos.map((x) => Math.round(x)).join(", ") : ""}</span>`]);
@@ -481,8 +539,12 @@ function eventRow(ev) {
 async function renderDetail(root, sid) {
   root.innerHTML = `<div class="ai-detail-head"></div>
     <div class="ai-detail">
-      <section class="card ai-view"><div class="ai-view-media"><img class="ai-live" alt="Latest frame"></div><div class="ai-view-meta mono"></div></section>
-      <section class="card ai-side"><div class="ai-stats"></div>${characterSections()}
+      <section class="card ai-view"><div class="ai-vitals" data-vitals-id="${esc(sid)}"></div><div class="ai-view-media"><img class="ai-live" alt="Latest frame"></div><div class="ai-view-meta mono"></div></section>
+      <section class="card ai-side"><div class="ai-stats"></div>
+        <details class="ai-sheet ai-equipment" hidden open>
+          <summary><strong>Equipped Gear</strong><span></span></summary>
+          <div class="ai-sheet-body"></div>
+        </details>${characterSections()}
         <details class="ai-sheet ai-goals" hidden open>
           <summary><strong>AI goals</strong><span></span></summary>
           <div class="ai-sheet-body"></div>
@@ -513,12 +575,15 @@ async function renderDetail(root, sid) {
     }
   });
   const img = root.querySelector(".ai-live");
+  const updateVitals = watchVitals(root);
   const meta = root.querySelector(".ai-view-meta");
   const stats = root.querySelector(".ai-stats");
+  const equipmentEl = root.querySelector(".ai-equipment");
   const character = root.querySelector(".ai-character");
   const goals = root.querySelector(".ai-goals");
   const situationEl = root.querySelector(".ai-situation");
   let planKey;
+  let equipmentKey;
   let characterKey;
   let situationKey;
   const obs = root.querySelector(".ai-obs-wrap");
@@ -534,6 +599,7 @@ async function renderDetail(root, sid) {
   let previousPassage;
   const apply = (d) => {
     const s = d.session;
+    updateVitals([s]);
     const h = pageHeader({
       eyebrow: ["AI Sessions", s.location || d.observation?.place].filter(Boolean).join(" · "),
       title: s.label || s.session_id,
@@ -550,7 +616,6 @@ async function renderDetail(root, sid) {
     const sh = `<div class="stat-row">${[
       `<div class="ai-location ai-location-now"><span class="stat-label">Location</span><strong>${esc(s.location || d.observation?.place || "–")}</strong></div>`,
       statTile("Turn", esc(s.turn ?? "–"), s.max_turns ? `of ${esc(s.max_turns)}` : ""),
-      statTile("Health", s.hp !== undefined && s.hp !== null ? esc(Math.round(s.hp)) : "–"),
       statTile("Gold", Number.isFinite(s.gold) ? `<span class="ai-gold-value">${esc(s.gold.toLocaleString())}</span>` : "\u2013", "carried now"),
       statTile("Level", esc(s.level ?? "–"), d.character?.ready_to_level_up ? "Ready to level up" : ""),
       statTile("Model", `<span style="font-size:13px">${esc(s.model || "")}</span>`, esc(s.driver || "")),
@@ -560,6 +625,38 @@ async function renderDetail(root, sid) {
       d.breadcrumb_batch ? `<div class="ai-card-line">Breadcrumbs · ${esc(d.breadcrumb_batch.available)} available · batch <span class="mono">${esc(String(d.breadcrumb_batch.sha256).slice(0, 8))}</span></div>` : ""}${
       s.waiting_reason ? `<div class="ai-card-line is-warn">${esc(s.waiting_reason)}</div>` : ""}`;
     if (sh !== statsHtml) { stats.innerHTML = sh; statsHtml = sh; }
+    const eqJson = JSON.stringify(d.equipment || null);
+    if (eqJson !== equipmentKey) {
+      equipmentKey = eqJson;
+      if (!d.equipment) {
+        equipmentEl.hidden = true;
+      } else {
+        equipmentEl.hidden = false;
+        const eq = d.equipment;
+        const wNames = (eq.weapons || []).map((w) => w.name).join(", ") || "Unarmed";
+        equipmentEl.querySelector("summary span").textContent = [
+          wNames,
+          `${eq.heavy_count ?? 0} Heavy / ${eq.light_count ?? 0} Light`,
+          `${eq.base_armor_total ?? 0} base AR`,
+          eq.turn != null ? `live T${eq.turn}` : "live",
+        ].join(" · ");
+        const wRows = (eq.weapons || []).map((w) =>
+          `<li><strong>${esc(w.name)}</strong> <span class="mono">(${esc(w.skill)} · dmg ${esc(w.damage)} · spd ${esc(w.speed)}${w.two_handed ? " · 2H" : ""})</span></li>`
+        ).join("") || `<li class="muted">Unarmed</li>`;
+        const aRows = (eq.armor || []).map((a) => {
+          const kindTone = a.kind === "Heavy" ? "info" : "warn";
+          const slotStr = (a.slots || []).join("/");
+          return `<li>${badge(kindTone, a.kind)} <strong>${esc(a.name)}</strong> <span class="mono">${esc(slotStr)} · AR ${esc(a.base_armor)}</span></li>`;
+        }).join("") || `<li class="muted">No armor equipped</li>`;
+        const oRows = (eq.other || []).length
+          ? `<div class="ai-card-line">Other · ${(eq.other || []).map((o) => esc(o.name)).join(", ")}</div>`
+          : "";
+        equipmentEl.querySelector(".ai-sheet-body").innerHTML = `
+          <div class="ai-card-line"><strong>Weapons</strong><ul>${wRows}</ul></div>
+          <div class="ai-card-line"><strong>Armor</strong><ul>${aRows}</ul></div>
+          ${oRows}`;
+      }
+    }
     const plan = JSON.stringify(d.plan || null);
     if (plan !== planKey) {
       updateGoals(goals, d.plan, s.session_id);

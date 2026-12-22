@@ -1,0 +1,76 @@
+== 2006-04-20 03:48:33  Autonomous door route  (C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\npc2.txt)
+   Autonomous door route: 128 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\npc2.txt
+   Recovery save: .\Saves\Repro_00006E70_628012A8\Restore.ess (load "Repro_00006E70_628012A8\Restore")
+   fixed step 1/60 s
+   0005101A.GetPos X = 110.7072
+   0005101A.GetPos Y = 308.4155
+   player.GetPos X = -60.0000
+   player.GetPos Y = 308.4000
+   PASS  0005101A.GetOpenState = 3.0000  (expected == 3)
+   screenshot Repro_closed.png
+   PASS  00185FE1.GetPos X = 269.8513  (expected > 180)
+   00185FE1.GetPos Y = 308.3589
+   PASS  0005101A.GetOpenState = 3.0000  (expected == 3)
+   PASS  0005101A.GetOpenState = 2.0000  (expected == 2)
+   screenshot Repro_opening.png
+   PASS  0005101A.GetOpenState = 1.0000  (expected == 1)
+   PASS  00185FE1.GetPos X = 74.3866  (expected < 105)
+   screenshot Repro_crossed.png
+   PASS  0005101A.GetOpenState = 1.0000  (expected == 1)
+   player.GetPos X = 164.0000
+   player.GetPos Y = 431.0000
+   00185FE1.GetPos X = 175.6058
+   00185FE1.GetPos Y = 138.5772
+   screenshot Repro_openleaf.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 175.7909
+   00185FE1.GetPos Y = 139.0592
+   screenshot Repro_leaf1.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 176.0312
+   00185FE1.GetPos Y = 140.8758
+   screenshot Repro_leaf2.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 174.5070
+   00185FE1.GetPos Y = 134.3889
+   screenshot Repro_leaf3.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 172.9358
+   00185FE1.GetPos Y = 132.8491
+   screenshot Repro_leaf4.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 174.6042
+   00185FE1.GetPos Y = 134.4874
+   screenshot Repro_leaf5.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 176.0676
+   00185FE1.GetPos Y = 137.4033
+   screenshot Repro_leaf6.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 173.5626
+   00185FE1.GetPos Y = 133.5468
+   screenshot Repro_leaf7.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 172.7727
+   00185FE1.GetPos Y = 131.8313
+   screenshot Repro_leaf8.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 173.1344
+   00185FE1.GetPos Y = 134.3317
+   screenshot Repro_leaf9.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 172.9919
+   00185FE1.GetPos Y = 132.7022
+   screenshot Repro_leaf10.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 173.2285
+   00185FE1.GetPos Y = 133.2617
+   screenshot Repro_leaf11.png
+   0005101A.GetOpenState = 1.0000
+   00185FE1.GetPos X = 172.7571
+   00185FE1.GetPos Y = 133.9360
+   screenshot Repro_leaf12.png
+   FAIL  0005101A.GetOpenState = 1.0000  (expected == 3)
+   FAIL  00185FE1.GetPos Y = 130.4789  (expected > 270)
+   Autonomous door route: FAIL (7 passed, 2 failed, 0 errors)
+

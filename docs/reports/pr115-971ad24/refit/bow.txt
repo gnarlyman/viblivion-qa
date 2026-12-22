@@ -1,0 +1,37 @@
+@repro First-person bow zoom with ParticleShader
+@fps 240
+@view first
+tgm
+player.SetAV Magicka 6000
+player.SetAV Marksman 60
+@ref atr = player.PlaceAtMe 000bb9db 1 180 0
+tai
+player.AddSpell 000a97f3
+SelectPlayerSpell 000a97f3
+player.AddItem 000733d9 1
+player.AddItem 000cd542 20
+player.EquipItem 000733d9
+player.EquipItem 000cd542
+@wait 0.4s
+@press cast
+@wait 0.1s
+@release cast
+@wait 1.2s
+@press ready
+@wait 0.1s
+@release ready
+@wait 0.8s
+@press attack
+@wait 1.1s
+@press block
+@wait 0.10s
+@screenshot bow_zoom_mid_in
+@wait 0.35s
+@screenshot bow_zoom_held
+@release block
+@wait 0.10s
+@screenshot bow_zoom_mid_out
+@wait 0.30s
+@release attack
+@wait 0.2s
+@expect player.IsThirdPerson == 0

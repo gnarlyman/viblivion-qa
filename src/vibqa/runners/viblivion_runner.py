@@ -58,17 +58,26 @@ from vibqa.runners.console_autoclose import (
 )
 from vibqa.runners.retail_oracle import capture_inputs_fingerprint, retail_inputs_current
 from vibqa.sandbox import (
-    create_junction,
     diff_host_snapshots,
     file_sha256,
     host_watch_roots,
     ini_overrides_dict,
     normalize_ini_overrides,
+    normalize_scenario_mod_overlays,
+    normalize_scenario_plugins,
     safe_remove_sandbox,
+    scenario_testfile_ini_overrides,
     snapshot_host_dirs,
+    stage_sandbox_data,
     write_instance_ini,
+    write_instance_plugins,
 )
-from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
+from vibqa.scenarios import (
+    get_current_scenario,
+    load_scenario_index,
+    resolve_save_checkpoints,
+    resolve_scenario_mod_config,
+)
 from vibqa.script_paste import expand_paste
 from vibqa.weather_sync import apply_weather_pin_shifts, repro_weather_pin_skip_reason
 
@@ -1964,8 +1973,17 @@ def run_viblivion_scenario(
             sdl_dst.replace(sdl_real_dst)
             shutil.copy2(cfg.shim_dll, sdl_dst)
 
-        for name in ("Plugins.txt", "DLCList.txt"):
-            shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
+        raw_plugins, raw_overlays = resolve_scenario_mod_config(cfg.scenarios_dir, scenario_name)
+        extra_plugins = normalize_scenario_plugins(raw_plugins or scenario.get("plugins"))
+        mod_overlays = normalize_scenario_mod_overlays(
+            raw_overlays or scenario.get("mod_overlays"), artifacts_root=cfg.artifacts_root
+        )
+        write_instance_plugins(
+            cfg.sandbox_config_dir / "Plugins.txt",
+            sandbox_dir,
+            extra_plugins=extra_plugins,
+        )
+        shutil.copy2(cfg.sandbox_config_dir / "DLCList.txt", sandbox_dir / "DLCList.txt")
         staged_save = sandbox_saves / "weye.ess"
         if probe_save is None:
             shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", staged_save)
@@ -2095,11 +2113,9 @@ def run_viblivion_scenario(
         shots_msg = harness_shots_message(shots_encoding)
         if shots_msg:
             print(f"[harness_shots] {scenario_name}: {shots_msg}", flush=True)
-        if mode_norm == "shim":
-            # H-74: Retail presents on the game thread; with viblivion's command-stream worker the
-            # shot shows an older queued frame (1-2 behind) and shim_state is sampled mid-update.
-            # Scenario and user overrides come later and still win.
-            overrides = [*overrides, ("Display", "iRHIWorkerThreads", "0")]
+        # Keep viblivion's player-default threading enabled (RenderThread=1, Display:iRHIWorkerThreads=1)
+        # under main_thread_clock (H-280). Per-scenario overrides (e.g. s_alt_f4_quit_flash) and explicit
+        # --ini Display:iRHIWorkerThreads=0 overrides still apply below.
         scenario_ini_overrides = _resolve_scenario_viblivion_ini_overrides(cfg, scenario_name)
         if scenario_ini_overrides or user_overrides:
             overrides = [*overrides, *scenario_ini_overrides, *user_overrides]
@@ -2129,9 +2145,9 @@ def run_viblivion_scenario(
             width=width,
             height=height,
             engine="viblivion",
-            extra_overrides=overrides,
+            extra_overrides=[*overrides, *scenario_testfile_ini_overrides(extra_plugins)],
         )
-        create_junction(sandbox_dir / "Data", cfg.game_dir / "Data")
+        stage_sandbox_data(sandbox_dir / "Data", cfg.game_dir / "Data", mod_overlays=mod_overlays)
 
         strip_prefixes = (
             "VK_RHI_",

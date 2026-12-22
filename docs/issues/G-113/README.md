@@ -5,7 +5,8 @@
 | **ID** | `G-113` |
 | **Domain** | Game Issue (`viblivion`) — ImageSpace / Shader Config (`4dcc07ff`), `HDRShader` Eye Adaptation (`HDR006.pso`), & RHI `X8R8G8B8` Opaque Alpha (`Bug B`) |
 | **Category / Title** | Widespread Extreme Brightness / Over-Exposure Audit (Stacked `HDR + Bloom` on Existing & Default `Oblivion.ini`, Interior `fAlphaAddInterior=0.50`, High-FPS Eye Adaptation & `G-112`/`G-109` Window Glow) |
-| **Status** | **FORK PR OPEN — [`gnarlyman/viblivion#9`](https://github.com/gnarlyman/viblivion/pull/9) (`7770ce6`; Root Causes Proven Across 22 Controlled Runs & Verified)** |
+| **Status** | **Open** [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (`26d9fd5`). The fork changes HDR and Bloom defaults, eye adaptation at 240 Hz and opaque alpha with MSAA. |
+| **Earlier tests** | The initial `7770ce6` investigation used 22 controlled runs. |
 | **Tested Builds** | Retail `Oblivion.exe 1.2.0416` (`Oblivion.unpacked.exe`) vs clean `origin/main` `58815c5` (`build_id=121`, `E:\ViblivionQA\builds\main-58815c5\Oblivion64.exe`) vs local prototype `g113-proto-1` |
 | **Related Issues** | [`G-99`](../G-99/README.md) (`Bug A` & `Bug B`), [`G-112`](../G-112/README.md), [`G-109`](../G-109/README.md), [`G-20`](../G-20/README.md) ([PR #54](https://github.com/new-coke/viblivion/pull/54)), [`G-80`](../G-80/README.md) ([PR #91](https://github.com/new-coke/viblivion/pull/91)) |
 | **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |

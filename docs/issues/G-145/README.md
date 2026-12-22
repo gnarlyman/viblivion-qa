@@ -1,7 +1,7 @@
 # G-145: loading a save with an arrow stuck in a missing target crashes (x64)
 
 - **Domain:** Game Issue (`viblivion`) / 64-bit / x64 (pointer half-written on load).
-- **Status:** FIX ON FORK PR [#33](https://github.com/gnarlyman/viblivion/pull/33) (branch `fix/arrow-collidee-load`, `d5513f8`). Found 2026-12-16 by the 64-bit audit.
+- **Status** — **Merged** [#128](https://github.com/new-coke/viblivion/pull/128) (`eac99b9`). Loading a stuck arrow after removing its target plugin crashed 5/5 times. All five fix runs loaded and exited cleanly.
 - **Where:** `src/Oblivion/AI/ArrowProjectile.cpp:954-956`, `ArrowProjectile::LoadGame`.
   - `LoadNumericID((UInt32*)&ref, 4)` writes only the low 4 bytes of an 8-byte `TESObjectREFR*` local.
   - The high half keeps stack bytes (the arrow's saved rotation).

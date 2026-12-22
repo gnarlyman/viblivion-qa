@@ -1,0 +1,19 @@
+@repro S-22 v2 ExpressionParser::ParseArgs & ExpressionEvaluator::ExtractArgs overflow m_args[20] (23-24 args)
+; Test 23-arg RunScriptLine, 23-arg SetMenuFloatValue, and 24-arg SetNthRankNameEX inside eval/Print.
+; m_args[20] overwrites m_params, m_args[21] overwrites m_numArgsExtracted/m_baseOffset,
+; m_args[22] overwrites m_parent, m_args[23] overwrites script.
+@fps 60
+@keep
+stopquest Tutorials
+stopquest MQ01
+@wait 0.5s
+@echo Testing S-22a: 23-arg RunScriptLine via eval
+eval RunScriptLine "%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g" 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 0 0
+@wait 0.5s
+@echo Testing S-22b: 23-arg SetMenuFloatValue via Print
+Print (SetMenuFloatValue "%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g" 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 1)
+@wait 0.5s
+@echo Testing S-22c: 24-arg SetNthRankNameEX via eval
+eval SetNthRankNameEX "%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g%g" 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 0000000A 0 0
+@wait 1s
+@echo Done: S-22 v2 did not crash.

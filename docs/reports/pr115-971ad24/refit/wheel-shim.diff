@@ -1,0 +1,34 @@
+--- a/tools/vib_shim/vib_sdl2_shim.cpp
++++ b/tools/vib_shim/vib_sdl2_shim.cpp
+@@ -492,6 +492,7 @@
+     EV_FACE     = 6,
+     EV_CLIPBOARD = 7,
+     EV_PAD_AXIS = 8,
++    EV_REFIT_WHEEL = 9,
+ };
+ 
+ static const int kMaxClipTexts = 64;
+@@ -657,6 +658,8 @@
+             AddEvent(adj, EV_KEY_DOWN, (int)strtol(p, nullptr, 0), 0);
+         } else if (strcmp(verb, "key_up") == 0) {
+             AddEvent(adj, EV_KEY_UP, (int)strtol(p, nullptr, 0), 0);
++        } else if (strcmp(verb, "wm_wheel") == 0) {
++            AddEvent(adj, EV_REFIT_WHEEL, (int)strtol(p, nullptr, 0), 0);
+         } else if (strcmp(verb, "mouse_move") == 0) {
+             int dx = (int)strtol(p, &e, 0);
+             int dy = (int)strtol(e, nullptr, 0);
+@@ -3003,6 +3006,14 @@
+             padChanged |= ok;
+             ShimLog("IN f=%lld rel=%lld pad axis=%d value=%d ok=%d",
+                     (long long)g_frame, (long long)relFrame, ev.a, ev.b, (int)ok);
++        } else if (ev.type == EV_REFIT_WHEEL) {
++            struct Wheel { Uint32 type, stamp, window, which; int x, y; Uint32 dir; float preciseX, preciseY; };
++            Wheel evt{SDL_MOUSEWHEEL_EVENT, ts, 1, 0, 0, ev.a/120, 0, 0.0f, ev.a/120.0f};
++            SDL_Event_Abi sev{};
++            static_assert(sizeof(evt) <= sizeof(sev));
++            memcpy(&sev, &evt, sizeof(evt));
++            PushSynthEvent(sev);
++            ShimLog("IN f=%lld rel=%lld wheel y=%d", (long long)g_frame, (long long)relFrame, evt.y);
+         } else if (ev.type == EV_MOUSE_MOVE) {
+             g_mouseDx += ev.a;
+             g_mouseDy += ev.b;

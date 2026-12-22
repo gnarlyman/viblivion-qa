@@ -26,8 +26,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys; 8: open_by_default (removed)
-INDEX_VERSION = 8
+# 4: load_doors; 5: door_approach; 6: lock_keys; 7: reciprocal_lock_keys; 8: open_by_default (removed);
+# 9: door_rot
+INDEX_VERSION = 9
 # Base record types whose FULL a player can see under the crosshair or in a list.
 NAMED_TYPES = {
     b"ACTI",
@@ -76,6 +77,9 @@ class NameIndex:
     door_approach: dict[str, list[float]] = field(default_factory=dict)
     lock_keys: dict[str, str] = field(default_factory=dict)
     reciprocal_lock_keys: dict[str, str] = field(default_factory=dict)
+    # Door reference -> z rotation (radians). A tall door's model can stand well off its pivot
+    # along its own axes: the Citadel Hall Door (base 000182E8) is used 60-400 units out on local +x.
+    door_rot: dict[str, float] = field(default_factory=dict)
 
     def name_of(self, ref: str | None, base: str | None) -> str | None:
         for key in (ref, base):
@@ -165,6 +169,7 @@ def build_index(esm_path: Path) -> NameIndex:
     ref_xtel_pos: dict[int, tuple[float, float, float, float]] = {}
     ref_base: dict[int, int] = {}
     ref_pos: dict[int, tuple[float, float]] = {}
+    ref_rot: dict[int, float] = {}
     cell_grid: dict[tuple[int, int, int], int] = {}  # (world, x, y) -> cell
     cell_regions: dict[int, list[int]] = {}
     region_map: dict[int, tuple[int, str]] = {}  # region -> (priority, map name)
@@ -264,6 +269,8 @@ def build_index(esm_path: Path) -> NameIndex:
                             ref_xtel_pos[fid] = (x, y, z, rz)
                     elif k == b"DATA" and len(v) >= 8:
                         ref_pos[fid] = struct.unpack_from("<ff", v)
+                        if len(v) >= 24:
+                            ref_rot[fid] = struct.unpack_from("<f", v, 20)[0]
 
     # Skip the TES4 header record, then walk the top-level groups.
     _, hsize, _, _ = _REC.unpack_from(buf, 0)
@@ -320,6 +327,11 @@ def build_index(esm_path: Path) -> NameIndex:
         door_approach=approach,
         lock_keys=lock_keys,
         reciprocal_lock_keys=reciprocal_lock_keys,
+        door_rot={
+            f"{fid:08X}": round(rz, 4)
+            for fid, rz in ref_rot.items()
+            if ref_base.get(fid) in door_bases and fid not in ambiguous_refs and math.isfinite(rz)
+        },
     )
 
 
@@ -340,6 +352,7 @@ def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
             door_approach=doc.get("door_approach", {}),
             lock_keys=doc.get("lock_keys", {}),
             reciprocal_lock_keys=doc.get("reciprocal_lock_keys", {}),
+            door_rot=doc.get("door_rot", {}),
         )
     idx = build_index(p)
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -355,6 +368,7 @@ def load_index(esm_path: Path, cache_dir: Path) -> NameIndex:
                 "door_approach": idx.door_approach,
                 "lock_keys": idx.lock_keys,
                 "reciprocal_lock_keys": idx.reciprocal_lock_keys,
+                "door_rot": idx.door_rot,
             }
         ),
         encoding="utf-8",

@@ -1,0 +1,41 @@
+
+===== PR new-coke/viblivion#71 (files: src/TESShared/TESObjectREFR.cpp) =====
+diff --git a/src/TESShared/TESObjectREFR.cpp b/src/TESShared/TESObjectREFR.cpp
+index 68e14bdf..08161742 100644
+--- a/src/TESShared/TESObjectREFR.cpp
++++ b/src/TESShared/TESObjectREFR.cpp
+@@ -7484,7 +7484,9 @@ bool TESObjectREFR::GetDistant3DDataFromFile(TESFile* apFile, DISTANT_3D_REF_DAT
+             {
+                 UInt32 irefID = 0;
+                 apFile->GetChunkData(irefID);
+-                apData->pBaseObj = (TESBoundObject*)TESForm::GetFormByNumericID(irefID);
++                // NAME in a REFR uses this file's master table.
++                TESForm::AddCompileIndex(irefID, apFile);
++                apData->pBaseObj = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(irefID));
+                 break;
+             }
+             case 0x444F4C58:
+
+===== PR gnarlyman/viblivion#15 (files: src/TESShared/TESObjectREFR.cpp) =====
+diff --git a/src/TESShared/TESObjectREFR.cpp b/src/TESShared/TESObjectREFR.cpp
+index 7846fdd1..105b14f4 100644
+--- a/src/TESShared/TESObjectREFR.cpp
++++ b/src/TESShared/TESObjectREFR.cpp
+@@ -3220,6 +3220,17 @@ TESObjectREFR::~TESObjectREFR()
+         if (pSaveCell)
+             pSaveCell->RemoveReference(this);
+     }
++#ifdef VIBLIVION
++    // Data clearing skips the unlink above and leaves each persistent cell to delete
++    // its own references. Anything that deletes one first, such as demoting a fading
++    // summon, would leave it in that cell's list to be deleted again with its worldspace.
++    if (pDataHandler && pDataHandler->GetClearingData() && !GetTemporary())
++    {
++        TESObjectCELL* pPersistentCell = m_Extra.GetPersistentCell();
++        if (pPersistentCell)
++            pPersistentCell->UnlinkReference(this);
++    }
++#endif
+     if (InterfaceManager::Instance(0, 1))
+         InterfaceManager::Instance(0, 1)->ClearReferencePointers(this);
+     if (Main::pDebugTextReference == this)

@@ -1,0 +1,9 @@
+@repro S-18 ArrayVarMap::Load unbounded std::set arrayID gap-fill OOM hang
+@fps 60
+@keep
+@wait 0.5s
+@echo About to load s18_arvr (expect OOM/hang inside ArrayVarMap::Load)
+load s18_arvr
+@wait load
+@wait 1s
+@echo Done: S-18 did not hang/OOM.

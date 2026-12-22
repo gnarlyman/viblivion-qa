@@ -1,0 +1,367 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-au04-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lock defense: ShadowSceneNode.cpp:746 defines `bool ShadowSceneNode::bEnableSSNCrit = true;` under `#ifdef VIBLIVION`, and `TESObjectLIGH::GenDynamic` (src/TESShared/TESLight.cpp:918-926) acquires `ShadowSceneNode::SSNCrit` around `ShadowSceneNode::AddLight(plight, false)`.",
+          "2. Render-thread barrier defense: `ShadowSceneNode::AddLight` (ShadowSceneNode.cpp:899), `ShadowSceneNode::UpdateQueuedLight` (ShadowSceneNode.cpp:168), and `ShadowSceneLight::AddTriGeom` (ShadowSceneLight.cpp:767) invoke `RenderThreadTouch(RT_TOUCH_LIGHTS)` before mutating `lLightList`, `lGeomList`, or `BSShaderLightingProperty::kLights`.",
+          "3. Thread-reachability defense: `QueuedReference::BackgroundClone` (ModelLoader.cpp:4248) skips actors (`!pRef->IsActor()`), so check whether `BackgroundCloneThread` ever clones `TESObjectLIGH` references."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by exhaustive `SSNCrit` callsite scan across `var/audit_tree/src`: `ShadowSceneNode::SSNCrit` is NEVER acquired by `ShadowSceneNode::OnVisible` (ShadowSceneNode.cpp:563-661, running on `RenderThread` and walking `lLightList` while invoking `RemoveLight` at line 585 and `ReorderLightPriority` `RemovePos`/`InsertBefore` at lines 549-550), `ShadowSceneNode::UpdateQueuedObjectLighting` (ShadowSceneNode.cpp:211-241, called on `RenderThread` AFTER `RenderThreadRelease()` at Main.cpp:3689), `ShadowSceneNode::RemoveLight(ShadowSceneLight*)` (518-529), `ShadowSceneNode::RemoveLight(NiLight*)` (815-839, called on `MainThread` by `TESObjectREFR::RemoveLight`/`KillLight` at TESObjectREFR.cpp:2172,2188), `TESObjectREFR::AddLight` (TESObjectREFR.cpp:2151 -> `ShadowSceneNode::AddLight` without `SSNCrit`), `ShadowSceneNode::GetLuminanceAtPoint` (280-299, called on `MainThread` by `MiddleHighProcess.cpp:5762`), or `ShadowSceneNode::RemoveAllLights` (665). Worse, open PR `gnarlyman/viblivion#16` reverts `bEnableSSNCrit = true` back to `false` (0), and open PR `new-coke/viblivion#115` adds another unlocked `lLightList` walk in `ShadowSceneNode::OnVisible`. 2. Refuted by `src/Oblivion/Misc/Main.cpp:1073-1076`: `RenderThreadTouch` checks `if (!g_bRtBusy.load(...) || std::this_thread::get_id() != g_kRtMainId.load(...)) return;` \u2014 it is a complete NO-OP when called on `BackgroundCloneThread`! 3. Refuted by `src/TESShared/ModelLoader.cpp:3463-3465, 4248-4249` and `src/TESShared/TES.cpp:2607-2620`: `TES::CanAttach3D` explicitly returns `true` for `type == 0x1A` (`LIGH_ID`), so `BackgroundCloneThread` runs `pRef->Load3D() -> TESObjectLIGH::Clone3D (TESLight.cpp:592) -> TESObjectLIGH::GenDynamic (TESLight.cpp:923) -> ShadowSceneNode::AddLight -> UpdateQueuedLight`. Concurrent `RemoveLight`/`RemovePos` calls `NiTPointerAllocator<UInt32>::Deallocate` (NiTPointerAllocator.cpp:29), overwriting `item->m_pkNext` (+0x00) with global `ms_pkFreeMem` while `BackgroundCloneThread` and `RenderThread`/`MainThread` traverse `lLightList` and `BSShaderLightingProperty::kLights` (and `UpdateQueuedLight` walks live `ShadowSceneNode::m_kChildren` while `MainThread` attaches/detaches cell quad nodes without `SSNCrit`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ShadowSceneNode::AddLight on BackgroundCloneThread bypasses main-thread-only RenderThreadTouch and races unlocked lLightList, scenegraph children, and BSShaderLightingProperty::kLights on RenderThread and MainThread",
+        "domain_classification": "Game Issue (viblivion) / Multi-threaded Render & Background Clone Synchronization",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RENDER_RESOURCE",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(new-coke/viblivion#115, gnarlyman/viblivion#16)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/ModelLoader.cpp:3463-3465, 4248-4249 & src/TESShared/TES.cpp:2616): Exterior/cell streaming queues a non-actor `TESObjectLIGH` (`type == 0x1A`) reference onto `BackgroundCloneThread::pCloneReferencesQueue`; `BackgroundCloneThread` pops it and invokes `pRef->Load3D() -> TESObjectLIGH::Clone3D -> TESObjectLIGH::GenDynamic` (`TESLight.cpp:592, 920-923`).",
+          "T1 (src/BSShader/ShadowSceneNode.cpp:895-914, 165-187 & src/Oblivion/Misc/Main.cpp:1073-1076): `BackgroundCloneThread` acquires `SSNCrit` and calls `ShadowSceneNode::AddLight(plight, false)`. `RenderThreadTouch(RT_TOUCH_LIGHTS)` at lines 899 and 168 (and `ShadowSceneLight::AddTriGeom` at `ShadowSceneLight.cpp:767`) checks `std::this_thread::get_id() != g_kRtMainId` and returns immediately without waiting for `RenderThread`.",
+          "T2 (src/BSShader/ShadowSceneNode.cpp:153-160, 914, 177-186): `BackgroundCloneThread` walks `lLightList` (`GetLight`), mutates `lLightList.AddTail(spEntry)`, walks `ShadowSceneNode::m_kChildren` (`GetChildCount`/`GetAt`), and recursively mutates `BSShaderLightingProperty::kLights` (`AddLight`) on live world `NiTriBasedGeom` nodes.",
+          "T3 (src/BSShader/ShadowSceneNode.cpp:569-597, 659 & src/Oblivion/Misc/Main.cpp:3689 & src/TESShared/TESObjectREFR.cpp:2151, 2172, 2188): Concurrently, WITHOUT acquiring `SSNCrit`, `RenderThread` executes `ShadowSceneNode::OnVisible` (`lLightList` walk, `RemoveLight`, and `ReorderLightPriority` `RemovePos`/`InsertBefore`), `FinishAccumulating` (walking `BSShaderLightingProperty::kLights` via single member cursor `kLightListIterator`), and post-release `UpdateQueuedObjectLighting` (`Main.cpp:3689`), while `MainThread` calls `TESObjectREFR::RemoveLight`/`KillLight`/`AddLight` and `MiddleHighProcess.cpp:5762` `GetLuminanceAtPoint`.",
+          "T4 (src/Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.cpp:25-33): `RemoveLight` or `ReorderLightPriority::RemovePos` deallocates a `NiTListItem`, overwriting `item->m_pkNext` with engine-wide `ms_pkFreeMem` (or unmapping under `--guard-heap` / corrupting `m_pkTail` / `kLights`), causing concurrent list readers on `RenderThread`, `MainThread`, or `BackgroundCloneThread` to follow `m_pkNext` into foreign pool items and fault (`0xC0000005`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3)",
+          "standalone_repro_steps": [
+            "Launch unmodified `Oblivion64.exe` under `--guard-heap 1` with 2-core CPU affinity (`0x3`), uncapped FPS (`iMaxFPS=0`, `iPresentInterval=0`), and default `RenderThread` enabled.",
+            "Run an in-game `@repro` / console tour rapidly alternating exterior cells rich in `TESObjectLIGH` meshes (e.g. `coc ICMarketDistrict`, `coc ChorrolWorld`, `coc CheydinhalWorld`, `coc BrumaWorld`, `coc SkingradWorld`) interleaved with `pcb` and player torch equip/unequip while moving across exterior cell boundaries so `BackgroundCloneThread` continuously runs `TESObjectLIGH::GenDynamic -> ShadowSceneNode::AddLight` concurrently with `RenderThread` `Swap()` and `MainThread` cell detach `KillLight`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` access violation or wild-pointer crash in `ShadowSceneNode::OnVisible` / `ReorderLightPriority` / `GetLight` / `UpdateQueuedLight` / `BSShaderLightingProperty` light-list walks while `BackgroundCloneThread` is inside `TESObjectLIGH::GenDynamic -> ShadowSceneNode::AddLight`.",
+          "falsifying_oracle": "`BackgroundCloneThread` never calls `ShadowSceneNode::AddLight` concurrently with `RenderThread` (`Swap`) or `MainThread` (`lLightList` / scenegraph operations), or all three threads synchronize under a deadlock-free protocol."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESLight.cpp:918-926 (TESObjectLIGH::GenDynamic) & src/TESShared/ModelLoader.cpp:4248-4249 (QueuedReference::BackgroundClone)",
+            "reason": "Defers or runs `ShadowSceneNode::AddLight(plight, false)` on `BackgroundCloneThread` before the cloned light reference is even attached on `MainThread` (`IOManager::UpdateQueue` post-process)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Misc/Main.cpp:1073-1084 (RenderThreadTouch) & src/BSShader/ShadowSceneNode.cpp:752-795, 843-856 & src/TESShared/TES.cpp:3838-3846",
+            "reason": "`RenderThreadTouch` silently returns as a no-op on non-main threads, AND `MainThread` holds `SSNCrit` while calling `RenderThreadTouch` (waiting on `RenderThread`), meaning `RenderThread` must NEVER acquire `SSNCrit` inside `Swap()` without deferring `BackgroundCloneThread` `AddLight` to main-thread post-process or inverting lock order (otherwise `MainThread` + `RenderThread` will ABBA-deadlock and trip `RtWatchdogMain` `0xDEAD`)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ShadowSceneNode::AddLight` on `BackgroundCloneThread` Bypasses `RenderThreadTouch` and Races Unlocked `lLightList` & `BSShaderLightingProperty::kLights` on `RenderThread` and `MainThread`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Multi-threaded Render & Background Clone Synchronization |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `RENDER_RESOURCE`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(new-coke/viblivion#115, gnarlyman/viblivion#16)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n\n## Summary & Static Proof\n`QueuedReference::CheckFinished` (`src/TESShared/ModelLoader.cpp:3463-3465`) and `QueuedReference::BackgroundClone` (`ModelLoader.cpp:4248-4249`) clone non-actor references passing `TES::CanAttach3D` (`TES.cpp:2616`, which explicitly allows `LIGH_ID == 0x1A`) on `BackgroundCloneThread`. `TESObjectLIGH::Clone3D -> GenDynamic` (`src/TESShared/TESLight.cpp:592, 918-926`) locks `ShadowSceneNode::SSNCrit` and calls `ShadowSceneNode::AddLight(plight, false)` (`src/BSShader/ShadowSceneNode.cpp:895-934`). Inside `AddLight`, `UpdateQueuedLight` (`165-187`), and `ShadowSceneLight::AddTriGeom` (`ShadowSceneLight.cpp:767`), `RenderThreadTouch(RT_TOUCH_LIGHTS)` (`src/Oblivion/Misc/Main.cpp:1073-1076`) checks `std::this_thread::get_id() != g_kRtMainId` and returns immediately as a no-op. Meanwhile, neither `RenderThread` (`ShadowSceneNode::OnVisible` at `569-597`, `FinishAccumulating` at `659`, and post-release `UpdateQueuedObjectLighting` at `Main.cpp:3689`) nor `MainThread` (`RemoveLight` at `518, 815`, `TESObjectREFR::AddLight` at `TESObjectREFR.cpp:2151`, `GetLuminanceAtPoint` at `280`, `RemoveAllLights` at `665`, and cell quad attach/detach on `ShadowSceneNode::m_kChildren`) acquires `SSNCrit`. Concurrent `NiTPointerList` mutations overwrite unlinked nodes' `m_pkNext` with global `NiTPointerAllocator::ms_pkFreeMem` (`NiTPointerAllocator.cpp:29`) and race `BSShaderLightingProperty::kLights`.\n\n## Chronological Witness (`T0..T4`)\n- **T0 (`ModelLoader.cpp:4249`, `TESLight.cpp:923`):** `BackgroundCloneThread` clones a `TESObjectLIGH` ref and enters `ShadowSceneNode::AddLight`.\n- **T1 (`Main.cpp:1075`):** `RenderThreadTouch(RT_TOUCH_LIGHTS)` exits immediately because `this_thread::get_id() != g_kRtMainId`.\n- **T2 (`ShadowSceneNode.cpp:914, 177-186`):** `BackgroundCloneThread` mutates `lLightList.AddTail`, walks `ShadowSceneNode::m_kChildren`, and mutates live `BSShaderLightingProperty::kLights`.\n- **T3 (`ShadowSceneNode.cpp:569-597`, `TESObjectREFR.cpp:2172,2188`):** `RenderThread` and `MainThread` concurrently walk and mutate `lLightList` and `kLights` without `SSNCrit`.\n- **T4 (`NiTPointerAllocator.cpp:29`):** Unlinked list item `m_pkNext` is redirected into global `ms_pkFreeMem`, causing wild-pointer UAF (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe` under `--guard-heap 1` with 2-core affinity (`0x3`) and uncapped FPS, looping exterior town `coc` hops (`ICMarketDistrict`, `ChorrolWorld`, `CheydinhalWorld`) + `pcb` + torch toggles.\n- **Oracle:** `0xC0000005` AV in `ShadowSceneNode` / `BSShaderLightingProperty` light-list operations concurrent with `BackgroundCloneThread` `TESObjectLIGH::GenDynamic`.\n\n## Proposed Fix & Deadlock Warning\n- **Do NOT simply add `SSNCrit.Lock()` to `ShadowSceneNode::OnVisible` on `RenderThread`**: `MainThread` holds `SSNCrit` while calling `RenderThreadTouch` (waiting on `RenderThread`) in `AddObject`/`RemoveObject`/`FindAndCullLight`/`TES.cpp:3843`, which would ABBA-deadlock and trigger the 20 s `RtWatchdogMain` crash. Instead, defer `ShadowSceneNode::AddLight` registration when `GenDynamic` runs on `BackgroundCloneThread` until main-thread `QueuedReference` post-process (`TES::AttachReference3D`, where `RenderThreadTouch(RT_TOUCH_LOADS)` has already synchronized `RenderThread`), or guard all `MainThread` `lLightList` mutations under `SSNCrit` *after* `RenderThreadTouch` completes."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au04-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Visibility/Menu defense: `pDebugTextRoot` is hidden when `tdt` (`bDebugTextVisible`) is off, or `DrawStats()` is only a test-harness feature.",
+          "2. RenderThreadSync ordering defense: `Main::OnIdle` calls `RenderThreadSync()` before updating UI state.",
+          "3. ParkDelete defense: `NiRefObject::DecRefCount` calls `ParkDelete(this)` on `MainThread` while `g_bParkDeletes` is true, deferring `NiNode` destruction until `RenderThreadSync()`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by `src/FpsUnlock.cpp:589, 845-848` and `src/Oblivion/Interface/InterfaceManager.cpp:2905-2909`: `bShowStats:Display` is a player-facing INI setting and live controller hotkey (`LB + RB + Back` toggles `bShowStats` in-game at line 847); `InterfaceManager` constructs `pDebugTextRoot = new NiNode` (`uiNumChildren = 0, m_usGrowBy = 1`), calls `SetDebugTextVisible(true)` (`m_uFlags & 1 == 0`), and attaches it permanently to `pInterfaceRoot`, while `DebugText::CreateDebugText` (`DebugText.cpp:238`) bypasses `IsDebugTextVisible()` whenever `FpsUnlock::bStatsPrinting` is set (`FpsUnlock.cpp:864, 950`). 2. Refuted by `src/Oblivion/Misc/Main.cpp:3018-3044`: `Main::OnIdle` invokes `DisplayDebugText() -> FpsUnlock::DrawStats()` at line 3018 (and `DebugText::DrawFrameCounter()` at line 3026) BEFORE `RenderThreadSync()` at line 3040! Unlike every `Tile`/`HUD`/`Menu` mutation in `src/Oblivion/Interface/*.cpp` (and `UpdateAdaptive()` at `FpsUnlock.cpp:766, 822`), neither `FpsUnlock::DrawStats` nor `DebugText::Print` calls `RenderThreadTouch(RT_TOUCH_GENERAL)`. 3. Refuted by `src/Gamebryo2.0/CORELIBS/NiMain/NiTArray.h` and `DebugText.cpp:296, 518`: While `RenderThread` executes `Main::Swap() -> Interface::Click -> InterfaceManager::Click` (`InterfaceManager.cpp:2051`: `bsCuller.NiCullingProcess::Process(..., pScene, 0)` traversing `pInterfaceRoot -> pDebugTextRoot->m_kChildren`), `FpsUnlock::DrawStats()` detaches and re-attaches `pDebugTextRoot` children. When `DrawStats()` transitions after 1.0 s from 1 `\"stats: measuring\"` child (`s_aacLine[1..4]` empty) to 4-5 non-empty lines (`FpsUnlock.cpp:876-953`), `pDebugTextRoot->m_kChildren` (`m_usGrowBy == 1`) reallocates `1 -> 2 -> 3 -> 4 -> 5`, calling raw `delete[] m_pBase` (`NiPointer<NiAVObject>*`, NOT a `NiRefObject`, so `ParkDelete` does NOT intercept it; `--guard-heap 1` unmaps `m_pBase` immediately) while `RenderThread` reads `m_kChildren.m_pBase[i]` in `NiNode::OnVisible`, and every subsequent 1 s refresh mutates `m_pBase[i]`, `spNode->m_pkParent`, and `pDebugTextRoot` bounds unlocked mid-cull/draw."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "FpsUnlock::DrawStats mutates and reallocates pDebugTextRoot->m_kChildren via Interface::Print before RenderThreadSync without RenderThreadTouch, racing RenderThread InterfaceManager::Click UI culling",
+        "domain_classification": "Game Issue (viblivion) / RenderThread UI SceneGraph Race",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RENDER_RESOURCE",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Interface/InterfaceManager.cpp:2905-2909): `InterfaceManager` initializes `pDebugTextRoot = new NiNode` (`m_kChildren` capacity 0, `m_usGrowBy = 1`), calls `SetDebugTextVisible(true)`, and attaches `pDebugTextRoot` to `pInterfaceRoot` (`spSceneGraph`).",
+          "T1 (src/FpsUnlock.cpp:845-848, 876-889, 950-953): Player enables `bShowStats` (via `[Display] bShowStats=1` or gamepad `LB + RB + Back`) with default `bOptRenderThread = true`; initial `\"stats: measuring\"` allocates `pDebugTextRoot->m_kChildren.m_pBase` with capacity 1 (`s_aacLine[1..4]` are empty).",
+          "T2 (src/Oblivion/Misc/Main.cpp:3043, 3932 & src/Oblivion/Interface/InterfaceManager.cpp:2051): `RenderThread` runs `Main::Swap()` -> `RenderThreadRelease()` (allowing `MainThread` into the next `Main::OnIdle`) and proceeds into `InterfaceManager::Click`, calling `bsCuller.NiCullingProcess::Process(..., pScene, 0)` which traverses `pInterfaceRoot -> pDebugTextRoot->m_kChildren.m_pBase`.",
+          "T3 (src/Oblivion/Misc/Main.cpp:3018 -> 1695 & src/FpsUnlock.cpp:876, 950-953): Before reaching `RenderThreadSync()` (`Main.cpp:3040`), `MainThread` hits the 1.0 s stats window in `FpsUnlock::DrawStats()`, populates `s_aacLine[0..4]`, and calls `Interface::Print` 5 times without `RenderThreadTouch(RT_TOUCH_GENERAL)`.",
+          "T4 (src/Oblivion/Interface/DebugText.cpp:296, 518): `DebugText::Print` detaches old child nodes (`spNode->m_pkParent = 0`, `m_pBase[0] = 0`) and `CreateDebugText` attaches 4-5 new `NiNode` children to `pDebugTextRoot`, growing `m_kChildren` `1 -> 2 -> 3 -> 4 -> 5` and executing raw `delete[] m_pBase` (bypassing `ParkDelete`) while `RenderThread` dereferences `m_pBase[i]` in `NiNode::OnVisible` (`0xC0000005` under `--guard-heap 1`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3)",
+          "standalone_repro_steps": [
+            "Launch unmodified `Oblivion64.exe` under `--guard-heap 1` with 2-core CPU affinity (`0x3`), uncapped FPS (`iMaxFPS=0`, `iPresentInterval=0`), and default `RenderThread` on.",
+            "Load into any active world cell (e.g. `coc ICMarketDistrict`) and repeatedly toggle `[Display] bShowStats` on and off (`SetINI \"bShowStats:Display\" 1` / `0` or gamepad `LB + RB + Back` chord across 1-second stats refresh boundaries while `bShowFPS:Display` is also toggled) so `pDebugTextRoot->m_kChildren` grows/detaches/attaches on `MainThread` while `RenderThread` is inside `InterfaceManager::Click`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` access violation on `RenderThread` inside `NiNode::OnVisible` / `BSCullingProcess::Process` reading freed `pDebugTextRoot->m_kChildren.m_pBase` or concurrently detached `DebugText` glyph `NiNode`/`BSScissorTriShape`.",
+          "falsifying_oracle": "`pDebugTextRoot` mutations in `DrawStats` / `DebugText` never execute while `g_bRtBusy` is true on `RenderThread`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Interface/DebugText.cpp:324, 416, 518, 523 (DebugText::Idle, DebugText::DeleteAllDebugText, DebugText::Print)",
+            "reason": "All `pDebugTextRoot->AttachChild` / `DetachChild` mutations in `DebugText.cpp` lack `RenderThreadTouch(RT_TOUCH_GENERAL)` and run during `Main::DisplayDebugText()` (`Main.cpp:3018`), `DebugText::Idle()` (`Main.cpp:3023` via `Interface::Idle`), and `DebugText::DrawFrameCounter()` (`Main.cpp:3026`, `bShowFPS=1`) prior to `RenderThreadSync()` (`Main.cpp:3040`)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/FpsUnlock.cpp:950-953 (FpsUnlock::DrawStats per-frame Interface::Print loop)",
+            "reason": "`DrawStats` calls `Interface::Print` on all 5 lines every single frame even when `s_aacLine` did not change (allocating/wrapping 5 `BSStringT` strings in `Font::LineBreakText` per frame); gating `Interface::Print` to actual updates + toggle-off after `RenderThreadTouch(RT_TOUCH_GENERAL)` eliminates both the race and per-frame heap churn."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `FpsUnlock::DrawStats` Mutates and Reallocates `pDebugTextRoot->m_kChildren` Before `RenderThreadSync` Without `RenderThreadTouch`, Racing `RenderThread` `InterfaceManager::Click`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / RenderThread UI SceneGraph Race |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `RENDER_RESOURCE`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n\n## Summary & Static Proof\n`Main::OnIdle` executes `Main::DisplayDebugText() -> FpsUnlock::DrawStats()` (`src/Oblivion/Misc/Main.cpp:3018 -> 1695`, `src/FpsUnlock.cpp:831-954`) and `DebugText::DrawFrameCounter()` (`Main.cpp:3026`) **before** `RenderThreadSync()` (`Main.cpp:3040`), while `RenderThread` is concurrently executing `Main::Swap() -> InterfaceManager::Click` (`src/Oblivion/Interface/InterfaceManager.cpp:2051`), which culls and draws `pInterfaceRoot -> pDebugTextRoot` (`SetDebugTextVisible(true)` at `InterfaceManager.cpp:2908`). Unlike `Tile.cpp` / `HUDMainMenu.cpp` / `UpdateAdaptive()`, neither `FpsUnlock::DrawStats()` (`FpsUnlock.cpp:866, 952`) nor `DebugText::Print` (`src/Oblivion/Interface/DebugText.cpp:518, 523`) calls `RenderThreadTouch(RT_TOUCH_GENERAL)` before detaching and attaching children on `pDebugTextRoot`. When `pDebugTextRoot->m_kChildren` (`m_usGrowBy = 1`) grows from `1` (`\"stats: measuring\"`) to `4..5` lines at the 1.0 s refresh (`FpsUnlock.cpp:876`), `NiTArray::SetSize` executes raw `delete[] m_pBase` (not a `NiRefObject`, bypassing `ParkDelete` and unmapping immediately under `--guard-heap 1`) while `RenderThread` reads `m_kChildren.m_pBase[i]`.\n\n## Chronological Witness (`T0..T4`)\n- **T0 (`InterfaceManager.cpp:2905-2909`):** `pDebugTextRoot` attached to `pInterfaceRoot` with `m_usGrowBy = 1` and `AppCulled = false`.\n- **T1 (`FpsUnlock.cpp:887`):** `bShowStats` enabled; `\"stats: measuring\"` allocates `m_pBase` of capacity `1`.\n- **T2 (`InterfaceManager.cpp:2051`):** `RenderThread` enters `bsCuller.NiCullingProcess::Process` over `pInterfaceRoot -> pDebugTextRoot`.\n- **T3 (`Main.cpp:3018`, `FpsUnlock.cpp:876, 952`):** `MainThread` hits 1.0 s stats refresh prior to `RenderThreadSync()` and calls `Interface::Print` 5 times without `RenderThreadTouch`.\n- **T4 (`DebugText.cpp:296, 518`):** `DetachChild` + `AttachChild` executes `delete[] m_pBase` while `RenderThread` reads `m_pBase[i]` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe` under `--guard-heap 1` with 2-core affinity (`0x3`) and uncapped FPS, load a cell, and toggle `bShowStats:Display` (or press `LB + RB + Back`) across 1-second refresh windows.\n- **Oracle:** `0xC0000005` AV on `RenderThread` in `NiNode::OnVisible` / `InterfaceManager::Click`.\n\n## Proposed Fix & Ripple Surface\n- Add `RenderThreadTouch(RT_TOUCH_GENERAL);` in `DebugText::Print`, `DebugText::DeleteAllDebugText`, and `DebugText::Idle` (`src/Oblivion/Interface/DebugText.cpp`) prior to mutating `pDebugTextRoot`, and in `FpsUnlock::DrawStats()` (`src/FpsUnlock.cpp:950-953`) only invoke `Interface::Print` on the frames where `s_aacLine` actually updates or clears."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au04-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Property preparation defense: `BSShaderManager::PrepareObjectRecurse` replaces any `.nif` `NiShadeProperty` with a concrete `BSShaderProperty` subclass (`GetShaderPropertyType() != 0xFFFFFFFF`) whose `ulFlags >> 28` defaults to `0` (`g_apShadowSceneNodes[0]` is non-null).",
+          "2. Caller precondition defense: Check whether callers of `ShadowSceneNode::UpdateQueuedObjectLighting` always pass a non-null `apSceneNode`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by `src/BSShader/BSShaderManager.cpp:2384-2416` and `src/BSShader/BSShaderPPLightingProperty.cpp:844-868`: `GetGeometryShaderType` returns `0` whenever a `.nif` `NiTriBasedGeom` lacks a `NiTexturingProperty` / `BaseMap`, is particle geometry, or is missing its `*_n.dds` normal map (`!BSShaderManager::GetTexture(szPath, 1u, 1u) && !abFlag` at line 865), causing `PrepareObjectRecurse` (`if (!uiIndex) return false;` at line 2415) to leave the `.nif`'s attached `NiShadeProperty` in `m_kPropertyList` (`NiShadeProperty::GetShaderPropertyType()` returns `0xFFFFFFFF` at `NiShadeProperty.h:76`). Furthermore, `BSShaderProperty::LoadBinary` loads `ulFlags` from `.nif` streams while `g_apShadowSceneNodes` (`BSShaderManager.cpp:2768`) has only 3 slots (`[0..2]`, with slot `2` always null and slot `1` nulled on `~ShadowSceneNode` at `ShadowSceneNode.cpp:496`) and `BSShaderManager::GetShadowSceneNode(ucIndex)` performs no bounds check on `ucIndex = pProperty->ulFlags >> 28` (`0..15`). 2. Refuted by `src/TESShared/TES.cpp:3843`, `src/Oblivion/Misc/Main.cpp:3689,3692`, `src/Oblivion/AI/MiddleHighProcess.cpp:5742`, and `src/TESShared/TESTerrainLODManager.cpp:1192`: all pass `apSceneNode = 0` (`nullptr`) into `UpdateQueuedObjectLightingList` / `UpdateQueuedObjectLighting`. When `pRaw` is a `NiShadeProperty` (`GetShaderPropertyType() == 0xFFFFFFFF`), `pProperty` evaluates to `0` (`ShadowSceneNode.cpp:218`), `apSceneNode` remains `0`, `RemoveLightsFromGeom` (`ShadowSceneNode.cpp:1007`) returns `true` without reading `this` (`bValid == 0`), and line 231 executes `apSceneNode->lLightList.GetHeadPos()` on `apSceneNode == nullptr` (`0xC0000005` at `0x000000E8`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ShadowSceneNode::UpdateQueuedObjectLighting dereferences null apSceneNode (and indexes g_apShadowSceneNodes[3] out-of-bounds) when a .nif geometry retains NiShadeProperty or carries ulFlags >> 28 >= 2",
+        "domain_classification": "Game Issue (viblivion) / Vanilla Decompilation Bug & Mod Mesh Crash",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/BSShader/BSShaderPPLightingProperty.cpp:844-868 & src/BSShader/BSShaderManager.cpp:2412-2416): Engine loads a `.nif` containing a `NiTriShape`/`NiTriStrips` with an attached `NiShadeProperty` whose `*_n.dds` normal map is missing (or which has no `NiTexturingProperty`/`BaseMap`); `GetGeometryShaderType` returns `0` and `PrepareObjectRecurse` returns early, leaving `NiShadeProperty` attached.",
+          "T1 (src/TESShared/TES.cpp:3843 -> src/BSShader/ShadowSceneNode.cpp:1126-1185): `TES::AttachReference3D` calls `ShadowSceneNode::UpdateQueuedObjectLightingList(pObj, 0)` (note `UpdateQueuedObjectLightingList` is `static`, so `GetShadowSceneNode(0)->UpdateQueuedObjectLightingList(pObj, 0)` still passes `apSceneNode = 0`), which dispatches `UpdateQueuedObjectLighting(pChild, 0)`.",
+          "T2 (src/BSShader/ShadowSceneNode.cpp:213-228 & src/Gamebryo2.0/CORELIBS/NiMain/NiShadeProperty.h:76): `apObject->GetProperty(NiProperty::SHADE)` returns non-null `NiShadeProperty* pRaw`; `pRaw->GetShaderPropertyType()` returns `0xFFFFFFFF`, setting `pProperty = 0` and leaving `apSceneNode == nullptr` (or if `pProperty` is a `BSShaderProperty` with `ulFlags >> 28` in `3..15`, `GetShadowSceneNode(ucIndex)` at line 225 reads OOB past `g_apShadowSceneNodes[3]`; for `ucIndex == 2` it returns `nullptr`).",
+          "T3 (src/BSShader/ShadowSceneNode.cpp:229-231): Line 229 calls `apSceneNode->RemoveLightsFromGeom(...)` with `this == nullptr` (returning `true` when `bValid == 0` at line 1007, or faulting at line 1011 `cSceneGraphIndex` when `bValid == 1`), and line 231 dereferences `apSceneNode->lLightList.GetHeadPos()` at `0x000000E8` (`0xC0000005` crash)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal .esp + .nif fixture containing a placed STAT/MISC NiTriShape with an attached NiShadeProperty and missing *_n.dds normal map (or untextured vertex-colored NiTriShape)",
+          "standalone_repro_steps": [
+            "Launch `Oblivion64.exe` with the minimal test `.esp`/`.nif` enabled.",
+            "In console, `coc` to the test cell or `player.PlaceAtMe <FormID> 1` so `TES::AttachReference3D` runs `ShadowSceneNode::UpdateQueuedObjectLightingList(pObj, 0)`."
+          ],
+          "confirming_oracle": "Immediate `0xC0000005` null-pointer access violation in `ShadowSceneNode::UpdateQueuedObjectLighting` at `apSceneNode->lLightList.GetHeadPos()` (offset `+0xE8`).",
+          "falsifying_oracle": "`UpdateQueuedObjectLighting` returns cleanly (`true`) without crashing when `apSceneNode` cannot be resolved."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/BSShader/BSShaderManager.cpp:2768-2781 (BSShaderManager::GetShadowSceneNode & BSShaderAccumulator::SetShadowSceneNode)",
+            "reason": "`g_apShadowSceneNodes` has length 3 (`[0..2]`), while callers pass unvalidated 4-bit `(ulFlags >> 28)` indices `0..15` (`ShadowSceneNode.cpp:225`, `BSShaderAccumulator.cpp:1779`, `BSShaderPPLightingProperty_Passes_2x.cpp:436`, `HairShaderProperty.cpp:161`, `Lighting30ShaderProperty.cpp:256`); `GetShadowSceneNode` should return `0` when `(UInt32)aiIndex >= 3`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ShadowSceneNode::UpdateQueuedObjectLighting` Null `apSceneNode` Dereference (and `g_apShadowSceneNodes[3]` OOB Read) on Unshaded / Missing-Normal-Map `.nif` Geometry\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Vanilla Decompilation Bug & Mod Mesh Crash |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n\n## Summary & Static Proof\n`TES::AttachReference3D` (`src/TESShared/TES.cpp:3843`), `Main.cpp:3689`, `MiddleHighProcess.cpp:5742`, and `TESTerrainLODManager.cpp:1192` invoke static `ShadowSceneNode::UpdateQueuedObjectLightingList(..., 0)` -> `ShadowSceneNode::UpdateQueuedObjectLighting(apObject, 0)` (`src/BSShader/ShadowSceneNode.cpp:211-241`). When `apObject` is a `.nif` `NiTriBasedGeom` whose `NiShadeProperty` was not replaced by `BSShaderManager::PrepareObjectRecurse` (`BSShaderManager.cpp:2415`, e.g. missing `*_n.dds` normal map or untextured geometry causing `GetGeometryShaderType` at `BSShaderPPLightingProperty.cpp:844-868` to return `0`), `apObject->GetProperty(NiProperty::SHADE)` returns non-null `NiShadeProperty*` whose `GetShaderPropertyType()` is `0xFFFFFFFF` (`NiShadeProperty.h:76`). Line `218` sets `pProperty = 0`, leaving `apSceneNode == nullptr`, and line `231` immediately crashes reading `apSceneNode->lLightList.GetHeadPos()` (`0xC0000005` at `+0xE8`). Additionally, if `(pProperty->ulFlags >> 28)` is `>= 3`, `BSShaderManager::GetShadowSceneNode(ucIndex)` (`BSShaderManager.cpp:2778`) reads out-of-bounds past `static ShadowSceneNode* g_apShadowSceneNodes[3]`.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`BSShaderPPLightingProperty.cpp:865`, `BSShaderManager.cpp:2415`):** `GetGeometryShaderType` returns `0` (missing `_n.dds` or untextured mesh), leaving `NiShadeProperty` on `NiTriShape`.\n- **T1 (`TES.cpp:3843`):** `UpdateQueuedObjectLightingList(pObj, 0)` calls `UpdateQueuedObjectLighting(pChild, 0)`.\n- **T2 (`ShadowSceneNode.cpp:214-227`):** `pRaw` is non-null `NiShadeProperty*` (`GetShaderPropertyType() == 0xFFFFFFFF`), so `pProperty == 0` and `apSceneNode` remains `0`.\n- **T3 (`ShadowSceneNode.cpp:229-231`):** `apSceneNode->lLightList.GetHeadPos()` dereferences `nullptr + 0xE8` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Enable a minimal `.esp` + `.nif` placing a `NiTriShape` with `NiShadeProperty` and no `_n.dds` normal map, then `PlaceAtMe` or `coc` into its cell.\n- **Oracle:** `0xC0000005` AV at `ShadowSceneNode::UpdateQueuedObjectLighting`.\n\n## Proposed Fix & Ripple Surface\n- Return `true` in `ShadowSceneNode::UpdateQueuedObjectLighting` (`ShadowSceneNode.cpp:228`) whenever `!apSceneNode` (after attempting resolution), and bounds-check `(UInt32)aiIndex < 3` in `BSShaderManager::GetShadowSceneNode` / `BSShaderAccumulator::SetShadowSceneNode` (`BSShaderManager.cpp:2771-2780`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au04-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Null-guard defense: `ShadowSceneNode::UpdateLight(NiLight* apLight)` checks `else if (pscenelight)` at line 874, and `TESObjectREFR::UpdateLight` callers check `if (plight && plight->spLight)`.",
+          "2. Caller invariant defense: Check whether any reachable `NiLight*` passed to `ShadowSceneNode::UpdateLight` can simultaneously have `apLight->GetAppCulled() == true` and `GetLight(apLight) == nullptr`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by `src/BSShader/ShadowSceneNode.cpp:869-876`: `ShadowSceneLight* pscenelight = GetLight(apLight); if (apLight->GetAppCulled()) pscenelight->RemoveAllTriShapes(); else if (pscenelight) UpdateQueuedLight(pscenelight);` \u2014 the `if (pscenelight)` null check is missing on the `apLight->GetAppCulled()` branch! Inside `ShadowSceneLight::RemoveAllTriShapes()` (`src/BSShader/ShadowSceneLight.cpp:155-161`), MSVC x64 does NOT guard `this == nullptr` (cf. `FP-011`) and immediately reads `this->lGeomList.GetHeadPos()` at `0x000000E4` (`0xC0000005`). 2. Refuted by `src/TESShared/TESLight.cpp:881-887`, `src/Gamebryo2.0/CORELIBS/NiAnimation/NiVisController.cpp:47`, `src/Oblivion/AI/PlayerCharacter.cpp:6173`, `src/TESShared/TES.cpp:1191,1349`, and `src/Oblivion/AI/Actor.cpp:15808-15809`: `TESObjectLIGH::GenDynamic` binds an existing `NiPointLight` child inside a `.nif`'s `\"AttachLight\"` subtree into `REFR_LIGHT::spLight` without clearing its `.nif` `AppCulled` flag (`m_uFlags & 1`, which is either loaded set in `.nif` flags or animated to `true` by `NiVisController::Update`). Whenever `apLight` is absent from `ShadowSceneNode(0)->lLightList` (e.g., `PlayerCharacter::EnableTorchLight` calls `FindAndCullLight(..., true)` removing the inactive-view torch light at `PlayerCharacter.cpp:6173`, `TES::LoadInterior`/`LeaveInterior` calls `RemoveAllLights()` at `TES.cpp:1191,1349`, or `TESObjectREFR.cpp:6294` calls `pSceneRef->RemoveLight(false)` when submerged), `Actor::UpdatePosition` (`Actor.cpp:15809`) or `TESObjectREFR.cpp:7885` invokes `UpdateLight(plight->spLight)` every tick and faults immediately."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ShadowSceneNode::UpdateLight(NiLight*) omits null check on pscenelight in apLight->GetAppCulled() branch, crashing on unqueued app-culled torch/light .nif nodes",
+        "domain_classification": "Game Issue (viblivion) / Vanilla Decompilation Bug",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESLight.cpp:881-896): Actor equips or cell loads a `TESObjectLIGH` whose `.nif` contains an embedded `NiPointLight` under `\"AttachLight\"` with `AppCulled` set (`m_uFlags & 1`, via `.nif` flags or `NiVisController::Update` at `NiVisController.cpp:47`); `GenDynamic` stores `plight` in `REFR_LIGHT::spLight`.",
+          "T1 (src/Oblivion/AI/PlayerCharacter.cpp:6173 or src/TESShared/TES.cpp:1191, 1349): `FindAndCullLight(..., true)` (1st/3rd-person torch toggle) or `ShadowSceneNode::RemoveAllLights()` (interior/exterior transition) removes `plight` from `ShadowSceneNode(0)->lLightList` while `REFR_LIGHT::spLight` remains non-null.",
+          "T2 (src/Oblivion/AI/Actor.cpp:15808-15809 -> src/BSShader/ShadowSceneNode.cpp:869-875): Next actor position update calls `ShadowSceneNode::UpdateLight(plight->spLight)`; `GetLight(apLight)` returns `nullptr`, `apLight->GetAppCulled()` is `true`, and `pscenelight->RemoveAllTriShapes()` executes with `this == nullptr`.",
+          "T3 (src/BSShader/ShadowSceneLight.cpp:160): `RemoveAllTriShapes()` reads `((ShadowSceneLight*)0)->lGeomList.m_pkHead` at `0x000000E4`, raising `0xC0000005`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "Minimal .esp + torch .nif fixture with an embedded NiPointLight under AttachLight having AppCulled (flag bit 0) set (or driven by NiVisController)",
+          "standalone_repro_steps": [
+            "Launch `Oblivion64.exe` with the minimal torch `.esp`/`.nif` fixture.",
+            "Equip the torch on the player, toggle 1st/3rd-person camera or enter an interior door (`RemoveAllLights`), and advance 1 frame so `Actor::UpdatePosition` calls `ShadowSceneNode::UpdateLight(plight->spLight)`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` null-pointer dereference in `ShadowSceneLight::RemoveAllTriShapes` (`this == 0`, offset `+0xE4`) called from `ShadowSceneNode::UpdateLight`.",
+          "falsifying_oracle": "`ShadowSceneNode::UpdateLight` checks `if (!pscenelight) return;` before `apLight->GetAppCulled()` and survives cleanly."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/BSShader/ShadowSceneNode.cpp:860-865 (ShadowSceneNode::SetLightCastShadows)",
+            "reason": "Direct sibling method immediately above `UpdateLight` properly guards `if (psslight)` before dereferencing the `GetLight(apLight)` result."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ShadowSceneNode::UpdateLight(NiLight*)` Missing Null Check on `pscenelight` When `apLight->GetAppCulled()` Is True\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / Vanilla Decompilation Bug |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n\n## Summary & Static Proof\nIn `ShadowSceneNode::UpdateLight(NiLight* apLight)` (`src/BSShader/ShadowSceneNode.cpp:869-876`), `GetLight(apLight)` returns `0` whenever `apLight` is not currently registered in `lLightList`, yet line `872` checks `if (apLight->GetAppCulled()) pscenelight->RemoveAllTriShapes();` before testing `pscenelight != 0` (which is only tested on `else if (pscenelight)` at line `874`). When a torch/light `.nif` contains an embedded `NiPointLight` (`TESLight.cpp:881-887`) whose `AppCulled` flag (`m_uFlags & 1`) is set or animated by `NiVisController` (`NiVisController.cpp:47`) and `apLight` is removed from `lLightList` (via `PlayerCharacter::EnableTorchLight` at `PlayerCharacter.cpp:6173` or `RemoveAllLights` on cell transition at `TES.cpp:1191, 1349`), `Actor::UpdatePosition` (`Actor.cpp:15809`) calls `UpdateLight(plight->spLight)` and faults at `0x000000E4` inside `ShadowSceneLight::RemoveAllTriShapes()`.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`TESLight.cpp:881-896`):** Embedded `NiPointLight` with `AppCulled == true` bound to `REFR_LIGHT::spLight`.\n- **T1 (`PlayerCharacter.cpp:6173` / `TES.cpp:1191`):** Light unlinked from `ShadowSceneNode(0)->lLightList`.\n- **T2 (`Actor.cpp:15809`, `ShadowSceneNode.cpp:871-873`):** `GetLight(apLight)` returns `0`; `apLight->GetAppCulled()` branch calls `((ShadowSceneLight*)0)->RemoveAllTriShapes()`.\n- **T3 (`ShadowSceneLight.cpp:160`):** Null `this` dereference at `+0xE4` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Equip a minimal `.esp`/`.nif` torch with an app-culled `NiPointLight` under `AttachLight` and toggle view / transition cells.\n- **Oracle:** `0xC0000005` AV in `ShadowSceneLight::RemoveAllTriShapes`.\n\n## Proposed Fix & Ripple Surface\n- Guard `if (!apLight) return; ShadowSceneLight* pscenelight = GetLight(apLight); if (!pscenelight) return;` at entry to `ShadowSceneNode::UpdateLight` (`src/BSShader/ShadowSceneNode.cpp:871`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au04-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Initialization order defense: `BSShaderAccumulator` (the sole owner of `BSBatchRenderer`) is constructed inside `BSShaderManager::Initialize -> GetAccumulator` strictly after `NiDX9Renderer::Initialize` sets `NiD3DPass::ms_uiMaxTextureBlendStages = 8`.",
+          "2. Entry-point `memset` defense: Every `Render*PassList` method in `ParallaxShader.cpp` executes `memset(apTextures, 0, NiD3DPass::ms_uiMaxTextureBlendStages * sizeof(NiTexture*))` before invoking `RenderGeometryPass` or `PrepareGeometryPass`, and `NiD3DPass::SetStage` caps `m_uiStageCount <= ms_uiMaxTextureBlendStages`.",
+          "3. Allocator defense: `~BSBatchRenderer` (`NighteyeShader.cpp:274`) pairs `new NiTexture*[N]` with scalar `delete apTextures`, which routes to identical `g_formHeap.Free(Ptr)` on Windows x64 `Oblivion64.exe`."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Local flaws exist in `BSBatchRenderer::BSBatchRenderer()` (src/BSShader/BSBatchRenderer.cpp:23-26) and `BSBatchRenderer` layout (src/BSShader/BSBatchRenderer.h:19-89): `apTextures = new NiTexture*[NiD3DPass::ms_uiMaxTextureBlendStages]` leaves all elements uninitialized and does not store the allocated array length, while `NiD3DPass::ms_uiMaxTextureBlendStages` starts at `2` (`NiD3DPass.cpp:40`) and later grows to `8` (`NiDX9Renderer.cpp:2127`, `VkInstance.cpp:622`), and `~BSBatchRenderer` (`NighteyeShader.cpp:274`) uses scalar `delete` instead of `delete[]`. However, exhaustive caller audit proves `new BSBatchRenderer` has a single callsite (`BSShaderAccumulator.cpp:1552`) reached strictly after `NiDX9Renderer::Initialize` sets `ms_uiMaxTextureBlendStages = 8`, `ms_uiMaxTextureBlendStages` never increases afterward, and 100% of `pBatchRenderer` callsites (`BSShaderAccumulator.cpp:405,411,421,427,433,2187,2192`) enter via non-empty `Render*PassList` methods that `memset` `apTextures` before reading it. Shunt to `dormant_hazards.jsonl` per `FP-004`."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/BSShader/BSBatchRenderer.cpp",
+        "lines": "23-26 (with src/BSShader/BSBatchRenderer.h:19-89 & src/BSShader/NighteyeShader.cpp:272-275)",
+        "symbol": "BSBatchRenderer::BSBatchRenderer / BSBatchRenderer::~BSBatchRenderer / BSBatchRenderer::apTextures",
+        "rule_id": "PB-012",
+        "hazard": "BSBatchRenderer() allocates `apTextures = new NiTexture*[NiD3DPass::ms_uiMaxTextureBlendStages]` without zero-initializing `apTextures` and without storing allocated capacity (while `ms_uiMaxTextureBlendStages` starts at 2 in `NiD3DPass.cpp:40` and mutates to 8 in `NiDX9Renderer::Initialize`, so pre-renderer construction would cause a 48-byte heap buffer overflow on `memset(apTextures, 0, ms_uiMaxTextureBlendStages * sizeof(NiTexture*))`, and direct `RenderGeometryPass`/`PrepareGeometryPass` calls would read uninitialized pointers); `~BSBatchRenderer()` pairs `new[]` with scalar `delete apTextures` (ASan `alloc-dealloc-mismatch` UB).",
+        "protecting_callers": [
+          "src/BSShader/BSShaderAccumulator.cpp:1552 (sole `new BSBatchRenderer` site, first reached via `BSShaderManager::Initialize -> GetAccumulator` at BSShaderManager.cpp:767 after `NiDX9Renderer::Initialize` sets `ms_uiMaxTextureBlendStages = 8` at NiDX9Renderer.cpp:2127 / VkInstance.cpp:622)",
+          "src/BSShader/BSShaderAccumulator.cpp:405,411,421,427,433,2187,2192 (all 7 callers check `m_uiCount > 0` and enter via `Render*PassList`, which `memset`s `apTextures` prior to `RenderGeometryPass`/`PrepareGeometryPass`)",
+          "src/Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.cpp:462 (`NiD3DPass::SetStage` rejects `uiStageNum >= ms_uiMaxTextureBlendStages`, bounding `apPass->m_uiStageCount <= 8`)"
+        ],
+        "arming_condition": "Calling `BSShaderManager::GetAccumulator()` or `new BSBatchRenderer` before `NiDX9Renderer::Initialize`, raising `ms_uiMaxTextureBlendStages` after accumulator creation, calling `RenderGeometryPass`/`PrepareGeometryPass` outside `Render*PassList`, or running teardown under `-fsanitize=address`."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au04-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Constructor caller defense: Check all `new ShadowSceneNode` sites (`Main.cpp:4186` and `InterfaceManager.cpp:1559`) to see whether `cSceneGraphIndex` and `SetSunLight` are always initialized before any method or destructor runs.",
+          "2. Iterator/FrameLine caller defense: Check all callers of `GetNextShadowLight()` and `GetFrameLineChild()` across `Oblivion64.exe`."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Multiple uninitialized-member and null-deref hazards exist locally in `ShadowSceneNode` (`src/BSShader/ShadowSceneNode.cpp:280-299, 475-503, 538-559, 690-724` and `ShadowSceneNode.h:171-184`): (1) `ShadowSceneNode()` leaves `cSceneGraphIndex` (+0x11C) uninitialized while `~ShadowSceneNode()` (`495-496`) indexes `g_apShadowSceneNodes[cSceneGraphIndex]` (3-slot static array at `BSShaderManager.cpp:2768`) without bounds check; (2) `pSunLight` (+0x118) is initialized to `0`, while `ReorderLightPriority` (`541`, called from `OnVisible:597`) and `GetLuminanceAtPoint` (`294, 296`) unconditionally dereference `pSunLight` and `pSunLight->GetLight()`; (3) `kShadowLightListIterator` (+0x104) is left uninitialized in `ShadowSceneNode()`; and (4) `ShadowSceneNode()` writes only 16-bit `usFrameLines = 0xFFFF` (`483`) while `GetFrameLineChild()` (`693`) reads 32-bit `iFrameLineIndex` (leaving upper 16 bits +0xE2..+0xE3 uninitialized heap bytes). However, 100% of `new ShadowSceneNode` callers (`Main.cpp:4186-4191, 3170` and `InterfaceManager.cpp:1559-1588`) immediately assign `cSceneGraphIndex` in `{0, 1}` and `SetSunLight(non_null)`, `Main.cpp:4398-4438` (sole `GetNextShadowLight` caller) always calls `GetFirstShadowLight()` first, and `GetFrameLineChild()` has 0 callers in `Oblivion64.exe` (and `m_kChildren.m_usSize <= 65535` rejects `+65535`). Shunt to `dormant_hazards.jsonl` per `FP-004`."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/BSShader/ShadowSceneNode.cpp",
+        "lines": "280-299, 475-503, 538-559, 690-724 (with src/BSShader/ShadowSceneNode.h:171-184)",
+        "symbol": "ShadowSceneNode::ShadowSceneNode / ~ShadowSceneNode / ReorderLightPriority / GetLuminanceAtPoint / GetFrameLineChild / GetNextShadowLight",
+        "rule_id": "PB-012",
+        "hazard": "ShadowSceneNode() leaves `cSceneGraphIndex` (+0x11C), `kShadowLightListIterator` (+0x104), and upper 16 bits of `iFrameLineIndex` (+0xE2..+0xE3, only writing `usFrameLines = 0xFFFF`) uninitialized and sets `pSunLight = 0`; `~ShadowSceneNode()` indexes 3-element `g_apShadowSceneNodes[cSceneGraphIndex]` unchecked, `ReorderLightPriority` and `GetLuminanceAtPoint` dereference `pSunLight` and `pSunLight->GetLight()` without null checks, and `GetNextShadowLight()` dereferences `kShadowLightListIterator` if called prior to `GetFirstShadowLight()`.",
+        "protecting_callers": [
+          "src/Oblivion/Misc/Main.cpp:4186-4193, 3170 (`Main::InitSceneGraph` sets `cSceneGraphIndex = 0` immediately and `Main::InitSky` sets non-null directional `pSunLight` before world rendering or AI)",
+          "src/Oblivion/Interface/InterfaceManager.cpp:1559-1588 (`InterfaceManager` sets `cSceneGraphIndex = 1` and `SetSunLight(pPlayerLight)` immediately upon construction)",
+          "src/Oblivion/Misc/Main.cpp:4398-4438 (sole caller of `GetNextShadowLight()`, unconditionally preceded by `GetFirstShadowLight()`, while `GetFrameLineChild()` has 0 callers)"
+        ],
+        "arming_condition": "Constructing a `ShadowSceneNode` without immediately assigning `cSceneGraphIndex < 3` and calling `SetSunLight` with a non-null `NiDirectionalLight*`, passing `nullptr` to `SetSunLight`, calling `GetNextShadowLight()` before `GetFirstShadowLight()`, or writing `usFrameLines < m_usSize` and calling `GetFrameLineChild()`."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au04-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. RenderThread synchronization defense on `FpsUnlock::FreeSceneTarget`: Check all callers of `FreeSceneTarget` (`FpsUnlock.cpp:769, 824` and `VideoMenu.cpp:1305`) to see if `RenderThread` is guaranteed idle at every callsite.",
+          "2. UCRT `FILE*` lock & throughput defense on `AsyncWrite`: UCRT serializes concurrent `fwrite` calls on the same `FILE*`, and CSV frame telemetry stays far below `4 MB` per 250 ms flush tick."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Two latent concurrency hazards exist in `src/FpsUnlock.cpp`: (1) `FpsUnlock::FreeSceneTarget(int aiScale)` (`lines 746-754`) invokes `BSShaderManager::pTextureManager->FreeUnusedSized(uiW, uiH)` (`BSTextureManager.cpp:356-374`, unlinking and `delete`-ing `RenderedTextureData*` nodes from `unusedRTPool`) without calling `RenderThreadTouch(RT_TOUCH_GENERAL)` inside `FreeSceneTarget` itself, even though `RenderThread` concurrently borrows/returns targets in `unusedRTPool` during `Swap()`; and (2) `AsyncWrite` (`lines 99-105`) flushes `apFile->kPending` and `apData` directly to `apFile->pFile` when `kPending.size() + auiSize > (4u << 20)` without waiting on `!apFile->bBusy`, violating its `// write through, in order` invariant if `AsyncWriterMain` (`lines 44-49`) is concurrently writing `kOut` outside `s_kAsyncMutex`. Exhaustive caller check shows `UpdateAdaptive` (`FpsUnlock.cpp:766, 822`) calls `RenderThreadTouch(RT_TOUCH_GENERAL)` right before `FreeSceneTarget`, and the only other caller (`VideoMenu.cpp:1305`) runs exclusively in `MenuMode` after `Main::OnIdle` has synced `RenderThread` (`Main.cpp:2817-2818, 3043`); meanwhile all `AsyncFile` producers emit <= 500 B/frame (`<< 4 MB / 250 ms`). Shunt to `dormant_hazards.jsonl` per `FP-004`."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/FpsUnlock.cpp",
+        "lines": "94-108, 746-754",
+        "symbol": "FpsUnlock::FreeSceneTarget & AsyncWrite",
+        "rule_id": "PB-008",
+        "hazard": "(1) `FpsUnlock::FreeSceneTarget` mutates and deletes entries from `BSTextureManager::unusedRTPool` via `FreeUnusedSized` without calling `RenderThreadTouch(RT_TOUCH_GENERAL)` internally; (2) `AsyncWrite`'s >4 MB write-through fallback calls `fwrite(..., apFile->pFile)` while `apFile->bBusy` is true (`AsyncWriterMain` flushing `kOut` unlocked), interleaving older `kOut` and newer `apData` out-of-order.",
+        "protecting_callers": [
+          "src/FpsUnlock.cpp:766-769, 822-824 (`UpdateAdaptive` explicitly calls `RenderThreadTouch(RT_TOUCH_GENERAL)` immediately before both `FreeSceneTarget` calls)",
+          "src/Oblivion/Interface/Menus/VideoMenu.cpp:1305 (`ROW_SCALE` handler only executes while `Interface::GetMenuMode()` is true, after `Main::OnIdle` called `RenderThreadSync()` at Main.cpp:2817 and disabled `RenderThreadSwap()` at Main.cpp:3043)",
+          "src/FpsUnlock.cpp:346-390, 566-583, 684-702 & src/RHI/Vulkan/VkProfile.cpp:102-121, 373 (all `AsyncWrite`/`AsyncPrintf` callers emit ~80-400 bytes/frame, never exceeding 4 MB per 250 ms flush)"
+        ],
+        "arming_condition": "Calling `FpsUnlock::FreeSceneTarget` outside `MenuMode` (e.g. from a console command, hotkey, or gameplay callback) without first calling `RenderThreadTouch(RT_TOUCH_GENERAL)`, or burst-writing >4 MB in 250 ms to an `AsyncFile`."
+      },
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au04-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Stage-0 `UINT16_CHUNK_LEN` at `src/BSShader/ShadowSceneNode.cpp:101, 104`: `GetViewerStrings` only formats diagnostic `NiViewerStringsArray` labels (no `.ess` serialization or buffer size calculation), and `(UInt16)uiCount <= uiCount` guarantees `usIndex < uiCount`, preventing any `lLightList` overrun.",
+          "2. Stage-0 `LIST_WALK_REENTRANT_DISPATCH` at `src/FpsUnlock.cpp:1289`: The `pCell->GetRefList()` loop (`lines 1289-1305`) only calls pure read-only getters (`GetObjectReference()`, `GetFormType()`, `IsActor()`, `GetLocationOnReference()`) to pick `pBest`, and `pBest->Activate(pPlayer, false, 0, 0)` runs strictly AFTER the loop exits at `line 1316`."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Upheld by `src/BSShader/ShadowSceneNode.cpp:97-123` and `src/FpsUnlock.cpp:1289-1317`: In `GetViewerStrings`, `uiCount = lLightList.GetSize()`, and for every iteration `i < (UInt16)uiCount`, `usIndex = (UInt16)i < (UInt16)uiCount <= uiCount`, so `lLightList.GetNext(kPos)` advances at most `uiCount` nodes and never dereferences a null iterator even if `uiCount >= 65536`. In `HarnessPadScript`, `pCell->GetRefList()` traversal terminates completely at line 1305 before `AddLock()` (1310) and `pBest->Activate(...)` (1316) execute, so container iterator invalidation is impossible."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "src/BSShader/ShadowSceneNode.cpp:97-123 (`GetViewerStrings` is debug viewer text only and `(UInt16)uiCount <= uiCount` keeps list iteration strictly in-bounds) and src/FpsUnlock.cpp:1289-1317 (`pCell->GetRefList()` scan finishes at line 1305 before `pBest->Activate` runs at line 1316).",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": true,
+          "suggested_name": "Post-Loop Callback Dispatch After Read-Only List Selection Walk",
+          "invariant_axes": [
+            "ITERATOR_INVALIDATION"
+          ],
+          "action": "DROP",
+          "rule": "Drop `LIST_WALK_REENTRANT_DISPATCH` heuristic hits when the container loop body only reads element fields/getters to select a target pointer (`pBest`) and invokes the mutating callback (`Activate`, `RemoveItem`, `Kill`, etc.) strictly after the loop terminates."
+        }
+      },
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au04-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Stage-0 `FIXED_ARRAY_255_256` at `src/FpsUnlock.cpp:260`: `char acOpts[256]` is populated via `strncpy(acOpts, pOpts, sizeof(acOpts) - 1); acOpts[sizeof(acOpts) - 1] = 0;`, strictly clamping `VIBLIVION_OPT` at 255 bytes + NUL.",
+          "2. Stage-0 `UNCHECKED_READBUF_SIZE` at `src/FpsUnlock.cpp:519, 529, 887, 902, 905, 911, 926, 929, 932, 935, 1182, 1717`: Every `sprintf` formats bounded numeric scalars (`%d`, `%u`, `%X`, `%llu`, `%.0f`, `%.1f`, `%.2f`, no `%s`) whose worst-case expanded length fits within its destination buffer (`acAudio[200]`, `acMsg[128]`, `s_aacLine[5][160]`, `acMsg[200]`), and `strcpy(acName, s_acStep)` at line 1182 copies a NUL-clamped `char[64]` into an equal-sized `char[64]`."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Upheld by exact byte-length verification across `src/FpsUnlock.cpp`: Line 260 (`acOpts[256]`): clamped by `sizeof(acOpts) - 1` + explicit NUL. Line 519 (`acAudio[200]`): 80-byte literal + 7 `%d` (<=77 B) + 1 `%u` (<=10 B) + NUL = max 168 B <= 200 B. Line 529 (`acMsg[128]`): 27-byte literal + two `%.1f` + `%u` + NUL << 128 B. Lines 887-940 (`s_aacLine[5][160]`): line 0 is <= ~90 B (with `resolution 100%`), line 1 is 77-byte literal + 10 frame-ms floats (~118 B <= 160 B), line 2 is 68-byte literal + 8 GPU metrics (~115 B <= 160 B), line 4 is 76-byte literal + 8 thread-ms floats (~117 B <= 160 B). Line 1182 (`acName[64]`): `s_acStep` is `char[64]` explicitly clamped to `n <= 63` with `s_acStep[n] = 0` at lines 1177-1180 before `strcpy(acName, s_acStep)` (max 64 B <= 64 B). Line 1717 (`acMsg[200]`): 57-byte literal + 9 `%d` (<=99 B) + 1 `%X` (<=8 B) + NUL = max 165 B <= 200 B."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "src/FpsUnlock.cpp:260 (`strncpy` clamped to `sizeof(acOpts)-1` + NUL), 519 (max 168/200 B), 529 (<<128 B), 887-940 (`s_aacLine[5][160]` numeric lines ~85-118/160 B), 1182 (`s_acStep[64]` clamped at <=63 chars + NUL copied into `acName[64]`), and 1717 (max 165/200 B) cannot overflow on Windows x64.",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": false,
+          "suggested_name": "Equal-Capacity Clamped Buffer strcpy & Bounded Scalar Telemetry sprintf",
+          "invariant_axes": [
+            "BUFFER_ARITHMETIC"
+          ],
+          "action": "DROP",
+          "rule": "Drop `UNCHECKED_READBUF_SIZE` on `strcpy(dst, src)` when `sizeof(dst) >= sizeof(src)` and `src` is proven NUL-terminated in-bounds, and on telemetry `sprintf` calls formatting only bounded numeric specifiers whose worst-case byte length fits within `sizeof(dst)`."
+        }
+      },
+      "slice_requests": null
+    }
+  ],
+  "audit_unit": "AU-0-4",
+  "model": "Gemini Carbon (High)",
+  "subagent_id": "017a776d-0412-4ba0-9151-6a492534d249"
+}

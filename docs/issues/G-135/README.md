@@ -1,7 +1,7 @@
 # G-135: fork #17 changes how a same-cell load behaves once the clock is past 16,384 s
 
 - **Domain:** Game Issue (`viblivion`) / Save-Load, a Vanilla parity regression introduced by fork PR [#17](https://github.com/gnarlyman/viblivion/pull/17) (`3b8fd81`).
-- **Status:** **FIXED in fork PRs** [#17](https://github.com/gnarlyman/viblivion/pull/17) (`020fa69`) and [#19](https://github.com/gnarlyman/viblivion/pull/19) (#16 + #17, `b30ebdb`). Found and fixed 2026-12-16, verified against Retail.
+- **Status** — **Closed** on [fork #17](https://github.com/gnarlyman/viblivion/pull/17) (`020fa69`) and [fork #19](https://github.com/gnarlyman/viblivion/pull/19) (`b30ebdb`). Early fork builds cleared cells on clock rebase, interrupting same-cell reloads. #139 does not add that clear. Builds 190/192 matched Retail.
 - **When it happened:** only when a load starts with the live `fCellAppTime` at 16,384 s or more, which is about 4.5 h of play. After that, it happened on every load.
 
 ## Observations before the fix (scenarios `s_door_abomb_rebase` and `s_door_abomb_rebase_qs`, clock about 107,700 s)

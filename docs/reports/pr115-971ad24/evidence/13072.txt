@@ -1,0 +1,75 @@
+== 2006-04-20 03:48:33  AI door test on a clear stretch of Talos Bridge  (C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\bridge.txt)
+   AI door test on a clear stretch of Talos Bridge: 131 steps from C:\Users\mschon\repos\viblivion-qa\var\pr115-971ad24\bridge.txt
+   Recovery save: .\Saves\Repro_00006BEC_62818AB2\Restore.ess (load "Repro_00006BEC_62818AB2\Restore")
+   fixed step 1/60 s
+   $slab = FF0008FE  (player.PlaceAtMe 000853C5 1 200 0)
+   PASS  $slab.GetPos X = 6170.0000  (expected == 6170 +- 1)
+   PASS  $slab.GetOpenState = 3.0000  (expected == 3)
+   screenshot Repro_closed.png
+   PASS  00185FE1.GetPos X = 6349.6406  (expected > 6300)
+   PASS  $slab.GetOpenState = 3.0000  (expected == 3)
+   $slab.GetOpenState = 3.0000
+   screenshot Repro_opening.png
+   $slab.GetOpenState = 2.0000
+   screenshot Repro_swing.png
+   PASS  $slab.GetOpenState = 1.0000  (expected == 1)
+   PASS  00185FE1.GetPos X = 6105.0176  (expected < 6160)
+   screenshot Repro_crossed.png
+   PASS  $slab.GetOpenState = 1.0000  (expected == 1)
+   player.GetPos X = 6215.0000
+   player.GetPos Y = 63580.0000
+   00185FE1.GetPos X = 6215.0000
+   00185FE1.GetPos Y = 63223.9961
+   screenshot Repro_openleaf.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6237.9668
+   00185FE1.GetPos Y = 63247.1523
+   screenshot Repro_leaf1.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6272.3208
+   00185FE1.GetPos Y = 63274.0312
+   screenshot Repro_leaf2.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6385.3916
+   00185FE1.GetPos Y = 63362.4414
+   screenshot Repro_leaf3.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6412.8457
+   00185FE1.GetPos Y = 63460.0156
+   screenshot Repro_leaf4.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6331.7471
+   00185FE1.GetPos Y = 63518.3594
+   screenshot Repro_leaf5.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6331.7471
+   00185FE1.GetPos Y = 63518.3594
+   screenshot Repro_leaf6.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6331.7471
+   00185FE1.GetPos Y = 63518.3594
+   screenshot Repro_leaf7.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6331.7471
+   00185FE1.GetPos Y = 63518.3594
+   screenshot Repro_leaf8.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6301.7334
+   00185FE1.GetPos Y = 63532.8438
+   screenshot Repro_leaf9.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6301.7334
+   00185FE1.GetPos Y = 63532.8438
+   screenshot Repro_leaf10.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6301.7334
+   00185FE1.GetPos Y = 63532.8438
+   screenshot Repro_leaf11.png
+   $slab.GetOpenState = 1.0000
+   00185FE1.GetPos X = 6301.7334
+   00185FE1.GetPos Y = 63532.8438
+   screenshot Repro_leaf12.png
+   FAIL  $slab.GetOpenState = 1.0000  (expected == 3)
+   PASS  00185FE1.GetPos Y = 63532.8438  (expected > 63390)
+   AI door test on a clear stretch of Talos Bridge: FAIL (8 passed, 1 failed, 0 errors)
+

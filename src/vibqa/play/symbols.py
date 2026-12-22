@@ -68,19 +68,8 @@ REQUIRED_OFFSETS = tuple(k for k, _, _ in OFFSET_SPECS)
 # Senses v2 (spec section 14.2): `nearby`, compass markers and health. A path part `^Name` steps into the
 # base class `Name` (searched through the whole base tree); `@size` is the size of the type reached.
 # The `hp` offsets replace the shim's compiled-in defaults with the build's own PDB values.
-SENSES_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
-    ("off_tes_grid", "TES", "pGridCellA"),
-    ("off_grid_dim", "GridCellArray", "^GridArray.iDimension"),
-    ("off_grid_cells", "GridCellArray", "pGridCellA"),
-    ("size_grid_cell", "GridCell", "@size"),
-    ("off_cell_refs", "TESObjectCELL", "listReferences"),
-    ("off_form_flags", "TESForm", "iFormFlags"),
+VITALS_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
     ("off_actor_life", "Actor", "eLifeState"),
-    ("off_pc_combat_list", "PlayerCharacter", "pPlayerCombatList"),
-    ("off_pc_quest_targets", "PlayerCharacter", "listQuestTargets"),
-    ("off_pc_active_quest", "PlayerCharacter", "pActiveQuest"),
-    ("off_qt_target_ref", "TESQuestTarget", "m_pTargetRef"),
-    ("off_qt_load_door", "TESQuestTarget", "m_pClosestLoadDoor"),
     ("off_pc_magic_mod", "PlayerCharacter", "MagicActorValueModifiers"),
     ("off_pc_script_mod", "PlayerCharacter", "ScriptActorValueModifiers"),
     ("off_pc_health_mod", "PlayerCharacter", "fHealthModifier"),
@@ -92,13 +81,27 @@ SENSES_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
     ("off_npc_health", "TESNPC", "^TESHealthForm.iHealth"),
     ("off_npc_attr", "TESNPC", "^TESAttributes.cAttribute"),
 )
+SENSES_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
+    *VITALS_OFFSET_SPECS,
+    ("off_tes_grid", "TES", "pGridCellA"),
+    ("off_grid_dim", "GridCellArray", "^GridArray.iDimension"),
+    ("off_grid_cells", "GridCellArray", "pGridCellA"),
+    ("size_grid_cell", "GridCell", "@size"),
+    ("off_cell_refs", "TESObjectCELL", "listReferences"),
+    ("off_form_flags", "TESForm", "iFormFlags"),
+    ("off_pc_combat_list", "PlayerCharacter", "pPlayerCombatList"),
+    ("off_pc_quest_targets", "PlayerCharacter", "listQuestTargets"),
+    ("off_pc_active_quest", "PlayerCharacter", "pActiveQuest"),
+    ("off_qt_target_ref", "TESQuestTarget", "m_pTargetRef"),
+    ("off_qt_load_door", "TESQuestTarget", "m_pClosestLoadDoor"),
+)
 # Global data symbols for senses v2 (key -> PDB names tried in order). The GMSTs are
 # SettingT<GameSettingCollection> globals whose float value is the first 4 bytes (Setting.h:62).
-SENSES_SYMBOLS: dict[str, tuple[str, ...]] = {
-    "tes": ("tes",),
+VITALS_MULTIPLIERS = {
     "fPCBaseHealthMult": ("fPCBaseHealthMult",),
     "fPCBaseMagickaMult": ("fPCBaseMagickaMult",),
 }
+SENSES_SYMBOLS = {"tes": ("tes",), **VITALS_MULTIPLIERS}
 
 
 # Senses v3 (spec section 16): menu tiles and cursor, body state (water, breath, weapon), quest stage and
@@ -189,10 +192,10 @@ POSSESSIONS_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
     ("ae_source", "ActiveEffect", "pSource"),
     ("ae_code", "EffectItem", "data.iEffectID"),
 )
+VITALS_SYMBOLS = {"pos_base_av_fn": ("Actor::GetBaseActorValue",)}
 POSSESSIONS_SYMBOLS: dict[str, tuple[str, ...]] = {
     "pos_default_spell": ("MagicSystem::pDefaultPlayerSpell",),
     "pos_capacity_fn": ("Actor::GetMaxEncumbrance",),
-    "pos_base_av_fn": ("Actor::GetBaseActorValue",),
     "ae_form_id_fn": ("MagicItem::GetMagicItemFormID",),
 }
 
@@ -200,10 +203,19 @@ POSSESSIONS_SYMBOLS: dict[str, tuple[str, ...]] = {
 # the shim compares the process vtable with these two before reading it.
 SLEEP_OFFSET_SPECS: tuple[tuple[str, str, str], ...] = (
     ("off_proc_sit_sleep", "MiddleHighProcess", "cSitSleepState"),
+    # AI-352: the actor's current action (ANIMATION_ACTION: 2-3 attack, 6 block, 7 recoil, 8 stagger), read
+    # only from a HighProcess and only when VIBQA_OBS_EXT=1.
+    ("off_proc_anim_action", "HighProcess", "sAnimAction"),
+    # AI-352: a foe's combat package (the running package when it is a CombatController): whether it
+    # sees its target (cached raycast, 0.1 s) and its strategy (1 melee weapon, 4 ranged magic, 7 flee...).
+    ("off_proc_cur_package", "BaseProcess", "pCurrentPackage"),
+    ("off_cc_target_los", "CombatController", "bTargetLineOfSight"),
+    ("off_cc_strategy", "CombatController", "eCurrentStrategy"),
 )
 SLEEP_SYMBOLS: dict[str, tuple[str, ...]] = {
     "vt_mid_high_proc": ("MiddleHighProcess::`vftable'",),
     "vt_high_proc": ("HighProcess::`vftable'",),
+    "vt_combat_ctrl": ("CombatController::`vftable'",),
 }
 
 
@@ -662,6 +674,10 @@ def check_symbols(exe_path: Path, *, pdb_path: Path | None = None, senses: int =
     missing_off = [k for k in REQUIRED_OFFSETS if k not in offsets]
     if missing_off:
         raise SymbolCheckError("offset_missing", f"PDB type info lacks {missing_off}")
+    if senses == 1:
+        # The spectator HUD is independent of the driver's senses. Keep its symbols optional.
+        offsets.update(resolve_member_offsets(pdb_p, VITALS_OFFSET_SPECS))
+        rvas.update(resolve_symbol_rvas(pdb_p, {**VITALS_MULTIPLIERS, **VITALS_SYMBOLS}))
     if senses >= 2:
         off_specs = SENSES_OFFSET_SPECS + (SENSES3_OFFSET_SPECS if senses >= 3 else ())
         sym_specs = {**SENSES_SYMBOLS, **(SENSES3_SYMBOLS if senses >= 3 else {})}
@@ -677,7 +693,7 @@ def check_symbols(exe_path: Path, *, pdb_path: Path | None = None, senses: int =
         extra_off = resolve_member_offsets(pdb_p, off_specs + optional_off)
         missing_off = [k for k, _, _ in off_specs if k not in extra_off]
         optional_symbols = {**POSSESSIONS_SYMBOLS, **SLEEP_SYMBOLS} if senses >= 3 else {}
-        extra_rva = resolve_symbol_rvas(pdb_p, {**sym_specs, **optional_symbols})
+        extra_rva = resolve_symbol_rvas(pdb_p, {**sym_specs, **optional_symbols, **VITALS_SYMBOLS})
         missing_rva = [k for k in sym_specs if k not in extra_rva]
         if missing_off or missing_rva:
             raise SymbolCheckError("senses_symbol_missing", f"PDB lacks {missing_off + missing_rva}")

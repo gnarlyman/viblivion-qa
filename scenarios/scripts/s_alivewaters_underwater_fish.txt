@@ -1,0 +1,99 @@
+# s_alivewaters_underwater_fish: Isolated AliveWaters (Nexus mod 6914) underwater fish flicker check.
+# Only this scenario loads mods/alivewaters/Data and the AliveWaters ESPs via sandbox overlay.
+# Load order in sandbox: 01=Koi Addon, 02=Slaughterfish Addon, 03=AliveWaters.esp.
+# Teleports to shallow midday water in Tamriel cell (1, 9), spawns colorful AliveWaters fish
+# (Pike, Perch, Asagi Koi, Orange Koi, Knight Fish, Scaly Slaughterfish), pulls the camera back
+# slightly with fists lowered and HUD hidden so the fish are unobstructed and clearly visible,
+# and captures a smooth burst of frames for GIFs and flicker inspection.
+400 mouse_move -400 400
+403 mouse_move -400 400
+406 mouse_move -400 400
+409 mouse_move -400 400
+412 mouse_move -400 400
+415 mouse_move -400 400
+428 mouse_move 118 -101
+439 mouse_button 0 down
+443 mouse_button 0 up
+597 mouse_move 203 -138
+618 mouse_button 0 down
+622 mouse_button 0 up
+770 key_down 0x13
+774 key_up 0x13
+785 key_down 0x21
+789 key_up 0x21
+808 key_down 0x29
+812 key_up 0x29
+828 text tgm
+850 key_down 0x1C
+853 key_up 0x1C
+863 text fw 00038EEE 1
+901 key_down 0x1C
+904 key_up 0x1C
+914 text set gamehour to 12
+962 key_down 0x1C
+965 key_up 0x1C
+975 text stopquest Tutorials
+1025 key_down 0x1C
+1028 key_up 0x1C
+1038 text cow Tamriel 1 9
+1086 key_down 0x1C
+1089 key_up 0x1C
+1650 key_down 0x29
+1654 key_up 0x29
+1670 text fw 00038EEE 1
+1708 key_down 0x1C
+1711 key_up 0x1C
+1721 text set gamehour to 12
+1769 key_down 0x1C
+1772 key_up 0x1C
+1782 text player.SetPos X 6000
+1834 key_down 0x1C
+1837 key_up 0x1C
+1847 text player.SetPos Y 39400
+1899 key_down 0x1C
+1902 key_up 0x1C
+1912 text player.SetPos Z -220
+1964 key_down 0x1C
+1967 key_up 0x1C
+1977 text player.SetAngle Z 0
+2029 key_down 0x1C
+2032 key_up 0x1C
+2042 text player.SetAngle X 4
+2094 key_down 0x1C
+2097 key_up 0x1C
+2107 text player.placeatme 03002FE4 2
+2165 key_down 0x1C
+2168 key_up 0x1C
+2178 text player.placeatme 0300CF33 2
+2236 key_down 0x1C
+2239 key_up 0x1C
+2249 text player.placeatme 01002B27 2
+2307 key_down 0x1C
+2310 key_up 0x1C
+2320 text player.placeatme 010097AE 2
+2378 key_down 0x1C
+2381 key_up 0x1C
+2391 text player.placeatme 03002FE5 2
+2449 key_down 0x1C
+2452 key_up 0x1C
+2462 text player.placeatme 02000CE6 1
+2520 key_down 0x1C
+2523 key_up 0x1C
+2533 text player.SetPos Y 39315
+2585 key_down 0x1C
+2588 key_up 0x1C
+2598 text player.SetPos Z -205
+2650 key_down 0x1C
+2653 key_up 0x1C
+2663 text player.SetAngle Z 0
+2715 key_down 0x1C
+2718 key_up 0x1C
+2728 text player.SetAngle X 8
+2780 key_down 0x1C
+2783 key_up 0x1C
+2793 text tm
+2815 key_down 0x1C
+2818 key_up 0x1C
+2828 key_down 0x29
+2832 key_up 0x29
+3100 mouse_move 0 0

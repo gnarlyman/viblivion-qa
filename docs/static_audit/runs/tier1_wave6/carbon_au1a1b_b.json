@@ -1,0 +1,249 @@
+{
+  "batch": "au1a1b_b",
+  "conversation_id": "6a2225c7-60e2-48ba-b324-f029be5a212c",
+  "results": [
+    {
+      "packet_id": "PKT-au1a1b-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: None applicable; stack buffers szSearchFilename[260], sFileNameAndPath[260], acDest[260], and szFileName[260] are local char[260] arrays overflowed synchronously within the same frame.",
+          "2. Caller/Precondition defense (Win32 MAX_PATH bound): On default Windows without LongPathsEnabled, could FindFirstFileA / SHGetSpecialFolderPathA constrain all discovered .ess filenames so BSUtilities::pPersonalPath + sLocalSavePath + cFileName always fits in 260 bytes?",
+          "3. Thread/ABI/Preprocessor defense: Are BuildSaveGameList and ConvertPCSaveGames dead Xbox/legacy branches compiled out of Oblivion64.exe (FP-003)?",
+          "4. Upstream Deduplication defense: Is this already covered by S-52 (Main.cpp MAX_PATH), sibling packet PKT-au1a1a-02 (PrepForLoadSave:2520), or open PR #144?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 2 fails on three independent paths: (a) TESSaveLoadGame.cpp:5773-5775 concatenates BSUtilities::pPersonalPath + sLocalSavePath.uValue.str + \"*.ess\" via unbounded lstrcpyA/lstrcatA into szSearchFilename[260] BEFORE FindFirstFileA is even called, overflowing immediately if Oblivion.ini sLocalSavePath or user profile path is long; (b) ConvertPCSaveGames (TESSaveLoadGame.cpp:7341-7354) enumerates relative path \"XBoxSaves\\*.*\" (where a 220-char filename is < 260 chars and 100% legal on default Windows without LongPathsEnabled) and then runs sprintf(acDest, \"%s%s%s.ess\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, kFind.cFileName) into char acDest[260], writing >= 285 bytes; (c) SaveStats::PrintStats (TESSaveLoadGame.cpp:718-721) appends \".txt\" via unbounded lstrcatA onto an already up-to-259-char apFileName in char szFileName[260], and on Windows 10/11 with LongPathsEnabled (or long directory handle < 260 chars containing a 215-char .ess entry) BuildSaveGameList:5783 overflows char sFileNameAndPath[260]. Defense 3 fails: BuildSaveGameList:5768-5789 is the active Windows x64 #else branch called by MainMenu.cpp:487,566,657, LoadMenu.cpp:385,389,532, and SaveMenu.cpp:1052,1055, and ConvertPCSaveGames is called on PC by LoadMenu.cpp:383 and SaveMenu.cpp:1003. Defense 4 fails: S-52 covers Main.cpp only; PKT-au1a1a-02 covers PrepForLoadSave:2520 (cross-referenced here to prevent duplicate fixes); and open PR #144 fixes GenerateSaveGameFileName:4865 and PrepForLoadSave:2535-2558 but leaves BuildSaveGameList:5773-5783, ConvertPCSaveGames:7351-7354, and SaveStats::PrintStats:720-721 completely unfixed (OVERLAPS_OPEN_PR(#144)_STILL_PRESENT)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unbounded MAX_PATH (char[260]) stack buffer overflows in TESSaveLoadGame::BuildSaveGameList, ConvertPCSaveGames, and SaveStats::PrintStats",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-005",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "X64_PORT_ABI",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Menus/LoadMenu.cpp:383-389 & src/Oblivion/Menus/MainMenu.cpp:487): Opening Main Menu, Load Menu, or Save Menu unconditionally invokes TESSaveLoadGame::BuildSaveGameList() and/or TESSaveLoadGame::ConvertPCSaveGames().",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:5773-5775): BuildSaveGameList executes unbounded lstrcpyA/lstrcatA of BSUtilities::pPersonalPath + sLocalSavePath.uValue.str + \"*.ess\" into char szSearchFilename[260].",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:5783): For each non-empty .ess file in Saves\\, sprintf(sFileNameAndPath, \"%s%s%s\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, data.cFileName) writes unchecked bytes into char sFileNameAndPath[260].",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:7341-7354): ConvertPCSaveGames enumerates \"XBoxSaves\\*.*\" (short relative path legal on default Windows even for 220-char filenames) and executes sprintf(acDest, \"%s%s%s.ess\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, kFind.cFileName) into char acDest[260], smashing the x64 /GS stack cookie (0xC0000409)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (temporary 220-char non-empty file in <GameDir>\\XBoxSaves\\ or Saves\\)",
+          "standalone_repro_steps": [
+            "1. Without modifying Oblivion.ini, create `<GameDir>\\XBoxSaves\\` containing a 16-byte dummy file named with 220 `a` characters (total path < 255 chars, legal on default Windows without LongPathsEnabled).",
+            "2. Launch `Oblivion64.exe` and click `Load` on the Main Menu (invoking `LoadMenu.cpp:383` -> `TESSaveLoadGame::ConvertPCSaveGames:7354`), then remove the temporary `XBoxSaves\\` directory after capture.",
+            "3. Companion `BuildSaveGameList:5783` / `PrepForLoadSave:2535` check: on `origin/main` (or Windows 10/11 with `LongPathsEnabled=1` and a non-empty 220-char `.ess` in `Saves\\`), launch `Oblivion64.exe` (or run console `save <220-char-name>`) so `MainMenu.cpp:487` -> `BuildSaveGameList` formats `sFileNameAndPath` past 260 bytes."
+          ],
+          "confirming_oracle": "Deterministic STATUS_STACK_BUFFER_OVERRUN (0xC0000409 /GS stack cookie abort) inside TESSaveLoadGame::ConvertPCSaveGames (TESSaveLoadGame.cpp:7354) on Load Menu open and TESSaveLoadGame::BuildSaveGameList (TESSaveLoadGame.cpp:5783) / PrepForLoadSave (2535) on Main Menu / save.",
+          "falsifying_oracle": "Oblivion64.exe opens Main Menu, Load Menu, and Save Menu with exit/survival intact (no 0xC0000409) when a 220-char file exists in XBoxSaves\\ or Saves\\."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:718-722 (SaveStats::PrintStats)",
+            "reason": "Copies apFileName into char szFileName[MAX_PATH] via lstrcpyA and appends \".txt\" via unchecked lstrcatA; unfixed in PR #144."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:2520-2558 (TESSaveLoadGame::PrepForLoadSave) & 4865 (GenerateSaveGameFileName)",
+            "reason": "Sibling char[260] sprintf/strcpy/strcat save-path concatenations (note cross-packet overlap with PKT-au1a1a-02 on PrepForLoadSave:2520; fixed in open PR #144 while S-52 tracks Main.cpp)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Menus/MainMenu.cpp:487,566,657; src/Oblivion/Menus/LoadMenu.cpp:383-389,532; src/Oblivion/Menus/SaveMenu.cpp:1003,1052-1055",
+            "reason": "Menu entry points unconditionally invoking BuildSaveGameList() and ConvertPCSaveGames() (note ConvertPCSaveGames:7336 also allocates 680 KB char acBuffer[0xAA000] on the stack)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unbounded `MAX_PATH` (`char[260]`) Stack Buffer Overflows in `BuildSaveGameList`, `ConvertPCSaveGames`, and `SaveStats::PrintStats`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-005` (`BUFFER_ARITHMETIC`, `X64_PORT_ABI`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::BuildSaveGameList` (`src/TESShared/TESSaveLoadGame.cpp:5773-5783`), `TESSaveLoadGame::ConvertPCSaveGames` (`7351-7354`), and `SaveStats::PrintStats` (`718-722`) concatenate `BSUtilities::pPersonalPath`, `sLocalSavePath.uValue.str`, and `WIN32_FIND_DATAA::cFileName` (or `.txt`/`.ess` suffixes) into fixed `char[260]` stack buffers using unbounded `lstrcpyA`, `lstrcatA`, and `sprintf`. Open PR `#144` fixes `GenerateSaveGameFileName:4865` and `PrepForLoadSave:2535-2558` (also overlapping `PKT-au1a1a-02`; `Main.cpp` sites are tracked in `S-52`), leaving `BuildSaveGameList`, `ConvertPCSaveGames`, and `SaveStats::PrintStats` vulnerable to deterministic `/GS` stack buffer overruns (`0xC0000409`).\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`LoadMenu.cpp:383-389`, `MainMenu.cpp:487`): Main/Load/Save Menu initialization invokes `ConvertPCSaveGames()` and `BuildSaveGameList()`.\n- `T1` (`TESSaveLoadGame.cpp:5773-5783`): `BuildSaveGameList` runs unbounded `lstrcpyA`/`lstrcatA` into `szSearchFilename[260]` and `sprintf(sFileNameAndPath, \"%s%s%s\", ...)` into `sFileNameAndPath[260]`.\n- `T2` (`TESSaveLoadGame.cpp:7341-7354`): `ConvertPCSaveGames` enumerates relative `\"XBoxSaves\\\\*.*\"` and runs `sprintf(acDest, \"%s%s%s.ess\", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, kFind.cFileName)` into `char acDest[260]`, overflowing 260 bytes even on default Windows without `LongPathsEnabled`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Create `<GameDir>\\XBoxSaves\\` with a 16-byte dummy file whose filename is 220 `a` characters (valid `< 260`-char full path on default Windows; do not edit `Oblivion.ini`).\n2. Launch `Oblivion64.exe` and click **Load** at the Main Menu.\n3. **Confirming Oracle:** Immediate `0xC0000409` (`/GS` stack buffer overrun) in `TESSaveLoadGame::ConvertPCSaveGames` (and in `BuildSaveGameList:5783` when a 220-char `.ess` is present under `Saves\\` with `LongPathsEnabled=1`). Remove temporary `XBoxSaves\\` afterward.\n\n## Proposed Fix & Ripple Surface\nReplace fixed `char[260]` + `lstrcpyA`/`lstrcatA`/`sprintf` in `BuildSaveGameList`, `ConvertPCSaveGames` (moving `acBuffer[0xAA000]` to heap/`std::vector<char>` as well), and `SaveStats::PrintStats` with `std::string` or bounded `snprintf` length checks matching PR `#144`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1b-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: When CleanUpExpiredData writes raw ilocationID into the 4-byte 0x800000 slot, does SaveGame or LoadInitialData convert or ignore that field before anything consumes it?",
+          "2. Caller/Precondition defense (FP-004): In normal vanilla gameplay, wouldn't a Havok-moved reference in an Oblivion plane simply have iflags == 8 and hit m_pChanges->RemoveChanges(iformID, true) at line 7855 without ever entering the buffer-rewrite branch at lines 7856-7890?",
+          "3. Type/Buffer defense (FP-006 / FP-008): Is ilocationID supposed to be a raw 32-bit FormID (FP-006), and does CreateBuffer's fixed allocation (FP-008) prevent heap corruption on bufferHeader.iSize -= uiSkip?",
+          "4. Upstream Deduplication defense: Is this already tracked in G-154..G-175, S-1..S-56, or PRs #71/#115/#144?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 1 fails: LoadInitialData only skips 4 bytes, while PurgeSavedDataForLocation (TESSaveLoadGame.cpp:8646-8654) reads *(UInt32*)pSaveLoadGame->m_pBuffer directly from pchange->GetBuffer() when an Oblivion gate closes and decodes non-0xFF values via m_pNumericIDArray->m_pBase[ilocationID], expecting the AddNumericIDToArray(...) index format written by SaveInitialData:6673-6681. Defense 2 fails decisively and proves 100% vanilla reachability: EVERY non-created reference inside an Oblivion plane has CHANGE_REFR_OBLIVION_FLAG (0x800000) set alongside CHANGE_REFR_HAVOK_MOVE (0x8), so even a reference that was ONLY bumped by physics has iflags == 0x800008 (making iflags == 8 FALSE at line 7854!) and unconditionally enters the rewrite branch at 7856-7890 whenever the Oblivion cell expires (>72h). Line 7791 decodes ilocationID = GetNumericIDFromArray(ilocationID) to a raw FormID (e.g. 0x0003C81A), and line 7878 writes that raw FormID directly into uiRef instead of AddNumericIDToArray(ilocationID). Defense 3 fails: FP-006 does not apply because the slot's binary contract is an m_pNumericIDArray index (verified at 6674, 6676, 8652-8653), and at line 7870 UInt16 bufferHeader.iSize -= uiSkip (0x1C or 0x2C) has no bufferHeader.iSize >= uiSkip guard \u2014 if iSize < uiSkip (e.g. 0x18 with 0x800000 set), iSize wraps to 65532 (ioldbufferSizeToCopy = 65532), line 7873 (+= 4) wraps a second time to 0, CreateBuffer(4) allocates a fixed non-reallocating 4-byte slab (FP-008), and line 7881 reads/writes 65,532 bytes out of bounds. Defense 4 fails: untouched by G-154..G-175, S-1..S-56, and PRs #71/#115/#144."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::CleanUpExpiredData corrupts 0x800000 Oblivion-plane location slot with raw FormID and underflows UInt16 bufferHeader.iSize",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:6667-6681): A non-created reference inside an Oblivion plane cell is moved by Havok (iflags = 0x800008: CHANGE_REFR_HAVOK_MOVE | CHANGE_REFR_OBLIVION_FLAG) and unloaded into pchange->GetBuffer() with ReferenceData.iLocationID encoded via AddNumericIDToArray.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:925 & 7781-7791): After >72 in-game hours detached, SaveGame calls CleanUpExpiredData(), which reads ReferenceData (0x1C bytes) and decodes ilocationID = GetNumericIDFromArray(ilocationID) into a raw 32-bit FormID.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:7852-7881): Because iflags == 0x800008 (!= 8), CleanUpExpiredData strips flag 0x8, executes unchecked UInt16 bufferHeader.iSize -= uiSkip (0x1C/0x2C), and writes raw FormID `UInt32 uiRef = ilocationID;` instead of `AddNumericIDToArray(ilocationID)` into the 4-byte 0x800000 slot.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:8646-8654): When the Oblivion gate later closes, PurgeSavedDataForLocation reads the raw non-0xFF FormID from the 0x800000 slot and indexes m_pNumericIDArray->m_pBase[ilocationID] (evaluating to 0 or an unrelated FormID), permanently leaking unpurged Oblivion records in .ess (or faulting with 65 KB OOB heap read/write at T2 whenever bufferHeader.iSize < uiSkip)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE for raw-FormID save/purge corruption; boundary-length .ess fixture (iSize = 0x18, flags = 0x800008) for UInt16 underflow crash",
+          "standalone_repro_steps": [
+            "1. Vanilla corruption proof: Launch `Oblivion64.exe --guard-heap 1`, enter an Oblivion gate plane cell (e.g. `coc OblivionRD001`), disturb/move any non-created physics item or actor so it gains `CHANGE_REFR_HAVOK_MOVE | CHANGE_REFR_OBLIVION_FLAG` (`0x800008`), teleport out (`coc AnvilDockGate`) to unload the cell, advance 73+ in-game hours (Wait/Sleep or `setgs iHoursToRespawnCell 1` + wait), and run `save pkt06_expired`.",
+            "2. Close/reset that Oblivion plane (activate Sigil Stone / world reset) to invoke `PurgeSavedDataForLocation`, then run `save pkt06_postpurge` and inspect both `.ess` files with `savescan` / `ess_diff.py`.",
+            "3. Underflow proof: Load a sandbox `.ess` fixture containing an expired-cell change record with `flags = 0x00800008` and `bufferHeader.iSize = 0x0018` (`< 0x1C`) under `Oblivion64.exe --guard-heap 1` and execute `save pkt06_underflow`."
+          ],
+          "confirming_oracle": "Part 1-2: `savescan` / `ess_diff.py` confirms `pkt06_expired.ess` stores the raw cell/worldspace FormID (not an `m_pNumericIDArray` index) in the 4-byte `0x800000` prefix of the rewritten `0x800800` record, and `pkt06_postpurge.ess` fails to purge the record after gate closure. Part 3: Immediate 0xC0000005 access violation in `TESSaveLoadGame::CleanUpExpiredData` (`TESSaveLoadGame.cpp:7881`) copying 65,532 bytes past `poldBuffer` into a 4-byte `CreateBuffer(4)` slab.",
+          "falsifying_oracle": "`pkt06_expired.ess` stores a valid `m_pNumericIDArray` index in the `0x800000` slot that `PurgeSavedDataForLocation` purges cleanly on gate closure, and `iSize < uiSkip` is rejected without underflow or 0xC0000005."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:6667-6681 (SaveInitialData) & 8646-8654 (PurgeSavedDataForLocation)",
+            "reason": "Paired writer and reader defining the m_pNumericIDArray index representation invariant for the 4-byte CHANGE_REFR_OBLIVION_FLAG (0x800000) slot."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:7742-7793 (CleanUpExpiredData header read) & 5860-5920 (UnloadForm)",
+            "reason": "CleanUpExpiredData's initial LoadGameData struct reads also lack bufferHeader.iSize validation, and UInt16 size truncation during UnloadForm directly feeds wrapped iSize < uiSkip records into CleanUpExpiredData:7870."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `CleanUpExpiredData` Corrupts `0x800000` Oblivion-Plane Location Slot with Raw `FormID` and Underflows `UInt16 bufferHeader.iSize`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004`, `PB-003` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `TESSaveLoadGame::CleanUpExpiredData` (`src/TESShared/TESSaveLoadGame.cpp:7791, 7852-7890`), stripping `CHANGE_REFR_HAVOK_MOVE` (`0x8`) from an expired-cell buffered reference violates two invariants:\n1. **100% Vanilla Oblivion-Gate Save/Purge Corruption:** Every Havok-moved non-created reference in an Oblivion plane has `CHANGE_REFR_OBLIVION_FLAG` (`0x800000`), so `iflags` is at least `0x800008` (`!= 8`), always entering the buffer-rewrite branch (`7856`). Line `7791` already decoded `ilocationID = GetNumericIDFromArray(ilocationID)` to a raw `FormID`, yet line `7878` writes `UInt32 uiRef = ilocationID;` directly into the 4-byte `0x800000` slot instead of `AddNumericIDToArray(ilocationID)` (contrary to `SaveInitialData:6674-6676`). When the Oblivion gate later closes, `PurgeSavedDataForLocation:8652-8654` treats that raw non-`0xFF` `FormID` as an index into `m_pNumericIDArray`, failing to purge the Oblivion record (or matching a wrong location).\n2. **`UInt16` Underflow & Double-Wrap 65 KB Heap Overflow:** Line `7870` subtracts `bufferHeader.iSize -= uiSkip` (`0x1C` or `0x2C`) in `UInt16` without checking `bufferHeader.iSize >= uiSkip`. If `iSize == 0x18` with `0x800000` set, `iSize` underflows to `65532` (`ioldbufferSizeToCopy = 65532`), line `7873` (`+= 4`) wraps a second time to `0`, `CreateBuffer(4)` allocates 4 bytes, and line `7881` copies `65,532` bytes out of bounds.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`TESSaveLoadGame.cpp:6667-6681`): Oblivion-plane ref with `0x800008` unloads into `m_pChanges` with `ReferenceData.iLocationID` stored as an `m_pNumericIDArray` index.\n- `T1` (`TESSaveLoadGame.cpp:7791`): After cell expiry (`>72h`), `SaveGame` -> `CleanUpExpiredData` decodes `ilocationID` to a raw `FormID`.\n- `T2` (`TESSaveLoadGame.cpp:7870-7881`): Unchecked `bufferHeader.iSize -= uiSkip` executes and `uiRef = ilocationID` writes the raw `FormID` into the `0x800000` slot.\n- `T3` (`TESSaveLoadGame.cpp:8646-8654`): Closing the Oblivion gate calls `PurgeSavedDataForLocation`, which indexes `m_pNumericIDArray` with the raw `FormID` and leaves the corrupted change record unpurged.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, `coc OblivionRD001`, move any non-created physics object, `coc AnvilDockGate`, wait `>72` in-game hours, and `save pkt06_expired`; trigger Oblivion plane closure/reset and `save pkt06_postpurge`; verify raw `FormID` in `0x800000` slot and unpurged record via `savescan` / `ess_diff.py`.\n2. Load a `.ess` fixture with `flags = 0x800008`, `iSize = 0x18` under `--guard-heap 1` and run `save` -> deterministic `0xC0000005` in `CleanUpExpiredData:7881`.\n\n## Proposed Fix & Ripple Surface\nEncode `UInt32 uiRef = AddNumericIDToArray(ilocationID);` (or preserve the pre-decoded index) at `TESSaveLoadGame.cpp:7878`, and guard `if (bufferHeader.iSize < uiSkip)` before `bufferHeader.iSize -= uiSkip` at line `7870` (widening arithmetic to `UInt32` to prevent `+= 4` wraparound)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1b-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Capacity Slack defense: Does NiTLargeArray<UInt32> always keep extra zeroed capacity (m_uiMaxSize > m_uiSize) so m_pBase[m_uiSize] merely reads an in-bounds 0 slot?",
+          "2. Caller/Precondition defense (FP-004): Does LoadGame validate ChangeData record byte sizes against CreatedReferenceData (0x24), MovedReferenceData (0x2C), and ReferenceData (0x1C) before buffering them into m_pChanges?",
+          "3. Upstream Deduplication & PR #144 defense: Open PR #144 fixes the `>` vs `>=` off-by-one via ResolveSavedID, and sibling packet PKT-au1a1a-06 may already cover GetNumericIDFromArray:3740 \u2014 is anything left unfixed?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 1 fails: Whenever m_pNumericIDArray is populated to exact capacity (including on LoadGame when sizing the array to the saved count, or at SetAtGrow chunk boundaries 100, 150, 200, ...), m_uiSize == m_uiMaxSize, so evaluating `aiFormIDIndex > m_pNumericIDArray->m_uiSize` (false for index == m_uiSize) at GetNumericIDFromArray (TESSaveLoadGame.cpp:3740) and PurgeSavedDataForLocation (8653) reads 4 bytes past the end of m_pBase (returning adjacent heap garbage or faulting under --guard-heap 1). Bethesda fixed this exact 1.0/1.1 off-by-one in GetWorldSpaceIDFromArray:3584 (`#if OBLIVION_VERSION >= OBLIVION_1_2_0214` changed `>` to `>=`), proving `>` at 3740 and 8653 is an unpatched bug; moreover, PKT-au1a1b-06 proves CleanUpExpiredData:7878 injects raw FormIDs into the 0x800000 slot fed directly into PurgeSavedDataForLocation:8653 (`ilocationID == m_uiSize` reachable without external tampering). Defense 2 fails: LoadGame stores arbitrary ChangeData payload lengths (`header.iSize` can be 0..43 bytes via malformed .ess or UInt16 size wraparound), and CreateChangedReference (4612, 4634), RevertCurrentChanges (6501), CleanUpExpiredData (7749-7787), and PurgeSavedDataForLocation (8621-8649) copy up to 0x2C (44) bytes from `pbuffer + 4` without checking `bufferHeader.iSize`. Defense 3 fails: COVERED_BY_OPEN_PR is not a refutation on origin/main, PR #144 leaves all four unchecked `pbuffer + 4` struct readers completely unfixed (OVERLAPS_OPEN_PR(#144)_STILL_PRESENT), and cross-packet overlap with PKT-au1a1a-06 on GetNumericIDFromArray:3740 is explicitly flagged so the tracker consolidates cleanly."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Off-by-one OOB read on m_pNumericIDArray (PurgeSavedDataForLocation / GetNumericIDFromArray) and unchecked ChangeData struct overreads from pchange->GetBuffer()",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:3740 & 8653): LoadGame allocates m_pNumericIDArray with m_uiSize == m_uiMaxSize == N (or dynamic growth reaches an exact m_uiMaxSize boundary); when an index equals N (via malformed .ess or CleanUpExpiredData:7878 raw-FormID corruption), `index > m_uiSize` is false and `m_pBase[N]` reads 4 bytes out of bounds.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:4612,4634 & 6501): A buffered ChangeData record with flags `0x2` or `0x80000000` and `bufferHeader.iSize < sizeof(MovedReferenceData)` (`0x2C`) is loaded into `m_pChanges` via `CreateBuffer(bufferHeader.iSize + 4)`.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:4634, 6501, 7768, 8632): Entering the cell (`CreateChangedReference`), loading another save (`RevertCurrentChanges`), saving (`CleanUpExpiredData`), or resetting a cell/world (`PurgeSavedDataForLocation`) copies `0x1C..0x2C` bytes from `pbuffer + 4` without checking `bufferHeader.iSize`, reading up to 44 bytes past the heap allocation (`0xC0000005` under `--guard-heap 1`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal sandbox .ess fixture (Part A: formIDArrayCount = 100 with ref iLocationID = 100; Part B: moved-ref ChangeData flags = 0x80000004 with iSize = 0)",
+          "standalone_repro_steps": [
+            "1. Off-by-one OOB proof: Launch `Oblivion64.exe --guard-heap 1` and load a minimal `.ess` fixture where `m_pNumericIDArray` has exact count `100` (`400`-byte page-heap allocation) and a change record references index `100` (`== m_uiSize`).",
+            "2. Unchecked `ChangeData` struct overread proof (unfixed in PR `#144`): Launch `Oblivion64.exe --guard-heap 1`, load a minimal `.ess` fixture containing an unloaded reference change record with `changeFlags = 0x80000004` and `iSize = 0` (`CreateBuffer(4)` allocates 4 bytes), then execute `load` (triggering `RevertCurrentChanges:6501`) or `save` (triggering `CleanUpExpiredData:7768`)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 page-heap read access violation under `--guard-heap 1`: Step 1 faults at `GetNumericIDFromArray` (`TESSaveLoadGame.cpp:3742`) / `PurgeSavedDataForLocation` (`8653`) reading `m_pBase[100]`; Step 2 faults at `RevertCurrentChanges` (`6501`) / `CleanUpExpiredData` (`7768`) / `CreateChangedReference` (`4634`) reading 44 bytes past the 4-byte `pchange->GetBuffer()` slab.",
+          "falsifying_oracle": "`index == m_uiSize` returns `0` without touching `m_pBase[m_uiSize]`, and `iSize < requiredStructSize` records are skipped/rejected before reading past `pbuffer + 4`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:3736-3743 (GetNumericIDFromArray) & 3580-3589 (GetWorldSpaceIDFromArray)",
+            "reason": "GetWorldSpaceIDFromArray fixed `>` to `>=` in 1.2 while GetNumericIDFromArray:3740 and PurgeSavedDataForLocation:8653 retained `>` (note potential cross-packet overlap with PKT-au1a1a-06 on GetNumericIDFromArray:3740)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:4605-4642 (CreateChangedReference), 6495-6502 (RevertCurrentChanges), 7742-7790 (CleanUpExpiredData), 8558-8650 (PurgeSavedDataForLocation)",
+            "reason": "All four buffered ChangeData consumers copy CreatedReferenceData (0x24), MovedReferenceData (0x2C), ReferenceData (0x1C), or 4-byte 0x800000 headers from pbuffer + 4 without validating bufferHeader.iSize (all four remain unfixed in open PR #144)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Off-by-One OOB Read on `m_pNumericIDArray` and Unchecked `ChangeData` Struct Overreads from `pchange->GetBuffer()`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n1. **`m_pNumericIDArray` Off-by-One (`>` vs `>=`):** Both `TESSaveLoadGame::GetNumericIDFromArray` (`src/TESShared/TESSaveLoadGame.cpp:3740`; *note potential cross-packet overlap with `PKT-au1a1a-06`*) and `TESSaveLoadGame::PurgeSavedDataForLocation` (`8653`) test `index > m_pNumericIDArray->m_uiSize` instead of `>=` (unlike `GetWorldSpaceIDFromArray:3584`, which Bethesda patched to `>=` in 1.2). Whenever `m_uiSize == m_uiMaxSize` (including immediately after `LoadGame`) and `index == m_uiSize`, `m_pBase[index]` reads 4 bytes past the heap allocation. Open PR `#144` addresses this off-by-one via `ResolveSavedID`.\n2. **Unchecked `ChangeData` Buffer Overreads (Still Present in PR `#144`):** `CreateChangedReference` (`4612, 4634`), `RevertCurrentChanges` (`6501`), `CleanUpExpiredData` (`7749-7787`), and `PurgeSavedDataForLocation` (`8621-8649`) copy `CreatedReferenceData` (`0x24`), `MovedReferenceData` (`0x2C`), `ReferenceData` (`0x1C`), or `UInt32` (`4`) directly from `pchange->GetBuffer() + 4` without verifying `bufferHeader.iSize`, reading up to 44 bytes past the heap slab on truncated or `UInt16`-wrapped records.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`TESSaveLoadGame.cpp:3740, 8653`): With `m_uiSize == m_uiMaxSize == N`, lookup of index `N` bypasses `N > N` and reads `m_pBase[N]` out of bounds.\n- `T1` (`TESSaveLoadGame.cpp:4634, 6501, 7768, 8632`): A buffered `ChangeData` record with `iSize < 0x2C` (`CreateBuffer(iSize + 4)`) is read on cell enter, `LoadGame` (`RevertCurrentChanges`), `SaveGame` (`CleanUpExpiredData`), or gate/cell reset (`PurgeSavedDataForLocation`), reading past the allocated buffer.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` and load a minimal `.ess` fixture with `formIDArrayCount = 100` and a record referencing index `100` -> `0xC0000005` OOB read at `m_pBase[100]`.\n2. Launch `Oblivion64.exe --guard-heap 1`, load a minimal `.ess` fixture with a `0x80000004` moved-ref change record of `iSize = 0`, and run `load` or `save` -> `0xC0000005` OOB read at `RevertCurrentChanges:6501` / `CleanUpExpiredData:7768`.\n\n## Proposed Fix & Ripple Surface\nUse `>= m_pNumericIDArray->m_uiSize` in both `GetNumericIDFromArray` and `PurgeSavedDataForLocation`, and validate `bufferHeader.iSize` against the required fixed prefix length (`0x24`, `0x2C`, `0x1C`, `4`) before reading from `pchange->GetBuffer() + 4` across `CreateChangedReference`, `RevertCurrentChanges`, `CleanUpExpiredData`, and `PurgeSavedDataForLocation`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1b-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Reachability defense (MagicSprayProjectile): Does MagicProjectile::Launch actually spawn MagicSprayProjectile as a high-process created reference that SaveInitialData serializes, or is SPRAY (2) dead/unimplemented?",
+          "2. Caller/Precondition defense (SaveInitialData:6604 & UnloadForm:5889): Can a runtime-created persistent reference ever reach SaveInitialData with pParentCell == nullptr and GetPersistentCell() == nullptr (or interior persistent cell with GetWorldSpace() == nullptr)?",
+          "3. Inline Null-`this` defense (FP-011): Do TESForm::SetFormID, TESObjectCELL::GetWorldSpace, or TESForm::GetFormID include an MSVC-retained `if (!this) return 0;` guard like bhkUnaryAction::operator*()?",
+          "4. Upstream Deduplication defense: Is any of CreateReference:6059, SaveInitialData:6604, or UnloadForm:5889 covered by G-154..G-175, S-1..S-56, or PRs #71/#115/#144?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 1 fails: MagicSystem.h:236-243 defines `SPRAY = 2`, MagicProjectile::Launch (MagicProjectile.cpp:362-369) instantiates `new MagicSprayProjectile(...)` and registers it via `g_processManager.AddReference(pprojectile, PROCESS_TYPE_HIGH, 0, 0, 0)`, and SaveInitialData (TESSaveLoadGame.cpp:6610-6614) serializes it with `eType = CREATED_REFERENCE_MAGICPROJECTILE` and `iBoundID = AddNumericIDToArray(2)`. On reload, CreateReference (TESSaveLoadGame.cpp:6043-6060) switches on `pData->iBoundID` covering ONLY `case 0`, `case 3`, and `case 1` \u2014 omitting `case 2` (`SPRAY`), leaving `pform == nullptr`, and unconditionally executing `pform->SetFormID(aiFormID, true)` at line 6059 (whereas line 6066 guards `if (pform)` for other branches). Defense 2 fails: SaveInitialData line 6577 explicitly logs `Warning(\"Error saving reference %08X:Persistent reference has no parent cell and no persistent cell extra data\", ...)` when `pref->GetRefPersists() && !pref->GetExtra()->GetPersistentCell()` (reachable after LoadInitialData:6812 detaches `pref->SetParentCell(0)` on a missing cell/plugin) without returning, then 27 lines later at line 6604 unconditionally dereferences `pref->GetExtra()->GetPersistentCell()->GetWorldSpace()->GetFormID()` (also faulting if GetPersistentCell() is an interior cell where GetWorldSpace() is nullptr); similarly, MoveRefToNewSpace (TESObjectREFR.cpp:599-600) sets `apRef->SetParentCell(pnewcell)` (nullable for unloaded exterior target cells on non-persistent low-process mobile refs) and calls `UnloadForm(apRef)`, where `UnloadForm:5889` unconditionally dereferences `pref->GetWorldSpace()->GetFormID()`. Defense 3 fails: SetFormID is a virtual/member mutation on TESForm and GetWorldSpace/GetFormID are plain member reads without `this` null checks (FP-011 does not apply). Defense 4 fails: untouched by G-154..G-175, S-1..S-56, and open PRs."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Null pointer dereferences in TESSaveLoadGame::CreateReference (missing MagicSprayProjectile case 2), SaveInitialData (detached/interior persistent ref), and UnloadForm",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Magic/MagicProjectile.cpp:362-369): Casting an effect with `MagicSystem::SPRAY` (`2`) spawns `MagicSprayProjectile` and registers it in `g_processManager` (`PROCESS_TYPE_HIGH`).",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:6610-6614): Saving while the spray projectile is in flight serializes `CreatedReferenceData` with `eType = CREATED_REFERENCE_MAGICPROJECTILE` and `iBoundID = AddNumericIDToArray(2)`.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:6043-6060): Loading that `.ess` enters `CreateReference`, misses `case 0 / 3 / 1` for `iBoundID == 2`, leaves `pform == nullptr`, and faults with `0xC0000005` on `pform->SetFormID(aiFormID, true)`.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:6577 & 6604): Independently, saving a created persistent reference (`aiFlags & 2`, `GetRefPersists() == true`) whose parent cell was detached (`pParentCell == nullptr`, e.g. after missing-plugin load) logs the null-`GetPersistentCell()` warning at line 6577 and immediately faults with `0xC0000005` at line 6604 dereferencing `GetPersistentCell()->GetWorldSpace()->GetFormID()`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal .esp defining a slow Target SPRAY (ProjectileType = 2) spell (or integrated OBSE SetMagicEffectProjectileType console/script command)",
+          "standalone_repro_steps": [
+            "1. Launch `Oblivion64.exe` with a minimal `.esp` containing a Target spell whose `MGEF` uses `ProjectileType = 2` (`Spray`, speed `50.0` so it remains in flight for several seconds) \u2014 or set a target effect's projectile type to `2` via integrated native OBSE `SetMagicEffectProjectileType`.",
+            "2. Cast the spray spell into open space so `MagicSprayProjectile` is active in flight, immediately open console and run `save pkt08_spray`, then run `load pkt08_spray`.",
+            "3. Companion `SaveInitialData:6604` check: save a game with a created persistent reference placed in a cell from a dummy `.esp`, disable that dummy `.esp`, load the save (detaching `pParentCell` to `nullptr`), and execute `save pkt08_detached`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null-pointer access violation at `TESSaveLoadGame::CreateReference` (`TESSaveLoadGame.cpp:6059`, `pform == nullptr`) on `load pkt08_spray`, and at `TESSaveLoadGame::SaveInitialData` (`TESSaveLoadGame.cpp:6604`) on `save pkt08_detached`.",
+          "falsifying_oracle": "`load pkt08_spray` reconstructs `MagicSprayProjectile` (and safely handles unknown `iBoundID` without null dereference), and `save pkt08_detached` completes cleanly after logging line 6577's warning."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Magic/MagicProjectile.cpp:349-369 (MagicProjectile::Launch) & src/TESShared/TESSaveLoadGame.cpp:6029-6066 (TESSaveLoadGame::CreateReference)",
+            "reason": "MagicProjectile::Launch instantiates all four ProjectileType enum values (BALL=0, BOLT=1, SPRAY=2, FOG=3), whereas CreateReference handles only 0, 1, 3 and omits the `if (pform)` null check present at line 6066."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:6573-6616 (SaveInitialData) & 5880-5900 (UnloadForm) & src/TESShared/TESObjectREFR.cpp:594-603 (MoveRefToNewSpace)",
+            "reason": "SaveInitialData dereferences `GetPersistentCell()->GetWorldSpace()` (6604) and `GetDominantEffect()->GetEffectSetting()` (6613) unchecked, while UnloadForm dereferences `pref->GetWorldSpace()` (5889, reachable with pParentCell == nullptr from MoveRefToNewSpace:599-600) and `pcell->GetWorldSpace()` (5898) unchecked."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Null Pointer Dereferences in `TESSaveLoadGame::CreateReference` (`MagicSprayProjectile`), `SaveInitialData`, and `UnloadForm`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nThree unchecked null-pointer dereferences exist in `TESSaveLoadGame` reference save/load/unload paths (`src/TESShared/TESSaveLoadGame.cpp`):\n1. **`CreateReference:6043-6060` (`MagicSprayProjectile` Guaranteed Load Crash):** `MagicProjectile::Launch` (`MagicProjectile.cpp:362-369`) spawns `MagicSprayProjectile` for `MagicSystem::SPRAY` (`2`), and `SaveInitialData:6613` writes `eType = CREATED_REFERENCE_MAGICPROJECTILE`, `iBoundID = AddNumericIDToArray(2)`. `CreateReference` handles only `case 0`, `case 3`, and `case 1`, leaving `pform == nullptr` for `case 2` (or any corrupted ID) and crashing unconditionally on `pform->SetFormID(aiFormID, true)` (`6059`).\n2. **`SaveInitialData:6604` & `6613`:** Line `6577` explicitly warns when a persistent reference has `!GetParentCell() && !GetExtra()->GetPersistentCell()`, then continues to line `6604` and unconditionally dereferences `pref->GetExtra()->GetPersistentCell()->GetWorldSpace()->GetFormID()` (crashing if `GetPersistentCell()` is null or an interior cell with null `GetWorldSpace()`). Line `6613` also dereferences `GetDominantEffect()->GetEffectSetting()` unchecked.\n3. **`UnloadForm:5889`:** When `TESObjectREFR::MoveRefToNewSpace` (`TESObjectREFR.cpp:599-600`) calls `UnloadForm(apRef)` with `pParentCell == nullptr`, the `else` branch unconditionally calls `pref->GetWorldSpace()->GetFormID()` without guarding null `GetWorldSpace()`.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`MagicProjectile.cpp:363`): Casting a `SPRAY` (`2`) effect spawns `MagicSprayProjectile` in `PROCESS_TYPE_HIGH`.\n- `T1` (`TESSaveLoadGame.cpp:6613`): `save` writes `CREATED_REFERENCE_MAGICPROJECTILE` with `iBoundID -> 2`.\n- `T2` (`TESSaveLoadGame.cpp:6046-6059`): `load` misses all `switch` cases in `CreateReference` and dereferences `pform == nullptr` (`0xC0000005`).\n- `T3` (`TESSaveLoadGame.cpp:6577, 6604`): Saving a detached created persistent reference logs line `6577`'s warning and immediately faults dereferencing null `GetPersistentCell()` / `GetWorldSpace()`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Load a minimal `.esp` with a slow Target `SPRAY` (`ProjectileType = 2`) spell (or set projectile type `2` via integrated native OBSE `SetMagicEffectProjectileType`), cast it into open air, run `save pkt08_spray`, and run `load pkt08_spray` -> immediate `0xC0000005` in `TESSaveLoadGame::CreateReference` (`6059`).\n2. Detach a created persistent reference by disabling its cell's `.esp`, load the save, and run `save pkt08_detached` -> immediate `0xC0000005` in `TESSaveLoadGame::SaveInitialData` (`6604`).\n\n## Proposed Fix & Ripple Surface\nAdd `case 2: pNew = new MagicSprayProjectile(); break;` and guard `if (pform) pform->SetFormID(aiFormID, true);` in `CreateReference:6046-6059`; null-guard `pPersistentCell` / `pWorldSpace` (falling back to `pPersistentCell->GetFormID()` for interior persistent cells) and `GetDominantEffect()` in `SaveInitialData:6604,6613`; and null-guard `pref->GetWorldSpace()` / `pcell->GetWorldSpace()` in `UnloadForm:5889,5898`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

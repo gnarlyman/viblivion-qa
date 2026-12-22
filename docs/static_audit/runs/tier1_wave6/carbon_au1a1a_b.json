@@ -1,0 +1,247 @@
+{
+  "batch": "au1a1a_b",
+  "conversation_id": "03874c4f-f195-4686-b789-48fb024f6142",
+  "results": [
+    {
+      "packet_id": "PKT-au1a1a-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Bounds defense: `GenerateSaveGameFileName` formats default save names as `\"Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i\"`, which places a space inside `\", Level %i,\"` so `pcPrevious` normally stops at `' '` before `pcLast`, keeping `iLevelLength >= 0`.",
+          "2. Caller/Precondition defense (`FP-004`): Perhaps all callers pass `apLevel == nullptr` (as `GetNextSaveNumber` does at `TESSaveLoadGame.cpp:2391`) or validate filename structure before calling `RetrieveSaveGameData`.",
+          "3. Secondary sub-claims check: Stage-1 sub-claims on `pfileNameDash - pfileName - 5` (`:3078`) and `pplayingTime + 13` (`:3112`) might already be bounded by `strncmp(pfileName, \"Save \", 5) == 0` and `.ess` extension filtering.",
+          "4. Upstream Deduplication / Open PR defense: PR `#144` hardens `TESSaveLoadGame::RetrieveSaveGameData` at lines 3071-3072 (`SaveLeafName`), and `S-52` already tracks `Main.cpp` `MAX_PATH` issues."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 1 fails because `.ess` filenames in `Saves\\` are external filesystem inputs and directly creatable in-game via console `save \"Save 1 - A, B,Playing Time\"` (or user-renamed saves); when no `' '` exists between `pcPrevious + 2` and `pcLast`, `while (*pcPrevious != ' ' && pcPrevious < pfileName + uiLength)` (`TESSaveLoadGame.cpp:3103-3104`) advances `pcPrevious` past `pcLast` to the `' '` inside `\"Playing Time\"`, making `int iLevelLength = pcLast - pcPrevious` negative (`:3105`) and passing `(size_t)iLevelLength` (`~SIZE_MAX`) to `strncpy(acLevel, pcPrevious, iLevelLength)` (`:3106`), zero-filling past the entire thread stack until `0xC0000005`. Defense 2 fails because `LoadgameMenu::AddSaveGame` (`LoadMenu.cpp:424,439`) and `SaveMenu::AddSaveGame` (`SaveMenu.cpp:931,947`) enumerate every non-empty `*.ess` in `Saves\\` and pass non-null `sLevel[0x100]`. Defense 3 only eliminates two minor Stage-1 sub-claims while leaving `:3101-3108` (and unbounded `sprintf`/`strcpy` into `char[0x100]` at `:3108,3112`) unguarded. Defense 4 fails because PR `#144` only patched `:3071-3072` (`strrchr` null deref) and left `:3101-3112` untouched, and `S-52` only covers `Main.cpp`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::RetrieveSaveGameData negative iLevelLength strncpy stack smash on opening Load/Save menu",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (in-game console / Saves\\ directory): Console `save \"Save 1 - A, B,Playing Time\"` creates non-empty `Saves\\Save 1 - A, B,Playing Time.ess` (`GetNextSaveNumber` at `src/TESShared/TESSaveLoadGame.cpp:2391` passes `apLevel = nullptr`, so saving succeeds).",
+          "T1 (src/Oblivion/Interface/Menus/LoadMenu.cpp:397,439 / SaveMenu.cpp:1059,947): Opening the Load or Save menu enumerates `Saves\\*.ess` via `BuildSaveGameList()` and calls `GetSaveGameDisplayData(apFile, ..., sLevel, sTotalTimePlayed)` with non-null `char sLevel[0x100]`.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:2925,3073-3075): `GetSaveGameDisplayData` invokes `RetrieveSaveGameData`, which matches `\"Save \"`, `\"-\"`, and `\"Playing Time\"`.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:3088-3097): The comma scan sets `pcPrevious` to `\", B,Playing Time.ess\"` and `pcLast` to `\",Playing Time.ess\"`.",
+          "T4 (src/TESShared/TESSaveLoadGame.cpp:3101-3105): `pcPrevious += 2` points to `'B'`; `while (*pcPrevious != ' ' && pcPrevious < pfileName + uiLength)` is not bounded by `pcLast` and walks past `pcLast` to `' '` in `\"Playing Time\"`, yielding `int iLevelLength = pcLast - pcPrevious = -8`.",
+          "T5 (src/TESShared/TESSaveLoadGame.cpp:3106-3107): `strncpy(acLevel, pcPrevious, iLevelLength)` converts `-8` to `size_t` (`0xFFFFFFFFFFFFFFF8`) and zero-fills past `acLevel[260]` across the entire stack until faulting deterministically with `0xC0000005`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch unmodified `Oblivion64.exe` and start a new game or load any existing save.",
+            "Open the console (`~`) and execute: `save \"Save 1 - A, B,Playing Time\"`.",
+            "Close the console and open the Load Game or Save Game menu (`ESC` -> `Load` or `Save`).",
+            "Clean up `Saves\\Save 1 - A, B,Playing Time.ess` (and `.ess.bak`/`.obse` if present) after capturing the crash dump."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` access violation inside `strncpy` called from `TESSaveLoadGame::RetrieveSaveGameData` (`TESSaveLoadGame.cpp:3106`) the instant `LoadgameMenu` or `SaveMenu` opens.",
+          "falsifying_oracle": "`LoadgameMenu` and `SaveMenu` open cleanly without crashing and fall back to reading the `.ess` header via `GetSaveGameData`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:3078-3081,3108,3112 (TESSaveLoadGame::RetrieveSaveGameData)",
+            "reason": "Same function writes into `acNumber[260]`, `apLevel` (`char[0x100]`), and `apTotalPlayingTime` (`char[0x100]`) via unbounded `strncpy`, `sprintf`, and `strcpy`; clamp all slices and format with `snprintf(..., 0x100, ...)`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Interface/Menus/LoadMenu.cpp:424-440 & src/Oblivion/Interface/Menus/SaveMenu.cpp:931-948 (LoadgameMenu::AddSaveGame / SaveMenu::AddSaveGame)",
+            "reason": "Both menu builders allocate fixed `0x100`-byte stack buffers (`sLevel`, `sTotalTimePlayed`, `sFileName`) smaller than `MAX_PATH` (`260`) and pass them without buffer sizes to `GetSaveGameDisplayData`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::RetrieveSaveGameData` Negative-Length `strncpy` Stack Smash on Load/Save Menu Open\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::RetrieveSaveGameData` (`src/TESShared/TESSaveLoadGame.cpp:3068-3123`) parses `.ess` filenames in `Saves\\` matching `\"Save \"`, `\"-\"`, `\"Playing Time\"`, and two commas whenever `LoadgameMenu` or `SaveMenu` opens. At `:3101-3107`, `pcPrevious` is incremented by `2` and scanned forward until `' '` without bounding against `pcLast`. If no space appears between `pcPrevious + 2` and `pcLast` (e.g., `Save 1 - A, B,Playing Time.ess`), `pcPrevious` advances past `pcLast` into `\"Playing Time\"`, yielding a negative `int iLevelLength = pcLast - pcPrevious` and invoking `strncpy(acLevel, pcPrevious, (size_t)iLevelLength)` (`~SIZE_MAX`), which zero-fills past the thread stack and deterministically crashes `Oblivion64.exe` (`0xC0000005`). PR `#144` fixes `:3071-3072` (`SaveLeafName`) but leaves `:3101-3112` unfixed.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESSaveLoadGame.cpp:2391`):** Console `save \"Save 1 - A, B,Playing Time\"` creates `Saves\\Save 1 - A, B,Playing Time.ess` (`GetNextSaveNumber` passes `apLevel = nullptr`).\n- **T1 (`LoadMenu.cpp:397,439` / `SaveMenu.cpp:1059,947`):** Opening Load or Save menu calls `GetSaveGameDisplayData` with non-null `char sLevel[0x100]`.\n- **T2 (`TESSaveLoadGame.cpp:3088-3097`):** Comma scan sets `pcPrevious = \", B,Playing Time.ess\"` and `pcLast = \",Playing Time.ess\"`.\n- **T3 (`TESSaveLoadGame.cpp:3101-3105`):** `pcPrevious += 2` scans for `' '` past `pcLast`, computing `iLevelLength = -8`.\n- **T4 (`TESSaveLoadGame.cpp:3106`):** `strncpy(acLevel, pcPrevious, (size_t)-8)` smashes the stack (`0xC0000005`), bricking Load/Save menus while the file remains in `Saves\\`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe` from any save or new game.\n2. Run console command: `save \"Save 1 - A, B,Playing Time\"`.\n3. Open `ESC` -> `Load` (or `Save`).\n- **Confirming Oracle:** Immediate `0xC0000005` stack-write AV in `strncpy` inside `TESSaveLoadGame::RetrieveSaveGameData`.\n- **Falsifying Oracle:** Menu opens cleanly without crash and falls back to `GetSaveGameData`.\n\n## Proposed Fix & Ripple Surface\n- Bound the `pcPrevious` advance strictly within `[pcPrevious, pcLast)` (return `false` if `pcLast - pcPrevious < 2`, advance at most to `pcLast`, and reject `iLevelLength <= 0 || iLevelLength >= (int)sizeof(acLevel)` so `GetSaveGameDisplayData` falls back to `GetSaveGameData`).\n- Bound `acNumber` (`:3078-3080`), `sprintf(apLevel, ...)` (`:3108`), and `strcpy(apTotalPlayingTime, ...)` (`:3112`) to callers' `0x100`-byte buffers (`LoadMenu.cpp:424`, `SaveMenu.cpp:931`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1a-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Array-semantics defense: Perhaps `NiTLargeArray::m_uiSize` stores highest valid index rather than element count, or `m_uiMaxSize` always retains at least 1 extra slot beyond `m_uiSize` so `m_pBase[m_uiSize]` never reads outside the heap allocation.",
+          "2. Caller/Precondition defense (`FP-004`): Perhaps all callers of `GetNumericIDFromArray` and `PurgeSavedDataForLocation` pre-clamp indices to `< m_uiSize`.",
+          "3. Open PR / Deduplication defense: PR `#144` replaces the `>` check with `index < ids.m_uiSize` via `ResolveSavedID` and routes `PurgeSavedDataForLocation:8653` through `GetNumericIDFromArray`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 1 is refuted by `TESSaveLoadGame::GetWorldSpaceIDFromArray` (`TESSaveLoadGame.cpp:3583-3586`), where Bethesda explicitly patched `#if OBLIVION_VERSION >= OBLIVION_1_2_0214` from `> pArray->m_uiSize` to `>= pArray->m_uiSize`, and by `TESSaveLoadGame::TESSaveLoadGame` (`:8402`) + `NiTLargeArray::SetAtGrow` (`NiTLargeArray.inl:75-82`): `m_pNumericIDArray` starts with `(maxSize=100, growBy=50)` and only calls `SetSize(uiIndex + 50)` when `uiIndex >= m_uiMaxSize`. Thus whenever `LoadNumericIDArrays` (`:6343-6353`) loads `isize == 100 + 50*k` (`>=` prior high-water `m_uiMaxSize`) with a non-zero final entry, `m_uiSize == m_uiMaxSize == isize` with zero slack bytes, and `m_pBase[m_uiSize]` (`:3742`, `:8653`) reads 4 bytes past the `new UInt32[isize]` heap block. Defense 2 is refuted by `LoadGame` (`:1560-1561,1692-1693`) and `RevertCurrentChanges` (`:6506-6507`), which pass raw 32-bit record/change indices straight into `GetNumericIDFromArray` without bounds checks. Defense 3 is not a refutation per Stage-3 policy (`COVERED_BY_OPEN_PR(#144)` must be minted and tracked until `#144` merges)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::GetNumericIDFromArray and PurgeSavedDataForLocation off-by-one `>` check causes 4-byte heap buffer over-read",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "COVERED_BY_OPEN_PR(#144)",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:8402-8403): `TESSaveLoadGame` constructs `m_pNumericIDArray = new NiTLargeArray<UInt32>(100, 50)`, allocating `m_pBase` for exactly `100` `UInt32` elements (`400` bytes, `m_uiMaxSize = 100`).",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:6336-6353 & NiTLargeArray.inl:75-82): `LoadNumericIDArrays` loads a save whose numeric ID count is `isize = 100` (or `100 + 50*k` >= session `m_uiMaxSize`) with non-zero entry `99`; `uiIndex >= m_uiMaxSize` (`99 >= 100`) stays false, leaving `m_uiSize == m_uiMaxSize == 100`.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:1560-1561): `LoadGame` reads `CreatedReferenceData` with `iBoundID == 100` (or `RefData.iLocationID == 100`) and calls `GetNumericIDFromArray(100)`.",
+          "T3 (src/TESShared/TESSaveLoadGame.cpp:3738-3742): `IsFormIDCreated(100)` is false (`0x00` high byte) and `if (aiFormIDIndex > m_pNumericIDArray->m_uiSize)` (`100 > 100`) is false, executing `return m_pNumericIDArray->m_pBase[100]` \u2014 a 4-byte heap buffer over-read past the `400`-byte allocation (`0xC0000005` under `--guard-heap 1`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal `.ess` save fixture with `m_pNumericIDArray` count `isize == 100` (non-zero entry `99`) and a `CreatedReferenceData` record referencing index `100`",
+          "standalone_repro_steps": [
+            "Place the minimal `isize == 100` boundary `.ess` fixture into `Saves\\`.",
+            "Launch unmodified `Oblivion64.exe --guard-heap 1` on a fresh session (so `m_uiMaxSize` starts at `100`).",
+            "Open console (`~`) or Load menu and load the boundary `.ess` fixture (`load <fixture_name>`)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` page-heap read access violation at `TESSaveLoadGame::GetNumericIDFromArray` (`TESSaveLoadGame.cpp:3742`) reading `m_pBase[100]` 4 bytes past the 400-byte allocation.",
+          "falsifying_oracle": "`LoadGame` completes under `--guard-heap 1` without faulting and resolves index `100` cleanly to `0`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:8653 (TESSaveLoadGame::PurgeSavedDataForLocation)",
+            "reason": "Duplicates the exact inline off-by-one `ilocationID > m_pNumericIDArray->m_uiSize ? 0 : m_pNumericIDArray->m_pBase[ilocationID]` (unlike `GetWorldSpaceIDFromArray` at `:3583`, which Bethesda already fixed to `>=`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:1692-1693 & 6506-6507 (TESSaveLoadGame::LoadGame / RevertCurrentChanges)",
+            "reason": "Both look up `MovedReferenceData` location indices from the outgoing save's `m_pChanges` against `m_pNumericIDArray` after `LoadNumericIDArrays` has already overwritten `m_pNumericIDArray` with the incoming save's table."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::GetNumericIDFromArray` & `PurgeSavedDataForLocation` Off-by-One `>` 4-Byte Heap Over-Read\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `COVERED_BY_OPEN_PR(#144)` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; covered by open PR `#144`, queued for Stage-4 verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::GetNumericIDFromArray` (`src/TESShared/TESSaveLoadGame.cpp:3736-3743`) and `TESSaveLoadGame::PurgeSavedDataForLocation` (`:8652-8653`) test `index > m_pNumericIDArray->m_uiSize` instead of `>=` (the same v1.0/v1.1 bug Bethesda fixed in `GetWorldSpaceIDFromArray` at `:3583`). Because `m_pNumericIDArray` is constructed as `NiTLargeArray<UInt32>(100, 50)` (`:8402`) and `SetAtGrow` (`NiTLargeArray.inl:75-82`) only grows when `uiIndex >= m_uiMaxSize`, any save whose numeric ID table count is `100 + 50*k` (`>=` session high-water `m_uiMaxSize`) leaves `m_uiSize == m_uiMaxSize` with zero slack bytes, causing `m_pBase[m_uiSize]` to read 4 bytes past the heap buffer (`0xC0000005` under `--guard-heap 1`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESSaveLoadGame.cpp:8402`):** `m_pNumericIDArray` allocates `100` `UInt32` slots (`400` bytes, `m_uiMaxSize = 100`).\n- **T1 (`TESSaveLoadGame.cpp:6336-6353`):** `LoadNumericIDArrays` reads `isize = 100` non-zero FormIDs, setting `m_uiSize = 100 == m_uiMaxSize`.\n- **T2 (`TESSaveLoadGame.cpp:1560`):** `LoadGame` reads a record with `iBoundID = 100` and calls `GetNumericIDFromArray(100)`.\n- **T3 (`TESSaveLoadGame.cpp:3740-3742`):** `100 > 100` is false; `m_pBase[100]` reads 4 bytes past the heap allocation.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Place a boundary `.ess` fixture (`m_pNumericIDArray` `isize = 100`, `CreatedReferenceData::iBoundID = 100`) in `Saves\\`.\n2. Launch `Oblivion64.exe --guard-heap 1` and run `load <fixture_name>` from console.\n- **Confirming Oracle:** Immediate `0xC0000005` page-heap AV at `TESSaveLoadGame::GetNumericIDFromArray` (`:3742`).\n- **Falsifying Oracle:** Load succeeds under `--guard-heap 1` and returns `0` for index `100`.\n\n## Proposed Fix & Ripple Surface\n- Change `>` to `>=` in `GetNumericIDFromArray` (`:3740`) and route `PurgeSavedDataForLocation` (`:8653`) through `GetNumericIDFromArray`, plus snapshot outgoing numeric IDs before `LoadNumericIDArrays` overwrites `m_pNumericIDArray` (all included in open PR `#144`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1a-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Buffer-Slab defense (`FP-008`): Perhaps `TESSaveLoadGame::CreateBuffer(isize)` allocates a large fixed minimum slab (`>= 64` bytes) so `header.iSize + 4` never produces an allocation smaller than `4 + sizeof(MovedReferenceData)` (`0x30`).",
+          "2. Caller / Valid-Save defense: Well-formed `.ess` files normally write `header.iSize >= sizeof(MovedReferenceData)` (`0x2C`) for `iFlags & 0x80000000` and `>= sizeof(CreatedReferenceData)` (`0x24`) for `iFlags & 2`, and the peek at `:1627` reads `0x2C` bytes from `pNewFile` first.",
+          "3. Open PR / Deduplication defense: PR `#144` adds `.ess` file-size validation in `LoadGame`, and `S-1` already tracks `ExtraDataList::GetSaveSize` `UInt16` wraparound."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Defense 1 fails because `CreateBuffer(header.iSize + sizeof(bufferHeader))` (`TESSaveLoadGame.cpp:1809`) allocates an exact-sized per-form `FormHeap` buffer retained inside `m_pNewChanges` (`FP-008` only states that `CreateBuffer` does not reallocate mid-record, not that it pads undersized allocations; `:1803` explicitly guards `if (header.iSize)` before allocating `header.iSize + 4`). Defense 2 fails because `:1627-1634` peeks `0x2C` bytes from `pNewFile` and immediately seeks back `-0x2C`, never checking `header.iSize >= 0x2C`; when `header.iSize` is `1..0x2B` (e.g., `0x28`, either in a malformed/truncated `.ess` or a save whose `UInt16` `GetSaveSize` wrapped modulo `65,536` into `1..43`), `:1809-1821` stores a `(header.iSize + 4)`-byte heap block in `m_pNewChanges`, and subsequent cell reconstruction (`:4636`) or next `LoadGame` (`:1688`) executes `memcpy(&movedData, pbuffer + 4, 0x2C)`, reading up to 43 bytes past the heap allocation (`0xC0000005` under `--guard-heap 1`). Defense 3 fails because PR `#144` checks only top-level header/plugin/numeric-ID table sizes (leaving `header.iSize` and `BufferHeader::iSize` unchecked at `:1688,1774,1809,4614,4636,6501`), and `S-1` covers `ExtraDataList` write-side truncation rather than `TESSaveLoadGame` read-side change-buffer bounds."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::LoadGame and cell reconstruction omit minimum record size checks on MovedReferenceData/CreatedReferenceData buffers",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESSaveLoadGame.cpp:1625-1635): `LoadGame` reads a changed-form record with `header.iFlags & 0x80000000` (moved reference) and `header.iSize = 0x28` (`40 < sizeof(MovedReferenceData) == 0x2C`); `:1627-1634` peeks `0x2C` bytes from `pNewFile`, resolves an unloaded destination cell, and seeks `-0x2C` back to record payload start.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:1805-1821): Because the destination cell is unloaded (`pform == nullptr`), `LoadGame` allocates `CreateBuffer(0x28 + 4)` (`44` bytes total), writes the 4-byte `BufferHeader` (`iSize = 0x28`), reads `0x28` payload bytes, and caches the 44-byte heap block in `m_pNewChanges` (`m_pChanges` after swap).",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:4630-4636 or 1683-1688): When the player enters the destination cell (`:4636`) or loads another save (`:1688`), `Oblivion64.exe` executes `memcpy(&movedData, pbuffer + 4, 0x2C)` without checking `BufferHeader::iSize >= 0x2C`, reading 4 bytes (up to 43 bytes when `header.iSize == 1`) past the heap allocation (`0xC0000005` under `--guard-heap 1`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal `.ess` save fixture containing an unloaded moved-reference change record (`iFlags & 0x80000000`) with `header.iSize = 0x28` (`40` bytes) followed by at least 4 bytes of trailing `.ess` data",
+          "standalone_repro_steps": [
+            "Place the `header.iSize = 0x28` moved-reference `.ess` fixture into `Saves\\`.",
+            "Launch unmodified `Oblivion64.exe --guard-heap 1`.",
+            "Load the `.ess` fixture via console `load <fixture_name>`.",
+            "Transition into the moved reference's destination cell via `coc <dest_cell_edid>` (or run `load` a second time on a save referencing the same `FormID`)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` page-heap read access violation at `memcpy(&movedData, ..., 0x2C)` in `TESSaveLoadGame.cpp:4636` (on `coc`) or `TESSaveLoadGame.cpp:1688` (on subsequent `load`).",
+          "falsifying_oracle": "`LoadGame` rejects or safely skips the undersized `header.iSize < 0x2C` moved-reference record and neither `coc` nor subsequent `load` faults under `--guard-heap 1`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:1554-1561,1774-1778,4614 (CreatedReferenceData / LoadInitialData)",
+            "reason": "Identically omits `header.iSize >= 0x24` (`sizeof(CreatedReferenceData)`) and created-cell initial-data minimum length checks before allocating `CreateBuffer` or copying `0x24` bytes from `pchange->GetBuffer() + 4`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:855-868,4636,6501,8606-8640 (LoadForm / LoadCellReferences / RevertCurrentChanges / PurgeSavedDataForLocation)",
+            "reason": "All four consumers read `0x2C`/`0x24`/`0x1C` initial-data structs from `pchange->GetBuffer() + 4` without verifying `BufferHeader::iSize`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame` Unchecked `header.iSize` / `BufferHeader::iSize` Heap Over-Read on Undersized Change Records\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESSaveLoadGame::LoadGame` (`src/TESShared/TESSaveLoadGame.cpp:1625-1823`) never validates that a changed-form record's `header.iSize` satisfies the minimum fixed initial-data header size required by `header.iFlags` (`0x2C` for moved reference `0x80000000`, `0x24` for created reference `0x2`). For an unloaded moved reference with `1 <= header.iSize < 0x2C` (from a malformed/truncated `.ess` or `UInt16` `GetSaveSize` wraparound), `:1809-1821` allocates `header.iSize + 4` bytes and caches it in `m_pNewChanges`. When the target cell later loads (`:4636`) or another save loads/reverts (`:1688`, `:6501`), `memcpy(&movedData, pbuffer + 4, 0x2C)` unconditionally reads `44` bytes past the undersized heap allocation (up to 43 bytes OOB; `0xC0000005` under `--guard-heap 1`). Not covered by PR `#144`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESSaveLoadGame.cpp:1627-1634`):** `LoadGame` peeks `0x2C` bytes for a moved ref with `header.iSize = 0x28` (`40`), resolves an unloaded cell, and seeks back `-0x2C`.\n- **T1 (`TESSaveLoadGame.cpp:1809-1821`):** `CreateBuffer(0x28 + 4)` allocates `44` bytes (`4`-byte `BufferHeader` + `40`-byte payload) and stores it in `m_pNewChanges`.\n- **T2 (`TESSaveLoadGame.cpp:4636` / `:1688`):** Cell load or next `LoadGame` executes `memcpy(&movedData, pbuffer + 4, 0x2C)`, reading `4` bytes past the `44`-byte heap block into the guard page (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Place a `.ess` fixture containing an unloaded moved reference with `header.iSize = 0x28` in `Saves\\`.\n2. Launch `Oblivion64.exe --guard-heap 1`, run `load <fixture_name>`, then `coc <dest_cell_edid>`.\n- **Confirming Oracle:** Immediate `0xC0000005` page-heap AV in `memcpy` at `TESSaveLoadGame.cpp:4636` (or `:1688`).\n- **Falsifying Oracle:** Loader rejects the undersized record during `LoadGame` and `coc` completes without AV.\n\n## Proposed Fix & Ripple Surface\n- Validate `header.iSize >= RequiredInitialDataSize(header)` (and remaining file bytes) before peeking/allocating in `LoadGame` (`:1554-1821`), and validate `bufferHeader.iSize` before reading initial data in `:855-868`, `:1688`, `:4614`, `:4636`, `:6501`, and `:8606-8640`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-au1a1a-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Buffer-Width defense: Stage-1 suggested `MAX_PATH` overflow in `LoadFileName`, which fails if all callers pass `>= MAX_PATH` (`260`) buffers and `clength` is `UInt8` (`<= 255`).",
+          "2. Caller / Valid-State defense (`FP-004`): Perhaps `BSTempEffectDecal` and `BSTempEffectGeometryDecal` never write `clength == 0`, or `LoadFileName` zeroes `apFileName` when `clength == 0`, or `LoadFinalData` pads `m_pBuffer` by 256 bytes so `memcpy(..., clength)` cannot over-read.",
+          "3. Benign-Impact defense: Even if `ptextureFileName[0x104]` is uninitialized on `clength == 0`, `tes->CreateTextureImage` might simply fail to find a texture and return `nullptr` without UB or crash."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "While Defense 1 eliminates Stage-1's `clength > sizeof(ptextureFileName)` sub-claim (both callers declare `char ptextureFileName[0x104]` == `260 > 255`), Defense 2 is refuted line-by-line: (a) `BSTempEffectDecal::SaveGame` (`BSTempEffectDecal.cpp:130-134`) and `BSTempEffectGeometryDecal::SaveGame` (`BSTempEffectGeometryDecal.cpp:179-183`) explicitly pass `pFileName = 0` when `spDecalTexture == nullptr`, causing `SaveFileName` (`TESSaveLoadGame.cpp:3785-3788`) to serialize `clength = 0`; (b) on `clength == 0`, `LoadFileName` (`:3903-3915`) skips `if (clength) { ... memset(apFileName, 0, MAX_PATH); }`, executes `memcpy(result, pos, 0)` without writing a NUL terminator, and returns non-null `apFileName`, causing both `LoadGame` callers (`BSTempEffectDecal.cpp:184-186`, `BSTempEffectGeometryDecal.cpp:242-244`) to pass uninitialized stack bytes to `tes->CreateTextureImage(ptextureFileName, 0, 0)`; and (c) `LoadFinalData` (`TESSaveLoadGame.cpp:5826-5837`) allocates `m_pBuffer = g_formHeap.AllocateMemory(isize, 1)` with exact size `isize` and only asserts `ptempBuffer + isize != m_pBuffer` *after* `LoadTempEffectsList()` returns, so `LoadFileName` (`:3901,3913`) reads up to 255 bytes past the heap buffer on truncated temp-effects data (`0xC0000005` under `--guard-heap 1`). Defense 3 fails because reading uninitialized, potentially non-NUL-terminated `char[0x104]` stack memory inside C-string path routines in `CreateTextureImage` is direct C++ UB that can over-read past `ptextureFileName[0x104]` and overflow internal `MAX_PATH` concatenation buffers when dirty stack memory lacks `'\\0'`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "TESSaveLoadGame::LoadFileName leaves stack path buffer uninitialized on clength == 0 and lacks LoadFinalData slab bounds checks",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TempEffects/BSTempEffectDecal.cpp:130-134 & TESSaveLoadGame.cpp:3783-3790): Saving a `BSTempEffectDecal` (or `BSTempEffectGeometryDecal` at `:179-183`) with `spDecalTexture == nullptr` calls `SaveFileName(0)`, writing `UInt8 clength = 0` into `LoadFinalData`'s Temp Effects List.",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:5826-5832): `LoadFinalData` allocates exact-sized `m_pBuffer = (UInt8*)g_formHeap.AllocateMemory(isize, 1)` and invokes `g_processManager.LoadTempEffectsList()` without tracking remaining buffer bytes.",
+          "T2 (src/TESShared/TempEffects/BSTempEffectDecal.cpp:184-186): `BSTempEffectDecal::LoadGame` declares uninitialized `char ptextureFileName[0x104]` and tests `if (pSaveLoadGame->LoadFileName(ptextureFileName))`.",
+          "T3a (src/TESShared/TESSaveLoadGame.cpp:3901-3915, `clength == 0` path): `LoadFileName` reads `clength == 0`, skips `memset(apFileName, 0, MAX_PATH)`, runs `memcpy(ptextureFileName, pos, 0)`, and returns non-null `ptextureFileName`, passing 260 uninitialized, non-NUL-terminated stack bytes into `tes->CreateTextureImage(ptextureFileName, 0, 0)`.",
+          "T3b (src/TESShared/TESSaveLoadGame.cpp:3901,3913, truncated-slab path): If `1 + clength` exceeds remaining bytes in `LoadFinalData`'s `isize` slab, `memcpy(result, pos, clength)` reads up to 255 bytes past the `FormHeap` allocation (`0xC0000005` under `--guard-heap 1`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Two minimal `.ess` Temp Effects List (`LoadFinalData`) fixtures containing a `BSTempEffectDecal` entry: (A) `clength = 0` (valid null-texture save output), and (B) `clength = 255` with truncated `LoadFinalData` `isize < decal_offset + 256`",
+          "standalone_repro_steps": [
+            "Place fixtures A and B into `Saves\\`.",
+            "Launch unmodified `Oblivion64.exe --guard-heap 1`.",
+            "Run `load <fixture_B>` from the in-game console to verify the `LoadFinalData` slab bounds check in `LoadFileName`.",
+            "Run `load <fixture_A>` from the in-game console and inspect `Warnings.txt` / texture lookup trace (or breakpoint on `TES::CreateTextureImage`) to verify whether `CreateTextureImage` is invoked on uninitialized stack bytes when `clength == 0`."
+          ],
+          "confirming_oracle": "Fixture B triggers a deterministic `0xC0000005` page-heap read access violation in `memcpy` inside `TESSaveLoadGame::LoadFileName` (`TESSaveLoadGame.cpp:3913`); Fixture A invokes `TES::CreateTextureImage` with non-empty garbage bytes from `ptextureFileName` despite `clength == 0`.",
+          "falsifying_oracle": "Fixture B fails cleanly without faulting under `--guard-heap 1`, and Fixture A skips `TES::CreateTextureImage` (or passes `\"\"`) when `clength == 0`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TempEffects/BSTempEffectDecal.cpp:184-186 & src/TESShared/TempEffects/BSTempEffectGeometryDecal.cpp:242-244",
+            "reason": "Both decal temp-effect loaders share identical uninitialized `char ptextureFileName[0x104]` + `if (pSaveLoadGame->LoadFileName(ptextureFileName))` call patterns (and `SaveFileName` at `:3787` truncates `strlen >= 256` to `UInt8`)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:5826-5837 (TESSaveLoadGame::LoadFinalData / ProcessManager::LoadTempEffectsList)",
+            "reason": "`LoadFinalData` allocates an exact `isize` heap buffer for `LoadTempEffectsList()` and checks `ptempBuffer + isize != m_pBuffer` only post-hoc after all `BSTempEffect::LoadGame` reads have already completed."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `TESSaveLoadGame::LoadFileName` Uninitialized Stack Buffer on `clength == 0` & Unchecked Temp-Effects Slab Over-Read\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`BSTempEffectDecal::SaveGame` (`src/TESShared/TempEffects/BSTempEffectDecal.cpp:130-134`) and `BSTempEffectGeometryDecal::SaveGame` (`BSTempEffectGeometryDecal.cpp:179-183`) call `SaveFileName(0)` when `spDecalTexture == nullptr`, serializing `UInt8 clength = 0` (`TESSaveLoadGame.cpp:3785-3788`). On load, both `LoadGame` methods (`:184-186`, `:242-244`) pass an uninitialized `char ptextureFileName[0x104]` buffer to `if (pSaveLoadGame->LoadFileName(ptextureFileName))`. When `clength == 0`, `LoadFileName` (`TESSaveLoadGame.cpp:3899-3916`) skips `memset(apFileName, 0, MAX_PATH)` and returns non-null `apFileName`, passing 260 uninitialized, non-NUL-terminated stack bytes directly to `tes->CreateTextureImage(ptextureFileName, 0, 0)`. Furthermore, `LoadFileName` reads `1 + clength` bytes from `m_pBuffer` without checking the end of `LoadFinalData`'s exact-sized `g_formHeap.AllocateMemory(isize, 1)` buffer (`:5826`), over-reading up to 255 bytes on truncated temp-effects data (`0xC0000005` under `--guard-heap 1`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`BSTempEffectDecal.cpp:130-134`, `TESSaveLoadGame.cpp:3785-3788`):** Missing decal texture saves `clength = 0`.\n- **T1 (`TESSaveLoadGame.cpp:5826-5832`):** `LoadFinalData` allocates `isize`-byte `m_pBuffer` on `FormHeap` and calls `LoadTempEffectsList()`.\n- **T2 (`BSTempEffectDecal.cpp:184-186`):** Uninitialized `char ptextureFileName[0x104]` is passed to `LoadFileName`.\n- **T3a (`TESSaveLoadGame.cpp:3903-3915`):** On `clength == 0`, `LoadFileName` skips `memset` and returns non-null `ptextureFileName` -> `CreateTextureImage` reads uninitialized stack garbage.\n- **T3b (`TESSaveLoadGame.cpp:3901,3913`):** On truncated `LoadFinalData` (`1 + clength > remaining`), `memcpy` over-reads `m_pBuffer` by up to 255 bytes (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Place minimal `.ess` Temp Effects List fixtures (`Fixture A`: `clength = 0`; `Fixture B`: `clength = 255` exceeding `LoadFinalData` `isize`) in `Saves\\`.\n2. Launch `Oblivion64.exe --guard-heap 1` and run `load <fixture_B>` and `load <fixture_A>` from console.\n- **Confirming Oracle:** `Fixture B` faults with `0xC0000005` at `TESSaveLoadGame::LoadFileName` (`:3913`); `Fixture A` invokes `CreateTextureImage` on uninitialized stack bytes.\n- **Falsifying Oracle:** `Fixture B` fails cleanly without OOB read, and `Fixture A` returns `nullptr` from `LoadFileName` on `clength == 0`.\n\n## Proposed Fix & Ripple Surface\n- In `LoadFileName` (`:3899-3916`), zero `apFileName[0]` and return `nullptr` when `clength == 0` (matching both callers' `if (LoadFileName(...))` contract), clamp `SaveFileName` lengths `>= MAX_PATH`, and track/enforce `m_pBufferEnd` across `LoadFinalData` -> `LoadTempEffectsList()` (`:5826-5837`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

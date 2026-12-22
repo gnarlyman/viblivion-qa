@@ -1,0 +1,10 @@
+== 2006-04-20 03:48:33  Resume after console pauses  (E:\ViblivionQA\scratch\pr115-verify-fix\repros\resume2.txt)
+   Resume after console pauses: 8 steps from E:\ViblivionQA\scratch\pr115-verify-fix\repros\resume2.txt
+   Recovery save: .\Saves\Repro_000042C4_63644722\Restore.ess (load "Repro_000042C4_63644722\Restore")
+   fixed step 1/60 s
+   $t = 20.0000  (GameHour)
+   (GameHour - $t) * 3600 = 0.3983
+   GameHour = 20.0001
+   screenshot Repro_end.png
+   Resume after console pauses: DONE (0 passed, 0 failed, 0 errors)
+

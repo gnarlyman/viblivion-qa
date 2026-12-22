@@ -1,0 +1,22 @@
+--- a/tools/vib_shim/vib_sdl2_shim.cpp
++++ b/tools/vib_shim/vib_sdl2_shim.cpp
+@@ -6070,6 +6070,19 @@
+         LONG64 inside = t1.QuadPart - t0.QuadPart;
+         g_presentInSum += inside;
+         if (inside > g_presentInMax) g_presentInMax = inside;
++        if (g_presentLastEnd) {
++            static double samples[30];
++            static int pos = 0;
++            samples[pos++] = 1000.0 * (t1.QuadPart - g_presentLastEnd) / (double)g_presentQpcFreq;
++            if (pos == 30) {
++                char buf[600];
++                int n = 0;
++                for (int j = 0; j < pos; ++j)
++                    n += _snprintf_s(buf+n, sizeof(buf)-n, _TRUNCATE, " %.4f", samples[j]);
++                ShimLog("market_ms: p=%lld f=%lld qpc=%lld%s", (long long)vkPresNum, (long long)g_frame, (long long)t1.QuadPart, buf);
++                pos = 0;
++            }
++        }
+         if (g_presentLastEnd) g_presentPeriodSum += t1.QuadPart - g_presentLastEnd;
+         g_presentLastEnd = t1.QuadPart;
+         if (++g_presentWindowCount == 1000) {
