@@ -107,9 +107,9 @@ def test_probe_runners_use_pinned_save_and_measure_physical_input(tmp_path, monk
         def poll(self):
             return self.returncode
 
+    monkeypatch.setattr("vibqa.sandbox.create_junction", lambda link, _target: link.mkdir())
     for runner in (retail_oracle, viblivion_runner):
         monkeypatch.setattr(runner, "evaluate", evaluate)
-        monkeypatch.setattr(runner, "create_junction", lambda link, _target: link.mkdir())
         monkeypatch.setattr(runner.subprocess, "Popen", FakeProcess)
     monkeypatch.setattr(viblivion_runner, "_resolve_pdb_rvas_for_exe", lambda _exe: {"pPlayer": 1})
 
