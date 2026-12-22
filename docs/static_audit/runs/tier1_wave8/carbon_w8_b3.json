@@ -1,0 +1,236 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5bl-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps LowProcess::CheckforNewPackage returns early via line 2691 (if (!ppack || ppack == this->pCurrentPackage)) or line 2704 (if (!bflag) return bflag;) before reaching line 2725 whenever SetCurrentPackage sets this->pCurrentPackage to nullptr.",
+          "2. Caller/Precondition defense (FP-004): Perhaps every LowProcess/MiddleLowProcess actor in Oblivion always has a 24/7 unconditional fallback Wander package in AIPackList so TESAIForm::GetCurrentPackage never returns nullptr after a non-created package finishes.",
+          "3. Thread/ABI/Swizzle/FP-011 defense: Perhaps TESPackage::IsActorAtLocation (line 2725) and TESPackage::GetPackageTarget (LowProcess::Update line 3425) are non-virtual MSVC x64 methods with an internal if (this) null guard or unused this pointer (FP-011)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Ordering refuted: When an active non-created package finishes (ppack != nullptr, !ppack->GetIsCreated(), bDone == true, bflag == true), LowProcess.cpp:2690 calls SetCurrentPackage(apActor), which assigns this->pCurrentPackage = apActor->GetPackage() (LowProcess.cpp:3768,3771). When GetCurrentPackage returns nullptr (TESAIForm.cpp:292,306), line 2691 (!ppack || ppack == this->pCurrentPackage) evaluates false because ppack != nullptr, and line 2704 (!bflag) evaluates false because bflag == true (confirming why line 2693 had to set bflag = false explicitly). Execution skips the two guarded blocks at lines 2714 and 2722 (both checking if (this->pCurrentPackage && ...)) and hits line 2725 (this->pCurrentPackage->IsActorAtLocation(apActor, false, -1.0f)) unconditionally. 2. Caller invariant refuted: Unloaded quest-conditioned NPCs, actors with non-24-hour scheduled packages, creatures with empty base AIPackList, and actors losing a package via RemoveScriptPackage legitimately yield GetCurrentPackage() == nullptr, which is why lines 2714, 2722, and 3772 explicitly null-check pCurrentPackage. 3. FP-011 refuted: TESPackage inherits from polymorphic TESForm and stores pPackLoc/pPackTarg/package flags at non-zero member offsets read directly by IsActorAtLocation and GetPackageTarget (also unguarded at LowProcess.cpp:3425) without an if (this) guard, causing an immediate 0xC0000005 low-VA read fault."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "LowProcess::CheckforNewPackage & LowProcess::Update dereference null pCurrentPackage when a non-created AI package finishes with no fallback package",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/LowProcess.cpp:3419): LowProcess::Update (or MiddleLowProcess::Update at MiddleLowProcess.cpp:258) ticks an unloaded actor whose active non-created scheduled or quest-gated package P (ppack != nullptr, !ppack->GetIsCreated()) has just completed (bDone == true, bflag == true).",
+          "T1 (src/Oblivion/AI/LowProcess.cpp:2690,3768-3771): CheckforNewPackage calls SetCurrentPackage(apActor) -> TESAIForm::GetCurrentPackage (src/TESShared/TESAIForm.cpp:290-311), which finds no matching fallback package in AIPackList and sets this->pCurrentPackage = nullptr.",
+          "T2 (src/Oblivion/AI/LowProcess.cpp:2691-2724): Line 2691 (!ppack || ppack == this->pCurrentPackage) is false because ppack != nullptr; line 2704 (!bflag) is false; lines 2714 and 2722 skip because both explicitly check if (this->pCurrentPackage && ...).",
+          "T3 (src/Oblivion/AI/LowProcess.cpp:2725,3425): Line 2725 unconditionally calls this->pCurrentPackage->IsActorAtLocation(apActor, false, -1.0f) on nullptr -> deterministic 0xC0000005 access violation (and LowProcess::Update:3425 likewise calls pCurrentPackage->GetPackageTarget() without a null check when CheckforNewPackage returns true)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal .esp placing one test NPC in an unloaded interior cell (e.g., TestingHall) whose AIPackList contains only a single scheduled Wander package active from 08:00 to 12:00 (duration 4h) and no fallback package.",
+            "Launch Oblivion64.exe with --guard-heap 1 and the minimal .esp active, load into an exterior cell (e.g., coc AnvilBay) so the test NPC ticks in LowProcess/MiddleLowProcess, and run console `set gamehour to 9` so the NPC acquires the scheduled package.",
+            "After 5 seconds of background AI ticks, run console `set gamehour to 14` so the active non-created package finishes (bDone == true, bflag == true) with no eligible replacement package."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null-pointer read access violation at LowProcess::CheckforNewPackage (src/Oblivion/AI/LowProcess.cpp:2725 inside TESPackage::IsActorAtLocation) or LowProcess::Update (src/Oblivion/AI/LowProcess.cpp:3425 inside TESPackage::GetPackageTarget) with rcx == 0.",
+          "falsifying_oracle": "Unloaded test NPC transitions from the expired scheduled package to pCurrentPackage == nullptr across 10/10 background AI update cycles past GameHour 14 without any 0xC0000005 fault."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleLowProcess.cpp:258 (MiddleLowProcess::Update) & src/Oblivion/AI/MiddleHighProcess.cpp:2634 / src/Oblivion/AI/HighProcess.cpp:1680 (CheckforNewPackage)",
+            "reason": "MiddleLowProcess inherits LowProcess::CheckforNewPackage directly, while MiddleHighProcess and HighProcess maintain parallel CheckforNewPackage implementations that must be checked for null pCurrentPackage transitions."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:3425 (LowProcess::Update) & src/Oblivion/AI/LowProcess.cpp:2686-2690 (LowProcess::CheckforNewPackage)",
+            "reason": "LowProcess::Update:3425 dereferences pCurrentPackage->GetPackageTarget() unguarded when CheckforNewPackage returns true, and CheckforNewPackage:2687 deletes created ppack == this->pCurrentPackage without zeroing this->pCurrentPackage before SetCurrentPackage(apActor)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: LowProcess::CheckforNewPackage & LowProcess::Update dereference null pCurrentPackage on package expiry\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `LowProcess::CheckforNewPackage` (`src/Oblivion/AI/LowProcess.cpp:2690-2726`, also inherited by `MiddleLowProcess`), when an unloaded actor finishes a non-created package (`ppack != nullptr`, `!ppack->GetIsCreated()`, `bDone == true`, `bflag == true`), `SetCurrentPackage(apActor)` assigns `this->pCurrentPackage = apActor->GetPackage()`, which legitimately becomes `nullptr` whenever no package in `AIPackList` matches the new schedule/quest state (`TESAIForm.cpp:290-311`). Line `2691` (`if (!ppack || ppack == this->pCurrentPackage)`) evaluates `false`, lines `2714` and `2722` skip via explicit `if (this->pCurrentPackage && ...)` guards, and line `2725` unconditionally calls `this->pCurrentPackage->IsActorAtLocation(apActor, false, -1.0f)` on `nullptr` (`LowProcess::Update` at `LowProcess.cpp:3425` also dereferences `pCurrentPackage->GetPackageTarget()` without a null check when `CheckforNewPackage` returns `true`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/LowProcess.cpp:3419`):** `LowProcess::Update` (or `MiddleLowProcess::Update` at `MiddleLowProcess.cpp:258`) ticks an unloaded actor whose non-created package `P` finishes (`bDone == true`, `bflag == true`).\n- **T1 (`src/Oblivion/AI/LowProcess.cpp:2690, 3768-3771`):** `SetCurrentPackage(apActor)` sets `this->pCurrentPackage = nullptr` via `TESAIForm::GetCurrentPackage` (`src/TESShared/TESAIForm.cpp:290-311`).\n- **T2 (`src/Oblivion/AI/LowProcess.cpp:2691-2724`):** `!ppack || ppack == this->pCurrentPackage` is `false`; `!bflag` is `false`; guarded blocks at `:2714` and `:2722` skip.\n- **T3 (`src/Oblivion/AI/LowProcess.cpp:2725, 3425`):** `this->pCurrentPackage->IsActorAtLocation(...)` faults with `0xC0000005` (`LowProcess::Update:3425` likewise faults on `pCurrentPackage->GetPackageTarget()`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` placing an NPC in an unloaded interior cell with a single scheduled `Wander` package active `08:00\u201312:00` and no fallback package.\n- **Repro:** Load an exterior cell (`coc AnvilBay`), run `set gamehour to 9`, wait 5s for low-process AI ticks, then run `set gamehour to 14`.\n- **Pass/Fail Oracle:** Confirm `0xC0000005` null dereference at `LowProcess::CheckforNewPackage` (`:2725`) / `LowProcess::Update` (`:3425`); falsified if 10/10 package expirations complete cleanly without faulting.\n\n## Proposed Fix & Ripple Surface\n- Guard `if (this->pCurrentPackage && this->pCurrentPackage->IsActorAtLocation(apActor, false, -1.0f))` at `LowProcess.cpp:2725`, guard `PackageTarget* ptarget = pCurrentPackage ? pCurrentPackage->GetPackageTarget() : 0;` at `LowProcess.cpp:3425`, and zero `this->pCurrentPackage = 0;` right after `delete ppack;` at `LowProcess.cpp:2687`.\n- Audit `MiddleHighProcess::CheckforNewPackage` (`MiddleHighProcess.cpp:2634`) and `HighProcess::CheckforNewPackage` (`HighProcess.cpp:1680`) for parity."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5bl-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps ClearObjectFromAquireList scrubs ObjectstoAquire::pExtra when seller inventory items are removed/merged, or deferred reference deletion keeps pExtra alive across Activate/RemoveItem until MiddleHighProcess::ProcessBuyObject finishes.",
+          "2. Caller/Precondition defense (FP-004): Perhaps AQUIRE_TYPE_BUY_NPC purchases execute exclusively in HighProcess::ProcessBuyObject (already patched with Tes4LiveBuyExtra) and never reach MiddleHighProcess::ProcessBuyObject.",
+          "3. Thread/ABI/Swizzle/FP-011 defense: Perhaps Script::SetActionFlag ignores apExtra or guards against freed/invalid ExtraDataList pointers without dereferencing apExtra."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle refuted: LowProcess::EvaluateReferenceforAquire (LowProcess.cpp:2084,2142) stores raw ExtraDataList* pointers into ObjectstoAquire::pExtra, and ClearObjectFromAquireList (LowProcess.cpp:898-975) only matches whole TESObjectREFR* pRef deletions, never scrubbing pExtra when inventory stacks are sold, consumed, or merged. Worse, MiddleHighProcess::ProcessBuyObject executes pact->RemoveItem(..., apActor, ...) at MiddleHighProcess.cpp:4085 BEFORE calling Script::SetActionFlag(pact, pAquireObject->pExtra, 0x4000) at line 4094, synchronously deleting a 1-count seller stack's ExtraDataList on the same tick in addition to the cross-frame UAF window. 2. Reachability refuted: Actors running Acquire/Eat/Find packages tick MiddleHighProcess::ProcessBuyObject during off-screen simulation or after cell downgrade from HighProcess while retaining LowProcess::pAquireObject. 3. FP-011 / benign call refuted: HighProcess.cpp:3331-3350 explicitly documents and fixes this exact runtime crash ('a freed list crashed the script action flag') via Tes4LiveBuyExtra before RemoveItem, proving Script::SetActionFlag dereferences freed non-null apExtra and faults."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "MiddleHighProcess::ProcessBuyObject passes unvalidated / post-RemoveItem freed ExtraDataList* pExtra to Script::SetActionFlag (missing Tes4LiveBuyExtra fix)",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/LowProcess.cpp:2084,2142): LowProcess::EvaluateReferenceforAquire caches a raw ExtraDataList* in ObjectstoAquire::pExtra from an owned ground reference or seller inventory ItemChange.",
+          "T1a (cross-frame window, documented at src/Oblivion/AI/HighProcess.cpp:3332-3333): While the buyer actor travels in MiddleHighProcess (or downgrades from HighProcess to MiddleHighProcess), the seller's inventory stack is sold, consumed, equipped, or merged, freeing pExtra without updating pAquireObject->pExtra.",
+          "T1b (same-tick guarantee, src/Oblivion/AI/MiddleHighProcess.cpp:4085): Even if pExtra survived travel, MiddleHighProcess::ProcessBuyObject calls pact->RemoveItem(pObject, 0, 1, ..., apActor, ...) before SetActionFlag, synchronously freeing the 1-count stack's ExtraDataList*.",
+          "T2 (src/Oblivion/AI/MiddleHighProcess.cpp:4094): Script::SetActionFlag(pact, ((ObjectstoAquire*)pAquireObject)->pExtra, 0x4000) dereferences the freed ExtraDataList* without Tes4LiveBuyExtra validation -> deterministic 0xC0000005 UAF under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal .esp placing a seller NPC holding a 1-count owned food/item with an ExtraDataList (e.g., ExtraHealth or ExtraOwnership) and a buyer NPC running an Acquire/Eat package targeting that item inside an interior cell.",
+            "Launch Oblivion64.exe with --guard-heap 1 and the minimal .esp active, enter the cell briefly (or trigger off-screen MiddleHighProcess simulation / 1-hour Wait while in an adjacent cell) after the buyer selects pAquireObject so MiddleHighProcess::ProcessBuyObject executes.",
+            "Observe MiddleHighProcess::ProcessBuyObject call pact->RemoveItem (or remove the seller's item via console `SellerRef.RemoveItem` while the buyer approaches) followed by Script::SetActionFlag on pAquireObject->pExtra."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 page-heap read access violation inside Script::SetActionFlag invoked from MiddleHighProcess::ProcessBuyObject (src/Oblivion/AI/MiddleHighProcess.cpp:4094) on the freed ExtraDataList page.",
+          "falsifying_oracle": "MiddleHighProcess::ProcessBuyObject completes 10/10 purchases under --guard-heap 1 (including 1-count extra-data stacks and mid-approach seller stack removal) with zero 0xC0000005 faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:3331-3350,3402,3412 (HighProcess::ProcessBuyObject) & src/Oblivion/AI/HighProcess.cpp:1484-1488 (HighProcess::CreateWeaponAquireList)",
+            "reason": "HighProcess::ProcessBuyObject already uses static Tes4LiveBuyExtra before Activate/RemoveItem; lift Tes4LiveBuyExtra to a shared AI helper and reorder SetActionFlag ahead of Activate/RemoveItem in MiddleHighProcess::ProcessBuyObject."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:898-975 (LowProcess::ClearObjectFromAquireList) & src/Oblivion/AI/MiddleHighProcess.cpp:4091 (apActor->PayGoldToActor)",
+            "reason": "ClearObjectFromAquireList never invalidates stale pExtra pointers on inventory mutation, and MiddleHighProcess.cpp:4091 in the same sink passes apActor instead of pact to PayGoldToActor."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: MiddleHighProcess::ProcessBuyObject passes freed ObjectstoAquire::pExtra to Script::SetActionFlag\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`LowProcess::EvaluateReferenceforAquire` (`src/Oblivion/AI/LowProcess.cpp:2084, 2142`) caches raw un-refcounted `ExtraDataList*` pointers in `ObjectstoAquire::pExtra`. Although `HighProcess::ProcessBuyObject` (`src/Oblivion/AI/HighProcess.cpp:3331-3350, 3402, 3412`) was patched under `#ifdef VIBLIVION` with `Tes4LiveBuyExtra` *before* `Activate` / `RemoveItem` because freed `ExtraDataList` stacks crashed `Script::SetActionFlag`, `MiddleHighProcess::ProcessBuyObject` (`src/Oblivion/AI/MiddleHighProcess.cpp:4074-4095`) was left unpatched\u2014and calls `pRef->Activate` (`:4080`) / `pact->RemoveItem` (`:4085`) *before* `Script::SetActionFlag(pact, pAquireObject->pExtra, 0x4000)` (`:4094`), creating both cross-frame and same-tick `ExtraDataList` UAF crashes.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/LowProcess.cpp:2084, 2142`):** `EvaluateReferenceforAquire` stores raw `ExtraDataList*` in `pAquireObject->pExtra`.\n- **T1 (`src/Oblivion/AI/MiddleHighProcess.cpp:4085` / cross-frame):** Either the seller's stack is consumed/sold/merged while the buyer walks over, or `pact->RemoveItem` (`:4085`) synchronously frees the 1-count seller stack's `ExtraDataList*`.\n- **T2 (`src/Oblivion/AI/MiddleHighProcess.cpp:4094`):** `Script::SetActionFlag(pact, ((ObjectstoAquire*)pAquireObject)->pExtra, 0x4000)` dereferences the freed `ExtraDataList*` -> deterministic `0xC0000005` UAF under `--guard-heap 1`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` with a seller NPC holding a 1-count owned extra-data item and a buyer NPC running an Acquire/Eat package in an interior cell.\n- **Repro:** Let the buyer acquire `pAquireObject` and complete `MiddleHighProcess::ProcessBuyObject` off-screen (adjacent cell / `Wait` 1h or after `SellerRef.RemoveItem`).\n- **Pass/Fail Oracle:** Confirm `0xC0000005` UAF inside `Script::SetActionFlag` from `MiddleHighProcess.cpp:4094`; falsified if 10/10 runs complete cleanly under `--guard-heap 1`.\n\n## Proposed Fix & Ripple Surface\n- Share `Tes4LiveBuyExtra` between `HighProcess` and `MiddleHighProcess`, and invoke `Script::SetActionFlag(pact, Tes4LiveBuyExtra((ObjectstoAquire*)pAquireObject), 0x4000)` *before* `Activate` / `RemoveItem` in `MiddleHighProcess::ProcessBuyObject` (`MiddleHighProcess.cpp:4074-4095`).\n- Check `MiddleHighProcess.cpp:4091` (`PayGoldToActor` target argument) and `HighProcess::CreateWeaponAquireList` (`HighProcess.cpp:1484-1488`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5mh-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps RemoveChange(CHANGE_ACTOR_NONSAVED_PACKAGE | CHANGE_ACTOR_INTERRUPT_PACKAGE) or EndMovement() clears MiddleHighProcess::pRunOncePackage immediately after delete GetPackageThatIsRunning().",
+          "2. Caller/Precondition defense (FP-004): Perhaps an escorted target actor always has pRunOncePackage == nullptr (or only non-created pRunOncePackage instances where GetIsCreated() == false) when escort arrival triggers.",
+          "3. Thread/ABI/Swizzle/FP-011 defense: Perhaps GetPackageThatIsRunning() returns pCurrentPackage during escort packages even when pRunOncePackage is non-null."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle refuted: RemoveChange only clears save-game change bitflags on the actor record and EndMovement only halts movement controllers; neither touches MiddleHighProcess::pRunOncePackage (MiddleHighProcess.h:608), which remains non-null and is later dereferenced or deleted again in MiddleHighProcess::Update:5171, SaveGame:1891, SetRunOncePackage:1108, and ~MiddleHighProcess:5405. 2. Precondition refuted: Escorted actors in MiddleHighProcess or HighProcess routinely acquire created pRunOncePackage instances (GetIsCreated() == true) via Actor::PutCreatedPackage -> SetRunOncePackage (Actor.cpp:1619) during combat knockdowns (InitiateGetUpPackage), horse mount/dismount, or target-spell casts while within fwaitdistance of the escort destination. 3. Getter refuted: MiddleHighProcess::GetPackageThatIsRunning (MiddleHighProcess.cpp:567-572) unconditionally returns this->pRunOncePackage whenever non-null, so MiddleHighProcess.cpp:2394-2395, 6208-6209, and HighProcess.cpp:6634-6635 delete pRunOncePackage while zeroing pCurrentPackage = 0 (also leaking created pCurrentPackage and omitting a pact->GetCurrentAIProcess() null check)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessEscort / ProcessEscortOneHour deletes escorted target's created pRunOncePackage via GetPackageThatIsRunning() while only nulling pCurrentPackage",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/LowProcess.cpp:1819-1855): Escort actor E starts escorting target actor T, placing a created PTYPE_FOLLOW package in T's pCurrentPackage.",
+          "T1 (src/Oblivion/AI/Actor.cpp:1619): Near the escort destination, T initiates a created run-once package (e.g., InitiateGetUpPackage after knockdown or horse mount/dismount), setting T's MiddleHighProcess::pRunOncePackage with GetIsCreated() == true.",
+          "T2 (src/Oblivion/AI/MiddleHighProcess.cpp:567-572, 2392-2395 / 6205-6209 / src/Oblivion/AI/HighProcess.cpp:6632-6635): E reaches diff.Length() <= fwaitdistance; T->GetCurrentAIProcess()->GetPackageThatIsRunning() returns T->pRunOncePackage, which is deleted while only T->GetCurrentAIProcess()->pCurrentPackage = 0 is cleared (leaving pRunOncePackage dangling and leaking pCurrentPackage).",
+          "T3 (src/Oblivion/AI/MiddleHighProcess.cpp:5171, 1891, 1108, 5405): On the next AI tick, SaveGame, SetRunOncePackage, or ~MiddleHighProcess, Oblivion64.exe dereferences or double-deletes T's freed pRunOncePackage -> deterministic 0xC0000005 UAF under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal .esp placing escort NPC E with an Escort-Actor package targeting NPC T toward an XMarker destination in a test cell.",
+            "Launch Oblivion64.exe with --guard-heap 1 and the minimal .esp active, `coc` to the test cell, and as E and T approach within fwaitdistance of the XMarker, run console `E.PushActorAway T 5` so T enters knockdown and initiates its created GetUp pRunOncePackage right as E completes escort arrival.",
+            "Allow 1-2 seconds of subsequent AI ticks and run console `save escort_runonce_uaf`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 page-heap access violation reading or double-deleting freed MiddleHighProcess::pRunOncePackage in MiddleHighProcess::Update (:5171), MiddleHighProcess::SaveGame (:1891), MiddleHighProcess::SetRunOncePackage (:1108), or MiddleHighProcess::~MiddleHighProcess (:5405).",
+          "falsifying_oracle": "Escort arrival completes while T is executing a created pRunOncePackage and T survives subsequent AI ticks, `save`, and cell eviction across 10/10 --guard-heap 1 runs with zero crashes."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:2388-2401 (ProcessEscort), src/Oblivion/AI/MiddleHighProcess.cpp:6200-6215 (ProcessEscortOneHour), & src/Oblivion/AI/HighProcess.cpp:6628-6636 (and HighProcess escort-one-hour sibling)",
+            "reason": "All escort-arrival handlers in both MiddleHighProcess and HighProcess share the identical delete GetPackageThatIsRunning() + pCurrentPackage = 0 mismatch and missing GetCurrentAIProcess() null guard."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:1819-1855 (LowProcess::CreateFollowforEscort) & Actor::EndInterruptPackage",
+            "reason": "CreateFollowforEscort stashes the target's prior package in ExtraPackage as an interrupt package, so escort completion should tear down the created follow pCurrentPackage cleanly via EndInterruptPackage / SetRunOncePackage(0) rather than deleting GetPackageThatIsRunning()."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessEscort / ProcessEscortOneHour deletes escorted target's pRunOncePackage while only clearing pCurrentPackage\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`MiddleHighProcess::GetPackageThatIsRunning()` (`src/Oblivion/AI/MiddleHighProcess.cpp:567-572`) returns `this->pRunOncePackage` whenever non-null, shadowing `pCurrentPackage`. In `MiddleHighProcess::ProcessEscort` (`:2388-2401`), `MiddleHighProcess::ProcessEscortOneHour` (`:6200-6215`), and `HighProcess` (`src/Oblivion/AI/HighProcess.cpp:6628-6636`), escort arrival executes `delete pact->GetCurrentAIProcess()->GetPackageThatIsRunning()` and then zeroes `pact->GetCurrentAIProcess()->pCurrentPackage = 0` without clearing `pRunOncePackage` (and without null-checking `GetCurrentAIProcess()`). Whenever the escorted target holds a created `pRunOncePackage`, `pRunOncePackage` is left dangling (and `pCurrentPackage` leaks), causing a deterministic UAF or double-free on the next AI tick, `SaveGame`, `SetRunOncePackage`, or `~MiddleHighProcess`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/LowProcess.cpp:1819-1855`):** `CreateFollowforEscort` assigns a created `PTYPE_FOLLOW` package to target `T`'s `pCurrentPackage`.\n- **T1 (`src/Oblivion/AI/Actor.cpp:1619`):** `T` enters a created `pRunOncePackage` (`GetIsCreated() == true`, e.g., `InitiateGetUpPackage` after knockdown).\n- **T2 (`src/Oblivion/AI/MiddleHighProcess.cpp:2394-2395, 6208-6209` / `HighProcess.cpp:6634-6635`):** Escort arrival deletes `GetPackageThatIsRunning()` (`T->pRunOncePackage`) and zeroes `T->pCurrentPackage = 0`.\n- **T3 (`src/Oblivion/AI/MiddleHighProcess.cpp:5171, 1891, 1108, 5405`):** Next tick, `save`, `SetRunOncePackage`, or destructor dereferences/double-deletes `T->pRunOncePackage` -> `0xC0000005`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` with escort NPC `E` escorting target NPC `T` to an `XMarker`.\n- **Repro:** `coc` to the test cell, knock `T` down near arrival via `E.PushActorAway T 5` so `T` runs `InitiateGetUpPackage` (`pRunOncePackage`) as `E` arrives, then tick and `save`.\n- **Pass/Fail Oracle:** Confirm `0xC0000005` UAF on `pRunOncePackage`; falsified if 10/10 runs survive subsequent ticks and `save` cleanly.\n\n## Proposed Fix & Ripple Surface\n- Null-check `BaseProcess* pProc = pact->GetCurrentAIProcess()`, inspect/delete the intended created follow `pCurrentPackage` (restoring `EndInterruptPackage` state) rather than blindly deleting `GetPackageThatIsRunning()`, or clear `SetRunOncePackage(0)` explicitly when tearing down a created run-once package across `MiddleHighProcess.cpp:2388-2401, 6200-6215` and `HighProcess.cpp:6628-6636` (plus `HighProcess` escort-one-hour)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5mh-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps Actor::DropObject / InventoryChanges::RemoveItem clones apExtra without freeing plist, keeping plist valid across iterations of while (!ObjectList.IsEmpty()).",
+          "2. Caller/Precondition defense (FP-004): Perhaps every queued weapon/armor item in ObjectList always carries its own non-null pExtraObjectList (overwriting plist at line 6151) and always remains present in apActor's inventory (making pQueued non-null).",
+          "3. Thread/ABI/Swizzle/FP-011 & Dedup defense: Perhaps Actor::DropObject safely ignores stale ExtraDataList* pointers or this is already tracked by S-121."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle refuted: When pitem is a 1-count weapon or armor piece with an ExtraDataList (plist = pitem->pExtraObjectList->m_item at MiddleHighProcess.cpp:6096), apActor->DropObject at line 6127 invokes InventoryChanges::RemoveItem, which deletes pTaken == plist (InventoryChanges.cpp:6402,6447). Because plist and id are declared outside the while (!ObjectList.IsEmpty()) loop (lines 6094,6097) and never reset per iteration, plist remains a dangling non-null pointer entering line 6134. 2. Precondition refuted: Unworn, undamaged base weapons, shields, armor, and arrows legitimately have pQueued->pExtraObjectList == nullptr, causing line 6150 (if (pQueued->pExtraObjectList)) to leave plist pointing to the freed ExtraDataList; likewise, if a queued item was consumed/removed or duplicated in ObjectList, apActor->GetInventoryItem at line 6140 returns nullptr and faults immediately at lines 6146/6150/6168. 3. FP-011 / Dedup refuted: S-121 concerns nullptr passed to DropObject (which Actor.cpp:4316 guards via list ? list->GetWorn(false) : false), whereas here list is a non-null freed heap pointer immediately dereferenced by list->GetWorn(false) -> 0xC0000005 UAF."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessEscort / ProcessEscortOneHour queued-item delivery loop reuses freed ExtraDataList* plist in Actor::DropObject and dereferences unchecked null pQueued",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MiddleHighProcess.cpp:6094-6127, and HighProcess.cpp:6557/7681): NPC executing an Escort-Object weapon/combat-wear delivery package drops first item pitem with non-null ExtraDataList* plist at a non-container marker via apActor->DropObject; InventoryChanges::RemoveItem (src/TESShared/InventoryChanges.cpp:6402,6447) frees plist (delete pTaken).",
+          "T1 (src/Oblivion/AI/MiddleHighProcess.cpp:6134-6151): Execution enters while (!ObjectList.IsEmpty()) without resetting plist = 0 or id = 0, fetches ItemChange* pQueued = apActor->GetInventoryItem(..., 0) without a null check, and skips line 6151 whenever pQueued->pExtraObjectList == nullptr.",
+          "T2 (src/Oblivion/AI/MiddleHighProcess.cpp:6168 -> src/Oblivion/AI/Actor.cpp:4316): apActor->DropObject(pQueued->pContainerObj, plist, uiCount, ppoint, 0) passes the freed non-null plist to Actor::DropObject, where list->GetWorn(false) immediately reads freed heap memory -> deterministic 0xC0000005 UAF under --guard-heap 1 (or null-deref at :6146/:6150 if pQueued == nullptr)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal .esp placing an NPC running an Escort-Object package targeting weapons/combat-wear (POTYPE_COMBATWEAR..POTYPE_WEAP_RANGED) to a non-container XMarker, carrying one damaged/worn 1-count weapon (having an ExtraDataList) and one pristine unworn 1-count weapon (no ExtraDataList) queued in ObjectList.",
+            "Launch Oblivion64.exe with --guard-heap 1 and the minimal .esp active, `coc` to the test cell (testing HighProcess.cpp:6565-6598 live, or trigger 1-hour `Wait` / adjacent-cell tick to test MiddleHighProcess.cpp:6134-6170 / HighProcess.cpp:7690-7722).",
+            "Allow the NPC to reach the XMarker and drop both the primary weapon and the queued pristine weapon."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 page-heap read access violation inside Actor::DropObject (src/Oblivion/AI/Actor.cpp:4316 `list->GetWorn(false)`) reading the freed ExtraDataList* plist from the previously dropped item (or null-pointer 0xC0000005 at MiddleHighProcess.cpp:6146/6150 when a queued item is removed prior to arrival).",
+          "falsifying_oracle": "Multi-item weapon/combat-wear delivery to an XMarker (with mixed extra-data and base items, plus a removed-item case) completes across 10/10 --guard-heap 1 runs without faulting in Actor::DropObject or ProcessEscort/ProcessEscortOneHour."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:6565-6598 (HighProcess::ProcessEscort) & src/Oblivion/AI/HighProcess.cpp:7690-7722 (HighProcess::ProcessEscortOneHour)",
+            "reason": "Both HighProcess escort item-handover loops contain verbatim copies of the unreset plist/id locals and unchecked GetInventoryItem return pointer."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:6145-6148 & src/Oblivion/AI/HighProcess.cpp:6573-6575, 7697-7699 (container branch PutItemInReference)",
+            "reason": "In the container-target branch of the same loop, PutItemInReference receives the stale UInt32 id from pitem's ExtraOriginalReference instead of resetting/recomputing id from pQueued, causing queued container transfers to silently fail lookup."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessEscort / ProcessEscortOneHour queued-item loop passes freed ExtraDataList* plist to Actor::DropObject and omits pQueued null check\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `MiddleHighProcess::ProcessEscortOneHour` (`src/Oblivion/AI/MiddleHighProcess.cpp:6092-6171`) and its horizontal siblings in `HighProcess` (`src/Oblivion/AI/HighProcess.cpp:6565-6598, 7690-7722`), `ExtraDataList* plist` (`:6094`) and `UInt32 id` (`:6097`) are initialized for the first item `pitem` and never reset inside `while (!ObjectList.IsEmpty())` (`:6134`). When `pitem` is a 1-count item with extra data dropped at a non-container marker, `Actor::DropObject` -> `InventoryChanges::RemoveItem` (`src/TESShared/InventoryChanges.cpp:6402, 6447`) deletes `plist`. Any subsequent queued item without an `ExtraDataList` (`pQueued->pExtraObjectList == nullptr`) skips `:6151` and passes the freed non-null `plist` to `Actor::DropObject` (`:6168`), crashing immediately at `Actor.cpp:4316` (`list->GetWorn(false)`). In addition, `ItemChange* pQueued = apActor->GetInventoryItem(...)` (`:6140`) is dereferenced at `:6146`, `:6150`, and `:6168` without a null check.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/MiddleHighProcess.cpp:6094-6127`):** `plist` is set to `pitem->pExtraObjectList->m_item`; `apActor->DropObject` frees `plist` via `InventoryChanges::RemoveItem` (`InventoryChanges.cpp:6402, 6447`).\n- **T1 (`src/Oblivion/AI/MiddleHighProcess.cpp:6134-6151`):** `while (!ObjectList.IsEmpty())` fails to reset `plist = 0; id = 0;`, omits `if (!pQueued)`, and leaves `plist` holding the freed pointer when `pQueued->pExtraObjectList == nullptr`.\n- **T2 (`src/Oblivion/AI/MiddleHighProcess.cpp:6168` -> `src/Oblivion/AI/Actor.cpp:4316`):** `apActor->DropObject(pQueued->pContainerObj, plist, ...)` calls `list->GetWorn(false)` on freed memory -> deterministic `0xC0000005` UAF under `--guard-heap 1`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` with an NPC running an Escort-Object weapon/combat-wear package to an `XMarker`, carrying one damaged/worn 1-count weapon and one pristine unworn 1-count weapon queued in `ObjectList`.\n- **Repro:** `coc` to the test cell (or run 1-hour `Wait` off-screen) and let the NPC drop both weapons at the `XMarker`.\n- **Pass/Fail Oracle:** Confirm `0xC0000005` UAF at `Actor::DropObject` (`Actor.cpp:4316`); falsified if 10/10 runs complete without faulting.\n\n## Proposed Fix & Ripple Surface\n- Inside `while (!ObjectList.IsEmpty())` in `MiddleHighProcess.cpp:6134-6170`, `HighProcess.cpp:6565-6598`, and `HighProcess.cpp:7690-7722`, guard `if (!pQueued) continue;` and initialize local `ExtraDataList* plist = pQueued->pExtraObjectList ? pQueued->pExtraObjectList->m_item : 0;` and `UInt32 id = (plist && plist->GetReferencePointer()) ? plist->GetReferencePointer()->GetFormID() : 0;` fresh on every iteration."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

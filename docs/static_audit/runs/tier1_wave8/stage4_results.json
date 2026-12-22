@@ -1,0 +1,182 @@
+{
+  "build_under_test": {
+    "build_id": 1,
+    "vibqa_home": "D:\\StaticAudit\\vibqa",
+    "label": "static-audit-81c0ecd",
+    "git_sha": "81c0ecdd926c42eb374478df328f85eb41ce26f0",
+    "exe": "D:\\StaticAudit\\vibqa\\builds\\static-audit-81c0ecd\\Oblivion64.exe",
+    "pdb": "D:\\StaticAudit\\vibqa\\builds\\static-audit-81c0ecd\\Oblivion64.pdb"
+  },
+  "results": [
+    {
+      "s_id": "S-200",
+      "packet_id": "PKT-w81d21-01",
+      "audit_unit": "AU-1D-2-1",
+      "severity": "CRITICAL",
+      "status": "CONFIRMED",
+      "promoted_to": "G-191",
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        15,
+        17
+      ],
+      "run_id": 17,
+      "build_id": 1,
+      "guard_heap": 1,
+      "frames_run": 181,
+      "wall_seconds": 110.65,
+      "exit_code": "3221226505 (0xC0000409 STATUS_STACK_BUFFER_OVERRUN, params=['0x2'])",
+      "dump": "F:\\ViblivionQA\\dumps\\Oblivion64.exe.5112.dmp",
+      "symbolized_fault": "rva+0x810dc5 [gs_report.c:220]; stack candidate rva+0x43be17 [Commands_Console.cpp:46]",
+      "notes": "Attempt 1 (vib_run_15) omitted @repro header. Attempt 2 (vib_run_17) ran `PrintToConsole \"%20000.0f\" 1` and smashed the 16 KB stack buffer in ExtractFormattedString via unbounded sprintf (/GS 0xC0000409)."
+    },
+    {
+      "s_id": "S-208",
+      "packet_id": "PKT-w81d22-03",
+      "audit_unit": "AU-1D-2-2",
+      "severity": "HIGH",
+      "status": "CONFIRMED",
+      "promoted_to": "G-192",
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        16,
+        18
+      ],
+      "run_id": 18,
+      "build_id": 1,
+      "guard_heap": 1,
+      "frames_run": 181,
+      "wall_seconds": 105.62,
+      "exit_code": "3221226505 (0xC0000409 FAST_FAIL_INVALID_ARG, params=['0x5'])",
+      "dump": "F:\\ViblivionQA\\dumps\\Oblivion64.exe.22808.dmp",
+      "symbolized_fault": "rva+0x81a954 [invalid_parameter.cpp:237]; stack candidates rva+0x818498 [corecrt_internal_stdio_output.h:1720], rva+0x265d0e [Interface.cpp:2038], rva+0x4a0ccb [GameAPI.cpp:39], rva+0x4981c4 [IDebugLog.cpp:131], rva+0x41f95a [IDebugLog.h:115], rva+0x4c053b [Utilities.cpp:528]",
+      "notes": "Attempt 1 (vib_run_16) omitted @repro header. Attempt 2 (vib_run_18) ran `eval \"a\" % 2`; Harness.log truncated `Invalid operands for operator ` at `%` and vsprintf_s inside _MESSAGE triggered FAST_FAIL_INVALID_ARG."
+    },
+    {
+      "s_id": "S-207",
+      "packet_id": "PKT-w81d22-02",
+      "audit_unit": "AU-1D-2-2",
+      "severity": "HIGH",
+      "status": "CONFIRMED",
+      "promoted_to": "G-193",
+      "pr_relation": "NONE",
+      "attempts": 1,
+      "run_id": 19,
+      "build_id": 1,
+      "guard_heap": 1,
+      "frames_run": 182,
+      "wall_seconds": 102.61,
+      "exit_code": "3221226505 (0xC0000409 FAST_FAIL_FATAL_APP_EXIT, params=['0x7'])",
+      "dump": "F:\\ViblivionQA\\dumps\\Oblivion64.exe.8860.dmp",
+      "symbolized_fault": "rva+0x836f75 [abort.cpp:77]; stack candidates rva+0x81a9a2 [terminate.cpp:58], rva+0x8129bf [throw.cpp:80], rva+0x80cf5a [xthrow.cpp:23], rva+0x6db30 [xstring:482], rva+0x4adab8 [ScriptTokens.cpp:258], rva+0x4aebb1 [ScriptTokens.cpp:195], rva+0x4b5c59 [ScriptUtils.cpp:2908], rva+0x49e850 [ExpressionEvaluator.cpp:838], rva+0x49ebb0 [ExpressionEvaluator.cpp:273]",
+      "notes": "`eval (ar_List \"abc\")[0][10]` threw uncaught std::out_of_range from std::string::substr in AssignableStringArrayElementToken (ScriptTokens.cpp:258), terminating Oblivion64.exe."
+    },
+    {
+      "s_id": "S-210",
+      "packet_id": "PKT-w81d22-05",
+      "audit_unit": "AU-1D-2-2",
+      "severity": "MEDIUM",
+      "status": "CONFIRMED",
+      "promoted_to": "G-194",
+      "pr_relation": "NONE",
+      "attempts": 1,
+      "run_id": 20,
+      "build_id": 1,
+      "guard_heap": 1,
+      "frames_run": 181,
+      "wall_seconds": 102.62,
+      "exit_code": "3221225621 (0xC0000095 EXCEPTION_INT_OVERFLOW, params=[])",
+      "dump": "F:\\ViblivionQA\\dumps\\Oblivion64.exe.27320.dmp",
+      "symbolized_fault": "rva+0x4b142c [ScriptUtils.cpp:317]",
+      "notes": "`eval (0 - (2 ^ 63)) % -1` raised unhandled hardware signed 64-bit idiv overflow in OBSE Eval_Integer (ScriptUtils.cpp:317)."
+    },
+    {
+      "s_id": "S-156",
+      "packet_id": "PKT-w81c4cc-05",
+      "audit_unit": "AU-1C-4-1",
+      "severity": "MEDIUM",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "attempts": 2,
+      "run_ids": [
+        22,
+        25
+      ],
+      "run_id": 25,
+      "build_id": 1,
+      "guard_heap": 1,
+      "frames_run": 600,
+      "wall_seconds": 24.15,
+      "exit_code": "0",
+      "notes": "Attempt 1 (vib_run_22) used unsupported `@spawn` directive. Attempt 2 (vib_run_25) fixed to `@ref sk = player.PlaceAtMe 000C8BCF 1 0 0`, renamed player to 220 'A's, called `startcombat player`, `sdt 6`, `tdt`, and exited 0 (0.3 s wait before sdt 6/tdt may not have entered CombatController target list, or debug display needed a longer combat window)."
+    },
+    {
+      "s_id": "S-160",
+      "packet_id": "PKT-w81c4hpa-03",
+      "audit_unit": "AU-1C-4-3",
+      "severity": "HIGH",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "attempts": 3,
+      "run_ids": [
+        24,
+        26,
+        28
+      ],
+      "run_id": 28,
+      "build_id": 1,
+      "guard_heap": 1,
+      "frames_run": 601,
+      "wall_seconds": 23.15,
+      "exit_code": "0",
+      "notes": "Attempt 1 (vib_run_24) failed parsing `@spawn`. Attempt 2 (vib_run_26) hit `INISetting bGeneralSubtitles:Interface >> NOT FOUND` and console rejected `SayTo FF0008FE` (`Invalid actor`). Attempt 3 (vib_run_28) passed `bGeneralSubtitles:GamePlay=1` and ran `Say HELLO 1` on 256-char NPC `00023999` (`voices 1`), exiting 0 (condition filters returned `The player is not in the SE world`; needs a voiced subtitle response with `fSoundDelay > 0.0f` or compiled script `SayTo`)."
+    },
+    {
+      "s_id": "S-183",
+      "packet_id": "PKT-w81c5pl-04",
+      "audit_unit": "AU-1C-5-3",
+      "severity": "HIGH",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "NONE",
+      "attempts": 1,
+      "run_id": 23,
+      "build_id": 1,
+      "guard_heap": 1,
+      "frames_run": 600,
+      "wall_seconds": 24.16,
+      "exit_code": "0",
+      "notes": "Console script compiler rejected literal crime type 6 (`Invalid crime type '6' for parameter Crime Type. Crime type must be a numeric value from 0-5.`). Requires a compiled `.esp` `SCTD` bytecode payload with `SInt16=6`."
+    },
+    {
+      "s_id": "S-191",
+      "packet_id": "PKT-w81c6a-02",
+      "audit_unit": "AU-1C-6-1",
+      "severity": "HIGH",
+      "status": "OPEN_REPRO_DEFERRED",
+      "promoted_to": null,
+      "pr_relation": "OVERLAPS_OPEN_PR(#115)_STILL_PRESENT",
+      "attempts": 2,
+      "run_ids": [
+        21,
+        27
+      ],
+      "run_id": 27,
+      "build_id": 1,
+      "guard_heap": 1,
+      "frames_run": 840,
+      "wall_seconds": 30.19,
+      "exit_code": "0",
+      "notes": "Attempt 1 (vib_run_21) failed on invalid cell `coc ChorrolWorld`. Attempt 2 (vib_run_27) passed `--ini Havok:iHavokSkipFrameCountTEST=1` and `SetINISetting`, visiting `ICMarketDistrict01` -> `ICMarketDistrictTheBestDefense` -> `RoxeyInn` for 840 frames without hitting a 3D-less `MiddleHighProcess` `Move` call."
+    }
+  ],
+  "summary": {
+    "confirmed_promoted": 4,
+    "refuted": 0,
+    "open_repro_deferred": 4
+  }
+}

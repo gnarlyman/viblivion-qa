@@ -1,0 +1,61 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c4hpa-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Even though TESObjectREFR::Disable (src/TESShared/TESObjectREFR.cpp:6075-6090) deletes pCurrentProcess and zeroes pCurrentProcess without calling ProcessLists::RemoveActorInDetectionLists, HighProcess::ProcessEat runs a straight-line pre-filter on ptalkactor at line 5377 before reaching the virtual dispatch at line 5395.",
+          "2. Caller/Precondition defense: Inside HighProcess::ProcessEat (src/Oblivion/AI/HighProcess.cpp:5377), every loop iteration executes `if (!ptalkactor->ShouldTalkTo(apActor)) continue;`, and Actor::ShouldTalkTo (src/Oblivion/AI/Actor.cpp:13037-13038) immediately checks `if (!GetCurrentAIProcess()) return false;` with no intervening operations between lines 5377 and 5395 capable of mutating or deleting ptalkactor->pCurrentProcess.",
+          "3. Thread/ABI/Swizzle defense: HighProcess::ProcessEat and TESObjectREFR::Disable both execute synchronously on the main AI/gameplay thread, and AddTalkedtoActor is a virtual call on a guaranteed non-null BaseProcess*."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Upheld by verbatim bounce slice src/Oblivion/AI/Actor.cpp:13034-13054. In HighProcess::ProcessEat (src/Oblivion/AI/HighProcess.cpp:5362-5395), line 5362 filters out `ptalkactor == pPlayer || !ptalkactor->IsNPC() || ptalkactor->IsDead(false)`, and line 5377 requires `ptalkactor->ShouldTalkTo(apActor)` to return true. Actor::ShouldTalkTo (Actor.cpp:13037-13038) begins with `if (!GetCurrentAIProcess()) return false;`. Lines 5379-5394 only access settings floats, appTimer.GetSeconds(), Random(), GetParentCell()->GetInterior(), and BSSimpleList TempDetectList operations, none of which can clear or delete ptalkactor->pCurrentProcess. Therefore ptalkactor->GetCurrentAIProcess() is guaranteed non-null at line 5395; the repeated checks on lines 5397-5399 (`!ptalkactor->IsNpc()`, `!ptalkactor->ShouldTalkTo(apActor)`, `!ptalkactor->GetCurrentAIProcess()`, `ptalkactor == pPlayer`, `ptalkactor->IsDead(false)`, `!ptalkactor->pCurrentProcess`) are dead duplicates of lines 5362 and 5377."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "src/Oblivion/AI/HighProcess.cpp:5377-5378 & src/Oblivion/AI/Actor.cpp:13034-13038 \u2014 `if (!ptalkactor->ShouldTalkTo(apActor)) continue;` dominates `ptalkactor->GetCurrentAIProcess()->AddTalkedtoActor(apActor)` (HighProcess.cpp:5395), and `Actor::ShouldTalkTo` unconditionally executes `if (!GetCurrentAIProcess()) return false;` at line 13037, preventing any disabled/processless actor in `pDetectedActorList` from reaching line 5395.",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": true,
+          "suggested_name": "Actor::ShouldTalkTo Dominating Guard Guarantees Non-Null GetCurrentAIProcess()",
+          "invariant_axes": [
+            "RAW_PTR_LIFETIME"
+          ],
+          "action": "DROP",
+          "rule": "Because `Actor::ShouldTalkTo` (`Actor.cpp:13037-13038`) immediately returns `false` when `GetCurrentAIProcess() == nullptr`, do not report null `GetCurrentAIProcess()`/`pCurrentProcess` dereferences on straight-line paths unconditionally dominated by `actor->ShouldTalkTo(...) == true` (unless bypassed by a disjunction such as `|| actor->IsDead(...)` or separated by re-entrant AI teardown)."
+        }
+      },
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Sharing a single created PTYPE_DIALOGUE (0x12) DialoguePackage* across pconact and ptaract via PutCreatedPackage(..., false, true) is coordinated by bilateral teardown in Character::EndDialogue (src/Oblivion/AI/Character.cpp:1606-1704), which restores both pconact->pCurrentPackage (1654-1675) and ptaract->pCurrentPackage (1676-1699) before executing `delete pdpack;` once at line 1703.",
+          "2. Caller/Precondition defense: Normal dialogue completion in HighProcess::ProcessDialogue (src/Oblivion/AI/HighProcess.cpp:2848-2870) never advances DialoguePackage to procedure 0x2C in HighProcess::Update:8468; instead it intercepts GetCurrentActionComplete() at line 2848 and invokes apActor->EndDialogue() (line 2854). Likewise, every package replacement, disable, process demotion, and actor destruction path invokes Actor::EndInterruptPackage() -> Character::EndDialogue() prior to LowProcess::~LowProcess.",
+          "3. Thread/ABI/Swizzle defense: All AI package evaluations, process-level transitions, and EndDialogue teardowns execute on the main thread; during LoadGame (`pSaveLoadGame->GetLoading() == true`), Character::EndDialogue returns early (line 1608) while LowProcess::~LowProcess routes deletion through `pSaveLoadGame->DeleteForm(this->pCurrentPackage)` (LowProcess.cpp:3706-3707) rather than raw `delete`."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Upheld across both claimed UAF sinks by the verbatim bounce slices. First, claimed sink 1 (`HighProcess::Update` procedure-done `delete old;` at HighProcess.cpp:8468-8497) is not reached by NPC-to-NPC dialogue completion: `HighProcess::ProcessDialogue` (src/Oblivion/AI/HighProcess.cpp:2848-2870) explicitly checks `if (ptargetcon->GetCurrentPackage() == starterPackage)` (2852), calls `apActor->EndDialogue()` (2854), and returns (2869). Inside `Character::EndDialogue` (src/Oblivion/AI/Character.cpp:1624-1703), `pconact` and `ptaract` are fetched from `pdpack`, `pconact->GetCurrentAIProcess()->pCurrentPackage` is restored or zeroed (1654-1675), `ptaract->IsinDialogue()` (`Actor.cpp:354-360`, testing `GetCurrentPackage()->GetPackType() == 0x12`) holds true for `ptaract` still running `pdpack` so `ptaract->GetCurrentAIProcess()->pCurrentPackage` is also restored or zeroed (1676-1699), and only then does line 1703 execute `delete pdpack;`. Second, claimed sink 2 (`LowProcess::~LowProcess` at LowProcess.cpp:3704-3710) is preceded by `Actor::EndInterruptPackage()` on every audited teardown/replacement entry point: `Actor::PutCreatedPackage` (Actor.cpp:1543-1544), `Actor::MovetoLow` (Actor.cpp:4551-4552 and 4578-4587 before `delete pCurrentProcess` at 4591), `Actor::MovetoMiddleHigh` (Actor.cpp:6241-6243 before `delete pCurrentProcess` at 6283), `TESObjectREFR::Disable` (before `delete pCurrentProcess`), and `Actor::~Actor` (Actor.cpp:11062 before `MobileObject::~MobileObject` deletes `pCurrentProcess` at MobileObject.cpp:137)."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "src/Oblivion/AI/HighProcess.cpp:2848-2870, src/Oblivion/AI/Character.cpp:1624-1704, and src/Oblivion/AI/Actor.cpp:354-360,1543-1544,4551-4552,4586-4587,6241-6243,11062 \u2014 `DialoguePackage` (`PTYPE_DIALOGUE = 0x12`) completion in `HighProcess::ProcessDialogue` terminates via `apActor->EndDialogue()` rather than `HighProcess::Update:8468`, and `Actor::PutCreatedPackage`, `MovetoLow`, `MovetoMiddleHigh`, `Disable`, and `~Actor` all invoke `Actor::EndInterruptPackage()` -> `Character::EndDialogue()` prior to `~LowProcess`, clearing both `pconact->pCurrentPackage` and `ptaract->pCurrentPackage` before deleting `pdpack` once at `Character.cpp:1703`.",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": true,
+          "suggested_name": "Bilateral PTYPE_DIALOGUE DialoguePackage* Aliasing Coordinated via Character::EndDialogue",
+          "invariant_axes": [
+            "TEARDOWN_ORDER",
+            "RAW_PTR_LIFETIME"
+          ],
+          "action": "DROP",
+          "rule": "Aliasing a created `PTYPE_DIALOGUE` (`0x12`) `DialoguePackage*` across initiator (`pconact`) and partner (`ptaract`) via `PutCreatedPackage(..., false, true)` is intentional bilateral ownership: `HighProcess::ProcessDialogue` (`HighProcess.cpp:2848-2854`) and actor package-replacement, `Disable`, `MovetoMiddleHigh`/`MovetoLow`, and `~Actor` paths invoke `EndInterruptPackage()` -> `Character::EndDialogue()` (`Character.cpp:1624-1703`), clearing both actors' `pCurrentPackage` slots before deleting `pdpack` once prior to `LowProcess::~LowProcess`."
+        }
+      },
+      "slice_requests": null
+    }
+  ]
+}

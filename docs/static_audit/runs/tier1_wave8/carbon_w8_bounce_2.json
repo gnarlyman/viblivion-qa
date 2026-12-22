@@ -1,0 +1,221 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c4hpb-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps LowProcess::CheckforNewPackage always assigns a valid fallback TESPackage* or returns false whenever this->pCurrentPackage becomes nullptr, preventing lines 5936, 6069, and 6641 from evaluating GetHorseFlag() on nullptr.",
+          "2. Caller/Precondition defense (FP-004): Perhaps every mounted actor in Oblivion64.exe carries an unconditional 24/7 fallback package in TESAIForm so Actor::GetPackage() can never return nullptr while apActor->GetHorse() is non-null.",
+          "3. ABI/Null-this defense (FP-011): Perhaps TESPackage::GetHorseFlag() guards if (this) or does not dereference this under MSVC x64."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle/Ordering refuted: LowProcess::SetCurrentPackage (src/Oblivion/AI/LowProcess.cpp:3765-3771) assigns this->pCurrentPackage = apActor->GetPackage(), which calls TESAIForm::GetCurrentPackage(this) (src/Oblivion/AI/Actor.cpp:16315-16318) and returns nullptr when no package in the actor's package list passes schedule/condition checks. In HighProcess::ProcessFollow (src/Oblivion/AI/HighProcess.cpp:5932-5936) and HighProcess::ProcessEscort (:6640-6641), CheckforNewPackage(apActor, false)'s return value is ignored before evaluating !this->pCurrentPackage->GetHorseFlag(). In HighProcess::Update (:6069), LowProcess::CheckforNewPackage (LowProcess.cpp:2690-2707) evaluates if (!ppack || ppack == this->pCurrentPackage) against the non-null finished ppack, which is false when ppack != nullptr and this->pCurrentPackage == nullptr, returning true with pCurrentPackage == nullptr. 2. Caller defense refuted: Any mounted NPC whose scheduled riding package expires without an eligible fallback package, whose fallback package conditions become false, or whose created Follow/Escort package completes (ProcessFollow:5927) reaches apActor->GetHorse() != nullptr with this->pCurrentPackage == nullptr. Compare Actor.cpp:439, which explicitly guards !(pCurrentProcess->pCurrentPackage && pCurrentProcess->pCurrentPackage->GetHorseFlag()). 3. FP-011 refuted: Character.cpp:1873-1877 and Actor.cpp:439 confirm GetHorseFlag() reads TESPackage::PackData.iPackFlags (bit 0x800000) at a non-zero struct offset without an if (this) guard, deterministically faulting with 0xC0000005 on nullptr."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::Update, ProcessFollow, and ProcessEscort dereference null pCurrentPackage->GetHorseFlag() when a mounted actor finishes a package with no next package",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:5927-5935, 6069, 6640): A mounted actor (apActor->GetHorse() != nullptr) finishes a created Follow/Escort package or a scheduled/conditional riding package while no other package in TESAIForm qualifies.",
+          "T1 (src/Oblivion/AI/LowProcess.cpp:3765-3771 & src/Oblivion/AI/Actor.cpp:16315-16318): CheckforNewPackage calls LowProcess::SetCurrentPackage(apActor), setting this->pCurrentPackage = apActor->GetPackage() == nullptr.",
+          "T2 (src/Oblivion/AI/LowProcess.cpp:2691-2707): On HighProcess::Update:6069, old ppack != nullptr and ppack != this->pCurrentPackage (nullptr), so CheckforNewPackage returns true with this->pCurrentPackage == nullptr; on ProcessFollow:5935 and ProcessEscort:6640, the return value is ignored outright.",
+          "T3 (src/Oblivion/AI/HighProcess.cpp:5936, 6069, 6641): Evaluation of !this->pCurrentPackage->GetHorseFlag() reads PackData.iPackFlags off nullptr, crashing with 0xC0000005 instead of dismounting as Actor.cpp:439 does."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Create a minimal .esp containing an exterior cell or test room with a mounted NPC (owned horse reference) whose sole AI package is a scheduled Travel/Patrol package with UseHorse enabled from 08:00 to 10:00 (duration 2) and no fallback package.",
+            "Launch Oblivion64.exe --guard-heap 1, coc to the test cell, run 'set gamehour to 8.5' in the console, and wait until the NPC mounts the horse (GetHorse() != nullptr).",
+            "Run 'set gamehour to 14' in the console so the scheduled package expires on the next HighProcess::Update AI tick and CheckforNewPackage transitions pCurrentPackage to nullptr."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation at HighProcess::Update (src/Oblivion/AI/HighProcess.cpp:6069; or ProcessFollow:5936 / ProcessEscort:6641 on created follow/escort completion) inside TESPackage::GetHorseFlag() with RCX == 0.",
+          "falsifying_oracle": "Mounted NPC transitions to pCurrentPackage == nullptr across 5/5 runs without faulting and cleanly initiates InitiateDisMountHorsePackage()."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:5936,6069,6641 (HighProcess::ProcessFollow / HighProcess::Update / HighProcess::ProcessEscort)",
+            "reason": "All three HighProcess dismount checks omit !(this->pCurrentPackage && this->pCurrentPackage->GetHorseFlag()) used in Actor.cpp:439 and must be fixed together."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:2554",
+            "reason": "Calls pCurrentProcess->pCurrentPackage->GetHorseFlag() without a local pCurrentPackage null check; audit caller invariant to confirm pCurrentPackage is guaranteed non-null there."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:CheckforNewPackage",
+            "reason": "Verify MiddleHighProcess package-transition paths do not call pCurrentPackage->GetHorseFlag() without null-checking pCurrentPackage."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess dismount checks dereference null pCurrentPackage->GetHorseFlag() when a mounted actor has no next package\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `src/Oblivion/AI/HighProcess.cpp`, three post-`CheckforNewPackage` dismount checks (`HighProcess::ProcessFollow` at `:5936`, `HighProcess::Update` at `:6069`, and `HighProcess::ProcessEscort` at `:6641`) evaluate `!this->pCurrentPackage->GetHorseFlag()` without checking `this->pCurrentPackage != nullptr` (compare `src/Oblivion/AI/Actor.cpp:439`, which properly writes `!(pCurrentProcess->pCurrentPackage && pCurrentProcess->pCurrentPackage->GetHorseFlag())`). When a mounted actor finishes a created Follow/Escort package or a scheduled riding package and `Actor::GetPackage()` returns `nullptr`, `LowProcess::SetCurrentPackage` sets `this->pCurrentPackage = nullptr` (while `LowProcess::CheckforNewPackage` at `LowProcess.cpp:2691-2707` still returns `true` when transitioning from non-null `ppack` to `nullptr`), causing an immediate `0xC0000005` null-pointer dereference.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`HighProcess.cpp:5927-5935, 6069, 6640`):** Mounted NPC (`apActor->GetHorse() != nullptr`) finishes its current package with no qualifying fallback package.\n- **T1 (`LowProcess.cpp:3765-3771`):** `SetCurrentPackage` sets `this->pCurrentPackage = nullptr`.\n- **T2 (`LowProcess.cpp:2691-2707`):** `CheckforNewPackage` returns `true` on `Update:6069` (and its return value is ignored at `:5935` and `:6640`).\n- **T3 (`HighProcess.cpp:5936, 6069, 6641`):** `!this->pCurrentPackage->GetHorseFlag()` dereferences `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Load a minimal `.esp` placing an NPC and owned horse where the NPC's only AI package is a `UseHorse` travel/patrol package scheduled `08:00-10:00`.\n2. Launch `Oblivion64.exe --guard-heap 1`, `coc` to the cell at `set gamehour to 8.5`, let the NPC mount, then execute `set gamehour to 14`.\n3. **Oracle:** Confirm `0xC0000005` AV at `HighProcess::Update` (`HighProcess.cpp:6069`) reading `TESPackage::GetHorseFlag()` on `nullptr`; falsified if the actor dismounts cleanly without crashing.\n\n## Proposed Fix & Ripple Surface\n- Guard all three sites in `src/Oblivion/AI/HighProcess.cpp` (`:5936`, `:6069`, `:6641`) as `!(this->pCurrentPackage && this->pCurrentPackage->GetHorseFlag())` matching `Actor.cpp:439`.\n- Audit `src/Oblivion/AI/Actor.cpp:2554` and `MiddleHighProcess.cpp` for unguarded `pCurrentPackage->GetHorseFlag()` calls."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5bl-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Caller Reachability defense: Witness step T1 asserts that Low-AI update invokes L->GetCurrentAIProcess()->UpdateFollowers(L, afDelta), yet Block 4 lists no callers; BaseProcess::UpdateFollowers(Actor*, float) overrides in LowProcess and HighProcess may be dead uncalled virtual methods retained solely by vtable slots.",
+          "2. Lifecycle/Ordering defense: Even if called, DeleteFullActorCopy or RemoveFollowerExtra would have to execute synchronously on a queued sibling or leader.",
+          "3. Sibling distinction defense: ProcessLists::UpdateFollowers(float) (ProcessLists.cpp:3918-3944) is a separate 1-arg manager method for pPlayer and cannot rescue an uncalled LowProcess::UpdateFollowers claim without its own verbatim slice and caller proof."
+        ],
+        "defense_outcome": "DEFENSE_UPHELD_BUG_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Bounce caller verification across the codebase returned 0 callers for LowProcess::UpdateFollowers (src/Oblivion/AI/LowProcess.cpp:2404-2469 \u2014 'LowProcess.cpp UpdateFollowers callers (0)') and 0 callers for HighProcess::UpdateFollowers (src/Oblivion/AI/HighProcess.cpp:3149-3240 \u2014 'HighProcess.cpp UpdateFollowers callers (0)'). Both virtual overrides exist in the decompiled BaseProcess vtable hierarchy from vanilla Oblivion v1.2.0416 but are never invoked anywhere in Oblivion64.exe (gameplay, scripts, UI, or OBSE). Witness step T1 ('Low-AI update invokes L->GetCurrentAIProcess()->UpdateFollowers(L, afDelta)') is factually non-existent, making the reported code path unreachable dead virtual code."
+      },
+      "verdict": "REFUTED",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": {
+        "refutation_proof": "bounce_PKT-w81c5bl-01.md ('src/Oblivion/AI/LowProcess.cpp UpdateFollowers callers (0)' and 'src/Oblivion/AI/HighProcess.cpp UpdateFollowers callers (0)') \u2014 neither LowProcess::UpdateFollowers (src/Oblivion/AI/LowProcess.cpp:2404-2469) nor HighProcess::UpdateFollowers (src/Oblivion/AI/HighProcess.cpp:3149-3240) has any call sites in Oblivion64.exe, refuting witness step T1. (Note: ProcessLists::UpdateFollowers at src/Oblivion/AI/ProcessLists.cpp:3918-3944 is a separate non-virtual symbol not included or proven in this packet.)",
+        "fp_filter_candidate": {
+          "propose_append_to_playbook": true,
+          "suggested_name": "Uncalled Vanilla Virtual Overrides & Dead Methods With Zero Call Sites",
+          "invariant_axes": [
+            "ITERATOR_INVALIDATION",
+            "RAW_PTR_LIFETIME"
+          ],
+          "action": "DROP",
+          "rule": "Require at least one verified live call site (or reachable virtual dispatch site on the base interface) in Oblivion64.exe before promoting defects in virtual overrides or helper methods; legacy vanilla methods retained solely via uncalled vtable entries (0 callers) cannot execute at runtime."
+        }
+      },
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5bl-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Precondition defense: Perhaps the top half of LowProcess::ProcessEscort (lines 2475-2520) or LowProcess::SetTargetForPackage checks pPack->GetPackageLocation() != nullptr and returns early before reaching line 2538.",
+          "2. Caller Precondition defense (FP-004): Perhaps LowProcess::Update, MiddleLowProcess::Update, and LowProcess::ProcessAquire filter out packages with GetPackageLocation() == nullptr, or TESPackage::IsActorAtLocation returns false when pPackLoc == nullptr.",
+          "3. ABI/Dedup defense (FP-011 / S-121): Perhaps PackageLocation::GetLocReference() guards if (this), or existing issue S-121 already covers line 2538."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Top-of-function defense refuted by bounce slice (src/Oblivion/AI/LowProcess.cpp:2475-2522): LowProcess::ProcessEscort fetches pPack = GetPackageThatIsRunning() (:2477), resolves pTarget via SetTargetForPackage (:2478-2479, which at LowProcess.cpp:1722-1801 inspects only GetPackageTarget(), never GetPackageLocation()), obtains non-null pitem = apActor->GetItemBeingEscorted() (:2481), verifies inventory ownership (:2496-2504), and enters IsActorAtLocation (:2520) without ever touching pPack->GetPackageLocation(). 2. Caller & IsActorAtLocation defense refuted: LowProcess::Update (:3640-3649), MiddleLowProcess::Update (MiddleLowProcess.cpp:442-444), and LowProcess::ProcessAquire (:1506) do not check GetPackageLocation(); TESPackage::GetLocationWorld/Cell/Coord (src/TESShared/Package.cpp:909-1014) explicitly tolerate pPackLoc == nullptr by falling back to apActor->GetPackageStartLocationWorld/InteriorCell/Coord(), allowing IsActorAtLocation to return true. 3. FP-011 & dedup refuted: Line 2538 dereferences pPack->GetPackageLocation()->GetLocReference() unguarded whereas line 2553 in the exact same block explicitly guards if (pPack->GetPackageLocation()) before calling GetLocReference() (confirming GetLocReference() is not null-this-safe); S-121 covers only Actor::DropObject receiving null plist at line 2566."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "LowProcess::ProcessEscort dereferences null pPack->GetPackageLocation() on item-escort packages omitting PLDT",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/Package.cpp:909-1014): A mod .esp (or runtime package) defines a PTYPE_ESCORT item-target package without a PLDT location subrecord (pPack->GetPackageLocation() == nullptr), while an unloaded LowProcess/MiddleLowProcess NPC carries the target item in inventory.",
+          "T1 (src/Oblivion/AI/LowProcess.cpp:3647 or src/Oblivion/AI/MiddleLowProcess.cpp:443): AI update dispatches ProcessEscort(apActor) at procedure index for Escort.",
+          "T2 (src/Oblivion/AI/LowProcess.cpp:2477-2520): ProcessEscort gets non-null pitem = apActor->GetItemBeingEscorted() (:2481) and calls pCurrentPackage->IsActorAtLocation(apActor, false, -1.0f) (:2520), which falls back to apActor's package-start location and returns true.",
+          "T3 (src/Oblivion/AI/LowProcess.cpp:2522-2538): Because the package targets an item rather than an Actor, pactor is 0, execution enters if (pitem), and line 2538 evaluates pPack->GetPackageLocation()->GetLocReference() on nullptr (15 lines above the guarded if (pPack->GetPackageLocation()) check at :2553), crashing with 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal .esp defining an NPC in an unloaded interior cell carrying a misc/weapon item in inventory and running a PTYPE_ESCORT TESPackage targeting that item (PTT_OBJECT, count 1) with the PLDT location subrecord omitted (pPackLoc == nullptr).",
+            "Launch Oblivion64.exe --guard-heap 1 from any exterior/test cell (keeping the NPC's cell unloaded so the NPC runs in LowProcess/MiddleLowProcess) and advance game time ('set timescale to 1000' or wait 1 hour) so LowProcess::Update ticks ProcessEscort(apActor)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation at LowProcess::ProcessEscort (src/Oblivion/AI/LowProcess.cpp:2538) calling PackageLocation::GetLocReference() with RCX == 0.",
+          "falsifying_oracle": "LowProcess::ProcessEscort completes item escort / procedure advancement across 5/5 runs without faulting at line 2538."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:ProcessEscort",
+            "reason": "Parallel item-escort implementation; verify pPack->GetPackageLocation() is null-checked before calling GetLocReference()."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:ProcessEscort",
+            "reason": "Parallel high-process item-escort implementation; verify pPack->GetPackageLocation() is null-checked before calling GetLocReference()."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:2566 (LowProcess::ProcessEscort -> Actor::DropObject)",
+            "reason": "Tracked in S-121 (RIP-270/RIP-398); once :2538 guards pPack->GetPackageLocation(), execution proceeds directly to :2566 DropObject with nullable plist when pExtraObjectList is null, so both fixes should land coherently."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: LowProcess::ProcessEscort dereferences null pPack->GetPackageLocation() on locationless item-escort packages\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` (adjacent `:2566` `DropObject` `plist` null deref tracked in `S-121`) |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `src/Oblivion/AI/LowProcess.cpp:2475-2568` (`LowProcess::ProcessEscort`), `TESPackage::IsActorAtLocation` (`Package.cpp:909-1014, 1521-1555`) explicitly supports `pPackLoc == nullptr` by falling back to the actor's package-start location and returning `true`. When an unloaded (`LowProcess` / `MiddleLowProcess`) actor runs an item-escort package (`pactor == nullptr`, `pitem != nullptr`) with no `PLDT` location (`pPack->GetPackageLocation() == nullptr`), line `:2538` unconditionally evaluates `pPack->GetPackageLocation()->GetLocReference()`\u2014even though line `:2553` in the very same `if (pitem)` block guards `if (pPack->GetPackageLocation())`\u2014crashing with `0xC0000005`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`Package.cpp:909-1014`):** Low/MiddleLow NPC carries an escorted item under a `PTYPE_ESCORT` package with `pPackLoc == nullptr`.\n- **T1 (`LowProcess.cpp:3647` / `MiddleLowProcess.cpp:443`):** AI update invokes `LowProcess::ProcessEscort(apActor)`.\n- **T2 (`LowProcess.cpp:2481-2520`):** `pitem` is non-null and `IsActorAtLocation(apActor, false, -1.0f)` returns `true` via start-location fallback.\n- **T3 (`LowProcess.cpp:2538`):** `pPack->GetPackageLocation()->GetLocReference()` dereferences `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Load a minimal `.esp` placing an NPC in an unloaded interior cell with an item in inventory and a `PTYPE_ESCORT` package targeting that item (`PTT_OBJECT`) without a `PLDT` subrecord.\n2. Launch `Oblivion64.exe --guard-heap 1` in another cell and advance game time (`set timescale to 1000` or wait 1 hour).\n3. **Oracle:** Confirm `0xC0000005` AV at `LowProcess::ProcessEscort` (`LowProcess.cpp:2538`); falsified if `ProcessEscort` handles `pPackLoc == nullptr` without faulting.\n\n## Proposed Fix & Ripple Surface\n- Guard `LowProcess.cpp:2538` as `TESObjectREFR* pcont = pPack->GetPackageLocation() ? pPack->GetPackageLocation()->GetLocReference() : 0;` (matching `:2553`) and coordinate with `S-121` at `:2566`.\n- Audit `MiddleHighProcess::ProcessEscort` and `HighProcess::ProcessEscort` for identical `GetPackageLocation()->GetLocReference()` assumptions."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5bl-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Teardown Scrub defense: Perhaps TESObjectREFR::Disable() on target actor B scrubs other actors' LowProcess::pTarget / PackageTarget or ends A's low-combat package, or perhaps LowProcess::PerformOneRoundofCombat terminates combat whenever target B is disabled.",
+          "2. Caller/Target Precondition defense (FP-004): Perhaps LowProcess::SetTargetForPackage refuses disabled or non-Actor targets, and PerformOneRoundofCombat always clears IsInCombat(1) whenever pTarget is null or non-Actor so line 1275 can never execute with ptarget == nullptr.",
+          "3. ABI/Null-this defense (FP-011): Perhaps Actor::SetCurrentTarget, BaseProcess::EnterCombat, or BaseProcess::ComputeLastTimeProcessed safely tolerate a null this pointer under MSVC x64."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Disable scrub defense refuted by bounce slice (src/TESShared/TESObjectREFR.cpp:6054-6115): TESObjectREFR::Disable() removes B from g_processManager, deletes B's own BaseProcess, and sets B->pCurrentProcess = 0 (:6088-6089) while leaving B->IsDead(false) == false and NEVER scrubbing other actors' LowProcess::pTarget or PackageTarget. Bounce slice LowProcess::PerformOneRoundofCombat (src/Oblivion/AI/LowProcess.cpp:3313-3401) checks only if (!ptarget || ptarget->IsDead(false)) (:3316), never GetDisabled() or GetCurrentAIProcess(); when B survives the damage round (:3393), A->IsInCombat(1) remains true. Back in LowProcess::ProcessCombat (:1276-1279), B->IsDead(0) is false, B->IsInCombat(1) (src/Oblivion/AI/Actor.cpp:1329: if (!pCurrentProcess) return false;) returns false, and line 1279 executes virtual B->GetCurrentAIProcess()->EnterCombat(...) on nullptr (and line 1286 executes virtual ComputeLastTimeProcessed() on nullptr). 2. SetTargetForPackage & line-1275 defense refuted by bounce slice (LowProcess.cpp:1722-1749): SetTargetForPackage checks only IsDead(true) (:1734), not GetDisabled(), and on non-interrupt editor/scripted kType_Combat packages without an Actor target, EndInterruptPackage() (:3318) is a no-op so A->IsInCombat(1) stays true while dynamic_cast<Actor*>(pTarget) (:1274) yields nullptr, crashing at line 1275 one line before if (ptarget && !ptarget->IsDead(0)) (:1276). 3. FP-011 refuted: EnterCombat (:1279) and ComputeLastTimeProcessed (:1286) are virtual calls on null BaseProcess*, and Actor::SetCurrentTarget (Actor.cpp:2363-2367) reads this->pCurrentProcess without if (this)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "LowProcess::ProcessCombat dereferences null GetCurrentAIProcess() on disabled targets and calls ptarget->SetCurrentTarget() before null-checking ptarget",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/LowProcess.cpp:1248-1259): Actor A in LowProcess/MiddleLowProcess is in low combat (PTYPE_COMBAT_LOW) at melee range against high-HP Actor B (A->pCurrentProcess->pTarget == B).",
+          "T1 (src/TESShared/TESObjectREFR.cpp:6054-6090): Actor B is disabled via script or console (B.Disable), which deletes B->pCurrentProcess and sets B->pCurrentProcess = 0 (:6088-6089) without killing B or scrubbing A's pTarget / PackageTarget.",
+          "T2 (src/Oblivion/AI/LowProcess.cpp:1272-1274, 3313-3395): LowProcess::Update invokes ProcessCombat(A); LowProcess::PerformOneRoundofCombat(A, 4) checks only if (!ptarget || ptarget->IsDead(false)) (:3316) and damages B without killing B, leaving A->IsInCombat(1) == true.",
+          "T3 (src/Oblivion/AI/LowProcess.cpp:1276-1279 & src/Oblivion/AI/Actor.cpp:1327-1330): B->IsDead(0) is false and B->IsInCombat(1) returns false because B->pCurrentProcess == 0, driving execution directly into line 1279 ptarget->GetCurrentAIProcess()->EnterCombat(...) on nullptr -> deterministic 0xC0000005 virtual-call AV (plus secondary crash site at :1275 ptarget->SetCurrentTarget(apActor) ahead of the :1276 ptarget null check, and :1286 ComputeLastTimeProcessed() on nullptr)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1, start or load any game, run 'coc TestingHall', spawn or select two actors right next to each other, set Actor B's health high ('<RefB>.setav health 5000'), and run '<RefA>.StartCombat <RefB>'.",
+            "Teleport the player to an unrelated exterior cell (e.g., 'coc AnvilExterior01') so TestingHall unloads from high process and Actors A and B demote to LowProcess while A remains in low combat targeting B.",
+            "In the console, run '<RefB>.disable' (setting B->pCurrentProcess = nullptr while keeping B alive), then wait 1 in-game hour (or 'set timescale to 1000') so LowProcess::Update ticks LowProcess::ProcessCombat(A)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation at LowProcess::ProcessCombat (src/Oblivion/AI/LowProcess.cpp:1279) invoking virtual BaseProcess::EnterCombat on a null BaseProcess* (RCX == 0) returned by ptarget->GetCurrentAIProcess().",
+          "falsifying_oracle": "LowProcess::ProcessCombat detects that disabled target B lacks an AI process / ends combat cleanly across 5/5 runs without faulting."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleLowProcess.cpp:362 (MiddleLowProcess::Update -> ProcessCombat)",
+            "reason": "MiddleLowProcess inherits LowProcess::ProcessCombat directly and shares lines 1275, 1279, and 1286."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:3315-3320 (LowProcess::PerformOneRoundofCombat)",
+            "reason": "Checks if (!ptarget || ptarget->IsDead(false)) without checking ptarget->GetDisabled() or !ptarget->GetCurrentAIProcess(), allowing simulated combat rounds against disabled processless actors instead of ending interrupt combat."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:1728-1743 (LowProcess::SetTargetForPackage)",
+            "reason": "Checks ptarget->GetTargReference()->IsDead(true) without checking GetDisabled(), allowing LowProcess::pTarget to bind to disabled actors lacking pCurrentProcess."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: LowProcess::ProcessCombat dereferences null GetCurrentAIProcess() on disabled targets and calls SetCurrentTarget() before null-checking ptarget\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`LowProcess::ProcessCombat` (`src/Oblivion/AI/LowProcess.cpp:1248-1288`, inherited by `MiddleLowProcess`) has two unguarded null-pointer crash paths in its combat-round loop:\n1. **Disabled combat target (`:1279`, `:1280`, `:1286`):** `TESObjectREFR::Disable()` (`TESObjectREFR.cpp:6088-6089`) deletes `B->pCurrentProcess` and sets `B->pCurrentProcess = nullptr` without killing `B` or scrubbing other actors' `LowProcess::pTarget` / `PackageTarget`. `LowProcess::PerformOneRoundofCombat` (`LowProcess.cpp:3316`) checks only `!ptarget || ptarget->IsDead(false)` (not `GetDisabled()`), so `A` stays in combat when `B` survives the round. `B->IsInCombat(1)` (`Actor.cpp:1329`) returns `false` when `!pCurrentProcess`, driving execution directly into virtual `ptarget->GetCurrentAIProcess()->EnterCombat(...)` on `nullptr` at `:1279` (and `ComputeLastTimeProcessed()` on `nullptr` at `:1286`).\n2. **Null `ptarget` before guard (`:1275`):** Line `:1275` calls `ptarget->SetCurrentTarget(apActor)` (`Actor.cpp:2363-2367`, which reads `this->pCurrentProcess` without `if (this)`) one line *before* `if (ptarget && !ptarget->IsDead(0))` at `:1276`, faulting if a non-interrupt `kType_Combat` package leaves `IsInCombat(1) == true` with null or non-`Actor` `pTarget`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`LowProcess.cpp:1248-1259`):** Low-process Actor `A` is in `PTYPE_COMBAT_LOW` at melee range against high-HP Actor `B`.\n- **T1 (`TESObjectREFR.cpp:6088-6089`):** `B.Disable` deletes `B->pCurrentProcess` and sets `B->pCurrentProcess = 0` while `B->IsDead(0) == false`.\n- **T2 (`LowProcess.cpp:3316-3395`):** `PerformOneRoundofCombat(A, 4)` damages `B` without killing `B`; `A->IsInCombat(1)` stays `true`.\n- **T3 (`LowProcess.cpp:1278-1279`):** `!B->IsInCombat(1)` is `true` (`B->pCurrentProcess == 0`), and `B->GetCurrentAIProcess()->EnterCombat(...)` faults on `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. In `Oblivion64.exe --guard-heap 1`, `coc TestingHall`, place two actors adjacent, run `<RefB>.setav health 5000` and `<RefA>.StartCombat <RefB>`.\n2. Run `coc AnvilExterior01` so both actors demote to `LowProcess`, execute `<RefB>.disable`, and wait 1 in-game hour.\n3. **Oracle:** Confirm `0xC0000005` AV at `LowProcess::ProcessCombat` (`LowProcess.cpp:1279`) with `RCX == 0`; falsified if low-combat ticks cleanly terminate combat without faulting.\n\n## Proposed Fix & Ripple Surface\n- In `LowProcess::ProcessCombat` (`LowProcess.cpp:1274-1287`), move `ptarget->SetCurrentTarget(apActor)` inside `if (ptarget && !ptarget->IsDead(0) && !ptarget->GetDisabled() && ptarget->GetCurrentAIProcess())`, and guard `ptarget && ptarget->GetCurrentAIProcess()` before `:1286` `ComputeLastTimeProcessed()`.\n- Also check `ptarget->GetDisabled()` in `LowProcess::PerformOneRoundofCombat` (`LowProcess.cpp:3316`) and `LowProcess::SetTargetForPackage` (`LowProcess.cpp:1734`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

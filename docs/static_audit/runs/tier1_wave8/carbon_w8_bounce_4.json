@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5pl-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: MobileObject::~MobileObject (src/Oblivion/AI/MobileObject.cpp:130-136) checks !GetTemporary() (true for all 0xFFxxxxxx dynamic/spawned/summoned actors per FP-010) and, whenever pCurrentProcess != nullptr, calls g_processManager.RemoveReference(this, (PROCESS_TYPE)this->pCurrentProcess->GetProcessLevel()) before freeing the actor. Even if an actor remained in MiddleLowReferenceProcessList with FORM_Deleted (bFlag5) or FORM_Disabled (bFlag11), pLowList->RemoveReference missing the actor also skips ReferenceProcessList.cpp:361 DeleteCurrentProcess(), keeping pCurrentProcess non-null at PROCESS_TYPE_MIDDLE_LOW so ~MobileObject cleanly unlinks it before deletion.",
+          "2. Caller/Precondition defense (FP-004): Every reachable caller that disables an actor, deletes pCurrentProcess, or changes process level already calls RemoveReference(actor, PROCESS_TYPE_MIDDLE_LOW) first. Specifically, TESObjectREFR::Disable (src/TESShared/TESObjectREFR.cpp:6062-6090) calls g_processManager.RemoveReference((MobileObject*)this, GetCurrentProccesType()) at line 6075 before deleting and zeroing pCurrentProcess at lines 6088-6089 (refuting Stage-2's 'Actor::MovetoLow after Disable' witness); ProcessLists::ChangeProcessLevelTempList (src/Oblivion/AI/ProcessLists.cpp:1927-1936) either transitions via ChangeProcessLevel() or calls g_processManager.RemoveReference(pCPLRef, GetCurrentProccesType()) at line 1934 before DeleteCurrentProcess() at line 1935; TESObjectREFR::SetDelete (src/TESShared/TESObjectREFR.cpp:1915-1918) only sets FORM_Deleted (used on dropped non-actor items at TESObjectREFR.cpp:6109, while integrated x64 OBSE DeleteReference requires prior Disable()).",
+          "3. Thread/ABI/Swizzle defense: ProcessLists::UpdateMiddleLowList runs on the main AI update tick without a cross-thread or x64 ABI truncation vector, and no FP-011 null-this issue applies because the list entry itself is unlinked by callers prior to process deletion or object destruction."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "ProcessLists::UpdateMiddleLowList (src/Oblivion/AI/ProcessLists.cpp:457-463) genuinely contains a local copy-paste bug: after collecting MiddleLow actors matching bFlag11 || bFlag5 || GetCurrentProccesType() != PROCESS_TYPE_MIDDLE_LOW into TempList (lines 404-408), line 457 fetches GetReferenceProcessList(PROCESS_TYPE_LOW) instead of pList (PROCESS_TYPE_MIDDLE_LOW, unlike horizontal siblings UpdateLowList:355-360 and UpdateMiddleHighList:551-560). However, the bounce slices prove all reachable engine and integrated-OBSE callers uphold list removal before clearing/changing pCurrentProcess or freeing the actor: TESObjectREFR::Disable unlinks at src/TESShared/TESObjectREFR.cpp:6075 before deleting pCurrentProcess at lines 6088-6089; ChangeProcessLevelTempList transitions via ChangeProcessLevel() at src/Oblivion/AI/ProcessLists.cpp:1927 or unlinks at line 1934 before MobileObject::DeleteCurrentProcess() (src/Oblivion/AI/MobileObject.cpp:1178-1183) at line 1935; ReferenceProcessList::RemoveReference (src/Oblivion/AI/ReferenceProcessList.cpp:344-362) only calls DeleteCurrentProcess() after unlinking; and MobileObject::~MobileObject (src/Oblivion/AI/MobileObject.cpp:130-136) unlinks via pCurrentProcess->GetProcessLevel() whenever pCurrentProcess is still non-null. Per FP-004, the fallback sweep flaw is dormant under current callers."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/Oblivion/AI/ProcessLists.cpp",
+        "lines": "457-463",
+        "symbol": "ProcessLists::UpdateMiddleLowList",
+        "rule_id": "PB-001",
+        "hazard": "UpdateMiddleLowList sweeps MiddleLowReferenceProcessList (PROCESS_TYPE_MIDDLE_LOW) into TempList when bFlag11 (disabled), bFlag5 (deleted), or GetCurrentProccesType() != PROCESS_TYPE_MIDDLE_LOW holds (lines 404-408), but lines 457-463 fetch GetReferenceProcessList(PROCESS_TYPE_LOW) instead of pList and call pLowList->RemoveReference(plisttemp->m_item, 0), failing to unlink from MiddleLowReferenceProcessList and erroneously targeting LowReferenceProcessList.",
+        "protecting_callers": [
+          "src/TESShared/TESObjectREFR.cpp:6062-6090 (TESObjectREFR::Disable calls g_processManager.RemoveReference(this, GetCurrentProccesType()) at line 6075 before deleting and zeroing pCurrentProcess at lines 6088-6089)",
+          "src/Oblivion/AI/ProcessLists.cpp:1927-1936 (ProcessLists::ChangeProcessLevelTempList transitions via ChangeProcessLevel() or calls g_processManager.RemoveReference(pCPLRef, GetCurrentProccesType()) at line 1934 before DeleteCurrentProcess() at line 1935)",
+          "src/Oblivion/AI/ReferenceProcessList.cpp:344-362 (ReferenceProcessList::RemoveReference unlinks apActor from MobList before calling DeleteCurrentProcess() at line 361)",
+          "src/TESShared/TESObjectREFR.cpp:1915-1918,6109 (TESObjectREFR::SetDelete only sets FORM_Deleted without clearing pCurrentProcess and is called on dropped non-actor items at line 6109, while OBSE DeleteReference requires prior Disable())",
+          "src/Oblivion/AI/MobileObject.cpp:130-136 (MobileObject::~MobileObject calls g_processManager.RemoveReference(this, pCurrentProcess->GetProcessLevel()) whenever !GetTemporary() and pCurrentProcess != nullptr, unlinking any remaining MiddleLowProcess actor on destruction)"
+        ],
+        "arming_condition": "Any future engine, script, or OBSE caller that sets FORM_Disabled/FORM_Deleted on an actor in MiddleLowReferenceProcessList and directly clears or reassigns MobileObject::pCurrentProcess (e.g., invoking MobileObject::DeleteCurrentProcess() or overwriting pCurrentProcess to PROCESS_TYPE_LOW) without first calling g_processManager.RemoveReference(actor, PROCESS_TYPE_MIDDLE_LOW)."
+      },
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

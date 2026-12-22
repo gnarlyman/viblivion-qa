@@ -1,0 +1,213 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c4hpa-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Stock Construction Set NAM1 response strings are <= 150 chars and stock NPC names are short, keeping sprintf output under 260 bytes on unmodded assets unless Interface::GetFullHelp() is active.",
+          "2. Caller/Precondition defense: Reaching line 4422 requires both bGeneralSubtitles and Interface::GetFullHelp() (tfh), and lines 4368/4401 guard ptarget && !ptarget->GetDisabled() before calling GetCurrentAIProcess()->SetLastGreeted(apActor).",
+          "3. Thread/ABI/Swizzle & FP-011 defense: Check whether BaseProcess::SetLastGreeted could survive a null BaseProcess* under MSVC x64 FP-011, and whether upstream G-174 / G-188 / S-146 already cover HighProcess::ProcessGreet."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "All defenses fail against verbatim code: (1) HighProcess.cpp:4301,4420-4422 formats unbounded sprintf(buffer, \"'%s' :%s\", apActor->GetFullName(), pResponse->GetText().String()) into char buffer[0x104] (260 B). ToggleFullHelp (tfh, TESScriptFunctions.cpp:4627) is a built-in console command and native x64 OBSE is integrated in Oblivion64.exe (allowing console/script SetName or modded .esp FULL/NAM1 strings >= 256 combined bytes), smashing the /GS stack cookie (0xC0000409) when ProcessGreet runs via Say/SayTo (TESScriptFunctions.cpp:8563,8655) or ambient proximity greeting. (2) At HighProcess.cpp:4368-4369 and 4401-4402, ptarget is a TESObjectREFR* (4303) populated by Script::SayTo (TESScriptFunctions.cpp:8562) without checking ptarget->IsActor(). Passing a non-Actor TESObjectREFR* (door/container/marker) reads MobileObject::pCurrentProcess out-of-bounds past sizeof(TESObjectREFR), while passing an enabled processless Actor (e.g., unloaded No-Low-Level-Processing actor where GetDisabled() == false and pCurrentProcess == nullptr) invokes virtual BaseProcess::SetLastGreeted (BaseProcess.h:947) through a null vtable pointer (0xC0000005; FP-011 applies only to non-virtual calls). Line 4458 in the same function explicitly guards pHeadingTarget->IsActor() && ((Actor*)pHeadingTarget)->GetCurrentAIProcess(). (3) Distinct from G-174, G-188, and S-146 (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::ProcessGreet unbounded sprintf stack overflow under tfh and unguarded ptarget Actor downcast / null-process virtual call",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESScriptFunctions.cpp:4627): User or @repro enables bGeneralSubtitles and runs console tfh, setting Interface::GetFullHelp() == true.",
+          "T1 (src/TESShared/TESScriptFunctions.cpp:8646-8659): An NPC is assigned a >= 250-byte name (via integrated x64 OBSE SetName or minimal .esp FULL/NAM1 record) and triggered via <npc>.Say HELLO 1 (abForceSub = true).",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:4301,4408-4422): HighProcess::ProcessGreet obtains voiced response (fSoundDelay > 0.0f), enters if (Interface::GetFullHelp()), and executes unbounded sprintf(buffer, \"'%s' :%s\", ...) into char buffer[0x104] (260 B), overwriting the stack frame and /GS cookie -> 0xC0000409 fast-fail on return.",
+          "T2_alt (src/TESShared/TESScriptFunctions.cpp:8554-8565 -> src/Oblivion/AI/HighProcess.cpp:4368-4369,4401-4402): Executing <npc>.SayTo <non_actor_or_processless_ref> HELLO 1 sets DialogueItemTarget to ptarget without IsActor() or GetCurrentAIProcess() checks, causing OOB read / null-vtable 0xC0000005 dispatch on BaseProcess::SetLastGreeted."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (uses integrated x64 OBSE SetName + built-in console tfh / Say / SayTo on stock Oblivion.esm)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe --guard-heap 1 into any loaded cell with a voiced NPC (e.g., coc TestingHall or Imperial Dungeon with Baurus).",
+            "Overflow witness: enable General Subtitles (SetINI \"bGeneralSubtitles:Interface\" 1), run tfh, rename a voiced NPC to a 260-char string via integrated OBSE (<npcRef>.SetName \"AAAA...260_chars...\"), and execute <npcRef>.Say HELLO 1.",
+            "Type-confusion / null-process witness: in the same cell, select a voiced NPC and run <npcRef>.SayTo <door_or_container_ref> HELLO 1 (or target an unloaded persistent actor with No Low Level Processing)."
+          ],
+          "confirming_oracle": "Overflow witness terminates deterministically with 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN) on return from HighProcess::ProcessGreet; SayTo witness faults with 0xC0000005 at HighProcess::ProcessGreet (lines 4369/4402) reading out-of-bounds pCurrentProcess or null BaseProcess vtable under --guard-heap 1.",
+          "falsifying_oracle": "Both <npcRef>.Say HELLO 1 (with tfh + >= 260-byte combined name+subtitle) and <npcRef>.SayTo <non_actor_ref> HELLO 1 complete 10/10 runs under --guard-heap 1 without 0xC0000409 or 0xC0000005 and display truncated/clean subtitles."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Mobile/PlayerCharacter.cpp:sprintf_sites (S-146) & src/Oblivion/AI/Actor.cpp:SpeakSoundFunction (G-188)",
+            "reason": "Shares identical fixed-stack char[200]/char[0x104] unbounded sprintf formatting of actor full names and dialogue/debug text."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:8554-8565 (Script::SayTo) & src/Oblivion/AI/HighProcess.cpp:4368-4369,4401-4402,4458",
+            "reason": "Script::SayTo forwards arbitrary TESObjectREFR* targets into SetDialogueItemTarget/ProcessGreet, while ProcessGreet lines 4368 and 4401 omit the IsActor() && GetCurrentAIProcess() guard already present at line 4458."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::ProcessGreet unbounded sprintf stack overflow under tfh and unguarded ptarget Actor downcast / null-process virtual call\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-004`, `PB-012` (`BUFFER_ARITHMETIC`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `HighProcess::ProcessGreet` (`src/Oblivion/AI/HighProcess.cpp:4299-4462`), two unchecked assumptions fail on reachable console/script and modded dialogue paths:\n1. **Stack buffer overflow (`HighProcess.cpp:4301, 4422`):** `char buffer[0x104]` (`260` bytes) is formatted via unbounded `sprintf(buffer, \"'%s' :%s\", apActor->GetFullName(), pResponse->GetText().String())` whenever `bGeneralSubtitles` and `Interface::GetFullHelp()` (`tfh`) are enabled. Combined actor name + subtitle lengths `>= 256` bytes overrun `buffer` and trip `/GS` (`0xC0000409`).\n2. **Unchecked `TESObjectREFR* -> Actor*` downcast & null `BaseProcess*` virtual call (`HighProcess.cpp:4368-4369, 4401-4402`):** `ptarget` (`TESObjectREFR*` from `GetDialogueItemTarget()`, set by `Script::SayTo` at `TESScriptFunctions.cpp:8562` without an `IsActor()` check) is unconditionally cast to `Actor*` and dispatched through virtual `GetCurrentAIProcess()->SetLastGreeted(apActor)` with only `!ptarget->GetDisabled()`, omitting the `ptarget->IsActor() && ((Actor*)ptarget)->GetCurrentAIProcess()` check used at line `4458`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESScriptFunctions.cpp:4627`):** Enable General Subtitles and toggle `tfh` (`Interface::GetFullHelp() == true`).\n- **T1 (`TESScriptFunctions.cpp:8646-8659`):** Set a voiced NPC's name to `>= 250` bytes (integrated x64 OBSE `SetName` or `.esp` record) and run `<npc>.Say HELLO 1`.\n- **T2 (`HighProcess.cpp:4422`):** `sprintf` writes `> 260` bytes into `buffer[0x104]`, corrupting the stack cookie (`0xC0000409`).\n- **T2_alt (`TESScriptFunctions.cpp:8554-8565` -> `HighProcess.cpp:4369, 4402`):** Run `<npc>.SayTo <non_actor_or_processless_ref> HELLO 1`; `ProcessGreet` reads `pCurrentProcess` out-of-bounds or calls virtual `SetLastGreeted` on `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1`, load any cell with a voiced NPC, run `SetINI \"bGeneralSubtitles:Interface\" 1`, `tfh`, `<npcRef>.SetName \"<260-char string>\"`, and `<npcRef>.Say HELLO 1` (confirming `0xC0000409`).\n- Separately run `<npcRef>.SayTo <door_or_container_ref> HELLO 1` under `--guard-heap 1` (confirming `0xC0000005` in `HighProcess::ProcessGreet`).\n\n## Proposed Fix & Ripple Surface\n- Replace `sprintf` at `HighProcess.cpp:4422` with `snprintf(buffer, sizeof(buffer), \"'%s' :%s\", ...)`.\n- Guard lines `4368` and `4401` (and `pDialogTarget` assignment at `4365` / `Script::SayTo` at `TESScriptFunctions.cpp:8556`) with `ptarget->IsActor() && ((Actor*)ptarget)->GetCurrentAIProcess()`, matching `HighProcess.cpp:4458`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpa-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: TESObjectREFR::Disable / Actor::SetDisabled(true) might clear detection lists or set state checked prior to line 5395.",
+          "2. Caller/Precondition defense: HighProcess::ProcessEat executes `if (!ptalkactor->ShouldTalkTo(apActor)) continue;` at HighProcess.cpp:5377 BEFORE `ptalkactor->GetCurrentAIProcess()->AddTalkedtoActor(apActor)` at line 5395. Note that lines 5396-5400 also repeat `!ptalkactor->IsNpc()`, `ptalkactor == pPlayer`, and `ptalkactor->IsDead(false)` (all already checked at line 5363), proving lines 5396-5400 are a pasted/macro predicate rather than evidence that ShouldTalkTo lacks a GetDisabled() or GetCurrentAIProcess() guard.",
+          "3. Thread/ABI/Swizzle & FP-011 defense: AddTalkedtoActor is virtual (BaseProcess.h:502, slot 0x05B), so FP-011 cannot rescue a null GetCurrentAIProcess() if execution actually reaches line 5395."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "Packet Block 7 explicitly notes that `Actor::ShouldTalkTo` (called at `HighProcess.cpp:5377` 18 lines prior to the sink at `5395`) was omitted. Because lines `5396-5400` repeat multiple checks already enforced at `5363` (`IsNpc`, `pPlayer`, `IsDead`), the repetition of `!ptalkactor->GetCurrentAIProcess()` at `5397` does not prove what `Actor::ShouldTalkTo` checks. `Actor::ShouldTalkTo` (plus `SetDisabled`) is strictly decisive: if `ShouldTalkTo` returns `false` whenever `GetDisabled()` or `!pCurrentProcess`, line `5395` is unreachable with null `pCurrentProcess` (`REFUTED`/`DORMANT_BY_CALLERS`); if `ShouldTalkTo` can return `true` (or itself dereferences `pCurrentProcess` unchecked) when `pCurrentProcess == nullptr`, the `0xC0000005` crash is confirmed (`MINT_S_ISSUE`)."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/Oblivion/AI/Actor.cpp",
+          "symbol_or_lines": "Actor::ShouldTalkTo",
+          "decisive_question": "Does Actor::ShouldTalkTo(Actor*) return false when this->GetDisabled() is true or this->pCurrentProcess == nullptr (blocking HighProcess.cpp:5377 before 5395), or does it return true / dereference pCurrentProcess unchecked?"
+        },
+        {
+          "path": "src/Oblivion/AI/Actor.cpp",
+          "symbol_or_lines": "Actor::SetDisabled (around 10550-10605) or MobileObject::SetDisabled (src/Oblivion/Mobile/MobileObject.cpp:780-825)",
+          "decisive_question": "Does SetDisabled(true) delete and null pCurrentProcess without removing the disabled actor from other HighProcess actors' pDetectedActorList?"
+        },
+        {
+          "path": "src/Oblivion/AI/HighProcess.cpp",
+          "symbol_or_lines": "9720-9755",
+          "decisive_question": "Does the horizontal sibling call ptalkactor->pCurrentProcess->AddTalkedtoActor(apActor) at HighProcess.cpp:9737 share the exact same precondition chain?"
+        }
+      ]
+    },
+    {
+      "packet_id": "PKT-w81c4hpa-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering & FP-001 defense: In an uncorrupted vanilla save with intact NIFs, HighProcess::SaveGame (4546) only writes csequenceIndex != 0xFF when GetAnimation() != nullptr, and MiddleHighProcess::SaveGame writes a non-empty animation payload (isize > 0), queueing LoadAnimationForReference to swizzle pAnimSeq during 3D attachment.",
+          "2. Caller/Precondition defense: Actor::PickAnimations (Actor.cpp:14842) only reaches line 14850 when the actor has a valid Animation* (panim != nullptr).",
+          "3. Thread/ABI/Swizzle & FP-011 defense: Check whether FP-001 (valid two-phase FormID swizzle) or FP-011 (null-this non-virtual call) rescues either pAnimSeq->GetState() at Actor.cpp:14850 or panimation->GetCurrentSequence(...) at TESSaveLoadGame.cpp:4192."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Every defense fails line-by-line: (1) FP-001 requires InitLoadGame to unconditionally resolve or clear the sentinel and forbids any load exit leaving a raw integer in a pointer slot. Here HighProcess::LoadGame (HighProcess.cpp:4717-4721) reads signed char csequenceIndex and stores `(BSAnimGroupSequence*)(csequenceIndex + 5)` (0x5..0x9, or sign-extended negative VA for bytes 0x80..0xFA), while HighProcess::InitLoadGame (1964-2018) never resolves or clears pAnimSeq. If Animation::LoadAnimation (Animation.cpp:3655-3660) reads `isize == 0`, `QueueAnimationLoad` is skipped altogether, leaving `pAnimSeq == 0x5..0x9` permanently on an actor whose valid 3D (`panim != nullptr`) then enters `Actor::PickAnimations` (`Actor.cpp:14850`) and dereferences `((BSAnimGroupSequence*)0x5)->GetState()`. FP-011 cannot apply because `this == 0x5` is non-null while residing in the unmapped zero page (`0x0000..0xFFFF`), guaranteeing `0xC0000005`. (2) Even when `isize > 0` runs `TESSaveLoadGame::LoadAnimationForReference` (`TESSaveLoadGame.cpp:4185-4195`), line `4185` explicitly guards `if (panimation) panimation->LoadGame(apRef);` (confirming `panimation` can be `nullptr` on missing/broken mod skeletons), yet line `4192` unconditionally calls `panimation->GetCurrentSequence((ANIM_GROUP_SECTION)((char)(uiSequence - 5)))` without a `panimation != nullptr` check and without bounds-checking `(char)(uiSequence - 5)` against `0..4`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::LoadGame unswizzled pAnimSeq integer sentinel when isize == 0 and unchecked null panimation / OOB section index in LoadAnimationForReference",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-003",
+        "invariant_axes": [
+          "SAVELOAD_SYMMETRY",
+          "RAW_PTR_LIFETIME",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:4714-4722): Loading an .ess actor record with CHANGE_REFR_ANIMATION and csequenceIndex != 0xFF (e.g. 0..4, saved mid-attack) writes non-null integer sentinel `this->pAnimSeq = (BSAnimGroupSequence*)(csequenceIndex + 5)` (0x5..0x9, or sign-extended negative VA for signed char < -5).",
+          "T1 (src/Oblivion/AI/MiddleHighProcess.cpp:2078-2079 -> src/TESShared/Animation.cpp:3655-3660): Animation::LoadAnimation reads UInt16 isize; when isize == 0, QueueAnimationLoad is skipped, and HighProcess::InitLoadGame (1964-2018) never resolves or clears pAnimSeq.",
+          "T2_stranded (src/Oblivion/AI/Actor.cpp:14848-14850): Once the actor's 3D/Animation is active with GetAnimAction() != ANIM_ACTION_NONE, Actor::PickAnimations evaluates `pCurrentProcess->GetAnimActionAnimSeq()->GetState()` on `this == 0x5..0x9` -> deterministic 0xC0000005 access violation.",
+          "T2_null_or_oob (src/TESShared/TESSaveLoadGame.cpp:4185-4195): When isize > 0 runs LoadAnimationForReference on an actor whose skeleton/NIF failed to create `panimation` (`panimation == nullptr`, explicitly guarded at :4185) or with out-of-range `csequenceIndex`, line :4192 executes `panimation->GetCurrentSequence((ANIM_GROUP_SECTION)((char)(uiSequence - 5)))` -> 0xC0000005 null deref or OOB array read."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal .ess boundary save fixture (or save mid-attack + drop custom skeleton NIF / zero 2-byte Animation::LoadAnimation isize field)",
+          "standalone_repro_steps": [
+            "Save a game with a HighProcess NPC mid-attack (`CHANGE_REFR_ANIMATION` set, `sAnimAction = ANIM_ACTION_ATTACK`, `csequenceIndex` in `0..4`).",
+            "Path A (stranded sentinel): produce a minimal boundary `.ess` copy where the 2-byte `Animation::LoadAnimation` `isize` field in that `ACHR` record is `0x0000`, and load it in unmodified `Oblivion64.exe --guard-heap 1`.",
+            "Path B (null `panimation` on missing mod skeleton): save mid-attack with an NPC using an `.esp` custom skeleton path, remove/rename that skeleton NIF, and load the `.ess` in `Oblivion64.exe --guard-heap 1`."
+          ],
+          "confirming_oracle": "Path A faults deterministically with 0xC0000005 in Actor::PickAnimations (Actor.cpp:14850) reading low virtual address ~0x5..0x40; Path B faults with 0xC0000005 in TESSaveLoadGame::LoadAnimationForReference (TESSaveLoadGame.cpp:4192) dereferencing null panimation.",
+          "falsifying_oracle": "Both Path A and Path B load cleanly across 10/10 --guard-heap 1 runs with pAnimSeq observed cleared to nullptr whenever LoadAnimationForReference is skipped or panimation == nullptr."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:4543-4554 (HighProcess::SaveGame) & src/TESShared/Animation.cpp:3655-3661 (Animation::LoadAnimation)",
+            "reason": "Paired serializer/loader for CHANGE_REFR_ANIMATION; Animation::LoadAnimation's `if (isize)` skip leaves HighProcess::pAnimSeq unswizzled if not cleared when isize == 0."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/ExtraData/ExtraDataList.cpp:3894-3910 (ExtraDataList::RestoreSavedAnimationData, S-71) & src/Oblivion/AI/Actor.cpp:14848-14869 (Actor::PickAnimations)",
+            "reason": "Deferred 3D-load swizzle dispatcher and primary runtime consumer of HighProcess::GetAnimActionAnimSeq(); any pre-restore dereference or skipped restore hits the unswizzled sentinel."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::LoadGame unswizzled pAnimSeq integer sentinel when isize == 0 and unchecked null panimation / OOB section index in LoadAnimationForReference\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-003`, `PB-012` (`SAVELOAD_SYMMETRY`, `RAW_PTR_LIFETIME`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` *(companion surface to `S-71` in `RestoreSavedAnimationData`)* |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`HighProcess::LoadGame` (`src/Oblivion/AI/HighProcess.cpp:4713-4722`) violates the two-phase pointer-swizzle invariant (`PB-003`):\n1. **Stranded low-VA sentinel (`HighProcess.cpp:4717-4721`, `Animation.cpp:3655-3660`):** When `CHANGE_REFR_ANIMATION` is set, `HighProcess::LoadGame` reads `signed char csequenceIndex` and stores `(BSAnimGroupSequence*)(csequenceIndex + 5)` (`0x5..0x9`, or sign-extended negative VA for bytes `0x80..0xFA`) into `this->pAnimSeq`. `HighProcess::InitLoadGame` (`1964-2018`) never touches `pAnimSeq`. When `Animation::LoadAnimation` reads `isize == 0`, `QueueAnimationLoad` is skipped, permanently stranding `pAnimSeq` as `0x5..0x9` until `Actor::PickAnimations` (`Actor.cpp:14850`) dereferences `pCurrentProcess->GetAnimActionAnimSeq()->GetState()` (`0xC0000005`).\n2. **Missing `if (panimation)` & section bounds check (`TESSaveLoadGame.cpp:4185-4195`):** `LoadAnimationForReference` checks `if (panimation) panimation->LoadGame(apRef);` at line `4185`, then unconditionally calls `panimation->GetCurrentSequence((ANIM_GROUP_SECTION)((char)(uiSequence - 5)))` at line `4192` when `uiSequence != 0`, crashing on null `panimation` (e.g. missing mod skeleton on load) and indexing out-of-bounds if `csequenceIndex` is outside `0..4`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`HighProcess.cpp:4721`):** `LoadGame` sets `pAnimSeq = (BSAnimGroupSequence*)(csequenceIndex + 5)`.\n- **T1 (`Animation.cpp:3659`):** `isize == 0` skips `QueueAnimationLoad`; `InitLoadGame` leaves `pAnimSeq` unswizzled.\n- **T2 (`Actor.cpp:14850` / `TESSaveLoadGame.cpp:4192`):** Either `Actor::PickAnimations` dereferences `0x5..0x9` (`0xC0000005`), or `LoadAnimationForReference` (`isize > 0` with `panimation == nullptr` or OOB `csequenceIndex`) faults at `panimation->GetCurrentSequence(...)`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Save mid-attack (`CHANGE_REFR_ANIMATION` active, `csequenceIndex` in `0..4`), test (A) boundary `.ess` with `Animation::LoadAnimation` `isize = 0` and (B) missing custom skeleton NIF on reload under `Oblivion64.exe --guard-heap 1`; verify `0xC0000005` at `Actor.cpp:14850` and `TESSaveLoadGame.cpp:4192`.\n\n## Proposed Fix & Ripple Surface\n- Validate `UInt8` `csequenceIndex < 5` in `HighProcess::LoadGame` (clearing `pAnimSeq = nullptr` otherwise), clear `HighProcess::pAnimSeq` when `Animation::LoadAnimation` reads `isize == 0` (or guard unswizzled low-sentinel values in `GetAnimActionAnimSeq()`), and guard `if (panimation && idx >= 0 && idx < 5)` in `TESSaveLoadGame::LoadAnimationForReference` (`:4191-4195`), clearing `pseq = nullptr` when `panimation == nullptr`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpa-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Check whether NiPoint3::NiPoint3() zero-initializes x, y, z or whether fTalkTimer > 12.0f at HighProcess.cpp:3090 self-heals stuck mount clearing after 12 seconds.",
+          "2. Caller/Precondition defense: Check whether HighProcess::ProcessClearMountPosition is unreachable dead code or whether DidPathingFail() cannot be true when bCompleteMovement is true.",
+          "3. Thread/ABI/Swizzle defense: Feeding uninitialized floats into SetupPathFinding might merely fail pathfinding rather than corrupting memory directly."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "All defenses are refuted by verbatim packet slices: (1) `NiPoint3::NiPoint3()` (`Win32/NiPoint3.inl:67-70`) is an empty constructor `{}`, leaving `NiPoint3 dir;` (`HighProcess.cpp:3089`) completely uninitialized on the x64 stack, and lines `3089-3111` never write to `dir` before computing `offset = dir * 1000.0f;` (`:3111`). (2) `HighProcess::Update` (`HighProcess.cpp:8152-8154`, `case 39`) actively dispatches `ProcessClearMountPosition(apActor)`. (3) Crucially, `this->fTalkTimer += appTimer.GetSeconds();` (`HighProcess.cpp:3129`) is nested INSIDE `if (SetupPathFinding(apActor, pointB, ...))` (`:3125`)! When x64 stack bytes in `dir` decode to `NaN`, `+/-Inf`, or huge out-of-world coordinates and `SetupPathFinding` returns `false`, `fTalkTimer` stops advancing\u2014defeating the `fTalkTimer > 12.0f` recovery teleport (`:3090-3096`), contaminating `this->pHorsePoint` (`:3124`) with raw stack garbage / `NaN`, and wedging the horse in procedure `39`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::ProcessClearMountPosition multiplies uninitialized stack NiPoint3 dir on DidPathingFail, poisoning pHorsePoint and starving fTalkTimer recovery",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:8152-8154 -> 3087-3089): A horse executing clear-mount-position procedure 39 enters HighProcess::ProcessClearMountPosition, declaring `NiPoint3 dir;` whose default constructor (`NiPoint3.inl:67-70`) leaves `dir.x, dir.y, dir.z` as uninitialized x64 stack bytes.",
+          "T1 (src/Oblivion/AI/HighProcess.cpp:3099-3116): When the horse's mount flank remains blocked (`!apActor->IsMountPointClear()`), `bCompleteMovement` is true, and prior pathing failed (`DidPathingFail() == true`), line 3111 computes `offset = dir * 1000.0f` from uninitialized stack memory and adds it to `actloc`.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:3124-3130): `this->pHorsePoint` is overwritten with garbage/`NaN`/`+/-Inf` `pointB` and passed to `SetupPathFinding`. Whenever `SetupPathFinding` rejects the invalid/out-of-world `pointB` (`false`), `this->fTalkTimer += appTimer.GetSeconds()` (:3129) is skipped, preventing `fTalkTimer > 12.0f` (:3090) from ever snapping the horse back onto the pathgrid."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (or minimal .esp placing a horse in a tight enclosed stall/corner blocking its mount point and pathgrid escape)",
+          "standalone_repro_steps": [
+            "Launch unmodified Oblivion64.exe, spawn or move a tamed horse into a tight walled corner / obstructed enclosure so its left-side mount point is blocked (`!IsMountPointClear()`) and pathing away fails (`DidPathingFail()`).",
+            "Trigger mount / clear-mount-position AI procedure 39 on the horse and poll `<horseRef>.GetCurrentAIProcedure` and `<horseRef>.GetPos x` / `y` over 20 seconds via `@repro` / console."
+          ],
+          "confirming_oracle": "Once DidPathingFail() fires in procedure 39, `<horseRef>.GetCurrentAIProcedure` either stays wedged at `39` past the 12.0-second `fTalkTimer` timeout (because `SetupPathFinding` rejects `NaN`/huge `pointB` and skips `fTalkTimer` accumulation at line 3129) or sends the horse toward nondeterministic off-grid coordinates outside the 1000-unit radius.",
+          "falsifying_oracle": "Across 10/10 obstructed-mount runs where initial pathing fails, the horse deterministically advances `fTalkTimer` and exits procedure `39` (`GetCurrentAIProcedure != 39`) within ~12 seconds with finite bounded coordinates."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp (adjacent Process* movement procedures using uninitialized NiPoint3 locals) & src/Oblivion/AI/LowProcess.h:128",
+            "reason": "Audit sibling HighProcess movement/mount handlers for default-constructed NiPoint3 locals (`NiPoint3.inl:67-70` leaves x/y/z uninitialized) and verify against retail Oblivion.exe / reoblivion2 disassembly whether vanilla initialized `dir` (e.g. from actor heading vector) before `dir * 1000.0f`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:3124-3130 (pHorsePoint / SetupPathFinding / fTalkTimer gate) & src/Oblivion/AI/HighProcess.cpp:8152-8154 (HighProcess::Update case 39)",
+            "reason": "Downstream consumers of `pointB`: `pHorsePoint` retains `NaN`/garbage coordinates in `HighProcess` state, and gating `fTalkTimer` inside `if (SetupPathFinding(...))` prevents timeout recovery when `pointB` is invalid."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::ProcessClearMountPosition multiplies uninitialized stack NiPoint3 dir on DidPathingFail, poisoning pHorsePoint and starving fTalkTimer recovery\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`BUFFER_ARITHMETIC`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nGamebryo's `NiPoint3::NiPoint3()` default constructor (`src/Gamebryo2.0/CORELIBS/NiMain/Win32/NiPoint3.inl:67-70`) has an empty body and leaves `x`, `y`, and `z` uninitialized. `HighProcess::ProcessClearMountPosition` (`src/Oblivion/AI/HighProcess.cpp:3087-3131`, dispatched from `HighProcess::Update` `case 39` at `:8152-8154`) declares `NiPoint3 dir;` at line `3089`, never initializes it on any path, and evaluates `offset = dir * 1000.0f;` at line `3111` whenever `bCompleteMovement && !apActor->IsMountPointClear() && DidPathingFail()`. The resulting stack-garbage / `NaN` / `+/-Inf` vector is stored in `this->pHorsePoint` (`:3124`) and passed to `SetupPathFinding` (`:3125`). Because `this->fTalkTimer += appTimer.GetSeconds()` (`:3129`) only executes when `SetupPathFinding` returns `true`, `NaN` or out-of-world stack floats that cause `SetupPathFinding` to fail also starve `fTalkTimer`, defeating the `fTalkTimer > 12.0f` recovery snap (`:3090-3096`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`HighProcess.cpp:8152-8154` -> `3089`):** Horse enters procedure `39` (`ProcessClearMountPosition`); `NiPoint3 dir` retains raw x64 stack bytes.\n- **T1 (`HighProcess.cpp:3107-3116`):** On `DidPathingFail()`, `pointB = actloc + dir * 1000.0f` computes garbage / `NaN` coordinates.\n- **T2 (`HighProcess.cpp:3124-3130`):** `pHorsePoint` is overwritten with `pointB` and `SetupPathFinding` rejection prevents `fTalkTimer` from reaching the `12.0f` recovery threshold.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Box a horse into an obstructed corner (`!IsMountPointClear()`) where escape pathing fails, trigger clear-mount procedure `39`, and monitor `<horseRef>.GetCurrentAIProcedure` over `20` seconds in `Oblivion64.exe` to observe stuck procedure `39` past `12` seconds or wild off-grid target coordinates.\n\n## Proposed Fix & Ripple Surface\n- Cross-check retail `Oblivion.exe` (`reoblivion2`) disassembly for `HighProcess::ProcessClearMountPosition` to restore the intended `dir` vector initialization if omitted during decompilation, or initialize `dir` deterministically (e.g. unit heading/random offset) if uninitialized in vanilla as well."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

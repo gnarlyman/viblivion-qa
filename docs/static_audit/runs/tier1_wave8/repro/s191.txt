@@ -1,0 +1,12 @@
+@repro S-191 MobileObject::Move unguarded pcon/Get3D with iHavokSkipFrameCountTEST=1
+@fps 60
+@keep
+SetINISetting "iHavokSkipFrameCountTEST:Havok" 1
+@wait 0.5s
+coc ICMarketDistrict01
+@wait 1.5s
+coc ICMarketDistrictTheBestDefense
+@wait 2.5s
+coc RoxeyInn
+@wait 2.5s
+@echo Done: S-191 did not crash.

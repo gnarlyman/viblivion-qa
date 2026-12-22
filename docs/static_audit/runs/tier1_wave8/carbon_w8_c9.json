@@ -1,0 +1,122 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5pl-10",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: TESObjectREFR::Disable() (TESObjectREFR.cpp:6067) explicitly zeros pPlayer->pLastRiddenHorse = 0 before disabling/removing a horse's AI process, preventing ProcessLists.cpp:3340 from seeing a disabled horse with a null process, while freed-horse UAF is already tracked under S-136.",
+          "2. Caller/Precondition defense (FP-004): PlayerCharacter::AddJailMarker (PlayerCharacter.cpp:3441) and jail-entry caller PlayerCharacter.cpp:8220 require apJailMarker->GetTeleport() != nullptr, and all vanilla Oblivion.esm prison markers link to valid interior jail doors.",
+          "3. Thread/ABI/FP-011 defense: Could SetProcedureIndexRunning(0), DoorTeleportData::GetLinkedDoor(), or TESObjectREFR::GetTeleport() be non-virtual unused-this or if(this)-guarded methods under MSVC x64 (FP-011), or could Actor::IsWaiting() / phead fail earlier as claimed in Stage-1?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Stage-1's extra claims on :3354 (phead) and :3372-3373 (pactor process/package guarded by Actor::IsWaiting at Actor.cpp:11008-11018) remain refuted, but all three defenses fail on :3340, :3375, and Actor.cpp:11555-11556: (1) TESObjectREFR::SetDelete(true) / FORM_Deleted overrides on a persistent horse (GetFile(-1) != 0) strip pCurrentProcess via ChangeProcessLevel/DeleteCurrentProcess without invoking TESObjectREFR::Disable() (:6067) and without freeing the Actor form (distinct from S-136 UAF), leaving pPlayer->pLastRiddenHorse non-null with GetCurrentAIProcess() == nullptr at ProcessLists.cpp:3340; (2) PlayerCharacter::AddJailMarker (PlayerCharacter.cpp:3441) and callers (:3456, :6779, :7788, :8220) never validate GetTeleport()->GetLinkedDoor() != nullptr (and :3456/:7788/:6779 do not re-check GetTeleport() on pPrisonMarker), so any modded unlinked PrisonMarker or removed-plugin target door reaches Actor.cpp:11555-11556 and ProcessLists.cpp:3375 with null DoorTeleportData* or null linked TESObjectREFR*; (3) FP-011 does not apply because BaseProcess::SetProcedureIndexRunning(0) dispatches/mutates BaseProcess state on this, DoorTeleportData::GetLinkedDoor() reads this->pLinkedDoor, and TESObjectREFR::GetTeleport() reads this->m_extraList without if(this) guards (note lines 3376 and 11557 check if(ptel) only after the unguarded chain already dereferenced null)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::MoveActorsToJailMarker & Actor::WaitforPlayerAtJailMarker Unchecked Null Horse AI Process and Unlinked Jail-Door Teleport Dereferences",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0a (src/Oblivion/AI/PlayerCharacter.cpp:3439-3448): PlayerCharacter::AddJailMarker registers an exterior PrisonMarker checking apJailMarker->GetTeleport() != nullptr, without checking GetTeleport()->GetLinkedDoor() != nullptr (leaving pLinkedDoor == nullptr on an unlinked mod prison marker or after removing the .esp containing the linked interior jail door).",
+          "T1a (src/Oblivion/AI/PlayerCharacter.cpp:6779,8222 -> src/Oblivion/AI/ProcessLists.cpp:3363-3365): Player enters jail while accompanied by a follower (IsActorFollowingEscortingPlayer == true), invoking pactor->WaitforPlayerAtJailMarker(pInsideprison, abSetWaiting).",
+          "T2a (src/Oblivion/AI/Actor.cpp:11555-11556 & src/Oblivion/AI/ProcessLists.cpp:3375): WaitforPlayerAtJailMarker loads pInsideprison = apPrisonMarker->GetTeleport()->GetLinkedDoor() (nullptr) and immediately calls pInsideprison->GetTeleport() -> 0xC0000005 crash (and on jail exit via PlayerCharacter.cpp:3456/7788 with a waiting bit-16 package follower, MoveActorsToJailMarker:3375 executes apMarkercheck->GetTeleport()->GetLinkedDoor()->GetTeleport() -> 0xC0000005 crash).",
+          "T0b (src/Oblivion/AI/ProcessLists.cpp:3337-3340): Alternatively, player previously rode a persistent master-file horse (setting pPlayer->pLastRiddenHorse) that subsequently loses its AI process without Disable() (e.g., SetDelete(true) / FORM_Deleted .esp override causing DeleteCurrentProcess() so GetCurrentAIProcess() == nullptr while the persistent Actor remains allocated).",
+          "T1b (src/Oblivion/AI/PlayerCharacter.cpp:7788,3456 -> src/Oblivion/AI/ProcessLists.cpp:3340): On jail sentence completion or SetEscaped(false), MoveActorsToJailMarker(0, pPrisonMarker, true) enters else if (pPlayer->pLastRiddenHorse) and calls GetCurrentAIProcess()->SetProcedureIndexRunning(0) on nullptr -> 0xC0000005 crash."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Path A (Unlinked Jail Marker): Load Oblivion64.exe with a minimal .esp placing an exterior PrisonMarker whose XTEL (ExtraTeleport) linkedDoor FormID is 0 (or references a disabled second .esp) alongside an NPC running an active Follow package targeting the player.",
+            "In Oblivion64.exe from a new game, run console `coc <TestJailExtCell>`, verify the follower is escorting/following, run `player.setcrimegold 100`, talk to a guard, and choose Go to Jail to trigger MoveActorsToJailMarker -> Actor::WaitforPlayerAtJailMarker.",
+            "Path B (Null Horse AI Process): Save a game in Oblivion64.exe after riding Prior Maborel's Paint Horse (00032BF5, populating pPlayer->pLastRiddenHorse), reload that save with a minimal .esp marking 00032BF5 FORM_Deleted (so pLastRiddenHorse resolves non-null with pCurrentProcess == nullptr), submit to arrest (`player.setcrimegold 100` -> Go to Jail), and activate the jail bedroll to serve time."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation in Oblivion64.exe at Actor::WaitforPlayerAtJailMarker (Actor.cpp:11556) or ProcessLists::MoveActorsToJailMarker (ProcessLists.cpp:3375) on null GetTeleport()/GetLinkedDoor(), and at ProcessLists::MoveActorsToJailMarker (ProcessLists.cpp:3340) calling SetProcedureIndexRunning(0) on null GetCurrentAIProcess().",
+          "falsifying_oracle": "Jail entry and sentence completion complete cleanly across 10/10 --guard-heap 1 runs for both fixtures without faulting at Actor.cpp:11555-11556 or ProcessLists.cpp:3340,3375."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:Actor::WaitforPlayerAtJailMarker",
+            "reason": "Lines 11555-11556 repeat the exact same unguarded apPrisonMarker->GetTeleport()->GetLinkedDoor() -> pInsideprison->GetTeleport() chain before checking if (!ptel) at line 11557."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/PlayerCharacter.cpp:PlayerCharacter::AddJailMarker",
+            "reason": "AddJailMarker (:3439-3448) and jail-transition call sites (:3456, :6779, :7788, :8220-8222) admit and forward pPrisonMarker without verifying GetTeleport() and GetLinkedDoor() != nullptr; SetDelete/DeleteCurrentProcess paths also leave pPlayer->pLastRiddenHorse non-null with null pCurrentProcess (companion to S-136)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessLists::MoveActorsToJailMarker & Actor::WaitforPlayerAtJailMarker Unchecked Null Horse AI Process and Unlinked Jail-Door Teleport Dereferences\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nDuring jail entry and jail exit, `ProcessLists::MoveActorsToJailMarker` (`src/Oblivion/AI/ProcessLists.cpp:3340, 3375`) and `Actor::WaitforPlayerAtJailMarker` (`src/Oblivion/AI/Actor.cpp:11555-11556`) dereference nullable pointers without guards:\n1. On jail exit (`apDoor == nullptr`), line 3340 calls `pPlayer->pLastRiddenHorse->GetCurrentAIProcess()->SetProcedureIndexRunning(0)` without checking `GetCurrentAIProcess() != nullptr`. While `TESObjectREFR::Disable()` (`TESObjectREFR.cpp:6067`) clears `pPlayer->pLastRiddenHorse`, `SetDelete(true)` / `FORM_Deleted` overrides on a persistent horse delete `pCurrentProcess` (`nullptr`) while leaving the allocated `Actor*` in `pLastRiddenHorse`.\n2. Both `MoveActorsToJailMarker` (`:3375`) and `WaitforPlayerAtJailMarker` (`:11555-11556`) evaluate `GetTeleport()->GetLinkedDoor()->GetTeleport()` before checking `if (ptel)` (`:3376`, `:11557`), even though `PlayerCharacter::AddJailMarker` (`PlayerCharacter.cpp:3441`) and callers (`:3456, :6779, :7788, :8220`) never validate `GetLinkedDoor() != nullptr`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`PlayerCharacter.cpp:3439-3448`):** `AddJailMarker` registers a modded/unlinked `PrisonMarker` (or one whose linked interior door `.esp` was later removed) with `GetTeleport() != nullptr` and `GetLinkedDoor() == nullptr` (or a persistent `pLastRiddenHorse` has `pCurrentProcess` cleared by `SetDelete` / `FORM_Deleted`).\n- **T1 (`PlayerCharacter.cpp:8222, 7788, 3456`):** Player enters or finishes serving jail time, calling `g_processManager.MoveActorsToJailMarker(...)`.\n- **T2 (`Actor.cpp:11555-11556` / `ProcessLists.cpp:3340, 3375`):** `pInsideprison->GetTeleport()`, `apMarkercheck->GetTeleport()->GetLinkedDoor()->GetTeleport()`, or `GetCurrentAIProcess()->SetProcedureIndexRunning(0)` dereferences `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `.esp` fixture (Path A: exterior `PrisonMarker` with null `XTEL` linked door + following NPC; Path B: `FORM_Deleted` override on previously ridden persistent horse `00032BF5`).\n- **Steps:** In `Oblivion64.exe`, `coc` to the fixture cell (or load the horse save), run `player.setcrimegold 100`, submit to a guard (**Go to Jail**), and activate the jail bedroll to serve the sentence.\n- **Oracle:** Confirm `0xC0000005` at `Actor.cpp:11556` / `ProcessLists.cpp:3375` (Path A) and `ProcessLists.cpp:3340` (Path B); falsified if jail entry/exit succeeds cleanly across 10/10 runs.\n\n## Proposed Fix & Ripple Surface\n- Guard `if (BaseProcess* pProc = pPlayer->pLastRiddenHorse->GetCurrentAIProcess()) pProc->SetProcedureIndexRunning(0);` at `ProcessLists.cpp:3340`.\n- Guard each hop (`DoorTeleportData* pMarkerTel = ...->GetTeleport()`, `TESObjectREFR* pLinked = pMarkerTel ? pMarkerTel->GetLinkedDoor() : nullptr`) at both `ProcessLists.cpp:3375` and horizontal sibling `Actor::WaitforPlayerAtJailMarker` (`Actor.cpp:11555-11556`), and consider rejecting unlinked markers in `PlayerCharacter::AddJailMarker` (`PlayerCharacter.cpp:3441`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5pl-11",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Save-Load defense: During LoadGame -> InitLoadGame, shouldn't Crime::InitLoadGame or AlarmPackage::InitLoadGame prune Crime records whose criminal Actor FormID fails to resolve, preventing null pcriminal pointers from surviving into post-load AI ticks?",
+          "2. Caller/Precondition defense (FP-004): Do callers HighProcess::CallforHelp (HighProcess.cpp:3924-3939, 4032) and Character.cpp:1821 validate pcrime->GetCriminal() != nullptr before invoking ProcessLists::SendActorsYellAlarm (just as StartCombatFunction:9152 protects sibling SendResistArresttoGuards)?",
+          "3. ABI/Null-this defense (FP-011): Could TESObjectREFR::GetParentCell() and TESObjectREFR::GetWorldSpace() tolerate this == nullptr on MSVC x64 without faulting (like sibling SendCrimetoHighList:3055 calling BSSimpleList::ItemsInList())?"
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Every defense is refuted by verbatim code: (1) Crime::InitLoadGame (AlarmPackage.cpp:423-425) executes `this->pcriminal = dynamic_cast<Actor*>(TESForm::GetFormByNumericID(icriminalID))` and leaves the Crime instance live in GlobalCrimeListArray and AlarmPackage::pCrimeList when GetFormByNumericID returns nullptr (e.g., uninstalled mod .esp defining the criminal NPC); (2) HighProcess.cpp:4027-4032 null-checks pcrime->GetCrimeTarget() but unconditionally calls `CallforHelp(apActor, pCriminal, pcrime)` whenever `!pcrime->GetGuardResponding()`, and HighProcess::CallforHelp (:3937) forwards `pcrime` straight to `g_processManager.SendActorsYellAlarm(pcrime, &DoorRefListCrime)` without checking `pcrime->GetCriminal()` (as does Character.cpp:1821 when bgoldadded is true or responsibility < 100); (3) unlike BSSimpleList::ItemsInList() at :3055 (validly dropped under FP-011), TESObjectREFR::GetParentCell() and GetWorldSpace() read member fields (`pParentCell` / `m_extraList`) at non-zero offsets from `apCriminal == nullptr` (ProcessLists.cpp:3146-3147), faulting with 0xC0000005 four lines before SendActorsYellAlarm's own `if (apCriminal)` check at line 3150."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::SendActorsYellAlarm Check-After-Dereference Null Crash on Unresolved Crime::pcriminal",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Gameplay / Save): A mod-added NPC M commits a crime witnessed by a non-guard NPC W (bguardrespond == false), inserting a Crime (pcriminal = M) into GlobalCrimeListArray and W's AlarmPackage::pCrimeList; player saves the game while W is alarmed.",
+          "T1 (Plugin Removal + LoadGame -> src/Oblivion/AI/AlarmPackage.cpp:419-426): Player disables the .esp defining M and loads the save; Crime::InitLoadGame resolves icriminalID via TESForm::GetFormByNumericID to nullptr, setting pcrime->pcriminal = nullptr while leaving pcrime in W's AlarmPackage::pCrimeList.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:4020-4032 -> 3924-3937): On the first post-load AI update of W's AlarmPackage, HighProcess iterates ppack->GetCrimeList(), sees !pcrime->GetGuardResponding(), and calls CallforHelp(apActor, pCriminal, pcrime) -> g_processManager.SendActorsYellAlarm(pcrime, &DoorRefListCrime).",
+          "T3 (src/Oblivion/AI/ProcessLists.cpp:3145-3150): SendActorsYellAlarm reads `apCriminal = apCrime->GetCriminal()` (nullptr) and unconditionally executes `apCriminal->GetParentCell()` and `apCriminal->GetWorldSpace()` at lines 3146-3147 before `if (apCriminal)` at line 3150 -> deterministic 0xC0000005 crash."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Enable a minimal .esp (TempCriminal.esp) placing a mod NPC (e.g., 01000ED5) and a civilian witness NPC (Responsibility >= 30, no guards in range so bguardrespond remains false) in an isolated test cell.",
+            "Launch Oblivion64.exe, start a new game, `coc` to the test cell, use console `prid 01000ED5` and `StartCombat <WitnessRefID>` so the witness witnesses the assault and starts running AlarmPackage, then immediately run `save TempCrimeAlarm` and `qqq`.",
+            "Disable TempCriminal.esp from the load order, relaunch Oblivion64.exe, and load `TempCrimeAlarm` so Crime::InitLoadGame sets pcriminal = nullptr and the witness's first AlarmPackage AI tick invokes CallforHelp -> SendActorsYellAlarm."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation in Oblivion64.exe at ProcessLists::SendActorsYellAlarm (ProcessLists.cpp:3146-3147) dereferencing apCriminal->GetParentCell() with apCriminal == nullptr on the first post-load AI tick.",
+          "falsifying_oracle": "Loading TempCrimeAlarm with TempCriminal.esp removed runs 300+ unpaused frames cleanly without crashing in ProcessLists::SendActorsYellAlarm, showing null-criminal Crime entries are pruned prior to HighProcess::CallforHelp."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::SendResistArresttoGuards",
+            "reason": "Lines 1974-1977 share the identical check-after-dereference bug (`pref->GetParentCell()` / `GetWorldSpace()` before `if (!pref)`, currently dormant under FP-004 via TESScriptFunctions.cpp:9152); lines 2022 and 3186 in both functions also dereference `pTel->GetLinkedDoor()->GetParentCell()` without null-checking `GetLinkedDoor()`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/AlarmPackage.cpp:Crime::InitLoadGame",
+            "reason": "Lines 419-426 leave unresolved `pcriminal == nullptr` Crime nodes attached to AlarmPackage::pCrimeList, and callers HighProcess.cpp:3937,4032 plus Character.cpp:1821 dispatch `CallforHelp` -> `SendActorsYellAlarm` without checking `apCrime->GetCriminal()`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessLists::SendActorsYellAlarm Check-After-Dereference Null Crash on Unresolved Crime::pcriminal\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::SendActorsYellAlarm` (`src/Oblivion/AI/ProcessLists.cpp:3145-3150`) guards its loop with `if (apCriminal)` at line 3150, but unconditionally dereferences `apCriminal->GetParentCell()` and `apCriminal->GetWorldSpace()` four lines earlier at lines 3146-3147. When a save contains an active `Crime` committed by a mod-added NPC whose `.esp` is subsequently removed, `Crime::InitLoadGame` (`src/Oblivion/AI/AlarmPackage.cpp:423-425`) resolves `pcriminal` to `nullptr` while leaving the `Crime` attached to the witness's `AlarmPackage::pCrimeList`. On the first post-load AI tick, `HighProcess` (`src/Oblivion/AI/HighProcess.cpp:4031-4032` -> `HighProcess::CallforHelp` at `:3937`) invokes `SendActorsYellAlarm`, crashing immediately (`0xC0000005`), bricking the save.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (Save):** Mod NPC `M` commits a crime witnessed by non-guard NPC `W` (`bguardrespond == false`), queuing a `Crime` (`pcriminal = M`) on `W`'s `AlarmPackage`; player saves.\n- **T1 (`AlarmPackage.cpp:423-425`):** Player removes `M`'s `.esp` and loads the save; `Crime::InitLoadGame` sets `pcrime->pcriminal = nullptr`.\n- **T2 (`HighProcess.cpp:4031-4032` -> `:3937`):** `W`'s `AlarmPackage` tick sees `!pcrime->GetGuardResponding()` and calls `CallforHelp` -> `g_processManager.SendActorsYellAlarm(pcrime, &DoorRefListCrime)`.\n- **T3 (`ProcessLists.cpp:3145-3150`):** `SendActorsYellAlarm` calls `apCriminal->GetParentCell()` on `nullptr` four lines ahead of `if (apCriminal)` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `--guard-heap 1` + minimal `TempCriminal.esp` placing a mod NPC (`01000ED5`) and a civilian witness (no guards nearby) in an isolated cell.\n- **Steps:** In `Oblivion64.exe`, `coc` to the cell, run `prid 01000ED5` and `StartCombat <WitnessRefID>` to trigger `W`'s `AlarmPackage`, run `save TempCrimeAlarm` and `qqq`, disable `TempCriminal.esp`, and reload `TempCrimeAlarm`.\n- **Oracle:** Deterministic `0xC0000005` at `ProcessLists::SendActorsYellAlarm` (`ProcessLists.cpp:3146-3147`) on load; falsified if 300+ post-load AI frames execute cleanly.\n\n## Proposed Fix & Ripple Surface\n- Move `apCriminal->GetParentCell()` and `apCriminal->GetWorldSpace()` inside `if (apCriminal)` at `ProcessLists.cpp:3150`.\n- Repair the identical inverted null check in horizontal sibling `ProcessLists::SendResistArresttoGuards` (`ProcessLists.cpp:1974-1977`), null-check `pTel->GetLinkedDoor()` at `ProcessLists.cpp:2022` and `3186`, and audit `Character.cpp:1821` / `HighProcess.cpp:3937,4032`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

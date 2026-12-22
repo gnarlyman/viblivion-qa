@@ -1,0 +1,243 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c4cc-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: On Windows x64, canonical 48-bit user-mode virtual addresses inside BSStringT<char>::m_data have upper two bytes 0x0000, so sprintf(\"%s\") reading the caller-allocated stack BSStringT<char> temporary via its hidden x64 reference pointer usually encounters a NUL byte within 6 bytes rather than reading unbounded stack memory.",
+          "2. Caller/Precondition defense (FP-004): CombatController::DisplayDebugText is only invoked from Main::DisplayDebugText (Main.cpp:2311-2313) when the user explicitly enables debug mode 6 via console commands sdt 6 and tdt, and vanilla Oblivion.esm spell/actor names are shorter than 180 characters.",
+          "3. Thread/ABI/Swizzle defense (FP-003): Check whether CombatController::DisplayDebugText / DisplayMagicDebugText are compiled out of shipping Oblivion64.exe builds under preprocessor guards.",
+          "4. Upstream Deduplication defense: Check whether existing debug-text buffer overflow issues G-174 (S-51, Main::DisplayDebugText) or G-188 (S-130, PrintActorInfo) already cover CombatController.cpp."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Even when canonical zero bytes in m_data terminate the %s scan within 6 bytes, passing 16-byte non-trivial BSStringT<char> (~BSStringT<char>() at BSString.h:88-91, sizeof == 16 on x64) by value to variadic sprintf at CombatController.cpp:2285-2286 passes &temp_BSStringT instead of temp_BSStringT.m_data under the Windows x64 MSVC ABI, deterministically corrupting HUD output with raw pointer bytes (leaking heap VAs) on unmodded saves; sibling callers Actor.cpp:4387 and MagicCaster.cpp:840 explicitly call .String(). 2. Main.cpp:2311-2313 is active in shipping Oblivion64.exe (not behind #ifdef _DEBUG), .esp FULL subrecords allow up to 65,535-byte names, and integrated native x64 OBSE / console SetActorFullName / SetName renames actors or spells past 200 bytes at runtime without mods, deterministically overflowing char acText[200] (CombatController.cpp:2242, sinks :2281, :2285, :2498) and char acBuffer[200] (CombatController.cpp:2081, sinks :2094, :2099) for an immediate /GS 0xC0000409 stack smash. 3. Neither G-174, G-188, S-72, nor any open PR touches CombatController.cpp."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "CombatController::DisplayDebugText passes BSStringT<char> by value to x64 variadic sprintf and overflows 200-byte stack buffers",
+        "domain_classification": "Game Issue (viblivion) / 64-bit / x64",
+        "rule_id": "PB-005",
+        "invariant_axes": [
+          "X64_PORT_ABI",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Misc/Main.cpp:2311-2313): Console sdt 6 + tdt dispatches CombatController::DisplayDebugText(Main::pDebugTextReference, iLine, &iYLeft, &iYRight) every frame.",
+          "T1 (src/TESShared/Magic/MagicItem.cpp:135-153 & src/TESShared/BSString.h:88-91,208-211): When the player lacks magicka/skill for the selected spell, MagicItem::GetCannotCastString returns a 16-byte non-trivial BSStringT<char> by value.",
+          "T2 (src/Oblivion/AI/CombatController.cpp:2285-2286): Variadic sprintf receives &temp_BSStringT (hidden pointer to 16-byte stack struct under Windows x64 ABI) for %s instead of .String(), formatting raw m_data address bytes into acText[200].",
+          "T3 (src/Oblivion/AI/CombatController.cpp:2094,2099,2281,2285,2498): When any selected spell, enchanted item, or CombatTarget actor name is >= 198 bytes (via .esp FULL or console/OBSE SetActorFullName / SetName), unbounded sprintf writes past char acText[200] / char acBuffer[200], triggering deterministic 0xC0000409 STATUS_STACK_BUFFER_OVERRUN."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "1. (Unmodded x64 ABI varargs proof): Launch Oblivion64.exe, load any save where the player knows a spell, select that spell, open console, and run: player.setav magicka 0 ; prid 14 ; sdt 6 ; tdt \u2014 observe corrupted raw pointer bytes after 'Cannot Cast:' on the combat debug overlay.",
+            "2. (0xC0000409 stack smash proof): In the same session with a nearby NPC, rename the NPC to a 210-character string (via SetActorFullName / integrated OBSE SetName), put the player or another NPC into combat targeting that NPC, select the attacker with prid <attackerRefID>, and enable sdt 6 + tdt so CombatController.cpp:2498 executes sprintf into char acText[200]."
+          ],
+          "confirming_oracle": "Step 1 renders raw non-text stack/pointer bytes for 'Cannot Cast: <garbage>' instead of sMagicCastInsufficientMagicka; Step 2 crashes deterministically with 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN) on return from CombatController::DisplayDebugText (or DisplayMagicDebugText).",
+          "falsifying_oracle": "Step 1 prints the clean localized sMagicCastInsufficientMagicka string and Step 2 safely truncates >= 210-character actor/spell/item names without crashing across 10/10 frames."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.cpp:CombatController::DisplayMagicDebugText",
+            "reason": "Shares identical fixed char acBuffer[200] stack buffer with unbounded sprintf at lines 2094 and 2099 (alongside siblings Main::DisplayDebugText G-174/S-51 and PrintActorInfo G-188/S-130)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.cpp:CombatController::DisplayAttackerDebugText",
+            "reason": "Invokes DisplayMagicDebugText across lines 8007-8037 for attacker magic items; all other CombatController::DisplayDebugText sprintf calls (lines 2242-2550) should be converted to snprintf(buf, sizeof(buf), ...) together with .String() on GetCannotCastString."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: CombatController::DisplayDebugText x64 BSStringT Varargs Mismatch & 200-Byte Stack Buffer Overflows\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `64-bit / x64` |\n| **Rule / Axes** | `PB-005`, `PB-004` (`X64_PORT_ABI`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`CombatController::DisplayDebugText` (`src/Oblivion/AI/CombatController.cpp:2285-2286`) passes `MagicItem::GetCannotCastString(...)` \u2014 which returns a 16-byte non-trivial `BSStringT<char>` by value \u2014 directly to variadic `sprintf(\"Selected Spell: %s Cannot Cast: %s\", ...)` without `.String()`. On Windows x64 MSVC ABI, structs > 8 bytes / non-trivial types are passed to `...` by address (`&temp_BSStringT`), causing `sprintf` to read the raw binary bytes of `temp_BSStringT.m_data` as a C-string instead of dereferencing `m_data`. In addition, `CombatController::DisplayDebugText` (`:2281, :2285, :2498`) and `CombatController::DisplayMagicDebugText` (`:2094, :2099`) format unbounded spell, enchanted item, and combat-target actor names via `sprintf` into fixed `char acText[200]` / `char acBuffer[200]` stack buffers, causing a deterministic `/GS` `0xC0000409` crash on names >= 198 bytes.\n\n## Chronological Witness (`T0..Tk`)\n- **T0** (`src/Oblivion/Misc/Main.cpp:2311-2313`): Console `sdt 6` + `tdt` invokes `CombatController::DisplayDebugText`.\n- **T1** (`src/Oblivion/AI/CombatController.cpp:2285-2286`): When `pPlayer->CheckCast(...)` is false, `sprintf` receives `&temp_BSStringT` for `%s`, printing raw pointer bytes on the HUD.\n- **T2** (`src/Oblivion/AI/CombatController.cpp:2094,2099,2281,2285,2498`): Formatting a `>= 200`-char actor/spell/item name overflows `acText[200]` or `acBuffer[200]`, tripping `0xC0000409`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. From any save with a selected spell, run console: `player.setav magicka 0`, `prid 14`, `sdt 6`, `tdt` -> verify corrupted `Cannot Cast:` text.\n2. Rename a combat target NPC to >= 210 chars (`SetActorFullName` / `SetName`), select the combatant (`prid <ref>`), and run `sdt 6` + `tdt` -> verify `0xC0000409` crash.\n\n## Proposed Fix & Ripple Surface\n- Call `.String()` on `GetCannotCastString(...)` at `CombatController.cpp:2286` (matching `Actor.cpp:4387` and `MagicCaster.cpp:840`).\n- Replace unbounded `sprintf` calls into `acText[200]` and `acBuffer[200]` across `CombatController::DisplayDebugText` and `CombatController::DisplayMagicDebugText` with `snprintf(..., sizeof(...), ...)`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4cc-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: CombatController::AddTarget (Actor.cpp:5359) runs immediately before RecalculateTargetPriority(apTarget) (Actor.cpp:5360), so under normal combat initiation apTarget is already inserted into pTargetList and ptarg is non-null.",
+          "2. Caller/Precondition defense (FP-004): Check whether all 3 callers of RecalculateTargetPriority guarantee apActor is in pTargetList, or whether Actor::StartCombat prologue checks (prior to Actor.cpp:5352) reject targets that fail AddTarget.",
+          "3. Thread/ABI/Swizzle defense (FP-011): Check whether CombatTarget::GetPriority() and CombatTarget::SetPriority() could be MSVC x64 non-virtual methods guarding if (this) so ptarg == nullptr becomes a benign no-op.",
+          "4. Upstream Deduplication defense: Check whether any open PR or existing G-*/S-* issue touches RecalculateTargetPriority or Actor::StartCombat:5359-5360."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. CombatController::AddTarget (CombatController.cpp:7597-7616) contains multiple early-return paths that leave apTarget absent from pTargetList without notifying the caller: (a) pProcess && pProcess->GetCommandingActor() == pActor (:7605), and (b) !pAttacker->GetActorValue(ActorValue::SPEED) when fdistance > pAttacker->GetReach() + ffudge (:7607-7613). 2. Actor::StartCombat (Actor.cpp:5352-5360) ignores whether AddTarget inserted apTarget and unconditionally calls RecalculateTargetPriority(apTarget); notice Actor.cpp:5354 checks if (!apTarget) return inside else if (GetCombatController()), confirming apTarget was not unconditionally validated/promoted beforehand, and even a live, enabled actor B in MIDDLE_HIGH/MIDDLE_LOW/LOW process passes alive/enabled checks while having pTargetProcess->GetProcessLevel() != pAttackerProcess->GetProcessLevel(), hitting the unguarded else branch at CombatController.cpp:5143 (while disabled apTarget hits :5148). 3. Inside the same-process-level branch, CombatController.cpp:5079 explicitly guards if (ptarg && !ptarg->bHighPriority) before calling ptarg->SetPriority(-1) (:5099), ptarg->GetPriority() (:5110), and writing ptarg->iPriority directly (:5106), proving CombatTarget::GetPriority/SetPriority directly read/write this->iPriority without an internal if (this) guard (FP-011 does not rescue). 4. No existing G-*, S-*, or open PR covers this site."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "CombatController::RecalculateTargetPriority dereferences null CombatTarget* when AddTarget returns early in Actor::StartCombat",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/Actor.cpp:5352-5358): An actor A with an existing CombatController (e.g. already fighting player so GetTarget() != B) has Actor::StartCombat(B, ...) invoked against actor B.",
+          "T1 (src/Oblivion/AI/Actor.cpp:5359 -> src/Oblivion/AI/CombatController.cpp:7604-7613): CombatController::AddTarget(B, ...) returns early without inserting B into pTargetList because A has Speed == 0 and B is beyond melee reach * 1.25 (or B is commanded by A).",
+          "T2 (src/Oblivion/AI/Actor.cpp:5360 -> src/Oblivion/AI/CombatController.cpp:2208-2211,5059-5069): RecalculateTargetPriority(B) scans pTargetList for B and exits the loop with CombatTarget* ptarg == nullptr.",
+          "T3 (src/Oblivion/AI/CombatController.cpp:5071-5073,5141-5149): When B is in a different AI process level from A (e.g. LOW / MIDDLE_HIGH, entering :5143) or disabled with pCurrentProcess == nullptr (entering :5148), ptarg->SetPriority(...) dereferences nullptr (0xC0000005)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe --guard-heap 1 and load any save with a nearby NPC A (HIGH process) and a distant unloaded-cell NPC B (LOW/MIDDLE_HIGH process, testing :5143; optionally also test a nearby disabled NPC B' via <B'>.disable for :5148).",
+            "2. Open console, select A (prid <A>), and run: startcombat player \u2014 creating A's CombatController with GetTarget() == player.",
+            "3. Zero A's Speed while B is out of reach: setav speed 0.",
+            "4. Run: startcombat <B> (and if needed, startcombat <B'>) on A to trigger AddTarget early return followed immediately by RecalculateTargetPriority(B)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null-pointer access violation inside CombatController::RecalculateTargetPriority at CombatController.cpp:5143 (cross-process-level B) or :5148 (disabled B').",
+          "falsifying_oracle": "Both cross-process-level and disabled startcombat <B> invocations execute cleanly without 0xC0000005 (which would indicate an omitted prologue guard in Actor::StartCombat prior to line 5352 or an if (this) guard inside CombatTarget accessors)."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.cpp:CombatController::CalculateTargetPriorities",
+            "reason": "Sibling priority-recalculation routine (lines 3795-3806) dereferencing GetCombatTarget(GetTarget()) alongside TakeHit (:5681); verify null-safety whenever pTargetList lacks the queried actor."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:Actor::StartCombat",
+            "reason": "Lines 5359-5360 call AddTarget(apTarget, ...) then RecalculateTargetPriority(apTarget) without checking IsActoraCombatTarget(apTarget) across both the Speed==0 (:7607) and GetCommandingActor()==pActor (:7605) early returns."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Null `CombatTarget*` Dereference in `CombatController::RecalculateTargetPriority` After `AddTarget` Early Return\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`CombatController::RecalculateTargetPriority` (`src/Oblivion/AI/CombatController.cpp:5059-5152`) looks up `apActor` in `pTargetList`, leaving `ptarg == nullptr` if absent. While the same-process-level branch guards `if (ptarg && !ptarg->bHighPriority)` (`:5079`), the differing-process-level `else` branch (`:5143`) and null-`pTargetProcess` `else` branch (`:5148`) unconditionally dereference `ptarg->SetPriority(...)`. `Actor::StartCombat` (`src/Oblivion/AI/Actor.cpp:5359-5360`) calls `AddTarget(apTarget, ...)` and then unconditionally calls `RecalculateTargetPriority(apTarget)` even when `AddTarget` (`CombatController.cpp:7604-7613`) returns early (e.g., attacker `Speed == 0` with target beyond melee reach, or target commanded by attacker).\n\n## Chronological Witness (`T0..Tk`)\n- **T0** (`src/Oblivion/AI/Actor.cpp:5352-5359`): Actor `A` (already in combat with `player`, `Speed == 0`) runs `StartCombat(B)` against distant `LOW`/`MIDDLE_HIGH`-process actor `B` (or disabled `B`).\n- **T1** (`src/Oblivion/AI/CombatController.cpp:7607-7613`): `AddTarget(B, ...)` returns early without adding `B` to `pTargetList`.\n- **T2** (`src/Oblivion/AI/Actor.cpp:5360` -> `CombatController.cpp:5061-5069,5143,5148`): `RecalculateTargetPriority(B)` finds `ptarg == nullptr` and faults at `ptarg->SetPriority(...)` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. From any save with nearby NPC `A` (`HIGH` process) and distant unloaded-cell NPC `B` (`LOW` process), run in console: `prid <A>`, `startcombat player`, `setav speed 0`, `startcombat <B>`.\n2. Confirm `0xC0000005` AV at `CombatController::RecalculateTargetPriority` (`:5143` or `:5148`).\n\n## Proposed Fix & Ripple Surface\n- Guard `if (!ptarg) return;` immediately after the `pTargetList` lookup loop in `CombatController::RecalculateTargetPriority` (`CombatController.cpp:5070`) \u2014 or guard `if (ptarg)` at `:5143` and `:5148` \u2014 and verify `Actor::StartCombat` (`Actor.cpp:5359-5360`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpa-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Whenever MiddleHighProcess::pShield is non-null during ProcessVampireFeed, could InventoryChanges::GetWornItem(BO_SHIELD, false) always return non-null because pShield tracks the currently worn shield?",
+          "2. Caller/Precondition defense (FP-004): Do HighProcess::Update (HighProcess.cpp:8185-8187) and HighProcess::ProcessOneHour (HighProcess.cpp:6248-6250) validate pTarget, target->GetCurrentAIProcess(), and pCurrentFurniture before dispatching procedure 31 (ProcessVampireFeed)?",
+          "3. Thread/ABI/Swizzle defense (FP-011): Could wornShield->GetExtraDataList()->m_item or target->GetCurrentAIProcess()->SetRunOncePackage(0) survive null pointers under MSVC x64 non-virtual call semantics?",
+          "4. Upstream Deduplication defense: Check whether PR #115, fork PR #16, or G-189/S-131 (Actor::DropAddOnObjects) already covers HighProcess::ProcessVampireFeed."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Multi-frame execution inside ProcessVampireFeed itself breaks pShield vs wornShield synchrony! On the arrival tick (arrived == true, not yet sitting/sleeping), HighProcess.cpp:3503-3507 strips EXTRA_WORN via shield->SetWorn(0, 0, 0) while leaving MiddleHighProcess::pShield non-null, and line 3536 (if (SitOrSleep(apActor)) return;) exits while the sit/feed animation plays. On the completion tick when GetSitSleepState() reaches SIT_SLEEP_IS_SITTING/SLEEPING (:3515), changes->GetWornItem(BO_SHIELD, false) (:3499) returns nullptr (no item has EXTRA_WORN), yet :3522-3525 enters if (pShield) and if (pShield->GetExtraDataList()) (non-null whenever the shield has any remaining ExtraDataList such as ExtraHealth/ExtraCount/ExtraCharge/ExtraOwnership) and crashes dereferencing wornShield->GetExtraDataList()->m_item \u2014 whereas the adjacent torch block (:3531, :3551) explicitly guards if (wornTorch && torch->GetExtraDataList()). 2. Neither HighProcess::Update (:8186) nor ProcessOneHour (:6249) checks pTarget, target->GetCurrentAIProcess(), or pCurrentFurniture; disabling the sleeping victim mid-feed deletes victim->pCurrentProcess while leaving pTarget non-null, crashing at :3519/:3541, and deleting the victim nulls pTarget via ReferDestructorNullOut, crashing at :3478/:3519/:3539. 3. FP-011 cannot rescue direct field read ->m_item on nullptr (:3525/:3545) or virtual call BaseProcess::SetRunOncePackage(0) on nullptr (:3519/:3541). 4. Distinct from G-189/S-131 and untouched by open PRs."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::ProcessVampireFeed dereferences null wornShield, pTarget/target, and target->GetCurrentAIProcess()",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:8185-8187,3474,3493): A vampire NPC in HIGH process wearing a shield with ExtraData (e.g. damaged health, enchantment, or stack count > 1, so pShield != nullptr and pShield->GetExtraDataList() != nullptr) arrives within 40.0f of a sleeping target's bed during procedure 31 (ProcessVampireFeed).",
+          "T1 (src/Oblivion/AI/HighProcess.cpp:3503-3507,3536): ProcessVampireFeed clears EXTRA_WORN via shield->SetWorn(0, 0, 0) + apActor->RemoveShield(0) without clearing this->pShield, then SitOrSleep(apActor) starts the feed furniture animation and returns true.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:3499,3515): On a subsequent tick once GetSitSleepState() reaches SIT_SLEEP_IS_SITTING or SIT_SLEEP_IS_SLEEPING, changes->GetWornItem(BO_SHIELD, false) (InventoryChanges.cpp:4465-4537) returns nullptr because EXTRA_WORN was cleared at T1.",
+          "T3 (src/Oblivion/AI/HighProcess.cpp:3522-3525 & 3542-3545): ProcessVampireFeed checks if (pShield) and if (pShield->GetExtraDataList()) without checking if (wornShield) (unlike wornTorch at :3531,:3551), dereferencing wornShield->GetExtraDataList()->m_item on nullptr (0xC0000005); disabling or deleting the sleeping target mid-feed similarly faults on null target->GetCurrentAIProcess()->SetRunOncePackage(0) (:3519,:3541) or null pTarget/target (:3478,:3521,:3539)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "1. Load Oblivion64.exe --guard-heap 1 with a minimal 1-cell .esp containing a sleeping victim NPC on a bed and a vampire NPC equipped with a damaged or enchanted shield (ensuring ExtraHealth/ExtraCharge keeps pShield->GetExtraDataList() non-null after EXTRA_WORN removal) running an active PTYPE_VAMPIRE_FEED package (or equip an existing vanilla vampire feeder such as Vicente Valtieri with a damaged shield before his scheduled feed package).",
+            "2. Allow the vampire NPC to walk within 40 units of the bed marker (T1 removes EXTRA_WORN and starts SitOrSleep) and reach SIT_SLEEP_IS_SITTING / SIT_SLEEP_IS_SLEEPING (T2-T3).",
+            "3. (Secondary sub-test without shield): Repeat while running <sleepingVictimRef>.disable in console as soon as the vampire begins the feed furniture animation to verify the null target->GetCurrentAIProcess()->SetRunOncePackage(0) crash at HighProcess.cpp:3519."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null-pointer access violation inside HighProcess::ProcessVampireFeed at HighProcess.cpp:3525/3545 (shield path) and HighProcess.cpp:3519/3541 (disabled-victim path).",
+          "falsifying_oracle": "Both the damaged-shield vampire feed completion and mid-feed victim disable complete cleanly without 0xC0000005 across 5/5 runs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:HighProcess::ProcessVampireFeed (torch block :3529-3534, :3549-3554) & src/Oblivion/AI/LowProcess.cpp:LowProcess::ProcessVampireFeed (:3942)",
+            "reason": "Torch restoration block guards if (wornTorch && torch->GetExtraDataList()) but leaks heap-allocated wornTorch/wornShield returned by GetWornItem (:3499-3500); LowProcess::ProcessVampireFeed requires paired target/process null-check audit."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/InventoryChanges.cpp:InventoryChanges::GetWornItem",
+            "reason": "Allocates a fresh heap ItemChange + BSSimpleList<ExtraDataList*> on every non-null return (lines 4540-4543); audit ProcessVampireFeed and sibling AI process callers for missing delete and null returns."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Null `wornShield`, `target`, and `target->GetCurrentAIProcess()` Dereferences in `HighProcess::ProcessVampireFeed`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `HighProcess::ProcessVampireFeed` (`src/Oblivion/AI/HighProcess.cpp:3464-3557`), arriving within `40.0f` of the victim's bed (`:3474`) strips `EXTRA_WORN` from the vampire's shield via `shield->SetWorn(0, 0, 0)` (`:3505`) while leaving `MiddleHighProcess::pShield` cached non-null, then exits via `if (SitOrSleep(apActor)) return;` (`:3536`). When `GetSitSleepState()` subsequently reaches `SIT_SLEEP_IS_SITTING` / `SIT_SLEEP_IS_SLEEPING` (`:3515`), `changes->GetWornItem(BO_SHIELD, false)` (`:3499`) returns `nullptr`, yet lines `3522-3525` (and `3542-3545`) omit `if (wornShield && wornShield->GetExtraDataList())` (unlike `if (wornTorch && ...)` at `:3531, :3551`) and fault on `wornShield->GetExtraDataList()->m_item` whenever `pShield->GetExtraDataList()` remains non-null. Lines `3478`, `3488`, `3519`, `3521`, `3539`, and `3541` also dereference `pTarget`, `pCurrentFurniture`, `target`, and `target->GetCurrentAIProcess()` without null guards, and leak heap-allocated `wornShield`/`wornTorch` (`InventoryChanges.cpp:4540`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0** (`HighProcess.cpp:3503-3507,3536`): Arrival tick clears `EXTRA_WORN` on `pShield` and enters `SitOrSleep(apActor)`.\n- **T1** (`HighProcess.cpp:3499,3515`): Completion tick sets `wornShield = 0` (`GetWornItem(BO_SHIELD, false)`).\n- **T2** (`HighProcess.cpp:3522-3525`): `wornShield->GetExtraDataList()->m_item` dereferences `nullptr` (`0xC0000005`); disabling/deleting the victim mid-feed likewise faults at `:3519`/`:3478`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Run `Oblivion64.exe --guard-heap 1` with a vampire NPC wearing a damaged/enchanted shield executing `PTYPE_VAMPIRE_FEED` on a sleeping NPC -> confirm `0xC0000005` at `HighProcess.cpp:3525`.\n2. Repeat without shield and run `<victim>.disable` mid-feed -> confirm `0xC0000005` at `HighProcess.cpp:3519`.\n\n## Proposed Fix & Ripple Surface\n- Guard `if (wornShield && wornShield->GetExtraDataList())` at `HighProcess.cpp:3524,3544` and `delete wornShield; delete wornTorch;` before every exit after `:3500`.\n- Null-guard `pTarget` (`:3478`), `pCurrentFurniture` (`:3488`), `target`, and `target->GetCurrentAIProcess()` (`:3519-3521, :3539-3541`), and verify `LowProcess::ProcessVampireFeed` (`LowProcess.cpp:3942`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpa-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: HighProcess::ProcessGreet clears pHeadingTarget's pGreetActor at HighProcess.cpp:4459 on normal greet completion, HighProcess::RunDetection resets plastDetected = 0 at HighProcess.cpp:11247 on subsequent detection passes, and HighProcess::FadeUpdate clears pTeleportFadeRef = 0 at HighProcess.cpp:11366 when fAlpha drops below 0.0f.",
+          "2. Caller/Precondition defense (FP-004): Can pGreetActor, plastDetected, or pTeleportFadeRef ever hold a dynamic 0xFFxxxxxx or deletable TESObjectREFR* across ~TESObjectREFR teardown into HighProcess::SaveGame or FadeUpdate?",
+          "3. Thread/ABI/Swizzle defense (FP-001, FP-010, FP-011): Check whether TESForm::GetTemporary() prevents deletion of greeted/detected actors or whether LoadGame/InitLoadGame two-phase swizzling cleans up HighProcess::Revert omissions.",
+          "4. Upstream Deduplication defense: Check overlap with S-4/G-167 (EXTRA_HEAD_TRACK_TARGET), S-108 (ExtraPackage/ExtraFollower & PlayerCharacter HeadTrackingTargets), S-126 (Actor::pMyKiller/pDialogueItemTarget), and S-136 (PlayerCharacter raw pointers)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. None of the three normal-completion resets executes when the referenced actor/door is killed/interrupted and purged first: (a) pPlayer permanently owns a HighProcess (never downgraded to LowProcess) and pPlayer's pGreetActor persists indefinitely across cell transitions and pcb whenever a greeting 0xFFxxxxxx NPC is killed or left behind mid-greet before reaching HighProcess.cpp:4459; (b) plastDetected (:10725, :11029) persists whenever the detector dies, becomes unconscious/disabled, has detection paused, or saves on the same frame before RunDetection (:11247) runs again; (c) pTeleportFadeRef (:11283) persists across the multi-frame fade-out window until fAlpha < 0.0f (:11362). 2. ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3495-3630) has zero scrub lines for pGreetActor, plastDetected, or pTeleportFadeRef (and never visits pPlayer at all because pPlayer is removed from HighReferenceProcessList at PlayerCharacter.cpp:4446). 3. Per FP-010, 0xFFxxxxxx PlaceAtMe/leveled/summoned refs are freed by pcb / UnLoadAllTempData, causing HighProcess::SaveGame (HighProcess.cpp:4510-4520) to execute GetFormID() on freed heap pages (0xC0000005 under --guard-heap 1 or corrupt .ess FormID) and FadeUpdate (:11368) to invoke virtual ptempref->Activate(...) on freed memory. Furthermore, HighProcess::Revert (:2024-2096) omits clearing pGreetActor, plastDetected, pTeleportFadeRef, pDialogTarget, pDetectedActorList, and TempDetectList \u2014 leaving pre-load dangling pointers on persistent actors without change records in the target save \u2014 while HighProcess::InitLoadGame (:2004-2009) leaves HeadTrackingTargetFlags[i] == true when GetFormByNumericID returns nullptr. 4. None of S-4, S-108, S-126, S-136, or any open PR covers pGreetActor, plastDetected, or pTeleportFadeRef."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess raw pointers pGreetActor, plastDetected, and pTeleportFadeRef survive pointee deletion and Revert, causing SaveGame and FadeUpdate UAF",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:4368-4369,342-345): A dynamic 0xFFxxxxxx NPC (spawned via PlaceAtMe or leveled list) begins greeting pPlayer (or a persistent NPC), setting pPlayer->GetCurrentAIProcess()->pGreetActor = apActor (similarly DetectActor :10725 sets plastDetected and FadeOut :11283 sets pTeleportFadeRef).",
+          "T1 (src/Oblivion/AI/ProcessLists.cpp:3495-3630): Before the spawned NPC cleanly finishes its greeting, it is killed/interrupted and purged via cell transition + pcb (UnLoadAllTempData), invoking ~TESObjectREFR -> ProcessLists::ReferDestructorNullOut, which never scrubs pGreetActor, plastDetected, or pTeleportFadeRef.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:4510-4520 & 11365-11368): Executing save invokes HighProcess::SaveGame, which dereferences freed pGreetActor / plastDetected / pTeleportFadeRef via ((TESForm*)ptr)->GetFormID() -> immediate 0xC0000005 UAF crash under --guard-heap 1 (or garbage FormID serialized into .ess); FadeUpdate (:11368) invokes virtual Activate on freed pTeleportFadeRef.",
+          "T3 (src/Oblivion/AI/HighProcess.cpp:2004-2009,2024-2096): On LoadGame, HighProcess::Revert also fails to clear pGreetActor, plastDetected, pTeleportFadeRef, pDialogTarget, pDetectedActorList, and TempDetectList (leaving stale pre-load pointers on persistent actors absent from the loaded save's change records) and leaks pgreettopic, pLipSynicAnim, and pLeveledSpellList, while InitLoadGame leaves HeadTrackingTargetFlags[i] wedged true when HeadTrackingTargets[i] resolves to nullptr."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe --guard-heap 1 and load any save.",
+            "2. Open console and spawn a dynamic 0xFFxxxxxx NPC next to the player (e.g. player.placeatme 00023F2A 1 or any non-hostile talking NPC base FormID) and close console briefly until the NPC initiates its greeting toward the player (writing pPlayer->GetCurrentAIProcess()->pGreetActor).",
+            "3. Mid-greeting (before the NPC finishes speaking/head-tracking), open console, select the spawned 0xFFxxxxxx NPC, run kill and disable, move to an isolated cell via coc TestingHall, and execute pcb to purge and free the 0xFFxxxxxx actor.",
+            "4. Run save uaf_highprocess_greet in console to trigger PlayerCharacter::SaveGame -> HighProcess::SaveGame (HighProcess.cpp:4510-4511)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 UAF access violation at HighProcess::SaveGame (HighProcess.cpp:4511) reading GetFormID() from the unmapped guard-heap page of pGreetActor (or savescan reporting an invalid/freed FormID in the player's HighProcess record without --guard-heap 1).",
+          "falsifying_oracle": "pGreetActor, plastDetected, and pTeleportFadeRef are observed nulled prior to HighProcess::SaveGame / FadeUpdate across 10/10 --guard-heap 1 runs and savescan reports clean .ess records."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.h:759-760,877-878 & src/Oblivion/AI/HighProcess.cpp:2004-2009,2024-2096",
+            "reason": "Sibling HighProcess raw-pointer/state fields TempDetectList, pArraylastFourObjects[4], pDialogTarget, pDetectedActorList, HeadTrackingTargetFlags[5] (left true on null GetFormByNumericID in InitLoadGame), and owned pointers pgreettopic, pLipSynicAnim, pLeveledSpellList (leaked in Revert)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::ReferDestructorNullOut (3495-3630) & src/Oblivion/AI/HighProcess.cpp:HighProcess::Revert (2024-2096)",
+            "reason": "ReferDestructorNullOut must scrub pGreetActor, plastDetected, pTeleportFadeRef, TempDetectList, and pArraylastFourObjects across all HighProcess instances INCLUDING pPlayer (absent from HighReferenceProcessList, overlapping S-108 player scrub gap), and HighProcess::Revert must clear all raw ref pointers and free owned heap members."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Un-scrubbed `HighProcess` Raw Pointers (`pGreetActor`, `plastDetected`, `pTeleportFadeRef`) Cause `SaveGame` & `FadeUpdate` UAF\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001`, `PB-003` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`HighProcess` stores non-owning raw `TESObjectREFR*` members `pGreetActor` (`src/Oblivion/AI/HighProcess.h:806`), `plastDetected` (`:765`), and `pTeleportFadeRef` (`:876`) and dereferences them in `HighProcess::SaveGame` (`HighProcess.cpp:4510-4520`, calling `((TESForm*)ptr)->GetFormID()`) and `HighProcess::FadeUpdate` (`:11365-11368`, calling virtual `ptempref->Activate(...)`). Neither `ProcessLists::ReferDestructorNullOut` (`src/Oblivion/AI/ProcessLists.cpp:3495-3630`) nor `HighProcess::Revert` (`HighProcess.cpp:2024-2096`) ever scrubs these three pointers. Notably, when any dynamic `0xFFxxxxxx` NPC greets `pPlayer` (`HighProcess.cpp:4369`), `pPlayer`'s permanent `HighProcess` caches `pGreetActor = apActor`; if that NPC dies/interrupts mid-greet and is purged by `pcb` / cell eviction, the next `save` deterministically faults on freed memory (`0xC0000005` under `--guard-heap 1` or `.ess` FormID corruption). `HighProcess::Revert` also omits clearing `pDialogTarget`, `pDetectedActorList`, and `TempDetectList` (and leaks `pgreettopic`, `pLipSynicAnim`, and `pLeveledSpellList`), while `HighProcess::InitLoadGame` (`:2004-2009`) leaves `HeadTrackingTargetFlags[i] == true` when `HeadTrackingTargets[i]` resolves to `nullptr`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0** (`HighProcess.cpp:4368-4369`): Dynamic `0xFFxxxxxx` NPC greets `pPlayer`, setting `pPlayer->GetCurrentAIProcess()->pGreetActor`.\n- **T1** (`ProcessLists.cpp:3495-3630`): NPC is killed/disabled mid-greet and destroyed by `coc` + `pcb`; `ReferDestructorNullOut` omits `pGreetActor` (and skips `pPlayer`).\n- **T2** (`HighProcess.cpp:4510-4511`): `save` calls `((TESForm*)this->pGreetActor)->GetFormID()` on freed memory (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, load any save, spawn a talking NPC (`player.placeatme 00023F2A 1`), wait for greeting start.\n2. Mid-greeting, `kill` + `disable` the spawned ref, run `coc TestingHall`, `pcb`, and `save uaf_highprocess_greet` -> confirm `0xC0000005` at `HighProcess.cpp:4511`.\n\n## Proposed Fix & Ripple Surface\n- Scrub `pGreetActor`, `plastDetected`, `pTeleportFadeRef`, `TempDetectList`, and `pArraylastFourObjects` in `ProcessLists::ReferDestructorNullOut` across all `HighProcess` actors **including `pPlayer`**.\n- Clear `pGreetActor`, `plastDetected`, `pTeleportFadeRef`, `pDialogTarget`, `pDetectedActorList`, and `TempDetectList` (and `delete` `pgreettopic`, `pLipSynicAnim`, `pLeveledSpellList`) in `HighProcess::Revert`, and clear `HeadTrackingTargetFlags[i] = false` when `HeadTrackingTargets[i] == nullptr` in `HighProcess::InitLoadGame`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

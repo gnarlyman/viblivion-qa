@@ -1,0 +1,222 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5pl-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: MobileObject::~MobileObject (src/Oblivion/AI/MobileObject.cpp:134-135) calls g_processManager.RemoveReference(this, (PROCESS_TYPE)this->pCurrentProcess->GetProcessLevel()) whenever !GetTemporary() && pCurrentProcess != nullptr. As long as pCurrentProcess remains a MiddleLowProcess until ~MobileObject runs, ~MobileObject unlinks the actor from MiddleLowReferenceProcessList before freeing memory, preventing a UAF even if UpdateMiddleLowList failed to unlink it earlier.",
+          "2. Caller/Precondition defense (FP-004): Block 7 notes that normal TESObjectREFR::Disable() and ChangeProcessLevelTempList:1934 call RemoveReference(this, PROCESS_TYPE_MIDDLE_LOW) directly. The packet omits the implementations of MobileObject::DeleteCurrentProcess, MobileObject::SetProcessLevel, TESObjectREFR::Disable, and TESForm::SetDelete, leaving unproven whether any reachable caller in Oblivion64.exe can set bFlag11 (FORM_Disabled), set bFlag5 (FORM_Deleted), or null/demote pCurrentProcess while leaving the actor in MiddleLowReferenceProcessList.",
+          "3. Thread/ABI/Swizzle defense (FP-010): GetTemporary() checks FORM_Temporary (0x4000), not 0xFFxxxxxx dynamic refs, so normal PlaceAtMe actors execute the !GetTemporary() cleanup block in ~MobileObject unless pCurrentProcess was already nulled or switched to PROCESS_TYPE_LOW."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "The copy-paste defect at src/Oblivion/AI/ProcessLists.cpp:457-462 (fetching PROCESS_TYPE_LOW instead of using pList for PROCESS_TYPE_MIDDLE_LOW) is locally unambiguous, and ReferenceProcessList::RemoveReference (src/Oblivion/AI/ReferenceProcessList.cpp:360-362) calls apActor->DeleteCurrentProcess() after unlinking. However, Block 5 T1 cites no file:line entry point, and MobileObject::~MobileObject (MobileObject.cpp:134-135) prevents a UAF unless pCurrentProcess is already nullptr or non-MIDDLE_LOW prior to destruction. Inspecting DeleteCurrentProcess/SetProcessLevel and Disable/SetDelete is strictly decisive between MINT_S_ISSUE (UAF vs stuck-list/LOW-strip bug with an exact standalone T1 repro) and DORMANT_BY_CALLERS (FP-004)."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/Oblivion/AI/MobileObject.cpp",
+          "symbol_or_lines": "MobileObject::DeleteCurrentProcess and MobileObject::SetProcessLevel",
+          "decisive_question": "Can DeleteCurrentProcess or SetProcessLevel null or change pCurrentProcess without calling g_processManager.RemoveReference(this, PROCESS_TYPE_MIDDLE_LOW), leaving an actor in MiddleLowReferenceProcessList where ~MobileObject skips RemoveReference?"
+        },
+        {
+          "path": "src/TESShared/TESObjectREFR.cpp",
+          "symbol_or_lines": "TESObjectREFR::Disable and SetDelete",
+          "decisive_question": "Do Disable() or SetDelete(true) (including integrated OBSE DeleteReference / console MarkForDelete) leave a MiddleLow actor in MiddleLowReferenceProcessList with FORM_Disabled (bit 11) or FORM_Deleted (bit 5) set so UpdateMiddleLowList::TempList (ProcessLists.cpp:404) is reachable?"
+        },
+        {
+          "path": "src/Oblivion/AI/ProcessLists.cpp",
+          "symbol_or_lines": "520-565 and 1915-1948",
+          "decisive_question": "How do UpdateMiddleHighList (TempList removal and transient deletion) and ChangeProcessLevelTempList unlink or demote actors compared to UpdateMiddleLowList?"
+        }
+      ]
+    },
+    {
+      "packet_id": "PKT-w81c5pl-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Actor inherits from TESObjectREFR, so after Actor::~Actor invokes NullOutActorInCrimeList(this) (Actor.cpp:11071), TESObjectREFR::~TESObjectREFR invokes NullOutReferenceInCrimeList(this) (TESObjectREFR.cpp:3212) as a second scrub pass over GlobalCrimeListArray[0..5].",
+          "2. Caller/Precondition defense (FP-004): Actor::~Actor skips NullOutActorInCrimeList when unloading is true (Actor.cpp:11064), and TESObjectREFR::~TESObjectREFR skips NullOutReferenceInCrimeList when GetTemporary() is true (TESObjectREFR.cpp:3207); during full world teardown/Revert, GlobalCrimeListArray is cleared wholesale.",
+          "3. Thread/ABI/Swizzle defense (FP-003): NullOutActorInCrimeList contains an #if OBLIVION_VERSION < OBLIVION_1_2_0214 branch (ProcessLists.cpp:1233) that rescans the same list via plist = this->GlobalCrimeListArray[i]; pHead = plist;."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense refuted: In NullOutActorInCrimeList (ProcessLists.cpp:1236-1239), Oblivion64.exe compiles v1.2.0416 (#else branch), executing i = 0; break; when a crime matches at i == 0 (CRIME_TYPE_STEAL), after which the outer for (SInt32 i = 0; i < 6; i++) loop increments i to 1 and abandons all remaining nodes in GlobalCrimeListArray[0]. TESObjectREFR::~TESObjectREFR -> NullOutReferenceInCrimeList (ProcessLists.cpp:1957) only tests pcrime->GetCrimeTarget() == apRef; it never checks GetCriminal() == apRef and never calls RemoveActorKnowList, so any second steal crime where the dying actor is pcriminal or in pActorsknowofCrime survives untouched. Furthermore, NullOutReferenceInCrimeList itself assigns pHead = plist; inside for (...; pHead = pHead->m_pkNext) (lines 1954, 1962), advancing past and skipping the newly promoted head node whenever the head crime is deleted (leaving a dangling pcrimetarget when two consecutive head crimes target the same ref, or three steal crimes target the same actor). 2. Caller/FP-010 defense refuted: During gameplay cell eviction (pcb / UnLoadAllTempData), unloading is false and 0xFFxxxxxx PlaceAtMe actors have GetTemporary() == false (FP-010), destroying the actor while GlobalCrimeListArray remains live. 3. Crime::SaveGame (AlarmPackage.cpp:344, 348, 367) unconditionally dereferences pcrimetarget->GetFormID(), pcriminal->GetFormID(), and pActorsknowofCrime m_item->GetFormID()."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::NullOutActorInCrimeList and NullOutReferenceInCrimeList skip surviving Crime records on actor/ref teardown, arming UAF in Crime::SaveGame",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/ProcessLists.cpp:2631): Two CRIME_TYPE_STEAL (0) Crime records are inserted into GlobalCrimeListArray[0] involving a 0xFFxxxxxx dynamic cell-temp Actor A \u2014 first C2 where A is a witness in pActorsknowofCrime (or pcriminal), then head node C1 where A is pcriminal (or pcrimetarget).",
+          "T1 (src/Oblivion/AI/Actor.cpp:11064-11071): Player leaves the cell and purges cell buffers (pcb / UnLoadAllTempData); unloading is false, so Actor::~Actor calls g_processManager.NullOutActorInCrimeList(A).",
+          "T2 (src/Oblivion/AI/ProcessLists.cpp:1229-1239): At i == 0, NullOutActorInCrimeList matches head crime C1, removes and deletes C1, and executes i = 0; break;. The outer for (SInt32 i = 0; i < 6; i++) loop increments i to 1, skipping C2 in GlobalCrimeListArray[0] without deleting C2 or calling C2->RemoveActorKnowList(A).",
+          "T3 (src/TESShared/TESObjectREFR.cpp:3207-3212, src/Oblivion/AI/ProcessLists.cpp:1954-1963): TESObjectREFR::~TESObjectREFR runs NullOutReferenceInCrimeList(A), which ignores pcriminal and pActorsknowofCrime completely (and for pcrimetarget refs, skips the promoted head node via pHead = plist followed by pHead = pHead->m_pkNext). A is freed while C2 retains raw Actor* A.",
+          "T4 (src/Oblivion/AI/ProcessLists.cpp:1645, src/Oblivion/AI/AlarmPackage.cpp:344-367): Saving the game invokes ProcessLists::SaveGame -> Crime::SaveGame on C2, calling GetFormID() on freed Actor* A and faulting with 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with --guard-heap 1, start or load any game, and coc ICMarketDistrictJensines.",
+            "Spawn a dynamic non-persistent witness/actor via player.PlaceAtMe 00023F2A 1 (note spawned 0xFFxxxxxx RefID <A>) and allow 1-2 seconds for AI detection.",
+            "Steal one owned item on the counter while detected by <A> and Jensine (recording CRIME_TYPE_STEAL C2 in GlobalCrimeListArray[0] with <A> in pActorsknowofCrime), then command <A>.Activate <SecondOwnedItemRef> 1 while detected by Jensine (prepending CRIME_TYPE_STEAL C1 at GlobalCrimeListArray[0] head with pcriminal == <A>).",
+            "Run coc TestingHall, then run pcb in the console to evict ICMarketDistrictJensines and destroy <A>, then run save s_crime_scrub_uaf."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation in Crime::SaveGame (src/Oblivion/AI/AlarmPackage.cpp:348 or :367) dereferencing freed Actor* pcriminal or pActorsknowofCrime entry during save.",
+          "falsifying_oracle": "save s_crime_scrub_uaf completes without access violation across 5/5 --guard-heap 1 runs and savescan confirms zero unresolvable 0xFFxxxxxx FormIDs in the Process Lists Class global crime section."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:RemoveAllCrimesforAnActor",
+            "reason": "Correctly uses a while loop advancing pitem = pitem->m_pkNext only in the non-removal branch and resetting pitem = pGlobalCrimeList on removal; reference pattern for both NullOutActorInCrimeList and NullOutReferenceInCrimeList."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/AlarmPackage.cpp:AlarmPackage::RemoveCrime",
+            "reason": "NullOutActorInCrimeList (ProcessLists.cpp:1232) and NullOutReferenceInCrimeList (ProcessLists.cpp:1960) execute delete pcrime without scrubbing active AlarmPackage::pCrimeList pointers referencing pcrime."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessLists::NullOutActorInCrimeList and NullOutReferenceInCrimeList skip surviving Crime records on actor/ref teardown\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::NullOutActorInCrimeList` (`src/Oblivion/AI/ProcessLists.cpp:1215-1250`) and `ProcessLists::NullOutReferenceInCrimeList` (`src/Oblivion/AI/ProcessLists.cpp:1949-1966`) fail to scrub all matching `Crime*` nodes from `GlobalCrimeListArray[0..5]` when an `Actor` or `TESObjectREFR` is destroyed:\n1. In `NullOutActorInCrimeList` (`ProcessLists.cpp:1236-1239`), deleting a crime executes `i = 0; break;` inside `for (SInt32 i = 0; i < 6; i++)`. The loop increment immediately advances `i` to `1`, abandoning all remaining crimes in `GlobalCrimeListArray[0]` (`CRIME_TYPE_STEAL`) without deleting matching entries or calling `RemoveActorKnowList(apActor)`.\n2. In `NullOutReferenceInCrimeList` (`ProcessLists.cpp:1954-1963`), deleting a matching crime sets `pHead = plist;` inside `for (...; pHead = pHead->m_pkNext)`, immediately skipping the newly promoted head node whenever the previous head node was removed (and `NullOutReferenceInCrimeList` never checks `pcriminal` or `pActorsknowofCrime`).\n\nSurviving `Crime` objects retain dangling `Actor*` / `TESObjectREFR*` pointers that fault in `Crime::SaveGame` (`src/Oblivion/AI/AlarmPackage.cpp:344-367`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/ProcessLists.cpp:2631`):** Two `CRIME_TYPE_STEAL` (`0`) records are added to `GlobalCrimeListArray[0]` referencing dynamic `0xFFxxxxxx` `Actor* A` (`C2` with `A` in `pActorsknowofCrime` or `pcriminal`, and head `C1` with `pcriminal == A`).\n- **T1 (`src/Oblivion/AI/Actor.cpp:11064-11071`):** Cell eviction (`pcb`) destroys `A` with `unloading == false`, calling `NullOutActorInCrimeList(A)`.\n- **T2 (`src/Oblivion/AI/ProcessLists.cpp:1229-1239`):** At `i == 0`, `C1` is deleted and `i = 0; break;` causes `for (...; i++)` to jump to `i = 1`, leaving `C2` unscrubbed in `GlobalCrimeListArray[0]`.\n- **T3 (`src/TESShared/TESObjectREFR.cpp:3212`, `src/Oblivion/AI/ProcessLists.cpp:1957`):** `NullOutReferenceInCrimeList(A)` ignores `pcriminal` and `pActorsknowofCrime` (and skips promoted head nodes for `pcrimetarget`). `A` is freed.\n- **T4 (`src/Oblivion/AI/AlarmPackage.cpp:348,367`):** `save` runs `ProcessLists::SaveGame` -> `Crime::SaveGame`, calling `GetFormID()` on freed `A` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, enter `coc ICMarketDistrictJensines`, and spawn a dynamic NPC `<A>` via `player.PlaceAtMe 00023F2A 1`.\n2. Trigger one detected player theft (`C2` with `<A>` as witness) and one detected theft by `<A>` via `<A>.Activate <OwnedItemRef> 1` (`C1` at head of `GlobalCrimeListArray[0]`).\n3. Run `coc TestingHall`, execute `pcb`, and run `save s_crime_scrub_uaf`.\n4. **Oracle:** Deterministic `0xC0000005` AV in `Crime::SaveGame` reading freed `Actor*`.\n\n## Proposed Fix & Ripple Surface\n- Rewrite both loops using the `while` cursor pattern from `ProcessLists::RemoveAllCrimesforAnActor` (`ProcessLists.cpp:2185-2202`), only advancing `pHead = pHead->m_pkNext` when the current node is not removed.\n- Audit `AlarmPackage::pCrimeList` (`AlarmPackage::RemoveCrime`) so active `AlarmPackage` instances cannot retain freed `Crime*` pointers deleted during actor/ref teardown."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5pl-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: When GlobalTempEffectList is empty, GlobalTempEffectList.m_item.m_pObject is nullptr, so reading GlobalCrimeListArray[6] loads nullptr and while (pGlobalCrimeList) exits cleanly without faulting.",
+          "2. Caller/Precondition defense (FP-004): Dialogue/package condition evaluation in Script::GetCrimeConditionFunction (src/TESShared/TESConditionFunctions.cpp:1510-1515) explicitly bounds-checks if (iType > -1 && iType < 6) before calling IsCrimeinGlobalCrimeList, and the console compiler might validate literal crime-type arguments.",
+          "3. Thread/ABI/Swizzle defense (FP-006): Crime type is an enum/integer parameter rather than a truncated 64-bit pointer."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle/layout defense refuted: In ProcessLists.h:395-396, GlobalCrimeListArray[6] (6 x 8-byte pointers) is immediately followed with 0 padding on x64 by GlobalTempEffectList (offset +0x00: NiPointer<BSTempEffect> m_item). Whenever any BSTempEffect is active in GlobalTempEffectList (weapon hit decal, magic hit effect, particle), GlobalCrimeListArray[6] reads the non-null BSTempEffect* P as BSSimpleList<Crime*>*. Iteration 1 of IsCrimeinGlobalCrimeList (ProcessLists.cpp:2680-2684) reads P+0x00 (BSTempEffect's non-null .rdata __vfptr) as Crime* pcrime and loads P+0x08 (NiRefObject::m_uiRefCount combined with P+0x0C float fLifetime, e.g. 0x3F80000000000001) as m_pkNext; pcrime->GetCrimeType() == 6 on .rdata vtable bytes evaluates false, and Iteration 2 dereferences m_pkNext at line 2680 with an immediate 0xC0000005 AV. 2. Caller defense refuted: Script::GetCrimeKnownFunction (TESScriptFunctions.cpp:7141-7152) and Script::ParseParameters (TESScript.cpp:1778-1785) read an unchecked SInt16 from compiled script bytecode (or OBSE expression/variable arguments and console input) and pass (TESPackage::CRIME_TYPE)6 directly to IsCrimeinGlobalCrimeList. Furthermore, GetCrimeByIndex (ProcessLists.cpp:679) lacks any bounds check on .ess crime type bytes."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Off-by-one <= CRIME_TYPE_COUNT bounds check in ProcessLists::IsCrimeinGlobalCrimeList reads GlobalTempEffectList as Crime list and crashes",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/ProcessLists.h:395-396): Any active temporary effect (decal/magic hit shader) populates g_processManager.GlobalTempEffectList.m_item with a non-null BSTempEffect* immediately adjacent to GlobalCrimeListArray[0..5] on x64.",
+          "T1 (src/TESShared/TESScript.cpp:1778-1785, src/TESShared/TESScriptFunctions.cpp:7141-7152): Script::GetCrimeKnownFunction parses crime-type parameter iCrime = 6 (via console, integrated OBSE expression, or .esp compiled SCTD bytecode) and calls g_processManager.IsCrimeinGlobalCrimeList(..., (TESPackage::CRIME_TYPE)6, 0, -1).",
+          "T2 (src/Oblivion/AI/ProcessLists.cpp:2675-2683): IsCrimeinGlobalCrimeList evaluates (SInt32)aeType <= 6 as true, reads GlobalCrimeListArray[6] (aliasing GlobalTempEffectList.m_item, a BSTempEffect*), loads BSTempEffect::__vfptr (+0x00) as Crime* pcrime, and loads NiRefObject::m_uiRefCount/fLifetime (+0x08) as m_pkNext.",
+          "T3 (src/Oblivion/AI/ProcessLists.cpp:2680): After pcrime->GetCrimeType() == 6 fails on .rdata vtable bytes, loop iteration 2 calls pGlobalCrimeList->GetItem() on the non-pointer m_uiRefCount/fLifetime value (e.g. 0x3F80000000000001), faulting with 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (or minimal .esp / OBSE eval script invoking GetCrimeKnown with crime type 6 if console literal parser clamps 6)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 and load any save or start a new game.",
+            "Strike a wall/floor with a weapon or cast a targeted spell so at least one BSTempEffect (decal/hit effect) is live in GlobalTempEffectList.",
+            "Open the console and run `player.GetCrimeKnown 6 player player` (or ` Let i := 6 ` / ` eval player.GetCrimeKnown i player player ` via integrated x64 OBSE, or trigger a 1-record minimal .esp script with SCTD parameter SInt16 = 6 for GetCrimeKnown)."
+          ],
+          "confirming_oracle": "Immediate deterministic 0xC0000005 read access violation inside ProcessLists::IsCrimeinGlobalCrimeList (src/Oblivion/AI/ProcessLists.cpp:2680-2684) dereferencing BSTempEffect::m_uiRefCount / vtable fields.",
+          "falsifying_oracle": "IsCrimeinGlobalCrimeList rejects aeType == 6 and returns false cleanly with an active GlobalTempEffectList entry present."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:GetCrimeinGlobalCrimeList and ProcessLists::GetNumberofCrimes",
+            "reason": "Lines 1431, 1453, and 2208 contain the exact same <= TESPackage::CRIME_TYPE_COUNT (<= 6) off-by-one OOB read into GlobalTempEffectList."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:GetCrimeIndex and ProcessLists::GetCrimeByIndex",
+            "reason": "Lines 660 and 679 index GlobalCrimeListArray[aeType] with zero bounds checking on aeType."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptFunctions.cpp:Script::GetCrimeKnownFunction and src/Oblivion/AI/AlarmPackage.cpp:AlarmPackage::LoadGame",
+            "reason": "Callers forwarding unvalidated SInt16 script bytecode / .ess char ccrimeType values into ProcessLists crime lookups without the < 6 guard used by Script::GetCrimeConditionFunction (TESConditionFunctions.cpp:1510)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Off-by-one `<= CRIME_TYPE_COUNT` bounds check in `ProcessLists` crime lookups causes OOB type-confusion crash\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::GlobalCrimeListArray` (`src/Oblivion/AI/ProcessLists.h:395-396`) has 6 elements (`0..5`, `TESPackage::CRIME_TYPE_COUNT == 6`), immediately followed in `ProcessLists` memory layout by `BSSimpleList<NiPointer<BSTempEffect>> GlobalTempEffectList`. `ProcessLists::IsCrimeinGlobalCrimeList` (`src/Oblivion/AI/ProcessLists.cpp:2675`), both `GetCrimeinGlobalCrimeList` overloads (`:1431, :1453`), and `GetNumberofCrimes` (`:2208`) check `aeType <= 6` instead of `aeType < TESPackage::CRIME_TYPE_COUNT` (while `GetCrimeIndex` at `:660` and `GetCrimeByIndex` at `:679` omit bounds checks altogether).\n\n`Script::GetCrimeKnownFunction` (`src/TESShared/TESScriptFunctions.cpp:7141-7152`) passes an unchecked `SInt16` crime type (`src/TESShared/TESScript.cpp:1780`) directly to `IsCrimeinGlobalCrimeList`. When `aeType == 6` and `GlobalTempEffectList` is non-empty, `GlobalCrimeListArray[6]` aliases `GlobalTempEffectList.m_item` (`BSTempEffect*`), reading its `.rdata` vtable pointer at `+0x00` as `Crime*` and its `NiRefObject::m_uiRefCount` / `fLifetime` bytes at `+0x08` as `m_pkNext`, faulting on iteration 2.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/ProcessLists.h:395-396`):** A weapon decal or spell hit populates `GlobalTempEffectList.m_item` with a live `BSTempEffect*`.\n- **T1 (`src/TESShared/TESScript.cpp:1780`, `src/TESShared/TESScriptFunctions.cpp:7150`):** `GetCrimeKnown` passes `iCrime = 6` to `IsCrimeinGlobalCrimeList`.\n- **T2 (`src/Oblivion/AI/ProcessLists.cpp:2675-2683`):** `aeType <= 6` passes; `GlobalCrimeListArray[6]` loads `BSTempEffect*`, reading `__vfptr` as `Crime*` and `+0x08` (`m_uiRefCount` / `fLifetime`) as `m_pkNext`.\n- **T3 (`src/Oblivion/AI/ProcessLists.cpp:2680`):** Iteration 2 dereferences the corrupted `m_pkNext` address (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, load any game, and hit a wall/surface with a weapon to create a live `BSTempEffect` decal.\n2. Run `player.GetCrimeKnown 6 player player` (or OBSE variable evaluation / minimal `.esp` `SCTD` script calling `GetCrimeKnown` with `SInt16 = 6`).\n3. **Oracle:** Immediate `0xC0000005` read AV in `ProcessLists::IsCrimeinGlobalCrimeList`.\n\n## Proposed Fix & Ripple Surface\n- Change `<= 6` / `<= TESPackage::CRIME_TYPE_COUNT` to `< TESPackage::CRIME_TYPE_COUNT` in `IsCrimeinGlobalCrimeList`, both `GetCrimeinGlobalCrimeList` overloads, and `GetNumberofCrimes`, and add `aeType >= 0 && aeType < TESPackage::CRIME_TYPE_COUNT` bounds checks to `GetCrimeIndex` and `GetCrimeByIndex`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5pl-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense (FP-008): TESSaveLoadGame::CreateBuffer(isize) might dynamically resize on SaveGameData writes, or LoadGlobalData might clear stale records via Revert.",
+          "2. Caller/Precondition defense (FP-004): Accumulating > 65,535 bytes of Crime records (~1,524 unwitnessed crimes, or ~275 crimes with 50 witnesses) requires long outlaw playthroughs or heavy modded crime volume.",
+          "3. Upstream deduplication defense: Other UInt16 GetSaveSize overflows are already tracked in S-1 (ExtraDataList), S-65 (SaveGlobals), S-85 (InventoryChanges), S-110 (TES), and S-138 (PlayerCharacter)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Slab defense refuted: Per FP-008 and SAVE_GLOBAL_SECTION (src/TESShared/TESSaveLoadGame.cpp:7201-7214, 7267), CreateBuffer(isize) allocates a fixed non-reallocating slab sized strictly by UInt16 ProcessLists::GetSaveSize() (src/Oblivion/AI/ProcessLists.cpp:1254-1268). When total Crime payload exceeds 65,535 bytes, UInt16 isize wraps modulo 65,536 (e.g. 65,741 -> 205 bytes), CreateBuffer(205) allocates an undersized heap slab, and ProcessLists::SaveGame() (ProcessLists.cpp:1632-1654) writes all > 65,535 bytes past the end of pSection (or skips SaveGame entirely if isize wraps to 0). Independently, SaveTempEffectsList() (ProcessLists.cpp:2487-2515) truncates *pcount to UInt16 despite UInt32 GetTempEffectsListSaveSize() (line 2460). 2. Reachability defense refuted: Each witness adds 4 bytes to Crime::GetSaveSize(), so 275 witnessed crimes in a populated/modded cell exceed 65,535 bytes without clearing bounty. 3. Deduplication defense refuted: S-1/S-65/S-85/S-110/S-138 track distinct classes; ProcessLists::GetSaveSize and SaveTempEffectsList are untracked on origin/main."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "UInt16 overflow in ProcessLists::GetSaveSize causes ~64 KB heap buffer overflow in ProcessLists::SaveGame (plus UInt16 count truncation in SaveTempEffectsList)",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/ProcessLists.cpp:2631): GlobalCrimeListArray[0..5] accumulates Crime records whose combined serialized size exceeds 65,535 bytes (16-byte header + N crimes at 39 + 4*W bytes each, e.g., 275 crimes witnessed by 50 actors = 65,741 bytes, or 1,525 single-witness crimes = 65,591 bytes).",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:7267, src/Oblivion/AI/ProcessLists.cpp:1254-1268): Player saves the game; SAVE_GLOBAL_SECTION invokes UInt16 ProcessLists::GetSaveSize(), which wraps modulo 65,536 (e.g., 65,741 -> 205 bytes).",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:7204-7209): SAVE_GLOBAL_SECTION writes the wrapped UInt16 section length (205) to the .ess stream and allocates a 205-byte heap buffer via CreateBuffer(isize).",
+          "T3 (src/Oblivion/AI/ProcessLists.cpp:1632-1654): ProcessLists::SaveGame() serializes all Crime records (65,741 bytes) unconditionally into the 205-byte buffer, overflowing the heap allocation by > 65 KB and triggering an immediate 0xC0000005 write AV under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (or integrated OBSE / @repro loop generating >= 65,536 bytes of witnessed Crime records in GlobalCrimeListArray)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 with a minimal .esp test cell containing 50 witness NPCs and 280 owned items (or run an OBSE/@repro batch spawning 50 witness NPCs and triggering 280 detected thefts/assaults without paying bounty, producing > 65,536 bytes in GlobalCrimeListArray).",
+            "Execute `save s_processlists_savesize_overflow` in the console."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 write access violation inside TESSaveLoadGame::SaveGameData called from ProcessLists::SaveGame / Crime::SaveGame writing past the wrapped CreateBuffer(isize) page-heap slab.",
+          "falsifying_oracle": "save s_processlists_savesize_overflow completes without heap overrun under --guard-heap 1 and reload + savescan verifies intact Process Lists Class framing."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/AlarmPackage.cpp:AlarmPackage::GetSaveSize and src/Oblivion/AI/ProcessLists.cpp:ProcessLists::SaveTempEffectsList",
+            "reason": "AlarmPackage::GetSaveSize (lines 520-529) similarly accumulates Crime list sizes in UInt16, and ProcessLists::SaveTempEffectsList (lines 2487-2515) truncates its serialized temp-effect count header *pcount to UInt16 despite UInt32 GetTempEffectsListSaveSize()."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:SAVE_GLOBAL_SECTION",
+            "reason": "Lines 7201-7214 store GetSize into UInt16 isize and pass it to WRITE_SECTION_SIZE and CreateBuffer(isize) across all 8 global .ess sections (TES, ProcessLists, SpectatorEvents, Sky, QuickKeys, HUDReticle, Interface, Regions)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `UInt16` overflow in `ProcessLists::GetSaveSize` causes ~64 KB heap buffer overflow in `ProcessLists::SaveGame`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::GetSaveSize()` (`src/Oblivion/AI/ProcessLists.cpp:1254-1268`) accumulates the serialized byte size of `GlobalCrimeListArray[0..5]` in a `UInt16` and returns `UInt16` to `SAVE_GLOBAL_SECTION` (`src/TESShared/TESSaveLoadGame.cpp:7201-7214, 7267`). Once accumulated crimes exceed `65,535` bytes (`16` header bytes + `39 + 4*witnesses` bytes per `Crime`), `isize` wraps modulo `65,536`, `CreateBuffer(isize)` allocates an undersized fixed slab, and `ProcessLists::SaveGame()` (`src/Oblivion/AI/ProcessLists.cpp:1632-1654`) writes the full un-clamped payload past the end of the heap buffer (or skips `SaveGame()` completely if `isize` wraps to `0`).\n\nAdditionally, `ProcessLists::SaveTempEffectsList()` (`src/Oblivion/AI/ProcessLists.cpp:2487-2515`) truncates its serialized count header `*pcount` to `UInt16` despite `GetTempEffectsListSaveSize()` (`:2460`) and `TESSaveLoadGame::SaveFinalData` (`src/TESShared/TESSaveLoadGame.cpp:5106-5126`) sizing and writing a `UInt32` buffer.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/ProcessLists.cpp:2631`):** `GlobalCrimeListArray[0..5]` accumulates `> 65,535` serialized bytes of `Crime*` records (e.g., `275` crimes witnessed by `50` NPCs = `65,741` bytes).\n- **T1 (`src/Oblivion/AI/ProcessLists.cpp:1254-1268`):** `ProcessLists::GetSaveSize()` wraps `65,741` modulo `65,536` to `205` bytes.\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:7209,7267`):** `SAVE_GLOBAL_SECTION` writes `205` as the section size and allocates `CreateBuffer(205)`.\n- **T3 (`src/Oblivion/AI/ProcessLists.cpp:1632-1654`):** `ProcessLists::SaveGame()` writes `65,741` bytes into the `205`-byte heap slab (`0xC0000005` write AV under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` / `@repro` crime-accumulation loop generating `> 65,535` bytes of witnessed `Crime` records in `GlobalCrimeListArray`.\n2. Run `save s_processlists_savesize_overflow`.\n3. **Oracle:** Deterministic `0xC0000005` heap buffer overflow write AV inside `TESSaveLoadGame::SaveGameData` during `ProcessLists::SaveGame`.\n\n## Proposed Fix & Ripple Surface\n- Accumulate `ProcessLists::GetSaveSize()` in `UInt32`/`size_t` and clamp serialized crimes in `GetSaveSize()` / `SaveGame()` (and temp effects in `GetTempEffectsListSaveSize()` / `SaveTempEffectsList()`) so written bytes and `UInt16` counts match the `.ess` 16-bit section/count framing without overflowing `CreateBuffer(isize)`.\n- Check `AlarmPackage::GetSaveSize` (`src/Oblivion/AI/AlarmPackage.cpp:520-529`) and remaining `SAVE_GLOBAL_SECTION` callers (`TESSaveLoadGame.cpp:7201`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

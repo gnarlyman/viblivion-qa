@@ -1,4 +1,4 @@
-# Viblivion Static-to-Runtime Vulnerability & Save-Integrity Playbook (`v1.5`)
+# Viblivion Static-to-Runtime Vulnerability & Save-Integrity Playbook (`v1.6`)
 
 Reference defect taxonomy and false-positive filter set for auditing `Oblivion64.exe` (`viblivion` Windows x64 port of *TES IV: Oblivion* v1.2.0416 + integrated native x64 OBSE + Gamebryo/Havok/Vulkan runtime).
 
@@ -109,7 +109,7 @@ Reference defect taxonomy and false-positive filter set for auditing `Oblivion64
 
 ---
 
-## Negative False-Positive Filters (`FP-001` .. `FP-011`)
+## Negative False-Positive Filters (`FP-001` .. `FP-016`)
 
 - **`FP-001` — Valid Two-Phase FormID-in-Pointer Swizzle (`DROP` | Axes: `SAVELOAD_SYMMETRY`, `RAW_PTR_LIFETIME`, `X64_PORT_ABI`):**
   Storing a 32-bit numeric `FormID` in a pointer slot during `LoadGame` (`pForm = (TESForm*)(uintptr_t)id`) is standard vanilla serialization—**not** a bug—when every `LoadGame` exit leaves the slot `nullptr` or queued for `InitLoadGame`, `InitLoadGame` unconditionally resolves/nulls it via `GetFormByNumericID` / `ConvertNumericID`, and nothing dereferences it prior to `InitLoadGame`.
@@ -137,3 +137,9 @@ Reference defect taxonomy and false-positive filter set for auditing `Oblivion64
   On `VIBLIVION` builds, `MemoryHeap::InitHeap` (`MemoryHeap.cpp:430-439`) sets `uiHeapSize = 0` and `bNoPools = 1` and returns early, permanently bypassing `MemoryHeap`'s 28-bit `Block` slab allocator, all `MemoryPool` instances (`g_apPoolsByAddress[addr >> 24]`, 4-byte pool alignment, `DeletePools`), and `DeleteHeap` slab unmapping at `atexit`.
 - **`FP-013` — Permanently-Null `NiTArray::SetAt` Function-Local Static `NiPointer` Sentinel (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`):**
   Function-local `static NiPointer<T> null;` empty-slot sentinels inside `NiTArray<NiPointer<T>>::SetAt` specializations (e.g., `NiD3DPass.cpp:96`, `NiD3DShaderConstantMap.cpp:84`) are default-initialized to `nullptr` and never mutated; their `atexit` destructors check `if (m_pObject)` (false) and never touch destroyed `NiTPool` singletons.
+- **`FP-014` — `Actor::ShouldTalkTo` Dominating Guard Guarantees Non-Null `GetCurrentAIProcess()` (`DROP` | Axes: `RAW_PTR_LIFETIME`):**
+  Because `Actor::ShouldTalkTo` (`Actor.cpp:13037-13038`) immediately returns `false` when `GetCurrentAIProcess() == nullptr`, do not report null `GetCurrentAIProcess()` / `pCurrentProcess` dereferences on straight-line paths unconditionally dominated by `actor->ShouldTalkTo(...) == true` (unless bypassed by a disjunction or separated by re-entrant AI teardown).
+- **`FP-015` — Bilateral `PTYPE_DIALOGUE` `DialoguePackage*` Aliasing Coordinated via `Character::EndDialogue` (`DROP` | Axes: `TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`):**
+  Sharing a created `PTYPE_DIALOGUE` (`0x12`) `DialoguePackage*` across `pconact` and `ptaract` via `PutCreatedPackage(..., false, true)` is coordinated bilateral ownership: `HighProcess::ProcessDialogue` (`HighProcess.cpp:2848-2854`) and `PutCreatedPackage`, `Disable`, `MovetoMiddleHigh`/`MovetoLow`, and `~Actor` invoke `EndInterruptPackage()` -> `Character::EndDialogue()` (`Character.cpp:1624-1703`), clearing both actors' `pCurrentPackage` slots before deleting `pdpack` once prior to `LowProcess::~LowProcess`.
+- **`FP-016` — Uncalled Vanilla Virtual Overrides & Dead Methods With Zero Call Sites (`DROP` | Axes: `ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`):**
+  Require at least one verified live call site (or reachable virtual dispatch site on the base interface) in `Oblivion64.exe` before promoting defects in virtual overrides or helper methods; legacy vanilla methods retained solely via uncalled vtable entries (e.g., `LowProcess::UpdateFollowers` / `HighProcess::UpdateFollowers`) cannot execute at runtime.

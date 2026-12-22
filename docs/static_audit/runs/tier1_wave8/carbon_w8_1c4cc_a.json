@@ -1,0 +1,245 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c4cc-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps Actor::DrinkPotion processes potions asynchronously like Actor::CastScroll, or RemoveMagicItem does not delete apMagicItem during CastCombatMagic, or HandleBuff always zeroes pBuffMagic immediately at line 7481 before any free can occur.",
+          "2. Caller/Precondition defense (FP-004): CombatController::bShowVerboseMessages might be dead debug state unreachable in retail Oblivion64.exe, and pBuffMagic might never be freed outside HandleBuff -> CastCombatMagic.",
+          "3. Thread/ABI/FP-011 defense: Check whether apMagicItem->pMagicItem->GetFullName() or SaveCombatMagicItemID(pBuffMagic) could be benign null-this calls under MSVC x64 FP-011.",
+          "4. Upstream deduplication defense: Check whether any open PR or existing G-/S-issue already fixes CombatController::CastCombatMagic or CombatController::SpellCast."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by Actor.cpp:12826-12829: because CastCombatMagic passes abNow=true at CombatController.cpp:4643, DrinkPotion synchronously calls SetCurrentSpell(apPotion) and ReleaseCast(0) (MagicCaster.cpp:844,852) -> Actor::SpellCast (Actor.cpp:3987) -> CombatController::SpellCast (CombatController.cpp:5862-5879) -> RemoveMagicItem (CombatController.cpp:4158), executing delete apMagicItem before returning to CastCombatMagic:4644. Also StartBuff sets pBuffMagic = apItem (CombatController.cpp:3881), SetStrategy (:2800-2832) never clears pBuffMagic on interruption, and neither SpellCast (:5855-5906) nor RemoveMagicItem (:4137-4159) zeroes pBuffMagic when deleting pChosenBuffMagic. 2. Refuted by TESScriptFunctions.cpp:6203: built-in console command ToggleVerbose (tv) sets bShowVerboseMessages = true in unmodified Oblivion64.exe; furthermore, even without tv, bLastSpellRestore at :4694 is broken for restore potions (comparing freed apMagicItem against already-zeroed pRestoreMagic), and consuming a buff/multi-effect potion while pBuffMagic aliases pChosenBuffMagic (e.g. during Standoff/MagicTimer cooldown, strategy switch, or EquipItem) leaves pBuffMagic dangling for HandleBuff:7469 and SaveGame:1007 -> SaveCombatMagicItemID:1024 without tv. 3. Refuted: apMagicItem and pBuffMagic hold non-null freed heap addresses (not nullptr), so reading ->pMagicItem loads from unmapped freed memory under --guard-heap 1 (FP-011 inapplicable). 4. Refuted: pr_relation is NONE."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "CombatController::CastCombatMagic synchronous DrinkPotion self-deletion UAF and un-scrubbed pBuffMagic alias UAF",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Script/TESScriptFunctions.cpp:6203): Console command tv (ToggleVerbose) sets CombatController::bShowVerboseMessages = true (or for UAF #2 without tv, StartBuff at src/Oblivion/AI/CombatController.cpp:3881 aliases pBuffMagic = pChosenBuffMagic).",
+          "T1 (src/Oblivion/AI/CombatController.cpp:4633-4643): Combatant enters CastCombatMagic(apMagicItem, 0) for a loaded MagicSystem::POTION and calls pAttacker->DrinkPotion(ppotion, 0, true).",
+          "T2 (src/Oblivion/AI/Actor.cpp:12828-12829): DrinkPotion takes the abNow == true branch and synchronously invokes SetCurrentSpell(apPotion) and ReleaseCast(0).",
+          "T3 (src/Oblivion/Magic/MagicCaster.cpp:852 -> src/Oblivion/AI/Actor.cpp:3987 -> src/Oblivion/AI/CombatController.cpp:5855-5879): ReleaseCast invokes Actor::SpellCast -> CombatController::SpellCast, matching DROP_ITEM(pRestoreMagic) or DROP_ITEM(pChosenBuffMagic).",
+          "T4 (src/Oblivion/AI/CombatController.cpp:4137-4158): RemoveMagicItem unlinks the CombatMagicItem, zeroes only pChosen*, and executes delete apMagicItem (never clearing pBuffMagic or stack local apMagicItem).",
+          "T5 (src/Oblivion/AI/CombatController.cpp:4694-4699 & 1007,1024,7469): Returning to CastCombatMagic, line 4694 miscomputes bLastSpellRestore against zeroed pRestoreMagic and line 4699 reads apMagicItem->pMagicItem->GetFullName() from freed memory (0xC0000005 under --guard-heap 1); independently, any pChosenBuffMagic deletion while pBuffMagic aliases it faults at HandleBuff:7469 or SaveGame:1007 -> SaveCombatMagicItemID:1024."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 and load any save or new game near a hostile-capable NPC.",
+            "Open console, run tv to enable verbose combat messages, select the NPC (or spawn a bandit via player.placeatme), give them a Restore Health potion (additem 0000930F 3), and attack them until their health drops below the AI restore threshold so they drink the potion in combat.",
+            "Secondary check without tv: give a combatant NPC a Shield potion (additem 00009311 2) with buff standoff active so StartBuff sets pBuffMagic = pChosenBuffMagic, force consumption via <npcRef>.equipitem 00009311 during standoff/cooldown, then let HandleBuff tick or run save uaf_buff_test."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation at CombatController::CastCombatMagic (CombatController.cpp:4699) reading freed apMagicItem->pMagicItem on the first potion drunk with tv enabled (and 0xC0000005 at HandleBuff:7469 or SaveCombatMagicItemID:1024 on dangling pBuffMagic without tv).",
+          "falsifying_oracle": "NPC drinks combat restore/buff potions across 10/10 runs under --guard-heap 1 with tv enabled (and saves cleanly after mid-buff potion consumption) with zero 0xC0000005 faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.cpp:5871-5875,5896-5900 (CombatController::SpellCast alias handling)",
+            "reason": "SpellCast explicitly guards the pCounterEffectMagic/pRestoreMagic alias pair when dropping consumed potions/scrolls, but omits clearing pBuffMagic when pChosen* is dropped."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.cpp:4137-4159,2800-2832 (CombatController::RemoveMagicItem & CombatController::SetStrategy)",
+            "reason": "RemoveMagicItem deletes CombatMagicItem while leaving pBuffMagic (and non-pChosen* active magic pointers if called directly) non-null, and SetStrategy transitions away from BUFF without clearing pBuffMagic."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: CombatController::CastCombatMagic synchronous DrinkPotion self-deletion UAF and un-scrubbed pBuffMagic alias UAF\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`CombatController::CastCombatMagic` (`src/Oblivion/AI/CombatController.cpp:4633-4702`) caches raw `CombatMagicItem* apMagicItem` across `pAttacker->DrinkPotion(ppotion, 0, true)` (`:4643`). Because `abNow` is `true`, `Actor::DrinkPotion` (`Actor.cpp:12828-12829`) synchronously calls `ReleaseCast(0)` -> `Actor::SpellCast` -> `CombatController::SpellCast` (`:5855-5880`) -> `RemoveMagicItem` (`:4158`), which executes `delete apMagicItem` and zeroes the owning slot (`pRestoreMagic` / `pChosenBuffMagic`). Returning to `CastCombatMagic`, line `4694` (`bLastSpellRestore = apMagicItem == pRestoreMagic`) always evaluates `false` for restore potions, and when `bShowVerboseMessages` (`tv`) is active, line `4699` reads `apMagicItem->pMagicItem->GetFullName()` from freed memory. Additionally, `StartBuff` (`:3881`) aliases `pBuffMagic = apItem` to `pChosen*`, while `RemoveMagicItem`, `SpellCast`, and `SetStrategy` never clear `pBuffMagic`, leaving `pBuffMagic` dangling for `HandleBuff` (`:7469`) and `SaveGame` (`:1007` -> `SaveCombatMagicItemID:1024`) if the potion/scroll is consumed before `HandleBuff` completes.\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`TESScriptFunctions.cpp:6203`): Run console `tv` (`bShowVerboseMessages = true`), or enter `StartBuff` (`CombatController.cpp:3881`) setting `pBuffMagic = pChosenBuffMagic`.\n- `T1` (`CombatController.cpp:4643`): `CastCombatMagic` calls `pAttacker->DrinkPotion(ppotion, 0, true)`.\n- `T2` (`Actor.cpp:12829` -> `MagicCaster.cpp:852` -> `Actor.cpp:3987`): `ReleaseCast(0)` synchronously dispatches `CombatController::SpellCast`.\n- `T3` (`CombatController.cpp:5871,5875` -> `:4158`): `RemoveMagicItem` executes `delete apMagicItem` without clearing `pBuffMagic`.\n- `T4` (`CombatController.cpp:4699` / `:7469` / `:1024`): `CastCombatMagic` dereferences freed `apMagicItem->pMagicItem` (and `HandleBuff` / `SaveCombatMagicItemID` dereference freed `pBuffMagic`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1`, enable `tv` in console, give an NPC a Restore Health potion (`0000930F`), and damage them in combat until they drink it.\n- **Confirming Oracle:** Immediate `0xC0000005` AV at `CombatController::CastCombatMagic` (`CombatController.cpp:4699`) reading freed `CombatMagicItem`.\n\n## Proposed Fix & Ripple Surface\n- Cache `MagicItem* pmagic = apMagicItem->pMagicItem;` and `bool bwasRestore = (apMagicItem == pRestoreMagic);` before `switch` in `CastCombatMagic`, and scrub `if (apMagicItem == pBuffMagic) pBuffMagic = 0;` (plus active magic slots) inside `CombatController::RemoveMagicItem` and `SetStrategy`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4cc-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Input/Loader Bounds defense: Perhaps TESFullName::LoadFullNameChunk or GMST string loading caps string lengths so sContractedDisease + ' ' + GetFullName() + NUL can never exceed 256 bytes (0x100).",
+          "2. Caller/Precondition defense (FP-004): Perhaps CheckDiseaseTransfer is dead code or disease spells cannot carry arbitrary FULL names in .esp plugins or OBSE scripts.",
+          "3. Compiler/Platform defense: Perhaps MSVC x64 automatically upgrades sprintf(szBuffer, ...) to a truncating snprintf overload.",
+          "4. Upstream deduplication defense: Check overlap with G-166, G-174, G-188, or S-93."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by TESFullName.cpp:25-35: TESFullName::LoadFullNameChunk allocates apFile->GetChunkSize() (16-bit chunk length up to 65,535 bytes) and stores the full string in BSStringT<char> without any < 256 byte cap; integrated x64 OBSE SetName can also assign >256-byte names at runtime. 2. Refuted by Actor.cpp:6892-6893 and CombatController.cpp:4614-4626: Actor::AttackHandling calls CheckDiseaseTransfer(target) on every live melee hit against the player, formatting '%s %s' into char szBuffer[0x100] whenever the disease roll succeeds and AddSpell adds the SpellItem. 3. Refuted: CombatController.cpp:4625 calls raw C sprintf into a 256-byte stack buffer, overflowing the stack frame and tripping the MSVC x64 /GS cookie (0xC0000409) whenever combined string length >= 255 bytes. 4. Refuted: G-166, G-174, G-188, and S-93 patch other files; CombatController.cpp:4625 is untouched on origin/main and open PRs (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "CombatController::CheckDiseaseTransfer unbounded sprintf stack buffer overflow on long disease FULL/GMST strings",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESFullName.cpp:25-35): Plugin loader (or integrated OBSE SetName) populates a disease SpellItem FULL name (or GMST sContractedDisease at src/TESShared/MenuGamesettings.cpp:1486) whose combined length exceeds 254 bytes.",
+          "T1 (src/Oblivion/AI/Actor.cpp:6892-6893): During melee combat, a diseased creature/NPC hits the player and Actor::AttackHandling invokes GetCombatController()->CheckDiseaseTransfer(target).",
+          "T2 (src/Oblivion/AI/CombatController.cpp:4618-4623): Disease transfer roll succeeds on the player and apTarget->AddSpell adds the disease SpellItem.",
+          "T3 (src/Oblivion/AI/CombatController.cpp:4624-4625): sprintf(szBuffer, '%s %s', sContractedDisease.uValue.str, pDiseaseMagic->pMagicItem->GetFullName()) writes past the 256-byte char szBuffer[0x100] stack array, corrupting the x64 /GS stack cookie and crashing with 0xC0000409 on function return."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load Oblivion64.exe with a minimal .esp overriding a vanilla disease SpellItem (e.g. Rockjoint 0000A06D) with a 280-character FULL name (or set fMagicDiseaseTransferBase to 100 in the .esp / lower player resistdisease via player.setav resistdisease -100).",
+            "Spawn a diseased wolf or rat via player.placeatme and allow it to land melee hits on the player until the disease is contracted."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN) crash at CombatController::CheckDiseaseTransfer epilogue immediately upon contracting the long-named disease.",
+          "falsifying_oracle": "Player contracts the >260-byte disease cleanly with a truncated HUD banner and no stack cookie fault."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.cpp:DisplayDebugText,DisplayMagicDebugText",
+            "reason": "Sibling fixed-size char[200] stack buffers in CombatController formatting actor/magic GetFullName() strings via unbounded sprintf."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/Magic/MagicShaderHitEffect.cpp:290 & src/Oblivion/World/ExtraData/InventoryChanges.cpp",
+            "reason": "Sibling HUD/effect formatting call sites consuming unbounded TESFullName::GetFullName() / GMST strings into fixed stack buffers."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: CombatController::CheckDiseaseTransfer unbounded sprintf stack buffer overflow on long disease FULL/GMST strings\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`CombatController::CheckDiseaseTransfer` (`src/Oblivion/AI/CombatController.cpp:4624-4625`) formats `sContractedDisease.uValue.str` and `pDiseaseMagic->pMagicItem->GetFullName()` into `char szBuffer[0x100]` (`256` bytes) using unbounded `sprintf`. Because `TESFullName::LoadFullNameChunk` (`TESFullName.cpp:25-35`) loads arbitrary `UInt16` (`<= 65,535` byte) `FULL` strings (and OBSE `SetName` permits arbitrary runtime names), any mod or localization where `strlen(sContractedDisease) + 1 + strlen(diseaseName) + 1 > 256` overflows `szBuffer` on a normal melee hit (`Actor.cpp:6893`) and trips the x64 `/GS` security cookie (`0xC0000409`).\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`TESFullName.cpp:29-34`): Load `.esp` (or run OBSE `SetName`) giving a disease `SpellItem` or `sContractedDisease` GMST > 255 combined bytes.\n- `T1` (`Actor.cpp:6893`): Diseased combatant hits the player in melee, calling `CheckDiseaseTransfer(target)`.\n- `T2` (`CombatController.cpp:4624-4625`): `sprintf` writes > 256 bytes into `char szBuffer[0x100]`, smashing the stack frame (`0xC0000409`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Load a minimal `.esp` setting Rockjoint (`0000A06D`) `FULL` name to 280 chars, run `player.setav resistdisease -100`, and take melee hits from a diseased wolf/rat.\n- **Confirming Oracle:** Immediate `0xC0000409` stack buffer overrun at `CombatController::CheckDiseaseTransfer`.\n\n## Proposed Fix & Ripple Surface\n- Replace `sprintf(szBuffer, ...)` at `CombatController.cpp:4625` with `snprintf(szBuffer, sizeof(szBuffer), ...)` and audit `CombatController::DisplayDebugText` / `DisplayMagicDebugText` `char[200]` buffers."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4cc-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Post-Load Rebuild defense: Perhaps CombatController::InitLoadGame setting bInitializing = 1 causes FirstUpdate() or BuildMagicLists() to rebuild and purge unresolved CombatMagicItem wrappers before combat ticks or saves run.",
+          "2. Valid Swizzle / Caller Precondition defense (FP-001 / FP-004): Perhaps every downstream reader checks item->pMagicItem != nullptr (like FindCombatMagicItem:1619 and SaveCombatMagicItemID:1024).",
+          "3. MSVC x64 Null-This defense (FP-011): Check whether calls on null item->pMagicItem (such as IsLoaded(), Preload(), HasEffect(), GetSpellType(), GetMagicItemFormID()) are non-virtual single-inheritance methods with if (this) or unused this.",
+          "4. Upstream deduplication defense: Check whether G-168 / S-3 / S-7 / S-114 already cover CombatController::InitLoadGame."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by CombatController.cpp:1660-1687: BuildMagicLists() runs only in the constructor, which is why save versions >= 0x5F/0x66 serialize and swizzle pRangeMagicItems, pMeleeMagicItems, pRestoreMagicItems, pBackupBuffItems, pChosen*, and pDiseaseMagic; unlike pTargetList (:1630-1652), neither InitCombatMagicItemList (:1605-1612) nor InitLoadGame (:1663-1684) deletes or unlinks CombatMagicItem wrappers when CombatMagicItem::InitLoadGame (:712) resolves pMagicItem to nullptr via MagicItem::GetMagicItemByNumericID (MagicItem.cpp:85). 2. Refuted by verbatim sinks in Block 3: MonitorBuffs (:1762), MonitorBuff (:4519), and ChooseRestorativeSpell (:3471, despite guarding presult->pMagicItem five lines later at :3476!) dereference ->pMagicItem without null checks, as do SaveCombatItem (:700) and CombatMagicItem::SaveGame (:8448). 3. Refuted (FP-011 inapplicable): MagicItem is a polymorphic multi-inheritance mixin (TESFullName + EffectItemList; MagicItem.cpp:78-79 dynamic_casts TESForm* to MagicItemForm*/MagicItemObject*). Virtual calls such as GetMagicItemFormID() (in SaveCombatItem:700 / CombatMagicItem::SaveGame:8448; cf. explicit null guard in FindCombatMagicItem:1619 and SaveCombatMagicItemID:1024) and GetSpellType() (CastCombatMagic:4636) dereference vptr [0x0] on rcx==0, and EffectItemList::HasEffect (:3471) / IsLoaded (:4519) / Preload (:1762) access secondary-base EffectItemList state without if (this), faulting deterministically with 0xC0000005. 4. Refuted: G-168, S-7, and S-114 cover ExtraDataList, MagicProjectile, and TESPackage; CombatController::InitLoadGame is unpatched (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "CombatController::InitLoadGame retains unresolved CombatMagicItem wrappers with null pMagicItem after plugin removal",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-003",
+        "invariant_axes": [
+          "SAVELOAD_SYMMETRY",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/CombatController.cpp:1660-1684): Save game created mid-combat while an NPC CombatController holds a plugin-defined spell, potion, scroll, or disease in pChosen*, pDiseaseMagic, or p*MagicItems lists; the plugin is then deactivated and the save is loaded.",
+          "T1 (src/Oblivion/AI/CombatController.cpp:707-713 & src/TESShared/Magic/MagicItem.cpp:73-86): CombatMagicItem::InitLoadGame calls MagicItem::GetMagicItemByNumericID, which returns 0 (nullptr) for the missing plugin FormID, setting CombatMagicItem::pMagicItem = nullptr.",
+          "T2 (src/Oblivion/AI/CombatController.cpp:1605-1612,1660-1684): InitCombatMagicItemList and CombatController::InitLoadGame leave the non-null CombatMagicItem* wrappers with pMagicItem == nullptr inside pChosen*, pDiseaseMagic, pRangeMagicItems, pMeleeMagicItems, pRestoreMagicItems, and pBackupBuffItems.",
+          "T3 (src/Oblivion/AI/CombatController.cpp:4519,1762,3471,700,8448): On the next combat tick or save pass, MonitorBuff:4519, MonitorBuffs:1762, ChooseRestorativeSpell:3471, or CombatMagicItem::SaveGame:8448 dereferences null pMagicItem, causing a deterministic 0xC0000005 access violation."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with a minimal .esp defining a custom buff and restore spell (or potion), give both to an NPC via addspell/additem, engage the NPC in combat so CombatController populates pChosenBuffMagic and pRestoreMagicItems, and run save missing_magic_combat.",
+            "Disable/remove the minimal .esp from the load order, relaunch Oblivion64.exe, load missing_magic_combat, let combat tick for 2-3 seconds (or damage the NPC to trigger ChooseRestorativeSpell), and run save missing_magic_resave."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null-pointer access violation in CombatController::MonitorBuff (:4519), ChooseRestorativeSpell (:3471), ShouldCastHostile (:4320), or CombatMagicItem::SaveGame (:8448) after loading without the .esp.",
+          "falsifying_oracle": "Save loads cleanly without the .esp, combat continues through buff/restore/hostile magic evaluation, and re-saving passes savescan with zero crashes."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.cpp:1630-1652 (CombatController::InitLoadGame pTargetList pruning loop)",
+            "reason": "Same method explicitly unlinks and deletes unresolved CombatTarget* nodes when pTargetActor resolves to nullptr, demonstrating the required pruning invariant missing for CombatMagicItem lists and slots."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.cpp:700,1762,3471,4320,4519,4636,8448 (SaveCombatItem, MonitorBuffs, ChooseRestorativeSpell, ShouldCastHostile, MonitorBuff, CastCombatMagic, CombatMagicItem::SaveGame)",
+            "reason": "Downstream magic selection, buff monitoring, casting, and save serialization call sites assume every live CombatMagicItem* has a non-null pMagicItem."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: CombatController::InitLoadGame retains unresolved CombatMagicItem wrappers with null pMagicItem after plugin removal\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-003` (`SAVELOAD_SYMMETRY`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nWhen loading a mid-combat save after removing a plugin that supplied a cached spell, potion, scroll, or disease, `CombatMagicItem::InitLoadGame` (`src/Oblivion/AI/CombatController.cpp:707-713`) resolves `pMagicItem` to `nullptr` via `MagicItem::GetMagicItemByNumericID` (`MagicItem.cpp:85`). Unlike `pTargetList` (`:1630-1652`), `CombatController::InitCombatMagicItemList` (`:1605-1612`) and `CombatController::InitLoadGame` (`:1660-1684`) fail to delete and unlink/zero `CombatMagicItem` wrappers whose `pMagicItem == nullptr` across `pRangeMagicItems`, `pMeleeMagicItems`, `pRestoreMagicItems`, `pBackupBuffItems`, `pChosen*`, and `pDiseaseMagic`. Subsequent combat ticks (`MonitorBuff:4519`, `MonitorBuffs:1762`, `ChooseRestorativeSpell:3471`, `ShouldCastHostile:4320`) and saves (`SaveCombatItem:700`, `CombatMagicItem::SaveGame:8448`) dereference null `pMagicItem` (`0xC0000005`).\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`CombatController.cpp:1660-1684`): Save mid-combat while an NPC `CombatController` holds a plugin magic item, then disable that `.esp` and load the save.\n- `T1` (`CombatController.cpp:712`): `CombatMagicItem::InitLoadGame` sets `pMagicItem = nullptr`.\n- `T2` (`CombatController.cpp:1605-1612,1663-1684`): Wrapper remains live in `pChosen*` / `p*MagicItems`.\n- `T3` (`CombatController.cpp:4519,3471,8448`): Next combat update or `save` dereferences `pMagicItem == nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Give an NPC a custom `.esp` buff/restore spell, start combat, `save`, disable the `.esp`, reload in `Oblivion64.exe --guard-heap 1`, let combat tick, and `save`.\n- **Confirming Oracle:** Deterministic `0xC0000005` null dereference in `MonitorBuff`, `ChooseRestorativeSpell`, or `CombatMagicItem::SaveGame`.\n\n## Proposed Fix & Ripple Surface\n- Prune and `delete` any `CombatMagicItem` whose `pMagicItem == nullptr` (or whose `pEnchantedItem` failed resolution for enchanted items) in `InitCombatMagicItemList` and zero/delete unresolved `pChosen*` and `pDiseaseMagic` slots before `FindCombatMagicItem` runs in `CombatController::InitLoadGame`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4cc-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps destroying apPursuer removes the combatant's sole target (causing StopCombat to destroy CombatController) or terminates FleePackage so HandleTakeCover clears pTakeCoverTarget = 0 before SaveGame can run.",
+          "2. Caller/Precondition defense (FP-004): Perhaps StartTakeCover can only target persistent actors (like pPlayer) that are never freed at runtime.",
+          "3. Thread/ABI/FP-011 defense: Check whether pTakeCoverTarget->GetFormID() at CombatController.cpp:990 could be benign under MSVC x64 FP-011.",
+          "4. Upstream deduplication defense: Check whether S-108, S-126, S-133, S-135, or S-136 already track CombatController::pTakeCoverTarget."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by CombatController.cpp:3750-3759, 2970-2997, and ProcessLists.cpp:3590-3598: when combatant A is fighting both a persistent target T (e.g. player) and a dynamic 0xFFxxxxxx actor S (e.g. summoned creature), StartTakeCover calls InitiateFlee(GetTarget(), ...) (keeping T in FleePackage and pTargetList) and sets pTakeCoverTarget = apPursuer (S). When S expires and is destroyed (~TESObjectREFR -> ProcessLists::ReferDestructorNullOut), ReferDestructorNullOut (:3595-3596) calls only RemoveTarget(S) and CheckRemoveAlly(S). RemoveTarget (:2970-2997) updates pTargetList, pPackTarg, and pPackLoc, leaving T in combat and FleePackage active while never clearing pTakeCoverTarget. 2. Refuted: any hostile dynamic 0xFFxxxxxx summoned creature or PlaceAtMe actor S can be passed as apPursuer to StartTakeCover/ForceTakeCover and subsequently freed upon summon expiry/dispel or cell eviction while ManeuverTimer is active. 3. Refuted: pTakeCoverTarget is a non-null dangling Actor* pointing to freed heap memory (not nullptr), so pTakeCoverTarget->GetFormID() at CombatController.cpp:990 reads freed memory (0xC0000005 under --guard-heap 1 or corrupt FormID in .ess; FP-011 inapplicable). 4. Refuted: S-108/126/133/135/136 track other classes; CombatController::pTakeCoverTarget is untracked (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "CombatController::pTakeCoverTarget raw Actor* never scrubbed on pursuer destruction, causing SaveGame UAF",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/CombatController.cpp:3750-3759): Combatant A (in combat with player T and a dynamic 0xFFxxxxxx summoned/temp actor S) enters StartTakeCover(S, afDuration, ...), adding T and S to FleePackage, setting pTakeCoverTarget = S, and starting ManeuverTimer.",
+          "T1 (src/Oblivion/AI/ProcessLists.cpp:3590-3598): Before ManeuverTimer expires, S's summon duration ends (or S is dispelled/evicted) and ~TESObjectREFR invokes ProcessLists::ReferDestructorNullOut(S), calling pcombat->RemoveTarget(S) and CheckRemoveAlly(S).",
+          "T2 (src/Oblivion/AI/CombatController.cpp:2970-2997): RemoveTarget removes S from pTargetList and updates pPackTarg/pPackLoc to T (keeping A in combat and FleePackage running against T), but never nulls pTakeCoverTarget; S's heap allocation is freed.",
+          "T3 (src/Oblivion/AI/CombatController.cpp:990): Saving the game while A is still in TAKE_COVER executes pTakeCoverTarget->GetFormID() on freed Actor* S, faulting with 0xC0000005 under --guard-heap 1 (or serializing stale heap bytes into .ess)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1, engage a melee NPC combatant A from an unreachable ledge/cover position alongside a summoned ranged creature S (e.g. Summon Skeleton Archer 0003C416) so A enters TAKE_COVER with pTakeCoverTarget = S while also targeting the player.",
+            "While A is actively fleeing/taking cover (before ManeuverTimer expires), cast a second summon spell to immediately dispel and destroy 0xFFxxxxxx summon S while keeping A in combat with the player, then immediately run save cover_target_uaf in the console."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation at CombatController::SaveGame (CombatController.cpp:990) reading pTakeCoverTarget->GetFormID() from freed summon S (or savescan flagging bogus FormID in CombatController record).",
+          "falsifying_oracle": "pTakeCoverTarget is observed cleared to nullptr upon S's destruction and save cover_target_uaf succeeds cleanly across 10/10 --guard-heap 1 runs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/CombatController.h:878-880 (CombatController::pSwitchWeapon & CombatController::pPoisons)",
+            "reason": "Sibling raw TESForm*/MagicItem* pointers stored on CombatController without form-deletion scrub notifications when dynamic 0xFFxxxxxx cloned weapons/poisons are deleted."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:3590-3598 & src/Oblivion/AI/CombatController.cpp:2970-2997 (ProcessLists::ReferDestructorNullOut & CombatController::RemoveTarget)",
+            "reason": "Both actor-destruction and target-removal scrub sinks clean pTargetList, CurrentAllies, pPackTarg, and pPackLoc while omitting pTakeCoverTarget (and ReferDestructorNullOut skips processless or !IsInCombat(true) holders)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: CombatController::pTakeCoverTarget raw Actor* never scrubbed on pursuer destruction, causing SaveGame UAF\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`, `TEARDOWN_ORDER`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`CombatController::StartTakeCover` (`src/Oblivion/AI/CombatController.cpp:3755`) stores raw `Actor* apPursuer` in `CombatController::pTakeCoverTarget` (`CombatController.h:908`). Neither `ProcessLists::ReferDestructorNullOut` (`ProcessLists.cpp:3590-3598`) nor `CombatController::RemoveTarget` (`CombatController.cpp:2970-2997`) ever clears `pTakeCoverTarget`. When a dynamic `0xFFxxxxxx` pursuer `S` (e.g. a summoned creature) is destroyed while a second target `T` (e.g. the player) keeps the `CombatController` and `FleePackage` alive during `TAKE_COVER`, `pTakeCoverTarget` dangles and `CombatController::SaveGame` (`:990`) reads `pTakeCoverTarget->GetFormID()` from freed memory (`0xC0000005` under `--guard-heap 1` or corrupt FormID bytes in `.ess`).\n\n## Chronological Witness (`T0..Tk`)\n- `T0` (`CombatController.cpp:3750-3759`): Combatant `A` (fighting player `T` + summon `S`) runs `StartTakeCover(S, ...)`, setting `pTakeCoverTarget = S`.\n- `T1` (`ProcessLists.cpp:3595-3596`): Summon `S` expires/dispels; `ReferDestructorNullOut(S)` calls `RemoveTarget(S)` and `CheckRemoveAlly(S)`.\n- `T2` (`CombatController.cpp:2970-2997`): `RemoveTarget` keeps `T` in combat without zeroing `pTakeCoverTarget`; `S` is freed.\n- `T3` (`CombatController.cpp:990`): `SaveGame` dereferences `pTakeCoverTarget->GetFormID()` on freed `S` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Under `Oblivion64.exe --guard-heap 1`, put an NPC into `TAKE_COVER` from a summoned ranged creature while also fighting the player, replace/dispel the summon before `ManeuverTimer` expires, and run `save cover_target_uaf`.\n- **Confirming Oracle:** `0xC0000005` AV at `CombatController::SaveGame` (`CombatController.cpp:990`).\n\n## Proposed Fix & Ripple Surface\n- Clear `if (pTakeCoverTarget == apActor) pTakeCoverTarget = 0;` inside `CombatController::RemoveTarget` and ensure `ProcessLists::ReferDestructorNullOut` scrubs `CombatController` actor pointers even when `!IsInCombat(true)` or process state transitions."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

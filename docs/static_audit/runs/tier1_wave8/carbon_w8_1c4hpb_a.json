@@ -1,0 +1,220 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c4hpb-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Actor::PutCreatedPackage (src/Oblivion/AI/Actor.cpp:1543-1544) explicitly guards PTYPE_DIALOGUE replacements by calling Actor::EndInterruptPackage() -> Character::EndDialogue() (src/Oblivion/AI/Character.cpp:1606-1704) prior to delete pOld. If HighProcess::ProcessDialogue and all process teardown/demotion callers of LowProcess::~LowProcess (e.g., MovetoMiddleHigh/MovetoLow/MovetoNone, Disable, ~Actor) likewise invoke EndInterruptPackage() or transfer/null pCurrentPackage before ~LowProcess runs, normal dialogue completion and process transitions may already coordinate partner cleanup.",
+          "2. Caller/Precondition defense: In Character::EndDialogue (Character.cpp:1676, summarized in Block 7 but omitted from Block 3), partner cleanup reportedly checks ptaract->IsinDialogue(). Because PutCreatedPackage(pRunOnce, true, true) at Actor.cpp:1543-1544 also fires EndInterruptPackage() whenever pCurrent->GetPackType() == PTYPE_DIALOGUE, ptaract cannot acquire a new pRunOncePackage mid-dialogue via PutCreatedPackage; whether ptaract could already hold a pRunOncePackage before HighProcess.cpp:9768 (or TESScriptFunctions.cpp:2934 StartConversation) depends on the omitted Character::InitiateDialogue / EndDialogue / IsinDialogue implementations.",
+          "3. Thread/ABI/Swizzle defense: Main-thread AI tick only; neither FP-001 (LoadGame swizzle) nor FP-011 (non-virtual null-this) would rescue a dangling non-null DialoguePackage* once deleted, because TESPackage dispatch is virtual and --guard-heap 1 unmaps the freed page.",
+          "4. Upstream deduplication defense: pr_relation is NONE; untouched by open PRs or tracked G-*/S-* issues."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "Block 3 proves raw aliasing of the heap DialoguePackage* across apActor and ptalkactor (Character.cpp:938,966; HighProcess.cpp:9768) and proves uncoordinated delete in HighProcess::Update (HighProcess.cpp:8497) and LowProcess::~LowProcess (LowProcess.cpp:3709). However, Actor.cpp:1543-1544 proves the engine intentionally routes PTYPE_DIALOGUE replacement through Actor::EndInterruptPackage() -> Character::EndDialogue(), and Block 3 omits Character::EndDialogue (Character.cpp:1606-1704), HighProcess::ProcessDialogue, and the callers of ~LowProcess. Because NPC-to-NPC radiant conversations execute continuously in vanilla gameplay without crashing every completion, inspecting those 3 omitted slices is strictly decisive between MINT_S_ISSUE (if process demotion, StartConversation, pRunOncePackage masking IsinDialogue(), or procedure 0x2C bypasses EndDialogue partner scrub) and REFUTED."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/Oblivion/AI/Character.cpp",
+          "symbol_or_lines": "1606-1704",
+          "decisive_question": "How does Character::EndDialogue clear and delete the shared DialoguePackage* across pconact and ptaract, and can ptaract->IsinDialogue() evaluate false while ptaract->pCurrentProcess->pCurrentPackage still aliases pdpack?"
+        },
+        {
+          "path": "src/Oblivion/AI/Actor.cpp",
+          "symbol_or_lines": "Actor::EndInterruptPackage, Actor::IsinDialogue, and process-demotion/teardown callers deleting pCurrentProcess",
+          "decisive_question": "Do all process replacement and teardown paths (MovetoMiddleHigh/MovetoLow/MovetoNone, Disable, ~Actor) invoke EndInterruptPackage() or null/transfer pCurrentPackage before LowProcess::~LowProcess executes delete pCurrentPackage?"
+        },
+        {
+          "path": "src/Oblivion/AI/HighProcess.cpp",
+          "symbol_or_lines": "HighProcess::ProcessDialogue and 8445-8499",
+          "decisive_question": "Can a shared DialoguePackage ever advance to HighProcess::Update:8468-8497 (delete old) without first terminating via EndInterruptPackage() -> Character::EndDialogue()?"
+        }
+      ]
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps RemoveChange or EndMovement at HighProcess.cpp:6636-6638 (7762-7764) clears pTargetActor's pRunOncePackage after line 6634 (7760) deletes it.",
+          "2. Caller/Precondition defense: Perhaps ProcessEscort:6442 rejects escort targets whose active package is not an escort Follow package, preventing lines 6629-6635 (7755-7761) from ever running while pTargetActor has a created pRunOncePackage.",
+          "3. Thread/ABI/Swizzle defense: Check whether GetCurrentAIProcess()->GetPackageThatIsRunning() when GetCurrentAIProcess() == nullptr or subsequent dereference of freed pRunOncePackage could be benign under FP-011.",
+          "4. Upstream deduplication defense: Check whether any open PR or tracked G-*/S-* issue already fixes ProcessEscort / ProcessEscortOneHour package cleanup."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by HighProcess.cpp:6634-6638 and 7760-7764: delete pTargetActor->GetCurrentAIProcess()->GetPackageThatIsRunning() immediately frees pRunOncePackage (returned first by MiddleHighProcess::GetPackageThatIsRunning at MiddleHighProcess.cpp:569-570), and the very next line writes pCurrentPackage = 0 instead of clearing pRunOncePackage (contrast the correct sibling HighProcess::ProcessFollow at HighProcess.cpp:5929-5933: 'if (pRunOncePackage) this->pRunOncePackage = 0; else this->pCurrentPackage = 0; delete pPack;'). RemoveChange only clears change bitmasks and EndMovement is both conditional on IsMoving() and does not zero pRunOncePackage. 2. Refuted by Block 7 / ProcessEscort:6442: for pTarget == pPlayer the guard is bypassed entirely, and for NPC targets with a created pRunOncePackage (e.g. InitiateGetUpPackage or InitiateDisMountHorsePackage via PutCreatedPackage(..., true, true)), prun->GetIsCreated() is true so (!prun || (prun->GetPackType() != 1 && !prun->GetIsCreated())) evaluates false and execution proceeds straight to 6629-6635 / 7755-7761. 3. Refuted on FP-011: TESPackage and BaseProcess::GetPackageThatIsRunning use virtual dispatch; calling GetPackageThatIsRunning() on a null BaseProcess* (6629, 7755) reads a null vptr, and ticking a non-null freed pRunOncePackage reads an unmapped page under --guard-heap 1 (0xC0000005). 4. Untouched in open PRs and G-154..G-189 / S-1..S-151 (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::ProcessEscort and ProcessEscortOneHour delete pTargetActor's pRunOncePackage via GetPackageThatIsRunning() but zero pCurrentPackage, leaving pRunOncePackage dangling",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:6627-6629): Escort actor apActor runs HighProcess::ProcessEscort (or ProcessEscortOneHour at src/Oblivion/AI/HighProcess.cpp:7753-7755) targeting pTargetActor (PlayerCharacter or an escorted NPC).",
+          "T1 (src/Oblivion/AI/MiddleHighProcess.h:611): Prior to escort arrival completion, pTargetActor acquires a created temporary run-once package (pRunOncePackage != nullptr with GetIsCreated() == true, e.g. InitiateGetUpPackage after knockdown or InitiateDisMountHorsePackage).",
+          "T2 (src/Oblivion/AI/MiddleHighProcess.cpp:567-572): Upon arrival at the escort destination, ProcessEscort queries pTargetActor->GetCurrentAIProcess()->GetPackageThatIsRunning() (also lacking a null check on GetCurrentAIProcess() at 6629 and 7755), which returns pTargetActor's pRunOncePackage rather than pCurrentPackage.",
+          "T3 (src/Oblivion/AI/HighProcess.cpp:6632-6635): Because pRunOncePackage->GetIsCreated() is true, line 6634 (7760 in ProcessEscortOneHour) deletes pRunOncePackage, while line 6635 (7761) zeroes pCurrentPackage = 0 instead of pRunOncePackage (unlike ProcessFollow at src/Oblivion/AI/HighProcess.cpp:5929-5933).",
+          "T4 (src/Oblivion/AI/MiddleHighProcess.cpp:567-572): On the next AI update tick (or MiddleHighProcess teardown / SetRunOncePackage), pTargetActor retrieves the non-null freed pRunOncePackage pointer and dereferences it, triggering a deterministic 0xC0000005 UAF under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load Oblivion64.exe with --guard-heap 1 and a minimal .esp placing an Escort NPC (running an Escort package targeting an escorted NPC or player to a nearby XMarker within 300 units).",
+            "As the Escort NPC steps toward the destination XMarker radius, run console command '<escortRef>.PushActorAway <targetRef> 5' so <targetRef> enters knockdown recovery and activates a created InitiateGetUpPackage in MiddleHighProcess::pRunOncePackage just as the Escort NPC reaches the destination.",
+            "Advance 2-5 frames past escort destination completion so ProcessEscort (6634-6635) frees pRunOncePackage and <targetRef> ticks on the following frame."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 when <targetRef>'s next AI update (or process teardown) dereferences freed MiddleHighProcess::pRunOncePackage after HighProcess::ProcessEscort (HighProcess.cpp:6634) or ProcessEscortOneHour (HighProcess.cpp:7760) frees it.",
+          "falsifying_oracle": "pTargetActor's pRunOncePackage is observed nulled upon escort completion (without leaking or clobbering pCurrentPackage) and 10/10 escort completions with an active pRunOncePackage under --guard-heap 1 run without access violations."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:HighProcess::ProcessEscortOneHour (lines 7754-7762)",
+            "reason": "Identical delete of GetPackageThatIsRunning() paired with unconditional pCurrentPackage = 0 and missing GetCurrentAIProcess() null guard (compare reference fix pattern in HighProcess::ProcessFollow at lines 5927-5933)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:HighProcess::ProcessEscort (line 6440) and src/Oblivion/AI/MiddleHighProcess.cpp:MiddleHighProcess::~MiddleHighProcess",
+            "reason": "Line 6440 shares the unchecked pTargetActor->GetCurrentAIProcess() dereference, and ~MiddleHighProcess / SetRunOncePackage act as downstream double-free sinks on pRunOncePackage when ProcessEscort leaves it non-null."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::ProcessEscort and ProcessEscortOneHour Delete pRunOncePackage but Zero pCurrentPackage\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-002` (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`MiddleHighProcess::GetPackageThatIsRunning()` (`src/Oblivion/AI/MiddleHighProcess.cpp:567-572`) returns `pRunOncePackage` whenever non-null and falls back to `pCurrentPackage`. When an escort reaches its destination, both `HighProcess::ProcessEscort` (`src/Oblivion/AI/HighProcess.cpp:6629-6635`) and `HighProcess::ProcessEscortOneHour` (`src/Oblivion/AI/HighProcess.cpp:7755-7761`) execute `delete pTargetActor->GetCurrentAIProcess()->GetPackageThatIsRunning();` and unconditionally write `pTargetActor->GetCurrentAIProcess()->pCurrentPackage = 0;` (unlike `HighProcess::ProcessFollow` at `HighProcess.cpp:5927-5933`, which checks `if (pRunOncePackage) this->pRunOncePackage = 0; else this->pCurrentPackage = 0;`). Whenever `pTargetActor` (`pPlayer` or an escorted NPC) has an active created `pRunOncePackage` (e.g., `InitiateGetUpPackage` or `InitiateDisMountHorsePackage`), `pRunOncePackage` is freed and left dangling while `pCurrentPackage` is wrongly cleared/leaked. Both sites (plus `6440`) also dereference `pTargetActor->GetCurrentAIProcess()` without a null check.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/HighProcess.cpp:6627-6629`):** `apActor` runs `ProcessEscort` (or `ProcessEscortOneHour:7753-7755`) targeting `pTargetActor`.\n- **T1 (`src/Oblivion/AI/MiddleHighProcess.h:611`):** `pTargetActor` acquires a created `pRunOncePackage` (`GetIsCreated() == true`, e.g., `InitiateGetUpPackage`).\n- **T2 (`src/Oblivion/AI/MiddleHighProcess.cpp:567-572`):** `apActor` reaches the destination; `pTargetActor->GetCurrentAIProcess()->GetPackageThatIsRunning()` returns `pRunOncePackage`.\n- **T3 (`src/Oblivion/AI/HighProcess.cpp:6634-6635`):** Line `6634` (`7760`) deletes `pRunOncePackage`, and line `6635` (`7761`) sets `pCurrentPackage = 0`, leaving `pRunOncePackage` dangling.\n- **T4 (`src/Oblivion/AI/MiddleHighProcess.cpp:567-572`):** Next tick on `pTargetActor` calls `GetPackageThatIsRunning()` and dereferences freed `pRunOncePackage` (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` placing an escort NPC leading a target actor to a nearby `XMarker`.\n- **Repro Steps:** Right before the escort NPC enters the destination radius, knock down the escorted target via console `<escortRef>.PushActorAway <targetRef> 5` so `<targetRef>` starts `InitiateGetUpPackage` (`pRunOncePackage`) as arrival triggers, then advance 2-5 frames.\n- **Confirming vs Falsifying Oracle:** Confirmed by deterministic `0xC0000005` AV reading freed `pRunOncePackage` on `<targetRef>`'s next AI update; falsified if `pRunOncePackage` is nulled and 10/10 runs complete cleanly.\n\n## Proposed Fix & Ripple Surface\nGuard `BaseProcess* pTargetProc = pTargetActor->GetCurrentAIProcess();` for non-null at `HighProcess.cpp:6440`, `6629`, and `7755`, cache `TESPackage* pRunning = pTargetProc->GetPackageThatIsRunning();`, clear the matching slot (`if (pTargetProc->GetRunOncePackage() == pRunning) pTargetProc->SetRunOncePackage(0);` or mirror `ProcessFollow:5929-5933` on `MiddleHighProcess::pRunOncePackage` vs `pCurrentPackage`) before `delete pRunning;` in both `ProcessEscort` and `ProcessEscortOneHour`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps TESObjectREFR::~TESObjectREFR, ProcessLists::ReferDestructorNullOut, or cell eviction (pcb / UnLoadAllTempData) clears HighProcess::pTeleportFadeRef before the door allocation is freed.",
+          "2. Caller/Precondition defense: Perhaps only persistent 0x00xxxxxx static .esm doors can ever have teleport data and reach TESObjectDOOR::Activate -> HighProcess::FadeOut (TESObjectDOOR.cpp:901), making mid-fade deletion impossible outside full world Revert.",
+          "3. Thread/ABI/Swizzle defense: Check whether HighProcess::pTeleportFadeRef is merely a two-phase LoadGame FormID swizzle (FP-001) or guarded by non-virtual null-this semantics (FP-011).",
+          "4. Upstream deduplication defense: Check whether S-136 (PlayerCharacter::pLastDoorActivated) already covers HighProcess::pTeleportFadeRef."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by full-repo symbol audit (Block 4): all 14 references to pTeleportFadeRef reside inside HighProcess.{h,cpp}; zero references exist in ProcessLists::ReferDestructorNullOut or TESObjectREFR::~TESObjectREFR. 2. Refuted because dynamic 0xFFxxxxxx door references spawned via PlaceAtMe (either cloning a base TESObjectDOOR with RandomTeleport destinations such as an Oblivion Gate door, or configured via integrated native x64 OBSE SetDoorTeleport) reach TESObjectDOOR.cpp:901 -> HighProcess::FadeOut (HighProcess.cpp:11283) and can be deleted mid-fade (during fFadeAlpha countdown) via integrated OBSE DeleteReference or cell eviction (coc + pcb). 3. Refuted on FP-001 and FP-011: pTeleportFadeRef holds a live unrefcounted 64-bit TESObjectREFR* across live gameplay frames (eFadeState == FADE_TELEPORT_OUT); FadeUpdate:11368 performs a virtual ptempref->Activate(...) call on the freed page and SaveGame:4519 reads GetFormID() from the freed TESForm header, both faulting with 0xC0000005 under --guard-heap 1. 4. S-136 covers only PlayerCharacter::pLastDoorActivated (TESObjectDOOR.cpp:918), whereas HighProcess::pTeleportFadeRef is a distinct field affecting both PlayerCharacter and all HighProcess NPCs (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::pTeleportFadeRef raw door pointer is never scrubbed on reference deletion or cell eviction, causing UAF in FadeUpdate and SaveGame",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESObjectDOOR.cpp:901-902): An actor in HighProcess (pActionActor) activates a dynamic 0xFFxxxxxx teleport door apItemActivated (e.g. a PlaceAtMe random-teleport door or dynamic portal configured via native x64 OBSE SetDoorTeleport), calling HighProcess::FadeOut(pActionActor, apItemActivated, 1).",
+          "T1 (src/Oblivion/AI/HighProcess.cpp:11281-11285): HighProcess::FadeOut sets eFadeState = FADE_TELEPORT_OUT, fFadeAlpha = 1.0f, and stores raw unrefcounted pTeleportFadeRef = apItemActivated (src/Oblivion/AI/HighProcess.h:876).",
+          "T2 (src/Oblivion/AI/ProcessLists.cpp:3500-3610): Before fFadeAlpha counts down below 0.0f, the dynamic 0xFFxxxxxx door reference is deleted (via integrated OBSE DeleteReference / deferred delete or exterior coc + pcb UnLoadAllTempData); ~TESObjectREFR runs ProcessLists::ReferDestructorNullOut, which never scrubs HighProcess::pTeleportFadeRef.",
+          "T3 (src/Oblivion/AI/HighProcess.cpp:4518-4519): If the game is saved mid-fade, HighProcess::SaveGame reads ((TESForm*)pTeleportFadeRef)->GetFormID() from freed memory (0xC0000005 under --guard-heap 1 or stale FormID in .ess).",
+          "T4 (src/Oblivion/AI/HighProcess.cpp:11364-11368): Otherwise, when fFadeAlpha drops below 0.0f in HighProcess::FadeUpdate, line 11368 executes virtual ptempref->Activate(apActor, 0, 0, 1) on the unmapped freed door page, deterministically crashing with 0xC0000005 under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with --guard-heap 1 and a minimal .esp quest/test script that spawns a dynamic 0xFFxxxxxx door via PlaceAtMe (using a RandomTeleport TESObjectDOOR base form or configuring a teleport destination via integrated x64 OBSE SetDoorTeleport).",
+            "Have an actor in HighProcess (player or nearby NPC) activate the spawned 0xFFxxxxxx door to enter FADE_TELEPORT_OUT (pTeleportFadeRef = doorRef, fFadeAlpha = 1.0f).",
+            "On the next frame while fFadeAlpha > 0.0f, delete the 0xFFxxxxxx door (via integrated OBSE DeleteReference or coc to an unloaded exterior cell + pcb), then run 'save fade_uaf_test' and/or let 1 second elapse for FadeUpdate to finish."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 at HighProcess::SaveGame (HighProcess.cpp:4519, GetFormID read on freed door) during mid-fade save or at HighProcess::FadeUpdate (HighProcess.cpp:11368, virtual ptempref->Activate call on freed door) when fFadeAlpha < 0.0f.",
+          "falsifying_oracle": "pTeleportFadeRef is nulled upon door destruction across all HighProcess actors, mid-fade save produces a clean .ess verified by savescan, and FadeUpdate completes without crash across 10/10 --guard-heap 1 runs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Mobile/PlayerCharacter.h:pLastDoorActivated and src/Oblivion/AI/HighProcess.h:pGreetActor,plastDetected",
+            "reason": "Sibling raw TESObjectREFR*/Actor* pointers cached on door activation (TESObjectDOOR.cpp:918, tracked in S-136) or serialized adjacent to pTeleportFadeRef in HighProcess::SaveGame (HighProcess.cpp:4510-4520)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::ReferDestructorNullOut",
+            "reason": "Central ~TESObjectREFR / pcb pointer-scrub sink scanning HighProcess lists that omits scrubbing HighProcess::pTeleportFadeRef (and resetting eFadeState when FADE_TELEPORT_OUT)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::pTeleportFadeRef Unscrubbed Across Door Deletion / Eviction Causes UAF in FadeUpdate and SaveGame\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nWhen an actor in `HighProcess` activates a teleport door (`src/TESShared/TESObjectDOOR.cpp:901`), `HighProcess::FadeOut` (`src/Oblivion/AI/HighProcess.cpp:11277-11286`) sets `eFadeState = FADE_TELEPORT_OUT`, `fFadeAlpha = 1.0f`, and caches the raw `TESObjectREFR*` door pointer in `HighProcess::pTeleportFadeRef` (`src/Oblivion/AI/HighProcess.h:876`). Across all 14 occurrences in the codebase, `pTeleportFadeRef` is never scrubbed by `ProcessLists::ReferDestructorNullOut` or `TESObjectREFR::~TESObjectREFR`. If a dynamic `0xFFxxxxxx` teleport door/portal is deleted or evicted (`DeleteReference` or `coc` + `pcb`) during the fade window, `HighProcess::SaveGame` (`HighProcess.cpp:4518-4519`) reads `GetFormID()` from freed memory and `HighProcess::FadeUpdate` (`HighProcess.cpp:11365-11368`) invokes virtual `ptempref->Activate(apActor, 0, 0, 1)` on freed memory.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESObjectDOOR.cpp:901`):** `HighProcess` actor activates a dynamic `0xFFxxxxxx` teleport door, invoking `FadeOut(pActionActor, apItemActivated, 1)`.\n- **T1 (`src/Oblivion/AI/HighProcess.cpp:11281-11285`):** `FadeOut` sets `eFadeState = FADE_TELEPORT_OUT`, `fFadeAlpha = 1.0f`, and `pTeleportFadeRef = apItemActivated`.\n- **T2 (`src/Oblivion/AI/ProcessLists.cpp:3500-3610`):** Mid-fade (`fFadeAlpha > 0.0f`), the `0xFFxxxxxx` door is deleted/evicted; `ReferDestructorNullOut` leaves `pTeleportFadeRef` non-null and dangling.\n- **T3 (`src/Oblivion/AI/HighProcess.cpp:4519, 11368`):** Mid-fade `SaveGame` calls `GetFormID()` or `FadeUpdate` calls virtual `ptempref->Activate(...)` on unmapped freed memory (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` spawning a `0xFFxxxxxx` teleport door (`PlaceAtMe` on a `RandomTeleport` door or configured with integrated x64 OBSE `SetDoorTeleport`).\n- **Repro Steps:** Activate the dynamic door to enter `FADE_TELEPORT_OUT`, delete the door on the next frame via `DeleteReference` (or `coc` + `pcb`), and either `save` immediately or wait ~1s for `FadeUpdate` completion.\n- **Confirming vs Falsifying Oracle:** Confirmed by deterministic `0xC0000005` AV at `HighProcess.cpp:4519` or `HighProcess.cpp:11368`; falsified if `pTeleportFadeRef` is nulled on ref teardown and 10/10 runs + `savescan` pass cleanly.\n\n## Proposed Fix & Ripple Surface\nIn `ProcessLists::ReferDestructorNullOut` (`src/Oblivion/AI/ProcessLists.cpp`), scan high-process actors (and `pPlayer`) and when `pHighProcess->pTeleportFadeRef == apRef`, null `pTeleportFadeRef = nullptr` (and gracefully abort/recover `FADE_TELEPORT_OUT` when `ptempref == nullptr`); pair audit with `S-136` (`PlayerCharacter::pLastDoorActivated`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: In the DropObject loop at HighProcess.cpp:6564-6597 (7688-7721), perhaps InventoryChanges::RemoveItem never frees Item 0's ExtraDataList* plist, so reusing stale plist when Item 1 has next->pExtraObjectList == nullptr never touches freed memory.",
+          "2. Caller/Precondition defense: Perhaps every HighProcessGiveEntry in HighProcess::ObjectList is locked in apActor's inventory while walking to ppackloc, guaranteeing apActor->GetInventoryItem(...) (6569, 7693) can never return next == nullptr.",
+          "3. Thread/ABI/Swizzle defense: Check whether next == nullptr at 6574 (next->GetContainerObject()) could be rescued on MSVC x64 by FP-011.",
+          "4. Upstream deduplication defense: Check whether S-121 (RIP-268 / RIP-398, null list dereference in Actor::DropObject at Actor.cpp:4339) already subsumes this packet."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Refuted by Actor.cpp:4316,4325,4342 and InventoryChanges.cpp:6216-6221: when Item 0's ExtraDataList* plist becomes empty during DropObject -> RemoveItem (e.g. single ExtraWorn stripped on unequip or ExtraOwnership removed at Actor.cpp:4325), InventoryChanges.cpp:6220 executes 'delete apExtra;'. Because lines 6577-6578 (7701-7702) write 'if (next->pExtraObjectList) plist = next->pExtraObjectList->m_item;' with no 'else plist = 0;', any subsequent Item 1 without extra data passes Item 0's freed plist into Actor::DropObject (6594 / 7718), immediately faulting at Actor.cpp:4316 ('list->GetWorn(false)'). 2. Refuted by HighProcess.cpp:6497 and 7649 ('if (pitem)'), which explicitly recognize that a queued delivery item can vanish from inventory (via pickpocket, combat disarm, or script/console RemoveItem) before arrival, yet the immediately following ObjectList loop omits 'if (next)' at 6569-6595 and 7693-7719. 3. Refuted on FP-011: lines 6577/7701 ('next->pExtraObjectList') and 6594/7718 ('next->pContainerObj') are direct struct field loads off nullptr, and GetContainerObject() reads this->pContainerObj off rcx == 0, all deterministically faulting with 0xC0000005. 4. Independent of S-121: fixing null 'list' at Actor.cpp:4339 neither guards 'next == nullptr' in HighProcess.cpp nor prevents passing a non-null freed 'plist' into Actor::DropObject (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::ProcessEscort and ProcessEscortOneHour multi-item delivery loops dereference null ItemChange* next and reuse freed ExtraDataList* plist across DropObject iterations",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:6497-6564): An NPC running HighProcess::ProcessEscort (or ProcessEscortOneHour at src/Oblivion/AI/HighProcess.cpp:7649-7688) for an object-delivery target (POTYPE_WEAP or POTYPE_COMBATWEAR..POTYPE_WEAP_RANGED) arrives at ppackloc with Item 0 (pitem != nullptr) and >= 1 queued HighProcessGiveEntry in ObjectList.",
+          "T1a (src/Oblivion/AI/HighProcess.cpp:6569-6577): [Null-deref path] Queued Item 1 was removed from apActor's inventory prior to arrival (pickpocket, disarm, or RemoveItem), so apActor->GetInventoryItem(...) (src/TESShared/TESObjectREFR.cpp:2322-2329) returns next == nullptr; lines 6574/6577/6594 (7698/7701/7718) dereference next without a null check -> immediate 0xC0000005 crash.",
+          "T1b (src/Oblivion/AI/HighProcess.cpp:6499-6501,6557): [Freed-plist UAF path] Delivering to a non-container marker (!pref || !pref->HasContainer()), Item 0 initializes plist = pitem->pExtraObjectList->m_item (e.g. single ExtraWorn node) and calls apActor->DropObject(pitem->pContainerObj, plist, ...), which strips the node and frees empty apExtra via delete apExtra in InventoryChanges::RemoveItem (src/TESShared/InventoryChanges.cpp:6216-6221).",
+          "T2b (src/Oblivion/AI/HighProcess.cpp:6577-6578,6594): On the next loop iteration (7701-7702,7718 in ProcessEscortOneHour), Item 1 (next != nullptr) has next->pExtraObjectList == nullptr; lacking 'else plist = 0;', plist retains Item 0's freed ExtraDataList* and passes it to apActor->DropObject(next->pContainerObj, plist, ...).",
+          "T3b (src/Oblivion/AI/Actor.cpp:4316): Actor::DropObject evaluates 'list ? list->GetWorn(false) : false' on the non-null freed ExtraDataList* page, deterministically crashing with 0xC0000005 under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with --guard-heap 1 and a minimal .esp placing an NPC running an Escort/Deliver POTYPE_WEAP package (target count >= 2, destination = XMarker) so the NPC acquires 2 weapons (Item 0 into current target, Item 1 into HighProcess::ObjectList) and walks to the XMarker.",
+            "Path A (null next): While the NPC walks toward the XMarker, run console '<npcRef>.RemoveItem <weapon2BaseID> 1' so Item 1 is absent on arrival.",
+            "Path B (freed plist UAF): Reload before arrival with both weapons in inventory where Weapon 1 has a single ExtraWorn node (auto-equipped or via '<npcRef>.EquipItem <weapon1BaseID>') and Weapon 2 is an unequipped plain base weapon (pExtraObjectList == nullptr), then let the NPC reach the XMarker and drop both items."
+          ],
+          "confirming_oracle": "Path A triggers deterministic 0xC0000005 null-pointer access violation in HighProcess::ProcessEscort (HighProcess.cpp:6574/6577/6594) or ProcessEscortOneHour (7698/7701/7718); Path B triggers deterministic 0xC0000005 freed-page access violation under --guard-heap 1 in Actor::DropObject (Actor.cpp:4316, list->GetWorn(false)).",
+          "falsifying_oracle": "Path A skips missing queued inventory items cleanly without faulting and Path B resets plist = nullptr for plain items, completing 10/10 multi-weapon XMarker deliveries under --guard-heap 1 without crash or extra-data cross-contamination."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:HighProcess::ProcessEscortOneHour (lines 7688-7721)",
+            "reason": "Byte-for-byte duplicate ObjectList delivery loop sharing both the missing 'if (next)' check and the missing 'plist = 0' reset across iterations."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:Actor::DropObject (lines 4312-4342)",
+            "reason": "Downstream drop sink receiving plist (note companion null-list cell-ownership bug tracked separately in S-121 at Actor.cpp:4339, which must be fixed alongside resetting plist = 0 when next->pExtraObjectList == nullptr)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::ProcessEscort and ProcessEscortOneHour Delivery Loops Dereference Null ItemChange* and Reuse Freed ExtraDataList*\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`; paired `PB-012`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn both `HighProcess::ProcessEscort` (`src/Oblivion/AI/HighProcess.cpp:6564-6597`) and `HighProcess::ProcessEscortOneHour` (`src/Oblivion/AI/HighProcess.cpp:7688-7721`), the `while (ObjectList.m_pkNext || ObjectList.m_item)` multi-item delivery loop contains two pointer-lifetime defects:\n1. **Unchecked `ItemChange* next` null dereference:** `apActor->GetInventoryItem(...)` (`6569` / `7693`) returns `nullptr` (`src/TESShared/TESObjectREFR.cpp:2322-2329`) if a queued item was removed before arrival. Unlike `if (pitem)` at `6497` / `7649`, the loop unconditionally dereferences `next` at `6574`, `6577`, and `6594` (`7698`, `7701`, `7718`).\n2. **Freed `ExtraDataList* plist` UAF across iterations:** `ExtraDataList* plist` is declared outside the loop (`6499` / `7651`). After Item 0's `DropObject` (`6557` / `7681`) frees an emptied `ExtraDataList` via `InventoryChanges::RemoveItem` (`src/TESShared/InventoryChanges.cpp:6216-6221`), lines `6577-6578` (`7701-7702`) only overwrite `plist` `if (next->pExtraObjectList)` without resetting `plist = 0`. When Item 1 is an unmodified base item (`next->pExtraObjectList == nullptr`), `DropObject` (`6594` / `7718`) receives Item 0's freed `ExtraDataList*`, crashing at `Actor.cpp:4316` (`list->GetWorn(false)`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/HighProcess.cpp:6497-6564`):** NPC running multi-item `POTYPE_WEAP` / `POTYPE_COMBATWEAR..POTYPE_WEAP_RANGED` Escort delivery arrives at `ppackloc` with `pitem` and queued `ObjectList` entries.\n- **T1a (`src/Oblivion/AI/HighProcess.cpp:6569-6577`):** If queued Item 1 left inventory mid-transit, `GetInventoryItem` returns `next == nullptr` and `6574`/`6577`/`6594` immediately fault (`0xC0000005`).\n- **T1b (`src/TESShared/InventoryChanges.cpp:6216-6221`):** At a non-container marker, Item 0's `DropObject` strips its `ExtraWorn` node and deletes empty `apExtra` (`plist`).\n- **T2b (`src/Oblivion/AI/HighProcess.cpp:6577-6594`, `src/Oblivion/AI/Actor.cpp:4316`):** Plain Item 1 (`next->pExtraObjectList == nullptr`) leaves `plist` pointing to freed `apExtra` and calls `DropObject`, faulting in `list->GetWorn(false)` under `--guard-heap 1`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags & Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` with an NPC running a 2-weapon `POTYPE_WEAP` Escort delivery package to an `XMarker`.\n- **Repro Steps:** (A) Remove Weapon 2 mid-transit via `<npcRef>.RemoveItem <weap2> 1`; (B) have Weapon 1 equipped (`ExtraWorn`) and Weapon 2 plain unequipped (`pExtraObjectList == nullptr`) and let the NPC drop both at the `XMarker`.\n- **Confirming vs Falsifying Oracle:** Confirmed by `0xC0000005` null deref at `HighProcess.cpp:6574/6577/6594` in (A) and `0xC0000005` freed-page UAF at `Actor.cpp:4316` in (B); falsified if 10/10 runs complete cleanly.\n\n## Proposed Fix & Ripple Surface\nIn both `HighProcess::ProcessEscort` (`6569-6596`) and `HighProcess::ProcessEscortOneHour` (`7693-7720`), guard `if (!next) continue;` immediately after freeing `pAquireObject`, and initialize a fresh loop-local `ExtraDataList* nextList = (next->pExtraObjectList ? next->pExtraObjectList->m_item : nullptr);` (plus recompute `id` from `nextList` for `PutItemInReference`); coordinate with `S-121` (`Actor.cpp:4339` null `list` guard when `nextList == nullptr` inside an owned cell)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

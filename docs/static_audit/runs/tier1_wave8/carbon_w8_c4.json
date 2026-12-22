@@ -1,0 +1,278 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81d21-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: InventoryReference tracks m_bRemoved via InvalidateInventoryRefs and defers mutations such as RemoveMeIR until ContainerIterLoop::~ContainerIterLoop calls m_invRef->Release(), while OBSEHooks::OnFrame cleans s_refmap at end of frame.",
+          "2. Caller/Precondition defense (FP-004): Eval_In enforces OBLIVION_CAST(form, TESForm, TESObjectREFR) before ForEachContext creation, CreateInventoryRef unconditionally returns a non-null InventoryReference*, and standard loop exits (Break / normal exhaustion) pop LoopManager::m_loops within the same frame before OnFrame runs.",
+          "3. Thread/ABI/Swizzle defense (FP-003/FP-011): Check whether OBSE loop execution is compiled out or whether CopyList / Release are null-this-guarded non-virtual calls.",
+          "4. Upstream Deduplication defense: Check whether S-24 (RIP-033/RIP-034) on InventoryReference sibling invalidation and OnFrame DoDeferredDelete ordering already subsumes this defect."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle/S-24 rebuttal: ContainerIterLoop::ContainerIterLoop (src/OBSE/Loops.cpp:150-183) eagerly snapshots raw ItemChange* and ExtraDataList* pointers for every stack into std::vector<IRefData> m_elements outside s_refmap. On the next iteration, ContainerIterLoop::Update -> SetIterator (Loops.cpp:217,229-234) passes m_elements[m_iterIndex] to InventoryReference::SetData (src/OBSE/InventoryReference.cpp:200-217), which resets m_bRemoved = false, never calls Validate(), and unconditionally executes xList->CopyList(m_data.xData) (:213) on freed ExtraDataList* memory whenever the loop body mutates another stack via immediate commands (RemoveItem, RemoveAllItems, Drop, EquipItem). Independently, ScriptRunner::Run exits via break on FLOW_RETURN and !EvaluateLine (src/TESShared/TESScriptRunManager.cpp:149-159) without calling LoopManager::Break (Loops.cpp:261-279), leaving ContainerIterLoop/ArrayIterLoop orphaned on LoopManager::m_loops across OBSEHooks::OnFrame -> InventoryReference::Clean (src/OBSE/obse.cpp:64-65, InventoryReference.cpp:299-307), which deletes m_invRef while m_loops still owns it; subsequent loop pop/teardown calls m_invRef->Release() (Loops.cpp:239) on the freed InventoryReference*. 2. Caller rebuttal: ForEach over containers with in-loop RemoveItem/EquipItem or early Return is standard reachable OBSE script control flow. 3. ABI/FP-011 rebuttal: VIBLIVION_OBSE is active in Oblivion64.exe, and both xList->CopyList(m_data.xData) and m_invRef->Release() dereference non-null freed heap pointers rather than nullptr."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE ContainerIterLoop::m_elements raw ExtraDataList* snapshot and LoopManager::m_loops missing Return/error unwind cause UAF",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-011",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/OBSE/Loops.cpp:135-184): Script enters ForEach rIter <- player while player holds two distinct ExtraDataList-backed stacks (e.g. two damaged weapons W1 and W2); ContainerIterLoop pushes raw (W1, entry1, xData1) and (W2, entry2, xData2) pointers into m_elements.",
+          "T1 (src/OBSE/Loops.cpp:215-218): Iteration 0 binds m_elements[0] (W1) into m_invRef, and the loop body executes player.RemoveItem W2 1 (or player.RemoveAllItems), immediately freeing entry2 and xData2 from InventoryChanges.",
+          "T2 (src/OBSE/Loops.cpp:229-234 -> 217): Loop invokes ContainerIterLoop::Update -> SetIterator -> m_invRef->SetData(m_elements[1]).",
+          "T3 (src/OBSE/InventoryReference.cpp:212-214): InventoryReference::SetData executes xList->CopyList(m_data.xData) on the freed xData2 pointer without liveness validation, faulting with 0xC0000005 under --guard-heap 1 (and independently, Return inside ForEach at src/TESShared/TESScriptRunManager.cpp:149-150 leaks ContainerIterLoop on LoopManager::m_loops past InventoryReference::Clean at InventoryReference.cpp:299-307, arming m_invRef->Release() UAF at Loops.cpp:239)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Create a minimal .esp quest or object script using OBSE ForEach rIter <- player that, on iteration 0, removes the second non-default stack from player (e.g. two distinct health-damaged weapons in player inventory; iteration 0 runs player.RemoveItem <Weapon2FormID> 1).",
+            "Launch Oblivion64.exe --guard-heap 1 from any save or new game with the minimal .esp active, add the two damaged weapon instances to player, and trigger the quest/object script."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation inside ExtraDataList::CopyList called from InventoryReference::SetData (src/OBSE/InventoryReference.cpp:213) via ContainerIterLoop::SetIterator (src/OBSE/Loops.cpp:217) on iteration 1 reading the unmapped xData2 guard-heap page.",
+          "falsifying_oracle": "ForEach completes all iterations across 10/10 --guard-heap 1 runs without faulting because ContainerIterLoop re-validates queued m_elements entries against live InventoryChanges before SetData copies ExtraDataList."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/Loops.cpp:ArrayIterLoop",
+            "reason": "Shares the LoopManager::m_loops orphan leak on Return/error, retaining raw SCRIPT_LOCAL* m_iterVar (dereferenced in ~ArrayIterLoop at Loops.cpp:102) and pinning g_ArrayMap references across world resets."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/Loops.cpp:WhileLoop",
+            "reason": "Also remains stranded on LoopManager::m_loops when ScriptRunner::Run exits via FLOW_RETURN or bbadscript, desynchronizing loop stack pairing."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptRunManager.cpp:ScriptRunner::Run",
+            "reason": "Both early-exit sinks (FLOW_RETURN at :149-150 and !EvaluateLine at :153-159) exit without unwinding per-invocation LoopManager::m_loops or ExtractArgsOverride::s_stack entries."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/obse.cpp:OBSEHooks::LoadGame",
+            "reason": "LoadGame and NewGame reset world/script state without clearing orphaned LoopManager::m_loops entries."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE `ContainerIterLoop::m_elements` Raw `ExtraDataList*` Snapshot & `LoopManager` `Return`-Leak UAF\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-011` (`OBSE_RUNTIME`, `ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ContainerIterLoop::ContainerIterLoop` (`src/OBSE/Loops.cpp:150-183`) snapshots raw `ItemChange*` and `ExtraDataList*` pointers for all container stacks into `std::vector<IRefData> m_elements` up front. On each `Loop` step, `ContainerIterLoop::SetIterator` (`Loops.cpp:217`) passes `m_elements[m_iterIndex]` to `InventoryReference::SetData` (`src/OBSE/InventoryReference.cpp:200-217`), which resets `m_bRemoved = false` and calls `xList->CopyList(m_data.xData)` (`:213`) without validating that `entry` or `xData` still exists in the container's `InventoryChanges`. Any immediate container mutation inside the loop body (`RemoveItem`, `RemoveAllItems`, `Drop`, `EquipItem`) frees queued `ExtraDataList*` nodes and causes a deterministic UAF on subsequent iterations. Independently, `ScriptRunner::Run` (`src/TESShared/TESScriptRunManager.cpp:149-159`) breaks on `FLOW_RETURN` and runtime script errors without unwinding `LoopManager::m_loops` (`Loops.cpp:261-298`), leaving `ContainerIterLoop` alive past `OBSEHooks::OnFrame` -> `InventoryReference::Clean` (`InventoryReference.cpp:299-307`), which deletes `m_invRef` and arms a UAF in `~ContainerIterLoop` (`m_invRef->Release()` at `Loops.cpp:239`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/OBSE/Loops.cpp:135-184`):** `ForEach rIter <- player` snapshots two `ExtraDataList*`-backed weapon stacks `(W1, entry1, xData1)` and `(W2, entry2, xData2)` into `m_elements`.\n- **T1 (`src/OBSE/Loops.cpp:215-218`):** Iteration `0` executes `player.RemoveItem <W2> 1`, freeing `entry2` and `xData2`.\n- **T2 (`src/OBSE/Loops.cpp:229-234`):** `Loop` advances `m_iterIndex` to `1` and calls `m_invRef->SetData(m_elements[1])`.\n- **T3 (`src/OBSE/InventoryReference.cpp:212-214`):** `xList->CopyList(m_data.xData)` reads freed `xData2`, crashing with `0xC0000005` under `--guard-heap 1`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` containing an OBSE `ForEach rIter <- player` script whose body removes a second damaged-weapon stack on iteration `0`.\n2. **Confirming Oracle:** `0xC0000005` AV at `InventoryReference::SetData` -> `ExtraDataList::CopyList` reading freed `xData2`.\n3. **Falsifying Oracle:** `10/10` runs complete cleanly with no freed-page read.\n\n## Proposed Fix & Ripple Surface\n- Validate `IRefData` (`TESForm*` FormID + `ItemChange*` + `ExtraDataList*` presence in live `InventoryChanges`) before dereferencing in `ContainerIterLoop::SetIterator` / `InventoryReference::SetData`, skipping invalidated stacks.\n- Record active `ScriptRunner` recursion depth on `LoopInfo` (alongside `ExtractArgsOverride::s_stack`) and unwind all loops pushed by the exiting `ScriptRunner::Run` frame on `FLOW_RETURN`, script error, `LoadGame`, and `NewGame`, without calling `m_invRef->Release()` if `m_invRef` is no longer live in `InventoryReference::s_refmap`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d21-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Base plugin forms from .esm/.esp files survive LoadGame/NewGame in TESDataHandler, and OBSE serialization callbacks (OBSEHooks::LoadGame, OBSEHooks::NewGame, Core_NewGameCallback) might reset cached gameplay/menu state.",
+          "2. Caller/Precondition defense (FP-004): Check whether GetLastEnchantedItem, GetLastCreatedSpell, GetLastCreatedPotion, GetLastUniqueCreatedPotion, GetLastTransactionItem, GetTransactionInfo, and GetLastSigilStone* validate pointer liveness or restrict usage to active crafting/barter menus.",
+          "3. Thread/ABI/Swizzle defense (FP-010/FP-011): Check whether GetFormID() is an unused-this or if(this)-guarded call, or whether 0xFFxxxxxx created base objects remain allocated across LoadGame.",
+          "4. Upstream Deduplication defense: Check whether S-48 (missing ExitToMainMenu hook) or open PRs #71 / #144 already track or clear these 9 pointers."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle rebuttal: All four globals in src/OBSE/Hooks_Gameplay.cpp:9-12 (g_LastEnchantedItem, g_LastCreatedSpell, g_LastCreatedPotion, g_LastUniqueCreatedPotion) and s_lastCreatedSigilStoneItem in src/OBSE/GameMenus.cpp:646 cache newly crafted 0xFFxxxxxx runtime base forms (EventManager.cpp:1171-1189, GameMenus.cpp:648-653), while s_lastTransactionItem and s_transactionHistories[2] (GameMenus.cpp:579-606) cache raw traded item TESForm* (including crafted potions/items) and live buyer/seller TESObjectREFR* pointers. On every LoadGame or world revert, TESSaveLoadGame::DeleteCreatedBaseObjects (src/TESShared/TESSaveLoadGame.cpp:3252,3307-3320) releases and frees every 0xFFxxxxxx created base form, while cell eviction (pcb/UnLoadAllTempData) frees non-persistent merchant refs. Verbatim OBSEHooks::LoadGame / NewGame (src/OBSE/obse.cpp:117-156) and Core_NewGameCallback (src/OBSE/InternalSerialization.cpp:204-215) never clear any of the 9 pointers (5 of which are file-static in GameMenus.cpp with no clear helper at all). 2. Caller rebuttal: Commands_Game.cpp:787-829, Commands_Menu.cpp:1066-1073,1160-1169, and Commands_Player.cpp:645-668 are callable at any time from console or GameMode scripts outside menus and directly invoke ->GetFormID() (with GetTransactionInfo at :660-662 not even null-checking buyer/seller/item). 3. FP-011 rebuttal: GetFormID() reads this->iFormID from a non-null freed heap pointer. 4. Deduplication rebuttal: Untouched by #71/#144, and distinct from S-48 because UAF reproduces directly across ordinary LoadGame and NewGame where OBSEHooks::LoadGame/NewGame already run."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Nine unscrubbed raw TESForm*/TESObjectREFR* caches in OBSE Hooks_Gameplay.cpp and GameMenus.cpp dangle across DeleteCreatedBaseObjects/LoadGame/pcb",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "OBSE_RUNTIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/OBSE/EventManager.cpp:1182-1185): Player crafts a custom 0xFFxxxxxx potion pForm; OBSEHooks::ItemCreated(kCreated_Potion, pForm, true) stores raw pForm into g_LastCreatedPotion and g_LastUniqueCreatedPotion (src/OBSE/Hooks_Gameplay.cpp:11-12).",
+          "T1 (src/TESShared/TESSaveLoadGame.cpp:3252,3307-3320): Player loads any savegame (or starts a New Game); TESSaveLoadGame::DeleteCreatedBaseObjects releases and frees pForm without notifying OBSE, and OBSEHooks::LoadGame (src/OBSE/obse.cpp:117-124) leaves g_LastCreatedPotion non-null.",
+          "T2 (src/OBSE/Commands_Game.cpp:814-816): Console or any active OBSE script executes GetLastCreatedPotion, evaluating g_LastCreatedPotion->GetFormID() on the unmapped guard-heap page and faulting with 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1, load any save (or start a new game and make a baseline save S0).",
+            "Give the player a Mortar & Pestle and two matching ingredients via console (e.g. player.additem 000105DC 1 ; player.additem 0003365C 2 ; player.additem 00033668 2), equip the Mortar & Pestle, and craft one custom potion.",
+            "Reload save S0 via console (load S0) so TESSaveLoadGame::DeleteCreatedBaseObjects frees the 0xFFxxxxxx created potion form.",
+            "Open console and run GetLastCreatedPotion."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation in Cmd_GetLastCreatedPotion_Execute (src/OBSE/Commands_Game.cpp:815) reading iFormID from the freed AlchemyItem page.",
+          "falsifying_oracle": "GetLastCreatedPotion returns 0 cleanly without faulting across 10/10 --guard-heap 1 craft -> load -> query cycles."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/Hooks_Gameplay.cpp:g_LastEnchantedItem,g_LastCreatedSpell,g_LastCreatedPotion,g_LastUniqueCreatedPotion",
+            "reason": "All four globals store raw TESForm* pointers to 0xFFxxxxxx dynamic created forms freed by DeleteCreatedBaseObjects."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/GameMenus.cpp:s_lastTransactionItem,s_transactionHistories,s_lastUsedSigilStone,s_lastEnchantedSigilStoneItem,s_lastCreatedSigilStoneItem",
+            "reason": "All five file-static caches store raw TESForm*/TESObjectREFR* pointers (crafted items, Sigil Stone items, dynamic/evicted barter actors) with zero clear or FormID lookup."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/obse.cpp:OBSEHooks::LoadGame",
+            "reason": "OBSEHooks::LoadGame, PreLoadGame, NewGame, and ExitToMainMenu (S-48) must reset all cached last-created/transaction/sigil-stone slots."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESSaveLoadGame.cpp:TESSaveLoadGame::DeleteCreatedBaseObjects",
+            "reason": "Purges 0xFFxxxxxx created base forms during LoadGame/Revert while external OBSE caches still hold raw TESForm* aliases unless converted to UInt32 FormIDs."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unscrubbed Raw `TESForm*` / `TESObjectREFR*` Caches in OBSE `Hooks_Gameplay.cpp` and `GameMenus.cpp` UAF After `LoadGame` / `pcb`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `OBSE_RUNTIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nNine OBSE gameplay/menu history caches store raw `TESForm*` and `TESObjectREFR*` pointers with zero lifecycle scrub or `FormID` indirection:\n- `src/OBSE/Hooks_Gameplay.cpp:9-12`: `g_LastEnchantedItem`, `g_LastCreatedSpell`, `g_LastCreatedPotion`, `g_LastUniqueCreatedPotion` (populated by `OBSEHooks::ItemCreated` at `src/OBSE/EventManager.cpp:1171-1189`).\n- `src/OBSE/GameMenus.cpp:579-663`: `s_lastTransactionItem`, `s_transactionHistories[2].{buyer,seller,item}`, `s_lastUsedSigilStone`, `s_lastEnchantedSigilStoneItem`, `s_lastCreatedSigilStoneItem`.\n\nCrafted potions, custom spells, enchanted items, and Sigil Stone items are `0xFFxxxxxx` runtime base forms unconditionally destroyed by `TESSaveLoadGame::DeleteCreatedBaseObjects()` (`src/TESShared/TESSaveLoadGame.cpp:3252,3307-3320`) on `LoadGame` / `NewGame`, while dynamic merchant refs can also be freed by `pcb` / ref deletion. Neither `OBSEHooks::LoadGame` nor `OBSEHooks::NewGame` (`src/OBSE/obse.cpp:117-156`) clears any of these pointers. Subsequent calls to `GetLastCreatedPotion`, `GetLastUniqueCreatedPotion`, `GetLastCreatedSpell`, `GetLastEnchantedItem`, `GetLastSigilStone*`, `GetLastTransactionItem`, or `GetTransactionInfo` (`Commands_Game.cpp:787-829`, `Commands_Menu.cpp:1066-1073,1160-1169`, `Commands_Player.cpp:645-668`) dereference freed memory via `->GetFormID()`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/OBSE/EventManager.cpp:1182-1185`):** Crafting a custom potion caches raw `0xFFxxxxxx` `TESForm*` in `g_LastCreatedPotion`.\n- **T1 (`src/TESShared/TESSaveLoadGame.cpp:3252,3307-3320`):** Loading a save invokes `DeleteCreatedBaseObjects()`, freeing the potion form while `g_LastCreatedPotion` remains non-null.\n- **T2 (`src/OBSE/Commands_Game.cpp:815`):** Executing `GetLastCreatedPotion` calls `g_LastCreatedPotion->GetFormID()` on the unmapped page (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, save `S0`, craft one custom potion with Mortar & Pestle + two matching ingredients, run `load S0`, and run `GetLastCreatedPotion` in the console.\n2. **Confirming Oracle:** Immediate `0xC0000005` AV at `Cmd_GetLastCreatedPotion_Execute` (`src/OBSE/Commands_Game.cpp:815`).\n3. **Falsifying Oracle:** `GetLastCreatedPotion` returns `0` cleanly across `10/10` runs.\n\n## Proposed Fix & Ripple Surface\n- Store `UInt32` numeric `FormID`s instead of raw `TESForm*`/`TESObjectREFR*` across all 9 slots, resolve via `LookupFormByID` at query time (adding null guards in `GetTransactionInfo`), and zero all 9 caches in `OBSEHooks::PreLoadGame`, `LoadGame`, `NewGame`, and `ExitToMainMenu`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d21-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: OBSEHooks::CompileBlockBegun emits @PushExecutionContext at block entry and OBSEHooks::CompileBlockEnd emits @PopExecutionContext at end, so subsequent overridden blocks push a fresh ExecutingScriptContext on top of ExtractArgsOverride::s_stack and shadow older entries during their body.",
+          "2. Caller/Precondition defense (FP-004): ExtractArgsOverride::ExtractArgs only queries GetCurrentContext() when numArgs == CompilerOverride::kOverride_Command, which is set inside CompileBlockBegun after @PushExecutionContext is emitted.",
+          "3. Thread/Leak defense (FP-002/FP-005): ScriptRunner::Run executes solely on the Main Thread (so unlocked return from GetCurrentContext() is not a multi-thread race), and small static vector allocations at exit would be benign under FP-005 if they did not compound or dangle.",
+          "4. Upstream Deduplication defense: Check whether PR #71 or #144 unwinds ExtractArgsOverride::s_stack."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1 & 2. Lifecycle/Shadowing rebuttal: ScriptRunner::Run (src/TESShared/TESScriptRunManager.cpp:149-169) breaks immediately on eNextExp == FLOW_RETURN (:149-150) and !EvaluateLine (:153-159) before reaching @PopExecutionContext at block end, and neither OBSEHooks::LoadGame/NewGame (src/OBSE/obse.cpp:117-156) nor ~TESObjectREFR clears ExtractArgsOverride::s_stack. Once a single overridden block on a dynamic/temp ref R exits via Return, {callingRef = R, containerRef = C} stays on s_stack across R's destruction (pcb / DeleteReference / LoadGame). Shadowing fails whenever GetCurrentContext() is read outside an active fresh push: (a) GetExecutingScriptRefr() (src/OBSE/Hooks_Script.cpp:57-61) has no numArgs guard and returns the dangling callingRef R to any caller outside an overridden block; (b) ExtractArgsOverride::ExtractFormattedString (Hooks_Script.cpp:237-250) omits the numArgs == kOverride_Command guard present in ExtractArgs (:218) and passes context->callingRef and context->containerRef straight into ExpressionEvaluator (invoked e.g. when evaluating kOverride_BlockType format-string args before @PushExecutionContext runs); and (c) executing @PopExecutionContext or mismatched partial lines pops back into or exposes the stale frame. 3. FP-005 rebuttal: Early Return inside begin _gamemode is routine per-frame guard logic, so PushContext (Hooks_Script.cpp:167) leaks a new heap ExecutingScriptContext and grows s_stack every single frame mid-session while retaining dangling 64-bit TESObjectREFR* pointers. 4. Deduplication rebuttal: Untouched by #71 and #144."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE ExtractArgsOverride::s_stack skips @PopExecutionContext on Return/error, leaking per-frame contexts and dangling TESObjectREFR* pointers",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-011",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "OBSE_RUNTIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/OBSE/Hooks_Script.cpp:136-141, 164-174): An OBSE compiler-override script (begin _gamemode) running on a 0xFFxxxxxx spawned reference R executes @PushExecutionContext, allocating ExecutingScriptContext{callingRef=R} onto ExtractArgsOverride::s_stack.",
+          "T1 (src/TESShared/TESScriptRunManager.cpp:149-150): The block executes an early Return; ScriptRunner::Run breaks out of its bytecode loop without executing @PopExecutionContext at block end, leaving R permanently on s_stack.",
+          "T2 (src/TESShared/TESSaveLoadGame.cpp:3250-3256): R is destroyed via DeleteReference, pcb, or LoadGame while OBSEHooks::LoadGame (src/OBSE/obse.cpp:117-124) leaves s_stack untouched, turning s_stack.back()->callingRef into a dangling pointer to an unmapped guard-heap page.",
+          "T3 (src/OBSE/Hooks_Script.cpp:57-61, 237-250): Subsequent script/command evaluation querying GetExecutingScriptRefr() or ExtractArgsOverride::ExtractFormattedString (prior to or outside a fresh @PushExecutionContext) retrieves the leaked context and passes freed callingRef R into ExpressionEvaluator / command execution, faulting with 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal .esp with (A) a base object carrying an OBSE compiler-override script `begin _gamemode / Return / end` and (B) a trigger quest/command exercising `GetExecutingScriptRefr()` or a `kOverride_BlockType` format-string expression (or single-line partial evaluation) outside a fresh `@PushExecutionContext`.",
+            "Launch Oblivion64.exe --guard-heap 1, save baseline S0, spawn the scripted object via `player.PlaceAtMe <BaseID> 1` so one frame executes `@PushExecutionContext` + `Return`, then run `load S0` (destroying the `0xFFxxxxxx` spawned ref while leaving its context on `s_stack`) and trigger (B)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation dereferencing the freed callingRef TESObjectREFR* returned by ExtractArgsOverride::GetCurrentContext() (plus monotonic per-frame ExecutingScriptContext allocation growth while the spawned ref is active before load).",
+          "falsifying_oracle": "ExtractArgsOverride::s_stack depth returns to 0 immediately after ScriptRunner::Run exits via Return/error or LoadGame across 10/10 runs, with zero dangling TESObjectREFR* retention."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/Loops.cpp:LoopManager::m_loops",
+            "reason": "Suffers the identical missing stack unwind when ScriptRunner::Run breaks early on FLOW_RETURN or bbadscript."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptRunManager.cpp:ScriptRunner::Run",
+            "reason": "Must record or scope per-Run context depth so FLOW_RETURN (:149), !EvaluateLine (:153), and GetNextLine failure (:138) deterministically pop all contexts pushed during that Run call."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/obse.cpp:OBSEHooks::LoadGame",
+            "reason": "LoadGame and NewGame must clear any residual main-thread ExtractArgsOverride::s_stack entries."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE `ExtractArgsOverride::s_stack` Leak & Dangling `TESObjectREFR*` UAF on `Return` / Script Error\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-011` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `OBSE_RUNTIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nOBSE compiler-override blocks (`begin _gamemode`, `begin _onactivate`, etc.) inject `@PushExecutionContext` at block entry (`src/OBSE/Hooks_Script.cpp:136-141`) and `@PopExecutionContext` only at `end` (`:144-149`). `PushContext` (`:164-174`) allocates an `ExecutingScriptContext` containing raw `TESObjectREFR*` pointers (`callingRef`, `containerRef`) onto `ExtractArgsOverride::s_stack`. When an overridden block exits early via `Return` (`FLOW_RETURN`, `src/TESShared/TESScriptRunManager.cpp:149-150`) or aborts on a command evaluation failure (`:153-159`), `@PopExecutionContext` is skipped permanently and `OBSEHooks::LoadGame`/`NewGame` (`src/OBSE/obse.cpp:117-156`) never clear `s_stack`. This leaks heap `ExecutingScriptContext` allocations every frame in `begin _gamemode` blocks with early `Return` guards and leaves freed `TESObjectREFR*` pointers exposed to `GetExecutingScriptRefr()` (`Hooks_Script.cpp:57-61`) and `ExtractArgsOverride::ExtractFormattedString` (`:237-250`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/OBSE/Hooks_Script.cpp:164-174`):** Spawned ref `R` enters `begin _gamemode` and pushes `{callingRef = R}` onto `s_stack`.\n- **T1 (`src/TESShared/TESScriptRunManager.cpp:149-150`):** Early `Return` exits `ScriptRunner::Run`, skipping `@PopExecutionContext`.\n- **T2 (`src/TESShared/TESSaveLoadGame.cpp:3250-3256`):** `LoadGame` or ref deletion frees `R`, leaving `s_stack.back()->callingRef` dangling.\n- **T3 (`src/OBSE/Hooks_Script.cpp:57-61, 237-250`):** `GetCurrentContext()` returns the stale context and passes freed `R` into `ExpressionEvaluator` / script dispatch (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` containing a spawned object running `begin _gamemode / Return / end`, reload a prior save to free the spawned ref, and execute a query reading `GetExecutingScriptRefr()` / `ExtractFormattedString` outside a fresh `@PushExecutionContext`.\n2. **Confirming Oracle:** `0xC0000005` AV reading freed `callingRef` from `ExtractArgsOverride::GetCurrentContext()`.\n3. **Falsifying Oracle:** `s_stack` is fully unwound on `ScriptRunner::Run` exit across `10/10` runs.\n\n## Proposed Fix & Ripple Surface\n- Add an RAII unwind scope in `ScriptRunner::Run` (paired with `LoopManager::m_loops`) that records the current thread's `ExtractArgsOverride::s_stack` depth on entry and pops any un-popped frames on all exit paths (`FLOW_RETURN`, `bbadscript`, `GetNextLine` failure, normal exit), plus clear `s_stack` on `LoadGame` / `NewGame`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d21-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Bounds defense: ScriptRunner::Run checks while (uiDataOffset < apScript->GetHeader()->dataSize) at src/TESShared/TESScriptRunManager.cpp:133 after applying m_iDataDelta (:162-164), which prevents out-of-bounds execution whenever info->ip >= dataSize.",
+          "2. Caller/Precondition defense (FP-004): Cmd_SaveIP_Execute and Cmd_RestoreIP_Execute check if (!state || arg1 != scriptObj->GetCompiledData()) and if (idx < kMaxSavedIPs) (src/OBSE/CommandTable.cpp:38-45,59-67), bounding the table index to [0, 255] and restricting calls to the top-level bytecode loop.",
+          "3. Thread/ABI/Type defense (FP-006/FP-011): SavedIPInfo::ip is a legitimate 32-bit bytecode offset rather than a truncated 64-bit pointer.",
+          "4. Upstream Deduplication defense: Check whether PR #71 or #144 touches CommandTable.cpp or ScriptRunner::GetNextLine."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Bounds rebuttal: While uiDataOffset < dataSize blocks info->ip >= dataSize, it permits ANY 0 <= info->ip < dataSize (including dataSize - 2 or dataSize - 1, or mid-instruction offsets). Inside ScriptRunner::GetNextLine (src/TESShared/TESScriptRunManager.cpp:610-650), line 614 reads *(SInt16*)(pData + auiDataOffset) and line 648 reads *(SInt16*)(pData + auiDataOffset + 2) (and up to +6/+8 bytes when aeNextExp == 0x1C at :618,:633) with zero check that auiDataOffset + 4 <= dataSize. Thus when Script A saves info->ip = K (e.g. 62) into global s_savedIPTable[idx] and Script B with dataSize = 64 (exact 16-byte page-heap boundary) calls RestoreIP idx, uiDataOffset = 62 < 64 passes the while guard and line 648 reads bytes [64..65] directly off the unmapped guard page (0xC0000005). Furthermore, uninitialized slots have info->ip == 0 < dataSize, causing RestoreIP 0 (console or script) to jump back to byte 0 and re-execute forever (deterministic main-thread hang), and s_savedIPTable is never cleared on LoadGame/NewGame. 2. Caller rebuttal: s_savedIPTable[256] (CommandTable.cpp:33) is a single process-wide table with no originating Script* / FormID tag and no initialized flag, reachable from console and any two OBSE mods sharing default/low slot indices. 3 & 4. Confirmed active in Oblivion64.exe and untouched by #71/#144."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unscoped global OBSE s_savedIPTable[256] and unchecked ScriptRunner::GetNextLine reads allow cross-script OOB heap read and RestoreIP hang",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-011",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/OBSE/CommandTable.cpp:33,45-51): Script A executes SaveIP 1 where the following instruction offset is K = 62; Cmd_SaveIP_Execute writes s_savedIPTable[1].ip = 62 with no Script* owner tag (and s_savedIPTable persists across LoadGame/NewGame).",
+          "T1 (src/OBSE/CommandTable.cpp:66-71): Script B, whose compiled bytecode allocation has dataSize == 64 bytes, executes RestoreIP 1; Cmd_RestoreIP_Execute applies state->AddDataDelta(62 - opcodeOffset) and overwrites ScriptRunner's if-stack via state->Restore(info).",
+          "T2 (src/TESShared/TESScriptRunManager.cpp:133,161-165): ScriptRunner::Run updates uiDataOffset = 62 and passes while (62 < 64).",
+          "T3 (src/TESShared/TESScriptRunManager.cpp:614,648): ScriptRunner::GetNextLine reads *(SInt16*)(pData + 62) and then *(SInt16*)(pData + 64) two bytes past the 64-byte heap buffer, faulting with 0xC0000005 under --guard-heap 1 (while RestoreIP 0 on an uninitialized slot resets uiDataOffset = 0 and freezes the main thread in an infinite loop)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Build a minimal .esp with Script A executing `SaveIP 1` at next-instruction bytecode offset `62` and Script B padded to `dataSize == 64` bytes executing `RestoreIP 1`.",
+            "Launch Oblivion64.exe --guard-heap 1 from any save or new game with the minimal .esp enabled so Script A runs `SaveIP 1` followed by Script B running `RestoreIP 1` (keep a 15s process timeout if additionally testing `RestoreIP 0` uninitialized-slot hang)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation in ScriptRunner::GetNextLine (src/TESShared/TESScriptRunManager.cpp:648, or :618 if bytes [62..63] == 0x001C) reading bytes [64..65] past Script B's 64-byte compiled data allocation.",
+          "falsifying_oracle": "Cmd_RestoreIP_Execute rejects uninitialized or foreign-Script* s_savedIPTable slots (and GetNextLine enforces bounds against dataSize), completing 10/10 runs with zero OOB read and zero hang."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/Loops.cpp:LoopManager::Break",
+            "reason": "Also mutates ScriptRunner::m_iDataDelta via state->AddDataDelta and RestoreStack without checking that the active Script* matches the script that pushed LoopInfo."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/GameAPI.cpp:ScriptExecutionState::Restore",
+            "reason": "Copies SavedIPInfo::stackDepth and stack[] into the active ScriptRunner without validating script ownership or initialization."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESScriptRunManager.cpp:ScriptRunner::GetNextLine",
+            "reason": "Reads 4 to 8 header bytes from apScript->GetCompiledData() + auiDataOffset without verifying remaining bytes against apScript->GetHeader()->dataSize."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/obse.cpp:OBSEHooks::LoadGame",
+            "reason": "LoadGame and NewGame fail to clear s_savedIPTable, allowing saved offsets from one session/load order to persist into another."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Global Unscoped OBSE `s_savedIPTable` & Unchecked `ScriptRunner::GetNextLine` Cross-Script OOB Heap Read / Hang\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-011` (`OBSE_RUNTIME`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`Cmd_SaveIP_Execute` and `Cmd_RestoreIP_Execute` (`src/OBSE/CommandTable.cpp:32-73`) share a single zero-initialized process-wide table `s_savedIPTable[256]` with no `Script*` / `FormID` ownership tag, no valid/initialized bit, and no clear on `LoadGame` / `NewGame`. `Cmd_RestoreIP_Execute` (`:66-71`) checks only `idx < 256` before jumping `ScriptRunner` via `state->AddDataDelta(info->ip - opcodeOffset)` and overwriting its `if`-stack via `state->Restore(info)`. Because `ScriptRunner::Run` (`src/TESShared/TESScriptRunManager.cpp:133`) checks only `uiDataOffset < dataSize` while `ScriptRunner::GetNextLine` (`:610-650`) reads `4` to `8` bytes starting at `pScriptData + auiDataOffset` with zero bounds check:\n1. Restoring a slot saved by another script at offset `K` where `dataSize - 3 <= K < dataSize` (e.g. `K = 62`, `dataSize = 64`) reads past the end of `pScriptData` (`0xC0000005` under `--guard-heap 1`), or jumps mid-instruction into garbage opcodes/lengths.\n2. Calling `RestoreIP` on any uninitialized slot (`info->ip == 0`) resets `uiDataOffset` to `0` on every pass and hangs the main thread indefinitely.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/OBSE/CommandTable.cpp:45-51`):** Script A runs `SaveIP 1` at next-instruction offset `62`.\n- **T1 (`src/OBSE/CommandTable.cpp:66-71`):** Script B (`dataSize == 64`) runs `RestoreIP 1`, setting `uiDataOffset = 62`.\n- **T2 (`src/TESShared/TESScriptRunManager.cpp:133,614,648`):** `62 < 64` enters `GetNextLine`, which reads `*(SInt16*)(pData + 64)` past the 64-byte heap buffer (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` where Script A saves IP `62` to slot `1` and Script B (`dataSize == 64`) executes `RestoreIP 1`.\n2. **Confirming Oracle:** `0xC0000005` AV at `ScriptRunner::GetNextLine` (`src/TESShared/TESScriptRunManager.cpp:648`) reading past `pScriptData`.\n3. **Falsifying Oracle:** `RestoreIP` rejects foreign/uninitialized slots and `GetNextLine` bounds-checks header reads across `10/10` runs.\n\n## Proposed Fix & Ripple Surface\n- Scope `SavedIPInfo` entries by `(UInt32 scriptFormID, UInt32 idx)` with an explicit `bValid` flag (or per-script table cleared on `LoadGame` / `NewGame`), validate `info->ip + 4 <= scriptObj->GetHeader()->dataSize` before applying `AddDataDelta` / `Restore`, and add bounds checks (`auiDataOffset + 4 <= dataSize`, and `+ 8` on `0x1C` ref-prefix lines) inside `ScriptRunner::GetNextLine`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

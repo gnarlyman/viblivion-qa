@@ -1,0 +1,8 @@
+@repro S-200 OBSE ExtractFormattedString unbounded sprintf stack overflow
+@fps 60
+@keep
+PrintToConsole "%20000.0f" 1
+@wait 0.5s
+PrintToConsole "100%"
+@wait 0.5s
+@echo Done: S-200 did not crash.

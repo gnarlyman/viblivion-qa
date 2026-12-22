@@ -14,11 +14,11 @@
 
 | Bucket | Count | Details |
 | --- | ---: | --- |
-| **Open / investigating game issues** | **63** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
+| **Open / investigating game issues** | **67** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
 | **Game issues covered by open upstream PRs** | **22** | [#115](https://github.com/new-coke/viblivion/pull/115) (20), [#126](https://github.com/new-coke/viblivion/pull/126) (G-104), [#131](https://github.com/new-coke/viblivion/pull/131) (G-149) |
 | **Game issues covered only by open fork PRs** | **5** | [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (G-109, G-112, G-113), [fork #10](https://github.com/gnarlyman/viblivion/pull/10) (G-100), [fork #15](https://github.com/gnarlyman/viblivion/pull/15) (G-125) |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
-| **Static Audit Candidates (`S-*`)** | **126** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
+| **Static Audit Candidates (`S-*`)** | **183** | Static-analysis findings awaiting runtime proof (`S-n` promotes to `G-n` only after unmodified `Oblivion64.exe` repro; `COVERED_BY_OPEN_PR` rows track weaknesses already addressed by an open PR). |
 | **Open Harness / QA / Oracle Issues (`H-*`)** | **70** | Includes partial fixes and opt-in mitigations. |
 | **Open AI Play Issues (`AI-*`)** | **31** | AI-play agents, drivers and skills (`src/vibqa/play/`), including `AI-76` host capacity. Were `H-190..H-476` until 2026-12-19; [ID map](issues/AI_ID_MAP.md) |
 | **~~Resolved / Merged / Non-Issue Game Items~~** | **121** | Includes upstream merges, non-issues and regressions confined to retired proposals. |
@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (63)
+## Open Game Issues (67)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -99,6 +99,10 @@
 | **[G-187](issues/G-187/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_2`, promoted from `S-112`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `TES::SaveWorld` `char[0x104]` `strcpy`/`strcat` stack overrun from `0x200`-byte script argument (`TES.cpp:1764`). |
 | **[G-188](issues/G-188/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_3`, promoted from `S-130`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `PrintActorInfo` (`sdt 9`) `char[200]` `sprintf` stack overrun via `SetActorFullName`. |
 | **[G-189](issues/G-189/README.md)** | Game Issue (`viblivion`) / Null-Pointer Dereference | **OPEN — confirmed `0xC0000005` on `81c0ecd` (`#1`, `vib_run_8`, promoted from `S-131`).** Captured during the [H-511](issues/H-511/README.md) game-data outage; this crash path does not use the missing folders. Clean-install rerun pending. | `Actor::DropAddOnObjects` null `GetTorchBone` read AV (`offset 0xa8`) on unarmed Creature (`Actor.cpp:9828`). |
+| **[G-191](issues/G-191/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun & OBSE Runtime | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_17`, promoted from `S-200`).** | `ExtractFormattedString` unbounded `sprintf` overflows 16 KB stack buffer (`PrintToConsole "%20000.0f" 1`, `Commands_Console.cpp:46`). | `5112.dmp` |
+| **[G-192](issues/G-192/README.md)** | Game Issue (`viblivion`) / Format-String Bug & OBSE Runtime | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_18`, promoted from `S-208`).** | `ShowError` / `ShowWarning` double-format diagnostics containing `'%'` via `_MESSAGE` (`eval "a" % 2`, `IDebugLog.cpp:131`). | `22808.dmp` |
+| **[G-193](issues/G-193/README.md)** | Game Issue (`viblivion`) / Unhandled Exception & OBSE Runtime | **OPEN — confirmed `0xC0000409` abort on `81c0ecd` (`#1`, `vib_run_19`, promoted from `S-207`).** | `AssignableStringArrayElementToken` uncaught `std::out_of_range` abort (`eval (ar_List "abc")[0][10]`, `ScriptTokens.cpp:258`). | `8860.dmp` |
+| **[G-194](issues/G-194/README.md)** | Game Issue (`viblivion`) / 64-bit / x64 & OBSE Runtime | **OPEN — confirmed `0xC0000095` on `81c0ecd` (`#1`, `vib_run_20`, promoted from `S-210`).** | `Eval_Integer` unhandled `EXCEPTION_INT_OVERFLOW` on `INT64_MIN % -1` (`eval (0 - (2 ^ 63)) % -1`, `ScriptUtils.cpp:317`). | `27320.dmp` |
 
 ---
 
@@ -319,6 +323,67 @@
 | **[S-149](issues/S-149/README.md)** | PB-012 (`HIGH`) | `OVERLAPS_OPEN_PR(#115, gnarlyman/viblivion#16)_STILL_PRESENT` | PlayerCharacter::UpdateCamera dereferences null p1stPersonCamera before guard (:10883) and UpdateChaseCamera / CameraCaster dereference null pCameraCaster and phantom (:8808, :568) | `AU-1C-3-1` |
 | **[S-150](issues/S-150/README.md)** | PB-012 (`HIGH`) | `NONE` | PlayerCharacter::AdvanceSkill dereferences null phudMainMenu before HUD creation (:8314,:8354) and CloneInventory3D / RecloneInventory3D dereference null 3D/sequence pointers (:9070,:7011) | `AU-1C-3-1` |
 | **[S-151](issues/S-151/README.md)** | PB-006 (`MEDIUM`) | `NONE` | PlayerCharacter::LevelUp off-by-one wrap (aiSpecial > 3) indexes OOB iSpecializationCount[3] (pad5BB) twice per level-up and skews specialization decay | `AU-1C-3-1` |
+| **[S-152](issues/S-152/README.md)** | PB-001 (`CRITICAL`) | `NONE` | CombatController::CastCombatMagic synchronous DrinkPotion self-deletion UAF and un-scrubbed pBuffMagic alias UAF | `AU-1C-4-1` |
+| **[S-153](issues/S-153/README.md)** | PB-004 (`HIGH`) | `NONE` | CombatController::CheckDiseaseTransfer unbounded sprintf stack buffer overflow on long disease FULL/GMST strings | `AU-1C-4-1` |
+| **[S-154](issues/S-154/README.md)** | PB-003 (`HIGH`) | `NONE` | CombatController::InitLoadGame retains unresolved CombatMagicItem wrappers with null pMagicItem after plugin removal | `AU-1C-4-1` |
+| **[S-155](issues/S-155/README.md)** | PB-001 (`CRITICAL`) | `NONE` | CombatController::pTakeCoverTarget raw Actor* never scrubbed on pursuer destruction, causing SaveGame UAF | `AU-1C-4-2` |
+| **[S-156](issues/S-156/README.md)** | PB-005 (`MEDIUM`) | `NONE` | CombatController::DisplayDebugText passes BSStringT<char> by value to x64 variadic sprintf and overflows 200-byte stack buffers | `AU-1C-4-1` |
+| **[S-157](issues/S-157/README.md)** | PB-012 (`HIGH`) | `NONE` | CombatController::RecalculateTargetPriority dereferences null CombatTarget* when AddTarget returns early in Actor::StartCombat | `AU-1C-4-1` |
+| **[S-158](issues/S-158/README.md)** | PB-012 (`HIGH`) | `NONE` | HighProcess::ProcessVampireFeed dereferences null wornShield, pTarget/target, and target->GetCurrentAIProcess() | `AU-1C-4-3` |
+| **[S-159](issues/S-159/README.md)** | PB-001 (`CRITICAL`) | `NONE` | HighProcess raw pointers pGreetActor, plastDetected, and pTeleportFadeRef survive pointee deletion and Revert, causing SaveGame and FadeUpdate UAF | `AU-1C-4-4` |
+| **[S-160](issues/S-160/README.md)** | PB-004 (`HIGH`) | `NONE` | HighProcess::ProcessGreet unbounded sprintf stack overflow under tfh and unguarded ptarget Actor downcast / null-process virtual call | `AU-1C-4-3` |
+| **[S-161](issues/S-161/README.md)** | PB-003 (`HIGH`) | `NONE` | HighProcess::LoadGame unswizzled pAnimSeq integer sentinel when isize == 0 and unchecked null panimation / OOB section index in LoadAnimationForReference | `AU-1C-4-3` |
+| **[S-162](issues/S-162/README.md)** | PB-012 (`MEDIUM`) | `NONE` | HighProcess::ProcessClearMountPosition multiplies uninitialized stack NiPoint3 dir on DidPathingFail, poisoning pHorsePoint and starving fTalkTimer recovery | `AU-1C-4-3` |
+| **[S-163](issues/S-163/README.md)** | PB-012 (`HIGH`) | `NONE` | HighProcess::ProcessUseItemAt (POTYPE_AMMO) dereferences GetCurrentWeapon(true)->pContainerObj without null check when actor has no worn weapon | `AU-1C-4-3` |
+| **[S-164](issues/S-164/README.md)** | PB-012 (`HIGH`) | `NONE` | HighProcess::ProcessTravel calls pCurrentFurniture->GetClosestFreeMarker before assigning pCurrentFurniture = plocref on mid-movement furniture package switch | `AU-1C-4-3` |
+| **[S-165](issues/S-165/README.md)** | PB-012 (`HIGH`) | `NONE` | HighProcess::ProcessActivate dereferences peditorpack->GetLocationCoord before checking if (peditorpack) when player outruns packageless dialogue pursuer | `AU-1C-4-3` |
+| **[S-166](issues/S-166/README.md)** | PB-012 (`HIGH`) | `NONE` | HighProcess::Update, ProcessFollow, and ProcessEscort dereference null pCurrentPackage->GetHorseFlag() when a mounted actor finishes a package with no next package | `AU-1C-4-3` |
+| **[S-167](issues/S-167/README.md)** | PB-004 (`HIGH`) | `NONE` | HighProcess::RunDetection and AI debug-print paths overflow 300-byte stack buffers via unbounded sprintf of GetFullName() | `AU-1C-4-3` |
+| **[S-168](issues/S-168/README.md)** | PB-008 (`MEDIUM`) | `OVERLAPS_OPEN_PR(#115)_STILL_PRESENT` | HighProcess::UpdateHealthBar and ~HighProcess mutate live world NiNode::m_kChildren without RenderThreadTouch and omit GetParent() null check on fade-out | `AU-1C-4-3` |
+| **[S-169](issues/S-169/README.md)** | PB-012 (`MEDIUM`) | `NONE` | LowProcess::ProcessEscort dereferences null pPack->GetPackageLocation() on item-escort packages omitting PLDT | `AU-1C-5-1` |
+| **[S-170](issues/S-170/README.md)** | PB-012 (`HIGH`) | `NONE` | LowProcess::ProcessCombat dereferences null GetCurrentAIProcess() on disabled targets and calls ptarget->SetCurrentTarget() before null-checking ptarget | `AU-1C-5-1` |
+| **[S-171](issues/S-171/README.md)** | PB-012 (`HIGH`) | `NONE` | LowProcess::CheckforNewPackage & LowProcess::Update dereference null pCurrentPackage when a non-created AI package finishes with no fallback package | `AU-1C-5-1` |
+| **[S-172](issues/S-172/README.md)** | PB-001 (`CRITICAL`) | `NONE` | MiddleHighProcess::ProcessBuyObject passes unvalidated / post-RemoveItem freed ExtraDataList* pExtra to Script::SetActionFlag (missing Tes4LiveBuyExtra fix) | `AU-1C-5-2` |
+| **[S-173](issues/S-173/README.md)** | PB-001 (`CRITICAL`) | `NONE` | ProcessEscort / ProcessEscortOneHour deletes escorted target's created pRunOncePackage via GetPackageThatIsRunning() while only nulling pCurrentPackage | `AU-1C-5-2` |
+| **[S-174](issues/S-174/README.md)** | PB-001 (`CRITICAL`) | `NONE` | ProcessEscort / ProcessEscortOneHour queued-item delivery loop reuses freed ExtraDataList* plist in Actor::DropObject and dereferences unchecked null pQueued | `AU-1C-5-2` |
+| **[S-175](issues/S-175/README.md)** | PB-001 (`HIGH`) | `NONE` | MiddleHighProcess retains dangling raw NiNode* weapon/equipment bone pointers across Set3D unload/replacement and SetAnimation teardown | `AU-1C-5-2` |
+| **[S-176](issues/S-176/README.md)** | PB-012 (`HIGH`) | `NONE` | Null pCurrentPackage dereference and char[300] sprintf stack overflow in MiddleLowProcess::Update and MiddleHighProcess::Update target-actor trace blocks | `AU-1C-5-2` |
+| **[S-177](issues/S-177/README.md)** | PB-002 (`CRITICAL`) | `NONE` | ProcessLists::ReferDestructorNullOut fails to scrub pPlayer pCurrentFurniture and all actors' RefListChairBed upon furniture TESObjectREFR destruction | `AU-1C-5-2` |
+| **[S-178](issues/S-178/README.md)** | PB-002 (`CRITICAL`) | `NONE` | Dangling MiddleHighProcess::pCommandingActor UAF on caster deletion due to CheckDeletedCaster zeroing pCaster before Finish() and missing ReferDestructorNullOut scrub | `AU-1C-5-2` |
+| **[S-179](issues/S-179/README.md)** | PB-001 (`CRITICAL`) | `NONE` | MiddleHighProcess::Revert omits clearing pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget across persistent-actor save-load reset | `AU-1C-5-2` |
+| **[S-180](issues/S-180/README.md)** | PB-004 (`CRITICAL`) | `NONE` | MiddleHighProcess::GetSaveSize / HighProcess::GetSaveSize UInt16 wraparound overflows TESSaveLoadGame::m_pBuffer by 64 KB and truncates DeadDetectList icount | `AU-1C-5-2` |
+| **[S-181](issues/S-181/README.md)** | PB-004 (`HIGH`) | `NONE` | Negative iRunOnceProcedureIndex underflow in AddToProcedureIndexRunning and missing < 0 check in MiddleHighProcess::LoadGame cause OOB Procedure_Action read crash | `AU-1C-5-2` |
+| **[S-182](issues/S-182/README.md)** | PB-009 (`HIGH`) | `NONE` | ProcessLists::MoveActorsToReference dereferences freed BSSimpleList node after synchronous MovetoHigh() shift-delete (UAF) | `AU-1C-5-3` |
+| **[S-183](issues/S-183/README.md)** | PB-004 (`HIGH`) | `NONE` | Off-by-one <= CRIME_TYPE_COUNT bounds check in ProcessLists::IsCrimeinGlobalCrimeList reads GlobalTempEffectList as Crime list and crashes | `AU-1C-5-3` |
+| **[S-184](issues/S-184/README.md)** | PB-004 (`CRITICAL`) | `NONE` | UInt16 overflow in ProcessLists::GetSaveSize causes ~64 KB heap buffer overflow in ProcessLists::SaveGame (plus UInt16 count truncation in SaveTempEffectsList) | `AU-1C-5-3` |
+| **[S-185](issues/S-185/README.md)** | PB-009 (`CRITICAL`) | `NONE` | ProcessLists::UpdateHighList freed-cursor UAF when MobList.RemoveHead() deletes Node2 during re-entrant tick (plus flag-21 infinite loop) | `AU-1C-5-3` |
+| **[S-186](issues/S-186/README.md)** | PB-009 (`CRITICAL`) | `OVERLAPS_OPEN_PR(gnarlyman/viblivion#16)_STILL_PRESENT` | ProcessLists::UpdateLowList / UpdateMiddleLowList / UpdateMiddleHighList pre-fetched BSSimpleList node UAF across re-entrant Process() and RunScript() | `AU-1C-5-3` |
+| **[S-187](issues/S-187/README.md)** | PB-004 (`MEDIUM`) | `NONE` | ProcessLists::PrintLists unbounded sprintf stack buffer overflow on char acBuffer[300] via swdp (ShowWhoDetectsPlayer) | `AU-1C-5-3` |
+| **[S-188](issues/S-188/README.md)** | PB-012 (`MEDIUM`) | `NONE` | ProcessLists::MoveActorsToJailMarker & Actor::WaitforPlayerAtJailMarker Unchecked Null Horse AI Process and Unlinked Jail-Door Teleport Dereferences | `AU-1C-5-3` |
+| **[S-189](issues/S-189/README.md)** | PB-012 (`HIGH`) | `NONE` | ProcessLists::SendActorsYellAlarm Check-After-Dereference Null Crash on Unresolved Crime::pcriminal | `AU-1C-5-3` |
+| **[S-190](issues/S-190/README.md)** | PB-001 (`CRITICAL`) | `NONE` | Character::TrespassAlarm and ProcessLists::AddtoGlobalCrimeList delete live GlobalCrimeListArray Crime* without unlinking on re-alarm (aiCrime != -1) | `AU-1C-6-1` |
+| **[S-191](issues/S-191/README.md)** | PB-012 (`HIGH`) | `OVERLAPS_OPEN_PR(#115)_STILL_PRESENT` | MobileObject::MoveHavok null-phantom ternary ->getWorld() dereference and MobileObject::Move unguarded pcon / Get3D() dereferences | `AU-1C-6-1` |
+| **[S-192](issues/S-192/README.md)** | PB-012 (`MEDIUM`) | `NONE` | Character::InitiateMountHorsePackage dereferences null GetCharController() and unguarded pCurrentProcess | `AU-1C-6-1` |
+| **[S-193](issues/S-193/README.md)** | PB-004 (`HIGH`) | `NONE` | Unbounded sprintf into 300-byte stack buffers and format-string injection across Character crime-alarm handlers | `AU-1C-6-1` |
+| **[S-194](issues/S-194/README.md)** | PB-012 (`HIGH`) | `NONE` | Character::EndDialogue dereferences null conversant/BaseProcess pointers and cross-corrupts restored ExtraPackage state via this->m_Extra | `AU-1C-6-1` |
+| **[S-195](issues/S-195/README.md)** | PB-001 (`CRITICAL`) | `NONE` | ProcessLists::NullOutActorInCrimeList and NullOutReferenceInCrimeList skip remaining crimes on delete, leaving dangling Actor/Ref pointers in GlobalCrimeListArray | `AU-1C-5-3` |
+| **[S-196](issues/S-196/README.md)** | PB-009 (`CRITICAL`) | `NONE` | DialoguePackage::Speak suffers synchronous self-deletion UAF when pCurrentItem->RunResult() triggers Character::EndDialogue() | `AU-1C-6-1` |
+| **[S-197](issues/S-197/README.md)** | PB-012 (`HIGH`) | `NONE` | DialoguePackage retains null/dangling conversant pointers across missing-plugin InitLoadGame and ReferDestructorNullOut, crashing in DialoguePackage ctor and Speak | `AU-1C-6-1` |
+| **[S-198](issues/S-198/README.md)** | PB-001 (`CRITICAL`) | `NONE` | FleePackage Unscrubbed Raw pTeleportDoor, pActorRunTo, and pActorList Pointers Cause UAF on Dynamic Ref Destruction or SaveGame | `AU-1C-6-1` |
+| **[S-199](issues/S-199/README.md)** | PB-002 (`CRITICAL`) | `NONE` | ProcessLists::NullOutSpectatorPackage Misses ExtraPackage-Shelved and RunOnce-Shadowed Holders Before SpectatorEvent Deletes Shared pSpecPackage | `AU-1C-6-2` |
+| ~~**[S-200](issues/S-200/README.md)**~~ | PB-004 (`CRITICAL`) | `NONE` | OBSE ExtractFormattedString Unbounded sprintf Stack Overflow, Unescaped %z Format-String Injection, and Trailing-% Out-of-Range Crash | `AU-1D-2-1` | *(Status: PROMOTED -> [G-191](issues/G-191/README.md))*
+| **[S-201](issues/S-201/README.md)** | PB-004 (`CRITICAL`) | `NONE` | OBSE v_ExtractArgsEx Unbounded kParamType_String memcpy Overflows 256-Byte Command Stack and Struct Buffers | `AU-1D-2-1` |
+| **[S-202](issues/S-202/README.md)** | PB-011 (`HIGH`) | `NONE` | OBSE ContainerIterLoop::m_elements raw ExtraDataList* snapshot and LoopManager::m_loops missing Return/error unwind cause UAF | `AU-1D-2-1` |
+| **[S-203](issues/S-203/README.md)** | PB-001 (`HIGH`) | `NONE` | Nine unscrubbed raw TESForm*/TESObjectREFR* caches in OBSE Hooks_Gameplay.cpp and GameMenus.cpp dangle across DeleteCreatedBaseObjects/LoadGame/pcb | `AU-1D-2-1` |
+| **[S-204](issues/S-204/README.md)** | PB-011 (`HIGH`) | `NONE` | OBSE ExtractArgsOverride::s_stack skips @PopExecutionContext on Return/error, leaking per-frame contexts and dangling TESObjectREFR* pointers | `AU-1D-2-1` |
+| **[S-205](issues/S-205/README.md)** | PB-011 (`MEDIUM`) | `NONE` | Unscoped global OBSE s_savedIPTable[256] and unchecked ScriptRunner::GetNextLine reads allow cross-script OOB heap read and RestoreIP hang | `AU-1D-2-1` |
+| **[S-206](issues/S-206/README.md)** | PB-011 (`HIGH`) | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` | OBSEHooks::PreLoadGame/LoadGame/NewGame omit InventoryReference::Clean(), leaving dangling world pointers across LoadGame/NewGame | `AU-1D-2-2` |
+| ~~**[S-207](issues/S-207/README.md)**~~ | PB-004 (`HIGH`) | `NONE` | AssignableStringArrayElementToken passes unclamped lbound/ubound to std::string::substr, aborting Oblivion64.exe via uncaught std::out_of_range | `AU-1D-2-2` | *(Status: PROMOTED -> [G-193](issues/G-193/README.md))*
+| ~~**[S-208](issues/S-208/README.md)**~~ | PB-004 (`HIGH`) | `NONE` | OBSE ShowError/ShowWarning pass pre-formatted diagnostics as format string to Console_Print and _MESSAGE, crashing on '%' modulo errors or '%s'/'%n' tokens | `AU-1D-2-2` | *(Status: PROMOTED -> [G-192](issues/G-192/README.md))*
+| **[S-209](issues/S-209/README.md)** | PB-012 (`MEDIUM`) | `NONE` | ExpressionParser::ParseUserFunctionCall passes null Script::GetText() into std::string when compiling Call on stripped-SCTX scripts | `AU-1D-2-2` |
+| ~~**[S-210](issues/S-210/README.md)**~~ | PB-011 (`MEDIUM`) | `NONE` | OBSE Eval_Integer 64-bit signed modulo traps with unhandled 0xC0000095 (EXCEPTION_INT_OVERFLOW) on INT64_MIN % -1 | `AU-1D-2-2` | *(Status: PROMOTED -> [G-194](issues/G-194/README.md))*
+| **[S-211](issues/S-211/README.md)** | PB-002 (`CRITICAL`) | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` | OBSE VarMap::State::Delete destroys ArrayVar before vars.erase, re-poisoning VarCache with freed ArrayVar* (UAF) | `AU-1D-2-2` |
+| **[S-212](issues/S-212/README.md)** | PB-004 (`MEDIUM`) | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` | OBSE IFileStream calls CloseHandle(INVALID_HANDLE_VALUE) on vanilla saves and ignores ReadBuf/WriteBuf I/O failures | `AU-1D-2-2` |
 
 ---
 

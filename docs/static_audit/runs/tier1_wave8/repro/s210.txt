@@ -1,0 +1,6 @@
+@repro S-210 OBSE Eval_Integer INT64_MIN % -1 EXCEPTION_INT_OVERFLOW
+@fps 60
+@keep
+eval (0 - (2 ^ 63)) % -1
+@wait 0.5s
+@echo Done: S-210 did not crash.

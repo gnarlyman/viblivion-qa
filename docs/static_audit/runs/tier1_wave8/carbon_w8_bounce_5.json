@@ -1,0 +1,34 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5pl-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Editor .esm/.esp TESPackage forms live in TESDataHandler for the entire session and are only destroyed when pDataHandler->GetClearingData() is true (Package.cpp:341-343, AlarmPackage.cpp:535-537), where NullOutActorsPackage is intentionally skipped; unlike 0xFFxxxxxx TESObjectREFR instances in S-108, TESPackage forms are never purged by pcb/UnLoadAllTempData, and neither vanilla script/console nor integrated native x64 OBSE exposes any mid-session TESPackage deletion command (bounce OBSE package delete/clone grep returned 0 matches).",
+          "2. Caller/Precondition defense (FP-004): Mid-session ~TESPackage/~AlarmPackage calls occur exclusively on transient heap-allocated created packages (GetIsCreated() == true, iFormID == 0; bounce delete grep across src/Oblivion/AI/). Preemption writers either explicitly guard !pCurrentPackage->GetIsCreated() before SetPackageExtra (Actor.cpp:5149, TESScriptFunctions.cpp:2928) or immediately invoke PutCreatedPackage 2-4 lines later on the same thread while the actor is still linked in ProcessLists[0..3] (Actor.cpp:3830-3833, Actor.cpp:5209-5214). Per FP-015, PutCreatedPackage invokes EndInterruptPackage(), synchronously deleting any prior created interrupt package while the actor remains in ProcessLists[0..3], so ~TESPackage -> NullOutActorsPackage immediately scrubs ExtraPackage::pPack via SetPackageExtra(0, 0, 0, 0, 0) at ProcessLists.cpp:843-844 before the actor can ever be disabled.",
+          "3. Serialization/Swizzle & Disable-Teardown defense: Transient created packages have iFormID == 0, so ExtraPackage::LoadGame (ExtraDataList.cpp:4391) cannot populate ExtraPackage::pPack with a created TESPackage*. During TESObjectREFR::Disable() (TESObjectREFR.cpp:6075-6090), although RemoveReference (line 6075) precedes EndInterruptPackage() (line 6078) and delete GetCurrentAIProcess() (line 6088), pCurrentProcess is deleted and zeroed on lines 6088-6089 while m_Extra holds only a non-created persistent editor TESPackage* (and any bilateral DialoguePackage partner per FP-015 is cleared via Character::EndDialogue while still in ProcessLists[0..3])."
+        ],
+        "defense_outcome": "CALLER_INVARIANT_HOLDS",
+        "line_by_line_rebuttal_or_uphold": "Bounce slices uphold the Phase-A caller/lifecycle defense (FP-004). Although ProcessLists::NullOutActorsPackage (ProcessLists.cpp:802-844, with CS-only ptemp stubbed to 0 at line 820) omits disabled/processless actors and TESObjectREFR::Disable (TESObjectREFR.cpp:6075-6088) unlinks the actor before EndInterruptPackage and process deletion, Stage-2's T0-T2 trigger claims fail against verbatim code: (1) the bounce OBSE package delete/clone grep returned 0 matches, confirming persistent .esm/.esp TESPackage forms cannot be deleted mid-session while !pDataHandler->GetClearingData() (Package.cpp:341-343, AlarmPackage.cpp:535-537); (2) MoveActorsToJailMarker (ProcessLists.cpp:3324-3334) passes abRunOnce=true, abInterrupt=true to PutCreatedPackage on a single actor without writing ExtraPackage::pPack; (3) Actor.cpp:5149 and TESScriptFunctions.cpp:2928 explicitly guard !GetIsCreated() before SetPackageExtra; and (4) the two unguarded writers (Actor.cpp:3831 and Actor.cpp:5210) immediately execute PutCreatedPackage on lines 3833 and 5214 while the actor is still in ProcessLists[0..3], synchronously ending/deleting the prior created interrupt package (FP-015) and scrubbing ExtraPackage::pPack at ProcessLists.cpp:843-844 prior to any Disable() call."
+      },
+      "verdict": "DORMANT_BY_CALLERS",
+      "s_issue": null,
+      "dormant_record": {
+        "file": "src/Oblivion/AI/ProcessLists.cpp",
+        "lines": "800-855",
+        "symbol": "ProcessLists::NullOutActorsPackage",
+        "rule_id": "PB-002",
+        "hazard": "ProcessLists::NullOutActorsPackage scans only active ProcessLists[0..3] (with secondary list ptemp stubbed to 0 at ProcessLists.cpp:820) and misses disabled/unloaded/processless actors holding ExtraPackage::pPack == apPackage, compounded by TESObjectREFR::Disable (TESObjectREFR.cpp:6075-6088) unlinking the actor before EndInterruptPackage() and delete GetCurrentAIProcess().",
+        "protecting_callers": [
+          "src/TESShared/Package.cpp:341-343 & src/Oblivion/AI/AlarmPackage.cpp:535-537 (editor .esm/.esp TESPackage forms are never deleted mid-session by vanilla or integrated x64 OBSE, and world clear skips NullOutActorsPackage when pDataHandler->GetClearingData() is true)",
+          "src/Oblivion/AI/Actor.cpp:5149 & src/TESShared/TESScriptFunctions.cpp:2928 (guard !pCurrentPackage->GetIsCreated() before SetPackageExtra)",
+          "src/Oblivion/AI/Actor.cpp:3830-3833 & src/Oblivion/AI/Actor.cpp:5209-5214 (unguarded SetPackageExtra is immediately followed 2-4 lines later on the same thread by PutCreatedPackage -> EndInterruptPackage while the actor remains in ProcessLists[0..3], synchronously deleting the prior created interrupt package and scrubbing ExtraPackage::pPack at ProcessLists.cpp:843-844)",
+          "src/TESShared/ExtraDataList.cpp:4391 (ExtraPackage::LoadGame resolves numeric FormIDs, returning nullptr for transient created packages with iFormID == 0)"
+        ],
+        "arming_condition": "Any future native x64 OBSE command or runtime form-deletion path freeing TESPackage forms while !pDataHandler->GetClearingData(), or any AI path calling SetPackageExtra with a created TESPackage* (GetIsCreated() == true) without immediately replacing/ending it via PutCreatedPackage while the actor is still linked in ProcessLists[0..3]."
+      },
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

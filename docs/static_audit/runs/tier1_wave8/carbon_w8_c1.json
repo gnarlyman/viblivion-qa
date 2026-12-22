@@ -1,0 +1,212 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c6a-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps GetCrimeinGlobalCrimeList unlinks the Crime* when retrieving it, or Crime::~Crime() automatically removes this from GlobalCrimeListArray[CRIME_TYPE_TRESPASS] before any downstream reader runs.",
+          "2. Caller/Precondition defense (FP-004): Perhaps MiddleHighProcess.cpp:4195 (aiCrime != -1) is unreachable because the first TrespassAlarm(..., -1) call always sets pcrime->bguardrespond = true whenever it returns a valid crime number (!= -1).",
+          "3. Version/Branch defense (FP-003): Perhaps ProcessLists::AddtoGlobalCrimeList only no-ops when pGlobalCrimeList->IsInList(apCrime) is true, as in the 1.0/1.1 preprocessor block."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. ProcessLists::GetCrimeinGlobalCrimeList (ProcessLists.cpp:1429-1447) performs a read-only walk and never unlinks preturncrime; Crime::~Crime (AlarmPackage.cpp:238-243) calls GetActorsProcessCrimeAlarm(this, true) and pActorsknowofCrime.RemoveAll() without touching GlobalCrimeListArray (confirmed by ProcessLists::Revert at ProcessLists.cpp:1295-1296 explicitly running delete pCrime; pGlobalCrimeList->RemoveHead()). Furthermore, Character.cpp:1284 executes return pcrime->GetCrimeNumber(); two lines after AddtoGlobalCrimeList(pcrime) deletes pcrime at ProcessLists.cpp:2649. 2. At MiddleHighProcess.cpp:4191-4198, pTresPack->iCrimeNumber becomes >= 0 whenever pcrime->GetRefCount() > 0 (any civilian witness or capped/in-combat guard creates/holds an alarm ref while bguardrespond remains false, e.g. iNumberGuardsCrimeResponse reached or non-guard witness only), causing the next TrespassPackage tick to enter line 4195 with aiCrime != -1. 3. Oblivion64.exe compiles v1.2.0416 (#else branch at ProcessLists.cpp:2642-2650), which executes else delete apCrime; when IsInList(apCrime) is true, and all three abort paths (Character.cpp:1229, 1239, 1293) also execute delete pprevcrime; (where pprevcrime == pcrime) without unlinking."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Character::TrespassAlarm and ProcessLists::AddtoGlobalCrimeList delete live GlobalCrimeListArray Crime* without unlinking on re-alarm (aiCrime != -1)",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MiddleHighProcess.cpp:4198): Guard TrespassPackage warning expires with pTresPack->iCrimeNumber == -1 and calls ptargetactor->TrespassAlarm(apActor, pTresPack->pOwner, -1).",
+          "T1 (src/Oblivion/AI/Character.cpp:1215, 1280-1284 & src/Oblivion/AI/ProcessLists.cpp:2646-2647): TrespassAlarm allocates new Crime(CRIME_TYPE_TRESPASS, ...), a non-guard witness (or capped/combat-busy guard) leaves pcrime->GetRefCount() > 0 with pcrime->GetGuardResponding() == false, AddtoGlobalCrimeList links pcrime into GlobalCrimeListArray[CRIME_TYPE_TRESPASS], and pTresPack->iCrimeNumber stores pcrime->GetCrimeNumber().",
+          "T2 (src/Oblivion/AI/MiddleHighProcess.cpp:4191-4195): On the next AI tick, pTresPack->GetCrimeNumber() != -1 and !pcrime->GetGuardResponding(), so line 4195 calls ptargetactor->TrespassAlarm(apActor, pTresPack->pOwner, pTresPack->GetCrimeNumber()).",
+          "T3 (src/Oblivion/AI/Character.cpp:1217 & src/Oblivion/AI/ProcessLists.cpp:1429-1447): TrespassAlarm retrieves pcrime from GlobalCrimeListArray[CRIME_TYPE_TRESPASS] via GetCrimeinGlobalCrimeList without unlinking it.",
+          "T4 (src/Oblivion/AI/Character.cpp:1229, 1239, 1282-1284, 1293 & src/Oblivion/AI/ProcessLists.cpp:2648-2649): All 4 exits delete pcrime while leaving it linked in GlobalCrimeListArray[CRIME_TYPE_TRESPASS] \u2014 on the GetRefCount() > 0 path, AddtoGlobalCrimeList sees IsInList(pcrime) == true and executes delete apCrime;, followed immediately by UAF read return pcrime->GetCrimeNumber(); at Character.cpp:1284; on the 3 abort paths, delete pprevcrime; frees pcrime directly.",
+          "T5 (src/Oblivion/AI/MiddleHighProcess.cpp:4193 & src/Oblivion/AI/ProcessLists.cpp:1264, 1295): Subsequent AI ticks, ProcessLists::GetSaveSize during save, or ProcessLists::Revert during load dereference or double-free the dangling Crime* in GlobalCrimeListArray[CRIME_TYPE_TRESPASS]."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 and enter an owned interior containing a civilian witness, place a guard nearby (e.g., coc ICMarketDistrictSlashNSmash; player.placeatme 000152FE 1), and run console `setgs iNumberGuardsCrimeResponse 0` and `set gamehour to 2` so civilian witnesses hold an AlarmPackage ref on the trespass Crime* while bguardrespond remains false.",
+            "Remain trespassing in view until the guard's TrespassPackage warning timer expires (tick 1 allocates and links Crime* via TrespassAlarm(..., -1); tick 2 invokes MiddleHighProcess.cpp:4195 TrespassAlarm(..., iCrimeNumber)).",
+            "If an abort branch frees pcrime first, execute `save s_trespass_uaf` and `load s_trespass_uaf` to traverse ProcessLists::GetSaveSize and ProcessLists::Revert."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 at Character::TrespassAlarm (Character.cpp:1284 reading freed pcrime->GetCrimeNumber() immediately after AddtoGlobalCrimeList deletes apCrime) or inside ProcessLists::GetCrimeinGlobalCrimeList / GetSaveSize / Revert reading the dangling GlobalCrimeListArray[CRIME_TYPE_TRESPASS] node.",
+          "falsifying_oracle": "Entering MiddleHighProcess.cpp:4195 (TrespassAlarm with aiCrime != -1) across 10/10 --guard-heap 1 runs followed by save and load produces zero 0xC0000005 faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/Character.cpp:AttackAlarm, MurderAlarm, StealHorseAlarm, StealAlarm, PickpocketAlarm",
+            "reason": "Audit all sibling Character::*Alarm entry points to confirm none look up or re-submit an already-linked GlobalCrimeListArray Crime*."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:AddtoGlobalCrimeList & src/Oblivion/AI/AlarmPackage.cpp:Crime::~Crime",
+            "reason": "AddtoGlobalCrimeList (ProcessLists.cpp:2648-2649) deletes apCrime whenever pGlobalCrimeList->IsInList(apCrime) is true, corrupting the very list it checked; audit all callers of AddtoGlobalCrimeList and GlobalCrimeListArray removal paths."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `Character::TrespassAlarm` and `ProcessLists::AddtoGlobalCrimeList` delete live `GlobalCrimeListArray` `Crime*` without unlinking (`aiCrime != -1`)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nWhen `MiddleHighProcess.cpp:4195` re-alarms an existing trespass crime (`aiCrime != -1` while `!pcrime->GetGuardResponding()`), `Character::TrespassAlarm` (`src/Oblivion/AI/Character.cpp:1217`) fetches the live `Crime*` from `GlobalCrimeListArray[CRIME_TYPE_TRESPASS]` via read-only `GetCrimeinGlobalCrimeList`. Every exit path in `TrespassAlarm` then deletes `pcrime` without unlinking it from `GlobalCrimeListArray`: the success path (`pcrime->GetRefCount() != 0`, `:1282`) calls `ProcessLists::AddtoGlobalCrimeList(pcrime)` (`src/Oblivion/AI/ProcessLists.cpp:2648-2649`), which sees `IsInList(apCrime) == true` and executes `else delete apCrime;` followed immediately by UAF read `return pcrime->GetCrimeNumber();` (`:1284`), while all three abort exits (`:1229, :1239, :1293`) execute `delete pprevcrime;` (`pprevcrime == pcrime`) leaving a dangling `Crime*` in `GlobalCrimeListArray` for `MiddleHighProcess`, `GetSaveSize`, and `Revert`.\n\n## Chronological Witness (`T0..T5`)\n- **T0 (`src/Oblivion/AI/MiddleHighProcess.cpp:4198`):** Guard `TrespassPackage` warning expires (`iCrimeNumber == -1`) and calls `TrespassAlarm(..., -1)`.\n- **T1 (`src/Oblivion/AI/Character.cpp:1215, 1282`):** `pcrime` is linked into `GlobalCrimeListArray[CRIME_TYPE_TRESPASS]` with `GetRefCount() > 0` and `GetGuardResponding() == false`.\n- **T2 (`src/Oblivion/AI/MiddleHighProcess.cpp:4191-4195`):** Next AI tick sees `iCrimeNumber != -1` and `!pcrime->GetGuardResponding()`, calling `TrespassAlarm(..., iCrimeNumber)`.\n- **T3 (`src/Oblivion/AI/Character.cpp:1217`):** `GetCrimeinGlobalCrimeList` returns `pcrime` without unlinking.\n- **T4 (`src/Oblivion/AI/ProcessLists.cpp:2649` & `src/Oblivion/AI/Character.cpp:1229, 1239, 1284, 1293`):** `pcrime` is deleted while still linked in `GlobalCrimeListArray`, immediately reading freed `pcrime->GetCrimeNumber()` at `:1284`.\n- **T5 (`src/Oblivion/AI/ProcessLists.cpp:1264, 1295`):** Next AI tick, `GetSaveSize`, or `Revert` faults or double-frees the dangling `Crime*`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1`, enter a private owned interior with a civilian witness and guard, set `setgs iNumberGuardsCrimeResponse 0` and `set gamehour to 2`, and let the guard's trespass warning expire across two AI ticks (followed by `save`/`load` if an abort branch executes).\n- **Confirming Oracle:** `0xC0000005` AV at `Character.cpp:1284` or `ProcessLists` `GlobalCrimeListArray` traversal.\n- **Falsifying Oracle:** 10/10 runs entering `MiddleHighProcess.cpp:4195` + `save`/`load` without crash.\n\n## Proposed Fix & Ripple Surface\n- In `ProcessLists::AddtoGlobalCrimeList` (`ProcessLists.cpp:2646-2649`), do **not** `delete apCrime` when `pGlobalCrimeList->IsInList(apCrime)` is true (no-op instead, since the pointer is already owned by `pGlobalCrimeList`).\n- In `Character::TrespassAlarm` abort exits (`:1225-1230, :1235-1240, :1289-1294`), only delete `pcrime` if `aiCrime == -1` (unlinked) or after verifying `!pcrime->GetRefCount()` and unlinking `pcrime` from `GlobalCrimeListArray[CRIME_TYPE_TRESPASS]`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c6a-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps bhkCharacterController::GethkObject() and getShapePhantom() are permanently non-null whenever GetCharController() != nullptr, and MobileObject::Move is only invoked on actors with both GetCharController() != nullptr and Get3D() != nullptr.",
+          "2. Caller/Precondition defense (FP-004): iHavokSkipFrameCountTEST:Havok defaults to 0, so default Oblivion.ini runs skip lines 847-870 in MobileObject::Move.",
+          "3. ABI / Null-this defense (FP-011): Perhaps hkWorldObject::getWorld(), bhkCharacterController::QSupported(), or NiAVObject::GetLocalTransform() safely tolerate this == nullptr on MSVC x64 under FP-011."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. bhkCharacterController::SetShape (bhkCharacterController.cpp:860-865) explicitly guards !phkObject and !getShapePhantom(), and MobileObject::MoveHavok:653 itself tests hkObject ? hkObject->getShapePhantom() : 0; in MobileObject::Move, line 871 explicitly guards if (pcon && ...) with a non-Havok fallback (:975-982) for MiddleHighProcess actors moving without 3D/controller. 2. While iHavokSkipFrameCountTEST:Havok defaults to 0 (MobileObject.cpp:116), it is a live INISettingCollection entry configurable via Oblivion.ini and runtime console SetINISetting (and MoveHavok:653 requires no INI override). 3. FP-011 does not rescue either site: in MoveHavok:653, Havok SDK's hkWorldObject::getWorld() reads this->m_world without an if (this) guard (already established in sibling S-124 at Actor.cpp:5730); in Move:860 and :866, Get3D()->GetLocalTransform().m_Translate directly reads three float fields in the caller from nullptr + offsetof(NiAVObject, m_kLocal.m_Translate) on every frame (both skipped and non-skipped) whenever Get3D() == nullptr, and Move:855 calls pcon->QSupported() ahead of the function's own pcon null check at :871."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "MobileObject::MoveHavok null-phantom ternary ->getWorld() dereference and MobileObject::Move unguarded pcon / Get3D() dereferences",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#115)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MobileObject.cpp:116, 632, 822): Either a MobileObject enters MoveHavok with pcon != nullptr while phkObject or getShapePhantom() is nullptr (Path A, cf. bhkCharacterController.cpp:860-865), or iHavokSkipFrameCountTEST:Havok is enabled via Oblivion.ini / SetINISetting while a MiddleHighProcess actor without loaded 3D/controller calls MobileObject::Move (Path B).",
+          "T1 (src/Oblivion/AI/MobileObject.cpp:652-653): On Path A, MoveHavok evaluates (hkObject ? hkObject->getShapePhantom() : 0)->getWorld(), passing nullptr into hkWorldObject::getWorld() on the : 0 ternary branch.",
+          "T2 (src/Oblivion/AI/MobileObject.cpp:847-866, 871): On Path B, Move enters if (iHavokSkipFrameCount.uValue.u) ahead of the if (pcon && ...) guard at :871; on non-skipped frames (bSkipHavokThisFrame == false), line 866 reads node->GetLocalTransform().m_Translate with node == nullptr, and on skipped frames (bSkipHavokThisFrame == true), line 855 invokes pcon->QSupported() on null pcon and lines 860-861 dereference null Get3D()."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 and load any town/exterior save where unloaded MiddleHighProcess NPCs are moving along travel/wander packages without loaded 3D (e.g., coc ChorrolWorld or an interior adjacent to active town NPCs).",
+            "Open the console, execute `SetINISetting \"iHavokSkipFrameCountTEST:Havok\" 1`, and unpause for 2-5 frames."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null-pointer read access violation in MobileObject::Move at MobileObject.cpp:855, :860, or :866 on the first unloaded MobileObject movement tick (with paired static proof for MobileObject::MoveHavok:653 matching S-124).",
+          "falsifying_oracle": "Unpaused gameplay across 600+ frames with iHavokSkipFrameCountTEST:Havok set to 1 while unloaded MiddleHighProcess actors execute MobileObject::Move produces zero 0xC0000005 crashes."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:5730 (S-124) & src/Oblivion/AI/Actor.cpp:10541 (S-128 / RIP-289)",
+            "reason": "Actor::FinishInitLoadGame:5730 has the identical (hkObject ? hkObject->getShapePhantom() : 0)->getWorld() bug (S-124), and Move:855 closes RIP-289 from S-128."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/BSHavok/bhkCharacterController.cpp:911 (bhkCharacterController::InitFrontBack)",
+            "reason": "Audit all GethkObject() / getShapePhantom() ternary chains in bhkCharacterController.cpp to ensure null phantom pointers are checked before chaining ->getWorld() or Havok methods."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `MobileObject::MoveHavok` null-phantom ternary `->getWorld()` dereference and `MobileObject::Move` unguarded `pcon` / `Get3D()` dereferences\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#115)_STILL_PRESENT` (PR `#115` / `gnarlyman/viblivion#16` touch `:920-930` only) |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n1. `MobileObject::MoveHavok` (`src/Oblivion/AI/MobileObject.cpp:652-653`) evaluates `(hkObject ? hkObject->getShapePhantom() : 0)->getWorld()`, invoking `hkWorldObject::getWorld()` directly on the `: 0` null result whenever `phkObject == nullptr` or `getShapePhantom() == nullptr` (horizontal sibling of `S-124` at `Actor.cpp:5730`).\n2. `MobileObject::Move` (`src/Oblivion/AI/MobileObject.cpp:847-871`) checks `if (iHavokSkipFrameCount.uValue.u)` (`iHavokSkipFrameCountTEST:Havok`) ahead of its `if (pcon && ...)` null check at `:871`, dereferencing `pcon->QSupported()` (`:855`) and `Get3D()->GetLocalTransform().m_Translate` (`:860, :866`) without guarding null `pcon` or null `Get3D()` on unloaded `MiddleHighProcess` actors (closing `RIP-289` from `S-128`).\n\n## Chronological Witness (`T0..T2`)\n- **T0 (`src/Oblivion/AI/MobileObject.cpp:116, 632, 822`):** `MoveHavok` runs on a controller with null `phkObject`/phantom, or `iHavokSkipFrameCountTEST:Havok` is set non-zero while a 3D-less `MiddleHighProcess` actor calls `MobileObject::Move`.\n- **T1 (`src/Oblivion/AI/MobileObject.cpp:653`):** `(hkObject ? hkObject->getShapePhantom() : 0)->getWorld()` dereferences `nullptr`.\n- **T2 (`src/Oblivion/AI/MobileObject.cpp:855, 860, 866`):** `Move` dereferences null `pcon` and/or `Get3D()->GetLocalTransform().m_Translate`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1`, load a town/exterior save with unloaded `MiddleHighProcess` NPCs moving, run `SetINISetting \"iHavokSkipFrameCountTEST:Havok\" 1`, and unpause for 2-5 frames.\n- **Confirming Oracle:** `0xC0000005` AV in `MobileObject::Move` (`:855`, `:860`, or `:866`).\n- **Falsifying Oracle:** 600+ frames of unloaded NPC movement under `iHavokSkipFrameCountTEST:Havok = 1` with zero crashes.\n\n## Proposed Fix & Ripple Surface\n- In `MobileObject::MoveHavok:652-654`, compute `hkShapePhantom* phantom = hkObject ? hkObject->getShapePhantom() : nullptr;` and guard `phantom ? (ahkWorld*)phantom->getWorld() : nullptr`.\n- In `MobileObject::Move:847-870`, guard `pcon` and `Get3D()` before entering/dereferencing inside the `iHavokSkipFrameCount` block; audit `bhkCharacterController.cpp:911`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c6a-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: MagicTarget::Dispel(BOUND_AXE..BOUND_SWORD, 0) at Character.cpp:1981-1985 only dispels bound-weapon effects rather than arbitrary ScriptEffect spells, so it cannot synchronously Disable the actor and null pCurrentProcess.",
+          "2. Caller/Precondition defense (FP-004): HighProcess.cpp:8039 and LowProcess.cpp:2322/2340 execute on actors owned by a live BaseProcess (pCurrentProcess != nullptr), and LowProcess/MiddleLowProcess unmounted actors have SitSleepState != SIT_SLEEP_WAITING_FOR_SIT_ANIM so Character.cpp:2019 returns before line 2024; Caller 3 (TESCreature.cpp:1038) is omitted from Block 3.",
+          "3. MSVC x64 null-this defense (FP-011): PKT-w81c6a-02 Block 3 showed bhkCharacterController methods (e.g. bhkCharacterController::SetShape at bhkCharacterController.cpp:860) explicitly guard if (!this); if bhkCharacterController::SetCollisionGroup is non-virtual and guards if (!this), FP-011 refutes the Windows x64 0xC0000005 crash claim at Character.cpp:2024."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "Character.cpp:2007, 2011, and 2027 make virtual calls on pCurrentProcess (which cannot be rescued by FP-011 if pCurrentProcess == nullptr), and Character.cpp:2024 calls pcon->SetCollisionGroup(igroup) without a local if (pcon) check. However, two omitted slices are strictly decisive between MINT_S_ISSUE and REFUTED/DORMANT_BY_CALLERS: (1) bhkCharacterController::SetCollisionGroup (header + implementation) determines whether line 2024 is an FP-011 non-crashing if (!this) method like bhkCharacterController::SetShape (bhkCharacterController.cpp:860), and (2) TESCreature.cpp:1038 (TESCreature::Activate) determines whether any reachable caller (e.g. `horse.Activate disabledNpc 1`) can enter InitiateMountHorsePackage with pCurrentProcess == nullptr."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/BSHavok/bhkCharacterController.h",
+          "symbol_or_lines": "bhkCharacterController::SetCollisionGroup",
+          "decisive_question": "Is bhkCharacterController::SetCollisionGroup virtual or non-virtual, and if inline, does it guard if (this) under FP-011?"
+        },
+        {
+          "path": "src/BSHavok/bhkCharacterController.cpp",
+          "symbol_or_lines": "bhkCharacterController::SetCollisionGroup",
+          "decisive_question": "Does bhkCharacterController::SetCollisionGroup guard if (!this) (like bhkCharacterController::SetShape at line 860, triggering FP-011), or does it dereference this unconditionally?"
+        },
+        {
+          "path": "src/Oblivion/Objects/TESCreature.cpp",
+          "symbol_or_lines": "TESCreature::Activate (lines 1015-1055 around TESCreature.cpp:1038)",
+          "decisive_question": "Does TESCreature.cpp:1038 guard pactor->GetCurrentAIProcess() / !pactor->GetDisabled() before calling InitiateMountHorsePackage, or can Activate pass a disabled/processless Character with pCurrentProcess == nullptr?"
+        }
+      ]
+    },
+    {
+      "packet_id": "PKT-w81c6a-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Preprocessor/Dead-code defense (FP-003): Perhaps SendProgramFlowMessage and Interface::PrintLine are compiled out on Windows x64 release builds.",
+          "2. Caller/Input-length defense (FP-004): Perhaps TESFullName::GetFullName() is capped short enough that concatenating 1-3 actor names plus 25-44 literal bytes can never exceed char[300] (0x12C).",
+          "3. Upstream deduplication defense: Perhaps G-188 (S-130) or S-146 already tracks Character.cpp crime-alarm sprintf buffers."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. All 9 sprintf calls in Character.cpp:1080, 1090, 1183, 1191, 1200, 1276, 1388, 1501, 1553 execute unconditionally on Windows x64 (outside #ifdef XENON), as do SendProgramFlowMessage (SceneGraph.cpp:305 #ifndef XENON), Interface::PrintLine (Interface.cpp:2015 #ifdef VIBLIVION + non-XENON MenuConsole::PrintLine), and Interface::CreateMessageMenu (Character.cpp:1554). 2. TESFullName stores arbitrary-length BSStringT names from .esp FULL subrecords (UInt16 length up to 65,535 bytes), SetActorFullName, and integrated native x64 OBSE SetName; MurderAlarm:1183 and PickpocketAlarm:1553 concatenate THREE GetFullName() strings plus 31-44 literal bytes into 300-byte stack arrays (overflowing at ~90-100 bytes per name), and 8 sites pass the formatted buffer directly as the printf format string to SendProgramFlowMessage(string) / Interface::PrintLine(string). 3. G-188/S-130 covers Actor.cpp and S-146 covers PlayerCharacter.cpp; Character.cpp is untouched by all open PRs."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unbounded sprintf into 300-byte stack buffers and format-string injection across Character crime-alarm handlers",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "MOD_LIMITS"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/Character.cpp:1102, 1515): Participating actors hold long TESFullName strings (>= 95-150 bytes across 2-3 actors, or >= 275 bytes on a single actor, and/or '%' format specifiers) loaded from a .esp FULL subrecord or assigned via integrated x64 OBSE SetName / SetActorFullName.",
+          "T1 (src/Oblivion/AI/Character.cpp:1080, 1090, 1183, 1191, 1200, 1276, 1388, 1501, 1553): Crime detection enters AttackAlarm, MurderAlarm, TrespassAlarm, StealHorseAlarm, StealAlarm, or PickpocketAlarm and runs unbounded sprintf writing past the end of local char[300] (0x12C) stack arrays.",
+          "T2 (src/Oblivion/AI/Character.cpp:1081, 1091, 1184, 1192, 1201, 1277, 1389, 1504 & src/Oblivion/Misc/SceneGraph.cpp:306, src/Oblivion/Interface/Interface.cpp:2015): 8 sites pass the formatted actor-name buffer directly as apFormat/apString to variadic SendProgramFlowMessage or Interface::PrintLine, and returning from the overrun stack frame triggers deterministic /GS 0xC0000409 termination."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load a minimal .esp defining a playable-race NPC with a 290-byte FULL name (or use integrated x64 OBSE SetName in an @repro/script to assign 160-character names to the player and a target NPC).",
+            "Launch Oblivion64.exe --guard-heap 1, spawn or travel to the NPC, and attack/kill the NPC to trigger Character::AttackAlarm (Character.cpp:1080, 1090) and Character::MurderAlarm (Character.cpp:1183, 1191, 1200)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN /GS security cookie check failure) on return from Character::AttackAlarm or Character::MurderAlarm (or 0xC0000005 inside variadic PrintLine/SendProgramFlowMessage when names contain '%s%s%s%s').",
+          "falsifying_oracle": "Executing AttackAlarm, MurderAlarm, and PickpocketAlarm on actors whose combined GetFullName() lengths exceed 320 bytes completes cleanly with zero 0xC0000409 or format-string faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:9749-9751 & src/Oblivion/Objects/TESNPC.cpp:1387",
+            "reason": "HighProcess.cpp:9749-9751 formats two GetFullName() strings via unbounded sprintf into char string[300] and passes string directly as apString to Interface::PrintLine(string); TESNPC.cpp:1387 similarly sprintf-formats GetFullName() into a fixed buffer."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Character.cpp:1080-1081, 1090-1091, 1183-1184, 1191-1192, 1200-1201, 1276-1277, 1388-1389, 1501-1504, 1553-1554",
+            "reason": "All 9 sprintf calls across all 6 Character::*Alarm methods must be replaced together with bounded _snprintf_s(..., _TRUNCATE, ...) and explicit \"%s\" format strings at SendProgramFlowMessage / Interface::PrintLine."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unbounded `sprintf` into 300-byte stack buffers and format-string injection across `Character` crime-alarm handlers\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `MOD_LIMITS`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nSix crime-alarm methods in `src/Oblivion/AI/Character.cpp` (`AttackAlarm:1080,1090`, `MurderAlarm:1183,1191,1200`, `TrespassAlarm:1276`, `StealHorseAlarm:1388`, `StealAlarm:1501`, and `PickpocketAlarm:1553`) use unbounded `sprintf` to format 1\u20133 arbitrary `GetFullName()` strings into fixed `char[300]` (`0x12C`) stack buffers. `MurderAlarm:1183` and `PickpocketAlarm:1553` concatenate three actor names plus 31\u201344 literal bytes (overflowing at ~90\u2013100 bytes per name), and 8 of the 9 sites pass the formatted buffer directly as `apFormat`/`apString` to variadic `SendProgramFlowMessage(string)` or `Interface::PrintLine(string)`.\n\n## Chronological Witness (`T0..T2`)\n- **T0 (`src/Oblivion/AI/Character.cpp:1102, 1515`):** Actors carry long `TESFullName` values via `.esp` `FULL` subrecords, `SetActorFullName`, or integrated x64 OBSE `SetName`.\n- **T1 (`src/Oblivion/AI/Character.cpp:1080, 1090, 1183, 1191, 1200, 1276, 1388, 1501, 1553`):** Crime alarm executes unbounded `sprintf` past 300 stack bytes.\n- **T2 (`src/Oblivion/Misc/SceneGraph.cpp:306`, `src/Oblivion/Interface/Interface.cpp:2015`):** Variadic sinks interpret actor-name `%` tokens as format specifiers and function epilogue terminates with `/GS` `0xC0000409`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Load a minimal `.esp` defining a playable-race NPC with a 290-byte `FULL` name (or assign 160-char names via integrated x64 OBSE `SetName`), launch `Oblivion64.exe --guard-heap 1`, and attack/kill the NPC.\n- **Confirming Oracle:** `0xC0000409` `/GS` stack buffer overrun on return from `AttackAlarm` / `MurderAlarm`.\n- **Falsifying Oracle:** Crime alarms with combined actor names >320 bytes execute without `0xC0000409`.\n\n## Proposed Fix & Ripple Surface\n- Replace all 9 `sprintf` calls in `Character.cpp` with `snprintf` / `_snprintf_s(..., _TRUNCATE, ...)` and pass `\"%s\", string` to `Interface::PrintLine` and `SendProgramFlowMessage`; apply the same fix to `HighProcess.cpp:9749-9751` and `TESNPC.cpp:1387`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}
