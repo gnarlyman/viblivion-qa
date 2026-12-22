@@ -1,0 +1,6 @@
+@repro S-207 AssignableStringArrayElementToken uncaught std::out_of_range
+@fps 60
+@keep
+eval (ar_List "abc")[0][10]
+@wait 0.5s
+@echo Done: S-207 did not crash.

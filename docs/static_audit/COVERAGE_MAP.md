@@ -7,7 +7,7 @@
 | Tier | Units | Files | Size (MB) | `S-n` Minted | `G-n` Promoted |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | **Tier 0** | 7 | 31 | 1.33 | 31 | 3 |
-| **Tier 1** | 27 | 186 | 7.33 | 121 | 21 |
+| **Tier 1** | 27 | 186 | 7.33 | 182 | 25 |
 | **Tier 2** | 46 | 812 | 14.32 | 0 | 0 |
 | **Tier 3** | 28 | 609 | 8.06 | 0 | 0 |
 | **SKIP** | 3 | 1,940 | 14.92 | 0 | 0 |
@@ -17,8 +17,8 @@
 | Stage | Units |
 | --- | ---: |
 | `SKIPPED` | 3 |
-| `STAGE4_PENDING` | 23 |
-| `UNSCANNED` | 85 |
+| `STAGE4_PENDING` | 34 |
+| `UNSCANNED` | 74 |
 
 ## Open-PR Overlap Breakdown
 
@@ -58,17 +58,17 @@
 | `AU-1C-2-2` | Tier 1 | `STAGE4_PENDING` | 1 | 109.6 | NONE | 1 (0/0) | S-133 / - | Actor core lifecycle & AI hooks (part 2/2) |
 | `AU-1C-3-1` | Tier 1 | `STAGE4_PENDING` | 1 | 480.3 | `HEAVY_IN_FLIGHT` (fork#16, #105, #115) | 27 (8/0) | S-137, S-138, S-139, S-140, S-141, S-142, S-143, S-144, S-145, S-146, S-147, S-148, S-149, S-150, S-151 / G-185 | PlayerCharacter state & save/load (part 1/2) |
 | `AU-1C-3-2` | Tier 1 | `STAGE4_PENDING` | 1 | 105.1 | `HEAVY_IN_FLIGHT` (fork#16, #115) | 3 (1/0) | S-135, S-136 / - | PlayerCharacter state & save/load (part 2/2) |
-| `AU-1C-4-1` | Tier 1 | `UNSCANNED` | 1 | 347.5 | NONE | 0 (0/0) | - / - | HighProcess & CombatController (part 1/4) |
-| `AU-1C-4-2` | Tier 1 | `UNSCANNED` | 1 | 58.0 | NONE | 0 (0/0) | - / - | HighProcess & CombatController (part 2/4) |
-| `AU-1C-4-3` | Tier 1 | `UNSCANNED` | 1 | 487.0 | `HEAVY_IN_FLIGHT` (fork#16, #115) | 0 (0/0) | - / - | HighProcess & CombatController (part 3/4) |
-| `AU-1C-4-4` | Tier 1 | `UNSCANNED` | 1 | 66.0 | NONE | 0 (0/0) | - / - | HighProcess & CombatController (part 4/4) |
-| `AU-1C-5-1` | Tier 1 | `UNSCANNED` | 4 | 292.3 | NONE | 0 (0/0) | - / - | MiddleHigh/Low/BaseProcess & ProcessLists (part 1/3) |
-| `AU-1C-5-2` | Tier 1 | `UNSCANNED` | 4 | 337.2 | `PARTIAL` (fork#16) | 0 (0/0) | - / - | MiddleHigh/Low/BaseProcess & ProcessLists (part 2/3) |
-| `AU-1C-5-3` | Tier 1 | `UNSCANNED` | 2 | 202.5 | `HEAVY_IN_FLIGHT` (fork#16, #115) | 0 (0/0) | - / - | MiddleHigh/Low/BaseProcess & ProcessLists (part 3/3) |
-| `AU-1C-6-1` | Tier 1 | `UNSCANNED` | 25 | 378.7 | `PARTIAL` (fork#16, #115) | 0 (0/0) | - / - | Remaining Oblivion/AI units (part 1/2) |
-| `AU-1C-6-2` | Tier 1 | `UNSCANNED` | 6 | 63.3 | NONE | 0 (0/0) | - / - | Remaining Oblivion/AI units (part 2/2) |
-| `AU-1D-2-1` | Tier 1 | `UNSCANNED` | 31 | 372.6 | `HEAVY_IN_FLIGHT` (#71, #144) | 0 (0/0) | - / - | Remaining OBSE core (non-Commands) (part 1/2) |
-| `AU-1D-2-2` | Tier 1 | `UNSCANNED` | 29 | 230.4 | `HEAVY_IN_FLIGHT` (#71, #144) | 0 (0/0) | - / - | Remaining OBSE core (non-Commands) (part 2/2) |
+| `AU-1C-4-1` | Tier 1 | `STAGE4_PENDING` | 1 | 347.5 | NONE | 12 (5/0) | S-152, S-153, S-154, S-156, S-157 / - | HighProcess & CombatController (part 1/4) |
+| `AU-1C-4-2` | Tier 1 | `STAGE4_PENDING` | 1 | 58.0 | NONE | 0 (0/0) | S-155 / - | HighProcess & CombatController (part 2/4) |
+| `AU-1C-4-3` | Tier 1 | `STAGE4_PENDING` | 1 | 487.0 | `HEAVY_IN_FLIGHT` (fork#16, #115) | 30 (12/2) | S-158, S-160, S-161, S-162, S-163, S-164, S-165, S-166, S-167, S-168 / - | HighProcess & CombatController (part 3/4) |
+| `AU-1C-4-4` | Tier 1 | `STAGE4_PENDING` | 1 | 66.0 | NONE | 0 (0/0) | S-159 / - | HighProcess & CombatController (part 4/4) |
+| `AU-1C-5-1` | Tier 1 | `STAGE4_PENDING` | 4 | 292.3 | NONE | 15 (8/1) | S-169, S-170, S-171 / - | MiddleHigh/Low/BaseProcess & ProcessLists (part 1/3) |
+| `AU-1C-5-2` | Tier 1 | `STAGE4_PENDING` | 4 | 337.2 | `PARTIAL` (fork#16) | 15 (6/0) | S-172, S-173, S-174, S-175, S-176, S-177, S-178, S-179, S-180, S-181 / - | MiddleHigh/Low/BaseProcess & ProcessLists (part 2/3) |
+| `AU-1C-5-3` | Tier 1 | `STAGE4_PENDING` | 2 | 202.5 | `HEAVY_IN_FLIGHT` (fork#16, #115) | 15 (4/0) | S-182, S-183, S-184, S-185, S-186, S-187, S-188, S-189, S-195 / - | MiddleHigh/Low/BaseProcess & ProcessLists (part 3/3) |
+| `AU-1C-6-1` | Tier 1 | `STAGE4_PENDING` | 25 | 378.7 | `PARTIAL` (fork#16, #115) | 29 (16/0) | S-190, S-191, S-192, S-193, S-194, S-196, S-197, S-198 / - | Remaining Oblivion/AI units (part 1/2) |
+| `AU-1C-6-2` | Tier 1 | `STAGE4_PENDING` | 6 | 63.3 | NONE | 0 (0/0) | S-199 / - | Remaining Oblivion/AI units (part 2/2) |
+| `AU-1D-2-1` | Tier 1 | `STAGE4_PENDING` | 31 | 372.6 | `HEAVY_IN_FLIGHT` (#71, #144) | 15 (7/0) | S-200, S-201, S-202, S-203, S-204, S-205 / G-191 | Remaining OBSE core (non-Commands) (part 1/2) |
+| `AU-1D-2-2` | Tier 1 | `STAGE4_PENDING` | 29 | 230.4 | `HEAVY_IN_FLIGHT` (#71, #144) | 15 (8/0) | S-206, S-207, S-208, S-209, S-210, S-211, S-212 / G-192, G-193, G-194 | Remaining OBSE core (non-Commands) (part 2/2) |
 | `AU-2A-1-1` | Tier 2 | `UNSCANNED` | 4 | 368.6 | NONE | 0 (0/0) | - / - | TESScriptFunctions & script compiler/runtime (part 1/3) |
 | `AU-2A-1-2` | Tier 2 | `UNSCANNED` | 1 | 582.6 | `HEAVY_IN_FLIGHT` (fork#9) | 0 (0/0) | - / - | TESScriptFunctions & script compiler/runtime (part 2/3) |
 | `AU-2A-1-3` | Tier 2 | `UNSCANNED` | 7 | 44.8 | NONE | 0 (0/0) | - / - | TESScriptFunctions & script compiler/runtime (part 3/3) |

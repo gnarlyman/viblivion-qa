@@ -1,0 +1,233 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81d22-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: OBSEHooks::OnFrame() (src/OBSE/obse.cpp:66-67) runs at the top of every Main::OnIdle frame (src/Oblivion/Misc/Main.cpp:2762) and calls InventoryReference::Clean(), which could already empty s_refmap before a Pause/LoadMenu interaction executes TESSaveLoadGame::LoadGame.",
+          "2. Caller/Precondition defense (FP-004): Core_PreloadCallback and Core_NewGameCallback (src/OBSE/InternalSerialization.cpp:203-262) might transitively clean ephemeral OBSE containers during OBSEHooks::PreLoadGame or OBSEHooks::NewGame.",
+          "3. Thread/ABI/Swizzle defense (FP-001/FP-003/FP-011): VIBLIVION_OBSE could be inactive, or ~InventoryReference() during post-load InventoryReference::Clean() might only delete scalar wrapper memory without dereferencing freed pre-load world pointers."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Main.cpp:2762 executes OBSEHooks::OnFrame() at the start of Main::OnIdle; any OBSE GameMode/MenuMode script or console batch running later in the same frame populates s_refmap before an intra-frame QuickLoad (F9), console/scripted load, LoadMenu click (after MenuMode scripts), or NewGame executes. 2. Full-tree grep and verbatim slices (obse.cpp:49-70, 112-156; InternalSerialization.cpp:203-262) prove OBSEHooks::OnFrame() is the sole caller of InventoryReference::Clean(); Core_PreloadCallback and Core_NewGameCallback clean only g_ArrayMap and g_StringMap. 3. Native x64 OBSE (VIBLIVION_OBSE) is active in Oblivion64.exe, FP-011 does not apply to non-null dangling pointers, and InventoryReference entries with queued actions (RemoveMeIR/CopyIR) or modified container state dereference freed m_containerRef / m_data.entry / m_data.xData inside delete ir (InventoryReference.cpp:304) on Frame N+1 (and leave stale 0xFFxxxxxx keys live during kMessage_LoadGame / kMessage_PostLoadGame / kEventID_OnNewGame)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSEHooks::PreLoadGame/LoadGame/NewGame omit InventoryReference::Clean(), leaving dangling world pointers across LoadGame/NewGame",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-011",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Misc/Main.cpp:2762 -> src/OBSE/obse.cpp:49-70): Frame N starts and OBSEHooks::OnFrame() runs while InventoryReference::s_refmap is empty.",
+          "T1 (src/OBSE/InventoryReference.cpp:299): Later in Frame N, an OBSE script or console batch creates an ephemeral InventoryReference on a dynamic container/item (with a modified property or queued RemoveMeIR/CopyIR action), inserting raw m_containerRef / m_data pointers into s_refmap.",
+          "T2 (src/OBSE/obse.cpp:112-115 -> src/OBSE/InternalSerialization.cpp:219): In the same frame before Frame N+1 OnFrame(), QuickLoad (F9) or console load triggers TESSaveLoadGame::LoadGame -> OBSEHooks::PreLoadGame(), which cleans g_ArrayMap/g_StringMap but omits InventoryReference::Clean().",
+          "T3 (src/OBSE/obse.cpp:119-132): TESSaveLoadGame::LoadGame tears down and frees pre-load dynamic TESObjectREFR* m_containerRef, EntryData*, and ExtraDataList* allocations while dispatching kMessage_LoadGame and kMessage_PostLoadGame with stale s_refmap entries still live.",
+          "T4 (src/OBSE/obse.cpp:66-67 -> src/OBSE/InventoryReference.cpp:299-307): Frame N+1 enters OBSEHooks::OnFrame() -> InventoryReference::Clean() -> delete ir, dereferencing the freed pre-load m_containerRef / m_data allocations under page heap."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (1 quest/MenuMode+GameMode OBSE script iterating a dynamic container via foreach iter <- tempCont and queuing iter.RemoveMeIR every frame, or console bat script creating/modifying an InventoryReference and executing load in one batch)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with --guard-heap 1 and load a save with the minimal OBSE InventoryReference fixture active (or prepare quicksave.ess).",
+            "In a single frame after OBSEHooks::OnFrame() (via the per-frame quest script + QuickLoad F9, or via console bat file executing an OBSE InventoryReference mutation on a dynamic 0xFFxxxxxx container immediately followed by load quicksave), trigger TESSaveLoadGame::LoadGame.",
+            "Allow Frame N+1 to enter Main::OnIdle -> OBSEHooks::OnFrame() -> InventoryReference::Clean()."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation on the first post-load frame inside InventoryReference::Clean() / InventoryReference::~InventoryReference() reading freed FormHeap memory from the pre-load session.",
+          "falsifying_oracle": "InventoryReference::s_refmap is observed empty on entry to post-load OBSEHooks::OnFrame() and 10/10 --guard-heap 1 same-frame InventoryReference + LoadGame/NewGame cycles complete with zero faults."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/obse.cpp:DoDeferredDelete",
+            "reason": "Queued raw TESObjectREFR* pointers in s_deferredDelete (from OBSE DeleteReference) are likewise only drained in OBSEHooks::OnFrame (obse.cpp:64) and never cleared or flushed in PreLoadGame/NewGame across world teardown."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/InternalSerialization.cpp:Core_PreloadCallback",
+            "reason": "Core_PreloadCallback and Core_NewGameCallback (lines 203-262) reset g_ArrayMap and g_StringMap on load/new-game transitions without flushing InventoryReference::Clean() (companion to WinMain bResetGame tracked in S-48)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSEHooks::PreLoadGame/LoadGame/NewGame omit InventoryReference::Clean(), leaving dangling world pointers across LoadGame/NewGame\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-011` (`OBSE_RUNTIME`, `RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`OBSEHooks::OnFrame()` (`src/OBSE/obse.cpp:66-67`) is the sole caller of `InventoryReference::Clean()` in `Oblivion64.exe`. `OBSEHooks::PreLoadGame`, `LoadGame`, `PostLoadGame`, and `NewGame` (`src/OBSE/obse.cpp:112-156`) and `Core_PreloadCallback`/`Core_NewGameCallback` (`src/OBSE/InternalSerialization.cpp:203-262`) reset `g_ArrayMap` and `g_StringMap` but leave `InventoryReference::s_refmap` populated across world teardown. Any intra-frame save load (QuickLoad `F9`, console `load`, or `MenuMode` script + `LoadMenu`/`NewGame`) occurring after an OBSE script creates/modifies an `InventoryReference` destroys the pre-load `m_containerRef` and `ExtraContainerChanges` data while `s_refmap` retains raw pointers, arming a `0xC0000005` UAF on the next frame's `OBSEHooks::OnFrame()` -> `InventoryReference::Clean()`.\n\n## Chronological Witness (`T0..T4`)\n- **T0 (`src/Oblivion/Misc/Main.cpp:2762`):** `OBSEHooks::OnFrame()` runs at the top of Frame `N` with `s_refmap` empty.\n- **T1 (`src/OBSE/InventoryReference.cpp:299`):** Later in Frame `N`, an OBSE script populates `s_refmap` with raw `m_containerRef` / `m_data` pointers (and optional deferred actions such as `RemoveMeIR`/`CopyIR`).\n- **T2 (`src/OBSE/obse.cpp:112-115`):** `TESSaveLoadGame::LoadGame` invokes `OBSEHooks::PreLoadGame()`, which does not call `InventoryReference::Clean()`.\n- **T3 (`src/OBSE/obse.cpp:119-132`):** World revert frees the pre-load references and `ExtraDataList` allocations while `s_refmap` stays non-empty across `kMessage_LoadGame` / `kMessage_PostLoadGame`.\n- **T4 (`src/OBSE/obse.cpp:66-67` -> `src/OBSE/InventoryReference.cpp:304`):** Frame `N+1` calls `InventoryReference::Clean()` -> `delete ir`, dereferencing freed pre-load heap pointers.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` running a per-frame OBSE `foreach iter <- tempCont` + `iter.RemoveMeIR` loop (or a console `bat` file executing an OBSE `InventoryReference` mutation followed immediately by `load quicksave`).\n2. Trigger QuickLoad (`F9`) or `load quicksave` in the same frame.\n3. **Confirming Oracle:** `0xC0000005` AV on the first post-load frame inside `InventoryReference::Clean()` / `~InventoryReference()`.\n\n## Proposed Fix & Ripple Surface\n- Flush `if (InventoryReference::HasData()) InventoryReference::Clean();` (and clear/discard `s_deferredDelete` for `DoDeferredDelete()`) in `OBSEHooks::PreLoadGame` and `OBSEHooks::NewGame` (coordinating with open PR `#144` and `S-48`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d22-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Base class AssignableStringToken (src/OBSE/ScriptTokens.cpp:234-242) normalizes lower > upper to lower = 0, and AssignableStringArrayElementToken (line 258) clamps upper against elemStr.length(), which might prevent std::string::substr from throwing.",
+          "2. Caller/Precondition defense (FP-004): Eval_Subscript_String / Eval_Subscript_String_Slice (src/OBSE/ScriptUtils.cpp:867-896) check bounds before slicing strings, or ExpressionEvaluator might wrap token evaluation in a C++ try/catch(const std::exception&) handler.",
+          "3. Thread/ABI/Swizzle defense (FP-003/FP-011): AssignableStringArrayElementToken might only be constructed on the LHS of an assignment statement rather than general RHS/eval subscript expressions."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. AssignableStringArrayElementToken (ScriptTokens.cpp:258-259) computes clamped member `upper`, then passes the UNCLAMPED constructor parameters `lbound` and `ubound` directly to `elemStr.substr(lbound, ubound - lbound + 1)`; whenever `lbound > elemStr.length()`, `std::string::substr` unconditionally throws `std::out_of_range`. Moreover, `upper = (upper > len) ? len - 1 : upper` leaves `upper == len` unclamped (off-by-one) and underflows `0 - 1` to `0xFFFFFFFF` when `len == 0`. 2. `Eval_Subscript_Elem_Number` and `Eval_Subscript_Elem_Slice` (ScriptUtils.cpp:766-787) perform zero bounds checks before `ScriptToken::Create(element, ...)`, and zero `try/catch` handlers exist in `ExpressionEvaluator.cpp`, `ScriptUtils.cpp`, `ScriptTokens.cpp`, or `TESScript*.cpp`, so `std::out_of_range` invokes `std::terminate()`. 3. `kOpType_LeftBracket` has higher precedence than `:=` and dispatches `(kTokenType_ArrayElement, kTokenType_Number/Slice)` unconditionally to `Eval_Subscript_Elem_Number`/`Slice` on both LHS and RHS/`eval` expressions."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "AssignableStringArrayElementToken passes unclamped lbound/ubound to std::string::substr, aborting Oblivion64.exe via uncaught std::out_of_range",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/OBSE/ScriptUtils.cpp:766-787): An OBSE script or console expression evaluates a character subscript or slice on an array element holding a string (e.g. length 3 `\"abc\"` indexed at `[10]` or `[5:10]`).",
+          "T1 (src/OBSE/ScriptUtils.cpp:775,786): `Eval_Subscript_Elem_Number` or `Eval_Subscript_Elem_Slice` passes unvalidated `UInt32` bounds `(10, 10)` or `(5, 10)` into `ScriptToken::Create(ArrayElementToken*, lbound, ubound)`.",
+          "T2 (src/OBSE/ScriptTokens.cpp:253-259): `AssignableStringArrayElementToken` constructs, retrieves `elemStr` (`\"abc\"`, length 3), and calls `elemStr.substr(lbound, ubound - lbound + 1)` using raw `lbound = 10` (`> 3`).",
+          "T3 (src/OBSE/ScriptTokens.cpp:259): `std::string::substr` throws `std::out_of_range`; with no `try/catch` in `ExpressionEvaluator` or `ScriptRunner`, UCRT invokes `std::terminate()` / `abort()` (`0xC0000409`), crashing `Oblivion64.exe`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "NONE (direct console `eval (ar_List \"abc\")[0][10]`; or 1-quest `.esp` declaring `array_var ar` if testing `let ar[0][10] := \"x\"` script statement)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe, start a new game or load any save, and open the in-game console (`~`).",
+            "Execute `eval (ar_List \"abc\")[0][10]` (or via a 1-quest `.esp` with `array_var ar`: `let ar := ar_List \"abc\"` followed by `eval ar[0][10]`)."
+          ],
+          "confirming_oracle": "Immediate process termination via uncaught `std::out_of_range` -> `std::terminate()` / `abort()` (`0xC0000409` `FAST_FAIL_FATAL_APP_EXIT`) inside `AssignableStringArrayElementToken::AssignableStringArrayElementToken` (`ScriptTokens.cpp:259`).",
+          "falsifying_oracle": "Console prints an empty string or OBSE runtime script error without terminating `Oblivion64.exe`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/ScriptTokens.cpp:AssignableStringVarToken::AssignableStringVarToken",
+            "reason": "Lines 244-251 share the off-by-one `upper > strVar->GetLength()` clamp (should be `>=`) and unsigned underflow `0 - 1 = 0xFFFFFFFF` when `GetLength() == 0`, breaking boundary `Assign()`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/ScriptUtils.cpp:Eval_Subscript_Elem_Slice",
+            "reason": "Lines 778-787 forward raw/negative `double` slice bounds cast to `UInt32` into `ScriptToken::Create` without range checks and omit the `element->CanConvertTo(kTokenType_String)` check present in `Eval_Subscript_Elem_Number`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: AssignableStringArrayElementToken passes unclamped lbound/ubound to std::string::substr, aborting Oblivion64.exe via uncaught std::out_of_range\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-004` (`OBSE_RUNTIME`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `src/OBSE/ScriptTokens.cpp:253-260`, `AssignableStringArrayElementToken::AssignableStringArrayElementToken` retrieves `elemStr` from `g_ArrayMap`, updates member `upper`, and then calls `elemStr.substr(lbound, ubound - lbound + 1)` with the unclamped constructor arguments `lbound` and `ubound`. Direct callers `Eval_Subscript_Elem_Number` and `Eval_Subscript_Elem_Slice` (`src/OBSE/ScriptUtils.cpp:766-787`) convert script indices directly to `UInt32` with no bounds validation, and `ExpressionEvaluator` contains no `try/catch` block. Any out-of-range or negative index on an array string element throws an uncaught `std::out_of_range`, terminating `Oblivion64.exe` via `std::terminate()`. Both `AssignableStringVarToken` and `AssignableStringArrayElementToken` also underflow `len - 1` on empty strings and clamp `upper` with `>` instead of `>=`.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`src/OBSE/ScriptUtils.cpp:766`):** Script or console evaluates `(ar_List \"abc\")[0][10]` (or `ar[0][10]`).\n- **T1 (`src/OBSE/ScriptUtils.cpp:775`):** `Eval_Subscript_Elem_Number` invokes `ScriptToken::Create(element, 10, 10)`.\n- **T2 (`src/OBSE/ScriptTokens.cpp:259`):** `AssignableStringArrayElementToken` calls `elemStr.substr(10, 1)` on 3-byte `\"abc\"`.\n- **T3 (`src/OBSE/ScriptTokens.cpp:259`):** `std::string::substr` throws uncaught `std::out_of_range` -> `std::terminate()` aborts `Oblivion64.exe`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe`, load any save or start a new game, open the console, and run `eval (ar_List \"abc\")[0][10]`.\n2. **Confirming Oracle:** Immediate `std::terminate()` / `0xC0000409` abort from `AssignableStringArrayElementToken` (`ScriptTokens.cpp:259`).\n\n## Proposed Fix & Ripple Surface\n- Guard `elemStr.empty() || lower >= elemStr.length()` (setting `substring.clear()` and invalidating assignment bounds), clamp `upper` with `>= elemStr.length()` to `elemStr.length() - 1`, pass clamped `(lower, upper - lower + 1)` to `elemStr.substr`, apply the matching empty-string/`>=` fix in `AssignableStringVarToken`, and handle negative indices consistently in `Eval_Subscript_Elem_Number`/`Slice`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d22-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: ErrOutput::vShow (src/OBSE/Utilities.cpp:512-527) already formats msg.fmt with vsprintf_s into msgText[0x1000], so downstream sinks might print msgText verbatim without re-evaluating format specifiers.",
+          "2. Caller/Precondition defense (FP-004): OBSE's expression/script lexer might strip or split '%' characters so user tokens containing format specifiers never reach CompilerMessages::Show.",
+          "3. Thread/ABI/Swizzle defense (FP-003): ScriptUtils.cpp:28-40 might be compiled only in CS editor builds, or gLog logLevel might suppress IDebugLog::Log vsprintf_s at runtime."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. ShowError and ShowWarning (src/OBSE/ScriptUtils.cpp:28-40) pass the already-formatted `msg` directly as the `fmt` parameter to variadic `Console_Print(msg)` (`GameAPI.cpp:35` `vsnprintf(buf, ..., fmt, args)`) AND `_MESSAGE(msg)` (`IDebugLog.cpp:128` `vsprintf_s(formatBuf, ..., fmt, args)`) with zero varargs. 2. Even without arbitrary token payloads, OBSE's own modulo operators `\"%\"` and `\"%=\"` are passed verbatim as `topOp->symbol` into `CompilerMessages::Show(kError_InvalidOperands, m_scriptBuf, topOp->symbol)` (`ScriptUtils.cpp:2454`), producing an invalid trailing/incomplete `%` specifier in `msgText`, while quoted string arguments such as `Cmd_SetEventHandler_Parse` (`Commands_Script.cpp:595`) pass arbitrary `%s`/`%n` sequences intact without lexer splitting. 3. `ScriptUtils.cpp:28-40` is the `#if OBLIVION` game-runtime branch active in `Oblivion64.exe` (ironically, the `#else` CS branch at lines 48-89 properly uses `\"%s\", msg`), `Console_Print` executes unconditionally regardless of `gLog` level (`%n` triggers UCRT `_invalid_parameter` `0xC0000409` and `%s` dereferences uninitialized x64 registers/stack `0xC0000005`), and `_MESSAGE` calls `vsprintf_s` which fastfails (`0xC0000409`) on trailing `%` / `%=`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE ShowError/ShowWarning pass pre-formatted diagnostics as format string to Console_Print and _MESSAGE, crashing on '%' modulo errors or '%s'/'%n' tokens",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/OBSE/ScriptUtils.cpp:2454 / src/OBSE/Commands_Script.cpp:595): User or script compiles an invalid modulo expression such as `eval \"a\" % 2` (`topOp->symbol == \"%\"`) or an invalid event filter containing `\"%s%s%s%s%s%s%s%s\"` / `\"%n\"`.",
+          "T1 (src/OBSE/Utilities.cpp:517-525): `CompilerMessages::Show` -> `ErrOutput::vShow` formats the token once via `vsprintf_s` into `msgText[0x1000]` and passes `msgText` to `ShowError(msgText, userData)` (or `ShowWarning`).",
+          "T2 (src/OBSE/ScriptUtils.cpp:30,36 -> src/OBSE/GameAPI.cpp:35): `ShowError`/`ShowWarning` calls `Console_Print(msg)`, which passes `msg` as `fmt` to `vsnprintf` with 0 variadic arguments (faulting with `0xC0000005` on `%s` or `0xC0000409` on `%n`).",
+          "T3 (src/OBSE/ScriptUtils.cpp:31,37 -> src/OBSE/common/IDebugLog.cpp:128): `ShowError`/`ShowWarning` calls `_MESSAGE(msg)`, which passes `msg` as `fmt` to `vsprintf_s` with 0 variadic arguments (fastfailing with `0xC0000409` `_invalid_parameter` even on `eval \"a\" % 2` trailing/invalid `%`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe, load any save or start a new game, and open the console (`~`).",
+            "Execute `eval \"a\" % 2` (triggers `kError_InvalidOperands` with operator `\"%\"` into `vsprintf_s`) or `SetEventHandler \"OnHit\" Main \"%s%s%s%s%s%s%s%s\"::player` (triggers `kError_InvalidEventFilter` with `%s` specifiers into `Console_Print` `vsnprintf` and `_MESSAGE` `vsprintf_s`)."
+          ],
+          "confirming_oracle": "Immediate `0xC0000409` (`FAST_FAIL_INVALID_ARG` inside UCRT `vsprintf_s`/`vsnprintf` on `%` / `%=` / `%n`) or `0xC0000005` access violation inside `vsnprintf` dereferencing uninitialized register/stack varargs for `%s`.",
+          "falsifying_oracle": "Console prints the literal compiler error message containing `%` without faulting and `Oblivion64.exe` continues running normally."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/ScriptUtils.cpp:ShowWarning",
+            "reason": "Lines 34-39 duplicate the exact `Console_Print(msg); _MESSAGE(msg);` format-string sink alongside `ShowError` (lines 28-32); audit other `Console_Print(nonLiteral)` / `_MESSAGE(nonLiteral)` call sites across `src/OBSE/`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/Commands_Script.cpp:Cmd_SetEventHandler_Parse",
+            "reason": "Line 595 (`kError_InvalidEventFilter`) and 30+ `CompilerMessages::Show` call sites in `src/OBSE/ScriptUtils.cpp` (lines 2454, 2727, 2755) feed raw script strings and `%`/`%=` operator symbols into `ErrOutput::vShow` -> `ShowError`/`ShowWarning`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE ShowError/ShowWarning pass pre-formatted diagnostics as format string to Console_Print and _MESSAGE, crashing on '%' modulo errors or '%s'/'%n' tokens\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-004` (`OBSE_RUNTIME`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ErrOutput::vShow` (`src/OBSE/Utilities.cpp:512-527`) formats compiler diagnostics once into `msgText[0x1000]` and passes `msgText` to `ShowError` / `ShowWarning` (`src/OBSE/ScriptUtils.cpp:28-40`). Under `#if OBLIVION`, both callbacks invoke `Console_Print(msg)` (`vsnprintf` in `src/OBSE/GameAPI.cpp:35`) and `_MESSAGE(msg)` (`vsprintf_s` in `src/OBSE/common/IDebugLog.cpp:128`) without a `\"%s\"` format string. Any compiler error or warning containing `%`\u2014including the valid OBSE modulo operator `\"%\"`/`\"%=\"` in `kError_InvalidOperands` (`ScriptUtils.cpp:2454`) or `%s`/`%n` in script tokens (`Commands_Script.cpp:595`, `ScriptUtils.cpp:2727,2755`)\u2014causes an immediate `0xC0000409` UCRT invalid-parameter fastfail or `0xC0000005` wild-pointer dereference.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`src/OBSE/ScriptUtils.cpp:2454`):** Console `eval \"a\" % 2` hits `CompilerMessages::Show(kError_InvalidOperands, m_scriptBuf, \"%\")`.\n- **T1 (`src/OBSE/Utilities.cpp:518-525`):** `ErrOutput::vShow` formats `msgText` containing unescaped `%` and calls `ShowError(msgText, userData)`.\n- **T2 (`src/OBSE/ScriptUtils.cpp:30` -> `src/OBSE/GameAPI.cpp:35`):** `Console_Print(msg)` re-parses `msg` as a `vsnprintf` format string (`%s` -> `0xC0000005`; `%n` -> `0xC0000409`).\n- **T3 (`src/OBSE/ScriptUtils.cpp:31` -> `src/OBSE/common/IDebugLog.cpp:128`):** `_MESSAGE(msg)` re-parses `msg` via `vsprintf_s`, triggering `0xC0000409` fastfail on invalid/trailing `%`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe`, open the console (`~`), and run `eval \"a\" % 2` (or `SetEventHandler \"OnHit\" Main \"%s%s%s%s%s%s%s%s\"::player`).\n2. **Confirming Oracle:** Immediate `0xC0000409` fastfail or `0xC0000005` crash inside `Console_Print` / `IDebugLog::Log`.\n\n## Proposed Fix & Ripple Surface\n- Change `ShowError` and `ShowWarning` (`src/OBSE/ScriptUtils.cpp:30-37`) to call `Console_Print(\"%s\", msg);` and `_MESSAGE_D(msg);` (or `_MESSAGE(\"%s\", msg);`), and audit remaining `Console_Print` / `_MESSAGE` call sites in `src/OBSE/` for non-literal first arguments."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d22-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Every loaded Script form in Oblivion64.exe might populate non-null Script::m_text during TESFile plugin loading, making funcScript->GetText() non-null.",
+          "2. Caller/Precondition defense (FP-004): Cmd_Call_Parse or an earlier check in ExpressionParser::ParseUserFunctionCall might verify funcScript->GetText() != nullptr, or the recursive self-call check at ScriptUtils.cpp:2021 might overwrite funcScriptText with m_scriptBuf->input.",
+          "3. Thread/ABI/Swizzle defense (FP-003/FP-011): ParseUserFunctionCall might only execute inside the Construction Set editor (#ifndef OBLIVION), or std::string(const char*) might tolerate nullptr."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. `Script::GetText()` returns `char* m_text` (`src/TESShared/TESScript.h:319`), which is `nullptr` whenever an `.esm`/`.esp` `SCPT` record omits the optional `SCTX` source-text subrecord (common in compiled-only/stripped mod plugins, and for any runtime `Script` whose `SCTX` is not retained). 2. Line 2018 (`const char* funcScriptText = funcScript->GetText();`) is the first read of `m_text` (an upstream null rejection would break the CS recursive unsaved-script fallback at lines 2021-2025!), and for non-recursive runtime compilation (`ScriptCompiler::CompilePartialScript` at `TESScriptCompiler.cpp:1663` sets `cScriptName` to `\"SysWindowCompileAndRun\"`), `_stricmp` at line 2021 is non-zero so `funcScriptText` stays `nullptr`. 3. `ParseUserFunctionCall` runs in `Oblivion64.exe` whenever console `Call <EditorID>` or OBSE `RunScriptLine` compiles a `Call` statement, and passing `funcScriptText == nullptr` into `GetUserFunctionParams(const std::string& scriptText, ...)` (`ScriptUtils.cpp:2028` -> `:1879`) implicitly constructs `std::string(nullptr)`, dereferencing `0x0` in `strlen` (`0xC0000005`, not covered by `FP-011`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ExpressionParser::ParseUserFunctionCall passes null Script::GetText() into std::string when compiling Call on stripped-SCTX scripts",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESScript.h:319): A `Script` (`SCPT`) form is loaded without an optional `SCTX` source-text subrecord (or without runtime `m_text` retention), leaving `funcScript->m_text == nullptr`.",
+          "T1 (src/TESShared/TESScriptCompiler.cpp:1648-1668): User enters `Call <ScriptEditorID>` in the in-game console (or an OBSE script invokes `RunScriptLine`), setting `compileData.cScriptName` to `\"SysWindowCompileAndRun\"` and dispatching `Cmd_Call_Parse` -> `ExpressionParser::ParseUserFunctionCall`.",
+          "T2 (src/OBSE/ScriptUtils.cpp:2018-2025): `ParseUserFunctionCall` sets `funcScriptText = funcScript->GetText()` (`nullptr`); `_stricmp(GetEditorID(funcScript), \"SysWindowCompileAndRun\")` is non-zero, leaving `funcScriptText == nullptr`.",
+          "T3 (src/OBSE/ScriptUtils.cpp:2028 -> 1879): `GetUserFunctionParams(funcScriptText, funcParams, funcScriptVars)` implicitly constructs `std::string(nullptr)`, causing a deterministic `0xC0000005` access violation at address `0x0` inside `strlen`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "minimal .esp containing 1 compiled `SCPT` record (`EditorID = TestNoSctxFn`) with `SCHR` + `SCDA` and no `SCTX` subrecord (also test zero-mod console `Call CharGenQuest` first in case runtime `Script::Load` skips `SCTX` globally)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with the 1-record stripped-`SCTX` `.esp` enabled (or vanilla `Oblivion.esm` if `Script::Load` skips `SCTX` at runtime), start or load any game, and open the console (`~`).",
+            "Execute `Call TestNoSctxFn` in the console."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` null-pointer read inside `std::basic_string<char>::basic_string(const char*)` called from `ExpressionParser::ParseUserFunctionCall` (`src/OBSE/ScriptUtils.cpp:2028`).",
+          "falsifying_oracle": "`ParseUserFunctionCall` rejects the missing script text cleanly with `kError_UserFunctionParamsUndefined` (or resolves parameters from bytecode) without faulting."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/ScriptUtils.cpp:ExpressionParser::ParseUserFunctionDefinition",
+            "reason": "Line 2067 passes `m_scriptBuf->input` into `GetUserFunctionParams(const std::string&, ...)`; verify all callers of `GetUserFunctionParams` enforce non-null `const char*` prior to `std::string` conversion."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/ScriptUtils.cpp:ExpressionParser::ParseUserFunctionCall",
+            "reason": "Line 2021 passes `GetEditorID(funcScript)` and `m_scriptBuf->cScriptName.m_data` directly to `_stricmp` without the null guards used in `ScriptUtils.cpp:63,85`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ExpressionParser::ParseUserFunctionCall passes null Script::GetText() into std::string when compiling Call on stripped-SCTX scripts\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-012` (`OBSE_RUNTIME`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`Script::GetText()` (`src/TESShared/TESScript.h:319`) returns `char* m_text`, which is legitimately `nullptr` for compiled `SCPT` records lacking the optional `SCTX` source-text subrecord. When compiling `Call <ScriptEditorID>` at runtime via console or `RunScriptLine`, `ExpressionParser::ParseUserFunctionCall` (`src/OBSE/ScriptUtils.cpp:2018-2028`) reads `funcScriptText = funcScript->GetText()`, skips the recursive `cScriptName` override for non-self calls, and passes `funcScriptText` (`nullptr`) directly to `GetUserFunctionParams(const std::string& scriptText, ...)` (`ScriptUtils.cpp:1879`). Implicit construction of `std::string(nullptr)` dereferences `0x0` in `strlen`, crashing `Oblivion64.exe` with `0xC0000005`.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`src/TESShared/TESScript.h:319`):** Target `Script` form has `m_text == nullptr` (no `SCTX` subrecord).\n- **T1 (`src/TESShared/TESScriptCompiler.cpp:1663`):** Console `Call TestNoSctxFn` runs `CompilePartialScript` (`cScriptName = \"SysWindowCompileAndRun\"`) -> `ParseUserFunctionCall`.\n- **T2 (`src/OBSE/ScriptUtils.cpp:2018-2025`):** `funcScriptText` is `nullptr` and `_stricmp` does not match `cScriptName`.\n- **T3 (`src/OBSE/ScriptUtils.cpp:2028`):** `GetUserFunctionParams(funcScriptText, ...)` invokes `std::string(nullptr)` -> `0xC0000005` AV.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Enable a minimal 1-record `.esp` containing a compiled `SCPT` (`TestNoSctxFn`) without `SCTX`, launch `Oblivion64.exe`, open the console, and run `Call TestNoSctxFn`.\n2. **Confirming Oracle:** `0xC0000005` null-dereference crash in `std::string` constructor from `ParseUserFunctionCall` (`ScriptUtils.cpp:2028`).\n\n## Proposed Fix & Ripple Surface\n- Null-guard `GetEditorID(funcScript)` and `m_scriptBuf->cScriptName.m_data` before `_stricmp` at `ScriptUtils.cpp:2021`, and check `if (!funcScriptText)` before `GetUserFunctionParams(...)` at line `2028` (emitting `kError_UserFunctionParamsUndefined` and returning `false`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

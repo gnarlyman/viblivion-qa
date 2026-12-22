@@ -1,0 +1,131 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5mh-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: TESObjectREFR::Set3D(0) invokes SetAnimation(0) and RemoveWeapon() before releasing sp3D/m_spData3D, and MiddleHighProcess::ForceBoneScale() returns early when bBipedAnimUpdateSkins is true during vampire model replacement.",
+          "2. Caller/Precondition defense: Main::OnIdle() checks pActor->Get3D() before calling ForceBoneScale() on HighProcess actors, and 3D reloads on armed actors with BipedAnim re-equip worn weapons via StoreBonePointers.",
+          "3. Thread/ABI/Swizzle defense (FP-001..013): Check whether pWeaponBone..pArrowBone are smart pointers, unused-this calls under FP-011, or dead preprocessor code."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense fails verbatim: Character::Set3D (Character.cpp:694-705) and Creature::Set3D (Creature.cpp:129-134) delegate directly to TESObjectREFR::Set3D (TESObjectREFR.cpp:3572-3637). On the Set3D(0) path, neither MiddleHighProcess::SetAnimation (MiddleHighProcess.cpp:5796-5806) nor TESObjectREFR::RemoveWeapon (TESObjectREFR.cpp:6799-6858) clears pWeaponBone..pArrowBone or calls SetCurrentWeapon(0, 0); PlayerCharacter::Set3D(0) (PlayerCharacter.cpp:1029-1043) likewise frees sp1stPerson3D without clearing static p1stPerson*Bone. On the direct replacement path Set3D(pNode) with pNode != nullptr (TESObjectREFR.cpp:3588-3637), if (!pNode) is skipped completely before sp3D = 0 frees the old skeleton. HighProcess.cpp:1860-1867 sets bBipedAnimUpdateSkins = true only for vampires and immediately resets it to false at :1867 before Main::OnIdle runs. 2. Caller defense fails verbatim: Main.cpp:2706 calls ((MiddleHighProcess*)pPlayer->GetCurrentAIProcess())->ForceBoneScale() unconditionally without the pPlayer->Get3D() guard present at Main.cpp:2703; for NPCs/Creatures with Get3D() != nullptr after 3D replacement without StoreBonePointers (e.g., armed Creatures lacking BipedAnim, or actors whose weapon was cleared via Revert without CHANGE_REFR_INVENTORY at MiddleHighProcess.cpp:3089-3097), ForceBoneScale (:1352-1363) dereferences the stale NiNode* pointers; while 3D/BipedAnim is unloaded (apBiped == nullptr), GetWeaponBone/GetTorchBone/GetShieldBone/GetQuiverBone/GetArrowBone (:331-363, :615-620) return the freed NiNode* pointers directly, and StoreBonePointers(0, 0) (:5888) passes stale pWeaponBone to RemoveScabard(pWeaponBone). 3. FP-011 does not apply because NiAVObject::SetScale(float) mutates m_kLocal.m_fScale on non-null raw heap pointers (now freed under --guard-heap 1)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "MiddleHighProcess retains dangling raw NiNode* weapon/equipment bone pointers across Set3D unload/replacement and SetAnimation teardown",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MiddleHighProcess.cpp:5833-5890): Armed actor (pPlayer, NPC, or armed Creature) equips a weapon; MiddleHighProcess::StoreBonePointers caches raw non-refcounted NiNode* pointers in pWeaponBone..pQuiverBone (and static p1stPerson*Bone for 1st-person player) pointing inside m_spData3D / sp1stPerson3D.",
+          "T1 (src/TESShared/TESObjectREFR.cpp:3572-3637, 6799-6858; src/Oblivion/AI/PlayerCharacter.cpp:1029-1043): Actor 3D is unloaded via Set3D(0) or replaced via Set3D(newNode) / Update3D / Revert (without CHANGE_REFR_INVENTORY at MiddleHighProcess.cpp:3089-3097). SetAnimation(0) (:5796-5806) and RemoveWeapon() (:6799-6858) leave pWeaponBone..pArrowBone and p1stPerson*Bone non-null while sp3D = 0 / sp1stPerson3D = 0 frees the underlying NiNode scenegraph.",
+          "T2 (src/Oblivion/Misc/Main.cpp:2703-2706 -> src/Oblivion/AI/MiddleHighProcess.cpp:1347-1364, 331-363, 5888): Entering MenuMode with g_bForceBoneScale set runs Main::OnIdle() -> ForceBoneScale() (unconditionally on pPlayer even when Get3D() == nullptr, and on any HighProcess actor whose 3D was replaced without re-running StoreBonePointers), or Get*Bone(nullptr) / StoreBonePointers(0, 0) -> RemoveScabard(pWeaponBone) accesses the stale pointer.",
+          "T3 (src/Oblivion/AI/MiddleHighProcess.cpp:1352-1363): pWeaponBone->SetScale(1.0f) writes to unmapped freed NiNode memory, raising a deterministic 0xC0000005 access violation under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 and start or load a game in an isolated cell (e.g. `coc TestingHall`).",
+            "Path A (Armed Creature / NPC 3D rebuild): Spawn an armed Creature without BipedAnim (`player.PlaceAtMe 00023E86 1` Skeleton Champion with weapon+shield), wait for it to equip/draw its weapon so StoreBonePointers populates pWeaponBone..pShieldBone, run `<skeletonRef>.Update3D` (integrated native x64 OBSE command) or disarm/remove weapon during unloaded 3D, then open/close inventory/console menu to trigger Main::OnIdle -> ForceBoneScale and run `<skeletonRef>.Kill` to exercise GetWeaponBone(0)/GetShieldBone(0) in DropAddOnObjects.",
+            "Path B (Player 3D unload / rebuild in MenuMode): Equip an iron sword and shield on the player in 3rd and 1st person so both pWeaponBone..pQuiverBone and p1stPerson*Bone are populated, invoke `player.Update3D` / `showracemenu` skeleton swap while exercising MenuMode idle ticks (`Main.cpp:2706`) and weapon equip while 3D is unloaded."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 in MiddleHighProcess::ForceBoneScale (MiddleHighProcess.cpp:1352-1363), RemoveScabard (via StoreBonePointers:5888), or callers of MiddleHighProcess::Get*Bone(nullptr) reading/writing a freed NiNode page.",
+          "falsifying_oracle": "Across 10/10 --guard-heap 1 runs of Path A and Path B, every reachable 3D unload/replacement and Revert path either destroys the owning MiddleHighProcess or synchronously refreshes/nulls pWeaponBone..pArrowBone and p1stPerson*Bone prior to Main::OnIdle -> ForceBoneScale, Get*Bone(0), and RemoveScabard."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.h:633-638 & src/Oblivion/AI/MiddleHighProcess.cpp:800-805 (pWeaponBone..pArrowBone & p1stPersonWeaponBone..p1stPersonArrowBone)",
+            "reason": "All 6 instance raw NiNode* bone slots and all 6 file-static 1st-person raw NiNode* bone slots share identical non-refcounted scenegraph lifetime hazards."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectREFR.cpp:3572-3637 (TESObjectREFR::Set3D), src/Oblivion/AI/PlayerCharacter.cpp:1029-1043 (PlayerCharacter::Set3D), src/Oblivion/AI/MiddleHighProcess.cpp:3084-3156 (MiddleHighProcess::Revert), src/Oblivion/AI/MiddleHighProcess.cpp:5796-5806 (MiddleHighProcess::SetAnimation)",
+            "reason": "All 3D/animation teardown and process-revert sinks release m_spData3D / sp1stPerson3D without scrubbing cached 3rd-person and 1st-person bone pointers; Main.cpp:2706 also omits pPlayer->Get3D() before ForceBoneScale()."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:4098,4240,9801-9846 (DamageEquipment, Disarm, DropAddOnObjects) & src/Oblivion/Magic/MagicShaderHitEffect.cpp:697,762",
+            "reason": "Downstream consumers invoking GetWeaponBone(0) / GetShieldBone(0) / GetTorchBone(0) / GetQuiverBone(0) / GetArrowBone(0) receive dangling NiNode* pointers whenever BipedAnim is null."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: MiddleHighProcess retains dangling raw NiNode* weapon/equipment bone pointers across Set3D unload/replacement and SetAnimation teardown\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`MiddleHighProcess` caches six raw non-refcounted `NiNode*` bone pointers (`pWeaponBone`, `pTorchBone`, `pShieldBone`, `pSheathedWeaponBone`, `pQuiverBone`, `pArrowBone` at `src/Oblivion/AI/MiddleHighProcess.h:633-638`) plus six file-static `p1stPerson*Bone` globals (`src/Oblivion/AI/MiddleHighProcess.cpp:800-805`) populated by `StoreBonePointers` (`:5833-5890`) and `SetArrowBone` (`:1084-1102`). When an actor's 3D skeleton is unloaded via `TESObjectREFR::Set3D(0)` (`src/TESShared/TESObjectREFR.cpp:3572-3637`), neither `MiddleHighProcess::SetAnimation(0)` (`:5796-5806`) nor `TESObjectREFR::RemoveWeapon()` (`:6799-6858`) clears `pWeaponBone..pArrowBone`; `PlayerCharacter::Set3D(0)` (`src/Oblivion/AI/PlayerCharacter.cpp:1029-1043`) likewise frees `sp1stPerson3D` without clearing `p1stPerson*Bone`; direct 3D replacement `TESObjectREFR::Set3D(newNode)` (`pNode != nullptr`) skips the `if (!pNode)` block altogether before freeing old `sp3D`; and `MiddleHighProcess::Revert` (`:3089-3097`) only calls `SetCurrentWeapon(0, 0)` when `CHANGE_REFR_INVENTORY` is set. Subsequently, `Main::OnIdle()` (`src/Oblivion/Misc/Main.cpp:2703-2706`) calls `MiddleHighProcess::ForceBoneScale()` (`:1347-1364`, unguarded by `pPlayer->Get3D()` at `:2706`), `Get*Bone(nullptr)` (`:331-363, :615-620`) returns the dangling pointers, and `StoreBonePointers(0, 0)` (`:5888`) passes stale `pWeaponBone` to `RemoveScabard`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/MiddleHighProcess.cpp:5833-5890`):** Armed actor equips a weapon; `StoreBonePointers` stores raw `NiNode*` pointers from `m_spData3D` / `sp1stPerson3D` into `pWeaponBone..pQuiverBone` / `p1stPerson*Bone`.\n- **T1 (`src/TESShared/TESObjectREFR.cpp:3572-3637, 6799-6858`; `src/Oblivion/AI/PlayerCharacter.cpp:1029-1043`):** 3D is unloaded or replaced via `Set3D(0)` / `Set3D(newNode)` / `Update3D` / `Revert`; old `sp3D` / `sp1stPerson3D` drops to refcount 0 and is freed while bone pointers remain non-null.\n- **T2 (`src/Oblivion/Misc/Main.cpp:2703-2706` -> `src/Oblivion/AI/MiddleHighProcess.cpp:1347-1364`):** Opening/ticking MenuMode with `g_bForceBoneScale` calls `ForceBoneScale()`, or `Get*Bone(nullptr)` / `StoreBonePointers(0, 0)` reads the stale slots.\n- **T3 (`src/Oblivion/AI/MiddleHighProcess.cpp:1352-1363`):** `pWeaponBone->SetScale(1.0f)` writes to unmapped freed memory (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1`, enter `coc TestingHall`, spawn an armed creature without `BipedAnim` (`player.PlaceAtMe 00023E86 1`), let it equip/draw its weapon, invoke `<ref>.Update3D` (native x64 OBSE), open/close menu (`ForceBoneScale`), and `<ref>.Kill` (`DropAddOnObjects` -> `GetWeaponBone(0)` / `GetShieldBone(0)`); also test `player.Update3D` / `showracemenu` with equipped weapon+shield in MenuMode.\n- **Confirming Oracle:** `0xC0000005` AV in `ForceBoneScale`, `RemoveScabard`, or `Get*Bone(nullptr)` consumer reading/writing freed `NiNode` memory.\n- **Falsifying Oracle:** 10/10 runs complete without AV because every reachable 3D unload/rebuild path synchronously refreshes or destroys the process before any bone pointer read.\n\n## Proposed Fix & Ripple Surface\n- Clear `pWeaponBone..pArrowBone` when unloading/replacing 3rd-person 3D or resetting `MiddleHighProcess` (`TESObjectREFR::Set3D`, `MiddleHighProcess::Revert`, or `SetAnimation(0)`), clear `p1stPersonWeaponBone..p1stPersonArrowBone` in `PlayerCharacter::Set3D(0)` (or upgrade all 12 slots to `NiPointer<NiNode>` still cleared on 3D teardown to prevent scenegraph leaks), guard `pPlayer->Get3D()` at `Main.cpp:2706`, and clear stale bone slots in `StoreBonePointers` when `apManager == nullptr && ap3D == nullptr`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c6a-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: An NPC reaching SIT_SLEEP_WAITING_FOR_SIT_ANIM during normal mounting is already in HighProcess with loaded 3D and an active bhkCharacterController, so GetCharController() and pCurrentProcess might always be non-null.",
+          "2. Caller/Precondition defense (FP-004): Check whether 100% of callers (HighProcess.cpp:8039, LowProcess.cpp:2322/2340, TESCreature.cpp:1038) verify pCurrentProcess != nullptr and GetCharController() != nullptr before calling Character::InitiateMountHorsePackage.",
+          "3. Thread/ABI/Swizzle defense (FP-011): bhkCharacterController::SetCollisionGroup(UInt32) is non-virtual (bhkCharacterController.h:449), so if it ignored `this` or guarded `if (this)` internally, calling it on pcon == nullptr would not crash on MSVC x64."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense fails verbatim: HighProcess.cpp:8025-8039 is specifically the recovery path when `!this->pRunOncePackage` while `GetSitSleepState() == SIT_SLEEP_WAITING_FOR_SIT_ANIM` (e.g. post-LoadGame or package reset/3D rebuild before Havok controller initialization or after DetachHavok/Set3D(0)), and unlike LowProcess.cpp:2318 it does not even check `apActor->Get3D()`, let alone `apActor->GetCharController()`. Likewise, LowProcess::EvaluateReferenceforHorse (LowProcess.cpp:2330-2344) runs on Low/MiddleLow/MiddleHigh processes where `GetCharController()` is nullptr while a nearby horse across an active cell border can be in HighProcess with `ANIM_ACTION_WAIT_FOR_SPECIAL_IDLE`. 2. Caller defense (FP-004) fails verbatim: none of HighProcess.cpp:8039, LowProcess.cpp:2322/2340, or TESCreature.cpp:1038 checks `GetCharController() != nullptr`, and TESCreature.cpp:1029-1038 null-checks `GetCurrentAIProcess()` on `pactionActor->GetRider()` but NOT on the activating `pactor`, while Character.cpp:1988 checks `if (pCurrentProcess && ...)` yet unconditionally dereferences `this->pCurrentProcess` at lines 2007, 2011, and 2027. 3. FP-011 defense fails: `this->pCurrentProcess->GetProcessLevel()` (:2007), `GetFurnitureMarker()` (:2011), and `AddToProcedureIndexRunning` (:2027) are virtual calls reading `[rcx]` vtable on `pCurrentProcess`; `bhkCharacterController::SetCollisionGroup(UInt32)` (bhkCharacterController.h:449, out-of-line PC1.2.1 0x005EA350) is a mutating state setter on `this` (not an inline `if (this)` wrapper, which is why `apHorse->GetCollisionFilter()` at Character.cpp:2021 and MobileObject.cpp:632, 1191, 1201, 1212 explicitly null-guard `pcon`, matching confirmed sibling S-128)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Character::InitiateMountHorsePackage dereferences null GetCharController() and unguarded pCurrentProcess",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:8025-8039; src/Oblivion/AI/LowProcess.cpp:2330-2344; src/TESShared/TESCreature.cpp:1029-1038): A non-player Character enters InitiateMountHorsePackage either (a) in SIT_SLEEP_WAITING_FOR_SIT_ANIM with a horse in ANIM_ACTION_WAIT_FOR_SPECIAL_IDLE while the rider's bhkCharacterController is null (post-load/Update3D before InitHavok, or detached/LowProcess rider across cell border), or (b) via TESCreature::Activate with a disabled/processless activating Character (`pCurrentProcess == nullptr`).",
+          "T1 (src/Oblivion/AI/Character.cpp:1988, 2007, 2011): Line 1988 guards `if (pCurrentProcess && ...)`, proving pCurrentProcess is nullable, but line 2007 executes virtual `this->pCurrentProcess->GetProcessLevel()` without a null check (faulting immediately if pCurrentProcess == nullptr).",
+          "T2 (src/Oblivion/AI/Character.cpp:2017-2023): For a rider with pCurrentProcess != nullptr, `this != pPlayer && GetSitSleepState() == SIT_SLEEP_WAITING_FOR_SIT_ANIM` passes at line 2017, `apHorse->GetAnimAction() == ANIM_ACTION_WAIT_FOR_SPECIAL_IDLE` passes at line 2019, line 2021 safely calls null-guarded `apHorse->GetCollisionFilter().GetGroup()`, and line 2023 fetches `bhkCharacterController* pcon = GetCharController()` returning `nullptr`.",
+          "T3 (src/Oblivion/AI/Character.cpp:2024): `pcon->SetCollisionGroup(igroup)` invokes `bhkCharacterController::SetCollisionGroup` with `this == nullptr`, causing a deterministic 0xC0000005 null-pointer access violation."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 and move to an exterior cell with a horse and an NPC (`coc WawnetInnExterior` or spawn a horse and NPC in `TestingHall`).",
+            "Path A (pCurrentProcess null check via Activate): Disable an NPC (`<npcRef>.Disable` so `pCurrentProcess == nullptr`) and run `<horseRef>.Activate <npcRef> 1` from the console to test whether TESCreature::Activate reaches `Character::InitiateMountHorsePackage` (`Character.cpp:2007`) with `pCurrentProcess == nullptr`.",
+            "Path B (pcon null deref at Character.cpp:2024): Command an enabled NPC to mount the horse (`<horseRef>.Activate <npcRef> 1`); once the NPC reaches `SIT_SLEEP_WAITING_FOR_SIT_ANIM` beside the horse (`ANIM_ACTION_WAIT_FOR_SPECIAL_IDLE`), trigger `<npcRef>.Update3D` (or `save midmount` + `load midmount` so `!pRunOncePackage` enters `HighProcess.cpp:8039` while Havok character controller is detached/uninitialized)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null-pointer access violation at Character::InitiateMountHorsePackage line 2007 (`pCurrentProcess->GetProcessLevel()`) or line 2024 (`bhkCharacterController::SetCollisionGroup` with `rcx == 0`).",
+          "falsifying_oracle": "TESCreature::Activate rejects disabled activators prior to line 1015 AND across 10/10 mid-mount Update3D / save-load / cell-border runs `GetCharController()` is proven strictly non-null (or `bhkCharacterController::SetCollisionGroup` is found in disassembly to guard `test rcx, rcx; jz`) without faulting."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:10541 (Actor::Resurrect, S-128) & src/Oblivion/AI/MobileObject.cpp:855 (MobileObject::Move)",
+            "reason": "Sibling Actor/MobileObject methods calling bhkCharacterController methods on GetCharController() without null-checking pcon (contrasting with MobileObject.cpp:632, 1191, 1201, 1212)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp (Actor::MovetoLow, S-125) & src/Oblivion/AI/Character.cpp:1988,2007,2011,2027",
+            "reason": "Inconsistent partial null-checking of `pCurrentProcess` within the same function (`if (pCurrentProcess && ...)` at :1988 followed by unguarded virtual dereferences at :2007, :2011, :2027)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:8025-8042, src/Oblivion/AI/LowProcess.cpp:2318-2344, src/TESShared/TESCreature.cpp:1021-1044",
+            "reason": "Mount/dismount dispatchers (`InitiateMountHorsePackage` and `InitiateDisMountHorsePackage`) invoked without verifying active AI process or initialized Havok character controller."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Character::InitiateMountHorsePackage dereferences null GetCharController() and unguarded pCurrentProcess\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`Character::InitiateMountHorsePackage` (`src/Oblivion/AI/Character.cpp:1977-2028`) exhibits two unguarded pointer dereferences:\n1. Line `1988` explicitly guards `if (pCurrentProcess && pCurrentProcess->GetAnimAction() == ANIM_ACTION_BLOCK)`, but lines `2007` (`this->pCurrentProcess->GetProcessLevel()`), `2011` (`pCurrentProcess->GetFurnitureMarker()`), and `2027` (`pCurrentProcess->AddToProcedureIndexRunning(this, 1)`) unconditionally invoke virtual methods on `pCurrentProcess` (while `TESCreature::Activate` at `src/TESShared/TESCreature.cpp:1029-1038` checks `GetCurrentAIProcess()` on `pactionActor->GetRider()` but not on `pactor`).\n2. When `this != pPlayer && GetSitSleepState() == SIT_SLEEP_WAITING_FOR_SIT_ANIM` and `apHorse->GetAnimAction() == ANIM_ACTION_WAIT_FOR_SPECIAL_IDLE`, line `2021` safely uses null-guarded `apHorse->GetCollisionFilter().GetGroup()`, whereas lines `2023-2024` fetch `bhkCharacterController* pcon = GetCharController();` and unconditionally call `pcon->SetCollisionGroup(igroup)` without `if (pcon)` (contrasting with `MobileObject.cpp:632, 1191, 1201, 1212` and sibling `S-128`). None of the callers (`HighProcess.cpp:8039`, `LowProcess.cpp:2322, 2340`, `TESCreature.cpp:1038`) guards `GetCharController() != nullptr`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/HighProcess.cpp:8036-8039` / `src/Oblivion/AI/LowProcess.cpp:2330-2344` / `src/TESShared/TESCreature.cpp:1038`):** Caller dispatches `InitiateMountHorsePackage` on a non-player `Character` whose `bhkCharacterController` is detached/null (or whose `pCurrentProcess` is null on scripted/console `Activate`).\n- **T1 (`src/Oblivion/AI/Character.cpp:2007`):** If `pCurrentProcess == nullptr`, virtual `GetProcessLevel()` faults immediately at `[0]`.\n- **T2 (`src/Oblivion/AI/Character.cpp:2017-2023`):** If `pCurrentProcess != nullptr` with `SIT_SLEEP_WAITING_FOR_SIT_ANIM` and horse in `ANIM_ACTION_WAIT_FOR_SPECIAL_IDLE`, `GetCharController()` returns `nullptr`.\n- **T3 (`src/Oblivion/AI/Character.cpp:2024`):** `pcon->SetCollisionGroup(igroup)` faults with `0xC0000005`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1` in a cell with a horse and NPC. Test (A) `<npcRef>.Disable` followed by `<horseRef>.Activate <npcRef> 1`, and (B) `<horseRef>.Activate <npcRef> 1` until `SIT_SLEEP_WAITING_FOR_SIT_ANIM` / `ANIM_ACTION_WAIT_FOR_SPECIAL_IDLE` is reached, then trigger `<npcRef>.Update3D` or `save` + `load` so `HighProcess.cpp:8039` re-enters `InitiateMountHorsePackage` while `GetCharController()` is null.\n- **Confirming Oracle:** `0xC0000005` AV at `Character.cpp:2007` or `bhkCharacterController::SetCollisionGroup` (`Character.cpp:2024`).\n- **Falsifying Oracle:** Disabled activator is filtered upstream and `GetCharController()` is non-null (or `SetCollisionGroup` guards null `this` in binary) across 10/10 runs.\n\n## Proposed Fix & Ripple Surface\n- Guard `if (!pCurrentProcess) return;` (or guard lines `2007-2013, 2027`) in `Character::InitiateMountHorsePackage`, and guard `if (pcon) pcon->SetCollisionGroup(igroup);` (and `if (pav)` before `bhkWorld::SetGroup`) at `Character.cpp:2022-2025`; audit `Character::InitiateDisMountHorsePackage` for matching `pCurrentProcess` / `GetCharController()` guards."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

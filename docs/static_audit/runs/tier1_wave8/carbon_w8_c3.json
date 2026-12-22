@@ -1,0 +1,232 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c6b-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: TESObjectREFR::~TESObjectREFR() calls ProcessLists::ReferDestructorNullOut(this), and ClearPackageReference() scrubs package target and location references before memory reclamation.",
+          "2. Caller/Precondition defense: FleePackage::EvaluateReferenceforTeleportDoor() checks !apRef->GetTemporary(), !apRef->GetDelete(), and !apRef->GetDisabled(), while vanilla load doors are persistent plugin forms that are not freed by pcb mid-session.",
+          "3. Thread/ABI/Swizzle defense (including FP-011 & FP-001): Single-threaded main-thread AI evaluation; check whether GetFormID() or GetLinkedDoorTeleportPosition() could be a null-this-guarded non-virtual call under FP-011 or a valid LoadGame swizzle under FP-001."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense fails on two counts: TESObjectREFR.cpp:3240-3241 only invokes ReferDestructorNullOut(this) if GetTargeted() is true, whereas FleePackage.cpp:431,474 caches this->pTeleportDoor = pstaticTeleportDoor without setting GetTargeted(); even when ReferDestructorNullOut runs (ProcessLists.cpp:3224-3234, 3583-3589), it never touches FleePackage::pTeleportDoor anywhere in the codebase, and it only scrubs pActorRunTo/pActorList when pactor->IsFleeing(false) and pactor->GetCurrentPackage()->GetPackType() == PTYPE_FLEE on ProcessLists actors (missing any FleePackage shelved in ExtraPackage via Character::StartConversation or on disabled actors). 2. Precondition defense fails per FP-010: apRef->GetTemporary() (FleePackage.cpp:357) tests FORM_Temporary (0x4000), NOT 0xFFxxxxxx dynamic references created via PlaceAtMe + integrated native x64 OBSE SetDoorTeleport (or dynamic/scripted teleport doors and 0xFFxxxxxx summoned/PlaceAtMe pursuers in pActorList/pActorRunTo), which are freed on DeleteReference or cell eviction (pcb). 3. FP-011 and FP-001 fail because pTeleportDoor/pActorRunTo/pActorList hold non-null dangling pointers to freed heap pages during live AI ticks and FleePackage::SaveGame() (FleePackage.cpp:243,254,258), where GetFormID() reads freed memory and faults (0xC0000005) under --guard-heap 1."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "FleePackage Unscrubbed Raw pTeleportDoor, pActorRunTo, and pActorList Pointers Cause UAF on Dynamic Ref Destruction or SaveGame",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/FleePackage.cpp:355-378): EvaluateReferenceforTeleportDoor accepts a 0xFFxxxxxx dynamic teleport door D (GetTemporary() is false per FP-010 because FORM_Temporary 0x4000 is unset).",
+          "T1 (src/Oblivion/AI/FleePackage.cpp:431,474): CalculateFleePointInterior/Exterior assigns this->pTeleportDoor = D on a persistent fleeing NPC without refcounting or calling D->SetTargeted(true) (or stores 0xFFxxxxxx pursuer/ally in pActorList/pActorRunTo before FleePackage is shelved into ExtraPackage).",
+          "T2 (src/TESShared/TESObjectREFR.cpp:3238-3243 & src/Oblivion/AI/ProcessLists.cpp:3583-3589): D is destroyed via DeleteReference or cell unload + pcb; ~TESObjectREFR and ReferDestructorNullOut have zero scrubbers for FleePackage::pTeleportDoor (and skip pActorRunTo/pActorList on shelved/disabled FleePackage instances).",
+          "T3 (src/Oblivion/AI/FleePackage.cpp:240-258 & src/Oblivion/AI/HighProcess.cpp:11405): FleePackage::SaveGame() calls this->pTeleportDoor->GetFormID() (or HighProcess ticks GetTeleportDoor()), reading the unmapped freed page -> 0xC0000005 AV under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load a minimal .esp in Oblivion64.exe --guard-heap 1 whose OBSE quest script places a dynamic 0xFFxxxxxx door D near a persistent NPC via PlaceAtMe, attaches ExtraTeleport via SetDoorTeleport, provokes the persistent NPC into FleePackage so CalculateFleePoint caches pTeleportDoor = D, then disables and deletes D (Disable + DeleteReference or cell hop + pcb) before the NPC reaches D, and executes console `save test_flee_uaf`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 at FleePackage::SaveGame (src/Oblivion/AI/FleePackage.cpp:258) or HighProcess movement tick dereferencing freed pTeleportDoor (or unresolvable 0xFFxxxxxx FormID reported by savescan).",
+          "falsifying_oracle": "FleePackage::pTeleportDoor (and shelved pActorRunTo/pActorList entries) are observed nulled on target ~TESObjectREFR across 10/10 --guard-heap 1 runs with clean save serialization under savescan."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/BSExtraData.h:ExtraPackage / src/Oblivion/Mobile/Actor.h:Actor::pAddMovementBlocked",
+            "reason": "Shares identical unscrubbed raw TESObjectREFR*/Actor* package/door pointer retention across cell eviction and ref deletion (paired with S-108 and S-133)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ClearPackageReference & ProcessLists::ReferDestructorNullOut",
+            "reason": "Teardown scrub sinks must clear FleePackage::pTeleportDoor (with SetTargeted(true) set on assignment) and inspect FleePackage instances shelved in ExtraPackage or on disabled actors."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: FleePackage Unscrubbed Raw pTeleportDoor, pActorRunTo, and pActorList Pointers Cause UAF on Dynamic Ref Destruction or SaveGame\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`FleePackage` (`src/Oblivion/AI/FleePackage.h:99-101`) caches raw `TESObjectREFR* pTeleportDoor`, `Actor* pActorRunTo`, and `BSSimpleList<Actor*> pActorList` without refcounting. `CalculateFleePointInterior/Exterior` (`FleePackage.cpp:431,474`) assigns `pTeleportDoor` without setting `SetTargeted(true)`, and `EvaluateReferenceforTeleportDoor` (`:357`) only filters `GetTemporary()` (`0x4000`, which does not exclude `0xFFxxxxxx` dynamic refs). Zero destructor or eviction sinks (`TESObjectREFR::~TESObjectREFR`, `ProcessLists::ReferDestructorNullOut`, `ClearPackageReference`) ever clear `FleePackage::pTeleportDoor`, and `ReferDestructorNullOut` (`ProcessLists.cpp:3583-3589`) skips `pActorRunTo`/`pActorList` whenever `FleePackage` is shelved in `ExtraPackage` or on a disabled actor.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`src/Oblivion/AI/FleePackage.cpp:355-378`):** `EvaluateReferenceforTeleportDoor` selects dynamic `0xFFxxxxxx` teleport door `D`.\n- **T1 (`src/Oblivion/AI/FleePackage.cpp:431,474`):** `pFlee->pTeleportDoor = D` is cached on a persistent fleeing NPC.\n- **T2 (`src/TESShared/TESObjectREFR.cpp:3238-3243`):** `D` is destroyed via `DeleteReference` or `pcb`; `pFlee->pTeleportDoor` remains non-null.\n- **T3 (`src/Oblivion/AI/FleePackage.cpp:257-258`):** `FleePackage::SaveGame()` calls `pTeleportDoor->GetFormID()` on freed `D`, crashing with `0xC0000005` under `--guard-heap 1`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` spawning a `0xFFxxxxxx` teleport door (`PlaceAtMe` + `SetDoorTeleport`), trigger a persistent NPC to flee toward it, delete/evict the door before arrival, and run `save test_flee_uaf`.\n- **Confirming Oracle:** `0xC0000005` AV at `FleePackage::SaveGame` (`FleePackage.cpp:258`) or `HighProcess` tick.\n- **Falsifying Oracle:** `pTeleportDoor` nulled before `~TESObjectREFR` completes and clean `savescan` report.\n\n## Proposed Fix & Ripple Surface\n- Mark `pTeleportDoor` with `SetTargeted(true)` when cached and scrub `FleePackage::pTeleportDoor`, `pActorRunTo`, and `pActorList` inside `ClearPackageReference` / `ReferDestructorNullOut` across both `pCurrentPackage` and `ExtraPackage` (`m_Extra.GetPackageExtra()`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c6b-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: SpectatorEvent::~SpectatorEvent() calls g_processManager.NullOutSpectatorPackage(this) prior to delete this->pSpecPackage, and leaves pSpecPackage->GetIsCreated() == 0 during the scrub so EndInterruptPackage() safely detaches running spectators without double-free.",
+          "2. Caller/Precondition & FP-009 defense: Check whether process-level restriction i < 2 (HIGH and MIDDLE_HIGH) covers all valid SpectatorPackage holders (analogous to FP-009) and whether actors in SpectatorPackage can ever have pSpecPackage shelved or shadowed.",
+          "3. Thread/ABI/FP-011 defense: Main-thread-only execution; check whether restored or saved SpectatorPackage* calls are guarded against null/freed this under FP-011."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense fails directly at ProcessLists.cpp:1473-1505: NullOutSpectatorPackage only checks `pspecpackage == pactor->GetCurrentAIProcess()->GetPackageThatIsRunning()` across `i < 2`, then SpectatorPackage.cpp:621 unconditionally executes `delete this->pSpecPackage;`. 2. Precondition and FP-009 defenses fail even within HIGH process (i == 0): Character::StartConversation (Character.cpp:931-933) unconditionally shelves `pCurrentProcess->pCurrentPackage` (`pSpecPackage`) into `ExtraPackage` via `SetPackageExtra(...)` and replaces `pCurrentPackage` with `new DialoguePackage(...)`, while `AddScriptPackage` (`SetRunOncePackage`) shadows `pCurrentPackage` so `GetPackageThatIsRunning()` returns `pRunOncePackage != pspecpackage`. Furthermore, FP-009 applies exclusively to ActiveEffectList, whereas ExtraPackage persists on `TESObjectREFR::m_Extra` across all process levels `0..3` and disabled actors. 3. FP-011 fails because `pSpecPackage` is a non-null freed heap pointer restored into `pCurrentPackage` at Character::EndDialogue (Character.cpp:1656-1664) / Actor::EndInterruptPackage (Actor.cpp:7972-7990) or serialized by ExtraDataList::SaveGame, immediately dereferencing freed memory (`0xC0000005` under `--guard-heap 1`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::NullOutSpectatorPackage Misses ExtraPackage-Shelved and RunOnce-Shadowed Holders Before SpectatorEvent Deletes Shared pSpecPackage",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/SpectatorPackage.cpp:162): Combat creates SpectatorEvent E owning shared SpectatorPackage* E->pSpecPackage, and bystander NPC B enters spectating (B->pCurrentProcess->pCurrentPackage = E->pSpecPackage).",
+          "T1 (src/Oblivion/AI/Character.cpp:931-938): B is interrupted by StartConversation, shelving E->pSpecPackage into B's ExtraPackage and replacing pCurrentPackage with DialoguePackage (or B receives AddScriptPackage setting pRunOncePackage).",
+          "T2 (src/Oblivion/AI/SpectatorPackage.cpp:609-622 & src/Oblivion/AI/ProcessLists.cpp:1473-1505): Combat ends and SpectatorEvent::~SpectatorEvent calls NullOutSpectatorPackage(E), which checks only i < 2 and GetPackageThatIsRunning() == E->pSpecPackage \u2014 skipping B \u2014 and executes delete this->pSpecPackage.",
+          "T3 (src/Oblivion/AI/Character.cpp:1654-1665): Dialogue ends (or player saves mid-dialogue); EndDialogue restores freed E->pSpecPackage from ExtraPackage into pCurrentPackage and calls AddChangeFlagsForPackage / CheckforNewPackage -> 0xC0000005 UAF under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1, `coc ICMarketDistrict01`, provoke combat between two nearby actors so a bystander NPC `<B>` adopts `SpectatorPackage` (`OBSERVE_COMBAT`), run console `<B>.StartConversation player` (or `<B>.AddScriptPackage <anyPkg>`) to shelf/shadow `pSpecPackage`, kill one combatant via `<Fighter>.Kill` so `SpectatorEvent::~SpectatorEvent` deletes `pSpecPackage`, then run `save test_spec_uaf` and exit conversation."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 in ExtraDataList::SaveGame or Character::EndDialogue / Actor::EndInterruptPackage when reading freed SpectatorPackage*.",
+          "falsifying_oracle": "NullOutSpectatorPackage clears pSpecPackage from ExtraPackage, shadowed pCurrentPackage, and all process lists 0..3 across 10/10 --guard-heap 1 runs with zero crash on save or dialogue completion."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::ReferDestructorNullOut",
+            "reason": "Shares the same GetCurrentPackage()-only scan blind spot that overlooks packages shelved inside ExtraPackage."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Character.cpp:Character::StartConversation",
+            "reason": "Shelves transient shared PTYPE_SPECTATOR package pointers into ExtraPackage instead of ending non-resumable interrupt packages prior to conversation."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessLists::NullOutSpectatorPackage Misses ExtraPackage-Shelved and RunOnce-Shadowed Holders Before SpectatorEvent Deletes Shared pSpecPackage\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-002` (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`SpectatorEvent` allocates a shared `SpectatorPackage* pSpecPackage` (`src/Oblivion/AI/SpectatorPackage.cpp:162`) assigned to spectating NPCs and destroys it in `SpectatorEvent::~SpectatorEvent()` (`:621`) right after calling `ProcessLists::NullOutSpectatorPackage(this)` (`src/Oblivion/AI/ProcessLists.cpp:1473-1505`). However, `NullOutSpectatorPackage` scans only `PROCESS_TYPE_HIGH` and `PROCESS_TYPE_MIDDLE_HIGH` (`i < 2`) and compares only `GetPackageThatIsRunning()`. Whenever a bystander's `pSpecPackage` is shelved into `ExtraPackage` (`Character::StartConversation`, `Character.cpp:931-933`), shadowed by `pRunOncePackage` (`AddScriptPackage`), or present in `i >= 2`, `NullOutSpectatorPackage` skips it and `delete this->pSpecPackage` leaves a dangling pointer.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`SpectatorPackage.cpp:162`):** Bystander `B` starts `E->pSpecPackage` during nearby combat.\n- **T1 (`Character.cpp:931-933`):** `B` enters `StartConversation`, saving `E->pSpecPackage` in `ExtraPackage`.\n- **T2 (`ProcessLists.cpp:1495` & `SpectatorPackage.cpp:621`):** Combat ends; `NullOutSpectatorPackage` misses `B`'s `ExtraPackage` and `~SpectatorEvent` deletes `E->pSpecPackage`.\n- **T3 (`Character.cpp:1656-1664`):** `EndDialogue` (or `save`) dereferences freed `E->pSpecPackage` -> `0xC0000005` under `--guard-heap 1`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- In `Oblivion64.exe --guard-heap 1`, `coc ICMarketDistrict01`, start combat near bystander `B`, run `<B>.StartConversation player`, kill a combatant to end the `SpectatorEvent`, then run `save test_spec_uaf` and end dialogue.\n- **Confirming Oracle:** `0xC0000005` AV reading freed `SpectatorPackage*` on save or `EndDialogue`.\n- **Falsifying Oracle:** Clean completion of `save` and `EndDialogue` across 10/10 `--guard-heap 1` runs.\n\n## Proposed Fix & Ripple Surface\n- Walk all process lists `0..3` in `NullOutSpectatorPackage`, clear both `pCurrentPackage` (even when `pRunOncePackage` is active) and `ExtraPackage` (`GetPackageExtra() == pspecpackage`), and do not shelf `PTYPE_SPECTATOR` into `ExtraPackage` in `Character::StartConversation`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d21-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Scope defense: Check whether src/OBSE/GameAPI.cpp is an external tool/plugin rather than compiled into Oblivion64.exe, or whether GameAPI.cpp:925 (`fmtString.length() >= kMaxMessageLength - 2`) already prevents buffer overflow.",
+          "2. Caller/Precondition defense (FP-004): All 26 in-tree command callers pass fmtStringPos = 0 and FORMAT_STRING_PARAMS (1 required string + 20 optional floats), preventing the fmtStringPos > 0 va_list reuse branch and capping standard compiled arg counts at 20.",
+          "3. Deduplication defense: Check whether G-169 / S-23 or open PRs #71 / #144 already cover ExtractFormattedString."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Native x64 OBSE is directly integrated into Oblivion64.exe. GameAPI.cpp:925 checks only the unexpanded `fmtString.length() < 0x3FFE`, while line 929 runs unbounded `sprintf(buffer, fmtString.c_str(), f[0]..f[19])` into the caller's `char buffer[0x4000]` stack frame (`Commands_Console.cpp:34`, etc.); a 9-byte format string `\"%20000.0f\"` expands to 20,001 bytes and smashes 3,617 bytes past the stack buffer (`0xC0000409`). 2. While `fmtStringPos == 0` shields the 26 built-in callers from the `va_list` reuse branch, 100% of those 26 console/script commands remain directly exposed to: (a) unbounded `sprintf` width overflow, (b) `fmtString.at(strIdx + 1)` at GameAPI.cpp:648 throwing uncaught `std::out_of_range` (`std::terminate`) on any trailing `'%'` (e.g. `PrintToConsole \"100%\"`), (c) `%z`/`%Z` at GameAPI.cpp:654-667 inserting `StringFromStringVar` without `ConvertLiteralPercents` or advancing `strIdx` (unlike `%n`/`%c` at `:741,771`), allowing C `printf` specifier injection (`%s`/`%20000f`) and trailing-`%` crashes on string variables, (d) unchecked `f[argIdx++]` past `maxArgs = 20` (`:894,918`) via `ExpressionEvaluator::ExtractFormatStringArgs` (`> 20` args), and (e) `ShowCompilerError` (`:1204-1205`) passing script-derived `errorHeader` as `fmt` to `Console_Print` and `_MESSAGE`. 3. G-169/S-23 covers `ExpressionEvaluator::ConvertDefaultArg`, and neither PR #71 nor PR #144 modifies `src/OBSE/GameAPI.cpp` (`pr_relation: NONE`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE ExtractFormattedString Unbounded sprintf Stack Overflow, Unescaped %z Format-String Injection, and Trailing-% Out-of-Range Crash",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "OBSE_RUNTIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/OBSE/Commands_Console.cpp:30-34): User or script executes `PrintToConsole \"%20000.0f\" 1` (or `sv_Construct` / `MessageEX`); Cmd_PrintToConsole_Execute allocates `char buffer[kMaxMessageLength]` (`16,384` bytes) on the stack and calls ExtractFormatStringArgs.",
+          "T1 (src/OBSE/GameAPI.cpp:912-919): ExtractFormattedString parses `%20000.0f` under `default:`, writes `f[0] = 1.0`, and exits the loop with `fmtString.length() == 9` (`< 16382`).",
+          "T2 (src/OBSE/GameAPI.cpp:929): Unbounded `sprintf(buffer, \"%20000.0f\", f[0], ...)` writes `20,001` bytes into `buffer[16384]`, smashing the stack frame and `/GS` cookie -> deterministic `0xC0000409` crash (alternatively, `PrintToConsole \"100%\"` hits `fmtString.at(4)` at `GameAPI.cpp:648` -> uncaught `std::out_of_range` abort, and `%z` at `:654-667` injects unescaped `string_var` `%s`/`%f` specifiers directly into `sprintf`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe, open the in-game console (`~`) from main menu or any save, and run `PrintToConsole \"%20000.0f\" 1` (Witness A: stack buffer overrun) or `PrintToConsole \"100%\"` (Witness B: uncaught std::out_of_range)."
+          ],
+          "confirming_oracle": "Immediate deterministic process crash: `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`) on `PrintToConsole \"%20000.0f\" 1` inside Cmd_PrintToConsole_Execute / ExtractFormattedString, and `std::terminate` (`std::out_of_range`) abort on `PrintToConsole \"100%\"`.",
+          "falsifying_oracle": "Both console commands execute without crashing Oblivion64.exe, truncating formatted output cleanly to kMaxMessageLength - 1 bytes and treating trailing `%` and `%z` string contents safely."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/GameAPI.cpp:ShowCompilerError (1193-1208) & ExtractFormattedString case 'k'/'K' (786)",
+            "reason": "ShowCompilerError passes non-literal errorHeader directly as format string to Console_Print and _MESSAGE; %k/%K key strings also omit ConvertLiteralPercents / strIdx advance."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/ExpressionEvaluator.cpp:ExpressionEvaluator::ExtractFormatStringArgs (318-362) & 26 ExtractFormatStringArgs command callers",
+            "reason": "All 26 built-in char[kMaxMessageLength] command callers and ExpressionEvaluator::ExtractFormatStringArgs funnel into ExtractFormattedString (with ExpressionEvaluator also able to exceed maxArgs = 20 on unchecked f[argIdx++])."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE ExtractFormattedString Unbounded sprintf Stack Overflow, Unescaped %z Format-String Injection, and Trailing-% Out-of-Range Crash\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `OBSE_RUNTIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn integrated x64 OBSE (`src/OBSE/GameAPI.cpp:635-935`), `ExtractFormattedString` formats script/console strings into caller-owned `char[kMaxMessageLength]` (`0x4000`) stack buffers across 26 commands (`PrintToConsole`, `sv_Construct`, `MessageEX`, `SetNameEx`, etc.):\n1. Line 929 calls unbounded `sprintf(buffer, fmtString.c_str(), f[0]..f[19])` after checking only unexpanded `fmtString.length()`, overflowing the 16 KB stack buffer on width specifiers like `\"%20000.0f\"`.\n2. Line 648 calls `fmtString.at(strIdx + 1)` without checking `strIdx + 1 < fmtString.length()`, throwing uncaught `std::out_of_range` on any trailing `'%'`.\n3. Lines 654-667 (`%z`/`%Z`) insert `StringFromStringVar(strID)` into `fmtString` without `ConvertLiteralPercents` or advancing `strIdx`, enabling C format-string injection (`%s` -> `0xC0000005` AV, `%20000f` -> stack smash).\n4. Lines 894 and 918 write `f[argIdx++]` without `< maxArgs` (`20`) bounds checks, `ExtractFormatStringArgs` (`:972`) lacks a `numArgs < fmtStringPos + 1` underflow guard, and `ShowCompilerError` (`:1204-1205`) passes `errorHeader` directly as `fmt` to `Console_Print` and `_MESSAGE`.\n\n## Chronological Witness (`T0..T2`)\n- **T0 (`Commands_Console.cpp:34`):** `PrintToConsole \"%20000.0f\" 1` allocates `char buffer[0x4000]` on stack.\n- **T1 (`GameAPI.cpp:912-925`):** `fmtString` (`\"%20000.0f\"`, len 9) passes `< 0x3FFE` check with `f[0] = 1.0`.\n- **T2 (`GameAPI.cpp:929`):** `sprintf` writes 20,001 bytes into `buffer[16384]` -> `0xC0000409` `/GS` crash.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Open console in `Oblivion64.exe` and execute `PrintToConsole \"%20000.0f\" 1` or `PrintToConsole \"100%\"`.\n- **Confirming Oracle:** Immediate `0xC0000409` stack overrun crash or `std::out_of_range` abort.\n- **Falsifying Oracle:** Commands clamp/handle inputs cleanly without crashing.\n\n## Proposed Fix & Ripple Surface\n- Replace `sprintf` with `_snprintf_s`/`snprintf(buffer, kMaxMessageLength, ...)`; guard `strIdx + 1 < fmtString.length()` before indexing; escape `%` via `ConvertLiteralPercents` and advance `strIdx` on `%z`/`%Z` (and `%k`/`%K`); bound `argIdx < maxArgs` and `numArgs >= fmtStringPos + 1`; pass `\"%s\", errorHeader` in `ShowCompilerError`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d21-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Guard/Hook defense: OBSEHooks::ResolveStringArg (src/OBSE/GameAPI.cpp:335) explicitly checks `if (len < 0x100)` before copying resolved StringVar data into 256-byte buffers.",
+          "2. Caller/Precondition defense: Vanilla script compiler caps inline string literal lengths, potentially preventing bytecode `UInt16 len` from exceeding caller buffer sizes.",
+          "3. Deduplication defense: Check whether G-169 / S-23 (OBSE string parameter overflow) already tracks this defect."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Guard defense fails because `OBSEHooks::ResolveStringArg` (`GameAPI.cpp:335`) only protects the vanilla `Script::ParseParameters` (`ExtractArgs`) path; `v_ExtractArgsEx` (`GameAPI.cpp:367-391`, `ExtractArgsEx`) uses its own `ResolveStringArgument(eventList, out)` path at lines 382-387 and executes `memcpy(out, resolved, resolvedLen); out[resolvedLen] = 0;` with zero length check (and line 377 likewise executes unbounded `memcpy(out, scriptData, len)`). 2. Precondition defense fails on both paths: CS/OBSE bytecode literals allow up to 511 chars (`> 256`), and `\"$strVar\"` resolution (`ResolveStringArgument`) expands arbitrary-length runtime `StringVar` strings (`300..16,384+` bytes) directly into `char[256]` buffers passed by `Cmd_SetName_Execute`, `Cmd_CompareName_Execute`, `Cmd_ModName_Execute`, `Cmd_AppendToName_Execute`, `PathFunc_Execute` (`Commands_Inventory.cpp:2437,2468,2510,2536,2624`), `ChangeObjectValue_Execute` (`:1511,2047`), and `ChangeNthEffectItem_Execute` (`Commands_Magic.cpp:814,906`). 3. G-169/S-23 covers `ExpressionEvaluator::ConvertDefaultArg` (`ExpressionEvaluator.cpp:458`, hit only when `numArgs < 0`), leaving `v_ExtractArgsEx` (`numArgs >= 0`) completely unguarded."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE v_ExtractArgsEx Unbounded kParamType_String memcpy Overflows 256-Byte Command Stack and Struct Buffers",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "OBSE_RUNTIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (OBSE script runtime): Script constructs a 480-byte `string_var s` (e.g., `let s := sv_Construct \"%240.0f%240.0f\" 1 1`) and calls `player.SetName \"$s\"` (or `CompareName \"$s\" player`, `SetModelPath \"$s\" ...`, `SetNthEffectItemScriptName \"$s\" ...`).",
+          "T1 (src/OBSE/Commands_Inventory.cpp:2432-2437): Cmd_SetName_Execute allocates `char string[256]` on the stack and invokes `ExtractArgsEx(..., &string, &form)` -> `v_ExtractArgsEx` (`numArgs >= 0`).",
+          "T2 (src/OBSE/GameAPI.cpp:382-387): `ResolveStringArgument(eventList, out)` resolves `\"$s\"` to the 480-byte `StringVar` C-string, and `v_ExtractArgsEx` executes `memcpy(out, resolved, 480); out[480] = 0;`.",
+          "T3 (src/OBSE/Commands_Inventory.cpp:2459): `225` bytes overwrite past `string[256]` across saved stack registers and the `/GS` cookie -> deterministic `0xC0000409` crash (or corrupt adjacent `TESForm* m_form` / `Script* m_script` fields in `ChangeMagicValue` at `Commands_Magic.cpp:814-821`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 with a minimal .esp containing an OBSE quest script that creates a 480-character string_var (`let s := sv_Construct \"%240.0f%240.0f\" 1 1`, staying well inside sv_Construct's 16 KB buffer) and executes `player.SetName \"$s\"`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`) crash on return from `Cmd_SetName_Execute` after `v_ExtractArgsEx` (`src/OBSE/GameAPI.cpp:386-387`) writes 481 bytes into `char string[256]`.",
+          "falsifying_oracle": "`v_ExtractArgsEx` clamps `kParamType_String` bytecode and resolved `$strVar` writes to `< 0x100` bytes (matching `OBSEHooks::ResolveStringArg`), completing `player.SetName \"$s\"` with zero stack corruption."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/TESShared/TESScript.cpp:Script::ParseParameters (1731-1736)",
+            "reason": "SCRIPT_PARAM_STRING executes `memcpy(pOut, apCompiledParams + auiOffset, sSize)` without a destination capacity guard when raw bytecode literals exceed 255 bytes (e.g. PluginManager.cpp:403,416 char[256] callers)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/Commands_Inventory.cpp:1511,2047,2437,2468,2510,2536,2624 & src/OBSE/Commands_Magic.cpp:814,906",
+            "reason": "All 7 fixed `char[256]` stack/struct buffers passed into `ExtractArgsEx` share the unbounded `kParamType_String` write sink."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE v_ExtractArgsEx Unbounded kParamType_String memcpy Overflows 256-Byte Command Stack and Struct Buffers\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `OBSE_RUNTIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nWhereas `OBSEHooks::ResolveStringArg` (`src/OBSE/GameAPI.cpp:335`) clamps `$strVar` copies to `len < 0x100` for `Script::ParseParameters`, `v_ExtractArgsEx` (`src/OBSE/GameAPI.cpp:367-391`, `case kParamType_String`) executes two unbounded `memcpy` calls into `char* out`: `memcpy(out, scriptData, len)` (`:377`) on `UInt16` bytecode strings and `memcpy(out, resolved, resolvedLen)` (`:386`) on resolved `$strVar` strings. Seven OBSE command paths (`SetName`, `CompareName`, `ModName`, `AppendToName`, `PathFunc_Execute`, `ChangeObjectValue_Execute` in `Commands_Inventory.cpp`, and `ChangeNthEffectItem_Execute` in `Commands_Magic.cpp`) pass fixed `char[256]` stack or struct buffers to `ExtractArgsEx`, overflowing the stack or adjacent `TESForm*`/`Script*` pointers whenever a literal or `$strVar` reaches `>= 256` bytes.\n\n## Chronological Witness (`T0..T3`)\n- **T0:** OBSE script creates a 480-byte `string_var s` and calls `player.SetName \"$s\"`.\n- **T1 (`Commands_Inventory.cpp:2435-2437`):** `Cmd_SetName_Execute` passes `char string[256]` to `ExtractArgsEx`.\n- **T2 (`GameAPI.cpp:382-387`):** `v_ExtractArgsEx` resolves `\"$s\"` and copies 481 bytes into `string[256]`.\n- **T3:** Stack cookie and frame are smashed -> `0xC0000409` crash.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Run `Oblivion64.exe --guard-heap 1` with a minimal `.esp` executing `let s := sv_Construct \"%240.0f%240.0f\" 1 1` followed by `player.SetName \"$s\"`.\n- **Confirming Oracle:** Deterministic `0xC0000409` stack overrun crash in `Cmd_SetName_Execute`.\n- **Falsifying Oracle:** `v_ExtractArgsEx` bounds writes to `< 256` bytes with zero stack corruption.\n\n## Proposed Fix & Ripple Surface\n- Clamp `kParamType_String` bytecode and `ResolveStringArgument` copies in `v_ExtractArgsEx` (and `Script::ParseParameters` at `TESScript.cpp:1732`) to caller buffer capacity (`0xFF` bytes + NUL for 256-byte buffers, or pass explicit buffer sizes)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

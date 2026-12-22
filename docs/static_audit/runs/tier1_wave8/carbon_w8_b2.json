@@ -1,0 +1,196 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5bl-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Inside Actor::EndInterruptPackage() (Actor.cpp:7998), pCurrentProcess->CheckforNewPackage(this, false) runs immediately after pCurrentProcess->pCurrentPackage = 0, which might always repopulate pCurrentPackage with a fallback AI package before returning to LowProcess::Update.",
+          "2. Caller/Precondition defense: LowProcess::Update (LowProcess.cpp:3662) and MiddleLowProcess::Update (MiddleLowProcess.cpp:460) gate the GetPackType() dereference on Interface::GetTargetREFR() == apActor, which might only match HighProcess actors near the player.",
+          "3. Thread/ABI/Swizzle defense (FP-011): TESPackage::GetPackType() is a non-virtual method call on pCurrentPackage; under MSVC x64 (FP-011), if GetPackType() ignored this or checked if (this), calling it on nullptr would not fault. Also check overlap with S-116 / RIP-394."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Lifecycle defense fails: Actor.cpp:7991 sets pCurrentProcess->pCurrentPackage = 0 when m_Extra.GetPackageExtra() is null, and CheckforNewPackage(this, false) (Actor.cpp:7998) leaves pCurrentPackage == nullptr whenever the actor has an empty package list or no schedule/condition-eligible base package\u2014proven locally by LowProcess.cpp:3680 ('TESPackage* old = pCurrentPackage; if (old && ...)') explicitly null-guarding pCurrentPackage immediately below, while safe siblings MiddleHighProcess.cpp:5335-5352 and HighProcess.cpp:8453-8471 print before clearing/deleting pCurrentPackage. 2. Precondition defense fails: console 'prid <refID>' sets Interface::GetTargetREFR() to any in-memory persistent actor regardless of cell or process level (LowProcess or MiddleLowProcess). 3. FP-011 and dedup fail: TESPackage::GetPackType() reads member PackData.cPackType at a non-zero TESForm-derived offset from rcx == 0 (unmapped low page -> 0xC0000005), and S-116/RIP-394 only covers signed PackageTypeNames[(SInt8)cPackType] OOB indexing on non-null packages."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "LowProcess::Update and MiddleLowProcess::Update null-dereference pCurrentPackage after EndInterruptPackage()",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/LowProcess.cpp:3652 / src/Oblivion/AI/MiddleLowProcess.cpp:447): A packageless or currently no-eligible-package actor in LowProcess or MiddleLowProcess reaches PROCEDURE_DONE (0x2C) on a created interrupt package (GetIsCreated() == true && IsInterruptPackage() == true, e.g. dialogue/flee/alarm).",
+          "T1 (src/Oblivion/AI/LowProcess.cpp:3660-3661 / src/Oblivion/AI/MiddleLowProcess.cpp:458-459): Update sees pCurrentPackage->GetIsCreated() and invokes apActor->EndInterruptPackage() before emitting the target completion debug line.",
+          "T2 (src/Oblivion/AI/Actor.cpp:7980-8006): Actor::EndInterruptPackage() sees !m_Extra.GetPackageExtra(), assigns pCurrentProcess->pCurrentPackage = 0 (:7991), runs CheckforNewPackage(this, false) (:7998) which finds no eligible base package, deletes ppack (:8005), and returns with pCurrentPackage == nullptr.",
+          "T3 (src/Oblivion/AI/LowProcess.cpp:3662-3664 / src/Oblivion/AI/MiddleLowProcess.cpp:460-462): With the actor selected as console target (Interface::GetTargetREFR() == apActor), pCurrentPackage->GetPackType() dereferences nullptr and crashes with 0xC0000005."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (or existing packageless Oblivion.esm actor in an unloaded interior cell)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1 with a minimal .esp placing a 0-package persistent NPC (RefA) and a second NPC (RefB) in an interior cell distinct from TestingHall.",
+            "In console, run: coc <FixtureCell>, then prid <RefA>, then StartConversation <RefB> (attaching a created interrupt dialogue package to RefA).",
+            "Immediately run: coc TestingHall (demoting RefA out of HighProcess into MiddleLowProcess/LowProcess while keeping prid <RefA> selected so Interface::GetTargetREFR() == RefA) and set timescale to 1000 (or wait several seconds for background AI ticks to advance RefA's created interrupt package to PROCEDURE_DONE 0x2C)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation at LowProcess::Update (LowProcess.cpp:3664) or MiddleLowProcess::Update (MiddleLowProcess.cpp:462) reading PackData.cPackType from null pCurrentPackage immediately after EndInterruptPackage().",
+          "falsifying_oracle": "RefA completes the created interrupt package in MiddleLowProcess/LowProcess while selected via prid without crashing across 5/5 runs because pCurrentPackage is always non-null or the print block is unreachable."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleLowProcess.cpp:MiddleLowProcess::Update (lines 458-464)",
+            "reason": "Identical defect: calls apActor->EndInterruptPackage() at :459 and then dereferences pCurrentPackage->GetPackType() unguarded at :462."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:MiddleHighProcess::Update (lines 5335-5352) and src/Oblivion/AI/HighProcess.cpp:HighProcess::Update (lines 8453-8471)",
+            "reason": "Reference safe siblings that format the completion message before deleting/nulling pCurrentPackage; verify bounds/null parity when fixing LowProcess and MiddleLowProcess."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:1327,1591,2685,3321,3386,3555 (Actor::EndInterruptPackage call sites)",
+            "reason": "Verify no other EndInterruptPackage() caller in LowProcess or MiddleLowProcess reads this->pCurrentPackage after EndInterruptPackage() returns."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `LowProcess::Update` and `MiddleLowProcess::Update` Null-Dereference `pCurrentPackage` After `EndInterruptPackage()`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `LowProcess::Update` (`src/Oblivion/AI/LowProcess.cpp:3660-3666`) and `MiddleLowProcess::Update` (`src/Oblivion/AI/MiddleLowProcess.cpp:458-464`), completing a created interrupt package (`PROCEDURE_DONE` `0x2C`, `pCurrentPackage->GetIsCreated() == true`) invokes `apActor->EndInterruptPackage()` *before* formatting the console-target completion message (`\"%s is done with %s\"`). Unlike `MiddleHighProcess::Update` and `HighProcess::Update` (which print before freeing/clearing `pCurrentPackage`), `Actor::EndInterruptPackage()` (`src/Oblivion/AI/Actor.cpp:7991-8006`) sets `pCurrentProcess->pCurrentPackage = 0`, deletes the created package, and leaves `pCurrentPackage == nullptr` whenever the actor has no `ExtraPackage` and `CheckforNewPackage(this, false)` finds no eligible base package. When `Interface::GetTargetREFR() == apActor` (via console `prid`), `pCurrentPackage->GetPackType()` dereferences `nullptr` (`0xC0000005`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`LowProcess.cpp:3652` / `MiddleLowProcess.cpp:447`):** A packageless (or no-eligible-package) actor in `LowProcess` or `MiddleLowProcess` reaches `PROCEDURE_DONE` (`0x2C`) on a created interrupt package.\n- **T1 (`LowProcess.cpp:3660-3661` / `MiddleLowProcess.cpp:458-459`):** `Update` calls `apActor->EndInterruptPackage()`.\n- **T2 (`Actor.cpp:7980-8006`):** `EndInterruptPackage()` clears `pCurrentProcess->pCurrentPackage = 0`, runs `CheckforNewPackage(this, false)` (which leaves `pCurrentPackage == nullptr`), and deletes `ppack`.\n- **T3 (`LowProcess.cpp:3662-3664` / `MiddleLowProcess.cpp:460-462`):** With `Interface::GetTargetREFR() == apActor`, `pCurrentPackage->GetPackType()` faults on `nullptr`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` placing a persistent 0-package NPC (`RefA`) and partner NPC (`RefB`) in a separate interior cell.\n2. Run `coc <FixtureCell>`, `prid <RefA>`, `StartConversation <RefB>`, then `coc TestingHall` (keeping `RefA` targeted via `prid`) and advance background AI ticks.\n3. **Confirming Oracle:** Deterministic `0xC0000005` crash at `LowProcess.cpp:3664` or `MiddleLowProcess.cpp:462`.\n4. **Falsifying Oracle:** `RefA` finishes the interrupt package cleanly across 5/5 runs without faulting.\n\n## Proposed Fix & Ripple Surface\n- Print the `Interface::GetTargetREFR() == apActor` completion line before calling `apActor->EndInterruptPackage()` (matching `MiddleHighProcess::Update` and `HighProcess::Update`) or guard `if (pCurrentPackage)` (and bounds-check `cPackType` per `S-116` + `snprintf` per `PKT-w81c5bl-03`) in both `LowProcess.cpp:3660-3667` and `MiddleLowProcess.cpp:458-465`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5bl-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Buffer-Cap defense: TESObjectREFR::GetFullName() or TESFullName might clamp actor display names to < 256 characters during ESM/ESP loading or runtime renaming, keeping '%s is sleeping/eating/done with %s' within char string[300].",
+          "2. Platform/CRT defense: MSVC x64 CRT secure template overloads (_CRT_SECURE_CPP_OVERLOAD_STANDARD_NAMES) might silently redirect sprintf(string, ...) on a fixed char[300] array to truncating snprintf.",
+          "3. Upstream deduplication defense: Check whether existing stack-sprintf issues G-188 (S-130), G-174 (S-51), S-146, or S-116 already cover LowProcess/MiddleLowProcess/MiddleHighProcess/HighProcess debug print buffers."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Buffer-cap defense fails: TESObjectREFR::GetFullName() (TESObjectREFR.cpp:4525-4536) returns pFullName->GetFullName() directly from BSStringT (16-bit length up to 65,535 bytes; uncapped in .esp FULL subrecords, SetActorFullName, and integrated x64 OBSE SetName, already proven >= 300 bytes in G-188). Moreover, sibling HighProcess.cpp:9523 formats two GetFullName() strings ('%s is wandering to object %s at x %.02f and y %.02f') into char string[300], overflowing even on two ~140-byte names, and HighProcess.cpp:10947 runs without requiring Interface::GetTargetREFR() == apActor. 2. CRT defense fails: Oblivion64.exe compiles with raw unbounded sprintf (and even sprintf_s aborts with 0xC0000409 on overflow), as proven on identical char[] stack buffers in G-188 and G-174. 3. Deduplication fails: G-188 covers Actor::PrintActorInfo, G-174 covers Main.cpp, S-146 covers PlayerCharacter.cpp, and S-116 covers PackageTypeNames OOB indexing; none cover the *Process.cpp char string[300] sprintf sinks."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Unbounded sprintf of GetFullName() into 300-byte stack buffers across LowProcess, MiddleLowProcess, MiddleHighProcess, and HighProcess",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESObjectREFR.cpp:4525-4536): An actor carries a >= 280-byte TESFullName string (from a modded .esp FULL subrecord, SetActorFullName, or integrated native x64 OBSE SetName).",
+          "T1 (src/Oblivion/AI/LowProcess.cpp:3412): LowProcess::Update allocates fixed 300-byte stack buffer char string[300] (identical 300-byte buffers in MiddleLowProcess.cpp:250, MiddleHighProcess.cpp:5154-5155, and HighProcess.cpp:7901,9521).",
+          "T2 (src/Oblivion/AI/LowProcess.cpp:3578,3586,3662): With the actor selected in console (Interface::GetTargetREFR() == apActor) \u2014 or unconditionally without console selection at sibling HighProcess.cpp:10946-10948 \u2014 the AI tick enters sleep (case 4), eat (case 5), or package-done (0x2C) logging.",
+          "T3 (src/Oblivion/AI/LowProcess.cpp:3580,3588,3665): Unbounded sprintf(string, \"%s is sleeping/eating/done with %s\", apActor->GetFullName(), packageName) writes > 300 bytes past string[300], corrupting the stack frame and triggering deterministic /GS fast-fail (0xC0000409)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (NPC with 320-char FULL name and Sleep/Eat/Wander package, or OBSE SetName script)",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe with a minimal .esp defining an NPC in an interior cell whose FULL subrecord is 320 'A' characters and whose AI package sleeps or eats (or use integrated OBSE SetName to assign a 320-char name to an unloaded sleeping/eating inn NPC).",
+            "From TestingHall, open the console and run: prid <NPCRefID> (setting Interface::GetTargetREFR() == apActor while the NPC ticks in LowProcess/MiddleLowProcess, or visit the cell for HighProcess).",
+            "Advance game time into the NPC's sleep/eat/done procedure tick (e.g. set gamehour to 2; set timescale to 1000)."
+          ],
+          "confirming_oracle": "Immediate 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN /GS cookie failure) inside LowProcess::Update (or sibling *Process::Update) upon executing sprintf into char string[300].",
+          "falsifying_oracle": "Interface::PrintLine outputs a safely truncated <= 299-char message and LowProcess::Update returns cleanly without 0xC0000409."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleLowProcess.cpp:250,393,401,463 (MiddleLowProcess::Update)",
+            "reason": "Identical 300-byte stack buffer char string[0x12C] formatted via unbounded sprintf with apActor->GetFullName()."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:5154-5155,5293,5337 (MiddleHighProcess::Update)",
+            "reason": "Identical char string[300] and char stringBuffer[300] stack buffers formatted via unbounded sprintf with apActor->GetFullName()."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:7901,8455,9521-9524,9550-9551,9749-9750,9891-9894,9934-9936,10946-10948",
+            "reason": "Multiple char string[300] unbounded sprintf sites, including dual-GetFullName() format at :9523 and an unguarded site at :10947 that executes without Interface::GetTargetREFR() == apActor."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:PrintActorInfo and src/Oblivion/PlayerCharacter.cpp (tracked in G-188 / S-146)",
+            "reason": "Other GetFullName() -> fixed stack buffer sprintf callers feeding Interface::PrintLine; ensure snprintf(buf, sizeof(buf), ...) replacement is consistent across all AI debug print sinks."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Unbounded `sprintf` of `GetFullName()` Into 300-Byte Stack Buffers Across AI Process `Update` Loops\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`LowProcess::Update` (`src/Oblivion/AI/LowProcess.cpp:3412, 3580, 3588, 3665`) allocates `char string[300]` on the stack and calls unbounded `sprintf(string, \"%s is sleeping/eating/done with %s\", apActor->GetFullName(), packageName)` whenever `Interface::GetTargetREFR() == apActor`. `TESObjectREFR::GetFullName()` (`src/TESShared/TESObjectREFR.cpp:4525-4536`) returns an uncapped `BSStringT` (`UInt16` length up to 65,535 bytes via `.esp` `FULL` subrecords, `SetActorFullName`, or native x64 OBSE `SetName`). Any name `>= 280` bytes overflows `string[300]` and triggers a `/GS` stack-cookie fast-fail (`0xC0000409`). Identical 300-byte stack `sprintf` overflows exist in `MiddleLowProcess`, `MiddleHighProcess`, and `HighProcess` (including `HighProcess.cpp:9523`, which formats two `GetFullName()` strings into 300 bytes, and `HighProcess.cpp:10947`, which runs without requiring console target selection).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`TESObjectREFR.cpp:4525-4536`):** An NPC carries a `>= 280`-byte `TESFullName` (via `.esp` `FULL` record or OBSE `SetName`).\n- **T1 (`LowProcess.cpp:3412`):** `LowProcess::Update` allocates `char string[300]` on the stack.\n- **T2 (`LowProcess.cpp:3578, 3586, 3662`):** Player targets the NPC in console (`Interface::GetTargetREFR() == apActor`) while the NPC ticks sleep (`case 4`), eat (`case 5`), or package completion (`0x2C`).\n- **T3 (`LowProcess.cpp:3580, 3588, 3665`):** Unbounded `sprintf` writes past `char string[300]` -> deterministic `0xC0000409` `/GS` crash.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Load a minimal `.esp` defining an NPC with a 320-byte `FULL` name and a Sleep/Eat/Wander package (or call OBSE `SetName` with a 320-char string).\n2. Select the NPC via console `prid <refID>` from another cell and advance `gamehour` / `timescale` until `LowProcess::Update` ticks sleep, eat, or package completion.\n3. **Confirming Oracle:** Deterministic `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`) inside `LowProcess::Update` (or sibling `*Process::Update`).\n4. **Falsifying Oracle:** Output is truncated to `< 300` bytes without crashing.\n\n## Proposed Fix & Ripple Surface\n- Replace raw `sprintf(string, ...)` with `snprintf(string, sizeof(string), ...)` across `LowProcess.cpp:3580,3588,3665`, `MiddleLowProcess.cpp:393,401,463`, `MiddleHighProcess.cpp:5293,5337`, and `HighProcess.cpp:8455,9523,9551,9750,9893,9935,10947`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5bl-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Caller defense (omitted function prologue): Slice 1 begins mid-function at LowProcess.cpp:2517, omitting lines ~2460-2516 of LowProcess::ProcessEscort where local variables pPack, pitem, and pGenericLocation (used at :2538, :2540, :2557) are computed; if lines 2460-2516 return early when !pPack->GetPackageLocation() or only populate pitem/pGenericLocation after guarding pPackLoc, line :2538 is unreachable with null pPackLoc.",
+          "2. Platform/ABI defense (FP-011): PackageLocation::GetLocReference() is a non-virtual single-inheritance method call on PackageLocation*; its definition is omitted from the packet. Under FP-011, if PackageLocation::GetLocReference() guards if (this) (or if (!this) return 0), calling pPack->GetPackageLocation()->GetLocReference() on nullptr does not fault on MSVC x64.",
+          "3. Data-invariant defense: Item-escort packages (pitem != nullptr) might require a valid PLDT location subrecord to acquire pitem in the first place."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "LowProcess.cpp:2538 calls pPack->GetPackageLocation()->GetLocReference() without a null check (whereas :2553 explicitly checks if (pPack->GetPackageLocation())), and Package.cpp:951,996,1007 prove TESPackage::IsActorAtLocation(:2517) can return true when pPackLoc == nullptr. However, two omitted slices are strictly decisive between MINT_S_ISSUE and REFUTED (FP-011 / FP-004): (1) the omitted prologue of LowProcess::ProcessEscort (LowProcess.cpp:2460-2517) showing how pPack, pitem, and pGenericLocation are initialized and whether !GetPackageLocation() returns early before :2517, and (2) the omitted definition of PackageLocation::GetLocReference() to verify whether it lacks an if (this) guard under FP-011."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/Oblivion/AI/LowProcess.cpp",
+          "symbol_or_lines": "LowProcess::ProcessEscort (lines 2460-2520)",
+          "decisive_question": "Does the omitted entry half of LowProcess::ProcessEscort check/dereference pPack->GetPackageLocation() or return early when GetPackageLocation() == nullptr while initializing pPack, pitem, and pGenericLocation?"
+        },
+        {
+          "path": "src/TESShared/Package.h",
+          "symbol_or_lines": "PackageLocation::GetLocReference (and src/TESShared/Package.cpp definition if out-of-line)",
+          "decisive_question": "Does PackageLocation::GetLocReference() guard if (this) (making pPack->GetPackageLocation()->GetLocReference() benign on MSVC x64 under FP-011) or read member fields directly off null this?"
+        }
+      ]
+    },
+    {
+      "packet_id": "PKT-w81c5bl-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense on Path B (:1275 null ptarget): Line :1271 calls apActor->PerformOneRoundofCombat() -> LowProcess::PerformOneRoundofCombat (omitted, LowProcess.cpp:3310-3409) immediately before line :1272 checks if (!apActor->IsInCombat(1)) break. Note PKT-w81c5bl-02 Block 6 reveals LowProcess.cpp calls EndInterruptPackage() at lines 3321 and 3386; if LowProcess::PerformOneRoundofCombat calls EndInterruptPackage() whenever ptarget is null/non-Actor (and MovetoLow converts CombatController to PTYPE_COMBAT_LOW), IsInCombat(1) becomes false at :1272 and breaks before :1275.",
+          "2. Lifecycle/Scrub defense on Path A (:1279 disabled target): When target Actor B is disabled (TESObjectREFR::Disable), Disable() / MovetoNoProcess / CleanUpOtherMobileObjects may scrub B from all active combat targets and end A's PTYPE_COMBAT_LOW package, or LowProcess::PerformOneRoundofCombat (:1271) may end combat / fault earlier when B->GetCurrentAIProcess() == nullptr.",
+          "3. ABI defense (FP-011): Actor::SetCurrentTarget (Actor.cpp:2363-2367) reads this->pCurrentProcess without if (this) (so FP-011 does NOT rescue :1275 if reached), and EnterCombat/ComputeLastTimeProcessed (:1279, :1286) are virtual calls on GetCurrentAIProcess() (so FP-011 does NOT rescue :1279/:1286 if reached); reachability past :1271-:1272 and across Disable() is the sole decisive gate."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "Slice 1-3 prove that reaching LowProcess.cpp:1275 with ptarget == nullptr or reaching :1279/:1286 with ptarget->GetCurrentAIProcess() == nullptr deterministically faults with 0xC0000005 (not rescued by FP-011). However, reachability depends directly on two omitted functions executed immediately before those lines: (1) LowProcess::PerformOneRoundofCombat (LowProcess.cpp:3310-3409), called on line :1271 right before 'if (!apActor->IsInCombat(1)) break;', which may call EndInterruptPackage() at :3321/:3386 whenever !ptarget or !ptarget->GetCurrentAIProcess(), and (2) TESObjectREFR::Disable / ProcessLists::CleanUpOtherMobileObjects to confirm whether disabling Actor B scrubs A's LowProcess::pTarget and combat package before ProcessCombat ticks."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/Oblivion/AI/LowProcess.cpp",
+          "symbol_or_lines": "LowProcess::PerformOneRoundofCombat (lines 3310-3409)",
+          "decisive_question": "When pTarget is nullptr/non-Actor or a disabled Actor (pCurrentProcess == nullptr), does LowProcess::PerformOneRoundofCombat call EndInterruptPackage() (causing IsInCombat(1) at :1272 to break before :1275/:1279), fault earlier, or return with IsInCombat(1) == true?"
+        },
+        {
+          "path": "src/TESShared/TESObjectREFR.cpp",
+          "symbol_or_lines": "TESObjectREFR::Disable",
+          "decisive_question": "Does disabling an Actor scrub other LowProcess actors' pTarget / combat interrupt packages (e.g. via CleanUpOtherMobileObjects), or leave the disabled processless Actor as A's combat target?"
+        },
+        {
+          "path": "src/Oblivion/AI/LowProcess.cpp",
+          "symbol_or_lines": "LowProcess::SetTargetForPackage",
+          "decisive_question": "Can an actor enter LowProcess::ProcessCombat with a non-interrupt kType_Combat package or null/non-Actor pTarget that survives SetTargetForPackage() and PerformOneRoundofCombat() with IsInCombat(1) == true?"
+        }
+      ]
+    }
+  ]
+}

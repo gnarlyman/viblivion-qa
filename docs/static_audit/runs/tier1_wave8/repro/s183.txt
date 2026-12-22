@@ -1,0 +1,9 @@
+@repro S-183 ProcessLists::IsCrimeinGlobalCrimeList off-by-one aeType==6
+@fps 60
+@keep
+player.addspell 000A9829
+player.cast 000A9829 player
+@wait 0.5s
+player.GetCrimeKnown 6 player player
+@wait 0.5s
+@echo Done: S-183 did not crash.

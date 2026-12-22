@@ -1,0 +1,258 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c6a-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps DialoguePackage is cancelled during InitLoadGame whenever either participant fails FormID resolution, or Character::EndDialogue early-outs before reaching lines 1641-1688 when a participant or its AI process is null.",
+          "2. Caller/Precondition defense (FP-004): Perhaps 100% of callers invoke EndDialogue() only while both pconact and ptaract are live HIGH/MIDDLE_HIGH actors with non-null pCurrentProcess, and only on pconact so this->m_Extra matches pconact->GetExtra().",
+          "3. Thread/ABI/Swizzle defense (FP-001, FP-011): Perhaps pconact->GetAnimation(), RemoveChange(), and GetExtra() tolerate rcx == 0 under MSVC x64 without faulting (FP-011), and CheckforNewPackage() overwrites any corrupted ExtraPackage target/flags.",
+          "4. Upstream Deduplication defense: Check whether G-154..G-189, S-1..S-151, or any open PR already tracks Character::EndDialogue."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. DialoguePackage::InitLoadGame (src/Oblivion/AI/DialoguePackage.cpp:244-249) sets pActor or pTargetActor to nullptr via dynamic_cast<Actor*>(TESForm::GetFormByNumericID(id)) when a plugin is removed, without cancelling the package on the surviving conversant. Character::EndDialogue (src/Oblivion/AI/Character.cpp:1608) only checks this->pCurrentProcess, checks if (pconact) / if (ptaract) at :1628-1632, and then unconditionally dereferences pconact and ptaract at :1641, 1644, 1647, 1649, 1651-1677 and GetCurrentAIProcess() at :1629, 1631, 1634-1639, 1656-1675, 1682-1687 (despite guarding else if (ptaract->GetCurrentAIProcess()) at :1690). 2. Callers ProcessLists::StopAllActorsInDialog (src/Oblivion/AI/ProcessLists.cpp:749) and MiddleHighProcess::ProcessDialogue (src/Oblivion/AI/MiddleHighProcess.cpp:1209) invoke EndDialogue() on whichever actor (pconact OR ptaract) is visited/completed first. Even in pure vanilla gameplay with both actors valid, when this == ptaract, :1657 calls this->AddChangeFlagsForPackage and :1659-1661 overwrite pconact's restored target/complete/activate state from this->m_Extra (ptaract's ExtraDataList); when this == pconact, :1662 removes this->m_Extra's ExtraPackage BEFORE :1686-1687 read m_Extra.GetPackageExtraComplete()/GetPackageExtraActivate() for ptaract. 3. FP-011 fails because GetAnimation()/GetCurrentPackage() are virtual vtable calls, GetExtra()->GetPackageExtra() reads m_Extra fields at low VA offsets from nullptr, and :1656/:1668 write pCurrentPackage directly through null BaseProcess*; CheckforNewPackage (:1664/:1698) retains the restored package and its corrupted target/flags whenever package conditions still hold. 4. Untracked in existing G-*/S-* issues and open PRs (pr_relation: NONE)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Character::EndDialogue dereferences null conversant/BaseProcess pointers and cross-corrupts restored ExtraPackage state via this->m_Extra",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/Character.cpp:931-938): VanillaNPC and plugin-defined ModNPC enter a shared DialoguePackage (pActor = ModNPC, pTargetActor = VanillaNPC), saving each actor's prior package in its own m_Extra; game is saved.",
+          "T1 (src/Oblivion/AI/DialoguePackage.cpp:244-249): After disabling the .esp and loading the save, DialoguePackage::InitLoadGame resolves ModNPC's FormID via TESForm::GetFormByNumericID to nullptr (pdpack->pActor == nullptr) while VanillaNPC->pCurrentProcess->pCurrentPackage remains pdpack.",
+          "T2 (src/Oblivion/AI/ProcessLists.cpp:749 / src/Oblivion/AI/MiddleHighProcess.cpp:1209): Dialogue interruption (e.g. StartCombat, StopAllActorsInDialog, or action-complete tick) calls VanillaNPC->EndDialogue().",
+          "T3 (src/Oblivion/AI/Character.cpp:1628-1641): EndDialogue skips if (pconact) at :1628, then executes pconact->GetAnimation() at :1641 (and pconact->RemoveChange / pconact->GetExtra at :1653-1654) on nullptr, causing an immediate 0xC0000005 access violation.",
+          "T4 (src/Oblivion/AI/Character.cpp:1657-1688): Even when both conversants are non-null, EndDialogue reads this->m_Extra (:1659-1661, :1686-1687) instead of pconact->GetExtra() / ptaract->GetExtra() (after :1662 already removed this->m_Extra's ExtraPackage when this == pconact), corrupting resumed package targets and flags."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (1 custom NPC placed beside a vanilla NPC in an interior cell)",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe --guard-heap 1 with minimal_conv.esp enabled, coc to the test cell, trigger conversation between ModNPC and VanillaNPC (e.g. ModNPC.StartConversation VanillaNPC), and run `save enddiag_drop` while they are speaking (flistentimer/audio active).",
+            "2. Relaunch Oblivion64.exe --guard-heap 1 with minimal_conv.esp disabled, load `enddiag_drop`, immediately open the console, and execute `<VanillaNPCRefID>.StartCombat player` to synchronously invoke Character::EndDialogue()."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation inside Character::EndDialogue (src/Oblivion/AI/Character.cpp:1641-1656) dereferencing null pconact/ptaract (or null BaseProcess* at :1629/:1631 when partner's AI process is detached).",
+          "falsifying_oracle": "Load + `<VanillaNPCRefID>.StartCombat player` completes without crash across 5/5 runs because DialoguePackage teardown or load-init already aborted/cleared the package prior to EndDialogue."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:1195-1216 (MiddleHighProcess::ProcessDialogue)",
+            "reason": "Dereferences pconact->GetCurrentPackage() at :1210 without null-checking pconact immediately after apActor->EndDialogue() freed pdpack."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/DialoguePackage.cpp:241-251,294-396 (DialoguePackage::InitLoadGame / DialoguePackage::Speak)",
+            "reason": "Leaves half-null DialoguePackage active on missing-plugin load and dereferences pActor/pTargetActor unchecked in Speak() and DialoguePackage ctor (paired with PKT-w81c6b-03)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Character.cpp:1628-1698 (Character::EndDialogue pconact/ptaract restoration blocks)",
+            "reason": "Guards ptaract->GetCurrentAIProcess() only at :1690/:1697 while leaving :1629, 1631, 1634-1639, 1656-1676, 1682-1687 unguarded and calling this->AddChangeFlagsForPackage / reading this->m_Extra in both participant restoration blocks."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Character::EndDialogue dereferences null conversant/BaseProcess pointers and cross-corrupts restored ExtraPackage state via this->m_Extra\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `src/Oblivion/AI/Character.cpp:1606-1701`, `Character::EndDialogue()` checks `if (pconact)` and `if (ptaract)` at lines `1628-1632` (while still dereferencing `GetCurrentAIProcess()` unchecked at `:1629, 1631, 1634-1639`), then unconditionally dereferences `pconact`, `ptaract`, and `pconact->GetCurrentAIProcess()` across lines `1641-1688`. When either participant's `.esp` is absent on load, `DialoguePackage::InitLoadGame` (`DialoguePackage.cpp:244-249`) sets `pActor` or `pTargetActor` to `nullptr`, causing `EndDialogue()` to crash with `0xC0000005`. In addition, lines `1657, 1659-1661` and `1683, 1686-1687` call `this->AddChangeFlagsForPackage` and read `this->m_Extra` instead of `pconact->GetExtra()` / `ptaract->GetExtra()` (after `:1662` already deleted `this->m_Extra`'s `ExtraPackage` when `this == pconact`), cross-corrupting resumed package targets and flags on normal NPC-to-NPC conversations.\n\n## Chronological Witness (`T0..T4`)\n- **T0 (`src/Oblivion/AI/Character.cpp:931-938`):** `ModNPC` and `VanillaNPC` share a `DialoguePackage`; save is created mid-conversation.\n- **T1 (`src/Oblivion/AI/DialoguePackage.cpp:244-249`):** Save is loaded without `ModNPC`'s `.esp`; `pdpack->pActor` resolves to `nullptr` while `VanillaNPC` retains `pdpack`.\n- **T2 (`src/Oblivion/AI/ProcessLists.cpp:749`):** Dialogue interruption invokes `VanillaNPC->EndDialogue()`.\n- **T3 (`src/Oblivion/AI/Character.cpp:1641`):** `pconact->GetAnimation()` dereferences `nullptr` (`0xC0000005`).\n- **T4 (`src/Oblivion/AI/Character.cpp:1659-1687`):** When both actors are live, `this->m_Extra` overwrites `pconact`'s package target (when `this == ptaract`) or zeroes `ptaract`'s `ActionComplete`/`TargetActivated` flags after `:1662` removes `pconact`'s `ExtraPackage` (when `this == pconact`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a 1-NPC `.esp`, start a conversation between `ModNPC` and `VanillaNPC`, and run `save enddiag_drop`.\n2. Relaunch `Oblivion64.exe --guard-heap 1` without the `.esp`, load `enddiag_drop`, open console, and run `<VanillaNPCRefID>.StartCombat player`.\n- **Confirming Oracle:** Immediate `0xC0000005` crash in `Character::EndDialogue` (`Character.cpp:1641-1656`).\n- **Falsifying Oracle:** `EndDialogue` is unreachable with null participant/process across 5/5 runs.\n\n## Proposed Fix & Ripple Surface\n- Guard `pconact`, `ptaract`, and their `GetCurrentAIProcess()` pointers throughout `Character::EndDialogue`, and read/update package extra data and change flags exclusively on `pconact` (`pconact->GetExtra()`, `pconact->AddChangeFlagsForPackage`) and `ptaract` (`ptaract->GetExtra()`, `ptaract->AddChangeFlagsForPackage`) respectively.\n- Pair with null-participant cleanup in `DialoguePackage::InitLoadGame` and `MiddleHighProcess::ProcessDialogue:1210`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c6b-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Since Actor derives from TESObjectREFR, ~Actor calls NullOutActorInCrimeList(this) (Actor.cpp:11071) and then ~TESObjectREFR calls NullOutReferenceInCrimeList(this) (TESObjectREFR.cpp:3212) \u2014 perhaps the second pass catches any Crime records skipped by i = 0; break; in bucket 0.",
+          "2. Caller/Precondition defense (FP-004): Perhaps non-persistent 0xFFxxxxxx actors/references are only destroyed when pDataHandler->GetClearingData() is true (Revert/LoadGame), where ProcessLists::Revert wipes GlobalCrimeListArray[0..5].",
+          "3. Thread/ABI/Swizzle defense (FP-010, FP-011): Perhaps TESObjectREFR::GetTemporary() is true on 0xFFxxxxxx refs or Crime::SaveGame / ModActorKnowListDispositionBack safely handle stale pointers without faulting.",
+          "4. Upstream Deduplication defense: Check whether G-154..G-189, S-1..S-151, or open PRs already cover ProcessLists crime scrubbers."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. In ProcessLists::NullOutActorInCrimeList (src/Oblivion/AI/ProcessLists.cpp:1236-1237), the active OBLIVION_VERSION >= 1_2_0214 #else branch executes `i = 0; break;` after deleting the first matching crime; when `i == 0` (CRIME_TYPE_STEAL), the outer `for (SInt32 i = 0; i < 6; i++)` immediately increments `i` to `1`, permanently aborting bucket 0. Base destructor ~TESObjectREFR -> ProcessLists::NullOutReferenceInCrimeList (src/Oblivion/AI/ProcessLists.cpp:1949-1966) does NOT rescue this because: (a) it checks ONLY `pcrime->GetCrimeTarget() == apRef`, completely ignoring `pcrime->GetCriminal() == apActor` and `pcrime->RemoveActorKnowList(apActor)` witnesses; and (b) NullOutReferenceInCrimeList itself fails across ALL 6 buckets whenever a matching crime sits at the list head (`BSSimpleList::Remove` shifts the next crime into `plist`, `pHead = plist` points to that shifted head, and the `for` post-expression `pHead = pHead->m_pkNext` skips it!). 2. During mid-session `pcb` (`UnLoadAllTempData`), summon expiry, `DeleteFullActorCopy`, or OBSE `DeleteReference`, `pDataHandler->GetClearingData()` is `false`, so GlobalCrimeListArray stays live while the `0xFFxxxxxx` Actor/TESObjectREFR is freed. 3. Per FP-010, `GetTemporary()` tests `FORM_Temporary` (`0x4000`), which is `false` on `0xFFxxxxxx` world refs/actors; `Crime::SaveGame` (`src/Oblivion/AI/AlarmPackage.cpp:345-366`) reads `GetFormID()` (`this->iFormID`) and `Crime::ModActorKnowListDispositionBack` (`:299-305`) calls virtual `IsActoraGuard()` on unmapped freed heap pages (`0xC0000005` under `--guard-heap 1`). 4. No existing G-*/S-* issue or open PR touches ProcessLists crime scrubbers."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::NullOutActorInCrimeList and NullOutReferenceInCrimeList skip remaining crimes on delete, leaving dangling Actor/Ref pointers in GlobalCrimeListArray",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/Character.cpp:1417-1421): Two CRIME_TYPE_STEAL (bucket 0) crimes C1 and C2 are recorded in GlobalCrimeListArray[0] involving a non-persistent 0xFFxxxxxx Actor A (e.g. A witnesses theft C1 and is victim/criminal of theft C2, or 2 crimes target non-actor 0xFFxxxxxx ref R).",
+          "T1 (src/Oblivion/AI/Actor.cpp:11063-11071): During gameplay (pDataHandler->GetClearingData() == false), A is destroyed via cell purge (`pcb`), `DeleteFullActorCopy`, or OBSE `DeleteReference`, calling g_processManager.NullOutActorInCrimeList(A).",
+          "T2 (src/Oblivion/AI/ProcessLists.cpp:1229-1238): At i == 0, NullOutActorInCrimeList deletes head crime C2 and executes `i = 0; break;`; the outer for-loop increments `i` to `1`, skipping C1 in bucket 0 and leaving A in C1->pActorsknowofCrime / C1->pcriminal.",
+          "T3 (src/TESShared/TESObjectREFR.cpp:3212 -> src/Oblivion/AI/ProcessLists.cpp:1954-1962): NullOutReferenceInCrimeList ignores pcriminal/pActorsknowofCrime completely, and for multi-crime pcrimetarget lists [C2, C1] deletes C2 (shifting C1 into head plist), sets `pHead = plist`, and immediately executes `pHead = pHead->m_pkNext`, skipping C1.",
+          "T4 (src/Oblivion/AI/AlarmPackage.cpp:345-366): Running `save` invokes Crime::SaveGame() on surviving C1, calling GetFormID() on freed A/R (immediate 0xC0000005 UAF under `--guard-heap 1`, or corrupting .ess FormID records)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe --guard-heap 1 into any interior/exterior cell with an owned item and a nearby NPC; clone the NPC via console `CreateFullActorCopy` (producing a dynamic 0xFFxxxxxx Actor A).",
+            "2. Steal an owned item while A detects the player (recording C1 in GlobalCrimeListArray[0] with A in pActorsknowofCrime), then pickpocket/steal directly from A (recording C2 in GlobalCrimeListArray[0] with A as pcrimetarget).",
+            "3. Select A (or target its RefID) in console and run `<ARefID>.DeleteFullActorCopy` (or leave the cell and run `pcb` on an evicted 0xFFxxxxxx actor/ref), then execute `save crime_uaf`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 UAF access violation in Crime::SaveGame (src/Oblivion/AI/AlarmPackage.cpp:345-366) reading GetFormID() from the unmapped freed Actor/TESObjectREFR page (or in Crime::ModActorKnowListDispositionBack at :299 when paying bounty).",
+          "falsifying_oracle": "Both Crime records C1 and C2 in GlobalCrimeListArray[0] are scrubbed/removed before ~Actor/~TESObjectREFR completes, and `save crime_uaf` + `savescan` succeed cleanly under `--guard-heap 1`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:2179-2198 (ProcessLists::RemoveAllCrimesforAnActor)",
+            "reason": "Sibling GlobalCrimeListArray removal loop using a while-reset cursor; verify consistent restart semantics across all crime list mutators."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/AlarmPackage.h:100-103 (Crime::pObjectStolen / Crime::pOwnership)",
+            "reason": "Raw TESBoundObject*/TESForm* fields on Crime are never scrubbed when dynamic 0xFFxxxxxx base forms (e.g. DeleteFullActorCopy cloned NPC base) are destroyed."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:11071 & src/TESShared/TESObjectREFR.cpp:3212 (~Actor / ~TESObjectREFR crime scrub sinks)",
+            "reason": "Paired teardown sinks calling NullOutActorInCrimeList (`i = 0; break;` bug) and NullOutReferenceInCrimeList (`for` post-increment head-skip bug)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessLists::NullOutActorInCrimeList and NullOutReferenceInCrimeList skip remaining crimes on delete, leaving dangling Actor/Ref pointers in GlobalCrimeListArray\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`Crime` objects in `g_processManager.GlobalCrimeListArray[0..5]` store raw non-refcounted pointers (`pcrimetarget`, `pcriminal`, `pObjectStolen`, `pOwnership`, and `pActorsknowofCrime`). Two loop-restart defects leave freed pointers live after `~Actor` / `~TESObjectREFR`:\n1. `ProcessLists::NullOutActorInCrimeList` (`src/Oblivion/AI/ProcessLists.cpp:1215-1247`): the active v1.2 `#else` branch executes `i = 0; break;` after deleting a matching crime; when `i == 0` (`CRIME_TYPE_STEAL`), the outer `for (SInt32 i = 0; i < 6; i++)` increments `i` to `1`, skipping all remaining bucket-0 thefts and witness removals.\n2. `ProcessLists::NullOutReferenceInCrimeList` (`src/Oblivion/AI/ProcessLists.cpp:1949-1966`): ignores `pcriminal`/`pActorsknowofCrime`, and after deleting a head crime (`BSSimpleList::Remove` shifts the next item into `plist`), sets `pHead = plist;` whereupon the `for` post-statement executes `pHead = pHead->m_pkNext`, skipping the shifted head crime across all buckets `0..5`.\n3. Neither scrubber nor `TESForm::~TESForm` clears `Crime::pObjectStolen` or `Crime::pOwnership` when dynamic `0xFFxxxxxx` forms are deleted.\n\n## Chronological Witness (`T0..T4`)\n- **T0 (`src/Oblivion/AI/Character.cpp:1417-1421`):** Two `CRIME_TYPE_STEAL` records `C1` (witnessed by `0xFFxxxxxx` Actor `A`) and `C2` (targeting `A`) are added to `GlobalCrimeListArray[0]`.\n- **T1 (`src/Oblivion/AI/Actor.cpp:11071`):** `A` is destroyed during gameplay (`!GetClearingData()`), calling `NullOutActorInCrimeList(A)`.\n- **T2 (`src/Oblivion/AI/ProcessLists.cpp:1236`):** Deleting `C2` at `i == 0` runs `i = 0; break;`, advancing `i` to `1` and leaving `A` in `C1->pActorsknowofCrime`.\n- **T3 (`src/Oblivion/AI/ProcessLists.cpp:1954-1962`):** `NullOutReferenceInCrimeList(A)` does not inspect `pActorsknowofCrime` (and skips shifted head entries on `pcrimetarget` matches).\n- **T4 (`src/Oblivion/AI/AlarmPackage.cpp:345-366`):** `Crime::SaveGame()` calls `GetFormID()` on freed `A` -> immediate `0xC0000005` UAF under `--guard-heap 1`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, clone a nearby NPC via `CreateFullActorCopy` (`A`), commit a theft witnessed by `A` (`C1`), and commit a second theft/pickpocket against `A` (`C2`).\n2. Run `<ARefID>.DeleteFullActorCopy`, then run `save crime_uaf`.\n- **Confirming Oracle:** Immediate `0xC0000005` access violation in `Crime::SaveGame` (`AlarmPackage.cpp:345-366`).\n- **Falsifying Oracle:** `save crime_uaf` succeeds under `--guard-heap 1` with zero stale pointers in `GlobalCrimeListArray`.\n\n## Proposed Fix & Ripple Surface\n- In `NullOutActorInCrimeList`, rescan the current bucket (`i = -1; break;` or `while` cursor reset without post-increment skip) so bucket `0` is fully scrubbed.\n- In `NullOutReferenceInCrimeList`, replace the `for (...; pHead = pHead->m_pkNext)` loop with an explicit `while` loop that only advances `pHead = pHead->m_pkNext` when the current head was not removed, and scrub `pObjectStolen` / `pOwnership` on dynamic form teardown."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c6b-02",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps Character::EndDialogue defers DialoguePackage deletion via pSaveLoadGame->DeleteForm(pdpack) or reference counting while DialoguePackage::Speak() is active on the stack.",
+          "2. Caller/Precondition defense (FP-004): Perhaps DialogueItem::RunResult() only queues topic result scripts for next-frame execution, or IsRunImmediately() prevents TESTopicInfo::RunResult from running inside Speak().",
+          "3. Thread/ABI/Swizzle defense (FP-011): Perhaps pConversation->NextItem() after RunResult() is a no-op that never touches freed memory.",
+          "4. Upstream Deduplication defense: Check whether G-154..G-189, S-1..S-151, or open PRs already track DialoguePackage::Speak re-entrant self-deletion."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Character::EndDialogue (src/Oblivion/AI/Character.cpp:1700-1703) only calls `pSaveLoadGame->DeleteForm(pdpack)` when `pSaveLoadGame->GetLoading()` is true; during normal gameplay AI ticks (`GetLoading() == false`), line 1703 executes `delete pdpack;` immediately, running `DialoguePackage::~DialoguePackage()` (src/Oblivion/AI/DialoguePackage.cpp:99-104) which immediately executes `delete pConversation;`. Neither caller (`HighProcess.cpp:2873`, `MiddleHighProcess.cpp:1215`) pins or refcounts `pdpack`. 2. For any TESTopicInfo without the `Run Immediately` flag (`!this->pInfo->IsRunImmediately()`), `DialogueItem::RunResult()` (src/Oblivion/Dialogue/DialogueItem.cpp:286-289) calls `TESTopicInfo::RunResult(pSpeaker)` (src/TESShared/TESTopicInfo.cpp:1086-1092), which executes `apResultScript->Run(...)` synchronously inline! Any result script invoking `StartCombat`, `Disable`, `Kill`, or `evp` (`EvaluatePackage`) on the speaker/partner enters `Actor::EndInterruptPackage` -> `Character::EndDialogue()` -> `delete pdpack` while `DialoguePackage::Speak()` is suspended at line 320. 3. Upon return to `DialoguePackage::Speak` (src/Oblivion/AI/DialoguePackage.cpp:321-322), `pConversation->NextItem()` reads `this->pConversation` from freed `this`, dereferences freed `pConversation`, and writes `this->pCurrentItem` into freed `this` (immediate `0xC0000005` UAF under `--guard-heap 1`). 4. Untracked in existing G-*/S-* issues and open PRs."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "DialoguePackage::Speak suffers synchronous self-deletion UAF when pCurrentItem->RunResult() triggers Character::EndDialogue()",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "ITERATOR_INVALIDATION",
+          "TEARDOWN_ORDER"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:2873 / src/Oblivion/AI/MiddleHighProcess.cpp:1215): ProcessDialogue calls pdpack->Speak(...) on an active NPC-to-NPC DialoguePackage after its current spoken response finishes playing.",
+          "T1 (src/Oblivion/AI/DialoguePackage.cpp:312-320): Speak() advances pCurrentItem->NextResponse() to nullptr and enters `if (!pCurrentResponse)`, calling `pCurrentItem->RunResult()`.",
+          "T2 (src/Oblivion/Dialogue/DialogueItem.cpp:286-289 -> src/TESShared/TESTopicInfo.cpp:1091): Because `!pInfo->IsRunImmediately()`, TESTopicInfo::RunResult executes `apResultScript->Run(apRef, ...)` synchronously inline.",
+          "T3 (src/Oblivion/AI/Actor.cpp:7958 -> src/Oblivion/AI/Character.cpp:1703 -> src/Oblivion/AI/DialoguePackage.cpp:103): Result script executes StartCombat / Disable / Kill / EvaluatePackage on a conversant, invoking Character::EndDialogue(), which runs `delete pdpack;` and `delete pConversation;` immediately.",
+          "T4 (src/Oblivion/AI/DialoguePackage.cpp:321-322): Control returns to Speak(), which reads `this->pConversation` from freed `this`, calls `NextItem()` on freed `pConversation`, and writes `this->pCurrentItem` into freed `this` -> deterministic 0xC0000005 UAF under `--guard-heap 1`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (2 NPCs + 1 conversation TESTopicInfo without RunImmediately whose result script calls `StartCombat player` or `evp`)",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe --guard-heap 1 with minimal_speak_uaf.esp loaded and `coc` into the test cell containing ConversantA and ConversantB.",
+            "2. Trigger the conversation (`ConversantA.StartConversation ConversantB <TestTopicEditorID>`) and allow the single spoken line to finish so the next AI tick runs `DialoguePackage::Speak()` -> `pCurrentItem->RunResult()`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation at DialoguePackage::Speak (src/Oblivion/AI/DialoguePackage.cpp:321-322) reading freed `this->pConversation` / freed `Conversation` immediately after `TESTopicInfo::RunResult` returns.",
+          "falsifying_oracle": "Conversation result script ends dialogue cleanly across 5/5 `--guard-heap 1` runs with zero freed-memory access on return to `DialoguePackage::Speak`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:2248,4398,10025 (HighProcess::pgreettopic->RunResult)",
+            "reason": "Sibling AI dialogue result-script dispatch points where synchronous script callbacks can clear or replace HighProcess::pgreettopic mid-call."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:2873 & src/Oblivion/AI/MiddleHighProcess.cpp:1215 (ProcessDialogue -> DialoguePackage::Speak)",
+            "reason": "Both unpinned call sites invoke pdpack->Speak(...) on raw DialoguePackage* while Character::EndDialogue (src/Oblivion/AI/Character.cpp:1703) synchronously deletes pdpack."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: DialoguePackage::Speak suffers synchronous self-deletion UAF when pCurrentItem->RunResult() triggers Character::EndDialogue()\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-009` (`RAW_PTR_LIFETIME`, `ITERATOR_INVALIDATION`, `TEARDOWN_ORDER`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `src/Oblivion/AI/DialoguePackage.cpp:317-325`, when a spoken conversation item finishes its last response, `DialoguePackage::Speak()` calls `pCurrentItem->RunResult()` (`:320`) and then unconditionally executes `pConversation->NextItem(); pCurrentItem = ...` (`:321-322`). For any `TESTopicInfo` without the `Run Immediately` flag, `DialogueItem::RunResult` (`DialogueItem.cpp:286-289`) synchronously runs the topic result script (`TESTopicInfo.cpp:1091`). When that result script ends or interrupts the conversation (`StartCombat`, `Disable`, `Kill`, `evp`), `Character::EndDialogue` (`Character.cpp:1703`) immediately executes `delete pdpack;` -> `~DialoguePackage()` (`DialoguePackage.cpp:103`) -> `delete pConversation;`, causing `Speak()` to dereference and write into freed `this` and freed `pConversation` upon return.\n\n## Chronological Witness (`T0..T4`)\n- **T0 (`src/Oblivion/AI/HighProcess.cpp:2873`):** `pdpack->Speak(1)` runs on the tick after a conversation response finishes.\n- **T1 (`src/Oblivion/AI/DialoguePackage.cpp:320`):** `pCurrentResponse` becomes null and `pCurrentItem->RunResult()` is called.\n- **T2 (`src/TESShared/TESTopicInfo.cpp:1091`):** Result script executes synchronously inline.\n- **T3 (`src/Oblivion/AI/Character.cpp:1703`):** Result script triggers `Character::EndDialogue()`, running `delete pdpack;` and `delete pConversation;`.\n- **T4 (`src/Oblivion/AI/DialoguePackage.cpp:321-322`):** `pConversation->NextItem()` reads freed `this->pConversation` and dereferences freed `pConversation` (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a minimal `.esp` containing two NPCs and a non-`RunImmediately` conversation topic whose result script calls `StartCombat player`.\n2. Start the conversation between the two NPCs and wait for the spoken response to complete.\n- **Confirming Oracle:** Immediate `0xC0000005` crash at `DialoguePackage::Speak` (`DialoguePackage.cpp:321-322`).\n- **Falsifying Oracle:** No freed-memory access occurs after `RunResult()` ends the conversation under `--guard-heap 1`.\n\n## Proposed Fix & Ripple Surface\n- Guard `DialoguePackage` lifetime across `DialoguePackage::Speak()` (e.g., deferred deletion flag / alive check on speaker's active `pCurrentPackage == this` before touching `this` or `pConversation` after `RunResult()`, plus null-guarding `pConversation`).\n- Audit `HighProcess.cpp:2248,4398,10025` (`pgreettopic->RunResult`) for analogous re-entrant teardown."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c6b-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps PlayerCharacter::InitLoadGame or FinishInitLoadGame clears pPlayer->pClosesConversation when its pTargetActor fails FormID resolution, and ~Character -> EndDialogue always destroys DialoguePackage before any conversant is freed.",
+          "2. Caller/Precondition defense (FP-004): Perhaps DialoguePackage::DialoguePackage and DialoguePackage::Speak are only reachable when pClosesConversation->pTargetActor, pActor, and pTargetActor are non-null.",
+          "3. Thread/ABI/Swizzle defense (FP-001, FP-011): Perhaps TESObjectREFR::GetDistanceFromReference(pPlayer, 0) guards `if (!this)` so calling it on a null pTargetActor returns g_fFloatMax benignly under MSVC x64 (FP-011).",
+          "4. Upstream Deduplication defense: Check overlap with existing G-*/S-* issues, open PRs, and intra-batch PKT-w81c6a-05."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. DialoguePackage::InitLoadGame (src/Oblivion/AI/DialoguePackage.cpp:244-249) resolves pTalkingActor, pActor, and pTargetActor to `nullptr` on missing `.esp` plugins without invalidating the DialoguePackage or clearing `pPlayer->pClosesConversation`, and PlayerCharacter::InitLoadGame (src/Oblivion/AI/PlayerCharacter.cpp:2672-2674) unconditionally restores `this->pClosesConversation` to that DialoguePackage*. For runtime actor destruction, if a `0xFFxxxxxx` conversant lost `pCurrentProcess` first (e.g. disabled), `Character::EndDialogue` returns early at `Character.cpp:1608` (`if (!pCurrentProcess) return;`), and `ProcessLists::ReferDestructorNullOut` (src/Oblivion/AI/ProcessLists.cpp:3553-3574) only checks `i < 2` (`HIGH`/`MIDDLE_HIGH`) where `GetCurrentPackageTarget() == apActor`, missing `i >= 2` / disabled holders, non-target `pActor`/`pTalkingActor`, and `pPlayer->pClosesConversation`. 2. Even if the surviving conversant is in an unloaded cell, `pPlayer->pClosesConversation` persists globally on `pPlayer`; the next time ANY two NPCs within 800 units of the player start a conversation, `DialoguePackage::DialoguePackage` (src/Oblivion/AI/DialoguePackage.cpp:45) executes `pPlayer->pClosesConversation->pTargetActor->GetDistanceFromReference(pPlayer, 0)`, and `DialoguePackage::Speak` (`:295-296, 307-308`) also dereferences `pActor`/`pTargetActor` unchecked. 3. FP-011 is explicitly refuted by `TESObjectREFR::GetDistanceFromReference` (src/TESShared/TESObjectREFR.cpp:4278): `apRef` (`pPlayer`) is non-null with non-null `apRef->pParentCell`, so `apRef->pParentCell && pParentCell` immediately reads `this->pParentCell` on `this == nullptr` (`0xC0000005`). 4. Untracked in existing G-*/S-* and open PRs; distinct from PKT-w81c6a-05 (`Character::EndDialogue` teardown/m_Extra restoration) because this defect lies in `DialoguePackage` ctor/load/Speak, `PlayerCharacter::pClosesConversation`, and `ProcessLists::ReferDestructorNullOut`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "DialoguePackage retains null/dangling conversant pointers across missing-plugin InitLoadGame and ReferDestructorNullOut, crashing in DialoguePackage ctor and Speak",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/DialoguePackage.cpp:44-46): Within 800 units of the player, VanillaNPC starts a conversation targeting plugin-defined ModNPC (`new DialoguePackage(conv, VanillaNPC, ModNPC)`), setting `pPlayer->pClosesConversation = pdpack`; the game is saved.",
+          "T1 (src/Oblivion/AI/DialoguePackage.cpp:248-249 & src/Oblivion/AI/PlayerCharacter.cpp:2672-2674): After disabling the `.esp` and loading the save, `DialoguePackage::InitLoadGame` resolves `pdpack->pTargetActor` to `nullptr`, while `PlayerCharacter::InitLoadGame` restores `pPlayer->pClosesConversation = pdpack`.",
+          "T2a (src/Oblivion/AI/DialoguePackage.cpp:45 -> src/TESShared/TESObjectREFR.cpp:4278): When any two NPCs within 800 units of the player start a new conversation, `DialoguePackage::DialoguePackage` calls `pPlayer->pClosesConversation->pTargetActor->GetDistanceFromReference(pPlayer, 0)`, reading `this->pParentCell` on `this == nullptr` (`0xC0000005`).",
+          "T2b (src/Oblivion/AI/DialoguePackage.cpp:295-296,307-308): If VanillaNPC ticks `DialoguePackage::Speak()` first, `pActor->SetActionComplete(1)` / `pTargetActor->SetActionComplete(1)` dereferences `nullptr` (`0xC0000005`).",
+          "T3 (src/Oblivion/AI/ProcessLists.cpp:3553-3574): At runtime, `ProcessLists::ReferDestructorNullOut` only calls `EndDialogue()` for `i < 2` holders whose `GetCurrentPackageTarget() == apActor`, leaving `DialoguePackage` actor fields and `pPlayer->pClosesConversation` unscrubbed if a `0xFFxxxxxx` conversant lost its process before destruction while the surviving holder is `i >= 2`, disabled, or targeting itself."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp (1 custom target NPC placed near a vanilla speaker within 800 units of player)",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe --guard-heap 1 with minimal_closesconv.esp enabled, stand within 800 units while `VanillaNPC` starts a conversation targeting `ModNPC` (`VanillaNPC.StartConversation ModNPC`), and run `save closesconv_drop`.",
+            "2. Relaunch Oblivion64.exe --guard-heap 1 with minimal_closesconv.esp disabled and load `closesconv_drop`.",
+            "3. Either `coc` to a second cell with two vanilla NPCs within 800 units and run `NPC1.StartConversation NPC2` (hitting `DialoguePackage::DialoguePackage` at `DialoguePackage.cpp:45`), or let `VanillaNPC` tick `DialoguePackage::Speak()` in place."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation at `TESObjectREFR::GetDistanceFromReference` (`TESObjectREFR.cpp:4278`) via `DialoguePackage::DialoguePackage` (`DialoguePackage.cpp:45`) reading `pParentCell` from null `pClosesConversation->pTargetActor` (or in `DialoguePackage::Speak` dereferencing null `pTargetActor`).",
+          "falsifying_oracle": "Loading `closesconv_drop` clears `pPlayer->pClosesConversation` and aborts the orphaned `DialoguePackage`, allowing subsequent nearby NPC conversations and AI ticks to proceed with zero crashes."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:2816-2860 & src/Oblivion/AI/MiddleHighProcess.cpp:1195-1216 (ProcessDialogue)",
+            "reason": "Dereference `pdpack->GetActorStartedConversation()` and `pdpack->GetTargetOfConversation()` unchecked during AI ticks (paired with `Character::EndDialogue` in PKT-w81c6a-05)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/PlayerCharacter.cpp:2672-2674 (PlayerCharacter::InitLoadGame) & src/Oblivion/AI/ProcessLists.cpp:3553-3574 (ProcessLists::ReferDestructorNullOut)",
+            "reason": "Load-init and actor-destructor scrub sinks that fail to null/abort `pPlayer->pClosesConversation` and `DialoguePackage` raw actor pointers when a conversant is missing on load or destroyed outside `i < 2` / `GetCurrentPackageTarget() == apActor`."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: DialoguePackage retains null/dangling conversant pointers across missing-plugin InitLoadGame and ReferDestructorNullOut, crashing in DialoguePackage ctor and Speak\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`DialoguePackage` stores three raw `Actor*` pointers (`pTalkingActor`, `pActor`, `pTargetActor`). In `DialoguePackage::InitLoadGame` (`src/Oblivion/AI/DialoguePackage.cpp:244-249`), missing-plugin FormIDs resolve to `nullptr`, yet the broken `DialoguePackage` stays alive on the surviving conversant and on `pPlayer->pClosesConversation` (`PlayerCharacter.cpp:2672-2674`). Any new NPC conversation within 800 units of the player calls `pPlayer->pClosesConversation->pTargetActor->GetDistanceFromReference(pPlayer, 0)` (`DialoguePackage.cpp:45`), immediately faulting at `TESObjectREFR.cpp:4278` (`this->pParentCell` on `nullptr`), while `DialoguePackage::Speak` (`:295-296, 307-308, 366, 395-396`) also dereferences `pActor`/`pTargetActor` unchecked. Furthermore, `ProcessLists::ReferDestructorNullOut` (`ProcessLists.cpp:3553-3574`) restricts `EndDialogue()` cleanup to `i < 2` actors whose `GetCurrentPackageTarget() == apActor`, leaving `DialoguePackage` raw actor fields and `pPlayer->pClosesConversation` unscrubbed when a `0xFFxxxxxx` conversant lost its process prior to destruction.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`src/Oblivion/AI/DialoguePackage.cpp:44-46`):** `VanillaNPC` starts a conversation targeting `ModNPC` within 800 units of `pPlayer`, setting `pPlayer->pClosesConversation = pdpack`; save is created.\n- **T1 (`src/Oblivion/AI/DialoguePackage.cpp:248-249`, `PlayerCharacter.cpp:2672-2674`):** Save is loaded without `ModNPC`'s `.esp`; `pdpack->pTargetActor` becomes `nullptr` while `pPlayer->pClosesConversation` remains `pdpack`.\n- **T2 (`src/Oblivion/AI/DialoguePackage.cpp:45`, `TESObjectREFR.cpp:4278`):** Starting any conversation within 800 units calls `GetDistanceFromReference(pPlayer, 0)` on null `pTargetActor`, faulting on `this->pParentCell` (`0xC0000005`).\n- **T3 (`src/Oblivion/AI/ProcessLists.cpp:3553-3574`):** Runtime destruction of a processless `0xFFxxxxxx` conversant fails to scrub `DialoguePackage` holders in `i >= 2`/disabled states or `pPlayer->pClosesConversation`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1` with a 1-NPC `.esp`, run `VanillaNPC.StartConversation ModNPC` within 800 units of the player, and save (`save closesconv_drop`).\n2. Relaunch `Oblivion64.exe --guard-heap 1` without the `.esp`, load `closesconv_drop`, and trigger any NPC conversation within 800 units (or let `VanillaNPC` tick `Speak()`).\n- **Confirming Oracle:** Immediate `0xC0000005` crash at `TESObjectREFR::GetDistanceFromReference` (`TESObjectREFR.cpp:4278`) from `DialoguePackage::DialoguePackage` (`DialoguePackage.cpp:45`) or in `DialoguePackage::Speak`.\n- **Falsifying Oracle:** `pPlayer->pClosesConversation` and the orphaned `DialoguePackage` are nulled/ended on load with zero null dereferences.\n\n## Proposed Fix & Ripple Surface\n- Null-check `pClosesConversation->pTargetActor` in `DialoguePackage::DialoguePackage` (`DialoguePackage.cpp:45`), clear `pClosesConversation` / abort `DialoguePackage` when `pActor` or `pTargetActor` resolves to `nullptr` in `InitLoadGame` / `FinishInitLoadGame`, null-guard `pActor`/`pTargetActor` in `Speak()`, and scrub `DialoguePackage` actor pointers + `pPlayer->pClosesConversation` across all process tiers in `ReferDestructorNullOut`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

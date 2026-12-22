@@ -1,0 +1,225 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5pl-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: ProcessLists::RemoveReference (ProcessLists.cpp:2722-2725) and ReferenceProcessList::RemoveReference (ReferenceProcessList.cpp:331-334) scrub pprevmoblist and pmoblist on removal, including a dedicated (this == pHigh && MobList.ItemsInList() == 2) check, while UpdateHighList:3876 zeroes pmoblist = 0 if the currently ticking actor leaves PROCESS_TYPE_HIGH.",
+          "2. Caller/Precondition defense: Self-removal of the currently ticking actor (apActor == pmoblist->GetItem()) zeroes pmoblist and falls back to pprevmoblist (UpdateHighList:3946-3950), and TESDataHandler.cpp:1769 clears IsStillLoading() (0x200000) after initial cell/form load.",
+          "3. Thread/ABI/Swizzle defense: UpdateHighList runs exclusively on the main thread, and inline &MobList is non-null (no cross-thread race or FP-011 null-this call)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "ReferenceProcessList::MobList is an inline BSSimpleList<MobileObject*> head node (ReferenceProcessList.cpp:328). Removing the 1st element (apActor == MobList.m_item, pprev == 0) calls MobList.RemoveHead() (ReferenceProcessList.cpp:358, BSSimpleList.inl:117-126), which shifts Node2 (MobList.m_pkNext) into inline MobList and executes delete pkNext (freeing Node2 at BSSimpleList.inl:123). When UpdateHighList ticks the 2nd element B (pmoblist == Node2, pprevmoblist == &MobList) in any >= 2-element HighReferenceProcessList ([A, B, ...]) and B's re-entrant Process(afDelta) (:3854), EvaluateDetection (:3882), or follower pact->Process(time) (:3924) removes head A, apActor == pmoblist->GetItem() (A == B) evaluates false (ProcessLists.cpp:2724, ReferenceProcessList.cpp:333), leaving pmoblist == Node2 while MobList.RemoveHead() deletes Node2. Because B remains in PROCESS_TYPE_HIGH (!B->GetCurrentProccesType()), line 3876 does not zero pmoblist, and line 3956 executes pmoblist = pmoblist->m_pkNext on freed Node2 (0xC0000005 UAF under --guard-heap 1). Likewise, for >= 3 elements ([A, B, C]) while ticking C (pprevmoblist == Node2, pmoblist == Node3), removing head A deletes Node2 without clearing pprevmoblist (ItemsInList() >= 3 != 2 and A != B at ReferenceProcessList.cpp:331), faulting at :3948,3956 if C also leaves HIGH. Separately, UpdateHighList:3844-3845 executes continue without advancing pmoblist on !pActor or IsStillLoading() (bit 21, 0x200000), causing a deterministic infinite loop."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::UpdateHighList freed-cursor UAF when MobList.RemoveHead() deletes Node2 during re-entrant tick (plus flag-21 infinite loop)",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/ProcessLists.cpp:3835): HighReferenceProcessList holds >= 2 mobile objects [&MobList(A) -> Node2(B) -> Node3(C)]; UpdateHighList initializes pmoblist = &MobList.",
+          "T1 (src/Oblivion/AI/ProcessLists.cpp:3952-3956): Iteration 1 finishes head A and advances pprevmoblist = &MobList, pmoblist = Node2 (B).",
+          "T2 (src/Oblivion/AI/ProcessLists.cpp:3854,3882,3924): Iteration 2 ticks B (pmoblist == Node2) and enters re-entrant B->Process(afDelta) (or follower pact->Process(time)), which synchronously removes head A from PROCESS_TYPE_HIGH via ProcessLists::RemoveReference(A, PROCESS_TYPE_HIGH).",
+          "T3 (src/Oblivion/AI/ProcessLists.cpp:2722-2725 & src/Oblivion/AI/ReferenceProcessList.cpp:331-334): RemoveReference(A) clears pprevmoblist = 0 (A == &MobList.m_item) but leaves pmoblist == Node2 unchanged because apActor (A) != pmoblist->GetItem() (B).",
+          "T4 (src/Oblivion/AI/ReferenceProcessList.cpp:358 & src/TESShared/BSSimpleList.inl:117-124): With pprev == 0, MobList.RemoveHead() copies Node2's item B and m_pkNext into inline MobList and executes delete pkNext (freeing Node2 while pmoblist still points to Node2).",
+          "T5 (src/Oblivion/AI/ProcessLists.cpp:3953-3956): Returning to UpdateHighList with B still in PROCESS_TYPE_HIGH, pmoblist remains non-null Node2 and pmoblist = pmoblist->m_pkNext dereferences freed Node2 -> immediate 0xC0000005 UAF under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Create a minimal .esp defining an isolated interior cell TestHighUAFCell containing NPCs HighA, HighB, and HighC, where HighB/HighC carry a ScriptEffect ability that executes HighA.Disable when global TriggerHighUAF == 1 (ensuring HighA occupies HighReferenceProcessList head &MobList and HighB occupies Node2).",
+            "Launch Oblivion64.exe --guard-heap 1 with the .esp enabled, run console `coc TestHighUAFCell` (and `save s_high` / `load s_high` if needed so HighA is first in HighReferenceProcessList ahead of HighB and pPlayer), then run `set TriggerHighUAF to 1` and close console for 1 frame."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation at ProcessLists::UpdateHighList (ProcessLists.cpp:3956) reading pmoblist->m_pkNext from freed BSSimpleList Node2 immediately after MobList.RemoveHead() deletes Node2.",
+          "falsifying_oracle": "Across 10/10 --guard-heap 1 runs where head item HighA is removed via MobList.RemoveHead() during Node2 HighB's Process() tick, pmoblist is redirected to &MobList prior to ProcessLists.cpp:3956 and no fault occurs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:UpdateLowList, UpdateMiddleLowList, UpdateMiddleHighList",
+            "reason": "Sibling ReferenceProcessList update loops across re-entrant Process()/RunScript() calls (pre-fetched node UAF tracked in PKT-w81c5pl-07; also advance cursor before the bit-21 IsStillLoading continue check unlike UpdateHighList:3844-3845)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:SkipHighListFadeIn (:1405-1414)",
+            "reason": "Mutates shared member cursor pmoblist without resetting paired member cursor pprevmoblist."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:RemoveReference (:2718-2729) & src/Oblivion/AI/ReferenceProcessList.cpp:RemoveReference (:325-367)",
+            "reason": "Both cursor-scrub sites fail to update pmoblist and pprevmoblist when apActor == MobList.GetItem() causes MobList.RemoveHead() to shift MobList.GetNext() into &MobList and free MobList.GetNext()."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessLists::UpdateHighList Freed-Cursor UAF on Re-Entrant MobList.RemoveHead() (Plus Flag-21 Infinite Loop)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-009` (`ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::UpdateHighList` (`src/Oblivion/AI/ProcessLists.cpp:3832-3959`) iterates `HighReferenceProcessList` using member node pointers `pmoblist` and `pprevmoblist` across re-entrant `pActor->Process(afDelta)`, `EvaluateDetection()`, and follower `pact->Process(time)` dispatches. Because `ReferenceProcessList::MobList` is an inline `BSSimpleList<MobileObject*>` head node, removing the 1st item (`pprev == 0`) executes `MobList.RemoveHead()` (`BSSimpleList.inl:117-126`), which copies `Node2` (`MobList.m_pkNext`) into `MobList` and runs `delete Node2`. `RemoveReference` only checks `apActor == pmoblist->GetItem()` (and `ItemsInList() == 2` for `pprevmoblist`), leaving `pmoblist` (or `pprevmoblist` for `>= 3` items) pointing to freed `Node2` when head `A` is removed during `B`'s or `C`'s tick. In addition, `UpdateHighList:3844-3845` executes `continue` on `!pActor` or `IsStillLoading()` (`0x200000`) without advancing `pmoblist`, hanging the main thread if ever hit.\n\n## Chronological Witness (`T0..Tk`)\n1. **T0 (`ProcessLists.cpp:3835`):** `HighReferenceProcessList` holds `[&MobList(A) -> Node2(B) -> Node3(C)]`; `pmoblist = &MobList`.\n2. **T1 (`ProcessLists.cpp:3952-3956`):** Iteration 1 finishes `A`, setting `pprevmoblist = &MobList` and `pmoblist = Node2 (B)`.\n3. **T2 (`ProcessLists.cpp:3854,3924`):** Iteration 2 ticks `B` (`pmoblist == Node2`), and `B`'s re-entrant `Process()` (or follower `Process()`) removes head `A` from `HIGH`.\n4. **T3 (`ReferenceProcessList.cpp:331-334, 358`):** `A != pmoblist->GetItem()` (`B`), so `pmoblist` remains `Node2` while `MobList.RemoveHead()` shifts `B` into `&MobList` and `delete`s `Node2`.\n5. **T4 (`ProcessLists.cpp:3956`):** `pmoblist = pmoblist->m_pkNext` reads freed `Node2` (`0xC0000005` UAF under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` (`TestHighUAFCell` with `HighA` at list head and `HighB` carrying a `ScriptEffect` calling `HighA.Disable` when `TriggerHighUAF == 1`).\n- **Steps:** `coc TestHighUAFCell`, ensure `HighA` precedes `HighB` at `HighReferenceProcessList` head, run `set TriggerHighUAF to 1`, and unpause 1 frame.\n- **Pass/Fail Oracle:** Confirm deterministic `0xC0000005` AV at `ProcessLists.cpp:3956`; falsified if `pmoblist` is adjusted to `&MobList` before `:3956`.\n\n## Proposed Fix & Ripple Surface\n- In `ReferenceProcessList::RemoveReference` (when `this == pHigh` and `apActor == MobList.GetItem()` with `MobList.GetNext() != nullptr`): if `pmoblist == MobList.GetNext()`, redirect `pmoblist = &MobList` (since `Node2`'s item shifts into `&MobList` and has already been processed up to the current tick); if `pprevmoblist == MobList.GetNext()`, redirect `pprevmoblist = &MobList`.\n- In `ProcessLists::UpdateHighList:3844-3845`: advance `pprevmoblist = pmoblist; pmoblist = pmoblist->m_pkNext;` before `continue;`.\n- Audit siblings `SkipHighListFadeIn` and `UpdateLowList`/`UpdateMiddleLowList`/`UpdateMiddleHighList`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5pl-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: UpdateLowList (:346-352), UpdateMiddleLowList (:449-455), and UpdateMiddleHighList (:543-549) zero pNode = 0 if the current pActor changes process level and include an if (bContinue) check comparing pList->GetHead()->m_item and m_pkNext to restart from GetHead() on list mutation.",
+          "2. Caller/Precondition defense: UpdateLowList:326-330 only runs Process()/RunScript() after InitLastTimeProcessed() when >= 1 game hour has elapsed or afDelta != 0.0f.",
+          "3. Thread/ABI/Swizzle defense: Main-thread traversal only; fork PR gnarlyman/viblivion#16 touches UpdateLowList:284-301."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "On Iteration 1 (pActor == pList->GetHead()->m_item, pNode == pList->GetHead()->m_pkNext), whenever head A does not mutate the first two nodes, (GetHead()->IsEmpty() || GetHead()->m_item != pActor || GetHead()->m_pkNext != pNode) is false and the else branch permanently latches bContinue = false (ProcessLists.cpp:351, 454, 548). On Iteration 2 (pActor = B at Node2), all three loops pre-fetch pNode = pNode->m_pkNext (Node3, holding C) at :283, :383, :480 before invoking pActor->Process(afDelta) and pActor->RunScript() (:331-333, :431-434, :527-529). If B->RunScript() calls C.MoveTo player (promoting C via MovetoHigh() -> RemoveReference) or C.Disable, ReferenceProcessList::RemoveReference(C) (:353) calls pprev->Remove(C), deleting Node3. Because B stays alive in the same process level, pNode is not cleared, bContinue is false, and the next do-while pass executes pNode->IsEmpty() (:280, :380, :477) on freed Node3 (0xC0000005 UAF under --guard-heap 1). UpdateMiddleHighList runs on normal active frames without the 1-hour LOW gate, UpdateLowList runs immediately on GameHour >= +1.0f or afDelta != 0.0f, and gnarlyman/viblivion#16 only inserts prefetch hints without fixing cursor invalidation."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::UpdateLowList / UpdateMiddleLowList / UpdateMiddleHighList pre-fetched BSSimpleList node UAF across re-entrant Process() and RunScript()",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(gnarlyman/viblivion#16)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/ProcessLists.cpp:277-283): LowReferenceProcessList (or MiddleLow/MiddleHigh) contains [Head(A) -> Node2(B) -> Node3(C)], where B carries an object script.",
+          "T1 (src/Oblivion/AI/ProcessLists.cpp:346-351): Iteration 1 processes head A with no list change; GetHead()->m_item == A and GetHead()->m_pkNext == Node2, so else latches bContinue = false permanently.",
+          "T2 (src/Oblivion/AI/ProcessLists.cpp:282-283): Iteration 2 loads pActor = B (Node2) and pre-fetches pNode = Node2->m_pkNext (Node3, actor C).",
+          "T3 (src/Oblivion/AI/ProcessLists.cpp:331-333): UpdateLowList calls B->Process(afDelta) and B->RunScript(); B's script executes C.MoveTo player (or C.Disable), synchronously calling RemoveReference(C).",
+          "T4 (src/Oblivion/AI/ReferenceProcessList.cpp:353): ReferenceProcessList::RemoveReference(C) runs pprev->Remove(C), deleting Node3 while pNode still holds Node3 and B remains in PROCESS_TYPE_LOW.",
+          "T5 (src/Oblivion/AI/ProcessLists.cpp:346-353, 280): With bContinue == false and pNode == Node3, the loop repeats and dereferences freed Node3 at pNode->IsEmpty() -> deterministic 0xC0000005 UAF under --guard-heap 1."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Create a minimal .esp placing three persistent NPCs LowA, LowB, and LowC in an unloaded interior cell TestLowCell, giving LowB a GameMode script: `if TriggerLowUAF == 1` -> `set TriggerLowUAF to 2` -> `LowC.MoveTo player`.",
+            "Launch Oblivion64.exe --guard-heap 1 with the .esp enabled in a separate cell (`coc TestingHall` so LowA, LowB, LowC sit in LowReferenceProcessList).",
+            "In console, run `set GameHour to GameHour + 2` (unpause 1 frame so InitLastTimeProcessed completes), then run `set TriggerLowUAF to 1` and `set GameHour to GameHour + 2`, and unpause 1 frame."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation at ProcessLists::UpdateLowList (ProcessLists.cpp:280, or :380/:477 for MiddleLow/MiddleHigh) reading freed BSSimpleList node pNode->IsEmpty() immediately after LowB's script moves or disables LowC.",
+          "falsifying_oracle": "Across 10/10 --guard-heap 1 runs where LowB's RunScript() removes pre-fetched neighbor LowC during UpdateLowList, the loop detects Node3's removal and completes without reading freed memory."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:UpdateLowList (:275-353), UpdateMiddleLowList (:367-456), UpdateMiddleHighList (:471-550)",
+            "reason": "All three lower process-list loops share the identical pre-fetched pNode/plowListOfMobileObjects + one-shot bContinue latch UAF and must be fixed together."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:UpdateHighList (:3832-3959)",
+            "reason": "Fourth sibling process-list update loop; uses member cursors pmoblist/pprevmoblist with an analogous RemoveHead() UAF (PKT-w81c5pl-06)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/TESShared/TESObjectCELL.cpp:RunScripts (S-102)",
+            "reason": "Identical pre-fetched BSSimpleList next-pointer invalidation across synchronous RunScript() list mutations."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessLists::UpdateLowList / UpdateMiddleLowList / UpdateMiddleHighList Pre-Fetched Node UAF Across Process() and RunScript()\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-009` (`ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(gnarlyman/viblivion#16)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::UpdateLowList` (`src/Oblivion/AI/ProcessLists.cpp:275-353`), `UpdateMiddleLowList` (`:367-456`), and `UpdateMiddleHighList` (`:471-550`) pre-fetch `pNode = pNode->m_pkNext` (`plowListOfMobileObjects` in `UpdateMiddleLowList`) before calling `pActor->Process(afDelta)` and `pActor->RunScript()`. Their `if (bContinue)` guard only checks the list head on iteration 1 and permanently latches `bContinue = false` as soon as iteration 1 leaves the first two nodes unchanged (`:351, :454, :548`). Any iteration `>= 2` whose `Process()` or `RunScript()` promotes, demotes, or disables the next actor (`pNode->m_item`, e.g. via `MoveTo player` or `Disable`) frees `pNode` inside `ReferenceProcessList::RemoveReference` and faults at `if (pNode->IsEmpty())` on the next pass.\n\n## Chronological Witness (`T0..Tk`)\n1. **T0 (`ProcessLists.cpp:277`):** `LowReferenceProcessList` holds `[Head(A) -> Node2(B) -> Node3(C)]`.\n2. **T1 (`ProcessLists.cpp:351`):** Iteration 1 processes `A` with no list mutation, latching `bContinue = false`.\n3. **T2 (`ProcessLists.cpp:282-283`):** Iteration 2 sets `pActor = B` and pre-fetches `pNode = Node3 (C)`.\n4. **T3 (`ProcessLists.cpp:333` & `ReferenceProcessList.cpp:353`):** `B->RunScript()` runs `C.MoveTo player` (or `C.Disable`), freeing `Node3` via `pprev->Remove(C)` while `B` remains in `LOW`.\n5. **T4 (`ProcessLists.cpp:280`):** Loop repeats with freed `pNode == Node3` and faults on `pNode->IsEmpty()` (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` placing `LowA`, `LowB`, `LowC` in unloaded `TestLowCell` (`LowB` script runs `LowC.MoveTo player` when `TriggerLowUAF == 1`).\n- **Steps:** `coc TestingHall`, advance `set GameHour to GameHour + 2` (1 frame), then `set TriggerLowUAF to 1` + `set GameHour to GameHour + 2` (1 frame).\n- **Pass/Fail Oracle:** Deterministic `0xC0000005` AV at `ProcessLists.cpp:280` (`UpdateLowList`); falsified if `Node3` removal is handled without dereferencing freed `Node3`.\n\n## Proposed Fix & Ripple Surface\n- Track an explicit list-mutation generation counter or active lower-list cursor on `ReferenceProcessList` (analogous to safe cursor rebasing) across `UpdateLowList`, `UpdateMiddleLowList`, and `UpdateMiddleHighList`, or snapshot actor handles / rebase `pNode` whenever `RemoveReference` deletes the pre-fetched node.\n- Coordinate with `UpdateHighList` (`PKT-w81c5pl-06`) and `TESObjectCELL::RunScripts` (`S-102`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5pl-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: char acBuffer[300] (ProcessLists.cpp:906) comfortably fits standard vanilla NPC names (< 40 bytes), and GetFullName() returns a non-null C-string.",
+          "2. Caller/Precondition defense: ProcessLists::PrintLists(true) is only reachable when the user invokes console command ShowWhoDetectsPlayer (swdp) while an enabled living actor detects or fights pPlayer.",
+          "3. Thread/ABI/Swizzle defense: Synchronous main-thread console command with no 64-bit pointer %p width expansion."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "Script::ShowWhoDetectsPlayer (TESScriptFunctions.cpp:4542-4547, 12135) is directly registered in standalone Oblivion64.exe console as ShowWhoDetectsPlayer / SWDP. TESFullName stores arbitrary-length BSStringT<char> strings (up to UInt16 65,535 bytes from .esp FULL subrecords or integrated native x64 OBSE SetName / SetActorFullName). At both ProcessLists.cpp:938 and :946, unbounded sprintf(acBuffer, \"%s detects the player \", pActor->GetFullName()) writes strlen(name) + 21 bytes into char acBuffer[300], deterministically overflowing the stack buffer and tripping /GS (0xC0000409) for any detecting actor name >= 280 bytes (same confirmed bug class as G-174 and G-188)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::PrintLists unbounded sprintf stack buffer overflow on char acBuffer[300] via swdp (ShowWhoDetectsPlayer)",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/ProcessLists.cpp:906): A nearby enabled NPC has a >= 280-byte TESFullName (e.g. 350-byte .esp FULL subrecord or integrated OBSE SetName).",
+          "T1 (src/Oblivion/AI/ProcessLists.cpp:931-936, 943): Player stands in view of the NPC so GetDetectionLevelValue(pPlayer) >= 3 (or enters combat with the NPC).",
+          "T2 (src/TESShared/TESScriptFunctions.cpp:4542-4547, 12135): Player runs standalone console command `swdp` (`ShowWhoDetectsPlayer`), calling g_processManager.PrintLists(true).",
+          "T3 (src/Oblivion/AI/ProcessLists.cpp:938, 946): sprintf(acBuffer, \"%s detects the player \", pActor->GetFullName()) writes 371 bytes past stack-allocated char acBuffer[300], corrupting the stack cookie and faulting with 0xC0000409 (/GS) on function return."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load a minimal .esp placing or overriding an NPC in TestingHall with a 350-byte FULL name subrecord.",
+            "Launch Oblivion64.exe, run console `coc TestingHall`, stand directly in front of the NPC (or hit the NPC once to start combat), open console, and execute `swdp`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000409 STATUS_STACK_BUFFER_OVERRUN (/GS security cookie failure) upon returning from ProcessLists::PrintLists.",
+          "falsifying_oracle": "Running `swdp` while detected by an actor with a 350-byte FULL name truncates output safely and returns cleanly without crashing."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Main.cpp:DisplayDebugText (G-174 / S-51), PrintActorInfo (G-188 / S-130), src/Oblivion/Mobile/PlayerCharacter.cpp (S-146)",
+            "reason": "Identical unbounded sprintf of GetFullName() into fixed 200-300 byte stack buffers."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:PrintLists (:938, :946, and :950 SendInitFlowMessage)",
+            "reason": "Both sprintf calls in PrintLists(true) require snprintf(acBuffer, sizeof(acBuffer), ...), and PrintLists(false)'s SendInitFlowMessage(\"%s %s% i\", pActor->GetFormEditorID(), ...) buffer sizing should be audited alongside."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: ProcessLists::PrintLists Stack Buffer Overflow via Unbounded sprintf (`swdp` / `ShowWhoDetectsPlayer`)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::PrintLists(bool bdetection)` (`src/Oblivion/AI/ProcessLists.cpp:904-953`), exposed directly to the standalone console as `ShowWhoDetectsPlayer` / `swdp` (`TESScriptFunctions.cpp:4542-4547, 12135`), formats `pActor->GetFullName()` into `char acBuffer[300]` via unbounded `sprintf(acBuffer, \"%s detects the player \", pActor->GetFullName())` at lines 938 and 946. Any detecting or combat-targeting actor whose `TESFullName` is `>= 280` bytes (`.esp` `FULL` subrecord or integrated OBSE `SetName`) writes `>= 301` bytes into `acBuffer[300]` and triggers a deterministic `/GS` stack smash (`0xC0000409`).\n\n## Chronological Witness (`T0..Tk`)\n1. **T0 (`ProcessLists.cpp:906`):** An enabled NPC in the cell has a 350-byte `FULL` name.\n2. **T1 (`ProcessLists.cpp:931-943`):** The NPC detects (`GetDetectionLevelValue(pPlayer) >= 3`) or enters combat targeting `pPlayer`.\n3. **T2 (`TESScriptFunctions.cpp:4544`):** Console `swdp` invokes `g_processManager.PrintLists(true)`.\n4. **T3 (`ProcessLists.cpp:938, 946`):** Unbounded `sprintf` writes 371 bytes into `char acBuffer[300]`, crashing with `0xC0000409`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Flags / Fixture:** `Oblivion64.exe --guard-heap 1` + minimal `.esp` giving a `TestingHall` NPC a 350-byte `FULL` name.\n- **Steps:** `coc TestingHall`, stand visible in front of the NPC (or attack once), and run console `swdp`.\n- **Pass/Fail Oracle:** Confirm `0xC0000409` `/GS` abort in `ProcessLists::PrintLists`; falsified if output truncates safely without crashing.\n\n## Proposed Fix & Ripple Surface\n- Replace both `sprintf` calls at `ProcessLists.cpp:938` and `:946` with `snprintf(acBuffer, sizeof(acBuffer), \"%s detects the player \", pActor->GetFullName())`.\n- Verify `SendInitFlowMessage` at `ProcessLists.cpp:950` uses `vsnprintf` / bounded formatting (sibling class to `G-174`, `G-188`, `S-146`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5pl-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Editor .esp/.esm TESPackage records persist in TESDataHandler until session teardown (pDataHandler->GetClearingData() == true, where ~TESPackage skips NullOutActorsPackage), and TESObjectREFR::Disable() / EndInterruptPackage() / DeleteCurrentProcess() may scrub ExtraPackage or destroy actor-owned interrupt packages before RemoveReference unlinks the actor from ProcessLists[0..3].",
+          "2. Caller/Precondition defense: SetPackageExtra callers may filter out temporary/created TESPackage* objects, or created packages (e.g. MoveActorsToJailMarker:3317-3334) may be single-actor-owned and only deleted while actively held in pCurrentProcess->pCurrentPackage\u2014never after being stashed in a disabled actor's ExtraPackage::pPack.",
+          "3. Packet completeness gap: PKT-w81c5pl-09 cites zero file:line call sites that actually execute delete on a TESPackage* or AlarmPackage* mid-session (T2 is unanchored), so reachability of ~TESPackage while an unlinked actor still holds ExtraPackage::pPack == apPackage cannot be proven or refuted from the current slices alone."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "ProcessLists.cpp:802-844 and Package.cpp:341-343 / AlarmPackage.cpp:535-537 prove that NullOutActorsPackage scrubs ExtraPackage (GetPackageExtra() == apPackage at :843) strictly across ProcessLists[0..3], omitting disabled/processless actors and TempShouldMoveList. However, the packet omits every mid-session delete site for TESPackage/AlarmPackage as well as Disable()/DeleteCurrentProcess()/SetPackageExtra ordering, which are strictly decisive between a reachable CRITICAL UAF (MINT_S_ISSUE) and caller-enforced non-reachability (REFUTED / DORMANT_BY_CALLERS)."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/TESShared/Package.cpp",
+          "symbol_or_lines": "Mid-session TESPackage/AlarmPackage delete call sites (plus src/Oblivion/AI/ProcessLists.cpp:3310-3355 MoveActorsToJailMarker & BaseProcess package teardown)",
+          "decisive_question": "Where are TESPackage* / AlarmPackage* objects actually deleted mid-session (!pDataHandler->GetClearingData()), and can a deleted package be shared across actors or deleted after moving out of pCurrentProcess->pCurrentPackage?"
+        },
+        {
+          "path": "src/Oblivion/AI/Actor.cpp",
+          "symbol_or_lines": "Actor::DeleteCurrentProcess, Actor::EndInterruptPackage, TESObjectREFR::Disable package cleanup, and SetPackageExtra sites around 3820-3855 & 5140-5225",
+          "decisive_question": "Can a dynamically deleted TESPackage* be written into ExtraPackage::pPack via SetPackageExtra and survive Disable() / DeleteCurrentProcess() after the actor is unlinked from ProcessLists[0..3] (or does DeleteCurrentProcess unlink from ProcessLists[0..3] before ~BaseProcess deletes a package also stored in ExtraPackage::pPack)?"
+        },
+        {
+          "path": "src/TESShared/TESScriptFunctions.cpp",
+          "symbol_or_lines": "2915-2960 (AddScriptPackage / RemoveScriptPackage) and any integrated OBSE package clone/delete command handler",
+          "decisive_question": "Can script or integrated x64 OBSE commands stash a created/temp TESPackage* in ExtraPackage::pPack or delete a TESPackage* while a disabled actor still holds it?"
+        }
+      ]
+    }
+  ]
+}

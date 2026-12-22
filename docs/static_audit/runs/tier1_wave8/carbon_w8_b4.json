@@ -1,0 +1,223 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5mh-03",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: On the Set3D(0) path (including PlayerCharacter::Set3D(0), which calls Character::Set3D(0) -> TESObjectREFR::Set3D(0) at PlayerCharacter.cpp:1029 before releasing sp1stPerson3D at :1037), TESObjectREFR.cpp:3607-3612 invokes RemoveWeapon(), RemoveShield(0), RemoveTorch(), RemoveAmmo(), and SetBiped(0). And on Set3D(newNode) (apObject != nullptr), virtual overrides Character::Set3D and Creature::Set3D execute rather than bare TESObjectREFR::Set3D, potentially calling Set3D(0) or rebuilding BipedAnim / StoreBonePointers into the new scenegraph before returning to Main::OnIdle.",
+          "2. Caller/Precondition defense: Main::OnIdle (Main.cpp:2703) gates NPC ForceBoneScale() on pActor->Get3D() != nullptr, and ForceBoneScale() itself (MiddleHighProcess.cpp:1349) immediately returns when bBipedAnimUpdateSkins is nonzero\u2014so if bBipedAnimUpdateSkins defaults to true, ForceBoneScale() is a dead sink under default INI settings.",
+          "3. Thread/ABI/Swizzle defense: Raw NiNode* bone caching inside MiddleHighProcess is single-thread main-loop state; no 64-bit swizzle orFP-011 rescue applies if the pointers genuinely survive 3D destruction, because NiAVObject::SetScale writes into the NiNode member layout."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "Block 3 omits MiddleHighProcess::StoreBonePointers (MiddleHighProcess.cpp:5833-5890), SetBiped(0), Actor/TESObjectREFR::RemoveWeapon (called at TESObjectREFR.cpp:3607), and the virtual overrides Character::Set3D / Creature::Set3D (invoked at PlayerCharacter.cpp:1029). Without seeing whether StoreBonePointers/RemoveWeapon/SetBiped(0) null all 6 p*Bone and 6 p1stPerson*Bone pointers (and whether Character::Set3D(newNode) / Creature::Set3D(newNode) refreshes them and what bBipedAnimUpdateSkins defaults to), neither UAF reachability nor lifecycle rescue can be proven from verbatim packet code."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/Oblivion/AI/MiddleHighProcess.cpp",
+          "symbol_or_lines": "MiddleHighProcess::StoreBonePointers (5820-5895), MiddleHighProcess::SetBiped, and bBipedAnimUpdateSkins definition",
+          "decisive_question": "Which p*Bone and static p1stPerson*Bone fields are cleared or overwritten by StoreBonePointers and SetBiped(0), and does bBipedAnimUpdateSkins default to true (disabling ForceBoneScale at MiddleHighProcess.cpp:1349)?"
+        },
+        {
+          "path": "src/Oblivion/AI/Character.cpp",
+          "symbol_or_lines": "Character::Set3D (and Creature::Set3D in src/Oblivion/AI/Creature.cpp)",
+          "decisive_question": "When apObject != nullptr (3D replacement / Update3D), do Character::Set3D and Creature::Set3D tear down old worn objects or re-invoke StoreBonePointers so pWeaponBone..pArrowBone cannot point into the freed old sp3D?"
+        },
+        {
+          "path": "src/Oblivion/AI/Actor.cpp",
+          "symbol_or_lines": "Actor::RemoveWeapon (and TESObjectREFR::RemoveWeapon in src/TESShared/TESObjectREFR.cpp)",
+          "decisive_question": "Does RemoveWeapon() invoked by TESObjectREFR::Set3D(0) at TESObjectREFR.cpp:3607 clear pWeaponBone..pSheathedWeaponBone and p1stPerson*Bone (note sp1stPerson3D is still non-null during Character::Set3D(0) at PlayerCharacter.cpp:1029)?"
+        }
+      ]
+    },
+    {
+      "packet_id": "PKT-w81c5mh-04",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps Actor::EndInterruptPackage() always restores a fallback package into pCurrentPackage, or MiddleHighProcess::Update guarantees this->pCurrentPackage != nullptr whenever pPack != nullptr.",
+          "2. Caller/Precondition defense (FP-004): All three bug sites are gated by Interface::GetTargetREFR() == apActor, which might only hold while the console menu is open and AI updates are paused, or actor names might be capped below 300 bytes by all loaders and script commands.",
+          "3. Thread/ABI/Swizzle defense (FP-011): On MSVC x64, non-virtual pCurrentPackage->GetPackType() might not fault on rcx == 0 if GetPackType() guards if (this) or ignores this; and S-116 already tracks PackageTypeNames[cPackType] OOB indexing at these lines."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Actor.cpp:7989-7995 verbatim proves EndInterruptPackage() sets pCurrentProcess->pCurrentPackage = 0 whenever !m_Extra.GetPackageExtra() and ppack->IsInterruptPackage(); MiddleLowProcess.cpp:459 calls apActor->EndInterruptPackage() and line :462 immediately calls pCurrentPackage->GetPackType() without re-checking pCurrentPackage. Likewise, MiddleHighProcess.cpp:5181-5187 switches on pPack = GetPackageThatIsRunning() (which returns pRunOncePackage when pCurrentPackage == nullptr, confirmed by the pRunOncePackage cleanup at :5345-5349), yet lines :5293 and :5337 dereference this->pCurrentPackage->GetPackType() instead of pPack->GetPackType(). 2. Interface::GetTargetREFR() persists after closing the console (~) while AI ticks run (proven live in G-188 and S-116), and both .esp FULL records and integrated native x64 OBSE SetName/SetActorFullName permit >=300-byte actor names that overflow char string[300] / stringBuffer[300] (MiddleHighProcess.cpp:5154-5155) via unbounded sprintf (:5293, :5337; MiddleLowProcess.cpp:393, 401, 463). 3. FP-011 does NOT rescue GetPackType(): TESPackage getters read member data off this without null checks (confirmed by lines :456 and :458 right above :462 explicitly guarding if (pCurrentPackage && pCurrentPackage->GetOncePerDay()) and GetIsCreated()), and S-116 only covers PackageTypeNames array bounds\u2014not null pCurrentPackage dereference or unbounded sprintf into char[300]."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Null pCurrentPackage dereference and char[300] sprintf stack overflow in MiddleLowProcess::Update and MiddleHighProcess::Update target-actor trace blocks",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MiddleLowProcess.cpp:458-459 & src/Oblivion/AI/Actor.cpp:7967-7995): A console-targeted actor (Interface::GetTargetREFR() == apActor) with no ExtraPackage finishes a created interrupt package, calling apActor->EndInterruptPackage(), which zeroes pCurrentProcess->pCurrentPackage = 0 (or in MiddleHighProcess::Update at src/Oblivion/AI/MiddleHighProcess.cpp:5181,5335,5345, a packageless actor runs pPack = pRunOncePackage while this->pCurrentPackage == nullptr).",
+          "T1 (src/Oblivion/AI/MiddleLowProcess.cpp:460-462 & src/Oblivion/AI/MiddleHighProcess.cpp:5291-5293, 5335-5337): With Interface::GetTargetREFR() == apActor true during normal gameplay ticks after closing the console, execution enters the debug-print block and evaluates pCurrentPackage->GetPackType() on a null TESPackage* instead of guarding null / using pPack.",
+          "T2 (src/Oblivion/AI/MiddleLowProcess.cpp:393,401,463 & src/Oblivion/AI/MiddleHighProcess.cpp:5154-5155,5293,5337): Null pCurrentPackage faults with 0xC0000005; when pCurrentPackage is non-null, all five sites format apActor->GetFullName() via unbounded sprintf into char string[300] / stringBuffer[300], triggering a 0xC0000409 /GS stack buffer overrun on actor names >= 285-300 bytes."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1, enter coc TestingHall, spawn a packageless creature/NPC via console (e.g. player.PlaceAtMe 00023F8A 1), select it as console target with prid <spawnedRefID>, knock it down (<spawnedRefID>.PushActorAway <spawnedRefID> 15) so InitiateGetUpPackage sets pRunOncePackage while pCurrentPackage == nullptr, and close the console (~) so MiddleHighProcess::Update ticks pRunOncePackage to PROCEDURE_DONE (MiddleHighProcess.cpp:5337).",
+            "For Path C (char[300] stack smash), assign a 320-character name via integrated x64 OBSE SetName (or a minimal .esp NPC FULL record >= 320 chars) to a sleeping/completing actor selected via prid <refID> and close the console."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 null-pointer read AV at MiddleHighProcess::Update (MiddleHighProcess.cpp:5293/5337) or MiddleLowProcess::Update (MiddleLowProcess.cpp:462) reading pCurrentPackage->GetPackType(), or 0xC0000409 STATUS_STACK_BUFFER_OVERRUN (/GS cookie check) when formatting >= 300-char GetFullName().",
+          "falsifying_oracle": "Targeted packageless actor completes pRunOncePackage and created interrupt packages in MiddleHighProcess/MiddleLowProcess and prints >= 320-char actor names without faulting across 10/10 runs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:LowProcess::Update",
+            "reason": "Lines 3579, 3587, and 3664 contain the parallel Interface::GetTargetREFR() == apActor procedure trace sprintf calls and post-EndInterruptPackage pCurrentPackage->GetPackType() pattern."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:HighProcess::Update",
+            "reason": "Line 8455 formats apActor->GetFullName() into a fixed stack buffer under Interface::GetTargetREFR() == apActor."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:MiddleHighProcess::Update",
+            "reason": "Line 5293 also omits the second %s format specifier while passing PackageTypeNames[...] and pairs directly with S-116 bounds-safe PackageTypeNames lookup."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Null `pCurrentPackage` Dereference and `char[300]` Stack Overflow in `MiddleLowProcess::Update` / `MiddleHighProcess::Update`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` (distinct from `S-116` `PackageTypeNames` OOB index and `G-188` `PrintActorInfo`) |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nWhen an actor remains selected as the console reference (`Interface::GetTargetREFR() == apActor`), procedure trace blocks in `MiddleLowProcess::Update` and `MiddleHighProcess::Update` suffer three defects:\n1. `MiddleLowProcess.cpp:458-463` calls `apActor->EndInterruptPackage()`, which zeroes `pCurrentProcess->pCurrentPackage = 0` (`Actor.cpp:7994`) whenever `!m_Extra.GetPackageExtra()`, and immediately dereferences `pCurrentPackage->GetPackType()` at `:462`.\n2. `MiddleHighProcess.cpp:5181-5187` dispatches procedures on `pPack = GetPackageThatIsRunning()` (which returns `pRunOncePackage` when `this->pCurrentPackage == nullptr`, cleaned up at `:5345-5349`), yet `:5293` and `:5337` dereference `this->pCurrentPackage->GetPackType()` instead of `pPack->GetPackType()`.\n3. All five trace sites (`MiddleLowProcess.cpp:393,401,463`; `MiddleHighProcess.cpp:5293,5337`) use unbounded `sprintf` of `apActor->GetFullName()` into `char[300]` stack buffers (`MiddleHighProcess.cpp:5154-5155`).\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`MiddleLowProcess.cpp:459` / `MiddleHighProcess.cpp:5181`):** Targeted actor finishes a created interrupt package (zeroing `pCurrentPackage` in `Actor.cpp:7994`) or runs `pRunOncePackage` with `pCurrentPackage == nullptr`.\n- **T1 (`MiddleLowProcess.cpp:462` / `MiddleHighProcess.cpp:5293,5337`):** `Interface::GetTargetREFR() == apActor` holds; `pCurrentPackage->GetPackType()` dereferences `nullptr` (`0xC0000005`).\n- **T2 (`MiddleLowProcess.cpp:393,401,463` / `MiddleHighProcess.cpp:5293,5337`):** On non-null packages, `>= 300`-char `GetFullName()` (via modded `FULL` or integrated x64 OBSE `SetName`) overflows `char[300]` (`0xC0000409`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, run `coc TestingHall`, spawn a packageless actor (`player.PlaceAtMe 00023F8A 1`), select it via `prid <refID>`, trigger a get-up `pRunOncePackage` (`<refID>.PushActorAway <refID> 15`), and close console.\n2. Oracle: Confirm `0xC0000005` at `MiddleHighProcess.cpp:5337` (or `:462` in `MiddleLowProcess`), and `0xC0000409` when `GetFullName()` exceeds 300 bytes.\n\n## Proposed Fix & Ripple Surface\n- Guard `pPack` / `pCurrentPackage` non-null (using `pPack->GetPackType()` in `MiddleHighProcess::Update`), clamp `PackageTypeNames` lookup (`S-116`), replace `sprintf` with `snprintf(..., sizeof(buf), ...)`, and audit siblings in `LowProcess.cpp:3579,3587,3664` and `HighProcess.cpp:8455`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5mh-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps ~TESObjectREFR or furniture marker cleanup automatically stands up all seated actors and purges cached furniture references before ProcessLists::ReferDestructorNullOut runs.",
+          "2. Caller/Precondition defense (FP-004): Furniture references in Oblivion are typically static cell-placed forms that might never be destroyed at runtime while an actor sits on them or caches them in RefListChairBed.",
+          "3. Thread/ABI/Swizzle defense (FP-010, FP-011): Dereference sinks might guard against invalid refs or tolerate null pointers under MSVC x64."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. ProcessLists.cpp:3616-3622 verbatim contains if (pproc->GetCurrentFurniture() == apActor) { ... pproc->SetFurniture(0, ...); }, proving ~TESObjectREFR relies directly on ReferDestructorNullOut to scrub pCurrentFurniture. However, ReferDestructorNullOut only iterates process lists 0..4 (excluding pPlayer, whose dedicated block at :3494-3507 is gated by if (apActor->IsActor())\u2014false for TESFurniture\u2014and never checks GetCurrentFurniture()), skips unlisted/disabled actors holding a MiddleHighProcess, and never scrubs BSSimpleList<TESObjectREFR*> RefListChairBed (MiddleHighProcess.h:605) on ANY actor. 2. Dynamic 0xFFxxxxxx furniture refs created via PlaceAtMe / scripts are destroyed at runtime by UnLoadAllTempData / pcb on cell detach or integrated native x64 OBSE DeleteReference (FP-010). An NPC need not remain seated for RefListChairBed to dangle across pcb, and pPlayer's pCurrentFurniture is left non-null if a 0xFFxxxxxx chair is deleted while pCurrentFurniture points to it. 3. FP-011 does not apply because pCurrentFurniture and RefListChairBed items remain non-null dangling 64-bit pointers to freed heap memory, faulting deterministically at MiddleHighProcess::SaveGame (:1916 ->GetFormID()), ProcessGetUp (:5905 ->GetObjectReference()), and HighProcess.cpp:2478 (->HasFreeMarker())."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::ReferDestructorNullOut fails to scrub pPlayer pCurrentFurniture and all actors' RefListChairBed upon furniture TESObjectREFR destruction",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MiddleHighProcess.h:605,650 & src/Oblivion/AI/HighProcess.cpp:2477): A dynamic 0xFFxxxxxx furniture TESObjectREFR (e.g. PlaceAtMe chair/bed) is stored in pPlayer->pCurrentProcess->pCurrentFurniture (when seated) or inserted into an NPC's MiddleHighProcess::RefListChairBed during Sit/Sleep package evaluation.",
+          "T1 (src/Oblivion/AI/ProcessLists.cpp:3492-3507, 3616-3624): The dynamic 0xFFxxxxxx furniture reference is disabled and destroyed (via cell eviction / pcb / UnLoadAllTempData or integrated x64 OBSE DeleteReference). ~TESObjectREFR invokes ProcessLists::ReferDestructorNullOut(chairRef), which skips pPlayer (!apActor->IsActor() at :3494 and pPlayer is absent from lists 0..4), skips unlisted actors, and never removes chairRef from RefListChairBed on any actor.",
+          "T2 (src/Oblivion/AI/MiddleHighProcess.cpp:1915-1916, 5905 & src/Oblivion/AI/HighProcess.cpp:2477-2478): Subsequent save serialization (SaveGame reading pCurrentFurniture->GetFormID()), player stand-up (ProcessGetUp reading pCurrentFurniture->GetObjectReference()), or NPC Sit/Sleep evaluation (HighProcess.cpp:2478 calling HasFreeMarker() on RefListChairBed head) dereferences the freed TESObjectREFR* (0xC0000005 under --guard-heap 1 or corrupt FormID in .ess)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Path A (RefListChairBed pure console repro): Launch Oblivion64.exe --guard-heap 1, go to a cell with a persistent NPC executing a Sit or Sleep package, spawn two dynamic chairs near the NPC (player.PlaceAtMe 00024F6A 1 twice) so Sit/Sleep scanning populates MiddleHighProcess::RefListChairBed, disable the unchosen 0xFFxxxxxx chair (<chair2RefID>.Disable), move player and the persistent NPC to another cell (coc TestingHall; <npcRefID>.MoveTo player), execute pcb to free the disabled 0xFFxxxxxx chair, and allow the NPC's Sit/Sleep package to tick HighProcess.cpp:2478.",
+            "Path B (pPlayer pCurrentFurniture repro): Spawn a dynamic chair (player.PlaceAtMe 00024F6A 1), sit on it as the player, disable and delete/purge the 0xFFxxxxxx chair via integrated x64 OBSE DeleteReference (or cell eviction + pcb while pCurrentFurniture remains non-null), then execute save s_furn_uaf or stand up."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 at HighProcess.cpp:2478 (HasFreeMarker), MiddleHighProcess::SaveGame (MiddleHighProcess.cpp:1916), or MiddleHighProcess::ProcessGetUp (:5905) reading freed TESObjectREFR memory.",
+          "falsifying_oracle": "Both pPlayer->pCurrentProcess->pCurrentFurniture and all actors' RefListChairBed lists are observed scrubbed of the destroyed 0xFFxxxxxx furniture pointer prior to ~TESObjectREFR completion across 10/10 --guard-heap 1 runs and savescan reports clean .ess records."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.h:RefListChairBed",
+            "reason": "Paired raw TESObjectREFR* furniture list on MiddleHighProcess alongside pCurrentFurniture; completely omitted from ProcessLists::ReferDestructorNullOut."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::ReferDestructorNullOut",
+            "reason": "Same missing-pPlayer and unlisted-actor scrub gap in ReferDestructorNullOut as S-108 (ExtraPackage::pTarg) and S-126 (Actor::pMyKiller); must scrub pPlayer->GetCurrentAIProcess() outside if (apActor->IsActor()) and remove apActor from RefListChairBed across pPlayer and all process lists."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ProcessLists::ReferDestructorNullOut` Misses `pPlayer` `pCurrentFurniture` and All Actors' `RefListChairBed` on Furniture Destruction\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-002` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` (sibling `ReferDestructorNullOut` gap to `S-108` and `S-126`) |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`MiddleHighProcess` caches raw non-refcounted furniture pointers in `TESObjectREFR* pCurrentFurniture` (`MiddleHighProcess.h:650`) and `BSSimpleList<TESObjectREFR*> RefListChairBed` (`:605`). During `~TESObjectREFR`, `ProcessLists::ReferDestructorNullOut` (`ProcessLists.cpp:3492-3625`) scrubs `pCurrentFurniture` only across NPC process lists `0..4` (`:3616-3622`), skipping:\n1. `pPlayer` (absent from lists `0..4`, and the `pPlayer` block at `:3494-3507` is gated on `apActor->IsActor()`\u2014false for `TESFurniture`\u2014and never touches `pCurrentFurniture`),\n2. disabled/unlisted actors holding a `MiddleHighProcess`, and\n3. `RefListChairBed` on every actor in the game.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`HighProcess.cpp:2477` / `Character.cpp:897`):** A dynamic `0xFFxxxxxx` chair/bed is stored in an NPC's `RefListChairBed` or `pPlayer->pCurrentProcess->pCurrentFurniture`.\n- **T1 (`ProcessLists.cpp:3494,3616`):** The `0xFFxxxxxx` furniture ref is disabled and purged via `pcb` / `UnLoadAllTempData` or integrated x64 OBSE `DeleteReference`; `ReferDestructorNullOut` fails to clear `pPlayer`'s `pCurrentFurniture` and NPCs' `RefListChairBed`.\n- **T2 (`HighProcess.cpp:2478` / `MiddleHighProcess.cpp:1916,5905`):** Next Sit/Sleep tick (`HasFreeMarker()`), stand-up (`ProcessGetUp`), or `.ess` save (`pCurrentFurniture->GetFormID()`) reads freed memory (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, spawn dynamic chairs (`player.PlaceAtMe 00024F6A 1`) near a Sit/Sleep NPC to populate `RefListChairBed` (or sit as `pPlayer`), disable the `0xFFxxxxxx` chair, purge it via cell transition + `pcb` (or OBSE `DeleteReference`), and tick Sit/Sleep or run `save`.\n2. Oracle: Deterministic `0xC0000005` AV at `HighProcess.cpp:2478` or `MiddleHighProcess.cpp:1916,5905`.\n\n## Proposed Fix & Ripple Surface\n- In `ProcessLists::ReferDestructorNullOut`, scrub `pCurrentFurniture` and `RefListChairBed.Remove(apActor)` on `pPlayer->GetCurrentAIProcess()` unconditionally (outside `if (apActor->IsActor())`) as well as across all process lists `0..4` (and clear `RefListChairBed` on process teardown/revert)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5mh-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: ProcessLists::ReferDestructorNullOut calls pactor->CheckDeletedCaster(apActor->GetMagicCaster()) at ProcessLists.cpp:3573, which invokes CommandEffect::CheckDeletedCaster / ReanimateEffect::CheckDeletedCaster -> Dispel(true) -> Finish() -> CleanupCommandedActor() to call SetCommandingActor(0) before the caster Actor is freed.",
+          "2. Caller/Precondition defense (FP-004, FP-009): Perhaps only pPlayer (never deleted) casts Command or Reanimate spells, or ActiveEffectList process scanning (i < 2, FP-009) already intercepts all commanded actors.",
+          "3. Thread/ABI/Swizzle defense (FP-011): Dereferences such as HUDInfoMenu.cpp:311 pCommandingActor->IsPc() might not read this on MSVC x64."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. The CheckDeletedCaster defense fails due to a verbatim clear-before-cleanup bug: CommandEffect::CheckDeletedCaster (CommandEffect.cpp:139-145) and ReanimateEffect::CheckDeletedCaster (ReanimateEffect.cpp:355-361) call ActiveEffect::CheckDeletedCaster(apCaster) FIRST (ActiveEffect.cpp:675-684, setting this->pCaster = 0) and THEN call Dispel(true) -> Finish(). Inside CommandEffect::Finish() (CommandEffect.cpp:65-71) and ReanimateEffect::Finish() (ReanimateEffect.cpp:118-124), GetCaster() reads the just-zeroed this->pCaster == 0, so CleanupCommandedActor() is 100% skipped! Worse, ReanimateEffect::Finish (:122) explicitly passes abClearCommandingActor = false even on normal spell expiration, leaving pCommandingActor set permanently after Reanimate ends, while ReferDestructorNullOut (:3492-3625) has zero SetCommandingActor(0) scrub. 2. Any spawned/leveled 0xFFxxxxxx NPC caster (e.g. Necromancer/Conjurer or PlaceAtMe caster) can cast Command Humanoid/Creature or Reanimate on a persistent actor and later be freed by pcb / UnLoadAllTempData (FP-010). 3. Even if IsPc() alone checked this == pPlayer, HighProcess.cpp:640 (pCommandingActor->IsInCombat(1)), Actor.cpp:4605, and MiddleHighProcess::SaveGame (MiddleHighProcess.cpp:1905 pCommandingActor->GetFormID()) directly read members/vtables of the non-null freed Actor* pointer."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Dangling MiddleHighProcess::pCommandingActor UAF on caster deletion due to CheckDeletedCaster zeroing pCaster before Finish() and missing ReferDestructorNullOut scrub",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "TEARDOWN_ORDER",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/Magic/CommandEffect.cpp:74-78): A dynamic 0xFFxxxxxx caster Actor C casts Command Humanoid/Creature or Reanimate on a surviving Actor M; CommandEffect::InitCommandedActor sets M->pCurrentProcess->pCommandingActor = C.",
+          "T1 (src/Oblivion/AI/ProcessLists.cpp:3573 & src/Oblivion/Magic/CommandEffect.cpp:139-145 & src/Oblivion/Magic/ActiveEffect.cpp:675-684): Caster C is destroyed (via cell eviction / pcb / UnLoadAllTempData or DeleteFullActorCopy/DeleteReference), calling ReferDestructorNullOut(C) -> M->CheckDeletedCaster(C). CommandEffect::CheckDeletedCaster (and ReanimateEffect::CheckDeletedCaster at ReanimateEffect.cpp:355-361) invokes ActiveEffect::CheckDeletedCaster FIRST, setting this->pCaster = 0 before calling Dispel(true) -> Finish().",
+          "T2 (src/Oblivion/Magic/CommandEffect.cpp:65-71 & src/Oblivion/Magic/ReanimateEffect.cpp:118-124): Finish() checks GetCaster(), sees nullptr, and skips CleanupCommandedActor(..., true) (and ReanimateEffect::Finish passes abClearCommandingActor = false even on normal expiration). ReferDestructorNullOut never scrubs pCommandingActor, so C's memory is freed while M->pCurrentProcess->pCommandingActor still points to C.",
+          "T3 (src/Oblivion/AI/HighProcess.cpp:640 & src/Oblivion/AI/MiddleHighProcess.cpp:1904-1905): On the next AI tick (pCommandingActor->IsInCombat(1)) or .ess save (pCommandingActor->GetFormID()), Oblivion64.exe dereferences freed Actor C (deterministic 0xC0000005 under --guard-heap 1 or stale FormID serialized to .ess)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch Oblivion64.exe --guard-heap 1, enter coc TestingHall (or an exterior cell with a persistent NPC M), and spawn a dynamic 0xFFxxxxxx caster NPC C via console (player.PlaceAtMe <BaseNPCFormID> 1).",
+            "Have C cast a vanilla Command Humanoid spell (e.g. <C_refID>.Cast 0003C413 <M_refID>) or Reanimate (000CE7A4 on a dead persistent NPC M), populating M->pCurrentProcess->pCommandingActor = C.",
+            "Disable C (<C_refID>.Disable), move player and M to another cell (coc ICMarketDistrict01; <M_refID>.MoveTo player), and execute pcb so UnLoadAllTempData destroys 0xFFxxxxxx caster C.",
+            "Unpause for 1 AI frame tick (HighProcess.cpp:640) or execute save s_cmd_uaf (MiddleHighProcess::SaveGame:1905)."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 at HighProcess.cpp:640, Actor.cpp:4605, or MiddleHighProcess::SaveGame (MiddleHighProcess.cpp:1905) reading freed Actor* pCommandingActor.",
+          "falsifying_oracle": "M->pCurrentProcess->pCommandingActor is nulled during ~Actor / ReferDestructorNullOut of C, and both subsequent AI ticks and save/savescan complete without fault across 10/10 --guard-heap 1 runs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Magic/ReanimateEffect.cpp:ReanimateEffect::CheckDeletedCaster",
+            "reason": "Identical ActiveEffect::CheckDeletedCaster clear-before-Dispel(true) ordering bug at :355-361, compounded by ReanimateEffect::Finish (:122) passing abClearCommandingActor = false even on normal spell expiration."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/Magic/SummonCreatureEffect.cpp:SummonCreatureEffect::CheckDeletedCaster",
+            "reason": "Audit all ActiveEffect::CheckDeletedCaster overrides that call Dispel(true) while Finish() reads GetCaster()/pCaster."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::ReferDestructorNullOut",
+            "reason": "Must directly scrub if (pproc->GetCommandingActor() == apActor) pproc->SetCommandingActor(0) across pPlayer and all process lists 0..4 so post-expiration Reanimate and any unloaded process state cannot retain a freed pCommandingActor."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Dangling `MiddleHighProcess::pCommandingActor` UAF on Caster Deletion (`CheckDeletedCaster` Ordering & Missing `ReferDestructorNullOut` Scrub)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-002` (`RAW_PTR_LIFETIME`, `TEARDOWN_ORDER`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`MiddleHighProcess::pCommandingActor` (`MiddleHighProcess.h:660`) stores a raw non-refcounted `Actor*` set by `CommandEffect::InitCommandedActor` (`CommandEffect.cpp:77`). Three teardown bugs leave it dangling when a `0xFFxxxxxx` commanding/reanimating caster is destroyed:\n1. `CommandEffect::CheckDeletedCaster` (`CommandEffect.cpp:139-145`) and `ReanimateEffect::CheckDeletedCaster` (`ReanimateEffect.cpp:355-361`) call `ActiveEffect::CheckDeletedCaster(apCaster)` **before** `Dispel(true)`, zeroing `this->pCaster = 0` (`ActiveEffect.cpp:680`) so `Finish()` sees `GetCaster() == nullptr` and skips `CleanupCommandedActor` (`SetCommandingActor(0)`).\n2. `ReanimateEffect::Finish()` (`ReanimateEffect.cpp:122`) passes `abClearCommandingActor = false` even on normal expiration.\n3. `ProcessLists::ReferDestructorNullOut` (`ProcessLists.cpp:3492-3625`) never scrubs `pCommandingActor`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`CommandEffect.cpp:77`):** Dynamic `0xFFxxxxxx` caster `C` commands or reanimates surviving actor `M` (`M->pCurrentProcess->pCommandingActor = C`).\n- **T1 (`ProcessLists.cpp:3573` -> `CommandEffect.cpp:141` -> `ActiveEffect.cpp:680`):** `C` is destroyed (`pcb` / `UnLoadAllTempData`); `ActiveEffect::CheckDeletedCaster` zeroes `this->pCaster = 0` before `Dispel(true)` invokes `Finish()`.\n- **T2 (`CommandEffect.cpp:68-70`):** `Finish()` sees `pcaster == nullptr` and skips `CleanupCommandedActor`; `C` is freed while `pCommandingActor` still points to `C`.\n- **T3 (`HighProcess.cpp:640` / `MiddleHighProcess.cpp:1905`):** Next AI tick (`IsInCombat(1)`) or `save` (`GetFormID()`) reads freed `C` (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, spawn a `0xFFxxxxxx` NPC `C` (`player.PlaceAtMe <BaseNPCFormID> 1`), run `<C_refID>.Cast 0003C413 <M_refID>` on a persistent NPC `M`, disable `C`, move `player` and `M` to another cell, run `pcb`, and tick 1 frame or `save`.\n2. Oracle: Deterministic `0xC0000005` AV at `HighProcess.cpp:640` or `MiddleHighProcess.cpp:1905`.\n\n## Proposed Fix & Ripple Surface\n- In `CommandEffect::CheckDeletedCaster` and `ReanimateEffect::CheckDeletedCaster`, run `CleanupCommandedActor` / `Dispel(true)` **before** zeroing `this->pCaster` (and clear `pCommandingActor` in `ReanimateEffect`), and add an explicit `pproc->GetCommandingActor() == apActor` scrub across `pPlayer` and process lists `0..4` in `ProcessLists::ReferDestructorNullOut`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

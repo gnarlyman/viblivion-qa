@@ -1,0 +1,8 @@
+@repro S-208 OBSE ShowError format-string crash on modulo and %s token
+@fps 60
+@keep
+eval "a" % 2
+@wait 0.3s
+SetEventHandler "OnHit" Main "%s%s%s%s%s%s%s%s"::player
+@wait 0.5s
+@echo Done: S-208 did not crash.

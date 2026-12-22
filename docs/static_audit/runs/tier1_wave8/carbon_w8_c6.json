@@ -1,0 +1,242 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81d22-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Exception-handler defense: An outer SEH __try/__except block in ExpressionEvaluator::Evaluate or ScriptRunner could catch hardware arithmetic faults and turn them into OBSE script errors.",
+          "2. Caller/Precondition defense (FP-004): OBSE numeric tokens store IEEE-754 doubles (53-bit mantissa), so perhaps SInt64 l = lh->GetNumber() can never reach exact INT64_MIN (-2^63) from valid script numbers.",
+          "3. Platform/ABI defense (FP-003/FP-006): Native x64 OBSE might be inactive in Oblivion64.exe or MSVC might emit a non-trapping software remainder helper."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Block 4 confirms zero SEH __try handlers wrap ExpressionEvaluator or ScriptRunner. 2. -2^63 (-9223372036854775808.0) is an exact power-of-two IEEE-754 double, and on x86-64 cvttsd2si also maps +2^63 (9223372036854775808.0 from ScriptUtils.cpp:301 pow(2.0, 63.0)), any |d| >= 2^63, Inf, and NaN to the integer indefinite value 0x8000000000000000 (INT64_MIN). 3. Native x64 OBSE is compiled into Oblivion64.exe, and unlike 32-bit x86 MSVC (__allrem software helper), x64 MSVC compiles SInt64 l % r at ScriptUtils.cpp:317 directly to signed 64-bit idiv guarded only by if (r != 0) (line 316), raising unhandled hardware #DE / 0xC0000095 (EXCEPTION_INT_OVERFLOW) when l == INT64_MIN and r == -1."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE Eval_Integer 64-bit signed modulo traps with unhandled 0xC0000095 (EXCEPTION_INT_OVERFLOW) on INT64_MIN % -1",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-011",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "X64_PORT_ABI",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (Console / OBSE script): User or mod script evaluates an OBSE modulo expression such as `eval (0 - (2 ^ 63)) % -1` or `eval (2 ^ 63) % -1`.",
+          "T1 (src/OBSE/ScriptUtils.cpp:301): `Eval_Arithmetic` computes `pow(2.0, 63.0)` = `9223372036854775808.0` (or `-9223372036854775808.0`).",
+          "T2 (src/OBSE/ScriptUtils.cpp:308-311): `Eval_Integer` converts `double` operands to `SInt64` via x64 `cvttsd2si`, setting `l = INT64_MIN` (`0x8000000000000000`) and `r = -1`.",
+          "T3 (src/OBSE/ScriptUtils.cpp:316-317): `if (r != 0)` passes without checking `l == INT64_MIN && r == -1`; `l % r` executes signed 64-bit `cqo; idiv`, raising unhandled `0xC0000095` (`EXCEPTION_INT_OVERFLOW`) and crashing `Oblivion64.exe`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch standalone `Oblivion64.exe` into any save or new game (`coc TestingHall`).",
+            "Open the console (`~`) and run `eval (0 - (2 ^ 63)) % -1` (or `eval (2 ^ 63) % -1`)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000095` (`EXCEPTION_INT_OVERFLOW`) hardware fault at `Eval_Integer` (`src/OBSE/ScriptUtils.cpp:317`) terminating `Oblivion64.exe`.",
+          "falsifying_oracle": "`Eval_Integer` evaluates the expression to `0` (or logs an OBSE expression error) without raising `0xC0000095`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/ScriptUtils.cpp:Eval_Integer (lines 325-328)",
+            "reason": "`kOpType_LeftShift` (`l << r`) and `kOpType_RightShift` (`l >> r`) execute signed 64-bit shifts without guarding `0 <= r < 64` (C++ UB)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/ScriptUtils.cpp:kOpType_ModuloEquals",
+            "reason": "Compound modulo assignment (`%=`) must route through or replicate the same `l == INT64_MIN && r == -1` overflow guard."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE `Eval_Integer` 64-bit signed modulo traps with unhandled `0xC0000095` (`EXCEPTION_INT_OVERFLOW`) on `INT64_MIN % -1`\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-011` (`OBSE_RUNTIME`, `X64_PORT_ABI`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn 32-bit x86 builds, `SInt64` modulo (`l % r`) compiled to MSVC's `__allrem` software helper, which did not raise `#DE` on `INT64_MIN % -1`. On Windows x64, `Eval_Integer` (`src/OBSE/ScriptUtils.cpp:308-318`) converts `double` operands via `cvttsd2si`\u2014which yields `INT64_MIN` (`0x8000000000000000`) for exact `-2^63` as well as any out-of-range `double` (`>= 2^63`, `<= -2^63`, `Inf`, `NaN`)\u2014and executes hardware signed 64-bit `idiv` guarded only by `if (r != 0)`. When `l == INT64_MIN && r == -1`, `idiv` raises unhandled `0xC0000095` (`EXCEPTION_INT_OVERFLOW`).\n\n## Chronological Witness (`T0..T3`)\n- **T0:** Console or OBSE script evaluates `(0 - (2 ^ 63)) % -1` or `(2 ^ 63) % -1`.\n- **T1 (`src/OBSE/ScriptUtils.cpp:301`):** `pow(2.0, 63.0)` produces `9223372036854775808.0`.\n- **T2 (`src/OBSE/ScriptUtils.cpp:310-311`):** `lh->GetNumber()` converts via `cvttsd2si` to `SInt64` `INT64_MIN`; `rh->GetNumber()` converts to `-1`.\n- **T3 (`src/OBSE/ScriptUtils.cpp:316-317`):** `r != 0` passes and `l % r` traps with unhandled `0xC0000095`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe`, load any save or `coc TestingHall`.\n2. Open console and execute: `eval (0 - (2 ^ 63)) % -1`.\n3. **Confirming Oracle:** Immediate `0xC0000095` (`EXCEPTION_INT_OVERFLOW`) crash in `Eval_Integer`.\n4. **Falsifying Oracle:** Clean evaluation to `0` or script error message without process crash.\n\n## Proposed Fix & Ripple Surface\n- Guard `kOpType_Modulo` in `Eval_Integer` (`src/OBSE/ScriptUtils.cpp:316`): if `l == INT64_MIN && r == -1`, return `ScriptToken::Create(0.0)` without executing `l % r`.\n- Audit sibling shift arms (`ScriptUtils.cpp:325-328`, `kOpType_LeftShift`/`kOpType_RightShift`) for out-of-range shift counts (`r < 0 || r >= 64`) and `kOpType_ModuloEquals` (`%=`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d22-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: VarMap::State::Delete(varID) calls cache.Remove(varID) at VarMap.h:113 before delete var, and ArrayElement::Unset -> RemoveReference(&Data.num, ...) calls Get(*ref), which would overwrite a single-entry VarCache with the child array pointer.",
+          "2. Caller/Precondition defense (FP-004): Perhaps OBSE never permits a kDataType_Array element to contain Data.num == 0 or an unresolvable ArrayID, so RemoveReference always calls Get(nonZeroValidChildID) and overwrites VarCache.",
+          "3. Open-PR Deduplication defense: Open PR #71 refactors OBSE ArrayVarmod indices and serialization and might already fix VarCache invalidation."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. At VarMap.h:113-116, State::Delete executes cache.Remove(varID), then delete var BEFORE vars.erase(varID). Inside ArrayVar::~ArrayVar (ArrayVar.h:161-166) -> ArrayElement::Unset (ArrayVar.cpp:215-216), g_ArrayMap.GetOwningModIndex(m_owningArray) runs State::Get(varID) (VarMap.h:83-95), which misses cache, finds varID still in vars, and calls cache.Insert(varID, dying_var) (line 92). 2. ArrayElement::SetArray (ArrayVar.cpp:124-138) unconditionally sets m_dataType = kDataType_Array even when arr == 0 (e.g. assigning ar_Null or an uninitialized array_var, or holding a missing child ArrayID from an unloaded co-save mod); RemoveReference (ArrayVar.cpp:584) then calls Get(0) (or Get(missingID)), which returns NULL at VarMap.h:85/97 without touching cache, leaving cache poisoned with {varID, freed_var}. Furthermore, State::Insert (VarMap.h:103-106) writes vars[varID] = var without clearing/updating cache, so ID reuse immediately returns the freed ArrayVar* on the next Get(varID). 3. PR #71 does not touch src/OBSE/VarMap.h, and open-PR overlap is not a refutation."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE VarMap::State::Delete destroys ArrayVar before vars.erase, re-poisoning VarCache with freed ArrayVar* (UAF)",
+        "domain_classification": "Game Issue (viblivion) / Console / Script Dispatch",
+        "rule_id": "PB-002",
+        "invariant_axes": [
+          "TEARDOWN_ORDER",
+          "RAW_PTR_LIFETIME",
+          "OBSE_RUNTIME"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "OVERLAPS_OPEN_PR(#71)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/OBSE/ArrayVar.cpp:124-138): OBSE script constructs array `a` (`varID = 1`) and assigns an empty/`ar_Null` array element (`SetArray(0, modIdx)` sets `m_dataType = kDataType_Array`, `Data.num = 0`), then drops `a` so `varID = 1` becomes temporary.",
+          "T1 (src/OBSE/VarMap.h:108-115): On next frame `g_ArrayMap.Clean()` calls `VarMap::State::Delete(1)`, which runs `cache.Remove(1)` and then `delete var` while `vars[1]` is still present in `vars`.",
+          "T2 (src/OBSE/ArrayVar.h:161-166 & src/OBSE/ArrayVar.cpp:215-216): `ArrayVar::~ArrayVar()` invokes `arrElem->Unset()`, evaluating `g_ArrayMap.GetOwningModIndex(1)` -> `State::Get(1)` (`VarMap.h:90-93`), which finds `1` still in `vars` and calls `cache.Insert(1, dying_var)`.",
+          "T3 (src/OBSE/ArrayVar.cpp:582-584 & src/OBSE/VarMap.h:85,115-119): `RemoveReference(&Data.num, ...)` calls `Get(0)` (returns `NULL` without overwriting `cache`); `delete var` frees `ArrayVar*`, `vars.erase(1)` removes it from `vars` without clearing `cache`, and `SetIDAvailable(1)` recycles ID `1`.",
+          "T4 (src/OBSE/VarMap.h:86-89,103-106): Next `ar_Construct` reuses ID `1` via `State::Insert(1, newVar)` (which does not update `cache`), and the first `g_ArrayMap.Get(1)` (e.g. `ar_Size`) returns the freed `ArrayVar*` from `cache.Get(1)`, faulting with `0xC0000005` under `--guard-heap 1`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Launch `Oblivion64.exe` with `--guard-heap 1` and a minimal OBSE `.esp` quest/udf script (or multi-frame console sequence).",
+            "Frame 1: Execute `let a := ar_Construct Array`, `let a[0] := ar_Null` (or an uninitialized `array_var empty`), then `let a := ar_Null` so `OBSEHooks::OnFrame()` -> `g_ArrayMap.Clean()` deletes `a`.",
+            "Frame 2: Execute `let b := ar_Construct Array` followed by `let sz := ar_Size b` (or `ar_Dump b`)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` page-heap access violation reading freed `ArrayVar` memory returned by `VarMap::State::Get` (`src/OBSE/VarMap.h:86-88`).",
+          "falsifying_oracle": "`VarMap::State::Get(1)` resolves to the newly allocated `ArrayVar* b` with zero freed-page access across 10/10 `--guard-heap 1` runs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/VarMap.h:VarMap::State::Reset (lines 122-139)",
+            "reason": "Calls `cache.Reset()` before the destruction loop, then executes `delete iter->second` before `vars.erase(toErase)` without calling `cache.Reset()` after the loop, leaving `cache` holding a freed `ArrayVar*` whenever `Reset()` is invoked on a surviving `State`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/VarMap.h:VarMap::State::Insert (lines 103-106)",
+            "reason": "Writes `vars[varID] = var` without calling `cache.Remove(varID)` or updating `cache`, allowing stale `VarCache` entries to shadow newly inserted `Var*` pointers on ID reuse or co-save load."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE `VarMap::State::Delete` destroys `ArrayVar` before `vars.erase`, re-poisoning `VarCache` with freed `ArrayVar*` (UAF)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Console / Script Dispatch` |\n| **Rule / Axes** | `PB-002` (`TEARDOWN_ORDER`, `RAW_PTR_LIFETIME`, `OBSE_RUNTIME`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#71)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`VarMap::State::Delete(UInt32 varID)` (`src/OBSE/VarMap.h:108-120`) calls `cache.Remove(varID)` and then `delete var;` **before** `vars.erase(varID);`. During `ArrayVar::~ArrayVar()` (`src/OBSE/ArrayVar.h:158-167`), `ArrayElement::Unset()` (`src/OBSE/ArrayVar.cpp:213-220`) calls `g_ArrayMap.GetOwningModIndex(m_owningArray)` -> `State::Get(varID)`, which finds `varID` still in `vars` and re-inserts `{varID, dying_var}` into `VarCache` (`VarMap.h:92`). When the element holds `ArrayID == 0` (`ar_Null` or uninitialized `array_var`) or an unloaded/missing child `ArrayID`, `RemoveReference` calls `Get(*ref)` -> `NULL` without overwriting `VarCache`. `State::Delete` then frees `var`, erases `varID` from `vars`, and recycles `varID`, while `State::Insert` (`VarMap.h:103-106`) never invalidates `VarCache`, causing the next `Get(varID)` to return the freed `ArrayVar*`. Open PR `#71` leaves `VarMap.h` untouched.\n\n## Chronological Witness (`T0..T4`)\n- **T0 (`src/OBSE/ArrayVar.cpp:124-138`):** Script creates array `a` (`ID = 1`), stores `ar_Null`/empty `array_var` in `a[0]` (`m_dataType = kDataType_Array`, `Data.num = 0`), and drops `a`.\n- **T1 (`src/OBSE/VarMap.h:113-115`):** `g_ArrayMap.Clean()` -> `State::Delete(1)` clears `cache`, then executes `delete var` before `vars.erase(1)`.\n- **T2 (`src/OBSE/ArrayVar.cpp:216`, `src/OBSE/VarMap.h:92`):** `~ArrayVar()` -> `Unset()` -> `GetOwningModIndex(1)` -> `State::Get(1)` re-populates `cache` with `{1, dying_var}`.\n- **T3 (`src/OBSE/ArrayVar.cpp:584`, `src/OBSE/VarMap.h:116-119`):** `RemoveReference` calls `Get(0)` (no cache overwrite), `var` is freed, `vars.erase(1)` runs, and ID `1` is marked available with `cache` still holding `{1, freed_var}`.\n- **T4 (`src/OBSE/VarMap.h:86-89,103-106`):** Next `ar_Construct` reuses ID `1` (`State::Insert` leaves `cache` stale) and `ar_Size` / `Get(1)` dereferences freed `ArrayVar*`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Run `Oblivion64.exe --guard-heap 1` with a minimal OBSE `.esp` script.\n2. Frame 1: construct array `a`, assign `let a[0] := ar_Null`, clear `let a := ar_Null`.\n3. Frame 2 (after `OnFrame` `Clean()`): construct array `b` and evaluate `ar_Size b`.\n4. **Confirming Oracle:** Immediate `0xC0000005` UAF crash reading freed `ArrayVar` page.\n5. **Falsifying Oracle:** `ar_Size b` returns `0` cleanly with no freed-page access.\n\n## Proposed Fix & Ripple Surface\n- In `VarMap::State::Delete` (`src/OBSE/VarMap.h:110-117`), extract theowning mod index or erase/remove `varID` after `delete var` **and** call `cache.Remove(varID)` again after `vars.erase(varID)` (or pass `m_owningModIndex` directly to `ArrayElement::Unset` so `~ArrayVar` never re-queries `g_ArrayMap`).\n- Also call `cache.Remove(varID)` (or `cache.Insert(varID, var)`) inside `VarMap::State::Insert` (`VarMap.h:103-106`) and `cache.Reset()` at the end of `VarMap::State::Reset` (`VarMap.h:136`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81d22-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Platform/Win32 defense: Without a debugger or ProcessStrictHandleCheckPolicy active, Win32 CloseHandle(INVALID_HANDLE_VALUE) returns FALSE (ERROR_INVALID_HANDLE) rather than terminating Oblivion64.exe, and synchronous ReadFile zeroes *lpNumberOfBytesRead on valid handles.",
+          "2. Caller/Precondition defense (FP-004): Callers in Serialization.cpp might check GetRemain() before every ReadBuf call and only call Close() when Open()/Create() returned true.",
+          "3. Open-PR Deduplication defense: Open PR #144 already fixes IFileStream::Close and IFileStream::WriteBuf."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. On origin/main, IFileStream::Open (IFileStream.cpp:31) and Create (line 59) store INVALID_HANDLE_VALUE ((HANDLE)-1) directly in theFile, and IFileStream::Close (line 73) checks if (theFile) (true for -1) and calls CloseHandle(INVALID_HANDLE_VALUE), raising deterministic 0xC0000008 (STATUS_INVALID_HANDLE) under debuggers, AppVerifier, or StrictHandleCheck on every vanilla .ess load lacking a .obse file. 2. Serialization::s_currentFile (Serialization.cpp:61) calls Close() unconditionally at the start of every Open()/Create() and in ~IFileStream() (as does ReadModListFromSaveGame at InternalSerialization.cpp:53). Meanwhile, WriteBuf (lines 89-103) and ReadBuf (lines 80-87) leave DWORD bytesWritten/bytesRead uninitialized and return void while ignoring WriteFile/ReadFile failure and short byte counts (bytes != inLength), silently writing corrupt/truncated .obse co-saves on disk-full/locked writes and leaving caller destination buffers uninitialized on truncated .obse reads or invalid-handle reads. 3. Open-PR coverage is not a refutation, and PR #144 still leaves IFileStream::ReadBuf (lines 80-87) and SetOffset (lines 105-113) unchecked."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "OBSE IFileStream calls CloseHandle(INVALID_HANDLE_VALUE) on vanilla saves and ignores ReadBuf/WriteBuf I/O failures",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "OBSE_RUNTIME",
+          "SAVELOAD_SYMMETRY",
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "OVERLAPS_OPEN_PR(#144)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/OBSE/Serialization.cpp:61 & src/OBSE/common/IFileStream.cpp:27-43): Player loads any vanilla `.ess` save with no companion `.obse` co-save; `s_currentFile.Open(path)` calls `CreateFile(..., OPEN_EXISTING, ...)`, which fails and stores `theFile = INVALID_HANDLE_VALUE` (`(HANDLE)-1`).",
+          "T1 (src/OBSE/common/IFileStream.cpp:71-78): On the next save/load or exit (`~IFileStream`), `IFileStream::Close()` evaluates `if (theFile)` (`true` for `-1`) and executes `CloseHandle(INVALID_HANDLE_VALUE)`, raising `0xC0000008` (`STATUS_INVALID_HANDLE`) under a debugger or strict handle checks.",
+          "T2 (src/OBSE/common/IFileStream.cpp:89-103): During `.obse` co-save write (`HandleSaveGame`), `IFileStream::WriteBuf` leaves `DWORD bytesWritten` uninitialized and ignores `SetEndOfFile`/`WriteFile` failures and short writes, silently leaving a truncated/corrupt `.obse` co-save on disk.",
+          "T3 (src/OBSE/common/IFileStream.cpp:80-87): During `.obse` co-save read (`HandleLoadGame`, unfixed even in PR `#144`), `IFileStream::ReadBuf` leaves `DWORD bytesRead` uninitialized and ignores `ReadFile` failures and EOF short reads (`bytesRead < inLength`), leaving caller record headers/buffers uninitialized and corrupting `streamOffset` on failed reads."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Attach a Win32 debugger (`cdb.exe -g -c \"sxe ch; g\"` or Visual Studio / AppVerifier Handles) to unmodified `Oblivion64.exe`.",
+            "Load any vanilla `.ess` save file that does not have a companion `.obse` file in `Saves\\`, then load again or run `qqq`.",
+            "Companion ReadBuf check: place a truncated 24-byte `.obse` header/chunk fixture next to a test `.ess` save and load that save in `Oblivion64.exe --guard-heap 1`."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000008` (`STATUS_INVALID_HANDLE`) raised inside `IFileStream::Close` (`src/OBSE/common/IFileStream.cpp:75`) on the vanilla save load/exit path, and unchecked short-read execution in `IFileStream::ReadBuf` (`IFileStream.cpp:80-87`) on the truncated `.obse` fixture.",
+          "falsifying_oracle": "`IFileStream::Open` normalizes failed `CreateFile` handles so `CloseHandle(INVALID_HANDLE_VALUE)` is never invoked, and `ReadBuf`/`WriteBuf` detect and abort on short/failed Win32 I/O."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/OBSE/common/IFileStream.cpp:IFileStream::SetOffset (lines 105-113)",
+            "reason": "Ignores `SetFilePointerEx` failure return while unconditionally assigning `streamOffset = inOffset`, desynchronizing `streamOffset` from the OS file pointer."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/OBSE/InternalSerialization.cpp:ReadModListFromSaveGame (line 53) & src/OBSE/Serialization.cpp:s_currentFile (line 61)",
+            "reason": "Both `.ess`/`.obse` serialization entry points rely on `IFileStream::Open`, `ReadBuf`, `WriteBuf`, and `~IFileStream` `Close()` error propagation."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: OBSE `IFileStream` calls `CloseHandle(INVALID_HANDLE_VALUE)` on vanilla saves and ignores `ReadBuf`/`WriteBuf` I/O failures\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`OBSE_RUNTIME`, `SAVELOAD_SYMMETRY`, `BUFFER_ARITHMETIC`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#144)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nOn `origin/main`, `IFileStream::Open` and `IFileStream::Create` (`src/OBSE/common/IFileStream.cpp:27-68`) store Win32 `CreateFile`'s `INVALID_HANDLE_VALUE` (`(HANDLE)-1`) directly in `theFile`, while `IFileStream::Close` (`lines 71-78`) tests `if (theFile)` (true for `-1`) and calls `CloseHandle(INVALID_HANDLE_VALUE)` on every vanilla `.ess` load without an `.obse` co-save. In addition, `IFileStream::ReadBuf` and `IFileStream::WriteBuf` (`lines 80-103`) declare uninitialized `DWORD bytesRead` / `bytesWritten` and ignore `ReadFile` / `WriteFile` failures and short transfers (`bytes != inLength`). Open PR `#144` fixes `Close` and `WriteBuf`, but leaves `ReadBuf` and `SetOffset` unpatched.\n\n## Chronological Witness (`T0..T3`)\n- **T0 (`src/OBSE/Serialization.cpp:61`, `IFileStream.cpp:31`):** Loading a vanilla `.ess` save without a `.obse` file sets `s_currentFile.theFile = INVALID_HANDLE_VALUE`.\n- **T1 (`src/OBSE/common/IFileStream.cpp:73-76`):** Subsequent `Open`/`Create`/`Close`/`~IFileStream` runs `CloseHandle(INVALID_HANDLE_VALUE)`, raising `0xC0000008` (`STATUS_INVALID_HANDLE`) under a debugger or strict handle policy.\n- **T2 (`src/OBSE/common/IFileStream.cpp:89-103`):** Failed or partial `WriteFile` in `WriteBuf` silently produces a truncated `.obse` co-save.\n- **T3 (`src/OBSE/common/IFileStream.cpp:80-87`):** Failed or short `ReadFile` in `ReadBuf` leaves caller buffers uninitialized and adds uninitialized `bytesRead` on invalid-handle failure.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe` under `cdb.exe -g -c \"sxe ch; g\"` (or Visual Studio debugger), load any vanilla `.ess` lacking a `.obse` file, then run `qqq`.\n2. **Confirming Oracle:** `0xC0000008` (`STATUS_INVALID_HANDLE`) at `IFileStream::Close`.\n3. **Falsifying Oracle:** Zero invalid-handle exceptions and clean error throw/abort on truncated `.obse` `ReadBuf`.\n\n## Proposed Fix & Ripple Surface\n- Guard `INVALID_HANDLE_VALUE` in `IFileStream::Close` (and normalize `theFile = NULL` on failed `Open`/`Create`), initialize `DWORD bytesRead = 0` / `bytesWritten = 0`, validate `ReadFile`/`WriteFile` return values and `bytes == inLength` in both `ReadBuf` and `WriteBuf`, and check `SetFilePointerEx` in `IFileStream::SetOffset` (`IFileStream.cpp:105-113`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5pl-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/List-Structure defense: Pre-fetching plist = plist->m_pkNext before removing the current actor from a singly-linked list normally keeps plist valid because only the removed actor's own node is deleted.",
+          "2. Caller/World-State defense (FP-004): Perhaps followers escorting the player are always already in PROCESS_TYPE_HIGH with 3D loaded, or TESObjectCELL::AddReference never synchronously invokes Actor::MovetoHigh() during PlayerCharacter::FastTravel.",
+          "3. Upstream Deduplication defense: Issue S-132 already touches Actor::MoveActorAndFollowers."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. ReferenceProcessList stores its head node inline as BSSimpleList<MobileObject*> MobList (ReferenceProcessList.cpp:359-361). When the moving actor sits at head (pprev == nullptr), MobList.RemoveHead() (BSSimpleList.inl:117-127) shifts pkNext->m_item into the inline head and executes delete pkNext\u2014freeing MobList.m_pkNext, which is the exact Node2 pointer pre-fetched into plist at ProcessLists.cpp:884! (Even for a non-head actor, if its ExtraFollower sub-follower occupies plist, pprev->Remove deletes plist directly.) 2. Followers/escorts left in an unloaded interior or distant cell reside in MIDDLE_HIGH, MIDDLE_LOW, or LOW without 3D (!apRef->Get3D()); during FastTravel (PlayerCharacter.cpp:8005), MoveActorAndFollowers -> MoveRefToNewSpace -> TESObjectCELL::AddReference (TESObjectCELL.cpp:5185) synchronously calls MovetoHigh() because the player's destination cell is loaded and attached and !pPlayer->IsSleepingorResting(). Sibling ProcessLists::Update3DAfterResting (ProcessLists.cpp:3472) explicitly restarts its walk for this exact reason. 3. S-132 tracks null process/animation derefs inside MoveActorAndFollowers, not the caller's BSSimpleList UAF in MoveActorsToReference."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "ProcessLists::MoveActorsToReference dereferences freed BSSimpleList node after synchronous MovetoHigh() shift-delete (UAF)",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-009",
+        "invariant_axes": [
+          "ITERATOR_INVALIDATION",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (World state): A follower/escort NPC `A` without loaded 3D sits at the inline head (`&MobList`) of `MIDDLE_HIGH`, `MIDDLE_LOW`, or `LOW` `ReferenceProcessList`, followed by at least one heap-allocated list node `Node2` (`MobList.m_pkNext`) holding another actor `B`.",
+          "T1 (src/Oblivion/AI/PlayerCharacter.cpp:8005 & src/Oblivion/AI/ProcessLists.cpp:879-884): Player fast-travels in Cyrodiil (`!pPlayer->bInSEWorld`) to a loaded destination marker `apMarker`; `MoveActorsToReference` reads `pactor = A` from `&MobList` and pre-fetches `plist = Node2`.",
+          "T2 (src/Oblivion/AI/ProcessLists.cpp:896 -> src/Oblivion/AI/Actor.cpp:9281 -> src/TESShared/TESObjectCELL.cpp:5185): `A->MoveActorAndFollowers(apMarker)` moves `A` via `MoveRefToNewSpace` into the loaded destination cell (`AddReference`); because `!A->Get3D()`, `AddReference` synchronously invokes `A->MovetoHigh()`.",
+          "T3 (src/Oblivion/AI/ReferenceProcessList.cpp:359 & src/TESShared/BSSimpleList.inl:119-124): `MovetoHigh()` removes `A` from its old `ReferenceProcessList` via `MobList.RemoveHead()`, which copies `B` into inline `MobList` and executes `delete Node2`.",
+          "T4 (src/Oblivion/AI/ProcessLists.cpp:880): Next loop check `while (plist && plist->GetItem())` reads `Node2->m_item` from the freed `Node2` heap allocation, faulting with `0xC0000005` under `--guard-heap 1` (and skipping `B` shifted into `&MobList`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "Launch `Oblivion64.exe --guard-heap 1` in Cyrodiil and recruit a vanilla follower/escort NPC (e.g., Martin Septim / Jauffre during `MQ03`/`MQ04` inside `WeynonPrioryHouse` alongside another interior NPC so `MIDDLE_HIGH` has `>= 2` entries with the follower at list head).",
+            "Exit `WeynonPrioryHouse` to `WeynonPrioryExterior` so the follower remains inside the interior (`MIDDLE_HIGH`), then open console and run `pcb` to ensure the interior follower's 3D is unloaded (`Get3D() == nullptr`).",
+            "Open the world map and Fast Travel to Chorrol (or another discovered Cyrodiil map marker)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` page-heap access violation at `ProcessLists::MoveActorsToReference` (`src/Oblivion/AI/ProcessLists.cpp:880`) reading freed `BSSimpleList<MobileObject*>` `Node2`.",
+          "falsifying_oracle": "Fast travel completes cleanly across 10/10 `--guard-heap 1` runs with the head non-3D `MIDDLE_HIGH`/`LOW` follower promoted to `HIGH` and zero freed-node reads."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::MoveFollowersOnToPlayer (lines 718-731)",
+            "reason": "Pre-fetches `plist = plist->m_pkNext` on `PROCESS_TYPE_HIGH` before calling `pactor->MoveActorAndFollowers(pPlayer)` without guarding against list mutation."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:ProcessLists::MoveActorsToJailMarker (lines 3354-3368) & ProcessLists::Update3DAfterResting (lines 3470-3472)",
+            "reason": "Both sibling `ReferenceProcessList` walkers trigger `TESObjectCELL::AddReference` -> `Actor::MovetoHigh()` and explicitly restart `plist` from head when list membership changes."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: `ProcessLists::MoveActorsToReference` dereferences freed `BSSimpleList` node after synchronous `MovetoHigh()` shift-delete (UAF)\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-009` (`ITERATOR_INVALIDATION`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`ProcessLists::MoveActorsToReference` (`src/Oblivion/AI/ProcessLists.cpp:867-898`) walks `HIGH`, `MIDDLE_HIGH`, `MIDDLE_LOW`, and `LOW` `ReferenceProcessList`s, pre-fetching `plist = plist->m_pkNext` (`line 884`) before calling `pactor->MoveActorAndFollowers(apMarker)` (`line 896`). For any follower lacking loaded 3D (`MIDDLE_HIGH` in an unloaded cell, `MIDDLE_LOW`, or `LOW`), `MoveActorAndFollowers` -> `TESObjectREFR::MoveRefToNewSpace` -> `TESObjectCELL::AddReference` (`src/TESShared/TESObjectCELL.cpp:5185`) synchronously calls `MovetoHigh()`, removing the actor from its old `ReferenceProcessList`. Because `ReferenceProcessList::MobList` has an inline head node, removing the head actor invokes `BSSimpleList::RemoveHead()` (`src/TESShared/BSSimpleList.inl:117-127`), which shifts `Node2->m_item` into `&MobList` and **deletes `Node2`**\u2014the exact pointer pre-fetched into `plist` (and removing a sub-follower occupying `plist` likewise frees `plist`). Line 880 then dereferences freed `plist->GetItem()`.\n\n## Chronological Witness (`T0..T4`)\n- **T0:** Follower `A` (no 3D) occupies `&MobList` head of `MIDDLE_HIGH`/`MIDDLE_LOW`/`LOW` with `Node2` (`Actor B`) at `MobList.m_pkNext`.\n- **T1 (`src/Oblivion/AI/ProcessLists.cpp:879-884`):** Fast travel calls `MoveActorsToReference(apMarker)`; iteration 1 reads `pactor = A` and caches `plist = Node2`.\n- **T2 (`src/Oblivion/AI/ProcessLists.cpp:896`, `TESObjectCELL.cpp:5185`):** `A->MoveActorAndFollowers(apMarker)` moves `A` into the loaded destination cell, synchronously calling `A->MovetoHigh()`.\n- **T3 (`src/Oblivion/AI/ReferenceProcessList.cpp:359`, `BSSimpleList.inl:123`):** `MobList.RemoveHead()` shifts `B` into `&MobList` and executes `delete Node2`.\n- **T4 (`src/Oblivion/AI/ProcessLists.cpp:880`):** `plist->GetItem()` reads freed `Node2` (`0xC0000005` under `--guard-heap 1`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe --guard-heap 1`, leave an active follower (e.g. Martin/Jauffre) at the head of `MIDDLE_HIGH` inside an interior containing `>= 2` `MIDDLE_HIGH` actors, step outside to Cyrodiil exterior, and run `pcb` in console so interior 3D unloads.\n2. Fast travel via the world map to another Cyrodiil marker.\n3. **Confirming Oracle:** `0xC0000005` page-heap AV at `ProcessLists::MoveActorsToReference` (`ProcessLists.cpp:880`).\n4. **Falsifying Oracle:** Fast travel completes cleanly with zero freed-node reads.\n\n## Proposed Fix & Ripple Surface\n- Snapshot matching actors into a temporary list/array before calling `MoveActorAndFollowers`, or restart `plist = pList->GetHead()` whenever `pactor->GetCurrentProccesType() != i` or list length changes (matching `ProcessLists::MoveActorsToJailMarker` at `ProcessLists.cpp:3354-3368` and `Update3DAfterResting` at `ProcessLists.cpp:3470-3472`, and audit `MoveFollowersOnToPlayer` at `ProcessLists.cpp:718-731`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c4hpb-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. ABI / Null-this Guard Defense (FP-011): On Windows MSVC x64, if TESPackage::GetHorseFlag() is a non-virtual single-inheritance method that explicitly checks `if (this)` or `this ? ... : false` (like bhkUnaryAction::operator*() in S-11 or NiTSimpleList::ItemsInList()), calling `!this->pCurrentPackage->GetHorseFlag()` with `pCurrentPackage == nullptr` passes `rcx == 0` and returns cleanly without a 0xC0000005 crash.",
+          "2. Caller / Fallback-Package Precondition Defense (FP-004): If `Actor::GetPackage()` always synthesizes or returns a non-null default fallback Wander/Explore `TESPackage*` whenever an actor's package list is empty or no scheduled package matches, `LowProcess::SetCurrentPackage` (`LowProcess.cpp:3768-3771`) would never assign `this->pCurrentPackage = nullptr`.",
+          "3. Lifecycle / Return-Value Defense: In `HighProcess::Update` (`HighProcess.cpp:6069`), `CheckforNewPackage(apActor, ended)` gates the `GetHorseFlag()` call, though `LowProcess::CheckforNewPackage` (`LowProcess.cpp:2690-2707`) returns `true` when transitioning from non-null `ppack` to `pCurrentPackage == nullptr`, while `ProcessFollow:5935` and `ProcessEscort:6640` ignore the return value altogether."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "Block 3 proves that `ProcessFollow` (`HighProcess.cpp:5932-5936`), `Update` (`HighProcess.cpp:6069`), and `ProcessEscort` (`HighProcess.cpp:6640-6641`) all invoke `this->pCurrentPackage->GetHorseFlag()` without a null check on `this->pCurrentPackage`, and `LowProcess::SetCurrentPackage` (`LowProcess.cpp:3769`) explicitly tests `(!pnewPackage || ...)` implying `apActor->GetPackage()` can return `nullptr`. However, Block 3 omits the body of `TESPackage::GetHorseFlag()` and `Actor::GetPackage()`. Under FP-011, whether `TESPackage::GetHorseFlag()` is virtual/unconditional vs `if (this)`-guarded (and whether `Actor::GetPackage()` can actually return `nullptr`) is strictly decisive between `MINT_S_ISSUE` and `REFUTED`."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/TESShared/TESPackage.h",
+          "symbol_or_lines": "TESPackage::GetHorseFlag (also check TESPackage.cpp if defined out-of-line)",
+          "decisive_question": "Is TESPackage::GetHorseFlag() non-virtual with an `if (this)` null guard (refuting Windows x64 crash claims under FP-011), or does it unconditionally read `this` / dispatch virtually?"
+        },
+        {
+          "path": "src/Oblivion/AI/Actor.cpp",
+          "symbol_or_lines": "Actor::GetPackage",
+          "decisive_question": "Can Actor::GetPackage() return nullptr when an actor has no qualifying packages in its package list, or does it unconditionally synthesize/return a non-null fallback TESPackage* (FP-004)?"
+        }
+      ]
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-10",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Preprocessor / Debug-Toggle Defense (FP-003): `Interface::PrintLine` debug telemetry might be compiled out in Release/VIBLIVION builds or gated behind a console debug mode before formatting occurs.",
+          "2. Input Length Precondition Defense (FP-004): `GetFullName()` strings might be capped below ~140 bytes by `TESFullName`, `.esp` loaders, or console parser buffers so two names plus static prose never exceed `char string[300]`.",
+          "3. CRT Overload Defense: MSVC `_CRT_SECURE_CPP_OVERLOAD_STANDARD_NAMES` might rewrite `sprintf(string, ...)` into bounded `sprintf_s`.",
+          "4. Upstream Deduplication Defense: Fixed-buffer `sprintf` crashes were previously filed under `G-174`, `G-188`, `S-98`, and `S-146`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Preprocessor/toggle defense refuted: `HighProcess::RunDetection` (`HighProcess.cpp:10942-10951`) has zero `#ifdef _DEBUG` or `Interface::GetTargetREFR()` guards; `sprintf(string, \"%s sees %s at %d \", ...)` executes unconditionally in normal gameplay before `Interface::PrintLine(string)` checks any display state, and the six sibling sites (`8455, 9523, 9551, 9750, 9893, 9935`) execute whenever `Interface::GetTargetREFR() == apActor`. 2. Length defense refuted: `TESFullName::SetFullName` (`TESFullName.h:43`) stores unbounded `BSStringT<char>` strings (up to 65,535 bytes from `.esp` `FULL` subrecords, `SetActorFullName` at `TESScriptFunctions.cpp:7323`, or integrated x64 OBSE `SetName`), and two 170-byte actor names (`340 + 13 = 353` bytes) overflow `char string[300]` even within single-line console input limits. 3. CRT defense refuted: `viblivion` compiles unbounded `sprintf` without secure template overloads, matching confirmed `/GS` `0xC0000409` crashes `G-174` and `G-188`. 4. Dedup defense refuted: None of `G-174`, `G-188`, `S-98`, or `S-146` cover `HighProcess.cpp`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::RunDetection and AI debug-print paths overflow 300-byte stack buffers via unbounded sprintf of GetFullName()",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/TESShared/TESFullName.h:43, src/TESShared/TESScriptFunctions.cpp:7323): TESFullName::SetFullName stores arbitrary-length BSStringT<char> names from .esp FULL subrecords, SetActorFullName, or OBSE SetName (e.g., 170 chars each on an NPC and pPlayer, or >= 290 chars on one actor/object).",
+          "T1 (src/Oblivion/AI/HighProcess.cpp:10942-10945): During normal gameplay (without console target selection), an un-alarmed, non-fleeing, out-of-combat HighProcess NPC detects pTarget with a non-empty DT_DETECTION topic and enters the detection-comment block in HighProcess::RunDetection.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:10946-10948): HighProcess::RunDetection allocates `char string[300]` on the stack and calls unbounded `sprintf(string, \"%s sees %s at %d \", apActor->GetFullName(), pTarget->GetFullName(), elevel)`, writing > 300 bytes past the stack buffer before `Interface::PrintLine(string)` runs.",
+          "T3 (src/Oblivion/AI/HighProcess.cpp:10951): Stack frame corruption trips the MSVC x64 `/GS` security cookie check on return, terminating Oblivion64.exe with `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`); six sibling `char string[300]` `sprintf` sites (`HighProcess.cpp:8455, 9523, 9551, 9750, 9893, 9935`) crash identically when `Interface::GetTargetREFR() == apActor`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [],
+          "fixture_requirements": "NONE",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe from any save near an un-alarmed non-hostile NPC (e.g., `coc ICWaterfront` near a citizen or guard).",
+            "2. Open console and run: `player.SetActorFullName \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"` (170 chars).",
+            "3. Select a nearby wandering NPC in console (or `prid <refID>`), run `SetActorFullName \"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"` (170 chars), then deselect the console target so `Interface::GetTargetREFR()` is null.",
+            "4. Close console and sneak/move into the NPC's line of sight until a detection notice (`DT_DETECTION`) triggers `HighProcess::RunDetection` (or leave the NPC selected in console while it wanders to hit `HighProcess.cpp:9893` / `9935`)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN` `/GS` cookie fault) in `HighProcess::RunDetection` (or `HighProcess::ProcessWander` / `ProcessWanderOneHour` / `Update` on the console-selected path).",
+          "falsifying_oracle": "Both 170-char actor names remain intact (`340+` combined bytes), `DT_DETECTION` greeting and console-selected wander steps execute, and Oblivion64.exe survives cleanly because formatting truncated output below 300 bytes."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:8455 (HighProcess::Update)",
+            "reason": "Formats unbounded `apActor->GetFullName()` and `PackageTypeNames[...]` into `char string[300]` via `sprintf` when `Interface::GetTargetREFR() == apActor`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:9523,9551 (HighProcess::ProcessWanderOneHour)",
+            "reason": "Two `char string[300]` `sprintf` calls formatting `apActor->GetFullName()` and `pObject->GetFullName()` when `Interface::GetTargetREFR() == apActor`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:9750,9893,9935 (HighProcess::ProcessWander)",
+            "reason": "Three `char string[300]` `sprintf` calls formatting `apActor->GetFullName()` plus `ptalkactor->GetFullName()` or `pObject->GetFullName()` when `Interface::GetTargetREFR() == apActor`."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp & src/Oblivion/AI/LowProcess.cpp (Interface::PrintLine callers)",
+            "reason": "Sibling AI process classes sharing vanilla `char string[N]` + `sprintf(..., GetFullName())` debug logging alongside G-174, G-188, S-98, and S-146."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::RunDetection and AI debug-print paths overflow 300-byte stack buffers via unbounded sprintf of GetFullName()\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`TESFullName::SetFullName` (`src/TESShared/TESFullName.h:43`) stores arbitrary-length `BSStringT<char>` names from `.esp` `FULL` subrecords, `SetActorFullName` (`src/TESShared/TESScriptFunctions.cpp:7323`), or integrated x64 OBSE `SetName`. Seven sites in `src/Oblivion/AI/HighProcess.cpp` format one or two unbounded `GetFullName()` strings into fixed 300-byte stack buffers (`char string[300]`) using unbounded `sprintf`. Critically, `HighProcess::RunDetection` (`HighProcess.cpp:10946-10948`) executes unconditionally during normal gameplay (no console selection or debug mode required) whenever an NPC speaks a `DT_DETECTION` comment, corrupting the stack and triggering an immediate MSVC x64 `/GS` `0xC0000409` crash when combined actor and target names exceed ~285 bytes.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/TESShared/TESFullName.h:43`, `src/TESShared/TESScriptFunctions.cpp:7323`):** `SetFullName` assigns >= 170-byte names on an NPC and `pPlayer` (or a >= 290-byte name via `.esp` `FULL` / OBSE `SetName`).\n- **T1 (`src/Oblivion/AI/HighProcess.cpp:10942-10945`):** An un-alarmed, non-fleeing, out-of-combat `HighProcess` NPC detects `pTarget` with a non-empty `DT_DETECTION` topic.\n- **T2 (`src/Oblivion/AI/HighProcess.cpp:10946-10948`):** `sprintf(string, \"%s sees %s at %d \", apActor->GetFullName(), pTarget->GetFullName(), elevel)` writes > 300 bytes past `char string[300]`.\n- **T3 (`src/Oblivion/AI/HighProcess.cpp:10951`):** `/GS` stack cookie verification faults with `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe` from any save near an un-alarmed NPC (e.g., `coc ICWaterfront`).\n2. In console, set 170-char names on `player` and a nearby NPC via `SetActorFullName`, then clear console selection.\n3. Close console and sneak in front of the NPC until a `DT_DETECTION` comment runs.\n- **Confirming Oracle:** Immediate `0xC0000409` crash in `HighProcess::RunDetection`.\n- **Falsifying Oracle:** `DT_DETECTION` comment executes cleanly with 340+ combined name bytes without stack fault.\n\n## Proposed Fix & Ripple Surface\nReplace `sprintf(string, ...)` with `snprintf(string, sizeof(string), ...)` across all seven `char string[300]` sites in `src/Oblivion/AI/HighProcess.cpp` (`8455`, `9523`, `9551`, `9750`, `9893`, `9935`, `10947`) and audit sibling `Interface::PrintLine` buffers in `MiddleHighProcess.cpp` and `LowProcess.cpp`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-11",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. INI / Feature Reachability Defense (FP-003 / FP-004): `bHealthBarShowing` defaults to `0` in default `Oblivion.ini`, so `Actor::GetShowHealthBar()` returns `false` unless enabled by the user's INI, console `SetINI`, or an OBSE mod.",
+          "2. RenderThread Lock / Barrier Defense: `HighProcess::UpdateHealthBar` (`HighProcess.cpp:5028, 5047`) or `HighProcess::~HighProcess` (`HighProcess.cpp:7795`) might already run while `RenderThread` is idle or synchronized by an outer barrier.",
+          "3. Null-this / Parent Lifecycle Defense (FP-011): At `HighProcess.cpp:5028`, `this->spHealthBarNode->GetParent()->DetachChild(...)` might survive `GetParent() == nullptr` if `NiNode::DetachChild` checked `if (this)` or if `m_pkParent` could never become null while `spHealthBarNode` is non-null.",
+          "4. Upstream Deduplication Defense: Open PR `#115` (`gnarlyman/viblivion#16`) addresses `RenderThreadTouch` in `HighProcess.cpp`, and `S-143` touches `~HighProcess`."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. INI defense only moderates severity to `MEDIUM` rather than refuting reachability: `Actor::GetShowHealthBar()` (`Actor.cpp:10740`) is live runtime code controlled by standard INI setting `bHealthBarShowing` (`Oblivion.ini` / `SetINI \"bHealthBarShowing:GamePlay\" 1` / OBSE `SetNumericINISetting`). 2. RenderThread barrier defense refuted: `HighProcess` AI ticks execute on the main thread concurrently with async `RenderThread` world culling/drawing, which is why sibling `HighProcess::UpdateWadingWater` (`HighProcess.cpp:2354-2358`) explicitly requires `RenderThreadTouch(RT_TOUCH_GRASS_WATER)`; neither `UpdateHealthBar` (`HighProcess.cpp:5028, 5047`), `~HighProcess` (`HighProcess.cpp:7795`), nor `NiNode::DetachChild` (`NiNode.cpp:216-230`) acquires any lock or calls `RenderThreadTouch`. 3. Null-this defense refuted: `HighProcess.cpp:7794` explicitly checks `if (this->spHealthBarNode->GetParent())` proving `m_pkParent` can be cleared by 3D detach/reset while `spHealthBarNode` persists, whereas `HighProcess.cpp:5028` omits that check and `NiNode::DetachChild` (`NiNode.cpp:218`) is virtual and unconditionally reads `m_kChildren.GetSize()` (`FP-011` does not apply). 4. Dedup defense refuted: Open PR `#115` (`gnarlyman/viblivion#16`) patches `UpdateWadingWater` only, leaving `UpdateHealthBar` and `~HighProcess` unguarded (`OVERLAPS_OPEN_PR(#115)_STILL_PRESENT`), and `S-143` covers player `Resurrect`."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::UpdateHealthBar and ~HighProcess mutate live world NiNode::m_kChildren without RenderThreadTouch and omit GetParent() null check on fade-out",
+        "domain_classification": "Game Issue (viblivion) / Rendering / Vulkan / Shader",
+        "rule_id": "PB-008",
+        "invariant_axes": [
+          "CONCURRENCY_LOCKFREE",
+          "RENDER_RESOURCE",
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "OVERLAPS_OPEN_PR(#115)_STILL_PRESENT",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/Actor.cpp:10740): With `bHealthBarShowing=1` set via `Oblivion.ini` or console/OBSE, `Actor::GetShowHealthBar()` returns `true` for any damaged alive non-player `HighProcess` actor in view.",
+          "T1 (src/Oblivion/AI/HighProcess.cpp:5041-5047): On the main-thread AI tick (concurrent with async `RenderThread` culling/drawing `Main::spWorldRoot`), `HighProcess::UpdateHealthBar` allocates `spHealthBarNode` and calls `((NiNode*)apActor->Get3D())->AttachChild(spHealthBarNode, true)` without `RenderThreadTouch`, racing `RenderThread` reads of `m_kChildren.m_pBase` on array reallocation.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:5026-5030, 7792-7796; src/Gamebryo2.0/CORELIBS/NiMain/NiNode.cpp:216-226): When the health bar finishes fading out (`fdelta < 0.0f` at `:5026`) or the `HighProcess` destructs/demotes (`:7795`), `DetachChild` mutates `m_kChildren.RemoveAt(i)` without `RenderThreadTouch` and `spHealthBarNode = 0` frees the `NiBillboardNode` while `RenderThread` traverses `m_kChildren`; furthermore, `:5028` omits `if (this->spHealthBarNode->GetParent())` (present at `:7794`), dereferencing null if the actor's 3D detached children during fade-out.",
+          "T3: Concurrent `RenderThread` traversal reads freed `m_kChildren.m_pBase` or freed `spHealthBarNode` under `--guard-heap 1` (or main thread faults on null `GetParent()` at `:5028`), crashing `Oblivion64.exe` with `0xC0000005`."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "2-core affinity (0x3) with bHealthBarShowing=1 and uncapped FPS",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe (under `--guard-heap 1` and 2-core affinity `0x3` in QA, or standalone at uncapped FPS) and load/teleport to an NPC-populated cell (`coc TestingHall` or `coc ICMarketDistrict`).",
+            "2. In console, enable floating health bars and fast fade-out: `SetINI \"bHealthBarShowing:GamePlay\" 1` and `SetINI \"fHealthBarFadeOutSpeed:GamePlay\" 0.05`.",
+            "3. Damage 10-15 visible NPCs slightly (`ModAV health -5`) so `UpdateHealthBar` attaches `spHealthBarNode` to each actor's live `Get3D()` `NiNode`.",
+            "4. Run a console/`@repro` loop rapidly toggling those NPCs between damaged and full health (`ModAV health 5` / `ModAV health -5`) and invoking `Reset3DState` across 60 seconds of uncapped-FPS camera motion so `AttachChild`/`DetachChild` race `RenderThread` scenegraph culling (and exercise fade-out after 3D reset)."
+          ],
+          "confirming_oracle": "Deterministic `0xC0000005` access violation on `RenderThread` reading freed `NiTArray` `m_pBase` or `NiBillboardNode` under `--guard-heap 1`, or main-thread `0xC0000005` null dereference at `HighProcess::UpdateHealthBar` (`HighProcess.cpp:5028`) / `NiNode::DetachChild` (`NiNode.cpp:218`).",
+          "falsifying_oracle": "0 crashes across 10 full 60-second `--guard-heap 1` stress runs, with `RenderThread` proven blocked during all `UpdateHealthBar` and `~HighProcess` calls and `spHealthBarNode->GetParent()` never null at line 5028."
+        },
+        "ripple_targets": [
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:7792-7796 (HighProcess::~HighProcess)",
+            "reason": "Detaches `spHealthBarNode` from `spHealthBarNode->GetParent()` during process destruction/demotion without calling `RenderThreadTouch`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:2354-2358 (HighProcess::UpdateWadingWater)",
+            "reason": "Sibling AI-tick scenegraph mutation site patched with `RenderThreadTouch` in open PR #115 (`gnarlyman/viblivion#16`)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp & src/Oblivion/AI/MiddleHighProcess.cpp (Get3D() AttachChild/DetachChild sites)",
+            "reason": "Sibling main-thread AI/actor 3D scenegraph mutations running concurrently with async `RenderThread` (alongside S-53 and S-54)."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::UpdateHealthBar and ~HighProcess mutate live world NiNode::m_kChildren without RenderThreadTouch and omit GetParent() null check on fade-out\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Rendering / Vulkan / Shader` |\n| **Rule / Axes** | `PB-008` (`CONCURRENCY_LOCKFREE`, `RENDER_RESOURCE`, `RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `OVERLAPS_OPEN_PR(#115)_STILL_PRESENT` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nWhen `bHealthBarShowing=1` is enabled (`src/Oblivion/AI/Actor.cpp:10740`), `HighProcess::UpdateHealthBar` (`src/Oblivion/AI/HighProcess.cpp:5028, 5047`) attaches and detaches `spHealthBarNode` (`NiBillboardNode`) directly on the live world `apActor->Get3D()` `NiNode` during main-thread AI updates without calling `RenderThreadTouch(...)`, and `HighProcess::~HighProcess` (`HighProcess.cpp:7795`) similarly calls `DetachChild` without `RenderThreadTouch`. Because `NiNode::AttachChild` and `NiNode::DetachChild` (`src/Gamebryo2.0/CORELIBS/NiMain/NiNode.cpp:216-230`) mutate/reallocate `m_kChildren` without synchronization while async `RenderThread` concurrently traverses the world scenegraph, `RenderThread` can UAF freed `m_kChildren.m_pBase` slabs or the freed `NiBillboardNode`. In addition, `UpdateHealthBar` (`HighProcess.cpp:5028`) omits the `if (this->spHealthBarNode->GetParent())` null check present in `~HighProcess` (`HighProcess.cpp:7794`). Open PR `#115` (`gnarlyman/viblivion#16`) guards `HighProcess::UpdateWadingWater` but leaves both health-bar sites unguarded.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/Actor.cpp:10740`):** `bHealthBarShowing=1` enables `GetShowHealthBar()` for damaged non-player `HighProcess` actors in frustum.\n- **T1 (`src/Oblivion/AI/HighProcess.cpp:5047`):** `UpdateHealthBar` calls `((NiNode*)apActor->Get3D())->AttachChild(spHealthBarNode, true)` without `RenderThreadTouch` while `RenderThread` culls the world scenegraph.\n- **T2 (`src/Oblivion/AI/HighProcess.cpp:5028, 7795`, `NiNode.cpp:224`):** Fade-out completion (`:5028`, also lacking `GetParent()` null guard) or `~HighProcess` (`:7795`) calls `DetachChild` (`m_kChildren.RemoveAt(i)`) without `RenderThreadTouch` and drops `spHealthBarNode = 0`.\n- **T3:** Concurrent `RenderThread` traversal reads freed `m_pBase` / `NiBillboardNode` (or `:5028` faults on null `GetParent()`), crashing with `0xC0000005`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n1. Launch `Oblivion64.exe` (with `--guard-heap 1` and affinity `0x3` in QA) at uncapped FPS in an NPC-dense cell (`coc ICMarketDistrict`).\n2. Run console `SetINI \"bHealthBarShowing:GamePlay\" 1` and `SetINI \"fHealthBarFadeOutSpeed:GamePlay\" 0.05`.\n3. Damage 10-15 visible NPCs (`ModAV health -5`) and rapidly cycle `ModAV health 5` / `ModAV health -5` and `Reset3DState` while panning the camera for 60s.\n- **Confirming Oracle:** `0xC0000005` AV on `RenderThread` reading freed `m_kChildren` / `NiBillboardNode` or main-thread null deref at `HighProcess.cpp:5028`.\n- **Falsifying Oracle:** 0 crashes across 10 runs with proven render synchronization.\n\n## Proposed Fix & Ripple Surface\nSynchronize `AttachChild` / `DetachChild` in `HighProcess::UpdateHealthBar` (`5028`, `5047`) and `HighProcess::~HighProcess` (`7795`) with `RenderThreadTouch(...)`, add `if (this->spHealthBarNode->GetParent())` before `DetachChild` at `HighProcess.cpp:5028`, and coordinate with open PR `#115`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5bl-01",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Deferred Actor Deletion Defense (Lifecycle Rescue on Variant A): If `DeleteFullActorCopy` (and OBSE `DeleteReference`) only marks the cloned `0xFFxxxxxx` actor deleted and queues it for end-of-frame garbage collection rather than executing `delete` synchronously inside `ptarget->RunScript()`, then sibling `Actor*` pointers in `pTempList` remain allocated throughout `LowProcess::UpdateFollowers` (`LowProcess.cpp:2423-2454`).",
+          "2. Synchronous Re-Entrancy / Timer Guard Defense (Caller Rescue on Variant B): For `pfollow` (`LowProcess.cpp:2410, 2467`) to be freed mid-loop via `ExtraDataList::RemoveFollowerExtra()`, `ptarget->Process(afDelta)` or `ptarget->RunScript()` must synchronously trigger `RemoveFollowerExtra()` on `apActor` (e.g., `TESObjectREFR::Enable` calling `apActor->Process(0.0f)` -> nested `UpdateFollowers`). If `TESObjectREFR::Enable` skips dead actors or if `LowProcess::Update` / `HighProcess::Update` resets a follower-update timer *before* calling `UpdateFollowers`, nested `Process(0.0f)` will not re-enter `UpdateFollowers`.",
+          "3. `ReferDestructorNullOut` Scrub Defense: Refuted locally by Block 3 (`LowProcess.cpp:2414-2421`), because `pTempList` is a heap-allocated local `BSSimpleList<Actor*>` snapshot invisible to `ReferDestructorNullOut`, and `pfollow` (`:2410`) is a stack local never re-fetched via `extraList->GetFollowerExtra()` at `:2467` (unlike `:2460` which calls `extraList->RemoveFollower(...)`)."
+        ],
+        "defense_outcome": "NEEDS_DECISIVE_SLICE",
+        "line_by_line_rebuttal_or_uphold": "Block 3 proves that `LowProcess::UpdateFollowers` (`LowProcess.cpp:2410-2468`) and `HighProcess::UpdateFollowers` (`HighProcess.cpp:3154-3239`) cache raw `ExtraFollower* pfollow` and un-refcounted `Actor*` pointers in `pTempList` across arbitrary synchronous `ptarget->Process(...)` and `ptarget->RunScript()` execution, then dereference subsequent `ptarget` pointers (`:2436`) and `pfollow->pActorlist->IsEmpty()` (`:2467`, `:3238`) without re-fetching `extraList->GetFollowerExtra()`. However, whether Variant A or Variant B is actually reachable at runtime depends strictly on two omitted engine facts: (1) whether `DeleteFullActorCopy` frees the `Actor` immediately vs end-of-frame deferred GC, and (2) whether `TESObjectREFR::Enable` (`TESObjectREFR.cpp:7896`) + `LowProcess::Update` / `HighProcess::Update` allow synchronous re-entry into `UpdateFollowers` (or another synchronous `RemoveFollowerExtra()` call) during `RunScript()` / `Process()`."
+      },
+      "verdict": "REQUEST_SLICE",
+      "s_issue": null,
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": [
+        {
+          "path": "src/TESShared/TESScriptFunctions.cpp",
+          "symbol_or_lines": "CMD_DeleteFullActorCopy_Execute (and Actor::DeleteFullActorCopy in src/Oblivion/AI/Actor.cpp)",
+          "decisive_question": "Does DeleteFullActorCopy free the cloned Actor* synchronously inside RunScript() (arming Variant A pTempList UAF), or defer heap deletion to an end-of-frame garbage-collection queue?"
+        },
+        {
+          "path": "src/TESShared/TESObjectREFR.cpp",
+          "symbol_or_lines": "7870-7920 (TESObjectREFR::Enable)",
+          "decisive_question": "Under what conditions does TESObjectREFR::Enable synchronously call `pmob->Process(0.0f)` on `apActor` when invoked from a follower's `RunScript()`?"
+        },
+        {
+          "path": "src/Oblivion/AI/LowProcess.cpp",
+          "symbol_or_lines": "Callers of LowProcess::UpdateFollowers (and callers of HighProcess::UpdateFollowers in HighProcess.cpp)",
+          "decisive_question": "Is UpdateFollowers gated by a timer reset *before* entering UpdateFollowers, or can nested `apActor->Process(0.0f)` / `MoveTo` re-enter UpdateFollowers synchronously and call `extraList->RemoveFollowerExtra()` freeing outer `pfollow`?"
+        }
+      ]
+    }
+  ]
+}

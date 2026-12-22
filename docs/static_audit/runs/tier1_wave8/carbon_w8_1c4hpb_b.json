@@ -1,0 +1,232 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c4hpb-05",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps pCurrentPackage is always non-null whenever HighProcess::Update reaches procedure completion case 0x2C (lines 8436-8468), or HighProcess.cpp:6323 intercepts all pRunOncePackage completions before the procedure switch.",
+          "2. Caller/Precondition defense: Line 8453 is gated by Interface::GetTargetREFR() == apActor, which might only hold while the console menu has gameplay paused or might be compiled out in non-debug builds (FP-003/FP-004).",
+          "3. Thread/ABI/Swizzle/FP-011 defense: Perhaps TESPackage::GetPackType() guards if (this) or ignores this on MSVC x64 (FP-011), or this finding duplicates S-116 / RIP-255 / RIP-394."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. MiddleHighProcess::GetPackageThatIsRunning (MiddleHighProcess.cpp:567-572) returns pRunOncePackage when non-null regardless of whether pCurrentPackage is nullptr, and Actor::PutCreatedPackage (Actor.cpp:1619, e.g., InitiateGetUpPackage) sets pRunOncePackage on packageless actors without populating pCurrentPackage. Case 0x2C explicitly handles pRunOncePackage teardown at HighProcess.cpp:8462-8467 (if (this->pRunOncePackage && !ContinuingPackageforPC()) delete this->pRunOncePackage) and uses current throughout lines 8443-8446 and 8459, proving case 0x2C is reachable with current == pRunOncePackage and pCurrentPackage == nullptr. 2. HighProcess.cpp:8453 has no preprocessor guard (not FP-003), and Interface::GetTargetREFR() persists across live gameplay ticks after selecting an actor in console (prid / click) and closing the console. 3. TESPackage::GetPackType() reads TESPackage member state from this (rcx == 0 -> 0xC0000005, not FP-011), and S-116 tracks out-of-bounds PackageTypeNames[...] indexing on valid packages rather than null pCurrentPackage dereference."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::Update dereferences null pCurrentPackage instead of current when printing RunOnce package completion for console-targeted actor",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "MEDIUM",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MiddleHighProcess.cpp:567-572): Packageless actor in HighProcess has pCurrentPackage == nullptr; GetPackageThatIsRunning() returns pRunOncePackage once a temporary RunOnce package starts.",
+          "T1 (src/Oblivion/AI/Actor.cpp:1619): Actor::PutCreatedPackage(..., abTempPack=true, ...) (e.g., via InitiateGetUpPackage after ragdoll recovery) assigns pRunOncePackage while leaving pCurrentPackage == nullptr.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:8443-8453): While the actor is selected as the console reference (Interface::GetTargetREFR() == apActor), the RunOnce package reaches completion procedure case 0x2C.",
+          "T3 (src/Oblivion/AI/HighProcess.cpp:8455): sprintf evaluates pCurrentPackage->GetPackType() instead of current->GetPackType() with pCurrentPackage == nullptr, causing a 0xC0000005 read access violation."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load Oblivion64.exe with a minimal .esp placing a 0-package NPC or creature in an interior test cell (so pCurrentPackage == nullptr).",
+            "Open the console, select the packageless actor with `prid <actorRefID>`, knock it down with `pushactoraway <actorRefID> 25` to trigger InitiateGetUpPackage() (setting pRunOncePackage != nullptr while pCurrentPackage == nullptr), and close the console so gameplay ticks.",
+            "Wait 3-5 seconds for the GetUp pRunOncePackage to finish and enter procedure 0x2C while Interface::GetTargetREFR() == apActor."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation at HighProcess::Update (src/Oblivion/AI/HighProcess.cpp:8455) reading from null pCurrentPackage inside GetPackType().",
+          "falsifying_oracle": "GetUp and other RunOnce packages on a console-selected packageless actor (pCurrentPackage == nullptr) complete 10/10 times without faulting at HighProcess.cpp:8455."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:8453-8458",
+            "reason": "Same sprintf call overlaps S-116 / RIP-255 / RIP-394 (unchecked PackageTypeNames[...] index) and unbounded char string[300] formatting; repair should read current->GetPackType() (with null/bounds check) and use _snprintf."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:5293,5337; src/Oblivion/AI/MiddleLowProcess.cpp:392,400,462; src/Oblivion/AI/LowProcess.cpp:3579,3587,3664",
+            "reason": "Parallel lower-process Update package-completion sinks that branch on pRunOncePackage vs pCurrentPackage and must use current rather than pCurrentPackage before the RunOnce check."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::Update dereferences null pCurrentPackage on console-targeted RunOnce package completion\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `MEDIUM` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `HighProcess::Update` (`src/Oblivion/AI/HighProcess.cpp:8436-8468`), `current` is obtained from `MiddleHighProcess::GetPackageThatIsRunning()` (`pRunOncePackage ? pRunOncePackage : pCurrentPackage`). When a packageless actor (`pCurrentPackage == nullptr`) finishes a `pRunOncePackage` (`case 0x2C`) while selected as the console target (`Interface::GetTargetREFR() == apActor`), line `8455` mistakenly calls `pCurrentPackage->GetPackType()` instead of `current->GetPackType()`, causing an immediate `0xC0000005` null pointer dereference.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/MiddleHighProcess.cpp:567-572`):** Actor in `HighProcess` has no scheduled package (`pCurrentPackage == nullptr`).\n- **T1 (`src/Oblivion/AI/Actor.cpp:1619`):** `PutCreatedPackage(..., true, ...)` (e.g., `InitiateGetUpPackage`) sets `pRunOncePackage != nullptr` while `pCurrentPackage` stays `nullptr`.\n- **T2 (`src/Oblivion/AI/HighProcess.cpp:8453`):** Actor is selected in console (`Interface::GetTargetREFR() == apActor`) when `pRunOncePackage` hits completion `case 0x2C`.\n- **T3 (`src/Oblivion/AI/HighProcess.cpp:8455`):** `pCurrentPackage->GetPackType()` dereferences `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Load `Oblivion64.exe` (`--guard-heap 1`) with a minimal `.esp` placing a 0-package actor in a test cell.\n- Run console `prid <actorRefID>` and `pushactoraway <actorRefID> 25`, then close console and let the actor stand back up.\n- **Confirming Oracle:** `0xC0000005` AV at `HighProcess.cpp:8455` when GetUp finishes.\n- **Falsifying Oracle:** Actor completes GetUp cleanly without faulting.\n\n## Proposed Fix & Ripple Surface\n- Replace `pCurrentPackage->GetPackType()` at `HighProcess.cpp:8455` with `current->GetPackType()` (paired with `PackageTypeNames` bounds validation per `S-116` and bounded `_snprintf`), and audit `MiddleHighProcess.cpp:5293,5337`, `MiddleLowProcess.cpp:392,400,462`, and `LowProcess.cpp:3579,3587,3664`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-06",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps earlier lines inside HighProcess::ProcessUseItemAt or case POTYPE_AMMO guarantee that the actor already has an equipped weapon before reaching line 9068.",
+          "2. Caller/Precondition defense: Perhaps HighProcess::Update (line 8144) only dispatches ProcessUseItemAt when GetCurrentWeapon(true) != nullptr, or InitDefaultWorn guarantees all POTYPE_AMMO actors stay armed for their entire lifetime (FP-004).",
+          "3. Thread/ABI/Swizzle/FP-011 defense: Perhaps GetCurrentWeapon(true)->pContainerObj is a null-safe method call covered by FP-011."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. MiddleHighProcess::GetCurrentWeapon(true) (MiddleHighProcess.cpp:388-398) explicitly returns 0 whenever !pWeapon || !pWeapon->GetWorn(0). Immediately after line 9068, lines 9073-9077 check if (!bHaveBow) and call apActor->GetBestWeapon(WEAPON_MARKSMAN_BOW) + EquipObject(...) specifically to equip a bow when none is currently worn, and line 9113-9114 later in the exact same case POTYPE_AMMO block explicitly checks if (!held || !held->pExtraObjectList) return false; \u2014 proving GetCurrentWeapon(true) == nullptr is reachable at line 9068. 2. HighProcess::Update (HighProcess.cpp:8144) calls ProcessUseItemAt unconditionally for procedure 30, and actors can spawn unarmed, be disarmed, break their bow, or have weapons unequipped via script/console. 3. GetCurrentWeapon(true)->pContainerObj is a direct struct field read from ItemChange* == nullptr (not a method call), so FP-011 cannot apply and Windows x64 faults immediately with 0xC0000005."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::ProcessUseItemAt (POTYPE_AMMO) dereferences GetCurrentWeapon(true)->pContainerObj without null check when actor has no worn weapon",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MiddleHighProcess.cpp:388-398): An NPC running a UseItemAt package with PackageObject type POTYPE_AMMO has no currently worn weapon (!pWeapon || !pWeapon->GetWorn(0)), so GetCurrentWeapon(true) returns nullptr.",
+          "T1 (src/Oblivion/AI/HighProcess.cpp:8144): HighProcess::Update dispatches ProcessUseItemAt(apActor) on procedure action 30.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:9068): Inside case POTYPE_AMMO, ProcessUseItemAt evaluates GetCurrentWeapon(true)->pContainerObj with no GetCurrentWeapon(true) != nullptr guard (unlike sibling line 8939), reading from nullptr -> 0xC0000005 before reaching the if (!bHaveBow) auto-equip fallback at line 9073."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load Oblivion64.exe with a minimal .esp placing an NPC carrying an unequipped WeapIronBow and Arrow1Iron assigned a UseItemAt package targeting POTYPE_AMMO (or select an active POTYPE_AMMO archer in console and run `<actorRefID>.unequipitem <bowFormID>`).",
+            "Allow 1-2 AI update ticks in live gameplay so HighProcess::Update (line 8144) invokes HighProcess::ProcessUseItemAt -> case POTYPE_AMMO."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation at HighProcess::ProcessUseItemAt (src/Oblivion/AI/HighProcess.cpp:9068) reading pContainerObj from a null ItemChange* returned by GetCurrentWeapon(true).",
+          "falsifying_oracle": "Unarmed NPC with bow + arrows in inventory cleanly executes lines 9068-9078, auto-equips the bow via GetBestWeapon(WEAPON_MARKSMAN_BOW), and fires without crashing."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:8853,8939-8940,9068-9072,9113-9115",
+            "reason": "Sibling weapon checks in HighProcess::ProcessUseItemAt (POTYPE_WEAP_RANGED, POTYPE_WEAP, and POTYPE_AMMO post-fire); cache ItemChange* pWeap = GetCurrentWeapon(true) locally and null-guard uniformly."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:8144; src/Oblivion/AI/MiddleHighProcess.cpp:388-398",
+            "reason": "Audit remaining GetCurrentWeapon(true) call sites in HighProcess and MiddleHighProcess AI procedure handlers for unguarded ->pContainerObj or ->pExtraObjectList reads."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::ProcessUseItemAt (POTYPE_AMMO) null dereference on GetCurrentWeapon(true)->pContainerObj\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `HighProcess::ProcessUseItemAt` (`src/Oblivion/AI/HighProcess.cpp:9068-9072`), `case POTYPE_AMMO` checks whether the actor already has a bow equipped by evaluating `GetCurrentWeapon(true)->pContainerObj` without checking `GetCurrentWeapon(true) != nullptr` (unlike sibling line `8939` in the same function). Because `MiddleHighProcess::GetCurrentWeapon(true)` (`MiddleHighProcess.cpp:388-398`) returns `nullptr` whenever no weapon is currently worn, any unarmed or disarmed actor entering `POTYPE_AMMO` crashes with `0xC0000005` right before reaching the `if (!bHaveBow)` bow-equip fallback at line `9073`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/MiddleHighProcess.cpp:388-398`):** NPC with a `UseItemAt` (`POTYPE_AMMO`) package has no worn weapon (`GetCurrentWeapon(true) == nullptr`).\n- **T1 (`src/Oblivion/AI/HighProcess.cpp:8144`):** `HighProcess::Update` calls `ProcessUseItemAt(apActor)`.\n- **T2 (`src/Oblivion/AI/HighProcess.cpp:9068`):** `GetCurrentWeapon(true)->pContainerObj` reads from `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe` (`--guard-heap 1`) with a minimal `.esp` giving an unarmed NPC carrying `WeapIronBow` + `Arrow1Iron` a `UseItemAt` (`POTYPE_AMMO`) package targeting an archery target.\n- **Confirming Oracle:** Immediate `0xC0000005` AV at `HighProcess.cpp:9068`.\n- **Falsifying Oracle:** NPC reaches line `9075` (`GetBestWeapon(WEAPON_MARKSMAN_BOW)`) and equips the bow without faulting.\n\n## Proposed Fix & Ripple Surface\n- Cache `ItemChange* pCurWeap = GetCurrentWeapon(true);` at `HighProcess.cpp:9068` and guard `if (pCurWeap && pCurWeap->pContainerObj && ...)` matching `HighProcess.cpp:8939` and `9113-9114`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps lines 6732-6743 in HighProcess::ProcessTravel always populate this->pCurrentFurniture = plocref before execution can reach line 6822.",
+          "2. Caller/Precondition defense: Perhaps HighProcess::CheckforNewPackage or HighProcess::Update always sets bCompleteMovement = 1 before calling ProcessTravel(apActor, changed=true, 1, -1) at line 8138 (FP-004).",
+          "3. Thread/ABI/Swizzle/FP-011 defense: Perhaps TESObjectREFR::GetClosestFreeMarker guards if (this) or safely returns false when called on a null TESObjectREFR* (FP-011)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. At HighProcess.cpp:6732, if (!this->bCompleteMovement && !this->pCurrentFurniture && cCurrentFurnitureIndex == 0x7F) \u2014 the normal standing/moving non-furniture state \u2014 line 6732 evaluates false, and line 6737 (if (!plocref->IsFurniture() || !this->bCompleteMovement)) evaluates true, bypassing the else block at line 6742 that assigns pCurrentFurniture = plocref. Execution then enters lines 6809, 6811 (via (UInt8)abNewpackage == true), and 6818 (plocref && plocref->IsFurniture()), where line 6822 calls this->pCurrentFurniture->GetClosestFreeMarker(...) four lines BEFORE line 6826 assigns this->pCurrentFurniture = plocref. 2. Line 6732 explicitly tests !this->bCompleteMovement && !this->pCurrentFurniture, and line 6811 explicitly branches on (UInt8)abNewpackage || (this->bCompleteMovement && ...), confirming CheckforNewPackage (HighProcess.cpp:1714-1735) does not set bCompleteMovement = 1 when switching packages mid-movement. 3. TESObjectREFR::GetClosestFreeMarker (TESObjectREFR.cpp:6723-6726) has no if (this) check and immediately calls GetObjectReference()->GetFormType(), reading from this == nullptr -> 0xC0000005 (not FP-011)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::ProcessTravel calls pCurrentFurniture->GetClosestFreeMarker before assigning pCurrentFurniture = plocref on mid-movement furniture package switch",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/HighProcess.cpp:1714-1735,8138): A standing NPC in HighProcess actively moving on a non-furniture package (bCompleteMovement == 0, pCurrentFurniture == nullptr, cCurrentFurnitureIndex == 0x7F) switches to a new package (changed == true) whose PackageLocation is a furniture reference (plocref->IsFurniture() == true), invoking ProcessTravel(apActor, true, 1, -1).",
+          "T1 (src/Oblivion/AI/HighProcess.cpp:6732-6742): Because cCurrentFurnitureIndex == 0x7F and bCompleteMovement == 0, line 6732 is false and line 6737 takes the if branch (computing batRef = false) and skips assigning this->pCurrentFurniture = plocref at line 6742.",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:6809-6822): With !batRef, abNewpackage == true, and plocref->IsFurniture() == true, line 6822 calls ((TESObjectREFR*)this->pCurrentFurniture)->GetClosestFreeMarker(...) before line 6826 assigns this->pCurrentFurniture = (TESObjectREFR*)plocref.",
+          "T3 (src/TESShared/TESObjectREFR.cpp:6723-6726): TESObjectREFR::GetClosestFreeMarker executes GetObjectReference()->GetFormType() with this == nullptr, triggering an immediate 0xC0000005 read access violation."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load Oblivion64.exe with a minimal .esp placing a standing NPC in an interior hall executing a scheduled Travel/Wander package between distant XMarkers (so bCompleteMovement == 0, pCurrentFurniture == nullptr, cCurrentFurnitureIndex == 0x7F while walking) and a second scheduled Travel/Sleep/Sit package at 22:00 whose PackageLocation targets a distant FURN chair or bed reference.",
+            "While the NPC is actively walking mid-path between markers, run `set gamehour to 21.99` in the console and let the game clock naturally tick across 22:00 so CheckforNewPackage triggers ProcessTravel(apActor, true, 1, -1) mid-movement."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation in TESObjectREFR::GetClosestFreeMarker (src/TESShared/TESObjectREFR.cpp:6726) called from HighProcess::ProcessTravel (src/Oblivion/AI/HighProcess.cpp:6822) with this == nullptr.",
+          "falsifying_oracle": "Across 10/10 mid-walk schedule transitions into the furniture-location package, bCompleteMovement or pCurrentFurniture is always non-null prior to HighProcess.cpp:6822 and the NPC paths to the furniture marker cleanly."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:6732-6743,6818-6831",
+            "reason": "Line 6822 must query ((TESObjectREFR*)plocref)->GetClosestFreeMarker(...) (also preventing stale marker lookup if pCurrentFurniture still pointed to an earlier furniture ref before line 6826 overwrites it)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:5443; src/Oblivion/AI/HighProcess.cpp:1714-1735,8138",
+            "reason": "Parallel MiddleHighProcess::ProcessTravel furniture-marker path and package-transition call sites passing abNewpackage == true while bCompleteMovement == 0."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::ProcessTravel dereferences null pCurrentFurniture before assigning plocref on mid-walk package switch\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `HighProcess::ProcessTravel` (`src/Oblivion/AI/HighProcess.cpp:6732-6831`), when an actively moving NPC (`bCompleteMovement == 0`, `pCurrentFurniture == nullptr`, `cCurrentFurnitureIndex == 0x7F`) switches to a new package (`abNewpackage == true`) whose `PackageLocation` is a furniture reference (`plocref->IsFurniture() == true`), line `6737` takes the `!this->bCompleteMovement` branch and skips `this->pCurrentFurniture = plocref` at line `6742`. Execution then enters `if ((UInt8)abNewpackage || ...)` at line `6811` and calls `((TESObjectREFR*)this->pCurrentFurniture)->GetClosestFreeMarker(...)` at line `6822`\u2014four lines **before** line `6826` assigns `this->pCurrentFurniture = (TESObjectREFR*)plocref`. `TESObjectREFR::GetClosestFreeMarker` (`TESObjectREFR.cpp:6723-6726`) immediately dereferences `this`, causing a `0xC0000005` crash.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/HighProcess.cpp:8138`):** Walking NPC (`bCompleteMovement == 0`, `pCurrentFurniture == nullptr`, `cCurrentFurnitureIndex == 0x7F`) switches to a furniture-targeted package (`ProcessTravel(apActor, true, 1, -1)`).\n- **T1 (`src/Oblivion/AI/HighProcess.cpp:6732-6742`):** Line `6732` is false and line `6737` skips the `else` block, leaving `pCurrentFurniture == nullptr`.\n- **T2 (`src/Oblivion/AI/HighProcess.cpp:6822`):** Calls `this->pCurrentFurniture->GetClosestFreeMarker(...)` before line `6826` sets `this->pCurrentFurniture = plocref`.\n- **T3 (`src/TESShared/TESObjectREFR.cpp:6726`):** `GetObjectReference()` dereferences `this == nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Load `Oblivion64.exe` (`--guard-heap 1`) with a minimal `.esp` where a walking NPC transitions mid-stride across a schedule hour boundary into a `Travel`/`Sit`/`Sleep` package targeting a distant `FURN` chair/bed ref.\n- **Confirming Oracle:** `0xC0000005` AV in `TESObjectREFR::GetClosestFreeMarker` (`TESObjectREFR.cpp:6726`) from `HighProcess.cpp:6822`.\n- **Falsifying Oracle:** `pCurrentFurniture` is always populated prior to line `6822` across 10/10 mid-walk switches.\n\n## Proposed Fix & Ripple Surface\n- Change `((TESObjectREFR*)this->pCurrentFurniture)->GetClosestFreeMarker(...)` at `HighProcess.cpp:6822` to `((TESObjectREFR*)plocref)->GetClosestFreeMarker(...)`, and verify `MiddleHighProcess::ProcessTravel` (`MiddleHighProcess.cpp:5443`)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c4hpb-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps apActor->GetExtra()->GetPackageExtra() (peditorpack) is always populated whenever an actor executes a PTYPE_DIALOGUE (0x12) package.",
+          "2. Caller/Precondition defense: Perhaps GetTalkingtoPC() is only true while the modal DialogMenu pauses gameplay, making pPlayer->GetDistanceFromReference(apActor, false) > 800.0 && pPlayer->IsMoving() unreachable during HighProcess::ProcessActivate (FP-004).",
+          "3. Thread/ABI/Swizzle/FP-011 defense: Perhaps TESPackage::GetLocationCoord(Actor*) guards if (this) and returns NiPoint3::ZERO without dereferencing this on MSVC x64 (FP-011)."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. Character::InitiateDialogue (Character.cpp:931-933) only calls SetPackageExtra(...) when if (pCurrentProcess->pCurrentPackage) is non-null, leaving GetPackageExtra() == nullptr on packageless NPCs (and line 7071 itself checks if (peditorpack && fpackdist > 600.0f) immediately after the dereference on line 7070, confirming peditorpack == nullptr is an expected state). 2. InitiateDialogue sets TalkingtoPC on the pursuing NPC's process while the PTYPE_DIALOGUE (0x12) package runs ProcessActivate in live 3D gameplay before DialogMenu opens; lines 7067-7075 exist specifically to call EndInterruptPackage() when the player runs >800 units away (pPlayer->IsMoving()) during that real-time pursuit. 3. TESPackage::GetLocationCoord (Package.cpp:1003-1006) immediately reads PackageLocation* pLoc = pPackLoc; (this->pPackLoc) with no if (this) guard, causing an immediate 0xC0000005 read access violation when peditorpack == nullptr (not FP-011)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "HighProcess::ProcessActivate dereferences peditorpack->GetLocationCoord before checking if (peditorpack) when player outruns packageless dialogue pursuer",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-012",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/Character.cpp:931-933): A packageless NPC (pCurrentPackage == nullptr) initiates a PTYPE_DIALOGUE (0x12) interrupt package targeting pPlayer (e.g., via StartConversation player / ForceGreet) with TalkingtoPC set; because pCurrentPackage == nullptr, SetPackageExtra is skipped and ExtraPackage remains absent.",
+          "T1 (src/Oblivion/AI/HighProcess.cpp:7043,7067-7068): HighProcess::ProcessActivate fetches peditorpack = apActor->GetExtra()->GetPackageExtra() (nullptr) while the player moves > 800.0 units away (pPlayer->IsMoving() == true).",
+          "T2 (src/Oblivion/AI/HighProcess.cpp:7070-7071): Line 7070 evaluates peditorpack->GetLocationCoord(apActor) one line before line 7071 checks if (peditorpack && fpackdist > 600.0f).",
+          "T3 (src/TESShared/Package.cpp:1003-1006): TESPackage::GetLocationCoord reads this->pPackLoc from this == nullptr, triggering an immediate 0xC0000005 read access violation."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "minimal .esp",
+          "standalone_repro_steps": [
+            "Load Oblivion64.exe with a minimal .esp placing a 0-package NPC > 850 units from the player in an open cell (so pCurrentPackage == nullptr and ExtraPackage is absent).",
+            "Open the console, execute `<npcRefID>.StartConversation player` to start the PTYPE_DIALOGUE (0x12) pursuit with TalkingtoPC == true and pTarget == pPlayer, close the console, and hold forward movement so pPlayer->IsMoving() == true while distance > 800.0 as ProcessActivate ticks."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation in TESPackage::GetLocationCoord (src/TESShared/Package.cpp:1006) called from HighProcess::ProcessActivate (src/Oblivion/AI/HighProcess.cpp:7070) with this == nullptr.",
+          "falsifying_oracle": "Player moving > 800 units away from a packageless NPC after StartConversation player completes 10/10 runs without entering HighProcess.cpp:7070 with peditorpack == nullptr."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:7043-7076",
+            "reason": "Direct dereference-before-null-check inversion in HighProcess::ProcessActivate; audit remaining uses of peditorpack / pPack in ProcessActivate and HighProcess::ProcessDialogue."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Character.cpp:931-933; src/Oblivion/AI/MiddleHighProcess.cpp",
+            "reason": "Character::InitiateDialogue conditionally omits SetPackageExtra when pCurrentPackage == nullptr; verify all downstream GetPackageExtra() consumers guard nullptr before dereferencing."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: HighProcess::ProcessActivate dereferences null peditorpack before null check during player dialogue pursuit\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-012` (`RAW_PTR_LIFETIME`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\nIn `HighProcess::ProcessActivate` (`src/Oblivion/AI/HighProcess.cpp:7043,7067-7076`), `peditorpack` (`apActor->GetExtra()->GetPackageExtra()`) is `nullptr` whenever an NPC entered `PTYPE_DIALOGUE` (`0x12`) without a prior `pCurrentPackage` (`Character::InitiateDialogue` at `Character.cpp:931-933` only writes `ExtraPackage` if `pCurrentPackage != nullptr`). When the player moves > 800 units away (`pPlayer->IsMoving()`), line `7070` calls `peditorpack->GetLocationCoord(apActor)` one line **before** line `7071` checks `if (peditorpack && fpackdist > 600.0f)`. `TESPackage::GetLocationCoord` (`Package.cpp:1003-1006`) immediately reads `this->pPackLoc`, crashing with `0xC0000005`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/Character.cpp:931-933`):** Packageless NPC (`pCurrentPackage == nullptr`) initiates `PTYPE_DIALOGUE` (`0x12`) toward `pPlayer` (`TalkingtoPC = true`), leaving `ExtraPackage` absent.\n- **T1 (`src/Oblivion/AI/HighProcess.cpp:7067-7068`):** Player moves > 800 units away while `ProcessActivate` ticks.\n- **T2 (`src/Oblivion/AI/HighProcess.cpp:7070`):** Calls `peditorpack->GetLocationCoord(apActor)` before `if (peditorpack && ...)` on line `7071`.\n- **T3 (`src/TESShared/Package.cpp:1006`):** Reads `this->pPackLoc` from `nullptr` (`0xC0000005`).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Load `Oblivion64.exe` (`--guard-heap 1`) with a minimal `.esp` placing a 0-package NPC > 850 units from the player.\n- Run `<npcRefID>.StartConversation player` in console, close console, and move away so `pPlayer->IsMoving() == true` at distance > 800.\n- **Confirming Oracle:** `0xC0000005` AV at `Package.cpp:1006` called from `HighProcess.cpp:7070`.\n- **Falsifying Oracle:** No crash across 10/10 runs.\n\n## Proposed Fix & Ripple Surface\n- Guard `if (peditorpack)` before calling `peditorpack->GetLocationCoord(apActor)` at `HighProcess.cpp:7070-7071`, and audit other `GetPackageExtra()` consumers across `HighProcess` and `MiddleHighProcess`."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}

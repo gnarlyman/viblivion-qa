@@ -1,0 +1,210 @@
+{
+  "results": [
+    {
+      "packet_id": "PKT-w81c5mh-07",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps MobileObject::Revert deletes pCurrentProcess during LoadGame/NewGame, or ProcessLists::ReferDestructorNullOut scrubs pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget when Session-A 0xFFxxxxxx dynamic forms are destroyed.",
+          "2. Caller/Precondition defense: Perhaps MiddleHighProcess::LoadGame always runs immediately after MiddleHighProcess::Revert on every actor and overwrites pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget before any tick or SaveGame can read them.",
+          "3. Thread/ABI/Swizzle defense (FP-001 / FP-011): Perhaps these pointers only transiently hold 32-bit FormIDs resolved by InitLoadGame, or the dereference sinks are non-virtual null-this-guarded calls under MSVC x64."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. MobileObject.cpp:390-401 deletes pCurrentProcess ONLY when (GetDisabled() || GetDelete()); enabled, non-deleted persistent actors keep their live MiddleHighProcess/HighProcess instance across Revert, which is why MiddleHighProcess.cpp:3118-3148 manually zeros pCurrentFurniture, pCommandingActor, pLastBoundWeapon, pCurrentWeaponEffect, and pSavedAquireObject while omitting pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget. ProcessLists::ReferDestructorNullOut (ProcessLists.cpp:3606-3609) never scrubs MagicItem* pointers (pCurrentSpell, pCurrentPackageSpell) when Session-A 0xFFxxxxxx SpellItem/AlchemyItem/EnchantmentItem forms are freed, and skips pPlayer plus non-actor MagicTargets for pDesiredTarget. 2. When loading an earlier save where a persistent NPC has no saved MiddleHighProcess change record (or starting a New Game after Main Menu exit, or loading a < 0x71 save for pCurrentPackageSpell at MiddleHighProcess.cpp:2113-2118, 3074-3079), Revert runs without a subsequent LoadGame overwrite on those fields. 3. MiddleHighProcess::SaveGame (MiddleHighProcess.cpp:1929, 1933, 1972) invokes virtual methods GetMagicItemFormID() and GetMagicTargetFormID() on non-null dangling pointers to freed Session-A heap memory, refuting FP-001 and FP-011."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "MiddleHighProcess::Revert omits clearing pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget across persistent-actor save-load reset",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-001",
+        "invariant_axes": [
+          "RAW_PTR_LIFETIME",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/Actor.cpp:2463-2478, 11596, 12828): During Session A, an enabled persistent NPC (e.g., Jauffre 00023999) in HighProcess/MiddleHighProcess latches a Session-A 0xFFxxxxxx MagicItem* (crafted potion or custom/cloned spell) into pCurrentSpell/pCurrentPackageSpell and/or a 0xFFxxxxxx MagicTarget* into pDesiredTarget.",
+          "T1 (src/Oblivion/AI/MobileObject.cpp:390-401): User loads an earlier save (Session B) captured before that persistent NPC was visited/changed (or loads a < 0x71 save for pCurrentPackageSpell); MobileObject::Revert invokes pCurrentProcess->Revert and retains pCurrentProcess because GetDisabled() and GetDelete() are both false.",
+          "T2 (src/Oblivion/AI/MiddleHighProcess.cpp:3108-3156): MiddleHighProcess::Revert clears pCurrentFurniture, pCommandingActor, pLastBoundWeapon, and pCurrentWeaponEffect, but leaves pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget pointing at Session-A 0xFFxxxxxx objects that TESSaveLoadGame frees during load cleanup (unmapping their pages under --guard-heap 1); Session B has no MiddleHighProcess record for that unchanged NPC so LoadGame never overwrites the fields.",
+          "T3 (src/Oblivion/AI/MiddleHighProcess.cpp:1929, 1933, 1972): Subsequent SaveGame (or AI evaluation at Actor.cpp:5317 / HighProcess.cpp:5436) dispatches virtual GetMagicItemFormID() / GetMagicTargetFormID() on the freed Session-A pointer, triggering an immediate 0xC0000005 UAF crash."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "NONE (uses integrated native x64 OBSE console/CloneForm or vanilla Alchemy/Spellmaking 0xFFxxxxxx MagicItem)",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe --guard-heap 1, load into an isolated starting cell where persistent NPC Jauffre (00023999) has never been loaded/modified (e.g. coc TestingHall), and run `save s_revert_clean`.",
+            "2. Run `coc WeynonPrioryHouse` so persistent NPC 00023999 promotes to HighProcess. Create a Session-A 0xFFxxxxxx spell or potion (via player Mortar & Pestle alchemy crafting, Spellmaking altar, or integrated OBSE `CloneForm`), add/equip it on 00023999 (`00023999.addspell <0xFFxxxxxx>`), and start combat (`00023999.startcombat player`) until 00023999 selects it as pCurrentSpell.",
+            "3. Run `load s_revert_clean` (which reverts 00023999 without deleting its pCurrentProcess, frees the Session-A 0xFFxxxxxx MagicItem, and has no saved process block for 00023999 to overwrite pCurrentSpell).",
+            "4. Run `save s_revert_uaf` (or `coc WeynonPrioryHouse` to tick 00023999's AI spell evaluation) to exercise MiddleHighProcess::SaveGame / HighProcess spell checks."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 access violation under --guard-heap 1 reading the unmapped vtable of pCurrentSpell / pCurrentPackageSpell / pDesiredTarget in MiddleHighProcess::SaveGame (MiddleHighProcess.cpp:1929/1933/1972) or AI spell evaluation (Actor.cpp:5317 / HighProcess.cpp:5436).",
+          "falsifying_oracle": "TESSaveLoadGame destroys and recreates pCurrentProcess on all enabled persistent actors during LoadGame, or nulls pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget prior to freeing Session-A 0xFFxxxxxx forms across 10/10 --guard-heap 1 runs."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:HighProcess::Revert",
+            "reason": "Audit HighProcess-owned raw MagicItem*, MagicTarget*, TESObjectREFR*, and Actor* member pointers for matching omissions when pCurrentProcess survives MobileObject::Revert."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleLowProcess.cpp:MiddleLowProcess::Revert",
+            "reason": "Verify lower process hierarchy Revert methods scrub all non-refcounted form/target pointers when GetRevertBefore() is true."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/ProcessLists.cpp:3606-3609 (ProcessLists::ReferDestructorNullOut)",
+            "reason": "Scrubs pDesiredTarget only for apActor->IsActor() in g_processManager lists 0..4 (missing pPlayer and NonActorMagicTarget) and has no scrub path for dynamic MagicItem destruction."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:5434-5445, 9146-9161",
+            "reason": "AI virtual dereference sinks consuming pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget alongside MiddleHighProcess::SaveGame."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: MiddleHighProcess::Revert omits clearing pCurrentSpell, pCurrentPackageSpell, and pDesiredTarget across persistent-actor save-load reset\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-001` (`RAW_PTR_LIFETIME`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`MobileObject::Revert` (`src/Oblivion/AI/MobileObject.cpp:390-401`) preserves `pCurrentProcess` across save-load and world reset for all enabled, non-deleted persistent actors. `MiddleHighProcess::Revert` (`src/Oblivion/AI/MiddleHighProcess.cpp:3108-3156`) clears sibling raw pointers (`pCurrentFurniture`, `pCommandingActor`, `pLastBoundWeapon`, `pCurrentWeaponEffect`, `pSavedAquireObject`), but omits zeroing `pCurrentSpell` (`MagicItem*`), `pCurrentPackageSpell` (`MagicItem*`), and `pDesiredTarget` (`MagicTarget*`). When Session A assigns a `0xFFxxxxxx` crafted/cloned `MagicItem*` or `MagicTarget*` and Session B does not run `MiddleHighProcess::LoadGame` on that actor (unchanged persistent NPC in target save, New Game reset, or `< 0x71` save skipping `pCurrentPackageSpell` at `:2113-2118`), the freed Session-A pointers dangle into `MiddleHighProcess::SaveGame` (`:1929, :1933, :1972`) and AI spell ticks.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/Actor.cpp:2463-2478, 11596, 12828`):** Persistent enabled NPC in `HighProcess`/`MiddleHighProcess` caches a Session-A `0xFFxxxxxx` `MagicItem*` in `pCurrentSpell`/`pCurrentPackageSpell` or `0xFFxxxxxx` `MagicTarget*` in `pDesiredTarget`.\n- **T1 (`src/Oblivion/AI/MobileObject.cpp:390-401`):** Loading an earlier clean save (Session B) calls `pCurrentProcess->Revert` without deleting `pCurrentProcess`.\n- **T2 (`src/Oblivion/AI/MiddleHighProcess.cpp:3108-3156`):** `MiddleHighProcess::Revert` leaves all three pointers non-null while Session-A `0xFFxxxxxx` forms are freed and unmapped.\n- **T3 (`src/Oblivion/AI/MiddleHighProcess.cpp:1929, 1933, 1972`):** `SaveGame` or next AI tick invokes virtual `GetMagicItemFormID()` / `GetMagicTargetFormID()` on freed memory (`0xC0000005` UAF).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1`, run `coc TestingHall`, and `save s_revert_clean` before visiting persistent NPC `00023999`.\n- `coc WeynonPrioryHouse`, create a `0xFFxxxxxx` spell/potion (Alchemy apparatus, Spellmaking altar, or integrated OBSE `CloneForm`), assign it to `00023999` and trigger combat spell selection, then `load s_revert_clean` followed by `save s_revert_uaf`.\n- **Oracle:** Deterministic `0xC0000005` read AV on freed `MagicItem` / `MagicTarget` vtable under `--guard-heap 1`.\n\n## Proposed Fix & Ripple Surface\n- Zero `pCurrentSpell = 0;`, `pCurrentPackageSpell = 0;`, and `pDesiredTarget = 0;` inside `MiddleHighProcess::Revert` (`GetRevertBefore()`), and zero `pCurrentPackageSpell = 0;` in `MiddleHighProcess::LoadGame` when `GetCurrentVersion() < 0x71`.\n- Audit `HighProcess::Revert`, `MiddleLowProcess::Revert`, and `ProcessLists::ReferDestructorNullOut` (`pPlayer` and `NonActorMagicTarget` coverage)."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5mh-08",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense (FP-008): TESSaveLoadGame::CreateBuffer allocates a fixed non-reallocating per-form slab, or perhaps GetSaveSize cannot exceed 65,535 bytes on an NPC because individual elements are bounded.",
+          "2. Caller/Precondition defense (FP-004): Perhaps ActiveEffectList and DeadDetectList are capped below 64 KB by callers before MiddleHighProcess::GetSaveSize is reached.",
+          "3. Upstream Deduplication defense: Perhaps existing issues S-1, S-59, S-85, or S-138 already track and fix MiddleHighProcess::GetSaveSize and DeadDetectList UInt16 truncation."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. FP-008 proves pcount does not dangle from reallocation, which makes the UInt16 wrap worse: because CreateBuffer(isize) allocates a fixed non-reallocating slab of wrapped size R = total % 65536, MiddleHighProcess::SaveGame (MiddleHighProcess.cpp:1947-1961) writes the full unbounded payload (~64+ KB) straight past the end of m_pBuffer. 2. Neither ActiveEffectList (stacked multi-effect spells/potions/abilities) nor DeadDetectList (BSSimpleList<TESObjectREFR*>, MiddleHighProcess.cpp:1856 `UInt32 count = DeadDetectList.ItemsInList(); isize += count * 4;`) nor HighProcess::pDetectedActorList (`ItemsInList() * 0xD` at HighProcess.cpp:1595) enforces a count ceiling; ~1,200-1,500 active effects or 16,384 dead-detect entries push total past 65,535 bytes, and DeadDetectList also independently wraps `UInt16 icount` at MiddleHighProcess.cpp:1948-1960 while writing all 4-byte FormIDs. 3. S-1 (ExtraDataList), S-59 (TESSaveLoadGame::SaveGame), S-85 (InventoryChanges), and S-138 (PlayerCharacter::GetSaveSize) are distinct per-subsystem issues (`pr_relation: NONE`); MiddleHighProcess::GetSaveSize (MiddleHighProcess.cpp:1828) and HighProcess::GetSaveSize (HighProcess.cpp:1577) return `UInt16` and truncate `UInt16 isize` locally before returning to TESSaveLoadGame."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "MiddleHighProcess::GetSaveSize / HighProcess::GetSaveSize UInt16 wraparound overflows TESSaveLoadGame::m_pBuffer by 64 KB and truncates DeadDetectList icount",
+        "domain_classification": "Game Issue (viblivion) / Save / Serialization",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY",
+          "MOD_LIMITS"
+        ],
+        "severity": "CRITICAL",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0 (src/Oblivion/AI/MiddleHighProcess.cpp:1828-1866, src/Oblivion/AI/HighProcess.cpp:1577-1595): An NPC (or pPlayer) in MiddleHighProcess/HighProcess accumulates > 65,535 serialized process bytes across ActiveEffectList (~1,200-1,500 active effects), Animation, DeadDetectList (`count * 4`), and/or pDetectedActorList (`count * 0xD`).",
+          "T1 (src/Oblivion/AI/MiddleHighProcess.cpp:1831-1865, src/Oblivion/AI/Actor.cpp:3360-3366): On `save`, MiddleHighProcess::GetSaveSize accumulates into `UInt16 isize`, wrapping modulo 65,536 to a small remainder `R = total % 65536`, and TESSaveLoadGame::CreateBuffer(R) allocates an R-byte heap slab.",
+          "T2 (src/Oblivion/AI/MiddleHighProcess.cpp:1944-1961): MiddleHighProcess::SaveGame writes every ActiveEffectList and DeadDetectList byte unconditionally into the R-byte m_pBuffer, overflowing the heap buffer by >= 65,536 bytes (`0xC0000005` write AV under --guard-heap 1) and writing a wrapped `.ess` change-record size (plus wrapped `UInt16 icount` if DeadDetectList >= 65,536)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Minimal .esp or integrated native x64 OBSE `@repro` script cloning/applying multi-effect spells onto an NPC",
+          "standalone_repro_steps": [
+            "1. Launch Oblivion64.exe --guard-heap 1 and load an interior cell with a persistent NPC in HighProcess (e.g., `coc TestingHall`).",
+            "2. Run an OBSE script / minimal .esp loop that clones a multi-effect ability/spell ~300 times (`CloneForm` + `AddSpell` with 5 effects per spell -> ~1,500 ActiveEffect entries, > 66 KB serialized ActiveEffectList + process payload) onto that NPC (leaving the NPC's inventory and ExtraDataList untouched to isolate MiddleHighProcess::GetSaveSize from S-1 and S-85).",
+            "3. Execute console `save s_mhp_overflow`."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 heap-buffer write access violation inside TESSaveLoadGame::SaveGameData called from MiddleHighProcess::SaveGame / ActiveEffect::SaveActiveEffectList under --guard-heap 1 (or savescan reporting truncated/corrupted NPC ACHR/ACRE change record framing).",
+          "falsifying_oracle": "Save completes cleanly under --guard-heap 1 with > 66 KB of NPC MiddleHighProcess payload and round-trips via `load s_mhp_overflow` + `savescan` with zero truncated effects or framing errors."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:1577-1615 (HighProcess::GetSaveSize)",
+            "reason": "Derived process accumulator adds `pDetectedActorList->ItemsInList() * 0xD` into the same `UInt16 isize` return type."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:3360-3410 (Actor::GetSaveSize)",
+            "reason": "Caller accumulating `MobileObject::GetSaveSize` / `pCurrentProcess->GetSaveSize` into `UInt16 isize` alongside companion issues S-1, S-85, and S-138."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/SaveLoad/TESSaveLoadGame.cpp:TESSaveLoadGame::CreateBuffer",
+            "reason": "Allocates non-reallocating m_pBuffer from the truncated 16-bit GetSaveSize result (companion S-59)."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:1948-1960 (MiddleHighProcess::SaveGame DeadDetectList loop)",
+            "reason": "Writes all DeadDetectList entries while storing `UInt16 icount` modulo 65,536, desynchronizing LoadGame stream reads if count >= 65,536."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: MiddleHighProcess::GetSaveSize / HighProcess::GetSaveSize UInt16 wraparound overflows TESSaveLoadGame::m_pBuffer by 64 KB and truncates DeadDetectList icount\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `Save / Serialization` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`, `MOD_LIMITS`) |\n| **Severity** | `CRITICAL` |\n| **PR Relation** | `NONE` (Companion to `S-1`, `S-59`, `S-85`, `S-138`) |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`MiddleHighProcess::GetSaveSize` (`src/Oblivion/AI/MiddleHighProcess.cpp:1828-1866`) and `HighProcess::GetSaveSize` (`src/Oblivion/AI/HighProcess.cpp:1577-1595`) return `UInt16` and sum `MiddleLowProcess::GetSaveSize`, `pRunOncePackage->GetSaveSize()`, `Animation::GetAnimationSaveSize`, `ActiveEffect::GetActiveEffectListSaveSize`, `DeadDetectList.ItemsInList() * 4`, and `pDetectedActorList->ItemsInList() * 0xD` into `UInt16 isize` without overflow checks. In addition, `MiddleHighProcess::SaveGame` (`:1948-1960`) writes every `DeadDetectList` node while storing the count in `UInt16 icount`. Whenever an NPC's serialized process exceeds `65,535` bytes, `isize` wraps modulo `65,536`, `TESSaveLoadGame::CreateBuffer(isize)` allocates an undersized slab, and `SaveGame` overflows `m_pBuffer` by `~64 KB`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0 (`src/Oblivion/AI/MiddleHighProcess.cpp:1849-1857`):** NPC accumulates `> 65,535` bytes of `ActiveEffectList` / `DeadDetectList` / `pDetectedActorList` state.\n- **T1 (`src/Oblivion/AI/MiddleHighProcess.cpp:1831-1865`):** `MiddleHighProcess::GetSaveSize` wraps `UInt16 isize` to `R = total % 65536`; `CreateBuffer(R)` allocates `R` bytes.\n- **T2 (`src/Oblivion/AI/MiddleHighProcess.cpp:1944-1961`):** `SaveGame` writes `total` bytes into the `R`-byte heap buffer (`0xC0000005` write AV under `--guard-heap 1` and corrupted `.ess` framing).\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- Launch `Oblivion64.exe --guard-heap 1`, enter `coc TestingHall`, apply ~1,500 `ActiveEffect` entries (`> 66 KB`) onto an NPC via minimal `.esp` / integrated OBSE `CloneForm` + `AddSpell` (with empty inventory/extra-data changes), and run `save s_mhp_overflow`.\n- **Oracle:** Deterministic `0xC0000005` heap write AV past `TESSaveLoadGame::m_pBuffer` under `--guard-heap 1`.\n\n## Proposed Fix & Ripple Surface\n- Coordinate with `S-59` / `S-138`: widen `BaseProcess` / `LowProcess` / `MiddleLowProcess` / `MiddleHighProcess` / `HighProcess` / `Actor::GetSaveSize` (and `ActiveEffect::GetActiveEffectListSaveSize`) internal accumulators and return types to `UInt32`, and cap `DeadDetectList` serialization in `GetSaveSize` and `SaveGame` to `0xFFFF` entries where `.ess` format imposes a `UInt16` count field."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    },
+    {
+      "packet_id": "PKT-w81c5mh-09",
+      "defense_counsel": {
+        "strongest_counterarguments": [
+          "1. Lifecycle/Ordering defense: Perhaps SetProcedureIndexRunning or MiddleHighProcess::Update clamps negative iRunOnceProcedureIndex values back to 0 before indexing Procedure_Action.",
+          "2. Caller/Precondition defense (FP-004): Perhaps all callers of AddToProcedureIndexRunning(apActor, -1/-2) verify GetProcedureIndexPackingRunning() >= -ainumb first, and LoadGame only reads well-formed non-negative indices.",
+          "3. Thread/ABI/Swizzle defense: Perhaps Procedure::GetProcedureCount returns an unsigned integer so signed-to-unsigned promotion in LoadGame catches negative SInt32 values, and AddToProcedureIndexRunning's upper-bound check catches -1."
+        ],
+        "defense_outcome": "ALL_DEFENSES_REFUTED",
+        "line_by_line_rebuttal_or_uphold": "1. MiddleHighProcess::Update (MiddleHighProcess.cpp:5187) directly indexes `Procedure_Action[index][GetProcedureIndexPackingRunning()]` with no prior lower-bound clamp. 2. MiddleHighProcess::LoadGame (MiddleHighProcess.cpp:2025-2027) reads untrusted 4-byte `SInt32 iRunOnceProcedureIndex` directly from `.ess` without `< 0` validation, and in gameplay `MiddleHighProcess.cpp:5319-5330` falls through from `case 10: ProcessFlee(apActor);` (missing `break;`) straight into `case 44: AddToProcedureIndexRunning(apActor, -1);` at step 0 without checking current index > 0 (alongside 13 other `-1`/`-2` callers such as HighProcess.cpp:3661). 3. In AddToProcedureIndexRunning (MiddleHighProcess.cpp:1137-1149), line 1138 decrements `iRunOnceProcedureIndex += ainumb`, line 1141 mistakenly clamps `if ((SInt32)this->iCurrentProcedureIndex < 0) this->iCurrentProcedureIndex = 0;` instead of `iRunOnceProcedureIndex`, and line 1146-1147 explicitly casts BOTH sides to `SInt32` (`SInt32 irange = Procedure::GetProcedureCount(...); if ((SInt32)GetProcedureIndexPackingRunning() >= irange)`), so `-1 >= irange` is false regardless of GetProcedureCount's return type \u2014 leaving `iRunOnceProcedureIndex == -1` (which on x64 zero-extends to `0xFFFFFFFFULL` if GetProcedureIndexPackingRunning returns UInt32, faulting ~16 GB above `.data`, or reads OOB below the sub-array if SInt32, while LoadGame's `SInt32 >= SInt32` check passes arbitrary negative `.ess` offsets like `-0x20000000`)."
+      },
+      "verdict": "MINT_S_ISSUE",
+      "s_issue": {
+        "title": "Negative iRunOnceProcedureIndex underflow in AddToProcedureIndexRunning and missing < 0 check in MiddleHighProcess::LoadGame cause OOB Procedure_Action read crash",
+        "domain_classification": "Game Issue (viblivion) / AI / Ownership",
+        "rule_id": "PB-004",
+        "invariant_axes": [
+          "BUFFER_ARITHMETIC",
+          "SAVELOAD_SYMMETRY"
+        ],
+        "severity": "HIGH",
+        "pr_relation": "NONE",
+        "chronological_witness": [
+          "T0-A (src/Oblivion/AI/MiddleHighProcess.cpp:2025-2027): MiddleHighProcess::LoadGame reads signed `SInt32 iRunOnceProcedureIndex` from an `.ess` `CHANGE_ACTOR_RUNONCE_PACKAGE` block and checks only `>= Procedure::GetProcedureCount(...)`, preserving negative values (e.g., `-0x20000000` or `-1` saved from Path B).",
+          "T0-B (src/Oblivion/AI/MiddleHighProcess.cpp:5319-5330, 1137-1142): Alternatively in live gameplay, an actor executing `pRunOncePackage` at `iRunOnceProcedureIndex == 0` hits a negative step (e.g., `case 10: ProcessFlee` missing-`break` fallthrough into `case 44:` or `ProcessActivate:2595` / `HighProcess.cpp:3661` `-2`); `AddToProcedureIndexRunning` sets `iRunOnceProcedureIndex = -1` and clamps `iCurrentProcedureIndex < 0` instead of `iRunOnceProcedureIndex < 0`, while `(SInt32)GetProcedureIndexPackingRunning() >= irange` (`-1 >= irange`) evaluates false.",
+          "T1 (src/Oblivion/AI/MiddleHighProcess.cpp:5187, src/Oblivion/AI/HighProcess.cpp:6089): Next AI update indexes `Procedure_Action[index][GetProcedureIndexPackingRunning()]` with the negative/wrapped index, faulting immediately with `0xC0000005` on unmapped virtual memory (or reading out-of-bounds before `Procedure_Action[index]` in `.data`)."
+        ],
+        "stage4_runtime_proof_plan": {
+          "harness_flags": [
+            "--guard-heap 1"
+          ],
+          "fixture_requirements": "Path B: NONE (in-game run-once Flee/Activate package); Path A: `.ess` save fixture with `CHANGE_ACTOR_RUNONCE_PACKAGE` actor's `iRunOnceProcedureIndex` patched to `0xE0000000` (`-0x20000000`)",
+          "standalone_repro_steps": [
+            "1. Path A (LoadGame OOB crash): Launch Oblivion64.exe --guard-heap 1, trigger an NPC run-once package (e.g. combat flee or conversation run-once package), save `s_runonce_base`, patch the 4-byte `iRunOnceProcedureIndex` field inside that NPC's ACHR/ACRE `CHANGE_ACTOR_RUNONCE_PACKAGE` sub-block to `0xE0000000` (`-0x20000000`), and run `load s_runonce_patched` in unmodified Oblivion64.exe.",
+            "2. Path B (Gameplay underflow): In unmodified Oblivion64.exe --guard-heap 1, drive an NPC into a run-once Flee package (`ePROCEDURE_TYPE` whose step 0 is `PROCEDURE_FLEE` = 10 while `!IsActorAtLocation`, hitting `MiddleHighProcess.cpp:5319-5330` fallthrough into `AddToProcedureIndexRunning(apActor, -1)`) and step 1 AI frame."
+          ],
+          "confirming_oracle": "Deterministic 0xC0000005 read access violation indexing `Procedure_Action[index][GetProcedureIndexPackingRunning()]` at MiddleHighProcess.cpp:5187 or HighProcess.cpp:6089 on the first AI update tick after load (Path A) or after `-1` underflow if `GetProcedureIndexPackingRunning()` zero-extends `UInt32(0xFFFFFFFF)` on x64 (Path B).",
+          "falsifying_oracle": "Negative `iRunOnceProcedureIndex` in `.ess` is clamped to `0` prior to `MiddleHighProcess::Update` / `HighProcess::Update`, and step-0 `AddToProcedureIndexRunning(apActor, -1)` leaves `iRunOnceProcedureIndex == 0`."
+        },
+        "ripple_targets": [
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/LowProcess.cpp:LowProcess::LoadGame",
+            "reason": "Verify `iCurrentProcedureIndex` `.ess` load validation also guards against negative signed values (`< 0`)."
+          },
+          {
+            "kind": "HORIZONTAL_SIBLING",
+            "target": "src/Oblivion/AI/MiddleHighProcess.cpp:5319-5333 (MiddleHighProcess::Update case 10 -> case 44)",
+            "reason": "Audit whether missing `break;` after `case 10: ProcessFlee(apActor);` is a vanilla decompilation discrepancy vs `reoblivion2` or intentional fallthrough exposing the step-0 underflow."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/HighProcess.cpp:1928, 1934, 4328, 4433, 5693, 6089, 6298",
+            "reason": "All HighProcess `Procedure_Action[type][GetProcedureIndexPackingRunning()]` read sinks that index directly with `iRunOnceProcedureIndex`."
+          },
+          {
+            "kind": "SINK_CALLSITE_SIBLING",
+            "target": "src/Oblivion/AI/Actor.cpp:6241, 11015, 11160",
+            "reason": "Actor-level `Procedure_Action` array lookup sinks sharing `GetProcedureIndexPackingRunning()` without lower-bound checks."
+          }
+        ],
+        "s_issue_readme_draft": "# S-TBD: Negative iRunOnceProcedureIndex underflow in AddToProcedureIndexRunning and missing < 0 check in MiddleHighProcess::LoadGame cause OOB Procedure_Action read crash\n\n| Field | Value |\n|---|---|\n| **ID** | `S-TBD` |\n| **Domain** | Game Issue (`viblivion`) / `AI / Ownership` |\n| **Rule / Axes** | `PB-004` (`BUFFER_ARITHMETIC`, `SAVELOAD_SYMMETRY`) |\n| **Severity** | `HIGH` |\n| **PR Relation** | `NONE` |\n| **Status** | **OPEN \u2014 Stage-3 static proof confirmed; queued for Stage-4 runtime verification** |\n| **Backlog** | [`docs/ISSUE_TRACKER.md`](../../ISSUE_TRACKER.md) |\n\n## Summary & Static Proof\n`MiddleHighProcess::iRunOnceProcedureIndex` (`SInt32`, `src/Oblivion/AI/MiddleHighProcess.h:612`) indexes `Procedure_Action[ePROCEDURE_TYPE][GetProcedureIndexPackingRunning()]` (`MiddleHighProcess.cpp:5187`, `HighProcess.cpp:6089`, `Actor.cpp:6241`). Two bugs permit negative indices:\n1. `MiddleHighProcess::LoadGame` (`MiddleHighProcess.cpp:2025-2027`) reads signed `SInt32 iRunOnceProcedureIndex` from `.ess` and checks `>= Procedure::GetProcedureCount(...)` without checking `< 0`.\n2. `MiddleHighProcess::AddToProcedureIndexRunning` (`MiddleHighProcess.cpp:1137-1142`) applies `iRunOnceProcedureIndex += ainumb` when `pRunOncePackage != nullptr`, but clamps `this->iCurrentProcedureIndex < 0` instead of `this->iRunOnceProcedureIndex < 0`, while line `1147` (`(SInt32)GetProcedureIndexPackingRunning() >= irange`) fails to catch `-1`.\n\n## Chronological Witness (`T0..Tk`)\n- **T0-A (`src/Oblivion/AI/MiddleHighProcess.cpp:2025-2027`):** `LoadGame` accepts negative `SInt32 iRunOnceProcedureIndex` (e.g., `-0x20000000`) from `.ess` because `iRunOnceProcedureIndex >= count` is false.\n- **T0-B (`src/Oblivion/AI/MiddleHighProcess.cpp:5319-5330, 1138-1142`):** In gameplay, a `pRunOncePackage` at step `0` executes `AddToProcedureIndexRunning(apActor, -1)` (e.g. `case 10 -> case 44` fallthrough or `ProcessActivate:2595`), leaving `iRunOnceProcedureIndex == -1`.\n- **T1 (`src/Oblivion/AI/MiddleHighProcess.cpp:5187` / `HighProcess.cpp:6089`):** `Procedure_Action[index][GetProcedureIndexPackingRunning()]` reads out-of-bounds, faulting with `0xC0000005`.\n\n## Stage-4 Runtime Proof Plan (Standalone `Oblivion64.exe`)\n- **Path A:** Save an actor with `CHANGE_ACTOR_RUNONCE_PACKAGE`, patch `iRunOnceProcedureIndex` in `.ess` to `0xE0000000`, and `load` in `Oblivion64.exe --guard-heap 1`.\n- **Path B:** Trigger a run-once Flee/Activate package hitting `AddToProcedureIndexRunning(apActor, -1)` at step `0` and step one AI frame.\n- **Oracle:** `0xC0000005` OOB read AV at `Procedure_Action[index][GetProcedureIndexPackingRunning()]`.\n\n## Proposed Fix & Ripple Surface\n- Clamp `if (this->iRunOnceProcedureIndex < 0) this->iRunOnceProcedureIndex = 0;` in both `MiddleHighProcess::AddToProcedureIndexRunning` (`:1141`) and `MiddleHighProcess::LoadGame` (`:2026`).\n- Verify `LowProcess::LoadGame` (`iCurrentProcedureIndex < 0`) and check `MiddleHighProcess.cpp:5319` (`case 10:` missing `break;`) against vanilla `reoblivion2` byte-match."
+      },
+      "dormant_record": null,
+      "refutation": null,
+      "slice_requests": null
+    }
+  ]
+}
