@@ -292,7 +292,9 @@ class SituationTracker:
         # Also inspect healing_shortage if present
         shortage = model_obs.get("healing_shortage") or {}
         free_sources = shortage.get("free_sources") or {}
-        has_heal_spell = bool(free_sources.get("heal_spell") or injury.get("moving_heal"))
+        has_heal_spell = bool(
+            free_sources.get("heal_spell") or injury.get("heal_spell") or injury.get("moving_heal")
+        )
 
         return PlayerState(
             pos=pos,

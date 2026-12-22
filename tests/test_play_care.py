@@ -329,6 +329,41 @@ def test_critical_heal_uses_a_short_settle_before_casting(monkeypatch):
     assert ("heal_settle", 6) in after_evade.frame_log
 
 
+def test_pursuer_arriving_on_cast_hands_back_before_heal_lands(monkeypatch):
+    s = _session(monkeypatch, hp=18, mp=88)
+    base_step = s.step
+
+    def step(tf, kind):
+        out = base_step(tf, kind)
+        if kind == "heal_cast":
+            s.cur["mp"] = 88
+            s.cur["nearby"] = [dict(ref="FF00208E", ft=36, dead=0, hostile=1, pos=[67, 0, 0])]
+        return out
+
+    s.step = step
+    result = care.heal(s)
+    assert result["outcome"] == "unsafe" and result["hp_after"] == 18
+    assert "may still land" in result["hint"]
+    assert s.log[-1] == "heal_cast" and s.pending == 8
+
+
+def test_pursuit_heal_guidance_requires_known_self_heal():
+    magic = SimpleNamespace(describe=lambda fid: dict(kind="spell", name="Heal", effects=[_effect()]))
+    book = dict(max_hp=176, spells_complete=True, spells=[dict(id="00000136")])
+    obs = dict(hp=18, mp=88, mode=1, possessions=book)
+    view = dict(mode="game", injury={})
+    care.advise_heal_spell(view, obs, magic)
+    assert not view["injury"]
+    view["pursuit"] = "Watch the door."
+    care.advise_heal_spell(view, dict(obs, possessions=dict(book, spells_complete=False)), magic)
+    assert not view["injury"]
+    care.advise_heal_spell(view, obs, magic)
+    assert set(view["injury"]) == {"heal_spell"}
+    view["injury"] = {"in_danger": True}
+    care.advise_heal_spell(view, obs, magic)
+    assert set(view["injury"]) == {"in_danger", "moving_heal"}
+
+
 def test_heal_reports_partial_when_hp_rises_before_a_hostile_returns(monkeypatch):
     s = _session(monkeypatch, hp=56, mp=100)
     base_step = s.step
@@ -347,6 +382,7 @@ def test_heal_reports_partial_when_hp_rises_before_a_hostile_returns(monkeypatch
     result = care.heal(s)
     assert result["outcome"] == "partial"
     assert result["uses"][0]["hp"] == [56, 64]
+    assert "hint" not in result
 
 
 @pytest.mark.parametrize("mode", ["clears", "permanent", "danger", "menu"])

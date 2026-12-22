@@ -26,6 +26,49 @@ def test_a_spell_aimed_at_us_from_above_counts_even_with_cover():
     assert set(attackers.outstanding(session)) == {"FF002056"}
 
 
+def test_objective_survives_cell_change_and_local_threats_until_confirmed_dead(monkeypatch):
+    s = _session()
+    s.opt = SimpleNamespace(goal="kvatch_sigil")
+    foe = dict(_foe("0xFF00205C", [300, 0, 0], act=2), hp=75.6)
+    obs = dict(cell_id="0x00021082", pos=[0, 0, 0], nearby=[foe], world_frame=90)
+    attackers.observe(s, obs)
+    monkeypatch.delenv("VIBQA_DUEL_RETURN_ATTACKER", raising=False)
+    legacy = attackers.reminder(s, obs)
+    assert "objective" not in legacy and "last_seen" not in legacy["foes"][0]
+    monkeypatch.setenv("VIBQA_DUEL_RETURN_ATTACKER", "1")
+    # c50. Even a nonhostile sighting updates the position. It never confirms death.
+    moved = dict(foe, pos=[3197.03, 19651.98, 2102.58], hp=70.0, hostile=0)
+    attackers.observe(s, dict(obs, cell_id="0x00021072", nearby=[moved], world_frame=150))
+    tower = dict(obs, cell_id="0x0001D0C8", world_frame=765,
+                 nearby=[dict(foe, ref=f"FF0020{i:02X}") for i in range(7)])
+    attackers.observe(s, tower)
+    reminder = attackers.reminder(s, tower)
+    row = reminder["foes"][0]
+    assert reminder["count"] == 8 and len(reminder["foes"]) == 6
+    assert reminder["objective"] == row["ref"] == "FF00205C"
+    assert not row["nearby"] and "last_bearing_deg" not in row
+    assert row["last_seen"] == dict(cell="00021072", pos=[3197, 19652, 2103], hp=70, seconds_ago=10.2)
+    assert attackers.reminder(s, tower) == reminder
+    attackers.observe(s, dict(tower, nearby=[dict(foe, dead=1)]))
+    assert attackers.reminder(s, tower)["objective"] == "FF002000"
+
+
+def test_objective_keeps_route_target_and_omits_unobserved_health_and_age(monkeypatch):
+    monkeypatch.setenv("VIBQA_DUEL_RETURN_ATTACKER", "1")
+    s = _session()
+    s.opt = SimpleNamespace(goal="kvatch_sigil")
+    s._attacker_search = SimpleNamespace(ref="FF00205C")
+    guards = [_foe(ref, [200, 0, 0], act=2) for ref in ("FF002091", "FF00205C")]
+    obs = dict(cell_id="0001D0C8", pos=[0, 0, 0], nearby=guards, world_frame=100)
+    attackers.observe(s, obs)
+    attackers.observe(s, dict(obs, nearby=[dict(guards[1], pos=None)], world_frame=110))
+    view = attackers.reminder(s, dict(obs, world_frame=1, nearby=[]))
+    assert view["objective"] == "FF00205C"
+    assert view["foes"][0]["last_seen"] == dict(cell="0001D0C8", pos=[200, 0, 0])
+    s.opt.goal = "different"
+    assert "objective" not in attackers.reminder(s, obs)
+
+
 def test_alerted_scamp_remains_selectable_when_other_floors_fill_the_list():
     from vibqa.play import protocol as P
     from vibqa.play import v3

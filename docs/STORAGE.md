@@ -29,7 +29,20 @@ Catalog taken 2026-12-22 (06:00 UTC), host `i9-13900KF`. Sizes are logical bytes
 
 ## Cleanup plan
 
-### Tier A candidates after verification (about 290 GB)
+### Done on 2026-12-22 (about 368 GB)
+
+Free space after cleanup: C: 946 GB, D: 1,863 GB, E: 900 GB, F: 1,276 GB. The game install was checked before and after every step. The log is in the session scratchpad (`cleanup_log.jsonl`).
+
+| Item | Freed | Check before deleting |
+|---|---:|---|
+| `D:\StaticAudit\sandboxes\`, `mods\static_audit_s{3,7,14}` | 177 GB | no reparse points, no running games; game `Shaders` and `D:\StaticAudit\vibqa\` intact after |
+| `var\agent-chat\suite-*` (65 pytest output trees) | 41 GB | no reference from `src` or `tests`; their junctions only point at each other |
+| `var\agent-chat\diagnostic-archive` | 34.6 GB | full byte comparison: all 38 sessions identical on `E:\ViblivionQA\ai_sessions` |
+| `E:\ViblivionQA\sandboxes\` (284) | 19.1 GB | no `running` DB row; removed with `safe_remove_sandbox` |
+| 130 clean worktrees | 82.3 GB | `git status` clean at recheck; each HEAD kept as `refs/archive/wt/<name>` (120 in `viblivion`, 10 in `viblivion-qa`), then `git worktree prune` |
+| 13,123 leftover mailbox BMPs | 6.7 GB | converted to `mailbox/frame_<seq>.png`, pixels compared before deleting; they are the missing turn frames of [AI-357](issues/AI-357/README.md) |
+
+### Tier A candidates after verification (done; kept for reference)
 
 | Item | Reclaim | Why it is safe | How |
 |---|---:|---|---|
@@ -53,7 +66,7 @@ Catalog taken 2026-12-22 (06:00 UTC), host `i9-13900KF`. Sizes are logical bytes
 
 ### Keep
 
-`db\`, `golden\`, `builds\` in active use, `ai_sessions\_nodes\`, `var\agent-chat\gate-volume` (7.3 GB unique, cited in AI-352), `D:\StaticAudit\mods\static_audit_s14\` (the only other copy of the restored game files until Steam re-verifies).
+`db\`, `golden\`, `builds\` in active use, `ai_sessions\_nodes\`, `var\agent-chat\gate-volume` (7.3 GB unique, cited in AI-352). `D:\StaticAudit\mods\static_audit_s14\` was deleted on 2026-12-22 with approval, after the restore was verified.
 
 ## Data produced on the broken install
 

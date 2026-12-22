@@ -272,7 +272,9 @@ def test_wait_hour_resets_remembered_duration_and_requires_one_hour_wait(changed
 def test_wait_hour_rejects_pending_pursuit_even_in_empty_room():
     s = _refill_session()
     s.pursuit.refs.add("00000098")
-    assert care.wait_hour(s)["outcome"] == "unsafe"
+    result = care.wait_hour(s)
+    assert result["outcome"] == "unsafe"
+    assert "pursuit" in result["hint"] and result["frames"] == 0
     assert not s.turns
 
 

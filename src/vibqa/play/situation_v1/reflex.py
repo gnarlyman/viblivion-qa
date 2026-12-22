@@ -34,6 +34,7 @@ _TERMINAL_OUTCOMES = frozenset(
         "arrived",
         "already_here",
         "at_door",
+        "escape_reassess",
         "stuck",
         "wrong_floor",
         "no_path",

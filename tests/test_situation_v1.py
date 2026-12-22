@@ -504,6 +504,12 @@ def test_live_run_calibration_refinements() -> None:
     assert "back to previous" in spots_ext[0].label
     opts_ext, _ = generate_options(s_ext, m_ext)
     assert "survey_road_escape" in {o.option_id for o in opts_ext}
+    # c61 crossed into the Plane of Oblivion. Local surveys still work there.
+    plane = dict(m_ext, current_area="separate exterior")
+    opts_plane, _ = generate_options(s_ext, plane)
+    assert "survey_road_escape" not in {o.option_id for o in opts_plane}
+    opts_local, _ = generate_options(s_ext, dict(plane, survey=[dict(i=2, name="Portal")]))
+    assert next(o for o in opts_local if o.option_id == "escape_via_travel").action["option"] == 2
 
 
 def test_reflex_continues_on_steady_progress_and_aborts_on_interrupts() -> None:
@@ -655,6 +661,8 @@ def test_reflex_continues_on_steady_progress_and_aborts_on_interrupts() -> None:
     v_esc = evaluate_reflex(es1, es2, last_outcome="hostile_near")
     assert v_esc.continue_reflex is True
     assert v_esc.reason == "reflex_continue_escape_travel"
+    paused = evaluate_reflex(es1, es2, last_outcome="escape_reassess")
+    assert not paused.continue_reflex and paused.reason == "terminal_outcome:escape_reassess"
 
 
 def test_first_contact_wakes_the_planner_before_a_second_step_toward_the_pack(tmp_path, monkeypatch):
@@ -1397,6 +1405,15 @@ def test_wait_hour_recharge_offered_when_magicka_low_between_fights() -> None:
     assert "wait_hour_recharge" in by_id
     assert by_id["wait_hour_recharge"].action == {"type": "wait_hour"}
     assert by_id["wait_hour_recharge"].progress_score >= 0.90
+
+
+def test_self_heal_available_during_pursuit_before_contact() -> None:
+    obs = dict(_model_obs(hp=18.0, injury={"heal_spell": "Known self-heal"}), pursuit="Check for pursuit.")
+    st = SituationTracker().update(_raw_obs(hp=18.0), obs)
+    opts, _ = generate_options(st, obs)
+    heal = next(o for o in opts if o.option_id == "safe_heal")
+    assert "pursuer" in heal.summary and heal.action == {"type": "heal"}
+    assert not any(o.option_id == "wait_hour_recharge" for o in opts)
 
 
 def test_rest_is_not_offered_during_door_pursuit_or_right_after_refusal() -> None:

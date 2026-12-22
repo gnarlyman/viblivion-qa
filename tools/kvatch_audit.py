@@ -2,6 +2,9 @@ r"""Verify a one-life Kvatch run from its saved observations, including summoned
 
 Run with .venv\Scripts\python.exe -m tools.kvatch_audit <session directory> ...
 This scores play from the starting save. It preserves the harness verdict and origin flag.
+With --trial trial.json, check the full roster and the character instructions as well.
+Use --manifests-only with --trial to catch mismatches as soon as all sessions start.
+Add --check-prompts once each session has made a model call to verify the actual goal sent.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from pathlib import Path
 
 from tools.duel_audit import AttackerAudit
 from vibqa.play.protocol import bearing_deg, fmt_id, parse_hex_id
+from vibqa.play.session import goal_with_archetype
 
 
 def compact(obs: dict) -> dict:
@@ -217,21 +221,82 @@ def evaluate(folder: Path) -> dict:
     }
 
 
+def _trial_goal(path: Path, archetype: str) -> str:
+    goal = json.loads((path.parent / "src/vibqa/play/goals/kvatch_sigil.json").read_bytes())
+    return goal_with_archetype(goal["goal_text"], archetype)
+
+
+def prompt_check(folder: Path, text: str) -> dict:
+    """Check the leading goal line on every recorded call, including retries."""
+    calls = 0
+    failures = []
+    with (folder / "driver_io.jsonl").open("rb") as handle:
+        for calls, line in enumerate(handle, 1):
+            prompt = json.loads(line).get("prompt") or ""
+            if not (prompt + "\n").startswith(f"Goal: {text}\n"):
+                failures.append(calls)
+    return {"driver_prompts": calls > 0 and not failures, "calls": calls, "mismatch_lines": failures}
+
+
+def trial_checks(path: Path, manifests: list[dict], *, folders: list[Path] | None = None) -> list[dict]:
+    """The base goal hash does not cover the character preference appended at launch."""
+    trial = json.loads(path.read_bytes())
+    expected = " ".join(trial["archetype"].split())
+    text = _trial_goal(path, expected)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    roster = Counter(trial["sessions"])
+    complete = (bool(roster) and all(n == 1 for n in roster.values())
+                and roster == Counter(m["session_id"] for m in manifests))
+    checks = [{
+        "session_id": m["session_id"],
+        "roster": complete,
+        "archetype": bool(expected) and m["options"].get("archetype") == expected,
+        "goal_text": m.get("goal") == "kvatch_sigil" and m.get("goal_text") == text,
+        "expected_goal_text_sha256": digest,
+        "actual_goal_text_sha256": hashlib.sha256(m.get("goal_text", "").encode("utf-8")).hexdigest(),
+    } for m in manifests]
+    if folders is not None:
+        for check, folder in zip(checks, folders, strict=True):
+            check.update(prompt_check(folder, text))
+    return checks
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folders", type=Path, nargs="+")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--trial", type=Path, help="Check roster and effective archetype against trial.json")
+    parser.add_argument("--manifests-only", action="store_true", help="Check the trial before play ends")
+    parser.add_argument("--check-prompts", action="store_true", help="Verify goal lines in driver_io.jsonl")
     args = parser.parse_args()
+    if args.manifests_only and not args.trial:
+        parser.error("--manifests-only requires --trial")
+    if args.check_prompts and not args.trial:
+        parser.error("--check-prompts requires --trial")
+    trials = []
+    if args.trial:
+        trials = trial_checks(args.trial, [
+            json.loads((p / "manifest.json").read_bytes()) for p in args.folders
+        ], folders=args.folders if args.check_prompts else None)
+        for check in trials:
+            failed = [k for k, v in check.items() if v is False]
+            print(check["session_id"], "trial mismatch" if failed else "trial matched", failed)
     reports = []
-    for folder in args.folders:
+    for i, folder in enumerate(args.folders):
+        if args.manifests_only:
+            reports.append(trials[i])
+            continue
         report = evaluate(folder)
+        if trials:
+            report["trial_checks"] = trials[i]
         print(folder.name, "PASS" if report["passed_from_save"] else "FAIL",
               [k for k, ok in report["criteria"].items() if not ok], report["summary"]["must_die"],
               "min HP", report["hp_min"], flush=True)
         reports.append(report)
     if args.out:
         args.out.write_text(json.dumps(reports, indent=2) + "\n", encoding="utf8")
-    return int(not all(r["passed_from_save"] for r in reports))
+    mismatch = any(v is False for check in trials for v in check.values())
+    return int(mismatch or (not args.manifests_only and not all(r["passed_from_save"] for r in reports)))
 
 
 if __name__ == "__main__":

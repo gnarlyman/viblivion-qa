@@ -22,7 +22,12 @@ from vibqa.play.situation_v1.context import SITUATION_SYSTEM_PROMPT, compile_sit
 from vibqa.play.situation_v1.dynamics import PriorRegistry, update_priors_from_step
 from vibqa.play.situation_v1.memory import SituationMemory
 from vibqa.play.situation_v1.options import OptionForecast, generate_options
-from vibqa.play.situation_v1.reflex import arm_commitment, attack_slice_frames, evaluate_reflex
+from vibqa.play.situation_v1.reflex import (
+    HP_RESERVE_RATIO,
+    arm_commitment,
+    attack_slice_frames,
+    evaluate_reflex,
+)
 from vibqa.play.situation_v1.tactics import TacticalField
 from vibqa.play.situation_v1.tracking import SituationTracker
 
@@ -74,6 +79,14 @@ class SituationController:
             j = journal.Journal(self.out_dir / filename)
             self._journals[filename] = j
         j.append(record)
+
+    def critical_escape(self, action: dict) -> bool:
+        """Only the selected withdrawal can shorten a walk, even at the same survey index."""
+        state = self.tracker.state
+        comm = state.active_commitment
+        return (comm is not None and comm.option_id == "escape_via_travel"
+                and comm.option_args == action and state.player.hp_ratio < HP_RESERVE_RATIO
+                and state.interior is False)
 
     def _check_tactical_feedback(self, prev: SituationState, curr: SituationState) -> None:
         """Update tactical spot hypotheses when observed motion or damage contradicts them."""
@@ -178,8 +191,9 @@ class SituationController:
         build_id = (self.session.build or {}).get("id")
         prev = self.prev_state
         compiled_obs, state = self.prepare_observation(self.session.cur, mobs, build_id=build_id)
-        if pending := attackers.reminder(self.session, self.session.cur):
-            compiled_obs["unresolved_attackers"] = pending
+        if "unresolved_attackers" not in compiled_obs:
+            if pending := attackers.reminder(self.session, self.session.cur):
+                compiled_obs["unresolved_attackers"] = pending
 
         # Phase 1.5: Evaluate active Commitment via deterministic Reflex layer before calling LLM
         last_result = (mobs.get("last") or {}).get("result") or {}
@@ -282,7 +296,11 @@ class SituationController:
 
         # Arm a fresh falsifiable Commitment if the Tactician chose a multi-step action
         matched = next((o for o in self.last_options if o.action == action), None)
-        new_comm = arm_commitment(state, action, matched_option=matched, note=str(reply.get("note") or ""))
+        # AI-362 recomputes the return leg every observation. A travel index may now refer to a new door.
+        replanning = "attacker_search" in mobs and action.get("type") in ("travel", "go_to")
+        new_comm = None if replanning else arm_commitment(
+            state, action, matched_option=matched, note=str(reply.get("note") or "")
+        )
         state.active_commitment = new_comm
         self.tracker.state.active_commitment = new_comm
         self.prev_state = state

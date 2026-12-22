@@ -286,6 +286,94 @@ TRAIL_MAX = 300
 RETRACE_ARRIVE = 45.0
 RETRACE_MAX_FRAMES = 1500
 RETRACE_HP_DROP = 10.0
+# AI-360 sig_c47 seq 9142: the Runed Portal 000C529F lifted us 1268 within Blood Feast. The trail only shows a
+# jump, so the kite never knew the door behind us was a way back out. Remember each same-cell door hop: the
+# door on this side (the pair's other half) and where it set us down.
+DOOR_HOP_JUMP = 500.0
+DOOR_HOPS_MAX = 20
+
+
+def note_door_hop(session: Any, before: dict[str, Any] | None, after: dict[str, Any]) -> None:
+    """Record a same-cell door teleport: called with every new observation and the one before it."""
+    if not isinstance(before, dict):
+        return
+    p0, p1, cell = before.get("pos"), after.get("pos"), after.get("cell_id")
+    target = before.get("target") or {}
+    if (
+        not isinstance(p0, list) or not isinstance(p1, list) or len(p0) < 3 or len(p1) < 3 or cell is None
+        or str(before.get("cell_id")) != str(cell) or target.get("form_type") != 24
+        or math.dist(p0[:3], p1[:3]) <= DOOR_HOP_JUMP
+    ):
+        return
+    used = P.fmt_id(P.parse_hex_id(target.get("ref")))
+    world = getattr(session, "world", None)
+    back = world.door_link(used) if world is not None and hasattr(world, "door_link") and used else None
+    if not back:
+        return
+    hops: list[dict[str, Any]] = session.__dict__.setdefault("_door_hops", [])
+    hops.append({"cell": str(cell), "door": back, "used": used,
+                 "landing": [float(v) for v in p1[:3]], "from": [float(v) for v in p0[:3]]})
+    if isinstance(after.get("world_frame"), int):
+        hops[-1]["world_frame"] = after["world_frame"]
+    del hops[:-DOOR_HOPS_MAX]
+
+
+def door_hop_at(session: Any, cell: str, pos: list[float], radius: float = 200.0) -> dict[str, Any] | None:
+    """The newest same-cell door hop in `cell` that set us down within `radius` of `pos`."""
+    for hop in reversed(session.__dict__.get("_door_hops") or ()):
+        if hop["cell"] == str(cell) and math.dist(hop["landing"], pos[:3]) <= radius:
+            return hop
+    return None
+
+
+# AI-361 sig_c49/sig_c31: a Dremora Caitiff's summoned Clannfear (180 HP) killed both runs that met one,
+# 31.7 and 36.5 s after it appeared. It would have vanished at 45 s. Seconds each summon lasts, by creature
+# base, from the Caitiff's list (Oblivion.esm LVSP 000887F5 LL0DremoraMageSummonLvl100). The Scamp's 20 s
+# matches c32/c33.
+SUMMON_S = {
+    "000C8924": 20.0,  # Scamp (ZSCA)
+    "000C8BC9": 30.0,  # Flame Atronach (ZFIA)
+    "000C8BCD": 45.0,  # Clannfear (ZCLA)
+    "000C8BCE": 30.0,  # Daedroth (ZDAE)
+    "0018BA22": 20.0,  # Spider Daedra (ZSPD)
+    "000C8BCB": 40.0,  # Storm Atronach (ZSTA)
+    "0018BA25": 30.0,  # Xivilai (ZXIV)
+}
+SUMMONS_MAX = 64
+
+
+def _form(raw: Any) -> str | None:
+    n = P.parse_hex_id(raw)
+    return None if n is None else f"{n:08X}"
+
+
+def note_summons(session: Any, obs: dict[str, Any]) -> None:
+    """Remember the world frame each summoned creature was first seen: called with every new observation."""
+    wf = obs.get("world_frame")
+    if not isinstance(wf, (int, float)):
+        return
+    seen: dict[str, float] = session.__dict__.setdefault("_summon_seen", {})
+    for a in obs.get("nearby") or ():
+        if isinstance(a, dict) and _form(a.get("base")) in SUMMON_S and a.get("dead") in (0, False):
+            ref = _form(a.get("ref"))
+            if ref and ref not in seen:
+                seen[ref] = float(wf)
+    if len(seen) > SUMMONS_MAX:
+        for ref in list(seen)[: len(seen) - SUMMONS_MAX]:
+            del seen[ref]
+
+
+def summon_left(session: Any, obs: dict[str, Any], actor: dict[str, Any]) -> float | None:
+    """Seconds before `actor`, a summon, expires; None for anything that is not a summon. A summon never seen
+    before counts as just cast."""
+    dur = SUMMON_S.get(_form(actor.get("base")) or "")
+    if dur is None:
+        return None
+    first = (session.__dict__.get("_summon_seen") or {}).get(_form(actor.get("ref")) or "")
+    wf = obs.get("world_frame")
+    if first is None or not isinstance(wf, (int, float)):
+        return dur
+    return max(0.0, dur - (float(wf) - first) / P.SHIM_FPS)
 
 
 def note_trail(session: Any, obs: dict[str, Any]) -> None:

@@ -146,6 +146,46 @@ def conditions(obs: dict[str, Any], catalog: Any) -> dict[str, Any] | None:
     return out
 
 
+def arrow_reserve(session: Any, obs: dict[str, Any], *, preview: bool = False) -> dict[str, Any] | None:
+    """AI-363. A Caitiff can take 100 carry capacity away during a duel."""
+    if (os.environ.get("VIBQA_DUEL_ARROW_RESERVE") != "1" or session.opt.goal != "kvatch_sigil"
+            or obs.get("mode") != 1 or obs.get("fade_lock") or not obs.get("nearby_ok")
+            or not _number(obs.get("hp")) or obs["hp"] <= 0):
+        return None
+    source = obs.get("possessions") or {}
+    weight, cap = source.get("carry_weight"), source.get("carry_capacity")
+    if (not source.get("items_complete") or not _number(weight) or not _number(cap)
+            or not 0 <= cap - weight < 100):
+        return None
+    catalog = getattr(session, "apparel", None)
+    if (not catalog or not isinstance(obs.get("nearby"), list)
+            or any(a.get("hostile") and not a.get("dead") for a in obs["nearby"])):
+        return None
+    count = 0
+    for item in source.get("items") or ():
+        if not isinstance(item, dict) or not isinstance(item.get("ft"), int):
+            return None
+        if item.get("ft") == 33:
+            weapon = catalog.weapons.get(item.get("id"))
+            if not weapon or weapon.skill == "Marksman":
+                return None
+        if item.get("ft") == 34 and item.get("id") == "000872A5" and item.get("equipped") is False:
+            count = item.get("count")
+    # Each field arrow weighs one. Only suggest a drop that restores the full reserve.
+    if (type(count) is not int or count <= 0 or cap - weight + count < 100
+            or count == getattr(session, "_arrow_notice", None)
+            or session.pursuit.pending(obs) or danger.assess(obs, session.turns)["in_danger"]):
+        return None
+    # The WebUI asks for the next observation before the driver sees it.
+    if not preview:
+        session._arrow_notice = count
+    return {
+        "item": "000872A5", "count": count, "weight_after": weight - count,
+        "hint": f"A Strength drain could stop you moving. You carry no bow. When safe, open inventory, "
+                f"select Weapons and drop only the {count} Dremora Field Arrows. Confirm the full stack.",
+    }
+
+
 def encumbrance(obs: dict[str, Any]) -> dict[str, Any] | None:
     """AI-343: over the carry limit the player cannot move at all. Haiku `20261219_211839_69b6` (Charcoal
     Cave, t59-t70) was 0.65 over its 275 limit after a Weak Poison of Burden and a Burden spell; it chased a
@@ -305,6 +345,7 @@ class _Recovery:
         self.frames = self.steps = 0
         self.regen_steps = 0
         self.uses: list[dict[str, Any]] = []
+        self.hint: str | None = None
         self.reserve: dict[str, Any] | None = None
         self.radius: float | None = None  # hostile radius that makes healing unsafe; None is the default
 
@@ -323,7 +364,10 @@ class _Recovery:
         start = self.s.cur
         if reason := self.regen_status(after_heal=True):
             return reason
-        if self.s.pursuit.pending(start) or danger.assess(start, self.s.turns)["in_danger"]:
+        if self.s.pursuit.pending(start):
+            self.hint = "Check for pursuit through the door. Retrying wait_hour passes no time."
+            return "unsafe"
+        if danger.assess(start, self.s.turns)["in_danger"]:
             return "unsafe"
         self.step("wait_menu")
 
@@ -644,7 +688,12 @@ class _Recovery:
                 return reason
             before = self.s.cur
             self.step("cast")
+            sent_at = self.steps
             if reason := self.measure(spell, before):
+                # AI-363 c61. A pursuer can arrive on the cast input itself, before the
+                # first settle step. Hand back control without waiting for the effect.
+                if reason == "unsafe" and self.steps == sent_at and self.s.cur["hp"] == before["hp"]:
+                    self.hint = "Cast input sent. The heal may still land. Get clear and check HP."
                 return self.restore_reserve(cost, selected) if reason == "restored" else reason
             if self.hp <= self.goal * 0.3 or self.radius is not None:
                 # A critical-health cast that landed must not spend the next second
@@ -785,6 +834,7 @@ def _refill(session: Any, *, advance_hour: bool) -> dict[str, Any]:
         target_mp=maximum,
         hp_before=hp,
         hp_after=session.cur.get("hp"),
+        **({"hint": worker.hint} if worker.hint else {}),
     )
 
 
@@ -1006,6 +1056,22 @@ def retreat_spells(obs: dict, magic: Any) -> dict[str, str]:
     return choices
 
 
+def advise_heal_spell(visible: dict, obs: dict, magic: Any) -> None:
+    """Keep known healing available in the gap before a pursuer comes through."""
+    injury = visible["injury"]
+    if visible.get("mode") != "game" or not (injury.get("in_danger") or visible.get("pursuit")):
+        return
+    if not retreat_spells(obs, magic):
+        return
+    if injury.get("in_danger"):
+        injury["moving_heal"] = (
+            "retreat with hostile ref and heal=true can attempt one self-heal while "
+            "backing away. Allow time for the cast before HP becomes critical."
+        )
+    else:
+        injury["heal_spell"] = "You know a self-heal. Try heal before a pursuer arrives."
+
+
 def retreat_healing(session: Any, ref: str) -> dict:
     """Try one self-heal during a requested retreat. Never wait for a cast or consume a potion."""
     start = session.cur
@@ -1107,7 +1173,9 @@ def heal(session: Any) -> dict[str, Any]:
     session.__dict__["_heal_refused"] = (
         (session.cur.get("hp"), _nearest_hostile(session.cur)) if new_game and outcome == "unsafe" else None
     )
-    if standoff and outcome == "unsafe":
+    if recovery.hint:
+        extra = {"hint": recovery.hint}
+    elif standoff and outcome == "unsafe":
         # AI-283: Haiku v17be (`20261219_012106_c8ca` t182-t188) healed seven times with two Ogres
         # 123 units away. Each heal was refused, but the old text said "Healed", so it stalled.
         dist = _nearest_hostile(session.cur)

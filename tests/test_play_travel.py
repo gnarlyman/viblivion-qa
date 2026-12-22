@@ -10,6 +10,8 @@ import pytest
 
 from vibqa.play import protocol as P
 from vibqa.play import skills
+from vibqa.play.session import PlaySession
+from vibqa.play.situation_v1.runner import SituationController
 
 
 class NoCompass(dict):
@@ -50,6 +52,78 @@ class Room:
         obs["frames_run"] = tf.frames
         self.cur = obs
         return obs
+
+
+def _escape_room(*, loaded=False):
+    # AI-363 c59: the surveyed door is much farther away than the gap needed to reconsider healing.
+    room = Room()
+    foe = dict(ref="FF002039", ft=36, hostile=1, dead=0, pos=[0, -208, 0], los=1)
+    room.cur.update(cflags=0, hp=5.637, nearby=[foe])
+    door = dict(ref="000220A0", pos=[0, 3000, 0], type="DOOR", can_approach=True, static=True)
+    if loaded:
+        room.cur["nearby"].append(dict(ref=door["ref"], ft=24, pos=door["pos"]))
+    room.survey = [door]
+    action = {"type": "travel", "option": 0}
+    comm = SimpleNamespace(option_id="escape_via_travel", option_args=action)
+    state = SimpleNamespace(player=SimpleNamespace(hp_ratio=0.032), active_commitment=comm, interior=False)
+    ctrl = SituationController.__new__(SituationController)
+    ctrl.tracker = SimpleNamespace(state=state)
+    room._situation_ctrl = ctrl
+    return room, action, state
+
+
+@pytest.mark.parametrize("loaded", [False, True])
+def test_escape_travel_yields_at_separation_with_caster_still_in_sight(monkeypatch, loaded):
+    monkeypatch.setenv("VIBQA_DUEL_ESCAPE_PAUSE", "1")
+    room, action, _ = _escape_room(loaded=loaded)
+    result = PlaySession._skill_for(room, action)()
+    assert result["outcome"] == "escape_reassess" and result["reason"] == "separated"
+    assert 500 < result["nearest"] <= 530
+    assert result["steps"] == 10
+
+
+@pytest.mark.parametrize(
+    "control", ["disabled", "ordinary", "healthy", "interior", "search", "different_index"]
+)
+def test_only_critical_escape_shortens_travel(monkeypatch, control):
+    monkeypatch.setenv("VIBQA_DUEL_ESCAPE_PAUSE", "0" if control == "disabled" else "1")
+    room, action, state = _escape_room()
+    if control == "ordinary":
+        state.active_commitment.option_id = "travel"
+    if control == "healthy":
+        state.player.hp_ratio = 0.8
+    if control == "interior":
+        state.interior = True
+    if control == "search":
+        room.survey[0]["_attacker"] = True
+    if control == "different_index":
+        state.active_commitment.option_args = dict(action, option=1)
+    result = PlaySession._skill_for(room, action)()
+    assert result["outcome"] == "at_door"
+
+
+def test_escape_needs_evidence_and_a_gap_from_all_pursuers(monkeypatch):
+    monkeypatch.setenv("VIBQA_DUEL_ESCAPE_PAUSE", "1")
+    room, action, _ = _escape_room()
+    foe = room.cur["nearby"][0]
+    other = dict(foe, ref="FF00203E", pos=[0, 200, 0])
+    room.cur["nearby"].append(other)
+    result = PlaySession._skill_for(room, action)()
+    assert result["reason"] == "separated" and result["steps"] == 24
+    room, action, _ = _escape_room()
+    room.event["nearby"] = []  # Losing the sample is not evidence of separation.
+    result = PlaySession._skill_for(room, action)()
+    assert result["reason"] == "limit" and result["frames"] == skills.MAX_FRAMES
+
+
+def test_escape_does_not_mask_damage_or_retrigger_on_an_existing_gap(monkeypatch):
+    monkeypatch.setenv("VIBQA_DUEL_ESCAPE_PAUSE", "1")
+    room, action, _ = _escape_room()
+    room.event["hp"] = 1.0
+    assert PlaySession._skill_for(room, action)()["outcome"] == "hp_drop"
+    room, action, _ = _escape_room()
+    room.cur["nearby"][0]["pos"] = [0, -600, 0]
+    assert PlaySession._skill_for(room, action)()["reason"] == "limit"
 
 
 def test_travel_routes_using_position_without_compass() -> None:
