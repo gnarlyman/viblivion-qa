@@ -14,7 +14,7 @@
 
 | Bucket | Count | Details |
 | --- | ---: | --- |
-| **Open / investigating game issues** | **63** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
+| **Open / investigating game issues** | **64** | Includes candidates and `I-06`. Excludes PR coverage and observations. |
 | **Game issues covered by open upstream PRs** | **22** | [#115](https://github.com/new-coke/viblivion/pull/115) (20), [#126](https://github.com/new-coke/viblivion/pull/126) (G-104), [#131](https://github.com/new-coke/viblivion/pull/131) (G-149) |
 | **Game issues covered only by open fork PRs** | **5** | [fork #9](https://github.com/gnarlyman/viblivion/pull/9) (G-109, G-112, G-113), [fork #10](https://github.com/gnarlyman/viblivion/pull/10) (G-100), [fork #15](https://github.com/gnarlyman/viblivion/pull/15) (G-125) |
 | **Low-priority observations** | **1** | Two encounters in `G-123`, excluded from the game defect count |
@@ -27,7 +27,7 @@
 
 ---
 
-## Open Game Issues (63)
+## Open Game Issues (64)
 
 | ID | Domain | Status | Summary | Refs & Assets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -99,6 +99,7 @@
 | **[G-187](issues/G-187/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_2`, promoted from `S-112`).** | `TES::SaveWorld` `char[0x104]` `strcpy`/`strcat` stack overrun from `0x200`-byte script argument (`TES.cpp:1764`). |
 | **[G-188](issues/G-188/README.md)** | Game Issue (`viblivion`) / Stack Buffer Overrun | **OPEN — confirmed `0xC0000409` on `81c0ecd` (`#1`, `vib_run_3`, promoted from `S-130`).** | `PrintActorInfo` (`sdt 9`) `char[200]` `sprintf` stack overrun via `SetActorFullName`. |
 | **[G-189](issues/G-189/README.md)** | Game Issue (`viblivion`) / Null-Pointer Dereference | **OPEN — confirmed `0xC0000005` on `81c0ecd` (`#1`, `vib_run_8`, promoted from `S-131`).** | `Actor::DropAddOnObjects` null `GetTorchBone` read AV (`offset 0xa8`) on unarmed Creature (`Actor.cpp:9828`). |
+| **[G-190](issues/G-190/README.md)** | Game candidate / Rendering / Shader | **Open** with incomplete game data. | Weye travel autosave crashed in `RenderTransformPassList` on 7/7 door exits across builds 135 and 323. | [Stacks](issues/G-190/stack_all.txt) and [captures](issues/G-190/README.md) |
 
 ---
 
