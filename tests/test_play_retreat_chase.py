@@ -444,6 +444,27 @@ def test_running_from_a_nearly_dead_close_foe_is_refused():
     assert session.PlaySession._finish_instead(s, {"type": "retreat", "ref": "FF0012DF"}) is None
 
 
+def test_backing_away_from_a_lone_archer_in_sight_is_refused():
+    """AI-352 sig_p48 t1959-t1988: three retreats from Scout 00033478 cost 45 of 99 HP to arrows."""
+    scout = {"ref": "0x00033478", "ft": 35, "dead": 0, "hostile": 1, "hp": 74, "hp_base": 74,
+             "pos": [900, 0, 50], "strat": 2, "los": 1}
+    s = SimpleNamespace(new_game=True, cur={"hp": 99, "pos": [0, 0, 0], "nearby": [scout],
+                                          "possessions": {"max_hp": 176}})
+    act = {"type": "retreat", "ref": "00033478"}
+    out = session.PlaySession._archer_instead(s, act)
+    assert out["outcome"] == "refused" and "archer" in out["hint"]
+    s.cur["hp"] = 40  # nearly dead: running for cover is the model's call
+    assert session.PlaySession._archer_instead(s, act) is None
+    s.cur["hp"] = 99
+    scout["los"] = 0  # out of its sight already
+    assert session.PlaySession._archer_instead(s, act) is None
+    scout.update(los=1, strat=1)  # a swordsman is not an archer
+    assert session.PlaySession._archer_instead(s, act) is None
+    scout["strat"] = 2
+    s.cur["nearby"].append({"ref": "0xFF002082", "ft": 36, "dead": 0, "hostile": 1, "pos": [300, 0, 0]})
+    assert session.PlaySession._archer_instead(s, act) is None  # not alone
+
+
 def test_activate_with_nothing_or_a_foe_under_the_crosshair_is_refused():
     """AI-332: DeepSeek 982d stood still 3 s per activate with bandits on it, and died."""
     bandit = {"ref": "0xFF00262C", "ft": 35, "dead": 0, "hostile": 1, "hp": 22, "pos": [60, 0, 0]}

@@ -1,0 +1,153 @@
+{
+  "criterion": "Unscored diagnostic. Measure Flare, alert, crossing, and any solo duel.",
+  "archetype": "Steel Crusader. You have defeated the Scout. Heal, wait an hour if safe, survey The Blood Feast and travel there. Enter it. Take the mapped route to Rending Halls. Use tactical attack immediately for each hostile and lead it through the entrance when safe. After a kill outside, recover and enter again. Use the same approach for the second guard. Stop with done after the two ground-floor Scamps have died, or if you reach Rending Halls. This is a diagnostic. No console or difficulty changes.",
+  "command": ".\\.venv\\Scripts\\python.exe -m vibqa play start --build-id 323 --goal kvatch_sigil --from-node sig_p68_t02360 --cross-build --senses 3 --decision-mode situation-v1 --recoveries 0 --no-checkpoints --driver codex-cli --model gpt-6.2-sol --reasoning-effort low --limit-mode combined --max-turns 48 --wall-limit-s 1200 --max-active-ms 4000000 --skip-idle-check --driver-images",
+  "hash": "daaab9c2bc48fcb02b013b44e03686408abc01ee726fe355dc97be2fe9c0cbbf",
+  "sessions": [
+    "sig_bait9a",
+    "sig_bait9b"
+  ],
+  "env": [
+    "$env:VIBQA_HEADLESS='1'",
+    "$env:VIBQA_OBS_EXT='1'",
+    "$env:VIBQA_DUEL_TRACE='1'",
+    "$env:PYTHONUTF8='1'",
+    "$env:VIBQA_DUEL_ENGAGEMENT='1'",
+    "$env:VIBQA_DUEL_RECOVER='1'",
+    "$env:VIBQA_DUEL_REPAIR='1'",
+    "$env:VIBQA_DUEL_FLARE_PULL='1'",
+    "$env:VIBQA_DUEL_FLARE_RETURN='0'",
+    "$env:VIBQA_DUEL_KITE='1'",
+    "$env:VIBQA_DUEL_LURE='0'"
+  ],
+  "group_6_play_files_match": true,
+  "duel_sha256": "519fb1f57ecee3ab99412bee9d82cdb24ec1aead58397f6ba4c424d9032177c2",
+  "results": [
+    {
+      "session_id": "sig_bait9a",
+      "turns_sha256": "3381e433c0f5a9a59f20e9338a52b2e3f08053e3c42f52f3f2e0b3b4fe33d314",
+      "observations": 958,
+      "build": 323,
+      "git_sha": "971ad24775ba5aec0ea50b803b9e0c61d0278d68",
+      "hp_min": 97.809,
+      "hp_min_turn": 424,
+      "hp_final": 176.0,
+      "door_pulls": [
+        {
+          "turn": 185,
+          "frame": "frames/t0173.png",
+          "door": "0x0001D0E3",
+          "from": "0x0001D0C8",
+          "to": "0x00021072",
+          "returned_to_quiet_side": true,
+          "pursuers": [
+            "FF00208E"
+          ],
+          "hp_before": 174.326,
+          "hostiles_after": {
+            "FF00208E": 207
+          },
+          "deaths": {
+            "FF00208E": 454
+          },
+          "solo_kill": true,
+          "crossed_at": 4135,
+          "first_arrival_frames": 357,
+          "hp_after": 97.809
+        },
+        {
+          "turn": 692,
+          "frame": "frames/t0670.png",
+          "door": "0x0001D0E3",
+          "from": "0x0001D0C8",
+          "to": "0x00021072",
+          "returned_to_quiet_side": true,
+          "pursuers": [
+            "FF00208F"
+          ],
+          "hp_before": 176.0,
+          "hostiles_after": {
+            "FF00208F": 715
+          },
+          "deaths": {
+            "FF00208F": 948
+          },
+          "solo_kill": true,
+          "crossed_at": 14111,
+          "first_arrival_frames": 374,
+          "hp_after": 132.16
+        }
+      ],
+      "seed_save_sha256": "eb519584753021af3c526501974bedc1223414b6dda05ad1fb52e1f76f007f04",
+      "must_die": {
+        "seen": 2,
+        "confirmed_dead": 2,
+        "visible_alive": [],
+        "last_seen_alive": []
+      }
+    },
+    {
+      "session_id": "sig_bait9b",
+      "turns_sha256": "c37fe727f0341cb846306f2bb0f81aba960132a7c805fd09ab48d66d87bc8100",
+      "observations": 1031,
+      "build": 323,
+      "git_sha": "971ad24775ba5aec0ea50b803b9e0c61d0278d68",
+      "hp_min": 72.682,
+      "hp_min_turn": 483,
+      "hp_final": 176.0,
+      "door_pulls": [
+        {
+          "turn": 209,
+          "frame": "frames/t0192.png",
+          "door": "0x0001D0E3",
+          "from": "0x0001D0C8",
+          "to": "0x00021072",
+          "returned_to_quiet_side": true,
+          "pursuers": [
+            "FF00208F"
+          ],
+          "hp_before": 176.0,
+          "hostiles_after": {
+            "FF00208F": 224
+          },
+          "deaths": {
+            "FF00208F": 624
+          },
+          "solo_kill": true,
+          "crossed_at": 3860,
+          "first_arrival_frames": 246,
+          "hp_after": 77.974
+        },
+        {
+          "turn": 804,
+          "frame": "frames/t0781.png",
+          "door": "0x0001D0E3",
+          "from": "0x0001D0C8",
+          "to": "0x00021072",
+          "returned_to_quiet_side": true,
+          "pursuers": [
+            "FF00208E"
+          ],
+          "hp_before": 175.974,
+          "hostiles_after": {
+            "FF00208E": 826
+          },
+          "deaths": {
+            "FF00208E": 991
+          },
+          "solo_kill": true,
+          "crossed_at": 14300,
+          "first_arrival_frames": 363,
+          "hp_after": 116.416
+        }
+      ],
+      "seed_save_sha256": "eb519584753021af3c526501974bedc1223414b6dda05ad1fb52e1f76f007f04",
+      "must_die": {
+        "seen": 2,
+        "confirmed_dead": 2,
+        "visible_alive": [],
+        "last_seen_alive": []
+      }
+    }
+  ]
+}

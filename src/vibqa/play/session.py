@@ -31,6 +31,7 @@ from vibqa.play import (
     advancement,
     agenda,
     apparel,
+    attackers,
     belongings,
     breadcrumbs,
     care,
@@ -41,6 +42,7 @@ from vibqa.play import (
     danger,
     dialogue_gates,
     falls,
+    floorroute,
     gather,
     hazards,
     hotkeys,
@@ -917,6 +919,11 @@ class PlaySession:
                 visible["pursuit"] = "A nearby hostile may follow through the door. Check for pursuit."
             if visible["mode"] == "game" and (lost := self.progress.encounter.missing(obs)):
                 visible["recent_encounter"] = lost
+            if visible["mode"] == "game" and (doors := floorroute.pending(self, obs)):
+                visible["floor_route"] = {
+                    "doors": doors,
+                    "note": "Doors still to take, in order, to reach the last wrong_floor target's floor.",
+                }
             self.progress.annotate_searches(visible)
             if decision_turn is not None:
                 previous_menu = (decision_turn.get("model_obs") or {}).get("menu") or {}
@@ -1225,6 +1232,7 @@ class PlaySession:
                 height=self.opt.height,
                 heard=heard,
                 clean=self.new_game,
+                preferred_refs=attackers.preferred_refs(self, obs),
             )
         return P.model_observation(
             obs,
@@ -1490,6 +1498,7 @@ class PlaySession:
                     self.dir / ("shim.log" if not self.attempt else f"shim_attempt{self.attempt}.log")
                 ),
                 "VIBQA_TURN_DIR": str(self.mailbox),
+                "VIBQA_TURN_VITALS": str(self.dir / "vitals.jsonl"),
                 "VIBQA_TURN_OWNER_PID": str(os.getpid()),
                 "VIBQA_TURN_HOLD_TIMEOUT_S": str(int(self.opt.hold_timeout_s)),
             }
@@ -1509,7 +1518,10 @@ class PlaySession:
             if "i0000000F" not in keys:
                 keys.append("i0000000F")
             env["VIBQA_TURN_WATCH"] = ",".join(keys)
-        if self.opt.decision_mode == "situation-v1" and os.environ.get("VIBQA_OBS_EXT") == "1":
+        # AI-352: fight-lab sessions read the same combat sensors (foe action, heading) as situation-v1.
+        mode = getattr(self.opt, "decision_mode", None)
+        lab_or_v1 = mode == "situation-v1" or getattr(self.opt, "lab", False)
+        if lab_or_v1 and os.environ.get("VIBQA_OBS_EXT") == "1":
             env["VIBQA_OBS_EXT"] = "1"
         return env
 
@@ -1716,6 +1728,8 @@ class PlaySession:
             self.seq += 1
             self._derive_body(after)
             self.cur = after
+            navguide.note_trail(self, after)  # AI-352: the way back to the grid for rejoin_path
+            attackers.observe(self, after)  # AI-352: attackers must die before the goal's finish
             skills.note_gate_toggle(self, before, after, text)
             if self.model_world0 is not None:
                 if self.new_game:
@@ -2227,6 +2241,10 @@ class PlaySession:
         worn0 = PlaySession._worn_gear(self.cur)
         result = run()
         PlaySession._note_broken_gear(self, worn0, result)
+        # No exchange took place. Damage on the approach (e.g. Harrada in sig_p24) is not
+        # evidence that this creature beat us or that its entire kind is too strong.
+        if result.get("disconnected_above"):
+            return result
         hp1 = (self.cur or {}).get("hp")
         actor, it1 = PlaySession._actor_health(self.cur, ref)
         if not all(isinstance(v, (int, float)) for v in (hp0, hp1, it0, it1)) or not actor:
@@ -2376,6 +2394,10 @@ class PlaySession:
     FIGHT_MEMORY_LEVELS = 3  # a verdict stops applying this many levels after it was made
 
     def _fight_memory_file(self) -> tuple[Path, str] | None:
+        # Lab trials share an external driver identity. A loss in one arm must not make
+        # the other arm refuse its target, or change the memory of ordinary play.
+        if getattr(getattr(self, "opt", None), "lab", False):
+            return None
         cfg, driver = getattr(self, "cfg", None), getattr(self, "driver", None)
         if cfg is None or driver is None:
             return None
@@ -2693,6 +2715,42 @@ class PlaySession:
             "hint": f"It is nearly dead ({share}% health) and close. Running lets it recover and hit "
                     "you from behind, and casters hit at range anyway. Finish it: attack with a "
                     "damage spell if you have the magicka, else attack style \"auto\".",
+        }
+
+    ARCHER_RETREAT_FLOOR = 0.25  # of full health: above it, backing away from a lone archer is refused
+    ARCHER_RETREAT_ALONE = 1500.0
+
+    def _archer_instead(self, action: dict[str, Any]) -> dict | None:
+        """Refuse backing away from a lone archer that sees us while health is not critical.
+
+        AI-352 sig_p48 t1959-t1988: Scout 00033478 alone, in sight, our 99 of 176 HP. Three retreats
+        lost 45 HP to arrows, heals stayed refused within its range, and the fight began at 56 HP.
+        """
+        if not getattr(self, "new_game", False):
+            return None
+        cur = self.cur or {}
+        want = P.parse_hex_id(action.get("ref") or "")
+        # The shim's own row: the engine combat fields (strat, los) are dropped by skills._find.
+        ent = next((r for r in cur.get("nearby") or () if want is not None
+                    and P.parse_hex_id(r.get("ref")) == want), None)
+        here, there = cur.get("pos"), (ent or {}).get("pos")
+        hp, top = cur.get("hp"), (cur.get("possessions") or {}).get("max_hp")
+        if (
+            not ent or ent.get("hostile") != 1 or ent.get("dead") or ent.get("strat") != 2
+            or ent.get("los") != 1 or not here or not there
+            or not isinstance(hp, (int, float)) or not isinstance(top, (int, float)) or top <= 0
+            or hp < PlaySession.ARCHER_RETREAT_FLOOR * top
+            or math.dist(here[:3], there[:3]) > 2 * PlaySession.ARCHER_RETREAT_ALONE
+        ):
+            return None
+        me = P.parse_hex_id(ent.get("ref"))
+        if any(P.parse_hex_id(r) != me for r in skills._hostiles(cur, PlaySession.ARCHER_RETREAT_ALONE)):
+            return None
+        return {
+            "outcome": "refused", "frames": 0, "steps": 0,
+            "hint": "It is an archer, alone, and it sees you: backing away in its sight only trades arrows "
+                    "for distance, and heals stay refused within its range. Attack it: the duel runs it "
+                    "down and strikes while its bow is up. Or leave its sight behind solid cover.",
         }
 
     BED_TRIES, BED_SLEEPER_RADIUS = 2, 110.0
@@ -3645,7 +3703,7 @@ class PlaySession:
         n_options: int | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Dispatch to Classic (default) or lazy experimental Situation Model v1."""
-        if self.opt.decision_mode == "situation-v1":
+        if getattr(self.opt, "decision_mode", None) == "situation-v1":
             ctrl = getattr(self, "_situation_ctrl", None)
             if ctrl is None:
                 from vibqa.play.situation_v1.runner import SituationController
@@ -3926,6 +3984,8 @@ class PlaySession:
             self.note = reply.get("note") or ""
             actor = "human" if dec.get("source") == "external" else "model"
             hasty = PlaySession._hasty_give_up(self, action) if actor == "model" else None
+            if hasty is None and actor == "model":
+                hasty = attackers.finish_refusal(self, action, self.cur)
             if action["type"] in ("done", "give_up") and not hasty:
                 rec = {
                     "turn": self.turn_index,
@@ -4181,7 +4241,9 @@ class PlaySession:
             return lambda: refusal
         if typ == "set_hours" and (refusal := self._sun_wait(action)):
             return lambda: refusal
-        if typ == "retreat" and (refusal := self._finish_instead(action)):
+        if typ == "retreat" and (
+            refusal := self._finish_instead(action) or PlaySession._archer_instead(self, action)
+        ):
             return lambda: refusal
         if refusal := PlaySession._heal_spam(self, action):
             return lambda: refusal
@@ -4609,6 +4671,7 @@ class PlaySession:
                     self._launch()
                     obs0 = self.cur = self._wait_obs(0, self.opt.obs_timeout_s)
                     self._derive_body(self.cur)
+                    attackers.observe(self, self.cur)  # a foe already swinging on the loaded frame
                     self.world0 = int(self.cur.get("world_frame", 0))
                     self.frame0 = self._frame_png(0)
                     self.manifest["frame0"] = self.frame0

@@ -708,6 +708,72 @@ def test_nearby_narrow_item_uses_the_visible_face_and_confirms_its_identity(monk
     assert len(calls) <= 6 and all(action["type"] == "look" for action in calls)
 
 
+class _Floor:
+    """A nav grid double: floor nodes every 20 units at z 2280 over the given xy boxes."""
+
+    def __init__(self, boxes):
+        self.pts = [
+            (float(x), float(y), 2280.0)
+            for x0, y0, x1, y1 in boxes for x in range(x0, x1 + 1, 20) for y in range(y0, y1 + 1, 20)
+        ]
+
+    def near(self, x, y, r):
+        out = [(math.hypot(p[0] - x, p[1] - y), i) for i, p in enumerate(self.pts)]
+        return sorted(o for o in out if o[0] <= r)
+
+
+@pytest.mark.parametrize(("interrupted", "start_x", "hit_at"), [
+    (False, 209.0, None), (True, 209.0, None), (False, 150.0, None), (False, 209.0, 2),
+])
+def test_tall_door_face_is_found_out_along_its_own_axis(monkeypatch, interrupted, start_x, hit_at):
+    # sig_p37: Citadel Hall Door 00085F69, pivot (240, 608, 2528), rot_z -90 deg. Its panel was only
+    # pickable from 64-185 units out on local +x (world north). The player stood under the pivot.
+    monkeypatch.setattr(P, "compile_action", lambda action, seq: action)
+    door = dict(ref="0x00085F69", ft=24, pos=[240.0, 608.0, 2528.0])
+    # start_x 150 is 90 units off the axis, outside the door's pick band; hit_at: a blow lands on that step.
+    obs = dict(pos=[start_x, 559.0, 2280.0], rot=[0.0, math.radians(214.0)], mode=1, cell_id="0x00085E4F",
+               nearby=[door], target=None, hp=176.0)
+    sent = []
+
+    def step(action, phase):
+        sent.append(action)
+        o = dict(obs)
+        pitch, yaw = o["rot"]
+        stopped = interrupted and action["type"] == "look" and len(sent) == 1
+        if action["type"] == "look":
+            # Interrupted: an unrelated corpse crosses the crosshair halfway through the first turn.
+            share = 0.5 if stopped else 1.0
+            yaw += math.radians(action["yaw_deg"] * share)
+            pitch += math.radians(action["pitch_deg"] * share)
+        else:  # never walk on a stale heading
+            assert abs(math.degrees(math.atan2(math.sin(yaw), math.cos(yaw)))) < 45.0
+            o["pos"] = [o["pos"][0] + 30 * math.sin(yaw), o["pos"][1] + 30 * math.cos(yaw), 2280.0]
+        o["rot"] = [pitch, yaw]
+        lx, ly = o["pos"][1] - 608.0, 240.0 - o["pos"][0]
+        facing_north = math.cos(yaw) > 0.9
+        o["target"] = dict(ref="0x00085F69") if facing_north and 64 <= lx <= 185 and abs(ly) < 60 else None
+        if stopped:
+            o["target"], o["stop_reason"] = dict(ref="0x0006BC4E"), "target_changed"
+        if len(sent) == hit_at:
+            o["hp"] = 150.0
+        obs.update(o)
+        return dict(obs)
+
+    grid = _Floor([(140, 400, 340, 1000)])  # a corridor running north-south through the pivot
+    index = SimpleNamespace(door_rot={"00085F69": -1.5708})
+    s = SimpleNamespace(seq=1, step=step, nav=grid, names_index=index)
+    axes = skills.door_axes(grid, door["pos"], 2280.0, -1.5708)
+    # North first: the same floor runs both ways along local x.
+    assert [tuple(round(v) for v in u) for u in axes] == [(0, 1), (0, -1)]
+    out, steps, _, halt = skills._probe_door_face(s, "00085F69", dict(obs), door, -1.5708)
+    if hit_at:
+        assert halt == "hp_drop" and len(sent) == hit_at  # nothing is sent after the blow
+        return
+    assert halt is None and skills._target_ref(out) == "00085F69" and steps < 16
+    looks = 2 if interrupted else 1
+    assert all(a["type"] == "look" for a in sent[:looks]) and sent[looks]["type"] == "move"
+
+
 class _GateSession(_Session):
     """A shut gate 100 units north blocks the walk north until it is activated with the crosshair on it.
     A load door stands next to it: it must never be the one activated."""

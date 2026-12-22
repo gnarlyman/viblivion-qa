@@ -80,6 +80,8 @@ def picked(session, obs: dict) -> dict | None:
     hit = index.get(ref) if ref and index else None
     if not hit or hit["type"] != "ACTI" or not base or hit["base"] != base or "linked_trap" in hit:
         return None
+    if "broken" in str(hit.get("name") or "").casefold():
+        return None
     return dict(ref=ref, name=hit["name"], effect=hit["effect"], on_crosshair=True)
 
 
@@ -148,12 +150,15 @@ def approaching(session, before: dict, after: dict, waypoint=None) -> dict | Non
     """Yield on entering a new hazard's vicinity. Continuing from inside is allowed."""
     if not before.get("pos") or after.get("mode") != 1 or not after.get("pos"):
         return None
-    if hit := newly_picked(session, before, after):
-        return hit
     warned = session.__dict__.setdefault("_hazards_warned", {})
     for key, where in list(warned.items()):
         if len(where) != len(after["pos"]) or math.dist(where, after["pos"]) >= HAZARD_REWARN_DIST:
             del warned[key]  # far from where it was reported: warn again on the next approach
+    if (hit := newly_picked(session, before, after)) and ("picked", hit["ref"]) not in warned:
+        # sig_p10: the rocks of avalanche trap 0008DAB4 sat under the crosshair of every walk out of the
+        # pit below it, and 30 turns of rejoin_path and go_to stopped on it at full health.
+        warned[("picked", hit["ref"])] = list(after["pos"])
+        return hit
     for hit in nearby(session, after, limit=900):
         radius = min(900, hit.get("proximity_check", 300) + 125)
         # A stair turn can repeatedly skirt the broad warning sphere of

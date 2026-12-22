@@ -12,11 +12,13 @@ Key invariants:
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
 from vibqa.play import protocol as P
 from vibqa.play.situation_v1.belief import (
     Belief,
+    BlockedObstacle,
     EntityTrack,
     IntentKind,
     PlayerState,
@@ -31,6 +33,12 @@ TRACK_MISSING_TTL_FRAMES = 30 * P.SHIM_FPS  # 30s simulated time before forgetti
 MELEE_REACH_DEFAULT = 145.0
 OPEN_STATE_NAMES: dict[int, str] = {1: "open", 2: "opening", 3: "closed", 4: "closing"}
 RANGED_KEYWORDS = ("archer", "mage", "imp", "necromancer", "conjurer", "shaman", "spriggan", "wisp", "lich")
+# AI-352 sig_p30 t2187: Scamp FF002058 fought us for 4347 frames, the duel timed out, and the game then
+# reported it non-hostile at 75 HP. A foe that was hostile within this range stays a target until it dies,
+# so a fight that stalls is finished later instead of forgotten. Off: VIBQA_GRUDGE=0.
+GRUDGE = os.environ.get("VIBQA_GRUDGE", "1") != "0"
+GRUDGE_RANGE = 800.0  # 1200 held idle Runts 784-800 above on another level (sig_p33/p34)
+
 CHARGER_KEYWORDS = ("wolf", "boar", "lion", "clannfear", "bear", "rat", "mudcrab", "hound")
 
 
@@ -71,6 +79,7 @@ class SituationTracker:
         self._last_raw_frame: int | None = None
         self._last_mode: str | None = None
         self._last_cell: str = ""
+        self._grudge: set[str] = set()
 
     def rollback_to_lineage(self, save_lineage_id: str) -> None:
         """Clear world-local tracks when switching to an earlier checkpoint lineage."""
@@ -81,6 +90,7 @@ class SituationTracker:
         self._last_raw_frame = None
         self._last_mode = None
         self._last_cell = ""
+        self._grudge = set()
 
     def update(
         self,
@@ -145,6 +155,48 @@ class SituationTracker:
                 ledge_risk = 0.35
 
         unknowns = self._extract_unknowns(model_obs, live)
+        # Maintain local spatial memory of walls/rocks bumped into in this cell
+        obstacles: list[BlockedObstacle] = (
+            []
+            if discontinuity in ("cell_change", "reload")
+            else [o for o in self.state.blocked_obstacles if not o.expired(sim_frame)]
+        )
+        if (
+            isinstance(last_action, dict)
+            and last_action.get("type") in ("go_to", "travel", "rejoin_path", "evade", "move")
+            and discontinuity is None
+        ):
+            moved_3d = math.dist(self.state.player.pos, player.pos)
+            last_out = str(((model_obs.get("last") or {}).get("result") or {}).get("outcome") or "")
+            if last_out in ("stuck", "blocked", "no_path") or (dt_s >= 1.0 and moved_3d < 35.0):
+                act_name = str(last_action.get("type"))
+                # Record blocked heading in local obstacle map (dedupe within 60u & 25 deg)
+                dup = any(
+                    math.dist(o.pos[:2], player.pos[:2]) < 60.0
+                    and abs(((o.blocked_yaw_deg - player.yaw_deg + 180.0) % 360.0) - 180.0) < 25.0
+                    for o in obstacles
+                )
+                if not dup:
+                    obstacles.append(
+                        BlockedObstacle(
+                            pos=player.pos,
+                            blocked_yaw_deg=player.yaw_deg,
+                            cell_id=cell_id,
+                            sim_frame=sim_frame,
+                        )
+                    )
+                    if len(obstacles) > 16:
+                        obstacles = obstacles[-16:]
+                unknowns.append(
+                    Unknown(
+                        "wall_stuck",
+                        f"Blocked/running into obstacle at yaw {player.yaw_deg:.0f}°: {act_name} moved "
+                        f"only {moved_3d:.0f}u over {dt_s:.1f}s ({last_out or 'low_progress'}); "
+                        "steer 75° around obstacle or rejoin_path instead of repeating.",
+                        "high",
+                        evidence_hint="steer_around_wall / rejoin_path / alternate route",
+                    )
+                )
 
         # Carry per-cell unreachable refs (cleared on cell_change/reload); mark timed-out/stuck go_to targets.
         unreachable_refs: dict[str, str] = (
@@ -158,9 +210,9 @@ class SituationTracker:
                 tr = self.state.tracks.get(ref)
                 dz_val = tr.dz if tr is not None else 0.0
                 is_door = tr is not None and tr.entity_type == "DOOR"
-                # Never mark level-floor dungeon doors unreachable on a simple timeout.
+                # Never mark doors unreachable (tower/dungeon doors on higher floors are reached via ramps).
                 hard_fail = outcome in ("stuck", "blocked", "no_path", "unreachable")
-                if abs(dz_val) >= 180.0 or (not is_door and hard_fail):
+                if not is_door and (abs(dz_val) >= 180.0 or hard_fail):
                     reason = f"{outcome} (dz={dz_val:+.0f})" if abs(dz_val) >= 180.0 else outcome
                     unreachable_refs[ref] = reason
                     if len(unreachable_refs) > 12:
@@ -186,6 +238,7 @@ class SituationTracker:
             attackers_in_reach_2s=in_reach_2s,
             ledge_risk_behind=ledge_risk,
             unreachable_refs=unreachable_refs,
+            blocked_obstacles=obstacles,
         )
 
         self._last_raw_frame = sim_frame
@@ -317,6 +370,12 @@ class SituationTracker:
             dz = float(row.get("dz") if row.get("dz") is not None else epos[2] - player.pos[2])
             hostile = bool(row.get("hostile") or raw.get("hostile") == 1)
             dead = bool(row.get("dead") or raw.get("dead") == 1)
+            if GRUDGE and not dead:
+                gap = math.hypot(float(row.get("dist") or raw.get("dist") or 0.0), dz)
+                if hostile and gap <= GRUDGE_RANGE:
+                    self._grudge.add(ref)
+                elif not hostile and ref in self._grudge:
+                    hostile = True  # it fought us and is still alive
             hp_val = raw.get("hp")
             if hp_val is None and row.get("health_pct") is not None:
                 hp_val = float(row["health_pct"])
@@ -453,11 +512,57 @@ class SituationTracker:
             )
         if model_obs.get("stalled"):
             out.append(Unknown("stall", str(model_obs["stalled"]), "high"))
+        gp = model_obs.get("gear_priorities")
+        if isinstance(gp, dict):
+            w1 = gp.get("1_weapon")
+            if isinstance(w1, dict) and str(w1.get("wielding") or "").startswith("nothing"):
+                better_w = w1.get("carried_better") or []
+                w_hint = (
+                    f"open inventory and equip {better_w[0].get('name')}"
+                    if better_w and isinstance(better_w[0], dict) and better_w[0].get("name")
+                    else "open inventory to equip a spare weapon or loot one"
+                )
+                out.append(
+                    Unknown(
+                        "weapon_missing",
+                        f"Fighting bare-handed (weapon broke or unequipped)! {w_hint} immediately.",
+                        "high",
+                        evidence_hint=w_hint,
+                    )
+                )
+            s2 = gp.get("2_shield")
+            if isinstance(s2, dict) and s2.get("wearing") is None and s2.get("carried"):
+                out.append(
+                    Unknown(
+                        "shield_missing",
+                        f"No shield equipped (broke or unequipped), but carrying {s2['carried']} — "
+                        "open inventory and equip it.",
+                        "high",
+                        evidence_hint=f"equip {s2['carried']} from inventory",
+                    )
+                )
         if not live_hostiles:
-            gp = model_obs.get("gear_priorities")
             armor = gp.get("3_armor") if isinstance(gp, dict) else None
             unused = armor.get("armor_skill_unused") if isinstance(armor, dict) else None
-            if isinstance(unused, dict) and unused.get("skill"):
+            wrong = armor.get("wrong_kind_armor") if isinstance(armor, dict) else None
+            if isinstance(wrong, dict) and wrong.get("wrong_pieces"):
+                sk = str(wrong.get("preferred_skill") or "major armor")
+                rk = wrong.get("rank", "?")
+                pieces_str = ", ".join(str(p) for p in wrong["wrong_pieces"][:4])
+                repl = wrong.get("carried_replacements") or []
+                if repl:
+                    hint = f"equip {', '.join(str(r) for r in repl[:3])} from inventory now"
+                else:
+                    hint = f"loot/buy {sk} pieces to replace {pieces_str}"
+                out.append(
+                    Unknown(
+                        "armor_skill_mismatch",
+                        f"Wearing wrong-class armor ({pieces_str}) despite {sk} rank {rk}; {hint}.",
+                        "medium",
+                        evidence_hint=hint,
+                    )
+                )
+            elif isinstance(unused, dict) and unused.get("skill"):
                 sk = str(unused["skill"])
                 rk = unused.get("rank", "?")
                 worn = unused.get("pieces_of_that_kind_worn", 0)

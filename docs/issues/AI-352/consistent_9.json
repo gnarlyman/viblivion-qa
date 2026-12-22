@@ -1,0 +1,673 @@
+{
+  "snapshot": "723d953b10300eff070491f4b3a47ccb401b18243bc32ca1b8ff08d2ab2a3f66",
+  "duel_sha256": "b2feb83cb56d775b5b6b3da3d0c202a6b537cbf2151f1516ebac640cb23cbc6a",
+  "starting_memory_sha256": "f87944abb8c496ba1c966199282cdc2afd6a1af703711439e07a7a1cc77b4a27",
+  "sessions": [
+    "sig_c37",
+    "sig_c38",
+    "sig_c39"
+  ],
+  "criterion": "Every listed attempt must finish alive, acquire the stone and close the gate with all attackers confirmed dead. No recoveries, human input or exclusions.",
+  "settings": {
+    "archetype": "Steel Crusader. Recruit Ilend Vonius after the first fight if alive. Fight every attacker with tactical attack immediately, reattack after timeouts, and ignore distant idle foes on separate levels. Draw one away before a second joins. Wait one hour after each fight when safe. If waiting is blocked, heal and recover magicka in cover before advancing. Survey Blood Feast and travel the mapped route. Resume travel after hazard notices, staying on the path. Use the guide to get the Sigil Keep Key. Cross the high bridge back to Corridors of Dark Salvation on the same level. Ascend to the Sigil Stone. Let the closing sequence finish. No grinding, console, or difficulty changes.",
+    "allow_console": false,
+    "lab": false,
+    "checkpoints": false,
+    "recovery": null
+  },
+  "command": ".\\.venv\\Scripts\\python.exe -m vibqa play start --build-id 323 --goal kvatch_sigil --from-node kvatch_pregate_steel_clean_t00060 --cross-build --senses 3 --decision-mode situation-v1 --recoveries 0 --no-checkpoints --driver codex-cli --model gpt-6.2-sol --reasoning-effort low --limit-mode combined --max-turns 600 --wall-limit-s 7200 --max-active-ms 4000000 --skip-idle-check --driver-images",
+  "env": [
+    "$env:VIBQA_HEADLESS='1'",
+    "$env:VIBQA_OBS_EXT='1'",
+    "$env:VIBQA_DUEL_TRACE='1'",
+    "$env:PYTHONUTF8='1'",
+    "$env:VIBQA_DUEL_ENGAGEMENT='1'",
+    "$env:VIBQA_DUEL_RECOVER='1'",
+    "$env:VIBQA_DUEL_REPAIR='1'",
+    "$env:VIBQA_DUEL_FLARE_PULL='1'",
+    "$env:VIBQA_DUEL_FLARE_RETURN='0'",
+    "$env:VIBQA_DUEL_KITE='1'",
+    "$env:VIBQA_DUEL_LURE='0'",
+    "$env:VIBQA_DUEL_PULL_SUMMONER='0'",
+    "$env:VIBQA_DUEL_KITE_CHASED='0'",
+    "$env:VIBQA_DUEL_FRONTIER='0'",
+    "$env:VIBQA_DUEL_KITE_CONTACT='1'",
+    "$env:VIBQA_DUEL_WAIT_SUMMON='1'",
+    "$env:VIBQA_DUEL_FLARE_CORRIDOR='1'",
+    "$env:VIBQA_DUEL_HOLD_UNSEEN='1'",
+    "$env:VIBQA_DUEL_HIDE_TRAIL='1'"
+  ],
+  "prepared_origin": true,
+  "save_sha256": "9b22df0741bf0b448536950b17a15e776fe87dfd37155bde5728a94b772df730",
+  "build": 323,
+  "game_git_sha": "971ad24775ba5aec0ea50b803b9e0c61d0278d68",
+  "shim_sha256": "756afb4bf8f4735bb0295648007d331184c48e914297801c7b68e1aa70d6a287",
+  "prompt_sha256": "1d92b1561c27a1287f3848ab693b2f268c694cb368b3468fe2370db3908a6068",
+  "results": [
+    {
+      "session_id": "sig_c37",
+      "turns_sha256": "c43254cedaead501792e28e24073451a3685ea3b807af21d7602454865662728",
+      "observations": 4195,
+      "passed_from_save": false,
+      "criteria": {
+        "origin": true,
+        "single_attempt": true,
+        "autonomous": true,
+        "complete_log": true,
+        "alive": false,
+        "gate": false,
+        "all_attackers_dead": false,
+        "completed": false
+      },
+      "attempts": [
+        0
+      ],
+      "hp_min": 0.0,
+      "hp_min_turn": 4229,
+      "hp_final": 0.0,
+      "final_cell": "0x00021079",
+      "milestones": {},
+      "other_hostile_actions": {
+        "FF002062": {
+          "nearest": {
+            "seq": 1942,
+            "act": 2,
+            "los": 0,
+            "distance": 1228,
+            "angle_deg": 55.6,
+            "mp_spent": 0.0,
+            "arrow": false,
+            "player_hp": 176.0
+          },
+          "releases": [
+            {
+              "seq": 1944,
+              "act": 3,
+              "los": 0,
+              "distance": 1228,
+              "angle_deg": 119.3,
+              "mp_spent": 9.9,
+              "arrow": false,
+              "player_hp": 176.0
+            }
+          ]
+        }
+      },
+      "door_pulls": [],
+      "reason": "dead",
+      "verdict": "failed",
+      "records": 4231,
+      "wall_s": 1049.1,
+      "must_die": {
+        "seen": 8,
+        "confirmed_dead": 5,
+        "visible_alive": [
+          "00033478",
+          "FF002057",
+          "FF002058"
+        ],
+        "last_seen_alive": []
+      }
+    },
+    {
+      "session_id": "sig_c38",
+      "turns_sha256": "7ab4bcef9e7575cbd969d2346c3636827491bed8c68053e6a3763a5474f907fc",
+      "observations": 10905,
+      "passed_from_save": true,
+      "criteria": {
+        "origin": true,
+        "single_attempt": true,
+        "autonomous": true,
+        "complete_log": true,
+        "alive": true,
+        "gate": true,
+        "all_attackers_dead": true,
+        "completed": true
+      },
+      "attempts": [
+        0
+      ],
+      "hp_min": 65.719,
+      "hp_min_turn": 4553,
+      "hp_final": 176.0,
+      "final_cell": "0x0000DB46",
+      "milestones": {
+        "sigil_acquired": {
+          "turn": 11009,
+          "watch_list": {
+            "seen": 34,
+            "confirmed_dead": 32,
+            "visible_alive": [],
+            "last_seen_alive": [
+              "FF002062",
+              "FF002063"
+            ]
+          },
+          "must_die": {
+            "seen": 26,
+            "confirmed_dead": 26,
+            "visible_alive": [],
+            "last_seen_alive": []
+          },
+          "seq": 10870,
+          "frame": "frames/t10804.png",
+          "cell": "0x0001D4D5",
+          "stones": [
+            [
+              "0004206C",
+              1
+            ]
+          ]
+        },
+        "gate_closed": {
+          "turn": 11044,
+          "watch_list": {
+            "seen": 34,
+            "confirmed_dead": 32,
+            "visible_alive": [],
+            "last_seen_alive": [
+              "FF002062",
+              "FF002063"
+            ]
+          },
+          "must_die": {
+            "seen": 26,
+            "confirmed_dead": 26,
+            "visible_alive": [],
+            "last_seen_alive": []
+          },
+          "seq": 10904,
+          "frame": "frames/t10838.png",
+          "cell": "0x0000DB46"
+        }
+      },
+      "other_hostile_actions": {
+        "FF002063": {
+          "nearest": {
+            "seq": 1812,
+            "act": 3,
+            "los": 0,
+            "distance": 1093,
+            "angle_deg": 127.3,
+            "mp_spent": -0.2,
+            "arrow": false,
+            "player_hp": 176.0
+          },
+          "releases": [
+            {
+              "seq": 1809,
+              "act": 3,
+              "los": 0,
+              "distance": 1117,
+              "angle_deg": 128.4,
+              "mp_spent": 9.9,
+              "arrow": false,
+              "player_hp": 176.0
+            }
+          ]
+        }
+      },
+      "door_pulls": [
+        {
+          "turn": 3266,
+          "frame": "frames/t3213.png",
+          "door": "0x0001D0E3",
+          "from": "0x0001D0C8",
+          "to": "0x00021072",
+          "returned_to_quiet_side": true,
+          "pursuers": [
+            "FF002098"
+          ],
+          "hp_before": 175.756,
+          "hostiles_after": {
+            "FF002098": 3285
+          },
+          "deaths": {
+            "FF002098": 3445
+          },
+          "solo_kill": true,
+          "crossed_at": 35705,
+          "first_arrival_frames": 317,
+          "hp_after": 149.616
+        },
+        {
+          "turn": 5774,
+          "frame": "frames/t5679.png",
+          "door": "0x00085FA1",
+          "from": "0x00085E4F",
+          "to": "0x0001D0C8",
+          "returned_to_quiet_side": true,
+          "pursuers": [
+            "FF0020C1"
+          ],
+          "hp_before": 176.0,
+          "hostiles_after": {
+            "FF0020C1": 5787
+          },
+          "deaths": {
+            "FF0020C1": 5963
+          },
+          "solo_kill": true,
+          "crossed_at": 55160,
+          "first_arrival_frames": 214,
+          "hp_after": 123.197
+        }
+      ],
+      "reason": "complete",
+      "verdict": "unverified",
+      "records": 11045,
+      "wall_s": 2994.4,
+      "must_die": {
+        "seen": 26,
+        "confirmed_dead": 26,
+        "visible_alive": [],
+        "last_seen_alive": []
+      },
+      "attackers": {
+        "FF002039": {
+          "base": "0x0002D802",
+          "attack_seq": 64,
+          "evidence": {
+            "turn": 65,
+            "cell": "0x0001E896",
+            "reason": "aimed_cast",
+            "distance": 1074.5,
+            "act": 3
+          },
+          "death_seq": 856,
+          "death_turn": 859
+        },
+        "FF002037": {
+          "base": "0x0003E9CB",
+          "attack_seq": 158,
+          "evidence": {
+            "turn": 160,
+            "cell": "0x0001E896",
+            "reason": "attack_in_sight",
+            "distance": 520.94,
+            "act": 2
+          },
+          "death_seq": 413,
+          "death_turn": 415
+        },
+        "FF002036": {
+          "base": "0x0002D802",
+          "attack_seq": 1075,
+          "evidence": {
+            "turn": 1082,
+            "cell": "0x00021084",
+            "reason": "aimed_cast",
+            "distance": 1169.81,
+            "act": 3
+          },
+          "death_seq": 1384,
+          "death_turn": 1392
+        },
+        "FF002055": {
+          "base": "0x0003E9CC",
+          "attack_seq": 1566,
+          "evidence": {
+            "turn": 1581,
+            "cell": "0x00021083",
+            "reason": "attack_in_sight",
+            "distance": 223.94,
+            "act": 2
+          },
+          "death_seq": 1693,
+          "death_turn": 1708
+        },
+        "FF002064": {
+          "base": "0x0003E9CC",
+          "attack_seq": 2027,
+          "evidence": {
+            "turn": 2054,
+            "cell": "0x00021079",
+            "reason": "attack_in_sight",
+            "distance": 216.55,
+            "act": 2
+          },
+          "death_seq": 2144,
+          "death_turn": 2171
+        },
+        "00033478": {
+          "base": "0x00014C59",
+          "attack_seq": 2201,
+          "evidence": {
+            "turn": 2232,
+            "cell": "0x00021079",
+            "reason": "aimed_arrow",
+            "distance": 1122.7,
+            "act": 3
+          },
+          "death_seq": 2988,
+          "death_turn": 3020
+        },
+        "FF002098": {
+          "base": "0x0002D802",
+          "attack_seq": 3223,
+          "evidence": {
+            "turn": 3264,
+            "cell": "0x0001D0C8",
+            "reason": "aimed_cast",
+            "distance": 1422.67,
+            "act": 3
+          },
+          "death_seq": 3404,
+          "death_turn": 3445
+        },
+        "FF002099": {
+          "base": "0x0002D802",
+          "attack_seq": 3441,
+          "evidence": {
+            "turn": 3487,
+            "cell": "0x0001D0C8",
+            "reason": "attack_in_sight",
+            "distance": 490.24,
+            "act": 2
+          },
+          "death_seq": 4548,
+          "death_turn": 4595
+        },
+        "FF00209A": {
+          "base": "0x0003EE70",
+          "attack_seq": 3543,
+          "evidence": {
+            "turn": 3589,
+            "cell": "0x0001D0C8",
+            "reason": "attack_in_sight",
+            "distance": 582.2,
+            "act": 3
+          },
+          "death_seq": 3902,
+          "death_turn": 3948
+        },
+        "FF0020AA": {
+          "base": "0x00092D9A",
+          "attack_seq": 4637,
+          "evidence": {
+            "turn": 4689,
+            "cell": "0x0001D0C7",
+            "reason": "aimed_cast",
+            "distance": 983.41,
+            "act": 3
+          },
+          "death_seq": 4940,
+          "death_turn": 4992
+        },
+        "FF0020AD": {
+          "base": "0x000C8924",
+          "attack_seq": 4737,
+          "evidence": {
+            "turn": 4789,
+            "cell": "0x0001D0C7",
+            "reason": "aimed_cast",
+            "distance": 997.62,
+            "act": 3
+          },
+          "death_seq": 4803,
+          "death_turn": 4855
+        },
+        "FF0020B0": {
+          "base": "0x000C8924",
+          "attack_seq": 4875,
+          "evidence": {
+            "turn": 4927,
+            "cell": "0x0001D0C7",
+            "reason": "inferred_hit_in_reach",
+            "distance": 115.27,
+            "act": -1
+          },
+          "death_seq": 4941,
+          "death_turn": 4994
+        },
+        "FF0020A9": {
+          "base": "0x00092D9A",
+          "attack_seq": 5002,
+          "evidence": {
+            "turn": 5057,
+            "cell": "0x0001D0C7",
+            "reason": "aimed_cast",
+            "distance": 985.15,
+            "act": 3
+          },
+          "death_seq": 5515,
+          "death_turn": 5570
+        },
+        "FF0020B8": {
+          "base": "0x000C8924",
+          "attack_seq": 5088,
+          "evidence": {
+            "turn": 5143,
+            "cell": "0x0001D0C7",
+            "reason": "aimed_cast",
+            "distance": 985.52,
+            "act": 3
+          },
+          "death_seq": 5110,
+          "death_turn": 5165
+        },
+        "FF0020C1": {
+          "base": "0x0002D802",
+          "attack_seq": 5671,
+          "evidence": {
+            "turn": 5734,
+            "cell": "0x00085E4F",
+            "reason": "aimed_cast",
+            "distance": 1007.62,
+            "act": 3
+          },
+          "death_seq": 5900,
+          "death_turn": 5963
+        },
+        "FF0020C0": {
+          "base": "0x0002D802",
+          "attack_seq": 5983,
+          "evidence": {
+            "turn": 6053,
+            "cell": "0x00085E4F",
+            "reason": "attack_in_sight",
+            "distance": 573.39,
+            "act": 2
+          },
+          "death_seq": 6438,
+          "death_turn": 6508
+        },
+        "000878D5": {
+          "base": "0x00093EF0",
+          "attack_seq": 6638,
+          "evidence": {
+            "turn": 6716,
+            "cell": "0x00033B5E",
+            "reason": "attack_in_sight",
+            "distance": 117.51,
+            "act": 2
+          },
+          "death_seq": 6893,
+          "death_turn": 6971
+        },
+        "FF0020C3": {
+          "base": "0x0003EE71",
+          "attack_seq": 7124,
+          "evidence": {
+            "turn": 7216,
+            "cell": "0x00085E4F",
+            "reason": "attack_in_sight",
+            "distance": 306.8,
+            "act": 2
+          },
+          "death_seq": 7410,
+          "death_turn": 7502
+        },
+        "FF00209B": {
+          "base": "0x00092D9A",
+          "attack_seq": 7527,
+          "evidence": {
+            "turn": 7623,
+            "cell": "0x0001D0C8",
+            "reason": "aimed_cast",
+            "distance": 785.98,
+            "act": 3
+          },
+          "death_seq": 8198,
+          "death_turn": 8299
+        },
+        "FF0020D5": {
+          "base": "0x000C8924",
+          "attack_seq": 7580,
+          "evidence": {
+            "turn": 7676,
+            "cell": "0x0001D0C8",
+            "reason": "aimed_cast",
+            "distance": 1003.39,
+            "act": 3
+          },
+          "death_seq": 7639,
+          "death_turn": 7735
+        },
+        "FF0020DE": {
+          "base": "0x000C8924",
+          "attack_seq": 7768,
+          "evidence": {
+            "turn": 7868,
+            "cell": "0x00085E4F",
+            "reason": "aimed_cast",
+            "distance": 1010.92,
+            "act": 3
+          },
+          "death_seq": 7832,
+          "death_turn": 7932
+        },
+        "FF00209C": {
+          "base": "0x0002D802",
+          "attack_seq": 8484,
+          "evidence": {
+            "turn": 8598,
+            "cell": "0x0001D0C8",
+            "reason": "aimed_cast",
+            "distance": 1148.96,
+            "act": 3
+          },
+          "death_seq": 8793,
+          "death_turn": 8907
+        },
+        "FF00209D": {
+          "base": "0x00047389",
+          "attack_seq": 9002,
+          "evidence": {
+            "turn": 9122,
+            "cell": "0x0001D0C8",
+            "reason": "attack_in_sight",
+            "distance": 359.74,
+            "act": 2
+          },
+          "death_seq": 9268,
+          "death_turn": 9388
+        },
+        "FF0020EE": {
+          "base": "0x00092D9A",
+          "attack_seq": 9309,
+          "evidence": {
+            "turn": 9435,
+            "cell": "0x0001D4D5",
+            "reason": "aimed_cast",
+            "distance": 845.07,
+            "act": 3
+          },
+          "death_seq": 10171,
+          "death_turn": 10301
+        },
+        "FF002100": {
+          "base": "0x000C8924",
+          "attack_seq": 9929,
+          "evidence": {
+            "turn": 10059,
+            "cell": "0x0001D4D5",
+            "reason": "attack_in_sight",
+            "distance": 69.54,
+            "act": 2
+          },
+          "death_seq": 10103,
+          "death_turn": 10233
+        },
+        "FF0020ED": {
+          "base": "0x0003EE70",
+          "attack_seq": 10312,
+          "evidence": {
+            "turn": 10446,
+            "cell": "0x0001D4D5",
+            "reason": "attack_in_sight",
+            "distance": 537.86,
+            "act": 2
+          },
+          "death_seq": 10742,
+          "death_turn": 10876
+        }
+      }
+    },
+    {
+      "session_id": "sig_c39",
+      "turns_sha256": "e52c0a90b380de94df0406920695da9f1fb54e3c919050213b8a0e94c312758d",
+      "observations": 4195,
+      "passed_from_save": false,
+      "criteria": {
+        "origin": true,
+        "single_attempt": true,
+        "autonomous": true,
+        "complete_log": true,
+        "alive": false,
+        "gate": false,
+        "all_attackers_dead": false,
+        "completed": false
+      },
+      "attempts": [
+        0
+      ],
+      "hp_min": 0.0,
+      "hp_min_turn": 4230,
+      "hp_final": 0.0,
+      "final_cell": "0x00021079",
+      "milestones": {},
+      "other_hostile_actions": {
+        "FF002062": {
+          "nearest": {
+            "seq": 1942,
+            "act": 2,
+            "los": 0,
+            "distance": 1228,
+            "angle_deg": 55.6,
+            "mp_spent": 0.0,
+            "arrow": false,
+            "player_hp": 176.0
+          },
+          "releases": [
+            {
+              "seq": 1944,
+              "act": 3,
+              "los": 0,
+              "distance": 1228,
+              "angle_deg": 119.3,
+              "mp_spent": 9.9,
+              "arrow": false,
+              "player_hp": 176.0
+            }
+          ]
+        }
+      },
+      "door_pulls": [],
+      "reason": "dead",
+      "verdict": "failed",
+      "records": 4232,
+      "wall_s": 1072.3,
+      "must_die": {
+        "seen": 8,
+        "confirmed_dead": 5,
+        "visible_alive": [
+          "00033478",
+          "FF002057",
+          "FF002058"
+        ],
+        "last_seen_alive": []
+      }
+    }
+  ]
+}

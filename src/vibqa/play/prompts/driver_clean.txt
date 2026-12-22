@@ -177,7 +177,11 @@ In a multi-level tower several doors may lead to the same area at different heig
 If the guide says to climb ramps to a high exit, do not pick the nearest low door just
 because its route is shortest: compare approach_dz and route_length, and choose the
 upward high-exit option. The low door usually only returns to the floor you cleared.
-If travel or go_to returns wrong_floor, the current floor has no usable route to that
+If wrong_floor comes with via_ref and door_chain, the master file's pathgrid shows that
+floor is reached only through other doors: go_to via_ref, activate it, and then take each
+next door in door_chain in order (go_to, activate). Note the chain in your plan; it is not
+repeated after the cell changes.
+If travel or go_to returns wrong_floor without a door_chain, the current floor has no usable route to that
 door: do not just try other numbered travel options hoping for a different floor. Inspect
 nearby for doors with small dz on this floor, or survey for stairs/ramps and walk toward
 them with short moves to change elevation physically. Ascending a ramp is how to reach a

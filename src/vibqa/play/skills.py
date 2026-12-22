@@ -12,7 +12,7 @@ import math
 import os
 from typing import Any
 
-from vibqa.play import danger, esm_names, hazards, passage
+from vibqa.play import attackers, danger, engagement, esm_names, floorroute, hazards, passage
 from vibqa.play import protocol as P
 
 STEP_FRAMES = 10
@@ -87,6 +87,40 @@ def _descent(
     if not getattr(session, "new_game", False) or not hasattr(grid, "descent"):
         return []
     return grid.descent(start, goal, avoid)
+
+
+def _travel_pause(session: Any, obs: dict) -> tuple[int, str] | None:
+    if frames := engagement.ramp_pause(session, obs):
+        return frames, "wait_impact"
+    if frames := engagement.approach_pause(session, obs):
+        return frames, "wait_contact"
+    return None
+
+
+def steep_route(session: Any, obs: dict, goal: list, avoid: list | None = None) -> list | None:
+    """Refuse shortcuts between floors. Outdoors require mapped joins at both ends."""
+    pos = obs.get("pos")
+    if not pos or not goal or not engagement.enabled(session):
+        return None
+    drop = pos[2] - goal[2]
+    if drop <= BLIND_DROP_MAX or drop <= BLIND_DROP_SLOPE * _dist_xy(pos, goal) or swimming(obs):
+        return None
+    # sig_c09. Ordinary routing bridged disconnected levels with an off-grid
+    # walk toward a door 2068 below the player. Only the upper bridge was safe.
+    grid = nav_for(session, obs)
+    if P.is_interior(obs):
+        # c18: an ordinary route to a lower platform went straight into
+        # the shaft. Preserve the normal ramp planner on connected floors.
+        if not getattr(grid, "pts", None):
+            return None
+        here, there = floorroute.part_at(grid, pos), floorroute.part_at(grid, goal)
+        return [] if here is not None and there is not None and here != there else None
+    if not hasattr(grid, "anchored_route"):
+        return []
+    return grid.anchored_route(pos, goal, avoid=avoid or [])
+
+
+UNSAFE_DESCENT = "No connected path down. Stay on this level and survey for a door across the walkway."
 
 
 def _island(session: Any, grid: Any, start: list[float], goal: list[float], avoid: list, ref: str) -> list:
@@ -418,6 +452,17 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
             frames += int(obs.get("frames_run", 0))
             if _target_ref(obs) == ref:
                 break
+    ent = _find(obs, ref)
+    if (
+        _target_ref(obs) != ref and ent and ent.get("type") == "DOOR"
+        and float(ent["pos"][2]) - float(obs["pos"][2]) > ELEVATED_DOOR_DZ
+        and (rot := door_rot(session, ref)) is not None
+    ):
+        obs, more_steps, more_frames, halt = _probe_door_face(session, ref, obs, ent, rot)
+        steps += more_steps
+        frames += more_frames
+        if halt:  # no further input after a menu, a cell change or a hit
+            return done(halt, steps=steps, frames=frames, _obs=obs)
     if _target_ref(obs) != ref and abs(P.pitch_deg_of(obs) or 0.0) > LEVEL_AFTER_MISS:
         # AI-316: Haiku v17cs (`20261219_150623_f3eb` t156-t161) was left looking at the floor after the
         # sweep missed a door, with four imps attacking; it spent turns on look before it could act.
@@ -432,6 +477,112 @@ def _aim(session: Any, ref: str, obs: dict[str, Any], steps: int, frames: int, d
     # `done` reads the step and frame counts from the enclosing go_to through these extras.
     outcome = "arrived" if _target_ref(obs) == ref else "arrived_no_target"
     return done(outcome, steps=steps, frames=frames, _obs=obs)
+
+
+DOOR_PROBE_FLOOR = (80.0, 140.0, 200.0, 260.0)  # floor samples along a door axis, from its pivot
+DOOR_PROBE_OUT = 280.0  # walk this far out along an axis before turning back
+DOOR_PROBE_IN = 40.0  # and back to this far from the pivot
+DOOR_PROBE_MS = 300.0
+DOOR_PROBE_MAX_STEPS = 60
+DOOR_PROBE_HEADING = 6.0  # degrees off the axis (or pitch off level) before walking: look again first
+DOOR_PROBE_LEAD = 150.0  # steer at the axis this far ahead
+DOOR_PROBE_HP_DROP = 10.0
+
+
+def door_rot(session: Any, ref: str | None) -> float | None:
+    """A door reference's z rotation in radians (esm_names), or None."""
+    idx = getattr(session, "names_index", None)
+    rot = (getattr(idx, "door_rot", None) or {}).get(ref) if ref else None
+    return float(rot) if rot is not None else None
+
+
+def door_axes(grid: Any, pivot: list[float], z: float, rot: float) -> list[tuple[float, float]]:
+    """The door's own axes (local +x, +y, -x, -y as world xy) with walkable floor at our height."""
+    from vibqa.play import navguide  # navguide imports this module
+
+    if not hasattr(grid, "near"):
+        return []
+    c, s = math.cos(rot), math.sin(rot)
+    scored = []
+    for k, (ux, uy) in enumerate(((c, -s), (s, c), (-c, s), (-s, -c))):
+        hits = 0
+        for n, r in enumerate(DOOR_PROBE_FLOOR):
+            x, y = pivot[0] + ux * r, pivot[1] + uy * r
+            # Interior pathgrids are sparse: the floor through a doorway can be one long link.
+            if any(abs(grid.pts[i][2] - z) <= 48.0 for _, i in grid.near(x, y, 48.0)) or (
+                navguide._on_grid_near(grid, [x, y, z])
+            ):
+                hits += 1
+            elif n == 0:
+                break
+        if hits >= 3:
+            scored.append((-hits, k, (ux, uy)))
+    return [u for _, _, u in sorted(scored)]
+
+
+def _probe_door_face(
+    session: Any, ref: str, obs: dict[str, Any], ent: dict[str, Any], rot: float
+) -> tuple[dict[str, Any], int, int, str | None]:
+    """Walk out along each floored door axis looking ahead, then back looking at the pivot.
+
+    sig_p37 (t4880-t4923) held the Sigil Keep Key under the Citadel Hall Door's pivot, 248 units
+    up, for 40 turns: from there the panel stood ~180 units out on the door's local +x, past the
+    150-unit pick, so every look missed. Runs that opened it stood 64-185 units out on that axis.
+    The last value is why it stopped early (`menu_opened`, `cell_changed`, `hp_drop`, `lost`), or None.
+    """
+    steps = frames = 0
+    grid = nav_for(session, obs)
+    pivot = [float(v) for v in ent["pos"]]
+    cell = obs.get("cell_id")
+    hp0 = obs.get("hp")
+
+    def halted(o: dict[str, Any]) -> str | None:
+        # Checked after every step, before its position is read or another step is sent.
+        if o.get("cell_id") != cell:
+            return "cell_changed"
+        if o.get("mode") not in (None, 1, "game"):
+            return "menu_opened"
+        hp = o.get("hp")
+        if isinstance(hp, (int, float)) and (
+            hp <= 0 or (isinstance(hp0, (int, float)) and hp0 - hp >= DOOR_PROBE_HP_DROP)
+        ):
+            return "hp_drop"
+        if not isinstance(o.get("pos"), (list, tuple)) or len(o["pos"]) < 3:
+            return "lost"
+        return None
+
+    for ax, ay in door_axes(grid, pivot, float(obs["pos"][2]), rot):
+        for sign in (1.0, -1.0):
+            stalls = 0
+            while _target_ref(obs) != ref and steps < DOOR_PROBE_MAX_STEPS:
+                along = (obs["pos"][0] - pivot[0]) * ax + (obs["pos"][1] - pivot[1]) * ay
+                if (sign > 0 and along >= DOOR_PROBE_OUT) or (sign < 0 and along <= DOOR_PROBE_IN):
+                    break
+                # Steer onto the axis a little ahead, not parallel to it: a start off to the side
+                # would otherwise keep its offset past the door's narrow pick band.
+                ahead = along + sign * DOOR_PROBE_LEAD
+                goal = [pivot[0] + ax * ahead, pivot[1] + ay * ahead, obs["pos"][2]]
+                err = P.bearing_deg(obs["pos"], P.yaw_deg_of(obs) or 0.0, goal)
+                pitch = P.pitch_deg_of(obs) or 0.0
+                if abs(err) > DOOR_PROBE_HEADING or abs(pitch) > DOOR_PROBE_HEADING:
+                    # A look that a passing target stopped early is resumed, never walked on.
+                    action = {"type": "look", "yaw_deg": err, "pitch_deg": -pitch, "stop_on_target": True}
+                    moved = None
+                else:
+                    action = {"type": "move", "dir": "forward", "ms": DOOR_PROBE_MS, "stop_on_target": True}
+                    moved = list(obs["pos"])
+                obs = session.step(P.compile_action(action, session.seq), "probe")
+                steps += 1
+                frames += int(obs.get("frames_run", 0))
+                if halt := halted(obs):
+                    return obs, steps, frames, halt
+                if moved is not None:
+                    stalls = stalls + 1 if _dist_xy(moved, obs["pos"]) < 8.0 else 0
+                    if stalls >= 2:
+                        break
+            if _target_ref(obs) == ref or steps >= DOOR_PROBE_MAX_STEPS:
+                return obs, steps, frames, None
+    return obs, steps, frames, None
 
 
 def _offset_approach(grid, pos, ent, avoid, *, occluded=False):
@@ -738,6 +889,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
     start_cell = session.cur.get("cell_id")
     start_interior = P.is_interior(session.cur)
     start = obs = session.cur
+    watch = engagement.enabled(session) and not getattr(session, "_walk_under_fire", False)
+    contacts = engagement.contacts(obs) if watch else set()
     # Walk the pathgrid instead of a straight line into what stands between: indoors the cell's own graph
     # round the furniture (a bar, tables); outdoors Tamriel's round fences and walls, for a ref on land
     # farther than OUTDOOR_ROUTE_MIN (V1_sonnet_r1/r2: a straight walk from a Weye house to the inn door
@@ -819,12 +972,15 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
 
     initial_length = None
 
-    def plan(o: dict[str, Any], goal: list[float]) -> None:
+    def plan(o: dict[str, Any], goal: list[float]) -> bool:
         nonlocal wps, planned_for, seg_from, replans, initial_length
         planned_for = list(goal)
         seg_from = list(o["pos"])
         replans += 1
-        wps = (
+        steep = steep_route(session, o, goal, avoid)
+        if steep == []:
+            return False
+        wps = steep[:-1] if steep is not None else (
             detour(session, grid, o, goal, avoid, bypassing)
             or _descent(session, grid, o["pos"], goal, avoid)
             or _island(session, grid, o["pos"], goal, avoid, ref)
@@ -843,6 +999,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 wps = []
         if wps and replans == 1 and steps == 0 and initial.get("type") not in ("NPC_", "CREA"):
             initial_length = route_length(o["pos"], wps, planned_for)
+        return True
 
     def done(outcome: str, **extra: Any) -> dict[str, Any]:
         last = extra.pop("_obs", None) or obs
@@ -928,7 +1085,9 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
     while True:
         gates.observe(obs)
         if getattr(session, "new_game", False):
-            if steps and (hazard := danger.travel_hazard(previous, obs)):
+            if steps and (hazard := danger.travel_hazard(previous, obs)) and not (
+                hazard == "hp_drop" and getattr(session, "_walk_under_fire", False)
+            ):
                 return done(hazard, **({"hint": FELL_HINT} if hazard == "fell" else {}))
             leg = None
             if start_interior and obs.get("cell_id") == start_cell:
@@ -942,7 +1101,7 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     }
                     return done("hazard_near", hazard=risk, route_paused=True)
                 return done("hazard_near", hazard=risk)
-            previous = obs
+            prior, previous = previous, obs
             if (met := locked_target(obs)) and met != ref:
                 locks_met.add(met)
             if (block := _locked_passage(session, obs)) and block != ref:
@@ -963,9 +1122,20 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     wps, planned_for, seg_from = alt, list(goal), list(obs["pos"])
                     replans += 1
                     hist.clear()
+            if steps and watch and obs.get("mode") == 1:
+                if seen := engagement.first_contact(session, obs, contacts, prior):
+                    return done("hostile_near", hostile=seen, hint=engagement.CONTACT_HINT)
+                if not following and (guard := engagement.flare_target(session, obs, prior)):
+                    extra_steps, extra_frames = engagement.flare_pull(session, guard)
+                    steps += extra_steps
+                    frames += extra_frames
+                    obs = session.cur
+                    hist.clear()
+                    continue
             if (
                 steps
                 and obs.get("mode") == 1
+                and not (getattr(session, "_walk_under_fire", False) and engagement.enabled(session))
                 and _hostiles(obs, HOSTILE_NEAR) - _hostiles(start, HOSTILE_NEAR)
             ):
                 return done("hostile_near")
@@ -1006,7 +1176,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             steps += 1
             frames += int(obs.get("frames_run", 0))
             confirms += 1
-            if getattr(session, "new_game", False) and (hazard := danger.travel_hazard(previous, obs)):
+            hazard = danger.travel_hazard(previous, obs) if getattr(session, "new_game", False) else None
+            if hazard and not (hazard == "hp_drop" and getattr(session, "_walk_under_fire", False)):
                 return done(hazard)
             if _target_ref(obs) == ref:
                 return done("arrived")
@@ -1021,6 +1192,12 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
             return done(sr.split("+")[0])
         if not following and frames >= max(resume_until, 3 * MAX_FRAMES if bypassing else MAX_FRAMES):
             return done("timeout")
+        if watch and not following and (pause := _travel_pause(session, obs)):
+            obs = session.step(P.TurnFile(session.seq, pause[0], False), pause[1])
+            steps += 1
+            frames += max(1, int(obs.get("frames_run", 0)))
+            hist.clear()
+            continue
         ent = _find(obs, ref)
         if ent is None:
             return done("lost")
@@ -1076,7 +1253,10 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
         if routed:
             goal = door_anchor or (approach if not approach_cleared else None) or ent["pos"]
             if planned_for is None or _dist_xy(planned_for, goal) > replan_moved:
-                plan(obs, goal)
+                if not plan(obs, goal):
+                    if start_interior and (chain := floorroute.for_target(session, obs, ent)):
+                        return done("wrong_floor", **chain)
+                    return done("no_safe_route", hint=UNSAFE_DESCENT)
             # Drop waypoints reached or passed.
             while wps and waypoint_passed(
                 obs["pos"], wps, interior=bool(start_interior or door_anchor), rejoined=rejoined,
@@ -1086,6 +1266,8 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                 rung = _fresh_ladder(rung, obs["pos"], climbed)
             if wps:
                 aim = edge_aim(obs["pos"], seg_from, wps[0]) if seg_from is not None else wps[0]
+        elif steep_route(session, obs, approach or aim) is not None:
+            return done("no_safe_route", hint=UNSAFE_DESCENT)
         if other_floor and d <= ARRIVE_DIST and not wps:
             # A shelf can sit above the reach measured from the feet. Only
             # look for a live pick when no mapped landing or stair route remains.
@@ -1107,12 +1289,16 @@ def _go_to(session: Any, ref: str, *, open_gates: bool = True, following: bool =
                     hist.clear()
                     continue
                 return result
-            return done("wrong_floor", approach_dz=round(landing[2] - obs["pos"][2]))
+            return done(
+                "wrong_floor", approach_dz=round(landing[2] - obs["pos"][2]),
+                **(floorroute.for_target(session, obs, ent) or {}),
+            )
         aim = gates.steer(obs["pos"], aim, steps, hist)
         b = P.bearing_deg(obs["pos"], yaw, aim)
+        sit_v1 = getattr(getattr(session, "opt", None), "decision_mode", "classic") == "situation-v1"
+        wall_grind = sit_v1 and len(hist) >= 2 and sum(hist[-2:]) < 32.0
         if (
-            len(hist) >= STUCK_STEPS
-            and sum(hist[-STUCK_STEPS:]) < STUCK_MIN_PROGRESS
+            (wall_grind or (len(hist) >= STUCK_STEPS and sum(hist[-STUCK_STEPS:]) < STUCK_MIN_PROGRESS))
             and abs(b) <= WALK_MAX_BEARING
         ):
             if ent["type"] == "ACTI" and d <= ARRIVE_DIST and not following:
@@ -1821,6 +2007,12 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
     tried en route. Positions describe this space or its first door. No compass is needed.
     """
     frames = steps = rung = replans = 0
+    # AI-352: a caster can attack well outside HOSTILE_NEAR. Offer a decision once, then
+    # allow deliberate repositioning even while the same attacker is still alive.
+    guard_route = (getattr(session, "goal", None) or {}).get("finish_targets")
+    known = set(attackers.outstanding(session)) if guard_route else set()
+    watch = engagement.enabled(session) and not getattr(session, "_walk_under_fire", False)
+    contacts = engagement.contacts(session.cur) if watch else set()
     if put := sheathe_if_peaceful(session):  # AI-348: walking among people, weapon away
         steps, frames = put["steps"], put["frames"]
     obs = session.cur
@@ -1889,7 +2081,7 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             leg = (wps[0] if wps else goal) if start_interior and grid is not None else None
             if risk := hazards.approaching(session, previous, obs, leg):
                 return done("hazard_near", hazard=risk)
-        previous = obs
+        prior, previous = previous, obs
         p = obs.get("pos")
         if (
             not isinstance(p, (list, tuple))
@@ -1900,6 +2092,20 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
         hp = obs.get("hp")
         if isinstance(hp0, (int, float)) and isinstance(hp, (int, float)) and hp < hp0 * (1 - HP_DROP_FRAC):
             return done("hp_drop")
+        if watch and (seen := engagement.first_contact(session, obs, contacts, prior)):
+            return done("hostile_near", hostile=seen, hint=engagement.CONTACT_HINT)
+        if watch and (guard := engagement.flare_target(session, obs, prior)):
+            extra_steps, extra_frames = engagement.flare_pull(session, guard)
+            steps += extra_steps
+            frames += extra_frames
+            obs = session.cur
+            history.clear()
+            continue
+        if guard_route and (threats := set(attackers.outstanding(session)) - known):
+            return done(
+                "hostile_near", hostile=sorted(threats)[0],
+                hint="An enemy just attacked. Defeat it here before resuming travel.",
+            )
         new = _hostiles(obs, HOSTILE_NEAR) - near0
         if new:
             return done("hostile_near", hostile=sorted(new)[0])
@@ -1911,9 +2117,24 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             return done("at_door" if door else "arrived", **({"door": door} if door else {}))
         if frames >= MARKER_MAX_FRAMES or steps >= MARKER_MAX_FRAMES:
             return done("timeout")
+        if watch and (pause := _travel_pause(session, obs)):
+            obs = session.step(P.TurnFile(session.seq, pause[0], False), pause[1])
+            steps += 1
+            frames += max(1, int(obs.get("frames_run", 0)))
+            history.clear()
+            continue
         if need_plan:
             seg_from = list(p)
-            if grid is not None and _can_walk_path(obs):
+            steep = steep_route(session, obs, goal, avoid)
+            if steep == []:
+                target = {"ref": door, "pos": goal}
+                if start_interior and (chain := floorroute.for_target(session, obs, target)):
+                    return done("wrong_floor", **chain)
+                return done("no_safe_route", hint=UNSAFE_DESCENT)
+            if steep is not None:
+                wps = steep[:-1]
+                replans += 1
+            elif grid is not None and _can_walk_path(obs):
                 land = bool(grid.near(goal[0], goal[1], LAND_GOAL_NODE)) if hasattr(grid, "near") else False
                 wps = (
                     detour(session, grid, obs, goal, avoid)
@@ -1939,7 +2160,8 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             seg_from = wps.pop(0)
             rung = _fresh_ladder(rung, p, climbed)
         if d <= ARRIVE_DIST and abs(p[2] - goal[2]) > TRAVEL_Z_TOL and not wps:
-            return done("wrong_floor")
+            chain = floorroute.for_target(session, obs, {"ref": door, "pos": goal})
+            return done("wrong_floor", **(chain or {}))
         aim = edge_aim(list(p), seg_from, wps[0]) if wps and seg_from is not None else goal
         aim = gates.steer(list(p), aim, steps, history)
         b = P.bearing_deg(list(p), P.yaw_deg_of(obs) or 0.0, aim)
@@ -1947,7 +2169,11 @@ def travel(session: Any, pos: list[float], *, door: str | None = None) -> dict[s
             history.append(list(p))
         else:
             history.clear()
-        if len(history) > STUCK_STEPS and _dist_xy(history[-STUCK_STEPS - 1], p) < STUCK_MIN_PROGRESS:
+        sit_v1 = getattr(getattr(session, "opt", None), "decision_mode", "classic") == "situation-v1"
+        wall_grind = sit_v1 and len(history) >= 3 and _dist_xy(history[-3], p) < 32.0
+        if wall_grind or (
+            len(history) > STUCK_STEPS and _dist_xy(history[-STUCK_STEPS - 1], p) < STUCK_MIN_PROGRESS
+        ):
             if (after := gates.attempt(obs, aim, steps)) is not None:
                 obs = after
                 steps += 1
@@ -2122,7 +2348,12 @@ def attack(
     pinned_steps = 0  # tactical: consecutive low-displacement backpedal steps
     receding_steps = 0  # tactical: consecutive steps where foe opened distance (drop approach shield to Run)
     touch_misses = 0  # tactical: consecutive missed/ignored touch casts before falling back to melee
-    ranged_foe = False  # tactical: detected ranged damage at dist > 175u -> sprint-strafe rush, no backpedal
+    ranged_refs: set[str] = getattr(session, "_ranged_refs", None) or set()
+    ranged_foe = bool(tactical and ref in ranged_refs)  # remember ranged casters across attack() calls
+    recoil_window = 0  # tactical: safe counter-strikes earned after blocking an enemy blow
+    block_slices = 0  # tactical: consecutive short reactive block slices without being struck
+    last_swing_hit = False  # tactical: whether our previous swing actually reduced foe HP
+    prev_foe_hp: float | None = None
     player_start = _measured_hp(hp0) if guarded else None
     opponent_start = _live_opponent_hp(_find(obs, ref)) if guarded else None
     opponent_low = opponent_start
@@ -2132,9 +2363,9 @@ def attack(
     if getattr(session, "new_game", False):
         from vibqa.play.care import target_hp
 
-        if gap := chase_gap(obs, _find(obs, ref)):
+        if (gap := chase_gap(obs, _find(obs, ref))) and not (tactical and abs(gap) <= 240):
             return dict(outcome="wrong_floor", dz=gap, steps=0, frames=0, swings=0)
-        half_health = target_hp(obs, getattr(session, "peak_hp", 0)) / 2
+        half_health = target_hp(obs, getattr(session, "peak_hp", 0)) * (0.35 if tactical else 0.5)
     casts = []
     touch_skipped = False
     last_cast = None
@@ -2214,7 +2445,8 @@ def attack(
         if getattr(session, "new_game", False) and (hit := hazards.newly_picked(session, prior, obs)):
             return dict(done("hazard_near"), hazard=hit)
         if getattr(session, "new_game", False) and (gap := chase_gap(obs, ent)):
-            return dict(done("wrong_floor"), dz=gap)
+            if not (tactical and abs(gap) <= 240):
+                return dict(done("wrong_floor"), dz=gap)
         # Blocked while closing in (a rock between the player and a fish in the shallows): go round it
         # the way go_to {marker} does, then close in again.
         futile = (
@@ -2222,7 +2454,13 @@ def attack(
             and swing_hist[-FUTILE_SWINGS][1] == ent.get("hp")
             and _dist_xy(swing_hist[-FUTILE_SWINGS][0], obs["pos"]) < 2 * STUCK_MIN_PROGRESS
         )
-        if futile or (
+        tactical_wall_hit = (
+            tactical
+            and len(hist) >= 3
+            and _dist_xy(hist[-3], obs["pos"]) < 35.0
+            and ent["dist"] > ATTACK_REACH
+        )
+        if futile or tactical_wall_hit or (
             len(hist) > STUCK_STEPS + 2
             and _dist_xy(hist[-STUCK_STEPS - 3], obs["pos"]) < 2 * STUCK_MIN_PROGRESS
             and ent["dist"] > ATTACK_REACH
@@ -2333,9 +2571,18 @@ def attack(
             spell and not weak_tactical_spell
             and lined_up and ent["hostile"] and ent["dead"] == 0
             and _target_ref(obs) == ref
-            and (d3 <= ATTACK_REACH or math.dist(obs["pos"], ent["pos"]) <= PICK_DIST)
+            and (d3 <= (92.0 if tactical else ATTACK_REACH) or math.dist(obs["pos"], ent["pos"]) <= PICK_DIST)
             and (obs.get("possessions") or {}).get("selected_spell") == spell["id"]
-            and (obs.get("mp") or 0) >= spell["cost"] + spell.get("reserve", 0.0) and not swimming(obs)
+            and (obs.get("mp") or 0) >= spell["cost"] + (
+                max(25.0, float(spell.get("reserve", 0.0)))
+                if tactical
+                else spell.get("reserve", 0.0)
+            )
+            and not swimming(obs)
+            # Tactical weapon-first: use Destruction touch at most once as a close-range opener
+            # (d3 <= 92u, swings == 0, guards == 0) so we never whiff at 125u or eat unblocked
+            # blows during touch_recover, and keep MP reserved for healing.
+            and (not tactical or (swings == 0 and guards == 0 and not casts))
         )
         if can_cast and _touch_bystander(obs, ref):
             can_cast = False
@@ -2351,7 +2598,9 @@ def attack(
                 if guarded and f > 2:  # shield up while the next cast recovers
                     lines = ["0 mouse_button 1 down", f"{f - 1} mouse_button 1 up"]
                     if tactical:
-                        mv_key = ("right" if strafe_sign > 0 else "left") if pinned_steps else "back"
+                        mv_key = (
+                            "right" if strafe_sign > 0 else "left"
+                        ) if (pinned_steps or ent.get("type") == "NPC_") else "back"
                         mv = P.KEY_DIK[mv_key]
                         lines += [f"0 key_down 0x{mv:02X}", f"{f - 1} key_up 0x{mv:02X}"]
                     guards += 1
@@ -2360,9 +2609,9 @@ def attack(
                 key = P.KEY_DIK["cast"]
                 if tactical:
                     # Fire cast immediately on frame 0 so fast chargers don't lunge first;
-                    # backstep at frame 22 against melee foes, but stay close against ranged casters.
+                    # backstep at frame 22 against melee beasts, but stay close vs NPC_/ranged.
                     lines = [f"0 key_down 0x{key:02X}", f"3 key_up 0x{key:02X}"]
-                    if not ranged_foe and d3 < ATTACK_REACH * 0.90:
+                    if not ranged_foe and ent.get("type") != "NPC_" and d3 < ATTACK_REACH * 0.90:
                         back = P.KEY_DIK["back"]
                         lines += [f"22 key_down 0x{back:02X}", f"{P.SHIM_FPS - 1} key_up 0x{back:02X}"]
                 else:
@@ -2388,71 +2637,89 @@ def attack(
             kind = "block_recover"
         elif (
             guarded
-            and (guards * 2 <= swings if (tactical and ranged_foe) else guards <= swings)
             and lined_up
             and d3 <= ATTACK_REACH
             and _target_ref(obs) == ref
             and not swimming(obs)
-            and not (tactical and _nearly_dead(ent))
+            and (
+                (
+                    # Tactical reactive "Block-Until-Struck -> Recoil Counter":
+                    # Poll shield in short 20f slices (max 2 = 40f) while strafing in range.
+                    # As soon as shield impact is detected, recoil_window opens for immediate counter-attack.
+                    # If 2 slices pass with no strike, break stalemate with a Forward Power Attack.
+                    tactical
+                    and not ranged_foe
+                    and recoil_window <= 0
+                    and block_slices < 2
+                    and not (
+                        isinstance(ent.get("hp"), (int, float))
+                        and float(ent["hp"]) <= 10.0
+                        and d3 <= 105.0
+                        and last_swing_hit
+                    )
+                )
+                or (
+                    not tactical
+                    and guards <= swings
+                )
+            )
         ):
             # Alternate a short right-button hold with a normal attack. A delivered
             # input alone is no proof that a blow landed or the Block skill advanced.
             hist.clear()
             guards += 1
-            f = n + (
-                P.SHIM_FPS // 2
-                if (tactical and (ranged_foe or ent.get("type") == "NPC_"))
-                else P.SHIM_FPS * 3 // 4
-            )
-            lines.extend([f"{n} mouse_button 1 down", f"{f - 2} mouse_button 1 up"])
             if tactical:
-                # Move while blocking so charging foes (Boar, Mountain Lion) can't flank behind shield.
-                back = P.KEY_DIK["back"]
+                block_slices += 1
+                f = max(24, n + 20)  # 0.40s reactive block slice, raised immediately at frame 0!
+                lines.extend(["0 mouse_button 1 down", f"{f - 1} mouse_button 1 up"])
+            else:
+                f = n + P.SHIM_FPS * 3 // 4
+                lines.extend([f"{n} mouse_button 1 down", f"{f - 2} mouse_button 1 up"])
+            if tactical:
+                # Strafe laterally inside ATTACK_REACH (never backpedal out of reach!) so the
+                # enemy hits our shield at 80-115u and our recoil counter connects immediately.
                 strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
-                if pinned_steps > 0 or ranged_foe or has_flanker:
-                    lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
-                    if not ranged_foe and pinned_steps == 0:
-                        lines += [f"0 key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
-                else:
+                lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
+                if d3 < 65.0 and pinned_steps == 0:
+                    back = P.KEY_DIK["back"]
                     lines += [f"0 key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
-                    if guards % 2 == 0:
-                        lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
             kind = "block"
         elif d3 > ATTACK_REACH or not lined_up:
             f = max(STEP_FRAMES, n + 1)
             # Guarded: keep the shield up while a hostile is about to close. Haiku v17p took four
             # boar hits of 18 HP in the approach steps between its few explicit blocks.
-            # Against a detected ranged caster (ranged_foe=True), shields don't block spells and
-            # stop Run: drop shield outside 155u and sprint-strafe diagonally to close the gap!
+            # In tactical mode, keep shield DOWN outside 155u so we sprint cleanly into range
+            # (preventing infinite walking ping-pong against kiting Dremora/Scamps), raising it
+            # only inside 155u against melee chargers.
             shielded = (
                 guarded
                 and ent.get("hostile") == 1
                 and ent.get("dead") == 0
-                and d3 <= GUARD_APPROACH
+                and d3 <= (155.0 if tactical else GUARD_APPROACH)
                 and not swimming(obs)
-                # Against a detected ranged caster (ranged_foe=True), shields don't block spells and
-                # stop Run: drop shield completely during close_in so a backpedaling Scamp/Imp
-                # cannot kite us at 145-155u!
                 and not (tactical and ranged_foe)
-                # AI-319: only while it comes at us or is about to reach us. A raised shield also
-                # stops Run: DeepSeek 5538 walked behind it for 30 steps while a Marauder kept 200 away.
-                # Tactical keeps the shield raised inside 260u vs melee lungers, dropping it to Run
-                # when a foe actively recedes for 2+ steps.
                 and (
                     closing
                     or unknown_pace
-                    or d3 <= (260.0 if (tactical and receding_steps < 2) else GUARD_RUN_IN)
+                    or d3 <= (148.0 if (tactical and receding_steps < 1) else GUARD_RUN_IN)
                 )
             )
             if shielded:
                 lines.extend(["0 mouse_button 1 down", f"{f - 1} mouse_button 1 up"])
-            if backpedal and shielded and closing and not ranged_foe and waited < BACKPEDAL_MAX_WAIT:
+            if (
+                backpedal
+                and shielded
+                and closing
+                and not ranged_foe
+                and (not tactical or d3 <= 150.0)
+                and waited < (2 if tactical else BACKPEDAL_MAX_WAIT)
+            ):
                 hist.clear()  # it is coming: wait for it behind the shield, do not walk into the lunge
                 waited += 1
             elif abs(b) <= WALK_MAX_BEARING and d3 > ATTACK_CLOSE:
                 waited = 0
                 lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
-                if tactical and ranged_foe and d3 > 160.0:
+                if tactical and ranged_foe and d3 > 155.0:
                     # Zig-zag diagonal strafe while rushing a caster/archer to evade projectiles
                     strafe = P.KEY_DIK["right" if (steps % 4) < 2 else "left"]
                     lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
@@ -2475,52 +2742,92 @@ def attack(
             # AI-324: guarded raises the shield next, and a block cancels a swing still under way.
             # DeepSeek 192d's blows landed 30+ frames after the press; each swing followed by a block
             # did no damage to a Boar while it took 38 HP.
-            # Tactical mode unleashes a 2.5x Power Attack (22-frame LMB hold) when fatigue >= 85
-            # to break enemy blocks and multiply DPS against superior foes.
             cur_fat = float(obs["fatigue"]) if isinstance(obs.get("fatigue"), (int, float)) else 0.0
-            # Chain 2.5x Power Attacks vs humanoids/ranged casters; alternate normal (30f) &
-            # power (54f) vs fast melee beasts so leaps don't catch us mid-windup.
+            # Tactical: punish recoil stun or stalemate with a 2x Power Attack (22f LMB hold)
+            # whenever fatigue >= 75; use fast 30f counter-swings when low on fatigue or on follow-up.
+            stalemate_break = tactical and block_slices >= 2
             power_atk = (
                 tactical
                 and not swimming(obs)
-                and cur_fat >= 95.0
-                and (ranged_foe or ent.get("type") == "NPC_" or guards > 0 and swings % 2 == 1)
+                and cur_fat >= 75.0
+                and (ranged_foe or recoil_window > 0 or stalemate_break)
             )
             hold_f = 22 if power_atk else 8
-            f = n + (54 if power_atk else (GUARDED_SWING_FRAMES if guarded else 30))
+            f = n + (50 if power_atk else (GUARDED_SWING_FRAMES if guarded else 30))
             lines += [f"{n} mouse_button {LMB} down", f"{n + hold_f} mouse_button {LMB} up"]
+            if tactical:
+                block_slices = 0
+                if recoil_window > 0:
+                    recoil_window = 0 if power_atk else recoil_window - 1
             if backpedal and not swimming(obs):
                 if tactical and ranged_foe:
                     # Stay in a ranged caster's face while circling laterally so they can't kite
                     strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
                     lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
                     lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
-                elif tactical and power_atk and ent.get("type") == "NPC_" and d3 > ATTACK_REACH * 0.65:
-                    # Forward Power Attack vs humanoids (NPC_): lunge forward during LMB hold to
-                    # close distance and break shields (beasts/CREA charge into our backstep instead).
-                    lines += [f"0 key_down 0x{fwd:02X}", f"{n + hold_f + 4} key_up 0x{fwd:02X}"]
-                elif tactical and pinned_steps > 0:
-                    strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
-                    lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
+                elif tactical:
+                    # Step forward THROUGH the entire swing when d3 >= 75u (BOTH NPC_ and CREA!)
+                    # so our blade connects even when a recoiling foe steps back during wind-up.
+                    if d3 >= 75.0:
+                        lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
+                    elif d3 < 60.0 and pinned_steps == 0 and ent.get("type") != "NPC_":
+                        # Brief spacing step only if hugging a melee beast too closely
+                        back = P.KEY_DIK["back"]
+                        lines += [f"{n + hold_f} key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
+                    if has_flanker or pinned_steps > 0:
+                        strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
+                        lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
                 else:
                     back = P.KEY_DIK["back"]  # swing while stepping back out of its reach
                     lines += [f"0 key_down 0x{back:02X}", f"{f - 1} key_up 0x{back:02X}"]
-                    if tactical and (has_flanker or d3 < ATTACK_REACH * 0.70):
-                        strafe = P.KEY_DIK["right" if strafe_sign > 0 else "left"]
-                        lines += [f"0 key_down 0x{strafe:02X}", f"{f - 1} key_up 0x{strafe:02X}"]
             elif d3 > ATTACK_CLOSE:  # a fish keeps moving: keep closing while the swing runs
                 lines += [f"0 key_down 0x{fwd:02X}", f"{f - 1} key_up 0x{fwd:02X}"]
             swings += 1
             kind = "swing"
+        prev_foe_hp = float(ent["hp"]) if isinstance(ent.get("hp"), (int, float)) else None
         prior = obs
         obs = session.step(
             P.TurnFile(seq=session.seq, frames=f, stop_on_target=False, lines=sorted(lines, key=_frame_of)),
             kind,
         )
-        if tactical and not ranged_foe and d3 > (175.0 if ent.get("type") == "CREA" else 235.0):
+        if tactical:
             hp_p, hp_c = prior.get("hp"), obs.get("hp")
-            if isinstance(hp_p, (int, float)) and isinstance(hp_c, (int, float)) and hp_p - hp_c >= 5.0:
-                ranged_foe = True  # took damage outside melee reach -> switch to sprint-strafe rush!
+            fat_p, fat_c = prior.get("fatigue"), obs.get("fatigue")
+            hp_drop = (
+                float(hp_p) - float(hp_c)
+                if isinstance(hp_p, (int, float)) and isinstance(hp_c, (int, float))
+                else 0.0
+            )
+            fat_drop = (
+                float(fat_p) - float(fat_c)
+                if isinstance(fat_p, (int, float)) and isinstance(fat_c, (int, float))
+                else 0.0
+            )
+            # Detect ranged damage at > 160u (both CREA and NPC_ like Dremora Fireball!)
+            if not ranged_foe and d3 > 160.0 and hp_drop >= 5.0:
+                ranged_foe = True
+                ranged_refs.add(ref)
+                session._ranged_refs = ranged_refs
+            # Detect shield block impact -> enemy enters ~0.85s recoil stun -> counter immediately!
+            if kind in ("block", "block_recover", "close_in") and (
+                fat_drop >= 1.5 or (0.05 < hp_drop < 7.5 and kind in ("block", "block_recover"))
+            ):
+                recoil_window = 2
+                block_slices = 0
+            # Track whether our last swing actually landed damage (prevents unsafe finish-spam while whiffing)
+            if kind == "swing":
+                now_ent = _find(obs, ref)
+                now_hp = (
+                    float(now_ent["hp"])
+                    if (now_ent and isinstance(now_ent.get("hp"), (int, float)))
+                    else None
+                )
+                last_swing_hit = bool(
+                    (now_ent and now_ent.get("dead"))
+                    or (prev_foe_hp is not None and now_hp is not None and now_hp < prev_foe_hp - 0.5)
+                )
+            if kind == "touch_cast" and recoil_window > 0:
+                recoil_window = max(0, recoil_window - 1)
         if tactical and kind in ("block", "block_recover", "swing") and prior.get("pos") and obs.get("pos"):
             moved_xy = _dist_xy(prior["pos"], obs["pos"])
             if moved_xy < 18.0:

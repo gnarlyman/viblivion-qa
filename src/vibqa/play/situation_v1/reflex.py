@@ -132,6 +132,7 @@ def evaluate_reflex(
     curr_state: SituationState,
     *,
     last_outcome: str | None = None,
+    pull_contact: str | None = None,
     masked_kinds: set[str] | None = None,
     nearby_refs: set[str] | None = None,
 ) -> ReflexVerdict:
@@ -153,6 +154,12 @@ def evaluate_reflex(
         )
     if curr_state.player.mode != "game":
         return ReflexVerdict(continue_reflex=False, reason="menu_active", expect_met=None)
+    # c27 t2901: a healthy sprint toward a door continued twice after the
+    # planner found a lone pursuer, advancing another 380 toward the pack.
+    if pull_contact and last_outcome == "hostile_near" and act_type in ("go_to", "travel"):
+        return ReflexVerdict(
+            continue_reflex=False, reason="pull_contact", expect_met=False, details={"ref": pull_contact},
+        )
     if comm.slices_executed >= comm.max_slices:
         return ReflexVerdict(continue_reflex=False, reason="max_slices_reached", expect_met=True)
     if curr_state.sim_frame >= comm.deadline_frame:
@@ -160,9 +167,29 @@ def evaluate_reflex(
     is_escape_travel = act_type == "travel" and (
         comm.option_id == "escape_via_travel" or curr_state.player.hp_ratio < 0.70
     )
+    goto_ref = str(action.get("ref") or "") if act_type == "go_to" else ""
+    goto_track = curr_state.tracks.get(goto_ref) if goto_ref else None
+    is_objective_goto = act_type == "go_to" and bool(goto_ref) and not (
+        goto_track is not None and goto_track.hostile and not goto_track.dead
+    )
+    moved_3d = (
+        math.dist(prev_state.player.pos, curr_state.player.pos)
+        if prev_state is not None
+        else 0.0
+    )
+    hp_loss = (prev_state.player.hp - curr_state.player.hp) if prev_state is not None else 0.0
+    safe_objective_sprint = (
+        is_objective_goto
+        and curr_state.player.hp_ratio >= 0.45
+        and hp_loss < 25.0
+        and moved_3d >= 80.0
+    )
 
     if last_outcome and last_outcome in _TERMINAL_OUTCOMES:
-        if not (is_escape_travel and last_outcome == "hostile_near"):
+        if not (
+            (is_escape_travel and last_outcome == "hostile_near")
+            or (safe_objective_sprint and last_outcome == "hostile_near")
+        ):
             met = last_outcome in ("killed", "arrived", "at_door")
             return ReflexVerdict(
                 continue_reflex=False,
@@ -171,7 +198,6 @@ def evaluate_reflex(
             )
 
     # 2. Health safety interrupts
-    hp_loss = (prev_state.player.hp - curr_state.player.hp) if prev_state is not None else 0.0
     if "hp_below_reserve" in comm.abort_if and curr_state.player.hp_ratio < HP_RESERVE_RATIO:
         # Don't halt a working road escape if we didn't take damage on the last step
         if not (is_escape_travel and hp_loss <= 1.0):
@@ -191,11 +217,12 @@ def evaluate_reflex(
                 details={"hp_loss": round(hp_loss, 1)},
             )
 
-    # 3. New flanker / escalating threat interrupt (skip for road escape travel when HP is holding)
+    # 3. New flanker / escalating threat interrupt (skip for road escape or unobstructed objective sprint)
     if (
         prev_state is not None
         and "new_flanker" in comm.abort_if
         and not (is_escape_travel and hp_loss <= 1.0)
+        and not (safe_objective_sprint and hp_loss < 10.0)
     ):
         prev_refs = {t.ref_id for t in prev_state.live_hostiles()}
         curr_refs = {t.ref_id for t in curr_state.live_hostiles()}
@@ -266,7 +293,11 @@ def evaluate_reflex(
             if nearby_refs is not None and ref not in nearby_refs:
                 return ReflexVerdict(continue_reflex=False, reason="ref_not_in_nearby", expect_met=False)
         if prev_state is not None and "motion_blocked" in comm.abort_if:
-            moved = math.dist(prev_state.player.pos[:2], curr_state.player.pos[:2])
+            moved = (
+                moved_3d
+                if act_type == "go_to"
+                else math.dist(prev_state.player.pos[:2], curr_state.player.pos[:2])
+            )
             if moved < MIN_MOVE_PROGRESS_UNITS:
                 return ReflexVerdict(
                     continue_reflex=False,
@@ -274,15 +305,20 @@ def evaluate_reflex(
                     expect_met=False,
                     details={"moved_units": round(moved, 1)},
                 )
-        # Continue travel/go_to/evade on timeout, or on hostile_near pause during an active road escape
-        if last_outcome == "timeout" or (
-            is_escape_travel and last_outcome == "hostile_near" and hp_loss <= 1.0
+        # Continue on timeout, or on hostile_near during escape travel / safe objective sprint
+        if (
+            last_outcome == "timeout"
+            or (is_escape_travel and last_outcome == "hostile_near" and hp_loss <= 1.0)
+            or (safe_objective_sprint and last_outcome == "hostile_near")
         ):
+            reason = (
+                "reflex_continue_escape_travel"
+                if (is_escape_travel and last_outcome == "hostile_near")
+                else f"reflex_continue_{act_type}"
+            )
             return ReflexVerdict(
                 continue_reflex=True,
-                reason="reflex_continue_escape_travel"
-                if (is_escape_travel and last_outcome == "hostile_near")
-                else f"reflex_continue_{act_type}",
+                reason=reason,
                 expect_met=True,
                 action=action,
                 why=f"Reflex continuing {act_type}; making unobstructed progress.",

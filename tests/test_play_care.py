@@ -11,6 +11,51 @@ def _effect(name="Restore Health", target="self"):
     return dict(effect=name, range=target, magnitude=8, duration=0, hostile=False, detrimental=False)
 
 
+def test_a_dead_player_does_not_try_an_escape_during_the_death_animation(monkeypatch):
+    from vibqa.play import duel
+
+    s = SimpleNamespace(cur=dict(hp=0, mode=1))
+    monkeypatch.setattr(duel, "pull", lambda *a: None)
+    monkeypatch.setattr(duel, "duel", lambda *a: dict(outcome="hp_low", door="0001D0E3"))
+    monkeypatch.setattr(duel, "escape", lambda *a: pytest.fail("moved after death"))
+    assert care.attack(s, "FF002118", style="duel")["outcome"] == "hp_low"
+
+
+def test_field_repair_is_opt_in_and_delayed_until_quiet_after_five_kills(monkeypatch):
+    from vibqa.play import field_repair
+
+    obs = dict(mode=1, pos=[0, 0, 0], cell_id="A", nearby_ok=1, hp=176, nearby=[])
+    obs["possessions"] = dict(max_hp=176, items_complete=True, items=[dict(id="0000000C", count=20)])
+    s = SimpleNamespace(goal={"id": "kvatch_sigil"}, cur=obs, turns=[],
+                        pursuit=SimpleNamespace(pending=lambda o: False))
+    calls = []
+
+    def maintain(session):
+        calls.append(session.cur["hp"])
+        return dict(outcome="done", steps=8, frames=42, repairs=[])
+
+    monkeypatch.setattr(field_repair, "maintain", maintain)
+    result = dict(outcome="killed", steps=3, frames=9)
+    monkeypatch.delenv("VIBQA_DUEL_REPAIR", raising=False)
+    care._check_equipment(s, result, "A")
+    assert not hasattr(s, "_kills_since_inspection")
+    monkeypatch.setenv("VIBQA_DUEL_REPAIR", "1")
+    for _ in range(4):
+        care._check_equipment(s, result, "A")
+    obs["nearby"] = [dict(hostile=1, pos=[0, 1750, 0], dead=0, los=0)]
+    care._check_equipment(s, result, "A")
+    obs["nearby"][0].update(los=1, pos=[0, 2500, 0])
+    care._check_equipment(s, result, "A")
+    obs.update(nearby=[], hp=159)
+    care._check_equipment(s, result, "A")
+    obs.update(hp=176)
+    care._check_equipment(s, result, "B")
+    assert not calls
+    care._check_equipment(s, result, "A")
+    assert calls == [176] and s._kills_since_inspection == 0
+    assert result["steps"] == 11 and result["frames"] == 51
+
+
 def test_power_at_last_save_is_not_offered_again_and_does_not_hide_other_spells():
     from vibqa.play import belongings
 
@@ -587,6 +632,43 @@ def test_restore_health_profile_requires_complete_positive_effects():
     assert care.restores_health([_effect()])
     for effects in (None, [], _effect(), [None], [dict(_effect(), magnitude=None)]):
         assert not care.restores_health(effects)
+
+
+def test_after_kill_retries_one_missed_cast_then_requires_progress(monkeypatch):
+    monkeypatch.setenv("VIBQA_DUEL_RECOVER", "1")
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    obs = dict(mode=1, pos=[0, 0, 0], cell_id="00000001", nearby_ok=1, nearby=[], hp=63, mp=81)
+    s = SimpleNamespace(cur=obs, peak_hp=176, goal={"finish_targets": ["stone"]},
+                        pursuit=SimpleNamespace(pending=lambda _: False))
+    gains = iter([0, 56, 0])
+
+    def cast(_):
+        hp = obs["hp"]
+        obs["hp"] += next(gains)
+        return dict(hp_before=hp, hp_after=obs["hp"], steps=3, frames=90,
+                    outcome="cast_limit" if obs["hp"] > hp else "no_gain")
+
+    monkeypatch.setattr(care, "heal", cast)
+    result = dict(outcome="killed", steps=10, frames=100)
+    care._after_kill(s, result)
+    assert (obs["hp"], result["steps"], result["frames"]) == (119, 19, 370)
+    assert len(result["followup_heals"]) == 2
+
+
+def test_after_kill_heal_window_closes_as_foes_approach():
+    foe = dict(ref="10", ft=36, dead=0, hostile=1, pos=[1312, 0, 0], strat=2, los=1)
+    obs = dict(mode=1, pos=[0, 0, 0], nearby_ok=1, nearby=[foe], hp=95, mp=88)
+    s = SimpleNamespace(cur=obs, pursuit=SimpleNamespace(pending=lambda _: False))
+    assert care._recovery_window(s)
+    foe["strat"] = 4
+    assert not care._recovery_window(s)
+    foe.update(los=0, pos=[1017, 0, 0])
+    assert care._recovery_window(s)
+    foe["pos"] = [470, 0, 0]
+    assert not care._recovery_window(s)
+    foe["dead"] = 1
+    s.pursuit.pending = lambda _: True
+    assert not care._recovery_window(s)
 
 
 def test_attack_only_recovers_after_a_safe_kill(monkeypatch):

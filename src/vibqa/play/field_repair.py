@@ -1,0 +1,186 @@
+"""Maintain uniquely identified worn gear through the personal Repair menu."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from vibqa.play import belongings, protocol, skills, v3
+
+_NAVIGATION_LIMIT = 8
+_REPAIR_LIMIT = 6
+_THRESHOLD = {"WEAP": 75, "ARMO": 60}
+
+
+def _worn_gear(session: Any) -> dict[str, str]:
+    inventory = session.cur.get("possessions") or {}
+    if inventory.get("items_complete") is not True:
+        return {}
+    catalog = getattr(getattr(session, "training", None), "durability", {})
+    carried = [
+        (item, catalog[item["id"]]) for item in inventory.get("items", ()) if item.get("id") in catalog
+    ]
+    names = Counter(gear[1] for _, gear in carried)
+    return {
+        label: kind for item, (kind, label, _, enchanted) in carried
+        if kind in _THRESHOLD and names[label] == 1 and not enchanted
+        and protocol.FORM_TYPES.get(item.get("ft")) == kind
+        and item.get("count") == 1 and item.get("equipped") is True
+    }
+
+
+def _row(menu: dict, label: str) -> dict:
+    matches = [row for row in menu.get("options", ()) if row["label"] == label]
+    return matches[0] if len(matches) == 1 else {}
+
+
+def _condition(row: dict) -> int | float | None:
+    value = row.get("stats", {}).get("condition")
+    return value if type(value) in (int, float) and 0 <= value <= 100 else None
+
+
+def _personal(menu: dict) -> bool:
+    return (
+        menu.get("kind") == "item_selection" and menu.get("text") == ["Repair"]
+        and "repair_service" not in menu and type(menu.get("repair_hammers")) is int
+    )
+
+
+class _Visit:
+    def __init__(self, session: Any):
+        self.session = session
+        self.cell = session.cur.get("cell_id")
+        self.result = {"outcome": "interrupted", "steps": 0, "frames": 0, "repairs": []}
+
+    def menu(self) -> dict:
+        obs = self.session.cur
+        if obs.get("cell_id") != self.cell or obs.get("fade_lock") or not (obs.get("hp") or 0) > 0:
+            return {"kind": "interrupted"}
+        if obs.get("mode") == 1:
+            return {"kind": "game"}
+        if obs.get("mode") != 2:
+            return {"kind": "interrupted"}
+        return v3.menu_of(obs, width=self.session.opt.width, height=self.session.opt.height, clean=True) or {}
+
+    def press(self, key: str) -> None:
+        turn = protocol.compile_action({"type": "press", "key": key}, self.session.seq)
+        self.step(turn, f"repair_{key}")
+
+    def step(self, turn: protocol.TurnFile, kind: str) -> None:
+        obs = self.session.step(turn, kind)
+        self.result["steps"] += 1
+        self.result["frames"] += int(obs.get("frames_run", 0))
+
+    def select(self, row: dict) -> str:
+        picked = skills.menu_select(self.session, row["i"])
+        for key in ("steps", "frames"):
+            self.result[key] += picked[key]
+        return picked["outcome"]
+
+    def open_hammer(self) -> str:
+        self.press("inventory")
+        for _ in range(_NAVIGATION_LIMIT):
+            menu = self.menu()
+            if menu.get("kind") != "inventory":
+                return "interrupted"
+            hammer = _row(menu, "Repair Hammer")
+            if hammer.get("category") == "Misc":
+                picked = self.select(hammer)
+                updated = self.menu()
+                if _personal(updated):
+                    return "opened"
+                if updated.get("kind") != "inventory":
+                    return "interrupted"
+                if picked == "recheck_list":
+                    continue
+                break
+            row = _row(menu, "Miscellaneous tab") or _row(menu, "Scroll down") or _row(menu, "Scroll up")
+            if not row or self.select(row) not in ("clicked", "scrolled", "recheck_list"):
+                break
+        return "hammer_unavailable"
+
+    def repair(self, worn: dict[str, str]) -> str:
+        active = None
+        for _ in range(_REPAIR_LIMIT):
+            menu = self.menu()
+            if not _personal(menu):
+                return "interrupted"
+            hammers = menu["repair_hammers"]
+            if hammers <= 0:
+                return "hammers_depleted"
+            if active is None:
+                candidates = []
+                for label, kind in worn.items():
+                    row = _row(menu, label)
+                    condition = _condition(row)
+                    if condition is not None and 0 < condition < _THRESHOLD[kind]:
+                        candidates.append((kind != "WEAP", condition, label))
+                if not candidates:
+                    return "complete" if self.result["repairs"] else "no_eligible_gear"
+                _, condition, label = min(candidates)
+                active = {"label": label, "before": condition, "after": condition, "hammers_spent": 0}
+            label = active["label"]
+            row = _row(menu, label)
+            before = _condition(row)
+            if before is None or label not in _worn_gear(self.session):
+                return "condition_unconfirmed"
+            clicked = self.select(row)
+            updated = self.menu()
+            if not _personal(updated):
+                remaining = belongings.item_count(self.session.cur.get("possessions") or {}, 0xC)
+                if remaining is not None and remaining < hammers:
+                    if active not in self.result["repairs"]:
+                        self.result["repairs"].append(active)
+                    active.update(after=None, hammers_spent=active["hammers_spent"] + hammers - remaining)
+                return "interrupted"
+            after = _condition(_row(updated, label))
+            spent = hammers - updated["repair_hammers"]
+            if spent < 0:
+                return "condition_unconfirmed"
+            changed = clicked == "clicked" if after is None else after > before
+            if changed or spent > 0:
+                if active not in self.result["repairs"]:
+                    self.result["repairs"].append(active)
+                active["after"] = after
+                active["hammers_spent"] += spent
+            if after is None or after < before:
+                return "condition_unconfirmed"
+            if after == 100:
+                active = None
+            elif after == before and spent == 0 and clicked != "recheck_list":
+                return "no_progress"
+        return "action_limit"
+
+    def finish(self, outcome: str) -> dict:
+        menu = self.menu()
+        if _personal(menu) and (exit_row := _row(menu, "Exit")):
+            self.select(exit_row)
+            menu = self.menu()
+        if menu.get("kind") == "inventory":
+            self.press("tab")
+            obs = self.session.cur
+            if (obs.get("mode") == 1 and obs.get("cell_id") == self.cell
+                    and obs.get("fade_lock") and (obs.get("hp") or 0) > 0):
+                self.step(protocol.TurnFile(self.session.seq, 6, False), "repair_menu_fade")
+            menu = self.menu()
+        if menu.get("kind") != "game" or outcome == "interrupted":
+            self.result.update(outcome="interrupted", menu_kind=menu.get("kind"))
+        else:
+            self.result["outcome"] = outcome
+        return self.result
+
+
+def maintain(session: Any) -> dict:
+    """Spend carried hammers in a caller-approved safe window."""
+    visit = _Visit(session)
+    menu_kind = visit.menu().get("kind")
+    if menu_kind != "game":
+        return {**visit.result, "menu_kind": menu_kind}
+    inventory = session.cur.get("possessions") or {}
+    if not belongings.item_count(inventory, 0xC):
+        return {**visit.result, "outcome": "no_hammers"}
+    worn = _worn_gear(session)
+    if not worn:
+        return {**visit.result, "outcome": "no_eligible_gear"}
+    outcome = visit.open_hammer()
+    return visit.finish(visit.repair(worn) if outcome == "opened" else outcome)

@@ -1,0 +1,474 @@
+"""AI-352: the duel controller's reading of a foe (no game needed)."""
+
+from __future__ import annotations
+
+import math
+
+from vibqa.play import duel
+
+ME = [0.0, 0.0, 0.0]
+
+
+def _facing_yaw(pos: list[float]) -> float:
+    """Radians at which an actor at `pos` faces ME (found the same way the controller measures it)."""
+    best = min(range(0, 3600), key=lambda t: duel.cone_err(pos, t / 10.0, ME))
+    return math.radians(best / 10.0)
+
+
+def _view(d: float = 120.0, act: int = 2, strat: int | None = None, los: int | None = 1,
+          mp: float | None = None, reach: duel.Reach | None = None) -> duel._View:
+    pos = [d, 0.0, 0.0]
+    e = {"ref": "FF000001", "pos": pos, "yaw": _facing_yaw(pos), "act": act, "hp": 50.0, "hp_base": 84.0,
+         "ft": 35}
+    if strat is not None:
+        e["strat"] = strat
+    if los is not None:
+        e["los"] = los
+    if mp is not None:
+        e["mp"] = mp
+    return duel._View(e, ME, 0.0, set(), reach or duel.Reach())
+
+
+def test_wind_up_in_reach_is_a_melee_threat():
+    v = _view(d=120.0)
+    assert v.aimed_at_us and v.melee_threat and not v.cast_threat
+
+
+def test_far_wind_up_is_a_cast_unless_the_engine_says_it_fights_with_its_blade():
+    assert _view(d=600.0).cast_threat
+    # A melee-strategy Caitiff winding a lunge 1200 units off is not casting (rh3 trace seq 48).
+    assert not _view(d=600.0, strat=duel.STRAT_MELEE_WEAPON).cast_threat
+
+
+def test_an_archer_with_its_bow_up_is_open_to_a_blow():
+    # p44: the Scout 00033478 never recoils from a blade it never meets; its draw is the open moment.
+    for act in duel.ACT_BOW:
+        assert _view(act=act, strat=duel.STRAT_RANGED_WEAPON).open
+    assert not _view(act=duel.ACT_ATTACK, strat=duel.STRAT_RANGED_WEAPON).open
+    assert not _view(act=5, strat=duel.STRAT_MELEE_WEAPON).open  # only an archer's bow
+    assert duel.Reach().worth("power_bow") and duel.Reach().exchange("tap_bow") > duel.STRIKE_MIN
+
+
+def test_ranged_magic_strategy_marks_a_caster_before_it_casts():
+    v = _view(d=600.0, act=-1, strat=duel.STRAT_RANGED_MAGIC)
+    assert v.ranged and v.los == 1 and v.strat == duel.STRAT_RANGED_MAGIC
+
+
+def test_recoil_and_stagger_are_openings():
+    assert _view(act=duel.ACT_RECOIL).open and _view(act=duel.ACT_STAGGER).open
+    assert not _view(act=duel.ACT_BLOCK).open
+
+
+def test_pick_opponent_keeps_the_engaged_foe_until_another_presses_in():
+    cur = _view(d=300.0, act=-1)
+    other = _view(d=100.0, act=-1)
+    other.ref = "FF000002"
+    assert duel._pick_opponent([cur, other], cur, cur.ref) is cur
+    other.act = duel.ACT_ATTACK
+    assert duel._pick_opponent([cur, other], cur, cur.ref) is other
+
+
+def test_reach_learns_landed_blows():
+    r = duel.Reach()
+    for d in (120.0, 140.0, 160.0):
+        r.landed(d)
+    assert r.ours >= 140.0
+    assert r.to_json()["our_hits"]
+
+
+class _Walkway:
+    """A pathgrid along +y at z=500 (a narrow Oblivion walkway), with a lower floor off to the east."""
+
+    def __init__(self):
+        self.pts = [[0.0, float(y), 500.0] for y in range(-1200, 1201, 400)]
+        self.pts += [[600.0, float(y), 0.0] for y in range(-1200, 1201, 400)]
+        n = 7
+        self.adj = [[j for j in (i - 1, i + 1) if 0 <= j < n] for i in range(n)]
+        self.adj += [[n + j for j in (i - 1, i + 1) if 0 <= j < n] for i in range(n)]
+
+    def near(self, x, y, radius):
+        out = [(math.hypot(p[0] - x, p[1] - y), i) for i, p in enumerate(self.pts)]
+        return sorted(o for o in out if o[0] <= radius)
+
+
+def test_ledges_refuse_steps_off_a_walkway():
+    grid = _Walkway()
+    # On the walkway, 100 units east of its line, facing north (+y): east is the drop.
+    assert duel._ledges(grid, [100.0, 0.0, 500.0], 0.0) == frozenset({"right"})
+    # Facing east: back takes us toward the line, forward off the edge.
+    assert duel._ledges(grid, [100.0, 0.0, 500.0], 90.0) == frozenset({"forward"})
+    # Down on the lower floor: its own grid at z=0; the walkway above is no ground at this height.
+    assert "left" not in duel._ledges(grid, [600.0, 0.0, 0.0], 0.0)
+
+
+def test_ledges_off_the_walkway_above_a_drop_allow_only_steps_back_to_it():
+    # sig_p43 t1207: dodges left us on an unmapped slope at z 463 beside the walkway, mapped floor 400
+    # below; one recovery backstep slid us 383 units down. Here: 250 east of the walkway, facing north.
+    grid = _Walkway()
+    assert duel._ledges(grid, [250.0, 0.0, 440.0], 0.0) == frozenset({"back", "right"})
+    # Without the floor far below, an unmapped yard beside a path is no drop: no opinion.
+    high = _Walkway()
+    high.pts, high.adj = high.pts[:7], high.adj[:7]
+    assert duel._ledges(high, [250.0, 0.0, 440.0], 0.0) == frozenset()
+
+
+def test_ledges_say_nothing_off_the_grid():
+    assert duel._ledges(_Walkway(), [3000.0, 0.0, 500.0], 0.0) == frozenset()
+    assert duel._ledges(None, [0.0, 0.0, 0.0], 0.0) == frozenset()
+
+
+class _Idx:
+    load_doors = {"0001D11A"}
+
+
+class _Sess:
+    names_index = _Idx()
+
+
+def _row(ref, ft, pos, **kw):
+    return {"ref": ref, "ft": ft, "pos": pos, **kw}
+
+
+def _obs(second_hostile: int, first_at: float = 400.0):
+    npc = next(k for k, v in duel.P.FORM_TYPES.items() if v == "NPC_")
+    door = next(k for k, v in duel.P.FORM_TYPES.items() if v == "DOOR")
+    return {"pos": [0.0, 0.0, 0.0], "nearby": [
+        _row("FF0020B0", npc, [first_at, 0.0, 0.0], hostile=1, dead=0),
+        _row("FF0020B1", npc, [950.0, 0.0, 0.0], hostile=second_hostile, dead=0),
+        _row("0001D11A", door, [-150.0, 0.0, 0.0]),
+    ]}
+
+
+def test_pull_leads_a_foe_away_from_its_sleeping_kin():
+    plan = duel.pull_plan(_Sess(), _obs(0), "FF0020B0")
+    assert plan and plan["door"] == "0001D11A" and plan["quiet"] == ["FF0020B1"]
+
+
+def test_pull_takes_an_alerted_pair_through_the_door_while_both_are_off():
+    plan = duel.pull_plan(_Sess(), _obs(1), "FF0020B0")
+    assert plan and plan["door"] == "0001D11A" and plan["crowd"] == ["FF0020B1"]
+
+
+def test_do_not_bring_an_unseen_upstairs_foe_through_a_door(monkeypatch):
+    # sig_p44, sig_p47. The second foe was far above us until both followed through a door.
+    monkeypatch.setenv("VIBQA_DUEL_FLOOR_PULL", "1")
+    obs = _obs(1)
+    other = obs["nearby"][1]
+    other.update(pos=[200, 0, 990], los=0)
+    assert duel.pull_plan(_Sess(), obs, "FF0020B0") is None
+    other["los"] = 1
+    assert duel.pull_plan(_Sess(), obs, "FF0020B0")["door"] == "0001D11A"
+    other["los"] = 0
+    obs["nearby"].append(_row("FF0020B2", other["ft"], [0, 800, 0], hostile=1, dead=0, los=0))
+    assert duel.pull_plan(_Sess(), obs, "FF0020B0")["door"] == "0001D11A"
+
+
+
+def test_no_pull_once_one_of_the_pair_is_on_us():
+    assert duel.pull_plan(_Sess(), _obs(1, first_at=150.0), "FF0020B0") is None
+
+
+def test_strike_ledger_rules_out_a_losing_class_after_exploring():
+    from vibqa.play.duel import Reach
+
+    r = Reach()
+    assert r.worth("lunge_idle")  # untried against this kind: explore
+    r.book("lunge_idle", 4.0, 14.0)
+    r.book("lunge_idle", 5.0, 12.0)
+    assert not r.worth("lunge_idle")  # it struck back harder than we hit
+    r.book("lunge_follow", 9.0, 0.0)
+    r.book("lunge_follow", 8.0, 0.0)
+    assert r.worth("lunge_follow")
+    assert r.power_on_recoil()  # priors favour a power attack into a recoil
+    for _ in range(4):
+        r.book("power_recoil", 6.0, 6.0)
+        r.book("tap_recoil", 4.0, 0.5)
+    assert not r.power_on_recoil()
+
+
+def test_finish_margin_keeps_a_won_fight():
+    # sig_p16: 24 HP left, the Scamp at 22.9, 57 dealt for 68 lost, 80 magicka of 10.9-cost heals.
+    heals = (80 // 10.9) * duel.HEAL_PER
+    assert duel.finish_margin(24.0, 22.9, 57.0, 68.0, heals) > 0
+    # Out of magicka against a fresh Clannfear at 20 HP: leave.
+    assert duel.finish_margin(20.0, 126.0, 0.0, 0.0, 0.0) < 0
+
+
+def test_potions_counts_single_restore_effects():
+    class Magic:
+        def describe(self, fid):
+            def fx(name, bad=False):
+                return {"effects": [{"effect": name, "range": "self", "detrimental": bad}]}
+
+            return {"000000A1": fx("Restore Magicka"), "000000A2": fx("Restore Fatigue"),
+                    "000000A3": fx("Damage Health", True)}.get(fid, {})
+
+    class S:
+        magic = Magic()
+
+    obs = {"possessions": {"items": [
+        {"id": "000000A1", "ft": 40, "count": 2}, {"id": "000000A2", "ft": 40, "count": 1},
+        {"id": "000000A3", "ft": 40, "count": 1}, {"id": "000000A1", "ft": 25, "count": 9},
+    ]}}
+    assert duel._potions(S(), obs) == {"Restore Magicka": 2, "Restore Fatigue": 1}
+
+
+def test_restore_after_kill_waits_only_when_hurt_and_closes_a_refusal(monkeypatch):
+    from types import SimpleNamespace
+
+    from vibqa.play import care
+
+    calls = []
+    monkeypatch.setattr(care, "risk", lambda obs, *a, **k: None)
+    monkeypatch.setattr(care, "_close_message", lambda s: 2)
+
+    def fake_wait(session):
+        calls.append(1)
+        return {"outcome": "wait_blocked", "steps": 1, "frames": 5}
+
+    monkeypatch.setattr(care, "wait_hour", fake_wait)
+    full = {"mode": 1, "hp": 176.0, "mp": 88.0, "possessions": {"max_hp": 176.0, "max_mp": 88.0}}
+    assert care.restore_after_kill(SimpleNamespace(cur=full)) is None and not calls
+    hurt = dict(full, hp=92.0)
+    out = care.restore_after_kill(SimpleNamespace(cur=hurt))
+    assert calls == [1] and out["steps"] == 3 and out["message_closed"] is True
+
+
+def test_a_foe_a_storey_above_does_not_block_the_crowd_pull():
+    # sig_p26 (Rending Halls): a Dremora 194 across the floor but 1000 above read as "already on us".
+    npc = next(k for k, v in duel.P.FORM_TYPES.items() if v == "NPC_")
+    obs = _obs(1)
+    obs["nearby"].append(_row("FF0020B2", npc, [150.0, 0.0, 1000.0], hostile=1, dead=0))
+    plan = duel.pull_plan(_Sess(), obs, "FF0020B0")
+    assert plan and plan["door"] == "0001D11A" and "FF0020B2" in plan["crowd"]
+    # The same foe on our floor is on us: no walk to the door under its blade.
+    obs["nearby"][-1]["pos"] = [150.0, 0.0, 0.0]
+    assert duel.pull_plan(_Sess(), obs, "FF0020B0") is None
+
+
+def test_escape_door_is_the_nearest_load_door_in_reach():
+    obs = _obs(1, first_at=150.0)
+    assert duel.escape_door(_Sess(), obs) == "0001D11A"
+    obs["nearby"][-1]["pos"] = [-3000.0, 0.0, 0.0]  # beyond ESCAPE_DOOR
+    assert duel.escape_door(_Sess(), obs) is None
+
+
+def test_an_escape_door_is_close_and_level_with_us(monkeypatch):
+    # sig_p47 t3114: the escape door stood 250 up a ramp on our pathgrid part; the walk under fire wandered
+    # to 793 away and lost 58 HP before timing out. Doors up a ramp or across the hall are not escapes.
+    from types import SimpleNamespace
+
+    from vibqa.play import floorroute
+
+    monkeypatch.setattr(floorroute, "part_at", lambda grid, pos: 0)  # one connected part, ramp and all
+    sess = _Sess()
+    sess.nav = SimpleNamespace(for_cell=lambda cell: object())
+    obs = dict(_obs(1, first_at=150.0), cell_id="0x0001D0C7")
+    monkeypatch.setattr(duel.P, "is_interior", lambda o: True)
+    obs["nearby"][-1]["pos"] = [-240.0, 0.0, 250.0]
+    assert duel.escape_door(sess, obs) is None
+    assert duel._same_floor(sess, obs, obs["nearby"][-1])  # still "same floor" for a pull, not an escape
+    obs["nearby"][-1]["pos"] = [-1500.0, 0.0, 0.0]
+    assert duel.escape_door(sess, obs) is None
+    obs["nearby"][-1]["pos"] = [-1100.0, 0.0, 60.0]
+    assert duel.escape_door(sess, obs) == "0001D11A"
+
+
+def test_escape_fights_the_first_to_follow_and_rests_when_none_do(monkeypatch):
+    """AI-352 sig_p35/p36: two or three on us and losing. Through the door, one at a time or a rest."""
+    from vibqa.play import skills
+
+    npc = next(k for k, v in duel.P.FORM_TYPES.items() if v == "NPC_")
+
+    class S:
+        def __init__(self, follower):
+            self.cur = {"cell_id": "0x0001D0C8", "mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": []}
+            self.seq = 1
+            self.follower = follower
+            self.n = 0
+
+        def step(self, tf, kind):
+            self.n += 1
+            if kind == "escape_door":
+                self.cur = {"cell_id": "0x00021072", "mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [],
+                            "frames_run": 5}
+            elif self.follower and self.n >= 3:
+                self.cur = dict(self.cur, nearby=[
+                    _row("FF00209C", npc, [200.0, 0.0, 0.0], hostile=1, dead=0)])
+            self.cur.setdefault("frames_run", 15)
+            return self.cur
+
+    monkeypatch.setattr(skills, "go_to", lambda s, door: {"outcome": "arrived", "steps": 4, "frames": 40})
+    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq: None)
+    out = duel.escape(S(True), "0001D11A")
+    assert out["outcome"] == "pulled" and out["first"] == "FF00209C"
+    s = S(False)
+    out = duel.escape(s, "0001D11A")
+    assert out["outcome"] == "escaped" and s._escapes == {"0x0001D0C8": 1}
+
+
+def test_foes_that_follow_through_a_door_are_fought_not_fled_again(monkeypatch):
+    # sig_p44 t5282-t5559: both Blood Feast beasts followed three escapes in a row; each follow-up duel
+    # left "outnumbered" again and the ping-pong took 166 HP to 0. After one pull, both count as followers.
+    from types import SimpleNamespace
+
+    from vibqa.play import care
+
+    calls = []
+
+    def fake_duel(session, ref):
+        calls.append(ref)
+        if len(calls) == 1:
+            return {"outcome": "outnumbered", "door": "0001D11A", "engaged": ["FF0020D9", "FF0020DB"],
+                    "steps": 1, "frames": 10}
+        return {"outcome": "killed", "steps": 1, "frames": 10}
+
+    monkeypatch.setattr(duel, "pull", lambda s, ref: None)
+    monkeypatch.setattr(duel, "duel", fake_duel)
+    monkeypatch.setattr(duel, "escape", lambda s, door: {"outcome": "pulled", "first": "FF0020D9", "steps": 2,
+                                                          "frames": 20, "escape": door})
+    monkeypatch.setattr(care, "_duel_mode", lambda s: True)
+    monkeypatch.setattr(care, "_after_kill", lambda s, r: None)
+    s = SimpleNamespace(cur={"cell_id": "0x0001D0C8", "mode": 1})
+    out = care.attack(s, "FF0020D9", style="duel")
+    assert out["outcome"] == "killed" and calls == ["FF0020D9", "FF0020D9"]
+    assert s._door_followers == {"FF0020D9", "FF0020DB"}
+
+
+def _failed_escape(monkeypatch, esc_outcome, after):
+    from types import SimpleNamespace
+
+    from vibqa.play import care
+
+    npc = next(k for k, v in duel.P.FORM_TYPES.items() if v == "NPC_")
+    calls = []
+    s = SimpleNamespace(cur={"cell_id": "0x0001D0C7", "mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": [
+        _row("FF002089", npc, [300.0, 0.0, 0.0], hostile=1, dead=0),
+        _row("FF002087", npc, [120.0, 0.0, 0.0], hostile=1, dead=0)]})
+
+    def fake_duel(session, ref):
+        calls.append(ref)
+        if len(calls) == 1:
+            return {"outcome": "outnumbered", "door": "0001D11A", "engaged": ["FF002087", "FF002089"],
+                    "steps": 1, "frames": 10}
+        return {"outcome": "killed", "steps": 1, "frames": 10}
+
+    def fake_escape(session, door):
+        session.cur.update(after)
+        return {"outcome": esc_outcome, "steps": 2, "frames": 20, "escape": door}
+
+    monkeypatch.setattr(duel, "pull", lambda s, ref: None)
+    monkeypatch.setattr(duel, "duel", fake_duel)
+    monkeypatch.setattr(duel, "escape", fake_escape)
+    monkeypatch.setattr(care, "_duel_mode", lambda s: True)
+    monkeypatch.setattr(care, "_after_kill", lambda s, r: None)
+    monkeypatch.setattr(care, "restore_after_kill", lambda s: None)
+    return s, care.attack(s, "FF002089", style="duel"), calls
+
+
+def test_a_failed_escape_fights_on_against_the_nearest_foe(monkeypatch):
+    # sig_p47 t3114-t3144: escape_timeout handed control back mid-fight; the model then walked through a
+    # door with both foes on it. Still in the cell with them close: fight the nearest, and stop running.
+    s, out, calls = _failed_escape(monkeypatch, "escape_timeout", {})
+    assert out["outcome"] == "killed" and calls == ["FF002089", "FF002087"]
+    assert out["before"]["outcome"] == "outnumbered" and out["steps"] == 4
+    assert s._door_followers == {"FF002087", "FF002089"}
+
+
+def test_an_escape_through_a_cell_change_or_menu_does_not_fight_on(monkeypatch):
+    for outcome, after in (("escape_arrived", {"cell_id": "0x0001D0C8"}),
+                           ("escape_menu_opened", {"mode": 3}), ("escape_timeout", {"nearby": []})):
+        s, out, calls = _failed_escape(monkeypatch, outcome, after)
+        assert out["outcome"] == "outnumbered" and calls == ["FF002089"], outcome
+        assert not hasattr(s, "_door_followers")
+
+
+def test_hp_low_with_a_planned_exit_leaves_by_it_instead_of_handing_back(monkeypatch):
+    # AI-352: hp_low (not cornered) under the planner carries the verified way back to cleared ground.
+    from types import SimpleNamespace
+
+    from vibqa.play import care
+
+    used = []
+    monkeypatch.setattr(duel, "pull", lambda s, ref: None)
+    monkeypatch.setattr(duel, "duel", lambda s, ref: {"outcome": "hp_low", "door": "0001D0E3",
+                                                     "engaged": ["FF00207D"], "steps": 1, "frames": 10})
+    monkeypatch.setattr(duel, "escape", lambda s, door: used.append(door) or {
+        "outcome": "escaped", "steps": 2, "frames": 20, "escape": door})
+    monkeypatch.setattr(care, "_duel_mode", lambda s: True)
+    monkeypatch.setattr(care, "_after_kill", lambda s, r: None)
+    monkeypatch.setattr(care, "restore_after_kill",
+                        lambda s: {"outcome": "restored", "steps": 3, "frames": 30})
+    s = SimpleNamespace(cur={"cell_id": "0x0001D0C8", "mode": 1})
+    out = care.attack(s, "FF00207D", style="duel")
+    assert used == ["0001D0E3"] and out["escape"]["outcome"] == "escaped"
+    assert out["wait"]["outcome"] == "restored"
+    # Without a planned door, hp_low goes back to the model as before.
+    monkeypatch.setattr(duel, "duel", lambda s, ref: {"outcome": "hp_low", "steps": 1, "frames": 10})
+    used.clear()
+    assert care.attack(s, "FF00207D", style="duel")["outcome"] == "hp_low" and not used
+
+
+def test_at_the_door_a_second_alert_keeps_us_on_this_side(monkeypatch):
+    # AI-352 c10 t1582-t2093: a second foe woke during the walk back to the entry door; we crossed and both
+    # arrived 25 frames apart. The planner's last check at the door keeps the fight here, with the first.
+    from vibqa.play import engagement, skills
+
+    steps = []
+
+    class S:
+        goal = {"finish_targets": ["Sigil Stone"]}
+
+        def __init__(self):
+            self.cur = {"cell_id": "0x0001D0C8", "mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": []}
+            self.seq = 1
+
+        def step(self, tf, kind):
+            steps.append(kind)
+            self.cur = dict(self.cur, frames_run=5)
+            return self.cur
+
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "1")
+    monkeypatch.setattr(skills, "go_to", lambda s, door: {"outcome": "arrived", "steps": 4, "frames": 40})
+    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq: None)
+    monkeypatch.setattr(engagement, "plan",
+                        lambda s, obs, ref: {"door": "0001D0E3", "crowd": [], "quiet": []})
+    monkeypatch.setattr(engagement, "safe_to_cross", lambda s, obs, ref: False, raising=False)
+    out = duel.pull(S(), "FF002084")
+    assert out["outcome"] == "pulled" and out["first"] == "FF002084" and out["abort"] == "second_alert"
+    out = duel.escape(S(), "0001D0E3")
+    assert out["outcome"] == "escape_aborted" and "pull_door" not in steps and "escape_door" not in steps
+    # A check that fails vetoes too under the planner (never cross blind into a pack).
+    monkeypatch.setattr(engagement, "safe_to_cross", lambda s, obs, ref: 1 / 0)
+    assert duel.escape(S(), "0001D0E3")["outcome"] == "escape_aborted"
+    # The planner says it is still safe: through the door as before.
+    monkeypatch.setattr(engagement, "safe_to_cross", lambda s, obs, ref: True)
+    duel.escape(S(), "0001D0E3")
+    assert "escape_door" in steps
+    # Without the planner nothing is vetoed.
+    steps.clear()
+    monkeypatch.setenv("VIBQA_DUEL_ENGAGEMENT", "0")
+    monkeypatch.setattr(engagement, "safe_to_cross", lambda s, obs, ref: False)
+    duel.escape(S(), "0001D0E3")
+    assert "escape_door" in steps
+
+
+def test_a_door_that_lifts_us_within_the_cell_is_a_crossing(monkeypatch):
+    # AI-352 c06 t6032: 000C529F moved us dz +1267 inside Blood Feast; read as `pull_door_failed`.
+    from vibqa.play import skills
+
+    class S:
+        def __init__(self, lift):
+            self.cur = {"cell_id": "0x0001D0C8", "mode": 1, "pos": [0.0, 0.0, 0.0], "nearby": []}
+            self.seq, self.lift = 1, lift
+
+        def step(self, tf, kind):
+            if kind == "escape_door":
+                self.cur = dict(self.cur, pos=[0.0, 0.0, self.lift])
+            self.cur = dict(self.cur, frames_run=15)
+            return self.cur
+
+    monkeypatch.setattr(skills, "go_to", lambda s, door: {"outcome": "arrived", "steps": 4, "frames": 40})
+    monkeypatch.setattr(duel.P, "compile_action", lambda a, seq: None)
+    assert duel.escape(S(1267.0), "000C529F")["outcome"] == "escaped"
+    assert duel.escape(S(0.0), "000C529F")["outcome"] == "escape_door_failed"
