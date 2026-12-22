@@ -254,6 +254,29 @@ def get_current_scenario(db: Any, scenarios_dir: Path, name: str) -> dict[str, A
     )
 
 
+def resolve_scenario_mod_config(
+    scenarios_dir: Path,
+    name: str,
+) -> tuple[list[str], list[str]]:
+    """Read per-scenario plugins and mod_overlays directly from scenarios/index.json."""
+    entry = next((e for e in load_scenario_index(scenarios_dir) if e.get("name") == name), None)
+    if not isinstance(entry, dict):
+        return [], []
+    raw_plugins = entry.get("plugins")
+    raw_overlays = entry.get("mod_overlays")
+    plugins = (
+        [str(x).strip() for x in raw_plugins if str(x).strip()]
+        if isinstance(raw_plugins, list)
+        else []
+    )
+    overlays = (
+        [str(x).strip() for x in raw_overlays if str(x).strip()]
+        if isinstance(raw_overlays, list)
+        else []
+    )
+    return plugins, overlays
+
+
 def load_save_checkpoints_config(config_path: Path) -> dict[str, object]:
     """Read scenarios/save_checkpoints.json if present."""
     if not config_path.is_file():

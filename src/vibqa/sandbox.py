@@ -244,9 +244,13 @@ def set_ini_key(lines: list[str], section: str, key: str, value: str) -> list[st
             cur_section = m.group(1).strip()
             if cur_section.lower() == section.lower():
                 seen_section = True
-        elif cur_section.lower() == section.lower() and not done and pat.match(line):
-            line = f"{key}={value}"
-            done = True
+        elif cur_section.lower() == section.lower() and pat.match(line):
+            if not done:
+                line = f"{key}={value}"
+                done = True
+            else:
+                # Drop duplicate entries (e.g., Oblivion_default.ini has two STestFile1= lines).
+                continue
         out.append(line)
 
     if not done:
@@ -285,6 +289,8 @@ def compute_retail_oracle_fingerprint(
     state_every: int = 1,
     ini_overrides: Any = None,
     weather_sync: bool = False,
+    extra_plugins: list[str] | None = None,
+    mod_overlays: list[str | Path] | None = None,
 ) -> dict[str, Any]:
     """Compute a comparability fingerprint for Retail Golden reference captures."""
     ini_path = sandbox_config_dir / "Oblivion_default.ini"
@@ -310,6 +316,11 @@ def compute_retail_oracle_fingerprint(
         canon = sorted([sec.lower(), key.lower(), val] for sec, key, val in retail_ov)
         ov_sha = hashlib.sha256(json.dumps(canon, separators=(",", ":")).encode("utf-8")).hexdigest()
         fp["ini_overrides_sha256"] = ov_sha[:16]
+    norm_plugins = normalize_scenario_plugins(extra_plugins)
+    if norm_plugins:
+        fp["extra_plugins"] = [p.lower() for p in norm_plugins]
+    if mod_overlays:
+        fp["mod_overlays"] = [str(p) for p in mod_overlays]
     return fp
 
 
@@ -446,19 +457,214 @@ def create_junction(link: Path, target: Path) -> None:
         os.symlink(target, link, target_is_directory=True)
 
 
+def normalize_scenario_plugins(raw: Any) -> list[str]:
+    """Normalize per-scenario extra plugin filenames (.esp/.esm), rejecting path traversal."""
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        items = [ln.strip() for ln in raw.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(x).strip() for x in raw if str(x).strip()]
+    else:
+        raise ValueError("plugins must be a list of filenames")
+    out: list[str] = []
+    seen: set[str] = set()
+    for name in items:
+        if "/" in name or "\\" in name or ".." in name:
+            raise ValueError(f"Plugin name must be a bare filename, got: {name!r}")
+        low = name.lower()
+        if low not in seen:
+            seen.add(low)
+            out.append(name)
+    return out
+
+
+def normalize_scenario_mod_overlays(
+    raw: Any,
+    *,
+    artifacts_root: Path | None = None,
+) -> list[Path]:
+    """Resolve per-scenario mod Data overlay directories (absolute or relative to artifacts_root)."""
+    if not raw:
+        return []
+    if isinstance(raw, (str, Path)):
+        items = [raw]
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        raise ValueError("mod_overlays must be a list of directory paths")
+    out: list[Path] = []
+    for item in items:
+        p = Path(str(item).strip())
+        if not p.is_absolute() and artifacts_root is not None:
+            p = artifacts_root / p
+        resolved = p.resolve()
+        if not resolved.is_dir():
+            raise FileNotFoundError(f"Scenario mod overlay directory not found: {resolved}")
+        out.append(resolved)
+    return out
+
+
+def scenario_testfile_ini_overrides(extra_plugins: list[str] | None) -> list[tuple[str, str, str]]:
+    """Map up to 10 scenario-only plugins to [General] sTestFile1..10 so host Plugins.txt stays untouched."""
+    norm = normalize_scenario_plugins(extra_plugins)
+    if len(norm) > 10:
+        raise ValueError(f"Oblivion supports at most 10 sTestFile entries, got {len(norm)}")
+    return [("General", f"sTestFile{i}", name) for i, name in enumerate(norm, 1)]
+
+
+def write_instance_plugins(
+    base_plugins_path: Path,
+    dest_dir: Path,
+    extra_plugins: list[str] | None = None,
+) -> Path:
+    """Copy base Plugins.txt into sandbox, appending any scenario-only extra plugins."""
+    dst = dest_dir / "Plugins.txt"
+    norm = normalize_scenario_plugins(extra_plugins)
+    if not norm:
+        shutil.copy2(base_plugins_path, dst)
+        return dst
+    raw = base_plugins_path.read_bytes().decode("latin-1")
+    lines = [ln.rstrip("\r\n") for ln in raw.split("\n") if ln.rstrip("\r\n").strip()]
+    seen = {ln.strip().lower() for ln in lines}
+    for name in norm:
+        if name.lower() not in seen:
+            lines.append(name)
+            seen.add(name.lower())
+    dst.write_bytes(("\r\n".join(lines) + "\r\n").encode("latin-1"))
+    return dst
+
+
+def _is_reparse_point(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junc = getattr(os.path, "isjunction", None)
+    if is_junc is not None:
+        try:
+            return bool(is_junc(path))
+        except OSError:
+            pass
+    try:
+        st = os.lstat(path)
+        return bool(getattr(st, "st_file_attributes", 0) & 0x0400)
+    except OSError:
+        return False
+
+
+def _link_file(src: Path, dst: Path) -> None:
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+    # TESDataHandler::BuildFileList skips FindFirstFileA entries with size 0,
+    # and Windows reports size 0 for file symlinks. Always copy/hardlink .esp/.esm.
+    if src.suffix.lower() in (".esp", ".esm"):
+        try:
+            os.link(src, dst)
+            return
+        except OSError:
+            pass
+        shutil.copy2(src, dst)
+        return
+    try:
+        os.symlink(src, dst)
+        return
+    except OSError:
+        pass
+    try:
+        os.link(src, dst)
+        return
+    except OSError:
+        pass
+    shutil.copy2(src, dst)
+
+
+def _merge_overlay_dir(dst_dir: Path, sources: list[Path]) -> None:
+    """Merge multiple Data-like source directories into dst_dir (later sources win)."""
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    # Keyed by lowercase name to match Windows case-insensitive semantics.
+    dir_sources: dict[str, tuple[str, list[Path]]] = {}
+    file_sources: dict[str, tuple[str, Path]] = {}
+
+    for src_root in sources:
+        if not src_root.is_dir():
+            continue
+        for entry in src_root.iterdir():
+            key = entry.name.lower()
+            if entry.is_dir():
+                file_sources.pop(key, None)
+                if key not in dir_sources:
+                    dir_sources[key] = (entry.name, [entry])
+                else:
+                    dir_sources[key][1].append(entry)
+            elif entry.is_file():
+                dir_sources.pop(key, None)
+                file_sources[key] = (entry.name, entry)
+
+    for _, (name, sub_sources) in sorted(dir_sources.items()):
+        target = dst_dir / name
+        if len(sub_sources) == 1:
+            create_junction(target, sub_sources[0])
+        else:
+            _merge_overlay_dir(target, sub_sources)
+
+    for _, (name, src_file) in sorted(file_sources.items()):
+        _link_file(src_file, dst_dir / name)
+
+
+def stage_sandbox_data(
+    sandbox_data: Path,
+    game_data: Path,
+    mod_overlays: list[Path] | None = None,
+) -> None:
+    """Stage sandbox Data directory: bare junction if no overlays, merged overlay tree otherwise."""
+    if not mod_overlays:
+        create_junction(sandbox_data, game_data)
+        return
+    _merge_overlay_dir(sandbox_data, [game_data, *mod_overlays])
+
+
+def _unlink_reparse_point(path: Path) -> None:
+    if path.is_symlink():
+        try:
+            path.unlink()
+            return
+        except OSError:
+            pass
+    try:
+        os.rmdir(path)
+    except OSError:
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/c", "rmdir", str(path)], capture_output=True)
+        else:
+            os.unlink(path)
+
+
 def safe_remove_sandbox(sandbox_dir: Path) -> None:
-    """Safely remove a sandbox after unlinking any Data junction first so game Data is never touched."""
+    """Safely remove a sandbox after unlinking any Data junction/symlinks so targets are never touched."""
     if not sandbox_dir.exists():
         return
     data_link = sandbox_dir / "Data"
     if os.path.lexists(data_link):
-        try:
-            os.rmdir(data_link)
-        except OSError:
-            if os.name == "nt":
-                subprocess.run(["cmd.exe", "/c", "rmdir", str(data_link)], capture_output=True)
-            else:
-                os.unlink(data_link)
+        if _is_reparse_point(data_link):
+            _unlink_reparse_point(data_link)
+        elif data_link.is_dir():
+            # Unlink nested junctions/symlinks without descending into reparse points.
+            for dp, dirnames, filenames in os.walk(data_link, topdown=True, followlinks=False):
+                dp_path = Path(dp)
+                keep_dirs: list[str] = []
+                for d in dirnames:
+                    p = dp_path / d
+                    if _is_reparse_point(p):
+                        _unlink_reparse_point(p)
+                    else:
+                        keep_dirs.append(d)
+                dirnames[:] = keep_dirs
+                for f in filenames:
+                    p = dp_path / f
+                    if _is_reparse_point(p):
+                        p.unlink()
+            shutil.rmtree(data_link)
+        else:
+            data_link.unlink()
     if os.path.lexists(data_link):
         raise RuntimeError(f"Refusing to remove sandbox while Data link still exists: {data_link}")
     shutil.rmtree(sandbox_dir)

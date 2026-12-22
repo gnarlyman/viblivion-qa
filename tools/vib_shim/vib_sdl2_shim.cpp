@@ -2135,6 +2135,11 @@ struct PdbTelemetryConfig {
     uint32_t offProcWeaponDrawn;// MiddleHighProcess::bWeaponDrawn
     uint32_t offQuestStage;    // TESQuest::cCurrentStage (UInt8)
     uint32_t offProcSitSleep;  // MiddleHighProcess::cSitSleepState (UInt8), AI-294
+    uint32_t offProcAnimAction;// HighProcess::sAnimAction (SInt16 ANIMATION_ACTION), AI-352
+    uint32_t offProcCurPackage;// BaseProcess::pCurrentPackage, AI-352
+    uint32_t offCcTargetLos;   // CombatController::bTargetLineOfSight, AI-352
+    uint32_t offCcStrategy;    // CombatController::eCurrentStrategy, AI-352
+    uint64_t rvaVtCombatCtrl;  // CombatController::`vftable', AI-352
     uint64_t rvaVtMidHighProc; // MiddleHighProcess::`vftable'
     uint64_t rvaVtHighProc;    // HighProcess::`vftable'
 };
@@ -2408,6 +2413,11 @@ static bool ApplyPdbRvaKey(const char* key, uint64_t val) {
     if (_stricmp(key, "off_proc_weapon_drawn") == 0) { g_pdb.offProcWeaponDrawn = (uint32_t)val; return true; }
     if (_stricmp(key, "off_quest_stage") == 0) { g_pdb.offQuestStage = (uint32_t)val; return true; }
     if (_stricmp(key, "off_proc_sit_sleep") == 0) { g_pdb.offProcSitSleep = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_proc_anim_action") == 0) { g_pdb.offProcAnimAction = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_proc_cur_package") == 0) { g_pdb.offProcCurPackage = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_cc_target_los") == 0) { g_pdb.offCcTargetLos = (uint32_t)val; return true; }
+    if (_stricmp(key, "off_cc_strategy") == 0) { g_pdb.offCcStrategy = (uint32_t)val; return true; }
+    if (_stricmp(key, "vt_combat_ctrl") == 0) { g_pdb.rvaVtCombatCtrl = val; return true; }
     if (_stricmp(key, "vt_mid_high_proc") == 0) { g_pdb.rvaVtMidHighProc = val; return true; }
     if (_stricmp(key, "vt_high_proc") == 0) { g_pdb.rvaVtHighProc = val; return true; }
     if (_stricmp(key, "pers_tile_menu") == 0) { g_persuasion.tileMenu = (uint32_t)val; return true; }
@@ -3915,6 +3925,7 @@ static void DrainWorkers() {
 // run until an action arrives; the observation and the captured image describe the same frame.
 enum TurnState { TS_SETTLE = 0, TS_CAPTURE = 1, TS_HOLD = 2, TS_RUN = 3, TS_EXIT = 4 };
 static char     g_turnDir[MAX_PATH] = {};
+static HANDLE   g_turnVitalsFile = INVALID_HANDLE_VALUE;
 static HANDLE   g_turnOwner = nullptr;
 static DWORD    g_turnOwnerPid = 0;
 static DWORD    g_turnHoldTimeoutMs = 900000;
@@ -4038,8 +4049,13 @@ static bool TurnFileExists(const char* name) {
     return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
 }
 
+// AI-352: script-button mask (bit 0 left, bit 1 right) the current turn asked to keep held past its end
+// (`keep_buttons <mask>` header), so a raised shield does not drop for a frame between two steps.
+static int g_turnKeepBtns = 0;
+
 // Key-up / button-up for everything still down and no pending mouse motion; returns how many released.
-static int TurnReleaseAll() {
+// `keepSdlMask` (SDL button bits) are left down.
+static int TurnReleaseAll(Uint32 keepSdlMask = 0) {
     Uint32 ts = (Uint32)VirtualTickForFrame(g_frame);
     int n = 0;
     for (int sc = 0; sc < SDL_NUM_SCANCODES_VAL; ++sc) {
@@ -4058,7 +4074,7 @@ static int TurnReleaseAll() {
     }
     for (Uint8 b = 1; b <= 5; ++b) {
         Uint32 bit = 1u << (b - 1);
-        if (!(g_mouseBtnMask & bit))
+        if (!(g_mouseBtnMask & bit) || (keepSdlMask & bit))
             continue;
         g_mouseBtnMask &= ~bit;
         SDL_Event_Abi sev;
@@ -4367,7 +4383,8 @@ static void TurnAddNearby(const TurnSample& t) {
             g_pdb.rvaVtHighProc) {
             // AI-294: sit/sleep state, read only from a middle-high or high process (the byte is beyond the
             // end of a low process). A vampire feeds on a sleeper; nothing else said who was asleep.
-            int sit = -1, weap = -1;
+            int sit = -1, weap = -1, act = -99, los = -1, strat = -1;
+            float yaw = 1e9f;
             __try {
                 uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
                 uintptr_t proc = *(volatile uintptr_t*)(e.actor + g_pdb.offActorProcess);
@@ -4378,15 +4395,41 @@ static void TurnAddNearby(const TurnSample& t) {
                         sit = (int)*(volatile uint8_t*)(proc + g_pdb.offProcSitSleep);
                         if (g_obsExt && g_pdb.offProcWeaponDrawn)
                             weap = *(volatile uint8_t*)(proc + g_pdb.offProcWeaponDrawn) ? 1 : 0;
+                        // AI-352: the actor's current action (attack, follow-through, block, recoil,
+                        // stagger...), the wind-up a person reads before raising a shield.
+                        if (g_obsExt && g_pdb.offProcAnimAction && vt == exeBase + (uintptr_t)g_pdb.rvaVtHighProc)
+                            act = (int)*(volatile int16_t*)(proc + g_pdb.offProcAnimAction);
+                        // AI-352: its combat package, when it runs one: does it see its target, and how does it
+                        // mean to fight (1 melee weapon, 2 bow, 3 melee magic, 4 ranged magic, 7 flee).
+                        if (g_obsExt && g_pdb.offProcCurPackage && g_pdb.offCcTargetLos && g_pdb.offCcStrategy &&
+                            g_pdb.rvaVtCombatCtrl) {
+                            uintptr_t pkg = *(volatile uintptr_t*)(proc + g_pdb.offProcCurPackage);
+                            if (IsValidUserPtr(pkg) &&
+                                *(volatile uintptr_t*)pkg == exeBase + (uintptr_t)g_pdb.rvaVtCombatCtrl) {
+                                los = *(volatile uint8_t*)(pkg + g_pdb.offCcTargetLos) ? 1 : 0;
+                                strat = *(volatile int32_t*)(pkg + g_pdb.offCcStrategy);
+                            }
+                        }
                     }
                 }
+                if (g_obsExt && g_pdb.offYaw)
+                    yaw = *(volatile float*)(e.actor + g_pdb.offYaw);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
-                sit = weap = -1;
+                sit = weap = los = strat = -1;
+                act = -99;
             }
             if (sit >= 0)
                 TurnObsAdd(",\"sit_sleep\":%d", sit);
             if (weap >= 0)
                 TurnObsAdd(",\"weapon_drawn\":%d", weap);
+            if (act >= -1 && act < 13)
+                TurnObsAdd(",\"act\":%d", act);
+            if (IsFiniteFloat(yaw) && yaw > -100.0f && yaw < 100.0f)
+                TurnObsAdd(",\"yaw\":%.4f", (double)yaw);
+            if (los >= 0)
+                TurnObsAdd(",\"los\":%d", los);
+            if (strat >= 0 && strat <= 13)
+                TurnObsAdd(",\"strat\":%d", strat);
         }
         TurnObsAdd("}");
     }
@@ -4463,7 +4506,7 @@ static void TurnAddMarkers(const TurnSample& t) {
 static void TurnAddBody(const TurnSample& t) {
     if (!g_pdb.offActorProcess || !g_pdb.offActorInWater || !t.s.hasPlayer)
         return;
-    int inWater = -1, under = -1, swim = -1, weapon = -1, moveMode = -1;
+    int inWater = -1, under = -1, swim = -1, weapon = -1, moveMode = -1, act = -99;
     float breath = -1.0f;
     __try {
         uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
@@ -4485,6 +4528,16 @@ static void TurnAddBody(const TurnSample& t) {
             }
             if (g_pdb.offProcWeaponDrawn)
                 weapon = *(volatile uint8_t*)(proc + g_pdb.offProcWeaponDrawn) ? 1 : 0;
+            if (g_pdb.offProcAnimAction && g_pdb.rvaVtHighProc &&
+                *(volatile uintptr_t*)proc == exeBase + (uintptr_t)g_pdb.rvaVtHighProc) {
+                static int s_ext = -1;
+                if (s_ext < 0) {
+                    char ev[8] = {};
+                    s_ext = (GetEnvironmentVariableA("VIBQA_OBS_EXT", ev, sizeof(ev)) > 0 && ev[0] == '1') ? 1 : 0;
+                }
+                if (s_ext)
+                    act = (int)*(volatile int16_t*)(proc + g_pdb.offProcAnimAction);
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         TurnObsAdd(",\"body_ok\":0");
@@ -4494,6 +4547,8 @@ static void TurnAddBody(const TurnSample& t) {
                inWater, under, swim, (double)breath, weapon);
     if (moveMode >= 0)
         TurnObsAdd(",\"sneaking\":%d", (moveMode & 0x400u) ? 1 : 0);
+    if (act >= -1 && act < 13)
+        TurnObsAdd(",\"act\":%d", act);
     TurnObsAdd("}");
 }
 
@@ -4806,27 +4861,81 @@ static void SamplePossessionCarry(uintptr_t exeBase, uintptr_t pl, uintptr_t inv
     }
 }
 
+static bool SamplePlayerMaximum(uintptr_t exeBase, uintptr_t pl, int av, float* maximum) {
+    // StatsMenu uses base value + positive magic fortification for the displayed maximum.
+    typedef int32_t (*GetBaseAv)(void*, int);
+    auto getBaseAv = (GetBaseAv)(exeBase + (uintptr_t)g_possessions.baseAvFn);
+    float magic = *(volatile float*)(pl + g_pdb.offPcMagicMod + av * sizeof(float));
+    if (!IsFiniteFloat(magic))
+        return false;
+    *maximum = (float)getBaseAv((void*)pl, av) + (magic > 0.0f ? magic : 0.0f);
+    return IsFiniteFloat(*maximum) && *maximum >= 0.0f;
+}
+
 static void SamplePossessionMaxima(uintptr_t exeBase, uintptr_t pl, TurnPossessions* out) {
     if (!g_possessions.baseAvFn || !g_pdb.offPcMagicMod)
         return;
     __try {
-        // StatsMenu uses base value + positive magic fortification for the displayed maxima.
-        typedef int32_t (*GetBaseAv)(void*, int);
-        auto getBaseAv = (GetBaseAv)(exeBase + (uintptr_t)g_possessions.baseAvFn);
-        constexpr int health = 8, magicka = 9;
-        float magHp = *(volatile float*)(pl + g_pdb.offPcMagicMod + health * sizeof(float));
-        float magMp = *(volatile float*)(pl + g_pdb.offPcMagicMod + magicka * sizeof(float));
-        if (IsFiniteFloat(magHp)) {
-            out->maxHp = (float)getBaseAv((void*)pl, health) + (magHp > 0.0f ? magHp : 0.0f);
-            out->hasMaxHp = IsFiniteFloat(out->maxHp) && out->maxHp >= 0.0f;
-        }
-        if (IsFiniteFloat(magMp)) {
-            out->maxMp = (float)getBaseAv((void*)pl, magicka) + (magMp > 0.0f ? magMp : 0.0f);
-            out->hasMaxMp = IsFiniteFloat(out->maxMp) && out->maxMp >= 0.0f;
+        out->hasMaxHp = SamplePlayerMaximum(exeBase, pl, 8, &out->maxHp);
+        out->hasMaxMp = SamplePlayerMaximum(exeBase, pl, 9, &out->maxMp);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return;
+    }
+}
+
+static void PublishTurnVitals(const TurnSample& t) {
+    if (g_turnVitalsFile == INVALID_HANDLE_VALUE || !t.valid ||
+        (g_turnNewGame && !g_turnEnteredWorld) ||
+        !t.s.hasHp || !t.s.hasMp || !t.s.hasFatigue)
+        return;
+
+    float values[] = {t.s.hp, 0.0f, t.s.mp, 0.0f, t.s.fatigue, 0.0f};
+    __try {
+        uintptr_t exeBase = (uintptr_t)GetModuleHandleA(nullptr);
+        uintptr_t pl = PossessionPtr(exeBase + (uintptr_t)g_pdb.rvaPlayer, 0);
+        if (!IsValidUserPtr(pl))
+            return;
+        uintptr_t npc = PossessionPtr(pl, g_pdb.offRefBase);
+        if (!IsValidUserPtr(npc) || *(volatile uint8_t*)(npc + g_pdb.offFormType) != 35)
+            return;
+        if (!SamplePlayerMaximum(exeBase, pl, 8, &values[1]) ||
+            !SamplePlayerMaximum(exeBase, pl, 9, &values[3]) ||
+            !SamplePlayerMaximum(exeBase, pl, 10, &values[5]))
+            return;
+        if (g_pdb.offActorLife) {
+            int32_t life = *(volatile int32_t*)(pl + g_pdb.offActorLife);
+            if (life == 1 || life == 2)  // AI-285: the health value can still be positive on death.
+                values[0] = 0.0f;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }
+
+    int vitals[6];
+    for (int i = 0; i < 6; ++i) {
+        double rounded = round((double)values[i]);
+        if (!(rounded >= INT_MIN && rounded <= INT_MAX))
+            return;
+        vitals[i] = (int)rounded;
+    }
+    static bool hasPrevious = false;
+    static int previous[6];
+    if (hasPrevious && memcmp(previous, vitals, sizeof(vitals)) == 0)
+        return;
+
+    char line[160];
+    int n = _snprintf_s(line, sizeof(line), _TRUNCATE,
+                        "{\"hp\":%d,\"max_hp\":%d,\"mp\":%d,\"max_mp\":%d,\"fatigue\":%d,\"max_fatigue\":%d}\n",
+                        vitals[0], vitals[1], vitals[2], vitals[3], vitals[4], vitals[5]);
+    DWORD written = 0;
+    if (n <= 0 || !WriteFile(g_turnVitalsFile, line, (DWORD)n, &written, nullptr) || written != (DWORD)n) {
+        // Optional UI telemetry must never turn a file error into a gate error or a per-frame retry.
+        CloseHandle(g_turnVitalsFile);
+        g_turnVitalsFile = INVALID_HANDLE_VALUE;
+        return;
+    }
+    memcpy(previous, vitals, sizeof(vitals));
+    hasPrevious = true;
 }
 
 static bool SamplePossessions(const TurnSample& t, TurnPossessions* out, bool* spellsComplete) {
@@ -5626,6 +5735,7 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     LONG64 turn = -1;
     long frames = -1;
     long sot = 0;
+    long keep = 0;
     bool haveEnd = false;
     static char line[1024];
     for (const char* p = text; *p;) {
@@ -5646,6 +5756,8 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
             frames = strtol(q + 7, nullptr, 10);
         else if (strncmp(q, "stop_on_target ", 15) == 0)
             sot = strtol(q + 15, nullptr, 10);
+        else if (strncmp(q, "keep_buttons ", 13) == 0)
+            keep = strtol(q + 13, nullptr, 10);
         p = eol ? eol + 1 : p + len;
     }
     if (!haveEnd)
@@ -5694,6 +5806,7 @@ static int TurnParseAct(const char* path, LONG64 rel, int* outFrames, bool* outS
     }
     *outFrames = (int)frames;
     *outStopOnTarget = sot != 0;
+    g_turnKeepBtns = (int)(keep & 0x1F);
     *outEvents = g_numEvents - saved;
     return 1;
 }
@@ -5772,7 +5885,12 @@ static void TurnHold(const TurnSample& t) {
 static void TurnEnd(const char* reason) {
     int unfired = g_numEvents - g_evCursor;
     g_numEvents = g_evCursor;
-    int released = TurnReleaseAll();
+    Uint32 keepSdl = 0;
+    for (int i = 0; i < 5; ++i)
+        if (g_turnKeepBtns & (1 << i))
+            keepSdl |= 1u << (ScriptBtnToSdlBtn(i) - 1);
+    g_turnKeepBtns = 0;
+    int released = TurnReleaseAll(keepSdl);
     g_turnDel.forcedRelease += released;
     strncpy_s(g_turnStopReason, sizeof(g_turnStopReason), reason, _TRUNCATE);
     g_turnSettle = 0;
@@ -5827,6 +5945,7 @@ static void TurnGate() {
             return;
         }
     }
+    PublishTurnVitals(t);
     if (g_turnVision && g_turnEnteredWorld)
         SampleTurnHud(t);
     switch (g_turnState) {
@@ -5933,6 +6052,20 @@ static void InitTurnGate() {
         TurnSetError("input_script_set", "VIBQA_INPUT_SCRIPT must not be combined with turn mode");
     else if (g_bootAnchor != g_turnNewGame)
         TurnSetError("boot_anchor", "boot anchoring requires VIBQA_TURN_NEW_GAME=1 and vice versa");
+
+    char path[MAX_PATH];
+    DWORD len = GetEnvironmentVariableA("VIBQA_TURN_VITALS", path, sizeof(path));
+    if (!g_turnError[0] && len > 0 && len < sizeof(path)) {
+        if (g_possessions.baseAvFn && g_pdb.offPcMagicMod) {
+            g_turnVitalsFile = CreateFileA(path, FILE_APPEND_DATA,
+                                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                         nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (g_turnVitalsFile == INVALID_HANDLE_VALUE)
+                ShimLog("TURN vitals file open failed: error=%lu", (unsigned long)GetLastError());
+        } else {
+            ShimLog("TURN vitals unavailable: missing base actor value symbol or magic modifier offset");
+        }
+    }
 }
 
 // H-170 debug knob (env only, no runner flag): VIBQA_REAL_FRAME_US=<us> holds each present until <us> of
@@ -6149,10 +6282,49 @@ static int32_t __stdcall HkVkQueuePresentKHR(void* queue, const void* pPresentIn
     return r;
 }
 
+typedef void (__stdcall *PFN_vkCmdDrawIndexed)(void* cmd, uint32_t indexCount, uint32_t instanceCount,
+                                               uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance);
+static PFN_vkCmdDrawIndexed g_realVkCmdDrawIndexed = nullptr;
+static int g_rtDrawDelayUs = -1;
+static volatile LONG g_rtDrawCounter = 0;
+
+static void InitRtDrawDelay() {
+    if (g_rtDrawDelayUs >= 0) return;
+    char buf[32] = {};
+    DWORD n = GetEnvironmentVariableA("VIBQA_RT_DRAW_DELAY_US", buf, sizeof(buf));
+    g_rtDrawDelayUs = (n > 0 && n < sizeof(buf)) ? atoi(buf) : 0;
+    if (g_rtDrawDelayUs < 0) g_rtDrawDelayUs = 0;
+}
+
+static void __stdcall HkVkCmdDrawIndexed(void* cmd, uint32_t indexCount, uint32_t instanceCount,
+                                         uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) {
+    if (g_rtDrawDelayUs > 0 && GetCurrentThreadId() != g_mainTid) {
+        // Yield/pace every 32 draws on the non-main render/worker thread so Main::OnIdle()
+        // reliably overlaps FinishAccumulating() even on fast GPUs (e.g. RTX 4090).
+        if ((InterlockedIncrement(&g_rtDrawCounter) & 31) == 0) {
+            LARGE_INTEGER freq, t0, t1;
+            QueryPerformanceFrequency(&freq);
+            QueryPerformanceCounter(&t0);
+            LONGLONG waitTicks = (freq.QuadPart * (LONGLONG)g_rtDrawDelayUs) / 1000000LL;
+            do {
+                SwitchToThread();
+                QueryPerformanceCounter(&t1);
+            } while (t1.QuadPart - t0.QuadPart < waitTicks);
+        }
+    }
+    g_realVkCmdDrawIndexed(cmd, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+}
+
 static PFN_vkVoidFunction __stdcall HkVkGetDeviceProcAddr(void* device, const char* pName) {
     PFN_vkVoidFunction fn = g_realVkGetDeviceProcAddr(device, pName);
     if (!fn || !pName)
         return fn;
+    InitRtDrawDelay();
+    if (g_rtDrawDelayUs > 0 && strcmp(pName, "vkCmdDrawIndexed") == 0) {
+        g_realVkCmdDrawIndexed = (PFN_vkCmdDrawIndexed)fn;
+        ShimLog("vk: hooked vkCmdDrawIndexed (VIBQA_RT_DRAW_DELAY_US=%d)", g_rtDrawDelayUs);
+        return (PFN_vkVoidFunction)HkVkCmdDrawIndexed;
+    }
     if (strcmp(pName, "vkQueuePresentKHR") == 0) {
         g_realVkQueuePresentKHR = (PFN_vkQueuePresentKHR)fn;
         ShimLog("vk: hooked vkQueuePresentKHR via vkGetDeviceProcAddr");
@@ -7256,6 +7428,10 @@ BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
         if (g_stateFile != INVALID_HANDLE_VALUE) {
             CloseHandle(g_stateFile);
             g_stateFile = INVALID_HANDLE_VALUE;
+        }
+        if (g_turnVitalsFile != INVALID_HANDLE_VALUE) {
+            CloseHandle(g_turnVitalsFile);
+            g_turnVitalsFile = INVALID_HANDLE_VALUE;
         }
         if (g_events) {
             free(g_events);

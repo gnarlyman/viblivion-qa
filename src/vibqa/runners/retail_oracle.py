@@ -27,18 +27,27 @@ from vibqa.runners.console_autoclose import (
 )
 from vibqa.sandbox import (
     compute_retail_oracle_fingerprint,
-    create_junction,
     diff_host_snapshots,
     file_sha256,
     filter_retail_ini_overrides,
     host_watch_roots,
     ini_overrides_dict,
     normalize_ini_overrides,
+    normalize_scenario_mod_overlays,
+    normalize_scenario_plugins,
     safe_remove_sandbox,
+    scenario_testfile_ini_overrides,
     snapshot_host_dirs,
+    stage_sandbox_data,
     write_instance_ini,
+    write_instance_plugins,
 )
-from vibqa.scenarios import get_current_scenario, load_scenario_index, resolve_save_checkpoints
+from vibqa.scenarios import (
+    get_current_scenario,
+    load_scenario_index,
+    resolve_save_checkpoints,
+    resolve_scenario_mod_config,
+)
 from vibqa.script_paste import expand_paste
 from vibqa.weather_sync import apply_weather_pin_shifts
 
@@ -552,8 +561,17 @@ def run_retail_capture(
         shutil.copy2(cfg.retail_exe, sandbox_dir / "Oblivion.exe")
         for dll in STANDIN_DLLS:
             shutil.copy2(cfg.standins_dir / dll, sandbox_dir / dll)
-        for name in ("Plugins.txt", "DLCList.txt"):
-            shutil.copy2(cfg.sandbox_config_dir / name, sandbox_dir / name)
+        raw_plugins, raw_overlays = resolve_scenario_mod_config(cfg.scenarios_dir, scenario_name)
+        extra_plugins = normalize_scenario_plugins(raw_plugins or scenario.get("plugins"))
+        mod_overlays = normalize_scenario_mod_overlays(
+            raw_overlays or scenario.get("mod_overlays"), artifacts_root=cfg.artifacts_root
+        )
+        write_instance_plugins(
+            cfg.sandbox_config_dir / "Plugins.txt",
+            sandbox_dir,
+            extra_plugins=extra_plugins,
+        )
+        shutil.copy2(cfg.sandbox_config_dir / "DLCList.txt", sandbox_dir / "DLCList.txt")
         staged_save = sandbox_saves / "weye.ess"
         if probe_save is None:
             shutil.copy2(cfg.sandbox_config_dir / "Saves" / "weye.ess", staged_save)
@@ -566,9 +584,9 @@ def run_retail_capture(
             width=width,
             height=height,
             engine="retail",
-            extra_overrides=retail_overrides or None,
+            extra_overrides=[*retail_overrides, *scenario_testfile_ini_overrides(extra_plugins)] or None,
         )
-        create_junction(sandbox_dir / "Data", cfg.game_dir / "Data")
+        stage_sandbox_data(sandbox_dir / "Data", cfg.game_dir / "Data", mod_overlays=mod_overlays)
 
         shot_frames = [int(f) for f in scenario["shot_frames"]]
         shots_csv = ",".join(str(f) for f in shot_frames)
@@ -848,6 +866,8 @@ def run_retail_capture(
                 state_every=1,
                 ini_overrides=retail_overrides,
                 weather_sync=weather_sync,
+                extra_plugins=extra_plugins,
+                mod_overlays=mod_overlays,
             ),
             "capture_inputs": capture_inputs,
             "host_changed": host_changed,
