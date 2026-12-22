@@ -6,7 +6,7 @@
 | **Domain** | Game Issue (`viblivion`) / Stack Buffer Overflow & Plugin Loading (`PB-004`) |
 | **Severity** | `CRITICAL` |
 | **PR Relation** | `NONE` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000409` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
+| **Status** | **Unverified** on broken install ([H-511](../H-511/README.md)). Needs a clean-install rerun. |
 | **Root Cause** | `src/TESShared/TESForm.cpp:1645-1711` (`TESForm::LoadData`), `src/TESShared/TESFile.cpp:970-981` |
 
 ## Evidence

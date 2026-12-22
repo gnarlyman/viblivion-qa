@@ -1,5 +1,7 @@
 # Tier-1 Wave 7 Full-Pipeline Audit (`Helium -> Neon -> Carbon`) — Summary Report
 
+> **Verification correction, 2026-12-22** · [H-511](../../../issues/H-511/README.md) affected all 14 runtime checks. G-184 through G-189 remain open and unverified pending clean-install runs. The extra rendering crash is [closed as G-190](../../../issues/G-190/README.md). The original static analysis is unaffected.
+
 - **Pinned `origin/main` SHA:** `81c0ecdd926c42eb374478df328f85eb41ce26f0` (source read strictly from `var/audit_tree`)
 - **Playbook Version:** `v1.5` (bumped from `v1.4` to generalize `FP-011` for MSVC x64 non-virtual null-`this`-guarded / unused-`this` calls, citing `bhkWorld.h:487,490` and `NiTSimpleList.inl:74-83`)
 - **Mode:** Full 3-stage pipeline (`Gemini Helium (High)` -> `Gemini Neon (High)` -> `Gemini Carbon (High)`) across 6 remaining Tier-1 units (`1.80 MB`, `10` files)
@@ -32,18 +34,18 @@
 
 | `S-*` | Unit | Result | Run(s) | Guard Heap | Evidence |
 | :--- | :--- | :--- | :--- | ---: | :--- |
-| **`S-117`** | `AU-1B-4-2` | **CONFIRMED -> `G-184`** (`CRITICAL`) | `vib_run_10` | `0` | `0xC0000409` (`params=['0x2']`, `gs_report.c:220`, stack `TESForm.cpp:1651`/`1646`, `TESFile.cpp:981`, `4392.dmp`) on `W7S117LoadData.esp` |
-| **`S-137`** | `AU-1C-3-1` | **CONFIRMED -> `G-185`** (`CRITICAL`) | `vib_run_14` | `1` | `0xC0000005` write AV (`0x26a33adc000`, `rva+0x8e5e6c [memcpy.asm:345]`, `29748.dmp`) on patched `weye.ess` `ccount=0xFF` |
-| **`S-113`** | `AU-1B-4-1` | **CONFIRMED -> `G-186`** (`HIGH`) | `vib_run_11` | `0` | `0xC00000FD` (`rva+0x8110d7 [chkstk.asm:109]`, `18280.dmp`) on 146 B `W7S113PackEdid.esp` |
-| **`S-112`** | `AU-1B-4-1` | **CONFIRMED -> `G-187`** (`HIGH`) | `vib_run_2` | `0` | `0xC0000409` (`params=['0x2']`, `gs_report.c:220`, stack `TES.cpp:1764`/`1753`, `2352.dmp`) on zero-mod `SaveWorld <300 'A's>` |
-| **`S-130`** | `AU-1C-2-1` | **CONFIRMED -> `G-188`** (`HIGH`) | `vib_run_3` | `0` | `0xC0000409` (`params=['0x2']`, `gs_report.c:220`, `21792.dmp`) on zero-mod `SetActorFullName` + `sdt 9` + `tdt` |
-| **`S-131`** | `AU-1C-2-1` | **CONFIRMED -> `G-189`** (`HIGH`) | `5`, `vib_run_8` | `0` | `0xC0000005` null read AV (`0xa8`, `rva+0x318076 [Actor.cpp:9828]`, `28208.dmp`) on zero-mod Skeleton + Shield/Torch + `kill` |
+| **`S-117`** | `AU-1B-4-2` | **UNVERIFIED -> `G-184`** (`CRITICAL`) | `vib_run_10` | `0` | `0xC0000409` (`params=['0x2']`, `gs_report.c:220`, stack `TESForm.cpp:1651`/`1646`, `TESFile.cpp:981`, `4392.dmp`) on `W7S117LoadData.esp` |
+| **`S-137`** | `AU-1C-3-1` | **UNVERIFIED -> `G-185`** (`CRITICAL`) | `vib_run_14` | `1` | `0xC0000005` write AV (`0x26a33adc000`, `rva+0x8e5e6c [memcpy.asm:345]`, `29748.dmp`) on patched `weye.ess` `ccount=0xFF` |
+| **`S-113`** | `AU-1B-4-1` | **UNVERIFIED -> `G-186`** (`HIGH`) | `vib_run_11` | `0` | `0xC00000FD` (`rva+0x8110d7 [chkstk.asm:109]`, `18280.dmp`) on 146 B `W7S113PackEdid.esp` |
+| **`S-112`** | `AU-1B-4-1` | **UNVERIFIED -> `G-187`** (`HIGH`) | `vib_run_2` | `0` | `0xC0000409` (`params=['0x2']`, `gs_report.c:220`, stack `TES.cpp:1764`/`1753`, `2352.dmp`) on zero-mod `SaveWorld <300 'A's>` |
+| **`S-130`** | `AU-1C-2-1` | **UNVERIFIED -> `G-188`** (`HIGH`) | `vib_run_3` | `0` | `0xC0000409` (`params=['0x2']`, `gs_report.c:220`, `21792.dmp`) on zero-mod `SetActorFullName` + `sdt 9` + `tdt` |
+| **`S-131`** | `AU-1C-2-1` | **UNVERIFIED -> `G-189`** (`HIGH`) | `5`, `vib_run_8` | `0` | `0xC0000005` null read AV (`0xa8`, `rva+0x318076 [Actor.cpp:9828]`, `28208.dmp`) on zero-mod Skeleton + Shield/Torch + `kill` |
 | **`S-115`** | `AU-1B-4-1` | `OPEN_REPRO_DEFERRED` | `vib_run_6` | `0` | `tll` twice on Main Menu exited `0` (did not reach `TQLS_LOADED`/`TQLS_TOBEFREED` at `TESTerrainLODQuad.cpp:537`) |
 | **`S-120`** | `AU-1B-4-2` | `OPEN_REPRO_DEFERRED` | `12`, `vib_run_13` | `0` | `0x00049d04` unloaded; `0x14` `cFormType=0xFF` exited `0` |
 | **`S-128`** | `AU-1C-2-1` | `OPEN_REPRO_DEFERRED` | `4`, `vib_run_9` | `0` | `vib_run_4` hit unrelated `ParallaxShader.cpp:3305` on `player.moveto 00185FE1`; `vib_run_9` direct `resurrect; resurrect 1` exited `0` |
 | **`S-149`** | `AU-1C-3-1` | `OPEN_REPRO_DEFERRED` | `vib_run_7` | `0` | Main Menu `save` returned `You cannot save right now` (`TESScriptFunctions.cpp:660`) |
 
 - **Bonus Unrelated Crash Observation:** `vib_run_4` (`F:\ViblivionQA\dumps\Oblivion64.exe.16272.dmp`, `MOD: vib_run_4`) hit a null-pointer read AV (`0xC0000005`, `params=['0x0', '0x0']`) at `rva+0x695566 [ParallaxShader.cpp:3305]` (`pPass->m_spPixelShader->GetShaderHandle()`) during `player.moveto 00185FE1`.
-- **Wave 7 Stage-4 Precision:** **`6 / 6 = 100.0%`** decisive confirmed crashes (4 deferred due to repro gating/trigger preconditions; `0` refuted).
-- **Cumulative Stage-4 Precision (Waves 1–7):** **`24 / 25 = 96.0%`** confirmed hits (`63` open `G-*`, `126` active `S-*`).
+- **Wave 7 Stage-4 precision** is undetermined pending clean-install evidence.
+- **Cumulative precision** excludes Wave 7 until its six runtime findings are verified on a clean installation.
 

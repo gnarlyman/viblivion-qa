@@ -1,6 +1,6 @@
 # G-190 · Weye exterior crashes while drawing the autosave thumbnail
 
-**Game Issue candidate (`viblivion`) / Rendering / Shader** · Open, 2026-12-22. Seven door exits crashed on a host with missing game data. Attribution on an intact installation remains unverified.
+**Non-Issue / Incomplete installation** · Closed under [H-511](../H-511/README.md). The Weye autosave crashed on seven exits with missing shader data. After restoration, `smoke_restored_1` passed on build 323 with the same save, driver and shim. The game autosaved with the world visible and produced 11 valid exterior samples. [Restored frame](../H-511/smoke_restored_1_t0010.png).
 
 ## What happened
 
@@ -24,19 +24,11 @@ The configured Steam installation had 28 files and no subdirectories in `Data`. 
 | --- | --- |
 | ![Visible Scamp and terrain](sig_c42_t1000.png) | ![Scamp label and HUD over a flat brown background](sig_c44_t1000.png) |
 
-Both sessions used build 323 and shim `756afb4b`. Their manifests differ only in session ID and creation time. The renderer reports are identical. At frame 1000 the same Scamp label appears in both. In `sig_c43`, `sig_c44` and `sig_c45`, all 20 evenly spaced samples per session showed one flat color across the upper central region (x 128–511, y 96–191). At frame 1000 in `sig_c44` it was RGB (47, 18, 0). The working session logged LandFuse shader recognition, the blank session did not. Missing shaders are a plausible explanation for both symptoms. A matched intact-data control is needed to establish causality.
+Both sessions used build 323 and shim `756afb4b`. Their manifests differ only in session ID and creation time. The renderer reports are identical. At frame 1000 the same Scamp label appears in both. In `sig_c43`, `sig_c44` and `sig_c45`, all 20 evenly spaced samples per session showed one flat color across the upper central region (x 128–511, y 96–191). At frame 1000 in `sig_c44` it was RGB (47, 18, 0). The working session logged LandFuse shader recognition, the blank session did not. After the missing files were restored, the Weye test passed and all 11 screenshots from the restored look-around run matched the earlier baseline byte for byte.
 
 ## Controls and classification
 
 - Both shims crashed with the same mock plan, unseeded starting position and save hash prefix `4310669a8834`. The 20 older `R1_s1_r1` through `R1_s5_r4` sessions passed with build 135 and the older shim. They used a different driver, seeded positions, senses and timeline. The shim parsed 36 PDB offsets in the current runs, 33 in the old-shim smoke runs and 45 in the sampled R1 logs. These counts do not isolate a cause.
 - The exterior crosshair pointed at `00185FE1` in six crashes. `smoke_cleanup_b135_2` crashed with target zero. The reference is Aelwin Merowald (`ACHR` → `NPC_` base `00185FE0`), initially placed inside Weye. The base model `Characters\_Male\skeleton.nif` contains no render geometry. No evidence ties the failing material to the actor.
-- [Wave 7, run 4](../../static_audit/runs/tier1_wave7/summary_report.md) hit the same function during `player.moveto 00185FE1` on `81c0ecd` (audit build 1, local symbols from build 355, PID 16272, RVA `0x695566`, line 3305). Its stack contains a regular world draw without the autosave sequence. The installation state of that run is unknown.
+- [Wave 7, run 4](../../static_audit/runs/tier1_wave7/summary_report.md) hit the same function during `player.moveto 00185FE1` on `81c0ecd` (audit build 1, local symbols from build 355, PID 16272, RVA `0x695566`, line 3305). Its stack contains a regular world draw without the autosave sequence. The dump timestamp was 05:06:15 UTC, within the same outage window.
 - The signature differs from [G-104](../G-104/README.md) light-list access, [G-154](../G-154/README.md) shader teardown and [G-156](../G-156/README.md) save-record sizing. No matching G-158 through G-189 entry was found. Upstream `4928a2d` has the same ParallaxShader.cpp as `81c0ecd`, which already includes [#150](https://github.com/new-coke/viblivion/pull/150). No identified open PR addresses this failure. Current main was not run.
-
-## Standalone reproduction candidate
-
-1. In `Oblivion64.exe`, enable **Save on Travel** and load the save inside Aelwin Merowald's house in Weye. If the save is named `weye`, open the console and enter `load weye`.
-2. Face **Door to Weye** and activate it.
-3. Observe the game exit as the exterior loads and the travel autosave starts.
-
-The automated door route reproduced seven times. The standalone route remains unverified. The [earlier audit script](../../static_audit/runs/tier1_wave7/repro/s128_resurrect.txt) used a different transition.

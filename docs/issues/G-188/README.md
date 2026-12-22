@@ -6,7 +6,7 @@
 | **Domain** | Game Issue (`viblivion`) / Stack Buffer Overrun (`PB-004`) |
 | **Severity** | `HIGH` |
 | **PR Relation** | `NONE` |
-| **Status** | **OPEN — Runtime-confirmed `0xC0000409` on `origin/main` @ `81c0ecd` (Build `#1` on `D:\StaticAudit\vibqa`)** |
+| **Status** | **Unverified** on broken install ([H-511](../H-511/README.md)). Needs a clean-install rerun. |
 | **Root Cause** | `src/Oblivion/AI/Actor.cpp:14166, 14180` (`PrintActorInfo`) |
 
 ## Evidence
